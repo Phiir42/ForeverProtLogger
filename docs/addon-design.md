@@ -48,7 +48,7 @@ diagnostics about what can be read in combat.
 | `/fpl export` | Popup with the latest snapshot as JSON. |
 | `/fpl export brief` | Same without tooltips and the spellbook. |
 | `/fpl export pulls` | Popup with the stored pulls as JSON. |
-| `/fpl reset [snapshots\|pulls\|all]` | Confirm dialog, then delete. Default `all` = snapshots, pulls, bank scan, probe output and errors. Settings are kept. |
+| `/fpl reset [snapshots\|pulls\|all]` | Confirm dialog, then delete. `snapshots` takes the text archive with it, `pulls` the buff descriptions. Default `all` = snapshots, text archive, pulls, buff descriptions, bank scan, probe output and errors. Settings are kept, and snapshot and pull IDs keep counting. |
 | `/fpl autolog on\|off` | Automatic combat logging in dungeons and raids (default on). No argument: show state. |
 | `/fpl debug on\|off` | Debug mode. |
 | `/fpl probe` (debug) | API probe, saved to `DB.probe`, shown in the popup. |
@@ -395,7 +395,8 @@ missing one is recorded in the snapshot's `missing` or `api` fields, never an er
     is reported once and not retried.
 12. Pulls: one record per combat window with buffs and duration; `/fpl keep` trims;
     `/fpl pulls 3` prints three lines.
-13. `/fpl reset pulls` deletes nothing until the dialog is accepted, then only pulls.
+13. `/fpl reset pulls` deletes nothing until the dialog is accepted, then only pulls and the
+    buff descriptions.
 14. With every **assumed** API removed, the whole flow still runs without an error and
     the gaps show up in `missing`/`api`.
 15. `/fpl probe` (debug on) completes with no `SECTION CRASHED`; with debug off it refuses.
