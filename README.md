@@ -504,7 +504,7 @@ By default it takes the latest complete snapshot and every pull since your last 
 | `--instance` | Only pulls in this instance or zone (`any` = any instance) |
 | `--min-mobs` | Only logged pulls with at least this many attackers |
 | `--snapshot` | The snapshot to use (default: the latest complete one) |
-| `--list-snapshots` | List saved snapshots, their level and zone, and the number of pulls recorded under each. A complete snapshot that lists no aura is marked `no auras listed`. Reads SavedVariables only. |
+| `--list-snapshots` | List saved snapshots, their level and zone, and the number of pulls recorded under each. A complete snapshot that lists no aura is marked `no auras listed`. Pulls that started before the first complete snapshot are counted on a line of their own. Reads SavedVariables only. |
 | `--logs` | Use the specified files. By default the exporter finds logs that cover the pulls in both the active Logs folder and the configured Warcraft Logs archive. |
 | `--sv` | Another SavedVariables file |
 | `--out`, `--no-write` | Where to write the file, or don't write it |
@@ -558,7 +558,7 @@ The diff lists each value beside the model's and marks it `*` when the change is
 Filled, with caveats:
 
 - **Hit.** Neither your white swings nor your spells missed in Zul'Farrak (0 of 414 swings, at 4.5% hit against mobs two levels below you). With no misses, more hit is worth nothing there, which is right for those mobs. Bosses a level or two above you would show misses. The gear mode prices hit you'd lose as if you were exactly at the cap (−1% costs 2.4 in Zul'Farrak), an upper bound, and shows each such item's score without that cost too.
-- **Holy Strike's coefficient.** Its tooltips give 0.19 per spell power (37.5 at 67, 40.5 at 83), and the log fit (0.13 ± 0.09) agrees; the model has 0.43.
+- **Holy Strike's coefficient.** Its tooltips give 0.19 per spell power (37.5 at 67, 40.5 at 83). The log fit, 0.123 ± 0.092 from 51 hits, is too uncertain to compare. The model has 0.43. The first pull's 3 hits are left out: it started before the first snapshot, so its weapon damage is unknown.
 - **Rating conversions.** Hit, parry and defense ratings are read from the snapshot. No dodge, block, crit or expertise rating has been on your gear, so those conversions are unknown: an item with one lists it as unscored.
 - **Explained since:** the Zul'Farrak login's spell power of 83, 16 above items and buffs, was a Lesser Wizard Oil on your sword: the snapshot's weapon tooltip shows it, and the log shows it removed at 02:22:24, when spell power fell to 67. The export reads oils and stones from the weapon's tooltip (`weapon_buffs` in `constants.yaml`). Retribution Aura's 20 per hit against a tooltip of 16 is its spell power part: the tooltip leaves spell power out.
 - **Unexplained, and reported under `checks`:** Holy Strike's Holy part hits 12% above its tooltip (a fixed ~5 more per hit). Holy damage dealt runs about 1 above the log's own figure for each hit, and that extra was missing for about two minutes between pulls. Consecration ticks lower on some targets (18 and 4 instead of 20 and 6). In Krol'dok (6 Dec) your spell power read 22 above the sheet in runs of up to 15 minutes that ended mid-fight with no aura event; it wasn't the Shadow Oil on your sword then (removed at 23:44:51, with no change in spell power).

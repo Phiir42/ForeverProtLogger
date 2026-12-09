@@ -320,11 +320,10 @@ def list_snapshots(db, out):
     total, logging = collections.Counter(), collections.Counter()
     for p in recorded_pulls(db):
         snap = snapshot_at(snaps, p["start"])
-        if snap is None:
-            continue
-        total[snap["id"]] += 1
+        sid = snap["id"] if snap is not None else None
+        total[sid] += 1
         if p.get("logging") is True:
-            logging[snap["id"]] += 1
+            logging[sid] += 1
     print("Saved snapshots (pulls starting while each was in effect):", file=out)
     for snap in reversed(snaps):
         sid = snap["id"]
@@ -336,6 +335,10 @@ def list_snapshots(db, out):
                 status += ", no auras listed"
         print(f"  #{sid}  {snap.get('date') or '?'}  level {level_of(snap) or '?'}  {zone or '?'}  "
               f"{snap.get('reason') or '?'} ({status}): {total[sid]} pull(s), {logging[sid]} with logging on", file=out)
+    if total[None]:
+        print(f"  Before the first complete snapshot: {total[None]} pull(s), {logging[None]} with logging on. The "
+              "export uses them except for values that need the snapshot: the weapon, set bonuses, and the ranks of "
+              "spells not cast in the pull.", file=out)
     print("Use --snapshot ID to export an earlier level and gear window. Matching requires a combat log.", file=out)
 
 
@@ -2085,18 +2088,22 @@ def log_values(pulls, consts, ctx):
             out[f"{name}|other_mean"] = statistics.mean(v[1] for v in lo) if lo else None
         elif name == "Holy Strike" and ctx.get("hstrike_wpn") is not None:
             # take off the weapon part: the weapon's damage at the hit's attack power (the log's, less its offset)
-            per_dps, v2, ws = consts["conversions"]["AP_PER_DPS"], [], []
+            per_dps, v2, ws, no_weapon = consts["conversions"]["AP_PER_DPS"], [], [], 0
             for p in use:
                 w, off = p.get("_weapon"), p.get("_ap_offset")
+                hits = (p.get("_hits") or {}).get(name) or []
                 if not (w and w.get("speed")) or off is None:
+                    no_weapon += len(hits)           # no snapshot for the pull, or its log's attack power uncalibrated
                     continue
-                for sp, b, amount, ap in (p.get("_hits") or {}).get(name) or []:
+                for sp, b, amount, ap in hits:
                     if ap is None:
+                        no_weapon += 1
                         continue
                     wd = (w["min"] + w["max"]) / 2 + (ap - off) / per_dps * w["speed"]
                     v2.append((sp, amount - ctx["hstrike_wpn"] * wd, b - ctx["hstrike_wpn"] * wd))
                     ws.append(wd)
             out[f"{name}|w_mean"] = statistics.mean(ws) if ws else None
+            out[f"{name}|no_weapon_hits"] = no_weapon
             vals = v2
         if not vals:
             continue
@@ -2410,6 +2417,10 @@ def assumption_values(tal, book, lv, se, n_pulls, conv, items, auras, consts, mo
         spell = (keys.get("tooltip") or {}).get("spell")
         rank_now = (book.get(spell) or {}).get("rank") if spell else None
         rank_note = f"; {other} hits without a verified match to your {rank_now} left out" if other else ""
+        no_weapon = lv.get(f"{name}|no_weapon_hits") or 0
+        if no_weapon:
+            rank_note += (f"; {no_weapon} hits left out because their weapon damage is unknown (no snapshot for their "
+                          "pull, or no attack power reading)")
         if n >= ex["fit_min_hits"] and lv.get(f"{name}|base") is not None:
             msp = lv[f"{name}|mean_sp"]
             base = lv[f"{name}|base"]

@@ -731,12 +731,14 @@ class Selection(unittest.TestCase):
                          'header={zone="Dungeon", level=47}, stats={s=1}, spellbook={spells={1}}, reason="gear", '
                          'auras={{name="Retribution Aura", spell_id=10300}}}, '
                          '{id=2, time=300, date="later", complete=true, stats={s=2}}}, '
-                         'pulls={{id=1, start=150, logging=true}, {id=2, start=250, logging=false}}}')
+                         'pulls={{id=3, start=50, logging=true}, {id=1, start=150, logging=true}, '
+                         '{id=2, start=250, logging=false}}}')
             output = io.StringIO()
             with contextlib.redirect_stdout(output):
                 self.assertEqual(fe.main(["--list-snapshots", "--sv", path, "--logs", "unavailable.txt"]), 0)
         self.assertIn("#1  early  level 47  Dungeon  gear (complete): 2 pull(s), 1 with logging on", output.getvalue())
         self.assertIn("#2  later  level ?  ?  ? (spellbook unavailable, no auras listed): 0 pull(s)", output.getvalue())
+        self.assertIn("Before the first complete snapshot: 1 pull(s), 1 with logging on.", output.getvalue())
 
 
 class UnreadAuras(unittest.TestCase):
@@ -1087,6 +1089,16 @@ class LogValues(unittest.TestCase):
         safe = fe.json_safe({"a": [float("nan"), 1.5, (float("inf"), "x")], "b": {"c": float("-inf")}, 2: True})
         self.assertEqual(safe, {"a": [None, 1.5, [None, "x"]], "b": {"c": None}, 2: True})
         json.dumps(safe, allow_nan=False)
+
+    def test_holy_strike_hits_without_a_known_weapon_are_counted(self):
+        hs = dict(hits=4, crits=0, misses={}, miss_pct=0.0, crit_pct=0.0)
+        w = dict(min=50, max=70, speed=2.0)
+        known = self.pull(_weapon=w, _ap_offset=0, _hits={"Holy Strike": [(67, 100, 101, 300)]})
+        no_snapshot = self.pull(_hits={"Holy Strike": [(67, 100, 101, 300)] * 2})
+        no_ap = self.pull(_weapon=w, _ap_offset=0, _hits={"Holy Strike": [(67, 100, 101, None)]})
+        lv = self.run_lv([known, no_snapshot, no_ap], dict(combat_s=100.0, abilities={"Holy Strike": hs}, casts={}),
+                         hstrike_wpn=0.5)
+        self.assertEqual((lv["Holy Strike|hits"], lv["Holy Strike|no_weapon_hits"]), (1, 3))
 
     def test_judgement_rate_counts_every_judgement_of_fury(self):
         jof = dict(hits=10, crits=1, misses={"MISS": 1}, miss_pct=8.3, crit_pct=9.1)
