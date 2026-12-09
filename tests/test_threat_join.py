@@ -1,7 +1,7 @@
 """Tests for scripts/threat_join.py: the addon's threat samples (0.3.0) lined up with a combat log.
 
-These check the join itself (which log line lands in which interval, which mob a sample is about, the time shift,
-the summaries) on a small made-up log and pull. They don't test any threat model: there is none in the script.
+These check which log line lands in each interval, which mob a sample describes, the time shift, and
+the Righteous Fury damage fit on synthetic data.
 """
 import copy
 import datetime as dt
@@ -55,6 +55,10 @@ def cast_no_target(sec, spell_id, name):
 
 def died(sec, dst):
     return f'{stamp(sec)}  UNIT_DIED,0000000000000000,nil,0x80000000,0x80000000,{dst},"Mob",0x10a48,0x80000000,0'
+
+
+def player_aura(sec, name, event):
+    return f'{stamp(sec)}  {event},{me_to(ME, "Tester")},25780,"{name}",0x2,BUFF'
 
 
 LOG = [
@@ -158,6 +162,34 @@ class ThreatJoinTest(unittest.TestCase):
         self.assertEqual((r["changes"], r["changes_with_events"], r["no_change"], r["no_change_without_events"]),
                          (4, 4, 1, 1))
 
+    def test_unknown_target_when_two_mobs_have_the_same_number_of_hits(self):
+        start = T0.timestamp()
+        events = [dict(epoch=start + 1, kind="damage", ability="melee", dst=MOB_A),
+                  dict(epoch=start + 2, kind="miss", ability="melee", dst=MOB_B)]
+        self.assertIsNone(tj.infer_guid(events, start, start + 3, self.single))
+
+    def test_rf_state_changes_use_log_aura_events_on_the_player(self):
+        auras = ("Righteous Fury", "Blessing of Salvation", "Greater Blessing of Salvation")
+        log = os.path.join(self.tmp.name, "buff-changes.txt")
+        with open(log, "w", encoding="utf-8") as fh:
+            fh.write("\n".join([LOG[0], player_aura(0.75, auras[0], "SPELL_AURA_REMOVED"),
+                                player_aura(2.50, auras[1], "SPELL_AURA_APPLIED")]) + "\n")
+        start = T0.timestamp()
+        events = tj.my_events([log], ME, start, start + 5, auras)
+        self.assertEqual([event["kind"] for event in events], ["player_aura", "player_aura"])
+        pull = dict(self.pull, buffs=[25780], buffs_source="live")
+        rows, _ = tj.intervals(pull, tj.parse_threat(THREAT), events, 0.0, self.single)
+        tj.rf_state(pull, rows, events, 0.0, auras, {}, self.consts)
+        self.assertEqual([row["rf_state"] for row in rows], ["up", "changed", "down", "changed", "salvation"])
+
+    def test_missing_starting_buffs_do_not_count_as_righteous_fury_down(self):
+        auras = ("Righteous Fury", "Blessing of Salvation")
+        for source in ("cache", "unknown"):
+            pull = dict(self.pull, buffs=[], buffs_source=source)
+            rows, _ = tj.intervals(pull, tj.parse_threat(THREAT), [], 0.0, self.single)
+            tj.rf_state(pull, rows, [], 0.0, auras, {}, self.consts)
+            self.assertEqual({row["rf_state"] for row in rows}, {"unknown"})
+
     def test_run_prints_and_writes_csv(self):
         out = io.StringIO()
         csv_path = os.path.join(self.tmp.name, "rows.csv")
@@ -217,9 +249,17 @@ class RighteousFuryFit(unittest.TestCase):
         self.assertAlmostEqual(f["phys"], 1.8)
         self.assertAlmostEqual(f["holy"], 2.7)
 
+    def test_threat_drops_are_not_used_for_the_damage_fit(self):
+        rows = self.rows(1.8, 2.7)
+        rows.append(dict(rows[0], delta=-10000))
+        f = tj.rf_fit(rows, self.CONSTS)
+        self.assertEqual(f["n"], 12)
+        self.assertAlmostEqual(f["phys"], 1.8)
+        self.assertAlmostEqual(f["holy"], 2.7)
+
     def test_lines_against_the_tooltip(self):
         text = " | ".join(tj.rf_lines(tj.rf_fit(self.rows(1.8, 2.7), self.CONSTS), (0.8, 0.9)))
-        self.assertIn("a bonus to all threat of 80% (tooltip 80%)", text)
+        self.assertIn("a bonus to all threat of 80% (latest complete tooltip 80%)", text)
         self.assertIn("1.50 x physical: 1.50 if its Holy bonus adds", text)
         self.assertIn("1.90 if it multiplies", text)
         text = " | ".join(tj.rf_lines(tj.rf_fit(self.rows(133.0, 252.7), self.CONSTS), (0.8, 0.9)))

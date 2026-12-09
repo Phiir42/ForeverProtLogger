@@ -4,19 +4,19 @@ A WoW: Forever addon (`/fpl`) and Python companion scripts. Together they feed t
 
 For work with Codex or Claude Code, see the [shared instructions](AGENTS.md) and [project handoff](workflow/HANDOFF.md).
 
-**Status (0.3.0):**
+**Status (0.3.1):**
 - **Phase 0 (API probe):** done (0.1.x). What the probe found is summarised below; the raw output is in `docs/probe/`.
 - **Phase 1 (character snapshots)** and **Phase 3 (commands and export):** built in 0.2.0 and run through Zul'Farrak on 2026-12-09 (login and talent snapshots, 19 pulls, the probe; see below). The export popup and the bank scan haven't been tried in game yet.
 - **Phase 2 (per-pull combat numbers):** these come from the game's own combat log file, through `scripts/parse_combatlog.py`, because Forever blocks the combat-log event for addons. The addon adds what the log can't give: real combat start and end, the buffs on you at the start, and checks of what is readable in combat. It also switches combat logging on in dungeons and raids.
 - **Threat samples (0.3.0):** the addon now samples your threat on your target through each pull, so `scripts/threat_join.py` can set it beside what the log shows you did. It hasn't run in game yet. The one reading per pull so far (2 s in) didn't follow damage, and the model's Righteous Fury choice waits on this.
-- **Phase 4 (`fpl_export.py` and the model's modes):** built on 2026-12-09 and run on the Zul'Farrak data (snapshot #9, 17 logged pulls; an 18th that the log has for only 0.023 s is left out). Every model input that can be measured now comes from a snapshot, a tooltip or the logged pulls, and the model takes them with `--inputs`. What can't be filled, and why, is under "Model inputs" below.
+- **Phase 4 (export and model).** For the level-47 Zul'Farrak run, `fpl_export.py --snapshot 2 --instance "Zul'Farrak"` matched 17 of 19 addon pulls. One had only 0.023 s of log coverage and one had no match. The level-48 snapshot #9 has no recorded pulls. The model accepts the export with `--inputs`. See “Model inputs” for the source and limits of each measurement.
 
 ## Layout
 
 ```
 ForeverProtLogger/   the addon (ForeverProtLogger.lua, .toc)
 scripts/             parse_combatlog.py, fpl_export.py, threat_join.py, constants.yaml, deploy.ps1, requirements.txt
-docs/                addon-design.md (the 0.3.0 spec), parser-validation.md, prompt.md, probe/ (raw probe output)
+docs/                addon-design.md (the addon spec), parser-validation.md, prompt.md, probe/ (raw probe output)
 tests/               Lua 5.1 mock of the Forever client, the addon tests, and tests of the scripts and model modes
 model/               stat-weight model, its command-line modes (model_modes.py) and its docs (tracked, so changes show as diffs)
 reference/           MidnightGatherLogger, for style only; not shipped
@@ -27,7 +27,7 @@ inputs/              generated JSON (gitignored)
 
 1. Run `scripts\deploy.ps1`. It copies `ForeverProtLogger\` into `C:\Program Files (x86)\World of Warcraft\_forever_\Interface\AddOns\`. All paths are in `scripts/constants.yaml`.
 2. The `.toc` declares `## Interface: 16001`, the same number other Forever addons use (client 1.60.1). If the game lists it as out of date, tick **Load out of date AddOns**.
-3. `/reload` (or log in). Chat shows `FPL v0.3.0 loaded`, and about 8 seconds later `FPL snapshot #1 saved (login)`. After later updates, deploy again and `/reload`.
+3. `/reload` (or log in). Chat shows `FPL v0.3.1 loaded`, and about 8 seconds later `FPL snapshot #1 saved (login)`. After later updates, deploy again and `/reload`.
 
 Everything the addon records stays in memory until you `/reload`, log out or disconnect. Only then does the game write `WTF/Account/<account>/SavedVariables/ForeverProtLogger.lua`. The chat line after each snapshot says so.
 
@@ -46,7 +46,7 @@ Everything the addon records stays in memory until you `/reload`, log out or dis
 | `/fpl export pulls` | Copy popup with the stored pulls as JSON (without the threat samples, which only the SavedVariables file has) |
 | `/fpl reset [snapshots\|pulls\|all]` | Delete recorded data after a Yes/No dialog: `snapshots` with the text archive, `pulls` with the buff descriptions, or `all` (the default), which also deletes the bank scan, probe output and error log. Settings stay, and snapshot and pull numbers keep counting up |
 | `/fpl autolog [on\|off]` | Automatic combat logging in dungeons and raids (default on). No argument shows the state |
-| `/fpl threat [on\|off]` | Threat samples in pulls (default on). No argument shows the state and what the last pull stored |
+| `/fpl threat [on\|off]` | Toggle sampling or check the current or last sampled pull. Out of combat, also shows Righteous Fury and combat logging now. |
 | `/fpl debug on\|off` | Debug mode: extra chat lines, and the diagnostic commands below |
 
 Diagnostic commands, **debug mode only** (`/fpl debug on` first):
@@ -275,7 +275,8 @@ On entering a dungeon or raid, the addon checks twice, 3 s apart, that the game 
 | `advanced` | string | Logging only: the `advancedCombatLogging` CVar, `"1"` = on |
 | `buffs` | spell IDs | Buffs on you at the start |
 | `buffs_mine` | spell IDs | The ones of those you cast (`sourceUnit == "player"`) |
-| `buffs_source` | `live` / `cache` | Read at the start, or (if hidden in combat) the last lists read out of combat |
+| `buffs_source` | `live` / `cache` / `unknown` | The pull-start aura list, the last out-of-combat list, or neither. An unknown list cannot establish that a buff was absent. |
+| `holy_sp`, `holy_sp_source`, `holy_sp_age_s` | points, source, seconds | Holy spell power at combat entry. A cached reading includes its age. These fields are absent when no reading was available and in pulls before 0.3.1. |
 | `target` | `{name, level}` | Your target at the start, if any. Inside Forever's dungeons the name is usually `"<secret>"` (hidden in combat); the parser has the names from the log |
 | `died` | bool | You died during the pull |
 | `threat` | table | 0.3.0, while `settings.threat` is on. `reads` (calls made), `stored` (samples kept: changes only), `stop` (`cap`, `secret`, `error: …` or `off` if sampling ended before the pull did). `samples`: `"t tanking status scaled raw value target;…"`, where `t` is seconds since the start (3 decimals; the sample's epoch time is `start + t`), the next five are `UnitDetailedThreatSituation(player, target)`'s returns in its order (`tanking` 1 or 0, numbers to 2 decimals), and `target` is the target serial; `"t - target"` means no values (no target or no threat list). `targets`: `"serial t guid level;…"`, serial 0 being the target at the start; `guid` is `<secret>` if the game hid it, `-` with no target |
@@ -336,7 +337,7 @@ The client presents as Classic (`WOW_PROJECT_ID` 18, expansion level 0) but runs
 - `UnitDefense`, the legacy talent API (`GetNumTalentTabs`, `GetTalentInfo`) and the `LEARNED_SPELL_IN_TAB` event are missing.
 - Item links use a new colour code, `|cnIQ3:`, which the addon removes.
 
-**The native combat log is complete:** `WoWCombatLog-*.txt` is written with `ADVANCED_LOG_ENABLED`. Damage, heal, energize and cast lines carry an advanced block for one unit: current and max health and mana, attack power, spell power, armor, the mana cost of a cast, and a last field that is the level for NPCs. For you that last field reads 39 at level 46, so it isn't your level (perhaps item level). Which unit the block describes depends on the event; see `scripts/constants.yaml`.
+**The native combat log is complete:** `WoWCombatLog-*.txt` is written with `ADVANCED_LOG_ENABLED`. Damage, heal, energize and cast lines carry an advanced block for one unit: current and max health and mana, attack power, spell power, armor, the mana cost of a cast, and a last field that is the level for NPCs. For the player, that last field matched the average equipped item level over 16 slots, rounded down, at all 173 recorded boss encounters. [Parser validation](docs/parser-validation.md) gives the comparison. Which unit the block describes depends on the event; see `scripts/constants.yaml`.
 
 ## Combat log parser
 
@@ -362,6 +363,7 @@ Run:
 | `--gap` | Seconds without a hostile exchange that end a pull (default 5, in `constants.yaml`) |
 | `--gap-sensitivity` | Pull counts and lengths for several gaps |
 | `--summary` | Print the model's LOG inputs over the selected pulls |
+| `--combatant` | Print your stats, armor and talent points at each boss encounter, and what changed in talents and gear since the previous one; also write the boss encounter records (below). Off by default: without it, output is as before |
 | `--out`, `--no-write` | Where to write the pull records (default `inputs/pulls_<log>.json`) |
 
 ### Pull record (schema 1)
@@ -390,8 +392,57 @@ One JSON object per pull, in `inputs/pulls_<log>.json` under `pulls`:
 | `regen` | Seconds and mana gained inside and outside the five-second rule, from intervals with no cast or energize |
 | `out5_s`, `spends` | Seconds outside the five-second rule; times of your mana spends |
 | `before` | Gap since the previous pull, seconds of drinking or Cannibalize in it, mana at the previous end and at this start |
+| `combatant` | Only with `--combatant`, and only on pulls overlapping a boss encounter: your `COMBATANT_INFO` record from that encounter (below) |
 
-**What the log can't supply:** threat, auras applied before the file starts, your level, tooltips, talents and gear. Those come from the addon.
+**What the log can't supply:** threat, auras applied before the file starts, your level, tooltips, and talents and gear outside boss encounters. Those come from the addon.
+
+**Environmental damage** (`ENVIRONMENTAL_DAMAGE`: falling, fire, drowning) is left out. It doesn't open or extend a pull, it isn't incoming damage, and the advanced block on its line isn't read, so the HP it costs you shows only in your next logged block.
+
+### Boss encounter record (`--combatant`)
+
+At each boss encounter the game writes a `COMBATANT_INFO` line for every group member, right after `ENCOUNTER_START`. Ordinary pulls get none. The parser reads yours (the GUID in `constants.yaml`): stats, ratings, armor, spec, talents and gear as the game had them at the pull.
+
+With `--combatant`, the JSON also includes an `encounters` record for each boss start within the time and zone filters. The encounter list ignores `--min-mobs`. Pulls in the same zone that overlap a complete encounter receive its `combatant`. For a missing end event, the parser links only the first pull already in progress or opened under that boss before the next boss starts. An unrecognized player record produces a `WARNING COMBATANT_INFO` on stderr.
+
+| Field | Meaning |
+|---|---|
+| `index`, `log` | Order in its log; the log's file name |
+| `encounter_id`, `name`, `difficulty_id`, `group_size`, `instance_id` | From `ENCOUNTER_START` |
+| `zone` | From `ZONE_CHANGE` |
+| `start`, `t_start`, `end`, `t_end` | Local time and seconds from the start of the log, at `ENCOUNTER_START` and `ENCOUNTER_END` (empty if the log has no end) |
+| `kill`, `fight_time_ms` | From `ENCOUNTER_END`: true for a kill, false for a wipe; the fight's length in ms |
+| `pulls` | The `index` of each pull in the same log that overlaps the encounter, including pulls that `--min-mobs` or the time window left out of `pulls`. A boss pull usually opens a moment before `ENCOUNTER_START`, so the pull's own `encounter` is often empty |
+| `me_at_start`, `me_at_start_age_s` | Your last advanced block before `ENCOUNTER_START`, as on pulls, and its age in seconds |
+| `combatant` | Your `COMBATANT_INFO` (below) with its `time`, `encounter_id` and `encounter`; empty if the encounter has no line for you |
+
+`COMBATANT_INFO` splits into 34 fields at the commas outside brackets; positions count the event name as 0. "Verified" means checked against a value known from elsewhere; the evidence is in `docs/parser-validation.md`.
+
+| Pos | Field | Unit | Status |
+|---|---|---|---|
+| 1 | `guid` | GUID | Verified: yours, as in `constants.yaml` |
+| 2 | `faction` | 0 or 1 | Unknown: 0 on every line seen. Retail writes 0 for Horde, and you are Horde |
+| 3, 4 | `stats.strength`, `stats.agility` | points, buffs included | Match the 7 Dec character sheet (179, 73); no second check |
+| 5 | `stats.stamina` | points, buffs included | Verified: max HP is a per-level base + 15 × Stamina (levels 41–47) |
+| 6 | `stats.intellect` | points, buffs included | Verified: max mana is a per-level base + 15 × Intellect |
+| 7 | `stats.spirit` | points, buffs included | Matches the sheet (126); no second check |
+| 8–23 | `ratings`: `dodge`, `parry`, `block`, `crit_melee`, `crit_ranged`, `crit_spell`, `speed`, `leech`, `haste_melee`, `haste_ranged`, `haste_spell`, `avoidance`, `mastery`, `versatility_damage_done`, `versatility_healing_done`, `versatility_damage_taken` | rating points, not % | `parry` (9) verified: 15, the probe's `GetCombatRating(CR_PARRY)`. The other names follow retail's order and are unverified. `block` (10) and the three crits (11–13, always equal) are above 0 on some lines; `dodge` (8) and 14–23 are 0 on every line |
+| 24 | `armor` | armor | Verified: equals the advanced block's armor (164 of 165 encounters) |
+| 25 | `spec_id` | Forever's spec ID | Verified: 1486, the spec ID in your item links (probe). Group members show 1484–1491 |
+| 26 | `talents` | `node_id`, `entry_id`, `rank` for each ranked node | Verified: 14 nodes, 37 points and their ranks, as in the probe; Reckoning (node 105627) gains a rank at each level from 45 to 47. The IDs are presumably the `C_Traits` node and entry IDs that the addon snapshot's `talents.nodes` names (not yet checked). `talent_points` is the sum of the ranks |
+| 27 | `pvp_talents` | four IDs | Unknown: always 0 |
+| 28 | `items` | `slot`, `item_id`, `item_level`, `enchants`, `bonus_ids`, `gem_ids`. 19 slots in inventory order (1 head … 16 main hand, 17 off hand, 18 ranged, 19 tabard); empty slots are left out | Verified: item IDs and levels in slots 16 and 17 (probe item links); the item levels as a whole (their 16-slot average is the advanced block's last field). `enchants`: the permanent enchant first (verified), the temporary one (oil, stone) second (verified), the third always 0 (unknown). `bonus_ids` unknown (29 IDs from 12718 to 12917); no gems seen |
+| 29 | `auras` | `source_guid`, `spell_id`, `value` | Only some auras: at Overseer Mugg three of your own, with IDs the log never names, while the pull's `buffs_at_start` had eleven. Spells and casters read right (Warchief's Blessing 16609; Blessing of Blackfathom 8733 from the null GUID); `value` unknown, always 1 |
+| 30–33 | `pvp_honor_level`, `pvp_season`, `pvp_rating`, `pvp_tier` | – | Unknown: always 1, 0, 0, 0 |
+
+`--combatant` prints one line per encounter: Str to Spi, armor, spec, talent points and the ratings above 0 from `COMBATANT_INFO`, and max HP, spell power, attack power and max mana from `me_at_start`. Under it, what changed since the previous encounter:
+
+```
+start                boss                       result pulls    Str  Agi  Sta  Int  Spi  armor  spec talents     HP   SP    AP  mana  ratings
+WoWCombatLog-120626_202402.txt:
+2026-12-06 23:40:15  Twilight Commander Zarmok  kill   76       172   81  286   92  115   3148  1486      37   4826   95   854  2264  -
+2026-12-06 23:56:36  Nar'gurk                   kill   91       173   73  322   92  115   4444  1486      37   5366   89   844  2264  parry 15
+    changed: slot 3 item 7718 -> 287014; slot 10 item 14949 -> 287012; slot 12 item 9588 -> 275000; slot 16 enchants [853, 25, 0] -> [853, 0, 0]
+```
 
 ## Model inputs (`fpl_export.py`)
 
@@ -409,11 +460,16 @@ By default it takes the latest complete snapshot and every pull since your last 
 | `--instance` | Only pulls in this instance or zone (`any` = any instance) |
 | `--min-mobs` | Only logged pulls with at least this many attackers |
 | `--snapshot` | The snapshot to use (default: the latest complete one) |
-| `--logs` | These combat log files instead of the ones in the Logs folder that cover the pulls |
+| `--list-snapshots` | List saved snapshots, their level and zone, and the number of pulls recorded under each. Reads SavedVariables only. |
+| `--logs` | Use the specified files. By default the exporter finds logs that cover the pulls in both the active Logs folder and the configured Warcraft Logs archive. |
 | `--sv` | Another SavedVariables file |
 | `--out`, `--no-write` | Where to write the file, or don't write it |
 | `--no-diff` | Don't print the differences |
 | `--bootstrap` | Resamples for the standard errors (default 200, in `constants.yaml`) |
+
+If you changed gear after a dungeon and have no pulls in the new gear, the exporter suggests an earlier snapshot with logging on. Use `--list-snapshots` to see the recorded history. For the saved 9 December Zul'Farrak run, `--snapshot 2 --instance "Zul'Farrak"` selects the level-47 gear window.
+
+For matched boss pulls, `checks.boss_encounters` compares the player's logged attributes and armor with the selected sheet. Each row also includes max health, max mana, spell power and armor from the preceding native advanced block, with its age. These diagnostic readings can include group buffs and leave the buff-independent sheet intact.
 
 Every value in the file is `{"value", "source", "n", "se", "note"}`. The source is `snapshot` (the character sheet), `tooltip` (a spell or talent tooltip in the snapshot), `items`, `snapshots:n=…` (a fit across snapshots), `pulls:n=…` (the logged pulls), `pulls:n=…+tooltip` (a log fit and the tooltips combined), `constants.yaml`, or `model` (kept from the model, with the reason). `n` is the sample size of what the value is taken over (attackers with a known level for `MOB_LVL`, crits for a crit multiplier); `se` is the standard error, from a bootstrap over the pulls for values from the logs.
 
@@ -436,7 +492,7 @@ How the pulls and the log values are read:
 | `buffs` | The auras removed and kept, with their effects and where each value came from |
 | `buff_independent_overrides` | Assumptions that change without group buffs: no Mana Spring, no Windfury, Fire Shield or weapon oil procs, `KINGS` from your own stat multipliers only |
 | `FIGHT`, `TALENTS`, `ASSUMPTIONS` | The model's dictionaries. `KINGS` is the product of every stat multiplier you had (Blessing of Kings, the camp's Fish Bowl); the conversion factors the snapshots can't measure come from `constants.yaml` |
-| `per_pull` | Each pull's start mana (and where it was read) and length, for the per-pull mode; pulls the export turned down carry `skip` |
+| `per_pull` | Start mana, source, and length. A rejected match carries `skip`. When the addon recorded Holy spell power, `spell_power_at_start` gives each matched addon reading and the native log reading with their ages. |
 | `checks` | Block value against the doc's formula, spell power against items and buffs, the snapshot's buffs against the pulls' (`char_vs_pulls`), Improved Righteous Fury from the swings you took and the pulls without Righteous Fury (`imp_rf`), the patches the pulls span or the model's numbers predate (`patches`), ability damage against the tooltips, the log's attack power offset, rating conversions |
 | `log_summary` | The parser's summary of the selected pulls |
 | `items` | What you wear, your bags and bank, set bonuses and slots, for the gear mode |
@@ -469,7 +525,11 @@ Filled, with caveats:
 .venv\Scripts\python scripts\threat_join.py --since 2026-12-12T20:00 --lag-scan --csv threat.csv
 ```
 
-For each pull with threat samples that a combat log covers, it lists each change in your threat on your target beside what you did to that mob since the previous sample: damage by ability (with its school), misses, and the heals, mana gains and casts that spread threat over every mob. Where the game hid the target's GUID, the target is the mob you hit most with single-target attacks while it was set. Then it lists the intervals in which only one ability touched the target, with the threat change per point of damage. `--lag-scan` shows how well samples and log line up for time shifts of −0.5 to +0.5 s (`--lag` sets one); `--csv` writes one row per interval. It fits nothing: what threat follows on Forever is the question the samples are for.
+The report matches target threat changes to your damage, misses, heals and casts in the native log. When a GUID is hidden, it uses the mob with the most single-target attacks during that target selection. A tie leaves the target unknown. Use `--lag-scan` to compare time shifts from −0.5 to +0.5 seconds, `--lag` to set one, or `--csv` to export the intervals.
+
+The Righteous Fury check fits threat per point of white-swing and plain Holy damage separately for intervals with the buff up and down. The fit excludes intervals with an unknown starting state, a buff transition, or known Blessing of Salvation. With the recorded +80% all-threat and +90% Holy tooltip, the additive interpretation predicts a Holy-to-physical ratio of 1.50. The multiplicative interpretation predicts 1.90. A dungeon recording with continuous threat samples and matching log events is still needed to test those predictions.
+
+Use `/fpl threat` to check Righteous Fury and combat logging before a run. During the pull it reports numeric samples and any reason the recorder stopped. The new `value_samples` field counts stored samples with a numeric threat value, including zero. `aggro_losses` counts observed transitions from tanking to not tanking the same target with readable values on both sides. Target switches and gaps start a new comparison. Older pulls retain their original sample data.
 
 ## The model's modes
 
@@ -488,7 +548,9 @@ For each pull with threat samples that a combat log covers, it lists each change
 
 With no arguments the model prints exactly what it printed before these modes existed (`tests/test_model_modes.py` checks it).
 
-In the gear mode each swap is one rerun of the model, so an item that changes several stats is priced as a whole rather than stat by stat; a weapon's damage and speed go in too. A ring or trinket is tried in place of each one you wear, and an item for an empty slot counts in full. Enchants count on both sides: yours stays on the old item and is counted as lost, the new item's own counts. An item that would turn on a set bonus counts it (and shows the score without it); one that takes off a piece of a set you wear also shows a worst case without that set's scored bonuses. Items within 0.05 of what you wear are listed as about the same. Items you can't use, and items for slots the mode doesn't handle, are listed by name, and the last line says when the bank was last scanned.
+Gear mode reruns the model with all the changes from each swap. Rings and trinkets are compared with both occupied slots. A weapon comparison needs damage and speed for both weapons. Shield swaps account for gaining or losing a Mithril Spike using the model's calibrated damage and proc rate. Effects on either item that the model cannot price are listed.
+
+Set bonuses use the current number of equipped pieces, including for bank items scanned earlier. For a newly reached bonus the report includes the score without it. Removing a set piece can also show a worst case with its scored bonuses lost. Hit losses use the miss rates in the inputs. When the modeled hit-dependent attacks had zero misses, a second score shows how the swap would fare with spare hit. Items within 0.05 Stamina-equivalents of the equipped choice are listed as about the same.
 
 ## Tests
 

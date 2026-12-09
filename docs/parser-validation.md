@@ -86,3 +86,99 @@ SP takes only 2–4 distinct values per log (group buffs), so these fits are onl
 - **Disarm:** mobs' Disarm (6713) makes your white swings unarmed, with a fixed raw amount of 58–68 and 2–8 damage. These swings had been counted as glancing blows. The parser now leaves them out and counts them separately.
 - **No glancing blows in Krol'dok:** against level-41 mobs at level 46 there are none; Dec 5 had 9.3% against level-43 mobs.
 - **Krol'dok white swing count:** 1,179 against the doc's 527, which may have been a single target or a shorter window. Miss and dodge rates agree in shape.
+
+## COMBATANT_INFO at boss encounters (2026-12-09)
+
+`--combatant` reads your `COMBATANT_INFO` line at each boss encounter. Its layout (README, "Boss encounter record") was checked on all 19 logs, 7 Nov to 9 Dec:
+
+```powershell
+.venv\Scripts\python scripts\parse_combatlog.py "<Logs>\WoWCombatLog-120626_202402.txt" --zone "Krol'dok Stronghold" --combatant --no-write
+```
+
+- All 605 `COMBATANT_INFO` lines (35 players; 173 of them yours) split into the same 34 fields, and the parser refuses none. Every line follows `ENCOUNTER_START`, one per group member.
+- These checks cover 18 of the 19 logs: the 23 Nov log stopped the parser then (see below). They hold 165 boss encounters, and every one has your line.
+- Levels below are your talent points + 9, which assumes every point is spent; the probe's level 46 on 8 Dec agrees. Just after a level-up the count can lag: on 10 Nov two of three encounters whose points say level 24 have level 25's mana base (272, not 245). The level 44–47 table below has one base per level, so the count held there.
+
+### Checked against known values
+
+| Field (position) | Known value | Result |
+|---|---|---|
+| Stamina (5) | Max HP in the advanced block last logged before `ENCOUNTER_START` | A per-level base + 15 × Stamina at every encounter at levels 44–47 (table below). The 7 Dec sheet fits as well: HP 4796 = 536 + 15 × 284 |
+| Intellect (6) | Max mana, the same way | A per-level base + 15 × Intellect at every encounter at levels 44–47, and below wherever Intellect varied within a level (level 39: 53 encounters, Intellect 68–86, base 680 at all). The 7 Dec sheet: mana 2099 = 884 + 15 × 81 |
+| Strength, Agility, Spirit (3, 4, 7) | 7 Dec sheet: 179, 73, 126 | Overseer Mugg, 7 Dec 00:12: 179, 73, 126. No second check |
+| Armor (24) | The advanced block's armor | Equal at 164 of 165 encounters. At Ragglesnout (25 Nov) the block was 4.5 s old and read 1271; the next one, 0.3 s after the line, read 2751 like `COMBATANT_INFO` |
+| Spec (25) | Probe: 1486 in your item links | 1486 on all 173 of your lines |
+| Parry rating (9) | Probe, 8 Dec: `GetCombatRating(CR_PARRY)` 15 | 15 from Nar'gurk (6 Dec 23:56) on, when the Krol'dok gear went on; 0 before |
+| Talents (26) | Probe, 8 Dec, level 46: 14 ranked nodes, 37 points, ranks 5,5,4,3,3,3,3,2,2,2,2,1,1,1, Reckoning the only talent at rank 4 | The same at level 46. Node 105627 (Reckoning) is at rank 3 at level 45 (36 points), 4 at 46 (37) and 5 at 47 (38) |
+| Item level (28) | The advanced block's last field | Equal at all 165 encounters to the item levels averaged over 16 slots (shirt, ranged and tabard left out; your ranged slot is always empty) and rounded down. Probe: Sacrificial Sword 42 and Twilight Barrier 46, as logged |
+| Permanent enchant (28, first of three) | Probe links `item:279886:853` and `item:275051:463`; `ENCHANT_APPLIED` "Strength +7" on gloves 287012 at 23:50:15 (6 Dec) | 853 and 463; 927 on 287012 from Nar'gurk (23:56) on |
+| Temporary enchant (28, second) | `ENCHANT_REMOVED` Shadow Oil from sword 279886 at 23:44:51 (6 Dec) | 25 at Grox (23:19) and Zarmok (23:40); 0 at Nar'gurk (23:56) |
+| Slot order (28) | Inventory slots | Slot 4 holds the shirt (item level 1), 16 the sword, 17 the shield |
+
+### HP and mana bases by level
+
+| Level | Encounters | Stamina | Intellect | Max HP − 15 × Stamina | Max mana − 15 × Intellect |
+|---|---|---|---|---|---|
+| 44 (5 Dec) | 8 | 246–262 | 81–101 | 467 | 830 |
+| 45 (6 Dec, Revelosh) | 1 | 268 | 88 | 506 | 857 |
+| 46 (6–8 Dec) | 8 | 286–326 | 81–126 | 536 | 884 |
+| 47 (8–9 Dec) | 3 | 287 | 85–103 | 577 | 896 |
+
+Each base is the same at every encounter of its level while Stamina and Intellect vary, so the 15 per point is measured, not assumed. At level 41 (1 Dec) HP also takes 15 per Stamina, but at levels 38 and 39 it takes 10 (bases 384 and 417). Warchief's Blessing adds a flat 300 HP that `COMBATANT_INFO`'s Stamina doesn't include: at level 41, 676 with it and 376 without. The model's 15 HP per Stamina holds at level 46.
+
+### Not verified
+
+| Field (position) | What the 605 lines show |
+|---|---|
+| Faction (2) | 0 on every line. Retail writes 0 for Horde, and you are Horde (Warchief's Blessing) |
+| Dodge rating (8), positions 14–23 | 0 on every line. Dodge from Agility and Defense is not a rating, so 0 fits |
+| Block rating (10), crit ratings (11–13) | Above 0 on 42 and 97 lines (18 Nov: block 10, crit 7 in all three). The three crits are always equal. Nothing known to check them against; the names follow retail's order |
+| PvP talents (27), positions 30–33 | (0,0,0,0) and 1, 0, 0, 0 on every line |
+| Third enchant value (28) | 0 on all 1,932 enchanted items |
+| Bonus IDs, gems (28) | 29 bonus IDs from 12718 to 12917, on 725 items; meaning unknown. No gems |
+| Aura `value` (29) | 1 on all 1,509 entries. The list holds only some auras: three of yours at Overseer Mugg, with IDs the log never names, while the pull's `buffs_at_start` had eleven |
+
+### Default output unchanged
+
+Without `--combatant`, the JSON file (all but `generated`), stdout and stderr match the previous parser's on the 5, 6 and 8 Dec logs (`--zones --summary`), and on the 6 Dec log with filters (`--zone "Krol'dok Stronghold" --since 2026-12-06T23:15 --until 2026-12-07T00:23 --min-mobs 2 --summary --gap-sensitivity --zones`). The unit tests (`tests/test_parse_combatlog.py`) use real lines from these logs.
+
+### Found while checking
+
+- **The pull's `encounter` field misses most boss pulls.** It is set when a pull opens, and a boss pull usually opens a moment before `ENCOUNTER_START` (at Zarmok, on a Judgement 2 ms before). Of the 173 pull links in the encounter records, the pull's own `encounter` names the boss on 80, is empty on 92 and names another boss on 1. The encounter records link pulls by overlap instead. The pull field is unchanged, so default output stays the same.
+- **9 encounters overlap no pull:** seven Kresh kills and two Relic Guardian kills during which no hostile exchange involved you. Their `pulls` is empty; their `combatant` is still read.
+- **The 23 Nov log stopped the parser** at an `ENVIRONMENTAL_DAMAGE` line (23:40:09). This is fixed now; see "ENVIRONMENTAL_DAMAGE" below. Read since, that log adds 8 boss encounters, each with your line. That makes 173 encounters in the 19 logs, one for each of your 173 lines; the checks above cover the other 165.
+- **The advanced block's last field** is your average equipped item level, rounded down (above), not your level: 39 at levels 44–45, 40–41 at 46.
+
+## ENVIRONMENTAL_DAMAGE (2026-12-09)
+
+All 137 `ENVIRONMENTAL_DAMAGE` lines in the 19 logs have the same 39 fields, in this order:
+- the 8 base fields;
+- the 19-field advanced block, for the damaged unit;
+- the type: `Falling` (94 lines), `Fire` (25) or `Drowning` (18);
+- the 10-field damage suffix. The amount equals the base amount on every line; the school is 1 for falling and drowning, 4 for fire.
+
+The parser read the type first, so it took each block one field late. On 135 lines the shifted block began with the null owner GUID, and nothing used it. The other 2 are fire damage to your companion pet, Mini Diablo (23 Nov, 23:40:09 and 23:40:46). There the shifted block began with your GUID, as the pet's owner, so the parser read it as your own block and stopped at `Fire`, the field it took for your level.
+
+The parser now reads the block and the type where they are. Environmental damage is still left out (README, "Pull record"): it doesn't open or extend a pull, it isn't incoming damage, and its block isn't read into your HP and mana, or into a unit's level and armor. 40 of the lines are damage to you; the HP lost shows in your next logged block.
+
+- **Default output unchanged:** on all 18 logs the parser read before, the JSON (all but `generated`), stdout and stderr match the previous parser's, with `--zones --summary`. These include the 5, 6 and 8 Dec logs, which hold 3, 32 and 4 of these lines (7 of them damage to you, all on 6 Dec), so the check covers the choice above.
+- **The 23 Nov log** now reads without warnings: 74 pulls, 30 in Scarlet Monastery and 44 in Razorfen Downs. In all eight boss encounters, the armor and the mean equipped item level rounded down agree with the last advanced block before the encounter. The highest age of any of those blocks was 14.772 s.
+- `tests/test_parse_combatlog.py` checks the layout and the choice on the pet's line and yours at 23:40:09.
+
+## December tuning in the archived logs
+
+Improved Righteous Fury was rank three in each boss record used here (talent node 105634, entry 130358, matched to the SavedVariables talent tree). Only swings during a logged active self-cast Righteous Fury aura (25780) count. Each NPC's `SWING_DAMAGE` was paired with the player's `SWING_DAMAGE_LANDED` at the same timestamp, matching source, target and damage fields. The comparison excludes crits, glances, crushes, blocks, resists, absorbs, and swings with base damage below 40.
+
+For each swing, divide the damage taken by the log's base damage after applying armor. The denominator is `base × (1 − armor / (armor + 400 + 85 × attacker level))`. The NPC block supplies its level and the player block supplies armor at that swing.
+
+| Local event date | Eligible swings | Median observed / armor-only damage |
+|---|---:|---:|
+| 1 Dec | 52 | 0.9135 |
+| 5 Dec | 8 | 0.8832 |
+| 6 Dec | 12 | 0.8848 |
+| 7 Dec, after midnight in the 6 Dec log | 12 | 0.8828 |
+| 8 Dec | 9 | 0.8800 |
+
+At the same talent rank, these readings put the change from about 9% to about 12% mitigation between the 1 and 5 December runs. The 8 December result also agrees with 12%.
+
+Fresh Light's Fury shield amounts were paired with unique Seal of Fury hits within 50 ms, excluding crits and mitigated hits. The median shield amount divided by hit damage rose from 0.435 on 1 December (1,039 pairs) to 0.857 on 5 December (193 pairs). These are shield grants, not the amount subsequently absorbed. The damage spell IDs for Seal of Fury, Judgement of Fury, and Holy Shield changed between those runs. The archive does not isolate a same-rank damage reduction across that interval.

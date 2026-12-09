@@ -4,6 +4,7 @@ Unit tests feed made-up records to the exporter's pieces. The last class runs th
 SavedVariables and combat log of the Zul'Farrak run (2026-12-09) when they're on this machine, and is skipped
 otherwise.
 """
+import contextlib
 import io
 import json
 import math
@@ -329,6 +330,28 @@ class BuffTexts(unittest.TestCase):
         self.assertEqual(fe.unread_numbers("Increases Stamina by 12 and your Frobs by 8."), ["8"])
         self.assertEqual(fe.unread_numbers("Stamina increased by 15 for 30 min."), [])
 
+    def test_grouped_stats_require_a_positive_effect(self):
+        self.assertEqual(fe.parse_effects("Increases Stamina and Armor by 12."), {"sta": 12, "armor": 12})
+        self.assertEqual(fe.parse_effects("Stamina and Spirit reduced by 12."), {})
+        self.assertEqual(fe.unread_numbers("Stamina and Spirit reduced by 12."), ["12"])
+        self.assertEqual(fe.unread_numbers("Reduces Stamina and Armor by 12."), ["12"])
+
+    def test_ranged_attack_power_is_not_used_for_melee(self):
+        text = "Ranged attack power increased by 140. Melee attack power increased by 80."
+        self.assertEqual(fe.parse_effects(text), {"ap": 80})
+        self.assertEqual(fe.unread_numbers(text), [])
+
+    def test_conflicting_tooltip_values_are_not_silently_ignored(self):
+        text = "Stamina increased by 12. Increases Stamina by 15."
+        self.assertEqual(fe.parse_effects(text), {})
+        self.assertEqual(fe.unread_numbers(text), ["12", "15"])
+
+    def test_resistance_disagreement_is_reported(self):
+        snap = dict(auras=[aura(10957, "Shadow Protection", "Shadow resistance increased by 48.")])
+        (rec,) = fe.classify_auras(snap, CONSTS, {})
+        self.assertEqual(rec["effects"], {"resist": 48})
+        self.assertIn("resist 48 differs", rec["notes"][0])
+
     def test_tooltip_buff_with_a_number_it_cant_read_stops(self):
         snap = dict(auras=[aura(1249519, "Well Fed", "Increases Stamina by 12 and your Frobs by 8.")])
         with self.assertRaises(fe.UnknownBuffs) as cm:
@@ -426,6 +449,63 @@ class ItemLines(unittest.TestCase):
         self.assertEqual(r["temp_enchants"], [dict(name="Lesser Wizard Oil", left="(18 min)")])
         self.assertEqual(r["stats"], {})
 
+    def test_shield_spike_id_survives_without_tooltip(self):
+        shield = {"name": "Shield", "class": "Armor", "subclass": "Shields", "equip_loc": "INVTYPE_SHIELD"}
+        self.assertTrue(fe.item_record(dict(shield, enchant_id=463), CONSTS, {}, 48)["mithril_spike"])
+        self.assertFalse(fe.item_record(dict(shield, enchant_id=0), CONSTS, {}, 48)["mithril_spike"])
+        self.assertNotIn("mithril_spike", fe.item_record(shield, CONSTS, {}, 48))
+
+
+class FindLogs(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.active = os.path.join(tmp.name, "active")
+        self.archive = os.path.join(tmp.name, "archive")
+        os.mkdir(self.active)
+        os.mkdir(self.archive)
+        self.consts = dict(CONSTS, paths=dict(combat_logs_dir=self.active, combat_log_archive=self.archive))
+
+    def write_log(self, directory, name, first, last, copy_time=None, tail=""):
+        path = os.path.join(directory, name)
+        with open(path, "wb") as fh:
+            fh.write((first + "  COMBAT_LOG_VERSION,22,ADVANCED_LOG_ENABLED,1\r\n").encode())
+            fh.write((last + "  ZONE_CHANGE,1,End,0\r\n" + tail).encode())
+        if copy_time is not None:
+            os.utime(path, (copy_time, copy_time))
+        return path
+
+    def find(self, start, end, explicit=None):
+        return fe.find_logs(self.consts, explicit, fe.epoch_of(start), fe.epoch_of(end))
+
+    def test_archive_overlap_uses_real_timestamp_and_supports_both_names(self):
+        archived = self.write_log(self.archive, "Archive-WoWCombatLog-110826_232039.txt",
+                                  "11/8/2026 23:20:39.193-5", "11/9/2026 00:23:16.429-5",
+                                  tail="partial trailer " + "x" * 20000)
+        plain = self.write_log(self.archive, "WoWCombatLog-110926_002500.txt",
+                                "11/9/2026 00:25:00.125-5", "11/9/2026 00:37:16.429-5")
+        self.assertEqual(self.find("2026-11-09T00:15", "2026-11-09T00:33"), [archived, plain])
+
+    def test_archive_copy_time_does_not_make_distant_log_overlap(self):
+        copied = fe.epoch_of("2026-12-06T21:29")
+        self.write_log(self.archive, "Archive-WoWCombatLog-110726_213548.txt",
+                       "11/7/2026 21:35:48.634-5", "11/7/2026 23:30:47.963-5", copy_time=copied)
+        current = self.write_log(self.archive, "Archive-WoWCombatLog-120626_202402.txt",
+                                  "12/6/2026 20:24:02.626-5", "12/6/2026 21:30:11.000-5", copy_time=copied)
+        self.assertEqual(self.find("2026-12-06T21:15", "2026-12-06T21:25"), [current])
+
+    def test_active_copy_wins_for_matching_session_filename(self):
+        archived = self.write_log(self.archive, "Archive-WoWCombatLog-120626_202402.txt",
+                                  "12/6/2026 20:24:02.626-5", "12/6/2026 21:30:11.000-5")
+        active = self.write_log(self.active, "WoWCombatLog-120626_202402.txt",
+                                "12/6/2026 20:24:02.626-5", "12/6/2026 21:30:11.000-5",
+                                copy_time=fe.epoch_of("2026-12-06T21:31"))
+        self.assertEqual(self.find("2026-12-06T21:15", "2026-12-06T21:25"), [active])
+        self.assertEqual(self.find("2026-12-09T21:15", "2026-12-09T21:25", explicit=[archived, active]),
+                         [archived, active])
+        with self.assertRaisesRegex(fe.Stop, "no such combat log"):
+            self.find("2026-12-06T21:15", "2026-12-06T21:25", explicit=[os.path.join(self.active, "missing.txt")])
+
 
 class MatchPulls(unittest.TestCase):
     def lp(self, index, t0, dur):
@@ -450,6 +530,14 @@ class MatchPulls(unittest.TestCase):
         self.assertIs(pairs[0][1], lp)
         self.assertEqual(rej, [])
 
+    def test_start_tolerance_is_only_for_pulls_missing_an_end(self):
+        old = dict(id=3, start=1000.0)
+        farther, closer = self.lp(4, 998, 10), self.lp(7, 999, 8)
+        pairs, _ = self.match(old, [farther, closer])
+        self.assertIs(pairs[0][1], closer)
+        pairs, _ = self.match(dict(old, stop=1004), [self.lp(5, 995, 4.5)])
+        self.assertIsNone(pairs[0][1])
+
 
 class Selection(unittest.TestCase):
     def snap(self, sid, t, level, item):
@@ -471,6 +559,49 @@ class Selection(unittest.TestCase):
         sel, rule = fe.select_pulls(db, snaps, snaps[3], args, consts)
         self.assertEqual([p["id"] for p in sel], [4])
         self.assertNotIn("until", rule)
+
+    def test_gear_change_endpoint_is_exclusive_unless_until_is_explicit(self):
+        epoch = fe.epoch_of("2026-12-01T00:00")
+        snaps = [self.snap(1, epoch + 100, 47, 1), self.snap(2, epoch + 200, 48, 2)]
+        db = dict(pulls=[dict(id=1, start=epoch + 150), dict(id=2, start=epoch + 200)])
+        default = types.SimpleNamespace(since=None, until=None, instance=None)
+        consts = dict(CONSTS, patches=[])
+        pulls, _ = fe.select_pulls(db, snaps, snaps[0], default, consts)
+        self.assertEqual([p["id"] for p in pulls], [1])
+        pulls, _ = fe.select_pulls(db, snaps, snaps[1], default, consts)
+        self.assertEqual([p["id"] for p in pulls], [2])
+        iso_until = fe.dt.datetime.fromtimestamp(epoch + 200).isoformat()
+        pulls, _ = fe.select_pulls(db, snaps, snaps[0], types.SimpleNamespace(since=None, until=iso_until,
+                                                                             instance=None), consts)
+        self.assertEqual([p["id"] for p in pulls], [1, 2])
+
+    def test_hint_uses_earlier_logged_pull_in_requested_instance(self):
+        snaps = [dict(self.snap(i, t, lvl, i), stats={"some": 1}, spellbook={"spells": [1]})
+                 for i, t, lvl in [(1, 100, 47), (2, 200, 48), (3, 300, 48), (4, 400, 48)]]
+        db = dict(pulls=[dict(id=1, start=120, zone="Target", logging=True),
+                         dict(id=2, start=240, zone="Other", logging=True),
+                         dict(id=3, start=350, zone="Target", logging=False)])
+        c = dict(CONSTS, patches=[])
+        args = types.SimpleNamespace(since=None, until=None, instance="target")
+        self.assertIn("--snapshot 1", fe.earlier_snapshot_hint(db, snaps, snaps[-1], args, c))
+        args.instance = None
+        self.assertIn("--snapshot 2", fe.earlier_snapshot_hint(db, snaps, snaps[-1], args, c))
+        args.since = fe.dt.datetime.fromtimestamp(200).isoformat()
+        self.assertNotIn("--snapshot 2", fe.earlier_snapshot_hint(db, snaps, snaps[-1], args, c))
+
+    def test_snapshot_list_uses_only_saved_variables(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = os.path.join(directory, "SavedVariables.lua")
+            with open(path, "w", encoding="utf-8") as fh:
+                fh.write('ForeverProtLoggerDB = {snapshots = {{id=1, time=100, date="early", complete=true, '
+                         'header={zone="Dungeon", level=47}, stats={s=1}, spellbook={spells={1}}, reason="gear"}, '
+                         '{id=2, time=300, date="later", complete=true, stats={s=2}}}, '
+                         'pulls={{id=1, start=150, logging=true}, {id=2, start=250, logging=false}}}')
+            output = io.StringIO()
+            with contextlib.redirect_stdout(output):
+                self.assertEqual(fe.main(["--list-snapshots", "--sv", path, "--logs", "unavailable.txt"]), 0)
+        self.assertIn("#1  early  level 47  Dungeon  gear (complete): 2 pull(s), 1 with logging on", output.getvalue())
+        self.assertIn("#2  later  level ?  ?  ? (spellbook unavailable): 0 pull(s)", output.getvalue())
 
 
 def at(iso):
@@ -566,6 +697,55 @@ class RighteousFury(unittest.TestCase):
         self.assertEqual((r["pulls"], r["pulls_without_rf"]), (3, [3]))
         self.assertIn("tooltip says 12%", r["note"])
 
+    def test_unknown_buffs_excluded_from_armor_comparison(self):
+        lp = dict(_taken=self.rows(1.0, 20))
+        pairs = [(dict(id=i, buffs=[], buffs_source=source), lp)
+                 for i, source in enumerate(("unknown", "cache"), 1)]
+        r = fe.rf_mitigation(pairs, CONSTS, {}, 0.12)
+        self.assertEqual(r["pulls_unknown_rf"], [1, 2])
+        self.assertEqual(r["pulls_without_rf"], [])
+        self.assertNotIn("without_rf", r)
+
+    def test_overlapping_addon_pulls_with_conflicting_rf_cannot_label_the_log_window(self):
+        lp = dict(log="example.txt", index=1, _taken=self.rows(0.9, 20))
+        pairs = [(dict(id=1, buffs=[25780]), lp), (dict(id=2, buffs=[]), lp)]
+        for order in (pairs, reversed(pairs)):
+            report = fe.rf_mitigation(order, CONSTS, {}, 0.12)
+            self.assertEqual(report["mixed_log_pulls"], [dict(log="example.txt", index=1)])
+            self.assertNotIn("with_rf", report)
+            self.assertNotIn("without_rf", report)
+
+
+class BossSheetCheck(unittest.TestCase):
+    def test_sparse_sheet_does_not_assign_another_stat_or_compare_hidden_armor(self):
+        snap = dict(id=4, stats={"UnitStat": {1: [150], 3: {2: 284}, 4: {1: 75, 3: 5}}})
+        boss = dict(index=1, encounter_id=12, name="Boss", start="2026-12-06T23:56",
+                    combatant={"stats": {"strength": 152, "stamina": 300}, "armor": 4504})
+        result = fe.boss_sheet_check([dict(log="a", index=1, _boss_encounters=[boss])],
+                                     snap, {"ARMOR": {"value": "<secret>"}})
+        self.assertEqual(result["sheet"], dict(strength=None, agility=None, stamina=284,
+                                               intellect=None, spirit=None, armor=None))
+        self.assertEqual(result["encounters"][0]["difference_from_sheet"], {"stamina": 16})
+
+    def test_groups_matched_pulls_and_keeps_advanced_readings_separate(self):
+        snap = dict(id=4, stats={"UnitStat": [[0, n] for n in (179, 73, 284, 81, 126)]})
+        player = dict(stats={"strength": 179, "agility": 73, "stamina": 325, "intellect": 81, "spirit": 126},
+                      armor=4504)
+        boss = dict(index=2, encounter_id=12, name="Boss", start="2026-12-06T23:56", combatant=player,
+                    me_at_start={"hp_max": 5366, "sp": 89}, me_at_start_age_s=2.3)
+        missing = dict(boss, index=3, name="Another boss", start="2026-12-07T00:12",
+                       combatant=None, me_at_start=None, me_at_start_age_s=None)
+        pulls = [dict(log="log-a", index=7, _boss_encounters=[boss]),
+                 dict(log="log-a", index=8, _boss_encounters=[boss, missing]), dict(log="log-a", index=9)]
+        result = fe.boss_sheet_check(pulls, snap, {"ARMOR": {"value": 4504}})
+        first, second = result["encounters"]
+        self.assertEqual(first["selected_log_pulls"], [7, 8])
+        self.assertEqual(first["difference_from_sheet"]["stamina"], 41)
+        self.assertEqual(first["preceding_advanced"]["sp"], 89)
+        self.assertEqual(first["advanced_age_s"], 2.3)
+        self.assertNotIn("sp", first["combatant_stats"])
+        self.assertEqual(second["difference_from_sheet"], {})
+
 
 class StartMana(unittest.TestCase):
     def lp(self, start, age, first=None, first_cast=None):
@@ -585,6 +765,15 @@ class StartMana(unittest.TestCase):
         v, src = fe.start_mana(self.lp(216, 20.2, first_cast=900), 1.0)
         self.assertEqual(v, 0.45)
         self.assertIn("first cast", src)
+
+    def test_optional_start_spell_power_preserves_reading_source_and_age(self):
+        log = dict(me_at_start=dict(sp=89), mana=dict(start_age_s=8.2))
+        self.assertIsNone(fe.pull_spell_power([dict(id=1)], log))
+        report = fe.pull_spell_power([dict(id=1), dict(id=2, holy_sp=0, holy_sp_source="live"),
+                                      dict(id=3, holy_sp=67, holy_sp_source="cache", holy_sp_age_s=0.3)], log)
+        self.assertEqual(report, dict(addon=[dict(addon_id=2, holy_sp=0, source="live", age_s=None),
+                                             dict(addon_id=3, holy_sp=67, source="cache", age_s=0.3)],
+                                      log_sp=89, log_age_s=8.2))
 
 
 class ChooseCoefs(unittest.TestCase):
@@ -614,6 +803,18 @@ class ChooseCoefs(unittest.TestCase):
         self.assertEqual(out["Consecration"]["source"], "log")                    # no tooltip slope
         self.assertEqual(out["Holy Strike"]["source"], "model")                   # neither
 
+    def test_bootstrap_error_controls_agreement_weight_and_reported_error(self):
+        name = "Seal of Fury"
+        tips = {name: self.tip(0.0625, 0.012, (26, 27))}
+        probe = self.probe(name, 0.0913, 0.005)
+        self.assertEqual(fe.choose_coefs(tips, probe, CONSTS, self.MODEL)[name]["source"], "log")
+        result = fe.choose_coefs(tips, probe, CONSTS, self.MODEL, {f"{name}|fit_coef": 0.015})[name]
+        self.assertEqual(result["source"], "log+tooltip")
+        w_log, w_tip = 1 / 0.015 ** 2, 1 / 0.012 ** 2
+        self.assertAlmostEqual(result["value"], (w_log * 0.0913 + w_tip * 0.0625) / (w_log + w_tip))
+        self.assertAlmostEqual(result["se"], math.sqrt(1 / (w_log + w_tip)))
+        self.assertIn("0.0913 +/- 0.0150", result["note"])
+
 
 class Ranks(unittest.TestCase):
     SNAPS = [dict(id=1, spellbook=dict(spells=[dict(name="Holy Shield", rank="Rank 1", spell_id=20925)])),
@@ -625,6 +826,26 @@ class Ranks(unittest.TestCase):
         self.assertEqual(fe.pull_ranks(lp, self.SNAPS[0], CONSTS, rank_of)["Holy Shield"], ("Rank 2", "cast in the pull"))
         self.assertEqual(fe.pull_ranks(dict(casts={}), self.SNAPS[0], CONSTS, rank_of)["Holy Shield"],
                          ("Rank 1", "snapshot #1"))
+
+    def test_lower_ranks_in_a_single_snapshot_are_available(self):
+        snap = dict(id=2, spellbook=dict(spells=[s["spellbook"]["spells"][0] for s in self.SNAPS]))
+        ranks = fe.spell_ranks([snap])
+        for ids, expected in (([20925], "Rank 1"), ([20925, 20927], "mixed: Rank 1, Rank 2"),
+                              ([20925, 1], "unverified")):
+            with self.subTest(ids=ids):
+                lp = dict(casts={"Holy Shield": dict(ids=ids)})
+                self.assertEqual(fe.pull_ranks(lp, snap, CONSTS, ranks)["Holy Shield"][0], expected)
+
+    def test_earliest_log_pull_cannot_inherit_a_future_snapshot(self):
+        snap = dict(self.SNAPS[0], complete=True, time=101, stats={"known": 1})
+        early = dict(t0=99, casts={})
+        fe.prepare_pulls([(dict(start=100, buffs=[]), early)], [snap], CONSTS, {})
+        self.assertNotIn("_snapshot", early)
+        self.assertNotIn("_weapon", early)
+        self.assertEqual(early["_ranks"]["Holy Shield"][0], "unverified")
+        early_cast = dict(t0=99, casts={"Holy Shield": dict(ids=[20925])})
+        fe.prepare_pulls([(dict(start=100, buffs=[]), early_cast)], [snap], CONSTS, {})
+        self.assertEqual(early_cast["_ranks"]["Holy Shield"], ("Rank 1", "cast in the pull"))
 
 
 class LogValues(unittest.TestCase):
@@ -666,6 +887,13 @@ class LogValues(unittest.TestCase):
         lv = self.run_lv([self.pull(_start_mana=(0.25, "x")), self.pull()], dict(combat_s=100.0, abilities={}, casts={}))
         self.assertAlmostEqual(lv["START_MANA"], (0.25 + 0.5) / 2)
 
+    def test_swing_uptime_counts_only_pulls_with_known_swing_intervals(self):
+        known = self.pull(_speed=2.5, outgoing_white=dict(outcomes={"hit": 15}), extra_attacks={"proc": 2})
+        unknown = self.pull(outgoing_white=dict(outcomes={"hit": 20}))
+        lv = self.run_lv([known, unknown], dict(combat_s=100.0, abilities={}, casts={}))
+        self.assertAlmostEqual(lv["MELEE_ACTIVE"], 13 / 20)
+        self.assertEqual(lv["OWN_MISS|n"], 35)
+
     def test_sample_sizes(self):
         p = self.pull(attackers={"a": dict(level=45), "b": dict(level=-1)},
                       incoming_landed=[[100, 250, 0, False, "none", "hit"], [0, None, 0, False, "none", "absorb_full"]])
@@ -675,20 +903,45 @@ class LogValues(unittest.TestCase):
 
 
 class CharVsPulls(unittest.TestCase):
+    SNAPS = [dict(id=i, complete=True, time=i * 100, stats={"known": 1}) for i in range(1, 10)]
+
     def test_differences_are_named(self):
         auras = [dict(spell_id=16609, name="Warchief's Blessing", kind="world", effects={}),
                  dict(spell_id=2791, name="Power Word: Fortitude", kind="group", effects={})]
-        pairs = [(dict(id=1, buffs=[2791, 1229741]), dict(_snapshot=2)),
-                 (dict(id=2, buffs=[2791, 1229741, 25780]), dict(_snapshot=2)), (dict(id=3, buffs=[2791]), None)]
-        r = fe.char_vs_pulls(dict(id=9), auras, pairs, CONSTS, {25780: dict(name="Righteous Fury")})
+        pairs = [(dict(id=1, buffs=[2791, 1229741], start=201), {}),
+                 (dict(id=2, buffs=[2791, 1229741, 25780], start=202), {}), (dict(id=3, buffs=[2791]), None)]
+        r = fe.char_vs_pulls(dict(id=9), auras, pairs, CONSTS, {25780: dict(name="Righteous Fury")}, self.SNAPS)
         self.assertEqual(r["pulls"], 2)
         self.assertIn("Warchief's Blessing (in 0 of 2 pulls)", r["text"])
         self.assertIn("the pulls had Camp Benefits (2 of 2)", r["text"])
         self.assertNotIn("Fortitude", r["text"])
         self.assertNotIn("Righteous Fury", r["text"])      # yours, no stat
-        r = fe.char_vs_pulls(dict(id=9), auras, pairs, CONSTS, {})
+        r = fe.char_vs_pulls(dict(id=9), auras, pairs, CONSTS, {}, self.SNAPS)
         self.assertIn("spell 25780 (1 of 2)", r["text"])   # a buff the export can't name is listed
-        self.assertIn("--snapshot 2 exports the sheet as it was then", r["text"])
+        self.assertIn("--snapshot 2 exports the sheet used in most pulls", r["text"])
+
+    def test_own_class_buffs_and_existing_majority_snapshot(self):
+        auras = [dict(spell_id=20217, name="Blessing of Kings", kind="self", effects={"stat_mult": 1.1})]
+        pairs = [(dict(id=i, buffs=[2791], start=start), {}) for i, start in enumerate([200, 210, 100], 1)]
+        r = fe.char_vs_pulls(dict(id=2), auras, pairs, CONSTS, {}, self.SNAPS)
+        self.assertEqual(r["snapshot_only"], [dict(name="Blessing of Kings", pulls=0)])
+        self.assertEqual(r["snapshots_in_effect"], {1: 1, 2: 2})
+        self.assertNotIn("--snapshot", r["text"])
+
+    def test_unknown_buffs_do_not_count_as_absent_and_early_pulls_have_no_snapshot(self):
+        auras = [dict(spell_id=2791, name="Power Word: Fortitude", kind="group")]
+        pairs = [(dict(start=90, buffs=[2791, 1229741], buffs_source="live"), {}),
+                 (dict(start=102, buffs=[], buffs_source="live"), {}),
+                 (dict(start=103, buffs=[], buffs_source="cache"), {}),
+                 (dict(start=104, buffs=[], buffs_source="unknown"), {})]
+        r = fe.char_vs_pulls(dict(id=1), auras, pairs, CONSTS, {}, self.SNAPS)
+        self.assertEqual(r["pulls_with_buff_data"], 2)
+        self.assertEqual(r["pulls"], 4)
+        self.assertEqual(r["snapshot_only"], [])
+        self.assertIn("Camp Benefits (1 of 2)", r["text"])
+        self.assertIn("2 pull(s) had no available starting buff list", r["text"])
+        self.assertEqual(r["pulls_without_snapshot"], 1)
+        self.assertEqual(r["snapshots_in_effect"], {1: 3})
 
 
 # ---------------------------------------------------------------------------
@@ -789,9 +1042,12 @@ class RealZulFarrak(unittest.TestCase):
             self.assertLessEqual(r["hits"], r["attempts"])
 
     def test_snapshot_and_pull_buffs_compared(self):
-        t = self.d["checks"]["char_vs_pulls"]["text"]
+        check = self.d["checks"]["char_vs_pulls"]
+        t = check["text"]
         self.assertIn("Warchief's Blessing (in 0 of 17 pulls)", t)
         self.assertIn("--snapshot 2", t)
+        self.assertEqual(check["snapshots_in_effect"], {"1": 3, "2": 13})
+        self.assertEqual(check["pulls_without_snapshot"], 1)
 
     def test_conversions_and_iron_creed(self):
         a = self.d["ASSUMPTIONS"]

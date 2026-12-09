@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.3.1 (2026-12-09)
+
+- `/fpl threat` shows Righteous Fury, numeric threat samples, and observed losses of aggro on the current target. Pulls record Holy spell power at combat entry when readable. A cached reading includes its age. Missing starting buffs are marked unknown.
+- Integrated both Claude parser branches. `--combatant` reads boss stats, talents, and gear. The parser handles environmental damage to pets and keeps it out of pull metrics. All 19 archived logs parsed, covering 1,215 pulls and 173 player boss records. Default output on the 18 previously readable logs matched the prior version except for the generation timestamp.
+- The exporter recognizes lower spell ranks and uses the same uncertainty to select, weight, and report a coefficient. On the 17 matched Zul'Farrak pulls the combined Seal of Fury coefficient changed from 0.0878 to 0.0834. Buff comparisons include the player's own stat buffs.
+- `fpl_export.py --list-snapshots` lists the saved gear history and recorded pull counts. If the latest gear has no pulls, the exporter can suggest an eligible earlier snapshot. The exporter and threat analysis search both the active log folder and the configured Warcraft Logs archive.
+- Matched boss pulls now compare the recorded boss stats with the selected character sheet. A rank-controlled check of boss swings puts the Improved Righteous Fury mitigation change between the 1 and 5 December runs. The sample counts and calculation are in [parser validation](docs/parser-validation.md#december-tuning-in-the-archived-logs).
+- The threat fit separates Righteous Fury states and omits intervals with known Salvation or a change of either buff. Event lookup in the lag scan uses sorted timestamps. The data on disk still predates continuous sampling.
+- Gear scores account for Mithril Spike changes, set thresholds at the current equipped count, and the miss rates in the inputs. Incomplete weapon comparisons are listed separately. Swap reruns compute only the Stamina weight needed to express the result. The model's no-argument output is unchanged.
+
 ## Scripts and model, 2026-12-09: the December class tuning (the addon stays 0.3.0)
 
 The class tuning announced for 4 and 7 Dec changed Righteous Fury's threat bonus (80%, was 33%), Seal of Fury, Judgement of Fury and Holy Shield damage (about 18% lower), Seal of Fury's absorb (100% of its damage, was 50%) and Improved Righteous Fury (4/8/12%, was 3/6/9%). The announcement didn't say which change came on which date.

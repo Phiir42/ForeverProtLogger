@@ -4,9 +4,11 @@
 Reads WoWCombatLog-*.txt (COMBAT_LOG_VERSION 22, advanced logging on), splits it into
 pulls, and writes one record per pull in the Phase 2 shape (see README, "Pull records").
 `--summary` prints the model's LOG inputs aggregated over the selected pulls.
+`--combatant` prints your COMBATANT_INFO (stats, ratings, armor, talents, gear) at each boss
+encounter and adds it to the written records (see README, "Boss encounter record").
 
-    .venv\\Scripts\\python scripts\\parse_combatlog.py <log> [--from ...] [--to ...] [--zone ...]
-        [--summary] [--gap-sensitivity] [--out inputs\\pulls_<log>.json]
+    .venv\\Scripts\\python scripts\\parse_combatlog.py <log> [--since ...] [--until ...] [--zone ...]
+        [--summary] [--gap-sensitivity] [--combatant] [--out inputs\\pulls_<log>.json]
 
 Thresholds and names live in scripts/constants.yaml.
 """
@@ -14,9 +16,11 @@ import argparse
 import collections
 import csv
 import datetime as dt
+import functools
 import json
 import math
 import os
+import re
 import statistics
 import sys
 
@@ -47,24 +51,40 @@ NO_BASE = {"COMBAT_LOG_VERSION", "ZONE_CHANGE", "MAP_CHANGE", "ENCOUNTER_START",
 F_PLAYER_TYPE, F_NPC_TYPE, F_HOSTILE = 0x400, 0x800, 0x40
 PHYSICAL = 1
 
+# Your values from the advanced block, as stored in `me_at_start` (pulls and boss encounters).
+ME_KEYS = ("hp", "hp_max", "ap", "sp", "armor", "mana", "mana_max", "adv_level")
+
+# COMBATANT_INFO: one line per group member right after ENCOUNTER_START, with its timestamp. The line is
+# split at the commas outside brackets; field 0 is the event name. Units, and which positions are verified
+# against known values: README ("Boss encounter record") and docs/parser-validation.md.
+CI_GUID, CI_FACTION = 1, 2
+CI_STATS = ("strength", "agility", "stamina", "intellect", "spirit")                 # fields 3-7, points
+CI_RATINGS = ("dodge", "parry", "block", "crit_melee", "crit_ranged", "crit_spell",  # fields 8-23, rating points
+              "speed", "leech", "haste_melee", "haste_ranged", "haste_spell", "avoidance", "mastery",
+              "versatility_damage_done", "versatility_healing_done", "versatility_damage_taken")
+CI_ARMOR, CI_SPEC = 24, 25
+CI_TALENTS, CI_PVP, CI_ITEMS, CI_AURAS = 26, 27, 28, 29                              # [..], (..), [..], [..]
+CI_TAIL = ("pvp_honor_level", "pvp_season", "pvp_rating", "pvp_tier")                # fields 30-33
+CI_N = 34
+
 
 def load_constants():
     with open(os.path.join(HERE, "constants.yaml"), encoding="utf-8") as fh:
         return yaml.safe_load(fh)
 
 
+@functools.lru_cache(maxsize=8)
+def log_date(text):
+    month, day, year = map(int, text.split("/"))
+    return dt.date(year, month, day)
+
+
 def parse_time(stamp):
     """'12/6/2026 20:24:02.626-5' -> naive local datetime (the -5 is the UTC offset; ignored)."""
     date_s, time_s = stamp.split(" ")
-    if "-" in time_s[1:] or "+" in time_s[1:]:
-        for i in range(len(time_s) - 1, 0, -1):
-            if time_s[i] in "+-":
-                time_s = time_s[:i]
-                break
-    m, d, y = (int(x) for x in date_s.split("/"))
-    hh, mm, ss = time_s.split(":")
-    sec = float(ss)
-    return dt.datetime(y, m, d, int(hh), int(mm), int(sec), int(round((sec - int(sec)) * 1e6)) % 1000000)
+    # The log writes offsets such as -5 rather than ISO offsets such as -05:00.
+    local_time = dt.time.fromisoformat(time_s.partition("-")[0].partition("+")[0])
+    return dt.datetime.combine(log_date(date_s), local_time)
 
 
 def num(x):
@@ -74,6 +94,13 @@ def num(x):
         return int(x)
     except ValueError:
         return float(x)
+
+
+def int_or_none(x):
+    try:
+        return int(x)
+    except (TypeError, ValueError):
+        return None
 
 
 def flag(x):
@@ -96,33 +123,31 @@ def npc_id(guid):
 # Line parsing
 # ---------------------------------------------------------------------------
 class Ev:
-    __slots__ = ("t", "ts", "ev", "row", "src", "src_name", "src_flags", "dst", "dst_name", "dst_flags",
+    __slots__ = ("t", "ts", "ev", "row", "raw", "src", "src_name", "src_flags", "dst", "dst_name", "dst_flags",
                  "spell_id", "spell_name", "school", "adv", "sfx")
 
 
+@functools.lru_cache(maxsize=128)
 def prefix_len(ev):
     # SPELL_ABSORBED has a variable layout (an extra absorber block on melee hits) and
     # ENCHANT_* lines carry names, not IDs: neither is used for aggregation.
     if ev == "SPELL_ABSORBED" or ev.startswith("ENCHANT_"):
         return 0
-    if ev.startswith("SWING_"):
-        return 0
-    if ev.startswith("ENVIRONMENTAL_"):
-        return 1
+    # Swings have no spell prefix. An environmental damage type follows the advanced block.
     if ev.startswith(("SPELL_", "RANGE_", "DAMAGE_SHIELD", "DAMAGE_SPLIT")):
         return 3
     return 0
 
 
 def looks_like_guid(s):
-    return s == "0000000000000000" or s.split("-")[0] in ("Player", "Creature", "Pet", "Vehicle", "GameObject",
-                                                          "Item", "Cast", "Vignette")
+    return s == "0000000000000000" or s.startswith((
+        "Player-", "Creature-", "Pet-", "Vehicle-", "GameObject-", "Item-", "Cast-", "Vignette-"))
 
 
 def iter_events(path, stats):
     t0 = None
     with open(path, encoding="utf-8", errors="replace") as fh:
-        for lineno, line in enumerate(fh, 1):
+        for line in fh:
             line = line.rstrip("\r\n")
             if not line:
                 continue
@@ -130,14 +155,24 @@ def iter_events(path, stats):
             if not sep:
                 stats["bad_lines"] += 1
                 continue
-            row = next(csv.reader([rest]))
+            try:
+                timestamp = parse_time(stamp)
+                row = next(csv.reader([rest]))
+            except (ValueError, csv.Error):
+                stats["bad_lines"] += 1
+                continue
+            if not row:
+                stats["bad_lines"] += 1
+                continue
             e = Ev()
-            e.ts = parse_time(stamp)
+            e.ts = timestamp
             if t0 is None:
                 t0 = e.ts
             e.t = (e.ts - t0).total_seconds()
             e.ev = row[0]
             e.row = row
+            if e.ev == "COMBATANT_INFO":
+                e.raw = rest
             e.adv = None
             e.sfx = []
             e.spell_id = e.spell_name = e.school = None
@@ -157,8 +192,6 @@ def iter_events(path, stats):
                     yield e
                     continue
                 e.spell_id, e.spell_name, e.school = int(row[9]), row[10], flag(row[11])
-            elif pl == 1 and len(row) >= 10:
-                e.spell_name = row[9]
             i += pl
             if e.ev in ADV_EVENTS:
                 if len(row) >= i + ADV_N and looks_like_guid(row[i]):
@@ -166,8 +199,135 @@ def iter_events(path, stats):
                     i += ADV_N
                 else:
                     stats["unexpected_layout"][e.ev] += 1
+            if e.ev.startswith("ENVIRONMENTAL_") and len(row) > i:
+                # ENVIRONMENTAL_DAMAGE: base, advanced block (the damaged unit), type (Falling, Fire, Drowning,
+                # ...), then the damage suffix
+                e.spell_name = row[i]
+                i += 1
+                if not e.spell_name.isalpha():
+                    stats["unexpected_layout"][e.ev + " (type)"] += 1
             e.sfx = row[i:]
             yield e
+
+
+# ---------------------------------------------------------------------------
+# COMBATANT_INFO
+# ---------------------------------------------------------------------------
+_TOKENS = re.compile(r"[\[\]\(\),]|[^\[\]\(\),]+")
+_INT = re.compile(r"-?(?:0|[1-9]\d*)")   # no leading zeros: the null GUID 0000000000000000 stays a string
+
+
+def parse_bracketed(text):
+    """Splits a line at the commas outside brackets: [..] -> list, (..) -> tuple, integers -> int, anything
+    else -> str. 'A,[(1,2),(3)],()' -> ['A', [(1, 2), (3,)], ()]. Raises ValueError on unbalanced brackets."""
+    toks = _TOKENS.findall(text)
+    pos = 0
+
+    def seq(close):
+        nonlocal pos
+        out, due = [], True        # due: a value comes next (an empty one if a comma or the closer follows)
+        while pos < len(toks):
+            t = toks[pos]
+            pos += 1
+            if t == ",":
+                if due:
+                    out.append("")
+                due = True
+            elif t in ("]", ")"):
+                if t != close:
+                    raise ValueError(f"unexpected {t!r} (token {pos})")
+                if due and out:
+                    out.append("")
+                return out
+            elif not due:
+                raise ValueError(f"missing comma before {t!r} (token {pos})")
+            else:
+                due = False
+                if t == "[":
+                    out.append(seq("]"))
+                elif t == "(":
+                    out.append(tuple(seq(")")))
+                else:
+                    t = t.strip()
+                    out.append(int(t) if _INT.fullmatch(t) else t)
+        if close is not None:
+            raise ValueError(f"missing {close!r}")
+        if due and out:
+            out.append("")
+        return out
+
+    return seq(None)
+
+
+def _ints(values):
+    return all(isinstance(x, int) for x in values)
+
+
+def parse_combatant_info(text):
+    """One COMBATANT_INFO line (without its timestamp) -> dict; see README, "Boss encounter record".
+    Raises ValueError if the layout is not the documented one, so a changed client fails loudly instead of
+    shifting fields."""
+    v = parse_bracketed(text)
+    if len(v) != CI_N or v[0] != "COMBATANT_INFO":
+        raise ValueError(f"{len(v)} fields, expected {CI_N}")
+    if not isinstance(v[CI_GUID], str) or not _ints(v[CI_FACTION:CI_TALENTS]) or not _ints(v[CI_AURAS + 1:]):
+        raise ValueError("a number field holds something else")
+    tal, pvp, items, auras = v[CI_TALENTS], v[CI_PVP], v[CI_ITEMS], v[CI_AURAS]
+    if not (isinstance(tal, list) and isinstance(pvp, tuple) and _ints(pvp) and isinstance(items, list)
+            and isinstance(auras, list)):
+        raise ValueError("talents, PvP talents, items or auras are not where expected")
+    talents = []
+    for t in tal:
+        if not (isinstance(t, tuple) and len(t) == 3 and _ints(t)):
+            raise ValueError(f"talent {t!r} is not (node, entry, rank)")
+        talents.append(dict(node_id=t[0], entry_id=t[1], rank=t[2]))
+    gear = []
+    for slot, it in enumerate(items, 1):
+        if not (isinstance(it, tuple) and len(it) == 5 and _ints(it[:2])
+                and all(isinstance(g, tuple) and _ints(g) for g in it[2:])):
+            raise ValueError(f"item {it!r} is not (item, level, (enchants), (bonus IDs), (gems))")
+        if it[0]:                  # (0,0,(),(),()) is an empty slot
+            gear.append(dict(slot=slot, item_id=it[0], item_level=it[1], enchants=list(it[2]),
+                             bonus_ids=list(it[3]), gem_ids=list(it[4])))
+    if len(auras) % 3 or not all(isinstance(auras[i], str) and _ints(auras[i + 1:i + 3])
+                                 for i in range(0, len(auras), 3)):
+        raise ValueError("auras are not (caster GUID, spell ID, number) triples")
+    rec = dict(guid=v[CI_GUID], faction=v[CI_FACTION],
+               stats=dict(zip(CI_STATS, v[3:8])),
+               ratings=dict(zip(CI_RATINGS, v[8:24])),
+               armor=v[CI_ARMOR], spec_id=v[CI_SPEC],
+               talent_points=sum(t["rank"] for t in talents), talents=talents,
+               pvp_talents=list(pvp), items=gear,
+               auras=[dict(source_guid=auras[i], spell_id=auras[i + 1], value=auras[i + 2])
+                      for i in range(0, len(auras), 3)])
+    rec.update(zip(CI_TAIL, v[CI_AURAS + 1:]))
+    return rec
+
+
+def combatant_changes(prev, cur):
+    """Compare talent choices and ranks by node, and equipment by slot."""
+    out = []
+    pt = {t["node_id"]: t for t in prev["talents"]}
+    ct = {t["node_id"]: t for t in cur["talents"]}
+    for n in sorted(set(pt) | set(ct)):
+        a, b = pt.get(n, {}), ct.get(n, {})
+        old_rank, new_rank = a.get("rank", 0), b.get("rank", 0)
+        if old_rank != new_rank:
+            out.append(f"talent node {n} rank {old_rank} -> {new_rank}")
+        if a and b and a["entry_id"] != b["entry_id"]:
+            out.append(f"talent node {n} entry {a['entry_id']} -> {b['entry_id']}")
+    pi = {it["slot"]: it for it in prev["items"]}
+    ci = {it["slot"]: it for it in cur["items"]}
+    for s in sorted(set(pi) | set(ci)):
+        a, b = pi.get(s), ci.get(s)
+        ida, idb = a["item_id"] if a else 0, b["item_id"] if b else 0
+        if ida != idb:
+            out.append(f"slot {s} item {ida} -> {idb}")
+        else:
+            for key in ("item_level", "enchants", "bonus_ids", "gem_ids"):
+                if a[key] != b[key]:
+                    out.append(f"slot {s} {key.replace('_', ' ')} {a[key]} -> {b[key]}")
+    return out
 
 
 # ---------------------------------------------------------------------------
@@ -220,7 +380,7 @@ def buff_state(auras, names):
 # Pull builder
 # ---------------------------------------------------------------------------
 class Parser:
-    def __init__(self, consts, gap_s=None):
+    def __init__(self, consts, gap_s=None, *, combatant=False):
         self.c = consts
         self.me = consts["character"]["guid"]
         self.names = consts["names"]
@@ -228,11 +388,14 @@ class Parser:
         self.r5 = consts["pulls"]["five_second_rule_s"]
         self.low = consts["pulls"]["low_mana_frac"]
         self.stats = {"events": collections.Counter(), "unexpected_layout": collections.Counter(),
-                      "bad_lines": 0, "header": None}
+                      "bad_lines": 0, "header": None, "combatant_errors": []}
         self.pulls = []
         self.cur = None
         self.zone = None
         self.encounter = None
+        self.collect_combatants = combatant
+        self.encounters = []          # boss encounters, ENCOUNTER_START..END, with your COMBATANT_INFO
+        self.open_enc = None
         self.me_state = None          # latest advanced block for me
         self.my_auras = {}            # name -> spell id
         self.unit_info = {}           # guid -> {level, armor, name}
@@ -277,8 +440,7 @@ class Parser:
             p["mana"]["start"] = st["mana"]
             p["mana"]["start_age_s"] = round(e.t - st["t"], 3)
             p["health"]["max"], p["health"]["start"] = st["hp_max"], st["hp"]
-            p["me_at_start"] = {k: st[k] for k in ("hp", "hp_max", "ap", "sp", "armor", "mana", "mana_max",
-                                                    "adv_level")}
+            p["me_at_start"] = {k: st[k] for k in ME_KEYS}
             p["mana"]["min"] = st["mana"]
             p["health"]["min"] = st["hp"]
         if self.pulls:
@@ -365,6 +527,68 @@ class Parser:
         if g.startswith(("Creature-", "Vehicle-")):
             self.unit_info[g] = dict(level=num(a[A_LEVEL]), armor=num(a[A_ARMOR]))
 
+    # ----- boss encounters -----
+    def start_encounter(self, e):
+        r, st = e.row, self.me_state
+        f = lambda i: r[i] if len(r) > i else None
+        self.open_enc = dict(
+            index=len(self.encounters), encounter_id=int_or_none(f(1)), name=f(2),
+            difficulty_id=int_or_none(f(3)), group_size=int_or_none(f(4)), instance_id=int_or_none(f(5)),
+            zone=self.zone, start=e.ts.isoformat(timespec="milliseconds"), t_start=e.t, end=None, t_end=None,
+            kill=None, fight_time_ms=None, pulls=[],
+            me_at_start={k: st[k] for k in ME_KEYS} if st else None,
+            me_at_start_age_s=round(e.t - st["t"], 3) if st else None,
+            combatant=None)
+        self.encounters.append(self.open_enc)
+
+    def end_encounter(self, e):
+        enc, r = self.open_enc, e.row
+        if enc is None:               # the log started during the fight
+            return
+        end_id = int_or_none(r[1]) if len(r) > 1 else None
+        if end_id is None or end_id != enc["encounter_id"] or e.t < enc["t_start"]:
+            when = e.ts.isoformat(timespec="seconds")
+            self.stats["combatant_errors"].append(
+                f"{when}: encounter end for {end_id} does not match open encounter {enc['encounter_id']} (ignored)")
+            return
+        enc["end"], enc["t_end"] = e.ts.isoformat(timespec="milliseconds"), e.t
+        enc["kill"] = {"1": True, "0": False}.get(r[5]) if len(r) > 5 else None
+        enc["fight_time_ms"] = int_or_none(r[6]) if len(r) > 6 else None
+        self.open_enc = None
+
+    def note_combatant(self, e):
+        """Your COMBATANT_INFO line, parsed into the open encounter."""
+        enc, when = self.open_enc, e.ts.isoformat(timespec="seconds")
+        if enc is None or enc["combatant"] is not None:
+            self.stats["combatant_errors"].append(
+                f"{when}: {'a second line for you in one encounter' if enc else 'a line outside an encounter'}"
+                f" (ignored)")
+            return
+        try:
+            rec = parse_combatant_info(e.raw)
+        except ValueError as exc:
+            self.stats["combatant_errors"].append(f"{when}: {exc} (ignored)")
+            return
+        enc["combatant"] = dict(time=e.ts.isoformat(timespec="milliseconds"), encounter_id=enc["encounter_id"],
+                                encounter=enc["name"], **rec)
+
+    def link_encounters(self):
+        """Each encounter's `pulls`: the pulls overlapping it in time. (A boss pull often opens a moment
+        before ENCOUNTER_START, so the pull's own `encounter` field can miss it.)"""
+        for index, enc in enumerate(self.encounters):
+            a, b = enc["t_start"], enc["t_end"]
+            next_start = self.encounters[index + 1]["t_start"] if index + 1 < len(self.encounters) else math.inf
+            for p in self.pulls:
+                if p["zone"] != enc["zone"] or p["t_end"] < a:
+                    continue
+                if b is not None and p["t_start"] <= b:
+                    enc["pulls"].append(p["index"])
+                elif b is None and p["t_start"] < next_start and (
+                        p["t_start"] <= a or p["encounter"] == enc["name"]):
+                    # The recorded encounter start still identifies this pull even if the end is missing.
+                    enc["pulls"].append(p["index"])
+                    break
+
     # ----- main loop -----
     def run(self, path):
         self.between_regen = dict(in5_s=0.0, in5_gain=0, out5_s=0.0, out5_gain=0, n_in5=0, n_out5=0)
@@ -374,7 +598,7 @@ class Parser:
             if ev == "COMBAT_LOG_VERSION":
                 r = e.row
                 hdr = dict(zip(r[2::2], r[3::2]))
-                hdr["COMBAT_LOG_VERSION"] = r[1]
+                hdr["COMBAT_LOG_VERSION"] = r[1] if len(r) > 1 else None
                 self.stats["header"] = hdr
                 if str(hdr.get("COMBAT_LOG_VERSION")) != str(self.c["combat_log"]["version"]) \
                         or hdr.get("ADVANCED_LOG_ENABLED") != "1":
@@ -382,13 +606,24 @@ class Parser:
                              f"{self.c['combat_log']['version']} with advanced logging on.")
                 continue
             if ev == "ZONE_CHANGE":
-                self.zone = e.row[2] if len(e.row) > 2 else None
+                zone = e.row[2] if len(e.row) > 2 else None
+                if zone != self.zone:
+                    self.open_enc = None
+                self.zone = zone
                 continue
             if ev == "ENCOUNTER_START":
                 self.encounter = e.row[2] if len(e.row) > 2 else None
+                if self.collect_combatants:
+                    self.start_encounter(e)
                 continue
             if ev == "ENCOUNTER_END":
                 self.encounter = None
+                if self.collect_combatants:
+                    self.end_encounter(e)
+                continue
+            if ev == "COMBATANT_INFO":
+                if self.collect_combatants and len(e.row) > 1 and e.row[1] == me:
+                    self.note_combatant(e)
                 continue
             if ev in NO_BASE:
                 continue
@@ -397,7 +632,10 @@ class Parser:
             if self.cur and e.t - self.cur["t_end"] > self.gap:
                 self.close_pull()
 
-            # advanced state
+            # advanced state. Environmental damage is left out: its block doesn't update your state or a
+            # unit's, and the event neither opens nor extends a pull nor counts as incoming damage (README).
+            if ev == "ENVIRONMENTAL_DAMAGE":
+                continue
             if e.adv:
                 if e.adv[A_GUID] == me:
                     if ev == "SPELL_ENERGIZE" or ev == "SPELL_PERIODIC_ENERGIZE":
@@ -407,8 +645,8 @@ class Parser:
                     self.note_unit(e)
 
             src_me, dst_me = e.src == me, e.dst == me
-            hostile_src = is_hostile_npc(e.src, e.src_flags)
-            hostile_dst = is_hostile_npc(e.dst, e.dst_flags)
+            hostile_src = dst_me and is_hostile_npc(e.src, e.src_flags)
+            hostile_dst = src_me and is_hostile_npc(e.dst, e.dst_flags)
 
             # pull activity: a hostile exchange involving me
             active = False
@@ -446,10 +684,12 @@ class Parser:
                     self.regen_dirty = True
 
             p = self.cur
-            if not p:
+            if not p or not (src_me or dst_me):
                 continue
             self.collect(e, p, src_me, dst_me, hostile_src, hostile_dst)
         self.close_pull()
+        if self.collect_combatants:
+            self.link_encounters()
         return self.pulls
 
     def collect(self, e, p, src_me, dst_me, hostile_src, hostile_dst):
@@ -818,23 +1058,71 @@ def summarize(pulls, consts):
 # ---------------------------------------------------------------------------
 # CLI
 # ---------------------------------------------------------------------------
+def in_window(start, zone, args):
+    st = dt.datetime.fromisoformat(start)
+    if args.since and st < args.since:
+        return False
+    if args.until and st > args.until:
+        return False
+    if args.zone and (zone or "").lower() != args.zone.lower():
+        return False
+    return True
+
+
 def select(pulls, args):
-    sel = []
-    for p in pulls:
-        st = dt.datetime.fromisoformat(p["start"])
-        if args.since and st < args.since:
-            continue
-        if args.until and st > args.until:
-            continue
-        if args.zone and (p["zone"] or "").lower() != args.zone.lower():
-            continue
-        if args.min_mobs and p["n_attackers"] < args.min_mobs:
-            continue
-        sel.append(p)
-    return sel
+    return [p for p in pulls if in_window(p["start"], p["zone"], args)
+            and not (args.min_mobs and p["n_attackers"] < args.min_mobs)]
 
 
-def main():
+def select_encounters(encounters, args):
+    """--since, --until and --zone apply to an encounter's start; --min-mobs doesn't apply."""
+    return [enc for enc in encounters if in_window(enc["start"], enc["zone"], args)]
+
+
+def attach_combatants(pulls, encounters):
+    """--combatant: a pull overlapping a boss encounter gets that encounter's COMBATANT_INFO record."""
+    by_index = {p["index"]: p for p in pulls}
+    for enc in encounters:
+        if enc["combatant"] is not None:
+            for i in enc["pulls"]:
+                by_index[i].setdefault("combatant", enc["combatant"])
+
+
+def format_encounters(encounters, guid):
+    """--combatant: one line per boss encounter, and what changed in talents and gear since the previous one."""
+    def n(x, w):
+        return f"{x if x is not None else '-':>{w}}"
+
+    lines = [f"COMBATANT_INFO of {guid} at boss encounters: Str to Spi, armor, spec, talent points and the "
+             f"ratings that aren't 0 as logged; HP (max), SP, AP and mana (max) from your last advanced block "
+             f"before the encounter.",
+             f"{'start':19}  {'boss':26} {'result':6} {'pulls':7} {'Str':>4} {'Agi':>4} {'Sta':>4} {'Int':>4} "
+             f"{'Spi':>4} {'armor':>6} {'spec':>5} {'talents':>7} {'HP':>6} {'SP':>4} {'AP':>5} {'mana':>5}  ratings"]
+    prev, log = None, object()
+    for enc in encounters:
+        if enc.get("log") != log:
+            log = enc.get("log")
+            lines.append(f"{log}:")
+        c, me = enc["combatant"], enc["me_at_start"] or {}
+        s = c["stats"] if c else {}
+        result = {True: "kill", False: "wipe"}.get(enc["kill"], "-")
+        pulls = ",".join(str(i) for i in enc["pulls"]) or "-"
+        ratings = ", ".join(f"{k} {v}" for k, v in c["ratings"].items() if v) if c else ""
+        lines.append(
+            f"{enc['start'][:19].replace('T', ' ')}  {(enc['name'] or '-')[:26]:26} {result:6} {pulls:7} "
+            + " ".join(n(s.get(k), 4) for k in CI_STATS)
+            + f" {n(c and c['armor'], 6)} {n(c and c['spec_id'], 5)} {n(c and c['talent_points'], 7)}"
+            + f" {n(me.get('hp_max'), 6)} {n(me.get('sp'), 4)} {n(me.get('ap'), 5)} {n(me.get('mana_max'), 5)}"
+            + ("  " + (ratings or "-") if c else "  no COMBATANT_INFO line for you"))
+        if c and prev:
+            ch = combatant_changes(prev, c)
+            if ch:
+                lines.append("    changed: " + "; ".join(ch))
+        prev = c or prev
+    return lines
+
+
+def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("log", nargs="+", help="WoWCombatLog-*.txt file(s)")
     ap.add_argument("--since", type=dt.datetime.fromisoformat, help="e.g. 2026-12-06T23:15")
@@ -845,14 +1133,17 @@ def main():
     ap.add_argument("--summary", action="store_true", help="print the LOG inputs over the selected pulls")
     ap.add_argument("--gap-sensitivity", action="store_true", help="pull counts and lengths for several gaps")
     ap.add_argument("--zones", action="store_true", help="list zones and pull counts")
+    ap.add_argument("--combatant", action="store_true",
+                    help="print your COMBATANT_INFO (stats, ratings, armor, talents, gear) at each boss encounter, "
+                         "and add it to the written records (`encounters`, and `combatant` on boss pulls)")
     ap.add_argument("--out", help="write pull records to this JSON file (default inputs/pulls_<log>.json)")
     ap.add_argument("--no-write", action="store_true")
-    args = ap.parse_args()
+    args = ap.parse_args(argv)
     consts = load_constants()
 
-    all_pulls, meta = [], []
+    all_pulls, meta, all_encs = [], [], []
     for path in args.log:
-        pr = Parser(consts, args.gap)
+        pr = Parser(consts, args.gap, combatant=args.combatant)
         pulls = pr.run(path)
         for p in pulls:
             p["log"] = os.path.basename(path)
@@ -864,8 +1155,16 @@ def main():
         if st["unexpected_layout"] or st["bad_lines"]:
             print(f"  WARNING unexpected layouts {dict(st['unexpected_layout'])}, bad lines {st['bad_lines']}",
                   file=sys.stderr)
+        if args.combatant:
+            for enc in pr.encounters:
+                enc["log"] = os.path.basename(path)
+            attach_combatants(pulls, pr.encounters)
+            all_encs += pr.encounters
+            for msg in st["combatant_errors"]:
+                print(f"  WARNING COMBATANT_INFO {msg}", file=sys.stderr)
 
     sel = select(all_pulls, args)
+    sel_encs = select_encounters(all_encs, args)
 
     if args.zones:
         z = collections.Counter((p["zone"], p["log"]) for p in all_pulls)
@@ -882,20 +1181,27 @@ def main():
             d = [p["duration_s"] for p in ps]
             print(f"{gap:5}  {len(ps):5}  {statistics.median(d) if d else 0:8.1f}  {statistics.mean(d) if d else 0:6.1f}")
 
+    if args.combatant:
+        print("\n".join(format_encounters(sel_encs, consts["character"]["guid"])))
+
     if args.summary:
         print(json.dumps(summarize(sel, consts), indent=1, default=str))
 
     if not args.no_write:
         out = args.out or os.path.join(REPO, consts["paths"]["inputs_dir"],
                                        "pulls_" + os.path.splitext(os.path.basename(args.log[0]))[0] + ".json")
-        os.makedirs(os.path.dirname(out), exist_ok=True)
+        os.makedirs(os.path.dirname(os.path.abspath(out)), exist_ok=True)
+        doc = dict(schema_version=SCHEMA_VERSION, generated=dt.datetime.now().isoformat(timespec="seconds"),
+                   source="combatlog", gap_s=args.gap if args.gap is not None else consts["pulls"]["gap_s"], logs=meta,
+                   filters=dict(since=str(args.since), until=str(args.until), zone=args.zone,
+                                min_mobs=args.min_mobs),
+                   pulls=sel)
+        if args.combatant:
+            doc["encounters"] = sel_encs
         with open(out, "w", encoding="utf-8") as fh:
-            json.dump(dict(schema_version=SCHEMA_VERSION, generated=dt.datetime.now().isoformat(timespec="seconds"),
-                           source="combatlog", gap_s=args.gap or consts["pulls"]["gap_s"], logs=meta,
-                           filters=dict(since=str(args.since), until=str(args.until), zone=args.zone,
-                                        min_mobs=args.min_mobs),
-                           pulls=sel), fh, default=str)
-        print(f"wrote {len(sel)} pulls to {out}", file=sys.stderr)
+            json.dump(doc, fh, default=str)
+        print(f"wrote {len(sel)} pulls{f' and {len(sel_encs)} boss encounters' if args.combatant else ''} to {out}",
+              file=sys.stderr)
 
 
 if __name__ == "__main__":

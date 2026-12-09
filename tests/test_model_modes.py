@@ -204,6 +204,44 @@ class Gear(unittest.TestCase):
         self.assertIsNone(row["old"])
         self.assertAlmostEqual(row["delta"], self.value(Armor=50))
 
+    def test_observed_misses_disable_spare_hit_alternative(self):
+        self.d["ASSUMPTIONS"]["OWN_MISS"] = 1.6
+        it = self.data["items"]
+        it["equipped"] = [self.item("Hit Cloak", "INVTYPE_CLOAK", 15, **{"Hit (1%)": 1.0})]
+        it["bags"] = [self.item("Replacement", "INVTYPE_CLOAK")]
+        (row,), text = self.gear()
+        self.assertAlmostEqual(row["delta"], self.value(**{"Hit (1%)": -1.0}))
+        self.assertIsNone(row["nohit"])
+        self.assertNotIn("no hit cost", text)
+
+    def test_mithril_spike_changes_the_shield_ranking_in_both_directions(self):
+        it = self.data["items"]
+        it["slots"]["INVTYPE_SHIELD"] = [17]
+        old = self.item("Spiked Shield", "INVTYPE_SHIELD", 17)
+        old["unscored"] = ["Enchanted: Mithril Spike (16-20)"]
+        new = self.item("Plain Shield", "INVTYPE_SHIELD", 17, Stamina=1)
+        new["mithril_spike"] = False
+        it["equipped"], it["bags"] = [old], [new]
+        (loss,), text = self.gear()
+        self.assertLess(loss["delta"], 0)
+        self.assertIn("loses Mithril Spike", text)
+        it["equipped"], it["bags"] = [new], [old]
+        (gain,), text = self.gear()
+        self.assertGreater(gain["delta"], 0)
+        self.assertIn("gains Mithril Spike", text)
+        del new["mithril_spike"]
+        rows, text = self.gear()
+        self.assertEqual(rows, [])
+        self.assertIn("missing enchant information", text)
+
+    def test_unscored_effects_on_the_item_being_removed_are_visible(self):
+        it = self.data["items"]
+        old = self.item("Old cloak", "INVTYPE_CLOAK", 15)
+        old["unscored"] = ["Use: restores mana."]
+        it["equipped"], it["bags"] = [old], [self.item("New cloak", "INVTYPE_CLOAK")]
+        _, text = self.gear()
+        self.assertIn("lost effects outside the score: Use: restores mana.", text)
+
     def test_set_piece_shows_a_worst_case(self):
         it = self.data["items"]
         old = self.item("Set Pauldrons", "INVTYPE_SHOULDER", 3, Stamina=10)
@@ -255,6 +293,34 @@ class Gear(unittest.TestCase):
         _, text = self.gear()
         self.assertIn("Not scored (no slot this mode handles): Fishing Pole (INVTYPE_2HWEAPON)", text)
         self.assertIn("Bank: scanned 2026-12-10 20:00:00; no gear in it.", text)
+
+    def test_stale_bank_tooltip_uses_current_set_count_and_worn_bonus(self):
+        it = self.data["items"]
+        it["slots"]["INVTYPE_FEET"] = [8]
+        worn = self.item("Set helm", "INVTYPE_HEAD", 1)
+        reached = dict(text="(3) Set: +5 Defense.", active=False, stats={"Defense": 5})
+        next_bonus = dict(text="(6) Set: +10 Stamina.", active=False, stats={"Stamina": 10})
+        worn.update(set_id=3, set_lines=[next_bonus])
+        it["equipped"] = [worn, self.item("Boots", "INVTYPE_FEET", 8, Stamina=50)]
+        it["sets"] = [dict(set_id=3, name="Test set", pieces=5)]
+        boots = self.item("Bank boots", "INVTYPE_FEET")
+        boots.update(set_id=3, set_lines=[reached, dict(text="Set: +10 Stamina.", active=True, stats={"Stamina": 10})])
+        it["bank"] = [boots]
+        (row,), text = self.gear()
+        self.assertEqual(row["set_gain"]["stats"], {"Stamina": 10})
+        self.assertAlmostEqual(row["delta"], self.value(Stamina=-40))
+        self.assertIn(f"{row['noset']:+.1f} without it", text)
+
+    def test_incomplete_weapon_does_not_get_ranked_as_a_stat_upgrade(self):
+        it = self.data["items"]
+        old = self.item("Old sword", "INVTYPE_WEAPONMAINHAND", 16)
+        old["weapon"] = dict(min=25, max=47, speed=1.9)
+        sword = self.item("Unknown speed", "INVTYPE_WEAPONMAINHAND", Stamina=100)
+        sword["weapon"] = dict(min=32, max=60, speed=None)
+        it["equipped"], it["bags"] = [old], [sword, self.item("Valid cloak", "INVTYPE_CLOAK", Armor=50)]
+        (scored,), text = self.gear()
+        self.assertEqual(scored["item"]["name"], "Valid cloak")
+        self.assertIn("missing damage or speed: Unknown speed", text)
 
     def test_weapon_swap(self):
         cur = dict(min=25, max=47, speed=1.9)

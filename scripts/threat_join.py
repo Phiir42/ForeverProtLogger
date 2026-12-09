@@ -11,10 +11,11 @@ shown beside what you did to that mob since the previous sample: damage by abili
 did that isn't aimed at a mob (heals, mana gains, buffs). Then, over all pulls, the intervals in which you did only
 one kind of thing to the target give the threat change per point of damage for that ability.
 
-Nothing is fitted here: the samples come first (docs/addon-design.md, "Threat samples"). The target of a sample is
-its marker's GUID; when the game hid it, the mob you hit most with single-target attacks while that target was set.
+The target of a sample is its marker's GUID. When the game hides it, the log can identify the mob you hit most with
+single-target attacks while that target was set. The Righteous Fury check groups intervals by buff state.
 """
 import argparse
+import bisect
 import collections
 import csv
 import json
@@ -69,9 +70,9 @@ def parse_threat(rec):
 # ---------------------------------------------------------------------------
 # The log
 # ---------------------------------------------------------------------------
-def my_events(paths, me, t_from, t_to):
+def my_events(paths, me, t_from, t_to, watched_auras=()):
     """What you did, from the logs, as dicts sorted by time: epoch, ev, dst, ability, school, amount, kind.
-    kind: damage | miss | heal | energize | cast | aura | died (a mob's death, for any unit)."""
+    kind: damage | miss | heal | energize | cast | aura | player_aura | died."""
     out = []
     for path in paths:
         stats = dict(bad_lines=0, events=collections.Counter(), unexpected_layout=collections.Counter())
@@ -81,6 +82,10 @@ def my_events(paths, me, t_from, t_to):
                 continue
             if e.ev == "UNIT_DIED":
                 out.append(dict(epoch=t, ev=e.ev, dst=e.dst, ability="died", school=0, amount=0, kind="died"))
+                continue
+            if (e.dst == me and e.spell_name in watched_auras
+                    and e.ev in ("SPELL_AURA_APPLIED", "SPELL_AURA_REFRESH", "SPELL_AURA_REMOVED")):
+                out.append(dict(epoch=t, ev=e.ev, ability=e.spell_name, kind="player_aura"))
                 continue
             if e.src != me:
                 continue
@@ -110,18 +115,24 @@ def my_events(paths, me, t_from, t_to):
     return out
 
 
+def event_time(event):
+    return event["epoch"]
+
+
 def infer_guid(events, t0, t1, single_target):
     """The mob you hit most with single-target attacks in [t0, t1) (epoch seconds), or None."""
-    hits = collections.Counter(e["dst"] for e in events
-                               if t0 <= e["epoch"] < t1 and e["kind"] in ("damage", "miss")
-                               and (e["ability"] in single_target) and e["dst"])
-    return hits.most_common(1)[0][0] if hits else None
+    lo = bisect.bisect_left(events, t0, key=event_time)
+    hi = bisect.bisect_left(events, t1, lo=lo, key=event_time)
+    hits = collections.Counter(e["dst"] for e in events[lo:hi] if e["kind"] in ("damage", "miss")
+                               and e["ability"] in single_target and e["dst"])
+    most = hits.most_common(2)
+    return most[0][0] if most and (len(most) == 1 or most[0][1] > most[1][1]) else None
 
 
 # ---------------------------------------------------------------------------
 # The join
 # ---------------------------------------------------------------------------
-def target_spans(pull, parsed, events, single_target):
+def target_spans(pull, parsed, events, single_target, lag=0.0):
     """{serial: (guid, how, t_from, t_to)}: how = "marker" | "log" | None."""
     start, dur = pull["start"], float(pull.get("duration") or 0)
     marks = sorted(parsed["targets"])
@@ -131,7 +142,7 @@ def target_spans(pull, parsed, events, single_target):
         if guid:
             spans[serial] = (guid, "marker", t, t_next)
         else:
-            g = infer_guid(events, start + t, start + t_next, single_target)
+            g = infer_guid(events, start + t + lag, start + t_next + lag, single_target)
             spans[serial] = (g, "log" if g else None, t, t_next)
     return spans
 
@@ -142,7 +153,7 @@ def intervals(pull, parsed, events, lag, single_target):
     auras on the target's GUID, by ability. other: heals, mana gains and casts not aimed at the target, which spread
     threat over every mob. Auras on other mobs are left out."""
     start = pull["start"]
-    spans = target_spans(pull, parsed, events, single_target)
+    spans = target_spans(pull, parsed, events, single_target, lag)
     rows = []
     prev = None
     for t, vals, serial in parsed["samples"]:
@@ -150,11 +161,13 @@ def intervals(pull, parsed, events, lag, single_target):
             guid = spans.get(serial, (None,))[0]
             lo, hi = start + prev[0] + lag, start + t + lag
             on, other, died = collections.OrderedDict(), collections.Counter(), False
-            for e in events:
-                if e["epoch"] <= lo or e["epoch"] > hi:
-                    continue
+            first = bisect.bisect_right(events, lo, key=event_time)
+            last = bisect.bisect_right(events, hi, lo=first, key=event_time)
+            for e in events[first:last]:
                 if e["kind"] == "died":
                     died = died or (guid is not None and e["dst"] == guid)
+                    continue
+                if e["kind"] == "player_aura":
                     continue
                 if guid is not None and e["dst"] == guid and e["kind"] in ("damage", "miss", "aura"):
                     key = e["ability"] + (" (miss)" if e["kind"] == "miss" else "")
@@ -197,6 +210,33 @@ def rf_tooltip(db, consts):
     return (int(m.group(1)) / 100, int(m.group(2)) / 100) if m else None
 
 
+def rf_state(pull, rows, events, lag, auras, buff_info, consts):
+    """Group intervals by Righteous Fury and exclude changes or active Salvation."""
+    names = fe.pull_buff_names(pull, buff_info, consts)
+    active = None if names is None else names.intersection(auras)
+    changes = [e for e in events if e["kind"] == "player_aura" and e["epoch"] >= pull["start"]]
+    index = 0
+    for row in rows:
+        lo = pull["start"] + row["t0"] + lag
+        hi = pull["start"] + row["t1"] + lag
+        while index < len(changes) and changes[index]["epoch"] <= lo:
+            e = changes[index]
+            if active is not None:
+                if e["ev"] == "SPELL_AURA_REMOVED":
+                    active.discard(e["ability"])
+                else:
+                    active.add(e["ability"])
+            index += 1
+        if index < len(changes) and changes[index]["epoch"] <= hi:
+            row["rf_state"] = "changed"
+        elif active is None:
+            row["rf_state"] = "unknown"
+        elif active - {auras[0]}:
+            row["rf_state"] = "salvation"
+        else:
+            row["rf_state"] = "up" if auras[0] in active else "down"
+
+
 def rf_fit(rows, consts):
     """Threat per point of physical and of Holy damage, fitted together (least squares, no constant) over the intervals
     in which only white swings and Holy abilities without a threat modifier of their own touched the target (Seal of
@@ -204,12 +244,13 @@ def rf_fit(rows, consts):
     {phys, holy, phys_se, holy_se, n}."""
     rc = consts["threat_join"]["rf_check"]
     phys_names, holy_names = set(rc["physical"]), set(rc["holy"])
+    allowed_names = phys_names | holy_names
     pts = []
     for r in rows:
-        if r["delta"] is None or r["died"] or r["other"] or not r["on_target"]:
+        if r["delta"] is None or r["delta"] < 0 or r["died"] or r["other"] or not r["on_target"]:
             continue
         names = set(r["on_target"])
-        if not names <= phys_names | holy_names:
+        if not names <= allowed_names:
             continue
         P = sum(a["amount"] for n, a in r["on_target"].items() if n in phys_names)
         H = sum(a["amount"] for n, a in r["on_target"].items() if n in holy_names)
@@ -232,19 +273,22 @@ def rf_fit(rows, consts):
     return dict(phys=a, holy=b, phys_se=(s2 * shh / det) ** 0.5, holy_se=(s2 * spp / det) ** 0.5, n=n)
 
 
-def rf_lines(fit, rf):
+def rf_lines(fit, rf, *, active=True):
     """What the fit says about Righteous Fury, beside its tooltip (rf = (all, holy) or None)."""
     if not fit:
         return ["  too few intervals with only white swings and plain Holy damage on the target"]
     scale = 100 if fit["phys"] > 10 else 1       # the game may count threat in hundredths
-    unit = " (the game counts threat in hundredths)" if scale == 100 else ""
-    out = [f"  physical {fit['phys']:.3f} +/- {fit['phys_se']:.3f} threat per damage over {fit['n']} intervals{unit}: "
-           f"a bonus to all threat of {fit['phys'] / scale - 1:.0%}"
-           + (f" (tooltip {rf[0]:.0%})" if rf else "")]
+    unit = " (assuming threat in hundredths)" if scale == 100 else ""
+    physical = f"  physical {fit['phys']:.3f} +/- {fit['phys_se']:.3f} threat per damage over {fit['n']} intervals{unit}"
+    if active:
+        physical += f": a bonus to all threat of {fit['phys'] / scale - 1:.0%}"
+        if rf:
+            physical += f" (latest complete tooltip {rf[0]:.0%})"
+    out = [physical]
     if fit["phys"]:
         r = fit["holy"] / fit["phys"]
         line = f"  Holy {fit['holy']:.3f} +/- {fit['holy_se']:.3f}, {r:.2f} x physical"
-        if rf:
+        if rf and active:
             a, h = rf
             line += (f": {(1 + a + h) / (1 + a):.2f} if its Holy bonus adds to the all-threat bonus (the model's "
                      f"RF='add'), {1 + h:.2f} if it multiplies (RF='mult')")
@@ -324,10 +368,11 @@ def write_csv(path, rows):
     with open(path, "w", newline="", encoding="utf-8") as fh:
         w = csv.writer(fh)
         w.writerow(["pull", "serial", "guid", "t0", "t1", "threat0", "threat1", "change", "tanking", "died",
-                    "on_target", "other"])
+                    "on_target", "other", "rf_state"])
         for r in rows:
             w.writerow([r["pull"], r["serial"], r["guid"], f"{r['t0']:.3f}", f"{r['t1']:.3f}", r["v0"], r["v1"],
-                        r["delta"], r["tanking"], r["died"], json.dumps(r["on_target"]), json.dumps(r["other"])])
+                        r["delta"], r["tanking"], r["died"], json.dumps(r["on_target"]), json.dumps(r["other"]),
+                        r.get("rf_state")])
 
 
 # ---------------------------------------------------------------------------
@@ -357,38 +402,57 @@ def run(db, consts, args, out=None, log_paths=None):
     single = set(tc["single_target"])
     pulls = select(db, args)
     if not pulls:
-        print("No pull with threat samples (ForeverProtLogger 0.3.0 records them; /reload after a pull to save).",
+        print("No pull with threat samples. ForeverProtLogger 0.3.0 and later record them. Use /reload after a pull to save.",
               file=out)
         return 1
-    t_from = min(p["start"] for p in pulls) - tc["margin_s"]
-    t_to = max(p["start"] + float(p.get("duration") or 0) for p in pulls) + tc["margin_s"]
+    lag = args.lag if args.lag is not None else tc["lag_s"]
+    lags = [lag]
+    if args.lag_scan:
+        lags.extend(tc["lag_scan"][:2])
+    margin = tc["margin_s"] + max(abs(offset) for offset in lags)
+    t_from = min(p["start"] for p in pulls) - margin
+    t_to = max(p["start"] + float(p.get("duration") or 0) for p in pulls) + margin
     paths = log_paths if log_paths is not None else fe.find_logs(consts, args.logs, t_from, t_to)
     if not paths:
         print("No combat log covers these pulls.", file=out)
         return 1
-    events = my_events(paths, me, t_from, t_to)
+    auras = (consts["names"]["righteous_fury"], "Blessing of Salvation", "Greater Blessing of Salvation")
+    buff_info = db.get("buff_info") or {}
+    events = my_events(paths, me, t_from, t_to, auras)
     data, all_rows = [], []
-    lag = args.lag if args.lag is not None else tc["lag_s"]
     for p in pulls:
         parsed = parse_threat(p["threat"])
-        lo, hi = p["start"] - tc["margin_s"], p["start"] + float(p.get("duration") or 0) + tc["margin_s"]
-        ev = [e for e in events if lo <= e["epoch"] <= hi]
-        if not any(e["kind"] != "died" for e in ev):
+        lo, hi = p["start"] - margin, p["start"] + float(p.get("duration") or 0) + margin
+        first = bisect.bisect_left(events, lo, key=event_time)
+        last = bisect.bisect_right(events, hi, lo=first, key=event_time)
+        ev = events[first:last]
+        if not any(e["kind"] not in ("died", "player_aura") for e in ev):
             print(f"\npull #{p.get('id')} {p.get('date')}: nothing of yours in the combat logs (logging off?)", file=out)
             continue
         data.append((p, parsed, ev))
         rows, spans = intervals(p, parsed, ev, lag, single)
+        rf_state(p, rows, ev, lag, auras, buff_info, consts)
         all_rows += rows
         if not args.summary_only:
             print_pull(p, parsed, rows, spans, out)
     print(f"\n{len(data)} pull(s) with samples and log lines; time shift {lag:+.2f} s (log time minus sample time)",
           file=out)
     print_summary(single_ability_ratios(all_rows), out)
-    print("\nRighteous Fury: white swings and Holy damage without a threat modifier of their own ("
-          + ", ".join(consts["threat_join"]["rf_check"]["holy"]) + "), fitted together; a threat buff such as Blessing "
-          "of Salvation scales both", file=out)
-    for line in rf_lines(rf_fit(all_rows, consts), rf_tooltip(db, consts)):
-        print(line, file=out)
+    print("\nRighteous Fury: white swings and plain Holy damage ("
+          + ", ".join(consts["threat_join"]["rf_check"]["holy"]) + "), fitted together.", file=out)
+    by_state = collections.defaultdict(list)
+    for row in all_rows:
+        by_state[row["rf_state"]].append(row)
+    tooltip = rf_tooltip(db, consts)
+    for state in ("up", "down"):
+        if state == "up" or by_state[state]:
+            print(f"  Righteous Fury {state}:", file=out)
+            for line in rf_lines(rf_fit(by_state[state], consts), tooltip, active=state == "up"):
+                print(line, file=out)
+    for state, description in (("changed", "Righteous Fury or Salvation changed"), ("salvation", "Salvation was up"),
+                               ("unknown", "starting buffs were unavailable")):
+        if by_state[state]:
+            print(f"  excluded {len(by_state[state])} interval(s) where {description}", file=out)
     if args.lag_scan:
         lo, hi, step = tc["lag_scan"]
         n = int(round((hi - lo) / step))

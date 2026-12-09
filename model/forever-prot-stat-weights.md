@@ -1,6 +1,6 @@
 # WoW: Forever Prot Paladin stat weights (Phiir)
 
-Living document. Update the inputs and rerun `claude/forever_prot_weights_model.py` when gear, level, talents or patches change, then update the tables and add a line to the change log.
+The tables below use the December reference character and pulls described in each section. For a different gear set or level, export the matching snapshot and run `python model/forever_prot_weights_model.py --inputs <export.json> --per-pull` from the repository root. Use `--gear` to compare the items in that snapshot's bags and the saved bank scan. See the [export and model instructions](../README.md#model-inputs-fpl_exportpy).
 
 ## General-purpose weights (use these for gear decisions)
 
@@ -235,6 +235,10 @@ Caps:
 
 **Still assumed:**
 - Righteous Fury bonuses add (×2.7 Holy); multiplying would move weights by 0.02 or less.
+
+  The threat fit now compares white and Holy damage with Righteous Fury up and down separately. As of 9 December the saved dungeon pulls have no continuous samples. The additive setting remains an assumption until a recording can distinguish a Holy-to-physical ratio of 1.50 from 1.90.
+
+  Boss records also identify the rank of Improved Righteous Fury during older runs. At rank three with Righteous Fury active, the median damage from ordinary swings was 91.35% of the armor-only prediction on 1 December (52 swings) and 88.32% on 5 December (8 swings). This supports using different mitigation values across those runs. [Archive comparison](../docs/parser-validation.md#december-tuning-in-the-archived-logs)
 - 15% of incoming damage is magic.
 - 1% spell crit per 54 Intellect.
 - The expertise conversion.

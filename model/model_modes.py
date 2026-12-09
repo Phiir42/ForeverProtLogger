@@ -11,14 +11,13 @@ prints its usual table from its own CHAR, FIGHT, TALENTS and ASSUMPTIONS.
 --char           recorded (default: the snapshot's sheet as it was taken, with the buffs it had then; the header
                  says how they differ from the pulls' buffs) or buff-independent (only your own buffs; also no Mana
                  Spring and no group damage procs).
---per-pull       run the model once per recorded pull (its start mana and length) and average the weights, as the
-                 stat-weight doc's method describes. Pulls the export marked to skip (too short, or nobody attacked
-                 you) are left out and counted.
+--per-pull       average weights over pulls with a start mana and length. Exclude log fragments rejected by the
+                 exporter. Use fpl_export.py --min-mobs 1 to select pulls with at least one attacker.
 --gear           score every item you can use in your bags and bank against what you wear: the model is rerun with
-                 each swap's whole stat change (both items' enchants, a set bonus it may break or complete), by the
+                 each swap's whole stat change (both items' scored enchants and newly completed set bonuses), by the
                  general weighting (buff-independent CHAR, averaged over the pulls, mean of the multi-mob pull and
-                 single target). Rings and trinkets are tried against each worn one. A swap that loses hit is ranked
-                 as if you were right at the hit cap and also shown without that cost.
+                 single target). Rings and trinkets are tried against each worn one. Possible set losses are shown
+                 separately. With zero modeled miss rates, hit losses also show a score assuming spare hit.
 """
 import argparse
 import collections
@@ -63,6 +62,7 @@ def merged(m, data, which):
                 continue
             if k not in base:
                 extra.append(f"{sec}.{k}")
+                continue
             base[k] = v
             got.add(k)
         kept += [f"{sec}.{k}" for k in getattr(m, sec) if k not in got]
@@ -149,12 +149,12 @@ def swap_values(m, d, pulls, swaps, chars=None):
             a = dict(d["ASSUMPTIONS"])
             if start is not None:
                 a.update(START_MANA=start, T_PULL=length)
-            r0 = m.model(c=d["CHAR"], f=d["FIGHT"], t=d["TALENTS"], a=a, swaps=plain, **kw)
+            r0 = m.model(c=d["CHAR"], f=d["FIGHT"], t=d["TALENTS"], a=a, swaps=plain, only_stamina_weight=True, **kw)
             for k, v in (r0.get("swaps") or {}).items():
                 tot[k] += v["value"]
             lam, sv = kw.get("LAM", a["LAM"]), r0["eff"]["Stamina"][0]
             for k, c1 in chars.items():
-                r1 = m.model(c=c1, f=d["FIGHT"], t=d["TALENTS"], a=a, swaps={k: swaps[k]}, **kw)
+                r1 = m.model(c=c1, f=d["FIGHT"], t=d["TALENTS"], a=a, swaps={k: swaps[k]}, only_stamina_weight=True, **kw)
                 s1 = r1["swaps"][k]
                 tot[k] += ((s1["ln_ttd"] - r0["ln_ttd"]) + lam * 100 * (s1["threat"] / r0["threat"] - 1)) / sv
             n += 1
@@ -196,18 +196,23 @@ def set_pieces_of(line):
     return int(m.group(1)) if m else line.get("pieces")
 
 
-def set_completion(r, old, worn_sets):
+def set_completion(r, old, worn_sets, equipped=()):
     """The bag item's inactive set bonuses that wearing it would turn on, when it adds a piece to a set you wear:
     dict(name, stats, texts, unscored), or None."""
     sid = r.get("set_id")
     s = worn_sets.get(sid) if sid else None
     if not s or (old and old.get("set_id") == sid):
         return None
-    pieces = (s.get("pieces") or 0) + 1
+    next_piece = (s.get("pieces") or 0) + 1
     stats, texts, uns = collections.Counter(), [], []
-    for ln in r.get("set_lines") or []:
+    # A bank tooltip can predate the snapshot. The worn pieces have current set lines.
+    lines = {ln["text"]: ln for ln in r.get("set_lines") or []}
+    for worn in equipped:
+        if worn.get("set_id") == sid:
+            lines.update((ln["text"], ln) for ln in worn.get("set_lines") or [])
+    for ln in lines.values():
         n = set_pieces_of(ln)
-        if ln.get("active") or not n or n > pieces:
+        if n != next_piece:
             continue
         texts.append(ln["text"])
         for k, v in (ln.get("stats") or {}).items():
@@ -221,20 +226,44 @@ def ench_text(e):
     return ", ".join(f"+{v:g} {k}" for k, v in e.items())
 
 
+MITHRIL_SPIKE = re.compile(r"^Enchanted: Mithril (?:Shield )?Spike\b", re.I)
+
+
+def mithril_spike(item):
+    """Use the recorded enchant when available. Older exports retain tooltip text and the item link."""
+    if isinstance(item.get("mithril_spike"), bool):
+        return item["mithril_spike"]
+    enchants = [line for line in item.get("unscored") or [] if line.startswith("Enchanted:")]
+    if enchants:
+        return any(MITHRIL_SPIKE.match(line) for line in enchants)
+    if item.get("enchant") or re.search(r"item:\d+:(?:0)?:", item.get("link") or ""):
+        return False
+    return None
+
+
+def complete_weapon(item):
+    weapon = (item or {}).get("weapon") or {}
+    return all(isinstance(weapon.get(k), (int, float)) for k in ("min", "max", "speed")) and weapon["speed"] > 0
+
+
 def gear(m, data, d, pulls, out):
     items = data.get("items") or {}
     slots = items.get("slots") or {}
     if not slots:
         raise SystemExit("the inputs file has no item slot map; rerun fpl_export.py")
-    W, w_pull, w_one = general_weights(m, d, pulls)
+    equipped = {r["slot"]: r for r in items.get("equipped") or []}
+    shield = equipped.get(17)
+    spike_damage = d["ASSUMPTIONS"]["SPIKE_DMG"]
+    if shield and shield.get("equip_loc") == "INVTYPE_SHIELD" and mithril_spike(shield) is False:
+        d = {**d, "ASSUMPTIONS": {**d["ASSUMPTIONS"], "SPIKE_DMG": 0}}
+    W, _, _ = general_weights(m, d, pulls)
     how = f"averaged over {len(pulls)} pulls" if pulls else "one run at the file's START_MANA and T_PULL"
     print(f"General-purpose weights (buff-independent; mean of the {d['FIGHT']['N_MOBS']:g}-mob pull and single "
           f"target, {how}):", file=out)
     print("   ", {k: round(float(v), 2) for k, v in W.items()}, file=out)
-    equipped = {r["slot"]: r for r in items.get("equipped") or []}
     sets = {s["set_id"]: s for s in items.get("sets") or []}
     cands = [(r, "bags") for r in items.get("bags") or []] + [(r, "bank") for r in items.get("bank") or []]
-    unusable, no_slot, opts = [], [], []
+    unusable, no_slot, incomplete_weapons, unknown_shields, opts = [], [], [], [], []
     for i, (r, where) in enumerate(cands):
         ss = slots.get(r.get("equip_loc") or "")
         if not ss:
@@ -246,8 +275,18 @@ def gear(m, data, d, pulls, out):
         cur = [(s, equipped.get(s)) for s in ss]
         empty = [s for s, e in cur if e is None]
         for slot, old in ([(empty[0], None)] if empty else cur):      # rings and trinkets: try each worn one
+            if r.get("equip_loc") in WEAPON_LOCS and not (complete_weapon(r) and complete_weapon(old)):
+                incomplete_weapons.append(r["name"])
+                continue
             net = plus(with_enchant(r), with_enchant(old) if old else {}, sign=[1, -1])
-            g = set_completion(r, old, sets)
+            if old and slot == 17 and old.get("equip_loc") == r.get("equip_loc") == "INVTYPE_SHIELD":
+                old_spike, new_spike = mithril_spike(old), mithril_spike(r)
+                if old_spike is None or new_spike is None:
+                    unknown_shields.append(r["name"])
+                    continue
+                if old_spike != new_spike:
+                    net["Shield spike damage"] = spike_damage if new_spike else -d["ASSUMPTIONS"]["SPIKE_DMG"]
+            g = set_completion(r, old, sets, equipped.values())
             opts.append(dict(i=i, item=r, where=where, slot=slot, old=old, net=net, set_gain=g,
                              total=plus(net, g["stats"]) if g and g["stats"] else net))
     # Pass 1: every option's whole change, a set bonus it turns on included; a weapon also with its damage and speed.
@@ -261,8 +300,11 @@ def gear(m, data, d, pulls, out):
             swaps[k + ":wpn"], chars[k + ":wpn"] = {}, chars[k]
     vals = swap_values(m, d, pulls, swaps, chars)
     hit_up, hit_down = W.get("Hit (1%)", 0.0), -vals["hit-1"]
-    print(f"    Hit: +1% is worth {hit_up:.2f}; -1% costs {hit_down:.2f} (the logs put you at or above the hit cap, so "
-          "a swap that loses hit is ranked by that cost and also shown without it)", file=out)
+    zero_misses = all(d["ASSUMPTIONS"][key] == 0 for key in ("OWN_MISS", "JUDGE_MISS", "CONS_MISS"))
+    hit_note = "zero modeled miss rates; spare hit is unknown" if zero_misses else "uses the miss rates in the inputs"
+    if not zero_misses and d["ASSUMPTIONS"]["OWN_MISS"] == 0:
+        hit_note = "zero melee misses; ranking assumes no spare melee hit and retains the spell miss rates"
+    print(f"    Hit: +1% is worth {hit_up:.2f}; -1% costs {hit_down:.2f} ({hit_note})", file=out)
     best = {}
     for o in opts:
         o["delta"] = vals[o["key"]]
@@ -275,7 +317,7 @@ def gear(m, data, d, pulls, out):
     for o in rows:
         r, old, tot, k = o["item"], o["old"], o["total"], o["key"]
         o.update(nohit=None, worst=None, noset=None, set_break=None)
-        if tot.get("Hit (1%)", 0.0) < 0:
+        if zero_misses and tot.get("Hit (1%)", 0.0) < 0:
             swaps2[k + ":nohit"] = {s: v for s, v in tot.items() if s != "Hit (1%)"}
         if old and old.get("set_id") and old["set_id"] != r.get("set_id"):
             s = sets.get(old["set_id"])
@@ -299,7 +341,7 @@ def gear(m, data, d, pulls, out):
             notes.append(f"weapon damage and speed {o['weapon']:+.1f} of it ({r['weapon']['min']}-{r['weapon']['max']} "
                          f"at {r['weapon']['speed']} vs {old['weapon']['min']}-{old['weapon']['max']} at "
                          f"{old['weapon']['speed']})")
-        if tot.get("Hit (1%)", 0.0) < 0:
+        if o["nohit"] is not None:
             notes.append(f"loses {-tot['Hit (1%)']:g}% hit: {o['delta']:+.1f} if you are right at the hit cap, "
                          f"{o['nohit']:+.1f} if you have that much to spare")
         if o["set_break"]:
@@ -319,16 +361,26 @@ def gear(m, data, d, pulls, out):
                          f"(about {item_score(W, old['enchant']):.1f}) stays on {old['name']}")
         if r.get("enchant"):
             notes.append(f"counted: its own {ench_text(r['enchant'])} enchant (about {item_score(W, r['enchant']):.1f})")
-        if r.get("unscored"):
-            notes.append("not scored: " + "; ".join(r["unscored"]))
+        effect_notes = []
+        if "Shield spike damage" in tot:
+            effect_notes.append("gains Mithril Spike" if mithril_spike(r) else "loses Mithril Spike")
+            if not d["ASSUMPTIONS"]["SPIKE_PER_BLOCK"] or not spike_damage:
+                effect_notes.append("no calibrated spike damage in these inputs")
+        for item, other, label in ((old, r, "lost effects outside the score"), (r, old, "effects outside the score")):
+            effects = [line for line in (item or {}).get("unscored") or []
+                       if line not in ((other or {}).get("unscored") or []) and not MITHRIL_SPIKE.match(line)]
+            if effects:
+                effect_notes.append(label + ": " + "; ".join(effects))
+        notes.extend(effect_notes)
         o["notes"] = notes
-        extras = []
+        extras = list(effect_notes)
         if o["nohit"] is not None:
             extras.append(f"{o['nohit']:+.1f} with no hit cost")
         if o["set_break"]:
             extras.append(f"worst case {o['worst']:+.1f}")
         if g:
-            extras.append(f"turns on a bonus of {g['name']}")
+            score = f", {o['noset']:+.1f} without it" if o["noset"] is not None else ""
+            extras.append(f"turns on a bonus of {g['name']}{score}")
         o["extras"] = extras
     up = [x for x in rows if x["delta"] >= EVEN]
     print(f"\nUpgrades ({len(up)} of {len(rows)} usable items in your {'bags and bank' if items.get('bank') else 'bags'}):",
@@ -359,6 +411,10 @@ def gear(m, data, d, pulls, out):
         print("Not scored (no slot this mode handles): " + "; ".join(
             f"{r['name']} ({r.get('equip_loc') or 'no slot'})" for r in no_slot), file=out)
     bank_date = items.get("bank_date")
+    if incomplete_weapons:
+        print("Weapon comparisons missing damage or speed: " + "; ".join(incomplete_weapons), file=out)
+    if unknown_shields:
+        print("Shield comparisons missing enchant information: " + "; ".join(unknown_shields), file=out)
     if not bank_date:
         print("Bank: not scanned yet (open your bank with the addon loaded, then export again).", file=out)
     elif not items.get("bank"):

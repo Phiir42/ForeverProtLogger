@@ -1,0 +1,584 @@
+"""Tests of scripts/parse_combatlog.py: COMBATANT_INFO decoding, boss encounter records and --combatant, and the
+layout of ENVIRONMENTAL_DAMAGE.
+
+The sample lines are real lines from Phiir's combat logs (13, 18 and 23 Nov, 6 and 8 Dec 2026), unchanged except
+that the one group member's GUID is replaced by a made-up one. MINI_LOG is a cut of the 6 Dec log
+(Krol'dok Stronghold): the Twilight Commander Zarmok and Overseer Mugg encounters, keeping only lines
+between you and the bosses. No test reads the real log files.
+"""
+import contextlib
+import io
+import json
+import os
+import shutil
+import sys
+import tempfile
+import unittest
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "scripts"))
+import parse_combatlog as pc  # noqa: E402
+
+ME = "Player-6925-003DB1F8"
+OTHER = "Player-0000-0000BEEF"      # stands in for a group member's GUID
+
+# Phiir's COMBATANT_INFO at Revelosh (6 Dec, level 45) and at the five Krol'dok bosses of 6 Dec (level 46),
+# at Overseer Mugg on 8 Dec (level 47), and at a boss on 18 Nov (block and crit ratings).
+REVELOSH = (
+    "12/6/2026 20:29:55.954-5  COMBATANT_INFO,Player-6925-003DB1F8,0,129,70,268,88,104,0,0,0,0,0,0,0,0,0,0,0,"
+    "0,0,0,0,0,3155,1486,[(105706,130435,5),(105626,130350,5),(105705,130434,2),(105628,130352,1),(105699,130"
+    "428,2),(105703,130432,3),(105638,130362,3),(105632,130356,2),(105625,130349,1),(105627,130351,3),(110874"
+    ",137872,2),(105630,130354,3),(110878,137876,1),(105634,130358,3)],(0,0,0,0),[(10763,43,(),(),()),(10711,"
+    "44,(),(),()),(7718,42,(),(),()),(6125,1,(),(),()),(3844,36,(866,0,0),(),()),(250558,35,(),(),()),(9625,3"
+    "7,(8487,0,0),(),()),(19509,42,(8204,0,0),(),()),(9388,42,(),(12748),()),(14949,47,(1887,0,0),(12755),())"
+    ",(9588,37,(),(),()),(270081,44,(),(),()),(280766,33,(),(),()),(3456,30,(),(),()),(279884,42,(247,0,0),()"
+    ",()),(279886,42,(853,0,0),(),()),(6694,35,(463,0,0),(),()),(0,0,(),(),()),(0,0,(),(),())],[Player-6925-0"
+    "03DB1F8,1224697,1],1,0,0,0"
+)
+GROX = (
+    "12/6/2026 23:19:02.729-5  COMBATANT_INFO,Player-6925-003DB1F8,0,172,81,326,126,115,0,0,0,0,0,0,0,0,0,0,0"
+    ",0,0,0,0,0,4108,1486,[(105706,130435,5),(105626,130350,5),(105705,130434,2),(105628,130352,1),(105699,13"
+    "0428,2),(105703,130432,3),(105638,130362,3),(105632,130356,2),(105625,130349,1),(105627,130351,4),(11087"
+    "4,137872,2),(105630,130354,3),(110878,137876,1),(105634,130358,3)],(0,0,0,0),[(10763,43,(),(),()),(10711"
+    ",44,(),(),()),(7718,42,(),(),()),(6125,1,(),(),()),(3844,36,(866,0,0),(),()),(250558,35,(),(),()),(9625,"
+    "37,(8487,0,0),(),()),(19509,42,(8204,0,0),(),()),(9388,42,(),(12748),()),(14949,47,(1887,0,0),(12755),()"
+    "),(275043,45,(),(),()),(9588,37,(),(),()),(280766,33,(),(),()),(3456,30,(),(),()),(279884,42,(247,0,0),("
+    "),()),(279886,42,(853,25,0),(),()),(275051,46,(463,0,0),(),()),(0,0,(),(),()),(0,0,(),(),())],[Player-69"
+    "25-003DB1F8,1224697,1,Player-6925-003DB1F8,1249520,1,Player-6925-003DB1F8,1243969,1],1,0,0,0"
+)
+ZARMOK = (
+    "12/6/2026 23:40:15.232-5  COMBATANT_INFO,Player-6925-003DB1F8,0,172,81,286,92,115,0,0,0,0,0,0,0,0,0,0,0,"
+    "0,0,0,0,0,3148,1486,[(105706,130435,5),(105626,130350,5),(105705,130434,2),(105628,130352,1),(105699,130"
+    "428,2),(105703,130432,3),(105638,130362,3),(105632,130356,2),(105625,130349,1),(105627,130351,4),(110874"
+    ",137872,2),(105630,130354,3),(110878,137876,1),(105634,130358,3)],(0,0,0,0),[(10763,43,(),(),()),(10711,"
+    "44,(),(),()),(7718,42,(),(),()),(6125,1,(),(),()),(3844,36,(866,0,0),(),()),(250558,35,(),(),()),(9625,3"
+    "7,(8487,0,0),(),()),(19509,42,(8204,0,0),(),()),(9388,42,(),(12748),()),(14949,47,(1887,0,0),(12755),())"
+    ",(275043,45,(),(),()),(9588,37,(),(),()),(280766,33,(),(),()),(3456,30,(),(),()),(279884,42,(247,0,0),()"
+    ",()),(279886,42,(853,25,0),(),()),(275051,46,(463,0,0),(),()),(0,0,(),(),()),(0,0,(),(),())],[Player-692"
+    "5-003DB1F8,1224697,1,Player-6925-003DB1F8,1249520,1,Player-6925-003DB1F8,1243969,1],1,0,0,0"
+)
+NARGURK = (
+    "12/6/2026 23:56:36.814-5  COMBATANT_INFO,Player-6925-003DB1F8,0,173,73,322,92,115,0,15,0,0,0,0,0,0,0,0,0"
+    ",0,0,0,0,0,4444,1486,[(105706,130435,5),(105626,130350,5),(105705,130434,2),(105628,130352,1),(105699,13"
+    "0428,2),(105703,130432,3),(105638,130362,3),(105632,130356,2),(105625,130349,1),(105627,130351,4),(11087"
+    "4,137872,2),(105630,130354,3),(110878,137876,1),(105634,130358,3)],(0,0,0,0),[(10763,43,(),(),()),(10711"
+    ",44,(),(),()),(287014,46,(),(),()),(6125,1,(),(),()),(3844,36,(866,0,0),(),()),(250558,35,(),(),()),(962"
+    "5,37,(8487,0,0),(),()),(19509,42,(8204,0,0),(),()),(9388,42,(),(12748),()),(287012,45,(927,0,0),(),()),("
+    "275043,45,(),(),()),(275000,45,(),(),()),(280766,33,(),(),()),(3456,30,(),(),()),(279884,42,(247,0,0),()"
+    ",()),(279886,42,(853,0,0),(),()),(275051,46,(463,0,0),(),()),(0,0,(),(),()),(0,0,(),(),())],[Player-6925"
+    "-003DB1F8,1224697,1,Player-6925-003DB1F8,1249520,1,Player-6925-003DB1F8,1243969,1],1,0,0,0"
+)
+MUGG = (
+    "12/7/2026 00:12:40.235-5  COMBATANT_INFO,Player-6925-003DB1F8,0,179,73,325,81,126,0,15,0,0,0,0,0,0,0,0,0"
+    ",0,0,0,0,0,4504,1486,[(105706,130435,5),(105626,130350,5),(105705,130434,2),(105628,130352,1),(105699,13"
+    "0428,2),(105703,130432,3),(105638,130362,3),(105632,130356,2),(105625,130349,1),(105627,130351,4),(11087"
+    "4,137872,2),(105630,130354,3),(110878,137876,1),(105634,130358,3)],(0,0,0,0),[(275006,46,(),(),()),(1071"
+    "1,44,(),(),()),(287014,46,(),(),()),(6125,1,(),(),()),(3844,36,(866,0,0),(),()),(250558,35,(),(),()),(96"
+    "25,37,(8487,0,0),(),()),(19509,42,(8204,0,0),(),()),(9388,42,(),(12748),()),(287012,45,(927,0,0),(),()),"
+    "(275043,45,(),(),()),(275000,45,(),(),()),(280766,33,(),(),()),(3456,30,(),(),()),(279884,42,(247,0,0),("
+    "),()),(279886,42,(853,0,0),(),()),(275051,46,(463,0,0),(),()),(0,0,(),(),()),(0,0,(),(),())],[Player-692"
+    "5-003DB1F8,1224697,1,Player-6925-003DB1F8,1249520,1,Player-6925-003DB1F8,1243969,1],1,0,0,0"
+)
+DEC8_MUGG = (
+    "12/8/2026 23:14:31.385-5  COMBATANT_INFO,Player-6925-003DB1F8,0,165,77,287,85,129,0,15,0,0,0,0,0,0,0,0,0"
+    ",0,0,0,0,0,4704,1486,[(105706,130435,5),(105626,130350,5),(105628,130352,1),(105705,130434,2),(105699,13"
+    "0428,2),(105703,130432,3),(105638,130362,3),(105632,130356,2),(105625,130349,1),(105627,130351,5),(11087"
+    "4,137872,2),(105630,130354,3),(110878,137876,1),(105634,130358,3)],(0,0,0,0),[(275006,46,(),(),()),(1071"
+    "1,44,(),(),()),(287014,46,(),(),()),(6125,1,(),(),()),(275005,46,(866,0,0),(),()),(250558,35,(),(),()),("
+    "9625,37,(8487,0,0),(),()),(19509,42,(8204,0,0),(),()),(9388,42,(),(12748),()),(287012,45,(927,0,0),(),()"
+    "),(275043,45,(),(),()),(275000,45,(),(),()),(280766,33,(),(),()),(3456,30,(),(),()),(279884,42,(247,0,0)"
+    ",(),()),(279886,42,(853,0,0),(),()),(275051,46,(463,0,0),(),()),(0,0,(),(),()),(0,0,(),(),())],[Player-6"
+    "925-003DB1F8,1224697,1,Player-6925-003DB1F8,1249519,1,Player-6925-003DB1F8,1243969,1],1,0,0,0"
+)
+NOV18 = (
+    "11/18/2026 00:29:33.708-5  COMBATANT_INFO,Player-6925-003DB1F8,0,115,49,163,61,86,0,0,10,7,7,7,0,0,0,0,0"
+    ",0,0,0,0,0,2105,1486,[(105706,130435,5),(105626,130350,5),(105705,130434,2),(105625,130349,1),(105699,13"
+    "0428,2),(105703,130432,3),(105638,130362,3),(105632,130356,2),(110874,137872,1)],(0,0,0,0),[(14753,33,()"
+    ",(),()),(277204,23,(),(),()),(273028,33,(),(),()),(6125,1,(),(),()),(250489,20,(246,0,0),(),()),(250558,"
+    "35,(),(),()),(274161,34,(),(),()),(273042,33,(),(),()),(3835,33,(924,0,0),(),()),(6595,28,(),(12752),())"
+    ",(6414,29,(),(),()),(273031,32,(),(),()),(280766,33,(),(),()),(276895,30,(),(),()),(271719,33,(247,0,0),"
+    "(),()),(271216,22,(250,0,0),(),()),(6694,35,(66,0,0),(),()),(0,0,(),(),()),(0,0,(),(),())],[Player-6925-"
+    "003DB1F8,1224697,1],1,0,0,0"
+)
+# Old Serra'kis in Blackfathom Deeps (13 Nov, level 26): the one aura, Blessing of Blackfathom (8733), has the
+# null GUID as its caster.
+SERRAKIS = (
+    "11/13/2026 00:44:54.902-5  COMBATANT_INFO,Player-6925-003DB1F8,0,98,39,127,52,60,0,0,0,0,0,0,0,0,0,0,0,0,"
+    "0,0,0,0,1729,1486,[(105706,130435,5),(105626,130350,5),(105705,130434,2),(105703,130432,3),(105699,130428"
+    ",2)],(0,0,0,0),[(3732,30,(),(),()),(277204,23,(),(),()),(270024,27,(),(),()),(6125,1,(),(),()),(250489,20"
+    ",(),(),()),(271201,20,(),(),()),(1943,19,(),(),()),(271211,22,(),(),()),(286981,21,(924,0,0),(),()),(888,"
+    "27,(),(),()),(6414,29,(),(),()),(281673,28,(),(),()),(0,0,(),(),()),(0,0,(),(),()),(6614,28,(),(12753),()"
+    "),(271216,22,(250,0,0),(),()),(6320,26,(),(),()),(0,0,(),(),()),(0,0,(),(),())],[0000000000000000,8733,1]"
+    ",1,0,0,0"
+)
+# A group member's line from the Zarmok encounter, GUID replaced.
+GROUP_LINE = (
+    "12/6/2026 23:40:15.232-5  COMBATANT_INFO,Player-0000-0000BEEF,0,63,57,156,227,398,0,0,0,0,0,0,0,0,0,0,0,"
+    "0,0,0,0,0,1640,1487,[(105867,130596,3),(105833,130562,5),(105857,130586,2),(105850,130579,2),(105829,130"
+    "558,2),(110855,137847,5),(105863,130592,5),(105860,130589,3),(105862,130591,1),(105858,130587,3),(105853"
+    ",130582,5),(105852,130581,1)],(0,0,0,0),[(7470,42,(),(12720),()),(10769,41,(),(),()),(4197,36,(),(),()),"
+    "(53,1,(),(),()),(9415,47,(857,0,0),(),()),(274605,40,(),(),()),(9851,37,(),(12747),()),(9454,32,(8204,0,"
+    "0),(),()),(9448,34,(8734,0,0),(),()),(9823,31,(1887,0,0),(12749),()),(275043,45,(),(),()),(270081,44,(),"
+    "(),()),(280766,33,(),(),()),(276895,30,(),(),()),(274613,40,(),(),()),(274606,41,(723,0,0),(),()),(0,0,("
+    "),(),()),(4547,40,(),(),()),(0,0,(),(),())],[Player-0000-0000BEEF,1249520,1,Player-0000-0000BEEF,1243969"
+    ",1],1,0,0,0"
+)
+
+# 6 Dec 2026, Krol'dok Stronghold: the Zarmok and Mugg encounters, lines between you and the bosses only.
+MINI_LOG = [
+    ("12/6/2026 20:24:02.626-5  COMBAT_LOG_VERSION,22,ADVANCED_LOG_ENABLED,1,BUILD_VERSION,1.60.1,PROJECT_ID,1"
+     "8"),
+    "12/6/2026 23:15:04.560-5  ZONE_CHANGE,3039,\"Krol'dok Stronghold\",1",
+    ("12/6/2026 23:40:12.459-5  SPELL_CAST_SUCCESS,Player-6925-003DB1F8,\"Phiir-Gravesworn-Normal-US\",0x511,0x8"
+     "0000000,0000000000000000,nil,0x80000000,0x80000000,20307,\"Seal of the Crusader\",0x2,Player-6925-003DB1F8"
+     ",0000000000000000,4439,4826,854,95,3148,0,0,28,0,1807,2264,125,-7505.12,-4082.24,1415,4.6909,40"),
+    ("12/6/2026 23:40:15.230-5  SPELL_CAST_SUCCESS,Player-6925-003DB1F8,\"Phiir-Gravesworn-Normal-US\",0x511,0x8"
+     "0000000,Creature-0-6822-3039-157509-258972-00001632BB,\"Twilight Commander Zarmok\",0x10a48,0x80000001,202"
+     "71,\"Judgement\",0x2,Player-6925-003DB1F8,0000000000000000,4504,4826,854,95,3148,0,0,28,0,1724,2264,70,-75"
+     "12.45,-4093.64,1415,4.0901,40"),
+    "12/6/2026 23:40:15.232-5  ENCOUNTER_START,3452,\"Twilight Commander Zarmok\",1,5,3039",
+    ZARMOK,
+    GROUP_LINE,
+    ("12/6/2026 23:40:17.881-5  SWING_MISSED,Creature-0-6822-3039-157509-258972-00001632BB,\"Twilight Commander"
+     " Zarmok\",0x10a48,0x80000001,Player-6925-003DB1F8,\"Phiir-Gravesworn-Normal-US\",0x511,0x80000000,DODGE,1"),
+    ("12/6/2026 23:40:17.881-5  SWING_MISSED,Creature-0-6822-3039-157509-258972-00001632BB,\"Twilight Commander"
+     " Zarmok\",0x10a48,0x80000001,Player-6925-003DB1F8,\"Phiir-Gravesworn-Normal-US\",0x511,0x80000000,DODGE,nil"),
+    ("12/6/2026 23:40:19.887-5  SWING_DAMAGE,Creature-0-6822-3039-157509-258972-00001632BB,\"Twilight Commander"
+     " Zarmok\",0x10a48,0x80000001,Player-6925-003DB1F8,\"Phiir-Gravesworn-Normal-US\",0x511,0x80000000,Creature-"
+     "0-6822-3039-157509-258972-00001632BB,0000000000000000,13187,15617,195,0,2414,0,0,0,1,0,0,0,-7509.38,-409"
+     "2.35,1415,0.9740,43,12,182,-1,1,0,45,34,nil,nil,nil"),
+    ("12/6/2026 23:40:19.887-5  SWING_DAMAGE,Creature-0-6822-3039-157509-258972-00001632BB,\"Twilight Commander"
+     " Zarmok\",0x10a48,0x80000001,Player-6925-003DB1F8,\"Phiir-Gravesworn-Normal-US\",0x511,0x80000000,Creature-"
+     "0-6822-3039-157509-258972-00001632BB,0000000000000000,13187,15617,195,0,2414,0,0,0,1,0,0,0,-7509.38,-409"
+     "2.35,1415,0.9740,43,106,374,-1,1,0,45,34,nil,nil,nil"),
+    "12/6/2026 23:40:33.143-5  ENCOUNTER_END,3452,\"Twilight Commander Zarmok\",1,5,1,17918",
+    ("12/7/2026 00:12:36.180-5  SPELL_CAST_SUCCESS,Player-6925-003DB1F8,\"Phiir-Gravesworn-Normal-US\",0x511,0x8"
+     "0000000,0000000000000000,nil,0x80000000,0x80000000,20307,\"Seal of the Crusader\",0x2,Player-6925-003DB1F8"
+     ",0000000000000000,5411,5411,856,89,4504,0,0,0,0,2099,2099,125,-6850.99,-4578.77,1415,6.1058,41"),
+    "12/7/2026 00:12:40.235-5  ENCOUNTER_START,3451,\"Overseer Mugg\",1,5,3039",
+    MUGG,
+    ("12/7/2026 00:12:40.300-5  SPELL_CAST_SUCCESS,Player-6925-003DB1F8,\"Phiir-Gravesworn-Normal-US\",0x511,0x8"
+     "0000000,Creature-0-6822-3039-157509-258968-00001632BB,\"Overlord Mugg\",0x10a48,0x80000000,20271,\"Judgemen"
+     "t\",0x2,Player-6925-003DB1F8,0000000000000000,5411,5411,856,89,4504,0,0,0,0,2016,2099,70,-6840.01,-4581.8"
+     "5,1415,6.1372,41"),
+    ("12/7/2026 00:12:42.720-5  SWING_MISSED,Creature-0-6822-3039-157509-258968-00001632BB,\"Overlord Mugg\",0x1"
+     "0a48,0x80000000,Player-6925-003DB1F8,\"Phiir-Gravesworn-Normal-US\",0x511,0x80000000,MISS,nil"),
+    ("12/7/2026 00:12:43.224-5  SWING_DAMAGE,Creature-0-6822-3039-157509-258968-00001632BB,\"Overlord Mugg\",0x1"
+     "0a48,0x80000000,Player-6925-003DB1F8,\"Phiir-Gravesworn-Normal-US\",0x511,0x80000000,Creature-0-6822-3039-"
+     "157509-258968-00001632BB,0000000000000000,22917,24020,221,0,2742,0,0,0,1,0,0,0,-6838.98,-4581.14,1415,2."
+     "8127,45,103,315,-1,1,0,0,32,nil,nil,nil"),
+    "12/7/2026 00:13:09.578-5  ENCOUNTER_END,3451,\"Overseer Mugg\",1,5,1,29345",
+]
+ZARMOK_AT, MUGG_AT = MINI_LOG.index(ZARMOK), MINI_LOG.index(MUGG)
+
+# 23 Nov 2026, Scarlet Monastery (lines 1, 43913, 43915, 43927 and 43928 of that log): a Tomb Fiend's swing at you
+# (SWING_DAMAGE carries the Tomb Fiend's advanced block, SWING_DAMAGE_LANDED yours), then fire damage to your
+# companion pet, Mini Diablo, and to you, 0.327 s later. Only your GUID and creatures' appear.
+DIABLO = "Creature-0-6822-129-182893-272328-00000512F1"
+NOV23 = [
+    "11/23/2026 21:53:27.597-5  COMBAT_LOG_VERSION,22,ADVANCED_LOG_ENABLED,1,BUILD_VERSION,1.60.1,PROJECT_ID,18",
+    ("11/23/2026 23:40:08.751-5  SWING_DAMAGE,Creature-0-6822-129-182893-7349-000185151C,\"Tomb Fiend\",0xa48,0x"
+     "80000000,Player-6925-003DB1F8,\"Phiir-Gravesworn-Normal-US\",0x511,0x80000002,Creature-0-6822-129-182893-7"
+     "349-000185151C,0000000000000000,1706,1745,142,0,1387,0,0,0,1,0,0,0,2525.64,856.57,0,1.1275,35,39,70,-1,1,0"
+     ",0,0,nil,nil,nil"),
+    ("11/23/2026 23:40:08.751-5  SWING_DAMAGE_LANDED,Creature-0-6822-129-182893-7349-000185151C,\"Tomb Fiend\",0"
+     "xa48,0x80000000,Player-6925-003DB1F8,\"Phiir-Gravesworn-Normal-US\",0x511,0x80000002,Player-6925-003DB1F8,"
+     "0000000000000000,2549,2832,643,49,2789,0,0,0,0,1617,1991,0,2529.83,858.75,0,0.1639,34,39,70,-1,1,0,0,0,nil"
+     ",nil,nil"),
+    ("11/23/2026 23:40:09.078-5  ENVIRONMENTAL_DAMAGE,0000000000000000,nil,0x80000000,0x80000000,Creature-0-6822"
+     "-129-182893-272328-00000512F1,\"Mini Diablo\",0x1111,0x80000000,Creature-0-6822-129-182893-272328-00000512"
+     "F1,Player-6925-003DB1F8,1727,1737,125,0,1607,0,0,0,1,0,0,0,2528.92,857.36,0,0.8515,34,Fire,10,10,0,4,0,0,0"
+     ",nil,nil,nil"),
+    ("11/23/2026 23:40:09.078-5  ENVIRONMENTAL_DAMAGE,0000000000000000,nil,0x80000000,0x80000000,Player-6925-003"
+     "DB1F8,\"Phiir-Gravesworn-Normal-US\",0x511,0x80000002,Player-6925-003DB1F8,0000000000000000,2537,2832,643,"
+     "49,2789,0,0,0,0,1617,1991,0,2530.60,859.82,0,0.1639,34,Fire,12,12,0,4,0,0,0,nil,nil,nil"),
+]
+DIABLO_AT, FIRE_AT = 3, 4
+
+
+def body(line):
+    """A log line without its timestamp."""
+    return line.split("  ", 1)[1]
+
+
+def parsed(line):
+    return pc.parse_combatant_info(body(line))
+
+
+def items_by_slot(rec):
+    return {it["slot"]: it for it in rec["items"]}
+
+
+def ranks(rec):
+    return {t["node_id"]: t["rank"] for t in rec["talents"]}
+
+
+class ParseBracketedTest(unittest.TestCase):
+    def test_nesting_and_types(self):
+        self.assertEqual(pc.parse_bracketed("A,[(1,2),(3)],(),[],x-1,-5"),
+                         ["A", [(1, 2), (3,)], (), [], "x-1", -5])
+
+    def test_guid_stays_a_string(self):
+        self.assertEqual(pc.parse_bracketed("COMBATANT_INFO,Player-6925-003DB1F8,0,4504"),
+                         ["COMBATANT_INFO", ME, 0, 4504])
+        # only integers without leading zeros become int: the null GUID stays a string
+        self.assertEqual(pc.parse_bracketed("[0000000000000000,8733,1],007,-0"),
+                         [["0000000000000000", 8733, 1], "007", 0])
+
+    def test_empty_values(self):
+        self.assertEqual(pc.parse_bracketed("a,,b"), ["a", "", "b"])
+        self.assertEqual(pc.parse_bracketed("a,"), ["a", ""])
+        self.assertEqual(pc.parse_bracketed("(,)"), [("", "")])
+        self.assertEqual(pc.parse_bracketed(""), [])
+
+    def test_unbalanced_or_unseparated(self):
+        for bad in ("[(1,2]", "(1", "1)", "[1](2)", "a[1]", "[1,(2]),3"):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                pc.parse_bracketed(bad)
+
+
+class CombatantInfoTest(unittest.TestCase):
+    """Real lines of Phiir's (the configured character)."""
+
+    def test_mugg_stats_match_the_sheet(self):
+        rec = parsed(MUGG)
+        self.assertEqual(rec["guid"], ME)
+        self.assertEqual(rec["faction"], 0)
+        # Character sheet of 7 Dec (model/forever_prot_weights_model.py): Str 179, Agi 73, Int 81, Spi 126,
+        # armor 4504. Stamina 325 is the sheet's 284 plus the group's Blood Pact.
+        self.assertEqual(rec["stats"], dict(strength=179, agility=73, stamina=325, intellect=81, spirit=126))
+        self.assertEqual(rec["armor"], 4504)
+        self.assertEqual(rec["spec_id"], 1486)          # the specializationID in the probe's item strings
+        self.assertEqual(list(rec["ratings"]), list(pc.CI_RATINGS))
+        self.assertEqual({k: v for k, v in rec["ratings"].items() if v}, {"parry": 15})  # probe: CR_PARRY 15
+        self.assertEqual(rec["pvp_talents"], [0, 0, 0, 0])
+        self.assertEqual([rec[k] for k in pc.CI_TAIL], [1, 0, 0, 0])
+        self.assertEqual(rec["auras"], [dict(source_guid=ME, spell_id=s, value=1)
+                                        for s in (1224697, 1249520, 1243969)])
+
+    def test_mugg_talents_match_the_probe(self):
+        rec = parsed(MUGG)
+        # probe-0.1.3: 14 ranked nodes, 37 points (Prot 25, Ret 12), ranks 5,5,4,3,3,3,3,2,2,2,2,1,1,1
+        self.assertEqual(len(rec["talents"]), 14)
+        self.assertEqual(rec["talent_points"], 37)
+        self.assertEqual(sorted((t["rank"] for t in rec["talents"]), reverse=True),
+                         [5, 5, 4, 3, 3, 3, 3, 2, 2, 2, 2, 1, 1, 1])
+        self.assertEqual(rec["talents"][0], dict(node_id=105706, entry_id=130435, rank=5))
+        self.assertEqual(ranks(rec)[105627], 4)       # Reckoning 4/5, the probe's only 4-rank talent
+
+    def test_mugg_items(self):
+        rec = parsed(MUGG)
+        by = items_by_slot(rec)
+        self.assertEqual(sorted(by), list(range(1, 18)))   # 18 (ranged) and 19 (tabard) are empty
+        # probe-0.1.3: item:279886:853:... (Sacrificial Sword, item level 42), item:275051:463:... (Twilight
+        # Barrier, item level 46)
+        self.assertEqual(by[16], dict(slot=16, item_id=279886, item_level=42, enchants=[853, 0, 0],
+                                      bonus_ids=[], gem_ids=[]))
+        self.assertEqual(by[17], dict(slot=17, item_id=275051, item_level=46, enchants=[463, 0, 0],
+                                      bonus_ids=[], gem_ids=[]))
+        # Krol'dok Warplate Gauntlets; ENCHANT_APPLIED "Strength +7" on item 287012 at 23:50:15
+        self.assertEqual((by[10]["item_id"], by[10]["enchants"]), (287012, [927, 0, 0]))
+        self.assertEqual((by[4]["item_id"], by[4]["item_level"], by[4]["enchants"]), (6125, 1, []))   # shirt
+        self.assertEqual(by[9]["bonus_ids"], [12748])
+
+    def test_temporary_enchant(self):
+        # Shadow Oil (ENCHANT_REMOVED from item 279886 at 23:44:51): logged at Grox (23:19), gone by Nar'gurk
+        self.assertEqual(items_by_slot(parsed(GROX))[16]["enchants"], [853, 25, 0])
+        self.assertEqual(items_by_slot(parsed(NARGURK))[16]["enchants"], [853, 0, 0])
+
+    def test_reckoning_gains_a_rank_per_level(self):
+        self.assertEqual((parsed(REVELOSH)["talent_points"], ranks(parsed(REVELOSH))[105627]), (36, 3))   # level 45
+        self.assertEqual((parsed(GROX)["talent_points"], ranks(parsed(GROX))[105627]), (37, 4))           # level 46
+        self.assertEqual((parsed(DEC8_MUGG)["talent_points"], ranks(parsed(DEC8_MUGG))[105627]), (38, 5))  # 47
+
+    def test_block_and_crit_ratings(self):
+        rec = parsed(NOV18)
+        self.assertEqual({k: v for k, v in rec["ratings"].items() if v},
+                         dict(block=10, crit_melee=7, crit_ranged=7, crit_spell=7))
+
+    def test_aura_from_the_null_guid(self):
+        rec = parsed(SERRAKIS)
+        self.assertEqual(rec["auras"], [dict(source_guid="0000000000000000", spell_id=8733, value=1)])
+        self.assertEqual((rec["talent_points"], rec["armor"], rec["stats"]["stamina"]), (17, 1729, 127))
+        self.assertEqual(sorted(items_by_slot(rec)), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 15, 16, 17])
+
+    def test_group_member_line(self):
+        rec = pc.parse_combatant_info(body(GROUP_LINE))
+        self.assertEqual((rec["guid"], rec["spec_id"], rec["armor"]), (OTHER, 1487, 1640))
+        self.assertEqual(rec["stats"]["spirit"], 398)
+        self.assertEqual({a["source_guid"] for a in rec["auras"]}, {OTHER})
+
+    def test_changed_layouts_are_refused(self):
+        b = body(MUGG)
+        cases = {
+            "tail missing": b.rsplit(",", 4)[0],
+            "one field more": b + ",0",
+            "text in a stat": b.replace(",179,73,", ",x,73,", 1),
+            "talent of two": b.replace("(105706,130435,5)", "(105706,130435)", 1),
+            "item of four": b.replace("(279886,42,(853,0,0),(),())", "(279886,42,(853,0,0),())", 1),
+            "auras in pairs": b.replace(f"[{ME},1224697,1,{ME},1249520,1,{ME},1243969,1]", f"[{ME},1224697]", 1),
+            "other event": b.replace("COMBATANT_INFO", "COMBATANT_INF0", 1),
+            "unbalanced": b.replace("(0,0,0,0)", "(0,0,0,0", 1),
+        }
+        for name, text in cases.items():
+            with self.subTest(name):
+                self.assertNotEqual(text, b)
+                with self.assertRaises(ValueError):
+                    pc.parse_combatant_info(text)
+
+    def test_changes_between_encounters(self):
+        self.assertEqual(pc.combatant_changes(parsed(REVELOSH), parsed(GROX)),
+                         ["talent node 105627 rank 3 -> 4", "slot 11 item 9588 -> 275043",
+                          "slot 12 item 270081 -> 9588", "slot 16 enchants [853, 0, 0] -> [853, 25, 0]",
+                          "slot 17 item 6694 -> 275051"])
+        self.assertEqual(pc.combatant_changes(parsed(ZARMOK), parsed(NARGURK)),
+                         ["slot 3 item 7718 -> 287014", "slot 10 item 14949 -> 287012",
+                          "slot 12 item 9588 -> 275000", "slot 16 enchants [853, 25, 0] -> [853, 0, 0]"])
+        self.assertEqual(pc.combatant_changes(parsed(MUGG), parsed(MUGG)), [])
+
+    def test_same_item_or_talent_node_can_change(self):
+        before = parsed(MUGG)
+        after = parsed(MUGG)
+        talent = after["talents"][0]
+        old_entry = talent["entry_id"]
+        talent["entry_id"] += 1
+        items_by_slot(after)[16]["gem_ids"] = [101]
+        self.assertEqual(pc.combatant_changes(before, after),
+                         [f"talent node {talent['node_id']} entry {old_entry} -> {old_entry + 1}",
+                          "slot 16 gem ids [] -> [101]"])
+
+
+class LogTest(unittest.TestCase):
+    """Base: writes log text to a temporary folder."""
+
+    def setUp(self):
+        self.dir = tempfile.mkdtemp(prefix="fpl-parse-")
+        self.addCleanup(shutil.rmtree, self.dir, ignore_errors=True)
+
+    def write_log(self, lines, name="WoWCombatLog-120626_202402.txt"):
+        path = os.path.join(self.dir, name)
+        with open(path, "w", encoding="utf-8", newline="\n") as fh:
+            fh.write("\n".join(lines) + "\n")
+        return path
+
+    def parse(self, lines):
+        pr = pc.Parser(pc.load_constants(), combatant=True)
+        pulls = pr.run(self.write_log(lines))
+        return pr, pulls
+
+    def main(self, *args, lines=MINI_LOG):
+        log, out = self.write_log(lines), os.path.join(self.dir, "pulls.json")
+        so, se = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(so), contextlib.redirect_stderr(se):
+            pc.main([log, "--out", out, *args])
+        with open(out, encoding="utf-8") as fh:
+            return so.getvalue(), se.getvalue(), json.load(fh)
+
+
+class ParserEncounterTest(LogTest):
+    def test_encounters(self):
+        pr, pulls = self.parse(MINI_LOG)
+        z, m = pr.encounters
+        self.assertEqual({k: z[k] for k in ("index", "encounter_id", "name", "difficulty_id", "group_size",
+                                            "instance_id", "zone", "start", "end", "kill", "fight_time_ms")},
+                         dict(index=0, encounter_id=3452, name="Twilight Commander Zarmok", difficulty_id=1,
+                              group_size=5, instance_id=3039, zone="Krol'dok Stronghold",
+                              start="2026-12-06T23:40:15.232", end="2026-12-06T23:40:33.143", kill=True,
+                              fight_time_ms=17918))
+        self.assertEqual((m["encounter_id"], m["name"], m["kill"], m["fight_time_ms"]),
+                         (3451, "Overseer Mugg", True, 29345))
+        self.assertEqual(pr.stats["combatant_errors"], [])
+
+    def test_combatant_is_yours(self):
+        pr, _ = self.parse(MINI_LOG)
+        z, m = pr.encounters
+        self.assertEqual(z["combatant"]["guid"], ME)          # the group member's line is skipped
+        self.assertEqual((z["combatant"]["time"], z["combatant"]["encounter_id"], z["combatant"]["encounter"]),
+                         ("2026-12-06T23:40:15.232", 3452, "Twilight Commander Zarmok"))
+        self.assertEqual(m["combatant"]["stats"]["stamina"], 325)
+        self.assertEqual({k: m["combatant"][k] for k in parsed(MUGG)}, parsed(MUGG))
+
+    def test_advanced_block_at_the_start(self):
+        pr, _ = self.parse(MINI_LOG)
+        z, m = pr.encounters
+        # Judgement cast 2 ms before ENCOUNTER_START; Seal of the Crusader cast 4.055 s before it
+        self.assertEqual(z["me_at_start"], dict(hp=4504, hp_max=4826, ap=854, sp=95, armor=3148, mana=1724,
+                                                mana_max=2264, adv_level=40))
+        self.assertEqual(z["me_at_start_age_s"], 0.002)
+        self.assertEqual(m["me_at_start"], dict(hp=5411, hp_max=5411, ap=856, sp=89, armor=4504, mana=2099,
+                                                mana_max=2099, adv_level=41))
+        self.assertEqual(m["me_at_start_age_s"], 4.055)
+
+    def test_level_46_relations(self):
+        """docs/parser-validation.md: at level 46 the log's max HP is 536 + 15 x Stamina, its max mana
+        884 + 15 x Intellect, and its armor the COMBATANT_INFO armor."""
+        pr, _ = self.parse(MINI_LOG)
+        for enc in pr.encounters:
+            me, c = enc["me_at_start"], enc["combatant"]
+            with self.subTest(enc["name"]):
+                self.assertEqual(me["hp_max"], 536 + 15 * c["stats"]["stamina"])
+                self.assertEqual(me["mana_max"], 884 + 15 * c["stats"]["intellect"])
+                self.assertEqual(me["armor"], c["armor"])
+
+    def test_pulls_overlapping_the_encounter(self):
+        pr, pulls = self.parse(MINI_LOG)
+        z, m = pr.encounters
+        self.assertEqual(len(pulls), 2)
+        # The Zarmok pull opened on a Judgement cast 2 ms before ENCOUNTER_START, so its `encounter` is
+        # empty; the overlap still links it.
+        self.assertIsNone(pulls[0]["encounter"])
+        self.assertEqual(z["pulls"], [0])
+        self.assertEqual(pulls[1]["encounter"], "Overseer Mugg")
+        self.assertEqual(m["pulls"], [1])
+        self.assertFalse(any("combatant" in p for p in pulls))   # only main(--combatant) attaches it
+
+    def test_no_encounter_end(self):
+        pr, _ = self.parse([ln for ln in MINI_LOG if "ENCOUNTER_END,3451" not in ln])
+        m = pr.encounters[1]
+        self.assertEqual((m["end"], m["t_end"], m["kill"], m["fight_time_ms"]), (None, None, None, None))
+        self.assertEqual(m["pulls"], [1])
+
+    def test_unclosed_encounter_does_not_take_a_later_pull(self):
+        # Keep the encounter and snapshot, but remove its end and all of its own combat events.
+        # Even in the same zone, Overseer Mugg's later pull belongs to the next encounter.
+        lines = [ln for ln in MINI_LOG if "Twilight Commander Zarmok" not in ln or "ENCOUNTER_START" in ln]
+        pr, _ = self.parse(lines)
+        self.assertEqual(pr.encounters[0]["pulls"], [])
+        self.assertEqual(len(pr.encounters[1]["pulls"]), 1)
+
+    def test_end_of_another_encounter_is_ignored(self):
+        # A delayed end for Zarmok must not mark Mugg as killed.
+        delayed_end = next(ln for ln in MINI_LOG if "ENCOUNTER_END,3452" in ln)
+        delayed_end = MINI_LOG[MUGG_AT].partition("  ")[0] + "  " + body(delayed_end)
+        lines = MINI_LOG[:MUGG_AT + 1] + [delayed_end] + MINI_LOG[MUGG_AT + 1:]
+        pr, _ = self.parse(lines)
+        self.assertEqual(pr.encounters[1]["fight_time_ms"], 29345)
+        self.assertIn("encounter end for 3452 does not match open encounter 3451",
+                      pr.stats["combatant_errors"][0])
+
+    def test_damaged_timestamp_or_empty_payload_is_counted(self):
+        lines = MINI_LOG + ["bad timestamp  SPELL_DAMAGE,abc", "12/7/2026 00:13:20.000-5  "]
+        pr, pulls = self.parse(lines)
+        self.assertEqual(pr.stats["bad_lines"], 2)
+        self.assertEqual(len(pulls), 2)
+
+    def test_bad_or_stray_lines_are_reported_not_used(self):
+        truncated = MINI_LOG[MUGG_AT].rsplit(",", 4)[0]
+        lines = MINI_LOG[:MUGG_AT] + [truncated] + MINI_LOG[MUGG_AT + 1:]
+        pr, _ = self.parse(lines)
+        self.assertIsNone(pr.encounters[1]["combatant"])
+        self.assertEqual(pr.stats["combatant_errors"], ["2026-12-07T00:12:40: 30 fields, expected 34 (ignored)"])
+        # a second line for you in one encounter, and one outside an encounter
+        lines = MINI_LOG[:MUGG_AT + 1] + [MINI_LOG[MUGG_AT]] + MINI_LOG[MUGG_AT + 1:] + [MINI_LOG[MUGG_AT]]
+        pr, _ = self.parse(lines)
+        self.assertEqual(pr.encounters[1]["combatant"]["stats"]["strength"], 179)
+        self.assertEqual(pr.stats["combatant_errors"],
+                         ["2026-12-07T00:12:40: a second line for you in one encounter (ignored)",
+                          "2026-12-07T00:12:40: a line outside an encounter (ignored)"])
+
+
+class CliTest(LogTest):
+    def test_default_output_is_unchanged(self):
+        out, err, doc = self.main()
+        self.assertEqual(out, "")
+        self.assertEqual(set(doc), {"schema_version", "generated", "source", "gap_s", "logs", "filters", "pulls"})
+        self.assertEqual(len(doc["pulls"]), 2)
+        self.assertFalse(any("combatant" in p for p in doc["pulls"]))
+        self.assertNotIn("COMBATANT_INFO", err)
+        self.assertIn("wrote 2 pulls to", err)
+
+    def test_combatant_flag(self):
+        out, err, doc = self.main("--combatant")
+        z, m = doc["encounters"]
+        self.assertEqual((z["log"], z["name"], z["pulls"], m["name"], m["pulls"]),
+                         ("WoWCombatLog-120626_202402.txt", "Twilight Commander Zarmok", [0], "Overseer Mugg", [1]))
+        self.assertEqual(m["combatant"]["stats"], dict(strength=179, agility=73, stamina=325, intellect=81,
+                                                       spirit=126))
+        self.assertEqual(doc["pulls"][0]["combatant"], z["combatant"])
+        self.assertEqual(doc["pulls"][1]["combatant"], m["combatant"])
+        self.assertIn("wrote 2 pulls and 2 boss encounters to", err)
+        lines = out.splitlines()
+        self.assertTrue(lines[0].startswith(f"COMBATANT_INFO of {ME} at boss encounters"))
+        self.assertEqual(lines[2], "WoWCombatLog-120626_202402.txt:")
+        row = lines[4].split()
+        self.assertEqual(row[:6], ["2026-12-07", "00:12:40", "Overseer", "Mugg", "kill", "1"])
+        self.assertEqual(row[6:], ["179", "73", "325", "81", "126", "4504", "1486", "37", "5411", "89", "856",
+                                   "2099", "parry", "15"])
+        self.assertEqual(lines[5], "    changed: slot 1 item 10763 -> 275006; slot 3 item 7718 -> 287014; "
+                                   "slot 10 item 14949 -> 287012; slot 12 item 9588 -> 275000; "
+                                   "slot 16 enchants [853, 25, 0] -> [853, 0, 0]")
+        self.assertEqual(lines[3].split()[-1], "-")      # Zarmok: no ratings above 0
+
+    def test_filters_apply_to_encounters(self):
+        _, _, doc = self.main("--combatant", "--since", "2026-12-07T00:00")
+        self.assertEqual([e["name"] for e in doc["encounters"]], ["Overseer Mugg"])
+        _, _, doc = self.main("--combatant", "--zone", "Uldaman")
+        self.assertEqual(doc["encounters"], [])
+
+    def test_encounter_without_your_line(self):
+        lines = [ln for ln in MINI_LOG if ln != MINI_LOG[ZARMOK_AT]]
+        out, _, doc = self.main("--combatant", lines=lines)
+        self.assertIsNone(doc["encounters"][0]["combatant"])
+        self.assertNotIn("combatant", doc["pulls"][0])
+        self.assertTrue(out.splitlines()[3].endswith("no COMBATANT_INFO line for you"))
+        self.assertNotIn("changed:", out)
+
+    def test_warnings_only_with_the_flag(self):
+        lines = list(MINI_LOG)
+        lines[MUGG_AT] = lines[MUGG_AT].rsplit(",", 4)[0]
+        _, err, _ = self.main(lines=lines)
+        self.assertNotIn("COMBATANT_INFO", err)
+        _, err, doc = self.main("--combatant", lines=lines)
+        self.assertIn("WARNING COMBATANT_INFO 2026-12-07T00:12:40: 30 fields, expected 34 (ignored)", err)
+        self.assertIsNone(doc["encounters"][1]["combatant"])
+
+
+class EnvironmentalDamageTest(LogTest):
+    """ENVIRONMENTAL_DAMAGE: base fields, the advanced block, the type, then the damage suffix. Reading the type
+    first stopped the parser at your pet's line: the owner field in its block, your GUID, was taken for the block's
+    unit, and `Fire` for your level."""
+
+    def events(self, lines):
+        pr = pc.Parser(pc.load_constants())
+        return pr, list(pc.iter_events(self.write_log(lines), pr.stats))
+
+    def test_layout(self):
+        pr, evs = self.events(NOV23)
+        pet, me = evs[DIABLO_AT], evs[FIRE_AT]
+        self.assertEqual((pet.ev, pet.dst, pet.dst_name, pet.spell_name),
+                         ("ENVIRONMENTAL_DAMAGE", DIABLO, "Mini Diablo", "Fire"))
+        self.assertEqual(len(pet.adv), pc.ADV_N)
+        self.assertEqual([pet.adv[i] for i in (pc.A_GUID, pc.A_OWNER, pc.A_HP, pc.A_HPMAX, pc.A_ARMOR, pc.A_LEVEL)],
+                         [DIABLO, ME, "1727", "1737", "1607", "34"])
+        self.assertEqual(pc.damage_fields(pet.sfx), dict(amount=10, base=10, school=4, resisted=0, blocked=0,
+                                                         absorbed=0, crit=False, glancing=False, crushing=False))
+        self.assertEqual([me.adv[i] for i in (pc.A_GUID, pc.A_OWNER, pc.A_HP, pc.A_HPMAX, pc.A_POW, pc.A_POWMAX)],
+                         [ME, "0000000000000000", "2537", "2832", "1617", "1991"])
+        self.assertEqual((me.spell_name, pc.damage_fields(me.sfx)["amount"]), ("Fire", 12))
+        self.assertEqual(pr.stats["unexpected_layout"], {})
+
+    def test_your_pets_line_doesnt_stop_the_parser(self):
+        pr, pulls = self.parse([NOV23[0], NOV23[DIABLO_AT]])     # ValueError ('Fire') before the fix
+        self.assertEqual((pulls, pr.me_state, pr.unit_info), ([], None, {}))
+
+    def test_left_out_of_pulls_and_your_state(self):
+        """README: environmental damage doesn't open or extend a pull, isn't incoming damage, and its advanced
+        block isn't read into your HP and mana."""
+        pr, pulls = self.parse([NOV23[0], NOV23[FIRE_AT]])
+        self.assertEqual((pulls, pr.me_state), ([], None))
+        pr, pulls = self.parse(NOV23)
+        (p,) = pulls
+        self.assertEqual(p["t_end"], p["t_start"])               # the swing's time, not the fire's
+        self.assertEqual((p["health"]["min"], p["mana"]["end"]), (2549, 1617))   # SWING_DAMAGE_LANDED, not 2537
+        self.assertEqual((pr.me_state["hp"], pr.me_state["t"]), (2549, p["t_start"]))
+        self.assertEqual(list(p["attackers"]), ["Creature-0-6822-129-182893-7349-000185151C"])
+        self.assertEqual((p["incoming_melee"]["none"], p["incoming_spells"]), ({"hit": 1}, {}))
+        self.assertNotIn(DIABLO, pr.unit_info)
+
+    def test_unexpected_type_is_reported(self):
+        pr, pulls = self.parse([NOV23[0], NOV23[DIABLO_AT].replace(",Fire,", ",", 1)])
+        self.assertEqual(pr.stats["unexpected_layout"], {"ENVIRONMENTAL_DAMAGE (type)": 1})
+        self.assertEqual((pulls, pr.me_state), ([], None))
+
+
+if __name__ == "__main__":
+    unittest.main()

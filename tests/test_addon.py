@@ -1,4 +1,4 @@
-"""Scenario tests for ForeverProtLogger 0.3.0 in the simulated WoW: Forever client.
+"""Scenario tests for ForeverProtLogger in the simulated WoW: Forever client.
 
 One test method per scenario (or sub-scenario) of docs/addon-design.md, "Test scenarios"
 1-21 (classes S01-S21); the comment above each
@@ -34,7 +34,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from harness import DEFAULT_STEP, FIXTURES_DIR, Game, parse_sv_with_slpp, slpp_view  # noqa: E402
 
 SV_V1 = os.path.join(FIXTURES_DIR, "sv_v1_real.lua")
-VERSION = "0.3.0"
+VERSION = "0.3.1"
 # Design: "SavedVariables schema 2" > settings (all eight, with these defaults).
 DEFAULT_SETTINGS = {"autolog": True, "keep_pulls": 300, "keep_full_snapshots": 20, "keep_snapshots": 200,
                     "keep_texts": 3000, "threat": True, "threat_max_samples": 600, "keep_threat_pulls": 100}
@@ -149,7 +149,8 @@ SCANNED_KEYS = ({"bag", "slots", "kind"}, set())
 CONSUMABLE_KEYS = ({"item_id", "count"}, {"name", "subclass_id", "subclass", "use"})
 PULL_KEYS = ({"id", "schema_version", "addon_version", "start", "stop", "duration", "clock", "date", "in_instance",
               "level", "logging", "buffs", "buffs_mine", "buffs_source", "died", "diag"},
-             {"clock_err", "zone", "subzone", "instance", "advanced", "target", "threat"})
+             {"clock_err", "zone", "subzone", "instance", "advanced", "target", "threat",
+              "holy_sp", "holy_sp_source", "holy_sp_age_s"})
 # (The Pull list leaves out the header's max_players; tolerated if the same builder is used.)
 PULL_INSTANCE_KEYS = (set(), {"name", "type", "difficulty_id", "difficulty_name", "map_id", "max_players"})
 TARGET_KEYS = (set(), {"name", "level"})
@@ -157,7 +158,7 @@ DIAG_KEYS = ({"secrets", "logging"}, {"threat", "restricted"})
 DIAG_LOGGING_KEYS = ({"start", "at_2s"}, set())
 DIAG_SECRETS_KEYS = ({"health", "power", "aura", "threat"}, set())
 # Design: "Threat samples" (0.3.0).
-THREAT_KEYS = ({"v", "reads", "stored", "samples", "targets"}, {"stop"})
+THREAT_KEYS = ({"v", "reads", "stored", "samples", "targets"}, {"stop", "value_samples", "aggro_losses"})
 MOCK_TARGET_GUID = "Creature-0-3657-0-2229222-2734-F46CCDB5F0"   # the mock's default target GUID
 BANK_KEYS = ({"time", "date", "addon_version", "schema_version", "containers"},
              {"gear", "consumables", "missing", "layout_source"})
@@ -2036,6 +2037,67 @@ class S21ThreatSamplesTest(AddonTest):
         g.fire("UNIT_THREAT_LIST_UPDATE", "target")
         g.advance(wait)
 
+    def test_target_aggro_changes_require_continuous_readings_on_one_target(self):
+        g = self.start()
+        g.setTarget(TARGET)
+        g.enter_combat()
+        self.update(g, [False, 1, 80, 90, 500])
+        self.update(g, [True, 3, 100, 120, 700])
+        g.setThreat("none")
+        self.update(g)
+        self.update(g, [False, 1, 50, 65, 800])
+        self.update(g, [True, 3, 100, 150, 900])
+        g.setThreat([False, 1, 50, 65, 300])
+        g.fire("PLAYER_TARGET_CHANGED")
+        g.advance(0.3)
+        self.assertIn("target aggro losses: 1", " ".join(g.slash("/fpl threat")))
+        g.leave_combat()
+        t = self.last_pull(g)["threat"]
+        self.assertEqual(t["aggro_losses"], 1)
+        self.assertEqual(t["value_samples"], 6)
+        self.assertClean(g)
+
+    def test_threat_readiness_and_stopped_sampling(self):
+        g = self.start()
+        self.assertIn("Righteous Fury now: on", " ".join(g.slash("/fpl threat")))
+        g.removeAura(25780)
+        self.assertIn("Righteous Fury now: off", " ".join(g.slash("/fpl threat")))
+        g.advance(1)
+        g.setTarget(TARGET)
+        g.setThreat("secret")
+        g.enter_combat()
+        text = " ".join(g.slash("/fpl threat"))
+        self.assertIn("0 numeric samples", text)
+        self.assertIn("stopped: secret", text)
+        self.assertIn("Righteous Fury at start: off", text)
+        self.assertClean(g)
+
+    def test_pull_before_first_buff_cache_keeps_unknown_state(self):
+        g = Game()
+        g.login(advance=0)
+        g.lua.execute("GetSpellBonusDamage = function() return nil end")
+        g.setTarget(TARGET)
+        g.enter_combat()
+        self.assertIn("Righteous Fury at start: unknown", " ".join(g.slash("/fpl threat")))
+        g.leave_combat()
+        self.assertEqual(self.last_pull(g)["buffs_source"], "unknown")
+        self.assertNotIn("holy_sp", self.last_pull(g))
+
+    def test_pull_spell_power_live_and_cached_are_distinguishable(self):
+        g = self.start()
+        g.lua.execute("GetSpellBonusDamage = function(school) if school == 2 then return 89 end end")
+        self.pull(g, 1.5)
+        p = self.last_pull(g)
+        self.assertEqual((p["holy_sp"], p["holy_sp_source"]), (89, "live"))
+        self.assertNotIn("holy_sp_age_s", p)
+        # UnitHealth returns a hidden value here. The combat read must discard it before arithmetic.
+        g.lua.execute("GetSpellBonusDamage = function() return UnitHealth('player') end")
+        self.pull(g, 1.5)
+        p = self.last_pull(g)
+        self.assertEqual((p["holy_sp"], p["holy_sp_source"]), (67, "cache"))
+        self.assertGreater(p["holy_sp_age_s"], 0)
+        self.assertClean(g)
+
     def test_21a_changes_only_in_order_with_reads_counted(self):
         g = self.start()
         g.setTarget(TARGET)
@@ -2203,7 +2265,7 @@ class S21ThreatSamplesTest(AddonTest):
         g.slash("/fpl export pulls")
         data = json.loads(g.popup_text())
         t = data["pulls"][0]["threat"]
-        self.assertEqual(set(t), {"v", "reads", "stored"})
+        self.assertEqual(set(t), {"v", "reads", "stored", "value_samples", "aggro_losses"})
         self.assertIn("samples", self.last_pull(g)["threat"])
         self.assertClean(g)
 

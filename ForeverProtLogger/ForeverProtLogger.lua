@@ -1,5 +1,5 @@
 --[[
-    ForeverProtLogger v0.3.0
+    ForeverProtLogger v0.3.1
     ========================
     Records character snapshots (Phase 1) and pull windows for the Protection
     Paladin stat-weight model (model/forever_prot_weights_model.py), samples threat
@@ -42,7 +42,7 @@
 
 local ADDON_NAME = ...
 ADDON_NAME = ADDON_NAME or "ForeverProtLogger"
-local VERSION        = "0.3.0"
+local VERSION        = "0.3.1"
 local SCHEMA_VERSION = 2
 
 local DB                                  -- = ForeverProtLoggerDB, set at PLAYER_LOGIN
@@ -2014,6 +2014,8 @@ end
 
 function Pulls.cacheBuffs()
     if Pulls.cur or Snap.inCombat() then return end
+    local sp = U.get("GetSpellBonusDamage", 2)       -- Holy school, confirmed out of combat
+    if type(sp) == "number" then Pulls.cachedSP, Pulls.cachedSPTime = sp, GetTime() end
     local ids, mine, where = Pulls.readBuffs()
     if ids then
         Pulls.cache, Pulls.cacheMine = ids, mine
@@ -2041,11 +2043,18 @@ function Pulls.start()
         p.advanced = Autolog.cvar()
         Autolog.checkAdvanced()
     end
+    local sp = U.get("GetSpellBonusDamage", 2)       -- readability at combat entry needs a live check
+    if type(sp) == "number" then
+        p.holy_sp, p.holy_sp_source = sp, "live"
+    elseif Pulls.cachedSPTime then
+        p.holy_sp, p.holy_sp_source = Pulls.cachedSP, "cache"
+        p.holy_sp_age_s = U.round(GetTime() - Pulls.cachedSPTime, 3)
+    end
     local ids, mine = Pulls.readBuffs()
     if ids then
         p.buffs, p.buffs_mine, p.buffs_source = ids, mine, "live"
     else
-        p.buffs, p.buffs_mine, p.buffs_source = {}, {}, "cache"
+        p.buffs, p.buffs_mine, p.buffs_source = {}, {}, Pulls.cache and "cache" or "unknown"
         for i, id in ipairs(Pulls.cache or {}) do p.buffs[i] = id end
         for i, id in ipairs(Pulls.cacheMine or {}) do p.buffs_mine[i] = id end
     end
@@ -2205,7 +2214,14 @@ Ev.on("UNIT_AURA", function(_, unit)
         U.debounce("buffcache", 0.5, Pulls.cacheBuffs)
     end
 end)
-Ev.on("PLAYER_ENTERING_WORLD", function() U.after(1, Pulls.cacheBuffs, "buff cache") end)
+Ev.on("PLAYER_EQUIPMENT_CHANGED", function()
+    Pulls.cachedSP, Pulls.cachedSPTime = nil, nil
+    U.debounce("buffcache", 0.5, Pulls.cacheBuffs)
+end)
+Ev.on("PLAYER_ENTERING_WORLD", function()
+    Pulls.cache, Pulls.cacheMine, Pulls.cachedSP, Pulls.cachedSPTime = nil, nil, nil, nil
+    U.after(1, Pulls.cacheBuffs, "buff cache")
+end)
 
 -- =========================================================================
 -- Threat samples (0.3.0)
@@ -2270,7 +2286,7 @@ function Threat.read(c)
     local now = GetTime()
     c.lastRead = now
     c.reads = c.reads + 1
-    local rec
+    local rec, numericValue, tanking
     if U.get("UnitExists", "target") == true then
         local ok, n, r = U.pcallRaw("UnitDetailedThreatSituation", "player", "target")
         if not ok then
@@ -2280,16 +2296,30 @@ function Threat.read(c)
         for i = 1, n do
             if U.isSecret(r[i]) then c.stop = "secret"; return end
         end
+        -- Most reads repeat the last result. Compare the plain fields before formatting them.
+        local prev = c.lastRaw
+        if prev and c.lastSerial == c.serial and prev[1] == r[1] and prev[2] == r[2]
+           and prev[3] == r[3] and prev[4] == r[4] and prev[5] == r[5] then return end
+        c.lastRaw, c.lastSerial = r, c.serial
+        numericValue = type(r[5]) == "number" and r[5] >= 0 and r[5] < math.huge
+        if numericValue and type(r[1]) == "boolean" then tanking = r[1] end
         local parts, any = {}, false
         for i = 1, 5 do
             if r[i] ~= nil then any = true end
             parts[i] = Threat.field(r[i])
         end
         if n > 0 and any then rec = table.concat(parts, " ") end
+    else
+        c.lastRaw = nil
     end
     local key = (rec or "-") .. " " .. c.serial
     if key == c.lastKey then return end
     if c.stored >= (tonumber(DB.settings.threat_max_samples) or 600) then c.stop = "cap"; return end
+    if numericValue then c.valueSamples = c.valueSamples + 1 end
+    if c.tankingSerial == c.serial and c.tanking == true and tanking == false then
+        c.aggroLosses = c.aggroLosses + 1
+    end
+    c.tankingSerial, c.tanking = c.serial, tanking
     c.lastKey = key
     c.stored = c.stored + 1
     c.buf[#c.buf + 1] = string.format("%.3f %s", now - c.up0, key)
@@ -2298,10 +2328,9 @@ end
 -- A read now, or at the end of the 0.1 s gap after the last one (one pending at most).
 function Threat.request()
     local c = Threat.cur
-    if not Threat.live(c) then return end
+    if not Threat.live(c) or c.pending then return end
     local wait = c.lastRead and (c.lastRead + Threat.MIN_GAP - GetTime()) or 0
     if wait <= 0 then Threat.read(c); return end
-    if c.pending then return end
     c.pending = true
     U.after(wait, function()
         c.pending = false
@@ -2322,7 +2351,7 @@ function Threat.begin(p)
     Threat.cur = nil
     if not (DB.settings.threat and p and Pulls.cur == p) then return end
     local c = { pull = p, token = Pulls.token, up0 = Pulls.curUp or GetTime(), buf = {}, targets = {},
-                reads = 0, stored = 0, serial = 0 }
+                reads = 0, stored = 0, serial = 0, valueSamples = 0, aggroLosses = 0 }
     Threat.cur = c
     Threat.markTarget(c)
     Threat.read(c)
@@ -2335,6 +2364,7 @@ function Threat.finish(p)
     Threat.cur = nil
     if not c or c.pull ~= p then return end
     p.threat = { v = 1, reads = c.reads, stored = c.stored, stop = c.stop,
+                 value_samples = c.valueSamples, aggro_losses = c.aggroLosses,
                  samples = table.concat(c.buf, ";"), targets = table.concat(c.targets, ";") }
 end
 
@@ -2347,19 +2377,36 @@ Ev.on("PLAYER_TARGET_CHANGED", function()
     Threat.request()
 end)
 
--- One line for /fpl threat and /fpl: the setting and the last pull's samples.
+-- 25780 is Righteous Fury in the Forever spellbook and the recorded pull buffs.
+function Threat.furyAtStart(p)
+    if type(p.buffs) ~= "table" or p.buffs_source == "unknown" then return "unknown" end
+    local source = p.buffs_source == "cache" and " (cached)" or ""
+    for _, id in ipairs(p.buffs) do if id == 25780 then return "on" .. source end end
+    if p.buffs_source == "live" or (p.buffs_source == "cache" and #p.buffs > 0) then return "off" .. source end
+    return "unknown"
+end
+
+-- Both commands report a stopped sampler immediately, even if combat is still under way.
 function Threat.describe()
+    local text = "threat samples: " .. (DB.settings.threat and "on" or "off")
+    local c = Threat.cur
+    if c then
+        return text .. string.format(", this pull: %d numeric samples, target aggro losses: %d; Righteous Fury at start: %s%s",
+            c.valueSamples, c.aggroLosses, Threat.furyAtStart(c.pull), c.stop and (" (stopped: " .. c.stop .. ")") or "")
+    end
     local last
     for i = #DB.pulls, 1, -1 do
         local p = DB.pulls[i]
         if type(p) == "table" and type(p.threat) == "table" then last = p; break end
     end
-    local text = "threat samples: " .. (DB.settings.threat and "on" or "off")
-    if Threat.cur then text = text .. ", sampling this pull" end
     if last then
         local t = last.threat
         text = text .. string.format("; pull #%s: %s samples from %s reads%s", tostring(last.id), tostring(t.stored),
             tostring(t.reads), t.stop and (" (stopped: " .. tostring(t.stop) .. ")") or "")
+        if t.value_samples ~= nil then
+            text = text .. string.format(", %d numeric samples, target aggro losses: %d", t.value_samples, t.aggro_losses)
+        end
+        text = text .. "; Righteous Fury at start: " .. Threat.furyAtStart(last)
     else
         text = text .. "; no pull with samples yet"
     end
@@ -3145,6 +3192,11 @@ function Cmd.threat(arg)
         return
     end
     U.say(Threat.describe())
+    if not arg and not Pulls.cur and not Snap.inCombat() then
+        local ids = Pulls.readBuffs()
+        U.say("Righteous Fury now: " .. Threat.furyAtStart({ buffs = ids, buffs_source = "live" })
+            .. "; combat logging: " .. Autolog.word() .. ".")
+    end
 end
 
 function Cmd.autolog(arg)

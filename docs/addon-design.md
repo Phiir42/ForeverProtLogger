@@ -1,4 +1,4 @@
-# ForeverProtLogger 0.3.0: design (Phases 1 and 3, auto-logging, threat samples)
+# ForeverProtLogger 0.3.1 design
 
 This is the spec the addon is written to and the test harness is written against.
 The README's SavedVariables section is generated from it once the addon is built.
@@ -50,7 +50,7 @@ diagnostics about what can be read in combat.
 | `/fpl export pulls` | Popup with the stored pulls as JSON. Threat samples are left out (their counts stay); they are only in the SavedVariables file. |
 | `/fpl reset [snapshots\|pulls\|all]` | Confirm dialog, then delete. `snapshots` takes the text archive with it, `pulls` the buff descriptions. Default `all` = snapshots, text archive, pulls, buff descriptions, bank scan, probe output and errors. Settings are kept, and snapshot and pull IDs keep counting. |
 | `/fpl autolog on\|off` | Automatic combat logging in dungeons and raids (default on). No argument: show state. |
-| `/fpl threat on\|off` | Threat samples in pulls (default on). No argument: show state and what the last pull stored. |
+| `/fpl threat on\|off` | Toggle threat samples. With no argument, show current or last sampled pull and Righteous Fury at its start. Out of combat, also check current Righteous Fury and logging. |
 | `/fpl debug on\|off` | Debug mode. |
 | `/fpl probe` (debug) | API probe, saved to `DB.probe`, shown in the popup. |
 | `/fpl probe show` (debug) | Reopen the last probe. |
@@ -209,6 +209,8 @@ threat = {
   v        1, the format of this record
   reads    calls made in the pull
   stored   samples stored
+  value_samples  (0.3.1) stored samples with a finite, nonnegative numeric threat value
+  aggro_losses   (0.3.1) observed tanking-to-not-tanking transitions on the same target
   stop     "cap" | "secret" | "error: ..." | "off"; absent if sampling ran to the pull's end
   samples  "t tanking status scaled raw value target;..."  or  "t - target;..." for no values
   targets  "serial t guid level;..."
@@ -394,7 +396,10 @@ logging         LoggingCombat() at the start; absent when it gave no clean on or
 advanced        logging only: the advancedCombatLogging CVar ("1" = on)
 buffs           array of spell IDs of helpful auras on me at the start
 buffs_mine      the ones of those with sourceUnit == "player"
-buffs_source    "live" | "cache"
+buffs_source    "live" | "cache" | "unknown" (0.3.1, when neither list was readable)
+holy_sp, holy_sp_source  (0.3.1) Holy spell power in points, from GetSpellBonusDamage(2) at combat entry
+                or the last readable out-of-combat buff scan. Omitted when neither is available.
+holy_sp_age_s   age in seconds for a cached reading only. In-combat readability still needs live verification.
 target          { name, level } at the start, or nil (inside Forever's instances the name is
                 usually hidden in combat: "<secret>")
 died            boolean (PLAYER_DEAD during the pull)

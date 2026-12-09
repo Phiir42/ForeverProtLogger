@@ -222,10 +222,11 @@ def simulate(m, d, p, c, b0, n_mobs, speed, tal):
     return out
 
 
-def model(c=CHAR, f=FIGHT, t=TALENTS, a=ASSUMPTIONS, swaps=None, **override):
+def model(c=CHAR, f=FIGHT, t=TALENTS, a=ASSUMPTIONS, swaps=None, only_stamina_weight=False, **override):
     """swaps: optional {key: {stat name: change}}, net stat changes (an item swap) evaluated in one step, so a
     loss below a cap (hit) counts; the result then also has 'swaps': {key: dict(value, ln_ttd, threat)}, value in
-    Stamina-equivalents (survival + LAM x threat, as the weights)."""
+    Stamina-equivalents (survival + LAM x threat, as the weights). Swap-only callers can request just the
+    Stamina weight used for normalization. "Shield spike damage" changes damage per spike proc."""
     a = {**a, **{k: v for k, v in override.items() if k in a}}
     f = {**f, **{k: v for k, v in override.items() if k in f}}
     t = {**t, **{k: v for k, v in override.items() if k in t}}
@@ -240,7 +241,8 @@ def model(c=CHAR, f=FIGHT, t=TALENTS, a=ASSUMPTIONS, swaps=None, **override):
     MA = a['MELEE_ACTIVE']
     base = dict(HP=c['HP'], ARMOR=c['ARMOR'], DEF=c['DEF'], DODGE=c['DODGE'], PARRY=c['PARRY'], BLOCK=c['BLOCK'],
                 BV=(a['SHIELD_BV'] + a['BV_FLAT']) * SS + c['STR'] / a['STR_PER_BV'] + a['BV_OFFSET'], SP=c['SP'], AP=c['AP'], HIT=c['HIT'], CRIT=c['CRIT'],
-                EXP=c['EXP'], INT=c['INT'], SPI=c['SPI'], MANA=c['MANA'], MP5=c['MP5'], SCRIT=0.0)
+                EXP=c['EXP'], INT=c['INT'], SPI=c['SPI'], MANA=c['MANA'], MP5=c['MP5'], SCRIT=0.0,
+                SPIKE_DMG=a['SPIKE_DMG'])
     T_P = a['T_PULL']
 
     def evaluate(st):
@@ -317,7 +319,7 @@ def model(c=CHAR, f=FIGHT, t=TALENTS, a=ASSUMPTIONS, swaps=None, **override):
             consecration=rate['consecration'] * per_c,
             holy_shield=r * sr['hs'] * lh * (a['HSHIELD_DMG'] + a['C_HSHIELD'] * st['SP']),
             ret_aura=(r * (sr['hit'] + sr['crit'] + sr['blk'] + sr['bcrit']) * lr * (a['RET_BASE'] + a['C_RET'] * st['SP'])) if a['RET'] else 0.0,
-            shield_spike=blocks * a['SPIKE_PER_BLOCK'] * a['SPIKE_DMG'],
+            shield_spike=blocks * a['SPIKE_PER_BLOCK'] * st['SPIKE_DMG'],
             other=a['CONST_DPS'])
         mult = dict(white=phys, seal=holy, judgement=holy, holy_strike=holy * t['HSTRIKE_THREAT'], consecration=holy,
                     holy_shield=holy * a['HS_THREAT'], ret_aura=holy, shield_spike=phys, other=phys)
@@ -350,6 +352,8 @@ def model(c=CHAR, f=FIGHT, t=TALENTS, a=ASSUMPTIONS, swaps=None, **override):
     }
     eff = {}
     for name, (delta, k) in STATS.items():
+        if only_stamina_weight and name != 'Stamina':
+            continue
         st = dict(base)
         for key, v in delta.items():
             st[key] += v * k
@@ -363,6 +367,9 @@ def model(c=CHAR, f=FIGHT, t=TALENTS, a=ASSUMPTIONS, swaps=None, **override):
     for key, change in (swaps or {}).items():
         st = dict(base)
         for name, amount in change.items():
+            if name == 'Shield spike damage':
+                st['SPIKE_DMG'] += amount
+                continue
             if name not in STATS:
                 raise ValueError(f"swap {key!r}: unknown stat {name!r}")
             for skey, v in STATS[name][0].items():
