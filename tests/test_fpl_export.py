@@ -779,6 +779,22 @@ class Selection(unittest.TestCase):
         self.assertIn("Before the first complete snapshot: 1 pull(s), 1 with logging on.", output.getvalue())
 
 
+class SlimSnapshots(unittest.TestCase):
+    """Snap.slimOld removes the spellbook, bags, item links and tooltips, aura texts and talent descriptions from
+    snapshots older than the newest keep_full_snapshots."""
+
+    def test_a_slimmed_snapshot_is_not_exported_and_is_marked(self):
+        snaps = [dict(id=1, time=100, complete=True, slim=True, stats={"s": 1}, header={"level": 47}),
+                 dict(id=2, time=200, complete=True, stats={"s": 2}, header={"level": 48}, spellbook={"spells": [1]},
+                      auras=[dict(name="Retribution Aura", spell_id=10300)])]
+        with self.assertRaisesRegex(fe.Stop, "snapshot #1 was slimmed by the addon"):
+            fe.pick_snapshot(snaps, 1)
+        self.assertEqual(fe.pick_snapshot(snaps)["id"], 2)
+        out = io.StringIO()
+        fe.list_snapshots(dict(snapshots=snaps, pulls=[]), out)
+        self.assertIn("#1  ?  level 47  ?  ? (slimmed: texts and gear removed, can't be exported)", out.getvalue())
+
+
 class UnreadAuras(unittest.TestCase):
     """A snapshot that lists no aura while its stats show buffs: the addon keeps only the auras it could read."""
 

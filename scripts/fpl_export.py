@@ -136,6 +136,11 @@ def pick_snapshot(snaps, snap_id=None):
             if s.get("id") == snap_id:
                 if not s.get("stats"):
                     raise Stop(f"snapshot #{snap_id} has no stats")
+                if s.get("slim"):
+                    raise Stop(f"snapshot #{snap_id} was slimmed by the addon, which keeps whole only the newest "
+                               "settings.keep_full_snapshots (20 by default): its spellbook, bags, item links and "
+                               "tooltips, aura texts and talent descriptions were removed, so its talents and gear "
+                               "can't be read. Export a newer snapshot (see --list-snapshots).")
                 return s
         raise Stop(f"no snapshot #{snap_id} (have {[s.get('id') for s in snaps]})")
     done = [s for s in snaps if s.get("complete") and s.get("stats")]
@@ -329,7 +334,9 @@ def list_snapshots(db, out):
         sid = snap["id"]
         zone = (snap.get("header") or {}).get("zone")
         status = "incomplete"
-        if snap.get("complete"):
+        if snap.get("slim"):
+            status = "slimmed: texts and gear removed, can't be exported"
+        elif snap.get("complete"):
             status = "complete" if snap.get("spellbook") else "spellbook unavailable"
             if snap.get("stats") and not helpful_auras(snap):
                 status += ", no auras listed"
