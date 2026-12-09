@@ -8,7 +8,7 @@ See the [shared instructions](../AGENTS.md) for review and test conventions.
 
 ## Open work
 
-The 0.3.3 release on local `master` enables all-zone logging by default. Its model
+The 0.4.0 release on local `master` displays encounter gear scores and enables all-zone logging by default. Its model
 uses archived combat and SavedVariables to calibrate Holy crit, Righteous Fury
 mitigation and the Krol'dok four-piece bonus. The
 [changelog](../CHANGELOG.md) lists the changes and the
@@ -16,7 +16,7 @@ mitigation and the Krol'dok four-piece bonus. The
 
 - **Next dungeon recording.** The saved data checked on 9 December has
   24 pulls from addon 0.2.0, including five outdoor Tanaris pulls with logging off.
-  Check `/fpl autolog` and `/fpl threat` before a run with 0.3.3,
+  Check `/fpl autolog` and `/fpl threat` before a run with 0.4.0,
   then save the run with `/reload`. With the matching native log, run
   `scripts/threat_join.py --summary-only` to compare the two Righteous Fury
   predictions. Verify the observed target aggro losses and whether the client
@@ -38,4 +38,5 @@ Use the [project vision](../docs/project-vision.md) when extending the current m
 
 - The nine saved character snapshots include the class talent tree. Identify the source of the separate Legacy point allocation and verify it against the character's UI. All 84 saved player aura rows are helpful. Player debuff capture and a timeline of other players' effects on enemies still need coverage.
 - The parser supplies boss and pull records. The model already varies target count and uses per-pull mana and duration. Extend encounter descriptions with verified enemy classification, mechanics and timed interactions so that an elite pack and a boss can be compared explicitly.
-- Python currently scores equipment swaps. Return the local simulator's results to the addon with the build, slot and encounter attached, then display the comparison on item tooltips. The current rotation model budgets mana across a fixed set of abilities. Compare legal actions over time to test alternatives against that baseline.
+- **Tooltip verification.** Version 0.4.0 returns saved swap scores and estimates for eligible new plain gear. The local level-48 cache covers nine bag items and four Zul'Farrak encounter profiles. The Python and Lua paths have been replayed with SavedVariables and native logs. Verify an actual bag hover after reload and a first-seen drop in the next run. [Scoring and regeneration](../README.md#encounter-gear-scores)
+- **Rotation.** The current model budgets mana across a fixed set of abilities. Compare legal actions over time to test alternatives against that baseline.

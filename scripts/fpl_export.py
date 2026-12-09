@@ -993,6 +993,14 @@ def item_record(item, consts, rp, level):
                   usable=why is None, why_not=why, stats={k: rnd(float(v), 3) for k, v in stats.items() if v},
                   enchant=dict(enchant), unscored=unscored + other + ench_unscored, set_id=item.get("set_id"),
                   set_name=set_name, set_lines=set_lines, weapon=weapon, temp_enchants=temp)
+    if len(lines) > 1:
+        record["equip_limit"] = False
+    for line in lines:
+        restriction = re.fullmatch(r"Unique(?:-Equipped)?(?:: (.+?))?(?: \((\d+)\))?", line["l"], re.I)
+        if restriction:
+            group, count = restriction.groups()
+            record["equip_limit"] = dict(group=group.casefold() if group else None, count=int(count or 1))
+            break
     spike_id = consts["gear"].get("mithril_spike_enchant_id")
     enchant_id = num(item.get("enchant_id"))
     if item.get("equip_loc") == "INVTYPE_SHIELD" and enchant_id is not None and spike_id is not None:

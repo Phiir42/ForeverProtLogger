@@ -1,0 +1,185 @@
+"""Run the score generator and load its Lua output via the installed addon's TOC."""
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+
+from harness import ADDON_DIR, Game
+from test_item_scores import PRELUDE
+from test_model_modes import inputs_file
+from test_parse_combatlog import MINI_LOG
+
+ROOT = Path(ADDON_DIR).parent
+sys.path.insert(0, str(ROOT / "scripts"))
+import build_item_scores as scores  # noqa: E402
+
+fe = scores.fe
+CONSTS = fe.load_constants()
+
+
+LIVE_CHARACTER = """
+UnitGUID = function(unit) if unit == "player" then return scoreFixture.guid end end
+UnitLevel = function(unit) if unit == "player" then return scoreFixture.level end end
+GetInventoryItemLink = function(_, slot) return scoreFixture.links[slot] end
+GetInventoryItemID = function(_, slot)
+    local link = scoreFixture.links[slot]
+    return link and tonumber(link:match("item:(%d+)"))
+end
+C_ClassTalents.GetActiveConfigID = function() return scoreFixture.config end
+C_Traits.GetConfigInfo = function() return {treeIDs={1}} end
+C_Traits.GetTreeNodes = function() return scoreFixture.ids end
+C_Traits.GetNodeInfo = function(_, id) return scoreFixture.nodes[id] end
+C_Traits.ConfigHasStagedChanges = function() return false end
+function scoreFixtureHover(link, id)
+    GameTooltip:SetText("Native item")
+    FPLTestItemPostCall(GameTooltip, { id=id, hyperlink=link, lines={{leftText="Binds when picked up"}} })
+    local out = {}
+    for i = 2, GameTooltip:NumLines() do
+        local left = _G["GameTooltipTextLeft" .. i]:GetText()
+        local right = _G["GameTooltipTextRight" .. i]:GetText()
+        out[#out + 1] = right and (left .. "  " .. right) or left
+    end
+    return table.concat(out, "\\n")
+end
+"""
+
+
+def synthetic_item(id_, name, location, stamina, *, slot=None, set_id=None, enchant=0):
+    link = f"|Hitem:{id_}:{enchant}:::::::48:1486::11:0|h[{name}]|h"
+    item = dict(item_id=id_, enchant_id=enchant, name=name, link=link, equip_loc=location,
+                stats={"ITEM_MOD_STAMINA_SHORT": stamina}, req_level=40,
+                tooltip=[dict(l=name), dict(l="Binds when picked up")],
+                **{"class": "Armor", "subclass": "Plate" if set_id else "Cloth"})
+    if slot:
+        item["slot"] = slot
+    if set_id:
+        item["set_id"] = set_id
+        item["tooltip"].append(dict(l="(2) Set: Chance to restore health.", c="00ff00"))
+    return item
+
+
+class ScorePipeline(unittest.TestCase):
+    def setUp(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.out = root / "inputs.json"
+        self.addon = root / "ForeverProtLogger"
+        shutil.copytree(ADDON_DIR, self.addon)
+        self.score_file = root / "ItemScoreData.lua"
+
+    def install(self):
+        shell = shutil.which("pwsh") or shutil.which("powershell")
+        if shell:
+            subprocess.run([shell, "-NoProfile", "-File", str(ROOT / "scripts" / "deploy.ps1"),
+                            "-Destination", str(self.addon), "-ScoreData", str(self.score_file)],
+                           capture_output=True, check=True)
+        else:
+            # Exercise the same module load order on systems without Windows deployment tools.
+            shutil.copyfile(self.score_file, self.addon / "ItemScoreData.lua")
+            with (self.addon / "ForeverProtLogger.toc").open("a", encoding="utf-8") as manifest:
+                manifest.write("\nItemScoreData.lua\n")
+
+    def python(self, script, *args):
+        result = subprocess.run([sys.executable, str(ROOT / "scripts" / script), *map(str, args)],
+                                capture_output=True, text=True, encoding="utf-8",
+                                env={**os.environ, "PYTHONIOENCODING": "utf-8"})
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def game(self, snap):
+        game = Game(toc=str(self.addon / "ForeverProtLogger.toc"), prelude=PRELUDE).login(advance=0)
+        talents = snap["talents"]
+        stats = {}
+        for node in talents["nodes"]:
+            if node.get("entry_id") is not None:
+                stats[node["node_id"]] = dict(currentRank=node["rank"], activeEntry={"entryID": node["entry_id"]})
+        game.G.scoreFixture = game.to_lua(dict(
+            links={i["slot"]: i["link"] for i in snap["equipped"]},
+            guid=snap["header"]["guid"], level=fe.level_of(snap), config=talents["config_id"],
+            nodes=stats, ids=list(stats),
+        ))
+        game.lua.execute(LIVE_CHARACTER)
+        return game
+
+    def test_synthetic_native_log_through_generator_and_normal_toc(self):
+        root = self.addon.parent
+        log = root / "WoWCombatLog-120626_202402.txt"
+        log.write_text("\n".join(MINI_LOG) + "\n", encoding="utf-8")
+        pulls, _ = fe.parse_logs([str(log)], CONSTS)
+        old = synthetic_item(300001, "Old Drape", "INVTYPE_CLOAK", 12, slot=15, enchant=247)
+        new = synthetic_item(300002, "New Drape", "INVTYPE_CLOAK", 25)
+        chest = synthetic_item(300003, "Worn Chest", "INVTYPE_CHEST", 15, slot=5, set_id=777777)
+        boots = synthetic_item(300004, "Worn Boots", "INVTYPE_FEET", 15, slot=8, set_id=777777)
+        snap = dict(id=1, date="2026-12-07 00:30:00", complete=True, hash="fixture",
+                    header=dict(level=48, guid=CONSTS["character"]["guid"]), stats={"marker": 1},
+                    talents=dict(config_id=12, nodes=[dict(node_id=10, entry_id=20, rank=1)]),
+                    equipped=[chest, boots, old], bags=dict(gear=[new]))
+        sv = root / "SavedVariables.lua"
+        db = dict(snapshots=[snap])
+        sv.write_text("ForeverProtLoggerDB = " + scores.lua(db), encoding="utf-8")
+        items = fe.items_section(db, snap, CONSTS, {})
+        export = inputs_file(
+            snapshot=dict(id=snap["id"], date=snap["date"], hash=snap["hash"], level=48),
+            items=items, selection=dict(pull_levels=[47]),
+            per_pull=[dict(log=log.name, zone=p["zone"], start=p["start"], index=p["index"],
+                           length=p["duration_s"], n_attackers=p["n_attackers"], start_mana=0.4) for p in pulls],
+        )
+        self.out.write_text(json.dumps(export), encoding="utf-8")
+        self.python("build_item_scores.py", "--inputs", self.out, "--sv", sv, "--logs", log,
+                    "--out", self.score_file)
+        self.install()
+        game = self.game(snap)
+        hover = game.G.scoreFixtureHover
+        text = hover(new["link"], new["item_id"])
+        self.assertIn("Krol'dok Stronghold, level 47 combat", text)
+        self.assertIn("Replaces Old Drape (slot 15)", text)
+        self.assertRegex(text, r"Overseer Mugg \(1 pull\)  \+\d")
+        self.assertRegex(text, r"Twilight Commander Zarmok \(1 pull\)  \+\d")
+
+        game.lua.execute("""
+            C_Item.GetItemInfo = function(link)
+                return "Chest drop", link, 3, 48, 40, "Armor", "Plate", 1, "INVTYPE_CHEST"
+            end
+            C_Item.GetItemStats = function() return {ITEM_MOD_STAMINA_SHORT=30} end
+        """)
+        text = hover("|Hitem:300005|h[Chest drop]|h", 300005)
+        self.assertIn("Approximate stat comparison", text)
+        self.assertIn("Replaces Worn Chest (slot 5)", text)
+        self.assertIn("Lost set effect outside score", text)
+
+        game.G.scoreFixture.links[15] = None
+        game.fire("PLAYER_EQUIPMENT_CHANGED", 15, True)
+        text = hover(new["link"], new["item_id"])
+        self.assertIn("Refresh FPL gear scores", text)
+        self.assertNotIn("Overseer Mugg", text)
+
+    def test_local_zulfarrak_projection_if_recordings_are_available(self):
+        sv = Path(CONSTS["paths"]["saved_variables"])
+        if not sv.is_file():
+            self.skipTest("the recorded SavedVariables are unavailable")
+        db = fe.load_sv(sv)
+        snap = next((s for s in fe.snapshots(db) if s["id"] == 9 and s["date"] == "2026-12-09 02:49:21"), None)
+        if not snap:
+            self.skipTest("the recorded level-48 character snapshot is unavailable")
+        start = fe.epoch_of("2026-12-09T02:04")
+        end = fe.epoch_of("2026-12-09T02:30")
+        logs = fe.find_logs(CONSTS, None, start, end)
+        if not any("120826_223605" in path for path in logs):
+            self.skipTest("the native Zul'Farrak log is unavailable")
+        self.python("fpl_export.py", "--snapshot", 9, "--since", "2026-12-09T02:04", "--until", "2026-12-09T02:30",
+                    "--instance", "Zul'Farrak", "--no-diff", "--out", self.out)
+        self.python("build_item_scores.py", "--inputs", self.out, "--sv", sv, "--out",
+                    self.score_file)
+        self.install()
+        cape = next(i for i in snap["bags"]["gear"] if i["name"] == "South Seas Shroud")
+        game = self.game(snap)
+        text = game.G.scoreFixtureHover(cape["link"], cape["item_id"])
+        self.assertIn("Zul'Farrak, level 47 combat", text)
+        self.assertEqual(game.G.FPLGearScores.level, 48)
+        self.assertRegex(text, r"Gahz'rilla \(1 pull\)  -\d")
+        self.assertRegex(text, r"1 attacker \(2 pulls\)  [+-]\d")
+        self.assertRegex(text, r"2-4 attackers \(5 pulls\)  \+\d")
+        self.assertRegex(text, r"5\+ attackers \(8 pulls\)  -\d")
+        self.assertIn("Replaces Desert Ziggurat Drape (slot 15)", text)

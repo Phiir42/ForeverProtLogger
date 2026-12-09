@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.0 (2026-12-09)
+
+- Bag and item-link tooltips display the best legal equipped-slot comparison for each encounter. The first local cache scores nine bag items for Gahz'rilla and three groups of non-boss pulls with one, 2–4 and 5+ attackers. The scores project the level-48 loadout into Zul'Farrak combat recorded at level 47.
+- The model reruns each saved swap with the encounter's attack rate, damage mix, enemy stats, mana and durations. Tooltip comparisons check item variants, equipment, talents and character level. New plain-stat items can show approximate scores before a bag scan. Set thresholds, unknown effects and hit-cap assumptions are identified when they affect a comparison.
+- The [score builder and install instructions](README.md#encounter-gear-scores) cover regeneration after a run. Personal score data stays on the local machine.
+
 ## 0.3.3 (2026-12-09)
 
 - Automatic combat logging now covers outdoor, dungeon and raid combat by default. The previous SavedVariables contained five outdoor Tanaris pulls with logging off. `/fpl autolog instance` selects the earlier dungeon and raid behavior. An existing explicit off setting persists.

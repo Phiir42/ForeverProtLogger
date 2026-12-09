@@ -4,7 +4,9 @@ A WoW: Forever addon (`/fpl`) and Python companion scripts. Together they feed t
 
 The [project vision](docs/project-vision.md) describes the local character simulator, encounter-specific gear scores in item tooltips, and rotation optimization. For work with Codex or Claude Code, see the [shared instructions](AGENTS.md) and [project handoff](workflow/HANDOFF.md).
 
-**Status (0.3.3)**
+**Status (0.4.0)**
+
+- **Item tooltips.** Hover a bag item or an item link to compare it with your equipped gear for each recorded encounter. See [Encounter gear scores](#encounter-gear-scores).
 - **Phase 0 (API probe):** done (0.1.x). What the probe found is summarised below; the raw output is in `docs/probe/`.
 - **Phase 1 (character snapshots)** and **Phase 3 (commands and export):** built in 0.2.0 and run through Zul'Farrak on 2026-12-09 (login and talent snapshots, 19 pulls, the probe; see below). The export popup and the bank scan haven't been tried in game yet.
 - **Phase 2 (per-pull combat numbers).** The parser reads the native combat log because Forever blocks the combat-log event for addons. The addon adds combat start and end, buffs at pull start, and checks of what is readable in combat. Automatic combat logging covers all zones by default.
@@ -14,22 +16,45 @@ The [project vision](docs/project-vision.md) describes the local character simul
 ## Layout
 
 ```
-ForeverProtLogger/   the addon (ForeverProtLogger.lua, .toc)
+ForeverProtLogger/   character recorder, item tooltip renderer and addon manifest
 scripts/             parse_combatlog.py, fpl_export.py, threat_join.py, constants.yaml, deploy.ps1, requirements.txt
 docs/                addon-design.md (the addon spec), parser-validation.md, prompt.md, probe/ (raw probe output)
 tests/               Lua 5.1 mock of the Forever client, the addon tests, and tests of the scripts and model modes
 model/               stat-weight model, its command-line modes (model_modes.py) and its docs (tracked, so changes show as diffs)
 reference/           MidnightGatherLogger, for style only; not shipped
-inputs/              generated JSON (gitignored)
+inputs/              local model exports, gear scores and reports (gitignored)
 ```
 
 ## Install
 
 1. Run `scripts\deploy.ps1`. It copies `ForeverProtLogger\` into `C:\Program Files (x86)\World of Warcraft\_forever_\Interface\AddOns\`. All paths are in `scripts/constants.yaml`.
 2. The `.toc` declares `## Interface: 16001`, the same number other Forever addons use (client 1.60.1). If the game lists it as out of date, tick **Load out of date AddOns**.
-3. `/reload` (or log in). Chat shows `FPL v0.3.3 loaded`. On a fresh installation the first login snapshot follows about eight seconds later.
+3. `/reload` (or log in). Chat shows `FPL v0.4.0 loaded`. On a fresh installation the first login snapshot follows about eight seconds later.
 
 Everything the addon records stays in memory until you `/reload`, log out or disconnect. Only then does the game write `WTF/Account/<account>/SavedVariables/ForeverProtLogger.lua`. The chat line after each snapshot says so.
+
+## Encounter gear scores
+
+Hover a bag item or chat item link. Each row gives the change from the equipped item in **Stamina equivalents**, combining modeled survival and threat. Positive favors the candidate. A ring or trinket uses the best legal replacement slot for each encounter. The tooltip identifies the worn item, the source dungeon and combat level. A caveat identifies item effects or set bonuses outside the calculation. A zero can occur when both items provide benefits the model cannot value.
+
+Items scanned in bags or the bank receive whole-loadout swap scores. A first-seen piece with readable plain stats can display an **Approximate stat comparison** immediately. This uses per-encounter stat weights and includes modeled effects lost by removing the worn armor, such as hit or a known set threshold. New weapons, shields, items with special effects and unknown stat conversions need a saved scan and a score rebuild. If the character, level, equipped variants or talents change, rebuild for the new loadout.
+
+The first local score table pairs level-48 snapshot #9 with level-47 Zul'Farrak combat. It uses one Gahz'rilla pull and three non-boss groups. Two pulls had one attacker, five had 2–4, and eight had 5–11. One other pull had no incoming attackers. Each group supplies its own attack rate, enemy stats, starting mana and pull durations. The five-piece Krol'dok Stamina proc still needs a recording in the current gear.
+
+To rebuild from the existing level-48 projection and install it, run these commands from the repository root.
+
+```powershell
+.\.venv\Scripts\python.exe scripts\build_item_scores.py --inputs inputs\fpl_level48_projection_zulfarrak_2026-12-09.json --report inputs\encounter-gear-scores.md
+.\scripts\deploy.ps1
+```
+
+To recreate the example JSON from the original log and SavedVariables, use the recorded combat window with the newer snapshot.
+
+```powershell
+.\.venv\Scripts\python.exe scripts\fpl_export.py --snapshot 9 --since 2026-12-09T02:04 --until 2026-12-09T02:30 --instance "Zul'Farrak" --out inputs\fpl_level48_projection_zulfarrak_2026-12-09.json
+```
+
+For a subsequent run, use `/fpl snapshot` to capture new bag gear, then `/reload` to save. Generate a single-instance export with the intended snapshot and combat window, and pass its JSON file to `--inputs`. The builder checks the snapshot and matches each native pull by session, index, start time, duration and attacker count. It looks in the configured active and archived log folders. Use `--sv` or `--logs` to supply another location. The generated score table and optional report stay in `inputs/`. Reload the UI after deployment. If the open client has not discovered the new addon files, restart it once.
 
 ## Commands
 

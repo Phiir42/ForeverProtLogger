@@ -1,7 +1,9 @@
-# ForeverProtLogger 0.3.3 design
+# ForeverProtLogger 0.4.0 design
 
 This is the spec the addon is written to and the test harness is written against.
 The README's SavedVariables section is generated from it once the addon is built.
+
+The item tooltip module reads a local score table installed with the addon. It verifies the character, level, equipped item variants and talent ranks before displaying scores. A fresh install without a generated table can still record combat. The [gear score workflow](../README.md#encounter-gear-scores) describes the model inputs, comparisons and refresh procedure.
 
 Sources of truth, in order:
 1. `docs/probe/probe-0.1.3.txt` and `docs/probe/probe-0.1.2.txt`: what the Forever client

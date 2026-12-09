@@ -1,0 +1,337 @@
+-- The installed addon can include a local FPLGearScores table. Read it on demand.
+local shownTips = { GameTooltip = true, ItemRefTooltip = true }
+local scoreHeader = "FPL encounter scores (Stamina-equivalents)"
+local rendered = setmetatable({}, { __mode = "k" })
+local baselineOK
+local function plain(value, kind)
+    return type(value) == kind and not (issecretvalue and issecretvalue(value))
+end
+
+local function read(fn, ...)
+    if type(fn) ~= "function" then return nil end
+    local ok, value = pcall(fn, ...)
+    if ok and not (issecretvalue and issecretvalue(value)) then return value end
+end
+
+-- Keep the enchant, gem positions, suffix, instance context and bonus/modifier
+-- fields. The unique ID, viewer level/spec and owner GUID are display metadata.
+-- Keep this in step with the Python score generator's item key.
+local function itemKey(link)
+    if not plain(link, "string") then return nil end
+    local payload = link:match("|Hitem:([^|]+)|h") or link:match("^item:([^|]+)$")
+    if not payload then return nil end
+    local fields = {}
+    for value in (payload .. ":"):gmatch("([^:]*):") do fields[#fields + 1] = value end
+    local id = tonumber(fields[1])
+    if not id or id <= 0 then return nil end
+    local result = {}
+    for i = 1, 7 do
+        local value = fields[i]
+        local n = value and value ~= "" and tonumber(value) or 0
+        if value and value ~= "" and not tonumber(value) then return nil end
+        result[i] = tostring(n)
+    end
+    local n = 7
+    for i = 11, #fields do
+        local value = fields[i]
+        if not value:match("^Player%-") then
+            n = n + 1
+            result[n] = value == "" and "0" or value
+        end
+    end
+    while n > 7 and result[n] == "0" do
+        result[n], n = nil, n - 1
+    end
+    return "item:" .. table.concat(result, ":")
+end
+
+local function talentsMatch(expected)
+    if type(expected) ~= "table" or type(expected.nodes) ~= "table" then return nil end
+    if not (C_ClassTalents and C_Traits) then return nil end
+    local config = read(C_ClassTalents.GetActiveConfigID)
+    if not plain(config, "number") then return nil end
+    if config ~= expected.config_id then return false end
+    if read(C_Traits.ConfigHasStagedChanges, config) == true then return nil end
+    local info = read(C_Traits.GetConfigInfo, config)
+    if not plain(info, "table") or not plain(info.treeIDs, "table") or #info.treeIDs == 0 then return nil end
+    local seen = {}
+    for _, treeID in ipairs(info.treeIDs) do
+        if not plain(treeID, "number") then return nil end
+        local nodes = read(C_Traits.GetTreeNodes, treeID)
+        if not plain(nodes, "table") or #nodes == 0 then return nil end
+        for _, nodeID in ipairs(nodes) do
+            if not plain(nodeID, "number") then return nil end
+            local node = read(C_Traits.GetNodeInfo, config, nodeID)
+            if not plain(node, "table") then return nil end
+            local rank = node.currentRank
+            if not plain(rank, "number") then rank = node.activeRank end
+            if not plain(rank, "number") then rank = node.ranksPurchased end
+            if not plain(rank, "number") then return nil end
+            if rank > 0 then
+                local entry = plain(node.activeEntry, "table") and node.activeEntry.entryID or nil
+                if not plain(entry, "number") and plain(node.entryIDs, "table") then entry = node.entryIDs[1] end
+                if not plain(entry, "number") then return nil end
+                local scored = expected.nodes[nodeID]
+                if not scored or scored.rank ~= rank or scored.entry_id ~= entry then return false end
+                seen[nodeID] = true
+            end
+        end
+    end
+    for nodeID in pairs(expected.nodes) do if not seen[nodeID] then return false end end
+    return true
+end
+
+local function checkBaseline(cache)
+    local guid = read(UnitGUID, "player")
+    local level = read(UnitLevel, "player")
+    if not plain(guid, "string") or not plain(level, "number") then return nil end
+    if guid ~= cache.character_guid or level ~= cache.level then return false end
+    if type(GetInventoryItemLink) ~= "function" then return nil end
+    for slot = 1, 18 do
+        if slot ~= 4 then -- shirt
+            local ok, link = pcall(GetInventoryItemLink, "player", slot)
+            if not ok or (issecretvalue and issecretvalue(link)) then return nil end
+            local equipped = cache.equipped[slot]
+            local key = itemKey(link)
+            if link ~= nil and not key then return nil end
+            if not link and equipped then
+                local id = read(GetInventoryItemID, "player", slot)
+                if id == tonumber(equipped.key:match("^item:(%d+)")) then return nil end
+            end
+            if key ~= (equipped and equipped.key or nil) then return false end
+        end
+    end
+    return talentsMatch(cache.talents)
+end
+
+local function matchesBaseline(cache)
+    if baselineOK == nil and not read(InCombatLockdown) then baselineOK = checkBaseline(cache) end
+    return baselineOK
+end
+
+local checkPending = false
+local function markDirty()
+    baselineOK = nil
+    if checkPending or not (C_Timer and C_Timer.After) then return end
+    checkPending = true
+    C_Timer.After(0, function()
+        checkPending = false
+        local cache = FPLGearScores
+        if type(cache) == "table" and cache.schema == 1 and type(cache.equipped) == "table" then
+            matchesBaseline(cache)
+        end
+    end)
+end
+
+local function displayedLink(tooltip, data)
+    if plain(data, "table") and plain(data.hyperlink, "string") then return data.hyperlink end
+    local fn = TooltipUtil and TooltipUtil.GetDisplayedItem or tooltip.GetItem
+    if type(fn) ~= "function" then return nil end
+    local ok, _, link = pcall(fn, tooltip)
+    if ok and plain(link, "string") then return link end
+    if fn ~= tooltip.GetItem and type(tooltip.GetItem) == "function" then
+        ok, _, link = pcall(tooltip.GetItem, tooltip)
+        if ok and plain(link, "string") then return link end
+    end
+end
+
+local function inventoryTooltip(tooltip)
+    local info = read(tooltip.GetPrimaryTooltipInfo, tooltip)
+    if not plain(info, "table") or not plain(info.getterName, "string")
+        or info.getterName ~= "GetInventoryItem" or not plain(info.getterArgs, "table") then return false end
+    return plain(info.getterArgs[1], "string") and info.getterArgs[1] == "player"
+end
+
+-- A plain item is eligible for a marginal estimate. The Python swap evaluation
+-- is needed for weapons, shields, enchants, set thresholds and special effects.
+local function plainStats(link, data, cache)
+    if not (C_Item and C_Item.GetItemInfo and C_Item.GetItemStats) then return nil end
+    local ok, name, _, _, _, minLevel, _, _, _, location, _, _, _, _, _, _, setID = pcall(C_Item.GetItemInfo, link)
+    if not ok or not plain(name, "string") or not plain(location, "string") then return nil end
+    local slots = cache.slots and cache.slots[location]
+    if type(slots) ~= "table" or not slots[1] then return nil end
+    local unavailable = "Save the item in your bags and refresh scores."
+    if not plain(minLevel, "number") or minLevel > cache.level then return nil end
+    if location == "INVTYPE_SHIELD" or location == "INVTYPE_HOLDABLE" or location:find("WEAPON")
+        or (plain(setID, "number") and setID > 0) then
+        return nil, unavailable
+    end
+    local fields = itemKey(link)
+    local _, enchant, g1, g2, g3, g4 = fields:match("^item:(%d+):(%d+):(%d+):(%d+):(%d+):(%d+):")
+    if not enchant or enchant ~= "0" or g1 ~= "0" or g2 ~= "0" or g3 ~= "0" or g4 ~= "0" then return nil, unavailable end
+    if not plain(data.lines, "table") or #data.lines == 0 then return nil, unavailable end
+    for _, line in ipairs(data.lines) do
+        if not plain(line, "table") then return nil, unavailable end
+        if issecretvalue and (issecretvalue(line.leftText) or issecretvalue(line.rightText)) then return nil, unavailable end
+        local t = plain(line.leftText, "string") and line.leftText:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "") or ""
+        if t:find("^Unique") or t:find("^Classes:") or (t:find("^Requires ") and not t:find("^Requires Level %d+$"))
+            or t:find("[Ss]ocket") or t:find("^Equip:") or t:find("^Use:") or t:find("^Chance on")
+            or t:find("Set:") or t:find("^Enchanted:") then
+            return nil, unavailable
+        end
+        local c = line.leftColor
+        if plain(c, "table") and plain(c.r, "number") and plain(c.g, "number") and plain(c.b, "number")
+            and c.r > 0.85 and c.g < 0.25 and c.b < 0.25 then return nil end
+    end
+    local raw = read(C_Item.GetItemStats, link)
+    if not plain(raw, "table") then return nil, unavailable end
+    local stats = {}
+    for token, value in pairs(raw) do
+        if not plain(token, "string") or not plain(value, "number") then return nil, unavailable end
+        local stat = (cache.item_stats or {})[token]
+        if not stat and value ~= 0 then return nil, unavailable end
+        if stat then stats[stat] = (stats[stat] or 0) + value end
+    end
+    if next(stats) == nil then return nil end
+    return { slots = slots, stats = stats }
+end
+
+local function approximate(link, data, cache)
+    local item, why = plainStats(link, data, cache)
+    if not item then return nil, why end
+    local scores = {}
+    for i, profile in ipairs(cache.profiles) do
+        local best
+        for _, slot in ipairs(item.slots) do
+            local worn = cache.equipped[slot]
+            local replacement = profile.replacements and profile.replacements[slot]
+            if not worn or ((worn.simple or replacement) and type(worn.stats) == "table") then
+                local weights = profile.weights or {}
+                local delta = replacement and replacement.delta or 0
+                for stat, value in pairs(item.stats) do
+                    if not weights[stat] then return nil, "Item stat needs a full comparison." end
+                    delta = delta + value * weights[stat]
+                end
+                for stat, value in pairs(worn and worn.stats or {}) do
+                    -- The simulated replacement already includes the removal of the worn hit bonus.
+                    if not (replacement and stat == "Hit (1%)") then
+                        if not weights[stat] then return nil, "Equipped stat needs a full comparison." end
+                        delta = delta - value * weights[stat]
+                    end
+                end
+                if not best or delta > best.delta then
+                    best = { delta = delta, slot = slot, caveats = replacement and replacement.caveats }
+                end
+            end
+        end
+        scores[i] = best
+    end
+    if next(scores) then return scores end
+    return nil, "The equipped item has effects that need a full comparison."
+end
+
+local function lineText(name, index)
+    local label = _G[name .. "TextLeft" .. index]
+    if label then return read(label.GetText, label) end
+end
+
+local function onItem(tooltip, data)
+    if not plain(tooltip, "table") or not plain(data, "table") or read(tooltip.IsForbidden, tooltip) then return end
+    local name = read(tooltip.GetName, tooltip)
+    if not shownTips[name] or inventoryTooltip(tooltip) then return end
+    local primary = read(tooltip.GetPrimaryTooltipData, tooltip)
+    if plain(primary, "table") and not rawequal(primary, data) then
+        if plain(primary.id, "number") and plain(data.id, "number") and primary.id ~= data.id then return end
+        if plain(primary.hyperlink, "string") and plain(data.hyperlink, "string")
+            and itemKey(primary.hyperlink) ~= itemKey(data.hyperlink) then return end
+    end
+    local cache = FPLGearScores
+    if type(cache) ~= "table" or cache.schema ~= 1 or type(cache.items) ~= "table"
+        or type(cache.profiles) ~= "table" or type(cache.equipped) ~= "table" then return end
+    local link = displayedLink(tooltip, data)
+    local key = itemKey(link)
+    if not key then return end
+    local old = rendered[tooltip]
+    if old and old.key == key and lineText(name, old.line) == scoreHeader then return end
+    local item = cache.items[key]
+    local matches = matchesBaseline(cache)
+    if matches ~= true then
+        if item then
+            local count = read(tooltip.NumLines, tooltip)
+            if not plain(count, "number") then return end
+            tooltip:AddLine(scoreHeader, 0.50, 0.75, 1)
+            local message = matches == false and "Character or equipment changed. Refresh FPL gear scores."
+                or "Waiting for an out-of-combat character check."
+            tooltip:AddLine(message, 1, 0.82, 0.4, true)
+            rendered[tooltip] = { key = key, line = count + 1 }
+        end
+        return
+    end
+    local scores, why, estimated
+    if item then
+        scores = item.scores
+    else
+        for _, worn in pairs(cache.equipped) do if worn.key == key then return end end
+        scores, why = approximate(link, data, cache)
+        estimated = scores ~= nil
+    end
+    if not (scores or why) then return end
+    local count = read(tooltip.NumLines, tooltip)
+    if not plain(count, "number") then return end
+    tooltip:AddLine(scoreHeader, 0.50, 0.75, 1)
+    rendered[tooltip] = { key = key, line = count + 1 }
+    if why then
+        tooltip:AddLine(why, 0.85, 0.85, 0.85, true)
+        return
+    end
+    if type(cache.zone) == "string" and cache.combat_levels and #cache.combat_levels > 0 then
+        tooltip:AddLine(string.format("%s, level %s combat", cache.zone, table.concat(cache.combat_levels, "/")),
+            0.75, 0.75, 0.75, true)
+    end
+    if estimated then tooltip:AddLine("Approximate stat comparison", 1, 0.82, 0.4) end
+    local notes = {}
+    local function addNote(note)
+        if type(note) == "string" and note ~= "" and not notes[note] then
+            notes[note] = true
+            tooltip:AddLine(note, 0.80, 0.80, 0.80, true)
+        end
+    end
+    local firstSlot, sameSlot = nil, true
+    for i = 1, #cache.profiles do
+        local row = scores[i]
+        if row then
+            if firstSlot and firstSlot ~= row.slot then sameSlot = false end
+            firstSlot = row.slot
+        end
+    end
+    local function showSlot(slot)
+        local worn = cache.equipped[slot]
+        tooltip:AddLine(string.format("Replaces %s (slot %d)", worn and worn.name or "empty", slot), 0.75, 0.75, 0.75, true)
+    end
+    for i, profile in ipairs(cache.profiles) do
+        local row = scores[i]
+        if row and type(row.delta) == "number" and row.delta == row.delta
+            and row.delta > -math.huge and row.delta < math.huge then
+            local delta = math.abs(row.delta) < 0.005 and 0 or row.delta
+            local color = delta > 0 and { 0.25, 1, 0.40 } or delta < 0 and { 1, 0.45, 0.38 } or { 0.85, 0.85, 0.85 }
+            local label = profile.label
+            if profile.samples == 1 then label = label .. " (1 pull)" end
+            if profile.samples and profile.samples > 1 then label = string.format("%s (%d pulls)", label, profile.samples) end
+            tooltip:AddDoubleLine(label, string.format("%+.2f", delta), 0.95, 0.95, 0.95, unpack(color))
+            if not sameSlot then showSlot(row.slot) end
+        end
+    end
+    if sameSlot and firstSlot then showSlot(firstSlot) end
+    for i = 1, #cache.profiles do
+        local row = scores[i]
+        if row then
+            addNote(row.caveat)
+            for _, note in ipairs(type(row.caveats) == "table" and row.caveats or {}) do addNote(note) end
+        end
+    end
+end
+
+local processor = TooltipDataProcessor
+local itemType = Enum and Enum.TooltipDataType and Enum.TooltipDataType.Item
+if processor and type(processor.AddTooltipPostCall) == "function" and itemType ~= nil then
+    processor.AddTooltipPostCall(itemType, onItem)
+    local frame = CreateFrame("Frame")
+    for _, event in ipairs({ "PLAYER_LOGIN", "PLAYER_ENTERING_WORLD", "PLAYER_LEVEL_UP", "PLAYER_EQUIPMENT_CHANGED",
+        "TRAIT_CONFIG_UPDATED", "PLAYER_TALENT_UPDATE", "CHARACTER_POINTS_CHANGED", "ACTIVE_TALENT_GROUP_CHANGED",
+        "PLAYER_SPECIALIZATION_CHANGED", "SPELLS_CHANGED", "PLAYER_REGEN_ENABLED", "UNIT_INVENTORY_CHANGED" }) do
+        pcall(frame.RegisterEvent, frame, event)
+    end
+    frame:SetScript("OnEvent", function(_, event, unit)
+        if event ~= "UNIT_INVENTORY_CHANGED" or unit == "player" then markDirty() end
+    end)
+end

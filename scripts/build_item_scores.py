@@ -1,0 +1,257 @@
+"""Build the local tooltip score table from a model export, SavedVariables and its native logs."""
+import argparse
+import collections
+import json
+import math
+import os
+from pathlib import Path
+import re
+import statistics
+import sys
+import tempfile
+
+import fpl_export as fe
+
+ROOT = Path(fe.REPO)
+sys.path.insert(0, str(ROOT / "model"))
+import encounter_scores
+import model_modes
+
+
+def item_key(link):
+    """Match Lua's item variant key. Omit display level, specialization and instance owner."""
+    if not isinstance(link, str):
+        raise ValueError("Missing item link in equipment scan")
+    match = re.search(r"\|H(item:[^|]+)\|h", link)
+    payload = match[1] if match else link
+    if not payload.startswith("item:"):
+        raise ValueError("Expected an item hyperlink or item string")
+    fields = payload[5:].split(":")
+    if not fields[0].isdigit() or int(fields[0]) <= 0:
+        raise ValueError("Invalid item ID")
+    head = (fields + [""] * 7)[:7]
+    parts = [str(int(value or 0)) for value in head]
+    tail = [v or "0" for v in fields[10:] if not v.startswith("Player-")]
+    while tail and tail[-1] == "0":
+        tail.pop()
+    return "item:" + ":".join(parts + tail)
+
+
+def snapshot_equipment(records):
+    return {r["slot"]: item_key(r["link"]) for r in records if r["slot"] not in (4, 19)}
+
+
+def saved_character(data, db, consts):
+    desc = data["snapshot"]
+    snap = fe.pick_snapshot(fe.snapshots(db), desc["id"])
+    if (not snap.get("complete") or not desc.get("hash") or snap.get("hash") != desc["hash"]
+            or snap.get("date") != desc["date"] or fe.level_of(snap) != desc["level"]
+            or snap["header"].get("guid") != consts["character"]["guid"]):
+        raise ValueError("Saved character, level or snapshot does not match the model export")
+    records = fe.items_section(db, snap, consts, fe.ratings_table(snap, consts)[0])
+    if snapshot_equipment(records["equipped"]) != snapshot_equipment(data["items"]["equipped"]):
+        raise ValueError("Equipped item variants differ between the snapshot and model export")
+    talents = snap.get("talents") or {}
+    nodes = fe.as_list(talents.get("nodes"))
+    if not talents.get("config_id") or not nodes or any(fe.num(n.get("rank")) is None for n in nodes):
+        raise ValueError("Saved talent ranks unavailable for checking the equipped build")
+    ranked = {n["node_id"]: dict(rank=n["rank"], entry_id=n["entry_id"]) for n in nodes if n["rank"] > 0}
+    return snap, records, dict(config_id=talents["config_id"], nodes=ranked)
+
+
+def log_id(name):
+    match = fe.LOG_NAME.fullmatch(Path(name).name)
+    if not match:
+        raise ValueError(f"Unrecognized native combat log filename: {name}")
+    return match.groups()
+
+
+def match_recordings(data, consts, paths=None):
+    selected = [p for p in data["per_pull"] if not p.get("skip") and p.get("start_mana") is not None
+                and p.get("length", 0) > 0]
+    if not selected:
+        raise ValueError("No matched pulls with both starting mana and duration")
+    times = [fe.epoch_of(p["start"]) for p in selected]
+    wanted = {log_id(p["log"]) for p in selected}
+    found = {}
+    for path in fe.find_logs(consts, paths, min(times), max(times)):
+        session = log_id(path)
+        if session in wanted:
+            if session in found:
+                raise ValueError(f"Two native files supplied for the same session: {path}")
+            found[session] = path
+    if wanted - found.keys():
+        raise ValueError("Missing native log for this export. Supply its file with --logs.")
+    raw, _ = fe.parse_logs(found.values(), consts)
+    by_id = {(log_id(p["log"]), p["index"]): p for p in raw}
+    observations = []
+    for saved in selected:
+        native = by_id.pop((log_id(saved["log"]), saved["index"]), None)
+        if (not native or native["start"] != saved["start"] or native["zone"] != saved["zone"]
+                or abs(native["duration_s"] - saved["length"]) > 0.002
+                or native["n_attackers"] != saved["n_attackers"]):
+            raise ValueError(f"Native pull differs from export: {saved['log']} #{saved['index']}")
+        if not 0 <= saved["start_mana"] <= 1:
+            raise ValueError(f"Invalid starting mana for native pull #{saved['index']}")
+        observations.append((saved, native))
+    return observations
+
+
+def encounter_groups(observations):
+    zones = {p["zone"] for _, p in observations}
+    if len(zones) != 1:
+        raise ValueError("Use a single-instance export to retain its combat calibration")
+    bosses, packs = collections.defaultdict(list), collections.defaultdict(list)
+    for pair in observations:
+        native = pair[1]
+        names = {e["name"] for e in native.get("_boss_encounters", [])}
+        if len(names) == 1:
+            bosses[names.pop()].append(pair)
+        elif not names:
+            count = native["n_attackers"]
+            if count == 1:
+                packs["1 attacker"].append(pair)
+            elif count >= 2:
+                packs["2-4 attackers" if count <= 4 else "5+ attackers"].append(pair)
+    groups = sorted(bosses.items())
+    groups.extend((k, packs[k]) for k in ("1 attacker", "2-4 attackers", "5+ attackers") if packs[k])
+    if not groups:
+        raise ValueError("No named boss or incoming attackers in this export")
+    return zones.pop(), groups
+
+
+def encounter_inputs(group, consts):
+    native = [p for _, p in group]
+    measured = fe.log_values(native, consts, {})
+    values = {k: measured.get(k) for k in ("MOB_LVL", "MOB_SPEED", "MOB_RAW_HIT", "PHYS_SHARE", "MOB_ARMOR",
+                                            "CONS_UPTIME", "OUT5_FRAC")}
+    values["CONST_DPS"] = measured["CONST_DPS_self"]
+    values["N_MOBS"] = max(1, round(measured["N_MOBS_mean"]))
+    fallback = [k for k, v in values.items() if v is None]
+    samples = [(p["start_mana"], p["length"]) for p, _ in group]
+    return {k: v for k, v in values.items() if v is not None}, fallback, samples
+
+
+def build(data, db, consts, paths=None):
+    snap, records, talents = saved_character(data, db, consts)
+    data = {**data, "items": records}
+    observations = match_recordings(data, consts, paths)
+    zone, groups = encounter_groups(observations)
+    resolve = (data.get("checks") or {}).get("kroldok_resolve") or {}
+    if resolve.get("healing_per_block") and zone not in (resolve.get("by_zone") or {}):
+        raise ValueError("Krol'dok healing calibration belongs to a different zone")
+    model = fe.load_model()
+    equipped = {}
+    for r in records["equipped"]:
+        if r["slot"] in (4, 19):
+            continue
+        simple = (bool(r["stats"]) and not any(r.get(k) for k in ("unscored", "set_id", "set_name", "weapon", "temp_enchants"))
+                  and r["equip_loc"] not in ("INVTYPE_SHIELD", "INVTYPE_HOLDABLE"))
+        equipped[r["slot"]] = dict(key=item_key(r["link"]), name=r["name"], stats=model_modes.with_enchant(r), simple=simple)
+    profiles, items, omitted = [], {}, {}
+    for label, group in groups:
+        fight, fallback, samples = encounter_inputs(group, consts)
+        try:
+            result = encounter_scores.score_profile(model, data, fight, samples)
+        except model.SurvivalRateError as exc:
+            omitted[label] = str(exc)
+            continue
+        lengths = [length for _, length in samples]
+        profiles.append(dict(label=label, samples=len(group), weights=result["weights"], replacements=result["replacements"],
+                             fight=fight, fallback=fallback,
+                             median_seconds=statistics.median(lengths), pulls=[p["index"] for p, _ in group]))
+        for row in result["rows"]:
+            r = row["item"]
+            entry = items.setdefault(item_key(r["link"]), dict(name=r["name"], scores={}))
+            existing = entry["scores"].get(len(profiles))
+            if not existing or (row["delta"], -row["slot"]) > (existing["delta"], -existing["slot"]):
+                entry["scores"][len(profiles)] = dict(delta=row["delta"], slot=row["slot"], caveats=row["caveats"])
+    if not profiles:
+        raise ValueError("No encounter has a finite modeled survival score")
+    return dict(schema=1, character_guid=snap["header"]["guid"], level=fe.level_of(snap), snapshot_id=snap["id"],
+                zone=zone, combat_levels=data["selection"]["pull_levels"], equipped=equipped, talents=talents,
+                profiles=profiles, items=items, omitted=omitted, slots=records["slots"], item_stats={
+                    k: v for k, v in consts["item_stats"].items() if isinstance(v, str)})
+
+
+def lua(value):
+    if isinstance(value, str):
+        return '"' + re.sub(r'[\x00-\x1f"\\]', lambda m: "\\" + ("%03d" % ord(m[0]) if ord(m[0]) < 32 else m[0]), value) + '"'
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    if isinstance(value, (int, float)) and math.isfinite(value):
+        return repr(value)
+    if isinstance(value, dict):
+        return "{" + ",\n".join(f"[{lua(k)}]={lua(value[k])}" for k in sorted(value)) + "}"
+    if isinstance(value, list):
+        return "{" + ",\n".join(map(lua, value)) + "}"
+    raise ValueError(f"Cannot encode {type(value).__name__} in a score table")
+
+
+def report(cache):
+    profiles = cache["profiles"]
+    rows = ["# Encounter gear scores", "",
+            f"Level {cache['level']}, snapshot #{cache['snapshot_id']}. {cache['zone']} combat at level "
+            + ", ".join(map(str, cache["combat_levels"])) + ". Positive values favor the item, in Stamina equivalents.",
+            "", "| Encounter | Pulls | Modeled attackers | Median duration |", "|---|---:|---:|---:|"]
+    for p in profiles:
+        rows.append(f"| {p['label']} | {p['samples']} | {p['fight']['N_MOBS']} | {p['median_seconds']:.1f} s |")
+    for p in profiles:
+        if p["fallback"]:
+            rows.append("")
+            rows.append(f"Pooled inputs used for {p['label']}: {', '.join(p['fallback'])}.")
+    for name, reason in cache["omitted"].items():
+        rows.extend(["", f"No comparison available for {name}. {reason}"])
+    rows += ["", "Each value compares the item to the worn item in parentheses.", "",
+             "| Item | " + " | ".join(p["label"] for p in profiles) + " | Effects and assumptions |",
+             "|---|" + "---|" * (len(profiles) + 1)]
+    for entry in sorted(cache["items"].values(), key=lambda e: e["name"]):
+        cells, notes = [], []
+        for i in range(1, len(profiles) + 1):
+            s = entry["scores"].get(i)
+            if s is None:
+                cells.append("Unavailable")
+                continue
+            old = cache["equipped"].get(s["slot"])
+            cells.append(f"{s['delta']:+.2f} ({old['name'] if old else 'empty slot'})")
+            notes.extend(s["caveats"])
+        rows.append("| " + " | ".join([entry["name"], *cells, ". ".join(dict.fromkeys(notes)) or "—"]) + " |")
+    return "\n".join(rows) + "\n"
+
+
+def write_atomic(path, content):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temp = tempfile.NamedTemporaryFile("w", encoding="utf-8", newline="\n", dir=path.parent, delete=False)
+    try:
+        with temp:
+            temp.write(content)
+        os.replace(temp.name, path)
+    finally:
+        Path(temp.name).unlink(missing_ok=True)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--inputs", type=Path, required=True, help="Single-zone fpl_export.py model JSON")
+    parser.add_argument("--sv", type=Path, help="Override the export's SavedVariables path")
+    parser.add_argument("--logs", nargs="+", help="Override native log discovery")
+    parser.add_argument("--out", type=Path, default=ROOT / "inputs" / "ItemScoreData.lua")
+    parser.add_argument("--report", type=Path, help="Also write a readable swap comparison")
+    args = parser.parse_args()
+    try:
+        data = model_modes.load_inputs(args.inputs)
+        consts = fe.load_constants()
+        db = fe.load_sv(args.sv or data.get("saved_variables") or consts["paths"]["saved_variables"])
+        cache = build(data, db, consts, args.logs)
+        write_atomic(args.out, "-- Generated locally by scripts/build_item_scores.py\nFPLGearScores = " + lua(cache) + "\n")
+        if args.report:
+            write_atomic(args.report, report(cache))
+    except (ValueError, fe.Stop, OSError) as exc:
+        parser.exit(2, f"Cannot build item scores: {exc}\n")
+    print(f"{cache['zone']}: {len(cache['profiles'])} encounter profiles, {len(cache['items'])} scored items -> {args.out}")
+    for name, reason in cache["omitted"].items():
+        print(f"No comparison available for {name}. {reason}", file=sys.stderr)
+
+
+if __name__ == "__main__":
+    main()
