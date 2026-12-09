@@ -1,0 +1,112 @@
+"""Calibrate learned Consecration ranks with their saved tooltips."""
+from collections import defaultdict
+from dataclasses import replace
+import re
+
+import fpl_export as fe
+from rotation_search import GROUND
+
+
+def _learned(snapshot):
+    """A rank's displayed damage is split into first-four and beyond-four totals."""
+    rows = {}
+    for spell in fe.as_list((snapshot.get("spellbook") or {}).get("spells")):
+        if not isinstance(spell, dict) or spell.get("name") != GROUND:
+            continue
+        rank = fe.rank_no(spell.get("rank"))
+        mana = fe.num(fe.mana_cost(spell))
+        text = fe.spell_text(spell)
+        beyond = re.search(r"doing (\d+) Holy damage over (\d+) sec", text)
+        first = re.search(r"first 4 enemies.*?additional (\d+) damage over (\d+) sec", text)
+        timing = [fe.num(x) for x in fe.as_list(spell.get("base_cd"))]
+        if rank and mana and beyond and first and beyond[2] == first[2] and len(timing) == 2:
+            cooldown, gcd = timing
+            if cooldown is not None and gcd is not None:
+                extra = int(beyond[1])
+                rows[rank] = dict(rank=rank, spell_id=spell.get("spell_id"), mana=mana, cooldown=cooldown / 1000,
+                                  gcd=gcd / 1000, seconds=int(first[2]), primary=extra + int(first[1]), extra=extra)
+    return rows
+
+
+def _coefficient(reference, spell_power, level, samples, ticks):
+    """Choose the closest within-level and within-build slope consistent with the reference tooltip."""
+    candidates = []
+    for (sample_level, _), by_sp in samples.items():
+        rows = [(sp, next(iter(values))) for sp, values in sorted(by_sp.items()) if len(values) == 1]
+        if len(rows) < 2:
+            continue
+        (sp0, damage0), (sp1, damage1) = rows[0], rows[-1]
+        scale = (sp1 - sp0) * ticks
+        slope = (damage1 - damage0) / scale
+        projected = damage0 + (spell_power - sp0) * ticks * slope
+        if slope >= 0 and abs(projected - reference) <= 1:
+            bracket = max(0, slope - 1 / scale), slope + 1 / scale
+            candidates.append((abs(level - sample_level), sp0 > spell_power or spell_power > sp1, sp0 - sp1,
+                               dict(level=sample_level, spell_power=[sp0, sp1], primary_totals=[damage0, damage1],
+                                    per_tick=slope, rounding_range=list(bracket))))
+    return min(candidates, key=lambda row: row[:3])[-1] if candidates else None
+
+
+def consecration_ranks(snapshot, rules, *, history=(), spell_power=None, coefficient_scale=1.0):
+    """Return lower-rank Actions and saved-tooltip evidence for each compared rank.
+
+    Transfer each rank's primary and extra damage ratios onto the encounter's
+    calibrated maximum rank. Use within-level and within-build observations for
+    each rank's first-four coefficient. An older level's slope can transfer only
+    if it reproduces the reference tooltip at the current character's spell power.
+    The reference remains the current tooltip even when scaling its coefficient.
+    """
+    learned = _learned(snapshot)
+    base = rules.actions.get(GROUND)
+    saved_sp, level = fe.holy_sp(snapshot), fe.level_of(snapshot)
+    if not learned or base is None or saved_sp is None or level is None or rules.consecration_primary_threat_per_tick is None:
+        return {}, {}
+    sp = saved_sp if spell_power is None else spell_power
+    ticks = rules.consecration_ticks
+    maximum = max(learned)
+    points = defaultdict(lambda: defaultdict(lambda: defaultdict(set)))
+    for sample in history:
+        observed_sp, observed_level = fe.holy_sp(sample), fe.level_of(sample)
+        if observed_sp is None or observed_level is None:
+            continue
+        key = observed_level, fe.talent_key(sample)
+        for rank, row in _learned(sample).items():
+            expected = learned.get(rank)
+            if expected and row["spell_id"] == expected["spell_id"] and row["seconds"] == expected["seconds"]:
+                points[rank][key][observed_sp].add(row["primary"])
+
+    evidence, estimates = {}, {}
+    for rank, row in sorted(learned.items(), reverse=True):
+        name = GROUND if rank == maximum else f"{GROUND} (Rank {rank})"
+        coeff = _coefficient(row["primary"], saved_sp, level, points[rank], ticks)
+        evidence[name] = dict(row, tooltip_level=level, tooltip_spell_power=saved_sp, coefficient=coeff,
+                              damage_source="saved tooltip ratio to calibrated highest rank")
+        if coeff is not None or sp == saved_sp:
+            delta = (coeff["per_tick"] if coeff else 0) * coefficient_scale * (sp - saved_sp) * ticks
+            estimates[name] = row["primary"] + delta
+
+    actions = {}
+    top = evidence[GROUND]
+    top_total = estimates.get(GROUND)
+    top_coeff = (top["coefficient"] or {}).get("per_tick")
+    for name, row in evidence.items():
+        if name == GROUND:
+            continue
+        current_total = estimates.get(name)
+        base_gcd = base.gcd_seconds(rules.gcd)
+        if (top_total is None or top_total <= 0 or current_total is None or current_total <= 0
+                or row["cooldown"] != base.cooldown or row["gcd"] != base_gcd
+                or row["seconds"] != ticks * rules.consecration_tick_interval):
+            row["reason"] = "No comparable damage, cooldown, global cooldown or duration for this rank"
+            continue
+        row["primary_ratio"] = current_total / top_total
+        row["extra_ratio"] = row["extra"] / top["extra"] if top["extra"] else 0
+        coeff = (row["coefficient"] or {}).get("per_tick")
+        row["crusader_ratio"] = coeff / top_coeff * coefficient_scale if coeff is not None and top_coeff else 0
+        if coeff is None:
+            row["crusader_note"] = "No independent rank coefficient fit. Crusader bonus omitted."
+        actions[name] = replace(base, cost=row["mana"], gcd=row["gcd"], family=GROUND,
+                                ground_primary_threat_per_tick=rules.consecration_primary_threat_per_tick * row["primary_ratio"],
+                                ground_extra_threat_per_tick=rules.consecration_extra_threat_per_tick * row["extra_ratio"],
+                                ground_crusader_threat_per_tick=rules.consecration_crusader_threat_per_tick * row["crusader_ratio"])
+    return actions, evidence

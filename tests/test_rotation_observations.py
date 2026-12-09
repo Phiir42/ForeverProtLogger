@@ -1,0 +1,108 @@
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+import rotation_observations as observations
+
+
+ME = "Player-1-123"
+ALLY = "Player-1-456"
+MOB = "Creature-0-1-2-3-444-5"
+NULL = "0000000000000000"
+LOG = "WoWCombatLog-121026_120000.txt"
+SNAPSHOT = {
+    "talents": {"nodes": [
+        {"name": "Improved Judgement", "rank": 2, "desc_rank": "Decreases the cooldown of your Judgement ability by 2 sec."},
+        {"name": "Holy Shield", "rank": 1, "desc_rank": "Each block expends a charge. 4 charges."},
+    ]},
+    "spellbook": {"spells": [
+        {"name": "Holy Shield", "spell_id": 20927, "rank": "Rank 2", "base_cd": [10000, 1500],
+         "cost": [{"name": "MANA", "cost": 135}], "desc": "Instant. Increases chance to block by 30% for 10 sec."},
+        {"name": "Judgement", "spell_id": 20271, "base_cd": [10000, 0],
+         "cost": [{"name": "MANA", "cost": 64}], "desc": "Instant. Unleash the energy of a Seal."},
+        {"name": "Swift Judgement", "spell_id": 1310994, "base_cd": [60000, 0],
+         "desc": "Instant. Does not share a cooldown with your Judgement ability."},
+        {"name": "Seal of Fury", "spell_id": 20421, "rank": "Rank 5", "base_cd": [0, 1500],
+         "cost": [{"name": "MANA", "cost": 126}], "desc": "Instant. Fills the Paladin with fury for 30 sec."},
+    ]},
+}
+
+
+def row(seconds, event, source, target, spell=(), advanced=(), suffix=()):
+    def unit(guid):
+        flags = "0x840" if guid == MOB else "0x410"
+        return [guid, "Target" if guid == MOB else "Player", flags, "0x0"]
+
+    fields = [event, *unit(source), *unit(target), *spell, *advanced, *suffix]
+    return f"12/10/2026 12:00:{seconds:06.3f}-5  " + ",".join(map(str, fields))
+
+
+def adv(guid, *, health=700, mana=700, cost=0):
+    return (guid, NULL, health, 1000, 0, 0, 10, 0, 0, 0, 0, mana, 1000, cost, 0, 0, 0, 0, 47)
+
+
+class RotationObservations(unittest.TestCase):
+    def test_spellbook_reads_base_gcd_rank_and_talent_adjusted_cooldown(self):
+        rules = observations.spell_rules(SNAPSHOT)
+        self.assertEqual(rules["Holy Shield"]["rank"], "Rank 2")
+        self.assertEqual(rules["Holy Shield"]["duration"], 10)
+        self.assertEqual(rules["Holy Shield"]["charges"], 4)
+        self.assertEqual(rules["Judgement"]["cooldown"], 8)
+        self.assertEqual(rules["Judgement"]["gcd"], 0)
+        self.assertEqual(rules["Swift Judgement"]["cooldown"], 60)
+        self.assertEqual(rules["Seal of Fury"]["duration"], 30)
+
+    def test_pull_resolves_ordered_own_casts_carry_state_cost_and_enemy_health(self):
+        shield = (20927, "Holy Shield", "0x2")
+        fury = (20421, "Seal of Fury", "0x2")
+        judgement = (20271, "Judgement", "0x2")
+        cons = (999, "Unknown utility", "0x2")
+        damage = (100, 120, -1, 1, 0, 20, 0, 0, 0, 0)
+        lines = [
+            row(1, "SPELL_CAST_SUCCESS", ME, NULL, fury, adv(ME, cost=140)),
+            row(1, "SPELL_AURA_APPLIED", ME, ME, fury, suffix=["BUFF"]),
+            row(2, "SPELL_CAST_SUCCESS", ME, NULL, shield, adv(ME, mana=560, cost=150)),
+            row(2, "SPELL_AURA_APPLIED", ME, ME, shield, suffix=["BUFF"]),
+            row(2.2, "SPELL_AURA_REMOVED_DOSE", ME, ME, shield, suffix=["BUFF", 3]),
+            row(3, "SWING_DAMAGE", MOB, ME, advanced=adv(MOB, health=800), suffix=damage),
+            row(3, "SWING_DAMAGE_LANDED", MOB, ME, advanced=adv(MOB, health=800), suffix=damage),
+            row(3, "SPELL_CAST_SUCCESS", ALLY, MOB, judgement, adv(ALLY)),
+            row(4, "SPELL_CAST_SUCCESS", ME, MOB, judgement, adv(ME, mana=400, cost=71)),
+            row(4.02, "SWING_DAMAGE", MOB, ME, advanced=adv(ME, mana=336), suffix=damage),
+            row(4.25, "SPELL_CAST_SUCCESS", ME, NULL, cons, adv(ME, mana=300, cost=100)),
+            row(4.26, "SPELL_ENERGIZE", ALLY, ME, (42, "Mana", "0x2"), adv(ALLY), (25, 0, 0)),
+            row(4.27, "SWING_DAMAGE", MOB, ME, advanced=adv(ME, mana=230), suffix=damage),
+            row(4.9, "SWING_MISSED", ME, MOB, suffix=("DODGE", 0)),
+            row(5, "SPELL_DAMAGE", ALLY, MOB, judgement, adv(MOB, health=150), damage),
+            row(5.1, "UNIT_DIED", NULL, MOB),
+            row(5.6, "SPELL_CAST_SUCCESS", ME, MOB, judgement, adv(ME, mana=336, cost=71)),
+        ]
+        saved = dict(log=LOG, index=1, start="2026-12-10T12:00:03.000", zone="Dungeon")
+        native = dict(duration_s=2.5, attackers={MOB: dict(name="Target")})
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / ("Archive-" + LOG)
+            path.write_text("\n".join(lines), encoding="utf-8")
+            consts = {"character": {"guid": ME}}
+            got = observations.extract_timelines([(saved, native)], consts, [path], spellbook_snapshots=[SNAPSHOT])
+        timeline = got[(LOG, 1)]
+        self.assertEqual([(row["t"], row["name"]) for row in timeline["casts"]],
+                         [(1.0, "Judgement"), (1.25, "Unknown utility")])
+        self.assertEqual(timeline["casts"][0]["target"], MOB)
+        self.assertEqual(timeline["casts"][0]["native_cost"], 71)
+        self.assertEqual(timeline["before"][0]["rank"], "Rank 5")
+        self.assertEqual([x["t"] for x in timeline["incoming"]], [0, 1.02, 1.27])
+        self.assertEqual(timeline["melee"][0]["miss_type"], "DODGE")
+        self.assertEqual(timeline["pre_pull_mana"]["mana"], 560)
+        self.assertEqual(timeline["carry_in"]["cooldowns"], {"Holy Shield": 9})
+        self.assertEqual(timeline["carry_in"]["gcd"], 0.5)
+        auras = {row["name"]: row for row in timeline["carry_in"]["auras"]}
+        self.assertEqual(auras["Seal of Fury"]["remaining"], 28)
+        self.assertEqual(auras["Holy Shield"]["remaining"], 9)
+        self.assertEqual(auras["Holy Shield"]["charges"], 3)
+        target = timeline["targets"][MOB]
+        self.assertEqual(target["first"], 0)
+        self.assertEqual(target["death"], 2.1)
+        self.assertEqual(target["health"][-1], {"t": 2.0, "hp": 150, "max_hp": 1000})
+        self.assertEqual(observations.observed_costs([timeline]), {20271: {64: 1}})

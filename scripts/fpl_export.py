@@ -1381,12 +1381,26 @@ def measure_conversions(snaps, snap, consts, buff_info):
     out = {}
     n = len(uniq)
     for key, p in pts.items():
+        conflicts = set()
+        sample_count = n
+        if key == "HP_PER_STA":
+            # Equal effective Stamina has equal aura-adjusted HP at one level
+            # and talent setup. An unread aura can leave a flat HP bonus in
+            # one capture. Leave the disputed anchor out of this fit only.
+            health_by_stamina = collections.defaultdict(set)
+            for stamina, health in p:
+                health_by_stamina[stamina].add(health)
+            conflicts = {sta for sta, hp in health_by_stamina.items() if len(hp) > 1}
+            p = [(sta, hp) for sta, hp in p if sta not in conflicts]
+            sample_count = len(p)
         f = slope_fit(p)
         if not f:
             continue
         b, a, se, nx = f
-        src = f"snapshots:n={n}"
+        src = f"snapshots:n={sample_count}"
         note = f"level {lvl}: {nx} distinct values"
+        if conflicts:
+            note += f", excluded {len(conflicts)} conflicting Stamina anchors"
         if key in ("HP_PER_STA", "MANA_PER_INT", "AP_PER_STR"):
             out[key] = V(rnd(b, 3), src, n=nx, se=rnd(se, 4), note=note)
         elif key == "SPI_REGEN":

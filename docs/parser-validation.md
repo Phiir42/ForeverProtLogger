@@ -196,3 +196,13 @@ Snapshot 2 at level 47 has 17 matched combat-log pulls. Use `scripts/fpl_export.
 | Lesser Wizard Oil | The addon saw oil on the Sacrificial Sword in snapshots 1 and 2. The native log recorded its removal at 02:22:24.317. At the native pull starts, 14 had the oil, two had no tracked enchant, and the first had no preceding weapon snapshot. | Pulls retain the enchant observations and the native spell-power reading. The later snapshot does not establish the oil on the first pull. |
 
 The set tooltip specifies different healing in Strongholds and Cities. A different zone or different overheal can give a different effective amount per block. The level-48 five-piece snapshot was taken after this run. Its Stamina proc uptime still needs combat with five pieces equipped.
+
+## Rotation replay of the 9 December Zul'Farrak log
+
+The native event stream contains 277 successful player casts in the 16 pulls used for the four encounter profiles. These totals include utility and item use. Gahz'rilla accounts for 17 casts, the two non-boss single-attacker pulls for 10, the five 2–4 attacker pulls for 81, and the eight larger pulls for 169. The model preserves the timestamps of fixed actions such as Cleanse and Hammer of Justice.
+
+The native cast cost field lists 320 mana for Consecration. Twelve clean before-and-after mana pairs showed a 288-mana deduction. All nine clean Holy Shield pairs showed 135, all thirteen Holy Strike pairs showed 15, all eighteen Judgement pairs showed 64, and all six Seal of Fury pairs showed 126. These match combat-level snapshot #2. Current costs come from the selected snapshot.
+
+Native casts and aura events resolve the four-charge limit on Holy Shield, separate Judgement cooldowns, and the seal or cooldown already active when a pull started. The Gahz'rilla pull began with Seal of Wisdom. One seal proc returned 50 mana and 17 Judgement of Wisdom procs returned 33 each. The Mana Well camp buff supplied 29 mana per five seconds on the earlier pulls. The model applies observed incapacitates from Hex, Petrify and Freeze Solid. Across those windows the player made no white attacks and blocked none of the 15 recorded incoming swings.
+
+The comparison assumes Righteous Fury for both candidate and recorded cast schedules. Native aura changes and the addon's buffs show that it expired on pull #50 and was recast on #57. Measured threat on each enemy and the optimal taunt target still need matched threat samples. [Rotation workflow](../README.md#rotation-comparison)

@@ -1,13 +1,34 @@
-# WoW: Forever Prot Paladin rotation (Phiir, level 45)
+# Protection Paladin rotation for WoW Forever
 
-Built from the stat-weight model (`claude/forever_prot_weights_model.py`, v3.3), your combat logs (Nov 10 to Dec 5) and your tooltips. 6 Dec 2026; sanity-reviewed the same day.
+The [rotation comparison](../README.md#rotation-comparison) replays the buttons Phiir pressed and searches for alternatives on the same timeline. It covers Gahz'rilla, single non-boss attackers, 2–4 attackers and 5+ attackers. The local report lists the priorities, actual cast counts, modeled threat, prevention, ending mana and example openings. The accompanying JSON preserves every cast timestamp.
+
+The current spellbook identifies Holy Strike as an instant strike. Judgement and Swift Judgement each unleash the active seal and leave it active. They are off the global cooldown and have separate cooldowns of 8 and 60 seconds with the saved talents. The Holy Shield talent grants four charges for up to ten seconds. A cast of Consecration deals damage in ticks over eight seconds. Each tick that falls after the end of a pull has no value in that pull.
+
+### Level-48 priorities from Zul'Farrak
+
+These are the highest-threat shared priorities found for snapshot #13 with at least the recorded amount of modeled prevention across each profile. The player fought these enemies at level 47. The TPS values apply the same level-48 character model to both sets of buttons.
+
+| Encounter | Recorded cadence | Shared priority | Practical change |
+|---|---:|---:|---|
+| Gahz'rilla, one pull | 251 TPS | 323 TPS | Judge Crusader, switch to Fury and use Swift Judgement. Follow with Holy Strike, Holy Shield and Consecration. |
+| One non-boss attacker, two pulls | 266 TPS | 348 TPS | With Fury already up, use available Judgements and start Consecration early. Fall back to a cheaper rank if necessary. |
+| 2–4 attackers, five pulls | 309 TPS | 370 TPS | Prioritize Holy Shield, refresh Fury when needed, then Holy Strike. Only spend on Consecration if enough mana remains for Holy Shield. |
+| 5+ attackers, eight pulls | 413 TPS | 463 TPS | Prioritize Holy Shield and use both Judgements. Use Holy Strike before Consecration when they compete for a global cooldown. |
+
+The two pack profiles together used 62 Holy Shield casts in the shared priorities, compared with 34 recorded. They used 17 Fury casts, compared with 27 recorded. The single-attacker result draws on just two short fights with no observed Consecration ticks, so its projected gain depends on the enemy staying in the ground effect. The boss opener finishes low on mana. The local report also compares priorities that retain the recorded ending mana and prevention on every pull. A new run is needed to measure how well the priorities work in play.
+
+When chaining pulls, the best tested priorities that retained ending mana and prevention gained **1.4%** modeled threat on Gahz'rilla, **3.4%** on one non-boss attacker, **10.3%** on 2–4 attackers and **3.7%** on 5+ attackers. On the boss, reserving mana kept the Crusader opener but delayed Holy Shield and passed up an early Consecration. The unrestricted boss priority ended at 4% mana, compared with 36% for the recorded buttons.
+
+## Earlier level-45 analysis
+
+This earlier analysis used the stat-weight model, combat logs from November 10 through December 5, and the level-45 tooltips. Its costs, coefficients and encounter averages refer to that character state.
 
 ## Your abilities
 
 | Ability | Mana | Cooldown | GCD? |
 |---|---|---|---|
 | Judgement | 67 | 8 s | **No.** 95 of 146 casts went off in the same moment as another spell |
-| Swift Judgement | 0 | 60 s | Resets Judgement |
+| Swift Judgement | 0 | 60 s | No. Delivers an independent Judgement |
 | Holy Strike | 17 | 10 s | Yes |
 | Holy Shield | 150 in log (tooltip now 135) | 10 s | Yes |
 | Consecration | 320 | 8 s | Yes |
@@ -66,7 +87,7 @@ Built from the stat-weight model (`claude/forever_prot_weights_model.py`, v3.3),
 1. **Before the pull:** Seal of the Crusader (its 112 mana comes out of combat, before you drink to full), Righteous Fury, Retribution Aura, Blessing of Kings.
 2. **Pull with Judgement**, which applies Judgement of the Crusader.
 3. **Seal of Fury** right away.
-4. **Swift Judgement**, then Judgement of Fury, to get the taunt and damage immediately.
+4. **Swift Judgement** to apply Judgement of Fury and its taunt while the regular Judgement is cooling down.
 5. **Holy Shield, Holy Strike**, then the single-target rotation below.
 
 ## AoE (3+ mobs)

@@ -1,5 +1,11 @@
 # Changelog
 
+## Local rotation model (2026-12-09)
+
+- Replayed 277 recorded casts in 16 Zul'Farrak pulls. The local simulator now compares the recorded buttons with a shared encounter priority and with a timed search that keeps the recorded defensive requirement and utility casts.
+- The search models separate Judgement cooldowns, Holy Shield charges, all three learned Consecration ranks, execute windows, incoming swings, incapacitation, spell costs, pre-pull state and conditional mana returns. The [rotation comparison](README.md#rotation-comparison) includes commands for the original level-47 sheet and the current level-48 projection.
+- The health-per-Stamina fit now omits a Stamina value when snapshots at that value disagree on health after known buffs are removed. The later level-48 recordings exposed a 300-health discrepancy at equal Stamina. The remaining measurements give 15 health per Stamina.
+
 ## 0.4.0 (2026-12-09)
 
 - Bag and item-link tooltips display the best legal equipped-slot comparison for each encounter. The first local cache scores nine bag items for Gahz'rilla and three groups of non-boss pulls with one, 2–4 and 5+ attackers. The scores project the level-48 loadout into Zul'Farrak combat recorded at level 47.

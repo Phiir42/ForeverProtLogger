@@ -13,6 +13,7 @@ import sys
 import tempfile
 import types
 import unittest
+from unittest.mock import patch
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "scripts"))
@@ -226,6 +227,23 @@ class SlopeAndErrors(unittest.TestCase):
         self.assertAlmostEqual(a, 1)
         self.assertAlmostEqual(se, 0)
         self.assertIsNone(fe.slope_fit([(1, 1), (1, 2)]))
+
+    def test_conflicting_hp_anchor_does_not_change_hp_or_filter_other_fits(self):
+        rows = [(200, 3600, 75), (230, 4050, 85), (250, 4350, 80), (250, 4650, 90)]
+        snaps = [
+            dict(id=i, complete=True, header={"level": 48},
+                 stats={"UnitStat": {3: [sta, sta], 4: [intel, intel]},
+                        "UnitHealthMax": hp, "UnitPowerMax": 600 + 15 * intel})
+            for i, (sta, hp, intel) in enumerate(rows, 1)
+        ]
+        converted = fe.measure_conversions(snaps, snaps[-1], CONSTS, {})
+        hp, mana = (converted[k] for k in ("HP_PER_STA", "MANA_PER_INT"))
+        self.assertEqual((hp["value"], hp["source"], hp["n"]), (15, "snapshots:n=2", 2))
+        self.assertIn("excluded 1 conflicting Stamina anchors", hp["note"])
+        self.assertEqual((mana["value"], mana["source"], mana["n"]), (15, "snapshots:n=4", 4))
+        too_few = fe.measure_conversions(snaps[1:], snaps[-1], CONSTS, {})
+        self.assertNotIn("HP_PER_STA", too_few)
+        self.assertIn("MANA_PER_INT", too_few)
 
     def test_rate_se_is_never_zero(self):
         s = fe.rate_se(0, 100, 100)
@@ -1117,23 +1135,33 @@ class CharVsPulls(unittest.TestCase):
 SV = CONSTS["paths"]["saved_variables"]
 
 
+def zulfarrak_saved_history(db):
+    """Isolate the historical sheet and the inputs available when it was saved."""
+    snaps = fe.snapshots(db)
+    snap = next((s for s in snaps if s["id"] == 9 and s["date"] == "2026-12-09 02:49:21"), None)
+    if snap is None:
+        raise unittest.SkipTest("the recorded level-48 character snapshot is unavailable")
+    historical = {**db, "snapshots": [s for s in snaps if s["id"] <= snap["id"]]}
+    return snap, historical
+
+
 @unittest.skipUnless(os.path.exists(SV), "the game's SavedVariables aren't on this machine")
 class RealZulFarrak(unittest.TestCase):
     """The whole export on the Zul'Farrak run: pulls from 02:04 to 02:30 on 2026-12-09, snapshot #9."""
 
     @classmethod
     def setUpClass(cls):
-        db = fe.load_sv(SV)
-        if 9 not in {s.get("id") for s in fe.snapshots(db)}:
-            raise unittest.SkipTest("snapshot #9 is no longer in the SavedVariables")
+        cls.live_db = fe.load_sv(SV)
+        cls.historical_snap, historical = zulfarrak_saved_history(cls.live_db)
         cls.tmp = tempfile.TemporaryDirectory()
         out = os.path.join(cls.tmp.name, "x.json")
         buf = io.StringIO()
         old = sys.stdout
         sys.stdout = buf
         try:
-            cls.code = fe.main(["--snapshot", "9", "--since", "2026-12-09T02:04", "--until", "2026-12-09T02:30",
-                                "--out", out, "--bootstrap", "5"])
+            with patch.object(fe, "load_sv", return_value=historical):
+                cls.code = fe.main(["--snapshot", "9", "--since", "2026-12-09T02:04", "--until", "2026-12-09T02:30",
+                                    "--out", out, "--bootstrap", "5"])
         finally:
             sys.stdout = old
         cls.text = buf.getvalue()
@@ -1225,8 +1253,18 @@ class RealZulFarrak(unittest.TestCase):
         a = self.d["ASSUMPTIONS"]
         self.assertEqual(a["STR_PER_BV"]["source"], "constants.yaml")
         self.assertEqual(a["HP_PER_STA"]["source"], "snapshots:n=4")
+        self.assertAlmostEqual(a["HP_PER_STA"]["value"], 15)
         self.assertAlmostEqual(self.d["TALENTS"]["HSTRIKE_THREAT"]["value"], 1.1)
         self.assertEqual(self.d["buff_independent_overrides"]["KINGS"]["value"], 1.1)
+
+    def test_full_saved_history_preserves_hp_per_stamina(self):
+        live = fe.snapshots(self.live_db)
+        for snap in (self.historical_snap, fe.pick_snapshot(live)):
+            with self.subTest(snapshot=snap["id"]):
+                if fe.level_of(snap) != fe.level_of(self.historical_snap):
+                    continue
+                hp = fe.measure_conversions(live, snap, CONSTS, self.live_db["buff_info"])["HP_PER_STA"]
+                self.assertAlmostEqual(hp["value"], 15, places=2)
 
     def test_block_value_formula(self):
         bv = self.d["checks"]["block_value"]

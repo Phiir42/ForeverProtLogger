@@ -342,6 +342,10 @@ def model(c=CHAR, f=FIGHT, t=TALENTS, a=ASSUMPTIONS, swaps=None, only_stamina_we
         info = dict(net_dtps=net, absorb=absorb, block_avg=sr['blk'] + sr['bcrit'], hs_up=sr['hs_up'], hs_procs_per_s=r * sr['hs'],
                     redoubt_up=sr['red_up'], reck_per_s=e, blocks_per_s=blocks, swings_in_per_s=r, dps=sum(dmg.values()),
                     **mana_info)
+        # The rotation simulator schedules individual casts and ground ticks on its own clock.
+        info.update(judgement_per_cast=per_j * holy, holy_strike_per_cast=per_h * mult['holy_strike'],
+                    cons_primary_per_tick=lc * cc * (a['CONS_TICK'] + a['C_CONS'] * st['SP']) * holy,
+                    cons_extra_per_tick=lc * cc * a.get('CONS_EXTRA_TARGET_TICK', 6.0) * holy)
         return ln_ttd, sum(parts.values()), parts, dmg, info
 
     L0, T0, parts0, dmg0, info0 = evaluate(base)
