@@ -20,14 +20,15 @@ mitigation and the Krol'dok four-piece bonus. The
   intervals (the multiplying Righteous Fury reading), but its fit needs longer pulls. Check `/fpl autolog` and
   `/fpl threat` before a dungeon run with 0.4.0, then save the run with `/reload`. With the matching native log,
   run `scripts/threat_join.py --summary-only` to compare the two Righteous Fury predictions. Verify the observed target
-  aggro losses and whether the client exposes live Holy spell power at pull start. The
-  [README](../README.md#threat-samples-beside-the-log-threat_joinpy) describes the fields and the fit.
+  aggro losses and whether the client exposes live Holy spell power at the start of an instance pull (the 13 Durotar
+  pulls read it live outdoors). The [README](../README.md#threat-samples-beside-the-log-threat_joinpy) describes the
+  fields and the fit.
 - **Krol'dok spell power.** In the 6 December log Holy spell power rose from
   67 to 89 after Shadow Oil had expired. The later boss gear records show no
   temporary weapon enchant. The source of the extra 22 points is still unknown.
   Future exports pair the addon's Holy reading with the native log reading.
-- **Bank gear.** The current SavedVariables have no bank scan. Open the bank
-  once with the addon loaded and save the session before evaluating bank gear.
+- **Bank gear.** The bank was scanned on 9 December at 13:48 with 0.4.0: one tab (`CharacterBankTab_1`, bag 6,
+  48 slots), 15 consumable stacks and no gear. Open the bank again after storing gear there, then `/reload`.
 - **Krol'dok five-piece.** The latest level-48 sheet has five pieces. The Zul'Farrak
   pulls were at level 47 with four pieces. A level-48 run can measure the uptime
   of the stacking Stamina proc and the amount of additional health it supplies.
@@ -62,15 +63,22 @@ mitigation and the Krol'dok four-piece bonus. The
 - **Salvation spell IDs.** `threat_join.py` recognizes Blessing of Salvation at a pull's start by name only. None of
   the 20 logs on disk has it, so a pull that starts with it before `buff_info` has its name reads as Righteous Fury
   up or down. Add its IDs to `constants.yaml`, like `righteous_fury_spell_id`, from the first log that has it.
+- **Findings for Codex.** Claude Code's [review of `b2d2fb2..3b7cd22`](review-b2d2fb2-3b7cd22.md#open-codexs-files)
+  lists 12 open findings in Codex's files, with evidence and suggested fixes: the approximate tooltip score's price
+  of lost Intellect (medium), the level-47 replay's mana record (medium), six more in the rotation scripts and
+  guide, three in `ItemScores.lua` and the design doc, and failed aura reads in `Snap.auras`, which left snapshot
+  #12's aura list empty. The exporter now stops on such a snapshot.
 
 ## In progress: Claude Code
 
 Branch `claude/head-review` in the worktree `C:/CharacterExport-claude`, started from `3b7cd22` on 9 December.
 Codex: please leave the files named here to this branch until the entry is removed.
 
-- **Review of `b2d2fb2..3b7cd22`.** Read-only review of the addon 0.4.0, export, parser, model, gear-score and
-  rotation changes, and a re-check at `3b7cd22` of the 13 findings from the review of `a917947`. Fixes for findings
-  that still reproduce go in small commits on this branch. Files: `scripts/fpl_export.py`, `model/model_modes.py`,
+- **Review of `b2d2fb2..3b7cd22`.** Review of the addon 0.4.0, export, parser, model, gear-score and rotation
+  changes, and a re-check at `3b7cd22` of the 13 findings from the review of `a917947`. The
+  [review record](review-b2d2fb2-3b7cd22.md) lists the findings, the commits on this branch that address them, and
+  the open ones in Codex's files. Next: an independent check of `a1b4ac8..claude/head-review`, then a fast-forward of
+  `master` and removal of this entry. Files: `scripts/fpl_export.py`, `model/model_modes.py`,
   `scripts/threat_join.py`, their tests, and the `threat_join` and `target_effects` blocks of `scripts/constants.yaml`.
   Documentation of these changes goes in `README.md`, `CHANGELOG.md` and `docs/addon-design.md`.
 
