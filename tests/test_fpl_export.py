@@ -122,6 +122,13 @@ def buff(name, kind, **eff):
 
 
 class BuffIndependent(unittest.TestCase):
+    def test_holy_sheet_uses_the_holy_school_and_loses_only_intellect_and_shared_crit_buffs(self):
+        st = {"GetSpellCritChance": {2: 11.75, 3: 99.0}, "GetCritChance": 8.5}
+        self.assertEqual(fe.char_recorded({"stats": st}, [])["HOLY_CRIT"]["value"], 11.75)
+        self.assertIsNone(fe.char_recorded({"stats": {"GetSpellCritChance": {3: 99}}}, [])["HOLY_CRIT"]["value"])
+        c, *_ = self.run_bi([buff("Group", "group", int=10, agi=20, crit_pct=1)], HOLY_CRIT=11.75)
+        self.assertAlmostEqual(c["HOLY_CRIT"]["value"], 10.75 - 10 / CONSTS["conversions"]["INT_PER_SPELL_CRIT"], places=3)
+
     def setUp(self):
         self.items = dict(unit_stat=dict(str=150, agi=64, sta=277, int=74, spi=115), equipped=[], sets=[])
 
@@ -278,6 +285,41 @@ class ItemRecord(unittest.TestCase):
 
 
 # ---------------------------------------------------------------------------
+class KroldokResolve(unittest.TestCase):
+    def test_only_self_resolve_healing_uses_each_nearby_melee_block_once(self):
+        me, npc = "Player-1", "Creature-1"
+        pull = {"t_start": 10, "t_end": 20, "_resolve_blocks": fe.collections.deque(),
+                "_resolve": fe.collections.Counter()}
+        def event(t, ev, src, sfx, spell=1324296):
+            return types.SimpleNamespace(t=t, ev=ev, src=src, dst=me, src_flags="0xA48", sfx=sfx, spell_id=spell)
+
+        for e in (event(11, "SWING_MISSED", npc, ["BLOCK"]),
+                  event(11.008, "SPELL_HEAL", me, ["44", "44", "4", "5"]),
+                  event(11.009, "SPELL_HEAL", me, ["44", "44", "0", "0"]),
+                  event(12, "SPELL_HEAL", npc, ["99", "99", "0", "0"]),
+                  event(12, "SPELL_HEAL", me, ["99", "99", "0", "0"], 123),
+                  event(21, "SPELL_HEAL", me, ["100", "100", "0", "0"])):
+            fe.record_resolve(pull, e, me, 1324296, 0.05)
+        self.assertEqual(pull["_resolve"], dict(heals=2, raw=88, overheal=4, absorbed=5, effective=79,
+                                                melee_heals=1, melee_effective=35))
+
+    def test_only_known_worn_set_pulls_calibrate_one_zone(self):
+        config = CONSTS["kroldok_resolve"]
+        eq = dict(set_id=config["set_id"])
+        snaps = [dict(id=1, complete=True, equipped=[eq] * 4)]
+        worn = [dict(set_id=config["set_id"], pieces=4)]
+        stats = dict(heals=40, melee_heals=35, melee_effective=1200)
+        pull = dict(_snapshot=1, zone="Zul'Farrak", incoming_melee={"none": {"block_partial": 40}}, _resolve=stats)
+        unknown = dict(pull, _snapshot=None)
+        self.assertEqual(fe.resolve_check([pull, unknown], snaps, worn, config)["healing_per_block"], 30)
+        calibrated = fe.resolve_check([pull], snaps, [], config)
+        self.assertFalse(calibrated["equipped"])
+        self.assertEqual(calibrated["healing_per_block"], 30)
+        other = dict(pull, zone="Another dungeon")
+        self.assertIsNone(fe.resolve_check([pull, other], snaps, worn, config)["healing_per_block"])
+        self.assertIsNone(fe.resolve_check([pull, dict(other, _snapshot=None)], snaps, worn, config)["healing_per_block"])
+
+
 class ApOffsets(unittest.TestCase):
     def test_swings_calibrate_a_log_without_snapshots(self):
         w = dict(min=25, max=47, speed=1.9)
@@ -454,6 +496,80 @@ class ItemLines(unittest.TestCase):
         self.assertTrue(fe.item_record(dict(shield, enchant_id=463), CONSTS, {}, 48)["mithril_spike"])
         self.assertFalse(fe.item_record(dict(shield, enchant_id=0), CONSTS, {}, 48)["mithril_spike"])
         self.assertNotIn("mithril_spike", fe.item_record(shield, CONSTS, {}, 48))
+
+
+class WeaponEnchantHistory(unittest.TestCase):
+    oil = "Lesser Wizard Oil"
+
+    def snapshot(self, stamp, item_id, ench=None, duplicate=False, remaining="(14 min)"):
+        lines = [dict(l="25 - 50 Damage")]
+        if ench:
+            lines.append(dict(l=ench, v_left=remaining))
+        gear = [dict(slot=16, item_id=item_id, tooltip=lines)]
+        if duplicate:
+            gear.append(dict(slot=17, item_id=item_id))
+        return dict(id=stamp, time=stamp, complete=True, equipped=gear)
+
+    def test_no_future_snapshot_and_native_removal_on_the_actual_main_hand(self):
+        snaps = [self.snapshot(12, 456, self.oil), self.snapshot(28, 789)]
+        events = [(5, "log start", None, None), (16, "ENCHANT_REMOVED", 789, self.oil),
+                  (20, "ENCHANT_REMOVED", 456, self.oil)]
+        timeline = fe.weapon_enchant_history(snaps, events, CONSTS)
+        pull = dict(t0=15, duration_s=7)
+        r = fe.weapon_enchant_for_pull(pull, [dict(id=1, start=11), dict(id=2, start=21)], timeline)
+        self.assertEqual(r["start"]["name"], self.oil)
+        self.assertEqual(r["start"]["snapshot"], 12)
+        self.assertEqual([(a["id"], a["observation"]["state"]) for a in r["addon_starts"]],
+                         [(1, "unknown"), (2, "none")])
+        self.assertEqual([(s["state"], s["source"]) for s in r["changes"]], [("none", "ENCHANT_REMOVED")])
+
+    def test_same_time_changes_and_two_copies_of_an_item_are_ambiguous(self):
+        snaps = [self.snapshot(10, 456, self.oil), self.snapshot(25, 789, duplicate=True)]
+        events = [(12, "ENCHANT_REMOVED", 456, self.oil), (12, "ENCHANT_APPLIED", 456, self.oil),
+                  (25, "ENCHANT_APPLIED", 789, self.oil), (26, "ENCHANT_APPLIED", 789, self.oil)]
+        timeline = fe.weapon_enchant_history(snaps, events, CONSTS)
+        r = fe.weapon_enchant_for_pull(dict(t0=12, duration_s=17),
+                                       [dict(id=1, start=13), dict(id=2, start=27)], timeline)
+        self.assertEqual(r["start"]["state"], "unknown")
+        self.assertEqual(r["addon_starts"][0]["observation"]["source"], "conflicting evidence")
+        self.assertEqual(r["addon_starts"][1]["observation"]["state"], "unknown")
+        self.assertEqual(r["addon_starts"][1]["observation"]["source"], "matching item in another slot")
+
+    def test_timed_tooltip_becomes_unknown_after_rounded_upper_bound(self):
+        snaps = [self.snapshot(10, 456, self.oil, remaining="(2 sec)")]
+        timeline = fe.weapon_enchant_history(snaps, [], CONSTS)
+        r = fe.weapon_enchant_for_pull(dict(t0=12.5, duration_s=2), [dict(id=1, start=14)], timeline)
+        self.assertEqual(r["start"]["state"], "active")
+        self.assertEqual(r["addon_starts"][0]["observation"]["state"], "unknown")
+        self.assertEqual([s["source"] for s in r["changes"]], ["tooltip time elapsed"])
+
+    def test_fresh_tooltip_or_native_event_supersedes_an_old_expiry(self):
+        older = self.snapshot(10, 456, self.oil, remaining="(2 sec)")
+        newer = self.snapshot(12, 456, self.oil, remaining="(4 sec)")
+        pull = dict(t0=14, duration_s=5)
+        starts = [dict(id=1, start=18)]
+        with_refresh = fe.weapon_enchant_history([older, newer], [], CONSTS)
+        r = fe.weapon_enchant_for_pull(pull, starts, with_refresh)
+        self.assertEqual((r["start"]["state"], r["start"]["snapshot"]), ("active", 12))
+        self.assertEqual(r["addon_starts"][0]["observation"]["source"], "tooltip time elapsed")
+        with_removal = fe.weapon_enchant_history([older, newer], [(16, "ENCHANT_REMOVED", 456, self.oil)], CONSTS)
+        r = fe.weapon_enchant_for_pull(pull, starts, with_removal)
+        self.assertEqual(r["addon_starts"][0]["observation"]["state"], "none")
+        self.assertEqual([s["source"] for s in r["changes"]], ["ENCHANT_REMOVED"])
+        with_apply = fe.weapon_enchant_history([older], [(12, "ENCHANT_APPLIED", 456, self.oil)], CONSTS)
+        r = fe.weapon_enchant_for_pull(pull, starts, with_apply)
+        self.assertEqual(r["start"]["source"], "ENCHANT_APPLIED")
+        self.assertEqual(r["changes"], [])
+
+    def test_native_application_and_logging_boundary(self):
+        snaps = [self.snapshot(10, 456)]
+        events = [(15, "ENCHANT_APPLIED", 456, self.oil), (20, "log start", None, None)]
+        timeline = fe.weapon_enchant_history(snaps, events, CONSTS)
+        r = fe.weapon_enchant_for_pull(dict(t0=14, duration_s=11),
+                                       [dict(id=1, start=19), dict(id=2, start=21)], timeline)
+        self.assertEqual(r["start"]["state"], "none")
+        self.assertEqual([a["observation"]["state"] for a in r["addon_starts"]], ["active", "unknown"])
+        self.assertEqual([s["source"] for s in r["changes"]], ["ENCHANT_APPLIED", "log start"])
 
 
 class FindLogs(unittest.TestCase):
@@ -681,14 +797,15 @@ class RighteousFury(unittest.TestCase):
                               "an additional 90%.  Lasts 30 min.")
         self.assertEqual(m.groups(), ("80", "90"))
 
-    def rows(self, ratio, n, base=200, armor=4000, level=45):
+    def rows(self, ratio, n, base=200, armor=4000, level=45, stamp=15, observed=None, segment_start=None):
         f = 1 - armor / (armor + 400 + 85 * level)
-        return [(base * f * ratio, base, armor, level)] * n
+        return [(base * f * ratio, base, armor, level, stamp, observed, segment_start)] * n
 
     def test_reduction_split_by_the_buff_at_the_pull_start(self):
         lp_up, lp_down = dict(_taken=self.rows(0.88, 30) + self.rows(0.5, 3, base=30)), dict(_taken=self.rows(1.0, 20))
-        pairs = [(dict(id=1, buffs=[25780, 2791]), lp_up), (dict(id=2, buffs=[25780]), lp_up),     # one log pull, twice
-                 (dict(id=3, buffs=[2791]), lp_down), (dict(id=4, buffs=[25780]), None)]
+        pairs = [(dict(id=1, start=10, buffs=[25780, 2791]), lp_up),
+                 (dict(id=2, start=10, buffs=[25780]), lp_up),           # one log pull, twice
+                 (dict(id=3, start=10, buffs=[2791]), lp_down), (dict(id=4, buffs=[25780]), None)]
         r = fe.rf_mitigation(pairs, CONSTS, {25780: dict(name="Righteous Fury")}, 0.12)
         self.assertEqual(r["with_rf"]["n"], 30)                      # counted once; swings under 40 before mitigation out
         self.assertAlmostEqual(r["with_rf"]["ratio"], 0.88, places=4)
@@ -696,6 +813,50 @@ class RighteousFury(unittest.TestCase):
         self.assertAlmostEqual(r["without_rf"]["ratio"], 1.0, places=4)
         self.assertEqual((r["pulls"], r["pulls_without_rf"]), (3, [3]))
         self.assertIn("tooltip says 12%", r["note"])
+
+    def test_aura_changes_before_and_within_native_pull_override_earlier_addon_read(self):
+        lp = dict(t0=12, _taken=self.rows(1.00, 2, stamp=12, observed=(11, False)) +
+                                 self.rows(0.88, 4, stamp=15, observed=(14, True)))
+        r = fe.rf_mitigation([(dict(id=1, start=10, buffs=[25780]), lp)], CONSTS, {}, 0.12)
+        self.assertEqual(r["with_rf"]["n"], 4)
+        self.assertEqual(r["without_rf"]["n"], 2)
+        self.assertEqual(r["native_state_swings"], 6)
+
+    def test_cached_age_and_future_read_are_applied_at_observation_time(self):
+        lp = dict(_taken=self.rows(1.00, 2, stamp=8, observed=(6, False)) +
+                         self.rows(1.00, 2, stamp=8) +
+                         self.rows(0.88, 4, stamp=10) +
+                         self.rows(1.00, 2, stamp=12, observed=(11, False)))
+        pull = dict(id=1, start=13, buffs=[25780], buffs_source="cache", buffs_age_s=4)
+        r = fe.rf_mitigation([(pull, lp)], CONSTS, {}, 0.12)
+        self.assertEqual(r["with_rf"]["n"], 4)
+        self.assertEqual(r["without_rf"]["n"], 4)
+        self.assertEqual(r["unresolved_state_swings"], 2)
+
+    def test_new_log_segment_invalidates_earlier_addon_read(self):
+        lp = dict(_taken=self.rows(0.88, 2, stamp=15, segment_start=12) +
+                         self.rows(1.00, 2, stamp=17, observed=(16, False), segment_start=12))
+        r = fe.rf_mitigation([(dict(id=1, start=10, buffs=[25780]), lp)], CONSTS, {}, 0.12)
+        self.assertNotIn("with_rf", r)
+        self.assertEqual(r["without_rf"]["n"], 2)
+        self.assertEqual(r["unresolved_state_swings"], 2)
+
+    def test_later_aura_in_an_out_of_order_record_cannot_label_an_earlier_swing(self):
+        lp = dict(_taken=self.rows(1.0, 2, stamp=10, observed=(11, True)))
+        r = fe.rf_mitigation([(dict(id=1, start=9, buffs=[]), lp)], CONSTS, {}, 0.12)
+        self.assertEqual(r["without_rf"]["n"], 2)
+        self.assertEqual(r["native_state_swings"], 0)
+
+    def test_native_aura_can_resolve_missing_or_conflicting_addon_state(self):
+        unknown = dict(_taken=self.rows(0.88, 2, observed=(12, True)))
+        mixed = dict(log="a", index=2, _taken=self.rows(0.88, 2, observed=(9, True)) +
+                                             self.rows(1.00, 2, observed=(13, False)))
+        pairs = [(dict(id=1, start=10, buffs_source="unknown"), unknown),
+                 (dict(id=2, start=10, buffs=[25780]), mixed), (dict(id=3, start=10, buffs=[]), mixed)]
+        r = fe.rf_mitigation(pairs, CONSTS, {}, 0.12)
+        self.assertEqual(r["with_rf"]["n"], 2)
+        self.assertEqual(r["without_rf"]["n"], 2)
+        self.assertEqual(r["unresolved_state_swings"], 2)
 
     def test_unknown_buffs_excluded_from_armor_comparison(self):
         lp = dict(_taken=self.rows(1.0, 20))
@@ -708,7 +869,7 @@ class RighteousFury(unittest.TestCase):
 
     def test_overlapping_addon_pulls_with_conflicting_rf_cannot_label_the_log_window(self):
         lp = dict(log="example.txt", index=1, _taken=self.rows(0.9, 20))
-        pairs = [(dict(id=1, buffs=[25780]), lp), (dict(id=2, buffs=[]), lp)]
+        pairs = [(dict(id=1, start=10, buffs=[25780]), lp), (dict(id=2, start=10, buffs=[]), lp)]
         for order in (pairs, reversed(pairs)):
             report = fe.rf_mitigation(order, CONSTS, {}, 0.12)
             self.assertEqual(report["mixed_log_pulls"], [dict(log="example.txt", index=1)])
@@ -768,7 +929,8 @@ class StartMana(unittest.TestCase):
 
     def test_optional_start_spell_power_preserves_reading_source_and_age(self):
         log = dict(me_at_start=dict(sp=89), mana=dict(start_age_s=8.2))
-        self.assertIsNone(fe.pull_spell_power([dict(id=1)], log))
+        self.assertEqual(fe.pull_spell_power([dict(id=1)], log), dict(addon=[], log_sp=89, log_age_s=8.2))
+        self.assertIsNone(fe.pull_spell_power([dict(id=1)], {}))
         report = fe.pull_spell_power([dict(id=1), dict(id=2, holy_sp=0, holy_sp_source="live"),
                                       dict(id=3, holy_sp=67, holy_sp_source="cache", holy_sp_age_s=0.3)], log)
         self.assertEqual(report, dict(addon=[dict(addon_id=2, holy_sp=0, source="live", age_s=None),
@@ -849,6 +1011,13 @@ class Ranks(unittest.TestCase):
 
 
 class LogValues(unittest.TestCase):
+    def test_extra_target_consecration_samples_are_distinct_from_full_ticks(self):
+        p = self.pull(_hits={"Consecration": [(67, 19, 20, None), (67, 5, 6, None), (67, 4, 5, None)]})
+        ab = dict(hits=3, crits=0, misses={}, crit_pct=0, miss_pct=0)
+        lv = self.run_lv([p], dict(combat_s=10, abilities={"Consecration": ab}, casts={}), cons_split=12)
+        self.assertEqual((lv["Consecration|hits"], lv["Consecration|other_n"], lv["Consecration|other_mean"]),
+                         (1, 2, 5.5))
+
     """log_values on hand-made pulls, with the parser's summary replaced by a made-up one."""
 
     def pull(self, **kw):
@@ -992,7 +1161,10 @@ class RealZulFarrak(unittest.TestCase):
 
     def test_selection(self):
         self.assertEqual(self.d["snapshot"]["id"], 9)
-        self.assertEqual(len(self.d["per_pull"]), 18)
+        self.assertEqual(len(self.d["per_pull"]), 19)
+        last = next(p for p in self.d["per_pull"] if p["addon_ids"] == [19])
+        self.assertIsNone(last["log"])
+        self.assertIn("not in the logs", last["skip"])
 
     def test_buff_independent_takes_off_group_and_world_buffs(self):
         removed = {b["name"] for b in self.d["buffs"]["removed"]}

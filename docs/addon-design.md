@@ -1,4 +1,4 @@
-# ForeverProtLogger 0.3.1 design
+# ForeverProtLogger 0.3.2 design
 
 This is the spec the addon is written to and the test harness is written against.
 The README's SavedVariables section is generated from it once the addon is built.
@@ -397,6 +397,7 @@ advanced        logging only: the advancedCombatLogging CVar ("1" = on)
 buffs           array of spell IDs of helpful auras on me at the start
 buffs_mine      the ones of those with sourceUnit == "player"
 buffs_source    "live" | "cache" | "unknown" (0.3.1, when neither list was readable)
+buffs_age_s     (0.3.2) seconds since the last successful out-of-combat aura scan, for a cached list including an empty one
 holy_sp, holy_sp_source  (0.3.1) Holy spell power in points, from GetSpellBonusDamage(2) at combat entry
                 or the last readable out-of-combat buff scan. Omitted when neither is available.
 holy_sp_age_s   age in seconds for a cached reading only. In-combat readability still needs live verification.

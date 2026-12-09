@@ -190,6 +190,11 @@ class ThreatJoinTest(unittest.TestCase):
             tj.rf_state(pull, rows, [], 0.0, auras, {}, self.consts)
             self.assertEqual({row["rf_state"] for row in rows}, {"unknown"})
 
+        empty = dict(self.pull, buffs=[], buffs_source="cache", buffs_age_s=0.0)
+        rows, _ = tj.intervals(empty, tj.parse_threat(THREAT), [], 0.0, self.single)
+        tj.rf_state(empty, rows, [], 0.0, auras, {}, self.consts)
+        self.assertEqual({row["rf_state"] for row in rows}, {"down"})
+
     def test_run_prints_and_writes_csv(self):
         out = io.StringIO()
         csv_path = os.path.join(self.tmp.name, "rows.csv")

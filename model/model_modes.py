@@ -196,7 +196,7 @@ def set_pieces_of(line):
     return int(m.group(1)) if m else line.get("pieces")
 
 
-def set_completion(r, old, worn_sets, equipped=()):
+def set_completion(r, old, worn_sets, equipped=(), resolve=None):
     """The bag item's inactive set bonuses that wearing it would turn on, when it adds a piece to a set you wear:
     dict(name, stats, texts, unscored), or None."""
     sid = r.get("set_id")
@@ -206,20 +206,50 @@ def set_completion(r, old, worn_sets, equipped=()):
     next_piece = (s.get("pieces") or 0) + 1
     stats, texts, uns = collections.Counter(), [], []
     # A bank tooltip can predate the snapshot. The worn pieces have current set lines.
-    lines = {ln["text"]: ln for ln in r.get("set_lines") or []}
-    for worn in equipped:
-        if worn.get("set_id") == sid:
-            lines.update((ln["text"], ln) for ln in worn.get("set_lines") or [])
+    lines = {}
+    records = [r] + [worn for worn in equipped if worn.get("set_id") == sid]
+    for record in records:
+        for ln in record.get("set_lines") or []:
+            text = re.sub(r"^\(\d+\) ", "", ln["text"])
+            if text not in lines or set_pieces_of(ln) is not None:
+                lines[text] = ln
     for ln in lines.values():
         n = set_pieces_of(ln)
         if n != next_piece:
             continue
         texts.append(ln["text"])
-        for k, v in (ln.get("stats") or {}).items():
-            stats[k] += v
-        if not ln.get("stats"):
+        values = ln.get("stats") or {}
+        if ln.get("effect") == "Krol'dok Resolve healing" and resolve:
+            values = {"Krol'dok Resolve healing": resolve}
+        stats.update(values)
+        if not values:
             uns.append(ln["text"])
     return dict(name=s.get("name") or r.get("set_name"), stats=dict(stats), texts=texts, unscored=uns) if texts else None
+
+
+def set_loss(old, new, worn_sets, resolve):
+    """A dropped piece disables threshold-matched bonuses. Older tooltips may leave the threshold unknown."""
+    sid = old.get("set_id") if old else None
+    s = worn_sets.get(sid) if sid and sid != new.get("set_id") else None
+    if not s or not s.get("active"):
+        return None, None
+    if not s.get("active_lines"):
+        return None, s
+    lost = dict(name=s["name"], stats=collections.Counter(), texts=[], unscored=[])
+    unknown = dict(name=s["name"], pieces=s["pieces"], stats=collections.Counter(), active=[], unscored=[])
+    for line in s["active_lines"]:
+        threshold = set_pieces_of(line)
+        if threshold is not None and threshold < s["pieces"]:
+            continue
+        stats = line.get("stats") or {}
+        if line.get("effect") == "Krol'dok Resolve healing" and resolve:
+            stats = {"Krol'dok Resolve healing": resolve}
+        target = lost if threshold is not None else unknown
+        target["texts" if threshold is not None else "active"].append(line["text"])
+        target["stats"].update(stats)
+        if not stats:
+            target["unscored"].append(line["text"])
+    return lost if lost["texts"] else None, unknown if unknown["active"] else None
 
 
 def ench_text(e):
@@ -262,6 +292,7 @@ def gear(m, data, d, pulls, out):
           f"target, {how}):", file=out)
     print("   ", {k: round(float(v), 2) for k, v in W.items()}, file=out)
     sets = {s["set_id"]: s for s in items.get("sets") or []}
+    resolve = ((data.get("checks") or {}).get("kroldok_resolve") or {}).get("healing_per_block")
     cands = [(r, "bags") for r in items.get("bags") or []] + [(r, "bank") for r in items.get("bank") or []]
     unusable, no_slot, incomplete_weapons, unknown_shields, opts = [], [], [], [], []
     for i, (r, where) in enumerate(cands):
@@ -286,9 +317,12 @@ def gear(m, data, d, pulls, out):
                     continue
                 if old_spike != new_spike:
                     net["Shield spike damage"] = spike_damage if new_spike else -d["ASSUMPTIONS"]["SPIKE_DMG"]
-            g = set_completion(r, old, sets, equipped.values())
-            opts.append(dict(i=i, item=r, where=where, slot=slot, old=old, net=net, set_gain=g,
-                             total=plus(net, g["stats"]) if g and g["stats"] else net))
+            g = set_completion(r, old, sets, equipped.values(), resolve=resolve)
+            loss, possible = set_loss(old, r, sets, d["ASSUMPTIONS"].get("KROLDOK_HEAL_PER_BLOCK"))
+            if loss:
+                net = plus(net, loss["stats"], sign=[1, -1])
+            opts.append(dict(i=i, item=r, where=where, slot=slot, old=old, net=net, set_gain=g, set_loss=loss,
+                             set_break=possible, total=plus(net, g["stats"]) if g and g["stats"] else net))
     # Pass 1: every option's whole change, a set bonus it turns on included; a weapon also with its damage and speed.
     swaps, chars = {"hit-1": {"Hit (1%)": -1.0}}, {}
     for j, o in enumerate(opts):
@@ -316,15 +350,11 @@ def gear(m, data, d, pulls, out):
     swaps2, chars2 = {}, {}
     for o in rows:
         r, old, tot, k = o["item"], o["old"], o["total"], o["key"]
-        o.update(nohit=None, worst=None, noset=None, set_break=None)
+        o.update(nohit=None, worst=None, noset=None)
         if zero_misses and tot.get("Hit (1%)", 0.0) < 0:
             swaps2[k + ":nohit"] = {s: v for s, v in tot.items() if s != "Hit (1%)"}
-        if old and old.get("set_id") and old["set_id"] != r.get("set_id"):
-            s = sets.get(old["set_id"])
-            if s and s.get("active"):
-                o["set_break"] = s
-                if s.get("stats"):
-                    swaps2[k + ":worst"] = plus(tot, s["stats"], sign=[1, -1])
+        if o["set_break"] and o["set_break"]["stats"]:
+            swaps2[k + ":worst"] = plus(tot, o["set_break"]["stats"], sign=[1, -1])
         if o["set_gain"] and o["set_gain"]["stats"]:
             swaps2[k + ":noset"] = o["net"]
         if k in chars:
@@ -362,6 +392,10 @@ def gear(m, data, d, pulls, out):
         if r.get("enchant"):
             notes.append(f"counted: its own {ench_text(r['enchant'])} enchant (about {item_score(W, r['enchant']):.1f})")
         effect_notes = []
+        if o["set_loss"]:
+            loss = o["set_loss"]
+            score = " (scored)" if loss["stats"] else " (outside the score)"
+            effect_notes.append(f"loses a bonus of {loss['name']}: " + "; ".join(loss["texts"]) + score)
         if "Shield spike damage" in tot:
             effect_notes.append("gains Mithril Spike" if mithril_spike(r) else "loses Mithril Spike")
             if not d["ASSUMPTIONS"]["SPIKE_PER_BLOCK"] or not spike_damage:
@@ -380,7 +414,8 @@ def gear(m, data, d, pulls, out):
             extras.append(f"worst case {o['worst']:+.1f}")
         if g:
             score = f", {o['noset']:+.1f} without it" if o["noset"] is not None else ""
-            extras.append(f"turns on a bonus of {g['name']}{score}")
+            uns = f", outside the score: {'; '.join(g['unscored'])}" if g["unscored"] else ""
+            extras.append(f"turns on a bonus of {g['name']}{score}{uns}")
         o["extras"] = extras
     up = [x for x in rows if x["delta"] >= EVEN]
     print(f"\nUpgrades ({len(up)} of {len(rows)} usable items in your {'bags and bank' if items.get('bank') else 'bags'}):",
@@ -447,6 +482,10 @@ def main(argv, m, out=None):
     print(f"inputs: {args.inputs} (snapshot #{snap.get('id')}, {snap.get('date') or 'no date'}, level "
           f"{snap.get('level')}, {len(pull_list(data))} pulls" + (f", {len(skipped)} left out" if skipped else "")
           + f"); CHAR {char}" + (" (--gear always uses it)" if args.gear and args.char != char else ""), file=out)
+    pull_levels = (data.get("selection") or {}).get("pull_levels") or []
+    if snap.get("level") is not None and any(level != snap["level"] for level in pull_levels):
+        levels = ", ".join(str(level) for level in pull_levels)
+        print(f"Projection for the level-{snap['level']} sheet using combat recorded at level {levels}.", file=out)
     note = ((data.get("checks") or {}).get("char_vs_pulls") or {}).get("text")
     if note and char == "recorded":
         print("CHAR recorded: " + note, file=out)
@@ -456,8 +495,11 @@ def main(argv, m, out=None):
         print("in the inputs, not used by the model: " + ", ".join(extra), file=out)
     if skipped and pulls is not None:
         print(f"pulls left out ({len(skipped)}): " + "; ".join(skipped), file=out)
-    if args.gear:
-        gear(m, data, d, pulls, out)
-        return 0
-    print_weights(m, d, pulls, out)
+    try:
+        if args.gear:
+            gear(m, data, d, pulls, out)
+        else:
+            print_weights(m, d, pulls, out)
+    except m.SurvivalRateError as e:
+        raise SystemExit(str(e)) from e
     return 0

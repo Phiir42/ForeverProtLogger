@@ -59,7 +59,26 @@ class DefaultRunUnchanged(unittest.TestCase):
         self.assertGreater(r["ln_ttd"], 0)
 
 
-class RighteousFuryInputs(unittest.TestCase):
+class ModelInputs(unittest.TestCase):
+    def test_holy_school_crit_is_independent_of_melee_sheet_crit(self):
+        base = m.model(HOLY_CRIT=11.7)
+        melee = m.model(HOLY_CRIT=11.7, CRIT=m.CHAR["CRIT"] + 2)
+        holy = m.model(HOLY_CRIT=13.7)
+        self.assertGreater(melee["dmg"]["white"], base["dmg"]["white"])
+        self.assertEqual(melee["dmg"]["seal"], base["dmg"]["seal"])
+        self.assertGreater(holy["dmg"]["seal"], base["dmg"]["seal"])
+        self.assertEqual(holy["dmg"]["white"], base["dmg"]["white"])
+
+    def test_extra_tick_damage_only_changes_consecration_beyond_four_targets(self):
+        for n in (4, 5):
+            kw = dict(N_MOBS=n, MANA_LIMITED=False)
+            baseline = m.model(**kw)["dmg"]["consecration"]
+            measured = m.model(**kw, CONS_EXTRA_TARGET_TICK=5.5)["dmg"]["consecration"]
+            if n == 4:
+                self.assertEqual(measured, baseline)
+            else:
+                self.assertLess(measured, baseline)
+
     def test_bonuses_are_inputs(self):
         r, low = m.model(), m.model(RF_ALL=0.33)
         self.assertLess(low["threat"], r["threat"])
@@ -256,6 +275,52 @@ class Gear(unittest.TestCase):
         self.assertIn("may break Test Set", text)
         self.assertIn("your +3 Stamina enchant", text)
 
+    def test_only_known_crossed_set_threshold_and_resolve_healing_are_lost(self):
+        self.d["ASSUMPTIONS"]["KROLDOK_HEAL_PER_BLOCK"] = 30
+        item = self.item("Set Pauldrons", "INVTYPE_SHOULDER", 3)
+        item["set_id"] = 2135
+        armor = dict(text="Set: +100 Armor.", pieces=2, stats={"Armor": 100})
+        resolve = dict(text="Set: Chance on block to heal.", pieces=4, effect="Krol'dok Resolve healing")
+        stamina = dict(text="Set: Taking damage can grant Stamina.", pieces=5)
+        worn = dict(set_id=2135, name="Set", pieces=4, active=[l["text"] for l in (armor, resolve)],
+                    active_lines=[armor, resolve])
+        self.data["items"].update(equipped=[item], bags=[self.item("Replacement", "INVTYPE_SHOULDER")], sets=[worn])
+        (row,), text = self.gear()
+        self.assertAlmostEqual(row["delta"], self.value(**{"Krol'dok Resolve healing": -30}))
+        self.assertLess(row["delta"], 0)
+        self.assertIsNone(row["worst"])
+        self.assertIn("Chance on block to heal. (scored)", text)
+        self.assertNotIn("+100 Armor", text)
+        worn.update(pieces=5, active=[l["text"] for l in (armor, resolve, stamina)], active_lines=[armor, resolve, stamina])
+        (row,), text = self.gear()
+        self.assertAlmostEqual(row["delta"], 0)
+        self.assertIn("Taking damage can grant Stamina. (outside the score)", text)
+        self.assertNotIn("Chance on block to heal", text)
+
+    def test_resolve_gain_uses_confirmed_calibration_without_a_baseline_heal(self):
+        worn_item = self.item("Set helm", "INVTYPE_HEAD", 1)
+        worn_item.update(set_id=2135, set_lines=[dict(text="(4) Set: Chance on block to heal.", pieces=4,
+                                                      effect="Krol'dok Resolve healing")])
+        boots = self.item("Set boots", "INVTYPE_FEET")
+        boots.update(set_id=2135, set_lines=[dict(text="Set: Chance on block to heal.", pieces=4,
+                                                  effect="Krol'dok Resolve healing")])
+        self.data["items"]["slots"]["INVTYPE_FEET"] = [8]
+        self.data["items"].update(equipped=[worn_item], bank=[boots],
+                                  sets=[dict(set_id=2135, name="Test set", pieces=3)])
+        self.data["checks"] = {"kroldok_resolve": {"equipped": False, "healing_per_block": 30}}
+        (row,), text = self.gear()
+        self.assertAlmostEqual(row["delta"], self.value(**{"Krol'dok Resolve healing": 30}))
+        self.assertAlmostEqual(row["noset"], 0)
+        self.assertIn("(4) Set: Chance on block to heal.", text)
+        self.data.pop("checks")
+        (row,), text = self.gear()
+        self.assertAlmostEqual(row["delta"], 0)
+        self.assertIn("outside the score", text)
+
+    def test_fully_sustainable_model_reports_no_finite_time_to_death(self):
+        with self.assertRaisesRegex(m.SurvivalRateError, "Time to death.*cannot be calculated"):
+            m.model(KROLDOK_HEAL_PER_BLOCK=1000)
+
     def test_enchants_count_on_both_items(self):
         it = self.data["items"]
         old = self.item("Old Cloak", "INVTYPE_CLOAK", 15, Armor=40)
@@ -366,12 +431,13 @@ class Cli(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             p = os.path.join(tmp, "in.json")
             with open(p, "w", encoding="utf-8") as f:
-                json.dump(inputs_file(), f)
+                json.dump(inputs_file(selection={"pull_levels": [45]}), f)
             buf = io.StringIO()
             self.assertEqual(mm.main(["--inputs", p, "--per-pull"], m, out=buf), 0)
             text = buf.getvalue()
             self.assertIn("(averaged over 2 pulls)", text)
             self.assertIn("5-mob pull", text)
+            self.assertIn("level-46 sheet using combat recorded at level 45", text)
 
     def test_script_hands_arguments_to_the_modes(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -421,7 +487,8 @@ class RealInputs(unittest.TestCase):
         buf = io.StringIO()
         mm.main(["--inputs", self.path, "--char", "buff-independent", "--per-pull"], m, out=buf)
         self.assertIn("averaged over 17 pulls", buf.getvalue())
-        self.assertIn("pulls left out (1): #18: the log has only 0.023 s of it", buf.getvalue())
+        self.assertIn("pulls left out (2): #18: the log has only 0.023 s of it", buf.getvalue())
+        self.assertIn("#19: not in the logs", buf.getvalue())
 
 
 if __name__ == "__main__":

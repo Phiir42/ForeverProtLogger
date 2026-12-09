@@ -34,7 +34,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from harness import DEFAULT_STEP, FIXTURES_DIR, Game, parse_sv_with_slpp, slpp_view  # noqa: E402
 
 SV_V1 = os.path.join(FIXTURES_DIR, "sv_v1_real.lua")
-VERSION = "0.3.1"
+VERSION = "0.3.2"
 # Design: "SavedVariables schema 2" > settings (all eight, with these defaults).
 DEFAULT_SETTINGS = {"autolog": True, "keep_pulls": 300, "keep_full_snapshots": 20, "keep_snapshots": 200,
                     "keep_texts": 3000, "threat": True, "threat_max_samples": 600, "keep_threat_pulls": 100}
@@ -150,7 +150,7 @@ CONSUMABLE_KEYS = ({"item_id", "count"}, {"name", "subclass_id", "subclass", "us
 PULL_KEYS = ({"id", "schema_version", "addon_version", "start", "stop", "duration", "clock", "date", "in_instance",
               "level", "logging", "buffs", "buffs_mine", "buffs_source", "died", "diag"},
              {"clock_err", "zone", "subzone", "instance", "advanced", "target", "threat",
-              "holy_sp", "holy_sp_source", "holy_sp_age_s"})
+              "holy_sp", "holy_sp_source", "holy_sp_age_s", "buffs_age_s"})
 # (The Pull list leaves out the header's max_players; tolerated if the same builder is used.)
 PULL_INSTANCE_KEYS = (set(), {"name", "type", "difficulty_id", "difficulty_name", "map_id", "max_players"})
 TARGET_KEYS = (set(), {"name", "level"})
@@ -1326,6 +1326,25 @@ class S12PullsTest(AddonTest):
 # 13. Reset with a confirm dialog
 # --------------------------------------------------------------------------------------
 
+class BankCaptureTest(AddonTest):
+    def test_quick_close_and_unreadable_tabs_preserve_the_last_scan(self):
+        g = self.start()
+        g.openBank()
+        g.advance(2)
+        g.closeBank()
+        saved = g.db()["bank"]
+        self.assertTrue(saved["containers"])
+        g.openBank()
+        g.closeBank()
+        g.advance(2)
+        self.assertEqual(g.db()["bank"], saved)
+        g.fire("BANKFRAME_OPENED")  # no containers are readable yet, including at the retry
+        g.advance(5)
+        self.assertEqual(g.db()["bank"], saved)
+        g.fire("BANKFRAME_CLOSED")
+        self.assertClean(g)
+
+
 class S13ResetTest(AddonTest):
     def prepared(self):
         """Schema-1 file (so DB.probe exists), the login snapshot, two pulls, a bank scan."""
@@ -1834,12 +1853,14 @@ class S19PullDetailsTest(AddonTest):
         self.pull(g, 3.0)
         p = self.last_pull(g)
         self.assertEqual(p.get("buffs_source"), "cache")
+        self.assertGreater(p["buffs_age_s"], 0)
         self.assertEqual(sorted(seq(p.get("buffs"))), AURA_IDS)
         self.assertEqual(sorted(seq(p.get("buffs_mine"))), MY_AURA_IDS)
         g.mock.secretAurasInCombat = False
         self.pull(g, 3.0)
         p = self.last_pull(g)
         self.assertEqual(p.get("buffs_source"), "live")
+        self.assertNotIn("buffs_age_s", p)
         self.assertEqual(sorted(seq(p.get("buffs"))), AURA_IDS)
         self.assertEqual(sorted(seq(p.get("buffs_mine"))), MY_AURA_IDS)
         self.assertClean(g)

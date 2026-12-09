@@ -182,3 +182,17 @@ For each swing, divide the damage taken by the log's base damage after applying 
 At the same talent rank, these readings put the change from about 9% to about 12% mitigation between the 1 and 5 December runs. The 8 December result also agrees with 12%.
 
 Fresh Light's Fury shield amounts were paired with unique Seal of Fury hits within 50 ms, excluding crits and mitigated hits. The median shield amount divided by hit damage rose from 0.435 on 1 December (1,039 pairs) to 0.857 on 5 December (193 pairs). These are shield grants, not the amount subsequently absorbed. The damage spell IDs for Seal of Fury, Judgement of Fury, and Holy Shield changed between those runs. The archive does not isolate a same-rank damage reduction across that interval.
+
+## Zul'Farrak replay on 9 December
+
+Snapshot 2 at level 47 has 17 matched combat-log pulls. Use `scripts/fpl_export.py --snapshot 2 --instance "Zul'Farrak"` to reproduce the comparisons.
+
+| Measurement | Recorded result | Use in the model |
+|---|---|---|
+| Righteous Fury mitigation | Damage divided by armor-only damage averaged 0.8830 on 165 whole swings with the aura active and 1.0036 on 75 without it. The player lost the aura during pull 10 and regained it during pull 17. | Each included swing has the player's armor, the NPC's level, and a buff observation at or before the hit. |
+| Holy critical strike chance | The sheet read 11.7042%. Seal of Fury crit on 44 of 376 landed hits and Consecration on 157 of 1,301. | The export uses the character sheet for the spell crit baseline. Judgement retains its separately observed crit rate. |
+| Consecration beyond four targets | The 180 lower-damage noncritical ticks averaged 5.461 damage. The rank-three tooltip gave 6. | Use the measured secondary tick when at least 30 qualifying ticks are available. |
+| Krol'dok Resolve | 169 self-heals from spell 1324296 totaled 7,964 raw healing, 132 overheal and 7,832 effective healing. Of these, 139 heals totaling 6,490 effective health followed a melee block within 50 ms. | The 16 pulls with a confirmed four-piece snapshot recorded 210 melee blocks. The resulting 30.905 effective health per block is specific to this Zul'Farrak sample. The model applies it to survival while the four-piece bonus is equipped. |
+| Lesser Wizard Oil | The addon saw oil on the Sacrificial Sword in snapshots 1 and 2. The native log recorded its removal at 02:22:24.317. At the native pull starts, 14 had the oil, two had no tracked enchant, and the first had no preceding weapon snapshot. | Pulls retain the enchant observations and the native spell-power reading. The later snapshot does not establish the oil on the first pull. |
+
+The set tooltip specifies different healing in Strongholds and Cities. A different zone or different overheal can give a different effective amount per block. The level-48 five-piece snapshot was taken after this run. Its Stamina proc uptime still needs combat with five pieces equipped.

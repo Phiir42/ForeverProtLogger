@@ -4,7 +4,7 @@ A WoW: Forever addon (`/fpl`) and Python companion scripts. Together they feed t
 
 For work with Codex or Claude Code, see the [shared instructions](AGENTS.md) and [project handoff](workflow/HANDOFF.md).
 
-**Status (0.3.1):**
+**Status (0.3.2)**
 - **Phase 0 (API probe):** done (0.1.x). What the probe found is summarised below; the raw output is in `docs/probe/`.
 - **Phase 1 (character snapshots)** and **Phase 3 (commands and export):** built in 0.2.0 and run through Zul'Farrak on 2026-12-09 (login and talent snapshots, 19 pulls, the probe; see below). The export popup and the bank scan haven't been tried in game yet.
 - **Phase 2 (per-pull combat numbers):** these come from the game's own combat log file, through `scripts/parse_combatlog.py`, because Forever blocks the combat-log event for addons. The addon adds what the log can't give: real combat start and end, the buffs on you at the start, and checks of what is readable in combat. It also switches combat logging on in dungeons and raids.
@@ -27,7 +27,7 @@ inputs/              generated JSON (gitignored)
 
 1. Run `scripts\deploy.ps1`. It copies `ForeverProtLogger\` into `C:\Program Files (x86)\World of Warcraft\_forever_\Interface\AddOns\`. All paths are in `scripts/constants.yaml`.
 2. The `.toc` declares `## Interface: 16001`, the same number other Forever addons use (client 1.60.1). If the game lists it as out of date, tick **Load out of date AddOns**.
-3. `/reload` (or log in). Chat shows `FPL v0.3.1 loaded`, and about 8 seconds later `FPL snapshot #1 saved (login)`. After later updates, deploy again and `/reload`.
+3. `/reload` (or log in). Chat shows `FPL v0.3.2 loaded`, and about 8 seconds later `FPL snapshot #1 saved (login)`. After later updates, deploy again and `/reload`.
 
 Everything the addon records stays in memory until you `/reload`, log out or disconnect. Only then does the game write `WTF/Account/<account>/SavedVariables/ForeverProtLogger.lua`. The chat line after each snapshot says so.
 
@@ -277,6 +277,7 @@ On entering a dungeon or raid, the addon checks twice, 3 s apart, that the game 
 | `buffs_mine` | spell IDs | The ones of those you cast (`sourceUnit == "player"`) |
 | `buffs_source` | `live` / `cache` / `unknown` | The pull-start aura list, the last out-of-combat list, or neither. An unknown list cannot establish that a buff was absent. |
 | `holy_sp`, `holy_sp_source`, `holy_sp_age_s` | points, source, seconds | Holy spell power at combat entry. A cached reading includes its age. These fields are absent when no reading was available and in pulls before 0.3.1. |
+| `buffs_age_s` | seconds | Age of a cached starting buff list in 0.3.2 and later. An empty list with an age records a successful scan that found no buffs. |
 | `target` | `{name, level}` | Your target at the start, if any. Inside Forever's dungeons the name is usually `"<secret>"` (hidden in combat); the parser has the names from the log |
 | `died` | bool | You died during the pull |
 | `threat` | table | 0.3.0, while `settings.threat` is on. `reads` (calls made), `stored` (samples kept: changes only), `stop` (`cap`, `secret`, `error: …` or `off` if sampling ended before the pull did). `samples`: `"t tanking status scaled raw value target;…"`, where `t` is seconds since the start (3 decimals; the sample's epoch time is `start + t`), the next five are `UnitDetailedThreatSituation(player, target)`'s returns in its order (`tanking` 1 or 0, numbers to 2 decimals), and `target` is the target serial; `"t - target"` means no values (no target or no threat list). `targets`: `"serial t guid level;…"`, serial 0 being the target at the start; `guid` is `<secret>` if the game hid it, `-` with no target |
@@ -483,7 +484,8 @@ How the pulls and the log values are read:
 - **Hits** count on hostile mobs only, as the attempts do.
 - **Patches.** `constants.yaml` lists balance patches (`patches`). A patch that changed values the export measures from the logs lists them (`keys`), and bounds the default selection the way a gear change does: for the latest snapshot the pulls start after it, so pulls from before a patch aren't mixed in. A `--since`/`--until` selection that spans one is reported. The diff marks a key `P` when the model's own number comes from logs older than a patch that changed it (`model_logs_until`, now the 6 Dec Krol'dok log). A patch without keys is on record only.
 - **The December class tuning** is on record. Its paladin changes were announced for two waves, 4 and 7 Dec, without saying which came when: Righteous Fury's threat bonus, Seal of Fury, Judgement of Fury and Holy Shield damage, Seal of Fury's absorb, and Improved Righteous Fury. The logs put all the measurable ones in the first wave. On 5 Dec (the parsed pulls in `inputs/`), 6 Dec and 8–9 Dec alike, hits on you land at 0.884 of the armor formula with Righteous Fury up, the new 12%. Holy Shield and Seal of Fury deal the same per hit at the same spell power. On 6 and 8–9 Dec, Light's Fury shields are 0.93–1.0 of each Seal of Fury hit, the new 100%. Nothing measured changed across 7 Dec, so the model's numbers, calibrated on 5 and 6 Dec, are post-tuning. Righteous Fury's threat isn't in a combat log; its tooltip read +80% on 6 Dec and on 8–9 Dec.
-- **Righteous Fury.** `RF_ALL` and `RF_HOLY` come from its tooltip (80% and 90%). The export also measures Improved Righteous Fury, from the swings you took whole: with Righteous Fury up at the pull's start (the addon's buff list, which also sees a buff cast before the log began) they landed at 0.888 of the armor formula in Zul'Farrak (11.2% less; the tooltip says 12%), and without it at 0.989. Pulls that started without Righteous Fury are named: in Zul'Farrak, 7 of 17 (#11–#17, 02:16–02:25).
+- **Righteous Fury.** `RF_ALL` and `RF_HOLY` come from the tooltip. To measure mitigation, the exporter matches each whole NPC swing with the player's armor reading for that same hit. It uses the latest known buff observation at the hit, including casts and removals during combat. In Zul'Farrak the swings landed at 0.883 of armor-only damage with Righteous Fury active and 1.004 with it inactive. [Replay details](docs/parser-validation.md#zulfarrak-replay-on-9-december)
+- **Holy spell crit.** The model reads the Holy school chance from the selected sheet. For the level-47 Zul'Farrak sheet that was 11.7042%. The buff-independent estimate removes the Intellect and critical chance supplied by external buffs. Agility affects melee crit and shared crit bonuses affect both sheets. Older inputs retain the reference model's estimate.
 
 | Section | Holds |
 |---|---|
@@ -492,7 +494,7 @@ How the pulls and the log values are read:
 | `buffs` | The auras removed and kept, with their effects and where each value came from |
 | `buff_independent_overrides` | Assumptions that change without group buffs: no Mana Spring, no Windfury, Fire Shield or weapon oil procs, `KINGS` from your own stat multipliers only |
 | `FIGHT`, `TALENTS`, `ASSUMPTIONS` | The model's dictionaries. `KINGS` is the product of every stat multiplier you had (Blessing of Kings, the camp's Fish Bowl); the conversion factors the snapshots can't measure come from `constants.yaml` |
-| `per_pull` | Start mana, source, and length. A rejected match carries `skip`. When the addon recorded Holy spell power, `spell_power_at_start` gives each matched addon reading and the native log reading with their ages. |
+| `per_pull` | Start mana, source, and length. A rejected match carries `skip`. `spell_power_at_start` gives available addon and native readings with their ages. `weapon_enchant` gives the temporary main-hand enchant observed at each start and changes during the native pull. |
 | `checks` | Block value against the doc's formula, spell power against items and buffs, the snapshot's buffs against the pulls' (`char_vs_pulls`), Improved Righteous Fury from the swings you took and the pulls without Righteous Fury (`imp_rf`), the patches the pulls span or the model's numbers predate (`patches`), ability damage against the tooltips, the log's attack power offset, rating conversions |
 | `log_summary` | The parser's summary of the selected pulls |
 | `items` | What you wear, your bags and bank, set bonuses and slots, for the gear mode |
@@ -550,7 +552,7 @@ With no arguments the model prints exactly what it printed before these modes ex
 
 Gear mode reruns the model with all the changes from each swap. Rings and trinkets are compared with both occupied slots. A weapon comparison needs damage and speed for both weapons. Shield swaps account for gaining or losing a Mithril Spike using the model's calibrated damage and proc rate. Effects on either item that the model cannot price are listed.
 
-Set bonuses use the current number of equipped pieces, including for bank items scanned earlier. For a newly reached bonus the report includes the score without it. Removing a set piece can also show a worst case with its scored bonuses lost. Hit losses use the miss rates in the inputs. When the modeled hit-dependent attacks had zero misses, a second score shows how the swap would fare with spare hit. Items within 0.05 Stamina-equivalents of the equipped choice are listed as about the same.
+Set comparisons use the current number of equipped pieces and apply each known bonus at its threshold. A four-to-three Krol'dok swap loses Resolve healing and retains the armor and Defense bonuses. A five-to-four swap retains Resolve and flags the unmeasured stacking Stamina bonus. The Resolve estimate requires matching combat in one zone with at least 30 melee blocks while the set was equipped. The report gives a separate possible loss for bonuses whose thresholds are unknown. Hit losses use the miss rates in the inputs. When the modeled hit-dependent attacks had zero misses, a second score shows how the swap would fare with spare hit. Items within 0.05 Stamina-equivalents of the equipped choice are listed as about the same.
 
 ## Tests
 

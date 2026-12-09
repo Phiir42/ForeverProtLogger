@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.3.2 (2026-12-09)
+
+- The addon records how long before combat it last read a cached buff list. Closing the bank before the delayed scan, or reading zero bank containers, preserves the last inventory.
+- The exporter uses per-swing armor and aura observations to measure Improved Righteous Fury. It reconstructs main-hand oil changes from snapshot tooltips and native enchant events and retains native spell-power readings for older pulls.
+- Stat weights use the recorded Holy crit chance. Consecration uses measured damage on targets beyond the first four when enough ticks are available.
+- Gear scoring includes Krol'dok Resolve healing measured in the selected zone. Removing a set piece applies each known bonus at the actual piece threshold. The gear report labels projections that pair a newer character sheet with combat from a different level. [Zul'Farrak measurements](docs/parser-validation.md#zulfarrak-replay-on-9-december)
+
 ## 0.3.1 (2026-12-09)
 
 - `/fpl threat` shows Righteous Fury, numeric threat samples, and observed losses of aggro on the current target. Pulls record Holy spell power at combat entry when readable. A cached reading includes its age. Missing starting buffs are marked unknown.

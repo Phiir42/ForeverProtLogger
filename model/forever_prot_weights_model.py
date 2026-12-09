@@ -28,7 +28,7 @@ import numpy as np
 #      The model uses the in-dungeon HP and spell power, since the fight values come from that run.
 CHAR = dict(LEVEL=46, HP=5411, ARMOR=4504, DEF=249, AP=476, SP=89, DODGE=6.3, PARRY=6.7, BLOCK=5.9,
             STR=179, HIT=4.5, CRIT=11.5, EXP=0.0, W_MIN=89, W_MAX=112, SPEED=1.9,
-            INT=81, SPI=126,
+            INT=81, SPI=126, HOLY_CRIT=None,   # % on the Holy school sheet, when present in a character export
             MANA=2099,
             MP5=29.0)                     # camp Mana Well; LOG: 6.6 mana/s inside the five-second rule (29/5 = 5.8)
 # ---- Fight ----
@@ -66,11 +66,12 @@ ASSUMPTIONS = dict(
     JOF_BASE=86.5, C_JOF=0.36,          # LOG fit, n=155 (0.429 x 0.82 = 0.35: the 4 Dec cut hit coefficients)
     JUDGE_CD=11.0, JUDGE_CRIT=4.9,      # LOG: 0.91 casts per 10 s; 4.9% crits
     HSTRIKE_WPN=0.43, HSTRIKE_BASE=42.5, C_HSTRIKE=0.43, HSTRIKE_CD=14.3,   # coefficient: Crusader +54 per hit / 127 = 0.43 (log fit 0.36 +/- 0.21)
-    CONS_TICK=17.6, C_CONS=0.037, CONS_UPTIME=0.46,                        # LOG fit n=1,897; 0.57 casts per 10 s
+    CONS_TICK=17.6, C_CONS=0.037, CONS_UPTIME=0.46, CONS_EXTRA_TARGET_TICK=6.0,  # targets beyond the first four
     HSHIELD_DMG=89.634, C_HSHIELD=0.059, HS_THREAT=1.2,   # rank 2 tooltip 94 at 74 SP minus 0.059 x 74; LOG fit (rank 1): 90.6 + 0.059 x SP
     RET=True, RET_BASE=16.4, C_RET=0.056,                                    # LOG fit n=1,515
     OUT5_FRAC=0.102,       # LOG Krol'dok 6 Dec: 10.2% (Dec 5: 15.8%) of pull time was >= 5 s after spending mana. Regen measured 18.8 mana/s there,
                            # exactly 0 inside the rule (1,220 intervals) -> Spirit works in combat outside the five-second rule.
+    KROLDOK_HEAL_PER_BLOCK=0.0,          # effective set healing per melee block, measured for the selected zone
     SPIKE_DMG=18, SPIKE_PER_BLOCK=1.21,  # LOG: Mithril Shield Spike 18 per proc, 576 procs / 476 blocks
     CONST_DPS=15.9,                      # LOG: Touch of the Grave 9.4 + Windfury Totem 6.5 damage per s
     OWN_MISS=0.0, MOB_DODGE=1.7, MOB_PARRY=4.0,   # LOG 6 Dec: 0 misses in 527 swings at 4.5% hit; dodged 1.7%, parried 4.0% (Dec 5 at 3% hit: miss 1.6)
@@ -222,6 +223,10 @@ def simulate(m, d, p, c, b0, n_mobs, speed, tal):
     return out
 
 
+class SurvivalRateError(ValueError):
+    """The incoming and recovery rates do not define a finite time to death."""
+
+
 def model(c=CHAR, f=FIGHT, t=TALENTS, a=ASSUMPTIONS, swaps=None, only_stamina_weight=False, **override):
     """swaps: optional {key: {stat name: change}}, net stat changes (an item swap) evaluated in one step, so a
     loss below a cap (hit) counts; the result then also has 'swaps': {key: dict(value, ln_ttd, threat)}, value in
@@ -243,6 +248,7 @@ def model(c=CHAR, f=FIGHT, t=TALENTS, a=ASSUMPTIONS, swaps=None, only_stamina_we
                 BV=(a['SHIELD_BV'] + a['BV_FLAT']) * SS + c['STR'] / a['STR_PER_BV'] + a['BV_OFFSET'], SP=c['SP'], AP=c['AP'], HIT=c['HIT'], CRIT=c['CRIT'],
                 EXP=c['EXP'], INT=c['INT'], SPI=c['SPI'], MANA=c['MANA'], MP5=c['MP5'], SCRIT=0.0,
                 SPIKE_DMG=a['SPIKE_DMG'])
+    base['RESOLVE'] = a.get('KROLDOK_HEAL_PER_BLOCK', 0)
     T_P = a['T_PULL']
 
     def evaluate(st):
@@ -256,7 +262,11 @@ def model(c=CHAR, f=FIGHT, t=TALENTS, a=ASSUMPTIONS, swaps=None, only_stamina_we
         lc = 1 - max(0.0, a['CONS_MISS'] - dh) / 100
         lh, lr = 1 - a['HSH_MISS'] / 100, 1 - a['RET_MISS'] / 100
         cf = 1 + st['CRIT'] / 100                                   # melee crit (white swings), x2
-        spell_crit = (st['CRIT'] + st['INT'] / a['INT_PER_SPELL_CRIT'] + st['SCRIT']) / 100   # all Int, not just added Int
+        if c.get('HOLY_CRIT') is None:
+            spell_pct = st['CRIT'] + st['INT'] / a['INT_PER_SPELL_CRIT']  # historical reference model
+        else:
+            spell_pct = c['HOLY_CRIT'] + (st['INT'] - c['INT']) / a['INT_PER_SPELL_CRIT']
+        spell_crit = (spell_pct + st['SCRIT']) / 100
         cs = 1 + spell_crit                                          # seal, Holy Strike: x2 crits (LOG)
         cc = 1 + (a['CONS_CRIT_MULT'] - 1) * spell_crit              # Consecration: x1.5 crits (LOG)
         cj = 1 + (a['JUDGE_CRIT'] + (st['CRIT'] - c['CRIT'])) / 100  # Judgement: own low crit rate, gear crit adds
@@ -271,18 +281,23 @@ def model(c=CHAR, f=FIGHT, t=TALENTS, a=ASSUMPTIONS, swaps=None, only_stamina_we
         gross = phys_in + rf * mag
         seal = a['SOF_BASE'] + a['C_SOF'] * st['SP']
         absorb = min(a['ABSORB_EFF'] * MA * l * seal / s, gross)
-        net = gross - absorb
+        blocks = r * (sr['blk'] + sr['bcrit'])
+        heal = blocks * st['RESOLVE']
+        net = gross - absorb - heal
+        if net <= 0:
+            raise SurvivalRateError("Absorbs and healing cover the modeled incoming damage. Time to death and "
+                                    "survival weights cannot be calculated for this scenario.")
         ln_ttd = 100 * (math.log(st['HP']) - math.log(net))
         # damage per second by source
         w = W_AVG + (st['AP'] - c['AP']) / 14 * s
         e = sr['reck']
         swings = MA / s + e
-        blocks = r * (sr['blk'] + sr['bcrit'])
         # damage per cast of the mana-gated abilities
         per_j = lj * cj * (a['JOF_BASE'] + a['C_JOF'] * st['SP'])
         per_h = l * cs * (a['HSTRIKE_WPN'] * w + a['HSTRIKE_BASE'] + a['C_HSTRIKE'] * st['SP'])
         n_full = min(f['N_MOBS'], 4)
-        per_c = lc * cc * 8 * (n_full * (a['CONS_TICK'] + a['C_CONS'] * st['SP']) + max(0, f['N_MOBS'] - 4) * 6)
+        per_c = lc * cc * 8 * (n_full * (a['CONS_TICK'] + a['C_CONS'] * st['SP'])
+                               + (f['N_MOBS'] - n_full) * a.get('CONS_EXTRA_TARGET_TICK', 6.0))
         if a['MANA_LIMITED']:
             # Casts available in one pull, everything on cooldown
             max_j = T_P / a['JUDGE_CD_TRUE'] + T_P / a['SWIFT_CD']
@@ -340,7 +355,7 @@ def model(c=CHAR, f=FIGHT, t=TALENTS, a=ASSUMPTIONS, swaps=None, only_stamina_we
         'Agility': ({'ARMOR': a['ARMOR_PER_AGI'] * kings, 'DODGE': kings / a['AGI_PER_DODGE'], 'CRIT': kings / a['AGI_PER_CRIT']}, 10),
         'Hit (1%)': ({'HIT': 1}, 1),
         'Expertise (1%)': ({'EXP': 1}, 1),
-        'Crit (1%)': ({'CRIT': 1}, 1),
+        'Crit (1%)': ({'CRIT': 1, 'SCRIT': 1} if c.get('HOLY_CRIT') is not None else {'CRIT': 1}, 1),
         'Dodge (1%)': ({'DODGE': 1}, 1),
         'Parry (1%)': ({'PARRY': 1}, 1),
         'Block (1%)': ({'BLOCK': 1}, 1),
@@ -369,6 +384,9 @@ def model(c=CHAR, f=FIGHT, t=TALENTS, a=ASSUMPTIONS, swaps=None, only_stamina_we
         for name, amount in change.items():
             if name == 'Shield spike damage':
                 st['SPIKE_DMG'] += amount
+                continue
+            if name == "Krol'dok Resolve healing":
+                st['RESOLVE'] += amount
                 continue
             if name not in STATS:
                 raise ValueError(f"swap {key!r}: unknown stat {name!r}")

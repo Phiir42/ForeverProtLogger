@@ -64,7 +64,7 @@ Buff-independent: only what you provide yourself (Blessing of Kings, Righteous F
 - **Intellect** adds 15 max mana per point and 1% spell crit per 54 points (Icy Veins, Warcraft Tavern). Shield Specialization refunds 4% of max mana per block (tooltip), so Intellect also grows every refund.
 - **Intellect's value is all-or-nothing within a pull.** It's worth about 1.0 when you run short (0.98 in a 37 s pull started at 60%) and about 0 when you finish with mana to spare. That happened in 44% of your logged pulls; with in-combat Spirit regen added, the average is 0.46. Spell crit contributes only about 0.013 of it.
 - **Spirit** regenerates mana in combat too, but only outside the five-second rule: 5 s after you last spent mana. Your Dec 5 log shows exactly 0 regen within 5 s of spending (1,220 intervals) and 18.8 mana/s after, which fits Classic's Spi/5 + 15 per 2 s tick. You were outside the rule 15.8% of pull time, mostly when out of mana, so Spirit is worth about 0.025 per point. It also shortens drinking between pulls, which the model doesn't value.
-- **Spell crit** affects Seal of Fury, Holy Strike and Consecration. Crit from gear or Agility affects white swings, Judgement and spells.
+- **Spell crit** affects Seal of Fury, Holy Strike and Consecration. For an exported character, the model starts from the measured Holy school crit chance. Intellect changes that chance, Agility changes melee crit, and a shared crit bonus changes both. The historical reference tables above used the earlier estimated spell crit.
 
 **Mana stats depend on how much mana you start the pull with** (3-mob pull unless noted):
 

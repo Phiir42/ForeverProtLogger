@@ -1,5 +1,5 @@
 --[[
-    ForeverProtLogger v0.3.1
+    ForeverProtLogger v0.3.2
     ========================
     Records character snapshots (Phase 1) and pull windows for the Protection
     Paladin stat-weight model (model/forever_prot_weights_model.py), samples threat
@@ -42,7 +42,7 @@
 
 local ADDON_NAME = ...
 ADDON_NAME = ADDON_NAME or "ForeverProtLogger"
-local VERSION        = "0.3.1"
+local VERSION        = "0.3.2"
 local SCHEMA_VERSION = 2
 
 local DB                                  -- = ForeverProtLoggerDB, set at PLAYER_LOGIN
@@ -1927,19 +1927,24 @@ function Bank.containers()
 end
 
 function Bank.scan(announce)
-    if Snap.inCombat() then return end
+    if not Bank.open or Snap.inCombat() then return end
     Snap.cur = { missing = {}, api = {} }          -- collects notes from the item code
     Snap.retryWanted = false
     local res = Snap.scanContainers(Bank.containers())
     local notes = Snap.cur.missing
     Snap.cur = nil
-    DB.bank = { time = time(), date = date("%Y-%m-%d %H:%M:%S"), addon_version = VERSION,
-                schema_version = SCHEMA_VERSION, containers = res.scanned, gear = res.gear,
-                consumables = res.consumables, missing = notes,
-                layout_source = "assumed: Enum.BagIndex entries whose key contains 'Bank'" }
-    if announce then
-        U.say(string.format("bank scanned: %d gear item(s) in %d container(s). %s",
-            #res.gear, #res.scanned, U.diskNote()))
+    if #res.scanned > 0 then
+        DB.bank = { time = time(), date = date("%Y-%m-%d %H:%M:%S"), addon_version = VERSION,
+                    schema_version = SCHEMA_VERSION, containers = res.scanned, gear = res.gear,
+                    consumables = res.consumables, missing = notes,
+                    layout_source = "assumed: Enum.BagIndex entries whose key contains 'Bank'" }
+        if announce then
+            U.say(string.format("bank scanned: %d gear item(s) in %d container(s). %s",
+                #res.gear, #res.scanned, U.diskNote()))
+        end
+    else
+        Snap.retryWanted = not Bank.retried
+        if announce then U.say("No bank containers were readable. The bank scan will retry once.") end
     end
     if Snap.retryWanted and Bank.open and not Bank.retried then
         Bank.retried = true
@@ -1952,7 +1957,7 @@ end
 
 Ev.on("BANKFRAME_OPENED", function()
     Bank.open, Bank.retried = true, false
-    U.after(1, function() Bank.scan(true) end, "bank scan")
+    U.debounce("bank-open", 1, function() Bank.scan(true) end)
 end)
 Ev.on("BANKFRAME_CLOSED", function() Bank.open = false end)                 -- registers on Forever (2026-12-09)
 Ev.on("BAG_UPDATE_DELAYED", function()
@@ -2018,7 +2023,7 @@ function Pulls.cacheBuffs()
     if type(sp) == "number" then Pulls.cachedSP, Pulls.cachedSPTime = sp, GetTime() end
     local ids, mine, where = Pulls.readBuffs()
     if ids then
-        Pulls.cache, Pulls.cacheMine = ids, mine
+        Pulls.cache, Pulls.cacheMine, Pulls.cacheTime = ids, mine, GetTime()
         local ok, err = pcall(Pulls.learnBuffs, where)
         if not ok then U.error("buff info", err) end
     end
@@ -2055,6 +2060,7 @@ function Pulls.start()
         p.buffs, p.buffs_mine, p.buffs_source = ids, mine, "live"
     else
         p.buffs, p.buffs_mine, p.buffs_source = {}, {}, Pulls.cache and "cache" or "unknown"
+        if Pulls.cacheTime then p.buffs_age_s = U.round(GetTime() - Pulls.cacheTime, 3) end
         for i, id in ipairs(Pulls.cache or {}) do p.buffs[i] = id end
         for i, id in ipairs(Pulls.cacheMine or {}) do p.buffs_mine[i] = id end
     end
@@ -2219,7 +2225,8 @@ Ev.on("PLAYER_EQUIPMENT_CHANGED", function()
     U.debounce("buffcache", 0.5, Pulls.cacheBuffs)
 end)
 Ev.on("PLAYER_ENTERING_WORLD", function()
-    Pulls.cache, Pulls.cacheMine, Pulls.cachedSP, Pulls.cachedSPTime = nil, nil, nil, nil
+    Pulls.cache, Pulls.cacheMine, Pulls.cacheTime = nil, nil, nil
+    Pulls.cachedSP, Pulls.cachedSPTime = nil, nil
     U.after(1, Pulls.cacheBuffs, "buff cache")
 end)
 
@@ -2381,8 +2388,13 @@ end)
 function Threat.furyAtStart(p)
     if type(p.buffs) ~= "table" or p.buffs_source == "unknown" then return "unknown" end
     local source = p.buffs_source == "cache" and " (cached)" or ""
+    if p.buffs_source == "cache" and type(p.buffs_age_s) == "number" then
+        source = string.format(" (cached %.1f s before pull)", p.buffs_age_s)
+    end
     for _, id in ipairs(p.buffs) do if id == 25780 then return "on" .. source end end
-    if p.buffs_source == "live" or (p.buffs_source == "cache" and #p.buffs > 0) then return "off" .. source end
+    if p.buffs_source == "live" or (p.buffs_source == "cache" and (#p.buffs > 0 or p.buffs_age_s)) then
+        return "off" .. source
+    end
     return "unknown"
 end
 

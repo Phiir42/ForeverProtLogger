@@ -361,6 +361,19 @@ abilities:
     tooltip: {spell: "Retribution Aura", pattern: 'Causes (\d+) Holy damage'}
 shield_spike: "Mithril Shield Spike"
 seal_absorb: "Light's Fury"                 # Seal of Fury's absorb shield
+kroldok_resolve:
+  spell_id: 1324296
+  tooltip: "Set: Chance on block to heal for 14 to 22. Healing is doubled in Strongholds and Cities."
+  set_id: 2135
+  pieces: 4
+  match_s: 0.05              # observed block to heal delay is usually 8–25 ms
+  min_blocks: 30
+set_thresholds:
+  2135:                     # the client strips the count from active bonuses
+    "Set: +100 Armor.": 2
+    "Set: Increased Defense +5.": 3
+    "Set: Chance on block to heal for 14 to 22. Healing is doubled in Strongholds and Cities.": 4
+    "Set: Taking damage has a high chance to increase your Stamina by 1 for 30 sec, stacking up to 20 times.": 5
 # Balance patches that changed values the export measures from the combat logs (keys: the model's names for them).
 # A patch with keys bounds the default pull selection the way a level-up or gear change does; a --since/--until
 # selection that spans one is reported; and the diff marks those keys when the model's own numbers come from logs
