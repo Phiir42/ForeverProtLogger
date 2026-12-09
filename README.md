@@ -2,13 +2,17 @@
 
 A WoW: Forever addon (`/fpl`) and a Python companion script. Together they feed the Protection Paladin stat-weight model in `model/forever_prot_weights_model.py` from recorded game data instead of screenshots.
 
-**Status: Phase 0 (API probe).** The addon only checks which APIs exist on the Forever client. Character snapshots (Phase 1), per-pull combat summaries (Phase 2), export commands (Phase 3) and the companion script (Phase 4) come after the probe output confirms the API.
+**Status:**
+- **Phase 0 (API probe):** the addon checks which APIs exist on the Forever client. A final probe round (v0.1.3) is waiting to be run in game.
+- **Per-pull combat summaries** come from the game's own combat log file, through `scripts/parse_combatlog.py`, not from the addon: Forever blocks the combat-log event for addons. The parser works and reproduces the doc's log numbers (see `docs/parser-validation.md`).
+- **Still to build:** character snapshots (Phase 1), export commands (Phase 3) and `fpl_export.py` (Phase 4).
 
 ## Layout
 
 ```
 ForeverProtLogger/   the addon (ForeverProtLogger.lua, .toc)
-scripts/             fpl_export.py, parse_combatlog.py, constants.yaml, requirements.txt (Phase 4)
+scripts/             parse_combatlog.py, constants.yaml, deploy.ps1, requirements.txt; fpl_export.py later
+docs/                parser-validation.md: parser vs the stat-weight doc
 model/               stat-weight model and its docs (tracked, so changes show as diffs)
 reference/           MidnightGatherLogger, for style only; not shipped
 inputs/              generated JSON (gitignored)
@@ -18,7 +22,7 @@ inputs/              generated JSON (gitignored)
 
 1. Run `scripts\deploy.ps1`. It copies `ForeverProtLogger\` into `C:\Program Files (x86)\World of Warcraft\_forever_\Interface\AddOns\`. All paths are in `scripts/constants.yaml`.
 2. The `.toc` declares `## Interface: 16001`, the same number other Forever addons use (client 1.60.1). If the game lists it as out of date, tick **Load out of date AddOns**.
-3. `/reload` (or log in). Chat shows `FPL v0.1.0 loaded`. If it doesn't appear in the AddOns list, restart the client. After later updates, deploy again and `/reload`.
+3. `/reload` (or log in). Chat shows `FPL v0.1.3 loaded`. If it doesn't appear in the AddOns list, restart the client. After later updates, deploy again and `/reload`.
 
 ## Commands (Phase 0)
 
@@ -81,4 +85,59 @@ The client presents as Classic (`WOW_PROJECT_ID` 18, expansion level 0) but runs
 - `UnitDefense`, the legacy talent API (`GetNumTalentTabs`, `GetTalentInfo`) and the `LEARNED_SPELL_IN_TAB` event are missing.
 - Item links use a new colour code, `|cnIQ3:`, which `stripMarkup` now removes.
 
-**The native combat log is complete:** `WoWCombatLog-*.txt` is written with `ADVANCED_LOG_ENABLED`. Every event carries the actor's current and max health and mana, attack power, spell power, armor and level, for mobs as well as you.
+**The native combat log is complete:** `WoWCombatLog-*.txt` is written with `ADVANCED_LOG_ENABLED`. Damage, heal, energize and cast lines carry an advanced block for one unit: current and max health and mana, attack power, spell power, armor, the mana cost of a cast, and a last field that is the level for NPCs. For you that last field reads 39 at level 46, so it isn't your level (perhaps item level). Which unit the block describes depends on the event; see `scripts/constants.yaml`.
+
+## Combat log parser
+
+Setup, once:
+
+```powershell
+cd C:\CharacterExport
+python -m venv .venv
+.venv\Scripts\python -m pip install -r scriptsequirements.txt
+```
+
+Run:
+
+```powershell
+.venv\Scripts\python scripts\parse_combatlog.py "C:\Program Files (x86)\World of Warcraft\_forever_\Logs\WoWCombatLog-120626_202402.txt" --zone "Krol'dok Stronghold" --summary
+```
+
+| Flag | Meaning |
+|---|---|
+| `--since`, `--until` | Only pulls starting in this window, e.g. `2026-12-06T23:15` |
+| `--zone` | Only pulls in this zone (`--zones` lists them) |
+| `--min-mobs` | Only pulls with at least this many attackers |
+| `--gap` | Seconds without a hostile exchange that end a pull (default 5, in `constants.yaml`) |
+| `--gap-sensitivity` | Pull counts and lengths for several gaps |
+| `--summary` | Print the model's LOG inputs over the selected pulls |
+| `--out`, `--no-write` | Where to write the pull records (default `inputs/pulls_<log>.json`) |
+
+### Pull record (schema 1)
+
+One JSON object per pull, in `inputs/pulls_<log>.json` under `pulls`:
+
+| Field | Meaning |
+|---|---|
+| `start`, `t_start`, `t_end`, `duration_s` | Local start time; seconds from the start of the log; length. A pull is a run of hostile exchanges involving you with no gap longer than `gap_s`. |
+| `zone`, `encounter` | From `ZONE_CHANGE` and `ENCOUNTER_START` |
+| `mana` | `max`, `start` (your last logged mana before the pull, with `start_age_s`), `first_cast` (mana on your first cast, before its cost), `end`, `min`, `below_low_s` (seconds below 15%) |
+| `health` | `max`, `start`, `min`, `died` |
+| `me_at_start` | Your HP, AP, spell power, armor and mana from the log's advanced block |
+| `buffs_at_start` | Auras on you at the start. Auras applied before the log file started are missing. |
+| `attackers` | GUID → name, NPC ID, level, armor, swings and specials aimed at you |
+| `incoming_melee` | Outcome counts (miss, dodge, parry, block_full, block_partial, crit, crush, hit, absorb_full) split by state: `none`, `hs` (Holy Shield), `redoubt`, `both` |
+| `incoming_landed` | One row per landed swing: amount, unmitigated base, blocked, absorbed, state, outcome |
+| `incoming_swing_times` | Seconds into the pull of every swing at you |
+| `incoming_spells` | Spell ID → name, school, hits, crits, damage, base, blocked, absorbed, resisted, partial blocks, misses |
+| `outgoing_white` | Your melee swing outcomes, damage, amounts by outcome; `disarmed` counts swings while disarmed (left out) |
+| `abilities` | Ability name → IDs, hits, crits, damage, misses, and `by_sp` buckets keyed `"<spell power>|jc or -"` (Judgement of the Crusader on the target) holding n, sum and sum of squares of the base amount |
+| `casts` | Ability name → IDs, casts, total mana cost, cast times |
+| `consecration_ticks` | Ticks and targets hit per tick |
+| `extra_attacks` | Reckoning extra attacks |
+| `mana_gains` | Spell → procs, mana, overheal-style excess |
+| `regen` | Seconds and mana gained inside and outside the five-second rule, from intervals with no cast or energize |
+| `out5_s`, `spends` | Seconds outside the five-second rule; times of your mana spends |
+| `before` | Gap since the previous pull, seconds of drinking or Cannibalize in it, mana at the previous end and at this start |
+
+**What the log can't supply:** threat, auras applied before the file starts, your level (use the addon's snapshot), tooltips, talents and gear. Those come from the addon.

@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased (2026-12-08): combat log parser
+
+- Per-pull summaries now come from the game's combat log file rather than the addon, because Forever blocks the combat-log event for addons.
+- Adds `scripts/parse_combatlog.py`. It reads `COMBAT_LOG_VERSION` 22 advanced logs, splits them into pulls (5 s gap), and writes schema-1 pull records to `inputs/`. `--summary` prints the model's LOG inputs: incoming attack table, block bonuses by Holy Shield and Redoubt with standard errors, swing rate and size, specials, white swings, per-ability crits, misses and spell-power fits, casts and costs, mana gains, regen, and `OUT5_FRAC`.
+- Disarmed white swings are left out of the white-swing table; they had looked like glancing blows.
+- Adds `docs/parser-validation.md`, a comparison against the doc's numbers for the 5 Dec and 6 Dec logs.
+- `constants.yaml` now holds the character GUID, the log format notes, pull thresholds, and the aura and ability names.
+- Adds a repo `.venv` and `requirements.txt` (slpp, PyYAML, numpy).
+
 ## 0.1.3 (2026-12-08): second probe round
 
 - **Fix:** booleans printed as `<boolean>`; they now print as `true` or `false`.

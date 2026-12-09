@@ -1,16 +1,56 @@
 # Constants for fpl_export.py and parse_combatlog.py.
-# Buff values, spell IDs and conversion factors are added in Phase 4.
+# Buff values and conversion factors for the export script are added in Phase 4.
 
 paths:
   forever_root: "C:/Program Files (x86)/World of Warcraft/_forever_"
   addons_dir: "C:/Program Files (x86)/World of Warcraft/_forever_/Interface/AddOns"
   saved_variables: "C:/Program Files (x86)/World of Warcraft/_forever_/WTF/Account/2261099#1/SavedVariables/ForeverProtLogger.lua"
   combat_logs_dir: "C:/Program Files (x86)/World of Warcraft/_forever_/Logs"   # WoWCombatLog-MMDDYY_HHMMSS.txt
+  combat_log_archive: "C:/Program Files (x86)/World of Warcraft/_forever_/Logs/warcraftlogsarchive"
+  inputs_dir: "inputs"      # relative to the repo root
 
 character:
   name: Phiir
+  guid: "Player-6925-003DB1F8"   # from the probe and the logs
+  log_name: "Phiir-Gravesworn-Normal-US"
   realm_folder: "91"        # WTF/Account/2261099#1/91/Phiir-Gravesworn
 
 client:
   version: "1.60.1.71346"   # .build.info, product wowf
-  interface: 16001          # matches other Forever addons; confirm with the probe
+  interface: 16001          # confirmed by the probe (GetBuildInfo)
+
+combat_log:
+  version: 22               # COMBAT_LOG_VERSION in the header; the parser refuses other versions
+  advanced_fields: 19       # infoGUID, ownerGUID, hp, maxHp, AP, SP, armor, absorb, ?, ?, powerType,
+                            # power, maxPower, powerCost, x, y, uiMapID, facing, level-or-itemlevel
+  # Confirmed against the 6 Dec 2026 log:
+  # - baseAmount on damage lines is before armor and before the crit multiplier
+  #   (base 186 x armor 0.523 x 0.88 Imp. RF x 2 = 171; logged crit 174).
+  # - SPELL_CAST_SUCCESS carries the caster's mana BEFORE the cost; energize lines carry it AFTER the gain.
+  # - The advanced block describes the unit named by its first GUID: the attacker on SWING_DAMAGE,
+  #   the target on SWING_DAMAGE_LANDED, SPELL_DAMAGE, DAMAGE_SHIELD and periodic damage.
+  # - The last advanced field is the level for NPCs, but 39 for Phiir at level 45-46 (item level?).
+
+pulls:
+  gap_s: 5.0                # a pull ends after this many seconds without a hostile exchange involving you
+  gap_sensitivity: [3, 5, 8, 12]
+  low_mana_frac: 0.15       # "time below 15% mana"
+  five_second_rule_s: 5.0
+  min_pull_s: 0.0
+
+# Spells and auras are matched by their name in the log, because every rank has its own spell ID.
+names:
+  holy_shield_aura: "Holy Shield"
+  redoubt_aura: "Redoubt"
+  crusader_debuff: "Judgement of the Crusader"
+  consecration: "Consecration"
+  shield_spec: "Shield Specialization"
+  reckoning_extra: "Reckoning"
+  drinking_auras: ["Drink", "Refreshment", "Food", "Cannibalize"]
+  disarm_auras: ["Disarm"]   # white swings while disarmed are unarmed (base 58-68) and are left out
+  cooldowns_s:               # model cooldowns, for "share of cooldowns used"
+    Consecration: 8.0
+    "Holy Strike": 10.0
+    "Holy Shield": 10.0
+    Judgement: 8.0
+    "Swift Judgement": 60.0
