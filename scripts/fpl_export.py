@@ -1,0 +1,1855 @@
+#!/usr/bin/env python3
+"""Build the stat model's inputs from ForeverProtLogger's saved data and the combat logs.
+
+    python scripts/fpl_export.py                    # latest snapshot; pulls since the last level-up or gear change
+    python scripts/fpl_export.py --since 2026-12-09T02:00 --instance "Zul'Farrak"
+    python scripts/fpl_export.py --snapshot 9 --min-mobs 3 --no-write
+
+1. Reads ForeverProtLogger.lua from the SavedVariables path in constants.yaml (or --sv).
+2. Takes the latest complete snapshot (or --snapshot) and a set of the addon's pulls: by default every pull
+   since the last level-up or gear change; --since, --until, --instance and --min-mobs choose others. The
+   combat numbers for those pulls come from the combat logs that cover them (parse_combatlog.py).
+3. Writes inputs/fpl_inputs_<date>.json: CHAR as recorded and buff-independent, FIGHT, TALENTS and
+   ASSUMPTIONS, the per-pull list (start mana, length) and the item records for the gear mode. Every value
+   carries its source (snapshot, tooltip, items, snapshots:n=..., pulls:n=..., constants.yaml, model) and its
+   sample size; values measured from the logs carry a standard error (bootstrap over pulls).
+4. Prints how each value differs from the one hard-coded in model/forever_prot_weights_model.py, flagging
+   changes larger than their standard error. It never edits the model.
+
+Stops (exit status 2) and lists them when an active buff isn't in constants.yaml's buff table.
+"""
+import argparse
+import bisect
+import collections
+import datetime as dt
+import glob
+import importlib.util
+import json
+import math
+import os
+import random
+import re
+import statistics
+import sys
+
+import yaml
+from slpp import slpp as lua
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+REPO = os.path.dirname(HERE)
+sys.path.insert(0, HERE)
+import parse_combatlog as pc  # noqa: E402
+
+EXPORT_SCHEMA = 1
+MODEL_PATH = os.path.join(REPO, "model", "forever_prot_weights_model.py")
+STAT_NAMES = ("str", "agi", "sta", "int", "spi")          # UnitStat order
+SECTIONS = ("CHAR", "FIGHT", "TALENTS", "ASSUMPTIONS")
+
+
+class Stop(Exception):
+    """Ends the export with a message (exit status 2)."""
+
+
+def V(value, source, n=None, se=None, note=None):
+    """One exported value: the number, where it came from, its sample size and standard error."""
+    d = {"value": value, "source": source}
+    if n is not None:
+        d["n"] = n
+    if se is not None:
+        d["se"] = se
+    if note:
+        d["note"] = note
+    return d
+
+
+def rnd(x, nd=4):
+    if isinstance(x, float):
+        if math.isnan(x) or math.isinf(x):
+            return None
+        return round(x, nd)
+    return x
+
+
+def load_constants(path=None):
+    with open(path or os.path.join(HERE, "constants.yaml"), encoding="utf-8") as fh:
+        return yaml.safe_load(fh)
+
+
+# ---------------------------------------------------------------------------
+# SavedVariables
+# ---------------------------------------------------------------------------
+def load_sv(path):
+    """ForeverProtLoggerDB as plain Python data."""
+    try:
+        with open(path, encoding="utf-8") as fh:
+            text = fh.read()
+    except OSError as e:
+        raise Stop(f"can't read the saved data: {e}")
+    name, sep, body = text.partition("=")
+    if not sep or name.strip() != "ForeverProtLoggerDB":
+        raise Stop(f"{path} is not ForeverProtLogger's SavedVariables file (expected 'ForeverProtLoggerDB = {{...}}')")
+    return lua.decode(body)
+
+
+def as_list(x):
+    """Lua arrays come back as lists, or as int-keyed dicts when sparse; empty tables as {}."""
+    if isinstance(x, list):
+        return x
+    if isinstance(x, dict):
+        if not x:
+            return []
+        if all(isinstance(k, int) for k in x):
+            return [x[k] for k in sorted(x)]
+    return [] if x is None else [x]
+
+
+def num(x):
+    """A plain number from saved data, or None (secret or missing values are strings)."""
+    if isinstance(x, bool) or x is None:
+        return None
+    if isinstance(x, (int, float)):
+        return x
+    return None
+
+
+def lines_of(rec):
+    """Tooltip lines (left text) of a record."""
+    out = []
+    for ln in as_list(rec.get("tooltip") if isinstance(rec, dict) else None):
+        if isinstance(ln, dict) and isinstance(ln.get("l"), str):
+            out.append(ln["l"])
+    return out
+
+
+def snapshots(db):
+    return sorted((s for s in as_list(db.get("snapshots")) if isinstance(s, dict)), key=lambda s: s.get("id", 0))
+
+
+def pick_snapshot(snaps, snap_id=None):
+    if snap_id is not None:
+        for s in snaps:
+            if s.get("id") == snap_id:
+                if not s.get("stats"):
+                    raise Stop(f"snapshot #{snap_id} has no stats")
+                return s
+        raise Stop(f"no snapshot #{snap_id} (have {[s.get('id') for s in snaps]})")
+    done = [s for s in snaps if s.get("complete") and s.get("stats")]
+    if not done:
+        raise Stop("no complete snapshot in the saved data: log in or type /fpl snapshot in game")
+    return done[-1]
+
+
+def gear_key(snap):
+    """Equipped items (slot, item, enchant), shirt and tabard left out."""
+    return tuple(sorted((i.get("slot"), i.get("item_id"), i.get("enchant_id") or 0)
+                        for i in as_list(snap.get("equipped")) if isinstance(i, dict) and i.get("slot") not in (4, 19)))
+
+
+def talent_key(snap):
+    t = snap.get("talents") or {}
+    return tuple(sorted((n.get("name"), n.get("rank")) for n in as_list(t.get("nodes")) if isinstance(n, dict) and n.get("rank")))
+
+
+def level_of(snap):
+    return (snap.get("header") or {}).get("level")
+
+
+def holy_sp(snap):
+    sp = as_list((snap.get("stats") or {}).get("GetSpellBonusDamage"))
+    return num(sp[1]) if len(sp) > 1 else None
+
+
+def last_change(snaps, upto):
+    """The latest snapshot, at or before upto, whose level or equipped gear differs from the snapshot before it."""
+    prev, found = None, None
+    for s in snaps:
+        if s.get("time", 0) > upto.get("time", 0):
+            break
+        if not s.get("complete"):
+            continue
+        if prev is not None:
+            why = []
+            if level_of(s) != level_of(prev):
+                why.append(f"level {level_of(prev)} -> {level_of(s)}")
+            if gear_key(s) != gear_key(prev):
+                why.append("gear change")
+            if why:
+                found = (s, ", ".join(why))
+        prev = s
+    return found
+
+
+def snapshot_at(snaps, t):
+    """The snapshot in effect at time t: the latest complete one taken at or before t (else the first after)."""
+    done = [s for s in snaps if s.get("complete") and s.get("stats") and s.get("time")]
+    before = [s for s in done if s["time"] <= t]
+    return before[-1] if before else (done[0] if done else None)
+
+
+def epoch_of(iso):
+    try:
+        return dt.datetime.fromisoformat(iso).timestamp()
+    except ValueError:
+        raise Stop(f"can't read the time {iso!r}: use YYYY-MM-DDTHH:MM (local time)")
+
+
+def select_pulls(db, snaps, snap, args):
+    """The addon's pulls chosen by the flags, and a description of the rule."""
+    pulls = [p for p in as_list(db.get("pulls")) if isinstance(p, dict) and num(p.get("start"))]
+    pulls.sort(key=lambda p: p["start"])
+    if args.since:
+        since, rule = epoch_of(args.since), f"since {args.since} (--since)"
+    else:
+        ch = last_change(snaps, snap)
+        if ch:
+            since = ch[0]["time"]
+            rule = f"since the last level-up or gear change: snapshot #{ch[0]['id']} {ch[0].get('date')} ({ch[1]})"
+        else:
+            since, rule = 0, "all pulls (no level-up or gear change between the snapshots)"
+    until = epoch_of(args.until) if args.until else None
+    if args.until:
+        rule += f", until {args.until}"
+    sel = []
+    for p in pulls:
+        if p["start"] < since or (until is not None and p["start"] > until):
+            continue
+        if args.instance:
+            want = args.instance.lower()
+            inst = ((p.get("instance") or {}).get("name") or "").lower()
+            if want == "any":
+                if not p.get("in_instance"):
+                    continue
+            elif want not in (inst, (p.get("zone") or "").lower()):
+                continue
+        sel.append(p)
+    if args.instance:
+        rule += f"; instance {args.instance}"
+    if not sel:
+        last = pulls[-1] if pulls else None
+        hint = (f" The latest recorded pull is #{last.get('id')} at {last.get('date')} in {last.get('zone')}."
+                if last else " No pulls are recorded yet.")
+        raise Stop(f"no pulls match: {rule}.{hint} Use --since (e.g. --since 2026-12-09T02:00) to choose older pulls.")
+    return sel, rule
+
+
+# ---------------------------------------------------------------------------
+# Combat logs
+# ---------------------------------------------------------------------------
+LOG_NAME = re.compile(r"WoWCombatLog-(\d{2})(\d{2})(\d{2})_(\d{2})(\d{2})(\d{2})\.txt$")
+
+
+def find_logs(consts, extra, t_from, t_to):
+    """Combat log files whose span (name time to last write) overlaps [t_from, t_to]; --logs files as given."""
+    if extra:
+        missing = [p for p in extra if not os.path.isfile(p)]
+        if missing:
+            raise Stop(f"no such combat log: {', '.join(missing)}")
+        return list(extra)
+    margin = consts["export"]["log_margin_s"]
+    paths = []
+    for key in ("combat_logs_dir",):
+        d = consts["paths"].get(key)
+        if d and os.path.isdir(d):
+            paths += glob.glob(os.path.join(d, "WoWCombatLog-*.txt"))
+    out = []
+    for p in sorted(paths):
+        m = LOG_NAME.search(os.path.basename(p))
+        if not m:
+            continue
+        mo, d, y, hh, mi, ss = (int(x) for x in m.groups())
+        start = dt.datetime(2000 + y, mo, d, hh, mi, ss).timestamp()
+        end = os.path.getmtime(p)
+        if start <= t_to + margin and end >= t_from - margin:
+            out.append(p)
+    return out
+
+
+def parse_logs(paths, consts):
+    pulls, meta = [], []
+    for path in paths:
+        pr = pc.Parser(consts)
+        got = pr.run(path)
+        for p in got:
+            p["log"] = os.path.basename(path)
+            p["t0"] = dt.datetime.fromisoformat(p["start"]).timestamp()
+            p["t1"] = p["t0"] + p["duration_s"]
+        pulls += got
+        meta.append(dict(log=os.path.basename(path), pulls=len(got), header=pr.stats["header"],
+                         unexpected_layout=dict(pr.stats["unexpected_layout"]), bad_lines=pr.stats["bad_lines"]))
+    return pulls, meta
+
+
+def match_pulls(addon_pulls, log_pulls, tol):
+    """Pairs each addon pull with the combat-log pull that overlaps it most (or None)."""
+    out = []
+    for a in addon_pulls:
+        a0 = a["start"]
+        a1 = num(a.get("stop")) or (a0 + (num(a.get("duration")) or 0))
+        best, best_ov = None, 0.0
+        for lp in log_pulls:
+            ov = min(a1, lp["t1"]) - max(a0, lp["t0"])
+            if ov > best_ov or (best is None and abs(lp["t0"] - a0) <= tol):
+                best, best_ov = lp, max(ov, 0.0)
+        out.append((a, best))
+    return out
+
+
+def scan_logs(paths, matched, consts, snaps):
+    """One more pass over the logs for what the parser doesn't keep, attached to each log pull:
+      _absorbed  Light's Fury absorbs on me
+      _hits      {ability: [(spell power, base, amount, attack power)]}: non-crit hits on targets without my Judgement of
+                 the Crusader. `amount` is the damage dealt; `base` is the log's figure before some later modifiers.
+      _swings    [(attack power, base)]: plain white hits (no crit, glance or crush), to calibrate the log's attack power
+    Returns {log: [log attack power - snapshot attack power, ...]} for log readings close to a snapshot."""
+    me, names = consts["character"]["guid"], consts["names"]
+    absorb_name, window = consts["seal_absorb"], consts["export"]["ap_calibration_window_s"]
+    wanted = set(consts.get("abilities") or {}) | {consts.get("shield_spike")}
+    snap_pts = sorted((s["time"], sum(x for x in as_list(s["stats"].get("UnitAttackPower")) if num(x) is not None))
+                      for s in snaps if s.get("complete") and s.get("stats") and s.get("time"))
+    snap_t = [t for t, _ in snap_pts]
+    by_log = collections.defaultdict(list)
+    for lp in matched:
+        lp["_absorbed"], lp["_hits"], lp["_swings"] = 0, collections.defaultdict(list), []
+        by_log[lp["log"]].append(lp)
+    offsets = {}
+    for path in paths:
+        base = os.path.basename(path)
+        wins = sorted(by_log.get(base, []), key=lambda p: p["t_start"])
+        stats = dict(bad_lines=0, events=collections.Counter(), unexpected_layout=collections.Counter())
+        i, sp_now, ap_now, crus, best = 0, None, None, set(), {}
+        for e in pc.iter_events(path, stats):
+            if e.adv and e.adv[pc.A_GUID] == me:
+                ap_now, sp_now = num(pc.num(e.adv[pc.A_AP])), num(pc.num(e.adv[pc.A_SP]))
+                t = e.ts.timestamp()
+                j = bisect.bisect_left(snap_t, t)
+                for k in (j - 1, j):
+                    if 0 <= k < len(snap_t) and abs(snap_t[k] - t) <= window and ap_now is not None:
+                        if k not in best or abs(snap_t[k] - t) < best[k][0]:
+                            best[k] = (abs(snap_t[k] - t), ap_now - snap_pts[k][1])
+            if e.spell_name == names["crusader_debuff"] and e.src == me:
+                if e.ev in ("SPELL_AURA_APPLIED", "SPELL_AURA_REFRESH"):
+                    crus.add(e.dst)
+                elif e.ev == "SPELL_AURA_REMOVED":
+                    crus.discard(e.dst)
+            while i < len(wins) and e.t > wins[i]["t_end"] + 0.5:
+                i += 1
+            if i >= len(wins) or e.t < wins[i]["t_start"] - 0.5:
+                continue
+            w = wins[i]
+            if e.ev == "SPELL_ABSORBED" and e.dst == me:
+                row = e.row        # ..., absorber GUID, name, flags, raid flags, absorb spell id, name, school, amount
+                for j in range(9, len(row) - 2):
+                    if row[j] == absorb_name and row[j - 5] == me:
+                        try:
+                            w["_absorbed"] += int(float(row[j + 2]))
+                        except ValueError:
+                            pass
+                        break
+            elif e.src != me:
+                continue
+            elif e.ev in ("SPELL_DAMAGE", "SPELL_PERIODIC_DAMAGE", "DAMAGE_SHIELD") and e.spell_name in wanted \
+                    and e.dst not in crus:
+                d = pc.damage_fields(e.sfx)
+                if d["crit"] or not d["amount"] or sp_now is None:
+                    continue
+                w["_hits"][e.spell_name].append((sp_now, d["base"] if d["base"] is not None else d["amount"],
+                                                 d["amount"], ap_now))
+            elif e.ev == "SWING_DAMAGE" and ap_now is not None:
+                d = pc.damage_fields(e.sfx)
+                if d["base"] and not (d["crit"] or d["glancing"] or d["crushing"]):
+                    w["_swings"].append((ap_now, d["base"]))
+        offsets[base] = [x[1] for x in best.values()]
+    return offsets
+
+
+def ap_offsets(matched, snap_offsets, consts):
+    """Per log: how far the log's attack power is above the game's (UnitAttackPower, which UnitDamage and the
+    snapshots use). From log readings next to a snapshot when there are any, else from white swings: a plain
+    swing's pre-armor size averages the weapon's mean damage + attack power / 14 x weapon speed."""
+    per_dps, out = consts["conversions"]["AP_PER_DPS"], {}
+    for log in sorted({lp["log"] for lp in matched}):
+        r = {}
+        offs = snap_offsets.get(log) or []
+        if offs:
+            r["snapshots"] = dict(median=statistics.median(offs), readings=offs)
+        vals = []
+        for lp in matched:
+            w = lp.get("_weapon")
+            if lp["log"] != log or not (w and w.get("speed")):
+                continue
+            vals += [ap - (b - (w["min"] + w["max"]) / 2) * per_dps / w["speed"] for ap, b in lp.get("_swings") or []]
+        if len(vals) >= consts["export"]["min_swings_ap"]:
+            r["swings"] = dict(offset=round(statistics.mean(vals), 1),
+                               se=round(statistics.stdev(vals) / math.sqrt(len(vals)), 1), n=len(vals))
+        if "snapshots" in r:
+            r["used"], r["from"] = r["snapshots"]["median"], "snapshots"
+        elif "swings" in r:
+            r["used"], r["from"] = r["swings"]["offset"], "swings"
+        else:
+            r["used"], r["from"] = None, None
+        out[log] = r
+    return out
+
+
+# ---------------------------------------------------------------------------
+# Snapshot: talents, spellbook
+# ---------------------------------------------------------------------------
+def talents(snap):
+    """name -> (rank, rank text) for ranked talents."""
+    out = {}
+    for n in as_list((snap.get("talents") or {}).get("nodes")):
+        if isinstance(n, dict) and n.get("rank"):
+            out[n.get("name")] = (n.get("rank"), n.get("desc_rank") or n.get("desc") or "")
+    return out
+
+
+def rank_no(rank):
+    m = re.search(r"(\d+)", rank or "")
+    return int(m.group(1)) if m else 0
+
+
+def spellbook(snap):
+    """name -> the highest-rank spellbook record."""
+    out = {}
+    for sp in as_list((snap.get("spellbook") or {}).get("spells")):
+        if not isinstance(sp, dict) or not sp.get("name"):
+            continue
+        cur = out.get(sp["name"])
+        if cur is None or rank_no(sp.get("rank")) > rank_no(cur.get("rank")):
+            out[sp["name"]] = sp
+    return out
+
+
+def spell_text(sp):
+    return " ".join(lines_of(sp)) or (sp.get("desc") or "")
+
+
+def mana_cost(sp):
+    for c in as_list(sp.get("cost")):
+        if isinstance(c, dict) and c.get("name") == "MANA":
+            return c.get("cost")
+    return 0
+
+
+def ratings_table(snap, consts):
+    """Rating points per 1%: the snapshot's own (rating / bonus) where it has them, else constants.yaml."""
+    rp = dict(consts.get("ratings_per_pct") or {})
+    src = {k: "constants.yaml" for k in rp}
+    for r in as_list((snap.get("stats") or {}).get("ratings")):
+        if isinstance(r, dict) and r.get("rating") and r.get("bonus"):
+            rp[r["name"]] = r["rating"] / r["bonus"]
+            src[r["name"]] = "snapshot"
+    return rp, src
+
+
+# ---------------------------------------------------------------------------
+# Items
+# ---------------------------------------------------------------------------
+# Equip lines -> model stats. Forever prints hit, parry, dodge and block as % lines; where an item has such a
+# line it wins over the GetItemStats rating for that stat (no rating conversion needed).
+EQUIP_LINES = [
+    (re.compile(r"Improves your chance to hit by (\d+(?:\.\d+)?)%"), "Hit (1%)"),
+    (re.compile(r"chance to [Pp]arry an attack by (\d+(?:\.\d+)?)%"), "Parry (1%)"),
+    (re.compile(r"chance to [Dd]odge an attack by (\d+(?:\.\d+)?)%"), "Dodge (1%)"),
+    (re.compile(r"chance to block attacks with a shield by (\d+(?:\.\d+)?)%"), "Block (1%)"),
+    (re.compile(r"chance to get a critical strike(?: with all spells and attacks)? by (\d+(?:\.\d+)?)%"), "Crit (1%)"),
+    (re.compile(r"(?:attacks|chance) to be dodged or parried by (\d+(?:\.\d+)?)%"), "Expertise (1%)"),
+    (re.compile(r"Increased Defense \+(\d+)"), "Defense"),
+    (re.compile(r"[Bb]lock [Vv]alue of your shield by (\d+)"), "Block value"),
+    (re.compile(r"damage and healing done by magical spells and effects by up to (\d+)"), "Spell power"),
+    (re.compile(r"damage done by up to (\d+) for all magical spells"), "Spell power"),
+    (re.compile(r"damage done by Holy spells and effects by up to (\d+)"), "Spell power"),
+    (re.compile(r"Restores (\d+) mana per 5 sec"), "MP5"),
+    (re.compile(r"^(?:Equip|Set): \+(\d+) Attack Power"), "Attack power"),
+    (re.compile(r"^Set: \+(\d+) Armor"), "Armor"),
+]
+RED = re.compile(r"^(?:ff|fe|f0|e6)[0-4][0-9a-f][0-4][0-9a-f]$", re.I)
+ACTIVE_SET = ("00ff00", "20ff20", "1eff00")
+ENCHANT_NAMES = {"Stamina": ["Stamina"], "Strength": ["Strength"], "Agility": ["Agility"], "Intellect": ["Intellect"],
+                 "Spirit": ["Spirit"], "Armor": ["Armor"], "Defense": ["Defense"], "Block Value": ["Block value"],
+                 "Spell Power": ["Spell power"], "Attack Power": ["Attack power"],
+                 "All Stats": ["Stamina", "Strength", "Agility", "Intellect", "Spirit"]}
+ENCHANT_PAIR = re.compile(r"(" + "|".join(ENCHANT_NAMES) + r") \+(\d+)|\+(\d+) (" + "|".join(ENCHANT_NAMES) + r")")
+
+
+def equip_stats(texts):
+    """Model stats from Equip:/Set: lines, and the lines that aren't scored."""
+    got, unscored = collections.Counter(), []
+    for t in texts:
+        hit = False
+        for rx, stat in EQUIP_LINES:
+            for m in rx.finditer(t):
+                got[stat] += float(m.group(1))
+                hit = True
+        if not hit:
+            unscored.append(t)
+    return got, unscored
+
+
+def item_record(item, consts, rp, level):
+    """An item in the model's stat names, with what couldn't be scored."""
+    stats, unscored = collections.Counter(), []
+    mapping, ignored = consts["item_stats"], set(consts.get("item_stats_ignored") or [])
+    for k, v in (item.get("stats") or {}).items():
+        if not isinstance(v, (int, float)) or isinstance(v, bool):
+            continue
+        m = mapping.get(k)
+        if m is None:
+            if k not in ignored:
+                unscored.append(f"{k} {v}")
+            continue
+        if isinstance(m, str):
+            stats[m] += v
+        else:
+            per = rp.get(m["rating"])
+            if not per:
+                unscored.append(f"{m['stat']} rating {v} (rating conversion unknown)")
+                continue
+            stats[m["stat"]] += v / per
+    lines = [ln for ln in as_list(item.get("tooltip")) if isinstance(ln, dict) and isinstance(ln.get("l"), str)]
+    equip_texts = [ln["l"] for ln in lines if ln["l"].startswith(("Equip:", "Use:", "Chance on hit:"))]
+    from_lines, other = equip_stats(equip_texts)
+    for stat, v in from_lines.items():
+        stats[stat] = v                    # the tooltip's own number wins over the rating conversion
+    weapon = None
+    for ln in lines:
+        m = re.match(r"^(\d+) Block$", ln["l"])
+        if m:
+            stats["Block value"] += int(m.group(1))
+        m = re.match(r"^(\d+) - (\d+) Damage$", ln["l"])
+        if m:
+            sp = re.match(r"^Speed (\d+(?:\.\d+)?)$", ln.get("r") or "")
+            weapon = dict(min=int(m.group(1)), max=int(m.group(2)), speed=float(sp.group(1)) if sp else None)
+    enchant, ench_unscored = collections.Counter(), []
+    for t in (ln["l"] for ln in lines if ln["l"].startswith("Enchanted:")):
+        pairs = ENCHANT_PAIR.findall(t)
+        if not pairs:
+            ench_unscored.append(t)
+        for a, n1, n2, b in pairs:
+            for st in ENCHANT_NAMES[a or b]:
+                enchant[st] += int(n1 or n2)
+    set_name = next((re.sub(r" \(\d+/\d+\)$", "", ln["l"]) for ln in lines
+                     if re.search(r" \(\d+/\d+\)$", ln["l"]) and not ln["l"].startswith("(")), None)
+    set_lines = [dict(text=ln["l"], active=(ln.get("c") or "").lower() in ACTIVE_SET)
+                 for ln in lines if re.match(r"^(?:\(\d+\) )?Set: ", ln["l"])]
+    red = [ln["l"] for ln in lines if RED.match(ln.get("c") or "")]
+    req = item.get("req_level") or 0
+    sub = item.get("subclass")
+    if item.get("class") == "Weapon":
+        prof = sub in consts["gear"]["weapon_subclasses"]
+    elif item.get("class") == "Armor":
+        prof = sub in consts["gear"]["armor_subclasses"]
+    else:
+        prof = False
+    why = None
+    if not prof:
+        why = f"can't use {item.get('class')} / {sub}"
+    elif red:
+        why = "; ".join(red[:2])
+    elif level and req > level:
+        why = f"requires level {req}"
+    return dict(name=item.get("name"), item_id=item.get("item_id"), link=item.get("link"), slot=item.get("slot"),
+                bag=item.get("bag"), bag_slot=item.get("bag_slot"), equip_loc=item.get("equip_loc"),
+                cls=item.get("class"), subclass=sub, req_level=req, item_level=item.get("item_level"),
+                usable=why is None, why_not=why, stats={k: rnd(float(v), 3) for k, v in stats.items() if v},
+                enchant=dict(enchant), unscored=unscored + other + ench_unscored, set_id=item.get("set_id"),
+                set_name=set_name, set_lines=set_lines, weapon=weapon)
+
+
+def set_bonuses(records):
+    """Active set bonuses of the equipped items, counted once per set."""
+    out = {}
+    for r in records:
+        if not r.get("set_id"):
+            continue
+        s = out.setdefault(r["set_id"], dict(set_id=r["set_id"], name=r.get("set_name"), pieces=0, active=[], inactive=[]))
+        s["pieces"] += 1
+        for ln in r.get("set_lines") or []:
+            key = "active" if ln["active"] else "inactive"
+            if ln["text"] not in s[key]:
+                s[key].append(ln["text"])
+    for s in out.values():
+        st, uns = equip_stats(s["active"])
+        s["stats"] = {k: rnd(float(v), 3) for k, v in st.items()}
+        s["unscored"] = uns
+    return list(out.values())
+
+
+def items_section(db, snap, consts, rp):
+    lvl = level_of(snap)
+    eq = [item_record(i, consts, rp, lvl) for i in as_list(snap.get("equipped")) if isinstance(i, dict)]
+    bags = [item_record(i, consts, rp, lvl) for i in as_list((snap.get("bags") or {}).get("gear")) if isinstance(i, dict)]
+    bank_db = db.get("bank") if isinstance(db.get("bank"), dict) else {}
+    bank = [item_record(i, consts, rp, lvl) for i in as_list(bank_db.get("gear")) if isinstance(i, dict)]
+    return dict(equipped=eq, sets=set_bonuses(eq), bags=bags, bank=bank, bank_date=bank_db.get("date"), level=lvl,
+                bags_scanned=(snap.get("bags") or {}).get("scanned"))
+
+
+def main_hand(snap, consts, rp):
+    for i in as_list(snap.get("equipped")):
+        if isinstance(i, dict) and i.get("slot") == 16:
+            return item_record(i, consts, rp, level_of(snap)).get("weapon")
+    return None
+
+
+# ---------------------------------------------------------------------------
+# Buffs
+# ---------------------------------------------------------------------------
+_N = r"(\d+)(?!\d|%|\.\d)"       # a whole number: not a percentage, not the start of a decimal
+EFFECT_PATTERNS = [
+    (r"(?:Increases|increasing (?:their|your)) Stamina by " + _N, "sta"),
+    (r"(?:Increases|increasing (?:their|your)) Strength by " + _N, "str"),
+    (r"(?:Increases|increasing (?:their|your)) Agility by " + _N, "agi"),
+    (r"(?:Increases|increasing (?:their|your)) Intellect by " + _N, "int"),
+    (r"(?:Increases|increasing (?:their|your)) Spirit by " + _N, "spi"),
+    (r"\bStamina (?:is )?increased by " + _N, "sta"),
+    (r"\bStrength (?:is )?increased by " + _N, "str"),
+    (r"\bAgility (?:is )?increased by " + _N, "agi"),
+    (r"\bIntellect (?:is )?increased by " + _N, "int"),
+    (r"\bSpirit (?:is )?increased by " + _N, "spi"),
+    (r"\b[Aa]ll (?:attributes|stats) (?:are )?increased by " + _N, "all_stats"),
+    (r"\b(?:[Ii]ncreases (?:all )?stats|[Aa]ll stats increased) by (\d+)%", "stat_mult_pct"),
+    (r"\b[Aa]rmor (?:is )?increased by " + _N, "armor"),
+    (r"\bIncreases (?:the target's |your )?[Aa]rmor by " + _N, "armor"),
+    (r"\bRestores (\d+) [Mm]ana every 5 sec", "mp5"),
+    (r"\b(\d+) mana regen every 5 seconds", "mp5"),
+    (r"\b[Hh]it ?points by " + _N, "hp"),
+    (r"\b(?:[Mm]elee )?[Aa]ttack [Pp]ower (?:is )?increased by " + _N, "ap"),
+    (r"\b[Ss]pell (?:damage|power) (?:is )?increased by (?:up to )?" + _N, "sp"),
+    (r"\b[Cc]ritical strike chance with all spells and attacks (?:is )?increased by (\d+(?:\.\d+)?)%", "crit_pct"),
+    (r"\b(\d+)% haste", "haste_pct"),
+    (r"\ball resistances (?:are )?increased by " + _N, "resist"),
+    (r"\b(?:Shadow|Fire|Frost|Nature|Arcane) resistance (?:is )?increased by " + _N, "resist"),
+]
+MANA_TICK = re.compile(r"Gain (\d+) mana every (\d+(?:\.\d+)?) seconds")
+
+
+def parse_effects(text):
+    """Stat effects named in a buff's text: {effect: value}."""
+    eff = {}
+    text = text or ""
+    m = MANA_TICK.search(text)
+    if m:
+        eff["mana_per_s"] = int(m.group(1)) / float(m.group(2))
+    for pat, key in EFFECT_PATTERNS:
+        for m in re.finditer(pat, text):
+            v = float(m.group(1))
+            eff.setdefault(key, int(v) if v.is_integer() else v)
+    if "stat_mult_pct" in eff:
+        eff["stat_mult"] = round(1 + eff.pop("stat_mult_pct") / 100, 4)
+    return eff
+
+
+def camp_parts(text):
+    """'Name: effect' parts of the Camp Benefits tooltip."""
+    parts = []
+    for seg in re.split(r"(?:\\r\\n|\r\n|\n|\\n)+", text or ""):
+        seg = seg.strip()
+        m = re.match(r"^([A-Z][A-Za-z' ]+): (.+)$", seg)
+        if m:
+            parts.append((m.group(1).strip(), m.group(2)))
+    return parts
+
+
+def aura_text(aura, buff_info):
+    info = buff_info.get(aura.get("spell_id")) or buff_info.get(str(aura.get("spell_id"))) or {}
+    lines = lines_of(aura)[1:] or lines_of(info)[1:]
+    lines = [ln for ln in lines if not re.match(r"^(Spell ID: \d+|.*remaining$)", ln)]
+    return " ".join(lines) or aura.get("desc") or info.get("desc") or ""
+
+
+class UnknownBuffs(Stop):
+    def __init__(self, items):
+        self.items = items
+        rows = []
+        for u in items:
+            rows.append(f"  - spell {u['spell_id']} {u['name']}{(' ' + u['rank']) if u.get('rank') else ''}"
+                        f" (from {u.get('source')}): {u['why']}\n      text: {u['text'][:200]!r}\n"
+                        f"      the text reads as: {u['parsed'] or 'nothing'}")
+        super().__init__("active buffs that aren't in constants.yaml's buff table; add them (kind and effects) "
+                         "and rerun:\n" + "\n".join(rows))
+
+
+def classify_auras(snap, consts, buff_info):
+    """Every helpful aura on the snapshot with its kind and effects; raises UnknownBuffs listing unknown ones."""
+    table = consts.get("buffs") or {}
+    by_name = {}
+    for kind, names in (consts.get("buffs_by_name") or {}).items():
+        for n in names:
+            by_name[n] = kind
+    camp_tab = consts.get("camp") or {}
+    known, unknown = [], []
+    for a in as_list(snap.get("auras")):
+        if not isinstance(a, dict) or (a.get("filter") or "HELPFUL") != "HELPFUL":
+            continue
+        sid, name = a.get("spell_id"), a.get("name")
+        text = aura_text(a, buff_info)
+        ent = table.get(sid)
+        if ent is None and name in by_name:
+            known.append(dict(spell_id=sid, name=name, rank=a.get("rank"), kind=by_name[name], mine=a.get("mine"),
+                              source=a.get("source"), effects={}, value_source=None, notes=[], parts=[]))
+            continue
+        if ent is None:
+            same = [k for k, e in table.items() if e.get("name") == name]
+            unknown.append(dict(spell_id=sid, name=name, rank=a.get("rank"), source=a.get("source"), text=text,
+                                parsed=parse_effects(text),
+                                why=(f"this rank isn't in the table (have spell IDs {same})" if same else "not in the table")))
+            continue
+        kind = ent.get("kind")
+        if kind == "class_buff":
+            kind = "self" if a.get("mine") else "group"
+        rec = dict(spell_id=sid, name=name, rank=a.get("rank"), kind=kind, mine=a.get("mine"), source=a.get("source"),
+                   effects={}, value_source="constants.yaml", notes=[], parts=[])
+        eff = ent.get("effects")
+        if eff == "camp":
+            tot = collections.Counter()
+            parts = camp_parts(text)
+            for part, ptxt in parts:
+                if part.lower().startswith("gained the following"):
+                    continue
+                want = camp_tab.get(part)
+                got = parse_effects(ptxt)
+                if want is None:
+                    unknown.append(dict(spell_id=sid, name=f"{name}: {part}", rank=None, source=a.get("source"),
+                                        text=ptxt, parsed=got, why="camp part not in constants.yaml camp:"))
+                    continue
+                missing = [k for k in want if k not in got]
+                if missing:
+                    unknown.append(dict(spell_id=sid, name=f"{name}: {part}", rank=None, source=a.get("source"),
+                                        text=ptxt, parsed=got, why=f"couldn't read {missing} from the text"))
+                    continue
+                for k in want:
+                    if k == "stat_mult":
+                        tot[k] = tot.get(k, 1.0) * got[k] if k in tot else got[k]
+                    else:
+                        tot[k] += got[k]
+                rec["parts"].append(dict(name=part, effects={k: got[k] for k in want}))
+            if not rec["parts"]:
+                unknown.append(dict(spell_id=sid, name=name, rank=None, source=a.get("source"), text=text,
+                                    parsed={}, why="Camp Benefits without readable parts"))
+            rec["effects"], rec["value_source"] = dict(tot), "tooltip"
+        elif eff == "tooltip":
+            got = parse_effects(text)
+            if not got:
+                unknown.append(dict(spell_id=sid, name=name, rank=a.get("rank"), source=a.get("source"), text=text,
+                                    parsed=got, why="its values are read from the tooltip, and it has none the export can read"))
+                continue
+            rec["effects"], rec["value_source"] = got, "tooltip"
+        else:
+            eff = dict(eff or {})
+            got = parse_effects(text)
+            used = False
+            for k in list(eff):
+                if k in got and k != "resist":
+                    if abs(got[k] - eff[k]) > 1e-9:
+                        rec["notes"].append(f"tooltip {k} {got[k]} differs from the table's {eff[k]}: using the tooltip")
+                    eff[k] = got[k]
+                    used = True
+            if used:
+                rec["value_source"] = "tooltip"
+            rec["effects"] = eff
+        known.append(rec)
+    if unknown:
+        raise UnknownBuffs(unknown)
+    return known
+
+
+def buff_sum(auras, key):
+    return sum(b["effects"].get(key, 0) for b in auras)
+
+
+def stat_mult(auras):
+    m = 1.0
+    for b in auras:
+        m *= b["effects"].get("stat_mult", 1.0)
+    return m
+
+
+# ---------------------------------------------------------------------------
+# Conversion factors measured across snapshots
+# ---------------------------------------------------------------------------
+def slope_fit(points):
+    """Least-squares slope and intercept of (x, y) points; se None unless there are more than two distinct x."""
+    xs = sorted({p[0] for p in points})
+    if len(xs) < 2:
+        return None
+    n = len(points)
+    mx = sum(p[0] for p in points) / n
+    my = sum(p[1] for p in points) / n
+    sxx = sum((p[0] - mx) ** 2 for p in points)
+    b = sum((p[0] - mx) * (p[1] - my) for p in points) / sxx
+    a = my - b * mx
+    se = None
+    if len(xs) > 2:
+        sse = sum((p[1] - a - b * p[0]) ** 2 for p in points)
+        se = math.sqrt(sse / (n - 2) / sxx)
+    return b, a, se, len(xs)
+
+
+def measure_conversions(snaps, snap, consts, buff_info):
+    """Conversion factors from snapshots at the snapshot's level with the same talents (one point per state)."""
+    lvl, tk = level_of(snap), talent_key(snap)
+    uniq, seen = [], set()
+    for s in snaps:
+        if not (s.get("complete") and s.get("stats") and level_of(s) == lvl and talent_key(s) == tk):
+            continue
+        k = s.get("hash") or s.get("id")
+        if k not in seen:
+            seen.add(k)
+            uniq.append(s)
+    pts = collections.defaultdict(list)
+    dpp = consts["conversions"]["DEFENSE_PER_PCT"]
+    for s in uniq:
+        st = s["stats"]
+        us = as_list(st.get("UnitStat"))
+        if len(us) < 5:
+            continue
+        try:
+            auras = classify_auras(s, consts, buff_info)
+        except Stop:
+            continue                  # a snapshot with an unknown buff can't be corrected for it
+        stat = {n: as_list(us[i])[1] for i, n in enumerate(STAT_NAMES)}
+        hp, mana = num(st.get("UnitHealthMax")), num(st.get("UnitPowerMax"))
+        ds = as_list(st.get("UnitDefenseSkill"))
+        defense = sum(ds[:2]) if ds else None
+        crit_buff = buff_sum(auras, "crit_pct")
+        if hp is not None:
+            pts["HP_PER_STA"].append((stat["sta"], hp - buff_sum(auras, "hp")))
+        if mana is not None:
+            pts["MANA_PER_INT"].append((stat["int"], mana - buff_sum(auras, "mana")))
+        crit = num(st.get("GetCritChance"))
+        if crit is not None:
+            pts["AGI_PER_CRIT"].append((stat["agi"], crit - crit_buff))
+        dodge = num(st.get("GetDodgeChance"))
+        if dodge is not None and defense is not None:
+            pts["AGI_PER_DODGE"].append((stat["agi"], dodge - buff_sum(auras, "dodge_pct") - (defense - 5 * lvl) / dpp))
+        sc = as_list(st.get("GetSpellCritChance"))
+        if len(sc) > 1 and num(sc[1]) is not None:
+            pts["INT_PER_SPELL_CRIT"].append((stat["int"], sc[1] - crit_buff))
+        reg = as_list(st.get("GetManaRegen"))
+        if len(reg) > 1 and num(reg[0]) is not None and num(reg[1]) is not None:
+            pts["SPI_REGEN"].append((stat["spi"], reg[0] - reg[1]))     # not-casting minus casting = Spirit regen
+        ap = [x for x in as_list(st.get("UnitAttackPower")) if num(x) is not None]
+        if ap:
+            pts["AP_PER_STR"].append((stat["str"], sum(ap) - buff_sum(auras, "ap")))
+    out = {}
+    n = len(uniq)
+    for key, p in pts.items():
+        f = slope_fit(p)
+        if not f:
+            continue
+        b, a, se, nx = f
+        src = f"snapshots:n={n}"
+        note = f"level {lvl}: {nx} distinct values"
+        if key in ("HP_PER_STA", "MANA_PER_INT", "AP_PER_STR"):
+            out[key] = V(rnd(b, 3), src, n=nx, se=rnd(se, 4), note=note)
+        elif key == "SPI_REGEN":
+            out["SPI_REGEN"] = V(rnd(b, 4), src, n=nx, se=rnd(se, 4),
+                                 note=f"level {lvl}: mana per second per Spirit outside the five-second rule (GetManaRegen)")
+            out["REGEN_BASE"] = V(rnd(a, 3), src, n=nx, note=f"level {lvl}: the same fit's intercept, mana per second")
+        elif b > 0:
+            out[key] = V(rnd(1.0 / b, 3), src, n=nx, se=rnd(se / b / b, 3) if se else None, note=note)
+    return out
+
+
+# ---------------------------------------------------------------------------
+# Tooltip damage values (Forever's tooltips include spell power)
+# ---------------------------------------------------------------------------
+def tooltip_value(rec, tip):
+    """(value, rounding sd, other part) from a spell's tooltip, or None."""
+    m = re.search(tip["pattern"], spell_text(rec), re.S)
+    if not m:
+        return None
+    nums = [int(x) for x in m.groups()]
+    d = tip.get("divisor", 1)
+    if tip.get("combine") == "mean":
+        v, sd = sum(nums) / len(nums), math.sqrt(len(nums) / 12) / len(nums)
+    else:
+        v, sd = sum(nums), math.sqrt(len(nums) / 12)
+    other = nums[tip["other_part"]] / d if "other_part" in tip else None
+    return v / d, sd / d, other
+
+
+def tooltip_series(snaps, snap, consts):
+    """Per ability: the tooltip damage at each level, talent set and spell power seen with the current rank; the spell
+    power coefficient as the slope within a level and talent set (the base can rise with level); and the damage at
+    0 spell power by level."""
+    out = {}
+    book_now, lvl_now, tal_now = spellbook(snap), level_of(snap), talent_key(snap)
+    for name, keys in (consts.get("abilities") or {}).items():
+        tip = keys.get("tooltip")
+        cur = book_now.get(tip["spell"]) if tip else None
+        tv_now = tooltip_value(cur, tip) if cur else None
+        if not tv_now:
+            continue
+        groups = collections.defaultdict(lambda: collections.defaultdict(set))   # (level, talents) -> sp -> values
+        for s in snaps:
+            if not (s.get("complete") and s.get("stats")):
+                continue
+            rec = spellbook(s).get(tip["spell"])
+            if not rec or rec.get("rank") != cur.get("rank"):
+                continue
+            tv, sp = tooltip_value(rec, tip), holy_sp(s)
+            if tv is not None and sp is not None:
+                groups[(level_of(s), talent_key(s))][sp].add(round(tv[0], 4))
+        e = dict(spell=tip["spell"], rank=cur.get("rank"), value_now=tv_now[0], sp_now=holy_sp(snap), level_now=lvl_now,
+                 other_tick=tv_now[2], rounding_sd=round(tv_now[1], 4),
+                 points=[dict(level=g[0], talents_as_now=g[1] == tal_now, sp=sp, values=sorted(v))
+                         for g, d in sorted(groups.items(), key=lambda kv: kv[0][0] or 0) for sp, v in sorted(d.items())])
+        if any(len(v) > 1 for d in groups.values() for v in d.values()):
+            e["note"] = "tooltips disagree at the same level, talents and spell power"
+            out[name] = e
+            continue
+        sxx = sxy = 0.0
+        used, n_sp = [], 0
+        for g, d in groups.items():
+            if len(d) < 2:
+                continue
+            xs = sorted(d)
+            ys = [next(iter(d[x])) for x in xs]
+            mx, my = sum(xs) / len(xs), sum(ys) / len(ys)
+            sxx += sum((x - mx) ** 2 for x in xs)
+            sxy += sum((x - mx) * (y - my) for x, y in zip(xs, ys))
+            used.append((g, xs, ys, mx, my))
+            n_sp += len(xs)
+        if sxx > 0:
+            b = sxy / sxx
+            se = tv_now[1] / math.sqrt(sxx)               # from the tooltips' rounding
+            dof = n_sp - len(used) - 1
+            if dof > 0:
+                rss = sum((y - my - b * (x - mx)) ** 2 for g, xs, ys, mx, my in used for x, y in zip(xs, ys))
+                se = max(se, math.sqrt(rss / dof / sxx))
+            by_level = collections.defaultdict(list)
+            for (lvl, _), d in groups.items():
+                by_level[lvl] += [next(iter(v)) - b * x for x, v in d.items()]
+            b0 = {lvl: sum(v) / len(v) for lvl, v in by_level.items()}
+            lv_used = sorted({g[0] for g, *_ in used}, key=lambda x: x or 0)
+            e.update(coef=b, coef_se=se, n_sp=n_sp, base0=b0.get(lvl_now), base0_by_level=dict(sorted(b0.items())),
+                     scope=("level " if len(lv_used) == 1 else "levels ") + ", ".join(str(x) for x in lv_used)
+                     + (" (each talent set apart)" if len(used) > len(lv_used) else ""))
+        else:
+            e["scope"] = "no level and talent set has two spell powers"
+        out[name] = e
+    return out
+
+
+def tooltip_level_shift(tip, pull_level):
+    """How much the tooltip's damage at 0 spell power rises from the pulls' level to the snapshot's, or None."""
+    b0 = (tip or {}).get("base0_by_level") or {}
+    now = (tip or {}).get("level_now")
+    if pull_level is None or now is None or pull_level == now or pull_level not in b0 or now not in b0:
+        return None
+    return b0[now] - b0[pull_level]
+
+
+# ---------------------------------------------------------------------------
+# CHAR
+# ---------------------------------------------------------------------------
+def unit_stat(st, i):
+    us = as_list(st.get("UnitStat"))
+    return as_list(us[i])[1] if len(us) > i else None
+
+
+def char_recorded(snap, auras):
+    st, h = snap.get("stats") or {}, snap.get("header") or {}
+    c = {}
+    S = "snapshot"
+    c["LEVEL"] = V(h.get("level"), S)
+    c["HP"] = V(num(st.get("UnitHealthMax")), S)
+    arm = as_list(st.get("UnitArmor"))
+    c["ARMOR"] = V(arm[1] if len(arm) > 1 else None, S)
+    ds = as_list(st.get("UnitDefenseSkill"))
+    c["DEF"] = V(sum(ds[:2]) if ds else None, S, note="base skill + modifier")
+    ap = [x for x in as_list(st.get("UnitAttackPower")) if num(x) is not None]
+    c["AP"] = V(sum(ap) if ap else None, S)
+    c["SP"] = V(holy_sp(snap), S, note="Holy spell damage bonus")
+    c["DODGE"] = V(rnd(num(st.get("GetDodgeChance"))), S)
+    c["PARRY"] = V(rnd(num(st.get("GetParryChance"))), S)
+    c["BLOCK"] = V(rnd(num(st.get("GetBlockChance"))), S)
+    c["STR"] = V(unit_stat(st, 0), S)
+    hit = num(st.get("GetHitModifier")) or 0
+    hr = [r.get("bonus") for r in as_list(st.get("ratings")) if isinstance(r, dict) and r.get("name") == "CR_HIT_MELEE"]
+    item_hit = (hr[0] or 0) if hr else 0
+    c["HIT"] = V(rnd(hit + item_hit), S, note=f"GetHitModifier {hit} + hit from items {item_hit}%")
+    c["CRIT"] = V(rnd(num(st.get("GetCritChance"))), S)
+    ep = as_list(st.get("GetExpertisePercent"))
+    c["EXP"] = V(rnd(num(ep[0])) if ep and num(ep[0]) is not None else 0.0, S)
+    dmg = as_list(st.get("UnitDamage"))
+    c["W_MIN"] = V(rnd(dmg[0], 2) if dmg else None, S, note="UnitDamage: weapon damage with attack power")
+    c["W_MAX"] = V(rnd(dmg[1], 2) if len(dmg) > 1 else None, S)
+    spd = st.get("UnitAttackSpeed")
+    spd = as_list(spd)[0] if isinstance(spd, (list, dict)) else spd
+    c["SPEED"] = V(rnd(num(spd), 3), S, note="UnitAttackSpeed, with any haste")
+    c["INT"] = V(unit_stat(st, 3), S)
+    c["SPI"] = V(unit_stat(st, 4), S)
+    c["MANA"] = V(num(st.get("UnitPowerMax")), S)
+    reg = as_list(st.get("GetManaRegen"))
+    stat_mp5 = round(5 * reg[1], 1) if len(reg) > 1 and num(reg[1]) is not None else 0
+    periodic = sum(b["effects"].get("mp5", 0) for b in auras if b["kind"] == "camp")
+    c["MP5"] = V(stat_mp5 + periodic, S, note=f"{stat_mp5} from items and auras (GetManaRegen while casting x 5)"
+                                               + (f" + {periodic} from the camp's Mana Well" if periodic else ""))
+    return c
+
+
+def buff_independent(rec, auras, consts, conv, items, weapon):
+    """CHAR with group, camp, world and consumable buffs taken off (your own buffs kept)."""
+    remove_kinds = {"group", "camp", "world", "consumable"}
+    removed = [b for b in auras if b["kind"] in remove_kinds]
+    kept = [b for b in auras if b["kind"] not in remove_kinds]
+    if any("stat_mult" in b["effects"] and b["name"] == "Blessing of Kings" for b in removed):
+        raise Stop("Blessing of Kings from another paladin is active; the buff-independent character keeps only your "
+                   "own Kings. Take a snapshot with your own Kings (or none) and rerun.")
+    c = {k: dict(v) for k, v in rec.items()}
+    val = {k: v["value"] for k, v in rec.items()}
+    m_now, m_kept = stat_mult(auras), stat_mult(kept)
+
+    def g(key):
+        x = conv.get(key)
+        return x["value"] if isinstance(x, dict) and x.get("value") else consts["conversions"][key]
+
+    def flat(key):
+        return sum(b["effects"].get(key, 0) for b in removed)
+
+    # effective stat now = (base + all buff points) x m_now; without the removed buffs: (base + kept points) x m_kept
+    st = {}
+    for i, n in enumerate(STAT_NAMES):
+        pts = flat(n) + flat("all_stats")
+        st[n] = pts
+    d = {}
+    us = {"str": val["STR"], "int": val["INT"], "spi": val["SPI"]}
+    for n in STAT_NAMES:
+        if n in us and us[n] is not None:
+            d[n] = (us[n] / m_now - st[n]) * m_kept - us[n]
+        else:
+            d[n] = None
+    # stamina and agility aren't CHAR keys; their changes come from the snapshot's UnitStat via items["now"]
+    for n in ("sta", "agi"):
+        x = items["unit_stat"].get(n)
+        d[n] = (x / m_now - st[n]) * m_kept - x if x is not None else -st[n] * m_kept
+
+    def setv(key, value, why):
+        if value is None or val.get(key) is None:
+            return
+        c[key] = V(rnd(float(value), 3), "snapshot-minus-buffs", note=f"{val[key]} as recorded; {why}")
+
+    names = ", ".join(sorted({b["name"] for b in removed})) or "none"
+    if d["str"]:
+        setv("STR", val["STR"] + d["str"], f"{d['str']:+.1f} Strength")
+    if d["int"]:
+        setv("INT", val["INT"] + d["int"], f"{d['int']:+.1f} Intellect")
+    if d["spi"]:
+        setv("SPI", val["SPI"] + d["spi"], f"{d['spi']:+.1f} Spirit")
+    hp_sta, mana_int, ap_str = g("HP_PER_STA"), g("MANA_PER_INT"), g("AP_PER_STR")
+    if d["sta"] or flat("hp"):
+        setv("HP", val["HP"] + hp_sta * d["sta"] - flat("hp"),
+             f"{d['sta']:+.1f} Stamina x {hp_sta}" + (f", {-flat('hp'):+} health" if flat("hp") else ""))
+    if d["int"] or flat("mana"):
+        setv("MANA", val["MANA"] + mana_int * d["int"] - flat("mana"), f"{d['int']:+.1f} Intellect x {mana_int}")
+    dap = ap_str * d["str"] - flat("ap")
+    if dap:
+        setv("AP", val["AP"] + dap, f"{dap:+.1f} attack power")
+        spd = (weapon or {}).get("speed") or val["SPEED"]
+        dw = dap / consts["conversions"]["AP_PER_DPS"] * spd
+        setv("W_MIN", val["W_MIN"] + dw, f"{dw:+.2f} weapon damage from attack power")
+        setv("W_MAX", val["W_MAX"] + dw, f"{dw:+.2f} weapon damage from attack power")
+    darm = consts["conversions"]["ARMOR_PER_AGI"] * d["agi"] - flat("armor")
+    if darm:
+        setv("ARMOR", val["ARMOR"] + darm, f"{-flat('armor'):+} armor, {d['agi']:+.1f} Agility")
+    dcrit = d["agi"] / g("AGI_PER_CRIT") - flat("crit_pct")
+    if abs(dcrit) > 1e-9:
+        setv("CRIT", val["CRIT"] + dcrit, f"{d['agi']:+.1f} Agility / {g('AGI_PER_CRIT')}"
+             + (f", {-flat('crit_pct'):+}% crit" if flat("crit_pct") else ""))
+    ddod = d["agi"] / g("AGI_PER_DODGE") - flat("dodge_pct")
+    if abs(ddod) > 1e-9:
+        setv("DODGE", val["DODGE"] + ddod, f"{d['agi']:+.1f} Agility / {g('AGI_PER_DODGE')}")
+    for key, fk in (("PARRY", "parry_pct"), ("BLOCK", "block_pct"), ("HIT", "hit_pct"), ("DEF", "defense")):
+        if flat(fk):
+            setv(key, val[key] - flat(fk), f"{-flat(fk):+} from buffs")
+    if flat("mp5"):
+        setv("MP5", val["MP5"] - flat("mp5"), f"{-flat('mp5'):+} MP5 from buffs")
+    if flat("sp"):
+        setv("SP", val["SP"] - flat("sp"), f"{-flat('sp'):+} spell power from buffs")
+    haste = 1.0
+    for b in removed:
+        haste *= 1 + b["effects"].get("haste_pct", 0) / 100
+    speed_note = None
+    if haste != 1.0 and val.get("SPEED"):
+        s_bi = val["SPEED"] * haste
+        setv("SPEED", s_bi, f"x {haste:.3f} without the haste buffs")
+        if weapon and weapon.get("speed") and abs(s_bi - weapon["speed"]) > 0.01:
+            speed_note = f"{s_bi:.3f} differs from the weapon's own speed {weapon['speed']}"
+    # spell power no listed buff explains (a party or instance effect with no visible aura)
+    sp_items = sum(i["stats"].get("Spell power", 0) for i in items["equipped"]) + sum(
+        s["stats"].get("Spell power", 0) for s in items["sets"])
+    sp_self = sum(b["effects"].get("sp", 0) for b in kept)
+    left = (c["SP"]["value"] or 0) - sp_items - sp_self
+    sp_check = dict(recorded=val["SP"], items=rnd(sp_items, 1), self_buffs=sp_self, unexplained=rnd(float(left), 1))
+    if abs(left) >= 1:
+        c["SP"] = V(rnd(sp_items + sp_self, 1), "items", note=f"{val['SP']} as recorded; {left:+.0f} spell power that no "
+                    "listed buff explains (a party or instance effect) is left out")
+    return c, removed, kept, sp_check, dict(removed=names, stat_mult_now=m_now, stat_mult_kept=m_kept,
+                                            speed_check=speed_note)
+
+
+# ---------------------------------------------------------------------------
+# Block value check
+# ---------------------------------------------------------------------------
+def block_value_check(items, strength, consts, shield_spec):
+    shield = [i for i in items["equipped"] if i.get("equip_loc") == "INVTYPE_SHIELD"]
+    sh_block = 0
+    for i in shield:
+        for ln in i.get("_lines", []):
+            m = re.match(r"^(\d+) Block$", ln)
+            if m:
+                sh_block = int(m.group(1))
+    total_bv = sum(i["stats"].get("Block value", 0) for i in items["equipped"]) + sum(
+        s["stats"].get("Block value", 0) for s in items["sets"])
+    other = total_bv - sh_block
+    offset = consts["conversions"]["BV_OFFSET"]
+    pred = shield_spec * (sh_block + other) + strength / consts["conversions"]["STR_PER_BV"] + offset
+    got = items.get("GetShieldBlock")
+    return dict(GetShieldBlock=got, predicted=rnd(pred, 2), difference=rnd(got - pred, 2) if got is not None else None,
+                formula=f"{shield_spec} x (shield block {sh_block} + item block value {rnd(float(other), 1)}) + Str {strength}/"
+                        f"{consts['conversions']['STR_PER_BV']} {offset:+}",
+                shield_block=sh_block, item_block_value=rnd(float(other), 1))
+
+
+# ---------------------------------------------------------------------------
+# Values from the combat logs (computed on the selected pulls and on bootstrap resamples)
+# ---------------------------------------------------------------------------
+def prepare_pulls(pairs, snaps, consts, rp):
+    """Per log pull: the snapshot in effect, its main-hand weapon and the swing interval (weapon speed with haste)."""
+    haste_by_id = {sid: e["effects"].get("haste_pct", 0) for sid, e in (consts.get("buffs") or {}).items()
+                   if isinstance(e.get("effects"), dict) and e["effects"].get("haste_pct")}
+    haste_by_name = {(consts["buffs"][sid]).get("name"): h for sid, h in haste_by_id.items()}
+    addon_of = {}
+    for a, lp in pairs:
+        if lp is not None:
+            addon_of.setdefault(id(lp), a)
+    weapons = {}
+    for lp in {id(lp): lp for a, lp in pairs if lp is not None}.values():
+        s = snapshot_at(snaps, lp["t0"])
+        if s is None:
+            continue
+        if s["id"] not in weapons:
+            weapons[s["id"]] = main_hand(s, consts, rp)
+        w = weapons[s["id"]]
+        a = addon_of.get(id(lp))
+        h = 1.0
+        if a is not None:
+            for sid in as_list(a.get("buffs")):
+                h *= 1 + haste_by_id.get(sid, 0) / 100
+        else:
+            for name in lp.get("buffs_at_start") or []:
+                h *= 1 + haste_by_name.get(name, 0) / 100
+        lp["_snapshot"] = s["id"]
+        lp["_haste"] = h
+        lp["_weapon"] = w
+        if w and w.get("speed"):
+            lp["_speed"] = w["speed"] / h
+
+
+def buckets(points):
+    """(sp, n, sum, sumsq) buckets of (sp, value) points."""
+    b = collections.defaultdict(lambda: [0, 0.0, 0.0])
+    for sp, v in points:
+        x = b[float(sp)]
+        x[0] += 1
+        x[1] += v
+        x[2] += v * v
+    return [(sp, x[0], x[1], x[2]) for sp, x in sorted(b.items())]
+
+
+def log_values(pulls, consts, ctx):
+    """Every scalar the export takes from the logs, for one set of pulls."""
+    s = pc.summarize(pulls, consts)
+    out = {"summary": s, "pulls": len(pulls)}
+    T = s.get("combat_s") or 0
+    # FIGHT
+    out["MOB_LVL"] = s.get("attacker_level_median")
+    out["N_MOBS_mean"] = s.get("attackers_per_pull_mean")
+    rate = s.get("swings_per_s_all")
+    out["swings_per_s_all"] = rate
+    out["MOB_SPEED"] = (ctx["n_mobs"] / rate) if rate else None
+    raw = s.get("swing_base_median_all_landed")
+    out["MOB_RAW_HIT"] = raw
+    ns = s.get("nonswing_landed_per_swing")
+    out["PHYS_SHARE"] = raw / (raw + ns) if raw and ns is not None else None
+    out["MOB_ARMOR"] = s.get("attacker_armor_median")
+    # TALENTS: block bonuses
+    br = s.get("block_by_state") or {}
+    for st, key in (("hs", "HS_BLOCK"), ("redoubt", "REDOUBT")):
+        if st in br and "bonus_pct" in br[st]:
+            out[key] = br[st]["bonus_pct"] / 100
+            out[key + "|se"] = br[st]["bonus_se_pct"] / 100
+            out[key + "|n"] = br[st]["n"]
+    inc = collections.Counter()
+    for p in pulls:
+        for oc in p["incoming_melee"].values():
+            inc.update(oc)
+    out["crits_taken"] = inc["crit"] + inc["crit_blocked"]
+    out["crits_blocked"] = inc["crit_blocked"]
+    out["blocks"] = inc["block_partial"] + inc["block_full"] + inc["crit_blocked"]
+    # white swings
+    wo = collections.Counter()
+    extra = 0
+    expected = 0.0
+    for p in pulls:
+        wo.update(p["outgoing_white"]["outcomes"])
+        extra += sum(p["extra_attacks"].values())
+        if p.get("_speed"):
+            expected += p["duration_s"] / p["_speed"]
+    nw = sum(wo.values())
+    for key, oc, scale in (("OWN_MISS", "miss", 100), ("MOB_DODGE", "dodge", 100), ("MOB_PARRY", "parry", 100),
+                           ("GLANCE", "glancing", 1)):
+        out[key] = scale * wo[oc] / nw if nw else None
+        out[key + "|x"], out[key + "|n"] = wo[oc], nw
+    out["GLANCE_DMG"] = s.get("glance_dmg_ratio") if wo["glancing"] >= consts["export"]["min_glances"] else None
+    if expected:
+        out["MELEE_ACTIVE"] = (nw - extra) / expected
+    # abilities
+    ab = s.get("abilities") or {}
+    for name, keys in (consts.get("abilities") or {}).items():
+        a = ab.get(name)
+        if not a:
+            continue
+        misses = sum(a["misses"].values())
+        out[f"{name}|attempts"] = a["hits"] + a["crits"] + misses
+        if "miss" in keys:
+            out[keys["miss"]] = a.get("miss_pct")
+            out[keys["miss"] + "|x"], out[keys["miss"] + "|n"] = misses, a["hits"] + a["crits"] + misses
+        if "crit" in keys:
+            out[keys["crit"]] = a.get("crit_pct")
+            out[keys["crit"] + "|x"], out[keys["crit"] + "|n"] = a["crits"], a["hits"] + a["crits"]
+        if "crit_mult" in keys and a.get("crit_mult"):
+            out[keys["crit_mult"]] = a["crit_mult"]
+        pts = [h for p in pulls for h in ((p.get("_hits") or {}).get(name) or [])]
+        out[f"{name}|hits"] = 0
+        if not pts:
+            continue
+        sb, sa = sum(h[1] for h in pts), sum(h[2] for h in pts)
+        # damage dealt runs a flat ~1 per hit above the log's base figure, whatever the hit's size; the base and
+        # coefficient below are in damage dealt, so the extra lands in the base
+        out[f"{name}|extra"], out[f"{name}|extra_n"] = (sa - sb) / len(pts), len(pts)
+        out[f"{name}|raw_mean"] = sa / len(pts)
+        vals = [(h[0], h[2], h[1]) for h in pts]          # (spell power, amount, base)
+        if name == consts["names"]["consecration"] and ctx.get("cons_split") is not None:
+            # ticks on the first four targets carry the extra damage; ticks below the split are the base part alone
+            lo = [v for v in vals if v[2] < ctx["cons_split"]]
+            vals = [v for v in vals if v[2] >= ctx["cons_split"]]
+            out[f"{name}|other_frac"] = len(lo) / len(pts)
+            out[f"{name}|other_mean"] = statistics.mean(v[1] for v in lo) if lo else None
+        elif name == "Holy Strike" and ctx.get("hstrike_wpn") is not None:
+            # take off the weapon part: the weapon's damage at the hit's attack power (the log's, less its offset)
+            per_dps, v2, ws = consts["conversions"]["AP_PER_DPS"], [], []
+            for p in pulls:
+                w, off = p.get("_weapon"), p.get("_ap_offset")
+                if not (w and w.get("speed")) or off is None:
+                    continue
+                for sp, b, amount, ap in (p.get("_hits") or {}).get(name) or []:
+                    if ap is None:
+                        continue
+                    wd = (w["min"] + w["max"]) / 2 + (ap - off) / per_dps * w["speed"]
+                    v2.append((sp, amount - ctx["hstrike_wpn"] * wd, b - ctx["hstrike_wpn"] * wd))
+                    ws.append(wd)
+            out[f"{name}|w_mean"] = statistics.mean(ws) if ws else None
+            vals = v2
+        if not vals:
+            continue
+        n = len(vals)
+        bk = buckets([(v[0], v[1]) for v in vals])
+        msp = sum(v[0] for v in vals) / n
+        mean = sum(v[1] for v in vals) / n
+        out[f"{name}|hits"] = n
+        out[f"{name}|mean_sp"], out[f"{name}|mean"] = msp, mean
+        out[f"{name}|base_mean"] = sum(v[2] for v in vals) / n
+        out[f"{name}|sp_range"] = max(v[0] for v in vals) - min(v[0] for v in vals)
+        coef = (ctx.get("coef") or {}).get(name)
+        if coef is not None:
+            out[f"{name}|base"] = mean - coef * msp
+        fit = pc.linfit(bk)
+        if fit:
+            out[f"{name}|fit_base"], out[f"{name}|fit_coef"], out[f"{name}|fit_se"] = fit
+    # casts (the model's fixed-rate mode)
+    cs = s.get("casts") or {}
+    if (cs.get("Judgement") or {}).get("per_10s"):
+        out["JUDGE_CD"] = 10 / cs["Judgement"]["per_10s"]
+    if (cs.get("Holy Strike") or {}).get("per_10s"):
+        out["HSTRIKE_CD"] = 10 / cs["Holy Strike"]["per_10s"]
+    if (cs.get("Consecration") or {}).get("per_10s") is not None:
+        out["CONS_UPTIME"] = min(1.0, cs["Consecration"]["per_10s"] * consts["conversions"]["TICKS_PER_CONSECRATION"] / 10)
+    for name in ("Judgement", "Holy Strike", "Consecration", "Holy Shield", "Seal of Fury"):
+        if name in cs:
+            out[f"cast|{name}|log_cost"] = cs[name].get("mean_cost")
+    out["OUT5_FRAC"] = s.get("OUT5_FRAC")
+    spike = ab.get(consts.get("shield_spike") or "")
+    if spike and (spike.get("hits") or spike.get("crits")):
+        out["SPIKE_DMG"] = spike.get("mean_hit")
+        out["SPIKE_PER_BLOCK"] = (spike["hits"] + spike.get("crits", 0)) / out["blocks"] if out["blocks"] else None
+    tot = collections.Counter()
+    for p in pulls:
+        for name, who in (consts.get("const_dps") or {}).items():
+            a = p["abilities"].get(name)
+            if a:
+                tot[who] += a["dmg"] + a["crit_dmg"]
+    if T:
+        out["CONST_DPS"] = (tot["self"] + tot["group"]) / T
+        out["CONST_DPS_self"] = tot["self"] / T
+    seal = sum((p["abilities"].get("Seal of Fury") or {}).get("dmg", 0)
+               + (p["abilities"].get("Seal of Fury") or {}).get("crit_dmg", 0) for p in pulls)
+    absorbed = sum(p.get("_absorbed", 0) for p in pulls)
+    out["seal_damage"], out["absorbed"] = seal, absorbed
+    out["ABSORB_EFF"] = absorbed / seal if seal and ctx.get("absorbs_read") else None
+    g = s.get("mana_gains") or {}
+    ss = g.get(consts["names"]["shield_spec"])
+    maxes = [p["mana"]["max"] for p in pulls if p["mana"]["max"]]
+    if ss and maxes:
+        out["ss_refund_log"] = ss["per_proc"] / statistics.mean(maxes)
+    ms = g.get("Mana Spring")
+    out["MANA_SPRING"] = (ms["total"] / T) if ms and T else 0.0
+    durs = [p["duration_s"] for p in pulls]
+    out["T_PULL"] = statistics.mean(durs) if durs else None
+    sm = [p["mana"]["start"] / p["mana"]["max"] for p in pulls if p["mana"]["start"] is not None and p["mana"]["max"]]
+    out["START_MANA"] = statistics.mean(sm) if sm else None
+    out["START_MANA|n"] = len(sm)
+    return out
+
+
+def bootstrap(pulls, consts, ctx, keys, B, seed):
+    """Standard error of each key over B resamples of the pulls (with replacement)."""
+    rng = random.Random(seed)
+    vals = collections.defaultdict(list)
+    for _ in range(B):
+        smp = [pulls[rng.randrange(len(pulls))] for _ in pulls]
+        v = log_values(smp, consts, ctx)
+        for k in keys:
+            x = v.get(k)
+            if isinstance(x, (int, float)) and not isinstance(x, bool) and not math.isnan(x):
+                vals[k].append(x)
+    return {k: (statistics.stdev(v) if len(v) > 1 else None) for k, v in vals.items()}
+
+
+def rate_se(x, n, scale):
+    """Agresti-Coull standard error of a proportion x/n (not zero when x is 0 or n)."""
+    if not n:
+        return None
+    nt = n + 4
+    p = (x + 2) / nt
+    return scale * math.sqrt(p * (1 - p) / nt)
+
+
+def combined_se(lv, se, key, scale=None):
+    """Bootstrap error, raised to the binomial error for rates and the parser's error for block bonuses."""
+    s = se.get(key)
+    if scale is not None and lv.get(key + "|n"):
+        b = rate_se(lv[key + "|x"], lv[key + "|n"], scale)
+        s = b if s is None else max(s, b)
+    if lv.get(key + "|se") is not None:
+        s = lv[key + "|se"] if s is None else max(s, lv[key + "|se"])
+    return s
+
+
+# ---------------------------------------------------------------------------
+# Sections
+# ---------------------------------------------------------------------------
+def choose_coefs(tips, probe, consts, model):
+    """Spell power coefficient per ability: the tooltips' slope if a level and talent set shows two spell powers,
+    else a resolved log fit, else the model's."""
+    ex, out = consts["export"], {}
+    for name, keys in (consts.get("abilities") or {}).items():
+        t = tips.get(name) or {}
+        if t.get("coef") is not None:
+            by_lvl = collections.defaultdict(dict)
+            for p in t["points"]:
+                by_lvl[p["level"]][p["sp"]] = "/".join(f"{v:g}" for v in p["values"])
+            pts = "; ".join(f"level {lvl}: " + ", ".join(f"{v} at {sp:g}" for sp, v in sorted(d.items()))
+                            for lvl, d in sorted(by_lvl.items(), key=lambda kv: kv[0] or 0))
+            out[name] = dict(value=t["coef"], source="tooltip", se=t["coef_se"], n=t["n_sp"],
+                             note=f"the tooltips' slope within {t['scope']}; damage at spell power: {pts}")
+            continue
+        c, s, rng = probe.get(f"{name}|fit_coef"), probe.get(f"{name}|fit_se"), probe.get(f"{name}|sp_range", 0)
+        if c is not None and s and rng >= ex["fit_min_sp_range"] and c > ex["fit_min_t"] * s:
+            out[name] = dict(value=c, source="log", se=s, n=probe.get(f"{name}|hits"),
+                             note=f"fitted to damage dealt over spell power {rng:.0f} apart")
+        else:
+            why = (f"the logs' spell power spread is {rng:.0f}" if rng < ex["fit_min_sp_range"]
+                   else f"the log fit {c:.3f} +/- {s:.3f} isn't resolved" if c is not None and s else "no fit")
+            out[name] = dict(value=model.ASSUMPTIONS[keys["coef"]], source="model", se=None, n=None,
+                             note=f"kept from the model: {why}, and no level of the tooltips shows two spell powers")
+    return out
+
+
+def talent_values(tal, book, lv, se, n_pulls):
+    t = {}
+    S, T = "snapshot", "tooltip"
+    P = f"pulls:n={n_pulls}"
+
+    def rank(name):
+        return tal.get(name, (0, ""))[0]
+
+    def text(name):
+        return tal.get(name, (0, ""))[1]
+
+    t["HOLY_SHIELD"] = V(bool(rank("Holy Shield")), S, note=f"talent rank {rank('Holy Shield')}")
+    if rank("Holy Shield") and lv.get("HS_BLOCK") is not None:
+        t["HS_BLOCK"] = V(rnd(lv["HS_BLOCK"]), P, n=lv.get("HS_BLOCK|n"), se=rnd(combined_se(lv, se, "HS_BLOCK")),
+                          note="block rate per swing with Holy Shield up, minus the rate with nothing up")
+    hsp = book.get("Holy Shield")
+    if hsp and hsp.get("base_cd"):
+        t["HS_INTERVAL"] = V(as_list(hsp["base_cd"])[0] / 1000, T, note="cooldown: cast on cooldown (the model's rotation)")
+    if rank("Redoubt") and lv.get("REDOUBT") is not None:
+        t["REDOUBT"] = V(rnd(lv["REDOUBT"]), P, n=lv.get("REDOUBT|n"), se=rnd(combined_se(lv, se, "REDOUBT")),
+                         note="block rate per swing with Redoubt up, minus the rate with nothing up")
+    elif not rank("Redoubt"):
+        t["REDOUBT"] = V(0.0, S, note="not talented")
+    m = re.search(r"(\d+)% chance after Blocking and a (\d+)% chance after receiving a non-periodic critical", text("Reckoning"))
+    if m:
+        t["RECK_BLOCK"] = V(int(m.group(1)) / 100, T, note=f"Reckoning {rank('Reckoning')}")
+        t["RECK_CRIT"] = V(int(m.group(2)) / 100, T, note=f"Reckoning {rank('Reckoning')}")
+    elif not rank("Reckoning"):
+        t["RECK_BLOCK"], t["RECK_CRIT"] = V(0.0, S, note="not talented"), V(0.0, S, note="not talented")
+    m = re.search(r"armor value from items by (\d+)%", text("Toughness"))
+    t["TOUGHNESS"] = V(1 + int(m.group(1)) / 100, T) if m else V(1.0, S, note="not talented")
+    m = re.search(r"absorbed by your shield by (\d+)%", text("Shield Specialization"))
+    t["SHIELD_SPEC"] = V(1 + int(m.group(1)) / 100, T) if m else V(1.0, S, note="not talented")
+    m = re.search(r"damage taken is reduced by (\d+)%", text("Improved Righteous Fury"))
+    t["IMP_RF"] = V(int(m.group(1)) / 100, T) if m else V(0.0, S, note="not talented")
+    if lv.get("crits_taken"):
+        t["TWO_ROLL"] = V(bool(lv.get("crits_blocked")), P, n=lv["crits_taken"],
+                          note=f"{lv.get('crits_blocked', 0)} of the {lv['crits_taken']} crits you took were blocked")
+    return t
+
+
+def assumption_values(tal, book, lv, se, n_pulls, conv, items, auras, consts, model, rec, coefs, tips):
+    a = {}
+    T, S = "tooltip", "snapshot"
+    P = f"pulls:n={n_pulls}"
+    MA = model.ASSUMPTIONS
+
+    def logv(key, nd=4, n=None, note=None, rate_scale=None, src_key=None):
+        x = lv.get(src_key or key)
+        if x is None:
+            return False
+        s = combined_se(lv, se, src_key or key, rate_scale)
+        a[key] = V(rnd(float(x), nd), P, n=n if n is not None else lv.get((src_key or key) + "|n"),
+                   se=rnd(s, nd) if s is not None else None, note=note)
+        return True
+
+    def keep(key, why):
+        a[key] = V(MA[key], "model", note=f"kept from the model: {why}")
+
+    bv = items["bv_check"]
+    a["SHIELD_BV"] = V(bv["shield_block"], T, note="the shield's 'N Block' line")
+    a["BV_FLAT"] = V(bv["item_block_value"], "items", note="block value on your other gear")
+    a["BV_OFFSET"] = V(consts["conversions"]["BV_OFFSET"], "constants.yaml",
+                       note=f"GetShieldBlock {bv['GetShieldBlock']} vs the formula's {bv['predicted']}")
+    # abilities: damage per hit = BASE + C x spell power
+    ex = consts["export"]
+    for name, keys in (consts.get("abilities") or {}).items():
+        ch = coefs[name]
+        a[keys["coef"]] = V(rnd(ch["value"], 4), ch["source"] if ch["source"] != "log" else P, n=ch.get("n"),
+                            se=rnd(ch["se"], 4) if ch.get("se") is not None else None, note=ch.get("note"))
+        n = lv.get(f"{name}|hits") or 0
+        tip = tips.get(name) or {}
+        if n >= ex["fit_min_hits"] and lv.get(f"{name}|base") is not None:
+            msp = lv[f"{name}|mean_sp"]
+            base = lv[f"{name}|base"]
+            bse = se.get(f"{name}|base")
+            if bse is not None and ch.get("se"):
+                bse = math.sqrt(bse ** 2 + (msp * ch["se"]) ** 2)
+            note = f"mean damage dealt per non-crit hit {lv[f'{name}|mean']:.1f} at spell power {msp:.0f}, less the coefficient x spell power"
+            if lv.get(f"{name}|w_mean") is not None:
+                note = (f"mean damage dealt per non-crit hit less HSTRIKE_WPN x weapon damage (mean {lv[f'{name}|w_mean']:.1f}) "
+                        f"is {lv[f'{name}|mean']:.1f} at spell power {msp:.0f}; less the coefficient x spell power")
+            if lv.get(f"{name}|other_frac") is not None:
+                note += (f"; ticks on the first four targets only ({100 * lv[f'{name}|other_frac']:.0f}% of ticks were "
+                         f"the base part alone, mean {lv.get(f'{name}|other_mean') or 0:.1f})")
+            shift = tooltip_level_shift(tip, lv.get("pull_level"))
+            if shift:
+                base += shift
+                note += (f"; {shift:+.2f} for level {tip['level_now']}: the tooltip's damage at 0 spell power moves that "
+                         f"much from level {lv['pull_level']}, where the pulls were")
+            a[keys["base"]] = V(rnd(base, 2), P, n=n, se=rnd(bse, 2) if bse is not None else None, note=note)
+        elif tip.get("base0") is not None:
+            a[keys["base"]] = V(rnd(tip["base0"], 2), T, n=tip.get("n_sp"),
+                                note=f"only {n} hits in the logs: the tooltip's damage at 0 spell power")
+        else:
+            keep(keys["base"], f"only {n} hits in the logs")
+        for f in ("miss", "crit"):
+            if f in keys and not logv(keys[f], nd=3, rate_scale=100):
+                keep(keys[f], "no attempts in the logs")
+        if "crit_mult" in keys and not logv(keys["crit_mult"], nd=3, n=n):
+            keep(keys["crit_mult"], "no crits in the logs")
+    hstrike = book.get("Holy Strike")
+    m = re.search(r"(\d+)% weapon damage", spell_text(hstrike)) if hstrike else None
+    if m:
+        a["HSTRIKE_WPN"] = V(int(m.group(1)) / 100, T, note=f"{m.group(1)}% weapon damage")
+    logv("JUDGE_CD", nd=2, note="seconds per Judgement cast in the pulls (the model's fixed-rate mode)")
+    logv("HSTRIKE_CD", nd=2, note="seconds per Holy Strike cast in the pulls (the model's fixed-rate mode)")
+    logv("CONS_UPTIME", nd=3, note="Consecration casts x 8 s / time (the model's fixed-rate mode)")
+    hsp = book.get("Holy Shield")
+    m = re.search(r"causes (\d+)% additional threat", spell_text(hsp)) if hsp else None
+    if m:
+        a["HS_THREAT"] = V(1 + int(m.group(1)) / 100, T)
+    ret = [b for b in auras if b["name"] == "Retribution Aura" and b["kind"] == "self"]
+    a["RET"] = V(bool(ret), S, note="your Retribution Aura is active" if ret else "no Retribution Aura of yours is active")
+    logv("OUT5_FRAC", nd=3, note="share of pull time 5 s or more after spending mana")
+    logv("SPIKE_DMG", nd=1, n=lv.get("blocks"))
+    logv("SPIKE_PER_BLOCK", nd=3, n=lv.get("blocks"), note="shield spike hits per block")
+    logv("CONST_DPS", nd=2, note="Touch of the Grave and group damage procs (Windfury, Fire Shield) per combat second")
+    for key in ("OWN_MISS", "MOB_DODGE", "MOB_PARRY"):
+        logv(key, nd=2, rate_scale=100, note="% of your white swings")
+    logv("GLANCE", nd=4, rate_scale=1, note="share of your white swings that glanced")
+    if not logv("GLANCE_DMG", nd=3, n=lv.get("GLANCE|x")):
+        keep("GLANCE_DMG", f"{lv.get('GLANCE|x', 0)} glancing blows, fewer than {ex['min_glances']}")
+    if not logv("MELEE_ACTIVE", nd=3, note="regular white swings / (combat time / swing interval at the pull's weapon speed and haste)"):
+        keep("MELEE_ACTIVE", "no weapon speed for the pulls")
+    if lv.get("ABSORB_EFF") is not None:
+        logv("ABSORB_EFF", nd=3, note=f"{lv['absorbed']} absorbed by Light's Fury / {lv['seal_damage']} Seal of Fury damage")
+    else:
+        keep("ABSORB_EFF", "no Seal of Fury damage or absorbs read")
+    kings = any(b["effects"].get("stat_mult") and b["name"] == "Blessing of Kings" for b in auras if b["kind"] == "self")
+    a["KINGS"] = V(consts["conversions"]["KINGS"] if kings else 1.0, S,
+                   note="your Blessing of Kings is active" if kings else "no Blessing of Kings of yours is active")
+    for key in ("INT_PER_SPELL_CRIT", "MANA_PER_INT", "HP_PER_STA", "AGI_PER_CRIT", "AGI_PER_DODGE", "SPI_REGEN",
+                "REGEN_BASE", "AP_PER_STR"):
+        if key in conv:
+            a[key] = conv[key]
+    imp_j = re.search(r"cooldown of your Judgement ability by (\d+) sec", tal.get("Improved Judgement", (0, ""))[1])
+    for key, name in consts["spellbook"]["cooldowns"].items():
+        sp = book.get(name)
+        if sp and sp.get("base_cd"):
+            cd = as_list(sp["base_cd"])[0] / 1000
+            note = None
+            if name == "Judgement" and imp_j:
+                note = f"spellbook {cd:g} s minus Improved Judgement {imp_j.group(1)} s"
+                cd -= int(imp_j.group(1))
+            a[key] = V(cd, T, note=note)
+    seal = book.get("Seal of Fury")
+    m = re.search(r"for (\d+) sec", spell_text(seal)) if seal else None
+    if m:
+        a["SEAL_DUR"] = V(float(m.group(1)), T)
+    for key, name in consts["spellbook"]["costs"].items():
+        sp = book.get(name)
+        if sp:
+            logc = lv.get(f"cast|{name}|log_cost")
+            a[key] = V(mana_cost(sp), S, note=(f"{sp.get('rank') or ''} spellbook cost; the combat log shows {logc}, "
+                                                f"its cost before talent discounts").strip() if logc else sp.get("rank"))
+    ss = tal.get("Shield Specialization")
+    if ss:
+        m = re.search(r"restore (\d+)% of your maximum Mana", ss[1])
+        if m:
+            chk = lv.get("ss_refund_log")
+            a["SS_REFUND"] = V(int(m.group(1)) / 100, T, note=f"the logs show {chk:.4f} of max mana per proc" if chk else None)
+        m = re.search(r"once every (\d+(?:\.\d+)?) sec", ss[1])
+        if m:
+            a["SS_ICD"] = V(float(m.group(1)), T)
+    logv("MANA_SPRING", nd=3, note="mana per second from Mana Spring in the pulls")
+    logv("T_PULL", nd=1, note="mean pull length, s")
+    logv("START_MANA", nd=3, note="mean mana at the start of a pull, as a share of max")
+    return a
+
+
+def ability_checks(lv, tips, coefs, consts):
+    """Per ability: what the logs show next to what the tooltip says, at the pulls' level."""
+    out, pl = {}, lv.get("pull_level")
+    for name, keys in (consts.get("abilities") or {}).items():
+        t = tips.get(name) or {}
+        n = lv.get(f"{name}|hits")
+        r = dict(hits=n, attempts=lv.get(f"{name}|attempts"), coefficient=dict(coefs[name]))
+        if n:
+            r.update(mean_sp=rnd(lv[f"{name}|mean_sp"], 1), mean_dealt=rnd(lv[f"{name}|mean"], 2),
+                     mean_base=rnd(lv[f"{name}|base_mean"], 2), dealt_minus_base=rnd(lv.get(f"{name}|extra"), 3),
+                     sp_range=lv.get(f"{name}|sp_range"), other_frac=rnd(lv.get(f"{name}|other_frac"), 3),
+                     weapon_mean=rnd(lv.get(f"{name}|w_mean"), 1))
+            if lv.get(f"{name}|fit_coef") is not None:
+                r["log_fit"] = dict(base=rnd(lv[f"{name}|fit_base"], 2), coef=rnd(lv[f"{name}|fit_coef"], 4),
+                                    se=rnd(lv[f"{name}|fit_se"], 4))
+        if t:
+            r["tooltip"] = {k: (rnd(v, 4) if isinstance(v, float) else v) for k, v in t.items()}
+            b0 = (t.get("base0_by_level") or {}).get(pl)
+            if t.get("coef") is not None and n and b0 is not None:
+                pred = b0 + t["coef"] * lv[f"{name}|mean_sp"]
+                r["tooltip_at_log_sp"] = rnd(pred, 2)
+                r["log_base_over_tooltip"] = rnd(lv[f"{name}|base_mean"] / pred, 3) if pred else None
+        out[name] = r
+    return out
+
+
+def not_filled(asm):
+    out = {
+        "RF": "Righteous Fury's extra Holy threat added (x2.7) or multiplied (x3.42): a modelling choice until threat "
+              "is measured in game.",
+        "LAM": "How much threat counts against survival: a choice, not a measurement.",
+        "MANA_LIMITED": "Casts limited by mana (v3) or fixed rates (v2): a modelling choice.",
+    }
+    for k, v in asm.items():
+        if v.get("source") == "model":
+            out[k] = v["note"]
+    return out
+
+
+# ---------------------------------------------------------------------------
+# Model and diff
+# ---------------------------------------------------------------------------
+def load_model(path=MODEL_PATH):
+    spec = importlib.util.spec_from_file_location("forever_prot_weights_model", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def diff_rows(export, model, tol):
+    rows = []
+    for sec in SECTIONS:
+        cur = getattr(model, sec)
+        new = export[sec]["recorded"] if sec == "CHAR" else export[sec]
+        for key in list(cur.keys()) + [k for k in new if k not in cur]:
+            old, ent = cur.get(key), new.get(key)
+            if ent is None:
+                rows.append((sec, key, old, None, None, None, "", "not filled"))
+                continue
+            v, s = ent["value"], ent.get("se")
+            numeric = all(isinstance(x, (int, float)) and not isinstance(x, bool) for x in (v, old))
+            delta = v - old if numeric else None
+            if old is None:
+                flag = "new"
+            elif not numeric:
+                flag = "*" if v != old else ""
+            elif s:
+                flag = "*" if abs(delta) > s else ""
+            else:
+                flag = "*" if abs(delta) > tol * max(1.0, abs(old)) else ""
+            rows.append((sec, key, old, v, delta, s, flag, ent.get("source")))
+    return rows
+
+
+def print_diff(rows, out=None):
+    out = out or sys.stdout
+    def fmt(x):
+        return "-" if x is None else (f"{x:.4g}" if isinstance(x, float) else str(x))
+
+    print("\nDifferences from the values hard-coded in the model (* = a change larger than its standard error, or any"
+          "\nchange for a value without one). The model file is not edited.", file=out)
+    print(f"  {'':4} {'key':18} {'model':>10} {'export':>10} {'change':>10} {'s.e.':>8}  source", file=out)
+    sec = None
+    for r in rows:
+        if r[0] != sec:
+            sec = r[0]
+            print(f"  {sec}", file=out)
+        print(f"  {r[6]:>4} {r[1]:18} {fmt(r[2]):>10} {fmt(r[3]):>10} {fmt(r[4]):>10} {fmt(r[5]):>8}  {r[7]}", file=out)
+    print(f"  {sum(1 for r in rows if r[6] == '*')} flagged.", file=out)
+
+
+# ---------------------------------------------------------------------------
+# Main
+# ---------------------------------------------------------------------------
+def build(args, consts, out=None):
+    out = out or sys.stdout
+    sv_path = args.sv or consts["paths"]["saved_variables"]
+    db = load_sv(sv_path)
+    buff_info = db.get("buff_info") or {}
+    snaps = snapshots(db)
+    snap = pick_snapshot(snaps, args.snapshot)
+    model = load_model(args.model or MODEL_PATH)
+    auras = classify_auras(snap, consts, buff_info)          # stops on unknown buffs
+    rp, rp_src = ratings_table(snap, consts)
+    items = items_section(db, snap, consts, rp)
+    st = snap.get("stats") or {}
+    for i, raw in zip(items["equipped"], [x for x in as_list(snap.get("equipped")) if isinstance(x, dict)]):
+        i["_lines"] = lines_of(raw)
+    items["GetShieldBlock"] = num(st.get("GetShieldBlock"))
+    items["unit_stat"] = {n: unit_stat(st, k) for k, n in enumerate(STAT_NAMES)}
+    tal, book = talents(snap), spellbook(snap)
+    ss_m = re.search(r"absorbed by your shield by (\d+)%", tal.get("Shield Specialization", (0, ""))[1])
+    items["bv_check"] = block_value_check(items, unit_stat(st, 0), consts, 1 + int(ss_m.group(1)) / 100 if ss_m else 1.0)
+    conv = measure_conversions(snaps, snap, consts, buff_info)
+    weapon = main_hand(snap, consts, rp)
+    rec = char_recorded(snap, auras)
+    bi, removed, kept, sp_check, bi_info = buff_independent(rec, auras, consts, conv, items, weapon)
+    tips = tooltip_series(snaps, snap, consts)
+
+    # pulls
+    sel, rule = select_pulls(db, snaps, snap, args)
+    t_from, t_to = sel[0]["start"], max(num(p.get("stop")) or p["start"] for p in sel)
+    logs = find_logs(consts, args.logs, t_from, t_to)
+    log_pulls, log_meta = parse_logs(logs, consts)
+    pairs = match_pulls(sel, log_pulls, consts["export"]["match_tolerance_s"])
+    if args.min_mobs:
+        pairs = [(a, lp) for a, lp in pairs if lp is None or lp["n_attackers"] >= args.min_mobs]
+    matched, seen = [], set()
+    for a, lp in pairs:
+        if lp is not None and (lp["log"], lp["index"]) not in seen:
+            seen.add((lp["log"], lp["index"]))
+            matched.append(lp)
+    no_log = [(a.get("id"), "logging was off" if a.get("logging") is False else "not in the logs (too short?)")
+              for a, lp in pairs if lp is None]
+    print(f"snapshot #{snap['id']} {snap.get('date')} ({snap.get('reason')}), level {level_of(snap)}, "
+          f"{(snap.get('header') or {}).get('zone')}", file=out)
+    print(f"pulls: {rule}: {len(pairs)} recorded, {len(matched)} found in the combat logs", file=out)
+    for pid, why in no_log:
+        print(f"  pull #{pid}: {why}", file=out)
+    for m in log_meta:
+        print(f"  log {m['log']}: {m['pulls']} pulls"
+              + (f"; unexpected layouts {m['unexpected_layout']}" if m['unexpected_layout'] else ""), file=out)
+    if not matched:
+        raise Stop("none of the selected pulls is in a combat log (logging was off?), so FIGHT and ASSUMPTIONS can't "
+                   "be measured. Choose logged pulls with --since/--instance.")
+    pull_levels = sorted({a.get("level") for a, lp in pairs if lp is not None})
+    if pull_levels and pull_levels != [level_of(snap)]:
+        print(f"  note: the pulls were at level {pull_levels}, the snapshot is at level {level_of(snap)}", file=out)
+    prepare_pulls(pairs, snaps, consts, rp)
+
+    # values from the logs
+    absorbs_read, snap_offs = False, {}
+    try:
+        snap_offs = scan_logs(logs, matched, consts, snaps)
+        absorbs_read = True
+    except (OSError, ValueError) as e:
+        print(f"  note: couldn't read absorbs and per-hit damage from the logs ({e})", file=out)
+    apo = ap_offsets(matched, snap_offs, consts)
+    for log, r in apo.items():
+        sn, sw = r.get("snapshots"), r.get("swings")
+        if sn and max(sn["readings"]) - min(sn["readings"]) > consts["export"]["ap_offset_tolerance"]:
+            print(f"  note: {log}: the log's attack power is above the snapshots' by {sorted(sn['readings'])}", file=out)
+        if sn and sw and abs(sw["offset"] - sn["median"]) > 3 * sw["se"] + consts["export"]["ap_offset_tolerance"]:
+            print(f"  note: {log}: white swings put the log's attack power {sw['offset']} +/- {sw['se']} above the game's, "
+                  f"the snapshots {sn['median']}", file=out)
+        if r["used"] is None:
+            print(f"  note: {log}: no snapshot nearby and too few white swings to calibrate its attack power; Holy "
+                  f"Strike's weapon part leaves its pulls out", file=out)
+    for lp in matched:
+        lp["_ap_offset"] = apo[lp["log"]]["used"]
+    wpn_m = re.search(r"(\d+)% weapon damage", spell_text(book["Holy Strike"])) if "Holy Strike" in book else None
+    cons_tip = tips.get(consts["names"]["consecration"]) or {}
+    other_tick = cons_tip.get("other_tick")
+    if other_tick is None:
+        other_tick = consts["conversions"]["CONS_EXTRA_TARGET_TICK"]
+    first4 = cons_tip.get("value_now") or (model.ASSUMPTIONS["CONS_TICK"] + model.ASSUMPTIONS["C_CONS"] * (holy_sp(snap) or 0))
+    ctx = dict(n_mobs=1, absorbs_read=absorbs_read, hstrike_wpn=int(wpn_m.group(1)) / 100 if wpn_m else None,
+               cons_split=(other_tick + first4) / 2, cons_other_tick=other_tick)
+    probe = log_values(matched, consts, ctx)
+    coefs = choose_coefs(tips, probe, consts, model)
+    ctx.update(n_mobs=max(1, int(round(probe["N_MOBS_mean"] or 1))), coef={k: v["value"] for k, v in coefs.items()})
+    lv = log_values(matched, consts, ctx)
+    lv["hstrike_wpn"] = ctx["hstrike_wpn"]
+    lv["pull_level"] = statistics.mode([a.get("level") for a, lp in pairs if lp is not None])
+    keys = [k for k, v in lv.items() if isinstance(v, (int, float)) and not isinstance(v, bool) and "|x" not in k]
+    B = args.bootstrap if args.bootstrap is not None else consts["export"]["bootstrap_samples"]
+    se = bootstrap(matched, consts, ctx, keys, B, consts["export"]["bootstrap_seed"]) if B > 1 else {}
+    for name, ch in coefs.items():       # a log-fitted coefficient's error: the larger of the fit's and the bootstrap's
+        if ch["source"] == "log" and se.get(f"{name}|fit_coef"):
+            ch["se"] = max(ch["se"], se[f"{name}|fit_coef"])
+    n = len(matched)
+    P = f"pulls:n={n}"
+    summ = lv["summary"]
+    fight = {
+        "MOB_LVL": V(lv["MOB_LVL"], P, n=summ.get("incoming_swings"), se=rnd(se.get("MOB_LVL"), 2),
+                     note="median level of the mobs that attacked you"),
+        "N_MOBS": V(ctx["n_mobs"], P, n=n, note=f"mean attackers per pull {lv['N_MOBS_mean']} (median "
+                                                f"{summ.get('attackers_per_pull_median')}), rounded"),
+        "MOB_SPEED": V(rnd(lv["MOB_SPEED"], 3), P, n=summ.get("incoming_swings"), se=rnd(se.get("MOB_SPEED"), 3),
+                       note=f"N_MOBS / {lv['swings_per_s_all']} swings per second at you, all outcomes (the model rolls "
+                            f"misses, dodges and parries itself; {summ.get('swings_per_s_landed')} landed)"),
+        "MOB_RAW_HIT": V(lv["MOB_RAW_HIT"], P, n=summ.get("incoming_swings"), se=rnd(se.get("MOB_RAW_HIT"), 1),
+                         note="median pre-mitigation size of the swings that landed"),
+        "PHYS_SHARE": V(rnd(lv["PHYS_SHARE"], 3), P, se=rnd(se.get("PHYS_SHARE"), 3),
+                        note=f"swing / (swing + {summ.get('nonswing_landed_per_swing')} other damage landed per swing), "
+                             f"the model's definition"),
+    }
+    if lv.get("MOB_ARMOR") is not None:
+        fight["MOB_ARMOR"] = V(lv["MOB_ARMOR"], P, se=rnd(se.get("MOB_ARMOR"), 0), note="median armor of the attackers")
+    tal_v = talent_values(tal, book, lv, se, n)
+    asm = assumption_values(tal, book, lv, se, n, conv, items, auras, consts, model, rec, coefs, tips)
+    bi_over = {"MANA_SPRING": V(0.0, "buff-independent", note="no shaman's Mana Spring")}
+    if lv.get("CONST_DPS_self") is not None:
+        bi_over["CONST_DPS"] = V(rnd(lv["CONST_DPS_self"], 2), P, note="without group damage procs (Windfury, Fire Shield)")
+    per_pull = []
+    for lp in sorted(matched, key=lambda p: p["t0"]):
+        ids = [a.get("id") for a, x in pairs if x is lp]
+        sm = lp["mana"]["start"] / lp["mana"]["max"] if lp["mana"]["start"] is not None and lp["mana"]["max"] else None
+        per_pull.append(dict(addon_ids=ids, log=lp["log"], index=lp["index"], start=lp["start"], zone=lp["zone"],
+                             length=lp["duration_s"], start_mana=rnd(sm, 4), n_attackers=lp["n_attackers"],
+                             snapshot=lp.get("_snapshot"), swing_interval=rnd(lp.get("_speed"), 3),
+                             haste=rnd(lp.get("_haste"), 3)))
+    pull_state = {}
+    for k in ("hp_max", "ap", "sp", "armor", "mana_max"):
+        xs = [lp["me_at_start"][k] for lp in matched if lp.get("me_at_start") and lp["me_at_start"].get(k) is not None]
+        if xs:
+            pull_state[k] = statistics.median(xs)
+    for i in items["equipped"]:
+        i.pop("_lines", None)
+    bv_check = items.pop("bv_check")
+    for k in ("GetShieldBlock", "unit_stat"):
+        items.pop(k, None)
+    export = {
+        "schema_version": EXPORT_SCHEMA,
+        "generated": dt.datetime.now().isoformat(timespec="seconds"),
+        "exporter": "scripts/fpl_export.py",
+        "sources": {"snapshot": "the addon's snapshot (game API)", "tooltip": "text of a spell, talent, buff or item",
+                    "items": "sum over the equipped items", "snapshots:n=K": "fitted across K snapshots",
+                    "pulls:n=K": "K combat-log pulls; se = bootstrap over pulls (binomial floor for rates)",
+                    "constants.yaml": "the constants file", "model": "kept from the model (see not_filled)",
+                    "snapshot-minus-buffs": "the snapshot with group, camp, world and consumable buffs taken off",
+                    "buff-independent": "a fixed choice for the buff-independent character"},
+        "saved_variables": sv_path,
+        "snapshot": dict(id=snap.get("id"), date=snap.get("date"), reason=snap.get("reason"), level=level_of(snap),
+                         zone=(snap.get("header") or {}).get("zone"), hash=snap.get("hash"),
+                         addon_version=snap.get("addon_version")),
+        "selection": dict(rule=rule, since=args.since, until=args.until, instance=args.instance, min_mobs=args.min_mobs,
+                          addon_pulls=[a.get("id") for a, lp in pairs], not_in_logs=[dict(id=i, why=w) for i, w in no_log],
+                          log_pulls=n, logs=log_meta, pull_levels=pull_levels),
+        "CHAR": {"recorded": rec, "buff_independent": bi},
+        "buffs": {"removed": removed, "kept": kept, "summary": bi_info},
+        "buff_independent_overrides": bi_over,
+        "FIGHT": fight,
+        "TALENTS": tal_v,
+        "ASSUMPTIONS": asm,
+        "per_pull": per_pull,
+        "checks": {"block_value": bv_check, "spell_power": sp_check, "in_pull_state": pull_state,
+                   "log_attack_power_offset": apo,
+                   "abilities": ability_checks(lv, tips, coefs, consts),
+                   "ratings_per_pct": {k: dict(value=rnd(float(v), 3), source=rp_src.get(k)) for k, v in rp.items() if v}},
+        "log_summary": summ,
+        "items": items,
+        "not_filled": not_filled(asm),
+    }
+    return export, model
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--sv", help="SavedVariables file (default: paths.saved_variables in constants.yaml)")
+    ap.add_argument("--snapshot", type=int, help="snapshot id (default: the latest complete one)")
+    ap.add_argument("--since", help="pulls starting at or after this local time, e.g. 2026-12-09T02:00")
+    ap.add_argument("--until", help="pulls starting at or before this local time")
+    ap.add_argument("--instance", help="only pulls in this instance (or zone); 'any' = any instance")
+    ap.add_argument("--min-mobs", type=int, default=0, help="only logged pulls with at least this many attackers")
+    ap.add_argument("--logs", nargs="+", help="combat log files (default: the ones in paths.combat_logs_dir that cover the pulls)")
+    ap.add_argument("--out", help="output file (default: inputs/fpl_inputs_<date>.json)")
+    ap.add_argument("--no-write", action="store_true", help="don't write the JSON file")
+    ap.add_argument("--no-diff", action="store_true", help="don't print the differences from the model")
+    ap.add_argument("--bootstrap", type=int, help="bootstrap resamples (default: export.bootstrap_samples)")
+    ap.add_argument("--model", help=argparse.SUPPRESS)
+    ap.add_argument("--constants", help=argparse.SUPPRESS)
+    args = ap.parse_args(argv)
+    consts = load_constants(args.constants)
+    try:
+        export, model = build(args, consts)
+    except Stop as e:
+        print(f"fpl_export: {e}", file=sys.stderr)
+        return 2
+    if not args.no_write:
+        path = args.out or os.path.join(REPO, consts["paths"]["inputs_dir"],
+                                        consts["export"]["output"].format(date=dt.date.today().isoformat()))
+        os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
+        with open(path, "w", encoding="utf-8") as fh:
+            json.dump(export, fh, indent=1, default=str)
+        print(f"wrote {path}")
+    if not args.no_diff:
+        print_diff(diff_rows(export, model, consts["export"]["flag_exact_tolerance"]))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

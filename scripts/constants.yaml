@@ -1,5 +1,5 @@
-# Constants for fpl_export.py and parse_combatlog.py.
-# Buff values and conversion factors for the export script are added in Phase 4.
+# Constants for fpl_export.py, parse_combatlog.py and the model's --inputs / --gear modes.
+# Every number the export needs lives here, not in code.
 
 paths:
   forever_root: "C:/Program Files (x86)/World of Warcraft/_forever_"
@@ -54,3 +54,220 @@ names:
     "Holy Shield": 10.0
     Judgement: 8.0
     "Swift Judgement": 60.0
+
+# ---------------------------------------------------------------------------
+# fpl_export.py
+# ---------------------------------------------------------------------------
+export:
+  output: "fpl_inputs_{date}.json"   # in paths.inputs_dir; {date} = YYYY-MM-DD of the run
+  bootstrap_samples: 200             # resamples of the selected pulls, for standard errors of log values
+  bootstrap_seed: 20261209
+  match_tolerance_s: 3.0             # an addon pull and a combat-log pull match if their starts are this close
+  log_margin_s: 120                  # a log file is read if it covers the pulls give or take this much
+  fit_min_sp_range: 15               # spell power spread (max - min) needed to fit a coefficient
+  fit_min_hits: 30                   # hits needed for a damage value
+  fit_min_t: 2.0                     # a log-fitted coefficient is used only if it is this many standard errors above 0
+  min_glances: 20                    # glancing blows needed to measure their size
+  ap_calibration_window_s: 60        # a log attack power reading this close to a snapshot calibrates the log
+  ap_offset_tolerance: 2             # readings that disagree by more are reported
+  min_swings_ap: 30                  # white swings needed to calibrate a log's attack power without a snapshot
+  flag_exact_tolerance: 0.0000001    # values without a standard error are flagged when they differ by more
+
+# Conversion factors. A value measured from two snapshots at the same level replaces the
+# fallback here; the fallbacks are the model's own constants.
+conversions:
+  HP_PER_STA: 15            # Forever: 15 health per Stamina (snapshots 2026-12-09: 25 Sta -> 375 HP)
+  MANA_PER_INT: 15          # 30 Int -> 450 mana (2026-12-09)
+  AP_PER_STR: 2             # paladin melee attack power per Strength
+  ARMOR_PER_AGI: 2
+  STR_PER_BV: 20            # block value per Strength
+  AP_PER_DPS: 14            # attack power per point of weapon damage per second
+  AGI_PER_CRIT: 20          # model fallback (Classic level 60); measured ~15.8 at level 48
+  AGI_PER_DODGE: 20
+  INT_PER_SPELL_CRIT: 54    # model fallback (Classic level 60); measured ~48 at level 48
+  SPI_REGEN: 0.1            # Classic: mana per second = Spirit / 10 + 7.5 (Spirit/5 + 15 per 2 s tick)
+  REGEN_BASE: 7.5
+  DEFENSE_PER_PCT: 25       # 0.04% dodge, parry, block and miss per defense point
+  KINGS: 1.10               # Blessing of Kings: total stats x 1.10
+  BV_OFFSET: -2             # block value = SHIELD_SPEC x (shield block + item block value) + Str/20 - 2 (stat-weights doc v3.9 fit)
+  TICKS_PER_CONSECRATION: 8
+  CONS_EXTRA_TARGET_TICK: 6 # the model's per-tick damage on targets past the first four
+
+# Rating points per 1% (per point for defense). The snapshot's own ratings (rating / bonus) win.
+ratings_per_pct:
+  CR_HIT_MELEE: 10          # 15 rating = 1.5% (snapshot 2026-12-09)
+  CR_HIT_SPELL: 10
+  CR_PARRY: 15              # 15 rating = 1% (snapshot 2026-12-09)
+  CR_DEFENSE_SKILL: 1       # items' "Defense Skill Rating" add 1 defense each (28 rating + 5 set = +33)
+  CR_DODGE: null            # unknown: items with these ratings are listed as not scored
+  CR_BLOCK: null
+  CR_CRIT_MELEE: null
+  CR_EXPERTISE: null
+
+# GetItemStats keys -> the model's stat names. {stat, rating} entries convert rating points to %.
+item_stats:
+  ITEM_MOD_STAMINA_SHORT: Stamina
+  ITEM_MOD_STRENGTH_SHORT: Strength
+  ITEM_MOD_AGILITY_SHORT: Agility
+  ITEM_MOD_INTELLECT_SHORT: Intellect
+  ITEM_MOD_SPIRIT_SHORT: Spirit
+  RESISTANCE0_NAME: Armor
+  ITEM_MOD_SPELL_POWER_SHORT: Spell power
+  ITEM_MOD_SPELL_DAMAGE_DONE_SHORT: Spell power
+  ITEM_MOD_ATTACK_POWER_SHORT: Attack power
+  ITEM_MOD_BLOCK_VALUE_SHORT: Block value
+  ITEM_MOD_MANA_REGENERATION_SHORT: MP5
+  ITEM_MOD_DEFENSE_SKILL_RATING_SHORT: {stat: Defense, rating: CR_DEFENSE_SKILL}
+  ITEM_MOD_HIT_RATING_SHORT: {stat: "Hit (1%)", rating: CR_HIT_MELEE}
+  ITEM_MOD_PARRY_RATING_SHORT: {stat: "Parry (1%)", rating: CR_PARRY}
+  ITEM_MOD_DODGE_RATING_SHORT: {stat: "Dodge (1%)", rating: CR_DODGE}
+  ITEM_MOD_BLOCK_RATING_SHORT: {stat: "Block (1%)", rating: CR_BLOCK}
+  ITEM_MOD_CRIT_RATING_SHORT: {stat: "Crit (1%)", rating: CR_CRIT_MELEE}
+  ITEM_MOD_EXPERTISE_RATING_SHORT: {stat: "Expertise (1%)", rating: CR_EXPERTISE}
+item_stats_ignored:          # known, not modelled
+  - ITEM_MOD_SHADOW_DAMAGE_DONE_SHORT
+  - ITEM_MOD_FIRE_DAMAGE_DONE_SHORT
+  - ITEM_MOD_FROST_DAMAGE_DONE_SHORT
+  - ITEM_MOD_NATURE_DAMAGE_DONE_SHORT
+  - ITEM_MOD_ARCANE_DAMAGE_DONE_SHORT
+  - ITEM_MOD_HEALTH_REGEN_SHORT
+  - ITEM_MOD_SPELL_HEALING_DONE_SHORT
+  - ITEM_MOD_DAMAGE_PER_SECOND_SHORT
+  - RESISTANCE1_NAME
+  - RESISTANCE2_NAME
+  - RESISTANCE3_NAME
+  - RESISTANCE4_NAME
+  - RESISTANCE5_NAME
+  - RESISTANCE6_NAME
+  - ITEM_MOD_FIRE_RESISTANCE_SHORT
+  - ITEM_MOD_NATURE_RESISTANCE_SHORT
+  - ITEM_MOD_FROST_RESISTANCE_SHORT
+  - ITEM_MOD_SHADOW_RESISTANCE_SHORT
+  - ITEM_MOD_ARCANE_RESISTANCE_SHORT
+
+# Buffs. Matched by spell ID (every rank has its own). kind:
+#   group, camp, world, consumable -> removed for the buff-independent character
+#   self, none                     -> kept
+#   class_buff                     -> self when you cast it, group when someone else did
+# effects are stat points before stat multipliers: sta str agi int spi all_stats armor hp mana ap sp
+# mp5 mana_per_s haste_pct hit_pct crit_pct dodge_pct parry_pct block_pct defense resist, and
+# stat_mult (Blessing of Kings 1.10; the camp's Fish Bowl 1.08), which multiplies all five stats.
+# "effects: tooltip" means the values are read from the buff's own tooltip (they scale with level);
+# the export stops if it can't read them. The export always reads the tooltip and uses its numbers
+# when they name the same stats; a table value that disagrees is reported.
+# Values below are Forever's, read from tooltips on 2026-12-09 unless noted.
+buffs:
+  2791: {name: "Power Word: Fortitude", rank: 4, kind: group, effects: {sta: 42}}
+  14818: {name: "Divine Spirit", rank: 2, kind: group, effects: {spi: 23}}
+  8163: {name: "Strength of Earth", rank: 3, kind: group, effects: {str: 25}}
+  10491: {name: "Mana Spring", rank: 2, kind: group, effects: {mana_per_s: 3.0}}    # "Gain 6 mana every 2 seconds"
+  10609: {name: "Windfury Totem", rank: 2, kind: group, effects: {}}                # extra attacks: in CONST_DPS
+  10957: {name: "Shadow Protection", rank: 2, kind: group, effects: {resist: 45}}
+  8095: {name: "Armor", rank: 3, kind: consumable, effects: {armor: 180}}          # Scroll of Protection III
+  16609: {name: "Warchief's Blessing", kind: world, effects: {hp: 300, mp5: 10, haste_pct: 15}}   # haste shows in UnitAttackSpeed (1.90 -> 1.652)
+  1249519: {name: "Well Fed", kind: consumable, effects: tooltip}
+  20217: {name: "Blessing of Kings", kind: class_buff, effects: {stat_mult: 1.10}}
+  10300: {name: "Retribution Aura", rank: 4, kind: class_buff, effects: {}}
+  1229741: {name: "Camp Benefits", kind: camp, effects: camp}
+
+# Auras with no effect on the model's stats, matched by name (any rank).
+buffs_by_name:
+  self: ["Righteous Fury", "Seal of Fury", "Seal of Wisdom", "Seal of the Crusader", "Seal of Righteousness",
+         "Seal of Command", "Seal of Light", "Seal of Justice", "Light's Fury", "Redoubt", "Holy Shield",
+         "Reckoning", "Consecration", "Templar's Bulwark", "Divine Protection", "Divine Shield",
+         "Retribution Aura", "Devotion Aura", "Concentration Aura", "Sanctity Aura",
+         "Fire Resistance Aura", "Frost Resistance Aura", "Shadow Resistance Aura", "Cannibalize"]
+  none: ["Find Minerals", "Find Herbs", "Find Treasure", "Sense Undead", "Well-Rested", "Summon Warhorse",
+         "Summon Charger", "Campfire Nearby", "Honorless Target", "Forbearance", "Renew", "Power Word: Shield",
+         "Weakened Soul", "Abolish Disease", "Drink", "Food", "Refreshment", "Resurrection Sickness",
+         "Ghost", "Dazed"]
+
+# Camp Benefits lists its parts as "Name: effect" lines. The numbers come from that text: they scale
+# with level, and not by the bands Wowhead publishes (Mana Well showed 29 at level 47, where the band says 24).
+# Parts and the class buff each replaces (research, 2026-12-09: Wowhead Forever, Blizzard news 24301516).
+camp:
+  "Mana Well": [mp5]                         # instead of Blessing of Wisdom
+  "Sharpening Wheel": [str]                  # Strength of Earth Totem
+  "Enchanted Lute": [armor, all_stats, resist]   # Mark of the Wild
+  "First Aid Kit": [sta]                     # Power Word: Fortitude
+  "Fish Bowl": [stat_mult]                   # Blessing of Kings: all stats +8%
+  "Incense Candle": [int]                    # Arcane Intellect
+  "Lodestone": [ap]                          # Blessing of Might: melee attack power
+  "Camp Chair": [crit_pct]                   # Moonkin Aura: crit with spells and attacks
+  "Faction Banner": [spi]                    # Divine Spirit
+
+# Combat-log ability names -> the model's keys. tooltip: where the spellbook states the damage at the
+# snapshot's spell power (Forever's tooltips include spell power), read from every snapshot to measure
+# the spell power coefficient. combine: mean of a range ("X to Y"), or sum of the parts; divisor: ticks.
+abilities:
+  "Seal of Fury":
+    base: SOF_BASE
+    coef: C_SOF
+    tooltip: {spell: "Seal of Fury", pattern: 'melee attacks to deal an additional (\d+) Holy damage'}
+  "Judgement of Fury":
+    base: JOF_BASE
+    coef: C_JOF
+    crit: JUDGE_CRIT
+    miss: JUDGE_MISS
+    tooltip: {spell: "Seal of Fury", pattern: 'inflicts (\d+) to (\d+) Holy damage', combine: mean}
+  "Holy Strike":
+    base: HSTRIKE_BASE
+    coef: C_HSTRIKE
+    tooltip: {spell: "Holy Strike", pattern: 'plus an additional (\d+) to (\d+) as Holy damage', combine: mean}
+  "Consecration":
+    base: CONS_TICK
+    coef: C_CONS
+    crit_mult: CONS_CRIT_MULT
+    miss: CONS_MISS
+    # per tick on one of the first four targets: (all targets + first four extra) / 8 ticks;
+    # targets past the first four take the first part only (the model's 6 per tick)
+    tooltip: {spell: "Consecration", pattern: 'doing (\d+) Holy damage over \d+ sec.*?additional (\d+) damage over',
+              combine: sum, divisor: 8, other_part: 0}
+  "Holy Shield":
+    base: HSHIELD_DMG
+    coef: C_HSHIELD
+    miss: HSH_MISS
+    tooltip: {spell: "Holy Shield", pattern: 'deals (\d+) Holy damage for each attack blocked'}
+  "Retribution Aura":
+    base: RET_BASE
+    coef: C_RET
+    miss: RET_MISS
+    tooltip: {spell: "Retribution Aura", pattern: 'Causes (\d+) Holy damage'}
+shield_spike: "Mithril Shield Spike"
+seal_absorb: "Light's Fury"                 # Seal of Fury's absorb shield
+# Damage counted in CONST_DPS ("other" threat). Group sources are left out of the buff-independent value.
+const_dps:
+  "Touch of the Grave": self
+  "Windfury Totem": group
+  "Fire Shield": group
+
+# Spellbook names for the model's costs and cooldowns (highest rank in the spellbook).
+spellbook:
+  costs: {COST_J: "Judgement", COST_HSTRIKE: "Holy Strike", COST_CONS: "Consecration",
+          COST_HSHIELD: "Holy Shield", COST_SEAL: "Seal of Fury"}
+  cooldowns: {JUDGE_CD_TRUE: "Judgement", SWIFT_CD: "Swift Judgement", HSTRIKE_CD_TRUE: "Holy Strike",
+              CONS_CD: "Consecration"}
+
+# Gear mode: what a Protection paladin can equip, and where.
+gear:
+  armor_subclasses: ["Cloth", "Leather", "Mail", "Plate", "Shields", "Miscellaneous", "Librams"]
+  weapon_subclasses: ["One-Handed Axes", "One-Handed Maces", "One-Handed Swords"]   # with a shield
+  slots:
+    INVTYPE_HEAD: [1]
+    INVTYPE_NECK: [2]
+    INVTYPE_SHOULDER: [3]
+    INVTYPE_CHEST: [5]
+    INVTYPE_ROBE: [5]
+    INVTYPE_WAIST: [6]
+    INVTYPE_LEGS: [7]
+    INVTYPE_FEET: [8]
+    INVTYPE_WRIST: [9]
+    INVTYPE_HAND: [10]
+    INVTYPE_FINGER: [11, 12]
+    INVTYPE_TRINKET: [13, 14]
+    INVTYPE_CLOAK: [15]
+    INVTYPE_WEAPON: [16]
+    INVTYPE_WEAPONMAINHAND: [16]
+    INVTYPE_SHIELD: [17]
+    INVTYPE_HOLDABLE: [17]
+    INVTYPE_RELIC: [18]
