@@ -1,0 +1,305 @@
+ForeverProtLogger 0.1.3 probe, schema 1, 2026-12-08 21:54:44
+Phiir, level 46 PALADIN
+Note: in this popup every | in game text is shown doubled as ||.
+
+== Build ==
+GetBuildInfo(): "1.60.1", "71346", "Dec  7 2026", 16001, "", " "
+select(4, GetBuildInfo()) = 16001   (use for ## Interface:)
+_VERSION = Lua 5.1
+WOW_PROJECT_ID = 18, WOW_PROJECT_CLASSIC = 2
+GetClassicExpansionLevel(): 0
+GetExpansionLevel(): 0
+
+== Compatibility layer (confirmed on Forever 2026-12-08, v0.1.2) ==
+API.GetAura -> C_UnitAuras.GetAuraDataByIndex (table)
+API.GetContainerItemLink -> C_Container.GetContainerItemLink
+API.GetContainerNumSlots -> C_Container.GetContainerNumSlots
+API.GetItemInfo -> C_Item.GetItemInfo
+API.GetItemStats -> C_Item.GetItemStats
+API.GetNumSpellTabs -> C_SpellBook.GetNumSpellBookSkillLines
+API.GetSpellBookItem -> C_SpellBook.GetSpellBookItemName + Info
+API.GetSpellCooldown -> C_Spell.GetSpellCooldown (table)
+API.GetSpellInfo -> C_Spell.GetSpellInfo (table)
+API.GetSpellPowerCost -> C_Spell.GetSpellPowerCost
+API.GetSpellTabInfo -> C_SpellBook.GetSpellBookSkillLineInfo (table)
+
+== Stats ==
+UnitStat(player,1): 147, 147, 69, 0
+UnitStat(player,2): 63, 63, 14, 0
+UnitStat(player,3): 228, 228, 151, 0
+UnitStat(player,4): 71, 71, 19, 0
+UnitStat(player,5): 91, 91, 28, 0
+UnitArmor(player): 537, 4273, 4273, 3736
+UnitDefense(player): MISSING
+UnitAttackPower(player): 412, 0, 0
+UnitDamage(player): 80.9143, 102.914, 0, 0, 0, 0, 1
+UnitAttackSpeed(player): 1.9, nil, nil
+UnitHealthMax(player): 3956
+UnitPowerMax(player,0): 1949
+UnitPower(player,0): <secret>
+GetDodgeChance(): 5.6306
+GetParryChance(): 6.69125
+GetBlockChance(): 5.76
+GetShieldBlock(): 58
+GetCritChance(): 10.8306
+GetSpellCritChance(2): 11.0691
+GetHitModifier(): 3
+GetSpellHitModifier(): 3
+GetSpellBonusDamage(2): 67
+GetSpellBonusHealing(): 73
+GetManaRegen(): 17.626, 0.001
+GetPowerRegen(): 17.626, 0.001
+GetExpertise(): 0, 0, 0
+UnitResistance(player,0): 537, 4273, 4273, 3736
+UnitResistance(player,1): 0, 0, 0, 0
+UnitResistance(player,2): 0, 0, 0, 0
+UnitResistance(player,3): 0, 0, 0, 0
+UnitResistance(player,4): 0, 0, 0, 0
+UnitResistance(player,5): 5, 5, 5, 0
+UnitResistance(player,6): 0, 0, 0, 0
+GetCombatRating: exists (function)
+GetCombatRatingBonus: exists (function)
+GetCombatRating(CR_DEFENSE_SKILL=2): 0
+GetCombatRatingBonus(CR_DEFENSE_SKILL=2): 0
+GetCombatRating(CR_DODGE=3): 0
+GetCombatRatingBonus(CR_DODGE=3): 0
+GetCombatRating(CR_PARRY=4): 15
+GetCombatRatingBonus(CR_PARRY=4): 1
+GetCombatRating(CR_BLOCK=5): 0
+GetCombatRatingBonus(CR_BLOCK=5): 0
+GetCombatRating(CR_HIT_MELEE=6): 15
+GetCombatRatingBonus(CR_HIT_MELEE=6): 1.5
+GetCombatRating(CR_HIT_SPELL=8): 15
+GetCombatRatingBonus(CR_HIT_SPELL=8): 1.5
+GetCombatRating(CR_CRIT_MELEE=9): 0
+GetCombatRatingBonus(CR_CRIT_MELEE=9): 0
+GetCombatRating(CR_CRIT_SPELL=11): 0
+GetCombatRatingBonus(CR_CRIT_SPELL=11): 0
+GetCombatRating(CR_EXPERTISE=24): 0
+GetCombatRatingBonus(CR_EXPERTISE=24): 0
+GetCombatRating(CR_HASTE_MELEE=18): 0
+GetCombatRatingBonus(CR_HASTE_MELEE=18): 0
+GetCombatRating(1..30) non-zero: 4=15, 6=15, 7=15, 8=15
+
+== Talents ==
+C_Traits: exists (table)
+C_ClassTalents: exists (table)
+C_SpecializationInfo: exists (table)
+GetNumTalentTabs(): MISSING
+GetTalentInfo(1,1) [full return list]: MISSING
+UnitCharacterPoints(player): MISSING
+C_ClassTalents (31 keys): CanChangeTalents, CanCreateNewConfig, CanEditTalents, CommitConfig, DeleteConfig, GetActiveConfigID, GetActiveHeroTalentSpec, GetConfigIDsBySpecID, GetHasStarterBuild, GetHeroTalentSpecsForClassSpec, GetLastSelectedSavedConfigID, GetNextStarterBuildPurchase, GetStarterBuildActive, GetTraitTreeForSpec, HasUnspentHeroTalentPoints, HasUnspentTalentPoints, ImportLoadout, InitializeViewLoadout, IsConfigPopulated, LoadConfig, RenameConfig, RequestNewConfig, SaveConfig, SetStarterBuildActive, SetUsesSharedActionBars, SwitchToLoadoutByIndex, SwitchToLoadoutByName, SwitchToSpecializationByIndex, SwitchToSpecializationByName, UpdateLastSelectedSavedConfigID, ViewLoadout
+C_SpecializationInfo (31 keys): CanPlayerUsePVPTalentUI, CanPlayerUseTalentSpecUI, CanPlayerUseTalentUI, GetActiveSpecGroup, GetAllClassIDs, GetAllSelectedPvpTalentIDs, GetClassIDFromSpecID, GetCombatConfigIDForSpecGroup, GetInspectSelectedPvpTalent, GetInspectSpecialization, GetNumSpecializationsForClassID, GetPvpTalentAlertStatus, GetPvpTalentInfo, GetPvpTalentSlotInfo, GetPvpTalentSlotUnlockLevel, GetPvpTalentUnlockLevel, GetSpecIDs, GetSpecialization, GetSpecializationInfo, GetSpecializationMasterySpells, GetSpellsDisplay, GetTalentInfo, HasPlayerEarnedATalentPoint, IsInitialized, IsPvpTalentLocked, IsSpecSelectionEnabled, MatchesCurrentSpecSet, SetActiveSpecGroup, SetPetSpecialization, SetPvpTalentLocked, SetSpecialization
+C_Traits (53 keys): CanEditConfig, CanPurchaseRank, CanRefundRank, CascadeRepurchaseRanks, ClearCascadeRepurchaseHistory, CloseTraitSystemInteraction, CommitConfig, ConfigHasStagedChanges, GenerateImportString, GenerateInspectImportString, GetConditionInfo, GetConfigIDBySystemID, GetConfigIDByTreeID, GetConfigInfo, GetConfigVariationID, GetConfigsByType, GetDefinitionInfo, GetEntryInfo, GetGroupCurrencyInfo, GetGroupDisplayInfoByTreeID, GetIncreasedTraitData, GetLoadoutSerializationVersion, GetMaxAvailableTraitCurrency, GetNodeCost, GetNodeInfo, GetStagedChanges, GetStagedChangesCost, GetSubTreeInfo, GetSystemIDByTreeID, GetTraitCurrencyForAchievement, GetTraitCurrencyInfo, GetTraitDescription, GetTraitSystemFlags, GetTraitSystemWidgetSetID, GetTreeCurrencyInfo, GetTreeHash, GetTreeInfo, GetTreeNodes, HasValidInspectData, IsReadyForCommit, PurchaseAllRanks, PurchaseRank, RefundAllRanks, RefundRank, ResetTree, ResetTreeByCurrency, RollbackConfig, SetSelection, StageConfig, TalentTestUnlearnSpells, TryPurchaseAllRanks, TryPurchaseToNode, TryRefundToNode
+C_SpecializationInfo.GetSpecialization(): 1
+C_SpecializationInfo.GetTalentInfo({tier=1,column=1}): nil
+C_SpecializationInfo.GetNumSpecializationsForClassID(2): 1
+C_ClassTalents.GetActiveConfigID(): 268209
+C_Traits.GetConfigInfo -> {ID=268209, name="Paladin", treeIDs={1=1100}, type=4, usesSharedActionBars=false}
+tree 1100: 51 nodes
+  first GetNodeInfo: {ID=105320, activeEntry={entryID=130014, rank=0}, activeRank=0, canPurchaseRank=false, canRefundRank=false, conditionIDs={1=43327}, currentRank=0, entryIDs={1=130014}, entryIDsWithCommittedRanks={}, flags=0, groupIDs={1=11480, 2=11486}, isAvailable=false, isCascadeRepurchasable=false, isDisplayError=false, isVisible=true, maxRanks=1, meetsEdgeRequirements=false, nextEntry={entryID=130014, rank=1}, posX=1620, posY=5730, ranksIncreased=0, ranksPurchased=0, totalMaxRanks=1, type=0, visibleEdges={}}
+  nodes with points (14): Templar's Bulwark 1/1 (pos 5020,3330); Redoubt 5/5 (pos 6220,2130); Reckoning 4/5 (pos 6220,4530); Holy Shield 1/1 (pos 5620,4530); Toughness 3/5 (pos 6820,3330); Sacred Duty 2/2 (pos 6820,2730); Improved Righteous Fury 3/3 (pos 5620,3930); Precision 3/3 (pos 5020,2730); Pursuit of Justice 2/2 (pos 10880,3330); Conviction 3/3 (pos 9680,2730); Improved Judgement 2/2 (pos 9080,2730); Benediction 5/5 (pos 10280,2130); Shield Specialization 2/2 (pos 6220,3330); Swift Judgement 1/1 (pos 5020,3930)
+global functions matching 'Talent': AddSpecAndTalentTutorials, AreTalentsLocked, CheckTalentMasterDist, ClearFailedPVPTalentIDs, ClearFailedTalentIDs, ConfirmTalentWipe, ConfirmTalentWipeDialog_Show, GarrisonTalentAlertFrame_SetUp, GetFailedPVPTalentIDs, GetFailedTalentIDs, GetGarrisonTalentCostString, GetInspectTalent, GetMaxTalentTier, GetNumUnspentPvpTalents, GetNumUnspentTalents, GetPvpTalentInfoByID, GetPvpTalentInfoBySpecialization, GetPvpTalentLink, GetTalentInfoByID, GetTalentInfoBySpecialization, GetTalentLink, GetTalentMicroButton, GetTalentTierInfo, IsStarterTalentTutorialEnabled, IsTalentTutorialEnabled, LearnPvpTalent, LearnPvpTalents, LearnTalent, LearnTalents, OpenOrderHallTalentUI, PickupPvpTalent, PickupTalent, RemovePvpTalent, RemoveTalent, TalentFrame_Clear, TalentFrame_Load, TalentFrame_Update, TalentFrame_UpdateRowGlow, TalentFrame_UpdateSpecInfoCache, ToggleOrderHallTalentUI
+
+== Spells ==
+C_SpellBook: exists (table)
+C_Spell: exists (table)
+GetNumSpellTabs(): MISSING
+GetSpellTabInfo(1): MISSING
+GetSpellTabInfo(2): MISSING
+C_SpellBook.GetNumSpellBookSkillLines(): 4
+GetSpellBookItemName(1,"spell"): MISSING
+GetSpellBookItemInfo(1,"spell"): MISSING
+C_SpellBook.GetSpellBookItemName(1,bank): "Attack", ""
+Spellbook via API: 4 tabs, 103 slots read
+Sample spell: slot 49 {kind=1, name="Holy Shield", rank="Rank 1", spellID=20925}
+GetSpellInfo(20925): MISSING
+C_Spell.GetSpellInfo(20925): {castTime=0, iconID=135880, maxRange=0, minRange=0, name="Holy Shield", originalIconID=135880, spellID=20925}
+GetSpellSubtext(20925): MISSING
+GetSpellPowerCost(20925): MISSING
+C_Spell.GetSpellPowerCost(20925): {1={cost=90, costPerSec=0, costPercent=0, hasRequiredAura=false, minCost=90, name="MANA", requiredAuraID=0, type=0}}
+GetSpellCooldown(20925): MISSING
+C_Spell.GetSpellCooldown(20925): {duration=0, isActive=false, isEnabled=true, modRate=1, startTime=0}
+GetSpellDescription(20925): MISSING
+GetSpellLink(20925): MISSING
+API.GetSpellInfo -> {castTime=0, icon=135880, name="Holy Shield", rank="Rank 1", spellID=20925}
+API.GetSpellPowerCost -> {1={cost=90, costPerSec=0, costPercent=0, hasRequiredAura=false, minCost=90, name="MANA", requiredAuraID=0, type=0}}
+C_Spell.GetSpellDescription(20925): "Increases chance to block by 30% for 10 sec, and deals 66 Holy damage for each attack blocked while active.  Damage caused by Holy Shield causes 20% additional threat. Each block expends a charge. 4 charges."
+GameTooltip:SetSpellBookItem(49) -> 6 lines
+    Holy Shield
+    90 Mana
+    Instant   >> 10 sec cooldown
+    Increases chance to block by 30% for 10 sec, and deals 66 Holy damage for each attack blocked while active.  Damage caused by Holy Shield causes 20% additional threat. Each block expends a charge. 4 charges.
+    SpellID   >> 20925
+    IconID   >> 135880
+GameTooltip:SetSpellByID(20925) -> 6 lines
+    Holy Shield
+    90 Mana
+    Instant   >> 10 sec cooldown
+    Increases chance to block by 30% for 10 sec, and deals 66 Holy damage for each attack blocked while active.  Damage caused by Holy Shield causes 20% additional threat. Each block expends a charge. 4 charges.
+    SpellID   >> 20925
+    IconID   >> 135880
+C_TooltipInfo.GetSpellByID(20925): 4 lines
+      Holy Shield
+      90 Mana
+      Instant   >> 10 sec cooldown
+      Increases chance to block by 30% for 10 sec, and deals 66 Holy damage for each attack blocked while active.  Damage caused by Holy Shield causes 20% additional threat. Each block expends a charge. 4 charges.
+C_TooltipInfo.GetSpellBookItem(49): 4 lines
+      Holy Shield
+      90 Mana
+      Instant   >> 10 sec cooldown
+      Increases chance to block by 30% for 10 sec, and deals 66 Holy damage for each attack blocked while active.  Damage caused by Holy Shield causes 20% additional threat. Each block expends a charge. 4 charges.
+
+== Items ==
+GetInventoryItemLink(player,16) = "|cnIQ3:|Hitem:279886:853:::::::46:1486::11:::::::|h[Sacrificial Sword]|h|r"
+  GetItemInfo(link): MISSING
+  C_Item.GetItemInfo(link): "Sacrificial Sword", "|cnIQ3:|Hitem:279886:853:::::::46:1486::11:::::::|h[Sacrificial Sword]|h|r", 3, 42, 1, "Weapon", "One-Handed Swords", 1, "INVTYPE_WEAPONMAINHAND", 135350, 14743, 2, 7, 1, 0, nil, false, ""
+  GetItemStats(link): MISSING
+  C_Item.GetItemStats(link): {ITEM_MOD_DAMAGE_PER_SECOND_SHORT=18.9474, ITEM_MOD_SPELL_POWER_SHORT=48, ITEM_MOD_SPIRIT_SHORT=5, ITEM_MOD_STAMINA_SHORT=8}
+  GetDetailedItemLevelInfo(link): MISSING
+  C_Item.GetDetailedItemLevelInfo(link): 42, false, 42
+  GameTooltip:SetInventoryItem -> 14 lines
+      Sacrificial Sword
+      Soulbound
+      Main Hand   >> Sword
+      25 - 47 Damage   >> Speed 1.90
+      (18.9 damage per second)
+      +8 Stamina
+      +5 Spirit
+      Equip: Increases damage and healing done by magical spells and effects by up to 48.
+      Enchanted: Beastslaying +6
+      Durability 90 / 90
+      Equipment Sets: |cFFFFFFFFProtection|r
+      Sell Price: 1|A:coin-gold:14:14:2:0|a 47|A:coin-silver:14:14:2:0|a 43|A:coin-copper:14:14:2:0|a
+      ItemID   >> 279886
+      IconID   >> 135350
+GetInventoryItemLink(player,17) = "|cnIQ2:|Hitem:275051:463:::::::46:1486::11:::::::|h[Twilight Barrier]|h|r"
+  GetItemInfo(link): MISSING
+  C_Item.GetItemInfo(link): "Twilight Barrier", "|cnIQ2:|Hitem:275051:463:::::::46:1486::11:::::::|h[Twilight Barrier]|h|r", 2, 46, 0, "Armor", "Shields", 1, "INVTYPE_SHIELD", 134949, 11685, 4, 6, 1, 0, nil, false, ""
+  GetItemStats(link): MISSING
+  C_Item.GetItemStats(link): {ITEM_MOD_STAMINA_SHORT=5, ITEM_MOD_STRENGTH_SHORT=9, RESISTANCE0_NAME=1436}
+  GetDetailedItemLevelInfo(link): MISSING
+  C_Item.GetDetailedItemLevelInfo(link): 46, false, 46
+  GameTooltip:SetInventoryItem -> 14 lines
+      Twilight Barrier
+      Transmogrified to:
+      Warrior's Shield
+      Soulbound
+      Off Hand   >> Shield
+      1,436 Armor
+      21 Block
+      +9 Strength
+      +5 Stamina
+      Enchanted: Mithril Spike (16-20)
+      Durability 85 / 85
+      Sell Price: 1|A:coin-gold:14:14:2:0|a 16|A:coin-silver:14:14:2:0|a 85|A:coin-copper:14:14:2:0|a
+      ItemID   >> 275051
+      IconID   >> 134949
+GetInventoryItemID(player,17): 275051
+NUM_BAG_SLOTS = 4, BANK_CONTAINER = nil, NUM_BANKBAGSLOTS = nil
+Enum.BagIndex = {AccountBankTab_1=15, AccountBankTab_2=16, AccountBankTab_3=17, AccountBankTab_4=18, AccountBankTab_5=19, AccountBankTab_6=20, AccountBankTab_7=21, AccountBankTab_8=22, AccountBankTab_9=23, Accountbanktab=-3, Backpack=0, Bag_1=1, Bag_2=2, Bag_3=3, Bag_4=4, CharacterBankTab_1=6, CharacterBankTab_2=7, CharacterBankTab_3=8, CharacterBankTab_4=9, CharacterBankTab_5=10, CharacterBankTab_6=11, CharacterBankTab_7=12, CharacterBankTab_8=13, CharacterBankTab_9=14, Characterbanktab=-2, Keyring=-1, ReagentBag=5}
+C_TooltipInfo.GetInventoryItem(player,17): 12 lines
+      Twilight Barrier
+      Transmogrified to:
+      Warrior's Shield
+      Soulbound
+      Off Hand   >> Shield
+      1,436 Armor
+      21 Block
+      +9 Strength
+      +5 Stamina
+      Enchanted: Mithril Spike (16-20)
+      Durability 85 / 85
+
+C_Container.GetContainerNumSlots(0): 20
+GetContainerNumSlots(0): MISSING
+C_Container.GetContainerItemInfo(0,1): {hasLoot=false, hasNoValue=true, hyperlink="|cnIQ1:|Hitem:6948::::::::46:1486::75:::::::|h[Hearthstone]|h|r", iconFileID=134414, isBound=true, isFiltered=false, isLocked=false, isReadable=false, itemID=6948, itemName="Hearthstone", quality=1, stackCount=1}
+GetContainerItemInfo(0,1): MISSING
+C_Container.GetContainerItemLink(0,1): "|cnIQ1:|Hitem:6948::::::::46:1486::75:::::::|h[Hearthstone]|h|r"
+
+== Auras on player ==
+UnitAura(player,1,HELPFUL) [full return list]: MISSING
+UnitBuff(player,1): MISSING
+C_UnitAuras.GetAuraDataByIndex(player,1,HELPFUL): {applications=0, auraInstanceID=5, canActivePlayerDispel=false, canApplyAura=true, duration=0, expirationTime=0, hideOnPartyFrames=false, icon=136025, isBossAura=false, isDPSRoleAura=false, isFromPlayerOrPlayerPet=true, isHarmful=false, isHealerRoleAura=false, isHelpful=true, isNameplateOnly=false, isRaid=false, isStealable=false, isTankRoleAura=false, name="Find Minerals", nameplateShowAll=false, nameplateShowPersonal=false, points={}, sourceUnit="player", spellId=2580, timeMod=1}
+C_UnitAuras.GetBuffDataByIndex: exists (function)
+AuraUtil.ForEachAura: exists (function)
+API.GetAura buffs: 6 found, 0 nil holes between them; 1:Find Minerals(2580) src=player; 2:Retribution Aura(10300) src=player; 3:Righteous Fury(25780) src=player; 4:Blessing of Kings(20217) src=player; 5:Summon Warhorse(1279399) src=player; 6:Campfire Nearby(1283391) src=nil
+
+== Combat and units ==
+CombatLogGetCurrentEventInfo: MISSING
+C_CombatLog: exists (table)
+C_DamageMeter: exists (table)
+issecretvalue: exists (function)
+C_RestrictedActions: exists (table)
+C_CombatLog (11 keys): ApplyFilterSettings, AreFilteredEventsEnabled, ClearEntries, DoesObjectMatchFilter, GetEntryRetentionTime, GetMessageLimit, IsCombatLogRestricted, RefilterEntries, SetEntryRetentionTime, SetFilteredEventsEnabled, SetMessageLimit
+C_DamageMeter (8 keys): GetAvailableCombatSessions, GetCombatSessionFromID, GetCombatSessionFromType, GetCombatSessionSourceFromID, GetCombatSessionSourceFromType, GetSessionDurationSeconds, IsDamageMeterAvailable, ResetAllCombatSessions
+C_RestrictedActions (3 keys): CheckAllowProtectedFunctions, GetAddOnRestrictionState, IsAddOnRestrictionActive
+LoggingCombat() [read only]: false
+LoggingCombat(false) [same state]: false
+C_Secrets.ShouldUnitPowerBeSecret(player): true
+UnitPowerPercent(player,0): <secret>
+global functions matching 'Defense': CharacterDefenseFrame_OnEnter, PaperDollFrame_SetDefense, UnitDefenseSkill
+global functions matching 'Expertise': Expertise_OnEnter, GetExpertise, GetExpertisePercent, PaperDollFrame_ExpertiseOnEnter, PaperDollFrame_SetExpertise
+global functions matching 'Threat': CompactUnitFrame_IsOnThreatListWithPlayer, GetThreatStatusColor, IsThreatWarningEnabled, ShowNumericThreat, UnitDetailedThreatSituation, UnitFrameThreatIndicator_Initialize, UnitFrameThreatIndicator_OnEvent, UnitFrame_UpdateThreatIndicator, UnitThreatLeadSituation, UnitThreatPercentageOfLead, UnitThreatSituation
+global functions matching 'CombatLog': Blizzard_CombatLog_BitToBraceCode, Blizzard_CombatLog_CreateActionMenu, Blizzard_CombatLog_CreateFilterMenu, Blizzard_CombatLog_CreateSpellMenu, Blizzard_CombatLog_CreateUnitMenu, Blizzard_CombatLog_DisableEvent, Blizzard_CombatLog_EnableEvent, Blizzard_CombatLog_FormattingMenu, Blizzard_CombatLog_GenerateFullEventList, Blizzard_CombatLog_GenerateFullFlagList, Blizzard_CombatLog_HasEvent, Blizzard_CombatLog_InitializeFilters, Blizzard_CombatLog_MenuHelper, Blizzard_CombatLog_MessageTypesMenu, Blizzard_CombatLog_QuickButtonFrame_OnEvent, Blizzard_CombatLog_QuickButtonFrame_OnLoad, Blizzard_CombatLog_QuickButtonRightClick, Blizzard_CombatLog_QuickButton_OnClick, Blizzard_CombatLog_RefreshGlobalLinks, Blizzard_CombatLog_SpellMenuClick, Blizzard_CombatLog_UnitMenuClick, Blizzard_CombatLog_Update_QuickButtons, CombatLogClearEntries, CombatLogGetRetentionTime, CombatLogSetRetentionTime, CombatLog_Color_ColorArrayByEventType, CombatLog_Color_ColorArrayBySchool, CombatLog_Color_ColorArrayByUnitType, CombatLog_Color_ColorStringByEventType, CombatLog_Color_ColorStringBySchool, CombatLog_Color_ColorStringByUnitType, CombatLog_Color_FloatToText, CombatLog_Color_HighlightColorArray, CombatLog_LoadUI, CombatLog_Object_IsA, CombatLog_String_DamageResultString, CombatLog_String_GetIcon, CombatLog_String_PowerType, CombatLog_String_SchoolString, CreateCombatLogContextMenu, IsCombatLog
+global functions matching 'Logging': LoggingChat, LoggingCombat, _EUI_AutoLogging_Check
+global functions matching 'Secret': none
+global functions matching 'Rating': AddPvpRatingsToTable, DisplayPvpRatingLink, GetCombatRating, GetCombatRatingBonus, GetCombatRatingBonusForCombatRatingValue, GetPvpRatingLink
+GetInstanceInfo(): "Eastern Kingdoms", "none", 0, "", 0, 0, false, 0, 0, nil, false
+IsInInstance(): false, "none"
+UnitGUID(player): "Player-6925-003DB1F8"
+UnitGUID(target): nil
+UnitLevel(target): 0
+UnitClassification(target): "normal"
+UnitDetailedThreatSituation(player,target): (no return values)
+UnitThreatSituation(player,target): nil
+C_NamePlate.GetNamePlates: exists (function)
+C_NamePlate.GetNamePlates() count = 0
+C_Timer.After: exists (function)
+C_Timer.NewTicker: exists (function)
+
+== Events (registered OK? fires since login) ==
+COMBAT_LOG_EVENT_UNFILTERED    not tried (only by /fpl probe cleu)
+PLAYER_LEVEL_UP                OK  fired 0
+PLAYER_EQUIPMENT_CHANGED       OK  fired 0
+CHARACTER_POINTS_CHANGED       OK  fired 0
+SPELLS_CHANGED                 OK  fired 1
+LEARNED_SPELL_IN_SKILL_LINE    OK  fired 0
+PLAYER_TALENT_UPDATE           OK  fired 0
+COMBAT_RATING_UPDATE           OK  fired 0
+UNIT_STATS                     OK  fired 0
+PLAYER_LEVEL_CHANGED           OK  fired 0
+SKILL_LINES_CHANGED            OK  fired 0
+ACTIVE_TALENT_GROUP_CHANGED    OK  fired 0
+TRAIT_CONFIG_UPDATED           OK  fired 0
+PLAYER_REGEN_DISABLED          OK  fired 0
+PLAYER_REGEN_ENABLED           OK  fired 0
+PLAYER_DEAD                    OK  fired 0
+UNIT_SPELLCAST_SUCCEEDED       OK  fired 0
+UNIT_POWER_UPDATE              OK  fired 0
+UNIT_POWER_FREQUENT            OK  fired 0
+UNIT_MAXPOWER                  OK  fired 0
+UNIT_AURA                      OK  fired 0
+UNIT_INVENTORY_CHANGED         OK  fired 0
+BAG_UPDATE_DELAYED             OK  fired 1
+BANKFRAME_OPENED               OK  fired 0
+NAME_PLATE_UNIT_ADDED          OK  fired 0
+NAME_PLATE_UNIT_REMOVED        OK  fired 0
+UPDATE_MOUSEOVER_UNIT          OK  fired 0
+PLAYER_TARGET_CHANGED          OK  fired 0
+PLAYER_FOCUS_CHANGED           OK  fired 0
+UNIT_THREAT_LIST_UPDATE        OK  fired 1
+UNIT_THREAT_SITUATION_UPDATE   OK  fired 1
+ZONE_CHANGED_NEW_AREA          OK  fired 0
+PLAYER_ENTERING_WORLD          OK  fired 1
+UPDATE_INSTANCE_INFO           OK  fired 1
+
+== Blocked (protected) calls since login ==
+none
+
+== Samples since login ==
+nameplate: 0 sample(s)
+spellcast: 0 sample(s)
+power: 0 sample(s)
+threat: 0 sample(s)
+CLEU capture: none yet. Run /fpl probe cleu, then fight a few mobs.

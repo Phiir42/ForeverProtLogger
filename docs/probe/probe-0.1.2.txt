@@ -1,0 +1,241 @@
+ForeverProtLogger 0.1.2 probe, schema 1, 2026-12-08 21:40:41
+Phiir, level 46 PALADIN
+Note: in this popup every | in game text is shown doubled as ||.
+
+== Build ==
+GetBuildInfo(): "1.60.1", "71346", "Dec  7 2026", 16001, "", " "
+select(4, GetBuildInfo()) = 16001   (use for ## Interface:)
+_VERSION = Lua 5.1
+WOW_PROJECT_ID = 18, WOW_PROJECT_CLASSIC = 2
+GetClassicExpansionLevel(): 0
+GetExpansionLevel(): 0
+
+== Compatibility layer (all ASSUMED until confirmed) ==
+API.GetAura -> C_UnitAuras.GetAuraDataByIndex (table)
+API.GetContainerItemLink -> C_Container.GetContainerItemLink
+API.GetContainerNumSlots -> C_Container.GetContainerNumSlots
+API.GetItemInfo -> C_Item.GetItemInfo
+API.GetItemStats -> C_Item.GetItemStats
+API.GetNumSpellTabs -> C_SpellBook.GetNumSpellBookSkillLines
+API.GetSpellBookItem -> C_SpellBook.GetSpellBookItemName + Info
+API.GetSpellCooldown -> C_Spell.GetSpellCooldown (table)
+API.GetSpellInfo -> C_Spell.GetSpellInfo (table)
+API.GetSpellPowerCost -> C_Spell.GetSpellPowerCost
+API.GetSpellTabInfo -> C_SpellBook.GetSpellBookSkillLineInfo (table)
+
+== Stats ==
+UnitStat(player,1): 147, 147, 69, 0
+UnitStat(player,2): 63, 63, 14, 0
+UnitStat(player,3): 228, 228, 151, 0
+UnitStat(player,4): 71, 71, 19, 0
+UnitStat(player,5): 91, 91, 28, 0
+UnitArmor(player): 537, 4273, 4273, 3736
+UnitDefense(player): MISSING
+UnitAttackPower(player): 412, 0, 0
+UnitDamage(player): 80.9143, 102.914, 0, 0, 0, 0, 1
+UnitAttackSpeed(player): 1.9, nil, nil
+UnitHealthMax(player): 3956
+UnitPowerMax(player,0): 1949
+UnitPower(player,0): <secret>
+GetDodgeChance(): 5.6306
+GetParryChance(): 6.69125
+GetBlockChance(): 5.76
+GetShieldBlock(): 58
+GetCritChance(): 10.8306
+GetSpellCritChance(2): 11.0691
+GetHitModifier(): 3
+GetSpellHitModifier(): 3
+GetSpellBonusDamage(2): 67
+GetSpellBonusHealing(): 73
+GetManaRegen(): 17.626, 0.001
+GetPowerRegen(): 17.626, 0.001
+GetExpertise(): 0, 0, 0
+UnitResistance(player,0): 537, 4273, 4273, 3736
+UnitResistance(player,1): 0, 0, 0, 0
+UnitResistance(player,2): 0, 0, 0, 0
+UnitResistance(player,3): 0, 0, 0, 0
+UnitResistance(player,4): 0, 0, 0, 0
+UnitResistance(player,5): 5, 5, 5, 0
+UnitResistance(player,6): 0, 0, 0, 0
+GetCombatRating: exists (function)
+GetCombatRatingBonus: exists (function)
+GetCombatRating(CR_DEFENSE_SKILL=2): 0
+GetCombatRatingBonus(CR_DEFENSE_SKILL=2): 0
+GetCombatRating(CR_DODGE=3): 0
+GetCombatRatingBonus(CR_DODGE=3): 0
+GetCombatRating(CR_PARRY=4): 15
+GetCombatRatingBonus(CR_PARRY=4): 1
+GetCombatRating(CR_BLOCK=5): 0
+GetCombatRatingBonus(CR_BLOCK=5): 0
+GetCombatRating(CR_HIT_MELEE=6): 15
+GetCombatRatingBonus(CR_HIT_MELEE=6): 1.5
+GetCombatRating(CR_HIT_SPELL=8): 15
+GetCombatRatingBonus(CR_HIT_SPELL=8): 1.5
+GetCombatRating(CR_CRIT_MELEE=9): 0
+GetCombatRatingBonus(CR_CRIT_MELEE=9): 0
+GetCombatRating(CR_CRIT_SPELL=11): 0
+GetCombatRatingBonus(CR_CRIT_SPELL=11): 0
+GetCombatRating(CR_EXPERTISE=24): 0
+GetCombatRatingBonus(CR_EXPERTISE=24): 0
+GetCombatRating(CR_HASTE_MELEE=18): 0
+GetCombatRatingBonus(CR_HASTE_MELEE=18): 0
+GetCombatRating(1..30) non-zero: 4=15, 6=15, 7=15, 8=15
+
+== Talents ==
+C_Traits: exists (table)
+C_ClassTalents: exists (table)
+C_SpecializationInfo: exists (table)
+GetNumTalentTabs(): MISSING
+GetTalentInfo(1,1) [full return list]: MISSING
+UnitCharacterPoints(player): MISSING
+
+== Spells ==
+C_SpellBook: exists (table)
+C_Spell: exists (table)
+GetNumSpellTabs(): MISSING
+GetSpellTabInfo(1): MISSING
+GetSpellTabInfo(2): MISSING
+C_SpellBook.GetNumSpellBookSkillLines(): 4
+GetSpellBookItemName(1,"spell"): MISSING
+GetSpellBookItemInfo(1,"spell"): MISSING
+C_SpellBook.GetSpellBookItemName(1,bank): "Attack", ""
+Spellbook via API: 4 tabs, 103 slots read
+Sample spell: slot 49 {kind=1, name="Holy Shield", rank="Rank 1", spellID=20925}
+GetSpellInfo(20925): MISSING
+C_Spell.GetSpellInfo(20925): {castTime=0, iconID=135880, maxRange=0, minRange=0, name="Holy Shield", originalIconID=135880, spellID=20925}
+GetSpellSubtext(20925): MISSING
+GetSpellPowerCost(20925): MISSING
+C_Spell.GetSpellPowerCost(20925): {1={cost=90, costPerSec=0, costPercent=0, hasRequiredAura=<boolean>, minCost=90, name="MANA", requiredAuraID=0, type=0}}
+GetSpellCooldown(20925): MISSING
+C_Spell.GetSpellCooldown(20925): {duration=0, isActive=<boolean>, isEnabled=<boolean>, modRate=1, startTime=0}
+GetSpellDescription(20925): MISSING
+GetSpellLink(20925): MISSING
+API.GetSpellInfo -> {castTime=0, icon=135880, name="Holy Shield", rank="Rank 1", spellID=20925}
+API.GetSpellPowerCost -> {1={cost=90, costPerSec=0, costPercent=0, hasRequiredAura=<boolean>, minCost=90, name="MANA", requiredAuraID=0, type=0}}
+GameTooltip:SetSpellBookItem(49) -> 0 lines
+GameTooltip:SetSpellByID(20925) -> 6 lines
+
+== Items ==
+GetInventoryItemLink(player,16) = "|cnIQ3:|Hitem:279886:853:::::::46:1486::11:::::::|h[Sacrificial Sword]|h|r"
+  GetItemInfo(link): MISSING
+  C_Item.GetItemInfo(link): "Sacrificial Sword", "|cnIQ3:|Hitem:279886:853:::::::46:1486::11:::::::|h[Sacrificial Sword]|h|r", 3, 42, 1, "Weapon", "One-Handed Swords", 1, "INVTYPE_WEAPONMAINHAND", 135350, 14743, 2, 7, 1, 0, nil, <boolean>, ""
+  GetItemStats(link): MISSING
+  C_Item.GetItemStats(link): {ITEM_MOD_DAMAGE_PER_SECOND_SHORT=18.9474, ITEM_MOD_SPELL_POWER_SHORT=48, ITEM_MOD_SPIRIT_SHORT=5, ITEM_MOD_STAMINA_SHORT=8}
+  GetDetailedItemLevelInfo(link): MISSING
+  C_Item.GetDetailedItemLevelInfo(link): 42, <boolean>, 42
+  GameTooltip:SetInventoryItem -> 14 lines
+      Sacrificial Sword
+      Soulbound
+      Main Hand   >> Sword
+      25 - 47 Damage   >> Speed 1.90
+      (18.9 damage per second)
+      +8 Stamina
+      +5 Spirit
+      Equip: Increases damage and healing done by magical spells and effects by up to 48.
+      Enchanted: Beastslaying +6
+      Durability 90 / 90
+      Equipment Sets: |cFFFFFFFFProtection|r
+      Sell Price: 1|A:coin-gold:14:14:2:0|a 47|A:coin-silver:14:14:2:0|a 43|A:coin-copper:14:14:2:0|a
+      ItemID   >> 279886
+      IconID   >> 135350
+GetInventoryItemLink(player,17) = "|cnIQ2:|Hitem:275051:463:::::::46:1486::11:::::::|h[Twilight Barrier]|h|r"
+  GetItemInfo(link): MISSING
+  C_Item.GetItemInfo(link): "Twilight Barrier", "|cnIQ2:|Hitem:275051:463:::::::46:1486::11:::::::|h[Twilight Barrier]|h|r", 2, 46, 0, "Armor", "Shields", 1, "INVTYPE_SHIELD", 134949, 11685, 4, 6, 1, 0, nil, <boolean>, ""
+  GetItemStats(link): MISSING
+  C_Item.GetItemStats(link): {ITEM_MOD_STAMINA_SHORT=5, ITEM_MOD_STRENGTH_SHORT=9, RESISTANCE0_NAME=1436}
+  GetDetailedItemLevelInfo(link): MISSING
+  C_Item.GetDetailedItemLevelInfo(link): 46, <boolean>, 46
+  GameTooltip:SetInventoryItem -> 14 lines
+      Twilight Barrier
+      Transmogrified to:
+      Warrior's Shield
+      Soulbound
+      Off Hand   >> Shield
+      1,436 Armor
+      21 Block
+      +9 Strength
+      +5 Stamina
+      Enchanted: Mithril Spike (16-20)
+      Durability 85 / 85
+      Sell Price: 1|A:coin-gold:14:14:2:0|a 16|A:coin-silver:14:14:2:0|a 85|A:coin-copper:14:14:2:0|a
+      ItemID   >> 275051
+      IconID   >> 134949
+GetInventoryItemID(player,17): 275051
+NUM_BAG_SLOTS = 4, BANK_CONTAINER = nil, NUM_BANKBAGSLOTS = nil
+C_Container.GetContainerNumSlots(0): 20
+GetContainerNumSlots(0): MISSING
+C_Container.GetContainerItemInfo(0,1): {hasLoot=<boolean>, hasNoValue=<boolean>, hyperlink="|cnIQ1:|Hitem:6948::::::::46:1486::75:::::::|h[Hearthstone]|h|r", iconFileID=134414, isBound=<boolean>, isFiltered=<boolean>, isLocked=<boolean>, isReadable=<boolean>, itemID=6948, itemName="Hearthstone", quality=1, stackCount=1}
+GetContainerItemInfo(0,1): MISSING
+C_Container.GetContainerItemLink(0,1): "|cnIQ1:|Hitem:6948::::::::46:1486::75:::::::|h[Hearthstone]|h|r"
+
+== Auras on player ==
+UnitAura(player,1,HELPFUL) [full return list]: MISSING
+UnitBuff(player,1): MISSING
+C_UnitAuras.GetAuraDataByIndex(player,1,HELPFUL): {applications=0, auraInstanceID=17, canActivePlayerDispel=<boolean>, canApplyAura=<boolean>, dispelName="Magic", duration=3600, expirationTime=805038, hideOnPartyFrames=<boolean>, icon=135995, isBossAura=<boolean>, isDPSRoleAura=<boolean>, isFromPlayerOrPlayerPet=<boolean>, isHarmful=<boolean>, isHealerRoleAura=<boolean>, isHelpful=<boolean>, isNameplateOnly=<boolean>, isRaid=<boolean>, isStealable=<boolean>, isTankRoleAura=<boolean>, name="Blessing of Kings", nameplateShowAll=<boolean>, nameplateShowPersonal=<boolean>, points={}, sourceUnit="player", spellId=20217, timeMod=1}
+C_UnitAuras.GetBuffDataByIndex: exists (function)
+AuraUtil.ForEachAura: exists (function)
+API.GetAura buffs: 3 found, 0 nil holes between them; 1:Blessing of Kings(20217) src=player; 2:Find Minerals(2580) src=player; 3:Retribution Aura(10300) src=player
+
+== Combat and units ==
+CombatLogGetCurrentEventInfo: MISSING
+C_CombatLog: exists (table)
+C_DamageMeter: exists (table)
+issecretvalue: exists (function)
+C_RestrictedActions: exists (table)
+LoggingCombat() [read only]: <boolean>
+GetInstanceInfo(): "Eastern Kingdoms", "none", 0, "", 0, 0, <boolean>, 0, 0, nil, <boolean>
+IsInInstance(): <boolean>, "none"
+UnitGUID(player): "Player-6925-003DB1F8"
+UnitGUID(target): "Creature-0-3657-0-2229222-2734-F46CCDB5F0"
+UnitLevel(target): 41
+UnitClassification(target): "normal"
+UnitDetailedThreatSituation(player,target): (no return values)
+UnitThreatSituation(player,target): nil
+C_NamePlate.GetNamePlates: exists (function)
+C_NamePlate.GetNamePlates() count = 2
+C_Timer.After: exists (function)
+C_Timer.NewTicker: exists (function)
+
+== Events (registered OK? fires since login) ==
+COMBAT_LOG_EVENT_UNFILTERED    not tried (only by /fpl probe cleu)
+PLAYER_LEVEL_UP                OK  fired 0
+PLAYER_EQUIPMENT_CHANGED       OK  fired 0
+CHARACTER_POINTS_CHANGED       OK  fired 0
+SPELLS_CHANGED                 OK  fired 1
+LEARNED_SPELL_IN_TAB           FAILED ForeverProtLoggerFrame:RegisterEvent(): ForeverProtLoggerFrame:RegisterEvent(): Attempt to register unknown event "LEARNED_SPELL_IN_TAB"  fired 0
+PLAYER_TALENT_UPDATE           OK  fired 0
+ACTIVE_TALENT_GROUP_CHANGED    OK  fired 0
+TRAIT_CONFIG_UPDATED           OK  fired 0
+PLAYER_REGEN_DISABLED          OK  fired 0
+PLAYER_REGEN_ENABLED           OK  fired 0
+PLAYER_DEAD                    OK  fired 0
+UNIT_SPELLCAST_SUCCEEDED       OK  fired 0
+UNIT_POWER_UPDATE              OK  fired 0
+UNIT_POWER_FREQUENT            OK  fired 0
+UNIT_MAXPOWER                  OK  fired 0
+UNIT_AURA                      OK  fired 0
+UNIT_INVENTORY_CHANGED         OK  fired 0
+BAG_UPDATE_DELAYED             OK  fired 1
+BANKFRAME_OPENED               OK  fired 0
+NAME_PLATE_UNIT_ADDED          OK  fired 2
+NAME_PLATE_UNIT_REMOVED        OK  fired 0
+UPDATE_MOUSEOVER_UNIT          OK  fired 1
+PLAYER_TARGET_CHANGED          OK  fired 1
+PLAYER_FOCUS_CHANGED           OK  fired 0
+UNIT_THREAT_LIST_UPDATE        OK  fired 1
+UNIT_THREAT_SITUATION_UPDATE   OK  fired 1
+ZONE_CHANGED_NEW_AREA          OK  fired 0
+PLAYER_ENTERING_WORLD          OK  fired 1
+UPDATE_INSTANCE_INFO           OK  fired 1
+
+== Blocked (protected) calls since login ==
+none
+
+== Samples since login ==
+nameplate: 2 sample(s)
+    unit=nameplate1 guid=Creature-0-64519-0-13894993-2734-F9C90F51CF name=Ridge Stalker Patriarch level=40 class=normal
+    unit=nameplate2 guid=Creature-0-3657-0-2229222-2734-F46CCDB5F0 name=Ridge Stalker Patriarch level=41 class=normal
+spellcast: 0 sample(s)
+power: 0 sample(s)
+threat: 0 sample(s)
+CLEU capture: none yet. Run /fpl probe cleu, then fight a few mobs.

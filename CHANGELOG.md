@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.2.0 (2026-12-09): snapshots, pull windows, export, autolog
+
+- **Character snapshots (Phase 1).** Sheet stats, buffs with their caster, talents (through the trait API), the whole spellbook with tooltips, equipped items with item strings, stats and tooltips, and the gear and consumables in your bags. Taken 8 s after login, after a level-up, a gear, talent or spellbook change, and on `/fpl snapshot`. Never in combat (queued until combat ends, retries included). An unchanged snapshot is not stored; transmog and equipment-set lines, a weapon oil's time left and the vendor-refund timer don't count as changes. Missing item data is retried up to 3 times. The latest 20 snapshots are kept whole and 200 in all.
+- **Text archive:** every distinct tooltip and description is kept once, with the first and last snapshot that had it, so trimming old snapshots loses no text.
+- **Bank scan** when the bank is open.
+- **Pull windows:** combat start and end to the millisecond (with the clock's error bound), buffs at the start and which of them you cast, target, deaths, and a check 2 s into each pull of which values the game hides in combat. Each new buff's name, description and tooltip are stored once. The last 300 pulls are kept (`/fpl keep`).
+- **Automatic combat logging** in dungeons and raids (`/fpl autolog on|off`). It only switches off logging it switched on itself, and reminds you once if advanced logging is off.
+- **Commands:** status, `snapshot [force]`, `pulls [n]`, `keep <n>`, `export [brief|pulls]` (JSON with no `|` characters), `reset [snapshots|pulls|all]` with a Yes/No dialog, `autolog`, `debug`.
+- **Debug only now:** `/fpl probe` and `/fpl probe cleu` need `/fpl debug on` first, like the new `/fpl errors`. The probe now also tries the APIs that 0.2.0 assumes, prints every rank field of one talent node, and reports the recorder's state. A refused `/fpl probe cleu` is saved like a capture, so `/fpl probe cleu stop` shows the refusal.
+- **SavedVariables schema 2.** A schema-1 file is upgraded on login; debug mode and the last probe output are kept. A file from a newer version is never changed: that session records in memory only and says so.
+- Errors in any part are logged (last 30) and reported once in chat, and never stop the other parts. No value the game hides is ever compared, stored or used as a key.
+- Docs: the `UnitStat` and `UnitArmor` positions are labelled as the 12.x engine returns them (the "positive" value includes gear).
+- Adds `tests/`: a Lua 5.1 mock of the Forever client, built from the probe output, and tests for the addon.
+
 ## Unreleased (2026-12-08): combat log parser
 
 - Per-pull summaries now come from the game's combat log file rather than the addon, because Forever blocks the combat-log event for addons.

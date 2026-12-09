@@ -1,0 +1,407 @@
+# ForeverProtLogger 0.2.0: design (Phases 1 and 3, plus auto-logging)
+
+This is the spec the addon is written to and the test harness is written against.
+The README's SavedVariables section is generated from it once the addon is built.
+
+Sources of truth, in order:
+1. `docs/probe/probe-0.1.3.txt` and `docs/probe/probe-0.1.2.txt`: what the Forever client
+   actually returned (2026-12-08). Anything shown there is **confirmed on Forever**.
+2. `docs/prompt.md` (the user's original prompt): Phase 1 and Phase 3 requirements.
+3. This file, for names and layout.
+
+Phase 2 (per-pull combat aggregates) comes from the native combat log via
+`scripts/parse_combatlog.py`, not from the addon: `COMBAT_LOG_EVENT_UNFILTERED` is
+protected on this client (registering it raises `ADDON_ACTION_FORBIDDEN`), and current
+mana is a secret value. The addon only records **pull windows** (real combat start and
+end, which the log does not carry), the buffs on the player at the start, and
+diagnostics about what can be read in combat.
+
+## Platform rules the code must follow
+
+- Single `ForeverProtLogger.lua` plus `.toc` (user convention). Lua 5.1: at most 200 locals
+  per function and **60 upvalues per function**, so code is grouped in module tables
+  (`U`, `API`, `Tip`, `UI`, `Ev`, `Probe`, `Snap`, `Pulls`, `Autolog`, `Cmd`).
+- No `os`, `io`, `require`, `debug`, `CopyToClipboard`. Use `time()`, `date()`, `GetTime()`.
+- Secret values: test every value read from the game with `issecretvalue` before any
+  arithmetic, comparison, concatenation, `tonumber`, `string.format` or storing.
+  **A secret value is never written to SavedVariables**; it is replaced by the string
+  `"<secret>"`.
+- Never register `COMBAT_LOG_EVENT_UNFILTERED` except in the debug-only `/fpl probe cleu`.
+- Every event handler and every subsystem runs under its own `pcall`; an error is logged
+  to `DB.errors` and reported once in chat, and never stops another subsystem.
+- Strip markup before comparing or storing display strings (`|cnIQ3:`, `|cAARRGGBB`, `|r`,
+  `|H…|h`, `|T…|t`, `|A…|a`, `|n`).
+- Aura iteration runs over all 40 indexes; nil holes do not end it.
+- Normal mode prints at most one short line per snapshot or pull. Debug mode (`/fpl debug on`)
+  gates diagnostic commands (`/fpl probe…`, `/fpl errors`) and verbose output.
+
+## Commands
+
+| Command | Action |
+|---|---|
+| `/fpl` or `/fpl status` | Version, snapshots stored, pulls stored, last snapshot time and reason, autolog state and whether the client is logging now, records not yet on disk. |
+| `/fpl help` | List commands. |
+| `/fpl snapshot` | Take a snapshot now. Skipped (with a message naming the matching snapshot) if its hash equals the latest one. |
+| `/fpl snapshot force` | Store it even if unchanged. |
+| `/fpl pulls [n]` | One line for each of the last `n` pulls (default 5). |
+| `/fpl keep <n>` | Keep the last `n` pulls (default 300); trims immediately. |
+| `/fpl export` | Popup with the latest snapshot as JSON. |
+| `/fpl export brief` | Same without tooltips and the spellbook. |
+| `/fpl export pulls` | Popup with the stored pulls as JSON. |
+| `/fpl reset [snapshots\|pulls\|all]` | Confirm dialog, then delete. Default `all` = snapshots, pulls, bank scan, probe output and errors. Settings are kept. |
+| `/fpl autolog on\|off` | Automatic combat logging in dungeons and raids (default on). No argument: show state. |
+| `/fpl debug on\|off` | Debug mode. |
+| `/fpl probe` (debug) | API probe, saved to `DB.probe`, shown in the popup. |
+| `/fpl probe show` (debug) | Reopen the last probe. |
+| `/fpl probe cleu` / `cleu stop` (debug) | Combat-log event capture test (expected to be forbidden). |
+| `/fpl errors` (debug) | Recent errors recorded by the addon. |
+
+Export text is valid JSON. It contains no `|` character at all: links are omitted, display
+strings are stripped of markup, and any remaining `|` is written as the JSON escape `\u007c`.
+
+Chat reminders: after a snapshot is stored, one line ending in "/reload or log out to
+write it to disk" ("Not saved: …" in a session that isn't saving, see the schema). When
+leaving an instance after pulls were recorded there, one line saying how many pulls were
+recorded there and how many since login are not yet on disk.
+
+## Automatic snapshots
+
+| Trigger | Delay | Reason string |
+|---|---|---|
+| First `PLAYER_ENTERING_WORLD` after login | 8 s | `login` |
+| `PLAYER_LEVEL_UP` | 3 s | `level` |
+| `PLAYER_EQUIPMENT_CHANGED` | 2 s (debounced) | `equipment` |
+| `CHARACTER_POINTS_CHANGED`, `TRAIT_CONFIG_UPDATED`, `PLAYER_TALENT_UPDATE`, `ACTIVE_TALENT_GROUP_CHANGED` | 2 s | `talents` |
+| `LEARNED_SPELL_IN_SKILL_LINE`; `SPELLS_CHANGED` when the list of spellbook spell IDs changed | 3 s | `spells` |
+| `/fpl snapshot` | none | `manual` (`force` with the force flag) |
+
+All automatic triggers share one debounce timer; reasons that arrive before it fires
+are joined with `+` (e.g. `level+talents`).
+
+In combat (`InCombatLockdown()` or `UnitAffectingCombat("player")`) nothing is captured;
+the reasons are queued and the snapshot runs 2 s after `PLAYER_REGEN_ENABLED`. A retry
+that falls in combat keeps its state (`attempt`, `replace`), so it still replaces the
+incomplete snapshot it belongs to.
+
+**Dedupe:** a snapshot whose `hash` equals the latest stored snapshot's hash is not stored
+(unless forced). The hash covers `header.level`, `stats`, `auras`, `talents`, `spellbook`,
+`equipped` and `bags.gear`, and leaves out:
+- every key whose name starts with `v_` (volatile: aura time left, spell cooldown state,
+  durability, aura instance IDs);
+- tooltip lines marked `v = true`: durability, sell price, cooldown remaining, time left,
+  the vendor-refund timer ("for a full refund"), and lines that say nothing about the
+  character: "Transmogrified to:" (or the client's `TRANSMOGRIFIED_HEADER`) with the
+  appearance's name on the next line, and "Equipment Sets:";
+- a temporary weapon enchant's time left: in item tooltips, a line matching the client's
+  `ITEM_ENCHANT_TIME_LEFT_*` formats (assumed) or the English "<name> (<n> sec|min|hour(s)|
+  hr(s)|day(s))" keeps the name in `l` and moves the time left to `v_left`;
+- `bags.consumables` (counts change with every drink);
+- the header except `level`, and the record's own meta fields.
+
+**Incomplete snapshots:** if an item's info is not cached (`C_Item.GetItemInfo` returns
+nil) or the talent config is not ready, the snapshot is stored with `complete = false` and
+the reasons in `missing`, the item data is requested, and the capture is retried after 3 s
+(at most 3 times). A retry replaces the incomplete snapshot in place (same `id`, reason gets
+`+retry`); if the completed result equals the snapshot before it, the incomplete one is
+removed instead. A later capture (not a retry) with the same hash as an incomplete latest
+snapshot, and complete, replaces it in place too ("completed"). Also noted in `missing`,
+without a retry: talent picks staged but not applied (`C_Traits.ConfigHasStagedChanges`),
+ranked talent nodes without a name, and a spellbook that couldn't be read whole (a skill
+line's offset or size secret).
+
+**Size:** the latest `settings.keep_full_snapshots` (default 20, at least 1) snapshots are
+kept whole, and `settings.keep_snapshots` (default 200) in all; beyond that the oldest are
+dropped.
+Older ones are slimmed (`slim = true`): `spellbook`, all `tooltip` lists, `bags`, raw item
+`link`s and unranked talent nodes are removed; `header`, `stats`, `auras` (without
+tooltips), `talents` (ranked nodes, without descriptions) and `equipped` (item strings,
+names, stats) stay, so gear and level history remain.
+
+**Text archive (`DB.texts`):** after a snapshot is stored (or replaced), every distinct
+text in it is kept once, so slimming loses no text: item tooltips (key `item_string#h`),
+spellbook tooltips (`spell_id#h`), talent descriptions (`entry_id:rank#h`) and aura texts
+(`spell_id#h`), where `h` is the first 8 hex digits of the text's hash. Entries hold the
+stable lines only (no `v` lines, no `v_left`) and `first`, `last` (snapshot IDs),
+`first_time`, `last_time`. At most `settings.keep_texts` (default 3000) per kind; past
+that, the entries with the oldest `last` go first.
+
+## Pull windows (Phase 2 subset)
+
+A pull starts on `PLAYER_REGEN_DISABLED` and ends on `PLAYER_REGEN_ENABLED`. Times are
+epoch seconds with milliseconds: at login the addon watches for the moment `time()` ticks
+and pairs it with `GetTime()`, so `start = anchor_epoch + (GetTime() - anchor_uptime)`.
+Until the anchor is set, `clock = "coarse"` and `time()` is used. The tick lies between
+two frames, so the anchor is their midpoint and `clock_err = frame / 2`. A tick seen in a
+frame of 50 ms or less is used at once; otherwise the best tick of the next 10 s is used
+if its frame was 250 ms or less, and if not, watching goes on. At most 250 ms of any
+frame counts toward the 10 s, so one long stall can't end the wait.
+
+Buffs at the start: read live; if any value is secret, use the lists from the last
+out-of-combat read of the player's auras (kept current on `UNIT_AURA` out of combat).
+`buffs_mine` are the ones with `sourceUnit == "player"`. The out-of-combat read also
+fills `DB.buff_info` for every spell ID not seen before (name, rank, description, tooltip
+lines, first seen), so pulls store IDs only.
+
+`in_instance`: if `IsInInstance()` is secret, the last state read out of combat.
+`advanced`: when logging, the `advancedCombatLogging` CVar.
+
+Diagnostics stored per pull (`diag`): at 2 s into the pull, whether `UnitHealth`,
+`UnitPower`, an aura's `spellId` and `UnitDetailedThreatSituation` are secret, plus the
+sanitized threat return values and `C_RestrictedActions` state. These decide whether
+in-combat sampling (threat, mana) is possible in a later version.
+
+The last `settings.keep_pulls` (default 300) pulls are kept.
+
+## Auto-logging
+
+On `PLAYER_ENTERING_WORLD` and `ZONE_CHANGED_NEW_AREA` (after 2 s), and on `/fpl autolog`:
+- want = `settings.autolog` and `IsInInstance()` returns true with type `"party"` or `"raid"`.
+- want, not logging: call `LoggingCombat(true)`, read it back. If it is now on, set
+  `DB.autolog_owned = true` and print one line. If not, print one line saying it failed,
+  and make no further attempts this session.
+- not want, `DB.autolog_owned`, logging: call `LoggingCombat(false)`, read back, clear
+  `autolog_owned`. Logging that something else switched on is never switched off.
+- In combat: wait for `PLAYER_REGEN_ENABLED` (checked first, before anything is read).
+- Whenever logging is on, whoever started it, and `GetCVar("advancedCombatLogging") ~= "1"`,
+  warn once per session: the parser needs advanced logging. Also checked at each pull start.
+- If `ADDON_ACTION_FORBIDDEN` or `ADDON_ACTION_BLOCKED` fires during the call, autolog
+  stops trying for the session and says so.
+- `/fpl autolog off` hands logging FPL started over to the user: it stays on, and
+  `autolog_owned` is cleared, so FPL won't switch it off on leaving.
+
+## SavedVariables schema 2 (`ForeverProtLoggerDB`)
+
+```
+schema_version   2
+addon_version    "0.2.0"
+migrated_from    schema the file was upgraded from (1), absent if it started at 2
+debug            boolean
+settings         { autolog = true, keep_pulls = 300, keep_full_snapshots = 20,
+                   keep_snapshots = 200, keep_texts = 3000 }
+autolog_owned    boolean: logging is on because this addon switched it on
+next_id          { snapshot = <int>, pull = <int> }
+snapshots        array, oldest first
+pulls            array, oldest first
+texts            { item = {}, spell = {}, talent = {}, aura = {} }: the text archive
+buff_info        { [spell_id] = { name, rank, desc, tooltip, first } }
+bank             latest bank scan, or nil
+errors           array of { time, date, where, msg, addon_version, schema_version }, last 30
+probe            { time, addon_version, schema_version, lines }   (unchanged from schema 1)
+probe_cleu       { time, addon_version, schema_version, lines }   (unchanged from schema 1)
+```
+
+Migration from schema 1 (only `debug`, `probe`, `probe_cleu`, `schema_version`,
+`addon_version`): keep those, add the rest with defaults. Missing settings are always
+filled with defaults. A file from a newer schema is never modified: a warning is printed,
+and the session records into a detached in-memory table (with `settings` and `debug`
+copied) that is never saved; `/fpl` and every "write to disk" line say so.
+
+### Snapshot
+
+```
+id, schema_version, addon_version
+reason          see the triggers table (login, level, equipment, talents, spells, manual, force; +retry)
+time            epoch seconds (time())
+date            "YYYY-MM-DD HH:MM:SS", local time
+hash            16 hex digits (two 32-bit hashes of the canonical JSON of the hashed sections)
+complete        boolean
+missing         array of strings: what could not be read
+api             map: which API variant produced aura tooltips, bag tooltips, defense etc.
+slim            true once trimmed (absent otherwise)
+header          see below
+stats           raw API returns, see below
+auras           array
+talents         table
+spellbook       table
+equipped        array of item records with `slot`
+bags            { scanned, gear, consumables }
+bank_seen       time of DB.bank, or nil
+```
+
+`header`: `name, realm, guid, level, class, class_file, class_id, race, faction, zone, subzone,
+map_id, in_instance, instance = { name, type, difficulty_id, difficulty_name, max_players,
+map_id }, out_of_combat, health ("<secret>" if secret), health_max, full_health
+(true | false | "unknown"), mana_max, full_mana ("unknown": current mana is secret on
+Forever), mounted, resting, build = { version, build, date, interface }`.
+
+`stats`: each key is the API name, each value its return list (positions as the API
+returns them; an interior nil is stored as the string `"<nil>"`, trailing nils dropped;
+a single return is stored as a scalar):
+
+| Key | Call | Probe value (2026-12-08) |
+|---|---|---|
+| `UnitStat` | array of 5 lists, `UnitStat("player", i)`, i = 1..5 Str, Agi, Sta, Int, Spi: `stat, effective, positive, negative`. Positive includes gear and buffs; `stat - positive - negative` is the value with neither | `{147,147,69,0}` … (Kings the only stat buff) |
+| `UnitArmor` | `UnitArmor("player")`: 4 values on Forever, `base, effective, armor, bonus`; bonus = effective − base (item armor here, no armor buff was up) | `{537,4273,4273,3736}` |
+| `UnitDefenseSkill` | assumed | not yet called |
+| `UnitAttackPower` | `UnitAttackPower("player")` | `{412,0,0}` |
+| `UnitDamage` | `UnitDamage("player")` | `{80.9143,102.914,0,0,0,0,1}` |
+| `UnitAttackSpeed` | `UnitAttackSpeed("player")` | `1.9` |
+| `UnitHealthMax`, `UnitPowerMax` | `("player")`, `("player", 0)` | 3956, 1949 |
+| `GetDodgeChance`, `GetParryChance`, `GetBlockChance`, `GetShieldBlock` | | 5.6306, 6.69125, 5.76, 58 |
+| `GetCritChance`, `GetHitModifier`, `GetSpellHitModifier`, `GetSpellBonusHealing` | | 10.8306, 3, 3, 73 |
+| `GetSpellCritChance`, `GetSpellBonusDamage` | arrays over schools 1..7 | school 2: 11.0691, 67 |
+| `GetManaRegen` | `{not casting, casting}` | `{17.626,0.001}` |
+| `GetExpertise`, `GetExpertisePercent` | | `{0,0,0}`, assumed |
+| `UnitResistance` | array of 7 lists, index = school + 1 (school 0 = armor) | |
+| `ratings` | array of `{ index, name, rating, bonus }` for every index 1..30 where either is non-zero; `name` is the `CR_*` global with that value, if any | 4 (parry) 15/1; 6, 7, 8 (hit) 15/1.5 |
+
+Buff-independent values come from the effective values minus the known value of each buff
+not cast by the player (aura `points` and tooltips, plus the buff table in
+`scripts/constants.yaml`), never from the "positive" or "bonus" positions, which include gear.
+
+`auras`: one record per aura, helpful then harmful:
+`filter ("HELPFUL"|"HARMFUL"), v_index, spell_id, name, rank, source (unit token or nil),
+mine (source == "player"), from_player (isFromPlayerOrPlayerPet), stacks, duration,
+v_remaining, v_expiration, v_instance, points, tooltip, desc`. Records are sorted by filter
+then spell ID, so the order in which buffs were cast doesn't change the hash; the aura's
+index is therefore volatile (`v_index`).
+
+`talents`: `config_id, tree_ids, spec_index, unspent, points, summary ("0/25/12"),
+tab_source, tabs = [{ index, name, points, min_x, max_x }], nodes = [{ node_id, entry_id,
+definition_id, spell_id, name, rank, max_rank, x, y, tab, group_ids, type, visible, desc,
+desc_rank, rank_raw }], staged, unnamed, groups_raw`. `rank` is `currentRank`, else
+`activeRank`, else `ranksPurchased`; `rank_raw = { current, active, purchased, increased,
+entry }` is kept only when those fields disagree (an unreadable rank is noted in
+`missing`). `staged` = `C_Traits.ConfigHasStagedChanges(config_id)` (assumed); `unnamed` =
+nodes without a name. Forever has one trait tree (1100, 51 nodes); tabs are **assumed** to be the
+three clusters of node `x` positions (gap > 1200), named Holy, Protection, Retribution from
+left to right. Python may recompute them.
+
+`spellbook`: `tabs = [{ index, name, offset, count }]`, `spells = [{ slot, tab, name, rank,
+spell_id, type, passive, cost = [{ type, name, cost, min_cost }], base_cd, v_cooldown =
+{ start, duration }, tooltip }]`. Every spellbook slot is recorded; each rank of a spell is
+its own slot.
+
+Tooltip lists (`tooltip`): array of `{ l = left text, r = right text or nil, c = "rrggbb"
+left colour or nil, v = true if volatile or cosmetic, v_left = a temporary enchant's time
+left }`, markup stripped, empty lines dropped.
+Lines that another addon injects into GameTooltip (`ItemID`, `SpellID`, `IconID` … with a
+number on the right) are dropped. `C_TooltipInfo` is used first (it has no injected lines);
+the hidden GameTooltip is the fallback.
+
+Item record (equipped, bags, bank):
+`slot` (equipped) or `bag` + `bag_slot`, `count` (bags), `link` (raw link; SavedVariables
+only, never exported), `item_string` ("item:279886:853:::::::46:1486::11:::::::"),
+`item_id, enchant_id, gem_ids, suffix_id, unique_id, link_level, spec_id, context,
+bonus_ids`, `name, quality, item_level, detailed_ilvl, req_level, class, subclass,
+class_id, subclass_id, max_stack, equip_loc, bind_type, expansion, set_id, sell_price, icon,
+stats`
+(`C_Item.GetItemStats`), `tooltip`, `v_durability = { cur, max }` (equipped only).
+
+`bags`: `scanned = [{ bag, slots, kind }]` (kind `Backpack`, `Bag_<n>` or `ReagentBag`),
+`gear` = item records of weapons and armor (class 2 or 4, an equip location other than
+bags and quivers), `consumables = [{ item_id, name, count, subclass_id, subclass, use }]`
+summed by item ID (`use` = the tooltip's first "Use:" line).
+
+### Bank scan (`DB.bank`)
+
+Taken 1 s after `BANKFRAME_OPENED` and again (debounced 1 s) on `BAG_UPDATE_DELAYED`
+while the bank is open: `time, date, addon_version, schema_version, containers =
+[{ bag, slots, kind }], gear, consumables, missing, layout_source`. The containers are every
+`Enum.BagIndex` value whose key contains "Bank" (case-insensitive) and has slots, plus
+`BANK_CONTAINER` if it is a number. **Assumed** until the user opens the bank: on this
+client `Enum.BagIndex.Keyring` is -1, so -1 is never taken to be the bank.
+
+### Pull
+
+```
+id, schema_version, addon_version
+start, stop     epoch seconds with ms
+duration        seconds
+clock           "anchored" | "coarse"
+clock_err       anchored only: the anchor's error bound, seconds (frame / 2, at most 0.125)
+date            local time of the start
+zone, subzone, in_instance, instance = { name, type, difficulty_id, difficulty_name, map_id }
+level
+logging         LoggingCombat() at the start
+advanced        logging only: the advancedCombatLogging CVar ("1" = on)
+buffs           array of spell IDs of helpful auras on me at the start
+buffs_mine      the ones of those with sourceUnit == "player"
+buffs_source    "live" | "cache"
+target          { name, level } at the start, or nil
+died            boolean (PLAYER_DEAD during the pull)
+diag            { secrets = { health, power, aura, threat }, threat, restricted }
+```
+
+## API inventory and provenance
+
+**Confirmed on Forever** (probe 0.1.2/0.1.3, 2026-12-08): `GetBuildInfo`, `UnitName`,
+`UnitLevel`, `UnitClass`, `UnitGUID`, `UnitStat`, `UnitArmor`, `UnitAttackPower`,
+`UnitDamage`, `UnitAttackSpeed`, `UnitHealthMax`, `UnitPowerMax`, `UnitPower` (secret),
+`GetDodgeChance`, `GetParryChance`, `GetBlockChance`, `GetShieldBlock`, `GetCritChance`,
+`GetSpellCritChance`, `GetHitModifier`, `GetSpellHitModifier`, `GetSpellBonusDamage`,
+`GetSpellBonusHealing`, `GetManaRegen`, `GetExpertise`, `UnitResistance`,
+`GetCombatRating`, `GetCombatRatingBonus`, the `CR_*` constants;
+`C_ClassTalents.GetActiveConfigID`, `C_Traits.GetConfigInfo/GetTreeNodes/GetNodeInfo/
+GetEntryInfo/GetDefinitionInfo`, `C_SpecializationInfo.GetSpecialization`;
+`C_SpellBook.GetNumSpellBookSkillLines/GetSpellBookSkillLineInfo/GetSpellBookItemName/
+GetSpellBookItemInfo`; `C_Spell.GetSpellInfo/
+GetSpellSubtext/GetSpellPowerCost/GetSpellCooldown/GetSpellDescription`;
+`C_TooltipInfo.GetSpellByID/GetSpellBookItem/GetInventoryItem` (`data.lines[i].leftText/
+rightText`); GameTooltip `SetSpellBookItem/SetSpellByID/SetInventoryItem` (another addon
+adds `ItemID`/`SpellID`/`IconID` lines); `GetInventoryItemLink`, `GetInventoryItemID`,
+`C_Item.GetItemInfo/GetItemStats/GetDetailedItemLevelInfo`; `C_Container.
+GetContainerNumSlots/GetContainerItemInfo/GetContainerItemLink`, `Enum.BagIndex`;
+`C_UnitAuras.GetAuraDataByIndex`; `LoggingCombat()` read and same-state set (not blocked);
+`GetInstanceInfo`, `IsInInstance`, `UnitClassification`; `issecretvalue`,
+`C_Secrets.ShouldUnitPowerBeSecret`; `C_Timer.After` exists; `CreateFrame` with
+`GameTooltipTemplate`;
+the events listed as OK in the probe. Legacy globals (`GetSpellInfo`, `GetItemInfo`,
+`UnitAura`, `GetContainerNumSlots`, `UnitDefense`, `GetTalentInfo` …) are **missing**.
+
+**Inferred** (worked, but the detail wasn't recorded; the 0.2.0 probe prints it):
+`Enum.SpellBookSpellBank.Player` (spellbook reads with it worked); the copy popup's frame
+(it showed in 0.1.x; which of `BasicFrameTemplateWithInset`, `BackdropTemplate` or a plain
+frame built it is now kept in `UI.template`); `UIPanelScrollFrameTemplate`.
+
+**Assumed** (exist or are standard, never called on Forever yet): a `C_Timer.After`
+callback firing (the 8 s login snapshot is the first to show it), `UnitDefenseSkill`,
+`GetExpertisePercent`, `GetNumUnspentTalents`, `C_Traits.GetTraitDescription`,
+`C_Traits.GetGroupDisplayInfoByTreeID`, `C_Traits.ConfigHasStagedChanges` (exists),
+`C_SpecializationInfo.GetSpecializationInfo`, the `ITEM_ENCHANT_TIME_LEFT_*` and
+`TRANSMOGRIFIED_HEADER` strings,
+`GetSpellBaseCooldown`, `C_TooltipInfo.GetUnitBuffByAuraInstanceID/GetUnitAura/
+GetBagItem/GetHyperlink`, GameTooltip `SetUnitAura/SetBagItem`, `C_Item.IsEquippableItem`,
+`C_Item.RequestLoadItemDataByID`, `GetInventoryItemDurability`, `UnitHealth` (secrecy
+unknown), `IsMounted`, `IsResting`, `GetRealZoneText`, `GetSubZoneText`,
+`C_Map.GetBestMapForUnit`, `UnitRace`, `UnitFactionGroup`, `GetRealmName`,
+`LoggingCombat(true/false)` changing state, `GetCVar`, `InCombatLockdown`,
+`UnitAffectingCombat`, `StaticPopupDialogs`/`StaticPopup_Show`,
+`UnitDetailedThreatSituation` in combat, `C_RestrictedActions.*`,
+the event `BANKFRAME_CLOSED`. Each is called under `pcall`, and a
+missing one is recorded in the snapshot's `missing` or `api` fields, never an error.
+
+## Test scenarios (harness in `tests/`)
+
+1. All code loads under Lua 5.1 with no error; `/fpl` exists; login prints one line.
+2. The real schema-1 file (`tests/fixtures/sv_v1_real.lua`) upgrades to schema 2 and
+   keeps `debug` and `probe`.
+3. Baseline snapshot after login holds the probe's values (stats, 6 auras with Kings from
+   "player", 14 ranked talent nodes and 37 points, Holy Shield at slot 49 with its 4
+   tooltip lines, slots 16 and 17 with item strings, enchants 853 and 463 and the
+   "21 Block" tooltip line).
+4. Dedupe: a later trigger with only time, aura time left, durability, a spell cooldown
+   or a consumable count changed stores nothing; equipping another item stores one.
+5. In combat a trigger stores nothing; after `PLAYER_REGEN_ENABLED` one snapshot appears.
+6. An uncached item (info nil) gives `complete = false`, then a retry completes it in place.
+7. SavedVariables round trip: the DB written in WoW's format parses with `slpp` to the
+   same data.
+8. `/fpl export` text parses as JSON and contains no `|`, though the game strings had
+   `|cnIQ3:`, `|cFFFFFFFF…|r` and `|A:coin-gold…|a`.
+9. No secret value anywhere in the DB, in or out of combat.
+10. `COMBAT_LOG_EVENT_UNFILTERED` is never registered and nothing is forbidden in normal use.
+11. Auto-logging: on entering a party instance logging goes on and is owned; on leaving it
+    goes off; logging that was already on is left on; a forbidden `LoggingCombat(true)`
+    is reported once and not retried.
+12. Pulls: one record per combat window with buffs and duration; `/fpl keep` trims;
+    `/fpl pulls 3` prints three lines.
+13. `/fpl reset pulls` deletes nothing until the dialog is accepted, then only pulls.
+14. With every **assumed** API removed, the whole flow still runs without an error and
+    the gaps show up in `missing`/`api`.
+15. `/fpl probe` (debug on) completes with no `SECTION CRASHED`; with debug off it refuses.
+16. A SavedVariables file with a higher `schema_version` is written back byte for byte the
+    same, and the session still records in memory.
+17. A retry that falls in combat replaces its incomplete snapshot after combat.
+18. Transmog lines, "Equipment Sets:" and a temporary enchant's time left don't change the
+    hash; the text archive keeps one entry per distinct text and survives slimming.
+19. Pulls store `buffs_mine`, `clock_err` (when anchored), and `buff_info` fills out of combat.

@@ -1,0 +1,227 @@
+# tests/: a simulated WoW: Forever client for ForeverProtLogger
+
+The addon runs here outside the game: a Lua 5.1 runtime (lupa) loads a simulated client,
+then the addon's files and its SavedVariables, and Python drives it with events, timers
+and slash commands. The simulated client ("the mock") reproduces what the real Forever
+client returned in `docs/probe/probe-0.1.3.txt` and `probe-0.1.2.txt`, not what the addon
+expects.
+
+| File | What it is |
+|---|---|
+| `wowmock.lua` | The mock (Lua 5.1, one global control table `Mock`). |
+| `harness.py` | Python side: `Game` (one client session), the SavedVariables writer, slpp helpers. |
+| `test_addon.py` | The 19 scenarios of `docs/addon-design.md` ("Test scenarios"), classes `S01`-`S19`, plus `S20` (every stored field has the design's name), run against `ForeverProtLogger/`. |
+| `test_mock_fidelity.py` | Runs the 0.1.3 release in the mock and compares its `/fpl probe` output with the real client's, with and without the assumed APIs. |
+| `test_mock_selftest.py` | Tests of the mock and the harness alone (no addon loaded). |
+| `test_mock_addon_checks.py` | Checks `test_addon.py` without running it: names, call signatures, harness and Mock attributes, regular expressions, and the controls its scenarios drive. |
+| `test_review_fixes.py` | Tests for the 0.2.0 review fixes: a newer SavedVariables file left untouched, a retry queued by combat, cosmetic tooltip lines, the text archive and size caps, pull fields, buff descriptions, staged talents, `/fpl pulls`. |
+| `fixtures/sv_v1_real.lua` | A real schema-1 SavedVariables file written by the client. |
+| `fixtures/ForeverProtLogger-0.1.3.lua` | The release that produced `probe-0.1.3.txt` (used only by the fidelity test). |
+
+## Running
+
+PowerShell, from the repository root:
+
+```powershell
+.venv\Scripts\python -m pip install -r tests\requirements-test.txt
+.venv\Scripts\python -m unittest discover -s tests -v
+```
+
+That runs everything. To run only the mock's own tests, or only the addon's:
+
+```powershell
+.venv\Scripts\python -m unittest discover -s tests -p "test_mock_*.py" -v
+.venv\Scripts\python -m unittest discover -s tests -p "test_[ar]*.py" -v
+```
+
+`test_addon.py` and `test_review_fixes.py` test the addon in `ForeverProtLogger/` (files
+from its `.toc`). The `test_mock_*` files do not load it.
+
+## Writing a test
+
+```python
+from harness import Game
+
+g = Game()                       # mock, then the addon's .toc files, then (optionally) SavedVariables
+g.login()                        # ADDON_LOADED, PLAYER_LOGIN, PLAYER_ENTERING_WORLD(true, false), ... then 10 s
+g.slash("/fpl snapshot")         # returns the chat lines it printed
+g.equip(17, 7726)                # any Mock control, called through the Game object
+g.advance(3)                     # game time in frames of 25 ms (harness.DEFAULT_STEP)
+g.advance(30, 0.4)               # a slow client: 400 ms frames
+g.enter_combat(); g.advance(5); g.leave_combat()
+db = g.db()                      # ForeverProtLoggerDB as plain Python data
+assert g.errors == [] and g.secret_path() is None
+```
+
+- `Game(addon_files=None, sv_file=None, sv_text=None, unverified=True, keep_unverified=None,
+  prelude=None, toc=None, echo=False)`: `addon_files=[]` loads no addon (use this for tests
+  of the mock; `Game()` loads `ForeverProtLogger/`); `unverified=False` calls
+  `Mock.removeUnverified()` before anything is loaded, `keep_unverified=[...]` keeps the named
+  entries (e.g. `["C_Timer.After callback firing"]`); `prelude` is Lua run before the
+  addon's files (e.g. `"C_TooltipInfo.GetInventoryItem = nil"` to force a fallback the addon
+  would otherwise capture at load time); `echo=True` also prints chat. `g.load_sv(text)`
+  keeps all of these.
+- Load order is the client's: the addon's files in `.toc` order (chunk names
+  `@ForeverProtLogger/<file>`, called with the addon name and a shared namespace table), then
+  the SavedVariables file, then `ADDON_LOADED` (fired by `login()`).
+- Observations: `g.chat`, `g.errors` (uncaught Lua errors: where, msg, traceback),
+  `g.forbidden` (ADDON_ACTION_FORBIDDEN raised by the client), `g.logging_calls`,
+  `g.warnings` (mock notes: unmodelled template, widget method or field), `g.popup_text()`
+  (last text put into an EditBox), `g.static_popup()`, `g.accept_popup()`,
+  `g.cancel_popup()`, `g.mock.itemRequests` (every request for an uncached item: id, time,
+  frame).
+- SavedVariables: `g.save_sv(path=None)` writes the DB in the client's format (CRLF, a
+  leading empty line, `["key"] = value,`, array values bare, no tabs, floats at 14
+  significant digits, functions and secret values skipped and listed in `g.sv_skipped`);
+  `g.load_sv(text)` is a new session started from that text, as after `/reload`. The same
+  file loaded twice is written with the same bytes; the real fixture comes back with the
+  same lines in another order (the client's own hash order), the same line shapes, and the
+  same data through slpp (`test_mock_selftest.SavedVariablesTest`).
+- `parse_sv_with_slpp(text)` parses like the project's Python side. slpp quirks: an empty
+  table is `{}`; a table with both an array part and other keys gets a 0-based array part;
+  in strings only `\"` is decoded (`\\`, `\n` stay as written). `slpp_view(g.db())` applies
+  the same quirks to the DB, so `parse_sv_with_slpp(g.save_sv()) == slpp_view(g.db())` is
+  the round-trip check.
+- `to_py()` turns a Lua table with keys exactly 1..n into a list, any other table into a
+  dict (an empty table becomes `{}`), and a secret value into `harness.SECRET`.
+
+`test_addon.py` conventions: every test ends with `assertClean(g)`: no entry in
+`Mock.errors`, no secret anywhere in the DB (keys included), `DB.errors` empty unless the
+scenario provokes one, snapshot and pull IDs increasing, no two adjacent snapshots with the
+same hash unless the later one was forced, and no snapshot whose second lies inside a
+recorded pull. Its failure message lists the mock's warnings.
+
+## What the mock models
+
+Every value in `wowmock.lua` carries a provenance comment: **LITERAL** (copied from the
+probe output), **INFERRED** (the design says it worked on Forever, the detail wasn't
+printed), **SYNTHETIC** (not in the probe; invented but shaped like the retail API or the
+probe's records) or **ASSUMED** (an API the design doc lists as assumed).
+
+- **Sandbox.** No `os`, `io`, `require`, `package`, `debug`, `dofile`, `loadfile`. WoW's
+  library aliases (`strsplit`, `strtrim`, `strjoin`, `format`, `tinsert`, `wipe`, `bit`,
+  `CopyTable`, `Mixin` ...). `string.format("%d")` works on values above 2^31.
+- **Clock and frames.** Virtual. `GetTime()` starts at 12345.678 (ms resolution); `time()`
+  at 2026-12-08 22:00:00 local (UTC-5, derived from the fixture's stored times) and ticks
+  over at whole virtual seconds; `date()` uses that zone. `Mock.advance(seconds, step)` runs
+  frames of `step` seconds (default `Mock.DEFAULT_STEP` = 0.025: a 50 ms frame would sit
+  exactly on the design's "frame of 50 ms or less" clock-anchor bound, and float noise puts
+  40 % of such frames above it). Each frame (SYNTHETIC order, as on retail): the clock moves,
+  timers due by then run in due order (creation order on a tie; a timer created during a
+  frame runs at the earliest in the next one, `After(0)` included), then every shown
+  frame's `OnUpdate(elapsed)`.
+- **Errors.** Event handlers, scripts, timer callbacks and slash handlers each run in a
+  protected call; an error goes to `Mock.errors` and to the error handler
+  (`seterrorhandler`), never swallowed; an error in the error handler is recorded too.
+  `StaticPopup_Show` and `SetFormattedText` format with `string.format` and fail on a secret.
+- **Secret values.** `UnitPower` and `UnitPowerPercent` are secret always, for every unit
+  (LITERAL, probe 0.1.3 l.39, l.239-240). In combat (SYNTHETIC beyond the design's
+  "secret in combat"): `UnitHealth` of the player and the target, every aura field except
+  `auraInstanceID` (also inside `UNIT_AURA` payloads; `points` entries too) while
+  `Mock.secretAurasInCombat` (default), `UnitThreatSituation` and
+  `UnitDetailedThreatSituation` with a target, and `IsInInstance()` if
+  `Mock.secretInstanceInCombat`. A secret is a sentinel: `issecretvalue` is true; `type`
+  gives the kind (`"number"`, `"string"`); arithmetic, concatenation, `<`/`<=`, `#`,
+  indexing, calls and `secret == secret` raise an error containing "secret"; `tonumber`,
+  `math.*` and `string.format` raise "attempt to perform numeric conversion on a secret
+  number value"; `tostring` returns a secret *string* (the 0.1.3 probe's `<secret>` output
+  is produced that way). `Mock.isSecretAnywhere(t)` returns the path of the first secret
+  inside `t`, keys included (`g.secret_path()` for the DB).
+- **Frames.** `CreateFrame` with Frame, Button, CheckButton, EditBox, ScrollFrame,
+  GameTooltip, Slider, StatusBar, MessageFrame ...; templates `GameTooltipTemplate`
+  (LITERAL), `BasicFrameTemplate(WithInset)`, `BackdropTemplate` (adds `SetBackdrop` and
+  the other backdrop methods; plain frames have none) and `UIPanelScrollFrameTemplate`
+  (INFERRED: the 0.1.x popup showed), close and panel buttons (any other template is a
+  plain frame, with a warning). Widget methods in three tiers: the ones the mock implements;
+  real retail widget methods it does not model (a no-op returning nothing, with a warning);
+  anything else is nil (as on the client: calling it fails) with a warning. Scripts
+  (`OnEvent`, `OnUpdate` while shown, `OnShow`, `OnHide`, `OnClick`, `OnTextChanged` ...),
+  show/hide, parent/child, global names, `UISpecialFrames`, chat (`print`,
+  `DEFAULT_CHAT_FRAME:AddMessage` go to `Mock.chat`).
+- **Events.** `RegisterEvent`, `RegisterUnitEvent`, `UnregisterEvent`; dispatch in
+  registration order. Known events: those probe 0.1.3 registered OK (LITERAL), `PLAYER_LOGIN`,
+  `ADDON_ACTION_FORBIDDEN`/`ADDON_ACTION_BLOCKED` (the 0.1.1 release used them), the load
+  and logout events (`ADDON_LOADED`, `VARIABLES_LOADED`, `PLAYER_LOGOUT`,
+  `PLAYER_LEAVING_WORLD`) and `BANKFRAME_CLOSED` (ASSUMED). Registering any other event
+  raises the client's error text ("Attempt to register unknown event", LITERAL from probe
+  0.1.2 l.205), with a warning saying whether it is a retail event (`F.SYNTHETIC_EVENTS`,
+  e.g. `GET_ITEM_INFO_RECEIVED`, `BAG_UPDATE`, `UNIT_HEALTH`) or unknown everywhere. This is
+  stricter than the client may be: the probe only proves the events it tried. A test that
+  needs one calls `Mock.allowEvents{...}` or `Mock.allowSyntheticEvents()`; `Mock.fire` of
+  an unknown event raises. Registering `COMBAT_LOG_EVENT_UNFILTERED` raises no Lua error; it
+  is not registered and `ADDON_ACTION_FORBIDDEN(addon, func)` fires (CHANGELOG 0.1.1; the
+  `func` string, "UNKNOWN()", is SYNTHETIC).
+- **Timers.** `C_Timer.After` and `NewTicker` exist (LITERAL), `NewTimer` (SYNTHETIC);
+  handles with `Cancel`/`IsCancelled`. That a callback fires is ASSUMED.
+- **Slash commands** (`SlashCmdList`, `SLASH_*n`), **StaticPopup** (ASSUMED),
+  `LoggingCombat` (read and same-state set LITERAL; switching ASSUMED; with
+  `Mock.loggingAllowed = false` a switch is forbidden), `GetCVar` (`Mock.cvars`),
+  combat lockdown (`InCombatLockdown()` is still false inside `PLAYER_REGEN_DISABLED`
+  handlers, like the client; `UnitAffectingCombat` is already true).
+- **Game data.** The probe's character (Phiir, level 46 Paladin): build, stats, ratings,
+  resistances, the 103-slot spellbook with tooltips (C_TooltipInfo has no injected lines;
+  the GameTooltip gets the `SpellID`/`ItemID`/`IconID` lines another addon adds), the trait
+  tree (1100, 51 nodes, 14 ranked, 37 points; unranked node positions SYNTHETIC, giving the
+  design's "0/25/12"), slots 16 and 17 with their links, stats and tooltips (slot 17's
+  transmog lines and slot 16's "Equipment Sets: |cFFFFFFFFProtection|r" LITERAL; the sell
+  price is text with `|A:coin-…|a` atlases in GameTooltip and an empty line in C_TooltipInfo,
+  LITERAL for slot 17, by analogy for slot 16), the six auras, bags (backpack with the
+  Hearthstone), instance info, GUIDs. The rest of the gear, the bag and bank contents,
+  temporary enchants and most descriptions are SYNTHETIC. Everything the probe printed as
+  MISSING is nil.
+- **Controls** (`Mock.*`, also `g.<name>(...)`): `enterCombat`/`leaveCombat`,
+  `setTarget`/`clearTarget`, `setInstance(def)`/`leaveInstance` (fire
+  `PLAYER_ENTERING_WORLD(false, false)` then `ZONE_CHANGED_NEW_AREA`), `setZone`,
+  `setLogging` (no event, no call), `setCooldown`, `setDurability`, `setUncached(id)` (item
+  info nil until requested, then loaded 1 s later), `setUncached(id, "never")` (never
+  loads), `setUncached(id, false)`, `equip`, `setBagItem`, `setTransmog(slot, name|nil)`,
+  `setEquipmentSet(slot, name|nil)`, `setTempEnchant(slot, name|nil, seconds)` (the time
+  left in the client's `ITEM_ENCHANT_TIME_LEFT_*` formats: "(50 min)", "(1 hour)",
+  "(2 hrs)"), `openBank`/`closeBank`, `addAura`/`removeAura`/`auraHole`, `setTalentRank`,
+  `setTalentsReady`, `learnSpell`, `setLevel`/`levelUp`, `die`/`revive`, `setHealth`,
+  `setResting`, `logout`, `fire(event, ...)`; flags `secretAurasInCombat`,
+  `secretInstanceInCombat`, `stagedTalents`, `loggingAllowed`, `cvars`. Each control fires
+  the events the client would.
+- **Assumed APIs.** `Mock.UNVERIFIED` lists exactly the 40 entries of the design doc's
+  "Assumed" paragraph, in its order (`test_mock_selftest` compares them with the doc). The
+  mock provides them all; `Mock.removeUnverified(keep)` (`Game(unverified=False)`) takes
+  each away as the real client would lack it: a missing function becomes nil; one the probe
+  showed exists (`UnitDefenseSkill`, `GetExpertisePercent`, `GetNumUnspentTalents`, the
+  `C_Traits`, `C_SpecializationInfo` and `C_RestrictedActions` ones) stays but raises when
+  called; the `ITEM_ENCHANT_TIME_LEFT_*` and `TRANSMOGRIFIED_HEADER` strings become nil (the
+  tooltips keep their text); no `C_Timer` callback ever runs; `LoggingCombat` can no longer
+  switch; `UnitDetailedThreatSituation` returns nothing in combat too; `BANKFRAME_CLOSED`
+  becomes an unknown event. Nothing the probe confirmed is in the list.
+
+## What it does not model
+
+- The combat log and anything derived from it (Phase 2 comes from the log file).
+- Taint and protected functions in general: only CLEU registration and a forbidden
+  `LoggingCombat` switch raise `ADDON_ACTION_FORBIDDEN`.
+- Secrecy beyond the cases above. `secret == number` is false instead of an error (Lua 5.1
+  calls `__eq` only for two userdata), and a secret can be used as a table key (but
+  `isSecretAnywhere` finds it there).
+- Drawing and layout: sizes, points, fonts and text wrapping are stored, never computed.
+  The list of real widget methods is the retail API from memory (SYNTHETIC); a real method
+  missing from it is reported as unknown.
+- Events the real client fires on its own (login sends the sequence in `Game.login()`
+  only) and event payloads other than what the controls send.
+- Server latency, except the 1 s load of an item marked uncached.
+- Other addons, other characters, realms, factions, races and locales (enUS only).
+- How the real client writes SavedVariables beyond what the fixture shows (key order is
+  Lua's `next()` order; floats use 14 significant digits; neither is confirmed).
+
+## Fidelity check
+
+`test_mock_fidelity.py` loads `fixtures/ForeverProtLogger-0.1.3.lua` into the mock, logs in,
+runs `/fpl probe` and compares `ForeverProtLoggerDB.probe.lines` with
+`docs/probe/probe-0.1.3.txt` line by line (trailing spaces stripped). Every line must match,
+global-name searches, namespace key dumps and event fire counts included; the only allowed
+difference is line 1 (the date and time the probe ran). The popup must show the probe text
+without a "popup failed" line. The same comparison runs a second time after
+`Mock.removeUnverified()`: the probe only lists names, so taking the assumed APIs away must
+not change a line.
+
+Current result: all 305 lines match except line 1, in both runs.
+
+If the fidelity test fails, the mock is wrong: change the mock to match the probe text.
