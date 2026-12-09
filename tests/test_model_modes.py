@@ -59,6 +59,15 @@ class DefaultRunUnchanged(unittest.TestCase):
         self.assertGreater(r["ln_ttd"], 0)
 
 
+class RighteousFuryInputs(unittest.TestCase):
+    def test_bonuses_are_inputs(self):
+        r, low = m.model(), m.model(RF_ALL=0.33)
+        self.assertLess(low["threat"], r["threat"])
+        mult = m.model(RF="mult")
+        self.assertGreater(mult["threat"], r["threat"])               # x (1.8 x 1.9) on Holy threat instead of x 2.7
+        self.assertEqual(m.model(RF_ALL=0.8, RF_HOLY=0.9)["threat"], r["threat"])
+
+
 class Merged(unittest.TestCase):
     def test_file_values_win_and_gaps_keep_the_model(self):
         data = inputs_file()

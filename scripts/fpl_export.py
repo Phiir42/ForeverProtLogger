@@ -160,6 +160,40 @@ def holy_sp(snap):
     return num(sp[1]) if len(sp) > 1 else None
 
 
+def patch_time(p):
+    """When a patch in constants.yaml went live (epoch, local time); a date alone means the start of that day."""
+    d = str(p.get("date") or "")
+    return epoch_of(d if "T" in d else d + "T00:00")
+
+
+def keyed_patches(consts):
+    """[(time, patch)], oldest first, for the patches in constants.yaml that changed values the export measures from
+    the logs (the ones that list keys). A patch without keys is on record only."""
+    return sorted(((patch_time(p), p) for p in consts.get("patches") or [] if p.get("keys")), key=lambda x: x[0])
+
+
+def patches_spanned(pulls, consts):
+    """The keyed patches that went live between the first and the last of these pulls."""
+    if not pulls:
+        return []
+    t0, t1 = min(p["start"] for p in pulls), max(p["start"] for p in pulls)
+    return [p for t, p in keyed_patches(consts) if t0 < t <= t1]
+
+
+def model_predates(pulls, consts):
+    """The keyed patches that went live after the logs the model's own numbers come from (model_logs_until) and before
+    the last of these pulls: the model's values for their keys were measured before the patch changed them."""
+    until = consts.get("model_logs_until")
+    if not until or not pulls:
+        return []
+    t_model, t1 = epoch_of(str(until)), max(p["start"] for p in pulls)
+    return [p for t, p in keyed_patches(consts) if t_model < t <= t1]
+
+
+def patch_brief(p):
+    return dict(name=p.get("name"), date=str(p.get("date")), keys=list(p.get("keys") or []))
+
+
 def changes(snaps, consts):
     """(snapshot, why) for every complete snapshot whose level or equipped gear differs from the complete one before."""
     prev, out = None, []
@@ -211,9 +245,15 @@ def epoch_of(iso):
 
 def select_pulls(db, snaps, snap, args, consts):
     """The addon's pulls chosen by the flags, and a description of the rule. By default: the pulls between the last
-    level-up or gear change at or before the snapshot and the next one after it (if a later snapshot shows one)."""
+    level-up or gear change at or before the snapshot and the next one after it (if a later snapshot shows one). A
+    patch in constants.yaml that changed values measured from the logs is a change too: for the latest snapshot the
+    pulls start after the last such patch so far, for an older one they stay between the patches around it."""
     pulls = [p for p in as_list(db.get("pulls")) if isinstance(p, dict) and num(p.get("start"))]
     pulls.sort(key=lambda p: p["start"])
+    pats = keyed_patches(consts)
+    snap_t = snap.get("time", 0)
+    newer = any(s.get("complete") and s.get("time", 0) > snap_t for s in snaps)
+    anchor = snap_t if newer else dt.datetime.now().timestamp()      # the latest snapshot stands for now
     if args.since:
         since, rule = epoch_of(args.since), f"since {args.since} (--since)"
     else:
@@ -223,14 +263,24 @@ def select_pulls(db, snaps, snap, args, consts):
             rule = f"since the last level-up or gear change: snapshot #{ch[0]['id']} {ch[0].get('date')} ({ch[1]})"
         else:
             since, rule = 0, f"all pulls (no level-up or gear change up to snapshot #{snap.get('id')})"
+        before = [(t, p) for t, p in pats if t <= anchor]
+        if before and before[-1][0] > since:
+            since, p = before[-1]
+            rule = f"since the last patch that changed values measured from the logs: {p['name']} ({p['date']})"
     until = epoch_of(args.until) if args.until else None
     if args.until:
         rule += f", until {args.until}"
     elif not args.since:
+        ends = []
         nx = next_change(snaps, snap, consts)
         if nx:
-            until = nx[0]["time"]
-            rule += f", until the next one: snapshot #{nx[0]['id']} {nx[0].get('date')} ({nx[1]})"
+            ends.append((nx[0]["time"], f"until the next one: snapshot #{nx[0]['id']} {nx[0].get('date')} ({nx[1]})"))
+        after = [(t, p) for t, p in pats if t > anchor] if newer else []
+        if after:
+            ends.append((after[0][0], f"until the next patch: {after[0][1]['name']} ({after[0][1]['date']})"))
+        if ends:
+            until, txt = min(ends, key=lambda x: x[0])
+            rule += ", " + txt
     sel = []
     for p in pulls:
         if p["start"] < since or (until is not None and p["start"] > until):
@@ -335,6 +385,8 @@ def scan_logs(paths, matched, consts, snaps):
       _hits      {ability: [(spell power, base, amount, attack power)]}: non-crit hits on targets without my Judgement of
                  the Crusader. `amount` is the damage dealt; `base` is the log's figure before some later modifiers.
       _swings    [(attack power, base)]: plain white hits (no crit, glance or crush), to calibrate the log's attack power
+      _taken     [(amount, base, my armor, attacker level)]: mob swings that landed on you whole (no block, absorb,
+                 crit, crush or glance), for the Improved Righteous Fury check
       _mana_first (mana, max mana, seconds after the start): the first reading of your own state in the pull
     Hits count on hostile NPCs only, as the parser's attempts do.
     Returns {log: [log attack power - snapshot attack power, ...]} for log readings close to a snapshot."""
@@ -347,7 +399,7 @@ def scan_logs(paths, matched, consts, snaps):
     snap_t = [t for t, _ in snap_pts]
     by_log = collections.defaultdict(list)
     for lp in matched:
-        lp["_absorbed"], lp["_hits"], lp["_swings"] = 0, collections.defaultdict(list), []
+        lp["_absorbed"], lp["_hits"], lp["_swings"], lp["_taken"] = 0, collections.defaultdict(list), [], []
         lp.pop("_mana_first", None)
         by_log[lp["log"]].append(lp)
     offsets = {}
@@ -355,16 +407,19 @@ def scan_logs(paths, matched, consts, snaps):
         base = os.path.basename(path)
         wins = sorted(by_log.get(base, []), key=lambda p: p["t_start"])
         stats = dict(bad_lines=0, events=collections.Counter(), unexpected_layout=collections.Counter())
-        i, sp_now, ap_now, crus, best = 0, None, None, set(), {}
+        i, sp_now, ap_now, armor_now, crus, best, lvl = 0, None, None, None, set(), {}, {}
         for e in pc.iter_events(path, stats):
             if e.adv and e.adv[pc.A_GUID] == me:
                 ap_now, sp_now = num(pc.num(e.adv[pc.A_AP])), num(pc.num(e.adv[pc.A_SP]))
+                armor_now = pc.num(e.adv[pc.A_ARMOR]) or armor_now
                 t = e.ts.timestamp()
                 j = bisect.bisect_left(snap_t, t)
                 for k in (j - 1, j):
                     if 0 <= k < len(snap_t) and abs(snap_t[k] - t) <= window and ap_now is not None:
                         if k not in best or abs(snap_t[k] - t) < best[k][0]:
                             best[k] = (abs(snap_t[k] - t), ap_now - snap_pts[k][1])
+            elif e.adv and e.adv[pc.A_GUID].startswith(("Creature-", "Vehicle-")) and pc.num(e.adv[pc.A_LEVEL]):
+                lvl[e.adv[pc.A_GUID]] = pc.num(e.adv[pc.A_LEVEL])
             if e.spell_name == names["crusader_debuff"] and e.src == me:
                 if e.ev in ("SPELL_AURA_APPLIED", "SPELL_AURA_REFRESH"):
                     crus.add(e.dst)
@@ -387,6 +442,11 @@ def scan_logs(paths, matched, consts, snaps):
                         except ValueError:
                             pass
                         break
+            elif e.ev == "SWING_DAMAGE" and e.dst == me and pc.is_hostile_npc(e.src, e.src_flags):
+                d = pc.damage_fields(e.sfx)
+                if d["base"] and d["amount"] > 0 and armor_now and lvl.get(e.src) and not (
+                        d["blocked"] or d["absorbed"] or d["crit"] or d["crushing"] or d["glancing"]):
+                    w["_taken"].append((d["amount"], d["base"], armor_now, lvl[e.src]))
             elif e.src != me:
                 continue
             elif e.ev in ("SPELL_DAMAGE", "SPELL_PERIODIC_DAMAGE", "DAMAGE_SHIELD") and e.spell_name in wanted \
@@ -1782,6 +1842,11 @@ def assumption_values(tal, book, lv, se, n_pulls, conv, items, auras, consts, mo
     m = re.search(r"causes (\d+)% additional threat", spell_text(hsp)) if hsp else None
     if m:
         a["HS_THREAT"] = V(1 + int(m.group(1)) / 100, T)
+    rf = book.get(consts["names"]["righteous_fury"])
+    m = RF_TEXT.search(spell_text(rf)) if rf else None
+    if m:
+        a["RF_ALL"] = V(int(m.group(1)) / 100, T, note="Righteous Fury: all threat")
+        a["RF_HOLY"] = V(int(m.group(2)) / 100, T, note="Righteous Fury: Holy threat, on top of RF_ALL")
     ret = [b for b in auras if b["name"] == "Retribution Aura" and b.get("mine")]
     a["RET"] = V(bool(ret), S, note="your Retribution Aura is active" if ret else "no Retribution Aura of yours is active")
     logv("OUT5_FRAC", nd=3, note="share of pull time 5 s or more after spending mana")
@@ -1867,10 +1932,50 @@ def ability_checks(lv, tips, coefs, consts):
     return out
 
 
+RF_TEXT = re.compile(r"all threat generated by (\d+)%.*?Holy attacks by an additional (\d+)%")
+
+
+def rf_mitigation(pairs, consts, buff_info, tooltip):
+    """Improved Righteous Fury from the logs: the mean of landed / base over the armor formula for the swings you took
+    whole, split by whether Righteous Fury was up at the start of the addon's pull (its buffs; aura events in the log
+    miss a buff cast before the log began). {with_rf, without_rf: {ratio, se, n, reduction}, tooltip, note, pulls,
+    pulls_without_rf: [addon pull ids]}."""
+    name, cv = consts["names"]["righteous_fury"], consts["conversions"]
+    k0, k1, min_base = cv["ARMOR_K_BASE"], cv["ARMOR_K_PER_LEVEL"], consts["export"]["imp_rf_min_base"]
+    groups, seen, pulls, down = {True: [], False: []}, set(), 0, []
+    for a, lp in pairs:
+        if lp is None:
+            continue
+        up = any(((buff_info.get(s) or buff_info.get(str(s)) or {}).get("name")) == name for s in as_list(a.get("buffs")))
+        pulls += 1
+        if not up:
+            down.append(a.get("id"))
+        if id(lp) in seen:
+            continue
+        seen.add(id(lp))
+        for amount, base, armor, level in lp.get("_taken") or []:
+            if base >= min_base:
+                groups[up].append(amount / base / (1 - armor / (armor + k0 + k1 * level)))
+    out = dict(tooltip=tooltip, pulls=pulls, pulls_without_rf=down)
+    for up, qs in groups.items():
+        if len(qs) >= 2:
+            m, s = statistics.mean(qs), statistics.stdev(qs) / math.sqrt(len(qs))
+            out["with_rf" if up else "without_rf"] = dict(ratio=rnd(m, 4), se=rnd(s, 4), n=len(qs),
+                                                           reduction=rnd(1 - m, 4))
+    w = out.get("with_rf")
+    if w:
+        out["note"] = (f"swings you took with Righteous Fury up landed at {w['ratio']} +/- {w['se']} of the armor formula "
+                       f"({100 * w['reduction']:.1f}% less; Improved Righteous Fury's tooltip says "
+                       f"{'nothing' if tooltip is None else f'{100 * tooltip:g}%'}), n = {w['n']}"
+                       + (f"; without it {out['without_rf']['ratio']} (n = {out['without_rf']['n']})"
+                          if out.get("without_rf") else ""))
+    return out
+
+
 def not_filled(asm):
     out = {
-        "RF": "Righteous Fury's extra Holy threat added (x2.7) or multiplied (x3.42): a modelling choice until threat "
-              "is measured in game.",
+        "RF": "Whether Righteous Fury's extra Holy threat (RF_HOLY) adds to its bonus to all threat (RF_ALL: x2.7 with "
+              "the tooltip's 80% and 90%) or multiplies it (x3.42): a modelling choice until threat is measured in game.",
         "LAM": "How much threat counts against survival: a choice, not a measurement.",
         "MANA_LIMITED": "Casts limited by mana (v3) or fixed rates (v2): a modelling choice.",
     }
@@ -1891,6 +1996,10 @@ def load_model(path=MODEL_PATH):
 
 
 def diff_rows(export, model, tol):
+    """Rows (section, key, model, export, change, se, flag, source). The flag is "*" for a change larger than its
+    standard error, "new" for a key the model lacks, plus "P" when the model's value predates a patch that changed it."""
+    stale = {k for p in ((export.get("checks") or {}).get("patches") or {}).get("model_predates") or []
+             for k in p.get("keys") or []}
     rows = []
     for sec in SECTIONS:
         cur = getattr(model, sec)
@@ -1911,11 +2020,11 @@ def diff_rows(export, model, tol):
                 flag = "*" if abs(delta) > s else ""
             else:
                 flag = "*" if abs(delta) > tol * max(1.0, abs(old)) else ""
-            rows.append((sec, key, old, v, delta, s, flag, ent.get("source")))
+            rows.append((sec, key, old, v, delta, s, flag + ("P" if key in stale else ""), ent.get("source")))
     return rows
 
 
-def print_diff(rows, out=None):
+def print_diff(rows, out=None, patches=None):
     out = out or sys.stdout
     def fmt(x):
         return "-" if x is None else (f"{x:.4g}" if isinstance(x, float) else str(x))
@@ -1929,7 +2038,12 @@ def print_diff(rows, out=None):
             sec = r[0]
             print(f"  {sec}", file=out)
         print(f"  {r[6]:>4} {r[1]:18} {fmt(r[2]):>10} {fmt(r[3]):>10} {fmt(r[4]):>10} {fmt(r[5]):>8}  {r[7]}", file=out)
-    print(f"  {sum(1 for r in rows if r[6] == '*')} flagged.", file=out)
+    print(f"  {sum(1 for r in rows if r[6].startswith('*'))} flagged.", file=out)
+    pre = (patches or {}).get("model_predates") or []
+    if pre:
+        print(f"  P = the model's value was measured before a patch changed it (the model's numbers come from logs up "
+              f"to {patches.get('model_logs_until')}): "
+              + "; ".join(f"{p['name']} ({p['date']}): {', '.join(p['keys'])}" for p in pre), file=out)
 
 
 # ---------------------------------------------------------------------------
@@ -1983,6 +2097,10 @@ def build(args, consts, out=None):
     print(f"pulls: {rule}: {len(pairs)} recorded, {len(matched)} found in the combat logs", file=out)
     for pid, why in no_log:
         print(f"  pull #{pid}: {why}", file=out)
+    spanned, predates = patches_spanned(sel, consts), model_predates(sel, consts)
+    for p in spanned:
+        print(f"  note: the pulls span the patch {p['name']} ({p['date']}), which changed {', '.join(p['keys'])}: those "
+              f"values mix pulls from before and after it (--since {p['date']} takes only the later ones)", file=out)
     for m in log_meta:
         print(f"  log {m['log']}: {m['pulls']} pulls"
               + (f"; unexpected layouts {m['unexpected_layout']}" if m['unexpected_layout'] else ""), file=out)
@@ -2067,6 +2185,13 @@ def build(args, consts, out=None):
     if lv.get("MOB_ARMOR") is not None:
         fight["MOB_ARMOR"] = V(lv["MOB_ARMOR"], P, se=rnd(se.get("MOB_ARMOR"), 0), note="median armor of the attackers")
     tal_v = talent_values(tal, book, lv, se, n)
+    imp_rf = rf_mitigation(pairs, consts, buff_info, (tal_v.get("IMP_RF") or {}).get("value"))
+    if imp_rf.get("note"):
+        print(f"  Improved Righteous Fury: {imp_rf['note']}", file=out)
+    if imp_rf["pulls_without_rf"]:
+        print(f"  note: Righteous Fury was down at the start of {len(imp_rf['pulls_without_rf'])} of {imp_rf['pulls']} "
+              f"pulls ({', '.join(f'#{i}' for i in imp_rf['pulls_without_rf'])}); the model assumes it is always up",
+              file=out)
     asm = assumption_values(tal, book, lv, se, n, conv, items, auras, consts, model, rec, coefs, tips)
     bi_over = {"MANA_SPRING": V(0.0, "buff-independent", note="no shaman's Mana Spring"),
                "KINGS": kings_value(kept, "your own")}
@@ -2113,7 +2238,8 @@ def build(args, consts, out=None):
                          addon_version=snap.get("addon_version")),
         "selection": dict(rule=rule, since=args.since, until=args.until, instance=args.instance, min_mobs=args.min_mobs,
                           addon_pulls=[a.get("id") for a, lp in pairs], not_in_logs=[dict(id=i, why=w) for i, w in no_log],
-                          log_pulls=n, logs=log_meta, pull_levels=pull_levels),
+                          log_pulls=n, logs=log_meta, pull_levels=pull_levels,
+                          patches_spanned=[patch_brief(p) for p in spanned]),
         "CHAR": {"recorded": rec, "buff_independent": bi},
         "buffs": {"removed": removed, "kept": kept, "summary": bi_info},
         "buff_independent_overrides": bi_over,
@@ -2123,6 +2249,10 @@ def build(args, consts, out=None):
         "per_pull": per_pull,
         "checks": {"block_value": bv_check, "spell_power": sp_check, "in_pull_state": pull_state,
                    "char_vs_pulls": vs_pulls,
+                   "imp_rf": imp_rf,
+                   "patches": dict(model_logs_until=str(consts.get("model_logs_until")),
+                                   model_predates=[patch_brief(p) for p in predates],
+                                   spanned=[patch_brief(p) for p in spanned]),
                    "log_attack_power_offset": apo,
                    "abilities": ability_checks(lv, tips, coefs, consts),
                    "ratings_per_pct": {k: dict(value=rnd(float(v), 3), source=rp_src.get(k)) for k, v in rp.items() if v}},
@@ -2163,7 +2293,8 @@ def main(argv=None):
             json.dump(export, fh, indent=1, default=str)
         print(f"wrote {path}")
     if not args.no_diff:
-        print_diff(diff_rows(export, model, consts["export"]["flag_exact_tolerance"]))
+        print_diff(diff_rows(export, model, consts["export"]["flag_exact_tolerance"]),
+                   patches=(export.get("checks") or {}).get("patches"))
     return 0
 
 

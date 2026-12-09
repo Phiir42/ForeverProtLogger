@@ -1,5 +1,15 @@
 # Changelog
 
+## Scripts and model, 2026-12-09: the December class tuning (the addon stays 0.3.0)
+
+The class tuning announced for 4 and 7 Dec changed Righteous Fury's threat bonus (80%, was 33%), Seal of Fury, Judgement of Fury and Holy Shield damage (about 18% lower), Seal of Fury's absorb (100% of its damage, was 50%) and Improved Righteous Fury (4/8/12%, was 3/6/9%). The announcement didn't say which change came on which date.
+
+- **What the logs show:** every measurable one was live by the 5 Dec log, before every log the model or the export uses. Hits on you landed at 0.884 of the armor formula with Righteous Fury up on 5, 6 and 8–9 Dec (12%). Holy Shield and Seal of Fury dealt the same per hit at the same spell power on 5 and 6 Dec, and within 2% on 8–9 Dec. Light's Fury shields were 0.93–1.0 of each Seal of Fury hit on 6 and 8–9 Dec. Nothing changed across 7 Dec, so the model's numbers stand. Righteous Fury's threat isn't in a combat log; its tooltip read +80% on 6 and 8–9 Dec.
+- **Patches in `constants.yaml`** (`patches`, `model_logs_until`). A patch that lists keys bounds the export's default pull selection like a gear change. A `--since`/`--until` selection across one is reported, and the diff marks `P` the model's values measured before a patch changed them. Both tuning waves are on record; only the first lists keys.
+- **Righteous Fury's bonuses are model inputs** (`RF_ALL` 0.80, `RF_HOLY` 0.90), read by the export from its tooltip. The model's default output is unchanged. At 33% the model's threat would be 19% lower, but no weight moves by more than 0.06 (expertise per 1%; Intellect 0.03): the weights count percentage changes in threat, so only the physical and Holy mix matters.
+- **Improved Righteous Fury from the logs** (`checks.imp_rf`): the swings you took whole, against the armor formula, split by whether Righteous Fury was up at the pull's start (from the addon's buff list). Zul'Farrak: 0.888 with it (the tooltip says 12%), 0.989 without. The export also names pulls that started without Righteous Fury: #11–#17 in Zul'Farrak.
+- **Tests:** patches in the selection and the diff, the tooltip, the check; 338 pass.
+
 ## Scripts and model, 2026-12-09: review fixes (the addon stays 0.3.0)
 
 A review of Phase 4 against the Zul'Farrak data found these; each is fixed and tested.

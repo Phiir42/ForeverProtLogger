@@ -460,16 +460,111 @@ class Selection(unittest.TestCase):
         snaps = [self.snap(1, 100, 47, 1), self.snap(2, 200, 47, 1), self.snap(3, 300, 48, 1), self.snap(4, 400, 48, 2)]
         db = dict(pulls=[dict(id=i, start=t) for i, t in ((1, 150), (2, 250), (3, 350), (4, 450))])
         args = types.SimpleNamespace(since=None, until=None, instance=None)
-        sel, rule = fe.select_pulls(db, snaps, snaps[1], args, CONSTS)
+        consts = dict(CONSTS, patches=[])
+        sel, rule = fe.select_pulls(db, snaps, snaps[1], args, consts)
         self.assertEqual([p["id"] for p in sel], [1, 2])
         self.assertIn("no level-up or gear change up to snapshot #2", rule)
         self.assertIn("until the next one: snapshot #3 d3 (level 47 -> 48)", rule)
-        sel, rule = fe.select_pulls(db, snaps, snaps[2], args, CONSTS)
+        sel, rule = fe.select_pulls(db, snaps, snaps[2], args, consts)
         self.assertEqual([p["id"] for p in sel], [3])
         self.assertIn("until the next one: snapshot #4 d4 (gear change)", rule)
-        sel, rule = fe.select_pulls(db, snaps, snaps[3], args, CONSTS)
+        sel, rule = fe.select_pulls(db, snaps, snaps[3], args, consts)
         self.assertEqual([p["id"] for p in sel], [4])
         self.assertNotIn("until", rule)
+
+
+def at(iso):
+    return fe.epoch_of(iso)
+
+
+class Patches(unittest.TestCase):
+    """constants.yaml's patches: a patch that lists keys bounds the default selection like a gear change."""
+    CONSTS = dict(CONSTS, model_logs_until="2026-12-02T00:00", patches=[
+        dict(date="2026-12-04", name="first wave", keys=["C_SOF", "IMP_RF"]),
+        dict(date="2026-12-07", name="second wave", keys=[])])
+    ARGS = types.SimpleNamespace(since=None, until=None, instance=None)
+
+    def snap(self, sid, iso):
+        return dict(id=sid, time=at(iso), date=iso, complete=True, header=dict(level=47), equipped=[dict(slot=1, item_id=7)])
+
+    def db(self):
+        return dict(pulls=[dict(id=i, start=at(iso)) for i, iso in
+                           ((1, "2026-12-03T20:00"), (2, "2026-12-05T20:00"), (3, "2026-12-08T20:00"))])
+
+    def test_dates(self):
+        self.assertEqual(fe.patch_time(dict(date="2026-12-04")), at("2026-12-04T00:00"))
+        self.assertEqual(fe.patch_time(dict(date="2026-12-07T10:30")), at("2026-12-07T10:30"))
+        self.assertEqual([p["name"] for t, p in fe.keyed_patches(self.CONSTS)], ["first wave"])
+        self.assertEqual([p["name"] for t, p in fe.keyed_patches(CONSTS)], ["class tuning, first wave"])
+
+    def test_latest_snapshot_takes_the_pulls_after_the_last_patch(self):
+        snaps = [self.snap(1, "2026-12-03T12:00"), self.snap(2, "2026-12-05T12:00")]
+        sel, rule = fe.select_pulls(self.db(), snaps, snaps[1], self.ARGS, self.CONSTS)
+        self.assertEqual([p["id"] for p in sel], [2, 3])            # the second wave lists no keys: no boundary
+        self.assertIn("since the last patch that changed values measured from the logs: first wave (2026-12-04)", rule)
+        sel, rule = fe.select_pulls(self.db(), snaps[:1], snaps[0], self.ARGS, self.CONSTS)
+        self.assertEqual([p["id"] for p in sel], [2, 3])            # also when the snapshot is older than the patch
+
+    def test_older_snapshot_stops_at_the_next_patch(self):
+        snaps = [self.snap(1, "2026-12-03T12:00"), self.snap(2, "2026-12-05T12:00")]
+        sel, rule = fe.select_pulls(self.db(), snaps, snaps[0], self.ARGS, self.CONSTS)
+        self.assertEqual([p["id"] for p in sel], [1])
+        self.assertIn("until the next patch: first wave (2026-12-04)", rule)
+
+    def test_since_across_a_patch_is_reported(self):
+        snaps = [self.snap(2, "2026-12-05T12:00")]
+        args = types.SimpleNamespace(since="2026-12-03T00:00", until=None, instance=None)
+        sel, rule = fe.select_pulls(self.db(), snaps, snaps[0], args, self.CONSTS)
+        self.assertEqual([p["id"] for p in sel], [1, 2, 3])
+        self.assertEqual([p["name"] for p in fe.patches_spanned(sel, self.CONSTS)], ["first wave"])
+        self.assertEqual(fe.patches_spanned(sel[1:], self.CONSTS), [])
+
+    def test_model_values_older_than_a_patch(self):
+        pulls = self.db()["pulls"]
+        self.assertEqual([p["name"] for p in fe.model_predates(pulls[1:], self.CONSTS)], ["first wave"])
+        self.assertEqual(fe.model_predates(pulls[:1], self.CONSTS), [])          # the pulls are older than the patch
+        self.assertEqual(fe.model_predates(pulls, dict(self.CONSTS, model_logs_until="2026-12-06T00:00")), [])
+        self.assertEqual(fe.model_predates(pulls, CONSTS), [])                   # the real file: nothing since 6 Dec
+
+    def test_diff_marks_them(self):
+        model = types.SimpleNamespace(CHAR={}, FIGHT={}, TALENTS={"IMP_RF": 0.09}, ASSUMPTIONS={"C_SOF": 0.1, "C_JOF": 0.36})
+        pre = [fe.patch_brief(self.CONSTS["patches"][0])]
+        export = {"CHAR": {"recorded": {}}, "FIGHT": {}, "TALENTS": {"IMP_RF": dict(value=0.12, source="tooltip")},
+                  "ASSUMPTIONS": {"C_SOF": dict(value=0.0878, source="pulls:n=17", se=0.0129),
+                                  "C_JOF": dict(value=0.38, source="pulls:n=17", se=0.0169)},
+                  "checks": {"patches": dict(model_logs_until="2026-12-02T00:00", model_predates=pre)}}
+        rows = {r[1]: r for r in fe.diff_rows(export, model, 1e-7)}
+        self.assertEqual(rows["IMP_RF"][6], "*P")
+        self.assertEqual(rows["C_SOF"][6], "P")       # within its standard error, but measured before the patch
+        self.assertEqual(rows["C_JOF"][6], "*")
+        buf = io.StringIO()
+        fe.print_diff(list(rows.values()), buf, export["checks"]["patches"])
+        self.assertIn("2 flagged.", buf.getvalue())
+        self.assertIn("P = the model's value was measured before a patch changed it", buf.getvalue())
+        self.assertIn("first wave (2026-12-04): C_SOF, IMP_RF", buf.getvalue())
+
+
+class RighteousFury(unittest.TestCase):
+    def test_tooltip(self):
+        m = fe.RF_TEXT.search("Increases all threat generated by 80%, and all threat generated by your Holy attacks by "
+                              "an additional 90%.  Lasts 30 min.")
+        self.assertEqual(m.groups(), ("80", "90"))
+
+    def rows(self, ratio, n, base=200, armor=4000, level=45):
+        f = 1 - armor / (armor + 400 + 85 * level)
+        return [(base * f * ratio, base, armor, level)] * n
+
+    def test_reduction_split_by_the_buff_at_the_pull_start(self):
+        lp_up, lp_down = dict(_taken=self.rows(0.88, 30) + self.rows(0.5, 3, base=30)), dict(_taken=self.rows(1.0, 20))
+        pairs = [(dict(id=1, buffs=[25780, 2791]), lp_up), (dict(id=2, buffs=[25780]), lp_up),     # one log pull, twice
+                 (dict(id=3, buffs=[2791]), lp_down), (dict(id=4, buffs=[25780]), None)]
+        r = fe.rf_mitigation(pairs, CONSTS, {25780: dict(name="Righteous Fury")}, 0.12)
+        self.assertEqual(r["with_rf"]["n"], 30)                      # counted once; swings under 40 before mitigation out
+        self.assertAlmostEqual(r["with_rf"]["ratio"], 0.88, places=4)
+        self.assertAlmostEqual(r["with_rf"]["reduction"], 0.12, places=4)
+        self.assertAlmostEqual(r["without_rf"]["ratio"], 1.0, places=4)
+        self.assertEqual((r["pulls"], r["pulls_without_rf"]), (3, [3]))
+        self.assertIn("tooltip says 12%", r["note"])
 
 
 class StartMana(unittest.TestCase):
@@ -712,6 +807,23 @@ class RealZulFarrak(unittest.TestCase):
     def test_not_filled_lists_the_modelling_choices(self):
         for k in ("RF", "LAM", "MANA_LIMITED"):
             self.assertIn(k, self.d["not_filled"])
+
+    def test_righteous_fury(self):
+        a = self.d["ASSUMPTIONS"]
+        self.assertEqual((a["RF_ALL"]["value"], a["RF_ALL"]["source"]), (0.8, "tooltip"))
+        self.assertEqual(a["RF_HOLY"]["value"], 0.9)
+        r = self.d["checks"]["imp_rf"]
+        self.assertGreater(r["with_rf"]["n"], 100)
+        self.assertTrue(0.10 < r["with_rf"]["reduction"] < 0.13, r)    # the tooltip's 12%
+        self.assertGreater(r["without_rf"]["ratio"], 0.95)              # no reduction without the buff
+        self.assertEqual(r["pulls_without_rf"], [11, 12, 13, 14, 15, 16, 17])
+        self.assertIn("Righteous Fury was down at the start of 7 of 17 pulls (#11, #12", self.text)
+
+    def test_no_patch_between_the_model_and_the_pulls(self):
+        p = self.d["checks"]["patches"]
+        self.assertEqual((p["model_predates"], p["spanned"]), ([], []))
+        self.assertEqual(self.d["selection"]["patches_spanned"], [])
+        self.assertNotIn("P = the model's value", self.text)
 
 
 if __name__ == "__main__":

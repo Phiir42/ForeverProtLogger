@@ -399,7 +399,7 @@ After the parser setup above:
 .venv\Scripts\python scripts\fpl_export.py
 ```
 
-By default it takes the latest complete snapshot and every pull since your last level-up or gear change (with an older `--snapshot`, up to the next change after it), finds the combat logs that cover those pulls, writes `inputs\fpl_inputs_<date>.json`, and prints how each value differs from the one in the model. It stops instead (exit status 2) and lists what it can't value, with spell IDs, names and tooltip text: a buff that isn't in `constants.yaml`'s `buffs` table, an oil or stone on your weapon that isn't in `weapon_buffs`, or a buff whose values come from its tooltip when that text holds a number the export doesn't read. Add them and run it again.
+By default it takes the latest complete snapshot and every pull since your last level-up, gear change or balance patch (with an older `--snapshot`, up to the next change after it), finds the combat logs that cover those pulls, writes `inputs\fpl_inputs_<date>.json`, and prints how each value differs from the one in the model. It stops instead (exit status 2) and lists what it can't value, with spell IDs, names and tooltip text: a buff that isn't in `constants.yaml`'s `buffs` table, an oil or stone on your weapon that isn't in `weapon_buffs`, or a buff whose values come from its tooltip when that text holds a number the export doesn't read. Add them and run it again.
 
 | Flag | Meaning |
 |---|---|
@@ -423,6 +423,9 @@ How the pulls and the log values are read:
 - **Ranks.** An ability's damage values use only hits at the rank in the snapshot's spellbook, read from the spell IDs you cast in each pull (else from the snapshot in effect then). Hits at another rank are left out and counted in the note; if too few remain, the tooltip's damage at 0 spell power is used, or the model's value.
 - **`JUDGE_CD`** is combat time per Judgement of Fury (hits, crits and misses), so Swift Judgement's count too: 84 in Zul'Farrak, against 72 casts of Judgement.
 - **Hits** count on hostile mobs only, as the attempts do.
+- **Patches.** `constants.yaml` lists balance patches (`patches`). A patch that changed values the export measures from the logs lists them (`keys`), and bounds the default selection the way a gear change does: for the latest snapshot the pulls start after it, so pulls from before a patch aren't mixed in. A `--since`/`--until` selection that spans one is reported. The diff marks a key `P` when the model's own number comes from logs older than a patch that changed it (`model_logs_until`, now the 6 Dec Krol'dok log). A patch without keys is on record only.
+- **The December class tuning** is on record. Its paladin changes were announced for two waves, 4 and 7 Dec, without saying which came when: Righteous Fury's threat bonus, Seal of Fury, Judgement of Fury and Holy Shield damage, Seal of Fury's absorb, and Improved Righteous Fury. The logs put all the measurable ones in the first wave. On 5 Dec (the parsed pulls in `inputs/`), 6 Dec and 8–9 Dec alike, hits on you land at 0.884 of the armor formula with Righteous Fury up, the new 12%. Holy Shield and Seal of Fury deal the same per hit at the same spell power. On 6 and 8–9 Dec, Light's Fury shields are 0.93–1.0 of each Seal of Fury hit, the new 100%. Nothing measured changed across 7 Dec, so the model's numbers, calibrated on 5 and 6 Dec, are post-tuning. Righteous Fury's threat isn't in a combat log; its tooltip read +80% on 6 Dec and on 8–9 Dec.
+- **Righteous Fury.** `RF_ALL` and `RF_HOLY` come from its tooltip (80% and 90%). The export also measures Improved Righteous Fury, from the swings you took whole: with Righteous Fury up at the pull's start (the addon's buff list, which also sees a buff cast before the log began) they landed at 0.888 of the armor formula in Zul'Farrak (11.2% less; the tooltip says 12%), and without it at 0.989. Pulls that started without Righteous Fury are named: in Zul'Farrak, 7 of 17 (#11–#17, 02:16–02:25).
 
 | Section | Holds |
 |---|---|
@@ -432,18 +435,18 @@ How the pulls and the log values are read:
 | `buff_independent_overrides` | Assumptions that change without group buffs: no Mana Spring, no Windfury, Fire Shield or weapon oil procs, `KINGS` from your own stat multipliers only |
 | `FIGHT`, `TALENTS`, `ASSUMPTIONS` | The model's dictionaries. `KINGS` is the product of every stat multiplier you had (Blessing of Kings, the camp's Fish Bowl); the conversion factors the snapshots can't measure come from `constants.yaml` |
 | `per_pull` | Each pull's start mana (and where it was read) and length, for the per-pull mode; pulls the export turned down carry `skip` |
-| `checks` | Block value against the doc's formula, spell power against items and buffs, the snapshot's buffs against the pulls' (`char_vs_pulls`), ability damage against the tooltips, the log's attack power offset, rating conversions |
+| `checks` | Block value against the doc's formula, spell power against items and buffs, the snapshot's buffs against the pulls' (`char_vs_pulls`), Improved Righteous Fury from the swings you took and the pulls without Righteous Fury (`imp_rf`), the patches the pulls span or the model's numbers predate (`patches`), ability damage against the tooltips, the log's attack power offset, rating conversions |
 | `log_summary` | The parser's summary of the selected pulls |
 | `items` | What you wear, your bags and bank, set bonuses and slots, for the gear mode |
 | `not_filled` | The model values the export leaves alone, and why |
 
-The diff lists each value beside the model's and marks it `*` when the change is larger than its standard error (any change, for values without one). The model file is never edited: copy a value in by hand, or run the model with `--inputs`.
+The diff lists each value beside the model's and marks it `*` when the change is larger than its standard error (any change, for values without one), and `P` when the model's number was measured before a patch changed it. The model file is never edited: copy a value in by hand, or run the model with `--inputs`.
 
 ### What the export can't fill, and why
 
 | Value | Why |
 |---|---|
-| `RF` | Whether Righteous Fury's Holy bonus adds (×2.7) or multiplies (×3.42). The combat log has no threat, and the addon read threat only once per pull (2 s in) before 0.3.0. Those readings don't follow your damage on the target: pulls 2 and 11 in Zul'Farrak had nearly the same hits on it (a white swing, a Seal of Fury hit, a Retribution Aura hit) and read 2 and 100. 0.3.0 samples threat through whole pulls; `threat_join.py` sets the samples beside the log. |
+| `RF` | Whether Righteous Fury's Holy bonus adds to its bonus to all threat (×2.7) or multiplies it (×3.42); the bonuses themselves (`RF_ALL`, `RF_HOLY`) come from its tooltip. The combat log has no threat, and the addon read threat only once per pull (2 s in) before 0.3.0. Those readings don't follow your damage on the target: pulls 2 and 11 in Zul'Farrak had nearly the same hits on it (a white swing, a Seal of Fury hit, a Retribution Aura hit) and read 2 and 100. 0.3.0 samples threat through whole pulls; `threat_join.py` sets the samples beside the log. |
 | `LAM` | How much threat counts against survival: a choice, not a measurement. |
 | `MANA_LIMITED` | Casts limited by mana (v3) or at fixed rates (v2): a modelling choice. |
 | `GLANCE_DMG` | Kept from the model while there are fewer than 20 glancing blows (Zul'Farrak had 3). |

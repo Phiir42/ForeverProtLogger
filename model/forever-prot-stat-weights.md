@@ -103,7 +103,7 @@ Caps:
 | Shield Specialization 2/2 | "Damage absorbed by your shield" +30%; blocks restore 4% of max mana, once per 3 s. Matches the log (84 mana per proc). |
 | Strength (129) | +258 AP and +6 block value (129 / 20), not counting talents. |
 | Reckoning 3/5 | 24% after a block, 60% after a non-periodic crit, stores up to 4. The 1.5 s lockout applies to blocks only. |
-| Righteous Fury | All threat +80%, Holy threat "an additional 90%" (read as additive: ×2.7). Costs 307 mana, lasts 30 min. |
+| Righteous Fury | All threat +80%, Holy threat "an additional 90%" (read as additive: ×2.7). Costs 307 mana, lasts 30 min. Same on 8–9 Dec; the model takes both as inputs (`RF_ALL`, `RF_HOLY`). |
 | Seal of the Crusader rank 5 | 112 mana. Its Judgement lasts 40 s, refreshes on melee hits, and increases Holy damage taken by "up to 127", which works as +127 spell power against that target. |
 | Exorcism rank 4 | 308–343 Holy, 212 mana, instant, 15 s cooldown, 30 yd, undead and demons only. |
 | Hammer of Wrath rank 1 | 308–337 Holy, 295 mana, 1 s cast, 6 s cooldown, 30 yd, below 20% health. |
@@ -203,6 +203,7 @@ Caps:
 - **Judgement misses 5.2%** even with 3% hit (Precision covers melee only).
 - **Pull size:** about 2.5 mobs on average (1.27 incoming swings per second). Median unmitigated hit 164.
 - **Seal of Fury absorb:** 8.8 per second, about 56% of seal damage.
+- **The December class tuning** (announced for 4 and 7 Dec: Righteous Fury all threat 80%, was 33%; Seal of Fury, Judgement of Fury and Holy Shield damage about −18%; Seal of Fury's absorb 100% of its damage, was 50%; Improved Righteous Fury 12%, was 9%) was already live in the 5 Dec log, so every number here is post-tuning. Hits on you land at 0.884 of the armor formula with Righteous Fury up on 5, 6 and 8–9 Dec. Holy Shield and Seal of Fury per hit match at the same spell power on 5 and 6 Dec, and are within 2% on 8–9 Dec. Light's Fury shields are 0.93–1.0 of each seal hit on 6 and 8–9 Dec. Nothing measured changed across 7 Dec.
 - **Other damage sources:** Mithril Shield Spike (18 per block), Touch of the Grave (9.4 DPS) and Windfury Totem (6.5 DPS).
 
 **Model vs log** (v2 calibration check, level 44 sheet, your Dec 5 cast rates; damage per combat second):
@@ -288,3 +289,4 @@ Caps:
 - **v3.9, 7 Dec 2026 (Krol'dok log):** calibrated to the 6 Dec Krol'dok Stronghold log and gear (see that section). Block value formula changed to 1.3 × (shield + all block-value items) + Strength/20 − 2; the v3.5 fit (talent on the shield only) was wrong. Holy Shield pooled to +24%, Redoubt +23.5%. Melee hit capped. Retribution Aura rank 4. Weights rose relative to Stamina because health is now 5,411 and damage taken is lower; Intellect 0.46 → 0.99 because 5-mob pulls make Consecration the best use of mana. Character values partly estimated pending a new sheet.
 - **v3.10, 7 Dec 2026 (new sheet):** stats from the 7 Dec sheet; still level 46 (v3.9 said 47). Camp buff includes Mana Well (29 MP5, confirmed in the log) and Sharpening Wheel (+20 Str), which confirms the block value formula (58.95 vs 59 measured). Five-second-rule time 10.2% in Krol'dok. Intellect 0.99 → 0.79, MP5 0.56 → 0.46; other weights moved 0.03 or less. Icemetal Barbute alone now scores 32.6 vs the Krol'dok helmet's 31.5, but the helmet's 3-piece +5 Defense (3.6) keeps it ahead.
 - **v3.11, 7 Dec 2026 (general-purpose weights):** added buff-independent weights (self-buffs only, both nights' mana states, average of 5-mob pulls and single target) as the weights for gear decisions. Fully buffed weights kept below for reference.
+- **v3.12, 9 Dec 2026 (class tuning check):** Righteous Fury's +80% and +90% are now inputs (`RF_ALL`, `RF_HOLY`); numbers and weights unchanged. The 4 and 7 Dec tuning was checked against the logs: everything measurable was live by 5 Dec (see "What the combat logs confirmed"). Had Righteous Fury still been at 33%, threat would be 19% lower, but no weight would move by more than 0.06 (expertise per 1%; Intellect 0.03).
