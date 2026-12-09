@@ -134,7 +134,7 @@ def prefix_len(ev):
     if ev.startswith("SWING_"):
         return 0
     if ev.startswith("ENVIRONMENTAL_"):
-        return 1
+        return 0          # its one prefix field, the type, comes after the advanced block (iter_events)
     if ev.startswith(("SPELL_", "RANGE_", "DAMAGE_SHIELD", "DAMAGE_SPLIT")):
         return 3
     return 0
@@ -193,6 +193,13 @@ def iter_events(path, stats):
                     i += ADV_N
                 else:
                     stats["unexpected_layout"][e.ev] += 1
+            if e.ev.startswith("ENVIRONMENTAL_") and len(row) > i:
+                # ENVIRONMENTAL_DAMAGE: base, advanced block (the damaged unit), type (Falling, Fire, Drowning,
+                # ...), then the damage suffix
+                e.spell_name = row[i]
+                i += 1
+                if not e.spell_name.isalpha():
+                    stats["unexpected_layout"][e.ev + " (type)"] += 1
             e.sfx = row[i:]
             yield e
 
@@ -595,8 +602,9 @@ class Parser:
             if self.cur and e.t - self.cur["t_end"] > self.gap:
                 self.close_pull()
 
-            # advanced state
-            if e.adv:
+            # advanced state. Environmental damage is left out: its block doesn't update your state or a
+            # unit's, and the event neither opens nor extends a pull nor counts as incoming damage (README).
+            if e.adv and not ev.startswith("ENVIRONMENTAL_"):
                 if e.adv[A_GUID] == me:
                     if ev == "SPELL_ENERGIZE" or ev == "SPELL_PERIODIC_ENERGIZE":
                         self.regen_dirty = True   # this line's mana already includes the gain

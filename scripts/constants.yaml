@@ -29,6 +29,8 @@ combat_log:
   # - SPELL_CAST_SUCCESS carries the caster's mana BEFORE the cost; energize lines carry it AFTER the gain.
   # - The advanced block describes the unit named by its first GUID: the attacker on SWING_DAMAGE,
   #   the target on SWING_DAMAGE_LANDED, SPELL_DAMAGE, DAMAGE_SHIELD and periodic damage.
+  # - ENVIRONMENTAL_DAMAGE (all 137 lines in the 19 logs): the block, for the damaged unit, comes right after the
+  #   base fields; the type (Falling, Fire, Drowning) follows it, then the damage suffix.
   # - The last advanced field is the level for NPCs. For Phiir it is the average equipped item level, rounded
   #   down: COMBATANT_INFO's item levels over 16 slots (not shirt, ranged, tabard) at all 165 boss encounters.
   # COMBATANT_INFO (your line at each ENCOUNTER_START; parse_combatlog.py --combatant): with the advanced block,

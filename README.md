@@ -369,6 +369,8 @@ One JSON object per pull, in `inputs/pulls_<log>.json` under `pulls`:
 
 **What the log can't supply:** threat, auras applied before the file starts, your level, tooltips, and talents and gear outside boss encounters. Those come from the addon.
 
+**Environmental damage** (`ENVIRONMENTAL_DAMAGE`: falling, fire, drowning) is left out. It doesn't open or extend a pull, it isn't incoming damage, and the advanced block on its line isn't read, so the HP it costs you shows only in your next logged block.
+
 ### Boss encounter record (`--combatant`)
 
 At each boss encounter the game writes a `COMBATANT_INFO` line for every group member, right after `ENCOUNTER_START`. Ordinary pulls get none. The parser reads yours (the GUID in `constants.yaml`): stats, ratings, armor, spec, talents and gear as the game had them at the pull.

@@ -1,6 +1,7 @@
-"""Tests of scripts/parse_combatlog.py: COMBATANT_INFO decoding, boss encounter records and --combatant.
+"""Tests of scripts/parse_combatlog.py: COMBATANT_INFO decoding, boss encounter records and --combatant, and the
+layout of ENVIRONMENTAL_DAMAGE.
 
-The sample lines are real lines from Phiir's combat logs (13 and 18 Nov, 6 and 8 Dec 2026), unchanged except
+The sample lines are real lines from Phiir's combat logs (13, 18 and 23 Nov, 6 and 8 Dec 2026), unchanged except
 that the one group member's GUID is replaced by a made-up one. MINI_LOG is a cut of the 6 Dec log
 (Krol'dok Stronghold): the Twilight Commander Zarmok and Overseer Mugg encounters, keeping only lines
 between you and the bosses. No test reads the real log files.
@@ -168,6 +169,30 @@ MINI_LOG = [
     "12/7/2026 00:13:09.578-5  ENCOUNTER_END,3451,\"Overseer Mugg\",1,5,1,29345",
 ]
 ZARMOK_AT, MUGG_AT = MINI_LOG.index(ZARMOK), MINI_LOG.index(MUGG)
+
+# 23 Nov 2026, Scarlet Monastery (lines 1, 43913, 43915, 43927 and 43928 of that log): a Tomb Fiend's swing at you
+# (SWING_DAMAGE carries the Tomb Fiend's advanced block, SWING_DAMAGE_LANDED yours), then fire damage to your
+# companion pet, Mini Diablo, and to you, 0.327 s later. Only your GUID and creatures' appear.
+DIABLO = "Creature-0-6822-129-182893-272328-00000512F1"
+NOV23 = [
+    "11/23/2026 21:53:27.597-5  COMBAT_LOG_VERSION,22,ADVANCED_LOG_ENABLED,1,BUILD_VERSION,1.60.1,PROJECT_ID,18",
+    ("11/23/2026 23:40:08.751-5  SWING_DAMAGE,Creature-0-6822-129-182893-7349-000185151C,\"Tomb Fiend\",0xa48,0x"
+     "80000000,Player-6925-003DB1F8,\"Phiir-Gravesworn-Normal-US\",0x511,0x80000002,Creature-0-6822-129-182893-7"
+     "349-000185151C,0000000000000000,1706,1745,142,0,1387,0,0,0,1,0,0,0,2525.64,856.57,0,1.1275,35,39,70,-1,1,0"
+     ",0,0,nil,nil,nil"),
+    ("11/23/2026 23:40:08.751-5  SWING_DAMAGE_LANDED,Creature-0-6822-129-182893-7349-000185151C,\"Tomb Fiend\",0"
+     "xa48,0x80000000,Player-6925-003DB1F8,\"Phiir-Gravesworn-Normal-US\",0x511,0x80000002,Player-6925-003DB1F8,"
+     "0000000000000000,2549,2832,643,49,2789,0,0,0,0,1617,1991,0,2529.83,858.75,0,0.1639,34,39,70,-1,1,0,0,0,nil"
+     ",nil,nil"),
+    ("11/23/2026 23:40:09.078-5  ENVIRONMENTAL_DAMAGE,0000000000000000,nil,0x80000000,0x80000000,Creature-0-6822"
+     "-129-182893-272328-00000512F1,\"Mini Diablo\",0x1111,0x80000000,Creature-0-6822-129-182893-272328-00000512"
+     "F1,Player-6925-003DB1F8,1727,1737,125,0,1607,0,0,0,1,0,0,0,2528.92,857.36,0,0.8515,34,Fire,10,10,0,4,0,0,0"
+     ",nil,nil,nil"),
+    ("11/23/2026 23:40:09.078-5  ENVIRONMENTAL_DAMAGE,0000000000000000,nil,0x80000000,0x80000000,Player-6925-003"
+     "DB1F8,\"Phiir-Gravesworn-Normal-US\",0x511,0x80000002,Player-6925-003DB1F8,0000000000000000,2537,2832,643,"
+     "49,2789,0,0,0,0,1617,1991,0,2530.60,859.82,0,0.1639,34,Fire,12,12,0,4,0,0,0,nil,nil,nil"),
+]
+DIABLO_AT, FIRE_AT = 3, 4
 
 
 def body(line):
@@ -470,6 +495,54 @@ class CliTest(LogTest):
         _, err, doc = self.main("--combatant", lines=lines)
         self.assertIn("WARNING COMBATANT_INFO 2026-12-07T00:12:40: 30 fields, expected 34 (ignored)", err)
         self.assertIsNone(doc["encounters"][1]["combatant"])
+
+
+class EnvironmentalDamageTest(LogTest):
+    """ENVIRONMENTAL_DAMAGE: base fields, the advanced block, the type, then the damage suffix. Reading the type
+    first stopped the parser at your pet's line: the owner field in its block, your GUID, was taken for the block's
+    unit, and `Fire` for your level."""
+
+    def events(self, lines):
+        pr = pc.Parser(pc.load_constants())
+        return pr, list(pc.iter_events(self.write_log(lines), pr.stats))
+
+    def test_layout(self):
+        pr, evs = self.events(NOV23)
+        pet, me = evs[DIABLO_AT], evs[FIRE_AT]
+        self.assertEqual((pet.ev, pet.dst, pet.dst_name, pet.spell_name),
+                         ("ENVIRONMENTAL_DAMAGE", DIABLO, "Mini Diablo", "Fire"))
+        self.assertEqual(len(pet.adv), pc.ADV_N)
+        self.assertEqual([pet.adv[i] for i in (pc.A_GUID, pc.A_OWNER, pc.A_HP, pc.A_HPMAX, pc.A_ARMOR, pc.A_LEVEL)],
+                         [DIABLO, ME, "1727", "1737", "1607", "34"])
+        self.assertEqual(pc.damage_fields(pet.sfx), dict(amount=10, base=10, school=4, resisted=0, blocked=0,
+                                                         absorbed=0, crit=False, glancing=False, crushing=False))
+        self.assertEqual([me.adv[i] for i in (pc.A_GUID, pc.A_OWNER, pc.A_HP, pc.A_HPMAX, pc.A_POW, pc.A_POWMAX)],
+                         [ME, "0000000000000000", "2537", "2832", "1617", "1991"])
+        self.assertEqual((me.spell_name, pc.damage_fields(me.sfx)["amount"]), ("Fire", 12))
+        self.assertEqual(pr.stats["unexpected_layout"], {})
+
+    def test_your_pets_line_doesnt_stop_the_parser(self):
+        pr, pulls = self.parse([NOV23[0], NOV23[DIABLO_AT]])     # ValueError ('Fire') before the fix
+        self.assertEqual((pulls, pr.me_state, pr.unit_info), ([], None, {}))
+
+    def test_left_out_of_pulls_and_your_state(self):
+        """README: environmental damage doesn't open or extend a pull, isn't incoming damage, and its advanced
+        block isn't read into your HP and mana."""
+        pr, pulls = self.parse([NOV23[0], NOV23[FIRE_AT]])
+        self.assertEqual((pulls, pr.me_state), ([], None))
+        pr, pulls = self.parse(NOV23)
+        (p,) = pulls
+        self.assertEqual(p["t_end"], p["t_start"])               # the swing's time, not the fire's
+        self.assertEqual((p["health"]["min"], p["mana"]["end"]), (2549, 1617))   # SWING_DAMAGE_LANDED, not 2537
+        self.assertEqual((pr.me_state["hp"], pr.me_state["t"]), (2549, p["t_start"]))
+        self.assertEqual(list(p["attackers"]), ["Creature-0-6822-129-182893-7349-000185151C"])
+        self.assertEqual((p["incoming_melee"]["none"], p["incoming_spells"]), ({"hit": 1}, {}))
+        self.assertNotIn(DIABLO, pr.unit_info)
+
+    def test_unexpected_type_is_reported(self):
+        pr, pulls = self.parse([NOV23[0], NOV23[DIABLO_AT].replace(",Fire,", ",", 1)])
+        self.assertEqual(pr.stats["unexpected_layout"], {"ENVIRONMENTAL_DAMAGE (type)": 1})
+        self.assertEqual((pulls, pr.me_state), ([], None))
 
 
 if __name__ == "__main__":

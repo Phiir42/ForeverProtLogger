@@ -96,7 +96,7 @@ SP takes only 2–4 distinct values per log (group buffs), so these fits are onl
 ```
 
 - All 605 `COMBATANT_INFO` lines (35 players; 173 of them yours) split into the same 34 fields, and the parser refuses none. Every line follows `ENCOUNTER_START`, one per group member.
-- The parser reads 18 of the 19 logs (the 23 Nov log stops it; see below). They hold 165 boss encounters, and every one has your line.
+- These checks cover 18 of the 19 logs: the 23 Nov log stopped the parser then (see below). They hold 165 boss encounters, and every one has your line.
 - Levels below are your talent points + 9, which assumes every point is spent; the probe's level 46 on 8 Dec agrees. Just after a level-up the count can lag: on 10 Nov two of three encounters whose points say level 24 have level 25's mana base (272, not 245). The level 44–47 table below has one base per level, so the count held there.
 
 ### Checked against known values
@@ -146,5 +146,21 @@ Without `--combatant`, the JSON file (all but `generated`), stdout and stderr ma
 
 - **The pull's `encounter` field misses most boss pulls.** It is set when a pull opens, and a boss pull usually opens a moment before `ENCOUNTER_START` (at Zarmok, on a Judgement 2 ms before). Of the 173 pull links in the encounter records, the pull's own `encounter` names the boss on 80, is empty on 92 and names another boss on 1. The encounter records link pulls by overlap instead. The pull field is unchanged, so default output stays the same.
 - **9 encounters overlap no pull:** seven Kresh kills and two Relic Guardian kills during which no hostile exchange involved you. Their `pulls` is empty; their `combatant` is still read.
-- **The 23 Nov log stops the parser** at an `ENVIRONMENTAL_DAMAGE` line (23:40:09). Its advanced block comes before the damage type, so `Fire` is read as a number. The bug is older than this change and isn't fixed here.
+- **The 23 Nov log stopped the parser** at an `ENVIRONMENTAL_DAMAGE` line (23:40:09). This is fixed now; see "ENVIRONMENTAL_DAMAGE" below. Read since, that log adds 8 boss encounters, each with your line. That makes 173 encounters in the 19 logs, one for each of your 173 lines; the checks above cover the other 165.
 - **The advanced block's last field** is your average equipped item level, rounded down (above), not your level: 39 at levels 44–45, 40–41 at 46.
+
+## ENVIRONMENTAL_DAMAGE (2026-12-09)
+
+All 137 `ENVIRONMENTAL_DAMAGE` lines in the 19 logs have the same 39 fields, in this order:
+- the 8 base fields;
+- the 19-field advanced block, for the damaged unit;
+- the type: `Falling` (94 lines), `Fire` (25) or `Drowning` (18);
+- the 10-field damage suffix. The amount equals the base amount on every line; the school is 1 for falling and drowning, 4 for fire.
+
+The parser read the type first, so it took each block one field late. On 135 lines the shifted block began with the null owner GUID, and nothing used it. The other 2 are fire damage to your companion pet, Mini Diablo (23 Nov, 23:40:09 and 23:40:46). There the shifted block began with your GUID, as the pet's owner, so the parser read it as your own block and stopped at `Fire`, the field it took for your level.
+
+The parser now reads the block and the type where they are. Environmental damage is still left out (README, "Pull record"): it doesn't open or extend a pull, it isn't incoming damage, and its block isn't read into your HP and mana, or into a unit's level and armor. 40 of the lines are damage to you; the HP lost shows in your next logged block.
+
+- **Default output unchanged:** on all 18 logs the parser read before, the JSON (all but `generated`), stdout and stderr match the previous parser's, with `--zones --summary`. These include the 5, 6 and 8 Dec logs, which hold 3, 32 and 4 of these lines (7 of them damage to you, all on 6 Dec), so the check covers the choice above.
+- **The 23 Nov log** now reads without warnings: 74 pulls, 30 in Scarlet Monastery and 44 in Razorfen Downs.
+- `tests/test_parse_combatlog.py` checks the layout and the choice on the pet's line and yours at 23:40:09.
