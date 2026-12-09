@@ -98,20 +98,40 @@ export:
 target_effects:
   tolerance: 3
   tolerance_frac: 0.05
-  auras:                     # by spell ID, from any caster
+  # By spell ID, from any caster. multiplier: your damage to a mob with the aura / without it, measured by
+  # target_effects.py over the 20 logs of 7 Nov - 9 Dec (small hits round to whole numbers, so the larger hits
+  # set it). Touch of the Grave isn't changed by any of them.
+  auras:
     1277424:
       name: "Shield Wall"
       multiplier: 0.25
       seen: "Twilight Lieutenants (NPC 258104) in Krol'dok Stronghold cast it on themselves (6 Dec: 17 times; 8 Dec
-        22:42-23:05: 10). target_effects.py on both logs: 0.256 +/- 0.003 over 356 hits, 0.25 for every ability."
+        22:42-23:05: 10). 0.255 +/- 0.003 over 356 hits, 0.25 for every ability."
+    7164:
+      name: "Defensive Stance"
+      multiplier: 0.90
+      seen: "Warrior mobs (Scarlet Defender, Caverndeep Burrower, Scarlet Guardsman, Quilguard Champion, Razorfen
+        Defender, ...): 0.899 +/- 0.001 over 5,453 hits on 156 mobs in 6 logs (12 Nov - 5 Dec); 0.90 for every
+        Holy ability."
+    7366:
+      name: "Berserker Stance"
+      multiplier: 1.10
+      provisional: true
+      seen: "Caverndeep Reavers, 18 Nov: 1.117 +/- 0.004 over 398 hits on 11 mobs; Retribution Aura 1.10, Seal of
+        Fury 1.11, Judgement of Fury 1.11, Holy Strike 1.11 (Consecration's small ticks round up to 1.13). One log."
+    1311676:
+      name: "Curse of the Elements"
+      multiplier: 1.06
+      seen: "17-24 Nov: 1.059 +/- 0.002 over 521 hits on 48 mobs in 4 logs; 1.06-1.07 for every Holy ability."
     1311677:
       name: "Curse of the Elements"
       multiplier: 1.08
       provisional: true
-      seen: "6 Dec log: put on 10 mobs. target_effects.py: 1.081 over 57 hits in 10 groups (Consecration 1.08,
-        Retribution Aura 1.07, Fire Shield 1.09), all on 3 of those mobs: on 5 others another listed aura was up for
-        every hit, and 2 took no hits from you under it. Hits on one mob aren't independent, so 3 mobs is the sample."
-  by_name: ["Judgement of the Crusader"]   # every rank, from any caster (names.crusader_debuff is always included)
+      seen: "6 Dec log: put on 10 mobs. 1.076 +/- 0.006 over 57 hits (Consecration 1.07, Retribution Aura 1.08, Seal
+        of Fury 1.10), all on 3 of those mobs: on 5 others another listed aura was up for every hit, and 2 took no
+        hits from you under it. 1311676 measures 1.06 on 48 mobs."
+  # By name, every rank and spell ID, from any caster (names.crusader_debuff is always included)
+  by_name: ["Judgement of the Crusader", "Curse of the Elements", "Defensive Stance", "Berserker Stance"]
 
 # Conversion factors. A value measured from two snapshots at the same level replaces the
 # fallback here; the fallbacks are the model's own constants.

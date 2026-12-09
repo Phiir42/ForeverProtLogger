@@ -32,22 +32,25 @@ mitigation and the Krol'dok four-piece bonus. The
   pulls were at level 47 with four pieces. A level-48 run can measure the uptime
   of the stacking Stamina proc and the amount of additional health it supplies.
 - **Values that still count hits under listed auras.** `parse_combatlog.py` sums every hit, so its per-ability
-  summaries (`log_summary`) over Krol'dok fights count hits on Twilight Lieutenants under Shield Wall, which deal a
-  quarter of their base. Over the 6 December log those hits lower Holy Shield's mean hit from 96.11 to 94.75,
-  Retribution Aura's from 17.18 to 16.87 and Seal of Fury's from 28.91 to 28.44. The exporter's per-hit values
-  (each ability's mean and spell power fit) leave them out (`target_effects` in `constants.yaml`,
-  `fpl_export.TargetAuras`). The export values it takes from the parser's per-pull sums don't: the crit
-  multipliers, `SPIKE_DMG` (the parser's Mithril Shield Spike mean hit; the exporter's own spike hits rise 2.3% on
-  the 6 December log without them), `CONST_DPS`, the Seal of Fury damage behind `ABSORB_EFF`, and `GLANCE_DMG`. No
-  addon pull so far was in such a fight. The parser could use the same list; Claude Code left `parse_combatlog.py`
-  to Codex.
+  summaries (`log_summary`) count hits on mobs under the auras listed in `constants.yaml` (`target_effects`):
+  Twilight Lieutenants under Shield Wall in Krol'dok take a quarter of the base, and warrior mobs in Defensive
+  Stance in the November logs take 0.90 of it. Over the 6 December log the Shield Wall hits lower Holy Shield's mean
+  hit from 96.11 to 94.75, Retribution Aura's from 17.18 to 16.87 and Seal of Fury's from 28.91 to 28.44. The
+  exporter's per-hit values (each ability's mean and spell power fit) leave them out (`target_effects` in
+  `constants.yaml`, `fpl_export.TargetAuras`). The export values it takes from the parser's per-pull sums don't: the
+  crit multipliers, `SPIKE_DMG` (the parser's Mithril Shield Spike mean hit; the exporter's own spike hits rise 2.3%
+  on the 6 December log without them), `CONST_DPS`, the Seal of Fury damage behind `ABSORB_EFF`, and `GLANCE_DMG`.
+  No addon pull so far was in such a fight. The parser could use the same list; Claude Code left
+  `parse_combatlog.py` to Codex.
 - **The model's log-fit defaults.** `SOF_BASE`, `JOF_BASE`, `CONS_TICK`, `HSHIELD_DMG`, `RET_BASE` and
   `SPIKE_DMG` came with the baseline model files (`0335fe1`) as fits to the 6 December Krol'dok log. The repository
   doesn't record whether those fits used the damage dealt or the log's base figure. Over that log the exporter's
   per-hit means rise 1.4–2.5% when the hits under listed auras are left out; the base figures don't include those
   auras. A refit of that log without those hits would settle it.
-- **Curse of the Elements.** `constants.yaml` lists it at ×1.08 from 57 hits on 3 mobs in the 6 December log,
-  marked provisional. Run `scripts/target_effects.py` on a later log with a warlock in the group to confirm it.
+- **Provisional target effects.** Berserker Stance (×1.10) rests on 11 Caverndeep Reavers in the 18 November log,
+  and Curse of the Elements 1311677 (×1.08) on 3 mobs in the 6 December log; 1311676 measures 1.06 on 48 mobs. Both
+  are listed, so their hits are left out whatever the multiplier. Run `scripts/target_effects.py` on later logs
+  with such mobs, or a warlock in the group, to firm up the values.
 
 ## In progress: Claude Code
 

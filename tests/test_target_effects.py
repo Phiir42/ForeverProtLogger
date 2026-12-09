@@ -243,5 +243,20 @@ class RealKroldok(unittest.TestCase):
         self.assertAlmostEqual(row["ratio"], 0.25, delta=0.02)
 
 
+STANCES = os.path.join(fe.load_constants()["paths"].get("combat_log_archive") or "",
+                       "Archive-WoWCombatLog-111826_203503.txt")
+
+
+@unittest.skipUnless(os.path.isfile(STANCES), "the 18 November archive log isn't on this machine")
+class RealStances(unittest.TestCase):
+    def test_stance_hits_left_out(self):
+        matched = [dict(log=os.path.basename(STANCES), t_start=0.0, t_end=1e9)]
+        fe.scan_logs([STANCES], matched, fe.load_constants(), [])
+        chk = fe.target_effects_check(matched)
+        self.assertGreater(chk["listed"]["Defensive Stance"]["hits"], 1000, "warrior mobs in Defensive Stance")
+        self.assertGreater(chk["listed"]["Berserker Stance"]["hits"], 300, "Caverndeep Reavers in Berserker Stance")
+        self.assertEqual(chk["changed"]["hits"], 0)
+
+
 if __name__ == "__main__":
     unittest.main()

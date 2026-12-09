@@ -17,10 +17,12 @@ White swings are left out: their base comes before armor. Auras are followed as 
 A listed aura is marked "listed" and printed whatever its sample, so its value can be checked. An unlisted aura with
 a ratio well away from 1 is a candidate for the list. The standard error treats hits as independent, but hits in one
 fight aren't, so z (the ratio's distance from 1 in standard errors) ranks candidates rather than proving them: on the
-6 and 8 December logs every unlisted aura lies between 0.987 and 1.007, with z up to 16.5 (Shadow Word: Pain, 0.990
-over 1,686 hits). Auras also travel together (a mob's own buffs, a group's debuffs), so a candidate needs a check on
-its own. An aura on every mob that takes one kind of hit can't be measured on that kind: Consecration's own debuff is
-on each mob taking its main tick and on none taking only the part past the first four targets.
+20 logs of 7 Nov - 9 Dec the unlisted auras with 200 hits or more lie between 0.98 and 1.02, with z up to 25
+(Consecration's own debuff, 1.007 over 33,415 hits). Auras also travel together (a mob's own buffs, a group's
+debuffs): before Defensive Stance was listed, Improved Blocking and Disarm on the same warrior mobs read 0.95 and
+0.92. So list the aura that causes an effect, then run the survey again. An aura on every mob that takes one kind of
+hit can't be measured on that kind: Consecration's own debuff is on each mob taking its main tick and on none taking
+only the part past the first four targets. Small hits round to whole numbers, so their ratios are coarse.
 """
 import argparse
 import collections
