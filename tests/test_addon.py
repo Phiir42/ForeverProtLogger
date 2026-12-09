@@ -1,7 +1,7 @@
-"""Scenario tests for ForeverProtLogger 0.2.1 in the simulated WoW: Forever client.
+"""Scenario tests for ForeverProtLogger 0.3.0 in the simulated WoW: Forever client.
 
 One test method per scenario (or sub-scenario) of docs/addon-design.md, "Test scenarios"
-1-19 (classes S01-S19, plus S20 for the schema's field names); the comment above each
+1-21 (classes S01-S21); the comment above each
 method names the design sections it checks. Every test ends with assertClean(): no Lua
 error reached the client (Mock.errors is empty), no secret value is stored anywhere in
 ForeverProtLoggerDB (Mock.isSecretAnywhere(DB) is nil), no two adjacent snapshots have the
@@ -34,10 +34,10 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from harness import DEFAULT_STEP, FIXTURES_DIR, Game, parse_sv_with_slpp, slpp_view  # noqa: E402
 
 SV_V1 = os.path.join(FIXTURES_DIR, "sv_v1_real.lua")
-VERSION = "0.2.1"
-# Design: "SavedVariables schema 2" > settings (all five, with these defaults).
+VERSION = "0.3.0"
+# Design: "SavedVariables schema 2" > settings (all eight, with these defaults).
 DEFAULT_SETTINGS = {"autolog": True, "keep_pulls": 300, "keep_full_snapshots": 20, "keep_snapshots": 200,
-                    "keep_texts": 3000}
+                    "keep_texts": 3000, "threat": True, "threat_max_samples": 600, "keep_threat_pulls": 100}
 TIMERS = "C_Timer.After callback firing"     # the Mock.UNVERIFIED entry for timer callbacks
 SLOW_FRAME = 0.4                             # seconds: a frame too long to anchor the clock on
 
@@ -149,13 +149,16 @@ SCANNED_KEYS = ({"bag", "slots", "kind"}, set())
 CONSUMABLE_KEYS = ({"item_id", "count"}, {"name", "subclass_id", "subclass", "use"})
 PULL_KEYS = ({"id", "schema_version", "addon_version", "start", "stop", "duration", "clock", "date", "in_instance",
               "level", "logging", "buffs", "buffs_mine", "buffs_source", "died", "diag"},
-             {"clock_err", "zone", "subzone", "instance", "advanced", "target"})
+             {"clock_err", "zone", "subzone", "instance", "advanced", "target", "threat"})
 # (The Pull list leaves out the header's max_players; tolerated if the same builder is used.)
 PULL_INSTANCE_KEYS = (set(), {"name", "type", "difficulty_id", "difficulty_name", "map_id", "max_players"})
 TARGET_KEYS = (set(), {"name", "level"})
 DIAG_KEYS = ({"secrets", "logging"}, {"threat", "restricted"})
 DIAG_LOGGING_KEYS = ({"start", "at_2s"}, set())
 DIAG_SECRETS_KEYS = ({"health", "power", "aura", "threat"}, set())
+# Design: "Threat samples" (0.3.0).
+THREAT_KEYS = ({"v", "reads", "stored", "samples", "targets"}, {"stop"})
+MOCK_TARGET_GUID = "Creature-0-3657-0-2229222-2734-F46CCDB5F0"   # the mock's default target GUID
 BANK_KEYS = ({"time", "date", "addon_version", "schema_version", "containers"},
              {"gear", "consumables", "missing", "layout_source"})
 CONTAINER_KEYS = ({"bag", "slots"}, {"kind"})
@@ -2006,6 +2009,235 @@ class S20SchemaNamesTest(AddonTest):
         self.assertKeys(p.get("diag"), DIAG_KEYS, what + ".diag")
         self.assertKeys(p["diag"].get("secrets"), DIAG_SECRETS_KEYS, what + ".diag.secrets")
         self.assertKeys(p["diag"].get("logging"), DIAG_LOGGING_KEYS, what + ".diag.logging")
+        if p.get("threat") is not None:
+            self.assertKeys(p["threat"], THREAT_KEYS, what + ".threat")
+
+
+class S21ThreatSamplesTest(AddonTest):
+    # Design: "Threat samples" (0.3.0); "Test scenarios" 21.
+
+    def threat(self, p):
+        """The pull's threat record, its samples split into [t, values..., serial] lists and its
+        targets into [serial, t, guid, level] lists."""
+        t = p.get("threat")
+        self.assertIsInstance(t, dict, "pull %r has no threat record" % p.get("id"))
+        self.assertKeys(t, THREAT_KEYS, "pull.threat")
+        self.assertEqual(t.get("v"), 1)
+        samples = [x.split(" ") for x in t["samples"].split(";")] if t.get("samples") else []
+        targets = [x.split(" ") for x in t["targets"].split(";")] if t.get("targets") else []
+        self.assertEqual(len(samples), t.get("stored"))
+        times = [float(x[0]) for x in samples]
+        self.assertEqual(times, sorted(times), "samples in time order")
+        return t, samples, targets
+
+    def update(self, g, values=None, wait=0.15):
+        if values is not None:
+            g.setThreat(values)
+        g.fire("UNIT_THREAT_LIST_UPDATE", "target")
+        g.advance(wait)
+
+    def test_21a_changes_only_in_order_with_reads_counted(self):
+        g = self.start()
+        g.setTarget(TARGET)
+        g.advance(0.5)
+        g.enter_combat()                        # read at the start: the mock's default values
+        g.advance(0.3)
+        self.update(g)                          # the same values: a read, nothing stored
+        self.update(g, [True, 3, 100, 255, 1500.5])
+        g.setThreat([True, 3, 100, 255, 1800])
+        g.fire("UNIT_THREAT_LIST_UPDATE", "target")
+        g.fire("UNIT_THREAT_LIST_UPDATE", "target")   # inside 0.1 s: one read at the gap's end
+        g.advance(0.3)
+        g.advance(1.5)                          # the 1 s tick reads; nothing changed
+        g.leave_combat()
+        g.advance(1.0)
+        t, samples, targets = self.threat(self.last_pull(g))
+        self.assertEqual([x[1:] for x in samples],
+                         [["1", "3", "100", "255", "1099", "0"], ["1", "3", "100", "255", "1500.5", "0"],
+                          ["1", "3", "100", "255", "1800", "0"]])
+        self.assertLess(float(samples[0][0]), 0.05, "the first read is at the pull's start")
+        self.assertGreaterEqual(t["reads"], 6)
+        self.assertNotIn("stop", t)
+        self.assertEqual(targets, [["0", targets[0][1], MOCK_TARGET_GUID, "41"]])
+        self.assertClean(g)
+
+    def test_21b_a_new_target_starts_a_serial_and_no_target_reads_as_a_dash(self):
+        g = self.start()
+        g.setTarget(TARGET)
+        g.enter_combat()
+        g.advance(0.5)
+        g.setTarget({"name": "Sandfury Shadowcaster", "level": 45, "guid": "Creature-0-6821-209-32174-5650-001D18F28E"})
+        g.advance(0.5)
+        g.clearTarget()
+        g.advance(0.5)
+        g.leave_combat()
+        g.advance(1.0)
+        t, samples, targets = self.threat(self.last_pull(g))
+        self.assertEqual([x[1:] for x in samples], [["1", "3", "100", "255", "1099", "0"],
+                                                     ["1", "3", "100", "255", "1099", "1"], ["-", "2"]])
+        self.assertEqual([(x[0], x[2], x[3]) for x in targets],
+                         [("0", MOCK_TARGET_GUID, "41"), ("1", "Creature-0-6821-209-32174-5650-001D18F28E", "45"),
+                          ("2", "-", "-")])
+        self.assertAlmostEqual(float(targets[1][1]), float(samples[1][0]), delta=0.11)
+        self.assertClean(g)
+
+    def test_21c_a_hidden_value_ends_the_sampling_and_nothing_hidden_is_stored(self):
+        g = self.start()
+        g.setTarget(TARGET)
+        g.enter_combat()
+        g.advance(0.5)
+        self.update(g, "secret")
+        self.update(g, [True, 3, 100, 255, 2000])     # after the stop: not read
+        g.advance(2.0)
+        g.leave_combat()
+        g.advance(1.0)
+        t, samples, _ = self.threat(self.last_pull(g))
+        self.assertEqual(t.get("stop"), "secret")
+        self.assertEqual([x[5] for x in samples], ["1099"])
+        reads = t["reads"]
+        self.assertEqual(reads, 2, "no read after the hidden one")
+        self.assertClean(g)
+
+    def test_21d_an_error_ends_the_sampling_and_is_kept_on_the_pull(self):
+        g = self.start()
+        g.setTarget(TARGET)
+        g.enter_combat()
+        g.advance(0.5)
+        self.update(g, "error")
+        g.advance(1.5)
+        g.leave_combat()
+        g.advance(1.0)
+        t, samples, _ = self.threat(self.last_pull(g))
+        self.assertTrue(str(t.get("stop")).startswith("error: "), t.get("stop"))
+        self.assertIn("UnitDetailedThreatSituation failed", t["stop"])
+        self.assertEqual(len(samples), 1)
+        self.assertClean(g)
+
+    def test_21e_no_return_values_read_as_a_dash_and_sampling_goes_on(self):
+        g = self.start()
+        g.setTarget(TARGET)
+        g.enter_combat()
+        g.advance(0.5)
+        self.update(g, "none")
+        self.update(g, [True, 3, 100, 255, 99])
+        g.leave_combat()
+        g.advance(1.0)
+        t, samples, _ = self.threat(self.last_pull(g))
+        self.assertEqual([x[1:] for x in samples], [["1", "3", "100", "255", "1099", "0"], ["-", "0"],
+                                                     ["1", "3", "100", "255", "99", "0"]])
+        self.assertNotIn("stop", t)
+        self.assertClean(g)
+
+    def test_21f_the_cap_holds(self):
+        g = self.start()
+        g.db_lua()["settings"]["threat_max_samples"] = 3
+        g.setTarget(TARGET)
+        g.enter_combat()
+        for v in (10, 20, 30, 40, 50):
+            self.update(g, [True, 3, 100, 255, v])
+        g.leave_combat()
+        g.advance(1.0)
+        t, samples, _ = self.threat(self.last_pull(g))
+        self.assertEqual(t["stored"], 3)
+        self.assertEqual(t.get("stop"), "cap")
+        self.assertEqual([x[5] for x in samples], ["1099", "10", "20"])
+        self.assertClean(g)
+
+    def test_21g_the_tick_reads_without_events(self):
+        g = self.start()
+        g.setTarget(TARGET)
+        g.enter_combat()
+        g.advance(0.5)
+        g.setThreat([True, 3, 100, 255, 300])
+        g.advance(1.0)
+        g.setThreat([True, 3, 100, 255, 700])
+        g.advance(1.0)
+        g.leave_combat()
+        g.advance(1.0)
+        t, samples, _ = self.threat(self.last_pull(g))
+        self.assertEqual([x[5] for x in samples], ["1099", "300", "700"])
+        self.assertGreaterEqual(t["reads"], 3)
+        self.assertClean(g)
+
+    def test_21h_threat_off_stops_it_and_on_brings_it_back(self):
+        g = self.start()
+        g.setTarget(TARGET)
+        lines = g.slash("/fpl threat")
+        self.assertTrue(any("threat samples: on" in l for l in lines), lines)
+        g.enter_combat()
+        g.advance(0.5)
+        lines = g.slash("/fpl threat off")
+        self.assertTrue(any("threat samples: off" in l for l in lines), lines)
+        self.update(g, [True, 3, 100, 255, 5])
+        g.leave_combat()
+        g.advance(1.0)
+        t, samples, _ = self.threat(self.last_pull(g))
+        self.assertEqual(t.get("stop"), "off")
+        self.assertEqual(len(samples), 1)
+        self.pull(g, 2.0)
+        self.assertNotIn("threat", self.last_pull(g), "no samples while off")
+        self.assertIs(g.db()["settings"]["threat"], False)
+        g.slash("/fpl threat on")
+        self.pull(g, 2.0)
+        self.threat(self.last_pull(g))
+        lines = g.slash("/fpl threat")
+        self.assertTrue(any("pull #3" in l and "samples from" in l for l in lines), lines)
+        self.assertTrue(any("threat samples" in l for l in g.slash("/fpl")))
+        self.assertClean(g)
+
+    def test_21i_samples_stay_on_the_last_keep_threat_pulls_only(self):
+        g = self.start()
+        g.db_lua()["settings"]["keep_threat_pulls"] = 2
+        g.setTarget(TARGET)
+        for _ in range(4):
+            self.pull(g, 1.5)
+        pulls = self.pulls(g)
+        self.assertEqual(len(pulls), 4)
+        self.assertEqual(["threat" in p for p in pulls], [False, False, True, True])
+        self.assertClean(g)
+
+    def test_21j_the_pulls_export_leaves_the_samples_out(self):
+        g = self.start()
+        g.setTarget(TARGET)
+        self.pull(g, 2.0)
+        g.slash("/fpl export pulls")
+        data = json.loads(g.popup_text())
+        t = data["pulls"][0]["threat"]
+        self.assertEqual(set(t), {"v", "reads", "stored"})
+        self.assertIn("samples", self.last_pull(g)["threat"])
+        self.assertClean(g)
+
+    def test_21k_death_and_a_reload_keep_the_record(self):
+        g = self.start()
+        g.setTarget(TARGET)
+        g.enter_combat()
+        g.advance(1.0)
+        self.update(g, [False, 1, 80, 90, 12.25])
+        g.die()
+        g.advance(1.0)
+        t, samples, _ = self.threat(self.last_pull(g))
+        self.assertEqual(samples[-1][1:], ["0", "1", "80", "90", "12.25", "0"])
+        g.revive()
+        text = g.save_sv()
+        g2 = g.load_sv(text)
+        g2.login()
+        t2 = self.last_pull(g2)["threat"]
+        self.assertEqual(t2["samples"], t["samples"])
+        self.assertClean(g)
+        self.assertClean(g2)
+
+    def test_21l_without_the_assumed_apis_or_timers_nothing_fails(self):
+        g = self.start(unverified=False)
+        g.setTarget(TARGET)
+        g.enter_combat()
+        g.advance(0.5)
+        self.update(g)
+        g.leave_combat()
+        g.advance(1.0)
+        t, samples, _ = self.threat(self.last_pull(g))
+        self.assertNotIn("stop", t)
+        self.assertGreaterEqual(t["reads"], 2)
+        self.assertClean(g, db_errors=False)
 
 
 if __name__ == "__main__":

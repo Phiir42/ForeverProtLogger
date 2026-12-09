@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.3.0 (2026-12-09): threat samples; Phase 4
+
+- **Threat samples.** During each pull the addon reads your threat on your target (`UnitDetailedThreatSituation`) when the game says a threat list changed (at most every 0.1 s) and at least once a second, and keeps the readings that differ from the last one kept, with a marker (GUID and level) at each target change. A hidden value or a failed call ends the sampling for that pull, and the pull says why (`stop`). At most 600 readings per pull; samples stay on the last 100 pulls. `/fpl threat on|off`; `/fpl` shows the last pull's count. Why: the one threat reading per pull (2 s in) didn't follow damage in Zul'Farrak, and the model's Righteous Fury choice depends on what threat does follow. Reading threat repeatedly through a pull is assumed until a run shows it.
+- **`/fpl export pulls`** leaves the samples out (they can be long); the SavedVariables file has them.
+- **`scripts/threat_join.py`:** each threat change beside what the log shows you did to that mob since the previous sample, the threat change per damage over intervals with a single ability, a time-shift scan, and CSV rows.
+- **Phase 4: `scripts/fpl_export.py`** builds the model's CHAR (as recorded and buff-independent), FIGHT, TALENTS and ASSUMPTIONS from the latest snapshot and the logged pulls, every value with its source, sample size and standard error, and prints the differences from the model without editing it. It stops and lists any active buff that isn't in `constants.yaml`'s table.
+- **The model's modes** (`model/model_modes.py`, through `forever_prot_weights_model.py`): `--inputs`, `--char buff-independent`, `--per-pull` (one run per recorded pull, weights averaged) and `--gear` (bag and bank items scored against what you wear). With no arguments the model prints exactly what it did before.
+- **Tests:** 12 addon tests for the samples (the mock's `Mock.setThreat` gives varying, empty, hidden and failing returns), and tests for the exporter, the model's modes and the join.
+
 ## 0.2.1 (2026-12-09): what the first dungeon run showed
 
 0.2.0 ran on the client through Zul'Farrak: 19 pulls, 3 snapshots, no errors, and pull windows that match the combat log. These changes follow from that run.

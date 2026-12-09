@@ -1,9 +1,9 @@
 --[[
-    ForeverProtLogger v0.2.1
+    ForeverProtLogger v0.3.0
     ========================
     Records character snapshots (Phase 1) and pull windows for the Protection
-    Paladin stat-weight model (model/forever_prot_weights_model.py), and switches
-    combat logging on in dungeons and raids.  Per-pull combat numbers come from
+    Paladin stat-weight model (model/forever_prot_weights_model.py), samples threat
+    through each pull, and switches combat logging on in dungeons and raids.  Per-pull combat numbers come from
     the native combat log (scripts/parse_combatlog.py): on this client
     COMBAT_LOG_EVENT_UNFILTERED is protected and current mana is a secret value.
 
@@ -23,6 +23,8 @@
                                      shown (FPL then says to type it; within 30 s)
       /fpl autolog [on|off]          combat logging in dungeons and raids (default on);
                                      no argument shows the state
+      /fpl threat [on|off]           threat samples in pulls (default on); no argument shows
+                                     the state and what the last pull stored
       /fpl debug [on|off]            debug mode: verbose chat and the diagnostic commands;
                                      no argument toggles it
     Diagnostic commands (debug mode only):
@@ -40,7 +42,7 @@
 
 local ADDON_NAME = ...
 ADDON_NAME = ADDON_NAME or "ForeverProtLogger"
-local VERSION        = "0.2.1"
+local VERSION        = "0.3.0"
 local SCHEMA_VERSION = 2
 
 local DB                                  -- = ForeverProtLoggerDB, set at PLAYER_LOGIN
@@ -50,6 +52,7 @@ local U, API, API_CHOICE = {}, {}, {}     -- utilities; compatibility layer
 local Tip, UI, Ev, Clock = {}, {}, {}, {} -- tooltips; popup; events; clock anchor
 local P, Probe = {}, {}                   -- probe helpers; probe and CLEU capture
 local Snap, Bank, Pulls, Autolog, Cmd = {}, {}, {}, {}, {}
+local Threat = {}                         -- threat samples in pulls
 
 -- =========================================================================
 -- Utilities
@@ -933,7 +936,7 @@ function Ev.addSample(kind, text)
 end
 
 Ev.DEFAULT_SETTINGS = { autolog = true, keep_pulls = 300, keep_full_snapshots = 20, keep_snapshots = 200,
-                        keep_texts = 3000 }
+                        keep_texts = 3000, threat = true, threat_max_samples = 600, keep_threat_pulls = 100 }
 
 -- Schema 1 (0.1.x) held only debug, probe, probe_cleu, schema_version and
 -- addon_version; those are kept and the rest is added with defaults.
@@ -2055,6 +2058,8 @@ function Pulls.start()
     U.after(2, function()
         if Pulls.cur and Pulls.token == token then Pulls.diag(Pulls.cur, loggingRaw) end
     end, "pull diagnostics")
+    local okT, errT = pcall(Threat.begin, p)
+    if not okT then U.error("threat samples", errT) end
 end
 
 function Pulls.stop()
@@ -2064,6 +2069,8 @@ function Pulls.stop()
     local now = Clock.now()
     p.stop = U.round(now, 3)
     p.duration = U.round(GetTime() - (Pulls.curUp or GetTime()), 3)
+    local okT, errT = pcall(Threat.finish, p)
+    if not okT then U.error("threat samples", errT) end
     p.id = DB.next_id.pull
     DB.next_id.pull = p.id + 1
     DB.pulls[#DB.pulls + 1] = p
@@ -2077,6 +2084,10 @@ end
 function Pulls.trim()
     local keep = tonumber(DB.settings.keep_pulls) or 300
     while #DB.pulls > keep do table.remove(DB.pulls, 1) end
+    local keepT = tonumber(DB.settings.keep_threat_pulls) or 100
+    for i = 1, #DB.pulls - keepT do
+        if type(DB.pulls[i]) == "table" then DB.pulls[i].threat = nil end
+    end
 end
 
 -- What can be read 2 s into a pull.  Decides whether in-combat sampling (threat,
@@ -2195,6 +2206,165 @@ Ev.on("UNIT_AURA", function(_, unit)
     end
 end)
 Ev.on("PLAYER_ENTERING_WORLD", function() U.after(1, Pulls.cacheBuffs, "buff cache") end)
+
+-- =========================================================================
+-- Threat samples (0.3.0)
+-- =========================================================================
+-- UnitDetailedThreatSituation(player, target) through each pull, stored only when it
+-- changes, so the companion script can line threat up with the combat log (design doc,
+-- "Threat samples").  Seen plain once per pull, 2 s in, in all 18 Zul'Farrak pulls
+-- (confirmed on Forever 2026-12-09); read repeatedly through a pull: assumed.
+-- UNIT_THREAT_LIST_UPDATE fired 97 times in the 0.2.0 session (when: assumed); its
+-- argument is never read.  UnitGUID("target") in combat: assumed (stored as "<secret>"
+-- if hidden).
+Threat.MIN_GAP = 0.1         -- seconds between reads
+Threat.TICK = 1.0            -- and a read at least this often
+Threat.MAX_TARGETS = 200     -- target markers per pull
+
+-- At most 2 decimals, trailing zeros dropped: 1099, 196.15, 0.
+function Threat.num(x)
+    if type(x) ~= "number" then return "?" end
+    if x ~= x then return "nan" end
+    if x == math.huge or x == -math.huge then return x > 0 and "inf" or "-inf" end
+    local s = string.format("%.2f", x)
+    s = (s:gsub("0+$", ""))
+    s = (s:gsub("%.$", ""))
+    if s == "-0" then s = "0" end
+    return s
+end
+
+-- One of the five returns as text; the caller has checked it isn't hidden.
+function Threat.field(v)
+    if v == nil then return "nil" end
+    if type(v) == "boolean" then return v and "1" or "0" end
+    if type(v) == "number" then return Threat.num(v) end
+    return "?"
+end
+
+-- Records the target for a new serial: time, GUID ("<secret>" if hidden, "-" with no
+-- target) and level ("-" if none or hidden).
+function Threat.markTarget(c)
+    if #c.targets >= Threat.MAX_TARGETS then
+        c.stop = c.stop or "cap"
+        return
+    end
+    local guid, level = "-", "-"
+    if U.get("UnitExists", "target") == true then
+        local g = U.get("UnitGUID", "target")
+        if type(g) == "string" and g ~= "" then guid = (g:gsub("[%s;]", "_")) end
+        local l = U.get("UnitLevel", "target")
+        if type(l) == "number" then level = Threat.num(l) end
+    end
+    c.targets[#c.targets + 1] = string.format("%d %.3f %s %s", c.serial, GetTime() - c.up0, guid, level)
+end
+
+function Threat.live(c)
+    return c ~= nil and c == Threat.cur and not c.stop and Pulls.cur ~= nil and Pulls.token == c.token
+end
+
+-- One read.  Every return is tested before it is compared or formatted: a hidden one
+-- ends the sampling for this pull, as does an error from the call.
+function Threat.read(c)
+    if not Threat.live(c) then return end
+    if not DB.settings.threat then c.stop = "off"; return end
+    local now = GetTime()
+    c.lastRead = now
+    c.reads = c.reads + 1
+    local rec
+    if U.get("UnitExists", "target") == true then
+        local ok, n, r = U.pcallRaw("UnitDetailedThreatSituation", "player", "target")
+        if not ok then
+            c.stop = "error: " .. tostring(U.clean(r[1])):sub(1, 120)
+            return
+        end
+        for i = 1, n do
+            if U.isSecret(r[i]) then c.stop = "secret"; return end
+        end
+        local parts, any = {}, false
+        for i = 1, 5 do
+            if r[i] ~= nil then any = true end
+            parts[i] = Threat.field(r[i])
+        end
+        if n > 0 and any then rec = table.concat(parts, " ") end
+    end
+    local key = (rec or "-") .. " " .. c.serial
+    if key == c.lastKey then return end
+    if c.stored >= (tonumber(DB.settings.threat_max_samples) or 600) then c.stop = "cap"; return end
+    c.lastKey = key
+    c.stored = c.stored + 1
+    c.buf[#c.buf + 1] = string.format("%.3f %s", now - c.up0, key)
+end
+
+-- A read now, or at the end of the 0.1 s gap after the last one (one pending at most).
+function Threat.request()
+    local c = Threat.cur
+    if not Threat.live(c) then return end
+    local wait = c.lastRead and (c.lastRead + Threat.MIN_GAP - GetTime()) or 0
+    if wait <= 0 then Threat.read(c); return end
+    if c.pending then return end
+    c.pending = true
+    U.after(wait, function()
+        c.pending = false
+        Threat.read(c)
+    end, "threat samples")
+end
+
+function Threat.tick(c)
+    U.after(Threat.TICK, function()
+        if not Threat.live(c) then return end
+        Threat.request()
+        Threat.tick(c)
+    end, "threat samples")
+end
+
+-- Called from Pulls.start (after Pulls.cur, curUp and the token are set).
+function Threat.begin(p)
+    Threat.cur = nil
+    if not (DB.settings.threat and p and Pulls.cur == p) then return end
+    local c = { pull = p, token = Pulls.token, up0 = Pulls.curUp or GetTime(), buf = {}, targets = {},
+                reads = 0, stored = 0, serial = 0 }
+    Threat.cur = c
+    Threat.markTarget(c)
+    Threat.read(c)
+    Threat.tick(c)
+end
+
+-- Called from Pulls.stop: the record goes on the pull.
+function Threat.finish(p)
+    local c = Threat.cur
+    Threat.cur = nil
+    if not c or c.pull ~= p then return end
+    p.threat = { v = 1, reads = c.reads, stored = c.stored, stop = c.stop,
+                 samples = table.concat(c.buf, ";"), targets = table.concat(c.targets, ";") }
+end
+
+Ev.on("UNIT_THREAT_LIST_UPDATE", function() Threat.request() end)
+Ev.on("PLAYER_TARGET_CHANGED", function()
+    local c = Threat.cur
+    if not Threat.live(c) then return end
+    c.serial = c.serial + 1
+    Threat.markTarget(c)
+    Threat.request()
+end)
+
+-- One line for /fpl threat and /fpl: the setting and the last pull's samples.
+function Threat.describe()
+    local last
+    for i = #DB.pulls, 1, -1 do
+        local p = DB.pulls[i]
+        if type(p) == "table" and type(p.threat) == "table" then last = p; break end
+    end
+    local text = "threat samples: " .. (DB.settings.threat and "on" or "off")
+    if Threat.cur then text = text .. ", sampling this pull" end
+    if last then
+        local t = last.threat
+        text = text .. string.format("; pull #%s: %s samples from %s reads%s", tostring(last.id), tostring(t.stored),
+            tostring(t.reads), t.stop and (" (stopped: " .. tostring(t.stop) .. ")") or "")
+    else
+        text = text .. "; no pull with samples yet"
+    end
+    return text
+end
 
 -- =========================================================================
 -- Automatic combat logging in dungeons and raids
@@ -2838,6 +3008,7 @@ function Cmd.help()
     print("  /fpl reset [snapshots|pulls|all]   delete recorded data (asks first)")
     print("  /fpl autolog [on|off]       combat logging in dungeons and raids (now "
         .. (DB.settings.autolog and "on" or "off") .. ")")
+    print("  /fpl threat [on|off]        threat samples in pulls (now " .. (DB.settings.threat and "on" or "off") .. ")")
     print("  /fpl debug on|off           debug mode (now " .. (DB.debug and "on" or "off") .. ")")
     print("  debug mode only: /fpl probe, /fpl probe show, /fpl probe cleu [stop], /fpl errors")
 end
@@ -2856,6 +3027,7 @@ function Cmd.status()
     print(string.format("  autolog: %s; combat logging is %s%s", DB.settings.autolog and "on" or "off",
         Autolog.word(), DB.autolog_owned and " (switched on by FPL)" or ""))
     print("  bank: " .. (DB.bank and ("scanned " .. tostring(DB.bank.date)) or "not scanned yet (open the bank)"))
+    print("  " .. Threat.describe())
     if not DB.detached and (Snap.unsaved > 0 or Pulls.session > 0) then
         print(string.format("  not on disk yet: %d snapshot(s), %d pull(s). %s",
             Snap.unsaved, math.min(Pulls.session, #DB.pulls), U.diskNote("them")))
@@ -2883,12 +3055,15 @@ function Cmd.keep(n)
 end
 
 Cmd.EXPORT = { pretty = 3, strip = true, dropKey = function(k) return k == "link" end }
+-- The pulls export leaves the threat samples out (only the SavedVariables file has them).
+Cmd.EXPORT_PULLS = { pretty = 3, strip = true,
+                     dropKey = function(k) return k == "link" or k == "samples" or k == "targets" end }
 Cmd.BRIEF_DROP = { link = true, tooltip = true, spellbook = true, desc = true, desc_rank = true, groups_raw = true }
 
 function Cmd.export(arg)
     local text, title
     if arg == "pulls" then
-        text = U.json({ addon_version = VERSION, schema_version = SCHEMA_VERSION, pulls = DB.pulls }, Cmd.EXPORT)
+        text = U.json({ addon_version = VERSION, schema_version = SCHEMA_VERSION, pulls = DB.pulls }, Cmd.EXPORT_PULLS)
         title = string.format("ForeverProtLogger - %d pulls (JSON)", #DB.pulls)
     else
         local s = DB.snapshots[#DB.snapshots]
@@ -2959,6 +3134,19 @@ end
 
 -- Turning autolog off hands any logging FPL started over to the user: it is
 -- left running, and FPL no longer switches it off on leaving the instance.
+function Cmd.threat(arg)
+    if arg == "on" then
+        DB.settings.threat = true
+    elseif arg == "off" then
+        DB.settings.threat = false
+        if Threat.cur and not Threat.cur.stop then Threat.cur.stop = "off" end
+    elseif arg ~= nil then
+        U.say("/fpl threat on|off")
+        return
+    end
+    U.say(Threat.describe())
+end
+
 function Cmd.autolog(arg)
     if arg == "on" then DB.settings.autolog = true elseif arg == "off" then DB.settings.autolog = false end
     local handed = arg == "off" and DB.autolog_owned and Autolog.isLogging()
@@ -3023,6 +3211,7 @@ function Cmd.run(msg)
     elseif cmd == "export" then Cmd.export(args[2])
     elseif cmd == "reset" then Cmd.reset(args[2], args[3])
     elseif cmd == "autolog" then Cmd.autolog(args[2])
+    elseif cmd == "threat" then Cmd.threat(args[2])
     elseif cmd == "debug" then
         if args[2] == "on" then DB.debug = true elseif args[2] == "off" then DB.debug = false
         else DB.debug = not DB.debug end

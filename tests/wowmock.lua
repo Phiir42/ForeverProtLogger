@@ -3530,8 +3530,20 @@ function InCombatLockdown() return S.lockdown end
 -- Listed as assumed in the design doc; the removal (Mock.removeUnverified) returns nothing.
 function UnitDetailedThreatSituation(unit, mob)
   if not (M.combat and isPlayer(unit) and isTarget(mob)) or P.udtsCombatRemoved then return end
-  return true, 3, 100, 255, 1099
+  local spec = S.threatSpec
+  if spec == nil then return true, 3, 100, 255, 1099 end
+  if spec == "none" then return end
+  if spec == "error" then error("UnitDetailedThreatSituation failed (Mock.setThreat)") end
+  if spec == "secret" then
+    return P.newSecret("boolean", "threat isTanking"), P.newSecret("number", "threat status"),
+      P.newSecret("number", "threat scaled"), P.newSecret("number", "threat raw"), P.newSecret("number", "threat value")
+  end
+  return unpack(spec, 1, spec.n or 5)
 end
+-- SYNTHETIC (tests): what UnitDetailedThreatSituation returns in combat with a target.
+-- nil = the literal default above; "none" = no return values; "error" = it raises;
+-- "secret" = five hidden values; a table = its entries 1..(n or 5), e.g. { true, 3, 100, 255, 40 }.
+function M.setThreat(spec) S.threatSpec = spec end
 -- LITERAL: nil out of combat. SYNTHETIC: secret in combat with a target.
 function UnitThreatSituation(unit, mob)
   if M.combat and isPlayer(unit) and (mob == nil or isTarget(mob)) and S.target then

@@ -271,3 +271,21 @@ gear:
     INVTYPE_SHIELD: [17]
     INVTYPE_HOLDABLE: [17]
     INVTYPE_RELIC: [18]
+
+# ---------------------------------------------------------------------------
+# threat_join.py: the addon's threat samples (0.3.0) beside the combat log
+# ---------------------------------------------------------------------------
+threat_join:
+  lag_s: 0.0                 # seconds added to a sample's time to meet log time (--lag)
+  margin_s: 1.0              # log lines this far outside a pull still count for it
+  lag_scan: [-0.5, 0.5, 0.05]   # --lag-scan: from, to, step (seconds)
+  single_target:             # abilities that hit only your target: the target's GUID when the game hid it
+    - melee
+    - "Holy Strike"
+    - "Judgement of Fury"
+    - "Judgement of Righteousness"
+    - "Judgement of Command"
+    - "Seal of Fury"
+    - "Seal of Righteousness"
+    - "Seal of Command"
+    - "Windfury Totem"

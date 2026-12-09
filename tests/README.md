@@ -10,7 +10,7 @@ expects.
 |---|---|
 | `wowmock.lua` | The mock (Lua 5.1, one global control table `Mock`). |
 | `harness.py` | Python side: `Game` (one client session), the SavedVariables writer, slpp helpers. |
-| `test_addon.py` | The 19 scenarios of `docs/addon-design.md` ("Test scenarios"), classes `S01`-`S19`, plus `S20` (every stored field has the design's name), run against `ForeverProtLogger/`. |
+| `test_addon.py` | The 21 scenarios of `docs/addon-design.md` ("Test scenarios"), classes `S01`-`S21` (`S20`: every stored field has the design's name; `S21`: the threat samples, driven by `Mock.setThreat`), run against `ForeverProtLogger/`. |
 | `test_mock_fidelity.py` | Runs the 0.1.3 release in the mock and compares its `/fpl probe` output with the real client's, with and without the assumed APIs. |
 | `test_mock_selftest.py` | Tests of the mock and the harness alone (no addon loaded). |
 | `test_mock_addon_checks.py` | Checks `test_addon.py` without running it: names, call signatures, harness and Mock attributes, regular expressions, and the controls its scenarios drive. |
@@ -18,6 +18,7 @@ expects.
 | `test_client_findings.py` | Tests for what 0.2.0 showed on the real client (Zul'Farrak, 2026-12-09): plural codes in tooltip data resolved before storing, `LoggingCombat()` answers that can't be used never acted on (and left out of pulls), logging switched on only after a second clean "off", and the pull check 2 s in (buff read outcome, threat with no values, restriction types, the probe's restriction lines). |
 | `test_fpl_export.py` | Tests for `scripts/fpl_export.py`: buff text parsing and the buff table (an unknown buff stops the export), Camp Benefits parts, the buff-independent arithmetic, tooltip coefficients by level, item lines and enchants, the log attack power calibration, standard errors, and the diff flags; then the whole export on the real Zul'Farrak data when it is on this machine (skipped otherwise). |
 | `test_model_modes.py` | Tests for the model's `--inputs`, `--char`, `--per-pull` and `--gear` modes (`model/model_modes.py`): merging an inputs file over the model's numbers, per-pull averaging, the general-purpose weights, item comparisons (rings against the weaker ring, empty slots, set pieces, weapon swaps), and that the model with no arguments still prints `fixtures/model_default_output.txt`. |
+| `test_threat_join.py` | Tests for `scripts/threat_join.py` on a made-up combat log and pull: reading the addon's samples, which log line lands in which interval, the target's GUID taken from the log when the game hid it, the time shift, the single-ability summary and the CSV. |
 | `fixtures/sv_v1_real.lua` | A real schema-1 SavedVariables file written by the client. |
 | `fixtures/model_default_output.txt` | What `forever_prot_weights_model.py` printed with no arguments before the modes were added. |
 | `fixtures/ForeverProtLogger-0.1.3.lua` | The release that produced `probe-0.1.3.txt` (used only by the fidelity test). |

@@ -1,0 +1,363 @@
+#!/usr/bin/env python3
+"""Line the addon's threat samples (0.3.0) up with the combat log.
+
+    python scripts/threat_join.py                          # every pull with threat samples
+    python scripts/threat_join.py --since 2026-12-12T20:00 --pull 31
+    python scripts/threat_join.py --lag-scan               # how well the samples line up, by time shift
+    python scripts/threat_join.py --csv threat.csv         # one row per interval, for your own analysis
+
+For each pull that has threat samples and a combat log covering it, each change in your threat on your target is
+shown beside what you did to that mob since the previous sample: damage by ability and school, misses, and what you
+did that isn't aimed at a mob (heals, mana gains, buffs). Then, over all pulls, the intervals in which you did only
+one kind of thing to the target give the threat change per point of damage for that ability.
+
+Nothing is fitted here: the samples come first (docs/addon-design.md, "Threat samples"). The target of a sample is
+its marker's GUID; when the game hid it, the mob you hit most with single-target attacks while that target was set.
+"""
+import argparse
+import collections
+import csv
+import json
+import os
+import statistics
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+import fpl_export as fe  # noqa: E402
+import parse_combatlog as pc  # noqa: E402
+
+FIELDS = ("tanking", "status", "scaled", "raw", "value")
+DAMAGE_EVENTS = ("SWING_DAMAGE", "SPELL_DAMAGE", "SPELL_PERIODIC_DAMAGE", "DAMAGE_SHIELD", "RANGE_DAMAGE")
+MISS_EVENTS = ("SWING_MISSED", "SPELL_MISSED", "SPELL_PERIODIC_MISSED", "DAMAGE_SHIELD_MISSED", "RANGE_MISSED")
+
+
+# ---------------------------------------------------------------------------
+# The addon's record
+# ---------------------------------------------------------------------------
+def _num(x):
+    if x in ("nil", "?", ""):
+        return None
+    try:
+        return float(x)
+    except ValueError:
+        return None
+
+
+def parse_threat(rec):
+    """A pull's `threat` record as {samples: [(t, values or None, serial)], targets: [(serial, t, guid, level)],
+    reads, stored, stop}. values = {tanking, status, scaled, raw, value}; None = no values ("-")."""
+    if not isinstance(rec, dict):
+        return None
+    samples, targets = [], []
+    for item in (rec.get("samples") or "").split(";"):
+        parts = item.split()
+        if len(parts) == 3 and parts[1] == "-":
+            samples.append((float(parts[0]), None, int(parts[2])))
+        elif len(parts) == 7:
+            samples.append((float(parts[0]), dict(zip(FIELDS, (_num(x) for x in parts[1:6]))), int(parts[6])))
+    for item in (rec.get("targets") or "").split(";"):
+        parts = item.split()
+        if len(parts) == 4:
+            guid = parts[2] if parts[2] not in ("-", "<secret>") else None
+            targets.append((int(parts[0]), float(parts[1]), guid, _num(parts[3])))
+    return dict(samples=samples, targets=targets, reads=rec.get("reads"), stored=rec.get("stored"),
+                stop=rec.get("stop"), hidden_guid=any(x.split()[2:3] == ["<secret>"]
+                                                      for x in (rec.get("targets") or "").split(";")))
+
+
+# ---------------------------------------------------------------------------
+# The log
+# ---------------------------------------------------------------------------
+def my_events(paths, me, t_from, t_to):
+    """What you did, from the logs, as dicts sorted by time: epoch, ev, dst, ability, school, amount, kind.
+    kind: damage | miss | heal | energize | cast | aura | died (a mob's death, for any unit)."""
+    out = []
+    for path in paths:
+        stats = dict(bad_lines=0, events=collections.Counter(), unexpected_layout=collections.Counter())
+        for e in pc.iter_events(path, stats):
+            t = e.ts.timestamp()
+            if t < t_from or t > t_to:
+                continue
+            if e.ev == "UNIT_DIED":
+                out.append(dict(epoch=t, ev=e.ev, dst=e.dst, ability="died", school=0, amount=0, kind="died"))
+                continue
+            if e.src != me:
+                continue
+            ability = e.spell_name or ("melee" if e.ev.startswith("SWING") else e.ev)
+            school = e.school if e.school is not None else (1 if e.ev.startswith("SWING") else 0)
+            if e.ev in DAMAGE_EVENTS:
+                d = pc.damage_fields(e.sfx)
+                out.append(dict(epoch=t, ev=e.ev, dst=e.dst, ability=ability, school=d["school"] or school,
+                                amount=d["amount"] or 0, kind="damage", crit=d["crit"]))
+            elif e.ev in MISS_EVENTS:
+                out.append(dict(epoch=t, ev=e.ev, dst=e.dst, ability=ability, school=school, amount=0, kind="miss",
+                                miss=(e.sfx[0] if e.sfx else "?")))
+            elif e.ev in ("SPELL_HEAL", "SPELL_PERIODIC_HEAL"):
+                amt = pc.num(e.sfx[0]) if e.sfx else 0
+                over = pc.num(e.sfx[2]) if len(e.sfx) > 2 else 0
+                out.append(dict(epoch=t, ev=e.ev, dst=e.dst, ability=ability, school=school, amount=amt - over,
+                                kind="heal"))
+            elif e.ev in ("SPELL_ENERGIZE", "SPELL_PERIODIC_ENERGIZE"):
+                amt = pc.num(e.sfx[0]) if e.sfx else 0
+                out.append(dict(epoch=t, ev=e.ev, dst=e.dst, ability=ability, school=school, amount=amt,
+                                kind="energize"))
+            elif e.ev == "SPELL_CAST_SUCCESS":
+                out.append(dict(epoch=t, ev=e.ev, dst=e.dst, ability=ability, school=school, amount=0, kind="cast"))
+            elif e.ev in ("SPELL_AURA_APPLIED", "SPELL_AURA_REFRESH") and e.dst and e.dst != me:
+                out.append(dict(epoch=t, ev=e.ev, dst=e.dst, ability=ability, school=school, amount=0, kind="aura"))
+    out.sort(key=lambda x: x["epoch"])
+    return out
+
+
+def infer_guid(events, t0, t1, single_target):
+    """The mob you hit most with single-target attacks in [t0, t1) (epoch seconds), or None."""
+    hits = collections.Counter(e["dst"] for e in events
+                               if t0 <= e["epoch"] < t1 and e["kind"] in ("damage", "miss")
+                               and (e["ability"] in single_target) and e["dst"])
+    return hits.most_common(1)[0][0] if hits else None
+
+
+# ---------------------------------------------------------------------------
+# The join
+# ---------------------------------------------------------------------------
+def target_spans(pull, parsed, events, single_target):
+    """{serial: (guid, how, t_from, t_to)}: how = "marker" | "log" | None."""
+    start, dur = pull["start"], float(pull.get("duration") or 0)
+    marks = sorted(parsed["targets"])
+    spans = {}
+    for i, (serial, t, guid, _level) in enumerate(marks):
+        t_next = marks[i + 1][1] if i + 1 < len(marks) else dur + 1.0
+        if guid:
+            spans[serial] = (guid, "marker", t, t_next)
+        else:
+            g = infer_guid(events, start + t, start + t_next, single_target)
+            spans[serial] = (g, "log" if g else None, t, t_next)
+    return spans
+
+
+def intervals(pull, parsed, events, lag, single_target):
+    """One row per pair of consecutive samples with values on the same target serial: the change in threat value and
+    what you did in between (log time in (previous sample, this sample], shifted by `lag`). on_target: damage, misses and
+    auras on the target's GUID, by ability. other: heals, mana gains and casts not aimed at the target, which spread
+    threat over every mob. Auras on other mobs are left out."""
+    start = pull["start"]
+    spans = target_spans(pull, parsed, events, single_target)
+    rows = []
+    prev = None
+    for t, vals, serial in parsed["samples"]:
+        if prev and vals is not None and prev[1] is not None and prev[2] == serial:
+            guid = spans.get(serial, (None,))[0]
+            lo, hi = start + prev[0] + lag, start + t + lag
+            on, other, died = collections.OrderedDict(), collections.Counter(), False
+            for e in events:
+                if e["epoch"] <= lo or e["epoch"] > hi:
+                    continue
+                if e["kind"] == "died":
+                    died = died or (guid is not None and e["dst"] == guid)
+                    continue
+                if guid is not None and e["dst"] == guid and e["kind"] in ("damage", "miss", "aura"):
+                    key = e["ability"] + (" (miss)" if e["kind"] == "miss" else "")
+                    a = on.setdefault(key, dict(n=0, amount=0, school=e["school"]))
+                    a["n"] += 1
+                    a["amount"] += e["amount"]
+                elif e["kind"] in ("heal", "energize") or (e["kind"] == "cast" and e["dst"] != guid):
+                    other[e["ability"] + " (" + e["kind"] + ")"] += 1     # threat spread over every mob
+            v0, v1 = prev[1].get("value"), vals.get("value")
+            rows.append(dict(pull=pull.get("id"), serial=serial, guid=guid, t0=prev[0], t1=t, v0=v0, v1=v1,
+                             delta=(v1 - v0) if v0 is not None and v1 is not None else None,
+                             tanking=vals.get("tanking"), on_target=on, other=dict(other), died=died))
+        prev = (t, vals, serial)
+    return rows, spans
+
+
+def single_ability_ratios(rows):
+    """Intervals where only one ability touched the target (no misses, nothing else of yours): the threat change
+    per point of its damage. {ability: dict(n, ratios, total_delta, total_damage)}."""
+    out = collections.defaultdict(lambda: dict(n=0, ratios=[], total_delta=0.0, total_damage=0.0))
+    for r in rows:
+        if r["delta"] is None or r["died"] or r["other"] or len(r["on_target"]) != 1:
+            continue
+        (name, a), = r["on_target"].items()
+        if name.endswith("(miss)") or not a["amount"]:
+            continue
+        s = out[name]
+        s["n"] += 1
+        s["ratios"].append(r["delta"] / a["amount"])
+        s["total_delta"] += r["delta"]
+        s["total_damage"] += a["amount"]
+    return out
+
+
+def lag_scan(pulls_data, lags, single_target):
+    """For each time shift: of the threat changes, the share with something of yours on the target in the interval;
+    of the intervals with no change, the share with nothing."""
+    out = []
+    for lag in lags:
+        changed = hit = still = quiet = 0
+        for pull, parsed, events in pulls_data:
+            rows, _ = intervals(pull, parsed, events, lag, single_target)
+            for r in rows:
+                if r["delta"] is None:
+                    continue
+                if r["delta"] != 0:
+                    changed += 1
+                    hit += bool(r["on_target"])
+                else:
+                    still += 1
+                    quiet += not r["on_target"]
+        out.append(dict(lag=lag, changes=changed, changes_with_events=hit, no_change=still,
+                        no_change_without_events=quiet))
+    return out
+
+
+# ---------------------------------------------------------------------------
+# Output
+# ---------------------------------------------------------------------------
+def fmt_events(on, other):
+    parts = [f"{name} {a['amount']:g}" + (f" x{a['n']}" if a["n"] > 1 else "") + f" [{a['school']}]"
+             for name, a in on.items()]
+    if other:
+        parts.append("also: " + ", ".join(f"{k}" + (f" x{n}" if n > 1 else "") for k, n in other.items()))
+    return "; ".join(parts) if parts else "-"
+
+
+def print_pull(pull, parsed, rows, spans, out):
+    print(f"\npull #{pull.get('id')} {pull.get('date')}  {float(pull.get('duration') or 0):.1f} s  "
+          f"{parsed['stored']} samples from {parsed['reads']} reads"
+          + (f"  (sampling stopped: {parsed['stop']})" if parsed.get("stop") else ""), file=out)
+    for serial, (guid, how, t0, _t1) in sorted(spans.items()):
+        src = {"marker": "the addon's marker", "log": "the log: the mob you hit most", None: "unknown"}[how]
+        print(f"  target {serial} from {t0:.2f} s: {guid or '?'} ({src})", file=out)
+    print(f"  {'t':>7} {'threat':>9} {'change':>8}  what you did to the target since the last sample", file=out)
+    by_t1 = {(r["serial"], r["t1"]): r for r in rows}
+    for t, vals, serial in parsed["samples"]:
+        r = by_t1.get((serial, t))
+        if vals is None:
+            print(f"  {t:7.2f} {'-':>9} {'':>8}  (no values: no target or no threat list)", file=out)
+            continue
+        v = vals.get("value")
+        ch = f"{r['delta']:+g}" if r and r["delta"] is not None else ""
+        what = (fmt_events(r["on_target"], r["other"]) + ("; the target died" if r["died"] else "")) if r else \
+            ("(first sample on this target)")
+        tank = "" if vals.get("tanking") else "  not tanking"
+        print(f"  {t:7.2f} {('?' if v is None else f'{v:g}'):>9} {ch:>8}  {what}{tank}", file=out)
+
+
+def print_summary(ratios, out):
+    print("\nIntervals in which only one ability touched the target (nothing else of yours, no miss, no death):",
+          file=out)
+    if not ratios:
+        print("  none", file=out)
+        return
+    print(f"  {'ability':28s} {'n':>4} {'threat per damage':>18} {'median':>8} {'sd':>7}", file=out)
+    for name, s in sorted(ratios.items(), key=lambda kv: -kv[1]["n"]):
+        tot = s["total_delta"] / s["total_damage"] if s["total_damage"] else float("nan")
+        sd = statistics.stdev(s["ratios"]) if len(s["ratios"]) > 1 else float("nan")
+        print(f"  {name:28s} {s['n']:4d} {tot:18.3f} {statistics.median(s['ratios']):8.3f} {sd:7.3f}", file=out)
+
+
+def write_csv(path, rows):
+    with open(path, "w", newline="", encoding="utf-8") as fh:
+        w = csv.writer(fh)
+        w.writerow(["pull", "serial", "guid", "t0", "t1", "threat0", "threat1", "change", "tanking", "died",
+                    "on_target", "other"])
+        for r in rows:
+            w.writerow([r["pull"], r["serial"], r["guid"], f"{r['t0']:.3f}", f"{r['t1']:.3f}", r["v0"], r["v1"],
+                        r["delta"], r["tanking"], r["died"], json.dumps(r["on_target"]), json.dumps(r["other"])])
+
+
+# ---------------------------------------------------------------------------
+# Main
+# ---------------------------------------------------------------------------
+def select(db, args):
+    out = []
+    t_since = fe.epoch_of(args.since) if args.since else None
+    t_until = fe.epoch_of(args.until) if args.until else None
+    for p in fe.as_list(db.get("pulls")):
+        if not isinstance(p, dict) or not p.get("start") or not isinstance(p.get("threat"), dict):
+            continue
+        if args.pull and p.get("id") not in args.pull:
+            continue
+        if t_since is not None and p["start"] < t_since:
+            continue
+        if t_until is not None and p["start"] > t_until:
+            continue
+        out.append(p)
+    return out
+
+
+def run(db, consts, args, out=None, log_paths=None):
+    out = out or sys.stdout
+    tc = consts["threat_join"]
+    me = consts["character"]["guid"]
+    single = set(tc["single_target"])
+    pulls = select(db, args)
+    if not pulls:
+        print("No pull with threat samples (ForeverProtLogger 0.3.0 records them; /reload after a pull to save).",
+              file=out)
+        return 1
+    t_from = min(p["start"] for p in pulls) - tc["margin_s"]
+    t_to = max(p["start"] + float(p.get("duration") or 0) for p in pulls) + tc["margin_s"]
+    paths = log_paths if log_paths is not None else fe.find_logs(consts, args.logs, t_from, t_to)
+    if not paths:
+        print("No combat log covers these pulls.", file=out)
+        return 1
+    events = my_events(paths, me, t_from, t_to)
+    data, all_rows = [], []
+    lag = args.lag if args.lag is not None else tc["lag_s"]
+    for p in pulls:
+        parsed = parse_threat(p["threat"])
+        lo, hi = p["start"] - tc["margin_s"], p["start"] + float(p.get("duration") or 0) + tc["margin_s"]
+        ev = [e for e in events if lo <= e["epoch"] <= hi]
+        if not any(e["kind"] != "died" for e in ev):
+            print(f"\npull #{p.get('id')} {p.get('date')}: nothing of yours in the combat logs (logging off?)", file=out)
+            continue
+        data.append((p, parsed, ev))
+        rows, spans = intervals(p, parsed, ev, lag, single)
+        all_rows += rows
+        if not args.summary_only:
+            print_pull(p, parsed, rows, spans, out)
+    print(f"\n{len(data)} pull(s) with samples and log lines; time shift {lag:+.2f} s (log time minus sample time)",
+          file=out)
+    print_summary(single_ability_ratios(all_rows), out)
+    if args.lag_scan:
+        lo, hi, step = tc["lag_scan"]
+        n = int(round((hi - lo) / step))
+        print("\nTime shift scan: threat changes with something of yours on the target in their interval, and "
+              "intervals without a change that had nothing:", file=out)
+        for r in lag_scan(data, [round(lo + i * step, 3) for i in range(n + 1)], single):
+            a = r["changes_with_events"] / r["changes"] if r["changes"] else float("nan")
+            b = r["no_change_without_events"] / r["no_change"] if r["no_change"] else float("nan")
+            print(f"  {r['lag']:+.2f} s: {r['changes_with_events']}/{r['changes']} changes ({a:.0%}), "
+                  f"{r['no_change_without_events']}/{r['no_change']} quiet intervals ({b:.0%})", file=out)
+    if args.csv:
+        write_csv(args.csv, all_rows)
+        print(f"wrote {args.csv}", file=out)
+    return 0
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--sv", help="SavedVariables file (default: paths.saved_variables in constants.yaml)")
+    ap.add_argument("--since", help="pulls starting at or after this local time, e.g. 2026-12-12T20:00")
+    ap.add_argument("--until", help="pulls starting at or before this local time")
+    ap.add_argument("--pull", type=int, nargs="+", help="only these pull ids")
+    ap.add_argument("--logs", nargs="+", help="combat log files (default: the ones that cover the pulls)")
+    ap.add_argument("--lag", type=float, help="seconds added to sample times to meet log times (default in constants.yaml)")
+    ap.add_argument("--lag-scan", action="store_true", help="how well the samples line up for a range of time shifts")
+    ap.add_argument("--summary-only", action="store_true", help="only the summary, not every pull")
+    ap.add_argument("--csv", help="write one row per interval to this file")
+    ap.add_argument("--constants", help=argparse.SUPPRESS)
+    args = ap.parse_args(argv)
+    consts = fe.load_constants(args.constants)
+    try:
+        db = fe.load_sv(args.sv or consts["paths"]["saved_variables"])
+        return run(db, consts, args)
+    except fe.Stop as e:
+        print(f"threat_join: {e}", file=sys.stderr)
+        return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())

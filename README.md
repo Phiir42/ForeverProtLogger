@@ -2,20 +2,21 @@
 
 A WoW: Forever addon (`/fpl`) and Python companion scripts. Together they feed the Protection Paladin stat-weight model in `model/forever_prot_weights_model.py` from recorded game data instead of screenshots.
 
-**Status (0.2.1):**
+**Status (0.3.0):**
 - **Phase 0 (API probe):** done (0.1.x). What the probe found is summarised below; the raw output is in `docs/probe/`.
 - **Phase 1 (character snapshots)** and **Phase 3 (commands and export):** built in 0.2.0 and run through Zul'Farrak on 2026-12-09 (login and talent snapshots, 19 pulls, the probe; see below). The export popup and the bank scan haven't been tried in game yet.
 - **Phase 2 (per-pull combat numbers):** these come from the game's own combat log file, through `scripts/parse_combatlog.py`, because Forever blocks the combat-log event for addons. The addon adds what the log can't give: real combat start and end, the buffs on you at the start, and checks of what is readable in combat. It also switches combat logging on in dungeons and raids.
-- **Phase 4 (`fpl_export.py`):** next; a schema-2 SavedVariables file now exists.
+- **Threat samples (0.3.0):** the addon now samples your threat on your target through each pull, so `scripts/threat_join.py` can set it beside what the log shows you did. It hasn't run in game yet. The one reading per pull so far (2 s in) didn't follow damage, and the model's Righteous Fury choice waits on this.
+- **Phase 4 (`fpl_export.py` and the model's modes):** built on 2026-12-09 and run on the Zul'Farrak data (snapshot #9, 18 logged pulls). Every model input that can be measured now comes from a snapshot, a tooltip or the logged pulls, and the model takes them with `--inputs`. What can't be filled, and why, is under "Model inputs" below.
 
 ## Layout
 
 ```
 ForeverProtLogger/   the addon (ForeverProtLogger.lua, .toc)
-scripts/             parse_combatlog.py, constants.yaml, deploy.ps1, requirements.txt; fpl_export.py later
-docs/                addon-design.md (the 0.2.1 spec), parser-validation.md, prompt.md, probe/ (raw probe output)
-tests/               Lua 5.1 mock of the Forever client and the addon tests
-model/               stat-weight model and its docs (tracked, so changes show as diffs)
+scripts/             parse_combatlog.py, fpl_export.py, threat_join.py, constants.yaml, deploy.ps1, requirements.txt
+docs/                addon-design.md (the 0.3.0 spec), parser-validation.md, prompt.md, probe/ (raw probe output)
+tests/               Lua 5.1 mock of the Forever client, the addon tests, and tests of the scripts and model modes
+model/               stat-weight model, its command-line modes (model_modes.py) and its docs (tracked, so changes show as diffs)
 reference/           MidnightGatherLogger, for style only; not shipped
 inputs/              generated JSON (gitignored)
 ```
@@ -24,7 +25,7 @@ inputs/              generated JSON (gitignored)
 
 1. Run `scripts\deploy.ps1`. It copies `ForeverProtLogger\` into `C:\Program Files (x86)\World of Warcraft\_forever_\Interface\AddOns\`. All paths are in `scripts/constants.yaml`.
 2. The `.toc` declares `## Interface: 16001`, the same number other Forever addons use (client 1.60.1). If the game lists it as out of date, tick **Load out of date AddOns**.
-3. `/reload` (or log in). Chat shows `FPL v0.2.1 loaded`, and about 8 seconds later `FPL snapshot #1 saved (login)`. After later updates, deploy again and `/reload`.
+3. `/reload` (or log in). Chat shows `FPL v0.3.0 loaded`, and about 8 seconds later `FPL snapshot #1 saved (login)`. After later updates, deploy again and `/reload`.
 
 Everything the addon records stays in memory until you `/reload`, log out or disconnect. Only then does the game write `WTF/Account/<account>/SavedVariables/ForeverProtLogger.lua`. The chat line after each snapshot says so.
 
@@ -40,9 +41,10 @@ Everything the addon records stays in memory until you `/reload`, log out or dis
 | `/fpl keep <n>` | Keep the last `n` pulls (default 300); older ones are dropped at once |
 | `/fpl export` | Copy popup with the latest snapshot as JSON |
 | `/fpl export brief` | The same without tooltips, descriptions and the spellbook |
-| `/fpl export pulls` | Copy popup with the stored pulls as JSON |
+| `/fpl export pulls` | Copy popup with the stored pulls as JSON (without the threat samples, which only the SavedVariables file has) |
 | `/fpl reset [snapshots\|pulls\|all]` | Delete recorded data after a Yes/No dialog: `snapshots` with the text archive, `pulls` with the buff descriptions, or `all` (the default), which also deletes the bank scan, probe output and error log. Settings stay, and snapshot and pull numbers keep counting up |
 | `/fpl autolog [on\|off]` | Automatic combat logging in dungeons and raids (default on). No argument shows the state |
+| `/fpl threat [on\|off]` | Threat samples in pulls (default on). No argument shows the state and what the last pull stored |
 | `/fpl debug on\|off` | Debug mode: extra chat lines, and the diagnostic commands below |
 
 Diagnostic commands, **debug mode only** (`/fpl debug on` first):
@@ -85,6 +87,10 @@ A snapshot is the character as the game shows it: sheet stats, buffs, talents, s
 
 A pull runs from entering combat to leaving it. The addon stores its start and end (epoch seconds with milliseconds, lined up with the combat log's clock), zone, your level, the buffs on you at the start and which of them you cast, your target, whether you died, and whether the game was logging. Pulls hold spell IDs only: the first time a buff is seen out of combat, its name, rank, description and tooltip go into `buff_info`. Two seconds into each pull it also records which values are hidden in combat (health, mana, buffs, threat), so later versions know what they can sample. The last 300 pulls are kept. Nothing is printed per pull; when you leave an instance, one line says how many pulls were recorded there and how many since login aren't on disk yet.
 
+### Threat samples
+
+During each pull the addon reads your threat on your target (`UnitDetailedThreatSituation`: tanking, status, scaled %, raw %, threat value) whenever the game says a threat list changed, at most every 0.1 s, and at least once a second. It keeps a reading only when it differs from the last one kept, and marks each target change with the mob's GUID and level. Every value is checked first: if the game hides one, or the call fails, sampling stops for that pull and the pull says why (`stop`). A pull keeps at most 600 readings. Samples stay on the last 100 pulls; older pulls keep everything else. `/fpl threat off` turns it off.
+
 ### Bank
 
 Opening the bank records the gear and consumables in it, 1 s after the bank opens and again when its contents change. Which containers are the bank on Forever is still assumed (see `layout_source`); the first bank visit will tell.
@@ -112,6 +118,9 @@ On entering a dungeon or raid, the addon checks twice, 3 s apart, that the game 
 | `settings.keep_full_snapshots` | count | Snapshots kept whole (default 20, at least 1) |
 | `settings.keep_snapshots` | count | Snapshots kept in all (default 200); the oldest go first |
 | `settings.keep_texts` | count | Texts kept per kind in `texts` (default 3000) |
+| `settings.threat` | bool | Threat samples in pulls (default true) |
+| `settings.threat_max_samples` | count | Samples kept per pull (default 600) |
+| `settings.keep_threat_pulls` | count | Pulls that keep their samples (default 100); older pulls lose only `threat` |
 | `autolog_owned` | bool | Combat logging is on because this addon switched it on |
 | `next_id.snapshot`, `next_id.pull` | int | Next record IDs |
 | `snapshots` | array | Snapshots, oldest first |
@@ -267,6 +276,7 @@ On entering a dungeon or raid, the addon checks twice, 3 s apart, that the game 
 | `buffs_source` | `live` / `cache` | Read at the start, or (if hidden in combat) the last lists read out of combat |
 | `target` | `{name, level}` | Your target at the start, if any. Inside Forever's dungeons the name is usually `"<secret>"` (hidden in combat); the parser has the names from the log |
 | `died` | bool | You died during the pull |
+| `threat` | table | 0.3.0, while `settings.threat` is on. `reads` (calls made), `stored` (samples kept: changes only), `stop` (`cap`, `secret`, `error: …` or `off` if sampling ended before the pull did). `samples`: `"t tanking status scaled raw value target;…"`, where `t` is seconds since the start (3 decimals; the sample's epoch time is `start + t`), the next five are `UnitDetailedThreatSituation(player, target)`'s returns in its order (`tanking` 1 or 0, numbers to 2 decimals), and `target` is the target serial; `"t - target"` means no values (no target or no threat list). `targets`: `"serial t guid level;…"`, serial 0 being the target at the start; `guid` is `<secret>` if the game hid it, `-` with no target |
 | `diag` | table | 2 s in. `secrets` = whether health, mana, a buff's spell ID and threat were hidden (`true`/`false`); for the buff, `"nil"` (no record came back), `"secret record"` or `"error: …"` instead, and for threat `"no target"` or `"no values"`. `threat` = `UnitDetailedThreatSituation(player, target)` as returned: `isTanking, status, scaled %, raw %, threat value`. `restricted` = `{enum, <type> = {active, state}}`: the `Enum` table's name, and per restriction type `IsAddOnRestrictionActive` and `GetAddOnRestrictionState` (only if one `Enum` table of types is found: the one whose name contains `Restrict`, or of several the one ending in `Type`; Forever's isn't known yet, so it is usually absent). `logging` = `{start, at_2s}`, what `LoggingCombat()` answered (`true`, `false`, `"nil"`, `"<secret>"` or `"<error: …>"`) |
 
 ### Text archive (`texts`)
@@ -380,6 +390,89 @@ One JSON object per pull, in `inputs/pulls_<log>.json` under `pulls`:
 | `before` | Gap since the previous pull, seconds of drinking or Cannibalize in it, mana at the previous end and at this start |
 
 **What the log can't supply:** threat, auras applied before the file starts, your level, tooltips, talents and gear. Those come from the addon.
+
+## Model inputs (`fpl_export.py`)
+
+After the parser setup above:
+
+```powershell
+.venv\Scripts\python scripts\fpl_export.py
+```
+
+By default it takes the latest complete snapshot and every pull since your last level-up or gear change, finds the combat logs that cover those pulls, writes `inputs\fpl_inputs_<date>.json`, and prints how each value differs from the one in the model. If a buff you had isn't in `constants.yaml`'s buff table, it stops instead (exit status 2) and lists each one with its spell ID, name and tooltip text; add them to `buffs` and run it again.
+
+| Flag | Meaning |
+|---|---|
+| `--since`, `--until` | Pulls starting in this window (local time, e.g. `2026-12-09T02:04`) instead of since the last change |
+| `--instance` | Only pulls in this instance or zone (`any` = any instance) |
+| `--min-mobs` | Only logged pulls with at least this many attackers |
+| `--snapshot` | The snapshot to use (default: the latest complete one) |
+| `--logs` | These combat log files instead of the ones in the Logs folder that cover the pulls |
+| `--sv` | Another SavedVariables file |
+| `--out`, `--no-write` | Where to write the file, or don't write it |
+| `--no-diff` | Don't print the differences |
+| `--bootstrap` | Resamples for the standard errors (default 200, in `constants.yaml`) |
+
+Every value in the file is `{"value", "source", "n", "se", "note"}`. The source is `snapshot` (the character sheet), `tooltip` (a spell or talent tooltip in the snapshot), `items`, `snapshots:n=…` (a fit across snapshots), `pulls:n=…` (the logged pulls), `constants.yaml`, or `model` (kept from the model, with the reason). `n` is the sample size; `se` is the standard error, from a bootstrap over the pulls for values from the logs.
+
+| Section | Holds |
+|---|---|
+| `CHAR.recorded` | The sheet as recorded, with the buffs you had |
+| `CHAR.buff_independent` | The sheet with only your own buffs (Blessing of Kings, Righteous Fury, your aura and seal): group, camp, world and consumable buffs removed, at the values their tooltips state (else `constants.yaml`'s) |
+| `buffs` | The auras removed and kept, with their effects and where each value came from |
+| `buff_independent_overrides` | Assumptions that change without group buffs: no Mana Spring, no Windfury or Fire Shield procs |
+| `FIGHT`, `TALENTS`, `ASSUMPTIONS` | The model's dictionaries |
+| `per_pull` | Each pull's start mana and length, for the per-pull mode |
+| `checks` | Block value against the doc's formula, spell power against items and buffs, ability damage against the tooltips, the log's attack power offset, rating conversions |
+| `log_summary` | The parser's summary of the selected pulls |
+| `items` | What you wear, your bags and bank, set bonuses and slots, for the gear mode |
+| `not_filled` | The model values the export leaves alone, and why |
+
+The diff lists each value beside the model's and marks it `*` when the change is larger than its standard error (any change, for values without one). The model file is never edited: copy a value in by hand, or run the model with `--inputs`.
+
+### What the export can't fill, and why
+
+| Value | Why |
+|---|---|
+| `RF` | Whether Righteous Fury's Holy bonus adds (×2.7) or multiplies (×3.42). The combat log has no threat, and the addon read threat only once per pull (2 s in) before 0.3.0. Those readings don't follow your damage on the target: pulls 2 and 11 in Zul'Farrak had nearly the same hits on it (a white swing, a Seal of Fury hit, a Retribution Aura hit) and read 2 and 100. 0.3.0 samples threat through whole pulls; `threat_join.py` sets the samples beside the log. |
+| `LAM` | How much threat counts against survival: a choice, not a measurement. |
+| `MANA_LIMITED` | Casts limited by mana (v3) or at fixed rates (v2): a modelling choice. |
+| `GLANCE_DMG` | Kept from the model while there are fewer than 20 glancing blows (Zul'Farrak had 3). |
+
+Filled, with caveats:
+
+- **Hit.** Neither your white swings nor your spells missed in Zul'Farrak (0 of 414 swings, at 4.5% hit against mobs two levels below you). With no misses, more hit is worth nothing there, which is right for those mobs. Bosses a level or two above you would show misses.
+- **Rating conversions.** Hit, parry and defense ratings are read from the snapshot. No dodge, block, crit or expertise rating has been on your gear, so those conversions are unknown: an item with one lists it as unscored.
+- **Unexplained, and reported under `checks`:** Holy Strike's Holy part hits 12% above its tooltip (a fixed ~5 more per hit). Retribution Aura hits for 20 against a tooltip of 16. Holy damage dealt runs about 1 above the log's own figure for each hit, and that extra was missing for about two minutes between pulls. Consecration ticks lower on some targets (18 and 4 instead of 20 and 6). At the Zul'Farrak login your spell power read 83, 16 more than items and buffs explain; later snapshots read 67.
+- **Bank.** Never scanned yet, so the gear mode sees only your bags. Open the bank once with the addon loaded, then `/reload`.
+
+## Threat samples beside the log (`threat_join.py`)
+
+```powershell
+.venv\Scripts\python scripts\threat_join.py
+.venv\Scripts\python scripts\threat_join.py --since 2026-12-12T20:00 --lag-scan --csv threat.csv
+```
+
+For each pull with threat samples that a combat log covers, it lists each change in your threat on your target beside what you did to that mob since the previous sample: damage by ability (with its school), misses, and the heals, mana gains and casts that spread threat over every mob. Where the game hid the target's GUID, the target is the mob you hit most with single-target attacks while it was set. Then it lists the intervals in which only one ability touched the target, with the threat change per point of damage. `--lag-scan` shows how well samples and log line up for time shifts of −0.5 to +0.5 s (`--lag` sets one); `--csv` writes one row per interval. It fits nothing: what threat follows on Forever is the question the samples are for.
+
+## The model's modes
+
+```powershell
+.venv\Scripts\python model\forever_prot_weights_model.py --inputs inputs\fpl_inputs_2026-12-09.json
+.venv\Scripts\python model\forever_prot_weights_model.py --inputs inputs\fpl_inputs_2026-12-09.json --per-pull
+.venv\Scripts\python model\forever_prot_weights_model.py --inputs inputs\fpl_inputs_2026-12-09.json --gear
+```
+
+| Flag | Meaning |
+|---|---|
+| `--inputs <json>` | CHAR, FIGHT, TALENTS and ASSUMPTIONS from the export. Values the file doesn't fill keep the model's numbers; both lists are printed first |
+| `--char recorded`, `--char buff-independent` | The sheet with the buffs you had in the pulls (the default), or with only your own (then also no Mana Spring and no group damage procs) |
+| `--per-pull` | Run the model once per recorded pull, with that pull's start mana and length, and average the weights (the stat-weight doc's method) |
+| `--gear` | Score every item you can use in your bags and bank against what you wear, with the general-purpose weights (buff-independent, averaged over the pulls, the mean of the multi-mob pull and single target), and print the upgrades |
+
+With no arguments the model prints exactly what it printed before these modes existed (`tests/test_model_modes.py` checks it).
+
+In the gear mode, a ring or trinket is compared with the weaker of the two you wear, and an item for an empty slot counts in full. A weapon is scored by rerunning the model with its damage and speed. A set piece also shows a worst case, the scored set bonuses you'd lose, and lists the set lines it can't score. Enchants stay on the old item and are shown apart. Items you can't use are listed by name.
 
 ## Tests
 

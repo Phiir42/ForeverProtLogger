@@ -1,4 +1,4 @@
-# ForeverProtLogger 0.2.1: design (Phases 1 and 3, plus auto-logging)
+# ForeverProtLogger 0.3.0: design (Phases 1 and 3, auto-logging, threat samples)
 
 This is the spec the addon is written to and the test harness is written against.
 The README's SavedVariables section is generated from it once the addon is built.
@@ -47,9 +47,10 @@ diagnostics about what can be read in combat.
 | `/fpl keep <n>` | Keep the last `n` pulls (default 300); trims immediately. |
 | `/fpl export` | Popup with the latest snapshot as JSON. |
 | `/fpl export brief` | Same without tooltips and the spellbook. |
-| `/fpl export pulls` | Popup with the stored pulls as JSON. |
+| `/fpl export pulls` | Popup with the stored pulls as JSON. Threat samples are left out (their counts stay); they are only in the SavedVariables file. |
 | `/fpl reset [snapshots\|pulls\|all]` | Confirm dialog, then delete. `snapshots` takes the text archive with it, `pulls` the buff descriptions. Default `all` = snapshots, text archive, pulls, buff descriptions, bank scan, probe output and errors. Settings are kept, and snapshot and pull IDs keep counting. |
 | `/fpl autolog on\|off` | Automatic combat logging in dungeons and raids (default on). No argument: show state. |
+| `/fpl threat on\|off` | Threat samples in pulls (default on). No argument: show state and what the last pull stored. |
 | `/fpl debug on\|off` | Debug mode. |
 | `/fpl probe` (debug) | API probe, saved to `DB.probe`, shown in the popup. |
 | `/fpl probe show` (debug) | Reopen the last probe. |
@@ -167,6 +168,59 @@ gave no record or an error (0.2.0 didn't say which), and threat came back plain:
 
 The last `settings.keep_pulls` (default 300) pulls are kept.
 
+## Threat samples (0.3.0)
+
+The combat log carries no threat, and the model's threat side assumes threat follows
+damage (Holy damage ×2.7 or ×3.42 under Righteous Fury, physical ×1.8). The one reading
+per pull that `diag` holds doesn't settle it: in Zul'Farrak, pulls 2 and 11 had nearly the
+same hits on the target 2 s in (a white swing, a Seal of Fury hit, a Retribution Aura hit)
+and read threat 2 and 100. So during a pull the addon samples
+`UnitDetailedThreatSituation("player", "target")`, and the companion script lines the
+samples up with the log.
+
+**When it reads** (only while a pull is under way, and only with `settings.threat` on):
+- at the pull's start;
+- on `UNIT_THREAT_LIST_UPDATE` (it fired 97 times in the 0.2.0 session); the event's
+  argument isn't read. At most one read per 0.1 s: a trigger inside that interval
+  schedules one read at its end;
+- on `PLAYER_TARGET_CHANGED`, after starting a new target serial (below);
+- every 1 s, from a `C_Timer.After` chain that ends with the pull (its token).
+
+**What it keeps.** A read gives the five returns (`isTanking, status, scaled %, raw %,
+threat value`) or none (no target, or the call returned nothing). It is stored as a
+sample only when it differs from the last stored one: a value changed, the target serial
+changed, or it went from values to none or back. `reads` counts every call. Every return is
+tested with `issecretvalue` before it is compared or formatted. A hidden value ends the
+sampling for that pull (`stop = "secret"`), and so does an error from the call
+(`stop = "error: <message>"`); nothing of that read is stored. At
+`settings.threat_max_samples` (default 600) stored samples, or 200 target markers, sampling
+ends with `stop = "cap"`; `/fpl threat off` in a pull ends it with `stop = "off"`.
+
+**Targets.** The target at the start is serial 0; each `PLAYER_TARGET_CHANGED` in the
+pull starts the next serial and records the time, `UnitGUID("target")` (`"<secret>"` if
+hidden, `-` with no target) and the target's level (`-` if none or hidden). Without these
+markers a drop to 0 couldn't be told from a target swap; with a GUID the script knows the
+mob, and without one it takes the mob you were swinging at in the log.
+
+**Stored on the pull** (as strings, to keep the file small):
+
+```
+threat = {
+  v        1, the format of this record
+  reads    calls made in the pull
+  stored   samples stored
+  stop     "cap" | "secret" | "error: ..." | "off"; absent if sampling ran to the pull's end
+  samples  "t tanking status scaled raw value target;..."  or  "t - target;..." for no values
+  targets  "serial t guid level;..."
+}
+```
+
+`t` is seconds since the pull's start (`GetTime()` minus the start's), 3 decimals, so a
+sample's epoch time is the pull's `start + t`. Numbers keep at most 2 decimals, trailing
+zeros dropped; `tanking` is 1 or 0. Threat samples are kept on the last
+`settings.keep_threat_pulls` (default 100) pulls; older pulls lose `threat` when pulls are
+trimmed, and keep everything else.
+
 ## Auto-logging
 
 On `PLAYER_ENTERING_WORLD` and `ZONE_CHANGED_NEW_AREA` (after 2 s), and on `/fpl autolog`:
@@ -199,7 +253,8 @@ addon_version    "0.2.1"
 migrated_from    schema the file was upgraded from (1), absent if it started at 2
 debug            boolean
 settings         { autolog = true, keep_pulls = 300, keep_full_snapshots = 20,
-                   keep_snapshots = 200, keep_texts = 3000 }
+                   keep_snapshots = 200, keep_texts = 3000, threat = true,
+                   threat_max_samples = 600, keep_threat_pulls = 100 }
 autolog_owned    boolean: logging is on because this addon switched it on
 next_id          { snapshot = <int>, pull = <int> }
 snapshots        array, oldest first
@@ -345,6 +400,7 @@ target          { name, level } at the start, or nil (inside Forever's instances
 died            boolean (PLAYER_DEAD during the pull)
 diag            { secrets = { health, power, aura, threat }, threat, restricted,
                   logging = { start, at_2s } }
+threat          0.3.0: { v, reads, stored, stop, samples, targets } (see "Threat samples")
 ```
 
 ## API inventory and provenance
@@ -398,8 +454,11 @@ GetAddOnRestrictionState/IsAddOnRestrictionActive` (exist; raise without a type)
 `TRANSMOGRIFIED_HEADER` strings, `LoggingCombat(true/false)` changing state (other logging
 addons had always switched it on first), `C_RestrictedActions.CheckAllowProtectedFunctions`
 (not called), the restriction-type `Enum` table, GameTooltip `SetHyperlink`,
-`C_TooltipInfo.GetUnitDebuffByAuraInstanceID`, `C_CVar.GetCVar` (a fallback), and which
-`Enum.BagIndex` entries are the bank. Each is called under `pcall`, and a missing one is
+`C_TooltipInfo.GetUnitDebuffByAuraInstanceID`, `C_CVar.GetCVar` (a fallback), which
+`Enum.BagIndex` entries are the bank, and for the threat samples (0.3.0):
+`UnitDetailedThreatSituation(player, target)` read repeatedly through a pull (seen only
+2 s in), `UnitGUID("target")` in combat, and `UNIT_THREAT_LIST_UPDATE` firing in combat
+(0.2.0 counted 97 in its session, but not when). Each is called under `pcall`, and a missing one is
 recorded in the snapshot's `missing` or `api` fields, never an error.
 
 ## Test scenarios (harness in `tests/`)
@@ -437,3 +496,9 @@ recorded in the snapshot's `missing` or `api` fields, never an error.
 18. Transmog lines, "Equipment Sets:" and a temporary enchant's time left don't change the
     hash; the text archive keeps one entry per distinct text and survives slimming.
 19. Pulls store `buffs_mine`, `clock_err` (when anchored), and `buff_info` fills out of combat.
+20. Every stored record uses the schema's field names: none missing, none the design
+    doesn't name.
+21. Threat samples: a pull stores reads and the changes only, in order, with target serials
+    and GUIDs; a hidden value or an error ends the sampling for that pull with `stop`, and
+    nothing hidden is stored; the cap holds; `/fpl threat off` stops it; samples stay on the
+    last `keep_threat_pulls` pulls only; `/fpl export pulls` leaves the samples out.

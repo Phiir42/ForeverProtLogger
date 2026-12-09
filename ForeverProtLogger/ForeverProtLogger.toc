@@ -2,7 +2,7 @@
 ## Title: ForeverProtLogger
 ## Notes: Records character snapshots and per-pull combat summaries for the Prot Paladin stat-weight model.|nUse /fpl for commands.
 ## Author: Phiir
-## Version: 0.2.1
+## Version: 0.3.0
 ## SavedVariables: ForeverProtLoggerDB
 
 ForeverProtLogger.lua
