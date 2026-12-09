@@ -111,6 +111,7 @@ class SecretTest(LuaMixin, unittest.TestCase):
         self.assertIn("secret", self.pcall_msg("s == UnitPower('player', 0)"))
 
     def test_combat_secrets(self):
+        self.g.setHealth(3956)                          # SYNTHETIC: readable out of combat; combat hides it
         self.assertEqual(self.run_lua("return UnitHealth('player')"), 3956)
         self.assertEqual(self.run_lua("return select('#', UnitDetailedThreatSituation('player', 'target'))"), 0)
         self.g.setTarget({"name": "Ridge Stalker Patriarch", "level": 41})
@@ -141,11 +142,15 @@ class SecretTest(LuaMixin, unittest.TestCase):
         self.assertEqual(self.run_lua("return C_UnitAuras.GetAuraDataByIndex('player', 1).icon"), 136025)
 
 
-    def test_player_health_is_secret_in_an_instance_out_of_combat(self):
-        # probe 0.2.0 in Zul'Farrak, out of combat: UnitHealth(player): <secret>
+    def test_player_health_is_secret_even_out_of_combat(self):
+        # 2026-12-09, out of combat: <secret> in Zul'Farrak (probe 0.2.0, two snapshots) and in
+        # Tanaris (a snapshot after leaving)
+        self.assertTrue(self.run_lua("return issecretvalue(UnitHealth('player'))"))
         self.g.setInstance({"name": "Zul'Farrak"})
         self.assertTrue(self.run_lua("return issecretvalue(UnitHealth('player'))"))
         self.g.leaveInstance()
+        self.assertTrue(self.run_lua("return issecretvalue(UnitHealth('player'))"))
+        self.g.setHealth(3956)                          # SYNTHETIC: a health that can be read
         self.assertEqual(self.run_lua("return UnitHealth('player')"), 3956)
 
     def test_restriction_calls_need_a_type(self):
@@ -580,8 +585,10 @@ class ControlsTest(LuaMixin, unittest.TestCase):
 
 
 class UnverifiedTest(LuaMixin, unittest.TestCase):
-    # docs/addon-design.md, "API inventory and provenance" > Assumed: one Mock.UNVERIFIED
-    # entry per item of that list, in its order, and nothing else.
+    # What 0.2.0's design assumed (docs/addon-design.md, "API inventory and provenance"): one
+    # Mock.UNVERIFIED entry each, in the order of the design's old Assumed list, and nothing
+    # else. 0.2.0 confirmed all but STILL_ASSUMED on the client (2026-12-09); the doc lists
+    # those under "Confirmed by 0.2.0", the rest under "Assumed".
     DESIGN_ASSUMED = [
         "C_Timer.After callback firing", "UnitDefenseSkill", "GetExpertisePercent", "GetNumUnspentTalents",
         "C_Traits.GetTraitDescription", "C_Traits.GetGroupDisplayInfoByTreeID", "C_Traits.ConfigHasStagedChanges",
@@ -610,16 +617,25 @@ class UnverifiedTest(LuaMixin, unittest.TestCase):
         end = text.index("\n\n", start)
         return text[start:end]
 
+    STILL_ASSUMED = ["ITEM_ENCHANT_TIME_LEFT_*", "TRANSMOGRIFIED_HEADER", "LoggingCombat(true/false) changing state",
+                     "C_RestrictedActions.CheckAllowProtectedFunctions"]
+
+    @staticmethod
+    def names(entry, text):
+        name = re.sub(r"^(event |GameTooltip:)", "", entry).split(" ")[0].split("(")[0]
+        ns, _, key = name.rpartition(".")
+        return name in text or bool(ns and (ns + ".*" in text or (ns + "." in text and key in text)))
+
     def test_list_matches_the_design_doc(self):
         g = bare()
         self.assertEqual(to_py(g.mock.UNVERIFIED), self.DESIGN_ASSUMED)
-        assumed = self.design_paragraph("**Assumed** (exist or are standard")
+        assumed = self.design_paragraph("**Assumed** (")
+        confirmed_020 = self.design_paragraph("**Confirmed by 0.2.0** (")
         confirmed = self.design_paragraph("**Confirmed on Forever** (probe")
         for entry in self.DESIGN_ASSUMED:
-            name = re.sub(r"^(event |GameTooltip:)", "", entry).split(" ")[0].split("(")[0]
-            ns, _, key = name.rpartition(".")
-            self.assertTrue(name in assumed or (ns and (ns + ".*" in assumed or (ns + "." in assumed and key in assumed))),
-                            "%s is not in the design's Assumed list" % entry)
+            still = entry in self.STILL_ASSUMED
+            self.assertTrue(self.names(entry, assumed if still else confirmed_020),
+                            "%s is not in the design's %s list" % (entry, "Assumed" if still else "Confirmed by 0.2.0"))
         # nothing the design (from the probe) calls confirmed; C_Timer.After and LoggingCombat
         # are confirmed to exist / to read, the entries are about other behaviour
         tokens = set()
@@ -868,11 +884,13 @@ class ScenarioControlsTest(LuaMixin, unittest.TestCase):
         self.assertEqual(self.g.fire("TRAIT_CONFIG_UPDATED", 268209), 1)
 
     def test_secret_health(self):
+        self.g.setHealth(3000)
+        self.assertEqual(self.run_lua("return UnitHealth('player')"), 3000)
         self.g.setHealth(self.g.mock.secret("number", "UnitHealth"))
         self.assertTrue(self.run_lua("return issecretvalue(UnitHealth('player'))"))
         self.assertEqual(self.run_lua("return UnitHealthMax('player')"), 3956)
         self.g.setHealth(None)
-        self.assertEqual(self.run_lua("return UnitHealth('player')"), 3956)
+        self.assertTrue(self.run_lua("return issecretvalue(UnitHealth('player'))"), "hidden by default, as on Forever")
 
     def test_zone_and_instances(self):
         self.g.setZone("Bad|lands")

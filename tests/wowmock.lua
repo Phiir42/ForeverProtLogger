@@ -3432,7 +3432,7 @@ end
 
 -- 7.11 Units, combat, threat ------------------------------------------------------------------------
 M.combat, S.lockdown, S.dead, S.resting = false, false, false, false
-S.health = nil     -- nil = full
+S.health = nil     -- nil = hidden, as on Forever; a number = that health, readable
 S.target = nil
 local function isTarget(unit) return unit == "target" and S.target ~= nil end
 
@@ -3500,14 +3500,14 @@ function UnitClassification(unit)
   if isTarget(unit) and S.target.classification then return S.target.classification end
   return "normal"
 end
--- Listed as assumed in the design doc. LITERAL (Forever 2026-12-09): the player's is secret out
--- of combat inside an instance (probe 0.2.0, Zul'Farrak) and 2 s into every pull there.
--- SYNTHETIC: secret in combat for every unit that exists; the player's plain out of combat
--- in the open world (not seen; Mock.setHealth can make it secret there too).
+-- Assumed by 0.2.0's design. LITERAL (Forever 2026-12-09): the player's is secret even out of
+-- combat, in Zul'Farrak (probe 0.2.0 and two snapshots) and in Tanaris (a snapshot after
+-- leaving), and 2 s into every pull. SYNTHETIC: Mock.setHealth(n) makes it plain out of
+-- combat (the code path that can read it); a target's is secret in combat only.
 function UnitHealth(unit)
   if isPlayer(unit) then
-    if M.combat or S.instance then return P.newSecret("number", "UnitHealth") end
-    return S.health or D.stats.UnitHealthMax
+    if M.combat or S.health == nil then return P.newSecret("number", "UnitHealth") end
+    return S.health
   end
   if isTarget(unit) then
     if M.combat then return P.newSecret("number", "UnitHealth") end
@@ -4287,10 +4287,10 @@ end
 -------------------------------------------------------------------------------
 -- 9. Assumed APIs (design doc "Assumed" list) and missing globals
 -------------------------------------------------------------------------------
--- Mock.UNVERIFIED has one entry for each thing docs/addon-design.md ("API inventory and
--- provenance" > Assumed) calls assumed, and nothing else: nothing the probe showed working
--- and nothing the design does not name. The mock provides all of them (SYNTHETIC
--- behaviour). Mock.removeUnverified() takes them away, so the addon can be tested against
+-- Mock.UNVERIFIED has one entry for each thing 0.2.0's design assumed (docs/addon-design.md,
+-- "API inventory and provenance"), and nothing else. 0.2.0 confirmed most of them on Forever
+-- (2026-12-09: the doc's "Confirmed by 0.2.0"); they stay here so the fallbacks keep being
+-- tested. The mock provides all of them (SYNTHETIC behaviour unless marked LITERAL). Mock.removeUnverified() takes them away, so the addon can be tested against
 -- a client where none of them works:
 --   * not in the probe at all: the global or field becomes nil, the GameTooltip method
 --     disappears, the event becomes unknown, the string constant becomes nil;

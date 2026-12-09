@@ -94,6 +94,7 @@ NO_THREAT_VALUES = "UnitDetailedThreatSituation = function() end\n"
 
 ONE_RESTRICTION_ENUM = "Enum.AddOnRestrictionType = { Combat = 0, Encounter = 1 }\n"
 TWO_RESTRICTION_ENUMS = ONE_RESTRICTION_ENUM + "Enum.RestrictedActionType = { Protected = 0 }\n"
+TYPE_AND_STATE_ENUMS = ONE_RESTRICTION_ENUM + "Enum.AddOnRestrictionState = { Inactive = 0, Active = 1 }\n"
 
 
 class PluralCodes(unittest.TestCase):
@@ -261,6 +262,13 @@ class PullDiagnostics(unittest.TestCase):
         self.assertEqual(d["restricted"], {"enum": "AddOnRestrictionType",
                                            "Combat": {"active": True, "state": 2},
                                            "Encounter": {"active": True, "state": 2}})
+
+    def test_of_a_type_and_a_state_table_the_type_table_is_used(self):
+        g = game(prelude=TYPE_AND_STATE_ENUMS).login(advance=12)
+        d = self.pull(g)
+        self.assertEqual(d["restricted"]["enum"], "AddOnRestrictionType")
+        self.assertEqual(set(d["restricted"]), {"enum", "Combat", "Encounter"})
+        self.assertEqual(g.errors, [])
 
     def test_the_probe_lists_restriction_types(self):
         g = game().login(advance=12)

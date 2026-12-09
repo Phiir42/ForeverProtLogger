@@ -235,10 +235,9 @@ function U.error(where, err)
     end
 end
 
--- Timers.  C_Timer.After exists on Forever (probe 2026-12-08); a callback firing
--- has not been seen yet (assumed): the 8 s login snapshot is the first that will
--- show it.  Every callback runs under pcall, so a failure is recorded and never
--- breaks anything else.
+-- Timers.  C_Timer.After exists on Forever (probe 2026-12-08) and its callbacks fire
+-- (confirmed 2026-12-09: the 8 s login snapshot was taken).  Every callback runs under
+-- pcall, so a failure is recorded and never breaks anything else.
 function U.after(sec, fn, where)
     if not (C_Timer and C_Timer.After) then return end
     C_Timer.After(sec, function()
@@ -486,7 +485,7 @@ local function buildAPI()
     })
 
     -- Spellbook slot { name, rank, kind, spellID, passive }  (confirmed on Forever 2026-12-08;
-    -- the isPassive field is assumed)
+    -- isPassive confirmed 2026-12-09: 9 of 103 slots passive)
     choose("GetSpellBookItem", {
         { label = "GetSpellBookItemName + GetSpellBookItemInfo", build = function()
             local fn, fi = need("GetSpellBookItemName"), need("GetSpellBookItemInfo")
@@ -691,7 +690,7 @@ function Tip.fromData(data)
         if type(ln) == "table" then
             local c
             local col = ln.leftColor
-            if type(col) == "table" then c = Tip.hex(col.r, col.g, col.b) end   -- leftColor: assumed
+            if type(col) == "table" then c = Tip.hex(col.r, col.g, col.b) end   -- leftColor: confirmed on Forever 2026-12-09
             local line = Tip.makeLine(ln.leftText, ln.rightText, c)
             if line then out[#out + 1] = line end
         end
@@ -749,23 +748,23 @@ Tip.VARIANTS = {
           args = function(a) return a.unit, a.slot end },
     },
     bag = {
-        { label = "C_TooltipInfo.GetBagItem", info = "C_TooltipInfo.GetBagItem",               -- assumed
+        { label = "C_TooltipInfo.GetBagItem", info = "C_TooltipInfo.GetBagItem",               -- confirmed 2026-12-09
           args = function(a) return a.bag, a.slot end },
-        { label = "GameTooltip:SetBagItem", method = "SetBagItem",                            -- assumed
+        { label = "GameTooltip:SetBagItem", method = "SetBagItem",                            -- confirmed 2026-12-09
           args = function(a) return a.bag, a.slot end },
-        { label = "C_TooltipInfo.GetHyperlink", info = "C_TooltipInfo.GetHyperlink",           -- assumed
+        { label = "C_TooltipInfo.GetHyperlink", info = "C_TooltipInfo.GetHyperlink",           -- confirmed 2026-12-09
           need = "link", args = function(a) return a.link end },
         { label = "GameTooltip:SetHyperlink", method = "SetHyperlink",                        -- assumed
           need = "link", args = function(a) return a.link end },
     },
     aura = {
         { label = "C_TooltipInfo.GetUnitBuffByAuraInstanceID", info = "C_TooltipInfo.GetUnitBuffByAuraInstanceID",
-          need = "instance", only = "HELPFUL", args = function(a) return a.unit, a.instance, a.filter end },   -- assumed
+          need = "instance", only = "HELPFUL", args = function(a) return a.unit, a.instance, a.filter end },   -- confirmed 2026-12-09
         { label = "C_TooltipInfo.GetUnitDebuffByAuraInstanceID", info = "C_TooltipInfo.GetUnitDebuffByAuraInstanceID",
           need = "instance", only = "HARMFUL", args = function(a) return a.unit, a.instance, a.filter end },  -- assumed
-        { label = "C_TooltipInfo.GetUnitAura", info = "C_TooltipInfo.GetUnitAura",                         -- assumed
+        { label = "C_TooltipInfo.GetUnitAura", info = "C_TooltipInfo.GetUnitAura",                         -- confirmed 2026-12-09
           args = function(a) return a.unit, a.index, a.filter end },
-        { label = "GameTooltip:SetUnitAura", method = "SetUnitAura",                                     -- assumed
+        { label = "GameTooltip:SetUnitAura", method = "SetUnitAura",                                     -- confirmed 2026-12-09
           args = function(a) return a.unit, a.index, a.filter end },
     },
 }
@@ -893,7 +892,7 @@ Ev.samples = { nameplate = {}, spellcast = {}, power = {}, threat = {} }
 Ev.SAMPLE_CAP = 8
 
 -- Counted for the probe's event table.  All registered OK in probe 0.1.3
--- (2026-12-08) except BANKFRAME_CLOSED, which that probe didn't try (assumed).
+-- (2026-12-08); BANKFRAME_CLOSED, which that probe didn't try, did in 0.2.0 (2026-12-09).
 -- COMBAT_LOG_EVENT_UNFILTERED is never registered here: it is protected on this
 -- client (ADDON_ACTION_FORBIDDEN, 2026-12-08, v0.1.0); only /fpl probe cleu tries it.
 Ev.PROBE_EVENTS = {
@@ -1085,8 +1084,8 @@ Snap.retryWanted = false   -- set when item data or talents were not ready
 
 function Snap.inCombat()
     if Pulls.cur then return true end                    -- between PLAYER_REGEN_DISABLED and _ENABLED
-    local a = U.get("InCombatLockdown")                  -- assumed (standard)
-    local b = U.get("UnitAffectingCombat", "player")     -- assumed (standard)
+    local a = U.get("InCombatLockdown")                  -- confirmed on Forever 2026-12-09
+    local b = U.get("UnitAffectingCombat", "player")     -- confirmed on Forever 2026-12-09
     return U.truthy(a) or U.truthy(b)
 end
 
@@ -1117,21 +1116,21 @@ end
 function Snap.header()
     local h = {}
     h.name = U.text(U.get("UnitName", "player"))             -- confirmed
-    h.realm = U.text(U.get("GetRealmName"))                  -- assumed
+    h.realm = U.text(U.get("GetRealmName"))                  -- confirmed 2026-12-09: "" on Forever
     h.guid = U.text(U.get("UnitGUID", "player"))             -- confirmed
     h.level = U.get("UnitLevel", "player")                   -- confirmed
     local okC, _, c = U.pcallRaw("UnitClass", "player")      -- confirmed
     if okC then h.class, h.class_file, h.class_id = U.text(c[1]), U.clean(c[2]), U.clean(c[3]) end
-    h.race = U.text(U.get("UnitRace", "player"))             -- assumed
-    h.faction = U.text(U.get("UnitFactionGroup", "player"))  -- assumed
-    h.zone = U.text(U.get("GetRealZoneText"))                -- assumed
-    h.subzone = U.text(U.get("GetSubZoneText"))              -- assumed
-    h.map_id = U.get("C_Map.GetBestMapForUnit", "player")    -- assumed
+    h.race = U.text(U.get("UnitRace", "player"))             -- confirmed on Forever 2026-12-09
+    h.faction = U.text(U.get("UnitFactionGroup", "player"))  -- confirmed on Forever 2026-12-09
+    h.zone = U.text(U.get("GetRealZoneText"))                -- confirmed on Forever 2026-12-09
+    h.subzone = U.text(U.get("GetSubZoneText"))              -- confirmed on Forever 2026-12-09
+    h.map_id = U.get("C_Map.GetBestMapForUnit", "player")    -- confirmed 2026-12-09 (nil inside Zul'Farrak)
     local okI, _, inst = U.pcallRaw("IsInInstance")          -- confirmed
     h.in_instance = okI and U.truthy(inst[1]) or false       -- secret counts as false
     if h.in_instance then h.instance = Snap.instanceInfo() end
     h.out_of_combat = not Snap.inCombat()
-    local hp, hpMax = U.get("UnitHealth", "player"), U.get("UnitHealthMax", "player")   -- UnitHealth: assumed
+    local hp, hpMax = U.get("UnitHealth", "player"), U.get("UnitHealthMax", "player")   -- UnitHealth: hidden on Forever, even out of combat (2026-12-09)
     h.health, h.health_max = hp, hpMax
     if type(hp) == "number" and type(hpMax) == "number" then h.full_health = hp >= hpMax
     else h.full_health = "unknown" end
@@ -1139,8 +1138,8 @@ function Snap.header()
     local mp = U.get("UnitPower", "player", 0)               -- secret on Forever (confirmed 2026-12-08)
     if type(mp) == "number" and type(h.mana_max) == "number" then h.full_mana = mp >= h.mana_max
     else h.full_mana = "unknown" end
-    h.mounted = U.truthy(U.get("IsMounted"))                 -- assumed
-    h.resting = U.truthy(U.get("IsResting"))                 -- assumed
+    h.mounted = U.truthy(U.get("IsMounted"))                 -- confirmed on Forever 2026-12-09
+    h.resting = U.truthy(U.get("IsResting"))                 -- confirmed on Forever 2026-12-09
     local okB, _, b = U.pcallRaw("GetBuildInfo")             -- confirmed
     if okB then
         h.build = { version = U.clean(b[1]), build = U.clean(b[2]), date = U.clean(b[3]), interface = U.clean(b[4]) }
@@ -1173,7 +1172,7 @@ function Snap.crNames()
 end
 
 -- Sheet stats as the raw API returns (positions documented in the README).
--- All calls confirmed on Forever 2026-12-08 except those marked assumed.
+-- All calls confirmed on Forever: 2026-12-08, or 2026-12-09 where marked.
 function Snap.stats()
     local s = { UnitStat = {}, GetSpellCritChance = {}, GetSpellBonusDamage = {}, UnitResistance = {}, ratings = {} }
     for i = 1, 5 do s.UnitStat[i] = U.raw("UnitStat", "player", i) end
@@ -1189,7 +1188,7 @@ function Snap.stats()
                             "GetSpellBonusHealing", "GetManaRegen", "GetExpertise" }) do
         s[name] = U.raw(name)
     end
-    s.GetExpertisePercent = U.raw("GetExpertisePercent")                 -- assumed
+    s.GetExpertisePercent = U.raw("GetExpertisePercent")                 -- confirmed on Forever 2026-12-09: 0, 0, 0
     for school = 1, 7 do
         s.GetSpellCritChance[school] = U.raw("GetSpellCritChance", school)
         s.GetSpellBonusDamage[school] = U.raw("GetSpellBonusDamage", school)
@@ -1249,7 +1248,7 @@ end
 -- Forever has one trait tree (1100, 51 nodes; confirmed 2026-12-08).  The chain
 -- GetActiveConfigID > GetConfigInfo > GetTreeNodes > GetNodeInfo > GetEntryInfo >
 -- GetDefinitionInfo > C_Spell.GetSpellInfo gave the names of the 14 ranked talents
--- in the probe; names of unranked nodes are assumed to come the same way.
+-- in the probe; unranked nodes' names come the same way (2026-12-09: 51 of 51 named).
 Snap.TAB_NAMES = { PALADIN = { "Holy", "Protection", "Retribution" } }
 
 function Snap.talentNode(configID, nodeID)
@@ -1294,7 +1293,7 @@ function Snap.talentNode(configID, nodeID)
             n.name = U.text(name or di.overrideName)
         end
     end
-    -- Rank-specific text (assumed API).  Tooltip numbers are parsed in Python.
+    -- Rank-specific text (confirmed on Forever 2026-12-09).  Tooltip numbers are parsed in Python.
     n.desc_rank = U.text(U.get("C_Traits.GetTraitDescription", entryID, math.max(n.rank, 1)))
     return n
 end
@@ -1350,14 +1349,14 @@ function Snap.talents()
     if type(configID) ~= "number" then Snap.retry("talents: no active trait config yet"); return t end
     t.config_id = configID
     t.spec_index = U.get("C_SpecializationInfo.GetSpecialization")     -- confirmed (1)
-    t.unspent = U.raw("GetNumUnspentTalents")                          -- assumed
+    t.unspent = U.raw("GetNumUnspentTalents")                          -- confirmed on Forever 2026-12-09: 0
     local ci = U.get("C_Traits.GetConfigInfo", configID)               -- confirmed
     if type(ci) ~= "table" or type(ci.treeIDs) ~= "table" then
         Snap.retry("talents: GetConfigInfo returned nothing"); return t
     end
     for _, treeID in ipairs(ci.treeIDs) do
         t.tree_ids[#t.tree_ids + 1] = treeID
-        local g = U.get("C_Traits.GetGroupDisplayInfoByTreeID", treeID)   -- assumed; diagnostic only
+        local g = U.get("C_Traits.GetGroupDisplayInfoByTreeID", treeID)   -- confirmed 2026-12-09; diagnostic only
         if g ~= nil then t.groups_raw = g end
         local nodes = U.get("C_Traits.GetTreeNodes", treeID)
         if type(nodes) == "table" then
@@ -1368,8 +1367,8 @@ function Snap.talents()
         end
     end
     if #t.nodes == 0 then Snap.retry("talents: no nodes"); return t end
-    -- Picks made in the talent UI but not applied (assumed API; the staging calls
-    -- exist on Forever).  Such a snapshot is kept but marked incomplete.
+    -- Picks made in the talent UI but not applied (confirmed on Forever 2026-12-09:
+    -- false with none pending).  Such a snapshot is kept but marked incomplete.
     t.staged = U.get("C_Traits.ConfigHasStagedChanges", configID)
     if t.staged == true then Snap.note("talents: talent changes were pending (not applied)") end
     local unnamed, unnamedRanked = 0, 0
@@ -1460,7 +1459,7 @@ function Snap.spellbook()
         if type(r.spell_id) == "number" then
             ids[#ids + 1] = r.spell_id
             r.cost = Snap.spellCost(r.spell_id)
-            r.base_cd = U.raw("GetSpellBaseCooldown", r.spell_id)       -- assumed
+            r.base_cd = U.raw("GetSpellBaseCooldown", r.spell_id)       -- confirmed on Forever 2026-12-09
             local okC, cd = pcall(API.GetSpellCooldown, r.spell_id)     -- confirmed
             if okC and type(cd) == "table" then
                 r.v_cooldown = { start = U.clean(cd.start), duration = U.clean(cd.duration) }
@@ -1511,7 +1510,7 @@ function Snap.itemRecord(link, tipKind, tipArgs)
     else
         r.name = type(link) == "string" and U.text(link:match("%[(.-)%]")) or nil
         Snap.retry("item " .. tostring(r.item_id) .. ": item info not cached")
-        if type(r.item_id) == "number" then U.pcallRaw("C_Item.RequestLoadItemDataByID", r.item_id) end   -- assumed
+        if type(r.item_id) == "number" then U.pcallRaw("C_Item.RequestLoadItemDataByID", r.item_id) end   -- exists on Forever (2026-12-09)
     end
     r.detailed_ilvl = U.get("C_Item.GetDetailedItemLevelInfo", link)       -- confirmed
     local okS, _, st = U.pcallRaw(API.GetItemStats, link)                   -- confirmed
@@ -1538,7 +1537,7 @@ function Snap.equipped()
         if type(link) == "string" and link ~= "<secret>" then
             local r = Snap.itemRecord(link, "inventory", { unit = "player", slot = slot })
             r.slot = slot
-            local okD, _, d = U.pcallRaw("GetInventoryItemDurability", slot)    -- assumed
+            local okD, _, d = U.pcallRaw("GetInventoryItemDurability", slot)    -- confirmed on Forever 2026-12-09
             local cur = okD and U.clean(d[1]) or nil
             if cur ~= nil then r.v_durability = { cur = cur, max = U.clean(d[2]) } end
             list[#list + 1] = r
@@ -1943,7 +1942,7 @@ function Bank.scan(announce)
         Bank.retried = true
         U.after(3, function() if Bank.open then Bank.scan(false) end end, "bank rescan")
     end
-    -- Without BANKFRAME_CLOSED (assumed event) nothing would say the bank closed,
+    -- Without BANKFRAME_CLOSED (registers on Forever; not yet seen firing) nothing would say the bank closed,
     -- so bag changes would keep rescanning it.
     if Ev.ok.BANKFRAME_CLOSED ~= true and not Snap.retryWanted then Bank.open = false end
 end
@@ -1952,7 +1951,7 @@ Ev.on("BANKFRAME_OPENED", function()
     Bank.open, Bank.retried = true, false
     U.after(1, function() Bank.scan(true) end, "bank scan")
 end)
-Ev.on("BANKFRAME_CLOSED", function() Bank.open = false end)                 -- assumed event
+Ev.on("BANKFRAME_CLOSED", function() Bank.open = false end)                 -- registers on Forever (2026-12-09)
 Ev.on("BAG_UPDATE_DELAYED", function()
     if Bank.open then U.debounce("bank", 1, function() if Bank.open then Bank.scan(false) end end) end
 end)
@@ -2084,19 +2083,21 @@ end
 -- mana) is possible later; the threat values are kept as a diagnostic only.
 -- C_RestrictedActions.IsAddOnRestrictionActive(type) and GetAddOnRestrictionState(type) need
 -- a type: called bare they raise "Usage: ...(type)" (confirmed on Forever 2026-12-09).  The
--- types are read from the one Enum table whose name contains "Restrict" (assumed: none seen
--- yet; /fpl probe lists the candidates).  None, or more than one: the check is left out.
+-- types are read from the one Enum table whose name contains "Restrict" or, of several, the
+-- one of them whose name ends in "Type" (a "...State" table may sit beside it) (assumed: none
+-- seen yet; /fpl probe lists the candidates).  No single such table: the check is left out.
 function Pulls.restrictionTypes()
     if Pulls.rtypes ~= nil then return Pulls.rtypes or nil end
     Pulls.rtypes = false
     if type(Enum) ~= "table" then return nil end
-    local found
+    local all, typed = {}, {}
     for k, v in pairs(Enum) do
         if type(k) == "string" and k:find("Restrict") and type(v) == "table" then
-            if found then return nil end
-            found = { name = k, values = v }
+            all[#all + 1] = { name = k, values = v }
+            if k:find("Type$") then typed[#typed + 1] = all[#all] end
         end
     end
+    local found = (#all == 1 and all[1]) or (#typed == 1 and typed[1]) or nil
     Pulls.rtypes = found or false
     return found
 end
@@ -2256,7 +2257,7 @@ function Autolog.set(state)
 end
 
 function Autolog.cvar()
-    local v = U.get("GetCVar", "advancedCombatLogging")                    -- assumed
+    local v = U.get("GetCVar", "advancedCombatLogging")                    -- confirmed on Forever 2026-12-09: "1"
     if v == nil then v = U.get("C_CVar.GetCVar", "advancedCombatLogging") end   -- assumed
     return v
 end
@@ -2924,7 +2925,7 @@ function Cmd.doReset(what)
     U.say("deleted " .. Cmd.RESET_TEXT[what] .. ". " .. U.diskNote("the change"))
 end
 
--- The confirm dialog (StaticPopup: assumed).  If it can't be shown, a typed
+-- The confirm dialog (StaticPopup: exists on Forever, not yet shown).  If it can't be shown, a typed
 -- "/fpl reset <what> confirm" within 30 s does the same.
 if type(StaticPopupDialogs) == "table" then
     StaticPopupDialogs["FPL_RESET_CONFIRM"] = {

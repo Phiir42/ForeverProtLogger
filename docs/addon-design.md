@@ -155,8 +155,9 @@ possible in a later version. The aura read says what happened when there is no r
 test: `"nil"` (nothing came back), `"secret record"`, or `"error: <message>"`. Threat says
 `"no values"` when the call returns nothing. `C_RestrictedActions.IsAddOnRestrictionActive`
 and `GetAddOnRestrictionState` need a type (Forever raises without one), so they are called
-once per value of the one `Enum` table whose name contains `Restrict`; with none, or more
-than one, `restricted` is left out (the probe lists the candidates). `logging` holds
+once per value of the one `Enum` table whose name contains `Restrict` (of several, the one
+whose name ends in `Type`); with no single such table `restricted` is left out (the probe
+lists the candidates). `logging` holds
 `LoggingCombat()`'s answer at the start and at 2 s, cleaned (`true`, `false`, `"nil"`,
 `"<secret>"`, `"<error: …>"`).
 
@@ -372,27 +373,34 @@ GetContainerNumSlots/GetContainerItemInfo/GetContainerItemLink`, `Enum.BagIndex`
 the events listed as OK in the probe. Legacy globals (`GetSpellInfo`, `GetItemInfo`,
 `UnitAura`, `GetContainerNumSlots`, `UnitDefense`, `GetTalentInfo` …) are **missing**.
 
-**Inferred** (worked, but the detail wasn't recorded; the 0.2.0 probe prints it):
-`Enum.SpellBookSpellBank.Player` (spellbook reads with it worked); the copy popup's frame
-(it showed in 0.1.x; which of `BasicFrameTemplateWithInset`, `BackdropTemplate` or a plain
-frame built it is now kept in `UI.template`); `UIPanelScrollFrameTemplate`.
+**Confirmed by 0.2.0** (probe 0.2.0 and the Zul'Farrak run, 2026-12-09; these were assumed
+when 0.2.0 was written, and the tests' `Game(unverified=False)` still takes them away to
+check the fallbacks): a `C_Timer.After` callback firing (the 8 s login snapshot),
+`UnitDefenseSkill` (234, 30), `GetExpertisePercent` (0, 0, 0), `GetNumUnspentTalents` (0),
+`C_Traits.GetTraitDescription`, `C_Traits.GetGroupDisplayInfoByTreeID`,
+`C_Traits.ConfigHasStagedChanges`, `C_SpecializationInfo.GetSpecializationInfo`,
+`GetSpellBaseCooldown` (Holy Shield: 10000, 1500), `C_TooltipInfo.GetUnitBuffByAuraInstanceID/
+GetUnitAura/GetBagItem/GetHyperlink` (lines carry `leftColor`; plural codes come unresolved),
+GameTooltip `SetUnitAura/SetBagItem`, `C_Item.IsEquippableItem`,
+`C_Item.RequestLoadItemDataByID` (exists), `GetInventoryItemDurability`, `UnitHealth` (the
+player's is hidden even out of combat, in Zul'Farrak and in Tanaris), `IsMounted`,
+`IsResting`, `GetRealZoneText`, `GetSubZoneText`, `C_Map.GetBestMapForUnit` (nil inside
+Zul'Farrak, 1446 in Tanaris), `UnitRace`, `UnitFactionGroup`, `GetRealmName` (returns `""`),
+`GetCVar` (`advancedCombatLogging` = `"1"`), `InCombatLockdown`, `UnitAffectingCombat`,
+`StaticPopupDialogs` and `StaticPopup_Show` (exist; the dialog hasn't been shown yet),
+`UnitDetailedThreatSituation` in combat (plain values), `C_RestrictedActions.
+GetAddOnRestrictionState/IsAddOnRestrictionActive` (exist; raise without a type), the event
+`BANKFRAME_CLOSED` (registers; hasn't fired yet). Also what 0.1.x only inferred:
+`Enum.SpellBookSpellBank.Player` (0), and the copy popup's `BasicFrameTemplateWithInset` with
+`UIPanelScrollFrameTemplate`.
 
-**Assumed** (exist or are standard, never called on Forever yet): a `C_Timer.After`
-callback firing (the 8 s login snapshot is the first to show it), `UnitDefenseSkill`,
-`GetExpertisePercent`, `GetNumUnspentTalents`, `C_Traits.GetTraitDescription`,
-`C_Traits.GetGroupDisplayInfoByTreeID`, `C_Traits.ConfigHasStagedChanges` (exists),
-`C_SpecializationInfo.GetSpecializationInfo`, the `ITEM_ENCHANT_TIME_LEFT_*` and
-`TRANSMOGRIFIED_HEADER` strings,
-`GetSpellBaseCooldown`, `C_TooltipInfo.GetUnitBuffByAuraInstanceID/GetUnitAura/
-GetBagItem/GetHyperlink`, GameTooltip `SetUnitAura/SetBagItem`, `C_Item.IsEquippableItem`,
-`C_Item.RequestLoadItemDataByID`, `GetInventoryItemDurability`, `UnitHealth` (secrecy
-unknown), `IsMounted`, `IsResting`, `GetRealZoneText`, `GetSubZoneText`,
-`C_Map.GetBestMapForUnit`, `UnitRace`, `UnitFactionGroup`, `GetRealmName`,
-`LoggingCombat(true/false)` changing state, `GetCVar`, `InCombatLockdown`,
-`UnitAffectingCombat`, `StaticPopupDialogs`/`StaticPopup_Show`,
-`UnitDetailedThreatSituation` in combat, `C_RestrictedActions.*`,
-the event `BANKFRAME_CLOSED`. Each is called under `pcall`, and a
-missing one is recorded in the snapshot's `missing` or `api` fields, never an error.
+**Assumed** (not yet seen working on Forever): the `ITEM_ENCHANT_TIME_LEFT_*` and
+`TRANSMOGRIFIED_HEADER` strings, `LoggingCombat(true/false)` changing state (other logging
+addons had always switched it on first), `C_RestrictedActions.CheckAllowProtectedFunctions`
+(not called), the restriction-type `Enum` table, GameTooltip `SetHyperlink`,
+`C_TooltipInfo.GetUnitDebuffByAuraInstanceID`, `C_CVar.GetCVar` (a fallback), and which
+`Enum.BagIndex` entries are the bank. Each is called under `pcall`, and a missing one is
+recorded in the snapshot's `missing` or `api` fields, never an error.
 
 ## Test scenarios (harness in `tests/`)
 

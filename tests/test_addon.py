@@ -11,7 +11,8 @@ taken inside a recorded pull and, unless the scenario provokes one, DB.errors is
 Where the design leaves a detail open (wording of chat lines, layout of a field), the test
 uses the weaker reading and says so.
 
-The mock removes everything the design calls assumed with Game(unverified=False); that
+The mock removes everything 0.2.0's design assumed (most of it since confirmed) with
+Game(unverified=False); that
 includes "a C_Timer.After callback firing", so no timer callback runs at all (no login
 snapshot, no debounced trigger). Tests that need the timers but none of the other assumed
 APIs pass keep_unverified=[TIMERS].
@@ -455,14 +456,16 @@ class S03BaselineSnapshotTest(AddonTest):
         self.assertNotIn("slim", s)
         self.assertClean(self.g)
 
-    # Design: "Snapshot" > header (full_mana is "unknown": current mana is secret on Forever).
+    # Design: "Snapshot" > header (full_health and full_mana are "unknown": current health and
+    # mana are hidden on Forever, even out of combat).
     def test_03b_header(self):
         h = self.snap.get("header") or {}
         self.assertEqual((h.get("name"), h.get("guid"), h.get("level")), (PLAYER_NAME, PLAYER_GUID, LEVEL))
         self.assertEqual(h.get("class_file"), "PALADIN")
         self.assertEqual((h.get("health_max"), h.get("mana_max")), (3956, 1949))
         self.assertEqual(h.get("full_mana"), "unknown")
-        self.assertIs(h.get("full_health"), True)
+        self.assertEqual(h.get("health"), "<secret>")
+        self.assertEqual(h.get("full_health"), "unknown")
         self.assertIs(h.get("out_of_combat"), True)
         self.assertIs(h.get("in_instance"), False)
         build = h.get("build") or {}
@@ -987,6 +990,18 @@ class S09SecretsTest(AddonTest):
         self.assertEqual(header.get("health"), "<secret>")
         self.assertEqual(header.get("full_health"), "unknown")
         self.assertClean(g)
+
+    # Design: "Snapshot" > header (full_health = health >= health_max when health can be read).
+    def test_09c_readable_health(self):
+        for health, full in ((3956, True), (3000, False)):
+            with self.subTest(health=health):
+                g = Game()
+                g.setHealth(health)
+                g.login()
+                header = self.last_snapshot(g).get("header") or {}
+                self.assertEqual(header.get("health"), health)
+                self.assertIs(header.get("full_health"), full)
+                self.assertClean(g)
 
 
 # --------------------------------------------------------------------------------------

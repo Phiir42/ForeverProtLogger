@@ -98,7 +98,7 @@ class MockFidelityTest(unittest.TestCase):
         self.assertIsNotNone(self.lines, "DB.probe.lines missing after /fpl probe; chat: %r" % (self.game.chat,))
 
     def test_popup_showed_as_on_the_client(self):
-        # The popup showed on Forever (design, "Inferred"); its code runs under pcall and
+        # The popup showed on Forever (design, "Confirmed by 0.2.0"); its code runs under pcall and
         # only prints "popup failed" if a widget call fails, so check that explicitly.
         self.assertEqual([l for l in self.game.chat if "popup failed" in l], [])
         self.assertTrue((self.game.popup_text() or "").startswith("ForeverProtLogger 0.1.3 probe"))

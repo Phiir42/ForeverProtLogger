@@ -143,19 +143,19 @@ On entering a dungeon or raid, the addon checks twice, 3 s apart, that the game 
 
 | Field | Unit / type | Source |
 |---|---|---|
-| `name`, `realm`, `guid` | string | `UnitName`, `GetRealmName` (assumed), `UnitGUID` |
+| `name`, `realm`, `guid` | string | `UnitName`, `GetRealmName` (`""` on Forever), `UnitGUID` |
 | `level` | int | `UnitLevel` |
 | `class`, `class_file`, `class_id` | | `UnitClass` |
-| `race`, `faction` | string | `UnitRace`, `UnitFactionGroup` (assumed) |
-| `zone`, `subzone`, `map_id` | | `GetRealZoneText`, `GetSubZoneText`, `C_Map.GetBestMapForUnit` (assumed) |
+| `race`, `faction` | string | `UnitRace`, `UnitFactionGroup` |
+| `zone`, `subzone`, `map_id` | | `GetRealZoneText`, `GetSubZoneText`, `C_Map.GetBestMapForUnit` (nil inside Zul'Farrak) |
 | `in_instance` | bool | `IsInInstance` |
 | `instance` | table | In an instance only: `name`, `type`, `difficulty_id`, `difficulty_name`, `max_players`, `map_id` from `GetInstanceInfo` |
 | `out_of_combat` | bool | Not `InCombatLockdown()` and not `UnitAffectingCombat("player")` |
-| `health`, `health_max` | HP | `UnitHealth` (assumed), `UnitHealthMax` |
+| `health`, `health_max` | HP | `UnitHealth`, `UnitHealthMax`. Your health is hidden on Forever even out of combat (seen inside and outside a dungeon), so `health` is `"<secret>"` there |
 | `full_health` | bool or `"unknown"` | `health >= health_max`; `"unknown"` if health is hidden |
 | `mana_max` | mana | `UnitPowerMax("player", 0)` |
 | `full_mana` | `"unknown"` | Current mana is hidden on Forever, even out of combat |
-| `mounted`, `resting` | bool | `IsMounted`, `IsResting` (assumed) |
+| `mounted`, `resting` | bool | `IsMounted`, `IsResting` |
 | `build` | table | `GetBuildInfo`: `version`, `build`, `date`, `interface` |
 
 **`stats`**: each value is the API's own return list, in the API's order. A single return is stored as a number; a nil inside a list as `"<nil>"`.
@@ -177,7 +177,7 @@ On entering a dungeon or raid, the addon checks twice, 3 s apart, that the game 
 | `GetSpellBonusDamage[1..7]` | spell power per school | Holy 67 |
 | `GetSpellBonusHealing` | healing power | 73 |
 | `GetManaRegen` | `not casting, casting` (mana per second) | `{17.63,0.001}` |
-| `GetExpertise`, `GetExpertisePercent` | expertise; % (assumed) | `{0,0,0}` |
+| `GetExpertise`, `GetExpertisePercent` | expertise; % | `{0,0,0}` |
 | `UnitResistance[1..7]` | school 0..6: `base, total, positive, negative` | |
 | `ratings` | `{index, name, rating, bonus}` for each combat rating that isn't 0; `name` is the `CR_*` constant; `bonus` is % (`GetCombatRating`, `GetCombatRatingBonus`) | parry 15 → 1%; hit 15 → 1.5% |
 
@@ -204,14 +204,14 @@ On entering a dungeon or raid, the addon checks twice, 3 s apart, that the game 
 | Field | Meaning |
 |---|---|
 | `config_id`, `tree_ids`, `spec_index` | Active trait config, its trees, `C_SpecializationInfo.GetSpecialization()` |
-| `unspent` | `GetNumUnspentTalents` (assumed) |
+| `unspent` | `GetNumUnspentTalents` |
 | `points`, `summary` | Points spent; per tab, e.g. `0/25/12` |
 | `tabs` | `{index, name, points, min_x, max_x}`. **Assumed:** a tab is a cluster of node x positions, named Holy, Protection, Retribution from left to right (`tab_source` says so). Python can recompute it from `x` |
 | `nodes` | Every node (slimmed snapshots: ranked nodes only): `node_id`, `entry_id`, `definition_id`, `spell_id`, `name`, `rank`, `max_rank`, `x`, `y` (tree position), `tab`, `group_ids`, `type`, `visible`, `desc` (`C_Spell.GetSpellDescription`), `desc_rank` (`C_Traits.GetTraitDescription` at the current rank; assumed). `rank` is `currentRank`, else `activeRank`, else `ranksPurchased` |
 | `nodes[].rank_raw` | Only when the node's rank fields disagree: `current`, `active`, `purchased`, `increased`, `entry` (the active entry's rank), as returned |
-| `staged` | `C_Traits.ConfigHasStagedChanges` (assumed): talent picks waiting to be applied |
+| `staged` | `C_Traits.ConfigHasStagedChanges`: talent picks waiting to be applied |
 | `unnamed` | Nodes with no name (0 in probe 0.1.3) |
-| `groups_raw` | `C_Traits.GetGroupDisplayInfoByTreeID` as returned (assumed; for working out tabs) |
+| `groups_raw` | `C_Traits.GetGroupDisplayInfoByTreeID` as returned (for working out tabs) |
 
 **`spellbook`**: `tabs` = `{index, name, offset, count}`; `spells` = one record per spellbook slot (each rank is its own slot):
 
@@ -220,7 +220,7 @@ On entering a dungeon or raid, the addon checks twice, 3 s apart, that the game 
 | `slot`, `tab` | | Spellbook position |
 | `name`, `rank`, `spell_id`, `type`, `passive` | | `C_SpellBook.GetSpellBookItemName` / `GetSpellBookItemInfo` |
 | `cost` | list of `{type, name, cost, min_cost}` (mana) | `C_Spell.GetSpellPowerCost` |
-| `base_cd` | `cooldown, gcd` (ms) | `GetSpellBaseCooldown` (assumed) |
+| `base_cd` | `cooldown, gcd` (ms) | `GetSpellBaseCooldown` |
 | `v_cooldown` | `{start (GetTime s), duration (s)}` | `C_Spell.GetSpellCooldown`, at capture time |
 | `tooltip` | lines | `C_TooltipInfo.GetSpellBookItem`. The numbers in it are parsed in Python, not here |
 
@@ -238,8 +238,8 @@ On entering a dungeon or raid, the addon checks twice, 3 s apart, that the game 
 | `name`, `quality`, `item_level`, `req_level`, `class`, `subclass`, `class_id`, `subclass_id`, `max_stack`, `equip_loc`, `icon`, `sell_price` (copper), `bind_type`, `expansion`, `set_id` | | `C_Item.GetItemInfo` |
 | `detailed_ilvl` | item level | `C_Item.GetDetailedItemLevelInfo` |
 | `stats` | map | `C_Item.GetItemStats`, e.g. `STAMINA = 5`. Shield block is **not** in it; it is in the tooltip ("21 Block") |
-| `tooltip` | lines | `C_TooltipInfo.GetInventoryItem` (equipped) or `GetBagItem` (assumed). Includes enchants and set bonuses |
-| `v_durability` | `{cur, max}` | `GetInventoryItemDurability` (assumed), equipped only |
+| `tooltip` | lines | `C_TooltipInfo.GetInventoryItem` (equipped) or `GetBagItem`. Includes enchants and set bonuses |
+| `v_durability` | `{cur, max}` | `GetInventoryItemDurability`, equipped only |
 
 **`bags`**: `scanned` = `{bag, slots, kind}` per bag read (backpack 0, bags 1–4, reagent bag 5); `gear` = item records for weapons and armor (not bags or quivers); `consumables` = `{item_id, name, count, subclass_id, subclass, use}` summed over all stacks, where `use` is the tooltip's first `Use:` line. Grey (junk) items are skipped.
 
@@ -261,13 +261,13 @@ On entering a dungeon or raid, the addon checks twice, 3 s apart, that the game 
 | `zone`, `subzone`, `in_instance`, `instance` | | As in the snapshot header. If the game hides `IsInInstance` in combat, `in_instance` is the last state read out of combat |
 | `level` | int | Your level |
 | `logging` | bool | The game was writing the combat log at the start. Left out when `LoggingCombat()` gave no clean on or off |
-| `advanced` | string | Logging only: the `advancedCombatLogging` CVar, `"1"` = on (assumed API) |
+| `advanced` | string | Logging only: the `advancedCombatLogging` CVar, `"1"` = on |
 | `buffs` | spell IDs | Buffs on you at the start |
 | `buffs_mine` | spell IDs | The ones of those you cast (`sourceUnit == "player"`) |
 | `buffs_source` | `live` / `cache` | Read at the start, or (if hidden in combat) the last lists read out of combat |
 | `target` | `{name, level}` | Your target at the start, if any. Inside Forever's dungeons the name is usually `"<secret>"` (hidden in combat); the parser has the names from the log |
 | `died` | bool | You died during the pull |
-| `diag` | table | 2 s in. `secrets` = whether health, mana, a buff's spell ID and threat were hidden (`true`/`false`); for the buff, `"nil"` (no record came back), `"secret record"` or `"error: …"` instead, and for threat `"no target"` or `"no values"`. `threat` = `UnitDetailedThreatSituation(player, target)` as returned: `isTanking, status, scaled %, raw %, threat value`. `restricted` = `{enum, <type> = {active, state}}`: the `Enum` table's name, and per restriction type `IsAddOnRestrictionActive` and `GetAddOnRestrictionState` (only if the game has one `Enum` table of types; Forever's isn't known yet, so it is usually absent). `logging` = `{start, at_2s}`, what `LoggingCombat()` answered (`true`, `false`, `"nil"`, `"<secret>"` or `"<error: …>"`) |
+| `diag` | table | 2 s in. `secrets` = whether health, mana, a buff's spell ID and threat were hidden (`true`/`false`); for the buff, `"nil"` (no record came back), `"secret record"` or `"error: …"` instead, and for threat `"no target"` or `"no values"`. `threat` = `UnitDetailedThreatSituation(player, target)` as returned: `isTanking, status, scaled %, raw %, threat value`. `restricted` = `{enum, <type> = {active, state}}`: the `Enum` table's name, and per restriction type `IsAddOnRestrictionActive` and `GetAddOnRestrictionState` (only if one `Enum` table of types is found: the one whose name contains `Restrict`, or of several the one ending in `Type`; Forever's isn't known yet, so it is usually absent). `logging` = `{start, at_2s}`, what `LoggingCombat()` answered (`true`, `false`, `"nil"`, `"<secret>"` or `"<error: …>"`) |
 
 ### Text archive (`texts`)
 
@@ -296,12 +296,13 @@ Code comments mark every API use **confirmed on Forever** (seen working in a pro
 
 - **Pull windows match the log.** `parse_combatlog.py` finds the same pulls: the addon's start is 0.5–1.1 s before the first hit (once 21 ms after it, within a frame), its end 0.5–4 s after the last hit.
 - **Buffs at the start** were read live in 18 pulls; one used the list read before combat.
-- **Hidden in combat:** health (also out of combat inside the dungeon), mana, unit names (your target, nameplates). Reading a buff 2 s in failed: no record or an error (0.2.0 didn't say which; 0.2.1 does).
+- **Hidden even out of combat:** your health (in Zul'Farrak and in Tanaris after it) and mana. **Hidden in combat:** unit names (your target, nameplates). Reading a buff 2 s in failed: no record or an error (0.2.0 didn't say which; 0.2.1 does).
 - **Readable in combat:** threat. `UnitDetailedThreatSituation(player, target)` returns plain values, e.g. `true, 3, 100, 255, 1099`; the threat value was between 0 and 2601 two seconds in.
 - **`UnitDefenseSkill`** works: 234 base, 30 modifier.
+- **Most of what 0.2.0 assumed works** (the design doc's "Confirmed by 0.2.0" list). `GetRealmName()` returns an empty string. Not seen yet: the addon switching logging on itself (other addons always had), the bank layout, a debuff's tooltip.
 - **`C_RestrictedActions.IsAddOnRestrictionActive`** needs a restriction type; called without one it raises.
 - **Tooltip data** from `C_TooltipInfo` carries the game's plural codes unresolved (`1 |4hour:hrs;`, `56 |4minute:minutes; remaining`); the game's own tooltip shows them resolved. 0.2.1 resolves them before storing.
-- **`LoggingCombat()`** didn't answer "on" at the first pull after a reload, although the log file was being written. 0.2.1 leaves `logging` out of a pull when the answer isn't clean, and never acts on such an answer.
+- **`LoggingCombat()`** didn't answer "on" at the first pull after a reload, although the log file was being written (the pull started 4 s after logging restarted). What it answered wasn't kept: an unclear answer and a clean "off" both fit. 0.2.1 records the answer (`diag.logging`), leaves `logging` out of a pull when it isn't a clean on or off, and never acts on such an answer.
 
 ## What the probe found on Forever (2026-12-08, client 1.60.1, Interface 16001)
 

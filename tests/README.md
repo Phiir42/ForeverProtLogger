@@ -199,8 +199,10 @@ probe's records) or **ASSUMED** (an API the design doc lists as assumed).
   `setResting`, `logout`, `fire(event, ...)`; flags `secretAurasInCombat`,
   `secretInstanceInCombat`, `stagedTalents`, `loggingAllowed`, `cvars`. Each control fires
   the events the client would.
-- **Assumed APIs.** `Mock.UNVERIFIED` lists exactly the 40 entries of the design doc's
-  "Assumed" paragraph, in its order (`test_mock_selftest` compares them with the doc). The
+- **Assumed APIs.** `Mock.UNVERIFIED` lists the 40 APIs and behaviours 0.2.0's design
+  assumed, in the order of its old "Assumed" paragraph. 0.2.0 confirmed 36 of them on the
+  client (the design doc's "Confirmed by 0.2.0" paragraph); 4 are still in its "Assumed"
+  paragraph (`test_mock_selftest` checks both). The
   mock provides them all; `Mock.removeUnverified(keep)` (`Game(unverified=False)`) takes
   each away as the real client would lack it: a missing function becomes nil; one the probe
   showed exists (`UnitDefenseSkill`, `GetExpertisePercent`, `GetNumUnspentTalents`, the
