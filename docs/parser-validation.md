@@ -97,7 +97,7 @@ SP takes only 2–4 distinct values per log (group buffs), so these fits are onl
 
 - All 605 `COMBATANT_INFO` lines (35 players; 173 of them yours) split into the same 34 fields, and the parser refuses none. Every line follows `ENCOUNTER_START`, one per group member.
 - The parser reads 18 of the 19 logs (the 23 Nov log stops it; see below). They hold 165 boss encounters, and every one has your line.
-- Levels below are your talent points + 9, which assumes every point is spent; the probe's level 46 on 8 Dec agrees.
+- Levels below are your talent points + 9, which assumes every point is spent; the probe's level 46 on 8 Dec agrees. Just after a level-up the count can lag: on 10 Nov two of three encounters whose points say level 24 have level 25's mana base (272, not 245). The level 44–47 table below has one base per level, so the count held there.
 
 ### Checked against known values
 
@@ -140,7 +140,7 @@ Each base is the same at every encounter of its level while Stamina and Intellec
 
 ### Default output unchanged
 
-Without `--combatant`, the JSON file (all but `generated`), stdout and stderr match the previous parser's on the 5, 6 and 8 Dec logs (`--zones --summary`). The unit tests (`tests/test_parse_combatlog.py`) use real lines from these logs.
+Without `--combatant`, the JSON file (all but `generated`), stdout and stderr match the previous parser's on the 5, 6 and 8 Dec logs (`--zones --summary`), and on the 6 Dec log with filters (`--zone "Krol'dok Stronghold" --since 2026-12-06T23:15 --until 2026-12-07T00:23 --min-mobs 2 --summary --gap-sensitivity --zones`). The unit tests (`tests/test_parse_combatlog.py`) use real lines from these logs.
 
 ### Found while checking
 
