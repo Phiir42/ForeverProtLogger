@@ -109,7 +109,8 @@ target_effects:
       multiplier: 1.08
       provisional: true
       seen: "6 Dec log: put on 10 mobs. target_effects.py: 1.081 over 57 hits in 10 groups (Consecration 1.08,
-        Retribution Aura 1.07, Fire Shield 1.09); hits on one mob aren't independent, so 10 mobs is the real sample."
+        Retribution Aura 1.07, Fire Shield 1.09), all on 3 of those mobs: on 5 others another listed aura was up for
+        every hit, and 2 took no hits from you under it. Hits on one mob aren't independent, so 3 mobs is the sample."
   by_name: ["Judgement of the Crusader"]   # every rank, from any caster (names.crusader_debuff is always included)
 
 # Conversion factors. A value measured from two snapshots at the same level replaces the
