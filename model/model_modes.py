@@ -327,6 +327,9 @@ def evaluate_gear(m, data, d, pulls, *, general=True):
         cur = [(s, equipped.get(s)) for s in ss]
         empty = [s for s, e in cur if e is None]
         for slot, old in ([(empty[0], None)] if general and empty else cur):
+            if general and slot == 17 and r.get("equip_loc") != "INVTYPE_SHIELD":
+                no_slot.append(r)           # the model keeps a shield's block, Holy Shield and spike in the off hand
+                continue
             if not general:
                 # The shield model assumes a shield stays equipped.
                 if slot == 17 and (r.get("equip_loc") != "INVTYPE_SHIELD" or

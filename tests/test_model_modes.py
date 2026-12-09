@@ -359,6 +359,15 @@ class Gear(unittest.TestCase):
         self.assertIn("Not scored (no slot this mode handles): Fishing Pole (INVTYPE_2HWEAPON)", text)
         self.assertIn("Bank: scanned 2026-12-10 20:00:00; no gear in it.", text)
 
+    def test_held_off_hand_items_are_not_scored_against_the_shield(self):
+        it = self.data["items"]
+        it["slots"]["INVTYPE_SHIELD"] = it["slots"]["INVTYPE_HOLDABLE"] = [17]
+        it["equipped"] = [self.item("Spiked Shield", "INVTYPE_SHIELD", 17, Armor=1400)]
+        it["bags"] = [self.item("Test Orb", "INVTYPE_HOLDABLE", Stamina=10)]
+        rows, text = self.gear()
+        self.assertEqual(rows, [])
+        self.assertIn("Not scored (no slot this mode handles): Test Orb (INVTYPE_HOLDABLE)", text)
+
     def test_stale_bank_tooltip_uses_current_set_count_and_worn_bonus(self):
         it = self.data["items"]
         it["slots"]["INVTYPE_FEET"] = [8]

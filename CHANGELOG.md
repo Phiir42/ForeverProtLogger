@@ -6,6 +6,7 @@
 - The export file holds no `NaN`, which strict JSON parsers reject. The parser's crit rate for an ability that never landed (Hammer of Justice on the Zul'Farrak run: one cast, immune) is written as null. A crit or miss rate without a denominator keeps the model's value.
 - A pull that started before the first complete snapshot has no weapon, set bonuses or snapshot spell ranks (since 2d239d2), so its Holy Strike hits leave `HSTRIKE_BASE`. The note now counts them: 3 hits of the first Zul'Farrak pull. `--list-snapshots` counts such pulls on a line of their own. The README quotes the current Holy Strike log fit, 0.123 ± 0.092.
 - The README says that `per_pull` holds every selected addon pull (since da6b468). A pull the logs don't have carries a `skip` reason, with `log`, `index`, `start_mana` and `n_attackers` null. The default export of 9 December has 83 rows: 5 matched, 7 turned down, 70 with logging off and 1 not in the logs. `model_modes.py`, `build_item_scores.py` and `rotation_report.py` skip these rows.
+- `--gear` lists an off-hand item that isn't a shield as not scored. It had scored one against the worn shield by its stats alone, keeping the shield's block chance, Holy Shield and Mithril Spike in the model (a test orb with +10 Stamina scored −100.5). Encounter scores already skipped such items.
 
 ## Threat samples beside the log (2026-12-09)
 
