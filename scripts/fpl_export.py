@@ -660,11 +660,128 @@ def resolve_check(pulls, snaps, worn_sets, config):
     return dict(equipped=equipped, all_heals=dict(total), by_zone=dict(zones), healing_per_block=rnd(value, 3))
 
 
+AURA_UP = ("SPELL_AURA_APPLIED", "SPELL_AURA_REFRESH", "SPELL_AURA_APPLIED_DOSE")
+
+
+class TargetAuras:
+    """The auras on each NPC through a log, from any caster: {guid: {(spell id, caster guid): name}}. Feed it every
+    event in order. A log restart (COMBAT_LOG_VERSION) and a unit's death (UNIT_DIED) clear what it holds. NPCs are
+    followed whatever their reaction flags, so an aura that went up before a mob turned hostile still counts.
+
+    A dying mob's auras are logged as removed before the killing blow: SPELL_AURA_REMOVED for each, PARTY_KILL, the
+    blow itself (dealt with the auras up), then UNIT_DIED. The auras removed within DYING_WINDOW seconds before a
+    PARTY_KILL therefore stay on the mob until it dies."""
+
+    DYING_WINDOW = 0.05
+
+    def __init__(self):
+        self.on = collections.defaultdict(dict)
+        self.removed = {}       # guid -> [(t, key, name)]: the latest removals, within DYING_WINDOW of each other
+        self.dying = {}         # guid -> {key: name}: auras removed just before a PARTY_KILL
+
+    def update(self, e):
+        """Take the next log event. Returns whether it is one the tracker reads: a log restart, a death, a kill, or an
+        aura event on an NPC."""
+        if e.ev == "COMBAT_LOG_VERSION":
+            for held in (self.on, self.removed, self.dying):
+                held.clear()
+        elif e.ev == "UNIT_DIED":
+            for held in (self.on, self.removed, self.dying):
+                held.pop(e.dst, None)
+        elif e.ev == "PARTY_KILL":
+            self.dying[e.dst] = {key: name for t, key, name in self.removed.pop(e.dst, ())
+                                 if e.t - t <= self.DYING_WINDOW}
+        elif e.ev.startswith("SPELL_AURA") and e.spell_id is not None and e.dst.startswith(("Creature-", "Vehicle-")):
+            held = self.on[e.dst]
+            if e.ev == "SPELL_AURA_REMOVED":
+                # a removal whose caster doesn't match the application's takes every copy of that aura
+                gone = [(e.spell_id, e.src)] if (e.spell_id, e.src) in held else [k for k in held if k[0] == e.spell_id]
+                recent = [r for r in self.removed.get(e.dst, ()) if e.t - r[0] <= self.DYING_WINDOW]
+                self.removed[e.dst] = recent + [(e.t, key, held.pop(key)) for key in gone]
+            elif e.ev in AURA_UP:
+                held[(e.spell_id, e.src)] = e.spell_name
+        else:
+            return False
+        return True
+
+    def held(self, guid):
+        """{(spell id, caster guid): name} on this unit now."""
+        dying = self.dying.get(guid)
+        return {**dying, **self.on.get(guid, {})} if dying else self.on.get(guid, {})
+
+    def ids(self, guid):
+        return {sid for sid, _ in self.held(guid)}
+
+    def names(self, guid):
+        return set(self.held(guid).values())
+
+
+def target_effects_config(consts):
+    """constants.yaml's target_effects: the listed auras by spell ID and by name, and the rounding tolerance."""
+    te = consts.get("target_effects") or {}
+    auras = {int(k): v.get("name") for k, v in (te.get("auras") or {}).items()}
+    names = set(te.get("by_name") or ()) | {consts["names"]["crusader_debuff"]}
+    return dict(ids=auras, names=names, tol=te.get("tolerance", 3), frac=te.get("tolerance_frac", 0.05))
+
+
+def target_effects_check(matched, top=8):
+    """What the target left out of the damage values, over the matched log pulls: hits on mobs under a listed aura
+    (and how many of those differ from the base, which shows the aura was up), hits whose damage differed from the
+    base by more than rounding on mobs without a listed aura (with the auras those mobs had), and hits kept without a
+    base figure."""
+    listed = collections.defaultdict(lambda: dict(hits=0, differ_from_base=0, abilities=collections.Counter()))
+    changed, by_ability, auras, no_base = 0, collections.Counter(), collections.Counter(), 0
+    for lp in matched:
+        te = lp.get("_target_effects") or {}
+        for ability, names, differs in te.get("listed") or ():
+            row = listed[" + ".join(names)]
+            row["hits"] += 1
+            row["differ_from_base"] += bool(differs)
+            row["abilities"][ability] += 1
+        for ability, full, base, names in te.get("changed") or ():
+            changed += 1
+            by_ability[ability] += 1
+            auras.update(names)
+        no_base += te.get("no_base") or 0
+    out = dict(listed={k: dict(v, abilities=dict(v["abilities"].most_common())) for k, v in sorted(listed.items())},
+               changed=dict(hits=changed, abilities=dict(by_ability.most_common()),
+                            auras_on_those_mobs=dict(auras.most_common(top))),
+               no_base=no_base)
+    parts = [f"{v['hits']} on mobs under {k} ({v['differ_from_base']} of them away from the log's base)"
+             for k, v in out["listed"].items()]
+    if changed:
+        parts.append(f"{changed} whose damage was away from the log's base on mobs without a listed aura (auras on "
+                     f"those mobs: {', '.join(f'{k} {n}' for k, n in auras.most_common(top)) or 'none'})")
+    out["note"] = ("hits left out of the damage values: " + "; ".join(parts)) if parts else None
+    return out
+
+
+def listed_target_auras(tgt, guid, cfg):
+    """Names of the listed damage-changing auras on this unit (empty when none)."""
+    found = {cfg["ids"][sid] or str(sid) for sid in tgt.ids(guid) if sid in cfg["ids"]}
+    return found | (tgt.names(guid) & cfg["names"])
+
+
+def changed_on_target(d, cfg):
+    """For a non-crit hit's damage fields: None when the log gives no base figure; else whether the damage dealt, with
+    partial resists, blocks and absorbs added back, is further from the base than whole-number rounding explains.
+    The base is the damage before the target's own modifiers (Shield Wall on the mob leaves it whole)."""
+    if not d["base"]:
+        return None
+    full = (d["amount"] or 0) + (d["resisted"] or 0) + (d["blocked"] or 0) + (d["absorbed"] or 0)
+    return abs(full - d["base"]) > max(cfg["tol"], cfg["frac"] * d["base"])
+
+
 def scan_logs(paths, matched, consts, snaps, weapon_events=None):
     """One more pass over the logs for what the parser doesn't keep, attached to each log pull:
       _absorbed  Light's Fury absorbs on me
-      _hits      {ability: [(spell power, base, amount, attack power)]}: non-crit hits on targets without my Judgement of
-                 the Crusader. `amount` is the damage dealt; `base` is the log's figure before some later modifiers.
+      _hits      {ability: [(spell power, base, amount, attack power)]}: non-crit hits on mobs without a listed
+                 damage-changing aura (target_effects in constants.yaml: Shield Wall, Judgement of the Crusader from
+                 anyone, ...) whose damage is within rounding of the base. `amount` is the damage dealt; `base` is the
+                 log's figure before the target's modifiers.
+      _target_effects  what the target left out of _hits: listed [(ability, aura names, differs from base)],
+                 changed [(ability, damage with partials added back, base, aura names on the mob)], and no_base (hits
+                 kept without a base figure, so they couldn't be checked)
       _swings    [(attack power, base)]: plain white hits (no crit, glance or crush), to calibrate the log's attack power
       _taken     [(amount, base, my armor, attacker level, swing time, RF observation, segment start)]:
                  whole mob swings paired with their player armor block for the Improved Righteous Fury check.
@@ -678,12 +795,14 @@ def scan_logs(paths, matched, consts, snaps, weapon_events=None):
     rf_spell_id = names["righteous_fury_spell_id"]
     wanted = set(consts.get("abilities") or {}) | {consts.get("shield_spike")}
     resolve = consts.get("kroldok_resolve")
+    te_cfg = target_effects_config(consts)
     snap_pts = sorted((s["time"], sum(x for x in as_list(s["stats"].get("UnitAttackPower")) if num(x) is not None))
                       for s in snaps if s.get("complete") and s.get("stats") and s.get("time"))
     snap_t = [t for t, _ in snap_pts]
     by_log = collections.defaultdict(list)
     for lp in matched:
         lp["_absorbed"], lp["_hits"], lp["_swings"], lp["_taken"] = 0, collections.defaultdict(list), [], []
+        lp["_target_effects"] = dict(listed=[], changed=[], no_base=0)
         lp.pop("_mana_first", None)
         if resolve:
             lp["_resolve_blocks"] = collections.deque(maxlen=8)
@@ -696,7 +815,7 @@ def scan_logs(paths, matched, consts, snaps, weapon_events=None):
         enchant_events = weapon_events.setdefault(base, []) if weapon_events is not None else None
         wins = sorted(by_log.get(base, []), key=lambda p: p["t_start"])
         stats = dict(bad_lines=0, events=collections.Counter(), unexpected_layout=collections.Counter())
-        i, sp_now, ap_now, crus, best, lvl = 0, None, None, set(), {}, {}
+        i, sp_now, ap_now, tgt, best, lvl = 0, None, None, TargetAuras(), {}, {}
         rf_observation, segment_start = None, None
         damage_swings, landed_armor = collections.defaultdict(list), collections.defaultdict(list)
         for e in pc.iter_events(path, stats):
@@ -729,11 +848,7 @@ def scan_logs(paths, matched, consts, snaps, weapon_events=None):
                             best[k] = (abs(snap_t[k] - t), ap_now - snap_pts[k][1])
             elif e.adv and e.adv[pc.A_GUID].startswith(("Creature-", "Vehicle-")) and pc.num(e.adv[pc.A_LEVEL]):
                 lvl[e.adv[pc.A_GUID]] = pc.num(e.adv[pc.A_LEVEL])
-            if e.spell_name == names["crusader_debuff"] and e.src == me:
-                if e.ev in ("SPELL_AURA_APPLIED", "SPELL_AURA_REFRESH"):
-                    crus.add(e.dst)
-                elif e.ev == "SPELL_AURA_REMOVED":
-                    crus.discard(e.dst)
+            tgt.update(e)
             while i < len(wins) and e.t > wins[i]["t_end"] + margin:
                 i += 1
             if i >= len(wins) or e.t < wins[i]["t_start"] - margin:
@@ -771,10 +886,22 @@ def scan_logs(paths, matched, consts, snaps, weapon_events=None):
             elif e.src != me:
                 continue
             elif e.ev in ("SPELL_DAMAGE", "SPELL_PERIODIC_DAMAGE", "DAMAGE_SHIELD") and e.spell_name in wanted \
-                    and e.dst not in crus and pc.is_hostile_npc(e.dst, e.dst_flags):
+                    and pc.is_hostile_npc(e.dst, e.dst_flags):
                 d = pc.damage_fields(e.sfx)
                 if d["crit"] or not d["amount"] or sp_now is None:
                     continue
+                listed = listed_target_auras(tgt, e.dst, te_cfg)
+                changed = changed_on_target(d, te_cfg)
+                if listed:
+                    w["_target_effects"]["listed"].append((e.spell_name, tuple(sorted(listed)), bool(changed)))
+                    continue
+                if changed:
+                    full = d["amount"] + (d["resisted"] or 0) + (d["blocked"] or 0) + (d["absorbed"] or 0)
+                    w["_target_effects"]["changed"].append((e.spell_name, full, d["base"],
+                                                            tuple(sorted(tgt.names(e.dst)))))
+                    continue
+                if changed is None:
+                    w["_target_effects"]["no_base"] += 1
                 w["_hits"][e.spell_name].append((sp_now, d["base"] if d["base"] is not None else d["amount"],
                                                  d["amount"], ap_now))
             elif e.ev == "SWING_DAMAGE" and ap_now is not None:
@@ -2690,6 +2817,9 @@ def build(args, consts, out=None):
     if lv.get("MOB_ARMOR") is not None:
         fight["MOB_ARMOR"] = V(lv["MOB_ARMOR"], P, se=rnd(se.get("MOB_ARMOR"), 0), note="median armor of the attackers")
     tal_v = talent_values(tal, book, lv, se, n)
+    te_check = target_effects_check(matched) if absorbs_read else None
+    if te_check and te_check["note"]:
+        print(f"  note: {te_check['note']}", file=out)
     imp_rf = rf_mitigation(pairs, consts, buff_info, (tal_v.get("IMP_RF") or {}).get("value"))
     if imp_rf.get("note"):
         print(f"  Improved Righteous Fury: {imp_rf['note']}", file=out)
@@ -2782,7 +2912,7 @@ def build(args, consts, out=None):
                    "boss_encounters": boss_sheet_check(matched, snap, rec),
                    "kroldok_resolve": resolve,
                    "char_vs_pulls": vs_pulls,
-                   "imp_rf": imp_rf,
+                   "imp_rf": imp_rf, "target_effects": te_check,
                    "patches": dict(model_logs_until=str(consts.get("model_logs_until")),
                                    model_predates=[patch_brief(p) for p in predates],
                                    spanned=[patch_brief(p) for p in spanned]),

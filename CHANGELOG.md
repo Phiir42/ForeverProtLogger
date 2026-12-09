@@ -1,5 +1,10 @@
 # Changelog
 
+## Effects on the target (2026-12-09)
+
+- The exporter leaves hits on a mob under a damage-changing aura out of its damage values. Twilight Lieutenants in Krol'dok Stronghold cast Shield Wall on themselves, and hits on them during it deal a quarter of the log's base figure. `constants.yaml` (`target_effects`) lists Shield Wall, Judgement of the Crusader from any caster (before, only your own), and Curse of the Elements (provisional). Any other non-crit hit further from its base than rounding is also left out, with the auras on that mob reported in `checks.target_effects`. Killing blows count under the auras the log removes just before them. The exports of the recorded Zul'Farrak and later pulls are unchanged.
+- `scripts/target_effects.py` measures each aura's effect on your hits from the logs. [Effects on the target](README.md#effects-on-the-target-target_effectspy)
+
 ## Local rotation model (2026-12-09)
 
 - Replayed 277 recorded casts in 16 Zul'Farrak pulls. The local simulator now compares the recorded buttons with a shared encounter priority and with a timed search that keeps the recorded defensive requirement and utility casts.

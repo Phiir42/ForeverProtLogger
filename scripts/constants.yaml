@@ -90,6 +90,28 @@ export:
   imp_rf_min_base: 40                # the Improved Righteous Fury check leaves out swings smaller than this before
                                      # mitigation (whole-number rounding)
 
+# Auras on a mob that change the damage your hits deal to it. The combat log gives each hit's damage and a base
+# figure from before the target's own modifiers (Shield Wall on the mob leaves the base whole), so the export leaves
+# hits on a mob under a listed aura out of its damage values, and also any non-crit hit whose damage, with partial
+# resists, blocks and absorbs added back, is further from the base than max(tolerance, tolerance_frac x base): whole-
+# number rounding puts ordinary hits 0-2 above it. scripts/target_effects.py measures an aura's effect from the logs.
+target_effects:
+  tolerance: 3
+  tolerance_frac: 0.05
+  auras:                     # by spell ID, from any caster
+    1277424:
+      name: "Shield Wall"
+      multiplier: 0.25
+      seen: "Twilight Lieutenants (NPC 258104) in Krol'dok Stronghold cast it on themselves (6 Dec: 17 times; 8 Dec
+        22:42-23:05: 10). target_effects.py on both logs: 0.256 +/- 0.003 over 356 hits, 0.25 for every ability."
+    1311677:
+      name: "Curse of the Elements"
+      multiplier: 1.08
+      provisional: true
+      seen: "6 Dec log: put on 10 mobs. target_effects.py: 1.081 over 57 hits in 10 groups (Consecration 1.08,
+        Retribution Aura 1.07, Fire Shield 1.09); hits on one mob aren't independent, so 10 mobs is the real sample."
+  by_name: ["Judgement of the Crusader"]   # every rank, from any caster (names.crusader_debuff is always included)
+
 # Conversion factors. A value measured from two snapshots at the same level replaces the
 # fallback here; the fallbacks are the model's own constants.
 conversions:

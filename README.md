@@ -17,7 +17,7 @@ The [project vision](docs/project-vision.md) describes the local character simul
 
 ```
 ForeverProtLogger/   character recorder, item tooltip renderer and addon manifest
-scripts/             parse_combatlog.py, fpl_export.py, threat_join.py, constants.yaml, deploy.ps1, requirements.txt
+scripts/             parse_combatlog.py, fpl_export.py, threat_join.py, target_effects.py, constants.yaml, deploy.ps1, requirements.txt
 docs/                addon-design.md (the addon spec), parser-validation.md, prompt.md, probe/ (raw probe output)
 tests/               Lua 5.1 mock of the Forever client, the addon tests, and tests of the scripts and model modes
 model/               stat-weight model, its command-line modes (model_modes.py) and its docs (tracked, so changes show as diffs)
@@ -525,6 +525,7 @@ How the pulls and the log values are read:
 - **Ranks.** An ability's damage values use only hits at the rank in the snapshot's spellbook, read from the spell IDs you cast in each pull (else from the snapshot in effect then). Hits at another rank are left out and counted in the note; if too few remain, the tooltip's damage at 0 spell power is used, or the model's value.
 - **`JUDGE_CD`** is combat time per Judgement of Fury (hits, crits and misses), so Swift Judgement's count too: 84 in Zul'Farrak, against 72 casts of Judgement.
 - **Hits** count on hostile mobs only, as the attempts do.
+- **Effects on the target.** The log gives each hit's damage and a base figure from before the target's own modifiers. Twilight Lieutenants in Krol'dok Stronghold cast Shield Wall on themselves, and a hit on one under it deals a quarter of its base. The export follows the auras on every NPC through the logs, from any caster, and leaves out of the damage values the hits on a mob under an aura listed in `constants.yaml` (`target_effects`): Shield Wall, Judgement of the Crusader from anyone, and Curse of the Elements (×1.08, provisional). It also leaves out any non-crit hit whose damage, with partial resists, blocks and absorbs added back, is further from the base than 3 or 5% of the base, whichever is more, and lists the auras those mobs had. The log removes a dying mob's auras just before the killing blow, which was dealt with them up, so the auras removed in the 50 ms before a `PARTY_KILL` stay on the mob until it dies. `checks.target_effects` holds the counts, and the export prints them. Over the whole 6 and 8 Dec logs every hit away from its base is under a listed aura. The recorded pulls checked (Zul'Farrak, and since the 9 Dec gear change) had no listed aura on the mobs you hit, so those exports are unchanged. The parser's `log_summary` still counts these hits: over the 6 Dec log the Shield Wall hits lower Holy Shield's mean hit from 96.11 to 94.75 and Seal of Fury's from 28.91 to 28.44. [`target_effects.py`](#effects-on-the-target-target_effectspy) measures each aura's effect.
 - **Patches.** `constants.yaml` lists balance patches (`patches`). A patch that changed values the export measures from the logs lists them (`keys`), and bounds the default selection the way a gear change does: for the latest snapshot the pulls start after it, so pulls from before a patch aren't mixed in. A `--since`/`--until` selection that spans one is reported. The diff marks a key `P` when the model's own number comes from logs older than a patch that changed it (`model_logs_until`, now the 6 Dec Krol'dok log). A patch without keys is on record only.
 - **The December class tuning** is on record. Its paladin changes were announced for two waves, 4 and 7 Dec, without saying which came when: Righteous Fury's threat bonus, Seal of Fury, Judgement of Fury and Holy Shield damage, Seal of Fury's absorb, and Improved Righteous Fury. The logs put all the measurable ones in the first wave. On 5 Dec (the parsed pulls in `inputs/`), 6 Dec and 8–9 Dec alike, hits on you land at 0.884 of the armor formula with Righteous Fury up, the new 12%. Holy Shield and Seal of Fury deal the same per hit at the same spell power. On 6 and 8–9 Dec, Light's Fury shields are 0.93–1.0 of each Seal of Fury hit, the new 100%. Nothing measured changed across 7 Dec, so the model's numbers, calibrated on 5 and 6 Dec, are post-tuning. Righteous Fury's threat isn't in a combat log; its tooltip read +80% on 6 Dec and on 8–9 Dec.
 - **Righteous Fury.** `RF_ALL` and `RF_HOLY` come from the tooltip. To measure mitigation, the exporter matches each whole NPC swing with the player's armor reading for that same hit. It uses the latest known buff observation at the hit, including casts and removals during combat. In Zul'Farrak the swings landed at 0.883 of armor-only damage with Righteous Fury active and 1.004 with it inactive. [Replay details](docs/parser-validation.md#zulfarrak-replay-on-9-december)
@@ -538,7 +539,7 @@ How the pulls and the log values are read:
 | `buff_independent_overrides` | Assumptions that change without group buffs: no Mana Spring, no Windfury, Fire Shield or weapon oil procs, `KINGS` from your own stat multipliers only |
 | `FIGHT`, `TALENTS`, `ASSUMPTIONS` | The model's dictionaries. `KINGS` is the product of every stat multiplier you had (Blessing of Kings, the camp's Fish Bowl); the conversion factors the snapshots can't measure come from `constants.yaml` |
 | `per_pull` | Start mana, source, and length. A rejected match carries `skip`. `spell_power_at_start` gives available addon and native readings with their ages. `weapon_enchant` gives the temporary main-hand enchant observed at each start and changes during the native pull. |
-| `checks` | Block value against the doc's formula, spell power against items and buffs, the snapshot's buffs against the pulls' (`char_vs_pulls`), Improved Righteous Fury from the swings you took and the pulls without Righteous Fury (`imp_rf`), the patches the pulls span or the model's numbers predate (`patches`), ability damage against the tooltips, the log's attack power offset, rating conversions |
+| `checks` | Block value against the doc's formula, spell power against items and buffs, the snapshot's buffs against the pulls' (`char_vs_pulls`), Improved Righteous Fury from the swings you took and the pulls without Righteous Fury (`imp_rf`), the patches the pulls span or the model's numbers predate (`patches`), the hits left out for effects on the target (`target_effects`), ability damage against the tooltips, the log's attack power offset, rating conversions |
 | `log_summary` | The parser's summary of the selected pulls |
 | `items` | What you wear, your bags and bank, set bonuses and slots, for the gear mode |
 | `not_filled` | The model values the export leaves alone, and why |
@@ -575,6 +576,25 @@ The report matches target threat changes to your damage, misses, heals and casts
 The Righteous Fury check fits threat per point of white-swing and plain Holy damage separately for intervals with the buff up and down. The fit excludes intervals with an unknown starting state, a buff transition, or known Blessing of Salvation. With the recorded +80% all-threat and +90% Holy tooltip, the additive interpretation predicts a Holy-to-physical ratio of 1.50. The multiplicative interpretation predicts 1.90. A dungeon recording with continuous threat samples and matching log events is still needed to test those predictions.
 
 Use `/fpl threat` to check Righteous Fury and combat logging before a run. During the pull it reports numeric samples and any reason the recorder stopped. The new `value_samples` field counts stored samples with a numeric threat value, including zero. `aggro_losses` counts observed transitions from tanking to not tanking the same target with readable values on both sides. Target switches and gaps start a new comparison. Older pulls retain their original sample data.
+
+## Effects on the target (`target_effects.py`)
+
+```powershell
+.venv\Scripts\python scripts\target_effects.py
+.venv\Scripts\python scripts\target_effects.py --since 2026-12-06T20:00 --until 2026-12-07T01:00 --by-name
+```
+
+The report measures how each aura on the mobs you hit changes your damage to them, from every log in the Logs folder and its archive by default. Each non-crit hit under an aura is set against the mean of the same ability's hits at the same base figure without it, and the log ratios are averaged. White swings are left out because their base comes before armor. Hits on a mob under another listed aura are left out of both sides. Listed auras print first with their `constants.yaml` multiplier. Unlisted auras with at least `--min-hits` (20) hits follow, ordered by z, the ratio's distance from 1 in standard errors. The standard error treats hits as independent, and hits in one fight aren't, so z ranks candidates rather than proving them. `--by-name` groups an aura's ranks together.
+
+On the 6 and 8 Dec logs:
+
+| Aura | Damage with / without | Hits | By ability |
+|---|---|---|---|
+| Shield Wall (1277424) | 0.256 ± 0.003 | 356 | 0.25 for each |
+| Judgement of the Crusader (20302) | 1.215 ± 0.008 | 481 | Seal of Fury 1.38, Consecration 1.25, Retribution Aura 0.99 |
+| Curse of the Elements (1311677) | 1.081 ± 0.007 | 57 on 10 mobs | Consecration 1.08, Retribution Aura 1.07 |
+
+Every unlisted aura lies between 0.987 and 1.007. Judgement of the Crusader adds a fixed amount of Holy damage, so its ratio depends on the hit's size, and Retribution Aura doesn't get it.
 
 ## The model's modes
 
