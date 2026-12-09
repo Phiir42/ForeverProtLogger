@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.3 (2026-12-09)
+
+- Automatic combat logging now covers outdoor, dungeon and raid combat by default. The previous SavedVariables contained five outdoor Tanaris pulls with logging off. `/fpl autolog instance` selects the earlier dungeon and raid behavior. An existing explicit off setting persists.
+- The [project vision](docs/project-vision.md) describes the goal of a local character simulator with encounter-specific item tooltip scores and rotation optimization.
+
 ## 0.3.2 (2026-12-09)
 
 - The addon records how long before combat it last read a cached buff list. Closing the bank before the delayed scan, or reading zero bank containers, preserves the last inventory.

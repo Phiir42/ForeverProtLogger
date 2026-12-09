@@ -2,12 +2,12 @@
 
 A WoW: Forever addon (`/fpl`) and Python companion scripts. Together they feed the Protection Paladin stat-weight model in `model/forever_prot_weights_model.py` from recorded game data instead of screenshots.
 
-For work with Codex or Claude Code, see the [shared instructions](AGENTS.md) and [project handoff](workflow/HANDOFF.md).
+The [project vision](docs/project-vision.md) describes the local character simulator, encounter-specific gear scores in item tooltips, and rotation optimization. For work with Codex or Claude Code, see the [shared instructions](AGENTS.md) and [project handoff](workflow/HANDOFF.md).
 
-**Status (0.3.2)**
+**Status (0.3.3)**
 - **Phase 0 (API probe):** done (0.1.x). What the probe found is summarised below; the raw output is in `docs/probe/`.
 - **Phase 1 (character snapshots)** and **Phase 3 (commands and export):** built in 0.2.0 and run through Zul'Farrak on 2026-12-09 (login and talent snapshots, 19 pulls, the probe; see below). The export popup and the bank scan haven't been tried in game yet.
-- **Phase 2 (per-pull combat numbers):** these come from the game's own combat log file, through `scripts/parse_combatlog.py`, because Forever blocks the combat-log event for addons. The addon adds what the log can't give: real combat start and end, the buffs on you at the start, and checks of what is readable in combat. It also switches combat logging on in dungeons and raids.
+- **Phase 2 (per-pull combat numbers).** The parser reads the native combat log because Forever blocks the combat-log event for addons. The addon adds combat start and end, buffs at pull start, and checks of what is readable in combat. Automatic combat logging covers all zones by default.
 - **Threat samples (0.3.0):** the addon now samples your threat on your target through each pull, so `scripts/threat_join.py` can set it beside what the log shows you did. It hasn't run in game yet. The one reading per pull so far (2 s in) didn't follow damage, and the model's Righteous Fury choice waits on this.
 - **Phase 4 (export and model).** For the level-47 Zul'Farrak run, `fpl_export.py --snapshot 2 --instance "Zul'Farrak"` matched 17 of 19 addon pulls. One had only 0.023 s of log coverage and one had no match. The level-48 snapshot #9 has no recorded pulls. The model accepts the export with `--inputs`. See “Model inputs” for the source and limits of each measurement.
 
@@ -27,7 +27,7 @@ inputs/              generated JSON (gitignored)
 
 1. Run `scripts\deploy.ps1`. It copies `ForeverProtLogger\` into `C:\Program Files (x86)\World of Warcraft\_forever_\Interface\AddOns\`. All paths are in `scripts/constants.yaml`.
 2. The `.toc` declares `## Interface: 16001`, the same number other Forever addons use (client 1.60.1). If the game lists it as out of date, tick **Load out of date AddOns**.
-3. `/reload` (or log in). Chat shows `FPL v0.3.2 loaded`, and about 8 seconds later `FPL snapshot #1 saved (login)`. After later updates, deploy again and `/reload`.
+3. `/reload` (or log in). Chat shows `FPL v0.3.3 loaded`. On a fresh installation the first login snapshot follows about eight seconds later.
 
 Everything the addon records stays in memory until you `/reload`, log out or disconnect. Only then does the game write `WTF/Account/<account>/SavedVariables/ForeverProtLogger.lua`. The chat line after each snapshot says so.
 
@@ -45,7 +45,7 @@ Everything the addon records stays in memory until you `/reload`, log out or dis
 | `/fpl export brief` | The same without tooltips, descriptions and the spellbook |
 | `/fpl export pulls` | Copy popup with the stored pulls as JSON (without the threat samples, which only the SavedVariables file has) |
 | `/fpl reset [snapshots\|pulls\|all]` | Delete recorded data after a Yes/No dialog: `snapshots` with the text archive, `pulls` with the buff descriptions, or `all` (the default), which also deletes the bank scan, probe output and error log. Settings stay, and snapshot and pull numbers keep counting up |
-| `/fpl autolog [on\|off]` | Automatic combat logging in dungeons and raids (default on). No argument shows the state |
+| `/fpl autolog [on\|instance\|off]` | `on` enables all-zone logging (default), `instance` limits it to dungeons and raids, and `off` disables automatic control. Omit the argument to see the current setting and native logging state. |
 | `/fpl threat [on\|off]` | Toggle sampling or check the current or last sampled pull. Out of combat, also shows Righteous Fury and combat logging now. |
 | `/fpl debug on\|off` | Debug mode: extra chat lines, and the diagnostic commands below |
 
@@ -99,7 +99,9 @@ Opening the bank records the gear and consumables in it, 1 s after the bank open
 
 ### Automatic combat logging
 
-On entering a dungeon or raid, the addon checks twice, 3 s apart, that the game isn't logging, then calls `LoggingCombat(true)` and reads the state back. Other logging addons get to go first: on the Forever client this was built for, EllesmereUI, Archon Logger and the Aegis journal switch logging on in dungeons too, and when they have, the addon leaves it to them. An answer from `LoggingCombat()` that isn't a clean on or off (it happened right after a reload) is never acted on; the addon looks again a few times, 5 s apart. On leaving, it switches logging off, but only if it switched it on itself; logging you started with `/combatlog` is left alone. If the game refuses, the addon says so once and stops trying for the session. If advanced combat logging is off while the game is logging (whoever started it), it reminds you once; `parse_combatlog.py` needs it (System > Network > Advanced Combat Logging). `/fpl autolog off` leaves any logging running and hands it to you.
+With automatic logging enabled, the addon checks the native logger after entering the world and on zone changes. Two clear off readings three seconds apart trigger a start attempt. The addon reads the result back and reports a refusal. An unclear reading before the start attempt schedules a delayed check. A change requested during combat waits for combat to end. Logging already started by another addon or by `/combatlog` stays under its existing control.
+
+The all-zone setting keeps recording across dungeon entrances and exits. If a pull starts with logging off, the addon records that gap and rechecks after combat. `/fpl autolog instance` selects dungeon and raid logging and stops a log that FPL owns when you leave. `/fpl autolog off` persists across reloads and leaves an active recording under your control. Advanced Combat Logging in **System → Network** supplies the detailed native records used by the parser.
 
 ## SavedVariables schema 2
 
@@ -115,7 +117,7 @@ On entering a dungeon or raid, the addon checks twice, 3 s apart, that the game 
 | `addon_version` | string | Addon version that last loaded this file |
 | `migrated_from` | int | Schema the file was upgraded from, if it was |
 | `debug` | bool | Debug mode |
-| `settings.autolog` | bool | Automatic combat logging (default true) |
+| `settings.autolog` | boolean or `"instance"` | `true` requests all-zone logging, `"instance"` limits it to dungeons and raids, and `false` leaves native logging under manual control. |
 | `settings.keep_pulls` | count | Pulls kept (default 300) |
 | `settings.keep_full_snapshots` | count | Snapshots kept whole (default 20, at least 1) |
 | `settings.keep_snapshots` | count | Snapshots kept in all (default 200); the oldest go first |

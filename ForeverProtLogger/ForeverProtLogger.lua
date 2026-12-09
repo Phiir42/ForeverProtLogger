@@ -1,9 +1,9 @@
 --[[
-    ForeverProtLogger v0.3.2
+    ForeverProtLogger v0.3.3
     ========================
     Records character snapshots (Phase 1) and pull windows for the Protection
     Paladin stat-weight model (model/forever_prot_weights_model.py), samples threat
-    through each pull, and switches combat logging on in dungeons and raids.  Per-pull combat numbers come from
+    through each pull, and switches combat logging on in all zones by default.  Per-pull combat numbers come from
     the native combat log (scripts/parse_combatlog.py): on this client
     COMBAT_LOG_EVENT_UNFILTERED is protected and current mana is a secret value.
 
@@ -21,8 +21,8 @@
       /fpl reset [snapshots|pulls|all]   delete recorded data, after a confirm dialog
       /fpl reset <what> confirm      the same without the dialog, only if the dialog can't be
                                      shown (FPL then says to type it; within 30 s)
-      /fpl autolog [on|off]          combat logging in dungeons and raids (default on);
-                                     no argument shows the state
+      /fpl autolog [on|instance|off]  combat logging in all zones (default), dungeons and raids only, or manual;
+                                     no argument shows the setting and logging state
       /fpl threat [on|off]           threat samples in pulls (default on); no argument shows
                                      the state and what the last pull stored
       /fpl debug [on|off]            debug mode: verbose chat and the diagnostic commands;
@@ -42,7 +42,7 @@
 
 local ADDON_NAME = ...
 ADDON_NAME = ADDON_NAME or "ForeverProtLogger"
-local VERSION        = "0.3.2"
+local VERSION        = "0.3.3"
 local SCHEMA_VERSION = 2
 
 local DB                                  -- = ForeverProtLoggerDB, set at PLAYER_LOGIN
@@ -959,7 +959,7 @@ function Ev.migrate(db)
     if type(db.next_id.snapshot) ~= "number" then db.next_id.snapshot = (lastS and tonumber(lastS.id) or 0) + 1 end
     if type(db.next_id.pull) ~= "number" then db.next_id.pull = (lastP and tonumber(lastP.id) or 0) + 1 end
     if db.debug == nil then db.debug = false end
-    if db.autolog_owned == nil then db.autolog_owned = false end
+    if db.autolog_owned == nil or db.settings.autolog == false then db.autolog_owned = false end
     if from < SCHEMA_VERSION then
         if from > 0 then db.migrated_from = from end
         db.schema_version = SCHEMA_VERSION
@@ -2044,6 +2044,10 @@ function Pulls.start()
     if p.in_instance then p.instance = Snap.instanceInfo() end
     local logging, loggingRaw = Autolog.read()                 -- read: confirmed on Forever 2026-12-08
     p.logging = logging                                        -- left out when the answer is unusable
+    if logging == false then
+        DB.autolog_owned = false
+        if DB.settings.autolog == true then Autolog.deferred = true end
+    end
     if p.logging then
         p.advanced = Autolog.cvar()
         Autolog.checkAdvanced()
@@ -2426,7 +2430,7 @@ function Threat.describe()
 end
 
 -- =========================================================================
--- Automatic combat logging in dungeons and raids
+-- Automatic combat logging
 -- =========================================================================
 -- LoggingCombat() read and LoggingCombat(<same state>) were not blocked
 -- (confirmed on Forever 2026-12-08).  Changing the state is assumed to work:
@@ -2469,12 +2473,22 @@ function Autolog.word()
     return st and "on" or "off"
 end
 
-function Autolog.wanted()
-    if not (DB and DB.settings.autolog) then return false end
+-- Boolean settings from earlier versions still work. True now covers all zones.
+function Autolog.mode()
+    local setting = DB and DB.settings.autolog
+    if setting == true then return "all zones" end
+    if setting == "instance" then return "dungeons and raids" end
+    return "off"
+end
+
+function Autolog.wanted(mode)
+    if mode == "all zones" then return true end
+    if mode == "off" then return false end
     local ok, _, r = U.pcallRaw("IsInInstance")
-    if not ok or not U.truthy(r[1]) then return false end     -- secret counts as false
-    local kind = U.clean(r[2])                                -- "<secret>" if secret
-    return kind == "party" or kind == "raid"
+    if not ok or U.isSecret(r[1]) or r[1] == nil then return nil end
+    if not U.truthy(r[1]) then return false end
+    if U.isSecret(r[2]) or type(r[2]) ~= "string" then return nil end
+    return r[2] == "party" or r[2] == "raid"
 end
 
 function Autolog.set(state)
@@ -2509,14 +2523,17 @@ function Autolog.check(confirm)
         local okZ, errZ = pcall(Pulls.zoneCheck)
         if not okZ then U.error("zone check", errZ) end
     end
-    local want, logging = Autolog.wanted(), Autolog.state()
+    local mode = Autolog.mode()
+    local want, logging = Autolog.wanted(mode), Autolog.state()
     if logging == nil then                       -- unusable answer: do nothing now, look again
         Autolog.unread = Autolog.unread + 1
         if Autolog.unread <= Autolog.RETRIES then U.after(Autolog.RETRY_S, Autolog.check, "autolog") end
         return
     end
     Autolog.unread = 0
+    if not logging then DB.autolog_owned = false end
     if logging then Autolog.checkAdvanced() end                     -- logging the user started, too
+    if mode == "off" or want == nil then return end
     if want and not logging then
         if Autolog.failed then return end
         if not confirm then
@@ -2527,7 +2544,8 @@ function Autolog.check(confirm)
         local now = Autolog.state()
         if ok and now == true then
             DB.autolog_owned = true
-            U.say("combat logging on (" .. tostring(Pulls.instanceName or "instance") .. ").")
+            local where = mode == "all zones" and mode or (Pulls.instanceName or mode)
+            U.say("combat logging on (" .. where .. ").")
             Autolog.checkAdvanced()
         elseif ok and now == nil then
             -- sent, but the answer is unusable: neither claim the log nor give up
@@ -3065,8 +3083,7 @@ function Cmd.help()
     print("  /fpl keep <n>               keep the last n pulls (now " .. tostring(DB.settings.keep_pulls) .. ")")
     print("  /fpl export [brief|pulls]   copy popup with the latest snapshot (or pulls) as JSON")
     print("  /fpl reset [snapshots|pulls|all]   delete recorded data (asks first)")
-    print("  /fpl autolog [on|off]       combat logging in dungeons and raids (now "
-        .. (DB.settings.autolog and "on" or "off") .. ")")
+    print("  /fpl autolog [on|instance|off]  all zones, dungeons and raids, or manual (now " .. Autolog.mode() .. ")")
     print("  /fpl threat [on|off]        threat samples in pulls (now " .. (DB.settings.threat and "on" or "off") .. ")")
     print("  /fpl debug on|off           debug mode (now " .. (DB.debug and "on" or "off") .. ")")
     print("  debug mode only: /fpl probe, /fpl probe show, /fpl probe cleu [stop], /fpl errors")
@@ -3083,7 +3100,7 @@ function Cmd.status()
             s.complete == false and ", incomplete" or "") or ""))
     print(string.format("  pulls: %d stored (keeping %s), %d this session%s", #DB.pulls,
         tostring(DB.settings.keep_pulls), Pulls.session, Pulls.cur and ", in a pull now" or ""))
-    print(string.format("  autolog: %s; combat logging is %s%s", DB.settings.autolog and "on" or "off",
+    print(string.format("  autolog: %s. The game reports combat logging is %s%s", Autolog.mode(),
         Autolog.word(), DB.autolog_owned and " (switched on by FPL)" or ""))
     print("  bank: " .. (DB.bank and ("scanned " .. tostring(DB.bank.date)) or "not scanned yet (open the bank)"))
     print("  " .. Threat.describe())
@@ -3191,8 +3208,6 @@ function Cmd.reset(what, confirm)
     end
 end
 
--- Turning autolog off hands any logging FPL started over to the user: it is
--- left running, and FPL no longer switches it off on leaving the instance.
 function Cmd.threat(arg)
     if arg == "on" then
         DB.settings.threat = true
@@ -3211,18 +3226,29 @@ function Cmd.threat(arg)
     end
 end
 
+-- Off hands any logging FPL started over to the user, who can stop it with /combatlog.
 function Cmd.autolog(arg)
-    if arg == "on" then DB.settings.autolog = true elseif arg == "off" then DB.settings.autolog = false end
-    local handed = arg == "off" and DB.autolog_owned and Autolog.isLogging()
-    if arg == "off" then DB.autolog_owned = false end
-    if DB.settings.autolog then
-        U.say(string.format("autolog on: combat logging switches on in dungeons and raids. Logging is %s now%s.",
-            Autolog.word(), DB.autolog_owned and " (switched on by FPL)" or ""))
-    else
-        U.say(string.format("autolog off: FPL leaves combat logging alone (use /combatlog). Logging is %s now%s.",
-            Autolog.word(), handed and " and stays on until you stop it" or ""))
+    local handed = false
+    if arg == "on" or arg == "all" then
+        DB.settings.autolog = true
+    elseif arg == "instance" then
+        DB.settings.autolog = "instance"
+    elseif arg == "off" then
+        handed = DB.autolog_owned and Autolog.isLogging()
+        DB.settings.autolog, DB.autolog_owned = false, false
+    elseif arg ~= nil then
+        U.say("/fpl autolog on|instance|off")
+        return
     end
-    if arg == "on" then Autolog.check() end
+    local mode = Autolog.mode()
+    if mode == "off" then
+        U.say(string.format("autolog off. Use /combatlog to control logging. Logging is %s now%s.",
+            Autolog.word(), handed and " and stays on until you stop it" or ""))
+    else
+        if arg then Autolog.check() end
+        U.say(string.format("autolog: %s. Logging is %s now%s.", mode,
+            Autolog.word(), DB.autolog_owned and " (switched on by FPL)" or ""))
+    end
 end
 
 function Cmd.errors()

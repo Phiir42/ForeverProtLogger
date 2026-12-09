@@ -2,7 +2,8 @@
 
 Codex and Claude Code share these instructions. [CLAUDE.md](CLAUDE.md) imports
 this file. Use direct, literal prose in documentation, commit messages, and
-handoffs.
+handoffs. Use the [project vision](docs/project-vision.md) to guide changes to
+capture, encounter simulation, gear scoring and rotation analysis.
 
 ## Starting or resuming work
 

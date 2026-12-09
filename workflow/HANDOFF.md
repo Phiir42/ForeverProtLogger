@@ -8,13 +8,15 @@ See the [shared instructions](../AGENTS.md) for review and test conventions.
 
 ## Open work
 
-The 0.3.2 release on local `master` uses archived combat and SavedVariables to
-calibrate Holy crit, Righteous Fury mitigation and the Krol'dok four-piece bonus. The
+The 0.3.3 release on local `master` enables all-zone logging by default. Its model
+uses archived combat and SavedVariables to calibrate Holy crit, Righteous Fury
+mitigation and the Krol'dok four-piece bonus. The
 [changelog](../CHANGELOG.md) lists the changes and the
 [archive checks](../docs/parser-validation.md) give the combat log evidence.
 
 - **Next dungeon recording.** The saved data checked on 9 December has
-  24 pulls from addon 0.2.0. Check `/fpl threat` before a run with 0.3.2,
+  24 pulls from addon 0.2.0, including five outdoor Tanaris pulls with logging off.
+  Check `/fpl autolog` and `/fpl threat` before a run with 0.3.3,
   then save the run with `/reload`. With the matching native log, run
   `scripts/threat_join.py --summary-only` to compare the two Righteous Fury
   predictions. Verify the observed target aggro losses and whether the client
@@ -29,3 +31,11 @@ calibrate Holy crit, Righteous Fury mitigation and the Krol'dok four-piece bonus
 - **Krol'dok five-piece.** The latest level-48 sheet has five pieces. The Zul'Farrak
   pulls were at level 47 with four pieces. A level-48 run can measure the uptime
   of the stacking Stamina proc and the amount of additional health it supplies.
+
+## Local simulator development
+
+Use the [project vision](../docs/project-vision.md) when extending the current model.
+
+- The nine saved character snapshots include the class talent tree. Identify the source of the separate Legacy point allocation and verify it against the character's UI. All 84 saved player aura rows are helpful. Player debuff capture and a timeline of other players' effects on enemies still need coverage.
+- The parser supplies boss and pull records. The model already varies target count and uses per-pull mana and duration. Extend encounter descriptions with verified enemy classification, mechanics and timed interactions so that an elite pack and a boss can be compared explicitly.
+- Python currently scores equipment swaps. Return the local simulator's results to the addon with the build, slot and encounter attached, then display the comparison on item tooltips. The current rotation model budgets mana across a fixed set of abilities. Compare legal actions over time to test alternatives against that baseline.

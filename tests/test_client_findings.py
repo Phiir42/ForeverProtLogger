@@ -131,7 +131,8 @@ class LoggingAnswers(unittest.TestCase):
     being written. An answer that isn't a clean true or false is never acted on."""
 
     def start(self):
-        return game(prelude=UNUSABLE_LOGGING_READS).login(advance=12)
+        return game(prelude=UNUSABLE_LOGGING_READS,
+                    sv_text='ForeverProtLoggerDB = { settings = { autolog = "instance" } }').login(advance=12)
 
     def test_an_unusable_answer_while_logging_is_on_is_never_acted_on(self):
         for answer in ("nil", "secret"):

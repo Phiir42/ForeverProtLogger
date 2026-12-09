@@ -34,7 +34,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from harness import DEFAULT_STEP, FIXTURES_DIR, Game, parse_sv_with_slpp, slpp_view  # noqa: E402
 
 SV_V1 = os.path.join(FIXTURES_DIR, "sv_v1_real.lua")
-VERSION = "0.3.2"
+VERSION = "0.3.3"
 # Design: "SavedVariables schema 2" > settings (all eight, with these defaults).
 DEFAULT_SETTINGS = {"autolog": True, "keep_pulls": 300, "keep_full_snapshots": 20, "keep_snapshots": 200,
                     "keep_texts": 3000, "threat": True, "threat_max_samples": 600, "keep_threat_pulls": 100}
@@ -388,7 +388,7 @@ class S01LoadTest(AddonTest):
 
     # Design: "Commands" > chat reminders (one line after a snapshot is stored).
     def test_01e_login_snapshot_prints_one_reminder_line(self):
-        g = self.start(advance=2.0)
+        g = self.start(advance=2.0, sv_text='ForeverProtLoggerDB = { settings = { autolog = false } }')
         lines = self.new_lines(g, lambda: g.advance(8.0))
         self.assertEqual(len(self.snapshots(g)), 1)
         self.assertEqual(len(lines), 1, lines)
@@ -1064,6 +1064,69 @@ class S10ForbiddenTest(AddonTest):
 # --------------------------------------------------------------------------------------
 
 class S11AutologTest(AddonTest):
+    def start_instance_mode(self):
+        return self.start(sv_text='ForeverProtLoggerDB = { settings = { autolog = "instance" } }')
+
+    def test_defaults_on_outdoors_and_stays_on_across_instance_transitions(self):
+        g = self.start()
+        self.assertTrue(g.isLogging())
+        self.assertTrue(g.db().get("autolog_owned"))
+        self.assertIn("all zones", " ".join(g.slash("/fpl autolog")))
+        self.enter(g)
+        self.leave(g)
+        self.assertEqual(len(self.set_calls(g, True)), 1)
+        self.assertEqual(self.set_calls(g, False), [])
+        self.assertTrue(g.isLogging())
+        self.pull(g)
+        self.assertIs(self.last_pull(g)["logging"], True)
+        self.assertClean(g)
+
+    def test_previous_boolean_settings_are_honored(self):
+        g = self.start(sv_text='ForeverProtLoggerDB = { settings = { autolog = true } }')
+        self.assertTrue(g.isLogging())
+        user = Game(sv_text='ForeverProtLoggerDB = { settings = { autolog = false }, autolog_owned = true }')
+        user.setLogging(True)
+        user.login()
+        self.enter(user)
+        self.leave(user)
+        self.assertTrue(user.isLogging())
+        self.assertFalse(user.db().get("autolog_owned"))
+        self.assertEqual(self.set_calls(user, False), [])
+        user.setLogging(False)
+        self.enter(user)
+        self.assertFalse(user.isLogging())
+        self.assertEqual(self.set_calls(user, True), [])
+        self.assertClean(g)
+        self.assertClean(user)
+
+    def test_outdoor_pull_detects_logging_stopped_between_zone_checks(self):
+        g = self.start()
+        g.setLogging(False)
+        g.enter_combat()
+        g.advance(3)
+        self.assertFalse(g.isLogging())
+        self.assertFalse(g.db().get("autolog_owned"))
+        g.leave_combat()
+        g.advance(5)
+        self.assertIs(self.last_pull(g)["logging"], False)
+        self.assertTrue(g.isLogging())
+        self.assertTrue(g.db().get("autolog_owned"))
+        self.assertClean(g)
+
+    def test_selecting_instance_mode_stops_only_logging_owned_by_fpl(self):
+        g = self.start()
+        self.assertIn("dungeons and raids", " ".join(g.slash("/fpl autolog instance")))
+        self.assertFalse(g.isLogging())
+        self.assertEqual(len(self.set_calls(g, False)), 1)
+        self.assertEqual(g.db()["settings"]["autolog"], "instance")
+        g.setLogging(True)
+        self.enter(g)
+        self.leave(g)
+        self.assertTrue(g.isLogging())
+        self.assertEqual(len(self.set_calls(g, False)), 1)
+        self.assertFalse(g.db().get("autolog_owned"))
+        self.assertClean(g)
+
     def enter(self, g, instance=None):
         g.setInstance(instance)
         g.advance(6.0)      # the check runs 2 s after PLAYER_ENTERING_WORLD / ZONE_CHANGED_NEW_AREA,
@@ -1076,7 +1139,7 @@ class S11AutologTest(AddonTest):
     # Design: "Test scenarios" 11; "Auto-logging" (want, not logging: LoggingCombat(true),
     # read back, autolog_owned = true, one line).
     def test_11a_entering_a_party_instance_turns_logging_on_and_owns_it(self):
-        g = self.start()
+        g = self.start_instance_mode()
         lines = self.new_lines(g, lambda: self.enter(g))
         self.assertTrue(g.isLogging())
         self.assertIs(g.db().get("autolog_owned"), True)
@@ -1085,7 +1148,7 @@ class S11AutologTest(AddonTest):
 
     # Design: "Auto-logging" (not want, owned, logging: LoggingCombat(false), clear owned).
     def test_11b_leaving_the_instance_turns_owned_logging_off(self):
-        g = self.start()
+        g = self.start_instance_mode()
         self.enter(g)
         self.leave(g)
         self.assertFalse(g.isLogging())
@@ -1094,7 +1157,7 @@ class S11AutologTest(AddonTest):
 
     # Design: "Auto-logging" ("Logging that something else switched on is never switched off").
     def test_11c_logging_already_on_is_left_on(self):
-        g = self.start()
+        g = self.start_instance_mode()
         g.setLogging(True)
         self.enter(g)
         self.assertTrue(g.isLogging())
@@ -1107,7 +1170,7 @@ class S11AutologTest(AddonTest):
     # Design: "Auto-logging" (ADDON_ACTION_FORBIDDEN during the call: report once, stop trying
     # for the session). The mock forbids LoggingCombat(true) when Mock.loggingAllowed is false.
     def test_11d_forbidden_logging_call_is_reported_once_and_not_retried(self):
-        g = self.start()
+        g = self.start_instance_mode()
         g.mock.loggingAllowed = False
         first = self.new_lines(g, lambda: self.enter(g))
         self.assertFalse(g.isLogging())
@@ -1123,7 +1186,7 @@ class S11AutologTest(AddonTest):
 
     # Design: "Auto-logging" ("In combat: wait for PLAYER_REGEN_ENABLED").
     def test_11e_in_combat_waits_for_regen_enabled(self):
-        g = self.start()
+        g = self.start_instance_mode()
         g.enter_combat()
         self.enter(g)
         self.assertEqual(self.set_calls(g, True), [])
@@ -1138,7 +1201,7 @@ class S11AutologTest(AddonTest):
     # is the one extra line compared with a client where the CVar is "1".
     def test_11f_advanced_logging_off_is_warned_once(self):
         def run(cvar):
-            g = self.start()
+            g = self.start_instance_mode()
             g.mock.cvars.advancedCombatLogging = cvar
             first = self.new_lines(g, lambda: self.enter(g))
             self.leave(g)
@@ -1154,7 +1217,7 @@ class S11AutologTest(AddonTest):
 
     # Design: "Auto-logging" (/fpl autolog off hands logging FPL started over to the user).
     def test_11g_autolog_off_hands_logging_over(self):
-        g = self.start()
+        g = self.start_instance_mode()
         self.enter(g)
         g.slash("/fpl autolog off")
         db = g.db()
@@ -1167,7 +1230,7 @@ class S11AutologTest(AddonTest):
 
     # Design: "Auto-logging" (want = setting on and instance type "party" or "raid").
     def test_11h_raid_yes_battleground_no_setting_off_no(self):
-        g = self.start()
+        g = self.start_instance_mode()
         self.enter(g, {"name": "Molten Core", "type": "raid", "maxPlayers": 40, "difficultyID": 9,
                        "difficultyName": "40 Player", "instanceID": 409, "mapID": 409})
         self.assertTrue(g.isLogging())
@@ -1188,7 +1251,7 @@ class S11AutologTest(AddonTest):
     # "Logging that something else switched on is never switched off"). autolog_owned is in
     # the SavedVariables, so it holds across a /reload (the client keeps logging on).
     def test_11i_ownership_is_saved_across_a_reload(self):
-        g = self.start()
+        g = self.start_instance_mode()
         self.enter(g)
         self.assertIs(g.db().get("autolog_owned"), True)
         g.logout()
@@ -1199,7 +1262,7 @@ class S11AutologTest(AddonTest):
         self.assertFalse(owned.db().get("autolog_owned"))
         self.assertEqual(len(self.set_calls(owned, False)), 1)
 
-        mine = self.start()
+        mine = self.start_instance_mode()
         mine.setLogging(True)                   # the user switched it on
         self.enter(mine)
         self.assertFalse(mine.db().get("autolog_owned"))
@@ -1239,7 +1302,7 @@ class S12PullsTest(AddonTest):
         self.assertEqual(p.get("level"), LEVEL)
         self.assertIs(p.get("died"), False)
         self.assertIs(p.get("in_instance"), False)
-        self.assertIs(p.get("logging"), False)
+        self.assertIs(p.get("logging"), True)
         target = p.get("target") or {}
         self.assertEqual((target.get("name"), target.get("level")), (TARGET["name"], TARGET["level"]))
         self.assertIsInstance(p.get("diag"), dict)

@@ -1,4 +1,4 @@
-# ForeverProtLogger 0.3.2 design
+# ForeverProtLogger 0.3.3 design
 
 This is the spec the addon is written to and the test harness is written against.
 The README's SavedVariables section is generated from it once the addon is built.
@@ -49,7 +49,7 @@ diagnostics about what can be read in combat.
 | `/fpl export brief` | Same without tooltips and the spellbook. |
 | `/fpl export pulls` | Popup with the stored pulls as JSON. Threat samples are left out (their counts stay); they are only in the SavedVariables file. |
 | `/fpl reset [snapshots\|pulls\|all]` | Confirm dialog, then delete. `snapshots` takes the text archive with it, `pulls` the buff descriptions. Default `all` = snapshots, text archive, pulls, buff descriptions, bank scan, probe output and errors. Settings are kept, and snapshot and pull IDs keep counting. |
-| `/fpl autolog on\|off` | Automatic combat logging in dungeons and raids (default on). No argument: show state. |
+| `/fpl autolog on\|instance\|off` | Select all zones, dungeons and raids only, or manual control. The default is all zones. Omit the argument to show the state. |
 | `/fpl threat on\|off` | Toggle threat samples. With no argument, show current or last sampled pull and Righteous Fury at its start. Out of combat, also check current Righteous Fury and logging. |
 | `/fpl debug on\|off` | Debug mode. |
 | `/fpl probe` (debug) | API probe, saved to `DB.probe`, shown in the popup. |
@@ -226,7 +226,7 @@ trimmed, and keep everything else.
 ## Auto-logging
 
 On `PLAYER_ENTERING_WORLD` and `ZONE_CHANGED_NEW_AREA` (after 2 s), and on `/fpl autolog`:
-- want = `settings.autolog` and `IsInInstance()` returns true with type `"party"` or `"raid"`.
+- A saved `true` requests logging in every zone. A saved `false` leaves logging under manual control. The value `"instance"` requests logging when `IsInInstance()` reports a party instance or raid.
 - logging = `LoggingCombat()`, used only when it is a clean on or off (`true`/`1` or
   `false`/`0`). Any other answer (nil, a hidden value, an error) is never acted on: look
   again in 5 s, at most 3 times in a row. On Forever, right after a reload, the read didn't
@@ -237,8 +237,9 @@ On `PLAYER_ENTERING_WORLD` and `ZONE_CHANGED_NEW_AREA` (after 2 s), and on `/fpl
   user's client) get to go first. Read back on: set `DB.autolog_owned = true` and print one
   line. Read back off: print one line saying it failed, and make no further attempts this
   session. Read back unusable: neither claim the log nor give up.
-- not want, `DB.autolog_owned`, logging: call `LoggingCombat(false)`, read back, clear
-  `autolog_owned`. Logging that something else switched on is never switched off.
+- When instance-only mode no longer requests logging and FPL owns the active log, call
+  `LoggingCombat(false)`, read back and clear `autolog_owned`. In all-zone mode, a
+  confirmed off reading at pull start schedules a check after combat.
 - In combat: wait for `PLAYER_REGEN_ENABLED` (checked first, before anything is read).
 - Whenever logging is on, whoever started it, and `GetCVar("advancedCombatLogging") ~= "1"`,
   warn once per session: the parser needs advanced logging. Also checked at each pull start.
@@ -486,9 +487,9 @@ recorded in the snapshot's `missing` or `api` fields, never an error.
    `|cnIQ3:`, `|cFFFFFFFF…|r` and `|A:coin-gold…|a`.
 9. No secret value anywhere in the DB, in or out of combat.
 10. `COMBAT_LOG_EVENT_UNFILTERED` is never registered and nothing is forbidden in normal use.
-11. Auto-logging: on entering a party instance logging goes on and is owned; on leaving it
-    goes off; logging that was already on is left on; a forbidden `LoggingCombat(true)`
-    is reported once and not retried.
+11. All-zone logging starts outdoors and continues across an instance transition.
+    Instance-only mode starts in party instances and raids and stops an owned log on exit.
+    Manual logging and a saved opt-out survive reloads. A refused start is reported once.
 12. Pulls: one record per combat window with buffs and duration; `/fpl keep` trims;
     `/fpl pulls 3` prints three lines.
 13. `/fpl reset pulls` deletes nothing until the dialog is accepted, then only pulls and the
