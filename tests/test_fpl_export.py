@@ -1192,6 +1192,15 @@ class CharVsPulls(unittest.TestCase):
         self.assertIn("spell 25780 (1 of 2)", r["text"])   # a buff the export can't name is listed
         self.assertIn("--snapshot 2 exports the sheet used in most pulls", r["text"])
 
+    def test_your_own_by_name_auras_on_the_snapshot_stay_quiet_without_buff_info(self):
+        # Righteous Fury and Seal of Fury aren't in the buff table; buff_info is empty after /fpl reset pulls
+        auras = [dict(spell_id=25780, name="Righteous Fury", kind="self", effects={}),
+                 dict(spell_id=20421, name="Seal of Fury", kind="self", effects={})]
+        pairs = [(dict(id=i, buffs=[2791], start=200 + i), {}) for i in (1, 2)]
+        r = fe.char_vs_pulls(dict(id=2), auras, pairs, CONSTS, {}, self.SNAPS)
+        self.assertEqual(r["snapshot_only"], [])
+        self.assertNotIn("Righteous Fury", r["text"])
+
     def test_own_class_buffs_and_existing_majority_snapshot(self):
         auras = [dict(spell_id=20217, name="Blessing of Kings", kind="self", effects={"stat_mult": 1.1})]
         pairs = [(dict(id=i, buffs=[2791], start=start), {}) for i, start in enumerate([200, 210, 100], 1)]

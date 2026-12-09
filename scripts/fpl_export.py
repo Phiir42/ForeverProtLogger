@@ -2373,13 +2373,14 @@ def char_vs_pulls(snap, auras, pairs, consts, buff_info, snaps):
         info = buff_info.get(sid) or buff_info.get(str(sid)) or {}
         return info.get("name") or (table.get(sid) or {}).get("name") or f"spell {sid}"
 
-    def matters(sid):
-        kind = (table.get(sid) or {}).get("kind") or by_name.get(name_of(sid))
+    def matters(sid, name=None):
+        # a snapshot aura brings its own name; a pull's spell ID only has buff_info's
+        kind = (table.get(sid) or {}).get("kind") or by_name.get(name or name_of(sid))
         return kind is None or kind in removable
 
     snap_ids = {b["spell_id"] for b in auras if b.get("spell_id") is not None}
     only_snap = [dict(name=b["name"], pulls=cnt.get(b["spell_id"], 0)) for b in auras
-                 if b.get("spell_id") is not None and (b["kind"] in removable or matters(b["spell_id"]))
+                 if b.get("spell_id") is not None and (b["kind"] in removable or matters(b["spell_id"], b.get("name")))
                  and cnt.get(b["spell_id"], 0) < n / 2]
     weapon = [b["name"] for b in auras if b.get("spell_id") is None]
     only_pulls = [dict(name=name_of(sid), pulls=k) for sid, k in cnt.most_common()
