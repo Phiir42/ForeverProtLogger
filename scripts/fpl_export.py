@@ -332,6 +332,8 @@ def list_snapshots(db, out):
         status = "incomplete"
         if snap.get("complete"):
             status = "complete" if snap.get("spellbook") else "spellbook unavailable"
+            if snap.get("stats") and not helpful_auras(snap):
+                status += ", no auras listed"
         print(f"  #{sid}  {snap.get('date') or '?'}  level {level_of(snap) or '?'}  {zone or '?'}  "
               f"{snap.get('reason') or '?'} ({status}): {total[sid]} pull(s), {logging[sid]} with logging on", file=out)
     print("Use --snapshot ID to export an earlier level and gear window. Matching requires a combat log.", file=out)
@@ -1688,11 +1690,43 @@ def char_recorded(snap, auras):
     return c
 
 
+REMOVED_KINDS = frozenset(("group", "camp", "world", "consumable"))      # buffs the buff-independent CHAR takes off
+
+
+def helpful_auras(snap):
+    return [a for a in as_list(snap.get("auras")) if isinstance(a, dict) and (a.get("filter") or "HELPFUL") == "HELPFUL"]
+
+
+def unread_aura_evidence(snap, snaps, consts, buff_info, weapon):
+    """Why a snapshot that lists no helpful aura probably had buffs it didn't read, or []. The addon keeps only the
+    auras it could read and records no failure, so an empty list can mean either. Evidence: an attack speed faster than
+    the main-hand weapon's, or another complete snapshot at the same level that recorded the same stats while listing
+    buffs that change them."""
+    if helpful_auras(snap):
+        return []
+    why = []
+    mine = {k: v["value"] for k, v in char_recorded(snap, []).items()}
+    speed, w_speed = mine.get("SPEED"), (weapon or {}).get("speed")
+    if speed and w_speed and w_speed - speed > consts["export"]["speed_check_s"]:
+        why.append(f"its attack speed {speed:g} s is faster than the main-hand weapon's {w_speed:g} s")
+    for other in sorted(snaps, key=lambda o: abs((o.get("time") or 0) - (snap.get("time") or 0))):
+        if other is snap or not other.get("complete") or not other.get("stats") or level_of(other) != level_of(snap):
+            continue
+        try:
+            listed = classify_auras(other, consts, buff_info)
+        except UnknownBuffs:
+            continue
+        changing = sorted({b["name"] for b in listed if b["kind"] in REMOVED_KINDS and b["effects"]})
+        if changing and {k: v["value"] for k, v in char_recorded(other, []).items()} == mine:
+            why.append(f"its recorded stats are the same as snapshot #{other['id']}'s, which listed {', '.join(changing)}")
+            break
+    return why
+
+
 def buff_independent(rec, auras, consts, conv, items, weapon):
     """CHAR with group, camp, world and consumable buffs taken off (your own buffs kept)."""
-    remove_kinds = {"group", "camp", "world", "consumable"}
-    removed = [b for b in auras if b["kind"] in remove_kinds]
-    kept = [b for b in auras if b["kind"] not in remove_kinds]
+    removed = [b for b in auras if b["kind"] in REMOVED_KINDS]
+    kept = [b for b in auras if b["kind"] not in REMOVED_KINDS]
     if any("stat_mult" in b["effects"] and b["name"] == "Blessing of Kings" for b in removed):
         raise Stop("Blessing of Kings from another paladin is active; the buff-independent character keeps only your "
                    "own Kings. Take a snapshot with your own Kings (or none) and rerun.")
@@ -1774,11 +1808,13 @@ def buff_independent(rec, auras, consts, conv, items, weapon):
     for b in removed:
         haste *= 1 + b["effects"].get("haste_pct", 0) / 100
     speed_note = None
-    if haste != 1.0 and val.get("SPEED"):
+    if val.get("SPEED"):
         s_bi = val["SPEED"] * haste
-        setv("SPEED", s_bi, f"x {haste:.3f} without the haste buffs")
+        if haste != 1.0:
+            setv("SPEED", s_bi, f"x {haste:.3f} without the haste buffs")
         if weapon and weapon.get("speed") and abs(s_bi - weapon["speed"]) > consts["export"]["speed_check_s"]:
-            speed_note = f"{s_bi:.3f} differs from the weapon's own speed {weapon['speed']}"
+            speed_note = (f"the attack speed without the removed buffs, {s_bi:.3f} s, differs from the weapon's own "
+                          f"{weapon['speed']} s")
     # spell power no listed buff explains (a party or instance effect with no visible aura)
     sp_items = sum(i["stats"].get("Spell power", 0) for i in items["equipped"]) + sum(
         s["stats"].get("Spell power", 0) for s in items["sets"])
@@ -2695,6 +2731,11 @@ def build(args, consts, out=None):
     items["bv_check"] = block_value_check(items, unit_stat(st, 0), consts, 1 + int(ss_m.group(1)) / 100 if ss_m else 1.0)
     conv = measure_conversions(snaps, snap, consts, buff_info)
     weapon = main_hand(snap, consts, rp)
+    unread = unread_aura_evidence(snap, snaps, consts, buff_info, weapon)
+    if unread:
+        raise Stop(f"snapshot #{snap['id']} lists no auras, but {' and '.join(unread)}. Its auras were probably not read "
+                   "(the addon keeps only the auras it could read), so its stats can't be cleared of buffs. Export "
+                   "another snapshot with --snapshot (see --list-snapshots).")
     rec = char_recorded(snap, auras)
     bi, removed, kept, sp_check, bi_info = buff_independent(rec, auras, consts, conv, items, weapon)
     tips = tooltip_series(snaps, snap, consts)
@@ -2719,6 +2760,8 @@ def build(args, consts, out=None):
     print(f"snapshot #{snap['id']} {snap.get('date')} ({snap.get('reason')}), level {level_of(snap)}, "
           f"{(snap.get('header') or {}).get('zone')}", file=out)
     print(f"pulls: {rule}: {len(pairs)} recorded, {len(matched)} found in the combat logs", file=out)
+    if bi_info["speed_check"]:
+        print(f"  note: {bi_info['speed_check']}", file=out)
     for pid, why in no_log:
         print(f"  pull #{pid}: {why}", file=out)
     spanned, predates = patches_spanned(sel, consts), model_predates(sel, consts)

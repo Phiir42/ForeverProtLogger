@@ -1,5 +1,9 @@
 # Changelog
 
+## Exporter checks (2026-12-09)
+
+- The exporter stops on a snapshot that lists no aura while its stats show buffs: an attack speed faster than the main-hand weapon's, or the same stats as another snapshot at that level that listed stat-changing buffs. Snapshot #12 of 9 December was exported as buff-free with Warchief's Blessing and Arcane Intellect in its health, Intellect, mana, mana regeneration and attack speed. `--list-snapshots` marks such snapshots. The attack-speed comparison with the weapon now runs on every export, not only after a haste buff is removed.
+
 ## Threat samples beside the log (2026-12-09)
 
 - `threat_join.py` matches each target marker to the log by NPC ID. Forever's `UnitGUID` for a mob differs from the log's GUID except in the unit type, map and NPC ID, so before this no marker of the 13 Durotar pulls matched and nothing was attributed to a target.

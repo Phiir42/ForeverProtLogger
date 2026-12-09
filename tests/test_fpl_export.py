@@ -728,14 +728,39 @@ class Selection(unittest.TestCase):
             path = os.path.join(directory, "SavedVariables.lua")
             with open(path, "w", encoding="utf-8") as fh:
                 fh.write('ForeverProtLoggerDB = {snapshots = {{id=1, time=100, date="early", complete=true, '
-                         'header={zone="Dungeon", level=47}, stats={s=1}, spellbook={spells={1}}, reason="gear"}, '
+                         'header={zone="Dungeon", level=47}, stats={s=1}, spellbook={spells={1}}, reason="gear", '
+                         'auras={{name="Retribution Aura", spell_id=10300}}}, '
                          '{id=2, time=300, date="later", complete=true, stats={s=2}}}, '
                          'pulls={{id=1, start=150, logging=true}, {id=2, start=250, logging=false}}}')
             output = io.StringIO()
             with contextlib.redirect_stdout(output):
                 self.assertEqual(fe.main(["--list-snapshots", "--sv", path, "--logs", "unavailable.txt"]), 0)
         self.assertIn("#1  early  level 47  Dungeon  gear (complete): 2 pull(s), 1 with logging on", output.getvalue())
-        self.assertIn("#2  later  level ?  ?  ? (spellbook unavailable): 0 pull(s)", output.getvalue())
+        self.assertIn("#2  later  level ?  ?  ? (spellbook unavailable, no auras listed): 0 pull(s)", output.getvalue())
+
+
+class UnreadAuras(unittest.TestCase):
+    """A snapshot that lists no aura while its stats show buffs: the addon keeps only the auras it could read."""
+
+    def snap(self, i, auras, t, hp=4644, speed=1.652, mana=2288):
+        return dict(id=i, time=t, complete=True, header=dict(level=48), auras=auras,
+                    stats=dict(UnitHealthMax=hp, UnitAttackSpeed=speed, UnitPowerMax=mana))
+
+    def test_evidence(self):
+        wb = [dict(spell_id=16609, name="Warchief's Blessing")]
+        listed, empty = self.snap(11, wb, 100), self.snap(12, [], 200)
+        weapon = dict(speed=1.9)
+        why = fe.unread_aura_evidence(empty, [listed, empty], CONSTS, {}, weapon)
+        self.assertEqual(len(why), 2)
+        self.assertIn("its attack speed 1.652 s is faster than the main-hand weapon's 1.9 s", why[0])
+        self.assertIn("the same as snapshot #11's, which listed Warchief's Blessing", why[1])
+        self.assertEqual(fe.unread_aura_evidence(listed, [listed, empty], CONSTS, {}, weapon), [], "it lists an aura")
+        bare = self.snap(13, [], 300, hp=4344, speed=1.9, mana=2033)
+        self.assertEqual(fe.unread_aura_evidence(bare, [listed, empty, bare], CONSTS, {}, weapon), [],
+                         "no auras, the weapon's speed, and stats no buffed snapshot had: unbuffed")
+        no_effect = self.snap(14, [dict(spell_id=None, name="Find Minerals")], 400)
+        self.assertEqual(fe.unread_aura_evidence(self.snap(15, [], 500), [no_effect], CONSTS, {}, None), [],
+                         "the same stats as a snapshot whose auras change nothing")
 
 
 def at(iso):
@@ -1133,6 +1158,28 @@ class CharVsPulls(unittest.TestCase):
 
 # ---------------------------------------------------------------------------
 SV = CONSTS["paths"]["saved_variables"]
+
+@unittest.skipUnless(os.path.exists(SV), "the game's SavedVariables aren't on this machine")
+class RealUnreadAuras(unittest.TestCase):
+    """Snapshot #12 (9 Dec 11:01, talents) lists no aura and read no aura tooltip, but its stats equal #11's, which
+    listed Arcane Intellect and Warchief's Blessing. Forever client output."""
+
+    def test_snapshot_12_stops(self):
+        db = fe.load_sv(SV)
+        snaps = fe.snapshots(db)
+        snap = next((s for s in snaps if s["id"] == 12 and s.get("date") == "2026-12-09 11:01:21"), None)
+        if snap is None or fe.helpful_auras(snap):
+            self.skipTest("snapshot #12 of 9 Dec without auras isn't in these SavedVariables")
+        weapon = fe.main_hand(snap, CONSTS, fe.ratings_table(snap, CONSTS)[0])
+        why = fe.unread_aura_evidence(snap, snaps, CONSTS, db.get("buff_info") or {}, weapon)
+        self.assertEqual(len(why), 2)
+        self.assertIn("1.652 s is faster than the main-hand weapon's 1.9 s", why[0])
+        self.assertIn("snapshot #11's, which listed Arcane Intellect, Warchief's Blessing", why[1])
+        with self.assertRaisesRegex(fe.Stop, "snapshot #12 lists no auras"):
+            fe.build(types.SimpleNamespace(sv=SV, snapshot=12, since=None, until=None, instance=None, logs=None,
+                                           model=None, min_mobs=None, bootstrap=None, out=None), CONSTS,
+                     out=io.StringIO())
+
 
 
 def zulfarrak_saved_history(db):

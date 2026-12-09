@@ -496,7 +496,7 @@ After the parser setup above:
 .venv\Scripts\python scripts\fpl_export.py
 ```
 
-By default it takes the latest complete snapshot and every pull since your last level-up, gear change or balance patch (with an older `--snapshot`, up to the next change after it), finds the combat logs that cover those pulls, writes `inputs\fpl_inputs_<date>.json`, and prints how each value differs from the one in the model. It stops instead (exit status 2) and lists what it can't value, with spell IDs, names and tooltip text: a buff that isn't in `constants.yaml`'s `buffs` table, an oil or stone on your weapon that isn't in `weapon_buffs`, or a buff whose values come from its tooltip when that text holds a number the export doesn't read. Add them and run it again.
+By default it takes the latest complete snapshot and every pull since your last level-up, gear change or balance patch (with an older `--snapshot`, up to the next change after it), finds the combat logs that cover those pulls, writes `inputs\fpl_inputs_<date>.json`, and prints how each value differs from the one in the model. It stops instead (exit status 2) and lists what it can't value, with spell IDs, names and tooltip text: a buff that isn't in `constants.yaml`'s `buffs` table, an oil or stone on your weapon that isn't in `weapon_buffs`, or a buff whose values come from its tooltip when that text holds a number the export doesn't read. Add them and run it again. It also stops when the snapshot lists no aura but its stats show buffs: an attack speed faster than the main-hand weapon's, or the same stats as another snapshot at that level that listed stat-changing buffs. The addon keeps only the auras it could read, so the buffs on such a snapshot are unknown. Snapshot #12 of 9 December is one: its stats equal #11's, which had Arcane Intellect and Warchief's Blessing. When the attack speed without the removed buffs still differs from the weapon's own, the export prints a note.
 
 | Flag | Meaning |
 |---|---|
@@ -504,7 +504,7 @@ By default it takes the latest complete snapshot and every pull since your last 
 | `--instance` | Only pulls in this instance or zone (`any` = any instance) |
 | `--min-mobs` | Only logged pulls with at least this many attackers |
 | `--snapshot` | The snapshot to use (default: the latest complete one) |
-| `--list-snapshots` | List saved snapshots, their level and zone, and the number of pulls recorded under each. Reads SavedVariables only. |
+| `--list-snapshots` | List saved snapshots, their level and zone, and the number of pulls recorded under each. A complete snapshot that lists no aura is marked `no auras listed`. Reads SavedVariables only. |
 | `--logs` | Use the specified files. By default the exporter finds logs that cover the pulls in both the active Logs folder and the configured Warcraft Logs archive. |
 | `--sv` | Another SavedVariables file |
 | `--out`, `--no-write` | Where to write the file, or don't write it |
