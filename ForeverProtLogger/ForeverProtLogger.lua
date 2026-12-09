@@ -1,5 +1,5 @@
 --[[
-    ForeverProtLogger v0.1.1  (Phase 0: API probe)
+    ForeverProtLogger v0.1.2  (Phase 0: API probe)
     ==============================================
     Records data for the Protection Paladin stat-weight model
     (model/forever_prot_weights_model.py).  Phase 0 only probes which APIs
@@ -26,7 +26,7 @@
 ]]
 
 local ADDON_NAME     = "ForeverProtLogger"
-local VERSION        = "0.1.1"
+local VERSION        = "0.1.2"
 local SCHEMA_VERSION = 1
 
 local DB
@@ -84,8 +84,21 @@ local function fmtTable(t, depth)
     return "{" .. table.concat(parts, ", ") .. "}"
 end
 
+-- Forever (12.x engine) returns "secret" values for some APIs, e.g.
+-- UnitPower(player,0) out of combat (confirmed on Forever 2026-12-08, v0.1.1).
+-- Arithmetic or comparison on them raises an error and taints execution, so
+-- test with issecretvalue first and only try tostring under pcall.
+local function isSecret(v)
+    return issecretvalue ~= nil and issecretvalue(v) and true or false
+end
+
 fmtVal = function(v, depth)
     depth = depth or 0
+    if isSecret(v) then
+        local ok, s = pcall(tostring, v)
+        if ok and type(s) == "string" and not isSecret(s) then return "<secret:" .. s .. ">" end
+        return "<secret>"
+    end
     local tv = type(v)
     if tv == "nil" then return "nil"
     elseif tv == "string" then return string.format("%q", v)
@@ -464,7 +477,8 @@ local function probeCall(label, path, ...)
     if not r[1] then line(label .. ": ERROR " .. tostring(r[2])); return nil end
     local vals = {}
     for i = 2, n do vals[i - 1] = r[i] end
-    line(label .. ": " .. fmtReturns(n - 1, vals))
+    local okF, txt = pcall(fmtReturns, n - 1, vals)
+    line(label .. ": " .. (okF and txt or ("FORMAT ERROR " .. tostring(txt))))
     return n - 1, vals
 end
 
@@ -474,6 +488,13 @@ local function exists(path)
     return v ~= nil
 end
 
+-- One section of the probe; an error ends that section only.
+local function sec(name, fn)
+    section(name)
+    local ok, err = pcall(fn)
+    if not ok then line("SECTION CRASHED HERE: " .. tostring(err)) end
+end
+
 local function runProbe()
     out = {}
     local pname = UnitName("player")
@@ -481,7 +502,7 @@ local function runProbe()
     line(string.format("%s, level %s %s", tostring(pname), tostring(UnitLevel("player")), tostring(select(2, UnitClass("player")))))
     line("Note: in this popup every | in game text is shown doubled as ||.")
 
-    section("Build")
+    sec("Build", function()
     probeCall("GetBuildInfo()", "GetBuildInfo")
     local okB, iface = pcall(function() return select(4, GetBuildInfo()) end)
     line("select(4, GetBuildInfo()) = " .. tostring(okB and iface or "ERROR") .. "   (use for ## Interface:)")
@@ -490,13 +511,15 @@ local function runProbe()
     probeCall("GetClassicExpansionLevel()", "GetClassicExpansionLevel")
     probeCall("GetExpansionLevel()", "GetExpansionLevel")
 
-    section("Compatibility layer (all ASSUMED until confirmed)")
+    end)
+    sec("Compatibility layer (all ASSUMED until confirmed)", function()
     local names = {}
     for k in pairs(API_CHOICE) do names[#names + 1] = k end
     table.sort(names)
     for _, k in ipairs(names) do line("API." .. k .. " -> " .. API_CHOICE[k]) end
 
-    section("Stats")
+    end)
+    sec("Stats", function()
     for i = 1, 5 do probeCall("UnitStat(player," .. i .. ")", "UnitStat", "player", i) end
     probeCall("UnitArmor(player)", "UnitArmor", "player")
     probeCall("UnitDefense(player)", "UnitDefense", "player")
@@ -537,12 +560,14 @@ local function runProbe()
         local nz = {}
         for i = 1, 30 do
             local ok, v = pcall(GetCombatRating, i)
-            if ok and v and v ~= 0 then nz[#nz + 1] = i .. "=" .. tostring(v) end
+            if ok and isSecret(v) then nz[#nz + 1] = i .. "=<secret>"
+            elseif ok and v and v ~= 0 then nz[#nz + 1] = i .. "=" .. tostring(v) end
         end
         line("GetCombatRating(1..30) non-zero: " .. (#nz > 0 and table.concat(nz, ", ") or "none"))
     end
 
-    section("Talents")
+    end)
+    sec("Talents", function()
     exists("C_Traits")
     exists("C_ClassTalents")
     exists("C_SpecializationInfo")
@@ -556,7 +581,7 @@ local function runProbe()
         if not firstRanked and type(GetTalentInfo) == "function" then
             for i = 1, num do
                 local ok, name, _, _, _, rank = pcall(GetTalentInfo, tab, i)
-                if ok and name and type(rank) == "number" and rank > 0 then firstRanked = { tab, i }; break end
+                if ok and name and type(rank) == "number" and not isSecret(rank) and rank > 0 then firstRanked = { tab, i }; break end
             end
         end
     end
@@ -567,7 +592,8 @@ local function runProbe()
     end
     probeCall("UnitCharacterPoints(player)", "UnitCharacterPoints", "player")
 
-    section("Spells")
+    end)
+    sec("Spells", function()
     exists("C_SpellBook")
     exists("C_Spell")
     probeCall("GetNumSpellTabs()", "GetNumSpellTabs")
@@ -622,7 +648,8 @@ local function runProbe()
         line("Sample spell: none of Holy Shield / Consecration / Judgement found in the spellbook")
     end
 
-    section("Items")
+    end)
+    sec("Items", function()
     for _, slot in ipairs({ 16, 17 }) do
         local link = GetInventoryItemLink and GetInventoryItemLink("player", slot)
         line("GetInventoryItemLink(player," .. slot .. ") = " .. fmtVal(link))
@@ -647,7 +674,8 @@ local function runProbe()
     probeCall("GetContainerItemInfo(0,1)", "GetContainerItemInfo", 0, 1)
     probeCall("C_Container.GetContainerItemLink(0,1)", "C_Container.GetContainerItemLink", 0, 1)
 
-    section("Auras on player")
+    end)
+    sec("Auras on player", function()
     probeCall("UnitAura(player,1,HELPFUL) [full return list]", "UnitAura", "player", 1, "HELPFUL")
     probeCall("UnitBuff(player,1)", "UnitBuff", "player", 1)
     probeCall("C_UnitAuras.GetAuraDataByIndex(player,1,HELPFUL)", "C_UnitAuras.GetAuraDataByIndex", "player", 1, "HELPFUL")
@@ -666,7 +694,8 @@ local function runProbe()
     local holes = firstI and (lastI - firstI + 1 - #found) or 0
     line("API.GetAura buffs: " .. #found .. " found, " .. holes .. " nil holes between them; " .. table.concat(found, "; "))
 
-    section("Combat and units")
+    end)
+    sec("Combat and units", function()
     exists("CombatLogGetCurrentEventInfo")
     exists("C_CombatLog")
     exists("C_DamageMeter")
@@ -689,7 +718,8 @@ local function runProbe()
     exists("C_Timer.After")
     exists("C_Timer.NewTicker")
 
-    section("Events (registered OK? fires since login)")
+    end)
+    sec("Events (registered OK? fires since login)", function()
     line(string.format("%-30s %s", "COMBAT_LOG_EVENT_UNFILTERED", eventOK.COMBAT_LOG_EVENT_UNFILTERED == nil
         and "not tried (only by /fpl probe cleu)" or tostring(eventOK.COMBAT_LOG_EVENT_UNFILTERED)))
     for _, ev in ipairs(PROBE_EVENTS) do
@@ -697,11 +727,13 @@ local function runProbe()
         line(string.format("%-30s %s  fired %d", ev, st == true and "OK" or ("FAILED " .. tostring(st)), eventCount[ev] or 0))
     end
 
-    section("Blocked (protected) calls since login")
+    end)
+    sec("Blocked (protected) calls since login", function()
     if #blocked == 0 then line("none") end
     for _, b in ipairs(blocked) do line(b) end
 
-    section("Samples since login")
+    end)
+    sec("Samples since login", function()
     for _, kind in ipairs({ "nameplate", "spellcast", "power", "threat" }) do
         local list = samples[kind]
         line(kind .. ": " .. #list .. " sample(s)")
@@ -712,6 +744,8 @@ local function runProbe()
     else
         line("CLEU capture: none yet. Run /fpl probe cleu, then fight a few mobs.")
     end
+
+    end)
 
     DB.probe = { time = time(), addon_version = VERSION, schema_version = SCHEMA_VERSION, lines = out }
     return out

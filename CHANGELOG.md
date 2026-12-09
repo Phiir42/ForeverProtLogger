@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.2 (2026-12-08): hidden ("secret") values
+
+- **Fix:** the probe crashed at `UnitPower(player,0)`, which returns a hidden ("secret") value on Forever even out of combat. Rounding it is not allowed and taints execution. The formatter now checks with `issecretvalue` first and shows `<secret>`, or `<secret:text>` if `tostring` is allowed.
+- Each probe section now runs on its own, and so does each call's formatting, so one failure costs a single line or section instead of the whole probe.
+
 ## 0.1.1 (2026-12-08): blocked combat-log event
 
 - **Fix:** `/reload` raised `ADDON_ACTION_FORBIDDEN` because the login loop registered `COMBAT_LOG_EVENT_UNFILTERED`, which the Forever client blocks for addons, as the 12.x retail engine does. That event is now tried only by `/fpl probe cleu`.
