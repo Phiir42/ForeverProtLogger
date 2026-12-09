@@ -193,5 +193,44 @@ class ThreatJoinTest(unittest.TestCase):
         self.assertIn("No pull with threat samples", out.getvalue())
 
 
+class RighteousFuryFit(unittest.TestCase):
+    CONSTS = fe.load_constants()
+
+    def rows(self, a, b, n=12):
+        """Intervals with white swings and their seal procs, and with a Consecration tick alone: delta = a P + b H."""
+        out = []
+        for i in range(n):
+            P, H = 100 + 7 * i, 20 + 3 * (i % 4)
+            on = ({"melee": dict(n=1, amount=P, school=1), "Seal of Fury": dict(n=1, amount=H, school=2)} if i % 3
+                  else {"Consecration": dict(n=1, amount=H, school=2)})
+            p = sum(x["amount"] for k, x in on.items() if k == "melee")
+            h = sum(x["amount"] for k, x in on.items() if k != "melee")
+            out.append(dict(delta=a * p + b * h, died=False, other={}, on_target=on))
+        out.append(dict(delta=999, died=False, other={}, on_target={"Holy Shield": dict(n=1, amount=94, school=2)}))
+        out.append(dict(delta=999, died=False, other={"heal": 1}, on_target={"melee": dict(n=1, amount=90, school=1)}))
+        out.append(dict(delta=None, died=False, other={}, on_target={"melee": dict(n=1, amount=90, school=1)}))
+        return out
+
+    def test_fit_recovers_both(self):
+        f = tj.rf_fit(self.rows(1.8, 2.7), self.CONSTS)
+        self.assertEqual(f["n"], 12)                     # Holy Shield, a heal and a missing reading are left out
+        self.assertAlmostEqual(f["phys"], 1.8)
+        self.assertAlmostEqual(f["holy"], 2.7)
+
+    def test_lines_against_the_tooltip(self):
+        text = " | ".join(tj.rf_lines(tj.rf_fit(self.rows(1.8, 2.7), self.CONSTS), (0.8, 0.9)))
+        self.assertIn("a bonus to all threat of 80% (tooltip 80%)", text)
+        self.assertIn("1.50 x physical: 1.50 if its Holy bonus adds", text)
+        self.assertIn("1.90 if it multiplies", text)
+        text = " | ".join(tj.rf_lines(tj.rf_fit(self.rows(133.0, 252.7), self.CONSTS), (0.8, 0.9)))
+        self.assertIn("hundredths", text)
+        self.assertIn("a bonus to all threat of 33%", text)
+        self.assertIn("1.90 x physical", text)
+
+    def test_too_few(self):
+        self.assertIsNone(tj.rf_fit(self.rows(1.8, 2.7, n=5), self.CONSTS))
+        self.assertIn("too few", tj.rf_lines(None, None)[0])
+
+
 if __name__ == "__main__":
     unittest.main()

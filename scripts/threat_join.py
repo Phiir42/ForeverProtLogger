@@ -189,6 +189,69 @@ def single_ability_ratios(rows):
     return out
 
 
+def rf_tooltip(db, consts):
+    """Righteous Fury's (all threat, Holy threat) bonuses from the latest complete snapshot's spellbook, or None."""
+    done = [s for s in fe.snapshots(db) if s.get("complete") and s.get("spellbook")]
+    sp = fe.spellbook(done[-1]).get(consts["names"]["righteous_fury"]) if done else None
+    m = fe.RF_TEXT.search(fe.spell_text(sp)) if sp else None
+    return (int(m.group(1)) / 100, int(m.group(2)) / 100) if m else None
+
+
+def rf_fit(rows, consts):
+    """Threat per point of physical and of Holy damage, fitted together (least squares, no constant) over the intervals
+    in which only white swings and Holy abilities without a threat modifier of their own touched the target (Seal of
+    Fury procs on every white hit, so white swings alone are rare). None when there are too few intervals.
+    {phys, holy, phys_se, holy_se, n}."""
+    rc = consts["threat_join"]["rf_check"]
+    phys_names, holy_names = set(rc["physical"]), set(rc["holy"])
+    pts = []
+    for r in rows:
+        if r["delta"] is None or r["died"] or r["other"] or not r["on_target"]:
+            continue
+        names = set(r["on_target"])
+        if not names <= phys_names | holy_names:
+            continue
+        P = sum(a["amount"] for n, a in r["on_target"].items() if n in phys_names)
+        H = sum(a["amount"] for n, a in r["on_target"].items() if n in holy_names)
+        if P or H:
+            pts.append((P, H, r["delta"]))
+    n = len(pts)
+    if n < rc["min_intervals"]:
+        return None
+    spp = sum(P * P for P, H, d in pts)
+    shh = sum(H * H for P, H, d in pts)
+    sph = sum(P * H for P, H, d in pts)
+    det = spp * shh - sph * sph
+    if not spp or not shh or det <= 1e-9 * spp * shh:
+        return None                         # no white-only or no Holy-only variation to tell them apart
+    spd = sum(P * d for P, H, d in pts)
+    shd = sum(H * d for P, H, d in pts)
+    a, b = (shh * spd - sph * shd) / det, (spp * shd - sph * spd) / det
+    rss = sum((d - a * P - b * H) ** 2 for P, H, d in pts)
+    s2 = rss / (n - 2) if n > 2 else float("nan")
+    return dict(phys=a, holy=b, phys_se=(s2 * shh / det) ** 0.5, holy_se=(s2 * spp / det) ** 0.5, n=n)
+
+
+def rf_lines(fit, rf):
+    """What the fit says about Righteous Fury, beside its tooltip (rf = (all, holy) or None)."""
+    if not fit:
+        return ["  too few intervals with only white swings and plain Holy damage on the target"]
+    scale = 100 if fit["phys"] > 10 else 1       # the game may count threat in hundredths
+    unit = " (the game counts threat in hundredths)" if scale == 100 else ""
+    out = [f"  physical {fit['phys']:.3f} +/- {fit['phys_se']:.3f} threat per damage over {fit['n']} intervals{unit}: "
+           f"a bonus to all threat of {fit['phys'] / scale - 1:.0%}"
+           + (f" (tooltip {rf[0]:.0%})" if rf else "")]
+    if fit["phys"]:
+        r = fit["holy"] / fit["phys"]
+        line = f"  Holy {fit['holy']:.3f} +/- {fit['holy_se']:.3f}, {r:.2f} x physical"
+        if rf:
+            a, h = rf
+            line += (f": {(1 + a + h) / (1 + a):.2f} if its Holy bonus adds to the all-threat bonus (the model's "
+                     f"RF='add'), {1 + h:.2f} if it multiplies (RF='mult')")
+        out.append(line)
+    return out
+
+
 def lag_scan(pulls_data, lags, single_target):
     """For each time shift: of the threat changes, the share with something of yours on the target in the interval;
     of the intervals with no change, the share with nothing."""
@@ -321,6 +384,11 @@ def run(db, consts, args, out=None, log_paths=None):
     print(f"\n{len(data)} pull(s) with samples and log lines; time shift {lag:+.2f} s (log time minus sample time)",
           file=out)
     print_summary(single_ability_ratios(all_rows), out)
+    print("\nRighteous Fury: white swings and Holy damage without a threat modifier of their own ("
+          + ", ".join(consts["threat_join"]["rf_check"]["holy"]) + "), fitted together; a threat buff such as Blessing "
+          "of Salvation scales both", file=out)
+    for line in rf_lines(rf_fit(all_rows, consts), rf_tooltip(db, consts)):
+        print(line, file=out)
     if args.lag_scan:
         lo, hi, step = tc["lag_scan"]
         n = int(round((hi - lo) / step))

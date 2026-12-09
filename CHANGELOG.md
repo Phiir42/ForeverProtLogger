@@ -8,7 +8,8 @@ The class tuning announced for 4 and 7 Dec changed Righteous Fury's threat bonus
 - **Patches in `constants.yaml`** (`patches`, `model_logs_until`). A patch that lists keys bounds the export's default pull selection like a gear change. A `--since`/`--until` selection across one is reported, and the diff marks `P` the model's values measured before a patch changed them. Both tuning waves are on record; only the first lists keys.
 - **Righteous Fury's bonuses are model inputs** (`RF_ALL` 0.80, `RF_HOLY` 0.90), read by the export from its tooltip. The model's default output is unchanged. At 33% the model's threat would be 19% lower, but no weight moves by more than 0.06 (expertise per 1%; Intellect 0.03): the weights count percentage changes in threat, so only the physical and Holy mix matters.
 - **Improved Righteous Fury from the logs** (`checks.imp_rf`): the swings you took whole, against the armor formula, split by whether Righteous Fury was up at the pull's start (from the addon's buff list). Zul'Farrak: 0.888 with it (the tooltip says 12%), 0.989 without. The export also names pulls that started without Righteous Fury: #11–#17 in Zul'Farrak.
-- **Tests:** patches in the selection and the diff, the tooltip, the check; 338 pass.
+- **Righteous Fury from threat samples** (`threat_join.py`): threat per point of white-swing damage and of plain Holy damage (Seal of Fury, Consecration, Retribution Aura: `threat_join.rf_check` in `constants.yaml`), fitted together over the intervals in which only those touched the target, and set beside Righteous Fury's tooltip: the bonus to all threat, and whether the Holy bonus adds to it (Holy at 1.50 times physical with 80% and 90%) or multiplies it (1.90 times). It waits on 0.3.0 threat samples from a dungeon.
+- **Tests:** patches in the selection and the diff, the tooltip, the check, the threat fit; 341 pass.
 
 ## Scripts and model, 2026-12-09: review fixes (the addon stays 0.3.0)
 

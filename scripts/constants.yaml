@@ -434,6 +434,11 @@ gear:
 # ---------------------------------------------------------------------------
 threat_join:
   lag_s: 0.0                 # seconds added to a sample's time to meet log time (--lag)
+  rf_check:                  # Righteous Fury: threat per damage of white swings and of plain Holy damage, fitted together
+    physical: [melee]
+    holy: ["Seal of Fury", "Consecration", "Retribution Aura"]   # Holy, no threat modifier of their own (Holy Shield
+                                                                 # has +20%, Holy Strike Iron Creed's, Judgement taunts)
+    min_intervals: 10
   margin_s: 1.0              # log lines this far outside a pull still count for it
   lag_scan: [-0.5, 0.5, 0.05]   # --lag-scan: from, to, step (seconds)
   single_target:             # abilities that hit only your target: the target's GUID when the game hid it
