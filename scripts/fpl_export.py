@@ -1466,8 +1466,44 @@ def slope_fit(points):
     return b, a, se, len(xs)
 
 
+CONVERSION_LABELS = {"HP_PER_STA": ("Stamina", "health"), "MANA_PER_INT": ("Intellect", "mana"),
+                     "AGI_PER_CRIT": ("Agility", "melee crit"), "AGI_PER_DODGE": ("Agility", "dodge"),
+                     "INT_PER_SPELL_CRIT": ("Intellect", "Holy spell crit"), "AP_PER_STR": ("Strength", "attack power")}
+
+
+def change_fit(points):
+    """Slope of y on x from the changes between consecutive points (x, y, snapshot id), oldest first. A change in y
+    with x unchanged is a step from something the snapshots don't record (a skill-up, an aura that wasn't read); the
+    changes on either side of a step are left out with it. Returns slope, se (None unless more than two distinct x
+    and two changes), the distinct x and the points used, and the steps as (point, point)."""
+    steps, moves = [], []
+    for i in range(len(points) - 1):
+        (x0, y0, _), (x1, y1, _) = points[i], points[i + 1]
+        if x1 != x0:
+            moves.append(i)
+        elif abs(y1 - y0) > 1e-6 * max(1.0, abs(y0)):
+            steps.append(i)
+    near = {j for i in steps for j in (i, i + 1)}
+    used = [i for i in moves if i not in near and i + 1 not in near]
+    out = dict(slope=None, se=None, nx=0, n=0, steps=[(points[i], points[i + 1]) for i in steps])
+    if not used:
+        return out
+    d = [(points[i + 1][0] - points[i][0], points[i + 1][1] - points[i][1]) for i in used]
+    sxx = sum(dx * dx for dx, _ in d)
+    b = sum(dx * dy for dx, dy in d) / sxx
+    idx = {j for i in used for j in (i, i + 1)}
+    xs = {points[j][0] for j in idx}
+    if len(xs) > 2 and len(d) > 1:
+        out["se"] = math.sqrt(sum((dy - b * dx) ** 2 for dx, dy in d) / (len(d) - 1) / sxx)
+    out.update(slope=b, nx=len(xs), n=len(idx))
+    return out
+
+
 def measure_conversions(snaps, snap, consts, buff_info):
-    """Conversion factors from snapshots at the snapshot's level with the same talents (one point per state)."""
+    """Conversion factors from snapshots at the snapshot's level with the same talents (one point per state). Each
+    slope comes from the changes between consecutive snapshots (change_fit), so a step in something the snapshots
+    don't record, such as a skill-up, doesn't enter it; the Spirit regeneration fit, which needs its intercept, takes
+    every snapshot."""
     lvl, tk = level_of(snap), talent_key(snap)
     uniq, seen = [], set()
     for s in snaps:
@@ -1490,55 +1526,52 @@ def measure_conversions(snaps, snap, consts, buff_info):
         ds = as_list(st.get("UnitDefenseSkill"))
         defense = sum(ds[:2]) if ds else None
         crit_buff = buff_sum(auras, "crit_pct")
+        sid = s.get("id")
         if hp is not None and stat["sta"] is not None:
-            pts["HP_PER_STA"].append((stat["sta"], hp - buff_sum(auras, "hp")))
+            pts["HP_PER_STA"].append((stat["sta"], hp - buff_sum(auras, "hp"), sid))
         if mana is not None and stat["int"] is not None:
-            pts["MANA_PER_INT"].append((stat["int"], mana - buff_sum(auras, "mana")))
+            pts["MANA_PER_INT"].append((stat["int"], mana - buff_sum(auras, "mana"), sid))
         crit = num(st.get("GetCritChance"))
         if crit is not None and stat["agi"] is not None:
-            pts["AGI_PER_CRIT"].append((stat["agi"], crit - crit_buff))
+            pts["AGI_PER_CRIT"].append((stat["agi"], crit - crit_buff, sid))
         dodge = num(st.get("GetDodgeChance"))
         if dodge is not None and defense is not None and stat["agi"] is not None:
             base_def = consts["conversions"]["DEFENSE_PER_LEVEL"] * lvl
-            pts["AGI_PER_DODGE"].append((stat["agi"], dodge - buff_sum(auras, "dodge_pct") - (defense - base_def) / dpp))
+            pts["AGI_PER_DODGE"].append((stat["agi"], dodge - buff_sum(auras, "dodge_pct") - (defense - base_def) / dpp,
+                                         sid))
         sc = num(lua_array_value(st.get("GetSpellCritChance"), 2))
         if sc is not None and stat["int"] is not None:
-            pts["INT_PER_SPELL_CRIT"].append((stat["int"], sc - crit_buff))
+            pts["INT_PER_SPELL_CRIT"].append((stat["int"], sc - crit_buff, sid))
         reg = as_list(st.get("GetManaRegen"))
         if len(reg) > 1 and num(reg[0]) is not None and num(reg[1]) is not None and stat["spi"] is not None:
-            pts["SPI_REGEN"].append((stat["spi"], reg[0] - reg[1]))     # not-casting minus casting = Spirit regen
+            pts["SPI_REGEN"].append((stat["spi"], reg[0] - reg[1], sid))     # not-casting minus casting = Spirit regen
         ap = [x for x in as_list(st.get("UnitAttackPower")) if num(x) is not None]
         if ap and stat["str"] is not None:
-            pts["AP_PER_STR"].append((stat["str"], sum(ap) - buff_sum(auras, "ap")))
+            pts["AP_PER_STR"].append((stat["str"], sum(ap) - buff_sum(auras, "ap"), sid))
     out = {}
-    n = len(uniq)
     for key, p in pts.items():
-        conflicts = set()
-        sample_count = n
-        if key == "HP_PER_STA":
-            # Equal effective Stamina has equal aura-adjusted HP at one level
-            # and talent setup. An unread aura can leave a flat HP bonus in
-            # one capture. Leave the disputed anchor out of this fit only.
-            health_by_stamina = collections.defaultdict(set)
-            for stamina, health in p:
-                health_by_stamina[stamina].add(health)
-            conflicts = {sta for sta, hp in health_by_stamina.items() if len(hp) > 1}
-            p = [(sta, hp) for sta, hp in p if sta not in conflicts]
-            sample_count = len(p)
-        f = slope_fit(p)
-        if not f:
+        if key == "SPI_REGEN":
+            f = slope_fit(p)
+            if f:
+                b, a, se, nx = f
+                src = f"snapshots:n={len(p)}"
+                out["SPI_REGEN"] = V(rnd(b, 4), src, n=nx, se=rnd(se, 4), note=f"level {lvl}: mana per second per "
+                                     "Spirit outside the five-second rule (GetManaRegen)")
+                out["REGEN_BASE"] = V(rnd(a, 3), src, n=nx, note=f"level {lvl}: the same fit's intercept, mana per second")
             continue
-        b, a, se, nx = f
-        src = f"snapshots:n={sample_count}"
-        note = f"level {lvl}: {nx} distinct values"
-        if conflicts:
-            note += f", excluded {len(conflicts)} conflicting Stamina anchors"
+        f = change_fit(p)
+        b, se, nx = f["slope"], f["se"], f["nx"]
+        if b is None:
+            continue
+        xl, yl = CONVERSION_LABELS[key]
+        src = f"snapshots:n={f['n']}"
+        note = f"level {lvl}: {nx} distinct values, from the changes between consecutive snapshots"
+        if f["steps"]:
+            note += (f"; {yl} changed with {xl} unchanged between "
+                     + ", ".join(f"#{a[2]} and #{c[2]} ({c[1] - a[1]:+.4g})" for a, c in f["steps"])
+                     + ", so the changes next to " + ("it" if len(f["steps"]) == 1 else "them") + " are left out")
         if key in ("HP_PER_STA", "MANA_PER_INT", "AP_PER_STR"):
             out[key] = V(rnd(b, 3), src, n=nx, se=rnd(se, 4), note=note)
-        elif key == "SPI_REGEN":
-            out["SPI_REGEN"] = V(rnd(b, 4), src, n=nx, se=rnd(se, 4),
-                                 note=f"level {lvl}: mana per second per Spirit outside the five-second rule (GetManaRegen)")
-            out["REGEN_BASE"] = V(rnd(a, 3), src, n=nx, note=f"level {lvl}: the same fit's intercept, mana per second")
         elif b > 0:
             out[key] = V(rnd(1.0 / b, 3), src, n=nx, se=rnd(se / b / b, 3) if se else None, note=note)
     return out

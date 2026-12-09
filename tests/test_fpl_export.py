@@ -239,11 +239,37 @@ class SlopeAndErrors(unittest.TestCase):
         converted = fe.measure_conversions(snaps, snaps[-1], CONSTS, {})
         hp, mana = (converted[k] for k in ("HP_PER_STA", "MANA_PER_INT"))
         self.assertEqual((hp["value"], hp["source"], hp["n"]), (15, "snapshots:n=2", 2))
-        self.assertIn("excluded 1 conflicting Stamina anchors", hp["note"])
+        self.assertIn("health changed with Stamina unchanged between #3 and #4 (+300), so the changes next to it are "
+                      "left out", hp["note"])
         self.assertEqual((mana["value"], mana["source"], mana["n"]), (15, "snapshots:n=4", 4))
         too_few = fe.measure_conversions(snaps[1:], snaps[-1], CONSTS, {})
         self.assertNotIn("HP_PER_STA", too_few)
         self.assertIn("MANA_PER_INT", too_few)
+
+    def test_a_crit_step_at_equal_agility_stays_out_of_agility_per_crit(self):
+        # level 48 on 9 Dec: Kings moved Agility 66 -> 60 -> 66; later melee crit rose 0.16% at Agility 66 with a
+        # defense skill-up (weapon skill isn't recorded)
+        rows = [(66, 10.6712), (60, 10.2920)] + [(66, 10.6712)] * 5 + [(66, 10.8312)] * 3    # snapshots #6-#15
+        snaps = [dict(id=i, complete=True, header={"level": 48},
+                      stats={"UnitStat": {2: [agi, agi]}, "GetCritChance": crit})
+                 for i, (agi, crit) in enumerate(rows, 1)]
+        crit = fe.measure_conversions(snaps, snaps[-1], CONSTS, {})["AGI_PER_CRIT"]
+        self.assertAlmostEqual(crit["value"], 15.823, places=3)
+        self.assertEqual((crit["source"], crit["n"]), ("snapshots:n=3", 2))
+        self.assertIn("melee crit changed with Agility unchanged between #7 and #8 (+0.16)", crit["note"])
+        pooled = fe.slope_fit([(x, y) for x, y in rows])
+        self.assertAlmostEqual(1 / pooled[0], 13.872, places=3)      # what the fit over every snapshot gave
+
+    def test_change_fit(self):
+        f = fe.change_fit([(0, 1, 1), (1, 3, 2), (3, 7, 3), (3, 9, 4), (5, 13, 5)])
+        self.assertAlmostEqual(f["slope"], 2)
+        self.assertEqual((f["n"], f["nx"]), (2, 2))         # the changes next to the step at #3 -> #4 are left out
+        self.assertEqual(f["steps"], [((3, 7, 3), (3, 9, 4))])
+        self.assertIsNone(f["se"])
+        f = fe.change_fit([(0, 1, 1), (1, 3, 2), (2, 5.5, 3)])
+        self.assertAlmostEqual(f["slope"], 2.25)
+        self.assertGreater(f["se"], 0)
+        self.assertIsNone(fe.change_fit([(1, 1, 1), (1, 2, 2)])["slope"])
 
     def test_rate_se_is_never_zero(self):
         s = fe.rate_se(0, 100, 100)
@@ -1325,6 +1351,16 @@ class RealZulFarrak(unittest.TestCase):
         self.assertAlmostEqual(a["HP_PER_STA"]["value"], 15)
         self.assertAlmostEqual(self.d["TALENTS"]["HSTRIKE_THREAT"]["value"], 1.1)
         self.assertEqual(self.d["buff_independent_overrides"]["KINGS"]["value"], 1.1)
+
+    def test_full_saved_history_keeps_agility_per_crit(self):
+        # Forever client: Kings moved Agility 60 <-> 66 at level 48; a later crit step at Agility 66 stays out
+        live = fe.snapshots(self.live_db)
+        for snap in (self.historical_snap, fe.pick_snapshot(live)):
+            with self.subTest(snapshot=snap["id"]):
+                if fe.level_of(snap) != fe.level_of(self.historical_snap):
+                    continue
+                crit = fe.measure_conversions(live, snap, CONSTS, self.live_db["buff_info"])["AGI_PER_CRIT"]
+                self.assertAlmostEqual(crit["value"], 15.823, places=3)
 
     def test_full_saved_history_preserves_hp_per_stamina(self):
         live = fe.snapshots(self.live_db)
