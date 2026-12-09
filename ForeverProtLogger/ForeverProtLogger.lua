@@ -1,5 +1,5 @@
 --[[
-    ForeverProtLogger v0.1.0  (Phase 0: API probe)
+    ForeverProtLogger v0.1.1  (Phase 0: API probe)
     ==============================================
     Records data for the Protection Paladin stat-weight model
     (model/forever_prot_weights_model.py).  Phase 0 only probes which APIs
@@ -26,7 +26,7 @@
 ]]
 
 local ADDON_NAME     = "ForeverProtLogger"
-local VERSION        = "0.1.0"
+local VERSION        = "0.1.1"
 local SCHEMA_VERSION = 1
 
 local DB
@@ -406,12 +406,15 @@ end
 -- =========================================================================
 -- Every event Phases 1-2 will need.  Registering an unknown event raises an
 -- error on modern clients, so pcall(RegisterEvent) tells us whether it exists.
+-- COMBAT_LOG_EVENT_UNFILTERED is NOT in this list: registering it at login
+-- raised ADDON_ACTION_FORBIDDEN on Forever (2026-12-08, v0.1.0, line 756),
+-- as on the 12.x retail engine.  It is only tried on demand by /fpl probe cleu.
 local PROBE_EVENTS = {
     "PLAYER_LEVEL_UP", "PLAYER_EQUIPMENT_CHANGED", "CHARACTER_POINTS_CHANGED",
     "SPELLS_CHANGED", "LEARNED_SPELL_IN_TAB", "PLAYER_TALENT_UPDATE",
     "ACTIVE_TALENT_GROUP_CHANGED", "TRAIT_CONFIG_UPDATED",
     "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED", "PLAYER_DEAD",
-    "COMBAT_LOG_EVENT_UNFILTERED", "UNIT_SPELLCAST_SUCCEEDED",
+    "UNIT_SPELLCAST_SUCCEEDED",
     "UNIT_POWER_UPDATE", "UNIT_POWER_FREQUENT", "UNIT_MAXPOWER", "UNIT_AURA",
     "UNIT_INVENTORY_CHANGED", "BAG_UPDATE_DELAYED", "BANKFRAME_OPENED",
     "NAME_PLATE_UNIT_ADDED", "NAME_PLATE_UNIT_REMOVED", "UPDATE_MOUSEOVER_UNIT",
@@ -426,6 +429,20 @@ local samples     = { nameplate = {}, spellcast = {}, power = {}, threat = {} }
 local SAMPLE_CAP  = 8
 
 local cleuCap = nil      -- active CLEU capture state, or nil
+
+-- Protected calls raise ADDON_ACTION_FORBIDDEN / ADDON_ACTION_BLOCKED instead
+-- of a Lua error, so pcall reports success.  We record which guarded call was
+-- running when the event fired.  ASSUMED: the event fires synchronously,
+-- inside the call; if not, the label reads "(outside a guarded call)".
+local blocked     = {}   -- list of "label -> function (event)" strings
+local currentCall = nil
+
+local function guarded(label, fn, ...)
+    currentCall = label
+    local n, r = capture(pcall(fn, ...))
+    currentCall = nil
+    return n, r
+end
 
 local function addSample(list, rec)
     if #list < SAMPLE_CAP then list[#list + 1] = rec end
@@ -443,7 +460,7 @@ local function probeCall(label, path, ...)
     local fn = resolve(path)
     if fn == nil then line(label .. ": MISSING"); return nil end
     if type(fn) ~= "function" then line(label .. ": exists but is a " .. type(fn)); return nil end
-    local n, r = capture(pcall(fn, ...))
+    local n, r = guarded(label, fn, ...)
     if not r[1] then line(label .. ": ERROR " .. tostring(r[2])); return nil end
     local vals = {}
     for i = 2, n do vals[i - 1] = r[i] end
@@ -652,6 +669,9 @@ local function runProbe()
     section("Combat and units")
     exists("CombatLogGetCurrentEventInfo")
     exists("C_CombatLog")
+    exists("C_DamageMeter")
+    exists("issecretvalue")
+    exists("C_RestrictedActions")
     probeCall("LoggingCombat() [read only]", "LoggingCombat")
     probeCall("GetInstanceInfo()", "GetInstanceInfo")
     probeCall("IsInInstance()", "IsInInstance")
@@ -670,10 +690,16 @@ local function runProbe()
     exists("C_Timer.NewTicker")
 
     section("Events (registered OK? fires since login)")
+    line(string.format("%-30s %s", "COMBAT_LOG_EVENT_UNFILTERED", eventOK.COMBAT_LOG_EVENT_UNFILTERED == nil
+        and "not tried (only by /fpl probe cleu)" or tostring(eventOK.COMBAT_LOG_EVENT_UNFILTERED)))
     for _, ev in ipairs(PROBE_EVENTS) do
         local st = eventOK[ev]
         line(string.format("%-30s %s  fired %d", ev, st == true and "OK" or ("FAILED " .. tostring(st)), eventCount[ev] or 0))
     end
+
+    section("Blocked (protected) calls since login")
+    if #blocked == 0 then line("none") end
+    for _, b in ipairs(blocked) do line(b) end
 
     section("Samples since login")
     for _, kind in ipairs({ "nameplate", "spellcast", "power", "threat" }) do
@@ -708,6 +734,7 @@ local function finishCleu(reason)
     table.insert(lines, 3, "Sub-events seen (captured count): " .. table.concat(subs, ", "))
     DB.probe_cleu = { time = time(), addon_version = VERSION, schema_version = SCHEMA_VERSION, lines = lines }
     cleuCap = nil
+    if _G[ADDON_NAME .. "Frame"] then pcall(_G[ADDON_NAME .. "Frame"].UnregisterEvent, _G[ADDON_NAME .. "Frame"], "COMBAT_LOG_EVENT_UNFILTERED") end
     say("CLEU capture done (" .. reason .. "). /reload to save it to disk.")
     showPopup("ForeverProtLogger - CLEU capture", lines)
 end
@@ -751,10 +778,12 @@ frame:SetScript("OnEvent", function(self, event, ...)
         DB.schema_version = SCHEMA_VERSION
         DB.addon_version  = VERSION
         if DB.debug == nil then DB.debug = false end
+        pcall(self.RegisterEvent, self, "ADDON_ACTION_FORBIDDEN")
+        pcall(self.RegisterEvent, self, "ADDON_ACTION_BLOCKED")
         buildAPI()
         for _, ev in ipairs(PROBE_EVENTS) do
-            local ok, err = pcall(self.RegisterEvent, self, ev)
-            eventOK[ev] = ok and true or tostring(err)
+            local _, r = guarded("RegisterEvent " .. ev, self.RegisterEvent, self, ev)
+            eventOK[ev] = r[1] and true or tostring(r[2])
         end
         say(string.format("v%s loaded (Phase 0 probe build). Type /fpl probe.", VERSION))
         return
@@ -763,6 +792,22 @@ frame:SetScript("OnEvent", function(self, event, ...)
     if not DB then return end
     eventCount[event] = (eventCount[event] or 0) + 1
 
+    if event == "ADDON_ACTION_FORBIDDEN" or event == "ADDON_ACTION_BLOCKED" then
+        local addon, func = ...
+        if addon == ADDON_NAME then
+            local rec = string.format("%s -> %s (%s)", currentCall or "(outside a guarded call)", tostring(func), event)
+            blocked[#blocked + 1] = rec
+            if currentCall and currentCall:find("COMBAT_LOG_EVENT_UNFILTERED", 1, true) then
+                eventOK.COMBAT_LOG_EVENT_UNFILTERED = "FORBIDDEN"
+            end
+            dbg("blocked: " .. rec)
+        end
+        return
+    end
+
+    -- Combat samples may meet hidden ("secret") values on this engine; a
+    -- failed sample must never break the handler.
+    local okH, errH = pcall(function(...)
     if event == "COMBAT_LOG_EVENT_UNFILTERED" then
         if cleuCap then onCLEU(...) end
 
@@ -796,6 +841,8 @@ frame:SetScript("OnEvent", function(self, event, ...)
             end)
         end
     end
+    end, ...)
+    if not okH then dbg(event .. " handler error: " .. tostring(errH)) end
 end)
 
 -- =========================================================================
@@ -843,13 +890,25 @@ SlashCmdList["FPL"] = function(msg)
                 else say("no CLEU capture running") end
                 return
             end
+            if eventOK.COMBAT_LOG_EVENT_UNFILTERED == "FORBIDDEN" then
+                say("|cffff6060The client blocks COMBAT_LOG_EVENT_UNFILTERED for addons; no capture possible.|r")
+                return
+            end
+            -- Expect a Lua error popup here if the event is protected; that is the test.
+            local _, r = guarded("RegisterEvent COMBAT_LOG_EVENT_UNFILTERED", frame.RegisterEvent, frame,
+                                 "COMBAT_LOG_EVENT_UNFILTERED")
+            if eventOK.COMBAT_LOG_EVENT_UNFILTERED ~= "FORBIDDEN" then
+                eventOK.COMBAT_LOG_EVENT_UNFILTERED = r[1] and true or tostring(r[2])
+            end
+            if eventOK.COMBAT_LOG_EVENT_UNFILTERED ~= true then
+                say("|cffff6060COMBAT_LOG_EVENT_UNFILTERED: " .. tostring(eventOK.COMBAT_LOG_EVENT_UNFILTERED)
+                    .. ". No capture; the native combat log file is the only source.|r")
+                return
+            end
             cleuCap = { guid = UnitGUID("player"), perSub = {}, total = 0, lines = {}, source = "?" }
             say(string.format("CLEU capture started: up to %d per sub-event, %d in all. Fight a few mobs "
                 .. "(swings, blocks, Holy Shield, Consecration, Judgement, a drink). /fpl probe cleu stop ends it.",
                 CLEU_PER_SUB, CLEU_TOTAL))
-            if eventOK.COMBAT_LOG_EVENT_UNFILTERED ~= true then
-                say("|cffff6060COMBAT_LOG_EVENT_UNFILTERED failed to register; capture will stay empty.|r")
-            end
         else
             local ok, res = pcall(runProbe)
             if not ok then

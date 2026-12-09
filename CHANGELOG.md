@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.1 (2026-12-08): blocked combat-log event
+
+- **Fix:** `/reload` raised `ADDON_ACTION_FORBIDDEN` because the login loop registered `COMBAT_LOG_EVENT_UNFILTERED`, which the Forever client blocks for addons, as the 12.x retail engine does. That event is now tried only by `/fpl probe cleu`.
+- The probe now records which call the client blocked: it listens for `ADDON_ACTION_FORBIDDEN` / `ADDON_ACTION_BLOCKED` and shows the call that was running. A blocked call doesn't raise a Lua error, so `pcall` alone missed it.
+- The probe now also checks for `C_DamageMeter`, `issecretvalue` and `C_RestrictedActions`, the 12.x replacements and restrictions.
+- Event handlers now run under `pcall`, so a failed combat sample can't break the addon.
+
 ## 0.1.0 (2026-12-08): Phase 0, API probe
 
 - Adds `/fpl probe`, which reports for every API the later phases need whether it is missing, raises an error, or works, with sample return values (full return lists, nils included). It covers build info, stats, talents, the spellbook and its tooltips, items and bags, auras, combat and unit APIs, and event registration.
