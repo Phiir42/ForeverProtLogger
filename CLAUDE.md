@@ -1,0 +1,3 @@
+# ForeverProtLogger
+
+@AGENTS.md

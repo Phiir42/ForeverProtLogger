@@ -25,10 +25,16 @@ expects.
 
 ## Running
 
-PowerShell, from the repository root:
+In a fresh checkout, use Python 3.11 and run these commands in PowerShell from the repository root.
 
 ```powershell
-.venv\Scripts\python -m pip install -r tests\requirements-test.txt
+python -m venv .venv
+.venv\Scripts\python -m pip install -r scripts\requirements.txt -r tests\requirements-test.txt
+```
+
+Run the suite from the same directory.
+
+```powershell
 .venv\Scripts\python -m unittest discover -s tests -v
 ```
 

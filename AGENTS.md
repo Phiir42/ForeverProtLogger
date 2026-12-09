@@ -1,0 +1,46 @@
+# Working on ForeverProtLogger
+
+Codex and Claude Code share these instructions. [CLAUDE.md](CLAUDE.md) imports
+this file. Use direct, literal prose in documentation, commit messages, and
+handoffs.
+
+## Starting or resuming work
+
+- Check `git status --short --branch`, `git rev-parse --short HEAD`, and
+  `git worktree list` before editing. Read the [handoff](workflow/HANDOFF.md)
+  for unfinished work and confirm its revision against your checkout.
+- When agents edit in parallel, use separate branches and worktrees and agree
+  on which files or behavior each agent owns. Preserve other agents' edits.
+- Before committing, stage the paths you changed and inspect
+  `git diff --cached`. Identify the implementing agent in the commit body.
+
+## Review and handoff
+
+Either agent can implement a change or review the other's work. Give an
+independent reviewer the intended behavior, scope, base and head commits, and
+checks already run. For uncommitted work, identify the base commit and share
+the exact changes, including relevant new files. Review that version. Report
+findings with file locations, checks run, and any remaining verification.
+Record who performed the review and which findings were addressed.
+
+When transferring unfinished work, record the branch, revision, relevant
+files, test results, and next action in the [handoff](workflow/HANDOFF.md).
+Link to an existing record when it already contains the details. Use tracked
+fixtures for examples and keep local game logs, SavedVariables, and generated
+`inputs/` data out of commits and review packets.
+
+## Project checks
+
+- The [README](README.md) covers the addon, combat log parser, exporter, and
+  stat-weight model. The [addon design](docs/addon-design.md) describes the
+  Lua 5.1 client restrictions and SavedVariables compatibility.
+  [docs/prompt.md](docs/prompt.md) is the original project brief.
+- Follow the [test setup](tests/README.md#running) in a fresh worktree. From
+  the repository root, run `.\.venv\Scripts\python.exe -m unittest discover -s tests`
+  for changes to the addon, scripts, or model. Report any skips.
+- Distinguish mock results from observations on the Forever client. Use the
+  [client probes](docs/probe/) for API behavior and the
+  [parser validation](docs/parser-validation.md) for comparisons with recorded
+  combat data. Identify assumptions that still need an in-game check.
+- [deploy.ps1](scripts/deploy.ps1) copies the addon into the installed game.
+  Use it when the task calls for deployment.
