@@ -316,6 +316,18 @@ class ItemRecord(unittest.TestCase):
         r = fe.item_record(self.item(subclass="Bows", **{"class": "Weapon"}), CONSTS, {}, 48)
         self.assertFalse(r["usable"])
 
+    def test_resistances_are_named_as_not_scored(self):
+        # Desert Ziggurat Drape (snapshot #9): each resistance has two ignored tokens and one tooltip line
+        it = self.item(name="Desert Ziggurat Drape", equip_loc="INVTYPE_CLOAK", subclass="Cloth",
+                       stats={"ITEM_MOD_STAMINA_SHORT": 9, "RESISTANCE0_NAME": 34, "RESISTANCE2_NAME": 7,
+                              "ITEM_MOD_FIRE_RESISTANCE_SHORT": 7, "RESISTANCE3_NAME": 7,
+                              "ITEM_MOD_NATURE_RESISTANCE_SHORT": 7},
+                       tooltip=[dict(l="Desert Ziggurat Drape"), dict(l="34 Armor"), dict(l="+9 Stamina"),
+                                dict(l="+7 Fire Resistance"), dict(l="+7 Nature Resistance")])
+        r = fe.item_record(it, CONSTS, {}, 48)
+        self.assertEqual(r["stats"], {"Stamina": 9, "Armor": 34})
+        self.assertEqual(r["unscored"], ["+7 Fire Resistance", "+7 Nature Resistance"])
+
     def test_unknown_rating_is_not_scored(self):
         it = self.item(stats={"ITEM_MOD_DODGE_RATING_SHORT": 12}, tooltip=[dict(l="Test Helm")])
         r = fe.item_record(it, CONSTS, {}, 48)

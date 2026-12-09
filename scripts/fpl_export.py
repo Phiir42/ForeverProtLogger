@@ -1042,6 +1042,9 @@ def equip_stats(texts):
     return got, unscored
 
 
+RESIST_LINE = re.compile(r"\+\d+ (?:Arcane|Fire|Frost|Holy|Nature|Shadow|All) Resistances?")
+
+
 def item_record(item, consts, rp, level):
     """An item in the model's stat names, with what couldn't be scored."""
     stats, unscored = collections.Counter(), []
@@ -1066,6 +1069,8 @@ def item_record(item, consts, rp, level):
     equip_texts = [ln["l"] for ln in lines if ln["l"].startswith("Equip:")]
     from_lines, other = equip_stats(equip_texts)
     other += [ln["l"] for ln in lines if ln["l"].startswith(("Use:", "Chance on hit:"))]   # not permanent stats
+    # resistances aren't modelled: their stat tokens are ignored, so name the tooltip line (one per resistance)
+    other += [ln["l"] for ln in lines if RESIST_LINE.fullmatch(ln["l"])]
     for stat, v in from_lines.items():
         stats[stat] = v                    # the tooltip's own number wins over the rating conversion
     weapon = None
