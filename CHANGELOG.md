@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.1.3 (2026-12-08): second probe round
+
+- **Fix:** booleans printed as `<boolean>`; they now print as `true` or `false`.
+- **New probes:**
+  - **Talents:** new-style trait trees (`C_ClassTalents` and `C_Traits` configs, trees, nodes, ranked nodes), plus `C_SpecializationInfo`.
+  - **Tooltips:** `C_TooltipInfo` for spells and items, the corrected `SetSpellBookItem` argument, and the spell tooltip text.
+  - **Restricted APIs:**
+    - whether `LoggingCombat` may be called (it is set to the state it already has, so nothing changes);
+    - the `C_CombatLog`, `C_DamageMeter` and `C_RestrictedActions` namespaces;
+    - `UnitPowerPercent`.
+  - **Searches:** global function names containing Defense, Expertise, Talent, Threat, CombatLog, Logging, Secret or Rating, and the `Enum.BagIndex` values.
+- **Events:** `LEARNED_SPELL_IN_TAB`, which doesn't exist on Forever, is replaced by trying `LEARNED_SPELL_IN_SKILL_LINE`, `COMBAT_RATING_UPDATE`, `UNIT_STATS`, `PLAYER_LEVEL_CHANGED` and `SKILL_LINES_CHANGED`.
+- `stripMarkup` now removes the new `|cnIQ3:` colour code in item links.
+- Compatibility-layer choices are now marked as confirmed on Forever, and the README records what the probe found.
+
 ## 0.1.2 (2026-12-08): hidden ("secret") values
 
 - **Fix:** the probe crashed at `UnitPower(player,0)`, which returns a hidden ("secret") value on Forever even out of combat. Rounding it is not allowed and taints execution. The formatter now checks with `issecretvalue` first and shows `<secret>`, or `<secret:text>` if `tostring` is allowed.

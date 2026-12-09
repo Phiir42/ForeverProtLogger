@@ -62,3 +62,23 @@ Both outputs are also written to SavedVariables on `/reload` or logout, as a bac
 Every API the addon uses is tagged **assumed** in code comments until the probe output confirms it. Confirmed uses are re-tagged **confirmed on Forever** with the date.
 
 One limit of the probe: on older clients, registering an unknown event may fail silently instead of raising an error. "OK" with zero fires is therefore not proof that an event exists. Its fire count after some play is.
+
+## What the probe found on Forever (2026-12-08, client 1.60.1, Interface 16001)
+
+The client presents as Classic (`WOW_PROJECT_ID` 18, expansion level 0) but runs Blizzard's 12.x engine, with its restrictions on addons.
+
+**Works:**
+- **Stats:** `UnitStat` (with the buff split), `UnitArmor`, `UnitAttackPower`, `UnitDamage`, `UnitAttackSpeed`, `UnitHealthMax`, `UnitPowerMax`, dodge, parry, block, `GetShieldBlock` (58), melee and spell crit, hit modifiers, spell power and healing, `GetManaRegen`, `UnitResistance`.
+- **Combat ratings exist:** parry rating 15 gives +1% parry, and hit rating 15 gives +1.5% melee and spell hit. Expertise rating and `GetExpertise` read 0.
+- **Spells and items:** `C_SpellBook` (4 tabs, 103 slots), `C_Spell.GetSpellInfo` / `GetSpellPowerCost` / `GetSpellCooldown`, `C_Item.GetItemInfo` / `GetItemStats` / `GetDetailedItemLevelInfo`, and `C_Container`. The legacy globals are all missing.
+- **Tooltips:** `GameTooltip:SetInventoryItem` and `SetSpellByID` read through a hidden tooltip.
+- **Auras:** `C_UnitAuras.GetAuraDataByIndex` returns the spell ID and `sourceUnit`.
+- **Units:** nameplate events, and `UnitGUID`, `UnitLevel` and `UnitClassification` on nameplate units.
+
+**Restricted or missing:**
+- `COMBAT_LOG_EVENT_UNFILTERED` is protected (`ADDON_ACTION_FORBIDDEN`), and `CombatLogGetCurrentEventInfo` is missing.
+- `UnitPower(player, 0)` is a hidden (secret) value even out of combat.
+- `UnitDefense`, the legacy talent API (`GetNumTalentTabs`, `GetTalentInfo`) and the `LEARNED_SPELL_IN_TAB` event are missing.
+- Item links use a new colour code, `|cnIQ3:`, which `stripMarkup` now removes.
+
+**The native combat log is complete:** `WoWCombatLog-*.txt` is written with `ADVANCED_LOG_ENABLED`. Every event carries the actor's current and max health and mana, attack power, spell power, armor and level, for mobs as well as you.

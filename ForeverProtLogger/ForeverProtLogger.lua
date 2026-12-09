@@ -1,5 +1,5 @@
 --[[
-    ForeverProtLogger v0.1.2  (Phase 0: API probe)
+    ForeverProtLogger v0.1.3  (Phase 0: API probe)
     ==============================================
     Records data for the Protection Paladin stat-weight model
     (model/forever_prot_weights_model.py).  Phase 0 only probes which APIs
@@ -26,7 +26,7 @@
 ]]
 
 local ADDON_NAME     = "ForeverProtLogger"
-local VERSION        = "0.1.2"
+local VERSION        = "0.1.3"
 local SCHEMA_VERSION = 1
 
 local DB
@@ -44,6 +44,7 @@ end
 -- Same rules as MidnightGatherLogger.stripMarkup.
 local function stripMarkup(s)
     if type(s) ~= "string" then return s end
+    s = s:gsub("|cn[^:|]*:", "")            -- |cnIQ3: quality colour (Forever item links)
     s = s:gsub("|c%x%x%x%x%x%x%x%x", "")
     s = s:gsub("|r", "")
     s = s:gsub("|T[^|]*|t", "")
@@ -106,6 +107,7 @@ fmtVal = function(v, depth)
         if v == math.floor(v) and math.abs(v) < 1e15 then return string.format("%d", v) end
         return string.format("%.6g", v)
     elseif tv == "table" then return fmtTable(v, depth)
+    elseif tv == "boolean" then return tostring(v)
     else return "<" .. tv .. ">" end
 end
 
@@ -129,7 +131,9 @@ end
 -- =========================================================================
 -- Compatibility layer: pick the working variant of each call once at login
 -- =========================================================================
--- Every choice here is ASSUMED until the probe output confirms it on Forever.
+-- Probe 2026-12-08 (v0.1.2): every C_ variant below exists on Forever and
+-- returned sensible data; every legacy global was MISSING.  Fallbacks are kept
+-- only in case a later client build changes this.
 -- The rest of the addon calls API.* and never branches on client version.
 local API = {}
 local API_CHOICE = {}   -- name -> description of the variant picked
@@ -162,7 +166,7 @@ local function spellBank()
 end
 
 local function buildAPI()
-    -- Spell info, normalised to { name, rank, icon, castTime, spellID }  (assumed)
+    -- Spell info, normalised to { name, rank, icon, castTime, spellID }  (confirmed on Forever 2026-12-08: the C_ variant works, the legacy global is MISSING)
     choose("GetSpellInfo", {
         { label = "C_Spell.GetSpellInfo (table)", build = function()
             local f = need("C_Spell.GetSpellInfo")
@@ -184,13 +188,13 @@ local function buildAPI()
         end },
     })
 
-    -- Spell power cost: list of { type, cost, name }  (assumed)
+    -- Spell power cost: list of { type, cost, name }  (confirmed on Forever 2026-12-08: the C_ variant works, the legacy global is MISSING)
     choose("GetSpellPowerCost", {
         { label = "C_Spell.GetSpellPowerCost", build = function() return need("C_Spell.GetSpellPowerCost") end },
         { label = "GetSpellPowerCost", build = function() return need("GetSpellPowerCost") end },
     })
 
-    -- Cooldown, normalised to { start, duration, enabled }  (assumed)
+    -- Cooldown, normalised to { start, duration, enabled }  (confirmed on Forever 2026-12-08: the C_ variant works, the legacy global is MISSING)
     choose("GetSpellCooldown", {
         { label = "C_Spell.GetSpellCooldown (table)", build = function()
             local f = need("C_Spell.GetSpellCooldown")
@@ -209,7 +213,7 @@ local function buildAPI()
         end },
     })
 
-    -- Spellbook tabs, normalised to { name, offset, numSlots }  (assumed)
+    -- Spellbook tabs, normalised to { name, offset, numSlots }  (confirmed on Forever 2026-12-08: the C_ variant works, the legacy global is MISSING)
     choose("GetNumSpellTabs", {
         { label = "GetNumSpellTabs", build = function() return need("GetNumSpellTabs") end },
         { label = "C_SpellBook.GetNumSpellBookSkillLines", build = function()
@@ -234,7 +238,7 @@ local function buildAPI()
         end },
     })
 
-    -- Spellbook slot: name, subtext (rank) and spell ID  (assumed)
+    -- Spellbook slot: name, subtext (rank) and spell ID  (confirmed on Forever 2026-12-08: the C_ variant works, the legacy global is MISSING)
     choose("GetSpellBookItem", {
         { label = "GetSpellBookItemName + GetSpellBookItemInfo", build = function()
             local fn, fi = need("GetSpellBookItemName"), need("GetSpellBookItemInfo")
@@ -258,7 +262,7 @@ local function buildAPI()
         end },
     })
 
-    -- Item info: same positional returns as the classic GetItemInfo  (assumed)
+    -- Item info: same positional returns as the classic GetItemInfo  (confirmed on Forever 2026-12-08: the C_ variant works, the legacy global is MISSING)
     choose("GetItemInfo", {
         { label = "C_Item.GetItemInfo", build = function() return need("C_Item.GetItemInfo") end },
         { label = "GetItemInfo", build = function() return need("GetItemInfo") end },
@@ -268,7 +272,7 @@ local function buildAPI()
         { label = "GetItemStats", build = function() return need("GetItemStats") end },
     })
 
-    -- Containers  (assumed)
+    -- Containers  (confirmed on Forever 2026-12-08: the C_ variant works, the legacy global is MISSING)
     choose("GetContainerNumSlots", {
         { label = "C_Container.GetContainerNumSlots", build = function() return need("C_Container.GetContainerNumSlots") end },
         { label = "GetContainerNumSlots", build = function() return need("GetContainerNumSlots") end },
@@ -278,7 +282,7 @@ local function buildAPI()
         { label = "GetContainerItemLink", build = function() return need("GetContainerItemLink") end },
     })
 
-    -- Auras, normalised to { name, count, duration, expirationTime, sourceUnit, spellID }  (assumed)
+    -- Auras, normalised to { name, count, duration, expirationTime, sourceUnit, spellID }  (confirmed on Forever 2026-12-08: the C_ variant works, the legacy global is MISSING)
     choose("GetAura", {
         { label = "C_UnitAuras.GetAuraDataByIndex (table)", build = function()
             local f = need("C_UnitAuras.GetAuraDataByIndex")
@@ -424,7 +428,8 @@ end
 -- as on the 12.x retail engine.  It is only tried on demand by /fpl probe cleu.
 local PROBE_EVENTS = {
     "PLAYER_LEVEL_UP", "PLAYER_EQUIPMENT_CHANGED", "CHARACTER_POINTS_CHANGED",
-    "SPELLS_CHANGED", "LEARNED_SPELL_IN_TAB", "PLAYER_TALENT_UPDATE",
+    "SPELLS_CHANGED", "LEARNED_SPELL_IN_SKILL_LINE", "PLAYER_TALENT_UPDATE",
+    "COMBAT_RATING_UPDATE", "UNIT_STATS", "PLAYER_LEVEL_CHANGED", "SKILL_LINES_CHANGED",
     "ACTIVE_TALENT_GROUP_CHANGED", "TRAIT_CONFIG_UPDATED",
     "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED", "PLAYER_DEAD",
     "UNIT_SPELLCAST_SUCCEEDED",
@@ -495,6 +500,48 @@ local function sec(name, fn)
     if not ok then line("SECTION CRASHED HERE: " .. tostring(err)) end
 end
 
+local function dumpNamespace(nsName)
+    local ns = resolve(nsName)
+    if type(ns) ~= "table" then line(nsName .. ": MISSING"); return end
+    local keys = {}
+    for k, v in pairs(ns) do
+        keys[#keys + 1] = tostring(k) .. (type(v) == "function" and "" or ("(" .. type(v) .. ")"))
+    end
+    table.sort(keys)
+    line(nsName .. " (" .. #keys .. " keys): " .. table.concat(keys, ", "))
+end
+
+local function searchGlobals(patterns)
+    for _, pat in ipairs(patterns) do
+        local hits = {}
+        for k, v in pairs(_G) do
+            if type(k) == "string" and type(v) == "function" and k:find(pat) then hits[#hits + 1] = k end
+        end
+        table.sort(hits)
+        if #hits > 60 then
+            local n = #hits
+            for i = #hits, 61, -1 do hits[i] = nil end
+            hits[#hits + 1] = "...(" .. n .. " in all)"
+        end
+        line("global functions matching '" .. pat .. "': " .. (#hits > 0 and table.concat(hits, ", ") or "none"))
+    end
+end
+
+local function tooltipInfoLines(label, fnPath, ...)
+    local fn = resolve(fnPath)
+    if type(fn) ~= "function" then line(label .. ": MISSING"); return end
+    local ok, data = pcall(fn, ...)
+    if not ok then line(label .. ": ERROR " .. tostring(data)); return end
+    if type(data) ~= "table" or type(data.lines) ~= "table" then line(label .. ": " .. fmtVal(data)); return end
+    line(label .. ": " .. #data.lines .. " lines")
+    for _, l in ipairs(data.lines) do
+        local okL, txt = pcall(function()
+            return tostring(l.leftText or "") .. ((l.rightText and l.rightText ~= "") and ("   >> " .. tostring(l.rightText)) or "")
+        end)
+        line("      " .. (okL and txt or "<unreadable line>"))
+    end
+end
+
 local function runProbe()
     out = {}
     local pname = UnitName("player")
@@ -512,7 +559,7 @@ local function runProbe()
     probeCall("GetExpansionLevel()", "GetExpansionLevel")
 
     end)
-    sec("Compatibility layer (all ASSUMED until confirmed)", function()
+    sec("Compatibility layer (confirmed on Forever 2026-12-08, v0.1.2)", function()
     local names = {}
     for k in pairs(API_CHOICE) do names[#names + 1] = k end
     table.sort(names)
@@ -591,6 +638,51 @@ local function runProbe()
                   "GetTalentInfo", firstRanked[1], firstRanked[2])
     end
     probeCall("UnitCharacterPoints(player)", "UnitCharacterPoints", "player")
+    dumpNamespace("C_ClassTalents")
+    dumpNamespace("C_SpecializationInfo")
+    dumpNamespace("C_Traits")
+    probeCall("C_SpecializationInfo.GetSpecialization()", "C_SpecializationInfo.GetSpecialization")
+    probeCall("C_SpecializationInfo.GetTalentInfo({tier=1,column=1})", "C_SpecializationInfo.GetTalentInfo", { tier = 1, column = 1 })
+    probeCall("C_SpecializationInfo.GetNumSpecializationsForClassID(2)", "C_SpecializationInfo.GetNumSpecializationsForClassID", 2)
+    local _, cv = probeCall("C_ClassTalents.GetActiveConfigID()", "C_ClassTalents.GetActiveConfigID")
+    local configID = cv and cv[1]
+    if configID and C_Traits then
+        local okI, ci = pcall(C_Traits.GetConfigInfo, configID)
+        line("C_Traits.GetConfigInfo -> " .. (okI and fmtVal(ci) or ("ERROR " .. tostring(ci))))
+        local trees = okI and type(ci) == "table" and ci.treeIDs or {}
+        for _, treeID in ipairs(trees) do
+            local okN, nodes = pcall(C_Traits.GetTreeNodes, treeID)
+            nodes = okN and nodes or {}
+            line("tree " .. tostring(treeID) .. ": " .. #nodes .. " nodes")
+            local shown, ranked = 0, {}
+            for _, nodeID in ipairs(nodes) do
+                local okNI, ni = pcall(C_Traits.GetNodeInfo, configID, nodeID)
+                if okNI and ni then
+                    if shown < 1 then line("  first GetNodeInfo: " .. fmtVal(ni)); shown = shown + 1 end
+                    local entryID = ni.activeEntry and ni.activeEntry.entryID or (ni.entryIDs and ni.entryIDs[1])
+                    local name = "?"
+                    if entryID then
+                        local okE, ei = pcall(C_Traits.GetEntryInfo, configID, entryID)
+                        if okE and ei and ei.definitionID then
+                            local okD, di = pcall(C_Traits.GetDefinitionInfo, ei.definitionID)
+                            if okD and di then
+                                local sid = di.spellID or di.overriddenSpellID
+                                local sinfo = sid and C_Spell and C_Spell.GetSpellInfo(sid)
+                                name = (sinfo and sinfo.name) or di.overrideName or ("spell " .. tostring(sid))
+                            end
+                        end
+                    end
+                    local cur = ni.currentRank or ni.activeRank or 0
+                    if not isSecret(cur) and cur > 0 then
+                        ranked[#ranked + 1] = string.format("%s %s/%s (pos %s,%s)", name, tostring(cur),
+                            tostring(ni.maxRanks), tostring(ni.posX), tostring(ni.posY))
+                    end
+                end
+            end
+            line("  nodes with points (" .. #ranked .. "): " .. table.concat(ranked, "; "))
+        end
+    end
+    searchGlobals({ "Talent" })
 
     end)
     sec("Spells", function()
@@ -639,11 +731,15 @@ local function runProbe()
         line("API.GetSpellInfo -> " .. (okA and fmtVal(a) or ("ERROR " .. tostring(a))))
         local okC, c = pcall(API.GetSpellPowerCost, id)
         line("API.GetSpellPowerCost -> " .. (okC and fmtVal(c) or ("ERROR " .. tostring(c))))
-        local tl, err = tooltipLines("SetSpellBookItem", targetSlot, BOOKTYPE_SPELL or "spell")
+        probeCall("C_Spell.GetSpellDescription(" .. tostring(id) .. ")", "C_Spell.GetSpellDescription", id)
+        local tl, err = tooltipLines("SetSpellBookItem", targetSlot, spellBank())
         line("GameTooltip:SetSpellBookItem(" .. targetSlot .. ") -> " .. (tl and (#tl .. " lines") or tostring(err)))
         if tl then for _, l in ipairs(tl) do line("    " .. l) end end
         local tl2, err2 = tooltipLines("SetSpellByID", id)
         line("GameTooltip:SetSpellByID(" .. tostring(id) .. ") -> " .. (tl2 and (#tl2 .. " lines") or tostring(err2)))
+        if tl2 then for _, l in ipairs(tl2) do line("    " .. l) end end
+        tooltipInfoLines("C_TooltipInfo.GetSpellByID(" .. tostring(id) .. ")", "C_TooltipInfo.GetSpellByID", id)
+        tooltipInfoLines("C_TooltipInfo.GetSpellBookItem(" .. targetSlot .. ")", "C_TooltipInfo.GetSpellBookItem", targetSlot, spellBank())
     else
         line("Sample spell: none of Holy Shield / Consecration / Judgement found in the spellbook")
     end
@@ -668,6 +764,8 @@ local function runProbe()
     probeCall("GetInventoryItemID(player,17)", "GetInventoryItemID", "player", 17)
     line("NUM_BAG_SLOTS = " .. tostring(NUM_BAG_SLOTS) .. ", BANK_CONTAINER = " .. tostring(BANK_CONTAINER)
          .. ", NUM_BANKBAGSLOTS = " .. tostring(NUM_BANKBAGSLOTS))
+    line("Enum.BagIndex = " .. fmtVal(Enum and Enum.BagIndex))
+    tooltipInfoLines("C_TooltipInfo.GetInventoryItem(player,17)", "C_TooltipInfo.GetInventoryItem", "player", 17)
     probeCall("C_Container.GetContainerNumSlots(0)", "C_Container.GetContainerNumSlots", 0)
     probeCall("GetContainerNumSlots(0)", "GetContainerNumSlots", 0)
     probeCall("C_Container.GetContainerItemInfo(0,1)", "C_Container.GetContainerItemInfo", 0, 1)
@@ -701,7 +799,18 @@ local function runProbe()
     exists("C_DamageMeter")
     exists("issecretvalue")
     exists("C_RestrictedActions")
-    probeCall("LoggingCombat() [read only]", "LoggingCombat")
+    dumpNamespace("C_CombatLog")
+    dumpNamespace("C_DamageMeter")
+    dumpNamespace("C_RestrictedActions")
+    local _, lv = probeCall("LoggingCombat() [read only]", "LoggingCombat")
+    if lv and type(lv[1]) == "boolean" then
+        -- Sets logging to the state it already has: tests whether the call is
+        -- protected without changing anything.
+        probeCall("LoggingCombat(" .. tostring(lv[1]) .. ") [same state]", "LoggingCombat", lv[1])
+    end
+    probeCall("C_Secrets.ShouldUnitPowerBeSecret(player)", "C_Secrets.ShouldUnitPowerBeSecret", "player")
+    probeCall("UnitPowerPercent(player,0)", "UnitPowerPercent", "player", 0)
+    searchGlobals({ "Defense", "Expertise", "Threat", "CombatLog", "Logging", "Secret", "Rating" })
     probeCall("GetInstanceInfo()", "GetInstanceInfo")
     probeCall("IsInInstance()", "IsInInstance")
     probeCall("UnitGUID(player)", "UnitGUID", "player")
