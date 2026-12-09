@@ -1,0 +1,368 @@
+"""Stat-weight model v2 for Phiir (WoW: Forever Protection Paladin).
+
+Version 3.3, 6 Dec 2026 (level 45 sheet; Reckoning lockout on blocks only, Holy Strike coefficient 0.43). Version 3: Adds mana: each pull, Holy Strike, Holy Shield and Seal of Fury go
+on cooldown, then Judgement and Consecration are funded by threat per mana from the starting mana pool plus
+Shield Specialization refunds and MP5. Adds Intellect, Spirit, MP5 and spell crit, and per-ability crit sizes.
+(v2.2 added the TWO_ROLL test option.) Plain Python + numpy. Run: python forever_prot_weights_model.py
+Change CHAR / FIGHT / TALENTS / ASSUMPTIONS as gear, level, talents and patches change, then rerun.
+LOG = measured from Phiir's combat log of 5 Dec 2026 (Uldaman, after the 4 Dec tuning, 1,605 s of combat).
+
+Method
+- Survival: % change in time to die = ln(HP) - ln(net damage taken per second).
+  Incoming swings are simulated so that Holy Shield charges, Redoubt and Reckoning interact;
+  expected damage per swing is exact for each state, and only the state path (charges, procs) is sampled
+  with fixed random numbers, so finite differences are free of noise.
+- Threat: per-second threat from white swings (+ Reckoning extra attacks), Seal of Fury, Judgement of Fury,
+  Holy Strike, Consecration, Holy Shield, Retribution Aura, Mithril Shield Spike, plus a constant for
+  Touch of the Grave and Windfury Totem. Physical x1.8, Holy x2.7 (Righteous Fury, bonuses assumed to add).
+- Weight = (% survival + LAM x % threat) per point, divided by the same for 1 Stamina.
+"""
+import math
+import numpy as np
+
+# ---- Character (7 Dec 2026, level 46, Krol'dok gear: Twilight Barrier, Zarmok's Plated Signet, Krol'dok Warplate 3-piece).
+#      Sheet (7 Dec, Kings + Fortitude + Divine Spirit + camp: Enchanted Lute, Sharpening Wheel +20 Str, Mana Well 29 MP5):
+#      HP 4796, mana 2099, Str 179, Agi 73, Sta 284, Int 81, Spi 126, AP 476, hit 4.5, crit 11.5, spell damage 67, Def 249,
+#      dodge 6.3, parry 6.7, block 6 (log: 5.9), armor 4504, main hand 89-112.
+#      In Krol'dok (log): HP 5411 with a warlock's Blood Pact, spell power 89 (sheet 67; +22 from a group/dungeon buff, source unidentified).
+#      The model uses the in-dungeon HP and spell power, since the fight values come from that run.
+CHAR = dict(LEVEL=46, HP=5411, ARMOR=4504, DEF=249, AP=476, SP=89, DODGE=6.3, PARRY=6.7, BLOCK=5.9,
+            STR=179, HIT=4.5, CRIT=11.5, EXP=0.0, W_MIN=89, W_MAX=112, SPEED=1.9,
+            INT=81, SPI=126,
+            MANA=2099,
+            MP5=29.0)                     # camp Mana Well; LOG: 6.6 mana/s inside the five-second rule (29/5 = 5.8)
+# ---- Fight ----
+FIGHT = dict(MOB_LVL=41,         # LOG Krol'dok 6 Dec: median attacker level 41 (Dec 5 Uldaman: 43)
+             N_MOBS=5, MOB_SPEED=5.56,  # LOG: 5 attackers per pull, 0.90 swings/s landing on you (Dec 5: 3 mobs, 1.27/s)
+             MOB_RAW_HIT=242,    # LOG: median pre-mitigation swing 242 (Dec 5: 164)
+             PHYS_SHARE=0.876,   # LOG: non-swing damage (specials + spells) = 34 per incoming swing -> (1-P)/P x 242 = 34
+             MOB_ARMOR=1849)     # LOG: median armor of mobs you hit
+# ---- Talents (0/24/12, 6 Dec 2026) ----
+TALENTS = dict(
+    HOLY_SHIELD=True, HS_BLOCK=0.24,    # LOG pooled: Dec 1 +30.5+/-4.2, Dec 5 +19.4+/-2.2, Dec 6 +28.7+/-3.0 -> 23.8 (logs disagree, p~0.01)
+    HS_INTERVAL=10.0,                   # on cooldown (v3 rotation). LOG Dec 5: you cast it every 22.7 s
+    REDOUBT=0.235,                      # LOG: six logs, all below 30%: +19.3, 23.7, 26.3, 25.3, 23.7, 21.3 (Dec 6)
+    RECK_BLOCK=0.32, RECK_CRIT=0.80,    # Reckoning 4/5 (level 46): ASSUMED linear from the 3/5 tooltip (24% block, 1.5 s lockout; 60% crit)
+    TOUGHNESS=1.06,                     # 3/5
+    SHIELD_SPEC=1.30,                   # 2/2, +30% to the shield's own block value only (sheet + log fit, v3.5)
+    IMP_RF=0.12,                        # 3/3; LOG: hits land at 0.884 x the armor formula; applied BEFORE block (blocks stop full BV)
+    TWO_ROLL=False,                     # True = block rolled separately on non-avoided swings (crits blockable).
+                                        # LOG: 0 of 256 crits and 0 of 27 crushes taken were blocked across
+                                        # 5 logs (~70 expected if two-roll), so the one-roll table stands.
+)
+# ---- Ability numbers and other assumptions ----
+ASSUMPTIONS = dict(
+    SHIELD_BV=21,          # Twilight Barrier 21 block. Shield Specialization x1.3 applies to it
+    BV_FLAT=19,            # "+X block value of your shield" items: Dragon's Blood Necklace 8 + Zarmok's Plated Signet 11; ALSO x1.3
+    BV_OFFSET=-2,          # LOG 6 Dec, exact integer blocks: 37 (Heart 17 + neck 8, Str ~138), 45 (Twilight 21 + 8), 59 (+ Signet 11, same AP).
+                           # Signet step +14 = 11 x 1.3 at unchanged AP. Fit: BV = 1.3 x (items) + Str/20 - 2 (37.4 / 44.3 / 58.6; Dec 5 log 38.3).
+                           # CHECK: 17 x 1.3 + 8 + Str/20 = 36.6 at Str 129 (sheet: 37) and 37.9 at Str 155 (Dec 5 log median: 38).
+                           # Talent on everything (40.9/42.6) or on shield+necklace (39.0/40.2) fits neither.
+    RF='add',
+    SOF_BASE=20.8, C_SOF=0.093,         # LOG fit, n=647 (tooltip 29 already includes spell power)
+    JOF_BASE=86.5, C_JOF=0.36,          # LOG fit, n=155 (0.429 x 0.82 = 0.35: the 4 Dec cut hit coefficients)
+    JUDGE_CD=11.0, JUDGE_CRIT=4.9,      # LOG: 0.91 casts per 10 s; 4.9% crits
+    HSTRIKE_WPN=0.43, HSTRIKE_BASE=42.5, C_HSTRIKE=0.43, HSTRIKE_CD=14.3,   # coefficient: Crusader +54 per hit / 127 = 0.43 (log fit 0.36 +/- 0.21)
+    CONS_TICK=17.6, C_CONS=0.037, CONS_UPTIME=0.46,                        # LOG fit n=1,897; 0.57 casts per 10 s
+    HSHIELD_DMG=89.634, C_HSHIELD=0.059, HS_THREAT=1.2,   # rank 2 tooltip 94 at 74 SP minus 0.059 x 74; LOG fit (rank 1): 90.6 + 0.059 x SP
+    RET=True, RET_BASE=16.4, C_RET=0.056,                                    # LOG fit n=1,515
+    OUT5_FRAC=0.102,       # LOG Krol'dok 6 Dec: 10.2% (Dec 5: 15.8%) of pull time was >= 5 s after spending mana. Regen measured 18.8 mana/s there,
+                           # exactly 0 inside the rule (1,220 intervals) -> Spirit works in combat outside the five-second rule.
+    SPIKE_DMG=18, SPIKE_PER_BLOCK=1.21,  # LOG: Mithril Shield Spike 18 per proc, 576 procs / 476 blocks
+    CONST_DPS=15.9,                      # LOG: Touch of the Grave 9.4 + Windfury Totem 6.5 damage per s
+    OWN_MISS=0.0, MOB_DODGE=1.7, MOB_PARRY=4.0,   # LOG 6 Dec: 0 misses in 527 swings at 4.5% hit; dodged 1.7%, parried 4.0% (Dec 5 at 3% hit: miss 1.6)
+    GLANCE=0.093, GLANCE_DMG=0.84,                # LOG: 9.3% glancing at 84% of a normal hit
+    JUDGE_MISS=5.2, CONS_MISS=0.5, HSH_MISS=1.3, RET_MISS=0.9,   # LOG; Judgement misses are not covered by Precision
+    MELEE_ACTIVE=0.87,                   # LOG: regular swings per combat second / (1 / weapon speed)
+    ABSORB_EFF=0.56,                     # LOG: Light's Fury absorbed 8.8/s vs 15.7/s seal damage
+    KINGS=1.10,
+    LAM=1.0,
+    # ---- v3: crit and mana ----
+    INT_PER_SPELL_CRIT=54,               # Icy Veins / Warcraft Tavern: 1% spell crit per 54 Int (paladin)
+    MANA_PER_INT=15,
+    CONS_CRIT_MULT=1.5,                  # LOG: Consecration crits x1.5; seal, Holy Strike, Judgement, white x2.0
+    JUDGE_CD_TRUE=8.0, SWIFT_CD=60.0,    # LOG: Judgement every 8.0 s at best (off the GCD); Swift Judgement resets it, 60 s
+    HSTRIKE_CD_TRUE=10.0, CONS_CD=8.0, SEAL_DUR=30.0,   # LOG cooldowns; seal duration ASSUMPTION
+    COST_J=67, COST_HSTRIKE=17, COST_CONS=320, COST_HSHIELD=135, COST_SEAL=140,   # LOG (Holy Shield rank 2 tooltip 135)
+    SS_REFUND=0.04, SS_ICD=3.0,          # LOG: Shield Specialization 84.4 mana per proc at 2,120 max = 4%, max once per 3 s
+    MANA_SPRING=0.0,                     # mana/s from a shaman's Mana Spring (LOG: about 1.9 when present)
+    T_PULL=37.0,                         # LOG: average combat segment, Dec 5
+    START_MANA=0.60,                     # LOG: mean mana at the first cast of 45 pulls (median 54%; 21 pulls fell below 15%)
+    MANA_LIMITED=True,                   # False = v2 behaviour (fixed cast rates)
+)
+
+ITEMS = {
+    "Revelosh's Armguards of the Physician": {'Armor': 115, 'Stamina': 9, 'Intellect': 5, 'Spell power': 3},
+    "Berserker Shackles (+5 Str enchant)":   {'Armor': 109, 'Strength': 12, 'Defense': 6},
+    "Rockshard Pauldrons":                   {'Armor': 209, 'Strength': 3, 'Spell power': 12},
+    "Herod's Shoulder":                      {'Armor': 196, 'Stamina': 15, 'Attack power': 12},
+}
+
+_STREAMS, _SIMS = {}, {}
+
+
+def _stream(n_mobs, speed, T=100000.0, seed=20261206):
+    key = (n_mobs, speed, T, seed)
+    if key not in _STREAMS:
+        rng = np.random.default_rng(seed)
+        ts = []
+        for _ in range(n_mobs):
+            n = int(T / speed * 1.1) + 10
+            iv = speed * (1 + rng.uniform(-0.05, 0.05, n))
+            tt = rng.uniform(0, speed) + np.concatenate([[0.0], np.cumsum(iv[:-1])])
+            ts.append(tt[tt < T])
+        t = np.sort(np.concatenate(ts))
+        u = rng.random((3, len(t)))
+        _STREAMS[key] = (t.tolist(), u[0].tolist(), u[1].tolist(), u[2].tolist(), T)
+    return _STREAMS[key]
+
+
+def simulate(m, d, p, c, b0, n_mobs, speed, tal):
+    """Per-swing average chances (hit, crit, block, block with Holy Shield up), swing rate, Reckoning procs/s."""
+    key = (round(m, 7), round(d, 7), round(p, 7), round(c, 7), round(b0, 7), n_mobs, speed, tuple(sorted(tal.items())))
+    if key in _SIMS:
+        return _SIMS[key]
+    t, u1, u2, u3, T = _stream(n_mobs, speed)
+    hs_on, hsb, rb, hint = tal['HOLY_SHIELD'], tal['HS_BLOCK'], tal['REDOUBT'], tal['HS_INTERVAL']
+    rkb, rkc = tal['RECK_BLOCK'], tal['RECK_CRIT']
+    avoid = m + d + p
+    hs_ch, hs_next, hs_exp = 0, 0.0, -1.0
+    red_left, red_end = 0, -1.0
+    reck_ready, reck = -1.0, 0
+    two = tal.get('TWO_ROLL', False)
+    S_hit = S_crit = S_blk = S_bcrit = S_hs = S_red = S_hsup = 0.0
+    for i in range(len(t)):
+        if two:
+            ti = t[i]
+            if hs_on:
+                while hs_next <= ti:
+                    hs_ch, hs_exp = 4, hs_next + 10.0
+                    hs_next += hint
+                if ti > hs_exp:
+                    hs_ch = 0
+            red_on = red_left > 0 and ti <= red_end
+            B = min(1.0, b0 + (hsb if hs_ch > 0 else 0.0) + (rb if red_on else 0.0))
+            h = 1.0 - avoid - c                      # first roll: miss / dodge / parry / crit / hit
+            S_hit += h * (1 - B); S_crit += c * (1 - B)  # second roll: block on anything not avoided
+            S_blk += h * B; S_bcrit += c * B
+            if hs_ch > 0:
+                S_hs += (1 - avoid) * B; S_hsup += 1
+            if red_on:
+                S_red += 1
+            u = u1[i]
+            if u < avoid:
+                continue
+            v = (u - avoid) / (1 - avoid)
+            blocked = v < B
+            w = v / B if blocked else (v - B) / (1 - B)
+            crit = w < c / (1 - avoid)
+            if blocked:
+                if hs_ch > 0:
+                    hs_ch -= 1
+                if red_on:
+                    red_left -= 1
+            if rb > 0 and u2[i] < 0.10:
+                red_left, red_end = 5, ti + 10.0
+            if blocked and u3[i] < rkb and ti >= reck_ready:   # tooltip: the 1.5 s lockout applies to blocks only
+                reck += 1
+                reck_ready = ti + 1.5
+            elif crit and u3[i] < rkc:
+                reck += 1
+            continue
+        ti = t[i]
+        if hs_on:
+            while hs_next <= ti:
+                hs_ch, hs_exp = 4, hs_next + 10.0
+                hs_next += hint
+            if ti > hs_exp:
+                hs_ch = 0
+        red_on = red_left > 0 and ti <= red_end
+        B = b0 + (hsb if hs_ch > 0 else 0.0) + (rb if red_on else 0.0)
+        h = 1.0 - avoid - c - B
+        if h < 0:
+            raise ValueError('attack table overflow')
+        S_hit += h; S_crit += c; S_blk += B
+        if hs_ch > 0:
+            S_hs += B; S_hsup += 1
+        if red_on:
+            S_red += 1
+        u = u1[i]
+        if u < avoid:
+            continue
+        u -= avoid
+        if u < B:
+            if hs_ch > 0:
+                hs_ch -= 1
+            if red_on:
+                red_left -= 1
+            if u3[i] < rkb and ti >= reck_ready:     # tooltip: the 1.5 s lockout applies to blocks only
+                reck += 1
+                reck_ready = ti + 1.5
+        elif u < B + c:
+            if u3[i] < rkc:
+                reck += 1
+        if rb > 0 and u2[i] < 0.10:
+            red_left, red_end = 5, ti + 10.0
+    n = len(t)
+    out = dict(hit=S_hit / n, crit=S_crit / n, blk=S_blk / n, bcrit=S_bcrit / n, hs=S_hs / n, red_up=S_red / n,
+               hs_up=S_hsup / n, rate=n / T, reck=reck / T)
+    _SIMS[key] = out
+    return out
+
+
+def model(c=CHAR, f=FIGHT, t=TALENTS, a=ASSUMPTIONS, **override):
+    a = {**a, **{k: v for k, v in override.items() if k in a}}
+    f = {**f, **{k: v for k, v in override.items() if k in f}}
+    t = {**t, **{k: v for k, v in override.items() if k in t}}
+    c = {**c, **{k: v for k, v in override.items() if k in c}}
+    s, W_AVG, kings, SS = c['SPEED'], (c['W_MIN'] + c['W_MAX']) / 2, a['KINGS'], t['SHIELD_SPEC']
+    mob_skill = f['MOB_LVL'] * 5
+    K_in = 400 + 85 * f['MOB_LVL']
+    arm_out = 1 - f['MOB_ARMOR'] / (f['MOB_ARMOR'] + 400 + 85 * c['LEVEL'])
+    glance = 1 - a['GLANCE'] * (1 - a['GLANCE_DMG'])
+    holy = 2.7 if a['RF'] == 'add' else 1.8 * 1.9
+    phys = 1.8
+    MA = a['MELEE_ACTIVE']
+    base = dict(HP=c['HP'], ARMOR=c['ARMOR'], DEF=c['DEF'], DODGE=c['DODGE'], PARRY=c['PARRY'], BLOCK=c['BLOCK'],
+                BV=(a['SHIELD_BV'] + a['BV_FLAT']) * SS + c['STR'] / 20 + a['BV_OFFSET'], SP=c['SP'], AP=c['AP'], HIT=c['HIT'], CRIT=c['CRIT'],
+                EXP=c['EXP'], INT=c['INT'], SPI=c['SPI'], MANA=c['MANA'], MP5=c['MP5'], SCRIT=0.0)
+    T_P = a['T_PULL']
+
+    def evaluate(st):
+        dd = st['DEF'] - mob_skill
+        adj = 0.04 * (st['DEF'] - mob_skill) - 0.04 * (c['DEF'] - c['LEVEL'] * 5)
+        sr = simulate((5 + 0.04 * dd) / 100, (st['DODGE'] + adj) / 100, (st['PARRY'] + adj) / 100,
+                      max(0.0, 5 - 0.04 * dd) / 100, (st['BLOCK'] + adj) / 100, f['N_MOBS'], f['MOB_SPEED'], t)
+        dh, de = st['HIT'] - c['HIT'], st['EXP'] - c['EXP']
+        l = 1 - (max(0.0, a['OWN_MISS'] - dh) + max(0.0, a['MOB_DODGE'] - de) + max(0.0, a['MOB_PARRY'] - de)) / 100
+        lj = 1 - max(0.0, a['JUDGE_MISS'] - dh) / 100
+        lc = 1 - max(0.0, a['CONS_MISS'] - dh) / 100
+        lh, lr = 1 - a['HSH_MISS'] / 100, 1 - a['RET_MISS'] / 100
+        cf = 1 + st['CRIT'] / 100                                   # melee crit (white swings), x2
+        spell_crit = (st['CRIT'] + st['INT'] / a['INT_PER_SPELL_CRIT'] + st['SCRIT']) / 100   # all Int, not just added Int
+        cs = 1 + spell_crit                                          # seal, Holy Strike: x2 crits (LOG)
+        cc = 1 + (a['CONS_CRIT_MULT'] - 1) * spell_crit              # Consecration: x1.5 crits (LOG)
+        cj = 1 + (a['JUDGE_CRIT'] + (st['CRIT'] - c['CRIT'])) / 100  # Judgement: own low crit rate, gear crit adds
+        # survival
+        D = f['MOB_RAW_HIT'] * (1 - st['ARMOR'] / (st['ARMOR'] + K_in))
+        rf = 1 - t['IMP_RF']
+        Dr = rf * D                                    # Imp. RF reduces the hit first; the block then removes full BV (LOG)
+        r = sr['rate']
+        phys_in = r * (sr['hit'] * Dr + sr['crit'] * 2 * Dr + sr['blk'] * max(0.0, Dr - st['BV'])
+                       + sr['bcrit'] * max(0.0, 2 * Dr - st['BV']))
+        mag = r * f['MOB_RAW_HIT'] * (1 - f['PHYS_SHARE']) / f['PHYS_SHARE']
+        gross = phys_in + rf * mag
+        seal = a['SOF_BASE'] + a['C_SOF'] * st['SP']
+        absorb = min(a['ABSORB_EFF'] * MA * l * seal / s, gross)
+        net = gross - absorb
+        ln_ttd = 100 * (math.log(st['HP']) - math.log(net))
+        # damage per second by source
+        w = W_AVG + (st['AP'] - c['AP']) / 14 * s
+        e = sr['reck']
+        swings = MA / s + e
+        blocks = r * (sr['blk'] + sr['bcrit'])
+        # damage per cast of the mana-gated abilities
+        per_j = lj * cj * (a['JOF_BASE'] + a['C_JOF'] * st['SP'])
+        per_h = l * cs * (a['HSTRIKE_WPN'] * w + a['HSTRIKE_BASE'] + a['C_HSTRIKE'] * st['SP'])
+        n_full = min(f['N_MOBS'], 4)
+        per_c = lc * cc * 8 * (n_full * (a['CONS_TICK'] + a['C_CONS'] * st['SP']) + max(0, f['N_MOBS'] - 4) * 6)
+        if a['MANA_LIMITED']:
+            # Casts available in one pull, everything on cooldown
+            max_j = T_P / a['JUDGE_CD_TRUE'] + T_P / a['SWIFT_CD']
+            max_h = T_P / a['HSTRIKE_CD_TRUE']
+            max_c = T_P / a['CONS_CD']
+            n_hs = T_P / t['HS_INTERVAL'] if t['HOLY_SHIELD'] else 0.0
+            n_seal = T_P / a['SEAL_DUR']
+            # Mana: starting pool + Shield Specialization refunds (4% of max per block, once per 3 s) + MP5 + Mana Spring
+            ss_procs = blocks / (1 + a['SS_ICD'] * blocks)
+            spirit_regen = (st['SPI'] / 5 + 15) / 2 * a['OUT5_FRAC']      # Classic paladin: Spi/5 + 15 per 2 s tick, outside the 5-s rule
+            income = ss_procs * a['SS_REFUND'] * st['MANA'] + st['MP5'] / 5 + a['MANA_SPRING'] + spirit_regen
+            avail = a['START_MANA'] * st['MANA'] + income * T_P
+            # Fixed spend first (Holy Strike, Holy Shield, Seal: highest threat per mana), then the rest by threat per mana
+            avail -= n_hs * a['COST_HSHIELD'] + n_seal * a['COST_SEAL']
+            casts = {}
+            for name, per, cost, mx in sorted([('holy_strike', per_h, a['COST_HSTRIKE'], max_h),
+                                               ('judgement', per_j, a['COST_J'], max_j),
+                                               ('consecration', per_c, a['COST_CONS'], max_c)],
+                                              key=lambda x: -x[1] / x[2]):
+                n = max(0.0, min(mx, avail / cost))
+                casts[name] = n
+                avail -= n * cost
+            rate = {k: v / T_P for k, v in casts.items()}
+            mana_info = dict(mana_income=income, cons_casts_frac=casts['consecration'] / max_c,
+                             judge_casts_frac=casts['judgement'] / max_j, mana_left=max(0.0, avail))
+        else:
+            rate = dict(judgement=1 / a['JUDGE_CD'], holy_strike=1 / a['HSTRIKE_CD'], consecration=a['CONS_UPTIME'] / 8)
+            mana_info = {}
+        dmg = dict(
+            white=swings * l * w * arm_out * glance * cf,
+            seal=swings * l * seal * cs,
+            judgement=rate['judgement'] * per_j,
+            holy_strike=rate['holy_strike'] * per_h,
+            consecration=rate['consecration'] * per_c,
+            holy_shield=r * sr['hs'] * lh * (a['HSHIELD_DMG'] + a['C_HSHIELD'] * st['SP']),
+            ret_aura=(r * (sr['hit'] + sr['crit'] + sr['blk'] + sr['bcrit']) * lr * (a['RET_BASE'] + a['C_RET'] * st['SP'])) if a['RET'] else 0.0,
+            shield_spike=blocks * a['SPIKE_PER_BLOCK'] * a['SPIKE_DMG'],
+            other=a['CONST_DPS'])
+        mult = dict(white=phys, seal=holy, judgement=holy, holy_strike=holy, consecration=holy,
+                    holy_shield=holy * a['HS_THREAT'], ret_aura=holy, shield_spike=phys, other=phys)
+        parts = {k: v * mult[k] for k, v in dmg.items()}
+        info = dict(net_dtps=net, absorb=absorb, block_avg=sr['blk'] + sr['bcrit'], hs_up=sr['hs_up'], hs_procs_per_s=r * sr['hs'],
+                    redoubt_up=sr['red_up'], reck_per_s=e, blocks_per_s=blocks, swings_in_per_s=r, dps=sum(dmg.values()),
+                    **mana_info)
+        return ln_ttd, sum(parts.values()), parts, dmg, info
+
+    L0, T0, parts0, dmg0, info0 = evaluate(base)
+    STATS = {
+        'Stamina': ({'HP': 15 * kings}, 10),
+        'Defense': ({'DEF': 1}, 5),
+        'Armor': ({'ARMOR': t['TOUGHNESS']}, 100),
+        'Spell power': ({'SP': 1}, 10),
+        'Attack power': ({'AP': 1}, 20),
+        'Strength': ({'AP': 2 * kings, 'BV': kings / 20}, 10),
+        'Agility': ({'ARMOR': 2 * kings, 'DODGE': kings / 20, 'CRIT': kings / 20}, 10),
+        'Hit (1%)': ({'HIT': 1}, 1),
+        'Expertise (1%)': ({'EXP': 1}, 1),
+        'Crit (1%)': ({'CRIT': 1}, 1),
+        'Dodge (1%)': ({'DODGE': 1}, 1),
+        'Parry (1%)': ({'PARRY': 1}, 1),
+        'Block (1%)': ({'BLOCK': 1}, 1),
+        'Block value': ({'BV': SS}, 10),    # any "+X block value (of your shield)" item, x1.3 from Shield Specialization
+        'Intellect': ({'INT': kings, 'MANA': a['MANA_PER_INT'] * kings}, 10),
+        'Spirit': ({'SPI': kings}, 10),                 # regen only outside the five-second rule (OUT5_FRAC of pull time)
+        'MP5': ({'MP5': 1}, 5),
+        'Spell crit (1%)': ({'SCRIT': 1}, 1),          # spell-only crit, e.g. "+1% crit with spells"
+    }
+    eff = {}
+    for name, (delta, k) in STATS.items():
+        st = dict(base)
+        for key, v in delta.items():
+            st[key] += v * k
+        L1, T1, _, _, _ = evaluate(st)
+        eff[name] = ((L1 - L0) / k, 100 * (T1 / T0 - 1) / k)
+    sv = eff['Stamina'][0]
+    w_surv = {k: x / sv for k, (x, y) in eff.items()}
+    w_thr = {k: y / sv for k, (x, y) in eff.items()}
+    weights = {k: w_surv[k] + a['LAM'] * w_thr[k] for k in eff}
+    return dict(weights=weights, w_surv=w_surv, w_thr=w_thr, eff=eff, threat=T0, parts=parts0, dmg=dmg0, info=info0)
+
+
+def score(weights, items=ITEMS):
+    return {n: sum(weights.get(k, 0) * v for k, v in st.items()) for n, st in items.items()}
+
+
+def tie_lambda(m, a, b, items=ITEMS):
+    """Threat weight at which items a and b score the same (None if they never cross)."""
+    sa, ta = score(m['w_surv'], items), score(m['w_thr'], items)
+    dt = ta[a] - ta[b]
+    return None if dt == 0 else -(sa[a] - sa[b]) / dt
+
+
+SCENARIOS = [('3-mob pull', {}), ('single target', dict(N_MOBS=1, CONS_UPTIME=0.0)),
+             ('survival only', dict(LAM=0.0)), ('threat double', dict(LAM=2.0))]
+
+if __name__ == '__main__':
+    for label, kw in SCENARIOS:
+        m = model(**kw)
+        print(label, {k: round(float(v), 2) for k, v in m['weights'].items()})
+        print('   ', {k: round(float(v), 1) for k, v in score(m['weights']).items()})

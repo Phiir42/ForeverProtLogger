@@ -1,0 +1,9 @@
+## Interface: 120005
+## Title: MidnightGatherLogger
+## Notes: Records per-gather yield, stats, and prices for offline analysis. |n|nUse /mgl for commands.
+## Author: MidnightGatherLogger contributors
+## Version: 1.0.4
+## SavedVariables: MidnightGatherLoggerDB
+## OptionalDeps: Auctionator
+
+MidnightGatherLogger.lua
