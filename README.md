@@ -18,7 +18,7 @@ inputs/              generated JSON (gitignored)
 
 1. Run `scripts\deploy.ps1`. It copies `ForeverProtLogger\` into `C:\Program Files (x86)\World of Warcraft\_forever_\Interface\AddOns\`. All paths are in `scripts/constants.yaml`.
 2. The `.toc` declares `## Interface: 16001`, the same number other Forever addons use (client 1.60.1). If the game lists it as out of date, tick **Load out of date AddOns**.
-3. Restart the client the first time, since `/reload` doesn't pick up new addons. Chat shows `FPL v0.1.0 loaded`. After later updates, deploy again and `/reload`.
+3. `/reload` (or log in). Chat shows `FPL v0.1.0 loaded`. If it doesn't appear in the AddOns list, restart the client. After later updates, deploy again and `/reload`.
 
 ## Commands (Phase 0)
 
