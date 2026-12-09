@@ -83,7 +83,7 @@ class ClassifyAuras(unittest.TestCase):
         self.assertIn("'str': 12", msg)
 
     def test_unknown_rank_of_a_known_buff_names_the_ranks_on_file(self):
-        snap = dict(auras=[aura(1245, "Power Word: Fortitude", "Increases Stamina by 8.", rank="Rank 1")])
+        snap = dict(auras=[aura(999998, "Power Word: Fortitude", "Increases Stamina by 8.", rank="Rank 9")])
         with self.assertRaises(fe.UnknownBuffs) as cm:
             fe.classify_auras(snap, CONSTS, {})
         self.assertIn("this rank isn't in the table", str(cm.exception))
@@ -317,6 +317,286 @@ class DiffRows(unittest.TestCase):
 
 
 # ---------------------------------------------------------------------------
+class BuffTexts(unittest.TestCase):
+    def test_two_stats_in_one_text(self):
+        for text in ("Stamina and Spirit increased by 12.", "Increases Stamina and Spirit by 12.",
+                     "Increases your Stamina by 12 and your Spirit by 12."):
+            self.assertEqual(fe.parse_effects(text), {"sta": 12, "spi": 12}, text)
+        self.assertEqual(fe.parse_effects("Increases attack power by 140 and chance to hit by 5%."),
+                         {"ap": 140, "hit_pct": 5})
+
+    def test_unread_numbers(self):
+        self.assertEqual(fe.unread_numbers("Increases Stamina by 12 and your Frobs by 8."), ["8"])
+        self.assertEqual(fe.unread_numbers("Stamina increased by 15 for 30 min."), [])
+
+    def test_tooltip_buff_with_a_number_it_cant_read_stops(self):
+        snap = dict(auras=[aura(1249519, "Well Fed", "Increases Stamina by 12 and your Frobs by 8.")])
+        with self.assertRaises(fe.UnknownBuffs) as cm:
+            fe.classify_auras(snap, CONSTS, {})
+        self.assertIn("the numbers ['8'] in it weren't read", str(cm.exception))
+
+    def test_tooltip_buff_with_two_stats(self):
+        (rec,) = fe.classify_auras(dict(auras=[aura(1249519, "Well Fed", "Stamina and Spirit increased by 12.")]),
+                                   CONSTS, {})
+        self.assertEqual(rec["effects"], {"sta": 12, "spi": 12})
+
+    def test_level_scaled_group_buff_reads_its_tooltip(self):
+        (rec,) = fe.classify_auras(dict(auras=[aura(11767, "Blood Pact", "Stamina increased by 51.", rank="Rank 5")]),
+                                   CONSTS, {})
+        self.assertEqual((rec["kind"], rec["effects"]), ("group", {"sta": 51}))
+
+    def test_camp_part_naming_more_than_its_row_stops(self):
+        text = "Gained the following:\\nFirst Aid Kit: Increases Stamina by 20 and Spirit by 4."
+        with self.assertRaises(fe.UnknownBuffs) as cm:
+            fe.classify_auras(dict(auras=[aura(1229741, "Camp Benefits", text)]), CONSTS, {})
+        self.assertIn("the text also names ['spi']", str(cm.exception))
+
+
+class ByNameAuras(unittest.TestCase):
+    def test_another_paladins_aura_is_taken_off_with_its_stats(self):
+        (rec,) = fe.classify_auras(dict(auras=[aura(424242, "Devotion Aura", "Armor increased by 505.")]), CONSTS, {})
+        self.assertEqual((rec["kind"], rec["effects"]), ("group", {"armor": 505}))
+        self.assertIn("cast by party1, not you", rec["notes"])
+
+    def test_your_own_is_kept(self):
+        (rec,) = fe.classify_auras(dict(auras=[aura(424242, "Devotion Aura", "Armor increased by 505.", mine=True,
+                                                    source="player")]), CONSTS, {})
+        self.assertEqual(rec["kind"], "self")
+
+    def test_retribution_aura_needs_to_be_yours(self):
+        theirs = fe.classify_auras(dict(auras=[aura(10301, "Retribution Aura", "Does 20 Holy damage.")]), CONSTS, {})
+        self.assertEqual(theirs[0]["kind"], "group")
+        self.assertEqual(theirs[0]["effects"], {})
+
+
+class WeaponOils(unittest.TestCase):
+    def oiled(self, name):
+        return dict(auras=[], equipped=[dict(slot=16, name="Sacrificial Sword",
+                                             tooltip=[dict(l="Sacrificial Sword"), dict(l=name, v_left="(18 min)")])])
+
+    def test_known_oil_is_a_consumable(self):
+        (rec,) = fe.classify_auras(self.oiled("Lesser Wizard Oil"), CONSTS, {})
+        self.assertEqual((rec["kind"], rec["effects"], rec["spell_id"]), ("consumable", {"sp": 16}, None))
+        self.assertIn("(18 min) left", rec["notes"])
+
+    def test_unknown_oil_stops(self):
+        with self.assertRaises(fe.UnknownBuffs) as cm:
+            fe.classify_auras(self.oiled("Dense Sharpening Stone"), CONSTS, {})
+        self.assertIn("weapon enchant Dense Sharpening Stone", str(cm.exception))
+
+    def test_oil_spell_power_comes_off(self):
+        items = dict(unit_stat=dict(str=150, agi=64, sta=277, int=74, spi=115), equipped=[dict(stats={"Spell power": 51})],
+                     sets=[])
+        (oil,) = fe.classify_auras(self.oiled("Lesser Wizard Oil"), CONSTS, {})
+        c, removed, kept, sp, info = fe.buff_independent(char(SP=67), [oil], CONSTS, {}, items,
+                                                         dict(min=25, max=47, speed=1.9))
+        self.assertEqual(c["SP"]["value"], 51)
+        self.assertEqual(sp["unexplained"], 0.0)
+
+
+class Kings(unittest.TestCase):
+    def test_every_stat_multiplier_counts(self):
+        camp = buff("Camp Benefits", "camp", stat_mult=1.08)
+        camp["parts"] = [dict(name="Fish Bowl", effects={"stat_mult": 1.08})]
+        v = fe.kings_value([camp, buff("Blessing of Kings", "self", stat_mult=1.1)], "the snapshot's")
+        self.assertAlmostEqual(v["value"], 1.188)
+        self.assertIn("Fish Bowl x1.08", v["note"])
+        self.assertEqual(fe.kings_value([], "your own")["value"], 1.0)
+
+
+class ItemLines(unittest.TestCase):
+    def rec(self, *lines):
+        it = dict(name="Thing", item_id=1, slot=13, equip_loc="INVTYPE_TRINKET", **{"class": "Armor"},
+                  subclass="Miscellaneous", req_level=40, stats={}, tooltip=[dict(l="Thing")] + list(lines))
+        return fe.item_record(it, CONSTS, {}, 48)
+
+    def test_use_and_proc_lines_are_not_stats(self):
+        r = self.rec(dict(l="Use: Increases the block value of your shield by 200 for 20 sec."),
+                     dict(l="Equip: Increased Defense +3."))
+        self.assertEqual(r["stats"], {"Defense": 3.0})
+        self.assertIn("Use: Increases the block value of your shield by 200 for 20 sec.", r["unscored"])
+
+    def test_set_lines_carry_pieces_and_stats(self):
+        r = self.rec(dict(l="Set: +100 Armor.", c="00ff00"), dict(l="(3) Set: Increased Defense +5.", c="808080"))
+        self.assertEqual([(x["pieces"], x["stats"], x["active"]) for x in r["set_lines"]],
+                         [(None, {"Armor": 100.0}, True), (3, {"Defense": 5.0}, False)])
+
+    def test_temporary_weapon_enchant(self):
+        r = self.rec(dict(l="Lesser Wizard Oil", v_left="(18 min)"))
+        self.assertEqual(r["temp_enchants"], [dict(name="Lesser Wizard Oil", left="(18 min)")])
+        self.assertEqual(r["stats"], {})
+
+
+class MatchPulls(unittest.TestCase):
+    def lp(self, index, t0, dur):
+        return dict(index=index, t0=t0, t1=t0 + dur, duration_s=dur)
+
+    def match(self, a, lps):
+        return fe.match_pulls([a], lps, 3.0, CONSTS["pulls"]["min_pull_s"], CONSTS["export"]["min_match_cover"])
+
+    def test_stray_swing_is_turned_down(self):
+        pairs, rej = self.match(dict(id=18, start=1000.0, stop=1028.1), [self.lp(58, 1001.0, 0.023)])
+        self.assertIsNone(pairs[0][1])
+        self.assertIn("only 0.023 s of it (log pull 58)", rej[0][2])
+
+    def test_low_cover_is_turned_down(self):
+        pairs, rej = self.match(dict(id=1, start=1000.0, stop=1100.0), [self.lp(1, 1090.0, 10.0)])
+        self.assertIsNone(pairs[0][1])
+        self.assertIn("covers only 10%", rej[0][2])
+
+    def test_short_real_pull_is_kept(self):
+        lp = self.lp(44, 1000.5, 5.231)
+        pairs, rej = self.match(dict(id=5, start=1000.0, stop=1006.9), [lp])
+        self.assertIs(pairs[0][1], lp)
+        self.assertEqual(rej, [])
+
+
+class Selection(unittest.TestCase):
+    def snap(self, sid, t, level, item):
+        return dict(id=sid, time=t, date=f"d{sid}", complete=True, header=dict(level=level),
+                    equipped=[dict(slot=1, item_id=item), dict(slot=4, item_id=sid)])     # the shirt changes every time
+
+    def test_default_runs_from_the_last_change_to_the_next(self):
+        snaps = [self.snap(1, 100, 47, 1), self.snap(2, 200, 47, 1), self.snap(3, 300, 48, 1), self.snap(4, 400, 48, 2)]
+        db = dict(pulls=[dict(id=i, start=t) for i, t in ((1, 150), (2, 250), (3, 350), (4, 450))])
+        args = types.SimpleNamespace(since=None, until=None, instance=None)
+        sel, rule = fe.select_pulls(db, snaps, snaps[1], args, CONSTS)
+        self.assertEqual([p["id"] for p in sel], [1, 2])
+        self.assertIn("no level-up or gear change up to snapshot #2", rule)
+        self.assertIn("until the next one: snapshot #3 d3 (level 47 -> 48)", rule)
+        sel, rule = fe.select_pulls(db, snaps, snaps[2], args, CONSTS)
+        self.assertEqual([p["id"] for p in sel], [3])
+        self.assertIn("until the next one: snapshot #4 d4 (gear change)", rule)
+        sel, rule = fe.select_pulls(db, snaps, snaps[3], args, CONSTS)
+        self.assertEqual([p["id"] for p in sel], [4])
+        self.assertNotIn("until", rule)
+
+
+class StartMana(unittest.TestCase):
+    def lp(self, start, age, first=None, first_cast=None):
+        return dict(mana=dict(max=2000, start=start, start_age_s=age, first_cast=first_cast), _mana_first=first)
+
+    def test_fresh_reading(self):
+        v, src = fe.start_mana(self.lp(1000, 0.0, first=(1500, 2000, 0.2)), 1.0)
+        self.assertEqual(v, 0.5)
+        self.assertEqual(src, "the last reading before the pull")
+
+    def test_stale_reading_gives_way_to_the_first_in_the_pull(self):
+        v, src = fe.start_mana(self.lp(216, 20.2, first=(450, 2000, 0.0)), 1.0)
+        self.assertEqual(v, 0.225)
+        self.assertIn("20.2 s old", src)
+
+    def test_then_the_first_cast(self):
+        v, src = fe.start_mana(self.lp(216, 20.2, first_cast=900), 1.0)
+        self.assertEqual(v, 0.45)
+        self.assertIn("first cast", src)
+
+
+class ChooseCoefs(unittest.TestCase):
+    MODEL = fe.load_model()
+
+    def tip(self, coef, se, values):
+        return dict(coef=coef, coef_se=se, n_sp=2, scope="level 47",
+                    points=[dict(level=47, sp=sp, values=[v]) for sp, v in zip((67, 83), values)])
+
+    def probe(self, name, coef, se, rng=16, hits=300):
+        return {f"{name}|fit_coef": coef, f"{name}|fit_se": se, f"{name}|sp_range": rng, f"{name}|hits": hits}
+
+    def test_rules(self):
+        tips = {"Retribution Aura": self.tip(0.0, 0.0255, (16, 16)), "Seal of Fury": self.tip(0.0625, 0.0255, (26, 27)),
+                "Holy Shield": self.tip(0.0625, 0.0255, (94, 95))}
+        probe = {**self.probe("Retribution Aura", 0.0587, 0.0014), **self.probe("Seal of Fury", 0.0913, 0.0077),
+                 **self.probe("Holy Shield", 0.05, 0.05), **self.probe("Consecration", 0.05, 0.005)}
+        out = fe.choose_coefs(tips, probe, CONSTS, self.MODEL)
+        ret, sof = out["Retribution Aura"], out["Seal of Fury"]
+        self.assertEqual((ret["source"], ret["value"]), ("log", 0.0587))          # 2.3 se apart: the log
+        self.assertIn("doesn't move with spell power", ret["note"])
+        w1, w2 = 1 / 0.0077 ** 2, 1 / 0.0255 ** 2
+        self.assertEqual(sof["source"], "log+tooltip")                            # 1.1 se apart: combined
+        self.assertAlmostEqual(sof["value"], (w1 * 0.0913 + w2 * 0.0625) / (w1 + w2))
+        self.assertAlmostEqual(sof["se"], math.sqrt(1 / (w1 + w2)))
+        self.assertEqual(out["Holy Shield"]["source"], "tooltip")                 # log fit not resolved
+        self.assertEqual(out["Consecration"]["source"], "log")                    # no tooltip slope
+        self.assertEqual(out["Holy Strike"]["source"], "model")                   # neither
+
+
+class Ranks(unittest.TestCase):
+    SNAPS = [dict(id=1, spellbook=dict(spells=[dict(name="Holy Shield", rank="Rank 1", spell_id=20925)])),
+             dict(id=2, spellbook=dict(spells=[dict(name="Holy Shield", rank="Rank 2", spell_id=20927)]))]
+
+    def test_cast_ids_name_the_rank(self):
+        rank_of = fe.spell_ranks(self.SNAPS)
+        lp = dict(casts={"Holy Shield": dict(ids=[20927])})
+        self.assertEqual(fe.pull_ranks(lp, self.SNAPS[0], CONSTS, rank_of)["Holy Shield"], ("Rank 2", "cast in the pull"))
+        self.assertEqual(fe.pull_ranks(dict(casts={}), self.SNAPS[0], CONSTS, rank_of)["Holy Shield"],
+                         ("Rank 1", "snapshot #1"))
+
+
+class LogValues(unittest.TestCase):
+    """log_values on hand-made pulls, with the parser's summary replaced by a made-up one."""
+
+    def pull(self, **kw):
+        p = dict(duration_s=50.0, incoming_melee={}, outgoing_white=dict(outcomes={}), extra_attacks={}, abilities={},
+                 attackers={}, incoming_landed=[], mana=dict(start=1000, max=2000, start_age_s=0.0, first_cast=None),
+                 _hits={})
+        p.update(kw)
+        return p
+
+    def run_lv(self, pulls, summary, **ctx):
+        old = fe.pc.summarize
+        fe.pc.summarize = lambda pulls, consts: summary
+        try:
+            return fe.log_values(pulls, CONSTS, dict(n_mobs=1, **ctx))
+        finally:
+            fe.pc.summarize = old
+
+    def test_judgement_rate_counts_every_judgement_of_fury(self):
+        jof = dict(hits=10, crits=1, misses={"MISS": 1}, miss_pct=8.3, crit_pct=9.1)
+        lv = self.run_lv([self.pull()], dict(combat_s=100.0, abilities={"Judgement of Fury": jof},
+                                             casts={"Judgement": dict(n=9)}))
+        self.assertAlmostEqual(lv["JUDGE_CD"], 100 / 12)
+        self.assertEqual(lv["JUDGE_CD|n"], 12)
+
+    def test_hits_at_another_rank_are_left_out(self):
+        hs = dict(hits=4, crits=0, misses={}, miss_pct=0.0, crit_pct=0.0)
+        old = self.pull(_ranks={"Holy Shield": ("Rank 1", "snapshot #1")}, _hits={"Holy Shield": [(67, 80, 80, None)] * 2})
+        new = self.pull(_ranks={"Holy Shield": ("Rank 2", "cast in the pull")},
+                        _hits={"Holy Shield": [(67, 95, 95, None)] * 2})
+        lv = self.run_lv([old, new], dict(combat_s=100.0, abilities={"Holy Shield": hs}, casts={}),
+                         ranks_now={"Holy Shield": "Rank 2"})
+        self.assertEqual((lv["Holy Shield|hits"], lv["Holy Shield|other_rank_hits"]), (2, 2))
+        self.assertEqual(lv["Holy Shield|mean"], 95)
+
+    def test_start_mana_uses_the_checked_reading(self):
+        lv = self.run_lv([self.pull(_start_mana=(0.25, "x")), self.pull()], dict(combat_s=100.0, abilities={}, casts={}))
+        self.assertAlmostEqual(lv["START_MANA"], (0.25 + 0.5) / 2)
+
+    def test_sample_sizes(self):
+        p = self.pull(attackers={"a": dict(level=45), "b": dict(level=-1)},
+                      incoming_landed=[[100, 250, 0, False, "none", "hit"], [0, None, 0, False, "none", "absorb_full"]])
+        lv = self.run_lv([p], dict(combat_s=100.0, abilities={}, casts={}, attacker_level_median=45,
+                                   swing_base_median_all_landed=250))
+        self.assertEqual((lv["MOB_LVL|n"], lv["MOB_RAW_HIT|n"]), (1, 1))
+
+
+class CharVsPulls(unittest.TestCase):
+    def test_differences_are_named(self):
+        auras = [dict(spell_id=16609, name="Warchief's Blessing", kind="world", effects={}),
+                 dict(spell_id=2791, name="Power Word: Fortitude", kind="group", effects={})]
+        pairs = [(dict(id=1, buffs=[2791, 1229741]), dict(_snapshot=2)),
+                 (dict(id=2, buffs=[2791, 1229741, 25780]), dict(_snapshot=2)), (dict(id=3, buffs=[2791]), None)]
+        r = fe.char_vs_pulls(dict(id=9), auras, pairs, CONSTS, {25780: dict(name="Righteous Fury")})
+        self.assertEqual(r["pulls"], 2)
+        self.assertIn("Warchief's Blessing (in 0 of 2 pulls)", r["text"])
+        self.assertIn("the pulls had Camp Benefits (2 of 2)", r["text"])
+        self.assertNotIn("Fortitude", r["text"])
+        self.assertNotIn("Righteous Fury", r["text"])      # yours, no stat
+        r = fe.char_vs_pulls(dict(id=9), auras, pairs, CONSTS, {})
+        self.assertIn("spell 25780 (1 of 2)", r["text"])   # a buff the export can't name is listed
+        self.assertIn("--snapshot 2 exports the sheet as it was then", r["text"])
+
+
+# ---------------------------------------------------------------------------
 SV = CONSTS["paths"]["saved_variables"]
 
 
@@ -376,11 +656,54 @@ class RealZulFarrak(unittest.TestCase):
         self.assertEqual(r["used"], 209)
         self.assertLess(abs(r["swings"]["offset"] - 209), 3 * r["swings"]["se"] + 2)
 
-    def test_judgement_coefficient_from_level_47_tooltips(self):
+    def test_judgement_coefficient_from_the_log_and_the_tooltips(self):
         c = self.d["ASSUMPTIONS"]["C_JOF"]
-        self.assertEqual(c["source"], "tooltip")
-        self.assertAlmostEqual(c["value"], 0.375, places=3)
+        self.assertEqual(c["source"], "pulls:n=17+tooltip")         # log 0.41 +/- 0.05 and tooltips 0.375 agree
+        self.assertLess(abs(c["value"] - 0.38), 0.01)
         self.assertIn("+3.00 for level 48", self.d["ASSUMPTIONS"]["JOF_BASE"]["note"])
+
+    def test_retribution_coefficient_from_the_log(self):
+        c = self.d["ASSUMPTIONS"]["C_RET"]                         # the tooltip reads 16 at 67 and at 83 spell power
+        self.assertEqual(c["source"], "pulls:n=17")
+        self.assertLess(abs(c["value"] - 0.058), 0.003)
+        self.assertIn("doesn't move with spell power", c["note"])
+
+    def test_stray_pull_is_skipped(self):
+        (p18,) = [p for p in self.d["per_pull"] if p["addon_ids"] == [18]]
+        self.assertIn("only 0.023 s of it", p18["skip"])
+        self.assertEqual(self.d["ASSUMPTIONS"]["T_PULL"]["source"], "pulls:n=17")
+        self.assertIn(18, [x["id"] for x in self.d["selection"]["not_in_logs"]])
+
+    def test_stale_start_mana_is_replaced(self):
+        (p14,) = [p for p in self.d["per_pull"] if p["addon_ids"] == [14]]
+        self.assertAlmostEqual(p14["start_mana"], 449 / 1991, places=3)    # not 216 / 1991 from 20 s before
+        self.assertIn("the first reading in the pull", p14["start_mana_from"])
+
+    def test_judgement_rate_counts_swift_judgement(self):
+        j = self.d["ASSUMPTIONS"]["JUDGE_CD"]
+        self.assertEqual(j["n"], self.d["checks"]["abilities"]["Judgement of Fury"]["attempts"])
+        self.assertGreater(j["n"], self.d["log_summary"]["casts"]["Judgement"]["n"])
+
+    def test_sample_sizes_count_what_the_value_is_taken_over(self):
+        f, a = self.d["FIGHT"], self.d["ASSUMPTIONS"]
+        self.assertLess(f["MOB_LVL"]["n"], 100)                        # attackers with a level, not swings
+        self.assertLess(f["MOB_RAW_HIT"]["n"], self.d["log_summary"]["incoming_swings"])
+        self.assertLess(a["CONS_CRIT_MULT"]["n"], self.d["checks"]["abilities"]["Consecration"]["hits"])
+        for name in ("Retribution Aura", "Holy Shield"):              # hostile targets only, like the attempts
+            r = self.d["checks"]["abilities"][name]
+            self.assertLessEqual(r["hits"], r["attempts"])
+
+    def test_snapshot_and_pull_buffs_compared(self):
+        t = self.d["checks"]["char_vs_pulls"]["text"]
+        self.assertIn("Warchief's Blessing (in 0 of 17 pulls)", t)
+        self.assertIn("--snapshot 2", t)
+
+    def test_conversions_and_iron_creed(self):
+        a = self.d["ASSUMPTIONS"]
+        self.assertEqual(a["STR_PER_BV"]["source"], "constants.yaml")
+        self.assertEqual(a["HP_PER_STA"]["source"], "snapshots:n=4")
+        self.assertAlmostEqual(self.d["TALENTS"]["HSTRIKE_THREAT"]["value"], 1.1)
+        self.assertEqual(self.d["buff_independent_overrides"]["KINGS"]["value"], 1.1)
 
     def test_block_value_formula(self):
         bv = self.d["checks"]["block_value"]

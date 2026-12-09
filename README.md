@@ -7,7 +7,7 @@ A WoW: Forever addon (`/fpl`) and Python companion scripts. Together they feed t
 - **Phase 1 (character snapshots)** and **Phase 3 (commands and export):** built in 0.2.0 and run through Zul'Farrak on 2026-12-09 (login and talent snapshots, 19 pulls, the probe; see below). The export popup and the bank scan haven't been tried in game yet.
 - **Phase 2 (per-pull combat numbers):** these come from the game's own combat log file, through `scripts/parse_combatlog.py`, because Forever blocks the combat-log event for addons. The addon adds what the log can't give: real combat start and end, the buffs on you at the start, and checks of what is readable in combat. It also switches combat logging on in dungeons and raids.
 - **Threat samples (0.3.0):** the addon now samples your threat on your target through each pull, so `scripts/threat_join.py` can set it beside what the log shows you did. It hasn't run in game yet. The one reading per pull so far (2 s in) didn't follow damage, and the model's Righteous Fury choice waits on this.
-- **Phase 4 (`fpl_export.py` and the model's modes):** built on 2026-12-09 and run on the Zul'Farrak data (snapshot #9, 18 logged pulls). Every model input that can be measured now comes from a snapshot, a tooltip or the logged pulls, and the model takes them with `--inputs`. What can't be filled, and why, is under "Model inputs" below.
+- **Phase 4 (`fpl_export.py` and the model's modes):** built on 2026-12-09 and run on the Zul'Farrak data (snapshot #9, 17 logged pulls; an 18th that the log has for only 0.023 s is left out). Every model input that can be measured now comes from a snapshot, a tooltip or the logged pulls, and the model takes them with `--inputs`. What can't be filled, and why, is under "Model inputs" below.
 
 ## Layout
 
@@ -399,7 +399,7 @@ After the parser setup above:
 .venv\Scripts\python scripts\fpl_export.py
 ```
 
-By default it takes the latest complete snapshot and every pull since your last level-up or gear change, finds the combat logs that cover those pulls, writes `inputs\fpl_inputs_<date>.json`, and prints how each value differs from the one in the model. If a buff you had isn't in `constants.yaml`'s buff table, it stops instead (exit status 2) and lists each one with its spell ID, name and tooltip text; add them to `buffs` and run it again.
+By default it takes the latest complete snapshot and every pull since your last level-up or gear change (with an older `--snapshot`, up to the next change after it), finds the combat logs that cover those pulls, writes `inputs\fpl_inputs_<date>.json`, and prints how each value differs from the one in the model. It stops instead (exit status 2) and lists what it can't value, with spell IDs, names and tooltip text: a buff that isn't in `constants.yaml`'s `buffs` table, an oil or stone on your weapon that isn't in `weapon_buffs`, or a buff whose values come from its tooltip when that text holds a number the export doesn't read. Add them and run it again.
 
 | Flag | Meaning |
 |---|---|
@@ -413,17 +413,26 @@ By default it takes the latest complete snapshot and every pull since your last 
 | `--no-diff` | Don't print the differences |
 | `--bootstrap` | Resamples for the standard errors (default 200, in `constants.yaml`) |
 
-Every value in the file is `{"value", "source", "n", "se", "note"}`. The source is `snapshot` (the character sheet), `tooltip` (a spell or talent tooltip in the snapshot), `items`, `snapshots:n=…` (a fit across snapshots), `pulls:n=…` (the logged pulls), `constants.yaml`, or `model` (kept from the model, with the reason). `n` is the sample size; `se` is the standard error, from a bootstrap over the pulls for values from the logs.
+Every value in the file is `{"value", "source", "n", "se", "note"}`. The source is `snapshot` (the character sheet), `tooltip` (a spell or talent tooltip in the snapshot), `items`, `snapshots:n=…` (a fit across snapshots), `pulls:n=…` (the logged pulls), `pulls:n=…+tooltip` (a log fit and the tooltips combined), `constants.yaml`, or `model` (kept from the model, with the reason). `n` is the sample size of what the value is taken over (attackers with a known level for `MOB_LVL`, crits for a crit multiplier); `se` is the standard error, from a bootstrap over the pulls for values from the logs.
+
+How the pulls and the log values are read:
+
+- **Matching.** Each of the addon's pulls is matched with the log pull that overlaps it most. A match is turned down when the log pull is shorter than `pulls.min_pull_s` (3 s) or covers less than `export.min_match_cover` (25%) of the addon's pull: on 2026-12-09 pull #18 (28 s in combat) matched only a 0.023 s fragment, one swing as you mounted up. Turned-down pulls are listed with the pulls the logs don't have, and stay in `per_pull` with a `skip` reason; `--per-pull` and `--gear` leave them out.
+- **Start mana** is the last reading of your mana before the pull's first event, unless that reading is more than `export.start_mana_max_age_s` (1 s) old, as when a mob's swing opens the pull; then it's the first reading in the pull, or the mana at your first cast. Each `per_pull` entry says which (`start_mana_from`). In Zul'Farrak this changed two pulls: 0.11 → 0.23 (the old reading was 20 s old) and 0.82 → 1.00.
+- **Spell power coefficients** come from two places: the logs' fit of damage dealt on spell power, and the tooltips' slope across snapshots at one level (Forever's tooltips include spell power). When both exist and agree within `export.coef_agree_se` (2) standard errors they are combined by inverse variance; when they don't, the log fit is used. Retribution Aura's tooltip reads 16 at spell power 67 and at 83: it shows the damage without spell power, and the log fit (16.2 + 0.058 × spell power) is used. With only one of the two, that one; with neither, the model's.
+- **Ranks.** An ability's damage values use only hits at the rank in the snapshot's spellbook, read from the spell IDs you cast in each pull (else from the snapshot in effect then). Hits at another rank are left out and counted in the note; if too few remain, the tooltip's damage at 0 spell power is used, or the model's value.
+- **`JUDGE_CD`** is combat time per Judgement of Fury (hits, crits and misses), so Swift Judgement's count too: 84 in Zul'Farrak, against 72 casts of Judgement.
+- **Hits** count on hostile mobs only, as the attempts do.
 
 | Section | Holds |
 |---|---|
-| `CHAR.recorded` | The sheet as recorded, with the buffs you had |
-| `CHAR.buff_independent` | The sheet with only your own buffs (Blessing of Kings, Righteous Fury, your aura and seal): group, camp, world and consumable buffs removed, at the values their tooltips state (else `constants.yaml`'s) |
+| `CHAR.recorded` | The snapshot's sheet as it was taken, with the buffs you had then. They can differ from the pulls' buffs: `checks.char_vs_pulls` says how, and which snapshot the pulls were taken under (`--snapshot` exports that one) |
+| `CHAR.buff_independent` | The sheet with only your own buffs (Blessing of Kings, Righteous Fury, your aura and seal): group, camp, world and consumable buffs, weapon oils, and another paladin's aura removed, at the values their tooltips state (else `constants.yaml`'s) |
 | `buffs` | The auras removed and kept, with their effects and where each value came from |
-| `buff_independent_overrides` | Assumptions that change without group buffs: no Mana Spring, no Windfury or Fire Shield procs |
-| `FIGHT`, `TALENTS`, `ASSUMPTIONS` | The model's dictionaries |
-| `per_pull` | Each pull's start mana and length, for the per-pull mode |
-| `checks` | Block value against the doc's formula, spell power against items and buffs, ability damage against the tooltips, the log's attack power offset, rating conversions |
+| `buff_independent_overrides` | Assumptions that change without group buffs: no Mana Spring, no Windfury, Fire Shield or weapon oil procs, `KINGS` from your own stat multipliers only |
+| `FIGHT`, `TALENTS`, `ASSUMPTIONS` | The model's dictionaries. `KINGS` is the product of every stat multiplier you had (Blessing of Kings, the camp's Fish Bowl); the conversion factors the snapshots can't measure come from `constants.yaml` |
+| `per_pull` | Each pull's start mana (and where it was read) and length, for the per-pull mode; pulls the export turned down carry `skip` |
+| `checks` | Block value against the doc's formula, spell power against items and buffs, the snapshot's buffs against the pulls' (`char_vs_pulls`), ability damage against the tooltips, the log's attack power offset, rating conversions |
 | `log_summary` | The parser's summary of the selected pulls |
 | `items` | What you wear, your bags and bank, set bonuses and slots, for the gear mode |
 | `not_filled` | The model values the export leaves alone, and why |
@@ -441,9 +450,11 @@ The diff lists each value beside the model's and marks it `*` when the change is
 
 Filled, with caveats:
 
-- **Hit.** Neither your white swings nor your spells missed in Zul'Farrak (0 of 414 swings, at 4.5% hit against mobs two levels below you). With no misses, more hit is worth nothing there, which is right for those mobs. Bosses a level or two above you would show misses.
+- **Hit.** Neither your white swings nor your spells missed in Zul'Farrak (0 of 414 swings, at 4.5% hit against mobs two levels below you). With no misses, more hit is worth nothing there, which is right for those mobs. Bosses a level or two above you would show misses. The gear mode prices hit you'd lose as if you were exactly at the cap (−1% costs 2.4 in Zul'Farrak), an upper bound, and shows each such item's score without that cost too.
+- **Holy Strike's coefficient.** Its tooltips give 0.19 per spell power (37.5 at 67, 40.5 at 83), and the log fit (0.13 ± 0.09) agrees; the model has 0.43.
 - **Rating conversions.** Hit, parry and defense ratings are read from the snapshot. No dodge, block, crit or expertise rating has been on your gear, so those conversions are unknown: an item with one lists it as unscored.
-- **Unexplained, and reported under `checks`:** Holy Strike's Holy part hits 12% above its tooltip (a fixed ~5 more per hit). Retribution Aura hits for 20 against a tooltip of 16. Holy damage dealt runs about 1 above the log's own figure for each hit, and that extra was missing for about two minutes between pulls. Consecration ticks lower on some targets (18 and 4 instead of 20 and 6). At the Zul'Farrak login your spell power read 83, 16 more than items and buffs explain; later snapshots read 67.
+- **Explained since:** the Zul'Farrak login's spell power of 83, 16 above items and buffs, was a Lesser Wizard Oil on your sword: the snapshot's weapon tooltip shows it, and the log shows it removed at 02:22:24, when spell power fell to 67. The export reads oils and stones from the weapon's tooltip (`weapon_buffs` in `constants.yaml`). Retribution Aura's 20 per hit against a tooltip of 16 is its spell power part: the tooltip leaves spell power out.
+- **Unexplained, and reported under `checks`:** Holy Strike's Holy part hits 12% above its tooltip (a fixed ~5 more per hit). Holy damage dealt runs about 1 above the log's own figure for each hit, and that extra was missing for about two minutes between pulls. Consecration ticks lower on some targets (18 and 4 instead of 20 and 6). In Krol'dok (6 Dec) your spell power read 22 above the sheet in runs of up to 15 minutes that ended mid-fight with no aura event; it wasn't the Shadow Oil on your sword then (removed at 23:44:51, with no change in spell power).
 - **Bank.** Never scanned yet, so the gear mode sees only your bags. Open the bank once with the addon loaded, then `/reload`.
 
 ## Threat samples beside the log (`threat_join.py`)
@@ -466,13 +477,13 @@ For each pull with threat samples that a combat log covers, it lists each change
 | Flag | Meaning |
 |---|---|
 | `--inputs <json>` | CHAR, FIGHT, TALENTS and ASSUMPTIONS from the export. Values the file doesn't fill keep the model's numbers; both lists are printed first |
-| `--char recorded`, `--char buff-independent` | The sheet with the buffs you had in the pulls (the default), or with only your own (then also no Mana Spring and no group damage procs) |
-| `--per-pull` | Run the model once per recorded pull, with that pull's start mana and length, and average the weights (the stat-weight doc's method) |
-| `--gear` | Score every item you can use in your bags and bank against what you wear, with the general-purpose weights (buff-independent, averaged over the pulls, the mean of the multi-mob pull and single target), and print the upgrades |
+| `--char recorded`, `--char buff-independent` | The snapshot's sheet as it was taken, with the buffs it had then (the default; the header says how they differ from the pulls' buffs), or with only your own (then also no Mana Spring, no group or oil damage procs, and only your own stat multipliers) |
+| `--per-pull` | Run the model once per recorded pull, with that pull's start mana and length, and average the weights (the stat-weight doc's method). Pulls the export marked to skip are left out and listed |
+| `--gear` | Score every item you can use in your bags and bank by rerunning the model with it in place of what you wear, with the general-purpose weighting (buff-independent, averaged over the pulls, the mean of the multi-mob pull and single target), and print the upgrades |
 
 With no arguments the model prints exactly what it printed before these modes existed (`tests/test_model_modes.py` checks it).
 
-In the gear mode, a ring or trinket is compared with the weaker of the two you wear, and an item for an empty slot counts in full. A weapon is scored by rerunning the model with its damage and speed. A set piece also shows a worst case, the scored set bonuses you'd lose, and lists the set lines it can't score. Enchants stay on the old item and are shown apart. Items you can't use are listed by name.
+In the gear mode each swap is one rerun of the model, so an item that changes several stats is priced as a whole rather than stat by stat; a weapon's damage and speed go in too. A ring or trinket is tried in place of each one you wear, and an item for an empty slot counts in full. Enchants count on both sides: yours stays on the old item and is counted as lost, the new item's own counts. An item that would turn on a set bonus counts it (and shows the score without it); one that takes off a piece of a set you wear also shows a worst case without that set's scored bonuses. Items within 0.05 of what you wear are listed as about the same. Items you can't use, and items for slots the mode doesn't handle, are listed by name, and the last line says when the bank was last scanned.
 
 ## Tests
 

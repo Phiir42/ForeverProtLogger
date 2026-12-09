@@ -109,12 +109,37 @@ class Runs(unittest.TestCase):
         self.assertAlmostEqual(W["Intellect"], (wp["Intellect"] + w1["Intellect"]) / 2)
 
 
+class Swaps(unittest.TestCase):
+    def test_no_swaps_leaves_the_result_alone(self):
+        self.assertNotIn("swaps", m.model())
+        self.assertEqual(m.model(swaps=None)["weights"], m.model()["weights"])
+
+    def test_ten_stamina_is_worth_ten(self):
+        r = m.model(swaps={"s": {"Stamina": 10}})
+        self.assertAlmostEqual(r["swaps"]["s"]["value"], 10.0)
+
+    def test_losing_hit_at_the_cap_costs_what_gaining_it_does_not(self):
+        r = m.model(swaps={"up": {"Hit (1%)": 1.0}, "down": {"Hit (1%)": -1.0}})
+        self.assertGreater(r["weights"]["Hit (1%)"], 0)                 # the model's own Judgement misses
+        a = dict(m.ASSUMPTIONS, OWN_MISS=0.0, JUDGE_MISS=0.0, CONS_MISS=0.0)
+        r = m.model(a=a, swaps={"up": {"Hit (1%)": 1.0}, "down": {"Hit (1%)": -1.0}})
+        self.assertAlmostEqual(r["swaps"]["up"]["value"], 0.0)
+        self.assertLess(r["swaps"]["down"]["value"], -1.0)
+
+    def test_unknown_stat_is_refused(self):
+        with self.assertRaises(ValueError):
+            m.model(swaps={"x": {"Haste": 1}})
+
+
 class Gear(unittest.TestCase):
     def setUp(self):
         self.data = inputs_file()
         self.d, _, _ = mm.merged(m, self.data, "buff_independent")
         W, _, _ = mm.general_weights(m, self.d, None)
         self.W = W
+
+    def value(self, **stats):
+        return mm.swap_values(m, self.d, None, {"x": stats})["x"]
 
     def item(self, name, loc, slot=None, usable=True, **stats):
         return dict(name=name, equip_loc=loc, slot=slot, usable=usable, why_not=None if usable else "no", stats=stats,
@@ -134,16 +159,41 @@ class Gear(unittest.TestCase):
         rows, text = self.gear()
         (row,) = rows
         self.assertEqual(row["old"]["name"], "Small Ring")
-        self.assertAlmostEqual(row["delta"], 5 * self.W["Stamina"])
+        self.assertAlmostEqual(row["delta"], self.value(Stamina=5))
+        self.assertAlmostEqual(row["delta"], 5 * self.W["Stamina"], delta=0.05)
         self.assertIn("New Ring", text)
         self.assertIn("Can't use: Cursed Ring", text)
         self.assertIn("Bank: not scanned", text)
+
+    def test_the_ring_kept_is_chosen_by_the_model_not_by_the_linear_score(self):
+        # The hit ring scores lower by the upward weights (hit 0 at the cap) but costs more to take off.
+        self.d["ASSUMPTIONS"].update(OWN_MISS=0.0, JUDGE_MISS=0.0, CONS_MISS=0.0)
+        it = self.data["items"]
+        it["equipped"] = [self.item("Hit Ring", "INVTYPE_FINGER", 11, Stamina=10, **{"Hit (1%)": 1.0}),
+                          self.item("Plain Ring", "INVTYPE_FINGER", 12, Stamina=12)]
+        it["bags"] = [self.item("New Ring", "INVTYPE_FINGER", Stamina=14)]
+        (row,), _ = self.gear()
+        self.assertEqual(row["old"]["name"], "Plain Ring")
+        self.assertAlmostEqual(row["delta"], self.value(Stamina=2))
+
+    def test_lost_hit_is_counted_and_shown_without_its_cost(self):
+        self.d["ASSUMPTIONS"].update(OWN_MISS=0.0, JUDGE_MISS=0.0, CONS_MISS=0.0)
+        it = self.data["items"]
+        it["equipped"] = [self.item("Hit Pauldrons", "INVTYPE_SHOULDER", 3, Stamina=14, **{"Hit (1%)": 1.0})]
+        it["bags"] = [self.item("Big Pauldrons", "INVTYPE_SHOULDER", Stamina=15)]
+        (row,), text = self.gear()
+        self.assertAlmostEqual(row["delta"], self.value(Stamina=1, **{"Hit (1%)": -1.0}))
+        self.assertAlmostEqual(row["nohit"], self.value(Stamina=1))
+        self.assertLess(row["delta"], 0)
+        self.assertGreater(row["nohit"], 0)
+        self.assertIn("with no hit cost", text)
+        self.assertIn("Hit: +1% is worth 0.00", text)
 
     def test_empty_slot_is_a_pure_gain(self):
         self.data["items"]["bags"] = [self.item("Cape", "INVTYPE_CLOAK", Armor=50)]
         (row,), _ = self.gear()
         self.assertIsNone(row["old"])
-        self.assertAlmostEqual(row["delta"], 50 * self.W["Armor"])
+        self.assertAlmostEqual(row["delta"], self.value(Armor=50))
 
     def test_set_piece_shows_a_worst_case(self):
         it = self.data["items"]
@@ -154,10 +204,48 @@ class Gear(unittest.TestCase):
                            unscored=[])]
         it["bags"] = [self.item("Plain Pauldrons", "INVTYPE_SHOULDER", Stamina=14)]
         (row,), text = self.gear()
-        self.assertAlmostEqual(row["delta"], 4 * self.W["Stamina"])
-        self.assertAlmostEqual(row["worst"], 4 * self.W["Stamina"] - 5 * self.W["Defense"])
+        self.assertAlmostEqual(row["delta"], self.value(Stamina=1))         # 14 - (10 + the 3 the enchant gave)
+        self.assertAlmostEqual(row["worst"], self.value(Stamina=1, Defense=-5))
         self.assertIn("may break Test Set", text)
-        self.assertIn("+3 Stamina enchant", text)
+        self.assertIn("your +3 Stamina enchant", text)
+
+    def test_enchants_count_on_both_items(self):
+        it = self.data["items"]
+        old = self.item("Old Cloak", "INVTYPE_CLOAK", 15, Armor=40)
+        old["enchant"] = {"Agility": 3}
+        new = self.item("New Cloak", "INVTYPE_CLOAK", Armor=60)
+        new["enchant"] = {"Agility": 3}
+        it["equipped"], it["bags"] = [old], [new]
+        (row,), text = self.gear()
+        self.assertAlmostEqual(row["delta"], self.value(Armor=20))
+        self.assertIn("its own +3 Agility enchant", text)
+
+    def test_a_piece_that_completes_a_worn_set_shows_the_bonus(self):
+        it = self.data["items"]
+        worn = self.item("Set Helm", "INVTYPE_HEAD", 1, Stamina=10)
+        worn["set_id"] = 9
+        it["slots"]["INVTYPE_HEAD"] = [1]
+        it["slots"]["INVTYPE_FEET"] = [8]
+        it["equipped"] = [worn, self.item("Old Boots", "INVTYPE_FEET", 8, Stamina=8)]
+        it["sets"] = [dict(set_id=9, name="Nine Set", pieces=4, active=[], stats={}, unscored=[])]
+        boots = self.item("Set Boots", "INVTYPE_FEET", Stamina=8)
+        boots.update(set_id=9, set_lines=[dict(text="(5) Set: Increased Defense +10.", active=False,
+                                               stats={"Defense": 10}),
+                                          dict(text="(6) Set: +50 Armor.", active=False, stats={"Armor": 50})])
+        it["bags"] = [boots]
+        (row,), text = self.gear()
+        self.assertAlmostEqual(row["delta"], self.value(Defense=10))    # the 6-piece bonus stays out of reach
+        self.assertAlmostEqual(row["noset"], 0.0, places=6)
+        self.assertIn("turns on a bonus of Nine Set (counted; +0.0 without it): (5) Set: Increased Defense +10.", text)
+        self.assertNotIn("+50 Armor", text)
+
+    def test_items_without_a_slot_and_the_bank_date_are_reported(self):
+        it = self.data["items"]
+        it["bags"] = [self.item("Fishing Pole", "INVTYPE_2HWEAPON")]
+        it["bank_date"] = "2026-12-10 20:00:00"
+        _, text = self.gear()
+        self.assertIn("Not scored (no slot this mode handles): Fishing Pole (INVTYPE_2HWEAPON)", text)
+        self.assertIn("Bank: scanned 2026-12-10 20:00:00; no gear in it.", text)
 
     def test_weapon_swap(self):
         cur = dict(min=25, max=47, speed=1.9)
@@ -171,7 +259,27 @@ class Gear(unittest.TestCase):
         it["equipped"], it["bags"] = [old], [new]
         (row,), text = self.gear()
         self.assertGreater(row["delta"], 0)
+        self.assertAlmostEqual(row["delta"], row["weapon"])
         self.assertIn("weapon damage and speed", text)
+
+
+class SkippedPulls(unittest.TestCase):
+    def test_marked_pulls_are_left_out_and_listed(self):
+        data = inputs_file()
+        data["per_pull"].append(dict(start_mana=0.1, length=0.02, addon_ids=[18], skip="shorter than 5 s"))
+        self.assertEqual(mm.pull_list(data), [(0.3, 30.0), (0.9, 50.0)])
+        self.assertEqual(mm.skipped_pulls(data), ["a pull of 10.0 s: no start mana or length in the inputs",
+                                                  "#18: shorter than 5 s"])
+        with tempfile.TemporaryDirectory() as tmp:
+            p = os.path.join(tmp, "in.json")
+            with open(p, "w", encoding="utf-8") as f:
+                json.dump(data, f)
+            buf = io.StringIO()
+            mm.main(["--inputs", p, "--per-pull"], m, out=buf)
+        self.assertIn("pulls left out (2): a pull of 10.0 s: no start mana or length in the inputs; #18: shorter "
+                      "than 5 s", buf.getvalue())
+        self.assertIn("2 pulls, 2 left out); CHAR recorded", buf.getvalue())
+        self.assertIn("(averaged over 2 pulls)", buf.getvalue())
 
 
 class Cli(unittest.TestCase):
@@ -237,7 +345,8 @@ class RealInputs(unittest.TestCase):
     def test_per_pull_buff_independent(self):
         buf = io.StringIO()
         mm.main(["--inputs", self.path, "--char", "buff-independent", "--per-pull"], m, out=buf)
-        self.assertIn("averaged over 18 pulls", buf.getvalue())
+        self.assertIn("averaged over 17 pulls", buf.getvalue())
+        self.assertIn("pulls left out (1): #18: the log has only 0.023 s of it", buf.getvalue())
 
 
 if __name__ == "__main__":

@@ -46,6 +46,7 @@ TALENTS = dict(
     TOUGHNESS=1.06,                     # 3/5
     SHIELD_SPEC=1.30,                   # 2/2, +30% to the shield's own block value only (sheet + log fit, v3.5)
     IMP_RF=0.12,                        # 3/3; LOG: hits land at 0.884 x the armor formula; applied BEFORE block (blocks stop full BV)
+    HSTRIKE_THREAT=1.0,                 # Holy Strike's own threat multiplier (Iron Creed: +10% per rank; not taken on 6 Dec)
     TWO_ROLL=False,                     # True = block rolled separately on non-avoided swings (crits blockable).
                                         # LOG: 0 of 256 crits and 0 of 27 crushes taken were blocked across
                                         # 5 logs (~70 expected if two-roll), so the one-roll table stands.
@@ -89,6 +90,15 @@ ASSUMPTIONS = dict(
     T_PULL=37.0,                         # LOG: average combat segment, Dec 5
     START_MANA=0.60,                     # LOG: mean mana at the first cast of 45 pulls (median 54%; 21 pulls fell below 15%)
     MANA_LIMITED=True,                   # False = v2 behaviour (fixed cast rates)
+    # ---- Stat conversions (the Classic values the model has always used; fpl_export.py measures Forever's) ----
+    HP_PER_STA=15,                       # health per Stamina (Forever since 1 Dec: 15 above the first 20 points)
+    AP_PER_STR=2,                        # melee attack power per Strength
+    STR_PER_BV=20,                       # Strength per point of block value
+    ARMOR_PER_AGI=2,
+    AGI_PER_CRIT=20,                     # Agility per 1% melee crit (Classic level 60)
+    AGI_PER_DODGE=20,                    # Agility per 1% dodge (Classic level 60)
+    SPI_REGEN=0.1, REGEN_BASE=7.5,       # mana per second outside the five-second rule = REGEN_BASE + SPI_REGEN x Spirit
+                                         # (Classic paladin: Spirit/5 + 15 per 2 s tick)
 )
 
 ITEMS = {
@@ -210,7 +220,10 @@ def simulate(m, d, p, c, b0, n_mobs, speed, tal):
     return out
 
 
-def model(c=CHAR, f=FIGHT, t=TALENTS, a=ASSUMPTIONS, **override):
+def model(c=CHAR, f=FIGHT, t=TALENTS, a=ASSUMPTIONS, swaps=None, **override):
+    """swaps: optional {key: {stat name: change}}, net stat changes (an item swap) evaluated in one step, so a
+    loss below a cap (hit) counts; the result then also has 'swaps': {key: dict(value, ln_ttd, threat)}, value in
+    Stamina-equivalents (survival + LAM x threat, as the weights)."""
     a = {**a, **{k: v for k, v in override.items() if k in a}}
     f = {**f, **{k: v for k, v in override.items() if k in f}}
     t = {**t, **{k: v for k, v in override.items() if k in t}}
@@ -224,7 +237,7 @@ def model(c=CHAR, f=FIGHT, t=TALENTS, a=ASSUMPTIONS, **override):
     phys = 1.8
     MA = a['MELEE_ACTIVE']
     base = dict(HP=c['HP'], ARMOR=c['ARMOR'], DEF=c['DEF'], DODGE=c['DODGE'], PARRY=c['PARRY'], BLOCK=c['BLOCK'],
-                BV=(a['SHIELD_BV'] + a['BV_FLAT']) * SS + c['STR'] / 20 + a['BV_OFFSET'], SP=c['SP'], AP=c['AP'], HIT=c['HIT'], CRIT=c['CRIT'],
+                BV=(a['SHIELD_BV'] + a['BV_FLAT']) * SS + c['STR'] / a['STR_PER_BV'] + a['BV_OFFSET'], SP=c['SP'], AP=c['AP'], HIT=c['HIT'], CRIT=c['CRIT'],
                 EXP=c['EXP'], INT=c['INT'], SPI=c['SPI'], MANA=c['MANA'], MP5=c['MP5'], SCRIT=0.0)
     T_P = a['T_PULL']
 
@@ -275,7 +288,7 @@ def model(c=CHAR, f=FIGHT, t=TALENTS, a=ASSUMPTIONS, **override):
             n_seal = T_P / a['SEAL_DUR']
             # Mana: starting pool + Shield Specialization refunds (4% of max per block, once per 3 s) + MP5 + Mana Spring
             ss_procs = blocks / (1 + a['SS_ICD'] * blocks)
-            spirit_regen = (st['SPI'] / 5 + 15) / 2 * a['OUT5_FRAC']      # Classic paladin: Spi/5 + 15 per 2 s tick, outside the 5-s rule
+            spirit_regen = (a['REGEN_BASE'] + a['SPI_REGEN'] * st['SPI']) * a['OUT5_FRAC']   # outside the five-second rule only
             income = ss_procs * a['SS_REFUND'] * st['MANA'] + st['MP5'] / 5 + a['MANA_SPRING'] + spirit_regen
             avail = a['START_MANA'] * st['MANA'] + income * T_P
             # Fixed spend first (Holy Strike, Holy Shield, Seal: highest threat per mana), then the rest by threat per mana
@@ -304,7 +317,7 @@ def model(c=CHAR, f=FIGHT, t=TALENTS, a=ASSUMPTIONS, **override):
             ret_aura=(r * (sr['hit'] + sr['crit'] + sr['blk'] + sr['bcrit']) * lr * (a['RET_BASE'] + a['C_RET'] * st['SP'])) if a['RET'] else 0.0,
             shield_spike=blocks * a['SPIKE_PER_BLOCK'] * a['SPIKE_DMG'],
             other=a['CONST_DPS'])
-        mult = dict(white=phys, seal=holy, judgement=holy, holy_strike=holy, consecration=holy,
+        mult = dict(white=phys, seal=holy, judgement=holy, holy_strike=holy * t['HSTRIKE_THREAT'], consecration=holy,
                     holy_shield=holy * a['HS_THREAT'], ret_aura=holy, shield_spike=phys, other=phys)
         parts = {k: v * mult[k] for k, v in dmg.items()}
         info = dict(net_dtps=net, absorb=absorb, block_avg=sr['blk'] + sr['bcrit'], hs_up=sr['hs_up'], hs_procs_per_s=r * sr['hs'],
@@ -314,13 +327,13 @@ def model(c=CHAR, f=FIGHT, t=TALENTS, a=ASSUMPTIONS, **override):
 
     L0, T0, parts0, dmg0, info0 = evaluate(base)
     STATS = {
-        'Stamina': ({'HP': 15 * kings}, 10),
+        'Stamina': ({'HP': a['HP_PER_STA'] * kings}, 10),
         'Defense': ({'DEF': 1}, 5),
         'Armor': ({'ARMOR': t['TOUGHNESS']}, 100),
         'Spell power': ({'SP': 1}, 10),
         'Attack power': ({'AP': 1}, 20),
-        'Strength': ({'AP': 2 * kings, 'BV': kings / 20}, 10),
-        'Agility': ({'ARMOR': 2 * kings, 'DODGE': kings / 20, 'CRIT': kings / 20}, 10),
+        'Strength': ({'AP': a['AP_PER_STR'] * kings, 'BV': kings / a['STR_PER_BV']}, 10),
+        'Agility': ({'ARMOR': a['ARMOR_PER_AGI'] * kings, 'DODGE': kings / a['AGI_PER_DODGE'], 'CRIT': kings / a['AGI_PER_CRIT']}, 10),
         'Hit (1%)': ({'HIT': 1}, 1),
         'Expertise (1%)': ({'EXP': 1}, 1),
         'Crit (1%)': ({'CRIT': 1}, 1),
@@ -344,7 +357,17 @@ def model(c=CHAR, f=FIGHT, t=TALENTS, a=ASSUMPTIONS, **override):
     w_surv = {k: x / sv for k, (x, y) in eff.items()}
     w_thr = {k: y / sv for k, (x, y) in eff.items()}
     weights = {k: w_surv[k] + a['LAM'] * w_thr[k] for k in eff}
-    return dict(weights=weights, w_surv=w_surv, w_thr=w_thr, eff=eff, threat=T0, ln_ttd=L0, parts=parts0, dmg=dmg0, info=info0)
+    res = dict(weights=weights, w_surv=w_surv, w_thr=w_thr, eff=eff, threat=T0, ln_ttd=L0, parts=parts0, dmg=dmg0, info=info0)
+    for key, change in (swaps or {}).items():
+        st = dict(base)
+        for name, amount in change.items():
+            if name not in STATS:
+                raise ValueError(f"swap {key!r}: unknown stat {name!r}")
+            for skey, v in STATS[name][0].items():
+                st[skey] += v * amount
+        L1, T1, _, _, _ = evaluate(st)
+        res.setdefault('swaps', {})[key] = dict(value=((L1 - L0) + a['LAM'] * 100 * (T1 / T0 - 1)) / sv, ln_ttd=L1, threat=T1)
+    return res
 
 
 def score(weights, items=ITEMS):

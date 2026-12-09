@@ -36,7 +36,8 @@ pulls:
   gap_sensitivity: [3, 5, 8, 12]
   low_mana_frac: 0.15       # "time below 15% mana"
   five_second_rule_s: 5.0
-  min_pull_s: 0.0
+  min_pull_s: 3.0           # fpl_export.py: a log pull shorter than this is a stray swing, not a fight (pull #18 on
+                            # 2026-12-09 was 0.023 s: one swing while mounting up); the parser doesn't use it
 
 # Spells and auras are matched by their name in the log, because every rank has its own spell ID.
 names:
@@ -46,6 +47,7 @@ names:
   consecration: "Consecration"
   shield_spec: "Shield Specialization"
   reckoning_extra: "Reckoning"
+  judgement_damage: "Judgement of Fury"   # JUDGE_CD counts these (Judgement and Swift Judgement both make one)
   drinking_auras: ["Drink", "Refreshment", "Food", "Cannibalize"]
   disarm_auras: ["Disarm"]   # white swings while disarmed are unarmed (base 58-68) and are left out
   cooldowns_s:               # model cooldowns, for "share of cooldowns used"
@@ -72,6 +74,15 @@ export:
   ap_offset_tolerance: 2             # readings that disagree by more are reported
   min_swings_ap: 30                  # white swings needed to calibrate a log's attack power without a snapshot
   flag_exact_tolerance: 0.0000001    # values without a standard error are flagged when they differ by more
+  min_match_cover: 0.25              # a log pull must cover this share of the addon's pull to stand for it
+  window_margin_s: 0.5               # log lines this far outside a pull still count for it (absorbs, hits)
+  start_mana_max_age_s: 1.0          # an older start reading gives way to the first reading in the pull
+  ap_offset_se_mult: 3               # white swings and snapshots disagree on the log's attack power offset by more
+                                     # than this many standard errors (+ ap_offset_tolerance): reported
+  coef_agree_se: 2.0                 # a log fit and the tooltips' slope this many combined standard errors apart or
+                                     # less are combined; further apart, the log fit is used
+  speed_check_s: 0.01                # buff-independent weapon speed vs the weapon's own: reported when further apart
+  sp_unexplained_min: 1              # spell power that items and your own buffs don't explain: left out from this much
 
 # Conversion factors. A value measured from two snapshots at the same level replaces the
 # fallback here; the fallbacks are the model's own constants.
@@ -88,6 +99,7 @@ conversions:
   SPI_REGEN: 0.1            # Classic: mana per second = Spirit / 10 + 7.5 (Spirit/5 + 15 per 2 s tick)
   REGEN_BASE: 7.5
   DEFENSE_PER_PCT: 25       # 0.04% dodge, parry, block and miss per defense point
+  DEFENSE_PER_LEVEL: 5      # base defense skill = 5 x level
   KINGS: 1.10               # Blessing of Kings: total stats x 1.10
   BV_OFFSET: -2             # block value = SHIELD_SPEC x (shield block + item block value) + Str/20 - 2 (stat-weights doc v3.9 fit)
   TICKS_PER_CONSECRATION: 8
@@ -103,6 +115,16 @@ ratings_per_pct:
   CR_BLOCK: null
   CR_CRIT_MELEE: null
   CR_EXPERTISE: null
+
+# Inventory slot numbers (GetInventoryItemID).
+inventory_slots:
+  not_gear: [4, 19]         # shirt and tabard: a change there isn't a gear change
+  main_hand: 16
+
+# Tooltip text colours (hex, as the addon records them).
+tooltip_colours:
+  red: '^(?:ff|fe|f0|e6)[0-4][0-9a-f][0-4][0-9a-f]$'   # "can't use" lines
+  active_set: ["00ff00", "20ff20", "1eff00"]             # set bonuses that are on
 
 # GetItemStats keys -> the model's stat names. {stat, rating} entries convert rating points to %.
 item_stats:
@@ -153,9 +175,9 @@ item_stats_ignored:          # known, not modelled
 # mp5 mana_per_s haste_pct hit_pct crit_pct dodge_pct parry_pct block_pct defense resist, and
 # stat_mult (Blessing of Kings 1.10; the camp's Fish Bowl 1.08), which multiplies all five stats.
 # "effects: tooltip" means the values are read from the buff's own tooltip (they scale with level);
-# the export stops if it can't read them. The export always reads the tooltip and uses its numbers
-# when they name the same stats; a table value that disagrees is reported.
-# Values below are Forever's, read from tooltips on 2026-12-09 unless noted.
+# the export stops if it can't read them, or if the text holds numbers it doesn't read. The export always
+# reads the tooltip and uses its numbers when they name the same stats; a table value that disagrees is reported.
+# The first rows are Forever's, read from tooltips on 2026-12-09; the rest are noted where they came from.
 buffs:
   2791: {name: "Power Word: Fortitude", rank: 4, kind: group, effects: {sta: 42}}
   14818: {name: "Divine Spirit", rank: 2, kind: group, effects: {spi: 23}}
@@ -169,8 +191,91 @@ buffs:
   20217: {name: "Blessing of Kings", kind: class_buff, effects: {stat_mult: 1.10}}
   10300: {name: "Retribution Aura", rank: 4, kind: class_buff, effects: {}}
   1229741: {name: "Camp Benefits", kind: camp, effects: camp}
+  # ---- Group buffs, every rank (Wowhead Forever spell data, read 2026-12-09; ranks inferred from Classic ID order).
+  # The export reads each buff's own tooltip too and uses its numbers, so a rank whose value differs is reported.
+  1243: {name: "Power Word: Fortitude", rank: 1, kind: group, effects: {sta: 4}}
+  1244: {name: "Power Word: Fortitude", rank: 2, kind: group, effects: {sta: 10}}
+  1245: {name: "Power Word: Fortitude", rank: 3, kind: group, effects: {sta: 26}}
+  10937: {name: "Power Word: Fortitude", rank: 5, kind: group, effects: {sta: 56}}
+  10938: {name: "Power Word: Fortitude", rank: 6, kind: group, effects: {sta: 70}}
+  21562: {name: "Prayer of Fortitude", rank: 1, kind: group, effects: {sta: 56}}
+  21564: {name: "Prayer of Fortitude", rank: 2, kind: group, effects: {sta: 70}}
+  14752: {name: "Divine Spirit", rank: 1, kind: group, effects: {spi: 17}}
+  14819: {name: "Divine Spirit", rank: 3, kind: group, effects: {spi: 33}}
+  27841: {name: "Divine Spirit", rank: 4, kind: group, effects: {spi: 40}}
+  27681: {name: "Prayer of Spirit", rank: 1, kind: group, effects: {spi: 40}}
+  1459: {name: "Arcane Intellect", rank: 1, kind: group, effects: {int: 2}}
+  1460: {name: "Arcane Intellect", rank: 2, kind: group, effects: {int: 7}}
+  1461: {name: "Arcane Intellect", rank: 3, kind: group, effects: {int: 15}}
+  10156: {name: "Arcane Intellect", rank: 4, kind: group, effects: {int: 22}}
+  10157: {name: "Arcane Intellect", rank: 5, kind: group, effects: {int: 31}}
+  23028: {name: "Arcane Brilliance", rank: 1, kind: group, effects: {int: 31}}
+  1126: {name: "Mark of the Wild", rank: 1, kind: group, effects: {armor: 34}}
+  5232: {name: "Mark of the Wild", rank: 2, kind: group, effects: {armor: 88, all_stats: 3}}
+  6756: {name: "Mark of the Wild", rank: 3, kind: group, effects: {armor: 142, all_stats: 5}}
+  5234: {name: "Mark of the Wild", rank: 4, kind: group, effects: {armor: 203, all_stats: 8, resist: 7}}
+  8907: {name: "Mark of the Wild", rank: 5, kind: group, effects: {armor: 263, all_stats: 11, resist: 14}}
+  9884: {name: "Mark of the Wild", rank: 6, kind: group, effects: {armor: 324, all_stats: 14, resist: 20}}
+  9885: {name: "Mark of the Wild", rank: 7, kind: group, effects: {armor: 385, all_stats: 16, resist: 27}}
+  21849: {name: "Gift of the Wild", rank: 1, kind: group, effects: {armor: 324, all_stats: 14, resist: 20}}
+  21850: {name: "Gift of the Wild", rank: 2, kind: group, effects: {armor: 385, all_stats: 16, resist: 27}}
+  # Blood Pact and Battle Shout grow with the caster's level on Forever (rank 5 Blood Pact is 49 at level 50 and
+  # 54 at 60; Battle Shout rank 7 is 139 at 60), so their values come from the tooltip.
+  6307: {name: "Blood Pact", rank: 1, kind: group, effects: tooltip}
+  7804: {name: "Blood Pact", rank: 2, kind: group, effects: tooltip}
+  7805: {name: "Blood Pact", rank: 3, kind: group, effects: tooltip}
+  11766: {name: "Blood Pact", rank: 4, kind: group, effects: tooltip}
+  11767: {name: "Blood Pact", rank: 5, kind: group, effects: tooltip}
+  8076: {name: "Strength of Earth", rank: 1, kind: group, effects: {str: 7}}
+  8162: {name: "Strength of Earth", rank: 2, kind: group, effects: {str: 14}}
+  10441: {name: "Strength of Earth", rank: 4, kind: group, effects: {str: 42}}
+  25362: {name: "Strength of Earth", rank: 5, kind: group, effects: {str: 53}}
+  8836: {name: "Grace of Air", rank: 1, kind: group, effects: {agi: 49}}
+  10626: {name: "Grace of Air", rank: 2, kind: group, effects: {agi: 77}}
+  25360: {name: "Grace of Air", rank: 3, kind: group, effects: {agi: 89}}
+  5677: {name: "Mana Spring", rank: 1, kind: group, effects: {mana_per_s: 2.0}}
+  10493: {name: "Mana Spring", rank: 3, kind: group, effects: {mana_per_s: 4.0}}
+  10494: {name: "Mana Spring", rank: 4, kind: group, effects: {mana_per_s: 5.0}}
+  6673: {name: "Battle Shout", rank: 1, kind: group, effects: tooltip}
+  5242: {name: "Battle Shout", rank: 2, kind: group, effects: tooltip}
+  6192: {name: "Battle Shout", rank: 3, kind: group, effects: tooltip}
+  11549: {name: "Battle Shout", rank: 4, kind: group, effects: tooltip}
+  11550: {name: "Battle Shout", rank: 5, kind: group, effects: tooltip}
+  11551: {name: "Battle Shout", rank: 6, kind: group, effects: tooltip}
+  25289: {name: "Battle Shout", rank: 7, kind: group, effects: tooltip}
+  976: {name: "Shadow Protection", rank: 1, kind: group, effects: {resist: 30}}
+  10958: {name: "Shadow Protection", rank: 3, kind: group, effects: {resist: 60}}
+  27683: {name: "Prayer of Shadow Protection", rank: 1, kind: group, effects: {resist: 60}}
+  # Paladin blessings and auras: yours are kept, another paladin's are taken off.
+  19740: {name: "Blessing of Might", rank: 1, kind: class_buff, effects: {ap: 14}}
+  19834: {name: "Blessing of Might", rank: 2, kind: class_buff, effects: {ap: 25}}
+  19835: {name: "Blessing of Might", rank: 3, kind: class_buff, effects: {ap: 40}}
+  19836: {name: "Blessing of Might", rank: 4, kind: class_buff, effects: {ap: 61}}
+  19837: {name: "Blessing of Might", rank: 5, kind: class_buff, effects: {ap: 83}}
+  19838: {name: "Blessing of Might", rank: 6, kind: class_buff, effects: {ap: 112}}
+  25291: {name: "Blessing of Might", rank: 7, kind: class_buff, effects: {ap: 133}}
+  19742: {name: "Blessing of Wisdom", rank: 1, kind: class_buff, effects: {mp5: 12}}
+  19850: {name: "Blessing of Wisdom", rank: 2, kind: class_buff, effects: {mp5: 18}}
+  19852: {name: "Blessing of Wisdom", rank: 3, kind: class_buff, effects: {mp5: 24}}
+  19853: {name: "Blessing of Wisdom", rank: 4, kind: class_buff, effects: {mp5: 30}}
+  19854: {name: "Blessing of Wisdom", rank: 5, kind: class_buff, effects: {mp5: 36}}
+  25290: {name: "Blessing of Wisdom", rank: 6, kind: class_buff, effects: {mp5: 40}}
+  465: {name: "Devotion Aura", rank: 1, kind: class_buff, effects: {armor: 55}}
+  10290: {name: "Devotion Aura", rank: 2, kind: class_buff, effects: {armor: 160}}
+  643: {name: "Devotion Aura", rank: 3, kind: class_buff, effects: {armor: 275}}
+  10291: {name: "Devotion Aura", rank: 4, kind: class_buff, effects: {armor: 390}}
+  1032: {name: "Devotion Aura", rank: 5, kind: class_buff, effects: {armor: 505}}
+  10292: {name: "Devotion Aura", rank: 6, kind: class_buff, effects: {armor: 620}}
+  10293: {name: "Devotion Aura", rank: 7, kind: class_buff, effects: {armor: 735}}
+  # World buffs
+  24425: {name: "Spirit of Zandalar", kind: world, effects: {stat_mult: 1.15}}
+  15366: {name: "Songflower Serenade", kind: world, effects: tooltip}       # Wowhead shows only "dummy 5 / 15"
+  22888: {name: "Rallying Cry of the Dragonslayer", kind: world, effects: tooltip}   # values unconfirmed
+  22817: {name: "Fengus' Ferocity", kind: world, effects: tooltip}          # cut to 115 spell power on Nov 23
 
-# Auras with no effect on the model's stats, matched by name (any rank).
+# Auras matched by name (any rank) when their spell ID isn't in buffs:. "self" ones are kept when you cast them;
+# the same aura from someone else (another paladin's Devotion or Retribution Aura) is taken off for the
+# buff-independent character, with whatever stats its tooltip names. "none" ones change no model stat.
 buffs_by_name:
   self: ["Righteous Fury", "Seal of Fury", "Seal of Wisdom", "Seal of the Crusader", "Seal of Righteousness",
          "Seal of Command", "Seal of Light", "Seal of Justice", "Light's Fury", "Redoubt", "Holy Shield",
@@ -181,6 +286,19 @@ buffs_by_name:
          "Summon Charger", "Campfire Nearby", "Honorless Target", "Forbearance", "Renew", "Power Word: Shield",
          "Weakened Soul", "Abolish Disease", "Drink", "Food", "Refreshment", "Resurrection Sickness",
          "Ghost", "Dazed"]
+
+# Oils and stones on a weapon, by the name the weapon's tooltip shows (with the time left beside it). They are
+# taken off for the buff-independent character. The export stops on one that isn't listed here.
+weapon_buffs:
+  "Lesser Wizard Oil": {kind: consumable, effects: {sp: 16},
+                        note: "confirmed 2026-12-09: Zul'Farrak's +16 spell power over the gear while it was on, gone
+                               when the log shows it removed (02:22:24)"}
+  "Shadow Oil": {kind: consumable, effects: {},
+                 note: "a Shadow Bolt on hit, counted in CONST_DPS; its removal in the 6 Dec log (23:44:51) left spell
+                        power unchanged"}
+  # Classic's values, not yet seen on Forever (check the snapshot's spell power before adding one):
+  #   Minor Wizard Oil sp 8; Wizard Oil sp 24; Brilliant Wizard Oil sp 36 and 1% spell crit;
+  #   Minor Mana Oil mp5 4; Lesser Mana Oil mp5 8; Brilliant Mana Oil mp5 12.
 
 # Camp Benefits lists its parts as "Name: effect" lines. The numbers come from that text: they scale
 # with level, and not by the bands Wowhead publishes (Mana Well showed 29 at level 47, where the band says 24).
@@ -235,11 +353,12 @@ abilities:
     tooltip: {spell: "Retribution Aura", pattern: 'Causes (\d+) Holy damage'}
 shield_spike: "Mithril Shield Spike"
 seal_absorb: "Light's Fury"                 # Seal of Fury's absorb shield
-# Damage counted in CONST_DPS ("other" threat). Group sources are left out of the buff-independent value.
+# Damage counted in CONST_DPS ("other" threat). Only "self" sources stay in the buff-independent value.
 const_dps:
   "Touch of the Grave": self
   "Windfury Totem": group
   "Fire Shield": group
+  "Shadow Bolt": consumable   # Shadow Oil's proc: you cast no Shadow Bolt yourself (Krol'dok, 6 Dec: 64 hits)
 
 # Spellbook names for the model's costs and cooldowns (highest rank in the spellbook).
 spellbook:

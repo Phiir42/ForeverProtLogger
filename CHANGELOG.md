@@ -1,5 +1,23 @@
 # Changelog
 
+## Scripts and model, 2026-12-09: review fixes (the addon stays 0.3.0)
+
+A review of Phase 4 against the Zul'Farrak data found these; each is fixed and tested.
+
+- **Pulls.** A log pull shorter than 3 s, or covering less than a quarter of the addon's pull, no longer stands for it: pull #18 (28 s in combat) had matched a 0.023 s fragment, one swing as you mounted up, and counted as a full run in `--per-pull` and `--gear`. Such pulls are listed and kept in `per_pull` with a `skip` reason. With an older `--snapshot`, the default selection now ends at the next level-up or gear change.
+- **Start mana.** A start reading more than 1 s old (a mob's swing opened the pull) gives way to the first reading in the pull: two Zul'Farrak pulls moved, 0.11 → 0.23 and 0.82 → 1.00.
+- **Spell power coefficients.** The log fit and the tooltips' slope are combined when they agree within 2 standard errors; when they don't, the log fit is used. Retribution Aura's tooltip leaves spell power out (16 at 67 and at 83), which had set `C_RET` to 0; it is now 0.058 from the log. Seal of Fury, Judgement of Fury, Consecration and Holy Shield combine both.
+- **Ranks.** Hits cast at another rank than the snapshot's are left out of an ability's damage values.
+- **`JUDGE_CD`** counts every Judgement of Fury, Swift Judgement's too (84, against 72 Judgement casts): 8.8 s.
+- **Buffs.** Another paladin's aura is taken off with the stats its tooltip names, and no longer counts as your Retribution Aura. A text naming two stats is read whole, and a tooltip-valued buff whose text holds a number the export doesn't read stops it. The table now has every rank of the common group buffs, blessings and Devotion Aura (Blood Pact and Battle Shout are read from their tooltips, since they grow with level). Oils and stones are read from the weapon's tooltip (`weapon_buffs`: Lesser Wizard Oil, +16 spell power, which explains Zul'Farrak's login reading of 83; Shadow Oil, whose Shadow Bolt procs now count in `CONST_DPS`).
+- **`KINGS`** is the product of every stat multiplier (the camp's Fish Bowl too); the buff-independent override keeps only your own.
+- **Items.** Only `Equip:` lines count as stats; `Use:` and `Chance on hit:` lines are listed as unscored. Set lines carry their piece count and stats, for the gear mode.
+- **Checks and sample sizes.** `checks.char_vs_pulls` says how the snapshot's buffs differ from the pulls' and which snapshot the pulls were taken under. `n` counts what each value is taken over (attackers with a level, landed swings with a base, crits, spike hits), and per-hit samples count hostile mobs only.
+- **Filled now:** `TALENTS.HSTRIKE_THREAT` from Iron Creed's tooltip (1.1), and the conversion factors the snapshots can't measure from `constants.yaml`. The remaining game numbers and thresholds in the code moved to `constants.yaml`.
+- **The model** keeps its conversion factors in `ASSUMPTIONS` (`HP_PER_STA`, `AP_PER_STR`, `STR_PER_BV`, `ARMOR_PER_AGI`, `AGI_PER_CRIT`, `AGI_PER_DODGE`, `SPI_REGEN`, `REGEN_BASE`) and Iron Creed in `TALENTS.HSTRIKE_THREAT`, so `--inputs` can set them; with no arguments it prints exactly what it did before. `model()` takes `swaps` and reruns the model for each.
+- **`--gear`** prices each swap with one rerun of the model instead of adding up weights. Lost hit is priced as if you were at the cap (an upper bound) and also shown without; enchants count on both items; a set bonus the item would turn on counts; rings and trinkets are tried against each one you wear; items within 0.05 are "about the same"; it lists items for slots it doesn't handle and says when the bank was last scanned. `--per-pull` leaves skipped pulls out and lists them. `--char recorded` is described as what it is: the snapshot's buffs.
+- **Tests:** 327 pass.
+
 ## 0.3.0 (2026-12-09): threat samples; Phase 4
 
 - **Threat samples.** During each pull the addon reads your threat on your target (`UnitDetailedThreatSituation`) when the game says a threat list changed (at most every 0.1 s) and at least once a second, and keeps the readings that differ from the last one kept, with a marker (GUID and level) at each target change. A hidden value or a failed call ends the sampling for that pull, and the pull says why (`stop`). At most 600 readings per pull; samples stay on the last 100 pulls. `/fpl threat on|off`; `/fpl` shows the last pull's count. Why: the one threat reading per pull (2 s in) didn't follow damage in Zul'Farrak, and the model's Righteous Fury choice depends on what threat does follow. Reading threat repeatedly through a pull is assumed until a run shows it.

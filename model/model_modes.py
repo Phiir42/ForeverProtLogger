@@ -8,21 +8,28 @@ prints its usual table from its own CHAR, FIGHT, TALENTS and ASSUMPTIONS.
 
 --inputs <json>  CHAR, FIGHT, TALENTS and ASSUMPTIONS from fpl_export.py's file. Values the file doesn't fill keep
                  the model's numbers; both lists are printed first.
---char           recorded (default: the buffs you had in the pulls) or buff-independent (only your own buffs; also
-                 no Mana Spring and no group damage procs).
+--char           recorded (default: the snapshot's sheet as it was taken, with the buffs it had then; the header
+                 says how they differ from the pulls' buffs) or buff-independent (only your own buffs; also no Mana
+                 Spring and no group damage procs).
 --per-pull       run the model once per recorded pull (its start mana and length) and average the weights, as the
-                 stat-weight doc's method describes.
---gear           score every item you can use in your bags and bank against what you wear, with the general-purpose
-                 weights (buff-independent, averaged over the pulls, mean of the multi-mob pull and single target),
-                 and print the upgrades.
+                 stat-weight doc's method describes. Pulls the export marked to skip (too short, or nobody attacked
+                 you) are left out and counted.
+--gear           score every item you can use in your bags and bank against what you wear: the model is rerun with
+                 each swap's whole stat change (both items' enchants, a set bonus it may break or complete), by the
+                 general weighting (buff-independent CHAR, averaged over the pulls, mean of the multi-mob pull and
+                 single target). Rings and trinkets are tried against each worn one. A swap that loses hit is ranked
+                 as if you were right at the hit cap and also shown without that cost.
 """
 import argparse
+import collections
 import json
+import re
 import sys
 
 SECTIONS = ("CHAR", "FIGHT", "TALENTS", "ASSUMPTIONS")
 SINGLE = dict(N_MOBS=1, CONS_UPTIME=0.0)
 WEAPON_LOCS = ("INVTYPE_WEAPON", "INVTYPE_WEAPONMAINHAND")
+EVEN = 0.05          # a swap within this many Stamina-equivalents of zero is listed as about the same
 SLOT_NAMES = {1: "head", 2: "neck", 3: "shoulder", 5: "chest", 6: "waist", 7: "legs", 8: "feet", 9: "wrist",
               10: "hands", 11: "finger", 12: "finger", 13: "trinket", 14: "trinket", 15: "back", 16: "main hand",
               17: "off hand", 18: "relic"}
@@ -64,9 +71,23 @@ def merged(m, data, which):
 
 
 def pull_list(data):
-    """(start mana, length) of every recorded pull that has both."""
+    """(start mana, length) of every recorded pull that has both and that the export didn't mark to skip."""
     return [(p["start_mana"], p["length"]) for p in data.get("per_pull") or []
-            if p.get("start_mana") is not None and p.get("length")]
+            if not p.get("skip") and p.get("start_mana") is not None and p.get("length")]
+
+
+def skipped_pulls(data):
+    """The pulls --per-pull and --gear leave out, as '#id: reason' texts: those the export marked to skip, and any
+    without a start mana or a length."""
+    out = []
+    for p in data.get("per_pull") or []:
+        why = p.get("skip") or (None if p.get("start_mana") is not None and p.get("length")
+                                else "no start mana or length in the inputs")
+        if why:
+            ids = (",".join(f"#{i}" for i in p.get("addon_ids") or [])
+                   or (f"log pull {p['index']}" if p.get("index") is not None else f"a pull of {p.get('length')} s"))
+            out.append(f"{ids}: {why}")
+    return out
 
 
 # ---------------------------------------------------------------------------
@@ -115,25 +136,89 @@ def item_score(weights, stats):
     return sum(weights.get(k, 0.0) * v for k, v in (stats or {}).items())
 
 
-def weapon_swap(m, d, pulls, cur, new):
-    """Stamina-equivalent value of swapping the main hand's damage and speed (its other stats are scored apart):
-    the model rerun with the new weapon, by the doc's general weighting (pull and single target, over the pulls)."""
-    c0 = d["CHAR"]
-    f = new["speed"] / cur["speed"]
-    c1 = dict(c0, W_MIN=new["min"] + (c0["W_MIN"] - cur["min"]) * f, W_MAX=new["max"] + (c0["W_MAX"] - cur["max"]) * f,
-              SPEED=c0["SPEED"] * f)
-    vals = []
+def swap_values(m, d, pulls, swaps, chars=None):
+    """Each swap's value in Stamina-equivalents, the model rerun with its whole stat change, by the general weighting:
+    the mean of the multi-mob pull and single target, each averaged over the pulls (one run at the file's START_MANA
+    and T_PULL when there are none). swaps: {key: {stat: change}}; chars: {key: CHAR} for swaps that also change
+    CHAR itself (a weapon's damage and speed), measured from the unchanged CHAR."""
+    chars = chars or {}
+    plain = {k: v for k, v in swaps.items() if k not in chars}
+    tot, n = collections.defaultdict(float), 0
     for kw in ({}, dict(SINGLE)):
         for start, length in (pulls or [(None, None)]):
             a = dict(d["ASSUMPTIONS"])
             if start is not None:
                 a.update(START_MANA=start, T_PULL=length)
-            r0 = m.model(c=c0, f=d["FIGHT"], t=d["TALENTS"], a=a, **kw)
-            r1 = m.model(c=c1, f=d["FIGHT"], t=d["TALENTS"], a=a, **kw)
-            lam = kw.get("LAM", a["LAM"])
-            sv = r0["eff"]["Stamina"][0]
-            vals.append(((r1["ln_ttd"] - r0["ln_ttd"]) + lam * 100 * (r1["threat"] / r0["threat"] - 1)) / sv)
-    return sum(vals) / len(vals)
+            r0 = m.model(c=d["CHAR"], f=d["FIGHT"], t=d["TALENTS"], a=a, swaps=plain, **kw)
+            for k, v in (r0.get("swaps") or {}).items():
+                tot[k] += v["value"]
+            lam, sv = kw.get("LAM", a["LAM"]), r0["eff"]["Stamina"][0]
+            for k, c1 in chars.items():
+                r1 = m.model(c=c1, f=d["FIGHT"], t=d["TALENTS"], a=a, swaps={k: swaps[k]}, **kw)
+                s1 = r1["swaps"][k]
+                tot[k] += ((s1["ln_ttd"] - r0["ln_ttd"]) + lam * 100 * (s1["threat"] / r0["threat"] - 1)) / sv
+            n += 1
+    return {k: tot[k] / n for k in swaps}
+
+
+def weapon_char(c0, cur, new):
+    """CHAR with the main hand's damage and speed swapped; the attack power part of the damage scales with speed."""
+    f = new["speed"] / cur["speed"]
+    return dict(c0, W_MIN=new["min"] + (c0["W_MIN"] - cur["min"]) * f, W_MAX=new["max"] + (c0["W_MAX"] - cur["max"]) * f,
+                SPEED=c0["SPEED"] * f)
+
+
+def weapon_swap(m, d, pulls, cur, new):
+    """Stamina-equivalent value of swapping only the main hand's damage and speed (its other stats are scored apart)."""
+    return swap_values(m, d, pulls, {"w": {}}, {"w": weapon_char(d["CHAR"], cur, new)})["w"]
+
+
+def with_enchant(r):
+    tot = collections.Counter()
+    for part in (r.get("stats") or {}, r.get("enchant") or {}):
+        for k, v in part.items():
+            tot[k] += v
+    return tot
+
+
+def plus(*parts, sign=None):
+    """Sum of stat dicts; sign: one +1/-1 per part (default all +1). Zero entries dropped."""
+    tot = collections.Counter()
+    for i, part in enumerate(parts):
+        f = sign[i] if sign else 1
+        for k, v in (part or {}).items():
+            tot[k] += f * v
+    return {k: v for k, v in tot.items() if abs(v) > 1e-9}
+
+
+def set_pieces_of(line):
+    m = re.match(r"^\((\d+)\) Set:", line.get("text") or "")
+    return int(m.group(1)) if m else line.get("pieces")
+
+
+def set_completion(r, old, worn_sets):
+    """The bag item's inactive set bonuses that wearing it would turn on, when it adds a piece to a set you wear:
+    dict(name, stats, texts, unscored), or None."""
+    sid = r.get("set_id")
+    s = worn_sets.get(sid) if sid else None
+    if not s or (old and old.get("set_id") == sid):
+        return None
+    pieces = (s.get("pieces") or 0) + 1
+    stats, texts, uns = collections.Counter(), [], []
+    for ln in r.get("set_lines") or []:
+        n = set_pieces_of(ln)
+        if ln.get("active") or not n or n > pieces:
+            continue
+        texts.append(ln["text"])
+        for k, v in (ln.get("stats") or {}).items():
+            stats[k] += v
+        if not ln.get("stats"):
+            uns.append(ln["text"])
+    return dict(name=s.get("name") or r.get("set_name"), stats=dict(stats), texts=texts, unscored=uns) if texts else None
+
+
+def ench_text(e):
+    return ", ".join(f"+{v:g} {k}" for k, v in e.items())
 
 
 def gear(m, data, d, pulls, out):
@@ -149,8 +234,8 @@ def gear(m, data, d, pulls, out):
     equipped = {r["slot"]: r for r in items.get("equipped") or []}
     sets = {s["set_id"]: s for s in items.get("sets") or []}
     cands = [(r, "bags") for r in items.get("bags") or []] + [(r, "bank") for r in items.get("bank") or []]
-    rows, unusable, no_slot = [], [], []
-    for r, where in cands:
+    unusable, no_slot, opts = [], [], []
+    for i, (r, where) in enumerate(cands):
         ss = slots.get(r.get("equip_loc") or "")
         if not ss:
             no_slot.append(r)
@@ -160,35 +245,92 @@ def gear(m, data, d, pulls, out):
             continue
         cur = [(s, equipped.get(s)) for s in ss]
         empty = [s for s, e in cur if e is None]
-        if empty:
-            slot, old = empty[0], None
-        else:
-            slot, old = min(cur, key=lambda x: item_score(W, x[1]["stats"]))
-        delta = item_score(W, r["stats"]) - (item_score(W, old["stats"]) if old else 0.0)
-        notes = []
-        wpn = None
+        for slot, old in ([(empty[0], None)] if empty else cur):      # rings and trinkets: try each worn one
+            net = plus(with_enchant(r), with_enchant(old) if old else {}, sign=[1, -1])
+            g = set_completion(r, old, sets)
+            opts.append(dict(i=i, item=r, where=where, slot=slot, old=old, net=net, set_gain=g,
+                             total=plus(net, g["stats"]) if g and g["stats"] else net))
+    # Pass 1: every option's whole change, a set bonus it turns on included; a weapon also with its damage and speed.
+    swaps, chars = {"hit-1": {"Hit (1%)": -1.0}}, {}
+    for j, o in enumerate(opts):
+        o["key"] = k = f"o{j}"
+        swaps[k] = o["total"]
+        r, old = o["item"], o["old"]
         if r.get("equip_loc") in WEAPON_LOCS and r.get("weapon") and old and old.get("weapon"):
-            wpn = weapon_swap(m, d, pulls, old["weapon"], r["weapon"])
-            delta += wpn
-            notes.append(f"weapon damage and speed {wpn:+.1f} ({r['weapon']['min']}-{r['weapon']['max']} at "
-                         f"{r['weapon']['speed']} vs {old['weapon']['min']}-{old['weapon']['max']} at {old['weapon']['speed']})")
-        worst = None
+            chars[k] = weapon_char(d["CHAR"], old["weapon"], r["weapon"])
+            swaps[k + ":wpn"], chars[k + ":wpn"] = {}, chars[k]
+    vals = swap_values(m, d, pulls, swaps, chars)
+    hit_up, hit_down = W.get("Hit (1%)", 0.0), -vals["hit-1"]
+    print(f"    Hit: +1% is worth {hit_up:.2f}; -1% costs {hit_down:.2f} (the logs put you at or above the hit cap, so "
+          "a swap that loses hit is ranked by that cost and also shown without it)", file=out)
+    best = {}
+    for o in opts:
+        o["delta"] = vals[o["key"]]
+        o["weapon"] = vals.get(o["key"] + ":wpn")
+        if o["i"] not in best or o["delta"] > best[o["i"]]["delta"]:
+            best[o["i"]] = o
+    rows = sorted(best.values(), key=lambda x: -x["delta"])
+    # Pass 2: the same change with no hit cost, with a worn set's scored bonuses lost, without the bonus it turns on.
+    swaps2, chars2 = {}, {}
+    for o in rows:
+        r, old, tot, k = o["item"], o["old"], o["total"], o["key"]
+        o.update(nohit=None, worst=None, noset=None, set_break=None)
+        if tot.get("Hit (1%)", 0.0) < 0:
+            swaps2[k + ":nohit"] = {s: v for s, v in tot.items() if s != "Hit (1%)"}
         if old and old.get("set_id") and old["set_id"] != r.get("set_id"):
             s = sets.get(old["set_id"])
             if s and s.get("active"):
-                lost = item_score(W, s.get("stats"))
-                worst = delta - lost
-                extra = f"; also unscored: {'; '.join(s['unscored'])}" if s.get("unscored") else ""
-                notes.append(f"may break {s.get('name')} ({s['pieces']} worn): its scored bonuses are worth {lost:.1f}"
-                             f"{extra}")
+                o["set_break"] = s
+                if s.get("stats"):
+                    swaps2[k + ":worst"] = plus(tot, s["stats"], sign=[1, -1])
+        if o["set_gain"] and o["set_gain"]["stats"]:
+            swaps2[k + ":noset"] = o["net"]
+        if k in chars:
+            for kk in [x for x in swaps2 if x.startswith(k + ":")]:
+                chars2[kk] = chars[k]
+    vals2 = swap_values(m, d, pulls, swaps2, chars2) if swaps2 else {}
+    for o in rows:
+        k, r, old, tot = o["key"], o["item"], o["old"], o["total"]
+        o["nohit"], o["worst"], o["noset"] = vals2.get(k + ":nohit"), vals2.get(k + ":worst"), vals2.get(k + ":noset")
+        if o["set_break"] and o["worst"] is None:
+            o["worst"] = o["delta"]                     # nothing scored in the bonus; the note lists it
+        notes = []
+        if o["weapon"] is not None:
+            notes.append(f"weapon damage and speed {o['weapon']:+.1f} of it ({r['weapon']['min']}-{r['weapon']['max']} "
+                         f"at {r['weapon']['speed']} vs {old['weapon']['min']}-{old['weapon']['max']} at "
+                         f"{old['weapon']['speed']})")
+        if tot.get("Hit (1%)", 0.0) < 0:
+            notes.append(f"loses {-tot['Hit (1%)']:g}% hit: {o['delta']:+.1f} if you are right at the hit cap, "
+                         f"{o['nohit']:+.1f} if you have that much to spare")
+        if o["set_break"]:
+            s = o["set_break"]
+            extra = f"; also unscored: {'; '.join(s['unscored'])}" if s.get("unscored") else ""
+            notes.append(f"may break {s.get('name')} ({s['pieces']} worn): worst case {o['worst']:+.1f} with its scored "
+                         f"bonuses lost{extra}")
+        g = o["set_gain"]
+        if g:
+            if o["noset"] is not None:
+                notes.append(f"turns on a bonus of {g['name']} (counted; {o['noset']:+.1f} without it): "
+                             + "; ".join(g["texts"]) + (f" (not scored: {'; '.join(g['unscored'])})" if g["unscored"] else ""))
+            else:
+                notes.append(f"turns on a bonus of {g['name']}, not scored: " + "; ".join(g["texts"]))
         if old and old.get("enchant"):
-            notes.append(f"your {', '.join(f'+{v} {k}' for k, v in old['enchant'].items())} enchant "
-                         f"({item_score(W, old['enchant']):.1f}) stays on the old item")
+            notes.append(f"counted as lost: your {ench_text(old['enchant'])} enchant "
+                         f"(about {item_score(W, old['enchant']):.1f}) stays on {old['name']}")
+        if r.get("enchant"):
+            notes.append(f"counted: its own {ench_text(r['enchant'])} enchant (about {item_score(W, r['enchant']):.1f})")
         if r.get("unscored"):
             notes.append("not scored: " + "; ".join(r["unscored"]))
-        rows.append(dict(item=r, where=where, slot=slot, old=old, delta=delta, worst=worst, notes=notes, weapon=wpn))
-    rows.sort(key=lambda x: -x["delta"])
-    up = [x for x in rows if x["delta"] > 0]
+        o["notes"] = notes
+        extras = []
+        if o["nohit"] is not None:
+            extras.append(f"{o['nohit']:+.1f} with no hit cost")
+        if o["set_break"]:
+            extras.append(f"worst case {o['worst']:+.1f}")
+        if g:
+            extras.append(f"turns on a bonus of {g['name']}")
+        o["extras"] = extras
+    up = [x for x in rows if x["delta"] >= EVEN]
     print(f"\nUpgrades ({len(up)} of {len(rows)} usable items in your {'bags and bank' if items.get('bank') else 'bags'}):",
           file=out)
     for x in up:
@@ -200,13 +342,29 @@ def gear(m, data, d, pulls, out):
             print(f"  {'':>22}    {n}", file=out)
     if not up:
         print("  none", file=out)
-    rest = [x for x in rows if x["delta"] <= 0]
+    even = [x for x in rows if -EVEN < x["delta"] < EVEN]
+    if even:
+        print(f"\nAbout the same (within {EVEN}): " + "; ".join(
+            f"{x['item']['name']} {x['delta']:+.2f}" + (f" over {x['old']['name']}" if x["old"] else "")
+            + (f" ({', '.join(x['extras'])})" if x["extras"] else "") for x in even),
+            file=out)
+    rest = [x for x in rows if x["delta"] <= -EVEN]
     if rest:
-        print("\nNot upgrades: " + "; ".join(f"{x['item']['name']} {x['delta']:+.1f}" for x in rest), file=out)
+        print("\nNot upgrades: " + "; ".join(
+            f"{x['item']['name']} {x['delta']:+.1f}" + (f" ({', '.join(x['extras'])})" if x["extras"] else "")
+            for x in rest), file=out)
     if unusable:
         print("Can't use: " + "; ".join(f"{r['name']} ({r.get('why_not')})" for r in unusable), file=out)
-    if not items.get("bank"):
+    if no_slot:
+        print("Not scored (no slot this mode handles): " + "; ".join(
+            f"{r['name']} ({r.get('equip_loc') or 'no slot'})" for r in no_slot), file=out)
+    bank_date = items.get("bank_date")
+    if not bank_date:
         print("Bank: not scanned yet (open your bank with the addon loaded, then export again).", file=out)
+    elif not items.get("bank"):
+        print(f"Bank: scanned {bank_date}; no gear in it.", file=out)
+    else:
+        print(f"Bank: scanned {bank_date}.", file=out)
     return rows
 
 
@@ -223,21 +381,27 @@ def main(argv, m, out=None):
     if not args.inputs:
         ap.error("--char, --per-pull and --gear need --inputs")
     data = load_inputs(args.inputs)
-    which = args.char.replace("-", "_")
-    d, kept, extra = merged(m, data, which)
-    pulls = pull_list(data) if args.per_pull else None
+    char = "buff-independent" if args.gear else args.char
+    d, kept, extra = merged(m, data, char.replace("-", "_"))
+    pulls = pull_list(data) if (args.per_pull or args.gear) else None
     if args.per_pull and not pulls:
         raise SystemExit("--per-pull: the inputs file has no pulls with a start mana and length")
     snap = data.get("snapshot") or {}
-    print(f"inputs: {args.inputs} (snapshot #{snap.get('id')}, level {snap.get('level')}, "
-          f"{len(data.get('per_pull') or [])} pulls); CHAR {args.char}", file=out)
+    skipped = skipped_pulls(data)
+    print(f"inputs: {args.inputs} (snapshot #{snap.get('id')}, {snap.get('date') or 'no date'}, level "
+          f"{snap.get('level')}, {len(pull_list(data))} pulls" + (f", {len(skipped)} left out" if skipped else "")
+          + f"); CHAR {char}" + (" (--gear always uses it)" if args.gear and args.char != char else ""), file=out)
+    note = ((data.get("checks") or {}).get("char_vs_pulls") or {}).get("text")
+    if note and char == "recorded":
+        print("CHAR recorded: " + note, file=out)
     if kept:
         print("kept from the model (not in the inputs): " + ", ".join(kept), file=out)
     if extra:
         print("in the inputs, not used by the model: " + ", ".join(extra), file=out)
+    if skipped and pulls is not None:
+        print(f"pulls left out ({len(skipped)}): " + "; ".join(skipped), file=out)
     if args.gear:
-        bi, _, _ = merged(m, data, "buff_independent")
-        gear(m, data, bi, pull_list(data), out)
+        gear(m, data, d, pulls, out)
         return 0
     print_weights(m, d, pulls, out)
     return 0
