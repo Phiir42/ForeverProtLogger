@@ -1970,6 +1970,22 @@ def buckets(points):
     return [(sp, x[0], x[1], x[2]) for sp, x in sorted(b.items())]
 
 
+def finite(x):
+    return x if isinstance(x, (int, float)) and math.isfinite(x) else None
+
+
+def json_safe(x):
+    """x with NaN and infinite numbers as None: strict JSON has no NaN. The parser's rates are NaN when they have no
+    denominator, such as the crit rate of an ability that never landed."""
+    if isinstance(x, float):
+        return finite(x)
+    if isinstance(x, dict):
+        return {k: json_safe(v) for k, v in x.items()}
+    if isinstance(x, (list, tuple)):
+        return [json_safe(v) for v in x]
+    return x
+
+
 def log_values(pulls, consts, ctx):
     """Every scalar the export takes from the logs, for one set of pulls."""
     s = pc.summarize(pulls, consts)
@@ -2042,10 +2058,10 @@ def log_values(pulls, consts, ctx):
         misses = sum(a["misses"].values())
         out[f"{name}|attempts"] = a["hits"] + a["crits"] + misses
         if "miss" in keys:
-            out[keys["miss"]] = a.get("miss_pct")
+            out[keys["miss"]] = finite(a.get("miss_pct"))
             out[keys["miss"] + "|x"], out[keys["miss"] + "|n"] = misses, a["hits"] + a["crits"] + misses
         if "crit" in keys:
-            out[keys["crit"]] = a.get("crit_pct")
+            out[keys["crit"]] = finite(a.get("crit_pct"))         # the parser's rate is NaN when nothing landed
             out[keys["crit"] + "|x"], out[keys["crit"] + "|n"] = a["crits"], a["hits"] + a["crits"]
         if "crit_mult" in keys and a.get("crit_mult"):
             out[keys["crit_mult"]] = a["crit_mult"]
@@ -2420,7 +2436,7 @@ def assumption_values(tal, book, lv, se, n_pulls, conv, items, auras, consts, mo
             keep(keys["base"], f"only {n} hits in the logs{rank_note}")
         for f in ("miss", "crit"):
             if f in keys and not logv(keys[f], nd=3, rate_scale=100):
-                keep(keys[f], "no attempts in the logs")
+                keep(keys[f], "no attempts in the logs" if f == "miss" else "no hits in the logs")
         if "crit_mult" in keys and not logv(keys["crit_mult"], nd=3, note="mean crit / mean non-crit hit; n = crits"):
             keep(keys["crit_mult"], "no crits in the logs")
     hstrike = book.get("Holy Strike")
@@ -3003,7 +3019,7 @@ def main(argv=None):
                                         consts["export"]["output"].format(date=dt.date.today().isoformat()))
         os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
         with open(path, "w", encoding="utf-8") as fh:
-            json.dump(export, fh, indent=1, default=str)
+            json.dump(json_safe(export), fh, indent=1, default=str, allow_nan=False)
         print(f"wrote {path}")
     if not args.no_diff:
         print_diff(diff_rows(export, model, consts["export"]["flag_exact_tolerance"]),

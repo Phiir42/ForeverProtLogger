@@ -3,6 +3,7 @@
 ## Exporter checks (2026-12-09)
 
 - The exporter stops on a snapshot that lists no aura while its stats show buffs: an attack speed faster than the main-hand weapon's, or the same stats as another snapshot at that level that listed stat-changing buffs. Snapshot #12 of 9 December was exported as buff-free with Warchief's Blessing and Arcane Intellect in its health, Intellect, mana, mana regeneration and attack speed. `--list-snapshots` marks such snapshots. The attack-speed comparison with the weapon now runs on every export, not only after a haste buff is removed.
+- The export file holds no `NaN`, which strict JSON parsers reject. The parser's crit rate for an ability that never landed (Hammer of Justice on the Zul'Farrak run: one cast, immune) is written as null. A crit or miss rate without a denominator keeps the model's value.
 
 ## Threat samples beside the log (2026-12-09)
 

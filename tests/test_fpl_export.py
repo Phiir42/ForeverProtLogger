@@ -1078,6 +1078,16 @@ class LogValues(unittest.TestCase):
         finally:
             fe.pc.summarize = old
 
+    def test_rates_without_a_denominator_are_not_measured(self):
+        # like Hammer of Justice on the Zul'Farrak run: one cast, immune, so the parser's crit rate is NaN
+        jdg = dict(hits=0, crits=0, misses={"IMMUNE": 1}, miss_pct=100.0, crit_pct=float("nan"))
+        lv = self.run_lv([self.pull()], dict(combat_s=100.0, abilities={"Judgement of Fury": jdg}, casts={}))
+        self.assertIsNone(lv["JUDGE_CRIT"])
+        self.assertEqual(lv["JUDGE_MISS"], 100.0)
+        safe = fe.json_safe({"a": [float("nan"), 1.5, (float("inf"), "x")], "b": {"c": float("-inf")}, 2: True})
+        self.assertEqual(safe, {"a": [None, 1.5, [None, "x"]], "b": {"c": None}, 2: True})
+        json.dumps(safe, allow_nan=False)
+
     def test_judgement_rate_counts_every_judgement_of_fury(self):
         jof = dict(hits=10, crits=1, misses={"MISS": 1}, miss_pct=8.3, crit_pct=9.1)
         lv = self.run_lv([self.pull()], dict(combat_s=100.0, abilities={"Judgement of Fury": jof},
