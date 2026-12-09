@@ -201,8 +201,10 @@ ends with `stop = "cap"`; `/fpl threat off` in a pull ends it with `stop = "off"
 **Targets.** The target at the start is serial 0; each `PLAYER_TARGET_CHANGED` in the
 pull starts the next serial and records the time, `UnitGUID("target")` (`"<secret>"` if
 hidden, `-` with no target) and the target's level (`-` if none or hidden). Without these
-markers a drop to 0 couldn't be told from a target swap; with a GUID the script knows the
-mob, and without one it takes the mob you were swinging at in the log.
+markers a drop to 0 couldn't be told from a target swap. Forever's `UnitGUID` for a mob
+differs from the log's GUID for it except in the unit type, map and NPC ID fields (9 Dec:
+none of 29 markers was in the log), so the script matches a marker to the mob of its NPC ID
+that you touched in the pull; without a GUID it takes the mob you were swinging at in the log.
 
 **Stored on the pull** (as strings, to keep the file small):
 

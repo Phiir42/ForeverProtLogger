@@ -14,14 +14,14 @@ mitigation and the Krol'dok four-piece bonus. The
 [changelog](../CHANGELOG.md) lists the changes and the
 [archive checks](../docs/parser-validation.md) give the combat log evidence.
 
-- **Next dungeon recording.** The saved data checked on 9 December has
-  24 pulls from addon 0.2.0, including five outdoor Tanaris pulls with logging off.
-  Check `/fpl autolog` and `/fpl threat` before a run with 0.4.0,
-  then save the run with `/reload`. With the matching native log, run
-  `scripts/threat_join.py --summary-only` to compare the two Righteous Fury
-  predictions. Verify the observed target aggro losses and whether the client
-  exposes live Holy spell power at pull start. The [README](../README.md)
-  describes the fields and the fit.
+- **Next dungeon recording.** The SavedVariables of 9 December hold 24 pulls from 0.2.0, 70 Badlands pulls from
+  0.3.0 with threat samples but logging off, and 13 solo Durotar pulls from 0.4.0 with a matching log. On the
+  Durotar pulls `scripts/threat_join.py` reads white swings at ×1.80 and Holy damage at ×3.42 from a few clean
+  intervals (the multiplying Righteous Fury reading), but its fit needs longer pulls. Check `/fpl autolog` and
+  `/fpl threat` before a dungeon run with 0.4.0, then save the run with `/reload`. With the matching native log,
+  run `scripts/threat_join.py --summary-only` to compare the two Righteous Fury predictions. Verify the observed target
+  aggro losses and whether the client exposes live Holy spell power at pull start. The
+  [README](../README.md#threat-samples-beside-the-log-threat_joinpy) describes the fields and the fit.
 - **Krol'dok spell power.** In the 6 December log Holy spell power rose from
   67 to 89 after Shadow Oil had expired. The later boss gear records show no
   temporary weapon enchant. The source of the extra 22 points is still unknown.
@@ -51,6 +51,17 @@ mitigation and the Krol'dok four-piece bonus. The
   and Curse of the Elements 1311677 (×1.08) on 3 mobs in the 6 December log; 1311676 measures 1.06 on 48 mobs. Both
   are listed, so their hits are left out whatever the multiplier. Run `scripts/target_effects.py` on later logs
   with such mobs, or a warlock in the group, to firm up the values.
+- **Righteous Fury: add or multiply.** If a dungeon recording's fit agrees with the Durotar readings, switching `RF`
+  to `mult` changes `ASSUMPTIONS` in `model/forever_prot_weights_model.py` (also read by
+  `scripts/rotation_calibration.py`), every threat score and the generated `ItemScoreData.lua`. The Righteous Fury
+  row of `model/forever-prot-stat-weights.md` ("read as additive") would follow. Claude Code left the model's choice
+  to the user and Codex.
+- **Threat sample timing.** The addon stores a reading only when it differs from the last one (`Threat.read`), so
+  `threat_join.py` can't tell when an update arrived, and its time-shift scan can't rule a shift out. Recording the
+  time of the last unchanged read before each stored change would bound it. That is a Lua change, left to Codex.
+- **Salvation spell IDs.** `threat_join.py` recognizes Blessing of Salvation at a pull's start by name only. None of
+  the 20 logs on disk has it, so a pull that starts with it before `buff_info` has its name reads as Righteous Fury
+  up or down. Add its IDs to `constants.yaml`, like `righteous_fury_spell_id`, from the first log that has it.
 
 ## In progress: Claude Code
 
@@ -60,7 +71,8 @@ Codex: please leave the files named here to this branch until the entry is remov
 - **Review of `b2d2fb2..3b7cd22`.** Read-only review of the addon 0.4.0, export, parser, model, gear-score and
   rotation changes, and a re-check at `3b7cd22` of the 13 findings from the review of `a917947`. Fixes for findings
   that still reproduce go in small commits on this branch. Files: `scripts/fpl_export.py`, `model/model_modes.py`,
-  `scripts/threat_join.py`, their tests.
+  `scripts/threat_join.py`, their tests, and the `threat_join` and `target_effects` blocks of `scripts/constants.yaml`.
+  Documentation of these changes goes in `README.md`, `CHANGELOG.md` and `docs/addon-design.md`.
 
 ## Local simulator development
 

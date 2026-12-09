@@ -1,5 +1,12 @@
 # Changelog
 
+## Threat samples beside the log (2026-12-09)
+
+- `threat_join.py` matches each target marker to the log by NPC ID. Forever's `UnitGUID` for a mob differs from the log's GUID except in the unit type, map and NPC ID, so before this no marker of the 13 Durotar pulls matched and nothing was attributed to a target.
+- Readings pair up by mob across target changes, and a mob's first reading counts from 0 at the pull's start. That interval enters the fits only after exactly one event on the mob and a reading off 0. Intervals that start from a reading still at 0 after damage (marked late), or in which the target died or had died, stay out of the fits and the time-shift scan. The first target's window reaches 1 s before the pull for openers.
+- Consecration and Holy Shield casts without a target no longer exclude an interval (`threat_join.no_threat_casts`, measured on pull #95). A refresh of Righteous Fury or Salvation no longer counts as a change. A cached start-buff read is replayed from when it was made, and a log restart after the read leaves the state unknown.
+- The time-shift scan says that only intervals without a change can rule a shift out, instead of printing `nan%`. The Durotar readings, white swings ×1.80 and Holy damage ×3.42, are in the README and the export's `RF` note; the model's choice is unchanged.
+
 ## Effects on the target (2026-12-09)
 
 - The exporter leaves hits on a mob under a damage-changing aura out of each ability's per-hit values (mean damage and the fit on spell power). Twilight Lieutenants in Krol'dok Stronghold cast Shield Wall on themselves, and hits on them during it deal a quarter of the log's base figure. Warrior mobs in Defensive Stance take 0.90 of it. `constants.yaml` (`target_effects`) lists Shield Wall, Defensive Stance, Berserker Stance (provisional), Curse of the Elements, and Judgement of the Crusader from any caster (before, only your own). Any other non-crit hit further from its base than rounding is also left out, with the auras on that mob reported in `checks.target_effects`. Killing blows count under the auras the log removes just before them. Over the 20 logs of 7 Nov – 9 Dec, 6,469 hits leave the per-hit values, 5,147 of them under Defensive Stance, and no hit away from its base is left unexplained. The exports of the recorded Zul'Farrak and later pulls are unchanged. Crit multipliers and the other values from the parser's per-pull sums still count these hits.

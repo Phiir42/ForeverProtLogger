@@ -499,7 +499,11 @@ threat_join:
     holy: ["Seal of Fury", "Consecration", "Retribution Aura"]   # Holy, no threat modifier of their own (Holy Shield
                                                                  # has +20%, Holy Strike Iron Creed's, Judgement taunts)
     min_intervals: 10
-  margin_s: 1.0              # log lines this far outside a pull still count for it
+  margin_s: 1.0              # log lines this far outside a pull still count for it; a mob's first reading counts from
+                             # 0 this long before the pull's start
+  no_threat_casts:           # casts without a target that add no threat of their own (their damage counts on the mob).
+    - "Consecration"         # 9 Dec Durotar pull #95: two intervals holding these casts rose by 492 and 317 against
+    - "Holy Shield"          # 491.9 and 317.3 from their damage alone (white x1.80, Holy x3.42)
   lag_scan: [-0.5, 0.5, 0.05]   # --lag-scan: from, to, step (seconds)
   single_target:             # abilities that hit only your target: the target's GUID when the game hid it
     - melee

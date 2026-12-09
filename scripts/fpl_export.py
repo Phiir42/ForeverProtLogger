@@ -2594,7 +2594,9 @@ def rf_mitigation(pairs, consts, buff_info, tooltip):
 def not_filled(asm):
     out = {
         "RF": "Whether Righteous Fury's extra Holy threat (RF_HOLY) adds to its bonus to all threat (RF_ALL: x2.7 with "
-              "the tooltip's 80% and 90%) or multiplies it (x3.42): a modelling choice until threat is measured in game.",
+              "the tooltip's 80% and 90%) or multiplies it (x3.42). The first threat samples beside a log (9 Dec, 13 "
+              "solo pulls in Durotar, threat_join.py) read white swings x1.80 and Holy damage x3.42, the multiplying "
+              "reading; the model keeps its own choice until a dungeon recording confirms it.",
         "LAM": "How much threat counts against survival: a choice, not a measurement.",
         "MANA_LIMITED": "Casts limited by mana (v3) or fixed rates (v2): a modelling choice.",
     }

@@ -7,6 +7,7 @@ import copy
 import datetime as dt
 import io
 import os
+import re
 import sys
 import tempfile
 import unittest
@@ -130,7 +131,9 @@ class ThreatJoinTest(unittest.TestCase):
         self.assertEqual(spans[0][:2], (MOB_A, "log"), "the hidden GUID comes from the mob you swung at")
         self.assertEqual(spans[1][:2], (MOB_B, "marker"))
         self.assertEqual([(r["t0"], r["t1"], r["delta"]) for r in rows],
-                         [(0.0, 0.5, 180), (0.5, 1.3, 324), (1.3, 2.0, 196), (2.0, 3.0, 0), (3.0, 4.0, 90)])
+                         [(0.0, 0.5, 180), (0.5, 1.3, 324), (1.3, 2.0, 196), (2.0, 3.0, 0), (3.0, 4.0, 90),
+                          (0.0, 4.4, 0)])
+        rows, (b_row,) = rows[:5], rows[5:]
         self.assertEqual({k: (a["n"], a["amount"]) for k, a in rows[0]["on_target"].items()},
                          {"melee": (1, 60), "Seal of Fury": (1, 27)})
         self.assertEqual(rows[1]["on_target"]["Judgement of Fury"]["amount"], 120)
@@ -138,8 +141,12 @@ class ThreatJoinTest(unittest.TestCase):
         self.assertEqual(rows[3]["other"], {"Consecration (cast)": 1})
         self.assertEqual(rows[3]["on_target"], {})
         self.assertFalse(any("Retribution Aura" in r["on_target"] for r in rows), "another mob's hits stay out")
-        # no interval across the target change, nor from or to a sample without values
-        self.assertTrue(all(r["serial"] == 0 for r in rows))
+        # no interval across the change to another mob, nor from or to a sample without values
+        self.assertTrue(all(r["serial"] == 0 and r["guid"] == MOB_A for r in rows))
+        # MOB_B's first reading: a row from 0 at the pull's start, with its own hit in it
+        self.assertEqual((b_row["serial"], b_row["guid"], b_row["first"]), (1, MOB_B, True))
+        self.assertEqual(list(b_row["on_target"]), ["Retribution Aura"])
+        self.assertFalse(tj.usable(b_row), "a first reading still at 0 after a hit means the game hadn't updated")
 
     def test_a_time_shift_moves_lines_between_intervals(self):
         rows, _ = tj.intervals(self.pull, tj.parse_threat(THREAT), self.events(), 0.1, self.single)
@@ -215,8 +222,8 @@ class ThreatJoinTest(unittest.TestCase):
         self.assertIn("the log: the mob you hit most", text)
         self.assertIn("Judgement of Fury", text)
         self.assertIn("Time shift scan", text)
-        with open(csv_path, encoding="utf-8") as fh:
-            self.assertEqual(len(fh.read().strip().splitlines()), 1 + 5)
+        with open(csv_path, encoding="utf-8") as fh:        # each mob's first reading adds a row: 5 + 2
+            self.assertEqual(len(fh.read().strip().splitlines()), 1 + 7)
 
     def test_run_without_samples(self):
         out = io.StringIO()
@@ -275,6 +282,185 @@ class RighteousFuryFit(unittest.TestCase):
     def test_too_few(self):
         self.assertIsNone(tj.rf_fit(self.rows(1.8, 2.7, n=5), self.CONSTS))
         self.assertIn("too few", tj.rf_lines(None, None)[0])
+
+
+# Forever's UnitGUID and the log's GUID for one mob share only the unit type, map and NPC ID (fields 0, 3 and 5).
+LOG_A = "Creature-0-6832-1-32142-3131-0000AAAA01"
+LOG_B = "Creature-0-6832-1-32142-3131-0000BBBB02"
+LOG_C = "Creature-0-6832-1-32142-3130-0000CCCC03"
+MARK_A = "Creature-0-319-1-11903751-3131-5A44FE5D76"
+MARK_A2 = "Creature-0-64721-1-9058001-3131-32DC067288"
+MARK_C = "Creature-0-62815-1-5583137-3130-0221133167"
+S = T0.timestamp()
+
+
+def ev(sec, kind, ability, dst, amount=0, school=2, event=None):
+    return dict(epoch=S + sec, ev=event or kind, kind=kind, ability=ability, dst=dst, amount=amount, school=school)
+
+
+def threat(samples, targets):
+    return tj.parse_threat(dict(samples=";".join(samples), targets=";".join(targets)))
+
+
+class MatchingAndReadings(unittest.TestCase):
+    SINGLE = set(fe.load_constants()["threat_join"]["single_target"])
+    PULL = dict(id=1, start=S, duration=4.0)
+
+    def spans(self, events, targets, lead=0.0):
+        return tj.target_spans(self.PULL, threat([], targets), events, self.SINGLE, 0.0, lead)
+
+    def test_marker_matched_by_npc_id(self):
+        events = [ev(0.4, "damage", "melee", LOG_A, 80, 1), ev(0.6, "damage", "Consecration", LOG_B, 9),
+                  ev(1.4, "damage", "melee", LOG_A, 85, 1), ev(2.5, "damage", "melee", LOG_C, 90, 1)]
+        spans = self.spans(events, [f"0 0.000 {MARK_A} 10", f"1 2.000 {MARK_C} 10"])
+        self.assertEqual(spans[0][:2], (LOG_A, "npc"), "the NPC 3131 mob you swung at, not the one Consecration hit")
+        self.assertEqual(spans[1][:2], (LOG_C, "npc"), "the only NPC 3130 mob you touched")
+
+    def test_a_marker_in_the_log_is_used_as_it_is(self):
+        events = [ev(0.4, "damage", "melee", LOG_A, 80, 1)]
+        self.assertEqual(self.spans(events, [f"0 0.000 {LOG_A} 10"])[0][:2], (LOG_A, "marker"))
+
+    def test_npc_match_tie_is_unknown(self):
+        events = [ev(0.4, "damage", "melee", LOG_A, 80, 1), ev(1.4, "miss", "melee", LOG_B, 0, 1)]
+        self.assertEqual(self.spans(events, [f"0 0.000 {MARK_A} 10"])[0][:2], (None, None))
+
+    def test_two_markers_for_one_mob(self):
+        events = [ev(0.4, "damage", "melee", LOG_A, 80, 1), ev(0.9, "damage", "Holy Strike", LOG_A, 84)]
+        spans = self.spans(events, [f"0 0.000 {MARK_A} 10", f"1 2.000 {MARK_A2} 10"])
+        self.assertEqual(spans[0][:2], (LOG_A, "npc"), "the marker you hit it under")
+        self.assertEqual(spans[1][:2], (None, None), "the other marker of that NPC ID gets no mob")
+
+    def test_opener_before_the_start_names_the_first_target(self):
+        events = [ev(-0.005, "damage", "Holy Strike", LOG_A, 84), ev(0.3, "damage", "Consecration", LOG_B, 9)]
+        targets = [f"0 0.000 {MARK_A} 10"]
+        self.assertEqual(self.spans(events, targets)[0][:2], (None, None), "without the lead it's a tie at 0 hits")
+        self.assertEqual(self.spans(events, targets, lead=1.0)[0][:2], (LOG_A, "npc"))
+        rows, _ = tj.intervals(self.PULL, threat(["0.000 1 3 100 255 316 0"], targets), events, 0.0, self.SINGLE,
+                               lead=1.0)
+        (row,) = rows
+        self.assertEqual((row["t0"], row["t1"], row["delta"], row["first"]), (-1.0, 0.0, 316, True))
+        self.assertTrue(tj.usable(row), "one event before the first reading, and the reading moved")
+        self.assertAlmostEqual(tj.single_ability_ratios(rows)["Holy Strike"]["ratios"][0], 316 / 84)
+
+    def test_untargeted_casts_listed_add_no_threat(self):
+        events = [ev(0.2, "cast", "Consecration", tj.NO_GUID), ev(0.3, "cast", "Holy Shield", tj.NO_GUID),
+                  ev(0.4, "damage", "melee", LOG_A, 80, 1), ev(0.5, "cast", "Seal of Fury", tj.NO_GUID)]
+        samples = ["0.100 1 3 100 255 50 0", "0.900 1 3 100 255 194 0"]
+        rows, _ = tj.intervals(self.PULL, threat(samples, [f"0 0.000 {LOG_A} 10"]), events, 0.0, self.SINGLE,
+                               no_threat_casts={"Consecration", "Holy Shield"})
+        row = rows[-1]
+        self.assertEqual(row["no_threat"], {"Consecration (cast)": 1, "Holy Shield (cast)": 1})
+        self.assertEqual(row["other"], {"Seal of Fury (cast)": 1}, "a seal's cast isn't measured")
+        rows, _ = tj.intervals(self.PULL, threat(samples, [f"0 0.000 {LOG_A} 10"]), events, 0.0, self.SINGLE)
+        self.assertIn("Consecration (cast)", rows[-1]["other"], "unlisted, an untargeted cast still blocks the row")
+
+    def test_lagging_reading_late_row_and_corpse(self):
+        events = [ev(-0.001, "damage", "Judgement of Fury", LOG_A, 118), ev(1.5, "damage", "melee", LOG_A, 80, 1),
+                  ev(2.2, "died", "died", LOG_A)]
+        samples = ["0.100 1 3 100 255 0 0", "1.200 1 3 100 255 404 0", "1.800 1 3 100 255 548 0",
+                   "2.500 1 3 100 255 0 0"]
+        rows, _ = tj.intervals(self.PULL, threat(samples, [f"0 0.000 {LOG_A} 10"]), events, 0.0, self.SINGLE,
+                               lead=1.0)
+        first, late, ok, corpse = rows
+        self.assertEqual((first["delta"], first["first"]), (0, True))
+        self.assertFalse(tj.usable(first), "a 0 after Judgement: the game hadn't updated yet")
+        self.assertTrue(late["late"])
+        self.assertFalse(tj.usable(late), "+404 holds the Judgement from before it")
+        self.assertTrue(tj.usable(ok))
+        self.assertEqual(ok["delta"], 144)
+        self.assertTrue(corpse["died"])
+        rows, _ = tj.intervals(self.PULL, threat(samples + ["3.000 1 3 100 255 0 0"], [f"0 0.000 {LOG_A} 10"]),
+                               events, 0.0, self.SINGLE, lead=1.0)
+        self.assertTrue(rows[-1]["stale"])
+        self.assertFalse(tj.usable(rows[-1]))
+
+    def test_readings_pair_across_a_target_change_on_the_same_mob(self):
+        events = [ev(-0.001, "damage", "Judgement of Fury", LOG_A, 117), ev(0.5, "damage", "melee", LOG_A, 80, 1)]
+        samples = ["0.100 1 3 100 255 400 0", "0.410 - 1", "0.780 1 3 100 255 544 2"]
+        targets = [f"0 0.000 {MARK_A} 10", "1 0.410 - 10", f"2 0.780 {MARK_A} 10"]
+        rows, _ = tj.intervals(self.PULL, threat(samples, targets), events, 0.0, self.SINGLE, lead=1.0)
+        self.assertEqual([(r["serial"], r["t0"], r["t1"], r["delta"]) for r in rows],
+                         [(0, -1.0, 0.1, 400), (2, 0.1, 0.78, 144)])
+        self.assertEqual(rows[1]["on_target"]["melee"]["amount"], 80)
+
+
+class RighteousFuryState(unittest.TestCase):
+    CONSTS = fe.load_constants()
+    AURAS = (CONSTS["names"]["righteous_fury"], "Blessing of Salvation", "Greater Blessing of Salvation")
+    ROWS = [(0.0, 1.0), (1.0, 2.0), (2.0, 3.0)]
+
+    def states(self, pull, events):
+        rows = [dict(t0=a, t1=b) for a, b in self.ROWS]
+        tj.rf_state(dict(dict(start=S), **pull), rows, events, 0.0, self.AURAS, {}, self.CONSTS)
+        return [r["rf_state"] for r in rows]
+
+    def aura(self, sec, event, name=None):
+        return dict(epoch=S + sec, ev=event, kind="player_aura", ability=name or self.AURAS[0])
+
+    def test_refresh_of_an_aura_that_is_up_changes_nothing(self):
+        live = dict(buffs=[25780], buffs_source="live")
+        self.assertEqual(self.states(live, [self.aura(1.5, "SPELL_AURA_REFRESH")]), ["up", "up", "up"])
+        self.assertEqual(self.states(live, [self.aura(1.5, "SPELL_AURA_REMOVED")]), ["up", "changed", "down"])
+
+    def test_a_cached_read_is_replayed_from_when_it_was_made(self):
+        cached = dict(buffs=[25780], buffs_source="cache", buffs_age_s=60.0)
+        self.assertEqual(self.states(cached, [self.aura(-30, "SPELL_AURA_REMOVED")]), ["down"] * 3)
+        self.assertEqual(self.states(cached, [self.aura(-90, "SPELL_AURA_REMOVED")]), ["up"] * 3,
+                         "a removal before the read is already in it")
+        self.assertEqual(self.states(dict(cached, buffs_age_s=None), []), ["unknown"] * 3,
+                         "a cached read without its age can't be dated")
+
+    def test_a_log_restart_after_the_read_leaves_it_unknown(self):
+        restart = dict(epoch=S - 10, ev="COMBAT_LOG_VERSION", kind="header", ability="log restart")
+        cached = dict(buffs=[25780], buffs_source="cache", buffs_age_s=60.0)
+        self.assertEqual(self.states(cached, [restart]), ["unknown"] * 3)
+        self.assertEqual(self.states(dict(buffs=[25780], buffs_source="live"), [restart]), ["up"] * 3,
+                         "a restart before a live read at the start doesn't matter")
+
+
+class RighteousFuryTooltip(unittest.TestCase):
+    def test_latest_complete_snapshot(self):
+        def snap(i, complete, all_threat, holy):
+            text = (f"Increases all threat generated by {all_threat}%, and all threat generated by your Holy attacks "
+                    f"by an additional {holy}%.")
+            return dict(id=i, complete=complete, spellbook=dict(spells=[dict(name="Righteous Fury", desc=text)]))
+
+        consts = fe.load_constants()
+        db = dict(snapshots=[snap(1, True, 33, 90), snap(2, True, 80, 90), snap(3, False, 50, 50)])
+        self.assertEqual(tj.rf_tooltip(db, consts), (0.8, 0.9))
+        self.assertIsNone(tj.rf_tooltip(dict(snapshots=[snap(3, False, 50, 50)]), consts))
+
+
+SV = fe.load_constants()["paths"]["saved_variables"]
+
+
+@unittest.skipUnless(os.path.exists(SV), "the game's SavedVariables aren't on this machine")
+class RealDurotar(unittest.TestCase):
+    """Forever client output: pulls #101 and #105 of 9 Dec (Durotar, 0.4.0) and their native log. Each opens with one
+    Holy Strike of 84 logged 5 ms before the start, and the first reading is 316."""
+
+    def test_markers_match_by_npc_id(self):
+        db = fe.load_sv(SV)
+        pulls = {p.get("id"): p for p in fe.as_list(db.get("pulls")) if isinstance(p, dict)}
+        if not all(str((pulls.get(i) or {}).get("date", "")).startswith("2026-12-09 13:42")
+                   and isinstance(pulls[i].get("threat"), dict) for i in (101, 105)):
+            self.skipTest("pulls #101 and #105 of 9 Dec aren't in these SavedVariables")
+
+        class Args:
+            since = until = logs = lag = csv = None
+            pull = [101, 105]
+            lag_scan = summary_only = False
+
+        out = io.StringIO()
+        code = tj.run(db, fe.load_constants(), Args, out=out)
+        if code == 1 and "No combat log covers" in out.getvalue():
+            self.skipTest("the 9 Dec Durotar log isn't on this machine")
+        text = out.getvalue()
+        self.assertEqual(code, 0)
+        starts = re.findall(r"target 0 from 0\.00 s: (\S+) \((.+?)\)", text)
+        self.assertEqual([how for _, how in starts], ["the log: the mob of the marker's NPC ID"] * 2)
+        self.assertTrue(all(g.startswith("Creature-") and g.split("-")[5] == "3131" for g, _ in starts))
+        self.assertRegex(text, r"Holy Strike\s+2\s+3\.762", "316 / 84 twice: x3.42 with Iron Creed's 10%")
 
 
 if __name__ == "__main__":

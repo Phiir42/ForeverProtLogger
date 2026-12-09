@@ -11,8 +11,10 @@ shown beside what you did to that mob since the previous sample: damage by abili
 did that isn't aimed at a mob (heals, mana gains, buffs). Then, over all pulls, the intervals in which you did only
 one kind of thing to the target give the threat change per point of damage for that ability.
 
-The target of a sample is its marker's GUID. When the game hides it, the log can identify the mob you hit most with
-single-target attacks while that target was set. The Righteous Fury check groups intervals by buff state.
+The target of a sample is the mob its marker names. Forever's UnitGUID for a mob differs from the log's GUID for it
+except in the unit type, map and NPC ID fields, so a marker is matched to a mob of its NPC ID that you touched in the
+pull. When the game hides the GUID, the log can identify the mob you hit most with single-target attacks while that
+target was set. The Righteous Fury check groups intervals by buff state.
 """
 import argparse
 import bisect
@@ -31,6 +33,7 @@ import parse_combatlog as pc  # noqa: E402
 FIELDS = ("tanking", "status", "scaled", "raw", "value")
 DAMAGE_EVENTS = ("SWING_DAMAGE", "SPELL_DAMAGE", "SPELL_PERIODIC_DAMAGE", "DAMAGE_SHIELD", "RANGE_DAMAGE")
 MISS_EVENTS = ("SWING_MISSED", "SPELL_MISSED", "SPELL_PERIODIC_MISSED", "DAMAGE_SHIELD_MISSED", "RANGE_MISSED")
+NO_GUID = "0000000000000000"        # the log's destination for a cast without a target
 
 
 # ---------------------------------------------------------------------------
@@ -72,13 +75,17 @@ def parse_threat(rec):
 # ---------------------------------------------------------------------------
 def my_events(paths, me, t_from, t_to, watched_auras=()):
     """What you did, from the logs, as dicts sorted by time: epoch, ev, dst, ability, school, amount, kind.
-    kind: damage | miss | heal | energize | cast | aura | player_aura | died."""
+    kind: damage | miss | heal | energize | cast | aura | player_aura | died | header (a log restart: what happened
+    while logging was off is missing)."""
     out = []
     for path in paths:
         stats = dict(bad_lines=0, events=collections.Counter(), unexpected_layout=collections.Counter())
         for e in pc.iter_events(path, stats):
             t = e.ts.timestamp()
             if t < t_from or t > t_to:
+                continue
+            if e.ev == "COMBAT_LOG_VERSION":
+                out.append(dict(epoch=t, ev=e.ev, dst=None, ability="log restart", school=0, amount=0, kind="header"))
                 continue
             if e.ev == "UNIT_DIED":
                 out.append(dict(epoch=t, ev=e.ev, dst=e.dst, ability="died", school=0, amount=0, kind="died"))
@@ -132,56 +139,144 @@ def infer_guid(events, t0, t1, single_target):
 # ---------------------------------------------------------------------------
 # The join
 # ---------------------------------------------------------------------------
-def target_spans(pull, parsed, events, single_target, lag=0.0):
-    """{serial: (guid, how, t_from, t_to)}: how = "marker" | "log" | None."""
+def creature_kind(guid):
+    """(unit type, NPC ID) of a creature GUID, or None: the fields Forever's UnitGUID shares with the log's GUID."""
+    npc = pc.npc_id(guid) if guid else None
+    return (guid.split("-", 1)[0], npc) if npc is not None else None
+
+
+def match_by_npc(windows, events, touched, single_target):
+    """{marker GUID: log GUID or None} for markers whose GUID isn't in the log. windows: {marker: [(lo, hi)]}, the
+    epoch spans in which it was the target. The candidates for a marker are the mobs of its unit type and NPC ID that
+    you damaged, missed or put an aura on in the pull (touched). Each marker takes the candidate you hit most with
+    single-target attacks while it was the target, or its only candidate. A tie, or a candidate another marker hit more
+    often, leaves the marker unknown."""
+    by_kind = collections.defaultdict(list)
+    for guid in touched:
+        if creature_kind(guid):
+            by_kind[creature_kind(guid)].append(guid)
+    picks = {}
+    for marker, spans in windows.items():
+        cands = sorted(by_kind.get(creature_kind(marker), ()))
+        hits = collections.Counter()
+        for lo, hi in spans:
+            a = bisect.bisect_left(events, lo, key=event_time)
+            b = bisect.bisect_left(events, hi, lo=a, key=event_time)
+            hits.update(e["dst"] for e in events[a:b] if e["kind"] in ("damage", "miss")
+                        and e["ability"] in single_target and e["dst"] in cands)
+        ranked = sorted(cands, key=lambda c: -hits[c])
+        best = ranked[0] if ranked and (len(ranked) == 1 or hits[ranked[0]] > hits[ranked[1]]) else None
+        picks[marker] = (best, hits[best] if best else 0)
+    out = {}
+    for marker, (best, n) in picks.items():
+        rivals = [m for m, (b, k) in picks.items() if m != marker and b == best and k >= n]
+        out[marker] = best if best and not rivals else None
+    return out
+
+
+def target_spans(pull, parsed, events, single_target, lag=0.0, lead=0.0):
+    """{serial: (guid, how, t_from, t_to)}: the log's GUID for each target marker's mob. how = "marker" (the marker's
+    GUID is in the log), "npc" (matched by NPC ID, see match_by_npc), "log" (the game hid the GUID: the mob you hit most
+    with single-target attacks while it was the target) or None. lead: seconds before the pull's start that the first
+    target's window reaches back, for an opener logged just before the start."""
     start, dur = pull["start"], float(pull.get("duration") or 0)
     marks = sorted(parsed["targets"])
-    spans = {}
+    in_log = {e["dst"] for e in events if e.get("dst")}
+    touched = {e["dst"] for e in events if e["kind"] in ("damage", "miss", "aura") and e.get("dst")}
+    spans, windows, unmatched = {}, collections.defaultdict(list), []
     for i, (serial, t, guid, _level) in enumerate(marks):
         t_next = marks[i + 1][1] if i + 1 < len(marks) else dur + 1.0
-        if guid:
+        lo, hi = start + t + lag - (lead if i == 0 else 0.0), start + t_next + lag
+        if guid and guid in in_log:
             spans[serial] = (guid, "marker", t, t_next)
+        elif guid:
+            windows[guid].append((lo, hi))
+            unmatched.append((serial, guid, t, t_next))
         else:
-            g = infer_guid(events, start + t + lag, start + t_next + lag, single_target)
+            g = infer_guid(events, lo, hi, single_target)
             spans[serial] = (g, "log" if g else None, t, t_next)
+    found = match_by_npc(windows, events, touched, single_target)
+    for serial, guid, t, t_next in unmatched:
+        spans[serial] = (found[guid], "npc" if found[guid] else None, t, t_next)
     return spans
 
 
-def intervals(pull, parsed, events, lag, single_target):
-    """One row per pair of consecutive samples with values on the same target serial: the change in threat value and
-    what you did in between (log time in (previous sample, this sample], shifted by `lag`). on_target: damage, misses and
+def intervals(pull, parsed, events, lag, single_target, *, lead=0.0, no_threat_casts=()):
+    """One row per pair of consecutive readings on the same mob (on the same target serial when the mob is unknown):
+    the change in threat value and what you did in between (log time in (previous reading, this reading], shifted by
+    `lag`). A target change in between doesn't matter, since the log gives what you did to that mob. on_target: damage, misses and
     auras on the target's GUID, by ability. other: heals, mana gains and casts not aimed at the target, which spread
-    threat over every mob. Auras on other mobs are left out."""
+    threat over every mob. no_threat: casts without a target listed in no_threat_casts, measured to add no threat of
+    their own (Consecration's ticks count on the target). Auras on other mobs are left out.
+
+    A mob's first reading in the pull also gets a row (first=True) from 0 at `lead` seconds before the pull's start: a
+    pull begins when you enter combat, so your threat on every mob is 0 then. died: the target died in the interval;
+    stale: it died before the interval began, so the reading describes a corpse. late: the reading that begins the
+    interval was still 0 after damage of yours on the mob (the game's update hadn't arrived), so this interval's change
+    holds threat from before it."""
     start = pull["start"]
-    spans = target_spans(pull, parsed, events, single_target, lag)
-    rows = []
-    prev = None
+    spans = target_spans(pull, parsed, events, single_target, lag, lead)
+    died_at = {}
+    for e in events:
+        if e["kind"] == "died":
+            died_at.setdefault(e["dst"], e["epoch"])
+    rows, prev, last, behind = [], None, {}, set()
     for t, vals, serial in parsed["samples"]:
-        if prev and vals is not None and prev[1] is not None and prev[2] == serial:
-            guid = spans.get(serial, (None,))[0]
-            lo, hi = start + prev[0] + lag, start + t + lag
-            on, other, died = collections.OrderedDict(), collections.Counter(), False
-            first = bisect.bisect_right(events, lo, key=event_time)
-            last = bisect.bisect_right(events, hi, lo=first, key=event_time)
-            for e in events[first:last]:
-                if e["kind"] == "died":
-                    died = died or (guid is not None and e["dst"] == guid)
-                    continue
-                if e["kind"] == "player_aura":
-                    continue
-                if guid is not None and e["dst"] == guid and e["kind"] in ("damage", "miss", "aura"):
-                    key = e["ability"] + (" (miss)" if e["kind"] == "miss" else "")
-                    a = on.setdefault(key, dict(n=0, amount=0, school=e["school"]))
-                    a["n"] += 1
-                    a["amount"] += e["amount"]
-                elif e["kind"] in ("heal", "energize") or (e["kind"] == "cast" and e["dst"] != guid):
-                    other[e["ability"] + " (" + e["kind"] + ")"] += 1     # threat spread over every mob
-            v0, v1 = prev[1].get("value"), vals.get("value")
-            rows.append(dict(pull=pull.get("id"), serial=serial, guid=guid, t0=prev[0], t1=t, v0=v0, v1=v1,
-                             delta=(v1 - v0) if v0 is not None and v1 is not None else None,
-                             tanking=vals.get("tanking"), on_target=on, other=dict(other), died=died))
+        guid = spans.get(serial, (None,))[0]
+        begin = None
+        if vals is not None and guid is not None:
+            if guid in last:
+                begin = (last[guid][0], last[guid][1].get("value"), False)
+            elif t + lead > 0:
+                begin = (-lead, 0.0, True)
+            last[guid] = (t, vals)
+        elif vals is not None and prev and prev[1] is not None and prev[2] == serial:
+            begin = (prev[0], prev[1].get("value"), False)
         prev = (t, vals, serial)
+        if begin is None:
+            continue
+        t0, v0, first_reading = begin
+        lo, hi = start + t0 + lag, start + t + lag
+        on, other, free = collections.OrderedDict(), collections.Counter(), collections.Counter()
+        a = bisect.bisect_right(events, lo, key=event_time)
+        b = bisect.bisect_right(events, hi, lo=a, key=event_time)
+        for e in events[a:b]:
+            if e["kind"] in ("died", "player_aura", "header"):
+                continue
+            if guid is not None and e["dst"] == guid and e["kind"] in ("damage", "miss", "aura"):
+                key = e["ability"] + (" (miss)" if e["kind"] == "miss" else "")
+                s = on.setdefault(key, dict(n=0, amount=0, school=e["school"]))
+                s["n"] += 1
+                s["amount"] += e["amount"]
+            elif e["kind"] == "cast" and e["ability"] in no_threat_casts and e["dst"] in (None, "", NO_GUID):
+                free[e["ability"] + " (cast)"] += 1
+            elif e["kind"] in ("heal", "energize") or (e["kind"] == "cast" and e["dst"] != guid):
+                other[e["ability"] + " (" + e["kind"] + ")"] += 1     # threat spread over every mob
+        v1 = vals.get("value")
+        delta = (v1 - v0) if v0 is not None and v1 is not None else None
+        death = died_at.get(guid) if guid is not None else None
+        late = guid in behind
+        if guid is not None:            # the next interval on this mob starts from a reading that lagged
+            behind.discard(guid)
+            if delta == 0 and any(s["amount"] for s in on.values()):
+                behind.add(guid)
+        rows.append(dict(pull=pull.get("id"), serial=serial, guid=guid, t0=t0, t1=t, v0=v0, v1=v1, delta=delta,
+                         tanking=vals.get("tanking"), on_target=on, other=dict(other), no_threat=dict(free),
+                         died=death is not None and lo < death <= hi, stale=death is not None and death <= lo,
+                         first=first_reading, late=late))
     return rows, spans
+
+
+def usable(row):
+    """Whether a fit may use an interval: readings at both ends, the target alive, nothing of yours that spreads
+    threat over every mob, and a starting reading that wasn't lagging. A first reading only when exactly one event of
+    yours on the mob came before it and the reading had moved off 0; otherwise which events the game's first update
+    counted is ambiguous."""
+    if row["delta"] is None or row["died"] or row.get("stale") or row.get("late") or row["other"]:
+        return False
+    if row.get("first"):
+        return sum(a["n"] for a in row["on_target"].values()) == 1 and row["delta"] > 0
+    return True
 
 
 def single_ability_ratios(rows):
@@ -189,7 +284,7 @@ def single_ability_ratios(rows):
     per point of its damage. {ability: dict(n, ratios, total_delta, total_damage)}."""
     out = collections.defaultdict(lambda: dict(n=0, ratios=[], total_delta=0.0, total_damage=0.0))
     for r in rows:
-        if r["delta"] is None or r["died"] or r["other"] or len(r["on_target"]) != 1:
+        if not usable(r) or len(r["on_target"]) != 1:
             continue
         (name, a), = r["on_target"].items()
         if name.endswith("(miss)") or not a["amount"]:
@@ -211,30 +306,46 @@ def rf_tooltip(db, consts):
 
 
 def rf_state(pull, rows, events, lag, auras, buff_info, consts):
-    """Group intervals by Righteous Fury and exclude changes or active Salvation."""
+    """Group intervals by Righteous Fury and exclude changes or active Salvation. The start state is the addon's buff
+    read: live at the pull's start, or cached buffs_age_s seconds before it (a cached read without its age leaves the
+    state unknown, as fpl_export.rf_mitigation does). Aura events on you in the log after the read update it. An event
+    that alters the state inside an interval marks it "changed"; a refresh of an aura that is already up doesn't. A log
+    restart after the read leaves the state unknown, since what happened while logging was off is missing."""
     names = fe.pull_buff_names(pull, buff_info, consts)
-    active = None if names is None else names.intersection(auras)
-    changes = [e for e in events if e["kind"] == "player_aura" and e["epoch"] >= pull["start"]]
-    index = 0
-    for row in rows:
+    read_at = pull["start"]
+    if pull.get("buffs_source") == "cache":
+        age = fe.num(pull.get("buffs_age_s"))
+        read_at = read_at - age if age is not None and age >= 0 else None
+    active = None if names is None or read_at is None else names.intersection(auras)
+    changes = [e for e in events if e["kind"] in ("player_aura", "header")
+               and read_at is not None and e["epoch"] >= read_at]
+
+    def after(e, state):
+        if state is None or e["kind"] == "header":
+            return None
+        return state - {e["ability"]} if e["ev"] == "SPELL_AURA_REMOVED" else state | {e["ability"]}
+
+    for row in rows:                    # rows aren't in time order: a first reading's row starts before the pull
         lo = pull["start"] + row["t0"] + lag
         hi = pull["start"] + row["t1"] + lag
-        while index < len(changes) and changes[index]["epoch"] <= lo:
-            e = changes[index]
-            if active is not None:
-                if e["ev"] == "SPELL_AURA_REMOVED":
-                    active.discard(e["ability"])
-                else:
-                    active.add(e["ability"])
-            index += 1
-        if index < len(changes) and changes[index]["epoch"] <= hi:
+        state, changed = active, False
+        for e in changes:
+            if e["epoch"] > hi:
+                break
+            if e["epoch"] > lo:
+                changed = changed or state is None or e["kind"] == "header" or e["ev"] == "SPELL_AURA_REMOVED" \
+                    or e["ability"] not in state        # a refresh of an aura that is up changes nothing
+                if changed:
+                    break
+            state = after(e, state)
+        if changed:
             row["rf_state"] = "changed"
-        elif active is None:
+        elif state is None:
             row["rf_state"] = "unknown"
-        elif active - {auras[0]}:
+        elif state - {auras[0]}:
             row["rf_state"] = "salvation"
         else:
-            row["rf_state"] = "up" if auras[0] in active else "down"
+            row["rf_state"] = "up" if auras[0] in state else "down"
 
 
 def rf_fit(rows, consts):
@@ -247,7 +358,7 @@ def rf_fit(rows, consts):
     allowed_names = phys_names | holy_names
     pts = []
     for r in rows:
-        if r["delta"] is None or r["delta"] < 0 or r["died"] or r["other"] or not r["on_target"]:
+        if not usable(r) or r["delta"] < 0 or not r["on_target"]:
             continue
         names = set(r["on_target"])
         if not names <= allowed_names:
@@ -296,16 +407,17 @@ def rf_lines(fit, rf, *, active=True):
     return out
 
 
-def lag_scan(pulls_data, lags, single_target):
+def lag_scan(pulls_data, lags, single_target, **options):
     """For each time shift: of the threat changes, the share with something of yours on the target in the interval;
-    of the intervals with no change, the share with nothing."""
+    of the intervals with no change, the share with nothing. Left out: first readings, and intervals in which the
+    target died or had died (its reading stops moving) or that start from a lagging reading. options: intervals'."""
     out = []
     for lag in lags:
         changed = hit = still = quiet = 0
         for pull, parsed, events in pulls_data:
-            rows, _ = intervals(pull, parsed, events, lag, single_target)
+            rows, _ = intervals(pull, parsed, events, lag, single_target, **options)
             for r in rows:
-                if r["delta"] is None:
+                if r["delta"] is None or r.get("first") or r["died"] or r.get("stale") or r.get("late"):
                     continue
                 if r["delta"] != 0:
                     changed += 1
@@ -321,11 +433,14 @@ def lag_scan(pulls_data, lags, single_target):
 # ---------------------------------------------------------------------------
 # Output
 # ---------------------------------------------------------------------------
-def fmt_events(on, other):
+def fmt_events(on, other, no_threat=None):
     parts = [f"{name} {a['amount']:g}" + (f" x{a['n']}" if a["n"] > 1 else "") + f" [{a['school']}]"
              for name, a in on.items()]
     if other:
         parts.append("also: " + ", ".join(f"{k}" + (f" x{n}" if n > 1 else "") for k, n in other.items()))
+    if no_threat:
+        parts.append("no threat of their own: " + ", ".join(f"{k}" + (f" x{n}" if n > 1 else "")
+                                                           for k, n in no_threat.items()))
     return "; ".join(parts) if parts else "-"
 
 
@@ -334,7 +449,8 @@ def print_pull(pull, parsed, rows, spans, out):
           f"{parsed['stored']} samples from {parsed['reads']} reads"
           + (f"  (sampling stopped: {parsed['stop']})" if parsed.get("stop") else ""), file=out)
     for serial, (guid, how, t0, _t1) in sorted(spans.items()):
-        src = {"marker": "the addon's marker", "log": "the log: the mob you hit most", None: "unknown"}[how]
+        src = {"marker": "the addon's marker", "npc": "the log: the mob of the marker's NPC ID",
+               "log": "the log: the mob you hit most", None: "unknown"}[how]
         print(f"  target {serial} from {t0:.2f} s: {guid or '?'} ({src})", file=out)
     print(f"  {'t':>7} {'threat':>9} {'change':>8}  what you did to the target since the last sample", file=out)
     by_t1 = {(r["serial"], r["t1"]): r for r in rows}
@@ -345,8 +461,10 @@ def print_pull(pull, parsed, rows, spans, out):
             continue
         v = vals.get("value")
         ch = f"{r['delta']:+g}" if r and r["delta"] is not None else ""
-        what = (fmt_events(r["on_target"], r["other"]) + ("; the target died" if r["died"] else "")) if r else \
-            ("(first sample on this target)")
+        what = (fmt_events(r["on_target"], r["other"], r.get("no_threat"))
+                + ("; from 0 at the pull's start" if r.get("first") else "")
+                + ("; the target died" if r["died"] else "") + ("; after the target died" if r.get("stale") else "")
+                ) if r else "(first sample on this target)"
         tank = "" if vals.get("tanking") else "  not tanking"
         print(f"  {t:7.2f} {('?' if v is None else f'{v:g}'):>9} {ch:>8}  {what}{tank}", file=out)
 
@@ -368,11 +486,12 @@ def write_csv(path, rows):
     with open(path, "w", newline="", encoding="utf-8") as fh:
         w = csv.writer(fh)
         w.writerow(["pull", "serial", "guid", "t0", "t1", "threat0", "threat1", "change", "tanking", "died",
-                    "on_target", "other", "rf_state"])
+                    "on_target", "other", "rf_state", "first", "stale", "no_threat"])
         for r in rows:
             w.writerow([r["pull"], r["serial"], r["guid"], f"{r['t0']:.3f}", f"{r['t1']:.3f}", r["v0"], r["v1"],
                         r["delta"], r["tanking"], r["died"], json.dumps(r["on_target"]), json.dumps(r["other"]),
-                        r.get("rf_state")])
+                        r.get("rf_state"), r.get("first", False), r.get("stale", False),
+                        json.dumps(r.get("no_threat") or {})])
 
 
 # ---------------------------------------------------------------------------
@@ -410,7 +529,13 @@ def run(db, consts, args, out=None, log_paths=None):
     if args.lag_scan:
         lags.extend(tc["lag_scan"][:2])
     margin = tc["margin_s"] + max(abs(offset) for offset in lags)
-    t_from = min(p["start"] for p in pulls) - margin
+    options = dict(lead=tc["margin_s"], no_threat_casts=set(tc.get("no_threat_casts") or ()))
+
+    def first_needed(p):        # a cached buff read is replayed from when it was made
+        age = fe.num(p.get("buffs_age_s")) if p.get("buffs_source") == "cache" else None
+        return p["start"] - margin - (age if age and age > 0 else 0.0)
+
+    t_from = min(first_needed(p) for p in pulls)
     t_to = max(p["start"] + float(p.get("duration") or 0) for p in pulls) + margin
     paths = log_paths if log_paths is not None else fe.find_logs(consts, args.logs, t_from, t_to)
     if not paths:
@@ -422,15 +547,15 @@ def run(db, consts, args, out=None, log_paths=None):
     data, all_rows = [], []
     for p in pulls:
         parsed = parse_threat(p["threat"])
-        lo, hi = p["start"] - margin, p["start"] + float(p.get("duration") or 0) + margin
+        lo, hi = first_needed(p), p["start"] + float(p.get("duration") or 0) + margin
         first = bisect.bisect_left(events, lo, key=event_time)
         last = bisect.bisect_right(events, hi, lo=first, key=event_time)
         ev = events[first:last]
-        if not any(e["kind"] not in ("died", "player_aura") for e in ev):
+        if not any(e["kind"] not in ("died", "player_aura", "header") for e in ev):
             print(f"\npull #{p.get('id')} {p.get('date')}: nothing of yours in the combat logs (logging off?)", file=out)
             continue
         data.append((p, parsed, ev))
-        rows, spans = intervals(p, parsed, ev, lag, single)
+        rows, spans = intervals(p, parsed, ev, lag, single, **options)
         rf_state(p, rows, ev, lag, auras, buff_info, consts)
         all_rows += rows
         if not args.summary_only:
@@ -458,11 +583,17 @@ def run(db, consts, args, out=None, log_paths=None):
         n = int(round((hi - lo) / step))
         print("\nTime shift scan: threat changes with something of yours on the target in their interval, and "
               "intervals without a change that had nothing:", file=out)
-        for r in lag_scan(data, [round(lo + i * step, 3) for i in range(n + 1)], single):
-            a = r["changes_with_events"] / r["changes"] if r["changes"] else float("nan")
-            b = r["no_change_without_events"] / r["no_change"] if r["no_change"] else float("nan")
-            print(f"  {r['lag']:+.2f} s: {r['changes_with_events']}/{r['changes']} changes ({a:.0%}), "
-                  f"{r['no_change_without_events']}/{r['no_change']} quiet intervals ({b:.0%})", file=out)
+        scan = lag_scan(data, [round(lo + i * step, 3) for i in range(n + 1)], single, **options)
+        for r in scan:
+            a = f" ({r['changes_with_events'] / r['changes']:.0%})" if r["changes"] else ""
+            b = (f"{r['no_change_without_events']}/{r['no_change']} quiet intervals "
+                 f"({r['no_change_without_events'] / r['no_change']:.0%})" if r["no_change"] else "no interval without a change")
+            print(f"  {r['lag']:+.2f} s: {r['changes_with_events']}/{r['changes']} changes{a}, {b}", file=out)
+        here = next((r["no_change"] for r in scan if abs(r["lag"] - lag) < 1e-9), None)
+        print("  Only an interval without a change can rule a shift out: a shift that moves later events into earlier "
+              "intervals still finds something of yours in every changed one. The addon stores a reading only when it "
+              "differs from the previous one, so such intervals are rare"
+              + (f" ({here} at {lag:+.2f} s)." if here is not None else "."), file=out)
     if args.csv:
         write_csv(args.csv, all_rows)
         print(f"wrote {args.csv}", file=out)
