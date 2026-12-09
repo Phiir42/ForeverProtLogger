@@ -1,4 +1,4 @@
-## Interface: 11507
+## Interface: 16001
 ## Title: ForeverProtLogger
 ## Notes: Records character snapshots and per-pull combat summaries for the Prot Paladin stat-weight model.|nUse /fpl for commands.
 ## Author: Phiir

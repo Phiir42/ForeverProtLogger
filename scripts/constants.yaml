@@ -1,0 +1,16 @@
+# Constants for fpl_export.py and parse_combatlog.py.
+# Buff values, spell IDs and conversion factors are added in Phase 4.
+
+paths:
+  forever_root: "C:/Program Files (x86)/World of Warcraft/_forever_"
+  addons_dir: "C:/Program Files (x86)/World of Warcraft/_forever_/Interface/AddOns"
+  saved_variables: "C:/Program Files (x86)/World of Warcraft/_forever_/WTF/Account/2261099#1/SavedVariables/ForeverProtLogger.lua"
+  combat_logs_dir: "C:/Program Files (x86)/World of Warcraft/_forever_/Logs"   # WoWCombatLog-MMDDYY_HHMMSS.txt
+
+character:
+  name: Phiir
+  realm_folder: "91"        # WTF/Account/2261099#1/91/Phiir-Gravesworn
+
+client:
+  version: "1.60.1.71346"   # .build.info, product wowf
+  interface: 16001          # matches other Forever addons; confirm with the probe
