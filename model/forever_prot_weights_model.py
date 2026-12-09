@@ -344,7 +344,7 @@ def model(c=CHAR, f=FIGHT, t=TALENTS, a=ASSUMPTIONS, **override):
     w_surv = {k: x / sv for k, (x, y) in eff.items()}
     w_thr = {k: y / sv for k, (x, y) in eff.items()}
     weights = {k: w_surv[k] + a['LAM'] * w_thr[k] for k in eff}
-    return dict(weights=weights, w_surv=w_surv, w_thr=w_thr, eff=eff, threat=T0, parts=parts0, dmg=dmg0, info=info0)
+    return dict(weights=weights, w_surv=w_surv, w_thr=w_thr, eff=eff, threat=T0, ln_ttd=L0, parts=parts0, dmg=dmg0, info=info0)
 
 
 def score(weights, items=ITEMS):
@@ -362,6 +362,12 @@ SCENARIOS = [('3-mob pull', {}), ('single target', dict(N_MOBS=1, CONS_UPTIME=0.
              ('survival only', dict(LAM=0.0)), ('threat double', dict(LAM=2.0))]
 
 if __name__ == '__main__':
+    import sys
+    if len(sys.argv) > 1:          # --inputs, --char, --per-pull, --gear: see model_modes.py
+        import os
+        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+        import model_modes
+        sys.exit(model_modes.main(sys.argv[1:], sys.modules[__name__]))
     for label, kw in SCENARIOS:
         m = model(**kw)
         print(label, {k: round(float(v), 2) for k, v in m['weights'].items()})

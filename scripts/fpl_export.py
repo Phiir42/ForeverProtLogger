@@ -582,7 +582,7 @@ def items_section(db, snap, consts, rp):
     bank_db = db.get("bank") if isinstance(db.get("bank"), dict) else {}
     bank = [item_record(i, consts, rp, lvl) for i in as_list(bank_db.get("gear")) if isinstance(i, dict)]
     return dict(equipped=eq, sets=set_bonuses(eq), bags=bags, bank=bank, bank_date=bank_db.get("date"), level=lvl,
-                bags_scanned=(snap.get("bags") or {}).get("scanned"))
+                bags_scanned=(snap.get("bags") or {}).get("scanned"), slots=consts["gear"]["slots"])
 
 
 def main_hand(snap, consts, rp):
