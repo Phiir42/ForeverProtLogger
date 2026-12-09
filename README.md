@@ -2,18 +2,18 @@
 
 A WoW: Forever addon (`/fpl`) and Python companion scripts. Together they feed the Protection Paladin stat-weight model in `model/forever_prot_weights_model.py` from recorded game data instead of screenshots.
 
-**Status (0.2.0):**
+**Status (0.2.1):**
 - **Phase 0 (API probe):** done (0.1.x). What the probe found is summarised below; the raw output is in `docs/probe/`.
-- **Phase 1 (character snapshots)** and **Phase 3 (commands and export):** built in 0.2.0, waiting for in-game testing.
+- **Phase 1 (character snapshots)** and **Phase 3 (commands and export):** built in 0.2.0 and run through Zul'Farrak on 2026-12-09 (login and talent snapshots, 19 pulls, the probe; see below). The export popup and the bank scan haven't been tried in game yet.
 - **Phase 2 (per-pull combat numbers):** these come from the game's own combat log file, through `scripts/parse_combatlog.py`, because Forever blocks the combat-log event for addons. The addon adds what the log can't give: real combat start and end, the buffs on you at the start, and checks of what is readable in combat. It also switches combat logging on in dungeons and raids.
-- **Phase 4 (`fpl_export.py`):** next, once a schema-2 SavedVariables file exists.
+- **Phase 4 (`fpl_export.py`):** next; a schema-2 SavedVariables file now exists.
 
 ## Layout
 
 ```
 ForeverProtLogger/   the addon (ForeverProtLogger.lua, .toc)
 scripts/             parse_combatlog.py, constants.yaml, deploy.ps1, requirements.txt; fpl_export.py later
-docs/                addon-design.md (the 0.2.0 spec), parser-validation.md, prompt.md, probe/ (raw probe output)
+docs/                addon-design.md (the 0.2.1 spec), parser-validation.md, prompt.md, probe/ (raw probe output)
 tests/               Lua 5.1 mock of the Forever client and the addon tests
 model/               stat-weight model and its docs (tracked, so changes show as diffs)
 reference/           MidnightGatherLogger, for style only; not shipped
@@ -24,7 +24,7 @@ inputs/              generated JSON (gitignored)
 
 1. Run `scripts\deploy.ps1`. It copies `ForeverProtLogger\` into `C:\Program Files (x86)\World of Warcraft\_forever_\Interface\AddOns\`. All paths are in `scripts/constants.yaml`.
 2. The `.toc` declares `## Interface: 16001`, the same number other Forever addons use (client 1.60.1). If the game lists it as out of date, tick **Load out of date AddOns**.
-3. `/reload` (or log in). Chat shows `FPL v0.2.0 loaded`, and about 8 seconds later `FPL snapshot #1 saved (login)`. After later updates, deploy again and `/reload`.
+3. `/reload` (or log in). Chat shows `FPL v0.2.1 loaded`, and about 8 seconds later `FPL snapshot #1 saved (login)`. After later updates, deploy again and `/reload`.
 
 Everything the addon records stays in memory until you `/reload`, log out or disconnect. Only then does the game write `WTF/Account/<account>/SavedVariables/ForeverProtLogger.lua`. The chat line after each snapshot says so.
 
@@ -32,7 +32,7 @@ Everything the addon records stays in memory until you `/reload`, log out or dis
 
 | Command | What it does |
 |---|---|
-| `/fpl` | Status: version, snapshots and pulls stored, the last snapshot, autolog state, whether the game is logging combat now, and what isn't on disk yet (or that nothing is being saved; see the schema section) |
+| `/fpl` | Status: version, snapshots and pulls stored, the last snapshot, autolog state, whether the game is logging combat now (or that its answer was unclear), and what isn't on disk yet (or that nothing is being saved; see the schema section) |
 | `/fpl help` | List commands |
 | `/fpl snapshot` | Take a snapshot now. If nothing changed since the last one, it says so and stores nothing |
 | `/fpl snapshot force` | Store it even if nothing changed (reason `force`) |
@@ -87,11 +87,11 @@ A pull runs from entering combat to leaving it. The addon stores its start and e
 
 ### Bank
 
-Opening the bank records the gear and consumables in it, 1 s after the bank opens and again when its contents change. Which containers are the bank on Forever is still assumed (see `layout_source`); the first bank visit with 0.2.0 will tell.
+Opening the bank records the gear and consumables in it, 1 s after the bank opens and again when its contents change. Which containers are the bank on Forever is still assumed (see `layout_source`); the first bank visit will tell.
 
 ### Automatic combat logging
 
-On entering a dungeon or raid, the addon calls `LoggingCombat(true)` and reads the state back. On leaving, it switches logging off, but only if it switched it on itself; logging you started with `/combatlog` is left alone. If the game refuses, the addon says so once and stops trying for the session. If advanced combat logging is off while the game is logging (whoever started it), it reminds you once; `parse_combatlog.py` needs it (System > Network > Advanced Combat Logging). `/fpl autolog off` leaves any logging running and hands it to you.
+On entering a dungeon or raid, the addon checks twice, 3 s apart, that the game isn't logging, then calls `LoggingCombat(true)` and reads the state back. Other logging addons get to go first: on the Forever client this was built for, EllesmereUI, Archon Logger and the Aegis journal switch logging on in dungeons too, and when they have, the addon leaves it to them. An answer from `LoggingCombat()` that isn't a clean on or off (it happened right after a reload) is never acted on; the addon looks again a few times, 5 s apart. On leaving, it switches logging off, but only if it switched it on itself; logging you started with `/combatlog` is left alone. If the game refuses, the addon says so once and stops trying for the session. If advanced combat logging is off while the game is logging (whoever started it), it reminds you once; `parse_combatlog.py` needs it (System > Network > Advanced Combat Logging). `/fpl autolog off` leaves any logging running and hands it to you.
 
 ## SavedVariables schema 2
 
@@ -164,7 +164,7 @@ On entering a dungeon or raid, the addon calls `LoggingCombat(true)` and reads t
 |---|---|---|
 | `UnitStat[1..5]` | Str, Agi, Sta, Int, Spi: `stat, effective, positive, negative` (points). **Positive includes gear as well as buffs**: `stat - positive - negative` is the value with no gear or buffs | Str `{147,147,69,0}` (Kings was the only stat buff) |
 | `UnitArmor` | Four values on Forever: `base, effective, armor, bonus` (armor). `bonus` = effective − base, which was item armor, not buff armor | `{537,4273,4273,3736}` |
-| `UnitDefenseSkill` | `base, modifier` (skill points); assumed | |
+| `UnitDefenseSkill` | `base, modifier` (skill points); confirmed on Forever 2026-12-09. Whether the character sheet's defense is the sum isn't checked yet | `{234,30}` at level 47 |
 | `UnitAttackPower` | `base, positive, negative` (AP) | `{412,0,0}` |
 | `UnitDamage` | `min, max, offhand min, offhand max, positive, negative, percent` (damage) | `{80.91,102.91,0,0,0,0,1}` |
 | `UnitAttackSpeed` | main-hand swing time (s) | 1.9 |
@@ -260,14 +260,14 @@ On entering a dungeon or raid, the addon calls `LoggingCombat(true)` and reads t
 | `date` | string | Local time of the start |
 | `zone`, `subzone`, `in_instance`, `instance` | | As in the snapshot header. If the game hides `IsInInstance` in combat, `in_instance` is the last state read out of combat |
 | `level` | int | Your level |
-| `logging` | bool | The game was writing the combat log at the start |
+| `logging` | bool | The game was writing the combat log at the start. Left out when `LoggingCombat()` gave no clean on or off |
 | `advanced` | string | Logging only: the `advancedCombatLogging` CVar, `"1"` = on (assumed API) |
 | `buffs` | spell IDs | Buffs on you at the start |
 | `buffs_mine` | spell IDs | The ones of those you cast (`sourceUnit == "player"`) |
 | `buffs_source` | `live` / `cache` | Read at the start, or (if hidden in combat) the last lists read out of combat |
-| `target` | `{name, level}` | Your target at the start, if any |
+| `target` | `{name, level}` | Your target at the start, if any. Inside Forever's dungeons the name is usually `"<secret>"` (hidden in combat); the parser has the names from the log |
 | `died` | bool | You died during the pull |
-| `diag` | table | 2 s in: `secrets` = whether health, mana, a buff's spell ID and threat were hidden; `threat` = `UnitDetailedThreatSituation(player, target)` as returned; `restricted` = `C_RestrictedActions` state (assumed) |
+| `diag` | table | 2 s in. `secrets` = whether health, mana, a buff's spell ID and threat were hidden (`true`/`false`); for the buff, `"nil"` (no record came back), `"secret record"` or `"error: …"` instead, and for threat `"no target"` or `"no values"`. `threat` = `UnitDetailedThreatSituation(player, target)` as returned: `isTanking, status, scaled %, raw %, threat value`. `restricted` = `{enum, <type> = {active, state}}`: the `Enum` table's name, and per restriction type `IsAddOnRestrictionActive` and `GetAddOnRestrictionState` (only if the game has one `Enum` table of types; Forever's isn't known yet, so it is usually absent). `logging` = `{start, at_2s}`, what `LoggingCombat()` answered (`true`, `false`, `"nil"`, `"<secret>"` or `"<error: …>"`) |
 
 ### Text archive (`texts`)
 
@@ -290,6 +290,19 @@ Spell ID → `{name, rank, desc, tooltip, first}`: `C_Spell.GetSpellInfo`, `GetS
 
 Code comments mark every API use **confirmed on Forever** (seen working in a probe, with the date) or **assumed**. `docs/addon-design.md` lists both groups. Each assumed call runs under `pcall`, so a missing one leaves a gap in `missing` or `api` and never an error. The debug probe (`/fpl probe`) calls each assumed API once, so one probe run settles them.
 
+## What 0.2.0 found in Zul'Farrak (2026-12-09, level 47)
+
+19 pulls and 3 snapshots, no errors and no blocked calls. Raw output: `docs/probe/probe-0.2.0.txt`.
+
+- **Pull windows match the log.** `parse_combatlog.py` finds the same pulls: the addon's start is 0.5–1.1 s before the first hit (once 21 ms after it, within a frame), its end 0.5–4 s after the last hit.
+- **Buffs at the start** were read live in 18 pulls; one used the list read before combat.
+- **Hidden in combat:** health (also out of combat inside the dungeon), mana, unit names (your target, nameplates). Reading a buff 2 s in failed: no record or an error (0.2.0 didn't say which; 0.2.1 does).
+- **Readable in combat:** threat. `UnitDetailedThreatSituation(player, target)` returns plain values, e.g. `true, 3, 100, 255, 1099`; the threat value was between 0 and 2601 two seconds in.
+- **`UnitDefenseSkill`** works: 234 base, 30 modifier.
+- **`C_RestrictedActions.IsAddOnRestrictionActive`** needs a restriction type; called without one it raises.
+- **Tooltip data** from `C_TooltipInfo` carries the game's plural codes unresolved (`1 |4hour:hrs;`, `56 |4minute:minutes; remaining`); the game's own tooltip shows them resolved. 0.2.1 resolves them before storing.
+- **`LoggingCombat()`** didn't answer "on" at the first pull after a reload, although the log file was being written. 0.2.1 leaves `logging` out of a pull when the answer isn't clean, and never acts on such an answer.
+
 ## What the probe found on Forever (2026-12-08, client 1.60.1, Interface 16001)
 
 The client presents as Classic (`WOW_PROJECT_ID` 18, expansion level 0) but runs Blizzard's 12.x engine, with its restrictions on addons. Raw output: `docs/probe/probe-0.1.2.txt` and `probe-0.1.3.txt`.
@@ -302,7 +315,7 @@ The client presents as Classic (`WOW_PROJECT_ID` 18, expansion level 0) but runs
 - **Tooltips:** `C_TooltipInfo.GetSpellBookItem`, `GetSpellByID` and `GetInventoryItem` return clean lines. Holy Shield rank 1: "Increases chance to block by 30% for 10 sec, and deals 66 Holy damage for each attack blocked…". The shield's "21 Block" appears only in its tooltip, not in `GetItemStats`. The game's own tooltip gets extra `SpellID`/`ItemID`/`IconID` lines from another addon.
 - **Auras:** `C_UnitAuras.GetAuraDataByIndex` returns the spell ID, `sourceUnit` (`"player"` for your own buffs, nil for the campfire) and the full aura record.
 - **Bags:** `Enum.BagIndex` (backpack 0, bags 1–4, reagent bag 5, character bank tabs 6–14, account bank tabs 15–23, keyring −1).
-- **Combat logging:** `LoggingCombat()` can be read, and setting it to the state it already has is allowed. Whether it may be switched on is what 0.2.0's autolog will show.
+- **Combat logging:** `LoggingCombat()` can be read, and setting it to the state it already has is allowed. Whether an addon may switch it on isn't settled: in Zul'Farrak other logging addons had switched it on before FPL looked.
 
 **Restricted or missing:**
 - `COMBAT_LOG_EVENT_UNFILTERED` is protected (`ADDON_ACTION_FORBIDDEN`), and `CombatLogGetCurrentEventInfo` is missing.
@@ -369,7 +382,7 @@ One JSON object per pull, in `inputs/pulls_<log>.json` under `pulls`:
 
 ## Tests
 
-`tests/` holds a Lua 5.1 mock of the Forever client, built from the probe output, and tests that run the addon in it (load, schema upgrade, snapshots and dedupe, combat queueing, retries, export, secret values, autolog, pulls, reset, the probe). Run them from the repo root:
+`tests/` holds a Lua 5.1 mock of the Forever client, built from the probe output, and tests that run the addon in it (load, schema upgrade, snapshots and dedupe, combat queueing, retries, export, secret values, autolog, pulls, reset, the probe, and what 0.2.0 showed on the client). Run them from the repo root:
 
 ```powershell
 .venv\Scripts\python -m pip install -r tests\requirements-test.txt

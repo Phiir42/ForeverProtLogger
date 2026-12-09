@@ -1,4 +1,4 @@
-"""Scenario tests for ForeverProtLogger 0.2.0 in the simulated WoW: Forever client.
+"""Scenario tests for ForeverProtLogger 0.2.1 in the simulated WoW: Forever client.
 
 One test method per scenario (or sub-scenario) of docs/addon-design.md, "Test scenarios"
 1-19 (classes S01-S19, plus S20 for the schema's field names); the comment above each
@@ -33,7 +33,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from harness import DEFAULT_STEP, FIXTURES_DIR, Game, parse_sv_with_slpp, slpp_view  # noqa: E402
 
 SV_V1 = os.path.join(FIXTURES_DIR, "sv_v1_real.lua")
-VERSION = "0.2.0"
+VERSION = "0.2.1"
 # Design: "SavedVariables schema 2" > settings (all five, with these defaults).
 DEFAULT_SETTINGS = {"autolog": True, "keep_pulls": 300, "keep_full_snapshots": 20, "keep_snapshots": 200,
                     "keep_texts": 3000}
@@ -152,7 +152,8 @@ PULL_KEYS = ({"id", "schema_version", "addon_version", "start", "stop", "duratio
 # (The Pull list leaves out the header's max_players; tolerated if the same builder is used.)
 PULL_INSTANCE_KEYS = (set(), {"name", "type", "difficulty_id", "difficulty_name", "map_id", "max_players"})
 TARGET_KEYS = (set(), {"name", "level"})
-DIAG_KEYS = ({"secrets"}, {"threat", "restricted"})
+DIAG_KEYS = ({"secrets", "logging"}, {"threat", "restricted"})
+DIAG_LOGGING_KEYS = ({"start", "at_2s"}, set())
 DIAG_SECRETS_KEYS = ({"health", "power", "aura", "threat"}, set())
 BANK_KEYS = ({"time", "date", "addon_version", "schema_version", "containers"},
              {"gear", "consumables", "missing", "layout_source"})
@@ -1046,7 +1047,8 @@ class S10ForbiddenTest(AddonTest):
 class S11AutologTest(AddonTest):
     def enter(self, g, instance=None):
         g.setInstance(instance)
-        g.advance(3.0)      # the check runs 2 s after PLAYER_ENTERING_WORLD / ZONE_CHANGED_NEW_AREA
+        g.advance(6.0)      # the check runs 2 s after PLAYER_ENTERING_WORLD / ZONE_CHANGED_NEW_AREA,
+                            # and switches on after a second clean "off" 3 s later
 
     def leave(self, g):
         g.leaveInstance()
@@ -1108,7 +1110,7 @@ class S11AutologTest(AddonTest):
         self.assertEqual(self.set_calls(g, True), [])
         self.assertFalse(g.isLogging())
         g.leave_combat()
-        g.advance(3.0)
+        g.advance(5.0)      # 1 s after combat, then the second look 3 s later
         self.assertTrue(g.isLogging())
         self.assertIs(g.db().get("autolog_owned"), True)
         self.assertClean(g)
@@ -1988,6 +1990,7 @@ class S20SchemaNamesTest(AddonTest):
             self.assertKeys(p["target"], TARGET_KEYS, what + ".target")
         self.assertKeys(p.get("diag"), DIAG_KEYS, what + ".diag")
         self.assertKeys(p["diag"].get("secrets"), DIAG_SECRETS_KEYS, what + ".diag.secrets")
+        self.assertKeys(p["diag"].get("logging"), DIAG_LOGGING_KEYS, what + ".diag.logging")
 
 
 if __name__ == "__main__":

@@ -275,7 +275,7 @@ def valid_pull(pid, start, stop, clock="anchored"):
                          "difficulty_name": "Normal", "map_id": 2821},
             "buffs": [20217], "buffs_mine": [20217], "buffs_source": "cache", "target": {"name": "Mob", "level": 41},
             "died": False, "diag": {"secrets": {"health": True, "power": True, "aura": True, "threat": True},
-                                    "threat": {}, "restricted": {}}}
+                                    "threat": {}, "restricted": {}, "logging": {"start": True, "at_2s": True}}}
 
 
 def drop_none(d):

@@ -2838,10 +2838,12 @@ defItem({ id = 275051, name = "Twilight Barrier", q = 2, ilvl = 46, req = 0, typ
     { "Enchanted: Mithril Spike (16-20)", nil, "green" }, "TEMPENCHANT", "DURABILITY", "EQUIPSET", "SELLPRICE",
   },
 })
--- Hearthstone: name, quality, icon, link (context 75), container record LITERAL; the rest SYNTHETIC.
+-- Hearthstone: name, quality, icon, link (context 75), container record LITERAL; the use line
+-- LITERAL from probe 0.2.0 (C_TooltipInfo.GetBagItem(0,1), Forever 2026-12-09), with the raw
+-- "|4Hr:Hr;" the data lines carry (GameTooltip draws it as "Hr"); the rest SYNTHETIC.
 defItem({ id = 6948, name = "Hearthstone", q = 1, ilvl = 1, req = 0, classID = 15, subID = 0, stack = 1,
   icon = 134414, sell = 0, bind = 1, unique = true,
-  uses = { "Use: Returns you to Ironforge. Speak to an Innkeeper in a different place to change your home location." } })
+  uses = { "Use: Returns you to Orgrimmar.  Speak to an Innkeeper in a different place to change your home location. (1 |4Hr:Hr; Cooldown)" } })
 
 -- SYNTHETIC equipped gear (level-40ish plate)
 defItem({ id = 276110, name = "Scarlet Crusader's Helm", q = 3, ilvl = 40, req = 35, classID = 4, subID = 4,
@@ -3411,16 +3413,19 @@ function AuraUtil.ForEachAura(unit, filter, maxCount, func, usePackedAura)
   end
 end
 
--- Aura tooltip lines (SYNTHETIC): name, description, time left.
+-- Aura tooltip lines: name, description, time left.  LITERAL (tooltips 0.2.0 saved on Forever
+-- 2026-12-09): name gold, description white, then a gold "56 |4minute:minutes; remaining" or
+-- "25 |4second:seconds; remaining", the |4 code raw as the data lines carry it.  Minutes were
+-- seen up to 72 (hours never: ASSUMED minutes beyond that too).  Rounding up: SYNTHETIC.
+-- Not modelled: a "Spell ID: n" line some auras showed (another addon's, it seems).
 function P.auraTipLines(a)
-  local lines = { { l = a.name }, { l = a.desc or "", lc = D.colors.gold, wrap = true } }
+  local lines = { { l = a.name, lc = D.colors.gold }, { l = a.desc or "", lc = D.colors.white, wrap = true } }
   if a.duration > 0 then
     local left = auraExpiration(a) - GetTime()
     local text
-    if left >= 3600 then text = P.ceil(left / 3600) .. " hr remaining"
-    elseif left >= 60 then text = P.ceil(left / 60) .. " min remaining"
-    else text = P.ceil(left) .. " sec remaining" end
-    lines[#lines + 1] = { l = text }
+    if left >= 60 then text = P.ceil(left / 60) .. " |4minute:minutes; remaining"
+    else text = P.ceil(left) .. " |4second:seconds; remaining" end
+    lines[#lines + 1] = { l = text, lc = D.colors.gold }
   end
   return lines
 end
@@ -3495,11 +3500,13 @@ function UnitClassification(unit)
   if isTarget(unit) and S.target.classification then return S.target.classification end
   return "normal"
 end
--- ASSUMED (design: "UnitHealth (secrecy unknown)"). SYNTHETIC: secret in combat for every
--- unit that exists; plain out of combat (Mock.setHealth can make it secret there too).
+-- Listed as assumed in the design doc. LITERAL (Forever 2026-12-09): the player's is secret out
+-- of combat inside an instance (probe 0.2.0, Zul'Farrak) and 2 s into every pull there.
+-- SYNTHETIC: secret in combat for every unit that exists; the player's plain out of combat
+-- in the open world (not seen; Mock.setHealth can make it secret there too).
 function UnitHealth(unit)
   if isPlayer(unit) then
-    if M.combat then return P.newSecret("number", "UnitHealth") end
+    if M.combat or S.instance then return P.newSecret("number", "UnitHealth") end
     return S.health or D.stats.UnitHealthMax
   end
   if isTarget(unit) then
@@ -3518,12 +3525,12 @@ end
 function InCombatLockdown() return S.lockdown end
 
 -- LITERAL: out of combat no return values, even with a target (probe 0.1.2 had one).
--- ASSUMED (SYNTHETIC values): in combat, with a target, five secret values.
+-- LITERAL (Forever 2026-12-09, 2 s into 18 pulls in Zul'Farrak): in combat, with a target, five
+-- plain values, e.g. true, 3, 100, 255, 1099 (the last went from 0 to 2601 between pulls).
+-- Listed as assumed in the design doc; the removal (Mock.removeUnverified) returns nothing.
 function UnitDetailedThreatSituation(unit, mob)
   if not (M.combat and isPlayer(unit) and isTarget(mob)) or P.udtsCombatRemoved then return end
-  return P.newSecret("boolean", "UDTS isTanking"), P.newSecret("number", "UDTS status"),
-    P.newSecret("number", "UDTS scaledPercentage"), P.newSecret("number", "UDTS rawPercentage"),
-    P.newSecret("number", "UDTS threatValue")
+  return true, 3, 100, 255, 1099
 end
 -- LITERAL: nil out of combat. SYNTHETIC: secret in combat with a target.
 function UnitThreatSituation(unit, mob)
@@ -3595,6 +3602,9 @@ end
 -- ASSUMED: setting a different state changes it. While Mock.loggingAllowed is false the
 -- call is blocked instead: ADDON_ACTION_FORBIDDEN(addon, "LoggingCombat()") fires, nothing
 -- is returned and the state stays. Every call is recorded in Mock.loggingCalls.
+-- Not modelled: right after a reload on Forever (2026-12-09) the read didn't answer true while
+-- the log file was being written; what it answered (nil, false or a hidden value) wasn't
+-- kept. Tests that need an unusable answer override LoggingCombat in a prelude.
 S.logging = false
 M.loggingAllowed = true
 function LoggingCombat(...)
@@ -3648,11 +3658,25 @@ C_DamageMeter = namespace({ "GetAvailableCombatSessions", "GetCombatSessionFromI
   "IsDamageMeterAvailable", "ResetAllCombatSessions" })
 function C_DamageMeter.IsDamageMeterAvailable() return false end
 function C_DamageMeter.GetAvailableCombatSessions() return {} end
--- ASSUMED (all three). SYNTHETIC: restrictions are active in combat.
+-- LITERAL (probe 0.2.0, Forever 2026-12-09): IsAddOnRestrictionActive and
+-- GetAddOnRestrictionState raise without a type, with these messages. Which types exist is
+-- not known (no Enum table for them in the mock). ASSUMED, given a type: restrictions are
+-- active in combat (SYNTHETIC values). CheckAllowProtectedFunctions: ASSUMED.
 C_RestrictedActions = namespace({ "CheckAllowProtectedFunctions", "GetAddOnRestrictionState",
   "IsAddOnRestrictionActive" })
-function C_RestrictedActions.IsAddOnRestrictionActive() return M.combat end
-function C_RestrictedActions.GetAddOnRestrictionState() if M.combat then return 2 end return 0 end
+function C_RestrictedActions.IsAddOnRestrictionActive(kind)
+  if kind == nil then
+    error("bad argument #1 to '?' (Usage: local active = C_RestrictedActions.IsAddOnRestrictionActive(type))", 0)
+  end
+  return M.combat
+end
+function C_RestrictedActions.GetAddOnRestrictionState(kind)
+  if kind == nil then
+    error("bad argument #1 to '?' (Usage: local state = C_RestrictedActions.GetAddOnRestrictionState(type))", 0)
+  end
+  if M.combat then return 2 end
+  return 0
+end
 function C_RestrictedActions.CheckAllowProtectedFunctions() return not M.combat end
 
 -- 7.13 Global functions the probe's name searches listed --------------------------------------------
@@ -3837,6 +3861,16 @@ function F.tipRender(obj)
 end
 -- Fills the tooltip (only if it has an owner) and shows it. `inject` are the lines another
 -- addon adds on the real client.
+-- The client resolves "|4one:many;" when it draws a line: the Hearthstone's data line
+-- "(1 |4Hr:Hr; Cooldown)" drew as "(1 Hr Cooldown)" (LITERAL, probe 0.2.0, Forever 2026-12-09).
+-- The data lines (C_TooltipInfo) keep the code.
+function F.drawText(t)
+  if type(t) ~= "string" or not t:find("|4", 1, true) then return t end
+  t = t:gsub("([%d%.,]*%d)(%s*)|4([^:;|]*):([^;|]*);", function(n, sp, one, many)
+    return n .. sp .. (tonumber(n) == 1 and one or many)
+  end)
+  return (t:gsub("|4[^:;|]*:([^;|]*);", "%1"))
+end
 function F.tipFill(obj, lines, inject, info)
   local s = F.tipState(obj)
   s.tipLines, s.tipInfo = {}, nil
@@ -3848,7 +3882,10 @@ function F.tipFill(obj, lines, inject, info)
     if l.t == 11 and l.l == "" and l.price then
       s.tipLines[#s.tipLines + 1] = { l = "Sell Price: " .. P.moneyText(l.price) }
     else
-      s.tipLines[#s.tipLines + 1] = l
+      local d = {}
+      for k, v in pairs(l) do d[k] = v end
+      d.l, d.r = F.drawText(d.l), F.drawText(d.r)
+      s.tipLines[#s.tipLines + 1] = d
     end
   end
   for _, l in ipairs(inject or {}) do s.tipLines[#s.tipLines + 1] = l end

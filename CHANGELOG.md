@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.2.1 (2026-12-09): what the first dungeon run showed
+
+0.2.0 ran on the client through Zul'Farrak: 19 pulls, 3 snapshots, no errors, and pull windows that match the combat log. These changes follow from that run.
+
+- **Plural codes resolved.** Tooltip text from `C_TooltipInfo` carries the game's plural codes unresolved (`1 |4hour:hrs;`, `56 |4minute:minutes; remaining`, `(1 |4Hr:Hr; Cooldown)`). Stored text now reads `1 hour`, `56 minutes remaining`, `(1 Hr Cooldown)`, as the game's own tooltip shows it: the singular only after exactly 1. Text stored by 0.2.0 keeps the codes.
+- **Combat logging state read with care.** Right after a reload, `LoggingCombat()` didn't answer "on" at the first pull although the game was writing the log. An answer that isn't a clean on or off is now never acted on: the addon looks again up to 3 times, 5 s apart. A pull leaves `logging` out rather than store a wrong `false`. Logging is switched on only after two clean "off" answers 3 s apart, so other logging addons go first, and an unreadable answer after switching on is neither claimed nor reported as a failure. `/fpl` and `/fpl autolog` then say the state is unknown instead of "off".
+- **Pull check 2 s in.** The buff read says what happened (`"nil"`, `"secret record"` or `"error: …"`) instead of `n/a`. Threat says `"no values"` when the call returns nothing. The restriction state is read per restriction type when the game has one `Enum` table of them, and left out otherwise; called without a type, both functions raise on Forever, which filled every 0.2.0 pull with two error strings. New: `diag.logging`, what `LoggingCombat()` answered at the start and 2 s in.
+- **Probe:** lists the `Enum` tables whose name contains `Restrict`. Its note said `|` shows doubled; the popup shows game text raw, with single `|`.
+- **Docs:** what 0.2.0 found (README), the probe output in `docs/probe/probe-0.2.0.txt`, `UnitDefenseSkill` confirmed (234, 30 at level 47).
+- **Tests:** the mock now hides the player's health inside instances, returns threat as plain values, raises on restriction calls without a type, and gives tooltip data with plural codes that only GameTooltip resolves (all as seen on the client). New `tests/test_client_findings.py`: 14 tests, 13 of which fail on 0.2.0. 201 tests pass.
+
 ## 0.2.0 (2026-12-09): snapshots, pull windows, export, autolog
 
 - **Character snapshots (Phase 1).** Sheet stats, buffs with their caster, talents (through the trait API), the whole spellbook with tooltips, equipped items with item strings, stats and tooltips, and the gear and consumables in your bags. Taken 8 s after login, after a level-up, a gear, talent or spellbook change, and on `/fpl snapshot`. Never in combat (queued until combat ends, retries included). An unchanged snapshot is not stored; transmog and equipment-set lines, a weapon oil's time left and the vendor-refund timer don't count as changes. Missing item data is retried up to 3 times. The latest 20 snapshots are kept whole and 200 in all.

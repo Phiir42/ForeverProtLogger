@@ -15,6 +15,7 @@ expects.
 | `test_mock_selftest.py` | Tests of the mock and the harness alone (no addon loaded). |
 | `test_mock_addon_checks.py` | Checks `test_addon.py` without running it: names, call signatures, harness and Mock attributes, regular expressions, and the controls its scenarios drive. |
 | `test_review_fixes.py` | Tests for the 0.2.0 review fixes: a newer SavedVariables file left untouched, a retry queued by combat, cosmetic tooltip lines, the text archive and size caps, pull fields, buff descriptions, staged talents, `/fpl pulls`, and the hidden-value guards (a hidden aura record in combat, an unreadable spellbook slot, hidden event arguments, no snapshot during a pull). |
+| `test_client_findings.py` | Tests for what 0.2.0 showed on the real client (Zul'Farrak, 2026-12-09): plural codes in tooltip data resolved before storing, `LoggingCombat()` answers that can't be used never acted on (and left out of pulls), logging switched on only after a second clean "off", and the pull check 2 s in (buff read outcome, threat with no values, restriction types, the probe's restriction lines). |
 | `fixtures/sv_v1_real.lua` | A real schema-1 SavedVariables file written by the client. |
 | `fixtures/ForeverProtLogger-0.1.3.lua` | The release that produced `probe-0.1.3.txt` (used only by the fidelity test). |
 
@@ -31,14 +32,14 @@ That runs everything. To run only the mock's own tests, or only the addon's:
 
 ```powershell
 .venv\Scripts\python -m unittest discover -s tests -p "test_mock_*.py" -v
-.venv\Scripts\python -m unittest discover -s tests -p "test_[ar]*.py" -v
+.venv\Scripts\python -m unittest discover -s tests -p "test_[acr]*.py" -v
 ```
 
-`test_addon.py` and `test_review_fixes.py` test the addon in `ForeverProtLogger/` (files
-from its `.toc`). The `test_mock_*` files do not load it.
+`test_addon.py`, `test_review_fixes.py` and `test_client_findings.py` test the addon in
+`ForeverProtLogger/` (files from its `.toc`). The `test_mock_*` files do not load it.
 
-To check that a `test_review_fixes.py` test catches the bug it was written for, run it
-against an older copy of the addon (a single `.lua` file), for example the last commit's:
+To check that a `test_review_fixes.py` or `test_client_findings.py` test catches the bug it
+was written for, run it against an older copy of the addon (a single `.lua` file), for example the last commit's:
 
 ```powershell
 cmd /c "git show HEAD:ForeverProtLogger/ForeverProtLogger.lua > %TEMP%\fpl-old.lua"

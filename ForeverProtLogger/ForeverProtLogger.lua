@@ -1,5 +1,5 @@
 --[[
-    ForeverProtLogger v0.2.0
+    ForeverProtLogger v0.2.1
     ========================
     Records character snapshots (Phase 1) and pull windows for the Protection
     Paladin stat-weight model (model/forever_prot_weights_model.py), and switches
@@ -40,7 +40,7 @@
 
 local ADDON_NAME = ...
 ADDON_NAME = ADDON_NAME or "ForeverProtLogger"
-local VERSION        = "0.2.0"
+local VERSION        = "0.2.1"
 local SCHEMA_VERSION = 2
 
 local DB                                  -- = ForeverProtLoggerDB, set at PLAYER_LOGIN
@@ -104,6 +104,13 @@ function U.strip(s)
     s = s:gsub("|H[^|]*|h", "")
     s = s:gsub("|h", "")
     s = s:gsub("|n", " ")
+    -- |4one:many; picks a word by the number before it ("1 |4hour:hrs;" -> "1 hour").  The
+    -- client resolves it when it draws a line; C_TooltipInfo hands it over as it is
+    -- (confirmed on Forever 2026-12-09: "(1 |4Hr:Hr; Cooldown)", GameTooltip "(1 Hr Cooldown)").
+    s = s:gsub("([%d%.,]*%d)(%s*)|4([^:;|]*):([^;|]*);", function(n, sp, one, many)
+        return n .. sp .. (tonumber(n) == 1 and one or many)
+    end)
+    s = s:gsub("|4[^:;|]*:([^;|]*);", "%1")
     return (s:match("^%s*(.-)%s*$"))
 end
 
@@ -1171,7 +1178,7 @@ function Snap.stats()
     local s = { UnitStat = {}, GetSpellCritChance = {}, GetSpellBonusDamage = {}, UnitResistance = {}, ratings = {} }
     for i = 1, 5 do s.UnitStat[i] = U.raw("UnitStat", "player", i) end
     s.UnitArmor = U.raw("UnitArmor", "player")
-    s.UnitDefenseSkill = U.raw("UnitDefenseSkill", "player")            -- assumed: exists, never called
+    s.UnitDefenseSkill = U.raw("UnitDefenseSkill", "player")            -- confirmed on Forever 2026-12-09: 234, 30
     s.UnitAttackPower = U.raw("UnitAttackPower", "player")
     s.UnitDamage = U.raw("UnitDamage", "player")
     s.UnitAttackSpeed = U.raw("UnitAttackSpeed", "player")
@@ -2026,7 +2033,8 @@ function Pulls.start()
         p.in_instance = okI and U.truthy(inst[1]) or false
     end
     if p.in_instance then p.instance = Snap.instanceInfo() end
-    p.logging = Autolog.isLogging()                            -- read: confirmed on Forever 2026-12-08
+    local logging, loggingRaw = Autolog.read()                 -- read: confirmed on Forever 2026-12-08
+    p.logging = logging                                        -- left out when the answer is unusable
     if p.logging then
         p.advanced = Autolog.cvar()
         Autolog.checkAdvanced()
@@ -2045,7 +2053,9 @@ function Pulls.start()
     Pulls.cur, Pulls.curUp = p, GetTime()
     Pulls.token = (Pulls.token or 0) + 1
     local token = Pulls.token
-    U.after(2, function() if Pulls.cur and Pulls.token == token then Pulls.diag(Pulls.cur) end end, "pull diagnostics")
+    U.after(2, function()
+        if Pulls.cur and Pulls.token == token then Pulls.diag(Pulls.cur, loggingRaw) end
+    end, "pull diagnostics")
 end
 
 function Pulls.stop()
@@ -2072,22 +2082,48 @@ end
 
 -- What can be read 2 s into a pull.  Decides whether in-combat sampling (threat,
 -- mana) is possible later; the threat values are kept as a diagnostic only.
-function Pulls.diag(p)
+-- C_RestrictedActions.IsAddOnRestrictionActive(type) and GetAddOnRestrictionState(type) need
+-- a type: called bare they raise "Usage: ...(type)" (confirmed on Forever 2026-12-09).  The
+-- types are read from the one Enum table whose name contains "Restrict" (assumed: none seen
+-- yet; /fpl probe lists the candidates).  None, or more than one: the check is left out.
+function Pulls.restrictionTypes()
+    if Pulls.rtypes ~= nil then return Pulls.rtypes or nil end
+    Pulls.rtypes = false
+    if type(Enum) ~= "table" then return nil end
+    local found
+    for k, v in pairs(Enum) do
+        if type(k) == "string" and k:find("Restrict") and type(v) == "table" then
+            if found then return nil end
+            found = { name = k, values = v }
+        end
+    end
+    Pulls.rtypes = found or false
+    return found
+end
+
+-- loggingAtStart: LoggingCombat()'s answer at the start, as Autolog.read() cleaned it.
+function Pulls.diag(p, loggingAtStart)
     local d = { secrets = {} }
     local okH, _, hp = U.pcallRaw("UnitHealth", "player")
     if okH then d.secrets.health = U.isSecret(hp[1]) else d.secrets.health = "n/a" end
     local okP, _, mp = U.pcallRaw("UnitPower", "player", 0)
     if okP then d.secrets.power = U.isSecret(mp[1]) else d.secrets.power = "n/a" end
-    local okA, _, a = U.pcallRaw("C_UnitAuras.GetAuraDataByIndex", "player", 1, "HELPFUL")
-    if okA and type(a[1]) == "table" then
+    local okA, nA, a = U.pcallRaw("C_UnitAuras.GetAuraDataByIndex", "player", 1, "HELPFUL")
+    if not okA then
+        d.secrets.aura = "error: " .. tostring(U.clean(a[1])):sub(1, 120)
+    elseif U.isSecret(a[1]) then
+        d.secrets.aura = "secret record"
+    elseif type(a[1]) == "table" then
         local okS, sec = pcall(function() return U.isSecret(a[1].spellId) end)
         if okS then d.secrets.aura = sec else d.secrets.aura = "error" end
     else
-        d.secrets.aura = "n/a"
+        d.secrets.aura = (nA == 0 or a[1] == nil) and "nil" or type(a[1])
     end
     if U.get("UnitExists", "target") == true then
-        local okT, nT, th = U.pcallRaw("UnitDetailedThreatSituation", "player", "target")   -- assumed in combat
-        if okT then
+        local okT, nT, th = U.pcallRaw("UnitDetailedThreatSituation", "player", "target")
+        if okT and nT == 0 then
+            d.secrets.threat = "no values"
+        elseif okT then
             local any = false
             for i = 1, nT do if U.isSecret(th[i]) then any = true end end
             d.secrets.threat = any
@@ -2098,8 +2134,19 @@ function Pulls.diag(p)
     else
         d.secrets.threat = "no target"
     end
-    d.restricted = { active = U.raw("C_RestrictedActions.IsAddOnRestrictionActive"),       -- assumed
-                     state = U.raw("C_RestrictedActions.GetAddOnRestrictionState") }
+    local okR, rt = pcall(Pulls.restrictionTypes)
+    if okR and rt then
+        local r = { enum = rt.name }
+        for name, v in pairs(rt.values) do
+            if type(name) == "string" and type(v) == "number" then
+                r[name] = { active = U.raw("C_RestrictedActions.IsAddOnRestrictionActive", v),
+                            state = U.raw("C_RestrictedActions.GetAddOnRestrictionState", v) }
+            end
+        end
+        d.restricted = r
+    end
+    local _, loggingNow = Autolog.read()
+    d.logging = { start = loggingAtStart, at_2s = loggingNow }
     p.diag = d
     Ev.addSample("threat", "2 s into a pull: " .. U.json(d))
 end
@@ -2155,13 +2202,41 @@ Ev.on("PLAYER_ENTERING_WORLD", function() U.after(1, Pulls.cacheBuffs, "buff cac
 -- (confirmed on Forever 2026-12-08).  Changing the state is assumed to work:
 -- EllesmereUI calls LoggingCombat(true) on this client, but it hasn't been seen.
 -- Only logging this addon switched on is ever switched off (DB.autolog_owned).
+--
+-- LoggingCombat() doesn't always answer cleanly.  On Forever 2026-12-09, right after a
+-- reload, it didn't answer true at the first pull although the log file was being written
+-- (what it did answer wasn't kept), and two other logging addons on this client treat nil
+-- or a hidden value as "unknown".  So nothing is done on an answer that isn't a clean
+-- true or false: the check looks again a little later.  Logging is switched on only after
+-- two clean "off" answers a few seconds apart, which also lets other logging addons
+-- (several are installed here) go first.
 Autolog.failed = false      -- a state change failed this session: no more attempts
 Autolog.deferred = false
 Autolog.advWarned = false
+Autolog.CONFIRM_S, Autolog.RETRY_S, Autolog.RETRIES = 3, 5, 3
+Autolog.unread = 0          -- unusable answers in a row
 
-function Autolog.isLogging()
-    local v = U.get("LoggingCombat")
-    return v == true or v == 1
+-- true or false, or nil when the answer is unusable; then the answer itself, cleaned
+-- (true, false, "nil", "<secret>", "<error: ...>"), for the pull diagnostics.
+function Autolog.read()
+    local ok, n, r = U.pcallRaw("LoggingCombat")
+    if not ok then return nil, "<error: " .. tostring(r[1]) .. ">" end
+    local v = r[1]
+    if U.isSecret(v) then return nil, "<secret>" end
+    if v == true or v == 1 then return true, v end
+    if v == false or v == 0 then return false, v end
+    if n == 0 or v == nil then return nil, "nil" end
+    return nil, tostring(v)
+end
+
+function Autolog.state() return (Autolog.read()) end
+function Autolog.isLogging() return Autolog.state() == true end
+
+-- For chat: "on", "off", or "unknown" when the answer is unusable.
+function Autolog.word()
+    local st = Autolog.state()
+    if st == nil then return "unknown (the game gave no clear answer)" end
+    return st and "on" or "off"
 end
 
 function Autolog.wanted()
@@ -2195,21 +2270,37 @@ function Autolog.checkAdvanced()
     end
 end
 
-function Autolog.check()
+-- confirm: the second look, CONFIRM_S after a clean "off" (see the note above Autolog.failed).
+function Autolog.check(confirm)
     if not DB then return end
     if Snap.inCombat() then Autolog.deferred = true; return end   -- runs again when combat ends
     Autolog.deferred = false
-    local okZ, errZ = pcall(Pulls.zoneCheck)
-    if not okZ then U.error("zone check", errZ) end
-    local want, logging = Autolog.wanted(), Autolog.isLogging()
+    if not confirm then
+        local okZ, errZ = pcall(Pulls.zoneCheck)
+        if not okZ then U.error("zone check", errZ) end
+    end
+    local want, logging = Autolog.wanted(), Autolog.state()
+    if logging == nil then                       -- unusable answer: do nothing now, look again
+        Autolog.unread = Autolog.unread + 1
+        if Autolog.unread <= Autolog.RETRIES then U.after(Autolog.RETRY_S, Autolog.check, "autolog") end
+        return
+    end
+    Autolog.unread = 0
     if logging then Autolog.checkAdvanced() end                     -- logging the user started, too
     if want and not logging then
         if Autolog.failed then return end
+        if not confirm then
+            U.after(Autolog.CONFIRM_S, function() Autolog.check(true) end, "autolog")
+            return
+        end
         local ok, why = Autolog.set(true)
-        if ok and Autolog.isLogging() then
+        local now = Autolog.state()
+        if ok and now == true then
             DB.autolog_owned = true
             U.say("combat logging on (" .. tostring(Pulls.instanceName or "instance") .. ").")
             Autolog.checkAdvanced()
+        elseif ok and now == nil then
+            -- sent, but the answer is unusable: neither claim the log nor give up
         else
             Autolog.failed = true
             U.say("|cffff6060could not switch combat logging on|r (" .. tostring(why or "state unchanged")
@@ -2218,9 +2309,10 @@ function Autolog.check()
     elseif not want and DB.autolog_owned then
         if logging then
             local ok, why = Autolog.set(false)
-            if ok and not Autolog.isLogging() then
+            local now = Autolog.state()
+            if ok and now == false then
                 U.say("combat logging off.")
-            else
+            elseif not ok or now == true then
                 U.say("|cffff6060could not switch combat logging off|r (" .. tostring(why or "state unchanged")
                     .. "). Type /combatlog to stop it.")
             end
@@ -2512,8 +2604,7 @@ function Probe.sections3()
         P.exists("StaticPopupDialogs")
         P.call("C_DamageMeter.IsDamageMeterAvailable()", "C_DamageMeter.IsDamageMeterAvailable")
         P.call("C_DamageMeter.GetAvailableCombatSessions()", "C_DamageMeter.GetAvailableCombatSessions")
-        P.call("C_RestrictedActions.IsAddOnRestrictionActive()", "C_RestrictedActions.IsAddOnRestrictionActive")
-        P.call("C_RestrictedActions.GetAddOnRestrictionState()", "C_RestrictedActions.GetAddOnRestrictionState")
+        P.restrictions()
         P.call("C_Secrets.ShouldUnitPowerBeSecret(player)", "C_Secrets.ShouldUnitPowerBeSecret", "player")
         P.call("UnitDetailedThreatSituation(player,target)", "UnitDetailedThreatSituation", "player", "target")
         P.searchGlobals({ "Defense" })
@@ -2559,7 +2650,7 @@ function Probe.sections4()
         end
         P.line(string.format("autolog: setting %s, owned %s, failed %s, logging now %s, advanced CVar %s",
             tostring(DB.settings.autolog), tostring(DB.autolog_owned), tostring(Autolog.failed),
-            tostring(Autolog.isLogging()), P.fmtVal(Autolog.cvar())))
+            P.fmtVal((select(2, Autolog.read()))), P.fmtVal(Autolog.cvar())))
         P.line("bank: " .. (DB.bank and (DB.bank.date .. ", " .. #DB.bank.gear .. " gear item(s), containers "
             .. P.fmtVal(DB.bank.containers)) or "never scanned"))
         P.line("errors recorded: " .. #DB.errors)
@@ -2588,13 +2679,41 @@ function Probe.sections4()
     end)
 end
 
+-- C_RestrictedActions needs a type (confirmed on Forever 2026-12-09).  Lists the Enum
+-- tables that could hold the types; calls per type when Pulls.restrictionTypes finds one.
+function P.restrictions()
+    local names = {}
+    if type(Enum) == "table" then
+        for k in pairs(Enum) do
+            if type(k) == "string" and k:find("Restrict") then names[#names + 1] = k end
+        end
+    end
+    table.sort(names)
+    if #names == 0 then P.line("Enum tables matching 'Restrict': none") end
+    for _, k in ipairs(names) do P.line("Enum." .. k .. " = " .. P.fmtVal(Enum[k])) end
+    local okR, rt = pcall(Pulls.restrictionTypes)
+    if not (okR and rt) then
+        P.call("C_RestrictedActions.IsAddOnRestrictionActive()", "C_RestrictedActions.IsAddOnRestrictionActive")
+        return
+    end
+    for _, name in ipairs(sortedKeys(rt.values)) do
+        local v = rt.values[name]
+        if type(name) == "string" and type(v) == "number" then
+            P.call("C_RestrictedActions.IsAddOnRestrictionActive(" .. name .. ")",
+                "C_RestrictedActions.IsAddOnRestrictionActive", v)
+            P.call("C_RestrictedActions.GetAddOnRestrictionState(" .. name .. ")",
+                "C_RestrictedActions.GetAddOnRestrictionState", v)
+        end
+    end
+end
+
 function Probe.run()
     P.out = {}
     P.line(string.format("ForeverProtLogger %s probe, schema %d, %s", VERSION, SCHEMA_VERSION, date("%Y-%m-%d %H:%M:%S")))
     local okC, _, c = U.pcallRaw("UnitClass", "player")
     P.line(string.format("%s, level %s %s", tostring(U.get("UnitName", "player")), tostring(U.get("UnitLevel", "player")),
         tostring(okC and U.clean(c[2]) or "?")))
-    P.line("Note: in this popup every | in game text is shown doubled as ||.")
+    P.line("Note: game text is shown raw: | codes appear as text, not as colours or links.")
     Probe.sections1()
     Probe.sections2()
     Probe.sections3()
@@ -2613,7 +2732,7 @@ function Probe.finishCleu(reason)
     local lines = cap.lines
     table.insert(lines, 1, string.format("ForeverProtLogger %s CLEU capture, %s, %d samples, stopped: %s",
         VERSION, date("%Y-%m-%d %H:%M:%S"), cap.total, reason))
-    table.insert(lines, 2, "Source of args: " .. cap.source .. ". Note: | is shown doubled as ||.")
+    table.insert(lines, 2, "Source of args: " .. cap.source .. ". Note: | codes are shown raw.")
     local subs = {}
     for k, v in pairs(cap.perSub) do subs[#subs + 1] = k .. "=" .. v end
     table.sort(subs)
@@ -2734,7 +2853,7 @@ function Cmd.status()
     print(string.format("  pulls: %d stored (keeping %s), %d this session%s", #DB.pulls,
         tostring(DB.settings.keep_pulls), Pulls.session, Pulls.cur and ", in a pull now" or ""))
     print(string.format("  autolog: %s; combat logging is %s%s", DB.settings.autolog and "on" or "off",
-        Autolog.isLogging() and "on" or "off", DB.autolog_owned and " (switched on by FPL)" or ""))
+        Autolog.word(), DB.autolog_owned and " (switched on by FPL)" or ""))
     print("  bank: " .. (DB.bank and ("scanned " .. tostring(DB.bank.date)) or "not scanned yet (open the bank)"))
     if not DB.detached and (Snap.unsaved > 0 or Pulls.session > 0) then
         print(string.format("  not on disk yet: %d snapshot(s), %d pull(s). %s",
@@ -2845,10 +2964,10 @@ function Cmd.autolog(arg)
     if arg == "off" then DB.autolog_owned = false end
     if DB.settings.autolog then
         U.say(string.format("autolog on: combat logging switches on in dungeons and raids. Logging is %s now%s.",
-            Autolog.isLogging() and "on" or "off", DB.autolog_owned and " (switched on by FPL)" or ""))
+            Autolog.word(), DB.autolog_owned and " (switched on by FPL)" or ""))
     else
         U.say(string.format("autolog off: FPL leaves combat logging alone (use /combatlog). Logging is %s now%s.",
-            Autolog.isLogging() and "on" or "off", handed and " and stays on until you stop it" or ""))
+            Autolog.word(), handed and " and stays on until you stop it" or ""))
     end
     if arg == "on" then Autolog.check() end
 end

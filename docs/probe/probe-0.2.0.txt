@@ -1,0 +1,254 @@
+ForeverProtLogger 0.2.0 probe, schema 2, 2026-12-09 02:05:33
+Phiir, level 47 PALADIN
+Note: in this popup every | in game text is shown doubled as ||.
+
+== Build ==
+GetBuildInfo(): "1.60.1", "71346", "Dec  7 2026", 16001, "", " "
+select(4, GetBuildInfo()) = 16001   (use for ## Interface:)
+_VERSION = Lua 5.1
+WOW_PROJECT_ID = 18, WOW_PROJECT_CLASSIC = 2
+GetClassicExpansionLevel(): 0
+GetExpansionLevel(): 0
+
+== Compatibility layer (confirmed on Forever 2026-12-08) ==
+API.GetAura -> C_UnitAuras.GetAuraDataByIndex (table)
+API.GetContainerItemInfo -> C_Container.GetContainerItemInfo (table)
+API.GetContainerItemLink -> C_Container.GetContainerItemLink
+API.GetContainerNumSlots -> C_Container.GetContainerNumSlots
+API.GetItemInfo -> C_Item.GetItemInfo
+API.GetItemStats -> C_Item.GetItemStats
+API.GetNumSpellTabs -> C_SpellBook.GetNumSpellBookSkillLines
+API.GetSpellBookItem -> C_SpellBook.GetSpellBookItemName + Info
+API.GetSpellCooldown -> C_Spell.GetSpellCooldown (table)
+API.GetSpellInfo -> C_Spell.GetSpellInfo (table)
+API.GetSpellPowerCost -> C_Spell.GetSpellPowerCost
+API.GetSpellTabInfo -> C_SpellBook.GetSpellBookSkillLineInfo (table)
+
+== Stats ==
+UnitStat(player,1): 190, 190, 110, 0
+UnitStat(player,2): 74, 74, 24, 0
+UnitStat(player,3): 287, 287, 209, 0
+UnitStat(player,4): 103, 103, 49, 0
+UnitStat(player,5): 124, 124, 60, 0
+UnitArmor(player): 801, 4833, 4833, 4032
+UnitDefenseSkill(player): 234, 30
+UnitAttackPower(player): 501, 0, 0
+UnitDamage(player): 92.9929, 114.993, 0, 0, 0, 0, 1
+UnitAttackSpeed(player): 1.9, nil, nil
+UnitHealthMax(player): 4882
+UnitHealth(player): <secret>
+UnitPowerMax(player,0): 2441
+UnitPower(player,0): <secret>
+GetDodgeChance(): 6.6848
+GetParryChance(): 7.09125
+GetBlockChance(): 6.16
+GetShieldBlock(): 60
+GetCritChance(): 11.4848
+GetSpellCritChance(2): 11.7042
+GetHitModifier(): 3
+GetSpellHitModifier(): 3
+GetSpellBonusDamage(2): 83
+GetSpellBonusHealing(): 89
+GetManaRegen(): 21.751, 0.001
+GetExpertise(): 0, 0, 0
+GetExpertisePercent(): 0, 0, 0
+GetCombatRating/Bonus(1..30) non-zero: 4(CR_PARRY)=15/1, 6(CR_HIT_MELEE)=15/1.5, 7(CR_HIT_RANGED)=15/1.5, 8(CR_HIT_SPELL)=15/1.5
+
+== Talents ==
+C_ClassTalents.GetActiveConfigID(): 268209
+C_SpecializationInfo.GetSpecialization(): 1
+C_SpecializationInfo.GetSpecializationInfo(1): 1486, "Paladin", "", 626003, "DAMAGER", 4, 0, nil, 0, true
+GetNumUnspentTalents(): 0
+talents: config 268209, 51 nodes, 38 points, summary 0/26/12 (assumed: tabs are clusters of node x positions (gap > 1200), named left to right)
+  tab 1 Holy: 0 points, x 1020-2820
+  tab 2 Protection: 26 points, x 5020-6820
+  tab 3 Retribution: 12 points, x 9080-10880
+  Redoubt 5/5: desc="Damaging melee attacks against you have a 10% chance to increase your chance to block by 0%.  Lasts 10 sec or 5 blocks." | desc_rank="Damaging melee attacks against you have a 10% chance to increase your chance to block by 30%.  Lasts 10 sec or 5 blocks."
+  Precision 3/3: desc="Improves your chance to hit by 1%." | desc_rank="Improves your chance to hit by 3%."
+  Sacred Duty 2/2: desc="Reduces the cooldown of your Divine Shield, Divine Protection, and Templar's Bulwark spells by 60 sec, and reduces the duration of Forbearance by 10 sec." | desc_rank="Reduces the cooldown of your Divine Shield, Divine Protection, and Templar's Bulwark spells by 60 sec, and reduces the duration of Forbearance by 10 sec."
+  names: 51 of 51 nodes named, 14 of 14 ranked nodes named; rank fields disagree on 0 node(s)
+C_Traits.ConfigHasStagedChanges(config): false
+C_Traits.GetNodeInfo(config,105626): {ID=105626, activeEntry={entryID=130350, rank=5}, activeRank=5, canPurchaseRank=false, canRefundRank=false, conditionIDs={}, currentRank=5, entryIDs={1=130350}, entryIDsWithCommittedRanks={1=130350}, flags=0, groupIDs={1=11536, 2=12750, 3=12751, 4=12752, 5=12753, 6=12754, 7=11541}, isAvailable=true, isCascadeRepurchasable=false, isDisplayError=false, isVisible=true, maxRanks=5, meetsEdgeRequirements=true, posX=6220, posY=2130, ranksIncreased=0, ranksPurchased=5, totalMaxRanks=5, type=0, visibleEdges={1={isActive=true, targetNode=110874, type=2, visualStyle=1}}}
+  C_Traits.GetGroupDisplayInfoByTreeID: {1={displayName="Holy", groupID=11486, icon=135920, orderIndex=0, skillLineID=594, treeID=1100}, 2={displayName="Protection", groupID=11541, icon=135893, orderIndex=1, skillLineID=267, treeID=1100}, 3={displayName="Retribution", groupID=11559, icon=135873, orderIndex=2, skillLineID=184, treeID=1100}}
+
+== Spells ==
+spellbook skill lines: 4, signature length 575
+spell bank used (Enum.SpellBookSpellBank.Player or "spell"): 0
+Holy Shield: slot 49, spell 20925
+GetSpellBaseCooldown(20925): 10000, 1500
+C_Spell.GetSpellCooldown(20925): {duration=0, isActive=false, isEnabled=true, modRate=1, startTime=0}
+C_TooltipInfo.GetSpellBookItem(49): 4 lines
+      Holy Shield
+      90 Mana
+      Instant   >> 10 sec cooldown
+      Increases chance to block by 30% for 10 sec, and deals 67 Holy damage for each attack blocked while active.  Damage caused by Holy Shield causes 20% additional threat. Each block expends a charge. 4 charges.
+
+== Items and bags ==
+GetInventoryItemLink(player,17) = "|cnIQ2:|Hitem:275051:463:::::::47:1486::11:::::::|h[Twilight Barrier]|h|r"
+C_TooltipInfo.GetInventoryItem(player,16): 13 lines
+      Sacrificial Sword
+      Soulbound
+      Main Hand   >> Sword
+      25 - 47 Damage   >> Speed 1.90
+      (18.9 damage per second)
+      +8 Stamina
+      +5 Spirit
+      Equip: Increases damage and healing done by magical spells and effects by up to 48.
+      Enchanted: Beastslaying +6
+      Lesser Wizard Oil (17 min)
+      Durability 76 / 90
+      Equipment Sets: |cFFFFFFFFProtection|r
+
+  line 1 leftColor = {GenerateHexColor=<function>, GenerateHexColorMarkup=<function>, GenerateHexColorNoAlpha=<function>, GetHSL=<function>, GetRGB=<function>, GetRGBA=<function>, GetRGBAAsBytes=<function>, GetRGBAsBytes=<function>, IsEqualTo=<function>, IsRGBEqualTo=<function>, OnLoad=<function>, SetRGB=<function>, SetRGBA=<function>, WrapTextInColorCode=<function>, b=0.866667, g=0.439216, r=0}, type = 22
+C_Item.IsEquippableItem(link17): true
+C_Item.RequestLoadItemDataByID: exists (function)
+GetInventoryItemDurability(17): 52, 85
+C_Item.GetItemInfo(link16) [reqLevel is the 5th]: "Sacrificial Sword", "|cnIQ3:|Hitem:279886:853:::::::47:1486::11:::::::|h[Sacrificial Sword]|h|r", 3, 42, 1, "Weapon", "One-Handed Swords", 1, "INVTYPE_WEAPONMAINHAND", 135350, 14743, 2, 7, 1, 0, nil, false, ""
+C_TooltipInfo.GetBagItem(0,1): 4 lines
+      Hearthstone
+      Soulbound
+      Unique
+      Use: Returns you to Orgrimmar.  Speak to an Innkeeper in a different place to change your home location. (1 |4Hr:Hr; Cooldown)
+GameTooltip:SetBagItem(0,1) -> 4 lines (ID lines from other addons dropped)
+    Hearthstone
+    Soulbound
+    Unique
+    Use: Returns you to Orgrimmar.  Speak to an Innkeeper in a different place to change your home location. (1 Hr Cooldown)
+C_TooltipInfo.GetHyperlink(link17): 9 lines
+      Twilight Barrier
+      Binds when picked up
+      Off Hand   >> Shield
+      1,436 Armor
+      21 Block
+      +9 Strength
+      +5 Stamina
+      Enchanted: Mithril Spike (16-20)
+
+bag slots: 0=20, 1=14, 2=14, 3=14, 4=14, 5=10
+bank containers (bank closed): Accountbanktab(-3)=0, Characterbanktab(-2)=0, CharacterBankTab_1(6)=0, CharacterBankTab_2(7)=0, CharacterBankTab_3(8)=0, CharacterBankTab_4(9)=0, CharacterBankTab_5(10)=0, CharacterBankTab_6(11)=0, CharacterBankTab_7(12)=0, CharacterBankTab_8(13)=0, CharacterBankTab_9(14)=0, AccountBankTab_1(15)=0, AccountBankTab_2(16)=0, AccountBankTab_3(17)=0, AccountBankTab_4(18)=0, AccountBankTab_5(19)=0, AccountBankTab_6(20)=0, AccountBankTab_7(21)=0, AccountBankTab_8(22)=0, AccountBankTab_9(23)=0
+
+== Auras ==
+aura 1: "Find Minerals" 2580 instance 5
+C_TooltipInfo.GetUnitBuffByAuraInstanceID(player,inst): 2 lines
+      Find Minerals
+      Finding Minerals.
+C_TooltipInfo.GetUnitAura(player,1,HELPFUL): 2 lines
+      Find Minerals
+      Finding Minerals.
+GameTooltip:SetUnitAura(player,1,HELPFUL) -> 2 lines (ID lines from other addons dropped)
+    Find Minerals
+    Finding Minerals.
+
+== Unit, zone and combat state ==
+IsMounted(): false
+IsResting(): false
+GetRealZoneText(): "Zul'Farrak"
+GetSubZoneText(): ""
+GetRealmName(): ""
+InCombatLockdown(): false
+LoggingCombat(): true
+IsInInstance(): true, "party"
+GetInstanceInfo(): "Zul'Farrak", "party", 1, "Normal", 5, 0, false, 209, 5, nil, false
+UnitRace(player): "Undead", "Scourge", 5
+UnitFactionGroup(player): "Horde", "Horde"
+UnitAffectingCombat(player): false
+C_Map.GetBestMapForUnit(player): nil
+GetCVar(advancedCombatLogging): "1"
+StaticPopup_Show: exists (function)
+StaticPopupDialogs: exists (table)
+C_DamageMeter.IsDamageMeterAvailable(): true, ""
+C_DamageMeter.GetAvailableCombatSessions(): {1={durationSeconds=71, name="Sandfury Shadowcaster", sessionID=292}, 2={durationSeconds=82, name="Sandfury Shadowhunter", sessionID=293}, 3={durationSeconds=45, name="Sandfury Blood Drinker", sessionID=294}, 4={durationSeconds=35, name="Scarab", sessionID=295}, 5={durationSeconds=6, name="Scarab", sessionID=296}, 6={durationSeconds=30, name="(!) Theka the Martyr", sessionID=297}, 7={durationSeconds=58, name="Scarab", sessionID=298}, 8={durationSeconds=42, name="(!) Antu'sul", sessionID=299}, 9={durationSeconds=29, name="Sandfury Witch Doctor", sessionID=300}, 10={durationSeconds=46, name="Scarab", sessionID=301}, 11={durationSeconds=41, name="Zul'Farrak Zombie", sessionID=302}, 12={durationSeconds=29, name="Zul'Farrak Zombie", sessionID=303}, 13={durationSeconds=66, name="(!) Witch Doctor Zum'rah", sessionID=304}, 14={durationSeconds=79, name="Zul'Farrak Dead Hero", sessionID=305}, 15={durationSeconds=57, name="Zul'Farrak Zombie", sessionID=306}, 16={durationSeconds=18, name="Sandfury Shadowhunter", sessionID=307}, 17={durationSeconds=83, name="Sandfury Blood Drinker", sessionID=308}, 18={durationSeconds=83, name="Sandfury Witch Doctor", sessionID=309}, 19={durationSeconds=17, name="Sandfury Executioner", sessionID=310}, 20={durationSeconds=49, name="Sandfury Slave", sessionID=311}, 21={durationSeconds=91, name="Sandfury Drudge", sessionID=312}, 22={durationSeconds=34, name="(!) Shadowpriest Sezz'ziz", sessionID=313}, 23={durationSeconds=54, name="Sergeant Bly", sessionID=314}, 24={durationSeconds=28, name="Sandfury Shadowhunter", sessionID=315}, 25={durationSeconds=71, name="Sul'lithuz Abomination", sessionID=316}, 26={durationSeconds=42, name="(!) Chief Ukorz Sandscalp", sessionID=317}, 27={durationSeconds=36, name="Sandfury Witch Doctor", sessionID=318}, 28={durationSeconds=70, name="(!) Hydromancer Velratha", sessionID=319}, 29={durationSeconds=53, name="Sandfury Shadowhunter", sessionID=320}, 30={durationSeconds=26, name="Sandfury Shadowhunter", sessionID=321}}
+C_RestrictedActions.IsAddOnRestrictionActive(): ERROR bad argument #1 to '?' (Usage: local active = C_RestrictedActions.IsAddOnRestrictionActive(type))
+C_RestrictedActions.GetAddOnRestrictionState(): ERROR bad argument #1 to '?' (Usage: local state = C_RestrictedActions.GetAddOnRestrictionState(type))
+C_Secrets.ShouldUnitPowerBeSecret(player): true
+UnitDetailedThreatSituation(player,target): (no return values)
+global functions matching 'Defense': CharacterDefenseFrame_OnEnter, PaperDollFrame_SetDefense, UnitDefenseSkill
+
+== Recorder state ==
+settings: {autolog=true, keep_full_snapshots=20, keep_pulls=300, keep_snapshots=200, keep_texts=3000}
+clock anchor: {epoch=1796799887, frame=0.014, uptime=820444}
+copy popup built with: BasicFrameTemplateWithInset
+text archive: item 26, spell 103, talent 51, aura 15; buff descriptions: 15
+snapshots: 1 stored, 1 since login
+last snapshot #1 2026-12-09 02:05:20 (login), complete true, hash 0aa6c6f200f861f3
+  api variants used: {aura_tooltip={C_TooltipInfo.GetUnitBuffByAuraInstanceID=15}, bag_tooltip={C_TooltipInfo.GetBagItem=9}, defense={UnitDefenseSkill=1}, inventory_tooltip={C_TooltipInfo.GetInventoryItem=17}, spell_tooltip={C_TooltipInfo.GetSpellBookItem=103}}
+  talents 0/26/12
+pulls: 1 stored (keep 300), 1 since login
+  last pull: #1 12-09 02:04  26.7 s  Zul'Farrak  vs <secret>  buffs 13
+  diag: {restricted={active="<error: bad argument #1 to '?' (Usage: local active = C_RestrictedActions.IsAddOnRestrictionActive(type))>", state="<error: bad argument #1 to '?' (Usage: local state = C_RestrictedActions.GetAddOnRestrictionState(type))>"}, secrets={aura="n/a", health=true, power=true, threat=false}, threat={1=false, 2=3, 3=196.154, 4=255, 5=0}}
+autolog: setting true, owned false, failed false, logging now true, advanced CVar "1"
+bank: never scanned
+errors recorded: 0
+
+== Events (registered OK? fires since login) ==
+COMBAT_LOG_EVENT_UNFILTERED    not tried (only by /fpl probe cleu)
+ACTIVE_TALENT_GROUP_CHANGED    OK  fired 0
+ADDON_ACTION_BLOCKED           OK  fired 0
+ADDON_ACTION_FORBIDDEN         OK  fired 0
+BAG_UPDATE_DELAYED             OK  fired 1
+BANKFRAME_CLOSED               OK  fired 0
+BANKFRAME_OPENED               OK  fired 0
+CHARACTER_POINTS_CHANGED       OK  fired 0
+COMBAT_RATING_UPDATE           OK  fired 0
+LEARNED_SPELL_IN_SKILL_LINE    OK  fired 0
+NAME_PLATE_UNIT_ADDED          OK  fired 9
+NAME_PLATE_UNIT_REMOVED        OK  fired 6
+PLAYER_DEAD                    OK  fired 0
+PLAYER_ENTERING_WORLD          OK  fired 1
+PLAYER_EQUIPMENT_CHANGED       OK  fired 0
+PLAYER_FOCUS_CHANGED           OK  fired 0
+PLAYER_LEVEL_CHANGED           OK  fired 0
+PLAYER_LEVEL_UP                OK  fired 0
+PLAYER_REGEN_DISABLED          OK  fired 1
+PLAYER_REGEN_ENABLED           OK  fired 1
+PLAYER_TALENT_UPDATE           OK  fired 0
+PLAYER_TARGET_CHANGED          OK  fired 7
+SKILL_LINES_CHANGED            OK  fired 0
+SPELLS_CHANGED                 OK  fired 1
+TRAIT_CONFIG_UPDATED           OK  fired 0
+UNIT_AURA                      OK  fired 321
+UNIT_INVENTORY_CHANGED         OK  fired 0
+UNIT_MAXPOWER                  OK  fired 0
+UNIT_POWER_FREQUENT            OK  fired 1114
+UNIT_POWER_UPDATE              OK  fired 488
+UNIT_SPELLCAST_SUCCEEDED       OK  fired 24
+UNIT_STATS                     OK  fired 0
+UNIT_THREAT_LIST_UPDATE        OK  fired 97
+UNIT_THREAT_SITUATION_UPDATE   OK  fired 47
+UPDATE_INSTANCE_INFO           OK  fired 1
+UPDATE_MOUSEOVER_UNIT          OK  fired 19
+ZONE_CHANGED_NEW_AREA          OK  fired 0
+
+== Blocked (protected) calls since login ==
+none
+
+== Samples since login ==
+nameplate: 8 sample(s)
+    unit=nameplate1 guid="<secret>" name="<secret>" level=44 class="elite"
+    unit=nameplate2 guid="<secret>" name="<secret>" level=45 class="elite"
+    unit=nameplate3 guid="<secret>" name="<secret>" level=45 class="elite"
+    unit=nameplate4 guid="<secret>" name="<secret>" level=46 class="elite"
+    unit=nameplate5 guid="<secret>" name="<secret>" level=45 class="elite"
+    unit=nameplate6 guid="<secret>" name="<secret>" level=46 class="elite"
+    unit=nameplate1 guid="<secret>" name="<secret>" level=44 class="elite"
+    unit=nameplate2 guid="<secret>" name="<secret>" level=45 class="elite"
+spellcast: 8 sample(s)
+    t=820450.597 args=["Cast-3-24623-209-2135107-20421-5C2D367F2E", 20421, nil] mana="<secret>"
+    t=820452.303 args=["Cast-3-7059-209-12316487-20271-4BEEDC9312", 20271, nil] mana="<secret>"
+    t=820453.078 args=["Cast-3-2522-209-5042965-5569-3372B06BA3", 5569, nil] mana="<secret>"
+    t=820454.578 args=["Cast-3-65429-209-292537-20922-8A51BCE532", 20922, nil] mana="<secret>"
+    t=820456.081 args=["Cast-3-63551-209-12995705-20421-36EE2CB51B", 20421, nil] mana="<secret>"
+    t=820462.541 args=["Cast-3-24851-209-1389064-20271-E9F8DE64A4", 20271, nil] mana="<secret>"
+    t=820463.074 args=["Cast-3-42192-209-14564496-5569-1988251BAD", 5569, nil] mana="<secret>"
+    t=820464.574 args=["Cast-3-19145-209-15303030-20922-8C36E0B736", 20922, nil] mana="<secret>"
+power: 8 sample(s)
+    t=820443.684 UNIT_POWER_FREQUENT args=["MANA"] mana="<secret>"
+    t=820443.684 UNIT_POWER_UPDATE args=["MANA"] mana="<secret>"
+    t=820443.684 UNIT_POWER_FREQUENT args=["MANA"] mana="<secret>"
+    t=820443.684 UNIT_POWER_FREQUENT args=["MANA"] mana="<secret>"
+    t=820443.684 UNIT_POWER_UPDATE args=["MANA"] mana="<secret>"
+    t=820443.684 UNIT_POWER_FREQUENT args=["MANA"] mana="<secret>"
+    t=820443.684 UNIT_POWER_FREQUENT args=["MANA"] mana="<secret>"
+    t=820443.684 UNIT_POWER_UPDATE args=["MANA"] mana="<secret>"
+threat: 1 sample(s)
+    2 s into a pull: {"restricted":{"active":"<error: bad argument #1 to '?' (Usage: local active = C_RestrictedActions.IsAddOnRestrictionActive(type))>","state":"<error: bad argument #1 to '?' (Usage: local state = C_RestrictedActions.GetAddOnRestrictionState(type))>"},"secrets":{"aura":"n/a","health":true,"power":true,"threat":false},"threat":[false,3,196.1538544,255,0]}

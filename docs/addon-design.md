@@ -1,4 +1,4 @@
-# ForeverProtLogger 0.2.0: design (Phases 1 and 3, plus auto-logging)
+# ForeverProtLogger 0.2.1: design (Phases 1 and 3, plus auto-logging)
 
 This is the spec the addon is written to and the test harness is written against.
 The README's SavedVariables section is generated from it once the addon is built.
@@ -150,8 +150,19 @@ lines, first seen), so pulls store IDs only.
 
 Diagnostics stored per pull (`diag`): at 2 s into the pull, whether `UnitHealth`,
 `UnitPower`, an aura's `spellId` and `UnitDetailedThreatSituation` are secret, plus the
-sanitized threat return values and `C_RestrictedActions` state. These decide whether
-in-combat sampling (threat, mana) is possible in a later version.
+sanitized threat return values. These decide whether in-combat sampling (threat, mana) is
+possible in a later version. The aura read says what happened when there is no record to
+test: `"nil"` (nothing came back), `"secret record"`, or `"error: <message>"`. Threat says
+`"no values"` when the call returns nothing. `C_RestrictedActions.IsAddOnRestrictionActive`
+and `GetAddOnRestrictionState` need a type (Forever raises without one), so they are called
+once per value of the one `Enum` table whose name contains `Restrict`; with none, or more
+than one, `restricted` is left out (the probe lists the candidates). `logging` holds
+`LoggingCombat()`'s answer at the start and at 2 s, cleaned (`true`, `false`, `"nil"`,
+`"<secret>"`, `"<error: …>"`).
+
+On Forever (2026-12-09, 18 pulls in Zul'Farrak) health and mana were hidden, the aura read
+gave no record or an error (0.2.0 didn't say which), and threat came back plain: e.g.
+`true, 3, 100, 255, 1099`, the threat value ranging from 0 to 2601 two seconds in.
 
 The last `settings.keep_pulls` (default 300) pulls are kept.
 
@@ -159,9 +170,16 @@ The last `settings.keep_pulls` (default 300) pulls are kept.
 
 On `PLAYER_ENTERING_WORLD` and `ZONE_CHANGED_NEW_AREA` (after 2 s), and on `/fpl autolog`:
 - want = `settings.autolog` and `IsInInstance()` returns true with type `"party"` or `"raid"`.
-- want, not logging: call `LoggingCombat(true)`, read it back. If it is now on, set
-  `DB.autolog_owned = true` and print one line. If not, print one line saying it failed,
-  and make no further attempts this session.
+- logging = `LoggingCombat()`, used only when it is a clean on or off (`true`/`1` or
+  `false`/`0`). Any other answer (nil, a hidden value, an error) is never acted on: look
+  again in 5 s, at most 3 times in a row. On Forever, right after a reload, the read didn't
+  answer "on" at the first pull although the log file was being written (2026-12-09), and
+  two other logging addons on this client treat such an answer as unknown.
+- want, not logging: look again 3 s later; only if it is still a clean off, call
+  `LoggingCombat(true)` and read it back. Other logging addons (three are installed on the
+  user's client) get to go first. Read back on: set `DB.autolog_owned = true` and print one
+  line. Read back off: print one line saying it failed, and make no further attempts this
+  session. Read back unusable: neither claim the log nor give up.
 - not want, `DB.autolog_owned`, logging: call `LoggingCombat(false)`, read back, clear
   `autolog_owned`. Logging that something else switched on is never switched off.
 - In combat: wait for `PLAYER_REGEN_ENABLED` (checked first, before anything is read).
@@ -176,7 +194,7 @@ On `PLAYER_ENTERING_WORLD` and `ZONE_CHANGED_NEW_AREA` (after 2 s), and on `/fpl
 
 ```
 schema_version   2
-addon_version    "0.2.0"
+addon_version    "0.2.1"
 migrated_from    schema the file was upgraded from (1), absent if it started at 2
 debug            boolean
 settings         { autolog = true, keep_pulls = 300, keep_full_snapshots = 20,
@@ -316,14 +334,16 @@ clock_err       anchored only: the anchor's error bound, seconds (frame / 2, at 
 date            local time of the start
 zone, subzone, in_instance, instance = { name, type, difficulty_id, difficulty_name, map_id }
 level
-logging         LoggingCombat() at the start
+logging         LoggingCombat() at the start; absent when it gave no clean on or off
 advanced        logging only: the advancedCombatLogging CVar ("1" = on)
 buffs           array of spell IDs of helpful auras on me at the start
 buffs_mine      the ones of those with sourceUnit == "player"
 buffs_source    "live" | "cache"
-target          { name, level } at the start, or nil
+target          { name, level } at the start, or nil (inside Forever's instances the name is
+                usually hidden in combat: "<secret>")
 died            boolean (PLAYER_DEAD during the pull)
-diag            { secrets = { health, power, aura, threat }, threat, restricted }
+diag            { secrets = { health, power, aura, threat }, threat, restricted,
+                  logging = { start, at_2s } }
 ```
 
 ## API inventory and provenance

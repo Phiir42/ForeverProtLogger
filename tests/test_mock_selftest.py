@@ -119,9 +119,8 @@ class SecretTest(LuaMixin, unittest.TestCase):
         self.assertIsNone(self.run_lua("return UnitThreatSituation('player', 'target')"))
         self.g.enter_combat()
         self.assertTrue(self.run_lua("return issecretvalue(UnitHealth('player'))"))
-        self.assertEqual(self.run_lua("return select('#', UnitDetailedThreatSituation('player', 'target'))"), 5)
-        self.assertTrue(self.run_lua("local a, b, c, d, e = UnitDetailedThreatSituation('player', 'target') "
-                                     "return issecretvalue(a) and issecretvalue(e)"))
+        self.assertEqual(self.run_lua("return UnitDetailedThreatSituation('player', 'target')"),
+                         (True, 3, 100, 255, 1099), "plain in combat (Forever 2026-12-09, 18 pulls)")
         self.assertTrue(self.run_lua("return issecretvalue(UnitHealth('target'))"), "health is secret for every unit")
         self.assertTrue(self.run_lua("return issecretvalue(UnitThreatSituation('player', 'target'))"))
         plain = to_py(self.run_lua("""
@@ -140,6 +139,21 @@ class SecretTest(LuaMixin, unittest.TestCase):
         self.assertEqual(self.run_lua("return UnitHealth('player')"), 3956)
         self.assertEqual(self.run_lua("return IsInInstance()"), (False, "none"))
         self.assertEqual(self.run_lua("return C_UnitAuras.GetAuraDataByIndex('player', 1).icon"), 136025)
+
+
+    def test_player_health_is_secret_in_an_instance_out_of_combat(self):
+        # probe 0.2.0 in Zul'Farrak, out of combat: UnitHealth(player): <secret>
+        self.g.setInstance({"name": "Zul'Farrak"})
+        self.assertTrue(self.run_lua("return issecretvalue(UnitHealth('player'))"))
+        self.g.leaveInstance()
+        self.assertEqual(self.run_lua("return UnitHealth('player')"), 3956)
+
+    def test_restriction_calls_need_a_type(self):
+        # probe 0.2.0: called bare, both raise with the usage text (no position)
+        for fn, var in (("IsAddOnRestrictionActive", "active"), ("GetAddOnRestrictionState", "state")):
+            msg = self.run_lua("local ok, e = pcall(C_RestrictedActions.%s) return e" % fn)
+            self.assertEqual(msg, "bad argument #1 to '?' (Usage: local %s = C_RestrictedActions.%s(type))" % (var, fn))
+        self.assertIs(self.run_lua("return C_RestrictedActions.IsAddOnRestrictionActive(0)"), False)
 
 
 class FramesEventsTimersTest(LuaMixin, unittest.TestCase):
@@ -791,6 +805,25 @@ class ScenarioControlsTest(LuaMixin, unittest.TestCase):
     def tip(self, code):
         return to_py(self.run_lua("local d = " + code + " local t = {} "
                                   "for i, l in ipairs(d.lines) do t[i] = l.leftText or '' end return t"))
+
+    def test_plural_codes_raw_in_tooltip_data_drawn_by_gametooltip(self):
+        # probe 0.2.0: C_TooltipInfo.GetBagItem(0,1) ends "(1 |4Hr:Hr; Cooldown)",
+        # GameTooltip:SetBagItem(0,1) shows "(1 Hr Cooldown)"
+        self.assertTrue(self.tip("C_TooltipInfo.GetBagItem(0, 1)")[-1].endswith("(1 |4Hr:Hr; Cooldown)"))
+        drawn = to_py(self.run_lua(
+            "local tip = CreateFrame('GameTooltip', 'HsTip', nil, 'GameTooltipTemplate') "
+            "tip:SetOwner(WorldFrame, 'ANCHOR_NONE') tip:SetBagItem(0, 1) local t = {} "
+            "for i = 1, tip:NumLines() do t[i] = _G['HsTipTextLeft' .. i]:GetText() or '' end return t"))
+        self.assertTrue(any(l.endswith("(1 Hr Cooldown)") for l in drawn), drawn)
+        self.assertFalse(any("|4" in l for l in drawn), drawn)
+        # aura time left (saved by 0.2.0): "56 |4minute:minutes; remaining", "25 |4second:seconds; remaining"
+        inst = self.run_lua("local id = Mock.addAura({ spellId = 2791, name = 'Power Word: Fortitude', duration = 3600, "
+                            "desc = 'Increases Stamina by 42.' }) return id")
+        self.assertEqual(self.tip("C_TooltipInfo.GetUnitBuffByAuraInstanceID('player', %d)" % inst)[-1],
+                         "60 |4minute:minutes; remaining")
+        self.g.advance(3570)
+        self.assertEqual(self.tip("C_TooltipInfo.GetUnitBuffByAuraInstanceID('player', %d)" % inst)[-1],
+                         "30 |4second:seconds; remaining")
 
     def test_durability(self):
         self.g.setDurability(16, 45, 90)
