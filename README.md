@@ -310,7 +310,7 @@ The client presents as Classic (`WOW_PROJECT_ID` 18, expansion level 0) but runs
 - `UnitDefense`, the legacy talent API (`GetNumTalentTabs`, `GetTalentInfo`) and the `LEARNED_SPELL_IN_TAB` event are missing.
 - Item links use a new colour code, `|cnIQ3:`, which the addon removes.
 
-**The native combat log is complete:** `WoWCombatLog-*.txt` is written with `ADVANCED_LOG_ENABLED`. Damage, heal, energize and cast lines carry an advanced block for one unit: current and max health and mana, attack power, spell power, armor, the mana cost of a cast, and a last field that is the level for NPCs. For you that last field reads 39 at level 46, so it isn't your level (perhaps item level). Which unit the block describes depends on the event; see `scripts/constants.yaml`.
+**The native combat log is complete:** `WoWCombatLog-*.txt` is written with `ADVANCED_LOG_ENABLED`. Damage, heal, energize and cast lines carry an advanced block for one unit: current and max health and mana, attack power, spell power, armor, the mana cost of a cast, and a last field that is the level for NPCs. For you that last field is your average equipped item level, rounded down, not your level: it equals the `COMBATANT_INFO` item levels averaged over 16 slots at all 165 boss encounters logged (`docs/parser-validation.md`). Which unit the block describes depends on the event; see `scripts/constants.yaml`.
 
 ## Combat log parser
 
@@ -336,6 +336,7 @@ Run:
 | `--gap` | Seconds without a hostile exchange that end a pull (default 5, in `constants.yaml`) |
 | `--gap-sensitivity` | Pull counts and lengths for several gaps |
 | `--summary` | Print the model's LOG inputs over the selected pulls |
+| `--combatant` | Print your stats, armor and talent points at each boss encounter, and what changed in talents and gear since the previous one; also write the boss encounter records (below). Off by default: without it, output is as before |
 | `--out`, `--no-write` | Where to write the pull records (default `inputs/pulls_<log>.json`) |
 
 ### Pull record (schema 1)
@@ -364,12 +365,59 @@ One JSON object per pull, in `inputs/pulls_<log>.json` under `pulls`:
 | `regen` | Seconds and mana gained inside and outside the five-second rule, from intervals with no cast or energize |
 | `out5_s`, `spends` | Seconds outside the five-second rule; times of your mana spends |
 | `before` | Gap since the previous pull, seconds of drinking or Cannibalize in it, mana at the previous end and at this start |
+| `combatant` | Only with `--combatant`, and only on pulls overlapping a boss encounter: your `COMBATANT_INFO` record from that encounter (below) |
 
-**What the log can't supply:** threat, auras applied before the file starts, your level, tooltips, talents and gear. Those come from the addon.
+**What the log can't supply:** threat, auras applied before the file starts, your level, tooltips, and talents and gear outside boss encounters. Those come from the addon.
+
+### Boss encounter record (`--combatant`)
+
+At each boss encounter the game writes a `COMBATANT_INFO` line for every group member, right after `ENCOUNTER_START`. Ordinary pulls get none. The parser reads yours (the GUID in `constants.yaml`): stats, ratings, armor, spec, talents and gear as the game had them at the pull.
+
+With `--combatant`, the JSON file also gets `encounters`: one record per boss encounter that starts inside `--since`, `--until` and `--zone` (`--min-mobs` doesn't apply). Every pull overlapping an encounter gets that encounter's `combatant`. A line without the layout below is ignored and named on stderr (`WARNING COMBATANT_INFO`), so a changed client can't shift fields silently.
+
+| Field | Meaning |
+|---|---|
+| `index`, `log` | Order in its log; the log's file name |
+| `encounter_id`, `name`, `difficulty_id`, `group_size`, `instance_id` | From `ENCOUNTER_START` |
+| `zone` | From `ZONE_CHANGE` |
+| `start`, `t_start`, `end`, `t_end` | Local time and seconds from the start of the log, at `ENCOUNTER_START` and `ENCOUNTER_END` (empty if the log has no end) |
+| `kill`, `fight_time_ms` | From `ENCOUNTER_END`: true for a kill, false for a wipe; the fight's length in ms |
+| `pulls` | Indexes of the pulls in the same log that overlap the encounter. A boss pull usually opens a moment before `ENCOUNTER_START`, so the pull's own `encounter` is often empty |
+| `me_at_start`, `me_at_start_age_s` | Your last advanced block before `ENCOUNTER_START`, as on pulls, and its age in seconds |
+| `combatant` | Your `COMBATANT_INFO` (below) with its `time`, `encounter_id` and `encounter`; empty if the encounter has no line for you |
+
+`COMBATANT_INFO` splits into 34 fields at the commas outside brackets; positions count the event name as 0. "Verified" means checked against a value known from elsewhere; the evidence is in `docs/parser-validation.md`.
+
+| Pos | Field | Unit | Status |
+|---|---|---|---|
+| 1 | `guid` | GUID | Verified: yours, as in `constants.yaml` |
+| 2 | `faction` | 0 or 1 | Unknown: 0 on every line seen. Retail writes 0 for Horde, and you are Horde |
+| 3, 4 | `stats.strength`, `stats.agility` | points, buffs included | Match the 7 Dec character sheet (179, 73); no second check |
+| 5 | `stats.stamina` | points, buffs included | Verified: max HP is a per-level base + 15 × Stamina (levels 41–47) |
+| 6 | `stats.intellect` | points, buffs included | Verified: max mana is a per-level base + 15 × Intellect |
+| 7 | `stats.spirit` | points, buffs included | Matches the sheet (126); no second check |
+| 8–23 | `ratings`: `dodge`, `parry`, `block`, `crit_melee`, `crit_ranged`, `crit_spell`, `speed`, `leech`, `haste_melee`, `haste_ranged`, `haste_spell`, `avoidance`, `mastery`, `versatility_damage_done`, `versatility_healing_done`, `versatility_damage_taken` | rating points, not % | `parry` (9) verified: 15, the probe's `GetCombatRating(CR_PARRY)`. The other names follow retail's order and are unverified. `block` (10) and the three crits (11–13, always equal) are above 0 on some lines; `dodge` (8) and 14–23 are 0 on every line |
+| 24 | `armor` | armor | Verified: equals the advanced block's armor (164 of 165 encounters) |
+| 25 | `spec_id` | Forever's spec ID | Verified: 1486, the spec ID in your item links (probe). Group members show 1484–1491 |
+| 26 | `talents` | `node_id`, `entry_id`, `rank` for each ranked node | Verified: 14 nodes, 37 points and their ranks, as in the probe; Reckoning (node 105627) gains a rank at each level from 45 to 47. The IDs are `C_Traits` IDs, so the addon snapshot's `talents.nodes` gives their names. `talent_points` is the sum of the ranks |
+| 27 | `pvp_talents` | four IDs | Unknown: always 0 |
+| 28 | `items` | `slot`, `item_id`, `item_level`, `enchants`, `bonus_ids`, `gem_ids`. 19 slots in inventory order (1 head … 16 main hand, 17 off hand, 18 ranged, 19 tabard); empty slots are left out | Verified: item IDs and levels in slots 16 and 17 (probe item links); every item level (their average is the advanced block's last field). `enchants`: the permanent enchant first (verified), the temporary one (oil, stone) second (verified), the third always 0 (unknown). `bonus_ids` unknown (29 IDs from 12718 to 12917); no gems seen |
+| 29 | `auras` | `source_guid`, `spell_id`, `value` | Only some auras: at Overseer Mugg three of your own, with IDs the log never names, while the pull's `buffs_at_start` had eleven. Spells and casters read right (Warchief's Blessing 16609; Blessing of Blackfathom 8733 from the null GUID); `value` unknown, always 1 |
+| 30–33 | `pvp_honor_level`, `pvp_season`, `pvp_rating`, `pvp_tier` | – | Unknown: always 1, 0, 0, 0 |
+
+`--combatant` prints one line per encounter: Str to Spi, armor, spec, talent points and the ratings above 0 from `COMBATANT_INFO`, and max HP, spell power, attack power and max mana from `me_at_start`. Under it, what changed since the previous encounter:
+
+```
+start                boss                       result pulls    Str  Agi  Sta  Int  Spi  armor  spec talents     HP   SP    AP  mana  ratings
+WoWCombatLog-120626_202402.txt:
+2026-12-06 23:40:15  Twilight Commander Zarmok  kill   76       172   81  286   92  115   3148  1486      37   4826   95   854  2264  -
+2026-12-06 23:56:36  Nar'gurk                   kill   91       173   73  322   92  115   4444  1486      37   5366   89   844  2264  parry 15
+    changed: slot 3 item 7718 -> 287014; slot 10 item 14949 -> 287012; slot 12 item 9588 -> 275000; slot 16 enchants [853, 25, 0] -> [853, 0, 0]
+```
 
 ## Tests
 
-`tests/` holds a Lua 5.1 mock of the Forever client, built from the probe output, and tests that run the addon in it (load, schema upgrade, snapshots and dedupe, combat queueing, retries, export, secret values, autolog, pulls, reset, the probe). Run them from the repo root:
+`tests/` holds a Lua 5.1 mock of the Forever client, built from the probe output, and tests that run the addon in it (load, schema upgrade, snapshots and dedupe, combat queueing, retries, export, secret values, autolog, pulls, reset, the probe). `test_parse_combatlog.py` tests the combat log parser's `COMBATANT_INFO` reading and boss encounter records on real log lines. Run them from the repo root:
 
 ```powershell
 .venv\Scripts\python -m pip install -r tests\requirements-test.txt

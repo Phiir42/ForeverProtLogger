@@ -15,6 +15,7 @@ expects.
 | `test_mock_selftest.py` | Tests of the mock and the harness alone (no addon loaded). |
 | `test_mock_addon_checks.py` | Checks `test_addon.py` without running it: names, call signatures, harness and Mock attributes, regular expressions, and the controls its scenarios drive. |
 | `test_review_fixes.py` | Tests for the 0.2.0 review fixes: a newer SavedVariables file left untouched, a retry queued by combat, cosmetic tooltip lines, the text archive and size caps, pull fields, buff descriptions, staged talents, `/fpl pulls`, and the hidden-value guards (a hidden aura record in combat, an unreadable spellbook slot, hidden event arguments, no snapshot during a pull). |
+| `test_parse_combatlog.py` | Tests of `scripts/parse_combatlog.py` (no Lua): `COMBATANT_INFO` decoding, boss encounter records and `--combatant`, on real lines from Phiir's logs of 13 and 18 Nov and 6 and 8 Dec (a group member's GUID replaced). It reads no log files. |
 | `fixtures/sv_v1_real.lua` | A real schema-1 SavedVariables file written by the client. |
 | `fixtures/ForeverProtLogger-0.1.3.lua` | The release that produced `probe-0.1.3.txt` (used only by the fidelity test). |
 

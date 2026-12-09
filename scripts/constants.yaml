@@ -29,7 +29,11 @@ combat_log:
   # - SPELL_CAST_SUCCESS carries the caster's mana BEFORE the cost; energize lines carry it AFTER the gain.
   # - The advanced block describes the unit named by its first GUID: the attacker on SWING_DAMAGE,
   #   the target on SWING_DAMAGE_LANDED, SPELL_DAMAGE, DAMAGE_SHIELD and periodic damage.
-  # - The last advanced field is the level for NPCs, but 39 for Phiir at level 45-46 (item level?).
+  # - The last advanced field is the level for NPCs. For Phiir it is the average equipped item level, rounded
+  #   down: COMBATANT_INFO's item levels over 16 slots (not shirt, ranged, tabard) at all 165 boss encounters.
+  # COMBATANT_INFO (your line at each ENCOUNTER_START; parse_combatlog.py --combatant): with the advanced block,
+  #   max HP = base + 15 x Stamina from level 41 (10 x at 38-39), max mana = base + 15 x Intellect;
+  #   bases at levels 44/45/46/47: HP 467/506/536/577, mana 830/857/884/896. See docs/parser-validation.md.
 
 pulls:
   gap_s: 5.0                # a pull ends after this many seconds without a hostile exchange involving you
