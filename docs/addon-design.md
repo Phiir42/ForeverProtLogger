@@ -78,7 +78,9 @@ recorded there and how many since login are not yet on disk.
 All automatic triggers share one debounce timer; reasons that arrive before it fires
 are joined with `+` (e.g. `level+talents`).
 
-In combat (`InCombatLockdown()` or `UnitAffectingCombat("player")`) nothing is captured;
+In combat (`InCombatLockdown()` or `UnitAffectingCombat("player")`, or a pull under way, so
+from `PLAYER_REGEN_DISABLED` to `PLAYER_REGEN_ENABLED` whatever the two calls say; a secret
+answer counts as in combat) nothing is captured;
 the reasons are queued and the snapshot runs 2 s after `PLAYER_REGEN_ENABLED`. A retry
 that falls in combat keeps its state (`attempt`, `replace`), so it still replaces the
 incomplete snapshot it belongs to.
@@ -136,8 +138,9 @@ frame of 50 ms or less is used at once; otherwise the best tick of the next 10 s
 if its frame was 250 ms or less, and if not, watching goes on. At most 250 ms of any
 frame counts toward the 10 s, so one long stall can't end the wait.
 
-Buffs at the start: read live; if any value is secret, use the lists from the last
-out-of-combat read of the player's auras (kept current on `UNIT_AURA` out of combat).
+Buffs at the start: read live; if any value is secret, or an aura record can't be read (a
+secret record), use the lists from the last out-of-combat read of the player's auras (kept
+current on `UNIT_AURA` out of combat).
 `buffs_mine` are the ones with `sourceUnit == "player"`. The out-of-combat read also
 fills `DB.buff_info` for every spell ID not seen before (name, rank, description, tooltip
 lines, first seen), so pulls store IDs only.
