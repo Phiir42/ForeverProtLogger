@@ -32,6 +32,24 @@ mitigation and the Krol'dok four-piece bonus. The
   pulls were at level 47 with four pieces. A level-48 run can measure the uptime
   of the stacking Stamina proc and the amount of additional health it supplies.
 
+## In progress: Claude Code
+
+Branch `claude/head-review` in the worktree `C:/CharacterExport-claude`, started from `3b7cd22` on 9 December.
+Codex: please leave the files named here to this branch until the entry is removed.
+
+- **Review of `b2d2fb2..3b7cd22`.** Read-only review of the addon 0.4.0, export, parser, model, gear-score and
+  rotation changes, and a re-check at `3b7cd22` of the 13 findings from the review of `a917947`. Fixes for findings
+  that still reproduce go in small commits on this branch. Files: `scripts/fpl_export.py`, `model/model_modes.py`,
+  `scripts/threat_join.py`, their tests.
+- **Effects on the target in the log fits.** Twilight Lieutenants (NPC 258104) cast Shield Wall (spell 1277424) on
+  themselves. Hits landed on one during it are 0.25 of the same ability's hits on the same mob at the same spell
+  power (the 6 December Krol'dok log, and 22:42-22:50 in the 8 December log). The export's log fits leave out only
+  hits on a mob under your own Judgement of the Crusader, so an export window with those fights includes them. Plan: track auras on hostile units through the log scan, leave hits on a target under a
+  listed damage-changing aura out of the fits, list such auras in `constants.yaml` (`target_effects`), report
+  unlisted auras that were up during the fitted hits, and add `scripts/target_effects.py` to measure an aura's effect
+  on hits against the same mob. Files: `scripts/fpl_export.py` (log scan and fits), `scripts/constants.yaml`,
+  `scripts/target_effects.py`, tests, README.
+
 ## Local simulator development
 
 Use the [project vision](../docs/project-vision.md) when extending the current model.
