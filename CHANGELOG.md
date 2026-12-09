@@ -10,7 +10,7 @@
 - **Commands:** status, `snapshot [force]`, `pulls [n]`, `keep <n>`, `export [brief|pulls]` (JSON with no `|` characters), `reset [snapshots|pulls|all]` with a Yes/No dialog, `autolog`, `debug`.
 - **Debug only now:** `/fpl probe` and `/fpl probe cleu` need `/fpl debug on` first, like the new `/fpl errors`. The probe now also tries the APIs that 0.2.0 assumes, prints every rank field of one talent node, and reports the recorder's state. A refused `/fpl probe cleu` is saved like a capture, so `/fpl probe cleu stop` shows the refusal.
 - **SavedVariables schema 2.** A schema-1 file is upgraded on login; debug mode and the last probe output are kept. A file from a newer version is never changed: that session records in memory only and says so.
-- Errors in any part are logged (last 30) and reported once in chat, and never stop the other parts. No value the game hides is ever compared, stored or used as a key.
+- Errors in any part are logged (last 30) and reported once in chat, and never stop the other parts. No value the game hides is ever compared, stored or used as a key. Every code path that can run in combat was reviewed for this: a buff record the game hides makes the pull use the buffs seen before it, an unreadable spellbook line or slot marks the snapshot incomplete instead of silently shortening it, hidden event arguments are never compared or formatted, and no snapshot is taken while a pull is under way.
 - Docs: the `UnitStat` and `UnitArmor` positions are labelled as the 12.x engine returns them (the "positive" value includes gear).
 - Adds `tests/`: a Lua 5.1 mock of the Forever client, built from the probe output, and tests for the addon.
 

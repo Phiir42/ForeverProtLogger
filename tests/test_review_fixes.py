@@ -6,6 +6,7 @@ Run from the repository root:
 """
 
 import os
+import re
 import sys
 import unittest
 
@@ -16,6 +17,16 @@ if _HERE not in sys.path:
     sys.path.insert(0, _HERE)
 
 from harness import Game  # noqa: E402
+
+# FPL_ADDON_FILE=<path> runs these tests against another copy of the addon (one .lua file),
+# for example the previous release, to check that a test catches what it was written for.
+ADDON_FILE = os.environ.get("FPL_ADDON_FILE")
+
+
+def game(**kw):
+    if ADDON_FILE:
+        kw.setdefault("addon_files", [ADDON_FILE])
+    return Game(**kw)
 
 SHIELD = 275051   # slot 17, Twilight Barrier (its tooltip has the transmog lines)
 SWORD = 279886    # slot 16, Sacrificial Sword (its tooltip has "Equipment Sets:")
@@ -37,7 +48,7 @@ class NewerSavedVariables(unittest.TestCase):
           '["settings"] = { ["autolog"] = false, ["keep_pulls"] = 50 } }\n')
 
     def test_file_is_left_exactly_as_it_was(self):
-        g = Game(sv_text=self.SV).login(advance=12)
+        g = game(sv_text=self.SV).login(advance=12)
         before = {"future": [1, 2], "schema_version": 9, "settings": {"keep_pulls": 50, "autolog": False}}
         self.assertEqual(g.db(), before)
         g.slash("/fpl snapshot force")
@@ -47,7 +58,7 @@ class NewerSavedVariables(unittest.TestCase):
         self.assertEqual(reloaded.db(), before)
 
     def test_session_still_records_and_says_it_is_not_saving(self):
-        g = Game(sv_text=self.SV).login(advance=12)
+        g = game(sv_text=self.SV).login(advance=12)
         chat = "\n".join(g.chat)
         self.assertIn("newer version (schema 9)", chat)
         self.assertIn("Not saved", chat)
@@ -64,7 +75,7 @@ class NewerSavedVariables(unittest.TestCase):
 
 class RetryQueuedByCombat(unittest.TestCase):
     def test_retry_in_combat_replaces_its_incomplete_snapshot(self):
-        g = Game()
+        g = game()
         g.setUncached(SHIELD)
         g.login(advance=0)
         g.advance(8.5)                           # login snapshot at 8 s: shield info not cached yet
@@ -87,7 +98,7 @@ class RetryQueuedByCombat(unittest.TestCase):
 
 class CosmeticTooltipLines(unittest.TestCase):
     def test_lines_are_marked(self):
-        g = Game().login(advance=12)
+        g = game().login(advance=12)
         s = snapshots(g)[-1]
         shield = {ln["l"]: ln for ln in item_tooltip(s, 17)}
         self.assertTrue(shield["Transmogrified to:"].get("v"))
@@ -98,7 +109,7 @@ class CosmeticTooltipLines(unittest.TestCase):
         self.assertTrue(sword[0].get("v"))
 
     def test_transmog_and_enchant_time_left_do_not_change_the_hash(self):
-        g = Game().login(advance=12)
+        g = game().login(advance=12)
         g.setTransmog(17, "Knight's Shield")                      # another appearance
         out = "\n".join(g.slash("/fpl snapshot"))
         self.assertIn("no change", out)
@@ -118,7 +129,7 @@ class CosmeticTooltipLines(unittest.TestCase):
 
 class TextArchive(unittest.TestCase):
     def test_archive_keeps_texts_after_slimming_and_caps_snapshots(self):
-        g = Game().login(advance=12)
+        g = game().login(advance=12)
         settings = g.db_lua().settings
         settings.keep_full_snapshots = 2
         settings.keep_snapshots = 3
@@ -144,7 +155,7 @@ class TextArchive(unittest.TestCase):
         self.assertTrue(texts["talent"] and texts["aura"])
 
     def test_reset_snapshots_clears_the_archive(self):
-        g = Game().login(advance=12)
+        g = game().login(advance=12)
         g.slash("/fpl reset snapshots")
         g.accept_popup()
         db = g.db()
@@ -155,7 +166,7 @@ class TextArchive(unittest.TestCase):
 
 class PullFields(unittest.TestCase):
     def test_pull_has_buff_sources_clock_error_and_buff_info(self):
-        g = Game().login(advance=12)
+        g = game().login(advance=12)
         g.addAura({"spellId": 25780, "name": "Righteous Fury"})         # cast by the player
         g.addAura({"spellId": 99001, "name": "Campfire Warmth", "src": False, "desc": "Warm."})
         g.advance(1)                                                    # buff cache, 0.5 s debounce
@@ -176,7 +187,7 @@ class PullFields(unittest.TestCase):
         self.assertEqual(g.errors, [])
 
     def test_advanced_cvar_recorded_while_logging(self):
-        g = Game().login(advance=12)
+        g = game().login(advance=12)
         g.setLogging(True)
         g.enter_combat(); g.advance(1); g.leave_combat(); g.advance(1)
         p = g.db()["pulls"][-1]
@@ -184,9 +195,87 @@ class PullFields(unittest.TestCase):
         self.assertEqual(p["advanced"], "1")
 
 
+# Hidden ("secret") values. The mock's secrets raise on arithmetic, concatenation, #,
+# indexing and string.format, but Lua 5.1 cannot make `secret == "player"` raise, so the
+# comparison guards are reviewed, not tested; these cover what the mock can show.
+SECRET_AURA_IN_COMBAT = """
+local real = C_UnitAuras.GetAuraDataByIndex
+C_UnitAuras.GetAuraDataByIndex = function(unit, i, filter)
+  if Mock.combat then return Mock.secret("table", "aura record") end
+  return real(unit, i, filter)
+end
+"""
+
+UNREADABLE_SPELLBOOK_SLOT = """
+local real = C_SpellBook.GetSpellBookItemName
+C_SpellBook.GetSpellBookItemName = function(slot, bank)
+  if slot == 50 then error("slot 50 is unreadable") end
+  return real(slot, bank)
+end
+"""
+
+COMBAT_STATE_UNREADABLE = """
+InCombatLockdown = function() return false end
+UnitAffectingCombat = function() return false end
+"""
+
+
+class HiddenValueGuards(unittest.TestCase):
+    def assertNoErrors(self, g):
+        self.assertEqual(g.errors, [])
+        self.assertFalse(g.db().get("errors"), g.db().get("errors"))
+        self.assertIsNone(g.secret_path())
+
+    def test_a_secret_aura_record_in_combat_uses_the_cached_buffs(self):
+        g = game(prelude=SECRET_AURA_IN_COMBAT).login(advance=12)
+        helpful = sorted(a["spell_id"] for a in snapshots(g)[-1]["auras"] if a["filter"] == "HELPFUL")
+        self.assertTrue(helpful)
+        g.enter_combat(); g.advance(3); g.leave_combat(); g.advance(1)
+        p = g.db()["pulls"][-1]
+        self.assertEqual(p["buffs_source"], "cache")
+        self.assertEqual(p["buffs"], helpful)
+        self.assertNoErrors(g)
+
+    def test_an_unreadable_spellbook_slot_marks_the_snapshot_incomplete(self):
+        g = game(prelude=UNREADABLE_SPELLBOOK_SLOT).login(advance=20)
+        snaps = snapshots(g)
+        self.assertEqual(len(snaps), 1, [x["reason"] for x in snaps])
+        s = snaps[0]
+        self.assertFalse(s["complete"])
+        self.assertTrue(any(re.match(r"^spellbook line \d+: 1 slot\(s\) unreadable$", m) for m in s["missing"]),
+                        s["missing"])
+        self.assertNoErrors(g)
+
+    def test_event_arguments_that_are_secret_raise_nothing(self):
+        g = game().login(advance=12)
+        g.slash("/fpl debug on")
+        unit = g.mock.secret("string", "unit token")
+        for event in ("UNIT_AURA", "UNIT_POWER_UPDATE", "UNIT_POWER_FREQUENT", "UNIT_SPELLCAST_SUCCEEDED",
+                      "NAME_PLATE_UNIT_ADDED"):
+            g.fire(event, unit)
+        g.fire("ADDON_ACTION_FORBIDDEN", unit, "Something()")
+        g.fire("ADDON_ACTION_FORBIDDEN", "ForeverProtLogger", g.mock.secret("string", "function name"))
+        g.advance(1)
+        self.assertNoErrors(g)
+        out = "\n".join(g.slash("/fpl probe"))
+        self.assertNotIn("CRASHED", out)
+        self.assertNoErrors(g)
+
+    def test_no_snapshot_during_a_pull_even_if_the_game_says_not_in_combat(self):
+        g = game(prelude=COMBAT_STATE_UNREADABLE).login(advance=12)
+        n = len(snapshots(g))
+        g.enter_combat(); g.advance(1)
+        out = "\n".join(g.slash("/fpl snapshot force"))
+        self.assertIn("in combat", out)
+        self.assertEqual(len(snapshots(g)), n, "nothing stored during the pull")
+        g.leave_combat(); g.advance(3)
+        self.assertEqual(len(snapshots(g)), n + 1, "taken when the pull ended")
+        self.assertNoErrors(g)
+
+
 class TalentDiagnostics(unittest.TestCase):
     def test_staged_changes_are_noted(self):
-        g = Game().login(advance=12)
+        g = game().login(advance=12)
         g.lua.execute("C_Traits.ConfigHasStagedChanges = function() return true end")
         g.slash("/fpl snapshot force")
         s = snapshots(g)[-1]
@@ -198,7 +287,7 @@ class TalentDiagnostics(unittest.TestCase):
 
 class Commands(unittest.TestCase):
     def test_force_reason_and_fractional_pull_count(self):
-        g = Game().login(advance=12)
+        g = game().login(advance=12)
         g.slash("/fpl snapshot force")
         self.assertEqual(snapshots(g)[-1]["reason"], "force")
         g.enter_combat(); g.advance(1); g.leave_combat(); g.advance(1)

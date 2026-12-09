@@ -14,7 +14,7 @@ expects.
 | `test_mock_fidelity.py` | Runs the 0.1.3 release in the mock and compares its `/fpl probe` output with the real client's, with and without the assumed APIs. |
 | `test_mock_selftest.py` | Tests of the mock and the harness alone (no addon loaded). |
 | `test_mock_addon_checks.py` | Checks `test_addon.py` without running it: names, call signatures, harness and Mock attributes, regular expressions, and the controls its scenarios drive. |
-| `test_review_fixes.py` | Tests for the 0.2.0 review fixes: a newer SavedVariables file left untouched, a retry queued by combat, cosmetic tooltip lines, the text archive and size caps, pull fields, buff descriptions, staged talents, `/fpl pulls`. |
+| `test_review_fixes.py` | Tests for the 0.2.0 review fixes: a newer SavedVariables file left untouched, a retry queued by combat, cosmetic tooltip lines, the text archive and size caps, pull fields, buff descriptions, staged talents, `/fpl pulls`, and the hidden-value guards (a hidden aura record in combat, an unreadable spellbook slot, hidden event arguments, no snapshot during a pull). |
 | `fixtures/sv_v1_real.lua` | A real schema-1 SavedVariables file written by the client. |
 | `fixtures/ForeverProtLogger-0.1.3.lua` | The release that produced `probe-0.1.3.txt` (used only by the fidelity test). |
 
@@ -36,6 +36,22 @@ That runs everything. To run only the mock's own tests, or only the addon's:
 
 `test_addon.py` and `test_review_fixes.py` test the addon in `ForeverProtLogger/` (files
 from its `.toc`). The `test_mock_*` files do not load it.
+
+To check that a `test_review_fixes.py` test catches the bug it was written for, run it
+against an older copy of the addon (a single `.lua` file), for example the last commit's:
+
+```powershell
+cmd /c "git show HEAD:ForeverProtLogger/ForeverProtLogger.lua > %TEMP%\fpl-old.lua"
+$env:FPL_ADDON_FILE = "$env:TEMP\fpl-old.lua"; .venv\Scripts\python -m unittest discover -s tests -p test_review_fixes.py
+Remove-Item Env:FPL_ADDON_FILE
+```
+
+(`cmd /c` keeps the file's bytes; PowerShell 5.1's own `>` would write UTF-16.)
+
+Hidden values: the mock's secrets raise on arithmetic, concatenation, `#`, indexing,
+calls and `string.format`, but Lua 5.1 compares a userdata with a string or `nil`
+without calling `__eq`, so `secret == "player"` is simply false here. Comparisons and
+truthiness tests on hidden values are therefore reviewed in the addon, not tested.
 
 ## Writing a test
 

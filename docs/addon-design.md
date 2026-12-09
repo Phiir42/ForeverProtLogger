@@ -107,7 +107,7 @@ removed instead. A later capture (not a retry) with the same hash as an incomple
 snapshot, and complete, replaces it in place too ("completed"). Also noted in `missing`,
 without a retry: talent picks staged but not applied (`C_Traits.ConfigHasStagedChanges`),
 ranked talent nodes without a name, and a spellbook that couldn't be read whole (a skill
-line's offset or size secret).
+line unreadable or its offset or size secret, or slots unreadable).
 
 **Size:** the latest `settings.keep_full_snapshots` (default 20, at least 1) snapshots are
 kept whole, and `settings.keep_snapshots` (default 200) in all; beyond that the oldest are

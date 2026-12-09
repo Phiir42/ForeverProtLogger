@@ -412,8 +412,8 @@ local function buildAPI()
             local sub = U.resolve("C_Spell.GetSpellSubtext") or U.resolve("GetSpellSubtext")
             return function(id)
                 local t = f(id)
-                if not t then return nil end
-                return { name = t.name, rank = sub and sub(id) or nil, icon = t.iconID,
+                if U.isSecret(t) or type(t) ~= "table" then return nil end
+                return { name = t.name, rank = sub and sub(id), icon = t.iconID,
                          castTime = t.castTime, spellID = t.spellID }
             end
         end },
@@ -421,8 +421,9 @@ local function buildAPI()
             local f = need("GetSpellInfo")
             return function(id)
                 local name, rank, icon, castTime, _, _, sid = f(id)
-                if not name then return nil end
-                return { name = name, rank = rank, icon = icon, castTime = castTime, spellID = sid or id }
+                if type(name) == "nil" then return nil end
+                if type(sid) == "nil" then sid = id end
+                return { name = name, rank = rank, icon = icon, castTime = castTime, spellID = sid }
             end
         end },
     })
@@ -439,7 +440,7 @@ local function buildAPI()
             local f = need("C_Spell.GetSpellCooldown")
             return function(id)
                 local t = f(id)
-                if not t then return nil end
+                if U.isSecret(t) or type(t) ~= "table" then return nil end
                 return { start = t.startTime, duration = t.duration, enabled = t.isEnabled }
             end
         end },
@@ -463,7 +464,7 @@ local function buildAPI()
             local f = need("GetSpellTabInfo")
             return function(i)
                 local name, _, offset, numSlots = f(i)
-                if not name then return nil end
+                if type(name) == "nil" then return nil end
                 return { name = name, offset = offset, numSlots = numSlots }
             end
         end },
@@ -471,7 +472,7 @@ local function buildAPI()
             local f = need("C_SpellBook.GetSpellBookSkillLineInfo")
             return function(i)
                 local t = f(i)
-                if not t then return nil end
+                if U.isSecret(t) or type(t) ~= "table" then return nil end
                 return { name = t.name, offset = t.itemIndexOffset, numSlots = t.numSpellBookItems }
             end
         end },
@@ -485,7 +486,7 @@ local function buildAPI()
             return function(slot)
                 local bank = BOOKTYPE_SPELL or "spell"
                 local name, sub = fn(slot, bank)
-                if not name then return nil end
+                if type(name) == "nil" then return nil end
                 local kind, id = fi(slot, bank)
                 return { name = name, rank = sub, kind = kind, spellID = id }
             end
@@ -495,10 +496,12 @@ local function buildAPI()
             return function(slot)
                 local bank = Snap.spellBank()
                 local name, sub = fn(slot, bank)
-                if not name then return nil end
-                local t = fi(slot, bank) or {}
-                return { name = name, rank = sub, kind = t.itemType, spellID = t.spellID or t.actionID,
-                         passive = t.isPassive }
+                if type(name) == "nil" then return nil end
+                local t = fi(slot, bank)
+                if U.isSecret(t) or type(t) ~= "table" then t = {} end
+                local sid = t.spellID
+                if type(sid) == "nil" then sid = t.actionID end
+                return { name = name, rank = sub, kind = t.itemType, spellID = sid, passive = t.isPassive }
             end
         end },
     })
@@ -529,7 +532,7 @@ local function buildAPI()
             local f = need("C_Container.GetContainerItemInfo")
             return function(bag, slot)
                 local t = f(bag, slot)
-                if not t then return nil end
+                if U.isSecret(t) or type(t) ~= "table" then return nil end
                 return { link = t.hyperlink, itemID = t.itemID, count = t.stackCount, quality = t.quality }
             end
         end },
@@ -537,7 +540,7 @@ local function buildAPI()
             local f = need("GetContainerItemInfo")
             return function(bag, slot)
                 local icon, count, _, quality, _, _, link, _, _, itemID = f(bag, slot)
-                if not icon and not link then return nil end
+                if type(icon) == "nil" and type(link) == "nil" then return nil end
                 return { link = link, itemID = itemID, count = count, quality = quality }
             end
         end },
@@ -550,7 +553,8 @@ local function buildAPI()
             local f = need("C_UnitAuras.GetAuraDataByIndex")
             return function(unit, i, filter)
                 local a = f(unit, i, filter)
-                if not a then return nil end
+                if U.isSecret(a) then error("aura record is secret") end
+                if type(a) ~= "table" then return nil end
                 return { name = a.name, count = a.applications, duration = a.duration,
                          expirationTime = a.expirationTime, sourceUnit = a.sourceUnit, spellID = a.spellId,
                          auraInstanceID = a.auraInstanceID, fromPlayer = a.isFromPlayerOrPlayerPet,
@@ -561,7 +565,7 @@ local function buildAPI()
             local f = need("UnitAura")
             return function(unit, i, filter)
                 local name, _, count, _, duration, expirationTime, source, _, _, spellID = f(unit, i, filter)
-                if not name then return nil end
+                if type(name) == "nil" then return nil end
                 return { name = name, count = count, duration = duration, expirationTime = expirationTime,
                          sourceUnit = source, spellID = spellID }
             end
@@ -703,11 +707,12 @@ function Tip.scan(method, ...)
     tip:ClearLines()
     local ok = pcall(tip[method], tip, ...)
     if not ok then tip:Hide(); return nil end
-    local out, name = {}, tip:GetName()
-    for i = 1, tip:NumLines() do
+    local out, name, n = {}, tip:GetName(), tip:NumLines()
+    if U.isSecret(n) or type(n) ~= "number" then tip:Hide(); return nil end
+    for i = 1, n do
         local L, R = _G[name .. "TextLeft" .. i], _G[name .. "TextRight" .. i]
         local lt = L and L:GetText()
-        local rt = R and R:IsShown() and R:GetText()
+        local rt = R and U.truthy(R:IsShown()) and R:GetText()
         local c
         if L and L.GetTextColor then
             local okc, r, g, b = pcall(L.GetTextColor, L)
@@ -1004,8 +1009,8 @@ Ev.frame:SetScript("OnEvent", function(self, event, ...)
 end)
 
 local function onForbidden(event, addon, func)
-    if addon ~= ADDON_NAME then return end
-    local rec = string.format("%s -> %s (%s)", Ev.currentCall or "(outside a guarded call)", tostring(func), event)
+    if U.isSecret(addon) or addon ~= ADDON_NAME then return end
+    local rec = string.format("%s -> %s (%s)", Ev.currentCall or "(outside a guarded call)", tostring(U.clean(func)), event)
     Ev.blocked[#Ev.blocked + 1] = rec
     if Ev.currentCall and Ev.currentCall:find("COMBAT_LOG_EVENT_UNFILTERED", 1, true) then
         Ev.ok.COMBAT_LOG_EVENT_UNFILTERED = "FORBIDDEN"
@@ -1031,10 +1036,10 @@ Ev.on("ADDON_ACTION_BLOCKED", onForbidden)
 function Clock.start()
     local t0, prev, waited, best
     local f = CreateFrame("Frame")
-    f:SetScript("OnUpdate", function(self, elapsed)
+    f:SetScript("OnUpdate", function(self)
         local t, now = time(), GetTime()
         if t0 == nil then t0, prev, waited = t, now, 0; return end   -- first frame: start watching
-        waited = waited + math.min(tonumber(elapsed) or 0, 0.25)
+        waited = waited + math.min(now - prev, 0.25)                  -- this frame's length
         if t ~= t0 then
             local a = { epoch = t, uptime = (prev + now) / 2, frame = now - prev }
             if not best or a.frame < best.frame then best = a end
@@ -1072,6 +1077,7 @@ Snap.cur = nil             -- the snapshot being captured
 Snap.retryWanted = false   -- set when item data or talents were not ready
 
 function Snap.inCombat()
+    if Pulls.cur then return true end                    -- between PLAYER_REGEN_DISABLED and _ENABLED
     local a = U.get("InCombatLockdown")                  -- assumed (standard)
     local b = U.get("UnitAffectingCombat", "player")     -- assumed (standard)
     return U.truthy(a) or U.truthy(b)
@@ -1383,17 +1389,27 @@ function Snap.eachSpellSlot(fn)
     local whole = true
     for tab = 1, nTabs do
         local okT, info = pcall(API.GetSpellTabInfo, tab)
-        if okT and type(info) == "table" then
-            if U.isSecret(info.offset) or U.isSecret(info.numSlots) then
-                whole = false
-                Snap.note("spellbook line " .. tab .. ": offset or size is secret")
-            elseif type(info.offset) == "number" and type(info.numSlots) == "number" then
-                fn("tab", tab, info)
-                for slot = info.offset + 1, info.offset + info.numSlots do
-                    local okS, sp = pcall(API.GetSpellBookItem, slot)
-                    if okS and type(sp) == "table" then fn("slot", tab, sp, slot) end
-                end
+        if not okT or type(info) ~= "table" then
+            whole = false
+            Snap.note("spellbook line " .. tab .. ": unreadable")
+        elseif U.isSecret(info.offset) or U.isSecret(info.numSlots) then
+            whole = false
+            Snap.note("spellbook line " .. tab .. ": offset or size is secret")
+        elseif type(info.offset) == "number" and type(info.numSlots) == "number" then
+            fn("tab", tab, info)
+            local bad = 0
+            for slot = info.offset + 1, info.offset + info.numSlots do
+                local okS, sp = pcall(API.GetSpellBookItem, slot)
+                if not okS then bad = bad + 1
+                elseif type(sp) == "table" then fn("slot", tab, sp, slot) end
             end
+            if bad > 0 then
+                whole = false
+                Snap.note(string.format("spellbook line %d: %d slot(s) unreadable", tab, bad))
+            end
+        else
+            whole = false
+            Snap.note("spellbook line " .. tab .. ": no offset or size")
         end
     end
     return whole
@@ -1951,7 +1967,8 @@ function Pulls.readBuffs()
     local ids, mine, where = {}, {}, {}
     for i = 1, 40 do
         local ok, a = pcall(API.GetAura, "player", i, "HELPFUL")
-        if ok and type(a) == "table" then
+        if not ok then return nil end                    -- unreadable (a secret record): use the cache
+        if type(a) == "table" then
             local id = a.spellID
             if U.isSecret(id) then return nil end
             if type(id) == "number" then
@@ -2125,7 +2142,9 @@ Ev.on("PLAYER_DEAD", function()
     end
 end)
 Ev.on("UNIT_AURA", function(_, unit)
-    if unit == "player" and not Pulls.cur then U.debounce("buffcache", 0.5, Pulls.cacheBuffs) end
+    if not Pulls.cur and not U.isSecret(unit) and unit == "player" then
+        U.debounce("buffcache", 0.5, Pulls.cacheBuffs)
+    end
 end)
 Ev.on("PLAYER_ENTERING_WORLD", function() U.after(1, Pulls.cacheBuffs, "buff cache") end)
 
@@ -2315,11 +2334,15 @@ function P.tipLines(label, fnPath, ...)
     if type(fn) ~= "function" then P.line(label .. ": MISSING"); return nil end
     local ok, data = pcall(fn, ...)
     if not ok then P.line(label .. ": ERROR " .. tostring(data)); return nil end
-    if type(data) ~= "table" or type(data.lines) ~= "table" then P.line(label .. ": " .. P.fmtVal(data)); return nil end
+    if U.isSecret(data) or type(data) ~= "table" or U.isSecret(data.lines) or type(data.lines) ~= "table" then
+        P.line(label .. ": " .. P.fmtVal(data)); return nil
+    end
     P.line(label .. ": " .. #data.lines .. " lines")
     for _, l in ipairs(data.lines) do
         local okL, txt = pcall(function()
-            return tostring(l.leftText or "") .. ((l.rightText and l.rightText ~= "") and ("   >> " .. tostring(l.rightText)) or "")
+            local lt, rt = l.leftText, l.rightText
+            if U.isSecret(lt) or U.isSecret(rt) then return "<secret line>" end
+            return tostring(lt or "") .. ((rt and rt ~= "") and ("   >> " .. tostring(rt)) or "")
         end)
         P.line("      " .. (okL and txt or "<unreadable line>"))
     end
@@ -2336,7 +2359,7 @@ function Probe.sections1()
     P.sec("Build", function()
         P.call("GetBuildInfo()", "GetBuildInfo")
         local okB, iface = pcall(function() return select(4, GetBuildInfo()) end)
-        P.line("select(4, GetBuildInfo()) = " .. tostring(okB and iface or "ERROR") .. "   (use for ## Interface:)")
+        P.line("select(4, GetBuildInfo()) = " .. tostring(okB and U.clean(iface) or "ERROR") .. "   (use for ## Interface:)")
         P.line("_VERSION = " .. tostring(_VERSION))
         P.line("WOW_PROJECT_ID = " .. tostring(WOW_PROJECT_ID) .. ", WOW_PROJECT_CLASSIC = " .. tostring(WOW_PROJECT_CLASSIC))
         P.call("GetClassicExpansionLevel()", "GetClassicExpansionLevel")
@@ -2426,12 +2449,13 @@ function Probe.sections2()
             if what == "slot" and not slot and U.strip(sp.name) == "Holy Shield" then slot, id = s, sp.spellID end
         end)
         local okN, n = pcall(API.GetNumSpellTabs)
-        P.line("spellbook skill lines: " .. P.fmtVal(okN and n or nil) .. ", signature length " .. #Snap.spellSig())
+        P.line("spellbook skill lines: " .. (okN and P.fmtVal(n) or "ERROR") .. ", signature length " .. #Snap.spellSig())
         P.line("spell bank used (Enum.SpellBookSpellBank.Player or \"spell\"): " .. P.fmtVal(Snap.spellBank()))
         if not slot then P.line("Holy Shield not found in the spellbook"); return end
-        P.line("Holy Shield: slot " .. slot .. ", spell " .. tostring(id))
-        P.call("GetSpellBaseCooldown(" .. tostring(id) .. ")", "GetSpellBaseCooldown", id)
-        P.call("C_Spell.GetSpellCooldown(" .. tostring(id) .. ")", "C_Spell.GetSpellCooldown", id)
+        local idTxt = tostring(U.clean(id))
+        P.line("Holy Shield: slot " .. slot .. ", spell " .. idTxt)
+        P.call("GetSpellBaseCooldown(" .. idTxt .. ")", "GetSpellBaseCooldown", id)
+        P.call("C_Spell.GetSpellCooldown(" .. idTxt .. ")", "C_Spell.GetSpellCooldown", id)
         P.tipLines("C_TooltipInfo.GetSpellBookItem(" .. slot .. ")", "C_TooltipInfo.GetSpellBookItem", slot, Snap.spellBank())
     end)
 end
@@ -2442,7 +2466,7 @@ function Probe.sections3()
         local link17 = U.get("GetInventoryItemLink", "player", 17)
         P.line("GetInventoryItemLink(player,17) = " .. P.fmtVal(link17))
         local data = P.tipLines("C_TooltipInfo.GetInventoryItem(player,16)", "C_TooltipInfo.GetInventoryItem", "player", 16)
-        if data and type(data.lines) == "table" and type(data.lines[1]) == "table" then
+        if type(data) == "table" and type(data.lines[1]) == "table" and not U.isSecret(data.lines[1]) then
             P.line("  line 1 leftColor = " .. P.fmtVal(data.lines[1].leftColor) .. ", type = " .. P.fmtVal(data.lines[1].type))
         end
         P.call("C_Item.IsEquippableItem(link17)", "C_Item.IsEquippableItem", link17)
@@ -2455,13 +2479,13 @@ function Probe.sections3()
         local bags = {}
         for _, b in ipairs(Snap.bagList()) do
             local ok, n = pcall(API.GetContainerNumSlots, b.bag)
-            bags[#bags + 1] = b.bag .. "=" .. P.fmtVal(ok and n or nil)
+            bags[#bags + 1] = b.bag .. "=" .. (ok and P.fmtVal(n) or "ERROR")
         end
         P.line("bag slots: " .. table.concat(bags, ", "))
         local bank = {}
         for _, b in ipairs(Bank.containers()) do
             local ok, n = pcall(API.GetContainerNumSlots, b.bag)
-            bank[#bank + 1] = b.kind .. "(" .. b.bag .. ")=" .. P.fmtVal(ok and n or nil)
+            bank[#bank + 1] = b.kind .. "(" .. b.bag .. ")=" .. (ok and P.fmtVal(n) or "ERROR")
         end
         P.line("bank containers (bank " .. (Bank.open and "open" or "closed") .. "): " .. table.concat(bank, ", "))
     end)
@@ -2569,7 +2593,7 @@ function Probe.run()
     P.line(string.format("ForeverProtLogger %s probe, schema %d, %s", VERSION, SCHEMA_VERSION, date("%Y-%m-%d %H:%M:%S")))
     local okC, _, c = U.pcallRaw("UnitClass", "player")
     P.line(string.format("%s, level %s %s", tostring(U.get("UnitName", "player")), tostring(U.get("UnitLevel", "player")),
-        tostring(okC and c[2] or "?")))
+        tostring(okC and U.clean(c[2]) or "?")))
     P.line("Note: in this popup every | in game text is shown doubled as ||.")
     Probe.sections1()
     Probe.sections2()
@@ -2662,18 +2686,18 @@ end
 -- never touches a secret value.
 Ev.on("NAME_PLATE_UNIT_ADDED", function(_, unit)
     if #Ev.samples.nameplate >= Ev.SAMPLE_CAP then return end
-    Ev.addSample("nameplate", string.format("unit=%s guid=%s name=%s level=%s class=%s", tostring(unit),
+    Ev.addSample("nameplate", string.format("unit=%s guid=%s name=%s level=%s class=%s", tostring(U.clean(unit)),
         P.fmtVal(U.get("UnitGUID", unit)), P.fmtVal(U.get("UnitName", unit)), P.fmtVal(U.get("UnitLevel", unit)),
         P.fmtVal(U.get("UnitClassification", unit))))
 end)
 Ev.on("UNIT_SPELLCAST_SUCCEEDED", function(_, unit, ...)
-    if unit ~= "player" or #Ev.samples.spellcast >= Ev.SAMPLE_CAP then return end
+    if #Ev.samples.spellcast >= Ev.SAMPLE_CAP or U.isSecret(unit) or unit ~= "player" then return end
     local n, r = select("#", ...), { ... }
     Ev.addSample("spellcast", string.format("t=%.3f args=[%s] mana=%s", GetTime(), P.fmtReturns(n, r),
         P.fmtVal(U.get("UnitPower", "player", 0))))
 end)
 local function powerSample(event, unit, ...)
-    if unit ~= "player" or #Ev.samples.power >= Ev.SAMPLE_CAP then return end
+    if #Ev.samples.power >= Ev.SAMPLE_CAP or U.isSecret(unit) or unit ~= "player" then return end
     local n, r = select("#", ...), { ... }
     Ev.addSample("power", string.format("t=%.3f %s args=[%s] mana=%s", GetTime(), event, P.fmtReturns(n, r),
         P.fmtVal(U.get("UnitPower", "player", 0))))
