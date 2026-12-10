@@ -48,7 +48,7 @@ def score_profile(model_module, data, fight_overrides, pulls):
                 worn=worn_values(model_module, data, inputs, pulls), auras=aura_values(model_module, data, inputs, pulls))
 
 
-RES_AURA_STEP = 30          # resistance points: Fire, Frost and Shadow Resistance Aura give 30, 45 and 60 by rank
+RES_AURA_POINTS = (15, 30, 45, 60, 75, 90)   # resistance a rank of a resistance aura can give (30, 45, 60 in classic)
 RES_AURA_STATS = ("Fire resistance", "Frost resistance", "Shadow resistance", "Nature resistance", "Arcane resistance")
 
 
@@ -60,6 +60,8 @@ def without_no_aura(data, inputs):
     for b in (data.get("buffs") or {}).get("kept") or []:
         if not (b.get("mine") and str(b.get("name", "")).endswith(" Aura")):
             continue
+        if str(b["name"]).endswith(" Resistance Aura") and not b.get("effects"):
+            return None     # an export from before own auras' points were recorded: its resistance can't be taken off
         for key, v in (b.get("effects") or {}).items():
             if key == "armor":
                 char["ARMOR"] -= v
@@ -129,17 +131,21 @@ def worn_values(model_module, data, inputs, pulls):
 
 def aura_values(model_module, data, inputs, pulls):
     """What a paladin aura is worth in this encounter, in Stamina equivalents, against no aura: Retribution Aura's
-    whole value, Devotion Aura's per point of armor (an aura's armor isn't raised by Toughness, unlike an item's) and a
-    resistance aura's per point of its school's resistance, averaged over RES_AURA_STEP points because resistance
-    stops counting at the cap. The game shows each aura's numbers; the addon reads them from the spellbook and picks
-    the best."""
+    whole value, Devotion Aura's per point of armor (an aura's armor isn't raised by Toughness, unlike an item's) and
+    each school's resistance aura at each of RES_AURA_POINTS ("Fire resistance +45"), whole because resistance stops
+    counting at the cap. The game shows each aura's numbers; the addon reads them from the spellbook and picks the
+    best. None when the values can't be had: an old export, or a scenario where the model's survival time breaks
+    down; the gear scores don't depend on them."""
     inputs = without_no_aura(data, without_missing_spike(data, inputs))
+    if inputs is None:
+        return None
     off = {**inputs, "ASSUMPTIONS": {**inputs["ASSUMPTIONS"], "RET": False}}
     toughness = inputs["TALENTS"].get("TOUGHNESS", 1.0) or 1.0
-    vals = model_modes.swap_values(model_module, off, pulls, {
-        "Retribution Aura": {"Retribution Aura": 1},
-        "armor": {"Armor": 100 / toughness},
-        **{stat: {stat: RES_AURA_STEP} for stat in RES_AURA_STATS},
-    }, general=False)
+    resist = {f"{stat} +{n}": {stat: n} for stat in RES_AURA_STATS for n in RES_AURA_POINTS}
+    try:
+        vals = model_modes.swap_values(model_module, off, pulls, {
+            "Retribution Aura": {"Retribution Aura": 1}, "armor": {"Armor": 100 / toughness}, **resist}, general=False)
+    except model_module.SurvivalRateError:
+        return None
     return {"Retribution Aura": vals["Retribution Aura"], "Armor per point": vals["armor"] / 100,
-            **{stat + " per point": vals[stat] / RES_AURA_STEP for stat in RES_AURA_STATS}}
+            **{k: vals[k] for k in resist}}

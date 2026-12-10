@@ -183,8 +183,21 @@ class WornValues(unittest.TestCase):
             return score_profile(m, data, {"N_MOBS": 3}, [(0.5, 30.0)])["auras"]
         aura = [dict(name="Fire Resistance Aura", mine=True, kind="self", effects={"resist_fire": 30})]
         bare = auras([], 0)
-        self.assertGreater(bare["Fire resistance per point"], 0)
-        self.assertAlmostEqual(auras(aura, 30)["Fire resistance per point"], bare["Fire resistance per point"], places=9)
+        self.assertGreater(bare["Fire resistance +30"], 0)
+        self.assertAlmostEqual(auras(aura, 30)["Fire resistance +30"], bare["Fire resistance +30"], places=9)
+        # an export from before your own aura's points were recorded gives no aura values
+        self.assertIsNone(auras([dict(aura[0], effects={})], 30))
+
+    def test_an_aura_value_the_model_cannot_compute_leaves_the_gear_scores(self):
+        import model_modes
+        from unittest import mock
+        from encounter_scores import aura_values
+        def fail(*args, **kwargs):
+            raise m.SurvivalRateError("absorbs cover the damage")
+        data = inputs_file()
+        inputs = model_modes.merged(m, data, "buff_independent")[0]
+        with mock.patch.object(model_modes, "swap_values", fail):
+            self.assertIsNone(aura_values(m, data, inputs, [(0.5, 30.0)]))
 
     def test_a_worn_set_piece_counts_the_bonus_it_holds_up(self):
         data = inputs_file()
