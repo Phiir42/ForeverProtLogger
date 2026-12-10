@@ -44,7 +44,7 @@ class EncounterScores(unittest.TestCase):
         self.assertGreater(by_slot[12]["delta"], 0)
         self.assertIsNone(by_slot[12]["equipped"])
         self.assertEqual(by_slot[11]["where"], "bank")
-        self.assertIn("Item effects outside score", by_slot[11]["caveats"])
+        self.assertIn("Not counted: Heal", by_slot[11]["caveats"])
 
     def test_known_set_loss_and_unknown_effects_are_kept_in_encounter_score(self):
         data = inputs_file()
@@ -103,7 +103,7 @@ class EncounterScores(unittest.TestCase):
         self.assertEqual(result["rows"], [])
         self.assertEqual(items["bags"], [])
         self.assertEqual(result["replacements"], {
-            3: dict(delta=0, caveats=["Lost set effect outside score", "Item effects outside score"])
+            3: dict(delta=0, caveats=["Lost set effect outside score", "Not counted, lost: Test effect"])
         })
 
         worn.update(pieces=4, active=[piece["text"] for piece in pieces[:2]], active_lines=pieces[:2])
@@ -112,7 +112,7 @@ class EncounterScores(unittest.TestCase):
                            swaps={"swap": {"Krol'dok Resolve healing": -15}})
         replacement = result["replacements"][3]
         self.assertAlmostEqual(replacement["delta"], expected["swaps"]["swap"]["value"])
-        self.assertEqual(replacement["caveats"], ["Item effects outside score"])
+        self.assertEqual(replacement["caveats"], ["Not counted, lost: Test effect"])
 
     def test_plain_replacement_accounts_for_lost_hit_as_a_full_swap(self):
         data = inputs_file()
@@ -215,3 +215,47 @@ class WornValues(unittest.TestCase):
         worn = score_profile(m, data, {"N_MOBS": 1}, [(0.8, 35)])["worn"]
         run = m.model(N_MOBS=1, START_MANA=0.8, T_PULL=35, swaps={"off": {"Stamina": -4, "Armor": -50}})
         self.assertAlmostEqual(worn[3]["value"], -run["swaps"]["off"]["value"])
+
+
+class WornEffects(unittest.TestCase):
+    def test_a_weapon_counts_against_bare_hands_and_slaying_on_its_own(self):
+        def worn(weapon):
+            data = inputs_file()
+            sword = item("Sword", "INVTYPE_WEAPONMAINHAND", 16, item_id=105,
+                         unscored=["Enchanted: Beastslaying +6"], **{"Spell power": 48})
+            if weapon:
+                sword["weapon"] = dict(min=25, max=47, speed=1.9)
+            data["items"].update(equipped=[sword], bags=[])
+            return score_profile(m, data, dict(N_MOBS=3), [(0.5, 30.0)])["worn"][16]
+        with_weapon, stats_only = worn(True), worn(False)
+        self.assertGreater(with_weapon["value"], stats_only["value"])    # damage and speed add to the spell power
+        self.assertIn("Damage and speed counted against bare hands", with_weapon["caveats"])
+        slaying = [c for c in with_weapon["caveats"] if c.startswith("Against beasts: Beastslaying +6 adds +")]
+        self.assertEqual(len(slaying), 1)
+        self.assertFalse(any(c.startswith("Not counted") for c in with_weapon["caveats"]))
+        self.assertIn("Weapon damage and speed not counted", stats_only["caveats"])
+        self.assertIn("Not counted: Beastslaying +6", stats_only["caveats"])
+
+    def test_stacking_stamina_averages_over_the_pull(self):
+        self.assertAlmostEqual(m.mean_stacks(20, rate=0.25), 2.5)
+        self.assertAlmostEqual(m.mean_stacks(200, rate=0.25), 20 - 400 / 100)
+        short = m.model(T_PULL=20, swaps={"s": {"Stacking Stamina": 1}, "t": {"Stamina": 0.23 * 20 / 2}})
+        self.assertAlmostEqual(short["swaps"]["s"]["value"], short["swaps"]["t"]["value"])
+
+    def test_the_krol_dok_stacking_bonus_is_scored(self):
+        import model_modes
+        line = dict(text="(5) Set: Taking damage has a high chance to increase your Stamina by 1 for 30 sec, "
+                         "stacking up to 20 times.", pieces=5, stats={})
+        self.assertEqual(model_modes.set_line_stats(line), {"Stacking Stamina": 1.0})
+
+    def test_effects_outside_the_score_name_their_situation(self):
+        import model_modes
+        self.assertEqual(model_modes.effect_caveat("Equip: Movement speed reduced by 25%."),
+                         "Land movement: Movement speed reduced by 25%")
+        self.assertEqual(model_modes.effect_caveat("Equip: Swim speed increased by 33%.", lost=True),
+                         "Underwater, lost: Swim speed increased by 33%")
+        self.assertEqual(model_modes.effect_caveat("Equip: +5 Herbalism."), "Non-combat: +5 Herbalism")
+        long = model_modes.effect_caveat("Equip: Chance on hit to do something rather long-winded.")
+        self.assertTrue(long.startswith("Not counted: Chance on hit") and long.endswith("…"))
+        self.assertLessEqual(len(long), len("Not counted: ") + 40)
+

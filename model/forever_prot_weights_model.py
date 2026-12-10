@@ -268,6 +268,18 @@ class SurvivalRateError(ValueError):
     """The incoming and recovery rates do not define a finite time to death."""
 
 
+# Krol'dok Battlegear's 5-piece bonus ("Taking damage has a high chance to increase your Stamina by 1 for 30 sec,
+# stacking up to 20 times"). LOG: 161 stacks gained in 699 s of pulls on 9 December (40 pulls, both logs with the
+# full set), 0.23 a second; the stacks fall off between pulls.
+STACKS_PER_S, STACK_CAP = 0.23, 20
+
+
+def mean_stacks(t_pull, rate=STACKS_PER_S, cap=STACK_CAP):
+    """Average stacks over a pull of t_pull seconds that start at 0 and grow at rate a second up to cap."""
+    x = rate * t_pull
+    return x / 2 if x <= cap else cap - cap * cap / (2 * x)
+
+
 def model(c=CHAR, f=FIGHT, t=TALENTS, a=ASSUMPTIONS, swaps=None, only_stamina_weight=False, threat_only=False,
           **override):
     """swaps: optional {key: {stat name: change}}, net stat changes (an item swap) evaluated in one step, so a
@@ -502,6 +514,11 @@ def model(c=CHAR, f=FIGHT, t=TALENTS, a=ASSUMPTIONS, swaps=None, only_stamina_we
                 continue
             if name == 'Retribution Aura':
                 st['RET_ON'] += amount
+                continue
+            # Stamina per stack of a bonus that stacks while you take damage: its average over this pull's length
+            if name == 'Stacking Stamina':
+                for skey, v in STATS['Stamina'][0].items():
+                    st[skey] += v * amount * mean_stacks(T_P)
                 continue
             # a use effect's amount per pull, spread over this pull's length (T_PULL)
             if name == 'Use healing per pull':
