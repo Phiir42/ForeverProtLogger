@@ -115,7 +115,7 @@ class Options(unittest.TestCase):
         self.assertTrue(version)
         self.assertEqual(headers[1].name, "ForeverProtLogger " + version)
         described = [headers[i] for i in range(2, len(headers) + 1)]
-        self.assertEqual([h.name for h in described], ["Rotation display", "Logging", "Other"])
+        self.assertEqual([h.name for h in described], ["Rotation panel", "Logging", "Other"])
         self.assertTrue(all(h.tooltip for h in described))
         # Reset position: the button and /fpl rotation reset put the display back at its starting place.
         db = g.G.FPLRotationDB.settings
@@ -248,7 +248,7 @@ class Options(unittest.TestCase):
     def test_no_settings_api_at_all(self):
         g = self.start(prelude="")
         self.assertIsNone(g.G.FPLOptions.error)
-        self.assertIn("no options page", g.slash("/fpl options")[-1])
+        self.assertIn("no settings page", g.slash("/fpl options")[-1])
 
 
 if __name__ == "__main__":

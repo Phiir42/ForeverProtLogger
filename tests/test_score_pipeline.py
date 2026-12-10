@@ -141,7 +141,7 @@ class ScorePipeline(unittest.TestCase):
         hover = game.G.scoreFixtureHover
         text = hover(new["link"], new["item_id"])
         self.assertIn("FPL upgrade score  vs Old Drape", text)
-        self.assertIn("Shift: details", text)
+        self.assertIn("Hold Shift for details", text)
         game.lua.execute("IsShiftKeyDown = function() return true end")   # the details
         text = hover(new["link"], new["item_id"])
         self.assertIn("Krol'dok Stronghold, level 47 combat", text)
@@ -155,14 +155,15 @@ class ScorePipeline(unittest.TestCase):
             C_Item.GetItemStats = function() return {ITEM_MOD_STAMINA_SHORT=30} end
         """)
         text = hover("|Hitem:300005|h[Chest drop]|h", 300005)
-        self.assertIn("Approximate stat comparison", text)
+        self.assertIn("Estimate from stats only", text)
         self.assertIn("vs Worn Chest", text)
         self.assertIn("Lost set effect outside score", text)
 
         game.G.scoreFixture.links[15] = None
         game.fire("PLAYER_EQUIPMENT_CHANGED", 15, True)
         text = hover(new["link"], new["item_id"])
-        self.assertIn("rebuild FPL gear scores on your PC", text)
+        self.assertIn("Scores out of date", text)
+        self.assertIn("Rebuild the scores on your PC, then /reload.", text)
         self.assertNotIn("Overseer Mugg", text)
 
     def test_local_zulfarrak_projection_if_recordings_are_available(self):

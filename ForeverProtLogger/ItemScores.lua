@@ -82,10 +82,25 @@ local function savedSince(cache, key)
     return found
 end
 
-local rebuild = "rebuild FPL gear scores on your PC, then /reload."
-local staleText = "Not in the score table yet: it was saved after the table was built. Type /reload, "
-    .. "rebuild FPL gear scores on your PC, then /reload again."
-local unsavedText = "Not in the score table. Put it in your bags, type /fpl snapshot and /reload, then " .. rebuild
+-- Amber messages: one short line, and the steps with Shift held.
+local REBUILD = "Rebuild the scores on your PC, then /reload."
+local MSG = {
+    stale = { "Not scored yet: the scores are older than this item.",
+        "Type /reload, rebuild the scores on your PC, then /reload again." },
+    unsaved = { "Not scored yet.",
+        "Put it in your bags, type /fpl snapshot and /reload, then rebuild the scores on your PC and /reload." },
+    full = { "Not scored: needs a full comparison on your PC.", REBUILD },
+    changed = { "Scores out of date: your level, gear or talents changed.", REBUILD },
+    waiting = { "Scores show after combat." },
+}
+local AMBER = { 1, 0.82, 0.4 }
+local HINT = "Hold Shift for details"
+
+local function addMessage(tooltip, msg, shift)
+    tooltip:AddLine(msg[1], AMBER[1], AMBER[2], AMBER[3], true)
+    if not msg[2] then return end
+    if shift then tooltip:AddLine(msg[2], 0.8, 0.8, 0.8, true) else tooltip:AddLine(HINT, 0.5, 0.5, 0.5) end
+end
 
 local function talentsMatch(expected)
     if type(expected) ~= "table" or type(expected.nodes) ~= "table" then return nil end
@@ -235,7 +250,7 @@ local function plainStats(link, data, cache)
     if not ok or not plain(name, "string") or not plain(location, "string") then return nil end
     local slots = cache.slots and cache.slots[location]
     if type(slots) ~= "table" or not slots[1] then return nil end
-    local unavailable = unsavedText
+    local unavailable = MSG.unsaved
     if not plain(minLevel, "number") or minLevel > cache.level then return nil end
     if location == "INVTYPE_SHIELD" or location == "INVTYPE_HOLDABLE" or location:find("WEAPON")
         or (plain(setID, "number") and setID > 0) then
@@ -284,13 +299,13 @@ local function approximate(link, data, cache)
                 local weights = profile.weights or {}
                 local delta = replacement and replacement.delta or 0
                 for stat, value in pairs(item.stats) do
-                    if not weights[stat] then return nil, "Item stat needs a full comparison." end
+                    if not weights[stat] then return nil, MSG.full end
                     delta = delta + value * weights[stat]
                 end
                 for stat, value in pairs(worn and worn.stats or {}) do
                     -- The simulated replacement already includes the removal of the worn hit bonus.
                     if not (replacement and stat == "Hit (1%)") then
-                        if not weights[stat] then return nil, "Equipped stat needs a full comparison." end
+                        if not weights[stat] then return nil, MSG.full end
                         delta = delta - value * weights[stat]
                     end
                 end
@@ -302,7 +317,7 @@ local function approximate(link, data, cache)
         scores[i] = best
     end
     if next(scores) then return scores end
-    return nil, "The equipped item has effects that need a full comparison."
+    return nil, MSG.full
 end
 
 local function lineText(name, index)
@@ -338,21 +353,18 @@ local function onItem(tooltip, data)
     local old = rendered[tooltip]
     if old and old.key == shown and lineText(name, old.line) == header then return end
     local matches = matchesBaseline(cache)
+    local shift = read(IsShiftKeyDown) == true
     if matches ~= true then
         if item or wornSlot then
             local count = read(tooltip.NumLines, tooltip)
             if not plain(count, "number") then return end
             tooltip:AddLine(" ")
             tooltip:AddLine(header, 1, 0.82, 0)
-            local message = matches == false
-                and "Your level, gear or talents changed since the scores were built: " .. rebuild
-                or "Waiting for an out-of-combat character check."
-            tooltip:AddLine(message, 1, 0.82, 0.4, true)
+            addMessage(tooltip, matches == false and MSG.changed or MSG.waiting, shift)
             rendered[tooltip] = { key = shown, line = count + 2 }
         end
         return
     end
-    local shift = read(IsShiftKeyDown) == true
     local function profileLabel(profile)
         local label, shade = "  " .. (SHORT[profile.label] or tostring(profile.label)), 0.95
         local n = tonumber(profile.samples)
@@ -408,7 +420,7 @@ local function onItem(tooltip, data)
             if zone then tooltip:AddLine(zone, 0.75, 0.75, 0.75, true) end
             for _, note in ipairs(notes) do tooltip:AddLine(note, 0.80, 0.80, 0.80, true) end
         elseif zoneLine() or #notes > 0 or not next(best) then
-            tooltip:AddLine("Shift: details", 0.5, 0.5, 0.5)
+            tooltip:AddLine(HINT, 0.5, 0.5, 0.5)
         end
         return
     end
@@ -428,12 +440,12 @@ local function onItem(tooltip, data)
                 tooltip:AddDoubleLine(label, string.format("+%.1f %s", up.delta, shortName(up.name)),
                     shade, shade, shade, 0.25, 1, 0.40)
             else
-                tooltip:AddDoubleLine(label, "no upgrade found", shade, shade, shade, 0.6, 0.6, 0.6)
+                tooltip:AddDoubleLine(label, "no upgrade", shade, shade, shade, 0.6, 0.6, 0.6)
             end
         end
         local zone = zoneLine()
         if zone and shift then tooltip:AddLine(zone, 0.75, 0.75, 0.75, true)
-        elseif zone then tooltip:AddLine("Shift: details", 0.5, 0.5, 0.5) end
+        elseif zone then tooltip:AddLine(HINT, 0.5, 0.5, 0.5) end
         return
     end
     local scores, why, estimated, stale
@@ -444,9 +456,9 @@ local function onItem(tooltip, data)
         estimated = scores ~= nil
         local saved = savedSince(cache, key)
         if saved == "newer" then
-            if scores then stale = true else why = staleText end
+            if scores then stale = true else why = MSG.stale end
         elseif saved == "same" then
-            if why == unsavedText then why = nil end   -- saved, but the build skipped it
+            if why == MSG.unsaved then why = nil end   -- saved, but the build skipped it
         end
     end
     if not (scores or why) then return end
@@ -456,7 +468,7 @@ local function onItem(tooltip, data)
     rendered[tooltip] = { key = shown, line = count + 2 }
     if why then
         tooltip:AddLine(scoreHeader, 1, 0.82, 0)
-        tooltip:AddLine(why, 1, 0.82, 0.4, true)
+        addMessage(tooltip, why, shift)
         return
     end
     -- The scores always show; with Shift held, also what they rest on.
@@ -495,11 +507,12 @@ local function onItem(tooltip, data)
             end
         end
     end
-    if stale then tooltip:AddLine(staleText, 1, 0.82, 0.4, true) end
+    if stale then tooltip:AddLine(MSG.stale[1], AMBER[1], AMBER[2], AMBER[3], true) end
     local extra = {}
+    if stale then extra[#extra + 1] = { MSG.stale[2], 0.8, 0.8, 0.8 } end
     local zone = zoneLine()
     if zone then extra[#extra + 1] = { zone, 0.75, 0.75, 0.75 } end
-    if estimated then extra[#extra + 1] = { "Approximate stat comparison", 1, 0.82, 0.4 } end
+    if estimated then extra[#extra + 1] = { "Estimate from stats only", AMBER[1], AMBER[2], AMBER[3] } end
     local seen = {}
     local function addNote(note)
         if type(note) == "string" and note ~= "" and not seen[note] then
@@ -517,7 +530,7 @@ local function onItem(tooltip, data)
     if shift then
         for _, line in ipairs(extra) do tooltip:AddLine(line[1], line[2], line[3], line[4], true) end
     elseif details or #extra > 0 then
-        tooltip:AddLine("Shift: details", 0.5, 0.5, 0.5)
+        tooltip:AddLine(HINT, 0.5, 0.5, 0.5)
     end
 end
 

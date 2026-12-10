@@ -74,7 +74,7 @@ class StyledDisplay(StyledBase):
         g.enter_combat()
         g.G.FPLRotation.lost = True
         st = self.state()
-        self.assertEqual(st.name, "Hidden in combat")
+        self.assertEqual(st.name, "Casts hidden in combat")
         self.assertFalse(st.glow)
         self.assertFalse(any(st.rows[i].on for i in range(1, len(st.rows) + 1)))
 

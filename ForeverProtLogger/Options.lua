@@ -7,8 +7,8 @@ local O = {}
 FPLOptions = O
 
 local NAME = "ForeverProtLogger"
-local PROFILES = { { "auto", "Auto (count the enemies)" }, { "boss", "Boss" }, { "1", "1 attacker" },
-    { "2-4", "2-4 attackers" }, { "5+", "5+ attackers" } }
+local PROFILES = { { "auto", "Auto (count mobs)" }, { "boss", "Boss" }, { "1", "1 mob" },
+    { "2-4", "2-4 mobs" }, { "5+", "5+ mobs" } }
 local AUTOLOG = { { "on", "All zones" }, { "instance", "Dungeons and raids" }, { "off", "Off (use /combatlog)" } }
 
 local function silent() end
@@ -37,44 +37,44 @@ end
 
 -- Each control: kind, variable, label, tooltip, default, getter, setter (and options or slider bounds).
 O.CONTROLS = {
-    { header = "Rotation display", text = "The panel with the next ability. Drag it to move it." },
-    { "check", "shown", "Show the rotation display", "The panel with the next ability and the priority list.", true,
+    { header = "Rotation panel", text = "Shows the next ability. Drag it to move it." },
+    { "check", "shown", "Show the rotation panel", "The next ability and the priority list.", true,
         function() return rotationSettings().shown ~= false end,
         function(v) rotation(v and "show" or "hide") end },
-    { "check", "locked", "Lock its position", "A locked display can't be dragged.", false,
+    { "check", "locked", "Lock position", "Stops the panel from being dragged.", false,
         function() return rotationSettings().locked == true end,
         function(v) if (rotationSettings().locked == true) ~= v then rotation("lock") end end },
-    { "check", "fade", "Fade out of combat", "60% opacity out of combat while no enemy is targeted.", true,
+    { "check", "fade", "Fade out of combat", "60% opacity out of combat with no enemy targeted.", true,
         function() return rotationSettings().fade ~= false end,
         function(v) if (rotationSettings().fade ~= false) ~= v then rotation("fade") end end },
-    { "slider", "scale", "Scale", "The display's size.", 1,
+    { "slider", "scale", "Scale", "Panel size.", 1,
         function() return tonumber(rotationSettings().scale) or 1 end,
         function(v) rotation("scale", math.floor(v * 100 + 0.5) / 100) end, min = 0.5, max = 2, step = 0.05 },
-    { "button", "reset", "Reset position", "Moves the display back to its starting place.", "Reset",
+    { "button", "reset", "Reset position", "Moves the panel back to where it started.", "Reset",
         run = function() rotation("reset") end },
-    { "dropdown", "profile", "Pull size", "Which order the display follows. Auto counts the enemies on your threat table.",
+    { "dropdown", "profile", "Pull size", "Which priority list to follow. Auto counts the mobs attacking you.",
         "auto", function() return rotationSettings().profile or "auto" end,
         function(v) rotation(v) end, options = PROFILES },
-    { "check", "buttons", "Glow on the action bars",
-        "The proc glow on the next ability's buttons, and on the self-buffs out of combat.", true,
+    { "check", "buttons", "Glow on action bars",
+        "Lights up the next ability's buttons, and missing buffs out of combat.", true,
         function() return rotationSettings().buttons ~= false end,
         function(v) if (rotationSettings().buttons ~= false) ~= v then rotation("buttons") end end },
-    { header = "Logging", text = "What the addon records for the gear scores and the rotation model on your PC." },
-    { "dropdown", "autolog", "Combat logging", "Where the addon switches the game's combat log on.", "on",
+    { header = "Logging", text = "What gets recorded for the scores on your PC." },
+    { "dropdown", "autolog", "Combat logging", "Where to turn the combat log on.", "on",
         function()
             local v = main("autolog")
             return v == true and "on" or v == "instance" and "instance" or "off"
         end,
         function(v) fpl("autolog " .. v) end, options = AUTOLOG },
-    { "check", "threat", "Threat samples in pulls", "Record your threat on the target during each pull.", true,
+    { "check", "threat", "Record threat", "Record your threat on the target in each pull.", true,
         function() return main("threat") == true end,
         function(v) fpl("threat " .. (v and "on" or "off")) end },
     { header = "Other", text = "The minimap button and troubleshooting." },
     { "check", "minimap", "Minimap button",
-        "The button on the minimap, or in EllesmereUI's minimap button group.", true,
+        "On the minimap, or in EllesmereUI's button group.", true,
         function() return type(FPLLauncher) == "table" and FPLLauncher.shown() or false end,
         function(v) if type(FPLLauncher) == "table" then FPLLauncher.setShown(v) end end },
-    { "check", "debug", "Debug mode", "Prints the automatic messages and allows /fpl probe and /fpl errors.", false,
+    { "check", "debug", "Debug mode", "Prints automatic messages, and allows /fpl probe and /fpl errors.", false,
         function() return main("debug") == true end,
         function(v) fpl("debug " .. (v and "on" or "off")) end },
 }
@@ -106,8 +106,7 @@ local function buildSettings()
     local category, layout = Settings.RegisterVerticalLayoutCategory(NAME)
     local headers = layout and type(CreateSettingsListSectionHeaderInitializer) == "function"
     if headers then
-        layout:AddInitializer(CreateSettingsListSectionHeaderInitializer(NAME .. " " .. (O.version() or ""),
-            "Gear scores in item tooltips and a rotation display for Protection paladins."))
+        layout:AddInitializer(CreateSettingsListSectionHeaderInitializer(NAME .. " " .. (O.version() or "")))
     end
     for _, c in ipairs(O.CONTROLS) do
         if c.header then
@@ -198,15 +197,15 @@ end
 function O.open(say)
     say = say or print
     local ok, err = pcall(O.build)
-    if not ok then say("|cffff6060options page failed:|r " .. tostring(err)); return end
-    if InCombatLockdown and InCombatLockdown() then say("the options page opens out of combat."); return end
+    if not ok then say("|cffff6060settings page failed:|r " .. tostring(err)); return end
+    if InCombatLockdown and InCombatLockdown() then say("the settings page opens after combat."); return end
     if O.category and Settings.OpenToCategory then
         Settings.OpenToCategory(O.category:GetID())
     elseif O.panel and type(InterfaceOptionsFrame_OpenToCategory) == "function" then
         InterfaceOptionsFrame_OpenToCategory(O.panel)
         InterfaceOptionsFrame_OpenToCategory(O.panel)   -- the first call can land on the wrong page
     else
-        say("this client has no options page for addons: use /fpl help.")
+        say("no settings page on this client: use /fpl help.")
     end
 end
 

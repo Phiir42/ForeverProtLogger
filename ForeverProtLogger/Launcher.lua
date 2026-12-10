@@ -82,7 +82,7 @@ function L.tooltip(tt)
     local ok, status = pcall(L.status)
     if ok then tt:AddLine(status, 1, 0.82, 0.4, true) end
     tt:AddLine("Left-click: settings", 0.85, 0.85, 0.85)
-    tt:AddLine("Right-click: show or hide the rotation display", 0.85, 0.85, 0.85)
+    tt:AddLine("Right-click: show or hide the rotation panel", 0.85, 0.85, 0.85)
 end
 
 -- The addon's own button, drawn like LibDBIcon's.

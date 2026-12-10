@@ -7,10 +7,9 @@ from harness import ADDON_DIR, Game
 ITEM_SCORES = os.path.join(ADDON_DIR, "ItemScores.lua")
 HEADER = "FPL upgrade score"
 BOSS = ("  Boss", "+1.2")
-STALE = ("Not in the score table yet: it was saved after the table was built. Type /reload, rebuild FPL gear scores "
-         "on your PC, then /reload again.")
-UNSAVED = ("Not in the score table. Put it in your bags, type /fpl snapshot and /reload, then rebuild FPL gear scores "
-           "on your PC, then /reload.")
+STALE = "Not scored yet: the scores are older than this item."
+UNSAVED = "Not scored yet."
+HINT = "Hold Shift for details"
 PRELUDE = """
 Enum.TooltipDataType = { Item = 0 }
 TooltipDataProcessor = {
@@ -95,7 +94,7 @@ class ItemScoresTest(unittest.TestCase):
         self.game.equip(16, None)
         lines = self.render()
         self.assertEqual(lines[1:3], [(" ", None), (HEADER, None)])
-        self.assertTrue(lines[3][0].startswith("Your level, gear or talents changed"))
+        self.assertTrue(lines[3][0].startswith("Scores out of date: your level, gear or talents changed"))
 
     def test_known_variant_scores_and_caveats_survive_viewer_metadata(self):
         displayed = self.link.replace(":777:48:1486:", ":888:49:70:").replace("|h[", ":0:Player-1|h[")
@@ -104,13 +103,13 @@ class ItemScoresTest(unittest.TestCase):
         self.assertIn(BOSS, lines)
         self.assertIn(("  Pack", "-0.8"), lines)
         self.assertIn((HEADER, "vs best slot"), lines)
-        self.assertIn(("Shift: details", None), lines)
+        self.assertIn((HINT, None), lines)
         self.assertNotIn("Proc outside the score.", [left for left, _ in lines])
         self.shift(True)
         lines = self.render(displayed)
         self.assertIn(("    Replaces Sacrificial Sword (slot 16)", None), lines)
         self.assertEqual(sum(left == "Proc outside the score." for left, _ in lines), 1)
-        self.assertNotIn(("Shift: details", None), lines)
+        self.assertNotIn((HINT, None), lines)
         self.shift(False)
         self.assertIn(BOSS, self.render(displayed))  # same item after native rebuild
 
@@ -125,13 +124,13 @@ class ItemScoresTest(unittest.TestCase):
         self.game.equip(16, None)
         lines = self.render()
         self.assertNotIn(BOSS, lines)
-        self.assertTrue(any("rebuild FPL gear scores on your PC, then /reload." in left for left, _ in lines))
+        self.assertTrue(any(left.startswith("Scores out of date") for left, _ in lines))
 
     def test_first_unreadable_build_defers_scores_until_out_of_combat(self):
         self.game.lua.execute("InCombatLockdown = function() return true end")
         self.game.fire("PLAYER_ENTERING_WORLD")
         lines = self.render()
-        self.assertIn(("Waiting for an out-of-combat character check.", None), lines)
+        self.assertIn(("Scores show after combat.", None), lines)
         self.assertNotIn(BOSS, lines)
         self.game.lua.execute("InCombatLockdown = function() return false end")
         self.assertIn(BOSS, self.render())
@@ -171,14 +170,19 @@ class ItemScoresTest(unittest.TestCase):
         lines = self.render(belt)
         self.assertIn((HEADER, "vs Girdle of the Steadfast"), lines)
         self.assertIn(("  Boss", "+9.0"), lines)
-        self.assertNotIn(("Approximate stat comparison", None), lines)
+        self.assertNotIn(("Estimate from stats only", None), lines)
         self.shift(True)
-        self.assertIn(("Approximate stat comparison", None), self.render(belt))
+        self.assertIn(("Estimate from stats only", None), self.render(belt))
         self.shift(False)
         self.game.lua.execute("C_Item.GetItemStats = function() return { ITEM_MOD_HIT_RATING_SHORT = 12 } end")
         lines = self.render(belt)
         self.assertNotIn(("  Boss", "+9.0"), lines)
         self.assertIn((UNSAVED, None), lines)
+        self.assertIn((HINT, None), lines)                             # the steps wait for Shift
+        self.shift(True)
+        self.assertIn(("Put it in your bags, type /fpl snapshot and /reload, then rebuild the scores on your PC "
+                       "and /reload.", None), self.render(belt))
+        self.shift(False)
 
     def saved(self, snapshot_id, link, bank_time=None):
         gear = [dict(item_string=link.split("|Hitem:", 1)[-1].split("|h", 1)[0].join(["item:", ""]))]
@@ -220,9 +224,9 @@ class ItemScoresTest(unittest.TestCase):
         self.saved(16, belt)
         lines = self.render(belt)
         self.assertIn((STALE, None), lines)                          # shown without Shift
-        self.assertNotIn(("Approximate stat comparison", None), lines)
+        self.assertNotIn(("Estimate from stats only", None), lines)
         self.shift(True)
-        self.assertIn(("Approximate stat comparison", None), self.render(belt))
+        self.assertIn(("Estimate from stats only", None), self.render(belt))
         self.shift(False)
 
     def test_private_scanner_and_embedded_item_receive_no_lines(self):
@@ -259,13 +263,13 @@ class ItemScoresTest(unittest.TestCase):
         self.assertEqual(sum(left == HEADER for left, _ in lines), 1)
         self.assertIn((HEADER, "equipped"), lines)
         self.assertIn(("  Boss", "+1.2 Candidate"), lines)
-        self.assertIn(("  Pack (1 pull)", "no upgrade found"), lines)
-        self.assertIn(("Shift: details", None), lines)
+        self.assertIn(("  Pack (1 pull)", "no upgrade"), lines)
+        self.assertIn((HINT, None), lines)
         self.assertIn(("Zul'Farrak, level 47 combat", None), self.worn(16, shift=True))
         # Other slots have no candidates; a candidate for another slot does not count.
         lines = self.worn(6)
-        self.assertIn(("  Boss", "no upgrade found"), lines)
-        self.assertIn(("  Pack (1 pull)", "no upgrade found"), lines)
+        self.assertIn(("  Boss", "no upgrade"), lines)
+        self.assertIn(("  Pack (1 pull)", "no upgrade"), lines)
         items[variant(self.link)]["scores"][1]["delta"] = 0.1
         # The lookup is cached per score table; a new table (after /reload) is read again.
         self.game.lua.execute("local t = {} for k, v in pairs(FPLGearScores) do t[k] = v end FPLGearScores = t")
@@ -288,7 +292,7 @@ class ItemScoresTest(unittest.TestCase):
         self.assertNotIn(HEADER, [left for left, _ in lines])
         at = lines.index((VALUE, "equipped"))
         self.assertEqual(lines[at + 1:at + 6], [("  Boss", "23"), ("  Pack (2 pulls)", "9.8"), ("Best upgrade", None),
-                                                ("  Boss", "+1.2 Candidate"), ("Shift: details", None)])
+                                                ("  Boss", "+1.2 Candidate"), (HINT, None)])
         lines = self.worn(16, shift=True)
         self.assertIn(("Zul'Farrak, level 47 combat", None), lines)
         self.assertEqual([left for left, _ in lines].count("Weapon damage and speed not counted"), 1)
@@ -299,14 +303,14 @@ class ItemScoresTest(unittest.TestCase):
         self.assertIn(("  Boss", "4.0"), lines)
         self.assertIn(("  Pack (2 pulls)", "-0.2"), lines)
         self.assertNotIn(("Best upgrade", None), lines)
-        self.assertNotIn("no upgrade found", [right for _, right in lines])
+        self.assertNotIn("no upgrade", [right for _, right in lines])
         self.assertIn(("No upgrade in bags", None), self.worn(6, shift=True))
         # A rebuilt tooltip shows the block once; a changed character shows the amber line under the value header.
         self.assertEqual(self.render(g.GetInventoryItemLink("player", 16), duplicate=True).count((VALUE, "equipped")), 1)
         self.game.equip(17, None)
         lines = self.worn(16)
         self.assertEqual(lines[1:3], [(" ", None), (VALUE, None)])
-        self.assertTrue(lines[3][0].startswith("Your level, gear or talents changed"))
+        self.assertTrue(lines[3][0].startswith("Scores out of date: your level, gear or talents changed"))
 
     def test_equipped_item_without_inventory_info_and_stale_states(self):
         g = self.game.G
@@ -317,7 +321,7 @@ class ItemScoresTest(unittest.TestCase):
         self.game.equip(17, None)
         lines = self.worn(16)
         self.assertEqual(lines[1:3], [(" ", None), (HEADER, None)])
-        self.assertTrue(lines[3][0].startswith("Your level, gear or talents changed"))
+        self.assertTrue(lines[3][0].startswith("Scores out of date: your level, gear or talents changed"))
 
     def test_chat_links_comparisons_and_refreshes(self):
         g = self.game.G

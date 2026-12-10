@@ -320,8 +320,8 @@ function V.render(st)
             ui.icon:SetTexture(QUESTION)
             ui.icon:SetDesaturated(true)
             setGlow(ui, false)
-            ui.name:SetText("Hidden in combat")
-            ui.sub:SetText("Use the list below")
+            ui.name:SetText("Casts hidden in combat")
+            ui.sub:SetText("Follow the list below")
         elseif st.pick then
             ui.icon:SetTexture(iconOf(idOf(st.pick)))
             setGlow(ui, true)
@@ -339,11 +339,11 @@ function V.render(st)
         end
         if profile.reserve_shield then notes[#notes + 1] = { "mana", "Keep enough mana for Holy Shield." } end
         if profile.lower_ranks and #profile.lower_ranks > 0 then
-            notes[#notes + 1] = { "mana", "Low on mana: a lower Consecration rank." }
+            notes[#notes + 1] = { "mana", "Low mana: use a lower Consecration rank." }
         end
         local new = st.new or {}
         if #new > 0 then
-            notes[#notes + 1] = { "new", "Not ranked yet (rerun on the PC): "
+            notes[#notes + 1] = { "new", "New, not ranked yet: "
                 .. table.concat(new, ", ", 1, math.min(#new, 3)) .. (#new > 3 and ", ..." or "") }
         end
     end

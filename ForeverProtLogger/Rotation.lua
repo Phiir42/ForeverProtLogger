@@ -16,14 +16,14 @@ local STRIKE, HAMMER = "Holy Strike", "Hammer of Wrath"
 local SEALS = { [FURY] = true, [CRUSADER] = true, [WISDOM] = true }
 local NEEDS_TARGET = { [JUDGE] = true, [SWIFT] = true, [STRIKE] = true, [HAMMER] = true }
 local WHEN = {
-    [CRUSADER] = "if its Judgement is off the target",
-    [FURY] = "if no seal is active",
+    [CRUSADER] = "if the target lacks its Judgement",
+    [FURY] = "if no seal is up",
     [JUDGE] = "with Fury, or to judge a seal",
     [SWIFT] = "a second Judgement",
-    [SHIELD] = "if Holy Shield is down",
+    [SHIELD] = "if it's down",
     [GROUND] = "if not burning",
-    [STRIKE] = "when ready",
-    [HAMMER] = "target below 20% health",
+    [STRIKE] = "on cooldown",
+    [HAMMER] = "target under 20% health",
 }
 
 -- The orders rotation_report.py chose for Zul'Farrak at level 48 (snapshot #22, 9 December 2026,
@@ -918,7 +918,7 @@ function R.refresh()
     title:SetText("FPL rotation: " .. label)
     local pick
     if R.lost then
-        nextText:SetText("Next: hidden in combat, use the list")
+        nextText:SetText("Next: casts hidden in combat, follow the list")
     else
         pick = R.pick(profile, d, GetTime())
         nextText:SetText("Next: " .. (pick or "melee"))
@@ -939,7 +939,7 @@ function R.refresh()
     end
     if profile.lower_ranks and #profile.lower_ranks > 0 and i < LINES then
         i = i + 1
-        lines[i]:SetText("|cff909090Low on mana: a lower Consecration rank.|r")
+        lines[i]:SetText("|cff909090Low mana: use a lower Consecration rank.|r")
     end
     -- In a pull the glow follows the rotation; out of combat it marks the self-buffs to cast before the next one.
     local glowing = { pick }
@@ -954,7 +954,7 @@ function R.refresh()
     if #d.new > 0 and i < LINES then
         i = i + 1
         local names = table.concat(d.new, ", ", 1, math.min(#d.new, 3)) .. (#d.new > 3 and ", ..." or "")
-        lines[i]:SetText("|cffffd060Not ranked yet (rerun on the PC): " .. names .. "|r")
+        lines[i]:SetText("|cffffd060New, not ranked yet: " .. names .. "|r")
     end
     for k = i + 1, LINES do lines[k]:SetText("") end
     draw({ profile = profile, why = why, pick = pick, lost = R.lost, buffs = not R.pull and glowing or nil,
@@ -1098,7 +1098,7 @@ function R.command(arg, say, value)
     local d = data()
     if arg == nil or arg == "" then
         R.show(not (frame and frame:IsShown()))
-        say("rotation display " .. ((frame and frame:IsShown()) and "shown" or "hidden") .. ". /fpl rotation help for more")
+        say("rotation panel " .. ((frame and frame:IsShown()) and "shown" or "hidden") .. ". /fpl rotation help for more")
     elseif arg == "show" or arg == "on" then R.show(true)
     elseif arg == "hide" or arg == "off" then R.show(false)
     elseif arg == "test" then
@@ -1107,7 +1107,7 @@ function R.command(arg, say, value)
         R.checkButtons(say)
     elseif arg == "lock" then
         s.locked = not s.locked
-        say("rotation display " .. (s.locked and "locked" or "unlocked"))
+        say("rotation panel " .. (s.locked and "locked" or "unlocked"))
     elseif arg == "scale" then
         local n = tonumber(value)
         if not n or n < 0.5 or n > 2 then
@@ -1117,22 +1117,22 @@ function R.command(arg, say, value)
         if frame then
             if s.point then pin(frame, n) else frame:SetScale(n) end
         end
-        say("rotation display scale " .. n)
+        say("rotation panel scale " .. n)
     elseif arg == "reset" then
         s.point = nil
         if frame then R.place(frame) end
-        say("rotation display moved back to its starting place")
+        say("rotation panel moved back to where it started")
     elseif arg == "fade" then
         s.fade = s.fade == false
         R.dirty = true
-        say("rotation display fades out of combat: " .. (s.fade and "on" or "off"))
+        say("rotation panel fade: " .. (s.fade and "on" or "off"))
     elseif arg == "buttons" then
         s.buttons = s.buttons == false
         R.dirty = true
-        say("action bar highlight " .. (s.buttons and "on" or "off"))
+        say("action bar glow " .. (s.buttons and "on" or "off"))
     elseif arg == "reads" then
         local p = db.pulls[#db.pulls]
-        if not p then say("no pull recorded since the rotation display was installed"); return end
+        if not p then say("no pull recorded yet"); return end
         local parts = {}
         for k, v in pairs(p.reads or {}) do parts[#parts + 1] = k .. "=" .. v end
         table.sort(parts)
@@ -1140,17 +1140,17 @@ function R.command(arg, say, value)
             p.casts or 0, p.picks or 0, table.concat(parts, ", ")))
         if p.error then say("error: " .. p.error) end
     elseif arg == "help" then
-        say("/fpl rotation                show or hide the display")
+        say("/fpl rotation                show or hide the panel")
         say("/fpl rotation auto|boss|1|2-4|5+  pick the pull size (now " .. s.profile .. ")")
-        say("/fpl rotation lock           lock or unlock the display's position (now " .. (s.locked and "locked" or "unlocked") .. ")")
-        say("/fpl rotation scale <0.5-2>  the display's size (now " .. tostring(s.scale or 1) .. ")")
-        say("/fpl rotation reset          move the display back to its starting place")
-        say("/fpl rotation fade           fade the display out of combat with no enemy targeted (now "
+        say("/fpl rotation lock           lock or unlock the panel (now " .. (s.locked and "locked" or "unlocked") .. ")")
+        say("/fpl rotation scale <0.5-2>  panel size (now " .. tostring(s.scale or 1) .. ")")
+        say("/fpl rotation reset          move the panel back to where it started")
+        say("/fpl rotation fade           fade out of combat with no enemy targeted (now "
             .. (s.fade == false and "off" or "on") .. ")")
-        say("/fpl rotation buttons        turn the action bar highlight on or off")
-        say("/fpl rotation check          what the action bar highlight can see (saved for the PC)")
+        say("/fpl rotation buttons        action bar glow on or off")
+        say("/fpl rotation check          what the action bar glow can see (saved for the PC)")
         say("/fpl rotation test           try the damage meter and assisted combat APIs (also runs 3 s into each pull)")
-        say("/fpl rotation reads          what the game let the display read in the last pull")
+        say("/fpl rotation reads          what the game let the panel read in the last pull")
     else
         local found = arg == "auto"
         for _, p in ipairs(d and d.profiles or {}) do
