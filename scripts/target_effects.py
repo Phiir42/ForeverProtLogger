@@ -138,6 +138,7 @@ def listed_lookup(consts, by_name):
 
 
 def print_rows(rows, out, limit):
+    """Print the aura table: damage ratio under each aura, its uncertainty, hits and the abilities behind it."""
     print(f"  {'aura':38s} {'ratio':>7} {'se':>6} {'z':>5} {'hits with':>9} {'groups':>6}  abilities", file=out)
     for r in rows[:limit] if limit else rows:
         label = f"{r['name']} ({r['key'][0]})" if r["key"][0] != r["name"] else r["name"]
@@ -149,6 +150,7 @@ def print_rows(rows, out, limit):
 
 
 def main(argv=None):
+    """Command line entry point."""
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--logs", nargs="+", help="combat log files (default: every log in the Logs folder and its archive "
                                               "that covers the window)")

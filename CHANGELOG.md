@@ -11,6 +11,10 @@
 - The next ability's action bar buttons get a green outline (default bars, Bartender4, ElvUI). The target counts as one attacker when it has you on its threat table, so a single enemy picks the 1-attacker order with enemy nameplates hidden.
 - In the mock client the next-ability mark gives the same casts as `rotation_search.run_priority` over a 30-second fight. On Forever, whether spell IDs, cooldowns and nameplate threat are readable in combat is still unknown; the display saves what each pull could read in `FPLRotationDB`.
 
+## Worn item values in the score table (2026-12-10)
+
+- The score table now holds each worn item's own value per encounter profile (`equipped[slot].scores[i] = {value, caveats}`): what you would lose by taking the item off and leaving the slot empty, in Stamina equivalents. It counts the item's stats, enchant, trinket use effect and the scored set bonuses it holds up, so each set piece's value includes the whole bonus and set pieces don't add up. It also counts a shield's armor, block value and Mithril Spike. A weapon's damage and speed and a shield's block chance and Holy Shield are not counted, because the model always has a weapon and a shield on; their caveats say so. A worn item with hit says its value assumes you are right at the hit cap. The readable report has a new "Worn items" table. The tooltip doesn't show these yet.
+
 ## 0.4.1 (2026-12-10): out-of-date score table in tooltips
 
 - A bag or bank item that isn't in the score table now says why in plain words. If a snapshot or bank scan saved after the table was built holds the item, the tooltip says the table is out of date: type `/reload`, rebuild the scores on your PC, then `/reload` again. An approximate estimate for such an item carries the same line. An item no saved scan holds says to put it in your bags, type `/fpl snapshot` and `/reload`, then rebuild. An item in the table's own scan that the build skipped gets neither line. Before, every such item said "Save the item in your bags and refresh scores", also when it was already in the bags.
@@ -60,7 +64,7 @@
 ## Effects on the target (2026-12-09)
 
 - The exporter leaves hits on a mob under a damage-changing aura out of each ability's per-hit values (mean damage and the fit on spell power). Twilight Lieutenants in Krol'dok Stronghold cast Shield Wall on themselves, and hits on them during it deal a quarter of the log's base figure. Warrior mobs in Defensive Stance take 0.90 of it. `constants.yaml` (`target_effects`) lists Shield Wall, Defensive Stance, Berserker Stance (provisional), Curse of the Elements, and Judgement of the Crusader from any caster (before, only your own). Any other non-crit hit further from its base than rounding is also left out, with the auras on that mob reported in `checks.target_effects`. Killing blows count under the auras the log removes just before them. Over the 20 logs of 7 Nov – 9 Dec, 6,469 hits leave the per-hit values, 5,147 of them under Defensive Stance, and no hit away from its base is left unexplained. The exports of the recorded Zul'Farrak and later pulls are unchanged. Crit multipliers and the other values from the parser's per-pull sums still count these hits.
-- `scripts/target_effects.py` measures each aura's effect on your hits from the logs. [Effects on the target](README.md#effects-on-the-target-target_effectspy)
+- `scripts/target_effects.py` measures each aura's effect on your hits from the logs. [Effects on the target](docs/pc-tools.md#effects-on-the-target-target_effectspy)
 
 ## Local rotation model (2026-12-09)
 
