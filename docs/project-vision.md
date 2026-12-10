@@ -20,11 +20,11 @@ Start by modeling which actions are legal, how they consume resources and time, 
 
 **Rotation.** Derive a rotation by comparing legal action sequences against an explicit goal, such as maintaining threat while surviving a boss's damage. Start each comparison with the same gear, talents, resources and encounter. Model cooldowns, the global cooldown, mana, buffs, debuffs and proc state. The observed rotation supplies a comparison and a test of the rules. The simulator should be able to find a better sequence even if I have never played it.
 
-## Where it stands (`master`, 0.4.0, 10 December 2026)
+## Where it stands (`master`, 0.4.1, 10 December 2026)
 
 - **Reproduce the character and the fight.** The addon records snapshots (sheet stats, gear, talents, spellbook, buffs, bags and bank), pull windows and threat samples, and turns on native logging in every zone. The parser and exporter join these with the native log into model inputs. Legacy points, player debuffs and other players' effects on enemies are not recorded yet.
-- **Use recorded combat.** The exporter fits conversions, coefficients and target effects from the logs and keeps each value's source and sample size. Krol'dok's five-piece proc, threat sample timing and several of the model's log-fit defaults still wait on the measurements listed in the handoff. Righteous Fury is measured as multiplying, but the model on `master` still adds the bonuses (draft PR 5).
-- **Gear.** Item tooltips show whole-loadout swap scores per recorded encounter from a table built on the PC. A new plain-stat item gets an approximate estimate in game.
+- **Use recorded combat.** The exporter fits conversions, coefficients and target effects from the logs and keeps each value's source and sample size. Krol'dok's five-piece proc, threat sample timing and several of the model's log-fit defaults still wait on the measurements listed in the handoff. Righteous Fury is measured as multiplying, and the model now multiplies.
+- **Gear.** Item tooltips show whole-loadout swap scores per recorded encounter from a table built on the PC, including listed trinket use effects, and say when the table is out of date. A new plain-stat item gets an approximate estimate in game.
 - **Rotation.** `rotation_report.py` compares the recorded casts with a shared priority and a timed search on the Zul'Farrak pulls. It runs on the PC only. The in-game display is in a draft pull request.
 
 The [README](../README.md) describes the features available today. The [handoff](../workflow/HANDOFF.md) identifies measurements and implementation work that remain open.
