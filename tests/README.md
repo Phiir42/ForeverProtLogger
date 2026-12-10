@@ -129,10 +129,10 @@ probe output), **INFERRED** (the design says it worked on Forever, the detail wa
 printed), **SYNTHETIC** (not in the probe; invented but shaped like the retail API or the
 probe's records) or **ASSUMED** (an API the design doc lists as assumed).
 
-- **Sandbox.** No `os`, `io`, `require`, `package`, `debug`, `dofile`, `loadfile`. WoW's
+- Sandbox. No `os`, `io`, `require`, `package`, `debug`, `dofile`, `loadfile`. WoW's
   library aliases (`strsplit`, `strtrim`, `strjoin`, `format`, `tinsert`, `wipe`, `bit`,
   `CopyTable`, `Mixin` ...). `string.format("%d")` works on values above 2^31.
-- **Clock and frames.** Virtual. `GetTime()` starts at 12345.678 (ms resolution); `time()`
+- Clock and frames. Virtual. `GetTime()` starts at 12345.678 (ms resolution); `time()`
   at 2026-12-08 22:00:00 local (UTC-5, derived from the fixture's stored times) and ticks
   over at whole virtual seconds; `date()` uses that zone. `Mock.advance(seconds, step)` runs
   frames of `step` seconds (default `Mock.DEFAULT_STEP` = 0.025: a 50 ms frame would sit
@@ -141,11 +141,11 @@ probe's records) or **ASSUMED** (an API the design doc lists as assumed).
   timers due by then run in due order (creation order on a tie; a timer created during a
   frame runs at the earliest in the next one, `After(0)` included), then every shown
   frame's `OnUpdate(elapsed)`.
-- **Errors.** Event handlers, scripts, timer callbacks and slash handlers each run in a
+- Errors. Event handlers, scripts, timer callbacks and slash handlers each run in a
   protected call; an error goes to `Mock.errors` and to the error handler
   (`seterrorhandler`), never swallowed; an error in the error handler is recorded too.
   `StaticPopup_Show` and `SetFormattedText` format with `string.format` and fail on a secret.
-- **Secret values.** `UnitPower` and `UnitPowerPercent` are secret always, for every unit
+- Secret values. `UnitPower` and `UnitPowerPercent` are secret always, for every unit
   (LITERAL, probe 0.1.3 l.39, l.239-240). In combat (SYNTHETIC beyond the design's
   "secret in combat"): `UnitHealth` of the player and the target, every aura field except
   `auraInstanceID` (also inside `UNIT_AURA` payloads; `points` entries too) while
@@ -158,7 +158,7 @@ probe's records) or **ASSUMED** (an API the design doc lists as assumed).
   number value"; `tostring` returns a secret *string* (the 0.1.3 probe's `<secret>` output
   is produced that way). `Mock.isSecretAnywhere(t)` returns the path of the first secret
   inside `t`, keys included (`g.secret_path()` for the DB).
-- **Frames.** `CreateFrame` with Frame, Button, CheckButton, EditBox, ScrollFrame,
+- Frames. `CreateFrame` with Frame, Button, CheckButton, EditBox, ScrollFrame,
   GameTooltip, Slider, StatusBar, MessageFrame ...; templates `GameTooltipTemplate`
   (LITERAL), `BasicFrameTemplate(WithInset)`, `BackdropTemplate` (adds `SetBackdrop` and
   the other backdrop methods; plain frames have none) and `UIPanelScrollFrameTemplate`
@@ -169,7 +169,7 @@ probe's records) or **ASSUMED** (an API the design doc lists as assumed).
   (`OnEvent`, `OnUpdate` while shown, `OnShow`, `OnHide`, `OnClick`, `OnTextChanged` ...),
   show/hide, parent/child, global names, `UISpecialFrames`, chat (`print`,
   `DEFAULT_CHAT_FRAME:AddMessage` go to `Mock.chat`).
-- **Events.** `RegisterEvent`, `RegisterUnitEvent`, `UnregisterEvent`; dispatch in
+- Events. `RegisterEvent`, `RegisterUnitEvent`, `UnregisterEvent`; dispatch in
   registration order. Known events: those probe 0.1.3 registered OK (LITERAL), `PLAYER_LOGIN`,
   `ADDON_ACTION_FORBIDDEN`/`ADDON_ACTION_BLOCKED` (the 0.1.1 release used them), the load
   and logout events (`ADDON_LOADED`, `VARIABLES_LOADED`, `PLAYER_LOGOUT`,
@@ -182,14 +182,14 @@ probe's records) or **ASSUMED** (an API the design doc lists as assumed).
   an unknown event raises. Registering `COMBAT_LOG_EVENT_UNFILTERED` raises no Lua error; it
   is not registered and `ADDON_ACTION_FORBIDDEN(addon, func)` fires (CHANGELOG 0.1.1; the
   `func` string, "UNKNOWN()", is SYNTHETIC).
-- **Timers.** `C_Timer.After` and `NewTicker` exist (LITERAL), `NewTimer` (SYNTHETIC);
+- Timers. `C_Timer.After` and `NewTicker` exist (LITERAL), `NewTimer` (SYNTHETIC);
   handles with `Cancel`/`IsCancelled`. That a callback fires is ASSUMED.
-- **Slash commands** (`SlashCmdList`, `SLASH_*n`), **StaticPopup** (ASSUMED),
+- Slash commands (`SlashCmdList`, `SLASH_*n`), **StaticPopup** (ASSUMED),
   `LoggingCombat` (read and same-state set LITERAL; switching ASSUMED; with
   `Mock.loggingAllowed = false` a switch is forbidden), `GetCVar` (`Mock.cvars`),
   combat lockdown (`InCombatLockdown()` is still false inside `PLAYER_REGEN_DISABLED`
   handlers, like the client; `UnitAffectingCombat` is already true).
-- **Game data.** The probe's character (Phiir, level 46 Paladin): build, stats, ratings,
+- Game data. The probe's character (Phiir, level 46 Paladin): build, stats, ratings,
   resistances, the 103-slot spellbook with tooltips (C_TooltipInfo has no injected lines;
   the GameTooltip gets the `SpellID`/`ItemID`/`IconID` lines another addon adds), the trait
   tree (1100, 51 nodes, 14 ranked, 37 points; unranked node positions SYNTHETIC, giving the
@@ -200,7 +200,7 @@ probe's records) or **ASSUMED** (an API the design doc lists as assumed).
   Hearthstone), instance info, GUIDs. The rest of the gear, the bag and bank contents,
   temporary enchants and most descriptions are SYNTHETIC. Everything the probe printed as
   MISSING is nil.
-- **Controls** (`Mock.*`, also `g.<name>(...)`): `enterCombat`/`leaveCombat`,
+- Controls (`Mock.*`, also `g.<name>(...)`): `enterCombat`/`leaveCombat`,
   `setTarget`/`clearTarget`, `setInstance(def)`/`leaveInstance` (fire
   `PLAYER_ENTERING_WORLD(false, false)` then `ZONE_CHANGED_NEW_AREA`), `setZone`,
   `setLogging` (no event, no call), `setCooldown`, `setDurability`, `setUncached(id)` (item
@@ -213,7 +213,7 @@ probe's records) or **ASSUMED** (an API the design doc lists as assumed).
   `setResting`, `logout`, `fire(event, ...)`; flags `secretAurasInCombat`,
   `secretInstanceInCombat`, `stagedTalents`, `loggingAllowed`, `cvars`. Each control fires
   the events the client would.
-- **Assumed APIs.** `Mock.UNVERIFIED` lists the 40 APIs and behaviours 0.2.0's design
+- Assumed APIs. `Mock.UNVERIFIED` lists the 40 APIs and behaviours 0.2.0's design
   assumed, in the order of its old "Assumed" paragraph. 0.2.0 confirmed 36 of them on the
   client (the design doc's "Confirmed by 0.2.0" paragraph); 4 are still in its "Assumed"
   paragraph (`test_mock_selftest` checks both). The
