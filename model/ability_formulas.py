@@ -125,8 +125,8 @@ def hit_table(level, mob_level, hit, crit=None, expertise=0.0):
     if dodge + parry > 100:     # far above your level
         dodge, parry = 100 * dodge / (dodge + parry), 100 * parry / (dodge + parry)
     # Expertise on the sheet takes off dodge and parry, and hit off the misses. Like the misses, dodge and parry
-    # stay below zero by the expertise above the cap: the model takes max(0, chance - change), so a swap on a capped
-    # character only counts what it takes below the cap. Each effective probability stays within 0-100%.
+    # can go below zero, by the expertise above the cap: the model takes max(0, chance - change), so a swap on a
+    # capped character counts only what it takes below the cap. Each effective probability stays within 0-100%.
     dodge, parry = dodge - expertise, parry - expertise
     avoided = max(0.0, dodge) + max(0.0, parry)
     miss = min(base - hit, 100.0 - avoided)
