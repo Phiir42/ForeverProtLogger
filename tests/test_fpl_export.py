@@ -39,6 +39,10 @@ class ParseEffects(unittest.TestCase):
         self.assertEqual(fe.parse_effects("Increases armor by 180."), {"armor": 180})
         self.assertEqual(fe.parse_effects("Spell damage increased by up to 16."), {"sp": 16})
         self.assertEqual(fe.parse_effects("Restores 10 mana every 5 sec."), {"mp5": 10})
+        rallying = ("Increases critical chance of all spells and attacks by 10%, increases Attack Power by 140, and "
+                    "increases spell damage and healing by up to 80. No effect while in a raid instance.")
+        self.assertEqual(fe.parse_effects(rallying), {"crit_pct": 10, "ap": 140, "sp": 80})
+        self.assertEqual(fe.unread_numbers(rallying), [])
 
     def test_percent_stats_are_multipliers_not_flat(self):
         self.assertEqual(fe.parse_effects("Increases stats by 10%."), {"stat_mult": 1.1})

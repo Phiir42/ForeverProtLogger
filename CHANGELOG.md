@@ -1,5 +1,9 @@
 # Changelog
 
+## Rallying Cry of the Dragonslayer (2026-12-09)
+
+- The exporter reads Forever's Rallying Cry of the Dragonslayer tooltip ("Increases critical chance of all spells and attacks by 10%, increases Attack Power by 140, and increases spell damage and healing by up to 80") as 10% crit, 140 attack power and 80 spell power. Before, it read nothing from that wording and stopped on every snapshot taken under the buff (#16 to #21 of 9 December). "increases Attack Power by" in lower case now reads as attack power.
+
 ## Exporter checks (2026-12-09)
 
 - The exporter stops on a snapshot that lists no aura while its stats show buffs: an attack speed faster than the main-hand weapon's, or the same stats as another snapshot at that level that listed buffs, your own Blessing of Kings included, whose effects show in the recorded stats (not resistances, periodic mana or an oil on the snapshot's own weapon). Snapshot #12 of 9 December was exported as buff-free with Warchief's Blessing and Arcane Intellect in its health, Intellect, mana, mana regeneration and attack speed, and with `KINGS` 1.0 although #11, with the same stats, had your own Blessing of Kings. `--list-snapshots` marks such snapshots. A snapshot with the same stats that also lists a buff constants.yaml doesn't have counts through the buffs it lists that are known. A snapshot whose stats no other snapshot shares isn't checked this way, so your own Blessing of Kings left unlisted on such a snapshot still goes unseen. A rating or hit bonus stored as `<secret>` no longer stops the export: the rating comes from constants.yaml, and the recorded hit has no value, with a note. The attack-speed comparison with the weapon now runs on every export, not only after a haste buff is removed.
