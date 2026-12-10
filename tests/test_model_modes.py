@@ -554,6 +554,13 @@ class ManaGating(unittest.TestCase):
         self.assertEqual(on["dmg"]["holy_shield"], 0)
         self.assertEqual(on["dmg"]["seal"], 0)
 
+    def test_refunds_from_blocks_cannot_fund_the_shield_that_makes_them(self):
+        # No mana and no block of your own: Holy Shield's own blocks would bring refunds, but never enough to cast it.
+        r = m.model(MANA_LIMITED=True, START_MANA=0, MP5=0, REGEN_BASE=0, SPI_REGEN=0, MANA_SPRING=0, BLOCK=0,
+                    REDOUBT=0, DEF=230, MOB_LVL=46, N_MOBS=1, MOB_SPEED=2, SS_REFUND=0.04)
+        self.assertEqual(r["info"]["shield_and_seal_kept"], 0)
+        self.assertEqual(r["dmg"]["holy_shield"], 0)
+
 
 if __name__ == "__main__":
     unittest.main()

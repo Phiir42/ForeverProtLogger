@@ -301,8 +301,8 @@ def model(c=CHAR, f=FIGHT, t=TALENTS, a=ASSUMPTIONS, swaps=None, only_stamina_we
                                   f['MOB_LVL']) for sch in RES_SCHOOLS}
     T_P = a['T_PULL']
 
-    def funded_share(st, sr):
-        """Share of Holy Shield's casts and the seal's uptime the pull's mana pays for, before the other casts."""
+    def fixed_budget(st, sr):
+        """(mana the pull has, mana all of Holy Shield's casts and the seal's uptime would cost)."""
         blocks = sr['rate'] * (sr['blk'] + sr['bcrit'])
         ss_procs = blocks / (1 + a['SS_ICD'] * blocks)
         spirit_regen = (a['REGEN_BASE'] + a['SPI_REGEN'] * st['SPI']) * a['OUT5_FRAC']
@@ -310,7 +310,7 @@ def model(c=CHAR, f=FIGHT, t=TALENTS, a=ASSUMPTIONS, swaps=None, only_stamina_we
         avail = a['START_MANA'] * st['MANA'] + income * T_P
         fixed = ((T_P / t['HS_INTERVAL'] if t['HOLY_SHIELD'] else 0.0) * a['COST_HSHIELD']
                  + T_P / a['SEAL_DUR'] * a['COST_SEAL'])
-        return min(1.0, max(0.0, avail) / fixed) if fixed else 1.0
+        return avail, fixed
 
     def evaluate(st):
         dd = st['DEF'] - mob_skill
@@ -322,13 +322,26 @@ def model(c=CHAR, f=FIGHT, t=TALENTS, a=ASSUMPTIONS, swaps=None, only_stamina_we
         kept = 1.0      # share of Holy Shield casts and seal uptime the mana pays for
         if a['MANA_LIMITED'] and t['HOLY_SHIELD']:
             # Holy Shield up for only the share the mana pays for: its blocks, procs, Reckoning swings and refunds too.
-            # The refunds depend on the blocks, so the share is settled in a few rounds.
+            # Its blocks bring refunds, so the share is the largest one whose own refunds still leave it paid for.
             sr_off = simulate(*table, dict(t, HOLY_SHIELD=False))
-            for _ in range(4):
-                kept = funded_share(st, sr)
-                sr = {k: kept * sr_on[k] + (1 - kept) * sr_off[k] for k in sr_on}
+
+            def blend(k):
+                return {key: k * sr_on[key] + (1 - k) * sr_off[key] for key in sr_on}
+
+            def surplus(k):
+                avail, fixed = fixed_budget(st, blend(k))
+                return avail - k * fixed
+
+            if surplus(1.0) < 0:
+                lo, hi = 0.0, 1.0
+                for _ in range(40):
+                    mid = (lo + hi) / 2
+                    lo, hi = (mid, hi) if surplus(mid) >= 0 else (lo, mid)
+                kept = lo
+                sr = blend(kept)
         elif a['MANA_LIMITED']:
-            kept = funded_share(st, sr)
+            avail, fixed = fixed_budget(st, sr)
+            kept = min(1.0, max(0.0, avail) / fixed) if fixed else 1.0
         dh, de = st['HIT'] - c['HIT'], st['EXP'] - c['EXP']
         l = max(0.0, 1 - (max(0.0, a['OWN_MISS'] - dh) + max(0.0, a['MOB_DODGE'] - de) + max(0.0, a['MOB_PARRY'] - de)) / 100)
         lj = max(0.0, 1 - max(0.0, a['JUDGE_MISS'] - dh) / 100)

@@ -130,7 +130,7 @@ def rules_for(ch, data, fight):
         if cooldown is None and gcd is None:
             # A slimmed spellbook entry keeps no cooldowns, and its cost reads as 0: the model's values instead.
             # Every modeled ability but the two Judgements is on the global cooldown.
-            cost = cost or fallback(name, data, 0)
+            cost = cost or fallback(name, data, 0)     # 0 stays 0 for Swift Judgement
             cooldown = fallback(name, data, 1)
             gcd = name not in (JUDGE, SWIFT)
         elif cost is None or cooldown is None:
@@ -146,7 +146,7 @@ def rules_for(ch, data, fight):
 
 # Where the export's (or the model's) ASSUMPTIONS hold an ability's cost and cooldown, for a spellbook entry without
 # them. Holy Shield's 10 s cooldown is the tooltip's on every rank; seals have none.
-FALLBACK_KEYS = {JUDGE: ("COST_J", "JUDGE_CD_TRUE"), SWIFT: ("COST_J", "SWIFT_CD"),
+FALLBACK_KEYS = {JUDGE: ("COST_J", "JUDGE_CD_TRUE"), SWIFT: (0, "SWIFT_CD"),    # Swift Judgement is free
                  STRIKE: ("COST_HSTRIKE", "HSTRIKE_CD_TRUE"), SHIELD: ("COST_HSHIELD", 10),
                  GROUND: ("COST_CONS", "CONS_CD"), FURY: ("COST_SEAL", 0), CRUSADER: ("COST_SEAL", 0)}
 

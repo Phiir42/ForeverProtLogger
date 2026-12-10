@@ -192,6 +192,9 @@ class TheoryTest(unittest.TestCase):
         self.assertEqual(strike.cooldown, self.ch.model.ASSUMPTIONS["HSTRIKE_CD_TRUE"])
         self.assertEqual(strike.cost, self.ch.model.ASSUMPTIONS["COST_HSTRIKE"])
         self.assertEqual(strike.gcd_seconds(1.5), 1.5)
+        self.ch.spells = dict(self.ch.spells, **{"Swift Judgement": dict(mana_cost=0, cooldown=None, gcd=None)})
+        rules, _ = self.rt.rules_for(self.ch, self.data, self.fight)
+        self.assertEqual(rules.actions["Swift Judgement"].cost, 0)     # free, also from a slimmed entry
 
     def test_swings_keep_crusader_up_and_holy_shield_blocks_carry_the_seal(self):
         rules, _ = self.rt.rules_for(self.ch, self.data, self.fight)

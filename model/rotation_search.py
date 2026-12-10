@@ -70,6 +70,8 @@ class RotationRules:
     shield_crusader_threat_per_proc: float = 0
     shield_fury_threat_per_proc: float = 0      # Seal of Fury on the Reckoning swings a Holy Shield block brings
     shield_fury_prevention_per_proc: float = 0  # and its absorb on them
+    shield_crusader_fury_threat_per_proc: float = 0       # Crusader's bonus on those seal hits
+    shield_crusader_fury_prevention_per_proc: float = 0
     melee_swing_seconds: float = 0   # for a described fight (rotation_theory): your swings refresh Crusader's debuff
     shield_refund_icd: float = 3
     shield_refund_mana: float = 0
@@ -232,12 +234,15 @@ class _Fight:
         if procs > 0:
             state.shield_spent_at = time
         threat = r.shield_threat_per_proc
-        if self.has_crusader(state, time):
+        crusader = self.has_crusader(state, time)
+        if crusader:
             threat += r.shield_crusader_threat_per_proc
-        fury = self.active_seal(state, time) == FURY
-        if fury:
+        if self.active_seal(state, time) == FURY:
             threat += r.shield_fury_threat_per_proc
             state.prevented += procs * r.shield_fury_prevention_per_proc
+            if crusader:
+                threat += r.shield_crusader_fury_threat_per_proc
+                state.prevented += procs * r.shield_crusader_fury_prevention_per_proc
         self.add_threat(state, procs * threat, time)
         state.prevented += procs * r.shield_prevention_per_proc
         state.mana = min(state.mana_cap, state.mana + procs * r.shield_mana_per_proc)
@@ -482,11 +487,16 @@ def _choices(encounter, state, names, deadlines):
         yield from _choices(encounter, encounter.cast(state, name), next_names, deadlines)
 
 
+def _prevented(state):
+    """Prevention up to the damage that came in so far, as in the final Result (unclamped when no damage is
+    modeled)."""
+    if isinstance(state, _State) and state.damage > 0:
+        return min(state.prevented, state.damage)
+    return state.prevented
+
+
 def _rank(state, floor, *, final=False):
-    # prevention counts only up to the damage that came in so far, as in the final Result
-    prevented = (min(state.prevented, state.damage) if isinstance(state, _State) and state.damage > 0
-                 else state.prevented)
-    defense = min(prevented, floor)
+    defense = min(_prevented(state), floor)
     mana = state.mana if isinstance(state, _State) else state.mana_remaining
     if final and defense < floor - EPSILON:
         return defense, state.threat, state.early_threat, mana
@@ -526,8 +536,8 @@ def _prune(candidates, floor, width):
     keep = {id(s): s for s in base[:width - 2 * reserve]}
     mana_value = 2.0
     margins = (
-        lambda s: (s.threat + mana_value * s.mana, s.prevented, s.early_threat),
-        lambda s: (min(s.prevented, floor), s.threat + mana_value * s.mana, s.early_threat),
+        lambda s: (s.threat + mana_value * s.mana, _prevented(s), s.early_threat),
+        lambda s: (min(_prevented(s), floor), s.threat + mana_value * s.mana, s.early_threat),
     )
     for key in margins:
         for state in sorted(unique, key=key, reverse=True)[:reserve]:
