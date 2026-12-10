@@ -30,6 +30,7 @@ README's Zul'Farrak `--snapshot 9` recipe, snapshots 11, 12 and 15).
 | model-3 | `a44fe81` | Resistance lines are listed as effects outside the score |
 | triage-6 | `b51495a` | `char_vs_pulls` names a snapshot aura by its own name |
 | model-2 | `091dd53` | The exporter stops on a slimmed snapshot; the hidden-link half doesn't occur (the addon skips such links) |
+| addon-6 | `dab4f94` | The design doc lists as seen what the 0.3.0 and 0.4.0 data show: `LoggingCombat(true)`, the bank's container, Holy spell power at combat entry outdoors, threat through whole pulls and `UnitGUID("target")` in combat. Still assumed: `LoggingCombat(false)`, account bank tabs, spell power at combat entry in an instance. Done after the review, in Claude Code's documentation claim |
 
 The re-check found the 13 findings of the `a917947` review (triage-1 to -13) fixed at `3b7cd22`. The fix behind
 triage-6 had a latent side effect, fixed in `b51495a`. triage-14 is a new finding next to one of them, found in
@@ -89,13 +90,6 @@ Each item names the evidence and a suggested fix. "Tested" means the reviewer ra
   `pcall` and can't reach `DB.errors`, and line 335 compares the event's unit with `"player"` without a secrecy test
   (`ForeverProtLogger.lua` guards the same pattern). `docs/addon-design.md` line 23 still says the addon is a single
   Lua file. No error has been observed.
-- **addon-6, `docs/addon-design.md` ~257, ~384, ~406, ~462–467.** Items listed as assumed that the 0.4.0
-  SavedVariables now show: Holy spell power read live at combat entry (13 of 13 pulls, outdoors), `LoggingCombat(true)`
-  turning logging on (`autolog_owned`), and the bank in `CharacterBankTab_1` (bag 6, 48 slots, scanned 13:48, no
-  gear). Also, at ~469–471: `UnitDetailedThreatSituation` read through whole pulls (64 of the 83 pulls with threat
-  samples hold values after 2 s, the latest at 89.6 s) and `UnitGUID("target")` in combat (149 markers, none hidden;
-  it differs from the log's GUID except in unit type, map and NPC ID). Still open: `LoggingCombat(false)`, account
-  bank tabs, spell power in instance combat. The handoff's bank and spell power items are updated.
 - **Snapshot aura reads (from export-3), `ForeverProtLogger.lua` `Snap.auras` ~1213–1248.** A failed `GetAura` call
   is skipped without a trace, so an empty aura list can't be told from an unread one. Recording failed reads (for
   example in the snapshot's `missing` table) would let the exporter stop on evidence instead of inference.

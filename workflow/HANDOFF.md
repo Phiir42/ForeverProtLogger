@@ -15,10 +15,11 @@ mitigation and the Krol'dok four-piece bonus. The
 [archive checks](../docs/parser-validation.md) give the combat log evidence.
 
 - **Slimmed snapshots (Claude Code, next).** The addon keeps whole only the newest 20 snapshots
-  (`settings.keep_full_snapshots`), and 15 were stored on 9 December alone. From the 21st, #1 is slimmed, and the
-  README's Zul'Farrak recipe changes values with only notes to say why: with #1–#4 slimmed in memory, 13 values
-  change, among them `HSTRIKE_BASE`, `MELEE_ACTIVE`, `RET_BASE` and `C_HSTRIKE`, which fall back to the model. The
-  exporter names the slimmed snapshots in effect (`f3a9f7c`) but doesn't read their texts back from `DB.texts`.
+  (`settings.keep_full_snapshots`), and 15 were stored on 9 December alone. From the 21st, #1 is slimmed and the
+  README's Zul'Farrak recipe changes 4 values slightly; from the 22nd, 13, and `HSTRIKE_BASE`, `MELEE_ACTIVE`,
+  `RET_BASE`, `C_HSTRIKE` and `C_RET` fall back to the model. The default export changes 12 tooltip values with
+  #1–#4 slimmed. The exporter names the slimmed snapshots (`f3a9f7c`, and `checks.slimmed_snapshots` since
+  `a886639`) but doesn't read their texts back from `DB.texts`, so no value's note says it lost tooltip points.
   Safe to restore from it: spell ID to rank, and an item's tooltip when exactly one archived entry for its item
   string covers the snapshot's id. Not safe: spell tooltips (a spell has several texts as spell power changes, and
   their first and last snapshots can interleave), spell costs (not archived), and anything after `keep_texts`
@@ -26,8 +27,10 @@ mitigation and the Krol'dok four-piece bonus. The
   `scripts/fpl_export.py` (`prepare_pulls`, `spell_ranks`, `tooltip_series`) and its tests.
 - **Queued login snapshot (Claude Code).** Pull #1 of 9 December ran from 02:04:51.8 to 02:05:18.5, and login
   snapshot #1 is stamped 02:05:20, after the addon's 2 s deferral for combat. `fpl_export.snapshot_at` takes only a
-  snapshot from before a pull's start, so that pull has no weapon, set bonuses or spell ranks, and Holy Strike's base
-  leaves out its 3 hits. Accepting a login snapshot taken within the deferral after the pull's end would restore them
+  snapshot from before a pull's start, so that pull has no weapon or set bonuses and no rank for the spells it didn't
+  cast (Holy Shield, Retribution Aura). Holy Strike's base leaves out its 3 hits, Retribution Aura's base its 6, and
+  the melee swing share the whole pull. Accepting a login snapshot taken within the deferral after the pull's end
+  would restore them
   (review of `b2d2fb2..3b7cd22`, export-2; check of `a1b4ac8..be14061`, docs-7).
 - **Next dungeon recording.** The SavedVariables of 9 December hold 24 pulls from 0.2.0, 70 Badlands pulls from
   0.3.0 with threat samples but logging off, and 13 solo Durotar pulls from 0.4.0 with a matching log. On the
@@ -36,14 +39,16 @@ mitigation and the Krol'dok four-piece bonus. The
   `/fpl threat` before a dungeon run with 0.4.0, then save the run with `/reload`. With the matching native log,
   run `scripts/threat_join.py --summary-only` to compare the two Righteous Fury predictions. Verify the observed target
   aggro losses and whether the client exposes live Holy spell power at the start of an instance pull (the 13 Durotar
-  pulls read it live outdoors). The [README](../README.md#threat-samples-beside-the-log-threat_joinpy) describes the
+  pulls read it live outdoors). Also cast on one mob while another is engaged and compare the engaged mob's
+  readings: `threat_join.py` counts such a cast as threat spread over every mob and leaves the interval out, which
+  hasn't been checked in game. The [README](../README.md#threat-samples-beside-the-log-threat_joinpy) describes the
   fields and the fit.
 - **Krol'dok spell power.** In the 6 December log Holy spell power rose from
   67 to 89 after Shadow Oil had expired. The later boss gear records show no
   temporary weapon enchant. The source of the extra 22 points is still unknown.
   Future exports pair the addon's Holy reading with the native log reading.
-- **Bank gear.** The bank was scanned on 9 December at 13:48 with 0.4.0: one tab (`CharacterBankTab_1`, bag 6,
-  48 slots), 15 consumable stacks and no gear. Open the bank again after storing gear there, then `/reload`.
+- **Bank gear.** The bank scan kept from 9 December (13:48:36, 0.4.0) found one tab (`CharacterBankTab_1`, bag 6,
+  48 slots), 15 kinds of consumable (35 items) and no gear. Open the bank again after storing gear there, then `/reload`.
 - **Krol'dok five-piece.** The latest level-48 sheet has five pieces. The Zul'Farrak
   pulls were at level 47 with four pieces. A level-48 run can measure the uptime
   of the stacking Stamina proc and the amount of additional health it supplies.
@@ -78,24 +83,28 @@ mitigation and the Krol'dok four-piece bonus. The
 - **Salvation spell IDs.** `threat_join.py` recognizes Blessing of Salvation at a pull's start by name only. None of
   the 20 logs on disk has it, so a pull that starts with it before `buff_info` has its name reads as Righteous Fury
   up or down. Add its IDs to `constants.yaml`, like `righteous_fury_spell_id`, from the first log that has it.
+- **Snapshots that list no aura (Claude Code).** The exporter knows such a snapshot's buffs weren't read only from
+  an attack speed faster than the weapon's or another snapshot with the same stats. #13 (your own Kings,
+  Retribution Aura and Righteous Fury) with its list emptied exports as buff-free (`KINGS` 1.0, `RET` False); only
+  the printed comparison with the pulls shows Kings and Retribution Aura in 5 of 5 pulls. Options: stop on any
+  complete snapshot that lists no helpful aura (every snapshot read so far lists tracking and Retribution Aura), or
+  take the selected pulls' starting auras as evidence. Fixing `Snap.auras` (below) removes the cause.
+- **Conversion steps (Claude Code).** A return is compared only with stat values seen since the last step, so an
+  offset after a lasting step, at a value from before it, isn't seen. Shifting the remembered values by each step
+  was tried and dropped; the [check record](review-a1b4ac8-be14061.md#verification) gives the trade-off. Revisit
+  with snapshots from a leveling session with several skill-ups.
 - **Findings for Codex.** Claude Code's [review of `b2d2fb2..3b7cd22`](review-b2d2fb2-3b7cd22.md#open-codexs-files)
-  lists 12 open findings in Codex's files, with evidence and suggested fixes: the approximate tooltip score's price
+  lists 11 open findings in Codex's files, with evidence and suggested fixes: the approximate tooltip score's price
   of lost Intellect (medium), the level-47 replay's mana record (medium), six more in the rotation scripts and
-  guide, three in `ItemScores.lua` and the design doc, and failed aura reads in `Snap.auras`, which left snapshot
-  #12's aura list empty. The exporter now stops on such a snapshot.
-
-## In progress: Claude Code
-
-Branch `claude/head-review` in the worktree `C:/CharacterExport-claude`, started from `3b7cd22` on 9 December.
-Codex: please leave the files named here to this branch until the entry is removed.
-
-- **Review of `b2d2fb2..3b7cd22`.** Review of the addon 0.4.0, export, parser, model, gear-score and rotation
-  changes, and a re-check at `3b7cd22` of the 13 findings from the review of `a917947`. The
-  [review record](review-b2d2fb2-3b7cd22.md) lists the findings, the commits on this branch that address them, and
-  the open ones in Codex's files. Next: an independent check of `a1b4ac8..claude/head-review`, then a fast-forward of
-  `master` and removal of this entry. Files: `scripts/fpl_export.py`, `model/model_modes.py`,
-  `scripts/threat_join.py`, their tests, and the `threat_join` and `target_effects` blocks of `scripts/constants.yaml`.
-  Documentation of these changes goes in `README.md`, `CHANGELOG.md` and `docs/addon-design.md`.
+  guide, two in `ItemScores.lua` and the design doc, and failed aura reads in `Snap.auras`, which left snapshot
+  #12's aura list empty. The exporter now stops on such a snapshot and leaves it out of the conversion fits.
+  The [check of `a1b4ac8..be14061`](review-a1b4ac8-be14061.md#verification) adds one in the buff table:
+  `constants.yaml` gives Blessing of Wisdom an `mp5` effect, but the logs show its mana as
+  `SPELL_PERIODIC_ENERGIZE` every 5 s (5,735 ticks on the character in the archived logs), like Mana Spring, which
+  `GetManaRegen` leaves out (#1 and #2 record MP5 0.0 under it). If Wisdom is left out too, your own Wisdom on one
+  snapshot stops another with the same stats, and `buff_independent` subtracts its mp5 (another paladin's rank 4
+  added to #15 gives MP5 −30). Give Wisdom's rows a periodic effect like Mana Spring's `mana_per_s`, after a
+  snapshot taken under Wisdom confirms it.
 
 ## Local simulator development
 
