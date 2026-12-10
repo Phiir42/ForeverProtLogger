@@ -43,7 +43,9 @@ def snapshot_equipment(records):
 
 def saved_character(data, db, consts):
     desc = data["snapshot"]
-    snap = fe.pick_snapshot(fe.snapshots(db), desc["id"])
+    snaps = fe.snapshots(db)
+    fe.restore_slimmed(db, snaps)          # an export made before the addon slimmed its snapshot still checks
+    snap = fe.pick_snapshot(snaps, desc["id"], restored=True)
     if (not snap.get("complete") or not desc.get("hash") or snap.get("hash") != desc["hash"]
             or snap.get("date") != desc["date"] or fe.level_of(snap) != desc["level"]
             or snap["header"].get("guid") != consts["character"]["guid"]):
@@ -145,7 +147,7 @@ def build(data, db, consts, paths=None):
     for r in records["equipped"]:
         if r["slot"] in (4, 19):
             continue
-        simple = (bool(r["stats"]) and not any(r.get(k) for k in ("unscored", "set_id", "set_name", "weapon", "temp_enchants"))
+        simple = (bool(r["stats"]) and not any(r.get(k) for k in ("unscored", "set_id", "set_name", "weapon", "temp_enchants", "use_effect"))
                   and r["equip_loc"] not in ("INVTYPE_SHIELD", "INVTYPE_HOLDABLE"))
         equipped[r["slot"]] = dict(key=item_key(r["link"]), name=r["name"], stats=model_modes.with_enchant(r), simple=simple)
     profiles, items, omitted = [], {}, {}
@@ -168,7 +170,9 @@ def build(data, db, consts, paths=None):
                 entry["scores"][len(profiles)] = dict(delta=row["delta"], slot=row["slot"], caveats=row["caveats"])
     if not profiles:
         raise ValueError("No encounter has a finite modeled survival score")
-    return dict(schema=1, character_guid=snap["header"]["guid"], level=fe.level_of(snap), snapshot_id=snap["id"],
+    bank = db.get("bank") if isinstance(db.get("bank"), dict) else {}
+    extra = dict(bank_time=bank["time"]) if isinstance(bank.get("time"), (int, float)) else {}
+    return dict(**extra, schema=1, character_guid=snap["header"]["guid"], level=fe.level_of(snap), snapshot_id=snap["id"],
                 zone=zone, combat_levels=data["selection"]["pull_levels"], equipped=equipped, talents=talents,
                 profiles=profiles, items=items, omitted=omitted, slots=records["slots"], item_stats={
                     k: v for k, v in consts["item_stats"].items() if isinstance(v, str)})
