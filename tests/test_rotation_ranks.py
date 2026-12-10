@@ -1,3 +1,6 @@
+"""Tests of scripts/rotation_ranks.py: Consecration rank estimates from the current tooltips and their spell power
+coefficients."""
+
 import sys
 import unittest
 from pathlib import Path
