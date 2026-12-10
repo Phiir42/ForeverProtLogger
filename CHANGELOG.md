@@ -11,6 +11,9 @@
 - The incoming table puts block before crit, as in Classic: at high block, block pushes crits off the table. Dodge, parry, block and miss stay at 0 or above against enemies far above you.
 - Armor's constant follows the attacker's level above 60 (7,285 at 63).
 - Formula mode: the sheet's expertise takes off enemy dodge and parry; Judgement's crit can sit below 0 until a gear change is added.
+- Rotation: a spellbook entry without a mana cost or cooldown (a slimmed snapshot) takes the export's or the model's value instead of 0, which had let Holy Strike be cast every GCD for free.
+- Rotation: in a described fight (`rotation_theory.py`) your white swings refresh Judgement of the Crusader, as in the logs, so it no longer runs out mid-fight. Holy Shield's blocks carry Seal of Fury's damage on the Reckoning swings they bring. Prevented damage stops at the damage that came in.
+- `rotation_theory.py --set LEVEL=N` above the export's level names the ranks the saved spellbook lacks (it models them at the highest saved rank).
 - The default weights moved (tests/fixtures/model_default_output.txt): crit and spell crit rose most, through the larger absorb; the single-target run has little net damage left, so its survival weights move furthest.
 
 ## Visual polish 3 (2026-12-10)

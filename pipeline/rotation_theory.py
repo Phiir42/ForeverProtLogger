@@ -44,6 +44,17 @@ def all_ranks(snap):
     return out
 
 
+def missing_ranks(bases, level):
+    """'Seal of Fury rank 6'-style names of ranks a character of this level has learned but the spellbook lacks."""
+    out = []
+    for name, levels in af.RANK_LEVELS.items():
+        saved = max((bases.get(name) or {}), default=0)
+        learned = sum(1 for lv in levels if lv <= level)
+        if saved and learned > saved:
+            out.append(f"{name} rank {learned}")
+    return out
+
+
 def coefficients(data):
     """The export's tooltip slopes where it has them, else ability_formulas' defaults."""
     out = {}
@@ -115,12 +126,37 @@ def rules_for(ch, data, fight):
         if not rule or name == CRUSADER and not (single and evidence["crusader_power"]):
             continue
         threat, bonus = direct.get(name, (0, 0))
-        actions[name] = Action(cost=rule.get("mana_cost") or 0, cooldown=rule.get("cooldown") or 0,
+        cost, cooldown = rule.get("mana_cost"), rule.get("cooldown")
+        if cost is None or cooldown is None:   # a slimmed snapshot keeps neither: the model's values, not 0
+            cost = fallback(name, data, 0) if cost is None else cost
+            cooldown = fallback(name, data, 1) if cooldown is None else cooldown
+        actions[name] = Action(cost=cost, cooldown=cooldown,
                                gcd=rule.get("gcd") or False, threat=threat, crusader_threat=bonus,
                                requires_target=name in (JUDGE, SWIFT, STRIKE),
                                seal=name if name.startswith("Seal of ") else None)
-    rules = RotationRules(actions=actions, **fields)
+    rules = RotationRules(actions=actions, melee_swing_seconds=ch.char["SPEED"], **fields)
     return add_ground_ranks(ch, at_level(ch, rules), data), evidence
+
+
+# Where the export's (or the model's) ASSUMPTIONS hold an ability's cost and cooldown, for a spellbook entry without
+# them. Holy Shield's 10 s cooldown is the tooltip's on every rank; seals have none.
+FALLBACK_KEYS = {JUDGE: ("COST_J", "JUDGE_CD_TRUE"), SWIFT: ("COST_J", "SWIFT_CD"),
+                 STRIKE: ("COST_HSTRIKE", "HSTRIKE_CD_TRUE"), SHIELD: ("COST_HSHIELD", 10),
+                 GROUND: ("COST_CONS", "CONS_CD"), FURY: ("COST_SEAL", 0), CRUSADER: ("COST_SEAL", 0)}
+
+
+def fallback(name, data, which):
+    """An ability's mana cost (which=0) or cooldown (which=1) from the export's ASSUMPTIONS, else the model's, for a
+    spellbook entry that has none."""
+    keys = FALLBACK_KEYS.get(name)
+    if keys is None:
+        raise ValueError(f"{name} has no {('mana cost', 'cooldown')[which]} in the spellbook and no fallback")
+    key = keys[which]
+    if not isinstance(key, str):
+        return key
+    entry = data["ASSUMPTIONS"].get(key)
+    value = entry.get("value") if isinstance(entry, dict) else entry
+    return value if value is not None else gear.fe.load_model().ASSUMPTIONS[key]
 
 
 def at_level(ch, rules):
@@ -205,6 +241,9 @@ def search(rules, length, mana, mobs, step=0.5, width=64, floor=0.0):
     """Every shared priority, best threat first, the one chosen under the prevention floor, and the timed beam
     search's result under the same floor."""
     fight = dict(target_counts=[(0, mobs)])
+    if rules.melee_swing_seconds:   # landed white swings keep Judgement of the Crusader up (rotation doc)
+        n = int(length / rules.melee_swing_seconds)
+        fight["crusader_refresh_times"] = [k * rules.melee_swing_seconds for k in range(1, n + 1)]
     tried = []
     for names, reserve in rank_choices(rules):
         keep = {}
@@ -325,6 +364,10 @@ def theory(ch, mob_level, mobs_list, length, start, armor=None, step=0.5, width=
                   "costs and the abilities learned follow the level (Seal of the Crusader is left out below it); every stat not "
                   "given with --set is the export's, and so are the passive talents (Reckoning, Iron Creed, Shield "
                   "Specialization, Improved Righteous Fury) and the enemies' swings unless set.", ""]
+    missing = missing_ranks(ch.bases, c["LEVEL"])
+    if missing:
+        lines += ["Not in the saved spellbook, so modeled at the highest saved rank: " + ", ".join(missing)
+                  + ". Damage and mana cost are understated.", ""]
     for mobs in mobs_list:
         fight = dict(fight0, N_MOBS=mobs)
         data = ch.formula_data(fight)

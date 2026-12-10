@@ -178,6 +178,22 @@ class TheoryTest(unittest.TestCase):
         self.assertAlmostEqual(safe[3].prevented, max(t[3].prevented for t in tried))
         self.assertEqual(tried[0][3].issues, ())
 
+    def test_a_spellbook_entry_without_cost_or_cooldown_takes_the_models(self):
+        self.ch.spells = dict(self.ch.spells, **{"Holy Strike": dict(gcd=1.5)})
+        rules, _ = self.rt.rules_for(self.ch, self.data, self.fight)
+        strike = rules.actions["Holy Strike"]
+        self.assertEqual(strike.cooldown, self.ch.model.ASSUMPTIONS["HSTRIKE_CD_TRUE"])
+        self.assertGreater(strike.cost, 0)
+
+    def test_swings_keep_crusader_up_and_holy_shield_blocks_carry_the_seal(self):
+        rules, _ = self.rt.rules_for(self.ch, self.data, self.fight)
+        self.assertEqual(rules.melee_swing_seconds, self.ch.char["SPEED"])
+        self.assertGreater(rules.shield_fury_threat_per_proc, 0)
+
+    def test_a_higher_level_names_the_ranks_the_spellbook_lacks(self):
+        self.assertIn("Seal of Fury rank 6", self.rt.missing_ranks(self.ch.bases, 50))
+        self.assertEqual(self.rt.missing_ranks(self.ch.bases, 30), [])
+
     def test_a_lower_level_drops_unlearned_abilities_and_ranks(self):
         self.ch.char = dict(self.ch.char, LEVEL=30)
         rules, _ = self.rt.rules_for(self.ch, self.data, dict(self.fight, MOB_LVL=30))

@@ -68,6 +68,8 @@ class RotationRules:
     shield_mana_per_second: float = 0
     shield_mana_per_proc: float = 0
     shield_crusader_threat_per_proc: float = 0
+    shield_fury_threat_per_proc: float = 0      # Seal of Fury on the Reckoning swings a Holy Shield block brings
+    melee_swing_seconds: float = 0   # for a described fight (rotation_theory): your swings refresh Crusader's debuff
     shield_refund_icd: float = 3
     shield_refund_mana: float = 0
     shield_refund_extra_per_proc: float = 0
@@ -231,6 +233,8 @@ class _Fight:
         threat = r.shield_threat_per_proc
         if self.has_crusader(state, time):
             threat += r.shield_crusader_threat_per_proc
+        if self.active_seal(state, time) == FURY:
+            threat += r.shield_fury_threat_per_proc
         self.add_threat(state, procs * threat, time)
         state.prevented += procs * r.shield_prevention_per_proc
         state.mana = min(state.mana_cap, state.mana + procs * r.shield_mana_per_proc)
@@ -433,8 +437,10 @@ class _Fight:
             result.ground_spell = name
 
     def result(self, state, floor=0, pruned=False):
-        return Result(state.casts, state.threat, state.prevented, max(0, state.damage - state.prevented),
-                      state.mana, state.issues, state.early_threat, state.prevented + EPSILON >= floor, pruned)
+        # absorbs and Holy Shield's blocks can't prevent more than came in (low-level enemies)
+        prevented = min(state.prevented, state.damage) if state.damage > 0 else state.prevented
+        return Result(state.casts, state.threat, prevented, max(0, state.damage - state.prevented),
+                      state.mana, state.issues, state.early_threat, prevented + EPSILON >= floor, pruned)
 
 
 def replay(rules, duration, start_mana, casts, *, tolerance=0.025, **fight):
