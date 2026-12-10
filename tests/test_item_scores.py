@@ -272,6 +272,42 @@ class ItemScoresTest(unittest.TestCase):
         lines = self.worn(16)
         self.assertIn(("  Boss", "+0.4 A Very Long Shield Nam..."), lines)
 
+    def test_equipped_item_value_layout(self):
+        g = self.game.G
+        VALUE = "FPL item value"
+        self.cache["profiles"][2]["samples"] = 2
+        self.cache["zone"] = "Zul'Farrak"
+        self.cache["combat_levels"] = self.game.to_lua([47])
+        for slot, scores in ((16, [dict(value=23.46, caveats=["Weapon damage and speed not counted"]),
+                                   dict(value=9.84, caveats=["Weapon damage and speed not counted",
+                                                             "Item effects outside score"])]),
+                             (6, [dict(value=4.0, caveats=[]), dict(value=-0.2, caveats=[])])):
+            self.cache["equipped"][slot]["scores"] = self.game.to_lua(scores)
+        lines = self.worn(16)
+        self.assertEqual(sum(left == VALUE for left, _ in lines), 1)
+        self.assertNotIn(HEADER, [left for left, _ in lines])
+        at = lines.index((VALUE, "equipped"))
+        self.assertEqual(lines[at + 1:at + 6], [("  Boss", "23"), ("  Pack (2 pulls)", "9.8"), ("Best upgrade", None),
+                                                ("  Boss", "+1.2 Candidate"), ("Shift: details", None)])
+        lines = self.worn(16, shift=True)
+        self.assertIn(("Zul'Farrak, level 47 combat", None), lines)
+        self.assertEqual([left for left, _ in lines].count("Weapon damage and speed not counted"), 1)
+        self.assertIn(("Item effects outside score", None), lines)
+        self.assertNotIn(("No upgrade in bags", None), lines)
+        # No upgrade for the slot: no "Best upgrade" block; with Shift, one grey line says so.
+        lines = self.worn(6)
+        self.assertIn(("  Boss", "4.0"), lines)
+        self.assertIn(("  Pack (2 pulls)", "-0.2"), lines)
+        self.assertNotIn(("Best upgrade", None), lines)
+        self.assertNotIn("no upgrade found", [right for _, right in lines])
+        self.assertIn(("No upgrade in bags", None), self.worn(6, shift=True))
+        # A rebuilt tooltip shows the block once; a changed character shows the amber line under the value header.
+        self.assertEqual(self.render(g.GetInventoryItemLink("player", 16), duplicate=True).count((VALUE, "equipped")), 1)
+        self.game.equip(17, None)
+        lines = self.worn(16)
+        self.assertEqual(lines[1:3], [(" ", None), (VALUE, None)])
+        self.assertTrue(lines[3][0].startswith("Your level, gear or talents changed"))
+
     def test_equipped_item_without_inventory_info_and_stale_states(self):
         g = self.game.G
         lines = self.render(g.GetInventoryItemLink("player", 16))  # a chat link of the worn item
