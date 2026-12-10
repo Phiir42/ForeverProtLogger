@@ -153,6 +153,58 @@ class WornValues(unittest.TestCase):
         row, = result["rows"]
         self.assertAlmostEqual(result["worn"][15]["value"], -row["delta"], places=6)
 
+    def test_aura_values_drop_the_spike_of_an_unspiked_shield(self):
+        def ret(spiked):
+            data = inputs_file()
+            shield = dict(item("Shield", "INVTYPE_SHIELD", 17, item_id=212, Armor=500), mithril_spike=spiked)
+            data["items"].update(equipped=[shield], bags=[])
+            return score_profile(m, data, {"N_MOBS": 3}, [(0.5, 30.0)])["auras"]["Retribution Aura"]
+        # Without spike damage the rest of your threat is smaller, so Retribution Aura adds a larger share.
+        self.assertGreater(ret(False), ret(True))
+
+    def test_aura_values_do_not_depend_on_your_running_devotion_aura(self):
+        def auras(kept):
+            data = inputs_file()
+            data["items"].update(equipped=[], bags=[])
+            data["buffs"] = {"kept": kept, "removed": []}
+            if kept:
+                data["CHAR"]["buff_independent"]["ARMOR"]["value"] += 505
+            return score_profile(m, data, {"N_MOBS": 3}, [(0.5, 30.0)])["auras"]
+        devotion = [dict(name="Devotion Aura", mine=True, kind="self", effects={"armor": 505})]
+        for key, value in auras([]).items():
+            self.assertAlmostEqual(auras(devotion)[key], value, places=9)
+
+    def test_resistance_aura_values_are_against_no_aura(self):
+        def auras(kept, fire, logged=None):
+            data = inputs_file()
+            data["items"].update(equipped=[], bags=[])
+            data["buffs"] = {"kept": kept, "removed": []}
+            data["CHAR"]["buff_independent"]["RES_FIRE"] = {"value": fire}
+            data["FIGHT"]["MAG_FIRE"] = {"value": 0.5}
+            data["FIGHT"]["LOG_RES_FIRE"] = {"value": logged}
+            return score_profile(m, data, {"N_MOBS": 3}, [(0.5, 30.0)])["auras"]
+        aura = [dict(name="Fire Resistance Aura", mine=True, kind="self", effects={"resist_fire": 30})]
+        # running the aura is the same as having no resistance while the logged hits passed 30 points
+        with_aura, bare = auras(aura, 30), auras([], 0, logged=30)
+        self.assertGreater(bare["Fire resistance +30"], 0)
+        for key, value in bare.items():
+            self.assertAlmostEqual(with_aura[key], value, places=9)
+        # an unreadable resistance (0) with the aura up: the aura's points don't push it below 0
+        self.assertAlmostEqual(auras(aura, 0)["Fire resistance +30"], auras([], 0, logged=0)["Fire resistance +30"])
+        # an export from before your own aura's points were recorded gives no aura values
+        self.assertIsNone(auras([dict(aura[0], effects={})], 30))
+
+    def test_an_aura_value_the_model_cannot_compute_leaves_the_gear_scores(self):
+        import model_modes
+        from unittest import mock
+        from encounter_scores import aura_values
+        def fail(*args, **kwargs):
+            raise m.SurvivalRateError("absorbs cover the damage")
+        data = inputs_file()
+        inputs = model_modes.merged(m, data, "buff_independent")[0]
+        with mock.patch.object(model_modes, "swap_values", fail):
+            self.assertIsNone(aura_values(m, data, inputs, [(0.5, 30.0)]))
+
     def test_a_worn_set_piece_counts_the_bonus_it_holds_up(self):
         data = inputs_file()
         items = data["items"]

@@ -49,8 +49,8 @@ write down what was wrong.
 - [ ] **Compact and rows.** `/fpl rotation compact` hides the conditions and the
   notes, except the aura line. `/fpl rotation rows 4` shows only the top four
   abilities.
-- [ ] **Aura line.** This needs the aura recommendation (PR 31), which fills
-  `FPLRotation.aura`; nothing on this branch fills it. With a
+- [ ] **Aura line.** The aura recommendation fills `FPLRotation.aura` out of
+  combat from the score table's aura values. With a
   different aura up, the notes start with "Aura: <name> (now <running>)" and a
   gold dot. With no aura up, the line ends in "(none up)". Once you switch to
   the named aura, the line goes away.

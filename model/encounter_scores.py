@@ -45,7 +45,45 @@ def score_profile(model_module, data, fight_overrides, pulls):
         else:
             rows.append(dict(item=row["item"], slot=slot, equipped=row["old"], where=row["where"], **value))
     return dict(weights=evaluated["weights"], rows=rows, replacements=replacements,
-                worn=worn_values(model_module, data, inputs, pulls))
+                worn=worn_values(model_module, data, inputs, pulls), auras=aura_values(model_module, data, inputs, pulls))
+
+
+RES_AURA_POINTS = (15, 30, 45, 60, 75, 90)   # resistance a rank of a resistance aura can give (30, 45, 60 in classic)
+DEVOTION_ARMOR = (55, 160, 275, 390, 505, 620, 735)   # Devotion Aura's armor by rank; the addon reads yours
+RES_AURA_STATS = ("Fire resistance", "Frost resistance", "Shadow resistance", "Nature resistance", "Arcane resistance")
+
+
+def without_no_aura(data, inputs):
+    """The inputs with your own running aura's armor and resistances taken off. The buff-independent character keeps
+    your own buffs, so with Devotion Aura up its armor would already be in the character and the aura values would
+    depend on which aura was up when the snapshot was taken."""
+    char, fight = dict(inputs["CHAR"]), dict(inputs["FIGHT"])
+    for b in (data.get("buffs") or {}).get("kept") or []:
+        if not (b.get("mine") and str(b.get("name", "")).endswith(" Aura")):
+            continue
+        if str(b["name"]).endswith(" Resistance Aura") and not b.get("effects"):
+            return None     # an export from before own auras' points were recorded: its resistance can't be taken off
+        for key, v in (b.get("effects") or {}).items():
+            if key == "armor":
+                char["ARMOR"] -= v
+            elif key.startswith("resist_") and "RES_" + key[7:].upper() in char:
+                res = "RES_" + key[7:].upper()
+                # the logged magic damage passed the resistance worn then; without a measured one the model takes
+                # the character's, which must stay the one with the aura on
+                if fight.get("LOG_" + res) is None:
+                    fight["LOG_" + res] = char[res]
+                # an unreadable resistance comes in as 0: the aura's points can't go below that
+                char[res] = max(0, (char[res] or 0) - v)
+    return {**inputs, "CHAR": char, "FIGHT": fight}
+
+
+def without_missing_spike(data, inputs):
+    """The inputs with no Mithril Spike damage when the worn shield has no spike."""
+    equipped = {r.get("slot"): r for r in (data.get("items") or {}).get("equipped") or []}
+    shield = equipped.get(17)
+    if shield and shield.get("equip_loc") == "INVTYPE_SHIELD" and model_modes.mithril_spike(shield) is False:
+        return {**inputs, "ASSUMPTIONS": {**inputs["ASSUMPTIONS"], "SPIKE_DMG": 0}}
+    return inputs
 
 
 SKIPPED_SLOTS = (4, 19)     # shirt and tabard
@@ -59,10 +97,7 @@ def worn_values(model_module, data, inputs, pulls):
     say so. Like the upgrade comparisons, a use effect counts as a change from a baseline without it, and the
     same Mithril Spike setting applies (none when the worn shield has no spike)."""
     items = data.get("items") or {}
-    equipped = {r.get("slot"): r for r in items.get("equipped") or []}
-    shield = equipped.get(17)
-    if shield and shield.get("equip_loc") == "INVTYPE_SHIELD" and model_modes.mithril_spike(shield) is False:
-        inputs = {**inputs, "ASSUMPTIONS": {**inputs["ASSUMPTIONS"], "SPIKE_DMG": 0}}
+    inputs = without_missing_spike(data, inputs)
     a = inputs["ASSUMPTIONS"]
     zero_misses = all(a.get(k) == 0 for k in ("OWN_MISS", "JUDGE_MISS", "CONS_MISS"))
     sets = {s["set_id"]: s for s in items.get("sets") or []}
@@ -99,3 +134,26 @@ def worn_values(model_module, data, inputs, pulls):
         return {}
     vals = model_modes.swap_values(model_module, inputs, pulls, swaps, general=False)
     return {slot: dict(value=-vals[slot], caveats=caveats[slot]) for slot in swaps}
+
+
+def aura_values(model_module, data, inputs, pulls):
+    """What a paladin aura is worth in this encounter, in Stamina equivalents, against no aura: Retribution Aura's
+    whole value, Devotion Aura's per point of armor (an aura's armor isn't raised by Toughness, unlike an item's) and
+    each school's resistance aura at each of RES_AURA_POINTS ("Fire resistance +45"), whole because resistance stops
+    counting at the cap. The game shows each aura's numbers; the addon reads them from the spellbook and picks the
+    best. None when the values can't be had: an old export, or a scenario where the model's survival time breaks
+    down; the gear scores don't depend on them."""
+    inputs = without_no_aura(data, without_missing_spike(data, inputs))
+    if inputs is None:
+        return None
+    off = {**inputs, "ASSUMPTIONS": {**inputs["ASSUMPTIONS"], "RET": False}}
+    toughness = inputs["TALENTS"].get("TOUGHNESS", 1.0) or 1.0
+    resist = {f"{stat} +{n}": {stat: n} for stat in RES_AURA_STATS for n in RES_AURA_POINTS}
+    resist.update({f"Devotion Aura +{n}": {"Armor": n / toughness} for n in DEVOTION_ARMOR})
+    try:
+        vals = model_modes.swap_values(model_module, off, pulls, {
+            "Retribution Aura": {"Retribution Aura": 1}, "armor": {"Armor": 100 / toughness}, **resist}, general=False)
+    except model_module.SurvivalRateError:
+        return None
+    return {"Retribution Aura": vals["Retribution Aura"], "Armor per point": vals["armor"] / 100,
+            **{k: vals[k] for k in resist}}

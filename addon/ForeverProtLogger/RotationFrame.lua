@@ -393,6 +393,7 @@ function V.badge(profile, why, count)
 end
 
 local function setGlow(ui, on)
+    ui.glowOn = on                                  -- for the change check, which runs ten times a second
     ui.glow:SetShown(on)
     ui.glowHolder:SetShown(on)
     local style = type(FPLRotation) == "table" and FPLRotation.glow_style or "proc"
@@ -436,7 +437,8 @@ end
 local function same(st, last)
     if V.missing then return false end
     -- The glow colour follows the action bars' style, which can change without the state changing.
-    if V.ui and V.ui.glow and V.ui.glow:IsShown() and V.ui.glowStyle ~= (type(FPLRotation) == "table" and FPLRotation.glow_style or "proc") then
+    local ui = V.ui
+    if ui and ui.glowOn and ui.glowStyle ~= (type(FPLRotation) == "table" and FPLRotation.glow_style or "proc") then
         return false
     end
     if not last or st.empty ~= last.empty or st.profile ~= last.profile or st.why ~= last.why
@@ -448,10 +450,13 @@ local function same(st, last)
         return false
     end
     local a, b = st.buffs, last.buffs
-    local na, nb = a and #a or 0, b and #b or 0
-    if na ~= nb then return false end
-    for i = 1, na do if a[i] ~= b[i] then return false end end
-    return samePrep(st.prep, last.prep)
+    if a or b then
+        local na, nb = a and #a or 0, b and #b or 0
+        if na ~= nb then return false end
+        for i = 1, na do if a[i] ~= b[i] then return false end end
+    end
+    -- In a pull there is no prep list, so the usual case skips the comparison.
+    return (st.prep == nil and last.prep == nil) or samePrep(st.prep, last.prep)
 end
 
 -- The buff list is copied because Rotation.lua builds a new one each refresh.

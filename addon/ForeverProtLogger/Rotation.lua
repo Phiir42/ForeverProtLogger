@@ -461,7 +461,7 @@ local function slotSpell(slot)
     end
     if not plainNumber(id) then return nil end
     local info = call("spell_name", C_Spell and C_Spell.GetSpellInfo, id)
-    return type(info) == "table" and plainString(info.name) and info.name or nil
+    return type(info) == "table" and plainString(info.name) and info.name or nil, id
 end
 
 -- The action slot a button shows: its `action` field (Blizzard bars), LibActionButton's `_state_action`, or its
@@ -528,17 +528,19 @@ local function buttonsByName()
     local now = GetTime()
     if R.bar and R.bar_time and not R.slots_changed and now - R.bar_time < 5 then return R.bar end
     R.slots_changed = nil
-    local map = {}
+    local map, ids = {}, {}
     for _, button in ipairs(candidates()) do
         local slot = slotOf(button)
         local shown = type(button.IsVisible) ~= "function" or button:IsVisible()
-        local name = shown and slot and slotSpell(slot)
+        local name, id
+        if shown and slot then name, id = slotSpell(slot) end
         if name then
             map[name] = map[name] or {}
             table.insert(map[name], button)
+            ids[button] = id
         end
     end
-    R.bar, R.bar_time = map, now
+    R.bar, R.bar_ids, R.bar_time = map, ids, now
     return map
 end
 
@@ -620,6 +622,10 @@ local function hideGlow(g)
     end
 end
 
+local AURA_NAMES = { ["Devotion Aura"] = true, ["Retribution Aura"] = true, ["Concentration Aura"] = true,
+    ["Sanctity Aura"] = true, ["Fire Resistance Aura"] = true, ["Frost Resistance Aura"] = true,
+    ["Shadow Resistance Aura"] = true, ["Nature Resistance Aura"] = true, ["Arcane Resistance Aura"] = true }
+
 -- Outline the buttons holding `name` and clear the rest.
 function R.glow(names)
     if type(names) ~= "table" then names = { names } end
@@ -628,7 +634,13 @@ function R.glow(names)
     if on then
         local map = buttonsByName()
         for _, name in ipairs(names) do
-            for _, button in ipairs(map[name] or {}) do want[button] = true end
+            local list = map[name] or {}
+            -- an aura is valued at the spellbook's rank, and a lower rank doesn't count as running it: only a
+            -- button with that rank glows, and none when the bars hold only lower ranks
+            local top = AURA_NAMES[name] and R.book and R.book[name] and R.book[name].spell_id
+            for _, button in ipairs(list) do
+                if not top or (R.bar_ids or {})[button] == top then want[button] = true end
+            end
         end
     end
     for button, g in pairs(R.glows) do
@@ -739,7 +751,7 @@ local function myAuras()
             end
         end
         table.insert(out, { name = a.name, mine = a.isFromPlayerOrPlayerPet == true or a.sourceUnit == "player",
-            left = left, text = text:lower() })
+            left = left, text = text:lower(), spell_id = plainNumber(a.spellId) and a.spellId or nil })
     end
     return out
 end
@@ -781,6 +793,78 @@ local function blessingValues(profile)
     return value, "model"
 end
 
+-- Paladin auras the model can value. Devotion: armor; a resistance aura: its school's resistance; Retribution:
+-- its own value from the PC. Concentration and the rest have no modeled value and are never suggested.
+local AURA_SCHOOL = { ["Fire Resistance Aura"] = "Fire", ["Frost Resistance Aura"] = "Frost",
+    ["Shadow Resistance Aura"] = "Shadow", ["Nature Resistance Aura"] = "Nature", ["Arcane Resistance Aura"] = "Arcane" }
+local AURAS = { "Devotion Aura", "Retribution Aura", "Fire Resistance Aura", "Frost Resistance Aura",
+    "Shadow Resistance Aura", "Nature Resistance Aura", "Arcane Resistance Aura" }
+local ALL_AURAS = { ["Concentration Aura"] = true, ["Sanctity Aura"] = true }
+for _, n in ipairs(AURAS) do ALL_AURAS[n] = true end
+
+-- The pull size's gear score profile, or nil. The table must be this character's at this level, and the profile
+-- must be this pull size's: another encounter's aura values can pick a different aura.
+local function scoreProfile(profile)
+    local scores = FPLGearScores
+    if type(scores) ~= "table" or type(scores.profiles) ~= "table" then return nil end
+    local guid, level = UnitGUID("player"), UnitLevel("player")
+    if not plainString(guid) or not plainNumber(level) then return nil end
+    if guid ~= scores.character_guid or level ~= scores.level then return nil end
+    for _, p in ipairs(scores.profiles) do
+        if type(p) == "table" and p.label == profile.label then return p end
+    end
+    return nil
+end
+
+-- The model's value of each known aura for the pull size (Stamina = 1), from the numbers in its description.
+local function auraValues(profile)
+    local p = scoreProfile(profile)
+    if type(p) ~= "table" or type(p.auras) ~= "table" or type(p.weights) ~= "table" then return {} end
+    local value = {}
+    -- a known aura whose numbers can't be read leaves no valid comparison: suggest nothing rather than the next best
+    local function known(name) return R.book and R.book[name] and true or false end
+    local armor = described("Devotion Aura", "(%d+) additional armor") or described("Devotion Aura", "armor by (%d+)")
+    if not armor and known("Devotion Aura") then return {} end
+    if armor then     -- the whole value for this rank's armor; per point only for a rank the PC didn't list
+        local whole = p.auras["Devotion Aura +" .. armor]
+        if plainNumber(whole) then value["Devotion Aura"] = whole
+        elseif plainNumber(p.auras["Armor per point"]) then value["Devotion Aura"] = armor * p.auras["Armor per point"] end
+    end
+    if R.book and R.book["Retribution Aura"] and plainNumber(p.auras["Retribution Aura"]) then
+        value["Retribution Aura"] = p.auras["Retribution Aura"]
+    end
+    for name, school in pairs(AURA_SCHOOL) do
+        local r = described(name, "(%d+) additional") or described(name, "resistance by (%d+)")
+        if not r and known(name) then return {} end
+        -- the whole aura against no aura, for its exact points: resistance stops counting at the cap
+        local v = r and p.auras[school .. " resistance +" .. r]
+        if plainNumber(v) then value[name] = v end
+    end
+    return value
+end
+
+-- The aura to switch to: the best valued one you know that no one else's aura already gives, when it isn't the one
+-- you run. Nil when yours is already the best, or nothing is valued.
+function R.bestAura(profile, auras)
+    local taken, mine = {}, nil
+    for _, a in ipairs(auras) do
+        if ALL_AURAS[a.name] then
+            -- a lower rank of your own aura than the spellbook's counts as not running it
+            local book = R.book and R.book[a.name]
+            local lower = a.mine and book and a.spell_id and book.spell_id and a.spell_id ~= book.spell_id
+            if a.mine then mine = (not lower) and a.name or nil else taken[a.name] = true end
+        end
+    end
+    local value = auraValues(profile)
+    local best, bestValue
+    for _, name in ipairs(AURAS) do
+        local v = value[name]
+        if v and v > 0 and not taken[name] and (not bestValue or v > bestValue) then best, bestValue = name, v end
+    end
+    R.aura = best and { name = best, value = bestValue, running = mine } or nil
+    if best and best ~= mine then return best end
+end
+
 -- Self-buffs to cast now: Righteous Fury when it is missing or near its end, and the best known blessing when
 -- the player's own is missing or near its end. A blessing type already on the player from someone else is out,
 -- and so is Kings under another percent-to-all-stats buff (a camp's Fish Bowl).
@@ -788,14 +872,19 @@ function R.buffs(profile)
     local now = GetTime()
     if R.need and not R.auras_changed and R.need_profile == profile and R.need_scores == FPLGearScores
         and now - R.need_time < 5 then return R.need end
+    local ok, need = pcall(R.checkBuffs, profile)
+    if not ok then      -- a failed read: suggest nothing rather than keep the last suggestion
+        R.need, R.aura = nil, nil
+        return {}
+    end
     R.auras_changed, R.need_profile, R.need_scores, R.need_time = nil, profile, FPLGearScores, now
-    R.need = R.checkBuffs(profile)
+    R.need = need
     return R.need
 end
 
 function R.checkBuffs(profile)
     local auras = myAuras()
-    if not auras or not R.book then return {} end
+    if not auras or not R.book then R.aura = nil; return {} end
     local need = {}
     local function have(name, mineOnly)
         for _, a in ipairs(auras) do
@@ -806,6 +895,9 @@ function R.checkBuffs(profile)
         local rf = have("Righteous Fury", true)
         if not rf or (rf.left and rf.left < REFRESH_S) then table.insert(need, "Righteous Fury") end
     end
+    local okA, aura = pcall(R.bestAura, profile, auras)
+    if not okA then R.aura, aura = nil, nil end     -- a failed aura read leaves the other buffs' checks standing
+    if aura then table.insert(need, aura) end
     local taken, mine, allStats = {}, nil, false
     for _, a in ipairs(auras) do
         local kind = a.name:gsub("^Greater ", "")
@@ -1035,7 +1127,8 @@ function R.refresh()
     local pull = why == "auto" and (R.pull or R.last)
     st.count = pull and pull.attackers or nil
     st.spells, st.new, st.when, st.compact, st.rows = d.spells, d.new, WHEN, s.compact == true, tonumber(s.rows) or 8
-    st.width, st.eui, st.aura, st.aura_running = tonumber(s.width), s.eui == true, auraName(R.aura), auraRunning(R.aura)
+        st.width, st.eui, st.aura, st.aura_running = tonumber(s.width), s.eui == true,
+        not R.pull and auraName(R.aura) or nil, not R.pull and auraRunning(R.aura) or nil   -- R.aura is only rechecked out of combat
     -- Consumables and kits that are missing (R.prep, filled out of combat by the data side), shown out of combat
     -- and in an instance, unless the setting is off.
     local prep = not R.pull and s.prep ~= false and type(R.prep) == "table" and #R.prep > 0 and R.prep or nil

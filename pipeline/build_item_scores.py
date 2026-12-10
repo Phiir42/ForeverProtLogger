@@ -193,6 +193,8 @@ def build(data, db, consts, paths=None, formulas=False, extra_bags=()):
         profiles.append(dict(label=label, samples=len(group), weights=weights, replacements=result["replacements"],
                              fight=fight, fallback=fallback,
                              median_seconds=statistics.median(lengths), pulls=[p["index"] for p, _ in group]))
+        if result["auras"] is not None:         # the Lua table can't hold None; no auras means no aura glow
+            profiles[-1]["auras"] = result["auras"]
         for slot, worn in (result.get("worn") or {}).items():
             if slot in equipped:
                 equipped[slot].setdefault("scores", {})[len(profiles)] = dict(value=worn["value"], caveats=worn["caveats"])
@@ -245,6 +247,14 @@ def report(cache):
             rows.append(f"Pooled inputs used for {p['label']}: {', '.join(p['fallback'])}.")
     for name, reason in cache["omitted"].items():
         rows.extend(["", f"No comparison available for {name}. {reason}"])
+    if all(p.get("auras") for p in profiles):
+        rows += ["", "## Auras", "", "Against no aura, in Stamina equivalents. Devotion Aura is shown per 100 armor; the addon uses the "
+                 "model's whole value for your rank's armor, and this per-armor value only for a rank it has no value for. A resistance aura has a whole value for each number of points, which the "
+                 "addon looks up by your rank's points.", "",
+                 "| Aura | " + " | ".join(p["label"] for p in profiles) + " |", "|---|" + "---:|" * len(profiles),
+                 "| Retribution Aura | " + " | ".join(f"{p['auras']['Retribution Aura']:.1f}" for p in profiles) + " |",
+                 "| Devotion Aura, per 100 armor | "
+                 + " | ".join(f"{100 * p['auras']['Armor per point']:.1f}" for p in profiles) + " |"]
     rows += ["", "## Worn items", "", "What each worn item is worth: the loss from taking it off and leaving the slot empty.", "",
              "| Slot | Item | " + " | ".join(p["label"] for p in profiles) + " | Not counted |",
              "|---:|---|" + "---:|" * len(profiles) + "---|"]

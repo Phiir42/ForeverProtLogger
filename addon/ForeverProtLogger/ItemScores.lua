@@ -8,6 +8,9 @@ local valueHeader = "FPL item value"         -- a worn item, when the table hold
 local SHORT = { ["1 attacker"] = "Single target", ["2-4 attackers"] = "2-4 mobs", ["5+ attackers"] = "5+ mobs" }
 local rendered = setmetatable({}, { __mode = "k" })
 local baselineOK
+-- The talent half of the check, kept apart: only a talent, level or login event can change it, while gear
+-- events come with every bag change. talentsFor is the score table's talents it answered for; nil = ask again.
+local talentsOK, talentsFor
 local function plain(value, kind)
     return type(value) == kind and not (issecretvalue and issecretvalue(value))
 end
@@ -21,8 +24,7 @@ end
 -- Keep the enchant, gem positions, suffix, instance context and bonus/modifier
 -- fields. The unique ID, viewer level/spec and owner GUID are display metadata.
 -- Keep this in step with the Python score generator's item key.
-local function itemKey(link)
-    if not plain(link, "string") then return nil end
+local function parseKey(link)
     local payload = link:match("|Hitem:([^|]+)|h") or link:match("^item:([^|]+)$")
     if not payload then return nil end
     local fields = {}
@@ -48,6 +50,20 @@ local function itemKey(link)
         result[n], n = nil, n - 1
     end
     return "item:" .. table.concat(result, ":")
+end
+
+-- Each link's key, parsed once: the gear check runs over the 17 worn links after every inventory event, and a
+-- tooltip asks for its link's key two or three times. false marks a link that has no key. Emptied at 256 links.
+local keys, keyCount = {}, 0
+local function itemKey(link)
+    if not plain(link, "string") then return nil end
+    local key = keys[link]
+    if key == nil then
+        if keyCount >= 256 then keys, keyCount = {}, 0 end
+        key = parseKey(link) or false
+        keys[link], keyCount = key, keyCount + 1
+    end
+    return key or nil
 end
 
 -- Where the addon's saved data has this item variant: "newer" when a snapshot
@@ -176,7 +192,12 @@ local function checkBaseline(cache)
             if key ~= (equipped and equipped.key or nil) then return false end
         end
     end
-    return talentsMatch(cache.talents)
+    if talentsFor ~= cache.talents then talentsOK, talentsFor = nil, cache.talents end
+    -- Staged (unapplied) talent changes may come without an event: asked each time, as talentsMatch does.
+    local config = read(C_ClassTalents and C_ClassTalents.GetActiveConfigID)
+    if plain(config, "number") and C_Traits and read(C_Traits.ConfigHasStagedChanges, config) == true then return nil end
+    if talentsOK == nil then talentsOK = talentsMatch(cache.talents) end
+    return talentsOK
 end
 
 local function matchesBaseline(cache)
@@ -185,8 +206,9 @@ local function matchesBaseline(cache)
 end
 
 local checkPending = false
-local function markDirty()
+local function markDirty(gearOnly)
     baselineOK = nil
+    if not gearOnly then talentsOK = nil end
     if checkPending or not (C_Timer and C_Timer.After) then return end
     checkPending = true
     C_Timer.After(0, function()
@@ -578,6 +600,8 @@ if processor and type(processor.AddTooltipPostCall) == "function" and itemType ~
     frame:SetScript("OnEvent", function(_, event, unit)
         -- No redraw on Shift: calling RefreshData from addon code can taint Blizzard's tooltip. The game
         -- rebuilds the tooltip on the next hover, and the Shift lines show then.
-        if event ~= "UNIT_INVENTORY_CHANGED" or unit == "player" then markDirty() end
+        if event == "PLAYER_EQUIPMENT_CHANGED" then markDirty(true)
+        elseif event == "UNIT_INVENTORY_CHANGED" then if unit == "player" then markDirty(true) end
+        else markDirty() end
     end)
 end
