@@ -38,10 +38,13 @@ def item_key(link):
 
 
 def snapshot_equipment(records):
+    """Slot -> item variant key for equipped records, the shirt (slot 4) and tabard (slot 19) left out."""
     return {r["slot"]: item_key(r["link"]) for r in records if r["slot"] not in (4, 19)}
 
 
 def saved_character(data, db, consts):
+    """The export's snapshot, its item records and its ranked talents {config_id, nodes}.
+    Raises ValueError when the snapshot, level, character, equipped variants or talent ranks don't match."""
     desc = data["snapshot"]
     snaps = fe.snapshots(db)
     fe.restore_slimmed(db, snaps)          # an export made before the addon slimmed its snapshot still checks
@@ -62,6 +65,7 @@ def saved_character(data, db, consts):
 
 
 def log_id(name):
+    """(month, day, two-digit year, hour, minute, second) strings from a native combat log filename."""
     match = fe.LOG_NAME.fullmatch(Path(name).name)
     if not match:
         raise ValueError(f"Unrecognized native combat log filename: {name}")
@@ -69,6 +73,9 @@ def log_id(name):
 
 
 def match_recordings(data, consts, paths=None):
+    """(saved pull, native pull) pairs for the export's pulls that have starting mana and a length.
+    Raises ValueError when a log is missing or a native pull's start, zone, length (within 2 ms) or
+    attacker count differs from the export."""
     selected = [p for p in data["per_pull"] if not p.get("skip") and p.get("start_mana") is not None
                 and p.get("length", 0) > 0]
     if not selected:
@@ -100,6 +107,8 @@ def match_recordings(data, consts, paths=None):
 
 
 def encounter_groups(observations):
+    """(zone, [(label, pairs)]): one group per named boss, then packs of 1, 2-4 and 5+ attackers.
+    Pulls with two boss names or no attackers are left out. All pairs must share one zone."""
     zones = {p["zone"] for _, p in observations}
     if len(zones) != 1:
         raise ValueError("Use a single-instance export to retain its combat calibration")
@@ -123,6 +132,8 @@ def encounter_groups(observations):
 
 
 def encounter_inputs(group, consts):
+    """FIGHT inputs measured from a group's native pulls, the keys left unmeasured, and (start mana, length)
+    samples. N_MOBS is the rounded mean attacker count, at least 1."""
     native = [p for _, p in group]
     measured = fe.log_values(native, consts, {})
     values = {k: measured.get(k) for k in ("MOB_LVL", "MOB_SPEED", "MOB_RAW_HIT", "PHYS_SHARE", "MOB_ARMOR",
@@ -205,6 +216,7 @@ def build(data, db, consts, paths=None, formulas=False, extra_bags=()):
 
 
 def lua(value):
+    """A Lua literal for a string, bool, finite number, dict (keys sorted) or list."""
     if isinstance(value, str):
         return '"' + re.sub(r'[\x00-\x1f"\\]', lambda m: "\\" + ("%03d" % ord(m[0]) if ord(m[0]) < 32 else m[0]), value) + '"'
     if isinstance(value, bool):
@@ -219,6 +231,7 @@ def lua(value):
 
 
 def report(cache):
+    """Markdown report of a score table: encounter profiles, worn item values and upgrade deltas in Stamina."""
     profiles = cache["profiles"]
     rows = ["# Encounter gear scores", "",
             f"Level {cache['level']}, snapshot #{cache['snapshot_id']}. {cache['zone']} combat at level "
@@ -259,6 +272,7 @@ def report(cache):
 
 
 def write_atomic(path, content):
+    """Write content to path with LF line endings through a temporary file in the same folder."""
     path.parent.mkdir(parents=True, exist_ok=True)
     temp = tempfile.NamedTemporaryFile("w", encoding="utf-8", newline="\n", dir=path.parent, delete=False)
     try:

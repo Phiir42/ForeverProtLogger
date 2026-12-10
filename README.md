@@ -33,7 +33,7 @@ model/               stat-weight model (forever_prot_weights_model.py), its mode
                      rotation_search.py, rotation_calibration.py
 docs/                project-vision.md, addon-design.md (the addon spec), pc-tools.md, savedvariables-schema.md, findings.md,
                      parser-validation.md, prompt.md, probe/ (raw probe output),
-                     model/ (the model docs), reference/ (MidnightGatherLogger, for style only; not shipped)
+                     model/ (the model docs), reference/ (the paladin research copy, and MidnightGatherLogger for style only; not shipped)
 tests/               Lua 5.1 mock of the Forever client, the addon tests, and tests of the scripts and model
 workflow/            HANDOFF.md (open work) and review records
 inputs/              local model exports, gear scores and reports (gitignored)
@@ -221,6 +221,7 @@ The all-zone setting keeps recording across dungeon entrances and exits. If a pu
 - [PC tools](docs/pc-tools.md): the combat log parser, the model inputs export, `threat_join.py`, `target_effects.py` and the model's modes.
 - [SavedVariables schema](docs/savedvariables-schema.md): every field the addon saves, and how API calls are marked confirmed or assumed.
 - [What the Forever client showed](docs/findings.md): the API probe and the first dungeon run.
+- [Paladin reference](docs/reference/forever-paladin-reference.md): game mechanics, spells, talents, gear and dungeons collected from guides and patch notes, each value tagged with its source. It is a dated copy.
 - [Addon design](docs/addon-design.md), [parser validation](docs/parser-validation.md) and the [project vision](docs/project-vision.md).
 
 ## Tests
