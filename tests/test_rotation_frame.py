@@ -90,6 +90,25 @@ class StyledDisplay(StyledBase):
         self.assertEqual(self.state().badge, "2-4 mobs (4)")           # the last pull's count stays
         g.slash("/fpl rotation 2-4")
         self.assertEqual(self.state().badge, "2-4 mobs")
+        # With a chosen size the count isn't shown, so a new count doesn't redraw.
+        g.enter_combat()
+        g.advance(0.2)
+        drawn = g.G.FPLRotationView.drawn
+        g.lua.execute("FPLRotation.pull.attackers = 2")
+        g.advance(0.5)
+        self.assertEqual(g.G.FPLRotationView.drawn, drawn)
+
+    def test_the_state_table_is_reused(self):
+        g = self.start(HIDDEN_COOLDOWNS)
+        g.lua.execute("""FPLTestStates = {}
+            local render = FPLRotationView.render
+            FPLRotationView.render = function(st, ...) FPLTestStates[st] = true; return render(st, ...) end""")
+        g.enter_combat()
+        for _ in range(5):
+            self.cast("Consecration")
+            g.advance(0.3)
+        n = g.lua.eval("(function() local n = 0 for _ in pairs(FPLTestStates) do n = n + 1 end return n end)()")
+        self.assertEqual(n, 1)
 
     def test_hidden_in_combat_has_no_glow(self):
         g = self.start(HIDDEN_COOLDOWNS)

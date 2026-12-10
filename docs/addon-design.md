@@ -266,7 +266,8 @@ when it is this character's, else the built-in table in `Rotation.lua` (Zul'Farr
   those lines and draws the state that `Rotation.lua` hands it at each refresh:
   - a header with the pull size badge: "1 mob", "2-4 mobs", "5+ mobs" or "Boss". The badge ends in "?" while the
     size is a guess. In auto mode the count of attackers in the pull follows, as in "2-4 mobs (3)";
-  - the next ability's icon (`C_Spell.GetSpellTexture`) with a gold border;
+  - the next ability's icon (`C_Spell.GetSpellTexture`) with a glow in the action bars' style: gold for the proc
+    animation, green for the plain outline;
   - one row per ability with its number, icon, name and condition, with the next one on a faint green bar;
   - the notes, each with a coloured dot.
 
@@ -276,8 +277,9 @@ when it is this character's, else the built-in table in `Rotation.lua` (Zul'Farr
   corner stays put when the width changes. `/fpl rotation compact` hides the conditions and notes, except the aura
   line, and `/fpl rotation rows` limits the list.
 
-  It redraws only when something it shows changes: the pull size or count, the next ability, the buffs, the
-  order, the notes, or a setting. It reads each icon once until `SPELLS_CHANGED`. An error in it brings the plain
+  It skips a redraw when none of these changed: the pull size, the count, the next ability, the buffs, the order,
+  the notes, the glow style or a setting. It reads each icon once until `SPELLS_CHANGED`, and an icon the client
+  hasn't loaded yet up to 10 more times. An error in it brings the plain
   text back for the session. All of this is checked in the mock only, and the look needs an in-game check.
 - **Settings page and minimap button (`Options.lua`, `Launcher.lua`).** The page is a vertical layout category of the
   game's Settings API with proxy settings (as the Forever addons Aegis Instance Journal and ProfessionShoppingList use

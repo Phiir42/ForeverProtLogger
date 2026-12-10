@@ -1,6 +1,7 @@
 # In-game checks for the panel, tooltips and settings
 
-Each item below has passed only in the mock client and still needs a check in the
+The mock client tests cover the logic behind these items, but not how the
+panel and tooltips look, taint or frame time, so each item needs a check in the
 Forever client. Install the addon with `.\tools\deploy.ps1`, type `/reload`,
 and go through the list. Mark each item with the date and what you saw, or
 write down what was wrong.
@@ -20,14 +21,17 @@ write down what was wrong.
   - With the panel locked, the grip doesn't show.
   - Reset position sets the width back to Auto.
 - [ ] **Long names.** Find a row with a long ability name and a condition, such
-  as "Blessing of Sanctuary". The condition stays at the right edge, and the name
-  is cut with "..." before it reaches the condition.
+  as "Blessing of Sanctuary". The panel widens to fit the whole name, and the
+  condition sits at the right edge. Only at 420 px is the condition cut with
+  "...".
 - [ ] **Next row.** In a pull, the row for the ability to use next has a faint
   green bar, a white name and a gold number. The other rows' names are grey.
-- [ ] **Badge.** After `/reload` and before any pull, the badge reads
-  something like "2-4 mobs?" in dim grey. During and after a pull it shows the
-  count, for example "2-4 mobs (3)". After `/fpl rotation 2-4` it reads
-  "2-4 mobs" in near-white, with no count.
+- [ ] **Badge.** With the pull size on Auto (`/fpl rotation auto`), after
+  `/reload` and before any pull, the badge reads something like "2-4 mobs?" in
+  dim grey. During and after a pull it shows the attackers counted, for example
+  "2-4 mobs (3)". If the count can't be read it keeps the "?", and a boss pull
+  shows "Boss" with no count. After `/fpl rotation 2-4` it reads "2-4 mobs" in
+  near-white, with no count, and keeps that after `/reload`.
 - [ ] **Boss header.** After `/fpl rotation boss`, the header shows the boss's
   name in place of ROTATION.
 - [ ] **Glow colour.** In a pull, the glow around the big icon matches the action
@@ -45,7 +49,8 @@ write down what was wrong.
 - [ ] **Compact and rows.** `/fpl rotation compact` hides the conditions and the
   notes, except the aura line. `/fpl rotation rows 4` shows only the top four
   abilities.
-- [ ] **Aura line.** This needs the aura table from the rotation data. With a
+- [ ] **Aura line.** This needs the aura recommendation (PR 31), which fills
+  `FPLRotation.aura`; nothing on this branch fills it. With a
   different aura up, the notes start with "Aura: <name> (now <running>)" and a
   gold dot. With no aura up, the line ends in "(none up)". Once you switch to
   the named aura, the line goes away.
@@ -54,8 +59,6 @@ write down what was wrong.
     (bronze by default on Forever), and all the text takes its font.
   - Change the accent in EllesmereUI, and the panel follows at its next redraw.
   - Turn the setting off, and the gold and the game's fonts come back.
-- [ ] **No data.** Remove `RotationData.lua` from the installed folder. The panel
-  says "No rotation data installed". Put the file back afterwards.
 
 ## Item tooltips
 

@@ -3,7 +3,7 @@
 ## Visual polish 3 (2026-12-10)
 
 - In auto mode the panel's badge shows the attackers counted in the pull, for example "2-4 mobs (3)". A guess keeps its "?", and a pull size chosen by hand shows no count.
-- `R.refresh` fills one state table in place, and only while the panel is up, instead of building a new one 10 times a second in a pull. `tests/measure_cost.py --panel` measures with the panel loaded.
+- `R.refresh` hands the panel one state table, filled in place, and only while the panel is up. It used to build a new one 10 times a second in a pull, and on each refresh with no rotation data. The badge count is part of the state only in auto mode, so a new count with a chosen pull size or a boss doesn't redraw. `tests/measure_cost.py --panel` measures with the panel loaded.
 - `workflow/IN_GAME_CHECKS.md` is regrouped by panel, tooltips and settings, with plainer wording.
 
 ## Visual polish 2 (2026-12-10)
