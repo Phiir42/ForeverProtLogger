@@ -867,7 +867,7 @@ function R.buffs(profile)
         and now - R.need_time < 5 then return R.need end
     local ok, need = pcall(R.checkBuffs, profile)
     if not ok then      -- a failed read: suggest nothing rather than keep the last suggestion
-        R.need, R.aura = nil, nil
+        R.need, R.aura, R.prep = nil, nil, nil
         return {}
     end
     R.auras_changed, R.need_profile, R.need_scores, R.need_time = nil, profile, FPLGearScores, now
@@ -877,7 +877,9 @@ end
 
 function R.checkBuffs(profile)
     local auras = myAuras()
-    if not auras or not R.book then R.aura = nil; return {} end
+    if not auras or not R.book then R.aura, R.prep = nil, nil; return {} end
+    local okP, prep = pcall(R.prepList, profile, auras)
+    R.prep = okP and prep or nil
     local need = {}
     local function have(name, mineOnly)
         for _, a in ipairs(auras) do
@@ -910,6 +912,97 @@ function R.checkBuffs(profile)
     R.blessing = best and { name = best, value = bestValue, source = source } or nil
     if best then table.insert(need, best) end
     return need
+end
+
+-- Consumables and armor kits worth having before a pull, from Wowhead's Forever tooltips (item and buff spell IDs).
+-- Spell power on each: all your threat is Holy, so Holy-only spell damage counts the same.
+local ELIXIRS = {
+    { name = "Elixir of Holy Power", item = 21546, buff = 1310077, level = 40, sp = 40 },
+    { name = "Greater Arcane Elixir", item = 13454, buff = 17539, level = 47, sp = 35 },
+}
+local FOODS = { { name = "Baked Salmon", item = 13935 }, { name = "Lobster Stew", item = 13933 } }
+local FOOD = { buff = 1249520, level = 45, sp = 28 }     -- Well Fed, the buff both foods give
+local KIT = { name = "Mystic Thick Armor Kit", item = 252462, enchant = 8489, level = 40, item_level = 25,
+    slots = { 5, 7, 10, 8 }, sp = 5, armor = 32 }
+local SLOT_NAMES = { [5] = "Chest", [7] = "Legs", [8] = "Feet", [10] = "Hands" }
+
+-- How many of an item are in the bags, and its icon.
+local function bagCount(itemID)
+    local count, icon = 0, nil
+    if not (C_Container and C_Container.GetContainerNumSlots and C_Container.GetContainerItemInfo) then return nil end
+    for bag = 0, NUM_BAG_SLOTS or 4 do
+        local okN, n = pcall(C_Container.GetContainerNumSlots, bag)
+        if okN and plainNumber(n) then
+            for slot = 1, n do
+                local ok, info = pcall(C_Container.GetContainerItemInfo, bag, slot)
+                if ok and type(info) == "table" and info.itemID == itemID and plainNumber(info.stackCount) then
+                    count, icon = count + info.stackCount, plainNumber(info.iconFileID) and info.iconFileID or icon
+                end
+            end
+        end
+    end
+    if not icon and C_Item and C_Item.GetItemInfo then
+        local ok, _, _, _, _, _, _, _, _, _, tex = pcall(C_Item.GetItemInfo, itemID)
+        if ok and plainNumber(tex) then icon = tex end
+    end
+    return count, icon
+end
+
+-- The enchant field of an equipped item's link: a number, 0 for none, nil when the link can't be read.
+local function slotEnchant(slot)
+    local ok, link = pcall(GetInventoryItemLink, "player", slot)
+    if not ok or not plainString(link) then return nil, nil end
+    return tonumber(link:match("item:%d+:(%d*)")) or 0, link
+end
+
+-- What is missing for the next pull, best value first: { kind, name, icon, count, slot, slot_name, value, known }.
+-- value is in Stamina equivalents with the pull size's weights (nil without them). A kit's value is net of the
+-- enchant it replaces, from the PC's table when the enchant is still the one it saw (nil otherwise).
+function R.prepList(profile, auras)
+    local level = UnitLevel("player")
+    if not plainNumber(level) then return nil end
+    local p = scoreProfile(profile)
+    local w = p and type(p.weights) == "table" and p.weights or nil
+    local sp = w and plainNumber(w["Spell power"]) and w["Spell power"] or nil
+    local has = {}
+    for _, a in ipairs(auras) do if a.spell_id then has[a.spell_id] = true end end
+    local out = {}
+    for _, e in ipairs(ELIXIRS) do
+        if level >= e.level and not has[e.buff] then
+            local count, icon = bagCount(e.item)
+            table.insert(out, { kind = "elixir", name = e.name, icon = icon, count = count or 0, value = sp and e.sp * sp })
+        end
+    end
+    if level >= FOOD.level and not has[FOOD.buff] then
+        local best
+        for _, f in ipairs(FOODS) do
+            local count, icon = bagCount(f.item)
+            if not best or (count or 0) > best.count then
+                best = { kind = "food", name = f.name, icon = icon, count = count or 0, value = sp and FOOD.sp * sp }
+            end
+        end
+        table.insert(out, best)
+    end
+    if level >= KIT.level then
+        local count, icon = bagCount(KIT.item)
+        local kits = p and type(p.kits) == "table" and p.kits or {}
+        for _, slot in ipairs(KIT.slots) do
+            local enchant, link = slotEnchant(slot)
+            local ilvl = link and C_Item and C_Item.GetDetailedItemLevelInfo and select(2, pcall(C_Item.GetDetailedItemLevelInfo, link))
+            if link and enchant ~= KIT.enchant and (not plainNumber(ilvl) or ilvl >= KIT.item_level) then
+                local pc = kits[slot]
+                local value = type(pc) == "table" and pc.enchant == enchant and plainNumber(pc.value) and pc.value or nil
+                table.insert(out, { kind = "kit", name = KIT.name, icon = icon, count = count or 0, slot = slot,
+                    slot_name = SLOT_NAMES[slot], value = value, known = enchant ~= nil and plainNumber(ilvl) or false })
+            end
+        end
+    end
+    table.sort(out, function(a, b)
+        if (a.value ~= nil) ~= (b.value ~= nil) then return a.value ~= nil end
+        if a.value and b.value and a.value ~= b.value then return a.value > b.value end
+        return (a.slot or 0) < (b.slot or 0)
+    end)
+    return #out > 0 and out or nil
 end
 
 -- Display ------------------------------------------------------------------------------------------------
@@ -1095,6 +1188,7 @@ function R.refresh()
     end
     -- In a pull the glow follows the rotation; out of combat it marks the self-buffs to cast before the next one.
     local glowing = { pick }
+    if R.pull then R.prep = nil end     -- consumables and kits are for before the pull
     if not R.pull then
         local okB, need = pcall(R.buffs, profile)
         glowing = okB and need or {}
