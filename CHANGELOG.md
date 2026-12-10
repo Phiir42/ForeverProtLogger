@@ -9,6 +9,7 @@ and allocates 824 KB instead of 949 KB. These are mock counts, not frame time on
 - The buff check keeps each buff's tooltip text by spell ID instead of reading every buff's tooltip every 5 seconds.
 - The prep list reads the bags in one pass, kept until `BAG_UPDATE_DELAYED` or `PLAYER_EQUIPMENT_CHANGED`; either
   event also makes the next check read the list again.
+- The prep list is built only in a dungeon or raid, so its bag and enchant reads don't run in the open world or a battleground.
 - The attacker sampler's `OnUpdate` is set only during a pull.
 - The bar look builds its 468 button names once, and refills its name-to-buttons map and the glow's tables in
   place.

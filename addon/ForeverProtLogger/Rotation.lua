@@ -916,8 +916,15 @@ end
 function R.checkBuffs(profile)
     local auras = myAuras()
     if not auras or not R.book then R.aura, R.prep = nil, nil; return {} end
-    local okP, prep = pcall(R.prepList, profile, auras)
-    R.prep = okP and prep or nil
+    -- the prep list is for a dungeon or raid; elsewhere it isn't built
+    local inside, kind
+    if IsInInstance then inside, kind = IsInInstance() end
+    if not secret(inside) and not secret(kind) and inside and (kind == "party" or kind == "raid") then
+        local okP, prep = pcall(R.prepList, profile, auras)
+        R.prep = okP and prep or nil
+    else
+        R.prep = nil
+    end
     local need = {}
     local function have(name, mineOnly)
         for _, a in ipairs(auras) do
