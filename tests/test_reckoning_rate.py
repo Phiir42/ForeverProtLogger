@@ -1,10 +1,8 @@
 """reckoning_rate.py: procs credited to the block or crit taken just before them, with the 1.5 s block lockout."""
 import os
-import sys
 import tempfile
 import unittest
 
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "pipeline"))
 import reckoning_rate as rr  # noqa: E402
 from test_parse_combatlog import GROX, REVELOSH  # noqa: E402
 

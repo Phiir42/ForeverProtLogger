@@ -3,13 +3,10 @@
 These are mock results: whether the Forever client gives plain spell IDs, cooldowns and
 nameplate threat in combat is what the display's per-pull `reads` record will show."""
 import os
-import sys
 import unittest
-from pathlib import Path
 
 from harness import ADDON_DIR, Game
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "model"))
 from rotation_search import Action, RotationRules, run_priority  # noqa: E402
 
 MAIN = os.path.join(ADDON_DIR, "ForeverProtLogger.lua")

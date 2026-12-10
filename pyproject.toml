@@ -1,0 +1,20 @@
+# Puts pipeline/ and model/ on the import path of the venv it is installed in, so scripts, tests and the refresh
+# task import each other's modules without sys.path edits. Install once per venv, from the checkout it should use:
+#   .venv\Scripts\python.exe -m pip install -e .
+# The install records this checkout's absolute paths. Running it from another worktree against the same venv points
+# that venv at the other worktree's code.
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "forever-prot-logger-pipeline"
+version = "0"
+description = "PC pipeline and model for the ForeverProtLogger addon"
+requires-python = ">=3.11"
+
+[tool.hatch.build.targets.wheel]
+bypass-selection = true
+
+[tool.hatch.build]
+dev-mode-dirs = ["pipeline", "model"]

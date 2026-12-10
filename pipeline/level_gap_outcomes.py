@@ -14,9 +14,7 @@ import collections
 import math
 import time
 from pathlib import Path
-import sys
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
 import fpl_export as fe  # noqa: E402
 import parse_combatlog as pc  # noqa: E402
 

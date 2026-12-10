@@ -15,8 +15,6 @@ import unittest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 MODEL = os.path.join(ROOT, "model", "forever_prot_weights_model.py")
-sys.path.insert(0, os.path.join(ROOT, "model"))
-sys.path.insert(0, os.path.join(ROOT, "pipeline"))
 
 import forever_prot_weights_model as m  # noqa: E402
 import model_modes as mm  # noqa: E402

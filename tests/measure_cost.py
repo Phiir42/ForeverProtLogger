@@ -9,7 +9,6 @@ import os
 import sys
 import time
 
-sys.path.insert(0, os.path.dirname(__file__))
 import test_rotation_display as trd  # noqa: E402
 from harness import Game  # noqa: E402
 

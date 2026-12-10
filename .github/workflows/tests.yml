@@ -20,4 +20,5 @@ jobs:
             pipeline/requirements.txt
             tests/requirements-test.txt
       - run: python -m pip install -r pipeline/requirements.txt -r tests/requirements-test.txt
+      - run: python -m pip install -e .
       - run: python -m unittest discover -s tests

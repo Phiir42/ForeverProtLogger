@@ -1,10 +1,7 @@
 """Redoubt in the swing simulator: by default every melee swing at you can proc it, as the logs show."""
 import os
-import sys
 import unittest
 
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-sys.path.insert(0, os.path.join(ROOT, "model"))
 import forever_prot_weights_model as m  # noqa: E402
 
 
@@ -33,7 +30,6 @@ class RedoubtRateScript(unittest.TestCase):
     """pipeline/redoubt_rate.py on a made-up log: clustered attacks are left out, procs or not."""
     def test_only_isolated_attacks_count(self):
         import tempfile
-        sys.path.insert(0, os.path.join(ROOT, "pipeline"))
         import redoubt_rate as rr
         me = 'Player-1-00000001,"Me-Realm",0x511,0x0'
         mob = 'Creature-0-1-0-1-100-0000000001,"Mob",0xa48,0x0'

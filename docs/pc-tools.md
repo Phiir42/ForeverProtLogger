@@ -10,7 +10,11 @@ Setup, once:
 cd C:\CharacterExport
 python -m venv .venv
 .venv\Scripts\python -m pip install -r pipeline\requirements.txt
+.venv\Scripts\python -m pip install -e .
 ```
+
+The second install puts `pipeline\` and `model\` on the venv's import path; without it, a script that imports a
+module from the other folder stops with `ModuleNotFoundError`.
 
 Run:
 

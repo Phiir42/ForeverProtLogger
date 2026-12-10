@@ -1,12 +1,8 @@
 """Tests for model/ability_formulas.py and pipeline/rotation_theory.py (no SavedVariables or logs needed)."""
-import sys
 import unittest
-from pathlib import Path
 from dataclasses import replace
 from types import SimpleNamespace
 
-root = Path(__file__).resolve().parents[1]
-sys.path[:0] = [str(root / "pipeline"), str(root / "model")]
 import ability_formulas as af  # noqa: E402
 
 # Tooltips of the level-48 spellbook (snapshot #41, Holy spell power 147).

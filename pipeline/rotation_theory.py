@@ -12,7 +12,6 @@ multiplying Righteous Fury), not from the logs' averages.
 import argparse
 import re
 from dataclasses import replace
-import sys
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -22,7 +21,6 @@ from rotation_calibration import calibrate
 from rotation_report import CRUSADER, FURY, GROUND, JUDGE, SHIELD, STRIKE, SWIFT, priorities
 from rotation_search import Action, RotationRules, optimize, run_priority
 
-sys.path.insert(0, str(gear.ROOT / "model"))
 import ability_formulas as af  # noqa: E402
 
 FORMULA_KEYS = ("SOF_BASE", "JOF_BASE", "HSTRIKE_BASE", "CONS_TICK", "HSHIELD_DMG", "OWN_MISS", "MOB_DODGE",

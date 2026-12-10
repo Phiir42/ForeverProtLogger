@@ -1,12 +1,9 @@
 """Tests of model/rotation_search.py: the rotation rules (global cooldown, Judgements, seals, Consecration ticks,
 Holy Shield charges, mana refunds) and the priority, replay and search functions."""
 
-import sys
 import unittest
 from dataclasses import replace
-from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "model"))
 from rotation_search import Action, CRUSADER, FURY, GROUND, RotationRules, WISDOM, optimize, replay, run_priority
 
 

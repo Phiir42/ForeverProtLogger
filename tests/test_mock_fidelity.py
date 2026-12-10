@@ -14,10 +14,8 @@ otherwise raw: the probe file has single "|" characters, as stored in the DB.
 
 import os
 import re
-import sys
 import unittest
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from harness import Game, FIXTURES_DIR, REPO_DIR, read_text  # noqa: E402
 
 FIXTURE_ADDON = os.path.join(FIXTURES_DIR, "ForeverProtLogger-0.1.3.lua")
