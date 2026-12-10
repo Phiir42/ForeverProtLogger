@@ -41,6 +41,9 @@ FIGHT = dict(MOB_LVL=41,         # LOG Krol'dok 6 Dec: median attacker level 41 
 TALENTS = dict(
     HOLY_SHIELD=True, HS_BLOCK=0.24,    # LOG pooled: Dec 1 +30.5+/-4.2, Dec 5 +19.4+/-2.2, Dec 6 +28.7+/-3.0 -> 23.8 (logs disagree, p~0.01)
     HS_INTERVAL=10.0,                   # on cooldown (v3 rotation). LOG Dec 5: you cast it every 22.7 s
+    REDOUBT_ANY_SWING=True,             # LOG 6-9 Dec: Redoubt procs on ~10% of ALL melee swings at you: hits 10.3%,
+                                        # blocks 9.9%, misses 11.2%, dodges 8.3%, parries 10.7% (n 330-2,713 each);
+                                        # False = only on swings that land (the tooltip's "damaging melee hit")
     REDOUBT=0.235,                      # LOG: six logs, all below 30%: +19.3, 23.7, 26.3, 25.3, 23.7, 21.3 (Dec 6)
     RECK_BLOCK=0.32, RECK_CRIT=0.80,    # Reckoning 4/5 (level 46): ASSUMED linear from the 3/5 tooltip (24% block, 1.5 s lockout; 60% crit)
     TOUGHNESS=1.06,                     # 3/5
@@ -137,6 +140,7 @@ def simulate(m, d, p, c, b0, n_mobs, speed, tal):
         return _SIMS[key]
     t, u1, u2, u3, T = _stream(n_mobs, speed)
     hs_on, hsb, rb, hint = tal['HOLY_SHIELD'], tal['HS_BLOCK'], tal['REDOUBT'], tal['HS_INTERVAL']
+    any_swing = tal.get('REDOUBT_ANY_SWING', True)
     rkb, rkc = tal['RECK_BLOCK'], tal['RECK_CRIT']
     avoid = m + d + p
     hs_ch, hs_next, hs_exp = 0, 0.0, -1.0
@@ -164,6 +168,8 @@ def simulate(m, d, p, c, b0, n_mobs, speed, tal):
                 S_red += 1
             u = u1[i]
             if u < avoid:
+                if any_swing and rb > 0 and u2[i] < 0.10:
+                    red_left, red_end = 5, ti + 10.0
                 continue
             v = (u - avoid) / (1 - avoid)
             blocked = v < B
@@ -202,6 +208,8 @@ def simulate(m, d, p, c, b0, n_mobs, speed, tal):
             S_red += 1
         u = u1[i]
         if u < avoid:
+            if any_swing and rb > 0 and u2[i] < 0.10:   # a miss, dodge or parry also procs Redoubt (LOG)
+                red_left, red_end = 5, ti + 10.0
             continue
         u -= avoid
         if u < B:

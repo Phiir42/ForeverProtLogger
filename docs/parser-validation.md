@@ -206,3 +206,25 @@ The native cast cost field lists 320 mana for Consecration. Twelve clean before-
 Native casts and aura events resolve the four-charge limit on Holy Shield, separate Judgement cooldowns, and the seal or cooldown already active when a pull started. The Gahz'rilla pull began with Seal of Wisdom. One seal proc returned 50 mana and 17 Judgement of Wisdom procs returned 33 each. The Mana Well camp buff supplied 29 mana per five seconds on the earlier pulls. The model applies observed incapacitates from Hex, Petrify and Freeze Solid. Across those windows the player made no white attacks and blocked none of the 15 recorded incoming swings.
 
 The comparison assumes Righteous Fury for both candidate and recorded cast schedules. Native aura changes and the addon's buffs show that it expired on pull #50 and was recast on #57. Measured threat on each enemy and the optimal taunt target still need matched threat samples. [Rotation workflow](../README.md#rotation-comparison)
+
+## Redoubt procs on every swing (2026-12-10)
+
+`scripts/redoubt_rate.py` credits each Redoubt aura applied or refreshed on Phiir to the attack that reached him within
+0.06 s before it. Over the logs of 6, 8 and 9 Dec:
+
+| Attack | Count | Redoubt procs |
+|---|---:|---:|
+| Swing that hit | 2,713 | 10.3% +/- 0.6 |
+| Swing partly blocked | 1,462 | 9.9% +/- 0.8 |
+| Swing missed | 480 | 11.2% +/- 1.4 |
+| Swing dodged | 412 | 8.3% +/- 1.4 |
+| Swing parried | 392 | 10.7% +/- 1.6 |
+| Swing blocked in full | 330 | 10.0% +/- 1.7 |
+| Swing crit | 180 | 10.0% +/- 2.2 |
+| Physical special that hit | 656 | 7.3% +/- 1.0 |
+| Magic spell that hit | 317 | 0.6% +/- 0.4 |
+
+Every melee swing has the 10% chance, also the ones you avoid; the tooltip says "damaging melee hit". Magic spells
+don't proc it. The simulator rolled Redoubt only on swings that landed; `TALENTS.REDOUBT_ANY_SWING` (default True)
+now rolls it on every swing. Blocked physical specials also use a Redoubt charge (78 of 665 charges used in the
+8 Dec log), which the simulator doesn't model: it has no specials.

@@ -1,5 +1,9 @@
 # Changelog
 
+## Redoubt procs on every swing (2026-12-10)
+
+- The logs show Redoubt's 10% chance on every melee swing at you, including misses, dodges, parries and full blocks (about 10% each over 6,000 swings), not only on hits that land. The simulator now rolls it on every swing (`TALENTS.REDOUBT_ANY_SWING`, default True). Redoubt is up more often, so block value and avoidance weigh a little more: in the default output Dodge and Parry go from 3.61 to 4.17 and Block value from 2.16 to 2.29 per point, in Stamina equivalents. `scripts/redoubt_rate.py` measures the proc chance by attack type.
+
 ## Rotation from game formulas (2026-12-10)
 
 - `model/ability_formulas.py` derives each ability's per-hit damage from its rank's tooltip less the spell power coefficient times the tooltip's spell power, and the miss, dodge, parry and glancing chances from the level difference (Classic formulas, Forever's single hit stat). Righteous Fury multiplies (x1.8 x1.9 on Holy). Lower Consecration ranks keep the full coefficient.
