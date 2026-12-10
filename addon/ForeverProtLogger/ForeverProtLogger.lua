@@ -1,5 +1,5 @@
 --[[
-    ForeverProtLogger v0.5.1
+    ForeverProtLogger v0.5.2
     ========================
     Records character snapshots and pull windows for the Protection
     Paladin stat-weight model (model/forever_prot_weights_model.py), samples threat
@@ -42,7 +42,7 @@
 
 local ADDON_NAME = ...
 ADDON_NAME = ADDON_NAME or "ForeverProtLogger"
-local VERSION        = "0.5.1"
+local VERSION        = "0.5.2"
 local SCHEMA_VERSION = 3   -- 3: snapshot sections may be { same_as = id } (Snap.SHARED)
 
 local DB                                  -- = ForeverProtLoggerDB, set at PLAYER_LOGIN
@@ -900,7 +900,7 @@ function UI.showLines(titleText, lines)
     local esc = {}
     for i, l in ipairs(lines) do esc[i] = U.escapePipes(l) end
     if not UI.showText(titleText, table.concat(esc, "\n")) then
-        U.say("Printing to chat instead.")
+        U.say("printing to chat instead.")
         for _, l in ipairs(lines) do print(l) end
     end
 end
@@ -2047,7 +2047,7 @@ function Bank.scan(announce)
         end
     else
         Snap.retryWanted = not Bank.retried
-        if announce then U.say("No bank containers were readable. The bank scan will retry once.") end
+        if announce then U.say("no bank containers were readable; retrying once.") end
     end
     if Snap.retryWanted and Bank.open and not Bank.retried then
         Bank.retried = true
@@ -2657,7 +2657,7 @@ function Autolog.checkAdvanced()
     local v = Autolog.cvar()
     if v ~= nil and tostring(v) ~= "1" then
         Autolog.advWarned = true
-        U.say("advanced combat logging is off; parse_combatlog.py needs it (System > Network > Advanced Combat Logging).")
+        U.say("advanced combat logging is off; the PC log parser needs it (System > Network > Advanced Combat Logging).")
     end
 end
 
@@ -3170,7 +3170,7 @@ Ev.on("COMBAT_LOG_EVENT_UNFILTERED", Probe.onCLEU)
 
 function Probe.startCleu()
     if Ev.ok.COMBAT_LOG_EVENT_UNFILTERED == "FORBIDDEN" then
-        U.say("|cffff6060The client blocks COMBAT_LOG_EVENT_UNFILTERED for addons; no capture possible.|r")
+        U.say("|cffff6060the client blocks COMBAT_LOG_EVENT_UNFILTERED for addons, so there is nothing to capture.|r")
         return
     end
     -- Expect an error popup here if the event is protected; that is the test.
@@ -3475,8 +3475,7 @@ function Cmd.run(msg)
         elseif cmd == "probe" then Cmd.probe(args[2], args[3])
         else Cmd.errors() end
     else
-        U.say("unknown command '" .. cmd .. "'")
-        Cmd.help()
+        U.say("unknown command '" .. cmd .. "'; /fpl help lists the commands.")
     end
 end
 
@@ -3491,7 +3490,7 @@ FPLSettings = {
 
 SLASH_FPL1 = "/fpl"
 SlashCmdList["FPL"] = function(msg)
-    if not DB then U.say("not initialised yet"); return end
+    if not DB then U.say("still loading; try again in a moment."); return end
     local ok, err = pcall(Cmd.run, msg)
     if not ok then U.error("/fpl " .. tostring(msg), err) end
     -- An open settings page reads the changed setting again.

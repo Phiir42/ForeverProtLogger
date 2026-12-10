@@ -932,7 +932,14 @@ local FOODS = { { name = "Baked Salmon", item = 13935 }, { name = "Lobster Stew"
 local FOOD = { buff = 1249520, level = 45, sp = 28 }     -- Well Fed, the buff both foods give
 local KIT = { name = "Mystic Thick Armor Kit", item = 252462, enchant = 8489, level = 40, item_level = 25,
     slots = { 5, 7, 10, 8 }, sp = 5, armor = 32 }
-local SLOT_NAMES = { [5] = "Chest", [7] = "Legs", [8] = "Feet", [10] = "Hands" }
+-- the client's own slot names (INVTYPE_CHEST and so on), English when a global is missing
+local SLOT_GLOBALS = { [5] = { "INVTYPE_CHEST", "Chest" }, [7] = { "INVTYPE_LEGS", "Legs" },
+    [8] = { "INVTYPE_FEET", "Feet" }, [10] = { "INVTYPE_HAND", "Hands" } }
+local function slotName(slot)
+    local g = SLOT_GLOBALS[slot]
+    local text = g and _G[g[1]]
+    return plainString(text) and text or (g and g[2])
+end
 
 -- How many of an item are in the bags, and its icon.
 local function bagCount(itemID)
@@ -1001,7 +1008,7 @@ function R.prepList(profile, auras)
                 local pc = kits[slot]
                 local value = type(pc) == "table" and pc.enchant == enchant and plainNumber(pc.value) and pc.value or nil
                 table.insert(out, { kind = "kit", name = KIT.name, icon = icon, count = count or 0, slot = slot,
-                    slot_name = SLOT_NAMES[slot], value = value, known = enchant ~= nil and plainNumber(ilvl) or false })
+                    slot_name = slotName(slot), value = value, known = enchant ~= nil and plainNumber(ilvl) or false })
             end
         end
     end
