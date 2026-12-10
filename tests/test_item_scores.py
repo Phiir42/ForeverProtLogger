@@ -179,6 +179,19 @@ class ItemScoresTest(unittest.TestCase):
         lines = self.render(trinket)
         self.assertNotIn((STALE, None), lines)
         self.assertNotIn((UNSAVED, None), lines)
+        # Snapshot 15's bags stored once in an equal snapshot 16 read as two whole copies would.
+        gear = self.game.G.ForeverProtLoggerDB.snapshots[1].bags.gear
+        L = self.game.to_lua
+        self.game.G.ForeverProtLoggerDB = L(dict(snapshots=[dict(id=15, bags=dict(gear=[])), dict(id=16)]))
+        db = self.game.G.ForeverProtLoggerDB
+        db.snapshots[1].bags.gear, db.snapshots[2].bags = gear, L(dict(gear=[]))
+        db.snapshots[2].bags.gear = gear
+        whole = self.render(trinket)
+        db.snapshots[1].bags = L(dict(same_as=16))
+        self.assertEqual(self.render(trinket), whole)
+        db.snapshots[1].bags = L(dict(same_as=99))                  # points nowhere: as if it had no bags
+        db.snapshots[2].bags = L(dict(gear=[]))
+        self.assertIn((UNSAVED, None), self.render(trinket))
         self.saved(None, trinket, bank_time=2000)
         self.assertIn((STALE, None), self.render(trinket))
 
