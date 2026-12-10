@@ -13,6 +13,8 @@ import sys
 import tempfile
 import unittest
 
+import local_data
+
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "scripts"))
 
@@ -558,7 +560,7 @@ class RighteousFuryTooltip(unittest.TestCase):
         self.assertIsNone(tj.rf_tooltip(dict(snapshots=[snap(3, False, 50, 50)]), consts))
 
 
-SV = fe.load_constants()["paths"]["saved_variables"]
+SV = local_data.saved_variables(fe.load_constants())
 
 
 @unittest.skipUnless(os.path.exists(SV), "the game's SavedVariables aren't on this machine")

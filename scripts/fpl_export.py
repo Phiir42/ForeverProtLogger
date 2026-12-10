@@ -1243,6 +1243,10 @@ def item_record(item, consts, rp, level):
             group, count = restriction.groups()
             record["equip_limit"] = dict(group=group.casefold() if group else None, count=int(count or 1))
             break
+    use = (consts.get("use_effects") or {}).get(num(item.get("item_id")))
+    if use and (use.get("heal") or use.get("mana")):
+        record["use_effect"] = {k: use[k] for k in ("cooldown_s", "heal", "mana") if use.get(k) is not None}
+        record["unscored"] = [u for u in record["unscored"] if not u.startswith("Use:")]
     spike_id = consts["gear"].get("mithril_spike_enchant_id")
     enchant_id = num(item.get("enchant_id"))
     if item.get("equip_loc") == "INVTYPE_SHIELD" and enchant_id is not None and spike_id is not None:
@@ -2231,6 +2235,19 @@ def json_safe(x):
     return x
 
 
+def pull_interval(pulls, consts):
+    """Mean time from one pull's start to the next pull's start in the same log, each gap capped at
+    export.pull_gap_cap_s (a longer gap is a break), and the number of gaps. The dungeon's pace: how often a use effect
+    with a long cooldown is ready."""
+    cap = (consts.get("export") or {}).get("pull_gap_cap_s", 600)
+    starts = collections.defaultdict(set)
+    for p in pulls:
+        if num(p.get("t_start")) is not None:
+            starts[p.get("log")].add(p["t_start"])
+    gaps = [min(b - a, cap) for ts in starts.values() for a, b in zip(sorted(ts), sorted(ts)[1:])]
+    return (statistics.mean(gaps) if gaps else None), len(gaps)
+
+
 def log_values(pulls, consts, ctx):
     """Every scalar the export takes from the logs, for one set of pulls."""
     s = pc.summarize(pulls, consts)
@@ -2411,6 +2428,7 @@ def log_values(pulls, consts, ctx):
     out["MANA_SPRING"] = (ms["total"] / T) if ms and T else 0.0
     durs = [p["duration_s"] for p in pulls]
     out["T_PULL"] = statistics.mean(durs) if durs else None
+    out["PULL_INTERVAL"], out["PULL_INTERVAL|n"] = pull_interval(pulls, consts)
     sm = [x for x in ((p["_start_mana"][0] if "_start_mana" in p else start_mana(p, float("inf"))[0]) for p in pulls)
           if x is not None]
     out["START_MANA"] = statistics.mean(sm) if sm else None
@@ -2827,6 +2845,8 @@ def assumption_values(tal, book, lv, se, n_pulls, conv, items, auras, consts, mo
             a["SS_ICD"] = V(float(m.group(1)), T)
     logv("MANA_SPRING", nd=3, note="mana per second from Mana Spring in the pulls")
     logv("T_PULL", nd=1, note="mean pull length, s")
+    logv("PULL_INTERVAL", nd=1, note="mean time from a pull's start to the next one's in the same log, gaps capped at "
+         f"{(consts.get('export') or {}).get('pull_gap_cap_s', 600)} s")
     logv("START_MANA", nd=3, note="mean mana at the start of a pull, as a share of max")
     return a
 
@@ -2955,7 +2975,8 @@ def not_filled(asm):
         "RF": "Whether Righteous Fury's extra Holy threat (RF_HOLY) adds to its bonus to all threat (RF_ALL: x2.7 with "
               "the tooltip's 80% and 90%) or multiplies it (x3.42). The first threat samples beside a log (9 Dec, 13 "
               "solo pulls in Durotar, threat_join.py) read white swings x1.80 and Holy damage x3.42, the multiplying "
-              "reading; the model keeps its own choice until a dungeon recording confirms it.",
+              "reading, and the 31 Wailing Caverns pulls of 9 Dec confirm it (Holy 1.92 x physical, 'mult' predicts 1.90 and "
+              "'add' 1.50), so the model multiplies.",
         "LAM": "How much threat counts against survival: a choice, not a measurement.",
         "MANA_LIMITED": "Casts limited by mana (v3) or fixed rates (v2): a modelling choice.",
     }
