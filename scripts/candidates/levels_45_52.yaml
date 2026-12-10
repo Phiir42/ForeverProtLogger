@@ -19,9 +19,9 @@ items:
     weapon: {min: 37, max: 69, speed: 1.50}
     stats: {}
     unscored: ["Chance on hit: an extra attack (rate unknown on Forever)"]
-    # Scored as a 1.5 s weapon with no proc: -8 to -15 against Sacrificial Sword at level 48 (Zul'Farrak profiles).
-    # As a faster weapon, a proc chance p per swing is speed 1.5 / (1 + p). Against Arbiter's Blade it ties on one
-    # attacker and Gahz'rilla at p = 0.10 and wins above that; on packs the Blade wins up to p = 0.20 at least.
+    # Scored with no proc: -8 to -15 against Sacrificial Sword at level 48 (Zul'Farrak profiles). With the proc as the
+    # model stat "Extra attack chance" (added swings, same weapon speed), it matches Arbiter's Blade on one attacker at
+    # about 14% per swing and on Gahz'rilla at about 19%; on packs the Blade still wins at 30%.
   - name: Hurley's Tankard
     from: Hurley Blackbreath, BRD
     equip_loc: INVTYPE_WEAPONMAINHAND
@@ -135,10 +135,10 @@ enhancements:
     stats: {"Spell power": 40}
     note: "Level 40, 30 min. +40 Holy spell damage: all your threat spells are Holy"
   - name: Mystic Thick Armor Kit
-    count: 4
+    slots: [5, 7, 10, 8]          # chest, legs, hands, feet: each replaces the enchant there
     stats: {"Spell power": 5, Armor: 32}
-    note: "Level 40, permanent, on chest, legs, hands and feet (item level 25+); replaces an enchant already there"
+    note: "Level 40, permanent, on chest, legs, hands and feet (item level 25+)"
   - name: Mystic Rugged Armor Kit
-    count: 4
+    slots: [5, 7, 10, 8]
     stats: {"Spell power": 6, Armor: 40}
     note: "Level 50, item level 35+"

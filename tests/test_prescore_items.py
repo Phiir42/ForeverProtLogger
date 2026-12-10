@@ -54,6 +54,14 @@ class Enhancements(unittest.TestCase):
         self.assertAlmostEqual(elixir["cells"][1], 16.0)
         self.assertIn("| Kit x4 | +16.4 | — |", pi.enhancement_table(cache, [kit, elixir]))
 
+    def test_an_enchant_on_listed_slots_is_net_of_the_one_it_replaces(self):
+        cache = {"profiles": [{"label": "A", "weights": {"Spell power": 0.5, "Armor": 0.05, "Strength": 0.2}}]}
+        spec = {"enhancements": [dict(name="Kit", slots=[7, 10], stats={"Spell power": 5, "Armor": 32})]}
+        worn = [dict(slot=10, enchant={"Strength": 7}), dict(slot=7, enchant={})]
+        kit, = pi.enhancements(cache, spec, worn)
+        self.assertEqual(kit["name"], "Kit x2")
+        self.assertAlmostEqual(kit["cells"][0], 2 * (2.5 + 1.6) - 7 * 0.2)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -284,6 +284,7 @@ def model(c=CHAR, f=FIGHT, t=TALENTS, a=ASSUMPTIONS, swaps=None, only_stamina_we
                 SPIKE_DMG=a['SPIKE_DMG'])
     base['RESOLVE'] = a.get('KROLDOK_HEAL_PER_BLOCK', 0)
     base['HEAL_PS'] = 0.0                 # healing per second from use effects (a swap's change only)
+    base['XA'] = 0.0                      # extra attacks per regular swing (a swap's "Extra attack chance" only)
     for sch in RES_SCHOOLS:
         base['RES_' + sch] = c.get('RES_' + sch) or 0
     # the logged magic damage passed the resistance worn then (FIGHT LOG_RES_<S>), else the recorded one
@@ -335,7 +336,7 @@ def model(c=CHAR, f=FIGHT, t=TALENTS, a=ASSUMPTIONS, swaps=None, only_stamina_we
         # damage per second by source
         w = W_AVG + (st['AP'] - c['AP']) / 14 * s
         e = sr['reck']
-        swings = MA / s + e
+        swings = MA / s * (1 + st['XA']) + e      # XA: extra attacks per regular swing from an item's proc
         # damage per cast of the mana-gated abilities
         per_j = lj * cj * (a['JOF_BASE'] + a['C_JOF'] * st['SP'])
         per_h = l * cs * (a['HSTRIKE_WPN'] * w + a['HSTRIKE_BASE'] + a['C_HSTRIKE'] * st['SP'])
@@ -437,6 +438,9 @@ def model(c=CHAR, f=FIGHT, t=TALENTS, a=ASSUMPTIONS, swaps=None, only_stamina_we
                 continue
             if name == "Krol'dok Resolve healing":
                 st['RESOLVE'] += amount
+                continue
+            if name == 'Extra attack chance':     # per swing, as a fraction: Flurry Axe, Ironfoe and the like
+                st['XA'] += amount
                 continue
             if name == 'Use healing per s':
                 st['HEAL_PS'] += amount

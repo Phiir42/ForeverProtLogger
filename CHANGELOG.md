@@ -2,8 +2,9 @@
 
 ## Pre-scores for levels 45 to 52, consumables and enchants (2026-12-10)
 
-- `scripts/candidates/levels_45_52.yaml`: 22 tank items with Forever stats from Wowhead (weapons, Blacksmithing Warder's pieces, BRD and Sunken Temple drops, Stockade Pauldrons). At level 48 on the Zul'Farrak profiles: Crest of Supremacy +28 to +67, Stockade Pauldrons +17 to +25, Foreman's Head Protector +16 to +27, Warder's Sabatons +13 to +21, Arbiter's Blade +8 to +12 (0 on one attacker). Flurry Axe without its proc is -8 to -15; it beats Arbiter's Blade on one target only if its extra attack procs on 10% of swings or more.
-- `prescore_items.py` also values consumables and enchants listed under `enhancements:` with each profile's stat weights: Elixir of Holy Power +19 to +26, four Mystic Thick Armor Kits +15 to +20.
+- `scripts/candidates/levels_45_52.yaml`: 22 tank items with Forever stats from Wowhead (weapons, Blacksmithing Warder's pieces, BRD and Sunken Temple drops, Stockade Pauldrons). At level 48 on the Zul'Farrak profiles: Crest of Supremacy +28 to +67, Stockade Pauldrons +17 to +25, Foreman's Head Protector +16 to +27, Warder's Sabatons +13 to +21, Arbiter's Blade +8 to +12 (0 on one attacker). Flurry Axe without its proc is -8 to -15; it beats Arbiter's Blade on one attacker only if its extra attack procs on about 14% of swings or more, and on packs not even at 30%.
+- `prescore_items.py` also values consumables and enchants listed under `enhancements:` with each profile's stat weights. An armor kit is valued net of the enchant it replaces on each slot. At level 48 a Mystic Thick Armor Kit is worth +4 to +5 on your unenchanted legs and +2 to +3 on hands and feet over their Strength and Agility enchants, and about nothing on the chest over its +2 all stats.
+- The model takes an `Extra attack chance` swap stat (extra attacks per regular swing) for items such as Flurry Axe and Ironfoe.
 
 ## Redoubt procs on every swing (2026-12-10)
 

@@ -74,17 +74,24 @@ def report(cache, cands, level, source):
     return "\n".join(rows) + "\n"
 
 
-def enhancements(cache, spec):
+def enhancements(cache, spec, equipped=()):
     """Consumables and enchants valued with each profile's stat weights: {name, cells, note} rows. They add to the
-    character rather than replace an item, so the weights (a small change) are enough."""
+    character rather than replace an item, so the weights (a small change) are enough. An enchant listed with
+    slots replaces the enchant on each of those worn items, so that enchant's stats are taken off."""
+    worn = {r.get("slot"): r for r in equipped}
     rows = []
     for e in spec.get("enhancements") or []:
-        n = e.get("count", 1)
+        slots = e.get("slots")
+        n = len(slots) if slots else e.get("count", 1)
+        net = {k: n * v for k, v in e["stats"].items()}
+        for slot in slots or []:
+            for k, v in ((worn.get(slot) or {}).get("enchant") or {}).items():
+                net[k] = net.get(k, 0) - v
         cells = []
         for p in cache["profiles"]:
             w = p["weights"]
-            missing = [k for k in e["stats"] if k not in w]
-            cells.append(None if missing else n * sum(v * w[k] for k, v in e["stats"].items()))
+            missing = [k for k, v in net.items() if v and k not in w]
+            cells.append(None if missing else sum(v * w.get(k, 0) for k, v in net.items()))
         rows.append(dict(name=e["name"] + (f" x{n}" if n > 1 else ""), cells=cells, note=e.get("note", "")))
     return rows
 
@@ -93,7 +100,8 @@ def enhancement_table(cache, rows):
     if not rows:
         return ""
     profiles = cache["profiles"]
-    out = ["", "## Consumables and enchants", "", "Added to your character, valued with each profile's stat weights.", "",
+    out = ["", "## Consumables and enchants", "", "Added to your character, valued with each profile's stat weights. An armor kit's value is net of the "
+           "enchant it replaces.", "",
            "| Item | " + " | ".join(p["label"] for p in profiles) + " | Notes |",
            "|---|" + "---:|" * len(profiles) + "---|"]
     for r in rows:
@@ -117,7 +125,7 @@ def main(argv=None):
     cands = records(spec, spike) if spec.get("items") else []
     cache = bis.build(data, db, consts, extra_bags=cands)
     text = report(cache, cands, cache["level"], spec.get("source", args.items.stem))
-    text += enhancement_table(cache, enhancements(cache, spec))
+    text += enhancement_table(cache, enhancements(cache, spec, (data.get("items") or {}).get("equipped") or []))
     if args.report:
         args.report.write_text(text, encoding="utf-8")
     print(text)

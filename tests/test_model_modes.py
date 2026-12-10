@@ -529,5 +529,13 @@ class RealInputs(unittest.TestCase):
         self.assertIn("#19: not in the logs", buf.getvalue())
 
 
+class ExtraAttacks(unittest.TestCase):
+    def test_an_extra_attack_chance_adds_threat_and_value(self):
+        run = m.model(swaps={"xa": {"Extra attack chance": 0.1}})
+        self.assertGreater(run["swaps"]["xa"]["threat"], run["threat"])
+        self.assertGreater(run["swaps"]["xa"]["value"], 0)
+
+
 if __name__ == "__main__":
     unittest.main()
+
