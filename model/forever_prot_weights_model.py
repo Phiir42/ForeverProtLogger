@@ -59,9 +59,12 @@ ASSUMPTIONS = dict(
                            # Signet step +14 = 11 x 1.3 at unchanged AP. Fit: BV = 1.3 x (items) + Str/20 - 2 (37.4 / 44.3 / 58.6; Dec 5 log 38.3).
                            # CHECK: 17 x 1.3 + 8 + Str/20 = 36.6 at Str 129 (sheet: 37) and 37.9 at Str 155 (Dec 5 log median: 38).
                            # Talent on everything (40.9/42.6) or on shield+necklace (39.0/40.2) fits neither.
-    RF='add', RF_ALL=0.80, RF_HOLY=0.90,   # Righteous Fury: all threat +80%, Holy threat "an additional 90%" (tooltip,
+    RF='mult', RF_ALL=0.80, RF_HOLY=0.90,  # Righteous Fury: all threat +80%, Holy threat "an additional 90%" (tooltip,
                                            # 6 Dec and 8-9 Dec; the 4 Dec tuning raised all threat from 33%).
                                            # RF='add': Holy x (1 + 0.8 + 0.9); 'mult': x (1.8 x 1.9)
+                                           # LOG (threat_join.py, 31 Wailing Caverns pulls, 9 Dec): physical 1.805 +/-
+                                           # 0.029, Holy 3.463 +/- 0.060 threat per damage, Holy 1.92 x physical:
+                                           # 'mult' predicts 1.90, 'add' 1.50.
     SOF_BASE=20.8, C_SOF=0.093,         # LOG fit, n=647 (tooltip 29 already includes spell power)
     JOF_BASE=86.5, C_JOF=0.36,          # LOG fit, n=155 (0.429 x 0.82 = 0.35: the 4 Dec cut hit coefficients)
     JUDGE_CD=11.0, JUDGE_CRIT=4.9,      # LOG: 0.91 casts per 10 s; 4.9% crits

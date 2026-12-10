@@ -103,7 +103,7 @@ Caps:
 | Shield Specialization 2/2 | "Damage absorbed by your shield" +30%; blocks restore 4% of max mana, once per 3 s. Matches the log (84 mana per proc). |
 | Strength (129) | +258 AP and +6 block value (129 / 20), not counting talents. |
 | Reckoning 3/5 | 24% after a block, 60% after a non-periodic crit, stores up to 4. The 1.5 s lockout applies to blocks only. |
-| Righteous Fury | All threat +80%, Holy threat "an additional 90%" (read as additive: ×2.7). Costs 307 mana, lasts 30 min. Same on 8–9 Dec; the model takes both as inputs (`RF_ALL`, `RF_HOLY`). |
+| Righteous Fury | All threat +80%, Holy threat "an additional 90%" (they multiply: ×3.42 Holy, measured on 9 Dec). Costs 307 mana, lasts 30 min. Same on 8–9 Dec; the model takes both as inputs (`RF_ALL`, `RF_HOLY`). |
 | Seal of the Crusader rank 5 | 112 mana. Its Judgement lasts 40 s, refreshes on melee hits, and increases Holy damage taken by "up to 127", which works as +127 spell power against that target. |
 | Exorcism rank 4 | 308–343 Holy, 212 mana, instant, 15 s cooldown, 30 yd, undead and demons only. |
 | Hammer of Wrath rank 1 | 308–337 Holy, 295 mana, 1 s cast, 6 s cooldown, 30 yd, below 20% health. |
@@ -234,9 +234,7 @@ Caps:
 - Not modeled: Swift Judgement's mana saving.
 
 **Still assumed:**
-- Righteous Fury bonuses add (×2.7 Holy); multiplying would move weights by 0.02 or less.
-
-  The threat fit now compares white and Holy damage with Righteous Fury up and down separately. As of 9 December the saved dungeon pulls have no continuous samples. The additive setting remains an assumption until a recording can distinguish a Holy-to-physical ratio of 1.50 from 1.90.
+- (Settled 9 Dec.) Righteous Fury's bonuses multiply: Holy threat ×1.8 × 1.9 = ×3.42. The threat samples beside the log in 31 Wailing Caverns pulls give white swings 1.805 ± 0.029 and Holy damage 3.463 ± 0.060 threat per damage with Righteous Fury up, a Holy-to-physical ratio of 1.92: multiplying predicts 1.90, adding 1.50. With it down both read 1.00. The model used to add (×2.7).
 
   Boss records also identify the rank of Improved Righteous Fury during older runs. At rank three with Righteous Fury active, the median damage from ordinary swings was 91.35% of the armor-only prediction on 1 December (52 swings) and 88.32% on 5 December (8 swings). This supports using different mitigation values across those runs. [Archive comparison](../docs/parser-validation.md#december-tuning-in-the-archived-logs)
 - 15% of incoming damage is magic.
