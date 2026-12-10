@@ -1374,6 +1374,27 @@ class S12PullsTest(AddonTest):
 
     # Design: "Commands" > chat reminders (leaving an instance after pulls there: one line
     # with how many pulls are not yet on disk). Autolog is off so it prints nothing here.
+    # Design: "Pulls" > damage meter fallback (totals read once the fight ends, never secret ones).
+    def test_12h_a_pull_keeps_the_damage_meter_totals_after_combat(self):
+        g = self.start()
+        g.lua.execute("""
+            Enum.DamageMeterSessionType = { Current = 0, Overall = 1 }
+            Enum.DamageMeterType = { DamageDone = 0, DamageTaken = 2, HealingDone = 3, Absorbs = 5 }
+            C_DamageMeter = { GetCombatSessionFromType = function(st, mt)
+                if InCombatLockdown() then return { durationSeconds = issecretvalue and 1 or 1 } end
+                return { durationSeconds = 3, totalAmount = 100 + mt,
+                         combatSources = { { name = "Other", totalAmount = 40 },
+                                           { name = UnitName("player"), totalAmount = 60 + mt } } }
+            end }
+        """)
+        self.pull(g, 3.0)
+        meter = self.last_pull(g).get("meter")
+        self.assertEqual(meter["seconds"], 3)
+        self.assertEqual(meter["damage_done"], {"total": 100, "mine": 60})
+        self.assertEqual(meter["damage_taken"], {"total": 102, "mine": 62})
+        self.assertEqual(set(meter), {"seconds", "damage_done", "damage_taken", "healing_done", "absorbs"})
+        self.assertClean(g)
+
     def test_12g_leaving_an_instance_reports_pulls_not_on_disk(self):
         g = self.start()
         g.slash("/fpl autolog off")

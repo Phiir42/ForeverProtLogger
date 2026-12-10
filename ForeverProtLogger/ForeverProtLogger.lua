@@ -2099,6 +2099,44 @@ function Pulls.stop()
     Pulls.lastStopUp = GetTime()
     if p.in_instance then Pulls.instancePulls = Pulls.instancePulls + 1 end
     U.dbg(Pulls.describe(p))
+    U.after(0.5, function() Pulls.meter(p) end, "damage meter")
+end
+
+-- The built-in damage meter's totals for the fight that just ended: a fallback for pulls without a
+-- combat log. Observed on Forever 2026-12-10: its amounts are secret in combat and plain out of it.
+Pulls.METERS = { damage_done = "DamageDone", damage_taken = "DamageTaken", healing_done = "HealingDone",
+                 absorbs = "Absorbs" }
+function Pulls.meter(p)
+    local dm, enums = _G.C_DamageMeter, _G.Enum
+    if type(dm) ~= "table" or type(dm.GetCombatSessionFromType) ~= "function" or type(enums) ~= "table"
+        or type(enums.DamageMeterSessionType) ~= "table" or type(enums.DamageMeterType) ~= "table" then return end
+    local current = enums.DamageMeterSessionType.Current
+    if current == nil or Snap.inCombat() then return end
+    local me, guid = UnitName("player"), UnitGUID and UnitGUID("player")
+    local out = {}
+    for key, meter in pairs(Pulls.METERS) do
+        local mt = enums.DamageMeterType[meter]
+        local ok, session = pcall(dm.GetCombatSessionFromType, current, mt)
+        if mt ~= nil and ok and type(session) == "table" and not U.isSecret(session) then
+            local row = {}
+            if not U.isSecret(session.totalAmount) then row.total = session.totalAmount end
+            if not U.isSecret(session.durationSeconds) then out.seconds = session.durationSeconds end
+            local sources = session.combatSources
+            if type(sources) == "table" and not U.isSecret(sources) then
+                for _, src in ipairs(sources) do
+                    if type(src) == "table" and not U.isSecret(src.name) and not U.isSecret(src.isLocalPlayer)
+                        and (src.isLocalPlayer == true or src.name == me or (guid and src.sourceGUID == guid)) then
+                        local amount = src.totalAmount
+                        if amount == nil then amount = src.amount end
+                        if not U.isSecret(amount) then row.mine = amount end
+                        break
+                    end
+                end
+            end
+            if next(row) then out[key] = row end
+        end
+    end
+    if next(out) then p.meter = out end
 end
 
 function Pulls.trim()
