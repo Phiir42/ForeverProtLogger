@@ -168,7 +168,9 @@ def build(data, db, consts, paths=None):
                 entry["scores"][len(profiles)] = dict(delta=row["delta"], slot=row["slot"], caveats=row["caveats"])
     if not profiles:
         raise ValueError("No encounter has a finite modeled survival score")
-    return dict(schema=1, character_guid=snap["header"]["guid"], level=fe.level_of(snap), snapshot_id=snap["id"],
+    bank = db.get("bank") if isinstance(db.get("bank"), dict) else {}
+    extra = dict(bank_time=bank["time"]) if isinstance(bank.get("time"), (int, float)) else {}
+    return dict(**extra, schema=1, character_guid=snap["header"]["guid"], level=fe.level_of(snap), snapshot_id=snap["id"],
                 zone=zone, combat_levels=data["selection"]["pull_levels"], equipped=equipped, talents=talents,
                 profiles=profiles, items=items, omitted=omitted, slots=records["slots"], item_stats={
                     k: v for k, v in consts["item_stats"].items() if isinstance(v, str)})

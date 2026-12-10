@@ -1,5 +1,11 @@
 # Changelog
 
+## Tooltip: out-of-date score table (2026-12-09)
+
+- A bag or bank item that isn't in the score table now says why in plain words. If a snapshot or bank scan saved after the table was built holds the item, the tooltip says the table is out of date: type `/reload`, rebuild the scores on your PC, then `/reload` again. An approximate estimate for such an item carries the same line. An item no saved scan holds says to put it in your bags, type `/fpl snapshot` and `/reload`, then rebuild. An item in the table's own scan that the build skipped gets neither line. Before, every such item said "Save the item in your bags and refresh scores", also when it was already in the bags.
+- The score table records the time of the bank scan it read (`bank_time`). A table built before this change compares only snapshots.
+- The changed-character line names what changed (level, gear or talents) and the same rebuild steps.
+
 ## Exporter checks (2026-12-09)
 
 - The exporter stops on a snapshot that lists no aura while its stats show buffs: an attack speed faster than the main-hand weapon's, or the same stats as another snapshot at that level that listed buffs, your own Blessing of Kings included, whose effects show in the recorded stats (not resistances, periodic mana or an oil on the snapshot's own weapon). Snapshot #12 of 9 December was exported as buff-free with Warchief's Blessing and Arcane Intellect in its health, Intellect, mana, mana regeneration and attack speed, and with `KINGS` 1.0 although #11, with the same stats, had your own Blessing of Kings. `--list-snapshots` marks such snapshots. A snapshot with the same stats that also lists a buff constants.yaml doesn't have counts through the buffs it lists that are known. A snapshot whose stats no other snapshot shares isn't checked this way, so your own Blessing of Kings left unlisted on such a snapshot still goes unseen. A rating or hit bonus stored as `<secret>` no longer stops the export: the rating comes from constants.yaml, and the recorded hit has no value, with a note. The attack-speed comparison with the weapon now runs on every export, not only after a haste buff is removed.
