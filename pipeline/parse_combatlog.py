@@ -69,13 +69,15 @@ CI_TAIL = ("pvp_honor_level", "pvp_season", "pvp_rating", "pvp_tier")           
 CI_N = 34
 
 
-def load_constants():
-    with open(os.path.join(REPO, "config", "constants.yaml"), encoding="utf-8") as fh:
+def load_constants(path=None):
+    """config/constants.yaml (or the file at path) as plain data."""
+    with open(path or os.path.join(REPO, "config", "constants.yaml"), encoding="utf-8") as fh:
         return yaml.safe_load(fh)
 
 
 @functools.lru_cache(maxsize=8)
 def log_date(text):
+    """A date from the log's month/day/year text."""
     month, day, year = map(int, text.split("/"))
     return dt.date(year, month, day)
 
@@ -88,7 +90,8 @@ def parse_time(stamp):
     return dt.datetime.combine(log_date(date_s), local_time)
 
 
-def num(x):
+def log_num(x):
+    """A combat log field as a number: int when it parses as one, else float; empty and nil are 0."""
     if x in (None, "", "nil"):
         return 0
     try:
@@ -105,6 +108,7 @@ def int_or_none(x):
 
 
 def flag(x):
+    """A hexadecimal unit flags field as an int; 0 when it doesn't parse."""
     try:
         return int(x, 16)
     except (TypeError, ValueError):
@@ -112,10 +116,12 @@ def flag(x):
 
 
 def is_hostile_npc(guid, flags):
+    """True for a Creature or Vehicle GUID whose unit flags have the hostile bit (0x40)."""
     return guid.startswith(("Creature-", "Vehicle-")) and bool(flag(flags) & F_HOSTILE)
 
 
 def npc_id(guid):
+    """The NPC ID (sixth GUID field) of a Creature or Vehicle GUID, or None."""
     p = guid.split("-")
     return int(p[5]) if len(p) > 5 and p[0] in ("Creature", "Vehicle") and p[5].isdigit() else None
 
@@ -124,12 +130,16 @@ def npc_id(guid):
 # Line parsing
 # ---------------------------------------------------------------------------
 class Ev:
+    """One combat log line: seconds since the file's first line, event, base fields, spell prefix, advanced block
+    and suffix fields."""
     __slots__ = ("t", "ts", "ev", "row", "raw", "src", "src_name", "src_flags", "dst", "dst_name", "dst_flags",
                  "spell_id", "spell_name", "school", "adv", "sfx")
 
 
 @functools.lru_cache(maxsize=128)
 def prefix_len(ev):
+    """Number of spell prefix fields (ID, name, school): 3 for SPELL_, RANGE_, DAMAGE_SHIELD and DAMAGE_SPLIT
+    events, 0 for swings, SPELL_ABSORBED, ENCHANT_* and the rest."""
     # SPELL_ABSORBED has a variable layout (an extra absorber block on melee hits) and
     # ENCHANT_* lines carry names, not IDs: neither is used for aggregation.
     if ev == "SPELL_ABSORBED" or ev.startswith("ENCHANT_"):
@@ -141,11 +151,13 @@ def prefix_len(ev):
 
 
 def looks_like_guid(s):
+    """True for the null GUID or a string with a known GUID type prefix."""
     return s == "0000000000000000" or s.startswith((
         "Player-", "Creature-", "Pet-", "Vehicle-", "GameObject-", "Item-", "Cast-", "Vignette-"))
 
 
 def iter_events(path, stats):
+    """Ev records for the lines of a combat log file. Counts events, bad lines and unexpected layouts in stats."""
     t0 = None
     with open(path, encoding="utf-8", errors="replace") as fh:
         for line in fh:
@@ -352,11 +364,13 @@ class Acc:
 def damage_fields(sfx):
     """amount, base, overkill, school, resisted, blocked, absorbed, critical, glancing, crushing."""
     g = lambda i: sfx[i] if i < len(sfx) else "nil"
-    return dict(amount=num(g(0)), base=num(g(1)), school=num(g(3)), resisted=num(g(4)), blocked=num(g(5)),
-                absorbed=num(g(6)), crit=g(7) == "1", glancing=g(8) == "1", crushing=g(9) == "1")
+    return dict(amount=log_num(g(0)), base=log_num(g(1)), school=log_num(g(3)), resisted=log_num(g(4)), blocked=log_num(g(5)),
+                absorbed=log_num(g(6)), crit=g(7) == "1", glancing=g(8) == "1", crushing=g(9) == "1")
 
 
 def miss_fields(sfx):
+    """Miss type, amount and base from a *_MISSED suffix. Amount and base are read for ABSORB, BLOCK and
+    RESIST only and are 0 otherwise."""
     g = lambda i: sfx[i] if i < len(sfx) else "nil"
     mt = g(0)
     out = dict(miss_type=mt, amount=0, base=0)
@@ -365,13 +379,14 @@ def miss_fields(sfx):
     # SPELL: missType, isOffHand[, amountMissed, baseAmount, critical], ST|AOE  (base may be absent)
     if mt in ("ABSORB", "BLOCK", "RESIST"):
         if isnum(g(2)):
-            out["amount"] = num(g(2))
+            out["amount"] = log_num(g(2))
         if isnum(g(3)):
-            out["base"] = num(g(3))
+            out["base"] = log_num(g(3))
     return out
 
 
 def buff_state(auras, names):
+    """Which of Holy Shield and Redoubt are in auras: "both", "hs", "redoubt" or "none"."""
     hs = names["holy_shield_aura"] in auras
     rd = names["redoubt_aura"] in auras
     return "both" if hs and rd else "hs" if hs else "redoubt" if rd else "none"
@@ -381,6 +396,8 @@ def buff_state(auras, names):
 # Pull builder
 # ---------------------------------------------------------------------------
 class Parser:
+    """Splits one combat log into pull records and, with combatant=True, boss encounters with your COMBATANT_INFO.
+    A pull opens on a hostile exchange involving you and closes after gap_s seconds without one."""
     def __init__(self, consts, gap_s=None, *, combatant=False):
         self.c = consts
         self.me = consts["character"]["guid"]
@@ -487,9 +504,9 @@ class Parser:
     # ----- state -----
     def update_me(self, e):
         a = e.adv
-        st = dict(t=e.t, hp=num(a[A_HP]), hp_max=num(a[A_HPMAX]), ap=num(a[A_AP]), sp=num(a[A_SP]),
-                  armor=num(a[A_ARMOR]), mana=num(a[A_POW]), mana_max=num(a[A_POWMAX]),
-                  adv_level=num(a[A_LEVEL]), ptype=num(a[A_PTYPE]))
+        st = dict(t=e.t, hp=log_num(a[A_HP]), hp_max=log_num(a[A_HPMAX]), ap=log_num(a[A_AP]), sp=log_num(a[A_SP]),
+                  armor=log_num(a[A_ARMOR]), mana=log_num(a[A_POW]), mana_max=log_num(a[A_POWMAX]),
+                  adv_level=log_num(a[A_LEVEL]), ptype=log_num(a[A_PTYPE]))
         prev = self.me_state
         p = self.cur
         # regen interval prev -> st, only when nothing but regen could have changed mana
@@ -526,7 +543,7 @@ class Parser:
         a = e.adv
         g = a[A_GUID]
         if g.startswith(("Creature-", "Vehicle-")):
-            self.unit_info[g] = dict(level=num(a[A_LEVEL]), armor=num(a[A_ARMOR]))
+            self.unit_info[g] = dict(level=log_num(a[A_LEVEL]), armor=log_num(a[A_ARMOR]))
 
     # ----- boss encounters -----
     def start_encounter(self, e):
@@ -678,8 +695,8 @@ class Parser:
 
             # mana spends (five-second rule)
             if ev == "SPELL_CAST_SUCCESS" and src_me and e.adv and e.adv[A_GUID] == me:
-                cost = num(e.adv[A_COST])
-                if cost > 0 and num(e.adv[A_PTYPE]) == 0:
+                cost = log_num(e.adv[A_COST])
+                if cost > 0 and log_num(e.adv[A_PTYPE]) == 0:
                     self.last_spend_t = e.t
                     self.spend_times.append(e.t)
                     self.regen_dirty = True
@@ -816,16 +833,16 @@ class Parser:
             c["n"] += 1
             c["times"].append(round(e.t - p["t_start"], 3))
             if e.adv and e.adv[A_GUID] == self.me:
-                c["cost"] += num(e.adv[A_COST])
-                if p["mana"]["first_cast"] is None and num(e.adv[A_PTYPE]) == 0:
-                    p["mana"]["first_cast"] = num(e.adv[A_POW])
+                c["cost"] += log_num(e.adv[A_COST])
+                if p["mana"]["first_cast"] is None and log_num(e.adv[A_PTYPE]) == 0:
+                    p["mana"]["first_cast"] = log_num(e.adv[A_POW])
 
         if src_me and ev == "SPELL_EXTRA_ATTACKS":
-            p["extra_attacks"][e.spell_name] += num(e.sfx[0]) if e.sfx else 1
+            p["extra_attacks"][e.spell_name] += log_num(e.sfx[0]) if e.sfx else 1
 
         # mana gains
         if dst_me and ev in ("SPELL_ENERGIZE", "SPELL_PERIODIC_ENERGIZE") and len(e.sfx) >= 3 \
-                and num(e.sfx[2]) == 0:
+                and log_num(e.sfx[2]) == 0:
             g = p["mana_gains"].setdefault(e.spell_name, dict(n=0, amount=0.0, over=0.0, src=e.src_name))
             g["n"] += 1
             g["amount"] += float(e.sfx[0])
@@ -843,6 +860,7 @@ def pct(a, b):
 
 
 def se_pct(p, n):
+    """Standard error of a proportion p over n trials, in percent; NaN when n is 0."""
     return 100.0 * math.sqrt(max(p * (1 - p), 0) / n) if n else float("nan")
 
 
@@ -868,6 +886,8 @@ def linfit(points):
 
 
 def summarize(pulls, consts):
+    """The model's LOG inputs over pulls: durations, starting mana, attackers, incoming melee table, block rates
+    by Holy Shield and Redoubt state, damage by school, white swings, abilities, casts and mana regeneration."""
     names = consts["names"]
     out = collections.OrderedDict()
     T = sum(p["duration_s"] for p in pulls)
@@ -1066,6 +1086,7 @@ def summarize(pulls, consts):
 # CLI
 # ---------------------------------------------------------------------------
 def in_window(start, zone, args):
+    """True when a start time and zone pass --since, --until and --zone."""
     st = dt.datetime.fromisoformat(start)
     if args.since and st < args.since:
         return False
@@ -1076,7 +1097,8 @@ def in_window(start, zone, args):
     return True
 
 
-def select(pulls, args):
+def select_pulls(pulls, args):
+    """Pulls that pass --since, --until, --zone and --min-mobs."""
     return [p for p in pulls if in_window(p["start"], p["zone"], args)
             and not (args.min_mobs and p["n_attackers"] < args.min_mobs)]
 
@@ -1170,7 +1192,7 @@ def main(argv=None):
             for msg in st["combatant_errors"]:
                 print(f"  WARNING COMBATANT_INFO {msg}", file=sys.stderr)
 
-    sel = select(all_pulls, args)
+    sel = select_pulls(all_pulls, args)
     sel_encs = select_encounters(all_encs, args)
 
     if args.zones:
@@ -1184,7 +1206,7 @@ def main(argv=None):
             ps = []
             for path in args.log:
                 ps += Parser(consts, gap).run(path)
-            ps = select(ps, args)
+            ps = select_pulls(ps, args)
             d = [p["duration_s"] for p in ps]
             print(f"{gap:5}  {len(ps):5}  {statistics.median(d) if d else 0:8.1f}  {statistics.mean(d) if d else 0:6.1f}")
 

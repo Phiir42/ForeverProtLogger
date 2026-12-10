@@ -1,11 +1,15 @@
 # Changelog
 
-## 0.5.1 (2026-12-10): aura recommendations and the rotation panel
+## 0.5.1 (2026-12-10): aura recommendations, prep reminders and the rotation panel
 
 ### Aura recommendations
 
 - Out of combat the rotation display also glows the paladin aura the model values most for the pull size, when it isn't the one you run: Devotion Aura (its armor from your rank's tooltip), Retribution Aura, or a resistance aura where that school hits you. An aura another paladin already gives you is skipped. The PC side (`encounter_scores.aura_values`) gives each profile Retribution Aura's value and Devotion's value per point of armor, against no aura; the score report lists them.
 - On the Zul'Farrak profiles at level 48: Retribution Aura is worth 18 (Gahz'rilla), 20 (1 attacker), 33 (2-4) and 36 (5+); Devotion's 505 armor would be about 12, 25, 22 and 22. So Devotion for single targets, Retribution for packs and Gahz'rilla.
+
+### Prep reminders on the panel
+
+- Out of combat in a dungeon, the panel lists the elixirs, food and armor kits that are missing, under a "Prep" label: "Elixir of Holy Power (2 in bags)", "Armor kit: legs (none in bags)", or "(check)" when it can't be told whether a kit is on. Lines with none in bags are grey. Entries with a value come first, best first; after 3 lines the rest become "+N more". It reads `FPLRotation.prep`, which the data side fills (PR 31). "Prep reminders in dungeons" on the settings page and `/fpl rotation prep` turn it off.
 
 ### Panel polish, third round
 
@@ -44,6 +48,30 @@
 - Key bindings (Esc > Options > Keybindings > AddOns): show or hide the rotation panel, open settings. `deploy.ps1` now copies every file the .toc lists, and `Bindings.xml`.
 - `workflow/IN_GAME_CHECKS.md` lists what still needs a look in game.
 
+### Resistances in the gear scores
+
+- Fire, Nature, Frost, Shadow and Arcane resistance on items are now scored. The export splits the non-swing damage you took by school (`MAG_FIRE` and so on, shares of the model's non-swing damage) for each encounter, and reads your resistances from the snapshot (`RES_FIRE` and so on, buffs included). More resistance cuts its school's damage by the change in the average resisted, 0.75 x R / (5 x attacker level) [classic's formula, not yet checked on Forever]. A resistance gets a weight only in encounters where that school hit you; the tooltip's profiles carry 0 for the others.
+- On the Zul'Farrak run of 9 Dec, Gahz'rilla's frost damage gives Frost resistance 0.41 Stamina per point; Fire resistance is worth about 0.06 in packs. Wailing Caverns' non-swing damage was all Nature.
+- Each resistance comes from the client twice (`RESISTANCE<n>_NAME` and `ITEM_MOD_<SCHOOL>_RESISTANCE_SHORT`); only the first is counted. Holy resistance stays unscored and is named on the item.
+
+- Magic damage logged in older gear is projected from the resistance worn then (FIGHT `LOG_RES_<S>`, from the snapshots in effect at the pulls) to today's. Resistance buffs (Shadow Protection, Mark of the Wild) come off the buff-independent character, by school. `build_item_scores.py` stops on an export from before resistances were read. A tooltip estimate counts a resistance once though the game lists it under two tokens.
+
+## Gear model fixes from the model review (2026-12-10)
+
+- Seal of Fury's absorb counts every seal hit the absorb rate was measured on: Reckoning swings and crits too (7.0 to 8.3 absorbed per second in the default single-target run).
+- Non-swing damage is the damage that landed in the logs, so Improved Righteous Fury no longer reduces it a second time.
+- With too little mana for all of Holy Shield and the seal, both run for the share the mana pays for, and the absorb with them. Holy Strike, Judgement and Consecration share what is left by threat per mana (Holy Strike's Iron Creed bonus included).
+- A trinket's use effect is an amount per pull, spread over each pull's own length: worth more in short pulls.
+- `--gear` no longer suggests a second copy of a unique item.
+- White swings take glancing blows and crits as shares of all swings (one attack table), not of the landed ones.
+- The incoming table puts block before crit, as in Classic: at high block, block pushes crits off the table. Dodge, parry, block and miss stay at 0 or above against enemies far above you.
+- Armor's constant follows the attacker's level above 60 (7,285 at 63).
+- Formula mode: the sheet's expertise takes off enemy dodge and parry; Judgement's crit can sit below 0 until a gear change is added.
+- Rotation: a spellbook entry without a mana cost or cooldown (a slimmed snapshot) takes the export's or the model's value instead of 0, which had let Holy Strike be cast every GCD for free.
+- Rotation: in a described fight (`rotation_theory.py`) your white swings refresh Judgement of the Crusader, as in the logs, so it no longer runs out mid-fight. Holy Shield's blocks carry Seal of Fury's damage on the Reckoning swings they bring. Prevented damage stops at the damage that came in.
+- `rotation_theory.py --set LEVEL=N` above the export's level names the ranks the saved spellbook lacks (it models them at the highest saved rank).
+- The default weights moved (tests/fixtures/model_default_output.txt): crit and spell crit rose most, through the larger absorb; the single-target run has little net damage left, so its survival weights move furthest.
+
 ## Pre-scores for levels 45 to 52, consumables and enchants (2026-12-10)
 
 - `config/candidates/levels_45_52.yaml`: 22 tank items with Forever stats from Wowhead (weapons, Blacksmithing Warder's pieces, BRD and Sunken Temple drops, Stockade Pauldrons). At level 48 on the Zul'Farrak profiles: Crest of Supremacy +28 to +67, Stockade Pauldrons +17 to +25, Foreman's Head Protector +16 to +27, Warder's Sabatons +13 to +21, Arbiter's Blade +8 to +12 (0 on one attacker). Flurry Axe without its proc is -8 to -15; it matches Arbiter's Blade when its extra attack procs on about 7% of swings on one attacker, 14% on Gahz'rilla, 27% on 2-4 attackers and over 30% on 5 or more.
@@ -77,14 +105,6 @@
 - `scripts/prescore_items.py` scores a list of items (`scripts/candidates/*.yaml`: name, slot, stats in the model's names) against your gear and an export's encounter profiles, as if they were in your bags. `scripts/candidates/alcaz_prison.yaml` lists the Alcaz Prison drops and quest rewards with their Forever stats. The Girdle of Extracted Answers' damage on block counts as Mithril Spike damage per proc; conditional and use effects are listed as not counted.
 
 - Sayge's Dark Fortune of Armor (Darkmoon Faire, +10% armor) is a world buff: the buff-independent character's armor is divided by 1.1. It stopped the export before.
-
-## Resistances in the gear scores (2026-12-10)
-
-- Fire, Nature, Frost, Shadow and Arcane resistance on items are now scored. The export splits the non-swing damage you took by school (`MAG_FIRE` and so on, shares of the model's non-swing damage) for each encounter, and reads your resistances from the snapshot (`RES_FIRE` and so on, buffs included). More resistance cuts its school's damage by the change in the average resisted, 0.75 x R / (5 x attacker level) [classic's formula, not yet checked on Forever]. A resistance gets a weight only in encounters where that school hit you; the tooltip's profiles carry 0 for the others.
-- On the Zul'Farrak run of 9 Dec, Gahz'rilla's frost damage gives Frost resistance 0.41 Stamina per point; Fire resistance is worth about 0.06 in packs. Wailing Caverns' non-swing damage was all Nature.
-- Each resistance comes from the client twice (`RESISTANCE<n>_NAME` and `ITEM_MOD_<SCHOOL>_RESISTANCE_SHORT`); only the first is counted. Holy resistance stays unscored and is named on the item.
-
-- Magic damage logged in older gear is projected from the resistance worn then (FIGHT `LOG_RES_<S>`, from the snapshots in effect at the pulls) to today's. Resistance buffs (Shadow Protection, Mark of the Wild) come off the buff-independent character, by school. `build_item_scores.py` stops on an export from before resistances were read. A tooltip estimate counts a resistance once though the game lists it under two tokens.
 
 ## 0.5.0 (2026-12-10): rotation display in game
 

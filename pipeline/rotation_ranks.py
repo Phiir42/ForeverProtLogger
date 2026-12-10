@@ -14,11 +14,11 @@ def _learned(snapshot):
         if not isinstance(spell, dict) or spell.get("name") != GROUND:
             continue
         rank = fe.rank_no(spell.get("rank"))
-        mana = fe.num(fe.mana_cost(spell))
+        mana = fe.saved_num(fe.mana_cost(spell))
         text = fe.spell_text(spell)
         beyond = re.search(r"doing (\d+) Holy damage over (\d+) sec", text)
         first = re.search(r"first 4 enemies.*?additional (\d+) damage over (\d+) sec", text)
-        timing = [fe.num(x) for x in fe.as_list(spell.get("base_cd"))]
+        timing = [fe.saved_num(x) for x in fe.as_list(spell.get("base_cd"))]
         if rank and mana and beyond and first and beyond[2] == first[2] and len(timing) == 2:
             cooldown, gcd = timing
             if cooldown is not None and gcd is not None:

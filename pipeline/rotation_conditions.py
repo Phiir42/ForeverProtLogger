@@ -76,13 +76,13 @@ def _start_mana(trace, saved, native, consts, rules):
 def _spell_power(saved, max_age):
     state = saved.get("spell_power_at_start") or {}
     for observation in state.get("addon") or ():
-        age = fe.num(observation.get("age_s"))
+        age = fe.saved_num(observation.get("age_s"))
         if (age is None and observation.get("source") == "live") or (age is not None and 0 <= age <= max_age):
-            value = fe.num(observation.get("holy_sp"))
+            value = fe.saved_num(observation.get("holy_sp"))
             if value is not None:
                 return value, "addon Holy spell power"
-    age = fe.num(state.get("log_age_s"))
-    value = fe.num(state.get("log_sp"))
+    age = fe.saved_num(state.get("log_age_s"))
+    value = fe.saved_num(state.get("log_sp"))
     if age is not None and 0 <= age <= max_age and value is not None:
         return value, "native player spell power within the start window"
     return None, "no recent player spell power observation"
@@ -220,7 +220,7 @@ def conditions(trace, saved, native, historical_snapshot, consts, *, addon_pulls
     camp_rate, camp_source = _camp_rate(buffs, historical_snapshot, buff_info, regen)
     recorded_regen = fe.as_list((historical_snapshot.get("stats") or {}).get("GetManaRegen"))
     spirit_rate = None
-    if len(recorded_regen) >= 2 and all(fe.num(rate) is not None for rate in recorded_regen[:2]):
+    if len(recorded_regen) >= 2 and all(fe.saved_num(rate) is not None for rate in recorded_regen[:2]):
         spirit_rate = max(0, recorded_regen[0] - recorded_regen[1])
     camp_amount = (camp_rate or 0) * budget["player_sample_span"]
     spirit_amount = (spirit_rate or 0) * budget["outside_five_seconds"]

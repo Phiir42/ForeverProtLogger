@@ -32,6 +32,7 @@ def pull_levels(pulls):
 
 
 def level_at(windows, starts, epoch):
+    """Your level in the recorded pull window (start, end, level) that holds epoch, or None outside every window."""
     i = bisect.bisect_right(starts, epoch) - 1
     if i >= 0 and epoch <= windows[i][1]:
         return windows[i][2]
@@ -77,6 +78,8 @@ def count(paths, me, windows):
 
 
 def table(counts, min_n):
+    """Markdown tables of dodge, parry, miss and glancing rates by level gap (melee and Holy Strike), then crit by
+    ability and gap, each with its standard error. Rows with fewer than min_n attacks are left out."""
     def pct(c, k):
         x = c[k] / c["n"]
         return f"{100 * x:.1f} ± {100 * math.sqrt(x * (1 - x) / c['n']):.1f}"

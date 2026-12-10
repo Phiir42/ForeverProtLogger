@@ -12,7 +12,11 @@ local AUTOLOG = { { "on", "All zones" }, { "instance", "Dungeons and raids" }, {
 
 local function silent() end
 
+-- Rotation.lua's reader of the saved panel settings. Without Rotation.lua the saved table is read here, so
+-- the controls still show the saved values.
 local function rotationSettings()
+    local R = FPLRotation
+    if type(R) == "table" and type(R.savedSettings) == "function" then return R.savedSettings() end
     local db = FPLRotationDB
     return type(db) == "table" and type(db.settings) == "table" and db.settings or {}
 end
@@ -56,11 +60,16 @@ O.CONTROLS = {
     { "check", "compact", "Compact", "Hides the conditions and notes.", false,
         function() return rotationSettings().compact == true end,
         function(v) if (rotationSettings().compact == true) ~= v then rotation("compact") end end },
+    { "check", "prep", "Prep reminders in dungeons",
+        "Out of combat in a dungeon, lists missing elixirs, food and armor kits, with how many are in your bags.", true,
+        function() return rotationSettings().prep ~= false end,
+        function(v) if (rotationSettings().prep ~= false) ~= v then rotation("prep") end end },
     { "slider", "rows", "Abilities shown", "How many abilities the list shows, from the top.", 8,
         function() return tonumber(rotationSettings().rows) or 8 end,
         function(v) rotation("rows", math.floor(v + 0.5)) end, min = 3, max = 8, step = 1, format = "%d" },
     -- 200 stands for Auto: the slider has no room for a word.
-    { "slider", "width", "Width", "The panel's least width. Auto fits the text; longer text still widens it.", 200,
+    { "slider", "width", "Width",
+        "The panel's smallest width. Auto fits the text, and longer text still widens the panel.", 200,
         function() return tonumber(rotationSettings().width) or 200 end,
         function(v)
             v = math.floor(v / 10 + 0.5) * 10

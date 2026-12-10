@@ -219,11 +219,13 @@ def simulate(m, d, p, c, b0, n_mobs, speed, tal):
                 hs_ch = 0
         red_on = red_left > 0 and ti <= red_end
         B = b0 + (hsb if hs_ch > 0 else 0.0) + (rb if red_on else 0.0)
-        if avoid + c > 1.0:
+        if avoid > 1.0:
             raise ValueError('attack table overflow')
-        B = min(B, 1.0 - avoid - c)    # one-roll table: block fills what avoidance and crits leave (low-level mobs)
-        h = 1.0 - avoid - c - B
-        S_hit += h; S_crit += c; S_blk += B
+        # one-roll table, Classic order: miss, dodge, parry, block, crit, hit; at high block, block pushes crits off
+        B = min(B, 1.0 - avoid)
+        ci = min(c, 1.0 - avoid - B)
+        h = 1.0 - avoid - ci - B
+        S_hit += h; S_crit += ci; S_blk += B
         if hs_ch > 0:
             S_hs += B; S_hsup += 1
         if red_on:
@@ -242,7 +244,7 @@ def simulate(m, d, p, c, b0, n_mobs, speed, tal):
             if u3[i] < rkb and ti >= reck_ready:     # tooltip: the 1.5 s lockout applies to blocks only
                 reck += 1
                 reck_ready = ti + 1.5
-        elif u < B + c:
+        elif u < B + ci:
             if u3[i] < rkc:
                 reck += 1
         if rb > 0 and u2[i] < 0.10:
@@ -252,6 +254,14 @@ def simulate(m, d, p, c, b0, n_mobs, speed, tal):
                hs_up=S_hsup / n, rate=n / T, reck=reck / T)
     _SIMS[key] = out
     return out
+
+
+def armor_constant(attacker_level):
+    """K in armor / (armor + K), by the attacker's level: 400 + 85 x level below 60, 467.5 x level - 22167.5 from 60
+    (7285 at 63)."""
+    if attacker_level < 60:
+        return 400 + 85 * attacker_level
+    return 467.5 * attacker_level - 22167.5
 
 
 class SurvivalRateError(ValueError):
@@ -272,9 +282,8 @@ def model(c=CHAR, f=FIGHT, t=TALENTS, a=ASSUMPTIONS, swaps=None, only_stamina_we
     c = {**c, **{k: v for k, v in override.items() if k in c}}
     s, W_AVG, kings, SS = c['SPEED'], (c['W_MIN'] + c['W_MAX']) / 2, a['KINGS'], t['SHIELD_SPEC']
     mob_skill = f['MOB_LVL'] * 5
-    K_in = 400 + 85 * f['MOB_LVL']
-    arm_out = 1 - f['MOB_ARMOR'] / (f['MOB_ARMOR'] + 400 + 85 * c['LEVEL'])
-    glance = 1 - a['GLANCE'] * (1 - a['GLANCE_DMG'])
+    K_in = armor_constant(f['MOB_LVL'])
+    arm_out = 1 - f['MOB_ARMOR'] / (f['MOB_ARMOR'] + armor_constant(c['LEVEL']))
     holy = 1 + a['RF_ALL'] + a['RF_HOLY'] if a['RF'] == 'add' else (1 + a['RF_ALL']) * (1 + a['RF_HOLY'])
     phys = 1 + a['RF_ALL']
     MA = a['MELEE_ACTIVE']
@@ -293,17 +302,56 @@ def model(c=CHAR, f=FIGHT, t=TALENTS, a=ASSUMPTIONS, swaps=None, only_stamina_we
                                   f['MOB_LVL']) for sch in RES_SCHOOLS}
     T_P = a['T_PULL']
 
+    def fixed_budget(st, sr):
+        """(mana the pull has, mana all of Holy Shield's casts and the seal's uptime would cost)."""
+        blocks = sr['rate'] * (sr['blk'] + sr['bcrit'])
+        ss_procs = blocks / (1 + a['SS_ICD'] * blocks)
+        spirit_regen = (a['REGEN_BASE'] + a['SPI_REGEN'] * st['SPI']) * a['OUT5_FRAC']
+        income = ss_procs * a['SS_REFUND'] * st['MANA'] + st['MP5'] / 5 + a['MANA_SPRING'] + spirit_regen
+        avail = a['START_MANA'] * st['MANA'] + income * T_P
+        fixed = ((T_P / t['HS_INTERVAL'] if t['HOLY_SHIELD'] else 0.0) * a['COST_HSHIELD']
+                 + T_P / a['SEAL_DUR'] * a['COST_SEAL'])
+        return avail, fixed
+
     def evaluate(st):
         dd = st['DEF'] - mob_skill
         adj = 0.04 * (st['DEF'] - mob_skill) - 0.04 * (c['DEF'] - c['LEVEL'] * 5)
-        sr = simulate((5 + 0.04 * dd) / 100, (st['DODGE'] + adj) / 100, (st['PARRY'] + adj) / 100,
-                      max(0.0, 5 - 0.04 * dd) / 100, (st['BLOCK'] + adj) / 100, f['N_MOBS'], f['MOB_SPEED'], t)
+        # each chance stays at 0 or above when the enemies are far above you
+        table = (max(0.0, 5 + 0.04 * dd) / 100, max(0.0, st['DODGE'] + adj) / 100, max(0.0, st['PARRY'] + adj) / 100,
+                 max(0.0, 5 - 0.04 * dd) / 100, max(0.0, st['BLOCK'] + adj) / 100, f['N_MOBS'], f['MOB_SPEED'])
+        sr = sr_on = simulate(*table, t)
+        kept = 1.0      # share of Holy Shield casts and seal uptime the mana pays for
+        if a['MANA_LIMITED'] and t['HOLY_SHIELD']:
+            # Holy Shield up for only the share the mana pays for: its blocks, procs, Reckoning swings and refunds too.
+            # Its blocks bring refunds, so the share is the largest one whose own refunds still leave it paid for.
+            sr_off = simulate(*table, dict(t, HOLY_SHIELD=False))
+
+            def blend(k):
+                return {key: k * sr_on[key] + (1 - k) * sr_off[key] for key in sr_on}
+
+            def surplus(k):
+                avail, fixed = fixed_budget(st, blend(k))
+                return avail - k * fixed
+
+            if surplus(1.0) < 0:
+                lo, hi = 0.0, 1.0
+                for _ in range(40):
+                    mid = (lo + hi) / 2
+                    lo, hi = (mid, hi) if surplus(mid) >= 0 else (lo, mid)
+                kept = lo
+                sr = blend(kept)
+        elif a['MANA_LIMITED']:
+            avail, fixed = fixed_budget(st, sr)
+            kept = min(1.0, max(0.0, avail) / fixed) if fixed else 1.0
         dh, de = st['HIT'] - c['HIT'], st['EXP'] - c['EXP']
         l = max(0.0, 1 - (max(0.0, a['OWN_MISS'] - dh) + max(0.0, a['MOB_DODGE'] - de) + max(0.0, a['MOB_PARRY'] - de)) / 100)
         lj = max(0.0, 1 - max(0.0, a['JUDGE_MISS'] - dh) / 100)
         lc = max(0.0, 1 - max(0.0, a['CONS_MISS'] - dh) / 100)
         lh, lr = 1 - a['HSH_MISS'] / 100, 1 - a['RET_MISS'] / 100
-        cf = 1 + st['CRIT'] / 100                                   # melee crit (white swings), x2
+        # White swings: GLANCE and the sheet's crit are shares of all swings (one roll), so per swing the damage is
+        # landed + crits (x2) - glancing blows' lost share
+        glanced = min(a['GLANCE'], l)
+        white_table = l - glanced * (1 - a['GLANCE_DMG']) + min(st['CRIT'] / 100, l - glanced)
         if c.get('HOLY_CRIT') is None:
             spell_pct = st['CRIT'] + st['INT'] / a['INT_PER_SPELL_CRIT']  # historical reference model
         else:
@@ -311,7 +359,7 @@ def model(c=CHAR, f=FIGHT, t=TALENTS, a=ASSUMPTIONS, swaps=None, only_stamina_we
         spell_crit = (spell_pct + st['SCRIT']) / 100
         cs = 1 + spell_crit                                          # seal, Holy Strike: x2 crits (LOG)
         cc = 1 + (a['CONS_CRIT_MULT'] - 1) * spell_crit              # Consecration: x1.5 crits (LOG)
-        cj = 1 + (a['JUDGE_CRIT'] + (st['CRIT'] - c['CRIT'])) / 100  # Judgement: own low crit rate, gear crit adds
+        cj = 1 + max(0.0, a['JUDGE_CRIT'] + (st['CRIT'] - c['CRIT'])) / 100  # Judgement: own low crit rate, gear crit adds
         # survival
         D = f['MOB_RAW_HIT'] * (1 - st['ARMOR'] / (st['ARMOR'] + K_in))
         rf = 1 - t['IMP_RF']
@@ -323,17 +371,11 @@ def model(c=CHAR, f=FIGHT, t=TALENTS, a=ASSUMPTIONS, swaps=None, only_stamina_we
         # the logged magic damage passed the resistance worn during the pulls; today's scales its school's share
         mag *= 1 - sum((f.get('MAG_' + sch) or 0) * (1 - (1 - resist_mean(st['RES_' + sch], f['MOB_LVL'])) / kept0[sch])
                        for sch in RES_SCHOOLS)
-        gross = phys_in + rf * mag
+        # mag is the non-swing damage that landed in the logs, so Improved Righteous Fury has already reduced it
+        gross = phys_in + mag
         seal = a['SOF_BASE'] + a['C_SOF'] * st['SP']
-        absorb = min(a['ABSORB_EFF'] * MA * (1 + st['XA']) * l * seal / s, gross)
         blocks = r * (sr['blk'] + sr['bcrit'])
         heal = blocks * st['RESOLVE']
-        net = gross - absorb - heal - st['HEAL_PS']
-        if net <= 0 and not threat_only:
-            raise SurvivalRateError("Absorbs and healing cover the modeled incoming damage. Time to death and "
-                                    "survival weights cannot be calculated for this scenario.")
-        # threat_only: the rotation simulator reads threat and per-cast values, not survival.
-        ln_ttd = 100 * (math.log(st['HP']) - math.log(max(net, 1e-9)))
         # damage per second by source
         w = W_AVG + (st['AP'] - c['AP']) / 14 * s
         e = sr['reck']
@@ -356,25 +398,37 @@ def model(c=CHAR, f=FIGHT, t=TALENTS, a=ASSUMPTIONS, swaps=None, only_stamina_we
             spirit_regen = (a['REGEN_BASE'] + a['SPI_REGEN'] * st['SPI']) * a['OUT5_FRAC']   # outside the five-second rule only
             income = ss_procs * a['SS_REFUND'] * st['MANA'] + st['MP5'] / 5 + a['MANA_SPRING'] + spirit_regen
             avail = a['START_MANA'] * st['MANA'] + income * T_P
-            # Fixed spend first (Holy Strike, Holy Shield, Seal: highest threat per mana), then the rest by threat per mana
-            avail -= n_hs * a['COST_HSHIELD'] + n_seal * a['COST_SEAL']
+            # Fixed spend first (Holy Shield, Seal), then the rest by threat per mana. Without the mana for all of
+            # Holy Shield and the seal, both run for the share it pays for (kept, from funded_share).
+            avail -= kept * (n_hs * a['COST_HSHIELD'] + n_seal * a['COST_SEAL'])
+            # by threat per mana: Holy Strike's damage carries Iron Creed's threat bonus
+            cast_threat = dict(holy_strike=t['HSTRIKE_THREAT'], judgement=1.0, consecration=1.0)
             casts = {}
             for name, per, cost, mx in sorted([('holy_strike', per_h, a['COST_HSTRIKE'], max_h),
                                                ('judgement', per_j, a['COST_J'], max_j),
                                                ('consecration', per_c, a['COST_CONS'], max_c)],
-                                              key=lambda x: -x[1] / x[2]):
+                                              key=lambda x: -x[1] * cast_threat[x[0]] / x[2]):
                 n = max(0.0, min(mx, avail / cost))
                 casts[name] = n
                 avail -= n * cost
             rate = {k: v / T_P for k, v in casts.items()}
             mana_info = dict(mana_income=income, cons_casts_frac=casts['consecration'] / max_c,
-                             judge_casts_frac=casts['judgement'] / max_j, mana_left=max(0.0, avail))
+                             judge_casts_frac=casts['judgement'] / max_j, mana_left=max(0.0, avail),
+                             shield_and_seal_kept=kept)
         else:
             rate = dict(judgement=1 / a['JUDGE_CD'], holy_strike=1 / a['HSTRIKE_CD'], consecration=a['CONS_UPTIME'] / 8)
             mana_info = {}
+        # ABSORB_EFF is the absorbed share of all Seal of Fury damage (crits and Reckoning swings included)
+        absorb = min(a['ABSORB_EFF'] * kept * swings * l * seal * cs, gross)
+        net = gross - absorb - heal - st['HEAL_PS']
+        if net <= 0 and not threat_only:
+            raise SurvivalRateError("Absorbs and healing cover the modeled incoming damage. Time to death and "
+                                    "survival weights cannot be calculated for this scenario.")
+        # threat_only: the rotation simulator reads threat and per-cast values, not survival.
+        ln_ttd = 100 * (math.log(st['HP']) - math.log(max(net, 1e-9)))
         dmg = dict(
-            white=swings * l * w * arm_out * glance * cf,
-            seal=swings * l * seal * cs,
+            white=swings * w * arm_out * white_table,
+            seal=kept * swings * l * seal * cs,
             judgement=rate['judgement'] * per_j,
             holy_strike=rate['holy_strike'] * per_h,
             consecration=rate['consecration'] * per_c,
@@ -448,6 +502,13 @@ def model(c=CHAR, f=FIGHT, t=TALENTS, a=ASSUMPTIONS, swaps=None, only_stamina_we
                 continue
             if name == 'Retribution Aura':
                 st['RET_ON'] += amount
+                continue
+            # a use effect's amount per pull, spread over this pull's length (T_PULL)
+            if name == 'Use healing per pull':
+                st['HEAL_PS'] += amount / T_P
+                continue
+            if name == 'Use mana per pull':
+                st['MP5'] += amount / T_P * 5
                 continue
             sch = RES_BY_STAT.get(name)
             if sch is not None and name not in STATS:

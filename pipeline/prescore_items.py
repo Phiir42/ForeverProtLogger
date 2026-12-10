@@ -45,6 +45,8 @@ def records(spec, spike_per_block):
 
 
 def report(cache, cands, level, source):
+    """Markdown table of each candidate's score per encounter profile, in Stamina equivalents against the worn item it
+    would replace, with what the score leaves out."""
     profiles = cache["profiles"]
     by_name = {c["name"]: c for c in cands}
     rows = [f"# Pre-scored items: {source}", "",
@@ -114,6 +116,7 @@ def enchant_id(link):
 
 
 def enhancement_table(cache, rows):
+    """Markdown section valuing consumables and enchants per profile; empty text when there are none."""
     if not rows:
         return ""
     profiles = cache["profiles"]

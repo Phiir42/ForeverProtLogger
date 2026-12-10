@@ -44,6 +44,17 @@ def all_ranks(snap):
     return out
 
 
+def missing_ranks(bases, level):
+    """'Seal of Fury rank 6'-style names of ranks a character of this level has learned but the spellbook lacks."""
+    out = []
+    for name, levels in af.RANK_LEVELS.items():
+        saved = max((bases.get(name) or {}), default=0)
+        learned = sum(1 for lv in levels if lv <= level)
+        if saved and learned > saved:
+            out.append(f"{name} rank {learned}")
+    return out
+
+
 def coefficients(data):
     """The export's tooltip slopes where it has them, else ability_formulas' defaults."""
     out = {}
@@ -58,7 +69,7 @@ def with_formulas(data, snap, char, mob_level):
     """The export with its ability values (ASSUMPTIONS) taken from ability_formulas for this enemy level."""
     coeffs = coefficients(data)
     bases = af.rank_bases(all_ranks(snap), gear.fe.holy_sp(snap), coeffs)
-    values, _ = af.assumptions(bases, char["LEVEL"], mob_level, char["HIT"], coeffs, char["CRIT"])
+    values, _ = af.assumptions(bases, char["LEVEL"], mob_level, char["HIT"], coeffs, char["CRIT"], char.get("EXP") or 0.0)
     formula = {k: dict(value=v, source="formula") for k, v in values.items()}
     return {**data, "ASSUMPTIONS": {**data["ASSUMPTIONS"], **formula}}
 
@@ -80,7 +91,7 @@ class Character:
         char = dict(state["CHAR"])
         if "AP" in overrides and not {"W_MIN", "W_MAX"} & overrides.keys():
             # The model adds attack power to the weapon's damage only as a change from the sheet's (14 AP per
-            # point of DPS), so a new AP moves the weapon damage here.
+            # point of DPS), so a different AP moves the weapon damage here.
             shift = (overrides["AP"] - char["AP"]) / 14 * char["SPEED"]
             char.update(W_MIN=char["W_MIN"] + shift, W_MAX=char["W_MAX"] + shift)
         self.char = {**char, **overrides}
@@ -115,12 +126,43 @@ def rules_for(ch, data, fight):
         if not rule or name == CRUSADER and not (single and evidence["crusader_power"]):
             continue
         threat, bonus = direct.get(name, (0, 0))
-        actions[name] = Action(cost=rule.get("mana_cost") or 0, cooldown=rule.get("cooldown") or 0,
-                               gcd=rule.get("gcd") or False, threat=threat, crusader_threat=bonus,
+        cost, cooldown, gcd = rule.get("mana_cost"), rule.get("cooldown"), rule.get("gcd")
+        if cooldown is None and gcd is None:
+            # A slimmed spellbook entry keeps no cooldowns, and its cost reads as 0: the model's values instead.
+            # Every modeled ability but the two Judgements is on the global cooldown.
+            cost = cost or fallback(name, data, 0)     # 0 stays 0 for Swift Judgement
+            cooldown = fallback(name, data, 1)
+            gcd = name not in (JUDGE, SWIFT)
+        elif cost is None or cooldown is None:
+            cost = fallback(name, data, 0) if cost is None else cost
+            cooldown = fallback(name, data, 1) if cooldown is None else cooldown
+        actions[name] = Action(cost=cost, cooldown=cooldown,
+                               gcd=gcd or False, threat=threat, crusader_threat=bonus,
                                requires_target=name in (JUDGE, SWIFT, STRIKE),
                                seal=name if name.startswith("Seal of ") else None)
-    rules = RotationRules(actions=actions, **fields)
+    rules = RotationRules(actions=actions, melee_swing_seconds=ch.char["SPEED"], **fields)
     return add_ground_ranks(ch, at_level(ch, rules), data), evidence
+
+
+# Where the export's (or the model's) ASSUMPTIONS hold an ability's cost and cooldown, for a spellbook entry without
+# them. Holy Shield's 10 s cooldown is the tooltip's on every rank; seals have none.
+FALLBACK_KEYS = {JUDGE: ("COST_J", "JUDGE_CD_TRUE"), SWIFT: (0, "SWIFT_CD"),    # Swift Judgement is free
+                 STRIKE: ("COST_HSTRIKE", "HSTRIKE_CD_TRUE"), SHIELD: ("COST_HSHIELD", 10),
+                 GROUND: ("COST_CONS", "CONS_CD"), FURY: ("COST_SEAL", 0), CRUSADER: ("COST_SEAL", 0)}
+
+
+def fallback(name, data, which):
+    """An ability's mana cost (which=0) or cooldown (which=1) from the export's ASSUMPTIONS, else the model's, for a
+    spellbook entry that has none."""
+    keys = FALLBACK_KEYS.get(name)
+    if keys is None:
+        raise ValueError(f"{name} has no {('mana cost', 'cooldown')[which]} in the spellbook and no fallback")
+    key = keys[which]
+    if not isinstance(key, str):
+        return key
+    entry = data["ASSUMPTIONS"].get(key)
+    value = entry.get("value") if isinstance(entry, dict) else entry
+    return value if value is not None else gear.fe.load_model().ASSUMPTIONS[key]
 
 
 def at_level(ch, rules):
@@ -156,8 +198,8 @@ def add_ground_ranks(ch, rules, data):
     top_row = ranks[top]
     actions = dict(rules.actions, **{GROUND: replace(base, cost=top_row["mana"] or base.cost)})
     for rank, row in sorted(ranks.items()):
-        if rank >= top or row["ticks"] != rules.consecration_ticks:
-            continue
+        if rank >= top or row["ticks"] != rules.consecration_ticks or not row["mana"]:
+            continue    # no cost read (a slimmed spellbook): the rank can't be priced
         primary = (row["tick"] + coeff * sp) / (top_row["tick"] + coeff * sp)
         extra = row["extra_tick"] / top_row["extra_tick"] if top_row["extra_tick"] else 0
         actions[f"{GROUND} (Rank {rank})"] = replace(
@@ -188,6 +230,8 @@ def per_cast(rules, mobs=1):
 
 
 def per_cast_table(rules, mobs, other=None):
+    """Markdown rows of threat per use, mana and threat per mana for each ability on a pull of mobs enemies, with
+    the log-fitted rules' threat beside them when other is given."""
     head = "| Ability | Threat per use | Mana | Threat per mana |"
     rows = per_cast(rules, mobs)
     lines = [head + (" Log threat |" if other else ""), "|---|---:|---:|---:|" + ("---:|" if other else "")]
@@ -205,6 +249,9 @@ def search(rules, length, mana, mobs, step=0.5, width=64, floor=0.0):
     """Every shared priority, best threat first, the one chosen under the prevention floor, and the timed beam
     search's result under the same floor."""
     fight = dict(target_counts=[(0, mobs)])
+    if rules.melee_swing_seconds:   # landed white swings keep Judgement of the Crusader up (rotation doc)
+        n = int(length / rules.melee_swing_seconds)
+        fight["crusader_refresh_times"] = [k * rules.melee_swing_seconds for k in range(1, n + 1)]
     tried = []
     for names, reserve in rank_choices(rules):
         keep = {}
@@ -239,7 +286,7 @@ def with_shieldsworn(rules, evidence, data, model, shared_cooldown=False):
         return None
     a = {**model.ASSUMPTIONS, **{k: (v.get("value") if isinstance(v, dict) else v)
                                  for k, v in data["ASSUMPTIONS"].items()}}
-    lands = 1 - (max(0.0, a["OWN_MISS"]) + a["MOB_DODGE"] + a["MOB_PARRY"]) / 100
+    lands = 1 - (max(0.0, a["OWN_MISS"]) + max(0.0, a["MOB_DODGE"]) + max(0.0, a["MOB_PARRY"])) / 100
     cooldown = max(strike.cooldown - SHIELDSWORN_CD, strike.gcd_seconds(rules.gcd))
     if shared_cooldown:  # the extra return at Holy Shield's block rate, after the blocks' internal cooldown
         blocks = evidence["blocks_per_second"][1]
@@ -289,15 +336,18 @@ def rank_choices(rules):
 
 
 def taken(result, length):
+    """Damage taken per second of a replay result over a pull of length seconds."""
     return result.damage_taken / length
 
 
 def order_text(names, rules):
+    """A priority as 'A > B > C', without Judgement and Swift Judgement, which are cast off the global cooldown."""
     shown = [n for n in names if n in rules.actions and n not in (JUDGE, SWIFT)]
     return " > ".join(shown)
 
 
 def casts(result):
+    """Cast counts of a replay result as 'Name n' text, sorted by name."""
     counts = {}
     for _, name in result.casts:
         counts[name] = counts.get(name, 0) + 1
@@ -325,6 +375,10 @@ def theory(ch, mob_level, mobs_list, length, start, armor=None, step=0.5, width=
                   "costs and the abilities learned follow the level (Seal of the Crusader is left out below it); every stat not "
                   "given with --set is the export's, and so are the passive talents (Reckoning, Iron Creed, Shield "
                   "Specialization, Improved Righteous Fury) and the enemies' swings unless set.", ""]
+    missing = missing_ranks(ch.bases, c["LEVEL"])
+    if missing:
+        lines += ["Not in the saved spellbook, so modeled at the highest saved rank: " + ", ".join(missing)
+                  + ". Damage and mana cost are understated.", ""]
     for mobs in mobs_list:
         fight = dict(fight0, N_MOBS=mobs)
         data = ch.formula_data(fight)
@@ -391,7 +445,7 @@ def check(paths, db_path=None):
         ch = Character(data, db, consts, overrides=dict(LEVEL=level))
         fight = {k: ch.fight[k] for k in FIGHT_KEYS}
         values, picked = af.assumptions(ch.bases, level, fight["MOB_LVL"], recorded["HIT"], ch.coefficients,
-                                        pull_crit(data))
+                                        pull_crit(data), recorded.get("EXP") or 0.0)
         a = data["ASSUMPTIONS"]
         lines += [f"## {data['selection'].get('instance') or path.name}: level {level} against level "
                   f"{fight['MOB_LVL']:g}, {data['log_summary']['pulls']} pulls", "",
@@ -412,7 +466,8 @@ def check(paths, db_path=None):
                 lines.append(f"| {HIT_NAMES[key]} at {sp} spell power | {mine:.1f} | {log:.1f} | "
                              f"{diff:+.2f} ({diff / log:+.1%}) |")
                 continue
-            mine = max(0.0, values[key]) if key.endswith("_MISS") else values[key]   # below 0: spare hit
+            # below 0: spare hit or expertise, or a Judgement crit chance that a gear change would add to
+            mine = max(0.0, values[key]) if key.endswith("_MISS") or key in ("JUDGE_CRIT", "MOB_DODGE", "MOB_PARRY")                 else values[key]
             diff = mine - log
             lines.append(f"| {key} | {mine:.4g} | {log:.4g} | {diff:+.3g} |")
         lines.append("")
@@ -443,6 +498,7 @@ def pull_crit(data):
 
 
 def parse_overrides(pairs):
+    """--set KEY=VALUE pairs as {KEY: float}, keys upper-cased."""
     out = {}
     for pair in pairs or ():
         key, _, value = pair.partition("=")

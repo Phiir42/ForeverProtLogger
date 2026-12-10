@@ -1626,6 +1626,10 @@ class RealUnreadAuras(unittest.TestCase):
         snap = next((s for s in snaps if s["id"] == 12 and s.get("date") == "2026-12-09 11:01:21"), None)
         if snap is None or fe.helpful_auras(snap):
             self.skipTest("snapshot #12 of 9 Dec without auras isn't in these SavedVariables")
+        # A slimmed #12 has lost its item tooltips, so the weapon speed evidence is gone and build() refuses it.
+        lost = local_data.slimmed(db, [12])
+        if lost:
+            self.skipTest(local_data.skip_message(lost))
         weapon = fe.main_hand(snap, CONSTS, fe.ratings_table(snap, CONSTS)[0])
         why = fe.unread_aura_evidence(snap, snaps, CONSTS, db.get("buff_info") or {}, weapon)
         self.assertEqual(len(why), 2)
