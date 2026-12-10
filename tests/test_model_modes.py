@@ -82,8 +82,8 @@ class ModelInputs(unittest.TestCase):
     def test_bonuses_are_inputs(self):
         r, low = m.model(), m.model(RF_ALL=0.33)
         self.assertLess(low["threat"], r["threat"])
-        mult = m.model(RF="mult")
-        self.assertGreater(mult["threat"], r["threat"])               # x (1.8 x 1.9) on Holy threat instead of x 2.7
+        add = m.model(RF="add")
+        self.assertLess(add["threat"], r["threat"])                   # x 2.7 on Holy threat instead of x (1.8 x 1.9)
         self.assertEqual(m.model(RF_ALL=0.8, RF_HOLY=0.9)["threat"], r["threat"])
 
 
