@@ -187,11 +187,15 @@ class ScorePipeline(unittest.TestCase):
         self.install()
         cape = next(i for i in snap["bags"]["gear"] if i["name"] == "South Seas Shroud")
         game = self.game(snap)
+        game.lua.execute("IsShiftKeyDown = function() return true end")   # the zone line is a Shift detail
         text = game.G.scoreFixtureHover(cape["link"], cape["item_id"])
         self.assertIn("Zul'Farrak, level 47 combat", text)
         self.assertEqual(game.G.FPLGearScores.level, 48)
         self.assertRegex(text, r"Gahz'rilla \(1 pull\)  -\d")
-        self.assertRegex(text, r"1 attacker \(2 pulls\)  [+-]\d")
-        self.assertRegex(text, r"2-4 attackers \(5 pulls\)  \+\d")
-        self.assertRegex(text, r"5\+ attackers \(8 pulls\)  -\d")
-        self.assertIn("Replaces Desert Ziggurat Drape (slot 15)", text)
+        self.assertRegex(text, r"Single target \(2 pulls\)  [+-]\d")
+        self.assertRegex(text, r"\n  2-4 mobs  \+\d")                 # 3 pulls or more: no count shown
+        self.assertRegex(text, r"\n  5\+ mobs  -\d")
+        profiles = game.G.FPLGearScores.profiles
+        self.assertEqual({profiles[i].label: profiles[i].samples for i in range(1, len(profiles) + 1)},
+                         {"Gahz'rilla": 1, "1 attacker": 2, "2-4 attackers": 5, "5+ attackers": 8})
+        self.assertIn("FPL upgrade score  vs Desert Ziggurat Drape", text)
