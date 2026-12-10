@@ -2182,7 +2182,9 @@ def buff_independent(rec, auras, consts, conv, items, weapon):
             speed_note = (f"the attack speed without the removed buffs, {s_bi:.3f} s, differs from the weapon's own "
                           f"{weapon['speed']} s")
     # spell power no listed buff explains (a party or instance effect with no visible aura)
-    sp_items = sum(i["stats"].get("Spell power", 0) for i in items["equipped"]) + sum(
+    # an enchant's spell power (a Mystic armor kit) is part of the item's
+    sp_items = sum(i["stats"].get("Spell power", 0) + (i.get("enchant") or {}).get("Spell power", 0)
+                   for i in items["equipped"]) + sum(
         s["stats"].get("Spell power", 0) for s in items["sets"])
     sp_self = sum(b["effects"].get("sp", 0) for b in kept)
     left = (c["SP"]["value"] or 0) - sp_items - sp_self

@@ -229,6 +229,12 @@ class BuffIndependent(unittest.TestCase):
         self.assertEqual(sp["unexplained"], 17.0)
         self.assertEqual(c["SP"]["value"], 50)
 
+    def test_an_enchants_spell_power_counts_with_the_item(self):
+        self.items["equipped"] = [dict(stats={"Spell power": 50}, enchant={"Spell power": 5, "Armor": 32})]
+        c, removed, kept, sp, info = self.run_bi([], SP=55)
+        self.assertEqual(sp["unexplained"], 0.0)
+        self.assertEqual(c["SP"]["value"], 55)
+
 
 # ---------------------------------------------------------------------------
 JOF = dict(spell="Seal of Fury", pattern=r"inflicts (\d+) to (\d+) Holy damage", combine="mean")

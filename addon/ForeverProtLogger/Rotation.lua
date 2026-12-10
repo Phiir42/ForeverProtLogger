@@ -1242,9 +1242,10 @@ function R.refresh()
     -- Consumables and kits that are missing (R.prep, filled out of combat by the data side), shown out of combat
     -- and in an instance, unless the setting is off.
     local prep = not R.pull and s.prep ~= false and type(R.prep) == "table" and #R.prep > 0 and R.prep or nil
-    if prep then
-        local inside = IsInInstance and IsInInstance()
-        if secret(inside) or not inside then prep = nil end
+    if prep then                    -- a dungeon or raid; not a battleground or arena
+        local inside, kind
+        if IsInInstance then inside, kind = IsInInstance() end
+        if secret(inside) or secret(kind) or not inside or (kind ~= "party" and kind ~= "raid") then prep = nil end
     end
     st.prep = prep
     draw(st)
