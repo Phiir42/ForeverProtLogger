@@ -1,9 +1,9 @@
 # Changelog
 
-## Weapons and item effects in the equipped values (2026-12-10)
+## 0.5.5 (2026-12-10): weapons and item effects in the equipped values
 
-- An equipped weapon's value counts its damage and speed, against bare hands (1-2 damage at 2.0 speed plus your attack power). A slaying enchant such as Beastslaying +6 gets its own line: what it adds against that creature type.
-- Krol'dok Battlegear's 5-piece stacking Stamina is scored: 1 Stamina a stack, at the 0.23 stacks a second your logs show, averaged over each encounter's pulls (`docs/parser-validation.md`).
+- An equipped weapon's value counts its damage and speed, against bare hands (1-2 damage at 2.0 speed plus your attack power). A slaying enchant such as Beastslaying +6 gets an indented line under each pull size in the tooltip, and a note in the report: what it adds against that creature type.
+- Krol'dok Battlegear's 5-piece stacking Stamina is scored: 1 Stamina a stack, at the 0.23 stacks a second your logs show, averaged over each encounter's pulls (`docs/parser-validation.md`). The stacks are part of each pull's baseline while you wear the set, and taking a piece off loses them.
 - An effect outside the score is named in the tooltip by the situation it matters in: "Land movement", "Underwater", "Mounted", "Non-combat" (professions), or "Not counted" for the rest, instead of "Item effects outside score".
 
 ## 0.5.4 (2026-12-10): the recorder in eight files

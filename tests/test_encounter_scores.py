@@ -230,8 +230,9 @@ class WornEffects(unittest.TestCase):
         with_weapon, stats_only = worn(True), worn(False)
         self.assertGreater(with_weapon["value"], stats_only["value"])    # damage and speed add to the spell power
         self.assertIn("Damage and speed counted against bare hands", with_weapon["caveats"])
-        slaying = [c for c in with_weapon["caveats"] if c.startswith("Against beasts: Beastslaying +6 adds +")]
-        self.assertEqual(len(slaying), 1)
+        (scenario,) = with_weapon["scenarios"]
+        self.assertEqual(scenario["label"], "vs beasts (Beastslaying +6)")
+        self.assertGreater(scenario["value"], 0)
         self.assertFalse(any(c.startswith("Not counted") for c in with_weapon["caveats"]))
         self.assertIn("Weapon damage and speed not counted", stats_only["caveats"])
         self.assertIn("Not counted: Beastslaying +6", stats_only["caveats"])
@@ -259,3 +260,17 @@ class WornEffects(unittest.TestCase):
         self.assertTrue(long.startswith("Not counted: Chance on hit") and long.endswith("…"))
         self.assertLessEqual(len(long), len("Not counted: ") + 40)
 
+
+    def test_worn_stacking_stamina_is_in_the_baseline(self):
+        data = inputs_file()
+        line = dict(text="(5) Set: Taking damage has a high chance to increase your Stamina by 1 for 30 sec, "
+                         "stacking up to 20 times.", pieces=5, stats={}, active=True)
+        piece = item("Piece", "INVTYPE_HEAD", 1, item_id=106, Stamina=10)
+        piece.update(set_id=7, set_lines=[line])
+        data["items"].update(equipped=[piece], bags=[],
+                             sets=[dict(set_id=7, name="Set", pieces=5, active=[line["text"]], active_lines=[line])])
+        with_set = score_profile(m, data, dict(N_MOBS=3), [(0.5, 30.0)])["worn"][1]
+        data["items"]["sets"] = []
+        piece.pop("set_id")
+        without = score_profile(m, data, dict(N_MOBS=3), [(0.5, 30.0)])["worn"][1]
+        self.assertGreater(with_set["value"], without["value"])        # taking the piece off breaks the bonus

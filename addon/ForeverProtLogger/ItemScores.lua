@@ -438,6 +438,13 @@ local function onItem(tooltip, data)
                 local label, shade = profileLabel(profile)
                 tooltip:AddDoubleLine(label, math.abs(v) >= 10 and string.format("%.0f", v) or string.format("%.1f", v),
                     shade, shade, shade, 1, 1, 1)
+                -- a part of the value that counts against one kind of enemy only, such as a slaying enchant
+                for _, sc in ipairs(type(row.scenarios) == "table" and row.scenarios or {}) do
+                    local sv = type(sc) == "table" and tonumber(sc.value)
+                    if sv and sv == sv and type(sc.label) == "string" then
+                        tooltip:AddDoubleLine("    " .. sc.label, string.format("%+.1f", sv), 0.6, 0.6, 0.6, 0.6, 0.6, 0.6)
+                    end
+                end
             end
             for _, note in ipairs(type(row) == "table" and type(row.caveats) == "table" and row.caveats or {}) do
                 if type(note) == "string" and note ~= "" and not seen[note] then

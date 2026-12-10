@@ -233,7 +233,9 @@ def build(data, db, consts, paths=None, formulas=False, extra_bags=()):
         profiles[-1]["kits"] = kit_values(records["equipped"], weights)
         for slot, worn in (result.get("worn") or {}).items():
             if slot in equipped:
-                equipped[slot].setdefault("scores", {})[len(profiles)] = dict(value=worn["value"], caveats=worn["caveats"])
+                equipped[slot].setdefault("scores", {})[len(profiles)] = dict(
+                    value=worn["value"], caveats=worn["caveats"],
+                    **({"scenarios": worn["scenarios"]} if worn.get("scenarios") else {}))
         for row in result["rows"]:
             r = row["item"]
             entry = items.setdefault(item_key(r["link"]), dict(name=r["name"], scores={}))
@@ -297,7 +299,8 @@ def report(cache):
     for slot in sorted(cache["equipped"]):
         e = cache["equipped"][slot]
         sc = e.get("scores") or {}
-        cells = [f"{sc[i]['value']:.2f}" if i in sc else "Unavailable" for i in range(1, len(profiles) + 1)]
+        cells = [f"{sc[i]['value']:.2f}" + "".join(f"; {x['label']} {x['value']:+.2f}" for x in sc[i].get("scenarios") or [])
+                 if i in sc else "Unavailable" for i in range(1, len(profiles) + 1)]
         notes = dict.fromkeys(n for s in sc.values() for n in s["caveats"])
         rows.append("| " + " | ".join([str(slot), e["name"], *cells, ". ".join(notes) or "—"]) + " |")
     rows += ["", "## Upgrades", "", "Each value compares the item to the worn item in parentheses.", "",

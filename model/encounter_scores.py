@@ -25,6 +25,14 @@ def score_profile(model_module, data, fight_overrides, pulls):
             raise ValueError(f"Unknown encounter input: {key}")
 
     items = data.get("items") or {}
+    # stacking Stamina from a worn set bonus belongs in the pull's baseline, so that losing the bonus takes it away
+    stacking = 0.0
+    for s in items.get("sets") or []:
+        for line in s.get("active_lines") or []:
+            n = model_modes.set_pieces_of(line)
+            if line.get("active") and (n is None or n <= (s.get("pieces") or 0)):
+                stacking += model_modes.set_line_stats(line).get("Stacking Stamina", 0.0)
+    inputs["ASSUMPTIONS"]["STACKING_STA"] = stacking
     proxies = []
     for worn in items.get("equipped") or []:
         if worn.get("slot") not in PLAIN_ARMOR_SLOTS:
@@ -147,10 +155,12 @@ def worn_values(model_module, data, inputs, pulls):
     if not swaps:
         return {}
     vals = model_modes.swap_values(model_module, inputs, pulls, swaps, chars, general=False)
-    for slot, (key, kind, text) in slaying.items():
-        caveats[slot].append(f"Against {kind.lower()}s: {model_modes.short_effect(text)} adds {vals[key]:+.1f}")
-    return {slot: dict(value=-vals[slot], caveats=caveats[slot]) for slot in swaps if slot not in
-            {key for key, _, _ in slaying.values()}}
+    out = {slot: dict(value=-vals[slot], caveats=caveats[slot]) for slot in swaps
+           if slot not in {key for key, _, _ in slaying.values()}}
+    for slot, (key, kind, text) in slaying.items():     # a value for one kind of enemy: a line of its own
+        out[slot]["scenarios"] = [dict(label=f"vs {kind.lower()}s ({model_modes.short_effect(text)})",
+                                       value=vals[key])]
+    return out
 
 
 def aura_values(model_module, data, inputs, pulls):
