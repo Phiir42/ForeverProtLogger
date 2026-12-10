@@ -266,12 +266,17 @@ when it is this character's, else the built-in table in `Rotation.lua` (Zul'Farr
   isn't enforced, and Holy Shield's charges aren't tracked: Holy Shield is down when its duration ends. The
   ranking itself comes from the PC: after a gear or talent change the order stays the table's until the comparison
   is rerun. An error saves its text with the pull and stops the highlight until the next pull.
-- **Action bar.** The next ability's buttons get a green outline, a child frame the module creates on the button;
-  the button itself is never changed. It reads the default bars (`ActionButton`, `MultiBar…Button`), Bartender4
-  (`BT4Button1`-`120`) and ElvUI (`ElvUI_Bar1Button`…) by name: each button's `action` field or "action" attribute
-  is its slot, and `GetActionInfo` names the spell (a macro through `GetMacroSpell`), matched by spell name so any
-  rank counts. The bar is read again at most once a second. `/fpl rotation buttons` turns it off or on; hiding the
-  frame clears it. Observed 2026-12-10 in open-world combat: the highlight followed Chris's casts and cooldowns.
+- **Action bar.** The next ability's buttons get the retail proc highlight: a looping flipbook of the client's
+  `UI-HUD-ActionBar-Proc-Loop-Flipbook` atlas (6 x 5 frames, 1 s a loop, 1.4 times the button), in a child frame the
+  module creates 40 levels above the button (above EllesmereUI's borders). Without that atlas or flipbook animations
+  it draws a green outline. The button itself is never changed. Buttons are found by name (default bars, Bartender4,
+  ElvUI, EllesmereUI's `EABButton1`-`180`) and then across the whole UI (`EnumerateFrames`); only shown buttons are
+  outlined, since a bar addon hides Blizzard's. A button's slot is its "action" attribute (EllesmereUI rewrites it
+  when a bar pages), LibActionButton's `_state_action`, or, out of combat only, its `action` field (protected in
+  combat; EllesmereUI's code notes that reading it there taints). `GetActionInfo` names the spell (a macro through
+  `GetMacroSpell`), matched by name so any rank counts. `/fpl rotation buttons` turns it off or on; hiding the frame
+  clears it; `/fpl rotation check` lists what it found and saves it in `FPLRotationDB.button_check`. Observed
+  2026-12-10: the outline showed on Chris's EllesmereUI bars once hidden buttons were skipped.
 - **What a pull could read.** Each combat window from `PLAYER_REGEN_DISABLED` to `PLAYER_REGEN_ENABLED` stores a
   record. `/fpl rotation reads` prints the last one.
 

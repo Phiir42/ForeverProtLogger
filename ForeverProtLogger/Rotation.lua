@@ -391,7 +391,8 @@ local frame, lines, title, nextText
 local BARS = { "ActionButton", "MultiBarBottomLeftButton", "MultiBarBottomRightButton", "MultiBarRightButton",
     "MultiBarLeftButton", "MultiBar5Button", "MultiBar6Button", "MultiBar7Button", "BT4Button",
     "ElvUI_Bar1Button", "ElvUI_Bar2Button", "ElvUI_Bar3Button", "ElvUI_Bar4Button", "ElvUI_Bar5Button",
-    "ElvUI_Bar6Button" }
+    "ElvUI_Bar6Button", "EABButton" }
+local COUNT = { BT4Button = 120, EABButton = 180 }
 
 local function slotSpell(slot)
     local kind, id = call("action_info", GetActionInfo, slot)
@@ -406,38 +407,98 @@ local function slotSpell(slot)
     return type(info) == "table" and plainString(info.name) and info.name or nil
 end
 
--- name -> the buttons holding it; read again at most once a second.
+-- The action slot a button shows: its `action` field (Blizzard bars), LibActionButton's `_state_action`, or its
+-- "action" attribute. Nil for anything else.
+-- The "action" attribute comes first: EllesmereUI rewrites it when a bar pages, and its buttons' `action` field is
+-- protected (hidden in combat, and reading it there taints). The field is read only out of combat, for Blizzard's
+-- own buttons, which carry no attribute; in combat they keep the slot seen last.
+local function slotOf(button)
+    if type(button.GetAttribute) == "function" then
+        local ok, value = pcall(button.GetAttribute, button, "action")
+        if ok and plainNumber(value) then return value end
+    end
+    if button._state_type == "action" and plainNumber(button._state_action) then return button._state_action end
+    if InCombatLockdown and InCombatLockdown() then return R.slots[button] end
+    local slot = button.action
+    if plainNumber(slot) then
+        R.slots[button] = slot
+        return slot
+    end
+    return nil
+end
+
+-- Every button that holds an action slot: the known bar names, then any other frame in the UI (bar addons such as
+-- EllesmereUI name their own buttons). Scanned again every 10 seconds out of combat.
+local function candidates()
+    local now = GetTime()
+    if R.cands and (now - R.cands_time < 10 or (InCombatLockdown and InCombatLockdown())) then return R.cands end
+    local list, seen = {}, {}
+    local function consider(f)
+        if type(f) == "table" and not seen[f] and type(f.GetObjectType) == "function" then
+            seen[f] = true
+            local ok, kind = pcall(f.GetObjectType, f)
+            if ok and (kind == "Button" or kind == "CheckButton") and slotOf(f) then table.insert(list, f) end
+        end
+    end
+    for _, prefix in ipairs(BARS) do
+        for i = 1, (COUNT[prefix] or 12) do consider(_G[prefix .. i]) end
+    end
+    if type(EnumerateFrames) == "function" then
+        local f = EnumerateFrames()
+        while f do
+            consider(f)
+            f = EnumerateFrames(f)
+        end
+    end
+    R.cands, R.cands_time = list, now
+    return list
+end
+
+-- name -> the shown buttons holding it; read again at most once a second. A hidden button (a Blizzard bar that a
+-- bar addon replaced) gets no outline.
 local function buttonsByName()
     local now = GetTime()
     if R.bar and R.bar_time and now - R.bar_time < 1 then return R.bar end
     local map = {}
-    for _, prefix in ipairs(BARS) do
-        for i = 1, (prefix == "BT4Button" and 120 or 12) do
-            local button = _G[prefix .. i]
-            if type(button) == "table" then
-                local slot = button.action
-                if not plainNumber(slot) and button.GetAttribute then
-                    local ok, value = pcall(button.GetAttribute, button, "action")
-                    slot = ok and value or nil
-                end
-                local name = plainNumber(slot) and slotSpell(slot)
-                if name then
-                    map[name] = map[name] or {}
-                    table.insert(map[name], button)
-                end
-            end
+    for _, button in ipairs(candidates()) do
+        local slot = slotOf(button)
+        local shown = type(button.IsVisible) ~= "function" or button:IsVisible()
+        local name = shown and slot and slotSpell(slot)
+        if name then
+            map[name] = map[name] or {}
+            table.insert(map[name], button)
         end
     end
     R.bar, R.bar_time = map, now
     return map
 end
 
-local function glowOf(button)
-    local g = R.glows[button]
-    if g then return g end
-    g = CreateFrame("Frame", nil, button)
-    g:SetAllPoints(button)
-    g:SetFrameLevel((button:GetFrameLevel() or 0) + 5)
+-- The retail proc highlight: a looping flipbook of the client's "UI-HUD-ActionBar-Proc-Loop-Flipbook" atlas
+-- (6 x 5 frames, one second a loop), drawn 1.4 times the button's size as Blizzard and EllesmereUI draw it.
+-- Nil when the client lacks the atlas or flipbook animations.
+local PROC_ATLAS = "UI-HUD-ActionBar-Proc-Loop-Flipbook"
+local function procGlow(g)
+    if C_Texture and type(C_Texture.GetAtlasInfo) == "function" and not C_Texture.GetAtlasInfo(PROC_ATLAS) then
+        return nil
+    end
+    local tex = g:CreateTexture(nil, "OVERLAY")
+    tex:SetPoint("CENTER", g, "CENTER")
+    if tex:SetAtlas(PROC_ATLAS) == false then return nil end
+    local group = tex:CreateAnimationGroup()
+    group:SetLooping("REPEAT")
+    local flip = group:CreateAnimation("FlipBook")
+    flip:SetFlipBookRows(6)
+    flip:SetFlipBookColumns(5)
+    flip:SetFlipBookFrames(30)
+    flip:SetFlipBookFrameWidth(0)
+    flip:SetFlipBookFrameHeight(0)
+    flip:SetDuration(1)
+    g.tex, g.anim = tex, group
+    return true
+end
+
+-- A plain green outline where the flipbook can't be drawn.
+local function outline(g)
     for _, edge in ipairs({ { "TOPLEFT", "TOPRIGHT", nil, 3 }, { "BOTTOMLEFT", "BOTTOMRIGHT", nil, 3 },
         { "TOPLEFT", "BOTTOMLEFT", 3, nil }, { "TOPRIGHT", "BOTTOMRIGHT", 3, nil } }) do
         local t = g:CreateTexture(nil, "OVERLAY")
@@ -446,9 +507,48 @@ local function glowOf(button)
         t:SetPoint(edge[2], g, edge[2])
         if edge[3] then t:SetWidth(edge[3]) else t:SetHeight(edge[4]) end
     end
+end
+
+-- Our own child frame on the button, above the bar addon's borders (EllesmereUI raises them by up to 30 levels).
+local function glowOf(button)
+    local g = R.glows[button]
+    if g then return g end
+    g = CreateFrame("Frame", nil, button)
+    g:SetAllPoints(button)
+    g:SetFrameLevel((button:GetFrameLevel() or 0) + 40)
+    local ok, made = pcall(procGlow, g)
+    if ok and made then
+        R.glow_style = "proc"
+    else
+        if not ok then R.glow_error = tostring(made) end
+        if g.tex then g.tex:Hide() end
+        g.tex, g.anim = nil, nil
+        outline(g)
+        R.glow_style = R.glow_style or "outline"
+    end
     g:Hide()
     R.glows[button] = g
     return g
+end
+
+local function showGlow(button)
+    local g = glowOf(button)
+    if g.tex then
+        local w, h = button:GetSize()
+        w, h = plainNumber(w) and w > 0 and w or 36, plainNumber(h) and h > 0 and h or 36
+        g.tex:SetSize(w * 1.4, h * 1.4)
+    end
+    if not g:IsShown() then
+        g:Show()
+        if g.anim then g.anim:Play() end
+    end
+end
+
+local function hideGlow(g)
+    if g:IsShown() then
+        g:Hide()
+        if g.anim then g.anim:Stop() end
+    end
 end
 
 -- Outline the buttons holding `name` and clear the rest.
@@ -459,11 +559,78 @@ function R.glow(name)
         for _, button in ipairs(buttonsByName()[name] or {}) do want[button] = true end
     end
     for button, g in pairs(R.glows) do
-        if not want[button] then g:Hide() end
+        if not want[button] then hideGlow(g) end
     end
-    for button in pairs(want) do glowOf(button):Show() end
+    for button in pairs(want) do showGlow(button) end
 end
-R.glows = {}
+R.glows, R.slots = {}, {}
+
+-- What the highlight can read on the bars, said in chat and saved in FPLRotationDB.button_check.
+function R.checkButtons(say)
+    local out = {}
+    local function add(line) table.insert(out, line); say(line) end
+    add("GetActionInfo: " .. type(GetActionInfo) .. ", GetMacroSpell: " .. type(GetMacroSpell)
+        .. ", C_ActionBar: " .. type(C_ActionBar))
+    local found = 0
+    for _, prefix in ipairs(BARS) do
+        local n, slots, sample = 0, 0, nil
+        for i = 1, (COUNT[prefix] or 12) do
+            local button = _G[prefix .. i]
+            if type(button) == "table" then
+                n = n + 1
+                local slot = button.action
+                local from = "field"
+                if not plainNumber(slot) and button.GetAttribute then
+                    local ok, value = pcall(button.GetAttribute, button, "action")
+                    slot, from = ok and value or nil, "attribute"
+                end
+                if plainNumber(slot) then
+                    slots = slots + 1
+                    if not sample then
+                        local ok, kind, id = pcall(GetActionInfo, slot)
+                        sample = string.format("%s%d slot %d (%s): %s %s %s -> %s", prefix, i, slot, from,
+                            ok and "ok" or "error", secret(kind) and "secret" or tostring(kind),
+                            secret(id) and "secret" or tostring(id), tostring(slotSpell(slot)))
+                    end
+                elseif not sample then
+                    sample = prefix .. i .. ": slot " .. (secret(slot) and "secret" or tostring(slot))
+                end
+            end
+        end
+        if n > 0 then
+            found = found + n
+            add(string.format("%s: %d buttons, %d with a slot. %s", prefix, n, slots, sample or ""))
+        end
+    end
+    if found == 0 then add("No known action bar buttons found.") end
+    R.cands, R.bar_time = nil, nil
+    local visible, other = 0, {}
+    for _, button in ipairs(candidates()) do
+        if button:IsVisible() then
+            visible = visible + 1
+            local name = button.GetName and button:GetName() or "unnamed"
+            local prefix = tostring(name):gsub("%d+$", "")
+            other[prefix] = (other[prefix] or 0) + 1
+        end
+    end
+    local kinds = {}
+    for prefix, n in pairs(other) do table.insert(kinds, prefix .. " x" .. n) end
+    table.sort(kinds)
+    add(string.format("EnumerateFrames: %s. Shown buttons with a slot: %d (%s)", type(EnumerateFrames), visible,
+        table.concat(kinds, ", ")))
+    local names = {}
+    for name, list in pairs(buttonsByName()) do table.insert(names, name .. " x" .. #list) end
+    table.sort(names)
+    add("Spells on buttons: " .. (#names > 0 and table.concat(names, ", ") or "none"))
+    local shown = 0
+    for _, g in pairs(R.glows) do if g:IsShown() then shown = shown + 1 end end
+    add(string.format("Highlight: %s. Made: %d, shown: %d, setting: %s, frame shown: %s, last error: %s",
+        R.glow_style or "none yet",
+        (function() local c = 0; for _ in pairs(R.glows) do c = c + 1 end; return c end)(), shown,
+        tostring(settings().buttons ~= false), tostring(frame and frame:IsShown() or false), R.glow_error or "none"))
+    local db = FPLRotationDB
+    if type(db) == "table" then db.button_check = { time = time(), lines = out } end
+end
 
 -- Display ------------------------------------------------------------------------------------------------
 
@@ -564,7 +731,8 @@ function R.refresh()
         i = i + 1
         lines[i]:SetText("|cff909090Low on mana: a lower Consecration rank.|r")
     end
-    pcall(R.glow, pick)
+    local ok, err = pcall(R.glow, pick)
+    if not ok then R.glow_error = tostring(err) end
     if #d.new > 0 and i < LINES then
         i = i + 1
         local names = table.concat(d.new, ", ", 1, math.min(#d.new, 3)) .. (#d.new > 3 and ", ..." or "")
@@ -623,6 +791,8 @@ function R.command(arg, say)
         say("rotation display " .. ((frame and frame:IsShown()) and "shown" or "hidden") .. ". /fpl rotation help for more")
     elseif arg == "show" or arg == "on" then R.show(true)
     elseif arg == "hide" or arg == "off" then R.show(false)
+    elseif arg == "check" then
+        R.checkButtons(say)
     elseif arg == "buttons" then
         s.buttons = s.buttons == false
         R.dirty = true
@@ -640,6 +810,7 @@ function R.command(arg, say)
         say("/fpl rotation                show or hide the display")
         say("/fpl rotation auto|boss|1|2-4|5+  pick the pull size (now " .. s.profile .. ")")
         say("/fpl rotation buttons        turn the action bar highlight on or off")
+        say("/fpl rotation check          what the action bar highlight can see (saved for the PC)")
         say("/fpl rotation reads          what the game let the display read in the last pull")
     else
         local found = arg == "auto"

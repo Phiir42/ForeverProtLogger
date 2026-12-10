@@ -221,6 +221,26 @@ class RotationDisplay(Base):
         end
     """
 
+    def test_a_bar_addons_buttons_replace_hidden_blizzard_ones(self):
+        g = self.start(HIDDEN_COOLDOWNS + self.BAR + """
+            ActionButton1:Hide()
+            local mine = CreateFrame("CheckButton", "EABButton1", UIParent)
+            mine:SetAttribute("action", 1)                    -- EllesmereUI: EABButton<n>, slot in the attribute
+        mine.action = setmetatable({}, { __index = function() error("protected field read") end })
+            local frames = { ActionButton1, ActionButton2, ActionButton3, mine }
+            EnumerateFrames = function(prev)
+                if prev == nil then return frames[1] end
+                for i, f in ipairs(frames) do if f == prev then return frames[i + 1] end end
+            end
+        """)
+        g.lua.execute(f"TestSlots[1] = {self.ids['Consecration']}")
+        g.setTarget({})
+        self.text("next")
+        R = g.G.FPLRotation
+        mine = g.G.EABButton1
+        self.assertTrue(R.glows[mine] is not None and R.glows[mine].IsShown(R.glows[mine]))
+        self.assertIsNone(R.glows[g.G.ActionButton1])
+
     def glowing(self):
         g = self.g
         self.text("next")
@@ -234,6 +254,11 @@ class RotationDisplay(Base):
         g.lua.execute(f"TestSlots[1] = {self.ids['Consecration']}; TestSlots[2] = {self.ids['Seal of Fury']}")
         g.setTarget({})
         self.assertEqual(self.glowing(), [1])                          # Consecration
+        R = g.G.FPLRotation
+        glow = R.glows[g.G.ActionButton1]
+        self.assertEqual(R.glow_style, "proc")                         # the retail proc flipbook, 1.4x the button
+        self.assertEqual(glow.tex.GetAtlas(glow.tex), "UI-HUD-ActionBar-Proc-Loop-Flipbook")
+        self.assertGreater(glow.GetFrameLevel(glow), g.G.ActionButton1.GetFrameLevel(g.G.ActionButton1) + 30)
         self.cast("Consecration")
         g.advance(1.1)                                                 # the bar is read again after a second
         self.assertEqual(self.glowing(), [2])                          # Seal of Fury
@@ -248,6 +273,10 @@ class RotationDisplay(Base):
         self.assertEqual(self.glowing(), [3])
         g.slash("/fpl rotation")                                       # hiding the frame clears the bar
         self.assertEqual(self.glowing(), [])
+        g.slash("/fpl rotation check")
+        lines = list(g.G.FPLRotationDB.button_check.lines.values())
+        self.assertIn("ActionButton: 3 buttons, 3 with a slot.", lines[1])
+        self.assertIn("Spells on buttons: Consecration x1, Seal of Fury x1, Swift Judgement x1", lines)
 
     def test_a_single_target_counts_without_nameplates(self):
         g = self.start()
