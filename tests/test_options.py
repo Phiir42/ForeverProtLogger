@@ -60,8 +60,8 @@ class Options(unittest.TestCase):
         self.assertEqual(g.G.FPLTestCategory.name, "ForeverProtLogger")
         names = sorted(g.G.FPLTestSettings.keys())
         self.assertEqual(names, sorted("FPL_" + n for n in (
-            "shown", "locked", "scale", "profile", "buttons", "autolog", "threat", "minimap", "debug")))
-        self.assertEqual(g.G.FPLTestInitializers, 9)
+            "shown", "fade", "locked", "scale", "profile", "buttons", "autolog", "threat", "minimap", "debug")))
+        self.assertEqual(g.G.FPLTestInitializers, 10)
         options = self.setting("profile").options
         self.assertEqual([options[i].value for i in range(1, len(options) + 1)], ["auto", "boss", "1", "2-4", "5+"])
 
@@ -97,6 +97,14 @@ class Options(unittest.TestCase):
     def text_title(self):
         ui = self.g.G.FPLRotation.ui
         return ui.title.GetText(ui.title)
+
+    def test_fade_follows_the_slash_command(self):
+        g = self.start()
+        self.assertTrue(self.get("fade"))
+        self.set("fade", False)
+        self.assertIs(g.G.FPLRotationDB.settings.fade, False)
+        g.slash("/fpl rotation fade")
+        self.assertTrue(self.get("fade"))
 
     def test_logging_and_debug_go_through_fpl(self):
         g = self.start()

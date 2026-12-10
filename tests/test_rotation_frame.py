@@ -99,6 +99,49 @@ class StyledDisplay(StyledBase):
         help_lines = g.slash("/fpl rotation help")
         self.assertTrue(any("rotation lock" in line for line in help_lines))
 
+    def test_fades_out_of_combat_without_an_enemy_target(self):
+        g = self.start()
+        frame = g.G.FPLRotation.ui.frame
+        alpha = lambda: frame.GetAlpha(frame)
+        g.clearTarget()
+        self.state()
+        self.assertEqual(alpha(), 0.6)
+        g.setTarget({})
+        self.state()
+        self.assertEqual(alpha(), 1)
+        g.clearTarget()
+        g.enter_combat()
+        self.state()
+        self.assertEqual(alpha(), 1)
+        g.leave_combat()
+        self.state()
+        self.assertEqual(alpha(), 0.6)
+        self.assertIn("off", g.slash("/fpl rotation fade")[-1])
+        self.assertIs(g.G.FPLRotationDB.settings.fade, False)
+        self.state()
+        self.assertEqual(alpha(), 1)
+        self.assertTrue(any("rotation fade" in line for line in g.slash("/fpl rotation help")))
+
+    def test_badge_glow_colour_and_condition_width(self):
+        g = self.start(HIDDEN_COOLDOWNS)
+        g.setTarget({})
+        lua = g.lua
+        self.state()
+        self.assertEqual(self.g.G.FPLRotationView.state.badge, "2-4 mobs?")
+        self.assertLess(lua.eval("(FPLRotationView.ui.badgeText:GetTextColor())"), 0.6)   # a guess is dimmer
+        self.assertEqual(g.G.FPLRotationView.ui.glowStyle, "proc")                         # gold, like the flipbook
+        g.slash("/fpl rotation 2-4")
+        self.state()
+        self.assertGreater(lua.eval("(FPLRotationView.ui.badgeText:GetTextColor())"), 0.9)
+        # The action bars fell back to the green outline: the panel's glow turns green too.
+        lua.execute("FPLRotation.glow_style = 'outline'; FPLRotationView.last = nil")
+        self.state()
+        self.assertEqual(g.G.FPLRotationView.ui.glowStyle, "outline")
+        # Conditions take their text's width, at most 120; the name fills the rest of the row.
+        widths = lua.eval("(function() local t = {} for i, r in ipairs(FPLRotationView.ui.rows) do "
+                          "if r.cond:IsShown() then t[i] = r.cond:GetWidth() end end return t end)()")
+        self.assertTrue(all(0 < w <= 120 for w in widths.values()))
+
     def test_position_is_the_top_left_corner_and_survives_scale_changes(self):
         g = self.start()
         frame = g.G.FPLRotation.ui.frame

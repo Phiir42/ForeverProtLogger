@@ -8,6 +8,9 @@ FPLRotationView = V
 
 local W, PAD, ICON, ROW, ROW_ICON = 260, 8, 40, 18, 16
 local MUTED_GOLD = { 0.79, 0.70, 0.48 }
+local COND_WIDTH = 120                             -- the most a row's condition takes; the name gets the rest
+-- The suggestion's glow matches the action bar glow: gold for the proc flipbook, green for the plain outline.
+local GLOW_COLOR = { proc = { 1, 0.82, 0.2 }, outline = { 0.25, 1, 0.38 } }
 local NOTE_COLOR = { mana = { 0.56, 0.72, 1 }, new = { 1, 0.75, 0.25 } }
 local QUESTION = "Interface\\Icons\\INV_Misc_QuestionMark"
 local ATTACK_ID = 6603
@@ -87,7 +90,8 @@ local function newRow(f)
     r.name:SetWordWrap(false)
     r.cond = text(f, "GameFontHighlightSmall")
     r.cond:SetTextColor(0.55, 0.55, 0.55)
-    r.cond:SetWordWrap(false)                 -- cut to the panel's width with "..."
+    r.cond:SetJustifyH("RIGHT")
+    r.cond:SetWordWrap(false)                 -- cut with "..." past COND_WIDTH
     return r
 end
 
@@ -100,11 +104,20 @@ local function placeRow(r, f, y)
     r.num:SetPoint("TOPLEFT", f, "TOPLEFT", PAD - 4, y - 3)
     r.icon:ClearAllPoints()
     r.icon:SetPoint("TOPLEFT", f, "TOPLEFT", PAD + 14, y)
+    -- The condition sits at the right edge; the name fills the space up to it and is cut with "..." when long.
+    r.cond:ClearAllPoints()
+    r.cond:SetPoint("RIGHT", r.bar, "RIGHT", -(PAD - 3), 0)   -- the bar's centre is the row's, like the icon's
     r.name:ClearAllPoints()
     r.name:SetPoint("LEFT", r.icon, "RIGHT", 5, 0)
-    r.cond:ClearAllPoints()
-    r.cond:SetPoint("LEFT", r.name, "RIGHT", 6, 0)
-    r.cond:SetPoint("RIGHT", r.bar, "RIGHT", -(PAD - 3), 0)   -- the bar's centre is the row's, like the icon's
+    r.name:SetPoint("RIGHT", r.cond, "LEFT", -6, 0)
+end
+
+-- The condition's width: its text's, up to COND_WIDTH (0 when there is none, so the name gets the row).
+local function fitCondition(r, s)
+    r.cond:SetText(s)
+    local w = s ~= "" and r.cond:GetStringWidth() or 0
+    w = (type(w) == "number" and not secret(w)) and w or COND_WIDTH
+    r.cond:SetWidth(math.min(math.ceil(w) + 1, COND_WIDTH))
 end
 
 local function showRow(r, on)
@@ -210,6 +223,13 @@ end
 local function setGlow(ui, on)
     ui.glow:SetShown(on)
     ui.glowHolder:SetShown(on)
+    local style = type(FPLRotation) == "table" and FPLRotation.glow_style or "proc"
+    if on and style ~= ui.glowStyle then
+        ui.glowStyle = style
+        local c = GLOW_COLOR[style] or GLOW_COLOR.proc
+        ui.glow:SetVertexColor(c[1], c[2], c[3], 0.9)
+        for _, t in ipairs(ui.glowEdge) do t:SetColorTexture(c[1], c[2], c[3], 1) end
+    end
 end
 
 -- Draws one state from Rotation.lua's refresh: { empty } or { profile, why, pick, lost, buffs, spells, new, when }.
@@ -271,6 +291,9 @@ function V.render(st)
     else
         local profile, when, spells = st.profile, st.when or {}, st.spells or {}
         ui.badgeText:SetText(V.badge(profile, st.why))
+        -- A guessed pull size ("?") is dimmer than one the display counted or was told.
+        local dim = st.why == "default" and 0.55 or 0.95
+        ui.badgeText:SetTextColor(dim, dim, dim)
         ui.badge:Show()
         ui.icon:SetDesaturated(false)
         local function idOf(name)
@@ -327,7 +350,7 @@ function V.render(st)
         r.num:SetText(data.n .. ".")
         r.icon:SetTexture(data.icon)
         r.name:SetText(data.name)
-        r.cond:SetText(data.cond)
+        fitCondition(r, data.cond)
         y = y - ROW
     end
     for i = #rows + 1, #ui.rows do showRow(ui.rows[i], false) end

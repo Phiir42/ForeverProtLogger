@@ -875,9 +875,20 @@ local function draw(state)
     end
 end
 
+-- Out of combat with no enemy targeted the display fades to 60% (setting "fade", on unless turned off).
+local function fade()
+    local faded = settings().fade ~= false and not R.pull and not hasTarget()
+    local alpha = faded and 0.6 or 1
+    if R.alpha ~= alpha then
+        R.alpha = alpha
+        frame:SetAlpha(alpha)
+    end
+end
+
 function R.refresh()
     local d = data()
     if not frame then return end
+    fade()
     if not d then
         title:SetText("FPL rotation")
         nextText:SetText("No rotation data installed")
@@ -1101,6 +1112,10 @@ function R.command(arg, say, value)
             if s.point then pin(frame, n) else frame:SetScale(n) end
         end
         say("rotation display scale " .. n)
+    elseif arg == "fade" then
+        s.fade = s.fade == false
+        R.dirty = true
+        say("rotation display fades out of combat: " .. (s.fade and "on" or "off"))
     elseif arg == "buttons" then
         s.buttons = s.buttons == false
         R.dirty = true
@@ -1119,6 +1134,8 @@ function R.command(arg, say, value)
         say("/fpl rotation auto|boss|1|2-4|5+  pick the pull size (now " .. s.profile .. ")")
         say("/fpl rotation lock           lock or unlock the display's position (now " .. (s.locked and "locked" or "unlocked") .. ")")
         say("/fpl rotation scale <0.5-2>  the display's size (now " .. tostring(s.scale or 1) .. ")")
+        say("/fpl rotation fade           fade the display out of combat with no enemy targeted (now "
+            .. (s.fade == false and "off" or "on") .. ")")
         say("/fpl rotation buttons        turn the action bar highlight on or off")
         say("/fpl rotation check          what the action bar highlight can see (saved for the PC)")
         say("/fpl rotation test           try the damage meter and assisted combat APIs (also runs 3 s into each pull)")
