@@ -405,13 +405,14 @@ local function setGlow(ui, on)
 end
 
 -- One prep line: "Elixir of Holy Power (2 in bags)", "Armor kit: legs (none in bags)", or "(check)" when the
--- data side can't tell whether the kit is on. The second return is true when the line is greyed (none in bags).
+-- data side can't tell whether the kit is on. The second return is true when the line is greyed: none in bags,
+-- so nothing to use now.
 local PREP_MAX = 3
 function V.prepLine(e)
     local name = e.kind == "kit" and ("Armor kit: " .. tostring(e.slot_name or e.slot or "?"):lower())
         or tostring(e.name or "?")
-    if e.known == false then return name .. " (check)", false end
     local n = tonumber(e.count) or 0
+    if e.known == false then return name .. " (check)", n <= 0 end
     return name .. (n > 0 and (" (" .. n .. " in bags)") or " (none in bags)"), n <= 0
 end
 

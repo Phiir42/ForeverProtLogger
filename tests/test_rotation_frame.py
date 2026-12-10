@@ -173,6 +173,29 @@ class StyledDisplay(StyledBase):
         g.advance(1.5)
         self.assertNotIn("Prep", self.notes())
 
+    def test_prep_order_and_grey_for_unknown_kits(self):
+        g = self.start(HIDDEN_COOLDOWNS)
+        g.setInstance()
+        g.lua.execute("""FPLRotation.prep = {
+            { kind = "food", name = "Lobster Stew", count = 1 },
+            { kind = "kit", slot = 8, slot_name = "Feet", known = false, count = 0 },
+            { kind = "elixir", name = "Elixir of Holy Power", count = 1, value = 2 },
+        }""")
+        g.advance(1.5)
+        notes = self.notes()
+        i = notes.index("Prep")
+        # The valued entry first, then the unvalued ones in the data's order.
+        self.assertEqual(notes[i + 1:i + 4], ["Elixir of Holy Power (1 in bags)", "Lobster Stew (1 in bags)",
+                                              "Armor kit: feet (check)"])
+        # An unknown kit with none in bags is grey like the other lines with none.
+        self.assertLess(g.lua.eval("(FPLRotationView.ui.notes[%d].text:GetTextColor())" % (i + 4)), 0.5)
+        # A secret instance flag hides the block instead of raising.
+        g.lua.execute('IsInInstance = function() return Mock.secret("boolean", "IsInInstance") end')
+        g.lua.execute("FPLRotation.prep[1].count = 2")
+        g.advance(1.5)
+        self.assertNotIn("Prep", self.notes())
+        self.assertEqual(g.errors, [])
+
     def test_prep_lines_widen_the_panel(self):
         g = self.start(HIDDEN_COOLDOWNS)
         g.setInstance()
