@@ -113,6 +113,14 @@ class Watch(unittest.TestCase):
         self.assertEqual((seen, failures), (fr.mtime_of(self.sv), 0))
         self.assertIn("half-written file", (self.dir / "auto" / "last-refresh.md").read_text(encoding="utf-8"))
 
+    def test_a_refresh_that_failed_a_step_is_retried_and_nothing_to_do_is_not(self):
+        failed = mock.Mock(return_value=(False, ["export failed"]))
+        (seen, failures), _ = self.check(None, 0, failed)
+        self.assertEqual((seen, failures), (None, 1))
+        nothing = mock.Mock(return_value=(None, ["No usable dungeon run"]))
+        (seen, failures), _ = self.check(None, 0, nothing)
+        self.assertEqual((seen, failures), (fr.mtime_of(self.sv), 0))
+
     def test_a_missing_or_moving_save_waits(self):
         self.sv.unlink()
         (seen, _), r = self.check(None)
@@ -127,6 +135,64 @@ class Watch(unittest.TestCase):
         self.assertIsNone(fr.load_seen(state))
         fr.save_seen(state, 12.5)
         self.assertEqual(fr.load_seen(state), 12.5)
+
+
+class RefreshOutcome(unittest.TestCase):
+    """refresh() with its steps stubbed: what counts as failed, and what is compared before installing."""
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        game = Path(tmp.name) / "game"
+        self.sv = game / "WTF" / "Account" / "A" / "SavedVariables" / "ForeverProtLogger.lua"
+        self.addon = game / "Interface" / "AddOns" / "ForeverProtLogger"
+        self.sv.parent.mkdir(parents=True)
+        self.addon.mkdir(parents=True)
+        self.sv.write_text("x")
+        (self.addon / "ForeverProtLogger.toc").write_text("ItemScoreData.lua RotationData.lua")
+        self.work = Path(tmp.name) / "repo" / "inputs" / "auto"
+        run = dict(instance="Zul'Farrak", since=1765000000, until=1765003000, level=48, pulls=8)
+        snap = {"id": 22, "level": 48}
+        for target, attr, value in ((fr, "WORK", self.work), (fr, "ROOT", Path(tmp.name) / "repo"),
+                                    (fr, "runs", lambda db: [run]), (fr, "reference_snapshot", lambda snaps, r: snap),
+                                    (fr.fe, "load_constants", lambda: {}), (fr.fe, "load_sv", lambda sv: {}),
+                                    (fr.fe, "snapshots", lambda db: [snap]), (fr.fe, "pick_snapshot", lambda s: snap),
+                                    (fr.fe, "level_of", lambda s: 48)):
+            patcher = mock.patch.object(target, attr, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        (Path(tmp.name) / "repo" / "inputs").mkdir(parents=True)
+
+    def fake_step(self, fail=()):
+        def step(log, script, *args):
+            if Path(script).name in fail:
+                return False
+            args = list(args)
+            for flag in ("--out", "--addon-data", "--report"):
+                if flag in args:
+                    Path(args[args.index(flag) + 1]).write_text("built " + Path(script).name)
+            return True
+        return step
+
+    def test_a_failed_rotation_installs_nothing(self):
+        with mock.patch.object(fr, "step", self.fake_step(fail={"rotation_report.py"})):
+            ok, log = fr.refresh(str(self.sv))
+        self.assertIs(ok, False)
+        self.assertFalse((self.addon / "ItemScoreData.lua").exists())
+
+    def test_tables_are_compared_with_the_installed_addon(self):
+        with mock.patch.object(fr, "step", self.fake_step()):
+            self.assertIs(fr.refresh(str(self.sv))[0], True)
+            self.assertTrue((self.addon / "RotationData.lua").exists())
+            (self.addon / "RotationData.lua").unlink()      # say the install was lost
+            ok, log = fr.refresh(str(self.sv))
+        self.assertIs(ok, True)
+        self.assertTrue((self.addon / "RotationData.lua").exists(), log)
+
+    def test_a_step_failing_in_every_run_is_a_failure(self):
+        with mock.patch.object(fr, "step", self.fake_step(fail={"fpl_export.py"})):
+            self.assertIs(fr.refresh(str(self.sv))[0], False)
+        with mock.patch.object(fr, "runs", lambda db: []):
+            self.assertIsNone(fr.refresh(str(self.sv))[0])
 
 
 class Step(unittest.TestCase):

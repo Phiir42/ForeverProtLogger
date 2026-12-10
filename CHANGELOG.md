@@ -2,12 +2,14 @@
 
 ## Background refresh keeps going after errors (2026-12-10)
 
+- A failed step (export, scores or the rotation comparison) counts as a failed refresh: nothing is installed and the watcher tries again. A refresh is skipped as unchanged only when the tables match the installed addon's, so a failed install is retried. The rotation's reference is always the snapshot from the run, so gear changed since at the same level is projected.
+
 - A refresh that fails with an error (for example, reading the save file while the game rewrites it) is tried again on the next two checks before the watcher waits for the next save. A step that runs longer than 15 minutes is stopped and counts as failed. A damaged `state.json`, a save file that disappears for a moment, or a status file that can't be written no longer stops the watcher.
 
 ## Background refresh (2026-12-10)
 
 - `fpl_refresh.py` reruns the export, gear scores and rotation comparison for the latest dungeon run and installs the two generated tables in the game; `--watch` does it after each save, and `install-refresh-task.ps1` starts the watcher at Windows logon. It installs only changed tables and never the addon's code.
-- The 5-piece set proc Ogre Dominance (Stamina per stack) is a "proc" buff: counted per stack and taken off the buff-independent character, since the set bonus's average is valued already. It stopped the export before.
+- The 5-piece set proc Ogre Dominance (Stamina per stack) is a "proc" buff: counted per stack and taken off the buff-independent character. Its average Stamina is not in the scores yet: the 5-piece bonus is still marked unscored. It stopped the export before.
 
 ## 0.5.0 (2026-12-10): rotation display in game
 

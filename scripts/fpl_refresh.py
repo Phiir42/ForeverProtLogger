@@ -131,13 +131,15 @@ def slug(run):
 
 
 def refresh(sv, deploy=True, refine=True):
-    """One refresh. Returns (installed, log lines)."""
+    """One refresh. Returns (result, log lines): True when the tables were built (and installed, or already
+    installed), False when a step or the install failed, None when there was no dungeon run to use."""
     consts = fe.load_constants()
     db = fe.load_sv(sv)
     snaps = fe.snapshots(db)
     current = fe.pick_snapshot(snaps)
     log = [f"Snapshot #{current['id']}, level {fe.level_of(current)}."]
     WORK.mkdir(parents=True, exist_ok=True)
+    failed = False
     for run in runs(db):
         name = slug(run)
         window = ["--since", local(run["since"], -1), "--until", local(run["until"], 1), "--instance", run["instance"],
@@ -145,15 +147,17 @@ def refresh(sv, deploy=True, refine=True):
         log.append(f"Trying {run['instance']}, {run['pulls']} pulls from {local(run['since'])} at level {run['level']}.")
         export = WORK / f"{name}_snap{current['id']}.json"
         if not step(log, ROOT / "scripts" / "fpl_export.py", *window, "--out", export):
+            failed = True
             continue
         scores, report = WORK / "ItemScoreData.lua", WORK / "encounter-gear-scores.md"
         if not step(log, ROOT / "scripts" / "build_item_scores.py", "--inputs", export, "--sv", sv,
                     "--out", scores, "--report", report):
+            failed = True
             continue
+        # The rotation projects from the gear worn during the run to today's, so its reference is the snapshot
+        # in effect during the run, even at the same level.
         reference = WORK / f"{name}_reference.json"
-        if run["level"] == fe.level_of(current):
-            reference = export
-        elif not reference.exists():
+        if not reference.exists():
             ref = reference_snapshot(snaps, run)
             if ref is None or not step(log, ROOT / "scripts" / "fpl_export.py", *window, "--snapshot", ref["id"],
                                        "--out", reference):
@@ -166,6 +170,9 @@ def refresh(sv, deploy=True, refine=True):
         rotated = reference is not None and step(
             log, ROOT / "scripts" / "rotation_report.py", "--inputs", export, "--reference-inputs", reference,
             "--sv", sv, "--report", WORK / "rotation-comparison.md", "--addon-data", rotation, *(["--refine"] if refine else []))
+        if reference is not None and not rotated:
+            log.append("The rotation comparison failed: nothing installed.")
+            return False, log
         if not deploy:
             log.append(f"Built in {WORK.relative_to(ROOT)}; not installed (--no-deploy).")
             return True, log
@@ -173,7 +180,7 @@ def refresh(sv, deploy=True, refine=True):
         if rotated:
             built += [(rotation, "RotationData.lua"), (WORK / "rotation-comparison.md", "rotation-comparison.md")]
         tables = [src for src, name in built if name.endswith(".lua")]
-        if all(same(src, ROOT / "inputs" / src.name) for src in tables):
+        if all(same(src, addon_dir(sv) / src.name) for src in tables):     # compared with what the game loads
             log.append("The gear scores and rotation are unchanged: nothing to install.")
             return True, log
         for src, name in built:
@@ -181,8 +188,11 @@ def refresh(sv, deploy=True, refine=True):
         ok, note = install_tables(sv, tables)
         log.append(note)
         return ok, log
+    if failed:
+        log.append("Every dungeon run failed a step: nothing changed.")
+        return False, log
     log.append("No usable dungeon run: nothing changed.")
-    return False, log
+    return None, log
 
 
 def write_status(log):
@@ -222,8 +232,9 @@ def check(sv, seen, failures, interval, refine, deploy, sleep=time.sleep):
     """One watch step. Returns the new (seen, failures).
 
     A save is handled once its time has held still for one interval (the game may still be writing it). An
-    exception (often a file read while the game rewrote it) is retried on the next checks, RETRIES times, before
-    the watcher waits for the next save. A refresh that ran and found nothing to do is not retried."""
+    exception or a failed step (often a file read while the game rewrote it) is retried on the next checks,
+    RETRIES times, before the watcher waits for the next save. A refresh that found nothing to do is not
+    retried."""
     mtime = mtime_of(sv)
     if mtime is None or mtime == seen:
         return seen, failures
@@ -231,16 +242,16 @@ def check(sv, seen, failures, interval, refine, deploy, sleep=time.sleep):
     if mtime_of(sv) != mtime:
         return seen, failures
     try:
-        _, log = refresh(sv, deploy=deploy, refine=refine)
-        failures = 0
+        ok, log = refresh(sv, deploy=deploy, refine=refine)
     except Exception as exc:                                   # keep watching after any failure
+        ok, log = False, [f"Refresh failed: {exc!r}"]
+    if ok is False:
         failures += 1
-        log = [f"Refresh failed: {exc!r}"]
         if failures <= RETRIES:
             log.append(f"Trying again in {interval:g} s (attempt {failures + 1} of {RETRIES + 1}).")
             write_status(log)
             return seen, failures
-        failures = 0
+    failures = 0
     write_status(log)
     return mtime, failures
 
