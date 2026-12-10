@@ -146,7 +146,22 @@ def worn_values(model_module, data, inputs, pulls):
         caveats[slot] = notes
     if not swaps:
         return {}
-    vals = model_modes.swap_values(model_module, inputs, pulls, swaps, chars, general=False)
+    try:
+        vals = model_modes.swap_values(model_module, inputs, pulls, swaps, chars, general=False)
+    except model_module.SurvivalRateError:
+        if not chars:
+            raise
+        # a faster bare-handed swing can make Seal of Fury's absorbs cover the damage: keep the stats-only value
+        for key in [k for k in swaps if isinstance(k, str)]:
+            del swaps[key]
+        for slot in chars:
+            if slot in caveats:
+                caveats[slot] = ["Weapon damage and speed not counted" if n == "Damage and speed counted against bare hands"
+                                 else n for n in caveats[slot]]
+        for slot, (_, _, text) in slaying.items():
+            caveats[slot].append(model_modes.effect_caveat(text))
+        chars, slaying = {}, {}
+        vals = model_modes.swap_values(model_module, inputs, pulls, swaps, general=False)
     out = {slot: dict(value=-vals[slot], caveats=caveats[slot]) for slot in swaps
            if slot not in {key for key, _, _ in slaying.values()}}
     for slot, (key, kind, text) in slaying.items():     # a value for one kind of enemy: a line of its own

@@ -294,3 +294,24 @@ class WornEffects(unittest.TestCase):
         self.assertTrue(bare["UNARMED"])
         self.assertEqual(m.model(c=bare, T_PULL=30)["dmg"]["holy_strike"], 0.0)
         self.assertGreater(m.model(c=dict(bare, UNARMED=False), T_PULL=30)["dmg"]["holy_strike"], 0.0)
+
+    def test_an_unarmed_run_that_fails_keeps_the_stats_only_value(self):
+        import model_modes
+        from unittest import mock
+        data = inputs_file()
+        sword = item("Sword", "INVTYPE_WEAPONMAINHAND", 16, item_id=105, unscored=["Enchanted: Beastslaying +6"],
+                     **{"Spell power": 48})
+        sword["weapon"] = dict(min=25, max=47, speed=1.9)
+        data["items"].update(equipped=[sword], bags=[])
+        real = model_modes.swap_values
+
+        def failing(mod, inputs, pulls, swaps, chars=None, **kw):
+            if chars:
+                raise m.SurvivalRateError("covered")
+            return real(mod, inputs, pulls, swaps, **kw)
+        with mock.patch.object(model_modes, "swap_values", failing):
+            worn = score_profile(m, data, dict(N_MOBS=3), [(0.5, 30.0)])["worn"][16]
+        self.assertIn("Weapon damage and speed not counted", worn["caveats"])
+        self.assertNotIn("scenarios", worn)
+        self.assertIn("Not counted: Beastslaying +6", worn["caveats"])
+        self.assertGreater(worn["value"], 0)
