@@ -1,12 +1,9 @@
 """Tests of pipeline/rotation_ranks.py: Consecration rank estimates from the current tooltips and their spell power
 coefficients."""
 
-import sys
 import unittest
-from pathlib import Path
 
-root = Path(__file__).resolve().parents[1]
-sys.path[:0] = [str(root / "pipeline"), str(root / "model")]
+import checkout_paths  # noqa: F401  (pipeline/ and model/ on the import path)
 from rotation_ranks import consecration_ranks
 from rotation_search import Action, GROUND, RotationRules
 

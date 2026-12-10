@@ -11,11 +11,9 @@ import argparse
 import bisect
 import collections
 import math
-import os
 import sys
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import parse_combatlog as pc  # noqa: E402
+import parse_combatlog as pc
 
 PROC_EVENTS = ("SPELL_AURA_APPLIED", "SPELL_AURA_REFRESH")
 

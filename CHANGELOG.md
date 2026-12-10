@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.5.2 (2026-12-10): the prep list is filled
+
+### Prep list
+
+- `FPLRotation.prep` lists what is missing before a pull, refreshed with the buff check and cleared in combat: Elixir of Holy Power, Greater Arcane Elixir once you are level 47, Well Fed food (the one of Baked Salmon and Lobster Stew you carry more of), and a Mystic Thick Armor Kit for each chest, legs, hands or feet item of item level 25 or more that lacks enchant 8489. Entries are sorted by value, best first; each has `kind`, `name`, `icon`, `count` in bags, `slot` and `slot_name` for kits, `value` in Stamina equivalents for the current pull size, and `known = false` when the addon can't tell whether the item is missing.
+- Elixirs and food are valued with the profile's spell power weight. A kit's value comes from the score table: `build_item_scores.py` writes each profile's `kits`, the kit's worth on each slot net of the enchant it replaces, and the addon uses it only while that enchant is still on the item. A kit worth no more than the enchant it would replace isn't listed; an enchant the PC hasn't valued gives a line with `known = false`.
+- The exporter knows the three consumable buffs (Holy Power 1310077, Greater Arcane Elixir 17539, Well Fed 1249520) as consumables, so a snapshot taken with one up still exports. Any Well Fed buff takes the food line off the list.
+- The panel shows the list in a dungeon or raid, not in a battleground or arena.
+- The exporter counts an enchant's spell power with its item when it checks the character's spell power, so a Mystic armor kit's +5 isn't left out as unexplained.
+- Kit slot names come from the client's `INVTYPE_CHEST`, `INVTYPE_LEGS`, `INVTYPE_HAND` and `INVTYPE_FEET` strings.
+
+### Chat wording
+
+- Chat messages after the "FPL" prefix start in lower case and name the PC log parser instead of a script file. An unknown `/fpl` command points to `/fpl help` instead of printing it.
+
+### Item tooltips and panel cost
+
+- Item tooltips parse each item link once, and gear events no longer walk the talent tree. Staged talent changes still withhold scores after a gear event.
+- The panel's change check makes no client call and skips the prep comparison during a pull.
+- `tests/measure_scenarios.py` counts Lua lines and allocation for each scenario, timer callbacks included.
+
 ## Encounter item scores (2026-12-10)
 
 - One candidate whose absorbs and healing would cover all the modeled damage no longer removes its encounter's scores. It is scored with 1% of the damage left and marked "Covers almost all damage taken"; the other candidates keep their scores.
@@ -14,7 +35,7 @@
 
 ### Prep reminders on the panel
 
-- The panel can show the list; nothing fills `FPLRotation.prep` in this version, so it stays empty until the next one.
+- The panel can show the list; nothing fills `FPLRotation.prep` in this version.
 - Out of combat in a dungeon, the panel lists the elixirs, food and armor kits that are missing, under a "Prep" label: "Elixir of Holy Power (2 in bags)", "Armor kit: legs (none in bags)", or "(check)" when it can't be told whether a kit is on. Lines with none in bags are grey. Entries with a value come first, best first; after 3 lines the rest become "+N more". It reads `FPLRotation.prep`, which the data side fills (PR 31). "Prep reminders in dungeons" on the settings page and `/fpl rotation prep` turn it off.
 
 ### Panel polish, third round
@@ -61,6 +82,12 @@
 - Each resistance comes from the client twice (`RESISTANCE<n>_NAME` and `ITEM_MOD_<SCHOOL>_RESISTANCE_SHORT`); only the first is counted. Holy resistance stays unscored and is named on the item.
 
 - Magic damage logged in older gear is projected from the resistance worn then (FIGHT `LOG_RES_<S>`, from the snapshots in effect at the pulls) to today's. Resistance buffs (Shadow Protection, Mark of the Wild) come off the buff-independent character, by school. `build_item_scores.py` stops on an export from before resistances were read. A tooltip estimate counts a resistance once though the game lists it under two tokens.
+
+## Import paths in two modules (2026-12-10)
+
+- `pipeline/_paths.py` and `tests/checkout_paths.py` put the same checkout's `pipeline/` and `model/` (and for the tests, `tests/`) first on the import path. They replace the `sys.path.insert` lines in scripts, the model and tests, along with the imports, path variables and `noqa: E402` marks only those lines needed. Nothing needs installing, and each worktree imports its own code from the shared venv.
+- `pipeline/`, `model/` and `tests/` have an `__init__.py` that imports the path module, so `python -m pipeline.x` and `python -m unittest tests.test_x` work from the repository root.
+- `tests/test_import_paths.py` fails when pipeline or model modules load from another checkout.
 
 ## Gear model fixes from the model review (2026-12-10)
 

@@ -10,17 +10,15 @@ import copy
 import datetime as dt
 import io
 import os
-import sys
 import tempfile
 import unittest
 from unittest import mock
 
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-sys.path.insert(0, os.path.join(ROOT, "pipeline"))
 
-import fpl_export as fe  # noqa: E402
-import parse_combatlog as pc  # noqa: E402
-import target_effects as te  # noqa: E402
+import checkout_paths  # noqa: F401  (pipeline/ and model/ on the import path)
+import fpl_export as fe
+import parse_combatlog as pc
+import target_effects as te
 
 ME = "Player-1-0000TEST"
 OTHER = "Player-1-0000OTHR"

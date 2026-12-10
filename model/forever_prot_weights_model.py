@@ -555,8 +555,6 @@ SCENARIOS = [('3-mob pull', {}), ('single target', dict(N_MOBS=1, CONS_UPTIME=0.
 if __name__ == '__main__':
     import sys
     if len(sys.argv) > 1:          # --inputs, --char, --per-pull, --gear: see model_modes.py
-        import os
-        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
         import model_modes
         sys.exit(model_modes.main(sys.argv[1:], sys.modules[__name__]))
     for label, kw in SCENARIOS:

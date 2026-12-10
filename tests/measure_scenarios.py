@@ -12,15 +12,13 @@ Each scenario reports:
 Last, a ten-minute session with the collector running: collectgarbage("count") after a full collection at the
 start and at the end, which is the memory the mock and the addon keep (the addon's SavedVariables included).
 """
-import os
 import sys
 from collections import Counter
 
-sys.path.insert(0, os.path.dirname(__file__))
-import test_rotation_display as trd  # noqa: E402
-from harness import Game  # noqa: E402
-from test_item_scores import PRELUDE as TOOLTIP_PRELUDE, variant  # noqa: E402
-from test_options import MINIMAP_STUB, SETTINGS_STUB  # noqa: E402
+import test_rotation_display as trd
+from harness import Game
+from test_item_scores import PRELUDE as TOOLTIP_PRELUDE, variant
+from test_options import MINIMAP_STUB, SETTINGS_STUB
 
 _load = Game._load_mock
 

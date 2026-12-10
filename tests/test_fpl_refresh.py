@@ -1,13 +1,12 @@
 """pipeline/fpl_refresh.py: choosing the dungeon run and the rotation's reference export (no game data read)."""
 import json
 from pathlib import Path
-import sys
 import tempfile
 import unittest
 from unittest import mock
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "pipeline"))
-import fpl_refresh as fr  # noqa: E402
+import checkout_paths  # noqa: F401  (pipeline/ and model/ on the import path)
+import fpl_refresh as fr
 
 
 def pull(start, instance=None, logging=True, level=48):

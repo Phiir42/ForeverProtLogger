@@ -38,7 +38,6 @@ from slpp import slpp as lua
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(HERE)
-sys.path.insert(0, HERE)
 import parse_combatlog as pc  # noqa: E402
 
 EXPORT_SCHEMA = 1
@@ -1183,6 +1182,13 @@ ENCHANT_NAMES = {"Stamina": ["Stamina"], "Strength": ["Strength"], "Agility": ["
 ENCHANT_PAIR = re.compile(r"(" + "|".join(ENCHANT_NAMES) + r") \+(\d+)|\+(\d+) (" + "|".join(ENCHANT_NAMES) + r")")
 
 
+def enchant_fully_read(text):
+    """True when every part of an "Enchanted:" line is a stat ENCHANT_PAIR reads: nothing but "and", commas and
+    slashes is left (a movement speed or proc part is not)."""
+    rest = ENCHANT_PAIR.sub("", text[len("Enchanted:"):] if text.startswith("Enchanted:") else text)
+    return not re.sub(r"\band\b|[,/&\s]", "", rest)
+
+
 def equip_stats(texts):
     """Model stats from Equip:/Set: lines, and the lines that aren't scored."""
     got, unscored = collections.Counter(), []
@@ -1237,11 +1243,13 @@ def item_record(item, consts, rp, level):
         if m:
             sp = re.match(r"^Speed (\d+(?:\.\d+)?)$", ln.get("r") or "")
             weapon = dict(min=int(m.group(1)), max=int(m.group(2)), speed=float(sp.group(1)) if sp else None)
-    enchant, ench_unscored = collections.Counter(), []
+    enchant, ench_unscored, ench_partial = collections.Counter(), [], []
     for t in (ln["l"] for ln in lines if ln["l"].startswith("Enchanted:")):
         pairs = ENCHANT_PAIR.findall(t)
         if not pairs:
             ench_unscored.append(t)
+        elif not enchant_fully_read(t):
+            ench_partial.append(t)
         for a, n1, n2, b in pairs:
             for st in ENCHANT_NAMES[a or b]:
                 enchant[st] += int(n1 or n2)
@@ -1285,7 +1293,8 @@ def item_record(item, consts, rp, level):
                   bag=item.get("bag"), bag_slot=item.get("bag_slot"), equip_loc=item.get("equip_loc"),
                   cls=item.get("class"), subclass=sub, req_level=req, item_level=item.get("item_level"),
                   usable=why is None, why_not=why, stats={k: rnd(float(v), 3) for k, v in stats.items() if v},
-                  enchant=dict(enchant), unscored=unscored + other + ench_unscored, set_id=item.get("set_id"),
+                  enchant=dict(enchant), **(dict(enchant_partial=ench_partial) if ench_partial else {}),
+                  unscored=unscored + other + ench_unscored, set_id=item.get("set_id"),
                   set_name=set_name, set_lines=set_lines, weapon=weapon, temp_enchants=temp)
     if len(lines) > 1:
         record["equip_limit"] = False
@@ -2172,7 +2181,9 @@ def buff_independent(rec, auras, consts, conv, items, weapon):
             speed_note = (f"the attack speed without the removed buffs, {s_bi:.3f} s, differs from the weapon's own "
                           f"{weapon['speed']} s")
     # spell power no listed buff explains (a party or instance effect with no visible aura)
-    sp_items = sum(i["stats"].get("Spell power", 0) for i in items["equipped"]) + sum(
+    # an enchant's spell power (a Mystic armor kit) is part of the item's
+    sp_items = sum(i["stats"].get("Spell power", 0) + (i.get("enchant") or {}).get("Spell power", 0)
+                   for i in items["equipped"]) + sum(
         s["stats"].get("Spell power", 0) for s in items["sets"])
     sp_self = sum(b["effects"].get("sp", 0) for b in kept)
     left = (c["SP"]["value"] or 0) - sp_items - sp_self

@@ -7,14 +7,11 @@ Run from the repository root:
 
 import os
 import re
-import sys
 import unittest
 
 _HERE = os.path.dirname(os.path.abspath(__file__))
 if not os.path.exists(os.path.join(_HERE, "harness.py")):
     _HERE = os.path.join(os.getcwd(), "tests")
-if _HERE not in sys.path:
-    sys.path.insert(0, _HERE)
 
 from harness import Game  # noqa: E402
 
