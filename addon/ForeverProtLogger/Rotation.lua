@@ -94,6 +94,7 @@ local function note(kind, status)
     local p = R.pull
     if not p then return end
     local seen = p.reads[kind]
+    if seen == status then return end                -- the usual case: the same status as the first read
     if seen == nil then p.reads[kind] = status
     elseif not seen:find(status, 1, true) then p.reads[kind] = seen .. "+" .. status end
 end
@@ -419,8 +420,8 @@ function R.choices()
     return out
 end
 
-function R.profile(d)
-    local want = settings().profile
+function R.profile(d, s)
+    local want = (s or settings()).profile
     for _, p in ipairs(d.profiles) do
         if want ~= "auto" and (want == keyOf(p) or want == p.label:lower()) then return p, "chosen" end
     end
@@ -487,22 +488,35 @@ end
 -- Every button that holds an action slot: the known bar names, then any other frame in the UI (bar addons such as
 -- EllesmereUI name their own buttons). The whole-UI scan is costly: it runs again only out of combat, after a bar
 -- event or once a minute while no button has been found.
+local list, seen                     -- the candidate list being filled and the frames already looked at
+local function consider(f)
+    if type(f) == "table" and not seen[f] and type(f.GetObjectType) == "function" then
+        local ok, kind = pcall(f.GetObjectType, f)
+        local button = ok and (kind == "Button" or kind == "CheckButton")
+        if button and slotOf(f) then table.insert(list, f) end
+        seen[f] = not button or slotOf(f) ~= nil     -- a button with no slot yet is looked at again
+    end
+end
+-- The known bars' button names, built once rather than joined on every look. Every name is looked at each time:
+-- a bar addon can number one bar's buttons from 61 (EllesmereUI) or make them after the first look.
+local NAMES
+local function named()
+    if not NAMES then
+        NAMES = {}
+        for _, prefix in ipairs(BARS) do
+            local names = {}
+            for i = 1, (COUNT[prefix] or 12) do names[i] = prefix .. i end
+            table.insert(NAMES, names)
+        end
+    end
+    for _, names in ipairs(NAMES) do
+        for _, name in ipairs(names) do consider(_G[name]) end
+    end
+end
+
 local function candidates()
     local now = GetTime()
-    local list, seen = R.cands, R.cands_seen
-    local function consider(f)
-        if type(f) == "table" and not seen[f] and type(f.GetObjectType) == "function" then
-            local ok, kind = pcall(f.GetObjectType, f)
-            local button = ok and (kind == "Button" or kind == "CheckButton")
-            if button and slotOf(f) then table.insert(list, f) end
-            seen[f] = not button or slotOf(f) ~= nil     -- a button with no slot yet is looked at again
-        end
-    end
-    local function named()
-        for _, prefix in ipairs(BARS) do
-            for i = 1, (COUNT[prefix] or 12) do consider(_G[prefix .. i]) end
-        end
-    end
+    list, seen = R.cands, R.cands_seen
     if R.cands and ((InCombatLockdown and InCombatLockdown())
         or (not R.bars_changed and (#R.cands > 0 or now - R.cands_time < 60))) then
         named()                                          -- buttons of the known bars made since: a cheap look
@@ -528,7 +542,9 @@ local function buttonsByName()
     local now = GetTime()
     if R.bar and R.bar_time and not R.slots_changed and now - R.bar_time < 5 then return R.bar end
     R.slots_changed = nil
-    local map, ids = {}, {}
+    local map, ids = R.bar or {}, R.bar_ids or {}           -- refilled in place
+    for _, buttons in pairs(map) do for k = #buttons, 1, -1 do buttons[k] = nil end end
+    for button in pairs(ids) do ids[button] = nil end
     for _, button in ipairs(candidates()) do
         local slot = slotOf(button)
         local shown = type(button.IsVisible) ~= "function" or button:IsVisible()
@@ -540,6 +556,7 @@ local function buttonsByName()
             ids[button] = id
         end
     end
+    for name, buttons in pairs(map) do if #buttons == 0 then map[name] = nil end end
     R.bar, R.bar_ids, R.bar_time = map, ids, now
     return map
 end
@@ -627,10 +644,12 @@ local AURA_NAMES = { ["Devotion Aura"] = true, ["Retribution Aura"] = true, ["Co
     ["Shadow Resistance Aura"] = true, ["Nature Resistance Aura"] = true, ["Arcane Resistance Aura"] = true }
 
 -- Outline the buttons holding `name` and clear the rest.
+local ONE, WANT = {}, {}
 function R.glow(names)
-    if type(names) ~= "table" then names = { names } end
+    if type(names) ~= "table" then ONE[1] = names; names = ONE end
     local on = settings().buttons ~= false and frame and frame:IsShown()
-    local want = {}
+    local want = WANT
+    for button in pairs(want) do want[button] = nil end
     if on then
         local map = buttonsByName()
         for _, name in ipairs(names) do
@@ -729,6 +748,26 @@ local FALLBACK = { ["Blessing of Kings"] = 3, ["Blessing of Might"] = 2, ["Bless
 
 -- The player's helpful auras, readable out of combat: name, source is the player, seconds left (nil: no end),
 -- tooltip text. Nil when any of it is hidden.
+-- A buff's tooltip text, lower case, kept by spell ID: the text changes only with the rank, which is another spell
+-- ID, and only its "all stats" is used. An empty read (the tooltip not loaded yet) is read again next time.
+local TIP_TEXT = {}
+local function auraText(a)
+    local id = plainNumber(a.spellId) and a.spellId or nil
+    if id and TIP_TEXT[id] then return TIP_TEXT[id] end
+    local text = ""
+    if C_TooltipInfo and C_TooltipInfo.GetUnitBuffByAuraInstanceID and plainNumber(a.auraInstanceID) then
+        local okT, tip = pcall(C_TooltipInfo.GetUnitBuffByAuraInstanceID, "player", a.auraInstanceID)
+        if okT and type(tip) == "table" and type(tip.lines) == "table" then
+            for _, line in ipairs(tip.lines) do
+                if type(line) == "table" and plainString(line.leftText) then text = text .. " " .. line.leftText end
+            end
+        end
+    end
+    text = text:lower()
+    if id and text ~= "" then TIP_TEXT[id] = text end
+    return text
+end
+
 local function myAuras()
     if not (C_UnitAuras and C_UnitAuras.GetAuraDataByIndex) then return nil end
     local out, now = {}, GetTime()
@@ -741,17 +780,8 @@ local function myAuras()
         if plainNumber(a.expirationTime) and plainNumber(a.duration) and a.duration > 0 then
             left = a.expirationTime - now
         end
-        local text = ""
-        if C_TooltipInfo and C_TooltipInfo.GetUnitBuffByAuraInstanceID and plainNumber(a.auraInstanceID) then
-            local okT, tip = pcall(C_TooltipInfo.GetUnitBuffByAuraInstanceID, "player", a.auraInstanceID)
-            if okT and type(tip) == "table" and type(tip.lines) == "table" then
-                for _, line in ipairs(tip.lines) do
-                    if type(line) == "table" and plainString(line.leftText) then text = text .. " " .. line.leftText end
-                end
-            end
-        end
         table.insert(out, { name = a.name, mine = a.isFromPlayerOrPlayerPet == true or a.sourceUnit == "player",
-            left = left, text = text:lower(), spell_id = plainNumber(a.spellId) and a.spellId or nil })
+            left = left, text = auraText(a), spell_id = plainNumber(a.spellId) and a.spellId or nil })
     end
     return out
 end
@@ -942,21 +972,34 @@ local function slotName(slot)
     return plainString(text) and text or (g and g[2])
 end
 
--- How many of an item are in the bags, and its icon.
-local function bagCount(itemID)
-    local count, icon = 0, nil
+-- The prep items in the bags: itemID -> { count, icon }, from one pass over the bags. Nil when the bags can't be read.
+local PREP_ITEMS = { [21546] = true, [13454] = true, [13935] = true, [13933] = true, [252462] = true }
+local function bagScan()
     if not (C_Container and C_Container.GetContainerNumSlots and C_Container.GetContainerItemInfo) then return nil end
+    local found = {}
     for bag = 0, NUM_BAG_SLOTS or 4 do
         local okN, n = pcall(C_Container.GetContainerNumSlots, bag)
         if okN and plainNumber(n) then
             for slot = 1, n do
                 local ok, info = pcall(C_Container.GetContainerItemInfo, bag, slot)
-                if ok and type(info) == "table" and info.itemID == itemID and plainNumber(info.stackCount) then
-                    count, icon = count + info.stackCount, plainNumber(info.iconFileID) and info.iconFileID or icon
+                local id = ok and type(info) == "table" and info.itemID
+                if PREP_ITEMS[id] and plainNumber(info.stackCount) then
+                    local f = found[id] or { count = 0 }
+                    f.count = f.count + info.stackCount
+                    if plainNumber(info.iconFileID) then f.icon = info.iconFileID end
+                    found[id] = f
                 end
             end
         end
     end
+    return found
+end
+
+-- How many of an item are in the bags (nil when unreadable), and its icon.
+local function bagCount(bags, itemID)
+    if not bags then return nil end
+    local f = bags[itemID]
+    local count, icon = f and f.count or 0, f and f.icon
     if not icon and C_Item and C_Item.GetItemInfo then
         local ok, _, _, _, _, _, _, _, _, _, tex = pcall(C_Item.GetItemInfo, itemID)
         if ok and plainNumber(tex) then icon = tex end
@@ -986,17 +1029,20 @@ function R.prepList(profile, auras)
         if a.spell_id then has[a.spell_id] = true end
         if a.name == FOOD.name or a.spell_id == 1249519 then fed = true end
     end
+    -- the bag pass is kept until a bag event, when the client sends them (BAG_UPDATE_DELAYED, seen on Forever)
+    local bags = R.bag_events and R.bags or bagScan()
+    if R.bag_events then R.bags = bags end
     local out = {}
     for _, e in ipairs(ELIXIRS) do
         if level >= e.level and not has[e.buff] then
-            local count, icon = bagCount(e.item)
+            local count, icon = bagCount(bags, e.item)
             table.insert(out, { kind = "elixir", name = e.name, icon = icon, count = count or 0, value = sp and e.sp * sp })
         end
     end
     if level >= FOOD.level and not has[FOOD.buff] and not fed then
         local best
         for _, f in ipairs(FOODS) do
-            local count, icon = bagCount(f.item)
+            local count, icon = bagCount(bags, f.item)
             if not best or (count or 0) > best.count then
                 best = { kind = "food", name = f.name, icon = icon, count = count or 0, value = sp and FOOD.sp * sp }
             end
@@ -1004,7 +1050,7 @@ function R.prepList(profile, auras)
         table.insert(out, best)
     end
     if level >= KIT.level then
-        local count, icon = bagCount(KIT.item)
+        local count, icon = bagCount(bags, KIT.item)
         local kits = p and type(p.kits) == "table" and p.kits or {}
         for _, slot in ipairs(KIT.slots) do
             local enchant, link = slotEnchant(slot)
@@ -1136,8 +1182,8 @@ local function draw(state)
 end
 
 -- Out of combat with no enemy targeted the display fades to 60% (setting "fade", on unless turned off).
-local function fade()
-    local faded = settings().fade ~= false and not R.pull and not hasTarget()
+local function fade(s)
+    local faded = s.fade ~= false and not R.pull and not hasTarget()
     local alpha = faded and 0.6 or 1
     if R.alpha ~= alpha then
         R.alpha = alpha
@@ -1160,19 +1206,20 @@ end
 function R.refresh()
     local d = data()
     if not frame then return end
-    fade()
+    local s = settings()
+    fade(s)
     if not d then
         title:SetText("FPL rotation")
         nextText:SetText("No rotation data installed")
         for i = 1, LINES do lines[i]:SetText("") end
         if R.view then
-            EMPTY.width = tonumber(settings().width)
+            EMPTY.width = tonumber(s.width)
             draw(EMPTY)
         end
         return
     end
     R.sample()
-    local profile, why = R.profile(d)
+    local profile, why = R.profile(d, s)
     -- The plain text lines are the fallback for the styled panel: with the panel up, skip formatting them.
     local plain = not R.view
     if plain then
@@ -1231,14 +1278,15 @@ function R.refresh()
     end
     if not R.view then return end
     -- One state table, filled in place: the panel compares it with its own copy of the last one.
-    local s, st = settings(), STATE
+    local st = STATE
     st.profile, st.why, st.pick, st.lost, st.buffs = profile, why, pick, R.lost, not R.pull and glowing or nil
     -- The badge shows the count only in auto mode, so only then is it part of the state.
     local pull = why == "auto" and (R.pull or R.last)
     st.count = pull and pull.attackers or nil
     st.spells, st.new, st.when, st.compact, st.rows = d.spells, d.new, WHEN, s.compact == true, tonumber(s.rows) or 8
-        st.width, st.eui, st.aura, st.aura_running = tonumber(s.width), s.eui == true,
-        not R.pull and auraName(R.aura) or nil, not R.pull and auraRunning(R.aura) or nil   -- R.aura is only rechecked out of combat
+    -- R.aura is only rechecked out of combat
+    st.width, st.eui, st.aura, st.aura_running = tonumber(s.width), s.eui == true,
+        not R.pull and auraName(R.aura) or nil, not R.pull and auraRunning(R.aura) or nil
     -- Consumables and kits that are missing (R.prep, filled out of combat by the data side), shown out of combat
     -- and in an instance, unless the setting is off.
     local prep = not R.pull and s.prep ~= false and type(R.prep) == "table" and #R.prep > 0 and R.prep or nil
@@ -1365,6 +1413,7 @@ function R.startPull()
         instance = kind ~= "none" and kind or nil }
     if C_Timer and C_Timer.After then C_Timer.After(3, function() if R.pull then R.saveProbe() end end) end
     R.encounter = nil
+    if R.sampling then R.sampling(true) end
     if data() then
         seedPlates()
         R.engaged_time = GetTime()
@@ -1378,6 +1427,7 @@ function R.endPull()
     local p = R.pull
     if not p then return end
     R.pull, R.last = nil, p
+    if R.sampling then R.sampling(false) end
     R.auras_changed = true          -- the buff check and prep list, cleared in the pull, are read again at once
     local d = data()
     if not d then return end
@@ -1507,6 +1557,7 @@ function R.command(arg, say, value)
 end
 
 local events = CreateFrame("Frame")
+R.events = events
 for _, event in ipairs({ "PLAYER_LOGIN", "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED",
     "PLAYER_TARGET_CHANGED", "ENCOUNTER_START", "SPELLS_CHANGED", "PLAYER_LEVEL_UP", "LEARNED_SPELL_IN_SKILL_LINE",
     "PLAYER_TALENT_UPDATE", "TRAIT_CONFIG_UPDATED", "ACTIONBAR_SLOT_CHANGED", "ACTIONBAR_PAGE_CHANGED",
@@ -1519,15 +1570,20 @@ pcall(events.RegisterEvent, events, "UNIT_SPELLCAST_SUCCEEDED")
 if not (events.RegisterUnitEvent and pcall(events.RegisterUnitEvent, events, "UNIT_AURA", "player")) then
     pcall(events.RegisterEvent, events, "UNIT_AURA")
 end
--- Attacker sampling in a pull, whether or not the display is shown (a hidden frame gets no OnUpdate).
-events:SetScript("OnUpdate", function()
+-- Attacker sampling in a pull, whether or not the display is shown (a hidden frame gets no OnUpdate). Set at the
+-- start of a pull and cleared at its end, so it costs nothing out of combat.
+local function sampleFrame()
     if R.pull then
         local ok, err = pcall(R.sample)
         if not ok then R.fail(err) end
     end
-end)
+end
+function R.sampling(on) events:SetScript("OnUpdate", on and sampleFrame or nil) end
+if R.pull then R.sampling(true) end
 local BAR_EVENTS = { ACTIONBAR_SLOT_CHANGED = true, ACTIONBAR_PAGE_CHANGED = true, UPDATE_BONUS_ACTIONBAR = true,
     UPDATE_MACROS = true, PLAYER_ENTERING_WORLD = true }
+R.bag_events = pcall(events.RegisterEvent, events, "BAG_UPDATE_DELAYED")
+pcall(events.RegisterEvent, events, "PLAYER_EQUIPMENT_CHANGED")
 R.plate_events = pcall(events.RegisterEvent, events, "NAME_PLATE_UNIT_ADDED")
     and pcall(events.RegisterEvent, events, "NAME_PLATE_UNIT_REMOVED")
 events:SetScript("OnEvent", function(_, event, ...)
@@ -1543,6 +1599,11 @@ events:SetScript("OnEvent", function(_, event, ...)
             R.auras_changed = true
             if not R.pull then R.dirty = true end
         end
+        return
+    elseif event == "BAG_UPDATE_DELAYED" or event == "PLAYER_EQUIPMENT_CHANGED" then
+        -- the prep list's counts and kits: read again at the next check
+        R.bags, R.auras_changed = nil, true
+        if not R.pull then R.dirty = true end
         return
     elseif BAR_EVENTS[event] then
         R.slots_changed, R.dirty = true, true

@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.5.3 (2026-12-10): less work out of combat
+
+Measured with `tests/measure_scenarios.py` in the mock client, against 0.5.2: 60 s idle in town runs 59,800 Lua
+lines instead of 78,700 and allocates 280 KB instead of 888 KB; a 60 s pull runs 225,100 lines instead of 237,900
+and allocates 824 KB instead of 949 KB. These are mock counts, not frame time on the Forever client.
+
+- The buff check keeps each buff's tooltip text by spell ID instead of reading every buff's tooltip every 5 seconds.
+- The prep list reads the bags in one pass, kept until `BAG_UPDATE_DELAYED` or `PLAYER_EQUIPMENT_CHANGED`; either
+  event also makes the next check read the list again.
+- The attacker sampler's `OnUpdate` is set only during a pull.
+- The bar look builds its 468 button names once, and refills its name-to-buttons map and the glow's tables in
+  place.
+- A pull's read log returns at once when a read has the status already logged.
+- The panel's refresh reads the saved settings once.
+- The pull description for debug output is built only with debug on.
+
 ## 0.5.2 (2026-12-10): the prep list is filled
 
 ### Prep list

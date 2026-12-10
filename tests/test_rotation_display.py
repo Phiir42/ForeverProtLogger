@@ -446,6 +446,32 @@ class RotationDisplay(Base):
         self.buff_glow()
         return self.g.lua.eval("FPLRotation.prep")
 
+    def test_the_sampler_runs_each_frame_only_in_a_pull(self):
+        g = self.start(HIDDEN_COOLDOWNS)
+        ev = g.G.FPLRotation.events
+        self.assertIsNone(ev.GetScript(ev, "OnUpdate"))
+        g.setTarget({})
+        g.enter_combat()
+        self.assertIsNotNone(ev.GetScript(ev, "OnUpdate"))
+        g.leave_combat()
+        self.assertIsNone(ev.GetScript(ev, "OnUpdate"))
+
+    def test_a_buff_tooltip_is_read_once_per_spell(self):
+        g = self.start(HIDDEN_COOLDOWNS + self.BUFF_BAR)
+        g.addAura({"spellId": 25780, "name": "Righteous Fury", "duration": 1800})
+        g.lua.execute("""TipReads = 0
+            local get = C_TooltipInfo.GetUnitBuffByAuraInstanceID
+            C_TooltipInfo.GetUnitBuffByAuraInstanceID = function(...) TipReads = TipReads + 1; return get(...) end
+            FPLRotation.need = nil""")
+        g.addAura({"spellId": 2791, "name": "Power Word: Fortitude", "duration": 1800,
+                   "tooltip": ["Power Word: Fortitude", "Increases Stamina by 42."]})
+        self.buff_glow()
+        first = g.lua.eval("TipReads")
+        g.lua.execute("FPLRotation.need = nil")
+        self.buff_glow()
+        self.assertGreater(first, 0)
+        self.assertEqual(g.lua.eval("TipReads"), first)
+
     def test_prep_lists_missing_elixirs_food_and_kits_best_first(self):
         g = self.start(HIDDEN_COOLDOWNS + self.BUFF_BAR)
         g.addAura({"spellId": 25780, "name": "Righteous Fury", "duration": 1800})
