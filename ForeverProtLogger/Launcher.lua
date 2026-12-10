@@ -47,8 +47,40 @@ function L.click(button)
     end
 end
 
+local function ago(seconds)
+    if seconds < 3600 then return math.max(1, math.floor(seconds / 60)) .. " min ago" end
+    if seconds < 48 * 3600 then return math.floor(seconds / 3600) .. " h ago" end
+    return math.floor(seconds / 86400) .. " days ago"
+end
+
+-- One status line, worked out when the tooltip opens: the pull size setting, where combat logging is on, and how
+-- old the snapshot behind the gear scores is (the score table names its snapshot; the snapshot has the time).
+function L.status()
+    local parts = {}
+    local rs = type(FPLRotationDB) == "table" and type(FPLRotationDB.settings) == "table" and FPLRotationDB.settings
+    parts[1] = "Pull size " .. tostring(rs and rs.profile or "auto")
+    local log = type(FPLSettings) == "table" and FPLSettings.get("autolog")
+    parts[2] = "logging " .. (log == true and "on" or log == "instance" and "in dungeons" or "off")
+    local scores, built = FPLGearScores, nil
+    local id = type(scores) == "table" and tonumber(scores.snapshot_id)
+    local db = ForeverProtLoggerDB
+    if id and type(db) == "table" and type(db.snapshots) == "table" then
+        for i = #db.snapshots, 1, -1 do
+            local s = db.snapshots[i]
+            if type(s) == "table" and tonumber(s.id) == id then built = tonumber(s.time); break end
+        end
+    end
+    local now = type(time) == "function" and time() or nil
+    if type(scores) ~= "table" then parts[3] = "no gear scores"
+    elseif built and now and now >= built then parts[3] = "scores from a snapshot " .. ago(now - built)
+    else parts[3] = "scores from snapshot #" .. tostring(id or "?") end
+    return table.concat(parts, ", ")
+end
+
 function L.tooltip(tt)
     tt:AddLine(NAME)
+    local ok, status = pcall(L.status)
+    if ok then tt:AddLine(status, 1, 0.82, 0.4, true) end
     tt:AddLine("Left-click: settings", 0.85, 0.85, 0.85)
     tt:AddLine("Right-click: show or hide the rotation display", 0.85, 0.85, 0.85)
 end

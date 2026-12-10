@@ -189,6 +189,24 @@ class Options(unittest.TestCase):
         self.assertEqual(g.G.FPLTestOpened, 42)
         self.assertEqual(g.toc_meta.get("AddonCompartmentFunc"), "FPL_OnAddonCompartmentClick")
 
+    def test_launcher_status_line(self):
+        g = self.start()
+        status = g.G.FPLLauncher.status
+        self.assertEqual(status(), "Pull size auto, logging on, no gear scores")
+        g.slash("/fpl autolog instance")
+        g.lua.execute("""
+            ForeverProtLoggerDB.snapshots = { { id = 20, time = time() - 9000 }, { id = 21, time = time() - 3 * 3600 - 60 } }
+            FPLGearScores = { snapshot_id = 21 }
+        """)
+        self.assertEqual(status(), "Pull size auto, logging in dungeons, scores from a snapshot 3 h ago")
+        g.lua.execute("FPLGearScores = { snapshot_id = 5 }")
+        self.assertEqual(status(), "Pull size auto, logging in dungeons, scores from snapshot #5")
+        g.lua.execute("FPLGearScores.snapshot_id = 20; ForeverProtLoggerDB.snapshots[1].time = time() - 600")
+        self.assertTrue(status().endswith("scores from a snapshot 10 min ago"))
+        g.lua.execute("FPLTestLines = {}; FPLLauncher.tooltip({ AddLine = function(_, s) "
+                      "FPLTestLines[#FPLTestLines + 1] = s end })")
+        self.assertEqual(g.G.FPLTestLines[2], status())
+
     def test_libdbicon_draws_the_button_when_loaded(self):
         g = self.start(prelude=SETTINGS_STUB + MINIMAP_STUB + """
             FPLTestIcon = { shown = {} }
