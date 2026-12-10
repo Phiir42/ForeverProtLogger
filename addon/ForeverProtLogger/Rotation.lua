@@ -767,7 +767,14 @@ local function auraText(a)
         end
     end
     text = text:lower()
-    if id and text ~= "" and not TIP_VARIES[id] then TIP_TEXT[id] = { text = text, time = now } end
+    -- a tooltip with no line but the buff's name is still loading: not kept
+    local rest = text
+    if plainString(a.name) then
+        local i, j = text:find(a.name:lower(), 1, true)
+        if i then rest = text:sub(1, i - 1) .. text:sub(j + 1) end
+    end
+    local body = rest:match("%S")
+    if id and body and not TIP_VARIES[id] then TIP_TEXT[id] = { text = text, time = now } end
     return text
 end
 
@@ -1625,7 +1632,7 @@ events:SetScript("OnEvent", function(_, event, ...)
     elseif BAR_EVENTS[event] then
         R.slots_changed, R.dirty = true, true
         if event == "PLAYER_ENTERING_WORLD" then
-            R.bars_changed = true
+            R.bars_changed, R.auras_changed = true, true     -- a new zone: the prep list may now apply
             if not R.pull then pcall(instanceKind) end   -- remember it while it is plain
         end
         return
