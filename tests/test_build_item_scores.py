@@ -1,4 +1,4 @@
-"""Tests of scripts/build_item_scores.py: which native pulls feed each encounter group, the check that a cached
+"""Tests of pipeline/build_item_scores.py: which native pulls feed each encounter group, the check that a cached
 export comes from the same recording, and item variant keys."""
 
 import sys
@@ -6,7 +6,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "pipeline"))
 import build_item_scores as scores
 
 

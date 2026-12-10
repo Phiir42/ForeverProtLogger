@@ -1,4 +1,4 @@
-"""The settings page (ForeverProtLogger/Options.lua) and the minimap launcher (Launcher.lua) in the mock client.
+"""The settings page (addon/ForeverProtLogger/Options.lua) and the minimap launcher (Launcher.lua) in the mock client.
 
 The mock has no Settings API and no minimap: the prelude stands in for both, recording what the addon
 registers, so these tests check the wiring (each control's getter and setter go through the /fpl command

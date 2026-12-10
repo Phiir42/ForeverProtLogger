@@ -15,8 +15,8 @@ from test_item_scores import PRELUDE
 from test_model_modes import inputs_file
 from test_parse_combatlog import MINI_LOG
 
-ROOT = Path(ADDON_DIR).parent
-sys.path.insert(0, str(ROOT / "scripts"))
+ROOT = Path(ADDON_DIR).parents[1]
+sys.path.insert(0, str(ROOT / "pipeline"))
 import build_item_scores as scores  # noqa: E402
 
 fe = scores.fe
@@ -78,7 +78,7 @@ class ScorePipeline(unittest.TestCase):
             # A stand-in rotation table, so a local inputs\RotationData.lua doesn't enter the test.
             rotation = self.score_file.with_name("RotationData.lua")
             rotation.write_text("FPLRotationInstalled = true\n", encoding="utf-8")
-            subprocess.run([shell, "-NoProfile", "-File", str(ROOT / "scripts" / "deploy.ps1"),
+            subprocess.run([shell, "-NoProfile", "-File", str(ROOT / "tools" / "deploy.ps1"),
                             "-Destination", str(self.addon), "-ScoreData", str(self.score_file),
                             "-RotationData", str(rotation)], capture_output=True, check=True)
             manifest = (self.addon / "ForeverProtLogger.toc").read_text(encoding="utf-8").split()
@@ -90,7 +90,7 @@ class ScorePipeline(unittest.TestCase):
                 manifest.write("\nItemScoreData.lua\n")
 
     def python(self, script, *args):
-        result = subprocess.run([sys.executable, str(ROOT / "scripts" / script), *map(str, args)],
+        result = subprocess.run([sys.executable, str(ROOT / "pipeline" / script), *map(str, args)],
                                 capture_output=True, text=True, encoding="utf-8",
                                 env={**os.environ, "PYTHONIOENCODING": "utf-8"})
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)

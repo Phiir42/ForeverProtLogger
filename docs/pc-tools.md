@@ -9,13 +9,13 @@ Setup, once:
 ```powershell
 cd C:\CharacterExport
 python -m venv .venv
-.venv\Scripts\python -m pip install -r scripts\requirements.txt
+.venv\Scripts\python -m pip install -r pipeline\requirements.txt
 ```
 
 Run:
 
 ```powershell
-.venv\Scripts\python scripts\parse_combatlog.py "C:\Program Files (x86)\World of Warcraft\_forever_\Logs\WoWCombatLog-120626_202402.txt" --zone "Krol'dok Stronghold" --summary
+.venv\Scripts\python pipeline\parse_combatlog.py "C:\Program Files (x86)\World of Warcraft\_forever_\Logs\WoWCombatLog-120626_202402.txt" --zone "Krol'dok Stronghold" --summary
 ```
 
 | Flag | Meaning |
@@ -112,7 +112,7 @@ WoWCombatLog-120626_202402.txt:
 After the parser setup above:
 
 ```powershell
-.venv\Scripts\python scripts\fpl_export.py
+.venv\Scripts\python pipeline\fpl_export.py
 ```
 
 By default it takes the latest complete snapshot and every pull since your last level-up, gear change or balance patch (with an older `--snapshot`, up to the next change after it), finds the combat logs that cover those pulls, writes `inputs\fpl_inputs_<date>.json`, and prints how each value differs from the one in the model. It stops instead (exit status 2) and lists what it can't value, with spell IDs, names and tooltip text: a buff that isn't in `constants.yaml`'s `buffs` table, an oil or stone on your weapon that isn't in `weapon_buffs`, or a buff whose values come from its tooltip when that text holds a number the export doesn't read. Add them and run it again. It also stops when the snapshot lists no aura but its stats show buffs: an attack speed faster than the main-hand weapon's, or the same stats as another snapshot at that level that listed buffs, your own included, whose effects show in the recorded stats. Resistances, periodic mana and an oil on the snapshot's own weapon don't count. The addon keeps only the auras it could read, so the buffs on such a snapshot are unknown. Snapshot #12 of 9 December is one: its stats equal #11's, which had Arcane Intellect, your own Blessing of Kings and Warchief's Blessing. When the attack speed without the removed buffs still differs from the weapon's own, the export prints a note.
@@ -187,8 +187,8 @@ Filled, with caveats:
 ## Threat samples beside the log (`threat_join.py`)
 
 ```powershell
-.venv\Scripts\python scripts\threat_join.py
-.venv\Scripts\python scripts\threat_join.py --since 2026-12-12T20:00 --lag-scan --csv threat.csv
+.venv\Scripts\python pipeline\threat_join.py
+.venv\Scripts\python pipeline\threat_join.py --since 2026-12-12T20:00 --lag-scan --csv threat.csv
 ```
 
 The report matches target threat changes to your damage, misses, heals and casts in the native log. Forever's `UnitGUID` for a mob differs from the log's GUID for it except in the unit type, map and NPC ID fields (none of the 29 markers in the 13 Durotar pulls occurs in the log). So a marker is matched to the mob of its NPC ID that you damaged, missed or debuffed in the pull, or of several, the one you hit most with single-target attacks while it was the target. When a GUID is hidden, the report uses the mob with the most single-target attacks during that target selection. A tie leaves the target unknown. The first target's window starts `margin_s` (1 s) before the pull, for openers logged just before it.
@@ -206,8 +206,8 @@ Use `/fpl threat` to check Righteous Fury and combat logging before a run. Durin
 ## Effects on the target (`target_effects.py`)
 
 ```powershell
-.venv\Scripts\python scripts\target_effects.py
-.venv\Scripts\python scripts\target_effects.py --since 2026-12-06T20:00 --until 2026-12-07T01:00 --by-name
+.venv\Scripts\python pipeline\target_effects.py
+.venv\Scripts\python pipeline\target_effects.py --since 2026-12-06T20:00 --until 2026-12-07T01:00 --by-name
 ```
 
 The report measures how each aura on the mobs you hit changes your damage to them, from every log in the Logs folder and its archive by default. Each non-crit hit under an aura is set against the mean of the same ability's hits at the same base figure without it, and the log ratios are averaged. White swings are left out because their base comes before armor. Hits on a mob under another listed aura are left out of both sides. Listed auras print first with their `constants.yaml` multiplier. Unlisted auras with at least `--min-hits` (20) hits follow, ordered by z, the ratio's distance from 1 in standard errors. The standard error treats hits as independent, and hits in one fight aren't, so z ranks candidates rather than proving them. `--by-name` groups an aura's ranks together.

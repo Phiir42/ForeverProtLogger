@@ -1,4 +1,4 @@
-# Run from anywhere with powershell -File scripts\deploy.ps1, then reload the game UI.
+# Run from anywhere with powershell -File tools\deploy.ps1, then reload the game UI.
 param(
     [string]$Destination = "C:\Program Files (x86)\World of Warcraft\_forever_\Interface\AddOns\ForeverProtLogger",
     [string]$ScoreData,
@@ -17,7 +17,7 @@ if ($PSBoundParameters.ContainsKey('RotationData')) {
     $RotationData = Join-Path $repo 'inputs\RotationData.lua'
 }
 $null = New-Item -ItemType Directory -Force -Path $Destination
-$sourceDir = Join-Path $repo 'ForeverProtLogger'
+$sourceDir = Join-Path $repo 'addon\ForeverProtLogger'
 $manifestName = 'ForeverProtLogger.toc'
 $manifest = [IO.File]::ReadAllText((Join-Path $sourceDir $manifestName))
 # Every file the .toc loads, plus Bindings.xml, which the client loads without a .toc line.

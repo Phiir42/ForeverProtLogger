@@ -28,7 +28,7 @@ ADDON_NAME = "ForeverProtLogger"
 # Default frame length of advance(), as Mock.DEFAULT_STEP (see wowmock.lua: a 50 ms frame
 # would sit exactly on the design's "frame of 50 ms or less" clock-anchor bound).
 DEFAULT_STEP = 0.025
-ADDON_DIR = os.path.join(REPO_DIR, ADDON_NAME)
+ADDON_DIR = os.path.join(REPO_DIR, "addon", ADDON_NAME)
 TOC_PATH = os.path.join(ADDON_DIR, ADDON_NAME + ".toc")
 
 
@@ -274,7 +274,7 @@ class Game(object):
                  addon_name=ADDON_NAME, echo=False, keep_unverified=None, prelude=None):
         self.addon_name = addon_name
         self.unverified = unverified
-        self.toc_path = toc or os.path.join(REPO_DIR, addon_name, addon_name + ".toc")
+        self.toc_path = toc or os.path.join(REPO_DIR, "addon", addon_name, addon_name + ".toc")
         self.lua = LuaRuntime(unpack_returned_tuples=True)
         self.G = self.lua.globals()
         self._load_mock()

@@ -16,7 +16,7 @@ The rank comes from the log's COMBATANT_INFO lines (written at boss pulls; Recko
 stretch of log between two of them has their rank when both agree; a stretch before the first one, after a rank
 change, or in a log without one counts as rank "?".
 
-Usage: python scripts/reckoning_rate.py [--player Phiir] [--since 2026-12-09] [LOG ...]
+Usage: python pipeline/reckoning_rate.py [--player Phiir] [--since 2026-12-09] [LOG ...]
 Without LOG, every WoWCombatLog-*.txt in constants.yaml's combat_logs_dir.
 """
 import argparse

@@ -2,4 +2,4 @@
 # parser the project's Python side uses. Tested with lupa 2.8, slpp 1.2.3, Python 3.11.
 lupa>=2.0
 slpp
-PyYAML    # test_parse_combatlog.py imports scripts/parse_combatlog.py, which reads constants.yaml
+PyYAML    # test_parse_combatlog.py imports pipeline/parse_combatlog.py, which reads constants.yaml

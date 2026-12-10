@@ -1,5 +1,5 @@
 -- In-game display of the ability priority for each pull size. The order comes from
--- scripts/rotation_report.py: the installed FPLRotationData table when it is this character's,
+-- pipeline/rotation_report.py: the installed FPLRotationData table when it is this character's,
 -- else the built-in one below. The spells come from the game: the spellbook is read again at
 -- login, level-up and every new spell, out of combat, so each order holds the abilities known
 -- now with their current rank, cooldown and duration. The list needs no reads in combat. The

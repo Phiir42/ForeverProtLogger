@@ -12,7 +12,7 @@ Sources of truth, in order:
 3. This file, for names and layout.
 
 Phase 2 (per-pull combat aggregates) comes from the native combat log via
-`scripts/parse_combatlog.py`, not from the addon: `COMBAT_LOG_EVENT_UNFILTERED` is
+`pipeline/parse_combatlog.py`, not from the addon: `COMBAT_LOG_EVENT_UNFILTERED` is
 protected on this client (registering it raises `ADDON_ACTION_FORBIDDEN`), and current
 mana is a secret value. The addon only records **pull windows** (real combat start and
 end, which the log does not carry), the buffs on the player at the start, and
@@ -244,7 +244,7 @@ trimmed, and keep everything else.
 
 ## Rotation display (`Rotation.lua`)
 
-`Rotation.lua` shows the ability priority for each pull size. The orders come from `scripts/rotation_report.py`:
+`Rotation.lua` shows the ability priority for each pull size. The orders come from `pipeline/rotation_report.py`:
 `FPLRotationData` in `RotationData.lua` (written by `--addon-data`, installed by `deploy.ps1` after the addon's files)
 when it is this character's, else the built-in table in `Rotation.lua` (Zul'Farrak, level 48, snapshot #22).
 
@@ -466,7 +466,7 @@ a single return is stored as a scalar):
 
 Buff-independent values come from the effective values minus the known value of each buff
 not cast by the player (aura `points` and tooltips, plus the buff table in
-`scripts/constants.yaml`), never from the "positive" or "bonus" positions, which include gear.
+`config/constants.yaml`), never from the "positive" or "bonus" positions, which include gear.
 
 `auras`: one record per aura, helpful then harmful:
 `filter ("HELPFUL"|"HARMFUL"), v_index, spell_id, name, rank, source (unit token or nil),

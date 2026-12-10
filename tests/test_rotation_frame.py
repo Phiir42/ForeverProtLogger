@@ -1,4 +1,4 @@
-"""The styled rotation display (ForeverProtLogger/RotationFrame.lua) in the mock client.
+"""The styled rotation display (addon/ForeverProtLogger/RotationFrame.lua) in the mock client.
 
 Mock results only: the mock stores what the view sets (text, shown state, size, scale) and draws
 nothing, so the look itself still needs a check in the game."""

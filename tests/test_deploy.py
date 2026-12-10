@@ -1,4 +1,4 @@
-"""scripts/deploy.ps1 and the key bindings (ForeverProtLogger/Bindings.xml)."""
+"""tools/deploy.ps1 and the key bindings (addon/ForeverProtLogger/Bindings.xml)."""
 import shutil
 import subprocess
 import tempfile
@@ -20,7 +20,7 @@ class Deploy(unittest.TestCase):
             dest = Path(tmp) / "ForeverProtLogger"
             missing = Path(tmp) / "none.lua"
             missing.write_text("-- stand-in\n", encoding="utf-8")
-            subprocess.run([shell, "-NoProfile", "-File", str(ROOT / "scripts" / "deploy.ps1"),
+            subprocess.run([shell, "-NoProfile", "-File", str(ROOT / "tools" / "deploy.ps1"),
                             "-Destination", str(dest), "-ScoreData", str(missing), "-RotationData", str(missing)],
                            capture_output=True, check=True)
             toc = (Path(ADDON_DIR) / "ForeverProtLogger.toc").read_text(encoding="utf-8").splitlines()
