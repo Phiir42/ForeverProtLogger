@@ -117,9 +117,8 @@ def worn_values(model_module, data, inputs, pulls):
             continue
         land, swim = model_modes.land_and_swim(worn)
         lose = model_modes.plus(model_modes.with_enchant(worn), model_modes.use_effect_stats(worn, a), land)
-        if swim:            # in water: losing the swim speed change on its own
-            swaps[f"{slot}:swim"] = {k: -v for k, v in swim.items()}
-            swim_keys[slot] = f"{slot}:swim"
+        if swim:
+            swim_keys[slot] = swim
         notes = []
         loss, unknown = model_modes.set_loss(worn, {}, sets, resolve)
         if loss:
@@ -179,9 +178,16 @@ def worn_values(model_module, data, inputs, pulls):
     for slot, (key, kind, text) in slaying.items():     # a value for one kind of enemy: a line of its own
         out[slot].setdefault("scenarios", []).append(dict(
             label=f"vs {kind.lower()}s ({model_modes.short_effect(text)})", value=vals[key]))
-    for slot, key in swim_keys.items():                 # a value in water only
+    # in water: the same removal with the swim speed, against your speed in water
+    water = {slot: model_modes.plus(swaps[slot], swim, sign=[1, -1]) for slot, swim in swim_keys.items()}
+    try:
+        vals_w = model_modes.swap_values(model_module, model_modes.in_water(inputs, data), pulls, water,
+                                         {s: c for s, c in chars.items() if s in water}, general=False) if water else {}
+    except model_module.SurvivalRateError:
+        vals_w = {}
+    for slot, value in vals_w.items():
         out[slot].setdefault("scenarios", []).append(dict(
-            label=model_modes.swim_label({k: -v for k, v in swaps[key].items()}), value=-vals[key]))
+            label=model_modes.swim_label(swim_keys[slot]), value=-value - out[slot]["value"]))
     return out
 
 

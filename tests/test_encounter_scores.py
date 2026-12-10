@@ -399,3 +399,41 @@ class Movement(unittest.TestCase):
         worn = score_profile(m, data, dict(N_MOBS=3), [(0.5, 30.0)])["worn"][15]
         (scenario,) = worn["scenarios"]
         self.assertGreater(scenario["value"], 0)                     # worth that much more in water
+
+    def test_underwater_values_come_from_one_evaluation_in_water(self):
+        import model_modes
+        data = inputs_file()
+        old = item("Old cape", "INVTYPE_CLOAK", 15, item_id=101, Stamina=10)
+        cape = item("Hermit cape", "INVTYPE_CLOAK", item_id=102, Stamina=10,
+                    unscored=["Equip: Movement speed reduced by 25%.", "Equip: Swim speed increased by 33%."])
+        data["items"].update(equipped=[old], bags=[cape])
+        pulls = [(0.5, 30.0)]
+        row, = score_profile(m, data, dict(N_MOBS=3), pulls)["rows"]
+        d, _, _ = model_modes.merged(m, data, "buff_independent")
+        d["FIGHT"]["N_MOBS"] = 3
+        both = model_modes.swap_values(m, model_modes.in_water(d, data), pulls,
+                                       {"w": {"Movement speed (%)": -25, "Swim speed (%)": 33}}, general=False)["w"]
+        self.assertAlmostEqual(row["delta"] + row["scenarios"][0]["value"], both)
+        self.assertGreater(both, 0)      # in water the cape is the better one
+
+    def test_speed_is_measured_against_what_you_wear(self):
+        import model_modes
+        data = inputs_file()
+        cape = item("Hermit cape", "INVTYPE_CLOAK", 15, item_id=102,
+                    unscored=["Equip: Movement speed reduced by 25%.", "Equip: Swim speed increased by 33%."])
+        data["items"].update(equipped=[cape], bags=[])
+        d, _, _ = model_modes.merged(m, data, "buff_independent")
+        self.assertEqual(d["ASSUMPTIONS"]["MOVE_PCT"], 75.0)
+        self.assertEqual(model_modes.in_water(d, data)["ASSUMPTIONS"]["MOVE_PCT"], 108.0)
+        # a +33 point swim bonus taken off at 133% makes moving take 133/100 as long, not 100/67
+        run = m.model(T_PULL=30, MOVE_PCT=133.0, swaps={"off": {"Swim speed (%)": -33}})
+        ma = m.ASSUMPTIONS["MELEE_ACTIVE"] - m.ASSUMPTIONS["MOVE_FRAC"] * (133 / 100 - 1)
+        same = m.model(T_PULL=30, MELEE_ACTIVE=ma, swaps={"x": {}})
+        self.assertAlmostEqual(run["swaps"]["off"]["threat"], same["swaps"]["x"]["threat"])
+
+    def test_a_timed_speed_effect_is_not_a_lasting_bonus(self):
+        import model_modes
+        self.assertIsNone(model_modes.movement_line("Use: Movement speed increased by 50% for 10 sec."))
+        self.assertIsNone(model_modes.movement_line("Chance on hit: Run speed increased by 30% for 6 sec."))
+        (note,) = model_modes.unscored_caveats(dict(unscored=["Use: Movement speed increased by 50% for 10 sec."]))
+        self.assertTrue(note.startswith("Land movement: Movement speed increased by 50%"))

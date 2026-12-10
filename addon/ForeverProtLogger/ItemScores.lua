@@ -354,7 +354,8 @@ local function approximate(link, data, cache)
                     end
                 end
                 if not best or delta > best.delta then
-                    best = { delta = delta, slot = slot, caveats = replacement and replacement.caveats }
+                    best = { delta = delta, slot = slot, caveats = replacement and replacement.caveats,
+                        scenarios = replacement and replacement.scenarios }
                 end
             end
         end

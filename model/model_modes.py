@@ -71,7 +71,10 @@ def merged(m, data, which):
     # only the buff-independent sheet leaves the stacks out; a recorded sheet holds whatever stacks were up then
     if "STACKING_STA" in dicts["ASSUMPTIONS"] and which == "buff_independent":
         dicts["ASSUMPTIONS"]["STACKING_STA"] = worn_stacking_stamina(data)
-    kept = [k for k in kept if k != "ASSUMPTIONS.STACKING_STA"]     # set from the export's sets, never from the file
+    if "MOVE_PCT" in dicts["ASSUMPTIONS"]:
+        dicts["ASSUMPTIONS"]["MOVE_PCT"] = worn_speed(data)[0]
+    # set from the export's items, never from the file
+    kept = [k for k in kept if k not in ("ASSUMPTIONS.STACKING_STA", "ASSUMPTIONS.MOVE_PCT")]
     return dicts, kept, extra
 
 
@@ -203,7 +206,10 @@ MOVEMENT = (
 
 
 def movement_line(text):
-    """{stat: %} for a movement or swim speed line, or None."""
+    """{stat: points of %} for a lasting movement or swim speed line (an "Equip:" line or an enchant), or None. A
+    use or proc that lasts some seconds isn't one."""
+    if not text.startswith(("Equip: ", "Enchanted: ")) or re.search(r"\bfor \d+ (?:sec|min)", text):
+        return None
     for rx, stat in MOVEMENT:
         m = rx.search(text)
         if m:
@@ -220,6 +226,21 @@ def movement_stats(r):
         for k, v in (movement_line(t) or {}).items():
             tot[k] += v
     return tot
+
+
+def worn_speed(data):
+    """(land, swim): your speed in % of normal run speed from worn items, on land and in water."""
+    land = swim = 0.0
+    for r in (data.get("items") or {}).get("equipped") or []:
+        ms = movement_stats(r)
+        land += ms.get("Movement speed (%)", 0.0)
+        swim += ms.get("Swim speed (%)", 0.0)
+    return 100 + land, 100 + land + swim
+
+
+def in_water(d, data):
+    """The inputs for a fight in water: worn swim speed adds to the speed a swap's change is measured against."""
+    return {**d, "ASSUMPTIONS": {**d["ASSUMPTIONS"], "MOVE_PCT": worn_speed(data)[1]}}
 
 
 def land_and_swim(r):
@@ -507,9 +528,14 @@ def evaluate_gear(m, data, d, pulls, *, general=True):
         if r.get("equip_loc") in WEAPON_LOCS and r.get("weapon") and old and old.get("weapon"):
             chars[k] = weapon_char(d["CHAR"], old["weapon"], r["weapon"])
             swaps[k + ":wpn"], chars[k + ":wpn"] = {}, chars[k]
-        if o["swim"]:       # in water: the swim speed change on its own
-            swaps[k + ":swim"] = o["swim"]
     vals = swap_values(m, d, pulls, swaps, chars, general=general)
+    # In water: the whole change again with the swim speed change, against your speed in water.
+    water = {o["key"]: plus(o["total"], o["swim"]) for o in opts if o["swim"]}
+    try:
+        vals_w = swap_values(m, in_water(d, data), pulls, water, {k: c for k, c in chars.items() if k in water},
+                             general=general) if water else {}
+    except m.SurvivalRateError:
+        vals_w = {}
     hit_up, hit_down = W.get("Hit (1%)", 0.0), -vals["hit-1"]
     zero_misses = all(d["ASSUMPTIONS"][key] == 0 for key in ("OWN_MISS", "JUDGE_MISS", "CONS_MISS"))
     hit_note = "zero modeled miss rates; spare hit is unknown" if zero_misses else "uses the miss rates in the inputs"
@@ -519,7 +545,8 @@ def evaluate_gear(m, data, d, pulls, *, general=True):
     for o in opts:
         o["delta"] = vals[o["key"]]
         o["weapon"] = vals.get(o["key"] + ":wpn")
-        o["scenarios"] = [dict(label=swim_label(o["swim"]), value=vals[o["key"] + ":swim"])] if o["swim"] else []
+        o["scenarios"] = ([dict(label=swim_label(o["swim"]), value=vals_w[o["key"]] - o["delta"])]
+                          if o["key"] in vals_w else [])
         if o["i"] not in best or o["delta"] > best[o["i"]]["delta"]:
             best[o["i"]] = o
     rows = sorted(best.values() if general else opts, key=lambda x: -x["delta"])
@@ -616,6 +643,8 @@ def evaluate_gear(m, data, d, pulls, *, general=True):
             score = f", {o['noset']:+.1f} without it" if o["noset"] is not None else ""
             uns = f", outside the score: {'; '.join(g['unscored'])}" if g["unscored"] else ""
             extras.append(f"turns on a bonus of {g['name']}{score}{uns}")
+        extras += [f"{sc['label']} {sc['value']:+.1f}" for sc in o["scenarios"]]
+        notes += [f"{sc['label']}: {sc['value']:+.1f} more" for sc in o["scenarios"]]
         o["extras"] = extras
     return dict(weights=W, rows=rows, hit_up=hit_up, hit_down=hit_down, hit_note=hit_note,
                 unusable=unusable, no_slot=no_slot, no_shield=no_shield, incomplete_weapons=incomplete_weapons,

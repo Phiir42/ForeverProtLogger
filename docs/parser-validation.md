@@ -96,7 +96,7 @@ The advanced combat log gives a unit's position (x, y, map, facing) after its GU
 | `WoWCombatLog-120926_202136.txt` | 26 | 651 s | 67 s (10.3%) | 289 yd |
 | `WoWCombatLog-120926_223019.txt` | 15 | 327 s | 12 s (3.7%) | 39 yd |
 
-Together 79 s of 978 s, 8.1% (`MOVE_FRAC`). The model takes the time to move as MOVE_FRAC × 100 / (100 + change) and gives the rest to melee swings, so a 25% slower run takes melee time from 87% of the pull to 84.3% and a 25% faster one raises it to 88.6%.
+Together 79 s of 978 s, 8.1% (`MOVE_FRAC`). The model takes the time to move as MOVE_FRAC × MOVE_PCT / (MOVE_PCT + change), where MOVE_PCT is your speed from worn items (100 with none), and gives the rest to melee swings; at 100, so a 25% slower run takes melee time from 87% of the pull to 84.3% and a 25% faster one raises it to 88.6%.
 
 ## Krol'dok Battlegear's stacking Stamina (2026-12-10)
 
