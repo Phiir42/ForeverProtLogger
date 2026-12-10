@@ -8,14 +8,12 @@ See the [shared instructions](../AGENTS.md) for review and test conventions.
 
 ## In flight: draft pull requests
 
-Checked 2026-12-10 against `origin/master` after the folder move (PR 33). All three target `master`, and the
-session that opened each one merges it.
+Checked 2026-12-10 against `origin/master`. Both target `master`, and the session that opened each one merges it.
 
 | PR | Branch | What it does |
 |---|---|---|
 | 31 | `claude/aura-glow` | Aura recommendations in the out-of-combat glow |
-| 32 | `claude/prescore-research` | Pre-scores level 45-52 items, consumables and enchants (`config/candidates/levels_45_52.yaml`) |
-| 37 | `visual-polish-3` | Lighter panel refresh, counted pull size, docs prose |
+| 46 | `visual-polish-5` | Prep reminders in the rotation panel |
 
 A branch started before the folder move merges `origin/master` and follows the renames: `ForeverProtLogger/` is now
 `addon/ForeverProtLogger/`, `scripts/` is `pipeline/`, `config/` (constants and candidate lists) or `tools/`
@@ -37,9 +35,7 @@ mitigation and the Krol'dok four-piece bonus. The
   pull size and the best bag or bank upgrade), the settings page (`Options.lua`, `/fpl options`), the minimap
   launcher (`Launcher.lua`) and key bindings (`Bindings.xml`). Two Codex reviews (gpt-6.2-sol); findings and fixes are
   in the commit messages. All of it is mock-tested only: [IN_GAME_CHECKS.md](IN_GAME_CHECKS.md) lists what needs a
-  look in game. Next, on `visual-polish-2` from master after PR 12 merges: first-run messages, EllesmereUI style
-  research, robustness tests (load order with missing and old data; every setting has a command, a control and a
-  default), docs.
+  look in game. The later rounds are in the changelog under "Visual polish 2" and "Visual polish 3", and PR 46 is open.
 - **Rotation from game formulas (Claude Code, branch `claude/formula-sim`, PR 11, merged to master
   after PR 9 on 10 Dec; two Codex reviews).**
   `model/ability_formulas.py` and `pipeline/rotation_theory.py`; `rotation_report.py --formulas` is opt-in, so the
@@ -87,12 +83,12 @@ mitigation and the Krol'dok four-piece bonus. The
   0.3.0 with threat samples but logging off, and 13 solo Durotar pulls from 0.4.0 with a matching log. On the
   Durotar pulls `pipeline/threat_join.py` reads white swings at ×1.80 and Holy damage at ×3.42 from a few clean
   intervals (the multiplying Righteous Fury reading), but its fit needs longer pulls. Check `/fpl autolog` and
-  `/fpl threat` before a dungeon run with 0.4.0, then save the run with `/reload`. With the matching native log,
+  `/fpl threat` before a dungeon run, then save the run with `/reload`. With the matching native log,
   run `pipeline/threat_join.py --summary-only` to compare the two Righteous Fury predictions. Verify the observed target
   aggro losses and whether the client exposes live Holy spell power at the start of an instance pull (the 13 Durotar
   pulls read it live outdoors). Also cast on one mob while another is engaged and compare the engaged mob's
   readings: `threat_join.py` counts such a cast as threat spread over every mob and leaves the interval out, which
-  hasn't been checked in game. The [README](../docs/pc-tools.md#threat-samples-beside-the-log-threat_joinpy) describes the
+  hasn't been checked in game. [PC tools](../docs/pc-tools.md#threat-samples-beside-the-log-threat_joinpy) describes the
   fields and the fit.
 - **Krol'dok spell power.** In the 6 December log Holy spell power rose from
   67 to 89 after Shadow Oil had expired. The later boss gear records show no
@@ -160,19 +156,19 @@ mitigation and the Krol'dok four-piece bonus. The
 Not started. A split should move functions without editing them, keep every test unchanged, and wait until no open
 branch edits the file (check each head with `git merge-tree`). Checked 2026-12-10: PR 31 edits both files below.
 
-`pipeline/fpl_export.py` (3,459 lines) already has section banners. These modules follow them:
+`pipeline/fpl_export.py` (about 3,500 lines) already has section banners. These modules follow them:
 
-| Lines | Section | Proposed module |
-|---|---|---|
-| 82-504 | SavedVariables, snapshots, pull selection | `fpl_sv.py` |
-| 505-1088 | Combat logs | `fpl_logs.py` |
-| 1089-1338 | Talents, spellbook, items and Equip lines | `fpl_items.py` |
-| 1339-1615 | Buffs | `fpl_buffs.py` |
-| 1616-1894 | Conversion fits and tooltip damage values | `fpl_fits.py` |
-| 1895-2176 | CHAR and the block value check | `fpl_char.py` |
-| 2177-2559 | Values from the combat logs | `fpl_logvalues.py` |
-| 2560-3075 | Model sections (`choose_coefs` and the rest) | `fpl_sections.py` |
-| 3076- | Model, diff, `build`, `main` | stays in `fpl_export.py` |
+| Banners | Proposed module |
+|---|---|
+| SavedVariables | `fpl_sv.py` |
+| Combat logs | `fpl_logs.py` |
+| Snapshot: talents, spellbook; Items | `fpl_items.py` |
+| Buffs | `fpl_buffs.py` |
+| Conversion factors; Tooltip damage values | `fpl_fits.py` |
+| CHAR; Block value check | `fpl_char.py` |
+| Values from the combat logs | `fpl_logvalues.py` |
+| Sections (`choose_coefs` and the rest) | `fpl_sections.py` |
+| Model and diff; Main (`build`, `main`) | stay in `fpl_export.py` |
 
 Twenty pipeline and test files call `fe.<name>`, so `fpl_export.py` must re-export every moved name. Two tests
 patch module globals: `mock.patch.object(fe, "load_constants")` and `mock.patch.object(fe, "load_sv")`. A patch on
@@ -189,7 +185,7 @@ because it changes the addon.
 
 ## Rotation display (Claude Code)
 
-Branch `claude/rotation-hint`, stacked on `claude/rotation-after-slim`. `addon/ForeverProtLogger/Rotation.lua` with its own SavedVariables `FPLRotationDB`; `rotation_report.py --addon-data`; `deploy.ps1` installs `inputs/RotationData.lua`. Mock tests in `tests/test_rotation_display.py`. Next: after a dungeon run and `/reload`, read `FPLRotationDB.pulls[].reads` to see which in-combat reads Forever allows, and adjust the fallbacks in the [design](../docs/addon-design.md#rotation-display-rotationlua).
+On `master`: `addon/ForeverProtLogger/Rotation.lua` with its own SavedVariables `FPLRotationDB`; `rotation_report.py --addon-data`; `deploy.ps1` installs `inputs/RotationData.lua`. Mock tests in `tests/test_rotation_display.py`. Next: after a dungeon run and `/reload`, read `FPLRotationDB.pulls[].reads` to see which in-combat reads Forever allows, and adjust the fallbacks in the [design](../docs/addon-design.md#rotation-display-rotationlua).
 
 ## Notes for Codex
 
