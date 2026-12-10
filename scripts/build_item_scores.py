@@ -126,7 +126,8 @@ def encounter_inputs(group, consts):
     native = [p for _, p in group]
     measured = fe.log_values(native, consts, {})
     values = {k: measured.get(k) for k in ("MOB_LVL", "MOB_SPEED", "MOB_RAW_HIT", "PHYS_SHARE", "MOB_ARMOR",
-                                            "CONS_UPTIME", "OUT5_FRAC")}
+                                            "CONS_UPTIME", "OUT5_FRAC", "MAG_FIRE", "MAG_NATURE", "MAG_FROST",
+                                            "MAG_SHADOW", "MAG_ARCANE")}
     values["CONST_DPS"] = measured["CONST_DPS_self"]
     values["N_MOBS"] = max(1, round(measured["N_MOBS_mean"]))
     fallback = [k for k, v in values.items() if v is None]
@@ -159,7 +160,10 @@ def build(data, db, consts, paths=None):
             omitted[label] = str(exc)
             continue
         lengths = [length for _, length in samples]
-        profiles.append(dict(label=label, samples=len(group), weights=result["weights"], replacements=result["replacements"],
+        # a resistance whose school didn't hit you in this encounter is worth nothing; the tooltip's estimate needs a
+        # weight for every stat it meets, the worn item's included
+        weights = {**{name: 0.0 for name in model.RES_STAT.values()}, **result["weights"]}
+        profiles.append(dict(label=label, samples=len(group), weights=weights, replacements=result["replacements"],
                              fight=fight, fallback=fallback,
                              median_seconds=statistics.median(lengths), pulls=[p["index"] for p, _ in group]))
         for row in result["rows"]:

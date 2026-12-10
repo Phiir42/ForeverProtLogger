@@ -1145,7 +1145,7 @@ def equip_stats(texts):
     return got, unscored
 
 
-RESIST_LINE = re.compile(r"[+-]\d+ (?:to )?(?:Arcane|Fire|Frost|Holy|Nature|Shadow|All) Resistances?")
+RESIST_LINE = re.compile(r"[+-]\d+ (?:to )?Holy Resistance")   # the other schools are scored (RESISTANCE<n>_NAME)
 
 
 def item_record(item, consts, rp, level):
@@ -1172,7 +1172,7 @@ def item_record(item, consts, rp, level):
     equip_texts = [ln["l"] for ln in lines if ln["l"].startswith("Equip:")]
     from_lines, other = equip_stats(equip_texts)
     other += [ln["l"] for ln in lines if ln["l"].startswith(("Use:", "Chance on hit:"))]   # not permanent stats
-    # resistances aren't modelled: their stat tokens are ignored, so name the tooltip line (one per resistance)
+    # Holy resistance isn't modelled: its stat token is ignored, so name the tooltip line
     other += [ln["l"] for ln in lines if RESIST_LINE.fullmatch(ln["l"])]
     for stat, v in from_lines.items():
         stats[stat] = v                    # the tooltip's own number wins over the rating conversion
@@ -1853,6 +1853,9 @@ def tooltip_level_shift(tip, pull_level):
 # ---------------------------------------------------------------------------
 # CHAR
 # ---------------------------------------------------------------------------
+RES_SCHOOLS = ("FIRE", "NATURE", "FROST", "SHADOW", "ARCANE")   # UnitResistance order, schools 2-6
+
+
 def lua_array_value(values, position):
     """Read a one-based Lua array position without shifting sparse values into gaps."""
     if isinstance(values, dict):
@@ -1902,6 +1905,9 @@ def char_recorded(snap, auras):
     spd = as_list(spd)[0] if isinstance(spd, (list, dict)) else spd
     c["SPEED"] = V(rnd(num(spd), 3), S, note="UnitAttackSpeed, with any haste")
     c["INT"] = V(unit_stat(st, 3), S)
+    for i, sch in enumerate(RES_SCHOOLS, start=3):     # UnitResistance schools 2-6, one-based rows 3-7: total
+        c["RES_" + sch] = V(num(lua_array_value(lua_array_value(st.get("UnitResistance"), i), 2)), S,
+                            note=f"UnitResistance {sch.lower()} total, buffs included")
     c["SPI"] = V(unit_stat(st, 4), S)
     c["MANA"] = V(num(st.get("UnitPowerMax")), S)
     reg = as_list(st.get("GetManaRegen"))
@@ -2267,6 +2273,10 @@ def log_values(pulls, consts, ctx):
     out["MOB_RAW_HIT|n"] = sum(1 for p in pulls for r in p["incoming_landed"] if r[1])
     ns = s.get("nonswing_landed_per_swing")
     out["PHYS_SHARE"] = raw / (raw + ns) if raw and ns is not None else None
+    by_school = s.get("nonswing_landed_by_school") or {}
+    total = sum(by_school.values())
+    for sch in RES_SCHOOLS:
+        out["MAG_" + sch] = by_school.get(sch.lower(), 0) / total if total else None
     out["MOB_ARMOR"] = s.get("attacker_armor_median")
     # TALENTS: block bonuses
     br = s.get("block_by_state") or {}
@@ -3209,6 +3219,10 @@ def build(args, consts, out=None):
     }
     if lv.get("MOB_ARMOR") is not None:
         fight["MOB_ARMOR"] = V(lv["MOB_ARMOR"], P, se=rnd(se.get("MOB_ARMOR"), 0), note="median armor of the attackers")
+    for sch in RES_SCHOOLS:
+        if lv.get("MAG_" + sch) is not None:
+            fight["MAG_" + sch] = V(rnd(lv["MAG_" + sch], 3), P,
+                                    note=f"{sch.lower()} share of the non-swing damage you took (landed + absorbed)")
     tal_v = talent_values(tal, book, lv, se, n)
     te_check = target_effects_check(matched) if absorbs_read else None
     if te_check and te_check["note"]:

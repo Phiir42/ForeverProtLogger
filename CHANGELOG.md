@@ -1,5 +1,11 @@
 # Changelog
 
+## Resistances in the gear scores (2026-12-10)
+
+- Fire, Nature, Frost, Shadow and Arcane resistance on items are now scored. The export splits the non-swing damage you took by school (`MAG_FIRE` and so on, shares of the model's non-swing damage) for each encounter, and reads your resistances from the snapshot (`RES_FIRE` and so on, buffs included). More resistance cuts its school's damage by the change in the average resisted, 0.75 x R / (5 x attacker level) [classic's formula, not yet checked on Forever]. A resistance gets a weight only in encounters where that school hit you; the tooltip's profiles carry 0 for the others.
+- On the Zul'Farrak run of 9 Dec, Gahz'rilla's frost damage gives Frost resistance 0.41 Stamina per point; Fire resistance is worth about 0.06 in packs. Wailing Caverns' non-swing damage was all Nature.
+- Each resistance comes from the client twice (`RESISTANCE<n>_NAME` and `ITEM_MOD_<SCHOOL>_RESISTANCE_SHORT`); only the first is counted. Holy resistance stays unscored and is named on the item.
+
 ## 0.4.1 (2026-12-10): out-of-date score table in tooltips
 
 - A bag or bank item that isn't in the score table now says why in plain words. If a snapshot or bank scan saved after the table was built holds the item, the tooltip says the table is out of date: type `/reload`, rebuild the scores on your PC, then `/reload` again. An approximate estimate for such an item carries the same line. An item no saved scan holds says to put it in your bags, type `/fpl snapshot` and `/reload`, then rebuild. An item in the table's own scan that the build skipped gets neither line. Before, every such item said "Save the item in your bags and refresh scores", also when it was already in the bags.

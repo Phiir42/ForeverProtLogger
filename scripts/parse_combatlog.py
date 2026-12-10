@@ -50,6 +50,7 @@ NO_BASE = {"COMBAT_LOG_VERSION", "ZONE_CHANGE", "MAP_CHANGE", "ENCOUNTER_START",
 
 F_PLAYER_TYPE, F_NPC_TYPE, F_HOSTILE = 0x400, 0x800, 0x40
 PHYSICAL = 1
+SCHOOL_NAMES = {0: "physical", 1: "holy", 2: "fire", 3: "nature", 4: "frost", 5: "shadow", 6: "arcane"}   # school bit -> name
 
 # Your values from the advanced block, as stored in `me_at_start` (pulls and boss encounters).
 ME_KEYS = ("hp", "hp_max", "ap", "sp", "armor", "mana", "mana_max", "adv_level")
@@ -956,6 +957,12 @@ def summarize(pulls, consts):
     nonswing_landed = sum(c["dmg"] + c["absorbed"] for c in sp.values())
     nonswing_base = sum(c["base"] for c in sp.values())
     magic_landed = sum(c["dmg"] + c["absorbed"] for (k, n, sch), c in sp.items() if sch != PHYSICAL)
+    by_school = collections.Counter()      # a multi-school spell (e.g. Frostfire) is split evenly over its schools
+    for (k, n, sch), c in sp.items():
+        bits = [b for b in range(7) if (sch or 0) >> b & 1] or [None]
+        for b in bits:
+            by_school[SCHOOL_NAMES.get(b, "other")] += (c["dmg"] + c["absorbed"]) / len(bits)
+    out["nonswing_landed_by_school"] = {k: round(v, 1) for k, v in sorted(by_school.items())}
     swing_landed = sum(r[0] + r[3] for p in pulls for r in p["incoming_landed"])
     out["specials_physical_hits"] = phys_hits
     out["specials_physical_partially_blocked"] = phys_pb

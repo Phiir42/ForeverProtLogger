@@ -211,6 +211,11 @@ item_stats:
   ITEM_MOD_BLOCK_RATING_SHORT: {stat: "Block (1%)", rating: CR_BLOCK}
   ITEM_MOD_CRIT_RATING_SHORT: {stat: "Crit (1%)", rating: CR_CRIT_MELEE}
   ITEM_MOD_EXPERTISE_RATING_SHORT: {stat: "Expertise (1%)", rating: CR_EXPERTISE}
+  RESISTANCE2_NAME: Fire resistance       # scored where the encounter's logs show that school (MAG_<school>)
+  RESISTANCE3_NAME: Nature resistance
+  RESISTANCE4_NAME: Frost resistance
+  RESISTANCE5_NAME: Shadow resistance
+  RESISTANCE6_NAME: Arcane resistance
 item_stats_ignored:          # known, not modelled
   - ITEM_MOD_SHADOW_DAMAGE_DONE_SHORT
   - ITEM_MOD_FIRE_DAMAGE_DONE_SHORT
@@ -220,13 +225,8 @@ item_stats_ignored:          # known, not modelled
   - ITEM_MOD_HEALTH_REGEN_SHORT
   - ITEM_MOD_SPELL_HEALING_DONE_SHORT
   - ITEM_MOD_DAMAGE_PER_SECOND_SHORT
-  - RESISTANCE1_NAME
-  - RESISTANCE2_NAME
-  - RESISTANCE3_NAME
-  - RESISTANCE4_NAME
-  - RESISTANCE5_NAME
-  - RESISTANCE6_NAME
-  - ITEM_MOD_FIRE_RESISTANCE_SHORT
+  - RESISTANCE1_NAME             # Holy resistance: nothing in a dungeon deals Holy damage to you
+  - ITEM_MOD_FIRE_RESISTANCE_SHORT      # each resistance comes twice: RESISTANCE<n>_NAME above is the one scored
   - ITEM_MOD_NATURE_RESISTANCE_SHORT
   - ITEM_MOD_FROST_RESISTANCE_SHORT
   - ITEM_MOD_SHADOW_RESISTANCE_SHORT
