@@ -1,13 +1,11 @@
-"""Tests for what 0.2.0 showed on the real client (WoW: Forever, 2026-12-09, Zul'Farrak):
+"""The addon against behavior seen on the Forever client (2026-12-09, Zul'Farrak):
 plural codes in tooltip data, LoggingCombat() answers that can't be used, and the pull
 diagnostics taken 2 s into a pull (aura read, threat, restriction types).
 
 Run from the repository root:
     .venv\\Scripts\\python -m unittest discover -s tests -v
 
-FPL_ADDON_FILE=<path> runs them against another copy of the addon (see tests/README.md);
-against 0.2.0 every test here fails except test_threat_values_are_kept, which checks the
-plain threat values the client returned (0.2.0 already kept those).
+FPL_ADDON_FILE=<path> runs them against another copy of the addon (see tests/README.md).
 """
 
 import os

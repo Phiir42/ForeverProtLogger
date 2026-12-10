@@ -127,6 +127,16 @@ Older ones are slimmed (`slim = true`): `spellbook`, all `tooltip` lists, `bags`
 tooltips), `talents` (ranked nodes, without descriptions) and `equipped` (item strings,
 names, stats) stay, so gear and level history remain.
 
+**Shared sections:** when a snapshot is stored, each of its predecessor's `spellbook`, `talents`, `equipped` and
+`bags` that is exactly equal (compared as JSON text, `v_*` keys included) is replaced in the predecessor by
+`{ same_as = <newer id> }`. The data stays in the newer snapshot; a chain of references ends at the snapshot that
+holds it, and the newest snapshot always holds all four. Only snapshots both whole or both slim share. When a
+whole snapshot is slimmed, its shared `equipped` and `talents` become copies first, and it then shares with a slim
+predecessor. A retry that replaces or removes the newest snapshot gives the predecessor its data back first.
+Files written before this (`shared_sections` unset) are shared once, 2 seconds after the login snapshot.
+`fpl_export.load_sv` resolves the references, so every PC script sees whole snapshots. On Phiir's file of
+2026-12-10 this took it from 4.2 MB to 3.0 MB with no data lost.
+
 **Text archive (`DB.texts`):** after a snapshot is stored (or replaced), every distinct
 text in it is kept once, so slimming loses no text: item tooltips (key `item_string#h`),
 spellbook tooltips (`spell_id#h`), talent descriptions (`entry_id:rank#h`) and aura texts
@@ -347,10 +357,10 @@ On `PLAYER_ENTERING_WORLD` and `ZONE_CHANGED_NEW_AREA` (after 2 s), and on `/fpl
 - `/fpl autolog off` hands logging FPL started over to the user: it stays on, and
   `autolog_owned` is cleared, so FPL won't switch it off on leaving.
 
-## SavedVariables schema 2 (`ForeverProtLoggerDB`)
+## SavedVariables schema 3 (`ForeverProtLoggerDB`)
 
 ```
-schema_version   2
+schema_version   3   (2 until 0.5: sections were never shared; 3 adds `{ same_as = id }`)
 addon_version    "0.2.1"
 migrated_from    schema the file was upgraded from (1), absent if it started at 2
 debug            boolean
@@ -585,7 +595,7 @@ missing one is recorded in the snapshot's `missing` or `api` fields, never an er
 ## Test scenarios (harness in `tests/`)
 
 1. All code loads under Lua 5.1 with no error; `/fpl` exists; login prints nothing outside debug mode.
-2. The real schema-1 file (`tests/fixtures/sv_v1_real.lua`) upgrades to schema 2 and
+2. The real schema-1 file (`tests/fixtures/sv_v1_real.lua`) upgrades to the current schema and
    keeps `debug` and `probe`.
 3. Baseline snapshot after login holds the probe's values (stats, 6 auras with Kings from
    "player", 14 ranked talent nodes and 37 points, Holy Shield at slot 49 with its 4

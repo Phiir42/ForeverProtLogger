@@ -43,7 +43,7 @@
 local ADDON_NAME = ...
 ADDON_NAME = ADDON_NAME or "ForeverProtLogger"
 local VERSION        = "0.5.0"
-local SCHEMA_VERSION = 2
+local SCHEMA_VERSION = 3   -- 3: snapshot sections may be { same_as = id } (Snap.SHARED)
 
 local DB                                  -- = ForeverProtLoggerDB, set at PLAYER_LOGIN
 -- Module tables.  Lua 5.1 allows 200 locals per function and 60 upvalues, so the
@@ -344,6 +344,26 @@ U.CANON = {
 
 -- Two 31-bit polynomial hashes (values stay below 2^31, so %08x is safe on
 -- clients whose string.format("%x") uses a 32-bit long).
+-- A deep copy of plain data (no metatables, no cycles).
+function U.copy(v)
+    if type(v) ~= "table" then return v end
+    local out = {}
+    for k, x in pairs(v) do out[k] = U.copy(x) end
+    return out
+end
+
+-- Deep equality of plain values: the same keys and exactly equal leaves (no rounding, unlike U.json).
+function U.same(a, b)
+    if type(a) ~= "table" or type(b) ~= "table" then return a == b end
+    for k, x in pairs(a) do
+        if not U.same(x, b[k]) then return false end
+    end
+    for k in pairs(b) do
+        if a[k] == nil then return false end
+    end
+    return true
+end
+
 function U.hash(s)
     local h1, h2 = 5381, 52711
     for i = 1, #s do
@@ -1751,6 +1771,11 @@ function Snap.slimOld()
         local s = list[i]
         if type(s) == "table" and not s.slim then
             s.spellbook, s.bags = nil, nil
+            -- Shared with a whole snapshot: a copy of its own, slimmed below (a slim snapshot never points to a
+            -- whole one, so slimming that one later can't change this one).
+            for _, name in ipairs({ "equipped", "talents" }) do
+                if type(s[name]) == "table" and s[name].same_as ~= nil then s[name] = U.copy(Snap.section(s, name)) end
+            end
             for _, it in ipairs(s.equipped or {}) do it.tooltip, it.link = nil, nil end
             for _, a in ipairs(s.auras or {}) do a.tooltip, a.desc = nil, nil end
             if type(s.talents) == "table" then
@@ -1763,10 +1788,66 @@ function Snap.slimOld()
                 s.talents.nodes = ranked
             end
             s.slim = true
+            if i > 1 then Snap.share(list[i - 1], s) end      -- slim neighbours share their slimmed sections
         end
     end
     local cap = math.max(tonumber(DB.settings.keep_snapshots) or 200, keep, 1)
     while #list > cap do table.remove(list, 1) end
+end
+
+-- Shared sections: a large section equal to the next snapshot's is stored once, in the newer snapshot, and the
+-- older one holds { same_as = <newer id> } (chains end at the snapshot holding the data, the newest always does).
+-- Readers resolve it with Snap.section; the PC exporter resolves it when it loads the file. Lossless: the texts
+-- are compared exactly (no canonical form), so a changed durability or tooltip line keeps its own copy.
+Snap.SHARED = { "spellbook", "talents", "equipped", "bags" }
+
+function Snap.section(s, name, list)
+    local v, seen = s and s[name], 0
+    list = list or (DB and DB.snapshots) or {}
+    while type(v) == "table" and v.same_as ~= nil and seen < #list do
+        seen = seen + 1
+        local target
+        for i = #list, 1, -1 do
+            if type(list[i]) == "table" and list[i].id == v.same_as then target = list[i]; break end
+        end
+        v = target and target[name]
+    end
+    if type(v) == "table" and v.same_as ~= nil then return nil end
+    return v
+end
+
+-- older's sections that equal newer's become references to newer.
+function Snap.share(older, newer)
+    if type(older) ~= "table" or type(newer) ~= "table" or newer.id == nil or older.slim ~= newer.slim then return end
+    for _, name in ipairs(Snap.SHARED) do
+        local a, b = older[name], Snap.section(newer, name)
+        if type(a) == "table" and a.same_as == nil and type(b) == "table" and U.same(a, b) then
+            older[name] = { same_as = newer.id }
+        end
+    end
+end
+
+-- older's references to `gone` (about to be replaced or dropped) take gone's own data back.
+function Snap.unshare(older, gone)
+    if type(older) ~= "table" or type(gone) ~= "table" then return end
+    for _, name in ipairs(Snap.SHARED) do
+        local a = older[name]
+        if type(a) == "table" and a.same_as ~= nil and a.same_as == gone.id then
+            older[name] = Snap.section(gone, name)
+        end
+    end
+end
+
+-- Once per file: share the sections of the snapshots stored before this format, newest first.
+function Snap.shareAll()
+    local list = DB.snapshots
+    if DB.shared_sections then return end
+    if Snap.inCombat() then                          -- try again once out of combat
+        U.after(10, Snap.shareAll, "shared sections")
+        return
+    end
+    for i = #list - 1, 1, -1 do Snap.share(list[i], list[i + 1]) end
+    DB.shared_sections = 1
 end
 
 -- Returns "stored" | "replaced" | "removed" | "completed" | "duplicate", and the
@@ -1777,6 +1858,7 @@ function Snap.store(s, opts)
     local last = list[#list]
     if opts.replace and type(last) == "table" and last.complete == false then
         local prev = list[#list - 1]
+        Snap.unshare(prev, last)
         if type(prev) == "table" and prev.hash == s.hash and not opts.force then
             list[#list] = nil                         -- the completed retry matches the one before
             return "removed", prev
@@ -1784,12 +1866,16 @@ function Snap.store(s, opts)
         s.id = last.id
         s.reason = (tostring(last.reason):gsub("%+retry$", "")) .. "+retry"
         list[#list] = s
+        Snap.share(prev, s)
         return "replaced", s
     end
     if type(last) == "table" and last.hash == s.hash and not opts.force then
         if last.complete == false and s.complete then
+            local prev = list[#list - 1]
+            Snap.unshare(prev, last)
             s.id, s.reason = last.id, last.reason
             list[#list] = s
+            Snap.share(prev, s)
             return "completed", s
         end
         return "duplicate", last
@@ -1797,6 +1883,7 @@ function Snap.store(s, opts)
     s.id = DB.next_id.snapshot
     DB.next_id.snapshot = s.id + 1
     list[#list + 1] = s
+    Snap.share(last, s)
     Snap.slimOld()
     return "stored", s
 end
@@ -1883,7 +1970,11 @@ end
 Ev.on("PLAYER_ENTERING_WORLD", function()
     if not Snap.loginScheduled then
         Snap.loginScheduled = true
-        U.after(8, function() Snap.loginDone = true; Snap.take("login") end, "login snapshot")
+        U.after(8, function()
+            Snap.loginDone = true
+            Snap.take("login")
+            U.after(2, Snap.shareAll, "shared sections")     -- once per file: the snapshots stored before
+        end, "login snapshot")
     end
 end)
 Ev.on("PLAYER_LEVEL_UP", function() if Snap.loginDone then Snap.request("level", 3) end end)

@@ -10,7 +10,7 @@ What `ForeverProtLoggerDB` holds, field by field. The [README](../README.md#what
 
 | Field | Unit / type | Meaning |
 |---|---|---|
-| `schema_version` | int | 2 |
+| `schema_version` | int | 3 (snapshot sections may be `{same_as = id}`; schema 2 files are read and upgraded) |
 | `addon_version` | string | Addon version that last loaded this file |
 | `migrated_from` | int | Schema the file was upgraded from, if it was |
 | `debug` | bool | Debug mode |
