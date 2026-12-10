@@ -114,6 +114,9 @@ def character(base, ranks):
 
 
 def run(ch, ranks, shieldsworn, fight, length, start, step, width, shared_cooldown=False):
+    """Best priority for one build in one fight: dict(threat, taken) per second, order and Holy Strike count, or None
+    when the build has no valid rules or no result. Mana costs and the Judgement cooldown follow the build's Benediction
+    and Improved Judgement ranks; damage taken includes Iron Creed's reduction over its uptime."""
     data = ch.formula_data(fight)
     talents = dict(data["TALENTS"])
     talents["HSTRIKE_THREAT"] = dict(value=1 + 0.1 * ranks["IronCreed"], source="respec")
@@ -155,6 +158,8 @@ def iron_creed_uptime(times, length, duration=6.0):
 
 
 def report(base, mobs_list, length, start, step, width, shared_cooldown=False, keep_pursuit=False):
+    """Markdown table of threat and damage taken per second for each build and pull size, against the current
+    talents."""
     fight0 = {k: base.fight[k] for k in rt.FIGHT_KEYS}
     lines = ["# Shieldsworn " + ("by level 52, keeping Pursuit of Justice" if keep_pursuit else "respec"), "",
              *(["Stats, spell ranks and enemies stay level 48's; only the talents change.", ""] if keep_pursuit else []),
