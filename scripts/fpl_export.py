@@ -130,17 +130,99 @@ def snapshots(db):
     return sorted((s for s in as_list(db.get("snapshots")) if isinstance(s, dict)), key=lambda s: s.get("id", 0))
 
 
+def archived_texts(db, kind):
+    """The addon's text archive (DB.texts[kind]) as a list of entries, and whether pruning may have removed texts: the
+    addon drops the texts last seen longest ago once a kind holds settings.keep_texts (3000 by default)."""
+    store = (db.get("texts") or {}).get(kind) if isinstance(db.get("texts"), dict) else None
+    entries = [e for e in (store.values() if isinstance(store, dict) else as_list(store)) if isinstance(e, dict)
+               and num(e.get("first")) is not None and num(e.get("last")) is not None]
+    cap = num((db.get("settings") or {}).get("keep_texts")) or 3000
+    return entries, len(entries) >= cap
+
+
+def _covering(entries, k, pruned):
+    """The archived texts that can be the one a snapshot k held: those first and last seen around k. Each archived
+    text is one tooltip seen from its first to its last snapshot, so exactly one covering text is the one k held,
+    unless pruning removed k's own text; then only a text first or last seen at k itself is certain."""
+    cov = [e for e in entries if e["first"] <= k <= e["last"]]
+    return [e for e in cov if k in (e["first"], e["last"])] if pruned else cov
+
+
+def _lines(entry):
+    return [dict(ln) for ln in as_list(entry.get("lines")) if isinstance(ln, dict)]
+
+
+def restore_slimmed(db, snaps):
+    """Give each slimmed snapshot back the item tooltips and spellbook that the addon's text archive (DB.texts)
+    attributes to it. An equipped item keeps its item string, and its tooltip comes back when exactly one archived
+    text for that string covers the snapshot. The spellbook is inferred: every spell with an archived text covering
+    the snapshot, with that text when exactly one covers it and without a tooltip otherwise. A talent spell is left
+    out unless the snapshot's ranked talents name it, since a respec drops it from the spellbook. Spell costs,
+    cooldowns and aura and talent texts aren't archived and stay gone. The snapshot stays slimmed: pick_snapshot
+    still refuses it. Returns {snapshot id: what was restored}."""
+    items, items_pruned = archived_texts(db, "item")
+    spells, spells_pruned = archived_texts(db, "spell")
+    by_item, by_spell = collections.defaultdict(list), collections.defaultdict(list)
+    for e in items:
+        by_item[e.get("item_string")].append(e)
+    for e in spells:
+        if e.get("spell_id") is not None:
+            by_spell[e["spell_id"]].append(e)
+    talent_names = {n.get("name") for s in snaps if not s.get("slim")
+                    for n in as_list((s.get("talents") or {}).get("nodes")) if isinstance(n, dict) and n.get("name")}
+    out = {}
+    for s in snaps:
+        k = num(s.get("id"))
+        if not s.get("slim") or k is None or s.get("restored"):
+            continue
+        got = dict(items=0, items_of=0, spells=0, spell_tooltips=0)
+        for it in as_list(s.get("equipped")):
+            if not isinstance(it, dict) or it.get("tooltip") or not it.get("item_string"):
+                continue
+            got["items_of"] += 1
+            cov = _covering(by_item.get(it["item_string"], []), k, items_pruned)
+            if len(cov) == 1:
+                it["tooltip"] = _lines(cov[0])
+                got["items"] += 1
+        if not s.get("spellbook") and by_spell:
+            ranked = {n.get("name") for n in as_list((s.get("talents") or {}).get("nodes")) if isinstance(n, dict)}
+            book = []
+            for sid, entries in sorted(by_spell.items(), key=lambda kv: str(kv[0])):
+                cov = _covering(entries, k, spells_pruned)
+                if not cov:
+                    continue
+                name = cov[0].get("name")
+                if name in talent_names and name not in ranked:
+                    continue
+                rec = dict(spell_id=sid, name=name, rank=cov[0].get("rank"))
+                if len(cov) == 1:
+                    rec["tooltip"] = _lines(cov[0])
+                    got["spell_tooltips"] += 1
+                book.append(rec)
+            if book:
+                s["spellbook"] = dict(spells=book, restored=True)
+                got["spells"] = len(book)
+        s["restored"] = got
+        out[s["id"]] = got
+    return out
+
+
 SLIMMED = ("was slimmed by the addon, which keeps whole only the newest settings.keep_full_snapshots (20 by default): "
            "its spellbook, bags, item links and tooltips, aura texts and talent descriptions were removed, so its "
            "talents and weapon can't be read.")
 
 
-def pick_snapshot(snaps, snap_id=None):
+def pick_snapshot(snaps, snap_id=None, restored=False):
+    """restored: accept a slimmed snapshot that restore_slimmed gave back every equipped item tooltip, for callers that
+    check an existing export against its saved gear and talents (build_item_scores.saved_character)."""
     if snap_id is not None:
         for s in snaps:
             if s.get("id") == snap_id:
                 if not s.get("stats"):
                     raise Stop(f"snapshot #{snap_id} has no stats")
+                if restored and s.get("slim") and s.get("restored") and all(
+                        isinstance(i, dict) and i.get("tooltip") for i in as_list(s.get("equipped"))):
+                    return s
                 if s.get("slim"):
                     raise Stop(f"snapshot #{snap_id} {SLIMMED} Export a newer snapshot (see --list-snapshots).")
                 return s
@@ -324,6 +406,7 @@ def select_pulls(db, snaps, snap, args, consts):
 def list_snapshots(db, out):
     """Print the pulls that started while each saved snapshot was in effect."""
     snaps = snapshots(db)
+    restored = restore_slimmed(db, snaps)
     if not snaps:
         print("No snapshots are recorded.", file=out)
         return
@@ -341,6 +424,10 @@ def list_snapshots(db, out):
         status = "incomplete"
         if snap.get("slim"):
             status = "slimmed: tooltips, spellbook, bags and talent texts removed, can't be exported"
+            r = restored.get(sid)
+            if r and (r["items"] or r["spells"]):
+                status += (f"; the text archive gives back {r['items']} of {r['items_of']} item tooltips and "
+                           f"{r['spells']} spells for its pulls")
         elif snap.get("complete"):
             status = "complete" if snap.get("spellbook") else "spellbook unavailable"
             if snap.get("stats") and not helpful_auras(snap):
@@ -365,7 +452,8 @@ def earlier_snapshot_hint(db, snaps, snap, args, consts):
         if pull.get("logging") is not True or not pull_in_instance(pull, instance):
             continue
         earlier = snapshot_at(snaps, pull["start"])
-        if earlier is None or not earlier.get("spellbook") or earlier["time"] >= snap.get("time", 0):
+        if (earlier is None or earlier.get("slim") or not earlier.get("spellbook")
+                or earlier["time"] >= snap.get("time", 0)):
             continue
         sid = earlier["id"]
         if sid not in checked:
@@ -552,6 +640,8 @@ def weapon_enchant_history(snaps, events, consts):
     for snap in snaps:
         if snap.get("complete") and num(snap.get("time")) is not None:
             gear, state, expiry = weapon_snapshot_evidence(snap, slot, known)
+            if snap.get("slim"):              # a restored tooltip lacks the volatile temporary-enchant line
+                state, expiry = None, None
             by_time[snap["time"]].append(("snapshot tooltip", gear, state, snap.get("id"), expiry))
             if expiry is not None:
                 by_time.setdefault(expiry, [])
@@ -1137,7 +1227,9 @@ def item_record(item, consts, rp, level):
         why = "; ".join(red[:2])
     elif level and req > level:
         why = f"requires level {req}"
-    record = dict(name=item.get("name"), item_id=item.get("item_id"), link=item.get("link"), slot=item.get("slot"),
+    # A slimmed snapshot keeps the item string but not the link; the item string identifies the same variant.
+    record = dict(name=item.get("name"), item_id=item.get("item_id"), link=item.get("link") or item.get("item_string"),
+                  slot=item.get("slot"),
                   bag=item.get("bag"), bag_slot=item.get("bag_slot"), equip_loc=item.get("equip_loc"),
                   cls=item.get("class"), subclass=sub, req_level=req, item_level=item.get("item_level"),
                   usable=why is None, why_not=why, stats={k: rnd(float(v), 3) for k, v in stats.items() if v},
@@ -1199,6 +1291,14 @@ def main_hand(snap, consts, rp):
         if isinstance(i, dict) and i.get("slot") == consts["inventory_slots"]["main_hand"]:
             return item_record(i, consts, rp, level_of(snap)).get("weapon")
     return None
+
+
+def weapon_lost(snap, consts):
+    """A slimmed snapshot whose main-hand tooltip the text archive didn't give back (restore_slimmed)."""
+    if not snap.get("slim"):
+        return False
+    return not any(isinstance(i, dict) and i.get("slot") == consts["inventory_slots"]["main_hand"] and i.get("tooltip")
+                   for i in as_list(snap.get("equipped")))
 
 
 # ---------------------------------------------------------------------------
@@ -1556,7 +1656,7 @@ def measure_conversions(snaps, snap, consts, buff_info):
             continue
         sink = pts                    # nor can one whose buffs weren't read: its points only go into the notes
         if not helpful_auras(s):
-            weapon = None if s.get("slim") else main_hand(s, consts, ratings_table(s, consts)[0])
+            weapon = None if weapon_lost(s, consts) else main_hand(s, consts, ratings_table(s, consts)[0])
             if unread_aura_evidence(s, snaps, consts, buff_info, weapon):
                 sink = unread
         stat = {n: unit_stat(st, i) for i, n in enumerate(STAT_NAMES)}
@@ -2025,7 +2125,8 @@ def pull_ranks(lp, snap, consts, rank_of):
         elif spell in book and book[spell].get("rank"):
             out[spell] = (book[spell].get("rank"), f"snapshot #{snap['id']}")
         elif snap and snap.get("slim"):                 # its spellbook is gone
-            out[spell] = ("unverified", f"snapshot #{snap['id']}, in effect for the pull, was slimmed by the addon")
+            out[spell] = ("unverified", f"snapshot #{snap['id']}, in effect for the pull, was slimmed by the addon, "
+                                        "and the text archive doesn't give back this spell")
         else:
             out[spell] = ("unverified", "no recorded rank at the start of the pull")
     return out
@@ -2050,8 +2151,9 @@ def prepare_pulls(pairs, snaps, consts, rp):
                                     "different snapshots in effect for the addon pulls matched to their log pull")
             continue
         lp["_snapshot"] = s["id"]
-        if s.get("slim"):                     # its tooltips are gone, so its weapon can't be read
-            lp["_no_weapon_why"] = f"snapshot #{s['id']}, in effect for the pull, was slimmed by the addon"
+        if weapon_lost(s, consts):            # its tooltips are gone, so its weapon can't be read
+            lp["_no_weapon_why"] = (f"snapshot #{s['id']}, in effect for the pull, was slimmed by the addon, and its "
+                                    "weapon's tooltip isn't in the text archive")
             w = None
         else:
             if s["id"] not in weapons:
@@ -2540,7 +2642,17 @@ def char_vs_pulls(snap, auras, pairs, consts, buff_info, snaps):
         most, count = in_effect.most_common(1)[0]
         if most != snap.get("id") and count > len(used) / 2 and not by_id.get(most, {}).get("slim"):
             parts.append(f"--snapshot {most} exports the sheet used in most pulls")
-    slimmed = [(sid, k) for sid, k in sorted(in_effect.items()) if by_id.get(sid, {}).get("slim")]
+    def lost(sid):
+        x = by_id.get(sid, {})
+        return x.get("slim") and (weapon_lost(x, consts) or not x.get("spellbook"))
+    restored = [(sid, k) for sid, k in sorted(in_effect.items()) if by_id.get(sid, {}).get("slim") and not lost(sid)]
+    if restored:
+        one = len(restored) == 1
+        parts.append(("snapshot " if one else "snapshots ") + ", ".join(f"#{sid}" for sid, _ in restored)
+                     + f", in effect for {sum(k for _, k in restored)} pulls, "
+                     + ("was" if one else "were") + " slimmed by the addon: the weapon and spell ranks come from the "
+                     "addon's text archive")
+    slimmed = [(sid, k) for sid, k in sorted(in_effect.items()) if lost(sid)]
     if slimmed:
         one = len(slimmed) == 1
         parts.append(("snapshot " if one else "snapshots ") + ", ".join(f"#{sid}" for sid, _ in slimmed)
@@ -2564,6 +2676,14 @@ def slimmed_snapshots(snaps):
     if not ids:
         return None
     one = len(ids) == 1
+    restored = {s["id"]: s["restored"] for s in snaps if s.get("id") in ids and s.get("restored")}
+    if restored:
+        back = [f"#{sid}: {r['items']} of {r['items_of']} item tooltips, {r['spells']} spells, "
+                f"{r['spell_tooltips']} with their tooltip" for sid, r in sorted(restored.items())]
+        return dict(ids=ids, restored=restored, note=f"the addon has slimmed snapshot{'' if one else 's'} "
+                    + ", ".join(f"#{i}" for i in ids) + "; the export restored from the addon's text archive "
+                    + "; ".join(back) + ". Spell costs, cooldowns and aura and talent texts stay gone, and a spell "
+                    "tooltip that isn't restored leaves that snapshot out of the tooltip coefficients")
     return dict(ids=ids, note=f"the addon has slimmed snapshot{'' if one else 's'} " + ", ".join(f"#{i}" for i in ids)
                 + f": {'its' if one else 'their'} spell tooltips are gone, so the tooltip coefficients, the damage "
                   "bases and their level shifts use only the other snapshots")
@@ -2855,7 +2975,8 @@ def not_filled(asm):
         "RF": "Whether Righteous Fury's extra Holy threat (RF_HOLY) adds to its bonus to all threat (RF_ALL: x2.7 with "
               "the tooltip's 80% and 90%) or multiplies it (x3.42). The first threat samples beside a log (9 Dec, 13 "
               "solo pulls in Durotar, threat_join.py) read white swings x1.80 and Holy damage x3.42, the multiplying "
-              "reading; the model keeps its own choice until a dungeon recording confirms it.",
+              "reading, and the 31 Wailing Caverns pulls of 9 Dec confirm it (Holy 1.92 x physical, 'mult' predicts 1.90 and "
+              "'add' 1.50), so the model multiplies.",
         "LAM": "How much threat counts against survival: a choice, not a measurement.",
         "MANA_LIMITED": "Casts limited by mana (v3) or fixed rates (v2): a modelling choice.",
     }
@@ -2936,6 +3057,7 @@ def build(args, consts, out=None):
     buff_info = db.get("buff_info") or {}
     snaps = snapshots(db)
     snap = pick_snapshot(snaps, args.snapshot)
+    restore_slimmed(db, snaps)
     try:
         sel, rule = select_pulls(db, snaps, snap, args, consts)
     except NoPulls as e:
