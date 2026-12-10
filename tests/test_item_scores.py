@@ -202,8 +202,8 @@ class ItemScoresTest(unittest.TestCase):
             self.cache["profiles"][i]["weights"]["Fire resistance"] = 0      # as build_item_scores writes it
         belt = "|Hitem:20111|h[Uncached belt]|h"
         lines = self.render(belt)
-        self.assertIn(("Approximate stat comparison", None), lines)
-        self.assertIn(("Boss", "+9.00"), lines)            # Fire resistance weighs 0 in this table
+        self.assertIn(("Estimate from stats only", None), lines)
+        self.assertIn(("  Boss", "+9.0"), lines)           # Fire resistance weighs 0 in this table
 
     def saved(self, snapshot_id, link, bank_time=None):
         gear = [dict(item_string=link.split("|Hitem:", 1)[-1].split("|h", 1)[0].join(["item:", ""]))]
