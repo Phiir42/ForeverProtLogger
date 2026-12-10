@@ -467,6 +467,15 @@ class RotationDisplay(Base):
         self.assertEqual(kit_slots, {5, 7, 8, 10})
         chest = next(r for r in rows if r[3] == 5)
         self.assertIsNone(chest[4])                      # the PC saw another enchant on the chest: no value
+        # the chest has an enchant the PC valued under another ID: listed, to be checked
+        self.assertEqual([prep[i].known for i in range(1, len(prep) + 1) if prep[i].slot == 5], [False])
+        g.equip(5, 276715, 1843)                          # an enchant the PC hasn't valued
+        g.lua.execute("for _, p in ipairs(FPLGearScores.profiles) do p.kits[7].value = -1 end")
+        prep = self.prep()
+        slots = {prep[i].slot: prep[i].known for i in range(1, len(prep) + 1) if prep[i].kind == "kit"}
+        self.assertEqual(slots[5], False)
+        self.assertNotIn(7, slots)                        # a kit worth less than the enchant there isn't listed
+        g.lua.execute("for _, p in ipairs(FPLGearScores.profiles) do p.kits[7].value = 3.5 end")
         g.addAura({"spellId": 1249520, "name": "Well Fed", "duration": 900})
         g.equip(7, 276715, 8489)
         prep = self.prep()
@@ -476,6 +485,9 @@ class RotationDisplay(Base):
         g.enter_combat()
         g.lua.execute("FPLRotation.refresh()")
         self.assertIsNone(g.lua.eval("FPLRotation.prep"))
+        g.leave_combat()                                  # a short fight: the list comes back at once
+        g.lua.execute("FPLRotation.refresh()")
+        self.assertIsNotNone(g.lua.eval("FPLRotation.prep"))
 
     def test_devotions_whole_value_for_its_rank_wins_over_per_point(self):
         g = self.start(HIDDEN_COOLDOWNS + self.BUFF_BAR + "TestSlots[2] = 1032")

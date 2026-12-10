@@ -175,6 +175,8 @@ def kit_values(equipped, weights):
             continue
         if any(t.startswith("Enchanted:") for t in r.get("unscored") or []):
             continue
+        if enchant_id(r.get("link")) and not r.get("enchant"):     # an enchant whose stats the export didn't read
+            continue
         net = dict(KIT["stats"])
         for k, v in (r.get("enchant") or {}).items():
             net[k] = net.get(k, 0) - v

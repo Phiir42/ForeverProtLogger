@@ -66,3 +66,5 @@ class KitValues(unittest.TestCase):
         self.assertEqual(kits[5]["enchant"], 866)
         unread = [dict(slot=5, item_level=46, link=link.format(1, 9), enchant={}, unscored=["Enchanted: +100 Health"])]
         self.assertEqual(scores.kit_values(unread, weights), {})
+        unread = [dict(slot=5, item_level=46, link=link.format(1, 1843), enchant={})]
+        self.assertEqual(scores.kit_values(unread, weights), {})

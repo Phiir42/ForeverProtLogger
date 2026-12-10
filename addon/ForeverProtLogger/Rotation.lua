@@ -1004,11 +1004,15 @@ function R.prepList(profile, auras)
         for _, slot in ipairs(KIT.slots) do
             local enchant, link = slotEnchant(slot)
             local ilvl = link and C_Item and C_Item.GetDetailedItemLevelInfo and select(2, pcall(C_Item.GetDetailedItemLevelInfo, link))
-            if link and enchant ~= KIT.enchant and (not plainNumber(ilvl) or ilvl >= KIT.item_level) then
-                local pc = kits[slot]
-                local value = type(pc) == "table" and pc.enchant == enchant and plainNumber(pc.value) and pc.value or nil
+            local pc = kits[slot]
+            local value = type(pc) == "table" and pc.enchant == enchant and plainNumber(pc.value) and pc.value or nil
+            -- a kit worth no more than the enchant it would replace isn't listed; another enchant the PC hasn't
+            -- valued is listed as unknown, so the panel says to check it rather than to replace it
+            if link and enchant ~= KIT.enchant and (not plainNumber(ilvl) or ilvl >= KIT.item_level)
+                and not (value and value <= 0) then
+                local known = plainNumber(ilvl) and (enchant == 0 or value ~= nil) or false
                 table.insert(out, { kind = "kit", name = KIT.name, icon = icon, count = count or 0, slot = slot,
-                    slot_name = slotName(slot), value = value, known = enchant ~= nil and plainNumber(ilvl) or false })
+                    slot_name = slotName(slot), value = value, known = known })
             end
         end
     end
@@ -1367,6 +1371,7 @@ function R.endPull()
     local p = R.pull
     if not p then return end
     R.pull, R.last = nil, p
+    R.auras_changed = true          -- the buff check and prep list, cleared in the pull, are read again at once
     local d = data()
     if not d then return end
     local _, db = settings()
