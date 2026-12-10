@@ -63,6 +63,9 @@ diagnostics about what can be read in combat.
 Export text is valid JSON. It contains no `|` character at all: links are omitted, display
 strings are stripped of markup, and any remaining `|` is written as the JSON escape `\u007c`.
 
+Events used only by the probe (the counted `PROBE_EVENTS`, and the power, nameplate and cast samples) are
+registered only in debug mode, from `/fpl debug on` until the next `/reload`.
+
 Chat: the addon is quiet outside debug mode (`/fpl debug on`). Automatic messages print only there: the
 version line at login, "snapshot #N saved ... /reload or log out to write it to disk", the reminder when
 leaving an instance after recording pulls there, and combat logging turning on or off. A snapshot you ask
@@ -294,6 +297,15 @@ when it is this character's, else the built-in table in `Rotation.lua` (Zul'Farr
   as a reset) and saves each result's type, or "secret", "nil", "missing" or the error, in
   `FPLRotationDB.api_tests` under `idle_world`, `idle_instance`, `combat_world` or `combat_instance`. Each saved pull
   also records `instance` (the `IsInInstance` type), so its `reads` show what dungeons hide.
+- **Cost.** The list refreshes 10 times a second in a pull and once a second outside one, and a line is written
+  only when its text changes. The action bars are read again after `ACTIONBAR_SLOT_CHANGED`,
+  `ACTIONBAR_PAGE_CHANGED`, `UPDATE_BONUS_ACTIONBAR`, `UPDATE_MACROS` or `PLAYER_ENTERING_WORLD` (the first is
+  assumed on Forever, not probed), and otherwise every 5 seconds; the whole-UI frame scan runs only when no button
+  was found (at most once a minute) or after `PLAYER_ENTERING_WORLD`. The self-buff check reads the auras when
+  `UNIT_AURA` fires for the player (registered with `RegisterUnitEvent`), otherwise every 5 seconds. Attackers are
+  counted twice a second over the nameplates that `NAME_PLATE_UNIT_ADDED`/`_REMOVED` report, with one look at all
+  40 when a pull starts. `tests/measure_cost.py` counts the client calls and the module's Lua work per minute in
+  the mock.
 - **What a pull could read.** Each combat window from `PLAYER_REGEN_DISABLED` to `PLAYER_REGEN_ENABLED` stores a
   record. `/fpl rotation reads` prints the last one.
 

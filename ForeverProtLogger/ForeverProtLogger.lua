@@ -915,6 +915,17 @@ Ev.PROBE_EVENTS = {
 
 -- Events with a handler that are registered only on request, never at login.
 Ev.ON_DEMAND = { COMBAT_LOG_EVENT_UNFILTERED = true }
+-- Events whose only use is the probe's samples and counts: registered in debug mode only, since some fire many
+-- times a second (every unit's power, every nameplate). The probe's event table lists them after /fpl debug on.
+Ev.DEBUG_ONLY = { UNIT_POWER_UPDATE = true, UNIT_POWER_FREQUENT = true, NAME_PLATE_UNIT_ADDED = true,
+                  UNIT_SPELLCAST_SUCCEEDED = true }
+
+-- The probe's events: in debug mode the counted ones and the sample handlers; out of it, none of them.
+function Ev.registerDebug()
+    if not DB or not DB.debug then return end
+    for event in pairs(Ev.DEBUG_ONLY) do Ev.register(event) end
+    for _, event in ipairs(Ev.PROBE_EVENTS) do Ev.register(event) end
+end
 
 function Ev.on(event, fn)
     local list = Ev.handlers[event]
@@ -989,11 +1000,11 @@ function Ev.login()
     Ev.register("ADDON_ACTION_BLOCKED")
     local names = {}
     for event in pairs(Ev.handlers) do
-        if not Ev.ON_DEMAND[event] then names[#names + 1] = event end
+        if not Ev.ON_DEMAND[event] and not Ev.DEBUG_ONLY[event] then names[#names + 1] = event end
     end
     table.sort(names)
     for _, event in ipairs(names) do Ev.register(event) end
-    for _, event in ipairs(Ev.PROBE_EVENTS) do Ev.register(event) end
+    Ev.registerDebug()
     Clock.start()
     U.dbg(string.format("v%s loaded. /fpl for status, /fpl help for commands.", VERSION))
 end
@@ -3348,6 +3359,7 @@ function Cmd.run(msg)
     elseif cmd == "debug" then
         if args[2] == "on" then DB.debug = true elseif args[2] == "off" then DB.debug = false
         else DB.debug = not DB.debug end
+        Ev.registerDebug()                        -- the probe's events, from now until the next /reload
         U.say("debug " .. (DB.debug and "on" or "off"))
     elseif cmd == "probe" or cmd == "errors" then
         if not DB.debug then
