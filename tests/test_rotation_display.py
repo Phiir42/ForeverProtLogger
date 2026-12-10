@@ -439,6 +439,57 @@ class RotationDisplay(Base):
         self.assertEqual(self.buff_glow(), [])
         self.assertIsNone(g.G.FPLRotation.aura)
 
+    def prep(self):
+        self.g.lua.execute("FPLRotation.need = nil")
+        self.buff_glow()
+        return self.g.lua.eval("FPLRotation.prep")
+
+    def test_prep_lists_missing_elixirs_food_and_kits_best_first(self):
+        g = self.start(HIDDEN_COOLDOWNS + self.BUFF_BAR)
+        g.addAura({"spellId": 25780, "name": "Righteous Fury", "duration": 1800})
+        self.aura_weights(ret=20, armor=0.05)
+        g.lua.execute("""for _, p in ipairs(FPLGearScores.profiles) do
+            p.weights["Spell power"] = 0.5
+            p.kits = { [7] = { value = 3.5, enchant = 0 }, [5] = { value = 1, enchant = 999 } }
+        end""")
+        g.setBagItem(0, 11, g.to_lua({"id": 13933, "name": "Lobster Stew", "q": 1, "ilvl": 55, "icon": 133899,
+                                       "classID": 0, "subID": 5, "stack": 20}), 3)
+        prep = self.prep()
+        rows = [(prep[i].kind, prep[i].name, prep[i].count, prep[i].slot, prep[i].value) for i in range(1, len(prep) + 1)]
+        # level 46: Greater Arcane Elixir (47) is out; food at 28 x 0.5 = 14, the elixir at 40 x 0.5 = 20
+        self.assertEqual(rows[0], ("elixir", "Elixir of Holy Power", 0, None, 20.0))
+        self.assertEqual(rows[1], ("food", "Lobster Stew", 3, None, 14.0))
+        self.assertEqual(rows[2][:4], ("kit", "Mystic Thick Armor Kit", 0, 7))
+        self.assertEqual(rows[2][4], 3.5)
+        kit_slots = {r[3] for r in rows if r[0] == "kit"}
+        self.assertEqual(kit_slots, {5, 7, 8, 10})
+        chest = next(r for r in rows if r[3] == 5)
+        self.assertIsNone(chest[4])                      # the PC saw another enchant on the chest: no value
+        # the chest has an enchant the PC valued under another ID: listed, to be checked
+        self.assertEqual([prep[i].known for i in range(1, len(prep) + 1) if prep[i].slot == 5], [False])
+        g.equip(5, 276715, 1843)                          # an enchant the PC hasn't valued
+        g.lua.execute("for _, p in ipairs(FPLGearScores.profiles) do p.kits[7].value = -1 end")
+        prep = self.prep()
+        slots = {prep[i].slot: prep[i].known for i in range(1, len(prep) + 1) if prep[i].kind == "kit"}
+        self.assertEqual(slots[5], False)
+        self.assertNotIn(7, slots)                        # a kit worth less than the enchant there isn't listed
+        g.lua.execute("for _, p in ipairs(FPLGearScores.profiles) do p.kits[7].value = 3.5 end")
+        g.addAura({"spellId": 1249520, "name": "Well Fed", "duration": 900})
+        g.equip(7, 276715, 8489)
+        prep = self.prep()
+        kinds = [(prep[i].kind, prep[i].slot) for i in range(1, len(prep) + 1)]
+        self.assertNotIn(("food", None), kinds)
+        self.assertNotIn(("kit", 7), kinds)
+        g.enter_combat()
+        g.lua.execute("FPLRotation.refresh()")
+        self.assertIsNone(g.lua.eval("FPLRotation.prep"))
+        g.leave_combat()                                  # a short fight: the list comes back at once
+        g.lua.execute("FPLRotation.refresh()")
+        self.assertIsNotNone(g.lua.eval("FPLRotation.prep"))
+        g.lua.execute("FPLRotation.show(false)")            # with the panel hidden, a pull still clears it
+        g.enter_combat()
+        self.assertIsNone(g.lua.eval("FPLRotation.prep"))
+
     def test_devotions_whole_value_for_its_rank_wins_over_per_point(self):
         g = self.start(HIDDEN_COOLDOWNS + self.BUFF_BAR + "TestSlots[2] = 1032")
         g.addAura({"spellId": 25780, "name": "Righteous Fury", "duration": 1800})

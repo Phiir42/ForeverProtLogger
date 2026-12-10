@@ -88,7 +88,23 @@ class CampParts(unittest.TestCase):
         self.assertIn("Rubber Duck", str(cm.exception))
 
 
+class EnchantRead(unittest.TestCase):
+    def test_a_part_the_export_cant_value_is_not_fully_read(self):
+        self.assertTrue(fe.enchant_fully_read("Enchanted: +7 Stamina"))
+        self.assertTrue(fe.enchant_fully_read("Enchanted: +5 Spell Power and +32 Armor"))
+        self.assertFalse(fe.enchant_fully_read("Enchanted: +5 Stamina and Minor Speed Increase"))
+        self.assertFalse(fe.enchant_fully_read("Enchanted: Minor Speed Increase"))
+
+
 class ClassifyAuras(unittest.TestCase):
+    def test_the_prep_lists_consumables_export_as_consumables(self):
+        snap = dict(auras=[aura(1310077, "Holy Power", "Increases Holy spell damage by up to 40."),
+                           aura(17539, "Greater Arcane Elixir", "Increases spell damage by up to 35."),
+                           aura(1249520, "Well Fed", "Spell damage increased by up to 28.")])
+        recs = fe.classify_auras(snap, CONSTS, {})
+        self.assertEqual([(r["kind"], r["effects"]) for r in recs],
+                         [("consumable", {"sp": 40}), ("consumable", {"sp": 35}), ("consumable", {"sp": 28})])
+
     def test_unknown_buff_stops_and_lists_it(self):
         snap = dict(auras=[aura(999999, "Mystery Buff", "Increases Strength by 12.")])
         with self.assertRaises(fe.UnknownBuffs) as cm:
@@ -211,6 +227,12 @@ class BuffIndependent(unittest.TestCase):
         c, removed, kept, sp, info = self.run_bi([], SP=67)
         self.assertEqual(sp["unexplained"], 17.0)
         self.assertEqual(c["SP"]["value"], 50)
+
+    def test_an_enchants_spell_power_counts_with_the_item(self):
+        self.items["equipped"] = [dict(stats={"Spell power": 50}, enchant={"Spell power": 5, "Armor": 32})]
+        c, removed, kept, sp, info = self.run_bi([], SP=55)
+        self.assertEqual(sp["unexplained"], 0.0)
+        self.assertEqual(c["SP"]["value"], 55)
 
 
 # ---------------------------------------------------------------------------

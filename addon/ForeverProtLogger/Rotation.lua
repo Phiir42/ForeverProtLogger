@@ -874,7 +874,7 @@ function R.buffs(profile)
         and now - R.need_time < 5 then return R.need end
     local ok, need = pcall(R.checkBuffs, profile)
     if not ok then      -- a failed read: suggest nothing rather than keep the last suggestion
-        R.need, R.aura = nil, nil
+        R.need, R.aura, R.prep = nil, nil, nil
         return {}
     end
     R.auras_changed, R.need_profile, R.need_scores, R.need_time = nil, profile, FPLGearScores, now
@@ -884,7 +884,9 @@ end
 
 function R.checkBuffs(profile)
     local auras = myAuras()
-    if not auras or not R.book then R.aura = nil; return {} end
+    if not auras or not R.book then R.aura, R.prep = nil, nil; return {} end
+    local okP, prep = pcall(R.prepList, profile, auras)
+    R.prep = okP and prep or nil
     local need = {}
     local function have(name, mineOnly)
         for _, a in ipairs(auras) do
@@ -918,6 +920,113 @@ function R.checkBuffs(profile)
     R.blessing = best and { name = best, value = bestValue, source = source } or nil
     if best then table.insert(need, best) end
     return need
+end
+
+-- Consumables and armor kits worth having before a pull, from Wowhead's Forever tooltips (item and buff spell IDs).
+-- Spell power on each: all your threat is Holy, so Holy-only spell damage counts the same.
+local ELIXIRS = {
+    { name = "Elixir of Holy Power", item = 21546, buff = 1310077, level = 40, sp = 40 },
+    { name = "Greater Arcane Elixir", item = 13454, buff = 17539, level = 47, sp = 35 },
+}
+local FOODS = { { name = "Baked Salmon", item = 13935 }, { name = "Lobster Stew", item = 13933 } }
+-- Well Fed, the buff both foods give. Any Well Fed counts (1249519 is another food's): a second food replaces it.
+local FOOD = { buff = 1249520, name = "Well Fed", level = 45, sp = 28 }
+local KIT = { name = "Mystic Thick Armor Kit", item = 252462, enchant = 8489, level = 40, item_level = 25,
+    slots = { 5, 7, 10, 8 }, sp = 5, armor = 32 }
+-- the client's own slot names (INVTYPE_CHEST and so on), English when a global is missing
+local SLOT_GLOBALS = { [5] = { "INVTYPE_CHEST", "Chest" }, [7] = { "INVTYPE_LEGS", "Legs" },
+    [8] = { "INVTYPE_FEET", "Feet" }, [10] = { "INVTYPE_HAND", "Hands" } }
+local function slotName(slot)
+    local g = SLOT_GLOBALS[slot]
+    local text = g and _G[g[1]]
+    return plainString(text) and text or (g and g[2])
+end
+
+-- How many of an item are in the bags, and its icon.
+local function bagCount(itemID)
+    local count, icon = 0, nil
+    if not (C_Container and C_Container.GetContainerNumSlots and C_Container.GetContainerItemInfo) then return nil end
+    for bag = 0, NUM_BAG_SLOTS or 4 do
+        local okN, n = pcall(C_Container.GetContainerNumSlots, bag)
+        if okN and plainNumber(n) then
+            for slot = 1, n do
+                local ok, info = pcall(C_Container.GetContainerItemInfo, bag, slot)
+                if ok and type(info) == "table" and info.itemID == itemID and plainNumber(info.stackCount) then
+                    count, icon = count + info.stackCount, plainNumber(info.iconFileID) and info.iconFileID or icon
+                end
+            end
+        end
+    end
+    if not icon and C_Item and C_Item.GetItemInfo then
+        local ok, _, _, _, _, _, _, _, _, _, tex = pcall(C_Item.GetItemInfo, itemID)
+        if ok and plainNumber(tex) then icon = tex end
+    end
+    return count, icon
+end
+
+-- The enchant field of an equipped item's link: a number, 0 for none, nil when the link can't be read.
+local function slotEnchant(slot)
+    local ok, link = pcall(GetInventoryItemLink, "player", slot)
+    if not ok or not plainString(link) then return nil, nil end
+    return tonumber(link:match("item:%d+:(%d*)")) or 0, link
+end
+
+-- What is missing for the next pull, best value first: { kind, name, icon, count, slot, slot_name, value, known }.
+-- value is in Stamina equivalents with the pull size's weights (nil without them). A kit's value is net of the
+-- enchant it replaces, from the PC's table when the enchant is still the one it saw (nil otherwise).
+function R.prepList(profile, auras)
+    local level = UnitLevel("player")
+    if not plainNumber(level) then return nil end
+    local p = scoreProfile(profile)
+    local w = p and type(p.weights) == "table" and p.weights or nil
+    local sp = w and plainNumber(w["Spell power"]) and w["Spell power"] or nil
+    local has = {}
+    local fed = false
+    for _, a in ipairs(auras) do
+        if a.spell_id then has[a.spell_id] = true end
+        if a.name == FOOD.name or a.spell_id == 1249519 then fed = true end
+    end
+    local out = {}
+    for _, e in ipairs(ELIXIRS) do
+        if level >= e.level and not has[e.buff] then
+            local count, icon = bagCount(e.item)
+            table.insert(out, { kind = "elixir", name = e.name, icon = icon, count = count or 0, value = sp and e.sp * sp })
+        end
+    end
+    if level >= FOOD.level and not has[FOOD.buff] and not fed then
+        local best
+        for _, f in ipairs(FOODS) do
+            local count, icon = bagCount(f.item)
+            if not best or (count or 0) > best.count then
+                best = { kind = "food", name = f.name, icon = icon, count = count or 0, value = sp and FOOD.sp * sp }
+            end
+        end
+        table.insert(out, best)
+    end
+    if level >= KIT.level then
+        local count, icon = bagCount(KIT.item)
+        local kits = p and type(p.kits) == "table" and p.kits or {}
+        for _, slot in ipairs(KIT.slots) do
+            local enchant, link = slotEnchant(slot)
+            local ilvl = link and C_Item and C_Item.GetDetailedItemLevelInfo and select(2, pcall(C_Item.GetDetailedItemLevelInfo, link))
+            local pc = kits[slot]
+            local value = type(pc) == "table" and pc.enchant == enchant and plainNumber(pc.value) and pc.value or nil
+            -- a kit worth no more than the enchant it would replace isn't listed; another enchant the PC hasn't
+            -- valued is listed as unknown, so the panel says to check it rather than to replace it
+            if link and enchant ~= KIT.enchant and (not plainNumber(ilvl) or ilvl >= KIT.item_level)
+                and not (value and value <= 0) then
+                local known = plainNumber(ilvl) and (enchant == 0 or value ~= nil) or false
+                table.insert(out, { kind = "kit", name = KIT.name, icon = icon, count = count or 0, slot = slot,
+                    slot_name = slotName(slot), value = value, known = known })
+            end
+        end
+    end
+    table.sort(out, function(a, b)
+        if (a.value ~= nil) ~= (b.value ~= nil) then return a.value ~= nil end
+        if a.value and b.value and a.value ~= b.value then return a.value > b.value end
+        return (a.slot or 0) < (b.slot or 0)
+    end)
+    return #out > 0 and out or nil
 end
 
 -- Display ------------------------------------------------------------------------------------------------
@@ -1103,6 +1212,7 @@ function R.refresh()
     end
     -- In a pull the glow follows the rotation; out of combat it marks the self-buffs to cast before the next one.
     local glowing = { pick }
+    if R.pull then R.prep = nil end     -- consumables and kits are for before the pull
     if not R.pull then
         local okB, need = pcall(R.buffs, profile)
         glowing = okB and need or {}
@@ -1132,9 +1242,10 @@ function R.refresh()
     -- Consumables and kits that are missing (R.prep, filled out of combat by the data side), shown out of combat
     -- and in an instance, unless the setting is off.
     local prep = not R.pull and s.prep ~= false and type(R.prep) == "table" and #R.prep > 0 and R.prep or nil
-    if prep then
-        local inside = IsInInstance and IsInInstance()
-        if secret(inside) or not inside then prep = nil end
+    if prep then                    -- a dungeon or raid; not a battleground or arena
+        local inside, kind
+        if IsInInstance then inside, kind = IsInInstance() end
+        if secret(inside) or secret(kind) or not inside or (kind ~= "party" and kind ~= "raid") then prep = nil end
     end
     st.prep = prep
     draw(st)
@@ -1249,6 +1360,7 @@ end
 function R.startPull()
     R.lost = false
     local kind = instanceKind()
+    R.prep = nil                    -- consumables and kits are for before the pull, panel shown or not
     R.pull = { start = time(), began = GetTime(), reads = {}, casts = 0, picks = 0, boss = R.encounter or nil,
         instance = kind ~= "none" and kind or nil }
     if C_Timer and C_Timer.After then C_Timer.After(3, function() if R.pull then R.saveProbe() end end) end
@@ -1266,6 +1378,7 @@ function R.endPull()
     local p = R.pull
     if not p then return end
     R.pull, R.last = nil, p
+    R.auras_changed = true          -- the buff check and prep list, cleared in the pull, are read again at once
     local d = data()
     if not d then return end
     local _, db = settings()

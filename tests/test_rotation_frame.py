@@ -202,6 +202,12 @@ class StyledDisplay(StyledBase):
                                               "Armor kit: feet (check)"])
         # An unknown kit with none in bags is grey like the other lines with none.
         self.assertLess(g.lua.eval("(FPLRotationView.ui.notes[%d].text:GetTextColor())" % (i + 4)), 0.5)
+        # A battleground is an instance but not a dungeon: no block.
+        g.setInstance(g.to_lua({"name": "Warsong Gulch", "type": "pvp", "maxPlayers": 10}))
+        g.lua.execute("FPLRotation.prep[1].count = 3")
+        g.advance(1.5)
+        self.assertNotIn("Prep", self.notes())
+        g.setInstance()
         # A secret instance flag hides the block instead of raising.
         g.lua.execute('IsInInstance = function() return Mock.secret("boolean", "IsInInstance") end')
         g.lua.execute("FPLRotation.prep[1].count = 2")
