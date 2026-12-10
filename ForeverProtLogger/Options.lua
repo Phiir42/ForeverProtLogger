@@ -55,7 +55,14 @@ O.CONTROLS = {
     { "slider", "rows", "Abilities shown", "How many abilities the list shows, from the top.", 8,
         function() return tonumber(rotationSettings().rows) or 8 end,
         function(v) rotation("rows", math.floor(v + 0.5)) end, min = 3, max = 8, step = 1, format = "%d" },
-    { "button", "reset", "Reset position", "Moves the panel back to where it started.", "Reset",
+    -- 200 stands for Auto: the slider has no room for a word.
+    { "slider", "width", "Width", "The panel's least width. Auto fits the text; longer text still widens it.", 200,
+        function() return tonumber(rotationSettings().width) or 200 end,
+        function(v)
+            v = math.floor(v / 10 + 0.5) * 10
+            rotation("width", v < 220 and "auto" or v)
+        end, min = 200, max = 420, step = 10, format = function(v) return v < 220 and "Auto" or tostring(v) end },
+    { "button", "reset", "Reset position", "Moves the panel back to where it started and sets the width to Auto.", "Reset",
         run = function() rotation("reset") end },
     { "dropdown", "profile", "Pull size", "Which priority list to follow. Auto counts the mobs attacking you.",
         "auto", function() return rotationSettings().profile or "auto" end,
@@ -134,7 +141,9 @@ local function buildSettings()
                 local labels = type(MinimalSliderWithSteppersMixin) == "table" and MinimalSliderWithSteppersMixin.Label
                 if labels and labels.Right and options.SetLabelFormatter then
                     local format = c.format or "%.2f"
-                    options:SetLabelFormatter(labels.Right, function(v) return string.format(format, v) end)
+                    options:SetLabelFormatter(labels.Right, function(v)
+                        return type(format) == "function" and format(v) or string.format(format, v)
+                    end)
                 end
                 Settings.CreateSlider(category, setting, options, tip)
             elseif kind == "dropdown" and Settings.CreateDropdown and Settings.CreateControlTextContainer then

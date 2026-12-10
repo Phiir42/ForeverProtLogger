@@ -5,6 +5,9 @@ local V = {}
 FPLRotationView = V
 
 local W, PAD, ICON, ROW, ROW_ICON = 260, 8, 40, 18, 16
+-- The panel's width follows its text, between these two. Past MAX the conditions are cut, never the names.
+local MIN_W, MAX_W = 220, 420
+V.MIN_W, V.MAX_W = MIN_W, MAX_W
 -- Every colour the panel draws, in one place ({ r, g, b } or { r, g, b, a }).
 local C = {
     panel = { 0.05, 0.05, 0.06, 0.88 }, edge = { 0, 0, 0, 1 }, innerEdge = { 1, 1, 1, 0.07 },
@@ -19,7 +22,6 @@ local C = {
 }
 local function rgb(c) return c[1], c[2], c[3] end
 local function rgba(c) return c[1], c[2], c[3], c[4] or 1 end
-local COND_WIDTH = 120                             -- the most a row's condition takes; the name gets the rest
 V.HEADER = "ROTATION"
 local QUESTION = "Interface\\Icons\\INV_Misc_QuestionMark"
 local ATTACK_ID = 6603
@@ -122,7 +124,7 @@ local function newRow(f)
     r.cond = text(f, "GameFontHighlightSmall")
     r.cond:SetTextColor(rgb(C.cond))
     r.cond:SetJustifyH("RIGHT")
-    r.cond:SetWordWrap(false)                 -- cut with "..." past COND_WIDTH
+    r.cond:SetWordWrap(false)                 -- cut with "..." only when the panel is at its widest
     return r
 end
 
@@ -143,12 +145,27 @@ local function placeRow(r, f, y)
     r.name:SetPoint("RIGHT", r.cond, "LEFT", -6, 0)
 end
 
--- The condition's width: its text's, up to COND_WIDTH (0 when there is none, so the name gets the row).
-local function fitCondition(r, s)
-    r.cond:SetText(s)
-    local w = s ~= "" and r.cond:GetStringWidth() or 0
-    w = (type(w) == "number" and not secret(w)) and w or COND_WIDTH
-    r.cond:SetWidth(math.min(math.ceil(w) + 1, COND_WIDTH))
+-- A font string's text width, whatever width it is anchored to (0 when it can't be read).
+local function measure(fs)
+    local t = fs:GetText()
+    if t == nil or t == "" then return 0 end
+    for _, fn in ipairs({ fs.GetUnboundedStringWidth or false, fs.GetStringWidth }) do
+        if fn then
+            local ok, w = pcall(fn, fs)
+            if ok and not secret(w) and type(w) == "number" and w > 0 then return math.ceil(w) end
+        end
+    end
+    return 0
+end
+
+-- Keeps the top-left corner in place when the width changes (Rotation.lua's starting place is the centre).
+local function holdTopLeft(f)
+    local a = f:GetPoint(1)
+    if a == "TOPLEFT" then return end
+    local left, top = f:GetLeft(), f:GetTop()
+    if type(left) ~= "number" or type(top) ~= "number" or secret(left) or secret(top) then return end
+    f:ClearAllPoints()
+    f:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", left, top)
 end
 
 local function showRow(r, on)
@@ -161,7 +178,6 @@ local function newNote(f)
     n.dot:SetSize(5, 5)
     n.text = text(f, "GameFontHighlightSmall")
     n.text:SetTextColor(rgb(C.note))
-    n.text:SetWidth(W - 2 * PAD - 10)
     return n
 end
 
@@ -172,6 +188,7 @@ function V.attach(frame, legacy)
     local ui = { rows = {}, notes = {}, seps = {} }
     V.ui = ui            -- set first, so detach can hide whatever was made if a later call raises
     f:SetWidth(W)
+    V.width = W
     ui.bg = f:CreateTexture(nil, "BACKGROUND")
     ui.bg:SetAllPoints(f)
     ui.bg:SetColorTexture(rgba(C.panel))
@@ -214,11 +231,67 @@ function V.attach(frame, legacy)
     ui.seps[2] = separator(f)
     ui.seps[3] = separator(f)
 
+    ui.grip = V.grip(f)
+
     for _, part in pairs(legacy or {}) do
         if type(part) == "table" and part.Hide then part:Hide()
         elseif type(part) == "table" then for _, fs in ipairs(part) do fs:Hide() end end
     end
+    -- Font replacers can load after the panel: measure again whenever it is shown.
+    if f.HookScript then f:HookScript("OnShow", function() V.last = nil end) end
     V.ui = ui
+end
+
+local function rotationSettings()
+    local db = FPLRotationDB
+    return type(db) == "table" and type(db.settings) == "table" and db.settings or {}
+end
+
+-- The resize grip in the bottom-right corner: shown while the mouse is over an unlocked panel. Dragging it
+-- sets the player's own width (settings.width); longer text still widens the panel past it.
+function V.grip(f)
+    local g = CreateFrame("Button", nil, f)
+    g:SetSize(16, 16)
+    g:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -2, 2)
+    g:SetNormalTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Up")
+    g:SetHighlightTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Highlight")
+    g:SetPushedTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Down")
+    g:SetAlpha(0)
+    local function update()
+        local over = (f.IsMouseOver and f:IsMouseOver()) or (g.IsMouseOver and g:IsMouseOver())
+        g:SetAlpha((over or g.dragging) and not rotationSettings().locked and 1 or 0)
+    end
+    V.updateGrip = update
+    if f.HookScript then
+        f:HookScript("OnEnter", update)
+        f:HookScript("OnLeave", update)
+    end
+    g:SetScript("OnEnter", update)
+    g:SetScript("OnLeave", update)
+    g:SetScript("OnMouseDown", function(self, button)
+        if button ~= "LeftButton" or rotationSettings().locked or InCombatLockdown() then return end
+        holdTopLeft(f)
+        local x = GetCursorPosition()
+        self.dragging = { x = x / (f:GetEffectiveScale() or 1), w = f:GetWidth() }
+        -- The OnUpdate runs only while the grip is held.
+        self:SetScript("OnUpdate", function()
+            local cx = GetCursorPosition() / (f:GetEffectiveScale() or 1)
+            local w = math.floor(math.min(MAX_W, math.max(MIN_W, self.dragging.w + cx - self.dragging.x)) + 0.5)
+            f:SetWidth(w)
+            V.width = w
+        end)
+    end)
+    g:SetScript("OnMouseUp", function(self)
+        if not self.dragging then return end
+        self:SetScript("OnUpdate", nil)
+        self.dragging = nil
+        if type(FPLRotation) == "table" and FPLRotation.command then
+            FPLRotation.command("width", function() end, V.width)
+            if type(FPLOptions) == "table" and FPLOptions.refresh then pcall(FPLOptions.refresh) end
+        end
+        update()
+    end)
+    return g
 end
 
 -- Shows Rotation.lua's plain text again and hides the panel (after an error in it).
@@ -274,7 +347,7 @@ local function same(st, last)
         return false
     end
     if not last or st.empty ~= last.empty or st.profile ~= last.profile or st.why ~= last.why
-        or st.compact ~= last.compact or st.rows ~= last.rows
+        or st.compact ~= last.compact or st.rows ~= last.rows or st.width ~= last.width
         or st.pick ~= last.pick or (st.lost and true) ~= (last.lost and true) or st.spells ~= last.spells
         or st.new ~= last.new or st.when ~= last.when then
         return false
@@ -403,10 +476,42 @@ function V.render(st)
         r.num:SetText(data.n .. ".")
         r.icon:SetTexture(data.icon)
         r.name:SetText(data.name)
-        fitCondition(r, data.cond)
+        r.cond:SetText(data.cond)
         y = y - ROW
     end
     for i = #rows + 1, #ui.rows do showRow(ui.rows[i], false) end
+
+    -- Width: the widest line of each part, at least the player's own width (settings.width) and MIN_W.
+    local nameW, condW = 0, 0
+    for i = 1, #rows do
+        nameW = math.max(nameW, measure(ui.rows[i].name))
+        condW = math.max(condW, measure(ui.rows[i].cond))
+    end
+    local fixed = PAD + 14 + ROW_ICON + 5 + PAD            -- left edge to the name, and the right padding
+    local gap = condW > 0 and 6 or 0
+    local want = fixed + nameW + gap + condW
+    want = math.max(want, PAD + ICON + 8 + math.max(measure(ui.name), measure(ui.sub)) + PAD)
+    want = math.max(want, PAD + measure(ui.header) + 16 + measure(ui.badgeText) + 10 + PAD)
+    for i, note in ipairs(notes) do
+        local n = ui.notes[i] or newNote(f)
+        ui.notes[i] = n
+        n.text:SetText(note[2])
+        want = math.max(want, PAD + 10 + measure(n.text) + PAD)
+    end
+    local width = math.min(MAX_W, math.max(want, tonumber(st.width) or 0, MIN_W))
+    if width ~= V.width then
+        holdTopLeft(f)
+        width = math.floor(width + 0.5)
+        f:SetWidth(width)
+        V.width = width
+    end
+    -- Conditions take what the names leave; only past MAX_W does that cut one.
+    local condRoom = math.max(0, V.width - fixed - nameW - gap)
+    for i = 1, #rows do
+        local r = ui.rows[i]
+        local w = measure(r.cond)
+        r.cond:SetWidth(w > 0 and math.min(w + 1, condRoom) or 0)
+    end
 
     if #notes > 0 then
         y = y - 3
@@ -416,15 +521,14 @@ function V.render(st)
         ui.seps[3]:Hide()
     end
     for i, note in ipairs(notes) do
-        local n = ui.notes[i] or newNote(f)
-        ui.notes[i] = n
+        local n = ui.notes[i]
+        n.text:SetWidth(V.width - 2 * PAD - 10)
         local c = C.notes[note[1]]
         n.dot:SetColorTexture(c[1], c[2], c[3], 1)
         n.dot:ClearAllPoints()
         n.dot:SetPoint("TOPLEFT", f, "TOPLEFT", PAD + 1, y - 4)
         n.text:ClearAllPoints()
         n.text:SetPoint("TOPLEFT", f, "TOPLEFT", PAD + 10, y)
-        n.text:SetText(note[2])
         n.dot:Show(); n.text:Show()
         local h = n.text:GetStringHeight()
         h = (type(h) == "number" and not secret(h) and h > 0) and h or 12
@@ -445,7 +549,15 @@ end
 -- A new rank can bring a new icon.
 local events = CreateFrame("Frame")
 events:RegisterEvent("SPELLS_CHANGED")
-events:SetScript("OnEvent", function()
-    V.icons = {}
+events:RegisterEvent("PLAYER_ENTERING_WORLD")
+events:SetScript("OnEvent", function(_, event)
     V.last, V.missing, V.retries = nil, nil, nil
+    if event == "SPELLS_CHANGED" then V.icons = {}
+    elseif C_Timer and C_Timer.After then
+        -- A font replacer can change the fonts a moment after login: measure once more.
+        C_Timer.After(3, function()
+            V.last = nil
+            if type(FPLRotation) == "table" then FPLRotation.dirty = true end
+        end)
+    end
 end)

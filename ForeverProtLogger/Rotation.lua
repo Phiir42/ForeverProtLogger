@@ -16,14 +16,14 @@ local STRIKE, HAMMER = "Holy Strike", "Hammer of Wrath"
 local SEALS = { [FURY] = true, [CRUSADER] = true, [WISDOM] = true }
 local NEEDS_TARGET = { [JUDGE] = true, [SWIFT] = true, [STRIKE] = true, [HAMMER] = true }
 local WHEN = {
-    [CRUSADER] = "if the target lacks its Judgement",
+    [CRUSADER] = "Judgement missing",
     [FURY] = "if no seal is up",
-    [JUDGE] = "with Fury, or to judge a seal",
-    [SWIFT] = "a second Judgement",
+    [JUDGE] = "seal not yet judged",
+    [SWIFT] = "second Judgement",
     [SHIELD] = "if it's down",
     [GROUND] = "if not burning",
     [STRIKE] = "when ready",
-    [HAMMER] = "target under 20% health",
+    [HAMMER] = "target under 20%",
 }
 
 -- The orders rotation_report.py chose for Zul'Farrak at level 48 (snapshot #22, 9 December 2026,
@@ -986,7 +986,8 @@ function R.refresh()
     end
     local s = settings()
     draw({ profile = profile, why = why, pick = pick, lost = R.lost, buffs = not R.pull and glowing or nil,
-        spells = d.spells, new = d.new, when = WHEN, compact = s.compact == true, rows = tonumber(s.rows) or 8 })
+        spells = d.spells, new = d.new, when = WHEN, compact = s.compact == true, rows = tonumber(s.rows) or 8,
+        width = tonumber(s.width) })
 end
 
 function R.show(on)
@@ -1135,6 +1136,7 @@ function R.command(arg, say, value)
         R.checkButtons(say)
     elseif arg == "lock" then
         s.locked = not s.locked
+        if FPLRotationView and FPLRotationView.updateGrip then pcall(FPLRotationView.updateGrip) end
         say("rotation panel " .. (s.locked and "locked" or "unlocked"))
     elseif arg == "scale" then
         local n = tonumber(value)
@@ -1147,9 +1149,22 @@ function R.command(arg, say, value)
         end
         say("rotation panel scale " .. n)
     elseif arg == "reset" then
-        s.point = nil
+        s.point, s.width = nil, nil
         if frame then R.place(frame) end
-        say("rotation panel moved back to where it started")
+        R.dirty = true
+        say("rotation panel moved back to where it started, width auto")
+    elseif arg == "width" then
+        local view = FPLRotationView
+        local lo, hi = view and view.MIN_W or 220, view and view.MAX_W or 420
+        local n = tonumber(value)
+        if value == "auto" then n = nil
+        elseif not n or n < lo or n > hi then
+            say("usage: /fpl rotation width <" .. lo .. "-" .. hi .. "|auto> (now " .. tostring(s.width or "auto") .. ")")
+            return
+        else n = math.floor(n + 0.5) end
+        s.width = n
+        R.dirty = true
+        say("rotation panel width: " .. tostring(n or "auto"))
     elseif arg == "fade" then
         s.fade = s.fade == false
         R.dirty = true
@@ -1184,7 +1199,9 @@ function R.command(arg, say, value)
         say("/fpl rotation auto|boss|1|2-4|5+  pick the pull size (now " .. s.profile .. ")")
         say("/fpl rotation lock           lock or unlock the panel (now " .. (s.locked and "locked" or "unlocked") .. ")")
         say("/fpl rotation scale <0.5-2>  panel size (now " .. tostring(s.scale or 1) .. ")")
-        say("/fpl rotation reset          move the panel back to where it started")
+        say("/fpl rotation reset          move the panel back to where it started, width auto")
+        say("/fpl rotation width <n|auto> the panel's least width; longer text still widens it (now "
+            .. tostring(s.width or "auto") .. ")")
         say("/fpl rotation fade           fade out of combat with no enemy targeted (now "
             .. (s.fade == false and "off" or "on") .. ")")
         say("/fpl rotation compact        hide the conditions and notes (now " .. (s.compact and "on" or "off") .. ")")

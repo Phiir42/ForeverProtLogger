@@ -53,7 +53,7 @@ class StyledDisplay(StyledBase):
         self.assertTrue(all(names[i] < 0.8 for i in names if i != 3))
         self.assertEqual(st.notes[1][2], "Keep enough mana for Holy Shield.")
         frame = rot.ui.frame
-        self.assertEqual(frame.GetWidth(frame), 260)
+        self.assertTrue(220 <= frame.GetWidth(frame) <= 420)
         self.assertGreater(frame.GetHeight(frame), 100)
         self.cast("Consecration")
         self.assertEqual(self.state().name, "Seal of Fury")
@@ -142,10 +142,11 @@ class StyledDisplay(StyledBase):
         lua.execute("FPLRotation.glow_style = 'outline'")              # no state change needed
         self.state()
         self.assertEqual(g.G.FPLRotationView.ui.glowStyle, "outline")
-        # Conditions take their text's width, at most 120; the name fills the rest of the row.
+        # Conditions take their text's width (the mock's 6 px a letter); the name fills the rest of the row.
         widths = lua.eval("(function() local t = {} for i, r in ipairs(FPLRotationView.ui.rows) do "
-                          "if r.cond:IsShown() then t[i] = r.cond:GetWidth() end end return t end)()")
-        self.assertTrue(all(0 < w <= 120 for w in widths.values()))
+                          "if r.cond:IsShown() then t[i] = r.cond:GetWidth() - #r.cond:GetText() * 6 end end "
+                          "return t end)()")
+        self.assertTrue(all(w in (0, 1) for w in widths.values()), dict(widths))   # 0: no condition
 
     def test_position_is_the_top_left_corner_and_survives_scale_changes(self):
         g = self.start()
@@ -313,6 +314,86 @@ class StyledDisplay(StyledBase):
         """)
         self.assertEqual(g.G.FPLTestWithShadow, 0)
         self.assertGreater(len(g.G.FPLTestShadows), 0)
+
+    def room(self, g):
+        """Each shown row's name width and the width the row leaves it."""
+        return g.lua.eval("""(function()
+            local V, t = FPLRotationView, {}
+            for i, r in ipairs(V.ui.rows) do
+                if r.name:IsShown() then
+                    local cond = r.cond:GetWidth()
+                    t[i] = { #r.name:GetText() * 6, V.width - (8 + 14 + 16 + 5 + 8) - cond - (cond > 0 and 6 or 0) }
+                end
+            end
+            return t end)()""")
+
+    def test_width_fits_the_names_and_conditions(self):
+        g = self.start()
+        g.setTarget({})
+        self.state()
+        V = g.G.FPLRotationView
+        frame = g.G.FPLRotation.ui.frame
+        self.assertEqual(frame.GetWidth(frame), V.width)
+        for name_w, room in self.room(g).values():
+            self.assertGreaterEqual(room, name_w)                       # no name is cut
+        # A long condition widens the panel, up to 420; past that the condition is cut, never the name.
+        wide = self.wide_state(g, "x" * 30)
+        self.assertGreater(wide, 300)
+        self.assertLessEqual(self.wide_state(g, "x" * 90), 420)
+        for name_w, room in self.room(g).values():
+            self.assertGreaterEqual(room, name_w)
+
+    def wide_state(self, g, cond):
+        g.lua.execute("""
+            local V = FPLRotationView
+            local st = {}
+            for k, v in pairs(V.last) do st[k] = v end
+            local when = {}
+            for k, v in pairs(st.when) do when[k] = v end
+            when[st.profile.priority[1]] = "%s"
+            st.when = when
+            V.render(st)
+        """ % cond)
+        return g.G.FPLRotationView.width
+
+    def test_width_keeps_the_top_left_corner(self):
+        g = self.start()
+        frame = g.G.FPLRotation.ui.frame
+        self.state()
+        g.slash("/fpl rotation width 400")
+        self.state()
+        self.assertEqual(frame.GetWidth(frame), 400)
+        self.assertEqual(frame.GetPoint(frame, 1)[0] if isinstance(frame.GetPoint(frame, 1), tuple) else
+                         g.lua.eval("(select(1, FPLRotation.ui.frame:GetPoint(1)))"), "TOPLEFT")
+        g.slash("/fpl rotation width 50")                                 # refused
+        self.assertEqual(g.G.FPLRotationDB.settings.width, 400)
+        g.slash("/fpl rotation reset")
+        self.assertIsNone(g.G.FPLRotationDB.settings.width)
+        self.state()
+        self.assertLess(frame.GetWidth(frame), 400)
+
+    def test_resize_grip(self):
+        g = self.start("FPLTestCursor = 500; GetCursorPosition = function() return FPLTestCursor, 0 end")
+        self.state()
+        V = g.G.FPLRotationView
+        grip = V.ui.grip
+        self.assertEqual(grip.GetAlpha(grip), 0)
+        start = V.width
+        g.lua.execute("""
+            local g = FPLRotationView.ui.grip
+            g:GetScript("OnMouseDown")(g, "LeftButton")
+            FPLTestCursor = 560
+            g:GetScript("OnUpdate")(g, 0.01)
+            g:GetScript("OnMouseUp")(g, "LeftButton")
+        """)
+        self.assertEqual(g.G.FPLRotationDB.settings.width, start + 60)
+        self.assertIsNone(grip.GetScript(grip, "OnUpdate"))              # no OnUpdate once let go
+        g.slash("/fpl rotation lock")
+        g.lua.execute("""
+            local g = FPLRotationView.ui.grip
+            g:GetScript("OnMouseDown")(g, "LeftButton")
+        """)
+        self.assertIsNone(grip.GetScript(grip, "OnUpdate"))              # locked: no resizing
 
     def test_no_missing_widget_methods(self):
         g = self.start()

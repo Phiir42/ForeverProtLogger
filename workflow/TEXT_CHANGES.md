@@ -36,11 +36,14 @@ a grey "Hold Shift for details" line shows otherwise.
 - Plain text fallback: "Next: hidden in combat, use the list" -> "Next: casts hidden in combat, follow the list"
 - "Low on mana: a lower Consecration rank." -> "Low mana: use a lower Consecration rank."
 - "Not ranked yet (rerun on the PC): ..." -> "New, not ranked yet: ..."
-- Conditions:
-  - Seal of the Crusader: "if its Judgement is off the target" -> "if the target lacks its Judgement"
+- Conditions (the panel now sizes to its text, so these are kept under 20 characters):
+  - Seal of the Crusader: "if its Judgement is off the target" -> "Judgement missing"
   - Seal of Fury: "if no seal is active" -> "if no seal is up"
+  - Judgement: "with Fury, or to judge a seal" -> "seal not yet judged" (it's cast with a seal up
+    unless that seal's Judgement is already on the target; Fury's never is)
+  - Swift Judgement: "a second Judgement" -> "second Judgement"
   - Holy Shield: "if Holy Shield is down" -> "if it's down"
-  - Hammer of Wrath: "target below 20% health" -> "target under 20% health"
+  - Hammer of Wrath: "target below 20% health" -> "target under 20%"
 
 ## /fpl rotation chat lines (Rotation.lua)
 

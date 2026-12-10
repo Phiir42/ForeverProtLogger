@@ -116,6 +116,13 @@ saw, or note what was wrong.
 - [ ] **Boss header.** `/fpl rotation boss`: the panel header shows the boss
   name in place of ROTATION.
 
+- [ ] **Width.** With EllesmereUI's font, no ability name is cut with "...". The
+  panel is as wide as its longest row. Hover the bottom-right corner: a resize
+  grip shows; drag it wider, `/reload`, and the width stays. Lock the panel: the
+  grip doesn't show. Reset position sets the width back to Auto.
+- [ ] **Compact and rows.** `/fpl rotation compact` hides the conditions and
+  notes; `/fpl rotation rows 4` shows the top 4 abilities.
+
 ## Cost
 
 - [ ] **No new lag.** Do a few pulls with the panel shown. Nothing stutters
