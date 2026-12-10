@@ -1,5 +1,11 @@
 # Changelog
 
+## Visual polish (2026-12-10)
+
+- The rotation display is a dark panel (`RotationFrame.lua`): a pull size badge, the next ability with its icon, the priority list with icons and conditions, and the notes. `/fpl rotation lock` and `/fpl rotation scale` lock and size it. The plain text display comes back if the panel raises an error.
+- Item tooltips show "FPL upgrade score" with the worn item, one one-decimal row per pull size (grey with the pull count under 3 pulls), and the details with Shift held.
+- A settings page (Esc > Options > AddOns, `/fpl options`) and a minimap button (left-click: settings, right-click: rotation display) that EllesmereUI's minimap groups with the other addon buttons.
+
 ## Rotation display in game (2026-12-09)
 
 - `Rotation.lua` shows the rotation comparison's shared priority for the pull size in a movable frame, with the model's condition for each ability, and marks the ability to use next from the player's own casts. `rotation_report.py --addon-data` writes the table (`RotationData.lua`), and `deploy.ps1` installs it. `/fpl rotation` shows or hides it, picks the pull size and prints what the last pull let it read.
@@ -8,6 +14,12 @@
 - Out of combat the rotation doesn't glow; Righteous Fury and the best blessing (Kings, Might or Wisdom by the gear score's stat weights, skipping a type someone else gave you and Kings under a camp's all-stats buff) glow when missing or under 5 minutes.
 - The next ability's action bar buttons get a green outline (default bars, Bartender4, ElvUI). The target counts as one attacker when it has you on its threat table, so a single enemy picks the 1-attacker order with enemy nameplates hidden.
 - In the mock client the next-ability mark gives the same casts as `rotation_search.run_priority` over a 30-second fight. On Forever, whether spell IDs, cooldowns and nameplate threat are readable in combat is still unknown; the display saves what each pull could read in `FPLRotationDB`.
+
+## Trinket use effects in the gear scores (2026-12-09)
+
+- The gear scores count a trinket's use effect when `constants.yaml` lists it (`use_effects`: health and mana per use, cooldown). A use counts once per cooldown of dungeon time, spread over the pulls: min(1, `PULL_INTERVAL` / cooldown) uses per pull, its health as healing per second against the damage you take and its mana as MP5. `PULL_INTERVAL` is a new export value, the mean time from one pull's start to the next in the same log, gaps capped at 600 s (`export.pull_gap_cap_s`); 71.4 s over the Zul'Farrak pulls of 9 December.
+- Satchel of Potions is listed with 80 health and 188 mana per use, read from Phiir's 62 uses in the logs of 20 Nov - 9 Dec. With it, swapping Satchel of Potions for Mithril Insignia scores -0.6 to +0.5 in the Zul'Farrak profiles (it was +1.3 to +2.6 with the Satchel at zero), so Mithril Insignia's best slot is Dog Whistle's (+1.3 to +2.6).
+- The score table marks such an item "Use effect averaged over pulls", and keeps it out of the tooltip's approximate estimates.
 
 ## Rotation comparison with a slimmed reference snapshot (2026-12-09)
 

@@ -299,6 +299,29 @@ def can_equip_copy(candidate, equipped, slot):
     return len(group_members) < min([limit["count"], *group_caps])
 
 
+def use_effect_stats(item, assumptions):
+    """A trinket's use effect (fpl_export's use_effect) as model stats: one use per cooldown of dungeon time, spread
+    over the pulls, so min(1, PULL_INTERVAL / cooldown) uses a pull of T_PULL seconds."""
+    use = (item or {}).get("use_effect")
+    if not use or not use.get("cooldown_s"):
+        return {}
+    per_pull = min(1.0, assumptions["PULL_INTERVAL"] / use["cooldown_s"])
+    out = {}
+    if use.get("heal"):
+        out["Use healing per s"] = use["heal"] * per_pull / assumptions["T_PULL"]
+    if use.get("mana"):
+        out["MP5"] = use["mana"] * per_pull / assumptions["T_PULL"] * 5
+    return out
+
+
+def use_effect_text(item, assumptions):
+    use = item["use_effect"]
+    per_pull = min(1.0, assumptions["PULL_INTERVAL"] / use["cooldown_s"])
+    parts = [f"{use[k]:g} {label}" for k, label in (("heal", "health"), ("mana", "mana")) if use.get(k)]
+    return (f"{item['name']}'s use effect: {' and '.join(parts)} per use, ready in {per_pull:.0%} of pulls "
+            f"(a {use['cooldown_s'] / 60:g} min cooldown, a pull every {assumptions['PULL_INTERVAL']:.0f} s)")
+
+
 def evaluate_gear(m, data, d, pulls, *, general=True):
     """Evaluate legal inventory swaps. An encounter score retains each supported comparison slot."""
     items = data.get("items") or {}
@@ -344,6 +367,8 @@ def evaluate_gear(m, data, d, pulls, *, general=True):
                 incomplete_weapons.append(r["name"])
                 continue
             net = plus(with_enchant(r), with_enchant(old) if old else {}, sign=[1, -1])
+            net = plus(net, use_effect_stats(r, d["ASSUMPTIONS"]), use_effect_stats(old, d["ASSUMPTIONS"]),
+                       sign=[1, 1, -1])
             if old and slot == 17 and old.get("equip_loc") == r.get("equip_loc") == "INVTYPE_SHIELD":
                 old_spike, new_spike = mithril_spike(old), mithril_spike(r)
                 if old_spike is None or new_spike is None:
@@ -419,6 +444,10 @@ def evaluate_gear(m, data, d, pulls, *, general=True):
                              + "; ".join(g["texts"]) + (f" (not scored: {'; '.join(g['unscored'])})" if g["unscored"] else ""))
             else:
                 notes.append(f"turns on a bonus of {g['name']}, not scored: " + "; ".join(g["texts"]))
+        if old and old.get("use_effect"):
+            notes.append("counted as lost: " + use_effect_text(old, d["ASSUMPTIONS"]))
+        if r.get("use_effect"):
+            notes.append("counted: " + use_effect_text(r, d["ASSUMPTIONS"]))
         if old and old.get("enchant"):
             notes.append(f"counted as lost: your {ench_text(old['enchant'])} enchant "
                          f"(about {item_score(W, old['enchant']):.1f}) stays on {old['name']}")
@@ -445,6 +474,8 @@ def evaluate_gear(m, data, d, pulls, *, general=True):
             caveats.append("Gained set effect outside score")
         if o["set_break"]:
             caveats.append("Set threshold uncertain")
+        if r.get("use_effect") or (old and old.get("use_effect")):
+            caveats.append("Use effect averaged over pulls")
         if any(note.startswith(("effects outside", "lost effects outside")) for note in effect_notes):
             caveats.append("Item effects outside score")
         if tot.get("Hit (1%)", 0.0) < 0:

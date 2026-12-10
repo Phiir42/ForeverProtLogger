@@ -147,7 +147,7 @@ def build(data, db, consts, paths=None):
     for r in records["equipped"]:
         if r["slot"] in (4, 19):
             continue
-        simple = (bool(r["stats"]) and not any(r.get(k) for k in ("unscored", "set_id", "set_name", "weapon", "temp_enchants"))
+        simple = (bool(r["stats"]) and not any(r.get(k) for k in ("unscored", "set_id", "set_name", "weapon", "temp_enchants", "use_effect"))
                   and r["equip_loc"] not in ("INVTYPE_SHIELD", "INVTYPE_HOLDABLE"))
         equipped[r["slot"]] = dict(key=item_key(r["link"]), name=r["name"], stats=model_modes.with_enchant(r), simple=simple)
     profiles, items, omitted = [], {}, {}
