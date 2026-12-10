@@ -90,6 +90,25 @@ The search defaults to half-second decisions and up to 128 candidate states at e
 
 The addon ships with the orders the model chose for each pull size and fills them from your spellbook in game, so they follow your level, ranks and new abilities with no PC step. To rank them against newer fights, add `--addon-data inputs\RotationData.lua` to the rotation comparison, then run `.\scripts\deploy.ps1` and type `/reload` in game. The frame names a new damaging ability the model hasn't ranked yet. A small frame lists the order for the pull size with the condition for each ability, and marks the ability to use next. Drag it to move it. The next-ability mark follows your own casts; if the game hides them in combat, the frame says so and keeps the list. Each pull records which reads the game allowed, and `/fpl rotation reads` shows the last one. The [addon design](docs/addon-design.md#rotation-display-rotationlua) has the details and what still needs an in-game check.
 
+### Background refresh
+
+`scripts\fpl_refresh.py` rebuilds the gear scores and the rotation orders from the latest save and copies the two
+tables (`ItemScoreData.lua`, `RotationData.lua`) into the installed addon, so `/reload` in game loads them. It takes
+the latest snapshot (current gear, talents and level) and the most recent dungeon run with combat logging, and falls
+back to an older run when the score builder can't use one (a dungeon far below your level gives "attack table
+overflow"). It installs nothing when a step fails or when the tables are unchanged; each run's steps are in
+`inputs\auto\last-refresh.md`. It doesn't install the addon's own code: run `deploy.ps1` for that.
+
+```powershell
+.\.venv\Scripts\python.exe scripts\fpl_refresh.py            # once
+.\.venv\Scripts\python.exe scripts\fpl_refresh.py --watch    # after every save (/reload or logout)
+.\scripts\install-refresh-task.ps1                               # --watch at every Windows logon, hidden
+.\scripts\install-refresh-task.ps1 -Remove
+```
+
+The game writes the save file only on `/reload` or logout, so a refresh follows those, and its result shows on the
+next `/reload`. The scripts run from this checkout, so keep it on a branch that has the model changes you want.
+
 ### Addon commands
 
 | Command | What it does |
