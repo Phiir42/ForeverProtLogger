@@ -1,3 +1,5 @@
+"""Tests of pipeline/rotation_report.py: the addon table, observed target lifetimes, per-cast scores against the
+gear model, and the Zul'Farrak comparison when the local exports exist."""
 import json
 from pathlib import Path
 import sys
