@@ -1006,8 +1006,9 @@ def ratings_table(snap, consts):
     rp = dict(consts.get("ratings_per_pct") or {})
     src = {k: "constants.yaml" for k in rp}
     for r in as_list((snap.get("stats") or {}).get("ratings")):
-        if isinstance(r, dict) and r.get("rating") and r.get("bonus"):
-            rp[r["name"]] = r["rating"] / r["bonus"]
+        rating, bonus = (num(r.get("rating")), num(r.get("bonus"))) if isinstance(r, dict) else (None, None)
+        if rating and bonus:                 # "<secret>" and zero values are left to constants.yaml
+            rp[r["name"]] = rating / bonus
             src[r["name"]] = "snapshot"
     return rp, src
 
@@ -1320,8 +1321,8 @@ def aura_text(aura, buff_info):
 
 
 class UnknownBuffs(Stop):
-    def __init__(self, items):
-        self.items = items
+    def __init__(self, items, known=()):
+        self.items, self.known = items, list(known)        # the snapshot's other auras, classified
         rows = []
         for u in items:
             what = f"spell {u['spell_id']}" if u.get("spell_id") is not None else "weapon enchant"
@@ -1447,7 +1448,7 @@ def classify_auras(snap, consts, buff_info):
                               source=where, effects=dict(ent.get("effects") or {}), value_source="constants.yaml",
                               notes=[f"{ln['v_left']} left"] + ([ent["note"]] if ent.get("note") else []), parts=[]))
     if unknown:
-        raise UnknownBuffs(unknown)
+        raise UnknownBuffs(unknown, known)
     return known
 
 
@@ -1494,8 +1495,8 @@ def change_fit(points):
     a return to an x seen since the last step with a different y: the step is somewhere between the two points. The
     changes from the first point of a step to its last, and the changes on either side of them, are left out. A step
     that comes with a change in x and is never followed by a return to an earlier x can't be seen. Returns slope, se
-    (None unless more than two distinct x and two changes), the distinct x and the points used, and the steps as
-    (point, point)."""
+    (None unless more than two distinct x and two changes), the distinct x and the points used, the number of changes
+    in x, and the steps as (point, point)."""
     steps, moves, near, last_at = [], [], set(), {}
     for i, (x, y, _) in enumerate(points):
         k = last_at.get(x)                   # the last point at this x since the last step
@@ -1507,7 +1508,7 @@ def change_fit(points):
         if i and x != points[i - 1][0]:
             moves.append(i - 1)
     used = [i for i in moves if i not in near and i + 1 not in near]
-    out = dict(slope=None, se=None, nx=0, n=0, steps=[(points[k], points[j]) for k, j in steps])
+    out = dict(slope=None, se=None, nx=0, n=0, changes=len(moves), steps=[(points[k], points[j]) for k, j in steps])
     if not used:
         return out
     d = [(points[i + 1][0] - points[i][0], points[i + 1][1] - points[i][1]) for i in used]
@@ -1527,7 +1528,7 @@ def measure_conversions(snaps, snap, consts, buff_info):
     skill-up, doesn't enter it. The Spirit regeneration fit, which needs its intercept, takes one point per state.
     A conversion whose changes are all in or next to steps gets the constants.yaml value, with a note naming them.
     A snapshot with an unknown buff can't be cleared of it and is left out; so is one that lists no aura while its
-    stats show buffs (unread_aura_evidence), and the notes name it."""
+    stats show buffs (unread_aura_evidence). The notes name both."""
     lvl, tk = level_of(snap), talent_key(snap)
     series, seen = [], set()
     for s in snaps:
@@ -1536,14 +1537,15 @@ def measure_conversions(snaps, snap, consts, buff_info):
         k = s.get("hash") or s.get("id")
         series.append((s, k not in seen))     # every snapshot in order for the changes; one per state for the pooled fit
         seen.add(k)
-    pts, unread = collections.defaultdict(list), collections.defaultdict(list)
+    pts, unread, unknown = collections.defaultdict(list), collections.defaultdict(list), []
     dpp = consts["conversions"]["DEFENSE_PER_PCT"]
     for s, new_state in series:
         st = s["stats"]
         try:
             auras = classify_auras(s, consts, buff_info)
-        except Stop:
-            continue                  # a snapshot with an unknown buff can't be corrected for it
+        except UnknownBuffs:
+            unknown.append(s.get("id"))   # a snapshot with an unknown buff can't be corrected for it
+            continue
         sink = pts                    # nor can one whose buffs weren't read: its points only go into the notes
         if not helpful_auras(s):
             weapon = None if s.get("slim") else main_hand(s, consts, ratings_table(s, consts)[0])
@@ -1579,12 +1581,16 @@ def measure_conversions(snaps, snap, consts, buff_info):
             sink["AP_PER_STR"].append((stat["str"], sum(ap) - buff_sum(auras, "ap"), sid))
 
     def left_out(key):
-        ids = sorted({q[2] for q in unread.get(key, [])})
-        if not ids:
-            return ""
-        verb = (" is left out: it lists no aura while its" if len(ids) == 1 else
-                " are left out: they list no aura while their")
-        return ", ".join(f"#{i}" for i in ids) + verb + " stats show buffs"
+        parts, ids = [], sorted({q[2] for q in unread.get(key, [])})
+        if ids:
+            parts.append(", ".join(f"#{i}" for i in ids)
+                         + (" is left out: it lists no aura while its" if len(ids) == 1 else
+                            " are left out: they list no aura while their") + " stats show buffs")
+        if unknown:
+            parts.append(", ".join(f"#{i}" for i in unknown)
+                         + (" is left out: it lists a buff" if len(unknown) == 1 else " are left out: they list buffs")
+                         + " that constants.yaml doesn't have")
+        return "; ".join(parts)
 
     out = {}
     for key in list(pts) + [k for k in unread if k not in pts]:
@@ -1596,32 +1602,35 @@ def measure_conversions(snaps, snap, consts, buff_info):
                 src = f"snapshots:n={len(p)}"
                 out["SPI_REGEN"] = V(rnd(b, 4), src, n=nx, se=rnd(se, 4), note=f"level {lvl}: mana per second per "
                                      "Spirit outside the five-second rule (GetManaRegen)" + (f"; {lo}" if lo else ""))
-                out["REGEN_BASE"] = V(rnd(a, 3), src, n=nx, note=f"level {lvl}: the same fit's intercept, mana per second")
+                out["REGEN_BASE"] = V(rnd(a, 3), src, n=nx, note=f"level {lvl}: the same fit's intercept, mana per "
+                                                                  "second" + (f"; {lo}" if lo else ""))
+            elif lo:
+                why = f"not measured from the snapshots at level {lvl} (it needs two with different values); {lo}"
+                for k in ("SPI_REGEN", "REGEN_BASE"):
+                    out[k] = V(consts["conversions"][k], "constants.yaml", note=why)
             continue
         f = change_fit(p)
         b, se, nx = f["slope"], f["se"], f["nx"]
         xl, yl = CONVERSION_LABELS[key]
-        steps = ""
-        if f["steps"]:
-            steps = (f"{yl} changed with {xl} unchanged between "
-                     + ", ".join(f"#{a[2]} and #{c[2]} ({c[1] - a[1]:+.4g})" for a, c in f["steps"]))
+        steps = step_text(f["steps"], p, xl, yl)
+        spans = "that span" if len(f["steps"]) == 1 else "those spans"
         if b is None:
-            if steps:
-                out[key] = V(consts["conversions"][key], "constants.yaml",
-                             note=f"not measured from the snapshots at level {lvl}: {steps}, and every change between "
-                                  "consecutive snapshots is in or next to " + ("that span" if len(f["steps"]) == 1
-                                                                               else "those spans")
-                                  + (f"; {lo}" if lo else ""))
-            elif lo:
-                out[key] = V(consts["conversions"][key], "constants.yaml",
-                             note=f"not measured from the snapshots at level {lvl} (it needs two with different "
-                                  f"values): {lo}")
+            if f["changes"]:               # every change in the stat is in or next to a step
+                note = (f"not measured from the snapshots at level {lvl}: {steps}, and every change between "
+                        f"consecutive snapshots is in or next to {spans}")
+            else:
+                note = f"not measured from the snapshots at level {lvl} (it needs two with different values)"
+                if steps:
+                    note += f"; {steps}"
+            if lo:
+                note += f"; {lo}"
+            if f["changes"] or steps or lo:
+                out[key] = V(consts["conversions"][key], "constants.yaml", note=note)
             continue
         src = f"snapshots:n={f['n']}"
         note = f"level {lvl}: {nx} distinct values, from the changes between consecutive snapshots"
         if steps:
-            note += (f"; {steps}, so the changes in and next to "
-                     + ("that span" if len(f["steps"]) == 1 else "those spans") + " are left out")
+            note += f"; {steps}, so the changes in and next to {spans} are left out"
         if lo:
             note += f"; {lo}"
         if key in ("HP_PER_STA", "MANA_PER_INT", "AP_PER_STR"):
@@ -1629,6 +1638,18 @@ def measure_conversions(snaps, snap, consts, buff_info):
         elif b > 0:
             out[key] = V(rnd(1.0 / b, 3), src, n=nx, se=rnd(se / b / b, 3) if se else None, note=note)
     return out
+
+
+def step_text(steps, points, xl, yl):
+    """change_fit's steps as note text: a change between consecutive snapshots at the same stat value, or a return to
+    a value seen before with a different result."""
+    pos = {q[2]: i for i, q in enumerate(points)}
+    same = [(a, c) for a, c in steps if pos[c[2]] == pos[a[2]] + 1]
+    parts = [f"{yl} changed with {xl} unchanged between "
+             + ", ".join(f"#{a[2]} and #{c[2]} ({c[1] - a[1]:+.4g})" for a, c in same)] if same else []
+    parts += [f"{yl} at #{c[2]} is {c[1] - a[1]:+.4g} from #{a[2]}'s at the same {xl}"
+              for a, c in steps if pos[c[2]] != pos[a[2]] + 1]
+    return ", ".join(parts)
 
 
 # ---------------------------------------------------------------------------
@@ -1756,8 +1777,11 @@ def char_recorded(snap, auras):
     c["STR"] = V(unit_stat(st, 0), S)
     hit = num(st.get("GetHitModifier")) or 0
     hr = [r.get("bonus") for r in as_list(st.get("ratings")) if isinstance(r, dict) and r.get("name") == "CR_HIT_MELEE"]
-    item_hit = (hr[0] or 0) if hr else 0
-    c["HIT"] = V(rnd(hit + item_hit), S, note=f"GetHitModifier {hit} + hit from items {item_hit}%")
+    if hr and hr[0] is not None and num(hr[0]) is None:
+        c["HIT"] = V(None, S, note=f"GetHitModifier {hit} + hit from items, which the addon recorded as {hr[0]!r}")
+    else:
+        item_hit = (hr[0] or 0) if hr else 0
+        c["HIT"] = V(rnd(hit + item_hit), S, note=f"GetHitModifier {hit} + hit from items {item_hit}%")
     c["CRIT"] = V(rnd(num(st.get("GetCritChance"))), S)
     c["HOLY_CRIT"] = V(rnd(num(lua_array_value(st.get("GetSpellCritChance"), 2))), S,
                        note="Holy school critical strike chance, including Intellect and active buffs")
@@ -1821,8 +1845,8 @@ def unread_aura_evidence(snap, snaps, consts, buff_info, weapon):
             continue
         try:
             listed = classify_auras(other, consts, buff_info)
-        except UnknownBuffs:
-            continue
+        except UnknownBuffs as e:
+            listed = e.known                 # its known buffs still change its stats
         changing = sorted({b["name"] for b in listed if shows_in_stats(b)
                            and not (b["spell_id"] is None and b["name"] in carried)})
         if changing and {k: v["value"] for k, v in char_recorded(other, []).items()} == mine:
@@ -1906,7 +1930,7 @@ def buff_independent(rec, auras, consts, conv, items, weapon):
     if abs(ddod) > 1e-9:
         setv("DODGE", val["DODGE"] + ddod, f"{d['agi']:+.1f} Agility / {g('AGI_PER_DODGE')}")
     for key, fk in (("PARRY", "parry_pct"), ("BLOCK", "block_pct"), ("HIT", "hit_pct"), ("DEF", "defense")):
-        if flat(fk):
+        if flat(fk) and val[key] is not None:        # None: the addon couldn't read it
             setv(key, val[key] - flat(fk), f"{-flat(fk):+} from buffs")
     if flat("mp5"):
         setv("MP5", val["MP5"] - flat("mp5"), f"{-flat('mp5'):+} MP5 from buffs")
@@ -2168,8 +2192,8 @@ def log_values(pulls, consts, ctx):
             if want and r and r[0] != want:
                 k = len((p.get("_hits") or {}).get(name) or [])
                 other += k
-                if k and r[0] == "unverified":
-                    unverified[r[1]] += k
+                if k:                          # why each hit is left out, so the reasons add up to the total
+                    unverified[r[1] if r[0] == "unverified" else f"cast at {r[0]}"] += k
             else:
                 use.append(p)
         out[f"{name}|other_rank_hits"] = other
@@ -2499,8 +2523,9 @@ def char_vs_pulls(snap, auras, pairs, consts, buff_info, snaps):
         one = len(slimmed) == 1
         parts.append(("snapshot " if one else "snapshots ") + ", ".join(f"#{sid}" for sid, _ in slimmed)
                      + f", in effect for {sum(k for _, k in slimmed)} pulls, "
-                     + ("was slimmed by the addon: its weapon and spellbook are" if one else
-                        "were slimmed by the addon: their weapons and spellbooks are")
+                     + ("was slimmed by the addon: its item tooltips (the weapon's damage and speed) and its "
+                        "spellbook are" if one else "were slimmed by the addon: their item tooltips (the weapons' "
+                        "damage and speed) and their spellbooks are")
                      + " gone, so the values that need them leave those pulls out")
     if no_snapshot:
         parts.append(f"{no_snapshot} pull(s) started before any complete snapshot")
@@ -2509,6 +2534,17 @@ def char_vs_pulls(snap, auras, pairs, consts, buff_info, snaps):
                 weapon_enchants=weapon, weapon_enchants_at_log_start=dict(weapon_counts),
                 snapshots_in_effect=dict(sorted(in_effect.items())), pulls=len(used),
                 pulls_with_buff_data=n, pulls_without_snapshot=no_snapshot)
+
+
+def slimmed_snapshots(snaps):
+    """The complete snapshots the addon slimmed, and what their loss changes, or None."""
+    ids = [s.get("id") for s in snaps if s.get("slim") and s.get("complete")]
+    if not ids:
+        return None
+    one = len(ids) == 1
+    return dict(ids=ids, note=f"the addon has slimmed snapshot{'' if one else 's'} " + ", ".join(f"#{i}" for i in ids)
+                + f": {'its' if one else 'their'} spell tooltips are gone, so the tooltip coefficients, the damage "
+                  "bases and their level shifts use only the other snapshots")
 
 
 def reason_counts(why):
@@ -2925,11 +2961,9 @@ def build(args, consts, out=None):
     print(f"pulls: {rule}: {len(pairs)} recorded, {len(matched)} found in the combat logs", file=out)
     if bi_info["speed_check"]:
         print(f"  note: {bi_info['speed_check']}", file=out)
-    slimmed = [f"#{s['id']}" for s in snaps if s.get("slim") and s.get("complete")]
+    slimmed = slimmed_snapshots(snaps)
     if slimmed:
-        print(f"  note: the addon has slimmed snapshot{'s' if len(slimmed) > 1 else ''} {', '.join(slimmed)}: "
-              f"{'their' if len(slimmed) > 1 else 'its'} spell tooltips are gone, so the tooltip coefficients use only "
-              "the newer snapshots", file=out)
+        print(f"  note: {slimmed['note']}", file=out)
     for pid, why in no_log:
         print(f"  pull #{pid}: {why}", file=out)
     spanned, predates = patches_spanned(sel, consts), model_predates(sel, consts)
@@ -3130,6 +3164,7 @@ def build(args, consts, out=None):
                                    model_predates=[patch_brief(p) for p in predates],
                                    spanned=[patch_brief(p) for p in spanned]),
                    "log_attack_power_offset": apo,
+                   "slimmed_snapshots": slimmed_snapshots(snaps),
                    "abilities": ability_checks(lv, tips, coefs, consts),
                    "ratings_per_pct": {k: dict(value=rnd(float(v), 3), source=rp_src.get(k)) for k, v in rp.items() if v}},
         "log_summary": summ,

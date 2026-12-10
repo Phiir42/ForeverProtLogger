@@ -259,8 +259,8 @@ class SlopeAndErrors(unittest.TestCase):
                  for i, (sta, hp) in enumerate(rows, 1)]
         hp = fe.measure_conversions(snaps, snaps[-1], CONSTS, {})["HP_PER_STA"]
         self.assertEqual((hp["value"], hp["source"], hp["n"]), (15, "snapshots:n=2", 2))
-        self.assertIn("health changed with Stamina unchanged between #1 and #3 (+300), so the changes in and next to "
-                      "that span are left out", hp["note"])
+        self.assertIn("health at #3 is +300 from #1's at the same Stamina, so the changes in and next to that span are "
+                      "left out", hp["note"])
         hp = fe.measure_conversions(snaps[:3], snaps[2], CONSTS, {})["HP_PER_STA"]
         self.assertEqual((hp["value"], hp["source"]), (15, "constants.yaml"))
         self.assertIn("every change between consecutive snapshots is in or next to that span", hp["note"])
@@ -304,11 +304,79 @@ class SlopeAndErrors(unittest.TestCase):
         hp = fe.measure_conversions([six, twelve], twelve, CONSTS, {})["HP_PER_STA"]
         self.assertEqual((hp["value"], hp["source"]), (CONSTS["conversions"]["HP_PER_STA"], "constants.yaml"))
         self.assertEqual(hp["note"], "not measured from the snapshots at level 48 (it needs two with different "
-                                     "values): #12 is left out: it lists no aura while its stats show buffs")
+                                     "values); #12 is left out: it lists no aura while its stats show buffs")
         hp = fe.measure_conversions([six, eleven, twelve], twelve, CONSTS, {})["HP_PER_STA"]
         self.assertEqual((hp["value"], hp["source"], hp["n"]), (15, "snapshots:n=2", 2))
         self.assertTrue(hp["note"].endswith("; #12 is left out: it lists no aura while its stats show buffs"))
         self.assertNotIn("unchanged between", hp["note"])
+
+    SWORD = dict(slot=16, name="Sword", item_id=1, equip_loc="INVTYPE_WEAPON", **{"class": "Weapon"},
+                 subclass="One-Handed Swords", req_level=40, stats={},
+                 tooltip=[dict(l="Sword"), dict(l="25 - 47 Damage", r="Speed 1.90")])
+    LEFT_OUT = "#12 is left out: it lists no aura while its stats show buffs"
+
+    def test_spirit_regeneration_names_the_snapshot_it_leaves_out(self):
+        # check of a1b4ac8..be14061 (b7f8754): with #12 left out only one Spirit value was left, and both values fell
+        # back with the note for a conversion nothing was known about
+        def snap(i, spi, regen, auras, speed):
+            return dict(id=i, time=i, complete=True, header={"level": 48}, auras=auras, equipped=[self.SWORD],
+                        stats={"UnitStat": {5: [spi, spi]}, "GetManaRegen": [regen, 0], "UnitAttackSpeed": speed})
+        ret = [dict(spell_id=7294, name="Retribution Aura", mine=True)]
+        nine, ten, twelve = snap(9, 100, 18.75, ret, 1.9), snap(10, 120, 21.25, ret, 1.9), snap(12, 90, 17, [], 1.652)
+        out = fe.measure_conversions([nine, twelve], twelve, CONSTS, {})
+        for k in ("SPI_REGEN", "REGEN_BASE"):
+            self.assertEqual((out[k]["value"], out[k]["source"]), (CONSTS["conversions"][k], "constants.yaml"))
+            self.assertEqual(out[k]["note"], "not measured from the snapshots at level 48 (it needs two with "
+                                             "different values); " + self.LEFT_OUT)
+        out = fe.measure_conversions([nine, ten, twelve], twelve, CONSTS, {})
+        self.assertEqual((out["SPI_REGEN"]["value"], out["REGEN_BASE"]["value"]), (0.125, 6.25))
+        for k in ("SPI_REGEN", "REGEN_BASE"):
+            self.assertTrue(out[k]["note"].endswith("; " + self.LEFT_OUT), out[k]["note"])
+
+    def test_one_stat_value_needs_a_second_before_its_steps(self):
+        # check of a1b4ac8..be14061 (59beaf4): the step was given as the reason when the stat never changed
+        snaps = [dict(id=i, complete=True, header={"level": 48},
+                      stats={"UnitStat": {2: [66, 66]}, "GetCritChance": crit})
+                 for i, crit in enumerate((10.6712, 10.8312), 1)]
+        crit = fe.measure_conversions(snaps, snaps[-1], CONSTS, {})["AGI_PER_CRIT"]
+        self.assertEqual((crit["value"], crit["source"]), (CONSTS["conversions"]["AGI_PER_CRIT"], "constants.yaml"))
+        self.assertEqual(crit["note"], "not measured from the snapshots at level 48 (it needs two with different "
+                                       "values); melee crit changed with Agility unchanged between #1 and #2 (+0.16)")
+
+    def test_a_snapshot_with_an_unknown_buff_is_named(self):
+        # check of a1b4ac8..be14061 (59beaf4): a snapshot left out for a buff constants.yaml doesn't have went unnamed
+        rows = [(60, 10.292, []), (66, 10.6712, [dict(spell_id=999999, name="Unknown Buff")]),
+                (63, 10.4816, []), (66, 10.6712, [])]
+        snaps = [dict(id=i, complete=True, header={"level": 48}, auras=auras,
+                      stats={"UnitStat": {2: [agi, agi]}, "GetCritChance": crit})
+                 for i, (agi, crit, auras) in enumerate(rows, 1)]
+        crit = fe.measure_conversions(snaps, snaps[-1], CONSTS, {})["AGI_PER_CRIT"]
+        self.assertEqual(crit["source"], "snapshots:n=3")
+        self.assertTrue(crit["note"].endswith("; #2 is left out: it lists a buff that constants.yaml doesn't have"))
+
+    def test_secret_ratings_of_other_snapshots_dont_stop_the_fits(self):
+        # check of a1b4ac8..be14061 (b7f8754): the unread-aura check reads other snapshots' ratings and recorded
+        # stats, and the addon stores a rating it can't read as "<secret>"
+        secret = [dict(name="CR_HIT_MELEE", rating="<secret>", bonus="<secret>")]
+        rp, src = fe.ratings_table(dict(stats={"ratings": secret}), CONSTS)
+        self.assertNotEqual(src.get("CR_HIT_MELEE"), "snapshot")
+        hit = fe.char_recorded(dict(stats={"ratings": secret}), [])["HIT"]
+        self.assertIsNone(hit["value"])
+        self.assertIn("'<secret>'", hit["note"])
+
+        def snap(i, sta, hp, auras, speed, ratings=()):
+            return dict(id=i, time=i, complete=True, header={"level": 48}, auras=auras, equipped=[self.SWORD],
+                        stats={"UnitStat": {3: [sta, sta]}, "UnitHealthMax": hp, "UnitAttackSpeed": speed,
+                               "ratings": list(ratings)})
+        ret = [dict(spell_id=7294, name="Retribution Aura", mine=True)]
+        wb = [dict(spell_id=16609, name="Warchief's Blessing")]
+        six = snap(6, 279, 4794, ret, 1.9)
+        twelve = snap(12, 249, 4644, [], 1.652, secret)
+        hp = fe.measure_conversions([six, twelve], twelve, CONSTS, {})["HP_PER_STA"]
+        self.assertEqual(hp["source"], "constants.yaml")
+        eleven = snap(11, 249, 4644, wb, 1.652, [dict(name="CR_HIT_MELEE", rating=10, bonus="<secret>")])
+        hp = fe.measure_conversions([six, eleven, snap(12, 249, 4644, [], 1.652)], six, CONSTS, {})["HP_PER_STA"]
+        self.assertEqual((hp["value"], hp["source"]), (15, "snapshots:n=2"))
 
     def test_a_crit_step_at_equal_agility_stays_out_of_agility_per_crit(self):
         # level 48 on 9 Dec: Kings moved Agility 66 -> 60 -> 66; later melee crit rose 0.16% at Agility 66 with a
@@ -902,9 +970,18 @@ class SlimSnapshots(unittest.TestCase):
         self.assertEqual(rank, "unverified")
         self.assertIn("snapshot #1, in effect for the pull, was slimmed by the addon", why)
         vs = fe.char_vs_pulls(whole, [], [(a1, lp1), (a1, lp1)] + [(a2, lp2)], CONSTS, {}, [slim, whole])
-        self.assertIn("snapshot #1, in effect for 2 pulls, was slimmed by the addon: its weapon and spellbook are gone",
-                      vs["text"])
+        self.assertIn("snapshot #1, in effect for 2 pulls, was slimmed by the addon: its item tooltips (the weapon's "
+                      "damage and speed) and its spellbook are gone", vs["text"])
         self.assertNotIn("--snapshot 1", vs["text"])
+
+    def test_the_export_names_slimmed_snapshots(self):
+        # check of a1b4ac8..be14061 (f3a9f7c): only the printout named them, and only for the coefficients
+        snaps = [dict(id=1, complete=True, slim=True), dict(id=2, complete=True, slim=True), dict(id=3, complete=True),
+                 dict(id=4, complete=False, slim=True)]
+        self.assertEqual(fe.slimmed_snapshots(snaps), dict(
+            ids=[1, 2], note="the addon has slimmed snapshots #1, #2: their spell tooltips are gone, so the tooltip "
+                             "coefficients, the damage bases and their level shifts use only the other snapshots"))
+        self.assertIsNone(fe.slimmed_snapshots(snaps[2:]))
 
 
 class UnreadAuras(unittest.TestCase):
@@ -934,6 +1011,15 @@ class UnreadAuras(unittest.TestCase):
         # check of a1b4ac8..be14061, export-snapshots-2: alone, your own Blessing of Kings is the usual unread aura
         kings = self.snap(13, [dict(spell_id=20217, name="Blessing of Kings", mine=True),
                                dict(spell_id=7294, name="Retribution Aura", mine=True)], 100, speed=1.9)
+        empty = self.snap(16, [], 200, speed=1.9)
+        why = fe.unread_aura_evidence(empty, [kings, empty], CONSTS, {}, dict(speed=1.9))
+        self.assertEqual(why, ["its recorded stats are the same as snapshot #13's, which listed Blessing of Kings"])
+
+    def test_a_twin_with_an_unknown_aura_still_counts(self):
+        # check of a1b4ac8..be14061 (c5ab05c): a snapshot with the same stats was skipped when one of its auras
+        # wasn't in constants.yaml, though the others are known
+        kings = self.snap(13, [dict(spell_id=20217, name="Blessing of Kings", mine=True),
+                               dict(spell_id=999999, name="Unknown Buff")], 100, speed=1.9)
         empty = self.snap(16, [], 200, speed=1.9)
         why = fe.unread_aura_evidence(empty, [kings, empty], CONSTS, {}, dict(speed=1.9))
         self.assertEqual(why, ["its recorded stats are the same as snapshot #13's, which listed Blessing of Kings"])
@@ -1311,6 +1397,8 @@ class LogValues(unittest.TestCase):
                          ranks_now={"Holy Shield": "Rank 2"})
         self.assertEqual((lv["Holy Shield|hits"], lv["Holy Shield|other_rank_hits"]), (2, 2))
         self.assertEqual(lv["Holy Shield|mean"], 95)
+        # check of a1b4ac8..be14061 (f3a9f7c): the reasons named only unverified hits, so they didn't add up
+        self.assertEqual(lv["Holy Shield|unverified_rank_why"], {"cast at Rank 1": 2})
 
     def test_start_mana_uses_the_checked_reading(self):
         lv = self.run_lv([self.pull(_start_mana=(0.25, "x")), self.pull()], dict(combat_s=100.0, abilities={}, casts={}))
