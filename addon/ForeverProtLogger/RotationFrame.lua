@@ -375,7 +375,8 @@ function V.detach()
 end
 
 -- The badge's short pull size: "1 mob", "2-4 mobs", "5+ mobs" or "Boss", with "?" while it is a guess.
-function V.badge(profile, why)
+-- In auto mode the attackers counted in the pull follow in brackets: "2-4 mobs (3)".
+function V.badge(profile, why, count)
     local s
     if profile.kind == "boss" then s = "Boss"
     elseif profile.min and profile.max and profile.min == profile.max then
@@ -383,7 +384,8 @@ function V.badge(profile, why)
     elseif profile.min and profile.max then
         s = (profile.max >= 99 and profile.min .. "+" or profile.min .. "-" .. profile.max) .. " mobs"
     else s = tostring(profile.label) end
-    if why == "default" then s = s .. "?" end
+    if why == "default" then s = s .. "?"
+    elseif why == "auto" and type(count) == "number" and count > 0 then s = s .. " (" .. count .. ")" end
     return s
 end
 
@@ -409,6 +411,7 @@ local function same(st, last)
         return false
     end
     if not last or st.empty ~= last.empty or st.profile ~= last.profile or st.why ~= last.why
+        or st.count ~= last.count
         or st.compact ~= last.compact or st.rows ~= last.rows or st.width ~= last.width
         or st.aura ~= last.aura or st.aura_running ~= last.aura_running or st.eui ~= last.eui
         or st.pick ~= last.pick or (st.lost and true) ~= (last.lost and true) or st.spells ~= last.spells
@@ -435,7 +438,7 @@ local function remember(st)
     V.last = last
 end
 
--- st is { empty = true } or { profile, why, pick, lost, buffs, spells, new, when } from Rotation.lua.
+-- st is { empty = true } or { profile, why, count, pick, lost, buffs, spells, new, when, ... } from Rotation.lua.
 function V.render(st)
     local ui, f = V.ui, V.frame
     if not ui then return end
@@ -470,7 +473,7 @@ function V.render(st)
         ui.sub:SetText("Rebuild the rotation on your PC, then /reload.")
     else
         local profile, when, spells = st.profile, st.when or {}, st.spells or {}
-        ui.badgeText:SetText(V.badge(profile, st.why))
+        ui.badgeText:SetText(V.badge(profile, st.why, st.count))
         -- A boss profile names its boss in the header, so several boss lists can be told apart.
         ui.header:SetText(profile.kind == "boss" and profile.label and tostring(profile.label):upper() or V.HEADER)
         -- A guessed pull size is dimmer.

@@ -68,6 +68,28 @@ class StyledDisplay(StyledBase):
         for profile, want in cases.items():
             self.assertEqual(view.badge(lua.eval(profile), "auto"), want)
         self.assertEqual(view.badge(lua.eval("{ kind = 'boss' }"), "default"), "Boss?")
+        # The counted attackers follow only in auto mode; a guess keeps its "?".
+        pack = lua.eval("{ kind = 'pack', min = 2, max = 4 }")
+        self.assertEqual(view.badge(pack, "auto", 3), "2-4 mobs (3)")
+        self.assertEqual(view.badge(pack, "default", 3), "2-4 mobs?")
+        self.assertEqual(view.badge(pack, "chosen", 3), "2-4 mobs")
+        self.assertEqual(view.badge(pack, "auto", 0), "2-4 mobs")
+
+    def test_badge_shows_the_count_in_a_pull(self):
+        g = self.start(HIDDEN_COOLDOWNS)
+        g.setTarget({})
+        g.enter_combat()
+        g.lua.execute("FPLRotation.pull.attackers = 3")
+        g.advance(0.2)
+        self.assertEqual(self.state().badge, "2-4 mobs (3)")
+        g.lua.execute("FPLRotation.pull.attackers = 4")                # a new count is drawn
+        g.advance(0.2)
+        self.assertEqual(self.state().badge, "2-4 mobs (4)")
+        g.leave_combat()
+        g.advance(1.5)
+        self.assertEqual(self.state().badge, "2-4 mobs (4)")           # the last pull's count stays
+        g.slash("/fpl rotation 2-4")
+        self.assertEqual(self.state().badge, "2-4 mobs")
 
     def test_hidden_in_combat_has_no_glow(self):
         g = self.start(HIDDEN_COOLDOWNS)

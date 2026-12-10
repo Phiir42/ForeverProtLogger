@@ -1,5 +1,11 @@
 # Changelog
 
+## Visual polish 3 (2026-12-10)
+
+- In auto mode the panel's badge shows the attackers counted in the pull, for example "2-4 mobs (3)". A guess keeps its "?", and a pull size chosen by hand shows no count.
+- `R.refresh` fills one state table in place, and only while the panel is up, instead of building a new one 10 times a second in a pull. `tests/measure_cost.py --panel` measures with the panel loaded.
+- `workflow/IN_GAME_CHECKS.md` is regrouped by panel, tooltips and settings, with plainer wording.
+
 ## Visual polish 2 (2026-12-10)
 
 - The panel shows the aura the PC tables pick when it isn't the one up: "Aura: Devotion (now Retribution)", or "(none up)", with a gold dot. Nothing shows when that aura is already up or there's no aura table. Compact mode keeps the line. It reads `FPLRotation.aura`, filled by the aura recommendation (PR 31).
