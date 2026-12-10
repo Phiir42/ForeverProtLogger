@@ -1,6 +1,6 @@
 # WoW: Forever Prot Paladin stat weights (Phiir)
 
-The tables below use the December reference character and pulls described in each section. For a different gear set or level, export the matching snapshot and run `python model/forever_prot_weights_model.py --inputs <export.json> --per-pull` from the repository root. Use `--gear` to compare the items in that snapshot's bags and the saved bank scan. See the [export and model instructions](../README.md#model-inputs-fpl_exportpy).
+The tables below use the December reference character and pulls described in each section. For a different gear set or level, export the matching snapshot and run `python model/forever_prot_weights_model.py --inputs <export.json> --per-pull` from the repository root. Use `--gear` to compare the items in that snapshot's bags and the saved bank scan. See the [export and model instructions](../docs/pc-tools.md#model-inputs-fpl_exportpy).
 
 ## General-purpose weights (use these for gear decisions)
 
