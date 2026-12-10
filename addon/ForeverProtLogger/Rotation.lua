@@ -1031,7 +1031,10 @@ function R.refresh()
     -- Consumables and kits that are missing (R.prep, filled out of combat by the data side), shown out of combat
     -- and in an instance, unless the setting is off.
     local prep = not R.pull and s.prep ~= false and type(R.prep) == "table" and #R.prep > 0 and R.prep or nil
-    if prep and not (IsInInstance and IsInInstance()) then prep = nil end
+    if prep then
+        local inside = IsInInstance and IsInInstance()
+        if secret(inside) or not inside then prep = nil end
+    end
     st.prep = prep
     draw(st)
 end

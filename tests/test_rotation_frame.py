@@ -151,6 +151,10 @@ class StyledDisplay(StyledBase):
         g.lua.execute("FPLRotation.prep[1].count = 5")
         g.advance(1.5)
         self.assertIn("Elixir of Holy Power (5 in bags)", self.notes())
+        g.lua.execute("FPLRotation.prep[1].value = 9")                  # a new value reorders
+        g.advance(1.5)
+        notes = self.notes()
+        self.assertEqual(notes[notes.index("Prep") + 1], "Elixir of Holy Power (5 in bags)")
         # Compact mode keeps it; in combat it goes; the setting turns it off.
         g.slash("/fpl rotation compact")
         self.assertIn("Prep", self.notes())

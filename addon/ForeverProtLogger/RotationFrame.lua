@@ -415,9 +415,9 @@ function V.prepLine(e)
     return name .. (n > 0 and (" (" .. n .. " in bags)") or " (none in bags)"), n <= 0
 end
 
--- The prep list's fields that show on the panel, compared one by one: the data side may build a new list each
--- time it checks.
-local PREP_FIELDS = { "kind", "name", "slot", "slot_name", "count", "known" }
+-- The prep list's fields that change the panel (value sets the order), compared one by one: the data side may
+-- build a new list each time it checks.
+local PREP_FIELDS = { "kind", "name", "slot", "slot_name", "count", "known", "value" }
 local function samePrep(a, b)
     local na, nb = a and #a or 0, b and #b or 0
     if na ~= nb then return false end
