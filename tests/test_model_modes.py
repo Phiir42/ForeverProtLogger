@@ -544,6 +544,16 @@ class ExtraAttacks(unittest.TestCase):
         self.assertGreater(run["swaps"]["xa"]["ln_ttd"], m.model()["ln_ttd"])
 
 
+class ManaGating(unittest.TestCase):
+    def test_holy_shield_without_mana_gives_neither_blocks_nor_threat(self):
+        kw = dict(MANA_LIMITED=True, START_MANA=0.0, MP5=0, MANA_SPRING=0, SS_REFUND=0, REGEN_BASE=0, SPI_REGEN=0)
+        on, off = m.model(**kw), m.model(HOLY_SHIELD=False, **kw)
+        self.assertEqual(on["info"]["shield_and_seal_kept"], 0)
+        self.assertAlmostEqual(on["info"]["block_avg"], off["info"]["block_avg"])
+        self.assertAlmostEqual(on["info"]["net_dtps"], off["info"]["net_dtps"])
+        self.assertEqual(on["dmg"]["holy_shield"], 0)
+        self.assertEqual(on["dmg"]["seal"], 0)
+
+
 if __name__ == "__main__":
     unittest.main()
-

@@ -301,12 +301,34 @@ def model(c=CHAR, f=FIGHT, t=TALENTS, a=ASSUMPTIONS, swaps=None, only_stamina_we
                                   f['MOB_LVL']) for sch in RES_SCHOOLS}
     T_P = a['T_PULL']
 
+    def funded_share(st, sr):
+        """Share of Holy Shield's casts and the seal's uptime the pull's mana pays for, before the other casts."""
+        blocks = sr['rate'] * (sr['blk'] + sr['bcrit'])
+        ss_procs = blocks / (1 + a['SS_ICD'] * blocks)
+        spirit_regen = (a['REGEN_BASE'] + a['SPI_REGEN'] * st['SPI']) * a['OUT5_FRAC']
+        income = ss_procs * a['SS_REFUND'] * st['MANA'] + st['MP5'] / 5 + a['MANA_SPRING'] + spirit_regen
+        avail = a['START_MANA'] * st['MANA'] + income * T_P
+        fixed = ((T_P / t['HS_INTERVAL'] if t['HOLY_SHIELD'] else 0.0) * a['COST_HSHIELD']
+                 + T_P / a['SEAL_DUR'] * a['COST_SEAL'])
+        return min(1.0, max(0.0, avail) / fixed) if fixed else 1.0
+
     def evaluate(st):
         dd = st['DEF'] - mob_skill
         adj = 0.04 * (st['DEF'] - mob_skill) - 0.04 * (c['DEF'] - c['LEVEL'] * 5)
         # each chance stays at 0 or above when the enemies are far above you
-        sr = simulate(max(0.0, 5 + 0.04 * dd) / 100, max(0.0, st['DODGE'] + adj) / 100, max(0.0, st['PARRY'] + adj) / 100,
-                      max(0.0, 5 - 0.04 * dd) / 100, max(0.0, st['BLOCK'] + adj) / 100, f['N_MOBS'], f['MOB_SPEED'], t)
+        table = (max(0.0, 5 + 0.04 * dd) / 100, max(0.0, st['DODGE'] + adj) / 100, max(0.0, st['PARRY'] + adj) / 100,
+                 max(0.0, 5 - 0.04 * dd) / 100, max(0.0, st['BLOCK'] + adj) / 100, f['N_MOBS'], f['MOB_SPEED'])
+        sr = sr_on = simulate(*table, t)
+        kept = 1.0      # share of Holy Shield casts and seal uptime the mana pays for
+        if a['MANA_LIMITED'] and t['HOLY_SHIELD']:
+            # Holy Shield up for only the share the mana pays for: its blocks, procs, Reckoning swings and refunds too.
+            # The refunds depend on the blocks, so the share is settled in a few rounds.
+            sr_off = simulate(*table, dict(t, HOLY_SHIELD=False))
+            for _ in range(4):
+                kept = funded_share(st, sr)
+                sr = {k: kept * sr_on[k] + (1 - kept) * sr_off[k] for k in sr_on}
+        elif a['MANA_LIMITED']:
+            kept = funded_share(st, sr)
         dh, de = st['HIT'] - c['HIT'], st['EXP'] - c['EXP']
         l = max(0.0, 1 - (max(0.0, a['OWN_MISS'] - dh) + max(0.0, a['MOB_DODGE'] - de) + max(0.0, a['MOB_PARRY'] - de)) / 100)
         lj = max(0.0, 1 - max(0.0, a['JUDGE_MISS'] - dh) / 100)
@@ -350,7 +372,6 @@ def model(c=CHAR, f=FIGHT, t=TALENTS, a=ASSUMPTIONS, swaps=None, only_stamina_we
         n_full = min(f['N_MOBS'], 4)
         per_c = lc * cc * 8 * (n_full * (a['CONS_TICK'] + a['C_CONS'] * st['SP'])
                                + (f['N_MOBS'] - n_full) * a.get('CONS_EXTRA_TARGET_TICK', 6.0))
-        kept = 1.0      # share of Holy Shield casts and seal uptime the mana pays for
         if a['MANA_LIMITED']:
             # Casts available in one pull, everything on cooldown
             max_j = T_P / a['JUDGE_CD_TRUE'] + T_P / a['SWIFT_CD']
@@ -363,11 +384,9 @@ def model(c=CHAR, f=FIGHT, t=TALENTS, a=ASSUMPTIONS, swaps=None, only_stamina_we
             spirit_regen = (a['REGEN_BASE'] + a['SPI_REGEN'] * st['SPI']) * a['OUT5_FRAC']   # outside the five-second rule only
             income = ss_procs * a['SS_REFUND'] * st['MANA'] + st['MP5'] / 5 + a['MANA_SPRING'] + spirit_regen
             avail = a['START_MANA'] * st['MANA'] + income * T_P
-            # Fixed spend first (Holy Strike, Holy Shield, Seal: highest threat per mana), then the rest by threat per
-            # mana. Without the mana for all of Holy Shield and the seal, both run for the share it pays for.
-            fixed = n_hs * a['COST_HSHIELD'] + n_seal * a['COST_SEAL']
-            kept = min(1.0, max(0.0, avail) / fixed) if fixed else 1.0
-            avail -= kept * fixed
+            # Fixed spend first (Holy Shield, Seal), then the rest by threat per mana. Without the mana for all of
+            # Holy Shield and the seal, both run for the share it pays for (kept, from funded_share).
+            avail -= kept * (n_hs * a['COST_HSHIELD'] + n_seal * a['COST_SEAL'])
             # by threat per mana: Holy Strike's damage carries Iron Creed's threat bonus
             cast_threat = dict(holy_strike=t['HSTRIKE_THREAT'], judgement=1.0, consecration=1.0)
             casts = {}
@@ -399,7 +418,7 @@ def model(c=CHAR, f=FIGHT, t=TALENTS, a=ASSUMPTIONS, swaps=None, only_stamina_we
             judgement=rate['judgement'] * per_j,
             holy_strike=rate['holy_strike'] * per_h,
             consecration=rate['consecration'] * per_c,
-            holy_shield=kept * r * sr['hs'] * lh * (a['HSHIELD_DMG'] + a['C_HSHIELD'] * st['SP']),
+            holy_shield=r * sr['hs'] * lh * (a['HSHIELD_DMG'] + a['C_HSHIELD'] * st['SP']),
             ret_aura=(r * (sr['hit'] + sr['crit'] + sr['blk'] + sr['bcrit']) * lr * (a['RET_BASE'] + a['C_RET'] * st['SP'])) if a['RET'] else 0.0,
             shield_spike=blocks * a['SPIKE_PER_BLOCK'] * st['SPIKE_DMG'],
             other=a['CONST_DPS'])

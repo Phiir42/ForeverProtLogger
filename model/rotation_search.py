@@ -69,6 +69,7 @@ class RotationRules:
     shield_mana_per_proc: float = 0
     shield_crusader_threat_per_proc: float = 0
     shield_fury_threat_per_proc: float = 0      # Seal of Fury on the Reckoning swings a Holy Shield block brings
+    shield_fury_prevention_per_proc: float = 0  # and its absorb on them
     melee_swing_seconds: float = 0   # for a described fight (rotation_theory): your swings refresh Crusader's debuff
     shield_refund_icd: float = 3
     shield_refund_mana: float = 0
@@ -233,8 +234,10 @@ class _Fight:
         threat = r.shield_threat_per_proc
         if self.has_crusader(state, time):
             threat += r.shield_crusader_threat_per_proc
-        if self.active_seal(state, time) == FURY:
+        fury = self.active_seal(state, time) == FURY
+        if fury:
             threat += r.shield_fury_threat_per_proc
+            state.prevented += procs * r.shield_fury_prevention_per_proc
         self.add_threat(state, procs * threat, time)
         state.prevented += procs * r.shield_prevention_per_proc
         state.mana = min(state.mana_cap, state.mana + procs * r.shield_mana_per_proc)
@@ -301,10 +304,12 @@ class _Fight:
                 income += shield_seconds * r.shield_mana_per_second
             elif r.shield_procs_per_second > 0:
                 shield_seconds = min(shield_seconds, state.charges / r.shield_procs_per_second)
-                split = min(shield_seconds, max(0, state.crusader_end - start))
-                for offset, active in ((0, split), (split, shield_seconds - split)):
-                    if active > 0:
-                        self.shield_procs(state, r.shield_procs_per_second * active, start + offset + active / 2)
+                # pieces split where Crusader's debuff or Seal of Fury ends, so each piece is priced at one state
+                cuts = sorted({0.0, shield_seconds,
+                               *(x for x in (state.crusader_end - start, state.seal_end - start)
+                                 if 0 < x < shield_seconds)})
+                for a, b in zip(cuts, cuts[1:]):
+                    self.shield_procs(state, r.shield_procs_per_second * (b - a), start + (a + b) / 2)
                 income += shield_seconds * r.shield_mana_per_second
         state.mana = min(state.mana_cap, state.mana + income)
 
@@ -437,7 +442,8 @@ class _Fight:
             result.ground_spell = name
 
     def result(self, state, floor=0, pruned=False):
-        # absorbs and Holy Shield's blocks can't prevent more than came in (low-level enemies)
+        # absorbs and Holy Shield's blocks can't prevent more than came in (low-level enemies); rules with no
+        # incoming damage (base_damage_per_second 0) leave the damage unmodeled, not zero
         prevented = min(state.prevented, state.damage) if state.damage > 0 else state.prevented
         return Result(state.casts, state.threat, prevented, max(0, state.damage - state.prevented),
                       state.mana, state.issues, state.early_threat, prevented + EPSILON >= floor, pruned)
@@ -477,7 +483,10 @@ def _choices(encounter, state, names, deadlines):
 
 
 def _rank(state, floor, *, final=False):
-    defense = min(state.prevented, floor)
+    # prevention counts only up to the damage that came in so far, as in the final Result
+    prevented = (min(state.prevented, state.damage) if isinstance(state, _State) and state.damage > 0
+                 else state.prevented)
+    defense = min(prevented, floor)
     mana = state.mana if isinstance(state, _State) else state.mana_remaining
     if final and defense < floor - EPSILON:
         return defense, state.threat, state.early_threat, mana

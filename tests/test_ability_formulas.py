@@ -84,6 +84,11 @@ class HitTableTest(unittest.TestCase):
         t = af.hit_table(48, 40, hit=10)
         self.assertLess(t["OWN_MISS"], -1)
 
+    def test_spare_expertise_survives_an_expertise_swap(self):
+        t = af.hit_table(48, 48, hit=10, expertise=5)
+        self.assertLess(t["MOB_DODGE"], -1)
+        self.assertLess(t["MOB_PARRY"], -1)
+
     def test_level_1_against_level_60(self):
         t = af.hit_table(1, 60, hit=0)
         self.assertAlmostEqual(t["MOB_DODGE"] + t["MOB_PARRY"], 100)
@@ -179,11 +184,14 @@ class TheoryTest(unittest.TestCase):
         self.assertEqual(tried[0][3].issues, ())
 
     def test_a_spellbook_entry_without_cost_or_cooldown_takes_the_models(self):
-        self.ch.spells = dict(self.ch.spells, **{"Holy Strike": dict(gcd=1.5)})
+        # What rotation_observations.spell_rules reads from a slimmed entry: cost 0, no cooldowns.
+        self.ch.spells = dict(self.ch.spells, **{"Holy Strike": dict(mana_cost=0, cooldown=None, gcd=None)})
+        self.ch.bases = {k: v for k, v in self.ch.bases.items() if k != "Holy Strike"}
         rules, _ = self.rt.rules_for(self.ch, self.data, self.fight)
         strike = rules.actions["Holy Strike"]
         self.assertEqual(strike.cooldown, self.ch.model.ASSUMPTIONS["HSTRIKE_CD_TRUE"])
-        self.assertGreater(strike.cost, 0)
+        self.assertEqual(strike.cost, self.ch.model.ASSUMPTIONS["COST_HSTRIKE"])
+        self.assertEqual(strike.gcd_seconds(1.5), 1.5)
 
     def test_swings_keep_crusader_up_and_holy_shield_blocks_carry_the_seal(self):
         rules, _ = self.rt.rules_for(self.ch, self.data, self.fight)

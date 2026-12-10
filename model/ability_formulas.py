@@ -121,15 +121,17 @@ def hit_table(level, mob_level, hit, crit=None, expertise=0.0):
     gap = 5 * (mob_level - level)
     base = min(melee_base_miss(gap), 100.0)
     spell = spell_base_miss(mob_level - level)
-    # expertise on the sheet takes off dodge and parry (the gear model then takes off only a change in expertise)
-    dodge, parry = max(0.0, DODGE_SCALE * base - expertise), max(0.0, PARRY_SCALE * base - expertise)
+    dodge, parry = DODGE_SCALE * base, PARRY_SCALE * base
     if dodge + parry > 100:     # far above your level
         dodge, parry = 100 * dodge / (dodge + parry), 100 * parry / (dodge + parry)
-    # Misses stay below zero by the hit above the cap: the model takes max(0, miss - hit change), so a hit swap
-    # on a capped character only counts the hit it takes below the cap. Each probability stays within 0-100%.
-    miss = min(base - hit, 100.0 - dodge - parry)
+    # Expertise on the sheet takes off dodge and parry, and hit off the misses. Like the misses, dodge and parry
+    # stay below zero by the expertise above the cap: the model takes max(0, chance - change), so a swap on a capped
+    # character only counts what it takes below the cap. Each effective probability stays within 0-100%.
+    dodge, parry = dodge - expertise, parry - expertise
+    avoided = max(0.0, dodge) + max(0.0, parry)
+    miss = min(base - hit, 100.0 - avoided)
     out = dict(OWN_MISS=miss, MOB_DODGE=dodge, MOB_PARRY=parry,
-               GLANCE=min(max(0.0, 10.0 + 2 * gap), 40.0, max(0.0, 100.0 - max(0.0, miss) - dodge - parry)) / 100,
+               GLANCE=min(max(0.0, 10.0 + 2 * gap), 40.0, max(0.0, 100.0 - max(0.0, miss) - avoided)) / 100,
                JUDGE_MISS=min(base - hit, 100.0), CONS_MISS=min(spell - hit, 100.0),
                HSH_MISS=min(max(0.0, spell - hit), 100.0), RET_MISS=min(max(0.0, spell - hit), 100.0))
     if crit is not None:

@@ -126,12 +126,18 @@ def rules_for(ch, data, fight):
         if not rule or name == CRUSADER and not (single and evidence["crusader_power"]):
             continue
         threat, bonus = direct.get(name, (0, 0))
-        cost, cooldown = rule.get("mana_cost"), rule.get("cooldown")
-        if cost is None or cooldown is None:   # a slimmed snapshot keeps neither: the model's values, not 0
+        cost, cooldown, gcd = rule.get("mana_cost"), rule.get("cooldown"), rule.get("gcd")
+        if cooldown is None and gcd is None:
+            # A slimmed spellbook entry keeps no cooldowns, and its cost reads as 0: the model's values instead.
+            # Every modeled ability but the two Judgements is on the global cooldown.
+            cost = cost or fallback(name, data, 0)
+            cooldown = fallback(name, data, 1)
+            gcd = name not in (JUDGE, SWIFT)
+        elif cost is None or cooldown is None:
             cost = fallback(name, data, 0) if cost is None else cost
             cooldown = fallback(name, data, 1) if cooldown is None else cooldown
         actions[name] = Action(cost=cost, cooldown=cooldown,
-                               gcd=rule.get("gcd") or False, threat=threat, crusader_threat=bonus,
+                               gcd=gcd or False, threat=threat, crusader_threat=bonus,
                                requires_target=name in (JUDGE, SWIFT, STRIKE),
                                seal=name if name.startswith("Seal of ") else None)
     rules = RotationRules(actions=actions, melee_swing_seconds=ch.char["SPEED"], **fields)
@@ -192,8 +198,8 @@ def add_ground_ranks(ch, rules, data):
     top_row = ranks[top]
     actions = dict(rules.actions, **{GROUND: replace(base, cost=top_row["mana"] or base.cost)})
     for rank, row in sorted(ranks.items()):
-        if rank >= top or row["ticks"] != rules.consecration_ticks:
-            continue
+        if rank >= top or row["ticks"] != rules.consecration_ticks or not row["mana"]:
+            continue    # no cost read (a slimmed spellbook): the rank can't be priced
         primary = (row["tick"] + coeff * sp) / (top_row["tick"] + coeff * sp)
         extra = row["extra_tick"] / top_row["extra_tick"] if top_row["extra_tick"] else 0
         actions[f"{GROUND} (Rank {rank})"] = replace(
@@ -278,7 +284,7 @@ def with_shieldsworn(rules, evidence, data, model, shared_cooldown=False):
         return None
     a = {**model.ASSUMPTIONS, **{k: (v.get("value") if isinstance(v, dict) else v)
                                  for k, v in data["ASSUMPTIONS"].items()}}
-    lands = 1 - (max(0.0, a["OWN_MISS"]) + a["MOB_DODGE"] + a["MOB_PARRY"]) / 100
+    lands = 1 - (max(0.0, a["OWN_MISS"]) + max(0.0, a["MOB_DODGE"]) + max(0.0, a["MOB_PARRY"])) / 100
     cooldown = max(strike.cooldown - SHIELDSWORN_CD, strike.gcd_seconds(rules.gcd))
     if shared_cooldown:  # the extra return at Holy Shield's block rate, after the blocks' internal cooldown
         blocks = evidence["blocks_per_second"][1]
@@ -455,7 +461,8 @@ def check(paths, db_path=None):
                 lines.append(f"| {HIT_NAMES[key]} at {sp} spell power | {mine:.1f} | {log:.1f} | "
                              f"{diff:+.2f} ({diff / log:+.1%}) |")
                 continue
-            mine = max(0.0, values[key]) if key.endswith("_MISS") or key == "JUDGE_CRIT" else values[key]  # below 0: spare
+            # below 0: spare hit or expertise, or a Judgement crit chance that a gear change would add to
+            mine = max(0.0, values[key]) if key.endswith("_MISS") or key in ("JUDGE_CRIT", "MOB_DODGE", "MOB_PARRY")                 else values[key]
             diff = mine - log
             lines.append(f"| {key} | {mine:.4g} | {log:.4g} | {diff:+.3g} |")
         lines.append("")
