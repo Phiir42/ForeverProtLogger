@@ -33,6 +33,7 @@ class Action:
     ground_crusader_threat_per_tick: float | None = None
     # Threat added when the cast lands while Holy Shield is up, without spending a charge (Shieldsworn's Holy Strike).
     shield_echo_threat: float = 0
+    shield_echo_crusader_threat: float = 0
 
     def gcd_seconds(self, default):
         return default if self.gcd is True else float(self.gcd)
@@ -413,7 +414,7 @@ class _Fight:
             if not a.requires_target or self.targets(time):
                 self.add_threat(result, a.threat + a.crusader_threat * has_crusader, time)
                 if a.shield_echo_threat and result.shield_end > time and result.charges > EPSILON:
-                    self.add_threat(result, a.shield_echo_threat, time)
+                    self.add_threat(result, a.shield_echo_threat + a.shield_echo_crusader_threat * has_crusader, time)
         result.prevented += a.prevention
         new_seal = a.seal or (name if name in self.seal_durations else None)
         if new_seal:

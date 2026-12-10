@@ -136,10 +136,22 @@ def run(ch, ranks, shieldsworn, fight, length, start, step, width, shared_cooldo
     if best is None:
         return None
     result = best[3]
-    strikes = sum(1 for _, n in result.casts if n == STRIKE)
-    uptime = min(1.0, strikes * 6 / length)
+    times = [t for t, n in result.casts if n == STRIKE]
+    strikes = len(times)
+    uptime = iron_creed_uptime(times, length)
     taken = rt.taken(result, length) * (1 - IRON_CREED_DR * ranks["IronCreed"] * uptime)
     return dict(threat=best[0] / length, taken=taken, order=rt.order_text(best[1], rules), strikes=strikes)
+
+
+def iron_creed_uptime(times, length, duration=6.0):
+    """Share of the pull with Iron Creed up: each strike starts or refreshes it for 6 s, and the pull ends at
+    length."""
+    covered, end = 0.0, 0.0
+    for t in sorted(times):
+        start = max(t, end)
+        end = min(length, t + duration)
+        covered += max(0.0, end - start)
+    return covered / length if length else 0.0
 
 
 def report(base, mobs_list, length, start, step, width, shared_cooldown=False, keep_pursuit=False):

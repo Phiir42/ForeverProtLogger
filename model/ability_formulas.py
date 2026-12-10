@@ -11,9 +11,9 @@ enemy level has a result:
   Consecration and Holy Shield keep the full coefficient on every rank (tooltips at 99 and 147 spell power).
 - Weapon damage, armor and crits stay in forever_prot_weights_model.py, which already computes them from the
   character sheet and the Classic armor formula.
-- Hit table. Classic formulas on the skill difference (5 per level), with Forever's single hit stat taking off
-  melee and spell misses alike. ASSUMED_RULES lists what the December logs do not settle. Above your level the
-  table is unchecked.
+- Hit table. The Classic formulas on the skill difference (5 per level), with Forever's single hit stat taking off
+  melee and spell misses alike. Enemies dodge and parry about half as often as in Classic below your level
+  (DODGE_SCALE, PARRY_SCALE, measured). ASSUMED_RULES lists the rest. Above your level the table is unchecked.
 - Three terms no tooltip shows are fitted to the logs (LOG_CALIBRATION): Holy Strike's extra spell power
   scaling, Retribution Aura's spell power scaling and Judgement's lower crit chance.
 - Righteous Fury. Holy threat multiplies: 1.8 for all threat times 1.9 for Holy (measured, 1.92x physical).
@@ -66,10 +66,21 @@ LOG_CALIBRATION = dict(
     C_RET_EXTRA=0.056,
 )
 
+# Enemy dodge and parry against you, as a share of the Classic chance (5% at equal level, 0.04% less per skill point
+# below): your white swings and Holy Strikes on enemies 1-9 levels below you in the logs of 8-9 Dec (Zul'Farrak at
+# 47, Badlands at 48; your level from the addon's pull records, the enemy's from the advanced log block) dodged 40
+# and parried 50 of 2,542, where the Classic chance expects 78.5 each. scripts/level_gap_outcomes.py makes the table.
+# None at 27-29 levels below (0 of 521), as the scaled formula gives. Above your level: unmeasured, same scaling.
+DODGE_SCALE = 0.51  # +/- 0.08
+PARRY_SCALE = 0.64  # +/- 0.09
+
+
 ASSUMED_RULES = {
     "melee miss": "5% at equal level, 0.04% per skill point below, 0.1% per point above up to 10, then 0.4%; less hit",
-    "dodge, parry": "the same base as the miss chance; hit does not reduce them",
-    "glancing": "10% + 2% per skill point of the gap, so 0 on any mob below your level",
+    "dodge, parry": "the Classic base (as the miss chance) times 0.51 and 0.64, measured below your level; hit "
+                    "does not reduce them",
+    "glancing": "10% + 2% per skill point of the gap, so 0 on any mob below your level (the logs show 1-4% "
+                "glancing 5-7 levels below, which this leaves out), at most 40%",
     "crit against lower mobs": "+0.04% per skill point the mob is below you (Judgement; the model keeps the sheet's "
                                "crit for the other abilities)",
     "Judgement miss": "the melee miss chance less hit (a ranged attack since 11 Nov; 0 in both 9 Dec logs, 5.2% "
@@ -104,11 +115,16 @@ def hit_table(level, mob_level, hit, crit=None):
     """The model's miss, avoidance and glancing entries for one enemy level (percentages), and Judgement's crit
     chance when the sheet's crit is given."""
     gap = 5 * (mob_level - level)
-    base = melee_base_miss(gap)
-    spell = max(0.0, spell_base_miss(mob_level - level) - hit)
-    glance = max(0.0, 10.0 + 2 * gap)
-    out = dict(OWN_MISS=max(0.0, base - hit), MOB_DODGE=base, MOB_PARRY=base, GLANCE=glance / 100,
-               JUDGE_MISS=max(0.0, base - hit), CONS_MISS=spell, HSH_MISS=spell, RET_MISS=spell)
+    base = min(melee_base_miss(gap), 100.0)
+    spell = spell_base_miss(mob_level - level)
+    dodge, parry = DODGE_SCALE * base, PARRY_SCALE * base
+    # Misses stay below zero by the hit above the cap: the model takes max(0, miss - hit change), so a hit swap
+    # on a capped character only counts the hit it takes below the cap. Each probability stays within 0-100%.
+    miss = min(base - hit, 100.0 - dodge - parry)
+    out = dict(OWN_MISS=miss, MOB_DODGE=dodge, MOB_PARRY=parry,
+               GLANCE=min(max(0.0, 10.0 + 2 * gap), 40.0, max(0.0, 100.0 - max(0.0, miss) - dodge - parry)) / 100,
+               JUDGE_MISS=min(base - hit, 100.0), CONS_MISS=min(spell - hit, 100.0),
+               HSH_MISS=min(max(0.0, spell - hit), 100.0), RET_MISS=min(max(0.0, spell - hit), 100.0))
     if crit is not None:
         out["JUDGE_CRIT"] = max(0.0, crit - 0.04 * gap + LOG_CALIBRATION["JUDGE_CRIT_OFFSET"])
     return out
@@ -205,4 +221,6 @@ def assumptions(bases, level, mob_level, hit, coefficients=None, crit=None):
         out["HSHIELD_DMG"] = bases["Holy Shield"][pick["Holy Shield"]]["per_block"]
     if pick.get("Retribution Aura"):
         out["RET_BASE"] = bases["Retribution Aura"][pick["Retribution Aura"]]["per_hit"]
+    elif "Retribution Aura" in bases:
+        out["RET"] = False      # not learned at this level
     return out, pick
