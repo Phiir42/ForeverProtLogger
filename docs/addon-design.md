@@ -384,8 +384,10 @@ while the bank is open: `time, date, addon_version, schema_version, containers =
 [{ bag, slots, kind }], gear, consumables, missing, layout_source`. The containers are every
 `Enum.BagIndex` value whose key contains "Bank" (case-insensitive) and has slots, plus
 `BANK_CONTAINER` if it is a number. On this client `Enum.BagIndex.Keyring` is -1, so -1 is
-never taken to be the bank. The first scan, with 0.4.0 on 2026-12-09 at 13:48, found one
-container, `CharacterBankTab_1` (bag 6, 48 slots), with 15 consumable stacks and no gear.
+never taken to be the bank. The scan kept in the SavedVariables, with 0.4.0 on 2026-12-09 at
+13:48:36, found one container, `CharacterBankTab_1` (bag 6, 48 slots), with 15 kinds of
+consumable (35 items) and no gear. An earlier scan at 13:37:58, before the 0.4.0 login
+snapshot #14, was overwritten, since `DB.bank` keeps only the latest; its version isn't recorded.
 `layout_source` still says the list is assumed: account bank tabs haven't been seen.
 
 ### Pull
@@ -469,17 +471,19 @@ GetAddOnRestrictionState/IsAddOnRestrictionActive` (exist; raise without a type)
 0.4.0 have logging on), the bank's container (`CharacterBankTab_1`, see [Bank scan](#bank-scan-dbbank)),
 `GetSpellBonusDamage(2)` at combat entry outdoors (`holy_sp_source` "live" in all 13 pulls of
 0.4.0), `UnitDetailedThreatSituation(player, target)` read through whole pulls (83 pulls with
-samples, 64 of them holding a value after 2 s, the latest at 89.6 s), and `UnitGUID("target")`
+samples, 64 of them holding a value after 2 s, the latest at 89.6 s), `UnitGUID("target")`
 in combat (149 target markers, none hidden; such a GUID differs from the combat log's except
-in its unit type, map and NPC ID).
+in its unit type, map and NPC ID), and `UNIT_THREAT_LIST_UPDATE` firing in combat (inferred
+from counts: the 83 pulls made 4567 threat reads, while the first read, the 1 s tick and the
+target changes allow at most 2257, and 70 pulls exceed what those allow).
 
 **Assumed** (not yet seen working on Forever): the `ITEM_ENCHANT_TIME_LEFT_*` and
 `TRANSMOGRIFIED_HEADER` strings, `LoggingCombat(false)` switching logging off,
 `C_RestrictedActions.CheckAllowProtectedFunctions` (not called), the restriction-type `Enum`
 table, GameTooltip `SetHyperlink`, `C_TooltipInfo.GetUnitDebuffByAuraInstanceID`,
 `C_CVar.GetCVar` (a fallback), account bank tabs among the `Enum.BagIndex` entries,
-`GetSpellBonusDamage(2)` at combat entry inside an instance, and `UNIT_THREAT_LIST_UPDATE`
-firing in combat (0.2.0 counted 97 in its session, but not when). Each is called under `pcall`, and a
+`GetSpellBonusDamage(2)` at combat entry inside an instance, and when `UNIT_THREAT_LIST_UPDATE`
+fires relative to a threat change (a read that finds no change isn't stored). Each is called under `pcall`, and a
 missing one is recorded in the snapshot's `missing` or `api` fields, never an error.
 
 ## Test scenarios (harness in `tests/`)
