@@ -1,5 +1,11 @@
 # Changelog
 
+## Trinket use effects in the gear scores (2026-12-09)
+
+- The gear scores count a trinket's use effect when `constants.yaml` lists it (`use_effects`: health and mana per use, cooldown). A use counts once per cooldown of dungeon time, spread over the pulls: min(1, `PULL_INTERVAL` / cooldown) uses per pull, its health as healing per second against the damage you take and its mana as MP5. `PULL_INTERVAL` is a new export value, the mean time from one pull's start to the next in the same log, gaps capped at 600 s (`export.pull_gap_cap_s`); 71.4 s over the Zul'Farrak pulls of 9 December.
+- Satchel of Potions is listed with 80 health and 188 mana per use, read from Phiir's 62 uses in the logs of 20 Nov - 9 Dec. With it, swapping Satchel of Potions for Mithril Insignia scores -0.6 to +0.5 in the Zul'Farrak profiles (it was +1.3 to +2.6 with the Satchel at zero), so Mithril Insignia's best slot is Dog Whistle's (+1.3 to +2.6).
+- The score table marks such an item "Use effect averaged over pulls", and keeps it out of the tooltip's approximate estimates.
+
 ## Rallying Cry of the Dragonslayer (2026-12-09)
 
 - The exporter reads Forever's Rallying Cry of the Dragonslayer tooltip ("Increases critical chance of all spells and attacks by 10%, increases Attack Power by 140, and increases spell damage and healing by up to 80") as 10% crit, 140 attack power and 80 spell power. Before, it read nothing from that wording and stopped on every snapshot taken under the buff (#16 to #21 of 9 December). "increases Attack Power by" in lower case now reads as attack power.
