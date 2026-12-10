@@ -38,6 +38,7 @@ SLOT_NAMES = {1: "head", 2: "neck", 3: "shoulder", 5: "chest", 6: "waist", 7: "l
 # Inputs
 # ---------------------------------------------------------------------------
 def load_inputs(path):
+    """Read an fpl_export.py file; exit if any of the model's sections is missing."""
     with open(path, encoding="utf-8") as f:
         data = json.load(f)
     missing = [s for s in SECTIONS if s not in data]
@@ -108,12 +109,14 @@ def run(m, d, pulls=None, **kw):
 
 
 def scenarios(d):
+    """The four weightings: the file's pull size, single target, survival only and threat counted double."""
     n = d["FIGHT"]["N_MOBS"]
     return [(f"{n:g}-mob pull", {}), ("single target", dict(SINGLE)),
             ("survival only", dict(LAM=0.0)), ("threat double", dict(LAM=2.0))]
 
 
 def print_weights(m, d, pulls, out):
+    """Print the weights for each scenario and the model's built-in item list scored with them."""
     for label, kw in scenarios(d):
         w, _, _, runs = run(m, d, pulls, **kw)
         if pulls:
@@ -133,6 +136,7 @@ def general_weights(m, d, pulls):
 
 
 def item_score(weights, stats):
+    """Weighted sum of an item's stats."""
     return sum(weights.get(k, 0.0) * v for k, v in (stats or {}).items())
 
 
@@ -175,6 +179,7 @@ def weapon_swap(m, d, pulls, cur, new):
 
 
 def with_enchant(r):
+    """An item record's stats plus its enchant's."""
     tot = collections.Counter()
     for part in (r.get("stats") or {}, r.get("enchant") or {}):
         for k, v in part.items():
@@ -193,6 +198,7 @@ def plus(*parts, sign=None):
 
 
 def set_pieces_of(line):
+    """The piece count a set bonus line needs, from its '(n) Set:' prefix or its pieces field."""
     m = re.match(r"^\((\d+)\) Set:", line.get("text") or "")
     return int(m.group(1)) if m else line.get("pieces")
 
@@ -273,6 +279,7 @@ def mithril_spike(item):
 
 
 def complete_weapon(item):
+    """True when the item has numeric min and max damage and a positive speed."""
     weapon = (item or {}).get("weapon") or {}
     return all(isinstance(weapon.get(k), (int, float)) for k in ("min", "max", "speed")) and weapon["speed"] > 0
 
@@ -315,6 +322,7 @@ def use_effect_stats(item, assumptions):
 
 
 def use_effect_text(item, assumptions):
+    """One line describing a use effect: health and mana per use and the share of pulls it is ready for."""
     use = item["use_effect"]
     per_pull = min(1.0, assumptions["PULL_INTERVAL"] / use["cooldown_s"])
     parts = [f"{use[k]:g} {label}" for k, label in (("heal", "health"), ("mana", "mana")) if use.get(k)]
@@ -502,6 +510,7 @@ def evaluate_gear(m, data, d, pulls, *, general=True):
 
 
 def gear(m, data, d, pulls, out):
+    """Print the general-purpose weights and each item comparison (--gear)."""
     items = data.get("items") or {}
     result = evaluate_gear(m, data, d, pulls)
     rows, weights = result["rows"], result["weights"]
