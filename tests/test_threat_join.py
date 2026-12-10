@@ -4,6 +4,7 @@ These check which log line lands in each interval, which mob a sample describes,
 the Righteous Fury damage fit on synthetic data.
 """
 import copy
+import csv
 import datetime as dt
 import io
 import os
@@ -454,6 +455,66 @@ class RighteousFuryState(unittest.TestCase):
         self.assertEqual(self.states(cached, [restart]), ["unknown"] * 3)
         self.assertEqual(self.states(dict(buffs=[25780], buffs_source="live"), [restart]), ["up"] * 3,
                          "a restart before a live read at the start doesn't matter")
+
+
+class CachedBuffRead(unittest.TestCase):
+    """A buff read cached 60 s before the pull reaches back for the Righteous Fury state only. Target matching, the
+    intervals, the time-shift scan and the logging check use the pull's own log lines, as with a live read."""
+    HEADER = f"{stamp(-100)}  COMBAT_LOG_VERSION,22,ADVANCED_LOG_ENABLED,1,BUILD_VERSION,1.60.1,PROJECT_ID,18"
+    EARLIER = [swing(-30, LOG_B, 80), died(-29, LOG_B)]      # a mob of the same NPC ID, from an earlier pull
+    OWN = [spell(0.4, LOG_A, 20922, "Consecration", 2, 20), spell(1.4, LOG_A, 20922, "Consecration", 2, 20)]
+    LIVE = dict(buffs_source="live")
+    CACHED = dict(buffs_source="cache", buffs_age_s=60.0)
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.consts = copy.deepcopy(fe.load_constants())
+        self.consts["character"]["guid"] = ME
+
+    def run_pull(self, lines, **buffs):
+        """tj.run's output and CSV rows for one pull, Righteous Fury up in its buff read, readings 68 and 136."""
+        log = os.path.join(self.tmp.name, "WoWCombatLog-121226_205820.txt")
+        with open(log, "w", encoding="utf-8", newline="\r\n") as fh:
+            fh.write("\n".join([self.HEADER] + lines) + "\n")
+        csv_path = os.path.join(self.tmp.name, "rows.csv")
+
+        class Args:
+            since = until = logs = lag = pull = None
+            lag_scan, summary_only, csv = True, False, csv_path
+
+        record = dict(samples="0.500 1 3 100 255 68 0;1.500 1 3 100 255 136 0", targets=f"0 0.000 {MARK_A} 10")
+        pull = dict(id=7, date="2026-12-12 21:00:00", start=S, duration=2.0, threat=record, buffs=[25780], **buffs)
+        out = io.StringIO()
+        self.assertEqual(tj.run(dict(pulls=[pull]), self.consts, Args, out=out, log_paths=[log]), 0)
+        with open(csv_path, encoding="utf-8", newline="") as fh:
+            return out.getvalue(), list(csv.DictReader(fh))
+
+    def test_mobs_of_earlier_pulls_are_not_candidates(self):
+        live, live_rows = self.run_pull(self.EARLIER + self.OWN, **self.LIVE)
+        self.assertIn(f"target 0 from 0.00 s: {LOG_A} (the log: the mob of the marker's NPC ID)", live)
+        self.assertRegex(live, r"0\.50 +68 +\+68  Consecration 20 \[2\]; from 0 at the pull's start\n")
+        self.assertRegex(live, r"1\.50 +136 +\+68  Consecration 20 \[2\]\n")
+        cached, cached_rows = self.run_pull(self.EARLIER + self.OWN, **self.CACHED)
+        self.assertEqual(cached, live, "the same match, rows, summary and time-shift scan")
+        self.assertEqual(cached_rows, live_rows)
+
+    def test_a_pull_without_log_lines_of_its_own_is_logging_off(self):
+        for buffs in (self.LIVE, self.CACHED):
+            text, rows = self.run_pull(self.EARLIER, **buffs)
+            self.assertIn("pull #7 2026-12-12 21:00:00: nothing of yours in the combat logs (logging off?)", text)
+            self.assertIn("\n0 pull(s) with samples and log lines", text)
+            self.assertNotIn(LOG_B, text, "not the mob that died 30 s before the pull")
+            self.assertEqual(rows, [])
+
+    def test_the_cached_read_is_still_replayed(self):
+        removed = player_aura(-20, self.consts["names"]["righteous_fury"], "SPELL_AURA_REMOVED")
+        lines = self.EARLIER[:1] + [removed] + self.EARLIER[1:] + self.OWN
+        _, live_rows = self.run_pull(lines, **self.LIVE)
+        _, cached_rows = self.run_pull(lines, **self.CACHED)
+        self.assertEqual([r["rf_state"] for r in live_rows], ["up", "up"], "a removal before a live read is in it")
+        self.assertEqual([r["rf_state"] for r in cached_rows], ["down", "down"], "removed 40 s after the cached read")
+        self.assertEqual([dict(r, rf_state=None) for r in cached_rows], [dict(r, rf_state=None) for r in live_rows])
 
 
 class RighteousFuryTooltip(unittest.TestCase):

@@ -536,7 +536,7 @@ def run(db, consts, args, out=None, log_paths=None):
     margin = tc["margin_s"] + max(abs(offset) for offset in lags)
     options = dict(lead=tc["margin_s"], no_threat_casts=set(tc.get("no_threat_casts") or ()))
 
-    def first_needed(p):        # a cached buff read is replayed from when it was made
+    def first_needed(p):        # rf_state replays a cached buff read from when it was made
         age = fe.num(p.get("buffs_age_s")) if p.get("buffs_source") == "cache" else None
         return p["start"] - margin - (age if age and age > 0 else 0.0)
 
@@ -552,16 +552,17 @@ def run(db, consts, args, out=None, log_paths=None):
     data, all_rows = [], []
     for p in pulls:
         parsed = parse_threat(p["threat"])
-        lo, hi = first_needed(p), p["start"] + float(p.get("duration") or 0) + margin
+        lo, hi = p["start"] - margin, p["start"] + float(p.get("duration") or 0) + margin
         first = bisect.bisect_left(events, lo, key=event_time)
         last = bisect.bisect_right(events, hi, lo=first, key=event_time)
-        ev = events[first:last]
+        ev = events[first:last]         # the pull's own lines: earlier ones would bring in mobs of earlier pulls
         if not any(e["kind"] not in ("died", "player_aura", "header") for e in ev):
             print(f"\npull #{p.get('id')} {p.get('date')}: nothing of yours in the combat logs (logging off?)", file=out)
             continue
         data.append((p, parsed, ev))
         rows, spans = intervals(p, parsed, ev, lag, single, **options)
-        rf_state(p, rows, ev, lag, auras, buff_info, consts)
+        since_read = bisect.bisect_left(events, first_needed(p), key=event_time)
+        rf_state(p, rows, events[since_read:last], lag, auras, buff_info, consts)
         all_rows += rows
         if not args.summary_only:
             print_pull(p, parsed, rows, spans, out)
