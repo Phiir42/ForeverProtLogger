@@ -453,7 +453,7 @@ local function slotSpell(slot)
     end
     if not plainNumber(id) then return nil end
     local info = call("spell_name", C_Spell and C_Spell.GetSpellInfo, id)
-    return type(info) == "table" and plainString(info.name) and info.name or nil
+    return type(info) == "table" and plainString(info.name) and info.name or nil, id
 end
 
 -- The action slot a button shows: its `action` field (Blizzard bars), LibActionButton's `_state_action`, or its
@@ -520,17 +520,19 @@ local function buttonsByName()
     local now = GetTime()
     if R.bar and R.bar_time and not R.slots_changed and now - R.bar_time < 5 then return R.bar end
     R.slots_changed = nil
-    local map = {}
+    local map, ids = {}, {}
     for _, button in ipairs(candidates()) do
         local slot = slotOf(button)
         local shown = type(button.IsVisible) ~= "function" or button:IsVisible()
-        local name = shown and slot and slotSpell(slot)
+        local name, id
+        if shown and slot then name, id = slotSpell(slot) end
         if name then
             map[name] = map[name] or {}
             table.insert(map[name], button)
+            ids[button] = id
         end
     end
-    R.bar, R.bar_time = map, now
+    R.bar, R.bar_ids, R.bar_time = map, ids, now
     return map
 end
 
@@ -612,6 +614,10 @@ local function hideGlow(g)
     end
 end
 
+local AURA_NAMES = { ["Devotion Aura"] = true, ["Retribution Aura"] = true, ["Concentration Aura"] = true,
+    ["Sanctity Aura"] = true, ["Fire Resistance Aura"] = true, ["Frost Resistance Aura"] = true,
+    ["Shadow Resistance Aura"] = true, ["Nature Resistance Aura"] = true, ["Arcane Resistance Aura"] = true }
+
 -- Outline the buttons holding `name` and clear the rest.
 function R.glow(names)
     if type(names) ~= "table" then names = { names } end
@@ -620,7 +626,14 @@ function R.glow(names)
     if on then
         local map = buttonsByName()
         for _, name in ipairs(names) do
-            for _, button in ipairs(map[name] or {}) do want[button] = true end
+            local list = map[name] or {}
+            -- an aura is valued at the spellbook's rank: when a button holds that rank, only it glows
+            local top = AURA_NAMES[name] and R.book and R.book[name] and R.book[name].spell_id
+            local exact = {}
+            for _, button in ipairs(list) do
+                if top and (R.bar_ids or {})[button] == top then table.insert(exact, button) end
+            end
+            for _, button in ipairs(#exact > 0 and exact or list) do want[button] = true end
         end
     end
     for button, g in pairs(R.glows) do
@@ -801,7 +814,10 @@ local function auraValues(profile)
     local p = scoreProfile(profile)
     if type(p) ~= "table" or type(p.auras) ~= "table" or type(p.weights) ~= "table" then return {} end
     local value = {}
+    -- a known aura whose numbers can't be read leaves no valid comparison: suggest nothing rather than the next best
+    local function known(name) return R.book and R.book[name] and true or false end
     local armor = described("Devotion Aura", "(%d+) additional armor") or described("Devotion Aura", "armor by (%d+)")
+    if not armor and known("Devotion Aura") then return {} end
     if armor then     -- the whole value for this rank's armor; per point only for a rank the PC didn't list
         local whole = p.auras["Devotion Aura +" .. armor]
         if plainNumber(whole) then value["Devotion Aura"] = whole
@@ -812,6 +828,7 @@ local function auraValues(profile)
     end
     for name, school in pairs(AURA_SCHOOL) do
         local r = described(name, "(%d+) additional") or described(name, "resistance by (%d+)")
+        if not r and known(name) then return {} end
         -- the whole aura against no aura, for its exact points: resistance stops counting at the cap
         local v = r and p.auras[school .. " resistance +" .. r]
         if plainNumber(v) then value[name] = v end

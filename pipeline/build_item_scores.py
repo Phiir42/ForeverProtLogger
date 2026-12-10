@@ -235,8 +235,8 @@ def report(cache):
     for name, reason in cache["omitted"].items():
         rows.extend(["", f"No comparison available for {name}. {reason}"])
     if all(p.get("auras") for p in profiles):
-        rows += ["", "## Auras", "", "Against no aura, in Stamina equivalents. Devotion Aura is per 100 armor; the addon multiplies "
-                 "by the armor in your rank's tooltip. A resistance aura has a whole value for each number of points, which the "
+        rows += ["", "## Auras", "", "Against no aura, in Stamina equivalents. Devotion Aura is shown per 100 armor; the addon uses the "
+                 "model's whole value for your rank's armor, and this per-armor value only for a rank it has no value for. A resistance aura has a whole value for each number of points, which the "
                  "addon looks up by your rank's points.", "",
                  "| Aura | " + " | ".join(p["label"] for p in profiles) + " |", "|---|" + "---:|" * len(profiles),
                  "| Retribution Aura | " + " | ".join(f"{p['auras']['Retribution Aura']:.1f}" for p in profiles) + " |",

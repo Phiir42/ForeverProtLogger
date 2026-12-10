@@ -411,6 +411,20 @@ class RotationDisplay(Base):
         self.assertEqual(self.buff_glow(), [])
         self.assertIsNone(g.G.FPLRotation.aura)
 
+    def test_only_the_spellbook_rank_of_an_aura_glows(self):
+        g = self.start(HIDDEN_COOLDOWNS + self.BUFF_BAR + "TestSlots[2] = 1032; TestSlots[3] = 465")
+        g.addAura({"spellId": 25780, "name": "Righteous Fury", "duration": 1800})
+        self.aura_weights(ret=20, armor=0.05)
+        self.assertEqual(self.buff_glow(), [2])          # rank 5 (1032), not rank 1 (465)
+
+    def test_an_unreadable_aura_description_suggests_nothing(self):
+        g = self.start(HIDDEN_COOLDOWNS + self.BUFF_BAR + "TestSlots[2] = 1032")
+        g.addAura({"spellId": 25780, "name": "Righteous Fury", "duration": 1800})
+        g.lua.execute("C_Spell.GetSpellDescription = function() return nil end")
+        self.aura_weights(ret=20, armor=0.05)
+        self.assertEqual(self.buff_glow(), [])
+        self.assertIsNone(g.G.FPLRotation.aura)
+
     def test_devotions_whole_value_for_its_rank_wins_over_per_point(self):
         g = self.start(HIDDEN_COOLDOWNS + self.BUFF_BAR + "TestSlots[2] = 1032")
         g.addAura({"spellId": 25780, "name": "Righteous Fury", "duration": 1800})
