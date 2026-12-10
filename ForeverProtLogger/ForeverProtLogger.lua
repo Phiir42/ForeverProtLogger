@@ -3234,6 +3234,7 @@ function Cmd.help()
     print("  /fpl threat [on|off]        threat samples in pulls (now " .. (DB.settings.threat and "on" or "off") .. ")")
     print("  /fpl rotation [help]        show or hide the rotation panel")
     print("  /fpl options                settings (also Esc > Options > AddOns)")
+    print("  /fpl minimap [on|off]       show or hide the minimap button")
     print("  /fpl debug on|off           debug mode (now " .. (DB.debug and "on" or "off") .. ")")
     print("  debug mode only: /fpl probe, /fpl probe show, /fpl probe cleu [stop], /fpl errors")
 end
@@ -3457,6 +3458,12 @@ function Cmd.run(msg)
     elseif cmd == "options" or cmd == "config" then
         if type(FPLOptions) == "table" then FPLOptions.open(U.say)
         else U.say("the settings page (Options.lua) is not installed") end
+    elseif cmd == "minimap" then
+        if type(FPLLauncher) == "table" then
+            local on = args[2] == "on" or (args[2] ~= "off" and not FPLLauncher.shown())
+            FPLLauncher.setShown(on)
+            U.say("minimap button " .. (FPLLauncher.shown() and "shown" or "hidden"))
+        else U.say("the minimap button (Launcher.lua) is not installed") end
     elseif cmd == "debug" then
         if args[2] == "on" then DB.debug = true elseif args[2] == "off" then DB.debug = false
         else DB.debug = not DB.debug end
