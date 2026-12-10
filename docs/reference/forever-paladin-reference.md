@@ -36,7 +36,7 @@ Changes that matter to the model:
 | Classic items | Many kept their names but changed stats. Several now carry spell power. Classic item data cannot be used for scoring. | [B] |
 | Downranking | Ranks far below your level lose spell power scaling and trigger talents less often. No formula published. | [G] |
 | Stamina | 15 health per point above the first 20 (hotfix 2026-12-01). | [B] |
-| Crits | Every spell can crit, including Consecration. Crits deal 200%. | [G] |
+| Crits | Every spell can crit, including Consecration. Guides say crits deal 200%, but Chris's logs show Consecration crits at ×1.5. Use ×1.5 for Consecration; other spells are not yet measured separately. | [L] for Consecration, [G] otherwise |
 | Holy resistance | None exists. Holy damage is not partially resisted, and Spell Penetration does nothing for Paladins. | [G] |
 | Judgement | Does not consume the Seal. Judgement debuffs last 40 s and are refreshed by your melee hits. Judgements are ranged attacks and use ranged hit chance, except Judgement of Command, which is melee. | [B] |
 | Blessings | Last 1 hour. Blessing of Kings is baseline at level 20. | [B] |
@@ -146,7 +146,7 @@ Example from the planner, with +120 defense at level 60: against a level 63 mob,
 
 ### 3.3 Block
 
-- Block value = shield block value + Strength / 20, then +15% per rank of Shield Specialization. A block removes that much damage.
+- Block value = 1.3 × (shield block value + block value on items) + Strength / 20 − 2, with 2/2 Shield Specialization. This was fitted to exact blocked amounts in Chris's logs. [L] Shield Specialization's +15% per rank multiplies the shield and item part only, not the Strength part. Guides give 1.3 × (shield + Strength / 20), which the logs contradict. A block removes that much damage.
 - Block value is weak in raids and strong in dungeons, where you take many small hits. [G]
 - Blocks also trigger Holy Shield damage, Shield Specialization mana and Reckoning.
 - Elementals can bypass the combat table, so their hits may not be blockable. [G]
@@ -237,7 +237,7 @@ Rank 8 here (97–121) is higher than the 81–105 in the community sim code. Bl
 
 Consecration is by far the most expensive button: 320 mana at rank 3 for 136 base damage per target over 8 s.
 
-**Holy Shield** (10 s cooldown, +30% block for 10 s, 4 charges, its damage causes 20% additional threat)
+**Holy Shield** (10 s cooldown, +30% block for 10 s by tooltip, 4 charges, its damage causes 20% additional threat). Measured in Chris's logs, Holy Shield adds about 24 points of effective block, not 30. [L]
 
 | Rank | Level | Mana | Holy damage per block | Spell ID |
 |---|---|---|---|---|
@@ -289,6 +289,8 @@ From the Wowhead guide, in agreement with one other guide and the open-source si
 | Holy Wrath | 19% |
 | Retribution Aura | 6% |
 
+The guide values for Judgement, Seal of Fury and Holy Shield predate the 18% cut of 2026-12-07. Fits to Chris's logs give Judgement 0.351, Seal of Fury 0.086 and Holy Shield 0.0625, close to the table values times 0.82. Use the fitted values. [L] Holy Strike is unsettled (question 16 in section 12).
+
 Wowhead's abilities guide (2026-11-21) prints the Consecration bonus for the first 4 enemies as "(9.5% of Spell Power) * 8" over 8 s. That is far above the 4.2% per tick in the table and may be a tooltip rendering error. [?] Comparing Consecration ticks on the first four targets with later targets in a log will settle it.
 
 The guide author also states that a Paladin cannot dodge, parry or block while casting. This is a cost of using Holy Wrath (cast time) and Hammer of Wrath while tanking. [G]
@@ -322,7 +324,7 @@ Holy Strike is nearly free and should be used on cooldown. Consecration on a sin
 | Tier | Talent | Ranks | Effect | Tag |
 |---|---|---|---|---|
 | 1 | Divine Intellect | 5 | +2% Intellect per rank | [B] |
-| 1 | Redoubt | 5 | 10% chance when hit by a damaging melee attack to gain +6% block per rank (30% at 5/5) for 10 s or 5 blocks | [B] trigger; [G] 30% |
+| 1 | Redoubt | 5 | 10% chance on an incoming melee attack to gain +6% block per rank (30% at 5/5 by tooltip) for 10 s or 5 blocks. Chris's logs show it also procs on attacks that were dodged, parried, blocked or missed, not only on damaging hits, and that the effective gain at 5/5 is about 23.5 points of block. | [L] trigger and 23.5; [B] tooltip |
 | 2 | Precision | 3 | +1% hit per rank, spells and attacks | [G] |
 | 2 | Guardian's Favor | 2 | Blessing of Protection cooldown −1 min per rank; Blessing of Freedom +3 s per rank | [B] |
 | 2 | Sacred Duty | 2 | Divine Shield, Divine Protection and Templar's Bulwark cooldowns −30/60 s; Forbearance −5/10 s | [B] |
@@ -877,8 +879,12 @@ The tank and threat analysis code in the same repository (`analysis.py`) could n
 | 10 | Seal of Fury absorb amounts | Absorbed column against Seal damage. |
 | 11 | Glancing and crushing rates against higher-level mobs | Glancing and crushing columns. |
 | 12 | Does Consecration's bonus on the first 4 enemies scale with spell power separately? | Compare tick sizes on the first four targets with later targets. |
+| 13 | Is the weapon part of Holy Strike physical (×1.8 threat, reduced by armor) or Holy (×3.42, no armor)? About 93 threat per strike depends on it. | School field on Holy Strike damage events; compare damage on high-armor and low-armor mobs with the same weapon. |
+| 14 | Can Holy Shield and Retribution Aura damage crit? | Critical column on their damage events. |
+| 15 | Do healing items always give 1/3 of their value as spell damage, even when the tooltip or character sheet does not list it? | Equip and remove one +healing item and compare spell damage per cast. |
+| 16 | Holy Strike's spell power coefficient. The model's fit is 0.2415, but the measured slope with Judgement of the Crusader is about 0.43. | Cast Holy Strike with and without a known spell power change (an elixir) on the same mob type. |
 
-Already answered: the Righteous Fury multipliers (section 4.1).
+Already answered from Chris's logs: the Righteous Fury multipliers (section 4.1), Consecration crit ×1.5, the block value formula, the effective block from Holy Shield (24) and Redoubt (23.5), and Redoubt's trigger (section 3.3 and the talent table). The fitted coefficients for Judgement (0.351), Seal of Fury (0.086) and Holy Shield (0.0625) equal the guide values in 5.3 times 0.82, which is the December 7 cut.
 
 ---
 
