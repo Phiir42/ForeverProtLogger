@@ -1,10 +1,17 @@
 # Changelog
 
+## Visual polish 3 (2026-12-10)
+
+- In auto mode the panel's badge shows the attackers counted in the pull, for example "2-4 mobs (3)". A guess keeps its "?", and a pull size chosen by hand shows no count.
+- `R.refresh` hands the panel one state table, filled in place, and only while the panel is up. It used to build a new one 10 times a second in a pull, and on each refresh with no rotation data. The badge count is part of the state only in auto mode, so a new count with a chosen pull size or a boss doesn't redraw. `tests/measure_cost.py --panel` measures with the panel loaded.
+- `workflow/IN_GAME_CHECKS.md` is regrouped by panel, tooltips and settings, with plainer wording.
+
 ## Pre-scores for levels 45 to 52, consumables and enchants (2026-12-10)
 
 - `config/candidates/levels_45_52.yaml`: 22 tank items with Forever stats from Wowhead (weapons, Blacksmithing Warder's pieces, BRD and Sunken Temple drops, Stockade Pauldrons). At level 48 on the Zul'Farrak profiles: Crest of Supremacy +28 to +67, Stockade Pauldrons +17 to +25, Foreman's Head Protector +16 to +27, Warder's Sabatons +13 to +21, Arbiter's Blade +8 to +12 (0 on one attacker). Flurry Axe without its proc is -8 to -15; it matches Arbiter's Blade when its extra attack procs on about 7% of swings on one attacker, 14% on Gahz'rilla, 27% on 2-4 attackers and over 30% on 5 or more.
 - `prescore_items.py` also values consumables and enchants listed under `enhancements:` with each profile's stat weights. An armor kit is valued net of the enchant it replaces on each slot, and not on an empty slot. At level 48 a Mystic Thick Armor Kit is worth +4 to +5 on your unenchanted legs and +2 to +3 on hands and feet over their Strength and Agility enchants, and about nothing on the chest over its +2 all stats.
 - The model takes an `Extra attack chance` swap stat (extra attacks per regular swing, each with Seal of Fury's damage and absorb) for items such as Flurry Axe and Ironfoe.
+
 ## Visual polish 2 (2026-12-10)
 
 - The panel shows the aura the PC tables pick when it isn't the one up: "Aura: Devotion (now Retribution)", or "(none up)", with a gold dot. Nothing shows when that aura is already up or there's no aura table. Compact mode keeps the line. It reads `FPLRotation.aura`, filled by the aura recommendation (PR 31).

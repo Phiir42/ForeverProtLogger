@@ -913,6 +913,8 @@ end
 local function auraName(a) return type(a) == "table" and type(a.name) == "string" and a.name or nil end
 local function auraRunning(a) return type(a) == "table" and type(a.running) == "string" and a.running or nil end
 
+local STATE, EMPTY = {}, { empty = true }
+
 local function draw(state)
     if not R.view then return end
     local ok, err = pcall(R.view.render, state)
@@ -954,7 +956,10 @@ function R.refresh()
         title:SetText("FPL rotation")
         nextText:SetText("No rotation data installed")
         for i = 1, LINES do lines[i]:SetText("") end
-        draw({ empty = true, width = tonumber(settings().width) })
+        if R.view then
+            EMPTY.width = tonumber(settings().width)
+            draw(EMPTY)
+        end
         return
     end
     R.sample()
@@ -1014,10 +1019,16 @@ function R.refresh()
         end
         for k = i + 1, LINES do lines[k]:SetText("") end
     end
-    local s = settings()
-    draw({ profile = profile, why = why, pick = pick, lost = R.lost, buffs = not R.pull and glowing or nil,
-        spells = d.spells, new = d.new, when = WHEN, compact = s.compact == true, rows = tonumber(s.rows) or 8,
-        width = tonumber(s.width), eui = s.eui == true, aura = auraName(R.aura), aura_running = auraRunning(R.aura) })
+    if not R.view then return end
+    -- One state table, filled in place: the panel compares it with its own copy of the last one.
+    local s, st = settings(), STATE
+    st.profile, st.why, st.pick, st.lost, st.buffs = profile, why, pick, R.lost, not R.pull and glowing or nil
+    -- The badge shows the count only in auto mode, so only then is it part of the state.
+    local pull = why == "auto" and (R.pull or R.last)
+    st.count = pull and pull.attackers or nil
+    st.spells, st.new, st.when, st.compact, st.rows = d.spells, d.new, WHEN, s.compact == true, tonumber(s.rows) or 8
+    st.width, st.eui, st.aura, st.aura_running = tonumber(s.width), s.eui == true, auraName(R.aura), auraRunning(R.aura)
+    draw(st)
 end
 
 function R.show(on)
