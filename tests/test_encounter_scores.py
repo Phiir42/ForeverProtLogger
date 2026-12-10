@@ -173,18 +173,21 @@ class WornValues(unittest.TestCase):
         for key, value in auras([]).items():
             self.assertAlmostEqual(auras(devotion)[key], value, places=9)
 
-    def test_resistance_aura_values_are_per_point_against_no_aura(self):
-        def auras(kept, fire):
+    def test_resistance_aura_values_are_against_no_aura(self):
+        def auras(kept, fire, logged=None):
             data = inputs_file()
             data["items"].update(equipped=[], bags=[])
             data["buffs"] = {"kept": kept, "removed": []}
             data["CHAR"]["buff_independent"]["RES_FIRE"] = {"value": fire}
             data["FIGHT"]["MAG_FIRE"] = {"value": 0.5}
+            data["FIGHT"]["LOG_RES_FIRE"] = {"value": logged}
             return score_profile(m, data, {"N_MOBS": 3}, [(0.5, 30.0)])["auras"]
         aura = [dict(name="Fire Resistance Aura", mine=True, kind="self", effects={"resist_fire": 30})]
-        bare = auras([], 0)
+        # running the aura is the same as having no resistance while the logged hits passed 30 points
+        with_aura, bare = auras(aura, 30), auras([], 0, logged=30)
         self.assertGreater(bare["Fire resistance +30"], 0)
-        self.assertAlmostEqual(auras(aura, 30)["Fire resistance +30"], bare["Fire resistance +30"], places=9)
+        for key, value in bare.items():
+            self.assertAlmostEqual(with_aura[key], value, places=9)
         # an export from before your own aura's points were recorded gives no aura values
         self.assertIsNone(auras([dict(aura[0], effects={})], 30))
 

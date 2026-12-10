@@ -180,9 +180,10 @@ def build(data, db, consts, paths=None, formulas=False, extra_bags=()):
         # weight for every stat it meets, the worn item's included
         weights = {**{name: 0.0 for name in model.RES_STAT.values()}, **result["weights"]}
         profiles.append(dict(label=label, samples=len(group), weights=weights, replacements=result["replacements"],
-                             auras=result["auras"],
                              fight=fight, fallback=fallback,
                              median_seconds=statistics.median(lengths), pulls=[p["index"] for p, _ in group]))
+        if result["auras"] is not None:         # the Lua table can't hold None; no auras means no aura glow
+            profiles[-1]["auras"] = result["auras"]
         for slot, worn in (result.get("worn") or {}).items():
             if slot in equipped:
                 equipped[slot].setdefault("scores", {})[len(profiles)] = dict(value=worn["value"], caveats=worn["caveats"])
@@ -235,7 +236,8 @@ def report(cache):
         rows.extend(["", f"No comparison available for {name}. {reason}"])
     if all(p.get("auras") for p in profiles):
         rows += ["", "## Auras", "", "Against no aura, in Stamina equivalents. Devotion Aura is per 100 armor; the addon multiplies "
-                 "by the armor in your rank's tooltip, and a resistance aura's points by the resistance weight.", "",
+                 "by the armor in your rank's tooltip. A resistance aura has a whole value for each number of points, which the "
+                 "addon looks up by your rank's points.", "",
                  "| Aura | " + " | ".join(p["label"] for p in profiles) + " |", "|---|" + "---:|" * len(profiles),
                  "| Retribution Aura | " + " | ".join(f"{p['auras']['Retribution Aura']:.1f}" for p in profiles) + " |",
                  "| Devotion Aura, per 100 armor | "

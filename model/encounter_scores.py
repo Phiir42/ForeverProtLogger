@@ -56,7 +56,7 @@ def without_no_aura(data, inputs):
     """The inputs with your own running aura's armor and resistances taken off. The buff-independent character keeps
     your own buffs, so with Devotion Aura up its armor would already be in the character and the aura values would
     depend on which aura was up when the snapshot was taken."""
-    char = dict(inputs["CHAR"])
+    char, fight = dict(inputs["CHAR"]), dict(inputs["FIGHT"])
     for b in (data.get("buffs") or {}).get("kept") or []:
         if not (b.get("mine") and str(b.get("name", "")).endswith(" Aura")):
             continue
@@ -66,8 +66,13 @@ def without_no_aura(data, inputs):
             if key == "armor":
                 char["ARMOR"] -= v
             elif key.startswith("resist_") and "RES_" + key[7:].upper() in char:
-                char["RES_" + key[7:].upper()] = (char["RES_" + key[7:].upper()] or 0) - v
-    return {**inputs, "CHAR": char}
+                res = "RES_" + key[7:].upper()
+                # the logged magic damage passed the resistance worn then; without a measured one the model takes
+                # the character's, which must stay the one with the aura on
+                if fight.get("LOG_" + res) is None:
+                    fight["LOG_" + res] = char[res]
+                char[res] = (char[res] or 0) - v
+    return {**inputs, "CHAR": char, "FIGHT": fight}
 
 
 def without_missing_spike(data, inputs):
