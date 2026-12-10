@@ -1,5 +1,14 @@
 # Changelog
 
+## Import paths in two modules (2026-12-10)
+
+- `pipeline/_paths.py` and `tests/checkout_paths.py` put the same checkout's `pipeline/`, `model/` (and for the
+  tests `tests/`) first on the import path. They replace the `sys.path.insert` lines in scripts, the model and
+  tests, with the imports, path variables and `noqa: E402` marks only those lines needed. Nothing needs installing.
+- `pipeline/`, `model/` and `tests/` have an `__init__.py` that imports the path module, so `python -m pipeline.x`
+  and `python -m unittest tests.test_x` work from the repository root.
+- `tests/test_import_paths.py` fails when pipeline or model modules load from another checkout.
+
 ## Prep reminders on the panel (2026-12-10)
 
 - Out of combat in a dungeon, the panel lists the elixirs, food and armor kits that are missing, under a "Prep" label: "Elixir of Holy Power (2 in bags)", "Armor kit: legs (none in bags)", or "(check)" when it can't be told whether a kit is on. Lines with none in bags are grey. Entries with a value come first, best first; after 3 lines the rest become "+N more". It reads `FPLRotation.prep`, which the data side fills (PR 31). "Prep reminders in dungeons" on the settings page and `/fpl rotation prep` turn it off.
