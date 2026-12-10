@@ -43,7 +43,9 @@ def snapshot_equipment(records):
 
 def saved_character(data, db, consts):
     desc = data["snapshot"]
-    snap = fe.pick_snapshot(fe.snapshots(db), desc["id"])
+    snaps = fe.snapshots(db)
+    fe.restore_slimmed(db, snaps)          # an export made before the addon slimmed its snapshot still checks
+    snap = fe.pick_snapshot(snaps, desc["id"], restored=True)
     if (not snap.get("complete") or not desc.get("hash") or snap.get("hash") != desc["hash"]
             or snap.get("date") != desc["date"] or fe.level_of(snap) != desc["level"]
             or snap["header"].get("guid") != consts["character"]["guid"]):

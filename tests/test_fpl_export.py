@@ -456,6 +456,11 @@ class ItemRecord(unittest.TestCase):
         self.assertNotIn("ITEM_MOD_SHADOW_DAMAGE_DONE_SHORT 5", r["unscored"])   # known, not modelled
         self.assertTrue(r["usable"])
 
+    def test_a_slimmed_item_keeps_its_item_string_as_the_link(self):
+        self.assertEqual(fe.item_record(self.item(item_string="item:1:0"), CONSTS, {}, 48)["link"], "item:1:0")
+        self.assertEqual(fe.item_record(self.item(item_string="item:1:0", link="|Hitem:1|h[Test Helm]|h"),
+                                        CONSTS, {}, 48)["link"], "|Hitem:1|h[Test Helm]|h")
+
     def test_level_and_proficiency(self):
         self.assertEqual(fe.item_record(self.item(), CONSTS, {}, 44)["why_not"], "requires level 45")
         r = fe.item_record(self.item(subclass="Bows", **{"class": "Weapon"}), CONSTS, {}, 48)
@@ -1021,6 +1026,16 @@ class SlimSnapshots(unittest.TestCase):
         self.assertEqual(fe.restore_slimmed(db, snaps), {})           # once only
         self.assertIn("the export restored from the addon's text archive #2: 1 of 2 item tooltips, 3 spells",
                       fe.slimmed_snapshots(snaps)["note"])
+
+    def test_a_checking_caller_accepts_a_slimmed_snapshot_with_every_tooltip_restored(self):
+        db, snaps = self.archive_db()
+        fe.restore_slimmed(db, snaps)
+        with self.assertRaisesRegex(fe.Stop, "snapshot #2 was slimmed"):
+            fe.pick_snapshot(snaps, 2, restored=True)                  # item:8 has no tooltip
+        snaps[0]["equipped"][1]["tooltip"] = [dict(l="Shield")]
+        self.assertEqual(fe.pick_snapshot(snaps, 2, restored=True)["id"], 2)
+        with self.assertRaisesRegex(fe.Stop, "snapshot #2 was slimmed"):
+            fe.pick_snapshot(snaps, 2)                                  # an export still refuses it
 
     def test_restore_after_pruning_trusts_only_texts_seen_at_the_snapshot(self):
         db, snaps = self.archive_db(keep_texts=3)

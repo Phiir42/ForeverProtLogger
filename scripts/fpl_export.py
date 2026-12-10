@@ -212,12 +212,17 @@ SLIMMED = ("was slimmed by the addon, which keeps whole only the newest settings
            "talents and weapon can't be read.")
 
 
-def pick_snapshot(snaps, snap_id=None):
+def pick_snapshot(snaps, snap_id=None, restored=False):
+    """restored: accept a slimmed snapshot that restore_slimmed gave back every equipped item tooltip, for callers that
+    check an existing export against its saved gear and talents (build_item_scores.saved_character)."""
     if snap_id is not None:
         for s in snaps:
             if s.get("id") == snap_id:
                 if not s.get("stats"):
                     raise Stop(f"snapshot #{snap_id} has no stats")
+                if restored and s.get("slim") and s.get("restored") and all(
+                        isinstance(i, dict) and i.get("tooltip") for i in as_list(s.get("equipped"))):
+                    return s
                 if s.get("slim"):
                     raise Stop(f"snapshot #{snap_id} {SLIMMED} Export a newer snapshot (see --list-snapshots).")
                 return s
@@ -1222,7 +1227,9 @@ def item_record(item, consts, rp, level):
         why = "; ".join(red[:2])
     elif level and req > level:
         why = f"requires level {req}"
-    record = dict(name=item.get("name"), item_id=item.get("item_id"), link=item.get("link"), slot=item.get("slot"),
+    # A slimmed snapshot keeps the item string but not the link; the item string identifies the same variant.
+    record = dict(name=item.get("name"), item_id=item.get("item_id"), link=item.get("link") or item.get("item_string"),
+                  slot=item.get("slot"),
                   bag=item.get("bag"), bag_slot=item.get("bag_slot"), equip_loc=item.get("equip_loc"),
                   cls=item.get("class"), subclass=sub, req_level=req, item_level=item.get("item_level"),
                   usable=why is None, why_not=why, stats={k: rnd(float(v), 3) for k, v in stats.items() if v},
