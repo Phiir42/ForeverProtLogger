@@ -5,6 +5,23 @@ this file. Use direct, literal prose in documentation, commit messages, and
 handoffs. Use the [project vision](docs/project-vision.md) to guide changes to
 capture, encounter simulation, gear scoring and rotation analysis.
 
+## Writing
+
+This applies to docs, comments, docstrings, commit messages, PR bodies and text
+the addon shows in game.
+
+- Say the thing in literal words. Use no metaphor where a plain phrase exists,
+  no openers such as "Note that", no stacked hedges, no marketing adjectives,
+  no emoji and no chains of dashes.
+- Write a sentence where one does the job. Don't turn it into a list of
+  bold-lead bullets.
+- Comments explain why, and give units, invariants and game facts. Don't
+  narrate what the next line does.
+- Describe the code as it is. Leave history ("added in 0.3.0", "Phase 1",
+  "after review") to the changelog and git.
+- Keep measured evidence in [parser validation](docs/parser-validation.md),
+  and keep changelog entries to what changed.
+
 ## Starting or resuming work
 
 - Check `git status --short --branch`, `git rev-parse --short HEAD`, and
@@ -45,3 +62,8 @@ fixtures for examples and keep local game logs, SavedVariables, and generated
   combat data. Identify assumptions that still need an in-game check.
 - [deploy.ps1](scripts/deploy.ps1) copies the addon into the installed game.
   Use it when the task calls for deployment.
+- A change to the addon's Lua raises the version in the TOC's `## Version`,
+  in `VERSION` and the header of `ForeverProtLogger.lua`, in `VERSION` in
+  `tests/test_addon.py` and in the README status line, and gets a changelog
+  heading with that version. A change to the scripts or model alone gets a
+  dated changelog heading and keeps the version.
