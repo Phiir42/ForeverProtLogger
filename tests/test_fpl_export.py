@@ -89,6 +89,14 @@ class CampParts(unittest.TestCase):
         self.assertIn("Rubber Duck", str(cm.exception))
 
 
+class EnchantRead(unittest.TestCase):
+    def test_a_part_the_export_cant_value_is_not_fully_read(self):
+        self.assertTrue(fe.enchant_fully_read("Enchanted: +7 Stamina"))
+        self.assertTrue(fe.enchant_fully_read("Enchanted: +5 Spell Power and +32 Armor"))
+        self.assertFalse(fe.enchant_fully_read("Enchanted: +5 Stamina and Minor Speed Increase"))
+        self.assertFalse(fe.enchant_fully_read("Enchanted: Minor Speed Increase"))
+
+
 class ClassifyAuras(unittest.TestCase):
     def test_the_prep_lists_consumables_export_as_consumables(self):
         snap = dict(auras=[aura(1310077, "Holy Power", "Increases Holy spell damage by up to 40."),

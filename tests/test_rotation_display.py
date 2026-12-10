@@ -488,6 +488,9 @@ class RotationDisplay(Base):
         g.leave_combat()                                  # a short fight: the list comes back at once
         g.lua.execute("FPLRotation.refresh()")
         self.assertIsNotNone(g.lua.eval("FPLRotation.prep"))
+        g.lua.execute("FPLRotation.show(false)")            # with the panel hidden, a pull still clears it
+        g.enter_combat()
+        self.assertIsNone(g.lua.eval("FPLRotation.prep"))
 
     def test_devotions_whole_value_for_its_rank_wins_over_per_point(self):
         g = self.start(HIDDEN_COOLDOWNS + self.BUFF_BAR + "TestSlots[2] = 1032")

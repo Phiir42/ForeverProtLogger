@@ -68,3 +68,6 @@ class KitValues(unittest.TestCase):
         self.assertEqual(scores.kit_values(unread, weights), {})
         unread = [dict(slot=5, item_level=46, link=link.format(1, 1843), enchant={})]
         self.assertEqual(scores.kit_values(unread, weights), {})
+        partial = [dict(slot=8, item_level=46, link=link.format(1, 911), enchant={"Stamina": 5},
+                        enchant_partial=["Enchanted: +5 Stamina and Minor Speed Increase"])]
+        self.assertEqual(scores.kit_values(partial, weights), {})

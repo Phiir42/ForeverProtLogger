@@ -177,6 +177,8 @@ def kit_values(equipped, weights):
             continue
         if enchant_id(r.get("link")) and not r.get("enchant"):     # an enchant whose stats the export didn't read
             continue
+        if r.get("enchant_partial"):          # an enchant with a part the export can't value, such as run speed
+            continue
         net = dict(KIT["stats"])
         for k, v in (r.get("enchant") or {}).items():
             net[k] = net.get(k, 0) - v

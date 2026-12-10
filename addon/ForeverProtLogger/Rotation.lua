@@ -1359,6 +1359,7 @@ end
 function R.startPull()
     R.lost = false
     local kind = instanceKind()
+    R.prep = nil                    -- consumables and kits are for before the pull, panel shown or not
     R.pull = { start = time(), began = GetTime(), reads = {}, casts = 0, picks = 0, boss = R.encounter or nil,
         instance = kind ~= "none" and kind or nil }
     if C_Timer and C_Timer.After then C_Timer.After(3, function() if R.pull then R.saveProbe() end end) end
