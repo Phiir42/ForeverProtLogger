@@ -383,8 +383,10 @@ Taken 1 s after `BANKFRAME_OPENED` and again (debounced 1 s) on `BAG_UPDATE_DELA
 while the bank is open: `time, date, addon_version, schema_version, containers =
 [{ bag, slots, kind }], gear, consumables, missing, layout_source`. The containers are every
 `Enum.BagIndex` value whose key contains "Bank" (case-insensitive) and has slots, plus
-`BANK_CONTAINER` if it is a number. **Assumed** until the user opens the bank: on this
-client `Enum.BagIndex.Keyring` is -1, so -1 is never taken to be the bank.
+`BANK_CONTAINER` if it is a number. On this client `Enum.BagIndex.Keyring` is -1, so -1 is
+never taken to be the bank. The first scan, with 0.4.0 on 2026-12-09 at 13:48, found one
+container, `CharacterBankTab_1` (bag 6, 48 slots), with 15 consumable stacks and no gear.
+`layout_source` still says the list is assumed: account bank tabs haven't been seen.
 
 ### Pull
 
@@ -405,7 +407,8 @@ buffs_source    "live" | "cache" | "unknown" (0.3.1, when neither list was reada
 buffs_age_s     (0.3.2) seconds since the last successful out-of-combat aura scan, for a cached list including an empty one
 holy_sp, holy_sp_source  (0.3.1) Holy spell power in points, from GetSpellBonusDamage(2) at combat entry
                 or the last readable out-of-combat buff scan. Omitted when neither is available.
-holy_sp_age_s   age in seconds for a cached reading only. In-combat readability still needs live verification.
+holy_sp_age_s   age in seconds for a cached reading only. The 13 Durotar pulls of 0.4.0 (2026-12-09,
+                outdoors) all read it live at combat entry; inside an instance it hasn't been seen.
 target          { name, level } at the start, or nil (inside Forever's instances the name is
                 usually hidden in combat: "<secret>")
 died            boolean (PLAYER_DEAD during the pull)
@@ -461,16 +464,23 @@ GetAddOnRestrictionState/IsAddOnRestrictionActive` (exist; raise without a type)
 `Enum.SpellBookSpellBank.Player` (0), and the copy popup's `BasicFrameTemplateWithInset` with
 `UIPanelScrollFrameTemplate`.
 
+**Seen in the SavedVariables of 2026-12-09** (0.3.0 and 0.4.0; listed as assumed before):
+`LoggingCombat(true)` switching logging on (`autolog_owned` is true, and all 13 pulls of
+0.4.0 have logging on), the bank's container (`CharacterBankTab_1`, see [Bank scan](#bank-scan-dbbank)),
+`GetSpellBonusDamage(2)` at combat entry outdoors (`holy_sp_source` "live" in all 13 pulls of
+0.4.0), `UnitDetailedThreatSituation(player, target)` read through whole pulls (83 pulls with
+samples, 64 of them holding a value after 2 s, the latest at 89.6 s), and `UnitGUID("target")`
+in combat (149 target markers, none hidden; such a GUID differs from the combat log's except
+in its unit type, map and NPC ID).
+
 **Assumed** (not yet seen working on Forever): the `ITEM_ENCHANT_TIME_LEFT_*` and
-`TRANSMOGRIFIED_HEADER` strings, `LoggingCombat(true/false)` changing state (other logging
-addons had always switched it on first), `C_RestrictedActions.CheckAllowProtectedFunctions`
-(not called), the restriction-type `Enum` table, GameTooltip `SetHyperlink`,
-`C_TooltipInfo.GetUnitDebuffByAuraInstanceID`, `C_CVar.GetCVar` (a fallback), which
-`Enum.BagIndex` entries are the bank, and for the threat samples (0.3.0):
-`UnitDetailedThreatSituation(player, target)` read repeatedly through a pull (seen only
-2 s in), `UnitGUID("target")` in combat, and `UNIT_THREAT_LIST_UPDATE` firing in combat
-(0.2.0 counted 97 in its session, but not when). Each is called under `pcall`, and a missing one is
-recorded in the snapshot's `missing` or `api` fields, never an error.
+`TRANSMOGRIFIED_HEADER` strings, `LoggingCombat(false)` switching logging off,
+`C_RestrictedActions.CheckAllowProtectedFunctions` (not called), the restriction-type `Enum`
+table, GameTooltip `SetHyperlink`, `C_TooltipInfo.GetUnitDebuffByAuraInstanceID`,
+`C_CVar.GetCVar` (a fallback), account bank tabs among the `Enum.BagIndex` entries,
+`GetSpellBonusDamage(2)` at combat entry inside an instance, and `UNIT_THREAT_LIST_UPDATE`
+firing in combat (0.2.0 counted 97 in its session, but not when). Each is called under `pcall`, and a
+missing one is recorded in the snapshot's `missing` or `api` fields, never an error.
 
 ## Test scenarios (harness in `tests/`)
 
