@@ -20,14 +20,16 @@ local C = {
 local function rgb(c) return c[1], c[2], c[3] end
 local function rgba(c) return c[1], c[2], c[3], c[4] or 1 end
 local COND_WIDTH = 120                             -- the most a row's condition takes; the name gets the rest
+V.HEADER = "ROTATION"
 local QUESTION = "Interface\\Icons\\INV_Misc_QuestionMark"
 local ATTACK_ID = 6603
 
 local function secret(v) return issecretvalue ~= nil and issecretvalue(v) end
 
--- Icons are cached until the spellbook changes. The question mark isn't cached, so an icon the client
--- hadn't loaded yet is read again next time.
+-- Icons are cached until the spellbook changes. The question mark isn't cached: V.missing makes the next
+-- refreshes draw again (a few times) so an icon the client hadn't loaded yet appears.
 V.icons = {}
+local RETRIES = 10
 local function iconOf(spell)
     if spell == nil then return QUESTION end
     local tex = V.icons[spell]
@@ -35,11 +37,13 @@ local function iconOf(spell)
     local fn = (C_Spell and C_Spell.GetSpellTexture) or GetSpellTexture
     if type(fn) == "function" then
         local ok, t = pcall(fn, spell)
-        if ok and t ~= nil and not secret(t) then
+        -- Check secrecy before comparing: comparing a secret value can raise.
+        if ok and not secret(t) and t ~= nil then
             V.icons[spell] = t
             return t
         end
     end
+    V.missing = true
     return QUESTION
 end
 
@@ -145,8 +149,9 @@ end
 function V.attach(frame, legacy)
     V.frame, V.legacy, V.last = frame, legacy, nil
     local f = frame
-    f:SetWidth(W)
     local ui = { rows = {}, notes = {}, seps = {} }
+    V.ui = ui            -- set first, so detach can hide whatever was made if a later call raises
+    f:SetWidth(W)
     ui.bg = f:CreateTexture(nil, "BACKGROUND")
     ui.bg:SetAllPoints(f)
     ui.bg:SetColorTexture(rgba(C.panel))
@@ -155,7 +160,7 @@ function V.attach(frame, legacy)
 
     ui.header = text(f, "GameFontNormalSmall")
     ui.header:SetPoint("TOPLEFT", f, "TOPLEFT", PAD, -8)
-    ui.header:SetText("ROTATION")
+    ui.header:SetText(V.HEADER)
     ui.header:SetTextColor(rgb(C.gold))
     ui.badgeText = text(f, "GameFontHighlightSmall")
     ui.badgeText:SetJustifyH("CENTER")
@@ -243,6 +248,11 @@ end
 -- that matches the last one. profile, spells and new are compared by identity: Rotation.lua rebuilds them
 -- when their contents change. No allocation here.
 local function same(st, last)
+    if V.missing then return false end
+    -- The glow colour follows the action bars' style, which can change without the state changing.
+    if V.ui and V.ui.glow and V.ui.glow:IsShown() and V.ui.glowStyle ~= (type(FPLRotation) == "table" and FPLRotation.glow_style or "proc") then
+        return false
+    end
     if not last or st.empty ~= last.empty or st.profile ~= last.profile or st.why ~= last.why
         or st.pick ~= last.pick or (st.lost and true) ~= (last.lost and true) or st.spells ~= last.spells
         or st.new ~= last.new or st.when ~= last.when then
@@ -273,6 +283,7 @@ function V.render(st)
     local ui, f = V.ui, V.frame
     if not ui then return end
     if same(st, V.last) then V.skipped = (V.skipped or 0) + 1; return end
+    V.missing = nil                                         -- iconOf sets it again if an icon is still missing
     remember(st)
     V.drawn = (V.drawn or 0) + 1
     local y
@@ -298,6 +309,8 @@ function V.render(st)
     else
         local profile, when, spells = st.profile, st.when or {}, st.spells or {}
         ui.badgeText:SetText(V.badge(profile, st.why))
+        -- A boss profile names its boss in the header, so several boss lists can be told apart.
+        ui.header:SetText(profile.kind == "boss" and profile.label and tostring(profile.label):upper() or V.HEADER)
         -- A guessed pull size is dimmer.
         ui.badgeText:SetTextColor(rgb(st.why == "default" and C.badgeGuess or C.badgeText))
         ui.badge:Show()
@@ -393,6 +406,12 @@ function V.render(st)
     end
     for i = #notes + 1, #ui.notes do ui.notes[i].dot:Hide(); ui.notes[i].text:Hide() end
     f:SetHeight(-y + PAD - 2)
+    if V.missing then
+        V.retries = (V.retries or 0) + 1
+        if V.retries >= RETRIES then V.missing = nil end      -- stop until the spellbook changes
+    else
+        V.retries = 0
+    end
     V.state = { badge = ui.badgeText:GetText(), name = ui.name:GetText(), sub = ui.sub:GetText(),
         glow = ui.glow:IsShown(), rows = rows, notes = notes }
 end
@@ -402,5 +421,5 @@ local events = CreateFrame("Frame")
 events:RegisterEvent("SPELLS_CHANGED")
 events:SetScript("OnEvent", function()
     V.icons = {}
-    V.last = nil
+    V.last, V.missing, V.retries = nil, nil, nil
 end)

@@ -170,7 +170,7 @@ class ItemScoresTest(unittest.TestCase):
         lines = self.render(belt)
         self.assertIn((HEADER, "vs Girdle of the Steadfast"), lines)
         self.assertIn(("  Boss", "+9.0"), lines)
-        self.assertNotIn(("Estimate from stats only", None), lines)
+        self.assertIn(("Estimate from stats only", None), lines)            # shown without Shift
         self.shift(True)
         self.assertIn(("Estimate from stats only", None), self.render(belt))
         self.shift(False)
@@ -224,7 +224,7 @@ class ItemScoresTest(unittest.TestCase):
         self.saved(16, belt)
         lines = self.render(belt)
         self.assertIn((STALE, None), lines)                          # shown without Shift
-        self.assertNotIn(("Estimate from stats only", None), lines)
+        self.assertIn(("Estimate from stats only", None), lines)
         self.shift(True)
         self.assertIn(("Estimate from stats only", None), self.render(belt))
         self.shift(False)
@@ -297,20 +297,32 @@ class ItemScoresTest(unittest.TestCase):
         self.assertIn(("Zul'Farrak, level 47 combat", None), lines)
         self.assertEqual([left for left, _ in lines].count("Weapon damage and speed not counted"), 1)
         self.assertIn(("Item effects outside score", None), lines)
-        self.assertNotIn(("No upgrade in bags", None), lines)
+        self.assertNotIn(("No scored upgrade in your saved bags", None), lines)
         # No upgrade for the slot: no "Best upgrade" block; with Shift, one grey line says so.
         lines = self.worn(6)
         self.assertIn(("  Boss", "4.0"), lines)
         self.assertIn(("  Pack (2 pulls)", "-0.2"), lines)
         self.assertNotIn(("Best upgrade", None), lines)
         self.assertNotIn("no upgrade", [right for _, right in lines])
-        self.assertIn(("No upgrade in bags", None), self.worn(6, shift=True))
+        self.assertIn(("No scored upgrade in your saved bags", None), self.worn(6, shift=True))
         # A rebuilt tooltip shows the block once; a changed character shows the amber line under the value header.
         self.assertEqual(self.render(g.GetInventoryItemLink("player", 16), duplicate=True).count((VALUE, "equipped")), 1)
         self.game.equip(17, None)
         lines = self.worn(16)
         self.assertEqual(lines[1:3], [(" ", None), (VALUE, None)])
         self.assertTrue(lines[3][0].startswith("Scores out of date: your level, gear or talents changed"))
+
+    def test_character_pane_wins_over_a_bag_copy_in_the_table(self):
+        g = self.game.G
+        # The same ring variant is worn and scored as a bag candidate for the other ring slot.
+        worn = g.GetInventoryItemLink("player", 16)
+        self.cache["items"][variant(worn)] = self.game.to_lua(dict(name="Copy", scores=[dict(delta=3.0, slot=17)]))
+        lines = self.worn(16)
+        self.assertIn((HEADER, "equipped"), lines)
+        self.assertNotIn(("  Boss", "+3.0"), lines)
+        self.assertIn(("  Boss", "+3.0"), self.render(worn))            # a chat link is the bag copy
+        lines = self.worn(16, shift=True)
+        self.assertIn(("Values in Stamina equivalents", None), lines)
 
     def test_equipped_item_without_inventory_info_and_stale_states(self):
         g = self.game.G

@@ -42,20 +42,24 @@ saw, or note what was wrong.
   - A blank line, then "FPL upgrade score" in gold, with "vs <worn item>" on the
     right in grey.
   - One row per pull size, one decimal each, with + or - signs.
-  - A grey "Hold Shift for details" line.
-- [ ] **Shift redraw.** While hovering, press and release Shift. The tooltip
-  redraws at once. With Shift held, it adds the zone and level line, the
-  "Replaces ..." lines when the slots differ, and the caveats. If nothing changes
-  until you move the mouse, note it: the client lacks `RefreshData`.
+  - A grey "Hold Shift for details" line. An item scored from its stats alone
+    has an amber "Estimate from stats only" line without Shift.
+- [ ] **Shift.** Hold Shift, then hover the item. The tooltip adds the zone and
+  level line, "Values in Stamina equivalents", the "Replaces ..." lines when the
+  slots differ, and the caveats. Pressing Shift over an open tooltip no longer
+  redraws it (that could taint Blizzard's tooltip); move off and back.
 - [ ] **Equipped item.** Open the character pane (C) and hover a worn item.
   - Check the header: "FPL item value" in gold, "equipped" in grey.
   - Check the rows: one per pull size with a white value (whole numbers from 10,
     one decimal below).
   - When something in your bags beats the worn item, a "Best upgrade" line
     follows with "+N.N Name" per pull size.
-  - With Shift held: the zone line, the item's caveats, and "No upgrade in bags"
-    when nothing beats it.
-  - Hover a ring and a trinket in both slots; each uses its own slot.
+  - With Shift held: the zone line, "Values in Stamina equivalents", the item's
+    caveats, and "No scored upgrade in your saved bags" when nothing beats it.
+  - Hover a ring and a trinket in both slots; each uses its own slot. Shift adds
+    "A ring or trinket counts for the slot it scores best in".
+  - Wear a ring with an identical copy in your bags: the worn one still shows
+    "FPL item value", not the copy's upgrade score.
   - A score table built before worn values shows "FPL upgrade score / equipped"
     with only the upgrades ("no upgrade" where none).
 - [ ] **Shirt and tabard.** Neither gets any FPL lines.
@@ -101,6 +105,9 @@ saw, or note what was wrong.
 
 - [ ] **Key bindings.** Esc > Options > Keybindings > AddOns has an FPL section with "Show or
   hide the rotation panel" and "Open settings". Bind both and try them.
+
+- [ ] **Boss header.** `/fpl rotation boss`: the panel header shows the boss
+  name in place of ROTATION.
 
 ## Cost
 

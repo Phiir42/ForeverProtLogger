@@ -57,8 +57,8 @@ class StyledDisplay(StyledBase):
         self.assertGreater(frame.GetHeight(frame), 100)
         self.cast("Consecration")
         self.assertEqual(self.state().name, "Seal of Fury")
-        # The plain text still follows along, for the fallback and the other tests.
-        self.assertEqual(self.text("next"), "Next: Seal of Fury")
+        # With the panel up, the plain text lines aren't formatted (they're the fallback).
+        self.assertIsNone(self.text("next"))
 
     def test_badges(self):
         view = self.start().G.FPLRotationView
@@ -139,7 +139,7 @@ class StyledDisplay(StyledBase):
         self.state()
         self.assertGreater(lua.eval("(FPLRotationView.ui.badgeText:GetTextColor())"), 0.9)
         # The action bars fell back to the green outline: the panel's glow turns green too.
-        lua.execute("FPLRotation.glow_style = 'outline'; FPLRotationView.last = nil")
+        lua.execute("FPLRotation.glow_style = 'outline'")              # no state change needed
         self.state()
         self.assertEqual(g.G.FPLRotationView.ui.glowStyle, "outline")
         # Conditions take their text's width, at most 120; the name fills the rest of the row.
@@ -212,6 +212,57 @@ class StyledDisplay(StyledBase):
         g.fire("SPELLS_CHANGED")
         self.state()
         self.assertGreater(g.G.FPLTestIconReads, reads)               # read again after a spellbook change
+
+    def test_a_missing_icon_is_read_again_a_few_times(self):
+        g = self.start(HIDDEN_COOLDOWNS + """
+            local get = C_Spell.GetSpellTexture
+            FPLTestNoIcons = true
+            C_Spell.GetSpellTexture = function(...) if FPLTestNoIcons then return nil end return get(...) end
+        """)
+        g.setTarget({})
+        g.enter_combat()
+        g.lua.execute("FPLRotationView.last, FPLRotationView.retries = nil, 0")
+        g.G.FPLRotation.dirty = True
+        g.advance(0.05)
+        self.assertTrue(g.G.FPLRotationView.missing)
+        g.lua.execute("FPLTestNoIcons = false")
+        self.state()
+        self.assertFalse(g.G.FPLRotationView.missing)                  # drawn again with the icons
+        drawn = g.G.FPLRotationView.drawn
+        self.state()
+        self.assertEqual(g.G.FPLRotationView.drawn, drawn)             # and then left alone
+        # An icon that never comes stops the redraws after 10 tries.
+        g.lua.execute("FPLTestNoIcons = true; FPLRotationView.icons = {}; FPLRotationView.last = nil")
+        for _ in range(15):
+            self.state()
+        drawn = g.G.FPLRotationView.drawn
+        self.state()
+        self.assertEqual(g.G.FPLRotationView.drawn, drawn)
+
+    def test_boss_profile_names_its_boss_in_the_header(self):
+        g = self.start()
+        g.slash("/fpl rotation boss")
+        self.state()
+        self.assertEqual(g.lua.eval("FPLRotationView.ui.header:GetText()"), "GAHZ'RILLA")
+        g.slash("/fpl rotation 2-4")
+        self.state()
+        self.assertEqual(g.lua.eval("FPLRotationView.ui.header:GetText()"), "ROTATION")
+
+    def test_an_error_in_attach_hides_what_it_made(self):
+        g = self.start("""
+            FPLTestAttachCalls = 0
+            local create = UIParent.CreateFontString
+        """)
+        # A fresh view, attached to a frame whose CreateFontString raises partway through.
+        g.lua.execute("""
+            local f = CreateFrame("Frame", nil, UIParent)
+            f.CreateFontString = function() error("no fonts") end
+            FPLTestOK = pcall(FPLRotationView.attach, f, {})
+            pcall(FPLRotationView.detach)
+            FPLTestBgShown = f:GetRegions() and select(1, f:GetRegions()):IsShown()
+        """)
+        self.assertFalse(g.G.FPLTestOK)
+        self.assertFalse(g.G.FPLTestBgShown)
 
     def test_no_missing_widget_methods(self):
         g = self.start()

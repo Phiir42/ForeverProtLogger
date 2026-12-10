@@ -22,7 +22,7 @@ local WHEN = {
     [SWIFT] = "a second Judgement",
     [SHIELD] = "if it's down",
     [GROUND] = "if not burning",
-    [STRIKE] = "on cooldown",
+    [STRIKE] = "when ready",
     [HAMMER] = "target under 20% health",
 }
 
@@ -375,6 +375,20 @@ local function keyOf(p)
     if p.kind == "boss" then return "boss" end
     if p.max == p.min then return tostring(p.min) end
     return p.max >= 99 and p.min .. "+" or p.min .. "-" .. p.max
+end
+
+-- The pull sizes the installed data has, for the settings page: { key, label } pairs after "auto".
+function R.choices()
+    local out, seen = { { "auto", "Auto (count mobs)" } }, {}
+    local d = data()
+    for _, p in ipairs(d and d.profiles or {}) do
+        local k = keyOf(p)
+        if not seen[k] then
+            seen[k] = true
+            out[#out + 1] = { k, k == "boss" and "Boss" or k == "1" and "1 mob" or k .. " mobs" }
+        end
+    end
+    return out
 end
 
 function R.profile(d)
@@ -857,7 +871,11 @@ local function build()
     -- The styled view (RotationFrame.lua) draws on this frame; the plain text above is its fallback.
     if type(FPLRotationView) == "table" then
         local ok, err = pcall(FPLRotationView.attach, frame, { bg = bg, title = title, next = nextText, lines = lines })
-        if ok then R.view = FPLRotationView else R.view_error = tostring(err) end
+        if ok then R.view = FPLRotationView
+        else
+            R.view_error = tostring(err)
+            pcall(FPLRotationView.detach)        -- hide whatever attach made before it raised
+        end
     end
     local elapsed = 0
     frame:SetScript("OnUpdate", function(_, dt)
@@ -878,6 +896,7 @@ local function draw(state)
         R.view_error = tostring(err)
         pcall(R.view.detach)
         R.view = nil
+        R.dirty = true                           -- the next refresh fills the plain text lines
     end
 end
 
@@ -910,36 +929,42 @@ function R.refresh()
         if not R.pull.boss and isBoss() then R.pull.boss = true end
     end
     local profile, why = R.profile(d)
-    local label = profile.label
-    if profile.kind == "boss" then label = "Boss (" .. profile.label .. ")" end
-    if why == "default" then
-        label = label .. ((R.pull or R.last) and ", pull size unknown" or ", until a pull is seen")
+    -- The plain text lines are the fallback for the styled panel: with the panel up, skip formatting them.
+    local plain = not R.view
+    if plain then
+        local label = profile.label
+        if profile.kind == "boss" then label = "Boss (" .. profile.label .. ")" end
+        if why == "default" then
+            label = label .. ((R.pull or R.last) and ", pull size unknown" or ", until a pull is seen")
+        end
+        title:SetText("FPL rotation: " .. label)
     end
-    title:SetText("FPL rotation: " .. label)
     local pick
     if R.lost then
-        nextText:SetText("Next: casts hidden in combat, follow the list")
+        if plain then nextText:SetText("Next: casts hidden in combat, follow the list") end
     else
         pick = R.pick(profile, d, GetTime())
-        nextText:SetText("Next: " .. (pick or "melee"))
+        if plain then nextText:SetText("Next: " .. (pick or "melee")) end
         if pick and R.pull and pick ~= R.pull.last_pick then
             R.pull.picks, R.pull.last_pick = R.pull.picks + 1, pick
         end
     end
     local i = 0
-    for n, name in ipairs(profile.priority) do
-        i = i + 1
-        if i > LINES then break end
-        local color = name == pick and "|cff40ff60" or "|cffd0d0d0"
-        lines[i]:SetText(string.format("%s%d. %s|r |cff909090%s|r", color, n, name, WHEN[name] or ""))
-    end
-    if profile.reserve_shield and i < LINES then
-        i = i + 1
-        lines[i]:SetText("|cff909090Keep enough mana for Holy Shield.|r")
-    end
-    if profile.lower_ranks and #profile.lower_ranks > 0 and i < LINES then
-        i = i + 1
-        lines[i]:SetText("|cff909090Low mana: use a lower Consecration rank.|r")
+    if plain then
+        for n, name in ipairs(profile.priority) do
+            i = i + 1
+            if i > LINES then break end
+            local color = name == pick and "|cff40ff60" or "|cffd0d0d0"
+            lines[i]:SetText(string.format("%s%d. %s|r |cff909090%s|r", color, n, name, WHEN[name] or ""))
+        end
+        if profile.reserve_shield and i < LINES then
+            i = i + 1
+            lines[i]:SetText("|cff909090Keep enough mana for Holy Shield.|r")
+        end
+        if profile.lower_ranks and #profile.lower_ranks > 0 and i < LINES then
+            i = i + 1
+            lines[i]:SetText("|cff909090Low mana: use a lower Consecration rank.|r")
+        end
     end
     -- In a pull the glow follows the rotation; out of combat it marks the self-buffs to cast before the next one.
     local glowing = { pick }
@@ -947,16 +972,18 @@ function R.refresh()
         local okB, need = pcall(R.buffs, profile)
         glowing = okB and need or {}
         if not okB then R.glow_error = tostring(need) end
-        if #glowing > 0 then nextText:SetText("Before the pull: " .. table.concat(glowing, ", ")) end
+        if plain and #glowing > 0 then nextText:SetText("Before the pull: " .. table.concat(glowing, ", ")) end
     end
     local ok, err = pcall(R.glow, glowing)
     if not ok then R.glow_error = tostring(err) end
-    if #d.new > 0 and i < LINES then
-        i = i + 1
-        local names = table.concat(d.new, ", ", 1, math.min(#d.new, 3)) .. (#d.new > 3 and ", ..." or "")
-        lines[i]:SetText("|cffffd060New, not ranked yet: " .. names .. "|r")
+    if plain then
+        if #d.new > 0 and i < LINES then
+            i = i + 1
+            local names = table.concat(d.new, ", ", 1, math.min(#d.new, 3)) .. (#d.new > 3 and ", ..." or "")
+            lines[i]:SetText("|cffffd060New, not ranked yet: " .. names .. "|r")
+        end
+        for k = i + 1, LINES do lines[k]:SetText("") end
     end
-    for k = i + 1, LINES do lines[k]:SetText("") end
     draw({ profile = profile, why = why, pick = pick, lost = R.lost, buffs = not R.pull and glowing or nil,
         spells = d.spells, new = d.new, when = WHEN })
 end

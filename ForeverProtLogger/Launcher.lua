@@ -29,7 +29,7 @@ local function icon()
     if type(fn) == "function" then
         for _, spell in ipairs({ "Holy Shield", "Righteous Fury" }) do
             local ok, tex = pcall(fn, spell)
-            if ok and tex ~= nil and not (issecretvalue and issecretvalue(tex)) then return tex end
+            if ok and not (issecretvalue and issecretvalue(tex)) and tex ~= nil then return tex end
         end
     end
     return FALLBACK_ICON

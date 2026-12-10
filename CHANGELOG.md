@@ -5,11 +5,14 @@
 - The rotation display is a dark panel (`RotationFrame.lua`): a pull size badge, the next ability with its icon, the priority list with icons and conditions, and the notes. The plain text display comes back if the panel raises an error.
 - `/fpl rotation lock`, `scale` and `reset` lock, size and reset the panel. It keeps its top-left corner in place when it is dragged, rescaled, or its list changes length.
 - Out of combat with no enemy targeted, the panel fades to 60% (`/fpl rotation fade` turns this off).
-- The panel's glow is gold or green to match the action bar glow. A guessed pull size badge is dimmer. Long ability names are cut with "..." before the condition.
+- A boss profile puts the boss's name in the panel header. The settings page's pull size list has only the pull sizes the installed data has. While the panel is up, the plain text fallback lines aren't formatted on each refresh.
+- An icon the client hadn't loaded yet is read again on the next refreshes (up to 10), and a failed panel setup hides what it made.
+- The panel's glow is gold or green to match the action bar glow, and follows a change of the action bar style at once. A guessed pull size badge is dimmer. Long ability names are cut with "..." before the condition.
 - The next row is marked by a white name and a gold number as well as its green bar.
-- Item tooltips show "FPL upgrade score" with the worn item and one one-decimal row per pull size (grey with the pull count under 3 pulls). Holding Shift shows the details. Comparison tooltips get no lines, and chat links and redraws show the block once.
+- Item tooltips show "FPL upgrade score" with the worn item and one one-decimal row per pull size (grey with the pull count under 3 pulls). Holding Shift while hovering shows the details (pressing Shift over an open tooltip doesn't redraw it: that could taint Blizzard's tooltip). "Estimate from stats only" shows without Shift. Comparison tooltips get no lines, and chat links and redraws show the block once.
 - Equipped-item tooltips show "FPL item value / equipped" with the worn item's own value per pull size (whole numbers from 10, one decimal below). "Best upgrade" follows with the best scored bag or bank item for that slot per pull size ("+1.2 <name>") when there is one.
-  - Shift adds the dungeon and combat level, the item's caveats, and "No upgrade in bags" when there is none.
+  - Shift adds the dungeon and combat level, the units, the item's caveats, and "No scored upgrade in your saved bags" when there is none. Rings and trinkets note that a bag candidate counts for the slot it scores best in.
+  - The character pane's slot wins over a bag copy of the same item in the score table.
   - A table built before worn values shows "FPL upgrade score / equipped" with the best upgrade or "no upgrade found" per pull size.
   - The upgrade lookup is built once per slot from the score table.
 - A settings page (Esc > Options > AddOns, `/fpl options`). It shows the addon version at the top and a description for each section, and has a Reset position button. After a `/fpl` command changes a setting, its control reads it again.

@@ -94,6 +94,10 @@ local MSG = {
     waiting = { "Scores show after combat." },
 }
 local AMBER = { 1, 0.82, 0.4 }
+local UNITS = "Values in Stamina equivalents"
+-- The table keeps one slot per candidate and pull size: the one it scores best in.
+local PAIRED = { [11] = true, [12] = true, [13] = true, [14] = true }
+local PAIRED_NOTE = "A ring or trinket counts for the slot it scores best in"
 local HINT = "Hold Shift for details"
 
 local function addMessage(tooltip, msg, shift)
@@ -192,16 +196,19 @@ local function displayedLink(tooltip, data)
     end
 end
 
--- The equipment slot of an item the player is wearing: the slot a character-pane
--- tooltip names, else the first slot that holds this item variant. false means a
--- character-pane tooltip without a readable slot.
-local function equippedSlot(tooltip, key, cache)
+-- The slot a character-pane tooltip names: a number, false when the slot can't be read,
+-- nil for any other tooltip.
+local function inventorySlot(tooltip)
     local info = read(tooltip.GetPrimaryTooltipInfo, tooltip)
     if plain(info, "table") and plain(info.getterName, "string") and info.getterName == "GetInventoryItem"
         and plain(info.getterArgs, "table") and plain(info.getterArgs[1], "string") and info.getterArgs[1] == "player" then
         local slot = info.getterArgs[2]
         return plain(slot, "number") and slot or false
     end
+end
+
+-- A chat link of a worn item: the first slot that holds this item variant.
+local function wornSlotOf(key, cache)
     for slot = 1, 19 do
         local worn = cache.equipped[slot]
         if type(worn) == "table" and worn.key == key then return slot end
@@ -341,9 +348,10 @@ local function onItem(tooltip, data)
     local link = displayedLink(tooltip, data)
     local key = itemKey(link)
     if not key then return end
-    local item = cache.items[key]
-    local wornSlot
-    if not item then wornSlot = equippedSlot(tooltip, key, cache) end
+    -- The character pane names its slot; that wins over a bag copy of the same item in the table.
+    local wornSlot = inventorySlot(tooltip)
+    local item = not wornSlot and cache.items[key] or nil
+    if wornSlot == nil and not item then wornSlot = wornSlotOf(key, cache) end
     if wornSlot == false or wornSlot == 4 or wornSlot == 19 then return end -- shirt and tabard have no scores
     local shown = wornSlot and key .. "@" .. wornSlot or key
     -- A worn item's own values per profile (score tables built since worn values were added).
@@ -413,13 +421,15 @@ local function onItem(tooltip, data)
                 end
             end
         elseif shift then
-            tooltip:AddLine("No upgrade in bags", 0.6, 0.6, 0.6)
+            tooltip:AddLine("No scored upgrade in your saved bags", 0.6, 0.6, 0.6)
         end
         if shift then
             local zone = zoneLine()
             if zone then tooltip:AddLine(zone, 0.75, 0.75, 0.75, true) end
+            tooltip:AddLine(UNITS, 0.75, 0.75, 0.75, true)
+            if PAIRED[wornSlot] then tooltip:AddLine(PAIRED_NOTE, 0.75, 0.75, 0.75, true) end
             for _, note in ipairs(notes) do tooltip:AddLine(note, 0.80, 0.80, 0.80, true) end
-        elseif zoneLine() or #notes > 0 or not next(best) then
+        else
             tooltip:AddLine(HINT, 0.5, 0.5, 0.5)
         end
         return
@@ -443,9 +453,14 @@ local function onItem(tooltip, data)
                 tooltip:AddDoubleLine(label, "no upgrade", shade, shade, shade, 0.6, 0.6, 0.6)
             end
         end
-        local zone = zoneLine()
-        if zone and shift then tooltip:AddLine(zone, 0.75, 0.75, 0.75, true)
-        elseif zone then tooltip:AddLine(HINT, 0.5, 0.5, 0.5) end
+        if shift then
+            local zone = zoneLine()
+            if zone then tooltip:AddLine(zone, 0.75, 0.75, 0.75, true) end
+            tooltip:AddLine(UNITS, 0.75, 0.75, 0.75, true)
+            if PAIRED[wornSlot] then tooltip:AddLine(PAIRED_NOTE, 0.75, 0.75, 0.75, true) end
+        else
+            tooltip:AddLine(HINT, 0.5, 0.5, 0.5)
+        end
         return
     end
     local scores, why, estimated, stale
@@ -512,7 +527,8 @@ local function onItem(tooltip, data)
     if stale then extra[#extra + 1] = { MSG.stale[2], 0.8, 0.8, 0.8 } end
     local zone = zoneLine()
     if zone then extra[#extra + 1] = { zone, 0.75, 0.75, 0.75 } end
-    if estimated then extra[#extra + 1] = { "Estimate from stats only", AMBER[1], AMBER[2], AMBER[3] } end
+    if estimated then tooltip:AddLine("Estimate from stats only", AMBER[1], AMBER[2], AMBER[3]) end
+    extra[#extra + 1] = { UNITS, 0.75, 0.75, 0.75 }
     local seen = {}
     local function addNote(note)
         if type(note) == "string" and note ~= "" and not seen[note] then
@@ -534,16 +550,6 @@ local function onItem(tooltip, data)
     end
 end
 
--- Pressing or releasing Shift redraws a shown tooltip that has scores, where the client can redraw it.
-local function onModifier(key)
-    if key ~= "LSHIFT" and key ~= "RSHIFT" then return end
-    for tooltip in pairs(rendered) do
-        if read(tooltip.IsShown, tooltip) and type(tooltip.RefreshData) == "function" then
-            pcall(tooltip.RefreshData, tooltip)
-        end
-    end
-end
-
 local processor = TooltipDataProcessor
 local itemType = Enum and Enum.TooltipDataType and Enum.TooltipDataType.Item
 if processor and type(processor.AddTooltipPostCall) == "function" and itemType ~= nil then
@@ -551,12 +557,12 @@ if processor and type(processor.AddTooltipPostCall) == "function" and itemType ~
     local frame = CreateFrame("Frame")
     for _, event in ipairs({ "PLAYER_LOGIN", "PLAYER_ENTERING_WORLD", "PLAYER_LEVEL_UP", "PLAYER_EQUIPMENT_CHANGED",
         "TRAIT_CONFIG_UPDATED", "PLAYER_TALENT_UPDATE", "CHARACTER_POINTS_CHANGED", "ACTIVE_TALENT_GROUP_CHANGED",
-        "PLAYER_SPECIALIZATION_CHANGED", "SPELLS_CHANGED", "PLAYER_REGEN_ENABLED", "UNIT_INVENTORY_CHANGED",
-        "MODIFIER_STATE_CHANGED" }) do
+        "PLAYER_SPECIALIZATION_CHANGED", "SPELLS_CHANGED", "PLAYER_REGEN_ENABLED", "UNIT_INVENTORY_CHANGED" }) do
         pcall(frame.RegisterEvent, frame, event)
     end
     frame:SetScript("OnEvent", function(_, event, unit)
-        if event == "MODIFIER_STATE_CHANGED" then onModifier(unit)
-        elseif event ~= "UNIT_INVENTORY_CHANGED" or unit == "player" then markDirty() end
+        -- No redraw on Shift: calling RefreshData from addon code can taint Blizzard's tooltip. The game
+        -- rebuilds the tooltip on the next hover, and the Shift lines show then.
+        if event ~= "UNIT_INVENTORY_CHANGED" or unit == "player" then markDirty() end
     end)
 end

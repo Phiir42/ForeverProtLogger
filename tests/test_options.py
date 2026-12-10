@@ -97,7 +97,7 @@ class Options(unittest.TestCase):
 
         self.set("profile", "5+")
         self.assertEqual(self.get("profile"), "5+")
-        self.assertEqual(self.text_title(), "FPL rotation: 5+ attackers")
+        self.assertEqual(g.G.FPLRotationView.state.badge, "5+ mobs")
 
         self.set("buttons", False)
         self.assertFalse(g.G.FPLRotationDB.settings.buttons)

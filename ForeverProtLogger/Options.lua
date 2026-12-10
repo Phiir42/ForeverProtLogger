@@ -53,7 +53,12 @@ O.CONTROLS = {
         run = function() rotation("reset") end },
     { "dropdown", "profile", "Pull size", "Which priority list to follow. Auto counts the mobs attacking you.",
         "auto", function() return rotationSettings().profile or "auto" end,
-        function(v) rotation(v) end, options = PROFILES },
+        function(v) rotation(v) end, options = PROFILES,
+        -- Only the pull sizes the installed rotation data has; the command refuses the others.
+        choices = function()
+            local ok, list = pcall(function() return FPLRotation.choices() end)
+            return ok and type(list) == "table" and #list > 0 and list or PROFILES
+        end },
     { "check", "buttons", "Glow on action bars",
         "Lights up the next ability's buttons, and missing buffs out of combat.", true,
         function() return rotationSettings().buttons ~= false end,
@@ -129,7 +134,8 @@ local function buildSettings()
                 local choices = c.options
                 Settings.CreateDropdown(category, setting, function()
                     local container = Settings.CreateControlTextContainer()
-                    for _, o in ipairs(choices) do container:Add(o[1], o[2]) end
+                    local list = c.choices and c.choices() or choices
+                    for _, o in ipairs(list) do container:Add(o[1], o[2]) end
                     return container:GetData()
                 end, tip)
             end

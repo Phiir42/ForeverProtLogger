@@ -40,7 +40,6 @@ a grey "Hold Shift for details" line shows otherwise.
   - Seal of the Crusader: "if its Judgement is off the target" -> "if the target lacks its Judgement"
   - Seal of Fury: "if no seal is active" -> "if no seal is up"
   - Holy Shield: "if Holy Shield is down" -> "if it's down"
-  - Holy Strike: "when ready" -> "on cooldown"
   - Hammer of Wrath: "target below 20% health" -> "target under 20% health"
 
 ## /fpl rotation chat lines (Rotation.lua)
