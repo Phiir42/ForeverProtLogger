@@ -32,6 +32,7 @@ class RotationComparison(unittest.TestCase):
         self.assertEqual(table["spells"][rr.GROUND]["duration"], 8)
         self.assertEqual(table["spells"][rr.CRUSADER]["judgement_duration"], 40)
         self.assertEqual((table["guid"], table["level"], table["snapshot_id"]), ("Player-1", 48, 22))
+        self.assertEqual(table["known"], sorted(spells))
         self.assertIn("FPLRotationData", "FPLRotationData = " + rr.gear.lua(table))
         del spells[rr.SHIELD]
         with self.assertRaisesRegex(ValueError, "spellbook has no Holy Shield"):

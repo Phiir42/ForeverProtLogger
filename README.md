@@ -76,7 +76,7 @@ The search defaults to half-second decisions and up to 128 candidate states at e
 
 ### Rotation in game
 
-Add `--addon-data inputs\RotationData.lua` to the rotation comparison to write the order it chose for each pull size, then run `.\scripts\deploy.ps1` and type `/reload` in game. A small frame lists the order for the pull size with the condition for each ability, and marks the ability to use next. Drag it to move it. The next-ability mark follows your own casts; if the game hides them in combat, the frame says so and keeps the list. Each pull records which reads the game allowed, and `/fpl rotation reads` shows the last one. The [addon design](docs/addon-design.md#rotation-display-rotationlua) has the details and what still needs an in-game check.
+The addon ships with the orders the model chose for each pull size and fills them from your spellbook in game, so they follow your level, ranks and new abilities with no PC step. To rank them against newer fights, add `--addon-data inputs\RotationData.lua` to the rotation comparison, then run `.\scripts\deploy.ps1` and type `/reload` in game. The frame names a new damaging ability the model hasn't ranked yet. A small frame lists the order for the pull size with the condition for each ability, and marks the ability to use next. Drag it to move it. The next-ability mark follows your own casts; if the game hides them in combat, the frame says so and keeps the list. Each pull records which reads the game allowed, and `/fpl rotation reads` shows the last one. The [addon design](docs/addon-design.md#rotation-display-rotationlua) has the details and what still needs an in-game check.
 
 ### Addon commands
 

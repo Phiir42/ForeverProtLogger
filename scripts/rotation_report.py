@@ -534,8 +534,10 @@ def addon_data(result, consts, spells):
             if spell.get("judgement_duration"):
                 rule["judgement_duration"] = spell["judgement_duration"]
         rules[name] = rule
+    # Every active spell the model saw, so the addon can name abilities learned since.
     return dict(zone=result["zone"], level=result["level"], snapshot_id=result["snapshot"],
-                guid=consts["character"]["guid"], combat_levels=result["combat_levels"], profiles=profiles, spells=rules)
+                guid=consts["character"]["guid"], combat_levels=result["combat_levels"], profiles=profiles, spells=rules,
+                known=sorted(spells))
 
 
 def main():

@@ -230,9 +230,19 @@ trimmed, and keep everything else.
 
 ## Rotation display (`Rotation.lua`)
 
-`Rotation.lua` shows the ability priority that `scripts/rotation_report.py --addon-data` chose for each pull size.
-The table is `FPLRotationData` in `RotationData.lua`, which `deploy.ps1` installs after the addon's files. The
-display reads it on demand. Without it the module saves nothing and `/fpl rotation` says no data is installed.
+`Rotation.lua` shows the ability priority for each pull size. The orders come from `scripts/rotation_report.py`:
+`FPLRotationData` in `RotationData.lua` (written by `--addon-data`, installed by `deploy.ps1` after the addon's files)
+when it is this character's, else the built-in table in `Rotation.lua` (Zul'Farrak, level 48, snapshot #22).
+
+- **Spells from the game.** At login, level-up, a new spell or a talent change (out of combat, a second after the
+  event; a change in combat waits for its end) the module reads the spellbook (`C_SpellBook`, confirmed) for the
+  highest known rank of each ability, its cooldown and global cooldown (`GetSpellBaseCooldown`) and its duration
+  (" for N sec" or " over N sec" in `C_Spell.GetSpellDescription`). An ability the player doesn't know is left out
+  of every order; one learned later joins it. A cooldown the export shortened for talents (Judgement, 8 s rather
+  than 10 s) is kept. Without a readable spellbook the table's own spell IDs and timers are used.
+- **New abilities.** A known spell that the table's `known` list (the export's spellbook) lacks and whose description
+  mentions damage to an enemy or target is named on the frame: "Not ranked yet (rerun on the PC)". Placing it in the
+  order needs the PC model.
 
 - **The list.** A movable, non-secure frame lists the chosen profile's order, one line per ability with the
   condition the model uses, plus "Keep enough mana for Holy Shield" when the profile reserved that mana and a line
@@ -249,13 +259,11 @@ display reads it on demand. Without it the module saves nothing and `/fpl rotati
   Cooldowns come from `C_Spell.GetSpellCooldown` when its fields are plain; a duration of 1.5 s or less is the global
   cooldown and doesn't count. When the fields are hidden, the cooldowns come from the export timed from the last cast
   seen. `C_Spell.IsSpellUsable` skips an ability it reports unusable; Hammer of Wrath needs it to say usable. A
-  hidden spell ID in a cast turns the highlight off for the rest of the pull ("hidden in combat, use the list"). A
-  different character gets "Built for another character" and no highlight. A different level keeps the highlight
-  and adds "built for level N" to the title: the order rarely changes over a few levels, and readable cooldowns come
-  from the game. Mana is hidden, so the mana reserve
-  isn't enforced, and Holy Shield's charges aren't tracked: Holy Shield is down when its duration ends. The table
-  isn't checked against gear or talents, so after a change the order stays the old one until the comparison is
-  rerun. An error saves its text with the pull and stops the highlight until the next pull.
+  hidden spell ID in a cast turns the highlight off for the rest of the pull ("hidden in combat, use the list").
+  Another character's table is ignored for the built-in one. Mana is hidden, so the mana reserve
+  isn't enforced, and Holy Shield's charges aren't tracked: Holy Shield is down when its duration ends. The
+  ranking itself comes from the PC: after a gear or talent change the order stays the table's until the comparison
+  is rerun. An error saves its text with the pull and stops the highlight until the next pull.
 - **What a pull could read.** Each combat window from `PLAYER_REGEN_DISABLED` to `PLAYER_REGEN_ENABLED` stores a
   record. `/fpl rotation reads` prints the last one.
 
@@ -268,7 +276,7 @@ pulls[]    the last 20: start (time()), seconds, attackers (peak count, absent i
            data_snapshot (the table's snapshot id), reads, error (the pull's first error, up to 200 characters)
 reads      kind -> "plain", "secret", "missing" or "error", joined with "+" when a pull saw more than one:
            cast_unit, cast_id, spell_name, cooldown (the table), cooldown_fields (its start and duration), usable,
-           target, plates, plate_threat, boss, identity; encounter is "seen" when ENCOUNTER_START fired
+           target, plates, plate_threat, boss; encounter is "seen" when ENCOUNTER_START fired
 ```
 
 ## Auto-logging

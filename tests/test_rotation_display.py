@@ -162,12 +162,54 @@ class RotationDisplay(Base):
         self.assertTrue(g.G.FPLRotation.lost)
         self.assertIn("error: ", g.slash("/fpl rotation reads")[-1])
 
-    def test_another_level_gets_a_warning_and_another_character_no_hint(self):
+    def test_any_level_keeps_the_hint(self):
         self.start(level=47)
-        self.assertEqual(self.text("title"), "FPL rotation: 2-4 attackers, until a pull is seen (built for level 47)")
+        self.assertEqual(self.text("title"), "FPL rotation: 2-4 attackers, until a pull is seen")
         self.assertEqual(self.text("next"), "Next: Consecration")
-        self.g.G.FPLRotationData.guid = "Player-1-0"
-        self.assertEqual(self.text("next"), "|cffff7060Built for another character|r")
+
+    def test_another_characters_table_gives_way_to_the_built_in_orders(self):
+        g = self.start()
+        g.G.FPLRotationData.guid = "Player-1-0"
+        g.G.FPLRotationData.profiles[3].priority = g.to_lua(["Holy Strike"])
+        g.G.FPLRotation.rebuild()
+        self.assertFalse(g.G.FPLRotation.d.from_pc)
+        self.assertIn("1. Judgement", self.text("lines")[0])
+
+    def test_orders_follow_the_spellbook(self):
+        g = self.start()
+        g.G.FPLRotationData.profiles[3].priority = g.to_lua(PACK + ["Avenging Strike"])
+        g.G.FPLRotation.rebuild()
+        self.assertNotIn("Avenging Strike", " ".join(self.text("lines")))   # not known: left out
+        g.learnSpell({"id": 990001, "name": "Avenging Strike", "rank": "Rank 1", "cd": 15000,
+                      "desc": "Strikes the target for 90 Holy damage."})
+        g.advance(1.5)                                                  # read a moment after the change
+        self.assertIn("8. Avenging Strike", " ".join(self.text("lines")))
+        rule = g.G.FPLRotation.d.spells["Avenging Strike"]
+        self.assertEqual((rule.spell_id, rule.cooldown), (990001, 15))
+
+    def test_a_new_damaging_spell_is_named_until_the_pc_ranks_it(self):
+        g = self.start()
+        g.G.FPLRotationData.known = g.to_lua(sorted(NAMES))
+        g.G.FPLRotation.rebuild()
+        before = " ".join(self.text("lines"))
+        g.learnSpell({"id": 2812, "name": "Holy Wrath", "rank": "Rank 1", "cd": 60000,
+                      "desc": "Sends bolts of holy power in all directions, causing 368 Holy damage to all Undead "
+                              "and Demon enemies within 20 yards."})
+        g.advance(1.5)
+        lines = " ".join(self.text("lines"))
+        self.assertNotIn("Holy Wrath", before)
+        self.assertRegex(lines, r"Not ranked yet \(rerun on the PC\): [^|]*Holy Wrath")
+
+    def test_a_change_in_combat_waits_for_its_end(self):
+        g = self.start()
+        g.G.FPLRotationData.profiles[3].priority = g.to_lua(PACK + ["Avenging Strike"])
+        g.G.FPLRotation.rebuild()
+        g.enter_combat()
+        g.learnSpell({"id": 990001, "name": "Avenging Strike", "rank": "Rank 1", "desc": "Holy damage to a target."})
+        g.advance(2.0)
+        self.assertNotIn("Avenging Strike", " ".join(self.text("lines")))
+        g.leave_combat()
+        self.assertIn("Avenging Strike", " ".join(self.text("lines")))
 
     def test_pull_size_commands_and_boss(self):
         g = self.start()
@@ -183,15 +225,13 @@ class RotationDisplay(Base):
         g.slash("/fpl rotation")
         self.assertFalse(g.G.FPLRotation.ui.frame.IsShown(g.G.FPLRotation.ui.frame))
 
-    def test_without_data_nothing_is_saved(self):
+    def test_without_a_pc_table_the_built_in_orders_show(self):
         g = self.start(data=False)
-        self.assertIsNone(g.G.FPLRotation.ui)
-        g.enter_combat()
-        g.advance(2.0)
-        g.leave_combat()
-        self.assertIsNone(g.G.FPLRotationDB)
-        self.assertIn("No rotation data installed", " ".join(g.slash("/fpl rotation")) + str(self.text("next")))
-
+        self.assertFalse(g.G.FPLRotation.d.from_pc)
+        self.assertEqual(self.text("title"), "FPL rotation: 2-4 attackers, until a pull is seen")
+        self.assertIn("1. Judgement", self.text("lines")[0])
+        g.setTarget({})
+        self.assertEqual(self.text("next"), "Next: Holy Shield")
 
 class RotationParity(Base):
     """The display's picks match rotation_search.run_priority on the same rules over a fight with one target."""

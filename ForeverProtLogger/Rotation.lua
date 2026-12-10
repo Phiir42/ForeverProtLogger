@@ -1,5 +1,8 @@
--- In-game display of the ability priority that scripts/rotation_report.py chose for each
--- pull size (the installed FPLRotationData table). The list needs no reads in combat. The
+-- In-game display of the ability priority for each pull size. The order comes from
+-- scripts/rotation_report.py: the installed FPLRotationData table when it is this character's,
+-- else the built-in one below. The spells come from the game: the spellbook is read again at
+-- login, level-up and every new spell, out of combat, so each order holds the abilities known
+-- now with their current rank, cooldown and duration. The list needs no reads in combat. The
 -- "next" highlight follows the player's own casts and fails closed: when a read it needs is
 -- hidden, missing or raises, it shows the list only. Each pull records which reads were
 -- plain, so a dungeon run shows what the Forever client allows.
@@ -23,6 +26,66 @@ local WHEN = {
     [HAMMER] = "target below 20% health",
 }
 
+-- The orders rotation_report.py chose for Zul'Farrak at level 48 (snapshot #22, 9 December 2026,
+-- Righteous Fury multiplying). Rebuild with --addon-data to rank them against newer fights.
+local DEFAULT = {
+    combat_levels = { 47 },
+    known = { "Attack", "Auras", "Blessing of Freedom", "Blessing of Kings", "Blessing of Might", "Blessing of Protection", "Blessing of Sacrifice", "Blessing of Wisdom", "Blessings", "Cannibalize", "Cleanse", "Concentration Aura", "Consecration", "Devotion Aura", "Divine Intervention", "Divine Protection", "Divine Shield", "Exorcism", "Fire Resistance Aura", "Flash of Light", "Frost Resistance Aura", "Hammer of Justice", "Hammer of Wrath", "Holy Light", "Holy Shield", "Holy Strike", "Judgement", "Lay on Hands", "Purify", "Redemption", "Retribution Aura", "Righteous Fury", "Seal of Fury", "Seal of Justice", "Seal of Light", "Seal of Righteousness", "Seal of Wisdom", "Seal of the Crusader", "Sense Undead", "Shadow Resistance Aura", "Swift Judgement", "Templar's Bulwark", "Turn Undead", "Utility Blessings", "Will of the Forsaken" },
+    level = 48,
+    profiles = {
+        {
+            kind = "boss",
+            label = "Gahz'rilla",
+            lower_ranks = {  },
+            priority = { "Seal of the Crusader", "Judgement", "Swift Judgement", "Seal of Fury", "Holy Strike", "Holy Shield", "Consecration", "Hammer of Wrath" },
+            pulls = 1,
+            reserve_shield = false,
+        },
+        {
+            kind = "pack",
+            label = "1 attacker",
+            lower_ranks = { "Consecration (Rank 2)", "Consecration (Rank 1)" },
+            max = 1,
+            min = 1,
+            priority = { "Judgement", "Swift Judgement", "Seal of Fury", "Consecration", "Holy Shield", "Holy Strike", "Hammer of Wrath" },
+            pulls = 2,
+            reserve_shield = false,
+        },
+        {
+            kind = "pack",
+            label = "2-4 attackers",
+            lower_ranks = {  },
+            max = 4,
+            min = 2,
+            priority = { "Judgement", "Swift Judgement", "Holy Shield", "Seal of Fury", "Holy Strike", "Consecration", "Hammer of Wrath" },
+            pulls = 5,
+            reserve_shield = true,
+        },
+        {
+            kind = "pack",
+            label = "5+ attackers",
+            lower_ranks = { "Consecration (Rank 2)", "Consecration (Rank 1)" },
+            max = 99,
+            min = 5,
+            priority = { "Judgement", "Swift Judgement", "Consecration", "Seal of Fury", "Holy Shield", "Holy Strike", "Hammer of Wrath" },
+            pulls = 8,
+            reserve_shield = true,
+        },
+    },
+    snapshot_id = 22,
+    spells = {
+        Consecration = { cooldown = 8, duration = 8, gcd = true, spell_id = 20922 },
+        ["Hammer of Wrath"] = { cooldown = 6, gcd = true, spell_id = 24275 },
+        ["Holy Shield"] = { cooldown = 10, duration = 10, gcd = true, spell_id = 20927 },
+        ["Holy Strike"] = { cooldown = 10, gcd = true, spell_id = 5569 },
+        Judgement = { cooldown = 8, gcd = false, spell_id = 20271 },
+        ["Seal of Fury"] = { cooldown = 0, duration = 30, gcd = true, spell_id = 20421 },
+        ["Seal of the Crusader"] = { cooldown = 0, duration = 30, gcd = true, judgement_duration = 40, spell_id = 20307 },
+        ["Swift Judgement"] = { cooldown = 60, gcd = false, spell_id = 1310994 },
+    },
+    zone = "Zul'Farrak",
+}
+
 local function secret(v) return issecretvalue ~= nil and issecretvalue(v) end
 
 -- Reads a value and notes how it came back under `kind` for the current pull.
@@ -43,9 +106,107 @@ local function call(kind, fn, ...)
     return a, b
 end
 
+local function plainNumber(v) return type(v) == "number" and not secret(v) end
+local function plainString(v) return type(v) == "string" and not secret(v) end
+
+-- The highest known rank of each active spell: name -> { spell_id, rank }. Nil when the book can't be read.
+local function readBook()
+    local S = C_SpellBook
+    if type(S) ~= "table" or type(S.GetNumSpellBookSkillLines) ~= "function" then return nil end
+    local bank = Enum and Enum.SpellBookSpellBank and Enum.SpellBookSpellBank.Player or "spell"
+    local ok, lines = pcall(S.GetNumSpellBookSkillLines)
+    if not ok or not plainNumber(lines) then return nil end
+    local book = {}
+    for line = 1, lines do
+        local okL, info = pcall(S.GetSpellBookSkillLineInfo, line)
+        if okL and type(info) == "table" and plainNumber(info.itemIndexOffset) and plainNumber(info.numSpellBookItems) then
+            for slot = info.itemIndexOffset + 1, info.itemIndexOffset + info.numSpellBookItems do
+                local okN, name, sub = pcall(S.GetSpellBookItemName, slot, bank)
+                local okI, t = pcall(S.GetSpellBookItemInfo, slot, bank)
+                if okN and okI and plainString(name) and type(t) == "table" and plainNumber(t.spellID) and t.isPassive ~= true then
+                    local rank = plainString(sub) and tonumber(sub:match("(%d+)")) or 0
+                    if not book[name] or rank >= book[name].rank then book[name] = { spell_id = t.spellID, rank = rank } end
+                end
+            end
+        end
+    end
+    return next(book) and book or nil
+end
+
+-- A known spell's rule from the game, with what the export knows filling the gaps: its
+-- cooldown when talents shorten it (GetSpellBaseCooldown gives the base), else the game's.
+local function liveRule(name, id, from)
+    local rule = { spell_id = id, cooldown = from and from.cooldown, gcd = from == nil or from.gcd,
+        duration = from and from.duration, judgement_duration = from and from.judgement_duration }
+    local ok, cd, gcd = pcall(GetSpellBaseCooldown, id)
+    if ok and plainNumber(cd) then
+        if not rule.cooldown or cd / 1000 < rule.cooldown then rule.cooldown = cd / 1000 end
+        if plainNumber(gcd) then rule.gcd = gcd > 0 end
+    end
+    local okD, text = pcall(C_Spell and C_Spell.GetSpellDescription, id)
+    if okD and plainString(text) then
+        local judged = text:match("judge an enemy for (%d+) sec")
+        if judged then rule.judgement_duration = tonumber(judged) end
+        local lasts = (SEALS[name] or name == SHIELD or name == GROUND)
+            and (text:match(" for (%d+) sec") or text:match(" over (%d+) sec"))
+        if lasts then rule.duration = tonumber(lasts) end
+    end
+    return rule
+end
+
+-- The orders and rules in use; rebuilt out of combat after a spellbook change.
+function R.rebuild()
+    local pc = FPLRotationData
+    if type(pc) ~= "table" or type(pc.profiles) ~= "table" or #pc.profiles == 0 or type(pc.spells) ~= "table" then
+        pc = nil
+    end
+    local guid = pc and select(1, pcall(UnitGUID, "player")) and UnitGUID("player")
+    if pc and plainString(guid) and guid ~= pc.guid then pc = nil end      -- another character's table
+    local base = pc or DEFAULT
+    local book = readBook()
+    local spells = {}
+    for _, profile in ipairs(base.profiles) do
+        for _, name in ipairs(profile.priority) do
+            if book then
+                if book[name] then spells[name] = liveRule(name, book[name].spell_id, base.spells[name]) end
+            else
+                spells[name] = base.spells[name]
+            end
+        end
+    end
+    local profiles = {}
+    for i, profile in ipairs(base.profiles) do
+        local copy = {}
+        for k, v in pairs(profile) do copy[k] = v end
+        copy.priority = {}
+        for _, name in ipairs(profile.priority) do
+            if spells[name] then copy.priority[#copy.priority + 1] = name end
+        end
+        profiles[i] = copy
+    end
+    local new = {}
+    if book and type(base.known) == "table" then
+        local seen = {}
+        for _, name in ipairs(base.known) do seen[name] = true end
+        -- Only an ability that damages enemies could belong in the order; a new blessing or aura can't.
+        for name, spell in pairs(book) do
+            if not seen[name] then
+                local ok, text = pcall(C_Spell and C_Spell.GetSpellDescription, spell.spell_id)
+                if ok and plainString(text) and text:find("damage") and (text:find("enem") or text:find("target")) then
+                    new[#new + 1] = name
+                end
+            end
+        end
+        table.sort(new)
+    end
+    R.d = { profiles = profiles, spells = spells, new = new, from_pc = pc ~= nil, level = base.level,
+        snapshot_id = base.snapshot_id, book = book ~= nil }
+    R.dirty = true
+    return R.d
+end
+
 local function data()
-    local d = FPLRotationData
-    if type(d) == "table" and type(d.profiles) == "table" and type(d.spells) == "table" and #d.profiles > 0 then return d end
+    return R.d or R.rebuild()
 end
 
 local function settings()
@@ -54,15 +215,6 @@ local function settings()
     if type(db.settings) ~= "table" then db.settings = { shown = true, profile = "auto" } end
     if type(db.pulls) ~= "table" then db.pulls = {} end
     return db.settings, db
-end
-
--- The data was built for one character and level; anything else gets the list with a warning.
-local function mismatch(d)
-    local guid = call("identity", UnitGUID, "player")
-    local level = call("identity", UnitLevel, "player")
-    if guid ~= nil and guid ~= d.guid then return "Built for another character", true end
-    -- Another level keeps the hint: the order rarely changes over a few levels, and the cooldowns come from the game.
-    if level ~= nil and level ~= d.level then return string.format("built for level %d", d.level), false end
 end
 
 -- Own casts ------------------------------------------------------------------------------------------
@@ -222,7 +374,7 @@ end
 -- Display ------------------------------------------------------------------------------------------------
 
 local frame, lines, title, nextText
-local LINES = 9
+local LINES = 11
 
 local function build()
     if frame then return frame end
@@ -291,13 +443,9 @@ function R.refresh()
     local label = profile.label
     if profile.kind == "boss" then label = "Boss (" .. profile.label .. ")" end
     if why == "default" then label = label .. ", until a pull is seen" end
-    local wrong, block = mismatch(d)
-    if wrong and not block then label = label .. " (" .. wrong .. ")" end
     title:SetText("FPL rotation: " .. label)
     local pick
-    if block then
-        nextText:SetText("|cffff7060" .. wrong .. "|r")
-    elseif R.lost then
+    if R.lost then
         nextText:SetText("Next: hidden in combat, use the list")
     else
         pick = R.pick(profile, d, GetTime())
@@ -320,6 +468,11 @@ function R.refresh()
     if profile.lower_ranks and #profile.lower_ranks > 0 and i < LINES then
         i = i + 1
         lines[i]:SetText("|cff909090Low on mana: a lower Consecration rank.|r")
+    end
+    if #d.new > 0 and i < LINES then
+        i = i + 1
+        local names = table.concat(d.new, ", ", 1, math.min(#d.new, 3)) .. (#d.new > 3 and ", ..." or "")
+        lines[i]:SetText("|cffffd060Not ranked yet (rerun on the PC): " .. names .. "|r")
     end
     for k = i + 1, LINES do lines[k]:SetText("") end
 end
@@ -354,7 +507,7 @@ function R.endPull()
     if not p then return end
     R.pull, R.last = nil, p
     local d = data()
-    if not d then return end                  -- no table installed: FPLRotationDB stays unwritten
+    if not d then return end
     local _, db = settings()
     db.pulls[#db.pulls + 1] = { start = p.start, seconds = math.floor((GetTime() - p.began) * 10 + 0.5) / 10,
         attackers = p.attackers, boss = p.boss, casts = p.casts, picks = p.picks, reads = p.reads, error = p.error,
@@ -401,15 +554,25 @@ end
 
 local events = CreateFrame("Frame")
 for _, event in ipairs({ "PLAYER_LOGIN", "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED", "UNIT_SPELLCAST_SUCCEEDED",
-    "PLAYER_TARGET_CHANGED", "ENCOUNTER_START" }) do
+    "PLAYER_TARGET_CHANGED", "ENCOUNTER_START", "SPELLS_CHANGED", "PLAYER_LEVEL_UP", "LEARNED_SPELL_IN_SKILL_LINE",
+    "PLAYER_TALENT_UPDATE", "TRAIT_CONFIG_UPDATED" }) do
     pcall(events.RegisterEvent, events, event)
 end
 events:SetScript("OnEvent", function(_, event, ...)
     local ok, err = pcall(function(...)
         if event == "PLAYER_LOGIN" then
-            if data() and settings().shown then R.show(true) end
+            R.rebuild()
+            if settings().shown then R.show(true) end
         elseif event == "PLAYER_REGEN_DISABLED" then R.startPull(); R.dirty = true
-        elseif event == "PLAYER_REGEN_ENABLED" then R.endPull()
+        elseif event == "PLAYER_REGEN_ENABLED" then
+            R.endPull()
+            if R.stale then R.stale = nil; R.rebuild() end
+        elseif event == "SPELLS_CHANGED" or event == "PLAYER_LEVEL_UP" or event == "LEARNED_SPELL_IN_SKILL_LINE"
+            or event == "PLAYER_TALENT_UPDATE" or event == "TRAIT_CONFIG_UPDATED" then
+            -- The book may still be filling in: read it a moment later, and only out of combat.
+            if R.pull then R.stale = true
+            elseif C_Timer and C_Timer.After then C_Timer.After(1, function() if not R.pull then pcall(R.rebuild) end end)
+            else R.rebuild() end
         elseif event == "UNIT_SPELLCAST_SUCCEEDED" then R.onCast(...)
         elseif event == "ENCOUNTER_START" then
             if R.pull then R.pull.boss = true; note("encounter", "seen") end

@@ -31,7 +31,7 @@ import sys
 import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from harness import DEFAULT_STEP, FIXTURES_DIR, Game, parse_sv_with_slpp, slpp_view  # noqa: E402
+from harness import DEFAULT_STEP, FIXTURES_DIR, Game, parse_sv_with_slpp, slpp_view, write_saved_variables  # noqa: E402
 
 SV_V1 = os.path.join(FIXTURES_DIR, "sv_v1_real.lua")
 VERSION = "0.4.0"
@@ -1683,7 +1683,8 @@ class S16NewerSchemaTest(AddonTest):
         g.logout()
         self.assertEqual([l for l in g.chat if re.search(REMINDER_RE, plain(l))], [],
                          "no line may promise that /reload writes the session to disk")
-        text = g.save_sv()
+        # ForeverProtLoggerDB's own text; the rotation display's FPLRotationDB is a separate table.
+        text, _ = write_saved_variables(g.G, ["ForeverProtLoggerDB"])
         self.assertEqual(parse_sv_with_slpp(text), parse_sv_with_slpp(expected), "the newer file's data changed")
         self.assertEqual(text, expected, "the newer file is not written back byte for byte")
         self.assertClean(g)
