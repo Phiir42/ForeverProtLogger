@@ -1534,6 +1534,10 @@ def classify_auras(snap, consts, buff_info):
             if used:
                 rec["value_source"] = "tooltip"
             rec["effects"] = eff
+        if ent.get("per_stack"):
+            stacks = a.get("stacks") if isinstance(a.get("stacks"), (int, float)) and a.get("stacks") > 0 else 1
+            rec["effects"] = {k: v * stacks for k, v in rec["effects"].items()}
+            rec["notes"].append(f"{stacks:g} stack{'s' if stacks != 1 else ''}")
         known.append(rec)
     # Oils and stones on the weapons: the tooltip line names them; their values come from constants.yaml.
     wtab = consts.get("weapon_buffs") or {}
@@ -1908,7 +1912,9 @@ def char_recorded(snap, auras):
     return c
 
 
-REMOVED_KINDS = frozenset(("group", "camp", "world", "consumable"))      # buffs the buff-independent CHAR takes off
+# Buffs the buff-independent CHAR takes off. "proc" is a gear effect whose average the model already adds (a set
+# bonus in set_thresholds), so the stacks up when the snapshot was taken would count twice.
+REMOVED_KINDS = frozenset(("group", "camp", "world", "consumable", "proc"))
 
 
 def helpful_auras(snap):
@@ -2580,7 +2586,7 @@ def char_vs_pulls(snap, auras, pairs, consts, buff_info, snaps):
     for kind, names in (consts.get("buffs_by_name") or {}).items():
         for nm in names:
             by_name[nm] = kind
-    removable = {"group", "camp", "world", "consumable", "class_buff"}
+    removable = {"group", "camp", "world", "consumable", "class_buff", "proc"}
 
     def name_of(sid):
         info = buff_info.get(sid) or buff_info.get(str(sid)) or {}

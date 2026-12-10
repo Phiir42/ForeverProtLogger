@@ -24,7 +24,8 @@ import fpl_export as fe
 
 ROOT = Path(__file__).resolve().parents[1]
 WORK = ROOT / "inputs" / "auto"
-PY = sys.executable
+PY = re.sub(r"pythonw(\.exe)?$", r"python\1", sys.executable)   # the steps print; pythonw has no console
+NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)   # run hidden under pythonw
 RUN_GAP_S = 3600          # pulls further apart than this belong to different runs
 MIN_PULLS = 5
 
@@ -80,7 +81,7 @@ def saved_reference(run, export):
 def step(log, *args):
     started = time.monotonic()
     result = subprocess.run([PY, *map(str, args)], cwd=ROOT, capture_output=True, text=True, encoding="utf-8",
-                            env={**os.environ, "PYTHONIOENCODING": "utf-8"})
+                            env={**os.environ, "PYTHONIOENCODING": "utf-8"}, creationflags=NO_WINDOW)
     tail = (result.stdout + result.stderr).strip().splitlines()[-3:]
     log.append(f"- `{Path(str(args[0])).name}` {'ok' if result.returncode == 0 else 'failed'} "
                f"({time.monotonic() - started:.0f} s): " + " / ".join(tail))
@@ -135,7 +136,8 @@ def refresh(sv, deploy=True, refine=True):
         if deploy:
             shell = shutil.which("pwsh") or shutil.which("powershell")
             done = subprocess.run([shell, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File",
-                                   str(ROOT / "scripts" / "deploy.ps1")], capture_output=True, text=True)
+                                   str(ROOT / "scripts" / "deploy.ps1")], capture_output=True, text=True,
+                                  creationflags=NO_WINDOW)
             log.append("Installed in the game: type /reload to load it." if done.returncode == 0
                        else "deploy.ps1 failed: " + done.stderr.strip()[-300:])
             return done.returncode == 0, log
@@ -150,7 +152,7 @@ def write_status(log):
     (WORK / "last-refresh.md").write_text(f"# Refresh, {stamp}\n\n" + "\n".join(log) + "\n", encoding="utf-8")
 
 
-def watch(sv, interval, refine):
+def watch(sv, interval, refine, deploy=True):
     """Refresh after each save: the file's modification time changed and then held still for one interval."""
     state = WORK / "state.json"
     seen = json.loads(state.read_text()).get("mtime") if state.exists() else None
@@ -163,7 +165,7 @@ def watch(sv, interval, refine):
             time.sleep(interval)
             if os.path.getmtime(sv) == mtime:
                 try:
-                    _, log = refresh(sv, refine=refine)
+                    _, log = refresh(sv, deploy=deploy, refine=refine)
                 except Exception as exc:                       # keep watching after any failure
                     log = [f"Refresh failed: {exc!r}"]
                 write_status(log)
@@ -182,7 +184,7 @@ def main():
     args = ap.parse_args()
     sv = args.sv or fe.load_constants()["paths"]["saved_variables"]
     if args.watch:
-        watch(sv, args.interval, not args.fast)
+        watch(sv, args.interval, not args.fast, not args.no_deploy)
     ok, log = refresh(sv, deploy=not args.no_deploy, refine=not args.fast)
     write_status(log)
     print("\n".join(log))

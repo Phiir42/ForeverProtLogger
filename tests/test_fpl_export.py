@@ -101,6 +101,13 @@ class ClassifyAuras(unittest.TestCase):
         self.assertEqual(rec["value_source"], "tooltip")
         self.assertTrue(rec["notes"])
 
+    def test_a_stacking_set_proc_counts_each_stack_and_comes_off(self):
+        a = aura(1324308, "Ogre Dominance", "")
+        a["stacks"] = 3
+        (rec,) = fe.classify_auras(dict(auras=[a]), CONSTS, {})
+        self.assertEqual((rec["kind"], rec["effects"]), ("proc", {"sta": 3}))
+        self.assertIn("proc", fe.REMOVED_KINDS)
+
     def test_class_buff_kind_follows_the_caster(self):
         mine = fe.classify_auras(dict(auras=[aura(20217, "Blessing of Kings", "Increases stats by 10%.", mine=True)]),
                                  CONSTS, {})
