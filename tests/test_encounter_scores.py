@@ -337,28 +337,65 @@ class WornEffects(unittest.TestCase):
 
     def test_a_partly_read_enchant_names_the_part_left_out(self):
         import model_modes
-        text = "Enchanted: +5 Stamina and Minor Speed Increase"
+        text = "Enchanted: +7 Stamina and Water Breathing"
         boots = item("Boots", "INVTYPE_FEET", 8, item_id=107, Stamina=15)
         boots["enchant_partial"] = [text]
         self.assertEqual(model_modes.unscored_caveats(boots),
-                         ["Land movement: part of +5 Stamina and Minor Speed Increase"])
+                         ["Underwater: part of +7 Stamina and Water Breathing"])
         self.assertEqual(model_modes.unscored_caveats(boots, boots), [])
         data = inputs_file()
         data["items"].update(equipped=[boots], bags=[])
         worn = score_profile(m, data, dict(N_MOBS=3), [(0.5, 30.0)])["worn"][8]
-        self.assertIn("Land movement: part of +5 Stamina and Minor Speed Increase", worn["caveats"])
+        self.assertIn("Underwater: part of +7 Stamina and Water Breathing", worn["caveats"])
 
     def test_a_partial_enchant_gets_a_replacement_profile_and_gear_note(self):
         import model_modes
         boots = item("Cape", "INVTYPE_CLOAK", 15, item_id=107, Stamina=15)
-        boots["enchant_partial"] = ["Enchanted: +5 Stamina and Minor Speed Increase"]
+        boots["enchant_partial"] = ["Enchanted: +7 Stamina and Water Breathing"]
         new = item("New cape", "INVTYPE_CLOAK", item_id=108, Stamina=17)
         data = inputs_file()
         data["items"].update(equipped=[boots], bags=[new])
         result = score_profile(m, data, dict(N_MOBS=3), [(0.5, 30.0)])
-        self.assertIn("Land movement, lost: part of +5 Stamina and Minor Speed Increase",
+        self.assertIn("Underwater, lost: part of +7 Stamina and Water Breathing",
                       result["replacements"][15]["caveats"])
         d, _, _ = model_modes.merged(m, data, "buff_independent")
         row, = model_modes.evaluate_gear(m, data, d, [(0.5, 30.0)], general=False)["rows"]
-        self.assertIn("lost effects outside the score: part of Enchanted: +5 Stamina and Minor Speed Increase",
+        self.assertIn("lost effects outside the score: part of Enchanted: +7 Stamina and Water Breathing",
                       row["notes"])
+
+
+class Movement(unittest.TestCase):
+    def test_movement_lines_parse(self):
+        import model_modes
+        self.assertEqual(model_modes.movement_line("Equip: Movement speed reduced by 25%."), {"Movement speed (%)": -25.0})
+        self.assertEqual(model_modes.movement_line("Equip: Swim speed increased by 33%."), {"Swim speed (%)": 33.0})
+        self.assertEqual(model_modes.movement_line("Enchanted: +5 Stamina and Minor Speed Increase"),
+                         {"Movement speed (%)": 8.0})
+        self.assertIsNone(model_modes.movement_line("Equip: Increases mount speed by 3%."))
+        self.assertIsNone(model_modes.movement_line("Equip: +5 Herbalism."))
+
+    def test_slower_movement_costs_swings(self):
+        run = m.model(T_PULL=30, swaps={"slow": {"Movement speed (%)": -25}, "fast": {"Movement speed (%)": 25},
+                                       "swim": {"Swim speed (%)": -25}})["swaps"]
+        self.assertLess(run["slow"]["value"], 0)
+        self.assertGreater(run["fast"]["value"], 0)
+        self.assertAlmostEqual(run["swim"]["value"], run["slow"]["value"])
+        self.assertLess(run["fast"]["value"], -run["slow"]["value"])     # 1/speed: slowing costs more than speeding gains
+
+    def test_a_cloak_scores_land_movement_and_shows_its_swim_speed_underwater(self):
+        data = inputs_file()
+        old = item("Old cape", "INVTYPE_CLOAK", 15, item_id=101, Stamina=10)
+        cape = item("Hermit cape", "INVTYPE_CLOAK", item_id=102, Stamina=10,
+                    unscored=["Equip: Movement speed reduced by 25%.", "Equip: Swim speed increased by 33%."])
+        data["items"].update(equipped=[old], bags=[cape])
+        result = score_profile(m, data, dict(N_MOBS=3), [(0.5, 30.0)])
+        row, = result["rows"]
+        self.assertLess(row["delta"], 0)                              # slower on land
+        (scenario,) = row["scenarios"]
+        self.assertEqual(scenario["label"], "underwater (swim speed +33%)")
+        self.assertGreater(scenario["value"], 0)
+        self.assertFalse(any("speed" in c for c in row["caveats"]))  # scored, so no caveat
+        data["items"].update(equipped=[dict(cape, slot=15)], bags=[])
+        worn = score_profile(m, data, dict(N_MOBS=3), [(0.5, 30.0)])["worn"][15]
+        (scenario,) = worn["scenarios"]
+        self.assertGreater(scenario["value"], 0)                     # worth that much more in water

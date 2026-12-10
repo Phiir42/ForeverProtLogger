@@ -418,6 +418,16 @@ local function onItem(tooltip, data)
         end
         return label, shade
     end
+    -- a part of a value that counts in one situation only: against one creature type (a slaying enchant), or in
+    -- water (swim speed)
+    local function scenarioLines(row)
+        for _, sc in ipairs(type(row.scenarios) == "table" and row.scenarios or {}) do
+            local sv = type(sc) == "table" and tonumber(sc.value)
+            if sv and sv == sv and sv > -math.huge and sv < math.huge and type(sc.label) == "string" then
+                tooltip:AddDoubleLine("    " .. sc.label, string.format("%+.1f", sv), 0.6, 0.6, 0.6, 0.6, 0.6, 0.6)
+            end
+        end
+    end
     local function zoneLine()
         if type(cache.zone) == "string" and cache.combat_levels and #cache.combat_levels > 0 then
             return string.format("%s, level %s combat", cache.zone, table.concat(cache.combat_levels, "/"))
@@ -439,13 +449,7 @@ local function onItem(tooltip, data)
                 local label, shade = profileLabel(profile)
                 tooltip:AddDoubleLine(label, math.abs(v) >= 10 and string.format("%.0f", v) or string.format("%.1f", v),
                     shade, shade, shade, 1, 1, 1)
-                -- a part of the value that counts against one kind of enemy only, such as a slaying enchant
-                for _, sc in ipairs(type(row.scenarios) == "table" and row.scenarios or {}) do
-                    local sv = type(sc) == "table" and tonumber(sc.value)
-                    if sv and sv == sv and type(sc.label) == "string" then
-                        tooltip:AddDoubleLine("    " .. sc.label, string.format("%+.1f", sv), 0.6, 0.6, 0.6, 0.6, 0.6, 0.6)
-                    end
-                end
+                scenarioLines(row)
             end
             for _, note in ipairs(type(row) == "table" and type(row.caveats) == "table" and row.caveats or {}) do
                 if type(note) == "string" and note ~= "" then
@@ -566,6 +570,7 @@ local function onItem(tooltip, data)
             else value, color = "0.0", { 0.6, 0.6, 0.6 } end
             local label, shade = profileLabel(profile)
             tooltip:AddDoubleLine(label, value, shade, shade, shade, unpack(color))
+            scenarioLines(row)
             if not sameSlot then
                 details = true
                 if shift then

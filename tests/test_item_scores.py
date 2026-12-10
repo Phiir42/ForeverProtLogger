@@ -115,6 +115,14 @@ class ItemScoresTest(unittest.TestCase):
         self.shift(False)
         self.assertIn(BOSS, self.render(displayed))  # same item after native rebuild
 
+    def test_an_upgrade_draws_its_scenario_lines_under_the_pull_size(self):
+        self.cache["items"][variant(self.link)]["scores"][1]["scenarios"] = self.game.to_lua(
+            [dict(label="underwater (swim speed +33%)", value=4.66)])
+        lines = self.render()
+        at = lines.index(BOSS)
+        self.assertEqual(lines[at + 1], ("    underwater (swim speed +33%)", "+4.7"))
+        self.assertEqual(lines[at + 2][0], "  Pack")
+
     def test_enchants_and_bonus_positions_are_part_of_the_variant(self):
         for link in (self.link.replace("20001:4", "20001:6"), self.link.replace(":2:12719:5255:", ":2:12718:5255:"),
                      self.link.replace(":0:11:2:", ":0:1:2:"),
