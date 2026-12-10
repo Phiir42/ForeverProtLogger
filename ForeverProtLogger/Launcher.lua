@@ -171,6 +171,11 @@ function L.build()
     end
 end
 
+-- Key bindings (Bindings.xml), under Esc > Options > Keybindings > AddOns.
+BINDING_HEADER_FPL = NAME
+BINDING_NAME_FPL_TOGGLE_PANEL = "Show or hide the rotation panel"
+BINDING_NAME_FPL_OPEN_SETTINGS = "Open settings"
+
 -- The addon compartment (named in the .toc).
 function FPL_OnAddonCompartmentClick(_, mouse) L.click(mouse) end
 function FPL_OnAddonCompartmentEnter(_, frame)

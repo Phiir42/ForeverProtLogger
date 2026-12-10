@@ -14,6 +14,7 @@
   - The upgrade lookup is built once per slot from the score table.
 - A settings page (Esc > Options > AddOns, `/fpl options`). It shows the addon version at the top and a description for each section, and has a Reset position button. After a `/fpl` command changes a setting, its control reads it again.
 - A minimap button: left-click opens the settings, right-click shows or hides the rotation display. EllesmereUI's minimap groups it with the other addon buttons. Its tooltip has a status line: the pull size setting, where combat logging is on, and how old the gear scores' snapshot is.
+- Key bindings (Esc > Options > Keybindings > AddOns): show or hide the rotation panel, open settings. `deploy.ps1` now copies every file the .toc lists, and `Bindings.xml`.
 - `workflow/IN_GAME_CHECKS.md` lists what still needs a look in game.
 
 ## Worn item values in the score table (2026-12-10)

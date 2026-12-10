@@ -99,6 +99,9 @@ saw, or note what was wrong.
   "Hold Shift for details" under it; Shift shows the steps. The wording list is in
   [TEXT_CHANGES.md](TEXT_CHANGES.md).
 
+- [ ] **Key bindings.** Esc > Options > Keybindings > AddOns has an FPL section with "Show or
+  hide the rotation panel" and "Open settings". Bind both and try them.
+
 ## Cost
 
 - [ ] **No new lag.** Do a few pulls with the panel shown. Nothing stutters
