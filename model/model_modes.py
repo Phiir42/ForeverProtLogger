@@ -175,7 +175,7 @@ def swap_values(m, d, pulls, swaps, chars=None, *, general=True):
                 tot[k] += v["value"]
             lam, sv = kw.get("LAM", a["LAM"]), r0["eff"]["Stamina"][0]
             for k, c1 in chars.items():
-                r1 = m.model(c=c1, f=d["FIGHT"], t=d["TALENTS"], a=a, swaps={k: swaps[k]}, only_stamina_weight=True, **kw)
+                r1 = m.model(c=c1, f=d["FIGHT"], t=d["TALENTS"], a=a, swaps={k: swaps[k]}, swaps_only=True, **kw)
                 s1 = r1["swaps"][k]
                 tot[k] += ((s1["ln_ttd"] - r0["ln_ttd"]) + lam * 100 * (s1["threat"] / r0["threat"] - 1)) / sv
             n += 1

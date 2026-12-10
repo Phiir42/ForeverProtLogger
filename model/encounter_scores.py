@@ -146,24 +146,25 @@ def worn_values(model_module, data, inputs, pulls):
         caveats[slot] = notes
     if not swaps:
         return {}
-    try:
-        vals = model_modes.swap_values(model_module, inputs, pulls, swaps, chars, general=False)
-    except model_module.SurvivalRateError:
-        if not chars:
-            raise
-        # a faster bare-handed swing can make Seal of Fury's absorbs cover the damage: keep the stats-only value
-        for key in [k for k in swaps if isinstance(k, str)]:
-            del swaps[key]
-        for slot in chars:
-            if slot in caveats:
-                caveats[slot] = ["Weapon damage and speed not counted" if n == "Damage and speed counted against bare hands"
-                                 else n for n in caveats[slot]]
-        for slot, (_, _, text) in slaying.items():
+    vals = model_modes.swap_values(model_module, inputs, pulls,
+                                   {k: v for k, v in swaps.items() if k not in chars or not isinstance(k, str)},
+                                   general=False)
+    for key, c1 in chars.items():
+        try:
+            vals[key] = model_modes.swap_values(model_module, inputs, pulls, {key: swaps[key]}, {key: c1},
+                                                general=False)[key]
+        except model_module.SurvivalRateError:
+            # absorbs and healing cover the modeled damage in that state: keep the stats-only value
+            if isinstance(key, str):
+                vals.pop(key, None)
+            else:
+                caveats[key] = ["Weapon damage and speed not counted"
+                                if n == "Damage and speed counted against bare hands" else n for n in caveats[key]]
+    for slot, (key, _, text) in list(slaying.items()):
+        if key not in vals:
             caveats[slot].append(model_modes.effect_caveat(text))
-        chars, slaying = {}, {}
-        vals = model_modes.swap_values(model_module, inputs, pulls, swaps, general=False)
-    out = {slot: dict(value=-vals[slot], caveats=caveats[slot]) for slot in swaps
-           if slot not in {key for key, _, _ in slaying.values()}}
+            del slaying[slot]
+    out = {slot: dict(value=-vals[slot], caveats=caveats[slot]) for slot in swaps if not isinstance(slot, str)}
     for slot, (key, kind, text) in slaying.items():     # a value for one kind of enemy: a line of its own
         out[slot]["scenarios"] = [dict(label=f"vs {kind.lower()}s ({model_modes.short_effect(text)})",
                                        value=vals[key])]

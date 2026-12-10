@@ -306,12 +306,21 @@ class WornEffects(unittest.TestCase):
         real = model_modes.swap_values
 
         def failing(mod, inputs, pulls, swaps, chars=None, **kw):
-            if chars:
+            if chars and 16 in chars:       # only the bare-hands state fails
                 raise m.SurvivalRateError("covered")
-            return real(mod, inputs, pulls, swaps, **kw)
+            return real(mod, inputs, pulls, swaps, chars, **kw)
         with mock.patch.object(model_modes, "swap_values", failing):
             worn = score_profile(m, data, dict(N_MOBS=3), [(0.5, 30.0)])["worn"][16]
         self.assertIn("Weapon damage and speed not counted", worn["caveats"])
-        self.assertNotIn("scenarios", worn)
-        self.assertIn("Not counted: Beastslaying +6", worn["caveats"])
+        (scenario,) = worn["scenarios"]           # the slaying value doesn't need the bare-hands state
+        self.assertGreater(scenario["value"], 0)
+        self.assertNotIn("Not counted: Beastslaying +6", worn["caveats"])
         self.assertGreater(worn["value"], 0)
+
+    def test_swaps_only_gives_the_same_swapped_state(self):
+        swap = {"s": {"Stamina": -20, "Spell power": 30}}
+        full = m.model(T_PULL=30, swaps=swap)["swaps"]["s"]
+        only = m.model(T_PULL=30, swaps=swap, swaps_only=True)
+        self.assertEqual(set(only), {"swaps"})
+        self.assertAlmostEqual(only["swaps"]["s"]["ln_ttd"], full["ln_ttd"])
+        self.assertAlmostEqual(only["swaps"]["s"]["threat"], full["threat"])

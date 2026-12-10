@@ -282,13 +282,14 @@ def mean_stacks(t_pull, rate=STACKS_PER_S, cap=STACK_CAP):
 
 
 def model(c=CHAR, f=FIGHT, t=TALENTS, a=ASSUMPTIONS, swaps=None, only_stamina_weight=False, threat_only=False,
-          **override):
+          swaps_only=False, **override):
     """swaps: optional {key: {stat name: change}}, net stat changes (an item swap) evaluated in one step, so a
     loss below a cap (hit) counts; the result then also has 'swaps': {key: dict(value, ln_ttd, threat)}, value in
     Stamina-equivalents (survival + LAM x threat, as the weights). Swap-only callers can request just the
     Stamina weight used for normalization. "Shield spike damage" changes damage per spike proc. threat_only (the
     rotation simulator) also runs when absorbs and healing cover all modeled damage; its survival values are then
-    meaningless."""
+    meaningless. swaps_only returns only {'swaps': {key: dict(ln_ttd, threat)}}, without evaluating the sheet c
+    itself: a weapon swap passes the other weapon's sheet, which is a valid state only with the swap's stats."""
     a = {**a, **{k: v for k, v in override.items() if k in a}}
     f = {**f, **{k: v for k, v in override.items() if k in f}}
     t = {**t, **{k: v for k, v in override.items() if k in t}}
@@ -464,7 +465,7 @@ def model(c=CHAR, f=FIGHT, t=TALENTS, a=ASSUMPTIONS, swaps=None, only_stamina_we
                     cons_extra_per_tick=lc * cc * a.get('CONS_EXTRA_TARGET_TICK', 6.0) * holy)
         return ln_ttd, sum(parts.values()), parts, dmg, info
 
-    L0, T0, parts0, dmg0, info0 = evaluate(base)
+    L0, T0, parts0, dmg0, info0 = (None,) * 5 if swaps_only else evaluate(base)
     STATS = {
         'Stamina': ({'HP': a['HP_PER_STA'] * kings}, 10),
         'Defense': ({'DEF': 1}, 5),
@@ -488,7 +489,7 @@ def model(c=CHAR, f=FIGHT, t=TALENTS, a=ASSUMPTIONS, swaps=None, only_stamina_we
         **{RES_STAT[sch]: ({'RES_' + sch: 1}, 10) for sch in RES_SCHOOLS if f.get('MAG_' + sch)},
     }
     eff = {}
-    for name, (delta, k) in STATS.items():
+    for name, (delta, k) in ({} if swaps_only else STATS).items():
         if only_stamina_weight and name != 'Stamina':
             continue
         st = dict(base)
@@ -496,11 +497,15 @@ def model(c=CHAR, f=FIGHT, t=TALENTS, a=ASSUMPTIONS, swaps=None, only_stamina_we
             st[key] += v * k
         L1, T1, _, _, _ = evaluate(st)
         eff[name] = ((L1 - L0) / k, 100 * (T1 / T0 - 1) / k)
-    sv = eff['Stamina'][0]
-    w_surv = {k: x / sv for k, (x, y) in eff.items()}
-    w_thr = {k: y / sv for k, (x, y) in eff.items()}
-    weights = {k: w_surv[k] + a['LAM'] * w_thr[k] for k in eff}
-    res = dict(weights=weights, w_surv=w_surv, w_thr=w_thr, eff=eff, threat=T0, ln_ttd=L0, parts=parts0, dmg=dmg0, info=info0)
+    if swaps_only:
+        res = {}
+    else:
+        sv = eff['Stamina'][0]
+        w_surv = {k: x / sv for k, (x, y) in eff.items()}
+        w_thr = {k: y / sv for k, (x, y) in eff.items()}
+        weights = {k: w_surv[k] + a['LAM'] * w_thr[k] for k in eff}
+        res = dict(weights=weights, w_surv=w_surv, w_thr=w_thr, eff=eff, threat=T0, ln_ttd=L0, parts=parts0, dmg=dmg0,
+                   info=info0)
     for key, change in (swaps or {}).items():
         st = dict(base)
         for name, amount in change.items():
@@ -540,7 +545,8 @@ def model(c=CHAR, f=FIGHT, t=TALENTS, a=ASSUMPTIONS, swaps=None, only_stamina_we
             for skey, v in STATS[name][0].items():
                 st[skey] += v * amount
         L1, T1, _, _, _ = evaluate(st)
-        res.setdefault('swaps', {})[key] = dict(value=((L1 - L0) + a['LAM'] * 100 * (T1 / T0 - 1)) / sv, ln_ttd=L1, threat=T1)
+        res.setdefault('swaps', {})[key] = dict(ln_ttd=L1, threat=T1) if swaps_only else dict(
+            value=((L1 - L0) + a['LAM'] * 100 * (T1 / T0 - 1)) / sv, ln_ttd=L1, threat=T1)
     return res
 
 
