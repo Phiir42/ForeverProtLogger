@@ -841,7 +841,38 @@ class SlimSnapshots(unittest.TestCase):
         self.assertEqual(fe.pick_snapshot(snaps)["id"], 2)
         out = io.StringIO()
         fe.list_snapshots(dict(snapshots=snaps, pulls=[]), out)
-        self.assertIn("#1  ?  level 47  ?  ? (slimmed: texts and gear removed, can't be exported)", out.getvalue())
+        self.assertIn("#1  ?  level 47  ?  ? (slimmed: tooltips, spellbook, bags and talent texts removed, can't be "
+                      "exported)", out.getvalue())
+
+    def test_the_default_pick_stops_on_a_slimmed_snapshot(self):
+        # check of a1b4ac8..be14061, docs-5: the newest complete snapshot is slimmed when keep_full_snapshots
+        # incomplete snapshots follow it
+        snaps = [dict(id=1, time=100, complete=True, slim=True, stats={"s": 1}),
+                 dict(id=2, time=200, complete=False, stats={"s": 2})]
+        with self.assertRaisesRegex(fe.Stop, r"the newest complete snapshot, #1, was slimmed by the addon.*"
+                                             r"/fpl snapshot"):
+            fe.pick_snapshot(snaps)
+
+    def test_pulls_with_a_slimmed_snapshot_in_effect_say_so(self):
+        # check of a1b4ac8..be14061, export-snapshots-4: the weapon and spell ranks of such a pull are unknown
+        slim = dict(id=1, time=100, complete=True, slim=True, stats={"s": 1}, header={"level": 48},
+                    equipped=[dict(slot=16, item_id=7, item_string="item:7")])
+        whole = dict(id=2, time=300, complete=True, stats={"s": 2}, header={"level": 48}, spellbook={"spells": []},
+                     equipped=[])
+        a1, a2 = dict(id=1, start=150), dict(id=2, start=350)
+        lp1 = dict(log="a", index=0, casts={}, _hits={"Holy Strike": [(80, 30, 31, 500)] * 3})
+        lp2 = dict(log="a", index=1, casts={}, _hits={})
+        fe.prepare_pulls([(a1, lp1), (a2, lp2)], [slim, whole], CONSTS, {})
+        self.assertEqual(lp1["_snapshot"], 1)
+        self.assertIn("snapshot #1, in effect for the pull, was slimmed by the addon", lp1["_no_weapon_why"])
+        self.assertNotIn("_weapon", lp1)
+        rank, why = lp1["_ranks"]["Holy Strike"]
+        self.assertEqual(rank, "unverified")
+        self.assertIn("snapshot #1, in effect for the pull, was slimmed by the addon", why)
+        vs = fe.char_vs_pulls(whole, [], [(a1, lp1), (a1, lp1)] + [(a2, lp2)], CONSTS, {}, [slim, whole])
+        self.assertIn("snapshot #1, in effect for 2 pulls, was slimmed by the addon: its weapon and spellbook are gone",
+                      vs["text"])
+        self.assertNotIn("--snapshot 1", vs["text"])
 
 
 class UnreadAuras(unittest.TestCase):

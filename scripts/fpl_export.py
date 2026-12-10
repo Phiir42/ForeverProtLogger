@@ -130,6 +130,11 @@ def snapshots(db):
     return sorted((s for s in as_list(db.get("snapshots")) if isinstance(s, dict)), key=lambda s: s.get("id", 0))
 
 
+SLIMMED = ("was slimmed by the addon, which keeps whole only the newest settings.keep_full_snapshots (20 by default): "
+           "its spellbook, bags, item links and tooltips, aura texts and talent descriptions were removed, so its "
+           "talents and weapon can't be read.")
+
+
 def pick_snapshot(snaps, snap_id=None):
     if snap_id is not None:
         for s in snaps:
@@ -137,15 +142,15 @@ def pick_snapshot(snaps, snap_id=None):
                 if not s.get("stats"):
                     raise Stop(f"snapshot #{snap_id} has no stats")
                 if s.get("slim"):
-                    raise Stop(f"snapshot #{snap_id} was slimmed by the addon, which keeps whole only the newest "
-                               "settings.keep_full_snapshots (20 by default): its spellbook, bags, item links and "
-                               "tooltips, aura texts and talent descriptions were removed, so its talents and gear "
-                               "can't be read. Export a newer snapshot (see --list-snapshots).")
+                    raise Stop(f"snapshot #{snap_id} {SLIMMED} Export a newer snapshot (see --list-snapshots).")
                 return s
         raise Stop(f"no snapshot #{snap_id} (have {[s.get('id') for s in snaps]})")
     done = [s for s in snaps if s.get("complete") and s.get("stats")]
     if not done:
         raise Stop("no complete snapshot in the saved data: log in or type /fpl snapshot in game")
+    if done[-1].get("slim"):            # the newer snapshots are all incomplete
+        raise Stop(f"the newest complete snapshot, #{done[-1]['id']}, {SLIMMED} Type /fpl snapshot in game for a new "
+                   "one, then /reload.")
     return done[-1]
 
 
@@ -335,7 +340,7 @@ def list_snapshots(db, out):
         zone = (snap.get("header") or {}).get("zone")
         status = "incomplete"
         if snap.get("slim"):
-            status = "slimmed: texts and gear removed, can't be exported"
+            status = "slimmed: tooltips, spellbook, bags and talent texts removed, can't be exported"
         elif snap.get("complete"):
             status = "complete" if snap.get("spellbook") else "spellbook unavailable"
             if snap.get("stats") and not helpful_auras(snap):
@@ -1963,6 +1968,8 @@ def pull_ranks(lp, snap, consts, rank_of):
             out[spell] = ("mixed: " + ", ".join(sorted(seen)), "cast in the pull")
         elif spell in book and book[spell].get("rank"):
             out[spell] = (book[spell].get("rank"), f"snapshot #{snap['id']}")
+        elif snap and snap.get("slim"):                 # its spellbook is gone
+            out[spell] = ("unverified", f"snapshot #{snap['id']}, in effect for the pull, was slimmed by the addon")
         else:
             out[spell] = ("unverified", "no recorded rank at the start of the pull")
     return out
@@ -1983,12 +1990,17 @@ def prepare_pulls(pairs, snaps, consts, rp):
         s = sheets[0] if all(other is sheets[0] for other in sheets) else None
         lp["_ranks"] = pull_ranks(lp, s, consts, rank_of)
         if s is None:
+            lp["_no_weapon_why"] = ("no snapshot for their pull" if all(x is None for x in sheets) else
+                                    "different snapshots in effect for the addon pulls matched to their log pull")
             continue
-        if s["id"] not in weapons:
-            weapons[s["id"]] = main_hand(s, consts, rp)
-        w = weapons[s["id"]]
         lp["_snapshot"] = s["id"]
-        lp["_weapon"] = w
+        if s.get("slim"):                     # its tooltips are gone, so its weapon can't be read
+            lp["_no_weapon_why"] = f"snapshot #{s['id']}, in effect for the pull, was slimmed by the addon"
+            w = None
+        else:
+            if s["id"] not in weapons:
+                weapons[s["id"]] = main_hand(s, consts, rp)
+            w = lp["_weapon"] = weapons[s["id"]]
         # A missing buff list leaves the hasted swing interval unknown.
         haste = set()
         for pull in addon_pulls:
@@ -2126,14 +2138,18 @@ def log_values(pulls, consts, ctx):
             continue
         # hits at another rank than the snapshot's are left out of the damage values
         spell = (keys.get("tooltip") or {}).get("spell")
-        want, use, other = ranks_now.get(spell), [], 0
+        want, use, other, unverified = ranks_now.get(spell), [], 0, collections.Counter()
         for p in pulls:
             r = (p.get("_ranks") or {}).get(spell)
             if want and r and r[0] != want:
-                other += len((p.get("_hits") or {}).get(name) or [])
+                k = len((p.get("_hits") or {}).get(name) or [])
+                other += k
+                if k and r[0] == "unverified":
+                    unverified[r[1]] += k
             else:
                 use.append(p)
         out[f"{name}|other_rank_hits"] = other
+        out[f"{name}|unverified_rank_why"] = dict(unverified)
         misses = sum(a["misses"].values())
         out[f"{name}|attempts"] = a["hits"] + a["crits"] + misses
         if "miss" in keys:
@@ -2164,22 +2180,26 @@ def log_values(pulls, consts, ctx):
             out[f"{name}|other_mean"] = statistics.mean(v[1] for v in lo) if lo else None
         elif name == "Holy Strike" and ctx.get("hstrike_wpn") is not None:
             # take off the weapon part: the weapon's damage at the hit's attack power (the log's, less its offset)
-            per_dps, v2, ws, no_weapon = consts["conversions"]["AP_PER_DPS"], [], [], 0
+            per_dps, v2, ws, no_weapon = consts["conversions"]["AP_PER_DPS"], [], [], collections.Counter()
             for p in use:
                 w, off = p.get("_weapon"), p.get("_ap_offset")
                 hits = (p.get("_hits") or {}).get(name) or []
-                if not (w and w.get("speed")) or off is None:
-                    no_weapon += len(hits)           # no snapshot for the pull, or its log's attack power uncalibrated
+                why = (p.get("_no_weapon_why") or (None if w and w.get("speed") else "no main-hand weapon in the snapshot")
+                       or (None if off is not None else "no attack power calibration for their log"))
+                if why:
+                    if hits:
+                        no_weapon[why] += len(hits)
                     continue
                 for sp, b, amount, ap in hits:
                     if ap is None:
-                        no_weapon += 1
+                        no_weapon["no attack power reading"] += 1
                         continue
                     wd = (w["min"] + w["max"]) / 2 + (ap - off) / per_dps * w["speed"]
                     v2.append((sp, amount - ctx["hstrike_wpn"] * wd, b - ctx["hstrike_wpn"] * wd))
                     ws.append(wd)
             out[f"{name}|w_mean"] = statistics.mean(ws) if ws else None
-            out[f"{name}|no_weapon_hits"] = no_weapon
+            out[f"{name}|no_weapon_hits"] = sum(no_weapon.values())
+            out[f"{name}|no_weapon_why"] = dict(no_weapon)
             vals = v2
         if not vals:
             continue
@@ -2399,6 +2419,7 @@ def char_vs_pulls(snap, auras, pairs, consts, buff_info, snaps):
     n = len(known)
     cnt = collections.Counter(sid for buffs in known for sid in buffs)
     in_effect = collections.Counter(s["id"] for a, _ in used if (s := snapshot_at(snaps, a["start"])) is not None)
+    by_id = {s.get("id"): s for s in snaps}
     unknown_buffs = len(used) - n
     no_snapshot = len(used) - sum(in_effect.values())
     table, by_name = consts.get("buffs") or {}, {}
@@ -2447,8 +2468,16 @@ def char_vs_pulls(snap, auras, pairs, consts, buff_info, snaps):
                                                                      sorted(in_effect.items()))
                      + " in effect")
         most, count = in_effect.most_common(1)[0]
-        if most != snap.get("id") and count > len(used) / 2:
+        if most != snap.get("id") and count > len(used) / 2 and not by_id.get(most, {}).get("slim"):
             parts.append(f"--snapshot {most} exports the sheet used in most pulls")
+    slimmed = [(sid, k) for sid, k in sorted(in_effect.items()) if by_id.get(sid, {}).get("slim")]
+    if slimmed:
+        one = len(slimmed) == 1
+        parts.append(("snapshot " if one else "snapshots ") + ", ".join(f"#{sid}" for sid, _ in slimmed)
+                     + f", in effect for {sum(k for _, k in slimmed)} pulls, "
+                     + ("was slimmed by the addon: its weapon and spellbook are" if one else
+                        "were slimmed by the addon: their weapons and spellbooks are")
+                     + " gone, so the values that need them leave those pulls out")
     if no_snapshot:
         parts.append(f"{no_snapshot} pull(s) started before any complete snapshot")
     text = ("; ".join(parts) + ".") if parts else "the snapshot's buffs match the pulls'."
@@ -2456,6 +2485,11 @@ def char_vs_pulls(snap, auras, pairs, consts, buff_info, snaps):
                 weapon_enchants=weapon, weapon_enchants_at_log_start=dict(weapon_counts),
                 snapshots_in_effect=dict(sorted(in_effect.items())), pulls=len(used),
                 pulls_with_buff_data=n, pulls_without_snapshot=no_snapshot)
+
+
+def reason_counts(why):
+    """' (reason: count; ...)' for a note, or ''."""
+    return " (" + "; ".join(f"{k}: {v}" for k, v in sorted(why.items())) + ")" if why else ""
 
 
 def assumption_values(tal, book, lv, se, n_pulls, conv, items, auras, consts, model, rec, coefs, tips):
@@ -2493,11 +2527,12 @@ def assumption_values(tal, book, lv, se, n_pulls, conv, items, auras, consts, mo
         other = lv.get(f"{name}|other_rank_hits") or 0
         spell = (keys.get("tooltip") or {}).get("spell")
         rank_now = (book.get(spell) or {}).get("rank") if spell else None
-        rank_note = f"; {other} hits without a verified match to your {rank_now} left out" if other else ""
+        rank_note = (f"; {other} hits without a verified match to your {rank_now} left out"
+                     + reason_counts(lv.get(f"{name}|unverified_rank_why"))) if other else ""
         no_weapon = lv.get(f"{name}|no_weapon_hits") or 0
         if no_weapon:
-            rank_note += (f"; {no_weapon} hits left out because their weapon damage is unknown (no snapshot for their "
-                          "pull, or no attack power reading)")
+            rank_note += (f"; {no_weapon} hits left out because their weapon damage is unknown"
+                          + reason_counts(lv.get(f"{name}|no_weapon_why")))
         if n >= ex["fit_min_hits"] and lv.get(f"{name}|base") is not None:
             msp = lv[f"{name}|mean_sp"]
             base = lv[f"{name}|base"]
@@ -2866,6 +2901,11 @@ def build(args, consts, out=None):
     print(f"pulls: {rule}: {len(pairs)} recorded, {len(matched)} found in the combat logs", file=out)
     if bi_info["speed_check"]:
         print(f"  note: {bi_info['speed_check']}", file=out)
+    slimmed = [f"#{s['id']}" for s in snaps if s.get("slim") and s.get("complete")]
+    if slimmed:
+        print(f"  note: the addon has slimmed snapshot{'s' if len(slimmed) > 1 else ''} {', '.join(slimmed)}: "
+              f"{'their' if len(slimmed) > 1 else 'its'} spell tooltips are gone, so the tooltip coefficients use only "
+              "the newer snapshots", file=out)
     for pid, why in no_log:
         print(f"  pull #{pid}: {why}", file=out)
     spanned, predates = patches_spanned(sel, consts), model_predates(sel, consts)
