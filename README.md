@@ -22,20 +22,25 @@ For the level-47 Zul'Farrak run, `fpl_export.py --snapshot 2 --instance "Zul'Far
 
 ```
 addon/ForeverProtLogger/
-                     the addon: recorder (ForeverProtLogger.lua), item tooltip scores (ItemScores.lua) and manifest
+                     the addon: recorder (ForeverProtLogger.lua), item tooltip scores (ItemScores.lua), the rotation
+                     list (Rotation.lua) and its panel (RotationFrame.lua), settings page (Options.lua), minimap button
+                     (Launcher.lua), key bindings (Bindings.xml) and manifest
 pipeline/            PC pipeline: parse_combatlog.py (native log), fpl_export.py (SavedVariables + logs -> model inputs),
                      threat_join.py, target_effects.py, build_item_scores.py (tooltip score table),
-                     rotation_observations.py, rotation_conditions.py, rotation_ranks.py, rotation_report.py;
+                     prescore_items.py (items not yet owned), rotation_observations.py, rotation_conditions.py,
+                     rotation_ranks.py, rotation_report.py, rotation_theory.py, shieldsworn_respec.py,
+                     fpl_refresh.py (background rebuild), level_gap_outcomes.py, reckoning_rate.py, redoubt_rate.py;
                      requirements.txt
 config/              constants.yaml (paths and game data), candidates/ (item lists for prescore_items.py)
 tools/               deploy.ps1, install-refresh-task.ps1
 model/               stat-weight model (forever_prot_weights_model.py), its modes (model_modes.py), encounter_scores.py,
-                     rotation_search.py, rotation_calibration.py
+                     ability_formulas.py, rotation_search.py, rotation_calibration.py
 docs/                project-vision.md, addon-design.md (the addon spec), pc-tools.md, savedvariables-schema.md, findings.md,
                      parser-validation.md, prompt.md, probe/ (raw probe output),
-                     model/ (the model docs), reference/ (MidnightGatherLogger, for style only; not shipped)
+                     model/ (the model docs), reference/ (the paladin research copy, and MidnightGatherLogger for style only; not shipped)
 tests/               Lua 5.1 mock of the Forever client, the addon tests, and tests of the scripts and model
-workflow/            HANDOFF.md (open work) and review records
+workflow/            HANDOFF.md (open work), IN_GAME_CHECKS.md, TEXT_CHANGES.md and review records
+.github/workflows/   tests.yml: the test suite on each push and pull request
 inputs/              local model exports, gear scores and reports (gitignored)
 ```
 
@@ -103,9 +108,9 @@ The search defaults to half-second decisions and up to 128 candidate states at e
 .\.venv\Scripts\python.exe pipeline\rotation_theory.py --check inputs\auto\Wailing_Caverns_20261209_2031_snap41.json inputs\auto\Zul_Farrak_20261209_0204_snap41.json
 ```
 
-`--length` and `--start-mana` set the pull (default: the export's median pull), `--mob-armor` the armor (default: the export's, or an estimate from the mob level), `--recorded` uses the sheet with its buffs, and `--set SP=120 AP=500 MOB_RAW_HIT=500` changes character and enemy values (a new AP moves the weapon's damage). `--check` compares the formula values with each export's log values and runs the search with both. `rotation_report.py --formulas` uses the same formula values for the recorded pulls. `build_item_scores.py --formulas` scores gear with them, for each encounter's enemy level.
+`--length` and `--start-mana` set the pull (default: the export's median pull), `--mob-armor` the armor (default: the export's, or an estimate from the mob level), `--recorded` uses the sheet with its buffs, and `--set SP=120 AP=500 MOB_RAW_HIT=500` changes character and enemy values (a different AP moves the weapon's damage). `--check` compares the formula values with each export's log values and runs the search with both. `rotation_report.py --formulas` uses the same formula values for the recorded pulls. `build_item_scores.py --formulas` scores gear with them, for each encounter's enemy level.
 
-The search also reports damage taken per second for each order and the order that takes least. `--min-prevention 0.9` picks the highest-threat order that prevents at least 90% of the most damage any order prevents (Holy Shield's blocks, mostly). `--shieldsworn` reruns each fight with Forever's Shieldsworn talent: Holy Strike every 6 s instead of 10, and each landed strike deals one Holy Shield hit while Holy Shield is up and procs Shield Specialization, neither spending a charge. Its spell blocking is not modeled. `pipeline/shieldsworn_respec.py --inputs <export>` prices the respec: Shieldsworn needs 30 Protection points, so a 27/12 build moves Pursuit of Justice and two more Retribution points into Shieldsworn and three of Iron Creed, Toughness and Anticipation, and each build is simulated in each fight. `--set LEVEL=30 SP=20 ...` describes another character: each ability's rank, damage and mana cost follow the level, and abilities it can't have yet are left out (talents by their row: Swift Judgement 25, Holy Shield 30, Shieldsworn 40). Seal of the Crusader is left out below the export's level (its ranks aren't parsed). Give its other stats, and the enemies' swings, with `--set`; passive talents stay the export's, and the report says so.
+The search also reports damage taken per second for each order and the order that takes least. `--min-prevention 0.9` picks the highest-threat order that prevents at least 90% of the most damage any order prevents (Holy Shield's blocks, mostly). `--shieldsworn` reruns each fight with Forever's Shieldsworn talent: Holy Strike every 6 s instead of 10, and each landed strike deals one Holy Shield hit while Holy Shield is up and procs Shield Specialization, neither spending a charge. Its spell blocking is not modeled. `pipeline/shieldsworn_respec.py --inputs <export>` prices the respec: Shieldsworn needs 30 Protection points, so a 27/12 build moves Pursuit of Justice and two more Retribution points into Shieldsworn and three of Iron Creed, Toughness and Anticipation, and each build is simulated in each fight. In `rotation_theory.py`, `--set LEVEL=30 SP=20 ...` describes another character: each ability's rank, damage and mana cost follow the level, and abilities it can't have yet are left out (talents by their row: Swift Judgement 25, Holy Shield 30, Shieldsworn 40). Seal of the Crusader is left out below the export's level (its ranks aren't parsed). Give its other stats, and the enemies' swings, with `--set`; passive talents stay the export's, and the report says so.
 
 Three values no tooltip shows come from the logs: Holy Strike's Holy part gains 0.054 per spell power more than its tooltip slope, Retribution Aura gains 0.056 per spell power (its tooltip shows none), and Judgement crits 6.6 points below the sheet's crit.
 
@@ -139,6 +144,7 @@ next `/reload`. The scripts run from this checkout, so keep it on a branch that 
 | Command | What it does |
 |---|---|
 | `/fpl` | Status: version, snapshots and pulls stored, the last snapshot, autolog state, whether the game is logging combat now (or that its answer was unclear), and what isn't on disk yet (or that nothing is being saved; see the schema section) |
+| `/fpl status` | The same as `/fpl` |
 | `/fpl help` | List commands |
 | `/fpl snapshot` | Take a snapshot now. If nothing changed since the last one, it says so and stores nothing |
 | `/fpl snapshot force` | Store it even if nothing changed (reason `force`) |
@@ -150,16 +156,23 @@ next `/reload`. The scripts run from this checkout, so keep it on a branch that 
 | `/fpl reset [snapshots\|pulls\|all]` | Delete recorded data after a Yes/No dialog: `snapshots` with the text archive, `pulls` with the buff descriptions, or `all` (the default), which also deletes the bank scan, probe output and error log. Settings stay, and snapshot and pull numbers keep counting up |
 | `/fpl autolog [on\|instance\|off]` | `on` enables all-zone logging (default), `instance` limits it to dungeons and raids, and `off` disables automatic control. Omit the argument to see the current setting and native logging state. |
 | `/fpl threat [on\|off]` | Toggle sampling or check the current or last sampled pull. Out of combat, also shows Righteous Fury and combat logging now. |
-| `/fpl rotation` | Show or hide the suggested ability order (see [Rotation in game](#rotation-in-game)) |
-| `/fpl rotation auto\|boss\|1\|2-4\|5+` | Pick the pull size the display follows; `auto` (default) counts the enemies on your threat table |
+| `/fpl rotation` | Show or hide the rotation panel (see [Rotation in game](#rotation-in-game)); `show` and `hide` (or `on` and `off`) set it |
+| `/fpl rotation help` | List the rotation commands with their current values |
+| `/fpl rotation auto\|boss\|1\|2-4\|5+` | Pick the pull size the panel follows; `auto` (default) counts the enemies on your threat table |
 | `/fpl options` | Open the settings page (also `/fpl config`, or Esc > Options > AddOns > ForeverProtLogger) |
-| `/fpl rotation lock` | Lock or unlock the display's position |
-| `/fpl rotation scale <0.5-2>` | The display's size |
-| `/fpl rotation reset` | Move the display back to its starting place |
+| `/fpl minimap [on\|off]` | Show or hide the minimap button |
+| `/fpl rotation lock` | Lock or unlock the panel's position |
+| `/fpl rotation scale <0.5-2>` | The panel's size |
+| `/fpl rotation reset` | Move the panel back to where it started, with width auto |
+| `/fpl rotation width <n\|auto>` | The panel's smallest width; longer text still widens it |
 | `/fpl rotation fade` | Turn the 60% fade out of combat with no enemy targeted on or off |
-| `/fpl rotation buttons` | Turn the green outline on the next ability's action bar button on or off |
+| `/fpl rotation eui` | Use EllesmereUI's accent colour and font (off by default) |
+| `/fpl rotation compact` | Hide the conditions and notes |
+| `/fpl rotation rows <3-8>` | How many abilities the list shows (default 8) |
+| `/fpl rotation buttons` | Turn the glow on the next ability's action bar buttons on or off |
+| `/fpl rotation check` | What the action bar glow can see, saved for the PC |
 | `/fpl rotation test` | Try the damage meter and assisted combat APIs and save the results (also runs 3 s into each pull) |
-| `/fpl rotation reads` | What the game let the display read in the last pull |
+| `/fpl rotation reads` | What the game let the panel read in the last pull |
 | `/fpl debug on\|off` | Debug mode: extra chat lines, and the diagnostic commands below |
 
 Diagnostic commands, **debug mode only** (`/fpl debug on` first):
@@ -170,7 +183,7 @@ Diagnostic commands, **debug mode only** (`/fpl debug on` first):
 | `/fpl probe show` | Reopen the last probe |
 | `/fpl probe cleu` | Try to capture combat-log events. Forever forbids this, so expect an error popup; it is the test |
 | `/fpl probe cleu stop` | Stop a capture and open the popup (if the game refused the capture, the popup shows the refusal) |
-| `/fpl errors` | Errors the addon recorded (last 30) |
+| `/fpl errors` | The last 10 of the errors the addon recorded (it keeps up to 30) |
 
 In the popup, click the text, press Ctrl+A, then Ctrl+C. Esc closes it. Export text is plain JSON with no `|` characters: links are left out, colour codes are removed, and any remaining `|` is written as `\u007c`. Probe text shows every `|` doubled (`||`) instead, so codes stay visible.
 
@@ -195,7 +208,7 @@ A snapshot is the character as the game shows it: sheet stats, buffs, talents, s
 - **No duplicates.** A snapshot identical to the latest one is not stored. "Identical" ignores what changes by itself: time, buff time left, cooldowns, durability, sell prices, the vendor-refund timer, a weapon oil's or stone's time left, and consumable counts. It also ignores tooltip lines that say nothing about the character: the transmog appearance and equipment-manager sets. A changed buff, stat, talent, spell or item does count.
 - **Incomplete data is retried.** If the game hasn't loaded an item's data yet, the snapshot is stored with `complete = false`, and the capture is retried every 3 s, up to 3 times. Each retry replaces it in place. A later snapshot that is identical but complete replaces it too.
 - **Talent picks not yet applied** in the talent window are noted under `missing`, so such a snapshot is marked incomplete; the ranks are the applied ones. So is a spellbook the game wouldn't let the addon read whole (a skill line or slot unreadable).
-- **Size:** the latest 20 snapshots are kept whole, and 200 in all (`settings.keep_full_snapshots`, `settings.keep_snapshots`). Older ones lose their tooltips, spellbook, bags, raw item links and unranked talent nodes, but keep stats, buffs, ranked talents and gear, so the history stays. The exporter stops on a slimmed snapshot, given with `--snapshot` or picked as the newest complete one (its talents and weapon can't be read without those texts), and `--list-snapshots` marks it. Pulls taken while a slimmed snapshot was in effect lose their weapon and spell ranks, and the tooltip coefficients, damage bases and their level shifts lose its spell tooltips; the export names the slimmed snapshots in its printout and in `checks.slimmed_snapshots`. The addon keeps the texts in `DB.texts`, but the exporter doesn't read them back yet. A large section (spellbook, talents, gear, bags) equal to the next snapshot's is stored once, in the newer snapshot, with `{same_as = id}` in the older one; the exporter fills it back in when it reads the file.
+- **Size:** the latest 20 snapshots are kept whole, and 200 in all (`settings.keep_full_snapshots`, `settings.keep_snapshots`). Older ones lose their tooltips, spellbook, bags, raw item links and unranked talent nodes, but keep stats, buffs, ranked talents and gear, so the history stays. The exporter stops on a slimmed snapshot, given with `--snapshot` or picked as the newest complete one (its talents and weapon can't be read without those texts), and `--list-snapshots` marks it. Pulls taken while a slimmed snapshot was in effect lose their weapon and spell ranks, and the tooltip coefficients, damage bases and their level shifts lose its spell tooltips; the export names the slimmed snapshots in its printout and in `checks.slimmed_snapshots`. A large section (spellbook, talents, gear, bags) equal to the next snapshot's is stored once, in the newer snapshot, with `{same_as = id}` in the older one; the exporter fills it back in when it reads the file.
 - **No text is lost.** Every distinct item and spell tooltip, talent description and buff text is also kept once in a text archive (`texts`), with the first and last snapshot that had it. Slimming a snapshot doesn't touch the archive, and the exporter reads a slimmed snapshot's item tooltips and spellbook back from it. It holds up to 3000 texts of each kind (`settings.keep_texts`); past that, the texts seen longest ago go first.
 
 ### Pull windows
@@ -221,6 +234,7 @@ The all-zone setting keeps recording across dungeon entrances and exits. If a pu
 - [PC tools](docs/pc-tools.md): the combat log parser, the model inputs export, `threat_join.py`, `target_effects.py` and the model's modes.
 - [SavedVariables schema](docs/savedvariables-schema.md): every field the addon saves, and how API calls are marked confirmed or assumed.
 - [What the Forever client showed](docs/findings.md): the API probe and the first dungeon run.
+- [Paladin reference](docs/reference/forever-paladin-reference.md): game mechanics, spells, talents, gear and dungeons collected from guides and patch notes, each value tagged with its source. It is a dated copy.
 - [Addon design](docs/addon-design.md), [parser validation](docs/parser-validation.md) and the [project vision](docs/project-vision.md).
 
 ## Tests

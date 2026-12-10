@@ -150,6 +150,26 @@ class ItemScoresTest(unittest.TestCase):
         """)
         self.assertNotIn(BOSS, self.render())
 
+    def test_gear_events_check_gear_only(self):
+        self.assertIn(BOSS, self.render())
+        self.game.lua.execute("""TestNodeReads = 0
+            local get = C_Traits.GetNodeInfo
+            C_Traits.GetNodeInfo = function(...) TestNodeReads = TestNodeReads + 1; return get(...) end""")
+        # A bag change fires UNIT_INVENTORY_CHANGED: the worn links are checked again, the talents aren't.
+        self.game.fire("UNIT_INVENTORY_CHANGED", "player")
+        self.game.advance(0.1)
+        self.assertIn(BOSS, self.render())
+        self.assertEqual(self.game.G.TestNodeReads, 0)
+        self.game.fire("TRAIT_CONFIG_UPDATED", 1)
+        self.game.advance(0.1)
+        self.assertIn(BOSS, self.render())
+        self.assertGreater(self.game.G.TestNodeReads, 0)
+        # Staged talent changes with no event: a gear event still withholds the scores.
+        self.game.lua.execute("Mock.stagedTalents = true")
+        self.game.fire("UNIT_INVENTORY_CHANGED", "player")
+        self.game.advance(0.1)
+        self.assertNotIn(BOSS, self.render())
+
     def test_level_and_character_mismatch(self):
         self.cache["character_guid"] = "Player-1-2"
         self.assertNotIn(BOSS, self.render())

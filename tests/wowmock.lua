@@ -1043,8 +1043,16 @@ function FS:GetTextColor()
   return c[1], c[2], c[3], c[4]
 end
 function FS:SetFont(font, size, flags) local s = st(self); s.font = { font, size, flags }; return true end
-function FS:GetFont() local f = st(self).font; if f then return f[1], f[2], f[3] end return "Fonts\\FRIZQT__.TTF", 12, "" end
-function FS:SetFontObject(o) st(self).fontObject = o end
+-- SetFont overrides the font object; SetFontObject clears that, so GetFont reports the object's font again.
+function FS:GetFont()
+  local s = st(self)
+  local o = s.fontObject
+  if P.type(o) == "string" then o = _G[o] end           -- CreateFontString's template is a font object's name
+  local f = s.font or (o and st(o) and st(o).font)
+  if f then return f[1], f[2], f[3] end
+  return "Fonts\\FRIZQT__.TTF", 12, ""
+end
+function FS:SetFontObject(o) local s = st(self); s.fontObject = o; s.font = nil end
 function FS:GetFontObject() return st(self).fontObject end
 function FS:GetStringWidth()
   local t = st(self).text
@@ -1494,6 +1502,9 @@ for _, fname in ipairs({ "GameFontNormal", "GameFontNormalSmall", "GameFontNorma
   "GameFontGreen", "GameFontWhite", "ChatFontNormal", "ChatFontSmall", "NumberFontNormal", "GameTooltipText",
   "GameTooltipTextSmall", "GameTooltipHeaderText", "SystemFont_Small", "SystemFont_Med1" }) do
   _G[fname] = F.new("Font", fname, nil)
+  -- Each font object has its own size, so a test can tell them apart through FontString:GetFont().
+  local size = P.sfind(fname, "Small", 1, true) and 10 or P.sfind(fname, "Large", 1, true) and 16 or 12
+  st(_G[fname]).font = { "Fonts\\FRIZQT__.TTF", size, "" }
 end
 function CreateFont(name) return F.new("Font", name, nil) end
 

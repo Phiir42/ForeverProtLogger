@@ -87,6 +87,7 @@ def ground_coverage(timelines):
 
 
 def opening(trace, conditional_block):
+    """Replay settings from a pull's carry-in state, the pull's execute windows, and whether it had one target."""
     counts, execute = opportunities(trace)
     carry = trace["carry_in"]
     auras = {a["name"]: a for a in carry["auras"]}
@@ -116,6 +117,7 @@ def opening(trace, conditional_block):
 
 @dataclass
 class Pull:
+    """One native pull prepared for replay: rules, fight settings, recorded and fixed casts, and the recorded replay."""
     index: int
     log: str
     duration: float
@@ -128,6 +130,8 @@ class Pull:
 
 
 def prepare(saved, trace, fields, direct, evidence, spells, conditions, snap, history, spell_power):
+    """A Pull from a native trace: actions from the saved spellbook, Consecration ranks by spell ID, and the
+    replay of the recorded casts. Casts outside the core rotation keep their times as fixed casts."""
     fight, execute, single = opening(trace, evidence["conditional_block"])
     fight["blocked_windows"] = conditions["blocked_windows"]
     fight["shield_opportunities"] = [(t, prob) for t, prob in fight["shield_opportunities"]
@@ -212,6 +216,9 @@ def prepare(saved, trace, fields, direct, evidence, spells, conditions, snap, hi
 
 
 def priorities(pulls):
+    """(priority order, reserve Holy Shield mana) candidates: every order of Fury, Holy Strike, Holy Shield and
+    Consecration, with Crusader first and Hammer of Wrath early where the pulls allow, and lower
+    Consecration ranks after Consecration when the pulls have them."""
     # Each candidate is the same reactive policy across all pulls within this profile.
     # Off-GCD Judgements can be used at the same decision time as a primary spell.
     has_crusader = any(CRUSADER in p.rules.actions for p in pulls)
@@ -228,11 +235,15 @@ def priorities(pulls):
 
 
 def summary(result):
+    """Threat, prevented damage, ending mana, issues and casts of a replay result."""
     return dict(threat=result.threat, prevented=result.prevented, ending_mana=result.mana_remaining,
                 issues=list(result.issues), casts=list(result.casts))
 
 
 def test_priority(pulls, priority, shield_reserve, step, keep_ending=False):
+    """Replay one priority on every pull; None for a pull with replay issues or lost fixed casts.
+    keep_ending reserves the recorded replay's ending mana; shield_reserve keeps Holy Shield's cost
+    before Consecration."""
     results = []
     for p in pulls:
         names = [n for n in priority if n in p.rules.actions]
@@ -253,6 +264,8 @@ def test_priority(pulls, priority, shield_reserve, step, keep_ending=False):
 
 
 def compare_profile(pulls, width, step, refine=False):
+    """The shared priority with the most threat that keeps the recorded total prevention, the best
+    mana-matched priority, and per-pull timed searches with leave-one-out holdout results."""
     trials = [(priority, reserve, test_priority(pulls, priority, reserve, step))
               for priority, reserve in priorities(pulls)]
 
@@ -310,6 +323,8 @@ def compare_profile(pulls, width, step, refine=False):
 
 
 def analyze(data, db, consts, paths, width, step, reference=None, refine=False, formulas=False):
+    """Rotation comparison for each encounter group of the export. reference is an export whose snapshot is at
+    the level of the recorded pulls, required when data's snapshot is at another level."""
     snap, _, _ = gear.saved_character(data, db, consts)
     ref = reference or data
     ref_snap, _, _ = gear.saved_character(ref, db, consts)
@@ -370,22 +385,27 @@ def analyze(data, db, consts, paths, width, step, reference=None, refine=False, 
 
 
 def totals(rows, variant):
+    """Threat and prevented damage summed over rows for one variant (actual, policy, search or holdout)."""
     return {name: sum(row[variant][name] for row in rows) for name in ("threat", "prevented")}
 
 
-def pct(value, baseline):
+def change_text(value, baseline):
+    """Change of value from baseline as signed percent text, or "unavailable" for a zero baseline."""
     return f"{100 * (value / baseline - 1):+.1f}%" if baseline else "unavailable"
 
 
 def cast_counts(rows, variant):
+    """Casts per spell over rows for one variant."""
     return Counter(name for row in rows for _, name in row[variant]["casts"])
 
 
 def sequence(casts, limit=8):
+    """The first limit casts as "12.3s Name" text, or "No casts"."""
     return ", ".join(f"{t:.1f}s {name}" for t, name in casts[:limit]) or "No casts"
 
 
 def describe(result):
+    """Markdown rotation report for an analyze result."""
     lines = ["# Protection Paladin rotation comparison", "",
              f"{result['zone']}, level {result['level']} character snapshot #{result['snapshot']}, "
              f"combat recorded at level {', '.join(map(str, result['combat_levels']))}.",
@@ -398,8 +418,8 @@ def describe(result):
         rows = profile["pulls"]
         duration = sum(row["duration"] for row in rows)
         actual, policy, search = (totals(rows, variant)["threat"] for variant in ("actual", "policy", "search"))
-        lines.append(f"| {name} | {len(rows)} | {actual/duration:.1f} | {policy/duration:.1f} | {pct(policy, actual)} "
-                     f"| {search/duration:.1f} | {pct(search, actual)} |")
+        lines.append(f"| {name} | {len(rows)} | {actual/duration:.1f} | {policy/duration:.1f} | {change_text(policy, actual)} "
+                     f"| {search/duration:.1f} | {change_text(search, actual)} |")
     for name, profile in result["profiles"].items():
         rows = profile["pulls"]
         pr = [n for n in profile["priority"] if n not in (JUDGE, SWIFT) and not n.startswith("Consecration (Rank")]
@@ -425,7 +445,7 @@ def describe(result):
             lines.append(f"Median modeled mana remaining with the {label} was {mana_pct:.0f}%.")
         efficient = profile["mana_matched"]
         if efficient:
-            gain = pct(efficient["threat"], totals(rows, "actual")["threat"])
+            gain = change_text(efficient["threat"], totals(rows, "actual")["threat"])
             lines.append(f"Requiring at least the recorded ending mana and prevention on every pull gave {gain} threat "
                          "with the best qualifying shared priority.")
             alternate = [n for n in efficient["priority"] if n not in (JUDGE, SWIFT) and not n.startswith("Consecration (")]
@@ -436,7 +456,7 @@ def describe(result):
             lines.append("No tested shared priority retained both ending mana and prevention on every pull in this profile.")
         held = [row for row in rows if row["holdout"] is not None]
         if held:
-            gain = pct(totals(held, "holdout")["threat"], totals(held, "actual")["threat"])
+            gain = change_text(totals(held, "holdout")["threat"], totals(held, "actual")["threat"])
             safe = sum(row["holdout"]["prevented"] >= row["actual"]["prevented"] - 1e-6 for row in held)
             lines.append(f"Choosing the priority on the other pulls produced {gain} modeled threat on "
                          f"{len(held)}/{len(rows)} held-out pulls combined. It matched or exceeded recorded prevention "

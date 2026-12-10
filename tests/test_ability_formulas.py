@@ -84,6 +84,11 @@ class HitTableTest(unittest.TestCase):
         t = af.hit_table(48, 40, hit=10)
         self.assertLess(t["OWN_MISS"], -1)
 
+    def test_spare_expertise_survives_an_expertise_swap(self):
+        t = af.hit_table(48, 48, hit=10, expertise=5)
+        self.assertLess(t["MOB_DODGE"], -1)
+        self.assertLess(t["MOB_PARRY"], -1)
+
     def test_level_1_against_level_60(self):
         t = af.hit_table(1, 60, hit=0)
         self.assertAlmostEqual(t["MOB_DODGE"] + t["MOB_PARRY"], 100)
@@ -100,7 +105,7 @@ class HitTableTest(unittest.TestCase):
     def test_judgement_crit_from_the_sheet_with_the_logs_offset(self):
         # Zul'Farrak: sheet 10.83%, mobs 2 levels below: the log had 4.8% (n 84).
         self.assertAlmostEqual(af.hit_table(47, 45, 4.5, crit=10.83)["JUDGE_CRIT"], 10.83 + 0.4 - 6.6)
-        self.assertEqual(af.hit_table(60, 63, 0, crit=3)["JUDGE_CRIT"], 0)
+        self.assertLess(af.hit_table(60, 63, 0, crit=3)["JUDGE_CRIT"], 0)   # the gear model clamps after a change
 
     def test_holy_strike_gets_the_logs_extra_spell_power_scaling(self):
         values, _ = af.assumptions(af.rank_bases(spellbook(), 147), 48, 20, 4.5)
@@ -175,8 +180,30 @@ class TheoryTest(unittest.TestCase):
         self.assertIs(best, tried[0])
         self.assertGreaterEqual(timed.threat, tried[0][0] - 1e-6)
         _, safe, _ = self.rt.search(rules, 30, rules.max_mana, 3, width=8, floor=1.0)
-        self.assertEqual(safe[3].prevented, max(t[3].prevented for t in tried))
+        self.assertAlmostEqual(safe[3].prevented, max(t[3].prevented for t in tried))
         self.assertEqual(tried[0][3].issues, ())
+
+    def test_a_spellbook_entry_without_cost_or_cooldown_takes_the_models(self):
+        # What rotation_observations.spell_rules reads from a slimmed entry: cost 0, no cooldowns.
+        self.ch.spells = dict(self.ch.spells, **{"Holy Strike": dict(mana_cost=0, cooldown=None, gcd=None)})
+        self.ch.bases = {k: v for k, v in self.ch.bases.items() if k != "Holy Strike"}
+        rules, _ = self.rt.rules_for(self.ch, self.data, self.fight)
+        strike = rules.actions["Holy Strike"]
+        self.assertEqual(strike.cooldown, self.ch.model.ASSUMPTIONS["HSTRIKE_CD_TRUE"])
+        self.assertEqual(strike.cost, self.ch.model.ASSUMPTIONS["COST_HSTRIKE"])
+        self.assertEqual(strike.gcd_seconds(1.5), 1.5)
+        self.ch.spells = dict(self.ch.spells, **{"Swift Judgement": dict(mana_cost=0, cooldown=None, gcd=None)})
+        rules, _ = self.rt.rules_for(self.ch, self.data, self.fight)
+        self.assertEqual(rules.actions["Swift Judgement"].cost, 0)     # free, also from a slimmed entry
+
+    def test_swings_keep_crusader_up_and_holy_shield_blocks_carry_the_seal(self):
+        rules, _ = self.rt.rules_for(self.ch, self.data, self.fight)
+        self.assertEqual(rules.melee_swing_seconds, self.ch.char["SPEED"])
+        self.assertGreater(rules.shield_fury_threat_per_proc, 0)
+
+    def test_a_higher_level_names_the_ranks_the_spellbook_lacks(self):
+        self.assertIn("Seal of Fury rank 6", self.rt.missing_ranks(self.ch.bases, 50))
+        self.assertEqual(self.rt.missing_ranks(self.ch.bases, 30), [])
 
     def test_a_lower_level_drops_unlearned_abilities_and_ranks(self):
         self.ch.char = dict(self.ch.char, LEVEL=30)

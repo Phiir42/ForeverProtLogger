@@ -1,7 +1,7 @@
 --[[
     ForeverProtLogger v0.5.1
     ========================
-    Records character snapshots (Phase 1) and pull windows for the Protection
+    Records character snapshots and pull windows for the Protection
     Paladin stat-weight model (model/forever_prot_weights_model.py), samples threat
     through each pull, and switches combat logging on in all zones by default.  Per-pull combat numbers come from
     the native combat log (pipeline/parse_combatlog.py): on this client
@@ -1105,7 +1105,7 @@ function Clock.now()
 end
 
 -- =========================================================================
--- Snapshots (Phase 1)
+-- Snapshots
 -- =========================================================================
 Snap.SECTIONS = { "header", "stats", "auras", "talents", "spellbook", "equipped", "bags" }
 Snap.loginScheduled, Snap.loginDone = false, false
@@ -2068,7 +2068,7 @@ Ev.on("BAG_UPDATE_DELAYED", function()
 end)
 
 -- =========================================================================
--- Pull windows (the Phase 2 data the combat log can't give)
+-- Pull windows: combat start and end, which the combat log doesn't record
 -- =========================================================================
 Pulls.cur = nil
 Pulls.cache = nil           -- helpful spell IDs from the last out-of-combat read
@@ -2382,7 +2382,7 @@ Ev.on("PLAYER_ENTERING_WORLD", function()
 end)
 
 -- =========================================================================
--- Threat samples (0.3.0)
+-- Threat samples
 -- =========================================================================
 -- UnitDetailedThreatSituation(player, target) through each pull, stored only when it
 -- changes, so the companion script can line threat up with the combat log (design doc,

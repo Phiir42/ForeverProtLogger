@@ -1,4 +1,5 @@
-"""Every setting on the settings page has a /fpl command, a control and a default that a fresh install reads."""
+"""Every setting on the settings page has a /fpl command, a control, a tooltip and a default that a fresh install
+reads."""
 import unittest
 
 from harness import Game
@@ -8,6 +9,7 @@ from test_options import MINIMAP_STUB, SETTINGS_STUB
 COMMANDS = {
     "shown": "/fpl rotation", "locked": "/fpl rotation lock", "fade": "/fpl rotation fade",
     "scale": "/fpl rotation scale 1.5", "eui": "/fpl rotation eui", "compact": "/fpl rotation compact",
+    "prep": "/fpl rotation prep",
     "rows": "/fpl rotation rows 4", "width": "/fpl rotation width 300", "profile": "/fpl rotation 2-4",
     "buttons": "/fpl rotation buttons", "autolog": "/fpl autolog off", "threat": "/fpl threat off",
     "minimap": "/fpl minimap", "debug": "/fpl debug on",
@@ -21,7 +23,12 @@ class SettingsCoverage(unittest.TestCase):
         seen = set()
         for i in range(1, len(controls) + 1):
             c = controls[i]
-            if c.header or c[1] == "button":
+            # Every control and section header has a label and a hover text.
+            if c.header:
+                self.assertTrue(c.text, "no description for the %s header" % c.header)
+                continue
+            self.assertTrue(c[3] and c[4], "no label or tooltip for " + str(c[2]))
+            if c[1] == "button":
                 continue
             var = c[2]
             seen.add(var)

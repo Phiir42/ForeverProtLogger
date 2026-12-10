@@ -3,8 +3,8 @@
 -- EllesmereUIMinimap collects named Buttons on the Minimap that are at least 20 px wide and whose names don't
 -- end in a digit, plus anything named LibDBIcon10_*. It rescans after the first PLAYER_ENTERING_WORLD and on
 -- each ADDON_LOADED, so a button made at PLAYER_LOGIN is picked up.
--- If another addon loaded LibDataBroker-1.1 we also register a data object; if LibDBIcon-1.0 is loaded it
--- draws the button. Otherwise we draw one the same size. Nothing is embedded.
+-- If another addon loaded LibDataBroker-1.1, the launcher also registers a data object, and if LibDBIcon-1.0
+-- is loaded it draws the button. Otherwise the launcher draws its own, the same size. No library is embedded.
 -- FPLRotationDB.launcher holds { hide, minimapPos } in LibDBIcon's format.
 local L = {}
 FPLLauncher = L
@@ -85,7 +85,7 @@ function L.tooltip(tt)
     tt:AddLine("Right-click: show or hide the rotation panel", 0.85, 0.85, 0.85)
 end
 
--- Our own button, drawn like LibDBIcon's.
+-- The launcher's own button, drawn like LibDBIcon's.
 local function place(b)
     local angle = math.rad(tonumber(db().minimapPos) or 200)
     local radius = (Minimap:GetWidth() or 140) / 2 + 10

@@ -1,7 +1,7 @@
 """Tests for the model's command-line modes (model/model_modes.py) and its unchanged default run.
 
 The default run must print exactly fixtures/model_default_output.txt: a regression check, regenerated on purpose
-when a model change moves the default weights (last: Redoubt on every swing, 2026-12-10). The modes are tested on made-up inputs files, and on the real one when the
+when a model change moves the default weights (last: the model review fixes, 2026-12-10). The modes are tested on made-up inputs files, and on the real one when the
 SavedVariables and combat log are on this machine.
 """
 import contextlib
@@ -69,11 +69,17 @@ class UseEffects(unittest.TestCase):
         a = dict(PULL_INTERVAL=60.0, T_PULL=40.0)
         satchel = dict(name="Satchel", use_effect=dict(cooldown_s=600, heal=80, mana=188))
         got = mm.use_effect_stats(satchel, a)
-        self.assertAlmostEqual(got["Use healing per s"], 80 * 0.1 / 40)
-        self.assertAlmostEqual(got["MP5"], 188 * 0.1 / 40 * 5)
-        self.assertAlmostEqual(mm.use_effect_stats(satchel, dict(a, PULL_INTERVAL=900.0))["Use healing per s"], 2.0)
+        self.assertAlmostEqual(got["Use healing per pull"], 80 * 0.1)
+        self.assertAlmostEqual(got["Use mana per pull"], 188 * 0.1)
+        self.assertAlmostEqual(mm.use_effect_stats(satchel, dict(a, PULL_INTERVAL=900.0))["Use healing per pull"], 80)
         self.assertEqual(mm.use_effect_stats(dict(name="Plain"), a), {})
         self.assertIn("ready in 10% of pulls", mm.use_effect_text(satchel, a))
+
+    def test_a_use_per_pull_is_worth_more_in_a_short_pull(self):
+        # The same amount per pull: a 10 s pull gets it in a quarter of the time a 40 s pull does.
+        short = m.model(T_PULL=10.0, swaps={"use": {"Use healing per pull": 80}})["swaps"]["use"]["value"]
+        long = m.model(T_PULL=40.0, swaps={"use": {"Use healing per pull": 80}})["swaps"]["use"]["value"]
+        self.assertGreater(short, 2 * long)
 
 
 class ModelInputs(unittest.TestCase):
@@ -538,6 +544,23 @@ class ExtraAttacks(unittest.TestCase):
         self.assertGreater(run["swaps"]["xa"]["ln_ttd"], m.model()["ln_ttd"])
 
 
+class ManaGating(unittest.TestCase):
+    def test_holy_shield_without_mana_gives_neither_blocks_nor_threat(self):
+        kw = dict(MANA_LIMITED=True, START_MANA=0.0, MP5=0, MANA_SPRING=0, SS_REFUND=0, REGEN_BASE=0, SPI_REGEN=0)
+        on, off = m.model(**kw), m.model(HOLY_SHIELD=False, **kw)
+        self.assertEqual(on["info"]["shield_and_seal_kept"], 0)
+        self.assertAlmostEqual(on["info"]["block_avg"], off["info"]["block_avg"])
+        self.assertAlmostEqual(on["info"]["net_dtps"], off["info"]["net_dtps"])
+        self.assertEqual(on["dmg"]["holy_shield"], 0)
+        self.assertEqual(on["dmg"]["seal"], 0)
+
+    def test_refunds_from_blocks_cannot_fund_the_shield_that_makes_them(self):
+        # No mana and no block of your own: Holy Shield's own blocks would bring refunds, but never enough to cast it.
+        r = m.model(MANA_LIMITED=True, START_MANA=0, MP5=0, REGEN_BASE=0, SPI_REGEN=0, MANA_SPRING=0, BLOCK=0,
+                    REDOUBT=0, DEF=230, MOB_LVL=46, N_MOBS=1, MOB_SPEED=2, SS_REFUND=0.04)
+        self.assertEqual(r["info"]["shield_and_seal_kept"], 0)
+        self.assertEqual(r["dmg"]["holy_shield"], 0)
+
+
 if __name__ == "__main__":
     unittest.main()
-

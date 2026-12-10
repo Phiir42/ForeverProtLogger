@@ -87,6 +87,7 @@ local DEFAULT = {
 }
 
 local function secret(v) return issecretvalue ~= nil and issecretvalue(v) end
+R.secret = secret                     -- RotationFrame.lua uses it too
 
 -- Reads a value and notes how it came back under `kind` for the current pull.
 local function note(kind, status)
@@ -210,6 +211,13 @@ end
 
 local function data()
     return R.d or R.rebuild()
+end
+
+-- The saved panel settings as they are, or an empty table; creates nothing. For Options.lua and
+-- RotationFrame.lua, which only read them.
+function R.savedSettings()
+    local db = FPLRotationDB
+    return type(db) == "table" and type(db.settings) == "table" and db.settings or {}
 end
 
 local function settings()
@@ -627,13 +635,12 @@ function R.glow(names)
         local map = buttonsByName()
         for _, name in ipairs(names) do
             local list = map[name] or {}
-            -- an aura is valued at the spellbook's rank: when a button holds that rank, only it glows
+            -- an aura is valued at the spellbook's rank, and a lower rank doesn't count as running it: only a
+            -- button with that rank glows, and none when the bars hold only lower ranks
             local top = AURA_NAMES[name] and R.book and R.book[name] and R.book[name].spell_id
-            local exact = {}
             for _, button in ipairs(list) do
-                if top and (R.bar_ids or {})[button] == top then table.insert(exact, button) end
+                if not top or (R.bar_ids or {})[button] == top then want[button] = true end
             end
-            for _, button in ipairs(#exact > 0 and exact or list) do want[button] = true end
         end
     end
     for button, g in pairs(R.glows) do
@@ -890,7 +897,8 @@ function R.checkBuffs(profile)
         local rf = have("Righteous Fury", true)
         if not rf or (rf.left and rf.left < REFRESH_S) then table.insert(need, "Righteous Fury") end
     end
-    local aura = R.bestAura(profile, auras)
+    local okA, aura = pcall(R.bestAura, profile, auras)
+    if not okA then R.aura, aura = nil, nil end     -- a failed aura read leaves the other buffs' checks standing
     if aura then table.insert(need, aura) end
     local taken, mine, allStats = {}, nil, false
     for _, a in ipairs(auras) do
@@ -1213,8 +1221,16 @@ function R.refresh()
     local pull = why == "auto" and (R.pull or R.last)
     st.count = pull and pull.attackers or nil
     st.spells, st.new, st.when, st.compact, st.rows = d.spells, d.new, WHEN, s.compact == true, tonumber(s.rows) or 8
-    st.width, st.eui, st.aura, st.aura_running = tonumber(s.width), s.eui == true,
+        st.width, st.eui, st.aura, st.aura_running = tonumber(s.width), s.eui == true,
         not R.pull and auraName(R.aura) or nil, not R.pull and auraRunning(R.aura) or nil   -- R.aura is only rechecked out of combat
+    -- Consumables and kits that are missing (R.prep, filled out of combat by the data side), shown out of combat
+    -- and in an instance, unless the setting is off.
+    local prep = not R.pull and s.prep ~= false and type(R.prep) == "table" and #R.prep > 0 and R.prep or nil
+    if prep then
+        local inside = IsInInstance and IsInInstance()
+        if secret(inside) or not inside then prep = nil end
+    end
+    st.prep = prep
     draw(st)
 end
 
@@ -1415,6 +1431,10 @@ function R.command(arg, say, value)
         s.compact = not s.compact
         R.dirty = true
         say("rotation panel compact: " .. (s.compact and "on" or "off"))
+    elseif arg == "prep" then
+        s.prep = s.prep == false
+        R.dirty = true
+        say("rotation panel prep reminders in dungeons: " .. (s.prep ~= false and "on" or "off"))
     elseif arg == "rows" then
         local n = tonumber(value)
         if not n or n < 3 or n > 8 or n % 1 ~= 0 then
@@ -1448,6 +1468,8 @@ function R.command(arg, say, value)
             .. (s.fade == false and "off" or "on") .. ")")
         say("/fpl rotation eui            use EllesmereUI's accent colour and font (now " .. (s.eui and "on" or "off") .. ")")
         say("/fpl rotation compact        hide the conditions and notes (now " .. (s.compact and "on" or "off") .. ")")
+        say("/fpl rotation prep           missing elixirs, food and armor kits in dungeons (now "
+            .. (s.prep ~= false and "on" or "off") .. ")")
         say("/fpl rotation rows <3-8>     how many abilities the list shows (now " .. tostring(s.rows or 8) .. ")")
         say("/fpl rotation buttons        action bar glow on or off")
         say("/fpl rotation check          what the action bar glow can see (saved for the PC)")
