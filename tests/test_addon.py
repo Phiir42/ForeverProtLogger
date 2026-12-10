@@ -164,9 +164,26 @@ BANK_KEYS = ({"time", "date", "addon_version", "schema_version", "containers"},
              {"gear", "consumables", "missing", "layout_source"})
 CONTAINER_KEYS = ({"bag", "slots"}, {"kind"})
 ERROR_KEYS = ({"time", "where", "msg"}, {"date", "addon_version", "schema_version"})
+def whole(snaps):
+    """Snapshots with each shared section ({same_as = newer id}, Snap.SHARED) replaced by the data it points to."""
+    by_id = {s.get("id"): s for s in snaps}
+    out = []
+    for s in snaps:
+        s = dict(s)
+        for name in ("spellbook", "talents", "equipped", "bags"):
+            v, hops = s.get(name), 0
+            while isinstance(v, dict) and "same_as" in v and hops <= len(snaps):
+                hops += 1
+                v = (by_id.get(v["same_as"]) or {}).get(name)
+            if name in s:
+                s[name] = v
+        out.append(s)
+    return out
+
+
 DB_KEYS = ({"schema_version", "addon_version", "debug", "settings", "next_id", "snapshots", "pulls", "texts",
             "buff_info", "errors"},
-           {"autolog_owned", "bank", "probe", "probe_cleu", "migrated_from"})
+           {"autolog_owned", "bank", "probe", "probe_cleu", "migrated_from", "shared_sections"})
 NEXT_ID_KEYS = ({"snapshot", "pull"}, set())
 TEXTS_KEYS = ({"item", "spell", "talent", "aura"}, set())
 TEXT_ENTRY_KEYS = {"first", "last", "first_time", "last_time"}     # plus the stable lines (layout open)
@@ -1838,7 +1855,7 @@ class S18CosmeticLinesAndTextsTest(AddonTest):
         g.equip(17, OTHER_SHIELD)
         g.setBagItem(0, 6, OLD_SHIELD, 1)
         g.advance(3.0)
-        snaps = self.snapshots(g)
+        snaps = whole(self.snapshots(g))                 # equal slim neighbours store a section once
         self.assertEqual(len(snaps), 3)
         for s in snaps[:-1]:
             what = "snapshot %r" % s.get("id")

@@ -122,6 +122,16 @@ Older ones are slimmed (`slim = true`): `spellbook`, all `tooltip` lists, `bags`
 tooltips), `talents` (ranked nodes, without descriptions) and `equipped` (item strings,
 names, stats) stay, so gear and level history remain.
 
+**Shared sections:** when a snapshot is stored, each of its predecessor's `spellbook`, `talents`, `equipped` and
+`bags` that is exactly equal (compared as JSON text, `v_*` keys included) is replaced in the predecessor by
+`{ same_as = <newer id> }`. The data stays in the newer snapshot; a chain of references ends at the snapshot that
+holds it, and the newest snapshot always holds all four. Only snapshots both whole or both slim share. When a
+whole snapshot is slimmed, its shared `equipped` and `talents` become copies first, and it then shares with a slim
+predecessor. A retry that replaces or removes the newest snapshot gives the predecessor its data back first.
+Files written before this (`shared_sections` unset) are shared once, 2 seconds after the login snapshot.
+`fpl_export.load_sv` resolves the references, so every PC script sees whole snapshots. On Phiir's file of
+2026-12-10 this took it from 4.2 MB to 3.0 MB with no data lost.
+
 **Text archive (`DB.texts`):** after a snapshot is stored (or replaced), every distinct
 text in it is kept once, so slimming loses no text: item tooltips (key `item_string#h`),
 spellbook tooltips (`spell_id#h`), talent descriptions (`entry_id:rank#h`) and aura texts

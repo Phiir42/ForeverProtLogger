@@ -1,0 +1,121 @@
+"""Shared snapshot sections: a large section equal to the next snapshot's is stored once (Snap.SHARED).
+
+The older snapshot holds {same_as = <newer id>}; the addon reads it back with Snap.section, and the exporter's
+load_sv returns whole snapshots. Requested by Chris on 2026-12-10 to make the saved file smaller.
+"""
+import os
+import sys
+import tempfile
+import unittest
+
+_HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, _HERE)
+sys.path.insert(0, os.path.join(os.path.dirname(_HERE), "scripts"))
+
+from harness import Game  # noqa: E402
+import fpl_export as fe  # noqa: E402
+
+SHARED = ("spellbook", "talents", "equipped", "bags")
+NO_LOG = 'ForeverProtLoggerDB = { settings = { autolog = false } }'
+
+
+def snaps(g):
+    s = g.db().get("snapshots") or []
+    return list(s.values()) if isinstance(s, dict) else list(s)
+
+
+def reloaded(g):
+    """The exporter's view of the saved file."""
+    with tempfile.TemporaryDirectory() as tmp:
+        path = os.path.join(tmp, "ForeverProtLogger.lua")
+        g.save_sv(path)
+        return fe.snapshots(fe.load_sv(path))
+
+
+class SharedSections(unittest.TestCase):
+    def start(self, sv=NO_LOG):
+        g = Game(sv_text=sv)
+        g.login(advance=12.0)
+        return g
+
+    def test_an_unchanged_section_is_stored_once_in_the_newer_snapshot(self):
+        g = self.start()
+        g.slash("/fpl snapshot force")
+        g.advance(1.0)
+        first, second = snaps(g)[-2:]
+        for name in SHARED:
+            self.assertEqual(first[name], {"same_as": second["id"]}, name)
+            self.assertNotIn("same_as", second[name])
+        whole = reloaded(g)
+        for name in SHARED:
+            self.assertEqual(whole[-2][name], whole[-1][name], name)
+            self.assertEqual(whole[-1][name], second[name])
+
+    def test_a_changed_section_keeps_its_own_copy(self):
+        g = self.start()
+        g.slash("/fpl snapshot force")
+        g.advance(1.0)
+        g.lua.execute('ForeverProtLoggerDB.snapshots[#ForeverProtLoggerDB.snapshots].bags.gear = {}')
+        g.slash("/fpl snapshot force")
+        g.advance(1.0)
+        a, b, c = snaps(g)[-3:]
+        self.assertEqual(a["spellbook"], {"same_as": b["id"]})
+        self.assertEqual(b["spellbook"], {"same_as": c["id"]})
+        self.assertNotIn("same_as", b["bags"])                        # b's bags differ from c's
+        whole = reloaded(g)
+        self.assertEqual(whole[-3]["spellbook"], whole[-1]["spellbook"])   # a chain of two
+        self.assertEqual(whole[-2]["bags"]["gear"], [] if isinstance(whole[-2]["bags"]["gear"], list) else {})
+
+    def test_older_files_are_shared_once_at_login(self):
+        g = self.start()
+        g.slash("/fpl snapshot force")
+        g.advance(1.0)
+        # Undo the sharing, as in a file written before this format.
+        g.lua.execute("""
+            local list = ForeverProtLoggerDB.snapshots
+            for i = #list - 1, 1, -1 do
+                for _, n in ipairs({ "spellbook", "talents", "equipped", "bags" }) do
+                    if type(list[i][n]) == "table" and list[i][n].same_as then list[i][n] = list[i + 1][n] end
+                end
+            end
+            ForeverProtLoggerDB.shared_sections = nil""")
+        text = g.save_sv()
+        self.assertNotIn("same_as", text)
+        g2 = g.load_sv(text)
+        g2.login(advance=12.0)
+        self.assertEqual(g2.db().get("shared_sections"), 1)
+        self.assertIn("same_as", g2.save_sv())
+        self.assertLess(len(g2.save_sv()), len(text))
+
+    def test_a_retry_that_removes_the_newest_snapshot_gives_the_older_one_its_data_back(self):
+        # As test_addon 06c: an incomplete capture shares sections with the snapshot before it, then its retry
+        # equals that snapshot and the incomplete one is removed.
+        g = Game(sv_text=NO_LOG)
+        g.login(advance=12.0)
+        before = reloaded(g)[-1]
+        g.setUncached(275051)                                       # Twilight Barrier, slot 17
+        g.fire("TRAIT_CONFIG_UPDATED", g.lua.eval("C_ClassTalents.GetActiveConfigID()"))
+        g.advance(12.0)
+        after = snaps(g)
+        self.assertEqual(len(after), 1)
+        whole = reloaded(g)
+        for name in SHARED:
+            self.assertNotIn("same_as", after[-1][name], name)
+            self.assertEqual(whole[-1][name], before[name], name)
+
+    def test_slimming_a_snapshot_with_references_keeps_what_slim_keeps(self):
+        g = self.start('ForeverProtLoggerDB = { settings = { autolog = false, keep_full_snapshots = 1 } }')
+        g.slash("/fpl snapshot force")
+        g.advance(1.0)
+        g.slash("/fpl snapshot force")
+        g.advance(1.0)
+        whole = reloaded(g)
+        old = whole[-2]
+        self.assertTrue(old.get("slim"))
+        self.assertIsNone(old.get("spellbook"))
+        self.assertTrue(old["equipped"])                                  # gear history stays
+        self.assertTrue(old["talents"])
+
+
+if __name__ == "__main__":
+    unittest.main()
