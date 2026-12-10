@@ -218,14 +218,15 @@ def refresh(sv, deploy=True, refine=True):
         if rotated:
             built += [(rotation, "RotationData.lua"), (WORK / "rotation-comparison.md", "rotation-comparison.md")]
         tables = [src for src, name in built if name.endswith(".lua")]
-        if all(same(src, ROOT / "inputs" / src.name) for src in tables):
+        # Compared with the installed copies, not inputs/: after a failed install, inputs/ already matches the
+        # build, and the next refresh must still try. inputs/ is updated either way, since deploy.ps1 installs from it.
+        if all(same(src, addon_dir(sv) / src.name) for src in tables):
             log.append("The gear scores and rotation are unchanged: nothing to install.")
             return True, log
+        for src, name in built:
+            shutil.copyfile(src, ROOT / "inputs" / name)
         ok, note = install_tables(sv, tables)
         log.append(note)
-        if ok:    # inputs/ holds what is installed; after a failed install the next refresh compares and tries again
-            for src, name in built:
-                shutil.copyfile(src, ROOT / "inputs" / name)
         return ok, log
     log.append("No usable dungeon run: nothing changed.")
     return False, log

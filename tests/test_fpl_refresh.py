@@ -192,7 +192,7 @@ class Step(unittest.TestCase):
 
 
 class Refresh(unittest.TestCase):
-    def test_a_failed_install_leaves_inputs_so_the_next_refresh_installs_again(self):
+    def test_a_failed_install_is_tried_again_and_inputs_still_updated(self):
         with tempfile.TemporaryDirectory() as d:
             root = Path(d)
             (root / "inputs").mkdir()
@@ -208,6 +208,7 @@ class Refresh(unittest.TestCase):
 
             patches = [mock.patch.object(fr, "ROOT", root), mock.patch.object(fr, "WORK", root / "auto"),
                        mock.patch.object(fr, "step", side_effect=step), mock.patch.object(fr, "runs", return_value=[run]),
+                       mock.patch.object(fr, "addon_dir", return_value=root / "addon"),
                        mock.patch.object(fr.fe, "load_constants", return_value={}),
                        mock.patch.object(fr.fe, "load_sv", return_value={}),
                        mock.patch.object(fr.fe, "snapshots", return_value=[snap]),
@@ -216,13 +217,18 @@ class Refresh(unittest.TestCase):
             for p in patches:
                 p.start()
                 self.addCleanup(p.stop)
-            with mock.patch.object(fr, "install_tables", return_value=(False, "no addon")) as install:
+            with mock.patch.object(fr, "install_tables", return_value=(False, "no addon")):
                 self.assertFalse(fr.refresh("sv")[0])
-            self.assertFalse((root / "inputs" / "ItemScoreData.lua").exists())
+            self.assertEqual((root / "inputs" / "ItemScoreData.lua").read_text(), "built")   # for deploy.ps1
             with mock.patch.object(fr, "install_tables", return_value=(True, "installed")) as install:
                 self.assertTrue(fr.refresh("sv")[0])
             self.assertEqual(install.call_count, 1)
-            self.assertEqual((root / "inputs" / "ItemScoreData.lua").read_text(), "built")
+            (root / "addon").mkdir()
+            for name in ("ItemScoreData.lua", "RotationData.lua"):
+                (root / "addon" / name).write_text("built")
+            with mock.patch.object(fr, "install_tables") as install:
+                self.assertTrue(fr.refresh("sv")[0])
+            install.assert_not_called()
 
 
 if __name__ == "__main__":

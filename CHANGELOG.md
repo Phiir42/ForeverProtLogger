@@ -59,7 +59,7 @@
 
 ## Background refresh keeps going after errors (2026-12-10)
 
-- A refresh that fails with an error (for example, reading the save file while the game rewrites it) is tried again on the next two checks before the watcher waits for the next save. A step that runs longer than 15 minutes is stopped and the refresh is retried like one that raised. A newer save gets its own two retries. A step writes its `--out` file beside the real one and replaces it only when it succeeds, so a failed or stopped step keeps the last good export. The tables go into `inputs/` only after they are installed in the game, so a failed install is tried again on the next refresh instead of reading as unchanged. A damaged `state.json`, a save file that disappears for a moment, or a status file that can't be written no longer stops the watcher.
+- A refresh that fails with an error (for example, reading the save file while the game rewrites it) is tried again on the next two checks before the watcher waits for the next save. A step that runs longer than 15 minutes is stopped and the refresh is retried like one that raised. A newer save gets its own two retries. A step writes its `--out` file beside the real one and replaces it only when it succeeds, so a failed or stopped step keeps the last good export. Whether the tables changed is judged against the copies installed in the game, not against `inputs/`, so a failed install is tried again on the next refresh instead of reading as unchanged. A damaged `state.json`, a save file that disappears for a moment, or a status file that can't be written no longer stops the watcher.
 
 ## Import paths in two modules (2026-12-10)
 
