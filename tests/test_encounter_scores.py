@@ -139,7 +139,18 @@ class WornValues(unittest.TestCase):
         self.assertAlmostEqual(worn[15]["value"], -run["swaps"]["off"]["value"])
         self.assertGreater(worn[15]["value"], 0)
         self.assertEqual(worn[15]["caveats"], [])
-        self.assertIn("Shield block value and spike not counted", worn[17]["caveats"])
+        self.assertIn("Shield block chance and Holy Shield not counted", worn[17]["caveats"])
+
+    def test_worn_values_mirror_the_swap_to_an_empty_item(self):
+        data = inputs_file()
+        items = data["items"]
+        cloak = item("Cloak", "INVTYPE_CLOAK", 15, item_id=211, **{"Spell power": 20})
+        shield = dict(item("Shield", "INVTYPE_SHIELD", 17, item_id=212, Armor=500), mithril_spike=False)
+        items.update(equipped=[cloak, shield], bags=[item("Bare", "INVTYPE_CLOAK", item_id=213)])
+        items["slots"]["INVTYPE_CLOAK"] = [15]
+        result = score_profile(m, data, {"N_MOBS": 3}, [(0.5, 30.0)])
+        row, = result["rows"]
+        self.assertAlmostEqual(result["worn"][15]["value"], -row["delta"], places=6)
 
     def test_a_worn_set_piece_counts_the_bonus_it_holds_up(self):
         data = inputs_file()
