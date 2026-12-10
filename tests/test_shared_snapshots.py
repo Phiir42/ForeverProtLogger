@@ -10,7 +10,7 @@ import unittest
 
 _HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, _HERE)
-sys.path.insert(0, os.path.join(os.path.dirname(_HERE), "scripts"))
+sys.path.insert(0, os.path.join(os.path.dirname(_HERE), "pipeline"))
 
 from harness import Game  # noqa: E402
 import fpl_export as fe  # noqa: E402

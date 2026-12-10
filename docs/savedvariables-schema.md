@@ -4,7 +4,7 @@ What `ForeverProtLoggerDB` holds, field by field. The [README](../README.md#what
 
 `ForeverProtLoggerDB` in `WTF/Account/<account>/SavedVariables/ForeverProtLogger.lua`. Sources are the game APIs the addon calls; **assumed** means the call exists in the retail API but hasn't yet been seen working on Forever. A value the game hides is stored as the string `"<secret>"`; an API the client lacks as `"<missing>"`.
 
-**A file from a newer version is never changed.** If `schema_version` is higher than this addon's, it says so at login, records into memory only (keeping your settings), and saves nothing that session. Install the newer addon again to go on recording.
+A file from a newer version is never changed. If `schema_version` is higher than this addon's, it says so at login, records into memory only (keeping your settings), and saves nothing that session. Install the newer addon again to go on recording.
 
 ### Top level
 
@@ -49,7 +49,7 @@ What `ForeverProtLoggerDB` holds, field by field. The [README](../README.md#what
 | `bank_seen` | epoch s | Time of the bank scan held in `bank`, if any |
 | `header`, `stats`, `auras`, `talents`, `spellbook`, `equipped`, `bags` | | Below |
 
-**`header`**
+#### `header`
 
 | Field | Unit / type | Source |
 |---|---|---|
@@ -68,7 +68,9 @@ What `ForeverProtLoggerDB` holds, field by field. The [README](../README.md#what
 | `mounted`, `resting` | bool | `IsMounted`, `IsResting` |
 | `build` | table | `GetBuildInfo`: `version`, `build`, `date`, `interface` |
 
-**`stats`**: each value is the API's own return list, in the API's order. A single return is stored as a number; a nil inside a list as `"<nil>"`.
+#### `stats`
+
+Each value is the API's own return list, in the API's order. A single return is stored as a number; a nil inside a list as `"<nil>"`.
 
 | Field | Returns (unit) | Probe values, 2026-12-08 |
 |---|---|---|
@@ -91,9 +93,11 @@ What `ForeverProtLoggerDB` holds, field by field. The [README](../README.md#what
 | `UnitResistance[1..7]` | school 0..6: `base, total, positive, negative` | |
 | `ratings` | `{index, name, rating, bonus}` for each combat rating that isn't 0; `name` is the `CR_*` constant; `bonus` is % (`GetCombatRating`, `GetCombatRatingBonus`) | parry 15 → 1%; hit 15 → 1.5% |
 
-**Buff-independent values** (what the model's `CHAR` wants) are the effective values minus the buffs you didn't cast yourself, using the aura list (`points`, tooltips) and the buff table in `scripts/constants.yaml`. The "positive" and "bonus" positions above can't be used for that, since they include gear.
+Buff-independent values (what the model's `CHAR` wants) are the effective values minus the buffs you didn't cast yourself, using the aura list (`points`, tooltips) and the buff table in `config/constants.yaml`. The "positive" and "bonus" positions above can't be used for that, since they include gear.
 
-**`auras`**: one record per buff, then per debuff, sorted by spell ID. Source: `C_UnitAuras.GetAuraDataByIndex`.
+#### `auras`
+
+One record per buff, then per debuff, sorted by spell ID. Source: `C_UnitAuras.GetAuraDataByIndex`.
 
 | Field | Unit / type | Meaning |
 |---|---|---|
@@ -109,7 +113,9 @@ What `ForeverProtLoggerDB` holds, field by field. The [README](../README.md#what
 | `tooltip` | lines | The buff's tooltip, see Tooltip lines |
 | `v_index`, `v_remaining` (s), `v_expiration` (`GetTime` s), `v_instance` | | Change on their own, so not part of the hash |
 
-**`talents`**: Forever has one talent tree for all three specs (tree 1100, 51 nodes), read through `C_ClassTalents` and `C_Traits`.
+#### `talents`
+
+Forever has one talent tree for all three specs (tree 1100, 51 nodes), read through `C_ClassTalents` and `C_Traits`.
 
 | Field | Meaning |
 |---|---|
@@ -123,7 +129,9 @@ What `ForeverProtLoggerDB` holds, field by field. The [README](../README.md#what
 | `unnamed` | Nodes with no name (0 in probe 0.1.3) |
 | `groups_raw` | `C_Traits.GetGroupDisplayInfoByTreeID` as returned (for working out tabs) |
 
-**`spellbook`**: `tabs` = `{index, name, offset, count}`; `spells` = one record per spellbook slot (each rank is its own slot):
+#### `spellbook`
+
+`tabs` = `{index, name, offset, count}`; `spells` = one record per spellbook slot (each rank is its own slot):
 
 | Field | Unit / type | Source |
 |---|---|---|
@@ -134,9 +142,13 @@ What `ForeverProtLoggerDB` holds, field by field. The [README](../README.md#what
 | `v_cooldown` | `{start (GetTime s), duration (s)}` | `C_Spell.GetSpellCooldown`, at capture time |
 | `tooltip` | lines | `C_TooltipInfo.GetSpellBookItem`. The numbers in it are parsed in Python, not here |
 
-**Tooltip lines**: each line is `{l, r, c, v}`: left text, right text (if any), left colour as `rrggbb` (green set bonuses are active, grey ones aren't), and `v = true` if the line changes on its own (durability, sell price, cooldown or time left, the vendor-refund timer) or says nothing about the character ("Transmogrified to:" and the appearance's name, "Equipment Sets:"). A temporary weapon enchant such as "Brilliant Mana Oil (29 min)" keeps its name in `l` and moves the time left to `v_left`. `v` lines and `v_left` are not part of the hash. Colour codes are removed. Lines another addon adds to the game's tooltip (`ItemID`, `SpellID`, `IconID`) are dropped.
+#### Tooltip lines
 
-**Item records** (`equipped`, `bags.gear`, bank `gear`):
+Each line is `{l, r, c, v}`: left text, right text (if any), left colour as `rrggbb` (green set bonuses are active, grey ones aren't), and `v = true` if the line changes on its own (durability, sell price, cooldown or time left, the vendor-refund timer) or says nothing about the character ("Transmogrified to:" and the appearance's name, "Equipment Sets:"). A temporary weapon enchant such as "Brilliant Mana Oil (29 min)" keeps its name in `l` and moves the time left to `v_left`. `v` lines and `v_left` are not part of the hash. Colour codes are removed. Lines another addon adds to the game's tooltip (`ItemID`, `SpellID`, `IconID`) are dropped.
+
+#### Item records
+
+Item records in `equipped`, `bags.gear` and the bank's `gear` have these fields:
 
 | Field | Unit / type | Source |
 |---|---|---|
@@ -151,7 +163,9 @@ What `ForeverProtLoggerDB` holds, field by field. The [README](../README.md#what
 | `tooltip` | lines | `C_TooltipInfo.GetInventoryItem` (equipped) or `GetBagItem`. Includes enchants and set bonuses |
 | `v_durability` | `{cur, max}` | `GetInventoryItemDurability`, equipped only |
 
-**`bags`**: `scanned` = `{bag, slots, kind}` per bag read (backpack 0, bags 1–4, reagent bag 5); `gear` = item records for weapons and armor (not bags or quivers); `consumables` = `{item_id, name, count, subclass_id, subclass, use}` summed over all stacks, where `use` is the tooltip's first `Use:` line. Grey (junk) items are skipped.
+#### `bags`
+
+`scanned` = `{bag, slots, kind}` per bag read (backpack 0, bags 1–4, reagent bag 5); `gear` = item records for weapons and armor (not bags or quivers); `consumables` = `{item_id, name, count, subclass_id, subclass, use}` summed over all stacks, where `use` is the tooltip's first `Use:` line. Grey (junk) items are skipped.
 
 ### Bank scan (`bank`)
 

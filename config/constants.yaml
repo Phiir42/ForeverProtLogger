@@ -107,7 +107,7 @@ export:
 # figure from before the target's own modifiers (Shield Wall on the mob leaves the base whole), so the export leaves
 # hits on a mob under a listed aura out of its per-hit damage values, and also any non-crit hit whose damage, with
 # partial resists, blocks and absorbs added back, is further from the base than max(tolerance, tolerance_frac x
-# base): whole-number rounding puts ordinary hits 0-2 above it. scripts/target_effects.py measures an aura's effect
+# base): whole-number rounding puts ordinary hits 0-2 above it. pipeline/target_effects.py measures an aura's effect
 # from the logs.
 target_effects:
   tolerance: 3

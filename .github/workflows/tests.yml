@@ -17,7 +17,7 @@ jobs:
           python-version: "3.11"
           cache: pip
           cache-dependency-path: |
-            scripts/requirements.txt
+            pipeline/requirements.txt
             tests/requirements-test.txt
-      - run: python -m pip install -r scripts/requirements.txt -r tests/requirements-test.txt
+      - run: python -m pip install -r pipeline/requirements.txt -r tests/requirements-test.txt
       - run: python -m unittest discover -s tests

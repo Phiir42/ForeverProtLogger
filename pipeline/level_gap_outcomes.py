@@ -6,7 +6,7 @@ level - your level). The enemy's level comes from the advanced log block, whose 
 dodge, parry, miss and glancing are pooled over them; crits are listed per ability. ability_formulas'
 MEASURED_AVOIDANCE and MEASURED_GLANCING come from this table.
 
-    .venv\\Scripts\\python.exe scripts\\level_gap_outcomes.py <log> [<log> ...] [--guid Player-...] [--min-n 40]
+    .venv\\Scripts\\python.exe pipeline\\level_gap_outcomes.py <log> [<log> ...] [--guid Player-...] [--min-n 40]
 """
 import argparse
 import bisect

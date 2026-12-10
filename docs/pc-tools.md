@@ -9,13 +9,13 @@ Setup, once:
 ```powershell
 cd C:\CharacterExport
 python -m venv .venv
-.venv\Scripts\python -m pip install -r scripts\requirements.txt
+.venv\Scripts\python -m pip install -r pipeline\requirements.txt
 ```
 
 Run:
 
 ```powershell
-.venv\Scripts\python scripts\parse_combatlog.py "C:\Program Files (x86)\World of Warcraft\_forever_\Logs\WoWCombatLog-120626_202402.txt" --zone "Krol'dok Stronghold" --summary
+.venv\Scripts\python pipeline\parse_combatlog.py "C:\Program Files (x86)\World of Warcraft\_forever_\Logs\WoWCombatLog-120626_202402.txt" --zone "Krol'dok Stronghold" --summary
 ```
 
 | Flag | Meaning |
@@ -26,7 +26,7 @@ Run:
 | `--gap` | Seconds without a hostile exchange that end a pull (default 5, in `constants.yaml`) |
 | `--gap-sensitivity` | Pull counts and lengths for several gaps |
 | `--summary` | Print the model's LOG inputs over the selected pulls |
-| `--combatant` | Print your stats, armor and talent points at each boss encounter, and what changed in talents and gear since the previous one; also write the boss encounter records (below). Off by default: without it, output is as before |
+| `--combatant` | Print your stats, armor and talent points at each boss encounter, and what changed in talents and gear since the previous one; also write the boss encounter records (below). Off by default |
 | `--out`, `--no-write` | Where to write the pull records (default `inputs/pulls_<log>.json`) |
 
 ### Pull record (schema 1)
@@ -112,7 +112,7 @@ WoWCombatLog-120626_202402.txt:
 After the parser setup above:
 
 ```powershell
-.venv\Scripts\python scripts\fpl_export.py
+.venv\Scripts\python pipeline\fpl_export.py
 ```
 
 By default it takes the latest complete snapshot and every pull since your last level-up, gear change or balance patch (with an older `--snapshot`, up to the next change after it), finds the combat logs that cover those pulls, writes `inputs\fpl_inputs_<date>.json`, and prints how each value differs from the one in the model. It stops instead (exit status 2) and lists what it can't value, with spell IDs, names and tooltip text: a buff that isn't in `constants.yaml`'s `buffs` table, an oil or stone on your weapon that isn't in `weapon_buffs`, or a buff whose values come from its tooltip when that text holds a number the export doesn't read. Add them and run it again. It also stops when the snapshot lists no aura but its stats show buffs: an attack speed faster than the main-hand weapon's, or the same stats as another snapshot at that level that listed buffs, your own included, whose effects show in the recorded stats. Resistances, periodic mana and an oil on the snapshot's own weapon don't count. The addon keeps only the auras it could read, so the buffs on such a snapshot are unknown. Snapshot #12 of 9 December is one: its stats equal #11's, which had Arcane Intellect, your own Blessing of Kings and Warchief's Blessing. When the attack speed without the removed buffs still differs from the weapon's own, the export prints a note.
@@ -187,8 +187,8 @@ Filled, with caveats:
 ## Threat samples beside the log (`threat_join.py`)
 
 ```powershell
-.venv\Scripts\python scripts\threat_join.py
-.venv\Scripts\python scripts\threat_join.py --since 2026-12-12T20:00 --lag-scan --csv threat.csv
+.venv\Scripts\python pipeline\threat_join.py
+.venv\Scripts\python pipeline\threat_join.py --since 2026-12-12T20:00 --lag-scan --csv threat.csv
 ```
 
 The report matches target threat changes to your damage, misses, heals and casts in the native log. Forever's `UnitGUID` for a mob differs from the log's GUID for it except in the unit type, map and NPC ID fields (none of the 29 markers in the 13 Durotar pulls occurs in the log). So a marker is matched to the mob of its NPC ID that you damaged, missed or debuffed in the pull, or of several, the one you hit most with single-target attacks while it was the target. When a GUID is hidden, the report uses the mob with the most single-target attacks during that target selection. A tie leaves the target unknown. The first target's window starts `margin_s` (1 s) before the pull, for openers logged just before it.
@@ -201,13 +201,13 @@ The Righteous Fury check fits threat per point of white-swing and plain Holy dam
 
 The 13 Durotar pulls of 9 Dec (Forever client output: one solo session against low-level mobs, most dead within 2 s) give too few intervals for the fit, but their clean readings agree with the multiplicative reading. In pull #95, two intervals with only white swings and plain Holy damage rose by 492 and 317. That solves to 1.81 per point of white damage and 3.40 per point of Holy, and ×1.80 and ×3.42 predict 491.9 and 317.3. After a single hit the first reading off 0 read Judgement of Fury 118 → 404 (×3.42; in #96 the reading before it was still 0, so the report marks the row late and the fits leave it out), and Holy Strike 84 → 316 twice (×3.76, 3.42 with Iron Creed's 10%). In #107 a reading of 400 after Judgement of Fury 117 (×3.42) came from the corpse, after a killing white swing of 81 whose threat it doesn't show. The additive reading predicts ×2.7 for Holy. A dungeon recording with longer pulls is still needed for the fit. Blessing of Salvation is recognized by name only: none of the 20 logs on disk has it, so its Forever spell IDs are unknown.
 
-Use `/fpl threat` to check Righteous Fury and combat logging before a run. During the pull it reports numeric samples and any reason the recorder stopped. The new `value_samples` field counts stored samples with a numeric threat value, including zero. `aggro_losses` counts observed transitions from tanking to not tanking the same target with readable values on both sides. Target switches and gaps start a new comparison. Older pulls retain their original sample data.
+Use `/fpl threat` to check Righteous Fury and combat logging before a run. During the pull it reports numeric samples and any reason the recorder stopped. The `value_samples` field counts stored samples with a numeric threat value, including zero. `aggro_losses` counts observed transitions from tanking to not tanking the same target with readable values on both sides. Target switches and gaps start a new comparison. Older pulls retain their original sample data.
 
 ## Effects on the target (`target_effects.py`)
 
 ```powershell
-.venv\Scripts\python scripts\target_effects.py
-.venv\Scripts\python scripts\target_effects.py --since 2026-12-06T20:00 --until 2026-12-07T01:00 --by-name
+.venv\Scripts\python pipeline\target_effects.py
+.venv\Scripts\python pipeline\target_effects.py --since 2026-12-06T20:00 --until 2026-12-07T01:00 --by-name
 ```
 
 The report measures how each aura on the mobs you hit changes your damage to them, from every log in the Logs folder and its archive by default. Each non-crit hit under an aura is set against the mean of the same ability's hits at the same base figure without it, and the log ratios are averaged. White swings are left out because their base comes before armor. Hits on a mob under another listed aura are left out of both sides. Listed auras print first with their `constants.yaml` multiplier. Unlisted auras with at least `--min-hits` (20) hits follow, ordered by z, the ratio's distance from 1 in standard errors. The standard error treats hits as independent, and hits in one fight aren't, so z ranks candidates rather than proving them. `--by-name` groups an aura's ranks together.

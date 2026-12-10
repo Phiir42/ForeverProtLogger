@@ -1,12 +1,12 @@
 # parse_combatlog.py vs the stat-weight doc (2026-12-08)
 
-The parser was run on the two logs the doc was calibrated on, and compared with the numbers in `model/forever-prot-stat-weights.md`. The doc's own parsing rules are unknown, so where the two disagree, both numbers are shown.
+The parser was run on the two logs the doc was calibrated on, and compared with the numbers in `docs/model/forever-prot-stat-weights.md`. The doc's own parsing rules are unknown, so where the two disagree, both numbers are shown.
 
 Commands:
 
 ```powershell
-.venv\Scripts\python scripts\parse_combatlog.py "<Logs>\WoWCombatLog-120626_202402.txt" --zone "Krol'dok Stronghold" --since 2026-12-06T23:15 --until 2026-12-07T00:23 --summary --gap-sensitivity
-.venv\Scripts\python scripts\parse_combatlog.py "<Logs>\WoWCombatLog-120526_232353.txt" --summary --gap-sensitivity
+.venv\Scripts\python pipeline\parse_combatlog.py "<Logs>\WoWCombatLog-120626_202402.txt" --zone "Krol'dok Stronghold" --since 2026-12-06T23:15 --until 2026-12-07T00:23 --summary --gap-sensitivity
+.venv\Scripts\python pipeline\parse_combatlog.py "<Logs>\WoWCombatLog-120526_232353.txt" --summary --gap-sensitivity
 ```
 
 Pulls use a 5 s gap: a pull ends 5 s after the last hostile exchange involving you. The log has no enter/leave-combat events, so this rule is my choice, not a measurement.
@@ -92,7 +92,7 @@ SP takes only 2–4 distinct values per log (group buffs), so these fits are onl
 `--combatant` reads your `COMBATANT_INFO` line at each boss encounter. Its layout (README, "Boss encounter record") was checked on all 19 logs, 7 Nov to 9 Dec:
 
 ```powershell
-.venv\Scripts\python scripts\parse_combatlog.py "<Logs>\WoWCombatLog-120626_202402.txt" --zone "Krol'dok Stronghold" --combatant --no-write
+.venv\Scripts\python pipeline\parse_combatlog.py "<Logs>\WoWCombatLog-120626_202402.txt" --zone "Krol'dok Stronghold" --combatant --no-write
 ```
 
 - All 605 `COMBATANT_INFO` lines (35 players; 173 of them yours) split into the same 34 fields, and the parser refuses none. Every line follows `ENCOUNTER_START`, one per group member.
@@ -185,7 +185,7 @@ Fresh Light's Fury shield amounts were paired with unique Seal of Fury hits with
 
 ## Zul'Farrak replay on 9 December
 
-Snapshot 2 at level 47 has 17 matched combat-log pulls. Use `scripts/fpl_export.py --snapshot 2 --instance "Zul'Farrak"` to reproduce the comparisons.
+Snapshot 2 at level 47 has 17 matched combat-log pulls. Use `pipeline/fpl_export.py --snapshot 2 --instance "Zul'Farrak"` to reproduce the comparisons.
 
 | Measurement | Recorded result | Use in the model |
 |---|---|---|
@@ -209,7 +209,7 @@ The comparison assumes Righteous Fury for both candidate and recorded cast sched
 
 ## Redoubt procs on every swing (2026-12-10)
 
-`scripts/redoubt_rate.py` credits each Redoubt aura applied or refreshed on Phiir to the attack that reached him within
+`pipeline/redoubt_rate.py` credits each Redoubt aura applied or refreshed on Phiir to the attack that reached him within
 0.06 s before it. It counts only isolated attacks, with no other attack within 0.06 s on either side: in a pack a
 proc after two attacks at once can't be credited to one of them. That leaves out 182 procs and the attacks around
 them. Over the logs of 6, 8 and 9 Dec:
@@ -253,7 +253,7 @@ spells taken with and without a resistance item, about 100 hits each.
 
 ## Reckoning proc chances (2026-12-10)
 
-`scripts/reckoning_rate.py` credits each Reckoning aura applied to Phiir to a block or non-periodic crit he took
+`pipeline/reckoning_rate.py` credits each Reckoning aura applied to Phiir to a block or non-periodic crit he took
 within 0.06 s before it (procs land 10 to 50 ms after the hit). A crit is preferred when both are there, and each
 hit is credited once. The script leaves out blocks in the 1.5 s lockout after a block proc, and counts procs after a
 fully absorbed non-crit hit apart. The talent rank comes from the log's COMBATANT_INFO lines (written at boss pulls).

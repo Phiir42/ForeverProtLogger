@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """Build the stat model's inputs from ForeverProtLogger's saved data and the combat logs.
 
-    python scripts/fpl_export.py                    # latest snapshot; pulls since the last level-up or gear change
-    python scripts/fpl_export.py --list-snapshots   # saved snapshots and which pulls ran under each one
-    python scripts/fpl_export.py --since 2026-12-09T02:00 --instance "Zul'Farrak"
-    python scripts/fpl_export.py --snapshot 9 --min-mobs 3 --no-write
+    python pipeline/fpl_export.py                    # latest snapshot; pulls since the last level-up or gear change
+    python pipeline/fpl_export.py --list-snapshots   # saved snapshots and which pulls ran under each one
+    python pipeline/fpl_export.py --since 2026-12-09T02:00 --instance "Zul'Farrak"
+    python pipeline/fpl_export.py --snapshot 9 --min-mobs 3 --no-write
 
 1. Reads ForeverProtLogger.lua from the SavedVariables path in constants.yaml (or --sv).
 2. Takes the latest complete snapshot (or --snapshot) and a set of the addon's pulls: by default every pull
@@ -77,7 +77,7 @@ def rnd(x, nd=4):
 
 
 def load_constants(path=None):
-    with open(path or os.path.join(HERE, "constants.yaml"), encoding="utf-8") as fh:
+    with open(path or os.path.join(REPO, "config", "constants.yaml"), encoding="utf-8") as fh:
         return yaml.safe_load(fh)
 
 
@@ -3376,7 +3376,7 @@ def build(args, consts, out=None):
     export = {
         "schema_version": EXPORT_SCHEMA,
         "generated": dt.datetime.now().isoformat(timespec="seconds"),
-        "exporter": "scripts/fpl_export.py",
+        "exporter": "pipeline/fpl_export.py",
         "sources": {"snapshot": "the addon's snapshot (game API)", "tooltip": "text of a spell, talent, buff or item",
                     "items": "sum over the equipped items", "snapshots:n=K": "fitted across K snapshots",
                     "pulls:n=K": "K combat-log pulls; se = bootstrap over pulls (binomial floor for rates)",

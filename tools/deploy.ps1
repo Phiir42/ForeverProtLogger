@@ -1,4 +1,4 @@
-# Run from anywhere with powershell -File scripts\deploy.ps1, then reload the game UI.
+# Run from anywhere with powershell -File tools\deploy.ps1, then reload the game UI.
 param(
     [string]$Destination = "C:\Program Files (x86)\World of Warcraft\_forever_\Interface\AddOns\ForeverProtLogger",
     [string]$ScoreData,
@@ -17,10 +17,13 @@ if ($PSBoundParameters.ContainsKey('RotationData')) {
     $RotationData = Join-Path $repo 'inputs\RotationData.lua'
 }
 $null = New-Item -ItemType Directory -Force -Path $Destination
-$sourceDir = Join-Path $repo 'ForeverProtLogger'
+$sourceDir = Join-Path $repo 'addon\ForeverProtLogger'
 $manifestName = 'ForeverProtLogger.toc'
 $manifest = [IO.File]::ReadAllText((Join-Path $sourceDir $manifestName))
-foreach ($file in ($manifest -split '\r?\n' | Where-Object { $_ -match '\.lua$' })) {
+# Every file the .toc loads, plus Bindings.xml, which the client loads without a .toc line.
+$files = @($manifest -split '\r?\n' | Where-Object { $_ -match '^[^#\s].*\.(lua|xml)$' })
+if (Test-Path -LiteralPath (Join-Path $sourceDir 'Bindings.xml') -PathType Leaf) { $files += 'Bindings.xml' }
+foreach ($file in $files) {
     Copy-Item -LiteralPath (Join-Path $sourceDir $file) -Destination (Join-Path $Destination $file) -Force
 }
 # Generated tables load after the addon's files; the addon reads them on demand.

@@ -1,5 +1,5 @@
 inputs/
-/ForeverProtLogger/ItemScoreData.lua
+/addon/ForeverProtLogger/ItemScoreData.lua
 __pycache__/
 *.pyc
 .venv/

@@ -60,7 +60,7 @@ fixtures for examples and keep local game logs, SavedVariables, and generated
   [client probes](docs/probe/) for API behavior and the
   [parser validation](docs/parser-validation.md) for comparisons with recorded
   combat data. Identify assumptions that still need an in-game check.
-- [deploy.ps1](scripts/deploy.ps1) copies the addon into the installed game.
+- [deploy.ps1](tools/deploy.ps1) copies the addon into the installed game.
   Use it when the task calls for deployment.
 - A change to the addon's Lua raises the version in the TOC's `## Version`,
   in `VERSION` and the header of `ForeverProtLogger.lua`, in `VERSION` in

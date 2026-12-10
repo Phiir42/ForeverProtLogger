@@ -1,4 +1,4 @@
-"""The in-game rotation display (ForeverProtLogger/Rotation.lua) in the mock client.
+"""The in-game rotation display (addon/ForeverProtLogger/Rotation.lua) in the mock client.
 
 These are mock results: whether the Forever client gives plain spell IDs, cooldowns and
 nameplate threat in combat is what the display's per-pull `reads` record will show."""
@@ -128,7 +128,7 @@ class RotationDisplay(Base):
         g.setTarget({})
         g.enter_combat()
         g.fire("UNIT_SPELLCAST_SUCCEEDED", "player", "Cast", g.secret("number", "spellID"))
-        self.assertEqual(self.text("next"), "Next: hidden in combat, use the list")
+        self.assertEqual(self.text("next"), "Next: casts hidden in combat, follow the list")
         self.assertIn("1. Judgement", self.text("lines")[0])
         g.leave_combat()
         self.assertEqual(self.saved_pulls()[0].reads["cast_id"], "secret")
@@ -149,7 +149,7 @@ class RotationDisplay(Base):
         g = self.start()
         g.enter_combat()
         g.fire("UNIT_SPELLCAST_SUCCEEDED", g.secret("string", "unit"), "Cast", self.ids["Seal of Fury"])
-        self.assertEqual(self.text("next"), "Next: hidden in combat, use the list")
+        self.assertEqual(self.text("next"), "Next: casts hidden in combat, follow the list")
         g.leave_combat()
         self.assertEqual(self.saved_pulls()[0].reads["cast_unit"], "secret")
 
@@ -200,7 +200,7 @@ class RotationDisplay(Base):
         g.advance(1.5)
         lines = " ".join(self.text("lines"))
         self.assertNotIn("Holy Wrath", before)
-        self.assertRegex(lines, r"Not ranked yet \(rerun on the PC\): [^|]*Holy Wrath")
+        self.assertRegex(lines, r"New, not ranked yet: [^|]*Holy Wrath")
 
     def test_a_change_in_combat_waits_for_its_end(self):
         g = self.start()
@@ -505,7 +505,7 @@ class RotationDisplay(Base):
         g = self.start()
         g.slash("/fpl rotation 5+")
         self.assertEqual(self.text("title"), "FPL rotation: 5+ attackers")
-        self.assertIn("Low on mana: a lower Consecration rank.", self.text("lines")[8])
+        self.assertIn("Low mana: use a lower Consecration rank.", self.text("lines")[8])
         self.assertIn("unknown pull size", g.slash("/fpl rotation 7")[-1])
         g.slash("/fpl rotation auto")
         g.setTarget({"classification": "worldboss"})

@@ -1,9 +1,30 @@
 # Changelog
 
-## Aura recommendations (2026-12-10)
+## 0.5.1 (2026-12-10): aura recommendations
 
 - Out of combat the rotation display also glows the paladin aura the model values most for the pull size, when it isn't the one you run: Devotion Aura (its armor from your rank's tooltip), Retribution Aura, or a resistance aura where that school hits you. An aura another paladin already gives you is skipped. The PC side (`encounter_scores.aura_values`) gives each profile Retribution Aura's value and Devotion's value per point of armor, against no aura; the score report lists them.
 - On the Zul'Farrak profiles at level 48: Retribution Aura is worth 18 (Gahz'rilla), 20 (1 attacker), 33 (2-4) and 36 (5+); Devotion's 505 armor would be about 12, 25, 22 and 22. So Devotion for single targets, Retribution for packs and Gahz'rilla.
+## Visual polish (2026-12-10)
+
+- The rotation display is a dark panel (`RotationFrame.lua`): a pull size badge, the next ability with its icon, the priority list with icons and conditions, and the notes. The plain text display comes back if the panel raises an error.
+- `/fpl rotation lock`, `scale` and `reset` lock, size and reset the panel. It keeps its top-left corner in place when it is dragged, rescaled, or its list changes length.
+- Out of combat with no enemy targeted, the panel fades to 60% (`/fpl rotation fade` turns this off).
+- A boss profile puts the boss's name in the panel header. The settings page's pull size list has only the pull sizes the installed data has. While the panel is up, the plain text fallback lines aren't formatted on each refresh.
+- An icon the client hadn't loaded yet is read again on the next refreshes (up to 10), and a failed panel setup hides what it made.
+- The panel's width follows its text (220 to 420 px): ability names are never cut, and a condition is cut only at 420. The top-left corner stays put when the width changes, and the text is measured again when the panel is shown and 3 s after login, for font replacers. A resize grip in the bottom-right corner (on mouseover, hidden when locked) sets a least width; `/fpl rotation width <n|auto>` and a Width slider do the same, and Reset position sets it back to Auto. Shorter conditions: "Judgement missing", "seal not yet judged", "second Judgement", "target under 20%".
+- `/fpl rotation compact` hides the conditions and notes, and `/fpl rotation rows <3-8>` shows only the top abilities; both are on the settings page. Lines and positions snap to screen pixels where the client has PixelUtil, and a font without a shadow gets one.
+- The panel's glow is gold or green to match the action bar glow, and follows a change of the action bar style at once. A guessed pull size badge is dimmer. Long ability names are cut with "..." before the condition.
+- The next row is marked by a white name and a gold number as well as its green bar.
+- Item tooltips show "FPL upgrade score" with the worn item and one one-decimal row per pull size (grey with the pull count under 3 pulls). Holding Shift while hovering shows the details (pressing Shift over an open tooltip doesn't redraw it: that could taint Blizzard's tooltip). "Estimate from stats only" shows without Shift. Comparison tooltips get no lines, and chat links and redraws show the block once.
+- Equipped-item tooltips show "FPL item value / equipped" with the worn item's own value per pull size (whole numbers from 10, one decimal below). "Best upgrade" follows with the best scored bag or bank item for that slot per pull size ("+1.2 <name>") when there is one.
+  - Shift adds the dungeon and combat level, the units, the item's caveats, and "No scored upgrade in your saved bags" when there is none. Rings and trinkets note that a bag candidate counts for the slot it scores best in.
+  - The character pane's slot wins over a bag copy of the same item in the score table.
+  - A table built before worn values shows "FPL upgrade score / equipped" with the best upgrade or "no upgrade found" per pull size.
+  - The upgrade lookup is built once per slot from the score table.
+- A settings page (Esc > Options > AddOns, `/fpl options`). It shows the addon version at the top and a description for each section, and has a Reset position button. After a `/fpl` command changes a setting, its control reads it again.
+- A minimap button: left-click opens the settings, right-click shows or hides the rotation display. EllesmereUI's minimap groups it with the other addon buttons. Its tooltip has a status line: the pull size setting, where combat logging is on, and how old the gear scores' snapshot is.
+- Key bindings (Esc > Options > Keybindings > AddOns): show or hide the rotation panel, open settings. `deploy.ps1` now copies every file the .toc lists, and `Bindings.xml`.
+- `workflow/IN_GAME_CHECKS.md` lists what still needs a look in game.
 
 ## Redoubt procs on every swing (2026-12-10)
 
@@ -62,7 +83,7 @@
 
 ## Worn item values in the score table (2026-12-10)
 
-- The score table now holds each worn item's own value per encounter profile (`equipped[slot].scores[i] = {value, caveats}`): what you would lose by taking the item off and leaving the slot empty, in Stamina equivalents. It counts the item's stats, enchant, trinket use effect and the scored set bonuses it holds up, so each set piece's value includes the whole bonus and set pieces don't add up. It also counts a shield's armor, block value and Mithril Spike. A weapon's damage and speed and a shield's block chance and Holy Shield are not counted, because the model always has a weapon and a shield on; their caveats say so. A worn item with hit says its value assumes you are right at the hit cap. The readable report has a new "Worn items" table. The tooltip doesn't show these yet.
+- The score table now holds each worn item's own value per encounter profile (`equipped[slot].scores[i] = {value, caveats}`): what you would lose by taking the item off and leaving the slot empty, in Stamina equivalents. It counts the item's stats, enchant, trinket use effect and the scored set bonuses it holds up, so each set piece's value includes the whole bonus and set pieces don't add up. It also counts a shield's armor, block value and Mithril Spike. A weapon's damage and speed and a shield's block chance and Holy Shield are not counted, because the model always has a weapon and a shield on; their caveats say so. A worn item with hit says its value assumes you are right at the hit cap. The readable report has a new "Worn items" table. The equipped-item tooltip shows them.
 
 ## 0.4.1 (2026-12-10): out-of-date score table in tooltips
 
