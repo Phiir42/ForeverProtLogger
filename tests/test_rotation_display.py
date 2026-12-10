@@ -115,7 +115,8 @@ class RotationDisplay(Base):
         self.assertEqual(p.profile, "2-4 attackers")
         reads = dict(p.reads.items())
         self.assertEqual(reads["cast_id"], "plain")
-        self.assertEqual(reads["cooldown"], "plain")                  # the table: its fields are checked apart
+        self.assertEqual(reads["cooldown"], "plain")                  # the table
+        self.assertEqual(reads["cooldown_fields"], "secret")
         self.assertEqual(reads["usable"], "missing")                  # C_Spell.IsSpellUsable isn't in the mock
         lines = g.slash("/fpl rotation reads")
         self.assertIn("cast_id=plain", lines[-1])
@@ -141,6 +142,25 @@ class RotationDisplay(Base):
         g.leave_combat()
         self.assertEqual(g.errors, [])
         self.assertIsNone(g.G.FPLRotation.error)
+
+    def test_a_hidden_unit_turns_the_hint_off(self):
+        g = self.start()
+        g.enter_combat()
+        g.fire("UNIT_SPELLCAST_SUCCEEDED", g.secret("string", "unit"), "Cast", self.ids["Seal of Fury"])
+        self.assertEqual(self.text("next"), "Next: hidden in combat, use the list")
+        g.leave_combat()
+        self.assertEqual(self.saved_pulls()[0].reads["cast_unit"], "secret")
+
+    def test_an_error_is_saved_and_stops_the_hint(self):
+        g = self.start()
+        g.enter_combat()
+        g.lua.execute('UnitExists = function() error("boom") end; FPLRotation.refresh = function() error("broken") end')
+        self.text("next")
+        g.leave_combat()
+        p = self.saved_pulls()[0]
+        self.assertIn("broken", p.error)
+        self.assertTrue(g.G.FPLRotation.lost)
+        self.assertIn("error: ", g.slash("/fpl rotation reads")[-1])
 
     def test_another_level_gets_a_warning_and_no_hint(self):
         self.start(level=47)

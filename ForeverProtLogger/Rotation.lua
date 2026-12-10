@@ -67,17 +67,18 @@ end
 -- Own casts ------------------------------------------------------------------------------------------
 
 local function spellName(id, d)
-    local name = call("spell_name", C_Spell and C_Spell.GetSpellName, id)
-    if type(name) == "string" then return name end
+    local info = call("spell_name", C_Spell and C_Spell.GetSpellInfo, id)
+    if type(info) == "table" and type(info.name) == "string" and not secret(info.name) then return info.name end
     for n, rule in pairs(d.spells) do
         if rule.spell_id == id then return n end
     end
 end
 
 function R.onCast(unit, _, spellID)
-    if unit ~= "player" then return end
     local d = data()
     if not d then return end
+    if secret(unit) then note("cast_unit", "secret"); R.lost = true; return end
+    if unit ~= "player" then return end
     if secret(spellID) then note("cast_id", "secret"); R.lost = true; return end
     if type(spellID) ~= "number" then note("cast_id", "missing"); return end
     note("cast_id", "plain")
@@ -107,10 +108,13 @@ end
 -- cooldown the export read from the spellbook, timed from the last cast seen.
 local function onCooldown(name, rule, now)
     local cd = call("cooldown", C_Spell and C_Spell.GetSpellCooldown, rule.spell_id)
-    if type(cd) == "table" and not secret(cd.startTime) and not secret(cd.duration)
-        and type(cd.startTime) == "number" and type(cd.duration) == "number" then
-        if cd.duration <= 1.5 then return false end
-        return cd.startTime + cd.duration > now + 0.1
+    if type(cd) == "table" then
+        if secret(cd.startTime) or secret(cd.duration) then note("cooldown_fields", "secret")
+        elseif type(cd.startTime) == "number" and type(cd.duration) == "number" then
+            note("cooldown_fields", "plain")
+            if cd.duration <= 1.5 then return false end
+            return cd.startTime + cd.duration > now + 0.1
+        else note("cooldown_fields", "missing") end
     end
     local last = R.casts[name]
     return last ~= nil and last + (rule.cooldown or 0) > now + 0.1
@@ -263,7 +267,7 @@ local function build()
         if elapsed < 0.1 and not R.dirty then return end
         elapsed, R.dirty = 0, false
         local ok, err = pcall(R.refresh)
-        if not ok then R.error = tostring(err) end
+        if not ok then R.fail(err) end
     end)
     return frame
 end
@@ -326,9 +330,16 @@ end
 
 -- Pulls --------------------------------------------------------------------------------------------------
 
+-- An error stops the hint until the next pull; the first one is saved with the pull.
+function R.fail(err)
+    R.error, R.lost = tostring(err), true
+    if R.pull and not R.pull.error then R.pull.error = R.error:sub(1, 200) end
+end
+
 function R.startPull()
     R.lost = false
-    R.pull = { start = time(), began = GetTime(), reads = {}, casts = 0, picks = 0 }
+    R.pull = { start = time(), began = GetTime(), reads = {}, casts = 0, picks = 0, boss = R.encounter or nil }
+    R.encounter = nil
     if data() then
         local n = engaged()
         R.pull.attackers = n
@@ -344,7 +355,7 @@ function R.endPull()
     if not d then return end                  -- no table installed: FPLRotationDB stays unwritten
     local _, db = settings()
     db.pulls[#db.pulls + 1] = { start = p.start, seconds = math.floor((GetTime() - p.began) * 10 + 0.5) / 10,
-        attackers = p.attackers, boss = p.boss, casts = p.casts, picks = p.picks, reads = p.reads,
+        attackers = p.attackers, boss = p.boss, casts = p.casts, picks = p.picks, reads = p.reads, error = p.error,
         profile = (R.profile(d)).label, data_snapshot = d.snapshot_id }
     while #db.pulls > KEEP_PULLS do table.remove(db.pulls, 1) end
     R.dirty = true
@@ -369,6 +380,7 @@ function R.command(arg, say)
         table.sort(parts)
         say(string.format("last pull: %s attackers, %d casts seen, %d hints; reads %s", tostring(p.attackers),
             p.casts or 0, p.picks or 0, table.concat(parts, ", ")))
+        if p.error then say("error: " .. p.error) end
     elseif arg == "help" then
         say("/fpl rotation                show or hide the display")
         say("/fpl rotation auto|boss|1|2-4|5+  pick the pull size (now " .. s.profile .. ")")
@@ -387,7 +399,7 @@ end
 
 local events = CreateFrame("Frame")
 for _, event in ipairs({ "PLAYER_LOGIN", "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED", "UNIT_SPELLCAST_SUCCEEDED",
-    "PLAYER_TARGET_CHANGED" }) do
+    "PLAYER_TARGET_CHANGED", "ENCOUNTER_START" }) do
     pcall(events.RegisterEvent, events, event)
 end
 events:SetScript("OnEvent", function(_, event, ...)
@@ -397,7 +409,10 @@ events:SetScript("OnEvent", function(_, event, ...)
         elseif event == "PLAYER_REGEN_DISABLED" then R.startPull(); R.dirty = true
         elseif event == "PLAYER_REGEN_ENABLED" then R.endPull()
         elseif event == "UNIT_SPELLCAST_SUCCEEDED" then R.onCast(...)
+        elseif event == "ENCOUNTER_START" then
+            if R.pull then R.pull.boss = true; note("encounter", "seen") end
+            R.encounter = true; R.dirty = true
         else R.dirty = true end
     end, ...)
-    if not ok then R.error = tostring(err) end
+    if not ok then R.fail(err) end
 end)

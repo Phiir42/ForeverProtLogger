@@ -238,7 +238,8 @@ display reads it on demand. Without it the module saves nothing and `/fpl rotati
   condition the model uses, plus "Keep enough mana for Holy Shield" when the profile reserved that mana and a line
   for lower Consecration ranks. The list needs no reads in combat.
 - **Profile.** `/fpl rotation auto|boss|1|2-4|5+` (default `auto`). In auto, a pull uses the boss profile when
-  `UnitExists("boss1")` is true or the target is a `worldboss`. Otherwise it counts nameplate units on the player's
+  `ENCOUNTER_START` fired, `UnitExists("boss1")` is true or the target is a `worldboss`. If none of those works on
+  Forever, a boss needs `/fpl rotation boss`. Otherwise it counts nameplate units on the player's
   threat table (`UnitDetailedThreatSituation("player", "nameplateN")` not nil), keeps the pull's peak and picks the
   pack profile whose range holds it. The export's profiles count the enemies that attacked the player in the whole
   pull, so the peak is an approximation. Before any pull it shows the 2-4 profile. The boss profile comes from the
@@ -251,7 +252,9 @@ display reads it on demand. Without it the module saves nothing and `/fpl rotati
   hidden spell ID in a cast turns the highlight off for the rest of the pull ("hidden in combat, use the list"). A
   character or level other than the table's gets a warning ("Built for another character", "Built for level N") and
   no highlight. Mana is hidden, so the mana reserve
-  isn't enforced, and Holy Shield's charges aren't tracked: Holy Shield is down when its duration ends.
+  isn't enforced, and Holy Shield's charges aren't tracked: Holy Shield is down when its duration ends. The table
+  isn't checked against gear or talents, so after a change the order stays the old one until the comparison is
+  rerun. An error saves its text with the pull and stops the highlight until the next pull.
 - **What a pull could read.** Each combat window from `PLAYER_REGEN_DISABLED` to `PLAYER_REGEN_ENABLED` stores a
   record. `/fpl rotation reads` prints the last one.
 
@@ -261,9 +264,10 @@ display reads it on demand. Without it the module saves nothing and `/fpl rotati
 settings   shown (boolean), profile ("auto", "boss", "1", "2-4", "5+" or a profile label), point ({point, relativePoint, x, y})
 pulls[]    the last 20: start (time()), seconds, attackers (peak count, absent if never read), boss (true or absent),
            casts (own casts matched to the table), picks (times the highlight changed), profile (label),
-           data_snapshot (the table's snapshot id), reads
+           data_snapshot (the table's snapshot id), reads, error (the pull's first error, up to 200 characters)
 reads      kind -> "plain", "secret", "missing" or "error", joined with "+" when a pull saw more than one:
-           cast_id, spell_name, cooldown, usable, target, plates, plate_threat, boss, identity
+           cast_unit, cast_id, spell_name, cooldown (the table), cooldown_fields (its start and duration), usable,
+           target, plates, plate_threat, boss, identity; encounter is "seen" when ENCOUNTER_START fired
 ```
 
 ## Auto-logging
@@ -516,7 +520,8 @@ in its unit type, map and NPC ID), and `UNIT_THREAT_LIST_UPDATE` firing in comba
 from counts: the 83 pulls made 4567 threat reads, while the first read, the 1 s tick and the
 target changes allow at most 2257, and 70 pulls exceed what those allow).
 
-**Assumed** (not yet seen working on Forever): for the rotation display, plain spell IDs from `UNIT_SPELLCAST_SUCCEEDED` in combat (the 0.2.0 probe's samples had them, with mana hidden), `C_Spell.GetSpellCooldown` fields in combat, `C_Spell.IsSpellUsable`, `UnitExists` and `UnitDetailedThreatSituation` on nameplate units in combat, and `UnitExists("boss1")`; the `ITEM_ENCHANT_TIME_LEFT_*` and
+**Assumed** (not yet seen working on Forever): for the rotation display, plain spell IDs from `UNIT_SPELLCAST_SUCCEEDED` in combat (the 0.2.0 probe's samples had them, with mana hidden), the
+`ENCOUNTER_START` event, `C_Spell.GetSpellCooldown` fields in combat, `C_Spell.IsSpellUsable`, `UnitExists` and `UnitDetailedThreatSituation` on nameplate units in combat, and `UnitExists("boss1")`; the `ITEM_ENCHANT_TIME_LEFT_*` and
 `TRANSMOGRIFIED_HEADER` strings, `LoggingCombat(false)` switching logging off,
 `C_RestrictedActions.CheckAllowProtectedFunctions` (not called), the restriction-type `Enum`
 table, GameTooltip `SetHyperlink`, `C_TooltipInfo.GetUnitDebuffByAuraInstanceID`,
