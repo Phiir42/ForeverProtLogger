@@ -97,6 +97,7 @@ The addon ships with the orders the model chose for each pull size and fills the
 | `/fpl rotation` | Show or hide the suggested ability order (see [Rotation in game](#rotation-in-game)) |
 | `/fpl rotation auto\|boss\|1\|2-4\|5+` | Pick the pull size the display follows; `auto` (default) counts the enemies on your threat table |
 | `/fpl rotation buttons` | Turn the green outline on the next ability's action bar button on or off |
+| `/fpl rotation test` | Try the damage meter and assisted combat APIs and save the results (also runs 3 s into each pull) |
 | `/fpl rotation reads` | What the game let the display read in the last pull |
 | `/fpl debug on\|off` | Debug mode: extra chat lines, and the diagnostic commands below |
 

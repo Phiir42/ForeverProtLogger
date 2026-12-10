@@ -882,9 +882,74 @@ function R.fail(err)
     if R.pull and not R.pull.error then R.pull.error = R.error:sub(1, 200) end
 end
 
+-- API tests ------------------------------------------------------------------------------------------------
+
+-- Untested client APIs, tried with no arguments: every Get, Is, Has or Can function of C_DamageMeter and
+-- C_AssistedCombat (never one that changes anything, such as a Reset). Each result is "missing", "error: ...",
+-- "nil", or its type with "secret" when hidden; a table lists its plain and secret fields.
+local PROBED = { "C_DamageMeter", "C_AssistedCombat" }
+
+local function describe(v)
+    if secret(v) then return "secret" end
+    if type(v) ~= "table" then return type(v) .. (type(v) ~= "function" and (" " .. tostring(v):sub(1, 40)) or "") end
+    local plain, hidden, keys = 0, 0, {}
+    for k, x in pairs(v) do
+        if secret(x) then hidden = hidden + 1 else plain = plain + 1 end
+        if #keys < 6 then table.insert(keys, tostring(k)) end
+    end
+    return string.format("table: %d plain, %d secret (%s)", plain, hidden, table.concat(keys, ","))
+end
+
+function R.probeApis()
+    local out = {}
+    for _, lib in ipairs(PROBED) do
+        local t = _G[lib]
+        if type(t) ~= "table" then
+            out[lib] = "missing"
+        else
+            local names = {}
+            for name, fn in pairs(t) do
+                if type(fn) == "function" and (name:match("^Get") or name:match("^Is") or name:match("^Has")
+                    or name:match("^Can")) then table.insert(names, name) end
+            end
+            table.sort(names)
+            local res = {}
+            for _, name in ipairs(names) do
+                local ok, a = pcall(t[name])
+                res[name] = ok and (a == nil and "nil" or describe(a)) or ("error: " .. tostring(a):sub(1, 80))
+            end
+            out[lib] = res
+        end
+    end
+    local okI, inside, kind = pcall(IsInInstance)
+    return { time = time(), combat = R.pull ~= nil, instance = okI and inside and kind or "none", results = out }
+end
+
+-- Saved in FPLRotationDB.api_tests: the last out of combat and the last in combat, inside and outside instances.
+function R.saveProbe(say)
+    local _, db = settings()
+    local ok, result = pcall(R.probeApis)
+    if not ok then result = { time = time(), error = tostring(result) } end
+    db.api_tests = type(db.api_tests) == "table" and db.api_tests or {}
+    local key = (result.combat and "combat" or "idle") .. "_" .. (result.instance == "none" and "world" or "instance")
+    db.api_tests[key] = result
+    if say then
+        for lib, res in pairs(result.results or {}) do
+            if type(res) ~= "table" then say(lib .. ": " .. res)
+            else
+                for name, v in pairs(res) do say(lib .. "." .. name .. ": " .. v) end
+            end
+        end
+        say("Saved as " .. key .. ". /reload to write it to disk.")
+    end
+end
+
 function R.startPull()
     R.lost = false
-    R.pull = { start = time(), began = GetTime(), reads = {}, casts = 0, picks = 0, boss = R.encounter or nil }
+    local okI, inside, kind = pcall(IsInInstance)
+    R.pull = { start = time(), began = GetTime(), reads = {}, casts = 0, picks = 0, boss = R.encounter or nil,
+        instance = okI and inside and kind or nil }
+    if C_Timer and C_Timer.After then C_Timer.After(3, function() if R.pull then R.saveProbe() end end) end
     R.encounter = nil
     if data() then
         local n = engaged()
@@ -902,6 +967,7 @@ function R.endPull()
     local _, db = settings()
     db.pulls[#db.pulls + 1] = { start = p.start, seconds = math.floor((GetTime() - p.began) * 10 + 0.5) / 10,
         attackers = p.attackers, boss = p.boss, casts = p.casts, picks = p.picks, reads = p.reads, error = p.error,
+        instance = p.instance,
         profile = (R.profile(d)).label, data_snapshot = d.snapshot_id }
     while #db.pulls > KEEP_PULLS do table.remove(db.pulls, 1) end
     R.dirty = true
@@ -918,6 +984,8 @@ function R.command(arg, say)
         say("rotation display " .. ((frame and frame:IsShown()) and "shown" or "hidden") .. ". /fpl rotation help for more")
     elseif arg == "show" or arg == "on" then R.show(true)
     elseif arg == "hide" or arg == "off" then R.show(false)
+    elseif arg == "test" then
+        R.saveProbe(say)
     elseif arg == "check" then
         R.checkButtons(say)
     elseif arg == "buttons" then
@@ -938,6 +1006,7 @@ function R.command(arg, say)
         say("/fpl rotation auto|boss|1|2-4|5+  pick the pull size (now " .. s.profile .. ")")
         say("/fpl rotation buttons        turn the action bar highlight on or off")
         say("/fpl rotation check          what the action bar highlight can see (saved for the PC)")
+        say("/fpl rotation test           try the damage meter and assisted combat APIs (also runs 3 s into each pull)")
         say("/fpl rotation reads          what the game let the display read in the last pull")
     else
         local found = arg == "auto"

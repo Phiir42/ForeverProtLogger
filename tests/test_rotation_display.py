@@ -348,6 +348,29 @@ class RotationDisplay(Base):
         glow = self.buff_glow()
         self.assertNotIn(2, glow)
 
+    def test_api_tests_try_only_getters_and_save_by_situation(self):
+        g = self.start("""
+            TestCalls = {}
+            C_DamageMeter = {
+                GetCombatSessionFromType = function() TestCalls[#TestCalls + 1] = "get"; return { amount = 5 } end,
+                IsDamageMeterAvailable = function() return true end,
+                ResetAllCombatSessions = function() TestCalls[#TestCalls + 1] = "reset" end,
+            }
+        """)
+        g.slash("/fpl rotation test")
+        db = g.G.FPLRotationDB.api_tests
+        idle = db.idle_world.results
+        self.assertEqual(idle.C_AssistedCombat, "missing")
+        self.assertEqual(idle.C_DamageMeter.IsDamageMeterAvailable, "boolean true")
+        self.assertIn("table: 1 plain, 0 secret", idle.C_DamageMeter.GetCombatSessionFromType)
+        self.assertEqual(list(g.G.TestCalls.values()), ["get"])          # never the reset
+        g.setTarget({})
+        g.enter_combat()
+        g.advance(3.5)                                                   # runs on its own 3 s into a pull
+        self.assertTrue(db.combat_world.combat)
+        g.leave_combat()
+        self.assertEqual(g.G.FPLRotationDB.pulls[len(g.G.FPLRotationDB.pulls)].instance, None)
+
     def test_a_single_target_counts_without_nameplates(self):
         g = self.start()
         g.setTarget({})

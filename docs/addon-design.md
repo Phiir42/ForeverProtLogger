@@ -287,6 +287,11 @@ when it is this character's, else the built-in table in `Rotation.lua` (Zul'Farr
   and so is Kings under another buff whose tooltip says "all stats" (a camp's Fish Bowl; whether they stack on
   Forever isn't checked). Auras are read with `C_UnitAuras.GetAuraDataByIndex` and
   `C_TooltipInfo.GetUnitBuffByAuraInstanceID`; when any is hidden nothing glows.
+- **API tests.** `/fpl rotation test`, and on its own 3 seconds into each pull, calls every `Get`, `Is`, `Has` and
+  `Can` function of `C_DamageMeter` and `C_AssistedCombat` with no arguments (never anything that changes state, such
+  as a reset) and saves each result's type, or "secret", "nil", "missing" or the error, in
+  `FPLRotationDB.api_tests` under `idle_world`, `idle_instance`, `combat_world` or `combat_instance`. Each saved pull
+  also records `instance` (the `IsInInstance` type), so its `reads` show what dungeons hide.
 - **What a pull could read.** Each combat window from `PLAYER_REGEN_DISABLED` to `PLAYER_REGEN_ENABLED` stores a
   record. `/fpl rotation reads` prints the last one.
 
