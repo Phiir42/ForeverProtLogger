@@ -94,6 +94,7 @@ ASSUMPTIONS = dict(
     SS_REFUND=0.04, SS_ICD=3.0,          # LOG: Shield Specialization 84.4 mana per proc at 2,120 max = 4%, max once per 3 s
     MANA_SPRING=0.0,                     # mana/s from a shaman's Mana Spring (LOG: about 1.9 when present)
     T_PULL=37.0,                         # LOG: average combat segment, Dec 5
+    PULL_INTERVAL=92.0,                  # LOG: mean start-to-start time between pulls (Zul'Farrak, Dec 9: 17 pulls in 26 min)
     START_MANA=0.60,                     # LOG: mean mana at the first cast of 45 pulls (median 54%; 21 pulls fell below 15%)
     MANA_LIMITED=True,                   # False = v2 behaviour (fixed cast rates)
     # ---- Stat conversions (the Classic values the model has always used; fpl_export.py measures Forever's) ----
@@ -252,6 +253,7 @@ def model(c=CHAR, f=FIGHT, t=TALENTS, a=ASSUMPTIONS, swaps=None, only_stamina_we
                 EXP=c['EXP'], INT=c['INT'], SPI=c['SPI'], MANA=c['MANA'], MP5=c['MP5'], SCRIT=0.0,
                 SPIKE_DMG=a['SPIKE_DMG'])
     base['RESOLVE'] = a.get('KROLDOK_HEAL_PER_BLOCK', 0)
+    base['HEAL_PS'] = 0.0                 # healing per second from use effects (a swap's change only)
     T_P = a['T_PULL']
 
     def evaluate(st):
@@ -286,7 +288,7 @@ def model(c=CHAR, f=FIGHT, t=TALENTS, a=ASSUMPTIONS, swaps=None, only_stamina_we
         absorb = min(a['ABSORB_EFF'] * MA * l * seal / s, gross)
         blocks = r * (sr['blk'] + sr['bcrit'])
         heal = blocks * st['RESOLVE']
-        net = gross - absorb - heal
+        net = gross - absorb - heal - st['HEAL_PS']
         if net <= 0:
             raise SurvivalRateError("Absorbs and healing cover the modeled incoming damage. Time to death and "
                                     "survival weights cannot be calculated for this scenario.")
@@ -394,6 +396,9 @@ def model(c=CHAR, f=FIGHT, t=TALENTS, a=ASSUMPTIONS, swaps=None, only_stamina_we
                 continue
             if name == "Krol'dok Resolve healing":
                 st['RESOLVE'] += amount
+                continue
+            if name == 'Use healing per s':
+                st['HEAL_PS'] += amount
                 continue
             if name not in STATS:
                 raise ValueError(f"swap {key!r}: unknown stat {name!r}")

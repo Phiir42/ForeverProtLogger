@@ -458,6 +458,27 @@ class ItemRecord(unittest.TestCase):
         self.assertNotIn("ITEM_MOD_SHADOW_DAMAGE_DONE_SHORT 5", r["unscored"])   # known, not modelled
         self.assertTrue(r["usable"])
 
+    def test_a_listed_use_effect_is_scored(self):
+        satchel = dict(name="Satchel of Potions", item_id=280766, slot=13, equip_loc="INVTYPE_TRINKET",
+                       **{"class": "Armor"}, subclass="Miscellaneous", req_level=1, stats={},
+                       tooltip=[dict(l="Satchel of Potions"),
+                                dict(l="Use: Reach into the bag and hope for the best. (10 Min Cooldown)")])
+        r = fe.item_record(satchel, CONSTS, {}, 48)
+        self.assertEqual(r["use_effect"], dict(cooldown_s=600, heal=80, mana=188))
+        self.assertEqual(r["unscored"], [])
+        whistle = dict(satchel, name="Dog Whistle", item_id=3456,
+                       tooltip=[dict(l="Use: Summons a tracking hound that will protect you for 3 min.")])
+        r = fe.item_record(whistle, CONSTS, {}, 48)
+        self.assertNotIn("use_effect", r)
+        self.assertEqual(r["unscored"], ["Use: Summons a tracking hound that will protect you for 3 min."])
+
+    def test_pull_interval_is_the_pace_within_each_log(self):
+        pulls = [dict(log="a", t_start=0), dict(log="a", t_start=60), dict(log="a", t_start=60),
+                 dict(log="a", t_start=2000), dict(log="b", t_start=5000), dict(log="b", t_start=5090)]
+        # gaps 60, 600 (1940 capped: a break), 90; the duplicate is a bootstrap resample's
+        self.assertEqual(fe.pull_interval(pulls, CONSTS), (250, 3))
+        self.assertEqual(fe.pull_interval(pulls[:1], CONSTS), (None, 0))
+
     def test_a_slimmed_item_keeps_its_item_string_as_the_link(self):
         self.assertEqual(fe.item_record(self.item(item_string="item:1:0"), CONSTS, {}, 48)["link"], "item:1:0")
         self.assertEqual(fe.item_record(self.item(item_string="item:1:0", link="|Hitem:1|h[Test Helm]|h"),
