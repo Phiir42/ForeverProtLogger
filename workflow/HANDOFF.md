@@ -8,26 +8,29 @@ See the [shared instructions](../AGENTS.md) for review and test conventions.
 
 ## In flight: draft pull requests
 
-Checked 2026-12-10 against `origin/master` after PRs 1–7 merged (0.4.1). PRs 8 and 9 are still draft and open on
-GitHub, with no CI. Another session is still pushing to both; leave them to it.
+Checked 2026-12-10 against `origin/master` after the folder move (PR 33). All three target `master`, and the
+session that opened each one merges it.
 
-| PR | Branch → base | What it does |
+| PR | Branch | What it does |
 |---|---|---|
-| 8 | `claude/rotation-hint` → `claude/rotation-after-slim` (merged; retarget to `master`) | In-game rotation display (`Rotation.lua`, `FPLRotationDB`, `/fpl rotation`); quiet chat outside debug mode |
-| 9 | `claude/background-refresh` → `claude/rotation-hint` | `fpl_refresh.py --watch` rebuilds and installs the score and rotation tables after each save. Behind PR 8: rebase before review |
+| 31 | `claude/aura-glow` | Aura recommendations in the out-of-combat glow |
+| 32 | `claude/prescore-research` | Pre-scores level 45-52 items, consumables and enchants (`config/candidates/levels_45_52.yaml`) |
+| 37 | `visual-polish-3` | Lighter panel refresh, counted pull size, docs prose |
 
-PR 8 changes the addon, so by the changelog's convention it needs a version bump (0.5.0) in the TOC, `VERSION` and
-the file header of `ForeverProtLogger.lua`, `tests/test_addon.py` and the README when it merges.
+A branch started before the folder move merges `origin/master` and follows the renames: `ForeverProtLogger/` is now
+`addon/ForeverProtLogger/`, `scripts/` is `pipeline/`, `config/` (constants and candidate lists) or `tools/`
+(`deploy.ps1`, `install-refresh-task.ps1`), and the model docs are in `docs/model/`.
 
 ## Open work
 
-The 0.4.1 release on `master` displays encounter gear scores and enables all-zone logging by default. Its model
+The 0.5.0 release on `master` displays encounter gear scores and the rotation panel, and enables all-zone logging by default. Its model
 uses archived combat and SavedVariables to calibrate Holy crit, Righteous Fury
 mitigation and the Krol'dok four-piece bonus. The
 [changelog](../CHANGELOG.md) lists the changes and the
 [archive checks](../docs/parser-validation.md) give the combat log evidence.
 
-- **Visual polish (Claude Code), branch `visual-polish`, worktree `C:\CharacterExport-visual`, PR 12 (targets master).**
+- **Visual polish (Claude Code), branch `visual-polish`, worktree `C:\CharacterExport-visual`, PR 12 (merged to master
+  on 10 Dec).**
   Merged into `local/integration` after each reviewed change (the deploy branch; not pushed). Adds the styled rotation
   panel (`RotationFrame.lua`: width that follows its text, resize grip, lock, scale, reset, fade, compact mode, row
   count), the compact tooltip score lines with Shift details, the equipped-item tooltip (the worn item's value per
