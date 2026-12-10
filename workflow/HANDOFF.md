@@ -21,7 +21,7 @@ mitigation and the Krol'dok four-piece bonus. The
   tooltip shows are fitted to the logs (`LOG_CALIBRATION`): Holy Strike +0.054 per spell power, Retribution Aura
   +0.056 per spell power, Judgement crit 6.6 points below the sheet. Open: (1) why those three exist (a hidden
   coefficient, a Forever change). Hypothesis: Judgement ignores Conviction: its offset (-6.6 +/- 1.4) brackets
-  Conviction's 6%, and Zul'Farrak's sheet 10.83 less 6 is the logged 4.8; (2) enemy dodge and parry are the Classic chance times 0.51 and 0.64, measured on 2,542 attacks 1-9 levels below
+  Conviction's 6%, and Zul'Farrak's sheet 10.83 less 6 is the logged 4.8; (2) enemy dodge and parry are the Classic chance times 0.51 and 0.64, measured on 1,976 attacks 1-9 levels below
   (`scripts/level_gap_outcomes.py`); above your level they are unmeasured, and the logs' few glancing blows below
   your level (1-4% at 5-7 below) are left out; Judgement miss fits the 9 December logs but not Krol'dok's 5.2%;
   (3) the coordinator measured Consecration's coefficient as 0.042, the tooltip slope is 0.0406; (4) Retribution

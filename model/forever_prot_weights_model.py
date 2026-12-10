@@ -261,9 +261,9 @@ def model(c=CHAR, f=FIGHT, t=TALENTS, a=ASSUMPTIONS, swaps=None, only_stamina_we
         sr = simulate((5 + 0.04 * dd) / 100, (st['DODGE'] + adj) / 100, (st['PARRY'] + adj) / 100,
                       max(0.0, 5 - 0.04 * dd) / 100, (st['BLOCK'] + adj) / 100, f['N_MOBS'], f['MOB_SPEED'], t)
         dh, de = st['HIT'] - c['HIT'], st['EXP'] - c['EXP']
-        l = 1 - (max(0.0, a['OWN_MISS'] - dh) + max(0.0, a['MOB_DODGE'] - de) + max(0.0, a['MOB_PARRY'] - de)) / 100
-        lj = 1 - max(0.0, a['JUDGE_MISS'] - dh) / 100
-        lc = 1 - max(0.0, a['CONS_MISS'] - dh) / 100
+        l = max(0.0, 1 - (max(0.0, a['OWN_MISS'] - dh) + max(0.0, a['MOB_DODGE'] - de) + max(0.0, a['MOB_PARRY'] - de)) / 100)
+        lj = max(0.0, 1 - max(0.0, a['JUDGE_MISS'] - dh) / 100)
+        lc = max(0.0, 1 - max(0.0, a['CONS_MISS'] - dh) / 100)
         lh, lr = 1 - a['HSH_MISS'] / 100, 1 - a['RET_MISS'] / 100
         cf = 1 + st['CRIT'] / 100                                   # melee crit (white swings), x2
         if c.get('HOLY_CRIT') is None:

@@ -84,6 +84,11 @@ class HitTableTest(unittest.TestCase):
         t = af.hit_table(48, 40, hit=10)
         self.assertLess(t["OWN_MISS"], -1)
 
+    def test_level_1_against_level_60(self):
+        t = af.hit_table(1, 60, hit=0)
+        self.assertAlmostEqual(t["MOB_DODGE"] + t["MOB_PARRY"], 100)
+        self.assertLessEqual(t["OWN_MISS"], 0)
+
     def test_probabilities_stay_in_range_far_above(self):
         t = af.hit_table(30, 48, hit=4.5)
         self.assertLessEqual(t["OWN_MISS"] + t["MOB_DODGE"] + t["MOB_PARRY"], 100)

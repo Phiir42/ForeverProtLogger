@@ -55,7 +55,10 @@ LOG_CALIBRATION = dict(
     # Holy Strike's Holy part rises 0.054 +/- 0.004 per spell power more than its tooltip slope (0.1875) shows:
     # 83 non-crit hits in the logs of 8-9 Dec (Zul'Farrak at 67 and 83 spell power, Wailing Caverns and Badlands at
     # 147; 3 outliers 34-49 below left out). A constant instead fits worse (rms 4.39 against 4.32); so do attack
-    # power (normalized weapon speed) and a multiplier on the whole hit.
+    # power (normalized weapon speed) and a multiplier on the whole hit. Wowhead's rank 6 tooltip (10 Dec) shows
+    # 54 to 67 Holy, where the spellbook shows 49 to 56 at 147 spell power; this fit gives 60.4 at 147, Wowhead's
+    # midpoint. Wowhead's other bases match these within a point (Seal of Fury 21 and 96, Holy Shield 90), so
+    # Holy Strike's spellbook tooltip may be the one that is off.
     C_HSTRIKE_EXTRA=0.054,
     # Judgement crits 6.6 +/- 1.4 percentage points below the sheet's crit plus the level term: Wailing Caverns
     # 26.2% (n 84, sheet 20.8 with Rallying Cry), Zul'Farrak 4.8% (n 84, sheet 10.8), Krol'dok 4.9% (n 155, sheet 11.5).
@@ -69,7 +72,7 @@ LOG_CALIBRATION = dict(
 # Enemy dodge and parry against you, as a share of the Classic chance (5% at equal level, 0.04% less per skill point
 # below): your white swings and Holy Strikes on enemies 1-9 levels below you in the logs of 8-9 Dec (Zul'Farrak at
 # 47, Badlands at 48; your level from the addon's pull records, the enemy's from the advanced log block) dodged 40
-# and parried 50 of 2,542, where the Classic chance expects 78.5 each. scripts/level_gap_outcomes.py makes the table.
+# and parried 50 of 1,976, where the Classic chance expects 78.5 each. scripts/level_gap_outcomes.py makes the table.
 # None at 27-29 levels below (0 of 521), as the scaled formula gives. Above your level: unmeasured, same scaling.
 DODGE_SCALE = 0.51  # +/- 0.08
 PARRY_SCALE = 0.64  # +/- 0.09
@@ -118,6 +121,8 @@ def hit_table(level, mob_level, hit, crit=None):
     base = min(melee_base_miss(gap), 100.0)
     spell = spell_base_miss(mob_level - level)
     dodge, parry = DODGE_SCALE * base, PARRY_SCALE * base
+    if dodge + parry > 100:     # far above your level
+        dodge, parry = 100 * dodge / (dodge + parry), 100 * parry / (dodge + parry)
     # Misses stay below zero by the hit above the cap: the model takes max(0, miss - hit change), so a hit swap
     # on a capped character only counts the hit it takes below the cap. Each probability stays within 0-100%.
     miss = min(base - hit, 100.0 - dodge - parry)
@@ -221,6 +226,6 @@ def assumptions(bases, level, mob_level, hit, coefficients=None, crit=None):
         out["HSHIELD_DMG"] = bases["Holy Shield"][pick["Holy Shield"]]["per_block"]
     if pick.get("Retribution Aura"):
         out["RET_BASE"] = bases["Retribution Aura"][pick["Retribution Aura"]]["per_hit"]
-    elif "Retribution Aura" in bases:
+    elif "Retribution Aura" in bases or level < learned_level("Retribution Aura"):
         out["RET"] = False      # not learned at this level
     return out, pick

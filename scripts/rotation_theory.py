@@ -412,8 +412,9 @@ def check(paths, db_path=None):
                 lines.append(f"| {HIT_NAMES[key]} at {sp} spell power | {mine:.1f} | {log:.1f} | "
                              f"{diff:+.2f} ({diff / log:+.1%}) |")
                 continue
-            diff = values[key] - log
-            lines.append(f"| {key} | {values[key]:.4g} | {log:.4g} | {diff:+.3g} |")
+            mine = max(0.0, values[key]) if key.endswith("_MISS") else values[key]   # below 0: spare hit
+            diff = mine - log
+            lines.append(f"| {key} | {mine:.4g} | {log:.4g} | {diff:+.3g} |")
         lines.append("")
         mobs = round(ch.fight["N_MOBS"])
         length = data["log_summary"]["pull_s_median"]
@@ -483,7 +484,8 @@ def main():
             ch = Character(data, db, consts, "recorded" if args.recorded else "buff_independent",
                            parse_overrides(args.set))
             summary = data["log_summary"]
-            text = theory(ch, args.mob_level, args.mobs, args.length or summary["pull_s_median"],
+            mobs = [round(ch.fight["N_MOBS"])] if any(k.upper() == "N_MOBS" for k in parse_overrides(args.set))                 else args.mobs
+            text = theory(ch, args.mob_level, mobs, args.length or summary["pull_s_median"],
                           args.start_mana if args.start_mana is not None else summary["start_mana_median_pct"] / 100,
                           args.mob_armor, args.step, args.beam_width, args.min_prevention,
                           args.shieldsworn)
