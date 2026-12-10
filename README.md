@@ -4,7 +4,7 @@ A WoW: Forever addon (`/fpl`) and Python companion scripts. Together they feed t
 
 The [project vision](docs/project-vision.md) describes the local character simulator, encounter-specific gear scores in item tooltips, and rotation optimization. For work with Codex or Claude Code, see the [shared instructions](AGENTS.md) and [project handoff](workflow/HANDOFF.md).
 
-**Status (0.4.0)**
+**Status (0.4.1)**
 
 - **Item tooltips.** Hover a bag item or an item link to compare it with your equipped gear for each recorded encounter. See [Encounter gear scores](#encounter-gear-scores).
 - **Phase 0 (API probe):** done (0.1.x). What the probe found is summarised below; the raw output is in `docs/probe/`.
@@ -29,7 +29,7 @@ inputs/              local model exports, gear scores and reports (gitignored)
 
 1. Run `scripts\deploy.ps1`. It copies `ForeverProtLogger\` into `C:\Program Files (x86)\World of Warcraft\_forever_\Interface\AddOns\`. All paths are in `scripts/constants.yaml`.
 2. The `.toc` declares `## Interface: 16001`, the same number other Forever addons use (client 1.60.1). If the game lists it as out of date, tick **Load out of date AddOns**.
-3. `/reload` (or log in). Chat shows `FPL v0.4.0 loaded`. On a fresh installation the first login snapshot follows about eight seconds later.
+3. `/reload` (or log in). Chat shows `FPL v0.4.1 loaded`. On a fresh installation the first login snapshot follows about eight seconds later.
 
 Everything the addon records stays in memory until you `/reload`, log out or disconnect. Only then does the game write `WTF/Account/<account>/SavedVariables/ForeverProtLogger.lua`. The chat line after each snapshot says so.
 
@@ -40,6 +40,8 @@ Hover a bag item or chat item link. Each row gives the change from the equipped 
 Items scanned in bags or the bank receive whole-loadout swap scores. A first-seen piece with readable plain stats can display an **Approximate stat comparison** immediately. This uses per-encounter stat weights and includes modeled effects lost by removing the worn armor, such as hit or a known set threshold. New weapons, shields, items with special effects and unknown stat conversions need a saved scan and a score rebuild. If the character, level, equipped variants or talents change, rebuild for the new loadout.
 
 A trinket's use effect counts when `constants.yaml` lists it under `use_effects` with what one use is worth, read from the combat logs. The score counts one use per cooldown of dungeon time, spread over the pulls: with a pull every `PULL_INTERVAL` seconds (the export's mean start-to-start time, 71 s in Zul'Farrak), a 10-minute trinket is ready in about 1 pull in 8. Satchel of Potions is listed: per use, 80 health and 188 mana on average, from Phiir's 62 uses (Healing Potion, Restore Mana, Speed, or about 220 Nature damage to yourself). Its tooltip row says "Use effect averaged over pulls". Dog Whistle isn't listed: its hound dealt a median of 83 damage per summon over 35 summons, and its threat is the hound's, so it still counts as nothing.
+
+The addon writes what it records to its SavedVariables file only on `/reload` or logout, and the score table is built on your PC from that file. When an item in your bags or bank was saved after the table was built, its tooltip says the table is out of date. Type `/reload`, run the two commands below, then `/reload` again. When no saved scan holds the item, the tooltip asks you to put it in your bags and type `/fpl snapshot` and `/reload` first, so that the file has it.
 
 The first local score table pairs level-48 snapshot #9 with level-47 Zul'Farrak combat. It uses one Gahz'rilla pull and three non-boss groups. Two pulls had one attacker, five had 2–4, and eight had 5–11. One other pull had no incoming attackers. Each group supplies its own attack rate, enemy stats, starting mana and pull durations. The five-piece Krol'dok Stamina proc still needs a recording in the current gear.
 

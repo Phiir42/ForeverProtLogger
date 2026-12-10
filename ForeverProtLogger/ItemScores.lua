@@ -47,6 +47,43 @@ local function itemKey(link)
     return "item:" .. table.concat(result, ":")
 end
 
+-- Where the addon's saved data has this item variant: "newer" when a snapshot
+-- or bank scan taken after the score table holds it, "same" when the table's
+-- own snapshot or bank scan does (the build skipped it), else nil.
+local function savedSince(cache, key)
+    local db = ForeverProtLoggerDB
+    if type(db) ~= "table" then return nil end
+    local function holds(list)
+        if type(list) ~= "table" then return false end
+        for _, it in ipairs(list) do
+            if type(it) == "table" and itemKey(it.item_string) == key then return true end
+        end
+        return false
+    end
+    local found
+    local built = tonumber(cache.snapshot_id)
+    if built and type(db.snapshots) == "table" then
+        for _, s in ipairs(db.snapshots) do
+            local id = type(s) == "table" and tonumber(s.id)
+            if id and id >= built and type(s.bags) == "table" and holds(s.bags.gear) then
+                if id > built then return "newer" end
+                found = "same"
+            end
+        end
+    end
+    local bankBuilt, bank = tonumber(cache.bank_time), db.bank
+    if bankBuilt and type(bank) == "table" and tonumber(bank.time) and holds(bank.gear) then
+        if tonumber(bank.time) > bankBuilt then return "newer" end
+        found = "same"
+    end
+    return found
+end
+
+local rebuild = "rebuild FPL gear scores on your PC, then /reload."
+local staleText = "Not in the score table yet: it was saved after the table was built. Type /reload, "
+    .. "rebuild FPL gear scores on your PC, then /reload again."
+local unsavedText = "Not in the score table. Put it in your bags, type /fpl snapshot and /reload, then " .. rebuild
+
 local function talentsMatch(expected)
     if type(expected) ~= "table" or type(expected.nodes) ~= "table" then return nil end
     if not (C_ClassTalents and C_Traits) then return nil end
@@ -152,7 +189,7 @@ local function plainStats(link, data, cache)
     if not ok or not plain(name, "string") or not plain(location, "string") then return nil end
     local slots = cache.slots and cache.slots[location]
     if type(slots) ~= "table" or not slots[1] then return nil end
-    local unavailable = "Save the item in your bags and refresh scores."
+    local unavailable = unsavedText
     if not plain(minLevel, "number") or minLevel > cache.level then return nil end
     if location == "INVTYPE_SHIELD" or location == "INVTYPE_HOLDABLE" or location:find("WEAPON")
         or (plain(setID, "number") and setID > 0) then
@@ -253,20 +290,27 @@ local function onItem(tooltip, data)
             if not plain(count, "number") then return end
             tooltip:AddLine(" ")
             tooltip:AddLine(scoreHeader, 1, 0.82, 0)
-            local message = matches == false and "Character or equipment changed. Refresh FPL gear scores."
+            local message = matches == false
+                and "Your level, gear or talents changed since the scores were built: " .. rebuild
                 or "Waiting for an out-of-combat character check."
             tooltip:AddLine(message, 1, 0.82, 0.4, true)
             rendered[tooltip] = { key = key, line = count + 2 }
         end
         return
     end
-    local scores, why, estimated
+    local scores, why, estimated, stale
     if item then
         scores = item.scores
     else
         for _, worn in pairs(cache.equipped) do if worn.key == key then return end end
         scores, why = approximate(link, data, cache)
         estimated = scores ~= nil
+        local saved = savedSince(cache, key)
+        if saved == "newer" then
+            if scores then stale = true else why = staleText end
+        elseif saved == "same" then
+            if why == unsavedText then why = nil end   -- saved, but the build skipped it
+        end
     end
     if not (scores or why) then return end
     local count = read(tooltip.NumLines, tooltip)
@@ -319,6 +363,7 @@ local function onItem(tooltip, data)
             end
         end
     end
+    if stale then tooltip:AddLine(staleText, 1, 0.82, 0.4, true) end
     local extra = {}
     if type(cache.zone) == "string" and cache.combat_levels and #cache.combat_levels > 0 then
         extra[#extra + 1] = { string.format("%s, level %s combat", cache.zone, table.concat(cache.combat_levels, "/")),

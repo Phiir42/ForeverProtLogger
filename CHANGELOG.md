@@ -6,6 +6,12 @@
 - Item tooltips show "FPL upgrade score" with the worn item, one one-decimal row per pull size (grey with the pull count under 3 pulls), and the details with Shift held.
 - A settings page (Esc > Options > AddOns, `/fpl options`) and a minimap button (left-click: settings, right-click: rotation display) that EllesmereUI's minimap groups with the other addon buttons.
 
+## 0.4.1 (2026-12-10): out-of-date score table in tooltips
+
+- A bag or bank item that isn't in the score table now says why in plain words. If a snapshot or bank scan saved after the table was built holds the item, the tooltip says the table is out of date: type `/reload`, rebuild the scores on your PC, then `/reload` again. An approximate estimate for such an item carries the same line. An item no saved scan holds says to put it in your bags, type `/fpl snapshot` and `/reload`, then rebuild. An item in the table's own scan that the build skipped gets neither line. Before, every such item said "Save the item in your bags and refresh scores", also when it was already in the bags.
+- The score table records the time of the bank scan it read (`bank_time`). A table built before this change compares only snapshots.
+- The changed-character line names what changed (level, gear or talents) and the same rebuild steps.
+
 ## Rotation display in game (2026-12-09)
 
 - `Rotation.lua` shows the rotation comparison's shared priority for the pull size in a movable frame, with the model's condition for each ability, and marks the ability to use next from the player's own casts. `rotation_report.py --addon-data` writes the table (`RotationData.lua`), and `deploy.ps1` installs it. `/fpl rotation` shows or hides it, picks the pull size and prints what the last pull let it read.

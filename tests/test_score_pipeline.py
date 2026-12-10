@@ -162,7 +162,7 @@ class ScorePipeline(unittest.TestCase):
         game.G.scoreFixture.links[15] = None
         game.fire("PLAYER_EQUIPMENT_CHANGED", 15, True)
         text = hover(new["link"], new["item_id"])
-        self.assertIn("Refresh FPL gear scores", text)
+        self.assertIn("rebuild FPL gear scores on your PC", text)
         self.assertNotIn("Overseer Mugg", text)
 
     def test_local_zulfarrak_projection_if_recordings_are_available(self):
