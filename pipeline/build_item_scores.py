@@ -241,7 +241,8 @@ def build(data, db, consts, paths=None, formulas=False, extra_bags=()):
             entry = items.setdefault(item_key(r["link"]), dict(name=r["name"], scores={}))
             existing = entry["scores"].get(len(profiles))
             if not existing or (row["delta"], -row["slot"]) > (existing["delta"], -existing["slot"]):
-                entry["scores"][len(profiles)] = dict(delta=row["delta"], slot=row["slot"], caveats=row["caveats"])
+                entry["scores"][len(profiles)] = dict(delta=row["delta"], slot=row["slot"], caveats=row["caveats"],
+                                                      **({"scenarios": row["scenarios"]} if row.get("scenarios") else {}))
     if not profiles:
         raise ValueError("No encounter has a finite modeled survival score")
     bank = db.get("bank") if isinstance(db.get("bank"), dict) else {}
@@ -318,7 +319,8 @@ def report(cache):
                 cells.append("Unavailable")
                 continue
             old = cache["equipped"].get(s["slot"])
-            cells.append(f"{s['delta']:+.2f} ({old['name'] if old else 'empty slot'})")
+            cells.append(f"{s['delta']:+.2f} ({old['name'] if old else 'empty slot'})"
+                         + "".join(f"; {x['label']} {x['value']:+.2f}" for x in s.get("scenarios") or []))
             notes.extend(s["caveats"])
         rows.append("| " + " | ".join([entry["name"], *cells, ". ".join(dict.fromkeys(notes)) or "—"]) + " |")
     return "\n".join(rows) + "\n"

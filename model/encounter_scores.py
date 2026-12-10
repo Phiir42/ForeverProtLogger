@@ -45,7 +45,8 @@ def score_profile(model_module, data, fight_overrides, pulls):
     rows, replacements = [], {}
     for row in evaluated["rows"]:
         slot = row["slot"]
-        value = dict(delta=row["delta"], caveats=row["caveats"])
+        value = dict(delta=row["delta"], caveats=row["caveats"],
+                     **({"scenarios": row["scenarios"]} if row.get("scenarios") else {}))
         if row["item"].get("_replacement_slot") is not None:
             replacements[slot] = value
         else:
@@ -109,12 +110,15 @@ def worn_values(model_module, data, inputs, pulls):
     zero_misses = all(a.get(k) == 0 for k in ("OWN_MISS", "JUDGE_MISS", "CONS_MISS"))
     sets = {s["set_id"]: s for s in items.get("sets") or []}
     resolve = a.get("KROLDOK_HEAL_PER_BLOCK")
-    swaps, caveats, chars, slaying = {}, {}, {}, {}
+    swaps, caveats, chars, slaying, swim_keys = {}, {}, {}, {}, {}
     for worn in items.get("equipped") or []:
         slot = worn.get("slot")
         if slot is None or slot in SKIPPED_SLOTS:
             continue
-        lose = model_modes.plus(model_modes.with_enchant(worn), model_modes.use_effect_stats(worn, a))
+        land, swim = model_modes.land_and_swim(worn)
+        lose = model_modes.plus(model_modes.with_enchant(worn), model_modes.use_effect_stats(worn, a), land)
+        if swim or land:
+            swim_keys[slot] = swim
         notes = []
         loss, unknown = model_modes.set_loss(worn, {}, sets, resolve)
         if loss:
@@ -172,8 +176,18 @@ def worn_values(model_module, data, inputs, pulls):
             del slaying[slot]
     out = {slot: dict(value=-vals[slot], caveats=caveats[slot]) for slot in swaps if not isinstance(slot, str)}
     for slot, (key, kind, text) in slaying.items():     # a value for one kind of enemy: a line of its own
-        out[slot]["scenarios"] = [dict(label=f"vs {kind.lower()}s ({model_modes.short_effect(text)})",
-                                       value=vals[key])]
+        out[slot].setdefault("scenarios", []).append(dict(
+            label=f"vs {kind.lower()}s ({model_modes.short_effect(text)})", value=vals[key]))
+    # in water: the same removal with the swim speed, against your speed in water
+    water = {slot: model_modes.plus(swaps[slot], swim, sign=[1, -1]) for slot, swim in swim_keys.items()}
+    water = {s: v for s, v in water.items() if s in out and model_modes.differs_in_water(v, data)}
+    vals_w = model_modes.water_values(model_module, inputs, data, pulls, water, chars, general=False)
+    for slot in water:
+        if slot not in vals_w:
+            out[slot]["caveats"].append("Underwater value not available")
+    for slot, value in vals_w.items():
+        out[slot].setdefault("scenarios", []).append(dict(
+            label=model_modes.swim_label(swim_keys[slot]), value=-value - out[slot]["value"]))
     return out
 
 

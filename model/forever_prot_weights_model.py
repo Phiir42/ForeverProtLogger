@@ -103,6 +103,8 @@ ASSUMPTIONS = dict(
     GLANCE=0.093, GLANCE_DMG=0.84,                # LOG: 9.3% glancing at 84% of a normal hit
     JUDGE_MISS=5.2, CONS_MISS=0.5, HSH_MISS=1.3, RET_MISS=0.9,   # LOG; Judgement misses are not covered by Precision
     MELEE_ACTIVE=0.87,                   # LOG: regular swings per combat second / (1 / weapon speed)
+    MOVE_FRAC=0.081,                     # LOG 9 Dec: share of pull time you were moving (79 s of 978 s, advanced-log positions)
+    MOVE_PCT=100.0,                      # your speed in % of normal run speed from worn items (model_modes.merged sets it)
     ABSORB_EFF=0.56,                     # LOG: Light's Fury absorbed 8.8/s vs 15.7/s seal damage
     KINGS=1.10,
     LAM=1.0,
@@ -309,6 +311,8 @@ def model(c=CHAR, f=FIGHT, t=TALENTS, a=ASSUMPTIONS, swaps=None, only_stamina_we
     base['HEAL_PS'] = 0.0                 # healing per second from use effects (a swap's change only)
     base['RET_ON'] = 1.0 if a['RET'] else 0.0     # Retribution Aura up (the swap "Retribution Aura" turns it on)
     base['XA'] = 0.0                      # extra attacks per regular swing (a swap's "Extra attack chance" only)
+    base['MOVE'] = 0.0                    # movement speed change from a swap, in points of %; moving takes
+                                          # MOVE_PCT / (MOVE_PCT + MOVE) as long
     for sch in RES_SCHOOLS:
         base['RES_' + sch] = c.get('RES_' + sch) or 0
     # the logged magic damage passed the resistance worn then (FIGHT LOG_RES_<S>), else the recorded one
@@ -395,7 +399,10 @@ def model(c=CHAR, f=FIGHT, t=TALENTS, a=ASSUMPTIONS, swaps=None, only_stamina_we
         # damage per second by source
         w = W_AVG + (st['AP'] - c['AP']) / 14 * s
         e = sr['reck']
-        swings = MA / s * (1 + st['XA']) + e      # XA: extra attacks per regular swing from an item's proc
+        # time spent moving between mobs is time without swings; a speed change stretches or shrinks it
+        # a speed gain can't take swings above one per weapon swing (MELEE_ACTIVE itself can be, over short pulls)
+        ma = min(max(MA, 1.0), max(0.0, MA - a['MOVE_FRAC'] * (a['MOVE_PCT'] / max(1.0, a['MOVE_PCT'] + st['MOVE']) - 1)))
+        swings = ma / s * (1 + st['XA']) + e      # XA: extra attacks per regular swing from an item's proc
         # damage per cast of the mana-gated abilities
         per_j = lj * cj * (a['JOF_BASE'] + a['C_JOF'] * st['SP'])
         per_h = l * cs * (a['HSTRIKE_WPN'] * w + a['HSTRIKE_BASE'] + a['C_HSTRIKE'] * st['SP'])
@@ -523,6 +530,10 @@ def model(c=CHAR, f=FIGHT, t=TALENTS, a=ASSUMPTIONS, swaps=None, only_stamina_we
                 continue
             if name == 'Retribution Aura':
                 st['RET_ON'] += amount
+                continue
+            # swim speed counts as movement speed: a caller passes it only for a fight in water (model_modes.in_water)
+            if name in ('Movement speed (%)', 'Swim speed (%)'):
+                st['MOVE'] += amount
                 continue
             # Stamina per stack of a bonus that stacks while you take damage: its average over this pull's length
             if name == 'Stacking Stamina':

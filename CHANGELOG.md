@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.5.6 (2026-12-10): movement and swim speed
+
+- Movement speed on items is scored. Your 9 December logs put you on the move for 8.1% of pull time (from the positions in the advanced combat log); a speed change stretches or shrinks that time, and the time is taken from or given to your melee swings. "Minor Speed Increase" on boots counts as 8%.
+- A speed change is measured against the speed your worn items give (100% plus their bonuses), so taking off +33% makes moving take 133/100 as long. Only lasting bonuses ("Equip:" lines and enchants) count; a use or proc that lasts seconds stays a caveat.
+- Swim speed gets a line of its own under each pull size, "underwater (swim speed +33%)": how much more (or less) the swap is worth when the fight is in water, from one evaluation with both the movement and the swim change against your speed in water. Upgrades, equipped values, estimates for unscanned items and the `--gear` report show it.
+- Mount speed is labeled "Mounted, not in combat" and stays out of the score.
+
 ## 0.5.5 (2026-12-10): weapons and item effects in the equipped values
 
 - An equipped weapon's value counts its damage and speed, against bare hands (1-2 damage at 2.0 speed plus your attack power, and no Holy Strike, which needs a melee weapon). A slaying enchant such as Beastslaying +6 gets an indented line under each pull size in the tooltip, and a note in the report: what it adds against that creature type.

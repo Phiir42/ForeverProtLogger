@@ -87,6 +87,17 @@ SP takes only 2–4 distinct values per log (group buffs), so these fits are onl
 - No glancing blows in Krol'dok: against level-41 mobs at level 46 there are none; Dec 5 had 9.3% against level-43 mobs.
 - Krol'dok white swing count: 1,179 against the doc's 527, which may have been a single target or a shorter window. Miss and dodge rates agree in shape.
 
+## Movement in pulls (2026-12-10)
+
+The advanced combat log gives a unit's position (x, y, map, facing) after its GUID. Phiir's own position comes from the events where he is that unit (a mob's swing at him, for example), about every 0.5 s in a pull. Pairs of samples less than 2 s apart inside a pull (hits between Phiir and a creature with gaps under 6 s, pulls of at least 5 s) count as moving when the distance over the time is above 1.5 yards a second:
+
+| Log | Pulls | Pull time covered | Moving | Distance |
+|---|---:|---:|---:|---:|
+| `WoWCombatLog-120926_202136.txt` | 26 | 651 s | 67 s (10.3%) | 289 yd |
+| `WoWCombatLog-120926_223019.txt` | 15 | 327 s | 12 s (3.7%) | 39 yd |
+
+Together 79 s of 978 s, 8.1% (`MOVE_FRAC`). The model takes the time to move as MOVE_FRAC × MOVE_PCT / (MOVE_PCT + change), where MOVE_PCT is your speed from worn items (100 with none), and gives the rest to melee swings; at 100, so a 25% slower run takes melee time from 87% of the pull to 84.3% and a 25% faster one raises it to 88.6%.
+
 ## Krol'dok Battlegear's stacking Stamina (2026-12-10)
 
 The 5-piece bonus says "Taking damage has a high chance to increase your Stamina by 1 for 30 sec, stacking up to 20 times" (buff Ogre Dominance, 1324308). Both 9 December logs with the full set (`WoWCombatLog-120926_202136.txt` and `-120926_223019.txt`) hold 161 stack gains (`SPELL_AURA_APPLIED` and `_APPLIED_DOSE`) in 699 s of pulls (40 pulls, runs of hits on you with gaps under 6 s), 0.23 stacks a second. The time-weighted mean was 3.7 and 3.8 stacks; the highest was 13, in a 51 s pull. The model starts each pull at 0 stacks and adds 0.23 a second up to 20: the average over a pull of T seconds is 0.23 T / 2 while 0.23 T is at most 20, and 20 − 200 / (0.23 T) after that. It doesn't count stacks carried from one pull into the next.

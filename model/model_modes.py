@@ -71,7 +71,10 @@ def merged(m, data, which):
     # only the buff-independent sheet leaves the stacks out; a recorded sheet holds whatever stacks were up then
     if "STACKING_STA" in dicts["ASSUMPTIONS"] and which == "buff_independent":
         dicts["ASSUMPTIONS"]["STACKING_STA"] = worn_stacking_stamina(data)
-    kept = [k for k in kept if k != "ASSUMPTIONS.STACKING_STA"]     # set from the export's sets, never from the file
+    if "MOVE_PCT" in dicts["ASSUMPTIONS"]:
+        dicts["ASSUMPTIONS"]["MOVE_PCT"] = worn_speed(data)[0]
+    # set from the export's items, never from the file
+    kept = [k for k in kept if k not in ("ASSUMPTIONS.STACKING_STA", "ASSUMPTIONS.MOVE_PCT")]
     return dicts, kept, extra
 
 
@@ -194,6 +197,82 @@ def weapon_swap(m, d, pulls, cur, new):
     return swap_values(m, d, pulls, {"w": {}}, {"w": weapon_char(d["CHAR"], cur, new)})["w"]
 
 
+# whole lines only, so that a condition ("Mounted movement speed", "while stealthed") leaves the line unscored
+MOVEMENT = (
+    (re.compile(r"Equip: (?:Movement|Run) speed (increased|reduced) by (\d+)%\.?", re.I), "Movement speed (%)"),
+    (re.compile(r"Equip: Swim speed (increased|reduced) by (\d+)%\.?", re.I), "Swim speed (%)"),
+    # the boot enchant: 8% run speed (Classic Minor Speed Increase), alone or after a stat
+    (re.compile(r"Enchanted: (?:\+\d+ \w+ and )?(Minor) Speed(?: Increase)?", re.I), "Movement speed (%)"),
+)
+
+
+def movement_line(text):
+    """{stat: points of %} for a lasting movement or swim speed line (an "Equip:" line or an enchant), or None. A
+    use or proc that lasts some seconds isn't one."""
+    for rx, stat in MOVEMENT:
+        m = rx.fullmatch(text.strip())
+        if m:
+            if m.group(1).lower() == "minor":
+                return {stat: 8.0}
+            return {stat: float(m.group(2)) * (-1 if m.group(1).lower() == "reduced" else 1)}
+    return None
+
+
+def movement_stats(r):
+    """An item's movement and swim speed changes, from its unscored lines and a partly read enchant."""
+    tot = collections.Counter()
+    for t in ((r or {}).get("unscored") or []) + ((r or {}).get("enchant_partial") or []):
+        for k, v in (movement_line(t) or {}).items():
+            tot[k] += v
+    return tot
+
+
+def worn_speed(data):
+    """(land, swim): your speed in % of normal run speed from worn items, on land and in water."""
+    land = swim = 0.0
+    for r in (data.get("items") or {}).get("equipped") or []:
+        ms = movement_stats(r)
+        land += ms.get("Movement speed (%)", 0.0)
+        swim += ms.get("Swim speed (%)", 0.0)
+    return 100 + land, 100 + land + swim
+
+
+def in_water(d, data):
+    """The inputs for a fight in water: worn swim speed adds to the speed a swap's change is measured against."""
+    return {**d, "ASSUMPTIONS": {**d["ASSUMPTIONS"], "MOVE_PCT": worn_speed(data)[1]}}
+
+
+def land_and_swim(r):
+    """(movement stats scored everywhere, swim stats scored only in water)."""
+    ms = movement_stats(r)
+    return {k: v for k, v in ms.items() if k != "Swim speed (%)"}, {k: v for k, v in ms.items() if k == "Swim speed (%)"}
+
+
+def swim_label(swim):
+    s = (swim or {}).get("Swim speed (%)")
+    return "underwater" + (" (swim speed {:+g}%)".format(s) if s else "")
+
+
+def water_values(m, d, data, pulls, swaps, chars, *, general=True):
+    """Each swap's value in a fight in water, evaluated one at a time so that one whose absorbs cover the damage
+    there leaves the others; that one is missing from the result."""
+    dw, out = in_water(d, data), {}
+    for k, change in swaps.items():
+        try:
+            out[k] = swap_values(m, dw, pulls, {k: change}, {k: chars[k]} if k in chars else None,
+                                 general=general)[k]
+        except m.SurvivalRateError:
+            pass
+    return out
+
+
+def differs_in_water(change, data):
+    """Whether a swap's value can differ in water: it changes swim speed, or it changes movement speed while worn
+    swim speed makes your speed in water differ from your speed on land."""
+    land, water = worn_speed(data)
+    return bool(change.get("Swim speed (%)")) or (bool(change.get("Movement speed (%)")) and land != water)
+
+
 def with_enchant(r):
     """An item record's stats plus its enchant's."""
     tot = collections.Counter()
@@ -249,7 +328,7 @@ def short_effect(text):
 SITUATIONS = (
     (re.compile(r"\b(?:Herbalism|Mining|Skinning|Fishing|Enchanting|Engineering|Alchemy|Blacksmithing|"
                 r"Leatherworking|Tailoring|First Aid|Cooking|Lockpicking)\b", re.I), "Non-combat"),
-    (re.compile(r"\bmount(?:ed)? speed\b", re.I), "Mounted"),
+    (re.compile(r"\bmount(?:ed)?\b[^.]*\bspeed\b", re.I), "Mounted, not in combat"),
     (re.compile(r"\bswim(?:ming)? speed\b|\bunderwater\b|\bwater breathing\b", re.I), "Underwater"),
     (re.compile(r"\b(?:movement|run) speed\b|\bMinor Speed\b", re.I), "Land movement"),
 )
@@ -267,9 +346,9 @@ def unscored_caveats(item, other=None, lost=False):
     scored) and the unvalued part of a partly read enchant."""
     other = other or {}
     out = [effect_caveat(t, lost) for t in item.get("unscored") or []
-           if t not in (other.get("unscored") or []) and not MITHRIL_SPIKE.match(t)]
+           if t not in (other.get("unscored") or []) and not MITHRIL_SPIKE.match(t) and not movement_line(t)]
     out += [effect_caveat(t, lost, part=True) for t in item.get("enchant_partial") or []
-            if t not in (other.get("enchant_partial") or [])]
+            if t not in (other.get("enchant_partial") or []) and not movement_line(t)]
     return out
 
 
@@ -444,6 +523,9 @@ def evaluate_gear(m, data, d, pulls, *, general=True):
             net = plus(with_enchant(r), with_enchant(old) if old else {}, sign=[1, -1])
             net = plus(net, use_effect_stats(r, d["ASSUMPTIONS"]), use_effect_stats(old, d["ASSUMPTIONS"]),
                        sign=[1, 1, -1])
+            (land_new, swim_new), (land_old, swim_old) = land_and_swim(r), land_and_swim(old)
+            net = plus(net, land_new, land_old, sign=[1, 1, -1])
+            swim = {k: v for k, v in plus(swim_new, swim_old, sign=[1, -1]).items() if v}
             if old and slot == 17 and old.get("equip_loc") == r.get("equip_loc") == "INVTYPE_SHIELD":
                 old_spike, new_spike = mithril_spike(old), mithril_spike(r)
                 if old_spike is None or new_spike is None:
@@ -455,7 +537,7 @@ def evaluate_gear(m, data, d, pulls, *, general=True):
             loss, possible = set_loss(old, r, sets, d["ASSUMPTIONS"].get("KROLDOK_HEAL_PER_BLOCK"))
             if loss:
                 net = plus(net, loss["stats"], sign=[1, -1])
-            opts.append(dict(i=i, item=r, where=where, slot=slot, old=old, net=net, set_gain=g, set_loss=loss,
+            opts.append(dict(i=i, item=r, where=where, slot=slot, old=old, net=net, set_gain=g, set_loss=loss, swim=swim,
                              set_break=possible, total=plus(net, g["stats"]) if g and g["stats"] else net))
     # Pass 1: every option's whole change, a set bonus it turns on included; a weapon also with its damage and speed.
     swaps, chars = {"hit-1": {"Hit (1%)": -1.0}}, {}
@@ -467,6 +549,10 @@ def evaluate_gear(m, data, d, pulls, *, general=True):
             chars[k] = weapon_char(d["CHAR"], old["weapon"], r["weapon"])
             swaps[k + ":wpn"], chars[k + ":wpn"] = {}, chars[k]
     vals = swap_values(m, d, pulls, swaps, chars, general=general)
+    # In water: the whole change again with the swim speed change, against your speed in water.
+    water = {o["key"]: plus(o["total"], o["swim"]) for o in opts}
+    water = {k: v for k, v in water.items() if differs_in_water(v, data)}
+    vals_w = water_values(m, d, data, pulls, water, chars, general=general)
     hit_up, hit_down = W.get("Hit (1%)", 0.0), -vals["hit-1"]
     zero_misses = all(d["ASSUMPTIONS"][key] == 0 for key in ("OWN_MISS", "JUDGE_MISS", "CONS_MISS"))
     hit_note = "zero modeled miss rates; spare hit is unknown" if zero_misses else "uses the miss rates in the inputs"
@@ -476,6 +562,11 @@ def evaluate_gear(m, data, d, pulls, *, general=True):
     for o in opts:
         o["delta"] = vals[o["key"]]
         o["weapon"] = vals.get(o["key"] + ":wpn")
+        o["scenarios"] = ([dict(label=swim_label(o["swim"]), value=vals_w[o["key"]] - o["delta"])]
+                          if o["key"] in vals_w else [])
+        if o["key"] in water and o["key"] not in vals_w:
+            o["caveats_water"] = ["Underwater value not available"]
+            o["water_note"] = "underwater value not available (absorbs and healing cover the damage there)"
         if o["i"] not in best or o["delta"] > best[o["i"]]["delta"]:
             best[o["i"]] = o
     rows = sorted(best.values() if general else opts, key=lambda x: -x["delta"])
@@ -539,9 +630,10 @@ def evaluate_gear(m, data, d, pulls, *, general=True):
                 effect_notes.append("no calibrated spike damage in these inputs")
         for item, other, label in ((old, r, "lost effects outside the score"), (r, old, "effects outside the score")):
             effects = [line for line in (item or {}).get("unscored") or []
-                       if line not in ((other or {}).get("unscored") or []) and not MITHRIL_SPIKE.match(line)]
+                       if line not in ((other or {}).get("unscored") or []) and not MITHRIL_SPIKE.match(line)
+                       and not movement_line(line)]
             effects += [f"part of {line}" for line in (item or {}).get("enchant_partial") or []
-                        if line not in ((other or {}).get("enchant_partial") or [])]
+                        if line not in ((other or {}).get("enchant_partial") or []) and not movement_line(line)]
             if effects:
                 effect_notes.append(label + ": " + "; ".join(effects))
         caveats = []
@@ -559,7 +651,7 @@ def evaluate_gear(m, data, d, pulls, *, general=True):
                 caveats.append("Hit loss assumes no spare hit")
             elif d["ASSUMPTIONS"]["OWN_MISS"] == 0:
                 caveats.append("Hit loss assumes no spare melee hit")
-        o["caveats"] = caveats
+        o["caveats"] = caveats + o.get("caveats_water", [])
         notes.extend(effect_notes)
         o["notes"] = notes
         extras = list(effect_notes)
@@ -571,6 +663,11 @@ def evaluate_gear(m, data, d, pulls, *, general=True):
             score = f", {o['noset']:+.1f} without it" if o["noset"] is not None else ""
             uns = f", outside the score: {'; '.join(g['unscored'])}" if g["unscored"] else ""
             extras.append(f"turns on a bonus of {g['name']}{score}{uns}")
+        extras += [f"{sc['label']} {sc['value']:+.1f}" for sc in o["scenarios"]]
+        notes += [f"{sc['label']}: {sc['value']:+.1f} more" for sc in o["scenarios"]]
+        if o.get("water_note"):
+            extras.append(o["water_note"])
+            notes.append(o["water_note"])
         o["extras"] = extras
     return dict(weights=W, rows=rows, hit_up=hit_up, hit_down=hit_down, hit_note=hit_note,
                 unusable=unusable, no_slot=no_slot, no_shield=no_shield, incomplete_weapons=incomplete_weapons,
