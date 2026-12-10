@@ -225,3 +225,23 @@ is unknown). The samples are too small to fit the slope per point of resistance.
 relative: it scales the logged damage, which already includes this base share, by the change in the average
 resisted, using classic's 0.75 x R / (5 x attacker level) per point. That slope still needs a check: the same
 spells taken with and without a resistance item, about 100 hits each.
+
+## Reckoning proc chances (2026-12-10)
+
+`scripts/reckoning_rate.py` credits each Reckoning aura applied to Phiir to a block or non-periodic crit he took
+within 0.06 s before it (procs land 10 to 50 ms after the hit). A crit is preferred when both are there, and each
+hit is credited once. The script leaves out blocks in the 1.5 s lockout after a block proc, and counts procs after a
+fully absorbed non-crit hit apart. The talent rank comes from the log's COMBATANT_INFO lines (written at boss pulls).
+Stretches before the first one or across a rank change count as "?".
+
+| Rank | Blocks | Per block | Tooltip | Crits | Per crit | Tooltip |
+|---|---:|---:|---:|---:|---:|---:|
+| 4 (6 and 8 Dec) | 1,013 | 25.5% +/- 1.4 | 32% if linear | 95 | 82.1% +/- 3.9 | 80% |
+| 5 (8 and 9 Dec) | 373 | 40.8% +/- 2.5 | 40% | 47 | 91.5% +/- 4.1 | 100% |
+| ? | 483 | 24.0% +/- 1.9 | | 55 | 80.0% +/- 5.4 | |
+
+Rank 5 matches its tooltip for blocks (40%). The crit rate is 91.5%, two standard errors below 100%; a few of those
+crits may be ones the tooltip excludes. Rank 4 procs on 25.5% of blocks, not the 32% the old model assumed
+(`RECK_BLOCK=0.32`, "linear from the 3/5 tooltip"). Its tooltip was never saved, so the rank-4 chance may simply be
+lower than a straight line. The model reads both chances from the current tooltip, which is rank 5, so nothing
+changes now.

@@ -6,6 +6,29 @@
 - On the Zul'Farrak run of 9 Dec, Gahz'rilla's frost damage gives Frost resistance 0.41 Stamina per point; Fire resistance is worth about 0.06 in packs. Wailing Caverns' non-swing damage was all Nature.
 - Each resistance comes from the client twice (`RESISTANCE<n>_NAME` and `ITEM_MOD_<SCHOOL>_RESISTANCE_SHORT`); only the first is counted. Holy resistance stays unscored and is named on the item.
 
+## 0.5.0 (2026-12-10): rotation display in game
+
+- `Rotation.lua` shows the rotation comparison's shared priority for the pull size in a movable frame, with the model's condition for each ability, and marks the ability to use next from the player's own casts. `rotation_report.py --addon-data` writes the table (`RotationData.lua`), and `deploy.ps1` installs it. `/fpl rotation` shows or hides it, picks the pull size and prints what the last pull let it read.
+- The display reads the spellbook in game at login, level-up, a new spell and a talent change: each order holds the abilities known now, with their rank, cooldown and duration from the game. Without a PC table it uses the orders built into `Rotation.lua`. A new ability that damages enemies is named until the PC model ranks it.
+- Lighter on the CPU: the rotation display refreshes once a second out of combat and writes a line only when it changes; the action bars, auras and nameplates are read again on their events (or every 5 s) instead of on every refresh; the probe's own events are registered only in debug mode. In the mock, out of combat the module's Lua work per minute drops about 90% and in combat about 60%; `tests/measure_cost.py` measures it.
+- Each pull keeps the built-in damage meter's totals for the fight (`meter`: seconds, and damage done, damage taken, healing done and absorbs, each with the total and your own amount), read half a second after combat ends. A fallback for fights without a combat log; the meter's amounts are secret during combat.
+- The addon is quiet in chat outside debug mode: the login line, automatic snapshot lines, combat logging on/off and the instance reminder print only with `/fpl debug on`. The out-of-combat API test runs on its own after each login, and the in-combat one 3 s into each pull; the damage meter's sessions are tried with each session and meter type.
+- Out of combat the rotation doesn't glow; Righteous Fury and the best blessing (Kings, Might or Wisdom by the gear score's stat weights, skipping a type someone else gave you and Kings under a camp's all-stats buff) glow when missing or under 5 minutes.
+- The next ability's action bar buttons get a green outline (default bars, Bartender4, ElvUI). The target counts as one attacker when it has you on its threat table, so a single enemy picks the 1-attacker order with enemy nameplates hidden.
+- In the mock client the next-ability mark gives the same casts as `rotation_search.run_priority` over a 30-second fight. On Forever, whether spell IDs, cooldowns and nameplate threat are readable in combat is still unknown; the display saves what each pull could read in `FPLRotationDB`.
+
+- Fixes from review: a pull keeps the damage meter's totals only when the meter's fight matches it; the Judgement debuff counts on the mob it was judged on; a seal outside the rotation replaces the one recorded; `ENCOUNTER_START` before combat keeps the boss order; attackers are counted with the display hidden; a spell learned just before combat shows after it; a secret `IsInInstance` answer is never saved; `fpl_export` reads the SavedVariables file whichever table comes first.
+
+## Smaller saved file (2026-12-10)
+
+- Snapshots store a spellbook, talents, gear or bags section once when the next snapshot's is exactly the same: the older one holds `{same_as = <newer id>}`. Existing files are converted once at login. Nothing is lost: `fpl_export.load_sv` fills the sections back in for every PC script. Phiir's file went from 4.2 MB to 3.0 MB.
+
+- The SavedVariables schema is now 3, so an older addon that doesn't know shared sections leaves the file alone instead of misreading it. A file converted while you were in combat is converted after combat. Sections are compared exactly (before, numbers were compared to ten digits).
+
+## Worn item values in the score table (2026-12-10)
+
+- The score table now holds each worn item's own value per encounter profile (`equipped[slot].scores[i] = {value, caveats}`): what you would lose by taking the item off and leaving the slot empty, in Stamina equivalents. It counts the item's stats, enchant, trinket use effect and the scored set bonuses it holds up, so each set piece's value includes the whole bonus and set pieces don't add up. It also counts a shield's armor, block value and Mithril Spike. A weapon's damage and speed and a shield's block chance and Holy Shield are not counted, because the model always has a weapon and a shield on; their caveats say so. A worn item with hit says its value assumes you are right at the hit cap. The readable report has a new "Worn items" table. The tooltip doesn't show these yet.
+
 ## 0.4.1 (2026-12-10): out-of-date score table in tooltips
 
 - A bag or bank item that isn't in the score table now says why in plain words. If a snapshot or bank scan saved after the table was built holds the item, the tooltip says the table is out of date: type `/reload`, rebuild the scores on your PC, then `/reload` again. An approximate estimate for such an item carries the same line. An item no saved scan holds says to put it in your bags, type `/fpl snapshot` and `/reload`, then rebuild. An item in the table's own scan that the build skipped gets neither line. Before, every such item said "Save the item in your bags and refresh scores", also when it was already in the bags.
@@ -55,7 +78,7 @@
 ## Effects on the target (2026-12-09)
 
 - The exporter leaves hits on a mob under a damage-changing aura out of each ability's per-hit values (mean damage and the fit on spell power). Twilight Lieutenants in Krol'dok Stronghold cast Shield Wall on themselves, and hits on them during it deal a quarter of the log's base figure. Warrior mobs in Defensive Stance take 0.90 of it. `constants.yaml` (`target_effects`) lists Shield Wall, Defensive Stance, Berserker Stance (provisional), Curse of the Elements, and Judgement of the Crusader from any caster (before, only your own). Any other non-crit hit further from its base than rounding is also left out, with the auras on that mob reported in `checks.target_effects`. Killing blows count under the auras the log removes just before them. Over the 20 logs of 7 Nov – 9 Dec, 6,469 hits leave the per-hit values, 5,147 of them under Defensive Stance, and no hit away from its base is left unexplained. The exports of the recorded Zul'Farrak and later pulls are unchanged. Crit multipliers and the other values from the parser's per-pull sums still count these hits.
-- `scripts/target_effects.py` measures each aura's effect on your hits from the logs. [Effects on the target](README.md#effects-on-the-target-target_effectspy)
+- `scripts/target_effects.py` measures each aura's effect on your hits from the logs. [Effects on the target](docs/pc-tools.md#effects-on-the-target-target_effectspy)
 
 ## Local rotation model (2026-12-09)
 

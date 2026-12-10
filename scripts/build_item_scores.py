@@ -166,6 +166,9 @@ def build(data, db, consts, paths=None):
         profiles.append(dict(label=label, samples=len(group), weights=weights, replacements=result["replacements"],
                              fight=fight, fallback=fallback,
                              median_seconds=statistics.median(lengths), pulls=[p["index"] for p, _ in group]))
+        for slot, worn in (result.get("worn") or {}).items():
+            if slot in equipped:
+                equipped[slot].setdefault("scores", {})[len(profiles)] = dict(value=worn["value"], caveats=worn["caveats"])
         for row in result["rows"]:
             r = row["item"]
             entry = items.setdefault(item_key(r["link"]), dict(name=r["name"], scores={}))
@@ -210,7 +213,16 @@ def report(cache):
             rows.append(f"Pooled inputs used for {p['label']}: {', '.join(p['fallback'])}.")
     for name, reason in cache["omitted"].items():
         rows.extend(["", f"No comparison available for {name}. {reason}"])
-    rows += ["", "Each value compares the item to the worn item in parentheses.", "",
+    rows += ["", "## Worn items", "", "What each worn item is worth: the loss from taking it off and leaving the slot empty.", "",
+             "| Slot | Item | " + " | ".join(p["label"] for p in profiles) + " | Not counted |",
+             "|---:|---|" + "---:|" * len(profiles) + "---|"]
+    for slot in sorted(cache["equipped"]):
+        e = cache["equipped"][slot]
+        sc = e.get("scores") or {}
+        cells = [f"{sc[i]['value']:.2f}" if i in sc else "Unavailable" for i in range(1, len(profiles) + 1)]
+        notes = dict.fromkeys(n for s in sc.values() for n in s["caveats"])
+        rows.append("| " + " | ".join([str(slot), e["name"], *cells, ". ".join(notes) or "—"]) + " |")
+    rows += ["", "## Upgrades", "", "Each value compares the item to the worn item in parentheses.", "",
              "| Item | " + " | ".join(p["label"] for p in profiles) + " | Effects and assumptions |",
              "|---|" + "---|" * (len(profiles) + 1)]
     for entry in sorted(cache["items"].values(), key=lambda e: e["name"]):

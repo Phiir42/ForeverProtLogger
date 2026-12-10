@@ -1,7 +1,8 @@
 # Run from anywhere with powershell -File scripts\deploy.ps1, then reload the game UI.
 param(
     [string]$Destination = "C:\Program Files (x86)\World of Warcraft\_forever_\Interface\AddOns\ForeverProtLogger",
-    [string]$ScoreData
+    [string]$ScoreData,
+    [string]$RotationData
 )
 $ErrorActionPreference = 'Stop'
 $repo = Split-Path -Parent $PSScriptRoot
@@ -10,6 +11,11 @@ if ($PSBoundParameters.ContainsKey('ScoreData')) {
 } else {
     $ScoreData = Join-Path $repo 'inputs\ItemScoreData.lua'
 }
+if ($PSBoundParameters.ContainsKey('RotationData')) {
+    if (-not (Test-Path -LiteralPath $RotationData -PathType Leaf)) { throw "Rotation file does not exist: $RotationData" }
+} else {
+    $RotationData = Join-Path $repo 'inputs\RotationData.lua'
+}
 $null = New-Item -ItemType Directory -Force -Path $Destination
 $sourceDir = Join-Path $repo 'ForeverProtLogger'
 $manifestName = 'ForeverProtLogger.toc'
@@ -17,12 +23,15 @@ $manifest = [IO.File]::ReadAllText((Join-Path $sourceDir $manifestName))
 foreach ($file in ($manifest -split '\r?\n' | Where-Object { $_ -match '\.lua$' })) {
     Copy-Item -LiteralPath (Join-Path $sourceDir $file) -Destination (Join-Path $Destination $file) -Force
 }
-$installedScores = Join-Path $Destination 'ItemScoreData.lua'
-if (Test-Path -LiteralPath $ScoreData -PathType Leaf) {
-    Copy-Item -LiteralPath $ScoreData -Destination $installedScores -Force
-}
-if (Test-Path -LiteralPath $installedScores -PathType Leaf) {
-    $manifest = $manifest.TrimEnd() + [Environment]::NewLine + 'ItemScoreData.lua' + [Environment]::NewLine
+# Generated tables load after the addon's files; the addon reads them on demand.
+foreach ($pair in @(@($ScoreData, 'ItemScoreData.lua'), @($RotationData, 'RotationData.lua'))) {
+    $installed = Join-Path $Destination $pair[1]
+    if (Test-Path -LiteralPath $pair[0] -PathType Leaf) {
+        Copy-Item -LiteralPath $pair[0] -Destination $installed -Force
+    }
+    if (Test-Path -LiteralPath $installed -PathType Leaf) {
+        $manifest = $manifest.TrimEnd() + [Environment]::NewLine + $pair[1] + [Environment]::NewLine
+    }
 }
 [IO.File]::WriteAllText((Join-Path $Destination $manifestName), $manifest, [Text.UTF8Encoding]::new($false))
 Get-ChildItem -LiteralPath $Destination -File | Select-Object Name, Length, LastWriteTime

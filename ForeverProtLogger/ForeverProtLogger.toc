@@ -2,8 +2,9 @@
 ## Title: ForeverProtLogger
 ## Notes: Records character and combat data and displays local encounter gear scores.|nUse /fpl for commands.
 ## Author: Phiir
-## Version: 0.4.1
-## SavedVariables: ForeverProtLoggerDB
+## Version: 0.5.0
+## SavedVariables: ForeverProtLoggerDB, FPLRotationDB
 
 ForeverProtLogger.lua
 ItemScores.lua
+Rotation.lua

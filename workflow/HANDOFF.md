@@ -53,7 +53,7 @@ mitigation and the Krol'dok four-piece bonus. The
   aggro losses and whether the client exposes live Holy spell power at the start of an instance pull (the 13 Durotar
   pulls read it live outdoors). Also cast on one mob while another is engaged and compare the engaged mob's
   readings: `threat_join.py` counts such a cast as threat spread over every mob and leaves the interval out, which
-  hasn't been checked in game. The [README](../README.md#threat-samples-beside-the-log-threat_joinpy) describes the
+  hasn't been checked in game. The [README](../docs/pc-tools.md#threat-samples-beside-the-log-threat_joinpy) describes the
   fields and the fit.
 - **Krol'dok spell power.** In the 6 December log Holy spell power rose from
   67 to 89 after Shadow Oil had expired. The later boss gear records show no
@@ -115,6 +115,10 @@ mitigation and the Krol'dok four-piece bonus. The
   snapshot stops another with the same stats, and `buff_independent` subtracts its mp5 (another paladin's rank 4
   added to #15 gives MP5 −30). Give Wisdom's rows a periodic effect like Mana Spring's `mana_per_s`, after a
   snapshot taken under Wisdom confirms it.
+
+## Rotation display (Claude Code)
+
+Branch `claude/rotation-hint`, stacked on `claude/rotation-after-slim`. `ForeverProtLogger/Rotation.lua` with its own SavedVariables `FPLRotationDB`; `rotation_report.py --addon-data`; `deploy.ps1` installs `inputs/RotationData.lua`. Mock tests in `tests/test_rotation_display.py`. Next: after a dungeon run and `/reload`, read `FPLRotationDB.pulls[].reads` to see which in-combat reads Forever allows, and adjust the fallbacks in the [design](../docs/addon-design.md#rotation-display-rotationlua).
 
 ## Notes for Codex
 
