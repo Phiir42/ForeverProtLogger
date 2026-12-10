@@ -48,6 +48,22 @@ def score_profile(model_module, data, fight_overrides, pulls):
                 worn=worn_values(model_module, data, inputs, pulls), auras=aura_values(model_module, data, inputs, pulls))
 
 
+def without_no_aura(data, inputs):
+    """The inputs with your own running aura's armor and resistances taken off. The buff-independent character keeps
+    your own buffs, so with Devotion Aura up its armor would already be in the character and the aura values would
+    depend on which aura was up when the snapshot was taken."""
+    char = dict(inputs["CHAR"])
+    for b in (data.get("buffs") or {}).get("kept") or []:
+        if not (b.get("mine") and str(b.get("name", "")).endswith(" Aura")):
+            continue
+        for key, v in (b.get("effects") or {}).items():
+            if key == "armor":
+                char["ARMOR"] -= v
+            elif key.startswith("resist_") and "RES_" + key[7:].upper() in char:
+                char["RES_" + key[7:].upper()] = (char["RES_" + key[7:].upper()] or 0) - v
+    return {**inputs, "CHAR": char}
+
+
 def without_missing_spike(data, inputs):
     """The inputs with no Mithril Spike damage when the worn shield has no spike."""
     equipped = {r.get("slot"): r for r in (data.get("items") or {}).get("equipped") or []}
@@ -112,7 +128,7 @@ def aura_values(model_module, data, inputs, pulls):
     whole value, and Devotion Aura's per point of armor (an aura's armor isn't raised by Toughness, unlike an item's).
     Resistance auras use the profile's resistance weights. The game shows each aura's numbers; the addon reads them
     from the spellbook and picks the best."""
-    inputs = without_missing_spike(data, inputs)
+    inputs = without_no_aura(data, without_missing_spike(data, inputs))
     off = {**inputs, "ASSUMPTIONS": {**inputs["ASSUMPTIONS"], "RET": False}}
     toughness = inputs["TALENTS"].get("TOUGHNESS", 1.0) or 1.0
     vals = model_modes.swap_values(model_module, off, pulls, {

@@ -161,6 +161,18 @@ class WornValues(unittest.TestCase):
         # Without spike damage the rest of your threat is smaller, so Retribution Aura adds a larger share.
         self.assertGreater(ret(False), ret(True))
 
+    def test_aura_values_do_not_depend_on_your_running_devotion_aura(self):
+        def auras(kept):
+            data = inputs_file()
+            data["items"].update(equipped=[], bags=[])
+            data["buffs"] = {"kept": kept, "removed": []}
+            if kept:
+                data["CHAR"]["buff_independent"]["ARMOR"]["value"] += 505
+            return score_profile(m, data, {"N_MOBS": 3}, [(0.5, 30.0)])["auras"]
+        devotion = [dict(name="Devotion Aura", mine=True, kind="self", effects={"armor": 505})]
+        for key, value in auras([]).items():
+            self.assertAlmostEqual(auras(devotion)[key], value, places=9)
+
     def test_a_worn_set_piece_counts_the_bonus_it_holds_up(self):
         data = inputs_file()
         items = data["items"]
