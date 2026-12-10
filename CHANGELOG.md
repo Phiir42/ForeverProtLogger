@@ -1,5 +1,12 @@
 # Changelog
 
+## Rotation from game formulas (2026-12-10)
+
+- `model/ability_formulas.py` derives each ability's per-hit damage from its rank's tooltip less the spell power coefficient times the tooltip's spell power, and the miss, dodge, parry, glancing and Judgement crit chances from the level difference (Classic formulas, Forever's single hit stat). Righteous Fury multiplies (x1.8 x1.9 on Holy). Lower Consecration ranks keep the full coefficient.
+- `scripts/rotation_theory.py` searches the best priority for a described fight (enemy level, count, pull length, starting mana) with those values, and tries each lower Consecration rank in place of the highest. `--check` compares them with an export's log values. `rotation_report.py --formulas` uses them for recorded pulls.
+- Checked on the 9 December exports: Seal of Fury, Judgement, Consecration and Holy Shield bases are within 0.1-3.7% of the logs' (Wailing Caverns, 25 pulls; Zul'Farrak, 17). The best order is the same with formula and log values, and the modeled threat per second differs by 1.8% and 0.2%. Holy Strike lands 8.8 (Wailing Caverns) and 5.6 (Zul'Farrak) damage above its tooltip plus 43% of weapon damage, which is still unexplained.
+- The gear model no longer stops on enemies far below your level: block fills what avoidance and crits leave of the attack table, and when Seal of Fury's absorbs cover all modeled damage, rotation calibration still runs (gear weights still refuse).
+
 ## Background refresh (2026-12-10)
 
 - `fpl_refresh.py` reruns the export, gear scores and rotation comparison for the latest dungeon run and installs the two generated tables in the game; `--watch` does it after each save, and `install-refresh-task.ps1` starts the watcher at Windows logon. It installs only changed tables and never the addon's code.

@@ -191,9 +191,10 @@ def simulate(m, d, p, c, b0, n_mobs, speed, tal):
                 hs_ch = 0
         red_on = red_left > 0 and ti <= red_end
         B = b0 + (hsb if hs_ch > 0 else 0.0) + (rb if red_on else 0.0)
-        h = 1.0 - avoid - c - B
-        if h < 0:
+        if avoid + c > 1.0:
             raise ValueError('attack table overflow')
+        B = min(B, 1.0 - avoid - c)    # one-roll table: block fills what avoidance and crits leave (low-level mobs)
+        h = 1.0 - avoid - c - B
         S_hit += h; S_crit += c; S_blk += B
         if hs_ch > 0:
             S_hs += B; S_hsup += 1
@@ -284,10 +285,11 @@ def model(c=CHAR, f=FIGHT, t=TALENTS, a=ASSUMPTIONS, swaps=None, only_stamina_we
         blocks = r * (sr['blk'] + sr['bcrit'])
         heal = blocks * st['RESOLVE']
         net = gross - absorb - heal
-        if net <= 0:
+        if net <= 0 and not only_stamina_weight:
             raise SurvivalRateError("Absorbs and healing cover the modeled incoming damage. Time to death and "
                                     "survival weights cannot be calculated for this scenario.")
-        ln_ttd = 100 * (math.log(st['HP']) - math.log(net))
+        # The rotation simulator asks only for threat and the Stamina weight, which depends on health alone.
+        ln_ttd = 100 * (math.log(st['HP']) - math.log(max(net, 1e-9)))
         # damage per second by source
         w = W_AVG + (st['AP'] - c['AP']) / 14 * s
         e = sr['reck']
