@@ -13,14 +13,14 @@ local STRIKE, HAMMER = "Holy Strike", "Hammer of Wrath"
 local SEALS = { [FURY] = true, [CRUSADER] = true, [WISDOM] = true }
 local NEEDS_TARGET = { [JUDGE] = true, [SWIFT] = true, [STRIKE] = true, [HAMMER] = true }
 local WHEN = {
-    [CRUSADER] = "when its Judgement is not on the target",
-    [FURY] = "when no seal is active",
-    [JUDGE] = "with Seal of Fury, or to put a seal's Judgement on the target",
-    [SWIFT] = "as Judgement: a second, separate Judgement",
-    [SHIELD] = "when Holy Shield is down",
-    [GROUND] = "when Consecration is not burning",
-    [STRIKE] = "on cooldown",
-    [HAMMER] = "when the target is below 20% health",
+    [CRUSADER] = "if its Judgement is off the target",
+    [FURY] = "if no seal is active",
+    [JUDGE] = "with Fury, or to judge a seal",
+    [SWIFT] = "a second Judgement",
+    [SHIELD] = "if Holy Shield is down",
+    [GROUND] = "if not burning",
+    [STRIKE] = "when ready",
+    [HAMMER] = "target below 20% health",
 }
 
 local function secret(v) return issecretvalue ~= nil and issecretvalue(v) end
@@ -57,11 +57,11 @@ local function settings()
 end
 
 -- The data was built for one character and level; anything else gets the list with a warning.
-local function matches(d)
+local function mismatch(d)
     local guid = call("identity", UnitGUID, "player")
     local level = call("identity", UnitLevel, "player")
-    if guid == nil or level == nil then return nil end
-    return guid == d.guid and level == d.level
+    if guid ~= nil and guid ~= d.guid then return "Built for another character" end
+    if level ~= nil and level ~= d.level then return string.format("Built for level %d", d.level) end
 end
 
 -- Own casts ------------------------------------------------------------------------------------------
@@ -223,7 +223,7 @@ local function build()
     if frame then return frame end
     local s = settings()
     frame = CreateFrame("Frame", "FPLRotationFrame", UIParent)
-    frame:SetSize(250, 40 + 14 * LINES)
+    frame:SetSize(300, 40 + 14 * LINES)
     local bg = frame:CreateTexture(nil, "BACKGROUND")
     bg:SetAllPoints(frame)
     bg:SetColorTexture(0, 0, 0, 0.45)
@@ -287,10 +287,10 @@ function R.refresh()
     if profile.kind == "boss" then label = "Boss (" .. profile.label .. ")" end
     if why == "default" then label = label .. ", until a pull is seen" end
     title:SetText("FPL rotation: " .. label)
-    local same = matches(d)
+    local wrong = mismatch(d)
     local pick
-    if same == false then
-        nextText:SetText(string.format("|cffff7060Built for level %d|r", d.level))
+    if wrong then
+        nextText:SetText("|cffff7060" .. wrong .. "|r")
     elseif R.lost then
         nextText:SetText("Next: hidden in combat, use the list")
     else

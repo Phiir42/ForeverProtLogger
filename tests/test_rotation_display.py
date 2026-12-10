@@ -145,6 +145,8 @@ class RotationDisplay(Base):
     def test_another_level_gets_a_warning_and_no_hint(self):
         self.start(level=47)
         self.assertEqual(self.text("next"), "|cffff7060Built for level 47|r")
+        self.g.G.FPLRotationData.guid = "Player-1-0"
+        self.assertEqual(self.text("next"), "|cffff7060Built for another character|r")
 
     def test_pull_size_commands_and_boss(self):
         g = self.start()

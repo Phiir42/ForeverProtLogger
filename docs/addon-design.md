@@ -249,7 +249,8 @@ display reads it on demand. Without it the module saves nothing and `/fpl rotati
   cooldown and doesn't count. When the fields are hidden, the cooldowns come from the export timed from the last cast
   seen. `C_Spell.IsSpellUsable` skips an ability it reports unusable; Hammer of Wrath needs it to say usable. A
   hidden spell ID in a cast turns the highlight off for the rest of the pull ("hidden in combat, use the list"). A
-  character or level other than the table's gets a warning and no highlight. Mana is hidden, so the mana reserve
+  character or level other than the table's gets a warning ("Built for another character", "Built for level N") and
+  no highlight. Mana is hidden, so the mana reserve
   isn't enforced, and Holy Shield's charges aren't tracked: Holy Shield is down when its duration ends.
 - **What a pull could read.** Each combat window from `PLAYER_REGEN_DISABLED` to `PLAYER_REGEN_ENABLED` stores a
   record. `/fpl rotation reads` prints the last one.
