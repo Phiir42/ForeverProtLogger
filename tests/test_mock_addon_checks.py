@@ -328,13 +328,13 @@ class HelperLogicTest(unittest.TestCase):
                 self.t20.check_pull(p)
 
     def test_record_consistency_checks(self):
-        def db(snaps, pulls=(), version=2):
+        def db(snaps, pulls=(), version=T.SCHEMA):
             return {"schema_version": version, "snapshots": list(snaps), "pulls": list(pulls)}
         ok = db([valid_snapshot(1, "a", 100), valid_snapshot(2, "b", 200), valid_snapshot(3, "b", 300, "force")],
                 [valid_pull(1, 150.5, 160.25), valid_pull(2, 250, 260, "coarse")])
         self.t20.assertRecordsConsistent(ok)
         self.t20.assertRecordsConsistent(db([valid_snapshot(1, "a", 250)], [valid_pull(1, 250, 260, "coarse")]))
-        self.t20.assertRecordsConsistent(db([valid_snapshot(2, "a", 1), valid_snapshot(1, "a", 1)], version=3))
+        self.t20.assertRecordsConsistent(db([valid_snapshot(2, "a", 1), valid_snapshot(1, "a", 1)], version=T.SCHEMA + 1))
         for bad in (db([valid_snapshot(1, "a", 100), valid_snapshot(2, "a", 200, "equipment")]),     # duplicate
                     db([valid_snapshot(1, "a", 155)], [valid_pull(1, 150.5, 160.25)]),            # in combat
                     db([valid_snapshot(1, "a", 252)], [valid_pull(1, 250, 260, "coarse")]),         # in combat
@@ -470,7 +470,7 @@ class ScenarioControlsReplayTest(unittest.TestCase):
         self.assertEqual(g.errors, [])
 
     def test_savedvariables_texts_of_the_scenarios(self):
-        for text, settings in ((T.SV_SCHEMA3, {"keep_pulls": 2}), (T.SV_KEEP_ONE_FULL, {"keep_full_snapshots": 1}),
+        for text, settings in ((T.SV_SCHEMA_NEWER, {"keep_pulls": 2}), (T.SV_KEEP_ONE_FULL, {"keep_full_snapshots": 1}),
                                (T.schema2_file(keep_texts=2), {"keep_texts": 2}),
                                (T.SV_SCHEMA2_PARTIAL, {"keep_pulls": 50})):
             g = bare(sv_text=text)
@@ -478,7 +478,7 @@ class ScenarioControlsReplayTest(unittest.TestCase):
             out = g.save_sv()
             self.assertEqual(parse_sv_with_slpp(out), parse_sv_with_slpp(text))
             self.assertEqual(bare(sv_text=text).save_sv(), out, "the same file is written the same way")
-        self.assertEqual(bare(sv_text=T.SV_SCHEMA3).db()["schema_version"], 3)
+        self.assertEqual(bare(sv_text=T.SV_SCHEMA_NEWER).db()["schema_version"], 4)
 
     def test_logging_instance_and_reload_controls(self):
         g = bare()

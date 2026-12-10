@@ -22,6 +22,7 @@ Stops (exit status 2) and lists them when an active buff isn't in constants.yaml
 import argparse
 import bisect
 import collections
+import copy
 import datetime as dt
 import glob
 import importlib.util
@@ -90,10 +91,46 @@ def load_sv(path):
             text = fh.read()
     except OSError as e:
         raise Stop(f"can't read the saved data: {e}")
-    name, sep, body = text.partition("=")
-    if not sep or name.strip() != "ForeverProtLoggerDB":
+    # The file holds one assignment per saved table (ForeverProtLoggerDB, FPLRotationDB), in any order.
+    m = re.search(r"^ForeverProtLoggerDB\s*=", text, re.M)
+    if not m:
         raise Stop(f"{path} is not ForeverProtLogger's SavedVariables file (expected 'ForeverProtLoggerDB = {{...}}')")
-    return lua.decode(body)
+    return resolve_shared(lua.decode(text[m.end():]))
+
+
+# Sections the addon stores once when consecutive snapshots are equal: the older snapshot holds
+# {"same_as": <newer snapshot id>} (Snap.SHARED in the addon).
+SHARED_SECTIONS = ("spellbook", "talents", "equipped", "bags")
+
+
+def resolve_shared(db):
+    """Replace each shared section reference with a copy of the data it points to, so readers see whole snapshots.
+    A reference whose chain ends nowhere (its snapshot was dropped) becomes None, as a missing section."""
+    if not isinstance(db, dict):
+        return db
+    snaps = [s for s in as_list(db.get("snapshots")) if isinstance(s, dict)]
+    by_id = {s.get("id"): s for s in snaps}
+
+    def target(value, name):
+        for _ in range(len(snaps) + 1):
+            if not (isinstance(value, dict) and "same_as" in value):
+                return value
+            holder = by_id.get(value.get("same_as"))
+            value = holder.get(name) if holder else None
+        return None
+
+    resolved = {}
+    for s in snaps:
+        for name in SHARED_SECTIONS:
+            v = s.get(name)
+            if isinstance(v, dict) and "same_as" in v:
+                resolved[(id(s), name)] = target(v, name)
+    for s in snaps:
+        for name in SHARED_SECTIONS:
+            key = (id(s), name)
+            if key in resolved:
+                s[name] = copy.deepcopy(resolved[key])
+    return db
 
 
 def as_list(x):
@@ -1332,11 +1369,14 @@ EFFECT_PATTERNS = [
     (r"\b[Ii]ncreases spell damage and healing by (?:up to )?" + _N, "sp"),
     (r"\b(\d+)% haste", "haste_pct"),
     (r"\ball resistances (?:are )?increased by " + _N, "resist"),
-    (r"\b(?:Shadow|Fire|Frost|Nature|Arcane) resistance (?:is )?increased by " + _N, "resist"),
+    # one school: resist_fire, resist_shadow, ... ("resist" alone is all of them)
+    *((rf"\b{sch} resistance (?:is )?increased by " + _N, "resist_" + sch.lower())
+      for sch in ("Shadow", "Fire", "Frost", "Nature", "Arcane")),
     (r"\b[Ii]ncreases (?:the target's |your |their )?(?:melee )?[Aa]ttack [Pp]ower by " + _N, "ap"),
     (r"\b[Rr]anged [Aa]ttack [Pp]ower (?:is )?increased by " + _N, None),
     (r"\bIncreases (?:the target's |your |their )?[Rr]anged [Aa]ttack [Pp]ower by " + _N, None),
-    (r"\bIncreases (?:Shadow|Fire|Frost|Nature|Arcane) [Rr]esistance by " + _N, "resist"),
+    *((rf"\bIncreases {sch} [Rr]esistance by " + _N, "resist_" + sch.lower())
+      for sch in ("Shadow", "Fire", "Frost", "Nature", "Arcane")),
     (r"\b[Cc]hance for a melee, ranged,? or spell critical(?: strike)? by (\d+(?:\.\d+)?)%", "crit_pct"),
     (r"\b[Cc]hance to hit (?:with all spells and attacks )?by (\d+(?:\.\d+)?)%", "hit_pct"),
 ]
@@ -1538,6 +1578,10 @@ def classify_auras(snap, consts, buff_info):
             if used:
                 rec["value_source"] = "tooltip"
             rec["effects"] = eff
+        if ent.get("per_stack"):
+            stacks = a.get("stacks") if isinstance(a.get("stacks"), (int, float)) and a.get("stacks") > 0 else 1
+            rec["effects"] = {k: v * stacks for k, v in rec["effects"].items()}
+            rec["notes"].append(f"{stacks:g} stack{'s' if stacks != 1 else ''}")
         known.append(rec)
     # Oils and stones on the weapons: the tooltip line names them; their values come from constants.yaml.
     wtab = consts.get("weapon_buffs") or {}
@@ -1870,6 +1914,29 @@ def unit_stat(st, i):
     return num(lua_array_value(row, 2))
 
 
+def snapshot_resistances(snap):
+    """{school: total resistance} from a snapshot's UnitResistance rows (schools 2-6), where readable."""
+    st = snap.get("stats") or {}
+    out = {}
+    for i, sch in enumerate(RES_SCHOOLS, start=3):
+        r = num(lua_array_value(lua_array_value(st.get("UnitResistance"), i), 2))
+        if r is not None:
+            out[sch] = r
+    return out
+
+
+def resistances_in_pulls(snaps, in_effect):
+    """Pull-weighted mean resistance per school over the snapshots in effect at the pulls: the resistance the
+    logged magic damage already passed."""
+    by_id = {s.get("id"): s for s in snaps}
+    sums, weights = {}, {}
+    for sid, k in in_effect.items():
+        for sch, r in snapshot_resistances(by_id.get(sid) or {}).items():
+            sums[sch] = sums.get(sch, 0) + r * k
+            weights[sch] = weights.get(sch, 0) + k
+    return {sch: sums[sch] / weights[sch] for sch in sums}
+
+
 def char_recorded(snap, auras):
     st, h = snap.get("stats") or {}, snap.get("header") or {}
     c = {}
@@ -1918,7 +1985,9 @@ def char_recorded(snap, auras):
     return c
 
 
-REMOVED_KINDS = frozenset(("group", "camp", "world", "consumable"))      # buffs the buff-independent CHAR takes off
+# Buffs the buff-independent CHAR takes off. "proc" is a gear effect whose average the model already adds (a set
+# bonus in set_thresholds), so the stacks up when the snapshot was taken would count twice.
+REMOVED_KINDS = frozenset(("group", "camp", "world", "consumable", "proc"))
 
 
 def helpful_auras(snap):
@@ -1935,7 +2004,7 @@ def weapon_buff_names(snap):
 def shows_in_stats(buff):
     """Whether a classified buff changes a stat char_recorded compares: not resistances or periodic mana, and not a
     camp's mana per 5 seconds, which GetManaRegen leaves out."""
-    keys = set(buff["effects"]) - {"resist", "mana_per_s"}
+    keys = {k for k in buff["effects"] if not k.startswith("resist")} - {"mana_per_s"}
     if buff["kind"] == "camp":
         keys.discard("mp5")
     return bool(keys)
@@ -2050,6 +2119,10 @@ def buff_independent(rec, auras, consts, conv, items, weapon):
         setv("MP5", val["MP5"] - flat("mp5"), f"{-flat('mp5'):+} MP5 from buffs")
     if flat("sp"):
         setv("SP", val["SP"] - flat("sp"), f"{-flat('sp'):+} spell power from buffs")
+    for sch in RES_SCHOOLS:                     # Shadow Protection, Mark of the Wild and the like
+        dres = flat("resist") + flat("resist_" + sch.lower())
+        if dres and val.get("RES_" + sch) is not None:
+            setv("RES_" + sch, max(0, val["RES_" + sch] - dres), f"{-dres:+} {sch.lower()} resistance from buffs")
     haste = 1.0
     for b in removed:
         haste *= 1 + b["effects"].get("haste_pct", 0) / 100
@@ -2608,7 +2681,7 @@ def char_vs_pulls(snap, auras, pairs, consts, buff_info, snaps):
     for kind, names in (consts.get("buffs_by_name") or {}).items():
         for nm in names:
             by_name[nm] = kind
-    removable = {"group", "camp", "world", "consumable", "class_buff"}
+    removable = {"group", "camp", "world", "consumable", "class_buff", "proc"}
 
     def name_of(sid):
         info = buff_info.get(sid) or buff_info.get(str(sid)) or {}
@@ -3203,6 +3276,7 @@ def build(args, consts, out=None):
     n = len(matched)
     P = f"pulls:n={n}"
     summ = lv["summary"]
+    log_res = resistances_in_pulls(snaps, vs_pulls["snapshots_in_effect"])
     fight = {
         "MOB_LVL": V(lv["MOB_LVL"], P, n=lv.get("MOB_LVL|n"), se=rnd(se.get("MOB_LVL"), 2),
                      note="median level of the mobs that attacked you (those whose level the log shows)"),
@@ -3223,6 +3297,10 @@ def build(args, consts, out=None):
         if lv.get("MAG_" + sch) is not None:
             fight["MAG_" + sch] = V(rnd(lv["MAG_" + sch], 3), P,
                                     note=f"{sch.lower()} share of the non-swing damage you took (landed + absorbed)")
+            if sch in log_res:
+                fight["LOG_RES_" + sch] = V(rnd(log_res[sch], 1), "snapshot",
+                                            note=f"{sch.lower()} resistance in the snapshots in effect at the pulls "
+                                                 "(buffs at snapshot time included)")
     tal_v = talent_values(tal, book, lv, se, n)
     te_check = target_effects_check(matched) if absorbs_read else None
     if te_check and te_check["note"]:

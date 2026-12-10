@@ -207,6 +207,31 @@ Native casts and aura events resolve the four-charge limit on Holy Shield, separ
 
 The comparison assumes Righteous Fury for both candidate and recorded cast schedules. Native aura changes and the addon's buffs show that it expired on pull #50 and was recast on #57. Measured threat on each enemy and the optimal taunt target still need matched threat samples. [Rotation workflow](../README.md#rotation-comparison)
 
+## Redoubt procs on every swing (2026-12-10)
+
+`scripts/redoubt_rate.py` credits each Redoubt aura applied or refreshed on Phiir to the attack that reached him within
+0.06 s before it. It counts only isolated attacks, with no other attack within 0.06 s on either side: in a pack a
+proc after two attacks at once can't be credited to one of them. That leaves out 182 procs and the attacks around
+them. Over the logs of 6, 8 and 9 Dec:
+
+| Attack | Count | Redoubt procs |
+|---|---:|---:|
+| Swing that hit | 2,047 | 10.7% +/- 0.7 |
+| Swing partly blocked | 1,064 | 10.2% +/- 0.9 |
+| Swing missed | 366 | 12.3% +/- 1.7 |
+| Swing dodged | 301 | 8.6% +/- 1.6 |
+| Swing parried | 295 | 11.2% +/- 1.8 |
+| Swing blocked in full | 267 | 9.4% +/- 1.8 |
+| Swing absorbed in full | 394 | 10.7% +/- 1.6 |
+| Swing crit | 130 | 9.2% +/- 2.5 |
+| Physical special that hit | 447 | 7.6% +/- 1.3 |
+| Magic spell that hit | 254 | 0.0% |
+
+Every melee swing has the 10% chance, also the ones you avoid; the tooltip says "damaging melee hit". Magic spells
+don't proc it. The simulator rolled Redoubt only on swings that landed; `TALENTS.REDOUBT_ANY_SWING` (default True)
+now rolls it on every swing. Blocked physical specials also use a Redoubt charge (78 of 665 charges used in the
+8 Dec log), which the simulator doesn't model: it has no specials.
+
 ## Resisted magic damage (2026-12-10)
 
 Phiir's resistances in snapshot #49: Fire 7, Nature 7, Frost, Shadow and Arcane 0. The share of hostile magic damage
@@ -225,3 +250,23 @@ is unknown). The samples are too small to fit the slope per point of resistance.
 relative: it scales the logged damage, which already includes this base share, by the change in the average
 resisted, using classic's 0.75 x R / (5 x attacker level) per point. That slope still needs a check: the same
 spells taken with and without a resistance item, about 100 hits each.
+
+## Reckoning proc chances (2026-12-10)
+
+`scripts/reckoning_rate.py` credits each Reckoning aura applied to Phiir to a block or non-periodic crit he took
+within 0.06 s before it (procs land 10 to 50 ms after the hit). A crit is preferred when both are there, and each
+hit is credited once. The script leaves out blocks in the 1.5 s lockout after a block proc, and counts procs after a
+fully absorbed non-crit hit apart. The talent rank comes from the log's COMBATANT_INFO lines (written at boss pulls).
+Stretches before the first one or across a rank change count as "?".
+
+| Rank | Blocks | Per block | Tooltip | Crits | Per crit | Tooltip |
+|---|---:|---:|---:|---:|---:|---:|
+| 4 (6 and 8 Dec) | 1,013 | 25.5% +/- 1.4 | 32% if linear | 95 | 82.1% +/- 3.9 | 80% |
+| 5 (8 and 9 Dec) | 373 | 40.8% +/- 2.5 | 40% | 47 | 91.5% +/- 4.1 | 100% |
+| ? | 483 | 24.0% +/- 1.9 | | 55 | 80.0% +/- 5.4 | |
+
+Rank 5 matches its tooltip for blocks (40%). The crit rate is 91.5%, two standard errors below 100%; a few of those
+crits may be ones the tooltip excludes. Rank 4 procs on 25.5% of blocks, not the 32% the old model assumed
+(`RECK_BLOCK=0.32`, "linear from the 3/5 tooltip"). Its tooltip was never saved, so the rank-4 chance may simply be
+lower than a straight line. The model reads both chances from the current tooltip, which is rank 5, so nothing
+changes now.

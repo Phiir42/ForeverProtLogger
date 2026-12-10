@@ -309,7 +309,7 @@ def compare_profile(pulls, width, step, refine=False):
                 policies_tested=len(trials), policy_floor=rank[0], mana_matched=efficient, pulls=rows)
 
 
-def analyze(data, db, consts, paths, width, step, reference=None, refine=False):
+def analyze(data, db, consts, paths, width, step, reference=None, refine=False, formulas=False):
     snap, _, _ = gear.saved_character(data, db, consts)
     ref = reference or data
     ref_snap, _, _ = gear.saved_character(ref, db, consts)
@@ -343,7 +343,12 @@ def analyze(data, db, consts, paths, width, step, reference=None, refine=False):
                 raise ValueError(f"Missing native starting resources on pull {saved['index']}")
             current_pool = observed_mana + char["MANA"] - ref_char["MANA"]
             sp = char["SP"] + (cond["spell_power"] - ref_char["SP"] if cond["spell_power"] is not None else 0)
-            fields, direct, evidence = calibrate(model, data, fight, spells, mana=current_pool, spell_power=sp)
+            if formulas:  # ability values from game formulas (rotation_theory.py), not the logs' averages
+                from rotation_theory import with_formulas
+                calibration = with_formulas(data, snap, char, fight.get("MOB_LVL", inputs["FIGHT"]["MOB_LVL"]))
+            else:
+                calibration = data
+            fields, direct, evidence = calibrate(model, calibration, fight, spells, mana=current_pool, spell_power=sp)
             fields["consecration_primary_threat_per_tick"] *= coverage["fraction"][0]
             fields["consecration_extra_threat_per_tick"] *= coverage["fraction"][1]
             fields.update(shield_duration=spells[SHIELD]["duration"], shield_charges=spells[SHIELD]["charges"],
@@ -496,6 +501,50 @@ def describe(result):
     return "\n".join(lines) + "\n"
 
 
+ATTACKERS = re.compile(r"(\d+)(?:-(\d+)|(\+))? attackers?")
+
+
+def addon_data(result, consts, spells):
+    """The in-game display's table: each profile's shared priority and the timers the addon needs to follow it."""
+    profiles, used = [], set()
+    for name, profile in result["profiles"].items():
+        order = []
+        for action in profile["priority"]:
+            base = re.sub(r" \(Rank \d+\)$", "", action)
+            if base not in order:
+                order.append(base)
+        used.update(order)
+        entry = dict(label=name, priority=order, reserve_shield=bool(profile["reserve"]), pulls=len(profile["pulls"]),
+                     lower_ranks=[a for a in profile["priority"] if a not in order])
+        match = ATTACKERS.fullmatch(name)
+        if match:
+            low = int(match[1])
+            entry.update(kind="pack", min=low, max=int(match[2]) if match[2] else (99 if match[3] else low))
+        else:
+            entry.update(kind="boss")
+        profiles.append(entry)
+    missing = sorted(n for n in used if n not in spells)
+    if missing:
+        raise ValueError("The saved spellbook has no " + ", ".join(missing))
+    rules = {}
+    for name in sorted(used):
+        spell = spells[name]
+        rule = dict(spell_id=spell["spell_id"], cooldown=spell["cooldown"] or 0, gcd=spell["gcd"] != 0)
+        if name == SHIELD:
+            rule["duration"] = spell["duration"] or 10
+        elif name == GROUND:
+            rule["duration"] = 8                      # rotation_search: consecration_ticks x tick interval
+        elif name in (FURY, CRUSADER, WISDOM):
+            rule["duration"] = spell["duration"] or 30
+            if spell.get("judgement_duration"):
+                rule["judgement_duration"] = spell["judgement_duration"]
+        rules[name] = rule
+    # Every active spell the model saw, so the addon can name abilities learned since.
+    return dict(zone=result["zone"], level=result["level"], snapshot_id=result["snapshot"],
+                guid=consts["character"]["guid"], combat_levels=result["combat_levels"], profiles=profiles, spells=rules,
+                known=sorted(spells))
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--inputs", type=Path, required=True)
@@ -507,6 +556,9 @@ def main():
     parser.add_argument("--beam-width", type=int, default=128)
     parser.add_argument("--step", type=float, default=0.5)
     parser.add_argument("--refine", action="store_true", help="Repeat timed search at half the interval and twice the width")
+    parser.add_argument("--addon-data", type=Path, help="Also write the in-game display's table (RotationData.lua)")
+    parser.add_argument("--formulas", action="store_true",
+                        help="Take each ability's damage and hit chances from game formulas instead of the logs")
     args = parser.parse_args()
     try:
         if not (args.beam_width > 0 and 0 < args.step <= 1):
@@ -515,10 +567,15 @@ def main():
         c = gear.fe.load_constants()
         db = gear.fe.load_sv(args.sv or data.get("saved_variables") or c["paths"]["saved_variables"])
         ref = gear.model_modes.load_inputs(args.reference_inputs) if args.reference_inputs else None
-        result = analyze(data, db, c, args.logs, args.beam_width, args.step, ref, args.refine)
+        result = analyze(data, db, c, args.logs, args.beam_width, args.step, ref, args.refine, args.formulas)
         gear.write_atomic(args.report, describe(result))
         if args.json:
             gear.write_atomic(args.json, json.dumps(result, indent=2, allow_nan=False) + "\n")
+        if args.addon_data:
+            snap, _, _ = gear.saved_character(data, db, c)
+            table = addon_data(result, c, observations.spell_rules(snap))
+            gear.write_atomic(args.addon_data, "-- Generated locally by scripts/rotation_report.py\nFPLRotationData = "
+                              + gear.lua(table) + "\n")
     except (ValueError, OSError, gear.fe.Stop) as exc:
         parser.exit(2, f"Cannot compare rotations: {exc}\n")
     print(f"{result['zone']}, {len(result['profiles'])} profiles -> {args.report}")

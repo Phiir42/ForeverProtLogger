@@ -53,6 +53,7 @@ diagnostics about what can be read in combat.
 | `/fpl reset [snapshots\|pulls\|all]` | Confirm dialog, then delete. `snapshots` takes the text archive with it, `pulls` the buff descriptions. Default `all` = snapshots, text archive, pulls, buff descriptions, bank scan, probe output and errors. Settings are kept, and snapshot and pull IDs keep counting. |
 | `/fpl autolog on\|instance\|off` | Select all zones, dungeons and raids only, or manual control. The default is all zones. Omit the argument to show the state. |
 | `/fpl threat on\|off` | Toggle threat samples. With no argument, show current or last sampled pull and Righteous Fury at its start. Out of combat, also check current Righteous Fury and logging. |
+| `/fpl rotation [auto\|boss\|1\|2-4\|5+\|buttons\|reads\|help]` | Show or hide the rotation display, pick its pull size, turn the action bar outline on or off, or show what the last pull let it read. See [Rotation display](#rotation-display-rotationlua). |
 | `/fpl debug on\|off` | Debug mode. |
 | `/fpl probe` (debug) | API probe, saved to `DB.probe`, shown in the popup. |
 | `/fpl probe show` (debug) | Reopen the last probe. |
@@ -62,10 +63,14 @@ diagnostics about what can be read in combat.
 Export text is valid JSON. It contains no `|` character at all: links are omitted, display
 strings are stripped of markup, and any remaining `|` is written as the JSON escape `\u007c`.
 
-Chat reminders: after a snapshot is stored, one line ending in "/reload or log out to
-write it to disk" ("Not saved: …" in a session that isn't saving, see the schema). When
-leaving an instance after pulls were recorded there, one line saying how many pulls were
-recorded there and how many since login are not yet on disk.
+Events used only by the probe (the counted `PROBE_EVENTS`, and the power, nameplate and cast samples) are
+registered only in debug mode, from `/fpl debug on` until the next `/reload`.
+
+Chat: the addon is quiet outside debug mode (`/fpl debug on`). Automatic messages print only there: the
+version line at login, "snapshot #N saved ... /reload or log out to write it to disk", the reminder when
+leaving an instance after recording pulls there, and combat logging turning on or off. A snapshot you ask
+for with `/fpl snapshot`, answers to commands, errors, failures to switch combat logging, and the warning
+that a newer SavedVariables file isn't being saved ("Not saved: ...") always print.
 
 ## Automatic snapshots
 
@@ -121,6 +126,16 @@ Older ones are slimmed (`slim = true`): `spellbook`, all `tooltip` lists, `bags`
 `link`s and unranked talent nodes are removed; `header`, `stats`, `auras` (without
 tooltips), `talents` (ranked nodes, without descriptions) and `equipped` (item strings,
 names, stats) stay, so gear and level history remain.
+
+**Shared sections:** when a snapshot is stored, each of its predecessor's `spellbook`, `talents`, `equipped` and
+`bags` that is exactly equal (compared as JSON text, `v_*` keys included) is replaced in the predecessor by
+`{ same_as = <newer id> }`. The data stays in the newer snapshot; a chain of references ends at the snapshot that
+holds it, and the newest snapshot always holds all four. Only snapshots both whole or both slim share. When a
+whole snapshot is slimmed, its shared `equipped` and `talents` become copies first, and it then shares with a slim
+predecessor. A retry that replaces or removes the newest snapshot gives the predecessor its data back first.
+Files written before this (`shared_sections` unset) are shared once, 2 seconds after the login snapshot.
+`fpl_export.load_sv` resolves the references, so every PC script sees whole snapshots. On Phiir's file of
+2026-12-10 this took it from 4.2 MB to 3.0 MB with no data lost.
 
 **Text archive (`DB.texts`):** after a snapshot is stored (or replaced), every distinct
 text in it is kept once, so slimming loses no text: item tooltips (key `item_string#h`),
@@ -227,6 +242,96 @@ zeros dropped; `tanking` is 1 or 0. Threat samples are kept on the last
 `settings.keep_threat_pulls` (default 100) pulls; older pulls lose `threat` when pulls are
 trimmed, and keep everything else.
 
+## Rotation display (`Rotation.lua`)
+
+`Rotation.lua` shows the ability priority for each pull size. The orders come from `scripts/rotation_report.py`:
+`FPLRotationData` in `RotationData.lua` (written by `--addon-data`, installed by `deploy.ps1` after the addon's files)
+when it is this character's, else the built-in table in `Rotation.lua` (Zul'Farrak, level 48, snapshot #22).
+
+- **Spells from the game.** At login, level-up, a new spell or a talent change (out of combat, a second after the
+  event; a change in combat waits for its end) the module reads the spellbook (`C_SpellBook`, confirmed) for the
+  highest known rank of each ability, its cooldown and global cooldown (`GetSpellBaseCooldown`) and its duration
+  (" for N sec" or " over N sec" in `C_Spell.GetSpellDescription`). An ability the player doesn't know is left out
+  of every order; one learned later joins it. A cooldown the export shortened for talents (Judgement, 8 s rather
+  than 10 s) is kept. Without a readable spellbook the table's own spell IDs and timers are used.
+- **New abilities.** A known spell that the table's `known` list (the export's spellbook) lacks and whose description
+  mentions damage to an enemy or target is named on the frame: "Not ranked yet (rerun on the PC)". Placing it in the
+  order needs the PC model.
+
+- **The list.** A movable, non-secure frame lists the chosen profile's order, one line per ability with the
+  condition the model uses, plus "Keep enough mana for Holy Shield" when the profile reserved that mana and a line
+  for lower Consecration ranks. The list needs no reads in combat.
+- **Profile.** `/fpl rotation auto|boss|1|2-4|5+` (default `auto`). In auto, a pull uses the boss profile when
+  `ENCOUNTER_START` fired, `UnitExists("boss1")` is true or the target is a `worldboss`. If none of those works on
+  Forever, a boss needs `/fpl rotation boss`. Otherwise it counts nameplate units on the player's
+  threat table (`UnitDetailedThreatSituation("player", "nameplateN")` not nil), keeps the pull's peak and picks the
+  pack profile whose range holds it. The target counts as one when it has the player on its threat table, so a
+  single enemy is seen with enemy nameplates hidden; counting more needs them shown. With no readable count in a
+  pull the title says "pull size unknown". The export's profiles count the enemies that attacked the player in the whole
+  pull, so the peak is an approximation. Before any pull it shows the 2-4 profile. The boss profile comes from the
+  zone's boss pulls (one Gahz'rilla pull on 9 December).
+- **Next ability.** The highlight repeats `rotation_search.run_priority`'s skips. It times seals, Holy Shield and
+  Consecration from the player's own `UNIT_SPELLCAST_SUCCEEDED` events with the durations from the export.
+  Cooldowns come from `C_Spell.GetSpellCooldown` when its fields are plain; a duration of 1.5 s or less is the global
+  cooldown and doesn't count. When the fields are hidden, the cooldowns come from the export timed from the last cast
+  seen. `C_Spell.IsSpellUsable` skips an ability it reports unusable; Hammer of Wrath needs it to say usable. A
+  hidden spell ID in a cast turns the highlight off for the rest of the pull ("hidden in combat, use the list").
+  Another character's table is ignored for the built-in one. Mana is hidden, so the mana reserve
+  isn't enforced, and Holy Shield's charges aren't tracked: Holy Shield is down when its duration ends. The
+  ranking itself comes from the PC: after a gear or talent change the order stays the table's until the comparison
+  is rerun. An error saves its text with the pull and stops the highlight until the next pull.
+- **Action bar.** The next ability's buttons get the retail proc highlight: a looping flipbook of the client's
+  `UI-HUD-ActionBar-Proc-Loop-Flipbook` atlas (6 x 5 frames, 1 s a loop, 1.4 times the button), in a child frame the
+  module creates 40 levels above the button (above EllesmereUI's borders). Without that atlas or flipbook animations
+  it draws a green outline. The button itself is never changed. Buttons are found by name (default bars, Bartender4,
+  ElvUI, EllesmereUI's `EABButton1`-`180`) and then across the whole UI (`EnumerateFrames`); only shown buttons are
+  outlined, since a bar addon hides Blizzard's. A button's slot is its "action" attribute (EllesmereUI rewrites it
+  when a bar pages), LibActionButton's `_state_action`, or, out of combat only, its `action` field (protected in
+  combat; EllesmereUI's code notes that reading it there taints). `GetActionInfo` names the spell (a macro through
+  `GetMacroSpell`), matched by name so any rank counts. `/fpl rotation buttons` turns it off or on; hiding the frame
+  clears it; `/fpl rotation check` lists what it found and saves it in `FPLRotationDB.button_check`. Observed
+  2026-12-10: the outline showed on Chris's EllesmereUI bars once hidden buttons were skipped.
+- **Self-buffs out of combat.** Outside a pull the rotation doesn't glow. The self-buffs to cast do instead, and the
+  frame's next line reads "Before the pull: ...": Righteous Fury when it is missing or has under 5 minutes left (the
+  pre-pull rule in the mechanics reference), and one blessing when the player's own is missing or has under 5
+  minutes left. The blessing is the known one of Kings, Might and Wisdom worth most with the stat weights of the
+  pull size's gear score profile (`FPLGearScores`, Stamina = 1): Kings is its percent (from its description) of the
+  five stats now (`UnitStat`), Might its attack power, Wisdom its mana per 5 seconds, each times the stat's weight.
+  Without a score table: Kings, Might, Wisdom. A blessing type someone else already put on the player is skipped,
+  and so is Kings under another buff whose tooltip says "all stats" (a camp's Fish Bowl; whether they stack on
+  Forever isn't checked). Auras are read with `C_UnitAuras.GetAuraDataByIndex` and
+  `C_TooltipInfo.GetUnitBuffByAuraInstanceID`; when any is hidden nothing glows.
+- **API tests.** On its own 5 seconds after each login or `/reload` and 3 seconds into each pull (or with
+  `/fpl rotation test`), the module calls every `Get`, `Is`, `Has` and
+  `Can` function of `C_DamageMeter` and `C_AssistedCombat` with no arguments (never anything that changes state, such
+  as a reset) and saves each result's type, or "secret", "nil", "missing" or the error, in
+  `FPLRotationDB.api_tests` under `idle_world`, `idle_instance`, `combat_world` or `combat_instance`. Each saved pull
+  also records `instance` (the `IsInInstance` type), so its `reads` show what dungeons hide.
+- **Cost.** The list refreshes 10 times a second in a pull and once a second outside one, and a line is written
+  only when its text changes. The action bars are read again after `ACTIONBAR_SLOT_CHANGED`,
+  `ACTIONBAR_PAGE_CHANGED`, `UPDATE_BONUS_ACTIONBAR`, `UPDATE_MACROS` or `PLAYER_ENTERING_WORLD` (the first is
+  assumed on Forever, not probed), and otherwise every 5 seconds; the whole-UI frame scan runs only when no button
+  was found (at most once a minute) or after `PLAYER_ENTERING_WORLD`. The self-buff check reads the auras when
+  `UNIT_AURA` fires for the player (registered with `RegisterUnitEvent`), otherwise every 5 seconds. Attackers are
+  counted twice a second over the nameplates that `NAME_PLATE_UNIT_ADDED`/`_REMOVED` report, with one look at all
+  40 when a pull starts. `tests/measure_cost.py` counts the client calls and the module's Lua work per minute in
+  the mock.
+- **What a pull could read.** Each combat window from `PLAYER_REGEN_DISABLED` to `PLAYER_REGEN_ENABLED` stores a
+  record. `/fpl rotation reads` prints the last one.
+
+`FPLRotationDB` is a second SavedVariables table, so `ForeverProtLoggerDB`'s schema doesn't change:
+
+```
+settings   shown (boolean), buttons (boolean, the action bar outline), profile ("auto", "boss", "1", "2-4", "5+" or a profile label), point ({point, relativePoint, x, y})
+pulls[]    the last 20: start (time()), seconds, attackers (peak count, absent if never read), boss (true or absent),
+           casts (own casts matched to the table), picks (times the highlight changed), profile (label),
+           data_snapshot (the table's snapshot id), reads, error (the pull's first error, up to 200 characters)
+reads      kind -> "plain", "secret", "missing" or "error", joined with "+" when a pull saw more than one:
+           cast_unit, cast_id, spell_name, cooldown (the table), cooldown_fields (its start and duration), usable,
+           target, plates, plate_threat, target_threat, boss, action_info; encounter is "seen" when
+           ENCOUNTER_START fired
+```
+
 ## Auto-logging
 
 On `PLAYER_ENTERING_WORLD` and `ZONE_CHANGED_NEW_AREA` (after 2 s), and on `/fpl autolog`:
@@ -252,10 +357,10 @@ On `PLAYER_ENTERING_WORLD` and `ZONE_CHANGED_NEW_AREA` (after 2 s), and on `/fpl
 - `/fpl autolog off` hands logging FPL started over to the user: it stays on, and
   `autolog_owned` is cleared, so FPL won't switch it off on leaving.
 
-## SavedVariables schema 2 (`ForeverProtLoggerDB`)
+## SavedVariables schema 3 (`ForeverProtLoggerDB`)
 
 ```
-schema_version   2
+schema_version   3   (2 until 0.5: sections were never shared; 3 adds `{ same_as = id }`)
 addon_version    "0.2.1"
 migrated_from    schema the file was upgraded from (1), absent if it started at 2
 debug            boolean
@@ -477,7 +582,8 @@ in its unit type, map and NPC ID), and `UNIT_THREAT_LIST_UPDATE` firing in comba
 from counts: the 83 pulls made 4567 threat reads, while the first read, the 1 s tick and the
 target changes allow at most 2257, and 70 pulls exceed what those allow).
 
-**Assumed** (not yet seen working on Forever): the `ITEM_ENCHANT_TIME_LEFT_*` and
+**Assumed** (not yet seen working on Forever): for the rotation display, plain spell IDs from `UNIT_SPELLCAST_SUCCEEDED` in combat (the 0.2.0 probe's samples had them, with mana hidden), the
+`ENCOUNTER_START` event, `C_Spell.GetSpellCooldown` fields in combat, `C_Spell.IsSpellUsable`, `UnitExists` and `UnitDetailedThreatSituation` on nameplate units in combat, and `UnitExists("boss1")`; the `ITEM_ENCHANT_TIME_LEFT_*` and
 `TRANSMOGRIFIED_HEADER` strings, `LoggingCombat(false)` switching logging off,
 `C_RestrictedActions.CheckAllowProtectedFunctions` (not called), the restriction-type `Enum`
 table, GameTooltip `SetHyperlink`, `C_TooltipInfo.GetUnitDebuffByAuraInstanceID`,
@@ -488,8 +594,8 @@ missing one is recorded in the snapshot's `missing` or `api` fields, never an er
 
 ## Test scenarios (harness in `tests/`)
 
-1. All code loads under Lua 5.1 with no error; `/fpl` exists; login prints one line.
-2. The real schema-1 file (`tests/fixtures/sv_v1_real.lua`) upgrades to schema 2 and
+1. All code loads under Lua 5.1 with no error; `/fpl` exists; login prints nothing outside debug mode.
+2. The real schema-1 file (`tests/fixtures/sv_v1_real.lua`) upgrades to the current schema and
    keeps `debug` and `probe`.
 3. Baseline snapshot after login holds the probe's values (stats, 6 auras with Kings from
    "player", 14 ranked talent nodes and 37 points, Holy Shield at slot 49 with its 4

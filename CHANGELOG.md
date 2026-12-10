@@ -1,5 +1,27 @@
 # Changelog
 
+## Redoubt procs on every swing (2026-12-10)
+
+- The logs show Redoubt's 10% chance on every melee swing at you, including misses, dodges, parries and full blocks (about 10% each over 6,000 swings), not only on hits that land. The simulator now rolls it on every swing (`TALENTS.REDOUBT_ANY_SWING`, default True). Redoubt is up more often, so block value and avoidance weigh a little more: in the default output Dodge and Parry go from 3.61 to 4.17 and Block value from 2.16 to 2.29 per point, in Stamina equivalents. `scripts/redoubt_rate.py` measures the proc chance by attack type.
+
+## Rotation from game formulas (2026-12-10)
+
+- `model/ability_formulas.py` derives each ability's per-hit damage from its rank's tooltip less the spell power coefficient times the tooltip's spell power, and the miss, dodge, parry and glancing chances from the level difference (Classic formulas, Forever's single hit stat). Righteous Fury multiplies (x1.8 x1.9 on Holy). Lower Consecration ranks keep the full coefficient.
+- `scripts/rotation_theory.py` searches the best priority for a described fight (enemy level, count, pull length, starting mana) with those values, and tries each lower Consecration rank in place of the highest. `--check` compares them with an export's log values. `rotation_report.py --formulas` uses them for recorded pulls.
+- Checked on the 9 December exports: Seal of Fury, Judgement, Consecration and Holy Shield bases are within 0.1-3.7% of the logs' (Wailing Caverns, 25 pulls; Zul'Farrak, 17). The best order is the same with formula and log values, and the modeled threat per second differs by 2.5% and 0.1%.
+- Three terms no tooltip shows are fitted to the logs: Holy Strike's Holy part gains 0.054 per spell power above its tooltip slope (83 hits), Retribution Aura 0.056 per spell power (its tooltip shows none), and Judgement crits 6.6 points below the sheet's crit (fits 26.2%, 4.8% and 4.9% in three logs). Judgement's miss chance is the melee miss less hit.
+- `rotation_theory.py` reports damage taken per second beside threat, and `--min-prevention` keeps the order's prevented damage near the best. `build_item_scores.py --formulas` scores gear with the formula values; on the Zul'Farrak export the weights stay within about 10% of the log-based ones (Spell power +6%, Intellect +8%, Strength -10%).
+- `rotation_theory.py --shieldsworn` compares each fight with Forever's Shieldsworn talent (from the talent's text in the saved talents; Chris's snapshot has it at rank 0 of 1). Each landed strike returns Shield Specialization's full 4% of maximum mana, since the text says the strike triggers it without its cooldown. In Zul'Farrak it adds 40% threat against 1 enemy and 29% against 4; in Wailing Caverns 18% and 10%. Its spell blocking isn't modeled.
+- `rotation_theory.py --set LEVEL=N` gives the abilities, ranks and mana costs of a level-N character; other stats still come from the export unless set.
+- `shieldsworn_respec.py` simulates every respec into Shieldsworn from a 27/12 build (Pursuit of Justice and two of Benediction, Improved Judgement and Conviction out; Shieldsworn and three of Iron Creed, Toughness and Anticipation in). On the Zul'Farrak export every one beats the current build by 35-44% threat on 1 enemy and 24-31% on 4, and takes 2-22% less damage. The best: Iron Creed to 3/3 plus one Anticipation, dropping a Benediction and an Improved Judgement rank. Taking Iron Creed to 3/3 matters most; among those builds the other choices move threat by up to 4 points. If the strike's refund shares the blocks' 3 s cooldown (`--shared-cooldown`), the gains are 27-36% and 12-18%. The script stops unless the snapshot has the 0/27/12 build it starts from.
+- `--set LEVEL=N` leaves Seal of the Crusader out below the export's level (its ranks aren't parsed); passive talents stay the export's.
+- The gear model no longer stops on enemies far below your level: block fills what avoidance and crits leave of the attack table. Gear scores for the Wailing Caverns export now build for 3 of its 8 profiles instead of stopping; the other 5 are left out because Seal of Fury's absorbs cover all modeled damage. Rotation calibration runs in that case too (`threat_only`). Zul'Farrak's gear scores are unchanged.
+
+## Background refresh (2026-12-10)
+
+- `fpl_refresh.py` reruns the export, gear scores and rotation comparison for the latest dungeon run and installs the two generated tables in the game; `--watch` does it after each save, and `install-refresh-task.ps1` starts the watcher at Windows logon. It installs only changed tables and never the addon's code.
+- The 5-piece set proc Ogre Dominance (Stamina per stack) is a "proc" buff: counted per stack and taken off the buff-independent character, since the set bonus's average is valued already. It stopped the export before.
+
 ## Pre-scoring items you don't have yet (2026-12-10)
 
 - `scripts/prescore_items.py` scores a list of items (`scripts/candidates/*.yaml`: name, slot, stats in the model's names) against your gear and an export's encounter profiles, as if they were in your bags. `scripts/candidates/alcaz_prison.yaml` lists the Alcaz Prison drops and quest rewards with their Forever stats. The Girdle of Extracted Answers' damage on block counts as Mithril Spike damage per proc; conditional and use effects are listed as not counted.
@@ -9,6 +31,31 @@
 - Fire, Nature, Frost, Shadow and Arcane resistance on items are now scored. The export splits the non-swing damage you took by school (`MAG_FIRE` and so on, shares of the model's non-swing damage) for each encounter, and reads your resistances from the snapshot (`RES_FIRE` and so on, buffs included). More resistance cuts its school's damage by the change in the average resisted, 0.75 x R / (5 x attacker level) [classic's formula, not yet checked on Forever]. A resistance gets a weight only in encounters where that school hit you; the tooltip's profiles carry 0 for the others.
 - On the Zul'Farrak run of 9 Dec, Gahz'rilla's frost damage gives Frost resistance 0.41 Stamina per point; Fire resistance is worth about 0.06 in packs. Wailing Caverns' non-swing damage was all Nature.
 - Each resistance comes from the client twice (`RESISTANCE<n>_NAME` and `ITEM_MOD_<SCHOOL>_RESISTANCE_SHORT`); only the first is counted. Holy resistance stays unscored and is named on the item.
+
+- From review: magic damage logged in older gear is projected from the resistance worn then (FIGHT `LOG_RES_<S>`, from the snapshots in effect at the pulls) to today's. Resistance buffs (Shadow Protection, Mark of the Wild) come off the buff-independent character, by school. `build_item_scores.py` stops on an export from before resistances were read. A tooltip estimate counts a resistance once though the game lists it under two tokens.
+
+## 0.5.0 (2026-12-10): rotation display in game
+
+- `Rotation.lua` shows the rotation comparison's shared priority for the pull size in a movable frame, with the model's condition for each ability, and marks the ability to use next from the player's own casts. `rotation_report.py --addon-data` writes the table (`RotationData.lua`), and `deploy.ps1` installs it. `/fpl rotation` shows or hides it, picks the pull size and prints what the last pull let it read.
+- The display reads the spellbook in game at login, level-up, a new spell and a talent change: each order holds the abilities known now, with their rank, cooldown and duration from the game. Without a PC table it uses the orders built into `Rotation.lua`. A new ability that damages enemies is named until the PC model ranks it.
+- Lighter on the CPU: the rotation display refreshes once a second out of combat and writes a line only when it changes; the action bars, auras and nameplates are read again on their events (or every 5 s) instead of on every refresh; the probe's own events are registered only in debug mode. In the mock, out of combat the module's Lua work per minute drops about 90% and in combat about 60%; `tests/measure_cost.py` measures it.
+- Each pull keeps the built-in damage meter's totals for the fight (`meter`: seconds, and damage done, damage taken, healing done and absorbs, each with the total and your own amount), read half a second after combat ends. A fallback for fights without a combat log; the meter's amounts are secret during combat.
+- The addon is quiet in chat outside debug mode: the login line, automatic snapshot lines, combat logging on/off and the instance reminder print only with `/fpl debug on`. The out-of-combat API test runs on its own after each login, and the in-combat one 3 s into each pull; the damage meter's sessions are tried with each session and meter type.
+- Out of combat the rotation doesn't glow; Righteous Fury and the best blessing (Kings, Might or Wisdom by the gear score's stat weights, skipping a type someone else gave you and Kings under a camp's all-stats buff) glow when missing or under 5 minutes.
+- The next ability's action bar buttons get a green outline (default bars, Bartender4, ElvUI). The target counts as one attacker when it has you on its threat table, so a single enemy picks the 1-attacker order with enemy nameplates hidden.
+- In the mock client the next-ability mark gives the same casts as `rotation_search.run_priority` over a 30-second fight. On Forever, whether spell IDs, cooldowns and nameplate threat are readable in combat is still unknown; the display saves what each pull could read in `FPLRotationDB`.
+
+- Fixes from review: a pull keeps the damage meter's totals only when the meter's fight matches it; the Judgement debuff counts on the mob it was judged on; a seal outside the rotation replaces the one recorded; `ENCOUNTER_START` before combat keeps the boss order; attackers are counted with the display hidden; a spell learned just before combat shows after it; a secret `IsInInstance` answer is never saved; `fpl_export` reads the SavedVariables file whichever table comes first.
+
+## Smaller saved file (2026-12-10)
+
+- Snapshots store a spellbook, talents, gear or bags section once when the next snapshot's is exactly the same: the older one holds `{same_as = <newer id>}`. Existing files are converted once at login. Nothing is lost: `fpl_export.load_sv` fills the sections back in for every PC script. Phiir's file went from 4.2 MB to 3.0 MB.
+
+- The SavedVariables schema is now 3, so an older addon that doesn't know shared sections leaves the file alone instead of misreading it. A file converted while you were in combat is converted after combat. Sections are compared exactly (before, numbers were compared to ten digits).
+
+## Worn item values in the score table (2026-12-10)
+
+- The score table now holds each worn item's own value per encounter profile (`equipped[slot].scores[i] = {value, caveats}`): what you would lose by taking the item off and leaving the slot empty, in Stamina equivalents. It counts the item's stats, enchant, trinket use effect and the scored set bonuses it holds up, so each set piece's value includes the whole bonus and set pieces don't add up. It also counts a shield's armor, block value and Mithril Spike. A weapon's damage and speed and a shield's block chance and Holy Shield are not counted, because the model always has a weapon and a shield on; their caveats say so. A worn item with hit says its value assumes you are right at the hit cap. The readable report has a new "Worn items" table. The tooltip doesn't show these yet.
 
 ## 0.4.1 (2026-12-10): out-of-date score table in tooltips
 
@@ -59,7 +106,7 @@
 ## Effects on the target (2026-12-09)
 
 - The exporter leaves hits on a mob under a damage-changing aura out of each ability's per-hit values (mean damage and the fit on spell power). Twilight Lieutenants in Krol'dok Stronghold cast Shield Wall on themselves, and hits on them during it deal a quarter of the log's base figure. Warrior mobs in Defensive Stance take 0.90 of it. `constants.yaml` (`target_effects`) lists Shield Wall, Defensive Stance, Berserker Stance (provisional), Curse of the Elements, and Judgement of the Crusader from any caster (before, only your own). Any other non-crit hit further from its base than rounding is also left out, with the auras on that mob reported in `checks.target_effects`. Killing blows count under the auras the log removes just before them. Over the 20 logs of 7 Nov – 9 Dec, 6,469 hits leave the per-hit values, 5,147 of them under Defensive Stance, and no hit away from its base is left unexplained. The exports of the recorded Zul'Farrak and later pulls are unchanged. Crit multipliers and the other values from the parser's per-pull sums still count these hits.
-- `scripts/target_effects.py` measures each aura's effect on your hits from the logs. [Effects on the target](README.md#effects-on-the-target-target_effectspy)
+- `scripts/target_effects.py` measures each aura's effect on your hits from the logs. [Effects on the target](docs/pc-tools.md#effects-on-the-target-target_effectspy)
 
 ## Local rotation model (2026-12-09)
 

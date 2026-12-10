@@ -249,13 +249,14 @@ buffs:
   8163: {name: "Strength of Earth", rank: 3, kind: group, effects: {str: 25}}
   10491: {name: "Mana Spring", rank: 2, kind: group, effects: {mana_per_s: 3.0}}    # "Gain 6 mana every 2 seconds"
   10609: {name: "Windfury Totem", rank: 2, kind: group, effects: {}}                # extra attacks: in CONST_DPS
-  10957: {name: "Shadow Protection", rank: 2, kind: group, effects: {resist: 45}}
+  10957: {name: "Shadow Protection", rank: 2, kind: group, effects: {resist_shadow: 45}}
   8095: {name: "Armor", rank: 3, kind: consumable, effects: {armor: 180}}          # Scroll of Protection III
   16609: {name: "Warchief's Blessing", kind: world, effects: {hp: 300, mp5: 10, haste_pct: 15}}   # haste shows in UnitAttackSpeed (1.90 -> 1.652)
   1249519: {name: "Well Fed", kind: consumable, effects: tooltip}
   20217: {name: "Blessing of Kings", kind: class_buff, effects: {stat_mult: 1.10}}
   10300: {name: "Retribution Aura", rank: 4, kind: class_buff, effects: {}}
   1229741: {name: "Camp Benefits", kind: camp, effects: camp}
+  1324308: {name: "Ogre Dominance", kind: proc, effects: {sta: 1}, per_stack: true}   # 5-piece set proc: "Stamina by 1 for 30 sec, stacking up to 20 times"
   # ---- Group buffs, every rank (Wowhead Forever spell data, read 2026-12-09; ranks inferred from Classic ID order).
   # The export reads each buff's own tooltip too and uses its numbers, so a rank whose value differs is reported.
   1243: {name: "Power Word: Fortitude", rank: 1, kind: group, effects: {sta: 4}}
@@ -308,9 +309,9 @@ buffs:
   11550: {name: "Battle Shout", rank: 5, kind: group, effects: tooltip}
   11551: {name: "Battle Shout", rank: 6, kind: group, effects: tooltip}
   25289: {name: "Battle Shout", rank: 7, kind: group, effects: tooltip}
-  976: {name: "Shadow Protection", rank: 1, kind: group, effects: {resist: 30}}
-  10958: {name: "Shadow Protection", rank: 3, kind: group, effects: {resist: 60}}
-  27683: {name: "Prayer of Shadow Protection", rank: 1, kind: group, effects: {resist: 60}}
+  976: {name: "Shadow Protection", rank: 1, kind: group, effects: {resist_shadow: 30}}
+  10958: {name: "Shadow Protection", rank: 3, kind: group, effects: {resist_shadow: 60}}
+  27683: {name: "Prayer of Shadow Protection", rank: 1, kind: group, effects: {resist_shadow: 60}}
   # Paladin blessings and auras: yours are kept, another paladin's are taken off.
   19740: {name: "Blessing of Might", rank: 1, kind: class_buff, effects: {ap: 14}}
   19834: {name: "Blessing of Might", rank: 2, kind: class_buff, effects: {ap: 25}}

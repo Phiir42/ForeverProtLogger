@@ -75,9 +75,14 @@ class ScorePipeline(unittest.TestCase):
     def install(self):
         shell = shutil.which("pwsh") or shutil.which("powershell")
         if shell:
+            # A stand-in rotation table, so a local inputs\RotationData.lua doesn't enter the test.
+            rotation = self.score_file.with_name("RotationData.lua")
+            rotation.write_text("FPLRotationInstalled = true\n", encoding="utf-8")
             subprocess.run([shell, "-NoProfile", "-File", str(ROOT / "scripts" / "deploy.ps1"),
-                            "-Destination", str(self.addon), "-ScoreData", str(self.score_file)],
-                           capture_output=True, check=True)
+                            "-Destination", str(self.addon), "-ScoreData", str(self.score_file),
+                            "-RotationData", str(rotation)], capture_output=True, check=True)
+            manifest = (self.addon / "ForeverProtLogger.toc").read_text(encoding="utf-8").split()
+            self.assertEqual(manifest[-3:], ["Rotation.lua", "ItemScoreData.lua", "RotationData.lua"])
         else:
             # Exercise the same module load order on systems without Windows deployment tools.
             shutil.copyfile(self.score_file, self.addon / "ItemScoreData.lua")

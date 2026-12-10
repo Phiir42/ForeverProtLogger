@@ -35,6 +35,15 @@ def aura(sid, name, text, mine=False, rank=None, source="party1"):
 
 
 # ---------------------------------------------------------------------------
+class LoadSV(unittest.TestCase):
+    def test_the_rotation_table_may_come_first(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "ForeverProtLogger.lua")
+            with open(path, "w", encoding="utf-8") as fh:
+                fh.write('\nFPLRotationDB = {\n["pulls"] = {\n},\n}\nForeverProtLoggerDB = {\n["schema_version"] = 3,\n}\n')
+            self.assertEqual(fe.load_sv(path), {"schema_version": 3})
+
+
 class ParseEffects(unittest.TestCase):
     def test_flat_stats(self):
         self.assertEqual(fe.parse_effects("Increases Stamina by 42."), {"sta": 42})
@@ -103,6 +112,13 @@ class ClassifyAuras(unittest.TestCase):
         self.assertEqual(rec["value_source"], "tooltip")
         self.assertTrue(rec["notes"])
 
+    def test_a_stacking_set_proc_counts_each_stack_and_comes_off(self):
+        a = aura(1324308, "Ogre Dominance", "")
+        a["stacks"] = 3
+        (rec,) = fe.classify_auras(dict(auras=[a]), CONSTS, {})
+        self.assertEqual((rec["kind"], rec["effects"]), ("proc", {"sta": 3}))
+        self.assertIn("proc", fe.REMOVED_KINDS)
+
     def test_class_buff_kind_follows_the_caster(self):
         mine = fe.classify_auras(dict(auras=[aura(20217, "Blessing of Kings", "Increases stats by 10%.", mine=True)]),
                                  CONSTS, {})
@@ -150,6 +166,11 @@ class BuffIndependent(unittest.TestCase):
         self.assertEqual(c["HP"]["source"], "snapshot-minus-buffs")
         self.assertEqual([b["name"] for b in removed], ["Power Word: Fortitude"])
         self.assertEqual(c["STR"]["value"], 150)            # untouched
+
+    def test_resistance_buffs_come_off_their_school(self):
+        auras = [buff("Shadow Protection", "group", resist_shadow=60), buff("Mark of the Wild", "group", resist=20)]
+        c, *_ = self.run_bi(auras, RES_SHADOW=87, RES_FIRE=27)
+        self.assertEqual((c["RES_SHADOW"]["value"], c["RES_FIRE"]["value"]), (7, 7))
 
     def test_world_buff_health_mp5_and_haste(self):
         auras = [buff("Warchief's Blessing", "world", hp=300, mp5=10, haste_pct=15)]
@@ -633,8 +654,8 @@ class BuffTexts(unittest.TestCase):
     def test_resistance_disagreement_is_reported(self):
         snap = dict(auras=[aura(10957, "Shadow Protection", "Shadow resistance increased by 48.")])
         (rec,) = fe.classify_auras(snap, CONSTS, {})
-        self.assertEqual(rec["effects"], {"resist": 48})
-        self.assertIn("resist 48 differs", rec["notes"][0])
+        self.assertEqual(rec["effects"], {"resist_shadow": 48})
+        self.assertIn("resist_shadow 48 differs", rec["notes"][0])
 
     def test_tooltip_buff_with_a_number_it_cant_read_stops(self):
         snap = dict(auras=[aura(1249519, "Well Fed", "Increases Stamina by 12 and your Frobs by 8.")])

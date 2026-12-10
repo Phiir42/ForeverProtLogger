@@ -135,8 +135,16 @@ def encounter_inputs(group, consts):
     return {k: v for k, v in values.items() if v is not None}, fallback, samples
 
 
-def build(data, db, consts, paths=None, extra_bags=()):
+def check_resistances(data):
+    """An export from before resistances were read has no CHAR RES_<S>: scores would take its resistance as 0."""
+    char = (data.get("CHAR") or {}).get("buff_independent") or {}
+    if not any(k.startswith("RES_") for k in char):
+        raise ValueError("This export has no resistances (it is from an older fpl_export): export it again")
+
+
+def build(data, db, consts, paths=None, formulas=False, extra_bags=()):
     """extra_bags: item records scored as if they were in the bags (scripts/prescore_items.py)."""
+    check_resistances(data)
     snap, records, talents = saved_character(data, db, consts)
     if extra_bags:
         records = {**records, "bags": [*records["bags"], *extra_bags]}
@@ -157,8 +165,13 @@ def build(data, db, consts, paths=None, extra_bags=()):
     profiles, items, omitted = [], {}, {}
     for label, group in groups:
         fight, fallback, samples = encounter_inputs(group, consts)
+        scored = data
+        if formulas:  # ability values from game formulas for this encounter's enemy level, not the logs' averages
+            from rotation_theory import with_formulas
+            state = model_modes.merged(model, data, "buff_independent")[0]
+            scored = with_formulas(data, snap, state["CHAR"], fight.get("MOB_LVL") or state["FIGHT"]["MOB_LVL"])
         try:
-            result = encounter_scores.score_profile(model, data, fight, samples)
+            result = encounter_scores.score_profile(model, scored, fight, samples)
         except model.SurvivalRateError as exc:
             omitted[label] = str(exc)
             continue
@@ -169,6 +182,9 @@ def build(data, db, consts, paths=None, extra_bags=()):
         profiles.append(dict(label=label, samples=len(group), weights=weights, replacements=result["replacements"],
                              fight=fight, fallback=fallback,
                              median_seconds=statistics.median(lengths), pulls=[p["index"] for p, _ in group]))
+        for slot, worn in (result.get("worn") or {}).items():
+            if slot in equipped:
+                equipped[slot].setdefault("scores", {})[len(profiles)] = dict(value=worn["value"], caveats=worn["caveats"])
         for row in result["rows"]:
             r = row["item"]
             entry = items.setdefault(item_key(r["link"]), dict(name=r["name"], scores={}))
@@ -182,7 +198,10 @@ def build(data, db, consts, paths=None, extra_bags=()):
     return dict(**extra, schema=1, character_guid=snap["header"]["guid"], level=fe.level_of(snap), snapshot_id=snap["id"],
                 zone=zone, combat_levels=data["selection"]["pull_levels"], equipped=equipped, talents=talents,
                 profiles=profiles, items=items, omitted=omitted, slots=records["slots"], item_stats={
-                    k: v for k, v in consts["item_stats"].items() if isinstance(v, str)})
+                    k: v for k, v in consts["item_stats"].items() if isinstance(v, str)},
+                # the second token each resistance comes with (RESISTANCE<n>_NAME is the one scored)
+                item_stats_twice=[t for t in consts.get("item_stats_ignored") or []
+                                  if re.fullmatch(r"ITEM_MOD_[A-Z]+_RESISTANCE_SHORT", t)])
 
 
 def lua(value):
@@ -213,7 +232,16 @@ def report(cache):
             rows.append(f"Pooled inputs used for {p['label']}: {', '.join(p['fallback'])}.")
     for name, reason in cache["omitted"].items():
         rows.extend(["", f"No comparison available for {name}. {reason}"])
-    rows += ["", "Each value compares the item to the worn item in parentheses.", "",
+    rows += ["", "## Worn items", "", "What each worn item is worth: the loss from taking it off and leaving the slot empty.", "",
+             "| Slot | Item | " + " | ".join(p["label"] for p in profiles) + " | Not counted |",
+             "|---:|---|" + "---:|" * len(profiles) + "---|"]
+    for slot in sorted(cache["equipped"]):
+        e = cache["equipped"][slot]
+        sc = e.get("scores") or {}
+        cells = [f"{sc[i]['value']:.2f}" if i in sc else "Unavailable" for i in range(1, len(profiles) + 1)]
+        notes = dict.fromkeys(n for s in sc.values() for n in s["caveats"])
+        rows.append("| " + " | ".join([str(slot), e["name"], *cells, ". ".join(notes) or "—"]) + " |")
+    rows += ["", "## Upgrades", "", "Each value compares the item to the worn item in parentheses.", "",
              "| Item | " + " | ".join(p["label"] for p in profiles) + " | Effects and assumptions |",
              "|---|" + "---|" * (len(profiles) + 1)]
     for entry in sorted(cache["items"].values(), key=lambda e: e["name"]):
@@ -248,12 +276,14 @@ def main():
     parser.add_argument("--logs", nargs="+", help="Override native log discovery")
     parser.add_argument("--out", type=Path, default=ROOT / "inputs" / "ItemScoreData.lua")
     parser.add_argument("--report", type=Path, help="Also write a readable swap comparison")
+    parser.add_argument("--formulas", action="store_true",
+                        help="Take each ability's damage and hit chances from game formulas instead of the logs")
     args = parser.parse_args()
     try:
         data = model_modes.load_inputs(args.inputs)
         consts = fe.load_constants()
         db = fe.load_sv(args.sv or data.get("saved_variables") or consts["paths"]["saved_variables"])
-        cache = build(data, db, consts, args.logs)
+        cache = build(data, db, consts, args.logs, args.formulas)
         write_atomic(args.out, "-- Generated locally by scripts/build_item_scores.py\nFPLGearScores = " + lua(cache) + "\n")
         if args.report:
             write_atomic(args.report, report(cache))

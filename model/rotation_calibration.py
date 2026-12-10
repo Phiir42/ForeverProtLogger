@@ -17,6 +17,7 @@ def calibrate(model, data, encounter, spells, *, mana=None, spell_power=None):
 
     def baseline(shield, bonus=0):
         return model.model(c=c, f=state["FIGHT"], t=state["TALENTS"], a=a, only_stamina_weight=True,
+                           threat_only=True,
                            **encounter, MANA_LIMITED=False, HOLY_SHIELD=shield, SP=c["SP"] + bonus)
 
     off = baseline(False)
@@ -66,11 +67,14 @@ def calibrate(model, data, encounter, spells, *, mana=None, spell_power=None):
     # Hammer has no crit sample here. Apply the Holy spell crit chance and a 1.5x crit.
     holy_crit = c["HOLY_CRIT"] if c.get("HOLY_CRIT") is not None else c["CRIT"] + c["INT"] / a["INT_PER_SPELL_CRIT"]
     evidence = dict(crusader_power=crusader_power, conditional_block=conditional_block, holy_threat=holy,
-                    execute_multiplier=holy * (1 - a["JUDGE_MISS"] / 100) * (1 + 0.5 * holy_crit / 100),
+                    execute_multiplier=holy * (1 - max(0.0, a["JUDGE_MISS"]) / 100) * (1 + 0.5 * holy_crit / 100),
                     base_block=i0["blocks_per_s"] / i0["swings_in_per_s"] if i0["swings_in_per_s"] else 0,
                     white_threat_per_second=off["parts"]["white"],
                     refund_fraction=a["SS_REFUND"], passive_mana=c["MP5"] / 5,
                     swing_threat=off["parts"]["white"] + off["parts"]["seal"],
                     extra_refund_per_proc=extra_refund / procs if procs else 0,
+                    shield_damage_threat_per_proc=on["parts"]["holy_shield"] / procs if procs else 0,
+                    blocks_per_second=(i0["blocks_per_s"], i1["blocks_per_s"]),
+                    refund=refund,
                     extra_refund_per_active_second=extra_refund / i1["hs_up"] if i1["hs_up"] else 0)
     return fields, direct, evidence

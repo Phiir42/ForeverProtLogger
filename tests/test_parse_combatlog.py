@@ -561,7 +561,7 @@ class EnvironmentalDamageTest(LogTest):
         self.assertEqual((pulls, pr.me_state, pr.unit_info), ([], None, {}))
 
     def test_left_out_of_pulls_and_your_state(self):
-        """README: environmental damage doesn't open or extend a pull, isn't incoming damage, and its advanced
+        """docs/pc-tools.md: environmental damage doesn't open or extend a pull, isn't incoming damage, and its advanced
         block isn't read into your HP and mana."""
         pr, pulls = self.parse([NOV23[0], NOV23[FIRE_AT]])
         self.assertEqual((pulls, pr.me_state), ([], None))

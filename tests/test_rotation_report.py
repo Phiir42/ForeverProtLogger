@@ -12,6 +12,34 @@ from test_model_modes import inputs_file, m
 
 
 class RotationComparison(unittest.TestCase):
+    def test_addon_data_names_profiles_and_their_timers(self):
+        result = dict(zone="Zul'Farrak", level=48, snapshot=22, combat_levels=[47], profiles={
+            "Gahz'rilla": dict(priority=[rr.CRUSADER, rr.JUDGE, rr.FURY], reserve=False, pulls=[{}]),
+            "5+ attackers": dict(priority=[rr.JUDGE, rr.GROUND, "Consecration (Rank 1)", rr.SHIELD], reserve=True,
+                                 pulls=[{}, {}])})
+        spells = {rr.CRUSADER: dict(spell_id=1, cooldown=None, gcd=1.5, duration=30, judgement_duration=40),
+                  rr.JUDGE: dict(spell_id=2, cooldown=8, gcd=0, duration=None),
+                  rr.FURY: dict(spell_id=3, cooldown=None, gcd=1.5, duration=None),
+                  rr.GROUND: dict(spell_id=4, cooldown=8, gcd=1.5, duration=None),
+                  rr.SHIELD: dict(spell_id=5, cooldown=10, gcd=1.5, duration=10)}
+        consts = dict(character=dict(guid="Player-1"))
+        table = rr.addon_data(result, consts, spells)
+        boss, pack = table["profiles"]
+        self.assertEqual((boss["kind"], boss["pulls"]), ("boss", 1))
+        self.assertEqual((pack["min"], pack["max"], pack["reserve_shield"]), (5, 99, True))
+        self.assertEqual(pack["priority"], [rr.JUDGE, rr.GROUND, rr.SHIELD])
+        self.assertEqual(pack["lower_ranks"], ["Consecration (Rank 1)"])
+        self.assertFalse(table["spells"][rr.JUDGE]["gcd"])
+        self.assertEqual(table["spells"][rr.FURY]["duration"], 30)
+        self.assertEqual(table["spells"][rr.GROUND]["duration"], 8)
+        self.assertEqual(table["spells"][rr.CRUSADER]["judgement_duration"], 40)
+        self.assertEqual((table["guid"], table["level"], table["snapshot_id"]), ("Player-1", 48, 22))
+        self.assertEqual(table["known"], sorted(spells))
+        self.assertIn("FPLRotationData", "FPLRotationData = " + rr.gear.lua(table))
+        del spells[rr.SHIELD]
+        with self.assertRaisesRegex(ValueError, "spellbook has no Holy Shield"):
+            rr.addon_data(result, consts, spells)
+
     def test_execute_and_consecration_use_observed_target_lifetimes(self):
         target = dict(first=0, last=3, death=3, health=[dict(t=2, hp=10, max_hp=100)])
         trace = dict(length=4, targets={"a": target, "b": {**target, "first": 1, "last": 4, "death": None,

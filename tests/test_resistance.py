@@ -33,6 +33,19 @@ class Resistance(unittest.TestCase):
         self.assertLess(kept(40) / kept(10), 1)
         self.assertIn("net_dtps", info0)
 
+    def test_damage_logged_in_older_gear_is_projected_to_todays_resistance(self):
+        # 100 Fire damage taken at 0 resistance (level 40 mobs: 200 points cap the mean at 75%); now 100 resistance
+        f = dict(m.FIGHT, PHYS_SHARE=0.5, MAG_FIRE=1.0, MOB_LVL=40, LOG_RES_FIRE=0)
+        c = dict(m.CHAR, RES_FIRE=100)
+        same = m.model(c=c, f=dict(f, LOG_RES_FIRE=None))
+        older = m.model(c=c, f=f)
+        ratio = (1 - m.resist_mean(100, 40)) / (1 - m.resist_mean(0, 40))
+        self.assertAlmostEqual(ratio, 0.625)
+        self.assertLess(older["info"]["net_dtps"], same["info"]["net_dtps"])
+        # taking the 100 resistance off gives back the logged damage, not 1/0.625 of it
+        off = m.model(c=c, f=f, swaps={"x": {"Fire resistance": -100}})
+        self.assertLess(off["swaps"]["x"]["value"], 0)
+
     def test_the_weight_matches_a_swap_of_ten_points(self):
         f = dict(m.FIGHT, PHYS_SHARE=0.7, MAG_SHADOW=0.8)
         r = m.model(f=f, swaps={"x": {"Shadow resistance": 10}})

@@ -52,11 +52,16 @@ FIGHT = dict(MOB_LVL=41,         # LOG Krol'dok 6 Dec: median attacker level 41 
              MOB_ARMOR=1849,     # LOG: median armor of mobs you hit
              # share of the non-swing damage taken (1 - PHYS_SHARE part) by magic school; the rest is physical
              # specials, Holy or untyped. Measured per export; 0 here, so the default output has no resistance weights.
-             MAG_FIRE=0.0, MAG_NATURE=0.0, MAG_FROST=0.0, MAG_SHADOW=0.0, MAG_ARCANE=0.0)
+             MAG_FIRE=0.0, MAG_NATURE=0.0, MAG_FROST=0.0, MAG_SHADOW=0.0, MAG_ARCANE=0.0,
+             # resistance worn during the logged pulls; None: the same as CHAR's
+             LOG_RES_FIRE=None, LOG_RES_NATURE=None, LOG_RES_FROST=None, LOG_RES_SHADOW=None, LOG_RES_ARCANE=None)
 # ---- Talents (0/24/12, 6 Dec 2026) ----
 TALENTS = dict(
     HOLY_SHIELD=True, HS_BLOCK=0.24,    # LOG pooled: Dec 1 +30.5+/-4.2, Dec 5 +19.4+/-2.2, Dec 6 +28.7+/-3.0 -> 23.8 (logs disagree, p~0.01)
     HS_INTERVAL=10.0,                   # on cooldown (v3 rotation). LOG Dec 5: you cast it every 22.7 s
+    REDOUBT_ANY_SWING=True,             # LOG 6-9 Dec: Redoubt procs on ~10% of ALL melee swings at you: hits 10.3%,
+                                        # blocks 9.9%, misses 11.2%, dodges 8.3%, parries 10.7% (n 330-2,713 each);
+                                        # False = only on swings that land (the tooltip's "damaging melee hit")
     REDOUBT=0.235,                      # LOG: six logs, all below 30%: +19.3, 23.7, 26.3, 25.3, 23.7, 21.3 (Dec 6)
     RECK_BLOCK=0.32, RECK_CRIT=0.80,    # Reckoning 4/5 (level 46): ASSUMED linear from the 3/5 tooltip (24% block, 1.5 s lockout; 60% crit)
     TOUGHNESS=1.06,                     # 3/5
@@ -157,6 +162,7 @@ def simulate(m, d, p, c, b0, n_mobs, speed, tal):
         return _SIMS[key]
     t, u1, u2, u3, T = _stream(n_mobs, speed)
     hs_on, hsb, rb, hint = tal['HOLY_SHIELD'], tal['HS_BLOCK'], tal['REDOUBT'], tal['HS_INTERVAL']
+    any_swing = tal.get('REDOUBT_ANY_SWING', True)
     rkb, rkc = tal['RECK_BLOCK'], tal['RECK_CRIT']
     avoid = m + d + p
     hs_ch, hs_next, hs_exp = 0, 0.0, -1.0
@@ -184,6 +190,8 @@ def simulate(m, d, p, c, b0, n_mobs, speed, tal):
                 S_red += 1
             u = u1[i]
             if u < avoid:
+                if any_swing and rb > 0 and u2[i] < 0.10:
+                    red_left, red_end = 5, ti + 10.0
                 continue
             v = (u - avoid) / (1 - avoid)
             blocked = v < B
@@ -211,9 +219,10 @@ def simulate(m, d, p, c, b0, n_mobs, speed, tal):
                 hs_ch = 0
         red_on = red_left > 0 and ti <= red_end
         B = b0 + (hsb if hs_ch > 0 else 0.0) + (rb if red_on else 0.0)
-        h = 1.0 - avoid - c - B
-        if h < 0:
+        if avoid + c > 1.0:
             raise ValueError('attack table overflow')
+        B = min(B, 1.0 - avoid - c)    # one-roll table: block fills what avoidance and crits leave (low-level mobs)
+        h = 1.0 - avoid - c - B
         S_hit += h; S_crit += c; S_blk += B
         if hs_ch > 0:
             S_hs += B; S_hsup += 1
@@ -221,6 +230,8 @@ def simulate(m, d, p, c, b0, n_mobs, speed, tal):
             S_red += 1
         u = u1[i]
         if u < avoid:
+            if any_swing and rb > 0 and u2[i] < 0.10:   # a miss, dodge or parry also procs Redoubt (LOG)
+                red_left, red_end = 5, ti + 10.0
             continue
         u -= avoid
         if u < B:
@@ -247,11 +258,14 @@ class SurvivalRateError(ValueError):
     """The incoming and recovery rates do not define a finite time to death."""
 
 
-def model(c=CHAR, f=FIGHT, t=TALENTS, a=ASSUMPTIONS, swaps=None, only_stamina_weight=False, **override):
+def model(c=CHAR, f=FIGHT, t=TALENTS, a=ASSUMPTIONS, swaps=None, only_stamina_weight=False, threat_only=False,
+          **override):
     """swaps: optional {key: {stat name: change}}, net stat changes (an item swap) evaluated in one step, so a
     loss below a cap (hit) counts; the result then also has 'swaps': {key: dict(value, ln_ttd, threat)}, value in
     Stamina-equivalents (survival + LAM x threat, as the weights). Swap-only callers can request just the
-    Stamina weight used for normalization. "Shield spike damage" changes damage per spike proc."""
+    Stamina weight used for normalization. "Shield spike damage" changes damage per spike proc. threat_only (the
+    rotation simulator) also runs when absorbs and healing cover all modeled damage; its survival values are then
+    meaningless."""
     a = {**a, **{k: v for k, v in override.items() if k in a}}
     f = {**f, **{k: v for k, v in override.items() if k in f}}
     t = {**t, **{k: v for k, v in override.items() if k in t}}
@@ -272,7 +286,9 @@ def model(c=CHAR, f=FIGHT, t=TALENTS, a=ASSUMPTIONS, swaps=None, only_stamina_we
     base['HEAL_PS'] = 0.0                 # healing per second from use effects (a swap's change only)
     for sch in RES_SCHOOLS:
         base['RES_' + sch] = c.get('RES_' + sch) or 0
-    kept0 = {sch: 1 - resist_mean(base['RES_' + sch], f['MOB_LVL']) for sch in RES_SCHOOLS}
+    # the logged magic damage passed the resistance worn then (FIGHT LOG_RES_<S>), else the recorded one
+    kept0 = {sch: 1 - resist_mean(base['RES_' + sch] if f.get('LOG_RES_' + sch) is None else f['LOG_RES_' + sch],
+                                  f['MOB_LVL']) for sch in RES_SCHOOLS}
     T_P = a['T_PULL']
 
     def evaluate(st):
@@ -281,9 +297,9 @@ def model(c=CHAR, f=FIGHT, t=TALENTS, a=ASSUMPTIONS, swaps=None, only_stamina_we
         sr = simulate((5 + 0.04 * dd) / 100, (st['DODGE'] + adj) / 100, (st['PARRY'] + adj) / 100,
                       max(0.0, 5 - 0.04 * dd) / 100, (st['BLOCK'] + adj) / 100, f['N_MOBS'], f['MOB_SPEED'], t)
         dh, de = st['HIT'] - c['HIT'], st['EXP'] - c['EXP']
-        l = 1 - (max(0.0, a['OWN_MISS'] - dh) + max(0.0, a['MOB_DODGE'] - de) + max(0.0, a['MOB_PARRY'] - de)) / 100
-        lj = 1 - max(0.0, a['JUDGE_MISS'] - dh) / 100
-        lc = 1 - max(0.0, a['CONS_MISS'] - dh) / 100
+        l = max(0.0, 1 - (max(0.0, a['OWN_MISS'] - dh) + max(0.0, a['MOB_DODGE'] - de) + max(0.0, a['MOB_PARRY'] - de)) / 100)
+        lj = max(0.0, 1 - max(0.0, a['JUDGE_MISS'] - dh) / 100)
+        lc = max(0.0, 1 - max(0.0, a['CONS_MISS'] - dh) / 100)
         lh, lr = 1 - a['HSH_MISS'] / 100, 1 - a['RET_MISS'] / 100
         cf = 1 + st['CRIT'] / 100                                   # melee crit (white swings), x2
         if c.get('HOLY_CRIT') is None:
@@ -302,7 +318,7 @@ def model(c=CHAR, f=FIGHT, t=TALENTS, a=ASSUMPTIONS, swaps=None, only_stamina_we
         phys_in = r * (sr['hit'] * Dr + sr['crit'] * 2 * Dr + sr['blk'] * max(0.0, Dr - st['BV'])
                        + sr['bcrit'] * max(0.0, 2 * Dr - st['BV']))
         mag = r * f['MOB_RAW_HIT'] * (1 - f['PHYS_SHARE']) / f['PHYS_SHARE']
-        # the logged magic damage already passed your recorded resistance; more resistance scales its school's share
+        # the logged magic damage passed the resistance worn during the pulls; today's scales its school's share
         mag *= 1 - sum((f.get('MAG_' + sch) or 0) * (1 - (1 - resist_mean(st['RES_' + sch], f['MOB_LVL'])) / kept0[sch])
                        for sch in RES_SCHOOLS)
         gross = phys_in + rf * mag
@@ -311,10 +327,11 @@ def model(c=CHAR, f=FIGHT, t=TALENTS, a=ASSUMPTIONS, swaps=None, only_stamina_we
         blocks = r * (sr['blk'] + sr['bcrit'])
         heal = blocks * st['RESOLVE']
         net = gross - absorb - heal - st['HEAL_PS']
-        if net <= 0:
+        if net <= 0 and not threat_only:
             raise SurvivalRateError("Absorbs and healing cover the modeled incoming damage. Time to death and "
                                     "survival weights cannot be calculated for this scenario.")
-        ln_ttd = 100 * (math.log(st['HP']) - math.log(net))
+        # threat_only: the rotation simulator reads threat and per-cast values, not survival.
+        ln_ttd = 100 * (math.log(st['HP']) - math.log(max(net, 1e-9)))
         # damage per second by source
         w = W_AVG + (st['AP'] - c['AP']) / 14 * s
         e = sr['reck']

@@ -149,6 +149,27 @@ class ItemScoresTest(unittest.TestCase):
         self.assertNotIn(("Boss", "+9.00"), lines)
         self.assertIn((UNSAVED, None), lines)
 
+    def test_a_resistance_counts_once_though_the_game_lists_it_twice(self):
+        self.game.lua.execute("""
+            C_Item.GetItemInfo = function(link)
+                return "Uncached belt", link, 2, 45, 40, "Armor", "Mail", 1, "INVTYPE_WAIST"
+            end
+            C_Item.GetItemStats = function()
+                return { ITEM_MOD_STAMINA_SHORT = 12, RESISTANCE2_NAME = 7, ITEM_MOD_FIRE_RESISTANCE_SHORT = 7 }
+            end
+        """)
+        worn = self.cache["equipped"][6]
+        worn["simple"] = True
+        worn["stats"] = self.game.to_lua(dict(Stamina=3))
+        self.cache["item_stats"]["RESISTANCE2_NAME"] = "Fire resistance"
+        self.cache["item_stats_twice"] = self.game.to_lua(["ITEM_MOD_FIRE_RESISTANCE_SHORT"])
+        for i in range(1, len(self.cache["profiles"]) + 1):
+            self.cache["profiles"][i]["weights"]["Fire resistance"] = 0      # as build_item_scores writes it
+        belt = "|Hitem:20111|h[Uncached belt]|h"
+        lines = self.render(belt)
+        self.assertIn(("Approximate stat comparison", None), lines)
+        self.assertIn(("Boss", "+9.00"), lines)            # Fire resistance weighs 0 in this table
+
     def saved(self, snapshot_id, link, bank_time=None):
         gear = [dict(item_string=link.split("|Hitem:", 1)[-1].split("|h", 1)[0].join(["item:", ""]))]
         db = dict(snapshots=[dict(id=snapshot_id, bags=dict(gear=gear))])
@@ -179,6 +200,19 @@ class ItemScoresTest(unittest.TestCase):
         lines = self.render(trinket)
         self.assertNotIn((STALE, None), lines)
         self.assertNotIn((UNSAVED, None), lines)
+        # Snapshot 15's bags stored once in an equal snapshot 16 read as two whole copies would.
+        gear = self.game.G.ForeverProtLoggerDB.snapshots[1].bags.gear
+        L = self.game.to_lua
+        self.game.G.ForeverProtLoggerDB = L(dict(snapshots=[dict(id=15, bags=dict(gear=[])), dict(id=16)]))
+        db = self.game.G.ForeverProtLoggerDB
+        db.snapshots[1].bags.gear, db.snapshots[2].bags = gear, L(dict(gear=[]))
+        db.snapshots[2].bags.gear = gear
+        whole = self.render(trinket)
+        db.snapshots[1].bags = L(dict(same_as=16))
+        self.assertEqual(self.render(trinket), whole)
+        db.snapshots[1].bags = L(dict(same_as=99))                  # points nowhere: as if it had no bags
+        db.snapshots[2].bags = L(dict(gear=[]))
+        self.assertIn((UNSAVED, None), self.render(trinket))
         self.saved(None, trinket, bank_time=2000)
         self.assertIn((STALE, None), self.render(trinket))
 

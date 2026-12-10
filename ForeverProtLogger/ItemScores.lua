@@ -61,9 +61,23 @@ local function savedSince(cache, key)
     local found
     local built = tonumber(cache.snapshot_id)
     if built and type(db.snapshots) == "table" then
+        -- A snapshot whose bags equal the next one's holds { same_as = <newer id> } (see Snap.SHARED).
+        local byId = {}
+        for _, s in ipairs(db.snapshots) do
+            if type(s) == "table" and s.id ~= nil then byId[s.id] = s end
+        end
+        local function bagsOf(s)
+            local v, hops = s.bags, 0
+            while type(v) == "table" and v.same_as ~= nil and hops < #db.snapshots do
+                hops = hops + 1
+                v = byId[v.same_as] and byId[v.same_as].bags
+            end
+            if type(v) == "table" and v.same_as == nil then return v end
+        end
         for _, s in ipairs(db.snapshots) do
             local id = type(s) == "table" and tonumber(s.id)
-            if id and id >= built and type(s.bags) == "table" and holds(s.bags.gear) then
+            local bags = id and bagsOf(s)
+            if id and id >= built and bags and holds(bags.gear) then
                 if id > built then return "newer" end
                 found = "same"
             end
@@ -212,11 +226,12 @@ local function plainStats(link, data, cache)
     end
     local raw = read(C_Item.GetItemStats, link)
     if not plain(raw, "table") then return nil, unavailable end
-    local stats = {}
+    local stats, twice = {}, {}
+    for _, t in ipairs(cache.item_stats_twice or {}) do twice[t] = true end
     for token, value in pairs(raw) do
         if not plain(token, "string") or not plain(value, "number") then return nil, unavailable end
         local stat = (cache.item_stats or {})[token]
-        if not stat and value ~= 0 then return nil, unavailable end
+        if not stat and value ~= 0 and not twice[token] then return nil, unavailable end
         if stat then stats[stat] = (stats[stat] or 0) + value end
     end
     if next(stats) == nil then return nil end
