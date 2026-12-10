@@ -1,6 +1,6 @@
 # Protection Paladin rotation for WoW Forever
 
-The [rotation comparison](../README.md#rotation-comparison) replays the buttons Phiir pressed and searches for alternatives on the same timeline. It covers Gahz'rilla, single non-boss attackers, 2–4 attackers and 5+ attackers. The local report lists the priorities, actual cast counts, modeled threat, prevention, ending mana and example openings. The accompanying JSON preserves every cast timestamp.
+The [rotation comparison](../../README.md#rotation-comparison) replays the buttons Phiir pressed and searches for alternatives on the same timeline. It covers Gahz'rilla, single non-boss attackers, 2–4 attackers and 5+ attackers. The local report lists the priorities, actual cast counts, modeled threat, prevention, ending mana and example openings. The accompanying JSON preserves every cast timestamp.
 
 The current spellbook identifies Holy Strike as an instant strike. Judgement and Swift Judgement each unleash the active seal and leave it active. They are off the global cooldown and have separate cooldowns of 8 and 60 seconds with the saved talents. The Holy Shield talent grants four charges for up to ten seconds. A cast of Consecration deals damage in ticks over eight seconds. Each tick that falls after the end of a pull has no value in that pull.
 

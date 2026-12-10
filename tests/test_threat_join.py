@@ -1,4 +1,4 @@
-"""Tests for scripts/threat_join.py: the addon's threat samples (0.3.0) lined up with a combat log.
+"""Tests for pipeline/threat_join.py: the addon's threat samples (0.3.0) lined up with a combat log.
 
 These check which log line lands in each interval, which mob a sample describes, the time shift, and
 the Righteous Fury damage fit on synthetic data.
@@ -16,7 +16,7 @@ import unittest
 import local_data
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-sys.path.insert(0, os.path.join(ROOT, "scripts"))
+sys.path.insert(0, os.path.join(ROOT, "pipeline"))
 
 import fpl_export as fe  # noqa: E402
 import threat_join as tj  # noqa: E402

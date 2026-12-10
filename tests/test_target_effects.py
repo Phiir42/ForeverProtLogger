@@ -1,5 +1,5 @@
 """Tests for effects on the target: fpl_export's aura tracking on mobs, the hits it leaves out of the damage
-values (scan_logs, target_effects_check), and scripts/target_effects.py's survey.
+values (scan_logs, target_effects_check), and pipeline/target_effects.py's survey.
 
 The synthetic log follows the Forever client's advanced log lines (see test_threat_join.py). A last test reads the
 6 December Krol'dok log when it is on this machine.
@@ -16,7 +16,7 @@ import unittest
 from unittest import mock
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-sys.path.insert(0, os.path.join(ROOT, "scripts"))
+sys.path.insert(0, os.path.join(ROOT, "pipeline"))
 
 import fpl_export as fe  # noqa: E402
 import parse_combatlog as pc  # noqa: E402

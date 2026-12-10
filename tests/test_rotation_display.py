@@ -1,4 +1,4 @@
-"""The in-game rotation display (ForeverProtLogger/Rotation.lua) in the mock client.
+"""The in-game rotation display (addon/ForeverProtLogger/Rotation.lua) in the mock client.
 
 These are mock results: whether the Forever client gives plain spell IDs, cooldowns and
 nameplate threat in combat is what the display's per-pull `reads` record will show."""

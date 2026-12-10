@@ -574,7 +574,7 @@ def main():
         if args.addon_data:
             snap, _, _ = gear.saved_character(data, db, c)
             table = addon_data(result, c, observations.spell_rules(snap))
-            gear.write_atomic(args.addon_data, "-- Generated locally by scripts/rotation_report.py\nFPLRotationData = "
+            gear.write_atomic(args.addon_data, "-- Generated locally by pipeline/rotation_report.py\nFPLRotationData = "
                               + gear.lua(table) + "\n")
     except (ValueError, OSError, gear.fe.Stop) as exc:
         parser.exit(2, f"Cannot compare rotations: {exc}\n")

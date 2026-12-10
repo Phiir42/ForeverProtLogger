@@ -1,7 +1,7 @@
 # In-game checks for the visual polish
 
 Every item below passed in the mock client only. Each one needs a look in the
-Forever client. Install `local/integration` with `.\scripts\deploy.ps1`, type
+Forever client. Install `local/integration` with `.\tools\deploy.ps1`, type
 `/reload`, then go through the list. Mark an item done with the date and what you
 saw, or note what was wrong.
 
