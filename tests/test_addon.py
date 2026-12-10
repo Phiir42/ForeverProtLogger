@@ -35,6 +35,7 @@ from harness import DEFAULT_STEP, FIXTURES_DIR, Game, parse_sv_with_slpp, slpp_v
 
 SV_V1 = os.path.join(FIXTURES_DIR, "sv_v1_real.lua")
 VERSION = "0.4.1"
+SCHEMA = 3                  # SavedVariables schema (ForeverProtLogger.lua SCHEMA_VERSION)
 # Design: "SavedVariables schema 2" > settings (all eight, with these defaults).
 DEFAULT_SETTINGS = {"autolog": True, "keep_pulls": 300, "keep_full_snapshots": 20, "keep_snapshots": 200,
                     "keep_texts": 3000, "threat": True, "threat_max_samples": 600, "keep_threat_pulls": 100}
@@ -83,8 +84,8 @@ REMINDER_RE = r"/reload or log out to write it to disk\.?$"
 SV_SCHEMA2_PARTIAL = "\r\n".join([
     "", "ForeverProtLoggerDB = {", '["schema_version"] = 2,', '["addon_version"] = "0.2.0",', '["debug"] = false,',
     '["settings"] = {', '["keep_pulls"] = 50,', "},", "}", ""])
-SV_SCHEMA3 = "\r\n".join([
-    "", "ForeverProtLoggerDB = {", '["schema_version"] = 3,', '["addon_version"] = "0.3.0",', '["debug"] = false,',
+SV_SCHEMA_NEWER = "\r\n".join([
+    "", "ForeverProtLoggerDB = {", '["schema_version"] = 4,', '["addon_version"] = "0.9.0",', '["debug"] = false,',
     '["future_field"] = "kept as is",', '["settings"] = {', '["keep_pulls"] = 2,', "},", "}", ""])
 # A schema-2 file that keeps one snapshot whole (scenario 18: slimming).
 SV_KEEP_ONE_FULL = "\r\n".join([
@@ -320,7 +321,7 @@ class AddonTest(unittest.TestCase):
         """What must hold for every schema-2 DB: IDs increase, no duplicate snapshot unless
         forced ("Automatic snapshots" > Dedupe) and no snapshot taken in combat (a snapshot's
         whole second [time, time + 1) never lies inside a pull's [start, stop])."""
-        if not isinstance(db, dict) or db.get("schema_version") != 2:
+        if not isinstance(db, dict) or db.get("schema_version") != SCHEMA:
             return          # no DB yet, or a file from another schema (left alone)
         snaps, pulls = seq(db.get("snapshots")), seq(db.get("pulls"))
         ids = [s.get("id") for s in snaps]
@@ -424,7 +425,7 @@ class S02MigrationTest(AddonTest):
         self.assertEqual(original["schema_version"], 1)
         g = self.start(sv_file=SV_V1)
         db = g.db()
-        self.assertEqual(db["schema_version"], 2)
+        self.assertEqual(db["schema_version"], SCHEMA)
         self.assertEqual(db["addon_version"], VERSION)
         self.assertEqual(db["debug"], original["debug"])
         self.assertEqual(db["probe"], original["probe"])
@@ -443,8 +444,8 @@ class S02MigrationTest(AddonTest):
     # Design: "SavedVariables schema 2" ("A file from a newer schema is left alone and a
     # warning printed"). Weaker reading of the wording: some line mentions the schema/version.
     def test_02c_newer_schema_is_left_alone_with_a_warning(self):
-        before = Game(addon_files=[], sv_text=SV_SCHEMA3).db()
-        g = self.start(advance=2.0, sv_text=SV_SCHEMA3)
+        before = Game(addon_files=[], sv_text=SV_SCHEMA_NEWER).db()
+        g = self.start(advance=2.0, sv_text=SV_SCHEMA_NEWER)
         self.assertEqual(g.db(), before)
         self.assertTrue(any(re.search(r"schema|newer|version", plain(l), re.I) for l in g.chat), g.chat)
         self.assertClean(g)
@@ -470,7 +471,7 @@ class S03BaselineSnapshotTest(AddonTest):
         # The first SPELLS_CHANGED after login may join its reason ("login+spells").
         self.assertIn("login", (s.get("reason") or "").split("+"))
         self.assertIs(s.get("complete"), True)
-        self.assertEqual((s.get("schema_version"), s.get("addon_version")), (2, VERSION))
+        self.assertEqual((s.get("schema_version"), s.get("addon_version")), (SCHEMA, VERSION))
         self.assertRegex(s.get("hash", ""), HASH_RE)
         self.assertRegex(s.get("date", ""), DATE_RE)
         self.assertIsInstance(s.get("time"), int)
@@ -875,7 +876,7 @@ class S07SavedVariablesTest(AddonTest):
         self.assertEqual(slpp_view(g2.db()), slpp_view(g.db()))
         g2.login()
         db2 = g2.db()
-        self.assertEqual(db2.get("schema_version"), 2)
+        self.assertEqual(db2.get("schema_version"), SCHEMA)
         self.assertEqual(len(seq(db2.get("snapshots"))), len(seq(db.get("snapshots"))))
         self.assertEqual(len(seq(db2.get("pulls"))), len(seq(db.get("pulls"))))
         self.assertClean(g)
@@ -1483,7 +1484,7 @@ class S13ResetTest(AddonTest):
         self.assertFalse(db.get("bank"))
         self.assertFalse(db.get("probe"))
         self.assertEqual((db.get("settings") or {}).get("keep_pulls"), 50)
-        self.assertEqual(db.get("schema_version"), 2)
+        self.assertEqual(db.get("schema_version"), SCHEMA)
         self.assertClean(g)
 
     # Design: "Commands" (/fpl reset snapshots takes the text archive with it; IDs keep
@@ -1670,8 +1671,8 @@ class S16NewerSchemaTest(AddonTest):
     # disk' line say so"); "Commands" > chat reminders ("Not saved: ..."). g.db() is the
     # file's own table here, so the session is observed through commands.
     def test_16a_newer_file_is_written_back_byte_for_byte(self):
-        expected = Game(addon_files=[], sv_text=SV_SCHEMA3).save_sv()
-        g = self.start(advance=2.0, sv_text=SV_SCHEMA3)
+        expected = Game(addon_files=[], sv_text=SV_SCHEMA_NEWER).save_sv()
+        g = self.start(advance=2.0, sv_text=SV_SCHEMA_NEWER)
         lines = self.new_lines(g, lambda: g.advance(8.0))      # the login snapshot, in memory
         self.assertTrue([l for l in lines if re.search(r"(?i)not saved", plain(l))],
                         "the line after the snapshot says it is not saved: %r" % lines)
@@ -1708,7 +1709,7 @@ class S16NewerSchemaTest(AddonTest):
     # Design: same ("the session records into a detached in-memory table (with settings and
     # debug copied)": the file's keep_pulls = 2 applies to the session).
     def test_16b_the_session_still_records_in_memory(self):
-        g = self.start(sv_text=SV_SCHEMA3)
+        g = self.start(sv_text=SV_SCHEMA_NEWER)
         for _ in range(3):
             self.pull(g, 3.0)
         pull_lines = [l for l in g.slash("/fpl pulls") if not re.search(r"(?i)not saved|newer|schema", plain(l))]
@@ -1727,7 +1728,7 @@ class S16NewerSchemaTest(AddonTest):
         pulls = data if isinstance(data, list) else (data.get("pulls") if isinstance(data, dict) else None)
         self.assertIsInstance(pulls, list, "the stored pulls: %r" % (data,))
         self.assertEqual(len(pulls), 2)
-        self.assertEqual(g.db(), Game(addon_files=[], sv_text=SV_SCHEMA3).db(), "the file's table is untouched")
+        self.assertEqual(g.db(), Game(addon_files=[], sv_text=SV_SCHEMA_NEWER).db(), "the file's table is untouched")
         self.assertClean(g)
 
 

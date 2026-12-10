@@ -157,7 +157,7 @@ With automatic logging enabled, the addon checks the native logger after enterin
 
 The all-zone setting keeps recording across dungeon entrances and exits. If a pull starts with logging off, the addon records that gap and rechecks after combat. `/fpl autolog instance` selects dungeon and raid logging and stops a log that FPL owns when you leave. `/fpl autolog off` persists across reloads and leaves an active recording under your control. Advanced Combat Logging in **System → Network** supplies the detailed native records used by the parser.
 
-## SavedVariables schema 2
+## SavedVariables schema 3
 
 `ForeverProtLoggerDB` in `WTF/Account/<account>/SavedVariables/ForeverProtLogger.lua`. Sources are the game APIs the addon calls; **assumed** means the call exists in the retail API but hasn't yet been seen working on Forever. A value the game hides is stored as the string `"<secret>"`; an API the client lacks as `"<missing>"`.
 
@@ -167,7 +167,7 @@ The all-zone setting keeps recording across dungeon entrances and exits. If a pu
 
 | Field | Unit / type | Meaning |
 |---|---|---|
-| `schema_version` | int | 2 |
+| `schema_version` | int | 3 (snapshot sections may be `{same_as = id}`; schema 2 files are read and upgraded) |
 | `addon_version` | string | Addon version that last loaded this file |
 | `migrated_from` | int | Schema the file was upgraded from, if it was |
 | `debug` | bool | Debug mode |

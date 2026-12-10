@@ -262,10 +262,10 @@ On `PLAYER_ENTERING_WORLD` and `ZONE_CHANGED_NEW_AREA` (after 2 s), and on `/fpl
 - `/fpl autolog off` hands logging FPL started over to the user: it stays on, and
   `autolog_owned` is cleared, so FPL won't switch it off on leaving.
 
-## SavedVariables schema 2 (`ForeverProtLoggerDB`)
+## SavedVariables schema 3 (`ForeverProtLoggerDB`)
 
 ```
-schema_version   2
+schema_version   3   (2 until 0.5: sections were never shared; 3 adds `{ same_as = id }`)
 addon_version    "0.2.1"
 migrated_from    schema the file was upgraded from (1), absent if it started at 2
 debug            boolean

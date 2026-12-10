@@ -87,6 +87,32 @@ class SharedSections(unittest.TestCase):
         self.assertIn("same_as", g2.save_sv())
         self.assertLess(len(g2.save_sv()), len(text))
 
+    def unshared_file(self):
+        g = self.start()
+        g.slash("/fpl snapshot force")
+        g.advance(1.0)
+        g.lua.execute("""
+            local list = ForeverProtLoggerDB.snapshots
+            for i = #list - 1, 1, -1 do
+                for _, n in ipairs({ "spellbook", "talents", "equipped", "bags" }) do
+                    if type(list[i][n]) == "table" and list[i][n].same_as then list[i][n] = list[i + 1][n] end
+                end
+            end
+            ForeverProtLoggerDB.shared_sections = nil""")
+        return g, g.save_sv()
+
+    def test_a_conversion_put_off_by_combat_runs_after_it(self):
+        g, text = self.unshared_file()
+        g2 = g.load_sv(text)
+        g2.login(advance=0.0)
+        g2.enter_combat()
+        g2.advance(20.0)
+        self.assertIsNone(g2.db().get("shared_sections"))
+        g2.leave_combat()
+        g2.advance(30.0)
+        self.assertEqual(g2.db().get("shared_sections"), 1)
+        self.assertIn("same_as", g2.save_sv())
+
     def test_a_retry_that_removes_the_newest_snapshot_gives_the_older_one_its_data_back(self):
         # As test_addon 06c: an incomplete capture shares sections with the snapshot before it, then its retry
         # equals that snapshot and the incomplete one is removed.

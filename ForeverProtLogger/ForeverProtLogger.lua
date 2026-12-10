@@ -43,7 +43,7 @@
 local ADDON_NAME = ...
 ADDON_NAME = ADDON_NAME or "ForeverProtLogger"
 local VERSION        = "0.4.1"
-local SCHEMA_VERSION = 2
+local SCHEMA_VERSION = 3   -- 3: snapshot sections may be { same_as = id } (Snap.SHARED)
 
 local DB                                  -- = ForeverProtLoggerDB, set at PLAYER_LOGIN
 -- Module tables.  Lua 5.1 allows 200 locals per function and 60 upvalues, so the
@@ -350,6 +350,18 @@ function U.copy(v)
     local out = {}
     for k, x in pairs(v) do out[k] = U.copy(x) end
     return out
+end
+
+-- Deep equality of plain values: the same keys and exactly equal leaves (no rounding, unlike U.json).
+function U.same(a, b)
+    if type(a) ~= "table" or type(b) ~= "table" then return a == b end
+    for k, x in pairs(a) do
+        if not U.same(x, b[k]) then return false end
+    end
+    for k in pairs(b) do
+        if a[k] == nil then return false end
+    end
+    return true
 end
 
 function U.hash(s)
@@ -1798,7 +1810,7 @@ function Snap.share(older, newer)
     if type(older) ~= "table" or type(newer) ~= "table" or newer.id == nil or older.slim ~= newer.slim then return end
     for _, name in ipairs(Snap.SHARED) do
         local a, b = older[name], Snap.section(newer, name)
-        if type(a) == "table" and a.same_as == nil and type(b) == "table" and U.json(a) == U.json(b) then
+        if type(a) == "table" and a.same_as == nil and type(b) == "table" and U.same(a, b) then
             older[name] = { same_as = newer.id }
         end
     end
@@ -1818,7 +1830,11 @@ end
 -- Once per file: share the sections of the snapshots stored before this format, newest first.
 function Snap.shareAll()
     local list = DB.snapshots
-    if DB.shared_sections or Snap.inCombat() then return end
+    if DB.shared_sections then return end
+    if Snap.inCombat() then                          -- try again once out of combat
+        U.after(10, Snap.shareAll, "shared sections")
+        return
+    end
     for i = #list - 1, 1, -1 do Snap.share(list[i], list[i + 1]) end
     DB.shared_sections = 1
 end

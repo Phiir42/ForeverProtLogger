@@ -4,6 +4,8 @@
 
 - Snapshots store a spellbook, talents, gear or bags section once when the next snapshot's is exactly the same: the older one holds `{same_as = <newer id>}`. Existing files are converted once at login. Nothing is lost: `fpl_export.load_sv` fills the sections back in for every PC script. Phiir's file went from 4.2 MB to 3.0 MB.
 
+- The SavedVariables schema is now 3, so an older addon that doesn't know shared sections leaves the file alone instead of misreading it. A file converted while you were in combat is converted after combat. Sections are compared exactly (before, numbers were compared to ten digits).
+
 ## 0.4.1 (2026-12-10): out-of-date score table in tooltips
 
 - A bag or bank item that isn't in the score table now says why in plain words. If a snapshot or bank scan saved after the table was built holds the item, the tooltip says the table is out of date: type `/reload`, rebuild the scores on your PC, then `/reload` again. An approximate estimate for such an item carries the same line. An item no saved scan holds says to put it in your bags, type `/fpl snapshot` and `/reload`, then rebuild. An item in the table's own scan that the build skipped gets neither line. Before, every such item said "Save the item in your bags and refresh scores", also when it was already in the bags.
