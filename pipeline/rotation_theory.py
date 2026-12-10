@@ -80,7 +80,7 @@ class Character:
         char = dict(state["CHAR"])
         if "AP" in overrides and not {"W_MIN", "W_MAX"} & overrides.keys():
             # The model adds attack power to the weapon's damage only as a change from the sheet's (14 AP per
-            # point of DPS), so a new AP moves the weapon damage here.
+            # point of DPS), so a different AP moves the weapon damage here.
             shift = (overrides["AP"] - char["AP"]) / 14 * char["SPEED"]
             char.update(W_MIN=char["W_MIN"] + shift, W_MAX=char["W_MAX"] + shift)
         self.char = {**char, **overrides}
@@ -188,6 +188,8 @@ def per_cast(rules, mobs=1):
 
 
 def per_cast_table(rules, mobs, other=None):
+    """Markdown rows of threat per use, mana and threat per mana for each ability on a pull of mobs enemies, with
+    the log-fitted rules' threat beside them when other is given."""
     head = "| Ability | Threat per use | Mana | Threat per mana |"
     rows = per_cast(rules, mobs)
     lines = [head + (" Log threat |" if other else ""), "|---|---:|---:|---:|" + ("---:|" if other else "")]
@@ -289,15 +291,18 @@ def rank_choices(rules):
 
 
 def taken(result, length):
+    """Damage taken per second of a replay result over a pull of length seconds."""
     return result.damage_taken / length
 
 
 def order_text(names, rules):
+    """A priority as 'A > B > C', without Judgement and Swift Judgement, which are cast off the global cooldown."""
     shown = [n for n in names if n in rules.actions and n not in (JUDGE, SWIFT)]
     return " > ".join(shown)
 
 
 def casts(result):
+    """Cast counts of a replay result as 'Name n' text, sorted by name."""
     counts = {}
     for _, name in result.casts:
         counts[name] = counts.get(name, 0) + 1
@@ -443,6 +448,7 @@ def pull_crit(data):
 
 
 def parse_overrides(pairs):
+    """--set KEY=VALUE pairs as {KEY: float}, keys upper-cased."""
     out = {}
     for pair in pairs or ():
         key, _, value = pair.partition("=")

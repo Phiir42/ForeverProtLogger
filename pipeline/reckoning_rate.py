@@ -37,6 +37,7 @@ MISS_EVENTS = ("SWING_MISSED", "SPELL_MISSED", "RANGE_MISSED")
 
 
 def name_of(full):
+    """A combat log unit name without its realm suffix."""
     return full.split("-", 1)[0]
 
 
@@ -127,6 +128,7 @@ def measure(path, player, window=0.06):
 
 
 def rate(k, n):
+    """(k/n, its standard error) as fractions, or None when n is 0."""
     if not n:
         return None
     p = k / n
@@ -138,6 +140,7 @@ def fmt(r):
 
 
 def row(label, c):
+    """One printed table row for label: blocks, crits and absorbs, with their proc counts and rates."""
     return (f"{label:40s} {c['blocks']:6d} {c['block_procs']:5d} {fmt(rate(c['block_procs'], c['blocks'])):>16s} "
             f"{c['crits']:5d} {c['crit_procs']:5d} {fmt(rate(c['crit_procs'], c['crits'])):>16s} "
             f"{c['absorb_procs']:8d} {c['unattributed_procs']:5d}")
