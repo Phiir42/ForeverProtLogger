@@ -98,6 +98,26 @@ class StyledDisplay(StyledBase):
         self.assertEqual(frame.GetScale(frame), 1.5)
         help_lines = g.slash("/fpl rotation help")
         self.assertTrue(any("rotation lock" in line for line in help_lines))
+
+    def test_position_is_the_top_left_corner_and_survives_scale_changes(self):
+        g = self.start()
+        frame = g.G.FPLRotation.ui.frame
+        # Mock geometry: the corner at (100, 600) in the frame's own scale (1).
+        g.lua.execute("local f = FPLRotationFrame; f.GetLeft = function() return 100 end; "
+                      "f.GetTop = function() return 600 end")
+        frame.GetScript(frame, "OnDragStop")(frame)
+        point = g.G.FPLRotationDB.settings.point
+        self.assertEqual([point[i] for i in range(1, 5)], ["TOPLEFT", "BOTTOMLEFT", 100, 600])
+        g.slash("/fpl rotation scale 2")
+        point = g.G.FPLRotationDB.settings.point
+        self.assertEqual([point[i] for i in range(1, 5)], ["TOPLEFT", "BOTTOMLEFT", 50, 300])
+        self.assertEqual(frame.GetScale(frame), 2)
+        self.assertEqual(frame.GetPoint(frame)[2:], ("BOTTOMLEFT", 50, 300))
+
+    def test_help_names_lock_and_scale(self):
+        g = self.start()
+        help_lines = g.slash("/fpl rotation help")
+        self.assertTrue(any("rotation lock" in line for line in help_lines))
         self.assertTrue(any("rotation scale" in line for line in help_lines))
 
     def test_an_error_in_the_view_brings_back_the_plain_text(self):

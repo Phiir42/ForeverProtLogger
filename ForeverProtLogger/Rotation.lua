@@ -790,6 +790,20 @@ end
 
 local LINES = 11
 
+-- The display's top-left corner stays where it was put: the panel's height changes with the list, and a
+-- scale change would move a frame anchored by its offsets (they are in the frame's own scale). The saved
+-- point is that corner in UIParent's bottom-left coordinates, at the frame's scale `scale`.
+local function pin(f, scale)
+    local left, top = f:GetLeft(), f:GetTop()
+    if type(left) ~= "number" or type(top) ~= "number" then return end
+    local k = (f:GetScale() or 1) / (scale or f:GetScale() or 1)
+    left, top = left * k, top * k
+    if scale then f:SetScale(scale) end
+    f:ClearAllPoints()
+    f:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", left, top)
+    settings().point = { "TOPLEFT", "BOTTOMLEFT", left, top }
+end
+
 local function build()
     if frame then return frame end
     local s = settings()
@@ -811,8 +825,7 @@ local function build()
     frame:SetScript("OnDragStart", function(f) if not InCombatLockdown() and not settings().locked then f:StartMoving() end end)
     frame:SetScript("OnDragStop", function(f)
         f:StopMovingOrSizing()
-        local point, _, rel, x, y = f:GetPoint()
-        settings().point = { point, rel, x, y }
+        pin(f)
     end)
     title = frame:CreateFontString(nil, "OVERLAY", "GameFontNormal")
     title:SetPoint("TOPLEFT", frame, "TOPLEFT", 6, -4)
@@ -1084,7 +1097,9 @@ function R.command(arg, say, value)
             say("usage: /fpl rotation scale <0.5-2> (now " .. tostring(s.scale or 1) .. ")"); return
         end
         s.scale = n
-        if frame then frame:SetScale(n) end
+        if frame then
+            if s.point then pin(frame, n) else frame:SetScale(n) end
+        end
         say("rotation display scale " .. n)
     elseif arg == "buttons" then
         s.buttons = s.buttons == false
