@@ -1,5 +1,5 @@
 --[[
-    ForeverProtLogger v0.4.1
+    ForeverProtLogger v0.5.0
     ========================
     Records character snapshots (Phase 1) and pull windows for the Protection
     Paladin stat-weight model (model/forever_prot_weights_model.py), samples threat
@@ -42,7 +42,7 @@
 
 local ADDON_NAME = ...
 ADDON_NAME = ADDON_NAME or "ForeverProtLogger"
-local VERSION        = "0.4.1"
+local VERSION        = "0.5.0"
 local SCHEMA_VERSION = 3   -- 3: snapshot sections may be { same_as = id } (Snap.SHARED)
 
 local DB                                  -- = ForeverProtLoggerDB, set at PLAYER_LOGIN
@@ -935,6 +935,17 @@ Ev.PROBE_EVENTS = {
 
 -- Events with a handler that are registered only on request, never at login.
 Ev.ON_DEMAND = { COMBAT_LOG_EVENT_UNFILTERED = true }
+-- Events whose only use is the probe's samples and counts: registered in debug mode only, since some fire many
+-- times a second (every unit's power, every nameplate). The probe's event table lists them after /fpl debug on.
+Ev.DEBUG_ONLY = { UNIT_POWER_UPDATE = true, UNIT_POWER_FREQUENT = true, NAME_PLATE_UNIT_ADDED = true,
+                  UNIT_SPELLCAST_SUCCEEDED = true }
+
+-- The probe's events: in debug mode the counted ones and the sample handlers; out of it, none of them.
+function Ev.registerDebug()
+    if not DB or not DB.debug then return end
+    for event in pairs(Ev.DEBUG_ONLY) do Ev.register(event) end
+    for _, event in ipairs(Ev.PROBE_EVENTS) do Ev.register(event) end
+end
 
 function Ev.on(event, fn)
     local list = Ev.handlers[event]
@@ -1009,13 +1020,13 @@ function Ev.login()
     Ev.register("ADDON_ACTION_BLOCKED")
     local names = {}
     for event in pairs(Ev.handlers) do
-        if not Ev.ON_DEMAND[event] then names[#names + 1] = event end
+        if not Ev.ON_DEMAND[event] and not Ev.DEBUG_ONLY[event] then names[#names + 1] = event end
     end
     table.sort(names)
     for _, event in ipairs(names) do Ev.register(event) end
-    for _, event in ipairs(Ev.PROBE_EVENTS) do Ev.register(event) end
+    Ev.registerDebug()
     Clock.start()
-    U.say(string.format("v%s loaded. /fpl for status, /fpl help for commands.", VERSION))
+    U.dbg(string.format("v%s loaded. /fpl for status, /fpl help for commands.", VERSION))
 end
 
 Ev.frame:SetScript("OnEvent", function(self, event, ...)
@@ -1920,7 +1931,8 @@ function Snap.take(reason, opts)
         else
             local extra = rec.complete and ""
                 or string.format(" (incomplete: %d part(s) unreadable, listed under missing)", #rec.missing)
-            U.say(string.format("snapshot #%d saved (%s)%s. %s", rec.id, tostring(rec.reason), extra, U.diskNote()))
+            local line = string.format("snapshot #%d saved (%s)%s. %s", rec.id, tostring(rec.reason), extra, U.diskNote())
+            if opts.manual or DB.detached then U.say(line) else U.dbg(line) end   -- automatic ones stay out of chat
         end
     elseif status == "duplicate" then
         if opts.manual then
@@ -2189,6 +2201,50 @@ function Pulls.stop()
     Pulls.lastStopUp = GetTime()
     if p.in_instance then Pulls.instancePulls = Pulls.instancePulls + 1 end
     U.dbg(Pulls.describe(p))
+    local session = Pulls.session
+    U.after(0.5, function()
+        if Pulls.session == session then Pulls.meter(p) end      -- no later pull ended in between
+    end, "damage meter")
+end
+
+-- The built-in damage meter's totals for the fight that just ended: a fallback for pulls without a
+-- combat log. Observed on Forever 2026-12-10: its amounts are secret in combat and plain out of it.
+Pulls.METERS = { damage_done = "DamageDone", damage_taken = "DamageTaken", healing_done = "HealingDone",
+                 absorbs = "Absorbs" }
+function Pulls.meter(p)
+    local dm, enums = _G.C_DamageMeter, _G.Enum
+    if type(dm) ~= "table" or type(dm.GetCombatSessionFromType) ~= "function" or type(enums) ~= "table"
+        or type(enums.DamageMeterSessionType) ~= "table" or type(enums.DamageMeterType) ~= "table" then return end
+    local current = enums.DamageMeterSessionType.Current
+    if current == nil or Snap.inCombat() then return end
+    local me, guid = UnitName("player"), UnitGUID and UnitGUID("player")
+    local out = {}
+    local want = tonumber(p.duration)
+    for key, meter in pairs(Pulls.METERS) do
+        local mt = enums.DamageMeterType[meter]
+        local ok, session = pcall(dm.GetCombatSessionFromType, current, mt)
+        if mt ~= nil and ok and type(session) == "table" and not U.isSecret(session) then
+            local row = {}
+            if not U.isSecret(session.totalAmount) then row.total = session.totalAmount end
+            if not U.isSecret(session.durationSeconds) then out.seconds = session.durationSeconds end
+            local sources = session.combatSources
+            if type(sources) == "table" and not U.isSecret(sources) then
+                for _, src in ipairs(sources) do
+                    if type(src) == "table" and not U.isSecret(src.name) and not U.isSecret(src.isLocalPlayer)
+                        and (src.isLocalPlayer == true or src.name == me or (guid and src.sourceGUID == guid)) then
+                        local amount = src.totalAmount
+                        if amount == nil then amount = src.amount end
+                        if not U.isSecret(amount) then row.mine = amount end
+                        break
+                    end
+                end
+            end
+            if next(row) then out[key] = row end
+        end
+    end
+    -- The current session must be this pull: the meter's fight length within 3 s of the pull's.
+    if want and type(out.seconds) == "number" and math.abs(out.seconds - want) > 3 then return end
+    if next(out) then p.meter = out end
 end
 
 function Pulls.trim()
@@ -2288,7 +2344,7 @@ function Pulls.zoneCheck()
     if not okI or U.isSecret(r[1]) then return end            -- unreadable: keep the last state
     local inInst = U.truthy(r[1])
     if Pulls.inInstance and not inInst and Pulls.instancePulls > 0 then
-        U.say(string.format("%d pull(s) recorded in %s, %d not yet on disk. %s", Pulls.instancePulls,
+        U.dbg(string.format("%d pull(s) recorded in %s, %d not yet on disk. %s", Pulls.instancePulls,
             Pulls.instanceName or "the instance", math.min(Pulls.session, #DB.pulls), U.diskNote("them")))
         Pulls.instancePulls = 0
     end
@@ -2636,7 +2692,7 @@ function Autolog.check(confirm)
         if ok and now == true then
             DB.autolog_owned = true
             local where = mode == "all zones" and mode or (Pulls.instanceName or mode)
-            U.say("combat logging on (" .. where .. ").")
+            U.dbg("combat logging on (" .. where .. ").")
             Autolog.checkAdvanced()
         elseif ok and now == nil then
             -- sent, but the answer is unusable: neither claim the log nor give up
@@ -2650,7 +2706,7 @@ function Autolog.check(confirm)
             local ok, why = Autolog.set(false)
             local now = Autolog.state()
             if ok and now == false then
-                U.say("combat logging off.")
+                U.dbg("combat logging off.")
             elseif not ok or now == true then
                 U.say("|cffff6060could not switch combat logging off|r (" .. tostring(why or "state unchanged")
                     .. "). Type /combatlog to stop it.")
@@ -3176,6 +3232,7 @@ function Cmd.help()
     print("  /fpl reset [snapshots|pulls|all]   delete recorded data (asks first)")
     print("  /fpl autolog [on|instance|off]  all zones, dungeons and raids, or manual (now " .. Autolog.mode() .. ")")
     print("  /fpl threat [on|off]        threat samples in pulls (now " .. (DB.settings.threat and "on" or "off") .. ")")
+    print("  /fpl rotation [help]        show or hide the suggested ability order")
     print("  /fpl debug on|off           debug mode (now " .. (DB.debug and "on" or "off") .. ")")
     print("  debug mode only: /fpl probe, /fpl probe show, /fpl probe cleu [stop], /fpl errors")
 end
@@ -3393,9 +3450,13 @@ function Cmd.run(msg)
     elseif cmd == "reset" then Cmd.reset(args[2], args[3])
     elseif cmd == "autolog" then Cmd.autolog(args[2])
     elseif cmd == "threat" then Cmd.threat(args[2])
+    elseif cmd == "rotation" then
+        if type(FPLRotation) == "table" then FPLRotation.command(args[2], U.say)
+        else U.say("the rotation display (Rotation.lua) is not installed") end
     elseif cmd == "debug" then
         if args[2] == "on" then DB.debug = true elseif args[2] == "off" then DB.debug = false
         else DB.debug = not DB.debug end
+        Ev.registerDebug()                        -- the probe's events, from now until the next /reload
         U.say("debug " .. (DB.debug and "on" or "off"))
     elseif cmd == "probe" or cmd == "errors" then
         if not DB.debug then

@@ -116,6 +116,10 @@ mitigation and the Krol'dok four-piece bonus. The
   added to #15 gives MP5 −30). Give Wisdom's rows a periodic effect like Mana Spring's `mana_per_s`, after a
   snapshot taken under Wisdom confirms it.
 
+## Rotation display (Claude Code)
+
+Branch `claude/rotation-hint`, stacked on `claude/rotation-after-slim`. `ForeverProtLogger/Rotation.lua` with its own SavedVariables `FPLRotationDB`; `rotation_report.py --addon-data`; `deploy.ps1` installs `inputs/RotationData.lua`. Mock tests in `tests/test_rotation_display.py`. Next: after a dungeon run and `/reload`, read `FPLRotationDB.pulls[].reads` to see which in-combat reads Forever allows, and adjust the fallbacks in the [design](../docs/addon-design.md#rotation-display-rotationlua).
+
 ## Notes for Codex
 
 - `ForeverProtLogger/ItemScores.lua` was changed by Claude Code at the user's request (PR 1, merged as 0.4.1,

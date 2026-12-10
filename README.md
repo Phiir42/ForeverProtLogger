@@ -4,7 +4,7 @@ A WoW: Forever addon (`/fpl`) and Python companion scripts. Together they feed t
 
 The [project vision](docs/project-vision.md) describes the local character simulator, encounter-specific gear scores in item tooltips, and rotation optimization. For work with Codex or Claude Code, see the [shared instructions](AGENTS.md) and [project handoff](workflow/HANDOFF.md).
 
-**Status (0.4.1)**
+**Status (0.5.0)**
 
 - **Item tooltips.** Hover a bag item or an item link to compare it with your equipped gear for each recorded encounter. The score table also holds each worn item's own value: what taking it off would lose. See [Encounter gear scores](#encounter-gear-scores).
 - **Phase 0 (API probe):** done (0.1.x). What the probe found is summarised below; the raw output is in `docs/probe/`.
@@ -37,9 +37,9 @@ inputs/              local model exports, gear scores and reports (gitignored)
 
 1. Run `scripts\deploy.ps1`. It copies `ForeverProtLogger\` into `C:\Program Files (x86)\World of Warcraft\_forever_\Interface\AddOns\`. All paths are in `scripts/constants.yaml`.
 2. The `.toc` declares `## Interface: 16001`, the same number other Forever addons use (client 1.60.1). If the game lists it as out of date, tick **Load out of date AddOns**.
-3. `/reload` (or log in). Chat shows `FPL v0.4.1 loaded`. On a fresh installation the first login snapshot follows about eight seconds later.
+3. `/reload` (or log in). The addon prints nothing at login unless debug mode is on (`/fpl debug on`); `/fpl` shows its status. On a fresh installation the first login snapshot follows about eight seconds later.
 
-Everything the addon records stays in memory until you `/reload`, log out or disconnect. Only then does the game write `WTF/Account/<account>/SavedVariables/ForeverProtLogger.lua`. The chat line after each snapshot says so.
+Everything the addon records stays in memory until you `/reload`, log out or disconnect. Only then does the game write `WTF/Account/<account>/SavedVariables/ForeverProtLogger.lua`.
 
 ## Encounter gear scores
 
@@ -86,6 +86,10 @@ The report compares the recorded cadence, a priority order shared across each pr
 
 The search defaults to half-second decisions and up to 128 candidate states at each decision point. The optional `--refine` pass tries quarter-second decisions with 256 states and retains the better qualifying sequence. Use `--step` and `--beam-width` to set the initial resolution. The original timestamps, predicted alternatives, ending mana, constraint discrepancies and encounter assumptions are available in the local results. The [rotation guide](model/forever-prot-rotation.md) also contains the earlier level-45 analysis.
 
+### Rotation in game
+
+The addon ships with the orders the model chose for each pull size and fills them from your spellbook in game, so they follow your level, ranks and new abilities with no PC step. To rank them against newer fights, add `--addon-data inputs\RotationData.lua` to the rotation comparison, then run `.\scripts\deploy.ps1` and type `/reload` in game. The frame names a new damaging ability the model hasn't ranked yet. A small frame lists the order for the pull size with the condition for each ability, and marks the ability to use next. Drag it to move it. The next-ability mark follows your own casts; if the game hides them in combat, the frame says so and keeps the list. Each pull records which reads the game allowed, and `/fpl rotation reads` shows the last one. The [addon design](docs/addon-design.md#rotation-display-rotationlua) has the details and what still needs an in-game check.
+
 ### Addon commands
 
 | Command | What it does |
@@ -102,6 +106,11 @@ The search defaults to half-second decisions and up to 128 candidate states at e
 | `/fpl reset [snapshots\|pulls\|all]` | Delete recorded data after a Yes/No dialog: `snapshots` with the text archive, `pulls` with the buff descriptions, or `all` (the default), which also deletes the bank scan, probe output and error log. Settings stay, and snapshot and pull numbers keep counting up |
 | `/fpl autolog [on\|instance\|off]` | `on` enables all-zone logging (default), `instance` limits it to dungeons and raids, and `off` disables automatic control. Omit the argument to see the current setting and native logging state. |
 | `/fpl threat [on\|off]` | Toggle sampling or check the current or last sampled pull. Out of combat, also shows Righteous Fury and combat logging now. |
+| `/fpl rotation` | Show or hide the suggested ability order (see [Rotation in game](#rotation-in-game)) |
+| `/fpl rotation auto\|boss\|1\|2-4\|5+` | Pick the pull size the display follows; `auto` (default) counts the enemies on your threat table |
+| `/fpl rotation buttons` | Turn the green outline on the next ability's action bar button on or off |
+| `/fpl rotation test` | Try the damage meter and assisted combat APIs and save the results (also runs 3 s into each pull) |
+| `/fpl rotation reads` | What the game let the display read in the last pull |
 | `/fpl debug on\|off` | Debug mode: extra chat lines, and the diagnostic commands below |
 
 Diagnostic commands, **debug mode only** (`/fpl debug on` first):
@@ -142,7 +151,7 @@ A snapshot is the character as the game shows it: sheet stats, buffs, talents, s
 
 ### Pull windows
 
-A pull runs from entering combat to leaving it. The addon stores its start and end (epoch seconds with milliseconds, lined up with the combat log's clock), zone, your level, the buffs on you at the start and which of them you cast, your target, whether you died, and whether the game was logging. Pulls hold spell IDs only: the first time a buff is seen out of combat, its name, rank, description and tooltip go into `buff_info`. Two seconds into each pull it also records which values are hidden in combat (health, mana, buffs, threat), so later versions know what they can sample. The last 300 pulls are kept. Nothing is printed per pull; when you leave an instance, one line says how many pulls were recorded there and how many since login aren't on disk yet.
+A pull runs from entering combat to leaving it. The addon stores its start and end (epoch seconds with milliseconds, lined up with the combat log's clock), zone, your level, the buffs on you at the start and which of them you cast, your target, whether you died, and whether the game was logging. Pulls hold spell IDs only: the first time a buff is seen out of combat, its name, rank, description and tooltip go into `buff_info`. Two seconds into each pull it also records which values are hidden in combat (health, mana, buffs, threat), so later versions know what they can sample. The last 300 pulls are kept. Half a second after the pull ends it also keeps the built-in damage meter's totals (`meter`: damage done and taken, healing, absorbs, with your own share), as a fallback for fights without a combat log. Nothing is printed per pull. In debug mode (`/fpl debug on`), leaving an instance prints how many pulls were recorded there and how many since login aren't on disk yet; outside it the addon only prints answers to commands, errors and warnings.
 
 ### Threat samples
 
