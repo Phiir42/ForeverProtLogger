@@ -4,6 +4,7 @@
 
 - `Rotation.lua` shows the rotation comparison's shared priority for the pull size in a movable frame, with the model's condition for each ability, and marks the ability to use next from the player's own casts. `rotation_report.py --addon-data` writes the table (`RotationData.lua`), and `deploy.ps1` installs it. `/fpl rotation` shows or hides it, picks the pull size and prints what the last pull let it read.
 - The display reads the spellbook in game at login, level-up, a new spell and a talent change: each order holds the abilities known now, with their rank, cooldown and duration from the game. Without a PC table it uses the orders built into `Rotation.lua`. A new ability that damages enemies is named until the PC model ranks it.
+- The next ability's action bar buttons get a green outline (default bars, Bartender4, ElvUI). The target counts as one attacker when it has you on its threat table, so a single enemy picks the 1-attacker order with enemy nameplates hidden.
 - In the mock client the next-ability mark gives the same casts as `rotation_search.run_priority` over a 30-second fight. On Forever, whether spell IDs, cooldowns and nameplate threat are readable in combat is still unknown; the display saves what each pull could read in `FPLRotationDB`.
 
 ## Rotation comparison with a slimmed reference snapshot (2026-12-09)

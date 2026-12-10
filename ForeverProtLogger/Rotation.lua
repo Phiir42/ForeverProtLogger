@@ -212,7 +212,7 @@ end
 local function settings()
     if type(FPLRotationDB) ~= "table" then FPLRotationDB = {} end
     local db = FPLRotationDB
-    if type(db.settings) ~= "table" then db.settings = { shown = true, profile = "auto" } end
+    if type(db.settings) ~= "table" then db.settings = { shown = true, profile = "auto", buttons = true } end
     if type(db.pulls) ~= "table" then db.pulls = {} end
     return db.settings, db
 end
@@ -336,6 +336,16 @@ local function engaged()
             end
         end
     end
+    -- The target counts when it has the player on its threat table, so a single enemy is seen even with
+    -- enemy nameplates hidden (its nameplate, when shown, is already in the count).
+    local ok, tanking, status = pcall(UnitDetailedThreatSituation, "player", "target")
+    if not ok then note("target_threat", "error")
+    elseif secret(tanking) or secret(status) then note("target_threat", "secret")
+    else
+        note("target_threat", "plain")
+        known = true
+        if status ~= nil and count == 0 then count = 1 end
+    end
     return known and count or nil
 end
 
@@ -371,9 +381,92 @@ function R.profile(d)
     return d.profiles[1], "default"
 end
 
+local frame, lines, title, nextText
+
+-- Action bar buttons --------------------------------------------------------------------------------------
+
+-- Default bars, then Bartender4 and ElvUI by their button names. Each button's `action` (or its "action"
+-- attribute) is the slot; GetActionInfo names the spell or macro in it. Only our own child frame is shown
+-- or hidden on a button, never the button itself, so nothing protected is touched in combat.
+local BARS = { "ActionButton", "MultiBarBottomLeftButton", "MultiBarBottomRightButton", "MultiBarRightButton",
+    "MultiBarLeftButton", "MultiBar5Button", "MultiBar6Button", "MultiBar7Button", "BT4Button",
+    "ElvUI_Bar1Button", "ElvUI_Bar2Button", "ElvUI_Bar3Button", "ElvUI_Bar4Button", "ElvUI_Bar5Button",
+    "ElvUI_Bar6Button" }
+
+local function slotSpell(slot)
+    local kind, id = call("action_info", GetActionInfo, slot)
+    if kind == "macro" and type(GetMacroSpell) == "function" then
+        local ok, spell = pcall(GetMacroSpell, id)
+        id = ok and plainNumber(spell) and spell or nil
+    elseif kind ~= "spell" then
+        id = nil
+    end
+    if not plainNumber(id) then return nil end
+    local info = call("spell_name", C_Spell and C_Spell.GetSpellInfo, id)
+    return type(info) == "table" and plainString(info.name) and info.name or nil
+end
+
+-- name -> the buttons holding it; read again at most once a second.
+local function buttonsByName()
+    local now = GetTime()
+    if R.bar and R.bar_time and now - R.bar_time < 1 then return R.bar end
+    local map = {}
+    for _, prefix in ipairs(BARS) do
+        for i = 1, (prefix == "BT4Button" and 120 or 12) do
+            local button = _G[prefix .. i]
+            if type(button) == "table" then
+                local slot = button.action
+                if not plainNumber(slot) and button.GetAttribute then
+                    local ok, value = pcall(button.GetAttribute, button, "action")
+                    slot = ok and value or nil
+                end
+                local name = plainNumber(slot) and slotSpell(slot)
+                if name then
+                    map[name] = map[name] or {}
+                    table.insert(map[name], button)
+                end
+            end
+        end
+    end
+    R.bar, R.bar_time = map, now
+    return map
+end
+
+local function glowOf(button)
+    local g = R.glows[button]
+    if g then return g end
+    g = CreateFrame("Frame", nil, button)
+    g:SetAllPoints(button)
+    g:SetFrameLevel((button:GetFrameLevel() or 0) + 5)
+    for _, edge in ipairs({ { "TOPLEFT", "TOPRIGHT", nil, 3 }, { "BOTTOMLEFT", "BOTTOMRIGHT", nil, 3 },
+        { "TOPLEFT", "BOTTOMLEFT", 3, nil }, { "TOPRIGHT", "BOTTOMRIGHT", 3, nil } }) do
+        local t = g:CreateTexture(nil, "OVERLAY")
+        t:SetColorTexture(0.25, 1, 0.38, 0.95)
+        t:SetPoint(edge[1], g, edge[1])
+        t:SetPoint(edge[2], g, edge[2])
+        if edge[3] then t:SetWidth(edge[3]) else t:SetHeight(edge[4]) end
+    end
+    g:Hide()
+    R.glows[button] = g
+    return g
+end
+
+-- Outline the buttons holding `name` and clear the rest.
+function R.glow(name)
+    local on = settings().buttons ~= false and frame and frame:IsShown() and name ~= nil
+    local want = {}
+    if on then
+        for _, button in ipairs(buttonsByName()[name] or {}) do want[button] = true end
+    end
+    for button, g in pairs(R.glows) do
+        if not want[button] then g:Hide() end
+    end
+    for button in pairs(want) do glowOf(button):Show() end
+end
+R.glows = {}
+
 -- Display ------------------------------------------------------------------------------------------------
 
-local frame, lines, title, nextText
 local LINES = 11
 
 local function build()
@@ -442,7 +535,9 @@ function R.refresh()
     local profile, why = R.profile(d)
     local label = profile.label
     if profile.kind == "boss" then label = "Boss (" .. profile.label .. ")" end
-    if why == "default" then label = label .. ", until a pull is seen" end
+    if why == "default" then
+        label = label .. ((R.pull or R.last) and ", pull size unknown" or ", until a pull is seen")
+    end
     title:SetText("FPL rotation: " .. label)
     local pick
     if R.lost then
@@ -469,6 +564,7 @@ function R.refresh()
         i = i + 1
         lines[i]:SetText("|cff909090Low on mana: a lower Consecration rank.|r")
     end
+    pcall(R.glow, pick)
     if #d.new > 0 and i < LINES then
         i = i + 1
         local names = table.concat(d.new, ", ", 1, math.min(#d.new, 3)) .. (#d.new > 3 and ", ..." or "")
@@ -480,7 +576,7 @@ end
 function R.show(on)
     local s = settings()
     s.shown = on
-    if on then build():Show(); R.dirty = true elseif frame then frame:Hide() end
+    if on then build():Show(); R.dirty = true elseif frame then frame:Hide(); pcall(R.glow, nil) end
 end
 
 -- Pulls --------------------------------------------------------------------------------------------------
@@ -527,6 +623,10 @@ function R.command(arg, say)
         say("rotation display " .. ((frame and frame:IsShown()) and "shown" or "hidden") .. ". /fpl rotation help for more")
     elseif arg == "show" or arg == "on" then R.show(true)
     elseif arg == "hide" or arg == "off" then R.show(false)
+    elseif arg == "buttons" then
+        s.buttons = s.buttons == false
+        R.dirty = true
+        say("action bar highlight " .. (s.buttons and "on" or "off"))
     elseif arg == "reads" then
         local p = db.pulls[#db.pulls]
         if not p then say("no pull recorded since the rotation display was installed"); return end
@@ -539,6 +639,7 @@ function R.command(arg, say)
     elseif arg == "help" then
         say("/fpl rotation                show or hide the display")
         say("/fpl rotation auto|boss|1|2-4|5+  pick the pull size (now " .. s.profile .. ")")
+        say("/fpl rotation buttons        turn the action bar highlight on or off")
         say("/fpl rotation reads          what the game let the display read in the last pull")
     else
         local found = arg == "auto"
