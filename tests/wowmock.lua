@@ -892,7 +892,10 @@ do
       "GetAnimations", "SetToFinalAlpha", "GetDuration", "GetProgress", "SetScript", "GetScript", "HookScript" },
     Animation = { "Play", "Stop", "Pause", "IsPlaying", "SetDuration", "GetDuration", "SetStartDelay", "SetEndDelay",
       "SetOrder", "SetSmoothing", "SetFromAlpha", "SetToAlpha", "SetChange", "SetOffset", "SetScale", "SetDegrees",
-      "SetOrigin", "SetTarget", "SetTargetKey", "SetChildKey", "GetProgress", "SetScript", "GetScript", "HookScript" },
+      "SetOrigin", "SetTarget", "SetTargetKey", "SetChildKey", "GetProgress", "SetScript", "GetScript", "HookScript",
+      -- SYNTHETIC stubs: FlipBook animation setters (retail API; the Forever client has the atlas per EllesmereUI)
+      "SetFlipBookRows", "SetFlipBookColumns", "SetFlipBookFrames", "SetFlipBookFrameWidth",
+      "SetFlipBookFrameHeight" },
     Font = { "CopyFontObject" },
   }
   F.REAL_METHODS = {}
@@ -1058,6 +1061,8 @@ function TX:GetTexture() return st(self).texture end
 function TX:SetColorTexture(r, g, b, a) st(self).texture = { r, g, b, a } end
 function TX:SetAtlas(atlas) st(self).atlas = atlas; return true end
 function TX:GetAtlas() return st(self).atlas end
+-- SYNTHETIC: a texture's animation group, as a frame's
+function TX:CreateAnimationGroup(name) return F.new("AnimationGroup", name, nil) end
 function TX:SetVertexColor(r, g, b, a) st(self).vertex = { r, g, b, a } end
 
 -- AnimationGroup -----------------------------------------------------------------
