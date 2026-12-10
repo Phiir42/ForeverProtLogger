@@ -25,7 +25,7 @@ sys.path.insert(0, str(gear.ROOT / "model"))
 import ability_formulas as af  # noqa: E402
 
 FORMULA_KEYS = ("SOF_BASE", "JOF_BASE", "HSTRIKE_BASE", "CONS_TICK", "HSHIELD_DMG", "OWN_MISS", "MOB_DODGE",
-                "MOB_PARRY", "GLANCE", "JUDGE_MISS", "JUDGE_CRIT", "CONS_MISS", "HSH_MISS")
+                "MOB_PARRY", "GLANCE", "JUDGE_MISS", "CONS_MISS", "HSH_MISS")
 FIGHT_KEYS = ("MOB_LVL", "N_MOBS", "MOB_ARMOR", "MOB_SPEED", "MOB_RAW_HIT", "PHYS_SHARE")
 
 
@@ -53,7 +53,7 @@ def with_formulas(data, snap, char, mob_level):
     """The export with its ability values (ASSUMPTIONS) taken from ability_formulas for this enemy level."""
     coeffs = coefficients(data)
     bases = af.rank_bases(all_ranks(snap), gear.fe.holy_sp(snap), coeffs)
-    values, _ = af.assumptions(bases, char["LEVEL"], mob_level, char["HIT"], char["CRIT"], coeffs)
+    values, _ = af.assumptions(bases, char["LEVEL"], mob_level, char["HIT"], coeffs)
     formula = {k: dict(value=v, source="formula") for k, v in values.items()}
     return {**data, "ASSUMPTIONS": {**data["ASSUMPTIONS"], **formula}}
 
@@ -263,8 +263,10 @@ def theory(ch, mob_level, mobs_list, length, start, armor=None, step=0.5, width=
               "(x1.8 on all threat, x1.9 more on Holy). Assumed rules:", ""]
     lines += [f"- {k}: {v}." for k, v in af.ASSUMED_RULES.items()]
     lines += ["", "Every enemy stands in Consecration for the whole pull. Swing size and speed, Holy Shield's and "
-              "Redoubt's block rates, the Seal of Fury absorb share and the crit multipliers stay at the export's "
-              "measured values."]
+              "Redoubt's block rates, the Seal of Fury absorb share, Judgement's crit chance and the crit multipliers "
+              "stay at the export's measured values. The search maximizes threat only: it has no survival floor, so "
+              "it spends mana on Holy Shield only for the threat its blocks make. Above your level the hit table is "
+              "unchecked."]
     return "\n".join(lines) + "\n"
 
 
@@ -279,8 +281,7 @@ def check(paths, db_path=None):
         recorded = {k: v["value"] for k, v in data["CHAR"]["recorded"].items()}
         ch = Character(data, db, consts, overrides=dict(LEVEL=level))
         fight = {k: ch.fight[k] for k in FIGHT_KEYS}
-        values, picked = af.assumptions(ch.bases, level, fight["MOB_LVL"], recorded["HIT"], recorded["CRIT"],
-                                        ch.coefficients)
+        values, picked = af.assumptions(ch.bases, level, fight["MOB_LVL"], recorded["HIT"], ch.coefficients)
         a = data["ASSUMPTIONS"]
         lines += [f"## {data['selection'].get('instance') or path.name}: level {level} against level "
                   f"{fight['MOB_LVL']:g}, {data['log_summary']['pulls']} pulls", "",

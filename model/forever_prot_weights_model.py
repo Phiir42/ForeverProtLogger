@@ -228,11 +228,14 @@ class SurvivalRateError(ValueError):
     """The incoming and recovery rates do not define a finite time to death."""
 
 
-def model(c=CHAR, f=FIGHT, t=TALENTS, a=ASSUMPTIONS, swaps=None, only_stamina_weight=False, **override):
+def model(c=CHAR, f=FIGHT, t=TALENTS, a=ASSUMPTIONS, swaps=None, only_stamina_weight=False, threat_only=False,
+          **override):
     """swaps: optional {key: {stat name: change}}, net stat changes (an item swap) evaluated in one step, so a
     loss below a cap (hit) counts; the result then also has 'swaps': {key: dict(value, ln_ttd, threat)}, value in
     Stamina-equivalents (survival + LAM x threat, as the weights). Swap-only callers can request just the
-    Stamina weight used for normalization. "Shield spike damage" changes damage per spike proc."""
+    Stamina weight used for normalization. "Shield spike damage" changes damage per spike proc. threat_only (the
+    rotation simulator) also runs when absorbs and healing cover all modeled damage; its survival values are then
+    meaningless."""
     a = {**a, **{k: v for k, v in override.items() if k in a}}
     f = {**f, **{k: v for k, v in override.items() if k in f}}
     t = {**t, **{k: v for k, v in override.items() if k in t}}
@@ -285,10 +288,10 @@ def model(c=CHAR, f=FIGHT, t=TALENTS, a=ASSUMPTIONS, swaps=None, only_stamina_we
         blocks = r * (sr['blk'] + sr['bcrit'])
         heal = blocks * st['RESOLVE']
         net = gross - absorb - heal
-        if net <= 0 and not only_stamina_weight:
+        if net <= 0 and not threat_only:
             raise SurvivalRateError("Absorbs and healing cover the modeled incoming damage. Time to death and "
                                     "survival weights cannot be calculated for this scenario.")
-        # The rotation simulator asks only for threat and the Stamina weight, which depends on health alone.
+        # threat_only: the rotation simulator reads threat and per-cast values, not survival.
         ln_ttd = 100 * (math.log(st['HP']) - math.log(max(net, 1e-9)))
         # damage per second by source
         w = W_AVG + (st['AP'] - c['AP']) / 14 * s

@@ -59,24 +59,25 @@ class RankBasesTest(unittest.TestCase):
 class HitTableTest(unittest.TestCase):
     def test_wailing_caverns_matches_the_log(self):
         # Level 48 against level 20: the 25 pulls had no misses, dodges, parries or glancing blows.
-        t = af.hit_table(48, 20, hit=4.5, crit=20.83)
+        t = af.hit_table(48, 20, hit=4.5)
         for key in ("OWN_MISS", "MOB_DODGE", "MOB_PARRY", "GLANCE", "JUDGE_MISS", "CONS_MISS", "HSH_MISS"):
             self.assertEqual(t[key], 0, key)
-        self.assertAlmostEqual(t["JUDGE_CRIT"], 20.83 + 0.04 * 140)    # the log: 26.2 +/- 4.7
+        self.assertNotIn("JUDGE_CRIT", t)    # stays measured
 
     def test_level_63_boss(self):
-        t = af.hit_table(60, 63, hit=0, crit=5)
+        t = af.hit_table(60, 63, hit=0)
         self.assertAlmostEqual(t["OWN_MISS"], 8.0)
         self.assertAlmostEqual(t["CONS_MISS"], 17.0)
         self.assertAlmostEqual(t["GLANCE"], 0.40)
-        self.assertEqual(af.hit_table(60, 63, hit=9, crit=5)["OWN_MISS"], 0)
+        self.assertEqual(af.hit_table(60, 63, hit=9)["OWN_MISS"], 0)
+        self.assertAlmostEqual(af.hit_table(47, 45, hit=4.5)["JUDGE_MISS"], 0.1)    # the log: 0 of 84
 
     def test_assumptions_use_the_highest_usable_rank_and_multiply_righteous_fury(self):
-        values, picked = af.assumptions(af.rank_bases(spellbook(), 147), 48, 45, 4.5, 10)
+        values, picked = af.assumptions(af.rank_bases(spellbook(), 147), 48, 45, 4.5)
         self.assertEqual(values["RF"], "mult")
         self.assertEqual(picked["Consecration"], 3)
         self.assertAlmostEqual(values["CONS_EXTRA_TARGET_TICK"], 6)
-        values, picked = af.assumptions(af.rank_bases(spellbook(), 147), 30, 28, 0, 5)
+        values, picked = af.assumptions(af.rank_bases(spellbook(), 147), 30, 28, 0)
         self.assertEqual(picked["Consecration"], 1)
 
 
@@ -87,12 +88,14 @@ class LowLevelMobsTest(unittest.TestCase):
         self.low = dict(MOB_LVL=20, MOB_RAW_HIT=69.5, MOB_SPEED=4.04, N_MOBS=2, MOB_ARMOR=791)
 
     def test_block_fills_the_rest_of_the_attack_table(self):
-        r = self.m.model(only_stamina_weight=True, **self.low)
+        r = self.m.model(only_stamina_weight=True, threat_only=True, **self.low)
         self.assertGreater(r["threat"], 0)
 
     def test_gear_weights_still_refuse_when_absorbs_cover_all_damage(self):
         with self.assertRaises(self.m.SurvivalRateError):
             self.m.model(**self.low)
+        with self.assertRaises(self.m.SurvivalRateError):
+            self.m.model(only_stamina_weight=True, **self.low)
 
 
 class TheoryTest(unittest.TestCase):

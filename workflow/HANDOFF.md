@@ -18,9 +18,9 @@ mitigation and the Krol'dok four-piece bonus. The
   `model/ability_formulas.py` and `scripts/rotation_theory.py`; `rotation_report.py --formulas` is opt-in, so the
   background refresh still uses the log values. Open: (1) Holy Strike hits 8.8 and 5.6 above tooltip + 43% weapon
   damage at the hit's attack power; find the missing term (a second weapon or attack power term, or a Crusader
-  bonus the exporter didn't remove). (2) Judgement crit: Wailing Caverns logged 26.2% (the formula's sheet crit +
-  0.04% per skill point gives 26.4%), Zul'Farrak 4.8% (formula 21.2%) and Krol'dok 4.9%; check whether buffs
-  explain it. (3) Zul'Farrak dodge 2.9% and parry 4.1% against the formula's 4.6%. (4) The coordinator measured
+  bonus the exporter didn't remove). (2) Judgement crit stays the export's measured value: Wailing Caverns logged 26.2%,
+  Zul'Farrak 4.8% and Krol'dok 4.9%, which sheet crit plus a level term doesn't fit; check whether buffs explain it.
+  Judgement miss is the melee miss less hit, which fits both 9 December logs but not Krol'dok's 5.2%. (3) Zul'Farrak dodge 2.9% and parry 4.1% against the formula's 4.6%. (4) The coordinator measured
   Consecration's coefficient as 0.042; the export's tooltip slope is 0.0406. (5) `optimize()` ranks partial
   sequences by threat so far, so Consecration's and Holy Shield's delayed threat lose in the beam; `rotation_theory`
   passes the best priority as its incumbent. Switching `rotation_report.py` to formulas by default changes the
