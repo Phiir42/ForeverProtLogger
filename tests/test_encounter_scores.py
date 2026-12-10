@@ -468,3 +468,11 @@ class Movement(unittest.TestCase):
     def test_faster_movement_never_swings_more_than_always(self):
         fast = m.model(T_PULL=30, MELEE_ACTIVE=1.0, swaps={"f": {"Movement speed (%)": 33}, "z": {}})["swaps"]
         self.assertAlmostEqual(fast["f"]["threat"], fast["z"]["threat"])
+
+    def test_conditional_speed_lines_stay_unscored(self):
+        import model_modes
+        for text in ("Equip: Mounted movement speed increased by 3%.",
+                     "Equip: Movement speed increased by 15% while stealthed.",
+                     "Equip: Run speed increased by 10% when below 20% health."):
+            self.assertIsNone(model_modes.movement_line(text), text)
+        self.assertEqual(model_modes.movement_line("Enchanted: Minor Speed Increase"), {"Movement speed (%)": 8.0})

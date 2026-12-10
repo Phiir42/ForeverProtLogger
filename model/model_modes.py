@@ -197,21 +197,20 @@ def weapon_swap(m, d, pulls, cur, new):
     return swap_values(m, d, pulls, {"w": {}}, {"w": weapon_char(d["CHAR"], cur, new)})["w"]
 
 
+# whole lines only, so that a condition ("Mounted movement speed", "while stealthed") leaves the line unscored
 MOVEMENT = (
-    (re.compile(r"(?:Movement|Run) speed (increased|reduced) by (\d+)%", re.I), "Movement speed (%)"),
-    (re.compile(r"Swim speed (increased|reduced) by (\d+)%", re.I), "Swim speed (%)"),
-    # the boot enchant: 8% run speed (Classic Minor Speed Increase)
-    (re.compile(r"\b(Minor) Speed( Increase)?\b", re.I), "Movement speed (%)"),
+    (re.compile(r"Equip: (?:Movement|Run) speed (increased|reduced) by (\d+)%\.?", re.I), "Movement speed (%)"),
+    (re.compile(r"Equip: Swim speed (increased|reduced) by (\d+)%\.?", re.I), "Swim speed (%)"),
+    # the boot enchant: 8% run speed (Classic Minor Speed Increase), alone or after a stat
+    (re.compile(r"Enchanted: (?:\+\d+ \w+ and )?(Minor) Speed(?: Increase)?", re.I), "Movement speed (%)"),
 )
 
 
 def movement_line(text):
     """{stat: points of %} for a lasting movement or swim speed line (an "Equip:" line or an enchant), or None. A
     use or proc that lasts some seconds isn't one."""
-    if not text.startswith(("Equip: ", "Enchanted: ")) or re.search(r"\bfor \d+ (?:sec|min)", text):
-        return None
     for rx, stat in MOVEMENT:
-        m = rx.search(text)
+        m = rx.fullmatch(text.strip())
         if m:
             if m.group(1).lower() == "minor":
                 return {stat: 8.0}
@@ -567,6 +566,7 @@ def evaluate_gear(m, data, d, pulls, *, general=True):
                           if o["key"] in vals_w else [])
         if o["key"] in water and o["key"] not in vals_w:
             o["caveats_water"] = ["Underwater value not available"]
+            o["water_note"] = "underwater value not available (absorbs and healing cover the damage there)"
         if o["i"] not in best or o["delta"] > best[o["i"]]["delta"]:
             best[o["i"]] = o
     rows = sorted(best.values() if general else opts, key=lambda x: -x["delta"])
@@ -665,6 +665,9 @@ def evaluate_gear(m, data, d, pulls, *, general=True):
             extras.append(f"turns on a bonus of {g['name']}{score}{uns}")
         extras += [f"{sc['label']} {sc['value']:+.1f}" for sc in o["scenarios"]]
         notes += [f"{sc['label']}: {sc['value']:+.1f} more" for sc in o["scenarios"]]
+        if o.get("water_note"):
+            extras.append(o["water_note"])
+            notes.append(o["water_note"])
         o["extras"] = extras
     return dict(weights=W, rows=rows, hit_up=hit_up, hit_down=hit_down, hit_note=hit_note,
                 unusable=unusable, no_slot=no_slot, no_shield=no_shield, incomplete_weapons=incomplete_weapons,
