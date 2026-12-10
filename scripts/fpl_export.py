@@ -1525,7 +1525,9 @@ def measure_conversions(snaps, snap, consts, buff_info):
     """Conversion factors from snapshots at the snapshot's level with the same talents. Each slope comes from the
     changes between consecutive snapshots (change_fit), so a step in something the snapshots don't record, such as a
     skill-up, doesn't enter it. The Spirit regeneration fit, which needs its intercept, takes one point per state.
-    A conversion whose changes are all in or next to steps gets the constants.yaml value, with a note naming them."""
+    A conversion whose changes are all in or next to steps gets the constants.yaml value, with a note naming them.
+    A snapshot with an unknown buff can't be cleared of it and is left out; so is one that lists no aura while its
+    stats show buffs (unread_aura_evidence), and the notes name it."""
     lvl, tk = level_of(snap), talent_key(snap)
     series, seen = [], set()
     for s in snaps:
@@ -1534,7 +1536,7 @@ def measure_conversions(snaps, snap, consts, buff_info):
         k = s.get("hash") or s.get("id")
         series.append((s, k not in seen))     # every snapshot in order for the changes; one per state for the pooled fit
         seen.add(k)
-    pts = collections.defaultdict(list)
+    pts, unread = collections.defaultdict(list), collections.defaultdict(list)
     dpp = consts["conversions"]["DEFENSE_PER_PCT"]
     for s, new_state in series:
         st = s["stats"]
@@ -1542,6 +1544,11 @@ def measure_conversions(snaps, snap, consts, buff_info):
             auras = classify_auras(s, consts, buff_info)
         except Stop:
             continue                  # a snapshot with an unknown buff can't be corrected for it
+        sink = pts                    # nor can one whose buffs weren't read: its points only go into the notes
+        if not helpful_auras(s):
+            weapon = None if s.get("slim") else main_hand(s, consts, ratings_table(s, consts)[0])
+            if unread_aura_evidence(s, snaps, consts, buff_info, weapon):
+                sink = unread
         stat = {n: unit_stat(st, i) for i, n in enumerate(STAT_NAMES)}
         hp, mana = num(st.get("UnitHealthMax")), num(st.get("UnitPowerMax"))
         ds = as_list(st.get("UnitDefenseSkill"))
@@ -1549,36 +1556,46 @@ def measure_conversions(snaps, snap, consts, buff_info):
         crit_buff = buff_sum(auras, "crit_pct")
         sid = s.get("id")
         if hp is not None and stat["sta"] is not None:
-            pts["HP_PER_STA"].append((stat["sta"], hp - buff_sum(auras, "hp"), sid))
+            sink["HP_PER_STA"].append((stat["sta"], hp - buff_sum(auras, "hp"), sid))
         if mana is not None and stat["int"] is not None:
-            pts["MANA_PER_INT"].append((stat["int"], mana - buff_sum(auras, "mana"), sid))
+            sink["MANA_PER_INT"].append((stat["int"], mana - buff_sum(auras, "mana"), sid))
         crit = num(st.get("GetCritChance"))
         if crit is not None and stat["agi"] is not None:
-            pts["AGI_PER_CRIT"].append((stat["agi"], crit - crit_buff, sid))
+            sink["AGI_PER_CRIT"].append((stat["agi"], crit - crit_buff, sid))
         dodge = num(st.get("GetDodgeChance"))
         if dodge is not None and defense is not None and stat["agi"] is not None:
             base_def = consts["conversions"]["DEFENSE_PER_LEVEL"] * lvl
-            pts["AGI_PER_DODGE"].append((stat["agi"], dodge - buff_sum(auras, "dodge_pct") - (defense - base_def) / dpp,
-                                         sid))
+            from_agi = dodge - buff_sum(auras, "dodge_pct") - (defense - base_def) / dpp
+            sink["AGI_PER_DODGE"].append((stat["agi"], from_agi, sid))
         sc = num(lua_array_value(st.get("GetSpellCritChance"), 2))
         if sc is not None and stat["int"] is not None:
-            pts["INT_PER_SPELL_CRIT"].append((stat["int"], sc - crit_buff, sid))
+            sink["INT_PER_SPELL_CRIT"].append((stat["int"], sc - crit_buff, sid))
         reg = as_list(st.get("GetManaRegen"))
         if (new_state and len(reg) > 1 and num(reg[0]) is not None and num(reg[1]) is not None
                 and stat["spi"] is not None):
-            pts["SPI_REGEN"].append((stat["spi"], reg[0] - reg[1], sid))     # not-casting minus casting = Spirit regen
+            sink["SPI_REGEN"].append((stat["spi"], reg[0] - reg[1], sid))     # not-casting minus casting = Spirit regen
         ap = [x for x in as_list(st.get("UnitAttackPower")) if num(x) is not None]
         if ap and stat["str"] is not None:
-            pts["AP_PER_STR"].append((stat["str"], sum(ap) - buff_sum(auras, "ap"), sid))
+            sink["AP_PER_STR"].append((stat["str"], sum(ap) - buff_sum(auras, "ap"), sid))
+
+    def left_out(key):
+        ids = sorted({q[2] for q in unread.get(key, [])})
+        if not ids:
+            return ""
+        verb = (" is left out: it lists no aura while its" if len(ids) == 1 else
+                " are left out: they list no aura while their")
+        return ", ".join(f"#{i}" for i in ids) + verb + " stats show buffs"
+
     out = {}
-    for key, p in pts.items():
+    for key in list(pts) + [k for k in unread if k not in pts]:
+        p, lo = pts.get(key, []), left_out(key)
         if key == "SPI_REGEN":
-            f = slope_fit(p)
+            f = slope_fit(p) if p else None
             if f:
                 b, a, se, nx = f
                 src = f"snapshots:n={len(p)}"
                 out["SPI_REGEN"] = V(rnd(b, 4), src, n=nx, se=rnd(se, 4), note=f"level {lvl}: mana per second per "
-                                     "Spirit outside the five-second rule (GetManaRegen)")
+                                     "Spirit outside the five-second rule (GetManaRegen)" + (f"; {lo}" if lo else ""))
                 out["REGEN_BASE"] = V(rnd(a, 3), src, n=nx, note=f"level {lvl}: the same fit's intercept, mana per second")
             continue
         f = change_fit(p)
@@ -1593,13 +1610,20 @@ def measure_conversions(snaps, snap, consts, buff_info):
                 out[key] = V(consts["conversions"][key], "constants.yaml",
                              note=f"not measured from the snapshots at level {lvl}: {steps}, and every change between "
                                   "consecutive snapshots is in or next to " + ("that span" if len(f["steps"]) == 1
-                                                                               else "those spans"))
+                                                                               else "those spans")
+                                  + (f"; {lo}" if lo else ""))
+            elif lo:
+                out[key] = V(consts["conversions"][key], "constants.yaml",
+                             note=f"not measured from the snapshots at level {lvl} (it needs two with different "
+                                  f"values): {lo}")
             continue
         src = f"snapshots:n={f['n']}"
         note = f"level {lvl}: {nx} distinct values, from the changes between consecutive snapshots"
         if steps:
             note += (f"; {steps}, so the changes in and next to "
                      + ("that span" if len(f["steps"]) == 1 else "those spans") + " are left out")
+        if lo:
+            note += f"; {lo}"
         if key in ("HP_PER_STA", "MANA_PER_INT", "AP_PER_STR"):
             out[key] = V(rnd(b, 3), src, n=nx, se=rnd(se, 4), note=note)
         elif b > 0:

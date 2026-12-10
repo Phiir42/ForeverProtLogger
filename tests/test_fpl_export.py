@@ -286,6 +286,30 @@ class SlopeAndErrors(unittest.TestCase):
         self.assertEqual((crit["value"], crit["source"]), (CONSTS["conversions"]["AGI_PER_CRIT"], "constants.yaml"))
         self.assertIn("melee crit changed with Agility unchanged between #2 and #3 (+0.16)", crit["note"])
 
+    def test_a_snapshot_whose_auras_werent_read_stays_out_of_the_fits(self):
+        # Forever client, 9 Dec: #12 listed no aura while Warchief's Blessing was in its stats (300 health, the haste
+        # in its attack speed). With #6 alone it gave 5 health per Stamina; with #11, which listed the blessing, it
+        # looked like a step of 300 health (check of a1b4ac8..be14061)
+        sword = dict(slot=16, name="Sword", item_id=1, equip_loc="INVTYPE_WEAPON", **{"class": "Weapon"},
+                     subclass="One-Handed Swords", req_level=40, stats={},
+                     tooltip=[dict(l="Sword"), dict(l="25 - 47 Damage", r="Speed 1.90")])
+
+        def snap(i, sta, hp, auras, speed):
+            return dict(id=i, time=i, complete=True, header={"level": 48}, auras=auras, equipped=[sword],
+                        stats={"UnitStat": {3: [sta, sta]}, "UnitHealthMax": hp, "UnitAttackSpeed": speed})
+        ret = [dict(spell_id=7294, name="Retribution Aura", mine=True)]
+        wb = [dict(spell_id=16609, name="Warchief's Blessing")]
+        six, eleven, twelve = (snap(6, 279, 4794, ret, 1.9), snap(11, 249, 4644, wb, 1.652),
+                               snap(12, 249, 4644, [], 1.652))
+        hp = fe.measure_conversions([six, twelve], twelve, CONSTS, {})["HP_PER_STA"]
+        self.assertEqual((hp["value"], hp["source"]), (CONSTS["conversions"]["HP_PER_STA"], "constants.yaml"))
+        self.assertEqual(hp["note"], "not measured from the snapshots at level 48 (it needs two with different "
+                                     "values): #12 is left out: it lists no aura while its stats show buffs")
+        hp = fe.measure_conversions([six, eleven, twelve], twelve, CONSTS, {})["HP_PER_STA"]
+        self.assertEqual((hp["value"], hp["source"], hp["n"]), (15, "snapshots:n=2", 2))
+        self.assertTrue(hp["note"].endswith("; #12 is left out: it lists no aura while its stats show buffs"))
+        self.assertNotIn("unchanged between", hp["note"])
+
     def test_a_crit_step_at_equal_agility_stays_out_of_agility_per_crit(self):
         # level 48 on 9 Dec: Kings moved Agility 66 -> 60 -> 66; later melee crit rose 0.16% at Agility 66 with a
         # defense skill-up (weapon skill isn't recorded)
