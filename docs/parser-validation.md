@@ -209,18 +209,20 @@ The comparison assumes Righteous Fury for both candidate and recorded cast sched
 
 ## Reckoning proc chances (2026-12-10)
 
-`scripts/reckoning_rate.py` credits each Reckoning aura applied to Phiir to the block or non-periodic crit he took
-within 0.06 s before it (procs land 10 to 50 ms after the hit), leaves out blocks in the 1.5 s lockout after a block
-proc, and counts procs after a fully absorbed hit apart (the log doesn't say whether it was blocked).
+`scripts/reckoning_rate.py` credits each Reckoning aura applied to Phiir to a block or non-periodic crit he took
+within 0.06 s before it (procs land 10 to 50 ms after the hit). A crit is preferred when both are there, and each
+hit is credited once. The script leaves out blocks in the 1.5 s lockout after a block proc, and counts procs after a
+fully absorbed non-crit hit apart. The talent rank comes from the log's COMBATANT_INFO lines (written at boss pulls).
+Stretches before the first one or across a rank change count as "?".
 
-| Log | Blocks | Block procs | Per block | Crits | Crit procs | Per crit |
+| Rank | Blocks | Per block | Tooltip | Crits | Per crit | Tooltip |
 |---|---:|---:|---:|---:|---:|---:|
-| 6 Dec | 963 | 239 | 24.8% +/- 1.4 | 94 | 76 | 80.9% +/- 4.1 |
-| 8 Dec | 754 | 234 | 31.0% +/- 1.7 | 85 | 71 | 83.5% +/- 4.0 |
-| 9 Dec, evening | 143 | 55 | 38.5% +/- 4.1 | 1 | 1 | |
+| 4 (6 and 8 Dec) | 1,013 | 25.5% +/- 1.4 | 32% if linear | 95 | 82.1% +/- 3.9 | 80% |
+| 5 (8 and 9 Dec) | 373 | 40.8% +/- 2.5 | 40% | 47 | 91.5% +/- 4.1 | 100% |
+| ? | 483 | 24.0% +/- 1.9 | | 55 | 80.0% +/- 5.4 | |
 
-Per block, the logs follow the tooltip's rank: 24% at rank 3, 32% at rank 4, 40% at rank 5 (the saved tooltip from
-9 Dec: 40% and 100%). Per crit, 81-84% on 6 and 8 Dec, against 60% (rank 3) or 80% (rank 4). Which rank Phiir had on
-6 Dec isn't saved (those snapshots are slimmed); the crit rate fits rank 4 and the block rate rank 3, so the talent
-may have changed during that log. The model takes both chances from the current tooltip (`RECK_BLOCK`,
-`RECK_CRIT`), which these counts support. 97 procs followed a full absorb and 18 had no hit within 0.06 s.
+Rank 5 matches its tooltip for blocks (40%). The crit rate is 91.5%, two standard errors below 100%; a few of those
+crits may be ones the tooltip excludes. Rank 4 procs on 25.5% of blocks, not the 32% the old model assumed
+(`RECK_BLOCK=0.32`, "linear from the 3/5 tooltip"). Its tooltip was never saved, so the rank-4 chance may simply be
+lower than a straight line. The model reads both chances from the current tooltip, which is rank 5, so nothing
+changes now.
