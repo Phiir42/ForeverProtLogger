@@ -72,6 +72,17 @@ class HitTableTest(unittest.TestCase):
         self.assertEqual(af.hit_table(60, 63, hit=9)["OWN_MISS"], 0)
         self.assertAlmostEqual(af.hit_table(47, 45, hit=4.5)["JUDGE_MISS"], 0.1)    # the log: 0 of 84
 
+    def test_judgement_crit_from_the_sheet_with_the_logs_offset(self):
+        # Zul'Farrak: sheet 10.83%, mobs 2 levels below: the log had 4.8% (n 84).
+        self.assertAlmostEqual(af.hit_table(47, 45, 4.5, crit=10.83)["JUDGE_CRIT"], 10.83 + 0.4 - 6.6)
+        self.assertEqual(af.hit_table(60, 63, 0, crit=3)["JUDGE_CRIT"], 0)
+
+    def test_holy_strike_gets_the_logs_extra_spell_power_scaling(self):
+        values, _ = af.assumptions(af.rank_bases(spellbook(), 147), 48, 20, 4.5)
+        self.assertAlmostEqual(values["C_HSTRIKE"], 0.1875 + af.LOG_CALIBRATION["C_HSTRIKE_EXTRA"])
+        # The Wailing Caverns hits: 61.3 Holy damage at 147 spell power.
+        self.assertAlmostEqual(values["HSTRIKE_BASE"] + values["C_HSTRIKE"] * 147, 61.3, delta=1.0)
+
     def test_assumptions_use_the_highest_usable_rank_and_multiply_righteous_fury(self):
         values, picked = af.assumptions(af.rank_bases(spellbook(), 147), 48, 45, 4.5)
         self.assertEqual(values["RF"], "mult")

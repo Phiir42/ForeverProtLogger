@@ -10,6 +10,7 @@ multiplying Righteous Fury), not from the logs' averages.
   rotation_theory.py --check EXPORT [EXPORT ...]   compare the formula values with each export's log values
 """
 import argparse
+import re
 from dataclasses import replace
 import sys
 from pathlib import Path
@@ -25,7 +26,11 @@ sys.path.insert(0, str(gear.ROOT / "model"))
 import ability_formulas as af  # noqa: E402
 
 FORMULA_KEYS = ("SOF_BASE", "JOF_BASE", "HSTRIKE_BASE", "CONS_TICK", "HSHIELD_DMG", "OWN_MISS", "MOB_DODGE",
-                "MOB_PARRY", "GLANCE", "JUDGE_MISS", "CONS_MISS", "HSH_MISS")
+                "MOB_PARRY", "GLANCE", "JUDGE_MISS", "JUDGE_CRIT", "CONS_MISS", "HSH_MISS")
+PER_HIT = dict(SOF_BASE="C_SOF", JOF_BASE="C_JOF", HSTRIKE_BASE="C_HSTRIKE", CONS_TICK="C_CONS",
+               HSHIELD_DMG="C_HSHIELD")
+HIT_NAMES = dict(SOF_BASE="Seal of Fury hit", JOF_BASE="Judgement of Fury", HSTRIKE_BASE="Holy Strike's Holy part",
+                 CONS_TICK="Consecration tick", HSHIELD_DMG="Holy Shield block")
 FIGHT_KEYS = ("MOB_LVL", "N_MOBS", "MOB_ARMOR", "MOB_SPEED", "MOB_RAW_HIT", "PHYS_SHARE")
 
 
@@ -53,7 +58,7 @@ def with_formulas(data, snap, char, mob_level):
     """The export with its ability values (ASSUMPTIONS) taken from ability_formulas for this enemy level."""
     coeffs = coefficients(data)
     bases = af.rank_bases(all_ranks(snap), gear.fe.holy_sp(snap), coeffs)
-    values, _ = af.assumptions(bases, char["LEVEL"], mob_level, char["HIT"], coeffs)
+    values, _ = af.assumptions(bases, char["LEVEL"], mob_level, char["HIT"], coeffs, char["CRIT"])
     formula = {k: dict(value=v, source="formula") for k, v in values.items()}
     return {**data, "ASSUMPTIONS": {**data["ASSUMPTIONS"], **formula}}
 
@@ -281,7 +286,8 @@ def check(paths, db_path=None):
         recorded = {k: v["value"] for k, v in data["CHAR"]["recorded"].items()}
         ch = Character(data, db, consts, overrides=dict(LEVEL=level))
         fight = {k: ch.fight[k] for k in FIGHT_KEYS}
-        values, picked = af.assumptions(ch.bases, level, fight["MOB_LVL"], recorded["HIT"], ch.coefficients)
+        values, picked = af.assumptions(ch.bases, level, fight["MOB_LVL"], recorded["HIT"], ch.coefficients,
+                                        pull_crit(data))
         a = data["ASSUMPTIONS"]
         lines += [f"## {data['selection'].get('instance') or path.name}: level {level} against level "
                   f"{fight['MOB_LVL']:g}, {data['log_summary']['pulls']} pulls", "",
@@ -290,10 +296,20 @@ def check(paths, db_path=None):
             log = (a.get(key) or {}).get("value")
             if log is None or key not in values:
                 continue
+            if key in PER_HIT:
+                # Compare whole hits at the spell power the log's hits had, so a different slope shows up.
+                coeff = PER_HIT[key]
+                sp = re.search(r"at spell power (\d+)", (a.get(key) or {}).get("note") or "")
+                if not sp or (a.get(coeff) or {}).get("value") is None:
+                    continue
+                sp = int(sp[1])
+                mine, log = values[key] + values[coeff] * sp, log + a[coeff]["value"] * sp
+                diff = mine - log
+                lines.append(f"| {HIT_NAMES[key]} at {sp} spell power | {mine:.1f} | {log:.1f} | "
+                             f"{diff:+.2f} ({diff / log:+.1%}) |")
+                continue
             diff = values[key] - log
-            rel = f" ({diff / log:+.1%})" if key in ("SOF_BASE", "JOF_BASE", "HSTRIKE_BASE", "CONS_TICK",
-                                                     "HSHIELD_DMG") and log else ""
-            lines.append(f"| {key} | {values[key]:.4g} | {log:.4g} | {diff:+.3g}{rel} |")
+            lines.append(f"| {key} | {values[key]:.4g} | {log:.4g} | {diff:+.3g} |")
         lines.append("")
         mobs = round(ch.fight["N_MOBS"])
         length = data["log_summary"]["pull_s_median"]
@@ -312,6 +328,13 @@ def check(paths, db_path=None):
                          f"{tried[0][0] / length:.1f} threat per second.")
         lines.append("")
     return "\n".join(lines)
+
+
+def pull_crit(data):
+    """The sheet's crit as the pulls had it: the recorded sheet less Rallying Cry's 10% when no pull had it."""
+    crit = data["CHAR"]["recorded"]["CRIT"]["value"]
+    missing = {b["name"] for b in (data["checks"].get("char_vs_pulls") or {}).get("snapshot_only") or [] if not b["pulls"]}
+    return crit - 10 if "Rallying Cry of the Dragonslayer" in missing else crit
 
 
 def parse_overrides(pairs):

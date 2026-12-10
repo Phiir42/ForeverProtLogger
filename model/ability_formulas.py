@@ -12,12 +12,13 @@ enemy level has a result:
 - Weapon damage, armor and crits stay in forever_prot_weights_model.py, which already computes them from the
   character sheet and the Classic armor formula.
 - Hit table. Classic formulas on the skill difference (5 per level), with Forever's single hit stat taking off
-  melee and spell misses alike. ASSUMED_RULES lists what the two December logs do not settle. Judgement's crit
-  chance stays the export's measured value: the logs (26% in Wailing Caverns, 5% in Zul'Farrak and Krol'dok)
-  fit no formula on the sheet yet. Above your level the table is unchecked.
+  melee and spell misses alike. ASSUMED_RULES lists what the December logs do not settle. Above your level the
+  table is unchecked.
+- Two terms no formula explains yet are fitted to the logs (LOG_CALIBRATION): Holy Strike's extra spell power
+  scaling and Judgement's lower crit chance.
 - Righteous Fury. Holy threat multiplies: 1.8 for all threat times 1.9 for Holy (measured, 1.92x physical).
 
-The combat logs only check these values: see scripts/rotation_theory.py --check.
+Otherwise the combat logs only check these values: see scripts/rotation_theory.py --check.
 """
 import re
 
@@ -33,10 +34,24 @@ RANK_LEVELS = {
     "Holy Shield": (1, 40, 50, 60),
 }
 
+# Fitted to the logs because no formula explains them yet.
+LOG_CALIBRATION = dict(
+    # Holy Strike's Holy part rises 0.054 +/- 0.004 per spell power more than its tooltip slope (0.1875) shows:
+    # 83 non-crit hits in the logs of 8-9 Dec (Zul'Farrak at 67 and 83 spell power, Wailing Caverns and Badlands at
+    # 147; 3 outliers 34-49 below left out). A constant instead fits worse (rms 4.39 against 4.32); so do attack
+    # power (normalized weapon speed) and a multiplier on the whole hit.
+    C_HSTRIKE_EXTRA=0.054,
+    # Judgement crits 6.6 +/- 1.4 percentage points below the sheet's crit plus the level term: Wailing Caverns
+    # 26.2% (n 84, sheet 20.8 with Rallying Cry), Zul'Farrak 4.8% (n 84, sheet 10.8), Krol'dok 4.9% (n 155, sheet 11.5).
+    JUDGE_CRIT_OFFSET=-6.6,
+)
+
 ASSUMED_RULES = {
     "melee miss": "5% at equal level, 0.04% per skill point below, 0.1% per point above up to 10, then 0.4%; less hit",
     "dodge, parry": "the same base as the miss chance; hit does not reduce them",
     "glancing": "10% + 2% per skill point of the gap, so 0 on any mob below your level",
+    "crit against lower mobs": "+0.04% per skill point the mob is below you (Judgement; the model keeps the sheet's "
+                               "crit for the other abilities)",
     "Judgement miss": "the melee miss chance less hit (a ranged attack since 11 Nov; 0 in both 9 Dec logs, 5.2% "
                       "in the 6 Dec Krol'dok log)",
     "spell miss": "4% at equal level, 1% less per level below, 5%/6%/17% at +1/+2/+3; less hit; no 1% floor",
@@ -65,15 +80,18 @@ def mob_armor(mob_level):
     return max(0.0, 50.4 * mob_level - 217)
 
 
-def hit_table(level, mob_level, hit):
-    """The model's miss, avoidance and glancing entries for one enemy level (percentages)."""
+def hit_table(level, mob_level, hit, crit=None):
+    """The model's miss, avoidance and glancing entries for one enemy level (percentages), and Judgement's crit
+    chance when the sheet's crit is given."""
     gap = 5 * (mob_level - level)
     base = melee_base_miss(gap)
     spell = max(0.0, spell_base_miss(mob_level - level) - hit)
     glance = max(0.0, 10.0 + 2 * gap)
-    return dict(OWN_MISS=max(0.0, base - hit), MOB_DODGE=base, MOB_PARRY=base, GLANCE=glance / 100,
-                JUDGE_MISS=max(0.0, base - hit),
-                CONS_MISS=spell, HSH_MISS=spell, RET_MISS=spell)
+    out = dict(OWN_MISS=max(0.0, base - hit), MOB_DODGE=base, MOB_PARRY=base, GLANCE=glance / 100,
+               JUDGE_MISS=max(0.0, base - hit), CONS_MISS=spell, HSH_MISS=spell, RET_MISS=spell)
+    if crit is not None:
+        out["JUDGE_CRIT"] = max(0.0, crit - 0.04 * gap + LOG_CALIBRATION["JUDGE_CRIT_OFFSET"])
+    return out
 
 
 def _mean(a, b):
@@ -144,13 +162,14 @@ def usable_rank(name, ranks, level):
     return max(known) if known else None
 
 
-def assumptions(bases, level, mob_level, hit, coefficients=None):
+def assumptions(bases, level, mob_level, hit, coefficients=None, crit=None):
     """ASSUMPTIONS entries derived from formulas, as {key: value}.
 
     Rank bases come from the highest rank usable at this level. Righteous Fury multiplies.
     """
     c = {**DEFAULT_COEFFICIENTS, **(coefficients or {})}
-    out = dict(c, RF="mult", **hit_table(level, mob_level, hit))
+    out = dict(c, RF="mult", **hit_table(level, mob_level, hit, crit))
+    out["C_HSTRIKE"] = c["C_HSTRIKE"] + LOG_CALIBRATION["C_HSTRIKE_EXTRA"]
     pick = {name: usable_rank(name, rows, level) for name, rows in bases.items()}
     if pick.get("Seal of Fury"):
         row = bases["Seal of Fury"][pick["Seal of Fury"]]
