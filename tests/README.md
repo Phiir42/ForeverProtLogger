@@ -82,7 +82,8 @@ That runs everything. To run only the mock's own tests, or only the addon's:
 `addon/ForeverProtLogger/` (files from its `.toc`). The `test_mock_*` files do not load it.
 
 To check that a `test_addon_records.py` or `test_client_behavior.py` test catches the bug it
-was written for, run it against an older copy of the addon (a single `.lua` file), for example the last commit's:
+was written for, run it against an older copy of the addon. `FPL_ADDON_FILE` takes one file, so this works for
+versions up to 0.5.3, when the recorder was a single `.lua` file, for example:
 
 ```powershell
 cmd /c "git show HEAD:addon/ForeverProtLogger/ForeverProtLogger.lua > %TEMP%\fpl-old.lua"

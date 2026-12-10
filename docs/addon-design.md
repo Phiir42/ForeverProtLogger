@@ -23,16 +23,23 @@ after the pull (`meter`, see [Pull](#pull)).
 
 ## Platform rules the code must follow
 
-- The .toc loads six Lua files in this order: `ForeverProtLogger.lua` (snapshots, pulls,
-  threat samples, auto-logging and the `/fpl` command), `ItemScores.lua` (item tooltips),
+- The .toc loads the recorder's eight files first, in this order: `ForeverProtLogger.lua`
+  (utilities and the compatibility layer), `Tooltips.lua` (tooltips and the copy popup),
+  `Events.lua` (events and the clock), `Snapshots.lua` (snapshots and the bank), `Pulls.lua`
+  (pull windows and threat samples), `Autolog.lua`, `Probe.lua` and `Commands.lua` (the `/fpl`
+  command). Then `ItemScores.lua` (item tooltips),
   `Rotation.lua` (the rotation logic and its plain text display), `RotationFrame.lua` (the
   rotation panel), `Options.lua` (the settings page) and `Launcher.lua` (the minimap button,
   key bindings and addon compartment). `Bindings.xml` names the key bindings. A later file
   may use what an earlier one defines: `RotationFrame.lua` takes `FPLRotation.secret` and
   `FPLRotation.savedSettings` from `Rotation.lua` when it loads.
 - Lua 5.1: at most 200 locals per function and **60 upvalues per function**, so
-  `ForeverProtLogger.lua` is grouped in module tables (`U`, `API`, `Tip`, `UI`, `Ev`,
-  `Probe`, `Snap`, `Pulls`, `Autolog`, `Cmd`). `Rotation.lua`, `RotationFrame.lua`,
+  the recorder is grouped in module tables (`U`, `API`, `Tip`, `UI`, `Ev`,
+  `Probe`, `Snap`, `Pulls`, `Autolog`, `Cmd`). Lua locals don't cross files, so
+  `ForeverProtLogger.lua` puts those tables, `VERSION`, `SCHEMA_VERSION` and its helpers in the
+  addon's private table (`ns.core`, from `local ADDON_NAME, ns = ...`), and each later recorder
+  file starts by copying what it uses into locals. `DB` is set at login: each file keeps its own
+  `DB` local, registered with `ns.core.onDB`, and the login handler calls `ns.core.setDB`. `Rotation.lua`, `RotationFrame.lua`,
   `Options.lua` and `Launcher.lua` each keep their state in one global table
   (`FPLRotation`, `FPLRotationView`, `FPLOptions`, `FPLLauncher`); `ItemScores.lua`
   uses file locals only.

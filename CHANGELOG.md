@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.5.4 (2026-12-10): the recorder in eight files
+
+- `ForeverProtLogger.lua` is split by its section banners into eight files that the .toc loads in the old order:
+  `ForeverProtLogger.lua` (utilities and the compatibility layer), `Tooltips.lua` (tooltips and the copy popup),
+  `Events.lua` (events and the clock), `Snapshots.lua` (snapshots and the bank), `Pulls.lua` (pull windows and
+  threat samples), `Autolog.lua`, `Probe.lua` and `Commands.lua`. Every line moved unchanged. The module tables,
+  `VERSION`, `SCHEMA_VERSION` and three helper functions reach the later files through the addon's private table
+  (`ns.core`); each file keeps `DB` as its own local, and the login handler sets them all. SavedVariables, slash
+  commands, events and globals are the same.
+- The game loads a new file only at launch, so after installing this version restart the game instead of typing
+  `/reload`.
+
 ## 0.5.3 (2026-12-10): less work out of combat
 
 Measured with `tests/measure_scenarios.py` in the mock client, against 0.5.2: 60 s idle in town runs 59,800 Lua

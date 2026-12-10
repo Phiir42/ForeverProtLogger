@@ -85,7 +85,7 @@ def main():
         start = trd.RotationDisplay.start
 
         def start_with_panel(self, prelude="", **kw):
-            files = [trd.MAIN, trd.ROTATION, frame]
+            files = [*trd.CORE_FILES, trd.ROTATION, frame]
             real = trd.Game
             trd.Game = lambda addon_files=None, **k: real(addon_files=files, **k)
             try:

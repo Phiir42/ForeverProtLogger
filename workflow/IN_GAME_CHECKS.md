@@ -165,3 +165,16 @@ write down what was wrong.
 
 - [ ] **No new lag.** Do a few pulls with the panel shown. Nothing stutters
   compared with before, and `/fpl rotation reads` still reports the reads.
+
+## Recorder in eight files (0.5.4)
+
+The mock loads the eight files in `.toc` order, but only the client shows that it does. The game reads a new
+file only at launch, so quit the game completely after `.	ools\deploy.ps1` and start it again; `/reload` is
+not enough.
+
+- [ ] **Login.** No Lua error at login, and the AddOns list shows ForeverProtLogger 0.5.4.
+- [ ] **Status.** `/fpl status` prints the status lines as before.
+- [ ] **Snapshot.** `/fpl snapshot force` stores a snapshot, and `/fpl status` counts it.
+- [ ] **Pull.** After one pull, `/fpl pulls 1` lists it with its time, length and zone.
+- [ ] **Rotation.** `/fpl rotation` hides or shows the rotation panel; type it again to put it back.
+- [ ] **Reload.** `/reload` gives no Lua error, and `/fpl pulls 1` still lists the pull.
