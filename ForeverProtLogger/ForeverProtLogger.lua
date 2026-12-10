@@ -1,5 +1,5 @@
 --[[
-    ForeverProtLogger v0.4.0
+    ForeverProtLogger v0.5.0
     ========================
     Records character snapshots (Phase 1) and pull windows for the Protection
     Paladin stat-weight model (model/forever_prot_weights_model.py), samples threat
@@ -42,8 +42,8 @@
 
 local ADDON_NAME = ...
 ADDON_NAME = ADDON_NAME or "ForeverProtLogger"
-local VERSION        = "0.4.0"
-local SCHEMA_VERSION = 2
+local VERSION        = "0.5.0"
+local SCHEMA_VERSION = 3   -- 3: snapshot sections may be { same_as = id } (Snap.SHARED)
 
 local DB                                  -- = ForeverProtLoggerDB, set at PLAYER_LOGIN
 -- Module tables.  Lua 5.1 allows 200 locals per function and 60 upvalues, so the
@@ -344,6 +344,26 @@ U.CANON = {
 
 -- Two 31-bit polynomial hashes (values stay below 2^31, so %08x is safe on
 -- clients whose string.format("%x") uses a 32-bit long).
+-- A deep copy of plain data (no metatables, no cycles).
+function U.copy(v)
+    if type(v) ~= "table" then return v end
+    local out = {}
+    for k, x in pairs(v) do out[k] = U.copy(x) end
+    return out
+end
+
+-- Deep equality of plain values: the same keys and exactly equal leaves (no rounding, unlike U.json).
+function U.same(a, b)
+    if type(a) ~= "table" or type(b) ~= "table" then return a == b end
+    for k, x in pairs(a) do
+        if not U.same(x, b[k]) then return false end
+    end
+    for k in pairs(b) do
+        if a[k] == nil then return false end
+    end
+    return true
+end
+
 function U.hash(s)
     local h1, h2 = 5381, 52711
     for i = 1, #s do
@@ -915,6 +935,17 @@ Ev.PROBE_EVENTS = {
 
 -- Events with a handler that are registered only on request, never at login.
 Ev.ON_DEMAND = { COMBAT_LOG_EVENT_UNFILTERED = true }
+-- Events whose only use is the probe's samples and counts: registered in debug mode only, since some fire many
+-- times a second (every unit's power, every nameplate). The probe's event table lists them after /fpl debug on.
+Ev.DEBUG_ONLY = { UNIT_POWER_UPDATE = true, UNIT_POWER_FREQUENT = true, NAME_PLATE_UNIT_ADDED = true,
+                  UNIT_SPELLCAST_SUCCEEDED = true }
+
+-- The probe's events: in debug mode the counted ones and the sample handlers; out of it, none of them.
+function Ev.registerDebug()
+    if not DB or not DB.debug then return end
+    for event in pairs(Ev.DEBUG_ONLY) do Ev.register(event) end
+    for _, event in ipairs(Ev.PROBE_EVENTS) do Ev.register(event) end
+end
 
 function Ev.on(event, fn)
     local list = Ev.handlers[event]
@@ -989,13 +1020,13 @@ function Ev.login()
     Ev.register("ADDON_ACTION_BLOCKED")
     local names = {}
     for event in pairs(Ev.handlers) do
-        if not Ev.ON_DEMAND[event] then names[#names + 1] = event end
+        if not Ev.ON_DEMAND[event] and not Ev.DEBUG_ONLY[event] then names[#names + 1] = event end
     end
     table.sort(names)
     for _, event in ipairs(names) do Ev.register(event) end
-    for _, event in ipairs(Ev.PROBE_EVENTS) do Ev.register(event) end
+    Ev.registerDebug()
     Clock.start()
-    U.say(string.format("v%s loaded. /fpl for status, /fpl help for commands.", VERSION))
+    U.dbg(string.format("v%s loaded. /fpl for status, /fpl help for commands.", VERSION))
 end
 
 Ev.frame:SetScript("OnEvent", function(self, event, ...)
@@ -1740,6 +1771,11 @@ function Snap.slimOld()
         local s = list[i]
         if type(s) == "table" and not s.slim then
             s.spellbook, s.bags = nil, nil
+            -- Shared with a whole snapshot: a copy of its own, slimmed below (a slim snapshot never points to a
+            -- whole one, so slimming that one later can't change this one).
+            for _, name in ipairs({ "equipped", "talents" }) do
+                if type(s[name]) == "table" and s[name].same_as ~= nil then s[name] = U.copy(Snap.section(s, name)) end
+            end
             for _, it in ipairs(s.equipped or {}) do it.tooltip, it.link = nil, nil end
             for _, a in ipairs(s.auras or {}) do a.tooltip, a.desc = nil, nil end
             if type(s.talents) == "table" then
@@ -1752,10 +1788,66 @@ function Snap.slimOld()
                 s.talents.nodes = ranked
             end
             s.slim = true
+            if i > 1 then Snap.share(list[i - 1], s) end      -- slim neighbours share their slimmed sections
         end
     end
     local cap = math.max(tonumber(DB.settings.keep_snapshots) or 200, keep, 1)
     while #list > cap do table.remove(list, 1) end
+end
+
+-- Shared sections: a large section equal to the next snapshot's is stored once, in the newer snapshot, and the
+-- older one holds { same_as = <newer id> } (chains end at the snapshot holding the data, the newest always does).
+-- Readers resolve it with Snap.section; the PC exporter resolves it when it loads the file. Lossless: the texts
+-- are compared exactly (no canonical form), so a changed durability or tooltip line keeps its own copy.
+Snap.SHARED = { "spellbook", "talents", "equipped", "bags" }
+
+function Snap.section(s, name, list)
+    local v, seen = s and s[name], 0
+    list = list or (DB and DB.snapshots) or {}
+    while type(v) == "table" and v.same_as ~= nil and seen < #list do
+        seen = seen + 1
+        local target
+        for i = #list, 1, -1 do
+            if type(list[i]) == "table" and list[i].id == v.same_as then target = list[i]; break end
+        end
+        v = target and target[name]
+    end
+    if type(v) == "table" and v.same_as ~= nil then return nil end
+    return v
+end
+
+-- older's sections that equal newer's become references to newer.
+function Snap.share(older, newer)
+    if type(older) ~= "table" or type(newer) ~= "table" or newer.id == nil or older.slim ~= newer.slim then return end
+    for _, name in ipairs(Snap.SHARED) do
+        local a, b = older[name], Snap.section(newer, name)
+        if type(a) == "table" and a.same_as == nil and type(b) == "table" and U.same(a, b) then
+            older[name] = { same_as = newer.id }
+        end
+    end
+end
+
+-- older's references to `gone` (about to be replaced or dropped) take gone's own data back.
+function Snap.unshare(older, gone)
+    if type(older) ~= "table" or type(gone) ~= "table" then return end
+    for _, name in ipairs(Snap.SHARED) do
+        local a = older[name]
+        if type(a) == "table" and a.same_as ~= nil and a.same_as == gone.id then
+            older[name] = Snap.section(gone, name)
+        end
+    end
+end
+
+-- Once per file: share the sections of the snapshots stored before this format, newest first.
+function Snap.shareAll()
+    local list = DB.snapshots
+    if DB.shared_sections then return end
+    if Snap.inCombat() then                          -- try again once out of combat
+        U.after(10, Snap.shareAll, "shared sections")
+        return
+    end
+    for i = #list - 1, 1, -1 do Snap.share(list[i], list[i + 1]) end
+    DB.shared_sections = 1
 end
 
 -- Returns "stored" | "replaced" | "removed" | "completed" | "duplicate", and the
@@ -1766,6 +1858,7 @@ function Snap.store(s, opts)
     local last = list[#list]
     if opts.replace and type(last) == "table" and last.complete == false then
         local prev = list[#list - 1]
+        Snap.unshare(prev, last)
         if type(prev) == "table" and prev.hash == s.hash and not opts.force then
             list[#list] = nil                         -- the completed retry matches the one before
             return "removed", prev
@@ -1773,12 +1866,16 @@ function Snap.store(s, opts)
         s.id = last.id
         s.reason = (tostring(last.reason):gsub("%+retry$", "")) .. "+retry"
         list[#list] = s
+        Snap.share(prev, s)
         return "replaced", s
     end
     if type(last) == "table" and last.hash == s.hash and not opts.force then
         if last.complete == false and s.complete then
+            local prev = list[#list - 1]
+            Snap.unshare(prev, last)
             s.id, s.reason = last.id, last.reason
             list[#list] = s
+            Snap.share(prev, s)
             return "completed", s
         end
         return "duplicate", last
@@ -1786,6 +1883,7 @@ function Snap.store(s, opts)
     s.id = DB.next_id.snapshot
     DB.next_id.snapshot = s.id + 1
     list[#list + 1] = s
+    Snap.share(last, s)
     Snap.slimOld()
     return "stored", s
 end
@@ -1833,7 +1931,8 @@ function Snap.take(reason, opts)
         else
             local extra = rec.complete and ""
                 or string.format(" (incomplete: %d part(s) unreadable, listed under missing)", #rec.missing)
-            U.say(string.format("snapshot #%d saved (%s)%s. %s", rec.id, tostring(rec.reason), extra, U.diskNote()))
+            local line = string.format("snapshot #%d saved (%s)%s. %s", rec.id, tostring(rec.reason), extra, U.diskNote())
+            if opts.manual or DB.detached then U.say(line) else U.dbg(line) end   -- automatic ones stay out of chat
         end
     elseif status == "duplicate" then
         if opts.manual then
@@ -1871,7 +1970,11 @@ end
 Ev.on("PLAYER_ENTERING_WORLD", function()
     if not Snap.loginScheduled then
         Snap.loginScheduled = true
-        U.after(8, function() Snap.loginDone = true; Snap.take("login") end, "login snapshot")
+        U.after(8, function()
+            Snap.loginDone = true
+            Snap.take("login")
+            U.after(2, Snap.shareAll, "shared sections")     -- once per file: the snapshots stored before
+        end, "login snapshot")
     end
 end)
 Ev.on("PLAYER_LEVEL_UP", function() if Snap.loginDone then Snap.request("level", 3) end end)
@@ -2098,6 +2201,50 @@ function Pulls.stop()
     Pulls.lastStopUp = GetTime()
     if p.in_instance then Pulls.instancePulls = Pulls.instancePulls + 1 end
     U.dbg(Pulls.describe(p))
+    local session = Pulls.session
+    U.after(0.5, function()
+        if Pulls.session == session then Pulls.meter(p) end      -- no later pull ended in between
+    end, "damage meter")
+end
+
+-- The built-in damage meter's totals for the fight that just ended: a fallback for pulls without a
+-- combat log. Observed on Forever 2026-12-10: its amounts are secret in combat and plain out of it.
+Pulls.METERS = { damage_done = "DamageDone", damage_taken = "DamageTaken", healing_done = "HealingDone",
+                 absorbs = "Absorbs" }
+function Pulls.meter(p)
+    local dm, enums = _G.C_DamageMeter, _G.Enum
+    if type(dm) ~= "table" or type(dm.GetCombatSessionFromType) ~= "function" or type(enums) ~= "table"
+        or type(enums.DamageMeterSessionType) ~= "table" or type(enums.DamageMeterType) ~= "table" then return end
+    local current = enums.DamageMeterSessionType.Current
+    if current == nil or Snap.inCombat() then return end
+    local me, guid = UnitName("player"), UnitGUID and UnitGUID("player")
+    local out = {}
+    local want = tonumber(p.duration)
+    for key, meter in pairs(Pulls.METERS) do
+        local mt = enums.DamageMeterType[meter]
+        local ok, session = pcall(dm.GetCombatSessionFromType, current, mt)
+        if mt ~= nil and ok and type(session) == "table" and not U.isSecret(session) then
+            local row = {}
+            if not U.isSecret(session.totalAmount) then row.total = session.totalAmount end
+            if not U.isSecret(session.durationSeconds) then out.seconds = session.durationSeconds end
+            local sources = session.combatSources
+            if type(sources) == "table" and not U.isSecret(sources) then
+                for _, src in ipairs(sources) do
+                    if type(src) == "table" and not U.isSecret(src.name) and not U.isSecret(src.isLocalPlayer)
+                        and (src.isLocalPlayer == true or src.name == me or (guid and src.sourceGUID == guid)) then
+                        local amount = src.totalAmount
+                        if amount == nil then amount = src.amount end
+                        if not U.isSecret(amount) then row.mine = amount end
+                        break
+                    end
+                end
+            end
+            if next(row) then out[key] = row end
+        end
+    end
+    -- The current session must be this pull: the meter's fight length within 3 s of the pull's.
+    if want and type(out.seconds) == "number" and math.abs(out.seconds - want) > 3 then return end
+    if next(out) then p.meter = out end
 end
 
 function Pulls.trim()
@@ -2197,7 +2344,7 @@ function Pulls.zoneCheck()
     if not okI or U.isSecret(r[1]) then return end            -- unreadable: keep the last state
     local inInst = U.truthy(r[1])
     if Pulls.inInstance and not inInst and Pulls.instancePulls > 0 then
-        U.say(string.format("%d pull(s) recorded in %s, %d not yet on disk. %s", Pulls.instancePulls,
+        U.dbg(string.format("%d pull(s) recorded in %s, %d not yet on disk. %s", Pulls.instancePulls,
             Pulls.instanceName or "the instance", math.min(Pulls.session, #DB.pulls), U.diskNote("them")))
         Pulls.instancePulls = 0
     end
@@ -2545,7 +2692,7 @@ function Autolog.check(confirm)
         if ok and now == true then
             DB.autolog_owned = true
             local where = mode == "all zones" and mode or (Pulls.instanceName or mode)
-            U.say("combat logging on (" .. where .. ").")
+            U.dbg("combat logging on (" .. where .. ").")
             Autolog.checkAdvanced()
         elseif ok and now == nil then
             -- sent, but the answer is unusable: neither claim the log nor give up
@@ -2559,7 +2706,7 @@ function Autolog.check(confirm)
             local ok, why = Autolog.set(false)
             local now = Autolog.state()
             if ok and now == false then
-                U.say("combat logging off.")
+                U.dbg("combat logging off.")
             elseif not ok or now == true then
                 U.say("|cffff6060could not switch combat logging off|r (" .. tostring(why or "state unchanged")
                     .. "). Type /combatlog to stop it.")
@@ -3309,6 +3456,7 @@ function Cmd.run(msg)
     elseif cmd == "debug" then
         if args[2] == "on" then DB.debug = true elseif args[2] == "off" then DB.debug = false
         else DB.debug = not DB.debug end
+        Ev.registerDebug()                        -- the probe's events, from now until the next /reload
         U.say("debug " .. (DB.debug and "on" or "off"))
     elseif cmd == "probe" or cmd == "errors" then
         if not DB.debug then

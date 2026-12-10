@@ -1,3 +1,6 @@
+"""Tests of scripts/rotation_conditions.py: cooldown and Holy Shield state carried into a pull, and opening mana
+and the mana budget read from the native log."""
+
 import sys
 import unittest
 from pathlib import Path

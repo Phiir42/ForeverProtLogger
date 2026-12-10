@@ -67,7 +67,7 @@ def calibrate(model, data, encounter, spells, *, mana=None, spell_power=None):
     # Hammer has no crit sample here. Apply the Holy spell crit chance and a 1.5x crit.
     holy_crit = c["HOLY_CRIT"] if c.get("HOLY_CRIT") is not None else c["CRIT"] + c["INT"] / a["INT_PER_SPELL_CRIT"]
     evidence = dict(crusader_power=crusader_power, conditional_block=conditional_block, holy_threat=holy,
-                    execute_multiplier=holy * (1 - a["JUDGE_MISS"] / 100) * (1 + 0.5 * holy_crit / 100),
+                    execute_multiplier=holy * (1 - max(0.0, a["JUDGE_MISS"]) / 100) * (1 + 0.5 * holy_crit / 100),
                     base_block=i0["blocks_per_s"] / i0["swings_in_per_s"] if i0["swings_in_per_s"] else 0,
                     white_threat_per_second=off["parts"]["white"],
                     refund_fraction=a["SS_REFUND"], passive_mana=c["MP5"] / 5,

@@ -20,6 +20,18 @@ Method
 import math
 import numpy as np
 
+# Magic schools that resistance on gear reduces, with the model's stat names. FIGHT['MAG_<S>'] is the school's share
+# of the non-swing damage you take (the `mag` term); CHAR['RES_<S>'] your resistance to it as recorded.
+RES_SCHOOLS = ('FIRE', 'NATURE', 'FROST', 'SHADOW', 'ARCANE')
+RES_STAT = {s: s.capitalize() + ' resistance' for s in RES_SCHOOLS}
+RES_BY_STAT = {v: k for k, v in RES_STAT.items()}
+
+
+def resist_mean(r, attacker_level):
+    """Average share of a spell's damage resisted: 0.75 x R / (5 x attacker level), at most 75%. Classic's formula
+    [C]; not yet checked on Forever. Level differences and binary spells (whole resists) keep the same average."""
+    return min(0.75, 0.75 * max(0.0, r) / (5 * max(1, attacker_level)))
+
 # ---- Character (7 Dec 2026, level 46, Krol'dok gear: Twilight Barrier, Zarmok's Plated Signet, Krol'dok Warplate 3-piece).
 #      Sheet (7 Dec, Kings + Fortitude + Divine Spirit + camp: Enchanted Lute, Sharpening Wheel +20 Str, Mana Well 29 MP5):
 #      HP 4796, mana 2099, Str 179, Agi 73, Sta 284, Int 81, Spi 126, AP 476, hit 4.5, crit 11.5, spell damage 67, Def 249,
@@ -30,13 +42,19 @@ CHAR = dict(LEVEL=46, HP=5411, ARMOR=4504, DEF=249, AP=476, SP=89, DODGE=6.3, PA
             STR=179, HIT=4.5, CRIT=11.5, EXP=0.0, W_MIN=89, W_MAX=112, SPEED=1.9,
             INT=81, SPI=126, HOLY_CRIT=None,   # % on the Holy school sheet, when present in a character export
             MANA=2099,
-            MP5=29.0)                     # camp Mana Well; LOG: 6.6 mana/s inside the five-second rule (29/5 = 5.8)
+            MP5=29.0,                     # camp Mana Well; LOG: 6.6 mana/s inside the five-second rule (29/5 = 5.8)
+            RES_FIRE=0, RES_NATURE=0, RES_FROST=0, RES_SHADOW=0, RES_ARCANE=0)   # snapshot UnitResistance (total)
 # ---- Fight ----
 FIGHT = dict(MOB_LVL=41,         # LOG Krol'dok 6 Dec: median attacker level 41 (Dec 5 Uldaman: 43)
              N_MOBS=5, MOB_SPEED=5.56,  # LOG: 5 attackers per pull, 0.90 swings/s landing on you (Dec 5: 3 mobs, 1.27/s)
              MOB_RAW_HIT=242,    # LOG: median pre-mitigation swing 242 (Dec 5: 164)
              PHYS_SHARE=0.876,   # LOG: non-swing damage (specials + spells) = 34 per incoming swing -> (1-P)/P x 242 = 34
-             MOB_ARMOR=1849)     # LOG: median armor of mobs you hit
+             MOB_ARMOR=1849,     # LOG: median armor of mobs you hit
+             # share of the non-swing damage taken (1 - PHYS_SHARE part) by magic school; the rest is physical
+             # specials, Holy or untyped. Measured per export; 0 here, so the default output has no resistance weights.
+             MAG_FIRE=0.0, MAG_NATURE=0.0, MAG_FROST=0.0, MAG_SHADOW=0.0, MAG_ARCANE=0.0,
+             # resistance worn during the logged pulls; None: the same as CHAR's
+             LOG_RES_FIRE=None, LOG_RES_NATURE=None, LOG_RES_FROST=None, LOG_RES_SHADOW=None, LOG_RES_ARCANE=None)
 # ---- Talents (0/24/12, 6 Dec 2026) ----
 TALENTS = dict(
     HOLY_SHIELD=True, HS_BLOCK=0.24,    # LOG pooled: Dec 1 +30.5+/-4.2, Dec 5 +19.4+/-2.2, Dec 6 +28.7+/-3.0 -> 23.8 (logs disagree, p~0.01)
@@ -62,9 +80,12 @@ ASSUMPTIONS = dict(
                            # Signet step +14 = 11 x 1.3 at unchanged AP. Fit: BV = 1.3 x (items) + Str/20 - 2 (37.4 / 44.3 / 58.6; Dec 5 log 38.3).
                            # CHECK: 17 x 1.3 + 8 + Str/20 = 36.6 at Str 129 (sheet: 37) and 37.9 at Str 155 (Dec 5 log median: 38).
                            # Talent on everything (40.9/42.6) or on shield+necklace (39.0/40.2) fits neither.
-    RF='add', RF_ALL=0.80, RF_HOLY=0.90,   # Righteous Fury: all threat +80%, Holy threat "an additional 90%" (tooltip,
+    RF='mult', RF_ALL=0.80, RF_HOLY=0.90,  # Righteous Fury: all threat +80%, Holy threat "an additional 90%" (tooltip,
                                            # 6 Dec and 8-9 Dec; the 4 Dec tuning raised all threat from 33%).
                                            # RF='add': Holy x (1 + 0.8 + 0.9); 'mult': x (1.8 x 1.9)
+                                           # LOG (threat_join.py, 31 Wailing Caverns pulls, 9 Dec): physical 1.805 +/-
+                                           # 0.029, Holy 3.463 +/- 0.060 threat per damage, Holy 1.92 x physical:
+                                           # 'mult' predicts 1.90, 'add' 1.50.
     SOF_BASE=20.8, C_SOF=0.093,         # LOG fit, n=647 (tooltip 29 already includes spell power)
     JOF_BASE=86.5, C_JOF=0.36,          # LOG fit, n=155 (0.429 x 0.82 = 0.35: the 4 Dec cut hit coefficients)
     JUDGE_CD=11.0, JUDGE_CRIT=4.9,      # LOG: 0.91 casts per 10 s; 4.9% crits
@@ -94,6 +115,7 @@ ASSUMPTIONS = dict(
     SS_REFUND=0.04, SS_ICD=3.0,          # LOG: Shield Specialization 84.4 mana per proc at 2,120 max = 4%, max once per 3 s
     MANA_SPRING=0.0,                     # mana/s from a shaman's Mana Spring (LOG: about 1.9 when present)
     T_PULL=37.0,                         # LOG: average combat segment, Dec 5
+    PULL_INTERVAL=92.0,                  # LOG: mean start-to-start time between pulls (Zul'Farrak, Dec 9: 17 pulls in 26 min)
     START_MANA=0.60,                     # LOG: mean mana at the first cast of 45 pulls (median 54%; 21 pulls fell below 15%)
     MANA_LIMITED=True,                   # False = v2 behaviour (fixed cast rates)
     # ---- Stat conversions (the Classic values the model has always used; fpl_export.py measures Forever's) ----
@@ -261,6 +283,12 @@ def model(c=CHAR, f=FIGHT, t=TALENTS, a=ASSUMPTIONS, swaps=None, only_stamina_we
                 EXP=c['EXP'], INT=c['INT'], SPI=c['SPI'], MANA=c['MANA'], MP5=c['MP5'], SCRIT=0.0,
                 SPIKE_DMG=a['SPIKE_DMG'])
     base['RESOLVE'] = a.get('KROLDOK_HEAL_PER_BLOCK', 0)
+    base['HEAL_PS'] = 0.0                 # healing per second from use effects (a swap's change only)
+    for sch in RES_SCHOOLS:
+        base['RES_' + sch] = c.get('RES_' + sch) or 0
+    # the logged magic damage passed the resistance worn then (FIGHT LOG_RES_<S>), else the recorded one
+    kept0 = {sch: 1 - resist_mean(base['RES_' + sch] if f.get('LOG_RES_' + sch) is None else f['LOG_RES_' + sch],
+                                  f['MOB_LVL']) for sch in RES_SCHOOLS}
     T_P = a['T_PULL']
 
     def evaluate(st):
@@ -269,9 +297,9 @@ def model(c=CHAR, f=FIGHT, t=TALENTS, a=ASSUMPTIONS, swaps=None, only_stamina_we
         sr = simulate((5 + 0.04 * dd) / 100, (st['DODGE'] + adj) / 100, (st['PARRY'] + adj) / 100,
                       max(0.0, 5 - 0.04 * dd) / 100, (st['BLOCK'] + adj) / 100, f['N_MOBS'], f['MOB_SPEED'], t)
         dh, de = st['HIT'] - c['HIT'], st['EXP'] - c['EXP']
-        l = 1 - (max(0.0, a['OWN_MISS'] - dh) + max(0.0, a['MOB_DODGE'] - de) + max(0.0, a['MOB_PARRY'] - de)) / 100
-        lj = 1 - max(0.0, a['JUDGE_MISS'] - dh) / 100
-        lc = 1 - max(0.0, a['CONS_MISS'] - dh) / 100
+        l = max(0.0, 1 - (max(0.0, a['OWN_MISS'] - dh) + max(0.0, a['MOB_DODGE'] - de) + max(0.0, a['MOB_PARRY'] - de)) / 100)
+        lj = max(0.0, 1 - max(0.0, a['JUDGE_MISS'] - dh) / 100)
+        lc = max(0.0, 1 - max(0.0, a['CONS_MISS'] - dh) / 100)
         lh, lr = 1 - a['HSH_MISS'] / 100, 1 - a['RET_MISS'] / 100
         cf = 1 + st['CRIT'] / 100                                   # melee crit (white swings), x2
         if c.get('HOLY_CRIT') is None:
@@ -290,12 +318,15 @@ def model(c=CHAR, f=FIGHT, t=TALENTS, a=ASSUMPTIONS, swaps=None, only_stamina_we
         phys_in = r * (sr['hit'] * Dr + sr['crit'] * 2 * Dr + sr['blk'] * max(0.0, Dr - st['BV'])
                        + sr['bcrit'] * max(0.0, 2 * Dr - st['BV']))
         mag = r * f['MOB_RAW_HIT'] * (1 - f['PHYS_SHARE']) / f['PHYS_SHARE']
+        # the logged magic damage passed the resistance worn during the pulls; today's scales its school's share
+        mag *= 1 - sum((f.get('MAG_' + sch) or 0) * (1 - (1 - resist_mean(st['RES_' + sch], f['MOB_LVL'])) / kept0[sch])
+                       for sch in RES_SCHOOLS)
         gross = phys_in + rf * mag
         seal = a['SOF_BASE'] + a['C_SOF'] * st['SP']
         absorb = min(a['ABSORB_EFF'] * MA * l * seal / s, gross)
         blocks = r * (sr['blk'] + sr['bcrit'])
         heal = blocks * st['RESOLVE']
-        net = gross - absorb - heal
+        net = gross - absorb - heal - st['HEAL_PS']
         if net <= 0 and not threat_only:
             raise SurvivalRateError("Absorbs and healing cover the modeled incoming damage. Time to death and "
                                     "survival weights cannot be calculated for this scenario.")
@@ -381,6 +412,8 @@ def model(c=CHAR, f=FIGHT, t=TALENTS, a=ASSUMPTIONS, swaps=None, only_stamina_we
         'Spirit': ({'SPI': kings}, 10),                 # regen only outside the five-second rule (OUT5_FRAC of pull time)
         'MP5': ({'MP5': 1}, 5),
         'Spell crit (1%)': ({'SCRIT': 1}, 1),          # spell-only crit, e.g. "+1% crit with spells"
+        # a resistance gets a weight only where its school hits you (a swap can still carry any of them)
+        **{RES_STAT[sch]: ({'RES_' + sch: 1}, 10) for sch in RES_SCHOOLS if f.get('MAG_' + sch)},
     }
     eff = {}
     for name, (delta, k) in STATS.items():
@@ -404,6 +437,13 @@ def model(c=CHAR, f=FIGHT, t=TALENTS, a=ASSUMPTIONS, swaps=None, only_stamina_we
                 continue
             if name == "Krol'dok Resolve healing":
                 st['RESOLVE'] += amount
+                continue
+            if name == 'Use healing per s':
+                st['HEAL_PS'] += amount
+                continue
+            sch = RES_BY_STAT.get(name)
+            if sch is not None and name not in STATS:
+                st['RES_' + sch] += amount
                 continue
             if name not in STATS:
                 raise ValueError(f"swap {key!r}: unknown stat {name!r}")

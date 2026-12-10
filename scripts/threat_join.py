@@ -123,6 +123,7 @@ def my_events(paths, me, t_from, t_to, watched_auras=()):
 
 
 def event_time(event):
+    """A parsed log event's time in epoch seconds (the sort key for bisect)."""
     return event["epoch"]
 
 
@@ -439,6 +440,7 @@ def lag_scan(pulls_data, lags, single_target, **options):
 # Output
 # ---------------------------------------------------------------------------
 def fmt_events(on, other, no_threat=None):
+    """What you did to the target in an interval, as one line: abilities, other events, casts with no threat."""
     parts = [f"{name} {a['amount']:g}" + (f" x{a['n']}" if a["n"] > 1 else "") + f" [{a['school']}]"
              for name, a in on.items()]
     if other:
@@ -450,6 +452,7 @@ def fmt_events(on, other, no_threat=None):
 
 
 def print_pull(pull, parsed, rows, spans, out):
+    """Print one pull's threat samples beside what the log shows you did to the target between them."""
     print(f"\npull #{pull.get('id')} {pull.get('date')}  {float(pull.get('duration') or 0):.1f} s  "
           f"{parsed['stored']} samples from {parsed['reads']} reads"
           + (f"  (sampling stopped: {parsed['stop']})" if parsed.get("stop") else ""), file=out)
@@ -476,6 +479,7 @@ def print_pull(pull, parsed, rows, spans, out):
 
 
 def print_summary(ratios, out):
+    """Print threat per damage for each ability over the intervals in which it alone touched the target."""
     print("\nIntervals in which only one ability touched the target (nothing else of yours, no miss, no death):",
           file=out)
     if not ratios:
@@ -489,6 +493,7 @@ def print_summary(ratios, out):
 
 
 def write_csv(path, rows):
+    """Write one CSV row per interval between two threat samples."""
     with open(path, "w", newline="", encoding="utf-8") as fh:
         w = csv.writer(fh)
         w.writerow(["pull", "serial", "guid", "t0", "t1", "threat0", "threat1", "change", "tanking", "died",
@@ -504,6 +509,7 @@ def write_csv(path, rows):
 # Main
 # ---------------------------------------------------------------------------
 def select(db, args):
+    """The saved pulls with threat samples, narrowed by --pull, --since and --until."""
     out = []
     t_since = fe.epoch_of(args.since) if args.since else None
     t_until = fe.epoch_of(args.until) if args.until else None
@@ -521,6 +527,7 @@ def select(db, args):
 
 
 def run(db, consts, args, out=None, log_paths=None):
+    """Join the selected pulls' threat samples with the native logs, print them, and return the exit code."""
     out = out or sys.stdout
     tc = consts["threat_join"]
     me = consts["character"]["guid"]
@@ -608,6 +615,7 @@ def run(db, consts, args, out=None, log_paths=None):
 
 
 def main(argv=None):
+    """Command line entry point."""
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--sv", help="SavedVariables file (default: paths.saved_variables in constants.yaml)")
     ap.add_argument("--since", help="pulls starting at or after this local time, e.g. 2026-12-12T20:00")

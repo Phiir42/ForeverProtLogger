@@ -63,8 +63,10 @@ class HitTableTest(unittest.TestCase):
     def test_wailing_caverns_matches_the_log(self):
         # Level 48 against level 20: the 25 pulls had no misses, dodges, parries or glancing blows.
         t = af.hit_table(48, 20, hit=4.5)
-        for key in ("OWN_MISS", "MOB_DODGE", "MOB_PARRY", "GLANCE", "JUDGE_MISS", "CONS_MISS", "HSH_MISS"):
+        for key in ("MOB_DODGE", "MOB_PARRY", "GLANCE", "HSH_MISS"):
             self.assertEqual(t[key], 0, key)
+        for key in ("OWN_MISS", "JUDGE_MISS", "CONS_MISS"):     # below zero by the spare hit
+            self.assertLessEqual(t[key], 0, key)
         self.assertNotIn("JUDGE_CRIT", t)    # stays measured
 
     def test_level_63_boss(self):
@@ -72,7 +74,27 @@ class HitTableTest(unittest.TestCase):
         self.assertAlmostEqual(t["OWN_MISS"], 8.0)
         self.assertAlmostEqual(t["CONS_MISS"], 17.0)
         self.assertAlmostEqual(t["GLANCE"], 0.40)
-        self.assertEqual(af.hit_table(60, 63, hit=9)["OWN_MISS"], 0)
+        self.assertAlmostEqual(t["MOB_DODGE"], 0.51 * 8)
+        z = af.hit_table(47, 45, hit=4.5)          # Zul'Farrak's log: 2.9% and 4.1% (17 pulls)
+        self.assertAlmostEqual(z["MOB_DODGE"], 0.51 * 4.6)
+        self.assertAlmostEqual(z["MOB_PARRY"], 0.64 * 4.6)
+
+    def test_spare_hit_survives_a_hit_swap(self):
+        # 10% hit against enemies 8 levels below: losing 1% still leaves no misses, so the model must see the spare.
+        t = af.hit_table(48, 40, hit=10)
+        self.assertLess(t["OWN_MISS"], -1)
+
+    def test_level_1_against_level_60(self):
+        t = af.hit_table(1, 60, hit=0)
+        self.assertAlmostEqual(t["MOB_DODGE"] + t["MOB_PARRY"], 100)
+        self.assertLessEqual(t["OWN_MISS"], 0)
+
+    def test_probabilities_stay_in_range_far_above(self):
+        t = af.hit_table(30, 48, hit=4.5)
+        self.assertLessEqual(t["OWN_MISS"] + t["MOB_DODGE"] + t["MOB_PARRY"], 100)
+        self.assertLessEqual(t["CONS_MISS"], 100)
+        self.assertLessEqual(t["GLANCE"], 0.40)
+        self.assertAlmostEqual(af.hit_table(60, 63, hit=9)["OWN_MISS"], -1.0)   # 1% spare hit
         self.assertAlmostEqual(af.hit_table(47, 45, hit=4.5)["JUDGE_MISS"], 0.1)    # the log: 0 of 84
 
     def test_judgement_crit_from_the_sheet_with_the_logs_offset(self):
@@ -201,6 +223,22 @@ class ShieldswornRespecTest(unittest.TestCase):
             self.assertEqual(sum(ranks.values()), total + 1, name)
             self.assertTrue(all(ranks[k] <= sr.CAPS[k] for k in sr.CAPS))
         self.assertEqual(len({tuple(sorted(r.items())) for _, r, _ in rows}), len(rows))
+
+    def test_iron_creed_uptime_merges_refreshes_and_stops_at_the_end(self):
+        import shieldsworn_respec as sr
+        up = sr.iron_creed_uptime
+        self.assertAlmostEqual(up([29.5], 30), 0.5 / 30)
+        self.assertAlmostEqual(up([0, 3, 20], 30), 15 / 30)
+
+    def test_keeping_pursuit_spends_new_points_only(self):
+        import shieldsworn_respec as sr
+        total = sum(sr.CURRENT.values())
+        for name, ranks, shieldsworn in sr.path_builds():
+            level = 48 if name.startswith("Current") else int(name.split(":")[0].split()[1])
+            moved = {k: ranks[k] - sr.CURRENT[k] for k in sr.CURRENT}
+            self.assertTrue(all(v >= 0 for v in moved.values()), name)  # nothing leaves Retribution
+            self.assertEqual(sum(moved.values()) + shieldsworn, level - 48, name)
+            self.assertEqual(shieldsworn, level == 52, name)
 
 if __name__ == "__main__":
     unittest.main()

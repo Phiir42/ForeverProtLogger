@@ -6,6 +6,10 @@ from harness import ADDON_DIR, Game
 
 ITEM_SCORES = os.path.join(ADDON_DIR, "ItemScores.lua")
 HEADER = "FPL encounter scores (Stamina-equivalents)"
+STALE = ("Not in the score table yet: it was saved after the table was built. Type /reload, rebuild FPL gear scores "
+         "on your PC, then /reload again.")
+UNSAVED = ("Not in the score table. Put it in your bags, type /fpl snapshot and /reload, then rebuild FPL gear scores "
+           "on your PC, then /reload.")
 PRELUDE = """
 Enum.TooltipDataType = { Item = 0 }
 TooltipDataProcessor = {
@@ -94,7 +98,7 @@ class ItemScoresTest(unittest.TestCase):
         self.game.equip(16, None)
         lines = self.render()
         self.assertNotIn(("Boss", "+1.25"), lines)
-        self.assertTrue(any("Refresh FPL gear scores" in left for left, _ in lines))
+        self.assertTrue(any("rebuild FPL gear scores on your PC, then /reload." in left for left, _ in lines))
 
     def test_first_unreadable_build_defers_scores_until_out_of_combat(self):
         self.game.lua.execute("InCombatLockdown = function() return true end")
@@ -143,7 +147,83 @@ class ItemScoresTest(unittest.TestCase):
         self.game.lua.execute("C_Item.GetItemStats = function() return { ITEM_MOD_HIT_RATING_SHORT = 12 } end")
         lines = self.render(belt)
         self.assertNotIn(("Boss", "+9.00"), lines)
-        self.assertIn(("Save the item in your bags and refresh scores.", None), lines)
+        self.assertIn((UNSAVED, None), lines)
+
+    def test_a_resistance_counts_once_though_the_game_lists_it_twice(self):
+        self.game.lua.execute("""
+            C_Item.GetItemInfo = function(link)
+                return "Uncached belt", link, 2, 45, 40, "Armor", "Mail", 1, "INVTYPE_WAIST"
+            end
+            C_Item.GetItemStats = function()
+                return { ITEM_MOD_STAMINA_SHORT = 12, RESISTANCE2_NAME = 7, ITEM_MOD_FIRE_RESISTANCE_SHORT = 7 }
+            end
+        """)
+        worn = self.cache["equipped"][6]
+        worn["simple"] = True
+        worn["stats"] = self.game.to_lua(dict(Stamina=3))
+        self.cache["item_stats"]["RESISTANCE2_NAME"] = "Fire resistance"
+        self.cache["item_stats_twice"] = self.game.to_lua(["ITEM_MOD_FIRE_RESISTANCE_SHORT"])
+        for i in range(1, len(self.cache["profiles"]) + 1):
+            self.cache["profiles"][i]["weights"]["Fire resistance"] = 0      # as build_item_scores writes it
+        belt = "|Hitem:20111|h[Uncached belt]|h"
+        lines = self.render(belt)
+        self.assertIn(("Approximate stat comparison", None), lines)
+        self.assertIn(("Boss", "+9.00"), lines)            # Fire resistance weighs 0 in this table
+
+    def saved(self, snapshot_id, link, bank_time=None):
+        gear = [dict(item_string=link.split("|Hitem:", 1)[-1].split("|h", 1)[0].join(["item:", ""]))]
+        db = dict(snapshots=[dict(id=snapshot_id, bags=dict(gear=gear))])
+        if bank_time:
+            db = dict(snapshots=[], bank=dict(time=bank_time, gear=gear))
+        self.game.G.ForeverProtLoggerDB = self.game.to_lua(db)
+
+    def plain_belt(self, stat):
+        self.game.lua.execute("""
+            C_Item.GetItemInfo = function(link)
+                return "Uncached belt", link, 2, 45, 40, "Armor", "Mail", 1, "INVTYPE_WAIST"
+            end
+            C_Item.GetItemStats = function() return { %s = 12 } end
+        """ % stat)
+        worn = self.cache["equipped"][6]
+        worn["simple"] = True
+        worn["stats"] = self.game.to_lua(dict(Stamina=3))
+
+    def test_item_saved_after_the_table_says_the_table_is_out_of_date(self):
+        self.plain_belt("ITEM_MOD_HIT_RATING_SHORT")               # no estimate: the hit rating isn't modeled
+        trinket = "|Hitem:20111::::::::48:1486::11:::::::|h[Uncached belt]|h"
+        self.cache["snapshot_id"] = 15
+        self.cache["bank_time"] = 1000
+        self.assertIn((UNSAVED, None), self.render(trinket))      # nothing saved holds it
+        self.saved(16, trinket)
+        self.assertIn((STALE, None), self.render(trinket))
+        self.saved(15, trinket)                                     # in the table's own scan: the build skipped it
+        lines = self.render(trinket)
+        self.assertNotIn((STALE, None), lines)
+        self.assertNotIn((UNSAVED, None), lines)
+        # Snapshot 15's bags stored once in an equal snapshot 16 read as two whole copies would.
+        gear = self.game.G.ForeverProtLoggerDB.snapshots[1].bags.gear
+        L = self.game.to_lua
+        self.game.G.ForeverProtLoggerDB = L(dict(snapshots=[dict(id=15, bags=dict(gear=[])), dict(id=16)]))
+        db = self.game.G.ForeverProtLoggerDB
+        db.snapshots[1].bags.gear, db.snapshots[2].bags = gear, L(dict(gear=[]))
+        db.snapshots[2].bags.gear = gear
+        whole = self.render(trinket)
+        db.snapshots[1].bags = L(dict(same_as=16))
+        self.assertEqual(self.render(trinket), whole)
+        db.snapshots[1].bags = L(dict(same_as=99))                  # points nowhere: as if it had no bags
+        db.snapshots[2].bags = L(dict(gear=[]))
+        self.assertIn((UNSAVED, None), self.render(trinket))
+        self.saved(None, trinket, bank_time=2000)
+        self.assertIn((STALE, None), self.render(trinket))
+
+    def test_estimate_for_an_item_saved_after_the_table_notes_the_table_is_out_of_date(self):
+        self.plain_belt("ITEM_MOD_STAMINA_SHORT")
+        belt = "|Hitem:20111|h[Uncached belt]|h"
+        self.cache["snapshot_id"] = 15
+        self.saved(16, belt)
+        lines = self.render(belt)
+        self.assertIn(("Approximate stat comparison", None), lines)
+        self.assertIn((STALE, None), lines)
 
     def test_private_scanner_and_embedded_item_receive_no_lines(self):
         g = self.game.G

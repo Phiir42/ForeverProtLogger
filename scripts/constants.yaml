@@ -64,7 +64,20 @@ names:
 # ---------------------------------------------------------------------------
 # fpl_export.py
 # ---------------------------------------------------------------------------
+# Trinket use effects the gear scores count, by item ID: what one use is worth on average, and its cooldown. The
+# model counts a use once per cooldown of dungeon time, spread over the pulls: min(1, PULL_INTERVAL / cooldown) uses
+# per pull (model_modes.use_effect_stats). heal: effective health per use; mana: mana per use.
+use_effects:
+  # Satchel of Potions: "Use: Reach into the bag and hope for the best. (10 Min Cooldown)". Each use puts a potion in
+  # the bags or deals Nature damage to you. Phiir's 62 uses in the logs of 20 Nov - 9 Dec, read by the effects that
+  # followed: 15 Healing Potions (1309725; 481 effective healing, 603 before overhealing), 21 Restore Mana (1309726;
+  # 511 mana), 9 Speed (1309728; not modeled) and 12 hits on yourself (220 Nature damage); 5 uses unaccounted for.
+  # Per use over the 57 read: 15/57 x 481 - 12/57 x 220 = 80 health and 21/57 x 511 = 188 mana. Assumes a potion is
+  # drunk in a pull and that it doesn't displace a potion you would have drunk anyway.
+  280766: {name: "Satchel of Potions", cooldown_s: 600, heal: 80, mana: 188}
+
 export:
+  pull_gap_cap_s: 600                # PULL_INTERVAL: a gap between pulls counts at most this long (a break)
   output: "fpl_inputs_{date}.json"   # in paths.inputs_dir; {date} = YYYY-MM-DD of the run
   bootstrap_samples: 200             # resamples of the selected pulls, for standard errors of log values
   bootstrap_seed: 20261209
@@ -198,6 +211,11 @@ item_stats:
   ITEM_MOD_BLOCK_RATING_SHORT: {stat: "Block (1%)", rating: CR_BLOCK}
   ITEM_MOD_CRIT_RATING_SHORT: {stat: "Crit (1%)", rating: CR_CRIT_MELEE}
   ITEM_MOD_EXPERTISE_RATING_SHORT: {stat: "Expertise (1%)", rating: CR_EXPERTISE}
+  RESISTANCE2_NAME: Fire resistance       # scored where the encounter's logs show that school (MAG_<school>)
+  RESISTANCE3_NAME: Nature resistance
+  RESISTANCE4_NAME: Frost resistance
+  RESISTANCE5_NAME: Shadow resistance
+  RESISTANCE6_NAME: Arcane resistance
 item_stats_ignored:          # known, not modelled
   - ITEM_MOD_SHADOW_DAMAGE_DONE_SHORT
   - ITEM_MOD_FIRE_DAMAGE_DONE_SHORT
@@ -207,13 +225,8 @@ item_stats_ignored:          # known, not modelled
   - ITEM_MOD_HEALTH_REGEN_SHORT
   - ITEM_MOD_SPELL_HEALING_DONE_SHORT
   - ITEM_MOD_DAMAGE_PER_SECOND_SHORT
-  - RESISTANCE1_NAME
-  - RESISTANCE2_NAME
-  - RESISTANCE3_NAME
-  - RESISTANCE4_NAME
-  - RESISTANCE5_NAME
-  - RESISTANCE6_NAME
-  - ITEM_MOD_FIRE_RESISTANCE_SHORT
+  - RESISTANCE1_NAME             # Holy resistance: nothing in a dungeon deals Holy damage to you
+  - ITEM_MOD_FIRE_RESISTANCE_SHORT      # each resistance comes twice: RESISTANCE<n>_NAME above is the one scored
   - ITEM_MOD_NATURE_RESISTANCE_SHORT
   - ITEM_MOD_FROST_RESISTANCE_SHORT
   - ITEM_MOD_SHADOW_RESISTANCE_SHORT
@@ -236,7 +249,7 @@ buffs:
   8163: {name: "Strength of Earth", rank: 3, kind: group, effects: {str: 25}}
   10491: {name: "Mana Spring", rank: 2, kind: group, effects: {mana_per_s: 3.0}}    # "Gain 6 mana every 2 seconds"
   10609: {name: "Windfury Totem", rank: 2, kind: group, effects: {}}                # extra attacks: in CONST_DPS
-  10957: {name: "Shadow Protection", rank: 2, kind: group, effects: {resist: 45}}
+  10957: {name: "Shadow Protection", rank: 2, kind: group, effects: {resist_shadow: 45}}
   8095: {name: "Armor", rank: 3, kind: consumable, effects: {armor: 180}}          # Scroll of Protection III
   16609: {name: "Warchief's Blessing", kind: world, effects: {hp: 300, mp5: 10, haste_pct: 15}}   # haste shows in UnitAttackSpeed (1.90 -> 1.652)
   1249519: {name: "Well Fed", kind: consumable, effects: tooltip}
@@ -296,9 +309,9 @@ buffs:
   11550: {name: "Battle Shout", rank: 5, kind: group, effects: tooltip}
   11551: {name: "Battle Shout", rank: 6, kind: group, effects: tooltip}
   25289: {name: "Battle Shout", rank: 7, kind: group, effects: tooltip}
-  976: {name: "Shadow Protection", rank: 1, kind: group, effects: {resist: 30}}
-  10958: {name: "Shadow Protection", rank: 3, kind: group, effects: {resist: 60}}
-  27683: {name: "Prayer of Shadow Protection", rank: 1, kind: group, effects: {resist: 60}}
+  976: {name: "Shadow Protection", rank: 1, kind: group, effects: {resist_shadow: 30}}
+  10958: {name: "Shadow Protection", rank: 3, kind: group, effects: {resist_shadow: 60}}
+  27683: {name: "Prayer of Shadow Protection", rank: 1, kind: group, effects: {resist_shadow: 60}}
   # Paladin blessings and auras: yours are kept, another paladin's are taken off.
   19740: {name: "Blessing of Might", rank: 1, kind: class_buff, effects: {ap: 14}}
   19834: {name: "Blessing of Might", rank: 2, kind: class_buff, effects: {ap: 25}}

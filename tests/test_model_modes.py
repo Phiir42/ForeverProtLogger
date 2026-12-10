@@ -1,7 +1,7 @@
 """Tests for the model's command-line modes (model/model_modes.py) and its unchanged default run.
 
-The default run must print exactly what it printed before the modes were added (fixtures/model_default_output.txt,
-saved from the unmodified model). The modes are tested on made-up inputs files, and on the real one when the
+The default run must print exactly fixtures/model_default_output.txt: a regression check, regenerated on purpose
+when a model change moves the default weights (last: Redoubt on every swing, 2026-12-10). The modes are tested on made-up inputs files, and on the real one when the
 SavedVariables and combat log are on this machine.
 """
 import contextlib
@@ -48,7 +48,7 @@ def inputs_file(**over):
 
 
 class DefaultRunUnchanged(unittest.TestCase):
-    def test_no_arguments_prints_what_the_unmodified_model_printed(self):
+    def test_no_arguments_prints_the_saved_default_output(self):
         got = subprocess.run([sys.executable, MODEL], capture_output=True, text=True, cwd=ROOT, check=True).stdout
         with open(os.path.join(ROOT, "tests", "fixtures", "model_default_output.txt"), encoding="utf-8") as f:
             self.assertEqual(got, f.read())
@@ -57,6 +57,23 @@ class DefaultRunUnchanged(unittest.TestCase):
         r = m.model()
         self.assertIn("ln_ttd", r)
         self.assertGreater(r["ln_ttd"], 0)
+
+
+class UseEffects(unittest.TestCase):
+    def test_use_healing_lowers_net_damage_taken(self):
+        r = m.model(swaps={"heal": {"Use healing per s": 2.0}, "none": {}})
+        self.assertGreater(r["swaps"]["heal"]["value"], 0)
+        self.assertAlmostEqual(r["swaps"]["none"]["value"], 0)
+
+    def test_one_use_per_cooldown_of_dungeon_time(self):
+        a = dict(PULL_INTERVAL=60.0, T_PULL=40.0)
+        satchel = dict(name="Satchel", use_effect=dict(cooldown_s=600, heal=80, mana=188))
+        got = mm.use_effect_stats(satchel, a)
+        self.assertAlmostEqual(got["Use healing per s"], 80 * 0.1 / 40)
+        self.assertAlmostEqual(got["MP5"], 188 * 0.1 / 40 * 5)
+        self.assertAlmostEqual(mm.use_effect_stats(satchel, dict(a, PULL_INTERVAL=900.0))["Use healing per s"], 2.0)
+        self.assertEqual(mm.use_effect_stats(dict(name="Plain"), a), {})
+        self.assertIn("ready in 10% of pulls", mm.use_effect_text(satchel, a))
 
 
 class ModelInputs(unittest.TestCase):
@@ -82,8 +99,8 @@ class ModelInputs(unittest.TestCase):
     def test_bonuses_are_inputs(self):
         r, low = m.model(), m.model(RF_ALL=0.33)
         self.assertLess(low["threat"], r["threat"])
-        mult = m.model(RF="mult")
-        self.assertGreater(mult["threat"], r["threat"])               # x (1.8 x 1.9) on Holy threat instead of x 2.7
+        add = m.model(RF="add")
+        self.assertLess(add["threat"], r["threat"])                   # x 2.7 on Holy threat instead of x (1.8 x 1.9)
         self.assertEqual(m.model(RF_ALL=0.8, RF_HOLY=0.9)["threat"], r["threat"])
 
 

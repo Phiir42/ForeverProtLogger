@@ -13,6 +13,8 @@ import sys
 import tempfile
 import types
 import unittest
+
+import local_data
 from unittest.mock import patch
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -33,6 +35,15 @@ def aura(sid, name, text, mine=False, rank=None, source="party1"):
 
 
 # ---------------------------------------------------------------------------
+class LoadSV(unittest.TestCase):
+    def test_the_rotation_table_may_come_first(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "ForeverProtLogger.lua")
+            with open(path, "w", encoding="utf-8") as fh:
+                fh.write('\nFPLRotationDB = {\n["pulls"] = {\n},\n}\nForeverProtLoggerDB = {\n["schema_version"] = 3,\n}\n')
+            self.assertEqual(fe.load_sv(path), {"schema_version": 3})
+
+
 class ParseEffects(unittest.TestCase):
     def test_flat_stats(self):
         self.assertEqual(fe.parse_effects("Increases Stamina by 42."), {"sta": 42})
@@ -155,6 +166,11 @@ class BuffIndependent(unittest.TestCase):
         self.assertEqual(c["HP"]["source"], "snapshot-minus-buffs")
         self.assertEqual([b["name"] for b in removed], ["Power Word: Fortitude"])
         self.assertEqual(c["STR"]["value"], 150)            # untouched
+
+    def test_resistance_buffs_come_off_their_school(self):
+        auras = [buff("Shadow Protection", "group", resist_shadow=60), buff("Mark of the Wild", "group", resist=20)]
+        c, *_ = self.run_bi(auras, RES_SHADOW=87, RES_FIRE=27)
+        self.assertEqual((c["RES_SHADOW"]["value"], c["RES_FIRE"]["value"]), (7, 7))
 
     def test_world_buff_health_mp5_and_haste(self):
         auras = [buff("Warchief's Blessing", "world", hp=300, mp5=10, haste_pct=15)]
@@ -463,6 +479,27 @@ class ItemRecord(unittest.TestCase):
         self.assertNotIn("ITEM_MOD_SHADOW_DAMAGE_DONE_SHORT 5", r["unscored"])   # known, not modelled
         self.assertTrue(r["usable"])
 
+    def test_a_listed_use_effect_is_scored(self):
+        satchel = dict(name="Satchel of Potions", item_id=280766, slot=13, equip_loc="INVTYPE_TRINKET",
+                       **{"class": "Armor"}, subclass="Miscellaneous", req_level=1, stats={},
+                       tooltip=[dict(l="Satchel of Potions"),
+                                dict(l="Use: Reach into the bag and hope for the best. (10 Min Cooldown)")])
+        r = fe.item_record(satchel, CONSTS, {}, 48)
+        self.assertEqual(r["use_effect"], dict(cooldown_s=600, heal=80, mana=188))
+        self.assertEqual(r["unscored"], [])
+        whistle = dict(satchel, name="Dog Whistle", item_id=3456,
+                       tooltip=[dict(l="Use: Summons a tracking hound that will protect you for 3 min.")])
+        r = fe.item_record(whistle, CONSTS, {}, 48)
+        self.assertNotIn("use_effect", r)
+        self.assertEqual(r["unscored"], ["Use: Summons a tracking hound that will protect you for 3 min."])
+
+    def test_pull_interval_is_the_pace_within_each_log(self):
+        pulls = [dict(log="a", t_start=0), dict(log="a", t_start=60), dict(log="a", t_start=60),
+                 dict(log="a", t_start=2000), dict(log="b", t_start=5000), dict(log="b", t_start=5090)]
+        # gaps 60, 600 (1940 capped: a break), 90; the duplicate is a bootstrap resample's
+        self.assertEqual(fe.pull_interval(pulls, CONSTS), (250, 3))
+        self.assertEqual(fe.pull_interval(pulls[:1], CONSTS), (None, 0))
+
     def test_a_slimmed_item_keeps_its_item_string_as_the_link(self):
         self.assertEqual(fe.item_record(self.item(item_string="item:1:0"), CONSTS, {}, 48)["link"], "item:1:0")
         self.assertEqual(fe.item_record(self.item(item_string="item:1:0", link="|Hitem:1|h[Test Helm]|h"),
@@ -473,8 +510,9 @@ class ItemRecord(unittest.TestCase):
         r = fe.item_record(self.item(subclass="Bows", **{"class": "Weapon"}), CONSTS, {}, 48)
         self.assertFalse(r["usable"])
 
-    def test_resistances_are_named_as_not_scored(self):
-        # Desert Ziggurat Drape (snapshot #9): each resistance has two ignored tokens and one tooltip line
+    def test_resistances_are_scored_once(self):
+        # Desert Ziggurat Drape (snapshot #9): each resistance has two tokens and one tooltip line; RESISTANCE<n>_NAME
+        # is the one scored
         it = self.item(name="Desert Ziggurat Drape", equip_loc="INVTYPE_CLOAK", subclass="Cloth",
                        stats={"ITEM_MOD_STAMINA_SHORT": 9, "RESISTANCE0_NAME": 34, "RESISTANCE2_NAME": 7,
                               "ITEM_MOD_FIRE_RESISTANCE_SHORT": 7, "RESISTANCE3_NAME": 7,
@@ -482,16 +520,20 @@ class ItemRecord(unittest.TestCase):
                        tooltip=[dict(l="Desert Ziggurat Drape"), dict(l="34 Armor"), dict(l="+9 Stamina"),
                                 dict(l="+7 Fire Resistance"), dict(l="+7 Nature Resistance")])
         r = fe.item_record(it, CONSTS, {}, 48)
-        self.assertEqual(r["stats"], {"Stamina": 9, "Armor": 34})
-        self.assertEqual(r["unscored"], ["+7 Fire Resistance", "+7 Nature Resistance"])
-        # check of a1b4ac8..be14061, export-values-2: a negative resistance, and an all-schools line with "to"
-        # (the client's wording for that line hasn't been seen)
-        for line, token in (("-10 Frost Resistance", {"RESISTANCE4_NAME": -10}),
-                            ("+5 to All Resistances", {f"RESISTANCE{i}_NAME": 5 for i in range(1, 7)})):
+        self.assertEqual(r["stats"], {"Stamina": 9, "Armor": 34, "Fire resistance": 7, "Nature resistance": 7})
+        self.assertEqual(r["unscored"], [])
+        # a negative resistance, an all-schools line with "to" (the client's wording for that line hasn't been seen;
+        # Holy, school 1, isn't scored) and a Holy line, which is named as not scored
+        cases = (("-10 Frost Resistance", {"RESISTANCE4_NAME": -10}, {"Frost resistance": -10}, []),
+                 ("+5 to All Resistances", {f"RESISTANCE{i}_NAME": 5 for i in range(1, 7)},
+                  {s + " resistance": 5 for s in ("Fire", "Nature", "Frost", "Shadow", "Arcane")}, []),
+                 ("+5 Holy Resistance", {"RESISTANCE1_NAME": 5}, {}, ["+5 Holy Resistance"]))
+        for line, token, stats, unscored in cases:
             with self.subTest(line=line):
                 it = self.item(name="Test Cloak", equip_loc="INVTYPE_CLOAK", subclass="Cloth", stats=token,
                                tooltip=[dict(l="Test Cloak"), dict(l=line)])
-                self.assertEqual(fe.item_record(it, CONSTS, {}, 48)["unscored"], [line])
+                r = fe.item_record(it, CONSTS, {}, 48)
+                self.assertEqual((r["stats"], r["unscored"]), (stats, unscored))
 
     def test_unknown_rating_is_not_scored(self):
         it = self.item(stats={"ITEM_MOD_DODGE_RATING_SHORT": 12}, tooltip=[dict(l="Test Helm")])
@@ -612,8 +654,8 @@ class BuffTexts(unittest.TestCase):
     def test_resistance_disagreement_is_reported(self):
         snap = dict(auras=[aura(10957, "Shadow Protection", "Shadow resistance increased by 48.")])
         (rec,) = fe.classify_auras(snap, CONSTS, {})
-        self.assertEqual(rec["effects"], {"resist": 48})
-        self.assertIn("resist 48 differs", rec["notes"][0])
+        self.assertEqual(rec["effects"], {"resist_shadow": 48})
+        self.assertIn("resist_shadow 48 differs", rec["notes"][0])
 
     def test_tooltip_buff_with_a_number_it_cant_read_stops(self):
         snap = dict(auras=[aura(1249519, "Well Fed", "Increases Stamina by 12 and your Frobs by 8.")])
@@ -1560,7 +1602,7 @@ class CharVsPulls(unittest.TestCase):
 
 
 # ---------------------------------------------------------------------------
-SV = CONSTS["paths"]["saved_variables"]
+SV = local_data.saved_variables(CONSTS)
 
 @unittest.skipUnless(os.path.exists(SV), "the game's SavedVariables aren't on this machine")
 class RealUnreadAuras(unittest.TestCase):
@@ -1591,6 +1633,12 @@ def zulfarrak_saved_history(db):
     snap = next((s for s in snaps if s["id"] == 9 and s["date"] == "2026-12-09 02:49:21"), None)
     if snap is None:
         raise unittest.SkipTest("the recorded level-48 character snapshot is unavailable")
+    # #9 is exported; #1 and #2 were in effect for the pulls, and only an exporter that restores slimmed snapshots
+    # from the text archive reads them back.
+    needed = [9] if hasattr(fe, "restore_slimmed") else [1, 2, 9]
+    lost = local_data.slimmed(db, needed)
+    if lost:
+        raise unittest.SkipTest(local_data.skip_message(lost))
     historical = {**db, "snapshots": [s for s in snaps if s["id"] <= snap["id"]]}
     return snap, historical
 
@@ -1695,7 +1743,10 @@ class RealZulFarrak(unittest.TestCase):
         check = self.d["checks"]["char_vs_pulls"]
         t = check["text"]
         self.assertIn("Warchief's Blessing (in 0 of 17 pulls)", t)
-        self.assertIn("--snapshot 2", t)
+        if local_data.slimmed(self.live_db, [2]):
+            self.assertIn("slimmed by the addon: the weapon and spell ranks come from the addon's text archive", t)
+        else:
+            self.assertIn("--snapshot 2", t)
         self.assertEqual(check["snapshots_in_effect"], {"1": 3, "2": 13})
         self.assertEqual(check["pulls_without_snapshot"], 1)
 

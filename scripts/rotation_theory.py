@@ -75,8 +75,15 @@ class Character:
         self.bases = af.rank_bases(all_ranks(self.snap), gear.fe.holy_sp(self.snap), self.coefficients)
         state = gear.model_modes.merged(self.model, data, which)[0]
         self.export_level = state["CHAR"]["LEVEL"]
-        self.char = {**state["CHAR"], **(overrides or {})}
-        self.fight = dict(state["FIGHT"])
+        overrides = dict(overrides or {})
+        self.fight = dict(state["FIGHT"], **{k: overrides.pop(k) for k in FIGHT_KEYS if k in overrides})
+        char = dict(state["CHAR"])
+        if "AP" in overrides and not {"W_MIN", "W_MAX"} & overrides.keys():
+            # The model adds attack power to the weapon's damage only as a change from the sheet's (14 AP per
+            # point of DPS), so a new AP moves the weapon damage here.
+            shift = (overrides["AP"] - char["AP"]) / 14 * char["SPEED"]
+            char.update(W_MIN=char["W_MIN"] + shift, W_MAX=char["W_MAX"] + shift)
+        self.char = {**char, **overrides}
 
     def formula_data(self, fight):
         """A copy of the export whose ability values come from ability_formulas, for this enemy level."""
@@ -96,7 +103,8 @@ def rules_for(ch, data, fight):
     """RotationRules for an encounter where every enemy is in reach from the start and stays for the whole pull."""
     spells = ch.spells
     fields, direct, evidence = calibrate(ch.model, data, fight, spells)
-    fields.update(shield_duration=spells[SHIELD]["duration"] or 10, shield_charges=spells[SHIELD].get("charges") or 4,
+    shield = spells.get(SHIELD) or {}
+    fields.update(shield_duration=shield.get("duration") or 10, shield_charges=shield.get("charges") or 4,
                   crusader_debuff_duration=(spells.get(CRUSADER) or {}).get("judgement_duration") or 40,
                   shield_mana_per_second=evidence["extra_refund_per_active_second"],
                   locked_melee_threat_per_second=evidence["white_threat_per_second"])
@@ -231,16 +239,19 @@ def with_shieldsworn(rules, evidence, data, model, shared_cooldown=False):
         return None
     a = {**model.ASSUMPTIONS, **{k: (v.get("value") if isinstance(v, dict) else v)
                                  for k, v in data["ASSUMPTIONS"].items()}}
-    lands = 1 - (a["OWN_MISS"] + a["MOB_DODGE"] + a["MOB_PARRY"]) / 100
+    lands = 1 - (max(0.0, a["OWN_MISS"]) + a["MOB_DODGE"] + a["MOB_PARRY"]) / 100
     cooldown = max(strike.cooldown - SHIELDSWORN_CD, strike.gcd_seconds(rules.gcd))
     if shared_cooldown:  # the extra return at Holy Shield's block rate, after the blocks' internal cooldown
         blocks = evidence["blocks_per_second"][1]
-        rate = lands / cooldown
-        mana = (evidence["refund"](blocks + rate) - evidence["refund"](blocks)) / rate if rate else 0
+        rate = lands / cooldown     # landed strikes per second at one cast per cooldown
+        mana = (evidence["refund"](blocks + rate) - evidence["refund"](blocks)) * cooldown   # per cast
     else:
         mana = lands * evidence["refund_fraction"] * rules.max_mana
     echo = lands * evidence["shield_damage_threat_per_proc"]
+    # Judgement of the Crusader's bonus on the echo, as on Holy Shield's own hits
+    echo_crusader = lands * rules.shield_crusader_threat_per_proc
     actions = dict(rules.actions, **{STRIKE: replace(strike, cooldown=cooldown, shield_echo_threat=echo,
+                                                    shield_echo_crusader_threat=echo_crusader,
                                                     mana_gain=strike.mana_gain + mana)})
     return replace(rules, actions=actions)
 
@@ -401,8 +412,9 @@ def check(paths, db_path=None):
                 lines.append(f"| {HIT_NAMES[key]} at {sp} spell power | {mine:.1f} | {log:.1f} | "
                              f"{diff:+.2f} ({diff / log:+.1%}) |")
                 continue
-            diff = values[key] - log
-            lines.append(f"| {key} | {values[key]:.4g} | {log:.4g} | {diff:+.3g} |")
+            mine = max(0.0, values[key]) if key.endswith("_MISS") else values[key]   # below 0: spare hit
+            diff = mine - log
+            lines.append(f"| {key} | {mine:.4g} | {log:.4g} | {diff:+.3g} |")
         lines.append("")
         mobs = round(ch.fight["N_MOBS"])
         length = data["log_summary"]["pull_s_median"]
@@ -449,7 +461,8 @@ def main():
     parser.add_argument("--length", type=float, help="Pull length in seconds (default: the export's median)")
     parser.add_argument("--start-mana", type=float, help="Starting mana fraction (default: the export's median)")
     parser.add_argument("--recorded", action="store_true", help="Use the sheet as recorded, buffs included")
-    parser.add_argument("--set", nargs="*", metavar="KEY=VALUE", help="Change CHAR values, such as LEVEL=48 SP=120")
+    parser.add_argument("--set", nargs="*", metavar="KEY=VALUE",
+                        help="Change character or enemy values, such as LEVEL=48 SP=120 MOB_RAW_HIT=500")
     parser.add_argument("--min-prevention", type=float, default=0.0, metavar="SHARE",
                         help="Pick the highest-threat order that prevents at least this share (0-1) of the most "
                              "damage any order prevents")
@@ -459,6 +472,8 @@ def main():
     parser.add_argument("--beam-width", type=int, default=64)
     parser.add_argument("--report", type=Path)
     args = parser.parse_args()
+    if not 0 <= args.min_prevention <= 1:
+        parser.error("--min-prevention takes a share from 0 to 1")
     try:
         if args.check:
             text = check(args.check, args.sv)
@@ -469,7 +484,8 @@ def main():
             ch = Character(data, db, consts, "recorded" if args.recorded else "buff_independent",
                            parse_overrides(args.set))
             summary = data["log_summary"]
-            text = theory(ch, args.mob_level, args.mobs, args.length or summary["pull_s_median"],
+            mobs = [round(ch.fight["N_MOBS"])] if any(k.upper() == "N_MOBS" for k in parse_overrides(args.set))                 else args.mobs
+            text = theory(ch, args.mob_level, mobs, args.length or summary["pull_s_median"],
                           args.start_mana if args.start_mana is not None else summary["start_mana_median_pct"] / 100,
                           args.mob_armor, args.step, args.beam_width, args.min_prevention,
                           args.shieldsworn)
