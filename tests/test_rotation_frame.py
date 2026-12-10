@@ -448,6 +448,34 @@ class StyledDisplay(StyledBase):
         g.lua.execute("FPLRotation.aura = nil")
         self.assertEqual(notes(), [])
 
+    def test_ellesmereui_style(self):
+        g = self.start("""
+            EllesmereUI = { ELLESMERE_GREEN = { r = 0.1, g = 0.8, b = 0.6 },
+                GetFontPath = function() return "Interface\\AddOns\\EllesmereUI\\media\\fonts\\EUI Highway.ttf" end,
+                GetFontOutlineFlag = function() return "" end }
+        """)
+        g.setTarget({})
+        self.state()
+        header = "FPLRotationView.ui.header"
+        self.assertAlmostEqual(g.lua.eval("(" + header + ":GetTextColor())"), 0.79, places=2)   # off by default: gold
+        g.slash("/fpl rotation eui")
+        self.state()
+        self.assertAlmostEqual(g.lua.eval("(" + header + ":GetTextColor())"), 0.1, places=2)
+        self.assertIn("EUI Highway", g.lua.eval("(" + header + ":GetFont())"))
+        g.lua.execute("EllesmereUI.ELLESMERE_GREEN.r = 0.9; FPLRotationView.last = nil")    # the accent changed
+        self.state()
+        self.assertAlmostEqual(g.lua.eval("(" + header + ":GetTextColor())"), 0.9, places=2)
+        g.slash("/fpl rotation eui")
+        self.state()
+        self.assertAlmostEqual(g.lua.eval("(" + header + ":GetTextColor())"), 0.79, places=2)
+        self.assertTrue(g.lua.eval(header + ":GetFontObject() == GameFontNormalSmall"))
+
+    def test_ellesmereui_style_without_ellesmereui(self):
+        g = self.start()
+        g.slash("/fpl rotation eui")
+        self.state()
+        self.assertAlmostEqual(g.lua.eval("(FPLRotationView.ui.header:GetTextColor())"), 0.79, places=2)
+
     def test_no_missing_widget_methods(self):
         g = self.start()
         self.state()

@@ -80,9 +80,11 @@ local function edges(f, inset, layer, r, g, b, a)
     return out
 end
 
+V.fonts = {}          -- every font string with its GameFont, so the EllesmereUI style can be switched off again
 local function text(parent, font, layer)
     local fs = parent:CreateFontString(nil, layer or "OVERLAY", font)
     fs:SetJustifyH("LEFT")
+    V.fonts[#V.fonts + 1] = { fs, font }
     -- The GameFont objects have a shadow; a font replacer's may not, and the panel is dark but see-through.
     if fs.GetShadowOffset then
         local x, y = fs:GetShadowOffset()
@@ -143,6 +145,48 @@ local function placeRow(r, f, y)
     r.name:ClearAllPoints()
     r.name:SetPoint("LEFT", r.icon, "RIGHT", 5, 0)
     r.name:SetPoint("RIGHT", r.cond, "LEFT", -6, 0)
+end
+
+-- The "match EllesmereUI style" setting: EllesmereUI's accent colour and font, read from its public table
+-- (EllesmereUI.ELLESMERE_GREEN, which it updates in place when the accent changes, and GetFontPath /
+-- GetFontOutlineFlag). Without EllesmereUI, or with the setting off, the panel keeps its own gold and the
+-- GameFonts.
+local function eui()
+    local e = EllesmereUI
+    return type(e) == "table" and e or nil
+end
+
+local function accent(on)
+    local e = on and eui()
+    local a = e and e.ELLESMERE_GREEN
+    if type(a) == "table" and type(a.r) == "number" and type(a.g) == "number" and type(a.b) == "number" then
+        return { a.r, a.g, a.b }
+    end
+    return C.gold
+end
+
+-- Sets every font string to EllesmereUI's font at its own size, or back to its GameFont.
+function V.applyFont(on)
+    local e = on and eui()
+    local path, flags
+    if e and type(e.GetFontPath) == "function" then
+        local ok, p = pcall(e.GetFontPath)
+        path = ok and type(p) == "string" and p or nil
+        if path and type(e.GetFontOutlineFlag) == "function" then
+            local okF, f = pcall(e.GetFontOutlineFlag)
+            flags = okF and type(f) == "string" and f or nil
+        end
+    end
+    for _, entry in ipairs(V.fonts) do
+        local fs, font = entry[1], entry[2]
+        if path then
+            local _, size = fs:GetFont()
+            if type(size) == "number" and size > 0 then fs:SetFont(path, size, flags or "") end
+        elseif fs.SetFontObject and _G[font] then
+            fs:SetFontObject(_G[font])
+        end
+    end
+    V.fontStyle = path and true or false
 end
 
 -- "Devotion Aura" -> "Devotion".
@@ -356,7 +400,7 @@ local function same(st, last)
     end
     if not last or st.empty ~= last.empty or st.profile ~= last.profile or st.why ~= last.why
         or st.compact ~= last.compact or st.rows ~= last.rows or st.width ~= last.width
-        or st.aura ~= last.aura or st.aura_running ~= last.aura_running
+        or st.aura ~= last.aura or st.aura_running ~= last.aura_running or st.eui ~= last.eui
         or st.pick ~= last.pick or (st.lost and true) ~= (last.lost and true) or st.spells ~= last.spells
         or st.new ~= last.new or st.when ~= last.when then
         return false
@@ -387,6 +431,11 @@ function V.render(st)
     if not ui then return end
     if same(st, V.last) then V.skipped = (V.skipped or 0) + 1; return end
     V.missing = nil                                         -- iconOf sets it again if an icon is still missing
+    if (st.eui and true or false) ~= (V.fontStyle or false) and not (st.eui and not eui()) then
+        V.applyFont(st.eui)
+    end
+    local gold = accent(st.eui)
+    ui.header:SetTextColor(rgb(gold))
     remember(st)
     V.drawn = (V.drawn or 0) + 1
     local y
@@ -482,7 +531,7 @@ function V.render(st)
         -- Brightness as well as the green bar, for colour-blind players.
         if data.on then
             r.name:SetTextColor(rgb(C.nextName))
-            r.num:SetTextColor(rgb(C.gold))
+            r.num:SetTextColor(rgb(gold))
         else
             r.name:SetTextColor(rgb(C.name))
             r.num:SetTextColor(rgb(C.num))
@@ -538,7 +587,7 @@ function V.render(st)
     for i, note in ipairs(notes) do
         local n = ui.notes[i]
         n.text:SetWidth(V.width - 2 * PAD - 10)
-        local c = C.notes[note[1]]
+        local c = note[1] == "aura" and gold or C.notes[note[1]]
         n.dot:SetColorTexture(c[1], c[2], c[3], 1)
         n.dot:ClearAllPoints()
         n.dot:SetPoint("TOPLEFT", f, "TOPLEFT", PAD + 1, y - 4)
