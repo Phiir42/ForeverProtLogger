@@ -1,0 +1,99 @@
+#!/usr/bin/env python3
+"""Score items you don't have yet against your gear, from a list of their stats.
+
+The list (scripts/candidates/*.yaml) gives each item's name, equip_loc and stats in the model's stat names. The items
+are scored as if they were in your bags, against the encounter profiles of a model export, the same way
+build_item_scores.py scores bag items. Use an export of the dungeon the items come from when you have one; otherwise
+the nearest recorded dungeon stands in for it.
+
+Usage: python scripts/prescore_items.py --inputs EXPORT.json --items scripts/candidates/alcaz_prison.yaml
+       [--report out.md]
+"""
+import argparse
+import sys
+from pathlib import Path
+
+import yaml
+
+import build_item_scores as bis
+import fpl_export as fe
+import model_modes
+
+PLACEHOLDER_ID = 990000     # candidate ids: 990001, 990002, ... (real ids aren't needed to score)
+
+
+def records(spec, spike_per_block):
+    """Item records in the export's shape, from the candidate list."""
+    out = []
+    for i, it in enumerate(spec["items"], start=1):
+        stats = dict(it.get("stats") or {})
+        unscored = list(it.get("unscored") or [])
+        per_block = it.get("stats_per_block_damage")
+        if per_block:
+            stats["Shield spike damage"] = per_block / spike_per_block
+        item_id = PLACEHOLDER_ID + i
+        rec = dict(name=it["name"], item_id=item_id, link=f"|Hitem:{item_id}::::::::|h[{it['name']}]|h",
+                   slot=None, equip_loc=it["equip_loc"], req_level=it.get("req_level"), usable=True,
+                   stats=stats, enchant={}, unscored=unscored, set_id=None, set_name=None, set_lines=[],
+                   weapon=it.get("weapon"), temp_enchants=None, equip_limit=it.get("equip_limit", 0),
+                   source=it.get("from"))
+        if "mithril_spike" in it:
+            rec["mithril_spike"] = it["mithril_spike"]
+        out.append(rec)
+    return out
+
+
+def report(cache, cands, level, source):
+    profiles = cache["profiles"]
+    by_name = {c["name"]: c for c in cands}
+    rows = [f"# Pre-scored items: {source}", "",
+            f"Scored against your gear at level {cache['level']} (snapshot #{cache['snapshot_id']}), with the "
+            f"{cache['zone']} encounter profiles. Positive values favor the item, in Stamina equivalents, against "
+            "the worn item it would replace (in parentheses).", "",
+            "| Item | Source | Level | " + " | ".join(p["label"] for p in profiles) + " | Not counted |",
+            "|---|---|---:|" + "---:|" * len(profiles) + "---|"]
+    scored = {e["name"]: e for e in cache["items"].values()}
+    for c in cands:
+        e = scored.get(c["name"])
+        cells, notes = [], list(c["unscored"])
+        for i in range(1, len(profiles) + 1):
+            s = (e or {}).get("scores", {}).get(i)
+            if s is None:
+                cells.append("—")
+                continue
+            old = cache["equipped"].get(s["slot"])
+            cells.append(f"{s['delta']:+.1f} ({old['name'] if old else 'empty'})")
+            notes.extend(s["caveats"])
+        req = c.get("req_level")
+        lvl = f"{req}" + (" (not yet)" if req and req > level else "")
+        rows.append("| " + " | ".join([c["name"], c.get("source") or "", lvl, *cells,
+                                        ". ".join(dict.fromkeys(notes)) or "—"]) + " |")
+    missing = [c["name"] for c in cands if c["name"] not in scored]
+    if missing:
+        rows += ["", "Not scored (no slot comparison the model can make): " + ", ".join(missing) + "."]
+    return "\n".join(rows) + "\n"
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument("--inputs", type=Path, required=True, help="a single-dungeon fpl_export.py model JSON")
+    ap.add_argument("--items", type=Path, required=True, help="candidate list (scripts/candidates/*.yaml)")
+    ap.add_argument("--sv", type=Path, help="override the export's SavedVariables path")
+    ap.add_argument("--report", type=Path, help="write the table here as well as printing it")
+    args = ap.parse_args(argv)
+    spec = yaml.safe_load(args.items.read_text(encoding="utf-8"))
+    data = model_modes.load_inputs(args.inputs)
+    consts = fe.load_constants()
+    db = fe.load_sv(args.sv or data.get("saved_variables") or consts["paths"]["saved_variables"])
+    spike = model_modes.merged(fe.load_model(), data, "buff_independent")[0]["ASSUMPTIONS"]["SPIKE_PER_BLOCK"]
+    cands = records(spec, spike)
+    cache = bis.build(data, db, consts, extra_bags=cands)
+    text = report(cache, cands, cache["level"], spec.get("source", args.items.stem))
+    if args.report:
+        args.report.write_text(text, encoding="utf-8")
+    print(text)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

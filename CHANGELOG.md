@@ -22,6 +22,12 @@
 - `fpl_refresh.py` reruns the export, gear scores and rotation comparison for the latest dungeon run and installs the two generated tables in the game; `--watch` does it after each save, and `install-refresh-task.ps1` starts the watcher at Windows logon. It installs only changed tables and never the addon's code.
 - The 5-piece set proc Ogre Dominance (Stamina per stack) is a "proc" buff: counted per stack and taken off the buff-independent character, since the set bonus's average is valued already. It stopped the export before.
 
+## Pre-scoring items you don't have yet (2026-12-10)
+
+- `scripts/prescore_items.py` scores a list of items (`scripts/candidates/*.yaml`: name, slot, stats in the model's names) against your gear and an export's encounter profiles, as if they were in your bags. `scripts/candidates/alcaz_prison.yaml` lists the Alcaz Prison drops and quest rewards with their Forever stats. The Girdle of Extracted Answers' damage on block counts as Mithril Spike damage per proc; conditional and use effects are listed as not counted.
+
+- Sayge's Dark Fortune of Armor (Darkmoon Faire, +10% armor) is a world buff: the buff-independent character's armor is divided by 1.1. It stopped the export before.
+
 ## Resistances in the gear scores (2026-12-10)
 
 - Fire, Nature, Frost, Shadow and Arcane resistance on items are now scored. The export splits the non-swing damage you took by school (`MAG_FIRE` and so on, shares of the model's non-swing damage) for each encounter, and reads your resistances from the snapshot (`RES_FIRE` and so on, buffs included). More resistance cuts its school's damage by the change in the average resisted, 0.75 x R / (5 x attacker level) [classic's formula, not yet checked on Forever]. A resistance gets a weight only in encounters where that school hit you; the tooltip's profiles carry 0 for the others.

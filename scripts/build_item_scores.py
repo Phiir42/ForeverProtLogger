@@ -142,9 +142,12 @@ def check_resistances(data):
         raise ValueError("This export has no resistances (it is from an older fpl_export): export it again")
 
 
-def build(data, db, consts, paths=None, formulas=False):
+def build(data, db, consts, paths=None, formulas=False, extra_bags=()):
+    """extra_bags: item records scored as if they were in the bags (scripts/prescore_items.py)."""
     check_resistances(data)
     snap, records, talents = saved_character(data, db, consts)
+    if extra_bags:
+        records = {**records, "bags": [*records["bags"], *extra_bags]}
     data = {**data, "items": records}
     observations = match_recordings(data, consts, paths)
     zone, groups = encounter_groups(observations)
