@@ -1485,19 +1485,24 @@ CONVERSION_LABELS = {"HP_PER_STA": ("Stamina", "health"), "MANA_PER_INT": ("Inte
 
 def change_fit(points):
     """Slope of y on x from the changes between consecutive points (x, y, snapshot id), oldest first. A change in y
-    with x unchanged is a step from something the snapshots don't record (a skill-up, an aura that wasn't read); the
-    changes on either side of a step are left out with it. Returns slope, se (None unless more than two distinct x
-    and two changes), the distinct x and the points used, and the steps as (point, point)."""
-    steps, moves = [], []
-    for i in range(len(points) - 1):
-        (x0, y0, _), (x1, y1, _) = points[i], points[i + 1]
-        if x1 != x0:
-            moves.append(i)
-        elif abs(y1 - y0) > 1e-6 * max(1.0, abs(y0)):
-            steps.append(i)
-    near = {j for i in steps for j in (i, i + 1)}
+    with x unchanged is a step from something the snapshots don't record (a skill-up, an aura that wasn't read). So is
+    a return to an x seen since the last step with a different y: the step is somewhere between the two points. The
+    changes from the first point of a step to its last, and the changes on either side of them, are left out. A step
+    that comes with a change in x and is never followed by a return to an earlier x can't be seen. Returns slope, se
+    (None unless more than two distinct x and two changes), the distinct x and the points used, and the steps as
+    (point, point)."""
+    steps, moves, near, last_at = [], [], set(), {}
+    for i, (x, y, _) in enumerate(points):
+        k = last_at.get(x)                   # the last point at this x since the last step
+        if k is not None and abs(y - points[k][1]) > 1e-6 * max(1.0, abs(points[k][1])):
+            steps.append((k, i))
+            near.update(range(k, i + 1))
+            last_at = {}
+        last_at[x] = i
+        if i and x != points[i - 1][0]:
+            moves.append(i - 1)
     used = [i for i in moves if i not in near and i + 1 not in near]
-    out = dict(slope=None, se=None, nx=0, n=0, steps=[(points[i], points[i + 1]) for i in steps])
+    out = dict(slope=None, se=None, nx=0, n=0, steps=[(points[k], points[j]) for k, j in steps])
     if not used:
         return out
     d = [(points[i + 1][0] - points[i][0], points[i + 1][1] - points[i][1]) for i in used]
@@ -1512,22 +1517,21 @@ def change_fit(points):
 
 
 def measure_conversions(snaps, snap, consts, buff_info):
-    """Conversion factors from snapshots at the snapshot's level with the same talents (one point per state). Each
-    slope comes from the changes between consecutive snapshots (change_fit), so a step in something the snapshots
-    don't record, such as a skill-up, doesn't enter it; the Spirit regeneration fit, which needs its intercept, takes
-    every snapshot."""
+    """Conversion factors from snapshots at the snapshot's level with the same talents. Each slope comes from the
+    changes between consecutive snapshots (change_fit), so a step in something the snapshots don't record, such as a
+    skill-up, doesn't enter it. The Spirit regeneration fit, which needs its intercept, takes one point per state.
+    A conversion whose changes are all in or next to steps gets the constants.yaml value, with a note naming them."""
     lvl, tk = level_of(snap), talent_key(snap)
-    uniq, seen = [], set()
+    series, seen = [], set()
     for s in snaps:
         if not (s.get("complete") and s.get("stats") and level_of(s) == lvl and talent_key(s) == tk):
             continue
         k = s.get("hash") or s.get("id")
-        if k not in seen:
-            seen.add(k)
-            uniq.append(s)
+        series.append((s, k not in seen))     # every snapshot in order for the changes; one per state for the pooled fit
+        seen.add(k)
     pts = collections.defaultdict(list)
     dpp = consts["conversions"]["DEFENSE_PER_PCT"]
-    for s in uniq:
+    for s, new_state in series:
         st = s["stats"]
         try:
             auras = classify_auras(s, consts, buff_info)
@@ -1555,7 +1559,8 @@ def measure_conversions(snaps, snap, consts, buff_info):
         if sc is not None and stat["int"] is not None:
             pts["INT_PER_SPELL_CRIT"].append((stat["int"], sc - crit_buff, sid))
         reg = as_list(st.get("GetManaRegen"))
-        if len(reg) > 1 and num(reg[0]) is not None and num(reg[1]) is not None and stat["spi"] is not None:
+        if (new_state and len(reg) > 1 and num(reg[0]) is not None and num(reg[1]) is not None
+                and stat["spi"] is not None):
             pts["SPI_REGEN"].append((stat["spi"], reg[0] - reg[1], sid))     # not-casting minus casting = Spirit regen
         ap = [x for x in as_list(st.get("UnitAttackPower")) if num(x) is not None]
         if ap and stat["str"] is not None:
@@ -1573,15 +1578,23 @@ def measure_conversions(snaps, snap, consts, buff_info):
             continue
         f = change_fit(p)
         b, se, nx = f["slope"], f["se"], f["nx"]
-        if b is None:
-            continue
         xl, yl = CONVERSION_LABELS[key]
+        steps = ""
+        if f["steps"]:
+            steps = (f"{yl} changed with {xl} unchanged between "
+                     + ", ".join(f"#{a[2]} and #{c[2]} ({c[1] - a[1]:+.4g})" for a, c in f["steps"]))
+        if b is None:
+            if steps:
+                out[key] = V(consts["conversions"][key], "constants.yaml",
+                             note=f"not measured from the snapshots at level {lvl}: {steps}, and every change between "
+                                  "consecutive snapshots is in or next to " + ("that span" if len(f["steps"]) == 1
+                                                                               else "those spans"))
+            continue
         src = f"snapshots:n={f['n']}"
         note = f"level {lvl}: {nx} distinct values, from the changes between consecutive snapshots"
-        if f["steps"]:
-            note += (f"; {yl} changed with {xl} unchanged between "
-                     + ", ".join(f"#{a[2]} and #{c[2]} ({c[1] - a[1]:+.4g})" for a, c in f["steps"])
-                     + ", so the changes next to " + ("it" if len(f["steps"]) == 1 else "them") + " are left out")
+        if steps:
+            note += (f"; {steps}, so the changes in and next to "
+                     + ("that span" if len(f["steps"]) == 1 else "those spans") + " are left out")
         if key in ("HP_PER_STA", "MANA_PER_INT", "AP_PER_STR"):
             out[key] = V(rnd(b, 3), src, n=nx, se=rnd(se, 4), note=note)
         elif b > 0:

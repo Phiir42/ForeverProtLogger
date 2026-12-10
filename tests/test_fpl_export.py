@@ -239,12 +239,52 @@ class SlopeAndErrors(unittest.TestCase):
         converted = fe.measure_conversions(snaps, snaps[-1], CONSTS, {})
         hp, mana = (converted[k] for k in ("HP_PER_STA", "MANA_PER_INT"))
         self.assertEqual((hp["value"], hp["source"], hp["n"]), (15, "snapshots:n=2", 2))
-        self.assertIn("health changed with Stamina unchanged between #3 and #4 (+300), so the changes next to it are "
-                      "left out", hp["note"])
+        self.assertIn("health changed with Stamina unchanged between #3 and #4 (+300), so the changes in and next to "
+                      "that span are left out", hp["note"])
         self.assertEqual((mana["value"], mana["source"], mana["n"]), (15, "snapshots:n=4", 4))
         too_few = fe.measure_conversions(snaps[1:], snaps[-1], CONSTS, {})
-        self.assertNotIn("HP_PER_STA", too_few)
-        self.assertIn("MANA_PER_INT", too_few)
+        hp = too_few["HP_PER_STA"]                     # its only change is next to the step: constants.yaml, and why
+        self.assertEqual((hp["value"], hp["source"]), (CONSTS["conversions"]["HP_PER_STA"], "constants.yaml"))
+        self.assertEqual(hp["note"], "not measured from the snapshots at level 48: health changed with Stamina "
+                                     "unchanged between #3 and #4 (+300), and every change between consecutive "
+                                     "snapshots is in or next to that span")
+        self.assertEqual(too_few["MANA_PER_INT"]["source"], "snapshots:n=3")
+
+    def test_a_return_to_an_earlier_value_with_a_different_result_is_a_step(self):
+        # check of a1b4ac8..be14061, export-snapshots-1: #3 has 300 health more than #1 at the same Stamina (an unread
+        # aura, say); the change from #2 to #3 would give 10 health per Stamina
+        rows = [(249, 4344), (279, 4794), (249, 4644), (279, 5094), (300, 5409)]
+        snaps = [dict(id=i, complete=True, header={"level": 48},
+                      stats={"UnitStat": {3: [sta, sta]}, "UnitHealthMax": hp})
+                 for i, (sta, hp) in enumerate(rows, 1)]
+        hp = fe.measure_conversions(snaps, snaps[-1], CONSTS, {})["HP_PER_STA"]
+        self.assertEqual((hp["value"], hp["source"], hp["n"]), (15, "snapshots:n=2", 2))
+        self.assertIn("health changed with Stamina unchanged between #1 and #3 (+300), so the changes in and next to "
+                      "that span are left out", hp["note"])
+        hp = fe.measure_conversions(snaps[:3], snaps[2], CONSTS, {})["HP_PER_STA"]
+        self.assertEqual((hp["value"], hp["source"]), (15, "constants.yaml"))
+        self.assertIn("every change between consecutive snapshots is in or next to that span", hp["note"])
+
+    def test_a_repeated_state_keeps_its_place_in_the_changes(self):
+        # check of a1b4ac8..be14061, export-snapshots-1: the addon stores a snapshot whose hash equals an older one's;
+        # dropped, #3 would leave #2 -> #4 looking like a change with the crit step in it
+        rows = [(66, 10.6712, "a"), (60, 10.2920, "b"), (66, 10.6712, "a"), (66, 10.8312, "c")]
+        snaps = [dict(id=i, hash=h, complete=True, header={"level": 48},
+                      stats={"UnitStat": {2: [agi, agi]}, "GetCritChance": crit})
+                 for i, (agi, crit, h) in enumerate(rows, 1)]
+        crit = fe.measure_conversions(snaps, snaps[-1], CONSTS, {})["AGI_PER_CRIT"]
+        self.assertAlmostEqual(crit["value"], 15.823, places=3)
+        self.assertIn("between #3 and #4 (+0.16)", crit["note"])
+
+    def test_steps_next_to_every_change_are_named_in_the_fallback(self):
+        # check of a1b4ac8..be14061, export-snapshots-5: Kings comes off, then a skill-up at Agility 60
+        rows = [(66, 10.6712), (60, 10.2920), (60, 10.4520)]
+        snaps = [dict(id=i, complete=True, header={"level": 48},
+                      stats={"UnitStat": {2: [agi, agi]}, "GetCritChance": crit})
+                 for i, (agi, crit) in enumerate(rows, 1)]
+        crit = fe.measure_conversions(snaps, snaps[-1], CONSTS, {})["AGI_PER_CRIT"]
+        self.assertEqual((crit["value"], crit["source"]), (CONSTS["conversions"]["AGI_PER_CRIT"], "constants.yaml"))
+        self.assertIn("melee crit changed with Agility unchanged between #2 and #3 (+0.16)", crit["note"])
 
     def test_a_crit_step_at_equal_agility_stays_out_of_agility_per_crit(self):
         # level 48 on 9 Dec: Kings moved Agility 66 -> 60 -> 66; later melee crit rose 0.16% at Agility 66 with a
@@ -270,6 +310,15 @@ class SlopeAndErrors(unittest.TestCase):
         self.assertAlmostEqual(f["slope"], 2.25)
         self.assertGreater(f["se"], 0)
         self.assertIsNone(fe.change_fit([(1, 1, 1), (1, 2, 2)])["slope"])
+        # a step that isn't next to its first point: every change from #1 to #3, and next to them, is left out
+        f = fe.change_fit([(0, 1, 1), (1, 3, 2), (0, 2, 3), (2, 6, 4), (3, 8, 5)])
+        self.assertEqual(f["steps"], [((0, 1, 1), (0, 2, 3))])
+        self.assertAlmostEqual(f["slope"], 2)
+        self.assertEqual((f["n"], f["nx"]), (2, 2))
+        # the memory starts again after a step, so a return to a value from before it is not a step
+        f = fe.change_fit([(0, 1, 1), (0, 2, 2), (1, 4, 3), (0, 2, 4), (2, 6, 5)])
+        self.assertEqual(f["steps"], [((0, 1, 1), (0, 2, 2))])
+        self.assertAlmostEqual(f["slope"], 2)
 
     def test_rate_se_is_never_zero(self):
         s = fe.rate_se(0, 100, 100)
