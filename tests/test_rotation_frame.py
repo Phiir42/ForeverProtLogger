@@ -114,6 +114,16 @@ class StyledDisplay(StyledBase):
         g.advance(0.2)
         self.assertEqual(self.state().badge, "Boss")                   # a boss shows no count
 
+    # The data side fills FPLRotation.prep in each buff check (R.checkBuffs) and clears it in combat. These tests
+    # set the field themselves, so the buff check keeps what they set.
+    KEEP_PREP = """local check = FPLRotation.checkBuffs
+        FPLRotation.checkBuffs = function(...)
+            local keep = FPLRotation.prep
+            local need = check(...)
+            FPLRotation.prep = keep
+            return need
+        end"""
+
     PREP = """FPLRotation.prep = {
         { kind = "elixir", name = "Elixir of Holy Power", count = 2, value = 3.5 },
         { kind = "food", name = "Baked Salmon", count = 0 },
@@ -127,6 +137,7 @@ class StyledDisplay(StyledBase):
 
     def test_prep_lines_out_of_combat_in_a_dungeon(self):
         g = self.start(HIDDEN_COOLDOWNS)
+        g.lua.execute(self.KEEP_PREP)
         g.lua.execute(self.PREP)
         g.advance(1.5)
         self.assertNotIn("Prep", self.notes())                          # open world: nothing
@@ -164,6 +175,7 @@ class StyledDisplay(StyledBase):
         g.advance(0.5)
         self.assertNotIn("Prep", self.notes())
         g.leave_combat()
+        g.lua.execute(self.PREP)                                        # the data side fills it again out of combat
         g.advance(1.5)
         self.assertIn("Prep", self.notes())
         self.assertIn("off", g.slash("/fpl rotation prep")[-1])
@@ -175,6 +187,7 @@ class StyledDisplay(StyledBase):
 
     def test_prep_order_and_grey_for_unknown_kits(self):
         g = self.start(HIDDEN_COOLDOWNS)
+        g.lua.execute(self.KEEP_PREP)
         g.setInstance()
         g.lua.execute("""FPLRotation.prep = {
             { kind = "food", name = "Lobster Stew", count = 1 },
@@ -198,6 +211,7 @@ class StyledDisplay(StyledBase):
 
     def test_prep_lines_widen_the_panel(self):
         g = self.start(HIDDEN_COOLDOWNS)
+        g.lua.execute(self.KEEP_PREP)
         g.setInstance()
         g.advance(1.5)
         before = g.G.FPLRotationView.width
