@@ -1,17 +1,13 @@
 # Changelog
 
-## 0.5.1 (2026-12-10): aura recommendations
+## 0.5.1 (2026-12-10): aura recommendations and the rotation panel
+
+### Aura recommendations
 
 - Out of combat the rotation display also glows the paladin aura the model values most for the pull size, when it isn't the one you run: Devotion Aura (its armor from your rank's tooltip), Retribution Aura, or a resistance aura where that school hits you. An aura another paladin already gives you is skipped. The PC side (`encounter_scores.aura_values`) gives each profile Retribution Aura's value and Devotion's value per point of armor, against no aura; the score report lists them.
 - On the Zul'Farrak profiles at level 48: Retribution Aura is worth 18 (Gahz'rilla), 20 (1 attacker), 33 (2-4) and 36 (5+); Devotion's 505 armor would be about 12, 25, 22 and 22. So Devotion for single targets, Retribution for packs and Gahz'rilla.
 
-## Pre-scores for levels 45 to 52, consumables and enchants (2026-12-10)
-
-- `config/candidates/levels_45_52.yaml`: 22 tank items with Forever stats from Wowhead (weapons, Blacksmithing Warder's pieces, BRD and Sunken Temple drops, Stockade Pauldrons). At level 48 on the Zul'Farrak profiles: Crest of Supremacy +28 to +67, Stockade Pauldrons +17 to +25, Foreman's Head Protector +16 to +27, Warder's Sabatons +13 to +21, Arbiter's Blade +8 to +12 (0 on one attacker). Flurry Axe without its proc is -8 to -15; it matches Arbiter's Blade when its extra attack procs on about 7% of swings on one attacker, 14% on Gahz'rilla, 27% on 2-4 attackers and over 30% on 5 or more.
-- `prescore_items.py` also values consumables and enchants listed under `enhancements:` with each profile's stat weights. An armor kit is valued net of the enchant it replaces on each slot, and not on an empty slot. At level 48 a Mystic Thick Armor Kit is worth +4 to +5 on your unenchanted legs and +2 to +3 on hands and feet over their Strength and Agility enchants, and about nothing on the chest over its +2 all stats.
-- The model takes an `Extra attack chance` swap stat (extra attacks per regular swing, each with Seal of Fury's damage and absorb) for items such as Flurry Axe and Ironfoe.
-
-## Visual polish 2 (2026-12-10)
+### Panel polish, second round
 
 - The panel shows the aura the PC tables pick when it isn't the one up: "Aura: Devotion (now Retribution)", or "(none up)", with a gold dot. Nothing shows when that aura is already up or there's no aura table. Compact mode keeps the line. It reads `FPLRotation.aura`, filled by the aura recommendation (PR 31).
 - "Match EllesmereUI style" (settings page, `/fpl rotation eui`, off by default): the panel's header, the next row's number and the aura note's dot take EllesmereUI's accent colour, and its text takes EllesmereUI's font. Without EllesmereUI nothing changes.
@@ -20,7 +16,7 @@
 - First run: with no gear scores or rotation table from the PC, the settings page says so in one line at the top. The minimap button's tooltip already shows "no gear scores".
 - A one-time chat line names `/fpl options` and the minimap button. Like the other automatic lines it shows only in debug mode, the first time you log in with debug on.
 
-## Visual polish (2026-12-10)
+### Rotation panel and settings
 
 - The rotation display is a dark panel (`RotationFrame.lua`): a pull size badge, the next ability with its icon, the priority list with icons and conditions, and the notes. The plain text display comes back if the panel raises an error.
 - `/fpl rotation lock`, `scale` and `reset` lock, size and reset the panel. It keeps its top-left corner in place when it is dragged, rescaled, or its list changes length.
@@ -41,6 +37,12 @@
 - A minimap button: left-click opens the settings, right-click shows or hides the rotation display. EllesmereUI's minimap groups it with the other addon buttons. Its tooltip has a status line: the pull size setting, where combat logging is on, and how old the gear scores' snapshot is.
 - Key bindings (Esc > Options > Keybindings > AddOns): show or hide the rotation panel, open settings. `deploy.ps1` now copies every file the .toc lists, and `Bindings.xml`.
 - `workflow/IN_GAME_CHECKS.md` lists what still needs a look in game.
+
+## Pre-scores for levels 45 to 52, consumables and enchants (2026-12-10)
+
+- `config/candidates/levels_45_52.yaml`: 22 tank items with Forever stats from Wowhead (weapons, Blacksmithing Warder's pieces, BRD and Sunken Temple drops, Stockade Pauldrons). At level 48 on the Zul'Farrak profiles: Crest of Supremacy +28 to +67, Stockade Pauldrons +17 to +25, Foreman's Head Protector +16 to +27, Warder's Sabatons +13 to +21, Arbiter's Blade +8 to +12 (0 on one attacker). Flurry Axe without its proc is -8 to -15; it matches Arbiter's Blade when its extra attack procs on about 7% of swings on one attacker, 14% on Gahz'rilla, 27% on 2-4 attackers and over 30% on 5 or more.
+- `prescore_items.py` also values consumables and enchants listed under `enhancements:` with each profile's stat weights. An armor kit is valued net of the enchant it replaces on each slot, and not on an empty slot. At level 48 a Mystic Thick Armor Kit is worth +4 to +5 on your unenchanted legs and +2 to +3 on hands and feet over their Strength and Agility enchants, and about nothing on the chest over its +2 all stats.
+- The model takes an `Extra attack chance` swap stat (extra attacks per regular swing, each with Seal of Fury's damage and absorb) for items such as Flurry Axe and Ironfoe.
 
 ## Redoubt procs on every swing (2026-12-10)
 
