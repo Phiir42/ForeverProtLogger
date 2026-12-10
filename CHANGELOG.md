@@ -57,6 +57,12 @@
 
 - Magic damage logged in older gear is projected from the resistance worn then (FIGHT `LOG_RES_<S>`, from the snapshots in effect at the pulls) to today's. Resistance buffs (Shadow Protection, Mark of the Wild) come off the buff-independent character, by school. `build_item_scores.py` stops on an export from before resistances were read. A tooltip estimate counts a resistance once though the game lists it under two tokens.
 
+## Import paths in two modules (2026-12-10)
+
+- `pipeline/_paths.py` and `tests/checkout_paths.py` put the same checkout's `pipeline/` and `model/` (and for the tests, `tests/`) first on the import path. They replace the `sys.path.insert` lines in scripts, the model and tests, along with the imports, path variables and `noqa: E402` marks only those lines needed. Nothing needs installing, and each worktree imports its own code from the shared venv.
+- `pipeline/`, `model/` and `tests/` have an `__init__.py` that imports the path module, so `python -m pipeline.x` and `python -m unittest tests.test_x` work from the repository root.
+- `tests/test_import_paths.py` fails when pipeline or model modules load from another checkout.
+
 ## Gear model fixes from the model review (2026-12-10)
 
 - Seal of Fury's absorb counts every seal hit the absorb rate was measured on: Reckoning swings and crits too (7.0 to 8.3 absorbed per second in the default single-target run).
