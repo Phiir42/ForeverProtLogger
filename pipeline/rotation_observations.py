@@ -47,8 +47,8 @@ def spell_rules(snapshot):
         text = fe.spell_text(spell)
         cooldowns = fe.as_list(spell.get("base_cd"))
         cost = fe.mana_cost(spell)
-        cooldown = fe.num(cooldowns[0]) / 1000 if cooldowns and fe.num(cooldowns[0]) is not None else None
-        gcd = fe.num(cooldowns[1]) / 1000 if len(cooldowns) > 1 and fe.num(cooldowns[1]) is not None else None
+        cooldown = fe.saved_num(cooldowns[0]) / 1000 if cooldowns and fe.saved_num(cooldowns[0]) is not None else None
+        gcd = fe.saved_num(cooldowns[1]) / 1000 if len(cooldowns) > 1 and fe.saved_num(cooldowns[1]) is not None else None
         if name == "Judgement" and cooldown is not None and improved_judgement:
             cooldown = max(0, cooldown - improved_judgement)
         duration = _duration(text)
@@ -88,7 +88,7 @@ def _rel(timestamp, start):
 def _adv_num(e, index):
     if e.adv and e.adv[index] not in ("", "nil"):
         try:
-            return pc.num(e.adv[index])
+            return pc.log_num(e.adv[index])
         except ValueError:
             return None
     return None
@@ -260,8 +260,8 @@ def _native_timelines(path, pulls, me, ranks, rules):
             last_mana = (e.ts, reading)
         gain = None
         if e.dst == me and e.ev in ENERGIZE_EVENTS and len(e.sfx) >= 3 and pc.int_or_none(e.sfx[2]) == 0:
-            gain = dict(name=e.spell_name, spell_id=e.spell_id, source=e.src, amount=pc.num(e.sfx[0]), order=order,
-                        overflow=pc.num(e.sfx[1]))
+            gain = dict(name=e.spell_name, spell_id=e.spell_id, source=e.src, amount=pc.log_num(e.sfx[0]), order=order,
+                        overflow=pc.log_num(e.sfx[1]))
             energizes[e.spell_name] = e.ts
         aura = None
         if e.ev in AURA_EVENTS and e.spell_name:
