@@ -85,6 +85,7 @@ local function text(parent, font, layer)
     local fs = parent:CreateFontString(nil, layer or "OVERLAY", font)
     fs:SetJustifyH("LEFT")
     V.fonts[#V.fonts + 1] = { fs, font }
+    if V.fontPath then V.styleFont(fs) end
     -- The GameFont objects have a shadow; a font replacer's may not, and the panel is dark but see-through.
     if fs.GetShadowOffset then
         local x, y = fs:GetShadowOffset()
@@ -165,28 +166,37 @@ local function accent(on)
     return C.gold
 end
 
--- Sets every font string to EllesmereUI's font at its own size, or back to its GameFont.
-function V.applyFont(on)
+-- EllesmereUI's font and outline when the setting is on and EllesmereUI says; nil otherwise.
+local function euiFont(on)
     local e = on and eui()
-    local path, flags
-    if e and type(e.GetFontPath) == "function" then
-        local ok, p = pcall(e.GetFontPath)
-        path = ok and type(p) == "string" and p or nil
-        if path and type(e.GetFontOutlineFlag) == "function" then
-            local okF, f = pcall(e.GetFontOutlineFlag)
-            flags = okF and type(f) == "string" and f or nil
-        end
+    if not (e and type(e.GetFontPath) == "function") then return nil end
+    local ok, path = pcall(e.GetFontPath)
+    if not (ok and type(path) == "string") then return nil end
+    local flags = ""
+    if type(e.GetFontOutlineFlag) == "function" then
+        local okF, f = pcall(e.GetFontOutlineFlag)
+        if okF and type(f) == "string" then flags = f end
     end
+    return path, flags
+end
+
+-- One font string to the current style: EllesmereUI's font at its own size, or nothing to do.
+local function styleFont(fs)
+    if not V.fontPath then return end
+    local _, size = fs:GetFont()
+    if type(size) == "number" and size > 0 then fs:SetFont(V.fontPath, size, V.fontFlags or "") end
+end
+V.styleFont = styleFont
+
+-- Sets every font string to EllesmereUI's font (path), or back to its GameFont (nil). Font strings made
+-- later take the style in text().
+function V.applyFont(path, flags)
+    V.fontPath, V.fontFlags = path, path and (flags or "") or nil
     for _, entry in ipairs(V.fonts) do
         local fs, font = entry[1], entry[2]
-        if path then
-            local _, size = fs:GetFont()
-            if type(size) == "number" and size > 0 then fs:SetFont(path, size, flags or "") end
-        elseif fs.SetFontObject and _G[font] then
-            fs:SetFontObject(_G[font])
-        end
+        if path then styleFont(fs)
+        elseif fs.SetFontObject and _G[font] then fs:SetFontObject(_G[font]) end
     end
-    V.fontStyle = path and true or false
 end
 
 -- "Devotion Aura" -> "Devotion".
@@ -431,9 +441,9 @@ function V.render(st)
     if not ui then return end
     if same(st, V.last) then V.skipped = (V.skipped or 0) + 1; return end
     V.missing = nil                                         -- iconOf sets it again if an icon is still missing
-    if (st.eui and true or false) ~= (V.fontStyle or false) and not (st.eui and not eui()) then
-        V.applyFont(st.eui)
-    end
+    -- Read each draw, so a font changed in EllesmereUI shows at the next change here.
+    local path, flags = euiFont(st.eui)
+    if path ~= V.fontPath or (path and flags ~= V.fontFlags) then V.applyFont(path, flags) end
     local gold = accent(st.eui)
     ui.header:SetTextColor(rgb(gold))
     remember(st)

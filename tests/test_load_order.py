@@ -58,6 +58,9 @@ class LoadOrder(unittest.TestCase):
                 self.assertFalse(errors and len(errors), "%s: DB.errors %s" % (name, errors))
                 self.assertIsNone(g.G.FPLRotation.view_error, name)
                 self.assertIsNotNone(g.G.FPLRotation.view, name)       # the styled panel stayed up
+                # Errors the modules catch and keep instead of raising.
+                for where in ("FPLRotation.error", "FPLRotation.glow_error", "FPLOptions.error", "FPLLauncher.error"):
+                    self.assertIsNone(g.lua.eval(where), "%s: %s" % (name, where))
 
 
 if __name__ == "__main__":

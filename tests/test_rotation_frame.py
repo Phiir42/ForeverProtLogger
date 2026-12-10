@@ -462,6 +462,25 @@ class StyledDisplay(StyledBase):
         self.state()
         self.assertAlmostEqual(g.lua.eval("(" + header + ":GetTextColor())"), 0.1, places=2)
         self.assertIn("EUI Highway", g.lua.eval("(" + header + ":GetFont())"))
+        # Every font string, the rows too, at its own size; ones made later as well.
+        fonts = g.lua.eval("""(function() local t = {} for i, e in ipairs(FPLRotationView.fonts) do
+            local path, size = e[1]:GetFont() t[i] = path .. "@" .. tostring(size) end return t end)()""")
+        self.assertTrue(all("EUI Highway" in f for f in fonts.values()), dict(fonts))
+        g.slash("/fpl rotation rows 3")
+        self.state()
+        g.lua.execute('FPLRotation.aura = { name = "Devotion Aura", value = 5 }')
+        g.slash("/fpl rotation rows 8")
+        self.state()
+        self.assertTrue(g.lua.eval('(FPLRotationView.ui.notes[1].text:GetFont()):find("EUI Highway") ~= nil'))
+        # The next row's number takes the accent.
+        self.assertAlmostEqual(g.lua.eval("""(function() for _, r in ipairs(FPLRotationView.ui.rows) do
+            if r.bar:IsShown() then return (r.num:GetTextColor()) end end end)()""") or 0.1, 0.1, places=2)
+        # A font changed in EllesmereUI shows at the next change.
+        g.lua.execute('EllesmereUI.GetFontPath = function() return "Fonts\\ARIALN.TTF" end')
+        g.slash("/fpl rotation compact")
+        self.state()
+        self.assertIn("ARIALN", g.lua.eval("(" + header + ":GetFont())"))
+        g.slash("/fpl rotation compact")
         g.lua.execute("EllesmereUI.ELLESMERE_GREEN.r = 0.9; FPLRotationView.last = nil")    # the accent changed
         self.state()
         self.assertAlmostEqual(g.lua.eval("(" + header + ":GetTextColor())"), 0.9, places=2)
