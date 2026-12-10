@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 """Score items you don't have yet against your gear, from a list of their stats.
 
-The list (scripts/candidates/*.yaml) gives each item's name, equip_loc and stats in the model's stat names. The items
+The list (config/candidates/*.yaml) gives each item's name, equip_loc and stats in the model's stat names. The items
 are scored as if they were in your bags, against the encounter profiles of a model export, the same way
 build_item_scores.py scores bag items. Use an export of the dungeon the items come from when you have one; otherwise
 the nearest recorded dungeon stands in for it.
 
-Usage: python scripts/prescore_items.py --inputs EXPORT.json --items scripts/candidates/alcaz_prison.yaml
+Usage: python pipeline/prescore_items.py --inputs EXPORT.json --items config/candidates/alcaz_prison.yaml
        [--report out.md]
 """
 import argparse
@@ -113,7 +113,7 @@ def enhancement_table(cache, rows):
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--inputs", type=Path, required=True, help="a single-dungeon fpl_export.py model JSON")
-    ap.add_argument("--items", type=Path, required=True, help="candidate list (scripts/candidates/*.yaml)")
+    ap.add_argument("--items", type=Path, required=True, help="candidate list (config/candidates/*.yaml)")
     ap.add_argument("--sv", type=Path, help="override the export's SavedVariables path")
     ap.add_argument("--report", type=Path, help="write the table here as well as printing it")
     args = ap.parse_args(argv)

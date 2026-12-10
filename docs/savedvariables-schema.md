@@ -93,7 +93,7 @@ Each value is the API's own return list, in the API's order. A single return is 
 | `UnitResistance[1..7]` | school 0..6: `base, total, positive, negative` | |
 | `ratings` | `{index, name, rating, bonus}` for each combat rating that isn't 0; `name` is the `CR_*` constant; `bonus` is % (`GetCombatRating`, `GetCombatRatingBonus`) | parry 15 → 1%; hit 15 → 1.5% |
 
-Buff-independent values (what the model's `CHAR` wants) are the effective values minus the buffs you didn't cast yourself, using the aura list (`points`, tooltips) and the buff table in `scripts/constants.yaml`. The "positive" and "bonus" positions above can't be used for that, since they include gear.
+Buff-independent values (what the model's `CHAR` wants) are the effective values minus the buffs you didn't cast yourself, using the aura list (`points`, tooltips) and the buff table in `config/constants.yaml`. The "positive" and "bonus" positions above can't be used for that, since they include gear.
 
 #### `auras`
 

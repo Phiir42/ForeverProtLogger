@@ -1,11 +1,11 @@
-"""scripts/prescore_items.py: candidate lists become item records the gear scorer accepts."""
+"""pipeline/prescore_items.py: candidate lists become item records the gear scorer accepts."""
 from pathlib import Path
 import sys
 import unittest
 
 import yaml
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "pipeline"))
 import prescore_items as pi  # noqa: E402
 import build_item_scores as bis  # noqa: E402
 
@@ -14,7 +14,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 class Records(unittest.TestCase):
     def test_the_alcaz_list_loads_and_keys(self):
-        spec = yaml.safe_load((ROOT / "scripts" / "candidates" / "alcaz_prison.yaml").read_text(encoding="utf-8"))
+        spec = yaml.safe_load((ROOT / "config" / "candidates" / "alcaz_prison.yaml").read_text(encoding="utf-8"))
         recs = pi.records(spec, 1.25)
         self.assertEqual(len(recs), len(spec["items"]))
         self.assertEqual(len({bis.item_key(r["link"]) for r in recs}), len(recs))

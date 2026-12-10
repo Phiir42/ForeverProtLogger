@@ -7,10 +7,10 @@ pulls, and writes one record per pull in the Phase 2 shape (see README, "Pull re
 `--combatant` prints your COMBATANT_INFO (stats, ratings, armor, talents, gear) at each boss
 encounter and adds it to the written records (see README, "Boss encounter record").
 
-    .venv\\Scripts\\python scripts\\parse_combatlog.py <log> [--since ...] [--until ...] [--zone ...]
+    .venv\\Scripts\\python pipeline\\parse_combatlog.py <log> [--since ...] [--until ...] [--zone ...]
         [--summary] [--gap-sensitivity] [--combatant] [--out inputs\\pulls_<log>.json]
 
-Thresholds and names live in scripts/constants.yaml.
+Thresholds and names live in config/constants.yaml.
 """
 import argparse
 import collections
@@ -70,7 +70,7 @@ CI_N = 34
 
 
 def load_constants():
-    with open(os.path.join(HERE, "constants.yaml"), encoding="utf-8") as fh:
+    with open(os.path.join(REPO, "config", "constants.yaml"), encoding="utf-8") as fh:
         return yaml.safe_load(fh)
 
 

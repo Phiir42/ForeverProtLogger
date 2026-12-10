@@ -1,0 +1,51 @@
+"""tools/deploy.ps1 and the key bindings (addon/ForeverProtLogger/Bindings.xml)."""
+import shutil
+import subprocess
+import tempfile
+import unittest
+import xml.etree.ElementTree as ET
+from pathlib import Path
+
+from harness import ADDON_DIR, Game
+
+ROOT = Path(__file__).resolve().parent.parent
+BINDINGS = Path(ADDON_DIR) / "Bindings.xml"
+
+
+class Deploy(unittest.TestCase):
+    @unittest.skipUnless(shutil.which("pwsh") or shutil.which("powershell"), "needs PowerShell")
+    def test_copies_every_toc_file_and_the_bindings(self):
+        shell = shutil.which("pwsh") or shutil.which("powershell")
+        with tempfile.TemporaryDirectory() as tmp:
+            dest = Path(tmp) / "ForeverProtLogger"
+            missing = Path(tmp) / "none.lua"
+            missing.write_text("-- stand-in\n", encoding="utf-8")
+            subprocess.run([shell, "-NoProfile", "-File", str(ROOT / "tools" / "deploy.ps1"),
+                            "-Destination", str(dest), "-ScoreData", str(missing), "-RotationData", str(missing)],
+                           capture_output=True, check=True)
+            toc = (Path(ADDON_DIR) / "ForeverProtLogger.toc").read_text(encoding="utf-8").splitlines()
+            listed = [line for line in toc if line and not line.startswith("#")]
+            for name in listed + ["Bindings.xml"]:
+                self.assertTrue((dest / name).is_file(), name)
+
+
+class Bindings(unittest.TestCase):
+    def test_bindings_toggle_the_panel_and_open_settings(self):
+        g = Game(prelude="Settings = nil").login()
+        root = ET.parse(BINDINGS).getroot()
+        names = [b.get("name") for b in root.findall("Binding")]
+        self.assertEqual(names, ["FPL_TOGGLE_PANEL", "FPL_OPEN_SETTINGS"])
+        for name in names:
+            self.assertTrue(g.G["BINDING_NAME_" + name])
+        self.assertEqual(g.G.BINDING_HEADER_FPL, "ForeverProtLogger")
+        frame = g.G.FPLRotation.ui.frame
+        shown = frame.IsShown(frame)
+        g.lua.execute(root.find("Binding[@name='FPL_TOGGLE_PANEL']").text)
+        self.assertNotEqual(frame.IsShown(frame), shown)
+        g.lua.execute("FPLTestOpened = false; FPLOptions.open = function() FPLTestOpened = true end")
+        g.lua.execute(root.find("Binding[@name='FPL_OPEN_SETTINGS']").text)
+        self.assertTrue(g.G.FPLTestOpened)
+
+
+if __name__ == "__main__":
+    unittest.main()

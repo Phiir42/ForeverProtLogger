@@ -1,4 +1,4 @@
-"""Tests of scripts/parse_combatlog.py: COMBATANT_INFO decoding, boss encounter records and --combatant, and the
+"""Tests of pipeline/parse_combatlog.py: COMBATANT_INFO decoding, boss encounter records and --combatant, and the
 layout of ENVIRONMENTAL_DAMAGE.
 
 The sample lines are real lines from Phiir's combat logs (13, 18 and 23 Nov, 6 and 8 Dec 2026), unchanged except
@@ -15,7 +15,7 @@ import sys
 import tempfile
 import unittest
 
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "scripts"))
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "pipeline"))
 import parse_combatlog as pc  # noqa: E402
 
 ME = "Player-6925-003DB1F8"

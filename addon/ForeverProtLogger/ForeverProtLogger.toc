@@ -3,8 +3,15 @@
 ## Notes: Records character and combat data and displays local encounter gear scores.|nUse /fpl for commands.
 ## Author: Phiir
 ## Version: 0.5.0
+## IconTexture: Interface\Icons\Spell_Holy_SealOfFury
+## AddonCompartmentFunc: FPL_OnAddonCompartmentClick
+## AddonCompartmentFuncOnEnter: FPL_OnAddonCompartmentEnter
+## AddonCompartmentFuncOnLeave: FPL_OnAddonCompartmentLeave
 ## SavedVariables: ForeverProtLoggerDB, FPLRotationDB
 
 ForeverProtLogger.lua
 ItemScores.lua
 Rotation.lua
+RotationFrame.lua
+Options.lua
+Launcher.lua

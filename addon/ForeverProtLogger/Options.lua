@@ -1,0 +1,236 @@
+-- The settings page (Esc > Options > AddOns). Each control reads the saved setting and changes it through
+-- the same /fpl command, so the page and chat can't disagree. Proxy settings are how other Forever addons
+-- (Aegis Instance Journal, ProfessionShoppingList) use the Settings API on this client. Clients without
+-- it get the old interface options panel with the checkboxes.
+local O = {}
+FPLOptions = O
+
+local NAME = "ForeverProtLogger"
+local PROFILES = { { "auto", "Auto (count mobs)" }, { "boss", "Boss" }, { "1", "1 mob" },
+    { "2-4", "2-4 mobs" }, { "5+", "5+ mobs" } }
+local AUTOLOG = { { "on", "All zones" }, { "instance", "Dungeons and raids" }, { "off", "Off (use /combatlog)" } }
+
+local function silent() end
+
+local function rotationSettings()
+    local db = FPLRotationDB
+    return type(db) == "table" and type(db.settings) == "table" and db.settings or {}
+end
+
+-- /fpl rotation <arg> [value], without its chat line: the control shows the result.
+local function rotation(arg, value)
+    if type(FPLRotation) == "table" and type(FPLRotation.command) == "function" then
+        FPLRotation.command(arg, silent, value)
+    end
+end
+
+-- Any other /fpl command, through the slash command itself (it prints its usual answer).
+local function fpl(msg)
+    local handler = SlashCmdList and SlashCmdList.FPL
+    if type(handler) == "function" then handler(msg) end
+end
+
+local function main(key)
+    return type(FPLSettings) == "table" and FPLSettings.get(key) or nil
+end
+
+-- Each control: kind, variable, label, tooltip, default, getter, setter (and options or slider bounds).
+O.CONTROLS = {
+    { header = "Rotation panel", text = "Shows the next ability. Drag it to move it." },
+    { "check", "shown", "Show the rotation panel", "The next ability and the priority list.", true,
+        function() return rotationSettings().shown ~= false end,
+        function(v) rotation(v and "show" or "hide") end },
+    { "check", "locked", "Lock position", "Stops the panel from being dragged.", false,
+        function() return rotationSettings().locked == true end,
+        function(v) if (rotationSettings().locked == true) ~= v then rotation("lock") end end },
+    { "check", "fade", "Fade out of combat", "60% opacity out of combat with no enemy targeted.", true,
+        function() return rotationSettings().fade ~= false end,
+        function(v) if (rotationSettings().fade ~= false) ~= v then rotation("fade") end end },
+    { "slider", "scale", "Scale", "Panel size.", 1,
+        function() return tonumber(rotationSettings().scale) or 1 end,
+        function(v) rotation("scale", math.floor(v * 100 + 0.5) / 100) end, min = 0.5, max = 2, step = 0.05 },
+    { "check", "compact", "Compact", "Hides the conditions and notes.", false,
+        function() return rotationSettings().compact == true end,
+        function(v) if (rotationSettings().compact == true) ~= v then rotation("compact") end end },
+    { "slider", "rows", "Abilities shown", "How many abilities the list shows, from the top.", 8,
+        function() return tonumber(rotationSettings().rows) or 8 end,
+        function(v) rotation("rows", math.floor(v + 0.5)) end, min = 3, max = 8, step = 1, format = "%d" },
+    -- 200 stands for Auto: the slider has no room for a word.
+    { "slider", "width", "Width", "The panel's least width. Auto fits the text; longer text still widens it.", 200,
+        function() return tonumber(rotationSettings().width) or 200 end,
+        function(v)
+            v = math.floor(v / 10 + 0.5) * 10
+            rotation("width", v < 220 and "auto" or v)
+        end, min = 200, max = 420, step = 10, format = function(v) return v < 220 and "Auto" or tostring(v) end },
+    { "button", "reset", "Reset position", "Moves the panel back to where it started and sets the width to Auto.", "Reset",
+        run = function() rotation("reset"); O.refresh() end },
+    { "dropdown", "profile", "Pull size", "Which priority list to follow. Auto counts the mobs attacking you.",
+        "auto", function() return rotationSettings().profile or "auto" end,
+        function(v) rotation(v) end, options = PROFILES,
+        -- Only the pull sizes the installed rotation data has; the command refuses the others.
+        choices = function()
+            local ok, list = pcall(function() return FPLRotation.choices() end)
+            return ok and type(list) == "table" and #list > 0 and list or PROFILES
+        end },
+    { "check", "buttons", "Glow on action bars",
+        "Lights up the next ability's buttons, and missing buffs out of combat.", true,
+        function() return rotationSettings().buttons ~= false end,
+        function(v) if (rotationSettings().buttons ~= false) ~= v then rotation("buttons") end end },
+    { header = "Logging", text = "What gets recorded for the scores on your PC." },
+    { "dropdown", "autolog", "Combat logging", "Where to turn the combat log on.", "on",
+        function()
+            local v = main("autolog")
+            return v == true and "on" or v == "instance" and "instance" or "off"
+        end,
+        function(v) fpl("autolog " .. v) end, options = AUTOLOG },
+    { "check", "threat", "Record threat", "Record your threat on the target in each pull.", true,
+        function() return main("threat") == true end,
+        function(v) fpl("threat " .. (v and "on" or "off")) end },
+    { header = "Other", text = "The minimap button and troubleshooting." },
+    { "check", "minimap", "Minimap button",
+        "On the minimap, or in EllesmereUI's button group.", true,
+        function() return type(FPLLauncher) == "table" and FPLLauncher.shown() or false end,
+        function(v) if type(FPLLauncher) == "table" then FPLLauncher.setShown(v) end end },
+    { "check", "debug", "Debug mode", "Prints automatic messages, and allows /fpl probe and /fpl errors.", false,
+        function() return main("debug") == true end,
+        function(v) fpl("debug " .. (v and "on" or "off")) end },
+}
+
+function O.version()
+    local fn = (C_AddOns and C_AddOns.GetAddOnMetadata) or GetAddOnMetadata
+    local ok, v = pcall(fn, NAME, "Version")
+    return ok and type(v) == "string" and v or nil
+end
+
+-- Called after a /fpl command or a minimap click, so an open page shows the new values.
+function O.refresh()
+    if not (O.category and type(Settings) == "table" and type(Settings.NotifyUpdate) == "function") then return end
+    for _, c in ipairs(O.CONTROLS) do
+        if c[2] and c[1] ~= "button" then pcall(Settings.NotifyUpdate, "FPL_" .. c[2]) end
+    end
+end
+
+local function varType(kind)
+    local t = Settings.VarType
+    if kind == "slider" then return t and t.Number or "number" end
+    if kind == "dropdown" then return t and t.String or "string" end
+    return t and t.Boolean or "boolean"
+end
+
+local function buildSettings()
+    local category, layout = Settings.RegisterVerticalLayoutCategory(NAME)
+    local headers = layout and type(CreateSettingsListSectionHeaderInitializer) == "function"
+    if headers then
+        layout:AddInitializer(CreateSettingsListSectionHeaderInitializer(NAME .. " " .. (O.version() or "")))
+    end
+    for _, c in ipairs(O.CONTROLS) do
+        if c.header then
+            -- The description is the header's tooltip where the client draws one.
+            if headers then layout:AddInitializer(CreateSettingsListSectionHeaderInitializer(c.header, c.text)) end
+        elseif c[1] == "button" then
+            if layout and type(CreateSettingsButtonInitializer) == "function" then
+                layout:AddInitializer(CreateSettingsButtonInitializer(c[3], c[5], c.run, c[4], true))
+            end
+        else
+            local kind, var, label, tip, default, get, set = c[1], c[2], c[3], c[4], c[5], c[6], c[7]
+            local setting = Settings.RegisterProxySetting(category, "FPL_" .. var, varType(kind), label, default, get, set)
+            if kind == "check" then
+                Settings.CreateCheckbox(category, setting, tip)
+            elseif kind == "slider" and Settings.CreateSlider and Settings.CreateSliderOptions then
+                local options = Settings.CreateSliderOptions(c.min, c.max, c.step)
+                local labels = type(MinimalSliderWithSteppersMixin) == "table" and MinimalSliderWithSteppersMixin.Label
+                if labels and labels.Right and options.SetLabelFormatter then
+                    local format = c.format or "%.2f"
+                    options:SetLabelFormatter(labels.Right, function(v)
+                        return type(format) == "function" and format(v) or string.format(format, v)
+                    end)
+                end
+                Settings.CreateSlider(category, setting, options, tip)
+            elseif kind == "dropdown" and Settings.CreateDropdown and Settings.CreateControlTextContainer then
+                local choices = c.options
+                Settings.CreateDropdown(category, setting, function()
+                    local container = Settings.CreateControlTextContainer()
+                    local list = c.choices and c.choices() or choices
+                    for _, o in ipairs(list) do container:Add(o[1], o[2]) end
+                    return container:GetData()
+                end, tip)
+            end
+        end
+    end
+    Settings.RegisterAddOnCategory(category)
+    O.category = category
+end
+
+-- The older interface options panel: the on/off settings as boxes, the rest named with their commands.
+local function buildLegacy()
+    local panel = CreateFrame("Frame", "FPLOptionsPanel", UIParent)
+    panel.name = NAME
+    local title = panel:CreateFontString(nil, "ARTWORK", "GameFontNormalLarge")
+    title:SetPoint("TOPLEFT", 16, -16)
+    title:SetText(NAME .. " " .. (O.version() or ""))
+    local y = -48
+    local boxes = {}
+    for _, c in ipairs(O.CONTROLS) do
+        if c[1] == "button" then
+            local b = CreateFrame("Button", nil, panel, "UIPanelButtonTemplate")
+            b:SetSize(140, 22)
+            b:SetPoint("TOPLEFT", 20, y)
+            b:SetText(c[3])
+            b:SetScript("OnClick", c.run)
+            y = y - 30
+        elseif c[1] == "check" then
+            local box = CreateFrame("CheckButton", nil, panel, "UICheckButtonTemplate")
+            box:SetPoint("TOPLEFT", 16, y)
+            local label = panel:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
+            label:SetPoint("LEFT", box, "RIGHT", 4, 0)
+            label:SetText(c[3])
+            local get, set = c[6], c[7]
+            box:SetScript("OnClick", function(b) set(b:GetChecked() and true or false) end)
+            boxes[#boxes + 1] = { box = box, get = get }
+            y = y - 28
+        end
+    end
+    local hint = panel:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+    hint:SetPoint("TOPLEFT", 16, y - 8)
+    hint:SetJustifyH("LEFT")
+    hint:SetText("Scale: /fpl rotation scale <0.5-2>. Pull size: /fpl rotation auto|boss|1|2-4|5+.\n"
+        .. "Combat logging: /fpl autolog on|instance|off.")
+    panel:SetScript("OnShow", function()
+        for _, b in ipairs(boxes) do b.box:SetChecked(b.get() and true or false) end
+    end)
+    InterfaceOptions_AddCategory(panel)
+    O.panel = panel
+end
+
+function O.build()
+    if O.category or O.panel then return end
+    if type(Settings) == "table" and Settings.RegisterVerticalLayoutCategory and Settings.RegisterProxySetting
+        and Settings.CreateCheckbox and Settings.RegisterAddOnCategory then
+        buildSettings()
+    elseif type(InterfaceOptions_AddCategory) == "function" then
+        buildLegacy()
+    end
+end
+
+-- /fpl options: opens the page. The game doesn't allow that in combat.
+function O.open(say)
+    say = say or print
+    local ok, err = pcall(O.build)
+    if not ok then say("|cffff6060settings page failed:|r " .. tostring(err)); return end
+    if InCombatLockdown and InCombatLockdown() then say("the settings page opens after combat."); return end
+    if O.category and Settings.OpenToCategory then
+        Settings.OpenToCategory(O.category:GetID())
+    elseif O.panel and type(InterfaceOptionsFrame_OpenToCategory) == "function" then
+        InterfaceOptionsFrame_OpenToCategory(O.panel)
+        InterfaceOptionsFrame_OpenToCategory(O.panel)   -- the first call can land on the wrong page
+    else
+        say("no settings page on this client: use /fpl help.")
+    end
+end
+
+local events = CreateFrame("Frame")
+events:RegisterEvent("PLAYER_LOGIN")
+events:SetScript("OnEvent", function()
+    local ok, err = pcall(O.build)
+    if not ok then O.error = tostring(err) end
+end)

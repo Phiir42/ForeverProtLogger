@@ -27,15 +27,25 @@ mitigation and the Krol'dok four-piece bonus. The
 [changelog](../CHANGELOG.md) lists the changes and the
 [archive checks](../docs/parser-validation.md) give the combat log evidence.
 
+- **Visual polish (Claude Code), branch `visual-polish`, worktree `C:\CharacterExport-visual`, PR 12 (targets master).**
+  Merged into `local/integration` after each reviewed change (the deploy branch; not pushed). Adds the styled rotation
+  panel (`RotationFrame.lua`: width that follows its text, resize grip, lock, scale, reset, fade, compact mode, row
+  count), the compact tooltip score lines with Shift details, the equipped-item tooltip (the worn item's value per
+  pull size and the best bag or bank upgrade), the settings page (`Options.lua`, `/fpl options`), the minimap
+  launcher (`Launcher.lua`) and key bindings (`Bindings.xml`). Two Codex reviews (gpt-6.2-sol); findings and fixes are
+  in the commit messages. All of it is mock-tested only: [IN_GAME_CHECKS.md](IN_GAME_CHECKS.md) lists what needs a
+  look in game. Next, on `visual-polish-2` from master after PR 12 merges: first-run messages, EllesmereUI style
+  research, robustness tests (load order with missing and old data; every setting has a command, a control and a
+  default), docs.
 - **Rotation from game formulas (Claude Code, branch `claude/formula-sim`, PR 11, merged to master
   after PR 9 on 10 Dec; two Codex reviews).**
-  `model/ability_formulas.py` and `scripts/rotation_theory.py`; `rotation_report.py --formulas` is opt-in, so the
+  `model/ability_formulas.py` and `pipeline/rotation_theory.py`; `rotation_report.py --formulas` is opt-in, so the
   background refresh still uses the log values; `build_item_scores.py --formulas` is opt-in too. Three terms no
   tooltip shows are fitted to the logs (`LOG_CALIBRATION`): Holy Strike +0.054 per spell power, Retribution Aura
   +0.056 per spell power, Judgement crit 6.6 points below the sheet. Open: (1) why those three exist (a hidden
   coefficient, a Forever change). Hypothesis: Judgement ignores Conviction: its offset (-6.6 +/- 1.4) brackets
   Conviction's 6%, and Zul'Farrak's sheet 10.83 less 6 is the logged 4.8; (2) enemy dodge and parry are the Classic chance times 0.51 and 0.64, measured on 1,976 attacks 1-9 levels below
-  (`scripts/level_gap_outcomes.py`); above your level they are unmeasured, and the logs' few glancing blows below
+  (`pipeline/level_gap_outcomes.py`); above your level they are unmeasured, and the logs' few glancing blows below
   your level (1-4% at 5-7 below) are left out; Judgement miss fits the 9 December logs but not Krol'dok's 5.2%;
   (3) the coordinator measured Consecration's coefficient as 0.042, the tooltip slope is 0.0406; (4) Retribution
   Aura's rank levels (16, 26, 36, 46, 56) come from leveling guides. Switching `rotation_report.py` to formulas by
@@ -72,10 +82,10 @@ mitigation and the Krol'dok four-piece bonus. The
   (review of `b2d2fb2..3b7cd22`, export-2; check of `a1b4ac8..be14061`, docs-7).
 - **Next dungeon recording.** The SavedVariables of 9 December hold 24 pulls from 0.2.0, 70 Badlands pulls from
   0.3.0 with threat samples but logging off, and 13 solo Durotar pulls from 0.4.0 with a matching log. On the
-  Durotar pulls `scripts/threat_join.py` reads white swings at ×1.80 and Holy damage at ×3.42 from a few clean
+  Durotar pulls `pipeline/threat_join.py` reads white swings at ×1.80 and Holy damage at ×3.42 from a few clean
   intervals (the multiplying Righteous Fury reading), but its fit needs longer pulls. Check `/fpl autolog` and
   `/fpl threat` before a dungeon run with 0.4.0, then save the run with `/reload`. With the matching native log,
-  run `scripts/threat_join.py --summary-only` to compare the two Righteous Fury predictions. Verify the observed target
+  run `pipeline/threat_join.py --summary-only` to compare the two Righteous Fury predictions. Verify the observed target
   aggro losses and whether the client exposes live Holy spell power at the start of an instance pull (the 13 Durotar
   pulls read it live outdoors). Also cast on one mob while another is engaged and compare the engaged mob's
   readings: `threat_join.py` counts such a cast as threat spread over every mob and leaves the interval out, which
@@ -108,7 +118,7 @@ mitigation and the Krol'dok four-piece bonus. The
   auras. A refit of that log without those hits would settle it.
 - **Provisional target effects.** Berserker Stance (×1.10) rests on 11 Caverndeep Reavers in the 18 November log,
   and Curse of the Elements 1311677 (×1.08) on 3 mobs in the 6 December log; 1311676 measures 1.06 on 48 mobs. Both
-  are listed, so their hits are left out whatever the multiplier. Run `scripts/target_effects.py` on later logs
+  are listed, so their hits are left out whatever the multiplier. Run `pipeline/target_effects.py` on later logs
   with such mobs, or a warlock in the group, to firm up the values.
 - **Righteous Fury: settled, multiply.** The 31 Wailing Caverns pulls of 9 December (0.4.0, threat samples and a
   matching log) read Holy threat per damage at 1.92 x physical (`threat_join.py --summary-only`), against 1.90 for
@@ -144,11 +154,11 @@ mitigation and the Krol'dok four-piece bonus. The
 
 ## Rotation display (Claude Code)
 
-Branch `claude/rotation-hint`, stacked on `claude/rotation-after-slim`. `ForeverProtLogger/Rotation.lua` with its own SavedVariables `FPLRotationDB`; `rotation_report.py --addon-data`; `deploy.ps1` installs `inputs/RotationData.lua`. Mock tests in `tests/test_rotation_display.py`. Next: after a dungeon run and `/reload`, read `FPLRotationDB.pulls[].reads` to see which in-combat reads Forever allows, and adjust the fallbacks in the [design](../docs/addon-design.md#rotation-display-rotationlua).
+Branch `claude/rotation-hint`, stacked on `claude/rotation-after-slim`. `addon/ForeverProtLogger/Rotation.lua` with its own SavedVariables `FPLRotationDB`; `rotation_report.py --addon-data`; `deploy.ps1` installs `inputs/RotationData.lua`. Mock tests in `tests/test_rotation_display.py`. Next: after a dungeon run and `/reload`, read `FPLRotationDB.pulls[].reads` to see which in-combat reads Forever allows, and adjust the fallbacks in the [design](../docs/addon-design.md#rotation-display-rotationlua).
 
 ## Notes for Codex
 
-- `ForeverProtLogger/ItemScores.lua` was changed by Claude Code at the user's request (PR 1, merged as 0.4.1,
+- `addon/ForeverProtLogger/ItemScores.lua` was changed by Claude Code at the user's request (PR 1, merged as 0.4.1,
   `claude/tooltip-stale-bags`): a bag or bank item missing from the score table now says whether the table is out of
   date or the item isn't saved yet, from the addon's own snapshots and bank scan.
 

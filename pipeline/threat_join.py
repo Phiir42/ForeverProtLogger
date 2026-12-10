@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """Line the addon's threat samples (0.3.0) up with the combat log.
 
-    python scripts/threat_join.py                          # every pull with threat samples
-    python scripts/threat_join.py --since 2026-12-12T20:00 --pull 31
-    python scripts/threat_join.py --lag-scan               # how well the samples line up, by time shift
-    python scripts/threat_join.py --csv threat.csv         # one row per interval, for your own analysis
+    python pipeline/threat_join.py                          # every pull with threat samples
+    python pipeline/threat_join.py --since 2026-12-12T20:00 --pull 31
+    python pipeline/threat_join.py --lag-scan               # how well the samples line up, by time shift
+    python pipeline/threat_join.py --csv threat.csv         # one row per interval, for your own analysis
 
 For each pull that has threat samples and a combat log covering it, each change in your threat on your target is
 shown beside what you did to that mob since the previous sample: damage by ability and school, misses, and what you

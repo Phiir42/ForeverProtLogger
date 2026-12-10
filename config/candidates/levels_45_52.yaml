@@ -1,4 +1,4 @@
-# Tank items for levels 45 to 52 with Forever stats, for pre-scoring (scripts/prescore_items.py). Source: Wowhead's
+# Tank items for levels 45 to 52 with Forever stats, for pre-scoring (pipeline/prescore_items.py). Source: Wowhead's
 # Forever tooltips, research/forever-paladin-reference.md sections 17.1 and 21.1 (2026-12-10). Forever changed many
 # classic items' stats, so these are not classic values. The Alcaz Prison drops are in alcaz_prison.yaml.
 #

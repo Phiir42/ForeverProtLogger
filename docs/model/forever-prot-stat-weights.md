@@ -1,6 +1,6 @@
 # WoW: Forever Prot Paladin stat weights (Phiir)
 
-The tables below use the December reference character and pulls described in each section. For a different gear set or level, export the matching snapshot and run `python model/forever_prot_weights_model.py --inputs <export.json> --per-pull` from the repository root. Use `--gear` to compare the items in that snapshot's bags and the saved bank scan. See the [export and model instructions](../docs/pc-tools.md#model-inputs-fpl_exportpy).
+The tables below use the December reference character and pulls described in each section. For a different gear set or level, export the matching snapshot and run `python model/forever_prot_weights_model.py --inputs <export.json> --per-pull` from the repository root. Use `--gear` to compare the items in that snapshot's bags and the saved bank scan. See the [export and model instructions](../pc-tools.md#model-inputs-fpl_exportpy).
 
 ## General-purpose weights (use these for gear decisions)
 
@@ -235,7 +235,7 @@ Talents in the model:
 
 The logs settled on 9 Dec that Righteous Fury's bonuses multiply: Holy threat ×1.8 × 1.9 = ×3.42. The threat samples beside the log in 31 Wailing Caverns pulls give white swings 1.805 ± 0.029 and Holy damage 3.463 ± 0.060 threat per damage with Righteous Fury up, a Holy-to-physical ratio of 1.92: multiplying predicts 1.90, adding 1.50. With it down both read 1.00. Before 9 Dec the model added them (×2.7).
 
-Boss records also identify the rank of Improved Righteous Fury during older runs. At rank three with Righteous Fury active, the median damage from ordinary swings was 91.35% of the armor-only prediction on 1 December (52 swings) and 88.32% on 5 December (8 swings). This supports using different mitigation values across those runs. [Archive comparison](../docs/parser-validation.md#december-tuning-in-the-archived-logs)
+Boss records also identify the rank of Improved Righteous Fury during older runs. At rank three with Righteous Fury active, the median damage from ordinary swings was 91.35% of the armor-only prediction on 1 December (52 swings) and 88.32% on 5 December (8 swings). This supports using different mitigation values across those runs. [Archive comparison](../parser-validation.md#december-tuning-in-the-archived-logs)
 
 Still assumed:
 - 15% of incoming damage is magic.

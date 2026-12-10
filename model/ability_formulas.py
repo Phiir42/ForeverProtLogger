@@ -18,7 +18,7 @@ enemy level has a result:
   scaling, Retribution Aura's spell power scaling and Judgement's lower crit chance.
 - Righteous Fury. Holy threat multiplies: 1.8 for all threat times 1.9 for Holy (measured, 1.92x physical).
 
-Otherwise the combat logs only check these values: see scripts/rotation_theory.py --check.
+Otherwise the combat logs only check these values: see pipeline/rotation_theory.py --check.
 """
 import re
 
@@ -72,7 +72,7 @@ LOG_CALIBRATION = dict(
 # Enemy dodge and parry against you, as a share of the Classic chance (5% at equal level, 0.04% less per skill point
 # below): your white swings and Holy Strikes on enemies 1-9 levels below you in the logs of 8-9 Dec (Zul'Farrak at
 # 47, Badlands at 48; your level from the addon's pull records, the enemy's from the advanced log block) dodged 40
-# and parried 50 of 1,976, where the Classic chance expects 78.5 each. scripts/level_gap_outcomes.py makes the table.
+# and parried 50 of 1,976, where the Classic chance expects 78.5 each. pipeline/level_gap_outcomes.py makes the table.
 # None at 27-29 levels below (0 of 521), as the scaled formula gives. Above your level: unmeasured, same scaling.
 DODGE_SCALE = 0.51  # +/- 0.08
 PARRY_SCALE = 0.64  # +/- 0.09
