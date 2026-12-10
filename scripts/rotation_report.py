@@ -309,7 +309,7 @@ def compare_profile(pulls, width, step, refine=False):
                 policies_tested=len(trials), policy_floor=rank[0], mana_matched=efficient, pulls=rows)
 
 
-def analyze(data, db, consts, paths, width, step, reference=None, refine=False):
+def analyze(data, db, consts, paths, width, step, reference=None, refine=False, formulas=False):
     snap, _, _ = gear.saved_character(data, db, consts)
     ref = reference or data
     ref_snap, _, _ = gear.saved_character(ref, db, consts)
@@ -343,7 +343,12 @@ def analyze(data, db, consts, paths, width, step, reference=None, refine=False):
                 raise ValueError(f"Missing native starting resources on pull {saved['index']}")
             current_pool = observed_mana + char["MANA"] - ref_char["MANA"]
             sp = char["SP"] + (cond["spell_power"] - ref_char["SP"] if cond["spell_power"] is not None else 0)
-            fields, direct, evidence = calibrate(model, data, fight, spells, mana=current_pool, spell_power=sp)
+            if formulas:  # ability values from game formulas (rotation_theory.py), not the logs' averages
+                from rotation_theory import with_formulas
+                calibration = with_formulas(data, snap, char, fight.get("MOB_LVL", inputs["FIGHT"]["MOB_LVL"]))
+            else:
+                calibration = data
+            fields, direct, evidence = calibrate(model, calibration, fight, spells, mana=current_pool, spell_power=sp)
             fields["consecration_primary_threat_per_tick"] *= coverage["fraction"][0]
             fields["consecration_extra_threat_per_tick"] *= coverage["fraction"][1]
             fields.update(shield_duration=spells[SHIELD]["duration"], shield_charges=spells[SHIELD]["charges"],
@@ -552,6 +557,8 @@ def main():
     parser.add_argument("--step", type=float, default=0.5)
     parser.add_argument("--refine", action="store_true", help="Repeat timed search at half the interval and twice the width")
     parser.add_argument("--addon-data", type=Path, help="Also write the in-game display's table (RotationData.lua)")
+    parser.add_argument("--formulas", action="store_true",
+                        help="Take each ability's damage and hit chances from game formulas instead of the logs")
     args = parser.parse_args()
     try:
         if not (args.beam_width > 0 and 0 < args.step <= 1):
@@ -560,7 +567,7 @@ def main():
         c = gear.fe.load_constants()
         db = gear.fe.load_sv(args.sv or data.get("saved_variables") or c["paths"]["saved_variables"])
         ref = gear.model_modes.load_inputs(args.reference_inputs) if args.reference_inputs else None
-        result = analyze(data, db, c, args.logs, args.beam_width, args.step, ref, args.refine)
+        result = analyze(data, db, c, args.logs, args.beam_width, args.step, ref, args.refine, args.formulas)
         gear.write_atomic(args.report, describe(result))
         if args.json:
             gear.write_atomic(args.json, json.dumps(result, indent=2, allow_nan=False) + "\n")

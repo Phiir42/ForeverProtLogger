@@ -1,5 +1,23 @@
 # Changelog
 
+## Rotation from game formulas (2026-12-10)
+
+- `model/ability_formulas.py` derives each ability's per-hit damage from its rank's tooltip less the spell power coefficient times the tooltip's spell power, and the miss, dodge, parry and glancing chances from the level difference (Classic formulas, Forever's single hit stat). Righteous Fury multiplies (x1.8 x1.9 on Holy). Lower Consecration ranks keep the full coefficient.
+- `scripts/rotation_theory.py` searches the best priority for a described fight (enemy level, count, pull length, starting mana) with those values, and tries each lower Consecration rank in place of the highest. `--check` compares them with an export's log values. `rotation_report.py --formulas` uses them for recorded pulls.
+- Checked on the 9 December exports: Seal of Fury, Judgement, Consecration and Holy Shield bases are within 0.1-3.7% of the logs' (Wailing Caverns, 25 pulls; Zul'Farrak, 17). The best order is the same with formula and log values, and the modeled threat per second differs by 2.5% and 0.1%.
+- Three terms no tooltip shows are fitted to the logs: Holy Strike's Holy part gains 0.054 per spell power above its tooltip slope (83 hits), Retribution Aura 0.056 per spell power (its tooltip shows none), and Judgement crits 6.6 points below the sheet's crit (fits 26.2%, 4.8% and 4.9% in three logs). Judgement's miss chance is the melee miss less hit.
+- `rotation_theory.py` reports damage taken per second beside threat, and `--min-prevention` keeps the order's prevented damage near the best. `build_item_scores.py --formulas` scores gear with the formula values; on the Zul'Farrak export the weights stay within about 10% of the log-based ones (Spell power +6%, Intellect +8%, Strength -10%).
+- `rotation_theory.py --shieldsworn` compares each fight with Forever's Shieldsworn talent (from the talent's text in the saved talents; Chris's snapshot has it at rank 0 of 1). Each landed strike returns Shield Specialization's full 4% of maximum mana, since the text says the strike triggers it without its cooldown. In Zul'Farrak it adds 40% threat against 1 enemy and 29% against 4; in Wailing Caverns 18% and 10%. Its spell blocking isn't modeled.
+- `rotation_theory.py --set LEVEL=N` gives the abilities, ranks and mana costs of a level-N character; other stats still come from the export unless set.
+- `shieldsworn_respec.py` simulates every respec into Shieldsworn from a 27/12 build (Pursuit of Justice and two of Benediction, Improved Judgement and Conviction out; Shieldsworn and three of Iron Creed, Toughness and Anticipation in). On the Zul'Farrak export every one beats the current build by 35-44% threat on 1 enemy and 24-31% on 4, and takes 2-22% less damage. The best: Iron Creed to 3/3 plus one Anticipation, dropping a Benediction and an Improved Judgement rank. Taking Iron Creed to 3/3 matters most; among those builds the other choices move threat by up to 4 points. If the strike's refund shares the blocks' 3 s cooldown (`--shared-cooldown`), the gains are 27-36% and 12-18%. The script stops unless the snapshot has the 0/27/12 build it starts from.
+- `--set LEVEL=N` leaves Seal of the Crusader out below the export's level (its ranks aren't parsed); passive talents stay the export's.
+- The gear model no longer stops on enemies far below your level: block fills what avoidance and crits leave of the attack table. Gear scores for the Wailing Caverns export now build for 3 of its 8 profiles instead of stopping; the other 5 are left out because Seal of Fury's absorbs cover all modeled damage. Rotation calibration runs in that case too (`threat_only`). Zul'Farrak's gear scores are unchanged.
+
+## Background refresh (2026-12-10)
+
+- `fpl_refresh.py` reruns the export, gear scores and rotation comparison for the latest dungeon run and installs the two generated tables in the game; `--watch` does it after each save, and `install-refresh-task.ps1` starts the watcher at Windows logon. It installs only changed tables and never the addon's code.
+- The 5-piece set proc Ogre Dominance (Stamina per stack) is a "proc" buff: counted per stack and taken off the buff-independent character, since the set bonus's average is valued already. It stopped the export before.
+
 ## 0.5.0 (2026-12-10): rotation display in game
 
 - `Rotation.lua` shows the rotation comparison's shared priority for the pull size in a movable frame, with the model's condition for each ability, and marks the ability to use next from the player's own casts. `rotation_report.py --addon-data` writes the table (`RotationData.lua`), and `deploy.ps1` installs it. `/fpl rotation` shows or hides it, picks the pull size and prints what the last pull let it read.
