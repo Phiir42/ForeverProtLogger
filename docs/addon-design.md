@@ -262,18 +262,27 @@ when it is this character's, else the built-in table in `Rotation.lua` (Zul'Farr
   condition the model uses, plus "Keep enough mana for Holy Shield" when the profile reserved that mana and a line
   for lower Consecration ranks. The list needs no reads in combat.
 - **The panel (`RotationFrame.lua`).** `Rotation.lua` keeps the frame (position, drag, `/fpl rotation lock`,
-  `/fpl rotation scale`, the refresh timer) and its plain text lines; when `RotationFrame.lua` is loaded it hides
-  those lines and draws the state each refresh: a header with the pull size badge ("1 mob", "2-4 mobs", "5+ mobs",
-  "Boss", "?" while the size is a guess), the next ability's icon (`C_Spell.GetSpellTexture`) with a gold border,
-  one row per ability with its number, icon, name and condition (the next one on a faint green bar), and the notes
-  with a coloured dot. Before a pull it shows the first self-buff to cast by its icon and the rest on the line
-  below. It uses only textures and the game's `GameFont*` objects. It redraws only when what it shows changes (pull size,
-  next ability, buffs, the order or its notes), and reads each icon once until `SPELLS_CHANGED`. An error in it brings the plain
-  text back for the session. Mock results only: the look needs an in-game check.
+  `/fpl rotation scale`, the refresh timer) and its plain text lines. When `RotationFrame.lua` is loaded, it hides
+  those lines and draws the state that `Rotation.lua` hands it at each refresh:
+  - a header with the pull size badge: "1 mob", "2-4 mobs", "5+ mobs" or "Boss". The badge ends in "?" while the
+    size is a guess. In auto mode the count of attackers in the pull follows, as in "2-4 mobs (3)";
+  - the next ability's icon (`C_Spell.GetSpellTexture`) with a gold border;
+  - one row per ability with its number, icon, name and condition, with the next one on a faint green bar;
+  - the notes, each with a coloured dot.
+
+  Before a pull, it shows the first self-buff to cast by its icon and the rest on the line below. It uses
+  textures and the game's `GameFont*` objects, or EllesmereUI's font with the style below. Its width follows the
+  longest line, from 220 to 420 px. A resize grip and `/fpl rotation width` set a smallest width, and the top-left
+  corner stays put when the width changes. `/fpl rotation compact` hides the conditions and notes, except the aura
+  line, and `/fpl rotation rows` limits the list.
+
+  It redraws only when something it shows changes: the pull size or count, the next ability, the buffs, the
+  order, the notes, or a setting. It reads each icon once until `SPELLS_CHANGED`. An error in it brings the plain
+  text back for the session. All of this is checked in the mock only, and the look needs an in-game check.
 - **Settings page and minimap button (`Options.lua`, `Launcher.lua`).** The page is a vertical layout category of the
   game's Settings API with proxy settings (as the Forever addons Aegis Instance Journal and ProfessionShoppingList use
-  it): show, lock, scale, pull size and action bar glow for the display, combat logging and threat samples, the
-  minimap button and debug mode. Each control reads the saved setting and changes it through the matching command
+  it): show, lock, fade, scale, EllesmereUI style, compact, rows, width, pull size and action bar glow for the
+  panel, combat logging and threat samples, the minimap button and debug mode. Each control reads the saved setting and changes it through the matching command
   (`FPLRotation.command`, or `/fpl` itself for autolog, threat and debug, which print their usual answer), so nothing
   is decided twice. Without that API it falls back to `InterfaceOptions_AddCategory` with the on/off settings.
   `/fpl options` (or `/fpl config`) opens it, out of combat only. The launcher is a LibDataBroker-1.1 data object when
@@ -286,8 +295,8 @@ when it is this character's, else the built-in table in `Rotation.lua` (Zul'Farr
 - **EllesmereUI style** (`/fpl rotation eui`, off by default). EllesmereUI 10.0.9, as installed, exposes its accent
   colour as `EllesmereUI.ELLESMERE_GREEN` (`r`, `g`, `b`; changed in place when the player picks another accent or
   theme; the Forever client's default is #DCA77F bronze) and its font through `EllesmereUI.GetFontPath()` and
-  `GetFontOutlineFlag()`. It also has `EllesmereUI.RegAccent` for accent-change callbacks, which the panel doesn't
-  use: it reads the colour on each draw. With the setting on, the header, the next row's number and the aura note's
+  `GetFontOutlineFlag()`. It also has `EllesmereUI.RegAccent` for accent-change callbacks. The panel doesn't
+  use them: it reads the colour and the font on each draw, so a change shows at the next redraw. With the setting on, the header, the next row's number and the aura note's
   dot take the accent, and every font string takes EllesmereUI's font at its own size. Off, or without EllesmereUI,
   the panel keeps its gold and the GameFont objects (which EllesmereUI's font replacement may already change).
   Read from the installed addon's code; mock-tested only.
