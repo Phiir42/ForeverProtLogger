@@ -1,7 +1,8 @@
 -- The minimap button: left-click opens the settings page, right-click shows or hides the rotation display.
 -- EllesmereUIMinimap gathers every named Button on the Minimap that is at least 20 px wide and whose name doesn't
 -- end in a digit (or starts with "LibDBIcon10_") into its addon button group, so either kind of button below folds
--- into it. When another addon has loaded LibDataBroker-1.1 the launcher is also a data object (for data bars such
+-- into it. It scans at its login apply, again one frame after the first PLAYER_ENTERING_WORLD, and after
+-- each ADDON_LOADED, so a button made at PLAYER_LOGIN is found. When another addon has loaded LibDataBroker-1.1 the launcher is also a data object (for data bars such
 -- as EllesmereUI's), and when LibDBIcon-1.0 is loaded it draws the button; otherwise the addon draws its own, the
 -- same size and shape. No library is embedded. The .toc also names the click functions for the addon compartment.
 -- Its state (hidden, angle on the minimap) is FPLRotationDB.launcher, in LibDBIcon's format.

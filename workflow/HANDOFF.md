@@ -14,6 +14,16 @@ mitigation and the Krol'dok four-piece bonus. The
 [changelog](../CHANGELOG.md) lists the changes and the
 [archive checks](../docs/parser-validation.md) give the combat log evidence.
 
+- **Visual polish (Claude Code), branch `visual-polish`, worktree `C:\CharacterExport-visual`, not pushed.** Based
+  on PR 8's `claude/rotation-hint` (9630af9) with `origin/master` merged in (PRs 1-7); PR 9 isn't in it. Adds the
+  styled rotation panel (`RotationFrame.lua`, `/fpl rotation lock|scale`), the compact tooltip score lines with Shift
+  details, the settings page (`Options.lua`, `/fpl options`) and the minimap launcher (`Launcher.lua`). The suite
+  passes apart from `RealUnreadAuras.test_snapshot_12_stops`, which fails on `origin/master` too (local data). All of
+  it is mock-tested only. In-game checks: the panel's anchors and height, scale and saved position; the Shift redraw
+  through `RefreshData`; the Settings page (section headers, slider label, dropdowns); the addon compartment; the
+  button in EllesmereUI's minimap group (it rescans at the first PLAYER_ENTERING_WORLD and each ADDON_LOADED) and the
+  minimap checkbox against its hide hooks; the .toc icon `Spell_Holy_SealOfFury`. Next: deploy and look in game,
+  then push and open a PR.
 - **Slimmed snapshots.** Done on `claude/slim-snapshot-restore` (draft PR, stacked on the Rallying Cry fix):
   `restore_slimmed` gives slimmed snapshots their item tooltips and spellbook back from `DB.texts`. This goes beyond
   the "safe" list recorded here before: spell tooltips come back too, under the same exactly-one-covering-text rule,

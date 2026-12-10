@@ -144,6 +144,34 @@ class Options(unittest.TestCase):
         self.assertEqual(g.G.FPLTestOpened, 42)
         self.assertEqual(g.toc_meta.get("AddonCompartmentFunc"), "FPL_OnAddonCompartmentClick")
 
+    def test_libdbicon_draws_the_button_when_loaded(self):
+        g = self.start(prelude=SETTINGS_STUB + MINIMAP_STUB + """
+            FPLTestIcon = { shown = {} }
+            local ldb = { NewDataObject = function(_, name, obj) obj.name = name; FPLTestObject = obj; return obj end }
+            local icon = {
+                Register = function(_, name, obj, db) FPLTestIcon.name, FPLTestIcon.obj, FPLTestIcon.db = name, obj, db end,
+                Show = function(_, name) FPLTestIcon.shown[name] = true end,
+                Hide = function(_, name) FPLTestIcon.shown[name] = false end,
+            }
+            LibStub = setmetatable({}, { __call = function(_, major)
+                if major == "LibDataBroker-1.1" then return ldb end
+                if major == "LibDBIcon-1.0" then return icon end
+            end })
+        """)
+        self.assertEqual(g.G.FPLTestIcon.name, "ForeverProtLogger")
+        self.assertTrue(g.lua.eval("FPLTestIcon.db == FPLRotationDB.launcher"))
+        self.assertTrue(g.lua.eval("FPLTestIcon.obj == FPLTestObject"))
+        self.assertEqual(g.G.FPLTestObject.type, "launcher")
+        self.assertIsNone(g.G.ForeverProtLoggerMinimapButton)        # no own button next to LibDBIcon's
+        self.set("minimap", False)
+        self.assertFalse(g.G.FPLTestIcon.shown["ForeverProtLogger"])
+        self.assertTrue(g.G.FPLRotationDB.launcher.hide)
+        self.set("minimap", True)
+        self.assertTrue(g.G.FPLTestIcon.shown["ForeverProtLogger"])
+        frame = g.G.FPLRotation.ui.frame
+        g.G.FPLTestObject.OnClick(None, "RightButton")
+        self.assertFalse(frame.IsShown(frame))
+
     def test_older_interface_options_panel(self):
         g = self.start(prelude="""
             InterfaceOptions_AddCategory = function(panel) FPLTestPanel = panel end
