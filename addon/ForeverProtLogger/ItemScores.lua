@@ -8,6 +8,9 @@ local valueHeader = "FPL item value"         -- a worn item, when the table hold
 local SHORT = { ["1 attacker"] = "Single target", ["2-4 attackers"] = "2-4 mobs", ["5+ attackers"] = "5+ mobs" }
 local rendered = setmetatable({}, { __mode = "k" })
 local baselineOK
+-- The talent half of the check, kept apart: only a talent, level or login event can change it, while gear
+-- events come with every bag change. talentsFor is the score table's talents it answered for; nil = ask again.
+local talentsOK, talentsFor
 local function plain(value, kind)
     return type(value) == kind and not (issecretvalue and issecretvalue(value))
 end
@@ -189,7 +192,9 @@ local function checkBaseline(cache)
             if key ~= (equipped and equipped.key or nil) then return false end
         end
     end
-    return talentsMatch(cache.talents)
+    if talentsFor ~= cache.talents then talentsOK, talentsFor = nil, cache.talents end
+    if talentsOK == nil then talentsOK = talentsMatch(cache.talents) end
+    return talentsOK
 end
 
 local function matchesBaseline(cache)
@@ -198,8 +203,9 @@ local function matchesBaseline(cache)
 end
 
 local checkPending = false
-local function markDirty()
+local function markDirty(gearOnly)
     baselineOK = nil
+    if not gearOnly then talentsOK = nil end
     if checkPending or not (C_Timer and C_Timer.After) then return end
     checkPending = true
     C_Timer.After(0, function()
@@ -591,6 +597,8 @@ if processor and type(processor.AddTooltipPostCall) == "function" and itemType ~
     frame:SetScript("OnEvent", function(_, event, unit)
         -- No redraw on Shift: calling RefreshData from addon code can taint Blizzard's tooltip. The game
         -- rebuilds the tooltip on the next hover, and the Shift lines show then.
-        if event ~= "UNIT_INVENTORY_CHANGED" or unit == "player" then markDirty() end
+        if event == "PLAYER_EQUIPMENT_CHANGED" then markDirty(true)
+        elseif event == "UNIT_INVENTORY_CHANGED" then if unit == "player" then markDirty(true) end
+        else markDirty() end
     end)
 end
