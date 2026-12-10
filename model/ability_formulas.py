@@ -111,6 +111,7 @@ def spell_base_miss(level_diff):
 
 
 def mob_armor(mob_level):
+    """Armor of a mob of this level: 50.4 per level less 217, never below 0."""
     return max(0.0, 50.4 * mob_level - 217)
 
 

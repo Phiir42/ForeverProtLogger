@@ -18,7 +18,7 @@ local C = {
     badgeText = { 0.95, 0.95, 0.95 }, badgeGuess = { 0.55, 0.55, 0.55 },
     -- The suggestion's glow matches the action bar glow: gold for the proc flipbook, green for the plain outline.
     glow = { proc = { 1, 0.82, 0.2 }, outline = { 0.25, 1, 0.38 } },
-    notes = { mana = { 0.56, 0.72, 1 }, new = { 1, 0.75, 0.25 } },    -- the dot before each note
+    notes = { mana = { 0.56, 0.72, 1 }, new = { 1, 0.75, 0.25 }, aura = { 0.79, 0.70, 0.48 } },  -- each note's dot
 }
 local function rgb(c) return c[1], c[2], c[3] end
 local function rgba(c) return c[1], c[2], c[3], c[4] or 1 end
@@ -80,9 +80,12 @@ local function edges(f, inset, layer, r, g, b, a)
     return out
 end
 
+V.fonts = {}          -- every font string with its GameFont, so the EllesmereUI style can be switched off again
 local function text(parent, font, layer)
     local fs = parent:CreateFontString(nil, layer or "OVERLAY", font)
     fs:SetJustifyH("LEFT")
+    V.fonts[#V.fonts + 1] = { fs, font }
+    if V.fontPath then V.styleFont(fs) end
     -- The GameFont objects have a shadow; a font replacer's may not, and the panel is dark but see-through.
     if fs.GetShadowOffset then
         local x, y = fs:GetShadowOffset()
@@ -144,6 +147,60 @@ local function placeRow(r, f, y)
     r.name:SetPoint("LEFT", r.icon, "RIGHT", 5, 0)
     r.name:SetPoint("RIGHT", r.cond, "LEFT", -6, 0)
 end
+
+-- The "match EllesmereUI style" setting: EllesmereUI's accent colour and font, read from its public table
+-- (EllesmereUI.ELLESMERE_GREEN, which it updates in place when the accent changes, and GetFontPath /
+-- GetFontOutlineFlag). Without EllesmereUI, or with the setting off, the panel keeps its own gold and the
+-- GameFonts.
+local function eui()
+    local e = EllesmereUI
+    return type(e) == "table" and e or nil
+end
+
+local function accent(on)
+    local e = on and eui()
+    local a = e and e.ELLESMERE_GREEN
+    if type(a) == "table" and type(a.r) == "number" and type(a.g) == "number" and type(a.b) == "number" then
+        return { a.r, a.g, a.b }
+    end
+    return C.gold
+end
+
+-- EllesmereUI's font and outline when the setting is on and EllesmereUI says; nil otherwise.
+local function euiFont(on)
+    local e = on and eui()
+    if not (e and type(e.GetFontPath) == "function") then return nil end
+    local ok, path = pcall(e.GetFontPath)
+    if not (ok and type(path) == "string") then return nil end
+    local flags = ""
+    if type(e.GetFontOutlineFlag) == "function" then
+        local okF, f = pcall(e.GetFontOutlineFlag)
+        if okF and type(f) == "string" then flags = f end
+    end
+    return path, flags
+end
+
+-- One font string to the current style: EllesmereUI's font at its own size, or nothing to do.
+local function styleFont(fs)
+    if not V.fontPath then return end
+    local _, size = fs:GetFont()
+    if type(size) == "number" and size > 0 then fs:SetFont(V.fontPath, size, V.fontFlags or "") end
+end
+V.styleFont = styleFont
+
+-- Sets every font string to EllesmereUI's font (path), or back to its GameFont (nil). Font strings made
+-- later take the style in text().
+function V.applyFont(path, flags)
+    V.fontPath, V.fontFlags = path, path and (flags or "") or nil
+    for _, entry in ipairs(V.fonts) do
+        local fs, font = entry[1], entry[2]
+        if path then styleFont(fs)
+        elseif fs.SetFontObject and _G[font] then fs:SetFontObject(_G[font]) end
+    end
+end
+
+-- "Devotion Aura" -> "Devotion".
+local function short(name) return (name:gsub(" Aura$", "")) end
 
 -- A font string's text width, whatever width it is anchored to (0 when it can't be read).
 local function measure(fs)
@@ -353,6 +410,7 @@ local function same(st, last)
     end
     if not last or st.empty ~= last.empty or st.profile ~= last.profile or st.why ~= last.why
         or st.compact ~= last.compact or st.rows ~= last.rows or st.width ~= last.width
+        or st.aura ~= last.aura or st.aura_running ~= last.aura_running or st.eui ~= last.eui
         or st.pick ~= last.pick or (st.lost and true) ~= (last.lost and true) or st.spells ~= last.spells
         or st.new ~= last.new or st.when ~= last.when then
         return false
@@ -383,6 +441,11 @@ function V.render(st)
     if not ui then return end
     if same(st, V.last) then V.skipped = (V.skipped or 0) + 1; return end
     V.missing = nil                                         -- iconOf sets it again if an icon is still missing
+    -- Read each draw, so a font changed in EllesmereUI shows at the next change here.
+    local path, flags = euiFont(st.eui)
+    if path ~= V.fontPath or (path and flags ~= V.fontFlags) then V.applyFont(path, flags) end
+    local gold = accent(st.eui)
+    ui.header:SetTextColor(rgb(gold))
     remember(st)
     V.drawn = (V.drawn or 0) + 1
     local y
@@ -448,7 +511,12 @@ function V.render(st)
             rows[#rows + 1] = { n = n, name = name, icon = iconOf(idOf(name)),
                 cond = not st.compact and when[name] or "", on = name == st.pick and not st.lost }
         end
-        -- Compact mode leaves out the conditions (above) and the notes.
+        -- The aura to switch to, when the PC tables pick one that isn't up. Kept in compact mode: it's an action.
+        if st.aura and st.aura ~= st.aura_running then
+            notes[#notes + 1] = { "aura", "Aura: " .. short(st.aura)
+                .. (st.aura_running and (" (now " .. short(st.aura_running) .. ")") or " (none up)") }
+        end
+        -- Compact mode leaves out the conditions (above) and the other notes.
         if not st.compact then
             if profile.reserve_shield then notes[#notes + 1] = { "mana", "Keep enough mana for Holy Shield." } end
             if profile.lower_ranks and #profile.lower_ranks > 0 then
@@ -473,7 +541,7 @@ function V.render(st)
         -- Brightness as well as the green bar, for colour-blind players.
         if data.on then
             r.name:SetTextColor(rgb(C.nextName))
-            r.num:SetTextColor(rgb(C.gold))
+            r.num:SetTextColor(rgb(gold))
         else
             r.name:SetTextColor(rgb(C.name))
             r.num:SetTextColor(rgb(C.num))
@@ -529,7 +597,7 @@ function V.render(st)
     for i, note in ipairs(notes) do
         local n = ui.notes[i]
         n.text:SetWidth(V.width - 2 * PAD - 10)
-        local c = C.notes[note[1]]
+        local c = note[1] == "aura" and gold or C.notes[note[1]]
         n.dot:SetColorTexture(c[1], c[2], c[3], 1)
         n.dot:ClearAllPoints()
         n.dot:SetPoint("TOPLEFT", f, "TOPLEFT", PAD + 1, y - 4)

@@ -78,14 +78,14 @@ Pulls use a 5 s gap: a pull ends 5 s after the last hostile exchange involving y
 | Holy Strike | 0.43 per SP | not usable | not usable |
 
 SP takes only 2–4 distinct values per log (group buffs), so these fits are only as good as that spread. Two fits need more work before the export script uses them:
-- **Holy Strike** also scales with weapon damage, so a fit against SP alone is incomplete.
-- **Consecration** ticks need to be limited to casts that hit at most 4 targets.
+- Holy Strike also scales with weapon damage, so a fit against SP alone is incomplete.
+- Consecration ticks need to be limited to casts that hit at most 4 targets.
 
 ## Found while validating
 
-- **Disarm:** mobs' Disarm (6713) makes your white swings unarmed, with a fixed raw amount of 58–68 and 2–8 damage. These swings had been counted as glancing blows. The parser now leaves them out and counts them separately.
-- **No glancing blows in Krol'dok:** against level-41 mobs at level 46 there are none; Dec 5 had 9.3% against level-43 mobs.
-- **Krol'dok white swing count:** 1,179 against the doc's 527, which may have been a single target or a shorter window. Miss and dodge rates agree in shape.
+- Disarm: mobs' Disarm (6713) makes your white swings unarmed, with a fixed raw amount of 58–68 and 2–8 damage. These swings had been counted as glancing blows. The parser now leaves them out and counts them separately.
+- No glancing blows in Krol'dok: against level-41 mobs at level 46 there are none; Dec 5 had 9.3% against level-43 mobs.
+- Krol'dok white swing count: 1,179 against the doc's 527, which may have been a single target or a shorter window. Miss and dodge rates agree in shape.
 
 ## COMBATANT_INFO at boss encounters (2026-12-09)
 
@@ -144,10 +144,10 @@ Without `--combatant`, the JSON file (all but `generated`), stdout and stderr ma
 
 ### Found while checking
 
-- **The pull's `encounter` field misses most boss pulls.** It is set when a pull opens, and a boss pull usually opens a moment before `ENCOUNTER_START` (at Zarmok, on a Judgement 2 ms before). Of the 173 pull links in the encounter records, the pull's own `encounter` names the boss on 80, is empty on 92 and names another boss on 1. The encounter records link pulls by overlap instead. The pull field is unchanged, so default output stays the same.
-- **9 encounters overlap no pull:** seven Kresh kills and two Relic Guardian kills during which no hostile exchange involved you. Their `pulls` is empty; their `combatant` is still read.
-- **The 23 Nov log stopped the parser** at an `ENVIRONMENTAL_DAMAGE` line (23:40:09). This is fixed now; see "ENVIRONMENTAL_DAMAGE" below. Read since, that log adds 8 boss encounters, each with your line. That makes 173 encounters in the 19 logs, one for each of your 173 lines; the checks above cover the other 165.
-- **The advanced block's last field** is your average equipped item level, rounded down (above), not your level: 39 at levels 44–45, 40–41 at 46.
+- The pull's `encounter` field misses most boss pulls. It is set when a pull opens, and a boss pull usually opens a moment before `ENCOUNTER_START` (at Zarmok, on a Judgement 2 ms before). Of the 173 pull links in the encounter records, the pull's own `encounter` names the boss on 80, is empty on 92 and names another boss on 1. The encounter records link pulls by overlap instead. The pull field is unchanged, so default output stays the same.
+- 9 encounters overlap no pull: seven Kresh kills and two Relic Guardian kills during which no hostile exchange involved you. Their `pulls` is empty; their `combatant` is still read.
+- The 23 Nov log stopped the parser at an `ENVIRONMENTAL_DAMAGE` line (23:40:09). The fix is described under "ENVIRONMENTAL_DAMAGE" below. Read since, that log adds 8 boss encounters, each with your line. That makes 173 encounters in the 19 logs, one for each of your 173 lines; the checks above cover the other 165.
+- The advanced block's last field is your average equipped item level, rounded down (above), not your level: 39 at levels 44–45, 40–41 at 46.
 
 ## ENVIRONMENTAL_DAMAGE (2026-12-09)
 
@@ -159,10 +159,10 @@ All 137 `ENVIRONMENTAL_DAMAGE` lines in the 19 logs have the same 39 fields, in 
 
 The parser read the type first, so it took each block one field late. On 135 lines the shifted block began with the null owner GUID, and nothing used it. The other 2 are fire damage to your companion pet, Mini Diablo (23 Nov, 23:40:09 and 23:40:46). There the shifted block began with your GUID, as the pet's owner, so the parser read it as your own block and stopped at `Fire`, the field it took for your level.
 
-The parser now reads the block and the type where they are. Environmental damage is still left out (README, "Pull record"): it doesn't open or extend a pull, it isn't incoming damage, and its block isn't read into your HP and mana, or into a unit's level and armor. 40 of the lines are damage to you; the HP lost shows in your next logged block.
+The parser now reads the block and the type where they are. Environmental damage is still left out ([pull record](pc-tools.md#pull-record-schema-1)): it doesn't open or extend a pull, it isn't incoming damage, and its block isn't read into your HP and mana, or into a unit's level and armor. 40 of the lines are damage to you; the HP lost shows in your next logged block.
 
-- **Default output unchanged:** on all 18 logs the parser read before, the JSON (all but `generated`), stdout and stderr match the previous parser's, with `--zones --summary`. These include the 5, 6 and 8 Dec logs, which hold 3, 32 and 4 of these lines (7 of them damage to you, all on 6 Dec), so the check covers the choice above.
-- **The 23 Nov log** now reads without warnings: 74 pulls, 30 in Scarlet Monastery and 44 in Razorfen Downs. In all eight boss encounters, the armor and the mean equipped item level rounded down agree with the last advanced block before the encounter. The highest age of any of those blocks was 14.772 s.
+- Default output unchanged: on all 18 logs the parser read before, the JSON (all but `generated`), stdout and stderr match the previous parser's, with `--zones --summary`. These include the 5, 6 and 8 Dec logs, which hold 3, 32 and 4 of these lines (7 of them damage to you, all on 6 Dec), so the check covers the choice above.
+- The 23 Nov log now reads without warnings: 74 pulls, 30 in Scarlet Monastery and 44 in Razorfen Downs. In all eight boss encounters, the armor and the mean equipped item level rounded down agree with the last advanced block before the encounter. The highest age of any of those blocks was 14.772 s.
 - `tests/test_parse_combatlog.py` checks the layout and the choice on the pet's line and yours at 23:40:09.
 
 ## December tuning in the archived logs
@@ -267,6 +267,6 @@ Stretches before the first one or across a rank change count as "?".
 
 Rank 5 matches its tooltip for blocks (40%). The crit rate is 91.5%, two standard errors below 100%; a few of those
 crits may be ones the tooltip excludes. Rank 4 procs on 25.5% of blocks, not the 32% the old model assumed
-(`RECK_BLOCK=0.32`, "linear from the 3/5 tooltip"). Its tooltip was never saved, so the rank-4 chance may simply be
-lower than a straight line. The model reads both chances from the current tooltip, which is rank 5, so nothing
-changes now.
+(`RECK_BLOCK=0.32`, "linear from the 3/5 tooltip"). Its tooltip was never saved, so the rank-4 chance may be
+lower than a straight line. The model reads both chances from the current tooltip, which is rank 5, so the model's
+output does not change.

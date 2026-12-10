@@ -15,6 +15,7 @@ EPSILON = 1e-8
 
 @dataclass(frozen=True, slots=True)
 class Action:
+    """One ability: mana cost, cooldown, GCD, expected threat and prevented damage per cast, legal windows."""
     cost: float
     cooldown: float = 0
     gcd: bool | float = True
@@ -41,6 +42,7 @@ class Action:
 
 @dataclass(frozen=True, slots=True)
 class RotationRules:
+    """One search's character and encounter: max mana, the actions, passive threat, damage and mana per second."""
     max_mana: float
     actions: dict[str, Action]
     base_threat_per_second: float = 0
@@ -79,6 +81,8 @@ class RotationRules:
 
 @dataclass(frozen=True, slots=True)
 class Result:
+    """A simulated cast sequence: total threat, prevented and taken damage, ending mana, and the
+    problems found with each cast (no target, no active seal, an unsupported action)."""
     casts: tuple
     threat: float
     prevented: float
