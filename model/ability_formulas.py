@@ -14,8 +14,8 @@ enemy level has a result:
 - Hit table. Classic formulas on the skill difference (5 per level), with Forever's single hit stat taking off
   melee and spell misses alike. ASSUMED_RULES lists what the December logs do not settle. Above your level the
   table is unchecked.
-- Two terms no formula explains yet are fitted to the logs (LOG_CALIBRATION): Holy Strike's extra spell power
-  scaling and Judgement's lower crit chance.
+- Three terms no tooltip shows are fitted to the logs (LOG_CALIBRATION): Holy Strike's extra spell power
+  scaling, Retribution Aura's spell power scaling and Judgement's lower crit chance.
 - Righteous Fury. Holy threat multiplies: 1.8 for all threat times 1.9 for Holy (measured, 1.92x physical).
 
 Otherwise the combat logs only check these values: see scripts/rotation_theory.py --check.
@@ -32,6 +32,8 @@ RANK_LEVELS = {
     "Holy Strike": (6, 12, 20, 28, 36, 44, 52, 60),
     "Consecration": (20, 30, 40, 50, 60),
     "Holy Shield": (1, 40, 50, 60),
+    # Leveling guides (method.gg, timesaver.gg), not yet checked on wowforever.one.
+    "Retribution Aura": (16, 26, 36, 46, 56),
 }
 
 # Fitted to the logs because no formula explains them yet.
@@ -44,6 +46,10 @@ LOG_CALIBRATION = dict(
     # Judgement crits 6.6 +/- 1.4 percentage points below the sheet's crit plus the level term: Wailing Caverns
     # 26.2% (n 84, sheet 20.8 with Rallying Cry), Zul'Farrak 4.8% (n 84, sheet 10.8), Krol'dok 4.9% (n 155, sheet 11.5).
     JUDGE_CRIT_OFFSET=-6.6,
+    # Retribution Aura's tooltip shows its damage without spell power (16 at 67, 83 and 147), but its hits rise
+    # with it: 0.0577 +/- 0.0022 per spell power in Zul'Farrak (609 hits, 16.2 at 0) and 0.054 +/- 0.001 on 5 Dec
+    # (1,515 hits). The tooltip's number is the base.
+    C_RET_EXTRA=0.056,
 )
 
 ASSUMED_RULES = {
@@ -170,6 +176,7 @@ def assumptions(bases, level, mob_level, hit, coefficients=None, crit=None):
     c = {**DEFAULT_COEFFICIENTS, **(coefficients or {})}
     out = dict(c, RF="mult", **hit_table(level, mob_level, hit, crit))
     out["C_HSTRIKE"] = c["C_HSTRIKE"] + LOG_CALIBRATION["C_HSTRIKE_EXTRA"]
+    out["C_RET"] = c["C_RET"] + LOG_CALIBRATION["C_RET_EXTRA"]
     pick = {name: usable_rank(name, rows, level) for name, rows in bases.items()}
     if pick.get("Seal of Fury"):
         row = bases["Seal of Fury"][pick["Seal of Fury"]]

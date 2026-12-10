@@ -21,9 +21,11 @@ TIPS = {
                          "over 8 sec.",
     ("Holy Shield", 2): "Increases chance to block by 30% for 10 sec, and deals 99 Holy damage for each attack "
                         "blocked while active.",
+    ("Retribution Aura", 4): "Causes 16 Holy damage to any creature that strikes the Paladin.",
 }
 COSTS = {("Seal of Fury", 5): 126, ("Holy Strike", 6): 15, ("Consecration", 1): 122, ("Consecration", 3): 288,
-         ("Holy Shield", 2): 135}
+         ("Holy Shield", 2): 135,
+         ("Retribution Aura", 4): 0}
 
 
 def spellbook():
@@ -82,6 +84,11 @@ class HitTableTest(unittest.TestCase):
         self.assertAlmostEqual(values["C_HSTRIKE"], 0.1875 + af.LOG_CALIBRATION["C_HSTRIKE_EXTRA"])
         # The Wailing Caverns hits: 61.3 Holy damage at 147 spell power.
         self.assertAlmostEqual(values["HSTRIKE_BASE"] + values["C_HSTRIKE"] * 147, 61.3, delta=1.0)
+
+    def test_retribution_aura_scales_with_spell_power_its_tooltip_leaves_out(self):
+        values, _ = af.assumptions(af.rank_bases(spellbook(), 82), 47, 45, 4.5)
+        # Zul'Farrak: 20.9 per non-crit hit at 82 spell power (609 hits); 0.056 averages its fit with 5 Dec's.
+        self.assertAlmostEqual(values["RET_BASE"] + values["C_RET"] * 82, 20.9, delta=0.4)
 
     def test_assumptions_use_the_highest_usable_rank_and_multiply_righteous_fury(self):
         values, picked = af.assumptions(af.rank_bases(spellbook(), 147), 48, 45, 4.5)

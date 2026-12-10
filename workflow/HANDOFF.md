@@ -16,15 +16,14 @@ mitigation and the Krol'dok four-piece bonus. The
 
 - **Rotation from game formulas (Claude Code, branch `claude/formula-sim`, stacked on `claude/background-refresh`).**
   `model/ability_formulas.py` and `scripts/rotation_theory.py`; `rotation_report.py --formulas` is opt-in, so the
-  background refresh still uses the log values. Open: (1) Holy Strike hits 8.8 and 5.6 above tooltip + 43% weapon
-  damage at the hit's attack power; find the missing term (a second weapon or attack power term, or a Crusader
-  bonus the exporter didn't remove). (2) Judgement crit stays the export's measured value: Wailing Caverns logged 26.2%,
-  Zul'Farrak 4.8% and Krol'dok 4.9%, which sheet crit plus a level term doesn't fit; check whether buffs explain it.
-  Judgement miss is the melee miss less hit, which fits both 9 December logs but not Krol'dok's 5.2%. (3) Zul'Farrak dodge 2.9% and parry 4.1% against the formula's 4.6%. (4) The coordinator measured
-  Consecration's coefficient as 0.042; the export's tooltip slope is 0.0406. (5) `optimize()` ranks partial
-  sequences by threat so far, so Consecration's and Holy Shield's delayed threat lose in the beam; `rotation_theory`
-  passes the best priority as its incumbent. Switching `rotation_report.py` to formulas by default changes the
-  in-game orders of one Wailing Caverns profile (1 attacker: Consecration moves ahead of Seal of Fury).
+  background refresh still uses the log values; `build_item_scores.py --formulas` is opt-in too. Three terms no
+  tooltip shows are fitted to the logs (`LOG_CALIBRATION`): Holy Strike +0.054 per spell power, Retribution Aura
+  +0.056 per spell power, Judgement crit 6.6 points below the sheet. Open: (1) why those three exist (a hidden
+  coefficient, a Forever change); (2) Zul'Farrak dodge 2.9% and parry 4.1% against the formula's 4.6%, which
+  lowers Strength's formula weight about 10%; Judgement miss fits the 9 December logs but not Krol'dok's 5.2%;
+  (3) the coordinator measured Consecration's coefficient as 0.042, the tooltip slope is 0.0406; (4) Retribution
+  Aura's rank levels (16, 26, 36, 46, 56) come from leveling guides. Switching `rotation_report.py` to formulas by
+  default changes one Wailing Caverns in-game order (1 attacker: Consecration moves ahead of Seal of Fury).
 - **Slimmed snapshots.** Done on `claude/slim-snapshot-restore` (draft PR, stacked on the Rallying Cry fix):
   `restore_slimmed` gives slimmed snapshots their item tooltips and spellbook back from `DB.texts`. This goes beyond
   the "safe" list recorded here before: spell tooltips come back too, under the same exactly-one-covering-text rule,

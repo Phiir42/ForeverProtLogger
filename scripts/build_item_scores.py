@@ -134,7 +134,7 @@ def encounter_inputs(group, consts):
     return {k: v for k, v in values.items() if v is not None}, fallback, samples
 
 
-def build(data, db, consts, paths=None):
+def build(data, db, consts, paths=None, formulas=False):
     snap, records, talents = saved_character(data, db, consts)
     data = {**data, "items": records}
     observations = match_recordings(data, consts, paths)
@@ -153,8 +153,13 @@ def build(data, db, consts, paths=None):
     profiles, items, omitted = [], {}, {}
     for label, group in groups:
         fight, fallback, samples = encounter_inputs(group, consts)
+        scored = data
+        if formulas:  # ability values from game formulas for this encounter's enemy level, not the logs' averages
+            from rotation_theory import with_formulas
+            char = model_modes.merged(model, data, "buff_independent")[0]["CHAR"]
+            scored = with_formulas(data, snap, char, fight.get("MOB_LVL") or model.FIGHT["MOB_LVL"])
         try:
-            result = encounter_scores.score_profile(model, data, fight, samples)
+            result = encounter_scores.score_profile(model, scored, fight, samples)
         except model.SurvivalRateError as exc:
             omitted[label] = str(exc)
             continue
@@ -239,12 +244,14 @@ def main():
     parser.add_argument("--logs", nargs="+", help="Override native log discovery")
     parser.add_argument("--out", type=Path, default=ROOT / "inputs" / "ItemScoreData.lua")
     parser.add_argument("--report", type=Path, help="Also write a readable swap comparison")
+    parser.add_argument("--formulas", action="store_true",
+                        help="Take each ability's damage and hit chances from game formulas instead of the logs")
     args = parser.parse_args()
     try:
         data = model_modes.load_inputs(args.inputs)
         consts = fe.load_constants()
         db = fe.load_sv(args.sv or data.get("saved_variables") or consts["paths"]["saved_variables"])
-        cache = build(data, db, consts, args.logs)
+        cache = build(data, db, consts, args.logs, args.formulas)
         write_atomic(args.out, "-- Generated locally by scripts/build_item_scores.py\nFPLGearScores = " + lua(cache) + "\n")
         if args.report:
             write_atomic(args.report, report(cache))
