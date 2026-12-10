@@ -155,6 +155,38 @@ mitigation and the Krol'dok four-piece bonus. The
   added to #15 gives MP5 −30). Give Wisdom's rows a periodic effect like Mana Spring's `mana_per_s`, after a
   snapshot taken under Wisdom confirms it.
 
+## Follow-up: splitting the largest files
+
+Not started. A split should move functions without editing them, keep every test unchanged, and wait until no open
+branch edits the file (check each head with `git merge-tree`). Checked 2026-12-10: PR 31 edits both files below.
+
+`pipeline/fpl_export.py` (3,459 lines) already has section banners. These modules follow them:
+
+| Lines | Section | Proposed module |
+|---|---|---|
+| 82-504 | SavedVariables, snapshots, pull selection | `fpl_sv.py` |
+| 505-1088 | Combat logs | `fpl_logs.py` |
+| 1089-1338 | Talents, spellbook, items and Equip lines | `fpl_items.py` |
+| 1339-1615 | Buffs | `fpl_buffs.py` |
+| 1616-1894 | Conversion fits and tooltip damage values | `fpl_fits.py` |
+| 1895-2176 | CHAR and the block value check | `fpl_char.py` |
+| 2177-2559 | Values from the combat logs | `fpl_logvalues.py` |
+| 2560-3075 | Model sections (`choose_coefs` and the rest) | `fpl_sections.py` |
+| 3076- | Model, diff, `build`, `main` | stays in `fpl_export.py` |
+
+Twenty pipeline and test files call `fe.<name>`, so `fpl_export.py` must re-export every moved name. Two tests
+patch module globals: `mock.patch.object(fe, "load_constants")` and `mock.patch.object(fe, "load_sv")`. A patch on
+`fe` does not reach a function that calls the name from its own new module. So either `load_constants` and
+`load_sv` stay in `fpl_export.py` with their callers, or those two tests patch the new module. The second option
+changes tests, so the first is the one to take.
+
+`addon/ForeverProtLogger/ForeverProtLogger.lua` (3,499 lines) splits by its banners into files listed in the `.toc` in
+the same order, sharing the addon's namespace table: utilities and the compatibility layer, tooltips and the copy
+popup, events and the clock, snapshots and the bank, pull windows and threat samples, automatic combat logging, the
+probe, and commands. `tests/harness.py` loads the files in `.toc` order, so the mock tests need no change. The
+deploy script copies what the `.toc` lists. Each new file needs a version-bump decision under the AGENTS.md rule,
+because it changes the addon.
+
 ## Rotation display (Claude Code)
 
 Branch `claude/rotation-hint`, stacked on `claude/rotation-after-slim`. `addon/ForeverProtLogger/Rotation.lua` with its own SavedVariables `FPLRotationDB`; `rotation_report.py --addon-data`; `deploy.ps1` installs `inputs/RotationData.lua`. Mock tests in `tests/test_rotation_display.py`. Next: after a dungeon run and `/reload`, read `FPLRotationDB.pulls[].reads` to see which in-combat reads Forever allows, and adjust the fallbacks in the [design](../docs/addon-design.md#rotation-display-rotationlua).
