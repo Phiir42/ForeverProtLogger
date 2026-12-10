@@ -4,7 +4,7 @@ The tables below use the December reference character and pulls described in eac
 
 ## General-purpose weights (use these for gear decisions)
 
-Buff-independent: only what you provide yourself (Blessing of Kings, Righteous Fury, your aura and seal). No Fortitude, Divine Spirit, Blood Pact, camp buffs or other group buffs. Character = the 7 Dec sheet with those removed (3,955 HP, 1,951 mana, 4,273 armor, 147 Str, 63 Agi, 71 Int, 91 Spi, 67 spell power, 0 MP5). Fight values from the Krol'dok log; mana states from all 93 logged pulls (Dec 5 and Dec 6). General weight = average of 5-mob pulls and single target, threat and survival counted equally.
+Buff-independent: only what you provide yourself (Blessing of Kings, Righteous Fury, your aura and seal). No Fortitude, Divine Spirit, Blood Pact, camp buffs or other group buffs. The character is the 7 Dec sheet with those buffs removed (3,955 HP, 1,951 mana, 4,273 armor, 147 Str, 63 Agi, 71 Int, 91 Spi, 67 spell power, 0 MP5). Fight values from the Krol'dok log; mana states from all 93 logged pulls (5 Dec and 6 Dec). The general weight is the average of the 5-mob pull and single-target weights, with threat and survival counted equally.
 
 | Stat | **General weight** | 5-mob pull | Single target | Range across buffs and fights |
 |---|---|---|---|---|
@@ -28,9 +28,9 @@ Buff-independent: only what you provide yourself (Blessing of Kings, Righteous F
 
 - Order is stable across buffs: Stamina, then Intellect ≈ Defense ≈ spell power (0.50–0.58), then MP5, Agility, Strength. Group buffs raise your health, which makes every other stat worth 20–40% more relative to Stamina, but they don't reorder the list.
 - Intellect depends most on the fight: 0.82 in 5-mob pulls (mana buys multi-target Consecration), 0.35 on single targets.
-- Survival only: Stamina 1, Defense 0.54, Agility 0.23, armor 0.03, dodge 2.95 per 1%, block value 1.55, block chance 1.57 per 1%. **Threat counted double:** Intellect 1.17, spell power 0.90, MP5 0.67, Defense 0.53.
+- Survival only: Stamina 1, Defense 0.54, Agility 0.23, armor 0.03, dodge 2.95 per 1%, block value 1.55, block chance 1.57 per 1%. With threat counted double: Intellect 1.17, spell power 0.90, MP5 0.67, Defense 0.53.
 
-Tonight's gear decisions under the general weights: Twilight Barrier +27 over Heart of Agamaggan; Zarmok's Signet +15 over Nogg's Gold Ring; Bloodmaster's Ring +4 over Seafire Band; Krol'dok helmet (with 3-piece Defense) +3 over Icemetal Barbute; Krol'dok pauldrons +6 over Herod's Shoulder; Dusty Mail Boots +5 over Field Plate Boots. Krol'dok gauntlets alone are 3 behind Bloodforged Gauntlets but carry the 3-piece +5 Defense (2.7), so they roughly tie. Every decision holds at both ends of the range.
+Gear decisions under the general weights, as of the 2026-12-08 baseline import: Twilight Barrier +27 over Heart of Agamaggan; Zarmok's Signet +15 over Nogg's Gold Ring; Bloodmaster's Ring +4 over Seafire Band; Krol'dok helmet (with 3-piece Defense) +3 over Icemetal Barbute; Krol'dok pauldrons +6 over Herod's Shoulder; Dusty Mail Boots +5 over Field Plate Boots. Krol'dok gauntlets alone are 3 behind Bloodforged Gauntlets but carry the 3-piece +5 Defense (2.7), so they roughly tie. Every decision holds at both ends of the range.
 
 ## Fully buffed Krol'dok weights (v3.10, level 46, 7 Dec 2026)
 
@@ -63,7 +63,7 @@ What v3.10 assumes:
 How mana stats work:
 - Intellect adds 15 max mana per point and 1% spell crit per 54 points (Icy Veins, Warcraft Tavern). Shield Specialization refunds 4% of max mana per block (tooltip), so Intellect also grows every refund.
 - Intellect's value is all-or-nothing within a pull. It's worth about 1.0 when you run short (0.98 in a 37 s pull started at 60%) and about 0 when you finish with mana to spare. That happened in 44% of your logged pulls; with in-combat Spirit regen added, the average is 0.46. Spell crit contributes only about 0.013 of it.
-- Spirit regenerates mana in combat too, but only outside the five-second rule: 5 s after you last spent mana. Your Dec 5 log shows exactly 0 regen within 5 s of spending (1,220 intervals) and 18.8 mana/s after, which fits Classic's Spi/5 + 15 per 2 s tick. You were outside the rule 15.8% of pull time, mostly when out of mana, so Spirit is worth about 0.025 per point. It also shortens drinking between pulls, which the model doesn't value.
+- Spirit regenerates mana in combat too, but only outside the five-second rule: 5 s after you last spent mana. Your 5 Dec log shows exactly 0 regen within 5 s of spending (1,220 intervals) and 18.8 mana/s after, which fits Classic's Spi/5 + 15 per 2 s tick. You were outside the rule 15.8% of pull time, mostly when out of mana, so Spirit is worth about 0.025 per point. It also shortens drinking between pulls, which the model doesn't value.
 - Spell crit affects Seal of Fury, Holy Strike and Consecration. For an exported character, the model starts from the measured Holy school crit chance. Intellect changes that chance, Agility changes melee crit, and a shared crit bonus changes both. The historical reference tables above used the earlier estimated spell crit.
 
 Mana stats depend on how much mana you start the pull with (3-mob pull unless noted):
@@ -114,25 +114,25 @@ Caps:
 
 Formula that fits: shield block × 1.3 + necklace + Strength / 20.
 
-| Formula | Sheet now (Str 129) | Dec 5 log (Str 155) |
+| Formula | Sheet now (Str 129) | 5 Dec log (Str 155) |
 |---|---|---|
 | **17 × 1.3 + 8 + Str/20** | **36.6** (sheet 37) | **37.9** (log 38) |
 | (17 + 8) × 1.3 + Str/20 | 39.0 | 40.2 |
 | (17 + 8 + Str/20) × 1.3 | 40.9 | 42.6 |
 | 17 + 8 + Str/20, no talent | 31.4 | 32.8 |
 
-- Only the first formula fits both readings. **Shield Specialization multiplies only the shield's own block value.** The necklace's "+8 block value of your shield" and Strength add on top, unmultiplied.
+- Only the first formula fits both readings: Shield Specialization multiplies only the shield's own block value. The necklace's "+8 block value of your shield" and Strength add on top, unmultiplied.
 - Blocks remove the full block value. Improved Righteous Fury's 12% cut applies to the hit first, then the block subtracts its full value. The log's 38 per block matches the sheet's 37 with no 0.88 factor.
 
 ## Krol'dok Stronghold log (6 Dec 2026, 23:15–00:23)
 
 - Mana Well was on: 6.6 mana/s regenerated even while casting (29 MP5 = 5.8/s) and 25.2/s after 5 s without spending (Spirit 20.1 + Mana Well 5.8).
-- Mana: pulls started at a median 89% (Dec 5: 54%); 11 of 48 dipped below 15% (Dec 5: 21 of 45). Cannibalize restored 13,500 mana and Shield Specialization 30,400. Outside the five-second rule 10% of pull time.
+- Mana: pulls started at a median 89% (5 Dec: 54%); 11 of 48 dipped below 15% (5 Dec: 21 of 45). Cannibalize restored 13,500 mana and Shield Specialization 30,400. Outside the five-second rule 10% of pull time.
 - Mana still limits threat in 5-mob pulls. You cast Consecration on 57% of its cooldowns. With 5 targets, Consecration gives more threat per mana than Judgement, so extra mana buys a lot: Intellect is worth about 0.8 and MP5 0.46 in these pulls (with Mana Well counted). The model even prefers Consecration over Judgement when mana is short in 5-mob pulls.
 - Mobs: median level 41, 5 attackers per pull, 0.90 swings/s on you, median pre-mitigation swing 242. A third of damage taken came from specials (Bladestorm, Strike, Cleave, Mortal Strike), which are physical and blockable (212 of 668 were partly blocked).
 - Incoming attack table: miss 6.5%, dodge 6.5%, parry 4.7%, crit 3.0%, no crushing blows.
-- Block value, exact integers: 37 before the dungeon (Heart of Agamaggan + necklace), 45 with Twilight Barrier, 59 after Zarmok's Plated Signet. The Signet's +11 added 14 at unchanged attack power, so Shield Specialization multiplies "+X block value" items too. Best fit for all logs and the sheet: **block value = 1.3 × (shield block + item block value) + Strength/20 − 2.** Whether the necklace is multiplied is inferred from that fit, not tested directly.
-- Block rates: base 5.9%; Redoubt +21.3% ± 1.7; **Holy Shield +28.7% ± 3.0** (matches the tooltip, unlike Dec 5's +19.4%); both +44.2%.
+- Block value, exact integers: 37 before the dungeon (Heart of Agamaggan + necklace), 45 with Twilight Barrier, 59 after Zarmok's Plated Signet. The Signet's +11 added 14 at unchanged attack power, so Shield Specialization multiplies "+X block value" items too. Best fit for all logs and the sheet: block value = 1.3 × (shield block + item block value) + Strength/20 − 2. Whether the necklace is multiplied is inferred from that fit, not tested directly.
+- Block rates: base 5.9%; Redoubt +21.3% ± 1.7; Holy Shield +28.7% ± 3.0 (matches the tooltip, unlike 5 Dec's +19.4%); both +44.2%.
 - Your white swings: 0 misses in 527 swings at 4.5% hit (melee hit capped); dodged 1.7%, parried 4.0%.
 - Retribution Aura: 16–18 per hit all night, which is rank 3 at your spell power (rank 4 was trained after the dungeon).
 - No Mithril Shield Spike hits: Twilight Barrier has no spike.
@@ -143,7 +143,7 @@ Formula that fits: shield block × 1.3 + necklace + Strength / 20.
 
 - Armor formula: 654 ordinary hits on you came through at 0.884 × the Classic formula, armor / (armor + 400 + 85 × mob level). That ratio is constant from level-35 to level-47 mobs, and the leftover 0.88 is Improved Righteous Fury's 12%. Your white hits on mobs also match the formula (actual/predicted 1.006).
 - Defense: the incoming attack table matches the Classic defense formula against level-43 mobs: miss 6.3% vs 5.9% predicted, dodge 5.9% vs 6.4%, parry 5.9% vs 5.9%, crit 3.7% vs 4.1%.
-- Blocks stop 38 damage each (median of 431 partial blocks on Dec 5, and 1,097 on Dec 1).
+- Blocks stop 38 damage each (median of 431 partial blocks on 5 Dec, and 1,097 on 1 Dec).
   - The logged blocked amount is the actual damage prevented: a blocked hit plus its blocked amount equals an unblocked hit from the same mob type, within 0–6% across 9 mob types.
   - This matches the character sheet's block value (see "Block value: how it adds up").
 - Retribution Aura: 1,453 of 1,529 procs were from hits on you. Mobs landed 143 swings on party members, and none produced Ret Aura damage for you.
@@ -174,11 +174,11 @@ Formula that fits: shield block × 1.3 + necklace + Strength / 20.
 
   | Log | Mob level (median) | Redoubt | Holy Shield |
   |---|---|---|---|
-  | Nov 10 | 19 | +19.3% ± 1.4 | not talented |
-  | Nov 18 | 30 | +23.7% ± 1.2 | not talented |
-  | Nov 24 | 37 | +26.3% ± 1.0 | not talented |
-  | Dec 1 | 37 | +25.3% ± 1.2 | +30.5% ± 4.2 |
-  | Dec 5 | 43 | +23.7% ± 1.9 | +19.4% ± 2.2 |
+  | 10 Nov | 19 | +19.3% ± 1.4 | not talented |
+  | 18 Nov | 30 | +23.7% ± 1.2 | not talented |
+  | 24 Nov | 37 | +26.3% ± 1.0 | not talented |
+  | 1 Dec | 37 | +25.3% ± 1.2 | +30.5% ± 4.2 |
+  | 5 Dec | 43 | +23.7% ± 1.9 | +19.4% ± 2.2 |
 
   Ruled out:
   - Fully absorbed swings hiding blocks: +18% and +21% even counting all of them.
@@ -198,7 +198,7 @@ Formula that fits: shield block × 1.3 + necklace + Strength / 20.
   - Holy Strike: 0.43 per SP, pinned down by the Crusader bonus (+54 = 0.43 × 127).
   - Tooltips include spell power.
 - The 4 Dec cut reduced coefficients for Seal of Fury, Judgement of Fury and Holy Shield. 0.429 × 0.82 = 0.35 and 0.08 × 0.82 = 0.066, matching the Judgement and Holy Shield fits. Holy Strike (0.43) and Consecration (0.042) kept their Classic values.
-- Judgement of the Crusader: acts as +127 spell power against the judged target, and doesn't affect Retribution Aura. Judgement of Fury doesn't remove it. Details are in `claude/forever-prot-rotation.md`.
+- Judgement of the Crusader: acts as +127 spell power against the judged target, and doesn't affect Retribution Aura. Judgement of Fury doesn't remove it. Details are in the [rotation guide](forever-prot-rotation.md#judgement-of-the-crusader).
 - Your white swings: 1.6% miss (with 3% hit), 2.6% dodged, 4.1% parried, 9.3% glancing at 84% damage, about 30% lost to mob armor.
 - Judgement misses 5.2% even with 3% hit (Precision covers melee only).
 - Pull size: about 2.5 mobs on average (1.27 incoming swings per second). Median unmitigated hit 164.
@@ -206,7 +206,7 @@ Formula that fits: shield block × 1.3 + necklace + Strength / 20.
 - The December class tuning (announced for 4 and 7 Dec: Righteous Fury all threat 80%, was 33%; Seal of Fury, Judgement of Fury and Holy Shield damage about −18%; Seal of Fury's absorb 100% of its damage, was 50%; Improved Righteous Fury 12%, was 9%) was already live in the 5 Dec log, so every number here is post-tuning. Hits on you land at 0.884 of the armor formula with Righteous Fury up on 5, 6 and 8–9 Dec. Holy Shield and Seal of Fury per hit match at the same spell power on 5 and 6 Dec, and are within 2% on 8–9 Dec. Light's Fury shields are 0.93–1.0 of each seal hit on 6 and 8–9 Dec. Nothing measured changed across 7 Dec.
 - Other damage sources: Mithril Shield Spike (18 per block), Touch of the Grave (9.4 DPS) and Windfury Totem (6.5 DPS).
 
-Model vs log (v2 calibration check, level 44 sheet, your Dec 5 cast rates; damage per combat second):
+Model vs log (v2 calibration check, level 44 sheet, your 5 Dec cast rates; damage per combat second):
 
 | Source | Model | Log |
 |---|---|---|
@@ -221,7 +221,7 @@ Model vs log (v2 calibration check, level 44 sheet, your Dec 5 cast rates; damag
 
 ## Inputs used
 
-Level 46 sheet (7 Dec, Kings, Fortitude, Divine Spirit, camp buff with Mana Well and Sharpening Wheel): 4,796 HP (5,411 in Krol'dok with Blood Pact), 2,099 mana, 4,504 armor, 249 Defense, 6.3% dodge, 6.7% parry, 6% block (5.9% in the log), 179 Str, 73 Agi, 284 Sta, 81 Int, 126 Spi, 476 AP, 67 spell damage (89 in Krol'dok), 4.5% hit, 11.5% crit, 29 MP5 (Mana Well). Sacrificial Sword 89–112 on the sheet. Block value 59: 1.3 × (Twilight Barrier 21 + necklace 8 + Signet 11) + 179/20 − 2. Full gear list in memory (forever-gear).
+Level 46 sheet (7 Dec, Kings, Fortitude, Divine Spirit, camp buff with Mana Well and Sharpening Wheel): 4,796 HP (5,411 in Krol'dok with Blood Pact), 2,099 mana, 4,504 armor, 249 Defense, 6.3% dodge, 6.7% parry, 6% block (5.9% in the log), 179 Str, 73 Agi, 284 Sta, 81 Int, 126 Spi, 476 AP, 67 spell damage (89 in Krol'dok), 4.5% hit, 11.5% crit, 29 MP5 (Mana Well). Sacrificial Sword 89–112 on the sheet. Block value 59: 1.3 × (Twilight Barrier 21 + necklace 8 + Signet 11) + 179/20 − 2. The full gear list is not in this repository.
 
 Talents in the model:
 - Holy Shield rank 2.
@@ -233,10 +233,11 @@ Talents in the model:
 - Precision 3/3.
 - Not modeled: Swift Judgement's mana saving.
 
-Still assumed:
-- (Settled 9 Dec.) Righteous Fury's bonuses multiply: Holy threat ×1.8 × 1.9 = ×3.42. The threat samples beside the log in 31 Wailing Caverns pulls give white swings 1.805 ± 0.029 and Holy damage 3.463 ± 0.060 threat per damage with Righteous Fury up, a Holy-to-physical ratio of 1.92: multiplying predicts 1.90, adding 1.50. With it down both read 1.00. The model used to add (×2.7).
+The logs settled on 9 Dec that Righteous Fury's bonuses multiply: Holy threat ×1.8 × 1.9 = ×3.42. The threat samples beside the log in 31 Wailing Caverns pulls give white swings 1.805 ± 0.029 and Holy damage 3.463 ± 0.060 threat per damage with Righteous Fury up, a Holy-to-physical ratio of 1.92: multiplying predicts 1.90, adding 1.50. With it down both read 1.00. Before 9 Dec the model added them (×2.7).
 
-  Boss records also identify the rank of Improved Righteous Fury during older runs. At rank three with Righteous Fury active, the median damage from ordinary swings was 91.35% of the armor-only prediction on 1 December (52 swings) and 88.32% on 5 December (8 swings). This supports using different mitigation values across those runs. [Archive comparison](../docs/parser-validation.md#december-tuning-in-the-archived-logs)
+Boss records also identify the rank of Improved Righteous Fury during older runs. At rank three with Righteous Fury active, the median damage from ordinary swings was 91.35% of the armor-only prediction on 1 December (52 swings) and 88.32% on 5 December (8 swings). This supports using different mitigation values across those runs. [Archive comparison](../docs/parser-validation.md#december-tuning-in-the-archived-logs)
+
+Still assumed:
 - 15% of incoming damage is magic.
 - 1% spell crit per 54 Intellect.
 - The expertise conversion.
@@ -270,7 +271,7 @@ Still assumed:
 
 ## Change log
 
-- v1, 6 Dec 2026: first version, built from the level 44 sheet, the Dec 1 and Dec 4 hotfixes, and Retribution Aura rank 3 values.
+- v1, 6 Dec 2026: first version, built from the level 44 sheet, the 1 Dec and 4 Dec hotfixes, and Retribution Aura rank 3 values.
 - v1.1, 6 Dec 2026: confirmed Improved Retribution Aura was removed in Forever. Weights unchanged.
 - v2, 6 Dec 2026: added Redoubt, Reckoning 3/5, Toughness 3/5, Shield Specialization and Improved Righteous Fury with a block simulation. Calibrated every ability value, miss rate, cast rate and fight input to the 5 Dec log. Confirmed the armor and defense formulas and Ret Aura behavior. Added mob armor, glancing, Shield Spike, Touch of the Grave and Windfury. Added weights for expertise, crit, dodge, parry, block and block value. Item picks unchanged.
 - v2.1, 6 Dec 2026: moved to the level 45 sheet and Holy Shield rank 2. Wrongly added Kings on top of a sheet that already had it (HP 4,928 instead of 4,526); fixed in v3.2.
@@ -282,13 +283,13 @@ Still assumed:
 - v3.4, 6 Dec 2026 (block value): blocks stop 38 damage each in the logs. Calibrated with an "effective shield block" of 25.5 divided through Improved Righteous Fury; v3.5 replaced this with the actual formula. Block chance 1.48 → 1.74, Defense 0.39 → 0.41.
 - v3.5, 6 Dec 2026 (sheet block value 37, necklace, shield):
   - Extra block value found: Dragon's Blood Necklace, +8.
-  - Shield Specialization multiplies only the shield's own 17 block; it doesn't multiply the necklace or Strength. This is the only formula that fits both the sheet (37) and the Dec 5 log (38).
+  - Shield Specialization multiplies only the shield's own 17 block; it doesn't multiply the necklace or Strength. This is the only formula that fits both the sheet (37) and the 5 Dec log (38).
   - Improved Righteous Fury applies before the block, so blocks remove the full block value. v3.4 had wrongly applied the 0.88 to the block too.
   - Weights: flat block value 1.40 → 1.22, with shield block 1.59; Strength 0.22 → 0.21. Block chance (1.74) and Defense (0.41) unchanged. Item picks unchanged.
-- v3.6, 6 Dec 2026 (level 46, Reckoning 4/5): Reckoning set to 32% after a block and 80% after a crit, assumed linear from the 3/5 tooltip. Extra attacks 0.143 → 0.185 per second in pulls, threat +1.9%. Block chance 1.74 → 1.83, dodge/parry 2.23 → 2.29, expertise 2.04 → 2.11; every other weight moved 0.01 or less. 
+- v3.6, 6 Dec 2026 (level 46, Reckoning 4/5): Reckoning set to 32% after a block and 80% after a crit, assumed linear from the 3/5 tooltip. Extra attacks 0.143 → 0.185 per second in pulls, threat +1.9%. Block chance 1.74 → 1.83, dodge/parry 2.23 → 2.29, expertise 2.04 → 2.11; every other weight moved 0.01 or less.
 - v3.7, 6 Dec 2026 (level 46 sheet): new sheet with Bloodmaster's Ring and all usual buffs, including the camp buff (+211 armor, +9 attributes). Higher health makes Stamina relatively less valuable, so most weights rose 5–10% relative to it; dodge/parry 2.29 → 2.70, block chance 1.83 → 2.06, Defense 0.41 → 0.47. Item picks unchanged. Fight values still come from the level-44 Uldaman log.
-- v3.8, 7 Dec 2026 (Spirit in combat): the Dec 5 log shows Spirit regen works in combat outside the five-second rule (0 mana/s within 5 s of spending, 18.8 mana/s after; 15.8% of pull time outside the rule). Added as `OUT5_FRAC`. Spirit 0 → 0.025; extra baseline mana lowers Intellect 0.52 → 0.46 and MP5 0.31 → 0.28. Krol'dok Warplate Helmet over Icemetal Barbute widened to +4.2. v3.0–3.7 wrongly said Spirit does nothing during a pull.
-- v3.9, 7 Dec 2026 (Krol'dok log): calibrated to the 6 Dec Krol'dok Stronghold log and gear (see that section). Block value formula changed to 1.3 × (shield + all block-value items) + Strength/20 − 2; the v3.5 fit (talent on the shield only) was wrong. Holy Shield pooled to +24%, Redoubt +23.5%. Melee hit capped. Retribution Aura rank 4. Weights rose relative to Stamina because health is now 5,411 and damage taken is lower; Intellect 0.46 → 0.99 because 5-mob pulls make Consecration the best use of mana. Character values partly estimated pending a new sheet.
+- v3.8, 7 Dec 2026 (Spirit in combat): the 5 Dec log shows Spirit regen works in combat outside the five-second rule (0 mana/s within 5 s of spending, 18.8 mana/s after; 15.8% of pull time outside the rule). Added as `OUT5_FRAC`. Spirit 0 → 0.025; extra baseline mana lowers Intellect 0.52 → 0.46 and MP5 0.31 → 0.28. Krol'dok Warplate Helmet over Icemetal Barbute widened to +4.2. v3.0–3.7 wrongly said Spirit does nothing during a pull.
+- v3.9, 7 Dec 2026 (Krol'dok log): calibrated to the 6 Dec Krol'dok Stronghold log and gear (see that section). Block value formula changed to 1.3 × (shield + all block-value items) + Strength/20 − 2; the v3.5 fit (talent on the shield only) was wrong. Holy Shield pooled to +24%, Redoubt +23.5%. Melee hit capped. Retribution Aura rank 4. Weights rose relative to Stamina because health rose to 5,411 and damage taken is lower; Intellect 0.46 → 0.99 because 5-mob pulls make Consecration the best use of mana. Character values partly estimated pending a new sheet.
 - v3.10, 7 Dec 2026 (new sheet): stats from the 7 Dec sheet; still level 46 (v3.9 said 47). Camp buff includes Mana Well (29 MP5, confirmed in the log) and Sharpening Wheel (+20 Str), which confirms the block value formula (58.95 vs 59 measured). Five-second-rule time 10.2% in Krol'dok. Intellect 0.99 → 0.79, MP5 0.56 → 0.46; other weights moved 0.03 or less. Icemetal Barbute alone now scores 32.6 vs the Krol'dok helmet's 31.5, but the helmet's 3-piece +5 Defense (3.6) keeps it ahead.
 - v3.11, 7 Dec 2026 (general-purpose weights): added buff-independent weights (self-buffs only, both nights' mana states, average of 5-mob pulls and single target) as the weights for gear decisions. Fully buffed weights kept below for reference.
 - v3.12, 9 Dec 2026 (class tuning check): Righteous Fury's +80% and +90% are now inputs (`RF_ALL`, `RF_HOLY`); numbers and weights unchanged. The 4 and 7 Dec tuning was checked against the logs: everything measurable was live by 5 Dec (see "What the combat logs confirmed"). Had Righteous Fury still been at 33%, threat would be 19% lower, but no weight would move by more than 0.06 (expertise per 1%; Intellect 0.03).
