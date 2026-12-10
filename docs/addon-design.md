@@ -499,7 +499,7 @@ missing one is recorded in the snapshot's `missing` or `api` fields, never an er
 ## Test scenarios (harness in `tests/`)
 
 1. All code loads under Lua 5.1 with no error; `/fpl` exists; login prints one line.
-2. The real schema-1 file (`tests/fixtures/sv_v1_real.lua`) upgrades to schema 2 and
+2. The real schema-1 file (`tests/fixtures/sv_v1_real.lua`) upgrades to the current schema and
    keeps `debug` and `probe`.
 3. Baseline snapshot after login holds the probe's values (stats, 6 auras with Kings from
    "player", 14 ranked talent nodes and 37 points, Holy Shield at slot 49 with its 4

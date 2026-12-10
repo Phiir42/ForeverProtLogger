@@ -17,7 +17,7 @@ These are the highest-threat shared priorities found for snapshot #13 with at le
 
 The two pack profiles together used 62 Holy Shield casts in the shared priorities, compared with 34 recorded. They used 17 Fury casts, compared with 27 recorded. The single-attacker result draws on just two short fights with no observed Consecration ticks, so its projected gain depends on the enemy staying in the ground effect. The boss opener finishes low on mana. The local report also compares priorities that retain the recorded ending mana and prevention on every pull. A new run is needed to measure how well the priorities work in play.
 
-When chaining pulls, the best tested priorities that retained ending mana and prevention gained **1.4%** modeled threat on Gahz'rilla, **3.4%** on one non-boss attacker, **10.3%** on 2–4 attackers and **3.7%** on 5+ attackers. On the boss, reserving mana kept the Crusader opener but delayed Holy Shield and passed up an early Consecration. The unrestricted boss priority ended at 4% mana, compared with 36% for the recorded buttons.
+When chaining pulls, the best tested priorities that retained ending mana and prevention gained 1.4% modeled threat on Gahz'rilla, 3.4% on one non-boss attacker, 10.3% on 2–4 attackers and 3.7% on 5+ attackers. On the boss, reserving mana kept the Crusader opener but delayed Holy Shield and passed up an early Consecration. The unrestricted boss priority ended at 4% mana, compared with 36% for the recorded buttons.
 
 ## Earlier level-45 analysis
 
@@ -38,9 +38,9 @@ This earlier analysis used the stat-weight model, combat logs from November 10 t
 | Hammer of Wrath (rank 1) | 295 | 6 s; target below 20%; 30 yd | 1 s cast |
 | Righteous Fury | 307 | lasts 30 min | — |
 
-- **Mana income:** Shield Specialization refunds 4% of max mana per block, at most once every 3 s (tooltip). That was about 20,000 mana in the log.
-- **The GCD isn't the limit.** Everything on cooldown uses about 3.6 of the 6.7 GCDs in every 10 s. Mana is the limit.
-- **You start most pulls short of mana.** Median 54% at the first cast; 21 of 45 pulls dropped below 15%.
+- Mana income: Shield Specialization refunds 4% of max mana per block, at most once every 3 s (tooltip). That was about 20,000 mana in the log.
+- The GCD isn't the limit. Everything on cooldown uses about 3.6 of the 6.7 GCDs in every 10 s. Mana is the limit.
+- You start most pulls short of mana. Median 54% at the first cast; 21 of 45 pulls dropped below 15%.
 
 ## Value per cast (model, level 45)
 
@@ -60,10 +60,10 @@ This earlier analysis used the stat-weight model, combat logs from November 10 t
 
 ## Judgement of the Crusader
 
-**How it behaves:**
-- **Tooltip:** increases Holy damage taken by "up to 127" for 40 s, refreshed by your melee hits. One application lasts the whole fight; logged windows ran 4–89 s, ending mostly on the mob's death.
-- **It works as +127 spell power against that target.** Each ability gains 127 × its own spell power coefficient. Retribution Aura gains nothing.
-- **Judgement of Fury (the taunt) doesn't remove it.** On Dec 5, 9 Judgements of Fury landed while it was up, and none of the 10 removals lined up with one. Your other Judgements do remove it.
+How it behaves:
+- Tooltip: increases Holy damage taken by "up to 127" for 40 s, refreshed by your melee hits. One application lasts the whole fight; logged windows ran 4–89 s, ending mostly on the mob's death.
+- It works as +127 spell power against that target. Each ability gains 127 × its own spell power coefficient. Retribution Aura gains nothing.
+- Judgement of Fury (the taunt) doesn't remove it. On Dec 5, 9 Judgements of Fury landed while it was up, and none of the 10 removals lined up with one. Your other Judgements do remove it.
 
 | Ability | Bonus per hit (Dec 5, non-crit) | 127 × coefficient |
 |---|---|---|
@@ -75,45 +75,45 @@ This earlier analysis used the stat-weight model, combat logs from November 10 t
 | Hammer of Wrath | +52 (336 → 388), one cast each | — |
 | Retribution Aura | none (18 → 18) | — |
 
-**Worth:** about +51 to +58 threat per second on the judged mob (+63 on the main target of a 3-mob pull).
+Worth: about +51 to +58 threat per second on the judged mob (+63 on the main target of a 3-mob pull).
 
-**Cost:** about 375 threat and 252 mana, once per target. That's the Judgement of Fury it replaces (304 threat) plus about 2 s without Seal of Fury (71 threat), and 112 mana for Seal of the Crusader plus 140 for Seal of Fury.
+Cost: about 375 threat and 252 mana, once per target. That's the Judgement of Fury it replaces (304 threat) plus about 2 s without Seal of Fury (71 threat), and 112 mana for Seal of the Crusader plus 140 for Seal of Fury.
 
-**When it pays off:**
-- **Single target:** after about 13–15 s, counting the Consecrations the mana could have bought. Use it on any fight longer than that. It adds about 17–20% single-target threat.
-- **AoE trash:** after about 25 s, and only on one mob. The same mana spent on Consecration helps every mob, so skip it on normal trash packs. Use it on a pack's long-lived elite or a caster you'll be holding for a while.
+When it pays off:
+- Single target: after about 13–15 s, counting the Consecrations the mana could have bought. Use it on any fight longer than that. It adds about 17–20% single-target threat.
+- AoE trash: after about 25 s, and only on one mob. The same mana spent on Consecration helps every mob, so skip it on normal trash packs. Use it on a pack's long-lived elite or a caster you'll be holding for a while.
 
-**Opener for a boss or long elite:**
-1. **Before the pull:** Seal of the Crusader (its 112 mana comes out of combat, before you drink to full), Righteous Fury, Retribution Aura, Blessing of Kings.
-2. **Pull with Judgement**, which applies Judgement of the Crusader.
-3. **Seal of Fury** right away.
-4. **Swift Judgement** to apply Judgement of Fury and its taunt while the regular Judgement is cooling down.
-5. **Holy Shield, Holy Strike**, then the single-target rotation below.
+Opener for a boss or long elite:
+1. Before the pull: Seal of the Crusader (its 112 mana comes out of combat, before you drink to full), Righteous Fury, Retribution Aura, Blessing of Kings.
+2. Pull with Judgement, which applies Judgement of the Crusader.
+3. Seal of Fury right away.
+4. Swift Judgement to apply Judgement of Fury and its taunt while the regular Judgement is cooling down.
+5. Holy Shield, Holy Strike, then the single-target rotation below.
 
 ## AoE (3+ mobs)
 
-**Before the pull:** Seal of Fury, Righteous Fury, Retribution Aura, Blessing of Kings. Use the Crusader opener only on a long-lived elite in the pack.
+Before the pull: Seal of Fury, Righteous Fury, Retribution Aura, Blessing of Kings. Use the Crusader opener only on a long-lived elite in the pack.
 
-**Pull:**
+Pull:
 1. Judge the most dangerous mob as it runs in (ranged, off the GCD, taunts).
 2. Consecration once they're stacked on you.
 3. Holy Shield.
 4. Holy Strike.
 
-**Then, when more than one is ready, cast in this order:**
-1. **Consecration**
-2. **Holy Shield**
-3. **Holy Strike**
-4. **Seal of Fury refresh**
-- **Judgement** whenever it's off cooldown, woven between GCDs. Use it on whichever mob is least secure, since it taunts.
-- **Swift Judgement** for an instant second Judgement on a loose mob, otherwise on cooldown.
-- **Exorcism (undead or demon packs)** to grab a loose mob: instant, ranged, about 930 threat at once, three times a Judgement. Consecration stays ahead of it for holding the whole pack.
+Then, when more than one is ready, cast in this order:
+1. Consecration
+2. Holy Shield
+3. Holy Strike
+4. Seal of Fury refresh
+- Judgement whenever it's off cooldown, woven between GCDs. Use it on whichever mob is least secure, since it taunts.
+- Swift Judgement for an instant second Judgement on a loose mob, otherwise on cooldown.
+- Exorcism (undead or demon packs) to grab a loose mob: instant, ranged, about 930 threat at once, three times a Judgement. Consecration stays ahead of it for holding the whole pack.
 
-**Mana:**
-- **From full mana**, the full rotation lasts about 42 s (43 s at 4 mobs); your pulls averaged 37 s.
-- **Starting at 60%** (your average), you can afford Consecration on about two-thirds of its cooldowns. Spend it at the start of the pull, when threat is lowest, and skip later casts once mobs are secure.
-- **When short, give up Consecration first.** Never drop Holy Strike or Holy Shield.
-- **Drinking to full before big pulls** lets you afford every Consecration and raises threat about 11% over starting at 60% (10% on single targets).
+Mana:
+- From full mana, the full rotation lasts about 42 s (43 s at 4 mobs); your pulls averaged 37 s.
+- Starting at 60% (your average), you can afford Consecration on about two-thirds of its cooldowns. Spend it at the start of the pull, when threat is lowest, and skip later casts once mobs are secure.
+- When short, give up Consecration first. Never drop Holy Strike or Holy Shield.
+- Drinking to full before big pulls lets you afford every Consecration and raises threat about 11% over starting at 60% (10% on single targets).
 
 | 3 mobs | Threat/s | Damage taken/s | Mana lasts from full |
 |---|---|---|---|
@@ -124,17 +124,17 @@ This earlier analysis used the stat-weight model, combat logs from November 10 t
 
 ## Single target
 
-**Open with Judgement of the Crusader** (see above) on anything that lives longer than about 15 s.
+Open with Judgement of the Crusader (see above) on anything that lives longer than about 15 s.
 
-**Cast in this order when more than one is ready:**
-1. **Holy Shield**
-2. **Holy Strike**
-3. **Seal of Fury refresh**
-- **Judgement** on cooldown, off the GCD. Judgement of Fury doesn't remove the Crusader debuff.
-- **Swift Judgement** on cooldown.
-- **Exorcism** on its 15 s cooldown against undead or demons. At 4.4 threat per mana it's as efficient as Judgement and three times better than Consecration here. The Crusader debuff should add about +55 per cast if it scales like Holy Strike.
-- **Consecration** only with spare mana. At 60% starting mana that's about half its cooldowns in a 37 s fight, and none in a 90 s boss fight, where even Judgement gets cut to about 60%.
-- **Hammer of Wrath:** see below.
+Cast in this order when more than one is ready:
+1. Holy Shield
+2. Holy Strike
+3. Seal of Fury refresh
+- Judgement on cooldown, off the GCD. Judgement of Fury doesn't remove the Crusader debuff.
+- Swift Judgement on cooldown.
+- Exorcism on its 15 s cooldown against undead or demons. At 4.4 threat per mana it's as efficient as Judgement and three times better than Consecration here. The Crusader debuff should add about +55 per cast if it scales like Holy Strike.
+- Consecration only with spare mana. At 60% starting mana that's about half its cooldowns in a 37 s fight, and none in a 90 s boss fight, where even Judgement gets cut to about 60%.
+- Hammer of Wrath: see below.
 
 | 1 mob | Threat/s | Damage taken/s | Mana lasts from full |
 |---|---|---|---|
@@ -147,12 +147,12 @@ This earlier analysis used the stat-weight model, combat logs from November 10 t
 
 Rank 1: 308–337 Holy, 295 mana, 1 s cast, 6 s cooldown, below 20% health. You've used it twice (Dec 5): 336 damage on a 2,676 HP mob, killing it, and 388 on a boss with the Crusader debuff up.
 
-- **For threat it's poor.** By the time a target is below 20%, it's about to die and threat no longer matters. At 3.1 threat per mana, 295 mana is nearly a whole Consecration you'd want in the next pull.
-- **Use it for:**
-  - **Runners:** mobs fleeing at low health, before they bring friends. It's ranged.
-  - **Boss execute** when you'll have mana left over at the end.
-  - **Damage** when the group is short on it.
-- **Skip it** on normal trash while you're mana-limited.
+- For threat it's poor. By the time a target is below 20%, it's about to die and threat no longer matters. At 3.1 threat per mana, 295 mana is nearly a whole Consecration you'd want in the next pull.
+- Use it for:
+  - Runners: mobs fleeing at low health, before they bring friends. It's ranged.
+  - Boss execute when you'll have mana left over at the end.
+  - Damage when the group is short on it.
+- Skip it on normal trash while you're mana-limited.
 
 ## Aura: Retribution
 
@@ -163,9 +163,9 @@ Your Devotion Aura is rank 5: +505 armor to the party within 30 yards. You have 
 | 3-mob trash pull | +5.7% | −10.4% | **−4.6%** |
 | Single target (boss) | +6.4% | −5.9% | +0.5% |
 
-- **Trash:** Retribution. Devotion would only win if you counted threat at less than 0.55× survival.
-- **Bosses:** a tie. Devotion wins only if you value survival a little more than threat, by the narrowest margin. Use Devotion when you're the one dying, Retribution when DPS are pulling threat.
-- **Not modeled:** Devotion's armor for the rest of your party. It matters when mobs hit them (AoE, loose adds), and it saves your healer some mana.
+- Trash: Retribution. Devotion would only win if you counted threat at less than 0.55× survival.
+- Bosses: a tie. Devotion wins only if you value survival a little more than threat, by the narrowest margin. Use Devotion when you're the one dying, Retribution when DPS are pulling threat.
+- Not modeled: Devotion's armor for the rest of your party. It matters when mobs hit them (AoE, loose adds), and it saves your healer some mana.
 
 ## Blessing on yourself: Kings
 
@@ -173,12 +173,12 @@ Kings beats Blessing of Wisdom by about 7.5% net, even though you're mana-limite
 
 ## Other abilities in your logs (not rotation buttons)
 
-- **Hammer of Justice** (77 casts, 50 mana): stun and interrupt for casters and runners.
-- **Templar's Bulwark** (57 casts, about a 4-minute cooldown): absorb equal to your max health for 8 s. Your emergency button, ahead of Divine Shield and Lay on Hands.
-- **Purify and Cleanse:** utility, not part of the threat or mana model.
-- **Holy Light** (365 mana): expensive. Each cast costs more than one Consecration, so let your healer heal you.
-- **Seal of Wisdom / Judgement of Wisdom:** small in your logs (400 and 66 mana). Not worth giving up Seal of Fury or the Crusader debuff for.
-- **Seal of Righteousness:** replaced by Seal of Fury for tanking.
+- Hammer of Justice (77 casts, 50 mana): stun and interrupt for casters and runners.
+- Templar's Bulwark (57 casts, about a 4-minute cooldown): absorb equal to your max health for 8 s. Your emergency button, ahead of Divine Shield and Lay on Hands.
+- Purify and Cleanse: utility, not part of the threat or mana model.
+- Holy Light (365 mana): expensive. Each cast costs more than one Consecration, so let your healer heal you.
+- Seal of Wisdom / Judgement of Wisdom: small in your logs (400 and 66 mana). Not worth giving up Seal of Fury or the Crusader debuff for.
+- Seal of Righteousness: replaced by Seal of Fury for tanking.
 
 ## The biggest change
 

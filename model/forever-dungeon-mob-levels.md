@@ -1,4 +1,4 @@
-# WoW: Forever — average mob level per dungeon (compiled 2026-12-06)
+# Average mob level per WoW: Forever dungeon (compiled 2026-12-06)
 
 ## Method
 - Original 19 dungeons: NPC listview on each `wowhead.com/forever/zone=<id>` page.

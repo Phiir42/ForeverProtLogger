@@ -1,3 +1,6 @@
+"""Tests of scripts/build_item_scores.py: which native pulls feed each encounter group, the check that a cached
+export comes from the same recording, and item variant keys."""
+
 import sys
 import unittest
 from pathlib import Path
