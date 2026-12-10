@@ -27,16 +27,14 @@ mitigation and the Krol'dok four-piece bonus. The
 [changelog](../CHANGELOG.md) lists the changes and the
 [archive checks](../docs/parser-validation.md) give the combat log evidence.
 
-- **Visual polish (Claude Code), branch `visual-polish`, worktree `C:\CharacterExport-visual`, draft PR 12 into
-  `claude/rotation-hint`.** PR 8's latest and `origin/master` (PRs 1-7, 10) are merged in; PR 9 isn't. Adds the
-  styled rotation panel (`RotationFrame.lua`, `/fpl rotation lock|scale`), the compact tooltip score lines with Shift
-  details, the settings page (`Options.lua`, `/fpl options`) and the minimap launcher (`Launcher.lua`). The suite
-  passes apart from `RealUnreadAuras.test_snapshot_12_stops`, which fails on `origin/master` too (local data). All of
-  it is mock-tested only. In-game checks: the panel's anchors and height, scale and saved position; the Shift redraw
-  through `RefreshData`; the Settings page (section headers, slider label, dropdowns); the addon compartment; the
-  button in EllesmereUI's minimap group (it rescans at the first PLAYER_ENTERING_WORLD and each ADDON_LOADED) and the
-  minimap checkbox against its hide hooks; the .toc icon `Spell_Holy_SealOfFury`. Next: look in game after the
-  deploy of 10 December.
+- **Visual polish (Claude Code), branch `visual-polish`, worktree `C:\CharacterExport-visual`, draft PR 12.**
+  Merged into `local/integration` after each change (the deploy branch; not pushed). Adds the styled rotation panel
+  (`RotationFrame.lua`; lock, scale, reset, fade out of combat), the compact tooltip score lines with Shift details,
+  the equipped-item tooltip (the worn item's own value per pull size from PR 15's `equipped[slot].scores`, and the
+  best bag or bank upgrade), the settings page (`Options.lua`, `/fpl options`) and the minimap launcher
+  (`Launcher.lua`, with a status line). The suite passes with 2 skips (local Zul'Farrak exports). All of it is
+  mock-tested only: [IN_GAME_CHECKS.md](IN_GAME_CHECKS.md) lists what needs a look in game and how to trigger each.
+  Next: go through that list after the next deploy.
 - **Slimmed snapshots.** Merged (PR 3, with the rotation check in PR 7):
   `restore_slimmed` gives slimmed snapshots their item tooltips and spellbook back from `DB.texts`. This goes beyond
   the "safe" list recorded here before: spell tooltips come back too, under the same exactly-one-covering-text rule,
