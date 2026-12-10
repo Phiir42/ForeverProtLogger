@@ -81,6 +81,11 @@ def parse_toc(path):
     return meta, files, saved
 
 
+# The recorder's files: the .toc entries before ItemScores.lua, the first of the addon's other modules.
+_TOC_FILES = parse_toc(TOC_PATH)[1]
+CORE_FILES = [os.path.join(ADDON_DIR, f) for f in _TOC_FILES[:_TOC_FILES.index("ItemScores.lua")]]
+
+
 def lua_type(v):
     return _lua_type(v)
 

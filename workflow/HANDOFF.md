@@ -174,15 +174,11 @@ define, so `fe.<name>` works as before. A `mock.patch.object(fe, ...)` reaches o
 itself: the tests patch `load_sv` and `load_constants`, which `build` and `main` call there. A new test that
 patches a name used inside one of the modules has to patch that module.
 
-Not started: the Lua file. Wait until no open branch edits it (check each head with `git merge-tree`); PR 63 (0.5.3)
-edits it.
-
-`addon/ForeverProtLogger/ForeverProtLogger.lua` (3,499 lines) splits by its banners into files listed in the `.toc` in
-the same order, sharing the addon's namespace table: utilities and the compatibility layer, tooltips and the copy
-popup, events and the clock, snapshots and the bank, pull windows and threat samples, automatic combat logging, the
-probe, and commands. `tests/harness.py` loads the files in `.toc` order, so the mock tests need no change. The
-deploy script copies what the `.toc` lists. Each new file needs a version-bump decision under the AGENTS.md rule,
-because it changes the addon.
+`addon/ForeverProtLogger/ForeverProtLogger.lua` is split the same way (0.5.4) into eight files the `.toc` loads in
+banner order: `ForeverProtLogger.lua`, `Tooltips.lua`, `Events.lua`, `Snapshots.lua`, `Pulls.lua`, `Autolog.lua`,
+`Probe.lua` and `Commands.lua`. Shared state goes through `ns.core` (see "Platform rules" in
+[addon design](../docs/addon-design.md)). A test that loads an explicit file list takes the recorder's files from
+`harness.CORE_FILES`.
 
 ## Rotation display (Claude Code)
 

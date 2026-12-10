@@ -4,7 +4,7 @@ A WoW: Forever addon (`/fpl`) and Python companion scripts. Together they feed t
 
 The [project vision](docs/project-vision.md) describes the local character simulator, encounter-specific gear scores in item tooltips, and rotation optimization. For work with Codex or Claude Code, see the [shared instructions](AGENTS.md) and [project handoff](workflow/HANDOFF.md).
 
-## Status (0.5.3)
+## Status (0.5.4)
 
 Item tooltips compare a bag item or an item link with your equipped gear for each recorded encounter. The score table also holds each worn item's own value, which is what taking it off would lose. See [Encounter gear scores](#encounter-gear-scores).
 
@@ -22,7 +22,8 @@ For the level-47 Zul'Farrak run, `fpl_export.py --snapshot 2 --instance "Zul'Far
 
 ```
 addon/ForeverProtLogger/
-                     the addon: recorder (ForeverProtLogger.lua), item tooltip scores (ItemScores.lua), the rotation
+                     the addon: recorder (ForeverProtLogger.lua, Tooltips.lua, Events.lua, Snapshots.lua, Pulls.lua,
+                     Autolog.lua, Probe.lua, Commands.lua), item tooltip scores (ItemScores.lua), the rotation
                      list (Rotation.lua) and its panel (RotationFrame.lua), settings page (Options.lua), minimap button
                      (Launcher.lua), key bindings (Bindings.xml) and manifest
 pipeline/            PC pipeline: parse_combatlog.py (native log), fpl_export.py (SavedVariables + logs -> model inputs;

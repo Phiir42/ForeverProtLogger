@@ -2,7 +2,7 @@
 
 Run from the repository root: .venv\Scripts\python.exe tests\measure_scenarios.py [--top N]
 
-All six addon files load as the .toc lists them, with the rotation table, a score table and the styled panel.
+All the addon files load as the .toc lists them, with the rotation table, a score table and the styled panel.
 Each scenario reports:
 - Lua lines run in each addon file (a line hook, so exact; a line is a few VM instructions);
 - kilobytes allocated inside the addon's own handlers (every OnUpdate, OnEvent, C_Timer callback and the

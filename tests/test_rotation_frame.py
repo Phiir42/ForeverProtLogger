@@ -6,7 +6,7 @@ import os
 import unittest
 
 from harness import ADDON_DIR
-from test_rotation_display import HIDDEN_COOLDOWNS, MAIN, ROTATION, Base
+from test_rotation_display import CORE_FILES, HIDDEN_COOLDOWNS, ROTATION, Base
 
 VIEW = os.path.join(ADDON_DIR, "RotationFrame.lua")
 
@@ -14,7 +14,7 @@ VIEW = os.path.join(ADDON_DIR, "RotationFrame.lua")
 class StyledBase(Base):
     def start(self, prelude="", data=True, level=None, unverified=True):
         from harness import Game
-        self.g = Game(addon_files=[MAIN, ROTATION, VIEW], prelude=prelude, unverified=unverified)
+        self.g = Game(addon_files=[*CORE_FILES, ROTATION, VIEW], prelude=prelude, unverified=unverified)
         if data:
             self.install(level)
         self.g.login()

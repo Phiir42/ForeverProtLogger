@@ -5,12 +5,11 @@ nameplate threat in combat is what the display's per-pull `reads` record will sh
 import os
 import unittest
 
-from harness import ADDON_DIR, Game
+from harness import ADDON_DIR, CORE_FILES, Game
 
 import checkout_paths  # noqa: F401  (pipeline/ and model/ on the import path)
 from rotation_search import Action, RotationRules, run_priority
 
-MAIN = os.path.join(ADDON_DIR, "ForeverProtLogger.lua")
 ROTATION = os.path.join(ADDON_DIR, "Rotation.lua")
 NAMES = ("Judgement", "Swift Judgement", "Seal of Fury", "Seal of the Crusader", "Holy Strike", "Holy Shield",
          "Consecration", "Hammer of Wrath")
@@ -33,7 +32,7 @@ end
 
 class Base(unittest.TestCase):
     def start(self, prelude="", data=True, level=None, unverified=True):
-        self.g = Game(addon_files=[MAIN, ROTATION], prelude=prelude, unverified=unverified)
+        self.g = Game(addon_files=[*CORE_FILES, ROTATION], prelude=prelude, unverified=unverified)
         if data:
             self.install(level)
         self.g.login()
