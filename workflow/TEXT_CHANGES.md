@@ -49,6 +49,8 @@ New panel note: "Aura: Devotion (now Retribution)" / "Aura: Devotion (none up)".
 
 New in the badge: in auto mode, the attackers counted in the pull, as in "2-4 mobs (3)".
 
+Width slider tooltip: "The panel's least width. Auto fits the text; longer text still widens it." -> "The panel's smallest width. Auto fits the text, and longer text still widens the panel."
+
 ## /fpl rotation chat lines (Rotation.lua)
 
 - "rotation display shown/hidden. /fpl rotation help for more" -> "rotation panel shown/hidden. /fpl rotation help for more"
