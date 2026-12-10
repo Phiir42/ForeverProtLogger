@@ -1,7 +1,7 @@
 """Tests for the model's command-line modes (model/model_modes.py) and its unchanged default run.
 
-The default run must print exactly what it printed before the modes were added (fixtures/model_default_output.txt,
-saved from the unmodified model). The modes are tested on made-up inputs files, and on the real one when the
+The default run must print exactly fixtures/model_default_output.txt: a regression check, regenerated on purpose
+when a model change moves the default weights (last: Redoubt on every swing, 2026-12-10). The modes are tested on made-up inputs files, and on the real one when the
 SavedVariables and combat log are on this machine.
 """
 import contextlib
@@ -48,7 +48,7 @@ def inputs_file(**over):
 
 
 class DefaultRunUnchanged(unittest.TestCase):
-    def test_no_arguments_prints_what_the_unmodified_model_printed(self):
+    def test_no_arguments_prints_the_saved_default_output(self):
         got = subprocess.run([sys.executable, MODEL], capture_output=True, text=True, cwd=ROOT, check=True).stdout
         with open(os.path.join(ROOT, "tests", "fixtures", "model_default_output.txt"), encoding="utf-8") as f:
             self.assertEqual(got, f.read())
