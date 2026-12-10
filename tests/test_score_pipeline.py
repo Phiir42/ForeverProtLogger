@@ -194,7 +194,7 @@ class ScorePipeline(unittest.TestCase):
         self.assertEqual(game.G.FPLGearScores.level, 48)
         self.assertRegex(text, r"Gahz'rilla \(1 pull\)  -\d")
         self.assertRegex(text, r"Single target \(2 pulls\)  [+-]\d")
-        self.assertRegex(text, r"\n  2-4 mobs  [+-]\d")               # 3 pulls or more: no count shown; near 0
+        self.assertRegex(text, r"\n  2-4 mobs  (?:[+-]\d|0\.0\n)")  # 3 pulls or more: no count shown; near 0
                                                                       # since the worn Drape's resistances count
         self.assertRegex(text, r"\n  5\+ mobs  -\d")
         profiles = game.G.FPLGearScores.profiles
