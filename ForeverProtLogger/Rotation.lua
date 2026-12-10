@@ -465,6 +465,58 @@ function R.glow(name)
 end
 R.glows = {}
 
+-- What the highlight can read on the bars, said in chat and saved in FPLRotationDB.button_check.
+function R.checkButtons(say)
+    local out = {}
+    local function add(line) table.insert(out, line); say(line) end
+    add("GetActionInfo: " .. type(GetActionInfo) .. ", GetMacroSpell: " .. type(GetMacroSpell)
+        .. ", C_ActionBar: " .. type(C_ActionBar))
+    local found = 0
+    for _, prefix in ipairs(BARS) do
+        local n, slots, sample = 0, 0, nil
+        for i = 1, (prefix == "BT4Button" and 120 or 12) do
+            local button = _G[prefix .. i]
+            if type(button) == "table" then
+                n = n + 1
+                local slot = button.action
+                local from = "field"
+                if not plainNumber(slot) and button.GetAttribute then
+                    local ok, value = pcall(button.GetAttribute, button, "action")
+                    slot, from = ok and value or nil, "attribute"
+                end
+                if plainNumber(slot) then
+                    slots = slots + 1
+                    if not sample then
+                        local ok, kind, id = pcall(GetActionInfo, slot)
+                        sample = string.format("%s%d slot %d (%s): %s %s %s -> %s", prefix, i, slot, from,
+                            ok and "ok" or "error", secret(kind) and "secret" or tostring(kind),
+                            secret(id) and "secret" or tostring(id), tostring(slotSpell(slot)))
+                    end
+                elseif not sample then
+                    sample = prefix .. i .. ": slot " .. (secret(slot) and "secret" or tostring(slot))
+                end
+            end
+        end
+        if n > 0 then
+            found = found + n
+            add(string.format("%s: %d buttons, %d with a slot. %s", prefix, n, slots, sample or ""))
+        end
+    end
+    if found == 0 then add("No known action bar buttons found.") end
+    R.bar_time = nil
+    local names = {}
+    for name, list in pairs(buttonsByName()) do table.insert(names, name .. " x" .. #list) end
+    table.sort(names)
+    add("Spells on buttons: " .. (#names > 0 and table.concat(names, ", ") or "none"))
+    local shown = 0
+    for _, g in pairs(R.glows) do if g:IsShown() then shown = shown + 1 end end
+    add(string.format("Outlines made: %d, shown: %d, setting: %s, frame shown: %s, last error: %s",
+        (function() local c = 0; for _ in pairs(R.glows) do c = c + 1 end; return c end)(), shown,
+        tostring(settings().buttons ~= false), tostring(frame and frame:IsShown() or false), R.glow_error or "none"))
+    local db = FPLRotationDB
+    if type(db) == "table" then db.button_check = { time = time(), lines = out } end
+end
+
 -- Display ------------------------------------------------------------------------------------------------
 
 local LINES = 11
@@ -564,7 +616,8 @@ function R.refresh()
         i = i + 1
         lines[i]:SetText("|cff909090Low on mana: a lower Consecration rank.|r")
     end
-    pcall(R.glow, pick)
+    local ok, err = pcall(R.glow, pick)
+    if not ok then R.glow_error = tostring(err) end
     if #d.new > 0 and i < LINES then
         i = i + 1
         local names = table.concat(d.new, ", ", 1, math.min(#d.new, 3)) .. (#d.new > 3 and ", ..." or "")
@@ -623,6 +676,8 @@ function R.command(arg, say)
         say("rotation display " .. ((frame and frame:IsShown()) and "shown" or "hidden") .. ". /fpl rotation help for more")
     elseif arg == "show" or arg == "on" then R.show(true)
     elseif arg == "hide" or arg == "off" then R.show(false)
+    elseif arg == "check" then
+        R.checkButtons(say)
     elseif arg == "buttons" then
         s.buttons = s.buttons == false
         R.dirty = true
@@ -640,6 +695,7 @@ function R.command(arg, say)
         say("/fpl rotation                show or hide the display")
         say("/fpl rotation auto|boss|1|2-4|5+  pick the pull size (now " .. s.profile .. ")")
         say("/fpl rotation buttons        turn the action bar highlight on or off")
+        say("/fpl rotation check          what the action bar highlight can see (saved for the PC)")
         say("/fpl rotation reads          what the game let the display read in the last pull")
     else
         local found = arg == "auto"

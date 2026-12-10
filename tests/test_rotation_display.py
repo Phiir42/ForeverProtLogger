@@ -248,6 +248,10 @@ class RotationDisplay(Base):
         self.assertEqual(self.glowing(), [3])
         g.slash("/fpl rotation")                                       # hiding the frame clears the bar
         self.assertEqual(self.glowing(), [])
+        g.slash("/fpl rotation check")
+        lines = list(g.G.FPLRotationDB.button_check.lines.values())
+        self.assertIn("ActionButton: 3 buttons, 3 with a slot.", lines[1])
+        self.assertIn("Spells on buttons: Consecration x1, Seal of Fury x1, Swift Judgement x1", lines)
 
     def test_a_single_target_counts_without_nameplates(self):
         g = self.start()
