@@ -213,9 +213,10 @@ def simulate(m, d, p, c, b0, n_mobs, speed, tal):
                 hs_ch = 0
         red_on = red_left > 0 and ti <= red_end
         B = b0 + (hsb if hs_ch > 0 else 0.0) + (rb if red_on else 0.0)
-        h = 1.0 - avoid - c - B
-        if h < 0:
+        if avoid + c > 1.0:
             raise ValueError('attack table overflow')
+        B = min(B, 1.0 - avoid - c)    # one-roll table: block fills what avoidance and crits leave (low-level mobs)
+        h = 1.0 - avoid - c - B
         S_hit += h; S_crit += c; S_blk += B
         if hs_ch > 0:
             S_hs += B; S_hsup += 1
@@ -249,11 +250,14 @@ class SurvivalRateError(ValueError):
     """The incoming and recovery rates do not define a finite time to death."""
 
 
-def model(c=CHAR, f=FIGHT, t=TALENTS, a=ASSUMPTIONS, swaps=None, only_stamina_weight=False, **override):
+def model(c=CHAR, f=FIGHT, t=TALENTS, a=ASSUMPTIONS, swaps=None, only_stamina_weight=False, threat_only=False,
+          **override):
     """swaps: optional {key: {stat name: change}}, net stat changes (an item swap) evaluated in one step, so a
     loss below a cap (hit) counts; the result then also has 'swaps': {key: dict(value, ln_ttd, threat)}, value in
     Stamina-equivalents (survival + LAM x threat, as the weights). Swap-only callers can request just the
-    Stamina weight used for normalization. "Shield spike damage" changes damage per spike proc."""
+    Stamina weight used for normalization. "Shield spike damage" changes damage per spike proc. threat_only (the
+    rotation simulator) also runs when absorbs and healing cover all modeled damage; its survival values are then
+    meaningless."""
     a = {**a, **{k: v for k, v in override.items() if k in a}}
     f = {**f, **{k: v for k, v in override.items() if k in f}}
     t = {**t, **{k: v for k, v in override.items() if k in t}}
@@ -285,9 +289,9 @@ def model(c=CHAR, f=FIGHT, t=TALENTS, a=ASSUMPTIONS, swaps=None, only_stamina_we
         sr = simulate((5 + 0.04 * dd) / 100, (st['DODGE'] + adj) / 100, (st['PARRY'] + adj) / 100,
                       max(0.0, 5 - 0.04 * dd) / 100, (st['BLOCK'] + adj) / 100, f['N_MOBS'], f['MOB_SPEED'], t)
         dh, de = st['HIT'] - c['HIT'], st['EXP'] - c['EXP']
-        l = 1 - (max(0.0, a['OWN_MISS'] - dh) + max(0.0, a['MOB_DODGE'] - de) + max(0.0, a['MOB_PARRY'] - de)) / 100
-        lj = 1 - max(0.0, a['JUDGE_MISS'] - dh) / 100
-        lc = 1 - max(0.0, a['CONS_MISS'] - dh) / 100
+        l = max(0.0, 1 - (max(0.0, a['OWN_MISS'] - dh) + max(0.0, a['MOB_DODGE'] - de) + max(0.0, a['MOB_PARRY'] - de)) / 100)
+        lj = max(0.0, 1 - max(0.0, a['JUDGE_MISS'] - dh) / 100)
+        lc = max(0.0, 1 - max(0.0, a['CONS_MISS'] - dh) / 100)
         lh, lr = 1 - a['HSH_MISS'] / 100, 1 - a['RET_MISS'] / 100
         cf = 1 + st['CRIT'] / 100                                   # melee crit (white swings), x2
         if c.get('HOLY_CRIT') is None:
@@ -315,10 +319,11 @@ def model(c=CHAR, f=FIGHT, t=TALENTS, a=ASSUMPTIONS, swaps=None, only_stamina_we
         blocks = r * (sr['blk'] + sr['bcrit'])
         heal = blocks * st['RESOLVE']
         net = gross - absorb - heal - st['HEAL_PS']
-        if net <= 0:
+        if net <= 0 and not threat_only:
             raise SurvivalRateError("Absorbs and healing cover the modeled incoming damage. Time to death and "
                                     "survival weights cannot be calculated for this scenario.")
-        ln_ttd = 100 * (math.log(st['HP']) - math.log(net))
+        # threat_only: the rotation simulator reads threat and per-cast values, not survival.
+        ln_ttd = 100 * (math.log(st['HP']) - math.log(max(net, 1e-9)))
         # damage per second by source
         w = W_AVG + (st['AP'] - c['AP']) / 14 * s
         e = sr['reck']
