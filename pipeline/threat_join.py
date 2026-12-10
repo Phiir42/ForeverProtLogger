@@ -106,12 +106,12 @@ def my_events(paths, me, t_from, t_to, watched_auras=()):
                 out.append(dict(epoch=t, ev=e.ev, dst=e.dst, ability=ability, school=school, amount=0, kind="miss",
                                 miss=(e.sfx[0] if e.sfx else "?")))
             elif e.ev in ("SPELL_HEAL", "SPELL_PERIODIC_HEAL"):
-                amt = pc.num(e.sfx[0]) if e.sfx else 0
-                over = pc.num(e.sfx[2]) if len(e.sfx) > 2 else 0
+                amt = pc.log_num(e.sfx[0]) if e.sfx else 0
+                over = pc.log_num(e.sfx[2]) if len(e.sfx) > 2 else 0
                 out.append(dict(epoch=t, ev=e.ev, dst=e.dst, ability=ability, school=school, amount=amt - over,
                                 kind="heal"))
             elif e.ev in ("SPELL_ENERGIZE", "SPELL_PERIODIC_ENERGIZE"):
-                amt = pc.num(e.sfx[0]) if e.sfx else 0
+                amt = pc.log_num(e.sfx[0]) if e.sfx else 0
                 out.append(dict(epoch=t, ev=e.ev, dst=e.dst, ability=ability, school=school, amount=amt,
                                 kind="energize"))
             elif e.ev == "SPELL_CAST_SUCCESS":
@@ -319,7 +319,7 @@ def rf_state(pull, rows, events, lag, auras, buff_info, consts):
     names = fe.pull_buff_names(pull, buff_info, consts)
     read_at = pull["start"]
     if pull.get("buffs_source") == "cache":
-        age = fe.num(pull.get("buffs_age_s"))
+        age = fe.saved_num(pull.get("buffs_age_s"))
         read_at = read_at - age if age is not None and age >= 0 else None
     active = None if names is None or read_at is None else names.intersection(auras)
     changes = [e for e in events if e["kind"] in ("player_aura", "header")
@@ -545,7 +545,7 @@ def run(db, consts, args, out=None, log_paths=None):
     options = dict(lead=tc["margin_s"], no_threat_casts=set(tc.get("no_threat_casts") or ()))
 
     def first_needed(p):        # rf_state replays a cached buff read from when it was made
-        age = fe.num(p.get("buffs_age_s")) if p.get("buffs_source") == "cache" else None
+        age = fe.saved_num(p.get("buffs_age_s")) if p.get("buffs_source") == "cache" else None
         return p["start"] - margin - (age if age and age > 0 else 0.0)
 
     t_from = min(first_needed(p) for p in pulls)

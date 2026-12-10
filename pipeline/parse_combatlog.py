@@ -69,8 +69,9 @@ CI_TAIL = ("pvp_honor_level", "pvp_season", "pvp_rating", "pvp_tier")           
 CI_N = 34
 
 
-def load_constants():
-    with open(os.path.join(REPO, "config", "constants.yaml"), encoding="utf-8") as fh:
+def load_constants(path=None):
+    """config/constants.yaml (or the file at path) as plain data."""
+    with open(path or os.path.join(REPO, "config", "constants.yaml"), encoding="utf-8") as fh:
         return yaml.safe_load(fh)
 
 
@@ -88,7 +89,8 @@ def parse_time(stamp):
     return dt.datetime.combine(log_date(date_s), local_time)
 
 
-def num(x):
+def log_num(x):
+    """A combat log field as a number: int when it parses as one, else float; empty and nil are 0."""
     if x in (None, "", "nil"):
         return 0
     try:
@@ -352,8 +354,8 @@ class Acc:
 def damage_fields(sfx):
     """amount, base, overkill, school, resisted, blocked, absorbed, critical, glancing, crushing."""
     g = lambda i: sfx[i] if i < len(sfx) else "nil"
-    return dict(amount=num(g(0)), base=num(g(1)), school=num(g(3)), resisted=num(g(4)), blocked=num(g(5)),
-                absorbed=num(g(6)), crit=g(7) == "1", glancing=g(8) == "1", crushing=g(9) == "1")
+    return dict(amount=log_num(g(0)), base=log_num(g(1)), school=log_num(g(3)), resisted=log_num(g(4)), blocked=log_num(g(5)),
+                absorbed=log_num(g(6)), crit=g(7) == "1", glancing=g(8) == "1", crushing=g(9) == "1")
 
 
 def miss_fields(sfx):
@@ -365,9 +367,9 @@ def miss_fields(sfx):
     # SPELL: missType, isOffHand[, amountMissed, baseAmount, critical], ST|AOE  (base may be absent)
     if mt in ("ABSORB", "BLOCK", "RESIST"):
         if isnum(g(2)):
-            out["amount"] = num(g(2))
+            out["amount"] = log_num(g(2))
         if isnum(g(3)):
-            out["base"] = num(g(3))
+            out["base"] = log_num(g(3))
     return out
 
 
@@ -487,9 +489,9 @@ class Parser:
     # ----- state -----
     def update_me(self, e):
         a = e.adv
-        st = dict(t=e.t, hp=num(a[A_HP]), hp_max=num(a[A_HPMAX]), ap=num(a[A_AP]), sp=num(a[A_SP]),
-                  armor=num(a[A_ARMOR]), mana=num(a[A_POW]), mana_max=num(a[A_POWMAX]),
-                  adv_level=num(a[A_LEVEL]), ptype=num(a[A_PTYPE]))
+        st = dict(t=e.t, hp=log_num(a[A_HP]), hp_max=log_num(a[A_HPMAX]), ap=log_num(a[A_AP]), sp=log_num(a[A_SP]),
+                  armor=log_num(a[A_ARMOR]), mana=log_num(a[A_POW]), mana_max=log_num(a[A_POWMAX]),
+                  adv_level=log_num(a[A_LEVEL]), ptype=log_num(a[A_PTYPE]))
         prev = self.me_state
         p = self.cur
         # regen interval prev -> st, only when nothing but regen could have changed mana
@@ -526,7 +528,7 @@ class Parser:
         a = e.adv
         g = a[A_GUID]
         if g.startswith(("Creature-", "Vehicle-")):
-            self.unit_info[g] = dict(level=num(a[A_LEVEL]), armor=num(a[A_ARMOR]))
+            self.unit_info[g] = dict(level=log_num(a[A_LEVEL]), armor=log_num(a[A_ARMOR]))
 
     # ----- boss encounters -----
     def start_encounter(self, e):
@@ -678,8 +680,8 @@ class Parser:
 
             # mana spends (five-second rule)
             if ev == "SPELL_CAST_SUCCESS" and src_me and e.adv and e.adv[A_GUID] == me:
-                cost = num(e.adv[A_COST])
-                if cost > 0 and num(e.adv[A_PTYPE]) == 0:
+                cost = log_num(e.adv[A_COST])
+                if cost > 0 and log_num(e.adv[A_PTYPE]) == 0:
                     self.last_spend_t = e.t
                     self.spend_times.append(e.t)
                     self.regen_dirty = True
@@ -816,16 +818,16 @@ class Parser:
             c["n"] += 1
             c["times"].append(round(e.t - p["t_start"], 3))
             if e.adv and e.adv[A_GUID] == self.me:
-                c["cost"] += num(e.adv[A_COST])
-                if p["mana"]["first_cast"] is None and num(e.adv[A_PTYPE]) == 0:
-                    p["mana"]["first_cast"] = num(e.adv[A_POW])
+                c["cost"] += log_num(e.adv[A_COST])
+                if p["mana"]["first_cast"] is None and log_num(e.adv[A_PTYPE]) == 0:
+                    p["mana"]["first_cast"] = log_num(e.adv[A_POW])
 
         if src_me and ev == "SPELL_EXTRA_ATTACKS":
-            p["extra_attacks"][e.spell_name] += num(e.sfx[0]) if e.sfx else 1
+            p["extra_attacks"][e.spell_name] += log_num(e.sfx[0]) if e.sfx else 1
 
         # mana gains
         if dst_me and ev in ("SPELL_ENERGIZE", "SPELL_PERIODIC_ENERGIZE") and len(e.sfx) >= 3 \
-                and num(e.sfx[2]) == 0:
+                and log_num(e.sfx[2]) == 0:
             g = p["mana_gains"].setdefault(e.spell_name, dict(n=0, amount=0.0, over=0.0, src=e.src_name))
             g["n"] += 1
             g["amount"] += float(e.sfx[0])

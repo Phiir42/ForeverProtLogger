@@ -55,7 +55,7 @@ def saved_character(data, db, consts):
         raise ValueError("Equipped item variants differ between the snapshot and model export")
     talents = snap.get("talents") or {}
     nodes = fe.as_list(talents.get("nodes"))
-    if not talents.get("config_id") or not nodes or any(fe.num(n.get("rank")) is None for n in nodes):
+    if not talents.get("config_id") or not nodes or any(fe.saved_num(n.get("rank")) is None for n in nodes):
         raise ValueError("Saved talent ranks unavailable for checking the equipped build")
     ranked = {n["node_id"]: dict(rank=n["rank"], entry_id=n["entry_id"]) for n in nodes if n["rank"] > 0}
     return snap, records, dict(config_id=talents["config_id"], nodes=ranked)

@@ -34,7 +34,6 @@ import re
 import statistics
 import sys
 
-import yaml
 from slpp import slpp as lua
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -76,9 +75,7 @@ def rnd(x, nd=4):
     return x
 
 
-def load_constants(path=None):
-    with open(path or os.path.join(REPO, "config", "constants.yaml"), encoding="utf-8") as fh:
-        return yaml.safe_load(fh)
+load_constants = pc.load_constants
 
 
 # ---------------------------------------------------------------------------
@@ -145,7 +142,7 @@ def as_list(x):
     return [] if x is None else [x]
 
 
-def num(x):
+def saved_num(x):
     """A plain number from saved data, or None (secret or missing values are strings)."""
     if isinstance(x, bool) or x is None:
         return None
@@ -172,8 +169,8 @@ def archived_texts(db, kind):
     addon drops the texts last seen longest ago once a kind holds settings.keep_texts (3000 by default)."""
     store = (db.get("texts") or {}).get(kind) if isinstance(db.get("texts"), dict) else None
     entries = [e for e in (store.values() if isinstance(store, dict) else as_list(store)) if isinstance(e, dict)
-               and num(e.get("first")) is not None and num(e.get("last")) is not None]
-    cap = num((db.get("settings") or {}).get("keep_texts")) or 3000
+               and saved_num(e.get("first")) is not None and saved_num(e.get("last")) is not None]
+    cap = saved_num((db.get("settings") or {}).get("keep_texts")) or 3000
     return entries, len(entries) >= cap
 
 
@@ -209,7 +206,7 @@ def restore_slimmed(db, snaps):
                     for n in as_list((s.get("talents") or {}).get("nodes")) if isinstance(n, dict) and n.get("name")}
     out = {}
     for s in snaps:
-        k = num(s.get("id"))
+        k = saved_num(s.get("id"))
         if not s.get("slim") or k is None or s.get("restored"):
             continue
         got = dict(items=0, items_of=0, spells=0, spell_tooltips=0)
@@ -290,7 +287,7 @@ def level_of(snap):
 
 
 def holy_sp(snap):
-    return num(lua_array_value((snap.get("stats") or {}).get("GetSpellBonusDamage"), 2))
+    return saved_num(lua_array_value((snap.get("stats") or {}).get("GetSpellBonusDamage"), 2))
 
 
 def patch_time(p):
@@ -376,7 +373,7 @@ def epoch_of(iso):
 
 
 def recorded_pulls(db):
-    return sorted((p for p in as_list(db.get("pulls")) if isinstance(p, dict) and num(p.get("start"))),
+    return sorted((p for p in as_list(db.get("pulls")) if isinstance(p, dict) and saved_num(p.get("start"))),
                   key=lambda p: p["start"])
 
 
@@ -589,7 +586,7 @@ def boss_sheet_check(matched, snap, recorded):
     stat_names = ("strength", "agility", "stamina", "intellect", "spirit")
     stats = snap.get("stats") or {}
     sheet = {name: unit_stat(stats, i) for i, name in enumerate(stat_names)}
-    sheet["armor"] = num(recorded["ARMOR"]["value"])
+    sheet["armor"] = saved_num(recorded["ARMOR"]["value"])
     rows = {}
     for pull in matched:
         for enc in pull.get("_boss_encounters", []):
@@ -616,7 +613,7 @@ def match_pulls(addon_pulls, log_pulls, tol, min_len=0.0, min_cover=0.0):
     out, rejected = [], []
     for a in addon_pulls:
         a0 = a["start"]
-        a1 = num(a.get("stop")) or (a0 + (num(a.get("duration")) or 0))
+        a1 = saved_num(a.get("stop")) or (a0 + (saved_num(a.get("duration")) or 0))
         best, best_ov = None, 0.0
         if a1 <= a0:
             best = min((lp for lp in log_pulls if abs(lp["t0"] - a0) <= tol),
@@ -675,7 +672,7 @@ def weapon_enchant_history(snaps, events, consts):
     slot = consts["inventory_slots"]["main_hand"]
     by_time = collections.defaultdict(list)
     for snap in snaps:
-        if snap.get("complete") and num(snap.get("time")) is not None:
+        if snap.get("complete") and saved_num(snap.get("time")) is not None:
             gear, state, expiry = weapon_snapshot_evidence(snap, slot, known)
             if snap.get("slim"):              # a restored tooltip lacks the volatile temporary-enchant line
                 state, expiry = None, None
@@ -940,7 +937,7 @@ def scan_logs(paths, matched, consts, snaps, weapon_events=None):
     wanted = set(consts.get("abilities") or {}) | {consts.get("shield_spike")}
     resolve = consts.get("kroldok_resolve")
     te_cfg = target_effects_config(consts)
-    snap_pts = sorted((s["time"], sum(x for x in as_list(s["stats"].get("UnitAttackPower")) if num(x) is not None))
+    snap_pts = sorted((s["time"], sum(x for x in as_list(s["stats"].get("UnitAttackPower")) if saved_num(x) is not None))
                       for s in snaps if s.get("complete") and s.get("stats") and s.get("time"))
     snap_t = [t for t, _ in snap_pts]
     by_log = collections.defaultdict(list)
@@ -983,15 +980,15 @@ def scan_logs(paths, matched, consts, snaps, weapon_events=None):
             if e.ev == "ENVIRONMENTAL_DAMAGE":
                 continue
             if e.adv and e.adv[pc.A_GUID] == me:
-                ap_now, sp_now = num(pc.num(e.adv[pc.A_AP])), num(pc.num(e.adv[pc.A_SP]))
+                ap_now, sp_now = saved_num(pc.log_num(e.adv[pc.A_AP])), saved_num(pc.log_num(e.adv[pc.A_SP]))
                 t = e.ts.timestamp()
                 j = bisect.bisect_left(snap_t, t)
                 for k in (j - 1, j):
                     if 0 <= k < len(snap_t) and abs(snap_t[k] - t) <= window and ap_now is not None:
                         if k not in best or abs(snap_t[k] - t) < best[k][0]:
                             best[k] = (abs(snap_t[k] - t), ap_now - snap_pts[k][1])
-            elif e.adv and e.adv[pc.A_GUID].startswith(("Creature-", "Vehicle-")) and pc.num(e.adv[pc.A_LEVEL]):
-                lvl[e.adv[pc.A_GUID]] = pc.num(e.adv[pc.A_LEVEL])
+            elif e.adv and e.adv[pc.A_GUID].startswith(("Creature-", "Vehicle-")) and pc.log_num(e.adv[pc.A_LEVEL]):
+                lvl[e.adv[pc.A_GUID]] = pc.log_num(e.adv[pc.A_LEVEL])
             tgt.update(e)
             while i < len(wins) and e.t > wins[i]["t_end"] + margin:
                 i += 1
@@ -1001,8 +998,8 @@ def scan_logs(paths, matched, consts, snaps, weapon_events=None):
             if resolve:
                 record_resolve(w, e, me, resolve["spell_id"], resolve["match_s"])
             if e.adv and e.adv[pc.A_GUID] == me and "_mana_first" not in w and e.t >= w["t_start"] \
-                    and pc.num(e.adv[pc.A_PTYPE]) == 0 and pc.num(e.adv[pc.A_POWMAX]):
-                w["_mana_first"] = (pc.num(e.adv[pc.A_POW]), pc.num(e.adv[pc.A_POWMAX]), round(e.t - w["t_start"], 3))
+                    and pc.log_num(e.adv[pc.A_PTYPE]) == 0 and pc.log_num(e.adv[pc.A_POWMAX]):
+                w["_mana_first"] = (pc.log_num(e.adv[pc.A_POW]), pc.log_num(e.adv[pc.A_POWMAX]), round(e.t - w["t_start"], 3))
             if e.ev == "SPELL_ABSORBED" and e.dst == me:
                 row = e.row        # ..., absorber GUID, name, flags, raid flags, absorb spell id, name, school, amount
                 for j in range(9, len(row) - 2):
@@ -1133,7 +1130,7 @@ def ratings_table(snap, consts):
     rp = dict(consts.get("ratings_per_pct") or {})
     src = {k: "constants.yaml" for k in rp}
     for r in as_list((snap.get("stats") or {}).get("ratings")):
-        rating, bonus = (num(r.get("rating")), num(r.get("bonus"))) if isinstance(r, dict) else (None, None)
+        rating, bonus = (saved_num(r.get("rating")), saved_num(r.get("bonus"))) if isinstance(r, dict) else (None, None)
         if rating and bonus:                 # "<secret>" and zero values are left to constants.yaml
             rp[r["name"]] = rating / bonus
             src[r["name"]] = "snapshot"
@@ -1280,12 +1277,12 @@ def item_record(item, consts, rp, level):
             group, count = restriction.groups()
             record["equip_limit"] = dict(group=group.casefold() if group else None, count=int(count or 1))
             break
-    use = (consts.get("use_effects") or {}).get(num(item.get("item_id")))
+    use = (consts.get("use_effects") or {}).get(saved_num(item.get("item_id")))
     if use and (use.get("heal") or use.get("mana")):
         record["use_effect"] = {k: use[k] for k in ("cooldown_s", "heal", "mana") if use.get(k) is not None}
         record["unscored"] = [u for u in record["unscored"] if not u.startswith("Use:")]
     spike_id = consts["gear"].get("mithril_spike_enchant_id")
-    enchant_id = num(item.get("enchant_id"))
+    enchant_id = saved_num(item.get("enchant_id"))
     if item.get("equip_loc") == "INVTYPE_SHIELD" and enchant_id is not None and spike_id is not None:
         record["mithril_spike"] = enchant_id == spike_id
     return record
@@ -1704,7 +1701,7 @@ def measure_conversions(snaps, snap, consts, buff_info):
             if unread_aura_evidence(s, snaps, consts, buff_info, weapon):
                 sink = unread
         stat = {n: unit_stat(st, i) for i, n in enumerate(STAT_NAMES)}
-        hp, mana = num(st.get("UnitHealthMax")), num(st.get("UnitPowerMax"))
+        hp, mana = saved_num(st.get("UnitHealthMax")), saved_num(st.get("UnitPowerMax"))
         ds = as_list(st.get("UnitDefenseSkill"))
         defense = sum(ds[:2]) if ds else None
         crit_buff = buff_sum(auras, "crit_pct")
@@ -1713,22 +1710,22 @@ def measure_conversions(snaps, snap, consts, buff_info):
             sink["HP_PER_STA"].append((stat["sta"], hp - buff_sum(auras, "hp"), sid))
         if mana is not None and stat["int"] is not None:
             sink["MANA_PER_INT"].append((stat["int"], mana - buff_sum(auras, "mana"), sid))
-        crit = num(st.get("GetCritChance"))
+        crit = saved_num(st.get("GetCritChance"))
         if crit is not None and stat["agi"] is not None:
             sink["AGI_PER_CRIT"].append((stat["agi"], crit - crit_buff, sid))
-        dodge = num(st.get("GetDodgeChance"))
+        dodge = saved_num(st.get("GetDodgeChance"))
         if dodge is not None and defense is not None and stat["agi"] is not None:
             base_def = consts["conversions"]["DEFENSE_PER_LEVEL"] * lvl
             from_agi = dodge - buff_sum(auras, "dodge_pct") - (defense - base_def) / dpp
             sink["AGI_PER_DODGE"].append((stat["agi"], from_agi, sid))
-        sc = num(lua_array_value(st.get("GetSpellCritChance"), 2))
+        sc = saved_num(lua_array_value(st.get("GetSpellCritChance"), 2))
         if sc is not None and stat["int"] is not None:
             sink["INT_PER_SPELL_CRIT"].append((stat["int"], sc - crit_buff, sid))
         reg = as_list(st.get("GetManaRegen"))
-        if (new_state and len(reg) > 1 and num(reg[0]) is not None and num(reg[1]) is not None
+        if (new_state and len(reg) > 1 and saved_num(reg[0]) is not None and saved_num(reg[1]) is not None
                 and stat["spi"] is not None):
             sink["SPI_REGEN"].append((stat["spi"], reg[0] - reg[1], sid))     # not-casting minus casting = Spirit regen
-        ap = [x for x in as_list(st.get("UnitAttackPower")) if num(x) is not None]
+        ap = [x for x in as_list(st.get("UnitAttackPower")) if saved_num(x) is not None]
         if ap and stat["str"] is not None:
             sink["AP_PER_STR"].append((stat["str"], sum(ap) - buff_sum(auras, "ap"), sid))
 
@@ -1911,7 +1908,7 @@ def lua_array_value(values, position):
 
 def unit_stat(st, i):
     row = lua_array_value(st.get("UnitStat"), i + 1)
-    return num(lua_array_value(row, 2))
+    return saved_num(lua_array_value(row, 2))
 
 
 def snapshot_resistances(snap):
@@ -1919,7 +1916,7 @@ def snapshot_resistances(snap):
     st = snap.get("stats") or {}
     out = {}
     for i, sch in enumerate(RES_SCHOOLS, start=3):
-        r = num(lua_array_value(lua_array_value(st.get("UnitResistance"), i), 2))
+        r = saved_num(lua_array_value(lua_array_value(st.get("UnitResistance"), i), 2))
         if r is not None:
             out[sch] = r
     return out
@@ -1942,43 +1939,43 @@ def char_recorded(snap, auras):
     c = {}
     S = "snapshot"
     c["LEVEL"] = V(h.get("level"), S)
-    c["HP"] = V(num(st.get("UnitHealthMax")), S)
-    c["ARMOR"] = V(num(lua_array_value(st.get("UnitArmor"), 2)), S)
+    c["HP"] = V(saved_num(st.get("UnitHealthMax")), S)
+    c["ARMOR"] = V(saved_num(lua_array_value(st.get("UnitArmor"), 2)), S)
     ds = as_list(st.get("UnitDefenseSkill"))
     c["DEF"] = V(sum(ds[:2]) if ds else None, S, note="base skill + modifier")
-    ap = [x for x in as_list(st.get("UnitAttackPower")) if num(x) is not None]
+    ap = [x for x in as_list(st.get("UnitAttackPower")) if saved_num(x) is not None]
     c["AP"] = V(sum(ap) if ap else None, S)
     c["SP"] = V(holy_sp(snap), S, note="Holy spell damage bonus")
-    c["DODGE"] = V(rnd(num(st.get("GetDodgeChance"))), S)
-    c["PARRY"] = V(rnd(num(st.get("GetParryChance"))), S)
-    c["BLOCK"] = V(rnd(num(st.get("GetBlockChance"))), S)
+    c["DODGE"] = V(rnd(saved_num(st.get("GetDodgeChance"))), S)
+    c["PARRY"] = V(rnd(saved_num(st.get("GetParryChance"))), S)
+    c["BLOCK"] = V(rnd(saved_num(st.get("GetBlockChance"))), S)
     c["STR"] = V(unit_stat(st, 0), S)
-    hit = num(st.get("GetHitModifier")) or 0
+    hit = saved_num(st.get("GetHitModifier")) or 0
     hr = [r.get("bonus") for r in as_list(st.get("ratings")) if isinstance(r, dict) and r.get("name") == "CR_HIT_MELEE"]
-    if hr and hr[0] is not None and num(hr[0]) is None:
+    if hr and hr[0] is not None and saved_num(hr[0]) is None:
         c["HIT"] = V(None, S, note=f"GetHitModifier {hit} + hit from items, which the addon recorded as {hr[0]!r}")
     else:
         item_hit = (hr[0] or 0) if hr else 0
         c["HIT"] = V(rnd(hit + item_hit), S, note=f"GetHitModifier {hit} + hit from items {item_hit}%")
-    c["CRIT"] = V(rnd(num(st.get("GetCritChance"))), S)
-    c["HOLY_CRIT"] = V(rnd(num(lua_array_value(st.get("GetSpellCritChance"), 2))), S,
+    c["CRIT"] = V(rnd(saved_num(st.get("GetCritChance"))), S)
+    c["HOLY_CRIT"] = V(rnd(saved_num(lua_array_value(st.get("GetSpellCritChance"), 2))), S,
                        note="Holy school critical strike chance, including Intellect and active buffs")
     ep = as_list(st.get("GetExpertisePercent"))
-    c["EXP"] = V(rnd(num(ep[0])) if ep and num(ep[0]) is not None else 0.0, S)
+    c["EXP"] = V(rnd(saved_num(ep[0])) if ep and saved_num(ep[0]) is not None else 0.0, S)
     dmg = as_list(st.get("UnitDamage"))
     c["W_MIN"] = V(rnd(dmg[0], 2) if dmg else None, S, note="UnitDamage: weapon damage with attack power")
     c["W_MAX"] = V(rnd(dmg[1], 2) if len(dmg) > 1 else None, S)
     spd = st.get("UnitAttackSpeed")
     spd = as_list(spd)[0] if isinstance(spd, (list, dict)) else spd
-    c["SPEED"] = V(rnd(num(spd), 3), S, note="UnitAttackSpeed, with any haste")
+    c["SPEED"] = V(rnd(saved_num(spd), 3), S, note="UnitAttackSpeed, with any haste")
     c["INT"] = V(unit_stat(st, 3), S)
     for i, sch in enumerate(RES_SCHOOLS, start=3):     # UnitResistance schools 2-6, one-based rows 3-7: total
-        c["RES_" + sch] = V(num(lua_array_value(lua_array_value(st.get("UnitResistance"), i), 2)), S,
+        c["RES_" + sch] = V(saved_num(lua_array_value(lua_array_value(st.get("UnitResistance"), i), 2)), S,
                             note=f"UnitResistance {sch.lower()} total, buffs included")
     c["SPI"] = V(unit_stat(st, 4), S)
-    c["MANA"] = V(num(st.get("UnitPowerMax")), S)
+    c["MANA"] = V(saved_num(st.get("UnitPowerMax")), S)
     reg = as_list(st.get("GetManaRegen"))
-    stat_mp5 = round(5 * reg[1], 1) if len(reg) > 1 and num(reg[1]) is not None else 0
+    stat_mp5 = round(5 * reg[1], 1) if len(reg) > 1 and saved_num(reg[1]) is not None else 0
     periodic = sum(b["effects"].get("mp5", 0) for b in auras if b["kind"] == "camp")
     c["MP5"] = V(stat_mp5 + periodic, S, note=f"{stat_mp5} from items and auras (GetManaRegen while casting x 5)"
                                                + (f" + {periodic} from the camp's Mana Well" if periodic else ""))
@@ -2280,13 +2277,13 @@ def pull_spell_power(addon_pulls, log_pull):
     """Keep the addon's Holy spell power and the log's most recent spell power as separate readings."""
     readings = []
     for pull in addon_pulls:
-        value = num(pull.get("holy_sp"))
+        value = saved_num(pull.get("holy_sp"))
         if value is None:
             continue
         readings.append(dict(addon_id=pull.get("id"), holy_sp=value, source=pull.get("holy_sp_source"),
-                             age_s=num(pull.get("holy_sp_age_s"))))
+                             age_s=saved_num(pull.get("holy_sp_age_s"))))
     state = log_pull.get("me_at_start") or {}
-    log_sp = num(state.get("sp"))
+    log_sp = saved_num(state.get("sp"))
     if not readings and log_sp is None:
         return None
     return dict(addon=readings, log_sp=log_sp,
@@ -2327,7 +2324,7 @@ def pull_interval(pulls, consts):
     cap = (consts.get("export") or {}).get("pull_gap_cap_s", 600)
     starts = collections.defaultdict(set)
     for p in pulls:
-        if num(p.get("t_start")) is not None:
+        if saved_num(p.get("t_start")) is not None:
             starts[p.get("log")].add(p["t_start"])
     gaps = [min(b - a, cap) for ts in starts.values() for a, b in zip(sorted(ts), sorted(ts)[1:])]
     return (statistics.mean(gaps) if gaps else None), len(gaps)
@@ -2975,7 +2972,7 @@ def pull_buff_ids(pull):
     source = pull.get("buffs_source")
     if not isinstance(buffs, (list, dict)) or source == "unknown":
         return None
-    if source == "cache" and not buffs and num(pull.get("buffs_age_s")) is None:
+    if source == "cache" and not buffs and saved_num(pull.get("buffs_age_s")) is None:
         return None
     return set(as_list(buffs))
 
@@ -3013,9 +3010,9 @@ def rf_mitigation(pairs, consts, buff_info, tooltip):
             down.append(a.get("id"))
         _, states, readings = windows.setdefault(id(lp), (lp, set(), collections.defaultdict(set)))
         states.add(up)
-        stamp = num(a.get("start"))
+        stamp = saved_num(a.get("start"))
         if a.get("buffs_source") == "cache":
-            age = num(a.get("buffs_age_s"))
+            age = saved_num(a.get("buffs_age_s"))
             stamp = stamp - age if stamp is not None and age is not None and age >= 0 else None
         if up is not None and stamp is not None:
             readings[stamp].add(up)
@@ -3158,7 +3155,7 @@ def build(args, consts, out=None):
     st = snap.get("stats") or {}
     for i, raw in zip(items["equipped"], [x for x in as_list(snap.get("equipped")) if isinstance(x, dict)]):
         i["_lines"] = lines_of(raw)
-    items["GetShieldBlock"] = num(st.get("GetShieldBlock"))
+    items["GetShieldBlock"] = saved_num(st.get("GetShieldBlock"))
     items["unit_stat"] = {n: unit_stat(st, k) for k, n in enumerate(STAT_NAMES)}
     tal, book = talents(snap), spellbook(snap)
     ss_m = re.search(r"absorbed by your shield by (\d+)%", tal.get("Shield Specialization", (0, ""))[1])
@@ -3175,7 +3172,7 @@ def build(args, consts, out=None):
     tips = tooltip_series(snaps, snap, consts)
 
     # pulls
-    t_from, t_to = sel[0]["start"], max(num(p.get("stop")) or p["start"] for p in sel)
+    t_from, t_to = sel[0]["start"], max(saved_num(p.get("stop")) or p["start"] for p in sel)
     logs = find_logs(consts, args.logs, t_from, t_to)
     log_pulls, log_meta = parse_logs(logs, consts)
     pairs, rejected = match_pulls(sel, log_pulls, consts["export"]["match_tolerance_s"], consts["pulls"]["min_pull_s"],
