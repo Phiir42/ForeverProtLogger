@@ -1,5 +1,9 @@
 # Changelog
 
+## Pre-scoring items you don't have yet (2026-12-10)
+
+- `scripts/prescore_items.py` scores a list of items (`scripts/candidates/*.yaml`: name, slot, stats in the model's names) against your gear and an export's encounter profiles, as if they were in your bags. `scripts/candidates/alcaz_prison.yaml` lists the Alcaz Prison drops and quest rewards with their Forever stats. The Girdle of Extracted Answers' damage on block counts as Mithril Spike damage per proc; conditional and use effects are listed as not counted.
+
 ## Resistances in the gear scores (2026-12-10)
 
 - Fire, Nature, Frost, Shadow and Arcane resistance on items are now scored. The export splits the non-swing damage you took by school (`MAG_FIRE` and so on, shares of the model's non-swing damage) for each encounter, and reads your resistances from the snapshot (`RES_FIRE` and so on, buffs included). More resistance cuts its school's damage by the change in the average resisted, 0.75 x R / (5 x attacker level) [classic's formula, not yet checked on Forever]. A resistance gets a weight only in encounters where that school hit you; the tooltip's profiles carry 0 for the others.

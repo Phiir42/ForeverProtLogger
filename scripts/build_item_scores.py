@@ -135,8 +135,11 @@ def encounter_inputs(group, consts):
     return {k: v for k, v in values.items() if v is not None}, fallback, samples
 
 
-def build(data, db, consts, paths=None):
+def build(data, db, consts, paths=None, extra_bags=()):
+    """extra_bags: item records scored as if they were in the bags (scripts/prescore_items.py)."""
     snap, records, talents = saved_character(data, db, consts)
+    if extra_bags:
+        records = {**records, "bags": [*records["bags"], *extra_bags]}
     data = {**data, "items": records}
     observations = match_recordings(data, consts, paths)
     zone, groups = encounter_groups(observations)
