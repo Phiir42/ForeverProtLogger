@@ -399,6 +399,18 @@ class RotationDisplay(Base):
         g.addAura({"spellId": 19891, "name": "Fire Resistance Aura", "duration": 0, "src": "party1"})
         self.assertEqual(self.buff_glow(), [2])          # another paladin runs it: Devotion is next
 
+    def test_a_lower_rank_of_the_best_aura_still_glows_and_a_failed_read_clears(self):
+        g = self.start(HIDDEN_COOLDOWNS + self.BUFF_BAR + "TestSlots[2] = 1032")
+        g.addAura({"spellId": 25780, "name": "Righteous Fury", "duration": 1800})
+        g.removeAura(10300)
+        g.addAura({"spellId": 465, "name": "Devotion Aura", "duration": 0})       # rank 1 of yours
+        self.aura_weights(ret=20, armor=0.05)
+        self.assertEqual(self.buff_glow(), [2])
+        self.assertIsNone(g.G.FPLRotation.aura.running)
+        g.lua.execute("FPLRotation.need = nil; C_Spell.GetSpellDescription = function() error('read failed') end")
+        self.assertEqual(self.buff_glow(), [])
+        self.assertIsNone(g.G.FPLRotation.aura)
+
     def test_devotions_whole_value_for_its_rank_wins_over_per_point(self):
         g = self.start(HIDDEN_COOLDOWNS + self.BUFF_BAR + "TestSlots[2] = 1032")
         g.addAura({"spellId": 25780, "name": "Righteous Fury", "duration": 1800})

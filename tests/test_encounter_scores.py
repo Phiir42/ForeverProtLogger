@@ -188,6 +188,8 @@ class WornValues(unittest.TestCase):
         self.assertGreater(bare["Fire resistance +30"], 0)
         for key, value in bare.items():
             self.assertAlmostEqual(with_aura[key], value, places=9)
+        # an unreadable resistance (0) with the aura up: the aura's points don't push it below 0
+        self.assertAlmostEqual(auras(aura, 0)["Fire resistance +30"], auras([], 0, logged=0)["Fire resistance +30"])
         # an export from before your own aura's points were recorded gives no aura values
         self.assertIsNone(auras([dict(aura[0], effects={})], 30))
 

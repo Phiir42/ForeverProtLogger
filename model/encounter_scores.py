@@ -72,7 +72,8 @@ def without_no_aura(data, inputs):
                 # the character's, which must stay the one with the aura on
                 if fight.get("LOG_" + res) is None:
                     fight["LOG_" + res] = char[res]
-                char[res] = (char[res] or 0) - v
+                # an unreadable resistance comes in as 0: the aura's points can't go below that
+                char[res] = max(0, (char[res] or 0) - v)
     return {**inputs, "CHAR": char, "FIGHT": fight}
 
 

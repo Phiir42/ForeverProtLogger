@@ -731,7 +731,7 @@ local function myAuras()
             end
         end
         table.insert(out, { name = a.name, mine = a.isFromPlayerOrPlayerPet == true or a.sourceUnit == "player",
-            left = left, text = text:lower() })
+            left = left, text = text:lower(), spell_id = plainNumber(a.spellId) and a.spellId or nil })
     end
     return out
 end
@@ -825,7 +825,10 @@ function R.bestAura(profile, auras)
     local taken, mine = {}, nil
     for _, a in ipairs(auras) do
         if ALL_AURAS[a.name] then
-            if a.mine then mine = a.name else taken[a.name] = true end
+            -- a lower rank of your own aura than the spellbook's counts as not running it
+            local book = R.book and R.book[a.name]
+            local lower = a.mine and book and a.spell_id and book.spell_id and a.spell_id ~= book.spell_id
+            if a.mine then mine = (not lower) and a.name or nil else taken[a.name] = true end
         end
     end
     local value = auraValues(profile)
@@ -845,8 +848,13 @@ function R.buffs(profile)
     local now = GetTime()
     if R.need and not R.auras_changed and R.need_profile == profile and R.need_scores == FPLGearScores
         and now - R.need_time < 5 then return R.need end
+    local ok, need = pcall(R.checkBuffs, profile)
+    if not ok then      -- a failed read: suggest nothing rather than keep the last suggestion
+        R.need, R.aura = nil, nil
+        return {}
+    end
     R.auras_changed, R.need_profile, R.need_scores, R.need_time = nil, profile, FPLGearScores, now
-    R.need = R.checkBuffs(profile)
+    R.need = need
     return R.need
 end
 
