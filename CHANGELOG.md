@@ -1,5 +1,11 @@
 # Changelog
 
+## Rotation comparison with a slimmed reference snapshot (2026-12-09)
+
+- `rotation_report.py` and `build_item_scores.py` check an existing export against its saved snapshot. They now restore a slimmed snapshot from the text archive first and accept it when every equipped item has its tooltip back (`pick_snapshot(..., restored=True)`). Exports still refuse slimmed snapshots.
+- A slimmed item keeps its item string, which now stands in for the removed link in the item record.
+- The Zul'Farrak rotation comparison runs again with snapshot #2 slimmed. Its results match the earlier report within 0.4 percentage points; the mana-matched order now puts Holy Shield before Holy Strike.
+
 ## Slimmed snapshots read back from the text archive (2026-12-09)
 
 - The exporter gives a slimmed snapshot back its equipped item tooltips and its spellbook from the addon's text archive (`DB.texts`), so pulls taken under it keep their weapon, set bonuses and spell ranks, and its spell tooltips count in the tooltip coefficients again (`restore_slimmed`). A text comes back when exactly one archived text for that item or spell covers the snapshot (first seen at or before it, last seen at or after it), or, once the archive has reached `settings.keep_texts`, when it was first or last seen at that snapshot. The spellbook is inferred from the spells with a covering text; a talent spell also needs the snapshot's ranked talents to name it. The snapshot stays slimmed: `--snapshot` still stops on it, and its spell costs, cooldowns, aura and talent texts and the weapon's temporary enchant (a volatile tooltip line) stay unknown.
