@@ -6,6 +6,29 @@ was checked, what remains open, and the next action. Link to the relevant
 diff, issue, or project document. Remove the entry when the work is resolved.
 See the [shared instructions](../AGENTS.md) for review and test conventions.
 
+## In flight: draft pull requests
+
+Checked 2026-12-10 against `origin/master` at `edc6aed`. All nine are draft and open on GitHub, with no CI. Each PR
+updates the matching entries below and the changelog when it merges.
+
+| PR | Branch → base | What it does |
+|---|---|---|
+| 1 | `claude/tooltip-stale-bags` → `master` | Tooltip says when the score table is out of date for a bag or bank item (`ItemScores.lua`) |
+| 2 | `claude/rallying-cry` → `master` | Exporter reads Forever's Rallying Cry of the Dragonslayer tooltip |
+| 3 | `claude/slim-snapshot-restore` → `master` | Exporter restores slimmed snapshots' item tooltips and spellbook from `DB.texts`. Contains PR 2. Replaces the "Slimmed snapshots" and "In progress: Claude Code" entries below |
+| 4 | `claude/use-effects` → `master` | Gear scores count trinket use effects (`use_effects`, `PULL_INTERVAL`). Contains PR 2 |
+| 5 | `claude/rf-mult` → `master` | Model switches Righteous Fury to `mult`, from the 31 Wailing Caverns pulls. Answers "Righteous Fury: add or multiply" below |
+| 6 | `claude/live-data-tests` → `master` | Local-data tests read a pinned SavedVariables copy and skip on slimmed snapshots |
+| 7 | `claude/rotation-after-slim` → PR 3 | Rotation check and score builder accept a slimmed reference snapshot restored from the archive |
+| 8 | `claude/rotation-hint` → PR 7 | In-game rotation display (`Rotation.lua`, `FPLRotationDB`, `/fpl rotation`); quiet chat outside debug mode |
+| 9 | `claude/background-refresh` → PR 8 | `fpl_refresh.py --watch` rebuilds and installs the score and rotation tables after each save. Four commits behind PR 8: rebase before review |
+
+Suggested merge order: 2, 3, 7, 6, 5, 4, 1, 8, 9. Retarget each stacked PR to `master` after the PR below it merges.
+The conflicts are top-of-file `CHANGELOG.md` insertions in every pair that both add one, README line 39 between PRs 1
+and 4, and `tests/test_fpl_export.py` between PR 4 and PRs 7–9. PRs 1 and 8 change the addon but keep version 0.4.0.
+By the changelog's convention they need a version bump in the TOC and in `VERSION` (`ForeverProtLogger.lua`) when
+they merge.
+
 ## Open work
 
 The 0.4.0 release on local `master` displays encounter gear scores and enables all-zone logging by default. Its model

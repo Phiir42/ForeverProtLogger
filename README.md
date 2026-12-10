@@ -10,17 +10,24 @@ The [project vision](docs/project-vision.md) describes the local character simul
 - **Phase 0 (API probe):** done (0.1.x). What the probe found is summarised below; the raw output is in `docs/probe/`.
 - **Phase 1 (character snapshots)** and **Phase 3 (commands and export):** built in 0.2.0 and run through Zul'Farrak on 2026-12-09 (login and talent snapshots, 19 pulls, the probe; see below). The export popup hasn't been tried in game yet. The bank scan ran on 9 December with 0.4.0 (see [Bank](#bank)).
 - **Phase 2 (per-pull combat numbers).** The parser reads the native combat log because Forever blocks the combat-log event for addons. The addon adds combat start and end, buffs at pull start, and checks of what is readable in combat. Automatic combat logging covers all zones by default.
-- **Threat samples (0.3.0):** the addon samples your threat on your target through each pull, so `scripts/threat_join.py` can set it beside what the log shows you did. The SavedVariables of 9 Dec hold 70 Badlands pulls with samples but logging off, and 13 solo Durotar pulls with a log. Those read white swings at ×1.80 and Holy damage at ×3.42, which is Righteous Fury's Holy bonus multiplying its bonus to all threat ([below](#threat-samples-beside-the-log-threat_joinpy)). The model's choice waits on a dungeon recording.
+- **Threat samples (0.3.0):** the addon samples your threat on your target through each pull, so `scripts/threat_join.py` can set it beside what the log shows you did. The SavedVariables of 9 Dec hold 70 Badlands pulls with samples but logging off, and 13 solo Durotar pulls with a log. Those read white swings at ×1.80 and Holy damage at ×3.42, which is Righteous Fury's Holy bonus multiplying its bonus to all threat ([below](#threat-samples-beside-the-log-threat_joinpy)). The model on `master` still adds the two bonuses (`RF = 'add'`). The 31 Wailing Caverns pulls of 9 December read 1.92, against 1.90 for multiplying and 1.50 for adding, and draft PR 5 switches the model.
 - **Phase 4 (export and model).** For the level-47 Zul'Farrak run, `fpl_export.py --snapshot 2 --instance "Zul'Farrak"` matched 17 of 19 addon pulls. One had only 0.023 s of log coverage and one had no match. The level-48 snapshot #9 has no recorded pulls. The model accepts the export with `--inputs`. See “Model inputs” for the source and limits of each measurement.
+- **Local rotation model.** `scripts/rotation_report.py` compares the recorded Zul'Farrak casts with a shared priority and a timed search (`model/rotation_search.py`). See [Rotation comparison](#rotation-comparison).
+- **In flight.** Nine draft pull requests are open, among them the in-game rotation display, the background refresh and the restore of slimmed snapshots. The [handoff](workflow/HANDOFF.md#in-flight-draft-pull-requests) lists them and the order to merge them. Nothing in this README describes them until they merge.
 
 ## Layout
 
 ```
-ForeverProtLogger/   character recorder, item tooltip renderer and addon manifest
-scripts/             parse_combatlog.py, fpl_export.py, threat_join.py, target_effects.py, constants.yaml, deploy.ps1, requirements.txt
-docs/                addon-design.md (the addon spec), parser-validation.md, prompt.md, probe/ (raw probe output)
-tests/               Lua 5.1 mock of the Forever client, the addon tests, and tests of the scripts and model modes
-model/               stat-weight model, its command-line modes (model_modes.py) and its docs (tracked, so changes show as diffs)
+ForeverProtLogger/   the addon: recorder (ForeverProtLogger.lua), item tooltip scores (ItemScores.lua) and manifest
+scripts/             PC pipeline: parse_combatlog.py (native log), fpl_export.py (SavedVariables + logs -> model inputs),
+                     threat_join.py, target_effects.py, build_item_scores.py (tooltip score table),
+                     rotation_observations.py, rotation_conditions.py, rotation_ranks.py, rotation_report.py;
+                     constants.yaml (paths and game data), deploy.ps1, requirements.txt
+model/               stat-weight model (forever_prot_weights_model.py), its modes (model_modes.py), encounter_scores.py,
+                     rotation_search.py, rotation_calibration.py, and the model docs (*.md)
+docs/                project-vision.md, addon-design.md (the addon spec), parser-validation.md, prompt.md, probe/ (raw probe output)
+tests/               Lua 5.1 mock of the Forever client, the addon tests, and tests of the scripts and model
+workflow/            HANDOFF.md (open work) and review records
 reference/           MidnightGatherLogger, for style only; not shipped
 inputs/              local model exports, gear scores and reports (gitignored)
 ```
