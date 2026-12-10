@@ -354,7 +354,7 @@ class ItemScoresTest(unittest.TestCase):
         lines = self.worn(16, shift=True)
         self.assertIn(("Zul'Farrak, level 47 combat", None), lines)
         self.assertEqual([left for left, _ in lines].count("Damage and speed counted against bare hands"), 1)
-        self.assertIn(("Underwater: Swim speed increased by 33%", None), lines)
+        self.assertIn(("Underwater: Swim speed increased by 33% (Pack)", None), lines)
         self.assertNotIn(("No scored upgrade in your saved bags", None), lines)
         # No upgrade for the slot: no "Best upgrade" block; with Shift, one grey line says so.
         lines = self.worn(6)

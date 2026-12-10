@@ -430,9 +430,10 @@ local function onItem(tooltip, data)
         tooltip:AddLine(" ")
         rendered[tooltip] = { key = shown, line = count + 2 }
         tooltip:AddDoubleLine(valueHeader, "equipped", 1, 0.82, 0, 0.6, 0.6, 0.6)
-        local notes, seen = {}, {}
+        local notes, seen, rows = {}, {}, 0
         for i, profile in ipairs(cache.profiles) do
             local row = values[i]
+            if type(row) == "table" then rows = rows + 1 end
             local v = type(row) == "table" and tonumber(row.value)
             if v and v == v and v > -math.huge and v < math.huge then
                 local label, shade = profileLabel(profile)
@@ -447,11 +448,19 @@ local function onItem(tooltip, data)
                 end
             end
             for _, note in ipairs(type(row) == "table" and type(row.caveats) == "table" and row.caveats or {}) do
-                if type(note) == "string" and note ~= "" and not seen[note] then
-                    seen[note] = true
-                    notes[#notes + 1] = note
+                if type(note) == "string" and note ~= "" then
+                    if not seen[note] then
+                        seen[note] = {}
+                        notes[#notes + 1] = note
+                    end
+                    local short = SHORT[profile.label] or tostring(profile.label)
+                    seen[note][#seen[note] + 1] = short
                 end
             end
+        end
+        -- a caveat that holds for some pull sizes only names them
+        for n, note in ipairs(notes) do
+            if #seen[note] < rows then notes[n] = note .. " (" .. table.concat(seen[note], ", ") .. ")" end
         end
         local best = bestUpgrades(cache, wornSlot)
         if next(best) then

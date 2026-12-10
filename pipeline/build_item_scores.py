@@ -301,7 +301,11 @@ def report(cache):
         sc = e.get("scores") or {}
         cells = [f"{sc[i]['value']:.2f}" + "".join(f"; {x['label']} {x['value']:+.2f}" for x in sc[i].get("scenarios") or [])
                  if i in sc else "Unavailable" for i in range(1, len(profiles) + 1)]
-        notes = dict.fromkeys(n for s in sc.values() for n in s["caveats"])
+        notes = {}
+        for i in sorted(sc):
+            for n in sc[i]["caveats"]:
+                notes.setdefault(n, []).append(profiles[i - 1]["label"])
+        notes = [n if len(at) == len(sc) else f"{n} ({', '.join(at)})" for n, at in notes.items()]
         rows.append("| " + " | ".join([str(slot), e["name"], *cells, ". ".join(notes) or "—"]) + " |")
     rows += ["", "## Upgrades", "", "Each value compares the item to the worn item in parentheses.", "",
              "| Item | " + " | ".join(p["label"] for p in profiles) + " | Effects and assumptions |",
