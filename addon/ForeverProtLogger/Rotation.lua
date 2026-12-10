@@ -808,7 +808,8 @@ local function auraValues(profile)
     end
     for name, school in pairs(AURA_SCHOOL) do
         local r = described(name, "(%d+) additional") or described(name, "resistance by (%d+)")
-        local w = p.weights[school .. " resistance"]
+        -- per point against no aura: the profile's resistance weight counts the running aura's points already
+        local w = p.auras[school .. " resistance per point"]
         if r and plainNumber(w) then value[name] = r * w end
     end
     return value

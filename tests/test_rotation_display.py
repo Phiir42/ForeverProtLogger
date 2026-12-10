@@ -378,7 +378,8 @@ class RotationDisplay(Base):
         labels = labels or ["Boss", "1 attacker", "2-4 attackers", "5+ attackers"]
         profiles = ", ".join(
             '{ label = "%s", weights = { Stamina = 1, ["Fire resistance"] = %s }, '
-            'auras = { ["Retribution Aura"] = %s, ["Armor per point"] = %s } }' % (label, fire, ret, armor)
+            'auras = { ["Retribution Aura"] = %s, ["Armor per point"] = %s, ["Fire resistance per point"] = %s } }'
+            % (label, fire, ret, armor, fire)
             for label in labels)
         self.g.lua.execute("FPLGearScores = { character_guid = %s, level = %s, profiles = { %s } }" % (
             '"%s"' % guid if guid else 'UnitGUID("player")', level or 'UnitLevel("player")', profiles))

@@ -48,6 +48,10 @@ def score_profile(model_module, data, fight_overrides, pulls):
                 worn=worn_values(model_module, data, inputs, pulls), auras=aura_values(model_module, data, inputs, pulls))
 
 
+RES_AURA_STEP = 30          # resistance points: Fire, Frost and Shadow Resistance Aura give 30, 45 and 60 by rank
+RES_AURA_STATS = ("Fire resistance", "Frost resistance", "Shadow resistance", "Nature resistance", "Arcane resistance")
+
+
 def without_no_aura(data, inputs):
     """The inputs with your own running aura's armor and resistances taken off. The buff-independent character keeps
     your own buffs, so with Devotion Aura up its armor would already be in the character and the aura values would
@@ -125,14 +129,17 @@ def worn_values(model_module, data, inputs, pulls):
 
 def aura_values(model_module, data, inputs, pulls):
     """What a paladin aura is worth in this encounter, in Stamina equivalents, against no aura: Retribution Aura's
-    whole value, and Devotion Aura's per point of armor (an aura's armor isn't raised by Toughness, unlike an item's).
-    Resistance auras use the profile's resistance weights. The game shows each aura's numbers; the addon reads them
-    from the spellbook and picks the best."""
+    whole value, Devotion Aura's per point of armor (an aura's armor isn't raised by Toughness, unlike an item's) and a
+    resistance aura's per point of its school's resistance, averaged over RES_AURA_STEP points because resistance
+    stops counting at the cap. The game shows each aura's numbers; the addon reads them from the spellbook and picks
+    the best."""
     inputs = without_no_aura(data, without_missing_spike(data, inputs))
     off = {**inputs, "ASSUMPTIONS": {**inputs["ASSUMPTIONS"], "RET": False}}
     toughness = inputs["TALENTS"].get("TOUGHNESS", 1.0) or 1.0
     vals = model_modes.swap_values(model_module, off, pulls, {
         "Retribution Aura": {"Retribution Aura": 1},
         "armor": {"Armor": 100 / toughness},
+        **{stat: {stat: RES_AURA_STEP} for stat in RES_AURA_STATS},
     }, general=False)
-    return {"Retribution Aura": vals["Retribution Aura"], "Armor per point": vals["armor"] / 100}
+    return {"Retribution Aura": vals["Retribution Aura"], "Armor per point": vals["armor"] / 100,
+            **{stat + " per point": vals[stat] / RES_AURA_STEP for stat in RES_AURA_STATS}}

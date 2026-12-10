@@ -173,6 +173,19 @@ class WornValues(unittest.TestCase):
         for key, value in auras([]).items():
             self.assertAlmostEqual(auras(devotion)[key], value, places=9)
 
+    def test_resistance_aura_values_are_per_point_against_no_aura(self):
+        def auras(kept, fire):
+            data = inputs_file()
+            data["items"].update(equipped=[], bags=[])
+            data["buffs"] = {"kept": kept, "removed": []}
+            data["CHAR"]["buff_independent"]["RES_FIRE"] = {"value": fire}
+            data["FIGHT"]["MAG_FIRE"] = {"value": 0.5}
+            return score_profile(m, data, {"N_MOBS": 3}, [(0.5, 30.0)])["auras"]
+        aura = [dict(name="Fire Resistance Aura", mine=True, kind="self", effects={"resist_fire": 30})]
+        bare = auras([], 0)
+        self.assertGreater(bare["Fire resistance per point"], 0)
+        self.assertAlmostEqual(auras(aura, 30)["Fire resistance per point"], bare["Fire resistance per point"], places=9)
+
     def test_a_worn_set_piece_counts_the_bonus_it_holds_up(self):
         data = inputs_file()
         items = data["items"]
