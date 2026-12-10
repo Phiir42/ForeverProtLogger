@@ -7,10 +7,11 @@ recorded combat, all-zone logging, gear scores in tooltips, encounter rotations)
 Method: one reviewer per area (addon, export, parser and threat, model and gear scores, rotation, re-check). An
 independent verifier then tried to refute each addon, threat, model and rotation finding on the Forever client's
 SavedVariables and combat logs of 9 December, or in the Lua mock where marked. The export and re-check findings had
-no separate verifier; each was reproduced before its fix. Fixes went in one commit per finding, each with the full
-suite (`.\.venv\Scripts\python.exe -m unittest discover -s tests`; 516 tests, 1 skipped at `091dd53`: the
-Zul'Farrak rotation comparison needs local exports) and a comparison of the exports before and after (the default
-snapshot, the README's Zul'Farrak `--snapshot 9` recipe, snapshots 11, 12 and 15).
+no separate verifier; each was reproduced before its fix. Fixes went in one commit per finding, except `90e5fd1`,
+which covers the nine threat findings. Each was checked with the full suite
+(`.\.venv\Scripts\python.exe -m unittest discover -s tests`; 516 tests, 1 skipped at `091dd53`: the Zul'Farrak
+rotation comparison needs local exports) and a comparison of the exports before and after (the default snapshot, the
+README's Zul'Farrak `--snapshot 9` recipe, snapshots 11, 12 and 15).
 
 ## Addressed on `claude/head-review`
 
@@ -21,7 +22,7 @@ snapshot, the README's Zul'Farrak `--snapshot 9` recipe, snapshots 11, 12 and 15
 | threat-5 | `90e5fd1` | The time-shift scan says what it can't rule out; recording read times is a Lua change ([handoff](HANDOFF.md)) |
 | threat-11 | — | No log on disk has Salvation, so its IDs can't be added yet ([handoff](HANDOFF.md)) |
 | export-3 | `3562560` | The exporter stops on a snapshot that lists no aura while its stats show buffs (snapshot #12) |
-| export-5 | `d9acd4b` | No `NaN` in the export file; a rate without a denominator keeps the model's value |
+| export-5 | `d9acd4b` | No `NaN` in the export file; a rate without a denominator keeps the model's value. Before, such a rate reached the export as `null` labelled as measured (`pulls:n=K`, n 0) and left out of `not_filled`, while the model kept its own value; the model's value doesn't change |
 | export-2 | `0917ae0` | `HSTRIKE_BASE` counts the hits of a pull with no snapshot; `--list-snapshots` lists such pulls. Not done: accepting a snapshot queued by the pull's own combat (taken within the addon's 2 s deferral after it) |
 | export-4 | `4e5be33` | README and CHANGELOG say `per_pull` holds every selected addon pull |
 | export-1 | `c983762` | Conversions are fitted to changes between consecutive snapshots: `AGI_PER_CRIT` 15.823 again, not 13.872 |
@@ -31,7 +32,8 @@ snapshot, the README's Zul'Farrak `--snapshot 9` recipe, snapshots 11, 12 and 15
 | model-2 | `091dd53` | The exporter stops on a slimmed snapshot; the hidden-link half doesn't occur (the addon skips such links) |
 
 The re-check found the 13 findings of the `a917947` review (triage-1 to -13) fixed at `3b7cd22`. The fix behind
-triage-6 had a latent side effect, fixed in `b51495a`. triage-14 is a new finding next to one of them.
+triage-6 had a latent side effect, fixed in `b51495a`. triage-14 is a new finding next to one of them, found in
+this re-check; the `0ba86bb` message credits it to the review of `a917947`.
 
 Refuted: addon-1 (the duplicate-line guard can't fire after `ClearLines`, which empties the left column), addon-2
 (an older installed score table is the designed behaviour of a locally built table), addon-3 (the 8 December
@@ -90,8 +92,15 @@ Each item names the evidence and a suggested fix. "Tested" means the reviewer ra
 - **addon-6, `docs/addon-design.md` ~257, ~384, ~406, ~462–467.** Items listed as assumed that the 0.4.0
   SavedVariables now show: Holy spell power read live at combat entry (13 of 13 pulls, outdoors), `LoggingCombat(true)`
   turning logging on (`autolog_owned`), and the bank in `CharacterBankTab_1` (bag 6, 48 slots, scanned 13:48, no
-  gear). Still open: `LoggingCombat(false)`, account bank tabs, spell power in instance combat. The handoff's bank
-  and spell power items are updated.
+  gear). Also, at ~469–471: `UnitDetailedThreatSituation` read through whole pulls (64 of the 83 pulls with threat
+  samples hold values after 2 s, the latest at 89.6 s) and `UnitGUID("target")` in combat (149 markers, none hidden;
+  it differs from the log's GUID except in unit type, map and NPC ID). Still open: `LoggingCombat(false)`, account
+  bank tabs, spell power in instance combat. The handoff's bank and spell power items are updated.
 - **Snapshot aura reads (from export-3), `ForeverProtLogger.lua` `Snap.auras` ~1213–1248.** A failed `GetAura` call
   is skipped without a trace, so an empty aura list can't be told from an unread one. Recording failed reads (for
   example in the snapshot's `missing` table) would let the exporter stop on evidence instead of inference.
+
+## Checked afterwards
+
+Claude Code's check of the fixes, `a1b4ac8..be14061`, is in its own
+[record](review-a1b4ac8-be14061.md). Its finding IDs restart at 1 for each area.

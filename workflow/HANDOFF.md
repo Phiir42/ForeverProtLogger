@@ -14,6 +14,21 @@ mitigation and the Krol'dok four-piece bonus. The
 [changelog](../CHANGELOG.md) lists the changes and the
 [archive checks](../docs/parser-validation.md) give the combat log evidence.
 
+- **Slimmed snapshots (Claude Code, next).** The addon keeps whole only the newest 20 snapshots
+  (`settings.keep_full_snapshots`), and 15 were stored on 9 December alone. From the 21st, #1 is slimmed, and the
+  README's Zul'Farrak recipe changes values with only notes to say why: with #1–#4 slimmed in memory, 13 values
+  change, among them `HSTRIKE_BASE`, `MELEE_ACTIVE`, `RET_BASE` and `C_HSTRIKE`, which fall back to the model. The
+  exporter names the slimmed snapshots in effect (`f3a9f7c`) but doesn't read their texts back from `DB.texts`.
+  Safe to restore from it: spell ID to rank, and an item's tooltip when exactly one archived entry for its item
+  string covers the snapshot's id. Not safe: spell tooltips (a spell has several texts as spell power changes, and
+  their first and last snapshots can interleave), spell costs (not archived), and anything after `keep_texts`
+  pruning. Test: slim #1–#4 in memory, rebuild, and require the Zul'Farrak export to equal today's. Files:
+  `scripts/fpl_export.py` (`prepare_pulls`, `spell_ranks`, `tooltip_series`) and its tests.
+- **Queued login snapshot (Claude Code).** Pull #1 of 9 December ran from 02:04:51.8 to 02:05:18.5, and login
+  snapshot #1 is stamped 02:05:20, after the addon's 2 s deferral for combat. `fpl_export.snapshot_at` takes only a
+  snapshot from before a pull's start, so that pull has no weapon, set bonuses or spell ranks, and Holy Strike's base
+  leaves out its 3 hits. Accepting a login snapshot taken within the deferral after the pull's end would restore them
+  (review of `b2d2fb2..3b7cd22`, export-2; check of `a1b4ac8..be14061`, docs-7).
 - **Next dungeon recording.** The SavedVariables of 9 December hold 24 pulls from 0.2.0, 70 Badlands pulls from
   0.3.0 with threat samples but logging off, and 13 solo Durotar pulls from 0.4.0 with a matching log. On the
   Durotar pulls `scripts/threat_join.py` reads white swings at ×1.80 and Holy damage at ×3.42 from a few clean
@@ -54,11 +69,11 @@ mitigation and the Krol'dok four-piece bonus. The
   with such mobs, or a warlock in the group, to firm up the values.
 - **Righteous Fury: add or multiply.** If a dungeon recording's fit agrees with the Durotar readings, switching `RF`
   to `mult` changes `ASSUMPTIONS` in `model/forever_prot_weights_model.py` (also read by
-  `scripts/rotation_calibration.py`), every threat score and the generated `ItemScoreData.lua`. The Righteous Fury
+  `model/rotation_calibration.py` through `scripts/rotation_report.py`), every threat score and the generated `ItemScoreData.lua`. The Righteous Fury
   row of `model/forever-prot-stat-weights.md` ("read as additive") would follow. Claude Code left the model's choice
   to the user and Codex.
 - **Threat sample timing.** The addon stores a reading only when it differs from the last one (`Threat.read`), so
-  `threat_join.py` can't tell when an update arrived, and its time-shift scan can't rule a shift out. Recording the
+  `threat_join.py` can't tell when an update arrived, and its time-shift scan rarely rules a shift out. Recording the
   time of the last unchanged read before each stored change would bound it. That is a Lua change, left to Codex.
 - **Salvation spell IDs.** `threat_join.py` recognizes Blessing of Salvation at a pull's start by name only. None of
   the 20 logs on disk has it, so a pull that starts with it before `buff_info` has its name reads as Righteous Fury
@@ -86,7 +101,7 @@ Codex: please leave the files named here to this branch until the entry is remov
 
 Use the [project vision](../docs/project-vision.md) when extending the current model.
 
-- The nine saved character snapshots include the class talent tree. Identify the source of the separate Legacy point allocation and verify it against the character's UI. All 84 saved player aura rows are helpful. Player debuff capture and a timeline of other players' effects on enemies still need coverage.
+- The 15 saved character snapshots include the class talent tree. Identify the source of the separate Legacy point allocation and verify it against the character's UI. All 114 saved player aura rows are helpful; snapshot #12 lists none, probably because its aura reads failed. Player debuff capture and a timeline of other players' effects on enemies still need coverage.
 - The parser supplies boss and pull records. The model already varies target count and uses per-pull mana and duration. Extend encounter descriptions with verified enemy classification, mechanics and timed interactions so that an elite pack and a boss can be compared explicitly.
 - **Tooltip verification.** Version 0.4.0 returns saved swap scores and estimates for eligible new plain gear. The local level-48 cache covers nine bag items and four Zul'Farrak encounter profiles. The Python and Lua paths have been replayed with SavedVariables and native logs. Verify an actual bag hover after reload and a first-seen drop in the next run. [Scoring and regeneration](../README.md#encounter-gear-scores)
 - **Rotation.** The [rotation comparison](../README.md#rotation-comparison) reconstructs a timed replay of Zul'Farrak and projects level-48 snapshot #13 onto it. It compares a reusable priority and a separate timed search with all 277 recorded casts across 16 pulls. A subsequent matching native log can test the priorities on a new run. The 70 Badlands pulls in the later SavedVariables had native logging off. The available Durotar log covers a different session. Further measurements should check per-target threat, the effects of changing Righteous Fury, movement and how much mana to retain between pulls.
