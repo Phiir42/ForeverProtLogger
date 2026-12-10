@@ -63,7 +63,7 @@ O.CONTROLS = {
             rotation("width", v < 220 and "auto" or v)
         end, min = 200, max = 420, step = 10, format = function(v) return v < 220 and "Auto" or tostring(v) end },
     { "button", "reset", "Reset position", "Moves the panel back to where it started and sets the width to Auto.", "Reset",
-        run = function() rotation("reset") end },
+        run = function() rotation("reset"); O.refresh() end },
     { "dropdown", "profile", "Pull size", "Which priority list to follow. Auto counts the mobs attacking you.",
         "auto", function() return rotationSettings().profile or "auto" end,
         function(v) rotation(v) end, options = PROFILES,

@@ -950,7 +950,7 @@ function R.refresh()
         title:SetText("FPL rotation")
         nextText:SetText("No rotation data installed")
         for i = 1, LINES do lines[i]:SetText("") end
-        draw({ empty = true })
+        draw({ empty = true, width = tonumber(settings().width) })
         return
     end
     R.sample()
@@ -1184,7 +1184,8 @@ function R.command(arg, say, value)
         say("rotation panel scale " .. n)
     elseif arg == "reset" then
         s.point, s.width = nil, nil
-        if frame then R.place(frame) end
+        -- The starting place is the centre of a 260-wide panel; the next draw sets the width, keeping the corner.
+        if frame then frame:SetWidth(260); R.place(frame) end
         R.dirty = true
         say("rotation panel moved back to where it started, width auto")
     elseif arg == "width" then

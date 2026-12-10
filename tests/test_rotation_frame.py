@@ -356,6 +356,13 @@ class StyledDisplay(StyledBase):
         """ % cond)
         return g.G.FPLRotationView.width
 
+    def test_no_data_panel_uses_the_saved_width(self):
+        g = self.start(data=False)
+        g.lua.execute("FPLRotation.rebuild = function() return nil end; FPLRotation.d = nil")
+        g.slash("/fpl rotation width 400")
+        self.state()
+        self.assertEqual(g.G.FPLRotationView.width, 400)
+
     def test_width_keeps_the_top_left_corner(self):
         g = self.start()
         frame = g.G.FPLRotation.ui.frame
@@ -387,6 +394,18 @@ class StyledDisplay(StyledBase):
             g:GetScript("OnMouseUp")(g, "LeftButton")
         """)
         self.assertEqual(g.G.FPLRotationDB.settings.width, start + 60)
+        # Dragged down to the saved width again: the panel still lays out to fit its text.
+        g.lua.execute("""
+            local g = FPLRotationView.ui.grip
+            FPLTestCursor = 500
+            g:GetScript("OnMouseDown")(g, "LeftButton")
+            FPLTestCursor = 200
+            g:GetScript("OnUpdate")(g, 0.01)
+            g:GetScript("OnMouseUp")(g, "LeftButton")
+        """)
+        self.state()
+        self.assertGreaterEqual(V.width, start)
+        g.slash("/fpl rotation width auto")
         self.assertIsNone(grip.GetScript(grip, "OnUpdate"))              # no OnUpdate once let go
         g.slash("/fpl rotation lock")
         g.lua.execute("""
@@ -394,6 +413,19 @@ class StyledDisplay(StyledBase):
             g:GetScript("OnMouseDown")(g, "LeftButton")
         """)
         self.assertIsNone(grip.GetScript(grip, "OnUpdate"))              # locked: no resizing
+        g.slash("/fpl rotation lock")
+        # Hiding the panel mid-drag ends the drag and saves the width it reached.
+        g.lua.execute("""
+            local g = FPLRotationView.ui.grip
+            FPLTestCursor = 500
+            g:GetScript("OnMouseDown")(g, "LeftButton")
+            FPLTestCursor = 520
+            g:GetScript("OnUpdate")(g, 0.01)
+            g:GetScript("OnHide")(g)
+        """)
+        self.assertIsNone(grip.dragging)
+        self.assertIsNone(grip.GetScript(grip, "OnUpdate"))
+        self.assertEqual(g.G.FPLRotationDB.settings.width, start + 20)
 
     def test_no_missing_widget_methods(self):
         g = self.start()

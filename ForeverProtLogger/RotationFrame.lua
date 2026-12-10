@@ -281,10 +281,15 @@ function V.grip(f)
             V.width = w
         end)
     end)
+    -- Hiding the panel mid-drag ends the drag where it is.
+    g:SetScript("OnHide", function(self)
+        if self.dragging then self:GetScript("OnMouseUp")(self) end
+    end)
     g:SetScript("OnMouseUp", function(self)
         if not self.dragging then return end
         self:SetScript("OnUpdate", nil)
         self.dragging = nil
+        V.last = nil                -- lay out again at the new width, even if the saved width didn't change
         if type(FPLRotation) == "table" and FPLRotation.command then
             FPLRotation.command("width", function() end, V.width)
             if type(FPLOptions) == "table" and FPLOptions.refresh then pcall(FPLOptions.refresh) end
@@ -499,6 +504,7 @@ function V.render(st)
         want = math.max(want, PAD + 10 + measure(n.text) + PAD)
     end
     local width = math.min(MAX_W, math.max(want, tonumber(st.width) or 0, MIN_W))
+    if ui.grip and ui.grip.dragging then width = V.width end   -- the grip owns the width while it's held
     if width ~= V.width then
         holdTopLeft(f)
         width = math.floor(width + 0.5)
