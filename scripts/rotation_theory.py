@@ -74,6 +74,7 @@ class Character:
         self.coefficients = coefficients(data)
         self.bases = af.rank_bases(all_ranks(self.snap), gear.fe.holy_sp(self.snap), self.coefficients)
         state = gear.model_modes.merged(self.model, data, which)[0]
+        self.export_level = state["CHAR"]["LEVEL"]
         self.char = {**state["CHAR"], **(overrides or {})}
         self.fight = dict(state["FIGHT"])
 
@@ -111,7 +112,26 @@ def rules_for(ch, data, fight):
                                requires_target=name in (JUDGE, SWIFT, STRIKE),
                                seal=name if name.startswith("Seal of ") else None)
     rules = RotationRules(actions=actions, **fields)
-    return add_ground_ranks(ch, rules, data), evidence
+    return add_ground_ranks(ch, at_level(ch, rules), data), evidence
+
+
+def at_level(ch, rules):
+    """The rules with what a character of ch's level has: abilities it can't have yet removed, and each ranked
+    ability's cost from the highest rank it has learned (its damage comes from that rank in ability_formulas)."""
+    level = ch.char["LEVEL"]
+    actions = {}
+    for name, a in rules.actions.items():
+        if level < af.learned_level(name):
+            continue
+        ranks = ch.bases.get(name)
+        if ranks and name != GROUND:  # add_ground_ranks prices Consecration's ranks
+            rank = af.usable_rank(name, ranks, level)
+            if rank is None:
+                continue
+            if ranks[rank].get("mana"):
+                a = replace(a, cost=ranks[rank]["mana"])
+        actions[name] = a
+    return replace(rules, actions=actions)
 
 
 def add_ground_ranks(ch, rules, data):
@@ -144,10 +164,11 @@ def per_cast(rules, mobs=1):
     ticks = r.consecration_ticks
     def ground(primary, extra):
         return ticks * (min(mobs, 4) * primary + max(0, mobs - 4) * extra)
-    rows = {"White swings + Seal of Fury, per second": (r.base_threat_per_second + r.fury_threat_per_second, None),
-            "Judgement of Fury": (r.actions[JUDGE].threat, r.actions[JUDGE].cost),
-            "Holy Strike": (r.actions[STRIKE].threat, r.actions[STRIKE].cost),
-            "Holy Shield, all 4 blocks": (4 * r.shield_threat_per_proc, r.actions[SHIELD].cost)}
+    rows = {"White swings + Seal of Fury, per second": (r.base_threat_per_second + r.fury_threat_per_second, None)}
+    for label, name, threat in (("Judgement of Fury", JUDGE, None), ("Holy Strike", STRIKE, None),
+                                ("Holy Shield, all 4 blocks", SHIELD, 4 * r.shield_threat_per_proc)):
+        if name in r.actions:
+            rows[label] = (r.actions[name].threat if threat is None else threat, r.actions[name].cost)
     for name, a in sorted(r.actions.items()):
         if a.family == GROUND or name == GROUND:
             primary = r.consecration_primary_threat_per_tick if name == GROUND else a.ground_primary_threat_per_tick
@@ -201,7 +222,8 @@ def with_shieldsworn(rules, evidence, data, model):
     """The rules with Shieldsworn: Holy Strike's cooldown 4 s shorter; a landed strike also deals one Holy Shield
     hit while Holy Shield is up and procs Shield Specialization, neither spending a charge (warcraft.wiki.gg)."""
     strike = rules.actions.get(STRIKE)
-    if strike is None or SHIELD not in rules.actions:
+    level = (data["CHAR"]["buff_independent"].get("LEVEL") or {}).get("value")
+    if strike is None or SHIELD not in rules.actions or (level or 0) < af.learned_level("Shieldsworn"):
         return None
     a = {**model.ASSUMPTIONS, **{k: (v.get("value") if isinstance(v, dict) else v)
                                  for k, v in data["ASSUMPTIONS"].items()}}
@@ -222,7 +244,7 @@ def shieldsworn_lines(rules, evidence, data, model, best, length, start, mobs, s
     """Report lines comparing the best order with and without Shieldsworn, everything else equal."""
     sw = with_shieldsworn(rules, evidence, data, model)
     if sw is None:
-        return ["Shieldsworn needs Holy Strike and Holy Shield in the spellbook.", ""]
+        return ["Shieldsworn needs Holy Strike, Holy Shield and level 40.", ""]
     _, other, _ = search(sw, length, sw.max_mana * start, mobs, step, width, floor)
     if other is None:
         return ["With Shieldsworn no priority ran without problems.", ""]
@@ -282,6 +304,10 @@ def theory(ch, mob_level, mobs_list, length, start, armor=None, step=0.5, width=
               f"hit {c['HIT']:g}%, crit {c['CRIT']:g}%, mana {c['MANA']:g}.",
               f"Enemies: armor {fight0['MOB_ARMOR']:.0f}, swings of {fight0['MOB_RAW_HIT']:g} every "
               f"{fight0['MOB_SPEED']:g} s each. Pull length {length:g} s, starting mana {start:.0%}.", ""]
+    if c["LEVEL"] != ch.export_level:
+        lines += [f"The export's character is level {ch.export_level:g}. At level {c['LEVEL']:g} the ranks, their mana "
+                  "costs and the abilities learned follow the level; every stat not given with --set is the export's, "
+                  "and so are the enemies' swings unless set.", ""]
     for mobs in mobs_list:
         fight = dict(fight0, N_MOBS=mobs)
         data = ch.formula_data(fight)

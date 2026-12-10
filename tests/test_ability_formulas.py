@@ -156,6 +156,19 @@ class TheoryTest(unittest.TestCase):
         self.assertEqual(safe[3].prevented, max(t[3].prevented for t in tried))
         self.assertEqual(tried[0][3].issues, ())
 
+    def test_a_lower_level_drops_unlearned_abilities_and_ranks(self):
+        self.ch.char = dict(self.ch.char, LEVEL=30)
+        rules, _ = self.rt.rules_for(self.ch, self.data, dict(self.fight, MOB_LVL=30))
+        # This spellbook saves only Holy Strike rank 6 (level 36), Holy Shield rank 2 (40) and Seal of Fury rank 5 (42).
+        for name in ("Holy Strike", "Holy Shield", "Seal of Fury"):
+            self.assertNotIn(name, rules.actions)
+        self.assertIn("Swift Judgement", rules.actions)
+        self.assertEqual(rules.actions["Consecration"].cost, 122)  # rank 1; rank 3 comes at 40
+        self.assertNotIn("Consecration (Rank 1)", rules.actions)
+        self.ch.char = dict(self.ch.char, LEVEL=24)
+        rules, _ = self.rt.rules_for(self.ch, self.data, dict(self.fight, MOB_LVL=24))
+        self.assertNotIn("Swift Judgement", rules.actions)  # talent row 4: 15 points, level 25
+
     def test_shieldsworn_strikes_sooner_and_echo_holy_shield_only_while_it_is_up(self):
         from rotation_search import run_priority
         rules, evidence = self.rt.rules_for(self.ch, self.data, self.fight)

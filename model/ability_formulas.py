@@ -36,6 +36,20 @@ RANK_LEVELS = {
     "Retribution Aura": (16, 26, 36, 46, 56),
 }
 
+# Earliest level for abilities without ranks above, and for talents: a talent in row r needs 5 x (r - 1) points in
+# its tree (as the saved tree's rows imply), and points start at level 10. Holy Shield is in row 5, Swift Judgement
+# in row 4, Shieldsworn in row 7. Judgement and Seal of the Crusader: leveling guides.
+LEARNED_LEVELS = {"Judgement": 4, "Seal of the Crusader": 6, "Swift Judgement": 25, "Holy Shield": 30, "Shieldsworn": 40}
+
+
+def learned_level(name):
+    """The earliest level a character can have this ability, or 1 when unknown."""
+    if name in LEARNED_LEVELS:
+        return LEARNED_LEVELS[name]
+    levels = RANK_LEVELS.get(name)
+    return levels[0] if levels else 1
+
+
 # Fitted to the logs because no formula explains them yet.
 LOG_CALIBRATION = dict(
     # Holy Strike's Holy part rises 0.054 +/- 0.004 per spell power more than its tooltip slope (0.1875) shows:

@@ -28,8 +28,8 @@ mitigation and the Krol'dok four-piece bonus. The
   (5) `--shieldsworn` follows the talent's text in the saved talents (snapshot #41: rank 0 of 1); its spell blocking
   isn't modeled (`shieldsworn_respec.py` prices the point cost; it assumes 5 points per talent row and Iron
   Creed's damage reduction at 2% per rank), and whether a missed strike still procs is unknown. (6) Another
-  level: `--set LEVEL=30` picks lower ranks' damage, but Seal of Fury, Holy Strike and Holy Shield keep the top
-  rank's mana cost, abilities aren't removed below their learning level, and stats stay the export's unless set.
+  level: `--set LEVEL=30` gives that level's ranks, costs and abilities (`ability_formulas.LEARNED_LEVELS`,
+  talents by row); stats and enemy swings stay the export's unless set. Judgement's cost is the export's at every level.
 - **Slimmed snapshots.** Done on `claude/slim-snapshot-restore` (draft PR, stacked on the Rallying Cry fix):
   `restore_slimmed` gives slimmed snapshots their item tooltips and spellbook back from `DB.texts`. This goes beyond
   the "safe" list recorded here before: spell tooltips come back too, under the same exactly-one-covering-text rule,
