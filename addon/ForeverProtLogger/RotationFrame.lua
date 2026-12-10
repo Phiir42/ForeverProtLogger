@@ -19,7 +19,9 @@ local C = {
     badgeText = { 0.95, 0.95, 0.95 }, badgeGuess = { 0.55, 0.55, 0.55 },
     -- The suggestion's glow matches the action bar glow: gold for the proc flipbook, green for the plain outline.
     glow = { proc = { 1, 0.82, 0.2 }, outline = { 0.25, 1, 0.38 } },
-    notes = { mana = { 0.56, 0.72, 1 }, new = { 1, 0.75, 0.25 }, aura = { 0.79, 0.70, 0.48 } },  -- each note's dot
+    notes = { mana = { 0.56, 0.72, 1 }, new = { 1, 0.75, 0.25 }, aura = { 0.79, 0.70, 0.48 },     -- each note's dot
+              prep = { 0.55, 0.85, 0.65 } },
+    prepNone = { 0.45, 0.45, 0.45 },                              -- a prep line with none in bags
 }
 local function rgb(c) return c[1], c[2], c[3] end
 local function rgba(c) return c[1], c[2], c[3], c[4] or 1 end
@@ -402,6 +404,31 @@ local function setGlow(ui, on)
     end
 end
 
+-- One prep line: "Elixir of Holy Power (2 in bags)", "Armor kit: legs (none in bags)", or "(check)" when the
+-- data side can't tell whether the kit is on. The second return is true when the line is greyed (none in bags).
+local PREP_MAX = 3
+function V.prepLine(e)
+    local name = e.kind == "kit" and ("Armor kit: " .. tostring(e.slot_name or e.slot or "?"):lower())
+        or tostring(e.name or "?")
+    if e.known == false then return name .. " (check)", false end
+    local n = tonumber(e.count) or 0
+    return name .. (n > 0 and (" (" .. n .. " in bags)") or " (none in bags)"), n <= 0
+end
+
+-- The prep list's fields that show on the panel, compared one by one: the data side may build a new list each
+-- time it checks.
+local PREP_FIELDS = { "kind", "name", "slot", "slot_name", "count", "known" }
+local function samePrep(a, b)
+    local na, nb = a and #a or 0, b and #b or 0
+    if na ~= nb then return false end
+    for i = 1, na do
+        local x, y = a[i], b[i]
+        if type(x) ~= "table" or type(y) ~= "table" then return false end
+        for _, k in ipairs(PREP_FIELDS) do if x[k] ~= y[k] then return false end end
+    end
+    return true
+end
+
 -- Rotation.lua refreshes every 0.1 s in a pull and most refreshes change nothing, so render skips a state
 -- that matches the last one. profile, spells and new are compared by identity: Rotation.lua rebuilds them
 -- when their contents change. No allocation here.
@@ -423,7 +450,7 @@ local function same(st, last)
     local na, nb = a and #a or 0, b and #b or 0
     if na ~= nb then return false end
     for i = 1, na do if a[i] ~= b[i] then return false end end
-    return true
+    return samePrep(st.prep, last.prep)
 end
 
 -- The buff list is copied because Rotation.lua builds a new one each refresh.
@@ -435,6 +462,16 @@ local function remember(st)
         local copy = {}
         for i, name in ipairs(st.buffs) do copy[i] = name end
         last.buffs = copy
+    end
+    -- Copied for the same reason; the panel draws rarely, out of combat.
+    if st.prep then
+        local copy = {}
+        for i, e in ipairs(st.prep) do
+            local c = {}
+            if type(e) == "table" then for _, k in ipairs(PREP_FIELDS) do c[k] = e[k] end end
+            copy[i] = c
+        end
+        last.prep = copy
     end
     V.last = last
 end
@@ -520,6 +557,25 @@ function V.render(st)
             notes[#notes + 1] = { "aura", "Aura: " .. short(st.aura)
                 .. (st.aura_running and (" (now " .. short(st.aura_running) .. ")") or " (none up)") }
         end
+        -- Missing elixirs, food and armor kits, out of combat in an instance. Kept in compact mode, like the aura.
+        -- Sorted with known values first, best first; entries without a value keep their order after them.
+        local prep = st.prep
+        if prep and #prep > 0 then
+            local order = {}
+            for i, e in ipairs(prep) do if type(e) == "table" then order[#order + 1] = i end end
+            table.sort(order, function(i, j)
+                local a, b = tonumber(prep[i].value), tonumber(prep[j].value)
+                if a and b and a ~= b then return a > b end
+                if (a ~= nil) ~= (b ~= nil) then return a ~= nil end
+                return i < j
+            end)
+            notes[#notes + 1] = { "label", "Prep" }
+            for k = 1, math.min(#order, PREP_MAX) do
+                local line, none = V.prepLine(prep[order[k]])
+                notes[#notes + 1] = { "prep", line, none }
+            end
+            if #order > PREP_MAX then notes[#notes + 1] = { "prep", "+" .. (#order - PREP_MAX) .. " more", true } end
+        end
         -- Compact mode leaves out the conditions (above) and the other notes.
         if not st.compact then
             if profile.reserve_shield then notes[#notes + 1] = { "mana", "Keep enough mana for Holy Shield." } end
@@ -601,13 +657,21 @@ function V.render(st)
     for i, note in ipairs(notes) do
         local n = ui.notes[i]
         n.text:SetWidth(V.width - 2 * PAD - 10)
-        local c = note[1] == "aura" and gold or C.notes[note[1]]
-        n.dot:SetColorTexture(c[1], c[2], c[3], 1)
-        n.dot:ClearAllPoints()
-        n.dot:SetPoint("TOPLEFT", f, "TOPLEFT", PAD + 1, y - 4)
         n.text:ClearAllPoints()
         n.text:SetPoint("TOPLEFT", f, "TOPLEFT", PAD + 10, y)
-        n.dot:Show(); n.text:Show()
+        n.text:Show()
+        if note[1] == "label" then
+            -- A section label: gold (or the accent), no dot.
+            n.dot:Hide()
+            n.text:SetTextColor(rgb(gold))
+        else
+            local c = note[1] == "aura" and gold or C.notes[note[1]]
+            n.dot:SetColorTexture(c[1], c[2], c[3], 1)
+            n.dot:ClearAllPoints()
+            n.dot:SetPoint("TOPLEFT", f, "TOPLEFT", PAD + 1, y - 4)
+            n.dot:Show()
+            n.text:SetTextColor(rgb(note[3] and C.prepNone or C.note))
+        end
         local h = n.text:GetStringHeight()
         h = (type(h) == "number" and not secret(h) and h > 0) and h or 12
         y = y - math.max(12, h) - 3

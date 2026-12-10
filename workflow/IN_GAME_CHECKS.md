@@ -54,6 +54,12 @@ write down what was wrong.
   different aura up, the notes start with "Aura: <name> (now <running>)" and a
   gold dot. With no aura up, the line ends in "(none up)". Once you switch to
   the named aura, the line goes away.
+- [ ] **Prep reminders.** This needs `FPLRotation.prep` from PR 31. Out of combat
+  in a dungeon, with no Elixir of Holy Power or food buff up, the notes show
+  "Prep" and lines such as "Elixir of Holy Power (2 in bags)". A line with none
+  in bags is grey, and more than three become "+N more". The block goes away in
+  combat, in the open world, and after "Prep reminders in dungeons" is turned
+  off.
 - [ ] **EllesmereUI style.** Turn on "Match EllesmereUI style".
   - The header and the next row's number take EllesmereUI's accent colour
     (bronze by default on Forever), and all the text takes its font.

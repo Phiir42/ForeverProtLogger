@@ -1,5 +1,9 @@
 # Changelog
 
+## Prep reminders on the panel (2026-12-10)
+
+- Out of combat in a dungeon, the panel lists the elixirs, food and armor kits that are missing, under a "Prep" label: "Elixir of Holy Power (2 in bags)", "Armor kit: legs (none in bags)", or "(check)" when it can't be told whether a kit is on. Lines with none in bags are grey. Entries with a value come first, best first; after 3 lines the rest become "+N more". It reads `FPLRotation.prep`, which the data side fills (PR 31). "Prep reminders in dungeons" on the settings page and `/fpl rotation prep` turn it off.
+
 ## Visual polish 3 (2026-12-10)
 
 - In auto mode the panel's badge shows the attackers counted in the pull, for example "2-4 mobs (3)". A guess keeps its "?", and a pull size chosen by hand shows no count.

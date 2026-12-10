@@ -70,8 +70,8 @@ class Options(unittest.TestCase):
         self.assertEqual(g.G.FPLTestCategory.name, "ForeverProtLogger")
         names = sorted(g.G.FPLTestSettings.keys())
         self.assertEqual(names, sorted("FPL_" + n for n in (
-            "shown", "fade", "locked", "scale", "eui", "compact", "rows", "width", "profile", "buttons", "autolog", "threat", "minimap", "debug")))
-        self.assertEqual(g.G.FPLTestInitializers, 14)                  # and one button
+            "shown", "fade", "locked", "scale", "eui", "compact", "prep", "rows", "width", "profile", "buttons", "autolog", "threat", "minimap", "debug")))
+        self.assertEqual(g.G.FPLTestInitializers, 15)                  # and one button
         options = self.setting("profile").options
         self.assertEqual([options[i].value for i in range(1, len(options) + 1)], ["auto", "boss", "1", "2-4", "5+"])
 

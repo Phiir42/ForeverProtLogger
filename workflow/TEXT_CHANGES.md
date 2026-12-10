@@ -49,6 +49,8 @@ New panel note: "Aura: Devotion (now Retribution)" / "Aura: Devotion (none up)".
 
 New in the badge: in auto mode, the attackers counted in the pull, as in "2-4 mobs (3)".
 
+New panel lines, out of combat in a dungeon: a "Prep" label, then up to three of "Elixir of Holy Power (2 in bags)", "Baked Salmon (none in bags)", "Armor kit: legs (none in bags)" or "Armor kit: hands (check)", then "+N more". New setting: "Prep reminders in dungeons", tooltip "Out of combat in a dungeon, lists missing elixirs, food and armor kits, with how many are in your bags."
+
 Width slider tooltip: "The panel's least width. Auto fits the text; longer text still widens it." -> "The panel's smallest width. Auto fits the text, and longer text still widens the panel."
 
 ## /fpl rotation chat lines (Rotation.lua)
