@@ -35,6 +35,22 @@ mitigation and the Krol'dok four-piece bonus. The
   (`Launcher.lua`, with a status line). The suite passes with 2 skips (local Zul'Farrak exports). All of it is
   mock-tested only: [IN_GAME_CHECKS.md](IN_GAME_CHECKS.md) lists what needs a look in game and how to trigger each.
   Next: go through that list after the next deploy.
+- **Rotation from game formulas (Claude Code, branch `claude/formula-sim`, stacked on `claude/background-refresh`,
+  draft PR 11; merged into `local/integration` at 7f84ec1, 633 tests pass there).**
+  `model/ability_formulas.py` and `scripts/rotation_theory.py`; `rotation_report.py --formulas` is opt-in, so the
+  background refresh still uses the log values; `build_item_scores.py --formulas` is opt-in too. Three terms no
+  tooltip shows are fitted to the logs (`LOG_CALIBRATION`): Holy Strike +0.054 per spell power, Retribution Aura
+  +0.056 per spell power, Judgement crit 6.6 points below the sheet. Open: (1) why those three exist (a hidden
+  coefficient, a Forever change); (2) Zul'Farrak dodge 2.9% and parry 4.1% against the formula's 4.6%, which
+  lowers Strength's formula weight about 10%; Judgement miss fits the 9 December logs but not Krol'dok's 5.2%;
+  (3) the coordinator measured Consecration's coefficient as 0.042, the tooltip slope is 0.0406; (4) Retribution
+  Aura's rank levels (16, 26, 36, 46, 56) come from leveling guides. Switching `rotation_report.py` to formulas by
+  default changes one Wailing Caverns in-game order (1 attacker: Consecration moves ahead of Seal of Fury).
+  (5) `--shieldsworn` follows the talent's text in the saved talents (snapshot #41: rank 0 of 1); its spell blocking
+  isn't modeled (`shieldsworn_respec.py` prices the point cost; it assumes 5 points per talent row and Iron
+  Creed's damage reduction at 2% per rank), and whether a missed strike still procs is unknown. (6) Another
+  level: `--set LEVEL=30` gives that level's ranks, costs and abilities (`ability_formulas.LEARNED_LEVELS`,
+  talents by row); stats and enemy swings stay the export's unless set. Judgement's cost is the export's at every level.
 - **Slimmed snapshots.** Merged (PR 3, with the rotation check in PR 7):
   `restore_slimmed` gives slimmed snapshots their item tooltips and spellbook back from `DB.texts`. This goes beyond
   the "safe" list recorded here before: spell tooltips come back too, under the same exactly-one-covering-text rule,
