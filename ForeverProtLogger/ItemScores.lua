@@ -1,6 +1,11 @@
 -- The installed addon can include a local FPLGearScores table. Read it on demand.
+-- The hover tooltip and the chat link window. The comparison tooltips (ShoppingTooltip1/2) get no lines: the
+-- hovered item's rows already compare it with the worn item.
 local shownTips = { GameTooltip = true, ItemRefTooltip = true }
-local scoreHeader = "FPL encounter scores (Stamina-equivalents)"
+local scoreHeader = "FPL upgrade score"
+local valueHeader = "FPL item value"         -- a worn item, when the table holds its own value
+-- Short names for the gear score profiles; a boss profile keeps the boss's name.
+local SHORT = { ["1 attacker"] = "Single target", ["2-4 attackers"] = "2-4 mobs", ["5+ attackers"] = "5+ mobs" }
 local rendered = setmetatable({}, { __mode = "k" })
 local baselineOK
 local function plain(value, kind)
@@ -91,10 +96,29 @@ local function savedSince(cache, key)
     return found
 end
 
-local rebuild = "rebuild FPL gear scores on your PC, then /reload."
-local staleText = "Not in the score table yet: it was saved after the table was built. Type /reload, "
-    .. "rebuild FPL gear scores on your PC, then /reload again."
-local unsavedText = "Not in the score table. Put it in your bags, type /fpl snapshot and /reload, then " .. rebuild
+-- Amber messages: one short line, and the steps with Shift held.
+local REBUILD = "Rebuild the scores on your PC, then /reload."
+local MSG = {
+    stale = { "Not scored yet: the scores are older than this item.",
+        "Type /reload, rebuild the scores on your PC, then /reload again." },
+    unsaved = { "Not scored yet.",
+        "Put it in your bags, type /fpl snapshot and /reload, then rebuild the scores on your PC and /reload." },
+    full = { "Not scored: needs a full comparison on your PC.", REBUILD },
+    changed = { "Scores out of date: your level, gear or talents changed.", REBUILD },
+    waiting = { "Scores show after combat." },
+}
+local AMBER = { 1, 0.82, 0.4 }
+local UNITS = "Values in Stamina equivalents"
+-- The table keeps one slot per candidate and pull size: the one it scores best in.
+local PAIRED = { [11] = true, [12] = true, [13] = true, [14] = true }
+local PAIRED_NOTE = "A ring or trinket counts for the slot it scores best in"
+local HINT = "Hold Shift for details"
+
+local function addMessage(tooltip, msg, shift)
+    tooltip:AddLine(msg[1], AMBER[1], AMBER[2], AMBER[3], true)
+    if not msg[2] then return end
+    if shift then tooltip:AddLine(msg[2], 0.8, 0.8, 0.8, true) else tooltip:AddLine(HINT, 0.5, 0.5, 0.5) end
+end
 
 local function talentsMatch(expected)
     if type(expected) ~= "table" or type(expected.nodes) ~= "table" then return nil end
@@ -186,11 +210,57 @@ local function displayedLink(tooltip, data)
     end
 end
 
-local function inventoryTooltip(tooltip)
+-- The slot a character-pane tooltip names: a number, false when the slot can't be read,
+-- nil for any other tooltip.
+local function inventorySlot(tooltip)
     local info = read(tooltip.GetPrimaryTooltipInfo, tooltip)
-    if not plain(info, "table") or not plain(info.getterName, "string")
-        or info.getterName ~= "GetInventoryItem" or not plain(info.getterArgs, "table") then return false end
-    return plain(info.getterArgs[1], "string") and info.getterArgs[1] == "player"
+    if plain(info, "table") and plain(info.getterName, "string") and info.getterName == "GetInventoryItem"
+        and plain(info.getterArgs, "table") and plain(info.getterArgs[1], "string") and info.getterArgs[1] == "player" then
+        local slot = info.getterArgs[2]
+        return plain(slot, "number") and slot or false
+    end
+end
+
+-- A chat link of a worn item: the first slot that holds this item variant.
+local function wornSlotOf(key, cache)
+    for slot = 1, 19 do
+        local worn = cache.equipped[slot]
+        if type(worn) == "table" and worn.key == key then return slot end
+    end
+end
+
+-- The best scored bag or bank upgrade for one slot, per profile. Built once per
+-- score table and slot, on the first equipped-item tooltip that needs it.
+local upgradeIndex = setmetatable({}, { __mode = "k" })
+local function bestUpgrades(cache, slot)
+    local index = upgradeIndex[cache]
+    if not index then
+        index = {}
+        upgradeIndex[cache] = index
+    end
+    if index[slot] then return index[slot] end
+    local best = {}
+    for _, item in pairs(cache.items) do
+        local scores = type(item) == "table" and item.scores
+        if type(scores) == "table" then
+            for i = 1, #cache.profiles do
+                local row = scores[i]
+                local delta = type(row) == "table" and row.slot == slot and tonumber(row.delta)
+                if delta and delta >= 0.05 and delta < math.huge and (not best[i] or delta > best[i].delta) then
+                    best[i] = { delta = delta, name = item.name }
+                end
+            end
+        end
+    end
+    index[slot] = best
+    return best
+end
+
+local function shortName(name)
+    if type(name) ~= "string" or name == "" then return "unnamed item" end
+    if #name <= 24 then return name end
+    -- Cut on a byte boundary, then drop a partial UTF-8 character.
+    return (name:sub(1, 22):gsub("[\192-\255][\128-\191]*$", "")) .. "..."
 end
 
 -- A plain item is eligible for a marginal estimate. The Python swap evaluation
@@ -201,7 +271,7 @@ local function plainStats(link, data, cache)
     if not ok or not plain(name, "string") or not plain(location, "string") then return nil end
     local slots = cache.slots and cache.slots[location]
     if type(slots) ~= "table" or not slots[1] then return nil end
-    local unavailable = unsavedText
+    local unavailable = MSG.unsaved
     if not plain(minLevel, "number") or minLevel > cache.level then return nil end
     if location == "INVTYPE_SHIELD" or location == "INVTYPE_HOLDABLE" or location:find("WEAPON")
         or (plain(setID, "number") and setID > 0) then
@@ -251,13 +321,13 @@ local function approximate(link, data, cache)
                 local weights = profile.weights or {}
                 local delta = replacement and replacement.delta or 0
                 for stat, value in pairs(item.stats) do
-                    if not weights[stat] then return nil, "Item stat needs a full comparison." end
+                    if not weights[stat] then return nil, MSG.full end
                     delta = delta + value * weights[stat]
                 end
                 for stat, value in pairs(worn and worn.stats or {}) do
                     -- The simulated replacement already includes the removal of the worn hit bonus.
                     if not (replacement and stat == "Hit (1%)") then
-                        if not weights[stat] then return nil, "Equipped stat needs a full comparison." end
+                        if not weights[stat] then return nil, MSG.full end
                         delta = delta - value * weights[stat]
                     end
                 end
@@ -269,7 +339,7 @@ local function approximate(link, data, cache)
         scores[i] = best
     end
     if next(scores) then return scores end
-    return nil, "The equipped item has effects that need a full comparison."
+    return nil, MSG.full
 end
 
 local function lineText(name, index)
@@ -280,7 +350,7 @@ end
 local function onItem(tooltip, data)
     if not plain(tooltip, "table") or not plain(data, "table") or read(tooltip.IsForbidden, tooltip) then return end
     local name = read(tooltip.GetName, tooltip)
-    if not shownTips[name] or inventoryTooltip(tooltip) then return end
+    if not shownTips[name] then return end
     local primary = read(tooltip.GetPrimaryTooltipData, tooltip)
     if plain(primary, "table") and not rawequal(primary, data) then
         if plain(primary.id, "number") and plain(data.id, "number") and primary.id ~= data.id then return end
@@ -293,20 +363,118 @@ local function onItem(tooltip, data)
     local link = displayedLink(tooltip, data)
     local key = itemKey(link)
     if not key then return end
+    -- The character pane names its slot; that wins over a bag copy of the same item in the table.
+    local wornSlot = inventorySlot(tooltip)
+    local item = not wornSlot and cache.items[key] or nil
+    if wornSlot == nil and not item then wornSlot = wornSlotOf(key, cache) end
+    if wornSlot == false or wornSlot == 4 or wornSlot == 19 then return end -- shirt and tabard have no scores
+    local shown = wornSlot and key .. "@" .. wornSlot or key
+    -- A worn item's own values per profile (score tables built since worn values were added).
+    local values = wornSlot and type(cache.equipped[wornSlot]) == "table" and cache.equipped[wornSlot].scores
+    if type(values) ~= "table" or next(values) == nil then values = nil end
+    local header = values and valueHeader or scoreHeader
     local old = rendered[tooltip]
-    if old and old.key == key and lineText(name, old.line) == scoreHeader then return end
-    local item = cache.items[key]
+    if old and old.key == shown and lineText(name, old.line) == header then return end
     local matches = matchesBaseline(cache)
+    local shift = read(IsShiftKeyDown) == true
     if matches ~= true then
-        if item then
+        if item or wornSlot then
             local count = read(tooltip.NumLines, tooltip)
             if not plain(count, "number") then return end
-            tooltip:AddLine(scoreHeader, 0.50, 0.75, 1)
-            local message = matches == false
-                and "Your level, gear or talents changed since the scores were built: " .. rebuild
-                or "Waiting for an out-of-combat character check."
-            tooltip:AddLine(message, 1, 0.82, 0.4, true)
-            rendered[tooltip] = { key = key, line = count + 1 }
+            tooltip:AddLine(" ")
+            tooltip:AddLine(header, 1, 0.82, 0)
+            addMessage(tooltip, matches == false and MSG.changed or MSG.waiting, shift)
+            rendered[tooltip] = { key = shown, line = count + 2 }
+        end
+        return
+    end
+    local function profileLabel(profile)
+        local label, shade = "  " .. (SHORT[profile.label] or tostring(profile.label)), 0.95
+        local n = tonumber(profile.samples)
+        if n and n < 3 then
+            label, shade = string.format("%s (%d pull%s)", label, n, n == 1 and "" or "s"), 0.6
+        end
+        return label, shade
+    end
+    local function zoneLine()
+        if type(cache.zone) == "string" and cache.combat_levels and #cache.combat_levels > 0 then
+            return string.format("%s, level %s combat", cache.zone, table.concat(cache.combat_levels, "/"))
+        end
+    end
+    if wornSlot and values then
+        -- The worn item's own value per profile, then the best scored bag or bank upgrade where there is one.
+        local count = read(tooltip.NumLines, tooltip)
+        if not plain(count, "number") then return end
+        tooltip:AddLine(" ")
+        rendered[tooltip] = { key = shown, line = count + 2 }
+        tooltip:AddDoubleLine(valueHeader, "equipped", 1, 0.82, 0, 0.6, 0.6, 0.6)
+        local notes, seen = {}, {}
+        for i, profile in ipairs(cache.profiles) do
+            local row = values[i]
+            local v = type(row) == "table" and tonumber(row.value)
+            if v and v == v and v > -math.huge and v < math.huge then
+                local label, shade = profileLabel(profile)
+                tooltip:AddDoubleLine(label, math.abs(v) >= 10 and string.format("%.0f", v) or string.format("%.1f", v),
+                    shade, shade, shade, 1, 1, 1)
+            end
+            for _, note in ipairs(type(row) == "table" and type(row.caveats) == "table" and row.caveats or {}) do
+                if type(note) == "string" and note ~= "" and not seen[note] then
+                    seen[note] = true
+                    notes[#notes + 1] = note
+                end
+            end
+        end
+        local best = bestUpgrades(cache, wornSlot)
+        if next(best) then
+            tooltip:AddLine("Best upgrade", 1, 0.82, 0)
+            for i, profile in ipairs(cache.profiles) do
+                local up = best[i]
+                if up then
+                    local label, shade = profileLabel(profile)
+                    tooltip:AddDoubleLine(label, string.format("+%.1f %s", up.delta, shortName(up.name)),
+                        shade, shade, shade, 0.25, 1, 0.40)
+                end
+            end
+        elseif shift then
+            tooltip:AddLine("No scored upgrade in your saved bags", 0.6, 0.6, 0.6)
+        end
+        if shift then
+            local zone = zoneLine()
+            if zone then tooltip:AddLine(zone, 0.75, 0.75, 0.75, true) end
+            tooltip:AddLine(UNITS, 0.75, 0.75, 0.75, true)
+            if PAIRED[wornSlot] then tooltip:AddLine(PAIRED_NOTE, 0.75, 0.75, 0.75, true) end
+            for _, note in ipairs(notes) do tooltip:AddLine(note, 0.80, 0.80, 0.80, true) end
+        else
+            tooltip:AddLine(HINT, 0.5, 0.5, 0.5)
+        end
+        return
+    end
+    if wornSlot then
+        -- An older table without worn values: the best scored upgrade from the bags and bank, per profile.
+        if type(cache.equipped[wornSlot]) ~= "table" then return end
+        local count = read(tooltip.NumLines, tooltip)
+        if not plain(count, "number") then return end
+        tooltip:AddLine(" ")
+        rendered[tooltip] = { key = shown, line = count + 2 }
+        tooltip:AddDoubleLine(scoreHeader, "equipped", 1, 0.82, 0, 0.6, 0.6, 0.6)
+        local best = bestUpgrades(cache, wornSlot)
+        for i, profile in ipairs(cache.profiles) do
+            local label, shade = profileLabel(profile)
+            local up = best[i]
+            if up then
+                tooltip:AddDoubleLine(label, string.format("+%.1f %s", up.delta, shortName(up.name)),
+                    shade, shade, shade, 0.25, 1, 0.40)
+            else
+                tooltip:AddDoubleLine(label, "no upgrade", shade, shade, shade, 0.6, 0.6, 0.6)
+            end
+        end
+        if shift then
+            local zone = zoneLine()
+            if zone then tooltip:AddLine(zone, 0.75, 0.75, 0.75, true) end
+            tooltip:AddLine(UNITS, 0.75, 0.75, 0.75, true)
+            if PAIRED[wornSlot] then tooltip:AddLine(PAIRED_NOTE, 0.75, 0.75, 0.75, true) end
+        else
+            tooltip:AddLine(HINT, 0.5, 0.5, 0.5)
         end
         return
     end
@@ -314,38 +482,26 @@ local function onItem(tooltip, data)
     if item then
         scores = item.scores
     else
-        for _, worn in pairs(cache.equipped) do if worn.key == key then return end end
         scores, why = approximate(link, data, cache)
         estimated = scores ~= nil
         local saved = savedSince(cache, key)
         if saved == "newer" then
-            if scores then stale = true else why = staleText end
+            if scores then stale = true else why = MSG.stale end
         elseif saved == "same" then
-            if why == unsavedText then why = nil end   -- saved, but the build skipped it
+            if why == MSG.unsaved then why = nil end   -- saved, but the build skipped it
         end
     end
     if not (scores or why) then return end
     local count = read(tooltip.NumLines, tooltip)
     if not plain(count, "number") then return end
-    tooltip:AddLine(scoreHeader, 0.50, 0.75, 1)
-    rendered[tooltip] = { key = key, line = count + 1 }
+    tooltip:AddLine(" ")
+    rendered[tooltip] = { key = shown, line = count + 2 }
     if why then
-        tooltip:AddLine(why, 0.85, 0.85, 0.85, true)
+        tooltip:AddLine(scoreHeader, 1, 0.82, 0)
+        addMessage(tooltip, why, shift)
         return
     end
-    if type(cache.zone) == "string" and cache.combat_levels and #cache.combat_levels > 0 then
-        tooltip:AddLine(string.format("%s, level %s combat", cache.zone, table.concat(cache.combat_levels, "/")),
-            0.75, 0.75, 0.75, true)
-    end
-    if estimated then tooltip:AddLine("Approximate stat comparison", 1, 0.82, 0.4) end
-    if stale then tooltip:AddLine(staleText, 1, 0.82, 0.4, true) end
-    local notes = {}
-    local function addNote(note)
-        if type(note) == "string" and note ~= "" and not notes[note] then
-            notes[note] = true
-            tooltip:AddLine(note, 0.80, 0.80, 0.80, true)
-        end
-    end
+    -- The scores always show; with Shift held, also what they rest on.
     local firstSlot, sameSlot = nil, true
     for i = 1, #cache.profiles do
         local row = scores[i]
@@ -354,30 +510,58 @@ local function onItem(tooltip, data)
             firstSlot = row.slot
         end
     end
-    local function showSlot(slot)
+    local function wornName(slot)
         local worn = cache.equipped[slot]
-        tooltip:AddLine(string.format("Replaces %s (slot %d)", worn and worn.name or "empty", slot), 0.75, 0.75, 0.75, true)
+        return worn and worn.name or "empty slot"
     end
+    tooltip:AddDoubleLine(scoreHeader, sameSlot and firstSlot and ("vs " .. wornName(firstSlot)) or "vs best slot",
+        1, 0.82, 0, 0.6, 0.6, 0.6)
+    local details = false
     for i, profile in ipairs(cache.profiles) do
         local row = scores[i]
         if row and type(row.delta) == "number" and row.delta == row.delta
             and row.delta > -math.huge and row.delta < math.huge then
-            local delta = math.abs(row.delta) < 0.005 and 0 or row.delta
-            local color = delta > 0 and { 0.25, 1, 0.40 } or delta < 0 and { 1, 0.45, 0.38 } or { 0.85, 0.85, 0.85 }
-            local label = profile.label
-            if profile.samples == 1 then label = label .. " (1 pull)" end
-            if profile.samples and profile.samples > 1 then label = string.format("%s (%d pulls)", label, profile.samples) end
-            tooltip:AddDoubleLine(label, string.format("%+.2f", delta), 0.95, 0.95, 0.95, unpack(color))
-            if not sameSlot then showSlot(row.slot) end
+            local delta = math.abs(row.delta) < 0.05 and 0 or row.delta
+            local value, color
+            if delta > 0 then value, color = string.format("+%.1f", delta), { 0.25, 1, 0.40 }
+            elseif delta < 0 then value, color = string.format("%.1f", delta), { 1, 0.45, 0.38 }
+            else value, color = "0.0", { 0.6, 0.6, 0.6 } end
+            local label, shade = profileLabel(profile)
+            tooltip:AddDoubleLine(label, value, shade, shade, shade, unpack(color))
+            if not sameSlot then
+                details = true
+                if shift then
+                    tooltip:AddLine(string.format("    Replaces %s (slot %d)", wornName(row.slot), row.slot),
+                        0.75, 0.75, 0.75, true)
+                end
+            end
         end
     end
-    if sameSlot and firstSlot then showSlot(firstSlot) end
+    if stale then tooltip:AddLine(MSG.stale[1], AMBER[1], AMBER[2], AMBER[3], true) end
+    local extra = {}
+    if stale then extra[#extra + 1] = { MSG.stale[2], 0.8, 0.8, 0.8 } end
+    local zone = zoneLine()
+    if zone then extra[#extra + 1] = { zone, 0.75, 0.75, 0.75 } end
+    if estimated then tooltip:AddLine("Estimate from stats only", AMBER[1], AMBER[2], AMBER[3]) end
+    extra[#extra + 1] = { UNITS, 0.75, 0.75, 0.75 }
+    local seen = {}
+    local function addNote(note)
+        if type(note) == "string" and note ~= "" and not seen[note] then
+            seen[note] = true
+            extra[#extra + 1] = { note, 0.80, 0.80, 0.80 }
+        end
+    end
     for i = 1, #cache.profiles do
         local row = scores[i]
         if row then
             addNote(row.caveat)
             for _, note in ipairs(type(row.caveats) == "table" and row.caveats or {}) do addNote(note) end
         end
+    end
+    if shift then
+        for _, line in ipairs(extra) do tooltip:AddLine(line[1], line[2], line[3], line[4], true) end
+    elseif details or #extra > 0 then
+        tooltip:AddLine(HINT, 0.5, 0.5, 0.5)
     end
 end
 
@@ -392,6 +576,8 @@ if processor and type(processor.AddTooltipPostCall) == "function" and itemType ~
         pcall(frame.RegisterEvent, frame, event)
     end
     frame:SetScript("OnEvent", function(_, event, unit)
+        -- No redraw on Shift: calling RefreshData from addon code can taint Blizzard's tooltip. The game
+        -- rebuilds the tooltip on the next hover, and the Shift lines show then.
         if event ~= "UNIT_INVENTORY_CHANGED" or unit == "player" then markDirty() end
     end)
 end

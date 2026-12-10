@@ -3232,7 +3232,8 @@ function Cmd.help()
     print("  /fpl reset [snapshots|pulls|all]   delete recorded data (asks first)")
     print("  /fpl autolog [on|instance|off]  all zones, dungeons and raids, or manual (now " .. Autolog.mode() .. ")")
     print("  /fpl threat [on|off]        threat samples in pulls (now " .. (DB.settings.threat and "on" or "off") .. ")")
-    print("  /fpl rotation [help]        show or hide the suggested ability order")
+    print("  /fpl rotation [help]        show or hide the rotation panel")
+    print("  /fpl options                settings (also Esc > Options > AddOns)")
     print("  /fpl debug on|off           debug mode (now " .. (DB.debug and "on" or "off") .. ")")
     print("  debug mode only: /fpl probe, /fpl probe show, /fpl probe cleu [stop], /fpl errors")
 end
@@ -3451,8 +3452,11 @@ function Cmd.run(msg)
     elseif cmd == "autolog" then Cmd.autolog(args[2])
     elseif cmd == "threat" then Cmd.threat(args[2])
     elseif cmd == "rotation" then
-        if type(FPLRotation) == "table" then FPLRotation.command(args[2], U.say)
-        else U.say("the rotation display (Rotation.lua) is not installed") end
+        if type(FPLRotation) == "table" then FPLRotation.command(args[2], U.say, args[3])
+        else U.say("the rotation panel (Rotation.lua) is not installed") end
+    elseif cmd == "options" or cmd == "config" then
+        if type(FPLOptions) == "table" then FPLOptions.open(U.say)
+        else U.say("the settings page (Options.lua) is not installed") end
     elseif cmd == "debug" then
         if args[2] == "on" then DB.debug = true elseif args[2] == "off" then DB.debug = false
         else DB.debug = not DB.debug end
@@ -3469,9 +3473,20 @@ function Cmd.run(msg)
     end
 end
 
+-- For Options.lua: the saved settings it shows. It changes them through /fpl itself.
+FPLSettings = {
+    get = function(key)
+        if not DB then return nil end
+        if key == "debug" then return DB.debug == true end
+        return type(DB.settings) == "table" and DB.settings[key] or nil
+    end,
+}
+
 SLASH_FPL1 = "/fpl"
 SlashCmdList["FPL"] = function(msg)
     if not DB then U.say("not initialised yet"); return end
     local ok, err = pcall(Cmd.run, msg)
     if not ok then U.error("/fpl " .. tostring(msg), err) end
+    -- An open settings page reads the changed setting again.
+    if type(FPLOptions) == "table" and type(FPLOptions.refresh) == "function" then pcall(FPLOptions.refresh) end
 end

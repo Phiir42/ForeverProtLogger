@@ -53,7 +53,7 @@ diagnostics about what can be read in combat.
 | `/fpl reset [snapshots\|pulls\|all]` | Confirm dialog, then delete. `snapshots` takes the text archive with it, `pulls` the buff descriptions. Default `all` = snapshots, text archive, pulls, buff descriptions, bank scan, probe output and errors. Settings are kept, and snapshot and pull IDs keep counting. |
 | `/fpl autolog on\|instance\|off` | Select all zones, dungeons and raids only, or manual control. The default is all zones. Omit the argument to show the state. |
 | `/fpl threat on\|off` | Toggle threat samples. With no argument, show current or last sampled pull and Righteous Fury at its start. Out of combat, also check current Righteous Fury and logging. |
-| `/fpl rotation [auto\|boss\|1\|2-4\|5+\|buttons\|reads\|help]` | Show or hide the rotation display, pick its pull size, turn the action bar outline on or off, or show what the last pull let it read. See [Rotation display](#rotation-display-rotationlua). |
+| `/fpl rotation [auto\|boss\|1\|2-4\|5+\|lock\|scale <n>\|buttons\|reads\|help]` | Show or hide the rotation display, pick its pull size, lock or scale it, turn the action bar outline on or off, or show what the last pull let it read. See [Rotation display](#rotation-display-rotationlua). |
 | `/fpl debug on\|off` | Debug mode. |
 | `/fpl probe` (debug) | API probe, saved to `DB.probe`, shown in the popup. |
 | `/fpl probe show` (debug) | Reopen the last probe. |
@@ -261,6 +261,28 @@ when it is this character's, else the built-in table in `Rotation.lua` (Zul'Farr
 - **The list.** A movable, non-secure frame lists the chosen profile's order, one line per ability with the
   condition the model uses, plus "Keep enough mana for Holy Shield" when the profile reserved that mana and a line
   for lower Consecration ranks. The list needs no reads in combat.
+- **The panel (`RotationFrame.lua`).** `Rotation.lua` keeps the frame (position, drag, `/fpl rotation lock`,
+  `/fpl rotation scale`, the refresh timer) and its plain text lines; when `RotationFrame.lua` is loaded it hides
+  those lines and draws the state each refresh: a header with the pull size badge ("1 mob", "2-4 mobs", "5+ mobs",
+  "Boss", "?" while the size is a guess), the next ability's icon (`C_Spell.GetSpellTexture`) with a gold border,
+  one row per ability with its number, icon, name and condition (the next one on a faint green bar), and the notes
+  with a coloured dot. Before a pull it shows the first self-buff to cast by its icon and the rest on the line
+  below. It uses only textures and the game's `GameFont*` objects. It redraws only when what it shows changes (pull size,
+  next ability, buffs, the order or its notes), and reads each icon once until `SPELLS_CHANGED`. An error in it brings the plain
+  text back for the session. Mock results only: the look needs an in-game check.
+- **Settings page and minimap button (`Options.lua`, `Launcher.lua`).** The page is a vertical layout category of the
+  game's Settings API with proxy settings (as the Forever addons Aegis Instance Journal and ProfessionShoppingList use
+  it): show, lock, scale, pull size and action bar glow for the display, combat logging and threat samples, the
+  minimap button and debug mode. Each control reads the saved setting and changes it through the matching command
+  (`FPLRotation.command`, or `/fpl` itself for autolog, threat and debug, which print their usual answer), so nothing
+  is decided twice. Without that API it falls back to `InterfaceOptions_AddCategory` with the on/off settings.
+  `/fpl options` (or `/fpl config`) opens it, out of combat only. The launcher is a LibDataBroker-1.1 data object when
+  another addon has loaded that library, drawn by LibDBIcon-1.0 when that is loaded (`LibDBIcon10_ForeverProtLogger`),
+  else the addon's own `ForeverProtLoggerMinimapButton` on the Minimap; no library is embedded. EllesmereUIMinimap
+  puts either into its addon button group: it gathers named Buttons on the Minimap at least 20 px wide whose names
+  don't end in a digit, or that start with `LibDBIcon10_`. The .toc also names addon compartment functions. The
+  button's state is `FPLRotationDB.launcher` (`hide`, `minimapPos`). Mock results only, with a stand-in Settings
+  API and minimap.
 - **Profile.** `/fpl rotation auto|boss|1|2-4|5+` (default `auto`). In auto, a pull uses the boss profile when
   `ENCOUNTER_START` fired, `UnitExists("boss1")` is true or the target is a `worldboss`. If none of those works on
   Forever, a boss needs `/fpl rotation boss`. Otherwise it counts nameplate units on the player's

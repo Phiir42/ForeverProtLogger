@@ -1,0 +1,8 @@
+<Bindings>
+	<Binding name="FPL_TOGGLE_PANEL" header="FPL" category="ADDONS">
+		if FPLLauncher then FPLLauncher.click("RightButton") end
+	</Binding>
+	<Binding name="FPL_OPEN_SETTINGS" category="ADDONS">
+		if FPLLauncher then FPLLauncher.click("LeftButton") end
+	</Binding>
+</Bindings>

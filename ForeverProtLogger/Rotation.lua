@@ -16,14 +16,14 @@ local STRIKE, HAMMER = "Holy Strike", "Hammer of Wrath"
 local SEALS = { [FURY] = true, [CRUSADER] = true, [WISDOM] = true }
 local NEEDS_TARGET = { [JUDGE] = true, [SWIFT] = true, [STRIKE] = true, [HAMMER] = true }
 local WHEN = {
-    [CRUSADER] = "if its Judgement is off the target",
-    [FURY] = "if no seal is active",
-    [JUDGE] = "with Fury, or to judge a seal",
-    [SWIFT] = "a second Judgement",
-    [SHIELD] = "if Holy Shield is down",
+    [CRUSADER] = "Judgement missing",
+    [FURY] = "if no seal is up",
+    [JUDGE] = "seal not yet judged",
+    [SWIFT] = "second Judgement",
+    [SHIELD] = "if it's down",
     [GROUND] = "if not burning",
     [STRIKE] = "when ready",
-    [HAMMER] = "target below 20% health",
+    [HAMMER] = "target under 20%",
 }
 
 -- The orders rotation_report.py chose for Zul'Farrak at level 48 (snapshot #22, 9 December 2026,
@@ -395,6 +395,20 @@ local function keyOf(p)
     if p.kind == "boss" then return "boss" end
     if p.max == p.min then return tostring(p.min) end
     return p.max >= 99 and p.min .. "+" or p.min .. "-" .. p.max
+end
+
+-- The pull sizes the installed data has, for the settings page: { key, label } pairs after "auto".
+function R.choices()
+    local out, seen = { { "auto", "Auto (count mobs)" } }, {}
+    local d = data()
+    for _, p in ipairs(d and d.profiles or {}) do
+        local k = keyOf(p)
+        if not seen[k] then
+            seen[k] = true
+            out[#out + 1] = { k, k == "boss" and "Boss" or k == "1" and "1 mob" or k .. " mobs" }
+        end
+    end
+    return out
 end
 
 function R.profile(d)
@@ -810,6 +824,31 @@ end
 
 local LINES = 11
 
+-- The display's top-left corner stays where it was put: the panel's height changes with the list, and a
+-- scale change would move a frame anchored by its offsets (they are in the frame's own scale). The saved
+-- point is that corner in UIParent's bottom-left coordinates, at the frame's scale `scale`.
+local function pin(f, scale)
+    local left, top = f:GetLeft(), f:GetTop()
+    if type(left) ~= "number" or type(top) ~= "number" then return end
+    local k = (f:GetScale() or 1) / (scale or f:GetScale() or 1)
+    left, top = left * k, top * k
+    if scale then f:SetScale(scale) end
+    f:ClearAllPoints()
+    f:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", left, top)
+    settings().point = { "TOPLEFT", "BOTTOMLEFT", left, top }
+end
+
+-- The saved position, or the starting place right of and below the screen's centre.
+function R.place(f)
+    local p = settings().point
+    f:ClearAllPoints()
+    if type(p) == "table" and type(p[1]) == "string" and type(p[3]) == "number" and type(p[4]) == "number" then
+        f:SetPoint(p[1], UIParent, p[2] or p[1], p[3], p[4])
+    else
+        f:SetPoint("CENTER", UIParent, "CENTER", 300, -120)
+    end
+end
+
 local function build()
     if frame then return frame end
     local s = settings()
@@ -818,21 +857,15 @@ local function build()
     local bg = frame:CreateTexture(nil, "BACKGROUND")
     bg:SetAllPoints(frame)
     bg:SetColorTexture(0, 0, 0, 0.45)
-    local p = s.point
-    if type(p) == "table" and type(p[1]) == "string" and type(p[3]) == "number" and type(p[4]) == "number" then
-        frame:SetPoint(p[1], UIParent, p[2] or p[1], p[3], p[4])
-    else
-        frame:SetPoint("CENTER", UIParent, "CENTER", 300, -120)
-    end
+    R.place(frame)
     frame:SetMovable(true)
     frame:EnableMouse(true)
     frame:SetClampedToScreen(true)
     frame:RegisterForDrag("LeftButton")
-    frame:SetScript("OnDragStart", function(f) if not InCombatLockdown() then f:StartMoving() end end)
+    frame:SetScript("OnDragStart", function(f) if not InCombatLockdown() and not settings().locked then f:StartMoving() end end)
     frame:SetScript("OnDragStop", function(f)
         f:StopMovingOrSizing()
-        local point, _, rel, x, y = f:GetPoint()
-        settings().point = { point, rel, x, y }
+        pin(f)
     end)
     title = frame:CreateFontString(nil, "OVERLAY", "GameFontNormal")
     title:SetPoint("TOPLEFT", frame, "TOPLEFT", 6, -4)
@@ -854,6 +887,16 @@ local function build()
             if text ~= last then last = text; set(self, text) end
         end
     end
+    frame:SetScale(tonumber(s.scale) or 1)
+    -- The styled view (RotationFrame.lua) draws on this frame; the plain text above is its fallback.
+    if type(FPLRotationView) == "table" then
+        local ok, err = pcall(FPLRotationView.attach, frame, { bg = bg, title = title, next = nextText, lines = lines })
+        if ok then R.view = FPLRotationView
+        else
+            R.view_error = tostring(err)
+            pcall(FPLRotationView.detach)        -- hide whatever attach made before it raised
+        end
+    end
     local elapsed = 0
     frame:SetScript("OnUpdate", function(_, dt)
         elapsed = elapsed + (dt or 0)
@@ -863,6 +906,28 @@ local function build()
         if not ok then R.fail(err) end
     end)
     return frame
+end
+
+-- Hands the state to the styled view; after an error in it the plain text comes back.
+local function draw(state)
+    if not R.view then return end
+    local ok, err = pcall(R.view.render, state)
+    if not ok then
+        R.view_error = tostring(err)
+        pcall(R.view.detach)
+        R.view = nil
+        R.dirty = true                           -- the next refresh fills the plain text lines
+    end
+end
+
+-- Out of combat with no enemy targeted the display fades to 60% (setting "fade", on unless turned off).
+local function fade()
+    local faded = settings().fade ~= false and not R.pull and not hasTarget()
+    local alpha = faded and 0.6 or 1
+    if R.alpha ~= alpha then
+        R.alpha = alpha
+        frame:SetAlpha(alpha)
+    end
 end
 
 -- The pull's peak attacker count and boss flag, at most every half second. The event frame's OnUpdate calls
@@ -880,44 +945,52 @@ end
 function R.refresh()
     local d = data()
     if not frame then return end
+    fade()
     if not d then
         title:SetText("FPL rotation")
         nextText:SetText("No rotation data installed")
         for i = 1, LINES do lines[i]:SetText("") end
+        draw({ empty = true, width = tonumber(settings().width) })
         return
     end
     R.sample()
     local profile, why = R.profile(d)
-    local label = profile.label
-    if profile.kind == "boss" then label = "Boss (" .. profile.label .. ")" end
-    if why == "default" then
-        label = label .. ((R.pull or R.last) and ", pull size unknown" or ", until a pull is seen")
+    -- The plain text lines are the fallback for the styled panel: with the panel up, skip formatting them.
+    local plain = not R.view
+    if plain then
+        local label = profile.label
+        if profile.kind == "boss" then label = "Boss (" .. profile.label .. ")" end
+        if why == "default" then
+            label = label .. ((R.pull or R.last) and ", pull size unknown" or ", until a pull is seen")
+        end
+        title:SetText("FPL rotation: " .. label)
     end
-    title:SetText("FPL rotation: " .. label)
     local pick
     if R.lost then
-        nextText:SetText("Next: hidden in combat, use the list")
+        if plain then nextText:SetText("Next: casts hidden in combat, follow the list") end
     else
         pick = R.pick(profile, d, GetTime())
-        nextText:SetText("Next: " .. (pick or "melee"))
+        if plain then nextText:SetText("Next: " .. (pick or "melee")) end
         if pick and R.pull and pick ~= R.pull.last_pick then
             R.pull.picks, R.pull.last_pick = R.pull.picks + 1, pick
         end
     end
     local i = 0
-    for n, name in ipairs(profile.priority) do
-        i = i + 1
-        if i > LINES then break end
-        local color = name == pick and "|cff40ff60" or "|cffd0d0d0"
-        lines[i]:SetText(string.format("%s%d. %s|r |cff909090%s|r", color, n, name, WHEN[name] or ""))
-    end
-    if profile.reserve_shield and i < LINES then
-        i = i + 1
-        lines[i]:SetText("|cff909090Keep enough mana for Holy Shield.|r")
-    end
-    if profile.lower_ranks and #profile.lower_ranks > 0 and i < LINES then
-        i = i + 1
-        lines[i]:SetText("|cff909090Low on mana: a lower Consecration rank.|r")
+    if plain then
+        for n, name in ipairs(profile.priority) do
+            i = i + 1
+            if i > LINES then break end
+            local color = name == pick and "|cff40ff60" or "|cffd0d0d0"
+            lines[i]:SetText(string.format("%s%d. %s|r |cff909090%s|r", color, n, name, WHEN[name] or ""))
+        end
+        if profile.reserve_shield and i < LINES then
+            i = i + 1
+            lines[i]:SetText("|cff909090Keep enough mana for Holy Shield.|r")
+        end
+        if profile.lower_ranks and #profile.lower_ranks > 0 and i < LINES then
+            i = i + 1
+            lines[i]:SetText("|cff909090Low mana: use a lower Consecration rank.|r")
+        end
     end
     -- In a pull the glow follows the rotation; out of combat it marks the self-buffs to cast before the next one.
     local glowing = { pick }
@@ -925,16 +998,22 @@ function R.refresh()
         local okB, need = pcall(R.buffs, profile)
         glowing = okB and need or {}
         if not okB then R.glow_error = tostring(need) end
-        if #glowing > 0 then nextText:SetText("Before the pull: " .. table.concat(glowing, ", ")) end
+        if plain and #glowing > 0 then nextText:SetText("Before the pull: " .. table.concat(glowing, ", ")) end
     end
     local ok, err = pcall(R.glow, glowing)
     if not ok then R.glow_error = tostring(err) end
-    if #d.new > 0 and i < LINES then
-        i = i + 1
-        local names = table.concat(d.new, ", ", 1, math.min(#d.new, 3)) .. (#d.new > 3 and ", ..." or "")
-        lines[i]:SetText("|cffffd060Not ranked yet (rerun on the PC): " .. names .. "|r")
+    if plain then
+        if #d.new > 0 and i < LINES then
+            i = i + 1
+            local names = table.concat(d.new, ", ", 1, math.min(#d.new, 3)) .. (#d.new > 3 and ", ..." or "")
+            lines[i]:SetText("|cffffd060New, not ranked yet: " .. names .. "|r")
+        end
+        for k = i + 1, LINES do lines[k]:SetText("") end
     end
-    for k = i + 1, LINES do lines[k]:SetText("") end
+    local s = settings()
+    draw({ profile = profile, why = why, pick = pick, lost = R.lost, buffs = not R.pull and glowing or nil,
+        spells = d.spells, new = d.new, when = WHEN, compact = s.compact == true, rows = tonumber(s.rows) or 8,
+        width = tonumber(s.width) })
 end
 
 function R.show(on)
@@ -1076,26 +1155,74 @@ end
 
 -- Commands -----------------------------------------------------------------------------------------------
 
-function R.command(arg, say)
+function R.command(arg, say, value)
     say = say or print
     local s, db = settings()
     local d = data()
     if arg == nil or arg == "" then
         R.show(not (frame and frame:IsShown()))
-        say("rotation display " .. ((frame and frame:IsShown()) and "shown" or "hidden") .. ". /fpl rotation help for more")
+        say("rotation panel " .. ((frame and frame:IsShown()) and "shown" or "hidden") .. ". /fpl rotation help for more")
     elseif arg == "show" or arg == "on" then R.show(true)
     elseif arg == "hide" or arg == "off" then R.show(false)
     elseif arg == "test" then
         R.saveProbe(say)
     elseif arg == "check" then
         R.checkButtons(say)
+    elseif arg == "lock" then
+        s.locked = not s.locked
+        if FPLRotationView and FPLRotationView.updateGrip then pcall(FPLRotationView.updateGrip) end
+        say("rotation panel " .. (s.locked and "locked" or "unlocked"))
+    elseif arg == "scale" then
+        local n = tonumber(value)
+        if not n or n < 0.5 or n > 2 then
+            say("usage: /fpl rotation scale <0.5-2> (now " .. tostring(s.scale or 1) .. ")"); return
+        end
+        s.scale = n
+        if frame then
+            if s.point then pin(frame, n) else frame:SetScale(n) end
+        end
+        say("rotation panel scale " .. n)
+    elseif arg == "reset" then
+        s.point, s.width = nil, nil
+        -- The starting place is the centre of a 260-wide panel; the next draw sets the width, keeping the corner.
+        if frame then frame:SetWidth(260); R.place(frame) end
+        R.dirty = true
+        say("rotation panel moved back to where it started, width auto")
+    elseif arg == "width" then
+        local view = FPLRotationView
+        local lo, hi = view and view.MIN_W or 220, view and view.MAX_W or 420
+        local n = tonumber(value)
+        if value == "auto" then n = nil
+        elseif not n or n < lo or n > hi then
+            say("usage: /fpl rotation width <" .. lo .. "-" .. hi .. "|auto> (now " .. tostring(s.width or "auto") .. ")")
+            return
+        else n = math.floor(n + 0.5) end
+        s.width = n
+        R.dirty = true
+        say("rotation panel width: " .. tostring(n or "auto"))
+    elseif arg == "fade" then
+        s.fade = s.fade == false
+        R.dirty = true
+        say("rotation panel fade: " .. (s.fade and "on" or "off"))
+    elseif arg == "compact" then
+        s.compact = not s.compact
+        R.dirty = true
+        say("rotation panel compact: " .. (s.compact and "on" or "off"))
+    elseif arg == "rows" then
+        local n = tonumber(value)
+        if not n or n < 3 or n > 8 or n % 1 ~= 0 then
+            say("usage: /fpl rotation rows <3-8> (now " .. tostring(s.rows or 8) .. ")"); return
+        end
+        s.rows = n
+        R.dirty = true
+        say("rotation panel rows: " .. n)
     elseif arg == "buttons" then
         s.buttons = s.buttons == false
         R.dirty = true
-        say("action bar highlight " .. (s.buttons and "on" or "off"))
+        say("action bar glow " .. (s.buttons and "on" or "off"))
     elseif arg == "reads" then
         local p = db.pulls[#db.pulls]
-        if not p then say("no pull recorded since the rotation display was installed"); return end
+        if not p then say("no pull recorded yet"); return end
         local parts = {}
         for k, v in pairs(p.reads or {}) do parts[#parts + 1] = k .. "=" .. v end
         table.sort(parts)
@@ -1103,12 +1230,21 @@ function R.command(arg, say)
             p.casts or 0, p.picks or 0, table.concat(parts, ", ")))
         if p.error then say("error: " .. p.error) end
     elseif arg == "help" then
-        say("/fpl rotation                show or hide the display")
+        say("/fpl rotation                show or hide the panel")
         say("/fpl rotation auto|boss|1|2-4|5+  pick the pull size (now " .. s.profile .. ")")
-        say("/fpl rotation buttons        turn the action bar highlight on or off")
-        say("/fpl rotation check          what the action bar highlight can see (saved for the PC)")
+        say("/fpl rotation lock           lock or unlock the panel (now " .. (s.locked and "locked" or "unlocked") .. ")")
+        say("/fpl rotation scale <0.5-2>  panel size (now " .. tostring(s.scale or 1) .. ")")
+        say("/fpl rotation reset          move the panel back to where it started, width auto")
+        say("/fpl rotation width <n|auto> the panel's least width; longer text still widens it (now "
+            .. tostring(s.width or "auto") .. ")")
+        say("/fpl rotation fade           fade out of combat with no enemy targeted (now "
+            .. (s.fade == false and "off" or "on") .. ")")
+        say("/fpl rotation compact        hide the conditions and notes (now " .. (s.compact and "on" or "off") .. ")")
+        say("/fpl rotation rows <3-8>     how many abilities the list shows (now " .. tostring(s.rows or 8) .. ")")
+        say("/fpl rotation buttons        action bar glow on or off")
+        say("/fpl rotation check          what the action bar glow can see (saved for the PC)")
         say("/fpl rotation test           try the damage meter and assisted combat APIs (also runs 3 s into each pull)")
-        say("/fpl rotation reads          what the game let the display read in the last pull")
+        say("/fpl rotation reads          what the game let the panel read in the last pull")
     else
         local found = arg == "auto"
         for _, p in ipairs(d and d.profiles or {}) do

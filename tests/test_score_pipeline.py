@@ -82,7 +82,7 @@ class ScorePipeline(unittest.TestCase):
                             "-Destination", str(self.addon), "-ScoreData", str(self.score_file),
                             "-RotationData", str(rotation)], capture_output=True, check=True)
             manifest = (self.addon / "ForeverProtLogger.toc").read_text(encoding="utf-8").split()
-            self.assertEqual(manifest[-3:], ["Rotation.lua", "ItemScoreData.lua", "RotationData.lua"])
+            self.assertEqual(manifest[-3:], ["Launcher.lua", "ItemScoreData.lua", "RotationData.lua"])
         else:
             # Exercise the same module load order on systems without Windows deployment tools.
             shutil.copyfile(self.score_file, self.addon / "ItemScoreData.lua")
@@ -140,8 +140,11 @@ class ScorePipeline(unittest.TestCase):
         game = self.game(snap)
         hover = game.G.scoreFixtureHover
         text = hover(new["link"], new["item_id"])
+        self.assertIn("FPL upgrade score  vs Old Drape", text)
+        self.assertIn("Hold Shift for details", text)
+        game.lua.execute("IsShiftKeyDown = function() return true end")   # the details
+        text = hover(new["link"], new["item_id"])
         self.assertIn("Krol'dok Stronghold, level 47 combat", text)
-        self.assertIn("Replaces Old Drape (slot 15)", text)
         self.assertRegex(text, r"Overseer Mugg \(1 pull\)  \+\d")
         self.assertRegex(text, r"Twilight Commander Zarmok \(1 pull\)  \+\d")
 
@@ -152,14 +155,15 @@ class ScorePipeline(unittest.TestCase):
             C_Item.GetItemStats = function() return {ITEM_MOD_STAMINA_SHORT=30} end
         """)
         text = hover("|Hitem:300005|h[Chest drop]|h", 300005)
-        self.assertIn("Approximate stat comparison", text)
-        self.assertIn("Replaces Worn Chest (slot 5)", text)
+        self.assertIn("Estimate from stats only", text)
+        self.assertIn("vs Worn Chest", text)
         self.assertIn("Lost set effect outside score", text)
 
         game.G.scoreFixture.links[15] = None
         game.fire("PLAYER_EQUIPMENT_CHANGED", 15, True)
         text = hover(new["link"], new["item_id"])
-        self.assertIn("rebuild FPL gear scores on your PC", text)
+        self.assertIn("Scores out of date", text)
+        self.assertIn("Rebuild the scores on your PC, then /reload.", text)
         self.assertNotIn("Overseer Mugg", text)
 
     def test_local_zulfarrak_projection_if_recordings_are_available(self):
@@ -184,11 +188,16 @@ class ScorePipeline(unittest.TestCase):
         self.install()
         cape = next(i for i in snap["bags"]["gear"] if i["name"] == "South Seas Shroud")
         game = self.game(snap)
+        game.lua.execute("IsShiftKeyDown = function() return true end")   # the zone line is a Shift detail
         text = game.G.scoreFixtureHover(cape["link"], cape["item_id"])
         self.assertIn("Zul'Farrak, level 47 combat", text)
         self.assertEqual(game.G.FPLGearScores.level, 48)
         self.assertRegex(text, r"Gahz'rilla \(1 pull\)  -\d")
-        self.assertRegex(text, r"1 attacker \(2 pulls\)  [+-]\d")
-        self.assertRegex(text, r"2-4 attackers \(5 pulls\)  \+\d")
-        self.assertRegex(text, r"5\+ attackers \(8 pulls\)  -\d")
-        self.assertIn("Replaces Desert Ziggurat Drape (slot 15)", text)
+        self.assertRegex(text, r"Single target \(2 pulls\)  [+-]\d")
+        self.assertRegex(text, r"\n  2-4 mobs  (?:[+-]\d|0\.0\n)")  # 3 pulls or more: no count shown; near 0
+                                                                      # since the worn Drape's resistances count
+        self.assertRegex(text, r"\n  5\+ mobs  -\d")
+        profiles = game.G.FPLGearScores.profiles
+        self.assertEqual({profiles[i].label: profiles[i].samples for i in range(1, len(profiles) + 1)},
+                         {"Gahz'rilla": 1, "1 attacker": 2, "2-4 attackers": 5, "5+ attackers": 8})
+        self.assertIn("FPL upgrade score  vs Desert Ziggurat Drape", text)

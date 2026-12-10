@@ -5,11 +5,11 @@ from harness import ADDON_DIR, Game
 
 
 ITEM_SCORES = os.path.join(ADDON_DIR, "ItemScores.lua")
-HEADER = "FPL encounter scores (Stamina-equivalents)"
-STALE = ("Not in the score table yet: it was saved after the table was built. Type /reload, rebuild FPL gear scores "
-         "on your PC, then /reload again.")
-UNSAVED = ("Not in the score table. Put it in your bags, type /fpl snapshot and /reload, then rebuild FPL gear scores "
-           "on your PC, then /reload.")
+HEADER = "FPL upgrade score"
+BOSS = ("  Boss", "+1.2")
+STALE = "Not scored yet: the scores are older than this item."
+UNSAVED = "Not scored yet."
+HINT = "Hold Shift for details"
 PRELUDE = """
 Enum.TooltipDataType = { Item = 0 }
 TooltipDataProcessor = {
@@ -54,7 +54,7 @@ class ItemScoresTest(unittest.TestCase):
         self.link = "|Hitem:20001:4:5:0:0:0:3:777:48:1486:0:11:2:12719:5255:1:28:6326|h[Candidate]|h"
         self.cache = self.game.to_lua(dict(
             schema=1, character_guid=g.UnitGUID("player"), level=g.UnitLevel("player"), equipped=equipped,
-            items={variant(self.link): dict(scores=[
+            items={variant(self.link): dict(name="Candidate", scores=[
                 dict(delta=1.25, slot=16, caveat="Proc outside the score."),
                 dict(delta=-0.75, slot=17, caveats=["Proc outside the score."])])},
             profiles=[dict(label="Boss", weights={"Stamina": 1}), dict(label="Pack", weights={"Stamina": 1})],
@@ -77,40 +77,66 @@ class ItemScoresTest(unittest.TestCase):
                  g[f"{name}TextRight{i}"].GetText(g[f"{name}TextRight{i}"]))
                 for i in range(1, tip.NumLines(tip) + 1)]
 
+    def shift(self, down):
+        self.game.lua.execute("IsShiftKeyDown = function() return %s end" % ("true" if down else "false"))
+
+    def test_pull_counts_zero_and_stale_lines(self):
+        profiles = self.cache["profiles"]
+        profiles[1]["samples"] = 1
+        profiles[2]["samples"] = 2
+        self.cache["items"][variant(self.link)]["scores"][2]["delta"] = 0.01
+        lines = self.render()
+        self.assertIn(("  Boss (1 pull)", "+1.2"), lines)
+        self.assertIn(("  Pack (2 pulls)", "0.0"), lines)
+        profiles[1]["label"] = "2-4 attackers"
+        profiles[1]["samples"] = 5
+        self.assertIn(("  2-4 mobs", "+1.2"), self.render())
+        self.game.equip(16, None)
+        lines = self.render()
+        self.assertEqual(lines[1:3], [(" ", None), (HEADER, None)])
+        self.assertTrue(lines[3][0].startswith("Scores out of date: your level, gear or talents changed"))
+
     def test_known_variant_scores_and_caveats_survive_viewer_metadata(self):
         displayed = self.link.replace(":777:48:1486:", ":888:49:70:").replace("|h[", ":0:Player-1|h[")
         lines = self.render(displayed, duplicate=True)
         self.assertEqual(sum(left == HEADER for left, _ in lines), 1)
-        self.assertIn(("Boss", "+1.25"), lines)
-        self.assertIn(("Pack", "-0.75"), lines)
-        self.assertIn(("Replaces Sacrificial Sword (slot 16)", None), lines)
+        self.assertIn(BOSS, lines)
+        self.assertIn(("  Pack", "-0.8"), lines)
+        self.assertIn((HEADER, "vs best slot"), lines)
+        self.assertIn((HINT, None), lines)
+        self.assertNotIn("Proc outside the score.", [left for left, _ in lines])
+        self.shift(True)
+        lines = self.render(displayed)
+        self.assertIn(("    Replaces Sacrificial Sword (slot 16)", None), lines)
         self.assertEqual(sum(left == "Proc outside the score." for left, _ in lines), 1)
-        self.assertIn(("Boss", "+1.25"), self.render(displayed))  # same item after native rebuild
+        self.assertNotIn((HINT, None), lines)
+        self.shift(False)
+        self.assertIn(BOSS, self.render(displayed))  # same item after native rebuild
 
     def test_enchants_and_bonus_positions_are_part_of_the_variant(self):
         for link in (self.link.replace("20001:4", "20001:6"), self.link.replace(":2:12719:5255:", ":2:12718:5255:"),
                      self.link.replace(":0:11:2:", ":0:1:2:"),
                      self.link.replace(":28:6326|h", ":28:6327|h")):
-            self.assertNotIn(("Boss", "+1.25"), self.render(link))
+            self.assertNotIn(BOSS, self.render(link))
 
     def test_equipment_changes_invalidate_exact_scores(self):
-        self.assertIn(("Boss", "+1.25"), self.render())
+        self.assertIn(BOSS, self.render())
         self.game.equip(16, None)
         lines = self.render()
-        self.assertNotIn(("Boss", "+1.25"), lines)
-        self.assertTrue(any("rebuild FPL gear scores on your PC, then /reload." in left for left, _ in lines))
+        self.assertNotIn(BOSS, lines)
+        self.assertTrue(any(left.startswith("Scores out of date") for left, _ in lines))
 
     def test_first_unreadable_build_defers_scores_until_out_of_combat(self):
         self.game.lua.execute("InCombatLockdown = function() return true end")
         self.game.fire("PLAYER_ENTERING_WORLD")
         lines = self.render()
-        self.assertIn(("Waiting for an out-of-combat character check.", None), lines)
-        self.assertNotIn(("Boss", "+1.25"), lines)
+        self.assertIn(("Scores show after combat.", None), lines)
+        self.assertNotIn(BOSS, lines)
         self.game.lua.execute("InCombatLockdown = function() return false end")
-        self.assertIn(("Boss", "+1.25"), self.render())
+        self.assertIn(BOSS, self.render())
 
     def test_newly_ranked_talent_invalidates_exact_scores(self):
-        self.assertIn(("Boss", "+1.25"), self.render())
+        self.assertIn(BOSS, self.render())
         self.game.lua.execute("""
             local cfg = TestTalents.config_id
             for _, id in ipairs(C_Traits.GetTreeNodes(C_Traits.GetConfigInfo(cfg).treeIDs[1])) do
@@ -120,15 +146,15 @@ class ItemScoresTest(unittest.TestCase):
                 end
             end
         """)
-        self.assertNotIn(("Boss", "+1.25"), self.render())
+        self.assertNotIn(BOSS, self.render())
 
     def test_level_and_character_mismatch(self):
         self.cache["character_guid"] = "Player-1-2"
-        self.assertNotIn(("Boss", "+1.25"), self.render())
+        self.assertNotIn(BOSS, self.render())
         self.cache["character_guid"] = self.game.G.UnitGUID("player")
         self.game.setLevel(59)
         self.game.fire("PLAYER_LEVEL_UP", 59)
-        self.assertNotIn(("Boss", "+1.25"), self.render())
+        self.assertNotIn(BOSS, self.render())
 
     def test_approximate_only_for_plain_items_with_modeled_stats(self):
         self.game.lua.execute("""
@@ -142,12 +168,21 @@ class ItemScoresTest(unittest.TestCase):
         worn["stats"] = self.game.to_lua(dict(Stamina=3))
         belt = "|Hitem:20111|h[Uncached belt]|h"
         lines = self.render(belt)
-        self.assertIn(("Approximate stat comparison", None), lines)
-        self.assertIn(("Boss", "+9.00"), lines)
+        self.assertIn((HEADER, "vs Girdle of the Steadfast"), lines)
+        self.assertIn(("  Boss", "+9.0"), lines)
+        self.assertIn(("Estimate from stats only", None), lines)            # shown without Shift
+        self.shift(True)
+        self.assertIn(("Estimate from stats only", None), self.render(belt))
+        self.shift(False)
         self.game.lua.execute("C_Item.GetItemStats = function() return { ITEM_MOD_HIT_RATING_SHORT = 12 } end")
         lines = self.render(belt)
-        self.assertNotIn(("Boss", "+9.00"), lines)
+        self.assertNotIn(("  Boss", "+9.0"), lines)
         self.assertIn((UNSAVED, None), lines)
+        self.assertIn((HINT, None), lines)                             # the steps wait for Shift
+        self.shift(True)
+        self.assertIn(("Put it in your bags, type /fpl snapshot and /reload, then rebuild the scores on your PC "
+                       "and /reload.", None), self.render(belt))
+        self.shift(False)
 
     def test_a_resistance_counts_once_though_the_game_lists_it_twice(self):
         self.game.lua.execute("""
@@ -167,8 +202,8 @@ class ItemScoresTest(unittest.TestCase):
             self.cache["profiles"][i]["weights"]["Fire resistance"] = 0      # as build_item_scores writes it
         belt = "|Hitem:20111|h[Uncached belt]|h"
         lines = self.render(belt)
-        self.assertIn(("Approximate stat comparison", None), lines)
-        self.assertIn(("Boss", "+9.00"), lines)            # Fire resistance weighs 0 in this table
+        self.assertIn(("Estimate from stats only", None), lines)
+        self.assertIn(("  Boss", "+9.0"), lines)           # Fire resistance weighs 0 in this table
 
     def saved(self, snapshot_id, link, bank_time=None):
         gear = [dict(item_string=link.split("|Hitem:", 1)[-1].split("|h", 1)[0].join(["item:", ""]))]
@@ -222,8 +257,11 @@ class ItemScoresTest(unittest.TestCase):
         self.cache["snapshot_id"] = 15
         self.saved(16, belt)
         lines = self.render(belt)
-        self.assertIn(("Approximate stat comparison", None), lines)
-        self.assertIn((STALE, None), lines)
+        self.assertIn((STALE, None), lines)                          # shown without Shift
+        self.assertIn(("Estimate from stats only", None), lines)
+        self.shift(True)
+        self.assertIn(("Estimate from stats only", None), self.render(belt))
+        self.shift(False)
 
     def test_private_scanner_and_embedded_item_receive_no_lines(self):
         g = self.game.G
@@ -234,6 +272,121 @@ class ItemScoresTest(unittest.TestCase):
         tip.SetText(tip, "Native item")
         g.FPLTestItemPostCall(tip, self.game.to_lua(dict(id=20001, hyperlink=self.link)))
         self.assertEqual(tip.NumLines(tip), 1)
+
+    def worn(self, slot, shift=False):
+        g = self.game.G
+        self.shift(shift)
+        self.game.lua.execute("""
+            GameTooltip.GetPrimaryTooltipInfo = function()
+                return { getterName = "GetInventoryItem", getterArgs = { "player", %d } }
+            end""" % slot)
+        try:
+            return self.render(g.GetInventoryItemLink("player", slot))
+        finally:
+            self.game.lua.execute("GameTooltip.GetPrimaryTooltipInfo = nil")
+            self.shift(False)
+
+    def test_equipped_item_shows_best_upgrade_per_profile(self):
+        items = self.cache["items"]
+        items["item:30001:0:0:0:0:0:0"] = self.game.to_lua(dict(
+            name="A Very Long Shield Name Of The Ancients", scores=[dict(delta=0.4, slot=16), dict(delta=0.03, slot=16)]))
+        self.cache["profiles"][2]["samples"] = 1
+        self.cache["zone"] = "Zul'Farrak"
+        self.cache["combat_levels"] = self.game.to_lua([47])
+        lines = self.worn(16)
+        self.assertEqual(sum(left == HEADER for left, _ in lines), 1)
+        self.assertIn((HEADER, "equipped"), lines)
+        self.assertIn(("  Boss", "+1.2 Candidate"), lines)
+        self.assertIn(("  Pack (1 pull)", "no upgrade"), lines)
+        self.assertIn((HINT, None), lines)
+        self.assertIn(("Zul'Farrak, level 47 combat", None), self.worn(16, shift=True))
+        # Other slots have no candidates; a candidate for another slot does not count.
+        lines = self.worn(6)
+        self.assertIn(("  Boss", "no upgrade"), lines)
+        self.assertIn(("  Pack (1 pull)", "no upgrade"), lines)
+        items[variant(self.link)]["scores"][1]["delta"] = 0.1
+        # The lookup is cached per score table; a new table (after /reload) is read again.
+        self.game.lua.execute("local t = {} for k, v in pairs(FPLGearScores) do t[k] = v end FPLGearScores = t")
+        lines = self.worn(16)
+        self.assertIn(("  Boss", "+0.4 A Very Long Shield Nam..."), lines)
+
+    def test_equipped_item_value_layout(self):
+        g = self.game.G
+        VALUE = "FPL item value"
+        self.cache["profiles"][2]["samples"] = 2
+        self.cache["zone"] = "Zul'Farrak"
+        self.cache["combat_levels"] = self.game.to_lua([47])
+        for slot, scores in ((16, [dict(value=23.46, caveats=["Weapon damage and speed not counted"]),
+                                   dict(value=9.84, caveats=["Weapon damage and speed not counted",
+                                                             "Item effects outside score"])]),
+                             (6, [dict(value=4.0, caveats=[]), dict(value=-0.2, caveats=[])])):
+            self.cache["equipped"][slot]["scores"] = self.game.to_lua(scores)
+        lines = self.worn(16)
+        self.assertEqual(sum(left == VALUE for left, _ in lines), 1)
+        self.assertNotIn(HEADER, [left for left, _ in lines])
+        at = lines.index((VALUE, "equipped"))
+        self.assertEqual(lines[at + 1:at + 6], [("  Boss", "23"), ("  Pack (2 pulls)", "9.8"), ("Best upgrade", None),
+                                                ("  Boss", "+1.2 Candidate"), (HINT, None)])
+        lines = self.worn(16, shift=True)
+        self.assertIn(("Zul'Farrak, level 47 combat", None), lines)
+        self.assertEqual([left for left, _ in lines].count("Weapon damage and speed not counted"), 1)
+        self.assertIn(("Item effects outside score", None), lines)
+        self.assertNotIn(("No scored upgrade in your saved bags", None), lines)
+        # No upgrade for the slot: no "Best upgrade" block; with Shift, one grey line says so.
+        lines = self.worn(6)
+        self.assertIn(("  Boss", "4.0"), lines)
+        self.assertIn(("  Pack (2 pulls)", "-0.2"), lines)
+        self.assertNotIn(("Best upgrade", None), lines)
+        self.assertNotIn("no upgrade", [right for _, right in lines])
+        self.assertIn(("No scored upgrade in your saved bags", None), self.worn(6, shift=True))
+        # A rebuilt tooltip shows the block once; a changed character shows the amber line under the value header.
+        self.assertEqual(self.render(g.GetInventoryItemLink("player", 16), duplicate=True).count((VALUE, "equipped")), 1)
+        self.game.equip(17, None)
+        lines = self.worn(16)
+        self.assertEqual(lines[1:3], [(" ", None), (VALUE, None)])
+        self.assertTrue(lines[3][0].startswith("Scores out of date: your level, gear or talents changed"))
+
+    def test_character_pane_wins_over_a_bag_copy_in_the_table(self):
+        g = self.game.G
+        # The same ring variant is worn and scored as a bag candidate for the other ring slot.
+        worn = g.GetInventoryItemLink("player", 16)
+        self.cache["items"][variant(worn)] = self.game.to_lua(dict(name="Copy", scores=[dict(delta=3.0, slot=17)]))
+        lines = self.worn(16)
+        self.assertIn((HEADER, "equipped"), lines)
+        self.assertNotIn(("  Boss", "+3.0"), lines)
+        self.assertIn(("  Boss", "+3.0"), self.render(worn))            # a chat link is the bag copy
+        lines = self.worn(16, shift=True)
+        self.assertIn(("Values in Stamina equivalents", None), lines)
+
+    def test_equipped_item_without_inventory_info_and_stale_states(self):
+        g = self.game.G
+        lines = self.render(g.GetInventoryItemLink("player", 16))  # a chat link of the worn item
+        self.assertIn((HEADER, "equipped"), lines)
+        self.assertIn(("  Boss", "+1.2 Candidate"), lines)
+        self.assertEqual(self.render(g.GetInventoryItemLink("player", 16), duplicate=True).count((HEADER, "equipped")), 1)
+        self.game.equip(17, None)
+        lines = self.worn(16)
+        self.assertEqual(lines[1:3], [(" ", None), (HEADER, None)])
+        self.assertTrue(lines[3][0].startswith("Scores out of date: your level, gear or talents changed"))
+
+    def test_chat_links_comparisons_and_refreshes(self):
+        g = self.game.G
+        ref = g.CreateFrame("GameTooltip", "ItemRefTooltip", g.UIParent, "GameTooltipTemplate")
+        lines = self.render(tooltip=ref, duplicate=True)
+        self.assertEqual(sum(left == HEADER for left, _ in lines), 1)
+        self.assertIn(BOSS, lines)
+        # The comparison tooltips beside a hovered item get no lines: the hovered item's rows already
+        # compare it with the worn item.
+        for name in ("ShoppingTooltip1", "ShoppingTooltip2"):
+            shop = g.CreateFrame("GameTooltip", name, g.UIParent, "GameTooltipTemplate")
+            self.assertEqual(self.render(g.GetInventoryItemLink("player", 16), tooltip=shop), [("Native item", None)])
+            self.assertEqual(self.render(tooltip=shop), [("Native item", None)])
+        # A refresh rebuilds the native lines and adds the score once (Shift pressed and released).
+        for down in (True, False, True):
+            self.shift(down)
+            lines = self.render()
+            self.assertEqual(sum(left == HEADER for left, _ in lines), 1)
+        self.shift(False)
 
     def test_skips_secret_link(self):
         self.game.lua.execute("""

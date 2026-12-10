@@ -27,6 +27,16 @@ mitigation and the Krol'dok four-piece bonus. The
 [changelog](../CHANGELOG.md) lists the changes and the
 [archive checks](../docs/parser-validation.md) give the combat log evidence.
 
+- **Visual polish (Claude Code), branch `visual-polish`, worktree `C:\CharacterExport-visual`, PR 12 (targets master).**
+  Merged into `local/integration` after each reviewed change (the deploy branch; not pushed). Adds the styled rotation
+  panel (`RotationFrame.lua`: width that follows its text, resize grip, lock, scale, reset, fade, compact mode, row
+  count), the compact tooltip score lines with Shift details, the equipped-item tooltip (the worn item's value per
+  pull size and the best bag or bank upgrade), the settings page (`Options.lua`, `/fpl options`), the minimap
+  launcher (`Launcher.lua`) and key bindings (`Bindings.xml`). Two Codex reviews (gpt-6.2-sol); findings and fixes are
+  in the commit messages. All of it is mock-tested only: [IN_GAME_CHECKS.md](IN_GAME_CHECKS.md) lists what needs a
+  look in game. Next, on `visual-polish-2` from master after PR 12 merges: first-run messages, EllesmereUI style
+  research, robustness tests (load order with missing and old data; every setting has a command, a control and a
+  default), docs.
 - **Rotation from game formulas (Claude Code, branch `claude/formula-sim`, PR 11, merged to master
   after PR 9 on 10 Dec; two Codex reviews).**
   `model/ability_formulas.py` and `scripts/rotation_theory.py`; `rotation_report.py --formulas` is opt-in, so the
