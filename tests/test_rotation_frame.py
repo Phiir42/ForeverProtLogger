@@ -46,6 +46,11 @@ class StyledDisplay(StyledBase):
         self.assertEqual([r.name for r in rows][:3], ["Judgement", "Swift Judgement", "Consecration"])
         self.assertEqual([r.on for r in rows].count(True), 1)
         self.assertTrue(rows[2].on)
+        # The next row isn't marked by the green bar alone: its name is white, the others grey.
+        names = g.lua.eval("(function() local t = {} for i, r in ipairs(FPLRotationView.ui.rows) do "
+                           "t[i] = (r.name:GetTextColor()) end return t end)()")
+        self.assertEqual(names[3], 1)
+        self.assertTrue(all(names[i] < 0.8 for i in names if i != 3))
         self.assertEqual(st.notes[1][2], "Keep enough mana for Holy Shield.")
         frame = rot.ui.frame
         self.assertEqual(frame.GetWidth(frame), 260)

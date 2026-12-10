@@ -347,6 +347,14 @@ function V.render(st)
         placeRow(r, f, y)
         showRow(r, true)
         r.bar:SetShown(data.on)
+        -- Not by colour alone: the next ability's name is white and its number gold, the others dimmer.
+        if data.on then
+            r.name:SetTextColor(1, 1, 1)
+            r.num:SetTextColor(MUTED_GOLD[1], MUTED_GOLD[2], MUTED_GOLD[3])
+        else
+            r.name:SetTextColor(0.72, 0.72, 0.72)
+            r.num:SetTextColor(0.5, 0.5, 0.5)
+        end
         r.num:SetText(data.n .. ".")
         r.icon:SetTexture(data.icon)
         r.name:SetText(data.name)
