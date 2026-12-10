@@ -54,6 +54,26 @@ def check_build(snap):
                          + "; ".join(problems))
 
 
+def path_builds():
+    """Keeping Pursuit of Justice: Retribution's first two rows hold exactly the 10 points its third row needs, so
+    no point can leave Retribution. The talent points of levels 49-51 go to Protection (30 points), and level 52's
+    to Shieldsworn. (name, ranks, shieldsworn) for the current build and each way to spend those points."""
+    yield "Current (no Shieldsworn)", dict(CURRENT), False
+    for step, adds in (("Level 49", ("IronCreed",)), ("Level 50", ("IronCreed", "IronCreed"))):
+        ranks = dict(CURRENT)
+        for a in adds:
+            ranks[a] += 1
+        yield f"{step}: +" + ", +".join(adds), ranks, False
+    for adds in itertools.combinations_with_replacement(PROT_ADDS, 3):
+        ranks = dict(CURRENT)
+        for a in adds:
+            ranks[a] += 1
+        if any(ranks[k] > CAPS[k] for k in CAPS):
+            continue
+        yield "Level 51: +" + ", +".join(adds), ranks, False
+        yield "Level 52: +" + ", +".join(adds) + ", +Shieldsworn", dict(ranks), True
+
+
 def builds():
     """(name, ranks, shieldsworn) for the current build and every respec into Shieldsworn."""
     yield "Current (no Shieldsworn)", dict(CURRENT), False
@@ -122,9 +142,10 @@ def run(ch, ranks, shieldsworn, fight, length, start, step, width, shared_cooldo
     return dict(threat=best[0] / length, taken=taken, order=rt.order_text(best[1], rules), strikes=strikes)
 
 
-def report(base, mobs_list, length, start, step, width, shared_cooldown=False):
+def report(base, mobs_list, length, start, step, width, shared_cooldown=False, keep_pursuit=False):
     fight0 = {k: base.fight[k] for k in rt.FIGHT_KEYS}
-    lines = ["# Shieldsworn respec", "",
+    lines = ["# Shieldsworn " + ("by level 52, keeping Pursuit of Justice" if keep_pursuit else "respec"), "",
+             *(["Stats, spell ranks and enemies stay level 48's; only the talents change.", ""] if keep_pursuit else []),
              f"Level {base.char['LEVEL']:g} against level {fight0['MOB_LVL']:g} enemies, pull {length:g} s, starting "
              f"mana {start:.0%}. Threat and damage taken per second for each build's best priority.",
              "Shield Specialization: " + ("each strike's proc waits on and starts the blocks' 3 s cooldown (low case)."
@@ -133,7 +154,7 @@ def report(base, mobs_list, length, start, step, width, shared_cooldown=False):
     rows = {}
     for mobs in mobs_list:
         fight = dict(fight0, N_MOBS=mobs)
-        for name, ranks, sw in builds():
+        for name, ranks, sw in (path_builds() if keep_pursuit else builds()):
             out = run(character(base, ranks), ranks, sw, fight, length, start, step, width, shared_cooldown)
             if out:
                 rows.setdefault(name, {})[mobs] = out
@@ -171,6 +192,8 @@ def main():
     parser.add_argument("--step", type=float, default=0.5)
     parser.add_argument("--beam-width", type=int, default=8)
     parser.add_argument("--report", type=Path)
+    parser.add_argument("--keep-pursuit", action="store_true",
+                        help="Keep Pursuit of Justice: price the level 49-52 talent points instead of a respec")
     parser.add_argument("--shared-cooldown", action="store_true",
                         help="Low case: the strike's Shield Specialization proc shares the blocks' 3 s cooldown")
     args = parser.parse_args()
@@ -185,7 +208,7 @@ def main():
     summary = data["log_summary"]
     text = report(base, args.mobs, args.length or summary["pull_s_median"],
                   args.start_mana if args.start_mana is not None else summary["start_mana_median_pct"] / 100,
-                  args.step, args.beam_width, args.shared_cooldown)
+                  args.step, args.beam_width, args.shared_cooldown, args.keep_pursuit)
     if args.report:
         gear.write_atomic(args.report, text)
         print(f"-> {args.report}")

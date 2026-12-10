@@ -202,5 +202,15 @@ class ShieldswornRespecTest(unittest.TestCase):
             self.assertTrue(all(ranks[k] <= sr.CAPS[k] for k in sr.CAPS))
         self.assertEqual(len({tuple(sorted(r.items())) for _, r, _ in rows}), len(rows))
 
+    def test_keeping_pursuit_spends_new_points_only(self):
+        import shieldsworn_respec as sr
+        total = sum(sr.CURRENT.values())
+        for name, ranks, shieldsworn in sr.path_builds():
+            level = 48 if name.startswith("Current") else int(name.split(":")[0].split()[1])
+            moved = {k: ranks[k] - sr.CURRENT[k] for k in sr.CURRENT}
+            self.assertTrue(all(v >= 0 for v in moved.values()), name)  # nothing leaves Retribution
+            self.assertEqual(sum(moved.values()) + shieldsworn, level - 48, name)
+            self.assertEqual(shieldsworn, level == 52, name)
+
 if __name__ == "__main__":
     unittest.main()
