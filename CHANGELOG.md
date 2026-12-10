@@ -1,5 +1,14 @@
 # Changelog
 
+## Import paths from pyproject.toml (2026-12-10)
+
+- `pyproject.toml` puts `pipeline/` and `model/` on the venv's import path through `pip install -e .`, and the
+  `sys.path.insert` calls in scripts and tests are gone. An existing venv needs
+  `.venv\Scripts\python.exe -m pip install -e .` once, run from the checkout it serves; until then
+  `build_item_scores.py`, `rotation_theory.py`, `shieldsworn_respec.py` and the background refresh stop with
+  `ModuleNotFoundError`. `tools\install-refresh-task.ps1` runs it, so re-running it after pulling covers the task.
+- `tests/test_import_paths.py` fails when the venv's install points at another checkout.
+
 ## Prep reminders on the panel (2026-12-10)
 
 - Out of combat in a dungeon, the panel lists the elixirs, food and armor kits that are missing, under a "Prep" label: "Elixir of Holy Power (2 in bags)", "Armor kit: legs (none in bags)", or "(check)" when it can't be told whether a kit is on. Lines with none in bags are grey. Entries with a value come first, best first; after 3 lines the rest become "+N more". It reads `FPLRotation.prep`, which the data side fills (PR 31). "Prep reminders in dungeons" on the settings page and `/fpl rotation prep` turn it off.

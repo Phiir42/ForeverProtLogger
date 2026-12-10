@@ -138,6 +138,9 @@ overflow"). It installs nothing when a step fails or when the tables are unchang
 
 The game writes the save file only on `/reload` or logout, so a refresh follows those, and its result shows on the
 next `/reload`. The scripts run from this checkout, so keep it on a branch that has the model changes you want.
+After pulling a version with `pyproject.toml` into a checkout whose task is already registered, stop the task and
+run `.	ools\install-refresh-task.ps1` again: it runs `pip install -e .` for this checkout, without which the score
+and rotation steps stop with `ModuleNotFoundError`.
 
 ### Addon commands
 
