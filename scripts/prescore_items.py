@@ -25,7 +25,7 @@ PLACEHOLDER_ID = 990000     # candidate ids: 990001, 990002, ... (real ids aren'
 def records(spec, spike_per_block):
     """Item records in the export's shape, from the candidate list."""
     out = []
-    for i, it in enumerate(spec["items"], start=1):
+    for i, it in enumerate(spec.get("items") or [], start=1):
         stats = dict(it.get("stats") or {})
         unscored = list(it.get("unscored") or [])
         per_block = it.get("stats_per_block_damage")
@@ -74,6 +74,34 @@ def report(cache, cands, level, source):
     return "\n".join(rows) + "\n"
 
 
+def enhancements(cache, spec):
+    """Consumables and enchants valued with each profile's stat weights: {name, cells, note} rows. They add to the
+    character rather than replace an item, so the weights (a small change) are enough."""
+    rows = []
+    for e in spec.get("enhancements") or []:
+        n = e.get("count", 1)
+        cells = []
+        for p in cache["profiles"]:
+            w = p["weights"]
+            missing = [k for k in e["stats"] if k not in w]
+            cells.append(None if missing else n * sum(v * w[k] for k, v in e["stats"].items()))
+        rows.append(dict(name=e["name"] + (f" x{n}" if n > 1 else ""), cells=cells, note=e.get("note", "")))
+    return rows
+
+
+def enhancement_table(cache, rows):
+    if not rows:
+        return ""
+    profiles = cache["profiles"]
+    out = ["", "## Consumables and enchants", "", "Added to your character, valued with each profile's stat weights.", "",
+           "| Item | " + " | ".join(p["label"] for p in profiles) + " | Notes |",
+           "|---|" + "---:|" * len(profiles) + "---|"]
+    for r in rows:
+        cells = ["—" if c is None else f"+{c:.1f}" if c >= 0 else f"{c:.1f}" for c in r["cells"]]
+        out.append("| " + " | ".join([r["name"], *cells, r["note"] or "—"]) + " |")
+    return "\n".join(out) + "\n"
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--inputs", type=Path, required=True, help="a single-dungeon fpl_export.py model JSON")
@@ -86,9 +114,10 @@ def main(argv=None):
     consts = fe.load_constants()
     db = fe.load_sv(args.sv or data.get("saved_variables") or consts["paths"]["saved_variables"])
     spike = model_modes.merged(fe.load_model(), data, "buff_independent")[0]["ASSUMPTIONS"]["SPIKE_PER_BLOCK"]
-    cands = records(spec, spike)
+    cands = records(spec, spike) if spec.get("items") else []
     cache = bis.build(data, db, consts, extra_bags=cands)
     text = report(cache, cands, cache["level"], spec.get("source", args.items.stem))
+    text += enhancement_table(cache, enhancements(cache, spec))
     if args.report:
         args.report.write_text(text, encoding="utf-8")
     print(text)

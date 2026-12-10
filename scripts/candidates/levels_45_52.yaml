@@ -1,0 +1,144 @@
+# Tank items for levels 45 to 52 with Forever stats, for pre-scoring (scripts/prescore_items.py). Source: Wowhead's
+# Forever tooltips, research/forever-paladin-reference.md sections 17.1 and 21.1 (2026-12-10). Forever changed many
+# classic items' stats, so these are not classic values. The Alcaz Prison drops are in alcaz_prison.yaml.
+#
+# Stat names are the model's. "N block" on a shield is counted as block value, as in alcaz_prison.yaml. HP5 is
+# "Use healing per s" (HP5 / 5). Procs and use effects are listed under unscored.
+source: "Levels 45 to 52 (Wowhead Forever tooltips), research notes 17.1 and 21.1"
+items:
+  - name: Arbiter's Blade
+    from: Warder Stilgiss, BRD
+    equip_loc: INVTYPE_WEAPONMAINHAND
+    req_level: 48
+    weapon: {min: 39, max: 73, speed: 2.40}
+    stats: {Stamina: 8, Intellect: 5, "Hit (1%)": 0.7, "Spell power": 60}
+  - name: Flurry Axe
+    from: World drop (BoE)
+    equip_loc: INVTYPE_WEAPON
+    req_level: 42
+    weapon: {min: 37, max: 69, speed: 1.50}
+    stats: {}
+    unscored: ["Chance on hit: an extra attack (rate unknown on Forever)"]
+    # Scored as a 1.5 s weapon with no proc: -8 to -15 against Sacrificial Sword at level 48 (Zul'Farrak profiles).
+    # As a faster weapon, a proc chance p per swing is speed 1.5 / (1 + p). Against Arbiter's Blade it ties on one
+    # attacker and Gahz'rilla at p = 0.10 and wins above that; on packs the Blade wins up to p = 0.20 at least.
+  - name: Hurley's Tankard
+    from: Hurley Blackbreath, BRD
+    equip_loc: INVTYPE_WEAPONMAINHAND
+    req_level: 52
+    weapon: {min: 71, max: 132, speed: 2.70}
+    stats: {Agility: 5, Stamina: 12, Spirit: 3}
+  - name: Phase Blade
+    from: Burning Felguard, LBRS
+    equip_loc: INVTYPE_WEAPON
+    req_level: 52
+    weapon: {min: 55, max: 103, speed: 2.10}
+    stats: {Strength: 7, Stamina: 12}
+  - name: Warder's Wristguards
+    from: Blacksmithing 250 (BoP)
+    equip_loc: INVTYPE_WRIST
+    req_level: 45
+    stats: {Armor: 231, Stamina: 11, Defense: 8, "Spell power": 7}
+  - name: Warder's Sabatons
+    from: Blacksmithing 260 (BoP)
+    equip_loc: INVTYPE_FEET
+    req_level: 47
+    stats: {Armor: 376, Stamina: 13, Defense: 9, "Spell power": 14}
+  - name: Warder's Gloves
+    from: Blacksmithing 255 (BoP)
+    equip_loc: INVTYPE_HAND
+    req_level: 50
+    stats: {Armor: 361, Stamina: 16, Defense: 11, "Spell power": 11}
+  - name: Warder's Waistguard
+    from: Blacksmithing 270 (BoP)
+    equip_loc: INVTYPE_WAIST
+    req_level: 50
+    stats: {Armor: 324, Stamina: 14, Defense: 10, "Spell power": 15}
+  - name: Iron-Wrought Cuffs
+    from: Alcaz Prison trash (BoE)
+    equip_loc: INVTYPE_WRIST
+    req_level: 48
+    stats: {Armor: 244, Stamina: 8, Spirit: 7, Defense: 8}
+  - name: Mark of Captivity
+    from: Alcaz Prison trash (BoE)
+    equip_loc: INVTYPE_NECK
+    req_level: 47
+    stats: {Stamina: 11, Defense: 5, "Attack power": 15}
+  - name: Nightfall Drape
+    from: Sunken Temple dragons
+    equip_loc: INVTYPE_CLOAK
+    req_level: 48
+    stats: {Armor: 38, Stamina: 14, "Spell power": 9}
+  - name: Spritecaster Cape
+    from: Houndmaster Grebmar, BRD
+    equip_loc: INVTYPE_CLOAK
+    req_level: 47
+    stats: {Armor: 37, Stamina: 5, Intellect: 6, Spirit: 6, "Spell power": 14}
+  - name: Cyclopean Band
+    from: Ok'thor the Breaker, BRD
+    equip_loc: INVTYPE_FINGER
+    req_level: 49
+    stats: {Strength: 4, Stamina: 8, Intellect: 7, Spirit: 4, "Spell power": 9}
+  - name: Darkmoon Ring
+    from: Darkmoon Faire vendor
+    equip_loc: INVTYPE_FINGER
+    req_level: 50
+    stats: {Stamina: 14, "Use healing per s": 2.8}   # 14 health per 5 s
+  - name: Foreman's Head Protector
+    from: Fineous Darkvire, BRD
+    equip_loc: INVTYPE_HEAD
+    req_level: 50
+    stats: {Armor: 469, Strength: 15, Stamina: 14, Intellect: 11, "Spell power": 14}
+  - name: Golem Skull Helm
+    from: Magmus, BRD
+    equip_loc: INVTYPE_HEAD
+    req_level: 51
+    stats: {Armor: 477, Strength: 18, Stamina: 18, Defense: 8}
+  - name: Crest of Supremacy
+    from: Shade of Eranikus, Sunken Temple
+    equip_loc: INVTYPE_SHIELD
+    req_level: 51
+    stats: {Armor: 1930, "Block value": 35, Strength: 6, Agility: 6, Stamina: 7, Intellect: 7, Defense: 5}
+    mithril_spike: false
+  - name: Guardian Talisman
+    from: Quest
+    equip_loc: INVTYPE_TRINKET
+    req_level: 1
+    stats: {Stamina: 9}
+    unscored: ["Use: detect stealth"]
+  - name: Dragonscale Breastplate
+    from: Leatherworking (BoE), mail
+    equip_loc: INVTYPE_CHEST
+    req_level: 46
+    stats: {Armor: 306, Stamina: 10, "Fire resistance": 13, "Nature resistance": 13, "Frost resistance": 13,
+            "Shadow resistance": 13, "Arcane resistance": 13}
+    unscored: ["Use: absorbs 600 magic damage (5 min cooldown)"]
+  - name: Savage Gladiator Helm
+    from: BRD arena, mail
+    equip_loc: INVTYPE_HEAD
+    req_level: 52
+    stats: {Armor: 275, Strength: 8, Agility: 12, Stamina: 26}
+  - name: Savage Gladiator Leggings
+    from: BRD arena, mail
+    equip_loc: INVTYPE_LEGS
+    req_level: 52
+    stats: {Armor: 296, Strength: 12, Agility: 18, Stamina: 19, "Use healing per s": 1.2}
+  - name: Stockade Pauldrons
+    from: World drop (BoE)
+    equip_loc: INVTYPE_SHOULDER
+    req_level: 50
+    stats: {Armor: 472, Stamina: 20, Defense: 10, "Spell power": 12}
+
+# Consumables and enchants: added to the character, valued with the stat weights (prescore_items.enhancements).
+enhancements:
+  - name: Elixir of Holy Power
+    stats: {"Spell power": 40}
+    note: "Level 40, 30 min. +40 Holy spell damage: all your threat spells are Holy"
+  - name: Mystic Thick Armor Kit
+    count: 4
+    stats: {"Spell power": 5, Armor: 32}
+    note: "Level 40, permanent, on chest, legs, hands and feet (item level 25+); replaces an enchant already there"
+  - name: Mystic Rugged Armor Kit
+    count: 4
+    stats: {"Spell power": 6, Armor: 40}
+    note: "Level 50, item level 35+"

@@ -31,5 +31,29 @@ class Records(unittest.TestCase):
         self.assertNotIn("mithril_spike", recs[0])
 
 
+    def test_every_candidate_list_loads(self):
+        for path in sorted((ROOT / "scripts" / "candidates").glob("*.yaml")):
+            spec = yaml.safe_load(path.read_text(encoding="utf-8"))
+            recs = pi.records(spec, 1.25)
+            self.assertEqual(len({bis.item_key(r["link"]) for r in recs}), len(recs), path.name)
+            for r in recs:
+                if r["equip_loc"] in ("INVTYPE_WEAPON", "INVTYPE_WEAPONMAINHAND"):
+                    self.assertTrue(all(r["weapon"][k] > 0 for k in ("min", "max", "speed")), r["name"])
+
+
+class Enhancements(unittest.TestCase):
+    def test_valued_with_each_profiles_weights(self):
+        cache = {"profiles": [{"label": "A", "weights": {"Spell power": 0.5, "Armor": 0.05}},
+                              {"label": "B", "weights": {"Spell power": 0.4}}]}
+        spec = {"enhancements": [dict(name="Kit", count=4, stats={"Spell power": 5, "Armor": 32}),
+                                 dict(name="Elixir", stats={"Spell power": 40})]}
+        kit, elixir = pi.enhancements(cache, spec)
+        self.assertEqual(kit["name"], "Kit x4")
+        self.assertAlmostEqual(kit["cells"][0], 4 * (2.5 + 1.6))
+        self.assertIsNone(kit["cells"][1])               # B has no armor weight: no value rather than a wrong one
+        self.assertAlmostEqual(elixir["cells"][1], 16.0)
+        self.assertIn("| Kit x4 | +16.4 | — |", pi.enhancement_table(cache, [kit, elixir]))
+
+
 if __name__ == "__main__":
     unittest.main()
