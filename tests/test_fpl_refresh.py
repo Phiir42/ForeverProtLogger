@@ -77,5 +77,65 @@ class Install(unittest.TestCase):
             self.assertEqual(sorted(p.name for p in dest.iterdir()), ["ForeverProtLogger.toc", "RotationData.lua"])
 
 
+class Watch(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.dir = Path(tmp.name)
+        self.sv = self.dir / "ForeverProtLogger.lua"
+        self.sv.write_text("x")
+        patch = mock.patch.object(fr, "WORK", self.dir / "auto")
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def check(self, seen, failures=0, refresh=None):
+        with mock.patch.object(fr, "refresh", refresh or mock.Mock(return_value=(True, ["done"]))) as r:
+            out = fr.check(str(self.sv), seen, failures, 0, True, False, sleep=lambda s: None)
+        return out, r
+
+    def test_a_new_save_is_refreshed_once(self):
+        m = fr.mtime_of(self.sv)
+        (seen, failures), r = self.check(None)
+        self.assertEqual((seen, failures), (m, 0))
+        self.assertEqual(r.call_count, 1)
+        (seen, _), r = self.check(seen)
+        self.assertEqual(r.call_count, 0)
+        self.assertIn("done", (self.dir / "auto" / "last-refresh.md").read_text(encoding="utf-8"))
+
+    def test_a_failed_refresh_is_retried_then_given_up_until_the_next_save(self):
+        boom = mock.Mock(side_effect=ValueError("half-written file"))
+        seen, failures = None, 0
+        for attempt in range(fr.RETRIES):
+            (seen, failures), _ = self.check(seen, failures, boom)
+            self.assertIsNone(seen)
+            self.assertEqual(failures, attempt + 1)
+        (seen, failures), _ = self.check(seen, failures, boom)
+        self.assertEqual((seen, failures), (fr.mtime_of(self.sv), 0))
+        self.assertIn("half-written file", (self.dir / "auto" / "last-refresh.md").read_text(encoding="utf-8"))
+
+    def test_a_missing_or_moving_save_waits(self):
+        self.sv.unlink()
+        (seen, _), r = self.check(None)
+        self.assertIsNone(seen)
+        self.assertEqual(r.call_count, 0)
+
+    def test_a_damaged_state_file_means_no_save_seen(self):
+        state = self.dir / "state.json"
+        state.write_text("{not json")
+        self.assertIsNone(fr.load_seen(state))
+        state.write_text("[]")
+        self.assertIsNone(fr.load_seen(state))
+        fr.save_seen(state, 12.5)
+        self.assertEqual(fr.load_seen(state), 12.5)
+
+
+class Step(unittest.TestCase):
+    def test_a_hung_step_is_stopped_and_fails(self):
+        log = []
+        with mock.patch.object(fr.subprocess, "run", side_effect=fr.subprocess.TimeoutExpired("x", 1)):
+            self.assertFalse(fr.step(log, Path("scripts/fpl_export.py")))
+        self.assertIn("stopped after", log[0])
+
+
 if __name__ == "__main__":
     unittest.main()
