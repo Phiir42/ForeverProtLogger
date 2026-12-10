@@ -802,7 +802,11 @@ local function auraValues(profile)
     if type(p) ~= "table" or type(p.auras) ~= "table" or type(p.weights) ~= "table" then return {} end
     local value = {}
     local armor = described("Devotion Aura", "(%d+) additional armor") or described("Devotion Aura", "armor by (%d+)")
-    if armor and plainNumber(p.auras["Armor per point"]) then value["Devotion Aura"] = armor * p.auras["Armor per point"] end
+    if armor then     -- the whole value for this rank's armor; per point only for a rank the PC didn't list
+        local whole = p.auras["Devotion Aura +" .. armor]
+        if plainNumber(whole) then value["Devotion Aura"] = whole
+        elseif plainNumber(p.auras["Armor per point"]) then value["Devotion Aura"] = armor * p.auras["Armor per point"] end
+    end
     if R.book and R.book["Retribution Aura"] and plainNumber(p.auras["Retribution Aura"]) then
         value["Retribution Aura"] = p.auras["Retribution Aura"]
     end
@@ -848,7 +852,7 @@ end
 
 function R.checkBuffs(profile)
     local auras = myAuras()
-    if not auras or not R.book then return {} end
+    if not auras or not R.book then R.aura = nil; return {} end
     local need = {}
     local function have(name, mineOnly)
         for _, a in ipairs(auras) do
@@ -1080,7 +1084,8 @@ function R.refresh()
     local s = settings()
     draw({ profile = profile, why = why, pick = pick, lost = R.lost, buffs = not R.pull and glowing or nil,
         spells = d.spells, new = d.new, when = WHEN, compact = s.compact == true, rows = tonumber(s.rows) or 8,
-        width = tonumber(s.width), eui = s.eui == true, aura = auraName(R.aura), aura_running = auraRunning(R.aura) })
+        width = tonumber(s.width), eui = s.eui == true, aura = not R.pull and auraName(R.aura) or nil,
+        aura_running = not R.pull and auraRunning(R.aura) or nil })   -- R.aura is only rechecked out of combat
 end
 
 function R.show(on)

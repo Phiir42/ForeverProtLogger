@@ -49,6 +49,7 @@ def score_profile(model_module, data, fight_overrides, pulls):
 
 
 RES_AURA_POINTS = (15, 30, 45, 60, 75, 90)   # resistance a rank of a resistance aura can give (30, 45, 60 in classic)
+DEVOTION_ARMOR = (55, 160, 275, 390, 505, 620, 735)   # Devotion Aura's armor by rank; the addon reads yours
 RES_AURA_STATS = ("Fire resistance", "Frost resistance", "Shadow resistance", "Nature resistance", "Arcane resistance")
 
 
@@ -147,6 +148,7 @@ def aura_values(model_module, data, inputs, pulls):
     off = {**inputs, "ASSUMPTIONS": {**inputs["ASSUMPTIONS"], "RET": False}}
     toughness = inputs["TALENTS"].get("TOUGHNESS", 1.0) or 1.0
     resist = {f"{stat} +{n}": {stat: n} for stat in RES_AURA_STATS for n in RES_AURA_POINTS}
+    resist.update({f"Devotion Aura +{n}": {"Armor": n / toughness} for n in DEVOTION_ARMOR})
     try:
         vals = model_modes.swap_values(model_module, off, pulls, {
             "Retribution Aura": {"Retribution Aura": 1}, "armor": {"Armor": 100 / toughness}, **resist}, general=False)

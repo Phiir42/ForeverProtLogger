@@ -120,9 +120,11 @@ class ClassifyAuras(unittest.TestCase):
         self.assertIn("proc", fe.REMOVED_KINDS)
 
     def test_your_own_resistance_aura_is_kept_with_its_points(self):
-        snap = dict(auras=[aura(19891, "Fire Resistance Aura", "Increases Fire resistance by 30.", mine=True)])
-        (rec,) = fe.classify_auras(snap, CONSTS, {})
-        self.assertEqual((rec["kind"], rec["effects"]), ("self", {"resist_fire": 30}))
+        for text in ("Increases Fire resistance by 30.",
+                     "Gives 30 additional Fire resistance to all party members within 30 yards."):
+            snap = dict(auras=[aura(19891, "Fire Resistance Aura", text, mine=True)])
+            (rec,) = fe.classify_auras(snap, CONSTS, {})
+            self.assertEqual((rec["kind"], rec["effects"]), ("self", {"resist_fire": 30}), text)
 
     def test_class_buff_kind_follows_the_caster(self):
         mine = fe.classify_auras(dict(auras=[aura(20217, "Blessing of Kings", "Increases stats by 10%.", mine=True)]),

@@ -1377,6 +1377,10 @@ EFFECT_PATTERNS = [
     (r"\bIncreases (?:the target's |your |their )?[Rr]anged [Aa]ttack [Pp]ower by " + _N, None),
     *((rf"\bIncreases {sch} [Rr]esistance by " + _N, "resist_" + sch.lower())
       for sch in ("Shadow", "Fire", "Frost", "Nature", "Arcane")),
+    # a paladin aura's own description: "Gives 30 additional Fire resistance to all party members ..."
+    *((r"\bGives " + _N + rf" additional {sch} resistance\b", "resist_" + sch.lower())
+      for sch in ("Shadow", "Fire", "Frost", "Nature", "Arcane")),
+    (r"\bGives " + _N + r" additional armor\b", "armor"),
     (r"\b[Cc]hance for a melee, ranged,? or spell critical(?: strike)? by (\d+(?:\.\d+)?)%", "crit_pct"),
     (r"\b[Cc]hance to hit (?:with all spells and attacks )?by (\d+(?:\.\d+)?)%", "hit_pct"),
 ]

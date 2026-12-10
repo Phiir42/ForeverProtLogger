@@ -399,6 +399,14 @@ class RotationDisplay(Base):
         g.addAura({"spellId": 19891, "name": "Fire Resistance Aura", "duration": 0, "src": "party1"})
         self.assertEqual(self.buff_glow(), [2])          # another paladin runs it: Devotion is next
 
+    def test_devotions_whole_value_for_its_rank_wins_over_per_point(self):
+        g = self.start(HIDDEN_COOLDOWNS + self.BUFF_BAR + "TestSlots[2] = 1032")
+        g.addAura({"spellId": 25780, "name": "Righteous Fury", "duration": 1800})
+        self.aura_weights(ret=20, armor=0.05)            # per point: 505 x 0.05 = 25.25 beats 20
+        self.assertEqual(self.buff_glow(), [2])
+        g.lua.execute('for _, p in ipairs(FPLGearScores.profiles) do p.auras["Devotion Aura +505"] = 19 end; FPLRotation.need = nil')
+        self.assertEqual(self.buff_glow(), [])           # the whole value for 505 armor is under Retribution's 20
+
     def test_another_characters_scores_or_another_pull_sizes_suggest_nothing(self):
         g = self.start(HIDDEN_COOLDOWNS + self.BUFF_BAR + "TestSlots[2] = 1032")
         g.addAura({"spellId": 25780, "name": "Righteous Fury", "duration": 1800})
