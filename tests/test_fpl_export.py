@@ -17,10 +17,9 @@ import unittest
 import local_data
 from unittest.mock import patch
 
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-sys.path.insert(0, os.path.join(ROOT, "pipeline"))
 
-import fpl_export as fe  # noqa: E402
+import checkout_paths  # noqa: F401  (pipeline/ and model/ on the import path)
+import fpl_export as fe
 
 CONSTS = fe.load_constants()
 

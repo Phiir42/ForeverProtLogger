@@ -21,11 +21,9 @@ import argparse
 from dataclasses import replace
 import itertools
 from pathlib import Path
-import sys
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
-import rotation_theory as rt  # noqa: E402
-from rotation_theory import JUDGE, STRIKE, SWIFT, gear  # noqa: E402
+import rotation_theory as rt
+from rotation_theory import JUDGE, STRIKE, SWIFT, gear
 
 CURRENT = dict(Benediction=5, ImprovedJudgement=2, Conviction=3, IronCreed=1, Toughness=3, Anticipation=0)
 RET_DROPS = ("Benediction", "ImprovedJudgement", "Conviction")

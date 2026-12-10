@@ -2,12 +2,10 @@
 
 import os
 import re
-import sys
 import unittest
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from lupa.lua51 import LuaError  # noqa: E402
-from harness import DEFAULT_STEP, FIXTURES_DIR, REPO_DIR, SECRET, Game, parse_sv_with_slpp, read_text, slpp_view, to_py  # noqa: E402
+from lupa.lua51 import LuaError
+from harness import DEFAULT_STEP, FIXTURES_DIR, REPO_DIR, SECRET, Game, parse_sv_with_slpp, read_text, slpp_view, to_py
 
 SV_FIXTURE = os.path.join(FIXTURES_DIR, "sv_v1_real.lua")
 

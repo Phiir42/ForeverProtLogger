@@ -21,14 +21,11 @@ import bisect
 import collections
 import csv
 import json
-import os
 import statistics
 import sys
 
-HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, HERE)
-import fpl_export as fe  # noqa: E402
-import parse_combatlog as pc  # noqa: E402
+import fpl_export as fe
+import parse_combatlog as pc
 
 FIELDS = ("tanking", "status", "scaled", "raw", "value")
 DAMAGE_EVENTS = ("SWING_DAMAGE", "SPELL_DAMAGE", "SPELL_PERIODIC_DAMAGE", "DAMAGE_SHIELD", "RANGE_DAMAGE")

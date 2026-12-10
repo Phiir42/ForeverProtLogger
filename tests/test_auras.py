@@ -1,11 +1,8 @@
 """Aura values for the rotation display's out-of-combat glow: Retribution Aura as a swap from no aura."""
-import os
-import sys
 import unittest
 
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-sys.path.insert(0, os.path.join(ROOT, "model"))
-import forever_prot_weights_model as m  # noqa: E402
+import checkout_paths  # noqa: F401  (pipeline/ and model/ on the import path)
+import forever_prot_weights_model as m
 
 
 class RetributionAuraSwap(unittest.TestCase):

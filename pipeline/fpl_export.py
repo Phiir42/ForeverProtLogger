@@ -38,7 +38,6 @@ from slpp import slpp as lua
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(HERE)
-sys.path.insert(0, HERE)
 import parse_combatlog as pc  # noqa: E402
 
 EXPORT_SCHEMA = 1

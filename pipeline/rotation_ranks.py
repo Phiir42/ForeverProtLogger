@@ -3,6 +3,7 @@ from collections import defaultdict
 from dataclasses import replace
 import re
 
+import _paths  # noqa: F401  (model/ on the import path)
 import fpl_export as fe
 from rotation_search import GROUND
 

@@ -1,11 +1,8 @@
 """Resistance in the model: it scales the logged magic damage of its school by the change in the average resisted."""
-import os
-import sys
 import unittest
 
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-sys.path.insert(0, os.path.join(ROOT, "model"))
-import forever_prot_weights_model as m  # noqa: E402
+import checkout_paths  # noqa: F401  (pipeline/ and model/ on the import path)
+import forever_prot_weights_model as m
 
 
 class Resistance(unittest.TestCase):
