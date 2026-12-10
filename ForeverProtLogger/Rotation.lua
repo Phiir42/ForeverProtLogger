@@ -60,8 +60,9 @@ end
 local function mismatch(d)
     local guid = call("identity", UnitGUID, "player")
     local level = call("identity", UnitLevel, "player")
-    if guid ~= nil and guid ~= d.guid then return "Built for another character" end
-    if level ~= nil and level ~= d.level then return string.format("Built for level %d", d.level) end
+    if guid ~= nil and guid ~= d.guid then return "Built for another character", true end
+    -- Another level keeps the hint: the order rarely changes over a few levels, and the cooldowns come from the game.
+    if level ~= nil and level ~= d.level then return string.format("built for level %d", d.level), false end
 end
 
 -- Own casts ------------------------------------------------------------------------------------------
@@ -290,10 +291,11 @@ function R.refresh()
     local label = profile.label
     if profile.kind == "boss" then label = "Boss (" .. profile.label .. ")" end
     if why == "default" then label = label .. ", until a pull is seen" end
+    local wrong, block = mismatch(d)
+    if wrong and not block then label = label .. " (" .. wrong .. ")" end
     title:SetText("FPL rotation: " .. label)
-    local wrong = mismatch(d)
     local pick
-    if wrong then
+    if block then
         nextText:SetText("|cffff7060" .. wrong .. "|r")
     elseif R.lost then
         nextText:SetText("Next: hidden in combat, use the list")

@@ -162,9 +162,10 @@ class RotationDisplay(Base):
         self.assertTrue(g.G.FPLRotation.lost)
         self.assertIn("error: ", g.slash("/fpl rotation reads")[-1])
 
-    def test_another_level_gets_a_warning_and_no_hint(self):
+    def test_another_level_gets_a_warning_and_another_character_no_hint(self):
         self.start(level=47)
-        self.assertEqual(self.text("next"), "|cffff7060Built for level 47|r")
+        self.assertEqual(self.text("title"), "FPL rotation: 2-4 attackers, until a pull is seen (built for level 47)")
+        self.assertEqual(self.text("next"), "Next: Consecration")
         self.g.G.FPLRotationData.guid = "Player-1-0"
         self.assertEqual(self.text("next"), "|cffff7060Built for another character|r")
 
