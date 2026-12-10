@@ -207,6 +207,31 @@ Native casts and aura events resolve the four-charge limit on Holy Shield, separ
 
 The comparison assumes Righteous Fury for both candidate and recorded cast schedules. Native aura changes and the addon's buffs show that it expired on pull #50 and was recast on #57. Measured threat on each enemy and the optimal taunt target still need matched threat samples. [Rotation workflow](../README.md#rotation-comparison)
 
+## Redoubt procs on every swing (2026-12-10)
+
+`scripts/redoubt_rate.py` credits each Redoubt aura applied or refreshed on Phiir to the attack that reached him within
+0.06 s before it. It counts only isolated attacks, with no other attack within 0.06 s on either side: in a pack a
+proc after two attacks at once can't be credited to one of them. That leaves out 182 procs and the attacks around
+them. Over the logs of 6, 8 and 9 Dec:
+
+| Attack | Count | Redoubt procs |
+|---|---:|---:|
+| Swing that hit | 2,047 | 10.7% +/- 0.7 |
+| Swing partly blocked | 1,064 | 10.2% +/- 0.9 |
+| Swing missed | 366 | 12.3% +/- 1.7 |
+| Swing dodged | 301 | 8.6% +/- 1.6 |
+| Swing parried | 295 | 11.2% +/- 1.8 |
+| Swing blocked in full | 267 | 9.4% +/- 1.8 |
+| Swing absorbed in full | 394 | 10.7% +/- 1.6 |
+| Swing crit | 130 | 9.2% +/- 2.5 |
+| Physical special that hit | 447 | 7.6% +/- 1.3 |
+| Magic spell that hit | 254 | 0.0% |
+
+Every melee swing has the 10% chance, also the ones you avoid; the tooltip says "damaging melee hit". Magic spells
+don't proc it. The simulator rolled Redoubt only on swings that landed; `TALENTS.REDOUBT_ANY_SWING` (default True)
+now rolls it on every swing. Blocked physical specials also use a Redoubt charge (78 of 665 charges used in the
+8 Dec log), which the simulator doesn't model: it has no specials.
+
 ## Resisted magic damage (2026-12-10)
 
 Phiir's resistances in snapshot #49: Fire 7, Nature 7, Frost, Shadow and Arcane 0. The share of hostile magic damage
