@@ -8,7 +8,7 @@ The [project vision](docs/project-vision.md) describes the local character simul
 
 - **Item tooltips.** Hover a bag item or an item link to compare it with your equipped gear for each recorded encounter. See [Encounter gear scores](#encounter-gear-scores).
 - **Phase 0 (API probe):** done (0.1.x). What the probe found is summarised below; the raw output is in `docs/probe/`.
-- **Phase 1 (character snapshots)** and **Phase 3 (commands and export):** built in 0.2.0 and run through Zul'Farrak on 2026-12-09 (login and talent snapshots, 19 pulls, the probe; see below). The export popup and the bank scan haven't been tried in game yet.
+- **Phase 1 (character snapshots)** and **Phase 3 (commands and export):** built in 0.2.0 and run through Zul'Farrak on 2026-12-09 (login and talent snapshots, 19 pulls, the probe; see below). The export popup hasn't been tried in game yet. The bank scan ran on 9 December with 0.4.0 (see [Bank](#bank)).
 - **Phase 2 (per-pull combat numbers).** The parser reads the native combat log because Forever blocks the combat-log event for addons. The addon adds combat start and end, buffs at pull start, and checks of what is readable in combat. Automatic combat logging covers all zones by default.
 - **Threat samples (0.3.0):** the addon samples your threat on your target through each pull, so `scripts/threat_join.py` can set it beside what the log shows you did. The SavedVariables of 9 Dec hold 70 Badlands pulls with samples but logging off, and 13 solo Durotar pulls with a log. Those read white swings at ×1.80 and Holy damage at ×3.42, which is Righteous Fury's Holy bonus multiplying its bonus to all threat ([below](#threat-samples-beside-the-log-threat_joinpy)). The model's choice waits on a dungeon recording.
 - **Phase 4 (export and model).** For the level-47 Zul'Farrak run, `fpl_export.py --snapshot 2 --instance "Zul'Farrak"` matched 17 of 19 addon pulls. One had only 0.023 s of log coverage and one had no match. The level-48 snapshot #9 has no recorded pulls. The model accepts the export with `--inputs`. See “Model inputs” for the source and limits of each measurement.
@@ -136,7 +136,7 @@ During each pull the addon reads your threat on your target (`UnitDetailedThreat
 
 ### Bank
 
-Opening the bank records the gear and consumables in it, 1 s after the bank opens and again when its contents change. Which containers are the bank on Forever is still assumed (see `layout_source`); the first bank visit will tell.
+Opening the bank records the gear and consumables in it, 1 s after the bank opens and again when its contents change. Which containers are the bank on Forever is still assumed (see `layout_source`). The visit on 9 December with 0.4.0 found one 48-slot tab, `CharacterBankTab_1` (bag 6), holding 15 consumable stacks and no gear; account bank tabs haven't been seen.
 
 ### Automatic combat logging
 
@@ -356,7 +356,7 @@ Code comments mark every API use **confirmed on Forever** (seen working in a pro
 - **Hidden even out of combat:** your health (in Zul'Farrak and in Tanaris after it) and mana. **Hidden in combat:** unit names (your target, nameplates). Reading a buff 2 s in failed: no record or an error (0.2.0 didn't say which; 0.2.1 does).
 - **Readable in combat:** threat. `UnitDetailedThreatSituation(player, target)` returns plain values, e.g. `true, 3, 100, 255, 1099`; the threat value was between 0 and 2601 two seconds in.
 - **`UnitDefenseSkill`** works: 234 base, 30 modifier.
-- **Most of what 0.2.0 assumed works** (the design doc's "Confirmed by 0.2.0" list). `GetRealmName()` returns an empty string. Not seen yet: the addon switching logging on itself (other addons always had), the bank layout, a debuff's tooltip.
+- **Most of what 0.2.0 assumed works** (the design doc's "Confirmed by 0.2.0" list). `GetRealmName()` returns an empty string. Not seen yet: the addon switching logging on itself (other addons always had), the bank layout, a debuff's tooltip. 0.4.0 has since done the first two, on 9 December.
 - **`C_RestrictedActions.IsAddOnRestrictionActive`** needs a restriction type; called without one it raises.
 - **Tooltip data** from `C_TooltipInfo` carries the game's plural codes unresolved (`1 |4hour:hrs;`, `56 |4minute:minutes; remaining`); the game's own tooltip shows them resolved. 0.2.1 resolves them before storing.
 - **`LoggingCombat()`** didn't answer "on" at the first pull after a reload, although the log file was being written (the pull started 4 s after logging restarted). What it answered wasn't kept: an unclear answer and a clean "off" both fit. 0.2.1 records the answer (`diag.logging`), leaves `logging` out of a pull when it isn't a clean on or off, and never acts on such an answer.
@@ -563,7 +563,7 @@ Filled, with caveats:
 - **Rating conversions.** Hit, parry and defense ratings are read from the snapshot. No dodge, block, crit or expertise rating has been on your gear, so those conversions are unknown: an item with one lists it as unscored.
 - **Explained since:** the Zul'Farrak login's spell power of 83, 16 above items and buffs, was a Lesser Wizard Oil on your sword: the snapshot's weapon tooltip shows it, and the log shows it removed at 02:22:24, when spell power fell to 67. The export reads oils and stones from the weapon's tooltip (`weapon_buffs` in `constants.yaml`). Retribution Aura's 20 per hit against a tooltip of 16 is its spell power part: the tooltip leaves spell power out.
 - **Unexplained, and reported under `checks`:** Holy Strike's Holy part hits 12% above its tooltip (a fixed ~5 more per hit). Holy damage dealt runs about 1 above the log's own figure for each hit, and that extra was missing for about two minutes between pulls. Consecration ticks lower on some targets (18 and 4 instead of 20 and 6). In Krol'dok (6 Dec) your spell power read 22 above the sheet in runs of up to 15 minutes that ended mid-fight with no aura event; it wasn't the Shadow Oil on your sword then (removed at 23:44:51, with no change in spell power).
-- **Bank.** Never scanned yet, so the gear mode sees only your bags. Open the bank once with the addon loaded, then `/reload`.
+- **Bank.** Scanned on 9 December with 0.4.0: one 48-slot character tab with 15 consumable stacks and no gear, so the gear mode sees only your bags. Open the bank again after storing gear there, then `/reload`.
 
 ## Threat samples beside the log (`threat_join.py`)
 
