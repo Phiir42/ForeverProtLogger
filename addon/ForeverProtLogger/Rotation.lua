@@ -757,23 +757,22 @@ local function auraText(a)
     local id, now = plainNumber(a.spellId) and a.spellId or nil, GetTime()
     local kept = id and TIP_TEXT[id]
     if kept and now - kept.time < TIP_KEEP_S then return kept.text end
-    local text = ""
+    local text, body = "", false
+    local name = plainString(a.name) and a.name:lower() or nil
     if C_TooltipInfo and C_TooltipInfo.GetUnitBuffByAuraInstanceID and plainNumber(a.auraInstanceID) then
         local okT, tip = pcall(C_TooltipInfo.GetUnitBuffByAuraInstanceID, "player", a.auraInstanceID)
         if okT and type(tip) == "table" and type(tip.lines) == "table" then
             for _, line in ipairs(tip.lines) do
-                if type(line) == "table" and plainString(line.leftText) then text = text .. " " .. line.leftText end
+                if type(line) == "table" and plainString(line.leftText) then
+                    local l = line.leftText:lower()
+                    text = text .. " " .. l
+                    -- a description line: not the name, not "<n> min remaining", not blank
+                    if l ~= name and not l:find("remaining", 1, true) and l:match("%S") then body = true end
+                end
             end
         end
     end
-    text = text:lower()
-    -- a tooltip with no line but the buff's name is still loading: not kept
-    local rest = text
-    if plainString(a.name) then
-        local i, j = text:find(a.name:lower(), 1, true)
-        if i then rest = text:sub(1, i - 1) .. text:sub(j + 1) end
-    end
-    local body = rest:match("%S")
+    -- a tooltip with no description line yet is still loading: not kept
     if id and body and not TIP_VARIES[id] then TIP_TEXT[id] = { text = text, time = now } end
     return text
 end
