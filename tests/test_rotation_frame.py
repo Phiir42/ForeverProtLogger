@@ -98,6 +98,22 @@ class StyledDisplay(StyledBase):
         g.advance(0.5)
         self.assertEqual(g.G.FPLRotationView.drawn, drawn)
 
+    def test_badge_count_with_a_boss_and_a_new_pull(self):
+        g = self.start(HIDDEN_COOLDOWNS)
+        g.setTarget({})
+        g.enter_combat()
+        g.lua.execute("FPLRotation.pull.attackers = 3")
+        g.advance(0.2)
+        self.assertEqual(self.state().badge, "2-4 mobs (3)")
+        g.leave_combat()
+        g.advance(1.5)
+        g.enter_combat()                                               # a new pull counts again
+        g.advance(0.2)
+        self.assertNotIn("(3)", self.state().badge)
+        g.lua.execute("FPLRotation.pull.attackers = 3; FPLRotation.pull.boss = true")
+        g.advance(0.2)
+        self.assertEqual(self.state().badge, "Boss")                   # a boss shows no count
+
     def test_the_state_table_is_reused(self):
         g = self.start(HIDDEN_COOLDOWNS)
         g.lua.execute("""FPLTestStates = {}
@@ -498,15 +514,20 @@ class StyledDisplay(StyledBase):
         g.setTarget({})
         self.state()
         header = "FPLRotationView.ui.header"
+        fonts = lambda: dict(g.lua.eval("""(function() local t = {} for i, e in ipairs(FPLRotationView.fonts) do
+            local path, size = e[1]:GetFont() t[i] = path .. "@" .. tostring(size) end return t end)()""").items())
+        before = fonts()
+        self.assertGreater(len(set(f.split("@")[1] for f in before.values())), 1, before)   # several sizes in use
         self.assertAlmostEqual(g.lua.eval("(" + header + ":GetTextColor())"), 0.79, places=2)   # off by default: gold
         g.slash("/fpl rotation eui")
         self.state()
         self.assertAlmostEqual(g.lua.eval("(" + header + ":GetTextColor())"), 0.1, places=2)
         self.assertIn("EUI Highway", g.lua.eval("(" + header + ":GetFont())"))
-        # Every font string, the rows too, at its own size; ones made later as well.
-        fonts = g.lua.eval("""(function() local t = {} for i, e in ipairs(FPLRotationView.fonts) do
-            local path, size = e[1]:GetFont() t[i] = path .. "@" .. tostring(size) end return t end)()""")
-        self.assertTrue(all("EUI Highway" in f for f in fonts.values()), dict(fonts))
+        # Every font string, the rows too, takes EllesmereUI's font at its own size; ones made later as well.
+        styled = fonts()
+        self.assertTrue(all("EUI Highway" in f for f in styled.values()), styled)
+        self.assertEqual({i: f.split("@")[1] for i, f in styled.items()},
+                         {i: f.split("@")[1] for i, f in before.items()})
         g.slash("/fpl rotation rows 3")
         self.state()
         g.lua.execute('FPLRotation.aura = { name = "Devotion Aura", value = 5 }')
@@ -529,6 +550,9 @@ class StyledDisplay(StyledBase):
         self.state()
         self.assertAlmostEqual(g.lua.eval("(" + header + ":GetTextColor())"), 0.79, places=2)
         self.assertTrue(g.lua.eval(header + ":GetFontObject() == GameFontNormalSmall"))
+        # Off again, every font string reports its GameFont object's font and size.
+        after = fonts()
+        self.assertEqual({i: after[i] for i in before}, before)
 
     def test_ellesmereui_style_without_ellesmereui(self):
         g = self.start()

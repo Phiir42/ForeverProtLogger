@@ -1,6 +1,7 @@
 -- Draws the rotation panel. Rotation.lua owns the frame (position, drag, lock, scale, refresh timer) and
 -- decides what to suggest. Its plain text lines come back if attach or render raises.
--- Fonts are GameFont* objects so font replacers such as EllesmereUI's apply.
+-- Fonts are GameFont* objects, so font replacers such as EllesmereUI's apply to them. With the EllesmereUI
+-- style on, each font string takes EllesmereUI's font at its own size instead.
 local V = {}
 FPLRotationView = V
 
@@ -29,7 +30,7 @@ local ATTACK_ID = 6603
 local function secret(v) return issecretvalue ~= nil and issecretvalue(v) end
 
 -- Icons are cached until the spellbook changes. The question mark isn't cached: V.missing makes the next
--- refreshes draw again (a few times) so an icon the client hadn't loaded yet appears.
+-- refreshes draw again, up to RETRIES times, so an icon the client hadn't loaded yet appears.
 V.icons = {}
 local RETRIES = 10
 local function iconOf(spell)
@@ -140,7 +141,7 @@ local function placeRow(r, f, y)
     point(r.num, "TOPLEFT", f, "TOPLEFT", PAD - 4, y - 3)
     r.icon:ClearAllPoints()
     point(r.icon, "TOPLEFT", f, "TOPLEFT", PAD + 14, y)
-    -- The condition sits at the right edge; the name fills the space up to it and is cut with "..." when long.
+    -- The condition sits at the right edge, and the name fills the space up to it.
     r.cond:ClearAllPoints()
     r.cond:SetPoint("RIGHT", r.bar, "RIGHT", -(PAD - 3), 0)   -- the bar's centre is the row's, like the icon's
     r.name:ClearAllPoints()
@@ -166,7 +167,7 @@ local function accent(on)
     return C.gold
 end
 
--- EllesmereUI's font and outline when the setting is on and EllesmereUI says; nil otherwise.
+-- EllesmereUI's font path and outline flags. nil when the setting is off or EllesmereUI gives no path.
 local function euiFont(on)
     local e = on and eui()
     if not (e and type(e.GetFontPath) == "function") then return nil end
@@ -180,7 +181,7 @@ local function euiFont(on)
     return path, flags
 end
 
--- One font string to the current style: EllesmereUI's font at its own size, or nothing to do.
+-- Sets one font string to EllesmereUI's font at its own size. Does nothing while the style is off.
 local function styleFont(fs)
     if not V.fontPath then return end
     local _, size = fs:GetFont()
