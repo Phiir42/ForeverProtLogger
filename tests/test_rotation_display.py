@@ -239,6 +239,22 @@ class RotationDisplay(Base):
         g.advance(5.0)
         self.assertEqual(self.glowing(), [1])                          # seen within 5 seconds
 
+    def test_bar_addon_buttons_made_after_the_first_look_are_found(self):
+        g = self.start(HIDDEN_COOLDOWNS + self.BAR)
+        g.setTarget({})
+        g.enter_combat()
+        self.assertEqual(self.glowing(), [])
+        g.leave_combat()
+        g.lua.execute(f"""
+            TestSlots[61] = {self.ids['Consecration']}
+            local b = CreateFrame("CheckButton", "EABButton61", UIParent)
+            b:SetAttribute("action", 61)""")
+        g.enter_combat()
+        g.advance(5.5)
+        R = g.G.FPLRotation
+        self.assertIsNotNone(R.glows[g.G.EABButton61])
+        self.assertTrue(R.glows[g.G.EABButton61].IsShown(R.glows[g.G.EABButton61]))
+
     def test_a_bar_addons_buttons_replace_hidden_blizzard_ones(self):
         g = self.start(HIDDEN_COOLDOWNS + self.BAR + """
             ActionButton1:Hide()
