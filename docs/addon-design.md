@@ -256,6 +256,19 @@ when it is this character's, else the built-in table in `Rotation.lua` (Zul'Farr
   with a coloured dot. Before a pull it shows the first self-buff to cast by its icon and the rest on the line
   below. It uses only textures and the game's `GameFont*` objects. An error in it brings the plain
   text back for the session. Mock results only: the look needs an in-game check.
+- **Settings page and minimap button (`Options.lua`, `Launcher.lua`).** The page is a vertical layout category of the
+  game's Settings API with proxy settings (as the Forever addons Aegis Instance Journal and ProfessionShoppingList use
+  it): show, lock, scale, pull size and action bar glow for the display, combat logging and threat samples, the
+  minimap button and debug mode. Each control reads the saved setting and changes it through the matching command
+  (`FPLRotation.command`, or `/fpl` itself for autolog, threat and debug, which print their usual answer), so nothing
+  is decided twice. Without that API it falls back to `InterfaceOptions_AddCategory` with the on/off settings.
+  `/fpl options` (or `/fpl config`) opens it, out of combat only. The launcher is a LibDataBroker-1.1 data object when
+  another addon has loaded that library, drawn by LibDBIcon-1.0 when that is loaded (`LibDBIcon10_ForeverProtLogger`),
+  else the addon's own `ForeverProtLoggerMinimapButton` on the Minimap; no library is embedded. EllesmereUIMinimap
+  puts either into its addon button group: it gathers named Buttons on the Minimap at least 20 px wide whose names
+  don't end in a digit, or that start with `LibDBIcon10_`. The .toc also names addon compartment functions. The
+  button's state is `FPLRotationDB.launcher` (`hide`, `minimapPos`). Mock results only, with a stand-in Settings
+  API and minimap.
 - **Profile.** `/fpl rotation auto|boss|1|2-4|5+` (default `auto`). In auto, a pull uses the boss profile when
   `ENCOUNTER_START` fired, `UnitExists("boss1")` is true or the target is a `worldboss`. If none of those works on
   Forever, a boss needs `/fpl rotation boss`. Otherwise it counts nameplate units on the player's

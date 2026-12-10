@@ -80,7 +80,7 @@ class ScorePipeline(unittest.TestCase):
                             "-Destination", str(self.addon), "-ScoreData", str(self.score_file),
                             "-RotationData", str(rotation)], capture_output=True, check=True)
             manifest = (self.addon / "ForeverProtLogger.toc").read_text(encoding="utf-8").split()
-            self.assertEqual(manifest[-3:], ["RotationFrame.lua", "ItemScoreData.lua", "RotationData.lua"])
+            self.assertEqual(manifest[-3:], ["Launcher.lua", "ItemScoreData.lua", "RotationData.lua"])
         else:
             # Exercise the same module load order on systems without Windows deployment tools.
             shutil.copyfile(self.score_file, self.addon / "ItemScoreData.lua")

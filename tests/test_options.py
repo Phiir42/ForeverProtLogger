@@ -1,0 +1,164 @@
+"""The settings page (ForeverProtLogger/Options.lua) and the minimap launcher (Launcher.lua) in the mock client.
+
+The mock has no Settings API and no minimap: the prelude stands in for both, recording what the addon
+registers, so these tests check the wiring (each control's getter and setter go through the /fpl command
+path) and not how the game draws the page or where a minimap addon puts the button."""
+import unittest
+
+from harness import Game
+
+SETTINGS_STUB = """
+FPLTestSettings, FPLTestInitializers = {}, 0
+Settings = { VarType = { Boolean = "boolean", String = "string", Number = "number" } }
+function Settings.RegisterVerticalLayoutCategory(name)
+    return { name = name, GetID = function() return 42 end }, { AddInitializer = function() end }
+end
+function Settings.RegisterProxySetting(category, variable, kind, name, default, get, set)
+    local s = { variable = variable, kind = kind, name = name, default = default, get = get, set = set }
+    FPLTestSettings[variable] = s
+    return s
+end
+function Settings.CreateCheckbox() FPLTestInitializers = FPLTestInitializers + 1 end
+function Settings.CreateSliderOptions(min, max, step) return { min = min, max = max, step = step } end
+function Settings.CreateSlider() FPLTestInitializers = FPLTestInitializers + 1 end
+function Settings.CreateControlTextContainer()
+    local data = {}
+    return { Add = function(_, value, label) data[#data + 1] = { value = value, label = label } end,
+             GetData = function() return data end }
+end
+function Settings.CreateDropdown(category, setting, options)
+    FPLTestInitializers = FPLTestInitializers + 1
+    setting.options = options()
+end
+function Settings.RegisterAddOnCategory(category) FPLTestCategory = category end
+function Settings.OpenToCategory(id) FPLTestOpened = id end
+"""
+MINIMAP_STUB = """
+local m = CreateFrame("Frame", "Minimap", UIParent)
+m:SetSize(140, 140)
+"""
+
+
+class Options(unittest.TestCase):
+    def start(self, prelude=SETTINGS_STUB + MINIMAP_STUB):
+        self.g = Game(prelude=prelude).login()
+        return self.g
+
+    def setting(self, name):
+        return self.g.G.FPLTestSettings["FPL_" + name]
+
+    def get(self, name):
+        s = self.setting(name)
+        return s.get()
+
+    def set(self, name, value):
+        self.setting(name).set(value)
+        self.g.advance(0.2)
+
+    def test_page_registers_every_control(self):
+        g = self.start()
+        self.assertEqual(g.G.FPLTestCategory.name, "ForeverProtLogger")
+        names = sorted(g.G.FPLTestSettings.keys())
+        self.assertEqual(names, sorted("FPL_" + n for n in (
+            "shown", "locked", "scale", "profile", "buttons", "autolog", "threat", "minimap", "debug")))
+        self.assertEqual(g.G.FPLTestInitializers, 9)
+        options = self.setting("profile").options
+        self.assertEqual([options[i].value for i in range(1, len(options) + 1)], ["auto", "boss", "1", "2-4", "5+"])
+
+    def test_rotation_controls_use_the_rotation_commands(self):
+        g = self.start()
+        rot = g.G.FPLRotation
+        frame = rot.ui.frame
+        self.assertTrue(self.get("shown"))
+        self.set("shown", False)
+        self.assertFalse(frame.IsShown(frame))
+        self.assertFalse(self.get("shown"))
+        self.set("shown", True)
+        self.assertTrue(frame.IsShown(frame))
+
+        self.set("locked", True)
+        self.assertTrue(g.G.FPLRotationDB.settings.locked)
+        self.set("locked", True)                                     # setting it again doesn't toggle it back
+        self.assertTrue(self.get("locked"))
+
+        self.set("scale", 1.25)
+        self.assertEqual(frame.GetScale(frame), 1.25)
+        self.assertEqual(self.get("scale"), 1.25)
+
+        self.set("profile", "5+")
+        self.assertEqual(self.get("profile"), "5+")
+        self.assertEqual(self.text_title(), "FPL rotation: 5+ attackers")
+
+        self.set("buttons", False)
+        self.assertFalse(g.G.FPLRotationDB.settings.buttons)
+        self.set("buttons", False)
+        self.assertFalse(self.get("buttons"))
+
+    def text_title(self):
+        ui = self.g.G.FPLRotation.ui
+        return ui.title.GetText(ui.title)
+
+    def test_logging_and_debug_go_through_fpl(self):
+        g = self.start()
+        self.assertEqual(self.get("autolog"), "on")
+        self.set("autolog", "instance")
+        self.assertEqual(self.get("autolog"), "instance")
+        self.assertEqual(g.G.ForeverProtLoggerDB.settings.autolog, "instance")
+        self.set("autolog", "off")
+        self.assertEqual(self.get("autolog"), "off")
+        self.assertTrue(self.get("threat"))
+        self.set("threat", False)
+        self.assertFalse(g.G.ForeverProtLoggerDB.settings.threat)
+        self.assertFalse(self.get("debug"))
+        self.set("debug", True)
+        self.assertTrue(g.G.ForeverProtLoggerDB.debug)
+
+    def test_slash_options_opens_the_page(self):
+        g = self.start()
+        g.slash("/fpl options")
+        self.assertEqual(g.G.FPLTestOpened, 42)
+        g.G.FPLTestOpened = None
+        g.slash("/fpl config")
+        self.assertEqual(g.G.FPLTestOpened, 42)
+        self.assertTrue(any("/fpl options" in line for line in g.slash("/fpl help")))
+
+    def test_minimap_button(self):
+        g = self.start()
+        button = g.G.ForeverProtLoggerMinimapButton
+        self.assertIsNotNone(button)
+        self.assertTrue(g.lua.eval("ForeverProtLoggerMinimapButton:GetParent() == Minimap"))        # where EllesmereUIMinimap looks for buttons
+        self.assertGreaterEqual(button.GetWidth(button), 20)
+        self.assertTrue(button.IsShown(button))
+        self.set("minimap", False)
+        self.assertFalse(button.IsShown(button))
+        self.assertTrue(g.G.FPLRotationDB.launcher.hide)
+        self.set("minimap", True)
+        self.assertTrue(button.IsShown(button))
+
+        frame = g.G.FPLRotation.ui.frame
+        g.G.FPLLauncher.click("RightButton")
+        self.assertFalse(frame.IsShown(frame))
+        g.G.FPL_OnAddonCompartmentClick("ForeverProtLogger", "RightButton")
+        self.assertTrue(frame.IsShown(frame))
+        g.G.FPLLauncher.click("LeftButton")
+        self.assertEqual(g.G.FPLTestOpened, 42)
+        self.assertEqual(g.toc_meta.get("AddonCompartmentFunc"), "FPL_OnAddonCompartmentClick")
+
+    def test_older_interface_options_panel(self):
+        g = self.start(prelude="""
+            InterfaceOptions_AddCategory = function(panel) FPLTestPanel = panel end
+            InterfaceOptionsFrame_OpenToCategory = function(panel) FPLTestOpenedPanel = panel end
+        """)
+        self.assertEqual(g.G.FPLTestPanel.name, "ForeverProtLogger")
+        g.slash("/fpl options")
+        self.assertTrue(g.lua.eval("FPLTestOpenedPanel == FPLTestPanel"))
+        self.assertIsNone(g.G.FPLLauncher.button)                    # no minimap in this client
+
+    def test_no_settings_api_at_all(self):
+        g = self.start(prelude="")
+        self.assertIsNone(g.G.FPLOptions.error)
+        self.assertIn("no options page", g.slash("/fpl options")[-1])
+
+
+if __name__ == "__main__":
+    unittest.main()
