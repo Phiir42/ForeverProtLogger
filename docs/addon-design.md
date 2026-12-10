@@ -1,4 +1,6 @@
-# ForeverProtLogger 0.4.0 design
+# ForeverProtLogger design
+
+This describes version 0.5.0, the `## Version` in `addon/ForeverProtLogger/ForeverProtLogger.toc`.
 
 This is the spec the addon is written to and the test harness is written against.
 The README's SavedVariables section is generated from it once the addon is built.
@@ -8,10 +10,10 @@ The item tooltip module reads a local score table installed with the addon. It v
 Sources of truth, in order:
 1. `docs/probe/probe-0.1.3.txt` and `docs/probe/probe-0.1.2.txt`: what the Forever client
    actually returned (2026-12-08). Anything shown there is **confirmed on Forever**.
-2. `docs/prompt.md` (the user's original prompt): Phase 1 and Phase 3 requirements.
+2. `docs/prompt.md` (the user's original prompt): the requirements for snapshots and gear scoring.
 3. This file, for names and layout.
 
-Phase 2 (per-pull combat aggregates) comes from the native combat log via
+Per-pull combat aggregates come from the native combat log via
 `pipeline/parse_combatlog.py`, not from the addon: `COMBAT_LOG_EVENT_UNFILTERED` is
 protected on this client (registering it raises `ADDON_ACTION_FORBIDDEN`), and current
 mana is a secret value. The addon only records **pull windows** (real combat start and
@@ -20,9 +22,17 @@ diagnostics about what can be read in combat.
 
 ## Platform rules the code must follow
 
-- Single `ForeverProtLogger.lua` plus `.toc` (user convention). Lua 5.1: at most 200 locals
-  per function and **60 upvalues per function**, so code is grouped in module tables
-  (`U`, `API`, `Tip`, `UI`, `Ev`, `Probe`, `Snap`, `Pulls`, `Autolog`, `Cmd`).
+- The .toc loads six Lua files in this order: `ForeverProtLogger.lua` (snapshots, pulls,
+  threat samples, auto-logging and the `/fpl` command), `ItemScores.lua` (item tooltips),
+  `Rotation.lua` (the rotation logic and its plain text display), `RotationFrame.lua` (the
+  rotation panel), `Options.lua` (the settings page) and `Launcher.lua` (the minimap button,
+  key bindings and addon compartment). `Bindings.xml` names the key bindings. A later file
+  may use what an earlier one defines: `RotationFrame.lua` takes `FPLRotation.secret` and
+  `FPLRotation.savedSettings` from `Rotation.lua` when it loads.
+- Lua 5.1: at most 200 locals per function and **60 upvalues per function**, so
+  `ForeverProtLogger.lua` is grouped in module tables (`U`, `API`, `Tip`, `UI`, `Ev`,
+  `Probe`, `Snap`, `Pulls`, `Autolog`, `Cmd`), and each other file in one table
+  (`FPLItemScores`, `FPLRotation`, `FPLRotationView`, `FPLOptions`, `FPLLauncher`).
 - No `os`, `io`, `require`, `debug`, `CopyToClipboard`. Use `time()`, `date()`, `GetTime()`.
 - Secret values: test every value read from the game with `issecretvalue` before any
   arithmetic, comparison, concatenation, `tonumber`, `string.format` or storing.
@@ -34,8 +44,9 @@ diagnostics about what can be read in combat.
 - Strip markup before comparing or storing display strings (`|cnIQ3:`, `|cAARRGGBB`, `|r`,
   `|H…|h`, `|T…|t`, `|A…|a`, `|n`).
 - Aura iteration runs over all 40 indexes; nil holes do not end it.
-- Normal mode prints at most one short line per snapshot or pull. Debug mode (`/fpl debug on`)
-  gates diagnostic commands (`/fpl probe…`, `/fpl errors`) and verbose output.
+- Outside debug mode the addon prints nothing on its own; see "Chat" under
+  [Commands](#commands) for what does print. Debug mode (`/fpl debug on`) also enables the
+  diagnostic commands (`/fpl probe…`, `/fpl errors`).
 
 ## Commands
 
@@ -53,7 +64,23 @@ diagnostics about what can be read in combat.
 | `/fpl reset [snapshots\|pulls\|all]` | Confirm dialog, then delete. `snapshots` takes the text archive with it, `pulls` the buff descriptions. Default `all` = snapshots, text archive, pulls, buff descriptions, bank scan, probe output and errors. Settings are kept, and snapshot and pull IDs keep counting. |
 | `/fpl autolog on\|instance\|off` | Select all zones, dungeons and raids only, or manual control. The default is all zones. Omit the argument to show the state. |
 | `/fpl threat on\|off` | Toggle threat samples. With no argument, show current or last sampled pull and Righteous Fury at its start. Out of combat, also check current Righteous Fury and logging. |
-| `/fpl rotation [auto\|boss\|1\|2-4\|5+\|lock\|scale <n>\|buttons\|reads\|help]` | Show or hide the rotation display, pick its pull size, lock or scale it, turn the action bar outline on or off, or show what the last pull let it read. See [Rotation display](#rotation-display-rotationlua). |
+| `/fpl rotation` | Show or hide the rotation panel. `show` or `on`, `hide` or `off` set it. See [Rotation display](#rotation-display-rotationlua). |
+| `/fpl rotation auto\|boss\|1\|2-4\|5+` | Pick the pull size, or `auto` to follow the pull. A profile's label also works. |
+| `/fpl rotation lock` | Lock or unlock the panel's position. |
+| `/fpl rotation scale <0.5-2>` | Panel scale. The top-left corner stays put. |
+| `/fpl rotation width <n\|auto>` | The panel's smallest width in pixels (220 to 420), or `auto` to fit the text. |
+| `/fpl rotation rows <3-8>` | How many abilities the list shows. |
+| `/fpl rotation compact` | Hide the conditions and notes, except the aura line. |
+| `/fpl rotation fade` | Fade to 60% out of combat with no enemy targeted (on by default). |
+| `/fpl rotation eui` | Use EllesmereUI's accent colour and font on the panel. |
+| `/fpl rotation reset` | Move the panel back to where it started and set the width to Auto. |
+| `/fpl rotation buttons` | Turn the action bar glow on or off. |
+| `/fpl rotation check` | List what the action bar glow can see; saved in `FPLRotationDB.button_check`. |
+| `/fpl rotation test` | Try the damage meter and assisted combat APIs and save the result in `FPLRotationDB.api_tests` (also runs 3 s into each pull). |
+| `/fpl rotation reads` | What the game let the panel read in the last pull. |
+| `/fpl rotation help` | List these with their current values. |
+| `/fpl options` or `/fpl config` | Open the settings page (Esc > Options > AddOns > ForeverProtLogger), out of combat only. |
+| `/fpl minimap [on\|off]` | Show or hide the minimap button. With no argument, toggle it. |
 | `/fpl debug on\|off` | Debug mode. |
 | `/fpl probe` (debug) | API probe, saved to `DB.probe`, shown in the popup. |
 | `/fpl probe show` (debug) | Reopen the last probe. |
@@ -145,7 +172,7 @@ stable lines only (no `v` lines, no `v_left`) and `first`, `last` (snapshot IDs)
 `first_time`, `last_time`. At most `settings.keep_texts` (default 3000) per kind; past
 that, the entries with the oldest `last` go first.
 
-## Pull windows (Phase 2 subset)
+## Pull windows
 
 A pull starts on `PLAYER_REGEN_DISABLED` and ends on `PLAYER_REGEN_ENABLED`. Times are
 epoch seconds with milliseconds: at login the addon watches for the moment `time()` ticks
@@ -185,7 +212,7 @@ gave no record or an error (0.2.0 didn't say which), and threat came back plain:
 
 The last `settings.keep_pulls` (default 300) pulls are kept.
 
-## Threat samples (0.3.0)
+## Threat samples
 
 The combat log carries no threat, and the model's threat side assumes threat follows
 damage (Holy damage ×2.7 or ×3.42 under Righteous Fury, physical ×1.8). The one reading
@@ -228,8 +255,8 @@ threat = {
   v        1, the format of this record
   reads    calls made in the pull
   stored   samples stored
-  value_samples  (0.3.1) stored samples with a finite, nonnegative numeric threat value
-  aggro_losses   (0.3.1) observed tanking-to-not-tanking transitions on the same target
+  value_samples  stored samples with a finite, nonnegative numeric threat value
+  aggro_losses   observed tanking-to-not-tanking transitions on the same target
   stop     "cap" | "secret" | "error: ..." | "off"; absent if sampling ran to the pull's end
   samples  "t tanking status scaled raw value target;..."  or  "t - target;..." for no values
   targets  "serial t guid level;..."
@@ -363,14 +390,23 @@ when it is this character's, else the built-in table in `Rotation.lua` (Zul'Farr
 `FPLRotationDB` is a second SavedVariables table, so `ForeverProtLoggerDB`'s schema doesn't change:
 
 ```
-settings   shown (boolean), buttons (boolean, the action bar outline), profile ("auto", "boss", "1", "2-4", "5+" or a profile label), point ({point, relativePoint, x, y})
+settings   shown (boolean), locked (boolean), fade (boolean, absent = on), scale (0.5-2), point ({point,
+           relativePoint, x, y}, the top-left corner), width (220-420, absent = Auto), rows (3-8, absent = 8),
+           compact (boolean), eui (boolean, the EllesmereUI style), buttons (boolean, the action bar glow),
+           profile ("auto", "boss", "1", "2-4", "5+" or a profile label)
 pulls[]    the last 20: start (time()), seconds, attackers (peak count, absent if never read), boss (true or absent),
            casts (own casts matched to the table), picks (times the highlight changed), profile (label),
-           data_snapshot (the table's snapshot id), reads, error (the pull's first error, up to 200 characters)
+           data_snapshot (the table's snapshot id), instance (the instance type, absent in the open world), reads,
+           error (the pull's first error, up to 200 characters)
 reads      kind -> "plain", "secret", "missing" or "error", joined with "+" when a pull saw more than one:
            cast_unit, cast_id, spell_name, cooldown (the table), cooldown_fields (its start and duration), usable,
            target, plates, plate_threat, target_threat, boss, action_info; encounter is "seen" when
            ENCOUNTER_START fired
+launcher   hide (boolean), minimapPos (degrees around the minimap), in LibDBIcon's format
+welcomed   true once the one-time settings line has printed (debug mode only)
+button_check  { time, lines }: the last /fpl rotation check
+api_tests  idle_world, idle_instance, combat_world, combat_instance: the last /fpl rotation test result in
+           each situation, { time, combat, instance, results }
 ```
 
 ## Auto-logging
@@ -551,9 +587,9 @@ logging         LoggingCombat() at the start; absent when it gave no clean on or
 advanced        logging only: the advancedCombatLogging CVar ("1" = on)
 buffs           array of spell IDs of helpful auras on me at the start
 buffs_mine      the ones of those with sourceUnit == "player"
-buffs_source    "live" | "cache" | "unknown" (0.3.1, when neither list was readable)
-buffs_age_s     (0.3.2) seconds since the last successful out-of-combat aura scan, for a cached list including an empty one
-holy_sp, holy_sp_source  (0.3.1) Holy spell power in points, from GetSpellBonusDamage(2) at combat entry
+buffs_source    "live" | "cache" | "unknown" (when neither list was readable)
+buffs_age_s     seconds since the last successful out-of-combat aura scan, for a cached list including an empty one
+holy_sp, holy_sp_source  Holy spell power in points, from GetSpellBonusDamage(2) at combat entry
                 or the last readable out-of-combat buff scan. Omitted when neither is available.
 holy_sp_age_s   age in seconds for a cached reading only. The 13 Durotar pulls of 0.4.0 (2026-12-09,
                 outdoors) all read it live at combat entry; inside an instance it hasn't been seen.
@@ -562,7 +598,12 @@ target          { name, level } at the start, or nil (inside Forever's instances
 died            boolean (PLAYER_DEAD during the pull)
 diag            { secrets = { health, power, aura, threat }, threat, restricted,
                   logging = { start, at_2s } }
-threat          0.3.0: { v, reads, stored, stop, samples, targets } (see "Threat samples")
+threat          { v, reads, stored, stop, samples, targets } (see "Threat samples")
+meter           the built-in damage meter's totals, read 0.5 s after the pull ends and out of combat, as a
+                fallback for pulls without a combat log: { seconds, damage_done, damage_taken, healing_done,
+                absorbs }, each { total (everyone's), mine } from C_DamageMeter.GetCombatSessionFromType's Current
+                session. A total or amount that is secret is left out. The whole field is left out when the
+                meter's fight length is more than 3 s from the pull's (the session is another fight).
 ```
 
 ## API inventory and provenance
