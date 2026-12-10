@@ -122,3 +122,32 @@ class EncounterScores(unittest.TestCase):
         self.assertEqual(result["rows"], [])
         self.assertAlmostEqual(result["replacements"][12]["delta"], expected)
         self.assertIn("Hit loss assumes no spare melee hit", result["replacements"][12]["caveats"])
+
+
+class WornValues(unittest.TestCase):
+    def test_a_worn_item_is_worth_what_taking_it_off_loses(self):
+        data = inputs_file()
+        items = data["items"]
+        cloak = item("Cloak", "INVTYPE_CLOAK", 15, item_id=201, Stamina=8, Armor=30)
+        shield = item("Shield", "INVTYPE_SHIELD", 17, item_id=202, Stamina=5)
+        shirt = item("Shirt", "INVTYPE_BODY", 4, item_id=203)
+        items.update(equipped=[cloak, shield, shirt], bags=[])
+        pulls = [(0.5, 30.0)]
+        worn = score_profile(m, data, {"N_MOBS": 3}, pulls)["worn"]
+        self.assertEqual(set(worn), {15, 17})
+        run = m.model(N_MOBS=3, START_MANA=0.5, T_PULL=30.0, swaps={"off": {"Stamina": -8, "Armor": -30}})
+        self.assertAlmostEqual(worn[15]["value"], -run["swaps"]["off"]["value"])
+        self.assertGreater(worn[15]["value"], 0)
+        self.assertEqual(worn[15]["caveats"], [])
+        self.assertIn("Shield block value and spike not counted", worn[17]["caveats"])
+
+    def test_a_worn_set_piece_counts_the_bonus_it_holds_up(self):
+        data = inputs_file()
+        items = data["items"]
+        items["equipped"] = [dict(item("Set shoulders", "INVTYPE_SHOULDER", 3, item_id=3, Stamina=4), set_id=30)]
+        items["bags"] = []
+        items["sets"] = [dict(set_id=30, name="Set", pieces=2, active=["Set: +50 Armor."],
+                              active_lines=[dict(text="Set: +50 Armor.", pieces=2, stats={"Armor": 50})])]
+        worn = score_profile(m, data, {"N_MOBS": 1}, [(0.8, 35)])["worn"]
+        run = m.model(N_MOBS=1, START_MANA=0.8, T_PULL=35, swaps={"off": {"Stamina": -4, "Armor": -50}})
+        self.assertAlmostEqual(worn[3]["value"], -run["swaps"]["off"]["value"])

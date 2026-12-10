@@ -1,5 +1,9 @@
 # Changelog
 
+## Worn item values in the score table (2026-12-10)
+
+- The score table now holds each worn item's own value per encounter profile (`equipped[slot].scores[i] = {value, caveats}`): what you would lose by taking the item off and leaving the slot empty, in Stamina equivalents. It counts the item's stats, enchant, trinket use effect and the scored set bonuses it holds up, so each set piece's value includes the whole bonus and set pieces don't add up. A weapon's damage and speed and a shield's block value and spike are not counted; their caveats say so. The readable report has a new "Worn items" table. The tooltip doesn't show these yet.
+
 ## 0.4.1 (2026-12-10): out-of-date score table in tooltips
 
 - A bag or bank item that isn't in the score table now says why in plain words. If a snapshot or bank scan saved after the table was built holds the item, the tooltip says the table is out of date: type `/reload`, rebuild the scores on your PC, then `/reload` again. An approximate estimate for such an item carries the same line. An item no saved scan holds says to put it in your bags, type `/fpl snapshot` and `/reload`, then rebuild. An item in the table's own scan that the build skipped gets neither line. Before, every such item said "Save the item in your bags and refresh scores", also when it was already in the bags.
