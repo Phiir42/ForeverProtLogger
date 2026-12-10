@@ -978,6 +978,69 @@ class SlimSnapshots(unittest.TestCase):
                       "damage and speed) and its spellbook are gone", vs["text"])
         self.assertNotIn("--snapshot 1", vs["text"])
 
+    def archive_db(self, keep_texts=3000):
+        tip = lambda text: [dict(l=text)]
+        whole = dict(id=3, time=300, complete=True, stats={"s": 3}, header={"level": 48},
+                     talents=dict(nodes=[dict(name="Holy Shield", rank=0), dict(name="Seal of Fury", rank=1)]),
+                     spellbook={"spells": []}, equipped=[])
+        slim = dict(id=2, time=200, complete=True, slim=True, stats={"s": 2}, header={"level": 48},
+                    talents=dict(nodes=[dict(name="Seal of Fury", rank=1)]),
+                    equipped=[dict(slot=16, item_string="item:7"), dict(slot=1, item_string="item:8")])
+        texts = dict(
+            item={"item:7#a": dict(item_string="item:7", lines=tip("Mace"), first=1, last=5),
+                  "item:8#a": dict(item_string="item:8", lines=tip("Helm A"), first=1, last=3),
+                  "item:8#b": dict(item_string="item:8", lines=tip("Helm B"), first=2, last=2)},
+            spell={"10#a": dict(spell_id=10, name="Holy Strike", rank="Rank 3", lines=tip("Old"), first=1, last=1),
+                   "10#b": dict(spell_id=10, name="Holy Strike", rank="Rank 3", lines=tip("Mid"), first=1, last=4),
+                   "10#c": dict(spell_id=10, name="Holy Strike", rank="Rank 3", lines=tip("New"), first=2, last=2),
+                   "11#a": dict(spell_id=11, name="Consecration", rank="Rank 2", lines=tip("Cons"), first=1, last=9),
+                   "12#a": dict(spell_id=12, name="Holy Shield", rank="Rank 1", lines=tip("HS"), first=1, last=9),
+                   "13#a": dict(spell_id=13, name="Seal of Fury", rank="Rank 1", lines=tip("SoF"), first=1, last=9),
+                   "14#a": dict(spell_id=14, name="Later", rank="Rank 1", lines=tip("L"), first=3, last=9)})
+        return dict(texts=texts, settings=dict(keep_texts=keep_texts)), [slim, whole]
+
+    def test_restore_gives_slimmed_snapshots_their_archived_texts(self):
+        db, snaps = self.archive_db()
+        got = fe.restore_slimmed(db, snaps)
+        slim = snaps[0]
+        tips = {i["item_string"]: i.get("tooltip") for i in slim["equipped"]}
+        self.assertEqual(tips["item:7"], [dict(l="Mace")])           # one archived text covers #2
+        self.assertIsNone(tips["item:8"])                             # two cover #2: left out
+        book = {r["name"]: r for r in slim["spellbook"]["spells"]}
+        self.assertEqual(book["Consecration"]["tooltip"], [dict(l="Cons")])
+        self.assertEqual(book["Holy Strike"]["rank"], "Rank 3")
+        self.assertNotIn("tooltip", book["Holy Strike"])               # "Mid" and "New" both cover #2
+        self.assertNotIn("Holy Shield", book)                         # a talent spell #2's talents don't name
+        self.assertIn("Seal of Fury", book)
+        self.assertNotIn("Later", book)                               # first seen after #2
+        self.assertTrue(slim["slim"])
+        self.assertEqual(got[2], dict(items=1, items_of=2, spells=3, spell_tooltips=2))
+        self.assertFalse(fe.weapon_lost(slim, CONSTS))
+        with self.assertRaisesRegex(fe.Stop, "snapshot #2 was slimmed by the addon"):
+            fe.pick_snapshot(snaps, 2)
+        self.assertEqual(fe.restore_slimmed(db, snaps), {})           # once only
+        self.assertIn("the export restored from the addon's text archive #2: 1 of 2 item tooltips, 3 spells",
+                      fe.slimmed_snapshots(snaps)["note"])
+
+    def test_restore_after_pruning_trusts_only_texts_seen_at_the_snapshot(self):
+        db, snaps = self.archive_db(keep_texts=3)
+        fe.restore_slimmed(db, snaps)
+        slim = snaps[0]
+        self.assertIsNone(slim["equipped"][0].get("tooltip"))         # item:7 seen 1..5, maybe not at #2
+        self.assertTrue(fe.weapon_lost(slim, CONSTS))
+        book = {r["name"]: r for r in slim["spellbook"]["spells"]}
+        self.assertEqual(book["Holy Strike"]["tooltip"], [dict(l="New")])   # first and last seen at #2
+        self.assertNotIn("Consecration", book)
+
+    def test_a_restored_weapon_serves_the_pulls(self):
+        db, snaps = self.archive_db()
+        fe.restore_slimmed(db, snaps)
+        lp = dict(log="a", index=0, casts={}, _hits={})
+        fe.prepare_pulls([(dict(id=1, start=250), lp)], snaps, CONSTS, {})
+        self.assertEqual(lp["_snapshot"], 2)
+        self.assertNotIn("_no_weapon_why", lp)
+        self.assertEqual(lp["_ranks"]["Holy Strike"], ("Rank 3", "snapshot #2"))
+
     def test_the_export_names_slimmed_snapshots(self):
         # check of a1b4ac8..be14061 (f3a9f7c): only the printout named them, and only for the coefficients
         snaps = [dict(id=1, complete=True, slim=True), dict(id=2, complete=True, slim=True), dict(id=3, complete=True),

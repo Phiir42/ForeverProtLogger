@@ -1,5 +1,11 @@
 # Changelog
 
+## Slimmed snapshots read back from the text archive (2026-12-09)
+
+- The exporter gives a slimmed snapshot back its equipped item tooltips and its spellbook from the addon's text archive (`DB.texts`), so pulls taken under it keep their weapon, set bonuses and spell ranks, and its spell tooltips count in the tooltip coefficients again (`restore_slimmed`). A text comes back when exactly one archived text for that item or spell covers the snapshot (first seen at or before it, last seen at or after it), or, once the archive has reached `settings.keep_texts`, when it was first or last seen at that snapshot. The spellbook is inferred from the spells with a covering text; a talent spell also needs the snapshot's ranked talents to name it. The snapshot stays slimmed: `--snapshot` still stops on it, and its spell costs, cooldowns, aura and talent texts and the weapon's temporary enchant (a volatile tooltip line) stay unknown.
+- Checked on the SavedVariables of 9 December 21:12: every archived text attributed to snapshots #2 to #4 matched the snapshot's own tooltip (309 spells, 51 items). With #1 and #2 slimmed by the addon and the newer snapshots dropped, `--snapshot 15` over the Zul'Farrak window gives the same values as the export made at 21:03 with them whole; only the notes and the main-hand enchant at pull start (now unverified) differ. With #1 to #6 slimmed in memory, the `--snapshot 13` and default exports give the same values.
+- `--list-snapshots` says what the archive gives back for a slimmed snapshot, and `checks.slimmed_snapshots` lists it per snapshot.
+
 ## Rallying Cry of the Dragonslayer (2026-12-09)
 
 - The exporter reads Forever's Rallying Cry of the Dragonslayer tooltip ("Increases critical chance of all spells and attacks by 10%, increases Attack Power by 140, and increases spell damage and healing by up to 80") as 10% crit, 140 attack power and 80 spell power. Before, it read nothing from that wording and stopped on every snapshot taken under the buff (#16 to #21 of 9 December). "increases Attack Power by" in lower case now reads as attack power.
