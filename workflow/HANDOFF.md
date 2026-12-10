@@ -14,17 +14,17 @@ mitigation and the Krol'dok four-piece bonus. The
 [changelog](../CHANGELOG.md) lists the changes and the
 [archive checks](../docs/parser-validation.md) give the combat log evidence.
 
-- **Slimmed snapshots (Claude Code, next).** The addon keeps whole only the newest 20 snapshots
-  (`settings.keep_full_snapshots`), and 15 were stored on 9 December alone. From the 21st, #1 is slimmed and the
-  README's Zul'Farrak recipe changes 4 values slightly; from the 22nd, 13, and `HSTRIKE_BASE`, `MELEE_ACTIVE`,
-  `RET_BASE`, `C_HSTRIKE` and `C_RET` fall back to the model. The default export changes 12 tooltip values with
-  #1–#4 slimmed. The exporter names the slimmed snapshots (`f3a9f7c`, and `checks.slimmed_snapshots` since
-  `a886639`) but doesn't read their texts back from `DB.texts`, so no value's note says it lost tooltip points.
-  Safe to restore from it: spell ID to rank, and an item's tooltip when exactly one archived entry for its item
-  string covers the snapshot's id. Not safe: spell tooltips (a spell has several texts as spell power changes, and
-  their first and last snapshots can interleave), spell costs (not archived), and anything after `keep_texts`
-  pruning. Test: slim #1–#4 in memory, rebuild, and require the Zul'Farrak export to equal today's. Files:
-  `scripts/fpl_export.py` (`prepare_pulls`, `spell_ranks`, `tooltip_series`) and its tests.
+- **Slimmed snapshots.** Done on `claude/slim-snapshot-restore` (draft PR, stacked on the Rallying Cry fix):
+  `restore_slimmed` gives slimmed snapshots their item tooltips and spellbook back from `DB.texts`. This goes beyond
+  the "safe" list recorded here before: spell tooltips come back too, under the same exactly-one-covering-text rule,
+  because the Zul'Farrak exports depend on #1 and #2's spell tooltips (with #1–#4 slimmed and nothing restored, 13
+  values of the `--snapshot 9` export changed, most through the tooltip coefficients). On the 9 December data every text attributed to #2–#4 matched the snapshot's own (309
+  spells, 51 items), and the exports with #1–#6 slimmed give the same values; the CHANGELOG has the checks. Still
+  inferred, not recorded: a slimmed snapshot's spellbook membership (a talent spell is kept only if its ranked
+  talents name it). Unknown after slimming: spell costs, cooldowns, aura and talent texts, and the weapon's temporary
+  enchant. Two local-data tests now fail on any branch because #2 is slimmed in the live SavedVariables:
+  `test_rotation_report` (its reference export is `--snapshot 2`) and `RealZulFarrak.test_snapshot_and_pull_buffs_compared`
+  (expects a `--snapshot 2` hint). They need a whole-snapshot fixture or a skip.
 - **Queued login snapshot (Claude Code).** Pull #1 of 9 December ran from 02:04:51.8 to 02:05:18.5, and login
   snapshot #1 is stamped 02:05:20, after the addon's 2 s deferral for combat. `fpl_export.snapshot_at` takes only a
   snapshot from before a pull's start, so that pull has no weapon or set bonuses and no rank for the spells it didn't
@@ -106,12 +106,13 @@ mitigation and the Krol'dok four-piece bonus. The
   added to #15 gives MP5 −30). Give Wisdom's rows a periodic effect like Mana Spring's `mana_per_s`, after a
   snapshot taken under Wisdom confirms it.
 
-## In progress: Claude Code
+## Notes for Codex
 
-Branch `claude/slim-restore` in the worktree `C:/CharacterExport-claude`, from `e014154` on 9 December: the exporter
-gives slimmed snapshots back their item tooltips and spellbook from `DB.texts` (the "Slimmed snapshots" item above).
-Files: `scripts/fpl_export.py`, `tests/test_fpl_export.py`, `README.md`, `CHANGELOG.md`, `workflow/`. Codex: please
-leave these to the branch until this entry is removed.
+- `ForeverProtLogger/ItemScores.lua` was changed by Claude Code at the user's request (draft PR 1,
+  `claude/tooltip-stale-bags`): a bag or bank item missing from the score table now says whether the table is out of
+  date or the item isn't saved yet, from the addon's own snapshots and bank scan.
+- The worktree `C:/CharacterExport-claude` (branch `claude/slim-restore`, at `edc6aed`) is idle; the restore was done
+  on `claude/slim-snapshot-restore` in `C:/CharacterExport`.
 
 ## Local simulator development
 
