@@ -13,6 +13,8 @@ import sys
 import tempfile
 import types
 import unittest
+
+import local_data
 from unittest.mock import patch
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -1553,7 +1555,7 @@ class CharVsPulls(unittest.TestCase):
 
 
 # ---------------------------------------------------------------------------
-SV = CONSTS["paths"]["saved_variables"]
+SV = local_data.saved_variables(CONSTS)
 
 @unittest.skipUnless(os.path.exists(SV), "the game's SavedVariables aren't on this machine")
 class RealUnreadAuras(unittest.TestCase):
@@ -1584,6 +1586,12 @@ def zulfarrak_saved_history(db):
     snap = next((s for s in snaps if s["id"] == 9 and s["date"] == "2026-12-09 02:49:21"), None)
     if snap is None:
         raise unittest.SkipTest("the recorded level-48 character snapshot is unavailable")
+    # #9 is exported; #1 and #2 were in effect for the pulls, and only an exporter that restores slimmed snapshots
+    # from the text archive reads them back.
+    needed = [9] if hasattr(fe, "restore_slimmed") else [1, 2, 9]
+    lost = local_data.slimmed(db, needed)
+    if lost:
+        raise unittest.SkipTest(local_data.skip_message(lost))
     historical = {**db, "snapshots": [s for s in snaps if s["id"] <= snap["id"]]}
     return snap, historical
 
@@ -1688,7 +1696,10 @@ class RealZulFarrak(unittest.TestCase):
         check = self.d["checks"]["char_vs_pulls"]
         t = check["text"]
         self.assertIn("Warchief's Blessing (in 0 of 17 pulls)", t)
-        self.assertIn("--snapshot 2", t)
+        if local_data.slimmed(self.live_db, [2]):
+            self.assertIn("slimmed by the addon: the weapon and spell ranks come from the addon's text archive", t)
+        else:
+            self.assertIn("--snapshot 2", t)
         self.assertEqual(check["snapshots_in_effect"], {"1": 3, "2": 13})
         self.assertEqual(check["pulls_without_snapshot"], 1)
 
