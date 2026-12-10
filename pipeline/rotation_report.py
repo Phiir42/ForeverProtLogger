@@ -389,7 +389,7 @@ def totals(rows, variant):
     return {name: sum(row[variant][name] for row in rows) for name in ("threat", "prevented")}
 
 
-def pct(value, baseline):
+def change_text(value, baseline):
     """Change of value from baseline as signed percent text, or "unavailable" for a zero baseline."""
     return f"{100 * (value / baseline - 1):+.1f}%" if baseline else "unavailable"
 
@@ -418,8 +418,8 @@ def describe(result):
         rows = profile["pulls"]
         duration = sum(row["duration"] for row in rows)
         actual, policy, search = (totals(rows, variant)["threat"] for variant in ("actual", "policy", "search"))
-        lines.append(f"| {name} | {len(rows)} | {actual/duration:.1f} | {policy/duration:.1f} | {pct(policy, actual)} "
-                     f"| {search/duration:.1f} | {pct(search, actual)} |")
+        lines.append(f"| {name} | {len(rows)} | {actual/duration:.1f} | {policy/duration:.1f} | {change_text(policy, actual)} "
+                     f"| {search/duration:.1f} | {change_text(search, actual)} |")
     for name, profile in result["profiles"].items():
         rows = profile["pulls"]
         pr = [n for n in profile["priority"] if n not in (JUDGE, SWIFT) and not n.startswith("Consecration (Rank")]
@@ -445,7 +445,7 @@ def describe(result):
             lines.append(f"Median modeled mana remaining with the {label} was {mana_pct:.0f}%.")
         efficient = profile["mana_matched"]
         if efficient:
-            gain = pct(efficient["threat"], totals(rows, "actual")["threat"])
+            gain = change_text(efficient["threat"], totals(rows, "actual")["threat"])
             lines.append(f"Requiring at least the recorded ending mana and prevention on every pull gave {gain} threat "
                          "with the best qualifying shared priority.")
             alternate = [n for n in efficient["priority"] if n not in (JUDGE, SWIFT) and not n.startswith("Consecration (")]
@@ -456,7 +456,7 @@ def describe(result):
             lines.append("No tested shared priority retained both ending mana and prevention on every pull in this profile.")
         held = [row for row in rows if row["holdout"] is not None]
         if held:
-            gain = pct(totals(held, "holdout")["threat"], totals(held, "actual")["threat"])
+            gain = change_text(totals(held, "holdout")["threat"], totals(held, "actual")["threat"])
             safe = sum(row["holdout"]["prevented"] >= row["actual"]["prevented"] - 1e-6 for row in held)
             lines.append(f"Choosing the priority on the other pulls produced {gain} modeled threat on "
                          f"{len(held)}/{len(rows)} held-out pulls combined. It matched or exceeded recorded prevention "

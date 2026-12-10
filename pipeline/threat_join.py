@@ -508,7 +508,7 @@ def write_csv(path, rows):
 # ---------------------------------------------------------------------------
 # Main
 # ---------------------------------------------------------------------------
-def select(db, args):
+def threat_pulls(db, args):
     """The saved pulls with threat samples, narrowed by --pull, --since and --until."""
     out = []
     t_since = fe.epoch_of(args.since) if args.since else None
@@ -532,7 +532,7 @@ def run(db, consts, args, out=None, log_paths=None):
     tc = consts["threat_join"]
     me = consts["character"]["guid"]
     single = set(tc["single_target"])
-    pulls = select(db, args)
+    pulls = threat_pulls(db, args)
     if not pulls:
         print("No pull with threat samples. ForeverProtLogger 0.3.0 and later record them. Use /reload after a pull to save.",
               file=out)
