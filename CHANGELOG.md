@@ -1,10 +1,32 @@
 # Changelog
 
-## Tooltip: out-of-date score table (2026-12-09)
+## 0.4.1 (2026-12-10): out-of-date score table in tooltips
 
 - A bag or bank item that isn't in the score table now says why in plain words. If a snapshot or bank scan saved after the table was built holds the item, the tooltip says the table is out of date: type `/reload`, rebuild the scores on your PC, then `/reload` again. An approximate estimate for such an item carries the same line. An item no saved scan holds says to put it in your bags, type `/fpl snapshot` and `/reload`, then rebuild. An item in the table's own scan that the build skipped gets neither line. Before, every such item said "Save the item in your bags and refresh scores", also when it was already in the bags.
 - The score table records the time of the bank scan it read (`bank_time`). A table built before this change compares only snapshots.
 - The changed-character line names what changed (level, gear or talents) and the same rebuild steps.
+
+## Trinket use effects in the gear scores (2026-12-09)
+
+- The gear scores count a trinket's use effect when `constants.yaml` lists it (`use_effects`: health and mana per use, cooldown). A use counts once per cooldown of dungeon time, spread over the pulls: min(1, `PULL_INTERVAL` / cooldown) uses per pull, its health as healing per second against the damage you take and its mana as MP5. `PULL_INTERVAL` is a new export value, the mean time from one pull's start to the next in the same log, gaps capped at 600 s (`export.pull_gap_cap_s`); 71.4 s over the Zul'Farrak pulls of 9 December.
+- Satchel of Potions is listed with 80 health and 188 mana per use, read from Phiir's 62 uses in the logs of 20 Nov - 9 Dec. With it, swapping Satchel of Potions for Mithril Insignia scores -0.6 to +0.5 in the Zul'Farrak profiles (it was +1.3 to +2.6 with the Satchel at zero), so Mithril Insignia's best slot is Dog Whistle's (+1.3 to +2.6).
+- The score table marks such an item "Use effect averaged over pulls", and keeps it out of the tooltip's approximate estimates.
+
+## Rotation comparison with a slimmed reference snapshot (2026-12-09)
+
+- `rotation_report.py` and `build_item_scores.py` check an existing export against its saved snapshot. They now restore a slimmed snapshot from the text archive first and accept it when every equipped item has its tooltip back (`pick_snapshot(..., restored=True)`). Exports still refuse slimmed snapshots.
+- A slimmed item keeps its item string, which now stands in for the removed link in the item record.
+- The Zul'Farrak rotation comparison runs again with snapshot #2 slimmed. Its results match the earlier report within 0.4 percentage points; the mana-matched order now puts Holy Shield before Holy Strike.
+
+## Slimmed snapshots read back from the text archive (2026-12-09)
+
+- The exporter gives a slimmed snapshot back its equipped item tooltips and its spellbook from the addon's text archive (`DB.texts`), so pulls taken under it keep their weapon, set bonuses and spell ranks, and its spell tooltips count in the tooltip coefficients again (`restore_slimmed`). A text comes back when exactly one archived text for that item or spell covers the snapshot (first seen at or before it, last seen at or after it), or, once the archive has reached `settings.keep_texts`, when it was first or last seen at that snapshot. The spellbook is inferred from the spells with a covering text; a talent spell also needs the snapshot's ranked talents to name it. The snapshot stays slimmed: `--snapshot` still stops on it, and its spell costs, cooldowns, aura and talent texts and the weapon's temporary enchant (a volatile tooltip line) stay unknown.
+- Checked on the SavedVariables of 9 December 21:12: every archived text attributed to snapshots #2 to #4 matched the snapshot's own tooltip (309 spells, 51 items). With #1 and #2 slimmed by the addon and the newer snapshots dropped, `--snapshot 15` over the Zul'Farrak window gives the same values as the export made at 21:03 with them whole; only the notes and the main-hand enchant at pull start (now unverified) differ. With #1 to #6 slimmed in memory, the `--snapshot 13` and default exports give the same values.
+- `--list-snapshots` says what the archive gives back for a slimmed snapshot, and `checks.slimmed_snapshots` lists it per snapshot.
+
+## Rallying Cry of the Dragonslayer (2026-12-09)
+
+- The exporter reads Forever's Rallying Cry of the Dragonslayer tooltip ("Increases critical chance of all spells and attacks by 10%, increases Attack Power by 140, and increases spell damage and healing by up to 80") as 10% crit, 140 attack power and 80 spell power. Before, it read nothing from that wording and stopped on every snapshot taken under the buff (#16 to #21 of 9 December). "increases Attack Power by" in lower case now reads as attack power.
 
 ## Exporter checks (2026-12-09)
 

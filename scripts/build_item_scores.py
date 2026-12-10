@@ -43,7 +43,9 @@ def snapshot_equipment(records):
 
 def saved_character(data, db, consts):
     desc = data["snapshot"]
-    snap = fe.pick_snapshot(fe.snapshots(db), desc["id"])
+    snaps = fe.snapshots(db)
+    fe.restore_slimmed(db, snaps)          # an export made before the addon slimmed its snapshot still checks
+    snap = fe.pick_snapshot(snaps, desc["id"], restored=True)
     if (not snap.get("complete") or not desc.get("hash") or snap.get("hash") != desc["hash"]
             or snap.get("date") != desc["date"] or fe.level_of(snap) != desc["level"]
             or snap["header"].get("guid") != consts["character"]["guid"]):
@@ -145,7 +147,7 @@ def build(data, db, consts, paths=None):
     for r in records["equipped"]:
         if r["slot"] in (4, 19):
             continue
-        simple = (bool(r["stats"]) and not any(r.get(k) for k in ("unscored", "set_id", "set_name", "weapon", "temp_enchants"))
+        simple = (bool(r["stats"]) and not any(r.get(k) for k in ("unscored", "set_id", "set_name", "weapon", "temp_enchants", "use_effect"))
                   and r["equip_loc"] not in ("INVTYPE_SHIELD", "INVTYPE_HOLDABLE"))
         equipped[r["slot"]] = dict(key=item_key(r["link"]), name=r["name"], stats=model_modes.with_enchant(r), simple=simple)
     profiles, items, omitted = [], {}, {}
