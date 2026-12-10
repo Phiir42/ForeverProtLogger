@@ -221,6 +221,25 @@ class RotationDisplay(Base):
         end
     """
 
+    def test_a_bar_addons_buttons_replace_hidden_blizzard_ones(self):
+        g = self.start(HIDDEN_COOLDOWNS + self.BAR + """
+            ActionButton1:Hide()
+            local mine = CreateFrame("CheckButton", "EllesmereBarButton1", UIParent)
+            mine._state_type, mine._state_action = "action", 1
+            local frames = { ActionButton1, ActionButton2, ActionButton3, mine }
+            EnumerateFrames = function(prev)
+                if prev == nil then return frames[1] end
+                for i, f in ipairs(frames) do if f == prev then return frames[i + 1] end end
+            end
+        """)
+        g.lua.execute(f"TestSlots[1] = {self.ids['Consecration']}")
+        g.setTarget({})
+        self.text("next")
+        R = g.G.FPLRotation
+        mine = g.G.EllesmereBarButton1
+        self.assertTrue(R.glows[mine] is not None and R.glows[mine].IsShown(R.glows[mine]))
+        self.assertIsNone(R.glows[g.G.ActionButton1])
+
     def glowing(self):
         g = self.g
         self.text("next")

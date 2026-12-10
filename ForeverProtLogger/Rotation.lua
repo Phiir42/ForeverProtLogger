@@ -406,26 +406,59 @@ local function slotSpell(slot)
     return type(info) == "table" and plainString(info.name) and info.name or nil
 end
 
--- name -> the buttons holding it; read again at most once a second.
+-- The action slot a button shows: its `action` field (Blizzard bars), LibActionButton's `_state_action`, or its
+-- "action" attribute. Nil for anything else.
+local function slotOf(button)
+    local slot = button.action
+    if plainNumber(slot) then return slot end
+    if button._state_type == "action" and plainNumber(button._state_action) then return button._state_action end
+    if type(button.GetAttribute) == "function" then
+        local ok, value = pcall(button.GetAttribute, button, "action")
+        if ok and plainNumber(value) then return value end
+    end
+    return nil
+end
+
+-- Every button that holds an action slot: the known bar names, then any other frame in the UI (bar addons such as
+-- EllesmereUI name their own buttons). Scanned again every 10 seconds out of combat.
+local function candidates()
+    local now = GetTime()
+    if R.cands and (now - R.cands_time < 10 or (InCombatLockdown and InCombatLockdown())) then return R.cands end
+    local list, seen = {}, {}
+    local function consider(f)
+        if type(f) == "table" and not seen[f] and type(f.GetObjectType) == "function" then
+            seen[f] = true
+            local ok, kind = pcall(f.GetObjectType, f)
+            if ok and (kind == "Button" or kind == "CheckButton") and slotOf(f) then table.insert(list, f) end
+        end
+    end
+    for _, prefix in ipairs(BARS) do
+        for i = 1, (prefix == "BT4Button" and 120 or 12) do consider(_G[prefix .. i]) end
+    end
+    if type(EnumerateFrames) == "function" then
+        local f = EnumerateFrames()
+        while f do
+            consider(f)
+            f = EnumerateFrames(f)
+        end
+    end
+    R.cands, R.cands_time = list, now
+    return list
+end
+
+-- name -> the shown buttons holding it; read again at most once a second. A hidden button (a Blizzard bar that a
+-- bar addon replaced) gets no outline.
 local function buttonsByName()
     local now = GetTime()
     if R.bar and R.bar_time and now - R.bar_time < 1 then return R.bar end
     local map = {}
-    for _, prefix in ipairs(BARS) do
-        for i = 1, (prefix == "BT4Button" and 120 or 12) do
-            local button = _G[prefix .. i]
-            if type(button) == "table" then
-                local slot = button.action
-                if not plainNumber(slot) and button.GetAttribute then
-                    local ok, value = pcall(button.GetAttribute, button, "action")
-                    slot = ok and value or nil
-                end
-                local name = plainNumber(slot) and slotSpell(slot)
-                if name then
-                    map[name] = map[name] or {}
-                    table.insert(map[name], button)
-                end
-            end
+    for _, button in ipairs(candidates()) do
+        local slot = slotOf(button)
+        local shown = type(button.IsVisible) ~= "function" or button:IsVisible()
+        local name = shown and slot and slotSpell(slot)
+        if name then
+            map[name] = map[name] or {}
+            table.insert(map[name], button)
         end
     end
     R.bar, R.bar_time = map, now
@@ -503,7 +536,21 @@ function R.checkButtons(say)
         end
     end
     if found == 0 then add("No known action bar buttons found.") end
-    R.bar_time = nil
+    R.cands, R.bar_time = nil, nil
+    local visible, other = 0, {}
+    for _, button in ipairs(candidates()) do
+        if button:IsVisible() then
+            visible = visible + 1
+            local name = button.GetName and button:GetName() or "unnamed"
+            local prefix = tostring(name):gsub("%d+$", "")
+            other[prefix] = (other[prefix] or 0) + 1
+        end
+    end
+    local kinds = {}
+    for prefix, n in pairs(other) do table.insert(kinds, prefix .. " x" .. n) end
+    table.sort(kinds)
+    add(string.format("EnumerateFrames: %s. Shown buttons with a slot: %d (%s)", type(EnumerateFrames), visible,
+        table.concat(kinds, ", ")))
     local names = {}
     for name, list in pairs(buttonsByName()) do table.insert(names, name .. " x" .. #list) end
     table.sort(names)
