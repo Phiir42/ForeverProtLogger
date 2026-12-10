@@ -1758,11 +1758,27 @@ def helpful_auras(snap):
     return [a for a in as_list(snap.get("auras")) if isinstance(a, dict) and (a.get("filter") or "HELPFUL") == "HELPFUL"]
 
 
+def weapon_buff_names(snap):
+    """Oils and stones named on the snapshot's equipped items' tooltips (the lines with a time left)."""
+    return {ln["l"] for it in as_list(snap.get("equipped")) if isinstance(it, dict)
+            for ln in as_list(it.get("tooltip"))
+            if isinstance(ln, dict) and ln.get("v_left") and isinstance(ln.get("l"), str)}
+
+
+def shows_in_stats(buff):
+    """Whether a classified buff changes a stat char_recorded compares: not resistances or periodic mana, and not a
+    camp's mana per 5 seconds, which GetManaRegen leaves out."""
+    keys = set(buff["effects"]) - {"resist", "mana_per_s"}
+    if buff["kind"] == "camp":
+        keys.discard("mp5")
+    return bool(keys)
+
+
 def unread_aura_evidence(snap, snaps, consts, buff_info, weapon):
     """Why a snapshot that lists no helpful aura probably had buffs it didn't read, or []. The addon keeps only the
     auras it could read and records no failure, so an empty list can mean either. Evidence: an attack speed faster than
     the main-hand weapon's, or another complete snapshot at the same level that recorded the same stats while listing
-    buffs that change them."""
+    buffs, your own included, that change them. An oil or stone that the snapshot's own weapon carries doesn't count."""
     if helpful_auras(snap):
         return []
     why = []
@@ -1770,6 +1786,7 @@ def unread_aura_evidence(snap, snaps, consts, buff_info, weapon):
     speed, w_speed = mine.get("SPEED"), (weapon or {}).get("speed")
     if speed and w_speed and w_speed - speed > consts["export"]["speed_check_s"]:
         why.append(f"its attack speed {speed:g} s is faster than the main-hand weapon's {w_speed:g} s")
+    carried = weapon_buff_names(snap)
     for other in sorted(snaps, key=lambda o: abs((o.get("time") or 0) - (snap.get("time") or 0))):
         if other is snap or not other.get("complete") or not other.get("stats") or level_of(other) != level_of(snap):
             continue
@@ -1777,7 +1794,8 @@ def unread_aura_evidence(snap, snaps, consts, buff_info, weapon):
             listed = classify_auras(other, consts, buff_info)
         except UnknownBuffs:
             continue
-        changing = sorted({b["name"] for b in listed if b["kind"] in REMOVED_KINDS and b["effects"]})
+        changing = sorted({b["name"] for b in listed if shows_in_stats(b)
+                           and not (b["spell_id"] is None and b["name"] in carried)})
         if changing and {k: v["value"] for k, v in char_recorded(other, []).items()} == mine:
             why.append(f"its recorded stats are the same as snapshot #{other['id']}'s, which listed {', '.join(changing)}")
             break

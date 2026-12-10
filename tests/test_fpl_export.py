@@ -867,6 +867,35 @@ class UnreadAuras(unittest.TestCase):
         self.assertEqual(fe.unread_aura_evidence(self.snap(15, [], 500), [no_effect], CONSTS, {}, None), [],
                          "the same stats as a snapshot whose auras change nothing")
 
+    def test_your_own_stat_buffs_count(self):
+        # check of a1b4ac8..be14061, export-snapshots-2: alone, your own Blessing of Kings is the usual unread aura
+        kings = self.snap(13, [dict(spell_id=20217, name="Blessing of Kings", mine=True),
+                               dict(spell_id=7294, name="Retribution Aura", mine=True)], 100, speed=1.9)
+        empty = self.snap(16, [], 200, speed=1.9)
+        why = fe.unread_aura_evidence(empty, [kings, empty], CONSTS, {}, dict(speed=1.9))
+        self.assertEqual(why, ["its recorded stats are the same as snapshot #13's, which listed Blessing of Kings"])
+
+    def test_buffs_the_recorded_stats_dont_show_dont_count(self):
+        # check of a1b4ac8..be14061, export-snapshots-3: resistances and periodic mana aren't among the recorded stats
+        group = self.snap(1, [dict(spell_id=7294, name="Retribution Aura", mine=True),
+                              dict(spell_id=10957, name="Shadow Protection"), dict(spell_id=10491, name="Mana Spring")],
+                          100, speed=1.9)
+        empty = self.snap(2, [], 200, speed=1.9)
+        self.assertEqual(fe.unread_aura_evidence(empty, [group, empty], CONSTS, {}, dict(speed=1.9)), [])
+
+    def test_an_oil_the_snapshot_carries_itself_doesnt_count(self):
+        # check of a1b4ac8..be14061, export-snapshots-3: the oil is on both weapons' tooltips, so it is no unread aura
+        def oiled(i, auras, t):
+            s = self.snap(i, auras, t, speed=1.9)
+            s["equipped"] = [dict(slot=16, name="Sword", tooltip=[dict(l="Sword"),
+                                                                  dict(l="Lesser Wizard Oil", v_left="(27 min)")])]
+            return s
+        listed, empty = oiled(1, [dict(spell_id=7294, name="Retribution Aura", mine=True)], 100), oiled(2, [], 200)
+        self.assertEqual(fe.unread_aura_evidence(empty, [listed, empty], CONSTS, {}, dict(speed=1.9)), [])
+        del empty["equipped"]                       # without the oil of its own, the same stats need the oil
+        self.assertEqual(fe.unread_aura_evidence(empty, [listed, empty], CONSTS, {}, dict(speed=1.9)),
+                         ["its recorded stats are the same as snapshot #1's, which listed Lesser Wizard Oil"])
+
 
 def at(iso):
     return fe.epoch_of(iso)
@@ -1296,7 +1325,7 @@ SV = CONSTS["paths"]["saved_variables"]
 @unittest.skipUnless(os.path.exists(SV), "the game's SavedVariables aren't on this machine")
 class RealUnreadAuras(unittest.TestCase):
     """Snapshot #12 (9 Dec 11:01, talents) lists no aura and read no aura tooltip, but its stats equal #11's, which
-    listed Arcane Intellect and Warchief's Blessing. Forever client output."""
+    listed Arcane Intellect, your own Blessing of Kings and Warchief's Blessing. Forever client output."""
 
     def test_snapshot_12_stops(self):
         db = fe.load_sv(SV)
@@ -1308,7 +1337,7 @@ class RealUnreadAuras(unittest.TestCase):
         why = fe.unread_aura_evidence(snap, snaps, CONSTS, db.get("buff_info") or {}, weapon)
         self.assertEqual(len(why), 2)
         self.assertIn("1.652 s is faster than the main-hand weapon's 1.9 s", why[0])
-        self.assertIn("snapshot #11's, which listed Arcane Intellect, Warchief's Blessing", why[1])
+        self.assertIn("snapshot #11's, which listed Arcane Intellect, Blessing of Kings, Warchief's Blessing", why[1])
         with self.assertRaisesRegex(fe.Stop, "snapshot #12 lists no auras"):
             fe.build(types.SimpleNamespace(sv=SV, snapshot=12, since=None, until=None, instance=None, logs=None,
                                            model=None, min_mobs=None, bootstrap=None, out=None), CONSTS,
