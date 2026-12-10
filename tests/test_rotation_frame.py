@@ -427,6 +427,74 @@ class StyledDisplay(StyledBase):
         self.assertIsNone(grip.GetScript(grip, "OnUpdate"))
         self.assertEqual(g.G.FPLRotationDB.settings.width, start + 20)
 
+    def test_aura_note(self):
+        g = self.start()
+        g.setTarget({})
+        def notes():
+            st = self.state()
+            return [st.notes[i][2] for i in range(1, len(st.notes) + 1)]
+        self.assertFalse(any(n.startswith("Aura") for n in notes()))         # no field: no line
+        g.lua.execute('FPLRotation.aura = { name = "Devotion Aura", value = 25.3, running = "Retribution Aura" }')
+        self.assertEqual(notes()[0], "Aura: Devotion (now Retribution)")
+        drawn = g.G.FPLRotationView.drawn
+        self.state()
+        self.assertEqual(g.G.FPLRotationView.drawn, drawn)                 # unchanged: not drawn again
+        g.lua.execute('FPLRotation.aura = { name = "Devotion Aura", value = 25.3 }')
+        self.assertEqual(notes()[0], "Aura: Devotion (none up)")
+        g.slash("/fpl rotation compact")
+        self.assertEqual(notes(), ["Aura: Devotion (none up)"])            # compact keeps it
+        g.lua.execute('FPLRotation.aura = { name = "Devotion Aura", value = 25.3, running = "Devotion Aura" }')
+        self.assertEqual(notes(), [])                                      # already up: nothing
+        g.lua.execute("FPLRotation.aura = nil")
+        self.assertEqual(notes(), [])
+
+    def test_ellesmereui_style(self):
+        g = self.start("""
+            EllesmereUI = { ELLESMERE_GREEN = { r = 0.1, g = 0.8, b = 0.6 },
+                GetFontPath = function() return "Interface\\AddOns\\EllesmereUI\\media\\fonts\\EUI Highway.ttf" end,
+                GetFontOutlineFlag = function() return "" end }
+        """)
+        g.setTarget({})
+        self.state()
+        header = "FPLRotationView.ui.header"
+        self.assertAlmostEqual(g.lua.eval("(" + header + ":GetTextColor())"), 0.79, places=2)   # off by default: gold
+        g.slash("/fpl rotation eui")
+        self.state()
+        self.assertAlmostEqual(g.lua.eval("(" + header + ":GetTextColor())"), 0.1, places=2)
+        self.assertIn("EUI Highway", g.lua.eval("(" + header + ":GetFont())"))
+        # Every font string, the rows too, at its own size; ones made later as well.
+        fonts = g.lua.eval("""(function() local t = {} for i, e in ipairs(FPLRotationView.fonts) do
+            local path, size = e[1]:GetFont() t[i] = path .. "@" .. tostring(size) end return t end)()""")
+        self.assertTrue(all("EUI Highway" in f for f in fonts.values()), dict(fonts))
+        g.slash("/fpl rotation rows 3")
+        self.state()
+        g.lua.execute('FPLRotation.aura = { name = "Devotion Aura", value = 5 }')
+        g.slash("/fpl rotation rows 8")
+        self.state()
+        self.assertTrue(g.lua.eval('(FPLRotationView.ui.notes[1].text:GetFont()):find("EUI Highway") ~= nil'))
+        # The next row's number takes the accent.
+        self.assertAlmostEqual(g.lua.eval("""(function() for _, r in ipairs(FPLRotationView.ui.rows) do
+            if r.bar:IsShown() then return (r.num:GetTextColor()) end end end)()""") or 0.1, 0.1, places=2)
+        # A font changed in EllesmereUI shows at the next change.
+        g.lua.execute('EllesmereUI.GetFontPath = function() return "Fonts\\ARIALN.TTF" end')
+        g.slash("/fpl rotation compact")
+        self.state()
+        self.assertIn("ARIALN", g.lua.eval("(" + header + ":GetFont())"))
+        g.slash("/fpl rotation compact")
+        g.lua.execute("EllesmereUI.ELLESMERE_GREEN.r = 0.9; FPLRotationView.last = nil")    # the accent changed
+        self.state()
+        self.assertAlmostEqual(g.lua.eval("(" + header + ":GetTextColor())"), 0.9, places=2)
+        g.slash("/fpl rotation eui")
+        self.state()
+        self.assertAlmostEqual(g.lua.eval("(" + header + ":GetTextColor())"), 0.79, places=2)
+        self.assertTrue(g.lua.eval(header + ":GetFontObject() == GameFontNormalSmall"))
+
+    def test_ellesmereui_style_without_ellesmereui(self):
+        g = self.start()
+        g.slash("/fpl rotation eui")
+        self.state()
+        self.assertAlmostEqual(g.lua.eval("(FPLRotationView.ui.header:GetTextColor())"), 0.79, places=2)
+
     def test_no_missing_widget_methods(self):
         g = self.start()
         self.state()

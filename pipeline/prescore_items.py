@@ -10,6 +10,7 @@ Usage: python pipeline/prescore_items.py --inputs EXPORT.json --items config/can
        [--report out.md]
 """
 import argparse
+import re
 import sys
 from pathlib import Path
 
@@ -25,7 +26,7 @@ PLACEHOLDER_ID = 990000     # candidate ids: 990001, 990002, ... (real ids aren'
 def records(spec, spike_per_block):
     """Item records in the export's shape, from the candidate list."""
     out = []
-    for i, it in enumerate(spec["items"], start=1):
+    for i, it in enumerate(spec.get("items") or [], start=1):
         stats = dict(it.get("stats") or {})
         unscored = list(it.get("unscored") or [])
         per_block = it.get("stats_per_block_damage")
@@ -74,6 +75,58 @@ def report(cache, cands, level, source):
     return "\n".join(rows) + "\n"
 
 
+def enhancements(cache, spec, equipped=()):
+    """Consumables and enchants valued with each profile's stat weights: {name, cells, note} rows. They add to the
+    character rather than replace an item, so the weights (a small change) are enough. An enchant listed with
+    slots replaces the enchant on each of those worn items, so that enchant's stats are taken off; an empty slot
+    gets nothing, nor does an item below the enchant's min_item_level. An enchant whose text the export couldn't
+    read, or an enchanted item with no tooltip, is named in the notes."""
+    worn = {r.get("slot"): r for r in equipped}
+    rows = []
+    for e in spec.get("enhancements") or []:
+        slots = e.get("slots")
+        low = e.get("min_item_level") or 0
+        filled = [s for s in slots if s in worn and (worn[s].get("item_level") or 0) >= low] if slots else None
+        n = len(filled) if slots else e.get("count", 1)
+        net = {k: n * v for k, v in e["stats"].items()}
+        lost = []
+        for slot in filled or []:
+            for k, v in (worn[slot].get("enchant") or {}).items():
+                net[k] = net.get(k, 0) - v
+            unread = [t for t in worn[slot].get("unscored") or [] if t.startswith("Enchanted:")]
+            lost += [f"replaces {t!r} on {worn[slot].get('name')} (not counted)" for t in unread]
+            if not unread and not worn[slot].get("enchant") and enchant_id(worn[slot].get("link")):
+                lost.append(f"replaces an enchant on {worn[slot].get('name')} the export couldn't read (not counted)")
+        cells = []
+        for p in cache["profiles"]:
+            w = p["weights"]
+            missing = [k for k, v in net.items() if v and k not in w]
+            cells.append(None if missing else sum(v * w.get(k, 0) for k, v in net.items()))
+        note = ". ".join(x for x in [e.get("note", ""), *lost] if x)
+        rows.append(dict(name=e["name"] + (f" x{n}" if n > 1 else ""), cells=cells, note=note))
+    return rows
+
+
+def enchant_id(link):
+    """The enchant field of an item link (0 when none)."""
+    m = re.search(r"item:\d+:(\d*)", link or "")
+    return int(m.group(1) or 0) if m else 0
+
+
+def enhancement_table(cache, rows):
+    if not rows:
+        return ""
+    profiles = cache["profiles"]
+    out = ["", "## Consumables and enchants", "", "Added to your character, valued with each profile's stat weights. An armor kit's value is net of the "
+           "enchant it replaces.", "",
+           "| Item | " + " | ".join(p["label"] for p in profiles) + " | Notes |",
+           "|---|" + "---:|" * len(profiles) + "---|"]
+    for r in rows:
+        cells = ["—" if c is None else f"+{c:.1f}" if c >= 0 else f"{c:.1f}" for c in r["cells"]]
+        out.append("| " + " | ".join([r["name"], *cells, r["note"] or "—"]) + " |")
+    return "\n".join(out) + "\n"
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--inputs", type=Path, required=True, help="a single-dungeon fpl_export.py model JSON")
@@ -86,9 +139,10 @@ def main(argv=None):
     consts = fe.load_constants()
     db = fe.load_sv(args.sv or data.get("saved_variables") or consts["paths"]["saved_variables"])
     spike = model_modes.merged(fe.load_model(), data, "buff_independent")[0]["ASSUMPTIONS"]["SPIKE_PER_BLOCK"]
-    cands = records(spec, spike)
+    cands = records(spec, spike) if spec.get("items") else []
     cache = bis.build(data, db, consts, extra_bags=cands)
     text = report(cache, cands, cache["level"], spec.get("source", args.items.stem))
+    text += enhancement_table(cache, enhancements(cache, spec, (data.get("items") or {}).get("equipped") or []))
     if args.report:
         args.report.write_text(text, encoding="utf-8")
     print(text)

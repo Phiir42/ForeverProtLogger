@@ -185,9 +185,22 @@ function FPL_OnAddonCompartmentEnter(_, frame)
 end
 function FPL_OnAddonCompartmentLeave() GameTooltip:Hide() end
 
+-- One chat line, once per account, saying where the settings are. Like every automatic line it shows only in
+-- debug mode; it waits for the first login with debug on.
+function L.welcome()
+    if type(FPLRotationDB) ~= "table" then FPLRotationDB = {} end
+    local db = FPLRotationDB
+    local debug = type(FPLSettings) == "table" and FPLSettings.get("debug")
+    if debug and not db.welcomed then
+        db.welcomed = true
+        print("|cff7fbfffFPL|r settings: /fpl options, or click the FPL minimap button.")
+    end
+end
+
 local events = CreateFrame("Frame")
 events:RegisterEvent("PLAYER_LOGIN")
 events:SetScript("OnEvent", function()
     local ok, err = pcall(L.build)
     if not ok then L.error = tostring(err) end
+    L.welcome()
 end)

@@ -4,6 +4,22 @@
 
 - Out of combat the rotation display also glows the paladin aura the model values most for the pull size, when it isn't the one you run: Devotion Aura (its armor from your rank's tooltip), Retribution Aura, or a resistance aura where that school hits you. An aura another paladin already gives you is skipped. The PC side (`encounter_scores.aura_values`) gives each profile Retribution Aura's value and Devotion's value per point of armor, against no aura; the score report lists them.
 - On the Zul'Farrak profiles at level 48: Retribution Aura is worth 18 (Gahz'rilla), 20 (1 attacker), 33 (2-4) and 36 (5+); Devotion's 505 armor would be about 12, 25, 22 and 22. So Devotion for single targets, Retribution for packs and Gahz'rilla.
+
+## Pre-scores for levels 45 to 52, consumables and enchants (2026-12-10)
+
+- `config/candidates/levels_45_52.yaml`: 22 tank items with Forever stats from Wowhead (weapons, Blacksmithing Warder's pieces, BRD and Sunken Temple drops, Stockade Pauldrons). At level 48 on the Zul'Farrak profiles: Crest of Supremacy +28 to +67, Stockade Pauldrons +17 to +25, Foreman's Head Protector +16 to +27, Warder's Sabatons +13 to +21, Arbiter's Blade +8 to +12 (0 on one attacker). Flurry Axe without its proc is -8 to -15; it matches Arbiter's Blade when its extra attack procs on about 7% of swings on one attacker, 14% on Gahz'rilla, 27% on 2-4 attackers and over 30% on 5 or more.
+- `prescore_items.py` also values consumables and enchants listed under `enhancements:` with each profile's stat weights. An armor kit is valued net of the enchant it replaces on each slot, and not on an empty slot. At level 48 a Mystic Thick Armor Kit is worth +4 to +5 on your unenchanted legs and +2 to +3 on hands and feet over their Strength and Agility enchants, and about nothing on the chest over its +2 all stats.
+- The model takes an `Extra attack chance` swap stat (extra attacks per regular swing, each with Seal of Fury's damage and absorb) for items such as Flurry Axe and Ironfoe.
+
+## Visual polish 2 (2026-12-10)
+
+- The panel shows the aura the PC tables pick when it isn't the one up: "Aura: Devotion (now Retribution)", or "(none up)", with a gold dot. Nothing shows when that aura is already up or there's no aura table. Compact mode keeps the line. It reads `FPLRotation.aura`, filled by the aura recommendation (PR 31).
+- "Match EllesmereUI style" (settings page, `/fpl rotation eui`, off by default): the panel's header, the next row's number and the aura note's dot take EllesmereUI's accent colour, and its text takes EllesmereUI's font. Without EllesmereUI nothing changes.
+- `/fpl minimap [on|off]` shows or hides the minimap button, so every setting on the settings page also has a command.
+- New tests: every .toc file loads and the commands, panel, tooltips and launcher run without a Lua error with no PC tables, empty ones, older formats and wrong types (`tests/test_load_order.py`); every settings control has a command and reads its default on a fresh install (`tests/test_settings_coverage.py`).
+- First run: with no gear scores or rotation table from the PC, the settings page says so in one line at the top. The minimap button's tooltip already shows "no gear scores".
+- A one-time chat line names `/fpl options` and the minimap button. Like the other automatic lines it shows only in debug mode, the first time you log in with debug on.
+
 ## Visual polish (2026-12-10)
 
 - The rotation display is a dark panel (`RotationFrame.lua`): a pull size badge, the next ability with its icon, the priority list with icons and conditions, and the notes. The plain text display comes back if the panel raises an error.
@@ -60,7 +76,7 @@
 - On the Zul'Farrak run of 9 Dec, Gahz'rilla's frost damage gives Frost resistance 0.41 Stamina per point; Fire resistance is worth about 0.06 in packs. Wailing Caverns' non-swing damage was all Nature.
 - Each resistance comes from the client twice (`RESISTANCE<n>_NAME` and `ITEM_MOD_<SCHOOL>_RESISTANCE_SHORT`); only the first is counted. Holy resistance stays unscored and is named on the item.
 
-- From review: magic damage logged in older gear is projected from the resistance worn then (FIGHT `LOG_RES_<S>`, from the snapshots in effect at the pulls) to today's. Resistance buffs (Shadow Protection, Mark of the Wild) come off the buff-independent character, by school. `build_item_scores.py` stops on an export from before resistances were read. A tooltip estimate counts a resistance once though the game lists it under two tokens.
+- Magic damage logged in older gear is projected from the resistance worn then (FIGHT `LOG_RES_<S>`, from the snapshots in effect at the pulls) to today's. Resistance buffs (Shadow Protection, Mark of the Wild) come off the buff-independent character, by school. `build_item_scores.py` stops on an export from before resistances were read. A tooltip estimate counts a resistance once though the game lists it under two tokens.
 
 ## 0.5.0 (2026-12-10): rotation display in game
 
@@ -73,7 +89,7 @@
 - The next ability's action bar buttons get a green outline (default bars, Bartender4, ElvUI). The target counts as one attacker when it has you on its threat table, so a single enemy picks the 1-attacker order with enemy nameplates hidden.
 - In the mock client the next-ability mark gives the same casts as `rotation_search.run_priority` over a 30-second fight. On Forever, whether spell IDs, cooldowns and nameplate threat are readable in combat is still unknown; the display saves what each pull could read in `FPLRotationDB`.
 
-- Fixes from review: a pull keeps the damage meter's totals only when the meter's fight matches it; the Judgement debuff counts on the mob it was judged on; a seal outside the rotation replaces the one recorded; `ENCOUNTER_START` before combat keeps the boss order; attackers are counted with the display hidden; a spell learned just before combat shows after it; a secret `IsInInstance` answer is never saved; `fpl_export` reads the SavedVariables file whichever table comes first.
+- Fixes: a pull keeps the damage meter's totals only when the meter's fight matches it; the Judgement debuff counts on the mob it was judged on; a seal outside the rotation replaces the one recorded; `ENCOUNTER_START` before combat keeps the boss order; attackers are counted with the display hidden; a spell learned just before combat shows after it; a secret `IsInInstance` answer is never saved; `fpl_export` reads the SavedVariables file whichever table comes first.
 
 ## Smaller saved file (2026-12-10)
 
@@ -163,78 +179,78 @@
 ## 0.3.1 (2026-12-09)
 
 - `/fpl threat` shows Righteous Fury, numeric threat samples, and observed losses of aggro on the current target. Pulls record Holy spell power at combat entry when readable. A cached reading includes its age. Missing starting buffs are marked unknown.
-- Integrated both Claude parser branches. `--combatant` reads boss stats, talents, and gear. The parser handles environmental damage to pets and keeps it out of pull metrics. All 19 archived logs parsed, covering 1,215 pulls and 173 player boss records. Default output on the 18 previously readable logs matched the prior version except for the generation timestamp.
+- `--combatant` reads boss stats, talents, and gear. The parser handles environmental damage to pets and keeps it out of pull metrics. All 19 archived logs parsed, covering 1,215 pulls and 173 player boss records. Default output on the 18 previously readable logs matched the prior version except for the generation timestamp.
 - The exporter recognizes lower spell ranks and uses the same uncertainty to select, weight, and report a coefficient. On the 17 matched Zul'Farrak pulls the combined Seal of Fury coefficient changed from 0.0878 to 0.0834. Buff comparisons include the player's own stat buffs.
 - `fpl_export.py --list-snapshots` lists the saved gear history and recorded pull counts. If the latest gear has no pulls, the exporter can suggest an eligible earlier snapshot. The exporter and threat analysis search both the active log folder and the configured Warcraft Logs archive.
 - Matched boss pulls now compare the recorded boss stats with the selected character sheet. A rank-controlled check of boss swings puts the Improved Righteous Fury mitigation change between the 1 and 5 December runs. The sample counts and calculation are in [parser validation](docs/parser-validation.md#december-tuning-in-the-archived-logs).
 - The threat fit separates Righteous Fury states and omits intervals with known Salvation or a change of either buff. Event lookup in the lag scan uses sorted timestamps. The data on disk still predates continuous sampling.
 - Gear scores account for Mithril Spike changes, set thresholds at the current equipped count, and the miss rates in the inputs. Incomplete weapon comparisons are listed separately. Swap reruns compute only the Stamina weight needed to express the result. The model's no-argument output is unchanged.
 
-## Scripts and model, 2026-12-09: the December class tuning (the addon stays 0.3.0)
+## December class tuning (2026-12-09)
 
 The class tuning announced for 4 and 7 Dec changed Righteous Fury's threat bonus (80%, was 33%), Seal of Fury, Judgement of Fury and Holy Shield damage (about 18% lower), Seal of Fury's absorb (100% of its damage, was 50%) and Improved Righteous Fury (4/8/12%, was 3/6/9%). The announcement didn't say which change came on which date.
 
-- **What the logs show:** every measurable one was live by the 5 Dec log, before every log the model or the export uses. Hits on you landed at 0.884 of the armor formula with Righteous Fury up on 5, 6 and 8–9 Dec (12%). Holy Shield and Seal of Fury dealt the same per hit at the same spell power on 5 and 6 Dec, and within 2% on 8–9 Dec. Light's Fury shields were 0.93–1.0 of each Seal of Fury hit on 6 and 8–9 Dec. Nothing changed across 7 Dec, so the model's numbers stand. Righteous Fury's threat isn't in a combat log; its tooltip read +80% on 6 and 8–9 Dec.
-- **Patches in `constants.yaml`** (`patches`, `model_logs_until`). A patch that lists keys bounds the export's default pull selection like a gear change. A `--since`/`--until` selection across one is reported, and the diff marks `P` the model's values measured before a patch changed them. Both tuning waves are on record; only the first lists keys.
-- **Righteous Fury's bonuses are model inputs** (`RF_ALL` 0.80, `RF_HOLY` 0.90), read by the export from its tooltip. The model's default output is unchanged. At 33% the model's threat would be 19% lower, but no weight moves by more than 0.06 (expertise per 1%; Intellect 0.03): the weights count percentage changes in threat, so only the physical and Holy mix matters.
-- **Improved Righteous Fury from the logs** (`checks.imp_rf`): the swings you took whole, against the armor formula, split by whether Righteous Fury was up at the pull's start (from the addon's buff list). Zul'Farrak: 0.888 with it (the tooltip says 12%), 0.989 without. The export also names pulls that started without Righteous Fury: #11–#17 in Zul'Farrak.
-- **Righteous Fury from threat samples** (`threat_join.py`): threat per point of white-swing damage and of plain Holy damage (Seal of Fury, Consecration, Retribution Aura: `threat_join.rf_check` in `constants.yaml`), fitted together over the intervals in which only those touched the target, and set beside Righteous Fury's tooltip: the bonus to all threat, and whether the Holy bonus adds to it (Holy at 1.50 times physical with 80% and 90%) or multiplies it (1.90 times). It waits on 0.3.0 threat samples from a dungeon.
-- **Tests:** patches in the selection and the diff, the tooltip, the check, the threat fit; 341 pass.
+- What the logs show: every measurable one was live by the 5 Dec log, before every log the model or the export uses. Hits on you landed at 0.884 of the armor formula with Righteous Fury up on 5, 6 and 8–9 Dec (12%). Holy Shield and Seal of Fury dealt the same per hit at the same spell power on 5 and 6 Dec, and within 2% on 8–9 Dec. Light's Fury shields were 0.93–1.0 of each Seal of Fury hit on 6 and 8–9 Dec. Nothing changed across 7 Dec, so the model's numbers stand. Righteous Fury's threat isn't in a combat log; its tooltip read +80% on 6 and 8–9 Dec.
+- Patches in `constants.yaml` (`patches`, `model_logs_until`). A patch that lists keys bounds the export's default pull selection like a gear change. A `--since`/`--until` selection across one is reported, and the diff marks `P` the model's values measured before a patch changed them. Both tuning waves are on record; only the first lists keys.
+- Righteous Fury's bonuses are model inputs (`RF_ALL` 0.80, `RF_HOLY` 0.90), read by the export from its tooltip. The model's default output is unchanged. At 33% the model's threat would be 19% lower, but no weight moves by more than 0.06 (expertise per 1%; Intellect 0.03): the weights count percentage changes in threat, so only the physical and Holy mix matters.
+- Improved Righteous Fury from the logs (`checks.imp_rf`): the swings you took whole, against the armor formula, split by whether Righteous Fury was up at the pull's start (from the addon's buff list). Zul'Farrak: 0.888 with it (the tooltip says 12%), 0.989 without. The export also names pulls that started without Righteous Fury: #11–#17 in Zul'Farrak.
+- Righteous Fury from threat samples (`threat_join.py`): threat per point of white-swing damage and of plain Holy damage (Seal of Fury, Consecration, Retribution Aura: `threat_join.rf_check` in `constants.yaml`), fitted together over the intervals in which only those touched the target, and set beside Righteous Fury's tooltip: the bonus to all threat, and whether the Holy bonus adds to it (Holy at 1.50 times physical with 80% and 90%) or multiplies it (1.90 times). It waits on 0.3.0 threat samples from a dungeon.
+- Tests: patches in the selection and the diff, the tooltip, the check, the threat fit; 341 pass.
 
-## Scripts and model, 2026-12-09: review fixes (the addon stays 0.3.0)
+## Export and model fixes (2026-12-09)
 
-A review of Phase 4 against the Zul'Farrak data found these; each is fixed and tested.
+Checking the export and the model against the Zul'Farrak data found these problems; each is fixed and tested.
 
-- **Pulls.** A log pull shorter than 3 s, or covering less than a quarter of the addon's pull, no longer stands for it: pull #18 (28 s in combat) had matched a 0.023 s fragment, one swing as you mounted up, and counted as a full run in `--per-pull` and `--gear`. Such pulls are listed and kept in `per_pull` with a `skip` reason. With an older `--snapshot`, the default selection now ends at the next level-up or gear change.
-- **Start mana.** A start reading more than 1 s old (a mob's swing opened the pull) gives way to the first reading in the pull: two Zul'Farrak pulls moved, 0.11 → 0.23 and 0.82 → 1.00.
-- **Spell power coefficients.** The log fit and the tooltips' slope are combined when they agree within 2 standard errors; when they don't, the log fit is used. Retribution Aura's tooltip leaves spell power out (16 at 67 and at 83), which had set `C_RET` to 0; it is now 0.058 from the log. Seal of Fury, Judgement of Fury, Consecration and Holy Shield combine both.
-- **Ranks.** Hits cast at another rank than the snapshot's are left out of an ability's damage values.
-- **`JUDGE_CD`** counts every Judgement of Fury, Swift Judgement's too (84, against 72 Judgement casts): 8.8 s.
-- **Buffs.** Another paladin's aura is taken off with the stats its tooltip names, and no longer counts as your Retribution Aura. A text naming two stats is read whole, and a tooltip-valued buff whose text holds a number the export doesn't read stops it. The table now has every rank of the common group buffs, blessings and Devotion Aura (Blood Pact and Battle Shout are read from their tooltips, since they grow with level). Oils and stones are read from the weapon's tooltip (`weapon_buffs`: Lesser Wizard Oil, +16 spell power, which explains Zul'Farrak's login reading of 83; Shadow Oil, whose Shadow Bolt procs now count in `CONST_DPS`).
-- **`KINGS`** is the product of every stat multiplier (the camp's Fish Bowl too); the buff-independent override keeps only your own.
-- **Items.** Only `Equip:` lines count as stats; `Use:` and `Chance on hit:` lines are listed as unscored. Set lines carry their piece count and stats, for the gear mode.
-- **Checks and sample sizes.** `checks.char_vs_pulls` says how the snapshot's buffs differ from the pulls' and which snapshot the pulls were taken under. `n` counts what each value is taken over (attackers with a level, landed swings with a base, crits, spike hits), and per-hit samples count hostile mobs only.
-- **Filled now:** `TALENTS.HSTRIKE_THREAT` from Iron Creed's tooltip (1.1), and the conversion factors the snapshots can't measure from `constants.yaml`. The remaining game numbers and thresholds in the code moved to `constants.yaml`.
-- **The model** keeps its conversion factors in `ASSUMPTIONS` (`HP_PER_STA`, `AP_PER_STR`, `STR_PER_BV`, `ARMOR_PER_AGI`, `AGI_PER_CRIT`, `AGI_PER_DODGE`, `SPI_REGEN`, `REGEN_BASE`) and Iron Creed in `TALENTS.HSTRIKE_THREAT`, so `--inputs` can set them; with no arguments it prints exactly what it did before. `model()` takes `swaps` and reruns the model for each.
-- **`--gear`** prices each swap with one rerun of the model instead of adding up weights. Lost hit is priced as if you were at the cap (an upper bound) and also shown without; enchants count on both items; a set bonus the item would turn on counts; rings and trinkets are tried against each one you wear; items within 0.05 are "about the same"; it lists items for slots it doesn't handle and says when the bank was last scanned. `--per-pull` leaves skipped pulls out and lists them. `--char recorded` is described as what it is: the snapshot's buffs.
-- **Tests:** 327 pass.
+- Pulls. A log pull shorter than 3 s, or covering less than a quarter of the addon's pull, no longer stands for it: pull #18 (28 s in combat) had matched a 0.023 s fragment, one swing as you mounted up, and counted as a full run in `--per-pull` and `--gear`. Such pulls are listed and kept in `per_pull` with a `skip` reason. With an older `--snapshot`, the default selection now ends at the next level-up or gear change.
+- Start mana. A start reading more than 1 s old (a mob's swing opened the pull) gives way to the first reading in the pull: two Zul'Farrak pulls moved, 0.11 → 0.23 and 0.82 → 1.00.
+- Spell power coefficients. The log fit and the tooltips' slope are combined when they agree within 2 standard errors; when they don't, the log fit is used. Retribution Aura's tooltip leaves spell power out (16 at 67 and at 83), which had set `C_RET` to 0; it is now 0.058 from the log. Seal of Fury, Judgement of Fury, Consecration and Holy Shield combine both.
+- Ranks. Hits cast at another rank than the snapshot's are left out of an ability's damage values.
+- `JUDGE_CD` counts every Judgement of Fury, Swift Judgement's too (84, against 72 Judgement casts): 8.8 s.
+- Buffs. Another paladin's aura is taken off with the stats its tooltip names, and no longer counts as your Retribution Aura. A text naming two stats is read whole, and a tooltip-valued buff whose text holds a number the export doesn't read stops it. The table now has every rank of the common group buffs, blessings and Devotion Aura (Blood Pact and Battle Shout are read from their tooltips, since they grow with level). Oils and stones are read from the weapon's tooltip (`weapon_buffs`: Lesser Wizard Oil, +16 spell power, which explains Zul'Farrak's login reading of 83; Shadow Oil, whose Shadow Bolt procs now count in `CONST_DPS`).
+- `KINGS` is the product of every stat multiplier (the camp's Fish Bowl too); the buff-independent override keeps only your own.
+- Items. Only `Equip:` lines count as stats; `Use:` and `Chance on hit:` lines are listed as unscored. Set lines carry their piece count and stats, for the gear mode.
+- Checks and sample sizes. `checks.char_vs_pulls` says how the snapshot's buffs differ from the pulls' and which snapshot the pulls were taken under. `n` counts what each value is taken over (attackers with a level, landed swings with a base, crits, spike hits), and per-hit samples count hostile mobs only.
+- Filled now: `TALENTS.HSTRIKE_THREAT` from Iron Creed's tooltip (1.1), and the conversion factors the snapshots can't measure from `constants.yaml`. The remaining game numbers and thresholds in the code moved to `constants.yaml`.
+- The model keeps its conversion factors in `ASSUMPTIONS` (`HP_PER_STA`, `AP_PER_STR`, `STR_PER_BV`, `ARMOR_PER_AGI`, `AGI_PER_CRIT`, `AGI_PER_DODGE`, `SPI_REGEN`, `REGEN_BASE`) and Iron Creed in `TALENTS.HSTRIKE_THREAT`, so `--inputs` can set them; with no arguments it prints exactly what it did before. `model()` takes `swaps` and reruns the model for each.
+- `--gear` prices each swap with one rerun of the model instead of adding up weights. Lost hit is priced as if you were at the cap (an upper bound) and also shown without; enchants count on both items; a set bonus the item would turn on counts; rings and trinkets are tried against each one you wear; items within 0.05 are "about the same"; it lists items for slots it doesn't handle and says when the bank was last scanned. `--per-pull` leaves skipped pulls out and lists them. `--char recorded` is described as what it is: the snapshot's buffs.
+- Tests: 327 pass.
 
-## 0.3.0 (2026-12-09): threat samples; Phase 4
+## 0.3.0 (2026-12-09): threat samples; export and model modes
 
-- **Threat samples.** During each pull the addon reads your threat on your target (`UnitDetailedThreatSituation`) when the game says a threat list changed (at most every 0.1 s) and at least once a second, and keeps the readings that differ from the last one kept, with a marker (GUID and level) at each target change. A hidden value or a failed call ends the sampling for that pull, and the pull says why (`stop`). At most 600 readings per pull; samples stay on the last 100 pulls. `/fpl threat on|off`; `/fpl` shows the last pull's count. Why: the one threat reading per pull (2 s in) didn't follow damage in Zul'Farrak, and the model's Righteous Fury choice depends on what threat does follow. Reading threat repeatedly through a pull is assumed until a run shows it.
-- **`/fpl export pulls`** leaves the samples out (they can be long); the SavedVariables file has them.
-- **`scripts/threat_join.py`:** each threat change beside what the log shows you did to that mob since the previous sample, the threat change per damage over intervals with a single ability, a time-shift scan, and CSV rows.
-- **Phase 4: `scripts/fpl_export.py`** builds the model's CHAR (as recorded and buff-independent), FIGHT, TALENTS and ASSUMPTIONS from the latest snapshot and the logged pulls, every value with its source, sample size and standard error, and prints the differences from the model without editing it. It stops and lists any active buff that isn't in `constants.yaml`'s table.
-- **The model's modes** (`model/model_modes.py`, through `forever_prot_weights_model.py`): `--inputs`, `--char buff-independent`, `--per-pull` (one run per recorded pull, weights averaged) and `--gear` (bag and bank items scored against what you wear). With no arguments the model prints exactly what it did before.
-- **Tests:** 12 addon tests for the samples (the mock's `Mock.setThreat` gives varying, empty, hidden and failing returns), and tests for the exporter, the model's modes and the join.
+- Threat samples. During each pull the addon reads your threat on your target (`UnitDetailedThreatSituation`) when the game says a threat list changed (at most every 0.1 s) and at least once a second, and keeps the readings that differ from the last one kept, with a marker (GUID and level) at each target change. A hidden value or a failed call ends the sampling for that pull, and the pull says why (`stop`). At most 600 readings per pull; samples stay on the last 100 pulls. `/fpl threat on|off`; `/fpl` shows the last pull's count. Why: the one threat reading per pull (2 s in) didn't follow damage in Zul'Farrak, and the model's Righteous Fury choice depends on what threat does follow. Reading threat repeatedly through a pull is assumed until a run shows it.
+- `/fpl export pulls` leaves the samples out (they can be long); the SavedVariables file has them.
+- `scripts/threat_join.py`: each threat change beside what the log shows you did to that mob since the previous sample, the threat change per damage over intervals with a single ability, a time-shift scan, and CSV rows.
+- `scripts/fpl_export.py` builds the model's CHAR (as recorded and buff-independent), FIGHT, TALENTS and ASSUMPTIONS from the latest snapshot and the logged pulls, every value with its source, sample size and standard error, and prints the differences from the model without editing it. It stops and lists any active buff that isn't in `constants.yaml`'s table.
+- The model's modes (`model/model_modes.py`, through `forever_prot_weights_model.py`): `--inputs`, `--char buff-independent`, `--per-pull` (one run per recorded pull, weights averaged) and `--gear` (bag and bank items scored against what you wear). With no arguments the model prints exactly what it did before.
+- Tests: 12 addon tests for the samples (the mock's `Mock.setThreat` gives varying, empty, hidden and failing returns), and tests for the exporter, the model's modes and the join.
 
 ## 0.2.1 (2026-12-09): what the first dungeon run showed
 
 0.2.0 ran on the client through Zul'Farrak: 19 pulls, 3 snapshots, no errors, and pull windows that match the combat log. These changes follow from that run.
 
-- **Plural codes resolved.** Tooltip text from `C_TooltipInfo` carries the game's plural codes unresolved (`1 |4hour:hrs;`, `56 |4minute:minutes; remaining`, `(1 |4Hr:Hr; Cooldown)`). Stored text now reads `1 hour`, `56 minutes remaining`, `(1 Hr Cooldown)`, as the game's own tooltip shows it: the singular only after exactly 1. Text stored by 0.2.0 keeps the codes.
-- **Combat logging state read with care.** Right after a reload, `LoggingCombat()` didn't answer "on" at the first pull although the game was writing the log. What it answered wasn't kept: an unclear answer and a clean "off" both fit, and 0.2.1 now records it. An answer that isn't a clean on or off is now never acted on: the addon looks again up to 3 times, 5 s apart. A pull leaves `logging` out rather than store a wrong `false`. Logging is switched on only after two clean "off" answers 3 s apart, so other logging addons go first, and an unreadable answer after switching on is neither claimed nor reported as a failure. `/fpl` and `/fpl autolog` then say the state is unknown instead of "off".
-- **Pull check 2 s in.** The buff read says what happened (`"nil"`, `"secret record"` or `"error: …"`) instead of `n/a`. Threat says `"no values"` when the call returns nothing. The restriction state is read per restriction type when the game has one `Enum` table of them (of several, the one whose name ends in `Type`), and left out otherwise; called without a type, both functions raise on Forever, which filled every 0.2.0 pull with two error strings. New: `diag.logging`, what `LoggingCombat()` answered at the start and 2 s in.
-- **Provenance:** most of what 0.2.0 assumed is now confirmed on the client: the design doc lists it under "Confirmed by 0.2.0", and code comments and the README say so. Still assumed: switching logging on (other addons always had), the bank layout, a debuff's tooltip, `SetHyperlink`, the enchant-time and transmog strings. Your health is hidden on Forever even out of combat, also outside dungeons, so a snapshot's `health` is `"<secret>"` and `full_health` `"unknown"`.
-- **Probe:** lists the `Enum` tables whose name contains `Restrict`. Its note said `|` shows doubled; the popup shows game text raw, with single `|`.
-- **Docs:** what 0.2.0 found (README), the probe output in `docs/probe/probe-0.2.0.txt`, `UnitDefenseSkill` confirmed (234, 30 at level 47).
-- **Tests:** the mock now hides the player's health even out of combat (`Mock.setHealth(n)` makes it readable), returns threat as plain values, raises on restriction calls without a type, and gives tooltip data with plural codes that only GameTooltip resolves (all as seen on the client). New `tests/test_client_findings.py`: 15 tests, 14 of which fail on 0.2.0. 203 tests pass.
+- Plural codes resolved. Tooltip text from `C_TooltipInfo` carries the game's plural codes unresolved (`1 |4hour:hrs;`, `56 |4minute:minutes; remaining`, `(1 |4Hr:Hr; Cooldown)`). Stored text now reads `1 hour`, `56 minutes remaining`, `(1 Hr Cooldown)`, as the game's own tooltip shows it: the singular only after exactly 1. Text stored by 0.2.0 keeps the codes.
+- Combat logging state read with care. Right after a reload, `LoggingCombat()` didn't answer "on" at the first pull although the game was writing the log. What it answered wasn't kept: an unclear answer and a clean "off" both fit, and 0.2.1 now records it. An answer that isn't a clean on or off is now never acted on: the addon looks again up to 3 times, 5 s apart. A pull leaves `logging` out rather than store a wrong `false`. Logging is switched on only after two clean "off" answers 3 s apart, so other logging addons go first, and an unreadable answer after switching on is neither claimed nor reported as a failure. `/fpl` and `/fpl autolog` then say the state is unknown instead of "off".
+- Pull check 2 s in. The buff read says what happened (`"nil"`, `"secret record"` or `"error: …"`) instead of `n/a`. Threat says `"no values"` when the call returns nothing. The restriction state is read per restriction type when the game has one `Enum` table of them (of several, the one whose name ends in `Type`), and left out otherwise; called without a type, both functions raise on Forever, which filled every 0.2.0 pull with two error strings. New: `diag.logging`, what `LoggingCombat()` answered at the start and 2 s in.
+- Provenance: most of what 0.2.0 assumed is now confirmed on the client: the design doc lists it under "Confirmed by 0.2.0", and code comments and the README say so. Still assumed: switching logging on (other addons always had), the bank layout, a debuff's tooltip, `SetHyperlink`, the enchant-time and transmog strings. Your health is hidden on Forever even out of combat, also outside dungeons, so a snapshot's `health` is `"<secret>"` and `full_health` `"unknown"`.
+- Probe: lists the `Enum` tables whose name contains `Restrict`. Its note said `|` shows doubled; the popup shows game text raw, with single `|`.
+- Docs: what 0.2.0 found (README), the probe output in `docs/probe/probe-0.2.0.txt`, `UnitDefenseSkill` confirmed (234, 30 at level 47).
+- Tests: the mock now hides the player's health even out of combat (`Mock.setHealth(n)` makes it readable), returns threat as plain values, raises on restriction calls without a type, and gives tooltip data with plural codes that only GameTooltip resolves (all as seen on the client). New `tests/test_client_findings.py`: 15 tests, 14 of which fail on 0.2.0. 203 tests pass.
 
 ## 0.2.0 (2026-12-09): snapshots, pull windows, export, autolog
 
-- **Character snapshots (Phase 1).** Sheet stats, buffs with their caster, talents (through the trait API), the whole spellbook with tooltips, equipped items with item strings, stats and tooltips, and the gear and consumables in your bags. Taken 8 s after login, after a level-up, a gear, talent or spellbook change, and on `/fpl snapshot`. Never in combat (queued until combat ends, retries included). An unchanged snapshot is not stored; transmog and equipment-set lines, a weapon oil's time left and the vendor-refund timer don't count as changes. Missing item data is retried up to 3 times. The latest 20 snapshots are kept whole and 200 in all.
-- **Text archive:** every distinct tooltip and description is kept once, with the first and last snapshot that had it, so trimming old snapshots loses no text.
-- **Bank scan** when the bank is open.
-- **Pull windows:** combat start and end to the millisecond (with the clock's error bound), buffs at the start and which of them you cast, target, deaths, and a check 2 s into each pull of which values the game hides in combat. Each new buff's name, description and tooltip are stored once. The last 300 pulls are kept (`/fpl keep`).
-- **Automatic combat logging** in dungeons and raids (`/fpl autolog on|off`). It only switches off logging it switched on itself, and reminds you once if advanced logging is off.
-- **Commands:** status, `snapshot [force]`, `pulls [n]`, `keep <n>`, `export [brief|pulls]` (JSON with no `|` characters), `reset [snapshots|pulls|all]` with a Yes/No dialog, `autolog`, `debug`.
-- **Debug only now:** `/fpl probe` and `/fpl probe cleu` need `/fpl debug on` first, like the new `/fpl errors`. The probe now also tries the APIs that 0.2.0 assumes, prints every rank field of one talent node, and reports the recorder's state. A refused `/fpl probe cleu` is saved like a capture, so `/fpl probe cleu stop` shows the refusal.
-- **SavedVariables schema 2.** A schema-1 file is upgraded on login; debug mode and the last probe output are kept. A file from a newer version is never changed: that session records in memory only and says so.
+- Character snapshots. Sheet stats, buffs with their caster, talents (through the trait API), the whole spellbook with tooltips, equipped items with item strings, stats and tooltips, and the gear and consumables in your bags. Taken 8 s after login, after a level-up, a gear, talent or spellbook change, and on `/fpl snapshot`. Never in combat (queued until combat ends, retries included). An unchanged snapshot is not stored; transmog and equipment-set lines, a weapon oil's time left and the vendor-refund timer don't count as changes. Missing item data is retried up to 3 times. The latest 20 snapshots are kept whole and 200 in all.
+- Text archive: every distinct tooltip and description is kept once, with the first and last snapshot that had it, so trimming old snapshots loses no text.
+- Bank scan when the bank is open.
+- Pull windows: combat start and end to the millisecond (with the clock's error bound), buffs at the start and which of them you cast, target, deaths, and a check 2 s into each pull of which values the game hides in combat. Each new buff's name, description and tooltip are stored once. The last 300 pulls are kept (`/fpl keep`).
+- Automatic combat logging in dungeons and raids (`/fpl autolog on|off`). It only switches off logging it switched on itself, and reminds you once if advanced logging is off.
+- Commands: status, `snapshot [force]`, `pulls [n]`, `keep <n>`, `export [brief|pulls]` (JSON with no `|` characters), `reset [snapshots|pulls|all]` with a Yes/No dialog, `autolog`, `debug`.
+- Debug only: `/fpl probe` and `/fpl probe cleu` need `/fpl debug on` first, like the new `/fpl errors`. The probe now also tries the APIs that 0.2.0 assumes, prints every rank field of one talent node, and reports the recorder's state. A refused `/fpl probe cleu` is saved like a capture, so `/fpl probe cleu stop` shows the refusal.
+- SavedVariables schema 2. A schema-1 file is upgraded on login; debug mode and the last probe output are kept. A file from a newer version is never changed: that session records in memory only and says so.
 - Errors in any part are logged (last 30) and reported once in chat, and never stop the other parts. No value the game hides is ever compared, stored or used as a key. Every code path that can run in combat was reviewed for this: a buff record the game hides makes the pull use the buffs seen before it, an unreadable spellbook line or slot marks the snapshot incomplete instead of silently shortening it, hidden event arguments are never compared or formatted, and no snapshot is taken while a pull is under way.
 - Docs: the `UnitStat` and `UnitArmor` positions are labelled as the 12.x engine returns them (the "positive" value includes gear).
 - Adds `tests/`: a Lua 5.1 mock of the Forever client, built from the probe output, and tests for the addon.
 
-## Unreleased (2026-12-08): combat log parser
+## Combat log parser (2026-12-08)
 
 - Per-pull summaries now come from the game's combat log file rather than the addon, because Forever blocks the combat-log event for addons.
 - Adds `scripts/parse_combatlog.py`. It reads `COMBAT_LOG_VERSION` 22 advanced logs, splits them into pulls (5 s gap), and writes schema-1 pull records to `inputs/`. `--summary` prints the model's LOG inputs: incoming attack table, block bonuses by Holy Shield and Redoubt with standard errors, swing rate and size, specials, white swings, per-ability crits, misses and spell-power fits, casts and costs, mana gains, regen, and `OUT5_FRAC`.
@@ -245,32 +261,32 @@ A review of Phase 4 against the Zul'Farrak data found these; each is fixed and t
 
 ## 0.1.3 (2026-12-08): second probe round
 
-- **Fix:** booleans printed as `<boolean>`; they now print as `true` or `false`.
-- **New probes:**
-  - **Talents:** new-style trait trees (`C_ClassTalents` and `C_Traits` configs, trees, nodes, ranked nodes), plus `C_SpecializationInfo`.
-  - **Tooltips:** `C_TooltipInfo` for spells and items, the corrected `SetSpellBookItem` argument, and the spell tooltip text.
-  - **Restricted APIs:**
+- Fix: booleans printed as `<boolean>`; they now print as `true` or `false`.
+- New probes:
+  - Talents: new-style trait trees (`C_ClassTalents` and `C_Traits` configs, trees, nodes, ranked nodes), plus `C_SpecializationInfo`.
+  - Tooltips: `C_TooltipInfo` for spells and items, the corrected `SetSpellBookItem` argument, and the spell tooltip text.
+  - Restricted APIs:
     - whether `LoggingCombat` may be called (it is set to the state it already has, so nothing changes);
     - the `C_CombatLog`, `C_DamageMeter` and `C_RestrictedActions` namespaces;
     - `UnitPowerPercent`.
-  - **Searches:** global function names containing Defense, Expertise, Talent, Threat, CombatLog, Logging, Secret or Rating, and the `Enum.BagIndex` values.
-- **Events:** `LEARNED_SPELL_IN_TAB`, which doesn't exist on Forever, is replaced by trying `LEARNED_SPELL_IN_SKILL_LINE`, `COMBAT_RATING_UPDATE`, `UNIT_STATS`, `PLAYER_LEVEL_CHANGED` and `SKILL_LINES_CHANGED`.
+  - Searches: global function names containing Defense, Expertise, Talent, Threat, CombatLog, Logging, Secret or Rating, and the `Enum.BagIndex` values.
+- Events: `LEARNED_SPELL_IN_TAB`, which doesn't exist on Forever, is replaced by trying `LEARNED_SPELL_IN_SKILL_LINE`, `COMBAT_RATING_UPDATE`, `UNIT_STATS`, `PLAYER_LEVEL_CHANGED` and `SKILL_LINES_CHANGED`.
 - `stripMarkup` now removes the new `|cnIQ3:` colour code in item links.
 - Compatibility-layer choices are now marked as confirmed on Forever, and the README records what the probe found.
 
 ## 0.1.2 (2026-12-08): hidden ("secret") values
 
-- **Fix:** the probe crashed at `UnitPower(player,0)`, which returns a hidden ("secret") value on Forever even out of combat. Rounding it is not allowed and taints execution. The formatter now checks with `issecretvalue` first and shows `<secret>`, or `<secret:text>` if `tostring` is allowed.
+- Fix: the probe crashed at `UnitPower(player,0)`, which returns a hidden ("secret") value on Forever even out of combat. Rounding it is not allowed and taints execution. The formatter now checks with `issecretvalue` first and shows `<secret>`, or `<secret:text>` if `tostring` is allowed.
 - Each probe section now runs on its own, and so does each call's formatting, so one failure costs a single line or section instead of the whole probe.
 
 ## 0.1.1 (2026-12-08): blocked combat-log event
 
-- **Fix:** `/reload` raised `ADDON_ACTION_FORBIDDEN` because the login loop registered `COMBAT_LOG_EVENT_UNFILTERED`, which the Forever client blocks for addons, as the 12.x retail engine does. That event is now tried only by `/fpl probe cleu`.
+- Fix: `/reload` raised `ADDON_ACTION_FORBIDDEN` because the login loop registered `COMBAT_LOG_EVENT_UNFILTERED`, which the Forever client blocks for addons, as the 12.x retail engine does. That event is now tried only by `/fpl probe cleu`.
 - The probe now records which call the client blocked: it listens for `ADDON_ACTION_FORBIDDEN` / `ADDON_ACTION_BLOCKED` and shows the call that was running. A blocked call doesn't raise a Lua error, so `pcall` alone missed it.
 - The probe now also checks for `C_DamageMeter`, `issecretvalue` and `C_RestrictedActions`, the 12.x replacements and restrictions.
 - Event handlers now run under `pcall`, so a failed combat sample can't break the addon.
 
-## 0.1.0 (2026-12-08): Phase 0, API probe
+## 0.1.0 (2026-12-08): API probe
 
 - Adds `/fpl probe`, which reports for every API the later phases need whether it is missing, raises an error, or works, with sample return values (full return lists, nils included). It covers build info, stats, talents, the spellbook and its tooltips, items and bags, auras, combat and unit APIs, and event registration.
 - Adds `/fpl probe cleu`, which captures sample combat-log events involving the player so the argument layout can be confirmed.

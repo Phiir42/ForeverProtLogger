@@ -31,5 +31,55 @@ class Records(unittest.TestCase):
         self.assertNotIn("mithril_spike", recs[0])
 
 
+    def test_every_candidate_list_loads(self):
+        for path in sorted((ROOT / "config" / "candidates").glob("*.yaml")):
+            spec = yaml.safe_load(path.read_text(encoding="utf-8"))
+            recs = pi.records(spec, 1.25)
+            self.assertEqual(len({bis.item_key(r["link"]) for r in recs}), len(recs), path.name)
+            for r in recs:
+                if r["equip_loc"] in ("INVTYPE_WEAPON", "INVTYPE_WEAPONMAINHAND"):
+                    self.assertTrue(all(r["weapon"][k] > 0 for k in ("min", "max", "speed")), r["name"])
+
+
+class Enhancements(unittest.TestCase):
+    def test_valued_with_each_profiles_weights(self):
+        cache = {"profiles": [{"label": "A", "weights": {"Spell power": 0.5, "Armor": 0.05}},
+                              {"label": "B", "weights": {"Spell power": 0.4}}]}
+        spec = {"enhancements": [dict(name="Kit", count=4, stats={"Spell power": 5, "Armor": 32}),
+                                 dict(name="Elixir", stats={"Spell power": 40})]}
+        kit, elixir = pi.enhancements(cache, spec)
+        self.assertEqual(kit["name"], "Kit x4")
+        self.assertAlmostEqual(kit["cells"][0], 4 * (2.5 + 1.6))
+        self.assertIsNone(kit["cells"][1])               # B has no armor weight: no value rather than a wrong one
+        self.assertAlmostEqual(elixir["cells"][1], 16.0)
+        self.assertIn("| Kit x4 | +16.4 | — |", pi.enhancement_table(cache, [kit, elixir]))
+
+    def test_an_enchant_on_listed_slots_is_net_of_the_one_it_replaces(self):
+        cache = {"profiles": [{"label": "A", "weights": {"Spell power": 0.5, "Armor": 0.05, "Strength": 0.2}}]}
+        spec = {"enhancements": [dict(name="Kit", slots=[7, 10], stats={"Spell power": 5, "Armor": 32})]}
+        worn = [dict(slot=10, enchant={"Strength": 7}), dict(slot=7, enchant={})]
+        kit, = pi.enhancements(cache, spec, worn)
+        self.assertEqual(kit["name"], "Kit x2")
+        self.assertAlmostEqual(kit["cells"][0], 2 * (2.5 + 1.6) - 7 * 0.2)
+
+    def test_an_empty_slot_gets_no_kit_and_an_unread_enchant_is_named(self):
+        cache = {"profiles": [{"label": "A", "weights": {"Spell power": 0.5, "Armor": 0.05}}]}
+        spec = {"enhancements": [dict(name="Kit", slots=[5, 10], stats={"Spell power": 5, "Armor": 32})]}
+        worn = [dict(slot=5, name="Chest", enchant={}, unscored=["Enchanted: +100 Health"])]
+        kit, = pi.enhancements(cache, spec, worn)
+        self.assertEqual(kit["name"], "Kit")
+        self.assertAlmostEqual(kit["cells"][0], 2.5 + 1.6)
+        self.assertIn("'Enchanted: +100 Health' on Chest", kit["note"])
+
+    def test_item_level_and_unread_enchants(self):
+        cache = {"profiles": [{"label": "A", "weights": {"Spell power": 0.5, "Armor": 0.05}}]}
+        spec = {"enhancements": [dict(name="Kit", slots=[5, 10], min_item_level=35, stats={"Spell power": 6})]}
+        worn = [dict(slot=5, name="Chest", item_level=30, enchant={}),
+                dict(slot=10, name="Gloves", item_level=40, enchant={}, link="|Hitem:1:866::|h[Gloves]|h")]
+        kit, = pi.enhancements(cache, spec, worn)
+        self.assertAlmostEqual(kit["cells"][0], 3.0)     # the item-level-30 chest can't take it
+        self.assertIn("enchant on Gloves the export couldn't read", kit["note"])
+
+
 if __name__ == "__main__":
     unittest.main()

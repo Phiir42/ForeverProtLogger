@@ -1,3 +1,5 @@
+"""The tooltip score module (ItemScores.lua) in the mock client: score lines, staleness checks, approximate
+estimates, equipped-item values and the cases that show no lines."""
 import os
 import unittest
 

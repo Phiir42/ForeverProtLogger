@@ -972,6 +972,10 @@ local function build()
 end
 
 -- Hands the state to the styled view; after an error in it the plain text comes back.
+-- The aura the PC tables pick (R.aura, from R.bestAura), as plain strings for the panel's change check.
+local function auraName(a) return type(a) == "table" and type(a.name) == "string" and a.name or nil end
+local function auraRunning(a) return type(a) == "table" and type(a.running) == "string" and a.running or nil end
+
 local function draw(state)
     if not R.view then return end
     local ok, err = pcall(R.view.render, state)
@@ -1076,7 +1080,7 @@ function R.refresh()
     local s = settings()
     draw({ profile = profile, why = why, pick = pick, lost = R.lost, buffs = not R.pull and glowing or nil,
         spells = d.spells, new = d.new, when = WHEN, compact = s.compact == true, rows = tonumber(s.rows) or 8,
-        width = tonumber(s.width) })
+        width = tonumber(s.width), eui = s.eui == true, aura = auraName(R.aura), aura_running = auraRunning(R.aura) })
 end
 
 function R.show(on)
@@ -1267,6 +1271,11 @@ function R.command(arg, say, value)
         s.fade = s.fade == false
         R.dirty = true
         say("rotation panel fade: " .. (s.fade and "on" or "off"))
+    elseif arg == "eui" then
+        s.eui = not s.eui
+        R.dirty = true
+        say("rotation panel EllesmereUI style: " .. (s.eui and "on" or "off")
+            .. ((s.eui and type(EllesmereUI) ~= "table") and " (EllesmereUI isn't loaded, so nothing changes)" or ""))
     elseif arg == "compact" then
         s.compact = not s.compact
         R.dirty = true
@@ -1302,6 +1311,7 @@ function R.command(arg, say, value)
             .. tostring(s.width or "auto") .. ")")
         say("/fpl rotation fade           fade out of combat with no enemy targeted (now "
             .. (s.fade == false and "off" or "on") .. ")")
+        say("/fpl rotation eui            use EllesmereUI's accent colour and font (now " .. (s.eui and "on" or "off") .. ")")
         say("/fpl rotation compact        hide the conditions and notes (now " .. (s.compact and "on" or "off") .. ")")
         say("/fpl rotation rows <3-8>     how many abilities the list shows (now " .. tostring(s.rows or 8) .. ")")
         say("/fpl rotation buttons        action bar glow on or off")

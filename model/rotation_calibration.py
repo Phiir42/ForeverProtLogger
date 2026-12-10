@@ -5,6 +5,10 @@ import model_modes
 
 
 def calibrate(model, data, encounter, spells, *, mana=None, spell_power=None):
+    """Run the stat-weight model with Holy Shield off, on, and with the Crusader bonus.
+
+    Returns (RotationRules fields, direct per-cast values, the intermediate evidence).
+    """
     state, _, _ = model_modes.merged(model, data, "buff_independent")
     c, a = state["CHAR"].copy(), state["ASSUMPTIONS"]
     if mana is not None:

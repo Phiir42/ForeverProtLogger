@@ -49,6 +49,10 @@ O.CONTROLS = {
     { "slider", "scale", "Scale", "Panel size.", 1,
         function() return tonumber(rotationSettings().scale) or 1 end,
         function(v) rotation("scale", math.floor(v * 100 + 0.5) / 100) end, min = 0.5, max = 2, step = 0.05 },
+    { "check", "eui", "Match EllesmereUI style",
+        "Use EllesmereUI's accent colour and font on the panel. Without EllesmereUI, nothing changes.", false,
+        function() return rotationSettings().eui == true end,
+        function(v) if (rotationSettings().eui == true) ~= v then rotation("eui") end end },
     { "check", "compact", "Compact", "Hides the conditions and notes.", false,
         function() return rotationSettings().compact == true end,
         function(v) if (rotationSettings().compact == true) ~= v then rotation("compact") end end },
@@ -96,6 +100,13 @@ O.CONTROLS = {
         function(v) fpl("debug " .. (v and "on" or "off")) end },
 }
 
+-- One line for a first run: what to do on the PC when no scores or rotation table are installed.
+function O.firstRun()
+    if FPLGearScores == nil and FPLRotationData == nil then
+        return "Nothing from your PC yet: run pipeline\\fpl_refresh.py there, then /reload."
+    end
+end
+
 function O.version()
     local fn = (C_AddOns and C_AddOns.GetAddOnMetadata) or GetAddOnMetadata
     local ok, v = pcall(fn, NAME, "Version")
@@ -122,6 +133,8 @@ local function buildSettings()
     local headers = layout and type(CreateSettingsListSectionHeaderInitializer) == "function"
     if headers then
         layout:AddInitializer(CreateSettingsListSectionHeaderInitializer(NAME .. " " .. (O.version() or "")))
+        local first = O.firstRun()
+        if first then layout:AddInitializer(CreateSettingsListSectionHeaderInitializer(first)) end
     end
     for _, c in ipairs(O.CONTROLS) do
         if c.header then
@@ -169,6 +182,13 @@ local function buildLegacy()
     title:SetPoint("TOPLEFT", 16, -16)
     title:SetText(NAME .. " " .. (O.version() or ""))
     local y = -48
+    local first = O.firstRun()
+    if first then
+        local line = panel:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
+        line:SetPoint("TOPLEFT", 16, -40)
+        line:SetText(first)
+        y = y - 20
+    end
     local boxes = {}
     for _, c in ipairs(O.CONTROLS) do
         if c[1] == "button" then
@@ -193,7 +213,8 @@ local function buildLegacy()
     local hint = panel:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
     hint:SetPoint("TOPLEFT", 16, y - 8)
     hint:SetJustifyH("LEFT")
-    hint:SetText("Scale: /fpl rotation scale <0.5-2>. Pull size: /fpl rotation auto|boss|1|2-4|5+.\n"
+    hint:SetText("Scale: /fpl rotation scale <0.5-2>. Width: /fpl rotation width <220-420|auto>.\n"
+        .. "Abilities shown: /fpl rotation rows <3-8>. Pull size: /fpl rotation auto|boss|1|2-4|5+.\n"
         .. "Combat logging: /fpl autolog on|instance|off.")
     panel:SetScript("OnShow", function()
         for _, b in ipairs(boxes) do b.box:SetChecked(b.get() and true or false) end
