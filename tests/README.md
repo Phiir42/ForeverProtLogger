@@ -10,7 +10,7 @@ expects.
 |---|---|
 | `wowmock.lua` | The mock (Lua 5.1, one global control table `Mock`). |
 | `harness.py` | Python side: `Game` (one client session), the SavedVariables writer, slpp helpers. |
-| `test_addon.py` | The 21 scenarios of `docs/addon-design.md` ("Test scenarios"), classes `S01`-`S21` (`S20`: every stored field has the design's name; `S21`: the threat samples, driven by `Mock.setThreat`), run against `ForeverProtLogger/`. |
+| `test_addon.py` | The 21 scenarios of `docs/addon-design.md` ("Test scenarios"), classes `S01`-`S21` (`S20`: every stored field has the design's name; `S21`: the threat samples, driven by `Mock.setThreat`), run against `addon/ForeverProtLogger/`. |
 | `test_mock_fidelity.py` | Runs the 0.1.3 release in the mock and compares its `/fpl probe` output with the real client's, with and without the assumed APIs. |
 | `test_mock_selftest.py` | Tests of the mock and the harness alone (no addon loaded). |
 | `test_mock_addon_checks.py` | Checks `test_addon.py` without running it: names, call signatures, harness and Mock attributes, regular expressions, and the controls its scenarios drive. |
@@ -21,6 +21,34 @@ expects.
 | `test_fpl_export.py` | Tests for `pipeline/fpl_export.py`: buff text parsing (two stats in one text, numbers left unread) and the buff table (an unknown buff stops the export), another paladin's aura, weapon oils, `KINGS`, Camp Benefits parts, the buff-independent arithmetic, tooltip coefficients by level, item lines (only `Equip:` lines are stats; set lines with piece counts), enchants, pull matching (a stray swing is turned down), the default selection's bounds, start mana, the coefficient rules, spell ranks, log values on hand-made pulls (Judgement rate, ranks, sample sizes), the snapshot's buffs against the pulls', patches in the selection and the diff, Righteous Fury's tooltip and the Improved Righteous Fury check, the log attack power calibration, standard errors, and the diff flags; then the whole export on the real Zul'Farrak data when it is on this machine (skipped otherwise). |
 | `test_model_modes.py` | Tests for the model's `--inputs`, `--char`, `--per-pull` and `--gear` modes (`model/model_modes.py`): merging an inputs file over the model's numbers, Righteous Fury's bonuses as inputs, per-pull averaging and the pulls left out, the model's `swaps` reruns, the general-purpose weights, item comparisons (rings against each worn ring, the model's own pick, lost hit, empty slots, enchants on both items, set bonuses lost or turned on, weapon swaps, slots it can't handle, the bank's scan date), and that the model with no arguments prints `fixtures/model_default_output.txt`. |
 | `test_threat_join.py` | Tests for `pipeline/threat_join.py` on a made-up combat log and pull: reading the addon's samples, which log line lands in which interval, the target's GUID taken from the log when the game hid it, the time shift, the single-ability summary and the CSV. |
+| `test_item_scores.py` | The tooltip score module (`ItemScores.lua`) in the mock: score lines, staleness checks, approximate estimates, equipped-item values and the cases that show no lines. |
+| `test_rotation_display.py` | The rotation display (`Rotation.lua`) in the mock, including the aura glow. Whether the Forever client gives plain spell IDs, cooldowns and nameplate threat in combat is what the per-pull `reads` record shows in game. |
+| `test_rotation_frame.py` | The styled rotation panel (`RotationFrame.lua`) in the mock. The mock stores what the view sets and draws nothing, so the look needs a check in game. |
+| `test_options.py` | The settings page (`Options.lua`) and the minimap launcher (`Launcher.lua`), with a prelude standing in for the Settings API and the minimap, which the mock lacks. |
+| `test_settings_coverage.py` | Every setting on the settings page has a `/fpl` command, a control, a tooltip and a default that a fresh install reads. |
+| `test_load_order.py` | Every `.toc` file loads in order, and the commands, panel, tooltips and launcher run without a Lua error with no PC tables, empty ones, older formats and wrong types. |
+| `test_shared_snapshots.py` | A snapshot section equal to the next snapshot's is stored once (`Snap.SHARED`) and read back whole by the addon and by `fpl_export.load_sv`. |
+| `test_deploy.py` | `tools/deploy.ps1` and the key bindings (`Bindings.xml`). |
+| `test_build_item_scores.py` | `pipeline/build_item_scores.py`: which pulls feed each encounter group, the check that a cached export comes from the same recording, and item variant keys. |
+| `test_score_pipeline.py` | Runs the score generator and loads its Lua output through the installed addon's `.toc`. |
+| `test_encounter_scores.py` | `model/encounter_scores.py`: per-encounter item scores (set bonuses, dual slots, lost hit, unmodeled effects), worn-item values and aura values. |
+| `test_prescore_items.py` | `pipeline/prescore_items.py`: candidate lists become item records the gear scorer accepts. |
+| `test_ability_formulas.py` | `model/ability_formulas.py` and `pipeline/rotation_theory.py`, with no SavedVariables or logs. |
+| `test_rotation_search.py` | `model/rotation_search.py`: the rotation rules (global cooldown, Judgements, seals, Consecration ticks, Holy Shield charges, mana refunds) and the priority, replay and search functions. |
+| `test_rotation_conditions.py` | `pipeline/rotation_conditions.py`: cooldown and Holy Shield state carried into a pull, and opening mana and the mana budget from the log. |
+| `test_rotation_observations.py` | `pipeline/rotation_observations.py`: spellbook ranks, global cooldowns, talent-adjusted cooldowns, and the player's casts, costs and enemy health in a pull. |
+| `test_rotation_ranks.py` | `pipeline/rotation_ranks.py`: Consecration rank estimates from the current tooltips and their spell power coefficients. |
+| `test_rotation_report.py` | `pipeline/rotation_report.py`: the addon table, observed target lifetimes, per-cast scores against the gear model, and the Zul'Farrak comparison when the local exports exist. |
+| `test_reckoning_rate.py` | `pipeline/reckoning_rate.py`: procs credited to the block or crit taken just before them, with the 1.5 s block lockout. |
+| `test_redoubt.py` | Redoubt in the swing simulator: by default every melee swing at you can proc it. |
+| `test_resistance.py` | Resistance in the model: it scales the logged magic damage of its school by the change in the average resisted. |
+| `test_target_effects.py` | Effects on the target: `fpl_export`'s aura tracking on mobs, the hits left out of the damage values, and `pipeline/target_effects.py`'s survey. |
+| `test_fpl_refresh.py` | `pipeline/fpl_refresh.py`: choosing the run and the reference export, installing the tables, and the watcher's retries, step timeouts and file-error guards. |
+| `test_docs_flags.py` | Every command-line flag of a pipeline script is described in `docs/pc-tools.md` under the heading that names the script. |
+| `test_import_paths.py` | The pipeline and model modules the tests import come from this checkout. |
+| `local_data.py` | Where tests that read recorded data find the SavedVariables (`inputs\sv-pinned\` first), and the skip message when a snapshot they need is slimmed. |
+| `checkout_paths.py` | Puts this checkout's `tests/`, `pipeline/` and `model/` first on the import path; test modules that import pipeline or model code import it first. |
+| `measure_cost.py`, `measure_scenarios.py` | Not tests: scripts that count the addon's Lua work and allocation in the mock, run as `.venv\Scripts\python.exe tests\measure_cost.py`. |
 | `fixtures/sv_v1_real.lua` | A real schema-1 SavedVariables file written by the client. |
 | `fixtures/model_default_output.txt` | What `forever_prot_weights_model.py` prints with no arguments: regenerated on purpose when a model change moves the default weights. |
 | `fixtures/ForeverProtLogger-0.1.3.lua` | The release that produced `probe-0.1.3.txt` (used only by the fidelity test). |
@@ -46,12 +74,12 @@ That runs everything. To run only the mock's own tests, or only the addon's:
 
 ```powershell
 .venv\Scripts\python -m unittest discover -s tests -p "test_mock_*.py" -v
-.venv\Scripts\python -m unittest discover -s tests -p "test_a*.py" -v
+.venv\Scripts\python -m unittest discover -s tests -p "test_addon*.py" -v
 .venv\Scripts\python -m unittest discover -s tests -p "test_client_*.py" -v
 ```
 
 `test_addon.py`, `test_addon_records.py` and `test_client_behavior.py` test the addon in
-`ForeverProtLogger/` (files from its `.toc`). The `test_mock_*` files do not load it.
+`addon/ForeverProtLogger/` (files from its `.toc`). The `test_mock_*` files do not load it.
 
 To check that a `test_addon_records.py` or `test_client_behavior.py` test catches the bug it
 was written for, run it against an older copy of the addon (a single `.lua` file), for example the last commit's:
@@ -87,7 +115,7 @@ assert g.errors == [] and g.secret_path() is None
 
 - `Game(addon_files=None, sv_file=None, sv_text=None, unverified=True, keep_unverified=None,
   prelude=None, toc=None, echo=False)`: `addon_files=[]` loads no addon (use this for tests
-  of the mock; `Game()` loads `ForeverProtLogger/`); `unverified=False` calls
+  of the mock; `Game()` loads `addon/ForeverProtLogger/`); `unverified=False` calls
   `Mock.removeUnverified()` before anything is loaded, `keep_unverified=[...]` keeps the named
   entries (e.g. `["C_Timer.After callback firing"]`); `prelude` is Lua run before the
   addon's files (e.g. `"C_TooltipInfo.GetInventoryItem = nil"` to force a fallback the addon
