@@ -68,6 +68,7 @@ def V(value, source, n=None, se=None, note=None):
 
 
 def rnd(x, nd=4):
+    """x rounded to nd places when it is a float, None for NaN or infinity; other values unchanged."""
     if isinstance(x, float):
         if math.isnan(x) or math.isinf(x):
             return None
@@ -161,6 +162,7 @@ def lines_of(rec):
 
 
 def snapshots(db):
+    """The snapshot tables in the saved data, sorted by ID."""
     return sorted((s for s in as_list(db.get("snapshots")) if isinstance(s, dict)), key=lambda s: s.get("id", 0))
 
 
@@ -278,15 +280,18 @@ def gear_key(snap, consts):
 
 
 def talent_key(snap):
+    """Sorted (talent name, rank) pairs for a snapshot's ranked talents."""
     t = snap.get("talents") or {}
     return tuple(sorted((n.get("name"), n.get("rank")) for n in as_list(t.get("nodes")) if isinstance(n, dict) and n.get("rank")))
 
 
 def level_of(snap):
+    """Character level from a snapshot's header."""
     return (snap.get("header") or {}).get("level")
 
 
 def holy_sp(snap):
+    """Holy spell damage bonus from a snapshot (GetSpellBonusDamage school 2), or None."""
     return saved_num(lua_array_value((snap.get("stats") or {}).get("GetSpellBonusDamage"), 2))
 
 
@@ -321,6 +326,7 @@ def model_predates(pulls, consts):
 
 
 def patch_brief(p):
+    """Name, date and keys of a constants.yaml patch."""
     return dict(name=p.get("name"), date=str(p.get("date")), keys=list(p.get("keys") or []))
 
 
@@ -366,6 +372,7 @@ def snapshot_at(snaps, t):
 
 
 def epoch_of(iso):
+    """Epoch seconds of a local ISO time; raises Stop for unreadable text."""
     try:
         return dt.datetime.fromisoformat(iso).timestamp()
     except (ValueError, OverflowError, OSError):
@@ -373,11 +380,14 @@ def epoch_of(iso):
 
 
 def recorded_pulls(db):
+    """The addon's saved pulls that have a start time, sorted by start."""
     return sorted((p for p in as_list(db.get("pulls")) if isinstance(p, dict) and saved_num(p.get("start"))),
                   key=lambda p: p["start"])
 
 
 def pull_in_instance(pull, instance):
+    """True when a saved pull passes the lowercase --instance filter: none, "any" instance, or an
+    instance or zone name."""
     if not instance:
         return True
     if instance == "any":
@@ -562,6 +572,8 @@ def find_logs(consts, extra, t_from, t_to):
 
 
 def parse_logs(paths, consts):
+    """Pulls from native combat logs with their log name, epoch start (t0) and end (t1) and boss encounters,
+    and one parse summary per log."""
     pulls, meta = [], []
     for path in paths:
         pr = pc.Parser(consts, combatant=True)
@@ -725,6 +737,9 @@ def weapon_enchant_history(snaps, events, consts):
 
 
 def weapon_enchant_for_pull(log_pull, addon_pulls, timeline):
+    """Main-hand enchant state at a pull's start, its changes during the pull, and the state at each
+    addon pull's start. A time before the first observation, or with a change at that exact
+    time, reads as unknown."""
     stamps, history = timeline
     def state_at(stamp):
         i = bisect.bisect_right(stamps, stamp) - 1
@@ -1098,6 +1113,7 @@ def talents(snap):
 
 
 def rank_no(rank):
+    """The number in a spell rank text such as "Rank 3", or 0."""
     m = re.search(r"(\d+)", rank or "")
     return int(m.group(1)) if m else 0
 
@@ -1115,10 +1131,12 @@ def spellbook(snap):
 
 
 def spell_text(sp):
+    """Tooltip text of a spellbook record, or its description."""
     return " ".join(lines_of(sp)) or (sp.get("desc") or "")
 
 
 def mana_cost(sp):
+    """Mana cost of a spellbook record, or 0 when it has none."""
     for c in as_list(sp.get("cost")):
         if isinstance(c, dict) and c.get("name") == "MANA":
             return c.get("cost")
@@ -1311,6 +1329,7 @@ def set_bonuses(records):
 
 
 def items_section(db, snap, consts, rp):
+    """Item records for equipped gear, active set bonuses, bags and bank, with level, bag scan and gear slots."""
     lvl = level_of(snap)
     eq = [item_record(i, consts, rp, lvl) for i in as_list(snap.get("equipped")) if isinstance(i, dict)]
     bags = [item_record(i, consts, rp, lvl) for i in as_list((snap.get("bags") or {}).get("gear")) if isinstance(i, dict)]
@@ -1321,6 +1340,7 @@ def items_section(db, snap, consts, rp):
 
 
 def main_hand(snap, consts, rp):
+    """Weapon fields of the equipped main-hand item record, or None."""
     for i in as_list(snap.get("equipped")):
         if isinstance(i, dict) and i.get("slot") == consts["inventory_slots"]["main_hand"]:
             return item_record(i, consts, rp, level_of(snap)).get("weapon")
@@ -1459,6 +1479,7 @@ def camp_parts(text):
 
 
 def aura_text(aura, buff_info):
+    """Description of an aura from its tooltip or buff_info, without spell ID and time-left lines."""
     info = buff_info.get(aura.get("spell_id")) or buff_info.get(str(aura.get("spell_id"))) or {}
     lines = lines_of(aura)[1:] or lines_of(info)[1:]
     lines = [ln for ln in lines if not re.match(r"^(Spell ID: \d+|.*remaining$)", ln)]
@@ -1466,6 +1487,7 @@ def aura_text(aura, buff_info):
 
 
 class UnknownBuffs(Stop):
+    """Stop that lists active buffs missing from the buff table or whose text the export can't fully read."""
     def __init__(self, items, known=()):
         self.items, self.known = items, list(known)        # the snapshot's other auras, classified
         rows = []
@@ -1606,6 +1628,7 @@ def buff_sum(auras, key):
 
 
 def stat_mult(auras):
+    """Product of the stat_mult effects of auras."""
     m = 1.0
     for b in auras:
         m *= b["effects"].get("stat_mult", 1.0)
@@ -1907,6 +1930,7 @@ def lua_array_value(values, position):
 
 
 def unit_stat(st, i):
+    """Stat i (0 Strength to 4 Spirit) from a snapshot's stats: the second value of UnitStat row i + 1, or None."""
     row = lua_array_value(st.get("UnitStat"), i + 1)
     return saved_num(lua_array_value(row, 2))
 
@@ -1935,6 +1959,7 @@ def resistances_in_pulls(snaps, in_effect):
 
 
 def char_recorded(snap, auras):
+    """CHAR values as recorded in a snapshot's stats, buffs included. MP5 adds the camp's Mana Well."""
     st, h = snap.get("stats") or {}, snap.get("header") or {}
     c = {}
     S = "snapshot"
@@ -1988,6 +2013,7 @@ REMOVED_KINDS = frozenset(("group", "camp", "world", "consumable", "proc"))
 
 
 def helpful_auras(snap):
+    """A snapshot's auras with filter HELPFUL, the default when none is saved."""
     return [a for a in as_list(snap.get("auras")) if isinstance(a, dict) and (a.get("filter") or "HELPFUL") == "HELPFUL"]
 
 
@@ -2154,6 +2180,7 @@ def buff_independent(rec, auras, consts, conv, items, weapon):
 # Block value check
 # ---------------------------------------------------------------------------
 def block_value_check(items, strength, consts, shield_spec):
+    """GetShieldBlock against shield_spec x (shield block + item block value) + Str / STR_PER_BV + BV_OFFSET."""
     shield = [i for i in items["equipped"] if i.get("equip_loc") == "INVTYPE_SHIELD"]
     sh_block = 0
     for i in shield:
@@ -2612,6 +2639,7 @@ def choose_coefs(tips, probe, consts, model, bootstrap_errors=None):
 
 
 def talent_values(tal, book, lv, se, n_pulls):
+    """TALENTS values from talent ranks and texts, spellbook cooldowns and the pulls' block and crit counts."""
     t = {}
     S, T = "snapshot", "tooltip"
     P = f"pulls:n={n_pulls}"
@@ -2781,6 +2809,7 @@ def reason_counts(why):
 
 
 def assumption_values(tal, book, lv, se, n_pulls, conv, items, auras, consts, model, rec, coefs, tips):
+    """ASSUMPTIONS values from tooltips, the snapshot and the pulls, or kept from the model with a reason."""
     a = {}
     T, S = "tooltip", "snapshot"
     P = f"pulls:n={n_pulls}"
@@ -3057,6 +3086,7 @@ def rf_mitigation(pairs, consts, buff_info, tooltip):
 
 
 def not_filled(asm):
+    """Keys the export doesn't measure, with the reason: fixed modelling choices and values kept from the model."""
     out = {
         "RF": "Whether Righteous Fury's extra Holy threat (RF_HOLY) adds to its bonus to all threat (RF_ALL: x2.7 with "
               "the tooltip's 80% and 90%) or multiplies it (x3.42). The first threat samples beside a log (9 Dec, 13 "
@@ -3076,6 +3106,7 @@ def not_filled(asm):
 # Model and diff
 # ---------------------------------------------------------------------------
 def load_model(path=MODEL_PATH):
+    """The weights model file at path, loaded as a module."""
     spec = importlib.util.spec_from_file_location("forever_prot_weights_model", path)
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
@@ -3112,6 +3143,7 @@ def diff_rows(export, model, tol):
 
 
 def print_diff(rows, out=None, patches=None):
+    """Print diff_rows as a table, the flagged count, and the patches that changed values after the model's logs."""
     out = out or sys.stdout
     def fmt(x):
         return "-" if x is None else (f"{x:.4g}" if isinstance(x, float) else str(x))
@@ -3137,6 +3169,7 @@ def print_diff(rows, out=None, patches=None):
 # Main
 # ---------------------------------------------------------------------------
 def build(args, consts, out=None):
+    """The export and the loaded model for the selected snapshot and pulls. Prints the selection and notes to out."""
     out = out or sys.stdout
     sv_path = args.sv or consts["paths"]["saved_variables"]
     db = load_sv(sv_path)
