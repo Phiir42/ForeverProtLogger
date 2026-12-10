@@ -164,6 +164,11 @@ class ItemScoresTest(unittest.TestCase):
         self.game.advance(0.1)
         self.assertIn(BOSS, self.render())
         self.assertGreater(self.game.G.TestNodeReads, 0)
+        # Staged talent changes with no event: a gear event still withholds the scores.
+        self.game.lua.execute("Mock.stagedTalents = true")
+        self.game.fire("UNIT_INVENTORY_CHANGED", "player")
+        self.game.advance(0.1)
+        self.assertNotIn(BOSS, self.render())
 
     def test_level_and_character_mismatch(self):
         self.cache["character_guid"] = "Player-1-2"

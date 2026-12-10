@@ -193,6 +193,9 @@ local function checkBaseline(cache)
         end
     end
     if talentsFor ~= cache.talents then talentsOK, talentsFor = nil, cache.talents end
+    -- Staged (unapplied) talent changes may come without an event: asked each time, as talentsMatch does.
+    local config = read(C_ClassTalents and C_ClassTalents.GetActiveConfigID)
+    if plain(config, "number") and C_Traits and read(C_Traits.ConfigHasStagedChanges, config) == true then return nil end
     if talentsOK == nil then talentsOK = talentsMatch(cache.talents) end
     return talentsOK
 end
