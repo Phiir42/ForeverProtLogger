@@ -53,7 +53,7 @@ mitigation and the Krol'dok four-piece bonus. The
   aggro losses and whether the client exposes live Holy spell power at the start of an instance pull (the 13 Durotar
   pulls read it live outdoors). Also cast on one mob while another is engaged and compare the engaged mob's
   readings: `threat_join.py` counts such a cast as threat spread over every mob and leaves the interval out, which
-  hasn't been checked in game. The [README](../README.md#threat-samples-beside-the-log-threat_joinpy) describes the
+  hasn't been checked in game. The [README](../docs/pc-tools.md#threat-samples-beside-the-log-threat_joinpy) describes the
   fields and the fit.
 - **Krol'dok spell power.** In the 6 December log Holy spell power rose from
   67 to 89 after Shadow Oil had expired. The later boss gear records show no
