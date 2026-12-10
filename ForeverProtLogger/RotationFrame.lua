@@ -7,11 +7,21 @@ local V = {}
 FPLRotationView = V
 
 local W, PAD, ICON, ROW, ROW_ICON = 260, 8, 40, 18, 16
-local MUTED_GOLD = { 0.79, 0.70, 0.48 }
+-- Every colour the panel draws, in one place ({ r, g, b } or { r, g, b, a }).
+local C = {
+    panel = { 0.05, 0.05, 0.06, 0.88 }, edge = { 0, 0, 0, 1 }, innerEdge = { 1, 1, 1, 0.07 },
+    separator = { 1, 1, 1, 0.06 }, badge = { 1, 1, 1, 0.08 }, nextBar = { 0.25, 1, 0.38, 0.10 },
+    gold = { 0.79, 0.70, 0.48 },                  -- the header and the next row's number
+    sub = { 0.6, 0.6, 0.6 }, cond = { 0.55, 0.55, 0.55 }, note = { 0.75, 0.75, 0.75 },
+    nextName = { 1, 1, 1 }, name = { 0.72, 0.72, 0.72 }, num = { 0.5, 0.5, 0.5 },
+    badgeText = { 0.95, 0.95, 0.95 }, badgeGuess = { 0.55, 0.55, 0.55 },
+    -- The suggestion's glow matches the action bar glow: gold for the proc flipbook, green for the plain outline.
+    glow = { proc = { 1, 0.82, 0.2 }, outline = { 0.25, 1, 0.38 } },
+    notes = { mana = { 0.56, 0.72, 1 }, new = { 1, 0.75, 0.25 } },    -- the dot before each note
+}
+local function rgb(c) return c[1], c[2], c[3] end
+local function rgba(c) return c[1], c[2], c[3], c[4] or 1 end
 local COND_WIDTH = 120                             -- the most a row's condition takes; the name gets the rest
--- The suggestion's glow matches the action bar glow: gold for the proc flipbook, green for the plain outline.
-local GLOW_COLOR = { proc = { 1, 0.82, 0.2 }, outline = { 0.25, 1, 0.38 } }
-local NOTE_COLOR = { mana = { 0.56, 0.72, 1 }, new = { 1, 0.75, 0.25 } }
 local QUESTION = "Interface\\Icons\\INV_Misc_QuestionMark"
 local ATTACK_ID = 6603
 
@@ -63,7 +73,7 @@ end
 
 local function separator(f)
     local t = f:CreateTexture(nil, "ARTWORK")
-    t:SetColorTexture(1, 1, 1, 0.06)
+    t:SetColorTexture(rgba(C.separator))
     t:SetHeight(1)
     return t
 end
@@ -79,7 +89,7 @@ end
 local function newRow(f)
     local r = {}
     r.bar = f:CreateTexture(nil, "BACKGROUND", nil, 1)
-    r.bar:SetColorTexture(0.25, 1, 0.38, 0.10)
+    r.bar:SetColorTexture(rgba(C.nextBar))
     r.num = text(f, "GameFontDisableSmall")
     r.num:SetJustifyH("RIGHT")
     r.num:SetWidth(14)
@@ -89,7 +99,7 @@ local function newRow(f)
     r.name = text(f, "GameFontHighlight")
     r.name:SetWordWrap(false)
     r.cond = text(f, "GameFontHighlightSmall")
-    r.cond:SetTextColor(0.55, 0.55, 0.55)
+    r.cond:SetTextColor(rgb(C.cond))
     r.cond:SetJustifyH("RIGHT")
     r.cond:SetWordWrap(false)                 -- cut with "..." past COND_WIDTH
     return r
@@ -129,7 +139,7 @@ local function newNote(f)
     n.dot = f:CreateTexture(nil, "ARTWORK")
     n.dot:SetSize(5, 5)
     n.text = text(f, "GameFontHighlightSmall")
-    n.text:SetTextColor(0.75, 0.75, 0.75)
+    n.text:SetTextColor(rgb(C.note))
     n.text:SetWidth(W - 2 * PAD - 10)
     return n
 end
@@ -142,19 +152,19 @@ function V.attach(frame, legacy)
     local ui = { rows = {}, notes = {}, seps = {} }
     ui.bg = f:CreateTexture(nil, "BACKGROUND")
     ui.bg:SetAllPoints(f)
-    ui.bg:SetColorTexture(0.05, 0.05, 0.06, 0.88)
-    ui.edge = edges(f, 0, "BORDER", 0, 0, 0, 1)
-    ui.inner = edges(f, 1, "BORDER", 1, 1, 1, 0.07)
+    ui.bg:SetColorTexture(rgba(C.panel))
+    ui.edge = edges(f, 0, "BORDER", rgba(C.edge))
+    ui.inner = edges(f, 1, "BORDER", rgba(C.innerEdge))
 
     ui.header = text(f, "GameFontNormalSmall")
     ui.header:SetPoint("TOPLEFT", f, "TOPLEFT", PAD, -8)
     ui.header:SetText("ROTATION")
-    ui.header:SetTextColor(MUTED_GOLD[1], MUTED_GOLD[2], MUTED_GOLD[3])
+    ui.header:SetTextColor(rgb(C.gold))
     ui.badgeText = text(f, "GameFontHighlightSmall")
     ui.badgeText:SetJustifyH("CENTER")
     ui.badgeText:SetPoint("TOPRIGHT", f, "TOPRIGHT", -PAD - 5, -8)
     ui.badge = f:CreateTexture(nil, "ARTWORK")
-    ui.badge:SetColorTexture(1, 1, 1, 0.08)
+    ui.badge:SetColorTexture(rgba(C.badge))
     ui.badge:SetPoint("TOPLEFT", ui.badgeText, "TOPLEFT", -5, 3)
     ui.badge:SetPoint("BOTTOMRIGHT", ui.badgeText, "BOTTOMRIGHT", 5, -3)
 
@@ -166,18 +176,18 @@ function V.attach(frame, legacy)
     ui.glow = f:CreateTexture(nil, "OVERLAY")
     ui.glow:SetTexture("Interface\\Buttons\\UI-ActionButton-Border")
     ui.glow:SetBlendMode("ADD")
-    ui.glow:SetVertexColor(1, 0.82, 0.2, 0.9)
+    ui.glow:SetVertexColor(C.glow.proc[1], C.glow.proc[2], C.glow.proc[3], 0.9)
     ui.glow:SetSize(ICON * 1.8, ICON * 1.8)
     ui.glow:SetPoint("CENTER", ui.icon, "CENTER")
     ui.glowEdge = {}
     local holder = CreateFrame("Frame", nil, f)
     holder:SetAllPoints(ui.icon)
-    ui.glowEdge = edges(holder, 0, "OVERLAY", 1, 0.82, 0.2, 1)
+    ui.glowEdge = edges(holder, 0, "OVERLAY", C.glow.proc[1], C.glow.proc[2], C.glow.proc[3], 1)
     ui.glowHolder = holder
     ui.name = text(f, "GameFontHighlightLarge")
     ui.name:SetWordWrap(false)
     ui.sub = text(f, "GameFontHighlightSmall")
-    ui.sub:SetTextColor(0.6, 0.6, 0.6)
+    ui.sub:SetTextColor(rgb(C.sub))
     ui.sub:SetWordWrap(false)
     ui.seps[2] = separator(f)
     ui.seps[3] = separator(f)
@@ -226,7 +236,7 @@ local function setGlow(ui, on)
     local style = type(FPLRotation) == "table" and FPLRotation.glow_style or "proc"
     if on and style ~= ui.glowStyle then
         ui.glowStyle = style
-        local c = GLOW_COLOR[style] or GLOW_COLOR.proc
+        local c = C.glow[style] or C.glow.proc
         ui.glow:SetVertexColor(c[1], c[2], c[3], 0.9)
         for _, t in ipairs(ui.glowEdge) do t:SetColorTexture(c[1], c[2], c[3], 1) end
     end
@@ -292,8 +302,7 @@ function V.render(st)
         local profile, when, spells = st.profile, st.when or {}, st.spells or {}
         ui.badgeText:SetText(V.badge(profile, st.why))
         -- A guessed pull size ("?") is dimmer than one the display counted or was told.
-        local dim = st.why == "default" and 0.55 or 0.95
-        ui.badgeText:SetTextColor(dim, dim, dim)
+        ui.badgeText:SetTextColor(rgb(st.why == "default" and C.badgeGuess or C.badgeText))
         ui.badge:Show()
         ui.icon:SetDesaturated(false)
         local function idOf(name)
@@ -349,11 +358,11 @@ function V.render(st)
         r.bar:SetShown(data.on)
         -- Not by colour alone: the next ability's name is white and its number gold, the others dimmer.
         if data.on then
-            r.name:SetTextColor(1, 1, 1)
-            r.num:SetTextColor(MUTED_GOLD[1], MUTED_GOLD[2], MUTED_GOLD[3])
+            r.name:SetTextColor(rgb(C.nextName))
+            r.num:SetTextColor(rgb(C.gold))
         else
-            r.name:SetTextColor(0.72, 0.72, 0.72)
-            r.num:SetTextColor(0.5, 0.5, 0.5)
+            r.name:SetTextColor(rgb(C.name))
+            r.num:SetTextColor(rgb(C.num))
         end
         r.num:SetText(data.n .. ".")
         r.icon:SetTexture(data.icon)
@@ -373,7 +382,7 @@ function V.render(st)
     for i, note in ipairs(notes) do
         local n = ui.notes[i] or newNote(f)
         ui.notes[i] = n
-        local c = NOTE_COLOR[note[1]]
+        local c = C.notes[note[1]]
         n.dot:SetColorTexture(c[1], c[2], c[3], 1)
         n.dot:ClearAllPoints()
         n.dot:SetPoint("TOPLEFT", f, "TOPLEFT", PAD + 1, y - 4)
