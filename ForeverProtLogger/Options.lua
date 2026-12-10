@@ -1,8 +1,7 @@
--- The settings page in Esc > Options > AddOns > ForeverProtLogger. It holds no logic of its own: each control
--- reads the saved setting and changes it through the command that /fpl uses for it, so a change here does exactly
--- what the command does, live where the command is. The game's Settings API draws the page (proxy settings, as
--- the Forever addons Aegis Instance Journal and ProfessionShoppingList use them on this client); without it, an
--- older interface options panel with the on/off settings.
+-- The settings page (Esc > Options > AddOns). Each control reads the saved setting and changes it through
+-- the same /fpl command, so the page and chat can't disagree. Proxy settings are how other Forever addons
+-- (Aegis Instance Journal, ProfessionShoppingList) use the Settings API on this client. Clients without
+-- it get the old interface options panel with the checkboxes.
 local O = {}
 FPLOptions = O
 
@@ -85,8 +84,7 @@ function O.version()
     return ok and type(v) == "string" and v or nil
 end
 
--- Tells the open page that settings changed elsewhere (a /fpl command, the minimap button), so its controls
--- read them again. Only after a command, never on a timer.
+-- Called after a /fpl command or a minimap click, so an open page shows the new values.
 function O.refresh()
     if not (O.category and type(Settings) == "table" and type(Settings.NotifyUpdate) == "function") then return end
     for _, c in ipairs(O.CONTROLS) do
@@ -101,7 +99,6 @@ local function varType(kind)
     return t and t.Boolean or "boolean"
 end
 
--- The page in the game's Settings API.
 local function buildSettings()
     local category, layout = Settings.RegisterVerticalLayoutCategory(NAME)
     local headers = layout and type(CreateSettingsListSectionHeaderInitializer) == "function"

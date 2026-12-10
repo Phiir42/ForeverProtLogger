@@ -1,8 +1,6 @@
--- The styled rotation display. Rotation.lua builds the frame (position, drag, lock, scale, refresh timer)
--- and works out what to suggest; this file only draws it: a dark panel with a header and pull size badge,
--- the next ability with its icon, the priority list with icons, and the notes. Rotation.lua keeps its
--- plain text lines as the fallback: they come back when attach or render raises.
--- Fonts are the game's GameFont* objects, so a font replacer (EllesmereUI and others) applies to them.
+-- Draws the rotation panel. Rotation.lua owns the frame (position, drag, lock, scale, refresh timer) and
+-- decides what to suggest. Its plain text lines come back if attach or render raises.
+-- Fonts are GameFont* objects so font replacers such as EllesmereUI's apply.
 local V = {}
 FPLRotationView = V
 
@@ -27,9 +25,8 @@ local ATTACK_ID = 6603
 
 local function secret(v) return issecretvalue ~= nil and issecretvalue(v) end
 
--- A spell's icon by ID or name; the question mark when the game gives none.
--- Icons by spell ID or name, read once and kept until the spellbook changes. The question mark isn't kept, so an
--- icon the client hadn't loaded yet is read again.
+-- Icons are cached until the spellbook changes. The question mark isn't cached, so an icon the client
+-- hadn't loaded yet is read again next time.
 V.icons = {}
 local function iconOf(spell)
     if spell == nil then return QUESTION end
@@ -172,7 +169,7 @@ function V.attach(frame, legacy)
     ui.icon = f:CreateTexture(nil, "ARTWORK")
     ui.icon:SetSize(ICON, ICON)
     ui.icon:SetTexCoord(0.07, 0.93, 0.07, 0.93)
-    -- The suggestion's glow: the action button border lit gold, and a thin gold edge on the icon.
+    -- The glow: the action button border texture plus a 1 px edge, coloured in setGlow.
     ui.glow = f:CreateTexture(nil, "OVERLAY")
     ui.glow:SetTexture("Interface\\Buttons\\UI-ActionButton-Border")
     ui.glow:SetBlendMode("ADD")
@@ -242,10 +239,9 @@ local function setGlow(ui, on)
     end
 end
 
--- Draws one state from Rotation.lua's refresh: { empty } or { profile, why, pick, lost, buffs, spells, new, when }.
--- True when `st` draws the same as the last state drawn. Rotation.lua refreshes every 0.1 s; most of those
--- refreshes change nothing on the panel. The tables compared by identity (profile, spells, new) are rebuilt by
--- Rotation.lua whenever their contents change. Allocates nothing.
+-- Rotation.lua refreshes every 0.1 s in a pull and most refreshes change nothing, so render skips a state
+-- that matches the last one. profile, spells and new are compared by identity: Rotation.lua rebuilds them
+-- when their contents change. No allocation here.
 local function same(st, last)
     if not last or st.empty ~= last.empty or st.profile ~= last.profile or st.why ~= last.why
         or st.pick ~= last.pick or (st.lost and true) ~= (last.lost and true) or st.spells ~= last.spells
@@ -259,7 +255,7 @@ local function same(st, last)
     return true
 end
 
--- What the last drawing depended on (the buff list copied: Rotation.lua makes a new one each refresh).
+-- The buff list is copied because Rotation.lua builds a new one each refresh.
 local function remember(st)
     local last = V.last or {}
     for k in pairs(last) do last[k] = nil end
@@ -272,6 +268,7 @@ local function remember(st)
     V.last = last
 end
 
+-- st is { empty = true } or { profile, why, pick, lost, buffs, spells, new, when } from Rotation.lua.
 function V.render(st)
     local ui, f = V.ui, V.frame
     if not ui then return end
@@ -301,7 +298,7 @@ function V.render(st)
     else
         local profile, when, spells = st.profile, st.when or {}, st.spells or {}
         ui.badgeText:SetText(V.badge(profile, st.why))
-        -- A guessed pull size ("?") is dimmer than one the display counted or was told.
+        -- A guessed pull size is dimmer.
         ui.badgeText:SetTextColor(rgb(st.why == "default" and C.badgeGuess or C.badgeText))
         ui.badge:Show()
         ui.icon:SetDesaturated(false)
@@ -356,7 +353,7 @@ function V.render(st)
         placeRow(r, f, y)
         showRow(r, true)
         r.bar:SetShown(data.on)
-        -- Not by colour alone: the next ability's name is white and its number gold, the others dimmer.
+        -- Brightness as well as the green bar, for colour-blind players.
         if data.on then
             r.name:SetTextColor(rgb(C.nextName))
             r.num:SetTextColor(rgb(C.gold))
@@ -400,7 +397,7 @@ function V.render(st)
         glow = ui.glow:IsShown(), rows = rows, notes = notes }
 end
 
--- A spellbook change can change icons (a new rank's): read them again and redraw.
+-- A new rank can bring a new icon.
 local events = CreateFrame("Frame")
 events:RegisterEvent("SPELLS_CHANGED")
 events:SetScript("OnEvent", function()

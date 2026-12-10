@@ -42,7 +42,7 @@ saw, or note what was wrong.
   - A blank line, then "FPL upgrade score" in gold, with "vs <worn item>" on the
     right in grey.
   - One row per pull size, one decimal each, with + or - signs.
-  - A grey "Shift: details" line.
+  - A grey "Hold Shift for details" line.
 - [ ] **Shift redraw.** While hovering, press and release Shift. The tooltip
   redraws at once. With Shift held, it adds the zone and level line, the
   "Replaces ..." lines when the slots differ, and the caveats. If nothing changes
@@ -57,7 +57,7 @@ saw, or note what was wrong.
     when nothing beats it.
   - Hover a ring and a trinket in both slots; each uses its own slot.
   - A score table built before worn values shows "FPL upgrade score / equipped"
-    with only the upgrades.
+    with only the upgrades ("no upgrade" where none).
 - [ ] **Shirt and tabard.** Neither gets any FPL lines.
 - [ ] **Comparison tooltips.** Hover a bag item that shows the comparison
   tooltips beside it (Shift, or the always-compare setting). The comparison
@@ -66,7 +66,7 @@ saw, or note what was wrong.
   window shows the score block once. Link a worn item; it shows the equipped
   layout.
 - [ ] **Changed gear.** Swap a worn item, then hover a bag item and a worn item.
-  Both show the amber "Your level, gear or talents changed ..." line under their
+  Both show the amber "Scores out of date ..." line under their
   header.
 
 ## Settings page and launcher
@@ -74,12 +74,12 @@ saw, or note what was wrong.
 - [ ] **Settings page.** Type `/fpl options`, or go to Esc > Options > AddOns >
   ForeverProtLogger. Check:
   - "ForeverProtLogger <version>" appears at the top.
-  - The three sections are Rotation display, Logging and Other. Hovering a
+  - The three sections are Rotation panel, Logging and Other. Hovering a
     header shows its description, if the client draws header tooltips.
   - All controls are present: checkboxes, the scale slider (0.5-2), the pull size
     and combat logging dropdowns, and the Reset position button.
 - [ ] **Two-way sync.** With the page open, type `/fpl rotation lock` in chat. The
-  "Lock its position" checkbox follows. If it doesn't, note it: the client
+  "Lock position" checkbox follows. If it doesn't, note it: the client
   lacks `Settings.NotifyUpdate`. Change the scale on the page, and the panel
   resizes.
 - [ ] **In combat.** `/fpl options` in combat says the page opens out of combat.
@@ -94,6 +94,10 @@ saw, or note what was wrong.
   Holy icon, and clicking it does the same as the minimap button.
 - [ ] **.toc icon.** The addon list (Esc > AddOns) shows the Seal of Fury icon
   next to ForeverProtLogger.
+
+- [ ] **Short amber lines.** Hover an item that isn't scored. One amber line shows, with
+  "Hold Shift for details" under it; Shift shows the steps. The wording list is in
+  [TEXT_CHANGES.md](TEXT_CHANGES.md).
 
 ## Cost
 

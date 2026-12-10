@@ -1,11 +1,11 @@
--- The minimap button: left-click opens the settings page, right-click shows or hides the rotation display.
--- EllesmereUIMinimap gathers every named Button on the Minimap that is at least 20 px wide and whose name doesn't
--- end in a digit (or starts with "LibDBIcon10_") into its addon button group, so either kind of button below folds
--- into it. It scans at its login apply, again one frame after the first PLAYER_ENTERING_WORLD, and after
--- each ADDON_LOADED, so a button made at PLAYER_LOGIN is found. When another addon has loaded LibDataBroker-1.1 the launcher is also a data object (for data bars such
--- as EllesmereUI's), and when LibDBIcon-1.0 is loaded it draws the button; otherwise the addon draws its own, the
--- same size and shape. No library is embedded. The .toc also names the click functions for the addon compartment.
--- Its state (hidden, angle on the minimap) is FPLRotationDB.launcher, in LibDBIcon's format.
+-- The minimap button. Left-click opens settings, right-click shows or hides the rotation panel.
+--
+-- EllesmereUIMinimap collects named Buttons on the Minimap that are at least 20 px wide and whose names don't
+-- end in a digit, plus anything named LibDBIcon10_*. It rescans after the first PLAYER_ENTERING_WORLD and on
+-- each ADDON_LOADED, so a button made at PLAYER_LOGIN is picked up.
+-- If another addon loaded LibDataBroker-1.1 we also register a data object; if LibDBIcon-1.0 is loaded it
+-- draws the button. Otherwise we draw one the same size. Nothing is embedded.
+-- FPLRotationDB.launcher holds { hide, minimapPos } in LibDBIcon's format.
 local L = {}
 FPLLauncher = L
 
@@ -23,7 +23,7 @@ local function db()
     return d
 end
 
--- Holy Shield's (or Righteous Fury's) icon from the game, so it exists on this client.
+-- Read from the game so the texture is one this client has.
 local function icon()
     local fn = (C_Spell and C_Spell.GetSpellTexture) or GetSpellTexture
     if type(fn) == "function" then
@@ -53,8 +53,8 @@ local function ago(seconds)
     return math.floor(seconds / 86400) .. " days ago"
 end
 
--- One status line, worked out when the tooltip opens: the pull size setting, where combat logging is on, and how
--- old the snapshot behind the gear scores is (the score table names its snapshot; the snapshot has the time).
+-- Built when the tooltip opens. The score table only names its snapshot, so the age comes from that
+-- snapshot's time in the save file.
 function L.status()
     local parts = {}
     local rs = type(FPLRotationDB) == "table" and type(FPLRotationDB.settings) == "table" and FPLRotationDB.settings
@@ -85,7 +85,7 @@ function L.tooltip(tt)
     tt:AddLine("Right-click: show or hide the rotation panel", 0.85, 0.85, 0.85)
 end
 
--- The addon's own button, drawn like LibDBIcon's.
+-- Our own button, drawn like LibDBIcon's.
 local function place(b)
     local angle = math.rad(tonumber(db().minimapPos) or 200)
     local radius = (Minimap:GetWidth() or 140) / 2 + 10
