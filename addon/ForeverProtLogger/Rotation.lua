@@ -87,6 +87,7 @@ local DEFAULT = {
 }
 
 local function secret(v) return issecretvalue ~= nil and issecretvalue(v) end
+R.secret = secret                     -- RotationFrame.lua uses it too
 
 -- Reads a value and notes how it came back under `kind` for the current pull.
 local function note(kind, status)
@@ -210,6 +211,13 @@ end
 
 local function data()
     return R.d or R.rebuild()
+end
+
+-- The saved panel settings as they are, or an empty table; creates nothing. For Options.lua and
+-- RotationFrame.lua, which only read them.
+function R.savedSettings()
+    local db = FPLRotationDB
+    return type(db) == "table" and type(db.settings) == "table" and db.settings or {}
 end
 
 local function settings()

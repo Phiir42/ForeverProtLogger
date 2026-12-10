@@ -2,7 +2,7 @@
 
 The Python scripts that read the native combat log and the SavedVariables, and the model modes that use their output. The [README](../README.md) covers install, gear scores and commands.
 
-## Combat log parser
+## Combat log parser (`parse_combatlog.py`)
 
 Setup, once:
 
@@ -195,7 +195,7 @@ The report matches target threat changes to your damage, misses, heals and casts
 
 Readings pair up by mob, across target changes. A mob's first reading also counts from 0 at the pull's start, since your threat on every mob is 0 when you enter combat. Its interval enters the fits only when exactly one event of yours on the mob came before it and the reading had moved off 0. A reading still at 0 after your damage means the game's update hadn't arrived, so the next interval on that mob is marked late and left out. So is the interval after a first reading that came after more than one event of yours on the mob, since that reading may have counted only some of them: pull #102 read 162 after a white hit of 90, a Seal of Fury hit of 27 and a Retribution Aura hit of 20, the white hit alone at ×1.8. The printout notes late rows, and the CSV has a `late` column. So are intervals in which the target died or had died, since a corpse's reading stops moving. Casts without a target listed in `threat_join.no_threat_casts` (Consecration and Holy Shield, measured) don't spread threat, so they don't exclude an interval.
 
-Use `--lag-scan` to compare time shifts from −0.5 to +0.5 seconds, `--lag` to set one, or `--csv` to export the intervals. The addon stores a reading only when it differs from the last one, so intervals without a change are rare, and only those can rule a shift out. On the Durotar pulls every changed interval has something of yours in it at every shift. The number of changed intervals the scan scores varies with the shift (5 at −0.50 s, 2 at +0.00 s, 1 from +0.25 s on), since whether the target had died or a reading was late depends on the shift. The few intervals without a change argue only against −0.50, −0.45, −0.20 and −0.15 s. The clearest is pull #101 at −0.20 and −0.15 s: those shifts would put a Holy Strike logged 5 ms before the pull's start after the reading that already counts it. The scan doesn't pick a shift.
+`--since` and `--until` take pulls starting in that window (local time), `--pull 31 32` limits the report to those pull ids, `--sv` names another SavedVariables file, `--logs` names the combat log files instead of finding the ones that cover the pulls, and `--summary-only` prints the summary without each pull. Use `--lag-scan` to compare time shifts from −0.5 to +0.5 seconds, `--lag` to set one, or `--csv` to export the intervals. The addon stores a reading only when it differs from the last one, so intervals without a change are rare, and only those can rule a shift out. On the Durotar pulls every changed interval has something of yours in it at every shift. The number of changed intervals the scan scores varies with the shift (5 at −0.50 s, 2 at +0.00 s, 1 from +0.25 s on), since whether the target had died or a reading was late depends on the shift. The few intervals without a change argue only against −0.50, −0.45, −0.20 and −0.15 s. The clearest is pull #101 at −0.20 and −0.15 s: those shifts would put a Holy Strike logged 5 ms before the pull's start after the reading that already counts it. The scan doesn't pick a shift.
 
 The Righteous Fury check fits threat per point of white-swing and plain Holy damage separately for intervals with the buff up and down. The fit excludes intervals with an unknown starting state, a buff transition, or known Blessing of Salvation. With the recorded +80% all-threat and +90% Holy tooltip, the additive interpretation predicts a Holy-to-physical ratio of 1.50. The multiplicative interpretation predicts 1.90.
 
@@ -209,6 +209,8 @@ Use `/fpl threat` to check Righteous Fury and combat logging before a run. Durin
 .venv\Scripts\python pipeline\target_effects.py
 .venv\Scripts\python pipeline\target_effects.py --since 2026-12-06T20:00 --until 2026-12-07T01:00 --by-name
 ```
+
+`--logs` names the log files (default: every log in the Logs folder and its archive that covers the window), and `--limit` sets how many rows print (default 40, 0 for all).
 
 The report measures how each aura on the mobs you hit changes your damage to them, from every log in the Logs folder and its archive by default. Each non-crit hit under an aura is set against the mean of the same ability's hits at the same base figure without it, and the log ratios are averaged. White swings are left out because their base comes before armor. Hits on a mob under another listed aura are left out of both sides. Listed auras print first with their `constants.yaml` multiplier. Unlisted auras with at least `--min-hits` (20) hits follow, ordered by z, the ratio's distance from 1 in standard errors. The standard error treats hits as independent, and hits in one fight aren't, so z ranks candidates rather than proving them. `--by-name` groups an aura's ranks together.
 
@@ -246,3 +248,86 @@ With no arguments the model prints exactly what it printed before these modes ex
 Gear mode reruns the model with all the changes from each swap. Rings and trinkets are compared with both occupied slots. A weapon comparison needs damage and speed for both weapons. Shield swaps account for gaining or losing a Mithril Spike using the model's calibrated damage and proc rate. An off-hand item that isn't a shield is listed as not scored, since the model keeps a shield's block, Holy Shield and spike. So is a shield when no shield is worn: the snapshot behind the model then has no shield's block to compare it with. Effects on either item that the model cannot price are listed.
 
 Set comparisons use the current number of equipped pieces and apply each known bonus at its threshold. A four-to-three Krol'dok swap loses Resolve healing and retains the armor and Defense bonuses. A five-to-four swap retains Resolve and flags the unmeasured stacking Stamina bonus. The Resolve estimate requires matching combat in one zone with at least 30 melee blocks while the set was equipped. The report gives a separate possible loss for bonuses whose thresholds are unknown. Hit losses use the miss rates in the inputs. When the modeled hit-dependent attacks had zero misses, a second score shows how the swap would fare with spare hit. Items within 0.05 Stamina-equivalents of the equipped choice are listed as about the same.
+
+## Gear scores in tooltips (`build_item_scores.py`)
+
+Builds the table that the item tooltips read: each item's value per encounter profile of one dungeon, against what you wear.
+
+```powershell
+.venv\Scripts\python pipeline\build_item_scores.py --inputs inputs\fpl_inputs_zulfarrak.json --report inputs\item-scores.md
+```
+
+`--inputs` is a single-zone `fpl_export.py` file. `--out` sets where the table is written (default `inputs\ItemScoreData.lua`), `--report` also writes a readable swap comparison, `--sv` and `--logs` override the export's SavedVariables and log discovery, and `--formulas` takes each ability's damage and hit chances from game formulas instead of the logs.
+
+## Items you don't have yet (`prescore_items.py`)
+
+Scores items from a list of their stats against your gear, so you can compare drops before you have them.
+
+```powershell
+.venv\Scripts\python pipeline\prescore_items.py --inputs inputs\fpl_inputs_zulfarrak.json --items config\candidates\levels_45_52.yaml --report inputs\prescore.md
+```
+
+`--inputs` is a single-dungeon export and `--items` a candidate list from `config\candidates\`. `--report` writes the table to a file as well as printing it, and `--sv` overrides the export's SavedVariables path.
+
+## Recorded pulls against other priorities (`rotation_report.py`)
+
+Replays your recorded pulls with the shared priorities and a timed search, and compares the threat with what you did.
+
+```powershell
+.venv\Scripts\python pipeline\rotation_report.py --inputs inputs\fpl_rotation_level48_zulfarrak.json --reference-inputs inputs\fpl_inputs_zulfarrak_2026-12-09.json --refine --report inputs\rotation-comparison.md --json inputs\rotation-comparison.json
+```
+
+`--reference-inputs` is the export of the character at the level of the recorded pulls, needed when `--inputs` is at another level. `--report` writes the Markdown comparison, `--json` every proposed and recorded cast with its time, and `--addon-data` the in-game panel's table (`RotationData.lua`). `--step` (default 0.5 s) and `--beam-width` (default 128) set the timed search, and `--refine` repeats it at half the step and twice the width. `--formulas` takes damage and hit chances from game formulas, and `--sv` and `--logs` override the export's sources.
+
+## A made-up fight (`rotation_theory.py`)
+
+Finds the best priority for a fight you describe, with every ability's threat from game formulas. It needs an export for the character but no recording.
+
+```powershell
+.venv\Scripts\python pipeline\rotation_theory.py --inputs inputs\auto\Wailing_Caverns_20261209_2031_snap41.json --mob-level 20 --mobs 1 2 3 5 --report inputs\rotation-theory.md
+```
+
+`--mob-level`, `--mob-armor` and `--mobs` (default 1 2 3 5) set the enemies, and `--length` and `--start-mana` the pull (defaults: the export's median pull). `--recorded` uses the sheet with its buffs, and `--set KEY=VALUE ...` changes character or enemy values, such as `LEVEL=30 SP=120 MOB_RAW_HIT=500`. `--min-prevention 0.9` picks the highest-threat order that prevents at least 90% of the most damage any order prevents. `--shieldsworn` also runs each fight with the Shieldsworn talent. `--check EXPORT ...` compares the formula values with each export's log values. `--step` (default 0.5 s) and `--beam-width` (default 64) set the search, `--report` writes the result, and `--sv` overrides the SavedVariables path.
+
+## Pricing the Shieldsworn respec (`shieldsworn_respec.py`)
+
+Runs each talent build that reaches Shieldsworn in each fight and reports threat and damage taken per second against your current build.
+
+```powershell
+.venv\Scripts\python pipeline\shieldsworn_respec.py --inputs inputs\auto\Zul_Farrak_20261209_0204_snap41.json --keep-pursuit --report inputs\shieldsworn.md
+```
+
+`--keep-pursuit` keeps Pursuit of Justice and prices the level 49 to 52 talent points instead of a respec. `--shared-cooldown` is the low case, where the strike's Shield Specialization proc shares the blocks' 3 s cooldown. `--mobs` (default 1 2 4), `--length` and `--start-mana` set the fights, `--step` and `--beam-width` (default 8) the search, `--report` writes the table, and `--sv` overrides the SavedVariables path.
+
+## Attack outcomes by level gap (`level_gap_outcomes.py`)
+
+Counts dodge, parry, miss, glancing and crit for your attacks by enemy level minus your level. `ability_formulas.py` takes its measured avoidance and glancing from this table.
+
+```powershell
+.venv\Scripts\python pipeline\level_gap_outcomes.py <log> [<log> ...]
+```
+
+`--guid` gives your player GUID (default: the one in the SavedVariables snapshots), `--min-n` the fewest attacks a row needs (default 40), and `--sv` another SavedVariables file.
+
+## Reckoning and Redoubt proc rates (`reckoning_rate.py`, `redoubt_rate.py`)
+
+`reckoning_rate.py` measures Reckoning's proc chance per block and per critical hit taken, by talent rank. `redoubt_rate.py` measures Redoubt's proc chance by what hit you. [Parser validation](parser-validation.md) has the results.
+
+```powershell
+.venv\Scripts\python pipeline\reckoning_rate.py --player <name> --since 2026-12-01 <log> [<log> ...]
+.venv\Scripts\python pipeline\redoubt_rate.py --guid Player-... <log> [<log> ...]
+```
+
+`--window` sets the seconds between a hit and the proc it causes. `reckoning_rate.py` takes your character's name with `--player` (default Phiir) and only logs from a date on with `--since`. `redoubt_rate.py` takes your player GUID with `--guid`.
+
+## Background refresh (`fpl_refresh.py`)
+
+Rebuilds the gear scores and rotation orders from the latest snapshot and the most recent dungeon run recorded with logging, and installs them. They show in game after the next `/reload`.
+
+```powershell
+.venv\Scripts\python pipeline\fpl_refresh.py --watch
+```
+
+`--watch` keeps running and refreshes after each save of the SavedVariables, checking every `--interval` seconds (default 15). `--no-deploy` builds the tables without installing them, `--fast` skips the rotation search's second pass, and `--sv` names another SavedVariables file. `tools\install-refresh-task.ps1` registers `--watch` as a scheduled task at logon, and `-Remove` deletes it.
+
+`tools\deploy.ps1` copies the addon into the game. `-Destination` is the installed addon folder (default: the `_forever_` AddOns folder under Program Files (x86)), and `-ScoreData` and `-RotationData` name the generated tables to install instead of `inputs\ItemScoreData.lua` and `inputs\RotationData.lua`.
