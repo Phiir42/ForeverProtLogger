@@ -277,6 +277,16 @@ when it is this character's, else the built-in table in `Rotation.lua` (Zul'Farr
   `GetMacroSpell`), matched by name so any rank counts. `/fpl rotation buttons` turns it off or on; hiding the frame
   clears it; `/fpl rotation check` lists what it found and saves it in `FPLRotationDB.button_check`. Observed
   2026-12-10: the outline showed on Chris's EllesmereUI bars once hidden buttons were skipped.
+- **Self-buffs out of combat.** Outside a pull the rotation doesn't glow. The self-buffs to cast do instead, and the
+  frame's next line reads "Before the pull: ...": Righteous Fury when it is missing or has under 5 minutes left (the
+  pre-pull rule in the mechanics reference), and one blessing when the player's own is missing or has under 5
+  minutes left. The blessing is the known one of Kings, Might and Wisdom worth most with the stat weights of the
+  pull size's gear score profile (`FPLGearScores`, Stamina = 1): Kings is its percent (from its description) of the
+  five stats now (`UnitStat`), Might its attack power, Wisdom its mana per 5 seconds, each times the stat's weight.
+  Without a score table: Kings, Might, Wisdom. A blessing type someone else already put on the player is skipped,
+  and so is Kings under another buff whose tooltip says "all stats" (a camp's Fish Bowl; whether they stack on
+  Forever isn't checked). Auras are read with `C_UnitAuras.GetAuraDataByIndex` and
+  `C_TooltipInfo.GetUnitBuffByAuraInstanceID`; when any is hidden nothing glows.
 - **What a pull could read.** Each combat window from `PLAYER_REGEN_DISABLED` to `PLAYER_REGEN_ENABLED` stores a
   record. `/fpl rotation reads` prints the last one.
 

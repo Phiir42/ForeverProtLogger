@@ -235,6 +235,7 @@ class RotationDisplay(Base):
         """)
         g.lua.execute(f"TestSlots[1] = {self.ids['Consecration']}")
         g.setTarget({})
+        g.enter_combat()
         self.text("next")
         R = g.G.FPLRotation
         mine = g.G.EABButton1
@@ -253,6 +254,8 @@ class RotationDisplay(Base):
         g = self.start(HIDDEN_COOLDOWNS + self.BAR)
         g.lua.execute(f"TestSlots[1] = {self.ids['Consecration']}; TestSlots[2] = {self.ids['Seal of Fury']}")
         g.setTarget({})
+        self.assertEqual(self.glowing(), [])                           # out of combat: no rotation glow
+        g.enter_combat()
         self.assertEqual(self.glowing(), [1])                          # Consecration
         R = g.G.FPLRotation
         glow = R.glows[g.G.ActionButton1]
@@ -277,6 +280,73 @@ class RotationDisplay(Base):
         lines = list(g.G.FPLRotationDB.button_check.lines.values())
         self.assertIn("ActionButton: 3 buttons, 3 with a slot.", lines[1])
         self.assertIn("Spells on buttons: Consecration x1, Seal of Fury x1, Swift Judgement x1", lines)
+
+    BUFF_BAR = """
+        TestSlots = {}
+        GetActionInfo = function(slot) if TestSlots[slot] then return "spell", TestSlots[slot] end end
+        for i = 1, 4 do
+            local b = CreateFrame("Button", "ActionButton" .. i, UIParent)
+            b.action = i
+        end
+        TestSlots[1] = 25780                     -- Righteous Fury
+        TestSlots[2] = 20217                     -- Blessing of Kings, rank 1: any rank counts
+        TestSlots[3] = 19740                     -- Blessing of Might, rank 1
+        TestSlots[4] = 20922                     -- Consecration
+    """
+
+    def gear_weights(self, ap, stamina=1.0):
+        labels = ["Boss", "1 attacker", "2-4 attackers", "5+ attackers"]
+        profiles = ", ".join('{ label = "%s", weights = { ["Attack power"] = %s, Stamina = %s, Strength = 0.2 } }'
+                             % (label, ap, stamina) for label in labels)
+        self.g.lua.execute("FPLGearScores = { profiles = { %s } }" % profiles)
+
+    def bare(self):
+        """Take off the mock's own Righteous Fury and Blessing of Kings."""
+        for sid in (25780, 20217, 1279412, 1279413):
+            self.g.removeAura(sid)
+
+    def buff_glow(self):
+        g = self.g
+        self.text("next")
+        R = g.G.FPLRotation
+        return sorted(i for i in (1, 2, 3, 4)
+                      if R.glows[g.G["ActionButton%d" % i]] is not None
+                      and R.glows[g.G["ActionButton%d" % i]].IsShown(R.glows[g.G["ActionButton%d" % i]]))
+
+    def test_out_of_combat_the_self_buffs_glow_instead_of_the_rotation(self):
+        g = self.start(HIDDEN_COOLDOWNS + self.BUFF_BAR)
+        self.bare()
+        book = g.G.FPLRotation.book
+        if book["Blessing of Might"] is None:
+            g.learnSpell(19837)                                        # Blessing of Might, highest rank in the mock
+            g.advance(1.5)
+        self.gear_weights(ap=1.0)                                      # Might: 115 AP x 1.0 beats Kings
+        self.assertEqual(self.buff_glow(), [1, 3])                     # Righteous Fury and Might
+        self.assertIn("Before the pull: Righteous Fury, Blessing of Might", self.text("next"))
+        self.gear_weights(ap=0.0)                                      # attack power worth nothing: Kings
+        self.assertEqual(self.buff_glow(), [1, 2])
+        g.addAura({"spellId": 25780, "name": "Righteous Fury", "duration": 1800})
+        self.assertEqual(self.buff_glow(), [2])                        # Fury is up for 30 min
+        g.addAura({"spellId": 20217, "name": "Blessing of Kings", "duration": 3600, "src": "party1"})
+        self.assertEqual(self.buff_glow(), [3])                        # another paladin's Kings: Might is next
+        g.addAura({"spellId": 19837, "name": "Blessing of Might", "duration": 3600})
+        self.assertEqual(self.buff_glow(), [])                         # my own blessing is up
+        g.advance(3400)                                                # 200 s left on both
+        self.assertEqual(self.buff_glow(), [1, 3])
+        g.setTarget({})
+        g.enter_combat()
+        self.assertEqual(self.buff_glow(), [4])                        # in combat: the rotation (Consecration)
+
+    def test_a_camp_buff_to_all_stats_rules_out_kings(self):
+        g = self.start(HIDDEN_COOLDOWNS + self.BUFF_BAR)
+        self.bare()
+        self.gear_weights(ap=0.0)
+        g.addAura({"spellId": 25780, "name": "Righteous Fury", "duration": 1800})
+        self.assertEqual(self.buff_glow(), [2])
+        g.addAura({"spellId": 1229741, "name": "Camp Benefits", "duration": 3600, "src": False,
+                   "desc": "Fish Bowl: All stats increased by 8%."})
+        glow = self.buff_glow()
+        self.assertNotIn(2, glow)
 
     def test_a_single_target_counts_without_nameplates(self):
         g = self.start()

@@ -199,6 +199,7 @@ function R.rebuild()
         end
         table.sort(new)
     end
+    R.book = book
     R.d = { profiles = profiles, spells = spells, new = new, from_pc = pc ~= nil, level = base.level,
         snapshot_id = base.snapshot_id, book = book ~= nil }
     R.dirty = true
@@ -552,11 +553,15 @@ local function hideGlow(g)
 end
 
 -- Outline the buttons holding `name` and clear the rest.
-function R.glow(name)
-    local on = settings().buttons ~= false and frame and frame:IsShown() and name ~= nil
+function R.glow(names)
+    if type(names) ~= "table" then names = { names } end
+    local on = settings().buttons ~= false and frame and frame:IsShown()
     local want = {}
     if on then
-        for _, button in ipairs(buttonsByName()[name] or {}) do want[button] = true end
+        local map = buttonsByName()
+        for _, name in ipairs(names) do
+            for _, button in ipairs(map[name] or {}) do want[button] = true end
+        end
     end
     for button, g in pairs(R.glows) do
         if not want[button] then hideGlow(g) end
@@ -630,6 +635,120 @@ function R.checkButtons(say)
         tostring(settings().buttons ~= false), tostring(frame and frame:IsShown() or false), R.glow_error or "none"))
     local db = FPLRotationDB
     if type(db) == "table" then db.button_check = { time = time(), lines = out } end
+end
+
+-- Self-buffs out of combat -------------------------------------------------------------------------------
+
+-- Cast again when fewer than this many seconds remain (the reference's pre-pull rule: Righteous Fury with more
+-- than 5 minutes left; blessings last an hour).
+local REFRESH_S = 300
+local BLESSINGS = { "Blessing of Kings", "Blessing of Might", "Blessing of Wisdom" }
+local STATS = { "Strength", "Agility", "Stamina", "Intellect", "Spirit" }
+-- Without the PC's stat weights: Kings, then Might, then Wisdom.
+local FALLBACK = { ["Blessing of Kings"] = 3, ["Blessing of Might"] = 2, ["Blessing of Wisdom"] = 1 }
+
+-- The player's helpful auras, readable out of combat: name, source is the player, seconds left (nil: no end),
+-- tooltip text. Nil when any of it is hidden.
+local function myAuras()
+    if not (C_UnitAuras and C_UnitAuras.GetAuraDataByIndex) then return nil end
+    local out, now = {}, GetTime()
+    for i = 1, 40 do
+        local ok, a = pcall(C_UnitAuras.GetAuraDataByIndex, "player", i, "HELPFUL")
+        if not ok or secret(a) then return nil end
+        if type(a) ~= "table" then break end
+        if not plainString(a.name) then return nil end
+        local left
+        if plainNumber(a.expirationTime) and plainNumber(a.duration) and a.duration > 0 then
+            left = a.expirationTime - now
+        end
+        local text = ""
+        if C_TooltipInfo and C_TooltipInfo.GetUnitBuffByAuraInstanceID and plainNumber(a.auraInstanceID) then
+            local okT, tip = pcall(C_TooltipInfo.GetUnitBuffByAuraInstanceID, "player", a.auraInstanceID)
+            if okT and type(tip) == "table" and type(tip.lines) == "table" then
+                for _, line in ipairs(tip.lines) do
+                    if type(line) == "table" and plainString(line.leftText) then text = text .. " " .. line.leftText end
+                end
+            end
+        end
+        table.insert(out, { name = a.name, mine = a.isFromPlayerOrPlayerPet == true or a.sourceUnit == "player",
+            left = left, text = text:lower() })
+    end
+    return out
+end
+
+-- The first number after `pattern` in a spell's description.
+local function described(name, pattern)
+    local entry = R.book and R.book[name]
+    local text = entry and C_Spell and C_Spell.GetSpellDescription and C_Spell.GetSpellDescription(entry.spell_id)
+    if not plainString(text) then return nil end
+    return tonumber(text:lower():match(pattern))
+end
+
+-- The model's value of each blessing with the stat weights of the pull size's gear score profile (Stamina = 1):
+-- Kings is its percent of the five stats now, Might its attack power, Wisdom its mana per 5 seconds.
+local function blessingValues(profile)
+    local weights
+    local scores = FPLGearScores
+    if type(scores) == "table" and type(scores.profiles) == "table" then
+        for _, p in ipairs(scores.profiles) do
+            if p.label == profile.label and type(p.weights) == "table" then weights = p.weights end
+        end
+        if not weights and type(scores.profiles[1]) == "table" then weights = scores.profiles[1].weights end
+    end
+    if type(weights) ~= "table" then return FALLBACK, "built in" end
+    local value = {}
+    local pct = described("Blessing of Kings", "by (%d+)%%")
+    if pct then
+        local total = 0
+        for i, stat in ipairs(STATS) do
+            local _, now = UnitStat("player", i)
+            if plainNumber(now) then total = total + now * pct / 100 * (weights[stat] or 0) end
+        end
+        value["Blessing of Kings"] = total
+    end
+    local ap = described("Blessing of Might", "attack power by (%d+)")
+    if ap then value["Blessing of Might"] = ap * (weights["Attack power"] or 0) end
+    local mana = described("Blessing of Wisdom", "(%d+) mana every 5")
+    if mana then value["Blessing of Wisdom"] = mana * (weights["MP5"] or 0) end
+    return value, "model"
+end
+
+-- Self-buffs to cast now: Righteous Fury when it is missing or near its end, and the best known blessing when
+-- the player's own is missing or near its end. A blessing type already on the player from someone else is out,
+-- and so is Kings under another percent-to-all-stats buff (a camp's Fish Bowl).
+function R.buffs(profile)
+    local auras = myAuras()
+    if not auras or not R.book then return {} end
+    local need = {}
+    local function have(name, mineOnly)
+        for _, a in ipairs(auras) do
+            if a.name == name and (a.mine or not mineOnly) then return a end
+        end
+    end
+    if R.book["Righteous Fury"] then
+        local rf = have("Righteous Fury", true)
+        if not rf or (rf.left and rf.left < REFRESH_S) then table.insert(need, "Righteous Fury") end
+    end
+    local taken, mine, allStats = {}, nil, false
+    for _, a in ipairs(auras) do
+        local kind = a.name:gsub("^Greater ", "")
+        if FALLBACK[kind] then
+            if a.mine then mine = a else taken[kind] = true end
+        elseif a.text:find("all stats", 1, true) then
+            allStats = true
+        end
+    end
+    if mine and not (mine.left and mine.left < REFRESH_S) then return need end
+    if allStats then taken["Blessing of Kings"] = true end
+    local value, source = blessingValues(profile)
+    local best, bestValue
+    for _, name in ipairs(BLESSINGS) do
+        local v = value[name]
+        if R.book[name] and not taken[name] and v and (not bestValue or v > bestValue) then best, bestValue = name, v end
+    end
+    R.blessing = best and { name = best, value = bestValue, source = source } or nil
+    if best then table.insert(need, best) end
+    return need
 end
 
 -- Display ------------------------------------------------------------------------------------------------
@@ -731,7 +850,15 @@ function R.refresh()
         i = i + 1
         lines[i]:SetText("|cff909090Low on mana: a lower Consecration rank.|r")
     end
-    local ok, err = pcall(R.glow, pick)
+    -- In a pull the glow follows the rotation; out of combat it marks the self-buffs to cast before the next one.
+    local glowing = { pick }
+    if not R.pull then
+        local okB, need = pcall(R.buffs, profile)
+        glowing = okB and need or {}
+        if not okB then R.glow_error = tostring(need) end
+        if #glowing > 0 then nextText:SetText("Before the pull: " .. table.concat(glowing, ", ")) end
+    end
+    local ok, err = pcall(R.glow, glowing)
     if not ok then R.glow_error = tostring(err) end
     if #d.new > 0 and i < LINES then
         i = i + 1
