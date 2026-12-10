@@ -2201,7 +2201,10 @@ function Pulls.stop()
     Pulls.lastStopUp = GetTime()
     if p.in_instance then Pulls.instancePulls = Pulls.instancePulls + 1 end
     U.dbg(Pulls.describe(p))
-    U.after(0.5, function() Pulls.meter(p) end, "damage meter")
+    local session = Pulls.session
+    U.after(0.5, function()
+        if Pulls.session == session then Pulls.meter(p) end      -- no later pull ended in between
+    end, "damage meter")
 end
 
 -- The built-in damage meter's totals for the fight that just ended: a fallback for pulls without a
@@ -2216,6 +2219,7 @@ function Pulls.meter(p)
     if current == nil or Snap.inCombat() then return end
     local me, guid = UnitName("player"), UnitGUID and UnitGUID("player")
     local out = {}
+    local want = tonumber(p.duration)
     for key, meter in pairs(Pulls.METERS) do
         local mt = enums.DamageMeterType[meter]
         local ok, session = pcall(dm.GetCombatSessionFromType, current, mt)
@@ -2238,6 +2242,8 @@ function Pulls.meter(p)
             if next(row) then out[key] = row end
         end
     end
+    -- The current session must be this pull: the meter's fight length within 3 s of the pull's.
+    if want and type(out.seconds) == "number" and math.abs(out.seconds - want) > 3 then return end
     if next(out) then p.meter = out end
 end
 

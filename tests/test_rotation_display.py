@@ -472,6 +472,69 @@ class RotationDisplay(Base):
         g.slash("/fpl rotation")
         self.assertFalse(g.G.FPLRotation.ui.frame.IsShown(g.G.FPLRotation.ui.frame))
 
+    def test_a_judgement_debuff_is_on_the_target_that_was_judged(self):
+        g = self.start()
+        g.setTarget({"classification": "worldboss", "guid": "Creature-0-1-0-1-100-A"})
+        g.enter_combat()
+        self.cast("Seal of the Crusader")
+        self.cast("Judgement")
+        self.assertNotEqual(self.text("next"), "Next: Seal of the Crusader")
+        g.setTarget({"classification": "worldboss", "guid": "Creature-0-1-0-1-100-B"})
+        g.advance(8.5)                                       # Judgement ready again
+        self.assertEqual(self.text("next"), "Next: Judgement")     # B has no Crusader debuff yet
+
+    def test_a_seal_outside_the_rotation_replaces_the_one_up(self):
+        g = self.start()
+        g.setTarget({})
+        self.cast("Seal of Fury")
+        self.assertEqual(self.text("next"), "Next: Judgement")
+        g.learnSpell({"id": 990002, "name": "Seal of Light", "rank": "Rank 1", "desc": "Heals on hits."})
+        g.fire("UNIT_SPELLCAST_SUCCEEDED", "player", "Cast-3-0-0-0-0-0", 990002)
+        self.assertEqual(g.G.FPLRotation.casts.seal_name, "Seal of Light")
+
+    def test_encounter_start_before_combat_keeps_the_boss_profile(self):
+        g = self.start('Mock.allowEvents({ "ENCOUNTER_START" })')
+        g.setTarget({})
+        g.fire("ENCOUNTER_START", 1, "Gahz'rilla", 1, 5)
+        g.enter_combat()
+        self.assertEqual(self.text("title"), "FPL rotation: Boss (Gahz'rilla)")
+
+    def test_attackers_are_counted_with_the_display_hidden(self):
+        g = self.start(self.PLATES)
+        g.slash("/fpl rotation")                              # hide it
+        g.enter_combat()
+        g.advance(1.0)
+        for i in (1, 2, 3, 4, 5):
+            g.lua.execute(f'TestPlates["nameplate{i}"] = true')
+            g.fire("NAME_PLATE_UNIT_ADDED", f"nameplate{i}")
+        g.advance(1.0)
+        g.leave_combat()
+        self.assertEqual(self.saved_pulls()[-1].attackers, 5)
+
+    def test_a_spell_learned_just_before_combat_shows_after_it(self):
+        g = self.start()
+        g.G.FPLRotationData.profiles[3].priority = g.to_lua(PACK + ["Avenging Strike"])
+        g.G.FPLRotation.rebuild()
+        g.learnSpell({"id": 990001, "name": "Avenging Strike", "rank": "Rank 1", "desc": "Holy damage to a target."})
+        g.enter_combat()                                      # inside the 1 s wait
+        g.advance(2.0)
+        g.leave_combat()
+        self.assertIn("Avenging Strike", " ".join(self.text("lines")))
+
+    def test_a_secret_instance_answer_is_never_saved(self):
+        g = self.start()
+        g.setInstance()
+        g.advance(1.0)
+        g.mock.secretInstanceInCombat = True
+        g.setTarget({})
+        g.enter_combat()
+        g.advance(4.0)                                        # the in-combat API test runs at 3 s
+        g.leave_combat()
+        self.assertEqual(self.saved_pulls()[-1].instance, "party")   # the last plain answer
+        tests = g.G.FPLRotationDB.api_tests
+        self.assertIsNotNone(tests.combat_instance)
+        self.assertIsNone(g.secret_path(g.G.FPLRotationDB, "FPLRotationDB"))
+
     def test_without_a_pc_table_the_built_in_orders_show(self):
         g = self.start(data=False)
         self.assertFalse(g.G.FPLRotation.d.from_pc)

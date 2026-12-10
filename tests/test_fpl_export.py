@@ -35,6 +35,15 @@ def aura(sid, name, text, mine=False, rank=None, source="party1"):
 
 
 # ---------------------------------------------------------------------------
+class LoadSV(unittest.TestCase):
+    def test_the_rotation_table_may_come_first(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "ForeverProtLogger.lua")
+            with open(path, "w", encoding="utf-8") as fh:
+                fh.write('\nFPLRotationDB = {\n["pulls"] = {\n},\n}\nForeverProtLoggerDB = {\n["schema_version"] = 3,\n}\n')
+            self.assertEqual(fe.load_sv(path), {"schema_version": 3})
+
+
 class ParseEffects(unittest.TestCase):
     def test_flat_stats(self):
         self.assertEqual(fe.parse_effects("Increases Stamina by 42."), {"sta": 42})

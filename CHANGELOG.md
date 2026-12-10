@@ -11,6 +11,8 @@
 - The next ability's action bar buttons get a green outline (default bars, Bartender4, ElvUI). The target counts as one attacker when it has you on its threat table, so a single enemy picks the 1-attacker order with enemy nameplates hidden.
 - In the mock client the next-ability mark gives the same casts as `rotation_search.run_priority` over a 30-second fight. On Forever, whether spell IDs, cooldowns and nameplate threat are readable in combat is still unknown; the display saves what each pull could read in `FPLRotationDB`.
 
+- Fixes from review: a pull keeps the damage meter's totals only when the meter's fight matches it; the Judgement debuff counts on the mob it was judged on; a seal outside the rotation replaces the one recorded; `ENCOUNTER_START` before combat keeps the boss order; attackers are counted with the display hidden; a spell learned just before combat shows after it; a secret `IsInInstance` answer is never saved; `fpl_export` reads the SavedVariables file whichever table comes first.
+
 ## Smaller saved file (2026-12-10)
 
 - Snapshots store a spellbook, talents, gear or bags section once when the next snapshot's is exactly the same: the older one holds `{same_as = <newer id>}`. Existing files are converted once at login. Nothing is lost: `fpl_export.load_sv` fills the sections back in for every PC script. Phiir's file went from 4.2 MB to 3.0 MB.

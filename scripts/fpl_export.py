@@ -91,10 +91,11 @@ def load_sv(path):
             text = fh.read()
     except OSError as e:
         raise Stop(f"can't read the saved data: {e}")
-    name, sep, body = text.partition("=")
-    if not sep or name.strip() != "ForeverProtLoggerDB":
+    # The file holds one assignment per saved table (ForeverProtLoggerDB, FPLRotationDB), in any order.
+    m = re.search(r"^ForeverProtLoggerDB\s*=", text, re.M)
+    if not m:
         raise Stop(f"{path} is not ForeverProtLogger's SavedVariables file (expected 'ForeverProtLoggerDB = {{...}}')")
-    return resolve_shared(lua.decode(body))
+    return resolve_shared(lua.decode(text[m.end():]))
 
 
 # Sections the addon stores once when consecutive snapshots are equal: the older snapshot holds

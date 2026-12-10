@@ -1413,6 +1413,27 @@ class S12PullsTest(AddonTest):
         self.assertEqual(set(meter), {"seconds", "damage_done", "damage_taken", "healing_done", "absorbs"})
         self.assertClean(g)
 
+    def test_12i_a_meter_session_from_a_later_pull_is_not_kept(self):
+        g = self.start()
+        g.lua.execute("""
+            Enum.DamageMeterSessionType = { Current = 0, Overall = 1 }
+            Enum.DamageMeterType = { DamageDone = 0, DamageTaken = 2, HealingDone = 3, Absorbs = 5 }
+            C_DamageMeter = { GetCombatSessionFromType = function(st, mt)
+                return { durationSeconds = 20, totalAmount = 200 }
+            end }
+        """)
+        self.pull(g, 3.0)                     # the meter's current session is a 20 s fight: not this one
+        self.assertIsNone(self.last_pull(g).get("meter"))
+        g.enter_combat()
+        g.advance(0.2)
+        g.leave_combat()
+        g.enter_combat()                      # a second pull ends within the first one's half second
+        g.advance(0.2)
+        g.leave_combat()
+        g.advance(1.0)
+        self.assertIsNone(self.pulls(g)[-2].get("meter"))
+        self.assertClean(g)
+
     def test_12g_leaving_an_instance_reports_pulls_not_on_disk(self):
         g = self.start()
         g.slash("/fpl autolog off")
