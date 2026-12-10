@@ -60,12 +60,17 @@ write down what was wrong.
   in bags is grey, and more than three become "+N more". The block goes away in
   combat, in the open world, and after "Prep reminders in dungeons" is turned
   off.
-- [ ] **Prep list contents.** `/dump FPLRotation.prep` out of combat lists one
-  armor kit line for each chest, legs, hands or feet item without a Mystic Thick
-  Armor Kit, and none for an item that has one. Check that the elixir buff IDs
+- [ ] **Prep list contents.** `/dump FPLRotation.prep` out of combat lists an
+  armor kit line for a chest, legs, hands or feet item of item level 25 or more
+  without a Mystic Thick Armor Kit, unless the score table values the enchant on
+  it at least as highly as the kit; an enchant the table hasn't valued gives a
+  line with `known = false`. An item with the kit gets no line. Check that the elixir buff IDs
   (Holy Power 1310077, Greater Arcane Elixir 17539) and Well Fed (1249520) match
   the buffs the items give on Forever: drinking the elixir or eating should
-  remove its line. Whether the two elixirs stack is not yet known.
+  remove its line. Whether the two elixirs stack is not yet known. With one of
+  them up, `/fpl snapshot` and the next refresh should export without an
+  unknown-buff stop; the buff table in `config/constants.yaml` has their
+  spell power from the item tooltips.
 - [ ] **EllesmereUI style.** Turn on "Match EllesmereUI style".
   - The header and the next row's number take EllesmereUI's accent colour
     (bronze by default on Forever), and all the text takes its font.

@@ -6,6 +6,7 @@
 
 - `FPLRotation.prep` lists what is missing before a pull, refreshed with the buff check and cleared in combat: Elixir of Holy Power, Greater Arcane Elixir once you are level 47, Well Fed food (the one of Baked Salmon and Lobster Stew you carry more of), and a Mystic Thick Armor Kit for each chest, legs, hands or feet item of item level 25 or more that lacks enchant 8489. Entries are sorted by value, best first; each has `kind`, `name`, `icon`, `count` in bags, `slot` and `slot_name` for kits, `value` in Stamina equivalents for the current pull size, and `known = false` when the addon can't tell whether the item is missing.
 - Elixirs and food are valued with the profile's spell power weight. A kit's value comes from the score table: `build_item_scores.py` writes each profile's `kits`, the kit's worth on each slot net of the enchant it replaces, and the addon uses it only while that enchant is still on the item. A kit worth no more than the enchant it would replace isn't listed; an enchant the PC hasn't valued gives a line with `known = false`.
+- The exporter knows the three consumable buffs (Holy Power 1310077, Greater Arcane Elixir 17539, Well Fed 1249520) as consumables, so a snapshot taken with one up still exports. Any Well Fed buff takes the food line off the list.
 - Kit slot names come from the client's `INVTYPE_CHEST`, `INVTYPE_LEGS`, `INVTYPE_HAND` and `INVTYPE_FEET` strings.
 
 ### Chat wording

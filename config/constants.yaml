@@ -254,6 +254,11 @@ buffs:
   23767: {name: "Sayge's Dark Fortune of Armor", kind: world, effects: {armor_pct: 10}}   # Darkmoon Faire, 2 h; not in raids
   16609: {name: "Warchief's Blessing", kind: world, effects: {hp: 300, mp5: 10, haste_pct: 15}}   # haste shows in UnitAttackSpeed (1.90 -> 1.652)
   1249519: {name: "Well Fed", kind: consumable, effects: tooltip}
+  # The prep list's consumables (Wowhead Forever item tooltips, read 2026-12-10; the buff texts aren't seen in game
+  # yet). A tooltip that names spell power replaces these numbers.
+  1310077: {name: "Holy Power", kind: consumable, effects: {sp: 40}}            # Elixir of Holy Power, 30 min; Holy only, and all your threat is Holy
+  17539: {name: "Greater Arcane Elixir", kind: consumable, effects: {sp: 35}}   # 1 hour
+  1249520: {name: "Well Fed", kind: consumable, effects: {sp: 28}}              # Baked Salmon or Lobster Stew, 15 min
   20217: {name: "Blessing of Kings", kind: class_buff, effects: {stat_mult: 1.10}}
   10300: {name: "Retribution Aura", rank: 4, kind: class_buff, effects: {}}
   1229741: {name: "Camp Benefits", kind: camp, effects: camp}

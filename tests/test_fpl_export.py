@@ -90,6 +90,14 @@ class CampParts(unittest.TestCase):
 
 
 class ClassifyAuras(unittest.TestCase):
+    def test_the_prep_lists_consumables_export_as_consumables(self):
+        snap = dict(auras=[aura(1310077, "Holy Power", "Increases Holy spell damage by up to 40."),
+                           aura(17539, "Greater Arcane Elixir", "Increases spell damage by up to 35."),
+                           aura(1249520, "Well Fed", "Spell damage increased by up to 28.")])
+        recs = fe.classify_auras(snap, CONSTS, {})
+        self.assertEqual([(r["kind"], r["effects"]) for r in recs],
+                         [("consumable", {"sp": 40}), ("consumable", {"sp": 35}), ("consumable", {"sp": 28})])
+
     def test_unknown_buff_stops_and_lists_it(self):
         snap = dict(auras=[aura(999999, "Mystery Buff", "Increases Strength by 12.")])
         with self.assertRaises(fe.UnknownBuffs) as cm:

@@ -929,7 +929,8 @@ local ELIXIRS = {
     { name = "Greater Arcane Elixir", item = 13454, buff = 17539, level = 47, sp = 35 },
 }
 local FOODS = { { name = "Baked Salmon", item = 13935 }, { name = "Lobster Stew", item = 13933 } }
-local FOOD = { buff = 1249520, level = 45, sp = 28 }     -- Well Fed, the buff both foods give
+-- Well Fed, the buff both foods give. Any Well Fed counts (1249519 is another food's): a second food replaces it.
+local FOOD = { buff = 1249520, name = "Well Fed", level = 45, sp = 28 }
 local KIT = { name = "Mystic Thick Armor Kit", item = 252462, enchant = 8489, level = 40, item_level = 25,
     slots = { 5, 7, 10, 8 }, sp = 5, armor = 32 }
 -- the client's own slot names (INVTYPE_CHEST and so on), English when a global is missing
@@ -980,7 +981,11 @@ function R.prepList(profile, auras)
     local w = p and type(p.weights) == "table" and p.weights or nil
     local sp = w and plainNumber(w["Spell power"]) and w["Spell power"] or nil
     local has = {}
-    for _, a in ipairs(auras) do if a.spell_id then has[a.spell_id] = true end end
+    local fed = false
+    for _, a in ipairs(auras) do
+        if a.spell_id then has[a.spell_id] = true end
+        if a.name == FOOD.name or a.spell_id == 1249519 then fed = true end
+    end
     local out = {}
     for _, e in ipairs(ELIXIRS) do
         if level >= e.level and not has[e.buff] then
@@ -988,7 +993,7 @@ function R.prepList(profile, auras)
             table.insert(out, { kind = "elixir", name = e.name, icon = icon, count = count or 0, value = sp and e.sp * sp })
         end
     end
-    if level >= FOOD.level and not has[FOOD.buff] then
+    if level >= FOOD.level and not has[FOOD.buff] and not fed then
         local best
         for _, f in ipairs(FOODS) do
             local count, icon = bagCount(f.item)
