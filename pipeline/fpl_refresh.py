@@ -100,7 +100,7 @@ def part_output(args):
         return args, None
     i = args.index("--out") + 1
     final = Path(args[i])
-    part = final.with_name(final.stem + ".part" + final.suffix)
+    part = final.with_name(f"{final.stem}.{os.getpid()}.part{final.suffix}")   # a manual run and the watcher may overlap
     args[i] = str(part)
     return args, (part, final)
 
@@ -129,7 +129,10 @@ def step(log, *args):
         raise StepTimeout(name, log)
     ok = result.returncode == 0
     if out:
-        if ok and out[0].exists():
+        if ok and not out[0].exists():
+            ok = False
+            result.stderr += f"\nno output written to {out[1].name}"
+        if ok:
             os.replace(*out)
         else:
             drop(out[0])
@@ -143,6 +146,15 @@ def addon_dir(sv):
     """The installed addon beside the save file: <game>/WTF/Account/<account>/SavedVariables/<file> ->
     <game>/Interface/AddOns/ForeverProtLogger."""
     return Path(sv).resolve().parents[4] / "Interface" / "AddOns" / "ForeverProtLogger"
+
+
+def toc_lists(sv, tables):
+    """Whether the installed addon's toc loads every one of tables (False when there is no installed addon)."""
+    try:
+        listed = set((addon_dir(sv) / "ForeverProtLogger.toc").read_text(encoding="utf-8").split())
+    except OSError:
+        return False
+    return all(t.name in listed for t in tables)
 
 
 def install_tables(sv, tables):
@@ -222,7 +234,7 @@ def refresh(sv, deploy=True, refine=True):
         # installed copies: after a failed install inputs/ already matches the build and the next refresh must try.
         for src, name in built:
             shutil.copyfile(src, ROOT / "inputs" / name)
-        if all(same(src, addon_dir(sv) / src.name) for src in tables):
+        if all(same(src, addon_dir(sv) / src.name) for src in tables) and toc_lists(sv, tables):
             log.append("The gear scores and rotation are unchanged: nothing to install.")
             return True, log
         ok, note = install_tables(sv, tables)

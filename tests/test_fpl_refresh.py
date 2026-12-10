@@ -185,6 +185,11 @@ class Step(unittest.TestCase):
         self.assertFalse(result)
         self.assertEqual((text, left), (None, []))
 
+    def test_a_step_that_succeeds_without_writing_fails(self):
+        result, _, text, left = self.run_step(lambda argv, **kw: mock.Mock(returncode=0, stdout="", stderr=""))
+        self.assertFalse(result)
+        self.assertEqual((text, left), ('{"good": 1}', ["ref.json"]))
+
     def test_a_step_that_succeeds_replaces_the_output(self):
         result, _, text, left = self.run_step(self.writes_part(0))
         self.assertTrue(result)
@@ -226,6 +231,11 @@ class Refresh(unittest.TestCase):
             (root / "addon").mkdir()
             for name in ("ItemScoreData.lua", "RotationData.lua"):
                 (root / "addon" / name).write_text("built")
+            (root / "addon" / "ForeverProtLogger.toc").write_text("Rotation.lua\n")   # a deploy cut short
+            with mock.patch.object(fr, "install_tables", return_value=(False, "run deploy.ps1")) as install:
+                self.assertFalse(fr.refresh("sv")[0])
+            install.assert_called_once()
+            (root / "addon" / "ForeverProtLogger.toc").write_text("ItemScoreData.lua\nRotationData.lua\n")
             (root / "inputs" / "ItemScoreData.lua").write_text("stale, from before another checkout installed")
             with mock.patch.object(fr, "install_tables") as install:
                 self.assertTrue(fr.refresh("sv")[0])
