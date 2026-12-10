@@ -91,15 +91,25 @@ class StepTimeout(Exception):
         self.log = log
 
 
-def drop_output(args):
-    """Remove the file a failed step named with --out: it may be cut off part way, and a reference export that
-    exists is reused by later refreshes."""
+def part_output(args):
+    """args with the --out file replaced by a .part file beside it, and the (part, final) pair, or None without
+    --out. The step writes the part file, and only a step that succeeds replaces the final one, so a step that fails
+    or is stopped part way leaves the last good output (a reference export that exists is reused later)."""
     args = [str(a) for a in args]
-    if "--out" in args[:-1]:
-        try:
-            Path(args[args.index("--out") + 1]).unlink(missing_ok=True)
-        except OSError:
-            pass
+    if "--out" not in args[:-1]:
+        return args, None
+    i = args.index("--out") + 1
+    final = Path(args[i])
+    part = final.with_name(final.stem + ".part" + final.suffix)
+    args[i] = str(part)
+    return args, (part, final)
+
+
+def drop(path):
+    try:
+        path.unlink(missing_ok=True)
+    except OSError:
+        pass
 
 
 def step(log, *args):
@@ -107,20 +117,26 @@ def step(log, *args):
     lines to log. True on success; raises StepTimeout when it runs past STEP_TIMEOUT_S."""
     started = time.monotonic()
     name = Path(str(args[0])).name
+    args, out = part_output(args)
     try:
-        result = subprocess.run([PY, *map(str, args)], cwd=ROOT, capture_output=True, text=True, encoding="utf-8",
+        result = subprocess.run([PY, *args], cwd=ROOT, capture_output=True, text=True, encoding="utf-8",
                                 env={**os.environ, "PYTHONIOENCODING": "utf-8"}, creationflags=NO_WINDOW,
                                 timeout=STEP_TIMEOUT_S)
     except subprocess.TimeoutExpired:
         log.append(f"- `{name}` failed: stopped after {STEP_TIMEOUT_S} s")
-        drop_output(args)
+        if out:
+            drop(out[0])
         raise StepTimeout(name, log)
+    ok = result.returncode == 0
+    if out:
+        if ok and out[0].exists():
+            os.replace(*out)
+        else:
+            drop(out[0])
     tail = (result.stdout + result.stderr).strip().splitlines()[-3:]
-    log.append(f"- `{name}` {'ok' if result.returncode == 0 else 'failed'} "
+    log.append(f"- `{name}` {'ok' if ok else 'failed'} "
                f"({time.monotonic() - started:.0f} s): " + " / ".join(tail))
-    if result.returncode != 0:
-        drop_output(args)
-    return result.returncode == 0
+    return ok
 
 
 def addon_dir(sv):
@@ -205,10 +221,11 @@ def refresh(sv, deploy=True, refine=True):
         if all(same(src, ROOT / "inputs" / src.name) for src in tables):
             log.append("The gear scores and rotation are unchanged: nothing to install.")
             return True, log
-        for src, name in built:
-            shutil.copyfile(src, ROOT / "inputs" / name)
         ok, note = install_tables(sv, tables)
         log.append(note)
+        if ok:    # inputs/ holds what is installed; after a failed install the next refresh compares and tries again
+            for src, name in built:
+                shutil.copyfile(src, ROOT / "inputs" / name)
         return ok, log
     log.append("No usable dungeon run: nothing changed.")
     return False, log
