@@ -77,22 +77,28 @@ def report(cache, cands, level, source):
 def enhancements(cache, spec, equipped=()):
     """Consumables and enchants valued with each profile's stat weights: {name, cells, note} rows. They add to the
     character rather than replace an item, so the weights (a small change) are enough. An enchant listed with
-    slots replaces the enchant on each of those worn items, so that enchant's stats are taken off."""
+    slots replaces the enchant on each of those worn items, so that enchant's stats are taken off; an empty slot
+    gets nothing, and an enchant whose text the export couldn't read is named in the notes."""
     worn = {r.get("slot"): r for r in equipped}
     rows = []
     for e in spec.get("enhancements") or []:
         slots = e.get("slots")
-        n = len(slots) if slots else e.get("count", 1)
+        filled = [s for s in slots if s in worn] if slots else None
+        n = len(filled) if slots else e.get("count", 1)
         net = {k: n * v for k, v in e["stats"].items()}
-        for slot in slots or []:
-            for k, v in ((worn.get(slot) or {}).get("enchant") or {}).items():
+        lost = []
+        for slot in filled or []:
+            for k, v in (worn[slot].get("enchant") or {}).items():
                 net[k] = net.get(k, 0) - v
+            lost += [f"replaces {t!r} on {worn[slot].get('name')} (not counted)"
+                     for t in worn[slot].get("unscored") or [] if t.startswith("Enchanted:")]
         cells = []
         for p in cache["profiles"]:
             w = p["weights"]
             missing = [k for k, v in net.items() if v and k not in w]
             cells.append(None if missing else sum(v * w.get(k, 0) for k, v in net.items()))
-        rows.append(dict(name=e["name"] + (f" x{n}" if n > 1 else ""), cells=cells, note=e.get("note", "")))
+        note = ". ".join(x for x in [e.get("note", ""), *lost] if x)
+        rows.append(dict(name=e["name"] + (f" x{n}" if n > 1 else ""), cells=cells, note=note))
     return rows
 
 

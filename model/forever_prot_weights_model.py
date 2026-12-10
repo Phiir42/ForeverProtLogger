@@ -324,7 +324,7 @@ def model(c=CHAR, f=FIGHT, t=TALENTS, a=ASSUMPTIONS, swaps=None, only_stamina_we
                        for sch in RES_SCHOOLS)
         gross = phys_in + rf * mag
         seal = a['SOF_BASE'] + a['C_SOF'] * st['SP']
-        absorb = min(a['ABSORB_EFF'] * MA * l * seal / s, gross)
+        absorb = min(a['ABSORB_EFF'] * MA * (1 + st['XA']) * l * seal / s, gross)
         blocks = r * (sr['blk'] + sr['bcrit'])
         heal = blocks * st['RESOLVE']
         net = gross - absorb - heal - st['HEAL_PS']

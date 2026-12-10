@@ -20,8 +20,9 @@ items:
     stats: {}
     unscored: ["Chance on hit: an extra attack (rate unknown on Forever)"]
     # Scored with no proc: -8 to -15 against Sacrificial Sword at level 48 (Zul'Farrak profiles). With the proc as the
-    # model stat "Extra attack chance" (added swings, same weapon speed), it matches Arbiter's Blade on one attacker at
-    # about 14% per swing and on Gahz'rilla at about 19%; on packs the Blade still wins at 30%.
+    # model stat "Extra attack chance" (added swings with their Seal of Fury damage and absorb, same weapon speed), it
+    # matches Arbiter's Blade at about 7% per swing on one attacker, 14% on Gahz'rilla, 27% on 2-4 attackers and
+    # over 30% on 5 or more.
   - name: Hurley's Tankard
     from: Hurley Blackbreath, BRD
     equip_loc: INVTYPE_WEAPONMAINHAND

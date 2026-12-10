@@ -62,6 +62,15 @@ class Enhancements(unittest.TestCase):
         self.assertEqual(kit["name"], "Kit x2")
         self.assertAlmostEqual(kit["cells"][0], 2 * (2.5 + 1.6) - 7 * 0.2)
 
+    def test_an_empty_slot_gets_no_kit_and_an_unread_enchant_is_named(self):
+        cache = {"profiles": [{"label": "A", "weights": {"Spell power": 0.5, "Armor": 0.05}}]}
+        spec = {"enhancements": [dict(name="Kit", slots=[5, 10], stats={"Spell power": 5, "Armor": 32})]}
+        worn = [dict(slot=5, name="Chest", enchant={}, unscored=["Enchanted: +100 Health"])]
+        kit, = pi.enhancements(cache, spec, worn)
+        self.assertEqual(kit["name"], "Kit")
+        self.assertAlmostEqual(kit["cells"][0], 2.5 + 1.6)
+        self.assertIn("'Enchanted: +100 Health' on Chest", kit["note"])
+
 
 if __name__ == "__main__":
     unittest.main()

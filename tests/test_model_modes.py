@@ -534,6 +534,8 @@ class ExtraAttacks(unittest.TestCase):
         run = m.model(swaps={"xa": {"Extra attack chance": 0.1}})
         self.assertGreater(run["swaps"]["xa"]["threat"], run["threat"])
         self.assertGreater(run["swaps"]["xa"]["value"], 0)
+        # Seal of Fury's absorb comes with each extra swing: survival gains too, not only threat
+        self.assertGreater(run["swaps"]["xa"]["ln_ttd"], m.model()["ln_ttd"])
 
 
 if __name__ == "__main__":
