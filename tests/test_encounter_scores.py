@@ -283,6 +283,7 @@ class WornEffects(unittest.TestCase):
         data["items"]["sets"] = [dict(set_id=7, name="Set", pieces=5, active=[line["text"]], active_lines=[line])]
         d, _, _ = model_modes.merged(m, data, "buff_independent")
         self.assertEqual(d["ASSUMPTIONS"]["STACKING_STA"], 1.0)
+        self.assertEqual(model_modes.merged(m, data, "recorded")[0]["ASSUMPTIONS"]["STACKING_STA"], 0.0)
         data["items"]["sets"][0]["pieces"] = 4
         self.assertEqual(model_modes.merged(m, data, "buff_independent")[0]["ASSUMPTIONS"]["STACKING_STA"], 0.0)
 

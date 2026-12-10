@@ -68,9 +68,10 @@ def merged(m, data, which):
             got.add(k)
         kept += [f"{sec}.{k}" for k in getattr(m, sec) if k not in got]
         dicts[sec] = base
-    if "STACKING_STA" in dicts["ASSUMPTIONS"]:
+    # only the buff-independent sheet leaves the stacks out; a recorded sheet holds whatever stacks were up then
+    if "STACKING_STA" in dicts["ASSUMPTIONS"] and which == "buff_independent":
         dicts["ASSUMPTIONS"]["STACKING_STA"] = worn_stacking_stamina(data)
-        kept = [k for k in kept if k != "ASSUMPTIONS.STACKING_STA"]     # read from the export's sets, not left at the default
+    kept = [k for k in kept if k != "ASSUMPTIONS.STACKING_STA"]     # set from the export's sets, never from the file
     return dicts, kept, extra
 
 
