@@ -4,6 +4,7 @@
 
 - The rotation display is a dark panel (`RotationFrame.lua`): a pull size badge, the next ability with its icon, the priority list with icons and conditions, and the notes. `/fpl rotation lock` and `/fpl rotation scale` lock and size it. The plain text display comes back if the panel raises an error.
 - Item tooltips show "FPL upgrade score" with the worn item, one one-decimal row per pull size (grey with the pull count under 3 pulls), and the details with Shift held.
+- Equipped-item tooltips show "FPL upgrade score / equipped" and, per pull size, the best scored bag or bank upgrade for that slot ("+1.2 <name>") or "no upgrade found". The lookup is built once per slot from the score table.
 - A settings page (Esc > Options > AddOns, `/fpl options`) and a minimap button (left-click: settings, right-click: rotation display) that EllesmereUI's minimap groups with the other addon buttons.
 
 ## 0.4.1 (2026-12-10): out-of-date score table in tooltips

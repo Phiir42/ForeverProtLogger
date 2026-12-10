@@ -55,7 +55,7 @@ class ItemScoresTest(unittest.TestCase):
         self.link = "|Hitem:20001:4:5:0:0:0:3:777:48:1486:0:11:2:12719:5255:1:28:6326|h[Candidate]|h"
         self.cache = self.game.to_lua(dict(
             schema=1, character_guid=g.UnitGUID("player"), level=g.UnitLevel("player"), equipped=equipped,
-            items={variant(self.link): dict(scores=[
+            items={variant(self.link): dict(name="Candidate", scores=[
                 dict(delta=1.25, slot=16, caveat="Proc outside the score."),
                 dict(delta=-0.75, slot=17, caveats=["Proc outside the score."])])},
             profiles=[dict(label="Boss", weights={"Stamina": 1}), dict(label="Pack", weights={"Stamina": 1})],
@@ -234,6 +234,54 @@ class ItemScoresTest(unittest.TestCase):
         tip.SetText(tip, "Native item")
         g.FPLTestItemPostCall(tip, self.game.to_lua(dict(id=20001, hyperlink=self.link)))
         self.assertEqual(tip.NumLines(tip), 1)
+
+    def worn(self, slot, shift=False):
+        g = self.game.G
+        self.shift(shift)
+        self.game.lua.execute("""
+            GameTooltip.GetPrimaryTooltipInfo = function()
+                return { getterName = "GetInventoryItem", getterArgs = { "player", %d } }
+            end""" % slot)
+        try:
+            return self.render(g.GetInventoryItemLink("player", slot))
+        finally:
+            self.game.lua.execute("GameTooltip.GetPrimaryTooltipInfo = nil")
+            self.shift(False)
+
+    def test_equipped_item_shows_best_upgrade_per_profile(self):
+        items = self.cache["items"]
+        items["item:30001:0:0:0:0:0:0"] = self.game.to_lua(dict(
+            name="A Very Long Shield Name Of The Ancients", scores=[dict(delta=0.4, slot=16), dict(delta=0.03, slot=16)]))
+        self.cache["profiles"][2]["samples"] = 1
+        self.cache["zone"] = "Zul'Farrak"
+        self.cache["combat_levels"] = self.game.to_lua([47])
+        lines = self.worn(16)
+        self.assertEqual(sum(left == HEADER for left, _ in lines), 1)
+        self.assertIn((HEADER, "equipped"), lines)
+        self.assertIn(("  Boss", "+1.2 Candidate"), lines)
+        self.assertIn(("  Pack (1 pull)", "no upgrade found"), lines)
+        self.assertIn(("Shift: details", None), lines)
+        self.assertIn(("Zul'Farrak, level 47 combat", None), self.worn(16, shift=True))
+        # Other slots have no candidates; a candidate for another slot does not count.
+        lines = self.worn(6)
+        self.assertIn(("  Boss", "no upgrade found"), lines)
+        self.assertIn(("  Pack (1 pull)", "no upgrade found"), lines)
+        items[variant(self.link)]["scores"][1]["delta"] = 0.1
+        # The lookup is cached per score table; a new table (after /reload) is read again.
+        self.game.lua.execute("local t = {} for k, v in pairs(FPLGearScores) do t[k] = v end FPLGearScores = t")
+        lines = self.worn(16)
+        self.assertIn(("  Boss", "+0.4 A Very Long Shield Nam..."), lines)
+
+    def test_equipped_item_without_inventory_info_and_stale_states(self):
+        g = self.game.G
+        lines = self.render(g.GetInventoryItemLink("player", 16))  # a chat link of the worn item
+        self.assertIn((HEADER, "equipped"), lines)
+        self.assertIn(("  Boss", "+1.2 Candidate"), lines)
+        self.assertEqual(self.render(g.GetInventoryItemLink("player", 16), duplicate=True).count((HEADER, "equipped")), 1)
+        self.game.equip(17, None)
+        lines = self.worn(16)
+        self.assertEqual(lines[1:3], [(" ", None), (HEADER, None)])
+        self.assertTrue(lines[3][0].startswith("Your level, gear or talents changed"))
 
     def test_skips_secret_link(self):
         self.game.lua.execute("""
