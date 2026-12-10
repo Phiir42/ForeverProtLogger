@@ -14,11 +14,12 @@ Sources of truth, in order:
 3. This file, for names and layout.
 
 Per-pull combat aggregates come from the native combat log via
-`pipeline/parse_combatlog.py`, not from the addon: `COMBAT_LOG_EVENT_UNFILTERED` is
+`pipeline/parse_combatlog.py`. The addon can't compute them itself: `COMBAT_LOG_EVENT_UNFILTERED` is
 protected on this client (registering it raises `ADDON_ACTION_FORBIDDEN`), and current
 mana is a secret value. The addon only records **pull windows** (real combat start and
-end, which the log does not carry), the buffs on the player at the start, and
-diagnostics about what can be read in combat.
+end, which the log does not carry), the buffs on the player at the start,
+diagnostics about what can be read in combat, and the built-in damage meter's totals
+after the pull (`meter`, see [Pull](#pull)).
 
 ## Platform rules the code must follow
 
@@ -31,8 +32,10 @@ diagnostics about what can be read in combat.
   `FPLRotation.savedSettings` from `Rotation.lua` when it loads.
 - Lua 5.1: at most 200 locals per function and **60 upvalues per function**, so
   `ForeverProtLogger.lua` is grouped in module tables (`U`, `API`, `Tip`, `UI`, `Ev`,
-  `Probe`, `Snap`, `Pulls`, `Autolog`, `Cmd`), and each other file in one table
-  (`FPLItemScores`, `FPLRotation`, `FPLRotationView`, `FPLOptions`, `FPLLauncher`).
+  `Probe`, `Snap`, `Pulls`, `Autolog`, `Cmd`). `Rotation.lua`, `RotationFrame.lua`,
+  `Options.lua` and `Launcher.lua` each keep their state in one global table
+  (`FPLRotation`, `FPLRotationView`, `FPLOptions`, `FPLLauncher`); `ItemScores.lua`
+  uses file locals only.
 - No `os`, `io`, `require`, `debug`, `CopyToClipboard`. Use `time()`, `date()`, `GetTime()`.
 - Secret values: test every value read from the game with `issecretvalue` before any
   arithmetic, comparison, concatenation, `tonumber`, `string.format` or storing.
@@ -44,8 +47,8 @@ diagnostics about what can be read in combat.
 - Strip markup before comparing or storing display strings (`|cnIQ3:`, `|cAARRGGBB`, `|r`,
   `|H…|h`, `|T…|t`, `|A…|a`, `|n`).
 - Aura iteration runs over all 40 indexes; nil holes do not end it.
-- Outside debug mode the addon prints nothing on its own; see "Chat" under
-  [Commands](#commands) for what does print. Debug mode (`/fpl debug on`) also enables the
+- Outside debug mode the addon prints only the lines listed under "Chat" in
+  [Commands](#commands). Debug mode (`/fpl debug on`) also enables the
   diagnostic commands (`/fpl probe…`, `/fpl errors`).
 
 ## Commands
@@ -65,9 +68,9 @@ diagnostics about what can be read in combat.
 | `/fpl autolog on\|instance\|off` | Select all zones, dungeons and raids only, or manual control. The default is all zones. Omit the argument to show the state. |
 | `/fpl threat on\|off` | Toggle threat samples. With no argument, show current or last sampled pull and Righteous Fury at its start. Out of combat, also check current Righteous Fury and logging. |
 | `/fpl rotation` | Show or hide the rotation panel. `show` or `on`, `hide` or `off` set it. See [Rotation display](#rotation-display-rotationlua). |
-| `/fpl rotation auto\|boss\|1\|2-4\|5+` | Pick the pull size, or `auto` to follow the pull. A profile's label also works. |
+| `/fpl rotation auto\|boss\|1\|2-4\|5+` | Pick the pull size, or `auto` to follow the pull. A one-word profile label also works. |
 | `/fpl rotation lock` | Lock or unlock the panel's position. |
-| `/fpl rotation scale <0.5-2>` | Panel scale. The top-left corner stays put. |
+| `/fpl rotation scale <0.5-2>` | Panel scale. Once the panel has been dragged, its top-left corner stays put. |
 | `/fpl rotation width <n\|auto>` | The panel's smallest width in pixels (220 to 420), or `auto` to fit the text. |
 | `/fpl rotation rows <3-8>` | How many abilities the list shows. |
 | `/fpl rotation compact` | Hide the conditions and notes, except the aura line. |
@@ -76,9 +79,9 @@ diagnostics about what can be read in combat.
 | `/fpl rotation reset` | Move the panel back to where it started and set the width to Auto. |
 | `/fpl rotation buttons` | Turn the action bar glow on or off. |
 | `/fpl rotation check` | List what the action bar glow can see; saved in `FPLRotationDB.button_check`. |
-| `/fpl rotation test` | Try the damage meter and assisted combat APIs and save the result in `FPLRotationDB.api_tests` (also runs 3 s into each pull). |
+| `/fpl rotation test` | Try the damage meter and assisted combat APIs and save the result in `FPLRotationDB.api_tests`. It also runs 3 s after each pull starts, if the player is in combat then. |
 | `/fpl rotation reads` | What the game let the panel read in the last pull. |
-| `/fpl rotation help` | List these with their current values. |
+| `/fpl rotation help` | List these, most with their current value. |
 | `/fpl options` or `/fpl config` | Open the settings page (Esc > Options > AddOns > ForeverProtLogger), out of combat only. |
 | `/fpl minimap [on\|off]` | Show or hide the minimap button. With no argument, toggle it. |
 | `/fpl debug on\|off` | Debug mode. |
@@ -97,7 +100,8 @@ Chat: the addon is quiet outside debug mode (`/fpl debug on`). Automatic message
 version line at login, "snapshot #N saved ... /reload or log out to write it to disk", the reminder when
 leaving an instance after recording pulls there, and combat logging turning on or off. A snapshot you ask
 for with `/fpl snapshot`, answers to commands, errors, failures to switch combat logging, and the warning
-that a newer SavedVariables file isn't being saved ("Not saved: ...") always print.
+that a newer SavedVariables file isn't being saved ("Not saved: ...") always print, and so does one warning
+per session when the client is logging without advanced combat logging.
 
 ## Automatic snapshots
 
