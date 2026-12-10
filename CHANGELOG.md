@@ -1,5 +1,10 @@
 # Changelog
 
+## Background refresh (2026-12-10)
+
+- `fpl_refresh.py` reruns the export, gear scores and rotation comparison for the latest dungeon run and installs the two generated tables in the game; `--watch` does it after each save, and `install-refresh-task.ps1` starts the watcher at Windows logon. It installs only changed tables and never the addon's code.
+- The 5-piece set proc Ogre Dominance (Stamina per stack) is a "proc" buff: counted per stack and taken off the buff-independent character, since the set bonus's average is valued already. It stopped the export before.
+
 ## Rotation display in game (2026-12-09)
 
 - `Rotation.lua` shows the rotation comparison's shared priority for the pull size in a movable frame, with the model's condition for each ability, and marks the ability to use next from the player's own casts. `rotation_report.py --addon-data` writes the table (`RotationData.lua`), and `deploy.ps1` installs it. `/fpl rotation` shows or hides it, picks the pull size and prints what the last pull let it read.

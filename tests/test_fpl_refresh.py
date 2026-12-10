@@ -54,5 +54,28 @@ class Reference(unittest.TestCase):
                 self.assertIsNone(fr.saved_reference(dict(instance="ZF", level=46), export))
 
 
+class Install(unittest.TestCase):
+    def test_only_the_tables_go_in_and_only_when_the_toc_lists_them(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            game = Path(tmp)
+            sv = game / "WTF" / "Account" / "A" / "SavedVariables" / "ForeverProtLogger.lua"
+            sv.parent.mkdir(parents=True)
+            sv.write_text("x")
+            dest = game / "Interface" / "AddOns" / "ForeverProtLogger"
+            dest.mkdir(parents=True)
+            table = game / "RotationData.lua"
+            table.write_text("FPLRotationData = {}")
+            (dest / "ForeverProtLogger.toc").write_text("## Title: x\nRotation.lua\n")
+            ok, note = fr.install_tables(sv, [table])
+            self.assertFalse(ok)
+            self.assertIn("restart", note)
+            self.assertFalse((dest / "RotationData.lua").exists())
+            (dest / "ForeverProtLogger.toc").write_text("## Title: x\nRotation.lua\nRotationData.lua\n")
+            ok, note = fr.install_tables(sv, [table])
+            self.assertTrue(ok)
+            self.assertEqual((dest / "RotationData.lua").read_text(), "FPLRotationData = {}")
+            self.assertEqual(sorted(p.name for p in dest.iterdir()), ["ForeverProtLogger.toc", "RotationData.lua"])
+
+
 if __name__ == "__main__":
     unittest.main()

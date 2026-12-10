@@ -5,7 +5,7 @@ or launch, so a refresh shows in game on the next /reload after it finishes.
 
 A refresh takes the latest complete snapshot (the current gear, talents and level) and the most recent
 dungeon run recorded with combat logging. It exports that run, builds the gear score table and the
-rotation comparison with the addon's orders, and runs deploy.ps1. A run the score builder can't use
+rotation comparison with the addon's orders, and copies the two tables into the installed addon. A run the score builder can't use
 (for example enemies far below the character's level) is skipped for the next older one. Nothing is
 installed unless every step succeeds. `--watch` repeats this whenever the SavedVariables file changes.
 """
@@ -88,6 +88,29 @@ def step(log, *args):
     return result.returncode == 0
 
 
+def addon_dir(sv):
+    """The installed addon beside the save file: <game>/WTF/Account/<account>/SavedVariables/<file> ->
+    <game>/Interface/AddOns/ForeverProtLogger."""
+    return Path(sv).resolve().parents[4] / "Interface" / "AddOns" / "ForeverProtLogger"
+
+
+def install_tables(sv, tables):
+    """Copy only the generated tables into the installed addon, whatever branch the checkout is on: the addon's own
+    code is deploy.ps1's job. A table the installed toc doesn't list yet needs deploy.ps1 and a game restart."""
+    dest = addon_dir(sv)
+    try:
+        listed = set((dest / "ForeverProtLogger.toc").read_text(encoding="utf-8").split())
+    except OSError:
+        return False, f"No installed addon at {dest}: run scripts/deploy.ps1."
+    missing = [t.name for t in tables if t.name not in listed]
+    if missing:
+        return False, (f"The installed addon doesn't load {', '.join(missing)} yet: run scripts/deploy.ps1 once "
+                       "and restart the game.")
+    for t in tables:
+        shutil.copyfile(t, dest / t.name)
+    return True, "Installed " + ", ".join(t.name for t in tables) + " in the game: type /reload to load it."
+
+
 def same(a, b):
     """Whether two files hold the same bytes (a missing one differs)."""
     try:
@@ -148,13 +171,9 @@ def refresh(sv, deploy=True, refine=True):
             return True, log
         for src, name in built:
             shutil.copyfile(src, ROOT / "inputs" / name)
-        shell = shutil.which("pwsh") or shutil.which("powershell")
-        done = subprocess.run([shell, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File",
-                               str(ROOT / "scripts" / "deploy.ps1")], capture_output=True, text=True,
-                              creationflags=NO_WINDOW)
-        log.append("Installed in the game: type /reload to load it." if done.returncode == 0
-                   else "deploy.ps1 failed: " + done.stderr.strip()[-300:])
-        return done.returncode == 0, log
+        ok, note = install_tables(sv, tables)
+        log.append(note)
+        return ok, log
     log.append("No usable dungeon run: nothing changed.")
     return False, log
 
