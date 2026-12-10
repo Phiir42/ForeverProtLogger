@@ -45,7 +45,9 @@ a grey "Hold Shift for details" line shows otherwise.
   - Holy Shield: "if Holy Shield is down" -> "if it's down"
   - Hammer of Wrath: "target below 20% health" -> "target under 20%"
 
-New panel note (visual-polish-2): "Aura: Devotion (now Retribution)" / "Aura: Devotion (none up)". A trailing " Aura" is dropped from both names.
+New panel note: "Aura: Devotion (now Retribution)" / "Aura: Devotion (none up)". A trailing " Aura" is dropped from both names.
+
+New in the badge: in auto mode, the attackers counted in the pull, as in "2-4 mobs (3)".
 
 ## /fpl rotation chat lines (Rotation.lua)
 

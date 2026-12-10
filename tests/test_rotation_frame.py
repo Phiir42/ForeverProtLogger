@@ -68,6 +68,47 @@ class StyledDisplay(StyledBase):
         for profile, want in cases.items():
             self.assertEqual(view.badge(lua.eval(profile), "auto"), want)
         self.assertEqual(view.badge(lua.eval("{ kind = 'boss' }"), "default"), "Boss?")
+        # The counted attackers follow only in auto mode; a guess keeps its "?".
+        pack = lua.eval("{ kind = 'pack', min = 2, max = 4 }")
+        self.assertEqual(view.badge(pack, "auto", 3), "2-4 mobs (3)")
+        self.assertEqual(view.badge(pack, "default", 3), "2-4 mobs?")
+        self.assertEqual(view.badge(pack, "chosen", 3), "2-4 mobs")
+        self.assertEqual(view.badge(pack, "auto", 0), "2-4 mobs")
+
+    def test_badge_shows_the_count_in_a_pull(self):
+        g = self.start(HIDDEN_COOLDOWNS)
+        g.setTarget({})
+        g.enter_combat()
+        g.lua.execute("FPLRotation.pull.attackers = 3")
+        g.advance(0.2)
+        self.assertEqual(self.state().badge, "2-4 mobs (3)")
+        g.lua.execute("FPLRotation.pull.attackers = 4")                # a new count is drawn
+        g.advance(0.2)
+        self.assertEqual(self.state().badge, "2-4 mobs (4)")
+        g.leave_combat()
+        g.advance(1.5)
+        self.assertEqual(self.state().badge, "2-4 mobs (4)")           # the last pull's count stays
+        g.slash("/fpl rotation 2-4")
+        self.assertEqual(self.state().badge, "2-4 mobs")
+        # With a chosen size the count isn't shown, so a new count doesn't redraw.
+        g.enter_combat()
+        g.advance(0.2)
+        drawn = g.G.FPLRotationView.drawn
+        g.lua.execute("FPLRotation.pull.attackers = 2")
+        g.advance(0.5)
+        self.assertEqual(g.G.FPLRotationView.drawn, drawn)
+
+    def test_the_state_table_is_reused(self):
+        g = self.start(HIDDEN_COOLDOWNS)
+        g.lua.execute("""FPLTestStates = {}
+            local render = FPLRotationView.render
+            FPLRotationView.render = function(st, ...) FPLTestStates[st] = true; return render(st, ...) end""")
+        g.enter_combat()
+        for _ in range(5):
+            self.cast("Consecration")
+            g.advance(0.3)
+        n = g.lua.eval("(function() local n = 0 for _ in pairs(FPLTestStates) do n = n + 1 end return n end)()")
+        self.assertEqual(n, 1)
 
     def test_hidden_in_combat_has_no_glow(self):
         g = self.start(HIDDEN_COOLDOWNS)

@@ -7,6 +7,12 @@
 - Out of combat the rotation display also glows the paladin aura the model values most for the pull size, when it isn't the one you run: Devotion Aura (its armor from your rank's tooltip), Retribution Aura, or a resistance aura where that school hits you. An aura another paladin already gives you is skipped. The PC side (`encounter_scores.aura_values`) gives each profile Retribution Aura's value and Devotion's value per point of armor, against no aura; the score report lists them.
 - On the Zul'Farrak profiles at level 48: Retribution Aura is worth 18 (Gahz'rilla), 20 (1 attacker), 33 (2-4) and 36 (5+); Devotion's 505 armor would be about 12, 25, 22 and 22. So Devotion for single targets, Retribution for packs and Gahz'rilla.
 
+### Panel polish, third round
+
+- In auto mode the panel's badge shows the attackers counted in the pull, for example "2-4 mobs (3)". A guess keeps its "?", and a pull size chosen by hand shows no count.
+- `R.refresh` hands the panel one state table, filled in place, and only while the panel is up. It used to build a new one 10 times a second in a pull, and on each refresh with no rotation data. The badge count is part of the state only in auto mode, so a new count with a chosen pull size or a boss doesn't redraw. `tests/measure_cost.py --panel` measures with the panel loaded.
+- `workflow/IN_GAME_CHECKS.md` is regrouped by panel, tooltips and settings, with plainer wording.
+
 ### Panel polish, second round
 
 - The panel shows the aura the PC tables pick when it isn't the one up: "Aura: Devotion (now Retribution)", or "(none up)", with a gold dot. Nothing shows when that aura is already up or there's no aura table. Compact mode keeps the line. It reads `FPLRotation.aura`, filled by the aura recommendation (PR 31).
