@@ -31,7 +31,12 @@ In a fresh checkout, use Python 3.11 and run these commands in PowerShell from t
 ```powershell
 python -m venv .venv
 .venv\Scripts\python -m pip install -r pipeline\requirements.txt -r tests\requirements-test.txt
+.venv\Scripts\python -m pip install -e .
 ```
+
+The last command puts this checkout's `pipeline\` and `model\` on the venv's import path (see `pyproject.toml`), so
+the scripts and tests import each other's modules. It records absolute paths, so each checkout needs its own venv. A
+worktree that runs another checkout's venv tests that checkout's code, and `test_import_paths.py` fails and says so.
 
 Run the suite from the same directory.
 

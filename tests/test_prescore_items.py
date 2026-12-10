@@ -1,11 +1,9 @@
 """pipeline/prescore_items.py: candidate lists become item records the gear scorer accepts."""
 from pathlib import Path
-import sys
 import unittest
 
 import yaml
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "pipeline"))
 import prescore_items as pi  # noqa: E402
 import build_item_scores as bis  # noqa: E402
 

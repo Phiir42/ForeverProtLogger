@@ -27,11 +27,8 @@ only the part past the first four targets. Small hits round to whole numbers, so
 import argparse
 import collections
 import math
-import os
 import sys
 
-HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, HERE)
 import fpl_export as fe  # noqa: E402
 import parse_combatlog as pc  # noqa: E402
 

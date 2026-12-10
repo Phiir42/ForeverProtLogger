@@ -1,11 +1,8 @@
 """Tests of pipeline/rotation_conditions.py: cooldown and Holy Shield state carried into a pull, and opening mana
 and the mana budget read from the native log."""
 
-import sys
 import unittest
-from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "pipeline"))
 from rotation_conditions import conditions
 
 

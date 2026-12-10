@@ -10,13 +10,10 @@ import copy
 import datetime as dt
 import io
 import os
-import sys
 import tempfile
 import unittest
 from unittest import mock
 
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-sys.path.insert(0, os.path.join(ROOT, "pipeline"))
 
 import fpl_export as fe  # noqa: E402
 import parse_combatlog as pc  # noqa: E402

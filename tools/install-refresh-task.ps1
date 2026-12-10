@@ -12,6 +12,11 @@ if ($Remove) {
 $repo = Split-Path -Parent $PSScriptRoot
 $pythonw = Join-Path $repo '.venv\Scripts\pythonw.exe'
 if (-not (Test-Path -LiteralPath $pythonw)) { throw "No virtual environment Python at $pythonw (see tests\README.md)" }
+# The task's scripts import pipeline\ and model\ modules through pyproject.toml's editable install, which records
+# this checkout's paths. Installing here keeps the venv pointed at the checkout the task runs.
+$python = Join-Path $repo '.venv\Scripts\python.exe'
+& $python -m pip install --quiet -e $repo
+if ($LASTEXITCODE -ne 0) { throw "pip install -e $repo failed (exit $LASTEXITCODE)" }
 $action = New-ScheduledTaskAction -Execute $pythonw -Argument ('"' + (Join-Path $repo 'pipeline\fpl_refresh.py') + '" --watch') -WorkingDirectory $repo
 $trigger = New-ScheduledTaskTrigger -AtLogOn -User $env:USERNAME
 $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit ([TimeSpan]::Zero) -MultipleInstances IgnoreNew

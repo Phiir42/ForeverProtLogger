@@ -21,12 +21,9 @@ import bisect
 import collections
 import csv
 import json
-import os
 import statistics
 import sys
 
-HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, HERE)
 import fpl_export as fe  # noqa: E402
 import parse_combatlog as pc  # noqa: E402
 

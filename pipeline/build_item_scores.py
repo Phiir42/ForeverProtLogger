@@ -13,7 +13,6 @@ import tempfile
 import fpl_export as fe
 
 ROOT = Path(fe.REPO)
-sys.path.insert(0, str(ROOT / "model"))
 import encounter_scores
 import model_modes
 

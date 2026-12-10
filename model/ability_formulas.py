@@ -115,7 +115,7 @@ def mob_armor(mob_level):
     return max(0.0, 50.4 * mob_level - 217)
 
 
-def hit_table(level, mob_level, hit, crit=None, expertise=0.0):
+def hit_table(level, mob_level, hit, crit=None):
     """The model's miss, avoidance and glancing entries for one enemy level (percentages), and Judgement's crit
     chance when the sheet's crit is given."""
     gap = 5 * (mob_level - level)
@@ -124,19 +124,15 @@ def hit_table(level, mob_level, hit, crit=None, expertise=0.0):
     dodge, parry = DODGE_SCALE * base, PARRY_SCALE * base
     if dodge + parry > 100:     # far above your level
         dodge, parry = 100 * dodge / (dodge + parry), 100 * parry / (dodge + parry)
-    # Expertise on the sheet takes off dodge and parry, and hit off the misses. Like the misses, dodge and parry
-    # stay below zero by the expertise above the cap: the model takes max(0, chance - change), so a swap on a capped
-    # character only counts what it takes below the cap. Each effective probability stays within 0-100%.
-    dodge, parry = dodge - expertise, parry - expertise
-    avoided = max(0.0, dodge) + max(0.0, parry)
-    miss = min(base - hit, 100.0 - avoided)
+    # Misses stay below zero by the hit above the cap: the model takes max(0, miss - hit change), so a hit swap
+    # on a capped character only counts the hit it takes below the cap. Each probability stays within 0-100%.
+    miss = min(base - hit, 100.0 - dodge - parry)
     out = dict(OWN_MISS=miss, MOB_DODGE=dodge, MOB_PARRY=parry,
-               GLANCE=min(max(0.0, 10.0 + 2 * gap), 40.0, max(0.0, 100.0 - max(0.0, miss) - avoided)) / 100,
+               GLANCE=min(max(0.0, 10.0 + 2 * gap), 40.0, max(0.0, 100.0 - max(0.0, miss) - dodge - parry)) / 100,
                JUDGE_MISS=min(base - hit, 100.0), CONS_MISS=min(spell - hit, 100.0),
                HSH_MISS=min(max(0.0, spell - hit), 100.0), RET_MISS=min(max(0.0, spell - hit), 100.0))
     if crit is not None:
-        # may be below 0: the gear model adds a crit change first and clamps after
-        out["JUDGE_CRIT"] = crit - 0.04 * gap + LOG_CALIBRATION["JUDGE_CRIT_OFFSET"]
+        out["JUDGE_CRIT"] = max(0.0, crit - 0.04 * gap + LOG_CALIBRATION["JUDGE_CRIT_OFFSET"])
     return out
 
 
@@ -208,13 +204,13 @@ def usable_rank(name, ranks, level):
     return max(known) if known else None
 
 
-def assumptions(bases, level, mob_level, hit, coefficients=None, crit=None, expertise=0.0):
+def assumptions(bases, level, mob_level, hit, coefficients=None, crit=None):
     """ASSUMPTIONS entries derived from formulas, as {key: value}.
 
     Rank bases come from the highest rank usable at this level. Righteous Fury multiplies.
     """
     c = {**DEFAULT_COEFFICIENTS, **(coefficients or {})}
-    out = dict(c, RF="mult", **hit_table(level, mob_level, hit, crit, expertise))
+    out = dict(c, RF="mult", **hit_table(level, mob_level, hit, crit))
     out["C_HSTRIKE"] = c["C_HSTRIKE"] + LOG_CALIBRATION["C_HSTRIKE_EXTRA"]
     out["C_RET"] = c["C_RET"] + LOG_CALIBRATION["C_RET_EXTRA"]
     pick = {name: usable_rank(name, rows, level) for name, rows in bases.items()}

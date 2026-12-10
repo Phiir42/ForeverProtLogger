@@ -11,11 +11,9 @@ import io
 import json
 import os
 import shutil
-import sys
 import tempfile
 import unittest
 
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "pipeline"))
 import parse_combatlog as pc  # noqa: E402
 
 ME = "Player-6925-003DB1F8"
