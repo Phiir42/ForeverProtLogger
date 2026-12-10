@@ -21,6 +21,7 @@ class StyledBase(Base):
         return self.g
 
     def state(self):
+        self.g.G.FPLRotation.dirty = True                             # out of combat the display refreshes once a second
         self.g.advance(0.2)
         return self.g.G.FPLRotationView.state
 
@@ -102,7 +103,7 @@ class StyledDisplay(StyledBase):
     def test_an_error_in_the_view_brings_back_the_plain_text(self):
         g = self.start()
         g.lua.execute("FPLRotationView.render = function() error('boom') end")
-        g.advance(0.2)
+        g.advance(1.1)
         rot = g.G.FPLRotation
         self.assertIsNone(rot.view)
         self.assertIn("boom", rot.view_error)
@@ -113,9 +114,10 @@ class StyledDisplay(StyledBase):
         g = self.start(HIDDEN_COOLDOWNS)
         g.setTarget({})
         view = g.G.FPLRotationView
+        g.enter_combat()                                              # 10 refreshes a second in a pull
         self.state()
         drawn = view.drawn
-        g.advance(2.0)                                                # about 20 refreshes, nothing changed
+        g.advance(2.0)
         self.assertEqual(view.drawn, drawn)
         self.assertGreater(view.skipped, 10)
         self.cast("Consecration")

@@ -6,25 +6,38 @@ was checked, what remains open, and the next action. Link to the relevant
 diff, issue, or project document. Remove the entry when the work is resolved.
 See the [shared instructions](../AGENTS.md) for review and test conventions.
 
+## In flight: draft pull requests
+
+Checked 2026-12-10 against `origin/master` after PRs 1–7 merged (0.4.1). PRs 8 and 9 are still draft and open on
+GitHub, with no CI. Another session is still pushing to both; leave them to it.
+
+| PR | Branch → base | What it does |
+|---|---|---|
+| 8 | `claude/rotation-hint` → `claude/rotation-after-slim` (merged; retarget to `master`) | In-game rotation display (`Rotation.lua`, `FPLRotationDB`, `/fpl rotation`); quiet chat outside debug mode |
+| 9 | `claude/background-refresh` → `claude/rotation-hint` | `fpl_refresh.py --watch` rebuilds and installs the score and rotation tables after each save. Behind PR 8: rebase before review |
+
+PR 8 changes the addon, so by the changelog's convention it needs a version bump (0.5.0) in the TOC, `VERSION` and
+the file header of `ForeverProtLogger.lua`, `tests/test_addon.py` and the README when it merges.
+
 ## Open work
 
-The 0.4.0 release on local `master` displays encounter gear scores and enables all-zone logging by default. Its model
+The 0.4.1 release on `master` displays encounter gear scores and enables all-zone logging by default. Its model
 uses archived combat and SavedVariables to calibrate Holy crit, Righteous Fury
 mitigation and the Krol'dok four-piece bonus. The
 [changelog](../CHANGELOG.md) lists the changes and the
 [archive checks](../docs/parser-validation.md) give the combat log evidence.
 
-- **Visual polish (Claude Code), branch `visual-polish`, worktree `C:\CharacterExport-visual`, not pushed.** Based
-  on PR 8's `claude/rotation-hint` (9630af9) with `origin/master` merged in (PRs 1-7); PR 9 isn't in it. Adds the
+- **Visual polish (Claude Code), branch `visual-polish`, worktree `C:\CharacterExport-visual`, draft PR 12 into
+  `claude/rotation-hint`.** PR 8's latest and `origin/master` (PRs 1-7, 10) are merged in; PR 9 isn't. Adds the
   styled rotation panel (`RotationFrame.lua`, `/fpl rotation lock|scale`), the compact tooltip score lines with Shift
   details, the settings page (`Options.lua`, `/fpl options`) and the minimap launcher (`Launcher.lua`). The suite
   passes apart from `RealUnreadAuras.test_snapshot_12_stops`, which fails on `origin/master` too (local data). All of
   it is mock-tested only. In-game checks: the panel's anchors and height, scale and saved position; the Shift redraw
   through `RefreshData`; the Settings page (section headers, slider label, dropdowns); the addon compartment; the
   button in EllesmereUI's minimap group (it rescans at the first PLAYER_ENTERING_WORLD and each ADDON_LOADED) and the
-  minimap checkbox against its hide hooks; the .toc icon `Spell_Holy_SealOfFury`. Next: deploy and look in game,
-  then push and open a PR.
-- **Slimmed snapshots.** Done on `claude/slim-snapshot-restore` (draft PR, stacked on the Rallying Cry fix):
+  minimap checkbox against its hide hooks; the .toc icon `Spell_Holy_SealOfFury`. Next: look in game after the
+  deploy of 10 December.
+- **Slimmed snapshots.** Merged (PR 3, with the rotation check in PR 7):
   `restore_slimmed` gives slimmed snapshots their item tooltips and spellbook back from `DB.texts`. This goes beyond
   the "safe" list recorded here before: spell tooltips come back too, under the same exactly-one-covering-text rule,
   because the Zul'Farrak exports depend on #1 and #2's spell tooltips (with #1–#4 slimmed and nothing restored, 13
@@ -32,9 +45,8 @@ mitigation and the Krol'dok four-piece bonus. The
   spells, 51 items), and the exports with #1–#6 slimmed give the same values; the CHANGELOG has the checks. Still
   inferred, not recorded: a slimmed snapshot's spellbook membership (a talent spell is kept only if its ranked
   talents name it). Unknown after slimming: spell costs, cooldowns, aura and talent texts, and the weapon's temporary
-  enchant. Two local-data tests now fail on any branch because #2 is slimmed in the live SavedVariables:
-  `test_rotation_report` (its reference export is `--snapshot 2`) and `RealZulFarrak.test_snapshot_and_pull_buffs_compared`
-  (expects a `--snapshot 2` hint). They need a whole-snapshot fixture or a skip.
+  enchant. The local-data tests read a pinned SavedVariables copy and skip on slimmed snapshots (PR 6). One still
+  fails on the live data: `RealUnreadAuras.test_snapshot_12_stops` expects two reasons for stopping on #12 and gets one.
 - **Queued login snapshot (Claude Code).** Pull #1 of 9 December ran from 02:04:51.8 to 02:05:18.5, and login
   snapshot #1 is stamped 02:05:20, after the addon's 2 s deferral for combat. `fpl_export.snapshot_at` takes only a
   snapshot from before a pull's start, so that pull has no weapon or set bonuses and no rank for the spells it didn't
@@ -84,7 +96,7 @@ mitigation and the Krol'dok four-piece bonus. The
   with such mobs, or a warlock in the group, to firm up the values.
 - **Righteous Fury: settled, multiply.** The 31 Wailing Caverns pulls of 9 December (0.4.0, threat samples and a
   matching log) read Holy threat per damage at 1.92 x physical (`threat_join.py --summary-only`), against 1.90 for
-  `RF='mult'` and 1.50 for `'add'`. Claude Code switched the model to `mult` (branch `claude/rf-mult`).
+  `RF='mult'` and 1.50 for `'add'`. Claude Code switched the model to `mult` (PR 5, merged).
 - **Threat sample timing.** The addon stores a reading only when it differs from the last one (`Threat.read`), so
   `threat_join.py` can't tell when an update arrived, and its time-shift scan rarely rules a shift out. Recording the
   time of the last unchanged read before each stored change would bound it. That is a Lua change, left to Codex.
@@ -120,11 +132,9 @@ Branch `claude/rotation-hint`, stacked on `claude/rotation-after-slim`. `Forever
 
 ## Notes for Codex
 
-- `ForeverProtLogger/ItemScores.lua` was changed by Claude Code at the user's request (draft PR 1,
+- `ForeverProtLogger/ItemScores.lua` was changed by Claude Code at the user's request (PR 1, merged as 0.4.1,
   `claude/tooltip-stale-bags`): a bag or bank item missing from the score table now says whether the table is out of
   date or the item isn't saved yet, from the addon's own snapshots and bank scan.
-- The worktree `C:/CharacterExport-claude` (branch `claude/slim-restore`, at `edc6aed`) is idle; the restore was done
-  on `claude/slim-snapshot-restore` in `C:/CharacterExport`.
 
 ## Local simulator development
 
