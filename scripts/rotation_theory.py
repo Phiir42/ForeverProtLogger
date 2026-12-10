@@ -194,6 +194,46 @@ def search(rules, length, mana, mobs, step=0.5, width=64, floor=0.0):
     return tried, best, timed
 
 
+SHIELDSWORN_CD = 4  # seconds off Holy Strike's cooldown
+
+
+def with_shieldsworn(rules, evidence, data, model):
+    """The rules with Shieldsworn: Holy Strike's cooldown 4 s shorter; a landed strike also deals one Holy Shield
+    hit while Holy Shield is up and procs Shield Specialization, neither spending a charge (warcraft.wiki.gg)."""
+    strike = rules.actions.get(STRIKE)
+    if strike is None or SHIELD not in rules.actions:
+        return None
+    a = {**model.ASSUMPTIONS, **{k: (v.get("value") if isinstance(v, dict) else v)
+                                 for k, v in data["ASSUMPTIONS"].items()}}
+    lands = 1 - (a["OWN_MISS"] + a["MOB_DODGE"] + a["MOB_PARRY"]) / 100
+    cooldown = max(strike.cooldown - SHIELDSWORN_CD, strike.gcd_seconds(rules.gcd))
+    # Shield Specialization: the extra mana return each strike adds at the blocks' rate, after the internal cooldown;
+    # Holy Shield's rate, since the strike needs it up for the echo and is cast every few seconds anyway.
+    blocks = evidence["blocks_per_second"][1]
+    rate = lands / cooldown
+    mana = (evidence["refund"](blocks + rate) - evidence["refund"](blocks)) / rate if rate else 0
+    echo = lands * evidence["shield_damage_threat_per_proc"]
+    actions = dict(rules.actions, **{STRIKE: replace(strike, cooldown=cooldown, shield_echo_threat=echo,
+                                                    mana_gain=strike.mana_gain + mana)})
+    return replace(rules, actions=actions)
+
+
+def shieldsworn_lines(rules, evidence, data, model, best, length, start, mobs, step, width, floor):
+    """Report lines comparing the best order with and without Shieldsworn, everything else equal."""
+    sw = with_shieldsworn(rules, evidence, data, model)
+    if sw is None:
+        return ["Shieldsworn needs Holy Strike and Holy Shield in the spellbook.", ""]
+    _, other, _ = search(sw, length, sw.max_mana * start, mobs, step, width, floor)
+    if other is None:
+        return ["With Shieldsworn no priority ran without problems.", ""]
+    strike = sw.actions[STRIKE]
+    return [f"With Shieldsworn (Holy Strike every {strike.cooldown:g} s, a Holy Shield hit of "
+            f"{strike.shield_echo_threat:.0f} threat and {strike.mana_gain:.0f} mana from Shield Specialization per "
+            f"strike): **{order_text(other[1], sw)}**, {other[0] / length:.1f} threat per second "
+            f"({other[0] / best[0] - 1:+.1%}), {taken(other[3], length):.1f} damage taken per second "
+            f"(without: {taken(best[3], length):.1f}). Casts: {casts(other[3])}.", ""]
+
+
 def rank_choices(rules):
     """rotation_report's priorities, plus each one with a lower Consecration rank in place of the highest."""
     lower = [n for n, a in rules.actions.items() if a.family == GROUND and n != GROUND]
@@ -226,7 +266,7 @@ def casts(result):
     return ", ".join(f"{n} {k}" for n, k in sorted(counts.items()))
 
 
-def theory(ch, mob_level, mobs_list, length, start, armor=None, step=0.5, width=64, floor=0.0):
+def theory(ch, mob_level, mobs_list, length, start, armor=None, step=0.5, width=64, floor=0.0, shieldsworn=False):
     """The report. floor: the share of the most damage any priority prevents that the chosen one must prevent."""
     lines = []
     fight0 = {k: ch.fight[k] for k in FIGHT_KEYS}
@@ -280,6 +320,8 @@ def theory(ch, mob_level, mobs_list, length, start, armor=None, step=0.5, width=
                      f"{worst[0] / best[0] - 1:+.1%} | {taken(worst[3], length):.1f} |")
         lines += ["", f"Per use against {mobs} {'enemy' if mobs == 1 else 'enemies'}:", ""]
         lines += per_cast_table(rules, mobs) + [""]
+        if shieldsworn:
+            lines += shieldsworn_lines(rules, evidence, data, ch.model, best, length, start, mobs, step, width, floor)
     lines += ["## How the values are made", "",
               "Each ability's base damage is its rank's tooltip less the spell power coefficient times the spell "
               "power the tooltip was read at. The model adds the coefficient times the character's spell power, "
@@ -379,6 +421,8 @@ def main():
     parser.add_argument("--min-prevention", type=float, default=0.0, metavar="SHARE",
                         help="Pick the highest-threat order that prevents at least this share (0-1) of the most "
                              "damage any order prevents")
+    parser.add_argument("--shieldsworn", action="store_true",
+                        help="Also run each fight with the Shieldsworn talent (Forever), everything else equal")
     parser.add_argument("--step", type=float, default=0.5)
     parser.add_argument("--beam-width", type=int, default=64)
     parser.add_argument("--report", type=Path)
@@ -395,7 +439,8 @@ def main():
             summary = data["log_summary"]
             text = theory(ch, args.mob_level, args.mobs, args.length or summary["pull_s_median"],
                           args.start_mana if args.start_mana is not None else summary["start_mana_median_pct"] / 100,
-                          args.mob_armor, args.step, args.beam_width, args.min_prevention)
+                          args.mob_armor, args.step, args.beam_width, args.min_prevention,
+                          args.shieldsworn)
         else:
             parser.error("give --inputs or --check")
     except (ValueError, OSError, KeyError, gear.fe.Stop) as exc:

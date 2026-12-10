@@ -73,5 +73,8 @@ def calibrate(model, data, encounter, spells, *, mana=None, spell_power=None):
                     refund_fraction=a["SS_REFUND"], passive_mana=c["MP5"] / 5,
                     swing_threat=off["parts"]["white"] + off["parts"]["seal"],
                     extra_refund_per_proc=extra_refund / procs if procs else 0,
+                    shield_damage_threat_per_proc=on["parts"]["holy_shield"] / procs if procs else 0,
+                    blocks_per_second=(i0["blocks_per_s"], i1["blocks_per_s"]),
+                    refund=refund,
                     extra_refund_per_active_second=extra_refund / i1["hs_up"] if i1["hs_up"] else 0)
     return fields, direct, evidence

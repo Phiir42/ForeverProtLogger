@@ -2,6 +2,7 @@
 import sys
 import unittest
 from pathlib import Path
+from dataclasses import replace
 from types import SimpleNamespace
 
 root = Path(__file__).resolve().parents[1]
@@ -154,6 +155,24 @@ class TheoryTest(unittest.TestCase):
         _, safe, _ = self.rt.search(rules, 30, rules.max_mana, 3, width=8, floor=1.0)
         self.assertEqual(safe[3].prevented, max(t[3].prevented for t in tried))
         self.assertEqual(tried[0][3].issues, ())
+
+    def test_shieldsworn_strikes_sooner_and_echo_holy_shield_only_while_it_is_up(self):
+        from rotation_search import run_priority
+        rules, evidence = self.rt.rules_for(self.ch, self.data, self.fight)
+        sw = self.rt.with_shieldsworn(rules, evidence, self.data, self.ch.model)
+        strike = sw.actions["Holy Strike"]
+        self.assertEqual(strike.cooldown, 6.0)
+        self.assertGreater(strike.shield_echo_threat, 0)
+        self.assertGreaterEqual(strike.mana_gain, 0)
+        fight = dict(target_counts=[(0, 3)])
+        alone = run_priority(sw, 7, sw.max_mana, ["Holy Strike"], **fight)
+        plain = run_priority(replace(sw, actions=dict(sw.actions, **{"Holy Strike": replace(
+            strike, shield_echo_threat=0)})), 7, sw.max_mana, ["Holy Strike"], **fight)
+        self.assertAlmostEqual(alone.threat, plain.threat)  # no Holy Shield up: no echo
+        shielded = run_priority(sw, 7, sw.max_mana, ["Holy Shield", "Holy Strike"], **fight)
+        unechoed = run_priority(replace(sw, actions=dict(sw.actions, **{"Holy Strike": replace(
+            strike, shield_echo_threat=0)})), 7, sw.max_mana, ["Holy Shield", "Holy Strike"], **fight)
+        self.assertAlmostEqual(shielded.threat - unechoed.threat, strike.shield_echo_threat)
 
 
 if __name__ == "__main__":

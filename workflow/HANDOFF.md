@@ -24,6 +24,8 @@ mitigation and the Krol'dok four-piece bonus. The
   (3) the coordinator measured Consecration's coefficient as 0.042, the tooltip slope is 0.0406; (4) Retribution
   Aura's rank levels (16, 26, 36, 46, 56) come from leveling guides. Switching `rotation_report.py` to formulas by
   default changes one Wailing Caverns in-game order (1 attacker: Consecration moves ahead of Seal of Fury).
+  (5) `--shieldsworn` follows warcraft.wiki.gg's description; check the in-game tooltip and its talent tier, and
+  whether a Holy Strike that misses still procs Holy Shield.
 - **Slimmed snapshots.** Done on `claude/slim-snapshot-restore` (draft PR, stacked on the Rallying Cry fix):
   `restore_slimmed` gives slimmed snapshots their item tooltips and spellbook back from `DB.texts`. This goes beyond
   the "safe" list recorded here before: spell tooltips come back too, under the same exactly-one-covering-text rule,
