@@ -451,7 +451,7 @@ class RotationDisplay(Base):
             local get = C_TooltipInfo.GetUnitBuffByAuraInstanceID
             C_TooltipInfo.GetUnitBuffByAuraInstanceID = function(...) TipReads = TipReads + 1; return get(...) end""")
         g.addAura({"spellId": 1229741, "name": "Camp Benefits", "duration": 1800,
-                   "tooltip": ["Camp Benefits", "Mana Well: Restores 29 mana every 5 sec."]})
+                   "desc": "Mana Well: Restores 29 mana every 5 sec."})
         g.lua.execute("FPLRotation.need = nil")
         self.buff_glow()
         first = g.lua.eval("TipReads")
@@ -477,7 +477,7 @@ class RotationDisplay(Base):
             C_TooltipInfo.GetUnitBuffByAuraInstanceID = function(...) TipReads = TipReads + 1; return get(...) end
             FPLRotation.need = nil""")
         g.addAura({"spellId": 2791, "name": "Power Word: Fortitude", "duration": 1800,
-                   "tooltip": ["Power Word: Fortitude", "Increases Stamina by 42."]})
+                   "desc": "Increases Stamina by 42."})
         self.buff_glow()
         first = g.lua.eval("TipReads")
         g.lua.execute("FPLRotation.need = nil")

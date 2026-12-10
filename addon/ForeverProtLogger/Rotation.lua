@@ -748,27 +748,26 @@ local FALLBACK = { ["Blessing of Kings"] = 3, ["Blessing of Might"] = 2, ["Bless
 
 -- The player's helpful auras, readable out of combat: name, source is the player, seconds left (nil: no end),
 -- tooltip text. Nil when any of it is hidden.
--- A buff's tooltip text, lower case, kept by spell ID: the text changes only with the rank, which is another spell
--- ID, and only its "all stats" is used.
--- Camp Benefits (1229741) is one spell ID for whichever camp parts are up, so its text is read every time.
-local TIP_TEXT, TIP_VARIES = {}, { [1229741] = true }
+-- A buff's tooltip text, lower case, kept by spell ID for up to a minute and dropped at each change to your buffs
+-- (UNIT_AURA): a tooltip still loading is read again soon. Only its "all stats" is used. Camp Benefits (1229741)
+-- is one spell ID for whichever camp parts are up, so its text is read every time.
+local TIP_TEXT, TIP_VARIES, TIP_KEEP_S = {}, { [1229741] = true }, 60
+R.tip_text = TIP_TEXT
 local function auraText(a)
-    local id = plainNumber(a.spellId) and a.spellId or nil
-    if id and TIP_TEXT[id] then return TIP_TEXT[id] end
-    local text, read = "", 0
+    local id, now = plainNumber(a.spellId) and a.spellId or nil, GetTime()
+    local kept = id and TIP_TEXT[id]
+    if kept and now - kept.time < TIP_KEEP_S then return kept.text end
+    local text = ""
     if C_TooltipInfo and C_TooltipInfo.GetUnitBuffByAuraInstanceID and plainNumber(a.auraInstanceID) then
         local okT, tip = pcall(C_TooltipInfo.GetUnitBuffByAuraInstanceID, "player", a.auraInstanceID)
         if okT and type(tip) == "table" and type(tip.lines) == "table" then
             for _, line in ipairs(tip.lines) do
-                if type(line) == "table" and plainString(line.leftText) then
-                    text, read = text .. " " .. line.leftText, read + 1
-                end
+                if type(line) == "table" and plainString(line.leftText) then text = text .. " " .. line.leftText end
             end
         end
     end
     text = text:lower()
-    -- kept only with the name and at least one line under it: a tooltip still loading may show the name alone
-    if id and read >= 2 and not TIP_VARIES[id] then TIP_TEXT[id] = text end
+    if id and text ~= "" and not TIP_VARIES[id] then TIP_TEXT[id] = { text = text, time = now } end
     return text
 end
 
@@ -996,6 +995,7 @@ local function bagScan()
                 local ok, info = pcall(C_Container.GetContainerItemInfo, bag, slot)
                 if not ok or secret(info) then complete = false end
                 local id = ok and type(info) == "table" and info.itemID
+                if ok and type(info) == "table" and not plainNumber(id) then complete = false end
                 if PREP_ITEMS[id] and not plainNumber(info.stackCount) then complete = false end
                 if PREP_ITEMS[id] and plainNumber(info.stackCount) then
                     local f = found[id] or { count = 0 }
@@ -1613,6 +1613,7 @@ events:SetScript("OnEvent", function(_, event, ...)
         local unit = ...
         if unit == "player" then
             R.auras_changed = true
+            for id in pairs(R.tip_text) do R.tip_text[id] = nil end
             if not R.pull then R.dirty = true end
         end
         return
