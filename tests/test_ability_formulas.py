@@ -140,9 +140,12 @@ class TheoryTest(unittest.TestCase):
         rules, _ = self.rt.rules_for(self.ch, self.data, self.fight)
         orders = [names for names, _ in self.rt.rank_choices(rules)]
         self.assertTrue(any("Consecration (Rank 1)" in n and "Consecration" not in n for n in orders))
-        tried, timed = self.rt.search(rules, 30, rules.max_mana, 3, width=8)
+        tried, best, timed = self.rt.search(rules, 30, rules.max_mana, 3, width=8)
         self.assertTrue(tried)
+        self.assertIs(best, tried[0])
         self.assertGreaterEqual(timed.threat, tried[0][0] - 1e-6)
+        _, safe, _ = self.rt.search(rules, 30, rules.max_mana, 3, width=8, floor=1.0)
+        self.assertEqual(safe[3].prevented, max(t[3].prevented for t in tried))
         self.assertEqual(tried[0][3].issues, ())
 
 

@@ -170,8 +170,9 @@ def per_cast_table(rules, mobs, other=None):
     return lines
 
 
-def search(rules, length, mana, mobs, step=0.5, width=64):
-    """Every shared priority, best first, and the timed beam search's result."""
+def search(rules, length, mana, mobs, step=0.5, width=64, floor=0.0):
+    """Every shared priority, best threat first, the one chosen under the prevention floor, and the timed beam
+    search's result under the same floor."""
     fight = dict(target_counts=[(0, mobs)])
     tried = []
     for names, reserve in rank_choices(rules):
@@ -183,10 +184,14 @@ def search(rules, length, mana, mobs, step=0.5, width=64):
         if not result.issues:
             tried.append((result.threat, names, reserve, result))
     tried.sort(key=lambda row: -row[0])
-    # The beam ranks partial sequences by threat so far; the best priority is its incumbent.
-    timed = optimize(rules, length, mana, beam_width=width, step=step, incumbent=tried[0][3] if tried else None,
-                     **fight)
-    return tried, timed
+    if not tried:
+        return tried, None, None
+    most = max(r.prevented for *_, r in tried)
+    best = next(t for t in tried if t[3].prevented + 1e-6 >= floor * most)
+    # The beam ranks partial sequences by threat so far; the chosen priority is its incumbent.
+    timed = optimize(rules, length, mana, beam_width=width, step=step, incumbent=best[3],
+                     minimum_prevention=floor * most, **fight)
+    return tried, best, timed
 
 
 def rank_choices(rules):
@@ -205,6 +210,10 @@ def rank_choices(rules):
                 yield v, reserve
 
 
+def taken(result, length):
+    return result.damage_taken / length
+
+
 def order_text(names, rules):
     shown = [n for n in names if n in rules.actions and n not in (JUDGE, SWIFT)]
     return " > ".join(shown)
@@ -217,7 +226,8 @@ def casts(result):
     return ", ".join(f"{n} {k}" for n, k in sorted(counts.items()))
 
 
-def theory(ch, mob_level, mobs_list, length, start, armor=None, step=0.5, width=64):
+def theory(ch, mob_level, mobs_list, length, start, armor=None, step=0.5, width=64, floor=0.0):
+    """The report. floor: the share of the most damage any priority prevents that the chosen one must prevent."""
     lines = []
     fight0 = {k: ch.fight[k] for k in FIGHT_KEYS}
     if mob_level is not None and mob_level != fight0["MOB_LVL"]:
@@ -236,29 +246,38 @@ def theory(ch, mob_level, mobs_list, length, start, armor=None, step=0.5, width=
         fight = dict(fight0, N_MOBS=mobs)
         data = ch.formula_data(fight)
         rules, evidence = rules_for(ch, data, fight)
-        tried, timed = search(rules, length, rules.max_mana * start, mobs, step, width)
+        tried, best, timed = search(rules, length, rules.max_mana * start, mobs, step, width, floor)
         if not tried:
             lines += [f"## {mobs} enemies", "", "No priority ran without problems.", ""]
             continue
-        best = tried[0]
+        top = tried[0]
+        safest = max(tried, key=lambda t: (round(t[3].prevented, 6), t[0]))
         lines += [f"## {mobs} {'enemy' if mobs == 1 else 'enemies'}", "",
                   f"Best priority: **{order_text(best[1], rules)}**"
                   + (", keeping mana for Holy Shield before Consecration." if best[2] else "."),
                   "Judgement and Swift Judgement go between global cooldowns whenever they are ready.", "",
                   f"Modeled threat {best[0]:.0f} over {length:g} s ({best[0] / length:.1f} per second), "
-                  f"{best[3].mana_remaining:.0f} mana left. Casts: {casts(best[3])}.",
+                  f"{best[3].mana_remaining:.0f} mana left, {taken(best[3], length):.1f} damage taken per second. "
+                  f"Casts: {casts(best[3])}.",
+                  *([f"It prevents at least {floor:.0%} of the most any priority prevents; the highest-threat order "
+                     f"overall makes {top[0] / best[0] - 1:+.1%} threat and takes {taken(top[3], length):.1f} damage "
+                     "per second."] if best is not top else []),
+                  (f"Least damage taken: {order_text(safest[1], rules)}, {taken(safest[3], length):.1f} per second, "
+                   f"for {safest[0] / best[0] - 1:+.1%} threat." if safest[3].prevented > best[3].prevented + 1e-6
+                   else "No other priority takes less damage."),
                   (f"A timed search (beam {width}, {step:g} s steps) that may break the priority found "
                    f"{timed.threat / length:.1f} per second ({timed.threat / best[0] - 1:+.1%})."
                    if timed.threat > best[0] + 1e-6 else
                    f"A timed search (beam {width}, {step:g} s steps) that may break the priority found nothing better."),
                   ""]
-        lines += ["| Next best priorities | Threat per second | Change |", "|---|---:|---:|"]
-        for threat, names, reserve, _ in tried[1:5]:
+        lines += ["| Next best priorities | Threat per second | Change | Damage taken per second |",
+                  "|---|---:|---:|---:|"]
+        for threat, names, reserve, r in [t for t in tried if t is not best][:4]:
             lines.append(f"| {order_text(names, rules)}{' (Holy Shield mana kept)' if reserve else ''} | "
-                         f"{threat / length:.1f} | {threat / best[0] - 1:+.1%} |")
+                         f"{threat / length:.1f} | {threat / best[0] - 1:+.1%} | {taken(r, length):.1f} |")
         worst = tried[-1]
         lines.append(f"| Worst of {len(tried)}: {order_text(worst[1], rules)} | {worst[0] / length:.1f} | "
-                     f"{worst[0] / best[0] - 1:+.1%} |")
+                     f"{worst[0] / best[0] - 1:+.1%} | {taken(worst[3], length):.1f} |")
         lines += ["", f"Per use against {mobs} {'enemy' if mobs == 1 else 'enemies'}:", ""]
         lines += per_cast_table(rules, mobs) + [""]
     lines += ["## How the values are made", "",
@@ -269,9 +288,9 @@ def theory(ch, mob_level, mobs_list, length, start, armor=None, step=0.5, width=
     lines += [f"- {k}: {v}." for k, v in af.ASSUMED_RULES.items()]
     lines += ["", "Every enemy stands in Consecration for the whole pull. Swing size and speed, Holy Shield's and "
               "Redoubt's block rates, the Seal of Fury absorb share, Judgement's crit chance and the crit multipliers "
-              "stay at the export's measured values. The search maximizes threat only: it has no survival floor, so "
-              "it spends mana on Holy Shield only for the threat its blocks make. Above your level the hit table is "
-              "unchecked."]
+              "stay at the export's measured values. Damage taken counts the enemies' swings after armor, avoidance, "
+              "block (with Holy Shield's extra block) and Seal of Fury's absorbs; group healing is outside it. "
+              "Above your level the hit table is unchecked."]
     return "\n".join(lines) + "\n"
 
 
@@ -317,7 +336,7 @@ def check(paths, db_path=None):
         out = {}
         for label, d in (("formula", ch.formula_data(fight)), ("log", ch.log_data())):
             rules, _ = rules_for(ch, d, fight)
-            tried, _ = search(rules, length, rules.max_mana * start, mobs, width=16)
+            tried, _, _ = search(rules, length, rules.max_mana * start, mobs, width=16)
             out[label] = (rules, tried)
         lines += [f"Typical pull: {mobs} enemies, {length:g} s, {start:.0%} mana. Both columns use a multiplying "
                   "Righteous Fury.", ""]
@@ -357,6 +376,9 @@ def main():
     parser.add_argument("--start-mana", type=float, help="Starting mana fraction (default: the export's median)")
     parser.add_argument("--recorded", action="store_true", help="Use the sheet as recorded, buffs included")
     parser.add_argument("--set", nargs="*", metavar="KEY=VALUE", help="Change CHAR values, such as LEVEL=48 SP=120")
+    parser.add_argument("--min-prevention", type=float, default=0.0, metavar="SHARE",
+                        help="Pick the highest-threat order that prevents at least this share (0-1) of the most "
+                             "damage any order prevents")
     parser.add_argument("--step", type=float, default=0.5)
     parser.add_argument("--beam-width", type=int, default=64)
     parser.add_argument("--report", type=Path)
@@ -373,7 +395,7 @@ def main():
             summary = data["log_summary"]
             text = theory(ch, args.mob_level, args.mobs, args.length or summary["pull_s_median"],
                           args.start_mana if args.start_mana is not None else summary["start_mana_median_pct"] / 100,
-                          args.mob_armor, args.step, args.beam_width)
+                          args.mob_armor, args.step, args.beam_width, args.min_prevention)
         else:
             parser.error("give --inputs or --check")
     except (ValueError, OSError, KeyError, gear.fe.Stop) as exc:
