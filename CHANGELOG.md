@@ -9,6 +9,7 @@
 
 ### Prep reminders on the panel
 
+- The panel can show the list; nothing fills `FPLRotation.prep` in this version, so it stays empty until the next one.
 - Out of combat in a dungeon, the panel lists the elixirs, food and armor kits that are missing, under a "Prep" label: "Elixir of Holy Power (2 in bags)", "Armor kit: legs (none in bags)", or "(check)" when it can't be told whether a kit is on. Lines with none in bags are grey. Entries with a value come first, best first; after 3 lines the rest become "+N more". It reads `FPLRotation.prep`, which the data side fills (PR 31). "Prep reminders in dungeons" on the settings page and `/fpl rotation prep` turn it off.
 
 ### Panel polish, third round
