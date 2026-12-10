@@ -22,6 +22,7 @@ Stops (exit status 2) and lists them when an active buff isn't in constants.yaml
 import argparse
 import bisect
 import collections
+import copy
 import datetime as dt
 import glob
 import importlib.util
@@ -90,10 +91,46 @@ def load_sv(path):
             text = fh.read()
     except OSError as e:
         raise Stop(f"can't read the saved data: {e}")
-    name, sep, body = text.partition("=")
-    if not sep or name.strip() != "ForeverProtLoggerDB":
+    # The file holds one assignment per saved table (ForeverProtLoggerDB, FPLRotationDB), in any order.
+    m = re.search(r"^ForeverProtLoggerDB\s*=", text, re.M)
+    if not m:
         raise Stop(f"{path} is not ForeverProtLogger's SavedVariables file (expected 'ForeverProtLoggerDB = {{...}}')")
-    return lua.decode(body)
+    return resolve_shared(lua.decode(text[m.end():]))
+
+
+# Sections the addon stores once when consecutive snapshots are equal: the older snapshot holds
+# {"same_as": <newer snapshot id>} (Snap.SHARED in the addon).
+SHARED_SECTIONS = ("spellbook", "talents", "equipped", "bags")
+
+
+def resolve_shared(db):
+    """Replace each shared section reference with a copy of the data it points to, so readers see whole snapshots.
+    A reference whose chain ends nowhere (its snapshot was dropped) becomes None, as a missing section."""
+    if not isinstance(db, dict):
+        return db
+    snaps = [s for s in as_list(db.get("snapshots")) if isinstance(s, dict)]
+    by_id = {s.get("id"): s for s in snaps}
+
+    def target(value, name):
+        for _ in range(len(snaps) + 1):
+            if not (isinstance(value, dict) and "same_as" in value):
+                return value
+            holder = by_id.get(value.get("same_as"))
+            value = holder.get(name) if holder else None
+        return None
+
+    resolved = {}
+    for s in snaps:
+        for name in SHARED_SECTIONS:
+            v = s.get(name)
+            if isinstance(v, dict) and "same_as" in v:
+                resolved[(id(s), name)] = target(v, name)
+    for s in snaps:
+        for name in SHARED_SECTIONS:
+            key = (id(s), name)
+            if key in resolved:
+                s[name] = copy.deepcopy(resolved[key])
+    return db
 
 
 def as_list(x):

@@ -97,6 +97,8 @@ local function note(kind, status)
     elseif not seen:find(status, 1, true) then p.reads[kind] = seen .. "+" .. status end
 end
 
+local targetGUID, instanceKind      -- defined below
+
 local function call(kind, fn, ...)
     if type(fn) ~= "function" then note(kind, "missing"); return nil end
     local ok, a, b = pcall(fn, ...)
@@ -228,6 +230,12 @@ local function spellName(id, d)
     end
 end
 
+-- The target's GUID, or nil when there is none or it can't be read.
+function targetGUID()
+    local g = call("target_guid", UnitGUID, "target")
+    if type(g) == "string" and not secret(g) then return g end
+end
+
 function R.onCast(unit, _, spellID)
     local d = data()
     if not d then return end
@@ -238,9 +246,16 @@ function R.onCast(unit, _, spellID)
     note("cast_id", "plain")
     local name = spellName(spellID, d)
     local rule = name and d.spells[name]
-    if not rule then return end
     local now = GetTime()
     local c = R.casts
+    if not rule then
+        -- A seal the rotation doesn't use (Seal of Light, say) still replaces the one that was up.
+        if type(name) == "string" and name:find("^Seal of ") then
+            c.seal, c.seal_name = now + 30, name
+            R.dirty = true
+        end
+        return
+    end
     c[name] = now
     if SEALS[name] then
         c.seal, c.seal_name = now + (rule.duration or 30), name
@@ -248,6 +263,7 @@ function R.onCast(unit, _, spellID)
         if c.seal_name == CRUSADER or c.seal_name == WISDOM then
             local seal = d.spells[c.seal_name]
             c.debuff, c.debuff_name = now + (seal and seal.judgement_duration or 40), c.seal_name
+            c.debuff_guid = targetGUID()        -- the debuff is on this target only
         end
     elseif name == SHIELD then
         c.shield = now + (rule.duration or 10)
@@ -294,6 +310,10 @@ function R.pick(profile, d, now)
     local c = R.casts
     local seal = c.seal and c.seal > now and c.seal_name or nil
     local debuff = c.debuff and c.debuff > now and c.debuff_name or nil
+    if debuff and c.debuff_guid then
+        local g = targetGUID()
+        if g and g ~= c.debuff_guid then debuff = nil end     -- judged another mob
+    end
     local target = hasTarget()
     for _, name in ipairs(profile.priority) do
         local rule = d.spells[name]
@@ -910,6 +930,18 @@ local function fade()
     end
 end
 
+-- The pull's peak attacker count and boss flag, at most every half second. The event frame's OnUpdate calls
+-- it too, so it goes on while the display is hidden.
+function R.sample()
+    local now = GetTime()
+    if R.pull and data() and now - (R.engaged_time or 0) >= 0.5 then
+        R.engaged_time = now
+        local n = engaged()
+        if n and n > (R.pull.attackers or 0) then R.pull.attackers = n end
+        if not R.pull.boss and isBoss() then R.pull.boss = true end
+    end
+end
+
 function R.refresh()
     local d = data()
     if not frame then return end
@@ -921,13 +953,7 @@ function R.refresh()
         draw({ empty = true })
         return
     end
-    local now = GetTime()
-    if R.pull and now - (R.engaged_time or 0) >= 0.5 then
-        R.engaged_time = now
-        local n = engaged()
-        if n and n > (R.pull.attackers or 0) then R.pull.attackers = n end
-        if not R.pull.boss and isBoss() then R.pull.boss = true end
-    end
+    R.sample()
     local profile, why = R.profile(d)
     -- The plain text lines are the fallback for the styled panel: with the panel up, skip formatting them.
     local plain = not R.view
@@ -1065,8 +1091,16 @@ function R.probeApis()
         end
         out.C_DamageMeter_sessions = sessions
     end
-    local okI, inside, kind = pcall(IsInInstance)
-    return { time = time(), combat = R.pull ~= nil, instance = okI and inside and kind or "none", results = out }
+    return { time = time(), combat = R.pull ~= nil, instance = instanceKind(), results = out }
+end
+
+-- "party", "raid" and so on, or "none". IsInInstance can be secret in combat: then the last plain answer.
+local lastKind = "none"
+function instanceKind()
+    local ok, inside, kind = pcall(IsInInstance)
+    if not ok or secret(inside) or secret(kind) then return lastKind end
+    lastKind = inside and type(kind) == "string" and kind or "none"
+    return lastKind
 end
 
 -- Saved in FPLRotationDB.api_tests: the last out of combat and the last in combat, inside and outside instances.
@@ -1090,9 +1124,9 @@ end
 
 function R.startPull()
     R.lost = false
-    local okI, inside, kind = pcall(IsInInstance)
+    local kind = instanceKind()
     R.pull = { start = time(), began = GetTime(), reads = {}, casts = 0, picks = 0, boss = R.encounter or nil,
-        instance = okI and inside and kind or nil }
+        instance = kind ~= "none" and kind or nil }
     if C_Timer and C_Timer.After then C_Timer.After(3, function() if R.pull then R.saveProbe() end end) end
     R.encounter = nil
     if data() then
@@ -1100,7 +1134,7 @@ function R.startPull()
         R.engaged_time = GetTime()
         local n = engaged()
         R.pull.attackers = n
-        R.pull.boss = isBoss() or nil
+        R.pull.boss = R.pull.boss or isBoss() or nil     -- ENCOUNTER_START before the pull counts
     end
 end
 
@@ -1235,6 +1269,13 @@ pcall(events.RegisterEvent, events, "UNIT_SPELLCAST_SUCCEEDED")
 if not (events.RegisterUnitEvent and pcall(events.RegisterUnitEvent, events, "UNIT_AURA", "player")) then
     pcall(events.RegisterEvent, events, "UNIT_AURA")
 end
+-- Attacker sampling in a pull, whether or not the display is shown (a hidden frame gets no OnUpdate).
+events:SetScript("OnUpdate", function()
+    if R.pull then
+        local ok, err = pcall(R.sample)
+        if not ok then R.fail(err) end
+    end
+end)
 local BAR_EVENTS = { ACTIONBAR_SLOT_CHANGED = true, ACTIONBAR_PAGE_CHANGED = true, UPDATE_BONUS_ACTIONBAR = true,
     UPDATE_MACROS = true, PLAYER_ENTERING_WORLD = true }
 R.plate_events = pcall(events.RegisterEvent, events, "NAME_PLATE_UNIT_ADDED")
@@ -1244,6 +1285,7 @@ events:SetScript("OnEvent", function(_, event, ...)
         local unit = ...
         if plainString(unit) then R.plates[unit] = event == "NAME_PLATE_UNIT_ADDED" or nil
         else R.plates_stale = true end                   -- a hidden unit token: look at all 40 next time
+        if R.pull then R.engaged_time, R.dirty = 0, true end     -- count again at the next frame
         return
     elseif event == "UNIT_AURA" then
         local unit = ...
@@ -1254,7 +1296,10 @@ events:SetScript("OnEvent", function(_, event, ...)
         return
     elseif BAR_EVENTS[event] then
         R.slots_changed, R.dirty = true, true
-        if event == "PLAYER_ENTERING_WORLD" then R.bars_changed = true end
+        if event == "PLAYER_ENTERING_WORLD" then
+            R.bars_changed = true
+            if not R.pull then pcall(instanceKind) end   -- remember it while it is plain
+        end
         return
     end
     local ok, err = pcall(function(...)
@@ -1271,7 +1316,10 @@ events:SetScript("OnEvent", function(_, event, ...)
             or event == "PLAYER_TALENT_UPDATE" or event == "TRAIT_CONFIG_UPDATED" then
             -- The book may still be filling in: read it a moment later, and only out of combat.
             if R.pull then R.stale = true
-            elseif C_Timer and C_Timer.After then C_Timer.After(1, function() if not R.pull then pcall(R.rebuild) end end)
+            elseif C_Timer and C_Timer.After then
+                C_Timer.After(1, function()
+                    if R.pull then R.stale = true else pcall(R.rebuild) end    -- combat started: after it
+                end)
             else R.rebuild() end
         elseif event == "UNIT_SPELLCAST_SUCCEEDED" then R.onCast(...)
         elseif event == "ENCOUNTER_START" then

@@ -14,8 +14,8 @@ expects.
 | `test_mock_fidelity.py` | Runs the 0.1.3 release in the mock and compares its `/fpl probe` output with the real client's, with and without the assumed APIs. |
 | `test_mock_selftest.py` | Tests of the mock and the harness alone (no addon loaded). |
 | `test_mock_addon_checks.py` | Checks `test_addon.py` without running it: names, call signatures, harness and Mock attributes, regular expressions, and the controls its scenarios drive. |
-| `test_review_fixes.py` | Tests for the 0.2.0 review fixes: a newer SavedVariables file left untouched, a retry queued by combat, cosmetic tooltip lines, the text archive and size caps, pull fields, buff descriptions, staged talents, `/fpl pulls`, and the hidden-value guards (a hidden aura record in combat, an unreadable spellbook slot, hidden event arguments, no snapshot during a pull). |
-| `test_client_findings.py` | Tests for what 0.2.0 showed on the real client (Zul'Farrak, 2026-12-09): plural codes in tooltip data resolved before storing, `LoggingCombat()` answers that can't be used never acted on (and left out of pulls), logging switched on only after a second clean "off", and the pull check 2 s in (buff read outcome, threat with no values, restriction types, the probe's restriction lines). |
+| `test_addon_records.py` | The addon's saved data and its guards: a newer SavedVariables file left untouched, a retry queued by combat, cosmetic tooltip lines, the text archive and size caps, pull fields, buff descriptions, staged talents, `/fpl pulls`, and the hidden-value guards (a hidden aura record in combat, an unreadable spellbook slot, hidden event arguments, no snapshot during a pull). |
+| `test_client_behavior.py` | The addon against behavior seen on the Forever client (Zul'Farrak, 2026-12-09): plural codes in tooltip data resolved before storing, `LoggingCombat()` answers that can't be used never acted on (and left out of pulls), logging switched on only after a second clean "off", and the pull check 2 s in (buff read outcome, threat with no values, restriction types, the probe's restriction lines). |
 | `test_parse_combatlog.py` | Tests of `scripts/parse_combatlog.py` (no Lua): `COMBATANT_INFO` decoding, boss encounter records and `--combatant`, and the `ENVIRONMENTAL_DAMAGE` layout, on real lines from Phiir's logs of 13, 18 and 23 Nov and 6 and 8 Dec (a group member's GUID replaced). It reads no log files. |
 | `test_fpl_export.py` | Tests for `scripts/fpl_export.py`: buff text parsing (two stats in one text, numbers left unread) and the buff table (an unknown buff stops the export), another paladin's aura, weapon oils, `KINGS`, Camp Benefits parts, the buff-independent arithmetic, tooltip coefficients by level, item lines (only `Equip:` lines are stats; set lines with piece counts), enchants, pull matching (a stray swing is turned down), the default selection's bounds, start mana, the coefficient rules, spell ranks, log values on hand-made pulls (Judgement rate, ranks, sample sizes), the snapshot's buffs against the pulls', patches in the selection and the diff, Righteous Fury's tooltip and the Improved Righteous Fury check, the log attack power calibration, standard errors, and the diff flags; then the whole export on the real Zul'Farrak data when it is on this machine (skipped otherwise). |
 | `test_model_modes.py` | Tests for the model's `--inputs`, `--char`, `--per-pull` and `--gear` modes (`model/model_modes.py`): merging an inputs file over the model's numbers, Righteous Fury's bonuses as inputs, per-pull averaging and the pulls left out, the model's `swaps` reruns, the general-purpose weights, item comparisons (rings against each worn ring, the model's own pick, lost hit, empty slots, enchants on both items, set bonuses lost or turned on, weapon swaps, slots it can't handle, the bank's scan date), and that the model with no arguments still prints `fixtures/model_default_output.txt`. |
@@ -45,18 +45,19 @@ That runs everything. To run only the mock's own tests, or only the addon's:
 
 ```powershell
 .venv\Scripts\python -m unittest discover -s tests -p "test_mock_*.py" -v
-.venv\Scripts\python -m unittest discover -s tests -p "test_[acr]*.py" -v
+.venv\Scripts\python -m unittest discover -s tests -p "test_a*.py" -v
+.venv\Scripts\python -m unittest discover -s tests -p "test_client_*.py" -v
 ```
 
-`test_addon.py`, `test_review_fixes.py` and `test_client_findings.py` test the addon in
+`test_addon.py`, `test_addon_records.py` and `test_client_behavior.py` test the addon in
 `ForeverProtLogger/` (files from its `.toc`). The `test_mock_*` files do not load it.
 
-To check that a `test_review_fixes.py` or `test_client_findings.py` test catches the bug it
+To check that a `test_addon_records.py` or `test_client_behavior.py` test catches the bug it
 was written for, run it against an older copy of the addon (a single `.lua` file), for example the last commit's:
 
 ```powershell
 cmd /c "git show HEAD:ForeverProtLogger/ForeverProtLogger.lua > %TEMP%\fpl-old.lua"
-$env:FPL_ADDON_FILE = "$env:TEMP\fpl-old.lua"; .venv\Scripts\python -m unittest discover -s tests -p test_review_fixes.py
+$env:FPL_ADDON_FILE = "$env:TEMP\fpl-old.lua"; .venv\Scripts\python -m unittest discover -s tests -p test_addon_records.py
 Remove-Item Env:FPL_ADDON_FILE
 ```
 
@@ -128,10 +129,10 @@ probe output), **INFERRED** (the design says it worked on Forever, the detail wa
 printed), **SYNTHETIC** (not in the probe; invented but shaped like the retail API or the
 probe's records) or **ASSUMED** (an API the design doc lists as assumed).
 
-- **Sandbox.** No `os`, `io`, `require`, `package`, `debug`, `dofile`, `loadfile`. WoW's
+- Sandbox. No `os`, `io`, `require`, `package`, `debug`, `dofile`, `loadfile`. WoW's
   library aliases (`strsplit`, `strtrim`, `strjoin`, `format`, `tinsert`, `wipe`, `bit`,
   `CopyTable`, `Mixin` ...). `string.format("%d")` works on values above 2^31.
-- **Clock and frames.** Virtual. `GetTime()` starts at 12345.678 (ms resolution); `time()`
+- Clock and frames. Virtual. `GetTime()` starts at 12345.678 (ms resolution); `time()`
   at 2026-12-08 22:00:00 local (UTC-5, derived from the fixture's stored times) and ticks
   over at whole virtual seconds; `date()` uses that zone. `Mock.advance(seconds, step)` runs
   frames of `step` seconds (default `Mock.DEFAULT_STEP` = 0.025: a 50 ms frame would sit
@@ -140,11 +141,11 @@ probe's records) or **ASSUMED** (an API the design doc lists as assumed).
   timers due by then run in due order (creation order on a tie; a timer created during a
   frame runs at the earliest in the next one, `After(0)` included), then every shown
   frame's `OnUpdate(elapsed)`.
-- **Errors.** Event handlers, scripts, timer callbacks and slash handlers each run in a
+- Errors. Event handlers, scripts, timer callbacks and slash handlers each run in a
   protected call; an error goes to `Mock.errors` and to the error handler
   (`seterrorhandler`), never swallowed; an error in the error handler is recorded too.
   `StaticPopup_Show` and `SetFormattedText` format with `string.format` and fail on a secret.
-- **Secret values.** `UnitPower` and `UnitPowerPercent` are secret always, for every unit
+- Secret values. `UnitPower` and `UnitPowerPercent` are secret always, for every unit
   (LITERAL, probe 0.1.3 l.39, l.239-240). In combat (SYNTHETIC beyond the design's
   "secret in combat"): `UnitHealth` of the player and the target, every aura field except
   `auraInstanceID` (also inside `UNIT_AURA` payloads; `points` entries too) while
@@ -157,7 +158,7 @@ probe's records) or **ASSUMED** (an API the design doc lists as assumed).
   number value"; `tostring` returns a secret *string* (the 0.1.3 probe's `<secret>` output
   is produced that way). `Mock.isSecretAnywhere(t)` returns the path of the first secret
   inside `t`, keys included (`g.secret_path()` for the DB).
-- **Frames.** `CreateFrame` with Frame, Button, CheckButton, EditBox, ScrollFrame,
+- Frames. `CreateFrame` with Frame, Button, CheckButton, EditBox, ScrollFrame,
   GameTooltip, Slider, StatusBar, MessageFrame ...; templates `GameTooltipTemplate`
   (LITERAL), `BasicFrameTemplate(WithInset)`, `BackdropTemplate` (adds `SetBackdrop` and
   the other backdrop methods; plain frames have none) and `UIPanelScrollFrameTemplate`
@@ -168,7 +169,7 @@ probe's records) or **ASSUMED** (an API the design doc lists as assumed).
   (`OnEvent`, `OnUpdate` while shown, `OnShow`, `OnHide`, `OnClick`, `OnTextChanged` ...),
   show/hide, parent/child, global names, `UISpecialFrames`, chat (`print`,
   `DEFAULT_CHAT_FRAME:AddMessage` go to `Mock.chat`).
-- **Events.** `RegisterEvent`, `RegisterUnitEvent`, `UnregisterEvent`; dispatch in
+- Events. `RegisterEvent`, `RegisterUnitEvent`, `UnregisterEvent`; dispatch in
   registration order. Known events: those probe 0.1.3 registered OK (LITERAL), `PLAYER_LOGIN`,
   `ADDON_ACTION_FORBIDDEN`/`ADDON_ACTION_BLOCKED` (the 0.1.1 release used them), the load
   and logout events (`ADDON_LOADED`, `VARIABLES_LOADED`, `PLAYER_LOGOUT`,
@@ -181,14 +182,14 @@ probe's records) or **ASSUMED** (an API the design doc lists as assumed).
   an unknown event raises. Registering `COMBAT_LOG_EVENT_UNFILTERED` raises no Lua error; it
   is not registered and `ADDON_ACTION_FORBIDDEN(addon, func)` fires (CHANGELOG 0.1.1; the
   `func` string, "UNKNOWN()", is SYNTHETIC).
-- **Timers.** `C_Timer.After` and `NewTicker` exist (LITERAL), `NewTimer` (SYNTHETIC);
+- Timers. `C_Timer.After` and `NewTicker` exist (LITERAL), `NewTimer` (SYNTHETIC);
   handles with `Cancel`/`IsCancelled`. That a callback fires is ASSUMED.
-- **Slash commands** (`SlashCmdList`, `SLASH_*n`), **StaticPopup** (ASSUMED),
+- Slash commands (`SlashCmdList`, `SLASH_*n`), **StaticPopup** (ASSUMED),
   `LoggingCombat` (read and same-state set LITERAL; switching ASSUMED; with
   `Mock.loggingAllowed = false` a switch is forbidden), `GetCVar` (`Mock.cvars`),
   combat lockdown (`InCombatLockdown()` is still false inside `PLAYER_REGEN_DISABLED`
   handlers, like the client; `UnitAffectingCombat` is already true).
-- **Game data.** The probe's character (Phiir, level 46 Paladin): build, stats, ratings,
+- Game data. The probe's character (Phiir, level 46 Paladin): build, stats, ratings,
   resistances, the 103-slot spellbook with tooltips (C_TooltipInfo has no injected lines;
   the GameTooltip gets the `SpellID`/`ItemID`/`IconID` lines another addon adds), the trait
   tree (1100, 51 nodes, 14 ranked, 37 points; unranked node positions SYNTHETIC, giving the
@@ -199,7 +200,7 @@ probe's records) or **ASSUMED** (an API the design doc lists as assumed).
   Hearthstone), instance info, GUIDs. The rest of the gear, the bag and bank contents,
   temporary enchants and most descriptions are SYNTHETIC. Everything the probe printed as
   MISSING is nil.
-- **Controls** (`Mock.*`, also `g.<name>(...)`): `enterCombat`/`leaveCombat`,
+- Controls (`Mock.*`, also `g.<name>(...)`): `enterCombat`/`leaveCombat`,
   `setTarget`/`clearTarget`, `setInstance(def)`/`leaveInstance` (fire
   `PLAYER_ENTERING_WORLD(false, false)` then `ZONE_CHANGED_NEW_AREA`), `setZone`,
   `setLogging` (no event, no call), `setCooldown`, `setDurability`, `setUncached(id)` (item
@@ -212,7 +213,7 @@ probe's records) or **ASSUMED** (an API the design doc lists as assumed).
   `setResting`, `logout`, `fire(event, ...)`; flags `secretAurasInCombat`,
   `secretInstanceInCombat`, `stagedTalents`, `loggingAllowed`, `cvars`. Each control fires
   the events the client would.
-- **Assumed APIs.** `Mock.UNVERIFIED` lists the 40 APIs and behaviours 0.2.0's design
+- Assumed APIs. `Mock.UNVERIFIED` lists the 40 APIs and behaviours 0.2.0's design
   assumed, in the order of its old "Assumed" paragraph. 0.2.0 confirmed 36 of them on the
   client (the design doc's "Confirmed by 0.2.0" paragraph); 4 are still in its "Assumed"
   paragraph (`test_mock_selftest` checks both). The
