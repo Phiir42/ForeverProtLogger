@@ -25,14 +25,6 @@ def score_profile(model_module, data, fight_overrides, pulls):
             raise ValueError(f"Unknown encounter input: {key}")
 
     items = data.get("items") or {}
-    # stacking Stamina from a worn set bonus belongs in the pull's baseline, so that losing the bonus takes it away
-    stacking = 0.0
-    for s in items.get("sets") or []:
-        for line in s.get("active_lines") or []:
-            n = model_modes.set_pieces_of(line)
-            if line.get("active") and (n is None or n <= (s.get("pieces") or 0)):
-                stacking += model_modes.set_line_stats(line).get("Stacking Stamina", 0.0)
-    inputs["ASSUMPTIONS"]["STACKING_STA"] = stacking
     proxies = []
     for worn in items.get("equipped") or []:
         if worn.get("slot") not in PLAIN_ARMOR_SLOTS:
@@ -101,7 +93,7 @@ def worn_values(model_module, data, inputs, pulls):
     """Each worn item's own value: what you would lose by taking it off and leaving the slot empty, in Stamina
     equivalents for this encounter. It counts the item's stats (a shield's armor and block value included), enchant,
     use effect, Mithril Spike and the scored set bonuses it holds up. A weapon's damage and speed count against bare
-    hands (model_modes.UNARMED); a slaying enchant gets a second value, against that creature type only. A shield's
+    hands (model_modes.UNARMED, without Holy Strike, which needs a weapon); a slaying enchant gets a second value, against that creature type only. A shield's
     block chance and Holy Shield are left out, as the caveat says. Like the upgrade comparisons, a use effect counts
     as a change from a baseline without it, and the same Mithril Spike setting applies (none when the worn shield
     has no spike)."""

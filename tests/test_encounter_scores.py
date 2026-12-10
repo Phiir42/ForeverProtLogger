@@ -274,3 +274,22 @@ class WornEffects(unittest.TestCase):
         piece.pop("set_id")
         without = score_profile(m, data, dict(N_MOBS=3), [(0.5, 30.0)])["worn"][1]
         self.assertGreater(with_set["value"], without["value"])        # taking the piece off breaks the bonus
+
+    def test_gear_mode_puts_worn_stacking_stamina_in_the_baseline(self):
+        import model_modes
+        data = inputs_file()
+        line = dict(text="(5) Set: Taking damage has a high chance to increase your Stamina by 1 for 30 sec, "
+                         "stacking up to 20 times.", pieces=5, stats={}, active=True)
+        data["items"]["sets"] = [dict(set_id=7, name="Set", pieces=5, active=[line["text"]], active_lines=[line])]
+        d, _, _ = model_modes.merged(m, data, "buff_independent")
+        self.assertEqual(d["ASSUMPTIONS"]["STACKING_STA"], 1.0)
+        data["items"]["sets"][0]["pieces"] = 4
+        self.assertEqual(model_modes.merged(m, data, "buff_independent")[0]["ASSUMPTIONS"]["STACKING_STA"], 0.0)
+
+    def test_bare_hands_have_no_holy_strike(self):
+        import model_modes
+        bare = model_modes.weapon_char(m.CHAR, dict(min=m.CHAR["W_MIN"], max=m.CHAR["W_MAX"], speed=m.CHAR["SPEED"]),
+                                       model_modes.UNARMED)
+        self.assertTrue(bare["UNARMED"])
+        self.assertEqual(m.model(c=bare, T_PULL=30)["dmg"]["holy_strike"], 0.0)
+        self.assertGreater(m.model(c=dict(bare, UNARMED=False), T_PULL=30)["dmg"]["holy_strike"], 0.0)

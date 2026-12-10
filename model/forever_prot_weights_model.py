@@ -404,7 +404,7 @@ def model(c=CHAR, f=FIGHT, t=TALENTS, a=ASSUMPTIONS, swaps=None, only_stamina_we
         if a['MANA_LIMITED']:
             # Casts available in one pull, everything on cooldown
             max_j = T_P / a['JUDGE_CD_TRUE'] + T_P / a['SWIFT_CD']
-            max_h = T_P / a['HSTRIKE_CD_TRUE']
+            max_h = 0.0 if c.get('UNARMED') else T_P / a['HSTRIKE_CD_TRUE']      # Holy Strike needs a melee weapon
             max_c = T_P / a['CONS_CD']
             n_hs = T_P / t['HS_INTERVAL'] if t['HOLY_SHIELD'] else 0.0
             n_seal = T_P / a['SEAL_DUR']
@@ -431,7 +431,8 @@ def model(c=CHAR, f=FIGHT, t=TALENTS, a=ASSUMPTIONS, swaps=None, only_stamina_we
                              judge_casts_frac=casts['judgement'] / max_j, mana_left=max(0.0, avail),
                              shield_and_seal_kept=kept)
         else:
-            rate = dict(judgement=1 / a['JUDGE_CD'], holy_strike=1 / a['HSTRIKE_CD'], consecration=a['CONS_UPTIME'] / 8)
+            rate = dict(judgement=1 / a['JUDGE_CD'], holy_strike=0.0 if c.get('UNARMED') else 1 / a['HSTRIKE_CD'],
+                        consecration=a['CONS_UPTIME'] / 8)
             mana_info = {}
         # ABSORB_EFF is the absorbed share of all Seal of Fury damage (crits and Reckoning swings included)
         absorb = min(a['ABSORB_EFF'] * kept * swings * l * seal * cs, gross)

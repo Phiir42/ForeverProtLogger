@@ -68,7 +68,22 @@ def merged(m, data, which):
             got.add(k)
         kept += [f"{sec}.{k}" for k in getattr(m, sec) if k not in got]
         dicts[sec] = base
+    if "STACKING_STA" in dicts["ASSUMPTIONS"]:
+        dicts["ASSUMPTIONS"]["STACKING_STA"] = worn_stacking_stamina(data)
+        kept = [k for k in kept if k != "ASSUMPTIONS.STACKING_STA"]     # read from the export's sets, not left at the default
     return dicts, kept, extra
+
+
+def worn_stacking_stamina(data):
+    """Stamina per stack from the active bonuses of worn sets that stack as you take damage (Krol'dok 5/5). The
+    model adds the pull's average stacks to its baseline, so that a swap breaking the bonus loses them."""
+    total = 0.0
+    for s in (data.get("items") or {}).get("sets") or []:
+        for line in s.get("active_lines") or []:
+            n = set_pieces_of(line)
+            if line.get("active") and (n is None or n <= (s.get("pieces") or 0)):
+                total += set_line_stats(line).get("Stacking Stamina", 0.0)
+    return total
 
 
 def pull_list(data):
@@ -170,7 +185,7 @@ def weapon_char(c0, cur, new):
     """CHAR with the main hand's damage and speed swapped; the attack power part of the damage scales with speed."""
     f = new["speed"] / cur["speed"]
     return dict(c0, W_MIN=new["min"] + (c0["W_MIN"] - cur["min"]) * f, W_MAX=new["max"] + (c0["W_MAX"] - cur["max"]) * f,
-                SPEED=c0["SPEED"] * f)
+                SPEED=c0["SPEED"] * f, UNARMED=new is UNARMED)
 
 
 def weapon_swap(m, d, pulls, cur, new):
