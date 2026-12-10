@@ -153,6 +153,41 @@ def check_resistances(data):
         raise ValueError("This export has no resistances (it is from an older fpl_export): export it again")
 
 
+# Mystic Thick Armor Kit (item 252462, enchant 8489): +5 spell power and +32 armor on chest, legs, hands or feet of
+# item level 25 or more. The addon's prep list names each slot without it; its value comes from here.
+KIT = dict(enchant=8489, slots=(5, 7, 10, 8), item_level=25, stats={"Spell power": 5, "Armor": 32})
+
+
+def enchant_id(link):
+    m = re.search(r"item:\d+:(\d*)", link or "")
+    return int(m.group(1) or 0) if m else 0
+
+
+def kit_values(equipped, weights):
+    """{slot: {value, enchant}}: the kit's worth on each worn slot that can take it, net of the enchant there, with
+    the enchant ID it replaces (the addon uses the value only while that enchant is still on). Slots already with
+    the kit, too low an item level, or an enchant the export couldn't read are left out."""
+    out = {}
+    worn = {r.get("slot"): r for r in equipped}
+    for slot in KIT["slots"]:
+        r = worn.get(slot)
+        if not r or (r.get("item_level") or 0) < KIT["item_level"] or enchant_id(r.get("link")) == KIT["enchant"]:
+            continue
+        if any(t.startswith("Enchanted:") for t in r.get("unscored") or []):
+            continue
+        if enchant_id(r.get("link")) and not r.get("enchant"):     # an enchant whose stats the export didn't read
+            continue
+        if r.get("enchant_partial"):          # an enchant with a part the export can't value, such as run speed
+            continue
+        net = dict(KIT["stats"])
+        for k, v in (r.get("enchant") or {}).items():
+            net[k] = net.get(k, 0) - v
+        if any(v and k not in weights for k, v in net.items()):
+            continue
+        out[slot] = dict(value=sum(v * weights.get(k, 0) for k, v in net.items()), enchant=enchant_id(r.get("link")))
+    return out
+
+
 def build(data, db, consts, paths=None, formulas=False, extra_bags=()):
     """extra_bags: item records scored as if they were in the bags (pipeline/prescore_items.py)."""
     check_resistances(data)
@@ -195,6 +230,7 @@ def build(data, db, consts, paths=None, formulas=False, extra_bags=()):
                              median_seconds=statistics.median(lengths), pulls=[p["index"] for p, _ in group]))
         if result["auras"] is not None:         # the Lua table can't hold None; no auras means no aura glow
             profiles[-1]["auras"] = result["auras"]
+        profiles[-1]["kits"] = kit_values(records["equipped"], weights)
         for slot, worn in (result.get("worn") or {}).items():
             if slot in equipped:
                 equipped[slot].setdefault("scores", {})[len(profiles)] = dict(value=worn["value"], caveats=worn["caveats"])

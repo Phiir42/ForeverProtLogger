@@ -46,3 +46,26 @@ class ScoreProvenance(unittest.TestCase):
         self.assertNotEqual(key, scores.item_key(other_viewer.replace(":5255:", ":5256:")))
         with self.assertRaises(ValueError):
             scores.item_key("item:0:")
+
+
+class KitValues(unittest.TestCase):
+    def test_net_of_the_enchant_and_only_where_the_kit_can_go(self):
+        weights = {"Spell power": 0.5, "Armor": 0.05, "Strength": 0.2}
+        link = "|Hitem:{}:{}:::::::48:1486::::::::|h[x]|h"
+        worn = [dict(slot=5, item_level=46, link=link.format(1, 866), enchant={"Strength": 7}),
+                dict(slot=7, item_level=46, link=link.format(2, ""), enchant={}),
+                dict(slot=8, item_level=20, link=link.format(3, ""), enchant={}),
+                dict(slot=10, item_level=46, link=link.format(4, 8489), enchant={})]
+        kits = scores.kit_values(worn, weights)
+        self.assertEqual(set(kits), {5, 7})
+        self.assertAlmostEqual(kits[7]["value"], 2.5 + 1.6)
+        self.assertEqual(kits[7]["enchant"], 0)
+        self.assertAlmostEqual(kits[5]["value"], 2.5 + 1.6 - 1.4)
+        self.assertEqual(kits[5]["enchant"], 866)
+        unread = [dict(slot=5, item_level=46, link=link.format(1, 9), enchant={}, unscored=["Enchanted: +100 Health"])]
+        self.assertEqual(scores.kit_values(unread, weights), {})
+        unread = [dict(slot=5, item_level=46, link=link.format(1, 1843), enchant={})]
+        self.assertEqual(scores.kit_values(unread, weights), {})
+        partial = [dict(slot=8, item_level=46, link=link.format(1, 911), enchant={"Stamina": 5},
+                        enchant_partial=["Enchanted: +5 Stamina and Minor Speed Increase"])]
+        self.assertEqual(scores.kit_values(partial, weights), {})

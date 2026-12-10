@@ -54,12 +54,23 @@ write down what was wrong.
   different aura up, the notes start with "Aura: <name> (now <running>)" and a
   gold dot. With no aura up, the line ends in "(none up)". Once you switch to
   the named aura, the line goes away.
-- [ ] **Prep reminders.** This needs `FPLRotation.prep` from PR 31. Out of combat
+- [ ] **Prep reminders.** Out of combat
   in a dungeon, with no Elixir of Holy Power or food buff up, the notes show
   "Prep" and lines such as "Elixir of Holy Power (2 in bags)". A line with none
   in bags is grey, and more than three become "+N more". The block goes away in
   combat, in the open world, and after "Prep reminders in dungeons" is turned
   off.
+- [ ] **Prep list contents.** `/dump FPLRotation.prep` out of combat lists an
+  armor kit line for a chest, legs, hands or feet item of item level 25 or more
+  without a Mystic Thick Armor Kit, unless the score table values the enchant on
+  it at least as highly as the kit; an enchant the table hasn't valued gives a
+  line with `known = false`. An item with the kit gets no line. Check that the elixir buff IDs
+  (Holy Power 1310077, Greater Arcane Elixir 17539) and Well Fed (1249520) match
+  the buffs the items give on Forever: drinking the elixir or eating should
+  remove its line. Whether the two elixirs stack is not yet known. With one of
+  them up, `/fpl snapshot` and the next refresh should export without an
+  unknown-buff stop; the buff table in `config/constants.yaml` has their
+  spell power from the item tooltips.
 - [ ] **EllesmereUI style.** Turn on "Match EllesmereUI style".
   - The header and the next row's number take EllesmereUI's accent colour
     (bronze by default on Forever), and all the text takes its font.
