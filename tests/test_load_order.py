@@ -48,6 +48,22 @@ class LoadOrder(unittest.TestCase):
                       "FPLLauncher.tooltip(GameTooltip)")
         return g
 
+    def test_panel_files_load_without_rotation_lua(self):
+        # RotationFrame.lua and Options.lua take shared helpers from Rotation.lua; without it they still load,
+        # and the settings page still shows the saved values.
+        import os
+        from harness import ADDON_DIR, TOC_PATH, parse_toc
+        files = [os.path.join(ADDON_DIR, f) for f in parse_toc(TOC_PATH)[1] if not f.endswith("Rotation.lua")
+                 or f.endswith("RotationFrame.lua")]
+        g = Game(addon_files=files, prelude=SETTINGS_STUB + MINIMAP_STUB,
+                 sv_text="FPLRotationDB = { settings = { locked = true, scale = 1.5 } }").login()
+        self.assertIsNotNone(g.G.FPLRotationView)
+        self.assertIsNone(g.G.FPLRotation)
+        self.assertIsNone(g.G.FPLOptions.error)
+        self.assertIs(g.G.FPLTestSettings["FPL_locked"].get(), True)
+        self.assertEqual(g.G.FPLTestSettings["FPL_scale"].get(), 1.5)
+        self.assertEqual(g.errors, [])
+
     def test_every_data_state_loads_and_runs_cleanly(self):
         for name, data in DATA.items():
             with self.subTest(data=name):
