@@ -59,7 +59,7 @@
 
 ## Background refresh keeps going after errors (2026-12-10)
 
-- A refresh that fails with an error (for example, reading the save file while the game rewrites it) is tried again on the next two checks before the watcher waits for the next save. A step that runs longer than 15 minutes is stopped and counts as failed. A damaged `state.json`, a save file that disappears for a moment, or a status file that can't be written no longer stops the watcher.
+- A refresh that fails with an error (for example, reading the save file while the game rewrites it) is tried again on the next two checks before the watcher waits for the next save. A step that runs longer than 15 minutes is stopped, its partial output removed, and the refresh is retried like one that raised. A newer save gets its own two retries. A damaged `state.json`, a save file that disappears for a moment, or a status file that can't be written no longer stops the watcher.
 
 ## Import paths in two modules (2026-12-10)
 

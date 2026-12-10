@@ -87,7 +87,7 @@ class Watch(unittest.TestCase):
         patch.start()
         self.addCleanup(patch.stop)
 
-    def check(self, seen, failures=0, refresh=None):
+    def check(self, seen, failures=fr.NO_FAILURES, refresh=None):
         with mock.patch.object(fr, "refresh", refresh or mock.Mock(return_value=(True, ["done"]))) as r:
             out = fr.check(str(self.sv), seen, failures, 0, True, False, sleep=lambda s: None)
         return out, r
@@ -95,7 +95,7 @@ class Watch(unittest.TestCase):
     def test_a_new_save_is_refreshed_once(self):
         m = fr.mtime_of(self.sv)
         (seen, failures), r = self.check(None)
-        self.assertEqual((seen, failures), (m, 0))
+        self.assertEqual((seen, failures), (m, fr.NO_FAILURES))
         self.assertEqual(r.call_count, 1)
         (seen, _), r = self.check(seen)
         self.assertEqual(r.call_count, 0)
@@ -103,14 +103,29 @@ class Watch(unittest.TestCase):
 
     def test_a_failed_refresh_is_retried_then_given_up_until_the_next_save(self):
         boom = mock.Mock(side_effect=ValueError("half-written file"))
-        seen, failures = None, 0
+        seen, failures = None, fr.NO_FAILURES
         for attempt in range(fr.RETRIES):
             (seen, failures), _ = self.check(seen, failures, boom)
             self.assertIsNone(seen)
-            self.assertEqual(failures, attempt + 1)
+            self.assertEqual(failures, (fr.mtime_of(self.sv), attempt + 1))
         (seen, failures), _ = self.check(seen, failures, boom)
-        self.assertEqual((seen, failures), (fr.mtime_of(self.sv), 0))
+        self.assertEqual((seen, failures), (fr.mtime_of(self.sv), fr.NO_FAILURES))
         self.assertIn("half-written file", (self.dir / "auto" / "last-refresh.md").read_text(encoding="utf-8"))
+
+    def test_a_newer_save_gets_its_own_retries(self):
+        boom = mock.Mock(side_effect=ValueError("half-written file"))
+        (seen, failures), _ = self.check(None, (fr.mtime_of(self.sv) - 60, fr.RETRIES), boom)
+        self.assertIsNone(seen)
+        self.assertEqual(failures, (fr.mtime_of(self.sv), 1))
+
+    def test_a_timed_out_step_is_retried_with_its_log(self):
+        hung = mock.Mock(side_effect=fr.StepTimeout("fpl_export.py", ["- `fpl_export.py` failed: stopped"]))
+        (seen, failures), _ = self.check(None, refresh=hung)
+        self.assertIsNone(seen)
+        self.assertEqual(failures[1], 1)
+        status = (self.dir / "auto" / "last-refresh.md").read_text(encoding="utf-8")
+        self.assertIn("failed: stopped", status)
+        self.assertIn("Trying again", status)
 
     def test_a_missing_or_moving_save_waits(self):
         self.sv.unlink()
@@ -129,11 +144,25 @@ class Watch(unittest.TestCase):
 
 
 class Step(unittest.TestCase):
-    def test_a_hung_step_is_stopped_and_fails(self):
+    def test_a_hung_step_is_stopped_and_its_output_removed(self):
         log = []
-        with mock.patch.object(fr.subprocess, "run", side_effect=fr.subprocess.TimeoutExpired("x", 1)):
-            self.assertFalse(fr.step(log, Path("pipeline/fpl_export.py")))
+        with tempfile.TemporaryDirectory() as d:
+            out = Path(d) / "ref.json"
+            out.write_text("{\"cut off")
+            with mock.patch.object(fr.subprocess, "run", side_effect=fr.subprocess.TimeoutExpired("x", 1)):
+                with self.assertRaises(fr.StepTimeout):
+                    fr.step(log, Path("pipeline/fpl_export.py"), "--out", out)
+            self.assertFalse(out.exists())
         self.assertIn("stopped after", log[0])
+
+    def test_a_failed_step_removes_its_output(self):
+        with tempfile.TemporaryDirectory() as d:
+            out = Path(d) / "ref.json"
+            out.write_text("{\"cut off")
+            failed = mock.Mock(returncode=1, stdout="", stderr="Traceback")
+            with mock.patch.object(fr.subprocess, "run", return_value=failed):
+                self.assertFalse(fr.step([], Path("pipeline/fpl_export.py"), "--out", out))
+            self.assertFalse(out.exists())
 
 
 if __name__ == "__main__":

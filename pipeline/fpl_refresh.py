@@ -82,20 +82,44 @@ def saved_reference(run, export):
     return None
 
 
+class StepTimeout(Exception):
+    """A step ran past STEP_TIMEOUT_S. Unlike a step that exits with an error, which means the run is unusable and
+    the next older run is tried, this says nothing about the data, so the watcher retries the whole refresh."""
+
+    def __init__(self, script, log):
+        super().__init__(f"{script} stopped after {STEP_TIMEOUT_S} s")
+        self.log = log
+
+
+def drop_output(args):
+    """Remove the file a failed step named with --out: it may be cut off part way, and a reference export that
+    exists is reused by later refreshes."""
+    args = [str(a) for a in args]
+    if "--out" in args[:-1]:
+        try:
+            Path(args[args.index("--out") + 1]).unlink(missing_ok=True)
+        except OSError:
+            pass
+
+
 def step(log, *args):
     """Run a pipeline script with the venv's console Python from the repo root; append its result and last 3 output
-    lines to log. True on success."""
+    lines to log. True on success; raises StepTimeout when it runs past STEP_TIMEOUT_S."""
     started = time.monotonic()
+    name = Path(str(args[0])).name
     try:
         result = subprocess.run([PY, *map(str, args)], cwd=ROOT, capture_output=True, text=True, encoding="utf-8",
                                 env={**os.environ, "PYTHONIOENCODING": "utf-8"}, creationflags=NO_WINDOW,
                                 timeout=STEP_TIMEOUT_S)
     except subprocess.TimeoutExpired:
-        log.append(f"- `{Path(str(args[0])).name}` failed: stopped after {STEP_TIMEOUT_S} s")
-        return False
+        log.append(f"- `{name}` failed: stopped after {STEP_TIMEOUT_S} s")
+        drop_output(args)
+        raise StepTimeout(name, log)
     tail = (result.stdout + result.stderr).strip().splitlines()[-3:]
-    log.append(f"- `{Path(str(args[0])).name}` {'ok' if result.returncode == 0 else 'failed'} "
+    log.append(f"- `{name}` {'ok' if result.returncode == 0 else 'failed'} "
                f"({time.monotonic() - started:.0f} s): " + " / ".join(tail))
+    if result.returncode != 0:
+        drop_output(args)
     return result.returncode == 0
 
 
@@ -224,37 +248,41 @@ def save_seen(state, mtime):
         print(f"Cannot write {state}: {exc}", file=sys.stderr)
 
 
+NO_FAILURES = (None, 0)
+
+
 def check(sv, seen, failures, interval, refine, deploy, sleep=time.sleep):
-    """One watch step. Returns the new (seen, failures).
+    """One watch step. Returns the new (seen, failures); failures is (save time, count) for the save whose
+    refreshes have failed.
 
     A save is handled once its time has held still for one interval (the game may still be writing it). An
-    exception (often a file read while the game rewrote it) is retried on the next checks, RETRIES times, before
-    the watcher waits for the next save. A refresh that ran and found nothing to do is not retried."""
+    exception (often a file read while the game rewrote it, or a step that timed out) is retried on the next checks,
+    RETRIES times, before the watcher waits for the next save. A newer save starts its own count. A refresh that
+    ran and found nothing to do is not retried."""
     mtime = mtime_of(sv)
     if mtime is None or mtime == seen:
         return seen, failures
     sleep(interval)
     if mtime_of(sv) != mtime:
         return seen, failures
+    count = failures[1] if failures[0] == mtime else 0
     try:
         _, log = refresh(sv, deploy=deploy, refine=refine)
-        failures = 0
     except Exception as exc:                                   # keep watching after any failure
-        failures += 1
-        log = [f"Refresh failed: {exc!r}"]
-        if failures <= RETRIES:
-            log.append(f"Trying again in {interval:g} s (attempt {failures + 1} of {RETRIES + 1}).")
+        count += 1
+        log = getattr(exc, "log", []) + [f"Refresh failed: {exc!r}"]
+        if count <= RETRIES:
+            log.append(f"Trying again in {interval:g} s (attempt {count + 1} of {RETRIES + 1}).")
             write_status(log)
-            return seen, failures
-        failures = 0
+            return seen, (mtime, count)
     write_status(log)
-    return mtime, failures
+    return mtime, NO_FAILURES
 
 
 def watch(sv, interval, refine, deploy=True):
     """Refresh after each save: the file's modification time changed and then held still for one interval."""
     state = WORK / "state.json"
-    seen, failures = load_seen(state), 0
+    seen, failures = load_seen(state), NO_FAILURES
     while True:
         new, failures = check(sv, seen, failures, interval, refine, deploy)
         if new != seen:
@@ -274,7 +302,10 @@ def main():
     sv = args.sv or fe.load_constants()["paths"]["saved_variables"]
     if args.watch:
         watch(sv, args.interval, not args.fast, not args.no_deploy)
-    ok, log = refresh(sv, deploy=not args.no_deploy, refine=not args.fast)
+    try:
+        ok, log = refresh(sv, deploy=not args.no_deploy, refine=not args.fast)
+    except StepTimeout as exc:
+        ok, log = False, exc.log
     write_status(log)
     print("\n".join(log))
     sys.exit(0 if ok else 1)
