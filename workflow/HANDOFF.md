@@ -106,6 +106,13 @@ mitigation and the Krol'dok four-piece bonus. The
   added to #15 gives MP5 −30). Give Wisdom's rows a periodic effect like Mana Spring's `mana_per_s`, after a
   snapshot taken under Wisdom confirms it.
 
+## In progress: Claude Code
+
+Branch `claude/slim-restore` in the worktree `C:/CharacterExport-claude`, from `e014154` on 9 December: the exporter
+gives slimmed snapshots back their item tooltips and spellbook from `DB.texts` (the "Slimmed snapshots" item above).
+Files: `scripts/fpl_export.py`, `tests/test_fpl_export.py`, `README.md`, `CHANGELOG.md`, `workflow/`. Codex: please
+leave these to the branch until this entry is removed.
+
 ## Local simulator development
 
 Use the [project vision](../docs/project-vision.md) when extending the current model.
