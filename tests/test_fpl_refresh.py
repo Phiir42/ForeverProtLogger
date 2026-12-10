@@ -76,5 +76,172 @@ class Install(unittest.TestCase):
             self.assertEqual(sorted(p.name for p in dest.iterdir()), ["ForeverProtLogger.toc", "RotationData.lua"])
 
 
+class Watch(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.dir = Path(tmp.name)
+        self.sv = self.dir / "ForeverProtLogger.lua"
+        self.sv.write_text("x")
+        patch = mock.patch.object(fr, "WORK", self.dir / "auto")
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def check(self, seen, failures=fr.NO_FAILURES, refresh=None):
+        with mock.patch.object(fr, "refresh", refresh or mock.Mock(return_value=(True, ["done"]))) as r:
+            out = fr.check(str(self.sv), seen, failures, 0, True, False, sleep=lambda s: None)
+        return out, r
+
+    def test_a_new_save_is_refreshed_once(self):
+        m = fr.mtime_of(self.sv)
+        (seen, failures), r = self.check(None)
+        self.assertEqual((seen, failures), (m, fr.NO_FAILURES))
+        self.assertEqual(r.call_count, 1)
+        (seen, _), r = self.check(seen)
+        self.assertEqual(r.call_count, 0)
+        self.assertIn("done", (self.dir / "auto" / "last-refresh.md").read_text(encoding="utf-8"))
+
+    def test_a_failed_refresh_is_retried_then_given_up_until_the_next_save(self):
+        boom = mock.Mock(side_effect=ValueError("half-written file"))
+        seen, failures = None, fr.NO_FAILURES
+        for attempt in range(fr.RETRIES):
+            (seen, failures), _ = self.check(seen, failures, boom)
+            self.assertIsNone(seen)
+            self.assertEqual(failures, (fr.mtime_of(self.sv), attempt + 1))
+        (seen, failures), _ = self.check(seen, failures, boom)
+        self.assertEqual((seen, failures), (fr.mtime_of(self.sv), fr.NO_FAILURES))
+        self.assertIn("half-written file", (self.dir / "auto" / "last-refresh.md").read_text(encoding="utf-8"))
+
+    def test_a_newer_save_gets_its_own_retries(self):
+        boom = mock.Mock(side_effect=ValueError("half-written file"))
+        (seen, failures), _ = self.check(None, (fr.mtime_of(self.sv) - 60, fr.RETRIES), boom)
+        self.assertIsNone(seen)
+        self.assertEqual(failures, (fr.mtime_of(self.sv), 1))
+
+    def test_a_timed_out_step_is_retried_with_its_log(self):
+        hung = mock.Mock(side_effect=fr.StepTimeout("fpl_export.py", ["- `fpl_export.py` failed: stopped"]))
+        (seen, failures), _ = self.check(None, refresh=hung)
+        self.assertIsNone(seen)
+        self.assertEqual(failures[1], 1)
+        status = (self.dir / "auto" / "last-refresh.md").read_text(encoding="utf-8")
+        self.assertIn("failed: stopped", status)
+        self.assertIn("Trying again", status)
+
+    def test_a_missing_or_moving_save_waits(self):
+        self.sv.unlink()
+        (seen, _), r = self.check(None)
+        self.assertIsNone(seen)
+        self.assertEqual(r.call_count, 0)
+
+    def test_a_damaged_state_file_means_no_save_seen(self):
+        state = self.dir / "state.json"
+        state.write_text("{not json")
+        self.assertIsNone(fr.load_seen(state))
+        state.write_text("[]")
+        self.assertIsNone(fr.load_seen(state))
+        fr.save_seen(state, 12.5)
+        self.assertEqual(fr.load_seen(state), 12.5)
+
+
+class Step(unittest.TestCase):
+    def run_step(self, run, existing="{\"good\": 1}"):
+        """Run step() with subprocess.run replaced by run(argv); returns (result, log, output text or None)."""
+        with tempfile.TemporaryDirectory() as d:
+            out = Path(d) / "ref.json"
+            if existing is not None:
+                out.write_text(existing)
+            log = []
+            with mock.patch.object(fr.subprocess, "run", side_effect=run):
+                try:
+                    result = fr.step(log, Path("pipeline/fpl_export.py"), "--out", out)
+                except fr.StepTimeout as exc:
+                    result = exc
+            left = sorted(p.name for p in Path(d).iterdir())
+            return result, log, out.read_text() if out.exists() else None, left
+
+    @staticmethod
+    def writes_part(code):
+        def run(argv, **kw):
+            Path(argv[argv.index("--out") + 1]).write_text("{\"cut off")
+            return mock.Mock(returncode=code, stdout="", stderr="")
+        return run
+
+    def test_a_hung_step_raises_and_keeps_the_last_good_output(self):
+        def hang(argv, **kw):
+            Path(argv[argv.index("--out") + 1]).write_text("{\"cut off")
+            raise fr.subprocess.TimeoutExpired("x", 1)
+        result, log, text, left = self.run_step(hang)
+        self.assertIsInstance(result, fr.StepTimeout)
+        self.assertIn("stopped after", log[0])
+        self.assertEqual((text, left), ('{"good": 1}', ["ref.json"]))
+
+    def test_a_failed_step_keeps_the_last_good_output(self):
+        result, _, text, left = self.run_step(self.writes_part(1))
+        self.assertFalse(result)
+        self.assertEqual((text, left), ('{"good": 1}', ["ref.json"]))
+
+    def test_a_failed_step_with_no_earlier_output_leaves_none(self):
+        result, _, text, left = self.run_step(self.writes_part(1), existing=None)
+        self.assertFalse(result)
+        self.assertEqual((text, left), (None, []))
+
+    def test_a_step_that_succeeds_without_writing_fails(self):
+        result, _, text, left = self.run_step(lambda argv, **kw: mock.Mock(returncode=0, stdout="", stderr=""))
+        self.assertFalse(result)
+        self.assertEqual((text, left), ('{"good": 1}', ["ref.json"]))
+
+    def test_a_step_that_succeeds_replaces_the_output(self):
+        result, _, text, left = self.run_step(self.writes_part(0))
+        self.assertTrue(result)
+        self.assertEqual((text, left), ('{"cut off', ["ref.json"]))
+
+
+class Refresh(unittest.TestCase):
+    def test_a_failed_install_is_tried_again_and_inputs_still_updated(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            (root / "inputs").mkdir()
+            snap = {"id": 21}
+            run = dict(instance="Zul'Farrak", since=1_765_000_000, until=1_765_003_000, level=48, pulls=9)
+
+            def step(log, script, *args):
+                args = [str(a) for a in args]
+                for flag in ("--out", "--report", "--addon-data"):
+                    if flag in args:
+                        Path(args[args.index(flag) + 1]).write_text("built")
+                return True
+
+            patches = [mock.patch.object(fr, "ROOT", root), mock.patch.object(fr, "WORK", root / "auto"),
+                       mock.patch.object(fr, "step", side_effect=step), mock.patch.object(fr, "runs", return_value=[run]),
+                       mock.patch.object(fr, "addon_dir", return_value=root / "addon"),
+                       mock.patch.object(fr.fe, "load_constants", return_value={}),
+                       mock.patch.object(fr.fe, "load_sv", return_value={}),
+                       mock.patch.object(fr.fe, "snapshots", return_value=[snap]),
+                       mock.patch.object(fr.fe, "pick_snapshot", return_value=snap),
+                       mock.patch.object(fr.fe, "level_of", return_value=48)]
+            for p in patches:
+                p.start()
+                self.addCleanup(p.stop)
+            with mock.patch.object(fr, "install_tables", return_value=(False, "no addon")):
+                self.assertFalse(fr.refresh("sv")[0])
+            self.assertEqual((root / "inputs" / "ItemScoreData.lua").read_text(), "built")   # for deploy.ps1
+            with mock.patch.object(fr, "install_tables", return_value=(True, "installed")) as install:
+                self.assertTrue(fr.refresh("sv")[0])
+            self.assertEqual(install.call_count, 1)
+            (root / "addon").mkdir()
+            for name in ("ItemScoreData.lua", "RotationData.lua"):
+                (root / "addon" / name).write_text("built")
+            (root / "addon" / "ForeverProtLogger.toc").write_text("Rotation.lua\n")   # a deploy cut short
+            with mock.patch.object(fr, "install_tables", return_value=(False, "run deploy.ps1")) as install:
+                self.assertFalse(fr.refresh("sv")[0])
+            install.assert_called_once()
+            (root / "addon" / "ForeverProtLogger.toc").write_text("ItemScoreData.lua\nRotationData.lua\n")
+            (root / "inputs" / "ItemScoreData.lua").write_text("stale, from before another checkout installed")
+            with mock.patch.object(fr, "install_tables") as install:
+                self.assertTrue(fr.refresh("sv")[0])
+            install.assert_not_called()
+            self.assertEqual((root / "inputs" / "ItemScoreData.lua").read_text(), "built")
+
+
 if __name__ == "__main__":
     unittest.main()
