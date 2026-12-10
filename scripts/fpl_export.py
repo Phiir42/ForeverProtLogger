@@ -1182,7 +1182,7 @@ def equip_stats(texts):
     return got, unscored
 
 
-RESIST_LINE = re.compile(r"[+-]\d+ (?:to )?(?:Arcane|Fire|Frost|Holy|Nature|Shadow|All) Resistances?")
+RESIST_LINE = re.compile(r"[+-]\d+ (?:to )?Holy Resistance")   # the other schools are scored (RESISTANCE<n>_NAME)
 
 
 def item_record(item, consts, rp, level):
@@ -1209,7 +1209,7 @@ def item_record(item, consts, rp, level):
     equip_texts = [ln["l"] for ln in lines if ln["l"].startswith("Equip:")]
     from_lines, other = equip_stats(equip_texts)
     other += [ln["l"] for ln in lines if ln["l"].startswith(("Use:", "Chance on hit:"))]   # not permanent stats
-    # resistances aren't modelled: their stat tokens are ignored, so name the tooltip line (one per resistance)
+    # Holy resistance isn't modelled: its stat token is ignored, so name the tooltip line
     other += [ln["l"] for ln in lines if RESIST_LINE.fullmatch(ln["l"])]
     for stat, v in from_lines.items():
         stats[stat] = v                    # the tooltip's own number wins over the rating conversion
@@ -1369,11 +1369,14 @@ EFFECT_PATTERNS = [
     (r"\b[Ii]ncreases spell damage and healing by (?:up to )?" + _N, "sp"),
     (r"\b(\d+)% haste", "haste_pct"),
     (r"\ball resistances (?:are )?increased by " + _N, "resist"),
-    (r"\b(?:Shadow|Fire|Frost|Nature|Arcane) resistance (?:is )?increased by " + _N, "resist"),
+    # one school: resist_fire, resist_shadow, ... ("resist" alone is all of them)
+    *((rf"\b{sch} resistance (?:is )?increased by " + _N, "resist_" + sch.lower())
+      for sch in ("Shadow", "Fire", "Frost", "Nature", "Arcane")),
     (r"\b[Ii]ncreases (?:the target's |your |their )?(?:melee )?[Aa]ttack [Pp]ower by " + _N, "ap"),
     (r"\b[Rr]anged [Aa]ttack [Pp]ower (?:is )?increased by " + _N, None),
     (r"\bIncreases (?:the target's |your |their )?[Rr]anged [Aa]ttack [Pp]ower by " + _N, None),
-    (r"\bIncreases (?:Shadow|Fire|Frost|Nature|Arcane) [Rr]esistance by " + _N, "resist"),
+    *((rf"\bIncreases {sch} [Rr]esistance by " + _N, "resist_" + sch.lower())
+      for sch in ("Shadow", "Fire", "Frost", "Nature", "Arcane")),
     (r"\b[Cc]hance for a melee, ranged,? or spell critical(?: strike)? by (\d+(?:\.\d+)?)%", "crit_pct"),
     (r"\b[Cc]hance to hit (?:with all spells and attacks )?by (\d+(?:\.\d+)?)%", "hit_pct"),
 ]
@@ -1575,6 +1578,10 @@ def classify_auras(snap, consts, buff_info):
             if used:
                 rec["value_source"] = "tooltip"
             rec["effects"] = eff
+        if ent.get("per_stack"):
+            stacks = a.get("stacks") if isinstance(a.get("stacks"), (int, float)) and a.get("stacks") > 0 else 1
+            rec["effects"] = {k: v * stacks for k, v in rec["effects"].items()}
+            rec["notes"].append(f"{stacks:g} stack{'s' if stacks != 1 else ''}")
         known.append(rec)
     # Oils and stones on the weapons: the tooltip line names them; their values come from constants.yaml.
     wtab = consts.get("weapon_buffs") or {}
@@ -1890,6 +1897,9 @@ def tooltip_level_shift(tip, pull_level):
 # ---------------------------------------------------------------------------
 # CHAR
 # ---------------------------------------------------------------------------
+RES_SCHOOLS = ("FIRE", "NATURE", "FROST", "SHADOW", "ARCANE")   # UnitResistance order, schools 2-6
+
+
 def lua_array_value(values, position):
     """Read a one-based Lua array position without shifting sparse values into gaps."""
     if isinstance(values, dict):
@@ -1902,6 +1912,29 @@ def lua_array_value(values, position):
 def unit_stat(st, i):
     row = lua_array_value(st.get("UnitStat"), i + 1)
     return num(lua_array_value(row, 2))
+
+
+def snapshot_resistances(snap):
+    """{school: total resistance} from a snapshot's UnitResistance rows (schools 2-6), where readable."""
+    st = snap.get("stats") or {}
+    out = {}
+    for i, sch in enumerate(RES_SCHOOLS, start=3):
+        r = num(lua_array_value(lua_array_value(st.get("UnitResistance"), i), 2))
+        if r is not None:
+            out[sch] = r
+    return out
+
+
+def resistances_in_pulls(snaps, in_effect):
+    """Pull-weighted mean resistance per school over the snapshots in effect at the pulls: the resistance the
+    logged magic damage already passed."""
+    by_id = {s.get("id"): s for s in snaps}
+    sums, weights = {}, {}
+    for sid, k in in_effect.items():
+        for sch, r in snapshot_resistances(by_id.get(sid) or {}).items():
+            sums[sch] = sums.get(sch, 0) + r * k
+            weights[sch] = weights.get(sch, 0) + k
+    return {sch: sums[sch] / weights[sch] for sch in sums}
 
 
 def char_recorded(snap, auras):
@@ -1939,6 +1972,9 @@ def char_recorded(snap, auras):
     spd = as_list(spd)[0] if isinstance(spd, (list, dict)) else spd
     c["SPEED"] = V(rnd(num(spd), 3), S, note="UnitAttackSpeed, with any haste")
     c["INT"] = V(unit_stat(st, 3), S)
+    for i, sch in enumerate(RES_SCHOOLS, start=3):     # UnitResistance schools 2-6, one-based rows 3-7: total
+        c["RES_" + sch] = V(num(lua_array_value(lua_array_value(st.get("UnitResistance"), i), 2)), S,
+                            note=f"UnitResistance {sch.lower()} total, buffs included")
     c["SPI"] = V(unit_stat(st, 4), S)
     c["MANA"] = V(num(st.get("UnitPowerMax")), S)
     reg = as_list(st.get("GetManaRegen"))
@@ -1949,7 +1985,9 @@ def char_recorded(snap, auras):
     return c
 
 
-REMOVED_KINDS = frozenset(("group", "camp", "world", "consumable"))      # buffs the buff-independent CHAR takes off
+# Buffs the buff-independent CHAR takes off. "proc" is a gear effect whose average the model already adds (a set
+# bonus in set_thresholds), so the stacks up when the snapshot was taken would count twice.
+REMOVED_KINDS = frozenset(("group", "camp", "world", "consumable", "proc"))
 
 
 def helpful_auras(snap):
@@ -1966,7 +2004,7 @@ def weapon_buff_names(snap):
 def shows_in_stats(buff):
     """Whether a classified buff changes a stat char_recorded compares: not resistances or periodic mana, and not a
     camp's mana per 5 seconds, which GetManaRegen leaves out."""
-    keys = set(buff["effects"]) - {"resist", "mana_per_s"}
+    keys = {k for k in buff["effects"] if not k.startswith("resist")} - {"mana_per_s"}
     if buff["kind"] == "camp":
         keys.discard("mp5")
     return bool(keys)
@@ -2081,6 +2119,10 @@ def buff_independent(rec, auras, consts, conv, items, weapon):
         setv("MP5", val["MP5"] - flat("mp5"), f"{-flat('mp5'):+} MP5 from buffs")
     if flat("sp"):
         setv("SP", val["SP"] - flat("sp"), f"{-flat('sp'):+} spell power from buffs")
+    for sch in RES_SCHOOLS:                     # Shadow Protection, Mark of the Wild and the like
+        dres = flat("resist") + flat("resist_" + sch.lower())
+        if dres and val.get("RES_" + sch) is not None:
+            setv("RES_" + sch, max(0, val["RES_" + sch] - dres), f"{-dres:+} {sch.lower()} resistance from buffs")
     haste = 1.0
     for b in removed:
         haste *= 1 + b["effects"].get("haste_pct", 0) / 100
@@ -2304,6 +2346,10 @@ def log_values(pulls, consts, ctx):
     out["MOB_RAW_HIT|n"] = sum(1 for p in pulls for r in p["incoming_landed"] if r[1])
     ns = s.get("nonswing_landed_per_swing")
     out["PHYS_SHARE"] = raw / (raw + ns) if raw and ns is not None else None
+    by_school = s.get("nonswing_landed_by_school") or {}
+    total = sum(by_school.values())
+    for sch in RES_SCHOOLS:
+        out["MAG_" + sch] = by_school.get(sch.lower(), 0) / total if total else None
     out["MOB_ARMOR"] = s.get("attacker_armor_median")
     # TALENTS: block bonuses
     br = s.get("block_by_state") or {}
@@ -2635,7 +2681,7 @@ def char_vs_pulls(snap, auras, pairs, consts, buff_info, snaps):
     for kind, names in (consts.get("buffs_by_name") or {}).items():
         for nm in names:
             by_name[nm] = kind
-    removable = {"group", "camp", "world", "consumable", "class_buff"}
+    removable = {"group", "camp", "world", "consumable", "class_buff", "proc"}
 
     def name_of(sid):
         info = buff_info.get(sid) or buff_info.get(str(sid)) or {}
@@ -3230,6 +3276,7 @@ def build(args, consts, out=None):
     n = len(matched)
     P = f"pulls:n={n}"
     summ = lv["summary"]
+    log_res = resistances_in_pulls(snaps, vs_pulls["snapshots_in_effect"])
     fight = {
         "MOB_LVL": V(lv["MOB_LVL"], P, n=lv.get("MOB_LVL|n"), se=rnd(se.get("MOB_LVL"), 2),
                      note="median level of the mobs that attacked you (those whose level the log shows)"),
@@ -3246,6 +3293,14 @@ def build(args, consts, out=None):
     }
     if lv.get("MOB_ARMOR") is not None:
         fight["MOB_ARMOR"] = V(lv["MOB_ARMOR"], P, se=rnd(se.get("MOB_ARMOR"), 0), note="median armor of the attackers")
+    for sch in RES_SCHOOLS:
+        if lv.get("MAG_" + sch) is not None:
+            fight["MAG_" + sch] = V(rnd(lv["MAG_" + sch], 3), P,
+                                    note=f"{sch.lower()} share of the non-swing damage you took (landed + absorbed)")
+            if sch in log_res:
+                fight["LOG_RES_" + sch] = V(rnd(log_res[sch], 1), "snapshot",
+                                            note=f"{sch.lower()} resistance in the snapshots in effect at the pulls "
+                                                 "(buffs at snapshot time included)")
     tal_v = talent_values(tal, book, lv, se, n)
     te_check = target_effects_check(matched) if absorbs_read else None
     if te_check and te_check["note"]:

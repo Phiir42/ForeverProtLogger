@@ -126,7 +126,8 @@ def encounter_inputs(group, consts):
     native = [p for _, p in group]
     measured = fe.log_values(native, consts, {})
     values = {k: measured.get(k) for k in ("MOB_LVL", "MOB_SPEED", "MOB_RAW_HIT", "PHYS_SHARE", "MOB_ARMOR",
-                                            "CONS_UPTIME", "OUT5_FRAC")}
+                                            "CONS_UPTIME", "OUT5_FRAC", "MAG_FIRE", "MAG_NATURE", "MAG_FROST",
+                                            "MAG_SHADOW", "MAG_ARCANE")}
     values["CONST_DPS"] = measured["CONST_DPS_self"]
     values["N_MOBS"] = max(1, round(measured["N_MOBS_mean"]))
     fallback = [k for k, v in values.items() if v is None]
@@ -134,7 +135,15 @@ def encounter_inputs(group, consts):
     return {k: v for k, v in values.items() if v is not None}, fallback, samples
 
 
-def build(data, db, consts, paths=None):
+def check_resistances(data):
+    """An export from before resistances were read has no CHAR RES_<S>: scores would take its resistance as 0."""
+    char = (data.get("CHAR") or {}).get("buff_independent") or {}
+    if not any(k.startswith("RES_") for k in char):
+        raise ValueError("This export has no resistances (it is from an older fpl_export): export it again")
+
+
+def build(data, db, consts, paths=None, formulas=False):
+    check_resistances(data)
     snap, records, talents = saved_character(data, db, consts)
     data = {**data, "items": records}
     observations = match_recordings(data, consts, paths)
@@ -153,13 +162,21 @@ def build(data, db, consts, paths=None):
     profiles, items, omitted = [], {}, {}
     for label, group in groups:
         fight, fallback, samples = encounter_inputs(group, consts)
+        scored = data
+        if formulas:  # ability values from game formulas for this encounter's enemy level, not the logs' averages
+            from rotation_theory import with_formulas
+            state = model_modes.merged(model, data, "buff_independent")[0]
+            scored = with_formulas(data, snap, state["CHAR"], fight.get("MOB_LVL") or state["FIGHT"]["MOB_LVL"])
         try:
-            result = encounter_scores.score_profile(model, data, fight, samples)
+            result = encounter_scores.score_profile(model, scored, fight, samples)
         except model.SurvivalRateError as exc:
             omitted[label] = str(exc)
             continue
         lengths = [length for _, length in samples]
-        profiles.append(dict(label=label, samples=len(group), weights=result["weights"], replacements=result["replacements"],
+        # a resistance whose school didn't hit you in this encounter is worth nothing; the tooltip's estimate needs a
+        # weight for every stat it meets, the worn item's included
+        weights = {**{name: 0.0 for name in model.RES_STAT.values()}, **result["weights"]}
+        profiles.append(dict(label=label, samples=len(group), weights=weights, replacements=result["replacements"],
                              fight=fight, fallback=fallback,
                              median_seconds=statistics.median(lengths), pulls=[p["index"] for p, _ in group]))
         for slot, worn in (result.get("worn") or {}).items():
@@ -178,7 +195,10 @@ def build(data, db, consts, paths=None):
     return dict(**extra, schema=1, character_guid=snap["header"]["guid"], level=fe.level_of(snap), snapshot_id=snap["id"],
                 zone=zone, combat_levels=data["selection"]["pull_levels"], equipped=equipped, talents=talents,
                 profiles=profiles, items=items, omitted=omitted, slots=records["slots"], item_stats={
-                    k: v for k, v in consts["item_stats"].items() if isinstance(v, str)})
+                    k: v for k, v in consts["item_stats"].items() if isinstance(v, str)},
+                # the second token each resistance comes with (RESISTANCE<n>_NAME is the one scored)
+                item_stats_twice=[t for t in consts.get("item_stats_ignored") or []
+                                  if re.fullmatch(r"ITEM_MOD_[A-Z]+_RESISTANCE_SHORT", t)])
 
 
 def lua(value):
@@ -253,12 +273,14 @@ def main():
     parser.add_argument("--logs", nargs="+", help="Override native log discovery")
     parser.add_argument("--out", type=Path, default=ROOT / "inputs" / "ItemScoreData.lua")
     parser.add_argument("--report", type=Path, help="Also write a readable swap comparison")
+    parser.add_argument("--formulas", action="store_true",
+                        help="Take each ability's damage and hit chances from game formulas instead of the logs")
     args = parser.parse_args()
     try:
         data = model_modes.load_inputs(args.inputs)
         consts = fe.load_constants()
         db = fe.load_sv(args.sv or data.get("saved_variables") or consts["paths"]["saved_variables"])
-        cache = build(data, db, consts, args.logs)
+        cache = build(data, db, consts, args.logs, args.formulas)
         write_atomic(args.out, "-- Generated locally by scripts/build_item_scores.py\nFPLGearScores = " + lua(cache) + "\n")
         if args.report:
             write_atomic(args.report, report(cache))

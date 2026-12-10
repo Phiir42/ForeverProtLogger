@@ -32,6 +32,6 @@ The exporter fits conversions, coefficients and target effects from the logs and
 
 Item tooltips show whole-loadout swap scores per recorded encounter from a table built on the PC, including listed trinket use effects, and say when the table is out of date. A new plain-stat item gets an approximate estimate in game.
 
-`rotation_report.py` compares the recorded casts with a shared priority and a timed search on the Zul'Farrak pulls, on the PC. The in-game rotation display is in pull request 8.
+`rotation_report.py` compares the recorded casts with a shared priority and a timed search on the Zul'Farrak pulls, on the PC. In game, `/fpl rotation` shows that priority for the pull size and marks the ability to use next from the player's own casts; whether Forever lets the addon read spell IDs, cooldowns and nameplate threat in combat is still unconfirmed.
 
 The [README](../README.md) describes the addon's features. The [handoff](../workflow/HANDOFF.md) identifies measurements and implementation work that remain open.

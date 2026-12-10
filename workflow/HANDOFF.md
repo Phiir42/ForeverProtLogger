@@ -27,30 +27,42 @@ mitigation and the Krol'dok four-piece bonus. The
 [changelog](../CHANGELOG.md) lists the changes and the
 [archive checks](../docs/parser-validation.md) give the combat log evidence.
 
-- **Visual polish (Claude Code), branch `visual-polish`, worktree `C:\CharacterExport-visual`, draft PR 12.**
-  Merged into `local/integration` after each change (the deploy branch; not pushed). Adds the styled rotation panel
-  (`RotationFrame.lua`; lock, scale, reset, fade out of combat), the compact tooltip score lines with Shift details,
-  the equipped-item tooltip (the worn item's own value per pull size from PR 15's `equipped[slot].scores`, and the
-  best bag or bank upgrade), the settings page (`Options.lua`, `/fpl options`) and the minimap launcher
-  (`Launcher.lua`, with a status line). The suite passes with 2 skips (local Zul'Farrak exports). All of it is
-  mock-tested only: [IN_GAME_CHECKS.md](IN_GAME_CHECKS.md) lists what needs a look in game and how to trigger each.
-  Next: go through that list after the next deploy.
-- **Rotation from game formulas (Claude Code, branch `claude/formula-sim`, stacked on `claude/background-refresh`,
-  draft PR 11; merged into `local/integration` at 7f84ec1, 633 tests pass there).**
+- **Visual polish (Claude Code), branch `visual-polish`, worktree `C:\CharacterExport-visual`, PR 12 (targets master).**
+  Merged into `local/integration` after each reviewed change (the deploy branch; not pushed). Adds the styled rotation
+  panel (`RotationFrame.lua`: width that follows its text, resize grip, lock, scale, reset, fade, compact mode, row
+  count), the compact tooltip score lines with Shift details, the equipped-item tooltip (the worn item's value per
+  pull size and the best bag or bank upgrade), the settings page (`Options.lua`, `/fpl options`), the minimap
+  launcher (`Launcher.lua`) and key bindings (`Bindings.xml`). Two Codex reviews (gpt-6.2-sol); findings and fixes are
+  in the commit messages. All of it is mock-tested only: [IN_GAME_CHECKS.md](IN_GAME_CHECKS.md) lists what needs a
+  look in game. Next, on `visual-polish-2` from master after PR 12 merges: first-run messages, EllesmereUI style
+  research, robustness tests (load order with missing and old data; every setting has a command, a control and a
+  default), docs.
+- **Rotation from game formulas (Claude Code, branch `claude/formula-sim`, PR 11, merged to master
+  after PR 9 on 10 Dec; two Codex reviews).**
   `model/ability_formulas.py` and `scripts/rotation_theory.py`; `rotation_report.py --formulas` is opt-in, so the
   background refresh still uses the log values; `build_item_scores.py --formulas` is opt-in too. Three terms no
   tooltip shows are fitted to the logs (`LOG_CALIBRATION`): Holy Strike +0.054 per spell power, Retribution Aura
   +0.056 per spell power, Judgement crit 6.6 points below the sheet. Open: (1) why those three exist (a hidden
-  coefficient, a Forever change); (2) Zul'Farrak dodge 2.9% and parry 4.1% against the formula's 4.6%, which
-  lowers Strength's formula weight about 10%; Judgement miss fits the 9 December logs but not Krol'dok's 5.2%;
+  coefficient, a Forever change). Hypothesis: Judgement ignores Conviction: its offset (-6.6 +/- 1.4) brackets
+  Conviction's 6%, and Zul'Farrak's sheet 10.83 less 6 is the logged 4.8; (2) enemy dodge and parry are the Classic chance times 0.51 and 0.64, measured on 1,976 attacks 1-9 levels below
+  (`scripts/level_gap_outcomes.py`); above your level they are unmeasured, and the logs' few glancing blows below
+  your level (1-4% at 5-7 below) are left out; Judgement miss fits the 9 December logs but not Krol'dok's 5.2%;
   (3) the coordinator measured Consecration's coefficient as 0.042, the tooltip slope is 0.0406; (4) Retribution
   Aura's rank levels (16, 26, 36, 46, 56) come from leveling guides. Switching `rotation_report.py` to formulas by
   default changes one Wailing Caverns in-game order (1 attacker: Consecration moves ahead of Seal of Fury).
   (5) `--shieldsworn` follows the talent's text in the saved talents (snapshot #41: rank 0 of 1); its spell blocking
   isn't modeled (`shieldsworn_respec.py` prices the point cost; it assumes 5 points per talent row and Iron
-  Creed's damage reduction at 2% per rank), and whether a missed strike still procs is unknown. (6) Another
+  Creed's damage reduction at 2% per rank), and whether a missed strike still procs is unknown; check in game whether the strike's Shield Specialization
+  refund ignores the blocks' 3 s cooldown (modeled: it does; `--shared-cooldown` is the low case). (6) Another
   level: `--set LEVEL=30` gives that level's ranks, costs and abilities (`ability_formulas.LEARNED_LEVELS`,
-  talents by row); stats and enemy swings stay the export's unless set. Judgement's cost is the export's at every level.
+  talents by row); stats, passive talents and enemy swings stay the export's unless set; Seal of the Crusader is
+  left out below the export's level. Judgement's cost is the export's at every level. (7) Codex review of PR 11
+  (gpt-6.2-sol, 10 Dec): fixed spare hit lost in formula gear scoring, hit table probabilities above 100%, the
+  shared-cooldown refund counted per landed strike, `--set AP` not moving weapon damage, enemy keys in `--set`
+  ignored, no Holy Shield learned, Retribution Aura below level 16, Crusader on the Shieldsworn echo, Iron Creed
+  uptime past the pull's end, `--min-prevention` range. Kept: `threat_only=True` in the calibration (outputs
+  byte-identical; it only stops a survival error in fights where it doesn't matter). Open: `rotation_report.py
+  --formulas` still prices lower Consecration ranks from the logs (`rotation_ranks.consecration_ranks`).
 - **Slimmed snapshots.** Merged (PR 3, with the rotation check in PR 7):
   `restore_slimmed` gives slimmed snapshots their item tooltips and spellbook back from `DB.texts`. This goes beyond
   the "safe" list recorded here before: spell tooltips come back too, under the same exactly-one-covering-text rule,
