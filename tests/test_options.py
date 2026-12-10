@@ -122,13 +122,32 @@ class Options(unittest.TestCase):
         ui = self.g.G.FPLRotation.ui
         return ui.title.GetText(ui.title)
 
+    def test_no_first_run_line_with_a_pc_table(self):
+        g = self.start(SETTINGS_STUB + MINIMAP_STUB + "FPLGearScores = { profiles = {} }")
+        names = [h.name for h in g.G.FPLTestHeaders.values()]
+        self.assertFalse(any(n.startswith("Nothing from your PC") for n in names))
+
+    def test_first_run_chat_line_is_once_and_only_in_debug_mode(self):
+        g = self.start()
+        self.assertFalse(any("/fpl options" in line for line in g.chat))     # quiet outside debug mode
+        self.assertFalse(g.G.FPLRotationDB.welcomed)
+        g.slash("/fpl debug on")
+        g.lua.execute("FPLLauncher.welcome()")
+        self.assertTrue(any("/fpl options" in line for line in g.chat))
+        self.assertTrue(g.G.FPLRotationDB.welcomed)
+        n = len(g.chat)
+        g.lua.execute("FPLLauncher.welcome()")
+        self.assertEqual(len(g.chat), n)
+
     def test_version_descriptions_reset_and_refresh(self):
         g = self.start()
         headers = g.G.FPLTestHeaders
         version = g.G.C_AddOns.GetAddOnMetadata("ForeverProtLogger", "Version")
         self.assertTrue(version)
         self.assertEqual(headers[1].name, "ForeverProtLogger " + version)
-        described = [headers[i] for i in range(2, len(headers) + 1)]
+        # The test client has no PC tables, so the first-run line follows the version.
+        self.assertTrue(headers[2].name.startswith("Nothing from your PC yet: run scripts\\fpl_refresh.py"))
+        described = [headers[i] for i in range(3, len(headers) + 1)]
         self.assertEqual([h.name for h in described], ["Rotation panel", "Logging", "Other"])
         self.assertTrue(all(h.tooltip for h in described))
         # Reset position: the button and /fpl rotation reset put the display back at its starting place.

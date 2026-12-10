@@ -123,6 +123,10 @@ saw, or note what was wrong.
 - [ ] **Compact and rows.** `/fpl rotation compact` hides the conditions and
   notes; `/fpl rotation rows 4` shows the top 4 abilities.
 
+- [ ] **First run.** On a character with no PC tables installed, the settings page
+  shows "Nothing from your PC yet: ..." under the version. With `/fpl debug on`,
+  the next login prints the settings line once.
+
 ## Cost
 
 - [ ] **No new lag.** Do a few pulls with the panel shown. Nothing stutters

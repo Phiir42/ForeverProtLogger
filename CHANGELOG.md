@@ -1,5 +1,10 @@
 # Changelog
 
+## Visual polish 2 (2026-12-10)
+
+- First run: with no gear scores or rotation table from the PC, the settings page says so in one line at the top. The minimap button's tooltip already shows "no gear scores".
+- A one-time chat line names `/fpl options` and the minimap button. Like the other automatic lines it shows only in debug mode, the first time you log in with debug on.
+
 ## Visual polish (2026-12-10)
 
 - The rotation display is a dark panel (`RotationFrame.lua`): a pull size badge, the next ability with its icon, the priority list with icons and conditions, and the notes. The plain text display comes back if the panel raises an error.
