@@ -368,6 +368,18 @@ class Gear(unittest.TestCase):
         self.assertEqual(rows, [])
         self.assertIn("Not scored (no slot this mode handles): Test Orb (INVTYPE_HOLDABLE)", text)
 
+    def test_a_shield_is_not_scored_without_a_worn_shield(self):
+        # check of a1b4ac8..be14061, export-values-3: the sheet behind the model was recorded without a shield's block
+        it = self.data["items"]
+        it["slots"]["INVTYPE_SHIELD"] = it["slots"]["INVTYPE_HOLDABLE"] = [17]
+        it["bags"] = [self.item("New Shield", "INVTYPE_SHIELD", Armor=1400)]
+        for worn in ([self.item("Worn Orb", "INVTYPE_HOLDABLE", 17, Intellect=5)], []):
+            with self.subTest(off_hand=[w["name"] for w in worn]):
+                it["equipped"] = worn
+                rows, text = self.gear()
+                self.assertEqual(rows, [])
+                self.assertIn("Not scored (no shield worn to compare with): New Shield", text)
+
     def test_stale_bank_tooltip_uses_current_set_count_and_worn_bonus(self):
         it = self.data["items"]
         it["slots"]["INVTYPE_FEET"] = [8]

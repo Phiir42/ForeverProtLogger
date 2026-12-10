@@ -376,6 +376,14 @@ class ItemRecord(unittest.TestCase):
         r = fe.item_record(it, CONSTS, {}, 48)
         self.assertEqual(r["stats"], {"Stamina": 9, "Armor": 34})
         self.assertEqual(r["unscored"], ["+7 Fire Resistance", "+7 Nature Resistance"])
+        # check of a1b4ac8..be14061, export-values-2: a negative resistance, and an all-schools line with "to"
+        # (the client's wording for that line hasn't been seen)
+        for line, token in (("-10 Frost Resistance", {"RESISTANCE4_NAME": -10}),
+                            ("+5 to All Resistances", {f"RESISTANCE{i}_NAME": 5 for i in range(1, 7)})):
+            with self.subTest(line=line):
+                it = self.item(name="Test Cloak", equip_loc="INVTYPE_CLOAK", subclass="Cloth", stats=token,
+                               tooltip=[dict(l="Test Cloak"), dict(l=line)])
+                self.assertEqual(fe.item_record(it, CONSTS, {}, 48)["unscored"], [line])
 
     def test_unknown_rating_is_not_scored(self):
         it = self.item(stats={"ITEM_MOD_DODGE_RATING_SHORT": 12}, tooltip=[dict(l="Test Helm")])

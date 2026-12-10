@@ -314,7 +314,7 @@ def evaluate_gear(m, data, d, pulls, *, general=True):
     sets = {s["set_id"]: s for s in items.get("sets") or []}
     resolve = ((data.get("checks") or {}).get("kroldok_resolve") or {}).get("healing_per_block")
     cands = [(r, "bags") for r in items.get("bags") or []] + [(r, "bank") for r in items.get("bank") or []]
-    unusable, no_slot, incomplete_weapons, unknown_shields, opts = [], [], [], [], []
+    unusable, no_slot, no_shield, incomplete_weapons, unknown_shields, opts = [], [], [], [], [], []
     for i, (r, where) in enumerate(cands):
         replacement_slot = r.get("_replacement_slot")
         ss = [replacement_slot] if replacement_slot is not None else slots.get(r.get("equip_loc") or "")
@@ -329,6 +329,9 @@ def evaluate_gear(m, data, d, pulls, *, general=True):
         for slot, old in ([(empty[0], None)] if general and empty else cur):
             if general and slot == 17 and r.get("equip_loc") != "INVTYPE_SHIELD":
                 no_slot.append(r)           # the model keeps a shield's block, Holy Shield and spike in the off hand
+                continue
+            if general and slot == 17 and (not old or old.get("equip_loc") != "INVTYPE_SHIELD"):
+                no_shield.append(r)         # the sheet has no shield's block to compare a shield's with
                 continue
             if not general:
                 # The shield model assumes a shield stays equipped.
@@ -463,7 +466,8 @@ def evaluate_gear(m, data, d, pulls, *, general=True):
             extras.append(f"turns on a bonus of {g['name']}{score}{uns}")
         o["extras"] = extras
     return dict(weights=W, rows=rows, hit_up=hit_up, hit_down=hit_down, hit_note=hit_note,
-                unusable=unusable, no_slot=no_slot, incomplete_weapons=incomplete_weapons, unknown_shields=unknown_shields)
+                unusable=unusable, no_slot=no_slot, no_shield=no_shield, incomplete_weapons=incomplete_weapons,
+                unknown_shields=unknown_shields)
 
 
 def gear(m, data, d, pulls, out):
@@ -504,6 +508,9 @@ def gear(m, data, d, pulls, out):
     if result["no_slot"]:
         print("Not scored (no slot this mode handles): " + "; ".join(
             f"{r['name']} ({r.get('equip_loc') or 'no slot'})" for r in result["no_slot"]), file=out)
+    if result.get("no_shield"):
+        print("Not scored (no shield worn to compare with): " + "; ".join(r["name"] for r in result["no_shield"]),
+              file=out)
     bank_date = items.get("bank_date")
     if result["incomplete_weapons"]:
         print("Weapon comparisons missing damage or speed: " + "; ".join(result["incomplete_weapons"]), file=out)

@@ -1054,7 +1054,7 @@ def equip_stats(texts):
     return got, unscored
 
 
-RESIST_LINE = re.compile(r"\+\d+ (?:Arcane|Fire|Frost|Holy|Nature|Shadow|All) Resistances?")
+RESIST_LINE = re.compile(r"[+-]\d+ (?:to )?(?:Arcane|Fire|Frost|Holy|Nature|Shadow|All) Resistances?")
 
 
 def item_record(item, consts, rp, level):
