@@ -283,6 +283,13 @@ class RighteousFuryFit(unittest.TestCase):
         self.assertIsNone(tj.rf_fit(self.rows(1.8, 2.7, n=5), self.CONSTS))
         self.assertIn("too few", tj.rf_lines(None, None)[0])
 
+    def test_a_row_after_a_partly_counted_first_reading_stays_out(self):
+        rows = burst_opener()
+        f = tj.rf_fit(self.rows(1.8, 3.42) + [rows[1], rows[1]], self.CONSTS)
+        self.assertEqual(f["n"], 12, "with two such rows the fit would read 2.18 and 1.98")
+        self.assertAlmostEqual(f["phys"], 1.8)
+        self.assertAlmostEqual(f["holy"], 3.42)
+
 
 # Forever's UnitGUID and the log's GUID for one mob share only the unit type, map and NPC ID (fields 0, 3 and 5).
 LOG_A = "Creature-0-6832-1-32142-3131-0000AAAA01"
@@ -300,6 +307,18 @@ def ev(sec, kind, ability, dst, amount=0, school=2, event=None):
 
 def threat(samples, targets):
     return tj.parse_threat(dict(samples=";".join(samples), targets=";".join(targets)))
+
+
+def burst_opener():
+    """9 Dec pull #102's opener with the mob kept alive: a white hit of 90 and its Seal of Fury and Retribution Aura
+    procs just before the start, a first reading of 162 (the white hit alone at x1.8), then a white hit of 85 and a
+    reading of 476. 314 = 85 x 1.8 + (27 + 20) x 3.42: the second change holds the procs the first reading missed."""
+    events = [ev(-0.007, "damage", "melee", LOG_A, 90, 1), ev(-0.003, "damage", "Seal of Fury", LOG_A, 27),
+              ev(-0.003, "damage", "Retribution Aura", LOG_A, 20), ev(0.5, "damage", "melee", LOG_A, 85, 1)]
+    samples = ["0.103 1 3 100 255 162 0", "0.600 1 3 100 255 476 0"]
+    rows, _ = tj.intervals(dict(id=1, start=S, duration=4.0), threat(samples, [f"0 0.000 {MARK_A} 10"]), events, 0.0,
+                           set(fe.load_constants()["threat_join"]["single_target"]), lead=1.0)
+    return rows
 
 
 class MatchingAndReadings(unittest.TestCase):
@@ -373,6 +392,25 @@ class MatchingAndReadings(unittest.TestCase):
                                events, 0.0, self.SINGLE, lead=1.0)
         self.assertTrue(rows[-1]["stale"])
         self.assertFalse(tj.usable(rows[-1]))
+
+    def test_a_first_reading_after_several_events_makes_the_next_row_late(self):
+        first, after = burst_opener()
+        self.assertEqual((first["delta"], first["first"]), (162, True))
+        self.assertFalse(tj.usable(first), "three events before the first reading: which it counted is ambiguous")
+        self.assertEqual((after["t0"], after["t1"], after["delta"]), (0.103, 0.6, 314))
+        self.assertTrue(after["late"], "+314 holds the procs from before it")
+        self.assertFalse(tj.usable(after))
+        self.assertNotIn("melee", tj.single_ability_ratios([first, after]), "314 / 85 = x3.69 for a white hit")
+        # one Holy Strike before the first reading: the reading counts it, and the next interval stays usable
+        events = [ev(-0.005, "damage", "Holy Strike", LOG_A, 84), ev(0.5, "damage", "melee", LOG_A, 85, 1)]
+        samples = ["0.000 1 3 100 255 316 0", "0.600 1 3 100 255 469 0"]
+        rows, _ = tj.intervals(self.PULL, threat(samples, [f"0 0.000 {MARK_A} 10"]), events, 0.0, self.SINGLE,
+                               lead=1.0)
+        first, after = rows
+        self.assertTrue(tj.usable(first))
+        self.assertEqual((after["delta"], after["late"]), (153, False))
+        self.assertTrue(tj.usable(after))
+        self.assertAlmostEqual(tj.single_ability_ratios(rows)["melee"]["ratios"][0], 1.8)
 
     def test_readings_pair_across_a_target_change_on_the_same_mob(self):
         events = [ev(-0.001, "damage", "Judgement of Fury", LOG_A, 117), ev(0.5, "damage", "melee", LOG_A, 80, 1)]

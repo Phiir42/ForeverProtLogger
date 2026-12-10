@@ -212,8 +212,10 @@ def intervals(pull, parsed, events, lag, single_target, *, lead=0.0, no_threat_c
     A mob's first reading in the pull also gets a row (first=True) from 0 at `lead` seconds before the pull's start: a
     pull begins when you enter combat, so your threat on every mob is 0 then. died: the target died in the interval;
     stale: it died before the interval began, so the reading describes a corpse. late: the reading that begins the
-    interval was still 0 after damage of yours on the mob (the game's update hadn't arrived), so this interval's change
-    holds threat from before it."""
+    interval may not count everything you did to the mob before it, so this interval's change may hold threat from
+    before it. That reading was still 0 after damage of yours on the mob (the game's update hadn't arrived), or it was
+    the mob's first reading and more than one event of yours on the mob came before it (it may have counted only some
+    of them, see usable())."""
     start = pull["start"]
     spans = target_spans(pull, parsed, events, single_target, lag, lead)
     died_at = {}
@@ -256,10 +258,12 @@ def intervals(pull, parsed, events, lag, single_target, *, lead=0.0, no_threat_c
         delta = (v1 - v0) if v0 is not None and v1 is not None else None
         death = died_at.get(guid) if guid is not None else None
         late = guid in behind
-        if guid is not None:            # the next interval on this mob starts from a reading that lagged
+        if guid is not None:            # whether the next interval on this mob starts from a reading that may lag
             behind.discard(guid)
             if delta == 0 and any(s["amount"] for s in on.values()):
                 behind.add(guid)
+            elif first_reading and delta and sum(s["n"] for s in on.values()) > 1:
+                behind.add(guid)        # which of those events the first reading counted is unknown
         rows.append(dict(pull=pull.get("id"), serial=serial, guid=guid, t0=t0, t1=t, v0=v0, v1=v1, delta=delta,
                          tanking=vals.get("tanking"), on_target=on, other=dict(other), no_threat=dict(free),
                          died=death is not None and lo < death <= hi, stale=death is not None and death <= lo,
@@ -269,9 +273,9 @@ def intervals(pull, parsed, events, lag, single_target, *, lead=0.0, no_threat_c
 
 def usable(row):
     """Whether a fit may use an interval: readings at both ends, the target alive, nothing of yours that spreads
-    threat over every mob, and a starting reading that wasn't lagging. A first reading only when exactly one event of
-    yours on the mob came before it and the reading had moved off 0; otherwise which events the game's first update
-    counted is ambiguous."""
+    threat over every mob, and a starting reading that isn't marked late (see intervals()). A first reading only when
+    exactly one event of yours on the mob came before it and the reading had moved off 0; otherwise which events the
+    game's first update counted is ambiguous."""
     if row["delta"] is None or row["died"] or row.get("stale") or row.get("late") or row["other"]:
         return False
     if row.get("first"):
@@ -410,7 +414,8 @@ def rf_lines(fit, rf, *, active=True):
 def lag_scan(pulls_data, lags, single_target, **options):
     """For each time shift: of the threat changes, the share with something of yours on the target in the interval;
     of the intervals with no change, the share with nothing. Left out: first readings, and intervals in which the
-    target died or had died (its reading stops moving) or that start from a lagging reading. options: intervals'."""
+    target died or had died (its reading stops moving) or that are marked late (see intervals()).
+    options: intervals'."""
     out = []
     for lag in lags:
         changed = hit = still = quiet = 0
