@@ -14,7 +14,8 @@ mitigation and the Krol'dok four-piece bonus. The
 [changelog](../CHANGELOG.md) lists the changes and the
 [archive checks](../docs/parser-validation.md) give the combat log evidence.
 
-- **Rotation from game formulas (Claude Code, branch `claude/formula-sim`, stacked on `claude/background-refresh`).**
+- **Rotation from game formulas (Claude Code, branch `claude/formula-sim`, stacked on `claude/background-refresh`,
+  draft PR 11; merged into `local/integration` at 7f84ec1, 633 tests pass there).**
   `model/ability_formulas.py` and `scripts/rotation_theory.py`; `rotation_report.py --formulas` is opt-in, so the
   background refresh still uses the log values; `build_item_scores.py --formulas` is opt-in too. Three terms no
   tooltip shows are fitted to the logs (`LOG_CALIBRATION`): Holy Strike +0.054 per spell power, Retribution Aura
@@ -24,8 +25,10 @@ mitigation and the Krol'dok four-piece bonus. The
   (3) the coordinator measured Consecration's coefficient as 0.042, the tooltip slope is 0.0406; (4) Retribution
   Aura's rank levels (16, 26, 36, 46, 56) come from leveling guides. Switching `rotation_report.py` to formulas by
   default changes one Wailing Caverns in-game order (1 attacker: Consecration moves ahead of Seal of Fury).
-  (5) `--shieldsworn` follows warcraft.wiki.gg's description; check the in-game tooltip and its talent tier, and
-  whether a Holy Strike that misses still procs Holy Shield.
+  (5) `--shieldsworn` follows the talent's text in the saved talents (snapshot #41: rank 0 of 1); its spell blocking
+  and the point it costs elsewhere aren't modeled, and whether a missed strike still procs is unknown. (6) Another
+  level: `--set LEVEL=30` picks lower ranks' damage, but Seal of Fury, Holy Strike and Holy Shield keep the top
+  rank's mana cost, abilities aren't removed below their learning level, and stats stay the export's unless set.
 - **Slimmed snapshots.** Done on `claude/slim-snapshot-restore` (draft PR, stacked on the Rallying Cry fix):
   `restore_slimmed` gives slimmed snapshots their item tooltips and spellbook back from `DB.texts`. This goes beyond
   the "safe" list recorded here before: spell tooltips come back too, under the same exactly-one-covering-text rule,

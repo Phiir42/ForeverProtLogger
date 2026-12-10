@@ -156,8 +156,8 @@ def build(data, db, consts, paths=None, formulas=False):
         scored = data
         if formulas:  # ability values from game formulas for this encounter's enemy level, not the logs' averages
             from rotation_theory import with_formulas
-            char = model_modes.merged(model, data, "buff_independent")[0]["CHAR"]
-            scored = with_formulas(data, snap, char, fight.get("MOB_LVL") or model.FIGHT["MOB_LVL"])
+            state = model_modes.merged(model, data, "buff_independent")[0]
+            scored = with_formulas(data, snap, state["CHAR"], fight.get("MOB_LVL") or state["FIGHT"]["MOB_LVL"])
         try:
             result = encounter_scores.score_profile(model, scored, fight, samples)
         except model.SurvivalRateError as exc:
