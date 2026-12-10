@@ -334,7 +334,10 @@ end
 
 local function engaged()
     local count, known = 0, false
-    if not R.plate_events then seedPlates() end           -- no plate events on this client: look at all 40
+    if not R.plate_events or R.plates_stale then           -- no usable plate events: look at all 40
+        R.plates_stale = nil
+        seedPlates()
+    end
     for unit in pairs(R.plates) do
         local exists = call("plates", UnitExists, unit)
         if exists then
@@ -444,20 +447,28 @@ end
 -- event or once a minute while no button has been found.
 local function candidates()
     local now = GetTime()
-    if R.cands and ((InCombatLockdown and InCombatLockdown())
-        or (not R.bars_changed and (#R.cands > 0 or now - R.cands_time < 60))) then return R.cands end
-    R.bars_changed = nil
-    local list, seen = {}, {}
+    local list, seen = R.cands, R.cands_seen
     local function consider(f)
         if type(f) == "table" and not seen[f] and type(f.GetObjectType) == "function" then
-            seen[f] = true
             local ok, kind = pcall(f.GetObjectType, f)
-            if ok and (kind == "Button" or kind == "CheckButton") and slotOf(f) then table.insert(list, f) end
+            local button = ok and (kind == "Button" or kind == "CheckButton")
+            if button and slotOf(f) then table.insert(list, f) end
+            seen[f] = not button or slotOf(f) ~= nil     -- a button with no slot yet is looked at again
         end
     end
-    for _, prefix in ipairs(BARS) do
-        for i = 1, (COUNT[prefix] or 12) do consider(_G[prefix .. i]) end
+    local function named()
+        for _, prefix in ipairs(BARS) do
+            for i = 1, (COUNT[prefix] or 12) do consider(_G[prefix .. i]) end
+        end
     end
+    if R.cands and ((InCombatLockdown and InCombatLockdown())
+        or (not R.bars_changed and (#R.cands > 0 or now - R.cands_time < 60))) then
+        named()                                          -- buttons of the known bars made since: a cheap look
+        return R.cands
+    end
+    R.bars_changed = nil
+    list, seen = {}, {}
+    named()
     if type(EnumerateFrames) == "function" then
         local f = EnumerateFrames()
         while f do
@@ -465,7 +476,7 @@ local function candidates()
             f = EnumerateFrames(f)
         end
     end
-    R.cands, R.cands_time = list, now
+    R.cands, R.cands_seen, R.cands_time = list, seen, now
     return list
 end
 
@@ -1129,11 +1140,15 @@ R.plate_events = pcall(events.RegisterEvent, events, "NAME_PLATE_UNIT_ADDED")
 events:SetScript("OnEvent", function(_, event, ...)
     if event == "NAME_PLATE_UNIT_ADDED" or event == "NAME_PLATE_UNIT_REMOVED" then
         local unit = ...
-        if plainString(unit) then R.plates[unit] = event == "NAME_PLATE_UNIT_ADDED" or nil end
+        if plainString(unit) then R.plates[unit] = event == "NAME_PLATE_UNIT_ADDED" or nil
+        else R.plates_stale = true end                   -- a hidden unit token: look at all 40 next time
         return
     elseif event == "UNIT_AURA" then
         local unit = ...
-        if unit == "player" then R.auras_changed, R.dirty = true, not R.pull end
+        if unit == "player" then
+            R.auras_changed = true
+            if not R.pull then R.dirty = true end
+        end
         return
     elseif BAR_EVENTS[event] then
         R.slots_changed, R.dirty = true, true
