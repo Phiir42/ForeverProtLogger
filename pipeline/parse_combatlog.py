@@ -1097,7 +1097,7 @@ def in_window(start, zone, args):
     return True
 
 
-def select(pulls, args):
+def select_pulls(pulls, args):
     """Pulls that pass --since, --until, --zone and --min-mobs."""
     return [p for p in pulls if in_window(p["start"], p["zone"], args)
             and not (args.min_mobs and p["n_attackers"] < args.min_mobs)]
@@ -1192,7 +1192,7 @@ def main(argv=None):
             for msg in st["combatant_errors"]:
                 print(f"  WARNING COMBATANT_INFO {msg}", file=sys.stderr)
 
-    sel = select(all_pulls, args)
+    sel = select_pulls(all_pulls, args)
     sel_encs = select_encounters(all_encs, args)
 
     if args.zones:
@@ -1206,7 +1206,7 @@ def main(argv=None):
             ps = []
             for path in args.log:
                 ps += Parser(consts, gap).run(path)
-            ps = select(ps, args)
+            ps = select_pulls(ps, args)
             d = [p["duration_s"] for p in ps]
             print(f"{gap:5}  {len(ps):5}  {statistics.median(d) if d else 0:8.1f}  {statistics.mean(d) if d else 0:6.1f}")
 
