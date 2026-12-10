@@ -1,4 +1,6 @@
 -- The installed addon can include a local FPLGearScores table. Read it on demand.
+-- The hover tooltip and the chat link window. The comparison tooltips (ShoppingTooltip1/2) get no lines: the
+-- hovered item's rows already compare it with the worn item.
 local shownTips = { GameTooltip = true, ItemRefTooltip = true }
 local scoreHeader = "FPL upgrade score"
 -- Short names for the gear score profiles; a boss profile keeps the boss's name.

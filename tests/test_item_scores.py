@@ -283,6 +283,25 @@ class ItemScoresTest(unittest.TestCase):
         self.assertEqual(lines[1:3], [(" ", None), (HEADER, None)])
         self.assertTrue(lines[3][0].startswith("Your level, gear or talents changed"))
 
+    def test_chat_links_comparisons_and_refreshes(self):
+        g = self.game.G
+        ref = g.CreateFrame("GameTooltip", "ItemRefTooltip", g.UIParent, "GameTooltipTemplate")
+        lines = self.render(tooltip=ref, duplicate=True)
+        self.assertEqual(sum(left == HEADER for left, _ in lines), 1)
+        self.assertIn(BOSS, lines)
+        # The comparison tooltips beside a hovered item get no lines: the hovered item's rows already
+        # compare it with the worn item.
+        for name in ("ShoppingTooltip1", "ShoppingTooltip2"):
+            shop = g.CreateFrame("GameTooltip", name, g.UIParent, "GameTooltipTemplate")
+            self.assertEqual(self.render(g.GetInventoryItemLink("player", 16), tooltip=shop), [("Native item", None)])
+            self.assertEqual(self.render(tooltip=shop), [("Native item", None)])
+        # A refresh rebuilds the native lines and adds the score once (Shift pressed and released).
+        for down in (True, False, True):
+            self.shift(down)
+            lines = self.render()
+            self.assertEqual(sum(left == HEADER for left, _ in lines), 1)
+        self.shift(False)
+
     def test_skips_secret_link(self):
         self.game.lua.execute("""
             GameTooltip:SetText("Native item")
