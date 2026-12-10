@@ -1,10 +1,10 @@
 # WoW: Forever mechanics and Protection Paladin reference
 
-> This is a copy taken on 2026-12-10. The research sessions keep the current version in the Claude project files, at `research/forever-paladin-reference.md`, and this copy is not updated with it. The pass-by-pass history file named below is not in this repository.
+> This is a copy taken on 2026-12-10. The research sessions keep the current version in the Claude project files, at `research/forever-paladin-reference.md`, and this copy is updated only when someone syncs it.
 
 Current-state reference for the item-scoring and rotation model in ForeverProtLogger. Consolidated on 2026-12-10 from ten research passes. Game build 1.60.1 (launched 2026-11-04), hotfixes checked through 2026-12-09.
 
-The earlier pass-by-pass version, with superseded values and the reasoning behind each correction, is kept in `forever-paladin-reference-history.md` in the same folder.
+The earlier pass-by-pass version, with superseded values and the reasoning behind each correction, is not in the repository. It is kept in the project files as `research/forever-paladin-reference-history.md`.
 
 **Confidence tags**
 
@@ -601,7 +601,7 @@ Ranges are community guidance. Mob levels marked [C] are classic values and unve
 |---|---|---|---|---|
 | Krol'dok Stronghold (new) | 40–45 | not published | Ogres | Riverglades. 5 bosses. |
 | Uldaman | 41–51 | 40–47 | Troggs, dwarves, earth constructs | |
-| Zul'Farrak | 44–54 | 43–48 | Trolls, some undead | |
+| Zul'Farrak | 44–54 | bosses 45–48 [G] | Trolls, some undead | See 9.3. |
 | Maraudon | 45–52 (Wowhead) | bosses 48–51 [G] | Elementals, plants, satyrs (demon type) on the purple side | See 9.3. |
 | **Alcaz Prison (new)** | **48–53** | not published | Defias humans, naga | Dustwallow Marsh. 5 bosses. See 9.2. |
 | Sunken Temple | 50–60 | 47–55 | Trolls, dragonkin, undead | |
@@ -639,7 +639,7 @@ Bosses:
 
 Damage profile for scoring Alcaz Prison gear: a large share of incoming damage is magic (frost, fire, arcane, shadow), which armor and block do not reduce. Stamina, Fire Resistance Aura on the last boss, and Cleanse matter more here than in a melee-heavy dungeon. Physical damage comes from Jailers, Soldiers, Wrex, Katerina and Blazeroar's Thrash.
 
-### 9.3 Maraudon, Blackrock Depths and Sunken Temple
+### 9.3 Maraudon, Blackrock Depths, Sunken Temple and Zul'Farrak
 
 Maraudon [G] (Wowhead dungeon guide, 2026-11-18). Biome: Marsh and Swamp. Recommended level 45 to 52.
 
@@ -685,7 +685,49 @@ Blackrock Depths boss levels [G]:
 
 At level 48 to 52, anything level 51 or higher in Blackrock Depths is 3 or more levels above you and can land crushing blows. Many bosses deal fire damage.
 
-Sunken Temple: trolls and dragonkin. Atal'alarion knocks players into the air. Jammal'an and Ogom deal heavy magic damage and curses. The four dragons have frontal breath attacks. The Avatar of Hakkar mind-controls a player. The Shade of Eranikus has a frontal acid attack and can put the tank to sleep.
+Blackrock Depths abilities named in Wowhead's Forever guide (2026-11-18) [G]: Gerstahn also casts Shadow Word: Pain and Shadow Shield. Lord Roccor: Earth Shock, Flame Shock. Grebmar: Bloodlust, Demoralizing Shout, Pummel. Fineous Darkvire: Holy Light (interrupt), Holy Strike, Kick, Seal of Reckoning, and hits hard. Loregrain: Scorching Totem, Molten Blast, Flame Shock, Fire Ward. Bael'Gar: Magma Splash (face away) and spawns adds. Lord Incendius: Curse of the Elemental Lord, Fiery Burst, Fire Storm, Mighty Blow. Warder Stilgiss: Frostbolt, Frost Nova. General Angerforge: Sunder Armor. Argelmach: Chain Lightning, Lightning Shield, Shock. Phalanx: Thunderclap, Mighty Blow, Fireball Volley. Magmus: Fiery Burst, War Stomp. Thaurissan: Hand of Thaurissan, Avatar of Flame. Moira: heals, Mind Blast, Shadow Word: Pain, Smite.
+
+Ring of the Law random champions: Gorosh the Dervish (Whirlwind, Mortal Strike, Bloodlust), Grizzle (Ground Tremor, Enrage), Eviscerator (Shadow Bolt Volley, Vicious Rend, Anti-Magic Shield), Ok'thor the Breaker (Polymorph, Arcane Explosion, Arcane Bolt, Slow), Anub'shiah (Shadow Bolt, Curse of Tongues, Curse of Weakness, Enveloping Web), Hedrum the Creeper (Baneful Poison, Paralyzing Poison, Web Explosion). Cleanse removes the poisons, Polymorph and the magic debuffs; it does not remove curses.
+
+Blackrock Depths damage profile: mixed. Fire damage is frequent (Loregrain, Bael'Gar, Incendius, Flamelash, Magmus, Thaurissan, fire elementals), so Fire Resistance Aura has value and armor is worth less on those fights. Dwarf trash and Darkvire, Angerforge and the arena melee champions are physical. Rings from the Moira quests: Thrall's Resolve [12544] (+6 Str, +7 Sta, +150 armor, Horde) and Magni's Will [12548] (+7 Str, +8 Sta, 1% crit, Alliance).
+
+Sunken Temple (Temple of Atal'Hakkar) [G], Wowhead guide. Recommended level 50 to 60 by community guides; quest "at level" is 51.
+
+| Boss | Level | Abilities | Notes for the tank |
+|---|---|---|---|
+| Atal'alarion | 50 | Sweeping Slam, AoE knock-up | High health, hits hard, clears threat. Tank near a wall. |
+| Six Atal'ai Defenders | 50–52 | Loro: Shield Spike. Gasher: dual wield. Mijan: healing ward. Zolo: Chain Lightning, skeleton totem. Zul'Lor: Frailty. Hukku: Shadow Bolt, summons demons | Each on its own balcony. Hukku's summons are Demons. |
+| Jammal'an the Prophet | 54 | Hex of Jammal'an (turns a player hostile), Healing Wave, Flamestrike | |
+| Ogom the Wretched | 53 | Shadow Bolt, Shadow Word: Pain, Curse of Weakness | Kill first. |
+| Weaver, Dreamscythe, Hazzas, Morphaz | not given | Acid Breath (frontal), Wing Flap (knockback) | Back to a wall, face away from the party. |
+| Shade of Eranikus | 55 | War Stomp, Deep Slumber (sleeps the top-threat target), Thrash, Acid Breath | Long fight. Deep Slumber on the tank means the second player on threat gets attacked. |
+| Avatar of Hakkar | 48 | Cause Insanity (mind control), Curse of Tongues, Lash | Needs the Egg of Hakkar quest item to summon. |
+
+Trash: living and undead Atal'ai trolls (the undead ones allow Exorcism and Holy Wrath), dragonkin packs, Atal'ai Deathwalkers that cast Fear and leave ghosts that chase one player. Mobs flee at low health, so Judgement of Justice or a stun helps.
+
+Sunken Temple damage profile: mostly physical from trolls and dragonkin, with nature breath from the drakes and shadow from casters. At 48 the bosses at 53 to 55 are 5 or more levels above you: crushing blows and many misses. This dungeon is better left until about 51.
+
+Sunken Temple items [B]: Atal'alarion's Tusk Ring [10798], plate waist, requires 46: 302 armor, +18 Str, +8 Sta, 8 health per 5 s. Avenguard Helm [10749], plate head, quest The God Hakkar: 461 armor, +9 Agi, +25 Sta, +10 Spi. Guardian Talisman [1490] trinket: +9 Sta.
+
+Zul'Farrak [G], Wowhead guide (updated 2026-12-09). Recommended level 44 to 54.
+
+| Boss | Level | Abilities | Notes for the tank |
+|---|---|---|---|
+| Antu'sul | 48 | Earthgrab Totem, Healing Ward, Healing Wave, summons basilisk adds | Interrupt heals; Consecration for the adds. |
+| Theka the Martyr | 46 | Fevered Plague (disease, Cleanse), immune to physical and shadow below 30% for 30 s | Holy damage still works during the immunity. |
+| Witch Doctor Zum'rah | 46 | Shadow Bolt, Shadow Bolt Volley, Healing Wave, Ward of Zum'rah, raises zombies | Zombies are Undead. |
+| Nekrum Gutchewer and Shadowpriest Sezz'ziz | 46, 47 | Heal, Renew, Psychic Scream, Shadow Bolt | End of the stairs event, which is many waves of non-elite and elite trolls. |
+| Sergeant Bly | 45 | Revenge, Shield Bash | With Oro Eyegouge (AoE) and Murta Grimgut (healer). |
+| Hydromancer Velratha | 46 | Healing Wave, casts | Pull alone. |
+| Chief Ukorz Sandscalp and Ruuzlu | 48, 46 | Wide Slash, Cleave, Berserker Stance | Face away from the party. |
+| Zerillis (rare) | 45 | Frost Shot, Net, Shoot | |
+| Gahz'rilla | 46 | Freeze Solid, Gahz'rilla Slam (knock-up), Icicle | Back to a wall. |
+
+Trash: Sandfury Shadowhunters cast Hex. A hexed tank loses all threat, and Hex is a magic effect, so another player must dispel it; a Paladin can Cleanse it from others but not while hexed.
+
+Zul'Farrak damage profile: mostly physical trolls, with shadow from the casters. Bosses are level 45 to 48, so at 48 there are no crushing blows and the hit requirement is the lowest of the dungeons in range. The stairs event favors Consecration and Holy Shield.
+
+Comparison for a level 48 tank: Zul'Farrak (bosses 45–48) and Maraudon (48–51) are at level. Alcaz Prison is in range but magic-heavy. Sunken Temple (50–55) and Blackrock Depths (51–59) are above level.
 
 ### 9.4 Biomes
 
@@ -755,6 +797,26 @@ Limits: one food, one flask, one weapon buff, and one of each elixir type. Juju 
 Tooltip values read from Wowhead [B]: Flask of the Titans +1,200 health for 2 hours (level 50). Elixir of the Phalanx +400 health and +500 armor (level 55). Elixir of Greater Fortitude +400 health (level 55). Juju Power +30 Strength. Mystic Rugged Armor Kit +6 SP and +40 armor (level 50).
 
 Enchants named in the Wowhead guide: head and legs Lesser Arcanum of Voracity (defensive) or Arcanum of Focus (offensive). Shoulders Chromatic Mantle of the Dawn. Neck Deflection (+5 Defense) or Spell Power. Cloak Agility. Chest Major Stamina or Mystic Rugged Armor Kit. Wrists Superior Deflection or Greater Spellpower. Hands Holy Power. Feet Greater Stamina. Weapon Agility (defensive), Crusader (offensive), Fiery Blaze (AoE). Shield Greater Stamina or Thorium Shield Spike. Bracer Lesser Deflection and Necklace Deflection give +5 Defense since the 2026-12-09 fix.
+
+### 10.1 Exact tooltips for consumables usable at level 48 [B]
+
+Read from Wowhead's Forever tooltip data on 2026-12-10. "Use" text is verbatim.
+
+| Item | Item ID | Req. level | Use text | Duration | Buff spell ID and buff text |
+|---|---|---|---|---|---|
+| Greater Arcane Elixir | 13454 | 47 | "Increases spell damage by up to 35 for 1 hour. (3 Sec Cooldown)" | 1 hour | 17539 "Greater Arcane Elixir": "Magical damage dealt by spells and abilities is increased by up to 35." |
+| Elixir of Holy Power | 21546 | 40 | "Increases spell Holy damage by up to 40 for 30 min. (3 Sec Cooldown)" | 30 min | 1310077 "Holy Power": "Holy damage dealt by spells and abilities is increased by up to 40." |
+| Baked Salmon | 13935 | 45 | "Restores 2585 health over 30 sec. Must remain seated while eating. If you spend at least 10 sec eating, you will become well fed and gain 28 Spell Damage for 15 min. Additionally, experience gained from kills is increased by 5%." | 15 min | Use spell 1249516 "Nutritious Food". Buff 1249520 "Well Fed": "Your Spell Damage is increased by 1." (Wowhead shows the unscaled value; in game it should read 28.) |
+| Lobster Stew | 13933 | 45 | Identical to Baked Salmon | 15 min | Same spells as Baked Salmon (1249516, 1249520) |
+| Mystic Thick Armor Kit | 252462 | 40 | "Permanently increase the Spell Power value by 5 and armor value by 32 of an item worn on the chest, legs, hands, or feet. Only usable on items level 25 and above." | Permanent | Use spell 1254767. Enchant ID **8489**, enchant name "Spell Power +5 and Armor +32". |
+
+Notes:
+
+- The Mystic Thick Armor Kit's in-game line should be "Enchanted: Spell Power +5 and Armor +32". The enchant name and ID are from Wowhead's spell effect ("Enchant Item: Spell Power +5 and Armor +32 (8489)"); the "Enchanted:" prefix is the client's standard format and was not read from the game. [?] The ID is the enchant field in an item link (`item:<itemID>:8489:...`).
+- Baked Salmon and Lobster Stew give the same Well Fed buff, so they do not stack with each other. Food lasts 15 min in Forever, not 30.
+- Greater Arcane Elixir (all spell damage) and Elixir of Holy Power (Holy only) have different buff spells. Whether Forever lets both be active at once was not confirmed. [?]
+- An older spell 16889 "Greater Arcane Elixir" (+35 for 30 min) also exists in the data. The item uses 17539.
+- Recipes: Greater Arcane Elixir = 3 Dreamfoil, 1 Mountain Silversage, Crystal Vial. Elixir of Holy Power = 3 Fire Oil, 3 Firebloom, Crystal Vial. Baked Salmon = Raw Whitescale Salmon, Soothing Spices. Lobster Stew = Darkclaw Lobster, Refreshing Spring Water. Mystic Thick Armor Kit = Thick Armor Kit, 2 Vision Dust, 2 Mana Potion.
 
 ---
 
