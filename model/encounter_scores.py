@@ -37,7 +37,7 @@ def score_profile(model_module, data, fight_overrides, pulls):
             continue
         stats = model_modes.with_enchant(worn)
         hit = stats.pop("Hit (1%)", 0)
-        if worn.get("set_id") or worn.get("unscored") or hit > 0:
+        if worn.get("set_id") or worn.get("unscored") or worn.get("enchant_partial") or hit > 0:
             proxies.append(dict(name=worn["name"], equip_loc=worn.get("equip_loc"), _replacement_slot=worn["slot"],
                                 stats=stats, usable=True))
     candidates = {**items, "bags": [*(items.get("bags") or []), *proxies]}

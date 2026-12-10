@@ -347,3 +347,18 @@ class WornEffects(unittest.TestCase):
         data["items"].update(equipped=[boots], bags=[])
         worn = score_profile(m, data, dict(N_MOBS=3), [(0.5, 30.0)])["worn"][8]
         self.assertIn("Land movement: part of +5 Stamina and Minor Speed Increase", worn["caveats"])
+
+    def test_a_partial_enchant_gets_a_replacement_profile_and_gear_note(self):
+        import model_modes
+        boots = item("Cape", "INVTYPE_CLOAK", 15, item_id=107, Stamina=15)
+        boots["enchant_partial"] = ["Enchanted: +5 Stamina and Minor Speed Increase"]
+        new = item("New cape", "INVTYPE_CLOAK", item_id=108, Stamina=17)
+        data = inputs_file()
+        data["items"].update(equipped=[boots], bags=[new])
+        result = score_profile(m, data, dict(N_MOBS=3), [(0.5, 30.0)])
+        self.assertIn("Land movement, lost: part of +5 Stamina and Minor Speed Increase",
+                      result["replacements"][15]["caveats"])
+        d, _, _ = model_modes.merged(m, data, "buff_independent")
+        row, = model_modes.evaluate_gear(m, data, d, [(0.5, 30.0)], general=False)["rows"]
+        self.assertIn("lost effects outside the score: part of Enchanted: +5 Stamina and Minor Speed Increase",
+                      row["notes"])

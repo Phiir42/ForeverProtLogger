@@ -540,6 +540,8 @@ def evaluate_gear(m, data, d, pulls, *, general=True):
         for item, other, label in ((old, r, "lost effects outside the score"), (r, old, "effects outside the score")):
             effects = [line for line in (item or {}).get("unscored") or []
                        if line not in ((other or {}).get("unscored") or []) and not MITHRIL_SPIKE.match(line)]
+            effects += [f"part of {line}" for line in (item or {}).get("enchant_partial") or []
+                        if line not in ((other or {}).get("enchant_partial") or [])]
             if effects:
                 effect_notes.append(label + ": " + "; ".join(effects))
         caveats = []
