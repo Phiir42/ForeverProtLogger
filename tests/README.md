@@ -14,8 +14,8 @@ expects.
 | `test_mock_fidelity.py` | Runs the 0.1.3 release in the mock and compares its `/fpl probe` output with the real client's, with and without the assumed APIs. |
 | `test_mock_selftest.py` | Tests of the mock and the harness alone (no addon loaded). |
 | `test_mock_addon_checks.py` | Checks `test_addon.py` without running it: names, call signatures, harness and Mock attributes, regular expressions, and the controls its scenarios drive. |
-| `test_review_fixes.py` | Tests for the 0.2.0 review fixes: a newer SavedVariables file left untouched, a retry queued by combat, cosmetic tooltip lines, the text archive and size caps, pull fields, buff descriptions, staged talents, `/fpl pulls`, and the hidden-value guards (a hidden aura record in combat, an unreadable spellbook slot, hidden event arguments, no snapshot during a pull). |
-| `test_client_findings.py` | Tests for what 0.2.0 showed on the real client (Zul'Farrak, 2026-12-09): plural codes in tooltip data resolved before storing, `LoggingCombat()` answers that can't be used never acted on (and left out of pulls), logging switched on only after a second clean "off", and the pull check 2 s in (buff read outcome, threat with no values, restriction types, the probe's restriction lines). |
+| `test_addon_records.py` | The addon's saved data and its guards: a newer SavedVariables file left untouched, a retry queued by combat, cosmetic tooltip lines, the text archive and size caps, pull fields, buff descriptions, staged talents, `/fpl pulls`, and the hidden-value guards (a hidden aura record in combat, an unreadable spellbook slot, hidden event arguments, no snapshot during a pull). |
+| `test_client_behavior.py` | The addon against behavior seen on the Forever client (Zul'Farrak, 2026-12-09): plural codes in tooltip data resolved before storing, `LoggingCombat()` answers that can't be used never acted on (and left out of pulls), logging switched on only after a second clean "off", and the pull check 2 s in (buff read outcome, threat with no values, restriction types, the probe's restriction lines). |
 | `test_parse_combatlog.py` | Tests of `scripts/parse_combatlog.py` (no Lua): `COMBATANT_INFO` decoding, boss encounter records and `--combatant`, and the `ENVIRONMENTAL_DAMAGE` layout, on real lines from Phiir's logs of 13, 18 and 23 Nov and 6 and 8 Dec (a group member's GUID replaced). It reads no log files. |
 | `test_fpl_export.py` | Tests for `scripts/fpl_export.py`: buff text parsing (two stats in one text, numbers left unread) and the buff table (an unknown buff stops the export), another paladin's aura, weapon oils, `KINGS`, Camp Benefits parts, the buff-independent arithmetic, tooltip coefficients by level, item lines (only `Equip:` lines are stats; set lines with piece counts), enchants, pull matching (a stray swing is turned down), the default selection's bounds, start mana, the coefficient rules, spell ranks, log values on hand-made pulls (Judgement rate, ranks, sample sizes), the snapshot's buffs against the pulls', patches in the selection and the diff, Righteous Fury's tooltip and the Improved Righteous Fury check, the log attack power calibration, standard errors, and the diff flags; then the whole export on the real Zul'Farrak data when it is on this machine (skipped otherwise). |
 | `test_model_modes.py` | Tests for the model's `--inputs`, `--char`, `--per-pull` and `--gear` modes (`model/model_modes.py`): merging an inputs file over the model's numbers, Righteous Fury's bonuses as inputs, per-pull averaging and the pulls left out, the model's `swaps` reruns, the general-purpose weights, item comparisons (rings against each worn ring, the model's own pick, lost hit, empty slots, enchants on both items, set bonuses lost or turned on, weapon swaps, slots it can't handle, the bank's scan date), and that the model with no arguments still prints `fixtures/model_default_output.txt`. |
@@ -45,18 +45,19 @@ That runs everything. To run only the mock's own tests, or only the addon's:
 
 ```powershell
 .venv\Scripts\python -m unittest discover -s tests -p "test_mock_*.py" -v
-.venv\Scripts\python -m unittest discover -s tests -p "test_[acr]*.py" -v
+.venv\Scripts\python -m unittest discover -s tests -p "test_a*.py" -v
+.venv\Scripts\python -m unittest discover -s tests -p "test_client_*.py" -v
 ```
 
-`test_addon.py`, `test_review_fixes.py` and `test_client_findings.py` test the addon in
+`test_addon.py`, `test_addon_records.py` and `test_client_behavior.py` test the addon in
 `ForeverProtLogger/` (files from its `.toc`). The `test_mock_*` files do not load it.
 
-To check that a `test_review_fixes.py` or `test_client_findings.py` test catches the bug it
+To check that a `test_addon_records.py` or `test_client_behavior.py` test catches the bug it
 was written for, run it against an older copy of the addon (a single `.lua` file), for example the last commit's:
 
 ```powershell
 cmd /c "git show HEAD:ForeverProtLogger/ForeverProtLogger.lua > %TEMP%\fpl-old.lua"
-$env:FPL_ADDON_FILE = "$env:TEMP\fpl-old.lua"; .venv\Scripts\python -m unittest discover -s tests -p test_review_fixes.py
+$env:FPL_ADDON_FILE = "$env:TEMP\fpl-old.lua"; .venv\Scripts\python -m unittest discover -s tests -p test_addon_records.py
 Remove-Item Env:FPL_ADDON_FILE
 ```
 
