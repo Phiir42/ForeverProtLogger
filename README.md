@@ -74,6 +74,10 @@ The report compares the recorded cadence, a priority order shared across each pr
 
 The search defaults to half-second decisions and up to 128 candidate states at each decision point. The optional `--refine` pass tries quarter-second decisions with 256 states and retains the better qualifying sequence. Use `--step` and `--beam-width` to set the initial resolution. The original timestamps, predicted alternatives, ending mana, constraint discrepancies and encounter assumptions are available in the local results. The [rotation guide](model/forever-prot-rotation.md) also contains the earlier level-45 analysis.
 
+### Rotation in game
+
+Add `--addon-data inputs\RotationData.lua` to the rotation comparison to write the order it chose for each pull size, then run `.\scripts\deploy.ps1` and type `/reload` in game. A small frame lists the order for the pull size with the condition for each ability, and marks the ability to use next. Drag it to move it. The next-ability mark follows your own casts; if the game hides them in combat, the frame says so and keeps the list. Each pull records which reads the game allowed, and `/fpl rotation reads` shows the last one. The [addon design](docs/addon-design.md#rotation-display-rotationlua) has the details and what still needs an in-game check.
+
 ### Addon commands
 
 | Command | What it does |
@@ -90,6 +94,9 @@ The search defaults to half-second decisions and up to 128 candidate states at e
 | `/fpl reset [snapshots\|pulls\|all]` | Delete recorded data after a Yes/No dialog: `snapshots` with the text archive, `pulls` with the buff descriptions, or `all` (the default), which also deletes the bank scan, probe output and error log. Settings stay, and snapshot and pull numbers keep counting up |
 | `/fpl autolog [on\|instance\|off]` | `on` enables all-zone logging (default), `instance` limits it to dungeons and raids, and `off` disables automatic control. Omit the argument to see the current setting and native logging state. |
 | `/fpl threat [on\|off]` | Toggle sampling or check the current or last sampled pull. Out of combat, also shows Righteous Fury and combat logging now. |
+| `/fpl rotation` | Show or hide the suggested ability order (see [Rotation in game](#rotation-in-game)) |
+| `/fpl rotation auto\|boss\|1\|2-4\|5+` | Pick the pull size the display follows; `auto` (default) counts the enemies on your threat table |
+| `/fpl rotation reads` | What the game let the display read in the last pull |
 | `/fpl debug on\|off` | Debug mode: extra chat lines, and the diagnostic commands below |
 
 Diagnostic commands, **debug mode only** (`/fpl debug on` first):

@@ -3085,6 +3085,7 @@ function Cmd.help()
     print("  /fpl reset [snapshots|pulls|all]   delete recorded data (asks first)")
     print("  /fpl autolog [on|instance|off]  all zones, dungeons and raids, or manual (now " .. Autolog.mode() .. ")")
     print("  /fpl threat [on|off]        threat samples in pulls (now " .. (DB.settings.threat and "on" or "off") .. ")")
+    print("  /fpl rotation [help]        show or hide the suggested ability order")
     print("  /fpl debug on|off           debug mode (now " .. (DB.debug and "on" or "off") .. ")")
     print("  debug mode only: /fpl probe, /fpl probe show, /fpl probe cleu [stop], /fpl errors")
 end
@@ -3302,6 +3303,9 @@ function Cmd.run(msg)
     elseif cmd == "reset" then Cmd.reset(args[2], args[3])
     elseif cmd == "autolog" then Cmd.autolog(args[2])
     elseif cmd == "threat" then Cmd.threat(args[2])
+    elseif cmd == "rotation" then
+        if type(FPLRotation) == "table" then FPLRotation.command(args[2], U.say)
+        else U.say("the rotation display (Rotation.lua) is not installed") end
     elseif cmd == "debug" then
         if args[2] == "on" then DB.debug = true elseif args[2] == "off" then DB.debug = false
         else DB.debug = not DB.debug end

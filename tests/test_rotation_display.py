@@ -1,0 +1,196 @@
+"""The in-game rotation display (ForeverProtLogger/Rotation.lua) in the mock client.
+
+These are mock results: whether the Forever client gives plain spell IDs, cooldowns and
+nameplate threat in combat is what the display's per-pull `reads` record will show."""
+import os
+import sys
+import unittest
+from pathlib import Path
+
+from harness import ADDON_DIR, Game
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "model"))
+from rotation_search import Action, RotationRules, run_priority  # noqa: E402
+
+MAIN = os.path.join(ADDON_DIR, "ForeverProtLogger.lua")
+ROTATION = os.path.join(ADDON_DIR, "Rotation.lua")
+NAMES = ("Judgement", "Swift Judgement", "Seal of Fury", "Seal of the Crusader", "Holy Strike", "Holy Shield",
+         "Consecration", "Hammer of Wrath")
+PACK = ["Judgement", "Swift Judgement", "Consecration", "Seal of Fury", "Holy Shield", "Holy Strike",
+        "Hammer of Wrath"]
+BOSS = ["Seal of the Crusader", "Judgement", "Swift Judgement", "Seal of Fury", "Holy Strike", "Holy Shield",
+        "Consecration", "Hammer of Wrath"]
+RULES = {"Judgement": dict(cooldown=8, gcd=False), "Swift Judgement": dict(cooldown=60, gcd=False),
+         "Seal of Fury": dict(cooldown=0, gcd=True, duration=30),
+         "Seal of the Crusader": dict(cooldown=0, gcd=True, duration=30, judgement_duration=40),
+         "Holy Strike": dict(cooldown=10, gcd=True), "Holy Shield": dict(cooldown=10, gcd=True, duration=10),
+         "Consecration": dict(cooldown=8, gcd=True, duration=8), "Hammer of Wrath": dict(cooldown=6, gcd=True)}
+# The game's cooldown hidden: the display falls back to its own timers.
+HIDDEN_COOLDOWNS = """
+C_Spell.GetSpellCooldown = function()
+    return { startTime = Mock.secret("number", "start"), duration = Mock.secret("number", "duration") }
+end
+"""
+
+
+class Base(unittest.TestCase):
+    def start(self, prelude="", data=True, level=None, unverified=True):
+        self.g = Game(addon_files=[MAIN, ROTATION], prelude=prelude, unverified=unverified)
+        if data:
+            self.install(level)
+        self.g.login()
+        return self.g
+
+    def install(self, level=None):
+        g = self.g
+        lua = g.lua
+        ids = {n: lua.eval(f'C_Spell.GetSpellInfo("{n}") and C_Spell.GetSpellInfo("{n}").spellID') for n in NAMES}
+        self.ids = ids
+        spells = {n: dict(RULES[n], spell_id=ids[n]) for n in NAMES if ids[n]}
+        g.G.FPLRotationData = g.to_lua(dict(
+            zone="Zul'Farrak", snapshot_id=22, guid=lua.eval('UnitGUID("player")'),
+            level=level or lua.eval('UnitLevel("player")'), combat_levels=[47], spells=spells,
+            profiles=[dict(label="Gahz'rilla", kind="boss", priority=BOSS, reserve_shield=False, pulls=1, lower_ranks=[]),
+                      dict(label="1 attacker", kind="pack", min=1, max=1, priority=PACK, reserve_shield=False,
+                           pulls=2, lower_ranks=[]),
+                      dict(label="2-4 attackers", kind="pack", min=2, max=4, priority=PACK, reserve_shield=True,
+                           pulls=5, lower_ranks=[]),
+                      dict(label="5+ attackers", kind="pack", min=5, max=99, priority=PACK, reserve_shield=True,
+                           pulls=8, lower_ranks=["Consecration (Rank 2)"])]))
+
+    def text(self, part, wait=True):
+        if wait:
+            self.g.advance(0.2)                                  # the display refreshes on its frame's OnUpdate
+        else:
+            self.g.G.FPLRotation.refresh()
+        ui = self.g.G.FPLRotation.ui
+        if part == "lines":
+            return [ui.lines[i].GetText(ui.lines[i]) for i in range(1, 10)]
+        return ui[part].GetText(ui[part])
+
+    def cast(self, name):
+        self.g.fire("UNIT_SPELLCAST_SUCCEEDED", "player", "Cast-3-0-0-0-0-0", self.ids[name])
+
+    def saved_pulls(self):
+        db = self.g.G.FPLRotationDB
+        return [] if db is None else [db.pulls[i] for i in range(1, len(db.pulls) + 1)]
+
+
+
+class RotationDisplay(Base):
+    def test_list_and_next_follow_own_casts(self):
+        g = self.start(HIDDEN_COOLDOWNS)
+        g.setTarget({})
+        self.assertEqual(self.text("title"), "FPL rotation: 2-4 attackers, until a pull is seen")
+        lines = self.text("lines")
+        self.assertIn("1. Judgement", lines[0])
+        self.assertIn("Keep enough mana for Holy Shield.", lines[7])
+        self.assertEqual(self.text("next"), "Next: Consecration")     # no seal: no Judgement yet
+        for name, then in (("Consecration", "Seal of Fury"), ("Seal of Fury", "Judgement"),
+                           ("Judgement", "Swift Judgement"), ("Swift Judgement", "Holy Shield"), ("Holy Shield", "Holy Strike"), ("Holy Strike", "melee")):
+            self.cast(name)
+            self.assertEqual(self.text("next"), "Next: " + then, "after " + name)
+        g.clearTarget()
+        g.advance(8.0)
+        self.assertEqual(self.text("next"), "Next: Consecration")     # no target: no Judgement or Strike
+
+    def test_a_readable_cooldown_is_the_games(self):
+        g = self.start()
+        g.setTarget({})
+        self.cast("Seal of Fury")
+        self.cast("Judgement")
+        self.assertEqual(self.text("next"), "Next: Judgement")        # the game says it is off cooldown
+        g.setCooldown(self.ids["Judgement"], g.lua.eval("GetTime()"), 8)
+        self.assertEqual(self.text("next"), "Next: Swift Judgement")
+
+    def test_pulls_record_what_was_readable(self):
+        g = self.start(HIDDEN_COOLDOWNS)
+        g.setTarget({})
+        g.enter_combat()
+        self.cast("Consecration")
+        g.advance(3.0)
+        g.leave_combat()
+        (p,) = self.saved_pulls()
+        self.assertEqual(p.casts, 1)
+        self.assertEqual(p.profile, "2-4 attackers")
+        reads = dict(p.reads.items())
+        self.assertEqual(reads["cast_id"], "plain")
+        self.assertEqual(reads["cooldown"], "plain")                  # the table: its fields are checked apart
+        self.assertEqual(reads["usable"], "missing")                  # C_Spell.IsSpellUsable isn't in the mock
+        lines = g.slash("/fpl rotation reads")
+        self.assertIn("cast_id=plain", lines[-1])
+
+    def test_a_hidden_cast_turns_the_hint_off(self):
+        g = self.start()
+        g.setTarget({})
+        g.enter_combat()
+        g.fire("UNIT_SPELLCAST_SUCCEEDED", "player", "Cast", g.secret("number", "spellID"))
+        self.assertEqual(self.text("next"), "Next: hidden in combat, use the list")
+        self.assertIn("1. Judgement", self.text("lines")[0])
+        g.leave_combat()
+        self.assertEqual(self.saved_pulls()[0].reads["cast_id"], "secret")
+        g.enter_combat()
+        self.assertEqual(self.text("next"), "Next: Consecration")     # a new pull starts over
+
+    def test_with_only_the_confirmed_apis_it_still_runs(self):
+        g = self.start(unverified=False)
+        g.setTarget({})
+        g.enter_combat()
+        self.cast("Seal of Fury")
+        self.assertEqual(self.text("next"), "Next: Judgement")
+        g.leave_combat()
+        self.assertEqual(g.errors, [])
+        self.assertIsNone(g.G.FPLRotation.error)
+
+    def test_another_level_gets_a_warning_and_no_hint(self):
+        self.start(level=47)
+        self.assertEqual(self.text("next"), "|cffff7060Built for level 47|r")
+
+    def test_pull_size_commands_and_boss(self):
+        g = self.start()
+        g.slash("/fpl rotation 5+")
+        self.assertEqual(self.text("title"), "FPL rotation: 5+ attackers")
+        self.assertIn("Low on mana: a lower Consecration rank.", self.text("lines")[8])
+        self.assertIn("unknown pull size", g.slash("/fpl rotation 7")[-1])
+        g.slash("/fpl rotation auto")
+        g.setTarget({"classification": "worldboss"})
+        g.enter_combat()
+        self.assertEqual(self.text("title"), "FPL rotation: Boss (Gahz'rilla)")
+        self.assertEqual(self.text("next"), "Next: Seal of the Crusader")
+        g.slash("/fpl rotation")
+        self.assertFalse(g.G.FPLRotation.ui.frame.IsShown(g.G.FPLRotation.ui.frame))
+
+    def test_without_data_nothing_is_saved(self):
+        g = self.start(data=False)
+        self.assertIsNone(g.G.FPLRotation.ui)
+        g.enter_combat()
+        g.advance(2.0)
+        g.leave_combat()
+        self.assertIsNone(g.G.FPLRotationDB)
+        self.assertIn("No rotation data installed", " ".join(g.slash("/fpl rotation")) + str(self.text("next")))
+
+
+class RotationParity(Base):
+    """The display's picks match rotation_search.run_priority on the same rules over a fight with one target."""
+
+    def test_first_casts_match_the_model(self):
+        priority = PACK[:-1]
+        actions = {n: Action(1, RULES[n]["cooldown"], RULES[n]["gcd"], threat=10, requires_target=n in
+                             ("Judgement", "Swift Judgement", "Holy Strike"), seal=n if n.startswith("Seal") else None)
+                   for n in priority}
+        rules = RotationRules(10000, actions)
+        casts = run_priority(rules, 30, 10000, priority, step=0.5, target_counts=((0, 1),)).casts
+        self.assertGreater(len(casts), 12)
+        g = self.start(HIDDEN_COOLDOWNS)
+        g.setTarget({})
+        now = 0.0
+        for at, name in casts:
+            if at > now:
+                g.advance(at - now)
+                now = at
+            self.assertEqual(self.text("next", wait=False), "Next: " + name, f"at {at}s")
+            self.cast(name)
+
+
+if __name__ == "__main__":
+    unittest.main()

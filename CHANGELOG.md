@@ -1,5 +1,10 @@
 # Changelog
 
+## Rotation display in game (2026-12-09)
+
+- `Rotation.lua` shows the rotation comparison's shared priority for the pull size in a movable frame, with the model's condition for each ability, and marks the ability to use next from the player's own casts. `rotation_report.py --addon-data` writes the table (`RotationData.lua`), and `deploy.ps1` installs it. `/fpl rotation` shows or hides it, picks the pull size and prints what the last pull let it read.
+- In the mock client the next-ability mark gives the same casts as `rotation_search.run_priority` over a 30-second fight. On Forever, whether spell IDs, cooldowns and nameplate threat are readable in combat is still unknown; the display saves what each pull could read in `FPLRotationDB`.
+
 ## Rotation comparison with a slimmed reference snapshot (2026-12-09)
 
 - `rotation_report.py` and `build_item_scores.py` check an existing export against its saved snapshot. They now restore a slimmed snapshot from the text archive first and accept it when every equipped item has its tooltip back (`pick_snapshot(..., restored=True)`). Exports still refuse slimmed snapshots.

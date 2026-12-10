@@ -1,0 +1,403 @@
+-- In-game display of the ability priority that scripts/rotation_report.py chose for each
+-- pull size (the installed FPLRotationData table). The list needs no reads in combat. The
+-- "next" highlight follows the player's own casts and fails closed: when a read it needs is
+-- hidden, missing or raises, it shows the list only. Each pull records which reads were
+-- plain, so a dungeon run shows what the Forever client allows.
+local R = { casts = {}, pull = nil }
+FPLRotation = R
+
+local KEEP_PULLS = 20
+local FURY, CRUSADER, WISDOM = "Seal of Fury", "Seal of the Crusader", "Seal of Wisdom"
+local SHIELD, GROUND, JUDGE, SWIFT = "Holy Shield", "Consecration", "Judgement", "Swift Judgement"
+local STRIKE, HAMMER = "Holy Strike", "Hammer of Wrath"
+local SEALS = { [FURY] = true, [CRUSADER] = true, [WISDOM] = true }
+local NEEDS_TARGET = { [JUDGE] = true, [SWIFT] = true, [STRIKE] = true, [HAMMER] = true }
+local WHEN = {
+    [CRUSADER] = "when its Judgement is not on the target",
+    [FURY] = "when no seal is active",
+    [JUDGE] = "with Seal of Fury, or to put a seal's Judgement on the target",
+    [SWIFT] = "as Judgement: a second, separate Judgement",
+    [SHIELD] = "when Holy Shield is down",
+    [GROUND] = "when Consecration is not burning",
+    [STRIKE] = "on cooldown",
+    [HAMMER] = "when the target is below 20% health",
+}
+
+local function secret(v) return issecretvalue ~= nil and issecretvalue(v) end
+
+-- Reads a value and notes how it came back under `kind` for the current pull.
+local function note(kind, status)
+    local p = R.pull
+    if not p then return end
+    local seen = p.reads[kind]
+    if seen == nil then p.reads[kind] = status
+    elseif not seen:find(status, 1, true) then p.reads[kind] = seen .. "+" .. status end
+end
+
+local function call(kind, fn, ...)
+    if type(fn) ~= "function" then note(kind, "missing"); return nil end
+    local ok, a, b = pcall(fn, ...)
+    if not ok then note(kind, "error"); return nil end
+    if secret(a) or secret(b) then note(kind, "secret"); return nil end
+    note(kind, "plain")
+    return a, b
+end
+
+local function data()
+    local d = FPLRotationData
+    if type(d) == "table" and type(d.profiles) == "table" and type(d.spells) == "table" and #d.profiles > 0 then return d end
+end
+
+local function settings()
+    if type(FPLRotationDB) ~= "table" then FPLRotationDB = {} end
+    local db = FPLRotationDB
+    if type(db.settings) ~= "table" then db.settings = { shown = true, profile = "auto" } end
+    if type(db.pulls) ~= "table" then db.pulls = {} end
+    return db.settings, db
+end
+
+-- The data was built for one character and level; anything else gets the list with a warning.
+local function matches(d)
+    local guid = call("identity", UnitGUID, "player")
+    local level = call("identity", UnitLevel, "player")
+    if guid == nil or level == nil then return nil end
+    return guid == d.guid and level == d.level
+end
+
+-- Own casts ------------------------------------------------------------------------------------------
+
+local function spellName(id, d)
+    local name = call("spell_name", C_Spell and C_Spell.GetSpellName, id)
+    if type(name) == "string" then return name end
+    for n, rule in pairs(d.spells) do
+        if rule.spell_id == id then return n end
+    end
+end
+
+function R.onCast(unit, _, spellID)
+    if unit ~= "player" then return end
+    local d = data()
+    if not d then return end
+    if secret(spellID) then note("cast_id", "secret"); R.lost = true; return end
+    if type(spellID) ~= "number" then note("cast_id", "missing"); return end
+    note("cast_id", "plain")
+    local name = spellName(spellID, d)
+    local rule = name and d.spells[name]
+    if not rule then return end
+    local now = GetTime()
+    local c = R.casts
+    c[name] = now
+    if SEALS[name] then
+        c.seal, c.seal_name = now + (rule.duration or 30), name
+    elseif name == JUDGE or name == SWIFT then
+        if c.seal_name == CRUSADER or c.seal_name == WISDOM then
+            local seal = d.spells[c.seal_name]
+            c.debuff, c.debuff_name = now + (seal and seal.judgement_duration or 40), c.seal_name
+        end
+    elseif name == SHIELD then
+        c.shield = now + (rule.duration or 10)
+    elseif name == GROUND then
+        c.ground = now + (rule.duration or 8)
+    end
+    if R.pull then R.pull.casts = R.pull.casts + 1 end
+    R.dirty = true
+end
+
+-- Ready: the game's cooldown when it is readable (a global cooldown alone doesn't count), else the
+-- cooldown the export read from the spellbook, timed from the last cast seen.
+local function onCooldown(name, rule, now)
+    local cd = call("cooldown", C_Spell and C_Spell.GetSpellCooldown, rule.spell_id)
+    if type(cd) == "table" and not secret(cd.startTime) and not secret(cd.duration)
+        and type(cd.startTime) == "number" and type(cd.duration) == "number" then
+        if cd.duration <= 1.5 then return false end
+        return cd.startTime + cd.duration > now + 0.1
+    end
+    local last = R.casts[name]
+    return last ~= nil and last + (rule.cooldown or 0) > now + 0.1
+end
+
+local function usable(rule)
+    local ok, noMana = call("usable", C_Spell and C_Spell.IsSpellUsable, rule.spell_id)
+    if ok == nil then return nil end
+    return ok and not noMana
+end
+
+local function hasTarget()
+    local exists = call("target", UnitExists, "target")
+    if exists == false then return false end
+    local enemy = call("target", UnitCanAttack, "player", "target")
+    if enemy == false then return false end
+    return true
+end
+
+-- The same skips as rotation_search.run_priority, apart from mana (hidden in combat) and
+-- Holy Shield's charges (blocks aren't visible to an addon).
+function R.pick(profile, d, now)
+    local c = R.casts
+    local seal = c.seal and c.seal > now and c.seal_name or nil
+    local debuff = c.debuff and c.debuff > now and c.debuff_name or nil
+    local target = hasTarget()
+    for _, name in ipairs(profile.priority) do
+        local rule = d.spells[name]
+        local skip = not rule or onCooldown(name, rule, now)
+        if not skip and NEEDS_TARGET[name] and not target then skip = true end
+        if not skip then
+            if SEALS[name] then
+                skip = seal == name or (name == FURY and seal ~= nil and debuff ~= seal)
+                    or (name ~= FURY and debuff == name)
+            elseif name == JUDGE or name == SWIFT then
+                skip = seal == nil or (seal ~= FURY and debuff == seal)
+            elseif name == SHIELD then
+                skip = c.shield ~= nil and c.shield > now
+            elseif name == GROUND then
+                skip = c.ground ~= nil and c.ground > now
+            end
+        end
+        if not skip then
+            local can = usable(rule)
+            if can == false or (name == HAMMER and can == nil) then skip = true end
+        end
+        if not skip then return name end
+    end
+end
+
+-- Pull size --------------------------------------------------------------------------------------------
+
+local function engaged()
+    local count, known = 0, false
+    for i = 1, 40 do
+        local unit = "nameplate" .. i
+        local exists = call("plates", UnitExists, unit)
+        if exists then
+            local ok, tanking, status = pcall(UnitDetailedThreatSituation, "player", unit)
+            if not ok then note("plate_threat", "error")
+            elseif secret(tanking) or secret(status) then note("plate_threat", "secret")
+            else
+                note("plate_threat", "plain")
+                known = true
+                if status ~= nil then count = count + 1 end
+            end
+        end
+    end
+    return known and count or nil
+end
+
+local function isBoss()
+    if call("boss", UnitExists, "boss1") then return true end
+    local class = call("boss", UnitClassification, "target")
+    return class == "worldboss"
+end
+
+-- The name /fpl rotation takes for a profile: boss, 1, 2-4 or 5+.
+local function keyOf(p)
+    if p.kind == "boss" then return "boss" end
+    if p.max == p.min then return tostring(p.min) end
+    return p.max >= 99 and p.min .. "+" or p.min .. "-" .. p.max
+end
+
+function R.profile(d)
+    local want = settings().profile
+    for _, p in ipairs(d.profiles) do
+        if want ~= "auto" and (want == keyOf(p) or want == p.label:lower()) then return p, "chosen" end
+    end
+    local pull = R.pull or R.last
+    if pull and pull.boss then
+        for _, p in ipairs(d.profiles) do if p.kind == "boss" then return p, "boss" end end
+    end
+    local n = pull and pull.attackers or nil
+    if n and n > 0 then
+        for _, p in ipairs(d.profiles) do
+            if p.kind == "pack" and n >= p.min and n <= p.max then return p, "auto" end
+        end
+    end
+    for _, p in ipairs(d.profiles) do if p.kind == "pack" and p.min <= 2 and p.max >= 2 then return p, "default" end end
+    return d.profiles[1], "default"
+end
+
+-- Display ------------------------------------------------------------------------------------------------
+
+local frame, lines, title, nextText
+local LINES = 9
+
+local function build()
+    if frame then return frame end
+    local s = settings()
+    frame = CreateFrame("Frame", "FPLRotationFrame", UIParent)
+    frame:SetSize(250, 40 + 14 * LINES)
+    local bg = frame:CreateTexture(nil, "BACKGROUND")
+    bg:SetAllPoints(frame)
+    bg:SetColorTexture(0, 0, 0, 0.45)
+    local p = s.point
+    if type(p) == "table" and type(p[1]) == "string" and type(p[3]) == "number" and type(p[4]) == "number" then
+        frame:SetPoint(p[1], UIParent, p[2] or p[1], p[3], p[4])
+    else
+        frame:SetPoint("CENTER", UIParent, "CENTER", 300, -120)
+    end
+    frame:SetMovable(true)
+    frame:EnableMouse(true)
+    frame:SetClampedToScreen(true)
+    frame:RegisterForDrag("LeftButton")
+    frame:SetScript("OnDragStart", function(f) if not InCombatLockdown() then f:StartMoving() end end)
+    frame:SetScript("OnDragStop", function(f)
+        f:StopMovingOrSizing()
+        local point, _, rel, x, y = f:GetPoint()
+        settings().point = { point, rel, x, y }
+    end)
+    title = frame:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    title:SetPoint("TOPLEFT", frame, "TOPLEFT", 6, -4)
+    title:SetJustifyH("LEFT")
+    nextText = frame:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
+    nextText:SetPoint("TOPLEFT", frame, "TOPLEFT", 6, -18)
+    nextText:SetJustifyH("LEFT")
+    lines = {}
+    for i = 1, LINES do
+        local fs = frame:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        fs:SetPoint("TOPLEFT", frame, "TOPLEFT", 6, -26 - 14 * i)
+        fs:SetJustifyH("LEFT")
+        lines[i] = fs
+    end
+    R.ui = { frame = frame, title = title, next = nextText, lines = lines }
+    local elapsed = 0
+    frame:SetScript("OnUpdate", function(_, dt)
+        elapsed = elapsed + (dt or 0)
+        if elapsed < 0.1 and not R.dirty then return end
+        elapsed, R.dirty = 0, false
+        local ok, err = pcall(R.refresh)
+        if not ok then R.error = tostring(err) end
+    end)
+    return frame
+end
+
+function R.refresh()
+    local d = data()
+    if not frame then return end
+    if not d then
+        title:SetText("FPL rotation")
+        nextText:SetText("No rotation data installed")
+        for i = 1, LINES do lines[i]:SetText("") end
+        return
+    end
+    if R.pull then
+        local n = engaged()
+        if n and n > (R.pull.attackers or 0) then R.pull.attackers = n end
+        if not R.pull.boss and isBoss() then R.pull.boss = true end
+    end
+    local profile, why = R.profile(d)
+    local label = profile.label
+    if profile.kind == "boss" then label = "Boss (" .. profile.label .. ")" end
+    if why == "default" then label = label .. ", until a pull is seen" end
+    title:SetText("FPL rotation: " .. label)
+    local same = matches(d)
+    local pick
+    if same == false then
+        nextText:SetText(string.format("|cffff7060Built for level %d|r", d.level))
+    elseif R.lost then
+        nextText:SetText("Next: hidden in combat, use the list")
+    else
+        pick = R.pick(profile, d, GetTime())
+        nextText:SetText("Next: " .. (pick or "melee"))
+        if pick and R.pull and pick ~= R.pull.last_pick then
+            R.pull.picks, R.pull.last_pick = R.pull.picks + 1, pick
+        end
+    end
+    local i = 0
+    for n, name in ipairs(profile.priority) do
+        i = i + 1
+        if i > LINES then break end
+        local color = name == pick and "|cff40ff60" or "|cffd0d0d0"
+        lines[i]:SetText(string.format("%s%d. %s|r |cff909090%s|r", color, n, name, WHEN[name] or ""))
+    end
+    if profile.reserve_shield and i < LINES then
+        i = i + 1
+        lines[i]:SetText("|cff909090Keep enough mana for Holy Shield.|r")
+    end
+    if profile.lower_ranks and #profile.lower_ranks > 0 and i < LINES then
+        i = i + 1
+        lines[i]:SetText("|cff909090Low on mana: a lower Consecration rank.|r")
+    end
+    for k = i + 1, LINES do lines[k]:SetText("") end
+end
+
+function R.show(on)
+    local s = settings()
+    s.shown = on
+    if on then build():Show(); R.dirty = true elseif frame then frame:Hide() end
+end
+
+-- Pulls --------------------------------------------------------------------------------------------------
+
+function R.startPull()
+    R.lost = false
+    R.pull = { start = time(), began = GetTime(), reads = {}, casts = 0, picks = 0 }
+    if data() then
+        local n = engaged()
+        R.pull.attackers = n
+        R.pull.boss = isBoss() or nil
+    end
+end
+
+function R.endPull()
+    local p = R.pull
+    if not p then return end
+    R.pull, R.last = nil, p
+    local d = data()
+    if not d then return end                  -- no table installed: FPLRotationDB stays unwritten
+    local _, db = settings()
+    db.pulls[#db.pulls + 1] = { start = p.start, seconds = math.floor((GetTime() - p.began) * 10 + 0.5) / 10,
+        attackers = p.attackers, boss = p.boss, casts = p.casts, picks = p.picks, reads = p.reads,
+        profile = (R.profile(d)).label, data_snapshot = d.snapshot_id }
+    while #db.pulls > KEEP_PULLS do table.remove(db.pulls, 1) end
+    R.dirty = true
+end
+
+-- Commands -----------------------------------------------------------------------------------------------
+
+function R.command(arg, say)
+    say = say or print
+    local s, db = settings()
+    local d = data()
+    if arg == nil or arg == "" then
+        R.show(not (frame and frame:IsShown()))
+        say("rotation display " .. ((frame and frame:IsShown()) and "shown" or "hidden") .. ". /fpl rotation help for more")
+    elseif arg == "show" or arg == "on" then R.show(true)
+    elseif arg == "hide" or arg == "off" then R.show(false)
+    elseif arg == "reads" then
+        local p = db.pulls[#db.pulls]
+        if not p then say("no pull recorded since the rotation display was installed"); return end
+        local parts = {}
+        for k, v in pairs(p.reads or {}) do parts[#parts + 1] = k .. "=" .. v end
+        table.sort(parts)
+        say(string.format("last pull: %s attackers, %d casts seen, %d hints; reads %s", tostring(p.attackers),
+            p.casts or 0, p.picks or 0, table.concat(parts, ", ")))
+    elseif arg == "help" then
+        say("/fpl rotation                show or hide the display")
+        say("/fpl rotation auto|boss|1|2-4|5+  pick the pull size (now " .. s.profile .. ")")
+        say("/fpl rotation reads          what the game let the display read in the last pull")
+    else
+        local found = arg == "auto"
+        for _, p in ipairs(d and d.profiles or {}) do
+            if arg == keyOf(p) or arg == p.label:lower() then found = true end
+        end
+        if not found then say("unknown pull size '" .. arg .. "': /fpl rotation help"); return end
+        s.profile = arg
+        R.dirty = true
+        say("rotation pull size: " .. arg)
+    end
+end
+
+local events = CreateFrame("Frame")
+for _, event in ipairs({ "PLAYER_LOGIN", "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED", "UNIT_SPELLCAST_SUCCEEDED",
+    "PLAYER_TARGET_CHANGED" }) do
+    pcall(events.RegisterEvent, events, event)
+end
+events:SetScript("OnEvent", function(_, event, ...)
+    local ok, err = pcall(function(...)
+        if event == "PLAYER_LOGIN" then
+            if data() and settings().shown then R.show(true) end
+        elseif event == "PLAYER_REGEN_DISABLED" then R.startPull(); R.dirty = true
+        elseif event == "PLAYER_REGEN_ENABLED" then R.endPull()
+        elseif event == "UNIT_SPELLCAST_SUCCEEDED" then R.onCast(...)
+        else R.dirty = true end
+    end, ...)
+    if not ok then R.error = tostring(err) end
+end)

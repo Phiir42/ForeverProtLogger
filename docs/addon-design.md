@@ -53,6 +53,7 @@ diagnostics about what can be read in combat.
 | `/fpl reset [snapshots\|pulls\|all]` | Confirm dialog, then delete. `snapshots` takes the text archive with it, `pulls` the buff descriptions. Default `all` = snapshots, text archive, pulls, buff descriptions, bank scan, probe output and errors. Settings are kept, and snapshot and pull IDs keep counting. |
 | `/fpl autolog on\|instance\|off` | Select all zones, dungeons and raids only, or manual control. The default is all zones. Omit the argument to show the state. |
 | `/fpl threat on\|off` | Toggle threat samples. With no argument, show current or last sampled pull and Righteous Fury at its start. Out of combat, also check current Righteous Fury and logging. |
+| `/fpl rotation [auto\|boss\|1\|2-4\|5+\|reads\|help]` | Show or hide the rotation display, pick its pull size, or show what the last pull let it read. See [Rotation display](#rotation-display-rotationlua). |
 | `/fpl debug on\|off` | Debug mode. |
 | `/fpl probe` (debug) | API probe, saved to `DB.probe`, shown in the popup. |
 | `/fpl probe show` (debug) | Reopen the last probe. |
@@ -226,6 +227,43 @@ sample's epoch time is the pull's `start + t`. Numbers keep at most 2 decimals, 
 zeros dropped; `tanking` is 1 or 0. Threat samples are kept on the last
 `settings.keep_threat_pulls` (default 100) pulls; older pulls lose `threat` when pulls are
 trimmed, and keep everything else.
+
+## Rotation display (`Rotation.lua`)
+
+`Rotation.lua` shows the ability priority that `scripts/rotation_report.py --addon-data` chose for each pull size.
+The table is `FPLRotationData` in `RotationData.lua`, which `deploy.ps1` installs after the addon's files. The
+display reads it on demand. Without it the module saves nothing and `/fpl rotation` says no data is installed.
+
+- **The list.** A movable, non-secure frame lists the chosen profile's order, one line per ability with the
+  condition the model uses, plus "Keep enough mana for Holy Shield" when the profile reserved that mana and a line
+  for lower Consecration ranks. The list needs no reads in combat.
+- **Profile.** `/fpl rotation auto|boss|1|2-4|5+` (default `auto`). In auto, a pull uses the boss profile when
+  `UnitExists("boss1")` is true or the target is a `worldboss`. Otherwise it counts nameplate units on the player's
+  threat table (`UnitDetailedThreatSituation("player", "nameplateN")` not nil), keeps the pull's peak and picks the
+  pack profile whose range holds it. The export's profiles count the enemies that attacked the player in the whole
+  pull, so the peak is an approximation. Before any pull it shows the 2-4 profile. The boss profile comes from the
+  zone's boss pulls (one Gahz'rilla pull on 9 December).
+- **Next ability.** The highlight repeats `rotation_search.run_priority`'s skips. It times seals, Holy Shield and
+  Consecration from the player's own `UNIT_SPELLCAST_SUCCEEDED` events with the durations from the export.
+  Cooldowns come from `C_Spell.GetSpellCooldown` when its fields are plain; a duration of 1.5 s or less is the global
+  cooldown and doesn't count. When the fields are hidden, the cooldowns come from the export timed from the last cast
+  seen. `C_Spell.IsSpellUsable` skips an ability it reports unusable; Hammer of Wrath needs it to say usable. A
+  hidden spell ID in a cast turns the highlight off for the rest of the pull ("hidden in combat, use the list"). A
+  character or level other than the table's gets a warning and no highlight. Mana is hidden, so the mana reserve
+  isn't enforced, and Holy Shield's charges aren't tracked: Holy Shield is down when its duration ends.
+- **What a pull could read.** Each combat window from `PLAYER_REGEN_DISABLED` to `PLAYER_REGEN_ENABLED` stores a
+  record. `/fpl rotation reads` prints the last one.
+
+`FPLRotationDB` is a second SavedVariables table, so `ForeverProtLoggerDB`'s schema doesn't change:
+
+```
+settings   shown (boolean), profile ("auto", "boss", "1", "2-4", "5+" or a profile label), point ({point, relativePoint, x, y})
+pulls[]    the last 20: start (time()), seconds, attackers (peak count, absent if never read), boss (true or absent),
+           casts (own casts matched to the table), picks (times the highlight changed), profile (label),
+           data_snapshot (the table's snapshot id), reads
+reads      kind -> "plain", "secret", "missing" or "error", joined with "+" when a pull saw more than one:
+           cast_id, spell_name, cooldown, usable, target, plates, plate_threat, boss, identity
+```
 
 ## Auto-logging
 
@@ -477,7 +515,7 @@ in its unit type, map and NPC ID), and `UNIT_THREAT_LIST_UPDATE` firing in comba
 from counts: the 83 pulls made 4567 threat reads, while the first read, the 1 s tick and the
 target changes allow at most 2257, and 70 pulls exceed what those allow).
 
-**Assumed** (not yet seen working on Forever): the `ITEM_ENCHANT_TIME_LEFT_*` and
+**Assumed** (not yet seen working on Forever): for the rotation display, plain spell IDs from `UNIT_SPELLCAST_SUCCEEDED` in combat (the 0.2.0 probe's samples had them, with mana hidden), `C_Spell.GetSpellCooldown` fields in combat, `C_Spell.IsSpellUsable`, `UnitExists` and `UnitDetailedThreatSituation` on nameplate units in combat, and `UnitExists("boss1")`; the `ITEM_ENCHANT_TIME_LEFT_*` and
 `TRANSMOGRIFIED_HEADER` strings, `LoggingCombat(false)` switching logging off,
 `C_RestrictedActions.CheckAllowProtectedFunctions` (not called), the restriction-type `Enum`
 table, GameTooltip `SetHyperlink`, `C_TooltipInfo.GetUnitDebuffByAuraInstanceID`,
