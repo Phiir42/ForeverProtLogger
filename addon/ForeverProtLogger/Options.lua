@@ -12,9 +12,10 @@ local AUTOLOG = { { "on", "All zones" }, { "instance", "Dungeons and raids" }, {
 
 local function silent() end
 
+-- Rotation.lua's reader of the saved panel settings, or an empty table when Rotation.lua isn't loaded.
 local function rotationSettings()
-    local db = FPLRotationDB
-    return type(db) == "table" and type(db.settings) == "table" and db.settings or {}
+    local R = FPLRotation
+    return type(R) == "table" and type(R.savedSettings) == "function" and R.savedSettings() or {}
 end
 
 -- /fpl rotation <arg> [value], without its chat line: the control shows the result.

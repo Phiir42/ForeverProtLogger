@@ -27,7 +27,7 @@ V.HEADER = "ROTATION"
 local QUESTION = "Interface\\Icons\\INV_Misc_QuestionMark"
 local ATTACK_ID = 6603
 
-local function secret(v) return issecretvalue ~= nil and issecretvalue(v) end
+local secret = FPLRotation.secret     -- Rotation.lua loads first (the .toc order)
 
 -- Icons are cached until the spellbook changes. The question mark isn't cached: V.missing makes the next
 -- refreshes draw again, up to RETRIES times, so an icon the client hadn't loaded yet appears.
@@ -300,10 +300,7 @@ function V.attach(frame, legacy)
     V.ui = ui
 end
 
-local function rotationSettings()
-    local db = FPLRotationDB
-    return type(db) == "table" and type(db.settings) == "table" and db.settings or {}
-end
+local rotationSettings = FPLRotation.savedSettings
 
 -- The resize grip in the bottom-right corner: shown while the mouse is over an unlocked panel. Dragging it
 -- sets the player's own width (settings.width); longer text still widens the panel past it.
