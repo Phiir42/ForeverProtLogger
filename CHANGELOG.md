@@ -18,6 +18,14 @@
 - `fpl_refresh.py` reruns the export, gear scores and rotation comparison for the latest dungeon run and installs the two generated tables in the game; `--watch` does it after each save, and `install-refresh-task.ps1` starts the watcher at Windows logon. It installs only changed tables and never the addon's code.
 - The 5-piece set proc Ogre Dominance (Stamina per stack) is a "proc" buff: counted per stack and taken off the buff-independent character, since the set bonus's average is valued already. It stopped the export before.
 
+## Resistances in the gear scores (2026-12-10)
+
+- Fire, Nature, Frost, Shadow and Arcane resistance on items are now scored. The export splits the non-swing damage you took by school (`MAG_FIRE` and so on, shares of the model's non-swing damage) for each encounter, and reads your resistances from the snapshot (`RES_FIRE` and so on, buffs included). More resistance cuts its school's damage by the change in the average resisted, 0.75 x R / (5 x attacker level) [classic's formula, not yet checked on Forever]. A resistance gets a weight only in encounters where that school hit you; the tooltip's profiles carry 0 for the others.
+- On the Zul'Farrak run of 9 Dec, Gahz'rilla's frost damage gives Frost resistance 0.41 Stamina per point; Fire resistance is worth about 0.06 in packs. Wailing Caverns' non-swing damage was all Nature.
+- Each resistance comes from the client twice (`RESISTANCE<n>_NAME` and `ITEM_MOD_<SCHOOL>_RESISTANCE_SHORT`); only the first is counted. Holy resistance stays unscored and is named on the item.
+
+- From review: magic damage logged in older gear is projected from the resistance worn then (FIGHT `LOG_RES_<S>`, from the snapshots in effect at the pulls) to today's. Resistance buffs (Shadow Protection, Mark of the Wild) come off the buff-independent character, by school. `build_item_scores.py` stops on an export from before resistances were read. A tooltip estimate counts a resistance once though the game lists it under two tokens.
+
 ## 0.5.0 (2026-12-10): rotation display in game
 
 - `Rotation.lua` shows the rotation comparison's shared priority for the pull size in a movable frame, with the model's condition for each ability, and marks the ability to use next from the player's own casts. `rotation_report.py --addon-data` writes the table (`RotationData.lua`), and `deploy.ps1` installs it. `/fpl rotation` shows or hides it, picks the pull size and prints what the last pull let it read.

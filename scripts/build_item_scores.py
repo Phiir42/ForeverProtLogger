@@ -126,7 +126,8 @@ def encounter_inputs(group, consts):
     native = [p for _, p in group]
     measured = fe.log_values(native, consts, {})
     values = {k: measured.get(k) for k in ("MOB_LVL", "MOB_SPEED", "MOB_RAW_HIT", "PHYS_SHARE", "MOB_ARMOR",
-                                            "CONS_UPTIME", "OUT5_FRAC")}
+                                            "CONS_UPTIME", "OUT5_FRAC", "MAG_FIRE", "MAG_NATURE", "MAG_FROST",
+                                            "MAG_SHADOW", "MAG_ARCANE")}
     values["CONST_DPS"] = measured["CONST_DPS_self"]
     values["N_MOBS"] = max(1, round(measured["N_MOBS_mean"]))
     fallback = [k for k, v in values.items() if v is None]
@@ -134,7 +135,15 @@ def encounter_inputs(group, consts):
     return {k: v for k, v in values.items() if v is not None}, fallback, samples
 
 
+def check_resistances(data):
+    """An export from before resistances were read has no CHAR RES_<S>: scores would take its resistance as 0."""
+    char = (data.get("CHAR") or {}).get("buff_independent") or {}
+    if not any(k.startswith("RES_") for k in char):
+        raise ValueError("This export has no resistances (it is from an older fpl_export): export it again")
+
+
 def build(data, db, consts, paths=None, formulas=False):
+    check_resistances(data)
     snap, records, talents = saved_character(data, db, consts)
     data = {**data, "items": records}
     observations = match_recordings(data, consts, paths)
@@ -164,7 +173,10 @@ def build(data, db, consts, paths=None, formulas=False):
             omitted[label] = str(exc)
             continue
         lengths = [length for _, length in samples]
-        profiles.append(dict(label=label, samples=len(group), weights=result["weights"], replacements=result["replacements"],
+        # a resistance whose school didn't hit you in this encounter is worth nothing; the tooltip's estimate needs a
+        # weight for every stat it meets, the worn item's included
+        weights = {**{name: 0.0 for name in model.RES_STAT.values()}, **result["weights"]}
+        profiles.append(dict(label=label, samples=len(group), weights=weights, replacements=result["replacements"],
                              fight=fight, fallback=fallback,
                              median_seconds=statistics.median(lengths), pulls=[p["index"] for p, _ in group]))
         for slot, worn in (result.get("worn") or {}).items():
@@ -183,7 +195,10 @@ def build(data, db, consts, paths=None, formulas=False):
     return dict(**extra, schema=1, character_guid=snap["header"]["guid"], level=fe.level_of(snap), snapshot_id=snap["id"],
                 zone=zone, combat_levels=data["selection"]["pull_levels"], equipped=equipped, talents=talents,
                 profiles=profiles, items=items, omitted=omitted, slots=records["slots"], item_stats={
-                    k: v for k, v in consts["item_stats"].items() if isinstance(v, str)})
+                    k: v for k, v in consts["item_stats"].items() if isinstance(v, str)},
+                # the second token each resistance comes with (RESISTANCE<n>_NAME is the one scored)
+                item_stats_twice=[t for t in consts.get("item_stats_ignored") or []
+                                  if re.fullmatch(r"ITEM_MOD_[A-Z]+_RESISTANCE_SHORT", t)])
 
 
 def lua(value):

@@ -207,6 +207,25 @@ Native casts and aura events resolve the four-charge limit on Holy Shield, separ
 
 The comparison assumes Righteous Fury for both candidate and recorded cast schedules. Native aura changes and the addon's buffs show that it expired on pull #50 and was recast on #57. Measured threat on each enemy and the optimal taunt target still need matched threat samples. [Rotation workflow](../README.md#rotation-comparison)
 
+## Resisted magic damage (2026-12-10)
+
+Phiir's resistances in snapshot #49: Fire 7, Nature 7, Frost, Shadow and Arcane 0. The share of hostile magic damage
+he resisted (partial resists, as a share of landed + resisted + absorbed), by log:
+
+| Log | Fire hits | Nature hits | Shadow hits | Arcane hits |
+|---|---:|---:|---:|---:|
+| 6 Dec | 2.7% (n 25) | 2.7% (71) | 6.1% (63) | 5.7% (8) |
+| 8 Dec | 0.3% (24) | 4.3% (48) | 8.2% (7) | 7.6% (6) |
+| 9 Dec, Wailing Caverns | | 4.6% (26) | | |
+| 9 Dec, late | 14.5% (37) | | | |
+
+Shadow and Arcane, with no resistance at all, were resisted 6-8% of the time on average, so Forever's resists have
+a base share that doesn't come from gear (classic gave mobs' targets a level-based resistance; whether Forever does
+is unknown). The samples are too small to fit the slope per point of resistance. The model's term (PR 16) is
+relative: it scales the logged damage, which already includes this base share, by the change in the average
+resisted, using classic's 0.75 x R / (5 x attacker level) per point. That slope still needs a check: the same
+spells taken with and without a resistance item, about 100 hits each.
+
 ## Reckoning proc chances (2026-12-10)
 
 `scripts/reckoning_rate.py` credits each Reckoning aura applied to Phiir to a block or non-periodic crit he took

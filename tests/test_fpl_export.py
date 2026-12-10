@@ -167,6 +167,11 @@ class BuffIndependent(unittest.TestCase):
         self.assertEqual([b["name"] for b in removed], ["Power Word: Fortitude"])
         self.assertEqual(c["STR"]["value"], 150)            # untouched
 
+    def test_resistance_buffs_come_off_their_school(self):
+        auras = [buff("Shadow Protection", "group", resist_shadow=60), buff("Mark of the Wild", "group", resist=20)]
+        c, *_ = self.run_bi(auras, RES_SHADOW=87, RES_FIRE=27)
+        self.assertEqual((c["RES_SHADOW"]["value"], c["RES_FIRE"]["value"]), (7, 7))
+
     def test_world_buff_health_mp5_and_haste(self):
         auras = [buff("Warchief's Blessing", "world", hp=300, mp5=10, haste_pct=15)]
         c, *_ = self.run_bi(auras)
@@ -505,8 +510,9 @@ class ItemRecord(unittest.TestCase):
         r = fe.item_record(self.item(subclass="Bows", **{"class": "Weapon"}), CONSTS, {}, 48)
         self.assertFalse(r["usable"])
 
-    def test_resistances_are_named_as_not_scored(self):
-        # Desert Ziggurat Drape (snapshot #9): each resistance has two ignored tokens and one tooltip line
+    def test_resistances_are_scored_once(self):
+        # Desert Ziggurat Drape (snapshot #9): each resistance has two tokens and one tooltip line; RESISTANCE<n>_NAME
+        # is the one scored
         it = self.item(name="Desert Ziggurat Drape", equip_loc="INVTYPE_CLOAK", subclass="Cloth",
                        stats={"ITEM_MOD_STAMINA_SHORT": 9, "RESISTANCE0_NAME": 34, "RESISTANCE2_NAME": 7,
                               "ITEM_MOD_FIRE_RESISTANCE_SHORT": 7, "RESISTANCE3_NAME": 7,
@@ -514,16 +520,20 @@ class ItemRecord(unittest.TestCase):
                        tooltip=[dict(l="Desert Ziggurat Drape"), dict(l="34 Armor"), dict(l="+9 Stamina"),
                                 dict(l="+7 Fire Resistance"), dict(l="+7 Nature Resistance")])
         r = fe.item_record(it, CONSTS, {}, 48)
-        self.assertEqual(r["stats"], {"Stamina": 9, "Armor": 34})
-        self.assertEqual(r["unscored"], ["+7 Fire Resistance", "+7 Nature Resistance"])
-        # check of a1b4ac8..be14061, export-values-2: a negative resistance, and an all-schools line with "to"
-        # (the client's wording for that line hasn't been seen)
-        for line, token in (("-10 Frost Resistance", {"RESISTANCE4_NAME": -10}),
-                            ("+5 to All Resistances", {f"RESISTANCE{i}_NAME": 5 for i in range(1, 7)})):
+        self.assertEqual(r["stats"], {"Stamina": 9, "Armor": 34, "Fire resistance": 7, "Nature resistance": 7})
+        self.assertEqual(r["unscored"], [])
+        # a negative resistance, an all-schools line with "to" (the client's wording for that line hasn't been seen;
+        # Holy, school 1, isn't scored) and a Holy line, which is named as not scored
+        cases = (("-10 Frost Resistance", {"RESISTANCE4_NAME": -10}, {"Frost resistance": -10}, []),
+                 ("+5 to All Resistances", {f"RESISTANCE{i}_NAME": 5 for i in range(1, 7)},
+                  {s + " resistance": 5 for s in ("Fire", "Nature", "Frost", "Shadow", "Arcane")}, []),
+                 ("+5 Holy Resistance", {"RESISTANCE1_NAME": 5}, {}, ["+5 Holy Resistance"]))
+        for line, token, stats, unscored in cases:
             with self.subTest(line=line):
                 it = self.item(name="Test Cloak", equip_loc="INVTYPE_CLOAK", subclass="Cloth", stats=token,
                                tooltip=[dict(l="Test Cloak"), dict(l=line)])
-                self.assertEqual(fe.item_record(it, CONSTS, {}, 48)["unscored"], [line])
+                r = fe.item_record(it, CONSTS, {}, 48)
+                self.assertEqual((r["stats"], r["unscored"]), (stats, unscored))
 
     def test_unknown_rating_is_not_scored(self):
         it = self.item(stats={"ITEM_MOD_DODGE_RATING_SHORT": 12}, tooltip=[dict(l="Test Helm")])
@@ -644,8 +654,8 @@ class BuffTexts(unittest.TestCase):
     def test_resistance_disagreement_is_reported(self):
         snap = dict(auras=[aura(10957, "Shadow Protection", "Shadow resistance increased by 48.")])
         (rec,) = fe.classify_auras(snap, CONSTS, {})
-        self.assertEqual(rec["effects"], {"resist": 48})
-        self.assertIn("resist 48 differs", rec["notes"][0])
+        self.assertEqual(rec["effects"], {"resist_shadow": 48})
+        self.assertIn("resist_shadow 48 differs", rec["notes"][0])
 
     def test_tooltip_buff_with_a_number_it_cant_read_stops(self):
         snap = dict(auras=[aura(1249519, "Well Fed", "Increases Stamina by 12 and your Frobs by 8.")])
