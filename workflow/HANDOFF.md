@@ -72,11 +72,9 @@ mitigation and the Krol'dok four-piece bonus. The
   and Curse of the Elements 1311677 (×1.08) on 3 mobs in the 6 December log; 1311676 measures 1.06 on 48 mobs. Both
   are listed, so their hits are left out whatever the multiplier. Run `scripts/target_effects.py` on later logs
   with such mobs, or a warlock in the group, to firm up the values.
-- **Righteous Fury: add or multiply.** If a dungeon recording's fit agrees with the Durotar readings, switching `RF`
-  to `mult` changes `ASSUMPTIONS` in `model/forever_prot_weights_model.py` (also read by
-  `model/rotation_calibration.py` through `scripts/rotation_report.py`), every threat score and the generated `ItemScoreData.lua`. The Righteous Fury
-  row of `model/forever-prot-stat-weights.md` ("read as additive") would follow. Claude Code left the model's choice
-  to the user and Codex.
+- **Righteous Fury: settled, multiply.** The 31 Wailing Caverns pulls of 9 December (0.4.0, threat samples and a
+  matching log) read Holy threat per damage at 1.92 x physical (`threat_join.py --summary-only`), against 1.90 for
+  `RF='mult'` and 1.50 for `'add'`. Claude Code switched the model to `mult` (branch `claude/rf-mult`).
 - **Threat sample timing.** The addon stores a reading only when it differs from the last one (`Threat.read`), so
   `threat_join.py` can't tell when an update arrived, and its time-shift scan rarely rules a shift out. Recording the
   time of the last unchanged read before each stored change would bound it. That is a Lua change, left to Codex.
