@@ -5,8 +5,8 @@ Run from the repository root: .venv\Scripts\python.exe tests\measure_scenarios.p
 All six addon files load as the .toc lists them, with the rotation table, a score table and the styled panel.
 Each scenario reports:
 - Lua lines run in each addon file (a line hook, so exact; a line is a few VM instructions);
-- kilobytes allocated inside the addon's own handlers (every OnUpdate, OnEvent and the tooltip post-call,
-  wrapped when the addon sets them) with the garbage collector stopped. Client calls the addon makes run in
+- kilobytes allocated inside the addon's own handlers (every OnUpdate, OnEvent, C_Timer callback and the
+  tooltip post-call, wrapped when the addon sets them) with the garbage collector stopped. Client calls the addon makes run in
   the mock's Lua and count too, as a table-returning C API would allocate in game;
 - with --top N, the N addon functions that ran the most lines, and the handlers that allocated the most.
 Last, a ten-minute session with the collector running: collectgarbage("count") after a full collection at the
@@ -58,6 +58,23 @@ WRAP = """
         end
     end
     CostMeasured = measured
+    local function addonKey(fn, what)
+        local info = CostDebug.getinfo(fn, "S")
+        local src = info.short_src
+        if src:find("ForeverProtLogger/", 1, true) then
+            return (src:match("([^/]+%.lua)") or src) .. ":" .. info.linedefined .. " " .. what
+        end
+    end
+    -- Timer callbacks too: C_Timer.After and NewTicker run addon work outside any script handler.
+    for _, name in ipairs({ "After", "NewTimer", "NewTicker" }) do
+        local orig = C_Timer and C_Timer[name]
+        if orig then
+            C_Timer[name] = function(t, fn, ...)
+                local key = type(fn) == "function" and addonKey(fn, "timer")
+                return orig(t, key and measured(key, fn) or fn, ...)
+            end
+        end
+    end
     local create = CreateFrame
     CreateFrame = function(...)
         local f = create(...)
@@ -230,15 +247,16 @@ SCENARIOS = [("idle in town, 60 s", Run.idle_town),
 
 
 def session(run):
-    """Ten minutes: 3 idle, then five 60 s pulls with 30 s between, then the rest idle. KB after a full
-    collection at the start and at the end."""
+    """Ten minutes: 2 idle, then five pulls (60 s and 2 s after) with 30 s between, then the rest idle. KB after
+    a full collection at the start and at the end. The run without the addon has no spell IDs, so it gets no
+    casts."""
     g = run.g
     g.lua.execute("collectgarbage('collect'); CostStart = collectgarbage('count')")
-    g.advance(180)
+    g.advance(120)
     for _ in range(5):
         Run.pull_3_mobs(run)
         g.advance(30)
-    g.advance(600 - 180 - 5 * (60 + 2 + 30))
+    g.advance(600 - 120 - 5 * (60 + 2 + 30))
     g.lua.execute("collectgarbage('collect')")
     return g.lua.eval("CostStart"), g.lua.eval("collectgarbage('count')")
 
@@ -262,9 +280,11 @@ def main():
         print(f"  KB allocated in addon handlers: {sum(kb.values()):.1f}")
         for key, v in sorted(kb.items(), key=lambda kv: -kv[1])[:top or 0]:
             print(f"      {key:44s} {v:8.1f} KB in {runs[key]} runs")
-    start, end = session(Run())
-    bstart, bend = session(Run(addon=False))
-    print("== ten-minute session (3 min idle, five 60 s pulls 30 s apart, then idle), after a full collection")
+    run, base = Run(), Run(addon=False)
+    start, end = session(run)
+    bstart, bend = session(base)
+    errors += run.g.errors + base.g.errors
+    print("== ten-minute session (2 min idle, five 60 s pulls 30 s apart, then idle), after a full collection")
     print(f"  with the addon: {start:.0f} KB -> {end:.0f} KB ({end - start:+.1f}); "
           f"mock without the addon: {bstart:.0f} -> {bend:.0f} ({bend - bstart:+.1f})")
     print(f"  errors: {errors}")
