@@ -59,9 +59,12 @@ ASSUMPTIONS = dict(
                            # Signet step +14 = 11 x 1.3 at unchanged AP. Fit: BV = 1.3 x (items) + Str/20 - 2 (37.4 / 44.3 / 58.6; Dec 5 log 38.3).
                            # CHECK: 17 x 1.3 + 8 + Str/20 = 36.6 at Str 129 (sheet: 37) and 37.9 at Str 155 (Dec 5 log median: 38).
                            # Talent on everything (40.9/42.6) or on shield+necklace (39.0/40.2) fits neither.
-    RF='add', RF_ALL=0.80, RF_HOLY=0.90,   # Righteous Fury: all threat +80%, Holy threat "an additional 90%" (tooltip,
+    RF='mult', RF_ALL=0.80, RF_HOLY=0.90,  # Righteous Fury: all threat +80%, Holy threat "an additional 90%" (tooltip,
                                            # 6 Dec and 8-9 Dec; the 4 Dec tuning raised all threat from 33%).
                                            # RF='add': Holy x (1 + 0.8 + 0.9); 'mult': x (1.8 x 1.9)
+                                           # LOG (threat_join.py, 31 Wailing Caverns pulls, 9 Dec): physical 1.805 +/-
+                                           # 0.029, Holy 3.463 +/- 0.060 threat per damage, Holy 1.92 x physical:
+                                           # 'mult' predicts 1.90, 'add' 1.50.
     SOF_BASE=20.8, C_SOF=0.093,         # LOG fit, n=647 (tooltip 29 already includes spell power)
     JOF_BASE=86.5, C_JOF=0.36,          # LOG fit, n=155 (0.429 x 0.82 = 0.35: the 4 Dec cut hit coefficients)
     JUDGE_CD=11.0, JUDGE_CRIT=4.9,      # LOG: 0.91 casts per 10 s; 4.9% crits
@@ -91,6 +94,7 @@ ASSUMPTIONS = dict(
     SS_REFUND=0.04, SS_ICD=3.0,          # LOG: Shield Specialization 84.4 mana per proc at 2,120 max = 4%, max once per 3 s
     MANA_SPRING=0.0,                     # mana/s from a shaman's Mana Spring (LOG: about 1.9 when present)
     T_PULL=37.0,                         # LOG: average combat segment, Dec 5
+    PULL_INTERVAL=92.0,                  # LOG: mean start-to-start time between pulls (Zul'Farrak, Dec 9: 17 pulls in 26 min)
     START_MANA=0.60,                     # LOG: mean mana at the first cast of 45 pulls (median 54%; 21 pulls fell below 15%)
     MANA_LIMITED=True,                   # False = v2 behaviour (fixed cast rates)
     # ---- Stat conversions (the Classic values the model has always used; fpl_export.py measures Forever's) ----
@@ -253,6 +257,7 @@ def model(c=CHAR, f=FIGHT, t=TALENTS, a=ASSUMPTIONS, swaps=None, only_stamina_we
                 EXP=c['EXP'], INT=c['INT'], SPI=c['SPI'], MANA=c['MANA'], MP5=c['MP5'], SCRIT=0.0,
                 SPIKE_DMG=a['SPIKE_DMG'])
     base['RESOLVE'] = a.get('KROLDOK_HEAL_PER_BLOCK', 0)
+    base['HEAL_PS'] = 0.0                 # healing per second from use effects (a swap's change only)
     T_P = a['T_PULL']
 
     def evaluate(st):
@@ -287,7 +292,7 @@ def model(c=CHAR, f=FIGHT, t=TALENTS, a=ASSUMPTIONS, swaps=None, only_stamina_we
         absorb = min(a['ABSORB_EFF'] * MA * l * seal / s, gross)
         blocks = r * (sr['blk'] + sr['bcrit'])
         heal = blocks * st['RESOLVE']
-        net = gross - absorb - heal
+        net = gross - absorb - heal - st['HEAL_PS']
         if net <= 0 and not threat_only:
             raise SurvivalRateError("Absorbs and healing cover the modeled incoming damage. Time to death and "
                                     "survival weights cannot be calculated for this scenario.")
@@ -396,6 +401,9 @@ def model(c=CHAR, f=FIGHT, t=TALENTS, a=ASSUMPTIONS, swaps=None, only_stamina_we
                 continue
             if name == "Krol'dok Resolve healing":
                 st['RESOLVE'] += amount
+                continue
+            if name == 'Use healing per s':
+                st['HEAL_PS'] += amount
                 continue
             if name not in STATS:
                 raise ValueError(f"swap {key!r}: unknown stat {name!r}")

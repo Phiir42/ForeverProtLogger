@@ -63,10 +63,14 @@ diagnostics about what can be read in combat.
 Export text is valid JSON. It contains no `|` character at all: links are omitted, display
 strings are stripped of markup, and any remaining `|` is written as the JSON escape `\u007c`.
 
-Chat reminders: after a snapshot is stored, one line ending in "/reload or log out to
-write it to disk" ("Not saved: …" in a session that isn't saving, see the schema). When
-leaving an instance after pulls were recorded there, one line saying how many pulls were
-recorded there and how many since login are not yet on disk.
+Events used only by the probe (the counted `PROBE_EVENTS`, and the power, nameplate and cast samples) are
+registered only in debug mode, from `/fpl debug on` until the next `/reload`.
+
+Chat: the addon is quiet outside debug mode (`/fpl debug on`). Automatic messages print only there: the
+version line at login, "snapshot #N saved ... /reload or log out to write it to disk", the reminder when
+leaving an instance after recording pulls there, and combat logging turning on or off. A snapshot you ask
+for with `/fpl snapshot`, answers to commands, errors, failures to switch combat logging, and the warning
+that a newer SavedVariables file isn't being saved ("Not saved: ...") always print.
 
 ## Automatic snapshots
 
@@ -122,6 +126,16 @@ Older ones are slimmed (`slim = true`): `spellbook`, all `tooltip` lists, `bags`
 `link`s and unranked talent nodes are removed; `header`, `stats`, `auras` (without
 tooltips), `talents` (ranked nodes, without descriptions) and `equipped` (item strings,
 names, stats) stay, so gear and level history remain.
+
+**Shared sections:** when a snapshot is stored, each of its predecessor's `spellbook`, `talents`, `equipped` and
+`bags` that is exactly equal (compared as JSON text, `v_*` keys included) is replaced in the predecessor by
+`{ same_as = <newer id> }`. The data stays in the newer snapshot; a chain of references ends at the snapshot that
+holds it, and the newest snapshot always holds all four. Only snapshots both whole or both slim share. When a
+whole snapshot is slimmed, its shared `equipped` and `talents` become copies first, and it then shares with a slim
+predecessor. A retry that replaces or removes the newest snapshot gives the predecessor its data back first.
+Files written before this (`shared_sections` unset) are shared once, 2 seconds after the login snapshot.
+`fpl_export.load_sv` resolves the references, so every PC script sees whole snapshots. On Phiir's file of
+2026-12-10 this took it from 4.2 MB to 3.0 MB with no data lost.
 
 **Text archive (`DB.texts`):** after a snapshot is stored (or replaced), every distinct
 text in it is kept once, so slimming loses no text: item tooltips (key `item_string#h`),
@@ -277,6 +291,31 @@ when it is this character's, else the built-in table in `Rotation.lua` (Zul'Farr
   `GetMacroSpell`), matched by name so any rank counts. `/fpl rotation buttons` turns it off or on; hiding the frame
   clears it; `/fpl rotation check` lists what it found and saves it in `FPLRotationDB.button_check`. Observed
   2026-12-10: the outline showed on Chris's EllesmereUI bars once hidden buttons were skipped.
+- **Self-buffs out of combat.** Outside a pull the rotation doesn't glow. The self-buffs to cast do instead, and the
+  frame's next line reads "Before the pull: ...": Righteous Fury when it is missing or has under 5 minutes left (the
+  pre-pull rule in the mechanics reference), and one blessing when the player's own is missing or has under 5
+  minutes left. The blessing is the known one of Kings, Might and Wisdom worth most with the stat weights of the
+  pull size's gear score profile (`FPLGearScores`, Stamina = 1): Kings is its percent (from its description) of the
+  five stats now (`UnitStat`), Might its attack power, Wisdom its mana per 5 seconds, each times the stat's weight.
+  Without a score table: Kings, Might, Wisdom. A blessing type someone else already put on the player is skipped,
+  and so is Kings under another buff whose tooltip says "all stats" (a camp's Fish Bowl; whether they stack on
+  Forever isn't checked). Auras are read with `C_UnitAuras.GetAuraDataByIndex` and
+  `C_TooltipInfo.GetUnitBuffByAuraInstanceID`; when any is hidden nothing glows.
+- **API tests.** On its own 5 seconds after each login or `/reload` and 3 seconds into each pull (or with
+  `/fpl rotation test`), the module calls every `Get`, `Is`, `Has` and
+  `Can` function of `C_DamageMeter` and `C_AssistedCombat` with no arguments (never anything that changes state, such
+  as a reset) and saves each result's type, or "secret", "nil", "missing" or the error, in
+  `FPLRotationDB.api_tests` under `idle_world`, `idle_instance`, `combat_world` or `combat_instance`. Each saved pull
+  also records `instance` (the `IsInInstance` type), so its `reads` show what dungeons hide.
+- **Cost.** The list refreshes 10 times a second in a pull and once a second outside one, and a line is written
+  only when its text changes. The action bars are read again after `ACTIONBAR_SLOT_CHANGED`,
+  `ACTIONBAR_PAGE_CHANGED`, `UPDATE_BONUS_ACTIONBAR`, `UPDATE_MACROS` or `PLAYER_ENTERING_WORLD` (the first is
+  assumed on Forever, not probed), and otherwise every 5 seconds; the whole-UI frame scan runs only when no button
+  was found (at most once a minute) or after `PLAYER_ENTERING_WORLD`. The self-buff check reads the auras when
+  `UNIT_AURA` fires for the player (registered with `RegisterUnitEvent`), otherwise every 5 seconds. Attackers are
+  counted twice a second over the nameplates that `NAME_PLATE_UNIT_ADDED`/`_REMOVED` report, with one look at all
+  40 when a pull starts. `tests/measure_cost.py` counts the client calls and the module's Lua work per minute in
+  the mock.
 - **What a pull could read.** Each combat window from `PLAYER_REGEN_DISABLED` to `PLAYER_REGEN_ENABLED` stores a
   record. `/fpl rotation reads` prints the last one.
 
@@ -318,10 +357,10 @@ On `PLAYER_ENTERING_WORLD` and `ZONE_CHANGED_NEW_AREA` (after 2 s), and on `/fpl
 - `/fpl autolog off` hands logging FPL started over to the user: it stays on, and
   `autolog_owned` is cleared, so FPL won't switch it off on leaving.
 
-## SavedVariables schema 2 (`ForeverProtLoggerDB`)
+## SavedVariables schema 3 (`ForeverProtLoggerDB`)
 
 ```
-schema_version   2
+schema_version   3   (2 until 0.5: sections were never shared; 3 adds `{ same_as = id }`)
 addon_version    "0.2.1"
 migrated_from    schema the file was upgraded from (1), absent if it started at 2
 debug            boolean
@@ -555,8 +594,8 @@ missing one is recorded in the snapshot's `missing` or `api` fields, never an er
 
 ## Test scenarios (harness in `tests/`)
 
-1. All code loads under Lua 5.1 with no error; `/fpl` exists; login prints one line.
-2. The real schema-1 file (`tests/fixtures/sv_v1_real.lua`) upgrades to schema 2 and
+1. All code loads under Lua 5.1 with no error; `/fpl` exists; login prints nothing outside debug mode.
+2. The real schema-1 file (`tests/fixtures/sv_v1_real.lua`) upgrades to the current schema and
    keeps `debug` and `probe`.
 3. Baseline snapshot after login holds the probe's values (stats, 6 auras with Kings from
    "player", 14 ranked talent nodes and 37 points, Holy Shield at slot 49 with its 4

@@ -13,6 +13,8 @@ import sys
 import tempfile
 import types
 import unittest
+
+import local_data
 from unittest.mock import patch
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -33,6 +35,15 @@ def aura(sid, name, text, mine=False, rank=None, source="party1"):
 
 
 # ---------------------------------------------------------------------------
+class LoadSV(unittest.TestCase):
+    def test_the_rotation_table_may_come_first(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "ForeverProtLogger.lua")
+            with open(path, "w", encoding="utf-8") as fh:
+                fh.write('\nFPLRotationDB = {\n["pulls"] = {\n},\n}\nForeverProtLoggerDB = {\n["schema_version"] = 3,\n}\n')
+            self.assertEqual(fe.load_sv(path), {"schema_version": 3})
+
+
 class ParseEffects(unittest.TestCase):
     def test_flat_stats(self):
         self.assertEqual(fe.parse_effects("Increases Stamina by 42."), {"sta": 42})
@@ -462,6 +473,27 @@ class ItemRecord(unittest.TestCase):
         self.assertIn("Equip: Chance on block to heal you.", r["unscored"])
         self.assertNotIn("ITEM_MOD_SHADOW_DAMAGE_DONE_SHORT 5", r["unscored"])   # known, not modelled
         self.assertTrue(r["usable"])
+
+    def test_a_listed_use_effect_is_scored(self):
+        satchel = dict(name="Satchel of Potions", item_id=280766, slot=13, equip_loc="INVTYPE_TRINKET",
+                       **{"class": "Armor"}, subclass="Miscellaneous", req_level=1, stats={},
+                       tooltip=[dict(l="Satchel of Potions"),
+                                dict(l="Use: Reach into the bag and hope for the best. (10 Min Cooldown)")])
+        r = fe.item_record(satchel, CONSTS, {}, 48)
+        self.assertEqual(r["use_effect"], dict(cooldown_s=600, heal=80, mana=188))
+        self.assertEqual(r["unscored"], [])
+        whistle = dict(satchel, name="Dog Whistle", item_id=3456,
+                       tooltip=[dict(l="Use: Summons a tracking hound that will protect you for 3 min.")])
+        r = fe.item_record(whistle, CONSTS, {}, 48)
+        self.assertNotIn("use_effect", r)
+        self.assertEqual(r["unscored"], ["Use: Summons a tracking hound that will protect you for 3 min."])
+
+    def test_pull_interval_is_the_pace_within_each_log(self):
+        pulls = [dict(log="a", t_start=0), dict(log="a", t_start=60), dict(log="a", t_start=60),
+                 dict(log="a", t_start=2000), dict(log="b", t_start=5000), dict(log="b", t_start=5090)]
+        # gaps 60, 600 (1940 capped: a break), 90; the duplicate is a bootstrap resample's
+        self.assertEqual(fe.pull_interval(pulls, CONSTS), (250, 3))
+        self.assertEqual(fe.pull_interval(pulls[:1], CONSTS), (None, 0))
 
     def test_a_slimmed_item_keeps_its_item_string_as_the_link(self):
         self.assertEqual(fe.item_record(self.item(item_string="item:1:0"), CONSTS, {}, 48)["link"], "item:1:0")
@@ -1560,7 +1592,7 @@ class CharVsPulls(unittest.TestCase):
 
 
 # ---------------------------------------------------------------------------
-SV = CONSTS["paths"]["saved_variables"]
+SV = local_data.saved_variables(CONSTS)
 
 @unittest.skipUnless(os.path.exists(SV), "the game's SavedVariables aren't on this machine")
 class RealUnreadAuras(unittest.TestCase):
@@ -1591,6 +1623,12 @@ def zulfarrak_saved_history(db):
     snap = next((s for s in snaps if s["id"] == 9 and s["date"] == "2026-12-09 02:49:21"), None)
     if snap is None:
         raise unittest.SkipTest("the recorded level-48 character snapshot is unavailable")
+    # #9 is exported; #1 and #2 were in effect for the pulls, and only an exporter that restores slimmed snapshots
+    # from the text archive reads them back.
+    needed = [9] if hasattr(fe, "restore_slimmed") else [1, 2, 9]
+    lost = local_data.slimmed(db, needed)
+    if lost:
+        raise unittest.SkipTest(local_data.skip_message(lost))
     historical = {**db, "snapshots": [s for s in snaps if s["id"] <= snap["id"]]}
     return snap, historical
 
@@ -1695,7 +1733,10 @@ class RealZulFarrak(unittest.TestCase):
         check = self.d["checks"]["char_vs_pulls"]
         t = check["text"]
         self.assertIn("Warchief's Blessing (in 0 of 17 pulls)", t)
-        self.assertIn("--snapshot 2", t)
+        if local_data.slimmed(self.live_db, [2]):
+            self.assertIn("slimmed by the addon: the weapon and spell ranks come from the addon's text archive", t)
+        else:
+            self.assertIn("--snapshot 2", t)
         self.assertEqual(check["snapshots_in_effect"], {"1": 3, "2": 13})
         self.assertEqual(check["pulls_without_snapshot"], 1)
 

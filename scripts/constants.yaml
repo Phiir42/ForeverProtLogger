@@ -64,7 +64,20 @@ names:
 # ---------------------------------------------------------------------------
 # fpl_export.py
 # ---------------------------------------------------------------------------
+# Trinket use effects the gear scores count, by item ID: what one use is worth on average, and its cooldown. The
+# model counts a use once per cooldown of dungeon time, spread over the pulls: min(1, PULL_INTERVAL / cooldown) uses
+# per pull (model_modes.use_effect_stats). heal: effective health per use; mana: mana per use.
+use_effects:
+  # Satchel of Potions: "Use: Reach into the bag and hope for the best. (10 Min Cooldown)". Each use puts a potion in
+  # the bags or deals Nature damage to you. Phiir's 62 uses in the logs of 20 Nov - 9 Dec, read by the effects that
+  # followed: 15 Healing Potions (1309725; 481 effective healing, 603 before overhealing), 21 Restore Mana (1309726;
+  # 511 mana), 9 Speed (1309728; not modeled) and 12 hits on yourself (220 Nature damage); 5 uses unaccounted for.
+  # Per use over the 57 read: 15/57 x 481 - 12/57 x 220 = 80 health and 21/57 x 511 = 188 mana. Assumes a potion is
+  # drunk in a pull and that it doesn't displace a potion you would have drunk anyway.
+  280766: {name: "Satchel of Potions", cooldown_s: 600, heal: 80, mana: 188}
+
 export:
+  pull_gap_cap_s: 600                # PULL_INTERVAL: a gap between pulls counts at most this long (a break)
   output: "fpl_inputs_{date}.json"   # in paths.inputs_dir; {date} = YYYY-MM-DD of the run
   bootstrap_samples: 200             # resamples of the selected pulls, for standard errors of log values
   bootstrap_seed: 20261209

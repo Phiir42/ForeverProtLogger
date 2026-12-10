@@ -1,3 +1,6 @@
+"""Tests of model/rotation_search.py: the rotation rules (global cooldown, Judgements, seals, Consecration ticks,
+Holy Shield charges, mana refunds) and the priority, replay and search functions."""
+
 import sys
 import unittest
 from dataclasses import replace

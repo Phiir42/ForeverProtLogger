@@ -1,3 +1,6 @@
+"""Tests of scripts/rotation_observations.py: spellbook ranks, global cooldowns and talent-adjusted cooldowns, and
+the player's ordered casts, costs and enemy health in a pull."""
+
 import sys
 import tempfile
 import unittest
