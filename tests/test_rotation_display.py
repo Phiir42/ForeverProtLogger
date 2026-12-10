@@ -417,6 +417,22 @@ class RotationDisplay(Base):
         self.aura_weights(ret=20, armor=0.05)
         self.assertEqual(self.buff_glow(), [2])          # rank 5 (1032), not rank 1 (465)
 
+    def test_a_lower_rank_alone_on_the_bars_does_not_glow(self):
+        g = self.start(HIDDEN_COOLDOWNS + self.BUFF_BAR + "TestSlots[3] = 465")
+        g.addAura({"spellId": 25780, "name": "Righteous Fury", "duration": 1800})
+        self.aura_weights(ret=20, armor=0.05)
+        self.assertEqual(self.buff_glow(), [])
+        self.assertEqual(g.G.FPLRotation.aura.name, "Devotion Aura")
+
+    def test_a_failed_aura_read_keeps_the_righteous_fury_glow(self):
+        g = self.start(HIDDEN_COOLDOWNS + self.BUFF_BAR + "TestSlots[2] = 1032")
+        g.removeAura(25780)
+        self.aura_weights(ret=20, armor=0.05)
+        g.lua.execute("""local get = C_Spell.GetSpellDescription
+            C_Spell.GetSpellDescription = function(id) if id == 1032 then error("read failed") end return get(id) end""")
+        self.assertIn(1, self.buff_glow())
+        self.assertIsNone(g.G.FPLRotation.aura)
+
     def test_an_unreadable_aura_description_suggests_nothing(self):
         g = self.start(HIDDEN_COOLDOWNS + self.BUFF_BAR + "TestSlots[2] = 1032")
         g.addAura({"spellId": 25780, "name": "Righteous Fury", "duration": 1800})

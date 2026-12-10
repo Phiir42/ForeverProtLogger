@@ -627,13 +627,12 @@ function R.glow(names)
         local map = buttonsByName()
         for _, name in ipairs(names) do
             local list = map[name] or {}
-            -- an aura is valued at the spellbook's rank: when a button holds that rank, only it glows
+            -- an aura is valued at the spellbook's rank, and a lower rank doesn't count as running it: only a
+            -- button with that rank glows, and none when the bars hold only lower ranks
             local top = AURA_NAMES[name] and R.book and R.book[name] and R.book[name].spell_id
-            local exact = {}
             for _, button in ipairs(list) do
-                if top and (R.bar_ids or {})[button] == top then table.insert(exact, button) end
+                if not top or (R.bar_ids or {})[button] == top then want[button] = true end
             end
-            for _, button in ipairs(#exact > 0 and exact or list) do want[button] = true end
         end
     end
     for button, g in pairs(R.glows) do
@@ -888,7 +887,8 @@ function R.checkBuffs(profile)
         local rf = have("Righteous Fury", true)
         if not rf or (rf.left and rf.left < REFRESH_S) then table.insert(need, "Righteous Fury") end
     end
-    local aura = R.bestAura(profile, auras)
+    local okA, aura = pcall(R.bestAura, profile, auras)
+    if not okA then R.aura, aura = nil, nil end     -- a failed aura read leaves the other buffs' checks standing
     if aura then table.insert(need, aura) end
     local taken, mine, allStats = {}, nil, false
     for _, a in ipairs(auras) do
