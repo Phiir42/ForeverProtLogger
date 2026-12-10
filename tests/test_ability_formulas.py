@@ -175,5 +175,19 @@ class TheoryTest(unittest.TestCase):
         self.assertAlmostEqual(shielded.threat - unechoed.threat, strike.shield_echo_threat)
 
 
+
+class ShieldswornRespecTest(unittest.TestCase):
+    def test_every_respec_moves_four_points_and_respects_caps(self):
+        import shieldsworn_respec as sr
+        rows = list(sr.builds())
+        self.assertEqual(rows[0][2], False)
+        total = sum(sr.CURRENT.values())
+        for name, ranks, shieldsworn in rows[1:]:
+            self.assertTrue(shieldsworn)
+            # 2 Retribution points out (plus Pursuit of Justice's 2), 3 Protection points in (plus Shieldsworn).
+            self.assertEqual(sum(ranks.values()), total + 1, name)
+            self.assertTrue(all(ranks[k] <= sr.CAPS[k] for k in sr.CAPS))
+        self.assertEqual(len({tuple(sorted(r.items())) for _, r, _ in rows}), len(rows))
+
 if __name__ == "__main__":
     unittest.main()

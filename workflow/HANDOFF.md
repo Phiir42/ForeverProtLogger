@@ -26,7 +26,8 @@ mitigation and the Krol'dok four-piece bonus. The
   Aura's rank levels (16, 26, 36, 46, 56) come from leveling guides. Switching `rotation_report.py` to formulas by
   default changes one Wailing Caverns in-game order (1 attacker: Consecration moves ahead of Seal of Fury).
   (5) `--shieldsworn` follows the talent's text in the saved talents (snapshot #41: rank 0 of 1); its spell blocking
-  and the point it costs elsewhere aren't modeled, and whether a missed strike still procs is unknown. (6) Another
+  isn't modeled (`shieldsworn_respec.py` prices the point cost; it assumes 5 points per talent row and Iron
+  Creed's damage reduction at 2% per rank), and whether a missed strike still procs is unknown. (6) Another
   level: `--set LEVEL=30` picks lower ranks' damage, but Seal of Fury, Holy Strike and Holy Shield keep the top
   rank's mana cost, abilities aren't removed below their learning level, and stats stay the export's unless set.
 - **Slimmed snapshots.** Done on `claude/slim-snapshot-restore` (draft PR, stacked on the Rallying Cry fix):
