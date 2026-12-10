@@ -6,7 +6,7 @@ The [project vision](docs/project-vision.md) describes the local character simul
 
 **Status (0.4.1)**
 
-- **Item tooltips.** Hover a bag item or an item link to compare it with your equipped gear for each recorded encounter. See [Encounter gear scores](#encounter-gear-scores).
+- **Item tooltips.** Hover a bag item or an item link to compare it with your equipped gear for each recorded encounter. The score table also holds each worn item's own value: what taking it off would lose. See [Encounter gear scores](#encounter-gear-scores).
 - **Phase 0 (API probe):** done (0.1.x). What the probe found is summarised below; the raw output is in `docs/probe/`.
 - **Phase 1 (character snapshots)** and **Phase 3 (commands and export):** built in 0.2.0 and run through Zul'Farrak on 2026-12-09 (login and talent snapshots, 19 pulls, the probe; see below). The export popup hasn't been tried in game yet. The bank scan ran on 9 December with 0.4.0 (see [Bank](#bank)).
 - **Phase 2 (per-pull combat numbers).** The parser reads the native combat log because Forever blocks the combat-log event for addons. The addon adds combat start and end, buffs at pull start, and checks of what is readable in combat. Automatic combat logging covers all zones by default.

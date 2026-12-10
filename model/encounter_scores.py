@@ -44,4 +44,58 @@ def score_profile(model_module, data, fight_overrides, pulls):
             replacements[slot] = value
         else:
             rows.append(dict(item=row["item"], slot=slot, equipped=row["old"], where=row["where"], **value))
-    return dict(weights=evaluated["weights"], rows=rows, replacements=replacements)
+    return dict(weights=evaluated["weights"], rows=rows, replacements=replacements,
+                worn=worn_values(model_module, data, inputs, pulls))
+
+
+SKIPPED_SLOTS = (4, 19)     # shirt and tabard
+
+
+def worn_values(model_module, data, inputs, pulls):
+    """Each worn item's own value: what you would lose by taking it off and leaving the slot empty, in Stamina
+    equivalents for this encounter. It counts the item's stats (a shield's armor and block value included), enchant,
+    use effect, Mithril Spike and the scored set bonuses it holds up. The model always has a weapon and a shield
+    equipped, so a weapon's damage and speed and a shield's block chance and Holy Shield are left out; the caveats
+    say so. Like the upgrade comparisons, a use effect counts as a change from a baseline without it, and the
+    same Mithril Spike setting applies (none when the worn shield has no spike)."""
+    items = data.get("items") or {}
+    equipped = {r.get("slot"): r for r in items.get("equipped") or []}
+    shield = equipped.get(17)
+    if shield and shield.get("equip_loc") == "INVTYPE_SHIELD" and model_modes.mithril_spike(shield) is False:
+        inputs = {**inputs, "ASSUMPTIONS": {**inputs["ASSUMPTIONS"], "SPIKE_DMG": 0}}
+    a = inputs["ASSUMPTIONS"]
+    zero_misses = all(a.get(k) == 0 for k in ("OWN_MISS", "JUDGE_MISS", "CONS_MISS"))
+    sets = {s["set_id"]: s for s in items.get("sets") or []}
+    resolve = a.get("KROLDOK_HEAL_PER_BLOCK")
+    swaps, caveats = {}, {}
+    for worn in items.get("equipped") or []:
+        slot = worn.get("slot")
+        if slot is None or slot in SKIPPED_SLOTS:
+            continue
+        lose = model_modes.plus(model_modes.with_enchant(worn), model_modes.use_effect_stats(worn, a))
+        notes = []
+        loss, unknown = model_modes.set_loss(worn, {}, sets, resolve)
+        if loss:
+            lose = model_modes.plus(lose, loss["stats"])
+            if loss["unscored"]:
+                notes.append("Set effect outside score")
+        if unknown:
+            notes.append("Set bonus threshold unknown")
+        loc = worn.get("equip_loc")
+        if loc in model_modes.WEAPON_LOCS or loc == "INVTYPE_2HWEAPON":
+            notes.append("Weapon damage and speed not counted")
+        elif loc == "INVTYPE_SHIELD":
+            notes.append("Shield block chance and Holy Shield not counted")
+            if model_modes.mithril_spike(worn):
+                lose = model_modes.plus(lose, {"Shield spike damage": a["SPIKE_DMG"]})
+        hit = lose.get("Hit (1%)", 0)
+        if hit > 0 and zero_misses:
+            notes.append(f"Counts its {hit:g}% hit as if you were right at the hit cap")
+        if worn.get("unscored"):
+            notes.append("Item effects outside score")
+        swaps[slot] = {k: -v for k, v in lose.items()}
+        caveats[slot] = notes
+    if not swaps:
+        return {}
+    vals = model_modes.swap_values(model_module, inputs, pulls, swaps, general=False)
+    return {slot: dict(value=-vals[slot], caveats=caveats[slot]) for slot in swaps}
