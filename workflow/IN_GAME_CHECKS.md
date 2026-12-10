@@ -86,7 +86,14 @@ saw, or note what was wrong.
   "Lock position" checkbox follows. If it doesn't, note it: the client
   lacks `Settings.NotifyUpdate`. Change the scale on the page, and the panel
   resizes.
-- [ ] **In combat.** `/fpl options` in combat says the page opens out of combat.
+- [ ] **Pull size list.** The pull size dropdown lists only Auto and the pull
+  sizes the installed rotation data has.
+- [ ] **Taint.** Open the settings page and change both dropdowns. Close it, use
+  `/fpl rotation lock` and `/fpl rotation unlock` in chat, then enter combat and
+  open a Blizzard settings dropdown or your spellbook. Note any "blocked action"
+  or "interface action failed" message, and run `/console taintLog 1` before a
+  second try if one shows.
+- [ ] **In combat.** `/fpl options` in combat says the page opens after combat.
 - [ ] **Minimap button.** With EllesmereUI's minimap, the FPL button sits in its
   addon button group. Without it, the button rides the minimap edge and drags
   around it.
