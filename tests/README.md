@@ -213,22 +213,24 @@ probe's records) or **ASSUMED** (an API the design doc lists as assumed).
   `setResting`, `logout`, `fire(event, ...)`; flags `secretAurasInCombat`,
   `secretInstanceInCombat`, `stagedTalents`, `loggingAllowed`, `cvars`. Each control fires
   the events the client would.
-- Assumed APIs. `Mock.UNVERIFIED` lists the 40 APIs and behaviours 0.2.0's design
-  assumed, in the order of its old "Assumed" paragraph. 0.2.0 confirmed 36 of them on the
-  client (the design doc's "Confirmed by 0.2.0" paragraph); 4 are still in its "Assumed"
-  paragraph (`test_mock_selftest` checks both). The
-  mock provides them all; `Mock.removeUnverified(keep)` (`Game(unverified=False)`) takes
-  each away as the real client would lack it: a missing function becomes nil; one the probe
-  showed exists (`UnitDefenseSkill`, `GetExpertisePercent`, `GetNumUnspentTalents`, the
-  `C_Traits`, `C_SpecializationInfo` and `C_RestrictedActions` ones) stays but raises when
-  called; the `ITEM_ENCHANT_TIME_LEFT_*` and `TRANSMOGRIFIED_HEADER` strings become nil (the
-  tooltips keep their text); no `C_Timer` callback ever runs; `LoggingCombat` can no longer
-  switch; `UnitDetailedThreatSituation` returns nothing in combat too; `BANKFRAME_CLOSED`
-  becomes an unknown event. Nothing the probe confirmed is in the list.
+- Assumed APIs. `Mock.UNVERIFIED` lists 40 APIs and behaviours that the 0.2.0 addon design
+  treated as unconfirmed on the client, in the order that design listed them. 36 of them
+  have since been confirmed (the design doc's "Confirmed by 0.2.0" paragraph) and 4 are
+  still listed in its "Assumed" paragraph; `test_mock_selftest` checks both lists against
+  the design doc. The mock provides them all; `Mock.removeUnverified(keep)`
+  (`Game(unverified=False)`) takes each away as the real client would lack it: a missing
+  function becomes nil; one the probe showed exists (`UnitDefenseSkill`,
+  `GetExpertisePercent`, `GetNumUnspentTalents`, the `C_Traits`, `C_SpecializationInfo` and
+  `C_RestrictedActions` ones) stays but raises when called; the `ITEM_ENCHANT_TIME_LEFT_*`
+  and `TRANSMOGRIFIED_HEADER` strings become nil (the tooltips keep their text); no
+  `C_Timer` callback ever runs; `LoggingCombat` can no longer switch;
+  `UnitDetailedThreatSituation` returns nothing in combat too; `BANKFRAME_CLOSED` becomes
+  an unknown event. Nothing the probe confirmed is in the list.
 
 ## What it does not model
 
-- The combat log and anything derived from it (Phase 2 comes from the log file).
+- The combat log and anything derived from it. Pull data comes from the client's log file,
+  which the Python scripts parse.
 - Taint and protected functions in general: only CLEU registration and a forbidden
   `LoggingCombat` switch raise `ADDON_ACTION_FORBIDDEN`.
 - Secrecy beyond the cases above. `secret == number` is false instead of an error (Lua 5.1
@@ -255,6 +257,6 @@ without a "popup failed" line. The same comparison runs a second time after
 `Mock.removeUnverified()`: the probe only lists names, so taking the assumed APIs away must
 not change a line.
 
-Current result: all 305 lines match except line 1, in both runs.
+All 305 lines match except line 1, in both runs.
 
 If the fidelity test fails, the mock is wrong: change the mock to match the probe text.
