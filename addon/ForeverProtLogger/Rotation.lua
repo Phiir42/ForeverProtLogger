@@ -1036,6 +1036,14 @@ function R.refresh()
     st.count = pull and pull.attackers or nil
     st.spells, st.new, st.when, st.compact, st.rows = d.spells, d.new, WHEN, s.compact == true, tonumber(s.rows) or 8
     st.width, st.eui, st.aura, st.aura_running = tonumber(s.width), s.eui == true, auraName(R.aura), auraRunning(R.aura)
+    -- Consumables and kits that are missing (R.prep, filled out of combat by the data side), shown out of combat
+    -- and in an instance, unless the setting is off.
+    local prep = not R.pull and s.prep ~= false and type(R.prep) == "table" and #R.prep > 0 and R.prep or nil
+    if prep then
+        local inside = IsInInstance and IsInInstance()
+        if secret(inside) or not inside then prep = nil end
+    end
+    st.prep = prep
     draw(st)
 end
 
@@ -1236,6 +1244,10 @@ function R.command(arg, say, value)
         s.compact = not s.compact
         R.dirty = true
         say("rotation panel compact: " .. (s.compact and "on" or "off"))
+    elseif arg == "prep" then
+        s.prep = s.prep == false
+        R.dirty = true
+        say("rotation panel prep reminders in dungeons: " .. (s.prep ~= false and "on" or "off"))
     elseif arg == "rows" then
         local n = tonumber(value)
         if not n or n < 3 or n > 8 or n % 1 ~= 0 then
@@ -1269,6 +1281,8 @@ function R.command(arg, say, value)
             .. (s.fade == false and "off" or "on") .. ")")
         say("/fpl rotation eui            use EllesmereUI's accent colour and font (now " .. (s.eui and "on" or "off") .. ")")
         say("/fpl rotation compact        hide the conditions and notes (now " .. (s.compact and "on" or "off") .. ")")
+        say("/fpl rotation prep           missing elixirs, food and armor kits in dungeons (now "
+            .. (s.prep ~= false and "on" or "off") .. ")")
         say("/fpl rotation rows <3-8>     how many abilities the list shows (now " .. tostring(s.rows or 8) .. ")")
         say("/fpl rotation buttons        action bar glow on or off")
         say("/fpl rotation check          what the action bar glow can see (saved for the PC)")

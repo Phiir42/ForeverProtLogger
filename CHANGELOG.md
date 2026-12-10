@@ -1,5 +1,9 @@
 # Changelog
 
+## Prep reminders on the panel (2026-12-10)
+
+- Out of combat in a dungeon, the panel lists the elixirs, food and armor kits that are missing, under a "Prep" label: "Elixir of Holy Power (2 in bags)", "Armor kit: legs (none in bags)", or "(check)" when it can't be told whether a kit is on. Lines with none in bags are grey. Entries with a value come first, best first; after 3 lines the rest become "+N more". It reads `FPLRotation.prep`, which the data side fills (PR 31). "Prep reminders in dungeons" on the settings page and `/fpl rotation prep` turn it off.
+
 ## Gear model fixes from the model review (2026-12-10)
 
 - Seal of Fury's absorb counts every seal hit the absorb rate was measured on: Reckoning swings and crits too (7.0 to 8.3 absorbed per second in the default single-target run).

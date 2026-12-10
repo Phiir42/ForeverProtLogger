@@ -114,6 +114,111 @@ class StyledDisplay(StyledBase):
         g.advance(0.2)
         self.assertEqual(self.state().badge, "Boss")                   # a boss shows no count
 
+    # The data side fills FPLRotation.prep in each buff check (R.checkBuffs) and clears it in combat. These tests
+    # set the field themselves, so the buff check keeps what they set.
+    KEEP_PREP = """local check = FPLRotation.checkBuffs
+        FPLRotation.checkBuffs = function(...)
+            local keep = FPLRotation.prep
+            local need = check(...)
+            FPLRotation.prep = keep
+            return need
+        end"""
+
+    PREP = """FPLRotation.prep = {
+        { kind = "elixir", name = "Elixir of Holy Power", count = 2, value = 3.5 },
+        { kind = "food", name = "Baked Salmon", count = 0 },
+        { kind = "kit", name = "Mystic Thick Armor Kit", slot = 7, slot_name = "Legs", count = 0, value = 4.5 },
+        { kind = "kit", name = "Mystic Thick Armor Kit", slot = 10, slot_name = "Hands", known = false, value = 2.5 },
+        { kind = "elixir", name = "Greater Arcane Elixir", count = 1 },
+    }"""
+
+    def notes(self):
+        return [n[2] for n in self.state().notes.values()]
+
+    def test_prep_lines_out_of_combat_in_a_dungeon(self):
+        g = self.start(HIDDEN_COOLDOWNS)
+        g.lua.execute(self.KEEP_PREP)
+        g.lua.execute(self.PREP)
+        g.advance(1.5)
+        self.assertNotIn("Prep", self.notes())                          # open world: nothing
+        g.setInstance()
+        g.advance(1.5)
+        notes = self.notes()
+        i = notes.index("Prep")
+        # Known values first, best first; no value after them in the data's order; more than 3 folded.
+        self.assertEqual(notes[i + 1:i + 5], ["Armor kit: legs (none in bags)", "Elixir of Holy Power (2 in bags)",
+                                              "Armor kit: hands (check)", "+2 more"])
+        V = g.G.FPLRotationView
+        # A line with none in bags is greyed; the label has no dot.
+        self.assertLess(g.lua.eval("(FPLRotationView.ui.notes[%d].text:GetTextColor())" % (i + 2)), 0.5)
+        self.assertGreater(g.lua.eval("(FPLRotationView.ui.notes[%d].text:GetTextColor())" % (i + 3)), 0.7)
+        self.assertFalse(g.lua.eval("FPLRotationView.ui.notes[%d].dot:IsShown()" % (i + 1)))
+        # A new list with the same contents doesn't redraw; a changed count does.
+        g.advance(3.0)
+        drawn = V.drawn
+        g.lua.execute(self.PREP)
+        g.advance(1.5)
+        self.assertEqual(V.drawn, drawn)
+        g.lua.execute("FPLRotation.prep[1].count = 5")
+        g.advance(1.5)
+        self.assertIn("Elixir of Holy Power (5 in bags)", self.notes())
+        g.lua.execute("FPLRotation.prep[1].value = 9")                  # a new value reorders
+        g.advance(1.5)
+        notes = self.notes()
+        self.assertEqual(notes[notes.index("Prep") + 1], "Elixir of Holy Power (5 in bags)")
+        # Compact mode keeps it; in combat it goes; the setting turns it off.
+        g.slash("/fpl rotation compact")
+        self.assertIn("Prep", self.notes())
+        g.slash("/fpl rotation compact")
+        g.setTarget({})
+        g.enter_combat()
+        g.advance(0.5)
+        self.assertNotIn("Prep", self.notes())
+        g.leave_combat()
+        g.lua.execute(self.PREP)                                        # the data side fills it again out of combat
+        g.advance(1.5)
+        self.assertIn("Prep", self.notes())
+        self.assertIn("off", g.slash("/fpl rotation prep")[-1])
+        self.assertNotIn("Prep", self.notes())
+        g.slash("/fpl rotation prep")
+        g.lua.execute("FPLRotation.prep = {}")
+        g.advance(1.5)
+        self.assertNotIn("Prep", self.notes())
+
+    def test_prep_order_and_grey_for_unknown_kits(self):
+        g = self.start(HIDDEN_COOLDOWNS)
+        g.lua.execute(self.KEEP_PREP)
+        g.setInstance()
+        g.lua.execute("""FPLRotation.prep = {
+            { kind = "food", name = "Lobster Stew", count = 1 },
+            { kind = "kit", slot = 8, slot_name = "Feet", known = false, count = 0 },
+            { kind = "elixir", name = "Elixir of Holy Power", count = 1, value = 2 },
+        }""")
+        g.advance(1.5)
+        notes = self.notes()
+        i = notes.index("Prep")
+        # The valued entry first, then the unvalued ones in the data's order.
+        self.assertEqual(notes[i + 1:i + 4], ["Elixir of Holy Power (1 in bags)", "Lobster Stew (1 in bags)",
+                                              "Armor kit: feet (check)"])
+        # An unknown kit with none in bags is grey like the other lines with none.
+        self.assertLess(g.lua.eval("(FPLRotationView.ui.notes[%d].text:GetTextColor())" % (i + 4)), 0.5)
+        # A secret instance flag hides the block instead of raising.
+        g.lua.execute('IsInInstance = function() return Mock.secret("boolean", "IsInInstance") end')
+        g.lua.execute("FPLRotation.prep[1].count = 2")
+        g.advance(1.5)
+        self.assertNotIn("Prep", self.notes())
+        self.assertEqual(g.errors, [])
+
+    def test_prep_lines_widen_the_panel(self):
+        g = self.start(HIDDEN_COOLDOWNS)
+        g.lua.execute(self.KEEP_PREP)
+        g.setInstance()
+        g.advance(1.5)
+        before = g.G.FPLRotationView.width
+        g.lua.execute('FPLRotation.prep = { { kind = "food", name = "%s", count = 3 } }' % ("Very long food name " * 3))
+        g.advance(1.5)
+        self.assertGreater(g.G.FPLRotationView.width, before)
+
     def test_the_state_table_is_reused(self):
         g = self.start(HIDDEN_COOLDOWNS)
         g.lua.execute("""FPLTestStates = {}
