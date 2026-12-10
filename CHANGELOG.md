@@ -57,6 +57,10 @@
 
 - Magic damage logged in older gear is projected from the resistance worn then (FIGHT `LOG_RES_<S>`, from the snapshots in effect at the pulls) to today's. Resistance buffs (Shadow Protection, Mark of the Wild) come off the buff-independent character, by school. `build_item_scores.py` stops on an export from before resistances were read. A tooltip estimate counts a resistance once though the game lists it under two tokens.
 
+## Background refresh keeps going after errors (2026-12-10)
+
+- A refresh that fails with an error (for example, reading the save file while the game rewrites it) is tried again on the next two checks before the watcher waits for the next save. A step that runs longer than 15 minutes is stopped and counts as failed. A damaged `state.json`, a save file that disappears for a moment, or a status file that can't be written no longer stops the watcher.
+
 ## Import paths in two modules (2026-12-10)
 
 - `pipeline/_paths.py` and `tests/checkout_paths.py` put the same checkout's `pipeline/` and `model/` (and for the tests, `tests/`) first on the import path. They replace the `sys.path.insert` lines in scripts, the model and tests, along with the imports, path variables and `noqa: E402` marks only those lines needed. Nothing needs installing, and each worktree imports its own code from the shared venv.
