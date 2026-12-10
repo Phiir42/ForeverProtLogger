@@ -166,7 +166,12 @@ def swap_values(m, d, pulls, swaps, chars=None, *, general=True):
                     saturated.add(k)
             lam, sv = kw.get("LAM", a["LAM"]), r0["eff"]["Stamina"][0]
             for k, c1 in chars.items():
-                r1 = m.model(c=c1, f=d["FIGHT"], t=d["TALENTS"], a=a, swaps={k: swaps[k]}, only_stamina_weight=True, **kw)
+                run = dict(c=c1, f=d["FIGHT"], t=d["TALENTS"], a=a, swaps={k: swaps[k]}, only_stamina_weight=True, **kw)
+                try:
+                    r1 = m.model(**run)
+                except m.SurvivalRateError:     # the weapon's own seal absorbs cover the damage
+                    r1 = m.model(**run, saturate=True)
+                    saturated.add(k)
                 s1 = r1["swaps"][k]
                 tot[k] += ((s1["ln_ttd"] - r0["ln_ttd"]) + lam * 100 * (s1["threat"] / r0["threat"] - 1)) / sv
                 if s1.get("saturated"):

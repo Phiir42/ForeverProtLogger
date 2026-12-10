@@ -274,13 +274,14 @@ class SurvivalRateError(ValueError):
 
 
 def model(c=CHAR, f=FIGHT, t=TALENTS, a=ASSUMPTIONS, swaps=None, only_stamina_weight=False, threat_only=False,
-          **override):
+          saturate=False, **override):
     """swaps: optional {key: {stat name: change}}, net stat changes (an item swap) evaluated in one step, so a
     loss below a cap (hit) counts; the result then also has 'swaps': {key: dict(value, ln_ttd, threat)}, value in
     Stamina-equivalents (survival + LAM x threat, as the weights). Swap-only callers can request just the
     Stamina weight used for normalization. "Shield spike damage" changes damage per spike proc. threat_only (the
     rotation simulator) also runs when absorbs and healing cover all modeled damage; its survival values are then
-    meaningless."""
+    meaningless. saturate scores such a character with SATURATED_SHARE of the damage left (a swapped weapon's whole
+    character); a swap that covers it is always scored that way and marked 'saturated'."""
     a = {**a, **{k: v for k, v in override.items() if k in a}}
     f = {**f, **{k: v for k, v in override.items() if k in f}}
     t = {**t, **{k: v for k, v in override.items() if k in t}}
@@ -318,7 +319,7 @@ def model(c=CHAR, f=FIGHT, t=TALENTS, a=ASSUMPTIONS, swaps=None, only_stamina_we
                  + T_P / a['SEAL_DUR'] * a['COST_SEAL'])
         return avail, fixed
 
-    def evaluate(st, saturate=False):
+    def evaluate(st, saturate=saturate):
         dd = st['DEF'] - mob_skill
         adj = 0.04 * (st['DEF'] - mob_skill) - 0.04 * (c['DEF'] - c['LEVEL'] * 5)
         # each chance stays at 0 or above when the enemies are far above you
@@ -426,9 +427,9 @@ def model(c=CHAR, f=FIGHT, t=TALENTS, a=ASSUMPTIONS, swaps=None, only_stamina_we
         # ABSORB_EFF is the absorbed share of all Seal of Fury damage (crits and Reckoning swings included)
         absorb = min(a['ABSORB_EFF'] * kept * swings * l * seal * cs, gross)
         net = gross - absorb - heal - st['HEAL_PS']
-        saturated = saturate and net < SATURATED_SHARE * gross
-        if saturated:
-            net = SATURATED_SHARE * gross
+        floor = SATURATED_SHARE * max(gross, 1.0)     # 0.01 damage per second when nothing gets through at all
+        if saturate and net < floor:
+            net = floor
         if net <= 0 and not threat_only:
             raise SurvivalRateError("Absorbs and healing cover the modeled incoming damage. Time to death and "
                                     "survival weights cannot be calculated for this scenario.")

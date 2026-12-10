@@ -2,7 +2,7 @@ import unittest
 
 import test_fpl_export
 from test_model_modes import inputs_file, m
-from encounter_scores import score_profile
+from encounter_scores import outcomes_at_level, score_profile
 
 
 def item(name, location, slot=None, *, item_id=1, unscored=None, **stats):
@@ -239,3 +239,37 @@ class ReviewFixes(unittest.TestCase):
         low = score_profile(m, data, {"N_MOBS": 1, "MOB_LVL": pooled - 3}, [])["rows"][0]["delta"]
         high = score_profile(m, data, {"N_MOBS": 1, "MOB_LVL": pooled + 3}, [])["rows"][0]["delta"]
         self.assertGreater(high, low)
+
+    def test_formula_outcomes_are_not_moved_again(self):
+        data = inputs_file()
+        data["items"]["equipped"] = [item("Worn cloak", "INVTYPE_CLOAK", 15, item_id=221, Stamina=5)]
+        data["items"]["bags"] = [item("Hit cape", "INVTYPE_CLOAK", item_id=222, Stamina=5, **{"Hit (1%)": 1})]
+        for key in ("OWN_MISS", "MOB_DODGE", "MOB_PARRY", "JUDGE_MISS", "CONS_MISS"):
+            data["ASSUMPTIONS"][key] = dict(data["ASSUMPTIONS"][key], source="formula")
+        level = round(m.FIGHT["MOB_LVL"]) + 3
+        scored = score_profile(m, data, {"N_MOBS": 1, "MOB_LVL": level}, [])["rows"][0]["delta"]
+        plain = m.model(N_MOBS=1, MOB_LVL=level, swaps={"s": {"Hit (1%)": 1}})["swaps"]["s"]["value"]
+        self.assertAlmostEqual(scored, plain)
+
+    def test_a_level_between_two_moves_the_table_part_way(self):
+        data = inputs_file()
+        inputs = {"CHAR": dict(m.CHAR), "FIGHT": dict(m.FIGHT, MOB_LVL=44), "ASSUMPTIONS": dict(m.ASSUMPTIONS)}
+        half, whole = outcomes_at_level(inputs, 44.5), outcomes_at_level(inputs, 45)
+        for key, value in half.items():
+            self.assertAlmostEqual(value - inputs["ASSUMPTIONS"][key], (whole[key] - inputs["ASSUMPTIONS"][key]) / 2)
+        self.assertNotEqual(half["CONS_MISS"], inputs["ASSUMPTIONS"]["CONS_MISS"])
+
+    def test_a_swap_that_lets_nothing_through_is_still_scored(self):
+        r = m.model(N_MOBS=1, PHYS_SHARE=1.0, swaps={"wall": {"Block (1%)": 100, "Block value": 3000}})
+        self.assertTrue(r["swaps"]["wall"]["saturated"])
+        self.assertGreater(r["swaps"]["wall"]["value"], 0)
+
+    def test_a_weapon_whose_absorbs_cover_the_damage_is_scored(self):
+        import model_modes
+        d = model_modes.merged(m, inputs_file(), "buff_independent")[0]
+        d["FIGHT"].update(N_MOBS=1, MOB_RAW_HIT=200)
+        fast = dict(d["CHAR"], SPEED=0.5)
+        with self.assertRaises(m.SurvivalRateError):
+            m.model(c=fast, f=d["FIGHT"], t=d["TALENTS"], a=d["ASSUMPTIONS"])
+        vals = model_modes.swap_values(m, d, [], {"w": {}}, {"w": fast}, general=False)
+        self.assertIsInstance(vals["w"], model_modes.Saturated)

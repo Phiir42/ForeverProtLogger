@@ -1,4 +1,6 @@
 """Score full loadout swaps for one encounter against the exported loadout."""
+import math
+
 import ability_formulas
 import model_modes
 
@@ -12,8 +14,15 @@ def outcomes_at_level(inputs, level):
     c, a = inputs["CHAR"], inputs["ASSUMPTIONS"]
     pooled = inputs["FIGHT"]["MOB_LVL"]
     args = dict(hit=c.get("HIT", 0.0), expertise=c.get("EXP", 0.0))
-    old = ability_formulas.hit_table(c["LEVEL"], round(pooled), **args)
-    new = ability_formulas.hit_table(c["LEVEL"], round(level), **args)
+
+    def table(mob_level):
+        # a median level can fall between two: the mean of the two levels' tables
+        low = math.floor(mob_level)
+        lo, hi = (ability_formulas.hit_table(c["LEVEL"], x, **args) for x in (low, low + 1))
+        share = mob_level - low
+        return {k: lo[k] + share * (hi[k] - lo[k]) for k in OUTCOME_KEYS}
+
+    old, new = table(pooled), table(level)
     return {k: a[k] + new[k] - old[k] for k in OUTCOME_KEYS}
 
 
@@ -32,8 +41,11 @@ def score_profile(model_module, data, fight_overrides, pulls):
     """
     inputs, _, _ = model_modes.merged(model_module, data, "buff_independent")
     level = fight_overrides.get("MOB_LVL")
-    moved = level is not None and round(level) != round(inputs["FIGHT"]["MOB_LVL"])
-    if moved and not any(k in fight_overrides for k in OUTCOME_KEYS):
+    # --formulas has already taken these from the formulas at the encounter's level (marked source "formula")
+    from_formulas = any(isinstance(v, dict) and v.get("source") == "formula"
+                        for k, v in (data.get("ASSUMPTIONS") or {}).items() if k in OUTCOME_KEYS)
+    moved = level is not None and level != inputs["FIGHT"]["MOB_LVL"]
+    if moved and not from_formulas and not any(k in fight_overrides for k in OUTCOME_KEYS):
         fight_overrides = {**fight_overrides, **outcomes_at_level(inputs, level)}
     for key, value in fight_overrides.items():
         for section in ("FIGHT", "ASSUMPTIONS", "TALENTS"):
