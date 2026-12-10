@@ -328,7 +328,7 @@ def short_effect(text):
 SITUATIONS = (
     (re.compile(r"\b(?:Herbalism|Mining|Skinning|Fishing|Enchanting|Engineering|Alchemy|Blacksmithing|"
                 r"Leatherworking|Tailoring|First Aid|Cooking|Lockpicking)\b", re.I), "Non-combat"),
-    (re.compile(r"\bmount(?:ed)? speed\b", re.I), "Mounted, not in combat"),
+    (re.compile(r"\bmount(?:ed)?\b[^.]*\bspeed\b", re.I), "Mounted, not in combat"),
     (re.compile(r"\bswim(?:ming)? speed\b|\bunderwater\b|\bwater breathing\b", re.I), "Underwater"),
     (re.compile(r"\b(?:movement|run) speed\b|\bMinor Speed\b", re.I), "Land movement"),
 )

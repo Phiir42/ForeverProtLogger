@@ -476,3 +476,10 @@ class Movement(unittest.TestCase):
                      "Equip: Run speed increased by 10% when below 20% health."):
             self.assertIsNone(model_modes.movement_line(text), text)
         self.assertEqual(model_modes.movement_line("Enchanted: Minor Speed Increase"), {"Movement speed (%)": 8.0})
+
+    def test_measured_melee_above_one_is_kept_and_mount_speed_is_labeled(self):
+        import model_modes
+        run = m.model(T_PULL=30, MELEE_ACTIVE=1.25, swaps={"slow": {"Movement speed (%)": -25}, "z": {}})["swaps"]
+        self.assertLess(run["slow"]["value"], 0)
+        self.assertEqual(model_modes.effect_caveat("Equip: Mounted movement speed increased by 3%."),
+                         "Mounted, not in combat: Mounted movement speed increased by 3%")
