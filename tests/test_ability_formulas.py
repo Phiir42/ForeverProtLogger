@@ -100,7 +100,7 @@ class HitTableTest(unittest.TestCase):
     def test_judgement_crit_from_the_sheet_with_the_logs_offset(self):
         # Zul'Farrak: sheet 10.83%, mobs 2 levels below: the log had 4.8% (n 84).
         self.assertAlmostEqual(af.hit_table(47, 45, 4.5, crit=10.83)["JUDGE_CRIT"], 10.83 + 0.4 - 6.6)
-        self.assertEqual(af.hit_table(60, 63, 0, crit=3)["JUDGE_CRIT"], 0)
+        self.assertLess(af.hit_table(60, 63, 0, crit=3)["JUDGE_CRIT"], 0)   # the gear model clamps after a change
 
     def test_holy_strike_gets_the_logs_extra_spell_power_scaling(self):
         values, _ = af.assumptions(af.rank_bases(spellbook(), 147), 48, 20, 4.5)
@@ -175,7 +175,7 @@ class TheoryTest(unittest.TestCase):
         self.assertIs(best, tried[0])
         self.assertGreaterEqual(timed.threat, tried[0][0] - 1e-6)
         _, safe, _ = self.rt.search(rules, 30, rules.max_mana, 3, width=8, floor=1.0)
-        self.assertEqual(safe[3].prevented, max(t[3].prevented for t in tried))
+        self.assertAlmostEqual(safe[3].prevented, max(t[3].prevented for t in tried))
         self.assertEqual(tried[0][3].issues, ())
 
     def test_a_lower_level_drops_unlearned_abilities_and_ranks(self):

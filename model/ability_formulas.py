@@ -115,13 +115,14 @@ def mob_armor(mob_level):
     return max(0.0, 50.4 * mob_level - 217)
 
 
-def hit_table(level, mob_level, hit, crit=None):
+def hit_table(level, mob_level, hit, crit=None, expertise=0.0):
     """The model's miss, avoidance and glancing entries for one enemy level (percentages), and Judgement's crit
     chance when the sheet's crit is given."""
     gap = 5 * (mob_level - level)
     base = min(melee_base_miss(gap), 100.0)
     spell = spell_base_miss(mob_level - level)
-    dodge, parry = DODGE_SCALE * base, PARRY_SCALE * base
+    # expertise on the sheet takes off dodge and parry (the gear model then takes off only a change in expertise)
+    dodge, parry = max(0.0, DODGE_SCALE * base - expertise), max(0.0, PARRY_SCALE * base - expertise)
     if dodge + parry > 100:     # far above your level
         dodge, parry = 100 * dodge / (dodge + parry), 100 * parry / (dodge + parry)
     # Misses stay below zero by the hit above the cap: the model takes max(0, miss - hit change), so a hit swap
@@ -132,7 +133,8 @@ def hit_table(level, mob_level, hit, crit=None):
                JUDGE_MISS=min(base - hit, 100.0), CONS_MISS=min(spell - hit, 100.0),
                HSH_MISS=min(max(0.0, spell - hit), 100.0), RET_MISS=min(max(0.0, spell - hit), 100.0))
     if crit is not None:
-        out["JUDGE_CRIT"] = max(0.0, crit - 0.04 * gap + LOG_CALIBRATION["JUDGE_CRIT_OFFSET"])
+        # may be below 0: the gear model adds a crit change first and clamps after
+        out["JUDGE_CRIT"] = crit - 0.04 * gap + LOG_CALIBRATION["JUDGE_CRIT_OFFSET"]
     return out
 
 
@@ -204,13 +206,13 @@ def usable_rank(name, ranks, level):
     return max(known) if known else None
 
 
-def assumptions(bases, level, mob_level, hit, coefficients=None, crit=None):
+def assumptions(bases, level, mob_level, hit, coefficients=None, crit=None, expertise=0.0):
     """ASSUMPTIONS entries derived from formulas, as {key: value}.
 
     Rank bases come from the highest rank usable at this level. Righteous Fury multiplies.
     """
     c = {**DEFAULT_COEFFICIENTS, **(coefficients or {})}
-    out = dict(c, RF="mult", **hit_table(level, mob_level, hit, crit))
+    out = dict(c, RF="mult", **hit_table(level, mob_level, hit, crit, expertise))
     out["C_HSTRIKE"] = c["C_HSTRIKE"] + LOG_CALIBRATION["C_HSTRIKE_EXTRA"]
     out["C_RET"] = c["C_RET"] + LOG_CALIBRATION["C_RET_EXTRA"]
     pick = {name: usable_rank(name, rows, level) for name, rows in bases.items()}

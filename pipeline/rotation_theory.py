@@ -58,7 +58,7 @@ def with_formulas(data, snap, char, mob_level):
     """The export with its ability values (ASSUMPTIONS) taken from ability_formulas for this enemy level."""
     coeffs = coefficients(data)
     bases = af.rank_bases(all_ranks(snap), gear.fe.holy_sp(snap), coeffs)
-    values, _ = af.assumptions(bases, char["LEVEL"], mob_level, char["HIT"], coeffs, char["CRIT"])
+    values, _ = af.assumptions(bases, char["LEVEL"], mob_level, char["HIT"], coeffs, char["CRIT"], char.get("EXP") or 0.0)
     formula = {k: dict(value=v, source="formula") for k, v in values.items()}
     return {**data, "ASSUMPTIONS": {**data["ASSUMPTIONS"], **formula}}
 
@@ -391,7 +391,7 @@ def check(paths, db_path=None):
         ch = Character(data, db, consts, overrides=dict(LEVEL=level))
         fight = {k: ch.fight[k] for k in FIGHT_KEYS}
         values, picked = af.assumptions(ch.bases, level, fight["MOB_LVL"], recorded["HIT"], ch.coefficients,
-                                        pull_crit(data))
+                                        pull_crit(data), recorded.get("EXP") or 0.0)
         a = data["ASSUMPTIONS"]
         lines += [f"## {data['selection'].get('instance') or path.name}: level {level} against level "
                   f"{fight['MOB_LVL']:g}, {data['log_summary']['pulls']} pulls", "",
@@ -412,7 +412,7 @@ def check(paths, db_path=None):
                 lines.append(f"| {HIT_NAMES[key]} at {sp} spell power | {mine:.1f} | {log:.1f} | "
                              f"{diff:+.2f} ({diff / log:+.1%}) |")
                 continue
-            mine = max(0.0, values[key]) if key.endswith("_MISS") else values[key]   # below 0: spare hit
+            mine = max(0.0, values[key]) if key.endswith("_MISS") or key == "JUDGE_CRIT" else values[key]  # below 0: spare
             diff = mine - log
             lines.append(f"| {key} | {mine:.4g} | {log:.4g} | {diff:+.3g} |")
         lines.append("")
