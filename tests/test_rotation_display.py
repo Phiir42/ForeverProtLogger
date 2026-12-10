@@ -357,7 +357,7 @@ class RotationDisplay(Base):
                 ResetAllCombatSessions = function() TestCalls[#TestCalls + 1] = "reset" end,
             }
         """)
-        g.slash("/fpl rotation test")
+        g.advance(5.5)                                                   # runs on its own after login
         db = g.G.FPLRotationDB.api_tests
         idle = db.idle_world.results
         self.assertEqual(idle.C_AssistedCombat, "missing")

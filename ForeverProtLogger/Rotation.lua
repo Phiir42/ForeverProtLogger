@@ -1031,6 +1031,8 @@ events:SetScript("OnEvent", function(_, event, ...)
         if event == "PLAYER_LOGIN" then
             R.rebuild()
             if settings().shown then R.show(true) end
+            -- The out-of-combat API test runs on its own after each login or /reload.
+            if C_Timer and C_Timer.After then C_Timer.After(5, function() if not R.pull then R.saveProbe() end end) end
         elseif event == "PLAYER_REGEN_DISABLED" then R.startPull(); R.dirty = true
         elseif event == "PLAYER_REGEN_ENABLED" then
             R.endPull()
