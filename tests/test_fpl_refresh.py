@@ -5,7 +5,7 @@ import tempfile
 import unittest
 from unittest import mock
 
-import fpl_refresh as fr  # noqa: E402
+import fpl_refresh as fr
 
 
 def pull(start, instance=None, logging=True, level=48):

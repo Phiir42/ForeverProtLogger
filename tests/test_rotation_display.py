@@ -7,7 +7,7 @@ import unittest
 
 from harness import ADDON_DIR, Game
 
-from rotation_search import Action, RotationRules, run_priority  # noqa: E402
+from rotation_search import Action, RotationRules, run_priority
 
 MAIN = os.path.join(ADDON_DIR, "ForeverProtLogger.lua")
 ROTATION = os.path.join(ADDON_DIR, "Rotation.lua")

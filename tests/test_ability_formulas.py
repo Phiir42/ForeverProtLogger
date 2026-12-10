@@ -3,7 +3,7 @@ import unittest
 from dataclasses import replace
 from types import SimpleNamespace
 
-import ability_formulas as af  # noqa: E402
+import ability_formulas as af
 
 # Tooltips of the level-48 spellbook (snapshot #41, Holy spell power 147).
 TIPS = {

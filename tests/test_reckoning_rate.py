@@ -3,8 +3,8 @@ import os
 import tempfile
 import unittest
 
-import reckoning_rate as rr  # noqa: E402
-from test_parse_combatlog import GROX, REVELOSH  # noqa: E402
+import reckoning_rate as rr
+from test_parse_combatlog import GROX, REVELOSH
 
 ME = 'Player-1-00000001,"Tank-Realm",0x511,0x0'
 MOB = 'Creature-0-1-0-1-100-0000000001,"Ogre",0xa48,0x0'

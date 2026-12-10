@@ -8,8 +8,8 @@ import tempfile
 import unittest
 
 
-from harness import Game  # noqa: E402
-import fpl_export as fe  # noqa: E402
+from harness import Game
+import fpl_export as fe
 
 SHARED = ("spellbook", "talents", "equipped", "bags")
 NO_LOG = 'ForeverProtLoggerDB = { settings = { autolog = false } }'

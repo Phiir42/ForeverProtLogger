@@ -9,8 +9,8 @@ import os
 import sys
 import time
 
-import test_rotation_display as trd  # noqa: E402
-from harness import Game  # noqa: E402
+import test_rotation_display as trd
+from harness import Game
 
 _load = Game._load_mock
 

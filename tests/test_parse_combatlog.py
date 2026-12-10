@@ -14,7 +14,7 @@ import shutil
 import tempfile
 import unittest
 
-import parse_combatlog as pc  # noqa: E402
+import parse_combatlog as pc
 
 ME = "Player-6925-003DB1F8"
 OTHER = "Player-0000-0000BEEF"      # stands in for a group member's GUID

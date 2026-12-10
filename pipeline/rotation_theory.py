@@ -21,7 +21,7 @@ from rotation_calibration import calibrate
 from rotation_report import CRUSADER, FURY, GROUND, JUDGE, SHIELD, STRIKE, SWIFT, priorities
 from rotation_search import Action, RotationRules, optimize, run_priority
 
-import ability_formulas as af  # noqa: E402
+import ability_formulas as af
 
 FORMULA_KEYS = ("SOF_BASE", "JOF_BASE", "HSTRIKE_BASE", "CONS_TICK", "HSHIELD_DMG", "OWN_MISS", "MOB_DODGE",
                 "MOB_PARRY", "GLANCE", "JUDGE_MISS", "JUDGE_CRIT", "CONS_MISS", "HSH_MISS")

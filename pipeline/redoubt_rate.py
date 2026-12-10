@@ -13,7 +13,7 @@ import collections
 import math
 import sys
 
-import parse_combatlog as pc  # noqa: E402
+import parse_combatlog as pc
 
 PROC_EVENTS = ("SPELL_AURA_APPLIED", "SPELL_AURA_REFRESH")
 

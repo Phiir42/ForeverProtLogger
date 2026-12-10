@@ -15,9 +15,9 @@ import unittest
 from unittest import mock
 
 
-import fpl_export as fe  # noqa: E402
-import parse_combatlog as pc  # noqa: E402
-import target_effects as te  # noqa: E402
+import fpl_export as fe
+import parse_combatlog as pc
+import target_effects as te
 
 ME = "Player-1-0000TEST"
 OTHER = "Player-1-0000OTHR"

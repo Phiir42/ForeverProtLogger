@@ -4,8 +4,8 @@ import unittest
 
 import yaml
 
-import prescore_items as pi  # noqa: E402
-import build_item_scores as bis  # noqa: E402
+import prescore_items as pi
+import build_item_scores as bis
 
 ROOT = Path(__file__).resolve().parents[1]
 

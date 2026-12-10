@@ -16,7 +16,7 @@ import os
 import re
 import unittest
 
-from harness import Game, FIXTURES_DIR, REPO_DIR, read_text  # noqa: E402
+from harness import Game, FIXTURES_DIR, REPO_DIR, read_text
 
 FIXTURE_ADDON = os.path.join(FIXTURES_DIR, "ForeverProtLogger-0.1.3.lua")
 PROBE_FILE = os.path.join(REPO_DIR, "docs", "probe", "probe-0.1.3.txt")

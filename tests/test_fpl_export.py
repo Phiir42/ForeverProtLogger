@@ -18,7 +18,7 @@ import local_data
 from unittest.mock import patch
 
 
-import fpl_export as fe  # noqa: E402
+import fpl_export as fe
 
 CONSTS = fe.load_constants()
 

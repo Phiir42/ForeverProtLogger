@@ -27,7 +27,7 @@ import math
 import os
 import sys
 
-import parse_combatlog as pc  # noqa: E402
+import parse_combatlog as pc
 
 LOCKOUT_S = 1.5
 RECKONING_NODE = 105627

@@ -29,8 +29,8 @@ import collections
 import math
 import sys
 
-import fpl_export as fe  # noqa: E402
-import parse_combatlog as pc  # noqa: E402
+import fpl_export as fe
+import parse_combatlog as pc
 
 HIT_EVENTS = ("SPELL_DAMAGE", "SPELL_PERIODIC_DAMAGE", "DAMAGE_SHIELD", "RANGE_DAMAGE")
 PHYSICAL = 1

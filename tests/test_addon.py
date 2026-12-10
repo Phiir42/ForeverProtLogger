@@ -29,7 +29,7 @@ import os
 import re
 import unittest
 
-from harness import DEFAULT_STEP, FIXTURES_DIR, Game, parse_sv_with_slpp, slpp_view, write_saved_variables  # noqa: E402
+from harness import DEFAULT_STEP, FIXTURES_DIR, Game, parse_sv_with_slpp, slpp_view, write_saved_variables
 
 SV_V1 = os.path.join(FIXTURES_DIR, "sv_v1_real.lua")
 VERSION = "0.5.0"

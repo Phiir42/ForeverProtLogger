@@ -20,7 +20,7 @@ import re
 import symtable
 import unittest
 
-from harness import DEFAULT_STEP, TESTS_DIR, Game, parse_sv_with_slpp, read_text, to_py  # noqa: E402
+from harness import DEFAULT_STEP, TESTS_DIR, Game, parse_sv_with_slpp, read_text, to_py
 import test_addon as T  # noqa: E402  (defines constants and classes only; nothing runs on import)
 
 ADDON_TESTS = os.path.join(TESTS_DIR, "test_addon.py")

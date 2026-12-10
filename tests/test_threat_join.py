@@ -15,8 +15,8 @@ import unittest
 import local_data
 
 
-import fpl_export as fe  # noqa: E402
-import threat_join as tj  # noqa: E402
+import fpl_export as fe
+import threat_join as tj
 
 ME = "Player-1-0000TEST"
 MOB_A = "Creature-0-1-209-1-5650-00000000AA"

@@ -1,7 +1,7 @@
 """Resistance in the model: it scales the logged magic damage of its school by the change in the average resisted."""
 import unittest
 
-import forever_prot_weights_model as m  # noqa: E402
+import forever_prot_weights_model as m
 
 
 class Resistance(unittest.TestCase):

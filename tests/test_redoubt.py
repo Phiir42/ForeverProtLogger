@@ -2,7 +2,7 @@
 import os
 import unittest
 
-import forever_prot_weights_model as m  # noqa: E402
+import forever_prot_weights_model as m
 
 
 class Redoubt(unittest.TestCase):
