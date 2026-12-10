@@ -37,7 +37,7 @@ end
 
 -- Each control: kind, variable, label, tooltip, default, getter, setter (and options or slider bounds).
 O.CONTROLS = {
-    { header = "Rotation display" },
+    { header = "Rotation display", text = "The panel with the next ability. Drag it to move it." },
     { "check", "shown", "Show the rotation display", "The panel with the next ability and the priority list.", true,
         function() return rotationSettings().shown ~= false end,
         function(v) rotation(v and "show" or "hide") end },
@@ -50,6 +50,8 @@ O.CONTROLS = {
     { "slider", "scale", "Scale", "The display's size.", 1,
         function() return tonumber(rotationSettings().scale) or 1 end,
         function(v) rotation("scale", math.floor(v * 100 + 0.5) / 100) end, min = 0.5, max = 2, step = 0.05 },
+    { "button", "reset", "Reset position", "Moves the display back to its starting place.", "Reset",
+        run = function() rotation("reset") end },
     { "dropdown", "profile", "Pull size", "Which order the display follows. Auto counts the enemies on your threat table.",
         "auto", function() return rotationSettings().profile or "auto" end,
         function(v) rotation(v) end, options = PROFILES },
@@ -57,7 +59,7 @@ O.CONTROLS = {
         "The proc glow on the next ability's buttons, and on the self-buffs out of combat.", true,
         function() return rotationSettings().buttons ~= false end,
         function(v) if (rotationSettings().buttons ~= false) ~= v then rotation("buttons") end end },
-    { header = "Logging" },
+    { header = "Logging", text = "What the addon records for the gear scores and the rotation model on your PC." },
     { "dropdown", "autolog", "Combat logging", "Where the addon switches the game's combat log on.", "on",
         function()
             local v = main("autolog")
@@ -67,7 +69,7 @@ O.CONTROLS = {
     { "check", "threat", "Threat samples in pulls", "Record your threat on the target during each pull.", true,
         function() return main("threat") == true end,
         function(v) fpl("threat " .. (v and "on" or "off")) end },
-    { header = "Other" },
+    { header = "Other", text = "The minimap button and troubleshooting." },
     { "check", "minimap", "Minimap button",
         "The button on the minimap, or in EllesmereUI's minimap button group.", true,
         function() return type(FPLLauncher) == "table" and FPLLauncher.shown() or false end,
@@ -76,6 +78,21 @@ O.CONTROLS = {
         function() return main("debug") == true end,
         function(v) fpl("debug " .. (v and "on" or "off")) end },
 }
+
+function O.version()
+    local fn = (C_AddOns and C_AddOns.GetAddOnMetadata) or GetAddOnMetadata
+    local ok, v = pcall(fn, NAME, "Version")
+    return ok and type(v) == "string" and v or nil
+end
+
+-- Tells the open page that settings changed elsewhere (a /fpl command, the minimap button), so its controls
+-- read them again. Only after a command, never on a timer.
+function O.refresh()
+    if not (O.category and type(Settings) == "table" and type(Settings.NotifyUpdate) == "function") then return end
+    for _, c in ipairs(O.CONTROLS) do
+        if c[2] and c[1] ~= "button" then pcall(Settings.NotifyUpdate, "FPL_" .. c[2]) end
+    end
+end
 
 local function varType(kind)
     local t = Settings.VarType
@@ -87,10 +104,18 @@ end
 -- The page in the game's Settings API.
 local function buildSettings()
     local category, layout = Settings.RegisterVerticalLayoutCategory(NAME)
+    local headers = layout and type(CreateSettingsListSectionHeaderInitializer) == "function"
+    if headers then
+        layout:AddInitializer(CreateSettingsListSectionHeaderInitializer(NAME .. " " .. (O.version() or ""),
+            "Gear scores in item tooltips and a rotation display for Protection paladins."))
+    end
     for _, c in ipairs(O.CONTROLS) do
         if c.header then
-            if layout and type(CreateSettingsListSectionHeaderInitializer) == "function" then
-                layout:AddInitializer(CreateSettingsListSectionHeaderInitializer(c.header))
+            -- The description is the header's tooltip where the client draws one.
+            if headers then layout:AddInitializer(CreateSettingsListSectionHeaderInitializer(c.header, c.text)) end
+        elseif c[1] == "button" then
+            if layout and type(CreateSettingsButtonInitializer) == "function" then
+                layout:AddInitializer(CreateSettingsButtonInitializer(c[3], c[5], c.run, c[4], true))
             end
         else
             local kind, var, label, tip, default, get, set = c[1], c[2], c[3], c[4], c[5], c[6], c[7]
@@ -124,11 +149,18 @@ local function buildLegacy()
     panel.name = NAME
     local title = panel:CreateFontString(nil, "ARTWORK", "GameFontNormalLarge")
     title:SetPoint("TOPLEFT", 16, -16)
-    title:SetText(NAME)
+    title:SetText(NAME .. " " .. (O.version() or ""))
     local y = -48
     local boxes = {}
     for _, c in ipairs(O.CONTROLS) do
-        if c[1] == "check" then
+        if c[1] == "button" then
+            local b = CreateFrame("Button", nil, panel, "UIPanelButtonTemplate")
+            b:SetSize(140, 22)
+            b:SetPoint("TOPLEFT", 20, y)
+            b:SetText(c[3])
+            b:SetScript("OnClick", c.run)
+            y = y - 30
+        elseif c[1] == "check" then
             local box = CreateFrame("CheckButton", nil, panel, "UICheckButtonTemplate")
             box:SetPoint("TOPLEFT", 16, y)
             local label = panel:CreateFontString(nil, "ARTWORK", "GameFontHighlight")

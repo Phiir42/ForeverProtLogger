@@ -804,6 +804,17 @@ local function pin(f, scale)
     settings().point = { "TOPLEFT", "BOTTOMLEFT", left, top }
 end
 
+-- The saved position, or the starting place right of and below the screen's centre.
+function R.place(f)
+    local p = settings().point
+    f:ClearAllPoints()
+    if type(p) == "table" and type(p[1]) == "string" and type(p[3]) == "number" and type(p[4]) == "number" then
+        f:SetPoint(p[1], UIParent, p[2] or p[1], p[3], p[4])
+    else
+        f:SetPoint("CENTER", UIParent, "CENTER", 300, -120)
+    end
+end
+
 local function build()
     if frame then return frame end
     local s = settings()
@@ -812,12 +823,7 @@ local function build()
     local bg = frame:CreateTexture(nil, "BACKGROUND")
     bg:SetAllPoints(frame)
     bg:SetColorTexture(0, 0, 0, 0.45)
-    local p = s.point
-    if type(p) == "table" and type(p[1]) == "string" and type(p[3]) == "number" and type(p[4]) == "number" then
-        frame:SetPoint(p[1], UIParent, p[2] or p[1], p[3], p[4])
-    else
-        frame:SetPoint("CENTER", UIParent, "CENTER", 300, -120)
-    end
+    R.place(frame)
     frame:SetMovable(true)
     frame:EnableMouse(true)
     frame:SetClampedToScreen(true)
@@ -1112,6 +1118,10 @@ function R.command(arg, say, value)
             if s.point then pin(frame, n) else frame:SetScale(n) end
         end
         say("rotation display scale " .. n)
+    elseif arg == "reset" then
+        s.point = nil
+        if frame then R.place(frame) end
+        say("rotation display moved back to its starting place")
     elseif arg == "fade" then
         s.fade = s.fade == false
         R.dirty = true
@@ -1134,6 +1144,7 @@ function R.command(arg, say, value)
         say("/fpl rotation auto|boss|1|2-4|5+  pick the pull size (now " .. s.profile .. ")")
         say("/fpl rotation lock           lock or unlock the display's position (now " .. (s.locked and "locked" or "unlocked") .. ")")
         say("/fpl rotation scale <0.5-2>  the display's size (now " .. tostring(s.scale or 1) .. ")")
+        say("/fpl rotation reset          move the display back to its starting place")
         say("/fpl rotation fade           fade the display out of combat with no enemy targeted (now "
             .. (s.fade == false and "off" or "on") .. ")")
         say("/fpl rotation buttons        turn the action bar highlight on or off")

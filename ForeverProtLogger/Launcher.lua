@@ -40,6 +40,7 @@ function L.click(button)
         if type(FPLRotation) == "table" then
             local shown = FPLRotation.ui and FPLRotation.ui.frame and FPLRotation.ui.frame:IsShown()
             FPLRotation.command(shown and "hide" or "show", function() end)
+            if type(FPLOptions) == "table" and FPLOptions.refresh then FPLOptions.refresh() end
         end
     elseif type(FPLOptions) == "table" then
         FPLOptions.open()

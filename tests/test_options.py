@@ -32,6 +32,16 @@ function Settings.CreateDropdown(category, setting, options)
 end
 function Settings.RegisterAddOnCategory(category) FPLTestCategory = category end
 function Settings.OpenToCategory(id) FPLTestOpened = id end
+FPLTestHeaders, FPLTestButtons, FPLTestNotified = {}, {}, {}
+function Settings.NotifyUpdate(variable) FPLTestNotified[#FPLTestNotified + 1] = variable end
+function CreateSettingsListSectionHeaderInitializer(name, tooltip)
+    FPLTestHeaders[#FPLTestHeaders + 1] = { name = name, tooltip = tooltip }
+    return {}
+end
+function CreateSettingsButtonInitializer(name, text, click, tooltip)
+    FPLTestButtons[name] = { text = text, click = click, tooltip = tooltip }
+    return {}
+end
 """
 MINIMAP_STUB = """
 local m = CreateFrame("Frame", "Minimap", UIParent)
@@ -61,7 +71,7 @@ class Options(unittest.TestCase):
         names = sorted(g.G.FPLTestSettings.keys())
         self.assertEqual(names, sorted("FPL_" + n for n in (
             "shown", "fade", "locked", "scale", "profile", "buttons", "autolog", "threat", "minimap", "debug")))
-        self.assertEqual(g.G.FPLTestInitializers, 10)
+        self.assertEqual(g.G.FPLTestInitializers, 10)                  # and one button
         options = self.setting("profile").options
         self.assertEqual([options[i].value for i in range(1, len(options) + 1)], ["auto", "boss", "1", "2-4", "5+"])
 
@@ -97,6 +107,33 @@ class Options(unittest.TestCase):
     def text_title(self):
         ui = self.g.G.FPLRotation.ui
         return ui.title.GetText(ui.title)
+
+    def test_version_descriptions_reset_and_refresh(self):
+        g = self.start()
+        headers = g.G.FPLTestHeaders
+        version = g.G.C_AddOns.GetAddOnMetadata("ForeverProtLogger", "Version")
+        self.assertTrue(version)
+        self.assertEqual(headers[1].name, "ForeverProtLogger " + version)
+        described = [headers[i] for i in range(2, len(headers) + 1)]
+        self.assertEqual([h.name for h in described], ["Rotation display", "Logging", "Other"])
+        self.assertTrue(all(h.tooltip for h in described))
+        # Reset position: the button and /fpl rotation reset put the display back at its starting place.
+        db = g.G.FPLRotationDB.settings
+        db.point = g.to_lua(["TOPLEFT", "BOTTOMLEFT", 10, 20])
+        button = g.G.FPLTestButtons["Reset position"]
+        self.assertEqual(button.text, "Reset")
+        button.click()
+        self.assertIsNone(g.G.FPLRotationDB.settings.point)
+        frame = g.G.FPLRotationFrame
+        self.assertEqual(frame.GetPoint(frame)[0], "CENTER")
+        self.assertTrue(any("rotation reset" in line for line in g.slash("/fpl rotation help")))
+        # A /fpl command tells the open page to read every setting again.
+        g.lua.execute("FPLTestNotified = {}")
+        g.slash("/fpl rotation lock")
+        notified = list(g.G.FPLTestNotified.values())
+        self.assertIn("FPL_locked", notified)
+        self.assertIn("FPL_debug", notified)
+        self.assertNotIn("FPL_reset", notified)
 
     def test_fade_follows_the_slash_command(self):
         g = self.start()

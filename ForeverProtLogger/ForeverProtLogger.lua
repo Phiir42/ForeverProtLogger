@@ -3390,4 +3390,6 @@ SlashCmdList["FPL"] = function(msg)
     if not DB then U.say("not initialised yet"); return end
     local ok, err = pcall(Cmd.run, msg)
     if not ok then U.error("/fpl " .. tostring(msg), err) end
+    -- An open settings page reads the changed setting again.
+    if type(FPLOptions) == "table" and type(FPLOptions.refresh) == "function" then pcall(FPLOptions.refresh) end
 end
