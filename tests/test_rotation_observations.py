@@ -1,12 +1,11 @@
 """Tests of pipeline/rotation_observations.py: spellbook ranks, global cooldowns and talent-adjusted cooldowns, and
 the player's ordered casts, costs and enemy health in a pull."""
 
-import sys
 import tempfile
 import unittest
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "pipeline"))
+import checkout_paths  # noqa: F401  (pipeline/ and model/ on the import path)
 import rotation_observations as observations
 
 

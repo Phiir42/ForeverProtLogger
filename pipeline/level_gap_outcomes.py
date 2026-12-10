@@ -14,11 +14,9 @@ import collections
 import math
 import time
 from pathlib import Path
-import sys
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
-import fpl_export as fe  # noqa: E402
-import parse_combatlog as pc  # noqa: E402
+import fpl_export as fe
+import parse_combatlog as pc
 
 KINDS = ("melee", "Holy Strike", "Seal of Fury", "Judgement of Fury")
 OUTCOMES = ("crit", "glance", "miss", "dodge", "parry")

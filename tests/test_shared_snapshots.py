@@ -4,16 +4,13 @@ The older snapshot holds {same_as = <newer id>}; the addon reads it back with Sn
 load_sv returns whole snapshots. Requested by Chris on 2026-12-10 to make the saved file smaller.
 """
 import os
-import sys
 import tempfile
 import unittest
 
-_HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, _HERE)
-sys.path.insert(0, os.path.join(os.path.dirname(_HERE), "pipeline"))
 
-from harness import Game  # noqa: E402
-import fpl_export as fe  # noqa: E402
+from harness import Game
+import checkout_paths  # noqa: F401  (pipeline/ and model/ on the import path)
+import fpl_export as fe
 
 SHARED = ("spellbook", "talents", "equipped", "bags")
 NO_LOG = 'ForeverProtLoggerDB = { settings = { autolog = false } }'

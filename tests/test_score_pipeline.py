@@ -16,7 +16,7 @@ from test_model_modes import inputs_file
 from test_parse_combatlog import MINI_LOG
 
 ROOT = Path(ADDON_DIR).parents[1]
-sys.path.insert(0, str(ROOT / "pipeline"))
+import checkout_paths  # noqa: F401  (pipeline/ and model/ on the import path)
 import build_item_scores as scores  # noqa: E402
 
 fe = scores.fe

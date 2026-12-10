@@ -9,17 +9,15 @@ import datetime as dt
 import io
 import os
 import re
-import sys
 import tempfile
 import unittest
 
 import local_data
 
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-sys.path.insert(0, os.path.join(ROOT, "pipeline"))
 
-import fpl_export as fe  # noqa: E402
-import threat_join as tj  # noqa: E402
+import checkout_paths  # noqa: F401  (pipeline/ and model/ on the import path)
+import fpl_export as fe
+import threat_join as tj
 
 ME = "Player-1-0000TEST"
 MOB_A = "Creature-0-1-209-1-5650-00000000AA"
