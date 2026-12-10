@@ -52,7 +52,9 @@ FIGHT = dict(MOB_LVL=41,         # LOG Krol'dok 6 Dec: median attacker level 41 
              MOB_ARMOR=1849,     # LOG: median armor of mobs you hit
              # share of the non-swing damage taken (1 - PHYS_SHARE part) by magic school; the rest is physical
              # specials, Holy or untyped. Measured per export; 0 here, so the default output has no resistance weights.
-             MAG_FIRE=0.0, MAG_NATURE=0.0, MAG_FROST=0.0, MAG_SHADOW=0.0, MAG_ARCANE=0.0)
+             MAG_FIRE=0.0, MAG_NATURE=0.0, MAG_FROST=0.0, MAG_SHADOW=0.0, MAG_ARCANE=0.0,
+             # resistance worn during the logged pulls; None: the same as CHAR's
+             LOG_RES_FIRE=None, LOG_RES_NATURE=None, LOG_RES_FROST=None, LOG_RES_SHADOW=None, LOG_RES_ARCANE=None)
 # ---- Talents (0/24/12, 6 Dec 2026) ----
 TALENTS = dict(
     HOLY_SHIELD=True, HS_BLOCK=0.24,    # LOG pooled: Dec 1 +30.5+/-4.2, Dec 5 +19.4+/-2.2, Dec 6 +28.7+/-3.0 -> 23.8 (logs disagree, p~0.01)
@@ -272,7 +274,9 @@ def model(c=CHAR, f=FIGHT, t=TALENTS, a=ASSUMPTIONS, swaps=None, only_stamina_we
     base['HEAL_PS'] = 0.0                 # healing per second from use effects (a swap's change only)
     for sch in RES_SCHOOLS:
         base['RES_' + sch] = c.get('RES_' + sch) or 0
-    kept0 = {sch: 1 - resist_mean(base['RES_' + sch], f['MOB_LVL']) for sch in RES_SCHOOLS}
+    # the logged magic damage passed the resistance worn then (FIGHT LOG_RES_<S>), else the recorded one
+    kept0 = {sch: 1 - resist_mean(base['RES_' + sch] if f.get('LOG_RES_' + sch) is None else f['LOG_RES_' + sch],
+                                  f['MOB_LVL']) for sch in RES_SCHOOLS}
     T_P = a['T_PULL']
 
     def evaluate(st):
@@ -302,7 +306,7 @@ def model(c=CHAR, f=FIGHT, t=TALENTS, a=ASSUMPTIONS, swaps=None, only_stamina_we
         phys_in = r * (sr['hit'] * Dr + sr['crit'] * 2 * Dr + sr['blk'] * max(0.0, Dr - st['BV'])
                        + sr['bcrit'] * max(0.0, 2 * Dr - st['BV']))
         mag = r * f['MOB_RAW_HIT'] * (1 - f['PHYS_SHARE']) / f['PHYS_SHARE']
-        # the logged magic damage already passed your recorded resistance; more resistance scales its school's share
+        # the logged magic damage passed the resistance worn during the pulls; today's scales its school's share
         mag *= 1 - sum((f.get('MAG_' + sch) or 0) * (1 - (1 - resist_mean(st['RES_' + sch], f['MOB_LVL'])) / kept0[sch])
                        for sch in RES_SCHOOLS)
         gross = phys_in + rf * mag

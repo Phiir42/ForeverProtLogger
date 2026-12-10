@@ -6,6 +6,8 @@
 - On the Zul'Farrak run of 9 Dec, Gahz'rilla's frost damage gives Frost resistance 0.41 Stamina per point; Fire resistance is worth about 0.06 in packs. Wailing Caverns' non-swing damage was all Nature.
 - Each resistance comes from the client twice (`RESISTANCE<n>_NAME` and `ITEM_MOD_<SCHOOL>_RESISTANCE_SHORT`); only the first is counted. Holy resistance stays unscored and is named on the item.
 
+- From review: magic damage logged in older gear is projected from the resistance worn then (FIGHT `LOG_RES_<S>`, from the snapshots in effect at the pulls) to today's. Resistance buffs (Shadow Protection, Mark of the Wild) come off the buff-independent character, by school. `build_item_scores.py` stops on an export from before resistances were read. A tooltip estimate counts a resistance once though the game lists it under two tokens.
+
 ## 0.5.0 (2026-12-10): rotation display in game
 
 - `Rotation.lua` shows the rotation comparison's shared priority for the pull size in a movable frame, with the model's condition for each ability, and marks the ability to use next from the player's own casts. `rotation_report.py --addon-data` writes the table (`RotationData.lua`), and `deploy.ps1` installs it. `/fpl rotation` shows or hides it, picks the pull size and prints what the last pull let it read.

@@ -135,7 +135,15 @@ def encounter_inputs(group, consts):
     return {k: v for k, v in values.items() if v is not None}, fallback, samples
 
 
+def check_resistances(data):
+    """An export from before resistances were read has no CHAR RES_<S>: scores would take its resistance as 0."""
+    char = (data.get("CHAR") or {}).get("buff_independent") or {}
+    if not any(k.startswith("RES_") for k in char):
+        raise ValueError("This export has no resistances (it is from an older fpl_export): export it again")
+
+
 def build(data, db, consts, paths=None):
+    check_resistances(data)
     snap, records, talents = saved_character(data, db, consts)
     data = {**data, "items": records}
     observations = match_recordings(data, consts, paths)
@@ -182,7 +190,10 @@ def build(data, db, consts, paths=None):
     return dict(**extra, schema=1, character_guid=snap["header"]["guid"], level=fe.level_of(snap), snapshot_id=snap["id"],
                 zone=zone, combat_levels=data["selection"]["pull_levels"], equipped=equipped, talents=talents,
                 profiles=profiles, items=items, omitted=omitted, slots=records["slots"], item_stats={
-                    k: v for k, v in consts["item_stats"].items() if isinstance(v, str)})
+                    k: v for k, v in consts["item_stats"].items() if isinstance(v, str)},
+                # the second token each resistance comes with (RESISTANCE<n>_NAME is the one scored)
+                item_stats_twice=[t for t in consts.get("item_stats_ignored") or []
+                                  if re.fullmatch(r"ITEM_MOD_[A-Z]+_RESISTANCE_SHORT", t)])
 
 
 def lua(value):

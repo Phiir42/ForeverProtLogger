@@ -1369,11 +1369,14 @@ EFFECT_PATTERNS = [
     (r"\b[Ii]ncreases spell damage and healing by (?:up to )?" + _N, "sp"),
     (r"\b(\d+)% haste", "haste_pct"),
     (r"\ball resistances (?:are )?increased by " + _N, "resist"),
-    (r"\b(?:Shadow|Fire|Frost|Nature|Arcane) resistance (?:is )?increased by " + _N, "resist"),
+    # one school: resist_fire, resist_shadow, ... ("resist" alone is all of them)
+    *((rf"\b{sch} resistance (?:is )?increased by " + _N, "resist_" + sch.lower())
+      for sch in ("Shadow", "Fire", "Frost", "Nature", "Arcane")),
     (r"\b[Ii]ncreases (?:the target's |your |their )?(?:melee )?[Aa]ttack [Pp]ower by " + _N, "ap"),
     (r"\b[Rr]anged [Aa]ttack [Pp]ower (?:is )?increased by " + _N, None),
     (r"\bIncreases (?:the target's |your |their )?[Rr]anged [Aa]ttack [Pp]ower by " + _N, None),
-    (r"\bIncreases (?:Shadow|Fire|Frost|Nature|Arcane) [Rr]esistance by " + _N, "resist"),
+    *((rf"\bIncreases {sch} [Rr]esistance by " + _N, "resist_" + sch.lower())
+      for sch in ("Shadow", "Fire", "Frost", "Nature", "Arcane")),
     (r"\b[Cc]hance for a melee, ranged,? or spell critical(?: strike)? by (\d+(?:\.\d+)?)%", "crit_pct"),
     (r"\b[Cc]hance to hit (?:with all spells and attacks )?by (\d+(?:\.\d+)?)%", "hit_pct"),
 ]
@@ -1907,6 +1910,29 @@ def unit_stat(st, i):
     return num(lua_array_value(row, 2))
 
 
+def snapshot_resistances(snap):
+    """{school: total resistance} from a snapshot's UnitResistance rows (schools 2-6), where readable."""
+    st = snap.get("stats") or {}
+    out = {}
+    for i, sch in enumerate(RES_SCHOOLS, start=3):
+        r = num(lua_array_value(lua_array_value(st.get("UnitResistance"), i), 2))
+        if r is not None:
+            out[sch] = r
+    return out
+
+
+def resistances_in_pulls(snaps, in_effect):
+    """Pull-weighted mean resistance per school over the snapshots in effect at the pulls: the resistance the
+    logged magic damage already passed."""
+    by_id = {s.get("id"): s for s in snaps}
+    sums, weights = {}, {}
+    for sid, k in in_effect.items():
+        for sch, r in snapshot_resistances(by_id.get(sid) or {}).items():
+            sums[sch] = sums.get(sch, 0) + r * k
+            weights[sch] = weights.get(sch, 0) + k
+    return {sch: sums[sch] / weights[sch] for sch in sums}
+
+
 def char_recorded(snap, auras):
     st, h = snap.get("stats") or {}, snap.get("header") or {}
     c = {}
@@ -1972,7 +1998,7 @@ def weapon_buff_names(snap):
 def shows_in_stats(buff):
     """Whether a classified buff changes a stat char_recorded compares: not resistances or periodic mana, and not a
     camp's mana per 5 seconds, which GetManaRegen leaves out."""
-    keys = set(buff["effects"]) - {"resist", "mana_per_s"}
+    keys = {k for k in buff["effects"] if not k.startswith("resist")} - {"mana_per_s"}
     if buff["kind"] == "camp":
         keys.discard("mp5")
     return bool(keys)
@@ -2087,6 +2113,10 @@ def buff_independent(rec, auras, consts, conv, items, weapon):
         setv("MP5", val["MP5"] - flat("mp5"), f"{-flat('mp5'):+} MP5 from buffs")
     if flat("sp"):
         setv("SP", val["SP"] - flat("sp"), f"{-flat('sp'):+} spell power from buffs")
+    for sch in RES_SCHOOLS:                     # Shadow Protection, Mark of the Wild and the like
+        dres = flat("resist") + flat("resist_" + sch.lower())
+        if dres and val.get("RES_" + sch) is not None:
+            setv("RES_" + sch, max(0, val["RES_" + sch] - dres), f"{-dres:+} {sch.lower()} resistance from buffs")
     haste = 1.0
     for b in removed:
         haste *= 1 + b["effects"].get("haste_pct", 0) / 100
@@ -3240,6 +3270,7 @@ def build(args, consts, out=None):
     n = len(matched)
     P = f"pulls:n={n}"
     summ = lv["summary"]
+    log_res = resistances_in_pulls(snaps, vs_pulls["snapshots_in_effect"])
     fight = {
         "MOB_LVL": V(lv["MOB_LVL"], P, n=lv.get("MOB_LVL|n"), se=rnd(se.get("MOB_LVL"), 2),
                      note="median level of the mobs that attacked you (those whose level the log shows)"),
@@ -3260,6 +3291,10 @@ def build(args, consts, out=None):
         if lv.get("MAG_" + sch) is not None:
             fight["MAG_" + sch] = V(rnd(lv["MAG_" + sch], 3), P,
                                     note=f"{sch.lower()} share of the non-swing damage you took (landed + absorbed)")
+            if sch in log_res:
+                fight["LOG_RES_" + sch] = V(rnd(log_res[sch], 1), "snapshot",
+                                            note=f"{sch.lower()} resistance in the snapshots in effect at the pulls "
+                                                 "(buffs at snapshot time included)")
     tal_v = talent_values(tal, book, lv, se, n)
     te_check = target_effects_check(matched) if absorbs_read else None
     if te_check and te_check["note"]:

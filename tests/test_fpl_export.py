@@ -160,6 +160,11 @@ class BuffIndependent(unittest.TestCase):
         self.assertEqual([b["name"] for b in removed], ["Power Word: Fortitude"])
         self.assertEqual(c["STR"]["value"], 150)            # untouched
 
+    def test_resistance_buffs_come_off_their_school(self):
+        auras = [buff("Shadow Protection", "group", resist_shadow=60), buff("Mark of the Wild", "group", resist=20)]
+        c, *_ = self.run_bi(auras, RES_SHADOW=87, RES_FIRE=27)
+        self.assertEqual((c["RES_SHADOW"]["value"], c["RES_FIRE"]["value"]), (7, 7))
+
     def test_world_buff_health_mp5_and_haste(self):
         auras = [buff("Warchief's Blessing", "world", hp=300, mp5=10, haste_pct=15)]
         c, *_ = self.run_bi(auras)
@@ -642,8 +647,8 @@ class BuffTexts(unittest.TestCase):
     def test_resistance_disagreement_is_reported(self):
         snap = dict(auras=[aura(10957, "Shadow Protection", "Shadow resistance increased by 48.")])
         (rec,) = fe.classify_auras(snap, CONSTS, {})
-        self.assertEqual(rec["effects"], {"resist": 48})
-        self.assertIn("resist 48 differs", rec["notes"][0])
+        self.assertEqual(rec["effects"], {"resist_shadow": 48})
+        self.assertIn("resist_shadow 48 differs", rec["notes"][0])
 
     def test_tooltip_buff_with_a_number_it_cant_read_stops(self):
         snap = dict(auras=[aura(1249519, "Well Fed", "Increases Stamina by 12 and your Frobs by 8.")])
