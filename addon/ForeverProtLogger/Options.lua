@@ -103,7 +103,7 @@ O.CONTROLS = {
 -- One line for a first run: what to do on the PC when no scores or rotation table are installed.
 function O.firstRun()
     if FPLGearScores == nil and FPLRotationData == nil then
-        return "Nothing from your PC yet: run scripts\\fpl_refresh.py there, then /reload."
+        return "Nothing from your PC yet: run pipeline\\fpl_refresh.py there, then /reload."
     end
 end
 

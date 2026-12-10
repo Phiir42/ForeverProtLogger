@@ -146,7 +146,7 @@ class Options(unittest.TestCase):
         self.assertTrue(version)
         self.assertEqual(headers[1].name, "ForeverProtLogger " + version)
         # The test client has no PC tables, so the first-run line follows the version.
-        self.assertTrue(headers[2].name.startswith("Nothing from your PC yet: run scripts\\fpl_refresh.py"))
+        self.assertTrue(headers[2].name.startswith("Nothing from your PC yet: run pipeline\\fpl_refresh.py"))
         described = [headers[i] for i in range(3, len(headers) + 1)]
         self.assertEqual([h.name for h in described], ["Rotation panel", "Logging", "Other"])
         self.assertTrue(all(h.tooltip for h in described))
