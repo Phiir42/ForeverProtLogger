@@ -768,14 +768,18 @@ local AURAS = { "Devotion Aura", "Retribution Aura", "Fire Resistance Aura", "Fr
 local ALL_AURAS = { ["Concentration Aura"] = true, ["Sanctity Aura"] = true }
 for _, n in ipairs(AURAS) do ALL_AURAS[n] = true end
 
--- The pull size's gear score profile, or nil without the PC's table.
+-- The pull size's gear score profile, or nil. The table must be this character's at this level, and the profile
+-- must be this pull size's: another encounter's aura values can pick a different aura.
 local function scoreProfile(profile)
     local scores = FPLGearScores
     if type(scores) ~= "table" or type(scores.profiles) ~= "table" then return nil end
+    local guid, level = UnitGUID("player"), UnitLevel("player")
+    if not plainString(guid) or not plainNumber(level) then return nil end
+    if guid ~= scores.character_guid or level ~= scores.level then return nil end
     for _, p in ipairs(scores.profiles) do
-        if p.label == profile.label then return p end
+        if type(p) == "table" and p.label == profile.label then return p end
     end
-    return scores.profiles[1]
+    return nil
 end
 
 -- The model's value of each known aura for the pull size (Stamina = 1), from the numbers in its description.

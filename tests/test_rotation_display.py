@@ -374,13 +374,14 @@ class RotationDisplay(Base):
         g.enter_combat()
         self.assertEqual(self.buff_glow(), [4])                        # in combat: the rotation (Consecration)
 
-    def aura_weights(self, ret, armor, fire=0.0):
-        labels = ["Boss", "1 attacker", "2-4 attackers", "5+ attackers"]
+    def aura_weights(self, ret, armor, fire=0.0, guid=None, level=None, labels=None):
+        labels = labels or ["Boss", "1 attacker", "2-4 attackers", "5+ attackers"]
         profiles = ", ".join(
             '{ label = "%s", weights = { Stamina = 1, ["Fire resistance"] = %s }, '
             'auras = { ["Retribution Aura"] = %s, ["Armor per point"] = %s } }' % (label, fire, ret, armor)
             for label in labels)
-        self.g.lua.execute("FPLGearScores = { profiles = { %s } }" % profiles)
+        self.g.lua.execute("FPLGearScores = { character_guid = %s, level = %s, profiles = { %s } }" % (
+            '"%s"' % guid if guid else 'UnitGUID("player")', level or 'UnitLevel("player")', profiles))
 
     def test_the_best_aura_glows_unless_it_is_up_or_another_paladin_gives_it(self):
         g = self.start(HIDDEN_COOLDOWNS + self.BUFF_BAR + "TestSlots[2] = 1032; TestSlots[3] = 19891")
@@ -396,6 +397,19 @@ class RotationDisplay(Base):
         self.assertEqual(self.buff_glow(), [3])
         g.addAura({"spellId": 19891, "name": "Fire Resistance Aura", "duration": 0, "src": "party1"})
         self.assertEqual(self.buff_glow(), [2])          # another paladin runs it: Devotion is next
+
+    def test_another_characters_scores_or_another_pull_sizes_suggest_nothing(self):
+        g = self.start(HIDDEN_COOLDOWNS + self.BUFF_BAR + "TestSlots[2] = 1032")
+        g.addAura({"spellId": 25780, "name": "Righteous Fury", "duration": 1800})
+        self.aura_weights(ret=20, armor=0.05)
+        self.assertEqual(self.buff_glow(), [2])
+        self.aura_weights(ret=20, armor=0.05, guid="Player-1-0")
+        self.assertEqual(self.buff_glow(), [])
+        self.aura_weights(ret=20, armor=0.05, level=10)
+        self.assertEqual(self.buff_glow(), [])
+        self.aura_weights(ret=20, armor=0.05, labels=["Somewhere else"])
+        self.assertEqual(self.buff_glow(), [])
+        self.assertIsNone(g.G.FPLRotation.aura)
 
     def test_without_aura_values_no_aura_is_suggested(self):
         g = self.start(HIDDEN_COOLDOWNS + self.BUFF_BAR + "TestSlots[2] = 1032")

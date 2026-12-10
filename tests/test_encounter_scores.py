@@ -152,6 +152,15 @@ class WornValues(unittest.TestCase):
         row, = result["rows"]
         self.assertAlmostEqual(result["worn"][15]["value"], -row["delta"], places=6)
 
+    def test_aura_values_drop_the_spike_of_an_unspiked_shield(self):
+        def ret(spiked):
+            data = inputs_file()
+            shield = dict(item("Shield", "INVTYPE_SHIELD", 17, item_id=212, Armor=500), mithril_spike=spiked)
+            data["items"].update(equipped=[shield], bags=[])
+            return score_profile(m, data, {"N_MOBS": 3}, [(0.5, 30.0)])["auras"]["Retribution Aura"]
+        # Without spike damage the rest of your threat is smaller, so Retribution Aura adds a larger share.
+        self.assertGreater(ret(False), ret(True))
+
     def test_a_worn_set_piece_counts_the_bonus_it_holds_up(self):
         data = inputs_file()
         items = data["items"]
