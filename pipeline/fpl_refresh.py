@@ -48,6 +48,8 @@ def runs(db):
 
 
 def local(epoch, pad=0):
+    """Local time text (YYYY-MM-DDTHH:MM:SS) of an epoch, plus pad seconds, as the exporters' --since and --until take
+    it."""
     return dt.datetime.fromtimestamp(epoch + pad).strftime("%Y-%m-%dT%H:%M:%S")
 
 
@@ -79,6 +81,8 @@ def saved_reference(run, export):
 
 
 def step(log, *args):
+    """Run a pipeline script with the venv's console Python from the repo root; append its result and last 3 output
+    lines to log. True on success."""
     started = time.monotonic()
     result = subprocess.run([PY, *map(str, args)], cwd=ROOT, capture_output=True, text=True, encoding="utf-8",
                             env={**os.environ, "PYTHONIOENCODING": "utf-8"}, creationflags=NO_WINDOW)
@@ -120,6 +124,7 @@ def same(a, b):
 
 
 def slug(run):
+    """File name stem for a run: instance name in letters and digits, then its start as _YYYYMMDD_HHMM."""
     return re.sub(r"[^A-Za-z0-9]+", "_", run["instance"]).strip("_") + dt.datetime.fromtimestamp(run["since"]).strftime("_%Y%m%d_%H%M")
 
 
@@ -179,6 +184,7 @@ def refresh(sv, deploy=True, refine=True):
 
 
 def write_status(log):
+    """Write log to inputs/auto/last-refresh.md under a timestamp heading."""
     WORK.mkdir(parents=True, exist_ok=True)
     stamp = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
     (WORK / "last-refresh.md").write_text(f"# Refresh, {stamp}\n\n" + "\n".join(log) + "\n", encoding="utf-8")
