@@ -1394,6 +1394,10 @@ EFFECT_PATTERNS = [
     (r"\bIncreases (?:the target's |your |their )?[Rr]anged [Aa]ttack [Pp]ower by " + _N, None),
     *((rf"\bIncreases {sch} [Rr]esistance by " + _N, "resist_" + sch.lower())
       for sch in ("Shadow", "Fire", "Frost", "Nature", "Arcane")),
+    # a paladin aura's own description: "Gives 30 additional Fire resistance to all party members ..."
+    *((r"\bGives " + _N + rf" additional {sch} resistance\b", "resist_" + sch.lower())
+      for sch in ("Shadow", "Fire", "Frost", "Nature", "Arcane")),
+    (r"\bGives " + _N + r" additional armor\b", "armor"),
     (r"\b[Cc]hance for a melee, ranged,? or spell critical(?: strike)? by (\d+(?:\.\d+)?)%", "crit_pct"),
     (r"\b[Cc]hance to hit (?:with all spells and attacks )?by (\d+(?:\.\d+)?)%", "hit_pct"),
 ]
@@ -1520,7 +1524,11 @@ def classify_auras(snap, consts, buff_info):
             kind = by_name[name]
             notes = []
             eff, vs = {}, None
-            if kind == "self" and not a.get("mine"):
+            if kind == "self" and a.get("mine") and name.endswith(" Aura"):
+                # your own aura stays in the character; its stats are recorded so the aura values can take it off
+                eff = parse_effects(text)
+                vs = "tooltip" if eff else None
+            elif kind == "self" and not a.get("mine"):
                 # another paladin's aura (Devotion, Retribution, ...): taken off with whatever stats its text names
                 kind, eff = "group", parse_effects(text)
                 vs = "tooltip" if eff else None

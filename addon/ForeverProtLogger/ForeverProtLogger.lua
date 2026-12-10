@@ -1,5 +1,5 @@
 --[[
-    ForeverProtLogger v0.5.0
+    ForeverProtLogger v0.5.1
     ========================
     Records character snapshots and pull windows for the Protection
     Paladin stat-weight model (model/forever_prot_weights_model.py), samples threat
@@ -42,7 +42,7 @@
 
 local ADDON_NAME = ...
 ADDON_NAME = ADDON_NAME or "ForeverProtLogger"
-local VERSION        = "0.5.0"
+local VERSION        = "0.5.1"
 local SCHEMA_VERSION = 3   -- 3: snapshot sections may be { same_as = id } (Snap.SHARED)
 
 local DB                                  -- = ForeverProtLoggerDB, set at PLAYER_LOGIN

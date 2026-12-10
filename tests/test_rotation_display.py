@@ -374,6 +374,100 @@ class RotationDisplay(Base):
         g.enter_combat()
         self.assertEqual(self.buff_glow(), [4])                        # in combat: the rotation (Consecration)
 
+    def aura_weights(self, ret, armor, fire=0.0, guid=None, level=None, labels=None):
+        labels = labels or ["Boss", "1 attacker", "2-4 attackers", "5+ attackers"]
+        profiles = ", ".join(
+            '{ label = "%s", weights = { Stamina = 1, ["Fire resistance"] = %s }, '
+            'auras = { ["Retribution Aura"] = %s, ["Armor per point"] = %s, ["Fire resistance +30"] = %s } }'
+            % (label, fire, ret, armor, 30 * fire)
+            for label in labels)
+        self.g.lua.execute("FPLGearScores = { character_guid = %s, level = %s, profiles = { %s } }" % (
+            '"%s"' % guid if guid else 'UnitGUID("player")', level or 'UnitLevel("player")', profiles))
+
+    def test_the_best_aura_glows_unless_it_is_up_or_another_paladin_gives_it(self):
+        g = self.start(HIDDEN_COOLDOWNS + self.BUFF_BAR + "TestSlots[2] = 1032; TestSlots[3] = 19891")
+        g.addAura({"spellId": 25780, "name": "Righteous Fury", "duration": 1800})
+        R = g.G.FPLRotation
+        self.aura_weights(ret=20, armor=0.05)            # Devotion: 505 armor x 0.05 = 25.25 beats Retribution's 20
+        self.assertEqual(self.buff_glow(), [2])
+        self.assertEqual(R.aura.name, "Devotion Aura")
+        self.assertEqual(R.aura.running, "Retribution Aura")   # the mock starts with your Retribution Aura
+        self.aura_weights(ret=30, armor=0.05)            # Retribution is best and already up: nothing to do
+        self.assertEqual(self.buff_glow(), [])
+        self.aura_weights(ret=20, armor=0.05, fire=1.0)  # Fire Resistance Aura: 30 x 1.0
+        self.assertEqual(self.buff_glow(), [3])
+        g.addAura({"spellId": 19891, "name": "Fire Resistance Aura", "duration": 0, "src": "party1"})
+        self.assertEqual(self.buff_glow(), [2])          # another paladin runs it: Devotion is next
+
+    def test_a_lower_rank_of_the_best_aura_still_glows_and_a_failed_read_clears(self):
+        g = self.start(HIDDEN_COOLDOWNS + self.BUFF_BAR + "TestSlots[2] = 1032")
+        g.addAura({"spellId": 25780, "name": "Righteous Fury", "duration": 1800})
+        g.removeAura(10300)
+        g.addAura({"spellId": 465, "name": "Devotion Aura", "duration": 0})       # rank 1 of yours
+        self.aura_weights(ret=20, armor=0.05)
+        self.assertEqual(self.buff_glow(), [2])
+        self.assertIsNone(g.G.FPLRotation.aura.running)
+        g.lua.execute("FPLRotation.need = nil; C_Spell.GetSpellDescription = function() error('read failed') end")
+        self.assertEqual(self.buff_glow(), [])
+        self.assertIsNone(g.G.FPLRotation.aura)
+
+    def test_only_the_spellbook_rank_of_an_aura_glows(self):
+        g = self.start(HIDDEN_COOLDOWNS + self.BUFF_BAR + "TestSlots[2] = 1032; TestSlots[3] = 465")
+        g.addAura({"spellId": 25780, "name": "Righteous Fury", "duration": 1800})
+        self.aura_weights(ret=20, armor=0.05)
+        self.assertEqual(self.buff_glow(), [2])          # rank 5 (1032), not rank 1 (465)
+
+    def test_a_lower_rank_alone_on_the_bars_does_not_glow(self):
+        g = self.start(HIDDEN_COOLDOWNS + self.BUFF_BAR + "TestSlots[3] = 465")
+        g.addAura({"spellId": 25780, "name": "Righteous Fury", "duration": 1800})
+        self.aura_weights(ret=20, armor=0.05)
+        self.assertEqual(self.buff_glow(), [])
+        self.assertEqual(g.G.FPLRotation.aura.name, "Devotion Aura")
+
+    def test_a_failed_aura_read_keeps_the_righteous_fury_glow(self):
+        g = self.start(HIDDEN_COOLDOWNS + self.BUFF_BAR + "TestSlots[2] = 1032")
+        g.removeAura(25780)
+        self.aura_weights(ret=20, armor=0.05)
+        g.lua.execute("""local get = C_Spell.GetSpellDescription
+            C_Spell.GetSpellDescription = function(id) if id == 1032 then error("read failed") end return get(id) end""")
+        self.assertIn(1, self.buff_glow())
+        self.assertIsNone(g.G.FPLRotation.aura)
+
+    def test_an_unreadable_aura_description_suggests_nothing(self):
+        g = self.start(HIDDEN_COOLDOWNS + self.BUFF_BAR + "TestSlots[2] = 1032")
+        g.addAura({"spellId": 25780, "name": "Righteous Fury", "duration": 1800})
+        g.lua.execute("C_Spell.GetSpellDescription = function() return nil end")
+        self.aura_weights(ret=20, armor=0.05)
+        self.assertEqual(self.buff_glow(), [])
+        self.assertIsNone(g.G.FPLRotation.aura)
+
+    def test_devotions_whole_value_for_its_rank_wins_over_per_point(self):
+        g = self.start(HIDDEN_COOLDOWNS + self.BUFF_BAR + "TestSlots[2] = 1032")
+        g.addAura({"spellId": 25780, "name": "Righteous Fury", "duration": 1800})
+        self.aura_weights(ret=20, armor=0.05)            # per point: 505 x 0.05 = 25.25 beats 20
+        self.assertEqual(self.buff_glow(), [2])
+        g.lua.execute('for _, p in ipairs(FPLGearScores.profiles) do p.auras["Devotion Aura +505"] = 19 end; FPLRotation.need = nil')
+        self.assertEqual(self.buff_glow(), [])           # the whole value for 505 armor is under Retribution's 20
+
+    def test_another_characters_scores_or_another_pull_sizes_suggest_nothing(self):
+        g = self.start(HIDDEN_COOLDOWNS + self.BUFF_BAR + "TestSlots[2] = 1032")
+        g.addAura({"spellId": 25780, "name": "Righteous Fury", "duration": 1800})
+        self.aura_weights(ret=20, armor=0.05)
+        self.assertEqual(self.buff_glow(), [2])
+        self.aura_weights(ret=20, armor=0.05, guid="Player-1-0")
+        self.assertEqual(self.buff_glow(), [])
+        self.aura_weights(ret=20, armor=0.05, level=10)
+        self.assertEqual(self.buff_glow(), [])
+        self.aura_weights(ret=20, armor=0.05, labels=["Somewhere else"])
+        self.assertEqual(self.buff_glow(), [])
+        self.assertIsNone(g.G.FPLRotation.aura)
+
+    def test_without_aura_values_no_aura_is_suggested(self):
+        g = self.start(HIDDEN_COOLDOWNS + self.BUFF_BAR + "TestSlots[2] = 1032")
+        g.addAura({"spellId": 25780, "name": "Righteous Fury", "duration": 1800})
+        self.gear_weights(ap=0.0)
+        self.assertNotIn(2, self.buff_glow())
+
     def test_a_camp_buff_to_all_stats_rules_out_kings(self):
         g = self.start(HIDDEN_COOLDOWNS + self.BUFF_BAR)
         self.bare()
