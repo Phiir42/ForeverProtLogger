@@ -45,6 +45,8 @@ a grey "Hold Shift for details" line shows otherwise.
   - Holy Shield: "if Holy Shield is down" -> "if it's down"
   - Hammer of Wrath: "target below 20% health" -> "target under 20%"
 
+New panel note (visual-polish-2): "Aura: Devotion (now Retribution)" / "Aura: Devotion (none up)". A trailing " Aura" is dropped from both names.
+
 ## /fpl rotation chat lines (Rotation.lua)
 
 - "rotation display shown/hidden. /fpl rotation help for more" -> "rotation panel shown/hidden. /fpl rotation help for more"

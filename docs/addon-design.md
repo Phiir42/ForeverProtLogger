@@ -283,6 +283,14 @@ when it is this character's, else the built-in table in `Rotation.lua` (Zul'Farr
   don't end in a digit, or that start with `LibDBIcon10_`. The .toc also names addon compartment functions. The
   button's state is `FPLRotationDB.launcher` (`hide`, `minimapPos`). Mock results only, with a stand-in Settings
   API and minimap.
+- **EllesmereUI style** (`/fpl rotation eui`, off by default). EllesmereUI 10.0.9, as installed, exposes its accent
+  colour as `EllesmereUI.ELLESMERE_GREEN` (`r`, `g`, `b`; changed in place when the player picks another accent or
+  theme; the Forever client's default is #DCA77F bronze) and its font through `EllesmereUI.GetFontPath()` and
+  `GetFontOutlineFlag()`. It also has `EllesmereUI.RegAccent` for accent-change callbacks, which the panel doesn't
+  use: it reads the colour on each draw. With the setting on, the header, the next row's number and the aura note's
+  dot take the accent, and every font string takes EllesmereUI's font at its own size. Off, or without EllesmereUI,
+  the panel keeps its gold and the GameFont objects (which EllesmereUI's font replacement may already change).
+  Read from the installed addon's code; mock-tested only.
 - **Profile.** `/fpl rotation auto|boss|1|2-4|5+` (default `auto`). In auto, a pull uses the boss profile when
   `ENCOUNTER_START` fired, `UnitExists("boss1")` is true or the target is a `worldboss`. If none of those works on
   Forever, a boss needs `/fpl rotation boss`. Otherwise it counts nameplate units on the player's

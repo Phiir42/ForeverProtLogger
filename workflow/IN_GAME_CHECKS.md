@@ -123,6 +123,17 @@ saw, or note what was wrong.
 - [ ] **Compact and rows.** `/fpl rotation compact` hides the conditions and
   notes; `/fpl rotation rows 4` shows the top 4 abilities.
 
+- [ ] **Aura line.** Once the aura table is installed (PR 31): with a different aura
+  up, the panel's notes start with "Aura: <name> (now <running>)" and a gold dot;
+  with no aura up, "(none up)"; after switching to it, the line goes away.
+- [ ] **EllesmereUI style.** Turn on "Match EllesmereUI style": the header and the next
+  row's number take EllesmereUI's accent (bronze by default on Forever) and the
+  text takes its font. Change the accent in EllesmereUI: the panel follows at its
+  next change. Turn it off: gold and the game fonts come back.
+- [ ] **First run.** On a character with no PC tables installed, the settings page
+  shows "Nothing from your PC yet: ..." under the version. With `/fpl debug on`,
+  the next login prints the settings line once.
+
 ## Cost
 
 - [ ] **No new lag.** Do a few pulls with the panel shown. Nothing stutters

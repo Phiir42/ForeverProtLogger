@@ -1,5 +1,14 @@
 # Changelog
 
+## Visual polish 2 (2026-12-10)
+
+- The panel shows the aura the PC tables pick when it isn't the one up: "Aura: Devotion (now Retribution)", or "(none up)", with a gold dot. Nothing shows when that aura is already up or there's no aura table. Compact mode keeps the line. It reads `FPLRotation.aura`, filled by the aura recommendation (PR 31).
+- "Match EllesmereUI style" (settings page, `/fpl rotation eui`, off by default): the panel's header, the next row's number and the aura note's dot take EllesmereUI's accent colour, and its text takes EllesmereUI's font. Without EllesmereUI nothing changes.
+- `/fpl minimap [on|off]` shows or hides the minimap button, so every setting on the settings page also has a command.
+- New tests: every .toc file loads and the commands, panel, tooltips and launcher run without a Lua error with no PC tables, empty ones, older formats and wrong types (`tests/test_load_order.py`); every settings control has a command and reads its default on a fresh install (`tests/test_settings_coverage.py`).
+- First run: with no gear scores or rotation table from the PC, the settings page says so in one line at the top. The minimap button's tooltip already shows "no gear scores".
+- A one-time chat line names `/fpl options` and the minimap button. Like the other automatic lines it shows only in debug mode, the first time you log in with debug on.
+
 ## Visual polish (2026-12-10)
 
 - The rotation display is a dark panel (`RotationFrame.lua`): a pull size badge, the next ability with its icon, the priority list with icons and conditions, and the notes. The plain text display comes back if the panel raises an error.
