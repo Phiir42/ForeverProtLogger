@@ -1,13 +1,12 @@
 """pipeline/prescore_items.py: candidate lists become item records the gear scorer accepts."""
 from pathlib import Path
-import sys
 import unittest
 
 import yaml
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "pipeline"))
-import prescore_items as pi  # noqa: E402
-import build_item_scores as bis  # noqa: E402
+import checkout_paths  # noqa: F401  (pipeline/ and model/ on the import path)
+import prescore_items as pi
+import build_item_scores as bis
 
 ROOT = Path(__file__).resolve().parents[1]
 

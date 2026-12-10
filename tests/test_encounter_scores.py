@@ -2,6 +2,7 @@ import unittest
 
 import test_fpl_export
 from test_model_modes import inputs_file, m
+import checkout_paths  # noqa: F401  (pipeline/ and model/ on the import path)
 from encounter_scores import score_profile
 
 

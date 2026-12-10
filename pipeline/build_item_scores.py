@@ -10,10 +10,10 @@ import statistics
 import sys
 import tempfile
 
+import _paths  # noqa: F401  (model/ on the import path)
 import fpl_export as fe
 
 ROOT = Path(fe.REPO)
-sys.path.insert(0, str(ROOT / "model"))
 import encounter_scores
 import model_modes
 

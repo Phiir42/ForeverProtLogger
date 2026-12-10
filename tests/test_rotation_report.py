@@ -2,13 +2,12 @@
 gear model, and the Zul'Farrak comparison when the local exports exist."""
 import json
 from pathlib import Path
-import sys
 import unittest
 
 import local_data
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "pipeline"))
+import checkout_paths  # noqa: F401  (pipeline/ and model/ on the import path)
 import rotation_report as rr
 from test_model_modes import inputs_file, m
 

@@ -27,8 +27,7 @@ import math
 import os
 import sys
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import parse_combatlog as pc  # noqa: E402
+import parse_combatlog as pc
 
 LOCKOUT_S = 1.5
 RECKONING_NODE = 105627
