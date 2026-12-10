@@ -218,13 +218,13 @@ def refresh(sv, deploy=True, refine=True):
         if rotated:
             built += [(rotation, "RotationData.lua"), (WORK / "rotation-comparison.md", "rotation-comparison.md")]
         tables = [src for src, name in built if name.endswith(".lua")]
-        # Compared with the installed copies, not inputs/: after a failed install, inputs/ already matches the
-        # build, and the next refresh must still try. inputs/ is updated either way, since deploy.ps1 installs from it.
+        # inputs/ gets every build, since deploy.ps1 installs from it. Whether to install is judged against the
+        # installed copies: after a failed install inputs/ already matches the build and the next refresh must try.
+        for src, name in built:
+            shutil.copyfile(src, ROOT / "inputs" / name)
         if all(same(src, addon_dir(sv) / src.name) for src in tables):
             log.append("The gear scores and rotation are unchanged: nothing to install.")
             return True, log
-        for src, name in built:
-            shutil.copyfile(src, ROOT / "inputs" / name)
         ok, note = install_tables(sv, tables)
         log.append(note)
         return ok, log

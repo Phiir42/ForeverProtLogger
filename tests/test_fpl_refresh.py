@@ -226,9 +226,11 @@ class Refresh(unittest.TestCase):
             (root / "addon").mkdir()
             for name in ("ItemScoreData.lua", "RotationData.lua"):
                 (root / "addon" / name).write_text("built")
+            (root / "inputs" / "ItemScoreData.lua").write_text("stale, from before another checkout installed")
             with mock.patch.object(fr, "install_tables") as install:
                 self.assertTrue(fr.refresh("sv")[0])
             install.assert_not_called()
+            self.assertEqual((root / "inputs" / "ItemScoreData.lua").read_text(), "built")
 
 
 if __name__ == "__main__":
