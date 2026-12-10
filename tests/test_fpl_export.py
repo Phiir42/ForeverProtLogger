@@ -1,4 +1,4 @@
-"""Tests for scripts/fpl_export.py.
+"""Tests for pipeline/fpl_export.py.
 
 Unit tests feed made-up records to the exporter's pieces. The last class runs the whole export on the real
 SavedVariables and combat log of the Zul'Farrak run (2026-12-09) when they're on this machine, and is skipped
@@ -18,7 +18,7 @@ import local_data
 from unittest.mock import patch
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-sys.path.insert(0, os.path.join(ROOT, "scripts"))
+sys.path.insert(0, os.path.join(ROOT, "pipeline"))
 
 import fpl_export as fe  # noqa: E402
 

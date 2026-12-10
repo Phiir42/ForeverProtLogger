@@ -1,5 +1,5 @@
 # Alcaz Prison drops and quest rewards with Forever stats, for pre-scoring before they drop
-# (scripts/prescore_items.py). Source: timesaver.gg and foreverdb.net via the project's research notes,
+# (pipeline/prescore_items.py). Source: timesaver.gg and foreverdb.net via the project's research notes,
 # research/forever-paladin-reference.md section 15.6 (2026-12-10). The ids are placeholders: the real item ids
 # aren't recorded yet.
 #

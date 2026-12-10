@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """How auras on a mob change the damage your hits deal to it, measured from combat logs.
 
-    python scripts/target_effects.py                                  # every log in the Logs folder and its archive
-    python scripts/target_effects.py --since 2026-12-06T20:00 --until 2026-12-07T01:00
-    python scripts/target_effects.py --logs <log file> --min-hits 10 --by-name
+    python pipeline/target_effects.py                                  # every log in the Logs folder and its archive
+    python pipeline/target_effects.py --since 2026-12-06T20:00 --until 2026-12-07T01:00
+    python pipeline/target_effects.py --logs <log file> --min-hits 10 --by-name
 
 The combat log gives each hit's damage and a base figure from before the target's own modifiers: on a Twilight
 Lieutenant under Shield Wall a Consecration tick reads base 20, damage 5. For every aura that was on a mob while your

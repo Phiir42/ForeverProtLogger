@@ -5,7 +5,7 @@ seconds before it. Only isolated attacks count, with no other attack within --wi
 attacks often land together, and a proc after them can't be told apart. Leaving out every clustered attack, whether
 a proc followed or not, keeps the rates unbiased.
 
-Usage: python scripts/redoubt_rate.py --guid Player-... LOG [LOG ...]
+Usage: python pipeline/redoubt_rate.py --guid Player-... LOG [LOG ...]
 """
 import argparse
 import bisect

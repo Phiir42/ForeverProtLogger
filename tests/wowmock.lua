@@ -1799,7 +1799,7 @@ function GetExpansionLevel() return 0 end
 -- 7.2 Character -----------------------------------------------------------------------
 -- LITERAL: name, level, class file, GUID ("Phiir, level 46 PALADIN", UnitGUID(player)).
 -- classID 2: LITERAL (the probe called GetNumSpecializationsForClassID(2)).
--- SYNTHETIC: localized class name, realm (from scripts/constants.yaml log_name), race,
+-- SYNTHETIC: localized class name, realm (from config/constants.yaml log_name), race,
 -- faction (Alliance per docs/prompt.md), sex.
 D.player = {
   name = "Phiir", classLocal = "Paladin", classFile = "PALADIN", classID = 2,

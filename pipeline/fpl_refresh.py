@@ -101,10 +101,10 @@ def install_tables(sv, tables):
     try:
         listed = set((dest / "ForeverProtLogger.toc").read_text(encoding="utf-8").split())
     except OSError:
-        return False, f"No installed addon at {dest}: run scripts/deploy.ps1."
+        return False, f"No installed addon at {dest}: run tools/deploy.ps1."
     missing = [t.name for t in tables if t.name not in listed]
     if missing:
-        return False, (f"The installed addon doesn't load {', '.join(missing)} yet: run scripts/deploy.ps1 once "
+        return False, (f"The installed addon doesn't load {', '.join(missing)} yet: run tools/deploy.ps1 once "
                        "and restart the game.")
     for t in tables:
         shutil.copyfile(t, dest / t.name)
@@ -137,10 +137,10 @@ def refresh(sv, deploy=True, refine=True):
                   "--no-diff", "--sv", sv]
         log.append(f"Trying {run['instance']}, {run['pulls']} pulls from {local(run['since'])} at level {run['level']}.")
         export = WORK / f"{name}_snap{current['id']}.json"
-        if not step(log, ROOT / "scripts" / "fpl_export.py", *window, "--out", export):
+        if not step(log, ROOT / "pipeline" / "fpl_export.py", *window, "--out", export):
             continue
         scores, report = WORK / "ItemScoreData.lua", WORK / "encounter-gear-scores.md"
-        if not step(log, ROOT / "scripts" / "build_item_scores.py", "--inputs", export, "--sv", sv,
+        if not step(log, ROOT / "pipeline" / "build_item_scores.py", "--inputs", export, "--sv", sv,
                     "--out", scores, "--report", report):
             continue
         reference = WORK / f"{name}_reference.json"
@@ -148,7 +148,7 @@ def refresh(sv, deploy=True, refine=True):
             reference = export
         elif not reference.exists():
             ref = reference_snapshot(snaps, run)
-            if ref is None or not step(log, ROOT / "scripts" / "fpl_export.py", *window, "--snapshot", ref["id"],
+            if ref is None or not step(log, ROOT / "pipeline" / "fpl_export.py", *window, "--snapshot", ref["id"],
                                        "--out", reference):
                 reference = saved_reference(run, export)
                 if reference is None:
@@ -157,7 +157,7 @@ def refresh(sv, deploy=True, refine=True):
                     log.append(f"Reference: {reference.name}.")
         rotation = WORK / "RotationData.lua"
         rotated = reference is not None and step(
-            log, ROOT / "scripts" / "rotation_report.py", "--inputs", export, "--reference-inputs", reference,
+            log, ROOT / "pipeline" / "rotation_report.py", "--inputs", export, "--reference-inputs", reference,
             "--sv", sv, "--report", WORK / "rotation-comparison.md", "--addon-data", rotation, *(["--refine"] if refine else []))
         if not deploy:
             log.append(f"Built in {WORK.relative_to(ROOT)}; not installed (--no-deploy).")

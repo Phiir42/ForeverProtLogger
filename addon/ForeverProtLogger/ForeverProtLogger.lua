@@ -4,7 +4,7 @@
     Records character snapshots (Phase 1) and pull windows for the Protection
     Paladin stat-weight model (model/forever_prot_weights_model.py), samples threat
     through each pull, and switches combat logging on in all zones by default.  Per-pull combat numbers come from
-    the native combat log (scripts/parse_combatlog.py): on this client
+    the native combat log (pipeline/parse_combatlog.py): on this client
     COMBAT_LOG_EVENT_UNFILTERED is protected and current mana is a secret value.
 
     Data reaches disk only on /reload, logout or disconnect
