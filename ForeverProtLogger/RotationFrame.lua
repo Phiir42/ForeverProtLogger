@@ -15,12 +15,20 @@ local ATTACK_ID = 6603
 local function secret(v) return issecretvalue ~= nil and issecretvalue(v) end
 
 -- A spell's icon by ID or name; the question mark when the game gives none.
+-- Icons by spell ID or name, read once and kept until the spellbook changes. The question mark isn't kept, so an
+-- icon the client hadn't loaded yet is read again.
+V.icons = {}
 local function iconOf(spell)
     if spell == nil then return QUESTION end
+    local tex = V.icons[spell]
+    if tex then return tex end
     local fn = (C_Spell and C_Spell.GetSpellTexture) or GetSpellTexture
     if type(fn) == "function" then
-        local ok, tex = pcall(fn, spell)
-        if ok and tex ~= nil and not secret(tex) then return tex end
+        local ok, t = pcall(fn, spell)
+        if ok and t ~= nil and not secret(t) then
+            V.icons[spell] = t
+            return t
+        end
     end
     return QUESTION
 end
@@ -115,7 +123,7 @@ end
 
 -- Draws the panel on Rotation.lua's frame and hides its plain text.
 function V.attach(frame, legacy)
-    V.frame, V.legacy = frame, legacy
+    V.frame, V.legacy, V.last = frame, legacy, nil
     local f = frame
     f:SetWidth(W)
     local ui = { rows = {}, notes = {}, seps = {} }
@@ -183,7 +191,7 @@ function V.detach()
         elseif type(part) == "table" then for _, fs in ipairs(part) do fs:Show() end end
     end
     if V.frame then V.frame:SetSize(300, 40 + 14 * 11) end
-    V.ui = nil
+    V.ui, V.last = nil, nil
 end
 
 -- The badge's short pull size: "1 mob", "2-4 mobs", "5+ mobs" or "Boss", with "?" while it is a guess.
@@ -205,9 +213,41 @@ local function setGlow(ui, on)
 end
 
 -- Draws one state from Rotation.lua's refresh: { empty } or { profile, why, pick, lost, buffs, spells, new, when }.
+-- True when `st` draws the same as the last state drawn. Rotation.lua refreshes every 0.1 s; most of those
+-- refreshes change nothing on the panel. The tables compared by identity (profile, spells, new) are rebuilt by
+-- Rotation.lua whenever their contents change. Allocates nothing.
+local function same(st, last)
+    if not last or st.empty ~= last.empty or st.profile ~= last.profile or st.why ~= last.why
+        or st.pick ~= last.pick or (st.lost and true) ~= (last.lost and true) or st.spells ~= last.spells
+        or st.new ~= last.new or st.when ~= last.when then
+        return false
+    end
+    local a, b = st.buffs, last.buffs
+    local na, nb = a and #a or 0, b and #b or 0
+    if na ~= nb then return false end
+    for i = 1, na do if a[i] ~= b[i] then return false end end
+    return true
+end
+
+-- What the last drawing depended on (the buff list copied: Rotation.lua makes a new one each refresh).
+local function remember(st)
+    local last = V.last or {}
+    for k in pairs(last) do last[k] = nil end
+    for k, v in pairs(st) do last[k] = v end
+    if st.buffs then
+        local copy = {}
+        for i, name in ipairs(st.buffs) do copy[i] = name end
+        last.buffs = copy
+    end
+    V.last = last
+end
+
 function V.render(st)
     local ui, f = V.ui, V.frame
     if not ui then return end
+    if same(st, V.last) then V.skipped = (V.skipped or 0) + 1; return end
+    remember(st)
+    V.drawn = (V.drawn or 0) + 1
     local y
     placeSeparator(ui.seps[1], f, -24)
     ui.icon:ClearAllPoints()
@@ -319,3 +359,11 @@ function V.render(st)
     V.state = { badge = ui.badgeText:GetText(), name = ui.name:GetText(), sub = ui.sub:GetText(),
         glow = ui.glow:IsShown(), rows = rows, notes = notes }
 end
+
+-- A spellbook change can change icons (a new rank's): read them again and redraw.
+local events = CreateFrame("Frame")
+events:RegisterEvent("SPELLS_CHANGED")
+events:SetScript("OnEvent", function()
+    V.icons = {}
+    V.last = nil
+end)

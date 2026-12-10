@@ -109,6 +109,40 @@ class StyledDisplay(StyledBase):
         self.assertTrue(self.shown(rot.ui.title))
         self.assertTrue(self.text("title").startswith("FPL rotation: "))
 
+    def test_an_unchanged_state_is_not_drawn_again(self):
+        g = self.start(HIDDEN_COOLDOWNS)
+        g.setTarget({})
+        view = g.G.FPLRotationView
+        self.state()
+        drawn = view.drawn
+        g.advance(2.0)                                                # about 20 refreshes, nothing changed
+        self.assertEqual(view.drawn, drawn)
+        self.assertGreater(view.skipped, 10)
+        self.cast("Consecration")
+        self.assertEqual(self.state().name, "Seal of Fury")           # a new pick is drawn
+        self.assertEqual(view.drawn, drawn + 1)
+        g.slash("/fpl rotation 5+")
+        self.assertEqual(self.state().badge, "5+ mobs")               # so is another profile
+        self.assertEqual(view.drawn, drawn + 2)
+
+    def test_icons_are_read_once_until_the_spellbook_changes(self):
+        g = self.start(HIDDEN_COOLDOWNS + """
+            FPLTestIconReads = 0
+            local get = C_Spell.GetSpellTexture
+            C_Spell.GetSpellTexture = function(...) FPLTestIconReads = FPLTestIconReads + 1; return get(...) end
+        """)
+        g.setTarget({})
+        self.state()
+        reads = g.G.FPLTestIconReads
+        self.assertGreater(reads, 0)
+        for name in ("Consecration", "Seal of Fury", "Judgement"):
+            self.cast(name)
+            self.state()
+        self.assertEqual(g.G.FPLTestIconReads, reads)                 # redrawn three times from the cache
+        g.fire("SPELLS_CHANGED")
+        self.state()
+        self.assertGreater(g.G.FPLTestIconReads, reads)               # read again after a spellbook change
+
     def test_no_missing_widget_methods(self):
         g = self.start()
         self.state()

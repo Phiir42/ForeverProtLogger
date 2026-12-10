@@ -254,7 +254,8 @@ when it is this character's, else the built-in table in `Rotation.lua` (Zul'Farr
   "Boss", "?" while the size is a guess), the next ability's icon (`C_Spell.GetSpellTexture`) with a gold border,
   one row per ability with its number, icon, name and condition (the next one on a faint green bar), and the notes
   with a coloured dot. Before a pull it shows the first self-buff to cast by its icon and the rest on the line
-  below. It uses only textures and the game's `GameFont*` objects. An error in it brings the plain
+  below. It uses only textures and the game's `GameFont*` objects. It redraws only when what it shows changes (pull size,
+  next ability, buffs, the order or its notes), and reads each icon once until `SPELLS_CHANGED`. An error in it brings the plain
   text back for the session. Mock results only: the look needs an in-game check.
 - **Settings page and minimap button (`Options.lua`, `Launcher.lua`).** The page is a vertical layout category of the
   game's Settings API with proxy settings (as the Forever addons Aegis Instance Journal and ProfessionShoppingList use
