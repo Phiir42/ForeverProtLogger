@@ -250,7 +250,28 @@ def land_and_swim(r):
 
 
 def swim_label(swim):
-    return "underwater (swim speed {:+g}%)".format(swim["Swim speed (%)"])
+    s = (swim or {}).get("Swim speed (%)")
+    return "underwater" + (" (swim speed {:+g}%)".format(s) if s else "")
+
+
+def water_values(m, d, data, pulls, swaps, chars, *, general=True):
+    """Each swap's value in a fight in water, evaluated one at a time so that one whose absorbs cover the damage
+    there leaves the others; that one is missing from the result."""
+    dw, out = in_water(d, data), {}
+    for k, change in swaps.items():
+        try:
+            out[k] = swap_values(m, dw, pulls, {k: change}, {k: chars[k]} if k in chars else None,
+                                 general=general)[k]
+        except m.SurvivalRateError:
+            pass
+    return out
+
+
+def differs_in_water(change, data):
+    """Whether a swap's value can differ in water: it changes swim speed, or it changes movement speed while worn
+    swim speed makes your speed in water differ from your speed on land."""
+    land, water = worn_speed(data)
+    return bool(change.get("Swim speed (%)")) or (bool(change.get("Movement speed (%)")) and land != water)
 
 
 def with_enchant(r):
@@ -530,12 +551,9 @@ def evaluate_gear(m, data, d, pulls, *, general=True):
             swaps[k + ":wpn"], chars[k + ":wpn"] = {}, chars[k]
     vals = swap_values(m, d, pulls, swaps, chars, general=general)
     # In water: the whole change again with the swim speed change, against your speed in water.
-    water = {o["key"]: plus(o["total"], o["swim"]) for o in opts if o["swim"]}
-    try:
-        vals_w = swap_values(m, in_water(d, data), pulls, water, {k: c for k, c in chars.items() if k in water},
-                             general=general) if water else {}
-    except m.SurvivalRateError:
-        vals_w = {}
+    water = {o["key"]: plus(o["total"], o["swim"]) for o in opts}
+    water = {k: v for k, v in water.items() if differs_in_water(v, data)}
+    vals_w = water_values(m, d, data, pulls, water, chars, general=general)
     hit_up, hit_down = W.get("Hit (1%)", 0.0), -vals["hit-1"]
     zero_misses = all(d["ASSUMPTIONS"][key] == 0 for key in ("OWN_MISS", "JUDGE_MISS", "CONS_MISS"))
     hit_note = "zero modeled miss rates; spare hit is unknown" if zero_misses else "uses the miss rates in the inputs"
@@ -547,6 +565,8 @@ def evaluate_gear(m, data, d, pulls, *, general=True):
         o["weapon"] = vals.get(o["key"] + ":wpn")
         o["scenarios"] = ([dict(label=swim_label(o["swim"]), value=vals_w[o["key"]] - o["delta"])]
                           if o["key"] in vals_w else [])
+        if o["key"] in water and o["key"] not in vals_w:
+            o["caveats_water"] = ["Underwater value not available"]
         if o["i"] not in best or o["delta"] > best[o["i"]]["delta"]:
             best[o["i"]] = o
     rows = sorted(best.values() if general else opts, key=lambda x: -x["delta"])
@@ -631,7 +651,7 @@ def evaluate_gear(m, data, d, pulls, *, general=True):
                 caveats.append("Hit loss assumes no spare hit")
             elif d["ASSUMPTIONS"]["OWN_MISS"] == 0:
                 caveats.append("Hit loss assumes no spare melee hit")
-        o["caveats"] = caveats
+        o["caveats"] = caveats + o.get("caveats_water", [])
         notes.extend(effect_notes)
         o["notes"] = notes
         extras = list(effect_notes)

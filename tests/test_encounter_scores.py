@@ -437,3 +437,34 @@ class Movement(unittest.TestCase):
         self.assertIsNone(model_modes.movement_line("Chance on hit: Run speed increased by 30% for 6 sec."))
         (note,) = model_modes.unscored_caveats(dict(unscored=["Use: Movement speed increased by 50% for 10 sec."]))
         self.assertTrue(note.startswith("Land movement: Movement speed increased by 50%"))
+
+    def test_one_failed_water_evaluation_leaves_the_others(self):
+        import model_modes
+        from unittest import mock
+        data = inputs_file()
+        d, _, _ = model_modes.merged(m, data, "buff_independent")
+        real = model_modes.swap_values
+
+        def failing(mod, dd, pulls, swaps, chars=None, **kw):
+            if "bad" in swaps:
+                raise m.SurvivalRateError("covered")
+            return real(mod, dd, pulls, swaps, chars, **kw)
+        with mock.patch.object(model_modes, "swap_values", failing):
+            got = model_modes.water_values(m, d, data, [(0.5, 30.0)], {"bad": {"Swim speed (%)": 10},
+                                                                         "good": {"Swim speed (%)": 10}}, {})
+        self.assertEqual(set(got), {"good"})
+
+    def test_a_movement_swap_differs_in_water_when_you_wear_swim_speed(self):
+        import model_modes
+        data = inputs_file()
+        cape = item("Hermit cape", "INVTYPE_CLOAK", 15, item_id=102, unscored=["Equip: Swim speed increased by 33%."])
+        data["items"].update(equipped=[cape], bags=[])
+        self.assertTrue(model_modes.differs_in_water({"Movement speed (%)": -8}, data))
+        self.assertFalse(model_modes.differs_in_water({"Stamina": 5}, data))
+        data["items"]["equipped"] = []
+        self.assertFalse(model_modes.differs_in_water({"Movement speed (%)": -8}, data))
+        self.assertEqual(model_modes.swim_label({}), "underwater")
+
+    def test_faster_movement_never_swings_more_than_always(self):
+        fast = m.model(T_PULL=30, MELEE_ACTIVE=1.0, swaps={"f": {"Movement speed (%)": 33}, "z": {}})["swaps"]
+        self.assertAlmostEqual(fast["f"]["threat"], fast["z"]["threat"])

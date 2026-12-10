@@ -400,7 +400,7 @@ def model(c=CHAR, f=FIGHT, t=TALENTS, a=ASSUMPTIONS, swaps=None, only_stamina_we
         w = W_AVG + (st['AP'] - c['AP']) / 14 * s
         e = sr['reck']
         # time spent moving between mobs is time without swings; a speed change stretches or shrinks it
-        ma = max(0.0, MA - a['MOVE_FRAC'] * (a['MOVE_PCT'] / max(1.0, a['MOVE_PCT'] + st['MOVE']) - 1))
+        ma = min(1.0, max(0.0, MA - a['MOVE_FRAC'] * (a['MOVE_PCT'] / max(1.0, a['MOVE_PCT'] + st['MOVE']) - 1)))
         swings = ma / s * (1 + st['XA']) + e      # XA: extra attacks per regular swing from an item's proc
         # damage per cast of the mana-gated abilities
         per_j = lj * cj * (a['JOF_BASE'] + a['C_JOF'] * st['SP'])

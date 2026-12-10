@@ -117,7 +117,7 @@ def worn_values(model_module, data, inputs, pulls):
             continue
         land, swim = model_modes.land_and_swim(worn)
         lose = model_modes.plus(model_modes.with_enchant(worn), model_modes.use_effect_stats(worn, a), land)
-        if swim:
+        if swim or land:
             swim_keys[slot] = swim
         notes = []
         loss, unknown = model_modes.set_loss(worn, {}, sets, resolve)
@@ -180,11 +180,11 @@ def worn_values(model_module, data, inputs, pulls):
             label=f"vs {kind.lower()}s ({model_modes.short_effect(text)})", value=vals[key]))
     # in water: the same removal with the swim speed, against your speed in water
     water = {slot: model_modes.plus(swaps[slot], swim, sign=[1, -1]) for slot, swim in swim_keys.items()}
-    try:
-        vals_w = model_modes.swap_values(model_module, model_modes.in_water(inputs, data), pulls, water,
-                                         {s: c for s, c in chars.items() if s in water}, general=False) if water else {}
-    except model_module.SurvivalRateError:
-        vals_w = {}
+    water = {s: v for s, v in water.items() if s in out and model_modes.differs_in_water(v, data)}
+    vals_w = model_modes.water_values(model_module, inputs, data, pulls, water, chars, general=False)
+    for slot in water:
+        if slot not in vals_w:
+            out[slot]["caveats"].append("Underwater value not available")
     for slot, value in vals_w.items():
         out[slot].setdefault("scenarios", []).append(dict(
             label=model_modes.swim_label(swim_keys[slot]), value=-value - out[slot]["value"]))
