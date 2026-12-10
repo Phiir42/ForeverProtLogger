@@ -88,6 +88,14 @@ def step(log, *args):
     return result.returncode == 0
 
 
+def same(a, b):
+    """Whether two files hold the same bytes (a missing one differs)."""
+    try:
+        return Path(a).read_bytes() == Path(b).read_bytes()
+    except OSError:
+        return False
+
+
 def slug(run):
     return re.sub(r"[^A-Za-z0-9]+", "_", run["instance"]).strip("_") + dt.datetime.fromtimestamp(run["since"]).strftime("_%Y%m%d_%H%M")
 
@@ -128,20 +136,25 @@ def refresh(sv, deploy=True, refine=True):
         rotated = reference is not None and step(
             log, ROOT / "scripts" / "rotation_report.py", "--inputs", export, "--reference-inputs", reference,
             "--sv", sv, "--report", WORK / "rotation-comparison.md", "--addon-data", rotation, *(["--refine"] if refine else []))
-        shutil.copyfile(scores, ROOT / "inputs" / "ItemScoreData.lua")
-        shutil.copyfile(report, ROOT / "inputs" / "encounter-gear-scores.md")
+        if not deploy:
+            log.append(f"Built in {WORK.relative_to(ROOT)}; not installed (--no-deploy).")
+            return True, log
+        built = [(scores, "ItemScoreData.lua"), (report, "encounter-gear-scores.md")]
         if rotated:
-            shutil.copyfile(rotation, ROOT / "inputs" / "RotationData.lua")
-            shutil.copyfile(WORK / "rotation-comparison.md", ROOT / "inputs" / "rotation-comparison.md")
-        if deploy:
-            shell = shutil.which("pwsh") or shutil.which("powershell")
-            done = subprocess.run([shell, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File",
-                                   str(ROOT / "scripts" / "deploy.ps1")], capture_output=True, text=True,
-                                  creationflags=NO_WINDOW)
-            log.append("Installed in the game: type /reload to load it." if done.returncode == 0
-                       else "deploy.ps1 failed: " + done.stderr.strip()[-300:])
-            return done.returncode == 0, log
-        return True, log
+            built += [(rotation, "RotationData.lua"), (WORK / "rotation-comparison.md", "rotation-comparison.md")]
+        tables = [src for src, name in built if name.endswith(".lua")]
+        if all(same(src, ROOT / "inputs" / src.name) for src in tables):
+            log.append("The gear scores and rotation are unchanged: nothing to install.")
+            return True, log
+        for src, name in built:
+            shutil.copyfile(src, ROOT / "inputs" / name)
+        shell = shutil.which("pwsh") or shutil.which("powershell")
+        done = subprocess.run([shell, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File",
+                               str(ROOT / "scripts" / "deploy.ps1")], capture_output=True, text=True,
+                              creationflags=NO_WINDOW)
+        log.append("Installed in the game: type /reload to load it." if done.returncode == 0
+                   else "deploy.ps1 failed: " + done.stderr.strip()[-300:])
+        return done.returncode == 0, log
     log.append("No usable dungeon run: nothing changed.")
     return False, log
 
