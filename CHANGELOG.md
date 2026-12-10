@@ -4,6 +4,22 @@
 
 - Out of combat in a dungeon, the panel lists the elixirs, food and armor kits that are missing, under a "Prep" label: "Elixir of Holy Power (2 in bags)", "Armor kit: legs (none in bags)", or "(check)" when it can't be told whether a kit is on. Lines with none in bags are grey. Entries with a value come first, best first; after 3 lines the rest become "+N more". It reads `FPLRotation.prep`, which the data side fills (PR 31). "Prep reminders in dungeons" on the settings page and `/fpl rotation prep` turn it off.
 
+## Gear model fixes from the model review (2026-12-10)
+
+- Seal of Fury's absorb counts every seal hit the absorb rate was measured on: Reckoning swings and crits too (7.0 to 8.3 absorbed per second in the default single-target run).
+- Non-swing damage is the damage that landed in the logs, so Improved Righteous Fury no longer reduces it a second time.
+- With too little mana for all of Holy Shield and the seal, both run for the share the mana pays for, and the absorb with them. Holy Strike, Judgement and Consecration share what is left by threat per mana (Holy Strike's Iron Creed bonus included).
+- A trinket's use effect is an amount per pull, spread over each pull's own length: worth more in short pulls.
+- `--gear` no longer suggests a second copy of a unique item.
+- White swings take glancing blows and crits as shares of all swings (one attack table), not of the landed ones.
+- The incoming table puts block before crit, as in Classic: at high block, block pushes crits off the table. Dodge, parry, block and miss stay at 0 or above against enemies far above you.
+- Armor's constant follows the attacker's level above 60 (7,285 at 63).
+- Formula mode: the sheet's expertise takes off enemy dodge and parry; Judgement's crit can sit below 0 until a gear change is added.
+- Rotation: a spellbook entry without a mana cost or cooldown (a slimmed snapshot) takes the export's or the model's value instead of 0, which had let Holy Strike be cast every GCD for free.
+- Rotation: in a described fight (`rotation_theory.py`) your white swings refresh Judgement of the Crusader, as in the logs, so it no longer runs out mid-fight. Holy Shield's blocks carry Seal of Fury's damage on the Reckoning swings they bring. Prevented damage stops at the damage that came in.
+- `rotation_theory.py --set LEVEL=N` above the export's level names the ranks the saved spellbook lacks (it models them at the highest saved rank).
+- The default weights moved (tests/fixtures/model_default_output.txt): crit and spell crit rose most, through the larger absorb; the single-target run has little net damage left, so its survival weights move furthest.
+
 ## Visual polish 3 (2026-12-10)
 
 - In auto mode the panel's badge shows the attackers counted in the pull, for example "2-4 mobs (3)". A guess keeps its "?", and a pull size chosen by hand shows no count.
