@@ -32,6 +32,26 @@ RET_DROPS = ("Benediction", "ImprovedJudgement", "Conviction")
 PROT_ADDS = ("IronCreed", "Toughness", "Anticipation")
 CAPS = dict(IronCreed=3, Toughness=5, Anticipation=5)
 IRON_CREED_DR = 0.02  # per rank, for 6 s after each Holy Strike
+NODE_NAMES = dict(Benediction="Benediction", ImprovedJudgement="Improved Judgement", Conviction="Conviction",
+                  IronCreed="Iron Creed", Toughness="Toughness", Anticipation="Anticipation")
+
+
+def check_build(snap):
+    """Stop unless the snapshot's talents are the 27/12 build these respecs start from."""
+    talents = snap.get("talents") or {}
+    nodes = {n.get("name"): n.get("rank") for n in talents.get("nodes") or [] if isinstance(n, dict)}
+    found = {k: nodes.get(v) for k, v in NODE_NAMES.items()}
+    expected = dict(CURRENT)
+    problems = [f"{NODE_NAMES[k]} {found[k]} (expected {v})" for k, v in expected.items() if found[k] != v]
+    if nodes.get("Pursuit of Justice") != 2:
+        problems.append(f"Pursuit of Justice {nodes.get('Pursuit of Justice')} (expected 2)")
+    if nodes.get("Shieldsworn"):
+        problems.append("Shieldsworn is already taken")
+    if talents.get("summary") != "0/27/12":
+        problems.append(f"points {talents.get('summary')} (expected 0/27/12)")
+    if problems:
+        raise ValueError("this script prices respecs from the 0/27/12 build of 10 December; the snapshot has "
+                         + "; ".join(problems))
 
 
 def builds():
@@ -73,7 +93,7 @@ def character(base, ranks):
     return ch
 
 
-def run(ch, ranks, shieldsworn, fight, length, start, step, width):
+def run(ch, ranks, shieldsworn, fight, length, start, step, width, shared_cooldown=False):
     data = ch.formula_data(fight)
     talents = dict(data["TALENTS"])
     talents["HSTRIKE_THREAT"] = dict(value=1 + 0.1 * ranks["IronCreed"], source="respec")
@@ -89,7 +109,7 @@ def run(ch, ranks, shieldsworn, fight, length, start, step, width):
         actions[name] = a
     rules = replace(rules, actions=actions)
     if shieldsworn:
-        rules = rt.with_shieldsworn(rules, evidence, data, ch.model)
+        rules = rt.with_shieldsworn(rules, evidence, data, ch.model, shared_cooldown)
         if rules is None:
             return None
     _, best, _ = rt.search(rules, length, rules.max_mana * start, fight["N_MOBS"], step, width)
@@ -102,16 +122,19 @@ def run(ch, ranks, shieldsworn, fight, length, start, step, width):
     return dict(threat=best[0] / length, taken=taken, order=rt.order_text(best[1], rules), strikes=strikes)
 
 
-def report(base, mobs_list, length, start, step, width):
+def report(base, mobs_list, length, start, step, width, shared_cooldown=False):
     fight0 = {k: base.fight[k] for k in rt.FIGHT_KEYS}
     lines = ["# Shieldsworn respec", "",
              f"Level {base.char['LEVEL']:g} against level {fight0['MOB_LVL']:g} enemies, pull {length:g} s, starting "
-             f"mana {start:.0%}. Threat and damage taken per second for each build's best priority.", ""]
+             f"mana {start:.0%}. Threat and damage taken per second for each build's best priority.",
+             "Shield Specialization: " + ("each strike's proc waits on and starts the blocks' 3 s cooldown (low case)."
+                                          if shared_cooldown else "4% of maximum mana per landed strike, as the "
+                                          "talent text reads (\"without ... triggering their cooldowns\")."), ""]
     rows = {}
     for mobs in mobs_list:
         fight = dict(fight0, N_MOBS=mobs)
         for name, ranks, sw in builds():
-            out = run(character(base, ranks), ranks, sw, fight, length, start, step, width)
+            out = run(character(base, ranks), ranks, sw, fight, length, start, step, width, shared_cooldown)
             if out:
                 rows.setdefault(name, {})[mobs] = out
     current = rows["Current (no Shieldsworn)"]
@@ -148,15 +171,21 @@ def main():
     parser.add_argument("--step", type=float, default=0.5)
     parser.add_argument("--beam-width", type=int, default=8)
     parser.add_argument("--report", type=Path)
+    parser.add_argument("--shared-cooldown", action="store_true",
+                        help="Low case: the strike's Shield Specialization proc shares the blocks' 3 s cooldown")
     args = parser.parse_args()
     data = gear.model_modes.load_inputs(args.inputs)
     consts = gear.fe.load_constants()
     db = gear.fe.load_sv(args.sv or data.get("saved_variables") or consts["paths"]["saved_variables"])
     base = rt.Character(data, db, consts)
+    try:
+        check_build(base.snap)
+    except ValueError as exc:
+        parser.exit(2, f"Cannot price the respec: {exc}\n")
     summary = data["log_summary"]
     text = report(base, args.mobs, args.length or summary["pull_s_median"],
                   args.start_mana if args.start_mana is not None else summary["start_mana_median_pct"] / 100,
-                  args.step, args.beam_width)
+                  args.step, args.beam_width, args.shared_cooldown)
     if args.report:
         gear.write_atomic(args.report, text)
         print(f"-> {args.report}")

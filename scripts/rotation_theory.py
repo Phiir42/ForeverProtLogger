@@ -123,6 +123,8 @@ def at_level(ch, rules):
     for name, a in rules.actions.items():
         if level < af.learned_level(name):
             continue
+        if name == CRUSADER and level < getattr(ch, "export_level", level):
+            continue  # its ranks aren't parsed: the export's rank would overstate a lower-level character's
         ranks = ch.bases.get(name)
         if ranks and name != GROUND:  # add_ground_ranks prices Consecration's ranks
             rank = af.usable_rank(name, ranks, level)
@@ -218,9 +220,11 @@ def search(rules, length, mana, mobs, step=0.5, width=64, floor=0.0):
 SHIELDSWORN_CD = 4  # seconds off Holy Strike's cooldown
 
 
-def with_shieldsworn(rules, evidence, data, model):
+def with_shieldsworn(rules, evidence, data, model, shared_cooldown=False):
     """The rules with Shieldsworn: Holy Strike's cooldown 4 s shorter; a landed strike also deals one Holy Shield
-    hit while Holy Shield is up and procs Shield Specialization, neither spending a charge (warcraft.wiki.gg)."""
+    hit while Holy Shield is up and procs Shield Specialization, "without consuming their charges or triggering their
+    cooldowns" (the saved talent text): the full refund per landed strike. shared_cooldown=True is the low case, where
+    the strike's proc waits on and starts the blocks' 3 s cooldown."""
     strike = rules.actions.get(STRIKE)
     level = (data["CHAR"]["buff_independent"].get("LEVEL") or {}).get("value")
     if strike is None or SHIELD not in rules.actions or (level or 0) < af.learned_level("Shieldsworn"):
@@ -229,11 +233,12 @@ def with_shieldsworn(rules, evidence, data, model):
                                  for k, v in data["ASSUMPTIONS"].items()}}
     lands = 1 - (a["OWN_MISS"] + a["MOB_DODGE"] + a["MOB_PARRY"]) / 100
     cooldown = max(strike.cooldown - SHIELDSWORN_CD, strike.gcd_seconds(rules.gcd))
-    # Shield Specialization: the extra mana return each strike adds at the blocks' rate, after the internal cooldown;
-    # Holy Shield's rate, since the strike needs it up for the echo and is cast every few seconds anyway.
-    blocks = evidence["blocks_per_second"][1]
-    rate = lands / cooldown
-    mana = (evidence["refund"](blocks + rate) - evidence["refund"](blocks)) / rate if rate else 0
+    if shared_cooldown:  # the extra return at Holy Shield's block rate, after the blocks' internal cooldown
+        blocks = evidence["blocks_per_second"][1]
+        rate = lands / cooldown
+        mana = (evidence["refund"](blocks + rate) - evidence["refund"](blocks)) / rate if rate else 0
+    else:
+        mana = lands * evidence["refund_fraction"] * rules.max_mana
     echo = lands * evidence["shield_damage_threat_per_proc"]
     actions = dict(rules.actions, **{STRIKE: replace(strike, cooldown=cooldown, shield_echo_threat=echo,
                                                     mana_gain=strike.mana_gain + mana)})
@@ -306,8 +311,9 @@ def theory(ch, mob_level, mobs_list, length, start, armor=None, step=0.5, width=
               f"{fight0['MOB_SPEED']:g} s each. Pull length {length:g} s, starting mana {start:.0%}.", ""]
     if c["LEVEL"] != ch.export_level:
         lines += [f"The export's character is level {ch.export_level:g}. At level {c['LEVEL']:g} the ranks, their mana "
-                  "costs and the abilities learned follow the level; every stat not given with --set is the export's, "
-                  "and so are the enemies' swings unless set.", ""]
+                  "costs and the abilities learned follow the level (Seal of the Crusader is left out below it); every stat not "
+                  "given with --set is the export's, and so are the passive talents (Reckoning, Iron Creed, Shield "
+                  "Specialization, Improved Righteous Fury) and the enemies' swings unless set.", ""]
     for mobs in mobs_list:
         fight = dict(fight0, N_MOBS=mobs)
         data = ch.formula_data(fight)
