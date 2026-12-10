@@ -3,6 +3,8 @@ from pathlib import Path
 import sys
 import unittest
 
+import local_data
+
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 import rotation_report as rr
@@ -68,11 +70,15 @@ class RotationComparison(unittest.TestCase):
         current = ROOT / "inputs" / "fpl_rotation_level48_zulfarrak.json"
         reference = ROOT / "inputs" / "fpl_inputs_zulfarrak_2026-12-09.json"
         c = rr.gear.fe.load_constants()
-        if not (current.is_file() and reference.is_file() and Path(c["paths"]["saved_variables"]).is_file()):
+        sv = Path(local_data.saved_variables(c))
+        if not (current.is_file() and reference.is_file() and sv.is_file()):
             self.skipTest("Local Zul'Farrak exports and SavedVariables required")
         with current.open(encoding="utf-8") as fp, reference.open(encoding="utf-8") as other:
             data, ref = json.load(fp), json.load(other)
-        db = rr.gear.fe.load_sv(c["paths"]["saved_variables"])
+        db = rr.gear.fe.load_sv(sv)
+        lost = local_data.slimmed(db, [data["snapshot"]["id"], ref["snapshot"]["id"]])
+        if lost:
+            self.skipTest(local_data.skip_message(lost))
         result = rr.analyze(data, db, c, None, 16, 0.5, ref)
         profiles = result["profiles"]
         self.assertEqual([len(p["pulls"]) for p in profiles.values()], [1, 2, 5, 8])

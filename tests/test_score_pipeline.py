@@ -8,6 +8,8 @@ import sys
 import tempfile
 import unittest
 
+import local_data
+
 from harness import ADDON_DIR, Game
 from test_item_scores import PRELUDE
 from test_model_modes import inputs_file
@@ -157,23 +159,25 @@ class ScorePipeline(unittest.TestCase):
         game.G.scoreFixture.links[15] = None
         game.fire("PLAYER_EQUIPMENT_CHANGED", 15, True)
         text = hover(new["link"], new["item_id"])
-        self.assertIn("Refresh FPL gear scores", text)
+        self.assertIn("rebuild FPL gear scores on your PC", text)
         self.assertNotIn("Overseer Mugg", text)
 
     def test_local_zulfarrak_projection_if_recordings_are_available(self):
-        sv = Path(CONSTS["paths"]["saved_variables"])
+        sv = Path(local_data.saved_variables(CONSTS))
         if not sv.is_file():
             self.skipTest("the recorded SavedVariables are unavailable")
         db = fe.load_sv(sv)
         snap = next((s for s in fe.snapshots(db) if s["id"] == 9 and s["date"] == "2026-12-09 02:49:21"), None)
         if not snap:
             self.skipTest("the recorded level-48 character snapshot is unavailable")
+        if local_data.slimmed(db, [9]):
+            self.skipTest(local_data.skip_message([9]))
         start = fe.epoch_of("2026-12-09T02:04")
         end = fe.epoch_of("2026-12-09T02:30")
         logs = fe.find_logs(CONSTS, None, start, end)
         if not any("120826_223605" in path for path in logs):
             self.skipTest("the native Zul'Farrak log is unavailable")
-        self.python("fpl_export.py", "--snapshot", 9, "--since", "2026-12-09T02:04", "--until", "2026-12-09T02:30",
+        self.python("fpl_export.py", "--sv", sv, "--snapshot", 9, "--since", "2026-12-09T02:04", "--until", "2026-12-09T02:30",
                     "--instance", "Zul'Farrak", "--no-diff", "--out", self.out)
         self.python("build_item_scores.py", "--inputs", self.out, "--sv", sv, "--out",
                     self.score_file)

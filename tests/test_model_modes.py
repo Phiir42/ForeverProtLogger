@@ -59,6 +59,23 @@ class DefaultRunUnchanged(unittest.TestCase):
         self.assertGreater(r["ln_ttd"], 0)
 
 
+class UseEffects(unittest.TestCase):
+    def test_use_healing_lowers_net_damage_taken(self):
+        r = m.model(swaps={"heal": {"Use healing per s": 2.0}, "none": {}})
+        self.assertGreater(r["swaps"]["heal"]["value"], 0)
+        self.assertAlmostEqual(r["swaps"]["none"]["value"], 0)
+
+    def test_one_use_per_cooldown_of_dungeon_time(self):
+        a = dict(PULL_INTERVAL=60.0, T_PULL=40.0)
+        satchel = dict(name="Satchel", use_effect=dict(cooldown_s=600, heal=80, mana=188))
+        got = mm.use_effect_stats(satchel, a)
+        self.assertAlmostEqual(got["Use healing per s"], 80 * 0.1 / 40)
+        self.assertAlmostEqual(got["MP5"], 188 * 0.1 / 40 * 5)
+        self.assertAlmostEqual(mm.use_effect_stats(satchel, dict(a, PULL_INTERVAL=900.0))["Use healing per s"], 2.0)
+        self.assertEqual(mm.use_effect_stats(dict(name="Plain"), a), {})
+        self.assertIn("ready in 10% of pulls", mm.use_effect_text(satchel, a))
+
+
 class ModelInputs(unittest.TestCase):
     def test_holy_school_crit_is_independent_of_melee_sheet_crit(self):
         base = m.model(HOLY_CRIT=11.7)
@@ -82,8 +99,8 @@ class ModelInputs(unittest.TestCase):
     def test_bonuses_are_inputs(self):
         r, low = m.model(), m.model(RF_ALL=0.33)
         self.assertLess(low["threat"], r["threat"])
-        mult = m.model(RF="mult")
-        self.assertGreater(mult["threat"], r["threat"])               # x (1.8 x 1.9) on Holy threat instead of x 2.7
+        add = m.model(RF="add")
+        self.assertLess(add["threat"], r["threat"])                   # x 2.7 on Holy threat instead of x (1.8 x 1.9)
         self.assertEqual(m.model(RF_ALL=0.8, RF_HOLY=0.9)["threat"], r["threat"])
 
 

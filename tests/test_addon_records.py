@@ -1,5 +1,5 @@
-"""Tests for the 0.2.0 review fixes: newer SavedVariables, retries queued by combat,
-cosmetic tooltip lines, the text archive, size caps, pull fields and buff descriptions.
+"""The addon's saved data and its guards: a newer SavedVariables file, retries queued by combat,
+cosmetic tooltip lines, the text archive, size caps, pull fields, buff descriptions and hidden values.
 
 Run from the repository root:
     .venv\\Scripts\\python -m unittest discover -s tests -v
