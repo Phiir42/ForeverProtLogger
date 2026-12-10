@@ -77,6 +77,7 @@ def load_constants(path=None):
 
 @functools.lru_cache(maxsize=8)
 def log_date(text):
+    """A date from the log's month/day/year text."""
     month, day, year = map(int, text.split("/"))
     return dt.date(year, month, day)
 
@@ -107,6 +108,7 @@ def int_or_none(x):
 
 
 def flag(x):
+    """A hexadecimal unit flags field as an int; 0 when it doesn't parse."""
     try:
         return int(x, 16)
     except (TypeError, ValueError):
@@ -114,10 +116,12 @@ def flag(x):
 
 
 def is_hostile_npc(guid, flags):
+    """True for a Creature or Vehicle GUID whose unit flags have the hostile bit (0x40)."""
     return guid.startswith(("Creature-", "Vehicle-")) and bool(flag(flags) & F_HOSTILE)
 
 
 def npc_id(guid):
+    """The NPC ID (sixth GUID field) of a Creature or Vehicle GUID, or None."""
     p = guid.split("-")
     return int(p[5]) if len(p) > 5 and p[0] in ("Creature", "Vehicle") and p[5].isdigit() else None
 
@@ -126,12 +130,16 @@ def npc_id(guid):
 # Line parsing
 # ---------------------------------------------------------------------------
 class Ev:
+    """One combat log line: seconds since the file's first line, event, base fields, spell prefix, advanced block
+    and suffix fields."""
     __slots__ = ("t", "ts", "ev", "row", "raw", "src", "src_name", "src_flags", "dst", "dst_name", "dst_flags",
                  "spell_id", "spell_name", "school", "adv", "sfx")
 
 
 @functools.lru_cache(maxsize=128)
 def prefix_len(ev):
+    """Number of spell prefix fields (ID, name, school): 3 for SPELL_, RANGE_, DAMAGE_SHIELD and DAMAGE_SPLIT
+    events, 0 for swings, SPELL_ABSORBED, ENCHANT_* and the rest."""
     # SPELL_ABSORBED has a variable layout (an extra absorber block on melee hits) and
     # ENCHANT_* lines carry names, not IDs: neither is used for aggregation.
     if ev == "SPELL_ABSORBED" or ev.startswith("ENCHANT_"):
@@ -143,11 +151,13 @@ def prefix_len(ev):
 
 
 def looks_like_guid(s):
+    """True for the null GUID or a string with a known GUID type prefix."""
     return s == "0000000000000000" or s.startswith((
         "Player-", "Creature-", "Pet-", "Vehicle-", "GameObject-", "Item-", "Cast-", "Vignette-"))
 
 
 def iter_events(path, stats):
+    """Ev records for the lines of a combat log file. Counts events, bad lines and unexpected layouts in stats."""
     t0 = None
     with open(path, encoding="utf-8", errors="replace") as fh:
         for line in fh:
@@ -359,6 +369,8 @@ def damage_fields(sfx):
 
 
 def miss_fields(sfx):
+    """Miss type, amount and base from a *_MISSED suffix. Amount and base are read for ABSORB, BLOCK and
+    RESIST only and are 0 otherwise."""
     g = lambda i: sfx[i] if i < len(sfx) else "nil"
     mt = g(0)
     out = dict(miss_type=mt, amount=0, base=0)
@@ -374,6 +386,7 @@ def miss_fields(sfx):
 
 
 def buff_state(auras, names):
+    """Which of Holy Shield and Redoubt are in auras: "both", "hs", "redoubt" or "none"."""
     hs = names["holy_shield_aura"] in auras
     rd = names["redoubt_aura"] in auras
     return "both" if hs and rd else "hs" if hs else "redoubt" if rd else "none"
@@ -383,6 +396,8 @@ def buff_state(auras, names):
 # Pull builder
 # ---------------------------------------------------------------------------
 class Parser:
+    """Splits one combat log into pull records and, with combatant=True, boss encounters with your COMBATANT_INFO.
+    A pull opens on a hostile exchange involving you and closes after gap_s seconds without one."""
     def __init__(self, consts, gap_s=None, *, combatant=False):
         self.c = consts
         self.me = consts["character"]["guid"]
@@ -845,6 +860,7 @@ def pct(a, b):
 
 
 def se_pct(p, n):
+    """Standard error of a proportion p over n trials, in percent; NaN when n is 0."""
     return 100.0 * math.sqrt(max(p * (1 - p), 0) / n) if n else float("nan")
 
 
@@ -870,6 +886,8 @@ def linfit(points):
 
 
 def summarize(pulls, consts):
+    """The model's LOG inputs over pulls: durations, starting mana, attackers, incoming melee table, block rates
+    by Holy Shield and Redoubt state, damage by school, white swings, abilities, casts and mana regeneration."""
     names = consts["names"]
     out = collections.OrderedDict()
     T = sum(p["duration_s"] for p in pulls)
@@ -1068,6 +1086,7 @@ def summarize(pulls, consts):
 # CLI
 # ---------------------------------------------------------------------------
 def in_window(start, zone, args):
+    """True when a start time and zone pass --since, --until and --zone."""
     st = dt.datetime.fromisoformat(start)
     if args.since and st < args.since:
         return False
@@ -1079,6 +1098,7 @@ def in_window(start, zone, args):
 
 
 def select(pulls, args):
+    """Pulls that pass --since, --until, --zone and --min-mobs."""
     return [p for p in pulls if in_window(p["start"], p["zone"], args)
             and not (args.min_mobs and p["n_attackers"] < args.min_mobs)]
 
