@@ -468,6 +468,7 @@ def print_pull(pull, parsed, rows, spans, out):
         ch = f"{r['delta']:+g}" if r and r["delta"] is not None else ""
         what = (fmt_events(r["on_target"], r["other"], r.get("no_threat"))
                 + ("; from 0 at the pull's start" if r.get("first") else "")
+                + ("; late: the change may hold threat from before the last sample" if r.get("late") else "")
                 + ("; the target died" if r["died"] else "") + ("; after the target died" if r.get("stale") else "")
                 ) if r else "(first sample on this target)"
         tank = "" if vals.get("tanking") else "  not tanking"
@@ -491,12 +492,12 @@ def write_csv(path, rows):
     with open(path, "w", newline="", encoding="utf-8") as fh:
         w = csv.writer(fh)
         w.writerow(["pull", "serial", "guid", "t0", "t1", "threat0", "threat1", "change", "tanking", "died",
-                    "on_target", "other", "rf_state", "first", "stale", "no_threat"])
+                    "on_target", "other", "rf_state", "first", "stale", "no_threat", "late"])
         for r in rows:
             w.writerow([r["pull"], r["serial"], r["guid"], f"{r['t0']:.3f}", f"{r['t1']:.3f}", r["v0"], r["v1"],
                         r["delta"], r["tanking"], r["died"], json.dumps(r["on_target"]), json.dumps(r["other"]),
                         r.get("rf_state"), r.get("first", False), r.get("stale", False),
-                        json.dumps(r.get("no_threat") or {})])
+                        json.dumps(r.get("no_threat") or {}), r.get("late", False)])
 
 
 # ---------------------------------------------------------------------------

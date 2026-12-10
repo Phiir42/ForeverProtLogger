@@ -394,6 +394,34 @@ class MatchingAndReadings(unittest.TestCase):
         self.assertTrue(rows[-1]["stale"])
         self.assertFalse(tj.usable(rows[-1]))
 
+    def test_late_rows_are_marked_in_the_printout_and_the_csv(self):
+        note = "late: the change may hold threat from before the last sample"
+        events = [ev(-0.001, "damage", "Judgement of Fury", LOG_A, 118), ev(1.5, "damage", "melee", LOG_A, 80, 1),
+                  ev(2.2, "died", "died", LOG_A)]
+        parsed = threat(["0.100 1 3 100 255 0 0", "1.200 1 3 100 255 404 0", "1.800 1 3 100 255 548 0",
+                         "2.500 1 3 100 255 0 0"], [f"0 0.000 {LOG_A} 10"])
+        rows, spans = tj.intervals(self.PULL, parsed, events, 0.0, self.SINGLE, lead=1.0)
+        out = io.StringIO()
+        tj.print_pull(self.PULL, parsed, rows, spans, out)
+        lines = {line.split()[0]: line for line in out.getvalue().splitlines() if re.match(r" +\d+\.\d\d ", line)}
+        self.assertTrue(lines["1.20"].endswith("+404  -; " + note), "+404 with nothing of yours in its interval")
+        self.assertEqual([t for t, line in lines.items() if note in line], ["1.20"])
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "rows.csv")
+            tj.write_csv(path, rows)
+            with open(path, encoding="utf-8", newline="") as fh:
+                got = [(r["t1"], r["change"], r["late"]) for r in csv.DictReader(fh)]
+        self.assertEqual(got, [("0.100", "0.0", "False"), ("1.200", "404.0", "True"), ("1.800", "144.0", "False"),
+                               ("2.500", "-548.0", "False")])
+        # a late row in which the target died carries both notes
+        events = [ev(-0.001, "damage", "Judgement of Fury", LOG_A, 117), ev(0.5, "damage", "melee", LOG_A, 81, 1),
+                  ev(0.6, "died", "died", LOG_A)]
+        parsed = threat(["0.000 1 3 100 255 0 0", "0.780 1 3 100 255 400 0"], [f"0 0.000 {LOG_A} 10"])
+        rows, spans = tj.intervals(self.PULL, parsed, events, 0.0, self.SINGLE, lead=1.0)
+        out = io.StringIO()
+        tj.print_pull(self.PULL, parsed, rows, spans, out)
+        self.assertIn("+400  melee 81 [1]; " + note + "; the target died\n", out.getvalue())
+
     def test_a_first_reading_after_several_events_makes_the_next_row_late(self):
         first, after = burst_opener()
         self.assertEqual((first["delta"], first["first"]), (162, True))
