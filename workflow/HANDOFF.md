@@ -153,28 +153,29 @@ mitigation and the Krol'dok four-piece bonus. The
 
 ## Follow-up: splitting the largest files
 
-Not started. A split should move functions without editing them, keep every test unchanged, and wait until no open
-branch edits the file (check each head with `git merge-tree`). Checked 2026-12-10: PR 31 edits both files below.
+`pipeline/fpl_export.py` is split by its section banners. Each function and table moved unchanged:
 
-`pipeline/fpl_export.py` (about 3,500 lines) already has section banners. These modules follow them:
-
-| Banners | Proposed module |
+| Banners | Module |
 |---|---|
-| SavedVariables | `fpl_sv.py` |
+| Shared names (paths, `Stop`, `V`, `rnd`, `load_constants`) | `fpl_common.py` |
+| SavedVariables, with `lua_array_value`, `unit_stat` and `helpful_auras` | `fpl_sv.py` |
 | Combat logs | `fpl_logs.py` |
 | Snapshot: talents, spellbook; Items | `fpl_items.py` |
 | Buffs | `fpl_buffs.py` |
-| Conversion factors; Tooltip damage values | `fpl_fits.py` |
 | CHAR; Block value check | `fpl_char.py` |
-| Values from the combat logs | `fpl_logvalues.py` |
-| Sections (`choose_coefs` and the rest) | `fpl_sections.py` |
-| Model and diff; Main (`build`, `main`) | stay in `fpl_export.py` |
+| Conversion factors; Tooltip damage values | `fpl_fits.py` |
+| Values from the combat logs, with `pull_buff_ids` | `fpl_logvalues.py` |
+| Sections | `fpl_sections.py` |
+| Model and diff; Main (`build`, `main`) | `fpl_export.py` |
 
-Twenty pipeline and test files call `fe.<name>`, so `fpl_export.py` must re-export every moved name. Two tests
-patch module globals: `mock.patch.object(fe, "load_constants")` and `mock.patch.object(fe, "load_sv")`. A patch on
-`fe` does not reach a function that calls the name from its own new module. So either `load_constants` and
-`load_sv` stay in `fpl_export.py` with their callers, or those two tests patch the new module. The second option
-changes tests, so the first is the one to take.
+The four helpers named with a module were defined in a later section than code that used them; they moved to the
+module that uses them first, so no module imports a later one. `fpl_export.py` re-exports every name the modules
+define, so `fe.<name>` works as before. A `mock.patch.object(fe, ...)` reaches only lookups in `fpl_export.py`
+itself: the tests patch `load_sv` and `load_constants`, which `build` and `main` call there. A new test that
+patches a name used inside one of the modules has to patch that module.
+
+Not started: the Lua file. Wait until no open branch edits it (check each head with `git merge-tree`); PR 63 (0.5.3)
+edits it.
 
 `addon/ForeverProtLogger/ForeverProtLogger.lua` (3,499 lines) splits by its banners into files listed in the `.toc` in
 the same order, sharing the addon's namespace table: utilities and the compatibility layer, tooltips and the copy

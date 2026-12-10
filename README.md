@@ -25,8 +25,9 @@ addon/ForeverProtLogger/
                      the addon: recorder (ForeverProtLogger.lua), item tooltip scores (ItemScores.lua), the rotation
                      list (Rotation.lua) and its panel (RotationFrame.lua), settings page (Options.lua), minimap button
                      (Launcher.lua), key bindings (Bindings.xml) and manifest
-pipeline/            PC pipeline: parse_combatlog.py (native log), fpl_export.py (SavedVariables + logs -> model inputs),
-                     threat_join.py, target_effects.py, build_item_scores.py (tooltip score table),
+pipeline/            PC pipeline: parse_combatlog.py (native log), fpl_export.py (SavedVariables + logs -> model inputs;
+                     its parts are fpl_common, fpl_sv, fpl_logs, fpl_items, fpl_buffs, fpl_char, fpl_fits,
+                     fpl_logvalues and fpl_sections), threat_join.py, target_effects.py, build_item_scores.py (tooltip score table),
                      prescore_items.py (items not yet owned), rotation_observations.py, rotation_conditions.py,
                      rotation_ranks.py, rotation_report.py, rotation_theory.py, shieldsworn_respec.py,
                      fpl_refresh.py (background rebuild), level_gap_outcomes.py, reckoning_rate.py, redoubt_rate.py;

@@ -78,6 +78,10 @@
 
 - Magic damage logged in older gear is projected from the resistance worn then (FIGHT `LOG_RES_<S>`, from the snapshots in effect at the pulls) to today's. Resistance buffs (Shadow Protection, Mark of the Wild) come off the buff-independent character, by school. `build_item_scores.py` stops on an export from before resistances were read. A tooltip estimate counts a resistance once though the game lists it under two tokens.
 
+## fpl_export.py in nine modules (2026-12-10)
+
+- `pipeline/fpl_export.py` is split by its section banners into `fpl_common`, `fpl_sv`, `fpl_logs`, `fpl_items`, `fpl_buffs`, `fpl_char`, `fpl_fits`, `fpl_logvalues` and `fpl_sections`; `build`, `main` and the model diff stay in `fpl_export.py`, which re-exports every moved name, so `fpl_export.<name>` and the command line work as before. All 150 top-level statements are unchanged, and exports of snapshots 36 and 44 match byte for byte apart from the time they were written.
+
 ## Pipeline helper names and docstrings (2026-12-10)
 
 - `fpl_export.num` is now `saved_num` and `parse_combatlog.num` is now `log_num`. The two read different inputs: saved data, where secret or missing values are strings and give None, and combat log fields, where empty and nil give 0. `fpl_export.load_constants` is `parse_combatlog.load_constants`, which takes an optional path.

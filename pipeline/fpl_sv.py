@@ -1,0 +1,461 @@
+"""Reading ForeverProtLogger's SavedVariables: snapshots, pulls, patches and slimmed snapshots."""
+import collections
+import copy
+import datetime as dt
+import re
+
+from slpp import slpp as lua
+
+from fpl_common import NoPulls, Stop
+
+
+# ---------------------------------------------------------------------------
+# SavedVariables
+# ---------------------------------------------------------------------------
+def load_sv(path):
+    """ForeverProtLoggerDB as plain Python data."""
+    try:
+        with open(path, encoding="utf-8") as fh:
+            text = fh.read()
+    except OSError as e:
+        raise Stop(f"can't read the saved data: {e}")
+    # The file holds one assignment per saved table (ForeverProtLoggerDB, FPLRotationDB), in any order.
+    m = re.search(r"^ForeverProtLoggerDB\s*=", text, re.M)
+    if not m:
+        raise Stop(f"{path} is not ForeverProtLogger's SavedVariables file (expected 'ForeverProtLoggerDB = {{...}}')")
+    return resolve_shared(lua.decode(text[m.end():]))
+
+
+# Sections the addon stores once when consecutive snapshots are equal: the older snapshot holds
+# {"same_as": <newer snapshot id>} (Snap.SHARED in the addon).
+SHARED_SECTIONS = ("spellbook", "talents", "equipped", "bags")
+
+
+def resolve_shared(db):
+    """Replace each shared section reference with a copy of the data it points to, so readers see whole snapshots.
+    A reference whose chain ends nowhere (its snapshot was dropped) becomes None, as a missing section."""
+    if not isinstance(db, dict):
+        return db
+    snaps = [s for s in as_list(db.get("snapshots")) if isinstance(s, dict)]
+    by_id = {s.get("id"): s for s in snaps}
+
+    def target(value, name):
+        for _ in range(len(snaps) + 1):
+            if not (isinstance(value, dict) and "same_as" in value):
+                return value
+            holder = by_id.get(value.get("same_as"))
+            value = holder.get(name) if holder else None
+        return None
+
+    resolved = {}
+    for s in snaps:
+        for name in SHARED_SECTIONS:
+            v = s.get(name)
+            if isinstance(v, dict) and "same_as" in v:
+                resolved[(id(s), name)] = target(v, name)
+    for s in snaps:
+        for name in SHARED_SECTIONS:
+            key = (id(s), name)
+            if key in resolved:
+                s[name] = copy.deepcopy(resolved[key])
+    return db
+
+
+def as_list(x):
+    """Lua arrays come back as lists, or as int-keyed dicts when sparse; empty tables as {}."""
+    if isinstance(x, list):
+        return x
+    if isinstance(x, dict):
+        if not x:
+            return []
+        if all(isinstance(k, int) for k in x):
+            return [x[k] for k in sorted(x)]
+    return [] if x is None else [x]
+
+
+def saved_num(x):
+    """A plain number from saved data, or None (secret or missing values are strings)."""
+    if isinstance(x, bool) or x is None:
+        return None
+    if isinstance(x, (int, float)):
+        return x
+    return None
+
+
+def lines_of(rec):
+    """Tooltip lines (left text) of a record."""
+    out = []
+    for ln in as_list(rec.get("tooltip") if isinstance(rec, dict) else None):
+        if isinstance(ln, dict) and isinstance(ln.get("l"), str):
+            out.append(ln["l"])
+    return out
+
+
+def snapshots(db):
+    """The snapshot tables in the saved data, sorted by ID."""
+    return sorted((s for s in as_list(db.get("snapshots")) if isinstance(s, dict)), key=lambda s: s.get("id", 0))
+
+
+def archived_texts(db, kind):
+    """The addon's text archive (DB.texts[kind]) as a list of entries, and whether pruning may have removed texts: the
+    addon drops the texts last seen longest ago once a kind holds settings.keep_texts (3000 by default)."""
+    store = (db.get("texts") or {}).get(kind) if isinstance(db.get("texts"), dict) else None
+    entries = [e for e in (store.values() if isinstance(store, dict) else as_list(store)) if isinstance(e, dict)
+               and saved_num(e.get("first")) is not None and saved_num(e.get("last")) is not None]
+    cap = saved_num((db.get("settings") or {}).get("keep_texts")) or 3000
+    return entries, len(entries) >= cap
+
+
+def _covering(entries, k, pruned):
+    """The archived texts that can be the one a snapshot k held: those first and last seen around k. Each archived
+    text is one tooltip seen from its first to its last snapshot, so exactly one covering text is the one k held,
+    unless pruning removed k's own text; then only a text first or last seen at k itself is certain."""
+    cov = [e for e in entries if e["first"] <= k <= e["last"]]
+    return [e for e in cov if k in (e["first"], e["last"])] if pruned else cov
+
+
+def _lines(entry):
+    return [dict(ln) for ln in as_list(entry.get("lines")) if isinstance(ln, dict)]
+
+
+def restore_slimmed(db, snaps):
+    """Give each slimmed snapshot back the item tooltips and spellbook that the addon's text archive (DB.texts)
+    attributes to it. An equipped item keeps its item string, and its tooltip comes back when exactly one archived
+    text for that string covers the snapshot. The spellbook is inferred: every spell with an archived text covering
+    the snapshot, with that text when exactly one covers it and without a tooltip otherwise. A talent spell is left
+    out unless the snapshot's ranked talents name it, since a respec drops it from the spellbook. Spell costs,
+    cooldowns and aura and talent texts aren't archived and stay gone. The snapshot stays slimmed: pick_snapshot
+    still refuses it. Returns {snapshot id: what was restored}."""
+    items, items_pruned = archived_texts(db, "item")
+    spells, spells_pruned = archived_texts(db, "spell")
+    by_item, by_spell = collections.defaultdict(list), collections.defaultdict(list)
+    for e in items:
+        by_item[e.get("item_string")].append(e)
+    for e in spells:
+        if e.get("spell_id") is not None:
+            by_spell[e["spell_id"]].append(e)
+    talent_names = {n.get("name") for s in snaps if not s.get("slim")
+                    for n in as_list((s.get("talents") or {}).get("nodes")) if isinstance(n, dict) and n.get("name")}
+    out = {}
+    for s in snaps:
+        k = saved_num(s.get("id"))
+        if not s.get("slim") or k is None or s.get("restored"):
+            continue
+        got = dict(items=0, items_of=0, spells=0, spell_tooltips=0)
+        for it in as_list(s.get("equipped")):
+            if not isinstance(it, dict) or it.get("tooltip") or not it.get("item_string"):
+                continue
+            got["items_of"] += 1
+            cov = _covering(by_item.get(it["item_string"], []), k, items_pruned)
+            if len(cov) == 1:
+                it["tooltip"] = _lines(cov[0])
+                got["items"] += 1
+        if not s.get("spellbook") and by_spell:
+            ranked = {n.get("name") for n in as_list((s.get("talents") or {}).get("nodes")) if isinstance(n, dict)}
+            book = []
+            for sid, entries in sorted(by_spell.items(), key=lambda kv: str(kv[0])):
+                cov = _covering(entries, k, spells_pruned)
+                if not cov:
+                    continue
+                name = cov[0].get("name")
+                if name in talent_names and name not in ranked:
+                    continue
+                rec = dict(spell_id=sid, name=name, rank=cov[0].get("rank"))
+                if len(cov) == 1:
+                    rec["tooltip"] = _lines(cov[0])
+                    got["spell_tooltips"] += 1
+                book.append(rec)
+            if book:
+                s["spellbook"] = dict(spells=book, restored=True)
+                got["spells"] = len(book)
+        s["restored"] = got
+        out[s["id"]] = got
+    return out
+
+
+SLIMMED = ("was slimmed by the addon, which keeps whole only the newest settings.keep_full_snapshots (20 by default): "
+           "its spellbook, bags, item links and tooltips, aura texts and talent descriptions were removed, so its "
+           "talents and weapon can't be read.")
+
+
+def pick_snapshot(snaps, snap_id=None, restored=False):
+    """restored: accept a slimmed snapshot that restore_slimmed gave back every equipped item tooltip, for callers that
+    check an existing export against its saved gear and talents (build_item_scores.saved_character)."""
+    if snap_id is not None:
+        for s in snaps:
+            if s.get("id") == snap_id:
+                if not s.get("stats"):
+                    raise Stop(f"snapshot #{snap_id} has no stats")
+                if restored and s.get("slim") and s.get("restored") and all(
+                        isinstance(i, dict) and i.get("tooltip") for i in as_list(s.get("equipped"))):
+                    return s
+                if s.get("slim"):
+                    raise Stop(f"snapshot #{snap_id} {SLIMMED} Export a newer snapshot (see --list-snapshots).")
+                return s
+        raise Stop(f"no snapshot #{snap_id} (have {[s.get('id') for s in snaps]})")
+    done = [s for s in snaps if s.get("complete") and s.get("stats")]
+    if not done:
+        raise Stop("no complete snapshot in the saved data: log in or type /fpl snapshot in game")
+    if done[-1].get("slim"):            # the newer snapshots are all incomplete
+        raise Stop(f"the newest complete snapshot, #{done[-1]['id']}, {SLIMMED} Type /fpl snapshot in game for a new "
+                   "one, then /reload.")
+    return done[-1]
+
+
+def gear_key(snap, consts):
+    """Equipped items (slot, item, enchant), the slots in inventory_slots.not_gear (shirt, tabard) left out."""
+    skip = set(consts["inventory_slots"]["not_gear"])
+    return tuple(sorted((i.get("slot"), i.get("item_id"), i.get("enchant_id") or 0)
+                        for i in as_list(snap.get("equipped")) if isinstance(i, dict) and i.get("slot") not in skip))
+
+
+def talent_key(snap):
+    """Sorted (talent name, rank) pairs for a snapshot's ranked talents."""
+    t = snap.get("talents") or {}
+    return tuple(sorted((n.get("name"), n.get("rank")) for n in as_list(t.get("nodes")) if isinstance(n, dict) and n.get("rank")))
+
+
+def level_of(snap):
+    """Character level from a snapshot's header."""
+    return (snap.get("header") or {}).get("level")
+
+
+def holy_sp(snap):
+    """Holy spell damage bonus from a snapshot (GetSpellBonusDamage school 2), or None."""
+    return saved_num(lua_array_value((snap.get("stats") or {}).get("GetSpellBonusDamage"), 2))
+
+
+def patch_time(p):
+    """When a patch in constants.yaml went live (epoch, local time); a date alone means the start of that day."""
+    d = str(p.get("date") or "")
+    return epoch_of(d if "T" in d else d + "T00:00")
+
+
+def keyed_patches(consts):
+    """[(time, patch)], oldest first, for the patches in constants.yaml that changed values the export measures from
+    the logs (the ones that list keys). A patch without keys is on record only."""
+    return sorted(((patch_time(p), p) for p in consts.get("patches") or [] if p.get("keys")), key=lambda x: x[0])
+
+
+def patches_spanned(pulls, consts):
+    """The keyed patches that went live between the first and the last of these pulls."""
+    if not pulls:
+        return []
+    t0, t1 = min(p["start"] for p in pulls), max(p["start"] for p in pulls)
+    return [p for t, p in keyed_patches(consts) if t0 < t <= t1]
+
+
+def model_predates(pulls, consts):
+    """The keyed patches that went live after the logs the model's own numbers come from (model_logs_until) and before
+    the last of these pulls: the model's values for their keys were measured before the patch changed them."""
+    until = consts.get("model_logs_until")
+    if not until or not pulls:
+        return []
+    t_model, t1 = epoch_of(str(until)), max(p["start"] for p in pulls)
+    return [p for t, p in keyed_patches(consts) if t_model < t <= t1]
+
+
+def patch_brief(p):
+    """Name, date and keys of a constants.yaml patch."""
+    return dict(name=p.get("name"), date=str(p.get("date")), keys=list(p.get("keys") or []))
+
+
+def changes(snaps, consts):
+    """(snapshot, why) for every complete snapshot whose level or equipped gear differs from the complete one before."""
+    prev, out = None, []
+    for s in snaps:
+        if not s.get("complete"):
+            continue
+        if prev is not None:
+            why = []
+            if level_of(s) != level_of(prev):
+                why.append(f"level {level_of(prev)} -> {level_of(s)}")
+            if gear_key(s, consts) != gear_key(prev, consts):
+                why.append("gear change")
+            if why:
+                out.append((s, ", ".join(why)))
+        prev = s
+    return out
+
+
+def last_change(snaps, upto, consts):
+    """The latest level-up or gear change (snapshot, why) at or before the snapshot upto, or None."""
+    found = None
+    for s, why in changes(snaps, consts):
+        if s.get("time", 0) <= upto.get("time", 0):
+            found = (s, why)
+    return found
+
+
+def next_change(snaps, after, consts):
+    """The first level-up or gear change (snapshot, why) after the snapshot `after`, or None."""
+    for s, why in changes(snaps, consts):
+        if s.get("time", 0) > after.get("time", 0):
+            return s, why
+    return None
+
+
+def snapshot_at(snaps, t):
+    """The latest complete snapshot taken at or before t, if available."""
+    return next((s for s in reversed(snaps) if s.get("complete") and s.get("stats")
+                 and s.get("time") and s["time"] <= t), None)
+
+
+def epoch_of(iso):
+    """Epoch seconds of a local ISO time; raises Stop for unreadable text."""
+    try:
+        return dt.datetime.fromisoformat(iso).timestamp()
+    except (ValueError, OverflowError, OSError):
+        raise Stop(f"can't read the time {iso!r}: use YYYY-MM-DDTHH:MM (local time)")
+
+
+def recorded_pulls(db):
+    """The addon's saved pulls that have a start time, sorted by start."""
+    return sorted((p for p in as_list(db.get("pulls")) if isinstance(p, dict) and saved_num(p.get("start"))),
+                  key=lambda p: p["start"])
+
+
+def pull_in_instance(pull, instance):
+    """True when a saved pull passes the lowercase --instance filter: none, "any" instance, or an
+    instance or zone name."""
+    if not instance:
+        return True
+    if instance == "any":
+        return bool(pull.get("in_instance"))
+    name = ((pull.get("instance") or {}).get("name") or "").lower()
+    return instance in (name, (pull.get("zone") or "").lower())
+
+
+def select_pulls(db, snaps, snap, args, consts):
+    """The addon's pulls chosen by the flags, and a description of the rule. By default: the pulls between the last
+    level-up or gear change at or before the snapshot and the next one after it (if a later snapshot shows one). A
+    patch in constants.yaml that changed values measured from the logs is a change too: for the latest snapshot the
+    pulls start after the last such patch so far, for an older one they stay between the patches around it."""
+    pulls = recorded_pulls(db)
+    pats = keyed_patches(consts)
+    snap_t = snap.get("time", 0)
+    newer = any(s.get("complete") and s.get("time", 0) > snap_t for s in snaps)
+    anchor = snap_t if newer else dt.datetime.now().timestamp()      # the latest snapshot stands for now
+    if args.since:
+        since, rule = epoch_of(args.since), f"since {args.since} (--since)"
+    else:
+        ch = last_change(snaps, snap, consts)
+        if ch:
+            since = ch[0]["time"]
+            rule = f"since the last level-up or gear change: snapshot #{ch[0]['id']} {ch[0].get('date')} ({ch[1]})"
+        else:
+            since, rule = 0, f"all pulls (no level-up or gear change up to snapshot #{snap.get('id')})"
+        before = [(t, p) for t, p in pats if t <= anchor]
+        if before and before[-1][0] > since:
+            since, p = before[-1]
+            rule = f"since the last patch that changed values measured from the logs: {p['name']} ({p['date']})"
+    until = epoch_of(args.until) if args.until else None
+    if args.until:
+        rule += f", until {args.until}"
+    elif not args.since:
+        ends = []
+        nx = next_change(snaps, snap, consts)
+        if nx:
+            ends.append((nx[0]["time"], f"until the next one: snapshot #{nx[0]['id']} {nx[0].get('date')} ({nx[1]})"))
+        after = [(t, p) for t, p in pats if t > anchor] if newer else []
+        if after:
+            ends.append((after[0][0], f"until the next patch: {after[0][1]['name']} ({after[0][1]['date']})"))
+        if ends:
+            until, txt = min(ends, key=lambda x: x[0])
+            rule += ", " + txt
+    instance = args.instance.lower() if args.instance else None
+    sel = [p for p in pulls if p["start"] >= since
+           and (until is None or p["start"] < until or (args.until and p["start"] == until))
+           and pull_in_instance(p, instance)]
+    if args.instance:
+        rule += f"; instance {args.instance}"
+    if not sel:
+        last = pulls[-1] if pulls else None
+        hint = (f" The latest recorded pull is #{last.get('id')} at {last.get('date')} in {last.get('zone')}."
+                if last else " No pulls are recorded yet.")
+        raise NoPulls(f"no pulls match: {rule}.{hint}")
+    return sel, rule
+
+
+def list_snapshots(db, out):
+    """Print the pulls that started while each saved snapshot was in effect."""
+    snaps = snapshots(db)
+    restored = restore_slimmed(db, snaps)
+    if not snaps:
+        print("No snapshots are recorded.", file=out)
+        return
+    total, logging = collections.Counter(), collections.Counter()
+    for p in recorded_pulls(db):
+        snap = snapshot_at(snaps, p["start"])
+        sid = snap["id"] if snap is not None else None
+        total[sid] += 1
+        if p.get("logging") is True:
+            logging[sid] += 1
+    print("Saved snapshots (pulls starting while each was in effect):", file=out)
+    for snap in reversed(snaps):
+        sid = snap["id"]
+        zone = (snap.get("header") or {}).get("zone")
+        status = "incomplete"
+        if snap.get("slim"):
+            status = "slimmed: tooltips, spellbook, bags and talent texts removed, can't be exported"
+            r = restored.get(sid)
+            if r and (r["items"] or r["spells"]):
+                status += (f"; the text archive gives back {r['items']} of {r['items_of']} item tooltips and "
+                           f"{r['spells']} spells for its pulls")
+        elif snap.get("complete"):
+            status = "complete" if snap.get("spellbook") else "spellbook unavailable"
+            if snap.get("stats") and not helpful_auras(snap):
+                status += ", no auras listed"
+        print(f"  #{sid}  {snap.get('date') or '?'}  level {level_of(snap) or '?'}  {zone or '?'}  "
+              f"{snap.get('reason') or '?'} ({status}): {total[sid]} pull(s), {logging[sid]} with logging on", file=out)
+    if total[None]:
+        print(f"  Before the first complete snapshot: {total[None]} pull(s), {logging[None]} with logging on. The "
+              "export uses them except for values that need the snapshot: the weapon, set bonuses, and the ranks of "
+              "spells not cast in the pull.", file=out)
+    print("Use --snapshot ID to export an earlier level and gear window. Matching requires a combat log.", file=out)
+
+
+def earlier_snapshot_hint(db, snaps, snap, args, consts):
+    """Find a previous sheet with an eligible pull recorded while logging was on."""
+    generic = " Use --list-snapshots to see the saved history."
+    if args.since or args.until:
+        return generic
+    instance = args.instance.lower() if args.instance else None
+    checked = {}
+    for pull in reversed(recorded_pulls(db)):
+        if pull.get("logging") is not True or not pull_in_instance(pull, instance):
+            continue
+        earlier = snapshot_at(snaps, pull["start"])
+        if (earlier is None or earlier.get("slim") or not earlier.get("spellbook")
+                or earlier["time"] >= snap.get("time", 0)):
+            continue
+        sid = earlier["id"]
+        if sid not in checked:
+            try:
+                chosen, _ = select_pulls(db, snaps, earlier, args, consts)
+                checked[sid] = {id(p) for p in chosen}
+            except NoPulls:
+                checked[sid] = set()
+        if id(pull) in checked[sid]:
+            return f" Try --snapshot {sid} for an earlier window with logging on.{generic}"
+    return generic
+
+
+def lua_array_value(values, position):
+    """Read a one-based Lua array position without shifting sparse values into gaps."""
+    if isinstance(values, dict):
+        return values.get(position)
+    if isinstance(values, list) and len(values) >= position:
+        return values[position - 1]
+    return None
+
+
+def unit_stat(st, i):
+    """Stat i (0 Strength to 4 Spirit) from a snapshot's stats: the second value of UnitStat row i + 1, or None."""
+    row = lua_array_value(st.get("UnitStat"), i + 1)
+    return saved_num(lua_array_value(row, 2))
+
+
+def helpful_auras(snap):
+    """A snapshot's auras with filter HELPFUL, the default when none is saved."""
+    return [a for a in as_list(snap.get("auras")) if isinstance(a, dict) and (a.get("filter") or "HELPFUL") == "HELPFUL"]
