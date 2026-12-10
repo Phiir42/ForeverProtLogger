@@ -322,7 +322,7 @@ buffs:
   # World buffs
   24425: {name: "Spirit of Zandalar", kind: world, effects: {stat_mult: 1.15}}
   15366: {name: "Songflower Serenade", kind: world, effects: tooltip}       # Wowhead shows only "dummy 5 / 15"
-  22888: {name: "Rallying Cry of the Dragonslayer", kind: world, effects: tooltip}   # values unconfirmed
+  22888: {name: "Rallying Cry of the Dragonslayer", kind: world, effects: tooltip}   # Forever tooltip 2026-12-09: crit 10%, AP 140, SP 80
   22817: {name: "Fengus' Ferocity", kind: world, effects: tooltip}          # cut to 115 spell power on Nov 23
 
 # Auras matched by name (any rank) when their spell ID isn't in buffs:. "self" ones are kept when you cast them;
