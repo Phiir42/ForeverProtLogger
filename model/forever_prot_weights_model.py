@@ -284,6 +284,7 @@ def model(c=CHAR, f=FIGHT, t=TALENTS, a=ASSUMPTIONS, swaps=None, only_stamina_we
                 SPIKE_DMG=a['SPIKE_DMG'])
     base['RESOLVE'] = a.get('KROLDOK_HEAL_PER_BLOCK', 0)
     base['HEAL_PS'] = 0.0                 # healing per second from use effects (a swap's change only)
+    base['RET_ON'] = 1.0 if a['RET'] else 0.0     # Retribution Aura up (the swap "Retribution Aura" turns it on)
     for sch in RES_SCHOOLS:
         base['RES_' + sch] = c.get('RES_' + sch) or 0
     # the logged magic damage passed the resistance worn then (FIGHT LOG_RES_<S>), else the recorded one
@@ -377,7 +378,7 @@ def model(c=CHAR, f=FIGHT, t=TALENTS, a=ASSUMPTIONS, swaps=None, only_stamina_we
             holy_strike=rate['holy_strike'] * per_h,
             consecration=rate['consecration'] * per_c,
             holy_shield=r * sr['hs'] * lh * (a['HSHIELD_DMG'] + a['C_HSHIELD'] * st['SP']),
-            ret_aura=(r * (sr['hit'] + sr['crit'] + sr['blk'] + sr['bcrit']) * lr * (a['RET_BASE'] + a['C_RET'] * st['SP'])) if a['RET'] else 0.0,
+            ret_aura=st['RET_ON'] * r * (sr['hit'] + sr['crit'] + sr['blk'] + sr['bcrit']) * lr * (a['RET_BASE'] + a['C_RET'] * st['SP']),
             shield_spike=blocks * a['SPIKE_PER_BLOCK'] * st['SPIKE_DMG'],
             other=a['CONST_DPS'])
         mult = dict(white=phys, seal=holy, judgement=holy, holy_strike=holy * t['HSTRIKE_THREAT'], consecration=holy,
@@ -440,6 +441,9 @@ def model(c=CHAR, f=FIGHT, t=TALENTS, a=ASSUMPTIONS, swaps=None, only_stamina_we
                 continue
             if name == 'Use healing per s':
                 st['HEAL_PS'] += amount
+                continue
+            if name == 'Retribution Aura':
+                st['RET_ON'] += amount
                 continue
             sch = RES_BY_STAT.get(name)
             if sch is not None and name not in STATS:

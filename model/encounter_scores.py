@@ -45,7 +45,7 @@ def score_profile(model_module, data, fight_overrides, pulls):
         else:
             rows.append(dict(item=row["item"], slot=slot, equipped=row["old"], where=row["where"], **value))
     return dict(weights=evaluated["weights"], rows=rows, replacements=replacements,
-                worn=worn_values(model_module, data, inputs, pulls))
+                worn=worn_values(model_module, data, inputs, pulls), auras=aura_values(model_module, inputs, pulls))
 
 
 SKIPPED_SLOTS = (4, 19)     # shirt and tabard
@@ -99,3 +99,17 @@ def worn_values(model_module, data, inputs, pulls):
         return {}
     vals = model_modes.swap_values(model_module, inputs, pulls, swaps, general=False)
     return {slot: dict(value=-vals[slot], caveats=caveats[slot]) for slot in swaps}
+
+
+def aura_values(model_module, inputs, pulls):
+    """What a paladin aura is worth in this encounter, in Stamina equivalents, against no aura: Retribution Aura's
+    whole value, and Devotion Aura's per point of armor (an aura's armor isn't raised by Toughness, unlike an item's).
+    Resistance auras use the profile's resistance weights. The game shows each aura's numbers; the addon reads them
+    from the spellbook and picks the best."""
+    off = {**inputs, "ASSUMPTIONS": {**inputs["ASSUMPTIONS"], "RET": False}}
+    toughness = inputs["TALENTS"].get("TOUGHNESS", 1.0) or 1.0
+    vals = model_modes.swap_values(model_module, off, pulls, {
+        "Retribution Aura": {"Retribution Aura": 1},
+        "armor": {"Armor": 100 / toughness},
+    }, general=False)
+    return {"Retribution Aura": vals["Retribution Aura"], "Armor per point": vals["armor"] / 100}

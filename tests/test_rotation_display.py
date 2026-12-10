@@ -374,6 +374,35 @@ class RotationDisplay(Base):
         g.enter_combat()
         self.assertEqual(self.buff_glow(), [4])                        # in combat: the rotation (Consecration)
 
+    def aura_weights(self, ret, armor, fire=0.0):
+        labels = ["Boss", "1 attacker", "2-4 attackers", "5+ attackers"]
+        profiles = ", ".join(
+            '{ label = "%s", weights = { Stamina = 1, ["Fire resistance"] = %s }, '
+            'auras = { ["Retribution Aura"] = %s, ["Armor per point"] = %s } }' % (label, fire, ret, armor)
+            for label in labels)
+        self.g.lua.execute("FPLGearScores = { profiles = { %s } }" % profiles)
+
+    def test_the_best_aura_glows_unless_it_is_up_or_another_paladin_gives_it(self):
+        g = self.start(HIDDEN_COOLDOWNS + self.BUFF_BAR + "TestSlots[2] = 1032; TestSlots[3] = 19891")
+        g.addAura({"spellId": 25780, "name": "Righteous Fury", "duration": 1800})
+        R = g.G.FPLRotation
+        self.aura_weights(ret=20, armor=0.05)            # Devotion: 505 armor x 0.05 = 25.25 beats Retribution's 20
+        self.assertEqual(self.buff_glow(), [2])
+        self.assertEqual(R.aura.name, "Devotion Aura")
+        self.assertEqual(R.aura.running, "Retribution Aura")   # the mock starts with your Retribution Aura
+        self.aura_weights(ret=30, armor=0.05)            # Retribution is best and already up: nothing to do
+        self.assertEqual(self.buff_glow(), [])
+        self.aura_weights(ret=20, armor=0.05, fire=1.0)  # Fire Resistance Aura: 30 x 1.0
+        self.assertEqual(self.buff_glow(), [3])
+        g.addAura({"spellId": 19891, "name": "Fire Resistance Aura", "duration": 0, "src": "party1"})
+        self.assertEqual(self.buff_glow(), [2])          # another paladin runs it: Devotion is next
+
+    def test_without_aura_values_no_aura_is_suggested(self):
+        g = self.start(HIDDEN_COOLDOWNS + self.BUFF_BAR + "TestSlots[2] = 1032")
+        g.addAura({"spellId": 25780, "name": "Righteous Fury", "duration": 1800})
+        self.gear_weights(ap=0.0)
+        self.assertNotIn(2, self.buff_glow())
+
     def test_a_camp_buff_to_all_stats_rules_out_kings(self):
         g = self.start(HIDDEN_COOLDOWNS + self.BUFF_BAR)
         self.bare()

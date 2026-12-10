@@ -759,6 +759,62 @@ local function blessingValues(profile)
     return value, "model"
 end
 
+-- Paladin auras the model can value. Devotion: armor; a resistance aura: its school's resistance; Retribution:
+-- its own value from the PC. Concentration and the rest have no modeled value and are never suggested.
+local AURA_SCHOOL = { ["Fire Resistance Aura"] = "Fire", ["Frost Resistance Aura"] = "Frost",
+    ["Shadow Resistance Aura"] = "Shadow", ["Nature Resistance Aura"] = "Nature", ["Arcane Resistance Aura"] = "Arcane" }
+local AURAS = { "Devotion Aura", "Retribution Aura", "Fire Resistance Aura", "Frost Resistance Aura",
+    "Shadow Resistance Aura", "Nature Resistance Aura", "Arcane Resistance Aura" }
+local ALL_AURAS = { ["Concentration Aura"] = true, ["Sanctity Aura"] = true }
+for _, n in ipairs(AURAS) do ALL_AURAS[n] = true end
+
+-- The pull size's gear score profile, or nil without the PC's table.
+local function scoreProfile(profile)
+    local scores = FPLGearScores
+    if type(scores) ~= "table" or type(scores.profiles) ~= "table" then return nil end
+    for _, p in ipairs(scores.profiles) do
+        if p.label == profile.label then return p end
+    end
+    return scores.profiles[1]
+end
+
+-- The model's value of each known aura for the pull size (Stamina = 1), from the numbers in its description.
+local function auraValues(profile)
+    local p = scoreProfile(profile)
+    if type(p) ~= "table" or type(p.auras) ~= "table" or type(p.weights) ~= "table" then return {} end
+    local value = {}
+    local armor = described("Devotion Aura", "(%d+) additional armor") or described("Devotion Aura", "armor by (%d+)")
+    if armor and plainNumber(p.auras["Armor per point"]) then value["Devotion Aura"] = armor * p.auras["Armor per point"] end
+    if R.book and R.book["Retribution Aura"] and plainNumber(p.auras["Retribution Aura"]) then
+        value["Retribution Aura"] = p.auras["Retribution Aura"]
+    end
+    for name, school in pairs(AURA_SCHOOL) do
+        local r = described(name, "(%d+) additional") or described(name, "resistance by (%d+)")
+        local w = p.weights[school .. " resistance"]
+        if r and plainNumber(w) then value[name] = r * w end
+    end
+    return value
+end
+
+-- The aura to switch to: the best valued one you know that no one else's aura already gives, when it isn't the one
+-- you run. Nil when yours is already the best, or nothing is valued.
+function R.bestAura(profile, auras)
+    local taken, mine = {}, nil
+    for _, a in ipairs(auras) do
+        if ALL_AURAS[a.name] then
+            if a.mine then mine = a.name else taken[a.name] = true end
+        end
+    end
+    local value = auraValues(profile)
+    local best, bestValue
+    for _, name in ipairs(AURAS) do
+        local v = value[name]
+        if v and v > 0 and not taken[name] and (not bestValue or v > bestValue) then best, bestValue = name, v end
+    end
+    R.aura = best and { name = best, value = bestValue, running = mine } or nil
+    if best and best ~= mine then return best end
+end
+
 -- Self-buffs to cast now: Righteous Fury when it is missing or near its end, and the best known blessing when
 -- the player's own is missing or near its end. A blessing type already on the player from someone else is out,
 -- and so is Kings under another percent-to-all-stats buff (a camp's Fish Bowl).
@@ -784,6 +840,8 @@ function R.checkBuffs(profile)
         local rf = have("Righteous Fury", true)
         if not rf or (rf.left and rf.left < REFRESH_S) then table.insert(need, "Righteous Fury") end
     end
+    local aura = R.bestAura(profile, auras)
+    if aura then table.insert(need, aura) end
     local taken, mine, allStats = {}, nil, false
     for _, a in ipairs(auras) do
         local kind = a.name:gsub("^Greater ", "")

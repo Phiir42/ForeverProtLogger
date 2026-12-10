@@ -1,5 +1,10 @@
 # Changelog
 
+## Aura recommendations (2026-12-10)
+
+- Out of combat the rotation display also glows the paladin aura the model values most for the pull size, when it isn't the one you run: Devotion Aura (its armor from your rank's tooltip), Retribution Aura, or a resistance aura where that school hits you. An aura another paladin already gives you is skipped. The PC side (`encounter_scores.aura_values`) gives each profile Retribution Aura's value and Devotion's value per point of armor, against no aura; the score report lists them.
+- On the Zul'Farrak profiles at level 48: Retribution Aura is worth 18 (Gahz'rilla), 20 (1 attacker), 33 (2-4) and 36 (5+); Devotion's 505 armor would be about 12, 25, 22 and 22. So Devotion for single targets, Retribution for packs and Gahz'rilla.
+
 ## Redoubt procs on every swing (2026-12-10)
 
 - The logs show Redoubt's 10% chance on every melee swing at you, including misses, dodges, parries and full blocks (about 10% each over 6,000 swings), not only on hits that land. The simulator now rolls it on every swing (`TALENTS.REDOUBT_ANY_SWING`, default True). Redoubt is up more often, so block value and avoidance weigh a little more: in the default output Dodge and Parry go from 3.61 to 4.17 and Block value from 2.16 to 2.29 per point, in Stamina equivalents. `scripts/redoubt_rate.py` measures the proc chance by attack type.
