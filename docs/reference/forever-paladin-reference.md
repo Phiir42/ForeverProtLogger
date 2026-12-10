@@ -1,5 +1,7 @@
 # WoW: Forever mechanics and Protection Paladin reference
 
+> This is a copy taken on 2026-12-10. The research sessions keep the current version in the Claude project files, at `research/forever-paladin-reference.md`, and this copy is not updated with it. The pass-by-pass history file named below is not in this repository.
+
 Current-state reference for the item-scoring and rotation model in ForeverProtLogger. Consolidated on 2026-12-10 from ten research passes. Game build 1.60.1 (launched 2026-11-04), hotfixes checked through 2026-12-09.
 
 The earlier pass-by-pass version, with superseded values and the reasoning behind each correction, is kept in `forever-paladin-reference-history.md` in the same folder.
