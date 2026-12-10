@@ -206,3 +206,21 @@ The native cast cost field lists 320 mana for Consecration. Twelve clean before-
 Native casts and aura events resolve the four-charge limit on Holy Shield, separate Judgement cooldowns, and the seal or cooldown already active when a pull started. The Gahz'rilla pull began with Seal of Wisdom. One seal proc returned 50 mana and 17 Judgement of Wisdom procs returned 33 each. The Mana Well camp buff supplied 29 mana per five seconds on the earlier pulls. The model applies observed incapacitates from Hex, Petrify and Freeze Solid. Across those windows the player made no white attacks and blocked none of the 15 recorded incoming swings.
 
 The comparison assumes Righteous Fury for both candidate and recorded cast schedules. Native aura changes and the addon's buffs show that it expired on pull #50 and was recast on #57. Measured threat on each enemy and the optimal taunt target still need matched threat samples. [Rotation workflow](../README.md#rotation-comparison)
+
+## Reckoning proc chances (2026-12-10)
+
+`scripts/reckoning_rate.py` credits each Reckoning aura applied to Phiir to the block or non-periodic crit he took
+within 0.06 s before it (procs land 10 to 50 ms after the hit), leaves out blocks in the 1.5 s lockout after a block
+proc, and counts procs after a fully absorbed hit apart (the log doesn't say whether it was blocked).
+
+| Log | Blocks | Block procs | Per block | Crits | Crit procs | Per crit |
+|---|---:|---:|---:|---:|---:|---:|
+| 6 Dec | 963 | 239 | 24.8% +/- 1.4 | 94 | 76 | 80.9% +/- 4.1 |
+| 8 Dec | 754 | 234 | 31.0% +/- 1.7 | 85 | 71 | 83.5% +/- 4.0 |
+| 9 Dec, evening | 143 | 55 | 38.5% +/- 4.1 | 1 | 1 | |
+
+Per block, the logs follow the tooltip's rank: 24% at rank 3, 32% at rank 4, 40% at rank 5 (the saved tooltip from
+9 Dec: 40% and 100%). Per crit, 81-84% on 6 and 8 Dec, against 60% (rank 3) or 80% (rank 4). Which rank Phiir had on
+6 Dec isn't saved (those snapshots are slimmed); the crit rate fits rank 4 and the block rate rank 3, so the talent
+may have changed during that log. The model takes both chances from the current tooltip (`RECK_BLOCK`,
+`RECK_CRIT`), which these counts support. 97 procs followed a full absorb and 18 had no hit within 0.06 s.
