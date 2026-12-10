@@ -308,16 +308,17 @@ def can_equip_copy(candidate, equipped, slot):
 
 def use_effect_stats(item, assumptions):
     """A trinket's use effect (fpl_export's use_effect) as model stats: one use per cooldown of dungeon time, spread
-    over the pulls, so min(1, PULL_INTERVAL / cooldown) uses a pull of T_PULL seconds."""
+    over the pulls, so min(1, PULL_INTERVAL / cooldown) uses a pull. The model divides the amount by each pull's
+    own length."""
     use = (item or {}).get("use_effect")
     if not use or not use.get("cooldown_s"):
         return {}
     per_pull = min(1.0, assumptions["PULL_INTERVAL"] / use["cooldown_s"])
     out = {}
     if use.get("heal"):
-        out["Use healing per s"] = use["heal"] * per_pull / assumptions["T_PULL"]
+        out["Use healing per pull"] = use["heal"] * per_pull
     if use.get("mana"):
-        out["MP5"] = use["mana"] * per_pull / assumptions["T_PULL"] * 5
+        out["Use mana per pull"] = use["mana"] * per_pull
     return out
 
 
@@ -369,8 +370,8 @@ def evaluate_gear(m, data, d, pulls, *, general=True):
                 if slot == 17 and (r.get("equip_loc") != "INVTYPE_SHIELD" or
                                    not old or old.get("equip_loc") != "INVTYPE_SHIELD"):
                     continue
-                if not can_equip_copy(r, equipped, slot):
-                    continue
+            if not can_equip_copy(r, equipped, slot):    # a second unique item, in either mode
+                continue
             if r.get("equip_loc") in WEAPON_LOCS and not (complete_weapon(r) and complete_weapon(old)):
                 incomplete_weapons.append(r["name"])
                 continue
