@@ -750,7 +750,8 @@ local FALLBACK = { ["Blessing of Kings"] = 3, ["Blessing of Might"] = 2, ["Bless
 -- tooltip text. Nil when any of it is hidden.
 -- A buff's tooltip text, lower case, kept by spell ID: the text changes only with the rank, which is another spell
 -- ID, and only its "all stats" is used. An empty read (the tooltip not loaded yet) is read again next time.
-local TIP_TEXT = {}
+-- Camp Benefits (1229741) is one spell ID for whichever camp parts are up, so its text is read every time.
+local TIP_TEXT, TIP_VARIES = {}, { [1229741] = true }
 local function auraText(a)
     local id = plainNumber(a.spellId) and a.spellId or nil
     if id and TIP_TEXT[id] then return TIP_TEXT[id] end
@@ -764,7 +765,7 @@ local function auraText(a)
         end
     end
     text = text:lower()
-    if id and text ~= "" then TIP_TEXT[id] = text end
+    if id and text ~= "" and not TIP_VARIES[id] then TIP_TEXT[id] = text end
     return text
 end
 
@@ -976,12 +977,14 @@ end
 local PREP_ITEMS = { [21546] = true, [13454] = true, [13935] = true, [13933] = true, [252462] = true }
 local function bagScan()
     if not (C_Container and C_Container.GetContainerNumSlots and C_Container.GetContainerItemInfo) then return nil end
-    local found = {}
+    local found, complete = {}, true
     for bag = 0, NUM_BAG_SLOTS or 4 do
         local okN, n = pcall(C_Container.GetContainerNumSlots, bag)
+        if not (okN and plainNumber(n)) then complete = false end
         if okN and plainNumber(n) then
             for slot = 1, n do
                 local ok, info = pcall(C_Container.GetContainerItemInfo, bag, slot)
+                if not ok or secret(info) then complete = false end
                 local id = ok and type(info) == "table" and info.itemID
                 if PREP_ITEMS[id] and plainNumber(info.stackCount) then
                     local f = found[id] or { count = 0 }
@@ -992,7 +995,7 @@ local function bagScan()
             end
         end
     end
-    return found
+    return found, complete
 end
 
 -- How many of an item are in the bags (nil when unreadable), and its icon.
@@ -1030,8 +1033,10 @@ function R.prepList(profile, auras)
         if a.name == FOOD.name or a.spell_id == 1249519 then fed = true end
     end
     -- the bag pass is kept until a bag event, when the client sends them (BAG_UPDATE_DELAYED, seen on Forever)
-    local bags = R.bag_events and R.bags or bagScan()
-    if R.bag_events then R.bags = bags end
+    -- a pass with a failed read is used once and not kept
+    local bags, complete = R.bag_events and R.bags, true
+    if not bags then bags, complete = bagScan() end
+    if R.bag_events and complete then R.bags = bags end
     local out = {}
     for _, e in ipairs(ELIXIRS) do
         if level >= e.level and not has[e.buff] then

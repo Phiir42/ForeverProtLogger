@@ -446,6 +446,21 @@ class RotationDisplay(Base):
         self.buff_glow()
         return self.g.lua.eval("FPLRotation.prep")
 
+    def test_camp_benefits_tooltip_is_read_each_check(self):
+        g = self.start(HIDDEN_COOLDOWNS + self.BUFF_BAR)
+        g.addAura({"spellId": 25780, "name": "Righteous Fury", "duration": 1800})
+        g.lua.execute("""TipReads = 0
+            local get = C_TooltipInfo.GetUnitBuffByAuraInstanceID
+            C_TooltipInfo.GetUnitBuffByAuraInstanceID = function(...) TipReads = TipReads + 1; return get(...) end""")
+        g.addAura({"spellId": 1229741, "name": "Camp Benefits", "duration": 1800,
+                   "tooltip": ["Camp Benefits", "Mana Well: Restores 29 mana every 5 sec."]})
+        g.lua.execute("FPLRotation.need = nil")
+        self.buff_glow()
+        first = g.lua.eval("TipReads")
+        g.lua.execute("FPLRotation.need = nil")
+        self.buff_glow()
+        self.assertGreater(g.lua.eval("TipReads"), first)
+
     def test_the_sampler_runs_each_frame_only_in_a_pull(self):
         g = self.start(HIDDEN_COOLDOWNS)
         ev = g.G.FPLRotation.events
