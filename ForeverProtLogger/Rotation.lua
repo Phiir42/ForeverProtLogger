@@ -909,6 +909,10 @@ local function build()
 end
 
 -- Hands the state to the styled view; after an error in it the plain text comes back.
+-- The aura the PC tables pick (R.aura, from R.bestAura), as plain strings for the panel's change check.
+local function auraName(a) return type(a) == "table" and type(a.name) == "string" and a.name or nil end
+local function auraRunning(a) return type(a) == "table" and type(a.running) == "string" and a.running or nil end
+
 local function draw(state)
     if not R.view then return end
     local ok, err = pcall(R.view.render, state)
@@ -1013,7 +1017,7 @@ function R.refresh()
     local s = settings()
     draw({ profile = profile, why = why, pick = pick, lost = R.lost, buffs = not R.pull and glowing or nil,
         spells = d.spells, new = d.new, when = WHEN, compact = s.compact == true, rows = tonumber(s.rows) or 8,
-        width = tonumber(s.width) })
+        width = tonumber(s.width), aura = auraName(R.aura), aura_running = auraRunning(R.aura) })
 end
 
 function R.show(on)

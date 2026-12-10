@@ -427,6 +427,27 @@ class StyledDisplay(StyledBase):
         self.assertIsNone(grip.GetScript(grip, "OnUpdate"))
         self.assertEqual(g.G.FPLRotationDB.settings.width, start + 20)
 
+    def test_aura_note(self):
+        g = self.start()
+        g.setTarget({})
+        def notes():
+            st = self.state()
+            return [st.notes[i][2] for i in range(1, len(st.notes) + 1)]
+        self.assertFalse(any(n.startswith("Aura") for n in notes()))         # no field: no line
+        g.lua.execute('FPLRotation.aura = { name = "Devotion Aura", value = 25.3, running = "Retribution Aura" }')
+        self.assertEqual(notes()[0], "Aura: Devotion (now Retribution)")
+        drawn = g.G.FPLRotationView.drawn
+        self.state()
+        self.assertEqual(g.G.FPLRotationView.drawn, drawn)                 # unchanged: not drawn again
+        g.lua.execute('FPLRotation.aura = { name = "Devotion Aura", value = 25.3 }')
+        self.assertEqual(notes()[0], "Aura: Devotion (none up)")
+        g.slash("/fpl rotation compact")
+        self.assertEqual(notes(), ["Aura: Devotion (none up)"])            # compact keeps it
+        g.lua.execute('FPLRotation.aura = { name = "Devotion Aura", value = 25.3, running = "Devotion Aura" }')
+        self.assertEqual(notes(), [])                                      # already up: nothing
+        g.lua.execute("FPLRotation.aura = nil")
+        self.assertEqual(notes(), [])
+
     def test_no_missing_widget_methods(self):
         g = self.start()
         self.state()

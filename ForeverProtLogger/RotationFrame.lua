@@ -18,7 +18,7 @@ local C = {
     badgeText = { 0.95, 0.95, 0.95 }, badgeGuess = { 0.55, 0.55, 0.55 },
     -- The suggestion's glow matches the action bar glow: gold for the proc flipbook, green for the plain outline.
     glow = { proc = { 1, 0.82, 0.2 }, outline = { 0.25, 1, 0.38 } },
-    notes = { mana = { 0.56, 0.72, 1 }, new = { 1, 0.75, 0.25 } },    -- the dot before each note
+    notes = { mana = { 0.56, 0.72, 1 }, new = { 1, 0.75, 0.25 }, aura = { 0.79, 0.70, 0.48 } },  -- each note's dot
 }
 local function rgb(c) return c[1], c[2], c[3] end
 local function rgba(c) return c[1], c[2], c[3], c[4] or 1 end
@@ -144,6 +144,9 @@ local function placeRow(r, f, y)
     r.name:SetPoint("LEFT", r.icon, "RIGHT", 5, 0)
     r.name:SetPoint("RIGHT", r.cond, "LEFT", -6, 0)
 end
+
+-- "Devotion Aura" -> "Devotion".
+local function short(name) return (name:gsub(" Aura$", "")) end
 
 -- A font string's text width, whatever width it is anchored to (0 when it can't be read).
 local function measure(fs)
@@ -353,6 +356,7 @@ local function same(st, last)
     end
     if not last or st.empty ~= last.empty or st.profile ~= last.profile or st.why ~= last.why
         or st.compact ~= last.compact or st.rows ~= last.rows or st.width ~= last.width
+        or st.aura ~= last.aura or st.aura_running ~= last.aura_running
         or st.pick ~= last.pick or (st.lost and true) ~= (last.lost and true) or st.spells ~= last.spells
         or st.new ~= last.new or st.when ~= last.when then
         return false
@@ -448,7 +452,12 @@ function V.render(st)
             rows[#rows + 1] = { n = n, name = name, icon = iconOf(idOf(name)),
                 cond = not st.compact and when[name] or "", on = name == st.pick and not st.lost }
         end
-        -- Compact mode leaves out the conditions (above) and the notes.
+        -- The aura to switch to, when the PC tables pick one that isn't up. Kept in compact mode: it's an action.
+        if st.aura and st.aura ~= st.aura_running then
+            notes[#notes + 1] = { "aura", "Aura: " .. short(st.aura)
+                .. (st.aura_running and (" (now " .. short(st.aura_running) .. ")") or " (none up)") }
+        end
+        -- Compact mode leaves out the conditions (above) and the other notes.
         if not st.compact then
             if profile.reserve_shield then notes[#notes + 1] = { "mana", "Keep enough mana for Holy Shield." } end
             if profile.lower_ranks and #profile.lower_ranks > 0 then

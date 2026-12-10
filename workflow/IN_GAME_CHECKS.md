@@ -123,6 +123,9 @@ saw, or note what was wrong.
 - [ ] **Compact and rows.** `/fpl rotation compact` hides the conditions and
   notes; `/fpl rotation rows 4` shows the top 4 abilities.
 
+- [ ] **Aura line.** Once the aura table is installed (PR 31): with a different aura
+  up, the panel's notes start with "Aura: <name> (now <running>)" and a gold dot;
+  with no aura up, "(none up)"; after switching to it, the line goes away.
 - [ ] **First run.** On a character with no PC tables installed, the settings page
   shows "Nothing from your PC yet: ..." under the version. With `/fpl debug on`,
   the next login prints the settings line once.
