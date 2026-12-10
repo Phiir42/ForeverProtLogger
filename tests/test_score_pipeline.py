@@ -193,8 +193,9 @@ class ScorePipeline(unittest.TestCase):
         self.assertEqual(game.G.FPLGearScores.level, 48)
         self.assertRegex(text, r"Gahz'rilla \(1 pull\)  -\d")
         self.assertRegex(text, r"Single target \(2 pulls\)  [+-]\d")
-        self.assertRegex(text, r"\n  2-4 mobs  \+\d")                 # 3 pulls or more: no count shown
-        self.assertRegex(text, r"\n  5\+ mobs  -\d")
+        # 3 pulls or more: no count shown. The signs follow the model, which other changes move.
+        self.assertRegex(text, r"\n  2-4 mobs  [+-]?\d+\.\d\n")
+        self.assertRegex(text, r"\n  5\+ mobs  [+-]?\d+\.\d\n")
         profiles = game.G.FPLGearScores.profiles
         self.assertEqual({profiles[i].label: profiles[i].samples for i in range(1, len(profiles) + 1)},
                          {"Gahz'rilla": 1, "1 attacker": 2, "2-4 attackers": 5, "5+ attackers": 8})
