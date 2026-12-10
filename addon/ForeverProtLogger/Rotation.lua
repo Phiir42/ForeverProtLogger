@@ -749,23 +749,26 @@ local FALLBACK = { ["Blessing of Kings"] = 3, ["Blessing of Might"] = 2, ["Bless
 -- The player's helpful auras, readable out of combat: name, source is the player, seconds left (nil: no end),
 -- tooltip text. Nil when any of it is hidden.
 -- A buff's tooltip text, lower case, kept by spell ID: the text changes only with the rank, which is another spell
--- ID, and only its "all stats" is used. An empty read (the tooltip not loaded yet) is read again next time.
+-- ID, and only its "all stats" is used.
 -- Camp Benefits (1229741) is one spell ID for whichever camp parts are up, so its text is read every time.
 local TIP_TEXT, TIP_VARIES = {}, { [1229741] = true }
 local function auraText(a)
     local id = plainNumber(a.spellId) and a.spellId or nil
     if id and TIP_TEXT[id] then return TIP_TEXT[id] end
-    local text = ""
+    local text, read = "", 0
     if C_TooltipInfo and C_TooltipInfo.GetUnitBuffByAuraInstanceID and plainNumber(a.auraInstanceID) then
         local okT, tip = pcall(C_TooltipInfo.GetUnitBuffByAuraInstanceID, "player", a.auraInstanceID)
         if okT and type(tip) == "table" and type(tip.lines) == "table" then
             for _, line in ipairs(tip.lines) do
-                if type(line) == "table" and plainString(line.leftText) then text = text .. " " .. line.leftText end
+                if type(line) == "table" and plainString(line.leftText) then
+                    text, read = text .. " " .. line.leftText, read + 1
+                end
             end
         end
     end
     text = text:lower()
-    if id and text ~= "" and not TIP_VARIES[id] then TIP_TEXT[id] = text end
+    -- kept only with the name and at least one line under it: a tooltip still loading may show the name alone
+    if id and read >= 2 and not TIP_VARIES[id] then TIP_TEXT[id] = text end
     return text
 end
 
@@ -993,6 +996,7 @@ local function bagScan()
                 local ok, info = pcall(C_Container.GetContainerItemInfo, bag, slot)
                 if not ok or secret(info) then complete = false end
                 local id = ok and type(info) == "table" and info.itemID
+                if PREP_ITEMS[id] and not plainNumber(info.stackCount) then complete = false end
                 if PREP_ITEMS[id] and plainNumber(info.stackCount) then
                     local f = found[id] or { count = 0 }
                     f.count = f.count + info.stackCount
