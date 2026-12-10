@@ -984,8 +984,9 @@ function R.refresh()
         end
         for k = i + 1, LINES do lines[k]:SetText("") end
     end
+    local s = settings()
     draw({ profile = profile, why = why, pick = pick, lost = R.lost, buffs = not R.pull and glowing or nil,
-        spells = d.spells, new = d.new, when = WHEN })
+        spells = d.spells, new = d.new, when = WHEN, compact = s.compact == true, rows = tonumber(s.rows) or 8 })
 end
 
 function R.show(on)
@@ -1153,6 +1154,18 @@ function R.command(arg, say, value)
         s.fade = s.fade == false
         R.dirty = true
         say("rotation panel fade: " .. (s.fade and "on" or "off"))
+    elseif arg == "compact" then
+        s.compact = not s.compact
+        R.dirty = true
+        say("rotation panel compact: " .. (s.compact and "on" or "off"))
+    elseif arg == "rows" then
+        local n = tonumber(value)
+        if not n or n < 3 or n > 8 or n % 1 ~= 0 then
+            say("usage: /fpl rotation rows <3-8> (now " .. tostring(s.rows or 8) .. ")"); return
+        end
+        s.rows = n
+        R.dirty = true
+        say("rotation panel rows: " .. n)
     elseif arg == "buttons" then
         s.buttons = s.buttons == false
         R.dirty = true
@@ -1174,6 +1187,8 @@ function R.command(arg, say, value)
         say("/fpl rotation reset          move the panel back to where it started")
         say("/fpl rotation fade           fade out of combat with no enemy targeted (now "
             .. (s.fade == false and "off" or "on") .. ")")
+        say("/fpl rotation compact        hide the conditions and notes (now " .. (s.compact and "on" or "off") .. ")")
+        say("/fpl rotation rows <3-8>     how many abilities the list shows (now " .. tostring(s.rows or 8) .. ")")
         say("/fpl rotation buttons        action bar glow on or off")
         say("/fpl rotation check          what the action bar glow can see (saved for the PC)")
         say("/fpl rotation test           try the damage meter and assisted combat APIs (also runs 3 s into each pull)")

@@ -49,6 +49,12 @@ O.CONTROLS = {
     { "slider", "scale", "Scale", "Panel size.", 1,
         function() return tonumber(rotationSettings().scale) or 1 end,
         function(v) rotation("scale", math.floor(v * 100 + 0.5) / 100) end, min = 0.5, max = 2, step = 0.05 },
+    { "check", "compact", "Compact", "Hides the conditions and notes.", false,
+        function() return rotationSettings().compact == true end,
+        function(v) if (rotationSettings().compact == true) ~= v then rotation("compact") end end },
+    { "slider", "rows", "Abilities shown", "How many abilities the list shows, from the top.", 8,
+        function() return tonumber(rotationSettings().rows) or 8 end,
+        function(v) rotation("rows", math.floor(v + 0.5)) end, min = 3, max = 8, step = 1, format = "%d" },
     { "button", "reset", "Reset position", "Moves the panel back to where it started.", "Reset",
         run = function() rotation("reset") end },
     { "dropdown", "profile", "Pull size", "Which priority list to follow. Auto counts the mobs attacking you.",
@@ -127,7 +133,8 @@ local function buildSettings()
                 local options = Settings.CreateSliderOptions(c.min, c.max, c.step)
                 local labels = type(MinimalSliderWithSteppersMixin) == "table" and MinimalSliderWithSteppersMixin.Label
                 if labels and labels.Right and options.SetLabelFormatter then
-                    options:SetLabelFormatter(labels.Right, function(v) return string.format("%.2f", v) end)
+                    local format = c.format or "%.2f"
+                    options:SetLabelFormatter(labels.Right, function(v) return string.format(format, v) end)
                 end
                 Settings.CreateSlider(category, setting, options, tip)
             elseif kind == "dropdown" and Settings.CreateDropdown and Settings.CreateControlTextContainer then

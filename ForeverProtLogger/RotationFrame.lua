@@ -47,6 +47,18 @@ local function iconOf(spell)
     return QUESTION
 end
 
+-- Offsets and sizes in whole screen pixels where the client has PixelUtil, so 1 px lines stay sharp at any scale.
+local PX = type(PixelUtil) == "table" and PixelUtil or nil
+local function point(r, a, rel, b, x, y)
+    if PX then PX.SetPoint(r, a, rel, b, x, y) else r:SetPoint(a, rel, b, x, y) end
+end
+local function height(r, h)
+    if PX then PX.SetHeight(r, h) else r:SetHeight(h) end
+end
+local function width(r, w)
+    if PX then PX.SetWidth(r, w) else r:SetWidth(w) end
+end
+
 -- A 1 px frame of four textures, `inset` pixels inside the edge of `f`.
 local function edges(f, inset, layer, r, g, b, a)
     local out = {}
@@ -58,9 +70,9 @@ local function edges(f, inset, layer, r, g, b, a)
         local y1 = e[1]:find("TOP") and -inset or inset
         local x2 = e[2]:find("LEFT") and inset or -inset
         local y2 = e[2]:find("TOP") and -inset or inset
-        t:SetPoint(e[1], f, e[1], x1, y1)
-        t:SetPoint(e[2], f, e[2], x2, y2)
-        if e[3] == "h" then t:SetHeight(1) else t:SetWidth(1) end
+        point(t, e[1], f, e[1], x1, y1)
+        point(t, e[2], f, e[2], x2, y2)
+        if e[3] == "h" then height(t, 1) else width(t, 1) end
         out[#out + 1] = t
     end
     return out
@@ -69,20 +81,28 @@ end
 local function text(parent, font, layer)
     local fs = parent:CreateFontString(nil, layer or "OVERLAY", font)
     fs:SetJustifyH("LEFT")
+    -- The GameFont objects have a shadow; a font replacer's may not, and the panel is dark but see-through.
+    if fs.GetShadowOffset then
+        local x, y = fs:GetShadowOffset()
+        if x == 0 and y == 0 then
+            fs:SetShadowOffset(1, -1)
+            fs:SetShadowColor(0, 0, 0, 0.8)
+        end
+    end
     return fs
 end
 
 local function separator(f)
     local t = f:CreateTexture(nil, "ARTWORK")
     t:SetColorTexture(rgba(C.separator))
-    t:SetHeight(1)
+    height(t, 1)
     return t
 end
 
 local function placeSeparator(t, f, y)
     t:ClearAllPoints()
-    t:SetPoint("TOPLEFT", f, "TOPLEFT", PAD, y)
-    t:SetPoint("TOPRIGHT", f, "TOPRIGHT", -PAD, y)
+    point(t, "TOPLEFT", f, "TOPLEFT", PAD, y)
+    point(t, "TOPRIGHT", f, "TOPRIGHT", -PAD, y)
     t:Show()
 end
 
@@ -108,13 +128,13 @@ end
 
 local function placeRow(r, f, y)
     r.bar:ClearAllPoints()
-    r.bar:SetPoint("TOPLEFT", f, "TOPLEFT", 3, y + 1)
-    r.bar:SetPoint("TOPRIGHT", f, "TOPRIGHT", -3, y + 1)
-    r.bar:SetHeight(ROW)
+    point(r.bar, "TOPLEFT", f, "TOPLEFT", 3, y + 1)
+    point(r.bar, "TOPRIGHT", f, "TOPRIGHT", -3, y + 1)
+    height(r.bar, ROW)
     r.num:ClearAllPoints()
-    r.num:SetPoint("TOPLEFT", f, "TOPLEFT", PAD - 4, y - 3)
+    point(r.num, "TOPLEFT", f, "TOPLEFT", PAD - 4, y - 3)
     r.icon:ClearAllPoints()
-    r.icon:SetPoint("TOPLEFT", f, "TOPLEFT", PAD + 14, y)
+    point(r.icon, "TOPLEFT", f, "TOPLEFT", PAD + 14, y)
     -- The condition sits at the right edge; the name fills the space up to it and is cut with "..." when long.
     r.cond:ClearAllPoints()
     r.cond:SetPoint("RIGHT", r.bar, "RIGHT", -(PAD - 3), 0)   -- the bar's centre is the row's, like the icon's
@@ -254,6 +274,7 @@ local function same(st, last)
         return false
     end
     if not last or st.empty ~= last.empty or st.profile ~= last.profile or st.why ~= last.why
+        or st.compact ~= last.compact or st.rows ~= last.rows
         or st.pick ~= last.pick or (st.lost and true) ~= (last.lost and true) or st.spells ~= last.spells
         or st.new ~= last.new or st.when ~= last.when then
         return false
@@ -343,18 +364,23 @@ function V.render(st)
             ui.name:SetText("Melee")
             ui.sub:SetText("Nothing else is ready")
         end
+        local most = st.rows or 8
         for n, name in ipairs(profile.priority or {}) do
-            rows[#rows + 1] = { n = n, name = name, icon = iconOf(idOf(name)), cond = when[name] or "",
-                on = name == st.pick and not st.lost }
+            if n > most then break end
+            rows[#rows + 1] = { n = n, name = name, icon = iconOf(idOf(name)),
+                cond = not st.compact and when[name] or "", on = name == st.pick and not st.lost }
         end
-        if profile.reserve_shield then notes[#notes + 1] = { "mana", "Keep enough mana for Holy Shield." } end
-        if profile.lower_ranks and #profile.lower_ranks > 0 then
-            notes[#notes + 1] = { "mana", "Low mana: use a lower Consecration rank." }
-        end
-        local new = st.new or {}
-        if #new > 0 then
-            notes[#notes + 1] = { "new", "New, not ranked yet: "
-                .. table.concat(new, ", ", 1, math.min(#new, 3)) .. (#new > 3 and ", ..." or "") }
+        -- Compact mode leaves out the conditions (above) and the notes.
+        if not st.compact then
+            if profile.reserve_shield then notes[#notes + 1] = { "mana", "Keep enough mana for Holy Shield." } end
+            if profile.lower_ranks and #profile.lower_ranks > 0 then
+                notes[#notes + 1] = { "mana", "Low mana: use a lower Consecration rank." }
+            end
+            local new = st.new or {}
+            if #new > 0 then
+                notes[#notes + 1] = { "new", "New, not ranked yet: "
+                    .. table.concat(new, ", ", 1, math.min(#new, 3)) .. (#new > 3 and ", ..." or "") }
+            end
         end
     end
 

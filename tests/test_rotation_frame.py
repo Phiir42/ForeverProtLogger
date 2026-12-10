@@ -264,6 +264,56 @@ class StyledDisplay(StyledBase):
         self.assertFalse(g.G.FPLTestOK)
         self.assertFalse(g.G.FPLTestBgShown)
 
+    def test_compact_mode_and_row_count(self):
+        g = self.start()
+        g.setTarget({})
+        st = self.state()
+        full = len(st.rows)
+        self.assertGreater(full, 4)
+        self.assertTrue(any(st.rows[i].cond != "" for i in range(1, full + 1)))
+        g.slash("/fpl rotation compact")
+        st = self.state()
+        self.assertEqual(len(st.rows), full)
+        self.assertTrue(all(st.rows[i].cond == "" for i in range(1, full + 1)))
+        self.assertEqual(len(st.notes), 0)
+        g.slash("/fpl rotation rows 4")
+        st = self.state()
+        self.assertEqual(len(st.rows), 4)
+        g.slash("/fpl rotation rows 9")                                 # refused
+        self.assertEqual(g.G.FPLRotationDB.settings.rows, 4)
+        g.slash("/fpl rotation compact")
+        g.slash("/fpl rotation rows 8")
+        self.assertEqual(len(self.state().rows), full)
+
+    def test_pixel_snapping_and_shadow_fallback(self):
+        g = self.start("""
+            FPLTestSnapped = 0
+            PixelUtil = { SetPoint = function(r, ...) FPLTestSnapped = FPLTestSnapped + 1; r:SetPoint(...) end,
+                SetHeight = function(r, h) r:SetHeight(h) end, SetWidth = function(r, w) r:SetWidth(w) end }
+        """)
+        self.state()
+        self.assertGreater(g.G.FPLTestSnapped, 8)
+        # A font string without a shadow (offset 0, 0) gets one; one with a shadow keeps it.
+        g.lua.execute("""
+            FPLTestShadows = {}
+            local function panel(offset)
+                local f = CreateFrame("Frame", nil, UIParent)
+                local create = f.CreateFontString
+                f.CreateFontString = function(self, ...)
+                    local fs = create(self, ...)
+                    fs.GetShadowOffset = function() return offset, -offset end
+                    fs.SetShadowOffset = function(_, x, y) FPLTestShadows[#FPLTestShadows + 1] = x end
+                    return fs
+                end
+                return f
+            end
+            FPLRotationView.attach(panel(1), {})
+            FPLTestWithShadow = #FPLTestShadows
+            FPLRotationView.attach(panel(0), {})
+        """)
+        self.assertEqual(g.G.FPLTestWithShadow, 0)
+        self.assertGreater(len(g.G.FPLTestShadows), 0)
+
     def test_no_missing_widget_methods(self):
         g = self.start()
         self.state()

@@ -70,8 +70,8 @@ class Options(unittest.TestCase):
         self.assertEqual(g.G.FPLTestCategory.name, "ForeverProtLogger")
         names = sorted(g.G.FPLTestSettings.keys())
         self.assertEqual(names, sorted("FPL_" + n for n in (
-            "shown", "fade", "locked", "scale", "profile", "buttons", "autolog", "threat", "minimap", "debug")))
-        self.assertEqual(g.G.FPLTestInitializers, 10)                  # and one button
+            "shown", "fade", "locked", "scale", "compact", "rows", "profile", "buttons", "autolog", "threat", "minimap", "debug")))
+        self.assertEqual(g.G.FPLTestInitializers, 12)                  # and one button
         options = self.setting("profile").options
         self.assertEqual([options[i].value for i in range(1, len(options) + 1)], ["auto", "boss", "1", "2-4", "5+"])
 
@@ -94,6 +94,14 @@ class Options(unittest.TestCase):
         self.set("scale", 1.25)
         self.assertEqual(frame.GetScale(frame), 1.25)
         self.assertEqual(self.get("scale"), 1.25)
+
+        self.set("compact", True)
+        self.assertTrue(g.G.FPLRotationDB.settings.compact)
+        self.set("compact", True)
+        self.assertTrue(self.get("compact"))
+        self.set("rows", 4.6)                                       # the slider's value, rounded
+        self.assertEqual(g.G.FPLRotationDB.settings.rows, 5)
+        self.assertEqual(self.get("rows"), 5)
 
         self.set("profile", "5+")
         self.assertEqual(self.get("profile"), "5+")
