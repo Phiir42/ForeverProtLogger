@@ -53,7 +53,7 @@ diagnostics about what can be read in combat.
 | `/fpl reset [snapshots\|pulls\|all]` | Confirm dialog, then delete. `snapshots` takes the text archive with it, `pulls` the buff descriptions. Default `all` = snapshots, text archive, pulls, buff descriptions, bank scan, probe output and errors. Settings are kept, and snapshot and pull IDs keep counting. |
 | `/fpl autolog on\|instance\|off` | Select all zones, dungeons and raids only, or manual control. The default is all zones. Omit the argument to show the state. |
 | `/fpl threat on\|off` | Toggle threat samples. With no argument, show current or last sampled pull and Righteous Fury at its start. Out of combat, also check current Righteous Fury and logging. |
-| `/fpl rotation [auto\|boss\|1\|2-4\|5+\|reads\|help]` | Show or hide the rotation display, pick its pull size, or show what the last pull let it read. See [Rotation display](#rotation-display-rotationlua). |
+| `/fpl rotation [auto\|boss\|1\|2-4\|5+\|buttons\|reads\|help]` | Show or hide the rotation display, pick its pull size, turn the action bar outline on or off, or show what the last pull let it read. See [Rotation display](#rotation-display-rotationlua). |
 | `/fpl debug on\|off` | Debug mode. |
 | `/fpl probe` (debug) | API probe, saved to `DB.probe`, shown in the popup. |
 | `/fpl probe show` (debug) | Reopen the last probe. |
@@ -251,7 +251,9 @@ when it is this character's, else the built-in table in `Rotation.lua` (Zul'Farr
   `ENCOUNTER_START` fired, `UnitExists("boss1")` is true or the target is a `worldboss`. If none of those works on
   Forever, a boss needs `/fpl rotation boss`. Otherwise it counts nameplate units on the player's
   threat table (`UnitDetailedThreatSituation("player", "nameplateN")` not nil), keeps the pull's peak and picks the
-  pack profile whose range holds it. The export's profiles count the enemies that attacked the player in the whole
+  pack profile whose range holds it. The target counts as one when it has the player on its threat table, so a
+  single enemy is seen with enemy nameplates hidden; counting more needs them shown. With no readable count in a
+  pull the title says "pull size unknown". The export's profiles count the enemies that attacked the player in the whole
   pull, so the peak is an approximation. Before any pull it shows the 2-4 profile. The boss profile comes from the
   zone's boss pulls (one Gahz'rilla pull on 9 December).
 - **Next ability.** The highlight repeats `rotation_search.run_priority`'s skips. It times seals, Holy Shield and
@@ -264,19 +266,26 @@ when it is this character's, else the built-in table in `Rotation.lua` (Zul'Farr
   isn't enforced, and Holy Shield's charges aren't tracked: Holy Shield is down when its duration ends. The
   ranking itself comes from the PC: after a gear or talent change the order stays the table's until the comparison
   is rerun. An error saves its text with the pull and stops the highlight until the next pull.
+- **Action bar.** The next ability's buttons get a green outline, a child frame the module creates on the button;
+  the button itself is never changed. It reads the default bars (`ActionButton`, `MultiBar…Button`), Bartender4
+  (`BT4Button1`-`120`) and ElvUI (`ElvUI_Bar1Button`…) by name: each button's `action` field or "action" attribute
+  is its slot, and `GetActionInfo` names the spell (a macro through `GetMacroSpell`), matched by spell name so any
+  rank counts. The bar is read again at most once a second. `/fpl rotation buttons` turns it off or on; hiding the
+  frame clears it. Observed 2026-12-10 in open-world combat: the highlight followed Chris's casts and cooldowns.
 - **What a pull could read.** Each combat window from `PLAYER_REGEN_DISABLED` to `PLAYER_REGEN_ENABLED` stores a
   record. `/fpl rotation reads` prints the last one.
 
 `FPLRotationDB` is a second SavedVariables table, so `ForeverProtLoggerDB`'s schema doesn't change:
 
 ```
-settings   shown (boolean), profile ("auto", "boss", "1", "2-4", "5+" or a profile label), point ({point, relativePoint, x, y})
+settings   shown (boolean), buttons (boolean, the action bar outline), profile ("auto", "boss", "1", "2-4", "5+" or a profile label), point ({point, relativePoint, x, y})
 pulls[]    the last 20: start (time()), seconds, attackers (peak count, absent if never read), boss (true or absent),
            casts (own casts matched to the table), picks (times the highlight changed), profile (label),
            data_snapshot (the table's snapshot id), reads, error (the pull's first error, up to 200 characters)
 reads      kind -> "plain", "secret", "missing" or "error", joined with "+" when a pull saw more than one:
            cast_unit, cast_id, spell_name, cooldown (the table), cooldown_fields (its start and duration), usable,
-           target, plates, plate_threat, boss; encounter is "seen" when ENCOUNTER_START fired
+           target, plates, plate_threat, target_threat, boss, action_info; encounter is "seen" when
+           ENCOUNTER_START fired
 ```
 
 ## Auto-logging

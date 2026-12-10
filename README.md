@@ -96,6 +96,7 @@ The addon ships with the orders the model chose for each pull size and fills the
 | `/fpl threat [on\|off]` | Toggle sampling or check the current or last sampled pull. Out of combat, also shows Righteous Fury and combat logging now. |
 | `/fpl rotation` | Show or hide the suggested ability order (see [Rotation in game](#rotation-in-game)) |
 | `/fpl rotation auto\|boss\|1\|2-4\|5+` | Pick the pull size the display follows; `auto` (default) counts the enemies on your threat table |
+| `/fpl rotation buttons` | Turn the green outline on the next ability's action bar button on or off |
 | `/fpl rotation reads` | What the game let the display read in the last pull |
 | `/fpl debug on\|off` | Debug mode: extra chat lines, and the diagnostic commands below |
 

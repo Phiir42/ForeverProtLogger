@@ -112,7 +112,8 @@ class RotationDisplay(Base):
         g.leave_combat()
         (p,) = self.saved_pulls()
         self.assertEqual(p.casts, 1)
-        self.assertEqual(p.profile, "2-4 attackers")
+        self.assertEqual(p.profile, "1 attacker")                     # the target, from its threat table
+        self.assertEqual(p.attackers, 1)
         reads = dict(p.reads.items())
         self.assertEqual(reads["cast_id"], "plain")
         self.assertEqual(reads["cooldown"], "plain")                  # the table
@@ -210,6 +211,50 @@ class RotationDisplay(Base):
         self.assertNotIn("Avenging Strike", " ".join(self.text("lines")))
         g.leave_combat()
         self.assertIn("Avenging Strike", " ".join(self.text("lines")))
+
+    BAR = """
+        TestSlots = {}
+        GetActionInfo = function(slot) if TestSlots[slot] then return "spell", TestSlots[slot] end end
+        for i = 1, 3 do
+            local b = CreateFrame("Button", "ActionButton" .. i, UIParent)
+            b.action = i
+        end
+    """
+
+    def glowing(self):
+        g = self.g
+        self.text("next")
+        return sorted(i for i in (1, 2, 3)
+                      if g.G.FPLRotation.glows[g.G["ActionButton%d" % i]] is not None
+                      and g.G.FPLRotation.glows[g.G["ActionButton%d" % i]].IsShown(
+                          g.G.FPLRotation.glows[g.G["ActionButton%d" % i]]))
+
+    def test_the_next_ability_is_outlined_on_the_action_bar(self):
+        g = self.start(HIDDEN_COOLDOWNS + self.BAR)
+        g.lua.execute(f"TestSlots[1] = {self.ids['Consecration']}; TestSlots[2] = {self.ids['Seal of Fury']}")
+        g.setTarget({})
+        self.assertEqual(self.glowing(), [1])                          # Consecration
+        self.cast("Consecration")
+        g.advance(1.1)                                                 # the bar is read again after a second
+        self.assertEqual(self.glowing(), [2])                          # Seal of Fury
+        self.cast("Seal of Fury")
+        self.assertEqual(self.glowing(), [])                           # Judgement isn't on a button
+        g.slash("/fpl rotation buttons")
+        self.cast("Judgement")
+        g.lua.execute(f"TestSlots[3] = {self.ids['Swift Judgement']}")
+        g.advance(1.1)
+        self.assertEqual(self.glowing(), [])                           # turned off
+        g.slash("/fpl rotation buttons")
+        self.assertEqual(self.glowing(), [3])
+        g.slash("/fpl rotation")                                       # hiding the frame clears the bar
+        self.assertEqual(self.glowing(), [])
+
+    def test_a_single_target_counts_without_nameplates(self):
+        g = self.start()
+        g.setTarget({})
+        g.enter_combat()
+        g.advance(1.0)
+        self.assertEqual(self.text("title"), "FPL rotation: 1 attacker")
 
     def test_pull_size_commands_and_boss(self):
         g = self.start()
