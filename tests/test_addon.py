@@ -375,7 +375,7 @@ class S01LoadTest(AddonTest):
     # Design: "Test scenarios" 1 ("login prints one line"); "Platform rules" (normal mode is quiet).
     def test_01c_login_prints_one_line(self):
         g = self.start(advance=2.0)     # before the login snapshot (8 s)
-        self.assertEqual(len(g.chat), 1, g.chat)
+        self.assertEqual(len(g.chat), 0, g.chat)   # quiet outside debug mode (Chris, 2026-12-10)
         self.assertClean(g)
 
     # Design: "Commands" (/fpl help lists commands).
@@ -391,8 +391,10 @@ class S01LoadTest(AddonTest):
         g = self.start(advance=2.0, sv_text='ForeverProtLoggerDB = { settings = { autolog = false } }')
         lines = self.new_lines(g, lambda: g.advance(8.0))
         self.assertEqual(len(self.snapshots(g)), 1)
-        self.assertEqual(len(lines), 1, lines)
-        self.assertRegex(plain(lines[0]), REMINDER_RE)
+        self.assertEqual(lines, [])                    # an automatic snapshot is quiet outside debug mode
+        g.slash("/fpl debug on")
+        lines = self.new_lines(g, lambda: g.slash("/fpl snapshot force"), lambda: g.advance(8.0))
+        self.assertTrue([l for l in lines if re.search(REMINDER_RE, plain(l))], lines)
         self.assertClean(g)
 
 
@@ -1143,7 +1145,7 @@ class S11AutologTest(AddonTest):
         lines = self.new_lines(g, lambda: self.enter(g))
         self.assertTrue(g.isLogging())
         self.assertIs(g.db().get("autolog_owned"), True)
-        self.assertEqual(len(lines), 1, lines)
+        self.assertEqual(lines, [])                    # quiet outside debug mode
         self.assertClean(g)
 
     # Design: "Auto-logging" (not want, owned, logging: LoggingCombat(false), clear owned).
@@ -1379,6 +1381,7 @@ class S12PullsTest(AddonTest):
         g.advance(3.0)
         self.pull(g, 3.0)
         self.pull(g, 3.0)
+        g.slash("/fpl debug on")                       # the reminder shows only in debug mode
         lines = self.new_lines(g, g.leaveInstance, lambda: g.advance(3.0))
         self.assertEqual(len(lines), 1, lines)
         self.assertRegex(plain(lines[0]), r"\b2\b")

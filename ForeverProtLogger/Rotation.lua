@@ -921,6 +921,28 @@ function R.probeApis()
             out[lib] = res
         end
     end
+    -- The damage meter's session getters need a session type and a meter type: try each pair the client's enums
+    -- name, and look one level into the first source of each result.
+    local dm, enums = _G.C_DamageMeter, _G.Enum
+    if type(dm) == "table" and type(dm.GetCombatSessionFromType) == "function" and type(enums) == "table"
+        and type(enums.DamageMeterSessionType) == "table" and type(enums.DamageMeterType) == "table" then
+        local sessions = {}
+        for sname, st in pairs(enums.DamageMeterSessionType) do
+            for mname, mt in pairs(enums.DamageMeterType) do
+                local ok, session = pcall(dm.GetCombatSessionFromType, st, mt)
+                local text = ok and (session == nil and "nil" or describe(session)) or ("error: " .. tostring(session):sub(1, 60))
+                if ok and type(session) == "table" and not secret(session) then
+                    for k, v in pairs(session) do
+                        if type(v) == "table" and not secret(v) and type(v[1]) == "table" then
+                            text = text .. "; " .. k .. "[1]: " .. describe(v[1])
+                        end
+                    end
+                end
+                sessions[sname .. "/" .. mname] = text
+            end
+        end
+        out.C_DamageMeter_sessions = sessions
+    end
     local okI, inside, kind = pcall(IsInInstance)
     return { time = time(), combat = R.pull ~= nil, instance = okI and inside and kind or "none", results = out }
 end

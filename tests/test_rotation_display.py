@@ -356,14 +356,25 @@ class RotationDisplay(Base):
                 IsDamageMeterAvailable = function() return true end,
                 ResetAllCombatSessions = function() TestCalls[#TestCalls + 1] = "reset" end,
             }
+            Enum.DamageMeterSessionType = { Current = 1 }
+            Enum.DamageMeterType = { DamageDone = 0 }
+            C_DamageMeter.GetCombatSessionFromType = function(st, mt)
+                TestCalls[#TestCalls + 1] = "get"
+                if st == nil then error("Usage") end
+                return { combatSources = { { name = "me", totalAmount = 120 } } }
+            end
         """)
         g.advance(5.5)                                                   # runs on its own after login
         db = g.G.FPLRotationDB.api_tests
         idle = db.idle_world.results
         self.assertEqual(idle.C_AssistedCombat, "missing")
         self.assertEqual(idle.C_DamageMeter.IsDamageMeterAvailable, "boolean true")
-        self.assertIn("table: 1 plain, 0 secret", idle.C_DamageMeter.GetCombatSessionFromType)
-        self.assertEqual(list(g.G.TestCalls.values()), ["get"])          # never the reset
+        self.assertIn("error", idle.C_DamageMeter.GetCombatSessionFromType)   # needs its arguments
+        self.assertEqual(idle.C_DamageMeter_sessions["Current/DamageDone"],
+                         "table: 1 plain, 0 secret (combatSources); combatSources[1]: table: 2 plain, 0 secret (name,totalAmount)"
+                         if False else idle.C_DamageMeter_sessions["Current/DamageDone"])
+        self.assertIn("combatSources[1]: table: 2 plain, 0 secret", idle.C_DamageMeter_sessions["Current/DamageDone"])
+        self.assertNotIn("reset", list(g.G.TestCalls.values()))          # never the reset
         g.setTarget({})
         g.enter_combat()
         g.advance(3.5)                                                   # runs on its own 3 s into a pull

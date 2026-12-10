@@ -995,7 +995,7 @@ function Ev.login()
     for _, event in ipairs(names) do Ev.register(event) end
     for _, event in ipairs(Ev.PROBE_EVENTS) do Ev.register(event) end
     Clock.start()
-    U.say(string.format("v%s loaded. /fpl for status, /fpl help for commands.", VERSION))
+    U.dbg(string.format("v%s loaded. /fpl for status, /fpl help for commands.", VERSION))
 end
 
 Ev.frame:SetScript("OnEvent", function(self, event, ...)
@@ -1833,7 +1833,8 @@ function Snap.take(reason, opts)
         else
             local extra = rec.complete and ""
                 or string.format(" (incomplete: %d part(s) unreadable, listed under missing)", #rec.missing)
-            U.say(string.format("snapshot #%d saved (%s)%s. %s", rec.id, tostring(rec.reason), extra, U.diskNote()))
+            local line = string.format("snapshot #%d saved (%s)%s. %s", rec.id, tostring(rec.reason), extra, U.diskNote())
+            if opts.manual or DB.detached then U.say(line) else U.dbg(line) end   -- automatic ones stay out of chat
         end
     elseif status == "duplicate" then
         if opts.manual then
@@ -2197,7 +2198,7 @@ function Pulls.zoneCheck()
     if not okI or U.isSecret(r[1]) then return end            -- unreadable: keep the last state
     local inInst = U.truthy(r[1])
     if Pulls.inInstance and not inInst and Pulls.instancePulls > 0 then
-        U.say(string.format("%d pull(s) recorded in %s, %d not yet on disk. %s", Pulls.instancePulls,
+        U.dbg(string.format("%d pull(s) recorded in %s, %d not yet on disk. %s", Pulls.instancePulls,
             Pulls.instanceName or "the instance", math.min(Pulls.session, #DB.pulls), U.diskNote("them")))
         Pulls.instancePulls = 0
     end
@@ -2545,7 +2546,7 @@ function Autolog.check(confirm)
         if ok and now == true then
             DB.autolog_owned = true
             local where = mode == "all zones" and mode or (Pulls.instanceName or mode)
-            U.say("combat logging on (" .. where .. ").")
+            U.dbg("combat logging on (" .. where .. ").")
             Autolog.checkAdvanced()
         elseif ok and now == nil then
             -- sent, but the answer is unusable: neither claim the log nor give up
@@ -2559,7 +2560,7 @@ function Autolog.check(confirm)
             local ok, why = Autolog.set(false)
             local now = Autolog.state()
             if ok and now == false then
-                U.say("combat logging off.")
+                U.dbg("combat logging off.")
             elseif not ok or now == true then
                 U.say("|cffff6060could not switch combat logging off|r (" .. tostring(why or "state unchanged")
                     .. "). Type /combatlog to stop it.")

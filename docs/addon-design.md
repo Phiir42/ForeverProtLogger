@@ -63,10 +63,11 @@ diagnostics about what can be read in combat.
 Export text is valid JSON. It contains no `|` character at all: links are omitted, display
 strings are stripped of markup, and any remaining `|` is written as the JSON escape `\u007c`.
 
-Chat reminders: after a snapshot is stored, one line ending in "/reload or log out to
-write it to disk" ("Not saved: …" in a session that isn't saving, see the schema). When
-leaving an instance after pulls were recorded there, one line saying how many pulls were
-recorded there and how many since login are not yet on disk.
+Chat: the addon is quiet outside debug mode (`/fpl debug on`). Automatic messages print only there: the
+version line at login, "snapshot #N saved ... /reload or log out to write it to disk", the reminder when
+leaving an instance after recording pulls there, and combat logging turning on or off. A snapshot you ask
+for with `/fpl snapshot`, answers to commands, errors, failures to switch combat logging, and the warning
+that a newer SavedVariables file isn't being saved ("Not saved: ...") always print.
 
 ## Automatic snapshots
 
@@ -571,7 +572,7 @@ missing one is recorded in the snapshot's `missing` or `api` fields, never an er
 
 ## Test scenarios (harness in `tests/`)
 
-1. All code loads under Lua 5.1 with no error; `/fpl` exists; login prints one line.
+1. All code loads under Lua 5.1 with no error; `/fpl` exists; login prints nothing outside debug mode.
 2. The real schema-1 file (`tests/fixtures/sv_v1_real.lua`) upgrades to schema 2 and
    keeps `debug` and `probe`.
 3. Baseline snapshot after login holds the probe's values (stats, 6 auras with Kings from
