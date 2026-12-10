@@ -915,6 +915,17 @@ Ev.PROBE_EVENTS = {
 
 -- Events with a handler that are registered only on request, never at login.
 Ev.ON_DEMAND = { COMBAT_LOG_EVENT_UNFILTERED = true }
+-- Events whose only use is the probe's samples and counts: registered in debug mode only, since some fire many
+-- times a second (every unit's power, every nameplate). The probe's event table lists them after /fpl debug on.
+Ev.DEBUG_ONLY = { UNIT_POWER_UPDATE = true, UNIT_POWER_FREQUENT = true, NAME_PLATE_UNIT_ADDED = true,
+                  UNIT_SPELLCAST_SUCCEEDED = true }
+
+-- The probe's events: in debug mode the counted ones and the sample handlers; out of it, none of them.
+function Ev.registerDebug()
+    if not DB or not DB.debug then return end
+    for event in pairs(Ev.DEBUG_ONLY) do Ev.register(event) end
+    for _, event in ipairs(Ev.PROBE_EVENTS) do Ev.register(event) end
+end
 
 function Ev.on(event, fn)
     local list = Ev.handlers[event]
@@ -989,11 +1000,11 @@ function Ev.login()
     Ev.register("ADDON_ACTION_BLOCKED")
     local names = {}
     for event in pairs(Ev.handlers) do
-        if not Ev.ON_DEMAND[event] then names[#names + 1] = event end
+        if not Ev.ON_DEMAND[event] and not Ev.DEBUG_ONLY[event] then names[#names + 1] = event end
     end
     table.sort(names)
     for _, event in ipairs(names) do Ev.register(event) end
-    for _, event in ipairs(Ev.PROBE_EVENTS) do Ev.register(event) end
+    Ev.registerDebug()
     Clock.start()
     U.dbg(string.format("v%s loaded. /fpl for status, /fpl help for commands.", VERSION))
 end
@@ -2099,6 +2110,44 @@ function Pulls.stop()
     Pulls.lastStopUp = GetTime()
     if p.in_instance then Pulls.instancePulls = Pulls.instancePulls + 1 end
     U.dbg(Pulls.describe(p))
+    U.after(0.5, function() Pulls.meter(p) end, "damage meter")
+end
+
+-- The built-in damage meter's totals for the fight that just ended: a fallback for pulls without a
+-- combat log. Observed on Forever 2026-12-10: its amounts are secret in combat and plain out of it.
+Pulls.METERS = { damage_done = "DamageDone", damage_taken = "DamageTaken", healing_done = "HealingDone",
+                 absorbs = "Absorbs" }
+function Pulls.meter(p)
+    local dm, enums = _G.C_DamageMeter, _G.Enum
+    if type(dm) ~= "table" or type(dm.GetCombatSessionFromType) ~= "function" or type(enums) ~= "table"
+        or type(enums.DamageMeterSessionType) ~= "table" or type(enums.DamageMeterType) ~= "table" then return end
+    local current = enums.DamageMeterSessionType.Current
+    if current == nil or Snap.inCombat() then return end
+    local me, guid = UnitName("player"), UnitGUID and UnitGUID("player")
+    local out = {}
+    for key, meter in pairs(Pulls.METERS) do
+        local mt = enums.DamageMeterType[meter]
+        local ok, session = pcall(dm.GetCombatSessionFromType, current, mt)
+        if mt ~= nil and ok and type(session) == "table" and not U.isSecret(session) then
+            local row = {}
+            if not U.isSecret(session.totalAmount) then row.total = session.totalAmount end
+            if not U.isSecret(session.durationSeconds) then out.seconds = session.durationSeconds end
+            local sources = session.combatSources
+            if type(sources) == "table" and not U.isSecret(sources) then
+                for _, src in ipairs(sources) do
+                    if type(src) == "table" and not U.isSecret(src.name) and not U.isSecret(src.isLocalPlayer)
+                        and (src.isLocalPlayer == true or src.name == me or (guid and src.sourceGUID == guid)) then
+                        local amount = src.totalAmount
+                        if amount == nil then amount = src.amount end
+                        if not U.isSecret(amount) then row.mine = amount end
+                        break
+                    end
+                end
+            end
+            if next(row) then out[key] = row end
+        end
+    end
+    if next(out) then p.meter = out end
 end
 
 function Pulls.trim()
@@ -3314,6 +3363,7 @@ function Cmd.run(msg)
     elseif cmd == "debug" then
         if args[2] == "on" then DB.debug = true elseif args[2] == "off" then DB.debug = false
         else DB.debug = not DB.debug end
+        Ev.registerDebug()                        -- the probe's events, from now until the next /reload
         U.say("debug " .. (DB.debug and "on" or "off"))
     elseif cmd == "probe" or cmd == "errors" then
         if not DB.debug then

@@ -60,7 +60,8 @@ class Base(unittest.TestCase):
 
     def text(self, part, wait=True):
         if wait:
-            self.g.advance(0.2)                                  # the display refreshes on its frame's OnUpdate
+            # The display refreshes on its frame's OnUpdate: 10 times a second in a pull, once a second outside one.
+            self.g.advance(0.2 if self.g.G.FPLRotation.pull else 1.05)
         else:
             self.g.G.FPLRotation.refresh()
         ui = self.g.G.FPLRotation.ui
@@ -213,6 +214,7 @@ class RotationDisplay(Base):
         self.assertIn("Avenging Strike", " ".join(self.text("lines")))
 
     BAR = """
+        Mock.allowEvents({ "ACTIONBAR_SLOT_CHANGED" })     -- assumed on Forever (retail has it); not probed yet
         TestSlots = {}
         GetActionInfo = function(slot) if TestSlots[slot] then return "spell", TestSlots[slot] end end
         for i = 1, 3 do
@@ -220,6 +222,22 @@ class RotationDisplay(Base):
             b.action = i
         end
     """
+
+    def test_the_bar_is_read_after_a_bar_event_or_every_5_seconds(self):
+        g = self.start(HIDDEN_COOLDOWNS + self.BAR + """
+            local info = GetActionInfo
+            TestActionReads = 0
+            GetActionInfo = function(...) TestActionReads = TestActionReads + 1; return info(...) end
+        """)
+        g.setTarget({})
+        g.enter_combat()
+        self.assertEqual(self.glowing(), [])                           # nothing on the bar yet
+        before = g.G.TestActionReads
+        g.advance(2.0)
+        self.assertLessEqual(g.G.TestActionReads - before, 3)          # 20 refreshes, the 3 buttons read once at most
+        g.lua.execute(f"TestSlots[1] = {self.ids['Consecration']}")    # changed with no event
+        g.advance(5.0)
+        self.assertEqual(self.glowing(), [1])                          # seen within 5 seconds
 
     def test_a_bar_addons_buttons_replace_hidden_blizzard_ones(self):
         g = self.start(HIDDEN_COOLDOWNS + self.BAR + """
@@ -234,6 +252,7 @@ class RotationDisplay(Base):
             end
         """)
         g.lua.execute(f"TestSlots[1] = {self.ids['Consecration']}")
+        g.fire("ACTIONBAR_SLOT_CHANGED", 0)
         g.setTarget({})
         g.enter_combat()
         self.text("next")
@@ -253,6 +272,7 @@ class RotationDisplay(Base):
     def test_the_next_ability_is_outlined_on_the_action_bar(self):
         g = self.start(HIDDEN_COOLDOWNS + self.BAR)
         g.lua.execute(f"TestSlots[1] = {self.ids['Consecration']}; TestSlots[2] = {self.ids['Seal of Fury']}")
+        g.fire("ACTIONBAR_SLOT_CHANGED", 0)
         g.setTarget({})
         self.assertEqual(self.glowing(), [])                           # out of combat: no rotation glow
         g.enter_combat()
@@ -263,13 +283,13 @@ class RotationDisplay(Base):
         self.assertEqual(glow.tex.GetAtlas(glow.tex), "UI-HUD-ActionBar-Proc-Loop-Flipbook")
         self.assertGreater(glow.GetFrameLevel(glow), g.G.ActionButton1.GetFrameLevel(g.G.ActionButton1) + 30)
         self.cast("Consecration")
-        g.advance(1.1)                                                 # the bar is read again after a second
         self.assertEqual(self.glowing(), [2])                          # Seal of Fury
         self.cast("Seal of Fury")
         self.assertEqual(self.glowing(), [])                           # Judgement isn't on a button
         g.slash("/fpl rotation buttons")
         self.cast("Judgement")
         g.lua.execute(f"TestSlots[3] = {self.ids['Swift Judgement']}")
+        g.fire("ACTIONBAR_SLOT_CHANGED", 0)
         g.advance(1.1)
         self.assertEqual(self.glowing(), [])                           # turned off
         g.slash("/fpl rotation buttons")
@@ -282,6 +302,7 @@ class RotationDisplay(Base):
         self.assertIn("Spells on buttons: Consecration x1, Seal of Fury x1, Swift Judgement x1", lines)
 
     BUFF_BAR = """
+        Mock.allowEvents({ "ACTIONBAR_SLOT_CHANGED" })     -- assumed on Forever (retail has it); not probed yet
         TestSlots = {}
         GetActionInfo = function(slot) if TestSlots[slot] then return "spell", TestSlots[slot] end end
         for i = 1, 4 do
@@ -388,6 +409,38 @@ class RotationDisplay(Base):
         g.enter_combat()
         g.advance(1.0)
         self.assertEqual(self.text("title"), "FPL rotation: 1 attacker")
+
+    PLATES = """
+        TestPlates, TestExistsCalls = {}, 0
+        local exists, threat = UnitExists, UnitDetailedThreatSituation
+        UnitExists = function(unit)
+            if type(unit) == "string" and unit:find("^nameplate") then
+                TestExistsCalls = TestExistsCalls + 1
+                return TestPlates[unit] == true
+            end
+            return exists(unit)
+        end
+        UnitDetailedThreatSituation = function(who, unit)
+            if TestPlates[unit] then return true, 3, 100, 100, 1000 end
+            return threat(who, unit)
+        end
+    """
+
+    def test_nameplates_that_appear_in_a_pull_are_counted_without_scanning_all_40(self):
+        g = self.start(self.PLATES)
+        g.enter_combat()
+        g.advance(1.0)
+        before = g.G.TestExistsCalls
+        for i in (1, 2, 3):
+            g.lua.execute(f'TestPlates["nameplate{i}"] = true')
+            g.fire("NAME_PLATE_UNIT_ADDED", f"nameplate{i}")
+        self.assertEqual(self.text("title"), "FPL rotation: 2-4 attackers")
+        g.advance(10.0)
+        # Twice a second, the 3 plates shown: far fewer than 40 looks every tenth of a second.
+        self.assertLess(g.G.TestExistsCalls - before, 3 * 2 * 11 + 3)
+        g.lua.execute('TestPlates["nameplate3"] = nil')
+        g.fire("NAME_PLATE_UNIT_REMOVED", "nameplate3")
+        self.assertEqual(sorted(g.G.FPLRotation.plates), ["nameplate1", "nameplate2"])
 
     def test_pull_size_commands_and_boss(self):
         g = self.start()

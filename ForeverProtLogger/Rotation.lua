@@ -321,10 +321,21 @@ end
 
 -- Pull size --------------------------------------------------------------------------------------------
 
-local function engaged()
-    local count, known = 0, false
+-- The nameplate units shown now: kept from NAME_PLATE_UNIT_ADDED / _REMOVED, and filled by one look at all 40 when
+-- a pull starts (plates shown before a /reload send no event).
+R.plates = {}
+local function seedPlates()
+    R.plates = {}
     for i = 1, 40 do
         local unit = "nameplate" .. i
+        if call("plates", UnitExists, unit) then R.plates[unit] = true end
+    end
+end
+
+local function engaged()
+    local count, known = 0, false
+    if not R.plate_events then seedPlates() end           -- no plate events on this client: look at all 40
+    for unit in pairs(R.plates) do
         local exists = call("plates", UnitExists, unit)
         if exists then
             local ok, tanking, status = pcall(UnitDetailedThreatSituation, "player", unit)
@@ -429,10 +440,13 @@ local function slotOf(button)
 end
 
 -- Every button that holds an action slot: the known bar names, then any other frame in the UI (bar addons such as
--- EllesmereUI name their own buttons). Scanned again every 10 seconds out of combat.
+-- EllesmereUI name their own buttons). The whole-UI scan is costly: it runs again only out of combat, after a bar
+-- event or once a minute while no button has been found.
 local function candidates()
     local now = GetTime()
-    if R.cands and (now - R.cands_time < 10 or (InCombatLockdown and InCombatLockdown())) then return R.cands end
+    if R.cands and ((InCombatLockdown and InCombatLockdown())
+        or (not R.bars_changed and (#R.cands > 0 or now - R.cands_time < 60))) then return R.cands end
+    R.bars_changed = nil
     local list, seen = {}, {}
     local function consider(f)
         if type(f) == "table" and not seen[f] and type(f.GetObjectType) == "function" then
@@ -455,11 +469,12 @@ local function candidates()
     return list
 end
 
--- name -> the shown buttons holding it; read again at most once a second. A hidden button (a Blizzard bar that a
--- bar addon replaced) gets no outline.
+-- name -> the shown buttons holding it. Read again after an action bar event, else at most every 5 seconds (a bar
+-- shown or hidden without an event). A hidden button (a Blizzard bar that a bar addon replaced) gets no outline.
 local function buttonsByName()
     local now = GetTime()
-    if R.bar and R.bar_time and now - R.bar_time < 1 then return R.bar end
+    if R.bar and R.bar_time and not R.slots_changed and now - R.bar_time < 5 then return R.bar end
+    R.slots_changed = nil
     local map = {}
     for _, button in ipairs(candidates()) do
         local slot = slotOf(button)
@@ -534,7 +549,7 @@ end
 
 local function showGlow(button)
     local g = glowOf(button)
-    if g.tex then
+    if g.tex and not g:IsShown() then
         local w, h = button:GetSize()
         w, h = plainNumber(w) and w > 0 and w or 36, plainNumber(h) and h > 0 and h or 36
         g.tex:SetSize(w * 1.4, h * 1.4)
@@ -717,6 +732,15 @@ end
 -- the player's own is missing or near its end. A blessing type already on the player from someone else is out,
 -- and so is Kings under another percent-to-all-stats buff (a camp's Fish Bowl).
 function R.buffs(profile)
+    local now = GetTime()
+    if R.need and not R.auras_changed and R.need_profile == profile and R.need_scores == FPLGearScores
+        and now - R.need_time < 5 then return R.need end
+    R.auras_changed, R.need_profile, R.need_scores, R.need_time = nil, profile, FPLGearScores, now
+    R.need = R.checkBuffs(profile)
+    return R.need
+end
+
+function R.checkBuffs(profile)
     local auras = myAuras()
     if not auras or not R.book then return {} end
     local need = {}
@@ -793,6 +817,12 @@ local function build()
         lines[i] = fs
     end
     R.ui = { frame = frame, title = title, next = nextText, lines = lines }
+    for _, fs in ipairs({ title, nextText, unpack(lines) }) do
+        local set, last = fs.SetText, nil
+        fs.SetText = function(self, text)
+            if text ~= last then last = text; set(self, text) end
+        end
+    end
     frame:SetScale(tonumber(s.scale) or 1)
     -- The styled view (RotationFrame.lua) draws on this frame; the plain text above is its fallback.
     if type(FPLRotationView) == "table" then
@@ -802,7 +832,7 @@ local function build()
     local elapsed = 0
     frame:SetScript("OnUpdate", function(_, dt)
         elapsed = elapsed + (dt or 0)
-        if elapsed < 0.1 and not R.dirty then return end
+        if elapsed < (R.pull and 0.1 or 1) and not R.dirty then return end
         elapsed, R.dirty = 0, false
         local ok, err = pcall(R.refresh)
         if not ok then R.fail(err) end
@@ -831,7 +861,9 @@ function R.refresh()
         draw({ empty = true })
         return
     end
-    if R.pull then
+    local now = GetTime()
+    if R.pull and now - (R.engaged_time or 0) >= 0.5 then
+        R.engaged_time = now
         local n = engaged()
         if n and n > (R.pull.attackers or 0) then R.pull.attackers = n end
         if not R.pull.boss and isBoss() then R.pull.boss = true end
@@ -994,6 +1026,8 @@ function R.startPull()
     if C_Timer and C_Timer.After then C_Timer.After(3, function() if R.pull then R.saveProbe() end end) end
     R.encounter = nil
     if data() then
+        seedPlates()
+        R.engaged_time = GetTime()
         local n = engaged()
         R.pull.attackers = n
         R.pull.boss = isBoss() or nil
@@ -1076,12 +1110,36 @@ function R.command(arg, say, value)
 end
 
 local events = CreateFrame("Frame")
-for _, event in ipairs({ "PLAYER_LOGIN", "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED", "UNIT_SPELLCAST_SUCCEEDED",
+for _, event in ipairs({ "PLAYER_LOGIN", "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED",
     "PLAYER_TARGET_CHANGED", "ENCOUNTER_START", "SPELLS_CHANGED", "PLAYER_LEVEL_UP", "LEARNED_SPELL_IN_SKILL_LINE",
-    "PLAYER_TALENT_UPDATE", "TRAIT_CONFIG_UPDATED" }) do
+    "PLAYER_TALENT_UPDATE", "TRAIT_CONFIG_UPDATED", "ACTIONBAR_SLOT_CHANGED", "ACTIONBAR_PAGE_CHANGED",
+    "UPDATE_BONUS_ACTIONBAR", "UPDATE_MACROS", "PLAYER_ENTERING_WORLD" }) do
     pcall(events.RegisterEvent, events, event)
 end
+-- The player's own auras only: the unit form skips every other unit's. (Casts stay unfiltered: a secret unit must
+-- still reach R.onCast, which then stops the hint.)
+pcall(events.RegisterEvent, events, "UNIT_SPELLCAST_SUCCEEDED")
+if not (events.RegisterUnitEvent and pcall(events.RegisterUnitEvent, events, "UNIT_AURA", "player")) then
+    pcall(events.RegisterEvent, events, "UNIT_AURA")
+end
+local BAR_EVENTS = { ACTIONBAR_SLOT_CHANGED = true, ACTIONBAR_PAGE_CHANGED = true, UPDATE_BONUS_ACTIONBAR = true,
+    UPDATE_MACROS = true, PLAYER_ENTERING_WORLD = true }
+R.plate_events = pcall(events.RegisterEvent, events, "NAME_PLATE_UNIT_ADDED")
+    and pcall(events.RegisterEvent, events, "NAME_PLATE_UNIT_REMOVED")
 events:SetScript("OnEvent", function(_, event, ...)
+    if event == "NAME_PLATE_UNIT_ADDED" or event == "NAME_PLATE_UNIT_REMOVED" then
+        local unit = ...
+        if plainString(unit) then R.plates[unit] = event == "NAME_PLATE_UNIT_ADDED" or nil end
+        return
+    elseif event == "UNIT_AURA" then
+        local unit = ...
+        if unit == "player" then R.auras_changed, R.dirty = true, not R.pull end
+        return
+    elseif BAR_EVENTS[event] then
+        R.slots_changed, R.dirty = true, true
+        if event == "PLAYER_ENTERING_WORLD" then R.bars_changed = true end
+        return
+    end
     local ok, err = pcall(function(...)
         if event == "PLAYER_LOGIN" then
             R.rebuild()
