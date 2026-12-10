@@ -251,6 +251,7 @@ buffs:
   10609: {name: "Windfury Totem", rank: 2, kind: group, effects: {}}                # extra attacks: in CONST_DPS
   10957: {name: "Shadow Protection", rank: 2, kind: group, effects: {resist_shadow: 45}}
   8095: {name: "Armor", rank: 3, kind: consumable, effects: {armor: 180}}          # Scroll of Protection III
+  23767: {name: "Sayge's Dark Fortune of Armor", kind: world, effects: {armor_pct: 10}}   # Darkmoon Faire, 2 h; not in raids
   16609: {name: "Warchief's Blessing", kind: world, effects: {hp: 300, mp5: 10, haste_pct: 15}}   # haste shows in UnitAttackSpeed (1.90 -> 1.652)
   1249519: {name: "Well Fed", kind: consumable, effects: tooltip}
   20217: {name: "Blessing of Kings", kind: class_buff, effects: {stat_mult: 1.10}}

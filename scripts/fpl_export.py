@@ -2098,9 +2098,15 @@ def buff_independent(rec, auras, consts, conv, items, weapon):
         dw = dap / consts["conversions"]["AP_PER_DPS"] * spd
         setv("W_MIN", val["W_MIN"] + dw, f"{dw:+.2f} weapon damage from attack power")
         setv("W_MAX", val["W_MAX"] + dw, f"{dw:+.2f} weapon damage from attack power")
-    darm = consts["conversions"]["ARMOR_PER_AGI"] * d["agi"] - flat("armor")
+    # a percent armor buff (Sayge's Dark Fortune of Armor) multiplies all armor: divide it out first
+    arm_mult = 1.0
+    for b in removed:
+        arm_mult *= 1 + b["effects"].get("armor_pct", 0) / 100
+    darm = (val["ARMOR"] / arm_mult - val["ARMOR"] if val.get("ARMOR") is not None else 0) \
+        + consts["conversions"]["ARMOR_PER_AGI"] * d["agi"] - flat("armor")
     if darm:
-        setv("ARMOR", val["ARMOR"] + darm, f"{-flat('armor'):+} armor, {d['agi']:+.1f} Agility")
+        setv("ARMOR", val["ARMOR"] + darm, f"{-flat('armor'):+} armor, {d['agi']:+.1f} Agility"
+             + (f", / {arm_mult:g} without the percent armor buff" if arm_mult != 1.0 else ""))
     dcrit = d["agi"] / g("AGI_PER_CRIT") - flat("crit_pct")
     if abs(dcrit) > 1e-9:
         setv("CRIT", val["CRIT"] + dcrit, f"{d['agi']:+.1f} Agility / {g('AGI_PER_CRIT')}"

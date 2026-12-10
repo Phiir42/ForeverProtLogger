@@ -172,6 +172,10 @@ class BuffIndependent(unittest.TestCase):
         c, *_ = self.run_bi(auras, RES_SHADOW=87, RES_FIRE=27)
         self.assertEqual((c["RES_SHADOW"]["value"], c["RES_FIRE"]["value"]), (7, 7))
 
+    def test_a_percent_armor_buff_is_divided_out(self):
+        c, *_ = self.run_bi([buff("Sayge's Dark Fortune of Armor", "world", armor_pct=10)], ARMOR=3300)
+        self.assertAlmostEqual(c["ARMOR"]["value"], 3000, places=2)
+
     def test_world_buff_health_mp5_and_haste(self):
         auras = [buff("Warchief's Blessing", "world", hp=300, mp5=10, haste_pct=15)]
         c, *_ = self.run_bi(auras)
