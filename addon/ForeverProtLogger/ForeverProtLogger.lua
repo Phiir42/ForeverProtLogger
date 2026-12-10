@@ -1,5 +1,5 @@
 --[[
-    ForeverProtLogger v0.5.2
+    ForeverProtLogger v0.5.3
     ========================
     Records character snapshots and pull windows for the Protection
     Paladin stat-weight model (model/forever_prot_weights_model.py), samples threat
@@ -42,7 +42,7 @@
 
 local ADDON_NAME = ...
 ADDON_NAME = ADDON_NAME or "ForeverProtLogger"
-local VERSION        = "0.5.2"
+local VERSION        = "0.5.3"
 local SCHEMA_VERSION = 3   -- 3: snapshot sections may be { same_as = id } (Snap.SHARED)
 
 local DB                                  -- = ForeverProtLoggerDB, set at PLAYER_LOGIN
@@ -2200,7 +2200,7 @@ function Pulls.stop()
     Pulls.session = Pulls.session + 1
     Pulls.lastStopUp = GetTime()
     if p.in_instance then Pulls.instancePulls = Pulls.instancePulls + 1 end
-    U.dbg(Pulls.describe(p))
+    if DB.debug then U.dbg(Pulls.describe(p)) end     -- the description is built only for debug output
     local session = Pulls.session
     U.after(0.5, function()
         if Pulls.session == session then Pulls.meter(p) end      -- no later pull ended in between
