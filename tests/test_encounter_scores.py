@@ -324,3 +324,26 @@ class WornEffects(unittest.TestCase):
         self.assertEqual(set(only), {"swaps"})
         self.assertAlmostEqual(only["swaps"]["s"]["ln_ttd"], full["ln_ttd"])
         self.assertAlmostEqual(only["swaps"]["s"]["threat"], full["threat"])
+
+    def test_no_weapon_value_from_default_weapon_numbers(self):
+        data = inputs_file()
+        for k in ("W_MIN", "W_MAX", "SPEED"):
+            data["CHAR"]["buff_independent"][k] = None
+        sword = item("Sword", "INVTYPE_WEAPONMAINHAND", 16, item_id=105, **{"Spell power": 48})
+        sword["weapon"] = dict(min=25, max=47, speed=1.9)
+        data["items"].update(equipped=[sword], bags=[])
+        worn = score_profile(m, data, dict(N_MOBS=3), [(0.5, 30.0)])["worn"][16]
+        self.assertIn("Weapon damage and speed not counted", worn["caveats"])
+
+    def test_a_partly_read_enchant_names_the_part_left_out(self):
+        import model_modes
+        text = "Enchanted: +5 Stamina and Minor Speed Increase"
+        boots = item("Boots", "INVTYPE_FEET", 8, item_id=107, Stamina=15)
+        boots["enchant_partial"] = [text]
+        self.assertEqual(model_modes.unscored_caveats(boots),
+                         ["Land movement: part of +5 Stamina and Minor Speed Increase"])
+        self.assertEqual(model_modes.unscored_caveats(boots, boots), [])
+        data = inputs_file()
+        data["items"].update(equipped=[boots], bags=[])
+        worn = score_profile(m, data, dict(N_MOBS=3), [(0.5, 30.0)])["worn"][8]
+        self.assertIn("Land movement: part of +5 Stamina and Minor Speed Increase", worn["caveats"])

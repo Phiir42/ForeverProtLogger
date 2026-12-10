@@ -5,6 +5,12 @@ import model_modes
 PLAIN_ARMOR_SLOTS = (1, 2, 3, 5, 6, 7, 8, 9, 10, 11, 12, 15)
 
 
+def sheet_value(data, key):
+    """A measured value of the export's buff-independent sheet, or None where the model would use its default."""
+    v = ((data.get("CHAR") or {}).get("buff_independent") or {}).get(key)
+    return v.get("value") if isinstance(v, dict) else v
+
+
 def score_profile(model_module, data, fight_overrides, pulls):
     """Score one profile using the buff-independent character and its recorded inventory.
 
@@ -119,7 +125,7 @@ def worn_values(model_module, data, inputs, pulls):
         loc = worn.get("equip_loc")
         if loc in model_modes.WEAPON_LOCS or loc == "INVTYPE_2HWEAPON":
             if (worn.get("weapon") and worn["weapon"].get("speed")
-                    and all(inputs["CHAR"].get(k) is not None for k in ("W_MIN", "W_MAX", "SPEED"))):
+                    and all(sheet_value(data, k) is not None for k in ("W_MIN", "W_MAX", "SPEED"))):
                 w = worn["weapon"]
                 chars[slot] = model_modes.weapon_char(inputs["CHAR"], w, model_modes.UNARMED)
                 notes.append("Damage and speed counted against bare hands")
@@ -140,8 +146,8 @@ def worn_values(model_module, data, inputs, pulls):
         hit = lose.get("Hit (1%)", 0)
         if hit > 0 and zero_misses:
             notes.append(f"Counts its {hit:g}% hit as if you were right at the hit cap")
-        notes += [model_modes.effect_caveat(t) for t in worn.get("unscored") or []
-                  if not model_modes.MITHRIL_SPIKE.match(t) and not (slot in slaying and model_modes.SLAYING.match(t))]
+        notes += model_modes.unscored_caveats(dict(worn, unscored=[
+            t for t in worn.get("unscored") or [] if not (slot in slaying and model_modes.SLAYING.match(t))]))
         swaps[slot] = {k: -v for k, v in lose.items()}
         caveats[slot] = notes
     if not swaps:

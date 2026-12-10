@@ -251,14 +251,26 @@ SITUATIONS = (
                 r"Leatherworking|Tailoring|First Aid|Cooking|Lockpicking)\b", re.I), "Non-combat"),
     (re.compile(r"\bmount(?:ed)? speed\b", re.I), "Mounted"),
     (re.compile(r"\bswim(?:ming)? speed\b|\bunderwater\b|\bwater breathing\b", re.I), "Underwater"),
-    (re.compile(r"\b(?:movement|run) speed\b", re.I), "Land movement"),
+    (re.compile(r"\b(?:movement|run) speed\b|\bMinor Speed\b", re.I), "Land movement"),
 )
 
 
-def effect_caveat(text, lost=False):
-    """The tooltip caveat for an effect outside the score: its situation when one applies, else "Not counted"."""
+def effect_caveat(text, lost=False, part=False):
+    """The tooltip caveat for an effect outside the score: its situation when one applies, else "Not counted".
+    part: an enchant whose stats count and whose other effect doesn't."""
     label = next((name for rx, name in SITUATIONS if rx.search(text)), "Not counted")
-    return f"{label}{', lost' if lost else ''}: {short_effect(text)}"
+    return f"{label}{', lost' if lost else ''}: {'part of ' if part else ''}{short_effect(text)}"
+
+
+def unscored_caveats(item, other=None, lost=False):
+    """Caveats for item's effects outside the score that other doesn't share: unscored lines (Mithril Spike is
+    scored) and the unvalued part of a partly read enchant."""
+    other = other or {}
+    out = [effect_caveat(t, lost) for t in item.get("unscored") or []
+           if t not in (other.get("unscored") or []) and not MITHRIL_SPIKE.match(t)]
+    out += [effect_caveat(t, lost, part=True) for t in item.get("enchant_partial") or []
+            if t not in (other.get("enchant_partial") or [])]
+    return out
 
 
 def set_completion(r, old, worn_sets, equipped=(), resolve=None):
@@ -539,10 +551,7 @@ def evaluate_gear(m, data, d, pulls, *, general=True):
             caveats.append("Set threshold uncertain")
         if r.get("use_effect") or (old and old.get("use_effect")):
             caveats.append("Use effect averaged over pulls")
-        for item, other, lost in ((r, old, False), (old, r, True)):
-            for line in (item or {}).get("unscored") or []:
-                if line not in ((other or {}).get("unscored") or []) and not MITHRIL_SPIKE.match(line):
-                    caveats.append(effect_caveat(line, lost))
+        caveats += unscored_caveats(r, old) + unscored_caveats(old or {}, r, lost=True)
         if tot.get("Hit (1%)", 0.0) < 0:
             if zero_misses:
                 caveats.append("Hit loss assumes no spare hit")
