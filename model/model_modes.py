@@ -140,6 +140,11 @@ def item_score(weights, stats):
     return sum(weights.get(k, 0.0) * v for k, v in (stats or {}).items())
 
 
+class Saturated(float):
+    """A swap value where the item's absorbs and healing would cover all the modeled damage in some pull: scored
+    with SATURATED_SHARE of the damage left (forever_prot_weights_model)."""
+
+
 def swap_values(m, d, pulls, swaps, chars=None, *, general=True):
     """Rerun full swaps and report mean Stamina-equivalents. General scores also average in a single target.
 
@@ -148,7 +153,7 @@ def swap_values(m, d, pulls, swaps, chars=None, *, general=True):
     """
     chars = chars or {}
     plain = {k: v for k, v in swaps.items() if k not in chars}
-    tot, n = collections.defaultdict(float), 0
+    tot, n, saturated = collections.defaultdict(float), 0, set()
     for kw in ({}, SINGLE) if general else ({},):
         for start, length in (pulls or [(None, None)]):
             a = dict(d["ASSUMPTIONS"])
@@ -157,13 +162,17 @@ def swap_values(m, d, pulls, swaps, chars=None, *, general=True):
             r0 = m.model(c=d["CHAR"], f=d["FIGHT"], t=d["TALENTS"], a=a, swaps=plain, only_stamina_weight=True, **kw)
             for k, v in (r0.get("swaps") or {}).items():
                 tot[k] += v["value"]
+                if v.get("saturated"):
+                    saturated.add(k)
             lam, sv = kw.get("LAM", a["LAM"]), r0["eff"]["Stamina"][0]
             for k, c1 in chars.items():
                 r1 = m.model(c=c1, f=d["FIGHT"], t=d["TALENTS"], a=a, swaps={k: swaps[k]}, only_stamina_weight=True, **kw)
                 s1 = r1["swaps"][k]
                 tot[k] += ((s1["ln_ttd"] - r0["ln_ttd"]) + lam * 100 * (s1["threat"] / r0["threat"] - 1)) / sv
+                if s1.get("saturated"):
+                    saturated.add(k)
             n += 1
-    return {k: tot[k] / n for k in swaps}
+    return {k: (Saturated if k in saturated else float)(tot[k] / n) for k in swaps}
 
 
 def weapon_char(c0, cur, new):
@@ -487,6 +496,8 @@ def evaluate_gear(m, data, d, pulls, *, general=True):
             caveats.append("Use effect averaged over pulls")
         if any(note.startswith(("effects outside", "lost effects outside")) for note in effect_notes):
             caveats.append("Item effects outside score")
+        if isinstance(o["delta"], Saturated):
+            caveats.append("Covers almost all damage taken")
         if tot.get("Hit (1%)", 0.0) < 0:
             if zero_misses:
                 caveats.append("Hit loss assumes no spare hit")

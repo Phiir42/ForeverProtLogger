@@ -264,6 +264,11 @@ def armor_constant(attacker_level):
     return 467.5 * attacker_level - 22167.5
 
 
+# A swap whose absorbs and healing would cover all the modeled damage is scored as if they left this share of it:
+# the model has no time to death past that point, and one such item shouldn't stop the whole encounter's scores.
+SATURATED_SHARE = 0.01
+
+
 class SurvivalRateError(ValueError):
     """The incoming and recovery rates do not define a finite time to death."""
 
@@ -313,7 +318,7 @@ def model(c=CHAR, f=FIGHT, t=TALENTS, a=ASSUMPTIONS, swaps=None, only_stamina_we
                  + T_P / a['SEAL_DUR'] * a['COST_SEAL'])
         return avail, fixed
 
-    def evaluate(st):
+    def evaluate(st, saturate=False):
         dd = st['DEF'] - mob_skill
         adj = 0.04 * (st['DEF'] - mob_skill) - 0.04 * (c['DEF'] - c['LEVEL'] * 5)
         # each chance stays at 0 or above when the enemies are far above you
@@ -421,6 +426,9 @@ def model(c=CHAR, f=FIGHT, t=TALENTS, a=ASSUMPTIONS, swaps=None, only_stamina_we
         # ABSORB_EFF is the absorbed share of all Seal of Fury damage (crits and Reckoning swings included)
         absorb = min(a['ABSORB_EFF'] * kept * swings * l * seal * cs, gross)
         net = gross - absorb - heal - st['HEAL_PS']
+        saturated = saturate and net < SATURATED_SHARE * gross
+        if saturated:
+            net = SATURATED_SHARE * gross
         if net <= 0 and not threat_only:
             raise SurvivalRateError("Absorbs and healing cover the modeled incoming damage. Time to death and "
                                     "survival weights cannot be calculated for this scenario.")
@@ -518,8 +526,14 @@ def model(c=CHAR, f=FIGHT, t=TALENTS, a=ASSUMPTIONS, swaps=None, only_stamina_we
                 raise ValueError(f"swap {key!r}: unknown stat {name!r}")
             for skey, v in STATS[name][0].items():
                 st[skey] += v * amount
-        L1, T1, _, _, _ = evaluate(st)
-        res.setdefault('swaps', {})[key] = dict(value=((L1 - L0) + a['LAM'] * 100 * (T1 / T0 - 1)) / sv, ln_ttd=L1, threat=T1)
+        try:
+            L1, T1, _, _, _ = evaluate(st)
+            saturated = False
+        except SurvivalRateError:
+            L1, T1, _, _, _ = evaluate(st, saturate=True)
+            saturated = True
+        res.setdefault('swaps', {})[key] = dict(value=((L1 - L0) + a['LAM'] * 100 * (T1 / T0 - 1)) / sv, ln_ttd=L1,
+                                                 threat=T1, saturated=saturated)
     return res
 
 

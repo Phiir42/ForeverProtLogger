@@ -1,5 +1,10 @@
 # Changelog
 
+## Encounter item scores (2026-12-10)
+
+- One candidate whose absorbs and healing would cover all the modeled damage no longer removes its encounter's scores. It is scored with 1% of the damage left and marked "Covers almost all damage taken"; the other candidates keep their scores.
+- Each encounter prices hit and expertise against its own enemy level. The export's pooled miss, dodge and parry move by the formula hit table's difference between the pooled level and the encounter's (`encounter_scores.outcomes_at_level`), so 1% hit is worth more against level 51 enemies than against level 45 ones.
+
 ## 0.5.1 (2026-12-10): aura recommendations, prep reminders and the rotation panel
 
 ### Aura recommendations

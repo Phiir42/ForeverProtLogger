@@ -214,3 +214,28 @@ class WornValues(unittest.TestCase):
         worn = score_profile(m, data, {"N_MOBS": 1}, [(0.8, 35)])["worn"]
         run = m.model(N_MOBS=1, START_MANA=0.8, T_PULL=35, swaps={"off": {"Stamina": -4, "Armor": -50}})
         self.assertAlmostEqual(worn[3]["value"], -run["swaps"]["off"]["value"])
+
+
+class ReviewFixes(unittest.TestCase):
+    def test_a_candidate_that_covers_all_damage_keeps_the_encounter(self):
+        data = inputs_file()
+        items = data["items"]
+        items["equipped"] = [item("Worn cloak", "INVTYPE_CLOAK", 15, item_id=201, Stamina=5)]
+        wall = item("Wall", "INVTYPE_CLOAK", item_id=202, Armor=100000, **{"Block value": 3000})
+        cape = item("Cape", "INVTYPE_CLOAK", item_id=203, Stamina=10)
+        items["bags"] = [wall, cape]
+        rows = {row["item"]["name"]: row for row in score_profile(m, data, {"N_MOBS": 1}, [(0.8, 35)])["rows"]}
+        self.assertIn("Covers almost all damage taken", rows["Wall"]["caveats"])
+        self.assertGreater(rows["Wall"]["delta"], rows["Cape"]["delta"])
+        self.assertGreater(rows["Cape"]["delta"], 0)
+        self.assertNotIn("Covers almost all damage taken", rows["Cape"]["caveats"])
+
+    def test_an_encounter_above_the_pooled_level_prices_hit_against_its_enemies(self):
+        data = inputs_file()
+        items = data["items"]
+        items["equipped"] = [item("Worn cloak", "INVTYPE_CLOAK", 15, item_id=211, Stamina=5)]
+        items["bags"] = [item("Hit cape", "INVTYPE_CLOAK", item_id=212, Stamina=5, **{"Hit (1%)": 1})]
+        pooled = round(m.FIGHT["MOB_LVL"])
+        low = score_profile(m, data, {"N_MOBS": 1, "MOB_LVL": pooled - 3}, [])["rows"][0]["delta"]
+        high = score_profile(m, data, {"N_MOBS": 1, "MOB_LVL": pooled + 3}, [])["rows"][0]["delta"]
+        self.assertGreater(high, low)

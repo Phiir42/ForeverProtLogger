@@ -1,5 +1,20 @@
 """Score full loadout swaps for one encounter against the exported loadout."""
+import ability_formulas
 import model_modes
+
+OUTCOME_KEYS = ("OWN_MISS", "MOB_DODGE", "MOB_PARRY", "JUDGE_MISS", "CONS_MISS")
+
+
+def outcomes_at_level(inputs, level):
+    """The export's measured miss, dodge and parry, moved from the level they were pooled at to an encounter's enemy
+    level by the formula hit table's difference between the two. Hit and expertise are priced against the encounter's
+    enemies, while what the logs measured on top of the formulas stays. GLANCE is left as measured."""
+    c, a = inputs["CHAR"], inputs["ASSUMPTIONS"]
+    pooled = inputs["FIGHT"]["MOB_LVL"]
+    args = dict(hit=c.get("HIT", 0.0), expertise=c.get("EXP", 0.0))
+    old = ability_formulas.hit_table(c["LEVEL"], round(pooled), **args)
+    new = ability_formulas.hit_table(c["LEVEL"], round(level), **args)
+    return {k: a[k] + new[k] - old[k] for k in OUTCOME_KEYS}
 
 
 PLAIN_ARMOR_SLOTS = (1, 2, 3, 5, 6, 7, 8, 9, 10, 11, 12, 15)
@@ -16,6 +31,10 @@ def score_profile(model_module, data, fight_overrides, pulls):
     estimates for unrecorded plain gear, for which the tooltip excludes hit.
     """
     inputs, _, _ = model_modes.merged(model_module, data, "buff_independent")
+    level = fight_overrides.get("MOB_LVL")
+    moved = level is not None and round(level) != round(inputs["FIGHT"]["MOB_LVL"])
+    if moved and not any(k in fight_overrides for k in OUTCOME_KEYS):
+        fight_overrides = {**fight_overrides, **outcomes_at_level(inputs, level)}
     for key, value in fight_overrides.items():
         for section in ("FIGHT", "ASSUMPTIONS", "TALENTS"):
             if key in inputs[section]:
