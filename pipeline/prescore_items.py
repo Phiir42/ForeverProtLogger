@@ -10,6 +10,7 @@ Usage: python pipeline/prescore_items.py --inputs EXPORT.json --items config/can
        [--report out.md]
 """
 import argparse
+import re
 import sys
 from pathlib import Path
 
@@ -78,20 +79,24 @@ def enhancements(cache, spec, equipped=()):
     """Consumables and enchants valued with each profile's stat weights: {name, cells, note} rows. They add to the
     character rather than replace an item, so the weights (a small change) are enough. An enchant listed with
     slots replaces the enchant on each of those worn items, so that enchant's stats are taken off; an empty slot
-    gets nothing, and an enchant whose text the export couldn't read is named in the notes."""
+    gets nothing, nor does an item below the enchant's min_item_level. An enchant whose text the export couldn't
+    read, or an enchanted item with no tooltip, is named in the notes."""
     worn = {r.get("slot"): r for r in equipped}
     rows = []
     for e in spec.get("enhancements") or []:
         slots = e.get("slots")
-        filled = [s for s in slots if s in worn] if slots else None
+        low = e.get("min_item_level") or 0
+        filled = [s for s in slots if s in worn and (worn[s].get("item_level") or 0) >= low] if slots else None
         n = len(filled) if slots else e.get("count", 1)
         net = {k: n * v for k, v in e["stats"].items()}
         lost = []
         for slot in filled or []:
             for k, v in (worn[slot].get("enchant") or {}).items():
                 net[k] = net.get(k, 0) - v
-            lost += [f"replaces {t!r} on {worn[slot].get('name')} (not counted)"
-                     for t in worn[slot].get("unscored") or [] if t.startswith("Enchanted:")]
+            unread = [t for t in worn[slot].get("unscored") or [] if t.startswith("Enchanted:")]
+            lost += [f"replaces {t!r} on {worn[slot].get('name')} (not counted)" for t in unread]
+            if not unread and not worn[slot].get("enchant") and enchant_id(worn[slot].get("link")):
+                lost.append(f"replaces an enchant on {worn[slot].get('name')} the export couldn't read (not counted)")
         cells = []
         for p in cache["profiles"]:
             w = p["weights"]
@@ -100,6 +105,12 @@ def enhancements(cache, spec, equipped=()):
         note = ". ".join(x for x in [e.get("note", ""), *lost] if x)
         rows.append(dict(name=e["name"] + (f" x{n}" if n > 1 else ""), cells=cells, note=note))
     return rows
+
+
+def enchant_id(link):
+    """The enchant field of an item link (0 when none)."""
+    m = re.search(r"item:\d+:(\d*)", link or "")
+    return int(m.group(1) or 0) if m else 0
 
 
 def enhancement_table(cache, rows):

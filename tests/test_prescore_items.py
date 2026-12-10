@@ -32,7 +32,7 @@ class Records(unittest.TestCase):
 
 
     def test_every_candidate_list_loads(self):
-        for path in sorted((ROOT / "scripts" / "candidates").glob("*.yaml")):
+        for path in sorted((ROOT / "config" / "candidates").glob("*.yaml")):
             spec = yaml.safe_load(path.read_text(encoding="utf-8"))
             recs = pi.records(spec, 1.25)
             self.assertEqual(len({bis.item_key(r["link"]) for r in recs}), len(recs), path.name)
@@ -70,6 +70,15 @@ class Enhancements(unittest.TestCase):
         self.assertEqual(kit["name"], "Kit")
         self.assertAlmostEqual(kit["cells"][0], 2.5 + 1.6)
         self.assertIn("'Enchanted: +100 Health' on Chest", kit["note"])
+
+    def test_item_level_and_unread_enchants(self):
+        cache = {"profiles": [{"label": "A", "weights": {"Spell power": 0.5, "Armor": 0.05}}]}
+        spec = {"enhancements": [dict(name="Kit", slots=[5, 10], min_item_level=35, stats={"Spell power": 6})]}
+        worn = [dict(slot=5, name="Chest", item_level=30, enchant={}),
+                dict(slot=10, name="Gloves", item_level=40, enchant={}, link="|Hitem:1:866::|h[Gloves]|h")]
+        kit, = pi.enhancements(cache, spec, worn)
+        self.assertAlmostEqual(kit["cells"][0], 3.0)     # the item-level-30 chest can't take it
+        self.assertIn("enchant on Gloves the export couldn't read", kit["note"])
 
 
 if __name__ == "__main__":

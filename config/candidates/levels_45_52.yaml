@@ -137,9 +137,11 @@ enhancements:
     note: "Level 40, 30 min. +40 Holy spell damage: all your threat spells are Holy"
   - name: Mystic Thick Armor Kit
     slots: [5, 7, 10, 8]          # chest, legs, hands, feet: each replaces the enchant there
+    min_item_level: 25
     stats: {"Spell power": 5, Armor: 32}
     note: "Level 40, permanent, on chest, legs, hands and feet (item level 25+)"
   - name: Mystic Rugged Armor Kit
     slots: [5, 7, 10, 8]
+    min_item_level: 35
     stats: {"Spell power": 6, Armor: 40}
     note: "Level 50, item level 35+"
