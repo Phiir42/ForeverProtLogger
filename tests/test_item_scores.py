@@ -338,21 +338,23 @@ class ItemScoresTest(unittest.TestCase):
         self.cache["profiles"][2]["samples"] = 2
         self.cache["zone"] = "Zul'Farrak"
         self.cache["combat_levels"] = self.game.to_lua([47])
-        for slot, scores in ((16, [dict(value=23.46, caveats=["Weapon damage and speed not counted"]),
-                                   dict(value=9.84, caveats=["Weapon damage and speed not counted",
-                                                             "Item effects outside score"])]),
+        for slot, scores in ((16, [dict(value=23.46, caveats=["Damage and speed counted against bare hands"],
+                                        scenarios=[dict(label="vs beasts (Beastslaying +6)", value=4.47)]),
+                                   dict(value=9.84, caveats=["Damage and speed counted against bare hands",
+                                                             "Underwater: Swim speed increased by 33%"])]),
                              (6, [dict(value=4.0, caveats=[]), dict(value=-0.2, caveats=[])])):
             self.cache["equipped"][slot]["scores"] = self.game.to_lua(scores)
         lines = self.worn(16)
         self.assertEqual(sum(left == VALUE for left, _ in lines), 1)
         self.assertNotIn(HEADER, [left for left, _ in lines])
         at = lines.index((VALUE, "equipped"))
-        self.assertEqual(lines[at + 1:at + 6], [("  Boss", "23"), ("  Pack (2 pulls)", "9.8"), ("Best upgrade", None),
+        self.assertEqual(lines[at + 1:at + 7], [("  Boss", "23"), ("    vs beasts (Beastslaying +6)", "+4.5"),
+                                                ("  Pack (2 pulls)", "9.8"), ("Best upgrade", None),
                                                 ("  Boss", "+1.2 Candidate"), (HINT, None)])
         lines = self.worn(16, shift=True)
         self.assertIn(("Zul'Farrak, level 47 combat", None), lines)
-        self.assertEqual([left for left, _ in lines].count("Weapon damage and speed not counted"), 1)
-        self.assertIn(("Item effects outside score", None), lines)
+        self.assertEqual([left for left, _ in lines].count("Damage and speed counted against bare hands"), 1)
+        self.assertIn(("Underwater: Swim speed increased by 33% (Pack)", None), lines)
         self.assertNotIn(("No scored upgrade in your saved bags", None), lines)
         # No upgrade for the slot: no "Best upgrade" block; with Shift, one grey line says so.
         lines = self.worn(6)

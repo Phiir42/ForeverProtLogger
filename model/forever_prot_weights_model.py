@@ -96,6 +96,7 @@ ASSUMPTIONS = dict(
     OUT5_FRAC=0.102,       # LOG Krol'dok 6 Dec: 10.2% (Dec 5: 15.8%) of pull time was >= 5 s after spending mana. Regen measured 18.8 mana/s there,
                            # exactly 0 inside the rule (1,220 intervals) -> Spirit works in combat outside the five-second rule.
     KROLDOK_HEAL_PER_BLOCK=0.0,          # effective set healing per melee block, measured for the selected zone
+    STACKING_STA=0.0,                    # Stamina per stack of a worn bonus that stacks as you take damage (Krol'dok 5/5)
     SPIKE_DMG=18, SPIKE_PER_BLOCK=1.21,  # LOG: Mithril Shield Spike 18 per proc, 576 procs / 476 blocks
     CONST_DPS=15.9,                      # LOG: Touch of the Grave 9.4 + Windfury Totem 6.5 damage per s
     OWN_MISS=0.0, MOB_DODGE=1.7, MOB_PARRY=4.0,   # LOG 6 Dec: 0 misses in 527 swings at 4.5% hit; dodged 1.7%, parried 4.0% (Dec 5 at 3% hit: miss 1.6)
@@ -268,14 +269,27 @@ class SurvivalRateError(ValueError):
     """The incoming and recovery rates do not define a finite time to death."""
 
 
+# Krol'dok Battlegear's 5-piece bonus ("Taking damage has a high chance to increase your Stamina by 1 for 30 sec,
+# stacking up to 20 times"). LOG: 161 stacks gained in 699 s of pulls on 9 December (40 pulls, both logs with the
+# full set), 0.23 a second; the stacks fall off between pulls.
+STACKS_PER_S, STACK_CAP = 0.23, 20
+
+
+def mean_stacks(t_pull, rate=STACKS_PER_S, cap=STACK_CAP):
+    """Average stacks over a pull of t_pull seconds that start at 0 and grow at rate a second up to cap."""
+    x = rate * t_pull
+    return x / 2 if x <= cap else cap - cap * cap / (2 * x)
+
+
 def model(c=CHAR, f=FIGHT, t=TALENTS, a=ASSUMPTIONS, swaps=None, only_stamina_weight=False, threat_only=False,
-          **override):
+          swaps_only=False, **override):
     """swaps: optional {key: {stat name: change}}, net stat changes (an item swap) evaluated in one step, so a
     loss below a cap (hit) counts; the result then also has 'swaps': {key: dict(value, ln_ttd, threat)}, value in
     Stamina-equivalents (survival + LAM x threat, as the weights). Swap-only callers can request just the
     Stamina weight used for normalization. "Shield spike damage" changes damage per spike proc. threat_only (the
     rotation simulator) also runs when absorbs and healing cover all modeled damage; its survival values are then
-    meaningless."""
+    meaningless. swaps_only returns only {'swaps': {key: dict(ln_ttd, threat)}}, without evaluating the sheet c
+    itself: a weapon swap passes the other weapon's sheet, which is a valid state only with the swap's stats."""
     a = {**a, **{k: v for k, v in override.items() if k in a}}
     f = {**f, **{k: v for k, v in override.items() if k in f}}
     t = {**t, **{k: v for k, v in override.items() if k in t}}
@@ -301,6 +315,8 @@ def model(c=CHAR, f=FIGHT, t=TALENTS, a=ASSUMPTIONS, swaps=None, only_stamina_we
     kept0 = {sch: 1 - resist_mean(base['RES_' + sch] if f.get('LOG_RES_' + sch) is None else f['LOG_RES_' + sch],
                                   f['MOB_LVL']) for sch in RES_SCHOOLS}
     T_P = a['T_PULL']
+    # the exported sheet is taken out of combat, without the stacks; a pull averages mean_stacks(T_P) of them
+    base['HP'] += a['HP_PER_STA'] * kings * a.get('STACKING_STA', 0.0) * mean_stacks(T_P)
 
     def fixed_budget(st, sr):
         """(mana the pull has, mana all of Holy Shield's casts and the seal's uptime would cost)."""
@@ -389,7 +405,7 @@ def model(c=CHAR, f=FIGHT, t=TALENTS, a=ASSUMPTIONS, swaps=None, only_stamina_we
         if a['MANA_LIMITED']:
             # Casts available in one pull, everything on cooldown
             max_j = T_P / a['JUDGE_CD_TRUE'] + T_P / a['SWIFT_CD']
-            max_h = T_P / a['HSTRIKE_CD_TRUE']
+            max_h = 0.0 if c.get('UNARMED') else T_P / a['HSTRIKE_CD_TRUE']      # Holy Strike needs a melee weapon
             max_c = T_P / a['CONS_CD']
             n_hs = T_P / t['HS_INTERVAL'] if t['HOLY_SHIELD'] else 0.0
             n_seal = T_P / a['SEAL_DUR']
@@ -416,7 +432,8 @@ def model(c=CHAR, f=FIGHT, t=TALENTS, a=ASSUMPTIONS, swaps=None, only_stamina_we
                              judge_casts_frac=casts['judgement'] / max_j, mana_left=max(0.0, avail),
                              shield_and_seal_kept=kept)
         else:
-            rate = dict(judgement=1 / a['JUDGE_CD'], holy_strike=1 / a['HSTRIKE_CD'], consecration=a['CONS_UPTIME'] / 8)
+            rate = dict(judgement=1 / a['JUDGE_CD'], holy_strike=0.0 if c.get('UNARMED') else 1 / a['HSTRIKE_CD'],
+                        consecration=a['CONS_UPTIME'] / 8)
             mana_info = {}
         # ABSORB_EFF is the absorbed share of all Seal of Fury damage (crits and Reckoning swings included)
         absorb = min(a['ABSORB_EFF'] * kept * swings * l * seal * cs, gross)
@@ -448,7 +465,7 @@ def model(c=CHAR, f=FIGHT, t=TALENTS, a=ASSUMPTIONS, swaps=None, only_stamina_we
                     cons_extra_per_tick=lc * cc * a.get('CONS_EXTRA_TARGET_TICK', 6.0) * holy)
         return ln_ttd, sum(parts.values()), parts, dmg, info
 
-    L0, T0, parts0, dmg0, info0 = evaluate(base)
+    L0, T0, parts0, dmg0, info0 = (None,) * 5 if swaps_only else evaluate(base)
     STATS = {
         'Stamina': ({'HP': a['HP_PER_STA'] * kings}, 10),
         'Defense': ({'DEF': 1}, 5),
@@ -472,7 +489,7 @@ def model(c=CHAR, f=FIGHT, t=TALENTS, a=ASSUMPTIONS, swaps=None, only_stamina_we
         **{RES_STAT[sch]: ({'RES_' + sch: 1}, 10) for sch in RES_SCHOOLS if f.get('MAG_' + sch)},
     }
     eff = {}
-    for name, (delta, k) in STATS.items():
+    for name, (delta, k) in ({} if swaps_only else STATS).items():
         if only_stamina_weight and name != 'Stamina':
             continue
         st = dict(base)
@@ -480,11 +497,15 @@ def model(c=CHAR, f=FIGHT, t=TALENTS, a=ASSUMPTIONS, swaps=None, only_stamina_we
             st[key] += v * k
         L1, T1, _, _, _ = evaluate(st)
         eff[name] = ((L1 - L0) / k, 100 * (T1 / T0 - 1) / k)
-    sv = eff['Stamina'][0]
-    w_surv = {k: x / sv for k, (x, y) in eff.items()}
-    w_thr = {k: y / sv for k, (x, y) in eff.items()}
-    weights = {k: w_surv[k] + a['LAM'] * w_thr[k] for k in eff}
-    res = dict(weights=weights, w_surv=w_surv, w_thr=w_thr, eff=eff, threat=T0, ln_ttd=L0, parts=parts0, dmg=dmg0, info=info0)
+    if swaps_only:
+        res = {}
+    else:
+        sv = eff['Stamina'][0]
+        w_surv = {k: x / sv for k, (x, y) in eff.items()}
+        w_thr = {k: y / sv for k, (x, y) in eff.items()}
+        weights = {k: w_surv[k] + a['LAM'] * w_thr[k] for k in eff}
+        res = dict(weights=weights, w_surv=w_surv, w_thr=w_thr, eff=eff, threat=T0, ln_ttd=L0, parts=parts0, dmg=dmg0,
+                   info=info0)
     for key, change in (swaps or {}).items():
         st = dict(base)
         for name, amount in change.items():
@@ -503,6 +524,11 @@ def model(c=CHAR, f=FIGHT, t=TALENTS, a=ASSUMPTIONS, swaps=None, only_stamina_we
             if name == 'Retribution Aura':
                 st['RET_ON'] += amount
                 continue
+            # Stamina per stack of a bonus that stacks while you take damage: its average over this pull's length
+            if name == 'Stacking Stamina':
+                for skey, v in STATS['Stamina'][0].items():
+                    st[skey] += v * amount * mean_stacks(T_P)
+                continue
             # a use effect's amount per pull, spread over this pull's length (T_PULL)
             if name == 'Use healing per pull':
                 st['HEAL_PS'] += amount / T_P
@@ -519,7 +545,8 @@ def model(c=CHAR, f=FIGHT, t=TALENTS, a=ASSUMPTIONS, swaps=None, only_stamina_we
             for skey, v in STATS[name][0].items():
                 st[skey] += v * amount
         L1, T1, _, _, _ = evaluate(st)
-        res.setdefault('swaps', {})[key] = dict(value=((L1 - L0) + a['LAM'] * 100 * (T1 / T0 - 1)) / sv, ln_ttd=L1, threat=T1)
+        res.setdefault('swaps', {})[key] = dict(ln_ttd=L1, threat=T1) if swaps_only else dict(
+            value=((L1 - L0) + a['LAM'] * 100 * (T1 / T0 - 1)) / sv, ln_ttd=L1, threat=T1)
     return res
 
 

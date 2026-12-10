@@ -68,7 +68,23 @@ def merged(m, data, which):
             got.add(k)
         kept += [f"{sec}.{k}" for k in getattr(m, sec) if k not in got]
         dicts[sec] = base
+    # only the buff-independent sheet leaves the stacks out; a recorded sheet holds whatever stacks were up then
+    if "STACKING_STA" in dicts["ASSUMPTIONS"] and which == "buff_independent":
+        dicts["ASSUMPTIONS"]["STACKING_STA"] = worn_stacking_stamina(data)
+    kept = [k for k in kept if k != "ASSUMPTIONS.STACKING_STA"]     # set from the export's sets, never from the file
     return dicts, kept, extra
+
+
+def worn_stacking_stamina(data):
+    """Stamina per stack from the active bonuses of worn sets that stack as you take damage (Krol'dok 5/5). The
+    model adds the pull's average stacks to its baseline, so that a swap breaking the bonus loses them."""
+    total = 0.0
+    for s in (data.get("items") or {}).get("sets") or []:
+        for line in s.get("active_lines") or []:
+            n = set_pieces_of(line)
+            if line.get("active") and (n is None or n <= (s.get("pieces") or 0)):
+                total += set_line_stats(line).get("Stacking Stamina", 0.0)
+    return total
 
 
 def pull_list(data):
@@ -159,7 +175,7 @@ def swap_values(m, d, pulls, swaps, chars=None, *, general=True):
                 tot[k] += v["value"]
             lam, sv = kw.get("LAM", a["LAM"]), r0["eff"]["Stamina"][0]
             for k, c1 in chars.items():
-                r1 = m.model(c=c1, f=d["FIGHT"], t=d["TALENTS"], a=a, swaps={k: swaps[k]}, only_stamina_weight=True, **kw)
+                r1 = m.model(c=c1, f=d["FIGHT"], t=d["TALENTS"], a=a, swaps={k: swaps[k]}, swaps_only=True, **kw)
                 s1 = r1["swaps"][k]
                 tot[k] += ((s1["ln_ttd"] - r0["ln_ttd"]) + lam * 100 * (s1["threat"] / r0["threat"] - 1)) / sv
             n += 1
@@ -170,7 +186,7 @@ def weapon_char(c0, cur, new):
     """CHAR with the main hand's damage and speed swapped; the attack power part of the damage scales with speed."""
     f = new["speed"] / cur["speed"]
     return dict(c0, W_MIN=new["min"] + (c0["W_MIN"] - cur["min"]) * f, W_MAX=new["max"] + (c0["W_MAX"] - cur["max"]) * f,
-                SPEED=c0["SPEED"] * f)
+                SPEED=c0["SPEED"] * f, UNARMED=new is UNARMED)
 
 
 def weapon_swap(m, d, pulls, cur, new):
@@ -203,6 +219,60 @@ def set_pieces_of(line):
     return int(m.group(1)) if m else line.get("pieces")
 
 
+STACKING_STAMINA = re.compile(r"increase your Stamina by (\d+) for \d+ sec, stacking up to 20 times", re.I)
+# a slaying enchant: weapon damage against one creature type ("Enchanted: Beastslaying +6")
+SLAYING = re.compile(r"^Enchanted: (Beast|Demon|Undead|Elemental|Dragon|Giant)slaying \+(\d+)$")
+# bare hands: 1-2 damage every 2.0 s, the base unarmed attack of the Classic server code, plus the attack power
+# part. An assumption the logs roughly agree with: your swings while Disarmed landed 58-68 raw at level 46.
+UNARMED = dict(min=1, max=2, speed=2.0)
+
+
+def set_line_stats(line, resolve=None):
+    """The scored stats of one set bonus line: its own stats, Krol'dok Resolve's healing per block when the zone
+    has it, or Stamina per stack for Krol'dok Battlegear's stacking Stamina (the model averages the stacks)."""
+    if line.get("effect") == "Krol'dok Resolve healing" and resolve:
+        return {"Krol'dok Resolve healing": resolve}
+    m = STACKING_STAMINA.search(line.get("text") or "")
+    if m and not line.get("stats"):
+        return {"Stacking Stamina": float(m.group(1))}
+    return line.get("stats") or {}
+
+
+def short_effect(text):
+    """An unscored tooltip line as a short caveat: without its "Equip:" or "Enchanted:" label, at most 40 characters."""
+    t = re.sub(r"^(?:Equip|Enchanted|Use|Chance on hit|Set): ", "", text).rstrip(".")
+    return t if len(t) <= 40 else t[:39].rstrip() + "…"
+
+
+# Effects the model has no combat for, by the situation they matter in. The caveat names the situation so the
+# tooltip says when the effect would count; a profession or other non-combat effect says so.
+SITUATIONS = (
+    (re.compile(r"\b(?:Herbalism|Mining|Skinning|Fishing|Enchanting|Engineering|Alchemy|Blacksmithing|"
+                r"Leatherworking|Tailoring|First Aid|Cooking|Lockpicking)\b", re.I), "Non-combat"),
+    (re.compile(r"\bmount(?:ed)? speed\b", re.I), "Mounted"),
+    (re.compile(r"\bswim(?:ming)? speed\b|\bunderwater\b|\bwater breathing\b", re.I), "Underwater"),
+    (re.compile(r"\b(?:movement|run) speed\b|\bMinor Speed\b", re.I), "Land movement"),
+)
+
+
+def effect_caveat(text, lost=False, part=False):
+    """The tooltip caveat for an effect outside the score: its situation when one applies, else "Not counted".
+    part: an enchant whose stats count and whose other effect doesn't."""
+    label = next((name for rx, name in SITUATIONS if rx.search(text)), "Not counted")
+    return f"{label}{', lost' if lost else ''}: {'part of ' if part else ''}{short_effect(text)}"
+
+
+def unscored_caveats(item, other=None, lost=False):
+    """Caveats for item's effects outside the score that other doesn't share: unscored lines (Mithril Spike is
+    scored) and the unvalued part of a partly read enchant."""
+    other = other or {}
+    out = [effect_caveat(t, lost) for t in item.get("unscored") or []
+           if t not in (other.get("unscored") or []) and not MITHRIL_SPIKE.match(t)]
+    out += [effect_caveat(t, lost, part=True) for t in item.get("enchant_partial") or []
+            if t not in (other.get("enchant_partial") or [])]
+    return out
+
+
 def set_completion(r, old, worn_sets, equipped=(), resolve=None):
     """The bag item's inactive set bonuses that wearing it would turn on, when it adds a piece to a set you wear:
     dict(name, stats, texts, unscored), or None."""
@@ -225,9 +295,7 @@ def set_completion(r, old, worn_sets, equipped=(), resolve=None):
         if n != next_piece:
             continue
         texts.append(ln["text"])
-        values = ln.get("stats") or {}
-        if ln.get("effect") == "Krol'dok Resolve healing" and resolve:
-            values = {"Krol'dok Resolve healing": resolve}
+        values = set_line_stats(ln, resolve)
         stats.update(values)
         if not values:
             uns.append(ln["text"])
@@ -248,9 +316,7 @@ def set_loss(old, new, worn_sets, resolve):
         threshold = set_pieces_of(line)
         if threshold is not None and threshold < s["pieces"]:
             continue
-        stats = line.get("stats") or {}
-        if line.get("effect") == "Krol'dok Resolve healing" and resolve:
-            stats = {"Krol'dok Resolve healing": resolve}
+        stats = set_line_stats(line, resolve)
         target = lost if threshold is not None else unknown
         target["texts" if threshold is not None else "active"].append(line["text"])
         target["stats"].update(stats)
@@ -474,6 +540,8 @@ def evaluate_gear(m, data, d, pulls, *, general=True):
         for item, other, label in ((old, r, "lost effects outside the score"), (r, old, "effects outside the score")):
             effects = [line for line in (item or {}).get("unscored") or []
                        if line not in ((other or {}).get("unscored") or []) and not MITHRIL_SPIKE.match(line)]
+            effects += [f"part of {line}" for line in (item or {}).get("enchant_partial") or []
+                        if line not in ((other or {}).get("enchant_partial") or [])]
             if effects:
                 effect_notes.append(label + ": " + "; ".join(effects))
         caveats = []
@@ -485,8 +553,7 @@ def evaluate_gear(m, data, d, pulls, *, general=True):
             caveats.append("Set threshold uncertain")
         if r.get("use_effect") or (old and old.get("use_effect")):
             caveats.append("Use effect averaged over pulls")
-        if any(note.startswith(("effects outside", "lost effects outside")) for note in effect_notes):
-            caveats.append("Item effects outside score")
+        caveats += unscored_caveats(r, old) + unscored_caveats(old or {}, r, lost=True)
         if tot.get("Hit (1%)", 0.0) < 0:
             if zero_misses:
                 caveats.append("Hit loss assumes no spare hit")

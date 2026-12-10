@@ -87,6 +87,10 @@ SP takes only 2–4 distinct values per log (group buffs), so these fits are onl
 - No glancing blows in Krol'dok: against level-41 mobs at level 46 there are none; Dec 5 had 9.3% against level-43 mobs.
 - Krol'dok white swing count: 1,179 against the doc's 527, which may have been a single target or a shorter window. Miss and dodge rates agree in shape.
 
+## Krol'dok Battlegear's stacking Stamina (2026-12-10)
+
+The 5-piece bonus says "Taking damage has a high chance to increase your Stamina by 1 for 30 sec, stacking up to 20 times" (buff Ogre Dominance, 1324308). Both 9 December logs with the full set (`WoWCombatLog-120926_202136.txt` and `-120926_223019.txt`) hold 161 stack gains (`SPELL_AURA_APPLIED` and `_APPLIED_DOSE`) in 699 s of pulls (40 pulls, runs of hits on you with gaps under 6 s), 0.23 stacks a second. The time-weighted mean was 3.7 and 3.8 stacks; the highest was 13, in a 51 s pull. The model starts each pull at 0 stacks and adds 0.23 a second up to 20: the average over a pull of T seconds is 0.23 T / 2 while 0.23 T is at most 20, and 20 − 200 / (0.23 T) after that. It doesn't count stacks carried from one pull into the next.
+
 ## COMBATANT_INFO at boss encounters (2026-12-09)
 
 `--combatant` reads your `COMBATANT_INFO` line at each boss encounter. Its layout (README, "Boss encounter record") was checked on all 19 logs, 7 Nov to 9 Dec:
