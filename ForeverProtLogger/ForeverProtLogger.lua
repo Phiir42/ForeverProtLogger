@@ -3305,7 +3305,7 @@ function Cmd.run(msg)
     elseif cmd == "autolog" then Cmd.autolog(args[2])
     elseif cmd == "threat" then Cmd.threat(args[2])
     elseif cmd == "rotation" then
-        if type(FPLRotation) == "table" then FPLRotation.command(args[2], U.say)
+        if type(FPLRotation) == "table" then FPLRotation.command(args[2], U.say, args[3])
         else U.say("the rotation display (Rotation.lua) is not installed") end
     elseif cmd == "debug" then
         if args[2] == "on" then DB.debug = true elseif args[2] == "off" then DB.debug = false

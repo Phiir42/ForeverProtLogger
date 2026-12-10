@@ -1,0 +1,119 @@
+"""The styled rotation display (ForeverProtLogger/RotationFrame.lua) in the mock client.
+
+Mock results only: the mock stores what the view sets (text, shown state, size, scale) and draws
+nothing, so the look itself still needs a check in the game."""
+import os
+import unittest
+
+from harness import ADDON_DIR
+from test_rotation_display import HIDDEN_COOLDOWNS, MAIN, ROTATION, Base
+
+VIEW = os.path.join(ADDON_DIR, "RotationFrame.lua")
+
+
+class StyledBase(Base):
+    def start(self, prelude="", data=True, level=None, unverified=True):
+        from harness import Game
+        self.g = Game(addon_files=[MAIN, ROTATION, VIEW], prelude=prelude, unverified=unverified)
+        if data:
+            self.install(level)
+        self.g.login()
+        return self.g
+
+    def state(self):
+        self.g.advance(0.2)
+        return self.g.G.FPLRotationView.state
+
+    def shown(self, region):
+        return region.IsShown(region)
+
+
+class StyledDisplay(StyledBase):
+    def test_panel_replaces_the_plain_text(self):
+        g = self.start(HIDDEN_COOLDOWNS)
+        g.setTarget({})
+        st = self.state()
+        rot = g.G.FPLRotation
+        self.assertIsNotNone(rot.view)
+        self.assertFalse(self.shown(rot.ui.title))
+        self.assertFalse(self.shown(rot.ui.lines[1]))
+        self.assertEqual(st.badge, "2-4 mobs?")                        # a guess until a pull is seen
+        self.assertEqual(st.name, "Consecration")
+        self.assertEqual(st.sub, "if not burning")
+        self.assertTrue(st.glow)
+        rows = [st.rows[i] for i in range(1, len(st.rows) + 1)]
+        self.assertEqual([r.name for r in rows][:3], ["Judgement", "Swift Judgement", "Consecration"])
+        self.assertEqual([r.on for r in rows].count(True), 1)
+        self.assertTrue(rows[2].on)
+        self.assertEqual(st.notes[1][2], "Keep enough mana for Holy Shield.")
+        frame = rot.ui.frame
+        self.assertEqual(frame.GetWidth(frame), 260)
+        self.assertGreater(frame.GetHeight(frame), 100)
+        self.cast("Consecration")
+        self.assertEqual(self.state().name, "Seal of Fury")
+        # The plain text still follows along, for the fallback and the other tests.
+        self.assertEqual(self.text("next"), "Next: Seal of Fury")
+
+    def test_badges(self):
+        view = self.start().G.FPLRotationView
+        lua = self.g.lua
+        cases = {"{ kind = 'boss', label = 'X' }": "Boss", "{ kind = 'pack', min = 1, max = 1 }": "1 mob",
+                 "{ kind = 'pack', min = 2, max = 4 }": "2-4 mobs", "{ kind = 'pack', min = 5, max = 99 }": "5+ mobs"}
+        for profile, want in cases.items():
+            self.assertEqual(view.badge(lua.eval(profile), "auto"), want)
+        self.assertEqual(view.badge(lua.eval("{ kind = 'boss' }"), "default"), "Boss?")
+
+    def test_hidden_in_combat_has_no_glow(self):
+        g = self.start(HIDDEN_COOLDOWNS)
+        g.enter_combat()
+        g.G.FPLRotation.lost = True
+        st = self.state()
+        self.assertEqual(st.name, "Hidden in combat")
+        self.assertFalse(st.glow)
+        self.assertFalse(any(st.rows[i].on for i in range(1, len(st.rows) + 1)))
+
+    def test_no_data(self):
+        g = self.start(data=False)
+        g.lua.execute("FPLRotation.rebuild = function() return nil end; FPLRotation.d = nil")
+        self.assertEqual(self.state().name, "No rotation data installed")
+
+    def test_lock_and_scale(self):
+        g = self.start()
+        frame = g.G.FPLRotation.ui.frame
+        self.assertIn("locked", g.slash("/fpl rotation lock")[-1])
+        self.assertTrue(g.G.FPLRotationDB.settings.locked)
+        drag = frame.GetScript(frame, "OnDragStart")
+        g.lua.execute("FPLTestMoved = false; local f = FPLRotationFrame; f.StartMoving = function() FPLTestMoved = true end")
+        drag(frame)
+        self.assertFalse(g.G.FPLTestMoved)
+        self.assertIn("unlocked", g.slash("/fpl rotation lock")[-1])
+        drag(frame)
+        self.assertTrue(g.G.FPLTestMoved)
+
+        g.slash("/fpl rotation scale 1.5")
+        self.assertEqual(frame.GetScale(frame), 1.5)
+        self.assertEqual(g.G.FPLRotationDB.settings.scale, 1.5)
+        self.assertIn("usage", g.slash("/fpl rotation scale 3")[-1])
+        self.assertEqual(frame.GetScale(frame), 1.5)
+        help_lines = g.slash("/fpl rotation help")
+        self.assertTrue(any("rotation lock" in line for line in help_lines))
+        self.assertTrue(any("rotation scale" in line for line in help_lines))
+
+    def test_an_error_in_the_view_brings_back_the_plain_text(self):
+        g = self.start()
+        g.lua.execute("FPLRotationView.render = function() error('boom') end")
+        g.advance(0.2)
+        rot = g.G.FPLRotation
+        self.assertIsNone(rot.view)
+        self.assertIn("boom", rot.view_error)
+        self.assertTrue(self.shown(rot.ui.title))
+        self.assertTrue(self.text("title").startswith("FPL rotation: "))
+
+    def test_no_missing_widget_methods(self):
+        g = self.start()
+        self.state()
+        self.assertEqual([w for w in g.warnings if "has no method or field" in w], [])
+
+
+if __name__ == "__main__":
+    unittest.main()

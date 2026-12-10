@@ -80,7 +80,7 @@ class ScorePipeline(unittest.TestCase):
                             "-Destination", str(self.addon), "-ScoreData", str(self.score_file),
                             "-RotationData", str(rotation)], capture_output=True, check=True)
             manifest = (self.addon / "ForeverProtLogger.toc").read_text(encoding="utf-8").split()
-            self.assertEqual(manifest[-3:], ["Rotation.lua", "ItemScoreData.lua", "RotationData.lua"])
+            self.assertEqual(manifest[-3:], ["RotationFrame.lua", "ItemScoreData.lua", "RotationData.lua"])
         else:
             # Exercise the same module load order on systems without Windows deployment tools.
             shutil.copyfile(self.score_file, self.addon / "ItemScoreData.lua")
@@ -138,8 +138,11 @@ class ScorePipeline(unittest.TestCase):
         game = self.game(snap)
         hover = game.G.scoreFixtureHover
         text = hover(new["link"], new["item_id"])
+        self.assertIn("FPL upgrade score  vs Old Drape", text)
+        self.assertIn("Shift: details", text)
+        game.lua.execute("IsShiftKeyDown = function() return true end")   # the details
+        text = hover(new["link"], new["item_id"])
         self.assertIn("Krol'dok Stronghold, level 47 combat", text)
-        self.assertIn("Replaces Old Drape (slot 15)", text)
         self.assertRegex(text, r"Overseer Mugg \(1 pull\)  \+\d")
         self.assertRegex(text, r"Twilight Commander Zarmok \(1 pull\)  \+\d")
 
@@ -151,7 +154,7 @@ class ScorePipeline(unittest.TestCase):
         """)
         text = hover("|Hitem:300005|h[Chest drop]|h", 300005)
         self.assertIn("Approximate stat comparison", text)
-        self.assertIn("Replaces Worn Chest (slot 5)", text)
+        self.assertIn("vs Worn Chest", text)
         self.assertIn("Lost set effect outside score", text)
 
         game.G.scoreFixture.links[15] = None

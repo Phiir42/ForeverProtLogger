@@ -1,6 +1,8 @@
 -- The installed addon can include a local FPLGearScores table. Read it on demand.
 local shownTips = { GameTooltip = true, ItemRefTooltip = true }
-local scoreHeader = "FPL encounter scores (Stamina-equivalents)"
+local scoreHeader = "FPL upgrade score"
+-- Short names for the gear score profiles; a boss profile keeps the boss's name.
+local SHORT = { ["1 attacker"] = "Single target", ["2-4 attackers"] = "2-4 mobs", ["5+ attackers"] = "5+ mobs" }
 local rendered = setmetatable({}, { __mode = "k" })
 local baselineOK
 local function plain(value, kind)
@@ -249,11 +251,12 @@ local function onItem(tooltip, data)
         if item then
             local count = read(tooltip.NumLines, tooltip)
             if not plain(count, "number") then return end
-            tooltip:AddLine(scoreHeader, 0.50, 0.75, 1)
+            tooltip:AddLine(" ")
+            tooltip:AddLine(scoreHeader, 1, 0.82, 0)
             local message = matches == false and "Character or equipment changed. Refresh FPL gear scores."
                 or "Waiting for an out-of-combat character check."
             tooltip:AddLine(message, 1, 0.82, 0.4, true)
-            rendered[tooltip] = { key = key, line = count + 1 }
+            rendered[tooltip] = { key = key, line = count + 2 }
         end
         return
     end
@@ -268,24 +271,15 @@ local function onItem(tooltip, data)
     if not (scores or why) then return end
     local count = read(tooltip.NumLines, tooltip)
     if not plain(count, "number") then return end
-    tooltip:AddLine(scoreHeader, 0.50, 0.75, 1)
-    rendered[tooltip] = { key = key, line = count + 1 }
+    tooltip:AddLine(" ")
+    rendered[tooltip] = { key = key, line = count + 2 }
     if why then
-        tooltip:AddLine(why, 0.85, 0.85, 0.85, true)
+        tooltip:AddLine(scoreHeader, 1, 0.82, 0)
+        tooltip:AddLine(why, 1, 0.82, 0.4, true)
         return
     end
-    if type(cache.zone) == "string" and cache.combat_levels and #cache.combat_levels > 0 then
-        tooltip:AddLine(string.format("%s, level %s combat", cache.zone, table.concat(cache.combat_levels, "/")),
-            0.75, 0.75, 0.75, true)
-    end
-    if estimated then tooltip:AddLine("Approximate stat comparison", 1, 0.82, 0.4) end
-    local notes = {}
-    local function addNote(note)
-        if type(note) == "string" and note ~= "" and not notes[note] then
-            notes[note] = true
-            tooltip:AddLine(note, 0.80, 0.80, 0.80, true)
-        end
-    end
+    -- The scores always show; with Shift held, also what they rest on.
+    local shift = read(IsShiftKeyDown) == true
     local firstSlot, sameSlot = nil, true
     for i = 1, #cache.profiles do
         local row = scores[i]
@@ -294,29 +288,70 @@ local function onItem(tooltip, data)
             firstSlot = row.slot
         end
     end
-    local function showSlot(slot)
+    local function wornName(slot)
         local worn = cache.equipped[slot]
-        tooltip:AddLine(string.format("Replaces %s (slot %d)", worn and worn.name or "empty", slot), 0.75, 0.75, 0.75, true)
+        return worn and worn.name or "empty slot"
     end
+    tooltip:AddDoubleLine(scoreHeader, sameSlot and firstSlot and ("vs " .. wornName(firstSlot)) or "vs best slot",
+        1, 0.82, 0, 0.6, 0.6, 0.6)
+    local details = false
     for i, profile in ipairs(cache.profiles) do
         local row = scores[i]
         if row and type(row.delta) == "number" and row.delta == row.delta
             and row.delta > -math.huge and row.delta < math.huge then
-            local delta = math.abs(row.delta) < 0.005 and 0 or row.delta
-            local color = delta > 0 and { 0.25, 1, 0.40 } or delta < 0 and { 1, 0.45, 0.38 } or { 0.85, 0.85, 0.85 }
-            local label = profile.label
-            if profile.samples == 1 then label = label .. " (1 pull)" end
-            if profile.samples and profile.samples > 1 then label = string.format("%s (%d pulls)", label, profile.samples) end
-            tooltip:AddDoubleLine(label, string.format("%+.2f", delta), 0.95, 0.95, 0.95, unpack(color))
-            if not sameSlot then showSlot(row.slot) end
+            local delta = math.abs(row.delta) < 0.05 and 0 or row.delta
+            local value, color
+            if delta > 0 then value, color = string.format("+%.1f", delta), { 0.25, 1, 0.40 }
+            elseif delta < 0 then value, color = string.format("%.1f", delta), { 1, 0.45, 0.38 }
+            else value, color = "0.0", { 0.6, 0.6, 0.6 } end
+            local label, shade = "  " .. (SHORT[profile.label] or tostring(profile.label)), 0.95
+            local n = tonumber(profile.samples)
+            if n and n < 3 then
+                label, shade = string.format("%s (%d pull%s)", label, n, n == 1 and "" or "s"), 0.6
+            end
+            tooltip:AddDoubleLine(label, value, shade, shade, shade, unpack(color))
+            if not sameSlot then
+                details = true
+                if shift then
+                    tooltip:AddLine(string.format("    Replaces %s (slot %d)", wornName(row.slot), row.slot),
+                        0.75, 0.75, 0.75, true)
+                end
+            end
         end
     end
-    if sameSlot and firstSlot then showSlot(firstSlot) end
+    local extra = {}
+    if type(cache.zone) == "string" and cache.combat_levels and #cache.combat_levels > 0 then
+        extra[#extra + 1] = { string.format("%s, level %s combat", cache.zone, table.concat(cache.combat_levels, "/")),
+            0.75, 0.75, 0.75 }
+    end
+    if estimated then extra[#extra + 1] = { "Approximate stat comparison", 1, 0.82, 0.4 } end
+    local seen = {}
+    local function addNote(note)
+        if type(note) == "string" and note ~= "" and not seen[note] then
+            seen[note] = true
+            extra[#extra + 1] = { note, 0.80, 0.80, 0.80 }
+        end
+    end
     for i = 1, #cache.profiles do
         local row = scores[i]
         if row then
             addNote(row.caveat)
             for _, note in ipairs(type(row.caveats) == "table" and row.caveats or {}) do addNote(note) end
+        end
+    end
+    if shift then
+        for _, line in ipairs(extra) do tooltip:AddLine(line[1], line[2], line[3], line[4], true) end
+    elseif details or #extra > 0 then
+        tooltip:AddLine("Shift: details", 0.5, 0.5, 0.5)
+    end
+end
+
+-- Pressing or releasing Shift redraws a shown tooltip that has scores, where the client can redraw it.
+local function onModifier(key)
+    if key ~= "LSHIFT" and key ~= "RSHIFT" then return end
+    for tooltip in pairs(rendered) do
+        if read(tooltip.IsShown, tooltip) and type(tooltip.RefreshData) == "function" then
+            pcall(tooltip.RefreshData, tooltip)
         end
     end
 end
@@ -328,10 +363,12 @@ if processor and type(processor.AddTooltipPostCall) == "function" and itemType ~
     local frame = CreateFrame("Frame")
     for _, event in ipairs({ "PLAYER_LOGIN", "PLAYER_ENTERING_WORLD", "PLAYER_LEVEL_UP", "PLAYER_EQUIPMENT_CHANGED",
         "TRAIT_CONFIG_UPDATED", "PLAYER_TALENT_UPDATE", "CHARACTER_POINTS_CHANGED", "ACTIVE_TALENT_GROUP_CHANGED",
-        "PLAYER_SPECIALIZATION_CHANGED", "SPELLS_CHANGED", "PLAYER_REGEN_ENABLED", "UNIT_INVENTORY_CHANGED" }) do
+        "PLAYER_SPECIALIZATION_CHANGED", "SPELLS_CHANGED", "PLAYER_REGEN_ENABLED", "UNIT_INVENTORY_CHANGED",
+        "MODIFIER_STATE_CHANGED" }) do
         pcall(frame.RegisterEvent, frame, event)
     end
     frame:SetScript("OnEvent", function(_, event, unit)
-        if event ~= "UNIT_INVENTORY_CHANGED" or unit == "player" then markDirty() end
+        if event == "MODIFIER_STATE_CHANGED" then onModifier(unit)
+        elseif event ~= "UNIT_INVENTORY_CHANGED" or unit == "player" then markDirty() end
     end)
 end

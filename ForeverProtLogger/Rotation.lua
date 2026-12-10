@@ -773,7 +773,7 @@ local function build()
     frame:EnableMouse(true)
     frame:SetClampedToScreen(true)
     frame:RegisterForDrag("LeftButton")
-    frame:SetScript("OnDragStart", function(f) if not InCombatLockdown() then f:StartMoving() end end)
+    frame:SetScript("OnDragStart", function(f) if not InCombatLockdown() and not settings().locked then f:StartMoving() end end)
     frame:SetScript("OnDragStop", function(f)
         f:StopMovingOrSizing()
         local point, _, rel, x, y = f:GetPoint()
@@ -793,6 +793,12 @@ local function build()
         lines[i] = fs
     end
     R.ui = { frame = frame, title = title, next = nextText, lines = lines }
+    frame:SetScale(tonumber(s.scale) or 1)
+    -- The styled view (RotationFrame.lua) draws on this frame; the plain text above is its fallback.
+    if type(FPLRotationView) == "table" then
+        local ok, err = pcall(FPLRotationView.attach, frame, { bg = bg, title = title, next = nextText, lines = lines })
+        if ok then R.view = FPLRotationView else R.view_error = tostring(err) end
+    end
     local elapsed = 0
     frame:SetScript("OnUpdate", function(_, dt)
         elapsed = elapsed + (dt or 0)
@@ -804,6 +810,17 @@ local function build()
     return frame
 end
 
+-- Hands the state to the styled view; after an error in it the plain text comes back.
+local function draw(state)
+    if not R.view then return end
+    local ok, err = pcall(R.view.render, state)
+    if not ok then
+        R.view_error = tostring(err)
+        pcall(R.view.detach)
+        R.view = nil
+    end
+end
+
 function R.refresh()
     local d = data()
     if not frame then return end
@@ -811,6 +828,7 @@ function R.refresh()
         title:SetText("FPL rotation")
         nextText:SetText("No rotation data installed")
         for i = 1, LINES do lines[i]:SetText("") end
+        draw({ empty = true })
         return
     end
     if R.pull then
@@ -866,6 +884,8 @@ function R.refresh()
         lines[i]:SetText("|cffffd060Not ranked yet (rerun on the PC): " .. names .. "|r")
     end
     for k = i + 1, LINES do lines[k]:SetText("") end
+    draw({ profile = profile, why = why, pick = pick, lost = R.lost, buffs = not R.pull and glowing or nil,
+        spells = d.spells, new = d.new, when = WHEN })
 end
 
 function R.show(on)
@@ -997,7 +1017,7 @@ end
 
 -- Commands -----------------------------------------------------------------------------------------------
 
-function R.command(arg, say)
+function R.command(arg, say, value)
     say = say or print
     local s, db = settings()
     local d = data()
@@ -1010,6 +1030,17 @@ function R.command(arg, say)
         R.saveProbe(say)
     elseif arg == "check" then
         R.checkButtons(say)
+    elseif arg == "lock" then
+        s.locked = not s.locked
+        say("rotation display " .. (s.locked and "locked" or "unlocked"))
+    elseif arg == "scale" then
+        local n = tonumber(value)
+        if not n or n < 0.5 or n > 2 then
+            say("usage: /fpl rotation scale <0.5-2> (now " .. tostring(s.scale or 1) .. ")"); return
+        end
+        s.scale = n
+        if frame then frame:SetScale(n) end
+        say("rotation display scale " .. n)
     elseif arg == "buttons" then
         s.buttons = s.buttons == false
         R.dirty = true
@@ -1026,6 +1057,8 @@ function R.command(arg, say)
     elseif arg == "help" then
         say("/fpl rotation                show or hide the display")
         say("/fpl rotation auto|boss|1|2-4|5+  pick the pull size (now " .. s.profile .. ")")
+        say("/fpl rotation lock           lock or unlock the display's position (now " .. (s.locked and "locked" or "unlocked") .. ")")
+        say("/fpl rotation scale <0.5-2>  the display's size (now " .. tostring(s.scale or 1) .. ")")
         say("/fpl rotation buttons        turn the action bar highlight on or off")
         say("/fpl rotation check          what the action bar highlight can see (saved for the PC)")
         say("/fpl rotation test           try the damage meter and assisted combat APIs (also runs 3 s into each pull)")

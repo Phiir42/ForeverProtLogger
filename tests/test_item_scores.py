@@ -5,7 +5,8 @@ from harness import ADDON_DIR, Game
 
 
 ITEM_SCORES = os.path.join(ADDON_DIR, "ItemScores.lua")
-HEADER = "FPL encounter scores (Stamina-equivalents)"
+HEADER = "FPL upgrade score"
+BOSS = ("  Boss", "+1.2")
 PRELUDE = """
 Enum.TooltipDataType = { Item = 0 }
 TooltipDataProcessor = {
@@ -73,27 +74,53 @@ class ItemScoresTest(unittest.TestCase):
                  g[f"{name}TextRight{i}"].GetText(g[f"{name}TextRight{i}"]))
                 for i in range(1, tip.NumLines(tip) + 1)]
 
+    def shift(self, down):
+        self.game.lua.execute("IsShiftKeyDown = function() return %s end" % ("true" if down else "false"))
+
+    def test_pull_counts_zero_and_stale_lines(self):
+        profiles = self.cache["profiles"]
+        profiles[1]["samples"] = 1
+        profiles[2]["samples"] = 2
+        self.cache["items"][variant(self.link)]["scores"][2]["delta"] = 0.01
+        lines = self.render()
+        self.assertIn(("  Boss (1 pull)", "+1.2"), lines)
+        self.assertIn(("  Pack (2 pulls)", "0.0"), lines)
+        profiles[1]["label"] = "2-4 attackers"
+        profiles[1]["samples"] = 5
+        self.assertIn(("  2-4 mobs", "+1.2"), self.render())
+        self.game.equip(16, None)
+        lines = self.render()
+        self.assertEqual(lines[1:3], [(" ", None), (HEADER, None)])
+        self.assertTrue(lines[3][0].startswith("Character or equipment changed"))
+
     def test_known_variant_scores_and_caveats_survive_viewer_metadata(self):
         displayed = self.link.replace(":777:48:1486:", ":888:49:70:").replace("|h[", ":0:Player-1|h[")
         lines = self.render(displayed, duplicate=True)
         self.assertEqual(sum(left == HEADER for left, _ in lines), 1)
-        self.assertIn(("Boss", "+1.25"), lines)
-        self.assertIn(("Pack", "-0.75"), lines)
-        self.assertIn(("Replaces Sacrificial Sword (slot 16)", None), lines)
+        self.assertIn(BOSS, lines)
+        self.assertIn(("  Pack", "-0.8"), lines)
+        self.assertIn((HEADER, "vs best slot"), lines)
+        self.assertIn(("Shift: details", None), lines)
+        self.assertNotIn("Proc outside the score.", [left for left, _ in lines])
+        self.shift(True)
+        lines = self.render(displayed)
+        self.assertIn(("    Replaces Sacrificial Sword (slot 16)", None), lines)
         self.assertEqual(sum(left == "Proc outside the score." for left, _ in lines), 1)
-        self.assertIn(("Boss", "+1.25"), self.render(displayed))  # same item after native rebuild
+        self.assertNotIn(("Shift: details", None), lines)
+        self.shift(False)
+        self.assertIn(BOSS, self.render(displayed))  # same item after native rebuild
 
     def test_enchants_and_bonus_positions_are_part_of_the_variant(self):
         for link in (self.link.replace("20001:4", "20001:6"), self.link.replace(":2:12719:5255:", ":2:12718:5255:"),
                      self.link.replace(":0:11:2:", ":0:1:2:"),
                      self.link.replace(":28:6326|h", ":28:6327|h")):
-            self.assertNotIn(("Boss", "+1.25"), self.render(link))
+            self.assertNotIn(BOSS, self.render(link))
 
     def test_equipment_changes_invalidate_exact_scores(self):
-        self.assertIn(("Boss", "+1.25"), self.render())
+        self.assertIn(BOSS, self.render())
         self.game.equip(16, None)
         lines = self.render()
-        self.assertNotIn(("Boss", "+1.25"), lines)
+        self.assertNotIn(BOSS, lines)
         self.assertTrue(any("Refresh FPL gear scores" in left for left, _ in lines))
 
     def test_first_unreadable_build_defers_scores_until_out_of_combat(self):
@@ -101,12 +128,12 @@ class ItemScoresTest(unittest.TestCase):
         self.game.fire("PLAYER_ENTERING_WORLD")
         lines = self.render()
         self.assertIn(("Waiting for an out-of-combat character check.", None), lines)
-        self.assertNotIn(("Boss", "+1.25"), lines)
+        self.assertNotIn(BOSS, lines)
         self.game.lua.execute("InCombatLockdown = function() return false end")
-        self.assertIn(("Boss", "+1.25"), self.render())
+        self.assertIn(BOSS, self.render())
 
     def test_newly_ranked_talent_invalidates_exact_scores(self):
-        self.assertIn(("Boss", "+1.25"), self.render())
+        self.assertIn(BOSS, self.render())
         self.game.lua.execute("""
             local cfg = TestTalents.config_id
             for _, id in ipairs(C_Traits.GetTreeNodes(C_Traits.GetConfigInfo(cfg).treeIDs[1])) do
@@ -116,15 +143,15 @@ class ItemScoresTest(unittest.TestCase):
                 end
             end
         """)
-        self.assertNotIn(("Boss", "+1.25"), self.render())
+        self.assertNotIn(BOSS, self.render())
 
     def test_level_and_character_mismatch(self):
         self.cache["character_guid"] = "Player-1-2"
-        self.assertNotIn(("Boss", "+1.25"), self.render())
+        self.assertNotIn(BOSS, self.render())
         self.cache["character_guid"] = self.game.G.UnitGUID("player")
         self.game.setLevel(59)
         self.game.fire("PLAYER_LEVEL_UP", 59)
-        self.assertNotIn(("Boss", "+1.25"), self.render())
+        self.assertNotIn(BOSS, self.render())
 
     def test_approximate_only_for_plain_items_with_modeled_stats(self):
         self.game.lua.execute("""
@@ -138,11 +165,15 @@ class ItemScoresTest(unittest.TestCase):
         worn["stats"] = self.game.to_lua(dict(Stamina=3))
         belt = "|Hitem:20111|h[Uncached belt]|h"
         lines = self.render(belt)
-        self.assertIn(("Approximate stat comparison", None), lines)
-        self.assertIn(("Boss", "+9.00"), lines)
+        self.assertIn((HEADER, "vs Girdle of the Steadfast"), lines)
+        self.assertIn(("  Boss", "+9.0"), lines)
+        self.assertNotIn(("Approximate stat comparison", None), lines)
+        self.shift(True)
+        self.assertIn(("Approximate stat comparison", None), self.render(belt))
+        self.shift(False)
         self.game.lua.execute("C_Item.GetItemStats = function() return { ITEM_MOD_HIT_RATING_SHORT = 12 } end")
         lines = self.render(belt)
-        self.assertNotIn(("Boss", "+9.00"), lines)
+        self.assertNotIn(("  Boss", "+9.0"), lines)
         self.assertIn(("Save the item in your bags and refresh scores.", None), lines)
 
     def test_private_scanner_and_embedded_item_receive_no_lines(self):

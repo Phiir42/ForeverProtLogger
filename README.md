@@ -35,7 +35,7 @@ Everything the addon records stays in memory until you `/reload`, log out or dis
 
 ## Encounter gear scores
 
-Hover a bag item or chat item link. Each row gives the change from the equipped item in **Stamina equivalents**, combining modeled survival and threat. Positive favors the candidate. A ring or trinket uses the best legal replacement slot for each encounter. The tooltip identifies the worn item, the source dungeon and combat level. A caveat identifies item effects or set bonuses outside the calculation. A zero can occur when both items provide benefits the model cannot value.
+Hover a bag item or chat item link. Each row gives the change from the equipped item in **Stamina equivalents**, combining modeled survival and threat. Positive favors the candidate. A ring or trinket uses the best legal replacement slot for each encounter. The header names the worn item it replaces, and a pull size scored from fewer than 3 pulls is grey with its pull count. Hold Shift for the details: the source dungeon and combat level, whether the score is an approximate stat comparison, the slot each encounter replaces, and caveats for item effects or set bonuses outside the calculation. A zero can occur when both items provide benefits the model cannot value.
 
 Items scanned in bags or the bank receive whole-loadout swap scores. A first-seen piece with readable plain stats can display an **Approximate stat comparison** immediately. This uses per-encounter stat weights and includes modeled effects lost by removing the worn armor, such as hit or a known set threshold. New weapons, shields, items with special effects and unknown stat conversions need a saved scan and a score rebuild. If the character, level, equipped variants or talents change, rebuild for the new loadout.
 
@@ -76,7 +76,7 @@ The search defaults to half-second decisions and up to 128 candidate states at e
 
 ### Rotation in game
 
-The addon ships with the orders the model chose for each pull size and fills them from your spellbook in game, so they follow your level, ranks and new abilities with no PC step. To rank them against newer fights, add `--addon-data inputs\RotationData.lua` to the rotation comparison, then run `.\scripts\deploy.ps1` and type `/reload` in game. The frame names a new damaging ability the model hasn't ranked yet. A small frame lists the order for the pull size with the condition for each ability, and marks the ability to use next. Drag it to move it. The next-ability mark follows your own casts; if the game hides them in combat, the frame says so and keeps the list. Each pull records which reads the game allowed, and `/fpl rotation reads` shows the last one. The [addon design](docs/addon-design.md#rotation-display-rotationlua) has the details and what still needs an in-game check.
+The addon ships with the orders the model chose for each pull size and fills them from your spellbook in game, so they follow your level, ranks and new abilities with no PC step. To rank them against newer fights, add `--addon-data inputs\RotationData.lua` to the rotation comparison, then run `.\scripts\deploy.ps1` and type `/reload` in game. The frame names a new damaging ability the model hasn't ranked yet. A small dark panel shows the next ability with its icon, then the order for the pull size with an icon and the condition for each ability, and the mana notes. The badge at the top right gives the pull size, with a question mark while it is a guess. Drag the panel to move it; `/fpl rotation lock` stops that and `/fpl rotation scale` sizes it. The next-ability mark follows your own casts; if the game hides them in combat, the frame says so and keeps the list. Each pull records which reads the game allowed, and `/fpl rotation reads` shows the last one. The [addon design](docs/addon-design.md#rotation-display-rotationlua) has the details and what still needs an in-game check.
 
 ### Addon commands
 
@@ -96,6 +96,8 @@ The addon ships with the orders the model chose for each pull size and fills the
 | `/fpl threat [on\|off]` | Toggle sampling or check the current or last sampled pull. Out of combat, also shows Righteous Fury and combat logging now. |
 | `/fpl rotation` | Show or hide the suggested ability order (see [Rotation in game](#rotation-in-game)) |
 | `/fpl rotation auto\|boss\|1\|2-4\|5+` | Pick the pull size the display follows; `auto` (default) counts the enemies on your threat table |
+| `/fpl rotation lock` | Lock or unlock the display's position |
+| `/fpl rotation scale <0.5-2>` | The display's size |
 | `/fpl rotation buttons` | Turn the green outline on the next ability's action bar button on or off |
 | `/fpl rotation test` | Try the damage meter and assisted combat APIs and save the results (also runs 3 s into each pull) |
 | `/fpl rotation reads` | What the game let the display read in the last pull |

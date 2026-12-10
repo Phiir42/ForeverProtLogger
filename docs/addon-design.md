@@ -53,7 +53,7 @@ diagnostics about what can be read in combat.
 | `/fpl reset [snapshots\|pulls\|all]` | Confirm dialog, then delete. `snapshots` takes the text archive with it, `pulls` the buff descriptions. Default `all` = snapshots, text archive, pulls, buff descriptions, bank scan, probe output and errors. Settings are kept, and snapshot and pull IDs keep counting. |
 | `/fpl autolog on\|instance\|off` | Select all zones, dungeons and raids only, or manual control. The default is all zones. Omit the argument to show the state. |
 | `/fpl threat on\|off` | Toggle threat samples. With no argument, show current or last sampled pull and Righteous Fury at its start. Out of combat, also check current Righteous Fury and logging. |
-| `/fpl rotation [auto\|boss\|1\|2-4\|5+\|buttons\|reads\|help]` | Show or hide the rotation display, pick its pull size, turn the action bar outline on or off, or show what the last pull let it read. See [Rotation display](#rotation-display-rotationlua). |
+| `/fpl rotation [auto\|boss\|1\|2-4\|5+\|lock\|scale <n>\|buttons\|reads\|help]` | Show or hide the rotation display, pick its pull size, lock or scale it, turn the action bar outline on or off, or show what the last pull let it read. See [Rotation display](#rotation-display-rotationlua). |
 | `/fpl debug on\|off` | Debug mode. |
 | `/fpl probe` (debug) | API probe, saved to `DB.probe`, shown in the popup. |
 | `/fpl probe show` (debug) | Reopen the last probe. |
@@ -248,6 +248,14 @@ when it is this character's, else the built-in table in `Rotation.lua` (Zul'Farr
 - **The list.** A movable, non-secure frame lists the chosen profile's order, one line per ability with the
   condition the model uses, plus "Keep enough mana for Holy Shield" when the profile reserved that mana and a line
   for lower Consecration ranks. The list needs no reads in combat.
+- **The panel (`RotationFrame.lua`).** `Rotation.lua` keeps the frame (position, drag, `/fpl rotation lock`,
+  `/fpl rotation scale`, the refresh timer) and its plain text lines; when `RotationFrame.lua` is loaded it hides
+  those lines and draws the state each refresh: a header with the pull size badge ("1 mob", "2-4 mobs", "5+ mobs",
+  "Boss", "?" while the size is a guess), the next ability's icon (`C_Spell.GetSpellTexture`) with a gold border,
+  one row per ability with its number, icon, name and condition (the next one on a faint green bar), and the notes
+  with a coloured dot. Before a pull it shows the first self-buff to cast by its icon and the rest on the line
+  below. It uses only textures and the game's `GameFont*` objects. An error in it brings the plain
+  text back for the session. Mock results only: the look needs an in-game check.
 - **Profile.** `/fpl rotation auto|boss|1|2-4|5+` (default `auto`). In auto, a pull uses the boss profile when
   `ENCOUNTER_START` fired, `UnitExists("boss1")` is true or the target is a `worldboss`. If none of those works on
   Forever, a boss needs `/fpl rotation boss`. Otherwise it counts nameplate units on the player's

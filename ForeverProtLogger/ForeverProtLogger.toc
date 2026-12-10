@@ -8,3 +8,4 @@
 ForeverProtLogger.lua
 ItemScores.lua
 Rotation.lua
+RotationFrame.lua
