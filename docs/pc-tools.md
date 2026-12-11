@@ -35,7 +35,7 @@ One JSON object per pull, in `inputs/pulls_<log>.json` under `pulls`:
 
 | Field | Meaning |
 |---|---|
-| `start`, `t_start`, `t_end`, `duration_s` | Local start time; seconds from the start of the log; length. A pull is a run of hostile exchanges involving you with no gap longer than `gap_s`. |
+| `start`, `t_start`, `t_end`, `duration_s` | Local start time; seconds from the start of the log; length. A pull is a run of hostile exchanges involving you with no gap longer than `gap_s`. The other side of an exchange is a creature whose unit flags carry the hostile (0x40) or the neutral (0x20) reaction bit; a neutral creature keeps its bit while it fights. |
 | `zone`, `encounter` | From `ZONE_CHANGE` and `ENCOUNTER_START` |
 | `mana` | `max`, `start` (your last logged mana before the pull, with `start_age_s`), `first_cast` (mana on your first cast, before its cost), `end`, `min`, `below_low_s` (seconds below 15%) |
 | `health` | `max`, `start`, `min`, `died` |
@@ -161,6 +161,7 @@ How the pulls and the log values are read:
 | `per_pull` | Start mana, source, and length, for every selected addon pull. A pull the logs don't have (logging was off, or too short) or whose match was turned down carries a `skip` reason; one the logs don't have also has `log`, `index`, `start_mana` and `n_attackers` null. `spell_power_at_start` gives available addon and native readings with their ages. `weapon_enchant` gives the temporary main-hand enchant observed at each start and changes during the native pull. |
 | `checks` | Block value against the doc's formula, spell power against items and buffs, the snapshot's buffs against the pulls' (`char_vs_pulls`), Improved Righteous Fury from the swings you took and the pulls without Righteous Fury (`imp_rf`; swings taken under Iron Creed's aura are compared apart, and `with_iron_creed.own_reduction` is the aura's measured reduction), the patches the pulls span or the model's numbers predate (`patches`), the hits left out for effects on the target (`target_effects`), ability damage against the tooltips, the log's attack power offset, rating conversions |
 | `log_summary` | The parser's summary of the selected pulls |
+| `selection.pull_rules` | The parser's rule for which units a pull contains (`parse_combatlog.PULL_RULES`; 2 since neutral creatures count). `build_item_scores.py`, `rotation_report.py` and `pull_sim_report.py` pair an export with the log again. For an export written under an older rule they pair each pull by log and start time and take its attacker count and length from the log; the export's values measured over all pulls stay as written. A pull that starts at another time under the current rule stops them, and the run has to be exported again. |
 | `items` | What you wear, your bags and bank, set bonuses and slots, for the gear mode |
 | `not_filled` | The model values the export leaves alone, and why |
 
@@ -292,7 +293,7 @@ Replays your recorded pulls with the shared priorities and a timed search, and c
 .venv\Scripts\python pipeline\rotation_report.py --inputs inputs\fpl_rotation_level48_zulfarrak.json --reference-inputs inputs\fpl_inputs_zulfarrak_2026-12-09.json --refine --report inputs\rotation-comparison.md --json inputs\rotation-comparison.json
 ```
 
-`--reference-inputs` is the export of the character at the level of the recorded pulls, needed when `--inputs` is at another level. `--report` writes the Markdown comparison, `--json` every proposed and recorded cast with its time, and `--addon-data` the in-game panel's table (`RotationData.lua`). `--step` (default 0.5 s) and `--beam-width` (default 128) set the timed search, and `--refine` repeats it at half the step and twice the width. `--formulas` takes damage and hit chances from game formulas, and `--sv` and `--logs` override the export's sources.
+`--reference-inputs` is the export of the character at the level of the recorded pulls, needed when `--inputs` is at another level. `--report` writes the Markdown comparison, `--json` every proposed and recorded cast with its time, and `--addon-data` the in-game panel's table (`RotationData.lua`). `--step` (default 0.5 s) and `--beam-width` (default 128) set the timed search, and `--refine` repeats it at half the step and twice the width. `--formulas` takes damage and hit chances from game formulas, and `--sv` and `--logs` override the export's sources. The timed search keeps the casts outside the rotation (Cleanse, Righteous Fury) at their recorded times. When every sequence it kept has spent the mana one of those casts needs, the pull's search row is those casts alone, marked as pruned.
 
 ## A made-up fight (`rotation_theory.py`)
 

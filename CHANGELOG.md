@@ -6,6 +6,21 @@
 - `config/candidates/levels_48_60.yaml` lists 326 items with Forever stats from Zul'Farrak, Maraudon, Alcaz Prison, Sunken Temple, Blackrock Depths, Dire Maul, Blackrock Spire, Blackmaw Hold, Scholomance, Stratholme and The Shaper's Terrace, plus crafted, vendor and world-drop items. Each item names its place, its source and the drop chance Wowhead lists.
 - `build_item_scores.build` takes `adjust_fight`, a function applied to each encounter's measured fight inputs before scoring.
 
+## 2026-12-11: neutral creatures count as attackers
+
+Scripts and model only; the addon is unchanged. `docs/parser-validation.md` has the counts.
+
+- The parser takes a creature with the neutral reaction bit for an enemy, as it does one with the hostile bit. A
+  neutral creature keeps that bit while it fights, so Zul'Farrak's Scarabs (84 swings on 8 December) and Kresh in
+  Wailing Caverns were in no pull. Attacker counts, swing counts, block rates, damage taken and pull lengths
+  include them from the next export, and a fight against only such creatures is a pull.
+- An export records the rule it was written under (`selection.pull_rules`). For an older export the scripts that
+  pair it with the log again take each pull's attacker count and length from the log. A pull that now starts at
+  another time needs a new export.
+- The rotation report's timed search returns the casts outside the rotation alone for a pull where every kept
+  sequence had spent the mana one of them needs. It stopped the whole report before.
+- The simulator's comparison with the logs is taken again with these attackers: Zul'Farrak threat 1.0% high, melee
+  damage taken 1.3% low, mana at the end 0.2% low.
 ## 0.5.7 (2026-12-11): talent line and the PC's consumables in the prep list
 
 ### In game
