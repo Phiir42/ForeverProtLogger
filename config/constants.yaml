@@ -52,6 +52,7 @@ names:
   judgement_damage: "Judgement of Fury"   # JUDGE_CD counts these (Judgement and Swift Judgement both make one)
   righteous_fury: "Righteous Fury"        # its tooltip gives RF_ALL and RF_HOLY
   righteous_fury_spell_id: 25780          # recorded buff ID, usable if its archived tooltip is missing
+  iron_creed_aura: "Iron Creed"           # on you for 6 s after a Holy Strike: damage taken -2% at rank 1 (aura 1311033)
   drinking_auras: ["Drink", "Refreshment", "Food", "Cannibalize"]
   disarm_auras: ["Disarm"]   # white swings while disarmed are unarmed (base 58-68) and are left out
   cooldowns_s:               # model cooldowns, for "share of cooldowns used"
@@ -102,6 +103,8 @@ export:
   sp_unexplained_min: 1              # spell power that items and your own buffs don't explain: left out from this much
   imp_rf_min_base: 40                # the Improved Righteous Fury check leaves out swings smaller than this before
                                      # mitigation (whole-number rounding)
+  iron_creed_s: 6.0                  # Iron Creed's aura lasts this long after a Holy Strike (tooltip); a swing later
+                                     # than this after its last apply or refresh counts as taken without it
 
 # Auras on a mob that change the damage your hits deal to it. The combat log gives each hit's damage and a base
 # figure from before the target's own modifiers (Shield Wall on the mob leaves the base whole), so the export leaves
@@ -167,8 +170,10 @@ conversions:
   BV_OFFSET: -2             # block value = SHIELD_SPEC x (shield block + item block value) + Str/20 - 2 (stat-weights doc v3.9 fit)
   TICKS_PER_CONSECRATION: 8
   CONS_EXTRA_TARGET_TICK: 6 # the model's per-tick damage on targets past the first four
-  ARMOR_K_BASE: 400         # armor reduction = armor / (armor + 400 + 85 x attacker level), attackers below level 60
-  ARMOR_K_PER_LEVEL: 85
+  ARMOR_K_BASE: 400         # armor reduction = armor / (armor + 400 + 85 x attacker level); logs: within 1% for
+  ARMOR_K_PER_LEVEL: 85     # attackers of levels 15 to 48 (docs/parser-validation.md)
+  HSTRIKE_NORM_SPEED: 2.4   # Holy Strike's weapon damage counts attack power / 14 x 2.4 s, not x the weapon's speed
+  C_HSTRIKE_TARGET: 0.4286  # share of Judgement of the Crusader's value a Holy Strike gains (3/7; logs, four debuff ranks)
 
 # Rating points per 1% (per point for defense). The snapshot's own ratings (rating / bonus) win.
 ratings_per_pct:

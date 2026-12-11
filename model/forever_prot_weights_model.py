@@ -40,6 +40,7 @@ def resist_mean(r, attacker_level):
 #      The model uses the in-dungeon HP and spell power, since the fight values come from that run.
 CHAR = dict(LEVEL=46, HP=5411, ARMOR=4504, DEF=249, AP=476, SP=89, DODGE=6.3, PARRY=6.7, BLOCK=5.9,
             STR=179, HIT=4.5, CRIT=11.5, EXP=0.0, W_MIN=89, W_MAX=112, SPEED=1.9,
+            W_SPEED=None,                 # the main-hand weapon's own swing time, where SPEED has haste in it; None: SPEED
             INT=81, SPI=126, HOLY_CRIT=None,   # % on the Holy school sheet, when present in a character export
             MANA=2099,
             MP5=29.0,                     # camp Mana Well; LOG: 6.6 mana/s inside the five-second rule (29/5 = 5.8)
@@ -89,7 +90,13 @@ ASSUMPTIONS = dict(
     SOF_BASE=20.8, C_SOF=0.093,         # LOG fit, n=647 (tooltip 29 already includes spell power)
     JOF_BASE=86.5, C_JOF=0.36,          # LOG fit, n=155 (0.429 x 0.82 = 0.35: the 4 Dec cut hit coefficients)
     JUDGE_CD=11.0, JUDGE_CRIT=4.9,      # LOG: 0.91 casts per 10 s; 4.9% crits
-    HSTRIKE_WPN=0.43, HSTRIKE_BASE=42.5, C_HSTRIKE=0.43, HSTRIKE_CD=14.3,   # coefficient: Crusader +54 per hit / 127 = 0.43 (log fit 0.36 +/- 0.21)
+    HSTRIKE_WPN=0.43, HSTRIKE_BASE=24.9, C_HSTRIKE=0.1875, HSTRIKE_CD=14.3,   # rank 6 tooltip: 43% weapon damage + 24.9 + 0.1875 x spell power
+    HSTRIKE_NORM_SPEED=2.4,             # LOG: the strike's weapon damage takes attack power / 14 x 2.4 s, whatever the
+                                        # weapon's speed (one-handers of 1.9 to 2.6 s; slope on white damage 0.548 +/-
+                                        # 0.017 with the 1.9 s sword, 0.543 expected, 0.43 if the weapon's own speed)
+    C_HSTRIKE_TARGET=0.4286,            # LOG: Judgement of the Crusader adds 42.9% (3/7) of its value to a Holy Strike at four
+                                        # debuff ranks (+15.4 of 35, +24.9 of 58, +39.4 of 92, +54.4 of 127); the other
+                                        # Holy abilities gain their spell power coefficient x the value
     CONS_TICK=17.6, C_CONS=0.037, CONS_UPTIME=0.46, CONS_EXTRA_TARGET_TICK=6.0,  # targets beyond the first four
     HSHIELD_DMG=89.634, C_HSHIELD=0.059, HS_THREAT=1.2,   # rank 2 tooltip 94 at 74 SP minus 0.059 x 74; LOG fit (rank 1): 90.6 + 0.059 x SP
     RET=True, RET_BASE=16.4, C_RET=0.056,                                    # LOG fit n=1,515
@@ -260,11 +267,12 @@ def simulate(m, d, p, c, b0, n_mobs, speed, tal):
 
 
 def armor_constant(attacker_level):
-    """K in armor / (armor + K), by the attacker's level: 400 + 85 x level below 60, 467.5 x level - 22167.5 from 60
-    (7285 at 63)."""
-    if attacker_level < 60:
-        return 400 + 85 * attacker_level
-    return 467.5 * attacker_level - 22167.5
+    """K in armor / (armor + K): 400 + 85 x the attacker's level (5,500 at 60, 5,755 at 63).
+
+    LOG: swings taken from attackers of levels 15 to 47 and white swings dealt at levels 39 to 48 fit it within
+    1%. Above 48 nothing is logged yet; the in-game talent planner's figure against a level 63 attacker (6,294
+    armor for 52.24%) gives K = 5,754, which this formula also gives (5,755)."""
+    return 400 + 85 * attacker_level
 
 
 class SurvivalRateError(ValueError):
@@ -284,19 +292,22 @@ def mean_stacks(t_pull, rate=STACKS_PER_S, cap=STACK_CAP):
 
 
 def model(c=CHAR, f=FIGHT, t=TALENTS, a=ASSUMPTIONS, swaps=None, only_stamina_weight=False, threat_only=False,
-          swaps_only=False, **override):
+          swaps_only=False, target_holy=0.0, **override):
     """swaps: optional {key: {stat name: change}}, net stat changes (an item swap) evaluated in one step, so a
     loss below a cap (hit) counts; the result then also has 'swaps': {key: dict(value, ln_ttd, threat)}, value in
     Stamina-equivalents (survival + LAM x threat, as the weights). Swap-only callers can request just the
     Stamina weight used for normalization. "Shield spike damage" changes damage per spike proc. threat_only (the
     rotation simulator) also runs when absorbs and healing cover all modeled damage; its survival values are then
     meaningless. swaps_only returns only {'swaps': {key: dict(ln_ttd, threat)}}, without evaluating the sheet c
-    itself: a weapon swap passes the other weapon's sheet, which is a valid state only with the swap's stats."""
+    itself: a weapon swap passes the other weapon's sheet, which is a valid state only with the swap's stats.
+    target_holy is the value of Judgement of the Crusader on the target ("increasing Holy damage taken by up to
+    N"), 0 without the debuff."""
     a = {**a, **{k: v for k, v in override.items() if k in a}}
     f = {**f, **{k: v for k, v in override.items() if k in f}}
     t = {**t, **{k: v for k, v in override.items() if k in t}}
     c = {**c, **{k: v for k, v in override.items() if k in c}}
     s, W_AVG, kings, SS = c['SPEED'], (c['W_MIN'] + c['W_MAX']) / 2, a['KINGS'], t['SHIELD_SPEC']
+    ws = c.get('W_SPEED') or s          # haste shortens the time between swings, not the damage of one
     mob_skill = f['MOB_LVL'] * 5
     K_in = armor_constant(f['MOB_LVL'])
     arm_out = 1 - f['MOB_ARMOR'] / (f['MOB_ARMOR'] + armor_constant(c['LEVEL']))
@@ -393,21 +404,28 @@ def model(c=CHAR, f=FIGHT, t=TALENTS, a=ASSUMPTIONS, swaps=None, only_stamina_we
                        for sch in RES_SCHOOLS)
         # mag is the non-swing damage that landed in the logs, so Improved Righteous Fury has already reduced it
         gross = phys_in + mag
-        seal = a['SOF_BASE'] + a['C_SOF'] * st['SP']
+        # Judgement of the Crusader adds to each Holy hit as spell power on the caster would (LOG: Judgement +44.4,
+        # seal +10.2, Consecration tick +5.0, Holy Shield +8.2 at 127), except Holy Strike (C_HSTRIKE_TARGET) and
+        # Retribution Aura (no gain)
+        sp_t = st['SP'] + target_holy
+        seal = a['SOF_BASE'] + a['C_SOF'] * sp_t
         blocks = r * (sr['blk'] + sr['bcrit'])
         heal = blocks * st['RESOLVE']
         # damage per second by source
-        w = W_AVG + (st['AP'] - c['AP']) / 14 * s
+        w = W_AVG + (st['AP'] - c['AP']) / 14 * ws
         e = sr['reck']
         # time spent moving between mobs is time without swings; a speed change stretches or shrinks it
         # a speed gain can't take swings above one per weapon swing (MELEE_ACTIVE itself can be, over short pulls)
         ma = min(max(MA, 1.0), max(0.0, MA - a['MOVE_FRAC'] * (a['MOVE_PCT'] / max(1.0, a['MOVE_PCT'] + st['MOVE']) - 1)))
         swings = ma / s * (1 + st['XA']) + e      # XA: extra attacks per regular swing from an item's proc
         # damage per cast of the mana-gated abilities
-        per_j = lj * cj * (a['JOF_BASE'] + a['C_JOF'] * st['SP'])
-        per_h = l * cs * (a['HSTRIKE_WPN'] * w + a['HSTRIKE_BASE'] + a['C_HSTRIKE'] * st['SP'])
+        per_j = lj * cj * (a['JOF_BASE'] + a['C_JOF'] * sp_t)
+        # the weapon's own damage plus attack power at the normalized swing time (UnitDamage has it at the weapon's)
+        w_strike = w + st['AP'] / 14 * (a['HSTRIKE_NORM_SPEED'] - ws)
+        per_h = l * cs * (a['HSTRIKE_WPN'] * w_strike + a['HSTRIKE_BASE'] + a['C_HSTRIKE'] * st['SP']
+                          + a['C_HSTRIKE_TARGET'] * target_holy)
         n_full = min(f['N_MOBS'], 4)
-        per_c = lc * cc * 8 * (n_full * (a['CONS_TICK'] + a['C_CONS'] * st['SP'])
+        per_c = lc * cc * 8 * (n_full * (a['CONS_TICK'] + a['C_CONS'] * sp_t)
                                + (f['N_MOBS'] - n_full) * a.get('CONS_EXTRA_TARGET_TICK', 6.0))
         if a['MANA_LIMITED']:
             # Casts available in one pull, everything on cooldown
@@ -456,7 +474,7 @@ def model(c=CHAR, f=FIGHT, t=TALENTS, a=ASSUMPTIONS, swaps=None, only_stamina_we
             judgement=rate['judgement'] * per_j,
             holy_strike=rate['holy_strike'] * per_h,
             consecration=rate['consecration'] * per_c,
-            holy_shield=r * sr['hs'] * lh * (a['HSHIELD_DMG'] + a['C_HSHIELD'] * st['SP']),
+            holy_shield=r * sr['hs'] * lh * (a['HSHIELD_DMG'] + a['C_HSHIELD'] * sp_t),
             ret_aura=st['RET_ON'] * r * (sr['hit'] + sr['crit'] + sr['blk'] + sr['bcrit']) * lr * (a['RET_BASE'] + a['C_RET'] * st['SP']),
             shield_spike=blocks * a['SPIKE_PER_BLOCK'] * st['SPIKE_DMG'],
             other=a['CONST_DPS'])
@@ -468,7 +486,7 @@ def model(c=CHAR, f=FIGHT, t=TALENTS, a=ASSUMPTIONS, swaps=None, only_stamina_we
                     **mana_info)
         # The rotation simulator schedules individual casts and ground ticks on its own clock.
         info.update(judgement_per_cast=per_j * holy, holy_strike_per_cast=per_h * mult['holy_strike'],
-                    cons_primary_per_tick=lc * cc * (a['CONS_TICK'] + a['C_CONS'] * st['SP']) * holy,
+                    cons_primary_per_tick=lc * cc * (a['CONS_TICK'] + a['C_CONS'] * sp_t) * holy,
                     cons_extra_per_tick=lc * cc * a.get('CONS_EXTRA_TARGET_TICK', 6.0) * holy)
         return ln_ttd, sum(parts.values()), parts, dmg, info
 

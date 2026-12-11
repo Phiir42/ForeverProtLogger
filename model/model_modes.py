@@ -28,6 +28,7 @@ import sys
 SECTIONS = ("CHAR", "FIGHT", "TALENTS", "ASSUMPTIONS")
 SINGLE = dict(N_MOBS=1, CONS_UPTIME=0.0)
 WEAPON_LOCS = ("INVTYPE_WEAPON", "INVTYPE_WEAPONMAINHAND")
+MAIN_HAND_SLOT = 16      # inventory slot of the main hand
 EVEN = 0.05          # a swap within this many Stamina-equivalents of zero is listed as about the same
 SLOT_NAMES = {1: "head", 2: "neck", 3: "shoulder", 5: "chest", 6: "waist", 7: "legs", 8: "feet", 9: "wrist",
               10: "hands", 11: "finger", 12: "finger", 13: "trinket", 14: "trinket", 15: "back", 16: "main hand",
@@ -73,9 +74,20 @@ def merged(m, data, which):
         dicts["ASSUMPTIONS"]["STACKING_STA"] = worn_stacking_stamina(data)
     if "MOVE_PCT" in dicts["ASSUMPTIONS"]:
         dicts["ASSUMPTIONS"]["MOVE_PCT"] = worn_speed(data)[0]
+    if "W_SPEED" in dicts["CHAR"]:
+        dicts["CHAR"]["W_SPEED"] = worn_weapon_speed(data)
     # set from the export's items, never from the file
-    kept = [k for k in kept if k not in ("ASSUMPTIONS.STACKING_STA", "ASSUMPTIONS.MOVE_PCT")]
+    kept = [k for k in kept if k not in ("ASSUMPTIONS.STACKING_STA", "ASSUMPTIONS.MOVE_PCT", "CHAR.W_SPEED")]
     return dicts, kept, extra
+
+
+def worn_weapon_speed(data):
+    """The worn main-hand weapon's own swing time, or None when the export doesn't have it. A sheet's attack speed
+    (CHAR SPEED) is shorter under a haste buff, and attack power adds damage per swing at the weapon's own."""
+    for r in (data.get("items") or {}).get("equipped") or []:
+        if r.get("slot") == MAIN_HAND_SLOT and complete_weapon(r):
+            return r["weapon"]["speed"]
+    return None
 
 
 def worn_stacking_stamina(data):
@@ -189,7 +201,7 @@ def weapon_char(c0, cur, new):
     """CHAR with the main hand's damage and speed swapped; the attack power part of the damage scales with speed."""
     f = new["speed"] / cur["speed"]
     return dict(c0, W_MIN=new["min"] + (c0["W_MIN"] - cur["min"]) * f, W_MAX=new["max"] + (c0["W_MAX"] - cur["max"]) * f,
-                SPEED=c0["SPEED"] * f, UNARMED=new is UNARMED)
+                SPEED=c0["SPEED"] * f, W_SPEED=new["speed"], UNARMED=new is UNARMED)
 
 
 def weapon_swap(m, d, pulls, cur, new):

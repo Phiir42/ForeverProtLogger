@@ -1286,9 +1286,9 @@ class RighteousFury(unittest.TestCase):
                               "an additional 90%.  Lasts 30 min.")
         self.assertEqual(m.groups(), ("80", "90"))
 
-    def rows(self, ratio, n, base=200, armor=4000, level=45, stamp=15, observed=None, segment_start=None):
+    def rows(self, ratio, n, base=200, armor=4000, level=45, stamp=15, observed=None, segment_start=None, creed=False):
         f = 1 - armor / (armor + 400 + 85 * level)
-        return [(base * f * ratio, base, armor, level, stamp, observed, segment_start)] * n
+        return [(base * f * ratio, base, armor, level, stamp, observed, segment_start, creed)] * n
 
     def test_reduction_split_by_the_buff_at_the_pull_start(self):
         lp_up, lp_down = dict(_taken=self.rows(0.88, 30) + self.rows(0.5, 3, base=30)), dict(_taken=self.rows(1.0, 20))
@@ -1302,6 +1302,21 @@ class RighteousFury(unittest.TestCase):
         self.assertAlmostEqual(r["without_rf"]["ratio"], 1.0, places=4)
         self.assertEqual((r["pulls"], r["pulls_without_rf"]), (3, [3]))
         self.assertIn("tooltip says 12%", r["note"])
+
+    def test_swings_under_iron_creed_are_compared_apart(self):
+        # 9 Dec, Iron Creed 1/3: 0.8645 of the armor formula with its aura up, 0.882 with Righteous Fury alone
+        lp = dict(_taken=self.rows(0.882, 30) + self.rows(0.8645, 20, creed=True))
+        r = fe.rf_mitigation([(dict(id=1, start=10, buffs=[25780]), lp)], CONSTS, {}, 0.12)
+        self.assertEqual((r["with_rf"]["n"], r["with_iron_creed"]["n"]), (30, 20))
+        self.assertAlmostEqual(r["with_rf"]["reduction"], 0.118, places=4)
+        self.assertAlmostEqual(r["with_iron_creed"]["own_reduction"], 1 - 0.8645 / 0.882, places=4)
+        self.assertIn("Iron Creed takes off 2.0%", r["note"])
+
+    def test_iron_creed_without_righteous_fury_is_a_plain_swing(self):
+        lp = dict(_taken=self.rows(1.0, 4, creed=True))
+        r = fe.rf_mitigation([(dict(id=1, start=10, buffs=[]), lp)], CONSTS, {}, 0.12)
+        self.assertEqual(r["without_rf"]["n"], 4)
+        self.assertNotIn("with_iron_creed", r)
 
     def test_aura_changes_before_and_within_native_pull_override_earlier_addon_read(self):
         lp = dict(t0=12, _taken=self.rows(1.00, 2, stamp=12, observed=(11, False)) +
@@ -1543,6 +1558,9 @@ class LogValues(unittest.TestCase):
         lv = self.run_lv([known, no_snapshot, no_ap], dict(combat_s=100.0, abilities={"Holy Strike": hs}, casts={}),
                          hstrike_wpn=0.5)
         self.assertEqual((lv["Holy Strike|hits"], lv["Holy Strike|no_weapon_hits"]), (1, 3))
+        # the weapon's own damage plus attack power over the strike's 2.4 s, not the weapon's 2.0 s
+        self.assertAlmostEqual(lv["Holy Strike|w_mean"], 60 + 300 / 14 * 2.4)
+        self.assertAlmostEqual(lv["Holy Strike|mean"], 101 - 0.5 * (60 + 300 / 14 * 2.4))
 
     def test_judgement_rate_counts_every_judgement_of_fury(self):
         jof = dict(hits=10, crits=1, misses={"MISS": 1}, miss_pct=8.3, crit_pct=9.1)
