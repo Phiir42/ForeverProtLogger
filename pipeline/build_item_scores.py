@@ -188,8 +188,10 @@ def kit_values(equipped, weights):
     return out
 
 
-def build(data, db, consts, paths=None, formulas=False, extra_bags=()):
-    """extra_bags: item records scored as if they were in the bags (pipeline/prescore_items.py)."""
+def build(data, db, consts, paths=None, formulas=False, extra_bags=(), adjust_fight=None):
+    """extra_bags: item records scored as if they were in the bags (pipeline/prescore_items.py).
+    adjust_fight: a function that takes an encounter's measured FIGHT inputs and returns the ones to score with
+    (pipeline/gear_plan.py scores against stronger enemies this way)."""
     check_resistances(data)
     snap, records, talents = saved_character(data, db, consts)
     if extra_bags:
@@ -211,6 +213,8 @@ def build(data, db, consts, paths=None, formulas=False, extra_bags=()):
     profiles, items, omitted = [], {}, {}
     for label, group in groups:
         fight, fallback, samples = encounter_inputs(group, consts)
+        if adjust_fight:
+            fight = adjust_fight(fight)
         scored = data
         if formulas:  # ability values from game formulas for this encounter's enemy level, not the logs' averages
             from rotation_theory import with_formulas

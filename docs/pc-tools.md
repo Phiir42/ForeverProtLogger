@@ -269,6 +269,20 @@ Scores items from a list of their stats against your gear, so you can compare dr
 
 `--inputs` is a single-dungeon export and `--items` a candidate list from `config\candidates\`. `--report` writes the table to a file as well as printing it, and `--sv` overrides the export's SavedVariables path.
 
+## Upgrade plan by dungeon (`gear_plan.py`)
+
+Scores a candidate list like `prescore_items.py` and turns the scores into a plan: a comparison of the dungeons and other sources, each one's items that beat what you wear, and the order of upgrades per slot. A score is the item's Stamina equivalents against the worn item, averaged over the export's recorded pulls.
+
+```powershell
+.venv\Scripts\python pipeline\gear_plan.py --inputs inputs\fpl_inputs_zulfarrak.json --items config\candidates\levels_48_60.yaml --harder 5 1.5 --report inputs\gear-plan.md
+```
+
+`--inputs` is a single-dungeon export and `--items` a candidate list whose items name a `place`. `--harder LEVELS HIT_SCALE` adds a second score against enemies that many levels higher whose hits are that many times as large, with ability values from game formulas; `--harder 5 1.5` on a Zul'Farrak export stands for enemies 2 to 3 levels above a level 48 character. `--report` writes the plan to a file as well as printing it, and `--sv` and `--logs` override the export's SavedVariables path and log discovery.
+
+Read the plan with these limits in mind. Every score is for your current level and gear, so an item you can't equip for several levels is scored as if you wore it today. Procs, use effects and the set bonuses of a candidate's own set are not counted and are named in the last column. An item marked † replaces a piece of a set you wear: its score is for the first piece replaced, and a second swap loses further set bonuses that no row shows. Rerun the plan after a new recording or a few levels.
+
+`config\candidates\levels_48_60.yaml` holds 326 items for levels 48 to 60 from eleven dungeons, crafting, vendors and the auction house, read from Wowhead on 2026-12-11. Its header comment says what was left out.
+
 ## Recorded pulls against other priorities (`rotation_report.py`)
 
 Replays your recorded pulls with the shared priorities and a timed search, and compares the threat with what you did.

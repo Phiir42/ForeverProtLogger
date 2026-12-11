@@ -29,10 +29,11 @@ expects.
 | `test_load_order.py` | Every `.toc` file loads in order, and the commands, panel, tooltips and launcher run without a Lua error with no PC tables, empty ones, older formats and wrong types. |
 | `test_shared_snapshots.py` | A snapshot section equal to the next snapshot's is stored once (`Snap.SHARED`) and read back whole by the addon and by `fpl_export.load_sv`. |
 | `test_deploy.py` | `tools/deploy.ps1` and the key bindings (`Bindings.xml`). |
-| `test_build_item_scores.py` | `pipeline/build_item_scores.py`: which pulls feed each encounter group, the check that a cached export comes from the same recording, and item variant keys. |
+| `test_build_item_scores.py` | `pipeline/build_item_scores.py`: which pulls feed each encounter group, the check that a cached export comes from the same recording, item variant keys, and scoring with adjusted fight inputs. |
 | `test_score_pipeline.py` | Runs the score generator and loads its Lua output through the installed addon's `.toc`. |
 | `test_encounter_scores.py` | `model/encounter_scores.py`: per-encounter item scores (set bonuses, dual slots, lost hit, unmodeled effects), worn-item values and aura values. |
 | `test_prescore_items.py` | `pipeline/prescore_items.py`: candidate lists become item records the gear scorer accepts. |
+| `test_gear_plan.py` | `pipeline/gear_plan.py`: scores averaged over the recorded pulls, totals per place (best item per slot, one for a worn set), the upgrade order per slot, the report's tables, and the places and drop chances in `config/candidates/levels_48_60.yaml`. |
 | `test_ability_formulas.py` | `model/ability_formulas.py` and `pipeline/rotation_theory.py`, with no SavedVariables or logs. |
 | `test_rotation_search.py` | `model/rotation_search.py`: the rotation rules (global cooldown, Judgements, seals, Consecration ticks, Holy Shield charges, mana refunds) and the priority, replay and search functions. |
 | `test_rotation_conditions.py` | `pipeline/rotation_conditions.py`: cooldown and Holy Shield state carried into a pull, and opening mana and the mana budget from the log. |

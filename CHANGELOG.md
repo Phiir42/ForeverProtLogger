@@ -1,5 +1,11 @@
 # Changelog
 
+## Gear plan for levels 48 to 60 (2026-12-11)
+
+- `pipeline/gear_plan.py` scores a candidate list and prints an upgrade plan: the dungeons and other sources compared (best item per slot, what you can equip now, expected gain per clear from the drop chances), each one's items that beat the worn item, and the order of upgrades per slot. `--harder LEVELS HIT_SCALE` adds a score against stronger enemies.
+- `config/candidates/levels_48_60.yaml` lists 326 items with Forever stats from Zul'Farrak, Maraudon, Alcaz Prison, Sunken Temple, Blackrock Depths, Dire Maul, Blackrock Spire, Blackmaw Hold, Scholomance, Stratholme and The Shaper's Terrace, plus crafted, vendor and world-drop items. Each item names its place, its source and the drop chance Wowhead lists.
+- `build_item_scores.build` takes `adjust_fight`, a function applied to each encounter's measured fight inputs before scoring.
+
 ## 0.5.6 (2026-12-10): movement and swim speed
 
 - Movement speed on items is scored. Your 9 December logs put you on the move for 8.1% of pull time (from the positions in the advanced combat log); a speed change stretches or shrinks that time, and the time is taken from or given to your melee swings. "Minor Speed Increase" on boots counts as 8%.
