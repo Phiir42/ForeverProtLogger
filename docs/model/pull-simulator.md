@@ -18,9 +18,10 @@ own threat.
 | Part | Rule | Source |
 |---|---|---|
 | Enemy swings | One roll per swing: miss, dodge, parry, block, crit, crushing blow, hit. Dodge, parry and block are the sheet's plus 0.2 points per level you are above the enemy. | Classic table; the model's |
+| Swings from behind | A share of the enemies' swings (`Encounter.behind_share`, the export's `FIGHT.BEHIND`, 0.14 in the model) comes from outside your front 180 degrees. Such a swing can miss, crit or crush and is never dodged, parried or blocked. Each enemy has its own random stream for this, so the other rolls stay the same at any share. | Measured ([parser validation](../parser-validation.md#enemy-swings-from-behind-2026-12-11)) |
 | Armor | armor / (armor + 400 + 85 x attacker level), both ways. Improved Righteous Fury takes 12% off, Iron Creed 2% per rank for 6 s after a Holy Strike. | Measured ([parser validation](../parser-validation.md)) |
-| Holy Shield | 4 charges for 10 s. Each block uses a charge and deals Holy damage. | Tooltip; logs |
-| Redoubt | 10% on every swing at you, avoided ones too; 5 blocks or 10 s. | Measured |
+| Holy Shield | 4 charges for 10 s, 30 points of block against enemies in front of you. Each block uses a charge and deals Holy damage. | Tooltip; logs |
+| Redoubt | 10% on every swing at you, avoided ones too; 30 points of block against enemies in front of you for 5 blocks or 10 s. | Tooltip; measured |
 | Reckoning | A stored attack on a block (1.5 s between two) or a crit taken, at most 4. All land with your next swing, each with its own seal hit. | Tooltip; measured |
 | Shield Specialization | 4% of maximum mana per block, at most once in 3 s. | Tooltip; logs |
 | Mithril Shield Spike | Once on every block, also one that left no damage. | Measured |
@@ -30,6 +31,7 @@ own threat.
 | Your white swings | One roll: miss, dodge, parry, glancing, crit, hit. The enemy's level adds 0.04% crit per point of skill difference. A parry by either side takes 40% of the swing time off the parrying side's next swing. | Classic rules; measured crit |
 | Holy Strike | 43% of weapon damage with attack power at a 2.4 s swing, plus the rank's Holy part. Judgement of the Crusader adds 42.9% of its value. | Measured |
 | Judgement | Off the global cooldown. Seal of Fury's deals damage on the enemy with the least of your threat; Seal of the Crusader's puts the debuff on the kill target. | Spellbook |
+| Global cooldown | 1.5 s, shortened by haste in the proportion haste shortens your swing time: 1.30 s at 15% haste. A swing slower than the weapon's does not lengthen it. | Measured |
 | Consecration | 8 ticks, one a second. The first four enemies take the full tick, the rest the small one. Crits are x1.5. | Measured |
 | Mana | Costs, refunds, MP5 at all times, Spirit regeneration from 5 s after the last cost. | Sheet; five-second rule |
 | Threat | Damage x 1.8 with Righteous Fury, and x 1.9 more for Holy. Holy Shield x 1.2. Kept per enemy. | Measured |
@@ -66,13 +68,13 @@ Known differences:
 
 - Enemies dodge and parry less than the sheet says: 43 dodges and 53 parries in 888 swings, where the simulator
   gives 63 and 66. With fewer swings avoided the log also has fewer blocks than simulated (244 against 256). The
-  cause is open.
+  table was simulated without the rule for swings from behind: 19% of the Zul'Farrak swings came from behind,
+  and those are never dodged, parried or blocked.
 - Light's Fury absorbs 13% more in the log than simulated.
 - Your white swings deal 4.7% more damage than in the log at the same number of swings.
 - Wailing Caverns at level 48 against level 20 enemies is 4.7% low on threat. Two of its pulls ran at a faster
   swing than the sheet's from an effect that is not identified, and blocks so far below your level are 16% more
   frequent than simulated.
-- The global cooldown is 1.30 s under 15% haste in the Wailing Caverns log. The simulator uses 1.5 s.
 
 Not modeled: Hammer of Wrath, Exorcism and other casts outside the rotation (a replay charges their mana and
 nothing else), spell damage from enemies in a described pull, resists, the group's healing unless given, and

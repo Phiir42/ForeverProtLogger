@@ -148,7 +148,7 @@ def encounter_inputs(group, consts):
     samples. N_MOBS is the rounded mean attacker count, at least 1."""
     native = [p for _, p in group]
     measured = fe.log_values(native, consts, {})
-    values = {k: measured.get(k) for k in ("MOB_LVL", "MOB_SPEED", "MOB_RAW_HIT", "PHYS_SHARE", "MOB_ARMOR",
+    values = {k: measured.get(k) for k in ("MOB_LVL", "MOB_SPEED", "MOB_RAW_HIT", "PHYS_SHARE", "MOB_ARMOR", "BEHIND",
                                             "CONS_UPTIME", "OUT5_FRAC", "MAG_FIRE", "MAG_NATURE", "MAG_FROST",
                                             "MAG_SHADOW", "MAG_ARCANE")}
     values["CONST_DPS"] = measured["CONST_DPS_self"]

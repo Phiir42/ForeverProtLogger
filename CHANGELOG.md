@@ -6,6 +6,35 @@
 - `config/candidates/levels_48_60.yaml` lists 326 items with Forever stats from Zul'Farrak, Maraudon, Alcaz Prison, Sunken Temple, Blackrock Depths, Dire Maul, Blackrock Spire, Blackmaw Hold, Scholomance, Stratholme and The Shaper's Terrace, plus crafted, vendor and world-drop items. Each item names its place, its source and the drop chance Wowhead lists.
 - `build_item_scores.build` takes `adjust_fight`, a function applied to each encounter's measured fight inputs before scoring.
 
+## 2026-12-11: enemy swings from behind
+
+Scripts and model only; the addon is unchanged. `docs/parser-validation.md` has the measurements.
+
+- An enemy outside your front 180 degrees is never dodged, parried or blocked. The parser places each swing at you
+  in front of or behind you from the positions in the log (`incoming_arc` on a pull; `incoming_arc` and
+  `block_by_state_front` in the summary; `pulls.position_max_age_s`).
+- Model: `FIGHT.BEHIND` (0.14) is the share of swings from behind and is taken out of dodge, parry and block.
+  The single-target scenario uses 0.08. `HS_BLOCK` and `REDOUBT` are 0.30, the tooltips' bonus against enemies in
+  front (0.24 and 0.235 before, fitted over every swing). `SPIKE_PER_BLOCK` is 1.11 with hidden blocks counted
+  (1.21). In the default output's 3-mob pull Dodge and Parry fall from 4.20 to 3.47 per 1%, Block chance from
+  4.09 to 3.13 and Defense from 0.78 to 0.67, so gear scores change for items with those stats.
+- Export (schema 2): `FIGHT.BEHIND` is measured from the pulls' placed swings. `TALENTS.HS_BLOCK` and `REDOUBT`
+  come from the talent tooltips, with the pulls' front-arc fit in the note; without the talent text the front-arc
+  fit is exported. The model ignores the block fits of a schema 1 export, which ran over every swing.
+- `pull_sim.py`: `Encounter.behind_share` rolls each enemy swing as coming from behind on its own random stream.
+  `pull_sim_report.py` passes the export's `BEHIND`.
+
+## 2026-12-11: global cooldown under haste in the pull simulator
+
+Scripts and model only; the addon is unchanged.
+
+- The simulator shortens the global cooldown by the share haste shortens your swing time: 1.30 s at 15% haste,
+  as the Wailing Caverns log shows. An order played under haste fits more casts into a pull. A replay of recorded
+  casts gives the same numbers as before and no longer reports casts 1.30 s apart as made during the global
+  cooldown.
+- `pull_sim_report.py --advise` stopped with a division by zero for a group whose recorded casts take no damage
+  in the simulation (Kresh in Wailing Caverns). The report now gives the damage as a number there.
+
 ## 2026-12-11: neutral creatures count as attackers
 
 Scripts and model only; the addon is unchanged. `docs/parser-validation.md` has the counts.
@@ -21,6 +50,7 @@ Scripts and model only; the addon is unchanged. `docs/parser-validation.md` has 
   sequence had spent the mana one of them needs. It stopped the whole report before.
 - The simulator's comparison with the logs is taken again with these attackers: Zul'Farrak threat 1.0% high, melee
   damage taken 1.3% low, mana at the end 0.2% low.
+
 ## 0.5.7 (2026-12-11): talent line and the PC's consumables in the prep list
 
 ### In game

@@ -218,5 +218,9 @@ The 24 logs through 10 December could not settle these. Combat logging is on in 
   Seal of Fury in the spellbook out of combat and write down the "inflicts A to B" numbers, equip the item,
   and read them again. One third of X as spell power raises both by 0.35 x X / 3. Then `/reload` so the snapshot
   has it.
+- [ ] **Swings from behind.** The logs show that an enemy behind you is never dodged, parried or blocked, read
+  from the positions in 49,798 swings. A direct check takes two minutes: pull one enemy that only melees, cast
+  Holy Shield, turn your back to it for a minute (about 30 swings), then face it for a minute. The first minute
+  should have no dodge, parry or block in the log.
 - [ ] **Holy Strike's tooltip at each new level.** After each level up, `/fpl snapshot force` out of combat. The
   saved spellbook shows whether the rank's "additional A to B" grows with level at the same spell power.

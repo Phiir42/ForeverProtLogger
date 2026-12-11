@@ -27,13 +27,24 @@ mitigation and the Krol'dok four-piece bonus. The
 [changelog](../CHANGELOG.md) lists the changes and the
 [archive checks](../docs/parser-validation.md) give the combat log evidence.
 
-- **Blocks hidden by a full absorb (Claude Code, PR 73).** The parser counts a swing absorbed in full as
-  `block_absorbed` when the shield spike answers it within 0.12 s
-  ([parser validation](../docs/parser-validation.md), last section), checked on the 8 December log. Next, with
-  all logs at hand: pool `HS_BLOCK`, `REDOUBT` and `SPIKE_PER_BLOCK` again and update the model's built-in
-  values. Also waiting on the logs: enemy dodge, parry and miss against the sheet by level gap (the simulator saw
-  dodge about 2 points under the sheet in two logs), and white swing crit against enemies far below your level
-  (27.5% of 444 in Wailing Caverns against 20.5% on the sheet; the Classic 0.04% per skill point gives 26.1%).
+- **Swings from behind (Claude Code, branch `claude/swings-from-behind`, 11 Dec).** An enemy outside your front
+  180 degrees is never dodged, parried or blocked
+  ([evidence](../docs/parser-validation.md#enemy-swings-from-behind-2026-12-11)). The parser places each swing
+  (`incoming_arc`), the export writes `FIGHT.BEHIND` and takes the block bonuses from the talent tooltips, the
+  model and `pull_sim.py` take the share from behind out of dodge, parry and block, and the built-in `HS_BLOCK`,
+  `REDOUBT` (0.30) and `SPIKE_PER_BLOCK` (1.11) are pooled again. Self-reviewed by Claude Code; no Codex review.
+  Checked: the parser on the 24 archived logs, run in a scratch copy on the PC; the suite on Linux. Not run: an
+  export, `build_item_scores.py` or `pull_sim_report.py --validate` on the PC's data with this branch. The next
+  refresh writes exports of schema 2; until then the model ignores a stored export's block fits
+  (`model_modes.all_swing_fit`). Open:
+  1. `pull_sim_report.py` gives every recorded pull the export's one `BEHIND`. Each pull's own share is in its
+     `incoming_arc`; the simulator's validation tables predate the rule.
+  2. Holy Shield alone on 5 December adds 19.5 +/- 3.2 points from the front, 3 standard errors under 30. Not
+     explained.
+  3. White swing crit against enemies far below your level: 27.5% of 444 in Wailing Caverns against 20.5% on
+     the sheet; Classic's 0.04% per skill point gives 26.1%. The rate model keeps the sheet's crit.
+  4. A direct in-game check of the rule is in [IN_GAME_CHECKS.md](IN_GAME_CHECKS.md), "Measurements that need
+     play".
 - **Talent order and consumables (Claude Code, branch `claude/talent-consumable-advice`, 11 Dec).**
   `pipeline/talent_path.py`, `pipeline/consumables.py`, `pipeline/auction_prices.py` and `config/consumables.yaml`;
   [PC tools](../docs/pc-tools.md#talent-order-to-60-talent_pathpy) has the options. Run on snapshot #49 with the 9
@@ -209,17 +220,18 @@ Open, in the order they matter for the rotation advice:
    `pull_sim_report.py --advise --addon-data` writes the same format. Before switching, replay a second at-level
    dungeon with `--validate` and compare the two scripts' picks on it.
 2. Enemy dodges and parries are below the sheet plus the level term in both replayed runs (Zul'Farrak 43 dodges
-   and 53 parries in 888 swings against 63 and 66 simulated). The simulator has no rule for swings from behind.
+   and 53 parries in 888 swings against 63 and 66 simulated). That comparison predates the rule for swings from
+   behind (`Encounter.behind_share`); it has not been run again with it.
 3. `rotation_search.optimize` ranks its beam by threat and keeps no state for the mana of a later fixed cast. In
    Zul'Farrak pull 57 every kept state had spent the mana the recorded Cleanse needs; the search now returns the
    fixed casts alone there. `run_priority` reserves that mana and the beam could do the same.
-4. The global cooldown is 1.30 s under 15% haste in the Wailing Caverns log. The simulator, `rotation_search.py`
-   and the rate model use 1.5 s.
+4. The global cooldown is 1.30 s under 15% haste in the Wailing Caverns log. The simulator shortens it with
+   haste. `rotation_search.py` and the rate model use 1.5 s.
 5. White swing crits take Classic's level term in the simulator's formula table and not in the rate model.
 6. Not modeled: Hammer of Wrath and Exorcism damage, enemy spell damage in a described pull, resists, Windfury
    Totem (a replay repeats its logged attacks). Krol'dok and Badlands have no export with a matching log.
-7. The model's built-in `HS_BLOCK`, `REDOUBT` and `SPIKE_PER_BLOCK` were pooled without hidden blocks and without
-   neutral attackers.
+7. The model's built-in `HS_BLOCK` and `REDOUBT` are the tooltips' 0.30 and `SPIKE_PER_BLOCK` is pooled with
+   hidden blocks; `BEHIND` and `SPIKE_PER_BLOCK` were counted without neutral attackers.
 
 ## Follow-up: splitting the largest files
 
