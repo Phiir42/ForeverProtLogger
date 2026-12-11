@@ -499,9 +499,10 @@ class RotationDisplay(Base):
                                        "classID": 0, "subID": 5, "stack": 20}), 3)
         prep = self.prep()
         rows = [(prep[i].kind, prep[i].name, prep[i].count, prep[i].slot, prep[i].value) for i in range(1, len(prep) + 1)]
-        # level 46: Greater Arcane Elixir (47) is out; food at 28 x 0.5 = 14, the elixir at 40 x 0.5 = 20
-        self.assertEqual(rows[0], ("elixir", "Elixir of Holy Power", 0, None, 20.0))
-        self.assertEqual(rows[1], ("food", "Lobster Stew", 3, None, 14.0))
+        # level 46: Greater Arcane Elixir (47) is out; food at 28 x 0.5 = 14, the elixir at 40 x 0.5 = 20.
+        # The food is in the bags, so it comes before the elixir that is not.
+        self.assertEqual(rows[0], ("food", "Lobster Stew", 3, None, 14.0))
+        self.assertEqual(rows[1], ("elixir", "Elixir of Holy Power", 0, None, 20.0))
         self.assertEqual(rows[2][:4], ("kit", "Mystic Thick Armor Kit", 0, 7))
         self.assertEqual(rows[2][4], 3.5)
         kit_slots = {r[3] for r in rows if r[0] == "kit"}
@@ -532,6 +533,146 @@ class RotationDisplay(Base):
         g.lua.execute("FPLRotation.show(false)")            # with the panel hidden, a pull still clears it
         g.enter_combat()
         self.assertIsNone(g.lua.eval("FPLRotation.prep"))
+
+    # The PC's advice table as pipeline/advice_data.py writes it, cut to four groups.
+    ADVICE = """FPLAdvice = { character_guid = UnitGUID("player"), consumables = {
+        { group = "holy power", kind = "elixir", items = {
+            { item = 21546, name = "Elixir of Holy Power", level = 40, value = 29.6, buff = 1310077 } } },
+        { group = "spell power", kind = "elixir", items = {
+            { item = 13454, name = "Greater Arcane Elixir", level = 47, value = 25.9, buff = 17539 } } },
+        { group = "health and armor", kind = "elixir", buy = 13445, items = {
+            { item = 13445, name = "Elixir of Greater Defense", level = 43, value = 22.7, buff = 11348 },
+            { item = 8951, name = "Elixir of Defense", level = 29, value = 12.6, buff = 11349 } } },
+        { group = "food", kind = "food", buy = 6887, items = {
+            { item = 13935, name = "Baked Salmon", level = 45, value = 20.7 },
+            { item = 6887, name = "Spotted Yellowtail", level = 35, value = 16.2 } } },
+    } }"""
+
+    def consumables(self):
+        prep = self.prep()
+        return [] if prep is None else [(prep[i].name, prep[i].count, prep[i].value)
+                                        for i in range(1, len(prep) + 1) if prep[i].kind != "kit"]
+
+    def test_the_pcs_consumable_groups_replace_the_built_in_list(self):
+        g = self.start(HIDDEN_COOLDOWNS + self.BUFF_BAR)
+        g.setInstance()
+        g.addAura({"spellId": 25780, "name": "Righteous Fury", "duration": 1800})
+        self.aura_weights(ret=20, armor=0.05)
+        g.lua.execute(self.ADVICE)
+        for slot, item, name, count in ((11, 8951, "Elixir of Defense", 2), (12, 21546, "Elixir of Holy Power", 1)):
+            g.setBagItem(0, slot, g.to_lua({"id": item, "name": name, "q": 1, "ilvl": 40, "icon": 134800 + slot,
+                                            "classID": 0, "subID": 2, "stack": 20}), count)
+        # What the bags hold first, best first: the group's lower elixir, since its better one isn't there. Then
+        # the item the buying order names for a group the bags have nothing of. Greater Arcane Elixir needs level
+        # 47 and its group has no `buy`, so it isn't listed.
+        self.assertEqual(self.consumables(), [("Elixir of Holy Power", 1, 29.6), ("Elixir of Defense", 2, 12.6),
+                                              ("Spotted Yellowtail", 0, 16.2)])
+        # another character's table: the built-in list, which has no Elixir of Defense
+        g.lua.execute('FPLAdvice.character_guid = "Player-1-00000001"')
+        names = [c[0] for c in self.consumables()]
+        self.assertNotIn("Elixir of Defense", names)
+        self.assertIn("Elixir of Holy Power", names)
+        g.lua.execute('FPLAdvice.character_guid = UnitGUID("player")')
+        # a buff of the group is up, here from its other item: the group is left alone. Any Well Fed covers food.
+        g.addAura({"spellId": 11348, "name": "Greater Armor", "duration": 3600})
+        g.addAura({"spellId": 1249520, "name": "Well Fed", "duration": 900})
+        self.assertEqual(self.consumables(), [("Elixir of Holy Power", 1, 29.6)])
+        g.addAura({"spellId": 1310077, "name": "Holy Power", "duration": 1800})
+        self.assertEqual(self.consumables(), [])
+        g.lua.execute("FPLAdvice.consumables = 5")                    # a damaged table: the built-in list
+        self.assertEqual([c[0] for c in self.consumables()], [])      # whose elixir and food are both up
+
+    # A talent order for the mock character as pipeline/advice_data.py writes it: 37 points at level 46, Toughness
+    # 3/5 and Reckoning 4/5.
+    TALENTS = """FPLAdvice = { character_guid = UnitGUID("player"), talents = { level = 46, points = 37, steps = {
+        { level = 47, name = "Toughness", rank = 4, max = 5 },
+        { level = 48, name = "Reckoning", rank = 5, max = 5 },
+        { level = 49, name = "Toughness", rank = 5, max = 5 },
+    } } }"""
+    # A newer snapshot with one more point in a talent, as the addon stores after a talent change.
+    SPEND = """local list = ForeverProtLoggerDB.snapshots
+        local function dup(v)
+            if type(v) ~= "table" then return v end
+            local t = {}
+            for k, x in pairs(v) do t[k] = dup(x) end
+            return t
+        end
+        local copy = dup(list[#list])
+        for _, n in ipairs(copy.talents.nodes) do if n.name == "%s" then n.rank = n.rank + 1 end end
+        copy.id = copy.id + 1
+        list[#list + 1] = copy"""
+
+    def hint(self):
+        self.g.lua.execute("FPLRotation.refresh()")
+        return self.g.lua.eval("FPLRotation.talentHint()")
+
+    def talent_line(self):
+        """Whether the plain text lines name the talent."""
+        return any("Talent point: Toughness 4/5" in (line or "") for line in self.text("lines", wait=False))
+
+    def test_the_next_planned_talent_shows_while_a_point_is_unspent(self):
+        g = self.start(HIDDEN_COOLDOWNS, data=True)
+        self.assertIsNone(self.hint())                                 # no table
+        g.lua.execute(self.TALENTS)
+        self.assertIsNone(self.hint())                                 # level 46: every planned point is spent
+        g.levelUp()                                                    # 47: the snapshot still has 37 points
+        self.assertEqual(self.hint(), "Toughness 4/5")
+        self.assertTrue(self.talent_line())
+        g.advance(5)                                                   # the level-up's snapshot: still unspent
+        self.assertEqual(self.hint(), "Toughness 4/5")
+        g.setTarget({})
+        g.enter_combat()                                               # not in a pull
+        self.assertFalse(self.talent_line())
+        g.leave_combat()
+        g.slash("/fpl rotation talents")                               # the setting turns the line off
+        self.assertFalse(self.talent_line())
+        g.slash("/fpl rotation talents")
+        self.assertTrue(self.talent_line())
+        g.lua.execute(self.SPEND % "Toughness")                        # the point is spent as planned
+        self.assertIsNone(self.hint())
+        g.levelUp()
+        g.levelUp()                                                    # 49: two points behind, the next one first
+        self.assertEqual(self.hint(), "Reckoning 5/5")
+        g.lua.execute(self.SPEND % "Reckoning")
+        self.assertEqual(self.hint(), "Toughness 5/5")
+
+    def test_a_build_off_the_order_or_another_characters_gets_no_hint(self):
+        g = self.start(HIDDEN_COOLDOWNS)
+        g.lua.execute(self.TALENTS)
+        g.levelUp()
+        self.assertEqual(self.hint(), "Toughness 4/5")
+        g.lua.execute('FPLAdvice.character_guid = "Player-1-00000001"')
+        self.assertIsNone(self.hint())
+        g.lua.execute('FPLAdvice.character_guid = UnitGUID("player")')
+        g.levelUp()                                                    # 48, and the point of 47 went to Reckoning
+        g.lua.execute(self.SPEND % "Reckoning")
+        self.assertIsNone(self.hint())                                 # Toughness 4/5 was skipped: no hint
+        g.lua.execute("FPLAdvice.talents.steps[1].rank = nil; FPLRotation.hint_plan = nil")
+        self.assertIsNone(self.hint())                                 # a damaged step: no hint, no error
+        self.assertIsNone(g.G.FPLRotation.pull)
+
+    def test_a_malformed_advice_table_raises_nothing(self):
+        g = self.start(HIDDEN_COOLDOWNS + self.BUFF_BAR)
+        g.setInstance()
+        g.addAura({"spellId": 25780, "name": "Righteous Fury", "duration": 1800})
+        g.levelUp()
+        call = "local ok, err = pcall(%s); return ok or err"
+        for table in ('talents = 5, consumables = { 5, "x", { items = 3 }, { kind = "food", items = { 4, {}, '
+                      '{ item = "a", name = 5 }, { item = 6887, name = "Fish" } } } }',
+                      'talents = { points = "x", steps = 5 }, consumables = {}',
+                      'talents = { points = 37, steps = { 5 } }',
+                      'talents = { points = 37, steps = { { level = 47, name = "Toughness", rank = "4" } } }',
+                      'talents = { points = 37 }'):
+            with self.subTest(table=table):
+                g.lua.execute('FPLAdvice = { character_guid = UnitGUID("player"), %s }; FPLRotation.hint_plan = nil; '
+                              'FPLRotation.bags = nil' % table)
+                self.assertIs(g.lua.execute(call % "FPLRotation.talentHint"), True)
+                self.assertIsNone(g.lua.eval("FPLRotation.talentHint()"))
+                self.assertIs(g.lua.execute(call % 'FPLRotation.prepList, "2-4", {}'), True)
+        for table in ("5", "{}", "{ character_guid = 5 }"):
+            g.lua.execute("FPLAdvice = %s; FPLRotation.hint_plan = nil" % table)
+            self.assertIs(g.lua.execute(call % "FPLRotation.talentHint"), True, table)
+            self.assertIs(g.lua.execute(call % 'FPLRotation.prepList, "2-4", {}'), True, table)
 
     def test_devotions_whole_value_for_its_rank_wins_over_per_point(self):
         g = self.start(HIDDEN_COOLDOWNS + self.BUFF_BAR + "TestSlots[2] = 1032")
