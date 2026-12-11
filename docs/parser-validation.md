@@ -528,3 +528,22 @@ The damage taken in this run is 3 a second.
   latest seal hit.
 - Redoubt procs are 89 in the log against 80 simulated at 10% per swing (11.1% of 802 swings).
 - Krol'dok and Badlands sessions have no export with a matching log and are not replayed.
+
+## Blocks hidden by a full absorb (2026-12-11)
+
+The parser counts a swing logged as `SWING_MISSED ABSORB` as `block_absorbed` when a Mithril Shield Spike hit
+lands on the attacker within `pulls.spike_after_block_s` (0.12 s) after it. This is the rule measured above for the
+simulator: the spike answers every block the log shows (343 of 343), and beyond those only 17 of the 39
+Zul'Farrak swings logged as absorbed in full. One spike answers one block, and a block the log shows from the same
+attacker takes the spike first. Whether a blocked special draws a spike is not measured; the parser lets it take
+one, so that its spike is not read as a hidden block. The block rates by Holy Shield and Redoubt state, `blocks`
+and `SPIKE_PER_BLOCK` include the hidden blocks. Without a shield spike nothing marks them, and the swings stay
+`absorb_full`. The Krol'dok Resolve healing per block keeps the blocks the log shows, because its heals are
+paired with those.
+
+Run on the log of 8 December (`WoWCombatLog-120826_223605.txt`, 59 pulls: 40 in Krol'dok Stronghold, 19 in
+Zul'Farrak), the parser counts 17 `block_absorbed` and 22 `absorb_full` in Zul'Farrak, the simulator's 17 of 39,
+and 97 and 77 in Krol'dok. The spike line always follows the absorbed swing at a later timestamp: by 0.016 to
+0.026 s in Zul'Farrak and 0.009 to 0.038 s in Krol'dok (n 97). The nearest spike that is not matched comes 0.456 s
+after an absorbed swing. The other logs have not been parsed again, and the model's built-in `HS_BLOCK`,
+`REDOUBT` and `SPIKE_PER_BLOCK` were pooled from the blocks the log shows.

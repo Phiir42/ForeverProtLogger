@@ -1549,6 +1549,13 @@ class LogValues(unittest.TestCase):
         self.assertEqual(safe, {"a": [None, 1.5, [None, "x"]], "b": {"c": None}, 2: True})
         json.dumps(safe, allow_nan=False)
 
+    def test_a_block_hidden_by_a_full_absorb_counts_as_a_block(self):
+        spike = dict(hits=6, crits=0, misses={}, miss_pct=0.0, crit_pct=0.0, mean_hit=18)
+        p = self.pull(incoming_melee={"none": {"block_partial": 3, "block_absorbed": 1, "absorb_full": 2, "hit": 4},
+                                      "hs": {"block_full": 1, "crit_blocked": 1}})
+        lv = self.run_lv([p], dict(combat_s=100.0, abilities={"Mithril Shield Spike": spike}, casts={}))
+        self.assertEqual((lv["blocks"], lv["SPIKE_PER_BLOCK"]), (6, 1.0))
+
     def test_holy_strike_hits_without_a_known_weapon_are_counted(self):
         hs = dict(hits=4, crits=0, misses={}, miss_pct=0.0, crit_pct=0.0)
         w = dict(min=50, max=70, speed=2.0)
