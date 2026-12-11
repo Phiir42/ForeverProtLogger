@@ -1,5 +1,16 @@
 # Changelog
 
+## 2026-12-11: global cooldown under haste in the pull simulator
+
+Scripts and model only; the addon is unchanged.
+
+- The simulator shortens the global cooldown by the share haste shortens your swing time: 1.30 s at 15% haste,
+  as the Wailing Caverns log shows. An order played under haste fits more casts into a pull. A replay of recorded
+  casts gives the same numbers as before and no longer reports casts 1.30 s apart as made during the global
+  cooldown.
+- `pull_sim_report.py --advise` stopped with a division by zero for a group whose recorded casts take no damage
+  in the simulation (Kresh in Wailing Caverns). The report now gives the damage as a number there.
+
 ## 2026-12-11: neutral creatures count as attackers
 
 Scripts and model only; the addon is unchanged. `docs/parser-validation.md` has the counts.
@@ -15,6 +26,7 @@ Scripts and model only; the addon is unchanged. `docs/parser-validation.md` has 
   sequence had spent the mana one of them needs. It stopped the whole report before.
 - The simulator's comparison with the logs is taken again with these attackers: Zul'Farrak threat 1.0% high, melee
   damage taken 1.3% low, mana at the end 0.2% low.
+
 ## 0.5.7 (2026-12-11): talent line and the PC's consumables in the prep list
 
 ### In game
