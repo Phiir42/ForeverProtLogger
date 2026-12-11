@@ -179,6 +179,8 @@ def progression(rows):
 def fmt(x):
     if x is None:
         return "—"
+    if abs(x) < 0.05:
+        return "0.0"        # no sign on a score that rounds to zero
     return f"{x:+.0f}" if abs(x) >= 9.95 else f"{x:+.1f}"
 
 

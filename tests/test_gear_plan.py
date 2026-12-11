@@ -143,6 +143,10 @@ class Report(unittest.TestCase):
         self.assertIn("| Waist | 50 | Crafted Belt | +18 | +16 | Other sources: Blacksmithing 270 |", text)
         self.assertIn("## Spire (levels 55-60)", text)
 
+    def test_a_score_that_rounds_to_zero_has_no_sign(self):
+        self.assertEqual([gp.fmt(x) for x in (-0.04, 0.0, 0.04, -0.06, 9.94, 9.96, None)],
+                         ["0.0", "0.0", "0.0", "-0.1", "+9.9", "+10", "—"])
+
     def test_no_harder_column_without_harder_scores(self):
         cands = pi.records(SPEC, 1.25)
         cache = cache_for(cands, DELTAS, slots=SLOTS)
