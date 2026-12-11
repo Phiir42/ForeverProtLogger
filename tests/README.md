@@ -34,6 +34,7 @@ expects.
 | `test_encounter_scores.py` | `model/encounter_scores.py`: per-encounter item scores (set bonuses, dual slots, lost hit, unmodeled effects), worn-item values and aura values. |
 | `test_prescore_items.py` | `pipeline/prescore_items.py`: candidate lists become item records the gear scorer accepts. |
 | `test_ability_formulas.py` | `model/ability_formulas.py` and `pipeline/rotation_theory.py`, with no SavedVariables or logs. |
+| `test_pull_sim.py` | `model/pull_sim.py` and `pipeline/pull_sim_report.py`: the simulator's rules one at a time, its long-run block and Reckoning rates against the rate model, the replay of a hand-made recorded pull, and the priority order ranking. With the local Zul'Farrak export, SavedVariables and log it also checks the replay against the log; without them that test skips. |
 | `test_rotation_search.py` | `model/rotation_search.py`: the rotation rules (global cooldown, Judgements, seals, Consecration ticks, Holy Shield charges, mana refunds) and the priority, replay and search functions. |
 | `test_rotation_conditions.py` | `pipeline/rotation_conditions.py`: cooldown and Holy Shield state carried into a pull, and opening mana and the mana budget from the log. |
 | `test_rotation_observations.py` | `pipeline/rotation_observations.py`: spellbook ranks, global cooldowns, talent-adjusted cooldowns, and the player's casts, costs and enemy health in a pull. |
