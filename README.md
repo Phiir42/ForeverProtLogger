@@ -29,13 +29,14 @@ addon/ForeverProtLogger/
 pipeline/            PC pipeline: parse_combatlog.py (native log), fpl_export.py (SavedVariables + logs -> model inputs;
                      its parts are fpl_common, fpl_sv, fpl_logs, fpl_items, fpl_buffs, fpl_char, fpl_fits,
                      fpl_logvalues and fpl_sections), threat_join.py, target_effects.py, build_item_scores.py (tooltip score table),
-                     prescore_items.py (items not yet owned), rotation_observations.py, rotation_conditions.py,
-                     rotation_ranks.py, rotation_report.py, rotation_theory.py, pull_sim_report.py, shieldsworn_respec.py,
+                     prescore_items.py (items not yet owned), gear_plan.py (upgrade plan by dungeon),
+                     rotation_observations.py, rotation_conditions.py, rotation_ranks.py, rotation_report.py,
+                     rotation_theory.py, pull_sim_report.py, shieldsworn_respec.py,
                      talent_path.py (talent order to 60), consumables.py and auction_prices.py (consumables by
                      value per gold), advice_data.py (both as a table for the addon), fpl_refresh.py (background
                      rebuild), level_gap_outcomes.py, reckoning_rate.py, redoubt_rate.py; requirements.txt
 config/              constants.yaml (paths and game data), consumables.yaml (consumable effects),
-                     candidates/ (item lists for prescore_items.py)
+                     candidates/ (item lists for prescore_items.py and gear_plan.py)
 tools/               deploy.ps1, install-refresh-task.ps1
 model/               stat-weight model (forever_prot_weights_model.py), its modes (model_modes.py), encounter_scores.py,
                      ability_formulas.py, rotation_search.py, rotation_calibration.py, pull_sim.py (whole-pull simulator)

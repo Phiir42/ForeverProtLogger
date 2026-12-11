@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-12-11: gear plan for levels 48 to 60
+
+- `pipeline/gear_plan.py` scores a candidate list and prints an upgrade plan: the dungeons and other sources compared (best item per slot, what you can equip now, expected gain per clear from the drop chances), each one's items that beat the worn item, and the order of upgrades per slot. `--harder LEVELS HIT_SCALE` adds a score against stronger enemies.
+- `config/candidates/levels_48_60.yaml` lists 326 items with Forever stats from Zul'Farrak, Maraudon, Alcaz Prison, Sunken Temple, Blackrock Depths, Dire Maul, Blackrock Spire, Blackmaw Hold, Scholomance, Stratholme and The Shaper's Terrace, plus crafted, vendor and world-drop items. Each item names its place, its source and the drop chance Wowhead lists.
+- `build_item_scores.build` takes `adjust_fight`, a function applied to each encounter's measured fight inputs before scoring.
+
 ## 2026-12-11: enemy swings from behind
 
 Scripts and model only; the addon is unchanged. `docs/parser-validation.md` has the measurements.
@@ -100,6 +106,7 @@ Scripts and model only; the addon is unchanged. [Pull simulator](docs/model/pull
 - The simulator's formula table adds Classic's level term to white swing crits (0.04% per point of skill
   difference), and with formulas it uses the model's pooled Holy Shield and Redoubt block bonuses in place of
   the export's.
+
 ## 2026-12-11: talent order to 60 and consumables by value per gold
 
 - `pipeline/talent_path.py` orders the talent points from the saved build to level 60. It reads the saved talent tree, runs each build through the rotation simulator on 1, 2 and 4 enemies, and picks the order whose builds are worth most summed over the levels. `--drop "Pursuit of Justice"` prices keeping a talent against freeing its points.

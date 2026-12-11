@@ -1,6 +1,7 @@
 """Tests of pipeline/build_item_scores.py: which native pulls feed each encounter group, the check that a cached
-export comes from the same recording, and item variant keys."""
+export comes from the same recording, item variant keys, and scoring with adjusted fight inputs."""
 
+import types
 import unittest
 from unittest.mock import patch
 
@@ -67,6 +68,36 @@ class ScoreProvenance(unittest.TestCase):
         self.assertNotEqual(key, scores.item_key(other_viewer.replace(":5255:", ":5256:")))
         with self.assertRaises(ValueError):
             scores.item_key("item:0:")
+
+
+class AdjustFight(unittest.TestCase):
+    def test_an_encounter_is_scored_with_the_adjusted_inputs(self):
+        seen = []
+
+        def score_profile(model, data, fight, samples):
+            seen.append(fight)
+            return dict(weights={}, replacements={}, auras=None, rows=[])
+
+        snap = dict(header=dict(guid="Player-1"), id=3)
+        records = dict(equipped=[], bags=[], slots={})
+        model = types.SimpleNamespace(SurvivalRateError=ValueError, RES_STAT={})
+        group = [(dict(index=1), None)]
+        measured = dict(MOB_LVL=45, MOB_RAW_HIT=200.0)
+        with patch.object(scores, "check_resistances"), \
+                patch.object(scores, "saved_character", return_value=(snap, records, {})), \
+                patch.object(scores, "match_recordings", return_value=[]), \
+                patch.object(scores, "encounter_groups", return_value=("Dungeon", [("1 attacker", group)])), \
+                patch.object(scores, "encounter_inputs", return_value=(measured, [], [(0.5, 12.0)])), \
+                patch.object(scores.fe, "load_model", return_value=model), \
+                patch.object(scores.fe, "level_of", return_value=48), \
+                patch.object(scores.encounter_scores, "score_profile", side_effect=score_profile):
+            data = dict(selection=dict(pull_levels=[47]))
+            plain = scores.build(data, {}, dict(item_stats={}))
+            harder = scores.build(data, {}, dict(item_stats={}),
+                                  adjust_fight=lambda fight: {**fight, "MOB_LVL": fight["MOB_LVL"] + 5})
+        self.assertEqual(seen, [dict(MOB_LVL=45, MOB_RAW_HIT=200.0), dict(MOB_LVL=50, MOB_RAW_HIT=200.0)])
+        self.assertEqual(plain["profiles"][0]["fight"]["MOB_LVL"], 45)
+        self.assertEqual(harder["profiles"][0]["fight"]["MOB_LVL"], 50)   # the profile records what was scored
 
 
 class KitValues(unittest.TestCase):
