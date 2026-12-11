@@ -26,7 +26,7 @@ import re
 import sys
 
 SECTIONS = ("CHAR", "FIGHT", "TALENTS", "ASSUMPTIONS")
-SINGLE = dict(N_MOBS=1, CONS_UPTIME=0.0)
+SINGLE = dict(N_MOBS=1, CONS_UPTIME=0.0, BEHIND=0.08)    # the model's single-target scenario
 WEAPON_LOCS = ("INVTYPE_WEAPON", "INVTYPE_WEAPONMAINHAND")
 MAIN_HAND_SLOT = 16      # inventory slot of the main hand
 EVEN = 0.05          # a swap within this many Stamina-equivalents of zero is listed as about the same

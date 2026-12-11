@@ -108,7 +108,7 @@ Caps:
 | Exorcism rank 4 | 308–343 Holy, 212 mana, instant, 15 s cooldown, 30 yd, undead and demons only. |
 | Hammer of Wrath rank 1 | 308–337 Holy, 295 mana, 1 s cast, 6 s cooldown, 30 yd, below 20% health. |
 | Devotion Aura rank 5 | +505 armor to the party within 30 yd. |
-| Holy Shield rank 2 / Redoubt 5/5 | Both say +30% block; the log shows about +20% and +24% (see below). |
+| Holy Shield rank 2 / Redoubt 5/5 | Both add 30% block against enemies in front of you. An enemy behind you is never dodged, parried or blocked, so over every swing the logs show less ([parser validation](../parser-validation.md#enemy-swings-from-behind-2026-12-11)). |
 
 ## Block value: how it adds up
 
@@ -183,6 +183,8 @@ Formula that fits: shield block × 1.3 + necklace + Strength / 20.
   Ruled out:
   - Fully absorbed swings hiding blocks: +18% and +21% even counting all of them.
   - Diminishing returns when stacked: both up gave slightly more than the sum.
+
+  The cause, found on 11 December: these rates run over every swing, and an enemy behind you is never blocked. Over the swings from the front, with the blocks a full absorb hides counted, both bonuses are 30 points ([parser validation](../parser-validation.md#enemy-swings-from-behind-2026-12-11)).
   - Scaling with level.
   - Buff windows outlasting the buff.
   - Unblockable mobs.
@@ -242,7 +244,7 @@ Still assumed:
 - 1% spell crit per 54 Intellect.
 - The expertise conversion.
 - Fight values come from the level-44 Uldaman log.
-- The character sheet's 35% block with Holy Shield up suggests the game intends the full +30%; the log measures about +20%.
+- The character sheet's 35% block with Holy Shield up is the rate against enemies in front of you. The log's +20% over every swing includes the swings from behind, which are never blocked.
 - Mana spent outside the rotation is ignored: Holy Light, Cleanse, Blessings, Hammer of Justice. In the log that was about 1,800 mana of Holy Light and 1,400 of Cleanse. This understates Intellect slightly.
 
 ## Method
@@ -254,7 +256,7 @@ Still assumed:
 
 ## Open questions
 
-- Holy Shield and Redoubt block below their +30% tooltips. Bug report drafted 6 Dec; a single-mob logged test would settle it.
+- Closed on 11 December: Holy Shield and Redoubt give their +30% against enemies in front of you. The bug report drafted on 6 December does not apply.
 - Whether Forever has expertise on gear, and its conversion.
 - A level-45 combat log to recalibrate mob levels, hit sizes, block rates and mana.
 - Judgement's low crit rate (4.9%).
@@ -293,3 +295,4 @@ Still assumed:
 - v3.10, 7 Dec 2026 (new sheet): stats from the 7 Dec sheet; still level 46 (v3.9 said 47). Camp buff includes Mana Well (29 MP5, confirmed in the log) and Sharpening Wheel (+20 Str), which confirms the block value formula (58.95 vs 59 measured). Five-second-rule time 10.2% in Krol'dok. Intellect 0.99 → 0.79, MP5 0.56 → 0.46; other weights moved 0.03 or less. Icemetal Barbute alone now scores 32.6 vs the Krol'dok helmet's 31.5, but the helmet's 3-piece +5 Defense (3.6) keeps it ahead.
 - v3.11, 7 Dec 2026 (general-purpose weights): added buff-independent weights (self-buffs only, both nights' mana states, average of 5-mob pulls and single target) as the weights for gear decisions. Fully buffed weights kept below for reference.
 - v3.12, 9 Dec 2026 (class tuning check): Righteous Fury's +80% and +90% are now inputs (`RF_ALL`, `RF_HOLY`); numbers and weights unchanged. The 4 and 7 Dec tuning was checked against the logs: everything measurable was live by 5 Dec (see "What the combat logs confirmed"). Had Righteous Fury still been at 33%, threat would be 19% lower, but no weight would move by more than 0.06 (expertise per 1%; Intellect 0.03).
+- v3.13, 11 Dec 2026 (swings from behind): `FIGHT.BEHIND` (0.14) is the share of the enemies' swings that come from outside your front 180 degrees; those are never dodged, parried or blocked. Holy Shield and Redoubt are back at the tooltips' +30%, which holds against enemies in front. The single-target scenario uses a share of 0.08. In the default output's 3-mob pull Dodge and Parry go from 4.20 to 3.47 per 1%, Block chance from 4.09 to 3.13 and Defense from 0.78 to 0.67. `SPIKE_PER_BLOCK` is 1.11 with the hidden blocks counted (1.21 over the blocks the log shows). The tables above are from the versions named in their headings and have not been run again.

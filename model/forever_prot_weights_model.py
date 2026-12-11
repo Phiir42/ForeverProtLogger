@@ -51,10 +51,11 @@ FIGHT = dict(MOB_LVL=41,         # LOG Krol'dok 6 Dec: median attacker level 41 
              MOB_RAW_HIT=242,    # LOG: median pre-mitigation swing 242 (Dec 5: 164)
              PHYS_SHARE=0.876,   # LOG: non-swing damage (specials + spells) = 34 per incoming swing -> (1-P)/P x 242 = 34
              MOB_ARMOR=1849,     # LOG: median armor of mobs you hit
-             BEHIND=0.135,       # LOG 5-8 Dec: 13.5%, 13.6%, 13.5% of the swings at you came from outside your front
-                                 # 180 degrees (12.3% over 47,932 swings in 22 logs; 9% to 16% by log). Those
-                                 # are never dodged, parried or blocked: of 5,887 such swings 0.6% were dodged,
-                                 # 0.5% parried and 1.7% blocked, against 5.5%, 5.5% and 25.5% from the front.
+             BEHIND=0.14,        # LOG 5, 6 and 8 Dec: 13.6%, 13.9%, 13.7% of the swings at you came from outside
+                                 # your front 180 degrees (12.3% over 49,798 swings in 22 logs; 9% to 16% by
+                                 # log). Those are never dodged, parried or blocked: of 6,130 such swings 0.9%
+                                 # were dodged, 0.8% parried and 1.7% blocked, against 6.4%, 6.2% and 24.7%
+                                 # from the front.
              # share of the non-swing damage taken (1 - PHYS_SHARE part) by magic school; the rest is physical
              # specials, Holy or untyped. Measured per export; 0 here, so the default output has no resistance weights.
              MAG_FIRE=0.0, MAG_NATURE=0.0, MAG_FROST=0.0, MAG_SHADOW=0.0, MAG_ARCANE=0.0,
@@ -63,14 +64,14 @@ FIGHT = dict(MOB_LVL=41,         # LOG Krol'dok 6 Dec: median attacker level 41 
 # ---- Talents (0/24/12, 6 Dec 2026) ----
 TALENTS = dict(
     HOLY_SHIELD=True, HS_BLOCK=0.30,    # tooltip, against enemies in front of you. LOG 5, 6 and 8 Dec, front swings with
-                                        # hidden blocks counted: +20.2+/-3.3, +34.2+/-2.7, +34.0+/-2.9 with Holy
-                                        # Shield alone (5 Dec is low) and +57.4, +62.6, +58.2 with Redoubt as well
+                                        # hidden blocks counted: +19.5+/-3.2, +32.6+/-2.6, +32.4+/-2.8 with Holy
+                                        # Shield alone (5 Dec is low) and +53.1, +60.5, +55.0 with Redoubt as well
     HS_INTERVAL=10.0,                   # on cooldown (v3 rotation). LOG Dec 5: you cast it every 22.7 s
     REDOUBT_ANY_SWING=True,             # LOG 6-9 Dec: Redoubt procs on ~10% of ALL melee swings at you: hits 10.3%,
                                         # blocks 9.9%, misses 11.2%, dodges 8.3%, parries 10.7% (n 330-2,713 each);
                                         # False = only on swings that land (the tooltip's "damaging melee hit")
     REDOUBT=0.30,                       # tooltip, rank 5, against enemies in front of you. LOG 5, 6 and 8 Dec, front
-                                        # swings with hidden blocks counted: +30.4+/-2.2, +30.7+/-1.8, +31.2+/-2.0.
+                                        # swings with hidden blocks counted: +29.0+/-2.1, +29.7+/-1.7, +29.8+/-1.9.
                                         # Over all swings and the blocks the log shows it reads 19 to 26.
     RECK_BLOCK=0.32, RECK_CRIT=0.80,    # Reckoning 4/5 (level 46): ASSUMED linear from the 3/5 tooltip (24% block, 1.5 s lockout; 60% crit)
     TOUGHNESS=1.06,                     # 3/5
@@ -112,7 +113,9 @@ ASSUMPTIONS = dict(
                            # exactly 0 inside the rule (1,220 intervals) -> Spirit works in combat outside the five-second rule.
     KROLDOK_HEAL_PER_BLOCK=0.0,          # effective set healing per melee block, measured for the selected zone
     STACKING_STA=0.0,                    # Stamina per stack of a worn bonus that stacks as you take damage (Krol'dok 5/5)
-    SPIKE_DMG=18, SPIKE_PER_BLOCK=1.21,  # LOG: Mithril Shield Spike 18 per proc, 576 procs / 476 blocks
+    SPIKE_DMG=18, SPIKE_PER_BLOCK=1.11,  # LOG: Mithril Shield Spike 18 per proc. 5, 6 and 8 Dec: 2,759 procs on 2,481
+                                         # blocked swings with hidden blocks counted (1.04, 1.13, 1.14 by log); the
+                                         # part above 1 is blocked melee specials, which draw a spike as well
     CONST_DPS=15.9,                      # LOG: Touch of the Grave 9.4 + Windfury Totem 6.5 damage per s
     OWN_MISS=0.0, MOB_DODGE=1.7, MOB_PARRY=4.0,   # LOG 6 Dec: 0 misses in 527 swings at 4.5% hit; dodged 1.7%, parried 4.0% (Dec 5 at 3% hit: miss 1.6)
     GLANCE=0.093, GLANCE_DMG=0.84,                # LOG: 9.3% glancing at 84% of a normal hit
@@ -621,7 +624,8 @@ def tie_lambda(m, a, b, items=ITEMS):
     return None if dt == 0 else -(sa[a] - sa[b]) / dt
 
 
-SCENARIOS = [('3-mob pull', {}), ('single target', dict(N_MOBS=1, CONS_UPTIME=0.0)),
+# BEHIND for a single target: LOG, 7.8% of the 4,890 swings taken with one attacker came from behind you.
+SCENARIOS = [('3-mob pull', {}), ('single target', dict(N_MOBS=1, CONS_UPTIME=0.0, BEHIND=0.08)),
              ('survival only', dict(LAM=0.0)), ('threat double', dict(LAM=2.0))]
 
 if __name__ == '__main__':

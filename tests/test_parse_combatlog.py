@@ -711,10 +711,14 @@ class SwingsFromBehind(LogTest):
         p, arcs = self.arcs(self.hit(1000, -3, 0), self.me(1040))
         self.assertEqual(arcs, {"front": {}, "behind": {"hit": 1}})
 
+    LIMIT = round(1000 * pc.load_constants()["pulls"]["position_max_age_s"])       # ms
+
     def test_positions_further_away_than_the_limit_leave_the_swing_unplaced(self):
+        late = 1200 + self.LIMIT
         p, arcs = self.arcs(self.me(1000), self.hit(1100, 3, 0),
-                            self.hit(2200, 3, 0),                         # yours: 1.2 s before, 1.8 s after
-                            self.me(4000), self.missed(5050, "PARRY"))    # the attacker's: 2.85 s before
+                            self.hit(late, 3, 0),                   # yours: 0.2 s over the limit before, 0.4 s after
+                            self.me(late + self.LIMIT + 400),
+                            self.missed(late + self.LIMIT + 450, "PARRY"))    # the attacker's: 0.45 s over, before
         self.assertEqual(arcs, {"front": {"hit": 1}, "behind": {}})
         self.assertEqual(p["incoming_melee"]["none"], {"hit": 2, "parry": 1})
         consts = pc.load_constants()
@@ -730,7 +734,7 @@ class SwingsFromBehind(LogTest):
 
     def test_the_summary_gives_the_share_from_behind_and_the_front_block_rate(self):
         lines = [self.me(1000), self.hit(1100, 3, 0, blocked=45), self.hit(1200, 3, 0), self.missed(1300, "DODGE"),
-                 self.hit(1400, -3, 0, GUARD2), self.hit(4000, 3, 0)]              # the last one is unplaced
+                 self.hit(1400, -3, 0, GUARD2), self.hit(1600 + self.LIMIT, 3, 0)]     # the last one is unplaced
         pr, pulls = self.parse([MINI_LOG[0], *lines])
         s = pc.summarize(pulls, pc.load_constants())
         self.assertEqual(s["incoming_arc"], dict(

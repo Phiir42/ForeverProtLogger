@@ -535,8 +535,11 @@ The parser counts a swing logged as `SWING_MISSED ABSORB` as `block_absorbed` wh
 lands on the attacker within `pulls.spike_after_block_s` (0.12 s) after it. This is the rule measured above for the
 simulator: the spike answers every block the log shows (343 of 343), and beyond those only 17 of the 39
 Zul'Farrak swings logged as absorbed in full. One spike answers one block, and a block the log shows from the same
-attacker takes the spike first. Whether a blocked special draws a spike is not measured; the parser lets it take
-one, so that its spike is not read as a hidden block. The block rates by Holy Shield and Redoubt state, `blocks`
+attacker takes the spike first. A blocked melee special draws a spike and a blocked ranged attack does not: in
+the December logs the spike follows 123 of 123 blocked Strikes, 84 of 84 Cleaves, 18 of 18 Mortal
+Strikes and 5 of 5 other melee specials, 0 of 15 blocked Shoots, 0 of 7 Hooked Nets and 0 of 1 Boulder, and 12 of
+166 blocked Bladestorm hits. The parser lets a blocked special take a spike, so that its spike is not read as a
+hidden block. The block rates by Holy Shield and Redoubt state, `blocks`
 and `SPIKE_PER_BLOCK` include the hidden blocks. Without a shield spike nothing marks them, and the swings stay
 `absorb_full`. The Krol'dok Resolve healing per block keeps the blocks the log shows, because its heals are
 paired with those.
@@ -545,5 +548,126 @@ Run on the log of 8 December (`WoWCombatLog-120826_223605.txt`, 59 pulls: 40 in 
 Zul'Farrak), the parser counts 17 `block_absorbed` and 22 `absorb_full` in Zul'Farrak, the simulator's 17 of 39,
 and 97 and 77 in Krol'dok. The spike line always follows the absorbed swing at a later timestamp: by 0.016 to
 0.026 s in Zul'Farrak and 0.009 to 0.038 s in Krol'dok (n 97). The nearest spike that is not matched comes 0.456 s
-after an absorbed swing. The other logs have not been parsed again, and the model's built-in `HS_BLOCK`,
-`REDOUBT` and `SPIKE_PER_BLOCK` were pooled from the blocks the log shows.
+after an absorbed swing. With the hidden blocks counted, Holy Shield and Redoubt still add about 26 points of
+block each over every swing, against the 30 of their tooltips. [The next section](#enemy-swings-from-behind-2026-12-11)
+has the cause. The model's built-in `SPIKE_PER_BLOCK` is pooled with the hidden blocks: 2,759 spike hits on 2,481
+blocked swings in the logs of 5, 6 and 8 December (1.04, 1.13 and 1.14 by log) give 1.11, where the 476 blocks the
+5 December log shows gave 1.21. The part above 1 is the blocked melee specials.
+
+## Enemy swings from behind (2026-12-11)
+
+An enemy that stands outside the front 180 degrees of your facing is never dodged, parried or blocked. Against the
+enemies in front of you Holy Shield and Redoubt add the 30 points of block their tooltips state. All of this is
+Forever client output read from the archived logs; none of it is a mock result.
+
+Every line with an advanced block gives its unit's position and facing (fields 14, 15 and 17: x, y, and the
+facing in radians). The bearing from you to an attacker is atan2(dy, dx) less your facing. That reading was
+checked on your own white swings, which need the target in front of you: over 1,489 of them the target is within
+90 degrees of your facing in 99.4%, with a mean bearing of 0.3 degrees.
+
+The parser places each swing at you from each unit's advanced block nearest in time, before or after the swing,
+when both are within `pulls.position_max_age_s` (3 s). Over the 24 logs of 7 November to 10 December (22 have
+pulls) it places 49,798 of 49,930 swings:
+
+| Where the attacker stood | Swings | Missed | Dodged | Parried | Blocked |
+|---|---:|---:|---:|---:|---:|
+| In front, within 90 degrees of your facing | 43,668 | 7.70% | 6.39% | 6.20% | 24.69% |
+| Behind | 6,130 | 6.74% | 0.93% (57) | 0.78% (48) | 1.66% (102) |
+
+By bearing, from an analysis script that takes each unit's nearest position at any distance in time and counts
+creatures with the neutral bit as well (50,494 swings):
+
+| Degrees from your facing | Swings | Missed | Dodged | Parried | Blocked |
+|---|---:|---:|---:|---:|---:|
+| 0 to 30 | 28,559 | 7.93% | 6.47% | 6.36% | 24.61% |
+| 30 to 60 | 11,264 | 7.29% | 6.53% | 6.22% | 25.09% |
+| 60 to 90 | 4,422 | 7.46% | 5.90% | 5.81% | 23.52% |
+| 90 to 105 | 1,418 | 7.55% | 1.41% | 1.48% | 4.02% |
+| 105 to 120 | 1,090 | 6.24% | 1.38% | 0.64% | 1.93% |
+| 120 to 150 | 1,735 | 6.74% | 0.58% | 0.75% | 0.92% |
+| 150 to 180 | 2,006 | 6.68% | 0.65% | 0.65% | 0.50% |
+
+The three rates step down at 90 degrees and misses do not. The dodges, parries and blocks that remain behind you
+are most frequent just past 90 degrees. Reading them as swings from the front placed with a position from before
+you turned is an interpretation; the logs cannot separate that from a small real chance.
+
+The limit of 3 s matters for the rates. A miss, dodge or parry line has no advanced block, so the attacker's
+position at an avoided swing comes from another of its lines, usually its previous or next landed swing. With a
+limit of 1 s the parser leaves 1,998 swings unplaced (4.0%), and 81% of those are misses, dodges and parries. The
+placed swings then show 5.54% dodged and 5.50% parried from the front, and block bonuses one to two points
+higher than below. With 3 s, 132 swings stay unplaced.
+
+### Share of the swings from behind
+
+12.3% of the placed swings over all logs. By log it is 9.6% to 16.0% for the 15 logs with 1,000 swings or more.
+The three logs the model's defaults come from have 13.6% +/- 0.8 (5 December), 13.9% +/- 0.6 (6 December) and
+13.7% +/- 0.7 (8 December). By zone, for zones with 500 swings or more:
+
+| Zone | Swings | From behind |
+|---|---:|---:|
+| Shadowfang Keep | 4,090 | 8.8% |
+| Blackfathom Deeps | 1,667 | 9.2% |
+| Scarlet Monastery | 7,908 | 9.3% |
+| Ruins of Lordaeron | 2,533 | 9.6% |
+| The Deadmines | 2,280 | 9.7% |
+| Excavation Site: Wetlands | 2,165 | 11.5% |
+| Wailing Caverns | 3,125 | 11.7% |
+| The Drowned City | 4,737 | 12.1% |
+| Uldaman | 2,305 | 12.7% |
+| Krol'dok Stronghold | 4,148 | 12.8% |
+| Razorfen Downs | 4,710 | 13.2% |
+| Razorfen Kraul | 2,099 | 14.2% |
+| Dalaran | 1,480 | 16.8% |
+| Gnomeregan | 4,206 | 17.7% |
+| Riverglades | 669 | 18.2% |
+| Zul'Farrak | 804 | 19.4% |
+| Atal'Byzal | 582 | 32.5% |
+
+By the number of different attackers within 3 s of the swing (analysis script): 7.8% with one attacker, 12.5%
+with two, 12.0% with three or four, 14.5% with five to seven and 12.6% with eight or more. A swing from behind
+costs more: in the logs of 5 to 8 December the mean damage of a swing, avoided ones counted as 0 and the absorbed
+part included, is 67.7 from the front (7,079 swings) and 79.5 from behind (1,148).
+
+### Block bonuses against attackers in front
+
+Block rate with nothing up, and the points each buff state adds to it, over the swings from the front with the
+hidden blocks counted:
+
+| Log | Nothing up | Redoubt | Holy Shield | Both |
+|---|---:|---:|---:|---:|
+| 5 December | 8.0% (n 499) | +29.0 +/- 2.1 (n 767) | +19.5 +/- 3.2 (n 222) | +53.1 +/- 3.2 (n 265) |
+| 6 December | 7.1% (n 701) | +29.7 +/- 1.7 (n 1,178) | +32.6 +/- 2.6 (n 408) | +60.5 +/- 2.1 (n 606) |
+| 8 December | 7.0% (n 528) | +29.8 +/- 1.9 (n 924) | +32.4 +/- 2.8 (n 376) | +55.0 +/- 2.4 (n 524) |
+
+Over every swing the same three logs give +25.6, +25.6 and +26.7 for Redoubt and +18.2, +29.2 and +28.5 for Holy
+Shield. The talent texts saved on 9 and 10 December read "increase your chance to block by 30%" (Redoubt rank 5)
+and "Increases chance to block by 30%" (Holy Shield), and the character sheet shows 36.12% block with Holy Shield
+up against 6.12% without. The model's `HS_BLOCK` and `REDOUBT` are 0.30 again and `FIGHT.BEHIND` (0.14) takes the
+swings from behind out of dodge, parry and block. The old 0.24 and 0.235 were fits over every swing without the
+hidden blocks.
+
+Two things in the table are not explained. Holy Shield alone on 5 December is 3 standard errors under 30. Both
+buffs together are under 60 in two of the three logs; an aura's last charge is logged 8 to 20 ms after the block
+that used it, so a second swing in the same moment is counted under a buff that is already spent, which lowers
+this column by an amount not measured.
+
+### Dodge, parry and miss against the character sheet
+
+The simulator's two runs showed fewer dodges and parries than the sheet. From the front the rates match it.
+Zul'Farrak in the 8 December log (level 47 against levels 44 to 47): 648 swings from the front with 7.10% +/- 1.01
+missed, 5.86% +/- 0.92 dodged, 7.10% +/- 1.01 parried and 6.16% +/- 1.99 blocked with nothing up (n 146). The
+sheet of 9 December has 6.0 to 6.7% dodge, 7.05 to 7.09% parry and 6.1 to 6.2% block. The 156 swings from behind
+have one dodge and one parry, and over all 804 swings the rates are 4.85% dodged and 5.85% parried. Wailing
+Caverns on 9 December (level 48 against levels 17 to 21): 309 swings from the front with 12.30% +/- 1.87 missed,
+9.06% +/- 1.63 dodged, 13.27% +/- 1.93 parried and 17.95% +/- 4.35 blocked with nothing up (n 78), where the sheet
+with Classic's 0.04% per point of skill difference gives 11.7%, 11.6%, 12.65% and 11.7%. Each Wailing Caverns
+rate is within 1.6 standard errors of that, and the Zul'Farrak dodge rate is 1.4 under the 7.1% the simulator
+uses (the sheet with its level term).
+
+### Effect on the stat weights
+
+The default output with `BEHIND` 0.14 and both bonuses at 0.30, against 0 and the old 0.24 and 0.235, for the
+3-mob pull: Dodge and Parry 4.20 to 3.47 per 1%, Block 4.09 to 3.13 per 1%, Defense 0.78 to 0.67, Agility 0.42 to
+0.37, Block value 2.27 to 2.31. The single-target scenario takes a share of 0.08 (7.8% of the 4,890 swings taken
+with one attacker): Dodge and Parry 6.92 to 6.64, Block 5.84 to 5.56, Block value 3.10 to 3.52, Spell power 1.58
+to 1.61.

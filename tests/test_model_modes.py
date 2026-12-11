@@ -184,7 +184,7 @@ class Runs(unittest.TestCase):
     def test_general_weights_average_pull_and_single_target(self):
         W, wp, w1 = mm.general_weights(m, self.d, None)
         self.assertEqual(wp, m.model()["weights"])
-        self.assertEqual(w1, m.model(N_MOBS=1, CONS_UPTIME=0.0)["weights"])
+        self.assertEqual(w1, m.model(**mm.SINGLE)["weights"])
         self.assertAlmostEqual(W["Intellect"], (wp["Intellect"] + w1["Intellect"]) / 2)
 
 

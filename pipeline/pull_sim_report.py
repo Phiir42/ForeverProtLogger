@@ -71,8 +71,8 @@ def setup_for(ch, fight, formulas=True):
     state = gear.model_modes.merged(ch.model, data, "buff_independent")[0]
     char, values, talents = state["CHAR"], state["ASSUMPTIONS"], state["TALENTS"]
     if formulas:
-        # The model's block bonuses are the tooltips', which hold against enemies in front of you. An export from
-        # before swings were placed carries each bonus over every swing, with only the blocks the log shows.
+        # An export without the talent text fits Holy Shield's and Redoubt's block bonus to its own pulls' swings
+        # from the front, a few hundred at most. The model's bonuses are the tooltips' 30 points.
         talents = dict(talents, **{k: ch.model.TALENTS[k] for k in ("HS_BLOCK", "REDOUBT") if talents[k]})
     rules, evidence = theory.rules_for(ch, data, fight)
     actions = dict(rules.actions)

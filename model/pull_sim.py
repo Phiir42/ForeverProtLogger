@@ -910,8 +910,8 @@ class Pull:
         shield_up = self.shield_charges > 0 and self.shield_end > now + EPS
         redoubt_up = self.redoubt_charges > 0 and self.redoubt_end > now + EPS
         block = block0 + (t["HS_BLOCK"] if shield_up else 0.0) + (t["REDOUBT"] if redoubt_up else 0.0)
-        # An enemy outside your front 180 degrees is never dodged, parried or blocked (logs: 0.6%, 0.5% and 1.7%
-        # of 5,887 such swings against 5.5%, 5.5% and 25.5% from the front).
+        # An enemy outside your front 180 degrees is never dodged, parried or blocked (logs: 0.9%, 0.8% and 1.7%
+        # of 6,130 such swings against 6.4%, 6.2% and 24.7% from the front).
         if self.rng_behind[i].random() < self.enc.behind_share:
             counts["behind"] += 1
             dodge = parry = block = 0.0
