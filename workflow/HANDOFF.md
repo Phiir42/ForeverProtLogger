@@ -37,6 +37,21 @@ mitigation and the Krol'dok four-piece bonus. The
 [changelog](../CHANGELOG.md) lists the changes and the
 [archive checks](../docs/parser-validation.md) give the combat log evidence.
 
+- **Talent order and consumables (Claude Code, branch `claude/talent-consumable-advice`, 11 Dec).**
+  `pipeline/talent_path.py`, `pipeline/consumables.py`, `pipeline/auction_prices.py` and `config/consumables.yaml`;
+  [PC tools](../docs/pc-tools.md#talent-order-to-60-talent_pathpy) has the options. Run on snapshot #49 with the 9
+  December Zul'Farrak export: Iron Creed at 49 and 50, Toughness at 51, Shieldsworn at 52, Sanctified Judgement at
+  53 to 55, Sacred Arbiter at 56, Deflection at 57 to 60. Open: (1) `rotation_theory.rules_for` does not apply a
+  saved Shieldsworn (the spellbook's Holy Strike cooldown is the base one); `talent_path.build_rules` applies it
+  itself, and `rotation_report.py` will need the same once the talent is taken at 52. (2) Assumed, not measured:
+  Iron Creed's damage reduction at ranks 2 and 3 (2% per rank, the figure measured for rank 1;
+  `--iron-creed-reduction 5` is the other reading), Sanctified Judgement's second rank (interpolated), Vindication
+  (rough), and that Swift Judgement returns no mana. (3) The
+  prerequisite arrows between talents are not saved, so a talent that needs another first is not checked.
+  (4) Whether Elixir of Holy Power and Greater Arcane Elixir stack, and whether a scroll stacks with a party
+  member's buff of the same stat, are untested in game; the consumable groups follow Wowhead's elixir types.
+  (5) The addon shows none of this yet: a talent hint when a point is unspent and a prep reminder built from the
+  ranking are the next step.
 - **Visual polish (Claude Code), branch `visual-polish`, worktree `C:\CharacterExport-visual`, PR 12 (merged to master
   on 10 Dec).**
   Merged into `local/integration` after each reviewed change (the deploy branch; not pushed). Adds the styled rotation
