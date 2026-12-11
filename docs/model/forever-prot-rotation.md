@@ -55,21 +55,21 @@ This earlier analysis used the stat-weight model, combat logs from November 10 t
 
 - Holy Shield's threat includes the Reckoning extra attacks and Shield Spike damage its blocks set off.
 - The Consecration figures and the threat tables below use ×2 Consecration crits. The log shows ×1.5, which lowers Consecration by about 5% and the "everything on cooldown" totals by about 1–2%. The priorities don't change.
-- Holy Strike's per-cast figure uses the older 0.36 spell power coefficient. The corrected 0.43 adds about 5 threat per cast.
+- Holy Strike's per-cast figure uses a 0.36 spell power coefficient and the weapon's attack power at its own speed. The measured formula is 0.1875 per spell power with attack power over a 2.4 s swing ([parser validation](../parser-validation.md#holy-strike)).
 - Exorcism and Hammer of Wrath come from your rank 4 and rank 1 tooltips, assuming ×1.5 spell crits.
 
 ## Judgement of the Crusader
 
 How it behaves:
 - Tooltip: increases Holy damage taken by "up to 127" for 40 s, refreshed by your melee hits. One application lasts the whole fight; logged windows ran 4–89 s, ending mostly on the mob's death.
-- It works as +127 spell power against that target. Each ability gains 127 × its own spell power coefficient. Retribution Aura gains nothing.
+- It works as +127 spell power against that target. Each ability gains 127 × its own spell power coefficient. Holy Strike is the exception: it gains 42.9% of the value (3/7), where its spell power coefficient is 0.1875. Retribution Aura gains nothing.
 - Judgement of Fury (the taunt) doesn't remove it. On Dec 5, 9 Judgements of Fury landed while it was up, and none of the 10 removals lined up with one. Your other Judgements do remove it.
 
 | Ability | Bonus per hit (Dec 5, non-crit) | 127 × coefficient |
 |---|---|---|
 | Seal of Fury | +10.4 (29 → 39) | 11.8 |
 | Judgement of Fury | +43.7 (117 → 160) | 45.7 |
-| Holy Strike | +54.0 (93 → 147) | 54.6 |
+| Holy Strike | +54.0 (93 → 147) | 54.4 (127 × 3/7) |
 | Consecration tick | +5.3 (21 → 26) | 5.3 |
 | Holy Shield | +8.0 (96 → 104) | 7.5 |
 | Hammer of Wrath | +52 (336 → 388), one cast each | — |

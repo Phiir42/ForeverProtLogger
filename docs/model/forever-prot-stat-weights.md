@@ -195,10 +195,10 @@ Formula that fits: shield block × 1.3 + necklace + Strength / 20.
   - Holy Shield: 90.6 + 0.059 × SP (± 0.009).
   - Retribution Aura: 12.4 + 0.056 × SP.
   - Consecration: 17.6 + 0.037 × SP per tick (Crusader bonus implies 0.042); extra targets past four take about 6.
-  - Holy Strike: 0.43 per SP, pinned down by the Crusader bonus (+54 = 0.43 × 127).
+  - Holy Strike: the tables here used 0.43 per SP, taken from the Crusader bonus (+54 = 0.43 × 127). Measured since: 0.1875 per SP (rank 6's tooltip slope) with the weapon part's attack power over a 2.4 s swing; the +54 is the debuff's own 42.9% on Holy Strike ([parser validation](../parser-validation.md#holy-strike)).
   - Tooltips include spell power.
-- The 4 Dec cut reduced coefficients for Seal of Fury, Judgement of Fury and Holy Shield. 0.429 × 0.82 = 0.35 and 0.08 × 0.82 = 0.066, matching the Judgement and Holy Shield fits. Holy Strike (0.43) and Consecration (0.042) kept their Classic values.
-- Judgement of the Crusader: acts as +127 spell power against the judged target, and doesn't affect Retribution Aura. Judgement of Fury doesn't remove it. Details are in the [rotation guide](forever-prot-rotation.md#judgement-of-the-crusader).
+- The 4 Dec cut reduced coefficients for Seal of Fury, Judgement of Fury and Holy Shield. 0.429 × 0.82 = 0.35 and 0.08 × 0.82 = 0.066, matching the Judgement and Holy Shield fits. Consecration (0.042) kept its Classic value.
+- Judgement of the Crusader: acts as +127 spell power against the judged target, except on Holy Strike (+42.9% of the 127), and doesn't affect Retribution Aura. Judgement of Fury doesn't remove it. Details are in the [rotation guide](forever-prot-rotation.md#judgement-of-the-crusader).
 - Your white swings: 1.6% miss (with 3% hit), 2.6% dodged, 4.1% parried, 9.3% glancing at 84% damage, about 30% lost to mob armor.
 - Judgement misses 5.2% even with 3% hit (Precision covers melee only).
 - Pull size: about 2.5 mobs on average (1.27 incoming swings per second). Median unmitigated hit 164.
