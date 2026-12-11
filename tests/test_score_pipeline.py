@@ -199,5 +199,5 @@ class ScorePipeline(unittest.TestCase):
         self.assertRegex(text, r"\n  5\+ mobs  -\d")
         profiles = game.G.FPLGearScores.profiles
         self.assertEqual({profiles[i].label: profiles[i].samples for i in range(1, len(profiles) + 1)},
-                         {"Gahz'rilla": 1, "1 attacker": 2, "2-4 attackers": 5, "5+ attackers": 8})
+                         {"Gahz'rilla": 1, "1 attacker": 2, "2-4 attackers": 4, "5+ attackers": 9})
         self.assertIn("FPL upgrade score  vs Desert Ziggurat Drape", text)

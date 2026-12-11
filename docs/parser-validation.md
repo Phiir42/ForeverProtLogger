@@ -160,7 +160,7 @@ Without `--combatant`, the JSON file (all but `generated`), stdout and stderr ma
 ### Found while checking
 
 - The pull's `encounter` field misses most boss pulls. It is set when a pull opens, and a boss pull usually opens a moment before `ENCOUNTER_START` (at Zarmok, on a Judgement 2 ms before). Of the 173 pull links in the encounter records, the pull's own `encounter` names the boss on 80, is empty on 92 and names another boss on 1. The encounter records link pulls by overlap instead. The pull field is unchanged, so default output stays the same.
-- 9 encounters overlap no pull: seven Kresh kills and two Relic Guardian kills during which no hostile exchange involved you. Their `pulls` is empty; their `combatant` is still read.
+- 9 encounters overlap no pull: seven Kresh kills and two Relic Guardian kills during which no hostile exchange involved you. Their `pulls` is empty; their `combatant` is still read. Kresh carries the neutral reaction bit, which the parser did not take for an enemy at the time of this count ([below](#creatures-with-the-neutral-reaction-bit-2026-12-11)); the count has not been taken again.
 - The 23 Nov log stopped the parser at an `ENVIRONMENTAL_DAMAGE` line (23:40:09). The fix is described under "ENVIRONMENTAL_DAMAGE" below. Read since, that log adds 8 boss encounters, each with your line. That makes 173 encounters in the 19 logs, one for each of your 173 lines; the checks above cover the other 165.
 - The advanced block's last field is your average equipped item level, rounded down (above), not your level: 39 at levels 44–45, 40–41 at 46.
 
@@ -402,9 +402,11 @@ later ranks and a healing-only item.
 ## Pull simulator against the logs (2026-12-11)
 
 `pipeline/pull_sim_report.py --validate --runs 300` on two exports with their logs: Zul'Farrak of 9 December
-(snapshot #2, level 47, 17 pulls, 87 enemies of levels 44 to 47, 739 s) and Wailing Caverns of 9 December
-(snapshot #55, level 48, 25 pulls, 48 enemies of levels 17 to 21, 663 s). Ability damage from
-`ability_formulas.py`. The log side is Forever client output; the other side is simulation.
+(snapshot #2, level 47, 17 pulls, 96 enemies of levels 44 to 47, 743 s) and Wailing Caverns of 9 December
+(snapshot #55, level 48, 25 pulls, 52 enemies of levels 17 to 21, 684 s). Ability damage from
+`ability_formulas.py`. The two tables count creatures with the neutral reaction bit as attackers
+([below](#creatures-with-the-neutral-reaction-bit-2026-12-11)); the rules above them were counted before that,
+on the attackers with the hostile bit. The log side is Forever client output; the other side is simulation.
 [Pull simulator](model/pull-simulator.md) describes what a replay takes from the log and what it rolls.
 
 ### Rules measured for the simulator
@@ -450,63 +452,64 @@ Counted on the incoming swings and your damage events of those 42 pulls, pairing
 
 | Measure | Log, all pulls | Simulated | Bias | Typical error per pull | Pulls inside the 5-95% range |
 |---|---:|---:|---:|---:|---:|
-| Modeled threat | 248,631 | 252,186 | +1.4% | 4.0% | 88% of 17 |
-| Damage dealt | 107,128 | 109,384 | +2.1% | 4.4% | 94% of 17 |
-| White swings | 27,078 | 27,794 | +2.6% | 6.8% | 94% of 17 |
-| Seal of Fury | 11,481 | 11,679 | +1.7% | 5.6% | 94% of 17 |
-| Judgement | 10,664 | 10,758 | +0.9% | 6.1% | 82% of 17 |
-| Holy Strike | 5,701 | 5,887 | +3.3% | 14.6% | 88% of 17 |
-| Consecration | 24,268 | 24,622 | +1.5% | 3.3% | 88% of 17 |
-| Holy Shield | 11,089 | 11,693 | +5.5% | 14.4% | 59% of 17 |
-| Retribution Aura | 12,867 | 12,879 | +0.1% | 9.4% | 76% of 17 |
-| Shield spike | 3,980 | 4,072 | +2.3% | 17.7% | 88% of 17 |
-| Melee damage taken | 54,716 | 53,064 | -3.0% | 11.2% | 88% of 17 |
-| Your white swings | 414 | 409 | -1.2% | 3.2% | 100% of 17 |
-| Reckoning attacks | 106 | 103 | -3.2% | 12.1% | 100% of 17 |
-| Blocks | 227 | 233 | +2.5% | 17.3% | 88% of 17 |
-| Enemy misses | 62 | 53 | -14.7% | 37.5% | 88% of 17 |
-| Dodges | 39 | 57 | +47.0% | 75.2% | 88% of 17 |
-| Parries | 47 | 60 | +26.7% | 39.7% | 100% of 17 |
-| Crits taken | 33 | 27 | -16.7% | 52.7% | 94% of 17 |
-| Redoubt procs | 89 | 80 | -10.3% | 24.6% | 100% of 17 |
-| Holy Shield blocks | 127 | 123 | -3.0% | 11.4% | 94% of 17 |
-| Absorbed by Light's Fury | 4,224 | 3,698 | -12.4% | 19.2% | 93% of 14 |
-| Shield Specialization refunds | 109 | 104 | -4.1% | 10.6% | 100% of 17 |
-| Mana at the end | 8,759 | 8,324 | -5.0% | 12.4% | 88% of 17 |
+| Modeled threat | 258,913 | 261,385 | +1.0% | 3.6% | 88% of 17 |
+| Damage dealt | 112,630 | 114,741 | +1.9% | 3.9% | 94% of 17 |
+| White swings | 27,977 | 29,282 | +4.7% | 6.9% | 94% of 17 |
+| Seal of Fury | 11,833 | 12,149 | +2.7% | 6.2% | 94% of 17 |
+| Judgement | 10,664 | 10,764 | +0.9% | 5.9% | 82% of 17 |
+| Holy Strike | 5,787 | 5,872 | +1.5% | 12.8% | 88% of 17 |
+| Consecration | 26,066 | 25,833 | -0.9% | 3.3% | 94% of 17 |
+| Holy Shield | 12,226 | 12,330 | +0.9% | 11.8% | 59% of 17 |
+| Retribution Aura | 13,794 | 14,027 | +1.7% | 11.6% | 65% of 17 |
+| Shield spike | 4,283 | 4,484 | +4.7% | 17.3% | 88% of 17 |
+| Melee damage taken | 57,039 | 56,286 | -1.3% | 12.3% | 82% of 17 |
+| Your white swings | 429 | 431 | +0.4% | 3.0% | 100% of 17 |
+| Reckoning attacks | 110 | 112 | +1.7% | 11.3% | 100% of 17 |
+| Blocks | 244 | 256 | +5.0% | 17.3% | 88% of 17 |
+| Enemy misses | 68 | 58 | -14.4% | 33.2% | 94% of 17 |
+| Dodges | 43 | 63 | +47.1% | 75.0% | 88% of 17 |
+| Parries | 53 | 66 | +24.1% | 35.1% | 100% of 17 |
+| Crits taken | 34 | 30 | -10.3% | 47.0% | 100% of 17 |
+| Redoubt procs | 89 | 88 | -0.9% | 26.5% | 100% of 17 |
+| Holy Shield blocks | 128 | 130 | +1.5% | 12.5% | 88% of 17 |
+| Absorbed by Light's Fury | 4,496 | 3,894 | -13.4% | 19.8% | 86% of 14 |
+| Shield Specialization refunds | 109 | 110 | +1.0% | 10.6% | 100% of 17 |
+| Mana at the end | 8,793 | 8,775 | -0.2% | 10.3% | 94% of 17 |
 
 Modeled threat is each source's damage times its Righteous Fury multiplier; the log has no threat values. The
 typical error is the sum over pulls of the distance between the simulated mean and the log, as a share of the
 log's total. A pull's logged value should be inside the simulated 5-95% range about 90% of the time. Holy Shield's
-59% says its damage per pull varies more in the log than in the simulation. The absorb comparison leaves out the
+59% says its damage per pull varies more in the log than in the simulation. White swings are 4.7% high in damage
+with the count of swings 0.4% high. The absorb comparison leaves out the
 three pulls with Templar's Bulwark, whose absorb the log does not separate.
 
 ### Wailing Caverns
 
 | Measure | Log, all pulls | Simulated | Bias | Typical error per pull | Pulls inside the 5-95% range |
 |---|---:|---:|---:|---:|---:|
-| Modeled threat | 285,365 | 272,861 | -4.4% | 6.9% | 84% of 25 |
-| Damage dealt | 123,917 | 117,516 | -5.2% | 7.6% | 84% of 25 |
-| White swings | 54,788 | 51,262 | -6.4% | 11.1% | 84% of 25 |
-| Seal of Fury | 15,576 | 15,369 | -1.3% | 7.9% | 88% of 25 |
-| Judgement | 16,777 | 16,282 | -3.0% | 15.9% | 76% of 25 |
-| Holy Strike | 10,283 | 10,428 | +1.4% | 13.6% | 80% of 25 |
-| Consecration | 13,642 | 13,425 | -1.6% | 3.3% | 84% of 25 |
-| Holy Shield | 9,300 | 7,897 | -15.1% | 23.2% | 72% of 25 |
-| Retribution Aura | 1,190 | 888 | -25.4% | 36.8% | 72% of 25 |
-| Shield spike | 2,361 | 1,966 | -16.7% | 24.4% | 80% of 25 |
-| Melee damage taken | 1,874 | 1,504 | -19.7% | 24.1% | 88% of 25 |
-| Your white swings | 444 | 423 | -4.8% | 8.7% | 80% of 25 |
-| Blocks | 133 | 112 | -15.6% | 23.4% | 92% of 25 |
-| Enemy misses | 39 | 39 | -0.7% | 55.3% | 96% of 25 |
-| Dodges | 28 | 37 | +30.4% | 68.5% | 100% of 25 |
-| Parries | 41 | 43 | +4.0% | 45.7% | 100% of 25 |
-| Shield Specialization refunds | 80 | 66 | -17.6% | 28.2% | 92% of 25 |
-| Mana at the end | 26,804 | 24,311 | -9.3% | 9.6% | 44% of 25 |
+| Modeled threat | 298,219 | 284,320 | -4.7% | 6.8% | 84% of 25 |
+| Damage dealt | 129,348 | 122,411 | -5.4% | 7.1% | 84% of 25 |
+| White swings | 56,395 | 52,975 | -6.1% | 10.9% | 84% of 25 |
+| Seal of Fury | 16,525 | 16,276 | -1.5% | 8.1% | 88% of 25 |
+| Judgement | 18,253 | 17,326 | -5.1% | 13.9% | 84% of 25 |
+| Holy Strike | 10,720 | 10,837 | +1.1% | 13.7% | 84% of 25 |
+| Consecration | 13,993 | 13,761 | -1.7% | 3.3% | 84% of 25 |
+| Holy Shield | 9,794 | 8,294 | -15.3% | 23.5% | 76% of 25 |
+| Retribution Aura | 1,190 | 888 | -25.4% | 36.7% | 72% of 25 |
+| Shield spike | 2,478 | 2,054 | -17.1% | 25.5% | 76% of 25 |
+| Melee damage taken | 1,874 | 1,505 | -19.7% | 24.1% | 88% of 25 |
+| Your white swings | 468 | 445 | -4.8% | 8.0% | 80% of 25 |
+| Blocks | 140 | 117 | -16.2% | 24.7% | 92% of 25 |
+| Enemy misses | 41 | 41 | -0.9% | 59.0% | 96% of 25 |
+| Dodges | 31 | 38 | +23.5% | 69.4% | 100% of 25 |
+| Parries | 41 | 45 | +8.9% | 42.9% | 100% of 25 |
+| Shield Specialization refunds | 84 | 69 | -18.1% | 28.3% | 88% of 25 |
+| Mana at the end | 26,721 | 24,064 | -9.9% | 10.3% | 48% of 25 |
 
 This run is 28 levels below the character and under world buffs, so it tests the rules far outside the levels
 they were measured at. Three things in it are not modeled:
 
-- In pulls 13 and 27 the time between white swings is about 1.2 s instead of the sheet's 1.65 s (20 of 25 and 22
+- In pulls 15 and 29 the time between white swings is about 1.2 s instead of the sheet's 1.65 s (20 of 25 and 22
   of 24 gaps; 27 swings each against 20 simulated). Eight pulls start with an attack power 175 above the others.
   The effect behind either is not identified.
 - The global cooldown is 1.30 s under Warchief's Blessing's 15% haste: 32 pairs of consecutive casts on the
@@ -519,14 +522,13 @@ The damage taken in this run is 3 a second.
 
 ### Open
 
-- Enemies dodge less than the sheet plus the level term in both runs: 4.9% of 802 swings against 7.1% in
-  Zul'Farrak, 8.5% of 328 against 11.3% in Wailing Caverns. Parries are low in Zul'Farrak only (5.9% against
-  7.5%). By attacker count the Zul'Farrak dodge share is 6.9% (1 attacker, 87 swings), 4.0% (2-3, 302), 4.6%
-  (4-5, 284) and 6.2% (6 or more, 129), so swings from behind do not explain it. A table over all logs by level
-  gap would settle whether the sheet or the level term is off.
-- Light's Fury absorbs 12% more in the Zul'Farrak log than simulated, where the simulated pool is 88% of the
+- Enemies dodge less than the sheet plus the level term in both runs: 43 dodges in the 888 Zul'Farrak swings
+  against 63 simulated, 31 in the 354 Wailing Caverns swings against 38. Parries are low in Zul'Farrak only (53
+  against 66). Counted before the neutral rule, the Zul'Farrak dodge share by attacker count was 6.9% (1
+  attacker, 87 swings), 4.0% (2-3, 302), 4.6% (4-5, 284) and 6.2% (6 or more, 129). Which attackers stood behind
+  you is not measured here.
+- Light's Fury absorbs 13% more in the Zul'Farrak log than simulated, where the simulated pool is 88% of the
   latest seal hit.
-- Redoubt procs are 89 in the log against 80 simulated at 10% per swing (11.1% of 802 swings).
 - Krol'dok and Badlands sessions have no export with a matching log and are not replayed.
 
 ## Blocks hidden by a full absorb (2026-12-11)
@@ -547,3 +549,43 @@ and 97 and 77 in Krol'dok. The spike line always follows the absorbed swing at a
 0.026 s in Zul'Farrak and 0.009 to 0.038 s in Krol'dok (n 97). The nearest spike that is not matched comes 0.456 s
 after an absorbed swing. The other logs have not been parsed again, and the model's built-in `HS_BLOCK`,
 `REDOUBT` and `SPIKE_PER_BLOCK` were pooled from the blocks the log shows.
+
+## Creatures with the neutral reaction bit (2026-12-11)
+
+A creature whose unit flags carry the neutral reaction bit (0x20) keeps that bit while it fights. The parser
+took only the hostile bit (0x40) for an enemy, so these creatures were in no pull: not among the attackers, not
+in `incoming_melee`, and your damage to them was not counted. Counted on `SWING_DAMAGE` and `SWING_MISSED`
+lines aimed at you in the seven logs of 6 to 10 December:
+
+| Log | Creature, flags | Swings at you |
+|---|---|---:|
+| 8 December, Zul'Farrak | Scarab, 0xa28 and 0x10a28 (9 GUIDs) | 84: 45 hits, 16 absorbed in full, 7 blocked in full, 6 misses, 4 dodges, 6 parries |
+| 9 December, Wailing Caverns | Kresh, 0x10a28 | 19 |
+| 9 December, Wailing Caverns | Deviate Guardian, 0xa28 | 2 |
+| 6 December, Uldaman | Stonevault Oracle, 0xa28 | 2 |
+
+Your damage events on creatures with the neutral bit: 221 on the 9 Scarabs, 104 on Kresh, 1 on a Snake that never
+attacked. One spell hit on you comes from a creature with the friendly bit (a Krol'dok Shaman with flags 0x1112,
+6 December) and stays out.
+
+With the neutral bit accepted (`parse_combatlog.is_hostile_npc`), the 8 December log parses as follows.
+Krol'dok Stronghold is unchanged (40 pulls, 1,934 swings, 194 attackers). Zul'Farrak keeps its 19 pulls and their
+start times, and goes from 804 to 888 swings, 77 to 86 attackers and 739 to 743 s; 81 of the 84 Scarab swings were
+inside a pull's time before, and 3 extend pulls 43 and 51. Pulls 43, 48, 49, 50, 51, 52 and 57 gain 6, 8, 12, 7,
+6, 15 and 30 swings. Fully absorbed swings in Zul'Farrak go from 39 to 55, of which 23 have the shield spike
+(`block_absorbed`), up from 17. The 9 December log goes from 29 to 31 pulls: a Kresh fight of 8 s and two swings
+of a Deviate Guardian are pulls now, and two pulls that had a Deviate Crocolisk as their one attacker also have
+Kresh and start earlier (by 4.5 s and 0.3 s).
+
+In the simulator's Zul'Farrak replay the Scarabs' swings use Holy Shield charges, proc Redoubt and Reckoning and
+give Shield Specialization refunds. With them counted on both sides, Redoubt procs are 89 in the log against 88
+simulated (80 before), refunds 109 against 110 (104), Holy Shield's damage is 0.9% high (5.5%), mana at the end
+0.2% low (5.0%), melee damage taken 1.3% low (3.0%) and modeled threat 1.0% high (1.4%).
+
+A Zul'Farrak export written before the change (`fpl_inputs_zulfarrak_2026-12-09.json`) pairs with the log again:
+`match_recordings` reads the attacker count and length of its 17 pulls from the log, and the encounter groups
+become 1 boss pull, 2 with one attacker, 4 with 2-4 and 9 with 5 or more (5 and 8 before: pull 57 has 3 trolls and
+2 Scarabs). The stored Wailing Caverns export does not pair, because two of its pulls start at another time, and
+was exported again for the table above. `rotation_report.py` on a fresh Zul'Farrak export found no legal schedule
+for pull 57 in its timed search and stopped; the search now returns the fixed casts alone for such a pull.
+
