@@ -33,7 +33,7 @@ expects.
 | `test_score_pipeline.py` | Runs the score generator and loads its Lua output through the installed addon's `.toc`. |
 | `test_encounter_scores.py` | `model/encounter_scores.py`: per-encounter item scores (set bonuses, dual slots, lost hit, unmodeled effects), worn-item values and aura values. |
 | `test_prescore_items.py` | `pipeline/prescore_items.py`: candidate lists become item records the gear scorer accepts. |
-| `test_gear_plan.py` | `pipeline/gear_plan.py`: scores averaged over the recorded pulls, totals per place (best item per slot, one for a worn set), the upgrade order per slot, the report's tables, and the places and drop chances in `config/candidates/levels_48_60.yaml`. |
+| `test_gear_plan.py` | `pipeline/gear_plan.py`: scores averaged over the recorded pulls, totals per place (best item per slot, one for a worn set), the upgrade order per slot, the report's tables and summary line, and the places and drop chances in `config/candidates/levels_48_60.yaml`. |
 | `test_ability_formulas.py` | `model/ability_formulas.py` and `pipeline/rotation_theory.py`, with no SavedVariables or logs. |
 | `test_pull_sim.py` | `model/pull_sim.py` and `pipeline/pull_sim_report.py`: the simulator's rules one at a time, its long-run block and Reckoning rates against the rate model, the replay of a hand-made recorded pull, and the priority order ranking. With the local Zul'Farrak export, SavedVariables and log it also checks the replay against the log; without them that test skips. |
 | `test_talent_path.py` | `pipeline/talent_path.py`: talent rows and per-rank numbers from the saved tree, which points are open, the search on made-up build values (a closed row reached as early as the points allow, a talent that pays at its last rank, points already free, the weight of the last build), and the talents' effects on a made-up character through the simulator. |
@@ -48,7 +48,7 @@ expects.
 | `test_redoubt.py` | Redoubt in the swing simulator: by default every melee swing at you can proc it. |
 | `test_resistance.py` | Resistance in the model: it scales the logged magic damage of its school by the change in the average resisted. |
 | `test_target_effects.py` | Effects on the target: `fpl_export`'s aura tracking on mobs, the hits left out of the damage values, and `pipeline/target_effects.py`'s survey. Also the log scan's mark on swings taken under Iron Creed's aura. |
-| `test_fpl_refresh.py` | `pipeline/fpl_refresh.py`: choosing the run and the reference export, installing the tables, and the watcher's retries, step timeouts and file-error guards. |
+| `test_fpl_refresh.py` | `pipeline/fpl_refresh.py`: choosing the run and the reference export, installing the tables, the upgrade plan step, and the watcher's retries, step timeouts and file-error guards. |
 | `test_docs_flags.py` | Every command-line flag of a pipeline script is described in `docs/pc-tools.md` under the heading that names the script. |
 | `test_import_paths.py` | The pipeline and model modules the tests import come from this checkout. |
 | `local_data.py` | Where tests that read recorded data find the SavedVariables (`inputs\sv-pinned\` first), and the skip message when a snapshot they need is slimmed. |

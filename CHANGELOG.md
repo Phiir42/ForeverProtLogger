@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-12-11: upgrade plan in the background refresh
+
+Scripts only; the addon is unchanged.
+
+- `fpl_refresh.py` rewrites `inputs/gear-plan.md` on every refresh: `gear_plan.py` with `--harder 5 1.5` on the refresh's export and `config/candidates/levels_48_60.yaml`. A plan step that fails or runs past the step time limit leaves the last plan and holds back nothing else.
+- `gear_plan.py --quiet`, with `--report`, prints one summary line instead of the plan.
+
 ## 2026-12-11: gear plan for levels 48 to 60
 
 - `pipeline/gear_plan.py` scores a candidate list and prints an upgrade plan: the dungeons and other sources compared (best item per slot, what you can equip now, expected gain per clear from the drop chances), each one's items that beat the worn item, and the order of upgrades per slot. `--harder LEVELS HIT_SCALE` adds a score against stronger enemies.

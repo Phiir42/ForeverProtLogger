@@ -143,6 +143,10 @@ class Report(unittest.TestCase):
         self.assertIn("| Waist | 50 | Crafted Belt | +18 | +16 | Other sources: Blacksmithing 270 |", text)
         self.assertIn("## Spire (levels 55-60)", text)
 
+    def test_the_summary_line_counts_scored_and_listed_items(self):
+        some = [dict(score=3.0, harder=None), dict(score=0.2, harder=0.9), dict(score=-1.0, harder=0.1)]
+        self.assertEqual(gp.summary(some, Path("out.md")), "3 items scored, 2 listed; plan written to out.md.")
+
     def test_a_score_that_rounds_to_zero_has_no_sign(self):
         self.assertEqual([gp.fmt(x) for x in (-0.04, 0.0, 0.04, -0.06, 9.94, 9.96, None)],
                          ["0.0", "0.0", "0.0", "-0.1", "+9.9", "+10", "—"])
