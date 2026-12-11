@@ -16,6 +16,11 @@ Scripts and model only; the addon is unchanged. [Pull simulator](docs/model/pull
 - The simulator's formula table adds Classic's level term to white swing crits (0.04% per point of skill
   difference), and with formulas it uses the model's pooled Holy Shield and Redoubt block bonuses in place of
   the export's.
+## 2026-12-11: talent order to 60 and consumables by value per gold
+
+- `pipeline/talent_path.py` orders the talent points from the saved build to level 60. It reads the saved talent tree, runs each build through the rotation simulator on 1, 2 and 4 enemies, and picks the order whose builds are worth most summed over the levels. `--drop "Pursuit of Justice"` prices keeping a talent against freeing its points.
+- `pipeline/consumables.py` values the 65 consumables of `config/consumables.yaml` (elixirs, flasks, food, weapon oils, scrolls, potions and armor kits, from Wowhead's Forever tooltips) with the stat model and ranks them by value per gold per hour. Its report lists what to buy in order.
+- `pipeline/auction_prices.py` reads the prices from Auctionator's SavedVariables file (price database version 8).
 
 ## 2026-12-11: open model values measured from the logs
 
