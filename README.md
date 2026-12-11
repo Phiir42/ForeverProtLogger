@@ -32,10 +32,11 @@ pipeline/            PC pipeline: parse_combatlog.py (native log), fpl_export.py
                      prescore_items.py (items not yet owned), gear_plan.py (upgrade plan by dungeon),
                      rotation_observations.py, rotation_conditions.py,
                      rotation_ranks.py, rotation_report.py, rotation_theory.py, shieldsworn_respec.py,
-                     fpl_refresh.py (background rebuild), level_gap_outcomes.py, reckoning_rate.py, redoubt_rate.py;
-                     requirements.txt
-config/              constants.yaml (paths and game data), candidates/ (item lists for prescore_items.py and
-                     gear_plan.py)
+                     talent_path.py (talent order to 60), consumables.py and auction_prices.py (consumables by
+                     value per gold), fpl_refresh.py (background rebuild), level_gap_outcomes.py, reckoning_rate.py,
+                     redoubt_rate.py; requirements.txt
+config/              constants.yaml (paths and game data), consumables.yaml (consumable effects),
+                     candidates/ (item lists for prescore_items.py and gear_plan.py)
 tools/               deploy.ps1, install-refresh-task.ps1
 model/               stat-weight model (forever_prot_weights_model.py), its modes (model_modes.py), encounter_scores.py,
                      ability_formulas.py, rotation_search.py, rotation_calibration.py
@@ -115,6 +116,8 @@ The search defaults to half-second decisions and up to 128 candidate states at e
 `--length` and `--start-mana` set the pull (default: the export's median pull), `--mob-armor` the armor (default: the export's, or an estimate from the mob level), `--recorded` uses the sheet with its buffs, and `--set SP=120 AP=500 MOB_RAW_HIT=500` changes character and enemy values (a different AP moves the weapon's damage). `--check` compares the formula values with each export's log values and runs the search with both. `rotation_report.py --formulas` uses the same formula values for the recorded pulls. `build_item_scores.py --formulas` scores gear with them, for each encounter's enemy level.
 
 The search also reports damage taken per second for each order and the order that takes least. `--min-prevention 0.9` picks the highest-threat order that prevents at least 90% of the most damage any order prevents (Holy Shield's blocks, mostly). `--shieldsworn` reruns each fight with Forever's Shieldsworn talent: Holy Strike every 6 s instead of 10, and each landed strike deals one Holy Shield hit while Holy Shield is up and procs Shield Specialization, neither spending a charge. Its spell blocking is not modeled. `pipeline/shieldsworn_respec.py --inputs <export>` prices the respec: Shieldsworn needs 30 Protection points, so a 27/12 build moves Pursuit of Justice and two more Retribution points into Shieldsworn and three of Iron Creed, Toughness and Anticipation, and each build is simulated in each fight. In `rotation_theory.py`, `--set LEVEL=30 SP=20 ...` describes another character: each ability's rank, damage and mana cost follow the level, and abilities it can't have yet are left out (talents by their row: Swift Judgement 25, Holy Shield 30, Shieldsworn 40). Seal of the Crusader is left out below the export's level (its ranks aren't parsed). Give its other stats, and the enemies' swings, with `--set`; passive talents stay the export's, and the report says so.
+
+`pipeline/talent_path.py --inputs <export>` orders the talent points from the saved build to level 60 with the same simulator: one point per level, each build valued against today's in Stamina equivalents, and the order chosen by the sum over the levels. `--drop "Pursuit of Justice"` adds the order with that talent's points freed, to show what keeping it costs. `pipeline/consumables.py --inputs <export>` values the consumables in [`config/consumables.yaml`](config/consumables.yaml) with the stat model and ranks them by value per gold per hour, at the prices of your last Auctionator scan. [PC tools](docs/pc-tools.md#talent-order-to-60-talent_pathpy) has the options of both.
 
 Two values no tooltip shows come from the logs: Retribution Aura gains 0.056 per spell power (its tooltip shows none), and Judgement crits 6.6 points below the sheet's crit. Judgement of the Crusader adds 42.9% of its value to a Holy Strike and each other ability's spell power coefficient times its value; the measurements are in [parser validation](docs/parser-validation.md#open-model-values-measured-from-the-logs-2026-12-11).
 
