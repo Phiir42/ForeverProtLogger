@@ -1,10 +1,35 @@
 # Changelog
 
-## Gear plan for levels 48 to 60 (2026-12-11)
+## 2026-12-11: gear plan for levels 48 to 60
 
 - `pipeline/gear_plan.py` scores a candidate list and prints an upgrade plan: the dungeons and other sources compared (best item per slot, what you can equip now, expected gain per clear from the drop chances), each one's items that beat the worn item, and the order of upgrades per slot. `--harder LEVELS HIT_SCALE` adds a score against stronger enemies.
 - `config/candidates/levels_48_60.yaml` lists 326 items with Forever stats from Zul'Farrak, Maraudon, Alcaz Prison, Sunken Temple, Blackrock Depths, Dire Maul, Blackrock Spire, Blackmaw Hold, Scholomance, Stratholme and The Shaper's Terrace, plus crafted, vendor and world-drop items. Each item names its place, its source and the drop chance Wowhead lists.
 - `build_item_scores.build` takes `adjust_fight`, a function applied to each encounter's measured fight inputs before scoring.
+
+## 2026-12-11: open model values measured from the logs
+
+Scripts and model only; the addon is unchanged. The measurements are in `docs/parser-validation.md`.
+
+- Holy Strike: the weapon part counts attack power over a 2.4 s swing whatever the weapon's speed
+  (`HSTRIKE_NORM_SPEED`), the whole strike is Holy, and the spell power coefficient is the tooltip's 0.1875. The
+  fitted extra 0.054 per spell power is removed. A weapon's speed no longer changes Holy Strike; only its damage
+  range does. The export takes the weapon part off logged hits at 2.4 s as well, so `HSTRIKE_BASE` from an export
+  made before this change is about 8 too high until the next refresh.
+- Judgement of the Crusader is a model input of its own (`target_holy`): Holy Strike gains 42.9% of its value,
+  the other Holy abilities their spell power coefficient times it, Retribution Aura nothing. The rotation
+  calibration had given Holy Strike its spell power coefficient, +24 to +31 per strike under the 127 debuff
+  where the logs show +54.4.
+- Attack power adds damage per swing at the main-hand weapon's own speed (`W_SPEED`, read from the export's
+  worn weapon). A sheet recorded under a haste buff used its shortened attack speed there.
+- Armor: K = 400 + 85 x attacker level at every level. The branch for level 60 and above (7,285 at 63) is gone;
+  the planner's own figure gives 5,754 at 63. Armor is worth more against level 60+ attackers than before.
+- The model's built-in Holy Strike numbers are rank 6's tooltip (24.9 + 0.1875 x spell power). In the default
+  output spell power's weight falls about 5% (1.66 to 1.58 single target), Strength's rises about 5%, and the
+  others move 4% or less.
+- The export's Improved Righteous Fury check compares swings taken under Iron Creed's aura apart and reports the
+  aura's own reduction (`checks.imp_rf.with_iron_creed`): 2% at rank 1.
+- `workflow/IN_GAME_CHECKS.md` lists what the logs can't give yet: Iron Creed's later ranks, the Flurry Axe proc
+  rate, a healing-only item.
 
 ## 0.5.6 (2026-12-10): movement and swim speed
 

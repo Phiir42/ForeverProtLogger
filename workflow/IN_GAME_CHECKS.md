@@ -178,3 +178,23 @@ not enough.
 - [ ] **Pull.** After one pull, `/fpl pulls 1` lists it with its time, length and zone.
 - [ ] **Rotation.** `/fpl rotation` hides or shows the rotation panel; type it again to put it back.
 - [ ] **Reload.** `/reload` gives no Lua error, and `/fpl pulls 1` still lists the pull.
+
+## Measurements that need play (2026-12-11)
+
+The 24 logs through 10 December could not settle these. Combat logging is on in every zone by default
+(`/fpl` shows it), and the next refresh reads the new log.
+
+- [ ] **Iron Creed, ranks 2 and 3.** Rank 1 is 2% (58 of 58 logged hits). Open the talent window and hover Iron
+  Creed: write down the "Next rank" line's damage reduction, and after taking that rank the one after it. With
+  rank 2 or 3 taken, tank one dungeon with Righteous Fury up and use Holy Strike on cooldown. The export then
+  prints "with Iron Creed up as well ... Iron Creed takes off N%"; about 60 swings taken under the aura give
+  N within half a point.
+- [ ] **Flurry Axe proc rate.** With a Flurry Axe in the main hand, fight for about 5 minutes (200 landed white
+  swings; any enemies, the normal rotation). The log's `SPELL_EXTRA_ATTACKS` lines name the proc, so Reckoning's
+  extra attacks do not mix in. 200 swings give the rate within about 2 points; a full dungeon run within 1.
+- [ ] **A healing-only item.** If an item reads "Increases healing done by up to X" with no damage part, hover
+  Seal of Fury in the spellbook out of combat and write down the "inflicts A to B" numbers, equip the item,
+  and read them again. One third of X as spell power raises both by 0.35 x X / 3. Then `/reload` so the snapshot
+  has it.
+- [ ] **Holy Strike's tooltip at each new level.** After each level up, `/fpl snapshot force` out of combat. The
+  saved spellbook shows whether the rank's "additional A to B" grows with level at the same spell power.

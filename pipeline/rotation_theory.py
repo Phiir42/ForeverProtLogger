@@ -91,7 +91,7 @@ class Character:
         if "AP" in overrides and not {"W_MIN", "W_MAX"} & overrides.keys():
             # The model adds attack power to the weapon's damage only as a change from the sheet's (14 AP per
             # point of DPS), so a different AP moves the weapon damage here.
-            shift = (overrides["AP"] - char["AP"]) / 14 * char["SPEED"]
+            shift = (overrides["AP"] - char["AP"]) / 14 * (char.get("W_SPEED") or char["SPEED"])
             char.update(W_MIN=char["W_MIN"] + shift, W_MAX=char["W_MAX"] + shift)
         self.char = {**char, **overrides}
 

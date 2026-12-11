@@ -1,5 +1,6 @@
 """Tests for effects on the target: fpl_export's aura tracking on mobs, the hits it leaves out of the damage
-values (scan_logs, target_effects_check), and pipeline/target_effects.py's survey.
+values (scan_logs, target_effects_check), and pipeline/target_effects.py's survey. Also scan_logs' mark on the
+swings you take under Iron Creed.
 
 The synthetic log follows the Forever client's advanced log lines (see test_threat_join.py). A last test reads the
 6 December Krol'dok log when it is on this machine.
@@ -147,6 +148,44 @@ class Tracking(unittest.TestCase):
         self.assertIsNone(fe.changed_on_target(d(28, None), cfg))
         self.assertFalse(fe.changed_on_target(d(126, 120), cfg), "5% of a large base is rounding's share too")
         self.assertTrue(fe.changed_on_target(d(132, 120), cfg))
+
+
+def swing(sec, amount, base, event="SWING_DAMAGE"):
+    """A mob's whole swing on the tester: SWING_DAMAGE carries the mob's block (level 45), SWING_DAMAGE_LANDED the
+    tester's (armor 4700)."""
+    block = ADV if event == "SWING_DAMAGE_LANDED" else ",".join(
+        [MOB_A, "0000000000000000", "1700", "1745", "142", "0", "1387", "0", "0", "0", "1", "0", "0", "0", "-1.0",
+         "-2.0", "1415", "1.0", "45"])
+    return (f'{stamp(sec)}  {event},{MOB_A},"Mob",{HOSTILE},0x80000000,{ME},"Tester",0x511,0x80000000,{block},'
+            f"{amount},{base},-1,1,0,0,0,nil,nil,nil")
+
+
+class IronCreedScan(unittest.TestCase):
+    """scan_logs marks the swings taken while Iron Creed's aura is up (6 s after a Holy Strike)."""
+
+    def taken(self, lines):
+        consts = copy.deepcopy(fe.load_constants())
+        consts["character"]["guid"] = ME
+        with tempfile.TemporaryDirectory() as tmp:
+            log = os.path.join(tmp, "WoWCombatLog-121226_205955.txt")
+            with open(log, "w", encoding="utf-8", newline="\r\n") as fh:
+                fh.write("\n".join([LOG[0], *lines]) + "\n")
+            matched = [dict(log=os.path.basename(log), t_start=0.0, t_end=100.0)]
+            fe.scan_logs([log], matched, consts, [])
+        return [(row[0], row[-1]) for row in matched[0]["_taken"]]
+
+    def pair(self, sec, amount):
+        return [swing(sec, amount, 200), swing(sec, amount, 200, "SWING_DAMAGE_LANDED")]
+
+    def test_up_from_apply_or_refresh_until_removed(self):
+        creed = lambda sec, event: aura(sec, ME, ME, 1311033, "Iron Creed", event, dst_flags="0x511")
+        lines = [*self.pair(1, 80), creed(2, "SPELL_AURA_APPLIED"), *self.pair(3, 78),
+                 creed(7, "SPELL_AURA_REFRESH"), *self.pair(12, 78), creed(13, "SPELL_AURA_REMOVED"), *self.pair(14, 80)]
+        self.assertEqual(self.taken(lines), [(80, False), (78, True), (78, True), (80, False)])
+
+    def test_a_missing_removal_ends_with_the_auras_duration(self):
+        creed = aura(2, ME, ME, 1311033, "Iron Creed", dst_flags="0x511")
+        self.assertEqual(self.taken([creed, *self.pair(7, 78), *self.pair(9, 80)]), [(78, True), (80, False)])
 
 
 class ScanAndSurvey(unittest.TestCase):

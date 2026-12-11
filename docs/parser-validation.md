@@ -75,10 +75,10 @@ Pulls use a 5 s gap: a pull ends 5 s after the last hostile exchange involving y
 | Holy Shield | 90.6 + 0.059 (± 0.009) | 89.5 + 0.064 (± 0.005) | 88.1 + 0.082 (± 0.001), rank 2 |
 | Retribution Aura | 12.4 + 0.056 | 12.0 + 0.054 (± 0.001) | 13.2 + 0.041, rank 3 → 4 |
 | Consecration tick | 17.6 + 0.037 | 12.8 + 0.048 | not usable (ticks past 4 targets mixed in) |
-| Holy Strike | 0.43 per SP | not usable | not usable |
+| Holy Strike | 0.43 per SP (measured since: 0.1875, [below](#holy-strike)) | not usable | not usable |
 
 SP takes only 2–4 distinct values per log (group buffs), so these fits are only as good as that spread. Two fits need more work before the export script uses them:
-- Holy Strike also scales with weapon damage, so a fit against SP alone is incomplete.
+- Holy Strike also scales with weapon damage, so a fit against SP alone is incomplete. The fit with the weapon part is under [Holy Strike](#holy-strike).
 - Consecration ticks need to be limited to casts that hit at most 4 targets.
 
 ## Found while validating
@@ -285,3 +285,116 @@ crits may be ones the tooltip excludes. Rank 4 procs on 25.5% of blocks, not the
 (`RECK_BLOCK=0.32`, "linear from the 3/5 tooltip"). Its tooltip was never saved, so the rank-4 chance may be
 lower than a straight line. The model reads both chances from the current tooltip, which is rank 5, so the model's
 output does not change.
+
+## Open model values measured from the logs (2026-12-11)
+
+All 24 logs on disk (7 November to 10 December, levels 19 to 48), every event with Phiir as source or target. A
+damage event carries the amount dealt and a base figure from before armor, crits and the target's own modifiers;
+the advanced block gives the attacker's level on `SWING_DAMAGE` and the target's armor on the paired
+`SWING_DAMAGE_LANDED` and on spell damage. Amounts run 0.3 to 0.8 above base x factor (the base is a floored whole
+number), so each fit has a free rounding offset. One-off scripts made these; the method of each is given so it can
+be redone. Tags: Forever client output throughout, no mock.
+
+### Armor constant
+
+Reduction = armor / (armor + K). The fit scales the Classic K = 400 + 85 x attacker level.
+
+| Swings | Attacker levels | n | K against the formula |
+|---|---|---:|---:|
+| Taken, 7-23 Nov (no Improved Righteous Fury), base 60 or more | 15-41 | 7,896 | 0.999 +/- 0.003 |
+| Taken, 5-9 Dec, Righteous Fury up (x0.88) | 35-47 | 1,915 | 1.001 +/- 0.001 |
+| Dealt (white, crits fitted with the plain hits) at level 39 | 39 | | 1.014 +/- 0.013 |
+| Dealt at level 44 | 44 | | 1.008 +/- 0.003 |
+| Dealt at level 46 | 46 | | 1.010 +/- 0.002 |
+| Dealt at level 48 | 48 | | 0.998 +/- 0.005 |
+
+By mob-level band the first row runs 0.994 to 1.022. The in-game talent planner shows 6,294 armor as 52.24%
+against a level 63 attacker, which is K = 5,754; 400 + 85 x 63 is 5,755. The Classic branch for level 60 and
+above (467.5 x level - 22,167.5) gives 7,285 there. `armor_constant()` is 400 + 85 x level at every level. No
+attacker above 48 is logged.
+
+### Holy Strike
+
+3,406 damage events in 3,675 casts, one event per cast.
+
+- School: Holy on every event. Amount / base has a median of 1.011 in each band of target armor from 0-500 to
+  4,000-9,000, so armor does not reduce any part of it.
+- Outcomes: 65 misses, 105 dodges, 82 parries, 8 immune, 5 absorbed; 78 hits partly blocked; no partial resist.
+  Crits 12.98% of hits at x2.03.
+- Weapon part. Within one weapon the base rises with the mean white swing (which rises with attack power at the
+  weapon's speed). If the strike took attack power at the weapon's speed the slope would be the tooltip's weapon
+  share; at a fixed 2.4 s it is the share x 2.4 / weapon speed. Fitted swing time per weapon:
+
+  | Weapon speed | Rank (weapon share) | Fitted swing time |
+  |---|---|---:|
+  | 2.6 s | 3 (32%) | 2.51 +/- 0.16 |
+  | 2.6 s | 4 (36%) | 2.52 +/- 0.16 |
+  | 2.4 s | 4 | 2.06 +/- 0.32 |
+  | 2.1 s | 5 (39%) | 2.24 +/- 0.21 |
+  | 2.2 s | 5 | 2.53 +/- 0.17 |
+  | 1.9 s | 6 (43%) | 2.42 +/- 0.07 |
+
+  Rank 6 (5-9 Dec, 668 hits): base = 17.48 (+/- 1.52) + 0.548 (+/- 0.017) x white mean + 0.197 (+/- 0.006) x spell
+  power; 0.43 x 2.4 / 1.9 is 0.543. Residual rms: 3.62 with the 2.4 s swing, 3.80 with the old extra 0.054 per
+  spell power, 3.82 with the tooltip alone. The extra spell power term fitted beside the 2.4 s swing is 0.0095 +/-
+  0.0064.
+- Spell power: rank 6's tooltip reads 34-41, 37-44, 40-47 and 49-56 at 67, 83, 99 and 147 spell power: 24.94 +
+  0.1875 x spell power. Lower ranks' fitted slopes: rank 3 0.093, rank 4 0.149 to 0.176, rank 5 0.209.
+- Level of agreement: on 9 Dec (level 48, white mean 114.0, so 575 attack power, 147 spell power) 0.43 x (36 +
+  575 / 14 x 2.4) + 24.94 + 0.1875 x 147 = 110.3 against a mean base of 109.35 on 49 hits. The formula is above
+  the mean base by 2.8 on 5 Dec (level 44), 3.8 on 6 Dec (45-46) and 2.3 on 8 Dec (46-47). The floored base
+  explains about 1. The rest would fit a rank bonus that grows with level until 47 (the tooltip is the same at 47
+  and 48); no tooltip from 44 to 46 was saved.
+
+### Judgement of the Crusader, per ability
+
+Amount less base on hits under the debuff, against hits without it:
+
+| Ability | Debuff value | Gain per hit | Gain / value | Spell power coefficient |
+|---|---:|---:|---:|---:|
+| Holy Strike | 127 | +54.35 (n 49) | 0.428 | 0.1875 |
+| Holy Strike | 92 | +39.35 (n 165) | 0.428 | |
+| Holy Strike | 58 | +24.9 (n 68) | 0.429 | |
+| Holy Strike | 35 | +15.4 (n 24) | 0.440 | |
+| Judgement of Fury | 127 | +44.4 | 0.350 | 0.3513 |
+| Seal of Fury | 127 | +10.2 | 0.080 | 0.0862 |
+| Consecration tick | 127 | +5.0 | 0.039 | 0.0406 |
+| Holy Shield | 127 | +8.2 | 0.064 | 0.0625 |
+| Retribution Aura | 127 | 0 | 0 | 0.056 fitted |
+
+Holy Strike's weapon share changes with rank (32% to 43%) and the gain stays at 42.9% of the value, so the gain
+is 3/7 of the debuff and not the weapon share. The model's `C_HSTRIKE_TARGET` is 3/7; the other abilities take
+their spell power coefficient.
+
+### Iron Creed and Improved Righteous Fury
+
+Iron Creed 1/3 on 9 Dec (aura 1311033 on Phiir for 6 s after a Holy Strike). Whole swings taken, as a share of
+the armor formula: 0.8645 with the aura up (n 66), 0.8820 with Righteous Fury alone (n 79): 2.0% less. Per hit,
+base x armor factor x 0.88 x (1 - r) is within rounding of the logged amount (a window about 2 wide, since the
+base is a floored whole number) for 58 of the 58 swings with a base of 60 or more at r = 2%, for 53 at 1%, 35 at
+3%, 23 at 5% and none at 10% or 15%. Spells taken under the aura land at 0.871 to 0.875 of base against 0.884 to
+0.887 without it (n 21). The rank's tooltip says 2%; the tooltip saved at another time says 15% at the last
+rank. Ranks 2 and 3 are not logged. The export's Improved Righteous Fury check used to count the swings under
+the aura with the rest, which read 13.5% for the 12% talent; it now compares them apart.
+
+Improved Righteous Fury 3/3 on magic: fire, nature and shadow spells taken on 5-9 Dec land at 0.884 to 0.894 of
+base with Righteous Fury up and 1.00 with it down (n 163, 103, 156 and 75 by group); 1.000 on 7-23 Nov, before
+the talent. The 12% covers every school, so the model applying it to the logged magic damage once is right.
+
+### Crits, Consecration and healing items
+
+- Holy Shield: 0 crits in 1,573 hits. Retribution Aura: 0 in 36,236. Mithril Shield Spike: 0 in 2,947. In the
+  same logs Consecration crits 13.3%, Seal of Fury 13.4%, Judgement of Fury 9.6%.
+- Consecration rank 3 (spell 1280347): a tick on one of the first four targets has a base of 19, 20, 21 and 23
+  at 67, 83, 99 and 147 spell power, the floor of (48 + bonus) / 8 with the tooltip's bonus of 111, 116, 121 and
+  137 (0.325 per spell power, 0.0406 per tick). A tick beyond four targets is 6 at 67, 83 and 147 spell power.
+  A few ticks read 17, 18 or 4; those are not explained.
+- Healing items: the three worn or carried list their own damage part ("healing done by up to 9 and damage done
+  by up to 3", 45 and 15, 10 and 3), and the log's spell power of 67 is 48 + 7 + 9 + 3 with the 9-and-3 item on.
+  An item that lists only healing has not been seen.
+
+### Not in the logs
+
+Flurry Axe: no swing with it and no proc from it in any log; all 880 `SPELL_EXTRA_ATTACKS` are Reckoning.
+[workflow/IN_GAME_CHECKS.md](../workflow/IN_GAME_CHECKS.md) lists the play that would measure it, Iron Creed's
+later ranks and a healing-only item.
