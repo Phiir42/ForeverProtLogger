@@ -34,6 +34,8 @@ expects.
 | `test_encounter_scores.py` | `model/encounter_scores.py`: per-encounter item scores (set bonuses, dual slots, lost hit, unmodeled effects), worn-item values and aura values. |
 | `test_prescore_items.py` | `pipeline/prescore_items.py`: candidate lists become item records the gear scorer accepts. |
 | `test_ability_formulas.py` | `model/ability_formulas.py` and `pipeline/rotation_theory.py`, with no SavedVariables or logs. |
+| `test_talent_path.py` | `pipeline/talent_path.py`: talent rows and per-rank numbers from the saved tree, which points are open, the search on made-up build values (a closed row reached as early as the points allow, a talent that pays at its last rank, points already free, the weight of the last build), and the talents' effects on a made-up character through the simulator. |
+| `test_consumables.py` | `pipeline/auction_prices.py` on a made-up Auctionator file (CBOR strings, Lua escapes, realms, older formats) and `pipeline/consumables.py` on the model's default character: every entry of `config/consumables.yaml` is valued, prices per application and per hour, and the buying order. |
 | `test_rotation_search.py` | `model/rotation_search.py`: the rotation rules (global cooldown, Judgements, seals, Consecration ticks, Holy Shield charges, mana refunds) and the priority, replay and search functions. |
 | `test_rotation_conditions.py` | `pipeline/rotation_conditions.py`: cooldown and Holy Shield state carried into a pull, and opening mana and the mana budget from the log. |
 | `test_rotation_observations.py` | `pipeline/rotation_observations.py`: spellbook ranks, global cooldowns, talent-adjusted cooldowns, and the player's casts, costs and enemy health in a pull. |

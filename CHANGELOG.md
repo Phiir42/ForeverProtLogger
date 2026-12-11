@@ -1,5 +1,11 @@
 # Changelog
 
+## Talent order to 60 and consumables by value per gold (2026-12-11)
+
+- `pipeline/talent_path.py` orders the talent points from the saved build to level 60. It reads the saved talent tree, runs each build through the rotation simulator on 1, 2 and 4 enemies, and picks the order whose builds are worth most summed over the levels. `--drop "Pursuit of Justice"` prices keeping a talent against freeing its points.
+- `pipeline/consumables.py` values the 65 consumables of `config/consumables.yaml` (elixirs, flasks, food, weapon oils, scrolls, potions and armor kits, from Wowhead's Forever tooltips) with the stat model and ranks them by value per gold per hour. Its report lists what to buy in order.
+- `pipeline/auction_prices.py` reads the prices from Auctionator's SavedVariables file (price database version 8).
+
 ## 0.5.6 (2026-12-10): movement and swim speed
 
 - Movement speed on items is scored. Your 9 December logs put you on the move for 8.1% of pull time (from the positions in the advanced combat log); a speed change stretches or shrinks that time, and the time is taken from or given to your melee swings. "Minor Speed Increase" on boots counts as 8%.
