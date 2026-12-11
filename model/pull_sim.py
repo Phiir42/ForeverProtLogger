@@ -19,6 +19,7 @@ Rules measured from the logs for this simulator (docs/parser-validation.md, "Pul
   left of it. It lasts LF_SECONDS or until hits use it up.
 - A parry takes PARRY_HASTE of the swing time off the parrying side's next swing, down to PARRY_FLOOR of it left.
 - Reckoning's stored attacks all land with your next swing, each with its own seal hit.
+- Haste shortens the global cooldown by the share it shortens your swing time.
 
 Assumed from Classic and marked where used: crushing blows from enemies three or more levels above you.
 
@@ -57,9 +58,18 @@ SOURCES = ("white", "seal", "judgement", "holy_strike", "consecration", "holy_sh
 _ARRIVE, _LEAVE, _DIE, _MOB_SWING, _SWING, _TICK, _WAKE, _CAST, _MANA, _MOVE, _EXTRA, _END = range(12)
 
 
+def gcd_scale(char):
+    """Share of a spell's global cooldown that is left under the character's haste. Haste shortens the global
+    cooldown as it shortens the swing: casts on it come 1.50 s apart at the weapon's own swing time and 1.30 s
+    apart under Warchief's Blessing's 15% (logs). A swing slower than the weapon's does not lengthen it. SPEED
+    must hold haste only: an effect that sped up the swing alone left the global cooldown as it was."""
+    return min(1.0, char["SPEED"] / char["W_SPEED"]) if char.get("W_SPEED") else 1.0
+
+
 @dataclass(frozen=True)
 class Spell:
-    """A castable ability: mana cost, cooldown and global cooldown in seconds (0: off the global cooldown).
+    """A castable ability: mana cost, cooldown and global cooldown in seconds (0: off the global cooldown; the
+    time is the one without haste).
     family names the ability whose cooldown and effect it shares (a lower Consecration rank). tick and extra_tick
     are a Consecration rank's damage per tick at 0 spell power, on the first four enemies and on the rest."""
     cost: float = 0.0
@@ -343,6 +353,7 @@ class Pull:
         # Holy Strike's weapon damage takes attack power at HSTRIKE_NORM_SPEED where the sheet's weapon damage
         # has it at the weapon's own swing time (W_SPEED; SPEED has haste in it).
         self.strike_ap = c["AP"] / 14 * (a["HSTRIKE_NORM_SPEED"] - (c.get("W_SPEED") or c["SPEED"]))
+        self.gcd_scale = gcd_scale(c)
         self.crit = max(0.0, c["CRIT"]) / 100
         holy_crit = c.get("HOLY_CRIT")
         if holy_crit is None:
@@ -854,7 +865,7 @@ class Pull:
             if self.mana < self.mana_min:
                 self.mana_min = self.mana
         if spell.gcd:
-            self.gcd_ready = now + spell.gcd
+            self.gcd_ready = now + spell.gcd * self.gcd_scale
             self._push(self.gcd_ready, _WAKE, "gcd")
         if spell.cooldown > 0:
             self.ready[family] = now + spell.cooldown

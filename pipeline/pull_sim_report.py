@@ -58,6 +58,7 @@ LEAVE_MARGIN = 0.05     # s after an enemy's last logged event that it is still 
 GAP_SLACK = 0.2         # s: a gap between your swings longer than the swing time plus this is time without melee
 MOVE_SECONDS = 3.0      # s: mean length of a stretch of movement in a described pull
 WHITE_SAMPLE = 8        # landed white swings in a pull that give its weapon damage
+GCD = 1.5               # s: the global cooldown without haste
 IRON_CREED = "Iron Creed"
 IRON_CREED_THREAT = 0.10    # Holy Strike threat per rank of Iron Creed (tooltip), which gives the rank here
 
@@ -91,7 +92,7 @@ def setup_for(ch, fight, formulas=True):
             tick = values["CONS_TICK"] * row["tick"] / ranks[top]["tick"]
             extra = row["extra_tick"]
         spells[name] = ps.Spell(cost=a.cost or 0.0, cooldown=a.cooldown or 0.0,
-                                gcd=1.5 if a.gcd is True else float(a.gcd or 0.0), family=a.family, tick=tick,
+                                gcd=GCD if a.gcd is True else float(a.gcd or 0.0), family=a.family, tick=tick,
                                 extra_tick=extra)
     if formulas:
         table = ps.formula_table(char["LEVEL"], char["HIT"], char["CRIT"], char.get("EXP") or 0.0)
@@ -259,7 +260,8 @@ def recorded_pull(trace, cond, setup, ids, own_mp5=0.0, attack_power=None, ap_pe
         mana=cond["start_mana"], seal=seal, seal_left=(auras.get(seal) or {}).get("remaining"),
         shield_left=shield.get("remaining") or 0.0, shield_charges=shield.get("charges"),
         cooldowns={n: left for n, left in carry["cooldowns"].items() if n in modeled},
-        gcd_left=carry["gcd"], ground_left=ground_left,
+        # The timeline counts the global cooldown of a cast before the pull without haste.
+        gcd_left=max(0.0, carry["gcd"] - GCD * (1 - ps.gcd_scale(setup.char))), ground_left=ground_left,
         ground_spell=ids.get(prior["spell_id"], GROUND) if prior else GROUND,
         since_spend=-carry["last_spend"] if carry["last_spend"] is not None else None,
         refund_left=max(0.0, setup.values["SS_ICD"] + refund) if refund is not None else 0.0,
@@ -622,9 +624,21 @@ def advise(data, db, consts, paths, formulas=True, runs=30, seed=0, which="recor
 MODELED = (FURY, CRUSADER, STRIKE, SHIELD, GROUND, JUDGE, SWIFT)
 
 
+def _against(value, base):
+    """value against base as a signed percent, or "-" for a base of 0 (a group whose recorded casts took no
+    damage in the simulation)."""
+    return f"{value / base - 1:+.1%}" if base else "-"
+
+
+def _taken_text(row, actual):
+    if actual["taken"]:
+        return f"damage taken {_against(row['taken'], actual['taken'])}"
+    return f"damage taken {row['taken']:.0f} against 0 recorded"
+
+
 def _row_cells(r, base, seconds):
     return (f"{r['threat'] / seconds:.1f} | {r['threat'] / base['threat'] - 1:+.1%} | {r['taken'] / seconds:.1f} | "
-            f"{r['taken'] / base['taken'] - 1:+.1%} | {r['mana_end']:.0f} | {r['low_mana'] / seconds:.0%}")
+            f"{_against(r['taken'], base['taken'])} | {r['mana_end']:.0f} | {r['low_mana'] / seconds:.0%}")
 
 
 def advice_lines(result):
@@ -646,7 +660,7 @@ def advice_lines(result):
                   f"Pick: **{order_text(best['order'])}**"
                   + (", keeping Holy Shield's mana before Consecration." if best["reserve"] else "."),
                   f"Against your recorded casts: threat {best['threat'] / actual['threat'] - 1:+.1%} "
-                  f"(+/- {se:.1%}), damage taken {best['taken'] / actual['taken'] - 1:+.1%}, "
+                  f"(+/- {se:.1%}), {_taken_text(best, actual)}, "
                   f"{best['mana_end'] / len(p['pulls']):.0f} mana left per pull "
                   f"({actual['mana_end'] / len(p['pulls']):.0f} recorded).", "",
                   "| Order | Threat per second | vs recorded | Damage taken per second | vs recorded | "
@@ -662,8 +676,8 @@ def advice_lines(result):
         m = p["mana_matched"]
         lines += ["", f"Mana-matched: {order_text(m['order'])}"
                   + (", Holy Shield mana kept" if m["reserve"] else "")
-                  + f": threat {m['threat'] / actual['threat'] - 1:+.1%}, damage taken "
-                  f"{m['taken'] / actual['taken'] - 1:+.1%}, {m['mana_end'] / len(p['pulls']):.0f} mana left per pull.",
+                  + f": threat {m['threat'] / actual['threat'] - 1:+.1%}, {_taken_text(m, actual)}, "
+                  f"{m['mana_end'] / len(p['pulls']):.0f} mana left per pull.",
                   f"{p['tested']} orders tested.", ""]
     return lines
 

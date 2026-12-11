@@ -507,16 +507,21 @@ three pulls with Templar's Bulwark, whose absorb the log does not separate.
 | Mana at the end | 26,721 | 24,064 | -9.9% | 10.3% | 48% of 25 |
 
 This run is 28 levels below the character and under world buffs, so it tests the rules far outside the levels
-they were measured at. Three things in it are not modeled:
+they were measured at. Two things in it are not modeled:
 
 - In pulls 15 and 29 the time between white swings is about 1.2 s instead of the sheet's 1.65 s (20 of 25 and 22
   of 24 gaps; 27 swings each against 20 simulated). Eight pulls start with an attack power 175 above the others.
   The effect behind either is not identified.
-- The global cooldown is 1.30 s under Warchief's Blessing's 15% haste: 32 pairs of consecutive casts on the
-  global cooldown are 1.28 to 1.36 s apart, and 1.5 / 1.15 is 1.30. The simulator uses 1.5 s at any haste. A
-  replay casts at the recorded times either way; an order played by the simulator under haste casts too slowly.
 - Blocks are 16% short: the enemies' swings are blocked 40% of the time, where the sheet's 6.2% plus 5.6 for the
   level gap, Holy Shield and Redoubt give 34%.
+
+The global cooldown is 1.30 s under Warchief's Blessing's 15% haste: 32 pairs of consecutive casts on the global
+cooldown are 1.28 to 1.36 s apart, and 1.5 / 1.15 is 1.30. In Zul'Farrak, without haste, the 46 pairs less than
+1.7 s apart are all 1.48 s or more apart. The simulator shortens the global cooldown by the share haste shortens
+the swing time. A replay casts at the recorded times either way. At 1.5 s it reported 46 of this run's casts per
+replay as made during the global cooldown, and with the rule none. The effect that shortens the swing to about
+1.2 s in pulls 15 and 29 leaves the global cooldown at 1.30 s there, and the export's swing time for a pull holds
+only the haste of buffs in `constants.yaml`, so the simulator does not shorten the global cooldown for it.
 
 The damage taken in this run is 3 a second.
 

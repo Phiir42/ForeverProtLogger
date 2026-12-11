@@ -225,8 +225,8 @@ Open, in the order they matter for the rotation advice:
 3. `rotation_search.optimize` ranks its beam by threat and keeps no state for the mana of a later fixed cast. In
    Zul'Farrak pull 57 every kept state had spent the mana the recorded Cleanse needs; the search now returns the
    fixed casts alone there. `run_priority` reserves that mana and the beam could do the same.
-4. The global cooldown is 1.30 s under 15% haste in the Wailing Caverns log. The simulator, `rotation_search.py`
-   and the rate model use 1.5 s.
+4. The global cooldown is 1.30 s under 15% haste in the Wailing Caverns log. The simulator shortens it with
+   haste. `rotation_search.py` and the rate model use 1.5 s.
 5. White swing crits take Classic's level term in the simulator's formula table and not in the rate model.
 6. Not modeled: Hammer of Wrath and Exorcism damage, enemy spell damage in a described pull, resists, Windfury
    Totem (a replay repeats its logged attacks). Krol'dok and Badlands have no export with a matching log.
