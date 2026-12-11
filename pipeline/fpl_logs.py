@@ -307,6 +307,7 @@ def resolve_check(pulls, snaps, worn_sets, config):
         if pull.get("_snapshot") in known:
             z = zones[pull["zone"]]
             z.update(totals)
+            # Heals are paired with the blocks the log shows, so a block hidden by a full absorb stays out here too.
             z.update(pulls=1, blocks=sum(oc.get(k, 0) for oc in pull["incoming_melee"].values()
                                          for k in ("block_partial", "block_full", "crit_blocked")))
     eligible = [(zone, t) for zone, t in zones.items() if t["blocks"]]

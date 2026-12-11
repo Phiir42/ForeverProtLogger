@@ -1,5 +1,14 @@
 # Changelog
 
+## 2026-12-11: blocks hidden by a full absorb
+
+Scripts only; the addon is unchanged.
+
+- The parser counts a swing logged as absorbed in full as a block (`block_absorbed`) when your shield spike hit
+  the attacker within 0.12 s (`pulls.spike_after_block_s`). Light's Fury absorbing the rest of a blocked swing
+  hides the block from the log. The export's `HS_BLOCK`, `REDOUBT`, `blocks` and `SPIKE_PER_BLOCK` include these
+  blocks from the next refresh: block rates rise and spike hits per block fall.
+
 ## 2026-12-11: whole-pull simulator
 
 Scripts and model only; the addon is unchanged. [Pull simulator](docs/model/pull-simulator.md) describes it and

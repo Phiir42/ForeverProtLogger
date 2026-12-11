@@ -350,6 +350,11 @@ def new_outcomes():
     return collections.Counter()
 
 
+# Incoming swing outcomes that are blocks. block_absorbed is a swing the log shows as absorbed in full that the
+# shield spike answered (Parser.credit_spike).
+BLOCK_KINDS = ("block_partial", "block_full", "crit_blocked", "block_absorbed")
+
+
 class Acc:
     """Running n / sum / sum of squares."""
 
@@ -418,6 +423,10 @@ class Parser:
         self.my_auras = {}            # name -> spell id
         self.unit_info = {}           # guid -> {level, armor, name}
         self.crusader = set()         # dst guids with my Judgement of the Crusader
+        self.spike = consts.get("shield_spike")
+        # seconds a spike may follow the block it answers; None when no spike is named
+        self.spike_s = consts["pulls"].get("spike_after_block_s") if self.spike else None
+        self.spike_wait = {}          # attacker guid -> [(time, hidden)] blocks no spike has answered yet
         self.last_spend_t = None
         self.spend_times = []
         self.drink_t = []             # (start, end) of drinking auras
@@ -428,6 +437,7 @@ class Parser:
     # ----- pulls -----
     def open_pull(self, e):
         st = self.me_state
+        self.spike_wait = {}
         p = dict(
             schema_version=SCHEMA_VERSION, source="combatlog", index=len(self.pulls),
             start=e.ts.isoformat(timespec="milliseconds"), t_start=e.t, t_end=e.t, duration_s=0.0,
@@ -500,6 +510,33 @@ class Parser:
         p["n_attackers"] = len(p["attackers"])
         self.pulls.append(p)
         self.cur = None
+
+    # ----- blocks hidden by a full absorb -----
+    def await_spike(self, e, hidden=None):
+        """Queue a block of e.src's attack for the shield spike that answers it. hidden is None for a block the
+        log shows, and (outcome counts, landed row) for a swing absorbed in full: the log gives that one no
+        blocked amount, and the spike is what shows it was blocked."""
+        if not self.spike_s:
+            return
+        q = [w for w in self.spike_wait.get(e.src, ()) if e.t - w[0] <= self.spike_s]
+        q.append((e.t, hidden))
+        self.spike_wait[e.src] = q
+
+    def credit_spike(self, e):
+        """One spike answers one block by its target within spike_after_block_s: the oldest block the log
+        shows, else the oldest swing absorbed in full, which then counts as a block."""
+        q = [w for w in self.spike_wait.get(e.dst, ()) if e.t - w[0] <= self.spike_s]
+        pick = next((w for w in q if w[1] is None), q[0] if q else None)
+        if pick:
+            q.remove(pick)
+            if pick[1]:
+                outcomes, row = pick[1]
+                outcomes["absorb_full"] -= 1
+                if not outcomes["absorb_full"]:
+                    del outcomes["absorb_full"]
+                outcomes["block_absorbed"] += 1
+                row[5] = "block_absorbed"
+        self.spike_wait[e.dst] = q
 
     # ----- state -----
     def update_me(self, e):
@@ -738,6 +775,7 @@ class Parser:
                 if key in ("block_full", "absorb_full"):
                     p["incoming_landed"].append([0, m["base"], m["amount"] if key == "block_full" else 0,
                                                  0, state, key])
+                    self.await_spike(e, (oc, p["incoming_landed"][-1]) if key == "absorb_full" else None)
             else:
                 d = damage_fields(e.sfx)
                 if d["crushing"]:
@@ -750,6 +788,8 @@ class Parser:
                     key = "hit"
                 oc[key] += 1
                 p["incoming_landed"].append([d["amount"], d["base"], d["blocked"], d["absorbed"], state, key])
+                if d["blocked"]:
+                    self.await_spike(e)
 
         # incoming specials and spells
         if dst_me and hostile_src and ev in ("SPELL_DAMAGE", "SPELL_PERIODIC_DAMAGE", "RANGE_DAMAGE",
@@ -762,8 +802,12 @@ class Parser:
             if ev.endswith("_MISSED"):
                 m = miss_fields(e.sfx)
                 s["misses"][m["miss_type"]] = s["misses"].get(m["miss_type"], 0) + 1
+                if m["miss_type"] == "BLOCK":
+                    self.await_spike(e)
             else:
                 d = damage_fields(e.sfx)
+                if d["blocked"]:
+                    self.await_spike(e)
                 s["hits"] += 1
                 s["crits"] += int(d["crit"])
                 s["dmg"] += d["amount"]
@@ -804,6 +848,8 @@ class Parser:
                                                               misses={}, by_sp={}, crit_by_sp={}))
             if e.spell_id not in a["ids"]:
                 a["ids"].append(e.spell_id)
+            if self.spike_s and e.spell_name == self.spike:
+                self.credit_spike(e)
             if ev.endswith("_MISSED"):
                 mt = miss_fields(e.sfx)["miss_type"]
                 a["misses"][mt] = a["misses"].get(mt, 0) + 1
@@ -930,7 +976,7 @@ def summarize(pulls, consts):
     n_sw = sum(tot.values())
     out["incoming_swings"] = n_sw
     out["incoming_table_pct"] = {k: round(pct(v, n_sw), 2) for k, v in sorted(tot.items())}
-    landed_kinds = ("hit", "crit", "crush", "block_partial", "block_full", "absorb_full", "crit_blocked")
+    landed_kinds = ("hit", "crit", "crush", "absorb_full") + BLOCK_KINDS
     n_landed = sum(tot[k] for k in landed_kinds)
     out["swings_per_s_all"] = round(n_sw / T, 3) if T else None
     out["swings_per_s_landed"] = round(n_landed / T, 3) if T else None
@@ -952,7 +998,7 @@ def summarize(pulls, consts):
         for p in pulls:
             c.update(p["incoming_melee"][st])
         n = sum(c.values())
-        b = c["block_partial"] + c["block_full"] + c["crit_blocked"]
+        b = sum(c[k] for k in BLOCK_KINDS)
         if n:
             r = b / n
             br[st] = dict(n=n, blocks=b, rate_pct=round(100 * r, 2), se_pct=round(se_pct(r, n), 2))
