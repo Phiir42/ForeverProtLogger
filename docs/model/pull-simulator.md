@@ -18,9 +18,10 @@ own threat.
 | Part | Rule | Source |
 |---|---|---|
 | Enemy swings | One roll per swing: miss, dodge, parry, block, crit, crushing blow, hit. Dodge, parry and block are the sheet's plus 0.2 points per level you are above the enemy. | Classic table; the model's |
+| Swings from behind | A share of the enemies' swings (`Encounter.behind_share`, the export's `FIGHT.BEHIND`, 0.14 in the model) comes from outside your front 180 degrees. Such a swing can miss, crit or crush and is never dodged, parried or blocked. Each enemy has its own random stream for this, so the other rolls stay the same at any share. | Measured ([parser validation](../parser-validation.md#enemy-swings-from-behind-2026-12-11)) |
 | Armor | armor / (armor + 400 + 85 x attacker level), both ways. Improved Righteous Fury takes 12% off, Iron Creed 2% per rank for 6 s after a Holy Strike. | Measured ([parser validation](../parser-validation.md)) |
-| Holy Shield | 4 charges for 10 s. Each block uses a charge and deals Holy damage. | Tooltip; logs |
-| Redoubt | 10% on every swing at you, avoided ones too; 5 blocks or 10 s. | Measured |
+| Holy Shield | 4 charges for 10 s, 30 points of block against enemies in front of you. Each block uses a charge and deals Holy damage. | Tooltip; logs |
+| Redoubt | 10% on every swing at you, avoided ones too; 30 points of block against enemies in front of you for 5 blocks or 10 s. | Tooltip; measured |
 | Reckoning | A stored attack on a block (1.5 s between two) or a crit taken, at most 4. All land with your next swing, each with its own seal hit. | Tooltip; measured |
 | Shield Specialization | 4% of maximum mana per block, at most once in 3 s. | Tooltip; logs |
 | Mithril Shield Spike | Once on every block, also one that left no damage. | Measured |
@@ -67,7 +68,8 @@ Known differences:
 
 - Enemies dodge and parry less than the sheet says: 43 dodges and 53 parries in 888 swings, where the simulator
   gives 63 and 66. With fewer swings avoided the log also has fewer blocks than simulated (244 against 256). The
-  cause is open.
+  table was simulated without the rule for swings from behind: 19% of the Zul'Farrak swings came from behind,
+  and those are never dodged, parried or blocked.
 - Light's Fury absorbs 13% more in the log than simulated.
 - Your white swings deal 4.7% more damage than in the log at the same number of swings.
 - Wailing Caverns at level 48 against level 20 enemies is 4.7% low on threat. Two of its pulls ran at a faster

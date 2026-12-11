@@ -140,6 +140,8 @@ These match Wowhead's gear planner output for Forever. [G]
 - Base defense is 5 × your level (240 at 48, 300 at 60). A mob's attack skill is 5 × its level.
 - Against an equal-level mob the base values are 5% miss and 5% crit.
 - Each point of defense above the mob's attack skill adds 0.04% to miss, dodge, parry and block, and removes 0.04% crit. Each level the mob has over you shifts each line by 0.2% against you.
+- An enemy outside the front 180 degrees of your facing is never dodged, parried or blocked. It misses as often as one in front. Placed from the positions in Chris's 24 logs: 43,668 swings from the front were dodged 6.4%, parried 6.2% and blocked 24.7% of the time, and 6,130 from behind 0.9%, 0.8% and 1.7%, a remainder most frequent just past 90 degrees. [L] From the front, dodge, parry, miss and block match the character sheet with the 0.04% per point above (Zul'Farrak at level 47, Wailing Caverns at level 48). [L]
+- 12.3% of the enemy swings in those logs came from behind: 9% to 14% in most dungeons, 18% in Gnomeregan, 19% in Zul'Farrak, 33% in Atal'Byzal, and 8% with a single attacker. In the logs of 5 to 8 December a swing from behind dealt 79.5 damage on average against 67.7 from the front. Keeping enemies in front of you is worth that difference on every swing moved. [L]
 - Crit immunity against level 63 bosses needs 440 defense (300 base + 20 Anticipation + 120 from gear). Against a mob of your own level it needs 125 more defense skill than base, so while leveling it is not a realistic target.
 - Order of resolution: miss, then dodge or parry, then block, then crit, crushing or normal hit. A blocked attack cannot crit or crush.
 - Crushing blows deal +50% and only come from mobs 3 or more levels above you, at 15%. They are removed when miss + dodge + parry + block reach 102.4%.
@@ -242,7 +244,7 @@ The Bonus Holy column is Wowhead's. In game at level 48, rank 6's spellbook tool
 
 Consecration is by far the most expensive button: 320 mana at rank 3 for 136 base damage per target over 8 s.
 
-**Holy Shield** (10 s cooldown, +30% block for 10 s by tooltip, 4 charges, its damage causes 20% additional threat). Measured in Chris's logs, Holy Shield adds about 24 points of effective block, not 30. [L]
+**Holy Shield** (10 s cooldown, +30% block for 10 s by tooltip, 4 charges, its damage causes 20% additional threat). Measured in Chris's logs, Holy Shield adds the tooltip's 30 points of block against enemies in front of you (+32.6 ± 2.6 and +32.4 ± 2.8 on 6 and 8 December; +19.5 ± 3.2 on 5 December is unexplained). Over every swing it reads about 26, because enemies behind you are never blocked (section 3.2). [L]
 
 | Rank | Level | Mana | Holy damage per block | Spell ID |
 |---|---|---|---|---|
@@ -340,7 +342,7 @@ Holy Strike is nearly free and should be used on cooldown. Consecration on a sin
 | Tier | Talent | Ranks | Effect | Tag |
 |---|---|---|---|---|
 | 1 | Divine Intellect | 5 | +2% Intellect per rank | [B] |
-| 1 | Redoubt | 5 | 10% chance on an incoming melee attack to gain +6% block per rank (30% at 5/5 by tooltip) for 10 s or 5 blocks. Chris's logs show it also procs on attacks that were dodged, parried, blocked or missed, not only on damaging hits, and that the effective gain at 5/5 is about 23.5 points of block. | [L] trigger and 23.5; [B] tooltip |
+| 1 | Redoubt | 5 | 10% chance on an incoming melee attack to gain +6% block per rank (30% at 5/5 by tooltip) for 10 s or 5 blocks. Chris's logs show it also procs on attacks that were dodged, parried, blocked or missed, not only on damaging hits, and that the gain at 5/5 is the tooltip's 30 points of block against enemies in front of you (+29.0 ± 2.1, +29.7 ± 1.7, +29.8 ± 1.9 in three logs). Over every swing it reads about 26, because enemies behind you are never blocked (section 3.2). | [L] trigger and 30; [B] tooltip |
 | 2 | Precision | 3 | +1% hit per rank, spells and attacks | [G] |
 | 2 | Guardian's Favor | 2 | Blessing of Protection cooldown −1 min per rank; Blessing of Freedom +3 s per rank | [B] |
 | 2 | Sacred Duty | 2 | Divine Shield, Divine Protection and Templar's Bulwark cooldowns −30/60 s; Forbearance −5/10 s | [B] |
@@ -909,8 +911,10 @@ Answered on 2026-12-11 from 24 logs (7 November to 10 December):
 - 15, in part: on items that list "healing by up to X and damage by up to Y", the Y is counted. The log's spell power of 67 on 8 December is the sword's 48 plus 7, 9 and 3 from three items, the 3 being the damage part of a "+9 healing, +3 damage" item.
 - 16: Holy Strike's spell power coefficient on rank 6 is the tooltip's 0.1875. The 0.43 seen with Judgement of the Crusader is the debuff's own 42.9% on Holy Strike (section 5.3).
 - Improved Righteous Fury's 12% also reduces magic damage (section 4.1).
+- Enemies behind you are never dodged, parried or blocked, and Holy Shield and Redoubt each add the tooltip's 30 points of block against enemies in front (sections 3.2, 5.1 and 6.1). The earlier 24 and 23.5 were rates over every swing, without the blocks that a full absorb hides from the log. There is no block bug to report.
+- A blocked melee special (Strike, Cleave, Mortal Strike) draws a Mithril Shield Spike hit as a blocked swing does; a blocked ranged attack (Shoot, Hooked Net) does not.
 
-Already answered from Chris's logs before that: the Righteous Fury multipliers (section 4.1), Consecration crit ×1.5, the block value formula, the effective block from Holy Shield (24) and Redoubt (23.5), and Redoubt's trigger (section 3.3 and the talent table). The fitted coefficients for Judgement (0.351), Seal of Fury (0.086) and Holy Shield (0.0625) equal the guide values in 5.3 times 0.82, which is the December 7 cut.
+Already answered from Chris's logs before that: the Righteous Fury multipliers (section 4.1), Consecration crit ×1.5, the block value formula, and Redoubt's trigger (section 3.3 and the talent table). The fitted coefficients for Judgement (0.351), Seal of Fury (0.086) and Holy Shield (0.0625) equal the guide values in 5.3 times 0.82, which is the December 7 cut.
 
 ---
 

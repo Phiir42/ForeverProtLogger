@@ -145,7 +145,9 @@ class Encounter:
     after your target dies. ground_share is the chance a Consecration tick reaches an enemy in it.
     heal_per_second is the group's healing on you; with it a run tracks your health.
     mana_events are (second, mana) gains from outside the model. extra_hits are the seconds of landed melee
-    attacks from outside the model (a Windfury Totem's): each brings the seal's hit on the kill target."""
+    attacks from outside the model (a Windfury Totem's): each brings the seal's hit on the kill target.
+    behind_share is the chance that an enemy swings from outside your front 180 degrees; such a swing can miss,
+    crit or crush and is never dodged, parried or blocked."""
     mobs: tuple
     max_seconds: float = 300.0
     group_dps: float = 0.0
@@ -160,6 +162,7 @@ class Encounter:
     heal_per_second: float | None = None
     mana_events: tuple = ()
     extra_hits: tuple = ()
+    behind_share: float = 0.0
 
 
 @dataclass(frozen=True)
@@ -324,9 +327,10 @@ class Pull:
         self.setup, self.enc = setup, encounter
         c, t, a = setup.char, setup.talents, setup.values
         # Separate streams, so that two ways of playing one seed meet the same enemy rolls and the same movement:
-        # one per enemy for its swings and what they proc, one for your attacks, one for timing (movement and
-        # the enemies' first swings).
+        # one per enemy for its swings and what they proc, one per enemy for whether it stands behind you at a
+        # swing, one for your attacks, one for timing (movement and the enemies' first swings).
         self.rng_mob = [random.Random((seed + 1) * 1009 + i) for i in range(len(encounter.mobs))]
+        self.rng_behind = [random.Random((seed + 1) * 2003 + i) for i in range(len(encounter.mobs))]
         self.rng_out = random.Random(seed * 3 + 2)
         self.rng_env = random.Random(seed * 3 + 3)
         self.policy = policy
@@ -431,7 +435,7 @@ class Pull:
         self.dmg = dict.fromkeys(SOURCES, 0.0)
         self.thr = dict.fromkeys(SOURCES, 0.0)
         self.taken = dict(melee=0.0, other=0.0, absorbed=0.0, blocked=0.0, raw=0.0)
-        self.counts = dict(swings_in=0, miss=0, dodge=0, parry=0, block=0, block_logged=0, crit=0, crush=0, hit=0,
+        self.counts = dict(swings_in=0, behind=0, miss=0, dodge=0, parry=0, block=0, block_logged=0, crit=0, crush=0, hit=0,
                            swings_out=0, out_miss=0, out_dodge=0, out_parry=0, out_glance=0, out_crit=0, out_hit=0,
                            extra_attacks=0, reckoning=0, redoubt=0, shield_blocks=0, refunds=0, seal_hits=0,
                            ground_hits=0, judgements=0, strikes=0)
@@ -916,8 +920,13 @@ class Pull:
         counts["swings_in"] += 1
         shield_up = self.shield_charges > 0 and self.shield_end > now + EPS
         redoubt_up = self.redoubt_charges > 0 and self.redoubt_end > now + EPS
-        avoid = miss + dodge + parry
         block = block0 + (t["HS_BLOCK"] if shield_up else 0.0) + (t["REDOUBT"] if redoubt_up else 0.0)
+        # An enemy outside your front 180 degrees is never dodged, parried or blocked (logs: 0.9%, 0.8% and 1.7%
+        # of 6,130 such swings against 6.4%, 6.2% and 24.7% from the front).
+        if self.rng_behind[i].random() < self.enc.behind_share:
+            counts["behind"] += 1
+            dodge = parry = block = 0.0
+        avoid = miss + dodge + parry
         block = min(block, max(0.0, 1.0 - avoid))
         crit = min(crit, max(0.0, 1.0 - avoid - block))
         # Seven draws for every swing, used or not: the enemy's later swings then meet the same rolls whatever

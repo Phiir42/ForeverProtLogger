@@ -1585,6 +1585,39 @@ class LogValues(unittest.TestCase):
         lv = self.run_lv([p], dict(combat_s=100.0, abilities={"Mithril Shield Spike": spike}, casts={}))
         self.assertEqual((lv["blocks"], lv["SPIKE_PER_BLOCK"]), (6, 1.0))
 
+    def test_the_share_from_behind_and_the_front_block_bonuses_come_from_the_placed_swings(self):
+        every = {"hs": dict(n=240, blocks=74, bonus_pct=24.0, bonus_se_pct=3.2)}
+        front = {"hs": dict(n=200, blocks=74, bonus_pct=30.5, bonus_se_pct=3.6), "none": dict(n=300, blocks=20)}
+        arc = dict(front=dict(n=430), behind=dict(n=70), placed=500, behind_share_pct=14.0, behind_share_se_pct=1.55)
+        lv = self.run_lv([self.pull()], dict(combat_s=100.0, abilities={}, casts={}, block_by_state=every,
+                                             block_by_state_front=front, incoming_arc=arc))
+        self.assertEqual((lv["BEHIND"], lv["BEHIND|n"]), (0.14, 500))
+        self.assertAlmostEqual(lv["BEHIND|se"], 0.0155)
+        self.assertEqual((lv["HS_BLOCK"], lv["HS_BLOCK|n"]), (0.305, 200))
+        self.assertNotIn("REDOUBT", lv)
+        # pulls parsed without positions: no share, and no bonus over swings that include the ones from behind
+        lv = self.run_lv([self.pull()], dict(combat_s=100.0, abilities={}, casts={}, block_by_state=every,
+                                             block_by_state_front={}, incoming_arc={}))
+        self.assertNotIn("BEHIND", lv)
+        self.assertNotIn("HS_BLOCK", lv)
+
+    def test_block_bonuses_are_the_talents_own_with_the_pulls_as_a_check(self):
+        shield = "Increases chance to block by 30% for 10 sec, and deals 71 Holy damage for each attack blocked."
+        redoubt = "Damaging melee attacks against you have a 10% chance to increase your chance to block by 18%."
+        lv = {"HS_BLOCK": 0.312, "HS_BLOCK|se": 0.017, "HS_BLOCK|n": 949, "REDOUBT": 0.21, "REDOUBT|se": 0.03, "REDOUBT|n": 400}
+        t = fe.talent_values({"Holy Shield": (1, shield), "Redoubt": (3, redoubt)}, {}, lv, {}, 12)
+        self.assertEqual((t["HS_BLOCK"]["value"], t["HS_BLOCK"]["source"]), (0.30, "tooltip"))
+        self.assertIn("give 0.312 +/- 0.017 (n 949)", t["HS_BLOCK"]["note"])
+        self.assertEqual((t["REDOUBT"]["value"], t["REDOUBT"]["source"]), (0.18, "tooltip"))
+        # a snapshot without the talents' texts: the pulls' own front-arc value
+        t = fe.talent_values({"Holy Shield": (1, ""), "Redoubt": (5, "")}, {}, lv, {}, 12)
+        self.assertEqual((t["HS_BLOCK"]["value"], t["HS_BLOCK"]["source"], t["HS_BLOCK"]["n"]), (0.312, "pulls:n=12", 949))
+        self.assertEqual((t["REDOUBT"]["value"], t["REDOUBT"]["se"]), (0.21, 0.03))
+        # neither a text nor placed swings: the model's own value stands
+        t = fe.talent_values({"Holy Shield": (1, ""), "Redoubt": (0, "")}, {}, {}, {}, 12)
+        self.assertNotIn("HS_BLOCK", t)
+        self.assertEqual(t["REDOUBT"]["value"], 0.0)
+
     def test_holy_strike_hits_without_a_known_weapon_are_counted(self):
         hs = dict(hits=4, crits=0, misses={}, miss_pct=0.0, crit_pct=0.0)
         w = dict(min=50, max=70, speed=2.0)
