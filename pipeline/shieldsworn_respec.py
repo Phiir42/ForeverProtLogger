@@ -11,9 +11,11 @@ Talent values per rank, from the saved talent text at the current rank:
 - Benediction: mana cost of instant spells -2% (10% at 5/5).
 - Improved Judgement: Judgement cooldown -1 s (2 s at 2/2).
 - Conviction: crit +2% (6% at 3/3), melee and Holy.
-- Iron Creed: Holy Strike threat +10%, and damage taken -2% for 6 s after each Holy Strike (rank 1). The text read at
-  another time says 30% and 15%, which may be the third rank; ranks 2 and 3 are taken as 20%/30% threat and the
-  damage reduction as 2% per rank (low, if 15% at rank 3 is right).
+- Iron Creed: Holy Strike threat +10%, and damage taken -2% for 6 s after each Holy Strike (rank 1). The logs of
+  9 Dec confirm the 2%: all 58 whole swings taken under its aura are within rounding of the armor formula x
+  0.88 x 0.98 (none fits 10% or 15%), and the spells taken under it land 1.5% lower. The text read at another time says 30% and 15%, which
+  may be the third rank; ranks 2 and 3 are taken as 20%/30% threat and the damage reduction as 2% per rank (low,
+  if 15% at rank 3 is right). fpl_export.py reports the measured reduction once swings are logged at a rank.
 - Toughness: armor from items +2% (taken on all armor, so slightly high).
 - Anticipation: Defense +4, so dodge, parry and block +0.16% each.
 """

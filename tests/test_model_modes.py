@@ -124,6 +124,24 @@ class Merged(unittest.TestCase):
         self.assertEqual(extra, ["ASSUMPTIONS.NEW_THING"])
         self.assertEqual(m.FIGHT["N_MOBS"], 5)          # the module's own dicts are untouched
 
+    def test_weapon_speed_comes_from_the_worn_main_hand(self):
+        data = inputs_file()
+        self.assertIsNone(mm.merged(m, data, "recorded")[0]["CHAR"]["W_SPEED"])     # no weapon in the export
+        data["items"]["equipped"] = [dict(slot=16, name="Sacrificial Sword", weapon=dict(min=25, max=47, speed=1.9))]
+        data["CHAR"]["recorded"]["SPEED"] = V(1.66)                                 # a 14.5% haste buff
+        d, kept, _ = mm.merged(m, data, "recorded")
+        self.assertEqual((d["CHAR"]["SPEED"], d["CHAR"]["W_SPEED"]), (1.66, 1.9))
+        self.assertNotIn("CHAR.W_SPEED", kept)
+
+    def test_haste_changes_the_swing_rate_not_holy_strike(self):
+        kw = dict(only_stamina_weight=True, MANA_LIMITED=False)
+        plain = m.model(c=dict(m.CHAR, SPEED=1.9), **kw)
+        hasted = m.model(c=dict(m.CHAR, SPEED=1.66, W_SPEED=1.9), **kw)
+        self.assertAlmostEqual(hasted["info"]["holy_strike_per_cast"], plain["info"]["holy_strike_per_cast"])
+        self.assertGreater(hasted["dmg"]["white"], plain["dmg"]["white"])
+        self.assertEqual(mm.weapon_char(dict(m.CHAR, W_SPEED=1.9), dict(min=25, max=47, speed=1.9),
+                                        dict(min=40, max=60, speed=2.6))["W_SPEED"], 2.6)
+
     def test_buff_independent_takes_its_char_and_overrides(self):
         data = inputs_file()
         data["CHAR"]["buff_independent"]["HP"] = V(4000)

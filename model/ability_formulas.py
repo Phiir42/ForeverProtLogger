@@ -10,12 +10,13 @@ enemy level has a result:
   (fpl_export.py measures it; DEFAULT_COEFFICIENTS holds the 9 December values). Seal of Fury, its Judgement,
   Consecration and Holy Shield keep the full coefficient on every rank (tooltips at 99 and 147 spell power).
 - Weapon damage, armor and crits stay in forever_prot_weights_model.py, which already computes them from the
-  character sheet and the Classic armor formula.
+  character sheet and the Classic armor formula. Holy Strike's weapon part takes attack power at a 2.4 s swing
+  there (HSTRIKE_NORM_SPEED), so its Holy part is the tooltip's.
 - Hit table. The Classic formulas on the skill difference (5 per level), with Forever's single hit stat taking off
   melee and spell misses alike. Enemies dodge and parry about half as often as in Classic below your level
   (DODGE_SCALE, PARRY_SCALE, measured). ASSUMED_RULES lists the rest. Above your level the table is unchecked.
-- Three terms no tooltip shows are fitted to the logs (LOG_CALIBRATION): Holy Strike's extra spell power
-  scaling, Retribution Aura's spell power scaling and Judgement's lower crit chance.
+- Two terms no tooltip shows are fitted to the logs (LOG_CALIBRATION): Retribution Aura's spell power scaling
+  and Judgement's lower crit chance.
 - Righteous Fury. Holy threat multiplies: 1.8 for all threat times 1.9 for Holy (measured, 1.92x physical).
 
 Otherwise the combat logs only check these values: see pipeline/rotation_theory.py --check.
@@ -23,6 +24,8 @@ Otherwise the combat logs only check these values: see pipeline/rotation_theory.
 import re
 
 # Spell power coefficients: tooltip slopes within levels 47 and 48 (fpl_export.py, 9 Dec 2026, +/- 0.004-0.005).
+# Holy Strike's fits the logs once its weapon part is normalized: 0.198 +/- 0.006 on 668 rank 6 hits at 67 to 147
+# spell power (5-9 Dec), the excess within what a base that rises between levels 44 and 47 would add.
 DEFAULT_COEFFICIENTS = dict(C_SOF=0.0862, C_JOF=0.3513, C_HSTRIKE=0.1875, C_CONS=0.0406, C_HSHIELD=0.0625, C_RET=0.0)
 
 # Level at which each rank is learned (wowforever.one, cross-checked with theforeverera.com). Used to pick the
@@ -52,14 +55,6 @@ def learned_level(name):
 
 # Fitted to the logs because no formula explains them yet.
 LOG_CALIBRATION = dict(
-    # Holy Strike's Holy part rises 0.054 +/- 0.004 per spell power more than its tooltip slope (0.1875) shows:
-    # 83 non-crit hits in the logs of 8-9 Dec (Zul'Farrak at 67 and 83 spell power, Wailing Caverns and Badlands at
-    # 147; 3 outliers 34-49 below left out). A constant instead fits worse (rms 4.39 against 4.32); so do attack
-    # power (normalized weapon speed) and a multiplier on the whole hit. Wowhead's rank 6 tooltip (10 Dec) shows
-    # 54 to 67 Holy, where the spellbook shows 49 to 56 at 147 spell power; this fit gives 60.4 at 147, Wowhead's
-    # midpoint. Wowhead's other bases match these within a point (Seal of Fury 21 and 96, Holy Shield 90), so
-    # Holy Strike's spellbook tooltip may be the one that is off.
-    C_HSTRIKE_EXTRA=0.054,
     # Judgement crits 6.6 +/- 1.4 percentage points below the sheet's crit plus the level term: Wailing Caverns
     # 26.2% (n 84, sheet 20.8 with Rallying Cry), Zul'Farrak 4.8% (n 84, sheet 10.8), Krol'dok 4.9% (n 155, sheet 11.5).
     JUDGE_CRIT_OFFSET=-6.6,
@@ -215,7 +210,6 @@ def assumptions(bases, level, mob_level, hit, coefficients=None, crit=None, expe
     """
     c = {**DEFAULT_COEFFICIENTS, **(coefficients or {})}
     out = dict(c, RF="mult", **hit_table(level, mob_level, hit, crit, expertise))
-    out["C_HSTRIKE"] = c["C_HSTRIKE"] + LOG_CALIBRATION["C_HSTRIKE_EXTRA"]
     out["C_RET"] = c["C_RET"] + LOG_CALIBRATION["C_RET_EXTRA"]
     pick = {name: usable_rank(name, rows, level) for name, rows in bases.items()}
     if pick.get("Seal of Fury"):

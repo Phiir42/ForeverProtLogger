@@ -273,8 +273,10 @@ def log_values(pulls, consts, ctx):
             out[f"{name}|other_n"] = len(lo)
             out[f"{name}|other_mean"] = statistics.mean(v[1] for v in lo) if lo else None
         elif name == "Holy Strike" and ctx.get("hstrike_wpn") is not None:
-            # take off the weapon part: the weapon's damage at the hit's attack power (the log's, less its offset)
+            # take off the weapon part: the weapon's own damage plus the hit's attack power (the log's, less its
+            # offset) over the strike's fixed swing time, as the model adds it back
             per_dps, v2, ws, no_weapon = consts["conversions"]["AP_PER_DPS"], [], [], collections.Counter()
+            norm = consts["conversions"]["HSTRIKE_NORM_SPEED"]
             for p in use:
                 w, off = p.get("_weapon"), p.get("_ap_offset")
                 hits = (p.get("_hits") or {}).get(name) or []
@@ -288,7 +290,7 @@ def log_values(pulls, consts, ctx):
                     if ap is None:
                         no_weapon["no attack power reading"] += 1
                         continue
-                    wd = (w["min"] + w["max"]) / 2 + (ap - off) / per_dps * w["speed"]
+                    wd = (w["min"] + w["max"]) / 2 + (ap - off) / per_dps * norm
                     v2.append((sp, amount - ctx["hstrike_wpn"] * wd, b - ctx["hstrike_wpn"] * wd))
                     ws.append(wd)
             out[f"{name}|w_mean"] = statistics.mean(ws) if ws else None

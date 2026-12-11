@@ -53,9 +53,10 @@ mitigation and the Krol'dok four-piece bonus. The
 - **Rotation from game formulas (Claude Code, branch `claude/formula-sim`, PR 11, merged to master
   after PR 9 on 10 Dec; two Codex reviews).**
   `model/ability_formulas.py` and `pipeline/rotation_theory.py`; `rotation_report.py --formulas` is opt-in, so the
-  background refresh still uses the log values; `build_item_scores.py --formulas` is opt-in too. Three terms no
-  tooltip shows are fitted to the logs (`LOG_CALIBRATION`): Holy Strike +0.054 per spell power, Retribution Aura
-  +0.056 per spell power, Judgement crit 6.6 points below the sheet. Open: (1) why those three exist (a hidden
+  background refresh still uses the log values; `build_item_scores.py --formulas` is opt-in too. Two terms no
+  tooltip shows are fitted to the logs (`LOG_CALIBRATION`): Retribution Aura +0.056 per spell power, Judgement
+  crit 6.6 points below the sheet. Holy Strike's third term is gone: its weapon part counts attack power over a
+  2.4 s swing (`HSTRIKE_NORM_SPEED`), which accounts for it. Open: (1) why those two exist (a hidden
   coefficient, a Forever change). Hypothesis: Judgement ignores Conviction: its offset (-6.6 +/- 1.4) brackets
   Conviction's 6%, and Zul'Farrak's sheet 10.83 less 6 is the logged 4.8; (2) enemy dodge and parry are the Classic chance times 0.51 and 0.64, measured on 1,976 attacks 1-9 levels below
   (`pipeline/level_gap_outcomes.py`); above your level they are unmeasured, and the logs' few glancing blows below
@@ -65,7 +66,7 @@ mitigation and the Krol'dok four-piece bonus. The
   default changes one Wailing Caverns in-game order (1 attacker: Consecration moves ahead of Seal of Fury).
   (5) `--shieldsworn` follows the talent's text in the saved talents (snapshot #41: rank 0 of 1); its spell blocking
   isn't modeled (`shieldsworn_respec.py` prices the point cost; it assumes 5 points per talent row and Iron
-  Creed's damage reduction at 2% per rank), and whether a missed strike still procs is unknown; check in game whether the strike's Shield Specialization
+  Creed's damage reduction at 2% per rank, measured for rank 1), and whether a missed strike still procs is unknown; check in game whether the strike's Shield Specialization
   refund ignores the blocks' 3 s cooldown (modeled: it does; `--shared-cooldown` is the low case). (6) Another
   level: `--set LEVEL=30` gives that level's ranks, costs and abilities (`ability_formulas.LEARNED_LEVELS`,
   talents by row); stats, passive talents and enemy swings stay the export's unless set; Seal of the Crusader is

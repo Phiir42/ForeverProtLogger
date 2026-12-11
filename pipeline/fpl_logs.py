@@ -441,9 +441,10 @@ def scan_logs(paths, matched, consts, snaps, weapon_events=None):
                  changed [(ability, damage with partials added back, base, aura names on the mob)], and no_base (hits
                  kept without a base figure, so they couldn't be checked)
       _swings    [(attack power, base)]: plain white hits (no crit, glance or crush), to calibrate the log's attack power
-      _taken     [(amount, base, my armor, attacker level, swing time, RF observation, segment start)]:
+      _taken     [(amount, base, my armor, attacker level, swing time, RF observation, segment start, Iron Creed up)]:
                  whole mob swings paired with their player armor block for the Improved Righteous Fury check.
                  The RF observation is the last (epoch, active) pair at the swing, or None if no aura event is known.
+                 Iron Creed up: its aura was applied or refreshed within its duration before the swing and not removed.
       _mana_first (mana, max mana, seconds after the start): the first reading of your own state in the pull
     Hits count on hostile NPCs only, as the parser's attempts do.
     Returns attack-power readings near snapshots. The optional weapon_events dictionary receives enchant events."""
@@ -451,6 +452,7 @@ def scan_logs(paths, matched, consts, snaps, weapon_events=None):
     margin = consts["export"]["window_margin_s"]
     absorb_name, window = consts["seal_absorb"], consts["export"]["ap_calibration_window_s"]
     rf_spell_id = names["righteous_fury_spell_id"]
+    creed_name, creed_s = names.get("iron_creed_aura"), consts["export"]["iron_creed_s"]
     wanted = set(consts.get("abilities") or {}) | {consts.get("shield_spike")}
     resolve = consts.get("kroldok_resolve")
     te_cfg = target_effects_config(consts)
@@ -474,11 +476,11 @@ def scan_logs(paths, matched, consts, snaps, weapon_events=None):
         wins = sorted(by_log.get(base, []), key=lambda p: p["t_start"])
         stats = dict(bad_lines=0, events=collections.Counter(), unexpected_layout=collections.Counter())
         i, sp_now, ap_now, tgt, best, lvl = 0, None, None, TargetAuras(), {}, {}
-        rf_observation, segment_start = None, None
+        rf_observation, segment_start, creed_until = None, None, 0.0
         damage_swings, landed_armor = collections.defaultdict(list), collections.defaultdict(list)
         for e in pc.iter_events(path, stats):
             if e.ev == "COMBAT_LOG_VERSION":
-                rf_observation = None
+                rf_observation, creed_until = None, 0.0
                 segment_start = e.ts.timestamp()
                 if enchant_events is not None:
                     enchant_events.append((segment_start, "log start", None, None))
@@ -490,10 +492,15 @@ def scan_logs(paths, matched, consts, snaps, weapon_events=None):
                     if item_id is not None:
                         enchant_events.append((e.ts.timestamp(), e.ev, item_id, e.row[9]))
                 if e.ev == "UNIT_DIED":
-                    rf_observation = (e.ts.timestamp(), False)
+                    rf_observation, creed_until = (e.ts.timestamp(), False), 0.0
                 elif e.src == me and e.spell_id == rf_spell_id:
                     if e.ev in ("SPELL_AURA_APPLIED", "SPELL_AURA_REFRESH", "SPELL_AURA_REMOVED"):
                         rf_observation = (e.ts.timestamp(), e.ev != "SPELL_AURA_REMOVED")
+                elif creed_name and e.spell_name == creed_name:
+                    if e.ev in ("SPELL_AURA_APPLIED", "SPELL_AURA_REFRESH"):
+                        creed_until = e.ts.timestamp() + creed_s
+                    elif e.ev == "SPELL_AURA_REMOVED":
+                        creed_until = 0.0
             if e.ev == "ENVIRONMENTAL_DAMAGE":
                 continue
             if e.adv and e.adv[pc.A_GUID] == me:
@@ -536,7 +543,8 @@ def scan_logs(paths, matched, consts, snaps, weapon_events=None):
                             d["resisted"] or d["blocked"] or d["absorbed"] or d["crit"] or
                             d["crushing"] or d["glancing"]):
                         damage_swings[key].append((w, d["amount"], d["base"], lvl[e.src],
-                                                   e.ts.timestamp(), rf_observation))
+                                                   e.ts.timestamp(), rf_observation,
+                                                   e.ts.timestamp() <= creed_until))
                 elif e.adv and e.adv[pc.A_GUID] == me:
                     armor = pc.int_or_none(e.adv[pc.A_ARMOR])
                     if armor is not None and armor >= 0:
@@ -567,8 +575,8 @@ def scan_logs(paths, matched, consts, snaps, weapon_events=None):
                 if d["base"] and not (d["crit"] or d["glancing"] or d["crushing"]):
                     w["_swings"].append((ap_now, d["base"]))
         for key, swings in damage_swings.items():
-            for (w, amount, base_hit, level, stamp, observed), armor in zip(swings, landed_armor.get(key, ())):
-                w["_taken"].append((amount, base_hit, armor, level, stamp, observed, key[0]))
+            for (w, amount, base_hit, level, stamp, observed, creed), armor in zip(swings, landed_armor.get(key, ())):
+                w["_taken"].append((amount, base_hit, armor, level, stamp, observed, key[0], creed))
         offsets[base] = [x[1] for x in best.values()]
     return offsets
 
