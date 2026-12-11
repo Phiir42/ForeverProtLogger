@@ -30,6 +30,7 @@ own threat.
 | Your white swings | One roll: miss, dodge, parry, glancing, crit, hit. The enemy's level adds 0.04% crit per point of skill difference. A parry by either side takes 40% of the swing time off the parrying side's next swing. | Classic rules; measured crit |
 | Holy Strike | 43% of weapon damage with attack power at a 2.4 s swing, plus the rank's Holy part. Judgement of the Crusader adds 42.9% of its value. | Measured |
 | Judgement | Off the global cooldown. Seal of Fury's deals damage on the enemy with the least of your threat; Seal of the Crusader's puts the debuff on the kill target. | Spellbook |
+| Global cooldown | 1.5 s, shortened by haste in the proportion haste shortens your swing time: 1.30 s at 15% haste. A swing slower than the weapon's does not lengthen it. | Measured |
 | Consecration | 8 ticks, one a second. The first four enemies take the full tick, the rest the small one. Crits are x1.5. | Measured |
 | Mana | Costs, refunds, MP5 at all times, Spirit regeneration from 5 s after the last cost. | Sheet; five-second rule |
 | Threat | Damage x 1.8 with Righteous Fury, and x 1.9 more for Holy. Holy Shield x 1.2. Kept per enemy. | Measured |
@@ -72,7 +73,6 @@ Known differences:
 - Wailing Caverns at level 48 against level 20 enemies is 4.7% low on threat. Two of its pulls ran at a faster
   swing than the sheet's from an effect that is not identified, and blocks so far below your level are 16% more
   frequent than simulated.
-- The global cooldown is 1.30 s under 15% haste in the Wailing Caverns log. The simulator uses 1.5 s.
 
 Not modeled: Hammer of Wrath, Exorcism and other casts outside the rotation (a replay charges their mana and
 nothing else), spell damage from enemies in a described pull, resists, the group's healing unless given, and

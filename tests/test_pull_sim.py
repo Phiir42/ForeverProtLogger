@@ -88,6 +88,25 @@ class Rules(unittest.TestCase):
         self.assertNotIn(ps.GROUND, [n for t, n in poor.casts if t == 0])
         self.assertNotIn(ps.JUDGE, [n for t, n in poor.casts if t == 0])    # 100 - 65 would leave less than 50
 
+    def test_haste_shortens_the_global_cooldown_and_a_slower_swing_does_not_lengthen_it(self):
+        enc = ps.Encounter(mobs=mobs(2), max_seconds=60)
+
+        def shortest(**char):
+            r = one(setup(char=char), enc, policy=ps.Priority(ALL), seed=1)
+            self.assertEqual(r.issues, [])
+            on_gcd = [t for t, n in r.casts if SPELLS[n].gcd]
+            return min(b - a for a, b in zip(on_gcd, on_gcd[1:]))
+
+        self.assertAlmostEqual(shortest(SPEED=1.9, W_SPEED=1.9), 1.5, places=6)
+        self.assertAlmostEqual(shortest(SPEED=1.9 / 1.15, W_SPEED=1.9), 1.5 / 1.15, places=6)   # 1.30 s at 15% haste
+        self.assertAlmostEqual(shortest(SPEED=2.5, W_SPEED=1.9), 1.5, places=6)
+        # A replayed cast 1.31 s after another one breaks nothing at 15% haste
+        fast = one(setup(char=dict(SPEED=1.9 / 1.15, W_SPEED=1.9)), enc,
+                   casts=[(1.0, ps.FURY, None), (2.31, ps.SHIELD, None)])
+        slow = one(setup(), enc, casts=[(1.0, ps.FURY, None), (2.31, ps.SHIELD, None)])
+        self.assertEqual(fast.issues, [])
+        self.assertEqual([(n, what) for _, n, what in slow.issues], [(ps.SHIELD, "global cooldown")])
+
     def test_a_replayed_cast_goes_through_and_names_what_it_broke(self):
         enc = ps.Encounter(mobs=mobs(1), max_seconds=10)
         r = one(setup(), enc, ps.Start(mana=300), casts=[(1.0, ps.GROUND, None), (1.5, ps.SHIELD, None),
@@ -386,6 +405,9 @@ class RecordedPull(unittest.TestCase):
         with_creed = trace()
         with_creed["carry_in"]["auras"].append(dict(name="Iron Creed", remaining=2.5))
         self.assertEqual(report.recorded_pull(with_creed, CONDITIONS, setup(), {})[2].creed_left, 2.5)
+        # at 15% haste the cast 1.0 s before the pull leaves 1.5 / 1.15 - 1.0 s of global cooldown, not 0.5
+        hasted = report.recorded_pull(trace(), CONDITIONS, setup(char=dict(W_SPEED=1.9)), {}, swing_seconds=1.9 / 1.15)
+        self.assertAlmostEqual(hasted[2].gcd_left, 1.5 / 1.15 - 1.0)
         self.assertEqual(self.casts, [(0.5, ps.JUDGE, 0), (3.0, ps.GROUND, None), (9.5, "Cleanse", None)])
 
     def test_the_log_side_counts_hidden_blocks_and_extra_attacks(self):
@@ -443,6 +465,16 @@ class Orders(unittest.TestCase):
         self.assertEqual(report.pick(rows, ceiling=600)["order"], ("b",))
         self.assertEqual(report.pick(rows, ceiling=100)["order"], ("c",))     # none allowed: the least damage
         self.assertEqual(report.pick(rows)["order"], ("c",))                  # within 2% of the least damage
+
+    def test_the_advice_report_names_a_group_whose_recorded_casts_took_no_damage(self):
+        row = dict(order=(ps.FURY, ps.STRIKE), reserve=False, threat=1200.0, taken=0.0, mana_end=500.0, low_mana=0.0,
+                   threat_se=10.0, taken_se=0.0)
+        group = dict(best=row, recorded=dict(row, threat=1000.0), ranked=[row], tested=1, pulls=[1], mana_matched=row,
+                     seconds=20.0)
+        text = "\n".join(report.advice_lines(dict(zone="Wailing Caverns", snapshot=1, level=48, runs=30,
+                                                  formulas=True, profiles={"Kresh": group})))
+        self.assertIn("threat +20.0% (+/- 1.4%), damage taken 0 against 0 recorded", text)
+        self.assertIn("| 60.0 | +20.0% | 0.0 | - | 500 | 0% |", text)
 
     def test_ranking_a_described_pull_is_repeatable(self):
         s = setup()
