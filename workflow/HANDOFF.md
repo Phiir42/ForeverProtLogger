@@ -21,6 +21,16 @@ A branch started before the folder move merges `origin/master` and follows the r
 
 ## Open work
 
+- **Blocks hidden by a full absorb (Claude Code, branch `claude/hidden-blocks`).** The parser counts a swing
+  absorbed in full as `block_absorbed` when the shield spike answers it within 0.12 s
+  ([parser validation](../docs/parser-validation.md), last section). Tested on made-up lines only. Next: run
+  `parse_combatlog.py` on the 8 Dec Zul'Farrak log and compare with the simulator's count (17 of 39 full absorbs,
+  227 blocks), then pool `HS_BLOCK`, `REDOUBT` and `SPIKE_PER_BLOCK` again over all logs and update the model's
+  built-in values. Also waiting on the logs: enemy dodge, parry and miss against the sheet by level gap (the
+  simulator saw dodge about 2 points under the sheet in two logs), and white swing crit against enemies far below
+  your level (27.5% of 444 in Wailing Caverns against 20.5% on the sheet; the Classic 0.04% per skill point gives
+  26.1%).
+
 The 0.5.0 release on `master` displays encounter gear scores and the rotation panel, and enables all-zone logging by default. Its model
 uses archived combat and SavedVariables to calibrate Holy crit, Righteous Fury
 mitigation and the Krol'dok four-piece bonus. The

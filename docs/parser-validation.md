@@ -398,3 +398,22 @@ the talent. The 12% covers every school, so the model applying it to the logged 
 Flurry Axe: no swing with it and no proc from it in any log; all 880 `SPELL_EXTRA_ATTACKS` are Reckoning.
 [workflow/IN_GAME_CHECKS.md](../workflow/IN_GAME_CHECKS.md) lists the play that would measure it, Iron Creed's
 later ranks and a healing-only item.
+
+## Blocks hidden by a full absorb (2026-12-11)
+
+When Light's Fury absorbs all that is left of a blocked swing, the log writes `SWING_MISSED` with `ABSORB` and no
+blocked amount. The shield spike and Holy Shield still answer the block, and Shield Specialization still refunds
+mana. The pull simulator's reading of the 8 Dec Zul'Farrak log: 17 of the 39 swings absorbed in full had a Mithril
+Shield Spike hit on the attacker within 0.12 s, which makes 227 blocks where the log shows 210, and 16 of 109 Shield
+Specialization refunds had no block shown.
+
+The parser counts such a swing as `block_absorbed`: a spike on the attacker within `pulls.spike_after_block_s`
+(0.12 s) after a swing absorbed in full. One spike answers one block. A block the log shows, or a blocked special,
+from the same attacker takes the spike first. The block rates by Holy Shield and Redoubt state, `blocks` and
+`SPIKE_PER_BLOCK` include these blocks. Without a shield spike nothing marks them, and the swings stay
+`absorb_full`. The Krol'dok Resolve healing per block keeps the blocks the log shows, because its heals are
+paired with those.
+
+The counts above are from the Forever client's log. The parser's rule is tested on made-up lines in the log's
+layout and has not been run on the logs yet. The model's built-in `HS_BLOCK`, `REDOUBT` and `SPIKE_PER_BLOCK`
+were pooled from the blocks the log shows.

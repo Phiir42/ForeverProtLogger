@@ -1,10 +1,10 @@
-"""Tests of pipeline/parse_combatlog.py: COMBATANT_INFO decoding, boss encounter records and --combatant, and the
-layout of ENVIRONMENTAL_DAMAGE.
+"""Tests of pipeline/parse_combatlog.py: COMBATANT_INFO decoding, boss encounter records and --combatant, the
+layout of ENVIRONMENTAL_DAMAGE, and blocks hidden by a full absorb.
 
 The sample lines are real lines from Phiir's combat logs (13, 18 and 23 Nov, 6 and 8 Dec 2026), unchanged except
 that the one group member's GUID is replaced by a made-up one. MINI_LOG is a cut of the 6 Dec log
 (Krol'dok Stronghold): the Twilight Commander Zarmok and Overseer Mugg encounters, keeping only lines
-between you and the bosses. No test reads the real log files.
+between you and the bosses. HiddenBlocks alone uses made-up lines. No test reads the real log files.
 """
 import contextlib
 import io
@@ -577,6 +577,83 @@ class EnvironmentalDamageTest(LogTest):
         pr, pulls = self.parse([NOV23[0], NOV23[DIABLO_AT].replace(",Fire,", ",", 1)])
         self.assertEqual(pr.stats["unexpected_layout"], {"ENVIRONMENTAL_DAMAGE (type)": 1})
         self.assertEqual((pulls, pr.me_state), ([], None))
+
+
+GUARD = "Creature-0-6822-209-1000-7272-00001632BB,\"Sandfury Guardian\",0x10a48,0x80000000"
+GUARD2 = "Creature-0-6822-209-1000-7272-00001632BC,\"Sandfury Guardian\",0x10a48,0x80000000"
+PHIIR = "Player-6925-003DB1F8,\"Phiir-Gravesworn-Normal-US\",0x511,0x80000000"
+GUARD_BLOCK = "{},0000000000000000,2000,2000,150,0,1800,0,0,0,1,0,0,0,-6800.00,-2890.00,1446,1.0000,45"
+
+
+class HiddenBlocks(LogTest):
+    """A block whose remainder Light's Fury absorbs is logged as SWING_MISSED ABSORB. The lines follow the log's
+    layout with made-up units and numbers; the 0.12 s window and the rule come from the 8 Dec Zul'Farrak log."""
+
+    @staticmethod
+    def at(ms, body):
+        return f"12/8/2026 21:00:{ms // 1000:02d}.{ms % 1000:03d}-5  {body}"
+
+    def absorbed(self, ms, mob=GUARD):
+        return self.at(ms, f"SWING_MISSED,{mob},{PHIIR},ABSORB,nil,150,150,nil")
+
+    def blocked(self, ms, mob=GUARD):
+        adv = GUARD_BLOCK.format(mob.split(",")[0])
+        return self.at(ms, f"SWING_DAMAGE,{mob},{PHIIR},{adv},60,150,-1,1,0,45,0,nil,nil,nil")
+
+    def special_blocked(self, ms, mob=GUARD):
+        adv = GUARD_BLOCK.format(PHIIR.split(",")[0])
+        return self.at(ms, f"SPELL_DAMAGE,{mob},{PHIIR},11976,\"Strike\",0x1,{adv},90,200,-1,1,0,45,0,nil,nil,nil,ST")
+
+    def spike(self, ms, mob=GUARD):
+        adv = GUARD_BLOCK.format(mob.split(",")[0])
+        return self.at(ms, f"DAMAGE_SHIELD,{PHIIR},{mob},9784,\"Mithril Shield Spike\",0x1,{adv},"
+                           "18,18,-1,1,0,0,0,nil,nil,nil,ST")
+
+    def outcomes(self, *lines):
+        pr, pulls = self.parse([MINI_LOG[0], *lines])
+        self.assertEqual(pr.stats["unexpected_layout"], {})
+        (p,) = pulls
+        return p
+
+    def test_a_spike_after_a_full_absorb_makes_it_a_block(self):
+        p = self.outcomes(self.absorbed(1000), self.spike(1040))
+        self.assertEqual(p["incoming_melee"]["none"], {"block_absorbed": 1})
+        self.assertEqual([r[5] for r in p["incoming_landed"]], ["block_absorbed"])
+        self.assertEqual(p["abilities"]["Mithril Shield Spike"]["hits"], 1)
+
+    def test_a_full_absorb_without_a_spike_stays_an_absorb(self):
+        late = self.outcomes(self.absorbed(1000), self.spike(1200))        # 0.2 s after: past the window
+        self.assertEqual(late["incoming_melee"]["none"], {"absorb_full": 1})
+        other = self.outcomes(self.absorbed(1000), self.spike(1040, GUARD2))   # the spike hit another attacker
+        self.assertEqual(other["incoming_melee"]["none"], {"absorb_full": 1})
+        self.assertEqual([r[5] for r in other["incoming_landed"]], ["absorb_full"])
+
+    def test_a_spike_goes_to_the_block_the_log_shows_first(self):
+        """One spike per block: the spike that answers a logged block or a blocked special is not also read as a
+        block of the absorbed swing beside it."""
+        p = self.outcomes(self.blocked(1000), self.absorbed(1010), self.spike(1040))
+        self.assertEqual(p["incoming_melee"]["none"], {"block_partial": 1, "absorb_full": 1})
+        p = self.outcomes(self.special_blocked(1000), self.absorbed(1010), self.spike(1040))
+        self.assertEqual(p["incoming_melee"]["none"], {"absorb_full": 1})
+        p = self.outcomes(self.blocked(1000), self.absorbed(1010), self.spike(1040), self.spike(1045))
+        self.assertEqual(p["incoming_melee"]["none"], {"block_partial": 1, "block_absorbed": 1})
+
+    def test_hidden_blocks_count_in_the_block_rate(self):
+        lines = [self.blocked(1000), self.spike(1030), self.absorbed(3000), self.spike(3030), self.absorbed(5000),
+                 self.at(7000, f"SWING_MISSED,{GUARD},{PHIIR},DODGE,nil")]
+        pr, pulls = self.parse([MINI_LOG[0], *lines])
+        s = pc.summarize(pulls, pc.load_constants())
+        self.assertEqual(s["block_by_state"]["none"]["blocks"], 2)
+        self.assertEqual(s["block_by_state"]["none"]["n"], 4)
+        self.assertEqual(s["incoming_table_pct"], {"absorb_full": 25.0, "block_absorbed": 25.0,
+                                                   "block_partial": 25.0, "dodge": 25.0})
+
+    def test_no_spike_name_or_window_leaves_the_table_alone(self):
+        consts = pc.load_constants()
+        consts["pulls"] = dict(consts["pulls"], spike_after_block_s=None)
+        pr = pc.Parser(consts)
+        (p,) = pr.run(self.write_log([MINI_LOG[0], self.absorbed(1000), self.spike(1040)]))
+        self.assertEqual(p["incoming_melee"]["none"], {"absorb_full": 1})
 
 
 if __name__ == "__main__":

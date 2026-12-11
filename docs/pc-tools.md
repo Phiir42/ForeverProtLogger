@@ -42,7 +42,7 @@ One JSON object per pull, in `inputs/pulls_<log>.json` under `pulls`:
 | `me_at_start` | Your HP, AP, spell power, armor and mana from the log's advanced block |
 | `buffs_at_start` | Auras on you at the start. Auras applied before the log file started are missing. |
 | `attackers` | GUID → name, NPC ID, level, armor, swings and specials aimed at you |
-| `incoming_melee` | Outcome counts (miss, dodge, parry, block_full, block_partial, crit, crush, hit, absorb_full) split by state: `none`, `hs` (Holy Shield), `redoubt`, `both` |
+| `incoming_melee` | Outcome counts (miss, dodge, parry, block_full, block_partial, block_absorbed, crit, crush, hit, absorb_full) split by state: `none`, `hs` (Holy Shield), `redoubt`, `both`. `block_absorbed` is a swing logged as absorbed in full that your shield spike answered within `pulls.spike_after_block_s`: a block whose remainder Light's Fury absorbed. Without a shield spike such a swing stays `absorb_full`. |
 | `incoming_landed` | One row per landed swing: amount, unmitigated base, blocked, absorbed, state, outcome |
 | `incoming_swing_times` | Seconds into the pull of every swing at you |
 | `incoming_spells` | Spell ID → name, school, hits, crits, damage, base, blocked, absorbed, resisted, partial blocks, misses |

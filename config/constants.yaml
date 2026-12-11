@@ -38,6 +38,9 @@ pulls:
   gap_sensitivity: [3, 5, 8, 12]
   low_mana_frac: 0.15       # "time below 15% mana"
   five_second_rule_s: 5.0
+  # A block whose remainder Light's Fury absorbs whole is logged as SWING_MISSED ABSORB with no blocked amount. The
+  # shield spike still answers it, so a spike on the attacker within this many seconds marks the swing as a block.
+  spike_after_block_s: 0.12
   min_pull_s: 3.0           # fpl_export.py: a log pull shorter than this is a stray swing, not a fight (pull #18 on
                             # 2026-12-09 was 0.023 s: one swing while mounting up); the parser doesn't use it
 

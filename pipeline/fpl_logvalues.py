@@ -204,7 +204,7 @@ def log_values(pulls, consts, ctx):
             inc.update(oc)
     out["crits_taken"] = inc["crit"] + inc["crit_blocked"]
     out["crits_blocked"] = inc["crit_blocked"]
-    out["blocks"] = inc["block_partial"] + inc["block_full"] + inc["crit_blocked"]
+    out["blocks"] = sum(inc[k] for k in pc.BLOCK_KINDS)
     # white swings
     wo = collections.Counter()
     active_swings = 0
