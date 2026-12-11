@@ -4,10 +4,12 @@ The game writes SavedVariables only on /reload or logout, and loads the addon's 
 or launch, so a refresh shows in game on the next /reload after it finishes.
 
 A refresh takes the latest complete snapshot (the current gear, talents and level) and the most recent
-dungeon run recorded with combat logging. It exports that run, builds the gear score table and the
-rotation comparison with the addon's orders, and copies the two tables into the installed addon. A run the score builder can't use
-(for example enemies far below the character's level) is skipped for the next older one. Nothing is
-installed unless every step succeeds. `--watch` repeats this whenever the SavedVariables file changes.
+dungeon run recorded with combat logging. It exports that run, builds the gear score table, the rotation
+comparison with the addon's orders and the advice table (talent order and consumables), and copies the tables
+into the installed addon. A run the score builder can't use (for example enemies far below the character's
+level) is skipped for the next older one. The gear scores must build for anything to be installed; the rotation
+and the advice are each left as they were when their step fails. `--watch` repeats this whenever the
+SavedVariables file changes.
 """
 import argparse
 import datetime as dt
@@ -223,6 +225,15 @@ def refresh(sv, deploy=True, refine=True):
         rotated = reference is not None and step(
             log, ROOT / "pipeline" / "rotation_report.py", "--inputs", export, "--reference-inputs", reference,
             "--sv", sv, "--report", WORK / "rotation-comparison.md", "--addon-data", rotation, *(["--refine"] if refine else []))
+        # The talent order and the consumables: the order is searched (minutes) only when the plan file no longer
+        # fits the saved build. A failure or a timeout here leaves the gear scores and rotation to install as
+        # before, so this step's timeout is not the whole refresh's.
+        advice = WORK / "AdviceData.lua"
+        try:
+            advised = step(log, ROOT / "pipeline" / "advice_data.py", "--inputs", export, "--sv", sv,
+                           "--out", advice, "--plan", WORK / "talent-plan.json")
+        except StepTimeout:
+            advised = False
         if not deploy:
             log.append(f"Built in {WORK.relative_to(ROOT)}; not installed (--no-deploy).")
             return True, log
@@ -230,12 +241,21 @@ def refresh(sv, deploy=True, refine=True):
         if rotated:
             built += [(rotation, "RotationData.lua"), (WORK / "rotation-comparison.md", "rotation-comparison.md")]
         tables = [src for src, name in built if name.endswith(".lua")]
+        if advised:
+            built.append((advice, "AdviceData.lua"))
+            # An addon installed before this table existed doesn't load it: the other tables still go in, and
+            # deploy.ps1 adds this one from inputs/.
+            if toc_lists(sv, [advice]):
+                tables.append(advice)
+            else:
+                log.append("AdviceData.lua is built; the installed addon loads it after tools/deploy.ps1 and a game "
+                           "restart.")
         # inputs/ gets every build, since deploy.ps1 installs from it. Whether to install is judged against the
         # installed copies: after a failed install inputs/ already matches the build and the next refresh must try.
         for src, name in built:
             shutil.copyfile(src, ROOT / "inputs" / name)
         if all(same(src, addon_dir(sv) / src.name) for src in tables) and toc_lists(sv, tables):
-            log.append("The gear scores and rotation are unchanged: nothing to install.")
+            log.append("The gear scores, rotation and advice are unchanged: nothing to install.")
             return True, log
         ok, note = install_tables(sv, tables)
         log.append(note)

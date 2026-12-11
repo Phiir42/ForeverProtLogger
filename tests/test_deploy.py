@@ -21,12 +21,19 @@ class Deploy(unittest.TestCase):
             missing = Path(tmp) / "none.lua"
             missing.write_text("-- stand-in\n", encoding="utf-8")
             subprocess.run([shell, "-NoProfile", "-File", str(ROOT / "tools" / "deploy.ps1"),
-                            "-Destination", str(dest), "-ScoreData", str(missing), "-RotationData", str(missing)],
+                            "-Destination", str(dest), "-ScoreData", str(missing), "-RotationData", str(missing),
+                            "-AdviceData", str(missing)],
                            capture_output=True, check=True)
             toc = (Path(ADDON_DIR) / "ForeverProtLogger.toc").read_text(encoding="utf-8").splitlines()
             listed = [line for line in toc if line and not line.startswith("#")]
             for name in listed + ["Bindings.xml"]:
                 self.assertTrue((dest / name).is_file(), name)
+            # the generated tables are copied and listed after the addon's own files, in this order
+            installed = (dest / "ForeverProtLogger.toc").read_text(encoding="utf-8").split()
+            tables = ["ItemScoreData.lua", "RotationData.lua", "AdviceData.lua"]
+            self.assertEqual(installed[-3:], tables)
+            for name in tables:
+                self.assertEqual((dest / name).read_text(encoding="utf-8"), "-- stand-in\n", name)
 
 
 class Bindings(unittest.TestCase):
