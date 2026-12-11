@@ -541,6 +541,9 @@ and `SPIKE_PER_BLOCK` include the hidden blocks. Without a shield spike nothing 
 `absorb_full`. The Krol'dok Resolve healing per block keeps the blocks the log shows, because its heals are
 paired with those.
 
-The parser's rule is tested on made-up lines in the log's layout and has not been run on the logs yet; on that
-Zul'Farrak log it should count 17. The model's built-in `HS_BLOCK`, `REDOUBT` and `SPIKE_PER_BLOCK` were pooled
-from the blocks the log shows.
+Run on the log of 8 December (`WoWCombatLog-120826_223605.txt`, 59 pulls: 40 in Krol'dok Stronghold, 19 in
+Zul'Farrak), the parser counts 17 `block_absorbed` and 22 `absorb_full` in Zul'Farrak, the simulator's 17 of 39,
+and 97 and 77 in Krol'dok. The spike line always follows the absorbed swing at a later timestamp: by 0.016 to
+0.026 s in Zul'Farrak and 0.009 to 0.038 s in Krol'dok (n 97). The nearest spike that is not matched comes 0.456 s
+after an absorbed swing. The other logs have not been parsed again, and the model's built-in `HS_BLOCK`,
+`REDOUBT` and `SPIKE_PER_BLOCK` were pooled from the blocks the log shows.
