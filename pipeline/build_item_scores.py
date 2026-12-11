@@ -75,7 +75,12 @@ def log_id(name):
 def match_recordings(data, consts, paths=None):
     """(saved pull, native pull) pairs for the export's pulls that have starting mana and a length.
     Raises ValueError when a log is missing or a native pull's start, zone, length (within 2 ms) or
-    attacker count differs from the export."""
+    attacker count differs from the export.
+
+    An export written under an older rule for which units a pull contains (selection.pull_rules below
+    parse_combatlog.PULL_RULES, or absent) is paired by log and start time, and the saved pull in the pair is a
+    copy with the log's index, length and attacker count. The export's values measured over all pulls stay as
+    written."""
     selected = [p for p in data["per_pull"] if not p.get("skip") and p.get("start_mana") is not None
                 and p.get("length", 0) > 0]
     if not selected:
@@ -93,13 +98,20 @@ def match_recordings(data, consts, paths=None):
         raise ValueError("Missing native log for this export. Supply its file with --logs.")
     raw, _ = fe.parse_logs(found.values(), consts)
     by_id = {(log_id(p["log"]), p["index"]): p for p in raw}
+    older = (data.get("selection") or {}).get("pull_rules", 1) < fe.pc.PULL_RULES
+    by_start = {(log_id(p["log"]), p["start"]): p for p in raw} if older else {}
     observations = []
     for saved in selected:
+        now = by_start.get((log_id(saved["log"]), saved["start"]))
+        if now and now["zone"] == saved["zone"] and (log_id(now["log"]), now["index"]) in by_id:
+            saved = dict(saved, index=now["index"], length=now["duration_s"], n_attackers=now["n_attackers"])
         native = by_id.pop((log_id(saved["log"]), saved["index"]), None)
         if (not native or native["start"] != saved["start"] or native["zone"] != saved["zone"]
                 or abs(native["duration_s"] - saved["length"]) > 0.002
                 or native["n_attackers"] != saved["n_attackers"]):
-            raise ValueError(f"Native pull differs from export: {saved['log']} #{saved['index']}")
+            raise ValueError(f"Native pull differs from export: {saved['log']} #{saved['index']}"
+                             + (". The export was written under an older rule for which units a pull contains."
+                                " Export the run again." if older else ""))
         if not 0 <= saved["start_mana"] <= 1:
             raise ValueError(f"Invalid starting mana for native pull #{saved['index']}")
         observations.append((saved, native))

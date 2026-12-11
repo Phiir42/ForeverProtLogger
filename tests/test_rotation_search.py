@@ -119,6 +119,19 @@ class RotationSearchTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "could not preserve"):
             run_priority(rules, 4, 40, ["Attack"], fixed_casts=fixed, reserve_fixed_mana=False)
 
+    def test_search_falls_back_to_the_fixed_casts_when_the_beam_spent_their_mana(self):
+        """The beam ranks states by threat, so every state it keeps can have spent the mana a later fixed cast needs."""
+        rules = RotationRules(60, {"Attack": Action(20, 1.5, threat=80), "Cleanse": Action(30, searchable=False)})
+        fixed = [(5, "Cleanse")]
+        result = optimize(rules, 6, 40, fixed_casts=fixed, beam_width=1)
+        self.assertEqual((result.casts, result.issues, result.mana_remaining), (((5, "Cleanse"),), (), 10))
+        self.assertTrue(result.search_pruned)
+        self.assertTrue(result.meets_floor)
+        self.assertFalse(optimize(rules, 6, 40, fixed_casts=fixed, beam_width=1, minimum_prevention=5).meets_floor)
+        costly = RotationRules(60, {"Attack": Action(20, 1.5, threat=80), "Cleanse": Action(70, searchable=False)})
+        with self.assertRaisesRegex(ValueError, "No legal schedule"):
+            optimize(costly, 6, 40, fixed_casts=fixed, beam_width=1)
+
     def test_refunds_follow_observed_anchors_and_candidate_blocks_after_icd(self):
         rules = RotationRules(200, {"Holy Shield": Action(0, 10)}, shield_charges=4,
                               shield_refund_mana=40, shield_refund_extra_per_proc=0.5)
