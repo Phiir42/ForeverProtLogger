@@ -135,6 +135,31 @@ class StyledDisplay(StyledBase):
     def notes(self):
         return [n[2] for n in self.state().notes.values()]
 
+    def test_the_talent_line_out_of_combat_while_a_point_is_unspent(self):
+        from test_rotation_display import RotationDisplay
+        g = self.start(HIDDEN_COOLDOWNS)
+        g.lua.execute(RotationDisplay.TALENTS)
+        self.assertNotIn("Talent point: Toughness 4/5", self.notes())    # level 46: nothing due
+        g.levelUp()
+        self.assertEqual(self.notes()[0], "Talent point: Toughness 4/5")
+        g.slash("/fpl rotation compact")                                # compact mode keeps it: it's an action
+        self.assertIn("Talent point: Toughness 4/5", self.notes())
+        g.slash("/fpl rotation compact")
+        g.advance(6.0)                                                  # the level-up's snapshot and spellbook read
+        self.assertIn("Talent point: Toughness 4/5", self.notes())
+        drawn = g.G.FPLRotationView.drawn
+        g.advance(3.0)                                                  # the same hint doesn't redraw
+        self.assertEqual(g.G.FPLRotationView.drawn, drawn)
+        g.setTarget({})
+        g.enter_combat()
+        g.advance(0.5)
+        self.assertNotIn("Talent point: Toughness 4/5", self.notes())
+        g.leave_combat()
+        g.advance(1.5)
+        self.assertIn("Talent point: Toughness 4/5", self.notes())
+        g.lua.execute(RotationDisplay.SPEND % "Toughness")              # spent: the line goes
+        self.assertNotIn("Talent point: Toughness 4/5", self.notes())
+
     def test_prep_lines_out_of_combat_in_a_dungeon(self):
         g = self.start(HIDDEN_COOLDOWNS)
         g.lua.execute(self.KEEP_PREP)
@@ -145,13 +170,13 @@ class StyledDisplay(StyledBase):
         g.advance(1.5)
         notes = self.notes()
         i = notes.index("Prep")
-        # Known values first, best first; no value after them in the data's order; more than 3 folded.
-        self.assertEqual(notes[i + 1:i + 5], ["Armor kit: legs (none in bags)", "Elixir of Holy Power (2 in bags)",
-                                              "Armor kit: hands (check)", "+2 more"])
+        # What the bags hold first, then known values, best first; more than 3 folded.
+        self.assertEqual(notes[i + 1:i + 5], ["Elixir of Holy Power (2 in bags)", "Greater Arcane Elixir (1 in bags)",
+                                              "Armor kit: legs (none in bags)", "+2 more"])
         V = g.G.FPLRotationView
         # A line with none in bags is greyed; the label has no dot.
-        self.assertLess(g.lua.eval("(FPLRotationView.ui.notes[%d].text:GetTextColor())" % (i + 2)), 0.5)
-        self.assertGreater(g.lua.eval("(FPLRotationView.ui.notes[%d].text:GetTextColor())" % (i + 3)), 0.7)
+        self.assertGreater(g.lua.eval("(FPLRotationView.ui.notes[%d].text:GetTextColor())" % (i + 2)), 0.7)
+        self.assertLess(g.lua.eval("(FPLRotationView.ui.notes[%d].text:GetTextColor())" % (i + 4)), 0.5)
         self.assertFalse(g.lua.eval("FPLRotationView.ui.notes[%d].dot:IsShown()" % (i + 1)))
         # A new list with the same contents doesn't redraw; a changed count does.
         g.advance(3.0)
@@ -162,10 +187,10 @@ class StyledDisplay(StyledBase):
         g.lua.execute("FPLRotation.prep[1].count = 5")
         g.advance(1.5)
         self.assertIn("Elixir of Holy Power (5 in bags)", self.notes())
-        g.lua.execute("FPLRotation.prep[1].value = 9")                  # a new value reorders
+        g.lua.execute("FPLRotation.prep[5].value = 9")                  # a new value reorders
         g.advance(1.5)
         notes = self.notes()
-        self.assertEqual(notes[notes.index("Prep") + 1], "Elixir of Holy Power (5 in bags)")
+        self.assertEqual(notes[notes.index("Prep") + 1], "Greater Arcane Elixir (1 in bags)")
         # Compact mode keeps it; in combat it goes; the setting turns it off.
         g.slash("/fpl rotation compact")
         self.assertIn("Prep", self.notes())

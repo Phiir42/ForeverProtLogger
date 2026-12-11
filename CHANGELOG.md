@@ -6,6 +6,36 @@
 - `config/candidates/levels_48_60.yaml` lists 326 items with Forever stats from Zul'Farrak, Maraudon, Alcaz Prison, Sunken Temple, Blackrock Depths, Dire Maul, Blackrock Spire, Blackmaw Hold, Scholomance, Stratholme and The Shaper's Terrace, plus crafted, vendor and world-drop items. Each item names its place, its source and the drop chance Wowhead lists.
 - `build_item_scores.build` takes `adjust_fight`, a function applied to each encounter's measured fight inputs before scoring.
 
+## 0.5.7 (2026-12-11): talent line and the PC's consumables in the prep list
+
+### In game
+
+- The rotation panel names the next talent of the PC's order while a point is unspent, out of combat: "Talent
+  point: Iron Creed 2/3". It compares the order with the newest snapshot's talent ranks, which the addon saves a few
+  seconds after a level-up and after each talent change, so it calls no talent API. A build that has left the order
+  gets no line until the PC searches a new one. `/fpl rotation talents` and "Talent hint" on the settings page turn
+  it off.
+- The prep list in dungeons takes its consumables from the PC when its table is installed: one line for each group
+  of consumables with no buff up, naming the most valuable one in your bags, or with none there the one the PC's
+  buying order holds for that group. Without the table it is the built-in Elixir of Holy Power, Greater Arcane
+  Elixir and food.
+- Prep lines for what your bags hold come before the lines for what they lack.
+
+### On the PC
+
+- `pipeline/advice_data.py` writes `AdviceData.lua` (`FPLAdvice`): `talent_path.py`'s order from the saved build
+  and `consumables.py`'s table by group, each group with the item the buying order holds within `--budget` gold
+  per hour (default 0.5). The talent order is kept in a plan file and searched again when the saved build leaves
+  it, another character is exported, or the character is three levels past the plan's level.
+- `fpl_refresh.py` builds the table after the rotation orders and installs it with the other two. A failed or
+  timed-out advice step leaves the installed table and still installs the gear scores and rotation orders. An
+  addon installed before 0.5.7 doesn't load the table: run `tools\deploy.ps1` once and restart the game.
+  `deploy.ps1` takes `-AdviceData`.
+- The export knows the buffs of the elixirs, flasks, scrolls and potions in `config/consumables.yaml`, and reads
+  any food's Well Fed from its text, so a snapshot taken with one of them up exports with the buff taken off
+  where it stopped on an unknown buff. Elixir of the Mongoose and Elixir of the Grizzly still stop it (their melee
+  crit has no key in the buff table), and the addon's table leaves those two out.
+
 ## 2026-12-11: blocks hidden by a full absorb
 
 Scripts only; the addon is unchanged.

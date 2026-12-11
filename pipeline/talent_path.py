@@ -49,6 +49,8 @@ from shieldsworn_respec import iron_creed_uptime
 
 MAX_LEVEL = 60
 POINTS_PER_ROW = 5
+MOBS = (1, 2, 4)            # the fights a build is run in: this many enemies each
+STEP = 0.5                  # s between the simulator's decisions
 VINDICATION_UPTIME = 0.8    # assumed share of the pull the enemy you hit has the debuff
 MOB_WEAPON_SPEED = 2.0      # s, assumed: attack power / 14 x this is the damage a swing loses
 
@@ -588,14 +590,37 @@ def probes(ctx, start, points):
     return out
 
 
+def orders(context_args, to_level=MAX_LEVEL, drop=None, priorities=12, beam=6, end_weight=None, jobs=1):
+    """(ctx, level, [(dropped talent or None, plan's result)]) for the export's saved build: the order of the points
+    to to_level, and the order with drop's points freed when drop is given. context_args are make_context's.
+    Raises ValueError when the tree has no talent named drop."""
+    ctx = make_context(*context_args)
+    level = int(ctx.base.char["LEVEL"])
+    unspent = int((ctx.base.snap.get("talents") or {}).get("unspent") or 0)
+    points = max(0, to_level - level) + unspent
+    if drop and drop not in ctx.nodes:
+        raise ValueError(f"--drop: the tree has no talent named {drop!r}")
+    starts = [(None, dict(ctx.saved), points)]
+    if drop:
+        starts.append((drop, {**ctx.saved, drop: 0}, points + ctx.saved[drop]))
+    if priorities:
+        shortlist(ctx, [p for _, s, n in starts for p in probes(ctx, s, n)], priorities)
+    runner = Runner(ctx, jobs, context_args)
+    try:
+        return ctx, level, [(dropped, plan(ctx, runner, start, level, n, beam, end_weight, max(level, to_level)))
+                            for dropped, start, n in starts]
+    finally:
+        runner.close()
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--inputs", type=Path, required=True)
     parser.add_argument("--sv", type=Path)
-    parser.add_argument("--mobs", type=int, nargs="+", default=[1, 2, 4])
+    parser.add_argument("--mobs", type=int, nargs="+", default=list(MOBS))
     parser.add_argument("--length", type=float)
     parser.add_argument("--start-mana", type=float)
-    parser.add_argument("--step", type=float, default=0.5)
+    parser.add_argument("--step", type=float, default=STEP)
     parser.add_argument("--beam", type=int, default=6, help="Builds extended at each level")
     parser.add_argument("--end-weight", type=float, metavar="LEVELS",
                         help="Levels the last build counts for when choosing the order (default: one per level "
@@ -617,30 +642,12 @@ def main():
     context_args = (args.inputs, args.sv, args.mobs, args.length, args.start_mana, args.step, args.shared_cooldown,
                     args.iron_creed_reduction, args.threat_weight)
     try:
-        ctx = make_context(*context_args)
-        level = int(ctx.base.char["LEVEL"])
-        unspent = int((ctx.base.snap.get("talents") or {}).get("unspent") or 0)
-        points = max(0, args.to_level - level) + unspent
-        if args.drop and args.drop not in ctx.nodes:
-            parser.error(f"--drop: the tree has no talent named {args.drop!r}")
-        starts = [(None, dict(ctx.saved), points)]
-        if args.drop:
-            freed = ctx.saved[args.drop]
-            starts.append((args.drop, {**ctx.saved, args.drop: 0}, points + freed))
-        if args.priorities:
-            shortlist(ctx, [p for _, s, n in starts for p in probes(ctx, s, n)], args.priorities)
-        runner = Runner(ctx, args.jobs, context_args)
-        try:
-            texts = []
-            for dropped, start, n in starts:
-                result = plan(ctx, runner, start, level, n, args.beam, args.end_weight, max(level, args.to_level))
-                texts.append(report(ctx, result, level, dropped,
-                                    f"Talent order without {dropped}" if dropped else None))
-        finally:
-            runner.close()
+        ctx, level, results = orders(context_args, args.to_level, args.drop, args.priorities, args.beam,
+                                     args.end_weight, args.jobs)
     except (ValueError, OSError, KeyError, gear.fe.Stop) as exc:
         parser.exit(2, f"Cannot price the talent order: {exc!r}\n")
-    text = "\n".join(texts)
+    text = "\n".join(report(ctx, result, level, dropped, f"Talent order without {dropped}" if dropped else None)
+                     for dropped, result in results)
     if args.report:
         gear.write_atomic(args.report, text)
         print(f"-> {args.report}")

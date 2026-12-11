@@ -47,8 +47,14 @@ mitigation and the Krol'dok four-piece bonus. The
   prerequisite arrows between talents are not saved, so a talent that needs another first is not checked.
   (4) Whether Elixir of Holy Power and Greater Arcane Elixir stack, and whether a scroll stacks with a party
   member's buff of the same stat, are untested in game; the consumable groups follow Wowhead's elixir types.
-  (5) The addon shows none of this yet: a talent hint when a point is unspent and a prep reminder built from the
-  ranking are the next step.
+  (5) In the addon since 0.5.7 (branch `claude/talent-consumable-addon`): `pipeline/advice_data.py` writes
+  `AdviceData.lua`, `fpl_refresh.py` builds and installs it, the panel names the next planned talent while a point
+  is unspent, and the prep list takes its consumables from the table. The installed addon needs `tools\deploy.ps1`
+  and a game restart once to load the table. Mock-tested only; the
+  [in-game checks](IN_GAME_CHECKS.md) list what to look at. Left out: weapon oils and stones (no confirmed read of
+  the main hand's temporary enchant in the addon, and the export stops on an oil that isn't in `weapon_buffs`),
+  and Elixir of the Mongoose and Elixir of the Grizzly (the buff table has no melee-only crit key, so the export
+  stops on their buffs). The consumables' buff spell IDs are Wowhead's; none is confirmed in game yet.
 - **Visual polish (Claude Code), branch `visual-polish`, worktree `C:\CharacterExport-visual`, PR 12 (merged to master
   on 10 Dec).**
   Merged into `local/integration` after each reviewed change (the deploy branch; not pushed). Adds the styled rotation
