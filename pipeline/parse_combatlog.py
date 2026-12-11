@@ -28,6 +28,10 @@ import sys
 import yaml
 
 SCHEMA_VERSION = 1
+# The rule for which units a pull contains. An export records the number it was written under, and a script that
+# pairs an export with the log again reads the attacker count and length from the log when the number is lower
+# (build_item_scores.match_recordings). 1: creatures with the hostile reaction bit. 2: also the neutral bit.
+PULL_RULES = 2
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(HERE)
 
@@ -50,7 +54,7 @@ NO_BASE = {"COMBAT_LOG_VERSION", "ZONE_CHANGE", "MAP_CHANGE", "ENCOUNTER_START",
            "COMBATANT_INFO", "CHALLENGE_MODE_START", "CHALLENGE_MODE_END", "EMOTE", "WORLD_MARKER_PLACED",
            "WORLD_MARKER_REMOVED"}
 
-F_PLAYER_TYPE, F_NPC_TYPE, F_HOSTILE = 0x400, 0x800, 0x40
+F_PLAYER_TYPE, F_NPC_TYPE, F_HOSTILE, F_NEUTRAL = 0x400, 0x800, 0x40, 0x20
 PHYSICAL = 1
 SCHOOL_NAMES = {0: "physical", 1: "holy", 2: "fire", 3: "nature", 4: "frost", 5: "shadow", 6: "arcane"}   # school bit -> name
 
@@ -118,8 +122,11 @@ def flag(x):
 
 
 def is_hostile_npc(guid, flags):
-    """True for a Creature or Vehicle GUID whose unit flags have the hostile bit (0x40)."""
-    return guid.startswith(("Creature-", "Vehicle-")) and bool(flag(flags) & F_HOSTILE)
+    """True for a Creature or Vehicle GUID whose unit flags have the hostile (0x40) or the neutral (0x20) reaction
+    bit. A neutral creature keeps the neutral bit while it fights (Zul'Farrak's Scarabs, flags 0xa28; Kresh in
+    Wailing Caverns, 0x10a28). Callers test units that exchange damage with you, so a neutral unit here is one in
+    the fight. A critter you hit passes too."""
+    return guid.startswith(("Creature-", "Vehicle-")) and bool(flag(flags) & (F_HOSTILE | F_NEUTRAL))
 
 
 def npc_id(guid):

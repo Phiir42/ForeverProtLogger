@@ -193,30 +193,45 @@ mitigation and the Krol'dok four-piece bonus. The
 
 ## Pull simulator (Claude Code)
 
-Branch `claude/pull-sim` from `afc99b4`: `model/pull_sim.py`, `pipeline/pull_sim_report.py`,
-`tests/test_pull_sim.py` and [the model doc](../docs/model/pull-simulator.md). No Lua change. Self-reviewed by
-Claude Code; no Codex review. `tests.test_pull_sim` has 35 tests; the one that replays the local Zul'Farrak export
-skips without the export, the SavedVariables and the log. The comparison with the logs is in
+`model/pull_sim.py`, `pipeline/pull_sim_report.py`, `tests/test_pull_sim.py` and
+[the model doc](../docs/model/pull-simulator.md) are on `master` (PR 74). No Lua change. Self-reviewed by Claude
+Code; no Codex review. The comparison with the logs is in
 [parser validation](../docs/parser-validation.md#pull-simulator-against-the-logs-2026-12-11).
+
+Branch `claude/neutral-attackers` from `0d25031` makes the parser take creatures with the neutral reaction bit
+for enemies ([evidence](../docs/parser-validation.md#creatures-with-the-neutral-reaction-bit-2026-12-11)). On the
+PC after it merges:
+
+- Exports in `inputs/` written before it carry no `selection.pull_rules`. Their attacker counts and lengths are
+  read from the log when a script pairs them again, but `FIGHT`, `HS_BLOCK`, `REDOUBT` and `log_summary` in them
+  stay as written, without the Scarabs: a fresh Zul'Farrak export has `N_MOBS` 5 and `MOB_SPEED` 4.19 where the
+  stored ones have 4 and 3.69. The refresh exports each run again, so only files kept by hand are affected.
+- The level 47 character of `fpl_inputs_zulfarrak_2026-12-09.json` (snapshot #2) cannot be exported again, since
+  the pinned SavedVariables hold that snapshot slimmed. Snapshots #3 and #4 are level 47 and whole there.
+- The three tests that read local data were run against a copy of the PC's `inputs/`, pinned SavedVariables and
+  logs: `test_pull_sim` passes, `test_score_pipeline` passes with the new group sizes (4 pulls with 2-4
+  attackers, 9 with 5 or more), `test_rotation_report`'s comparison skips because snapshot #2 is slimmed.
+- The refresh steps were run by hand on both dungeon runs with the staged data: export, `build_item_scores.py`
+  and `rotation_report.py` finish for Wailing Caverns and for Zul'Farrak.
 
 Open, in the order they matter for the rotation advice:
 
 1. The background refresh (`fpl_refresh.py`) still builds `RotationData.lua` with `rotation_report.py`.
    `pull_sim_report.py --advise --addon-data` writes the same format. Before switching, replay a second at-level
    dungeon with `--validate` and compare the two scripts' picks on it.
-2. Enemy dodges are below the sheet plus the level term in both replayed runs (Zul'Farrak 4.9% against 7.1%),
-   which is most of the 3% the simulated damage taken is short. A table of enemy swing outcomes by level gap over
-   all logs, with each day's sheet, would settle it; `pipeline/level_gap_outcomes.py` does this for your attacks
-   only.
-3. The export's `HS_BLOCK`, `REDOUBT` and `SPIKE_PER_BLOCK` (`fpl_logvalues.py`) count only the blocks the log
-   shows. A block whose remainder Light's Fury absorbs is logged as `SWING_MISSED ABSORB`; the shield spike within
-   0.12 s identifies it. Draft PR 73 (`claude/hidden-blocks`) counts them in the parser. The simulator works
-   around it (one spike per block; the model's pooled block bonuses with formulas).
+2. Enemy dodges and parries are below the sheet plus the level term in both replayed runs (Zul'Farrak 43 dodges
+   and 53 parries in 888 swings against 63 and 66 simulated). That comparison predates the rule for swings from
+   behind (`Encounter.behind_share`); it has not been run again with it.
+3. `rotation_search.optimize` ranks its beam by threat and keeps no state for the mana of a later fixed cast. In
+   Zul'Farrak pull 57 every kept state had spent the mana the recorded Cleanse needs; the search now returns the
+   fixed casts alone there. `run_priority` reserves that mana and the beam could do the same.
 4. The global cooldown is 1.30 s under 15% haste in the Wailing Caverns log. The simulator, `rotation_search.py`
    and the rate model use 1.5 s.
 5. White swing crits take Classic's level term in the simulator's formula table and not in the rate model.
 6. Not modeled: Hammer of Wrath and Exorcism damage, enemy spell damage in a described pull, resists, Windfury
    Totem (a replay repeats its logged attacks). Krol'dok and Badlands have no export with a matching log.
+7. The model's built-in `HS_BLOCK` and `REDOUBT` are the tooltips' 0.30 and `SPIKE_PER_BLOCK` is pooled with
+   hidden blocks; `BEHIND` and `SPIKE_PER_BLOCK` were counted without neutral attackers.
 
 ## Follow-up: splitting the largest files
 

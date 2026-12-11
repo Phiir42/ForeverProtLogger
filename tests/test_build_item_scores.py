@@ -28,11 +28,32 @@ class ScoreProvenance(unittest.TestCase):
     def test_cached_export_requires_same_native_recording(self):
         native = self.native(1, 3)
         row = {**native, "log": native["log"].removeprefix("Archive-"), "start_mana": 0.5, "length": 12.01}
-        data = dict(per_pull=[row, dict(skip="short coverage")])
+        rules = dict(pull_rules=scores.fe.pc.PULL_RULES)
+        data = dict(selection=rules, per_pull=[row, dict(skip="short coverage")])
         with patch.object(scores.fe, "find_logs", return_value=[native["log"]]), \
                 patch.object(scores.fe, "parse_logs", return_value=([native], [])):
             self.assertEqual(scores.match_recordings(data, {}), [(row, native)])
             for key, value in (("start", "2026-12-09T02:04:52.700"), ("length", 6), ("n_attackers", 1)):
+                with self.subTest(key=key), self.assertRaisesRegex(ValueError, "differs"):
+                    scores.match_recordings(dict(selection=rules, per_pull=[{**row, key: value}]), {})
+            with self.assertRaisesRegex(ValueError, "differs"):
+                scores.match_recordings(dict(selection=rules, per_pull=[row, row]), {})
+
+    def test_export_under_older_pull_rules_takes_attackers_and_length_from_the_log(self):
+        """An export written when neutral creatures were not attackers has fewer attackers, and a shorter pull when
+        such a creature swung last. A pull the changed rule put earlier in the log has another index."""
+        native = self.native(4, 5)
+        row = {**native, "log": native["log"].removeprefix("Archive-"), "start_mana": 0.5, "index": 3, "length": 10.5,
+               "n_attackers": 3, "addon_ids": [7]}
+        with patch.object(scores.fe, "find_logs", return_value=[native["log"]]), \
+                patch.object(scores.fe, "parse_logs", return_value=([native], [])):
+            for selection in ({}, dict(pull_rules=1)):
+                ((saved, paired),) = scores.match_recordings(dict(selection=selection, per_pull=[row]), {})
+                self.assertIs(paired, native)
+                self.assertEqual((saved["index"], saved["length"], saved["n_attackers"]), (4, 12.01, 5))
+                self.assertEqual((saved["start_mana"], saved["addon_ids"]), (0.5, [7]), "the rest is the export's")
+            self.assertEqual(row["n_attackers"], 3, "the export's own row is not changed")
+            for key, value in (("start", "2026-12-09T02:04:52.700"), ("zone", "Elsewhere")):
                 with self.subTest(key=key), self.assertRaisesRegex(ValueError, "differs"):
                     scores.match_recordings(dict(per_pull=[{**row, key: value}]), {})
             with self.assertRaisesRegex(ValueError, "differs"):

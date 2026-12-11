@@ -1,10 +1,12 @@
 """Tests of pipeline/parse_combatlog.py: COMBATANT_INFO decoding, boss encounter records and --combatant, the
-layout of ENVIRONMENTAL_DAMAGE, and blocks hidden by a full absorb.
+layout of ENVIRONMENTAL_DAMAGE, blocks hidden by a full absorb, enemy swings placed in front of or behind you,
+and creatures with the neutral reaction bit.
 
 The sample lines are real lines from Phiir's combat logs (13, 18 and 23 Nov, 6 and 8 Dec 2026), unchanged except
 that the one group member's GUID is replaced by a made-up one. MINI_LOG is a cut of the 6 Dec log
 (Krol'dok Stronghold): the Twilight Commander Zarmok and Overseer Mugg encounters, keeping only lines
-between you and the bosses. HiddenBlocks and SwingsFromBehind use made-up lines. No test reads the real log files.
+between you and the bosses. HiddenBlocks, SwingsFromBehind and NeutralCreatures use made-up lines. No test reads
+the real log files.
 """
 import contextlib
 import io
@@ -748,6 +750,43 @@ class SwingsFromBehind(LogTest):
         del pulls[0]["incoming_arc"]
         s = pc.summarize(pulls, pc.load_constants())
         self.assertEqual((s["incoming_arc"], s["block_by_state_front"]), ({}, {}))
+
+
+SCARAB = "Creature-0-6822-209-1000-7269-00001632C1,\"Scarab\",0xa28,0x80000000"
+
+
+class NeutralCreatures(LogTest):
+    """A creature with the neutral reaction bit (0x20) keeps that bit while it fights. In the 8 Dec log
+    Zul'Farrak's Scarabs swing at you with flags 0xa28 and 0x10a28 (docs/parser-validation.md). The lines follow
+    the log's layout with made-up units and numbers."""
+
+    guid = SCARAB.split(",")[0]
+
+    def test_reaction_bits(self):
+        for flags, fights in (("0xa48", True), ("0x10a48", True), ("0xa28", True), ("0x10a28", True),
+                              ("0xa18", False), ("0x1111", False), ("nil", False)):
+            self.assertEqual(pc.is_hostile_npc(self.guid, flags), fights, flags)
+        self.assertFalse(pc.is_hostile_npc("Player-6925-0A0B0C0D", "0x548"), "a hostile player is not a creature")
+
+    def test_its_swings_and_your_hits_on_it_are_in_the_pull(self):
+        at, adv = HiddenBlocks.at, GUARD_BLOCK.format(self.guid)
+        pr, pulls = self.parse([
+            MINI_LOG[0],
+            at(1000, f"SWING_MISSED,{SCARAB},{PHIIR},DODGE,nil"),
+            at(2000, f"SWING_DAMAGE,{SCARAB},{PHIIR},{adv},60,150,-1,1,0,45,0,nil,nil,nil"),
+            at(2030, f"DAMAGE_SHIELD,{PHIIR},{SCARAB},9784,\"Mithril Shield Spike\",0x1,{adv},"
+                     "18,18,-1,1,0,0,0,nil,nil,nil,ST")])
+        self.assertEqual(pr.stats["unexpected_layout"], {})
+        (p,) = pulls
+        self.assertEqual({g: a["swings"] for g, a in p["attackers"].items()}, {self.guid: 2})
+        self.assertEqual(p["incoming_melee"]["none"], {"dodge": 1, "block_partial": 1})
+        self.assertEqual(p["abilities"]["Mithril Shield Spike"]["hits"], 1)
+        self.assertAlmostEqual(p["duration_s"], 1.03)
+
+    def test_a_friendly_creature_opens_no_pull(self):
+        pet = SCARAB.replace("0xa28", "0x1111")
+        pr, pulls = self.parse([MINI_LOG[0], HiddenBlocks.at(1000, f"SWING_MISSED,{pet},{PHIIR},DODGE,nil")])
+        self.assertEqual(pulls, [])
 
 
 if __name__ == "__main__":

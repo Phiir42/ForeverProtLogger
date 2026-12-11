@@ -47,29 +47,31 @@ their hits before armor, your casts and their times, the stretches without your 
 swings before armor, who stood in Consecration, and mana from outside (totems, potions). It simulates every hit,
 miss, crit, block, proc, absorb and refund, 300 times, and compares the totals with the log.
 
-Zul'Farrak, 9 December, level 47 against levels 44 to 47, 17 pulls, 87 enemies, 739 s of combat:
+Zul'Farrak, 9 December, level 47 against levels 44 to 47, 17 pulls, 96 enemies, 743 s of combat:
 
 | Measure | Log | Simulated | Difference in total | Typical error of one pull |
 |---|---:|---:|---:|---:|
-| Modeled threat | 248,631 | 252,186 | +1.4% | 4.0% |
-| Damage dealt | 107,128 | 109,384 | +2.1% | 4.4% |
-| Melee damage taken | 54,716 | 53,064 | -3.0% | 11.2% |
-| Blocks | 227 | 233 | +2.5% | 17.3% |
-| Your white swings | 414 | 409 | -1.2% | 3.2% |
-| Shield Specialization refunds | 109 | 104 | -4.1% | 10.6% |
-| Mana at the end, summed over pulls | 8,759 | 8,324 | -5.0% | 12.4% |
+| Modeled threat | 258,913 | 261,385 | +1.0% | 3.6% |
+| Damage dealt | 112,630 | 114,741 | +1.9% | 3.9% |
+| Melee damage taken | 57,039 | 56,286 | -1.3% | 12.3% |
+| Blocks | 244 | 256 | +5.0% | 17.3% |
+| Your white swings | 429 | 431 | +0.4% | 3.0% |
+| Shield Specialization refunds | 109 | 110 | +1.0% | 10.6% |
+| Mana at the end, summed over pulls | 8,793 | 8,775 | -0.2% | 10.3% |
 
-The log's value is inside the simulated 5-95% range in 88% of the pulls for threat, damage taken and ending mana;
-90% is what a correct simulator gives. [Parser validation](../parser-validation.md#pull-simulator-against-the-logs-2026-12-11)
+The log's value is inside the simulated 5-95% range in 88% of the pulls for threat, 82% for damage taken and 94%
+for ending mana; 90% is what a correct simulator gives. [Parser validation](../parser-validation.md#pull-simulator-against-the-logs-2026-12-11)
 has every measure, the second dungeon and the rules measured for this.
 
 Known differences:
 
-- Enemies dodge and parry less than the sheet says: 39 dodges and 47 parries in 802 swings, where the simulator
-  gives 57 and 60. That is most of the 3% of damage taken it is short. The cause is open.
-- Light's Fury absorbs 12% more in the log than simulated.
-- Holy Strike is 3.3% high (the formula is 2.3 above the logged base at level 47).
-- Wailing Caverns at level 48 against level 20 enemies is 4.4% low on threat. Two of its pulls ran at a faster
+- Enemies dodge and parry less than the sheet says: 43 dodges and 53 parries in 888 swings, where the simulator
+  gives 63 and 66. With fewer swings avoided the log also has fewer blocks than simulated (244 against 256). The
+  table was simulated without the rule for swings from behind: 19% of the Zul'Farrak swings came from behind,
+  and those are never dodged, parried or blocked.
+- Light's Fury absorbs 13% more in the log than simulated.
+- Your white swings deal 4.7% more damage than in the log at the same number of swings.
+- Wailing Caverns at level 48 against level 20 enemies is 4.7% low on threat. Two of its pulls ran at a faster
   swing than the sheet's from an effect that is not identified, and blocks so far below your level are 16% more
   frequent than simulated.
 - The global cooldown is 1.30 s under 15% haste in the Wailing Caverns log. The simulator uses 1.5 s.
