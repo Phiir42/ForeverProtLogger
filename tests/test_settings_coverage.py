@@ -9,7 +9,7 @@ from test_options import MINIMAP_STUB, SETTINGS_STUB
 COMMANDS = {
     "shown": "/fpl rotation", "locked": "/fpl rotation lock", "fade": "/fpl rotation fade",
     "scale": "/fpl rotation scale 1.5", "eui": "/fpl rotation eui", "compact": "/fpl rotation compact",
-    "prep": "/fpl rotation prep",
+    "prep": "/fpl rotation prep", "talents": "/fpl rotation talents",
     "rows": "/fpl rotation rows 4", "width": "/fpl rotation width 300", "profile": "/fpl rotation 2-4",
     "buttons": "/fpl rotation buttons", "autolog": "/fpl autolog off", "threat": "/fpl threat off",
     "minimap": "/fpl minimap", "debug": "/fpl debug on",

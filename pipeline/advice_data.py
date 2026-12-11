@@ -1,0 +1,172 @@
+"""The addon's advice table, AdviceData.lua (FPLAdvice): the talent order to level 60 and the consumables to keep up.
+
+Talents: talent_path.py's order from the export's saved build, one {level, name, rank, max} per point. The search
+takes minutes, so the order is kept in a plan file (--plan) and reused while the saved build is still on it. A new
+search runs when there is no plan, the plan is another character's, the saved build is not the plan's start or the
+build after one of its steps, the character is REPLAN_LEVELS levels past the plan's level, or --replan is given.
+
+Consumables: consumables.py's table by group (one of a group is up at a time). A group lists the consumables the
+addon can tell are up: one with a buff ID the export's buff table has, or a food (any Well Fed counts). Weapon oils
+and stones are left out: the addon has no confirmed read of the main hand's temporary enchant. `buy` is the group's
+item in the buying order within --budget gold per hour, the one the addon names when the bags hold none of the
+group. Without a price file the groups have no `buy`.
+
+  advice_data.py --inputs inputs.json --out AdviceData.lua [--sv FILE] [--plan FILE] [--replan] [--jobs N]
+                 [--prices Auctionator.lua] [--realm NAME] [--budget GOLD]
+"""
+import argparse
+import json
+from pathlib import Path
+
+import talent_path as tp
+import auction_prices
+import consumables as cs
+import fpl_export as fe
+import model_modes
+from rotation_theory import gear
+
+SCHEMA = 1
+REPLAN_LEVELS = 3           # a plan this many levels old is searched again: stats and spell ranks have moved
+BUDGET = 0.5                # gold per hour of consumables the addon names when the bags hold none
+CHECKED_WITHOUT_BUFF = ("food",)             # the addon counts any Well Fed as the food group's buff
+
+
+def ranked(snap):
+    """{talent name: rank} for the snapshot's talents with a rank."""
+    return {name: node["rank"] for name, node in tp.tree(snap)[0].items() if node["rank"] > 0}
+
+
+def on_plan(plan, ranks):
+    """Whether a build is the plan's start or the build after one of its steps."""
+    at = {name: rank for name, rank in plan["saved"].items() if rank > 0}
+    if at == ranks:
+        return True
+    for step in plan["steps"]:
+        at[step["name"]] = step["rank"]
+        if at == ranks:
+            return True
+    return False
+
+
+def usable(plan, guid, level, ranks):
+    """Whether a stored plan still holds for this character, level and build."""
+    try:
+        return (plan["schema"] == SCHEMA and plan["character_guid"] == guid
+                and plan["level"] <= level < plan["level"] + REPLAN_LEVELS and on_plan(plan, ranks))
+    except (KeyError, TypeError):
+        return False
+
+
+def load_plan(path):
+    """The stored plan, or None when there is none that reads."""
+    try:
+        with open(path, encoding="utf-8") as fh:
+            return json.load(fh)
+    except (OSError, ValueError):
+        return None
+
+
+def new_plan(inputs, sv, guid, jobs=1):
+    """A plan from talent_path's search on the export: the saved ranks it starts from and one step per point."""
+    args = (inputs, sv, list(tp.MOBS), None, None, tp.STEP, False, None, 1.0)
+    ctx, level, results = tp.orders(args, jobs=jobs)
+    steps = [dict(level=s["level"], name=s["name"], rank=s["rank"], max=ctx.nodes[s["name"]]["max"],
+                  value=round(s["value"], 1)) for s in results[0][1]["steps"]]
+    return dict(schema=SCHEMA, character_guid=guid, level=level, snapshot_id=ctx.base.snap["id"],
+                points=sum(ctx.saved.values()), saved={n: r for n, r in ctx.saved.items() if r > 0}, steps=steps)
+
+
+def talents_table(plan):
+    """The plan as the addon reads it: the level and points it starts from, and the steps."""
+    return dict(level=plan["level"], points=plan["points"],
+                steps=[{k: s[k] for k in ("level", "name", "rank", "max")} for s in plan["steps"]])
+
+
+def consumable_groups(table, level, budget=BUDGET, exported=None):
+    """[dict(group, kind, items, buy)] from consumables.rows' table, the group with the most valuable item first.
+    items: the group's valued consumables the addon can check, best first, each dict(item, name, level, value) and
+    buff where the config has one. buy: the item ID the buying order holds for the group within the budget, left
+    out when it has none. The budget is gold per hour over the buying order of the groups the addon can check, at
+    this level. exported: the export's buff table; a consumable whose buff it lacks is left out, since a snapshot
+    taken with that buff up stops the export."""
+    checked = [r for r in table if r["kind"] in CHECKED_WITHOUT_BUFF
+               or (r.get("buff") and (exported is None or r["buff"] in exported))]
+    bought, spent = {}, 0.0
+    for step in cs.ladder(checked, level):
+        spent += step["per_hour"]
+        if spent > budget + 1e-9:
+            break
+        bought[step["row"]["group"]] = step["row"]["item"]
+    groups = {}
+    for r in checked:
+        if r["kind"] not in cs.KEPT_UP or (r["value"] or 0) <= 0:
+            continue
+        item = dict(item=r["item"], name=r["name"], level=r["level"], value=round(r["value"], 1))
+        if r.get("buff"):
+            item["buff"] = r["buff"]
+        groups.setdefault(r["group"], dict(group=r["group"], kind=r["kind"], items=[]))["items"].append(item)
+    out = []
+    for g in groups.values():
+        g["items"].sort(key=lambda i: (-i["value"], i["name"]))
+        if g["group"] in bought:
+            g["buy"] = bought[g["group"]]
+        out.append(g)
+    return sorted(out, key=lambda g: (-g["items"][0]["value"], g["group"]))
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--inputs", type=Path, required=True)
+    parser.add_argument("--sv", type=Path)
+    parser.add_argument("--out", type=Path, required=True, help="AdviceData.lua")
+    parser.add_argument("--plan", type=Path, help="Where the talent order is kept between runs (JSON)")
+    parser.add_argument("--replan", action="store_true", help="Search the talent order again whatever the plan file holds")
+    parser.add_argument("--jobs", type=int, default=2, help="Processes for the talent search")
+    parser.add_argument("--prices", type=Path,
+                        help="Auctionator.lua (default: beside the SavedVariables file the inputs name)")
+    parser.add_argument("--realm", help="Realm name in Auctionator's database (default: the one with most prices)")
+    parser.add_argument("--budget", type=float, default=BUDGET, metavar="GOLD",
+                        help="Gold per hour of consumables the addon names when the bags hold none")
+    args = parser.parse_args()
+    try:
+        data = model_modes.load_inputs(args.inputs)
+        consts = fe.load_constants()
+        sv = args.sv or data.get("saved_variables") or consts["paths"]["saved_variables"]
+        snap, _, _ = gear.saved_character(data, fe.load_sv(sv), consts)
+    except (ValueError, OSError, KeyError, fe.Stop) as exc:
+        parser.exit(2, f"Cannot build the advice table: {exc!r}\n")
+    guid, level = snap["header"]["guid"], fe.level_of(snap)
+    table, notes = dict(schema=SCHEMA, character_guid=guid, snapshot_id=snap["id"], level=level), []
+    try:
+        plan = None if args.replan or not args.plan else load_plan(args.plan)
+        if usable(plan, guid, level, ranked(snap)):
+            notes.append(f"talent order kept from {args.plan.name} (level {plan['level']})")
+        else:
+            plan = new_plan(args.inputs, sv, guid, args.jobs)
+            if args.plan:
+                gear.write_atomic(args.plan, json.dumps(plan, indent=1, sort_keys=True) + "\n")
+            notes.append(f"talent order searched: {len(plan['steps'])} points")
+        table["talents"] = talents_table(plan)
+    except (ValueError, OSError, KeyError, fe.Stop) as exc:
+        notes.append(f"no talent order ({exc!r})")
+    try:
+        try:
+            _, prices = auction_prices.realm_prices(args.prices or Path(sv).with_name("Auctionator.lua"), args.realm)
+        except (ValueError, OSError) as exc:
+            prices = {}
+            notes.append(f"no prices, so nothing to buy is named ({exc!r})")
+        rows = cs.rows(fe.load_model(), data, cs.load_config(), prices)
+        table["consumables"] = consumable_groups(rows, level, args.budget, consts.get("buffs"))
+        table["budget"] = args.budget
+        notes.append(f"{len(table['consumables'])} consumable groups")
+    except (ValueError, OSError, KeyError, fe.Stop) as exc:
+        notes.append(f"no consumables ({exc!r})")
+    if "talents" not in table and "consumables" not in table:
+        parser.exit(2, "Cannot build the advice table: " + "; ".join(notes) + "\n")
+    gear.write_atomic(args.out, "-- Generated locally by pipeline/advice_data.py\nFPLAdvice = " + gear.lua(table) + "\n")
+    print("; ".join(notes))
+    print(f"-> {args.out}")
+
+
+if __name__ == "__main__":
+    main()

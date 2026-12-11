@@ -71,6 +71,28 @@ write down what was wrong.
   them up, `/fpl snapshot` and the next refresh should export without an
   unknown-buff stop; the buff table in `config/constants.yaml` has their
   spell power from the item tooltips.
+- [ ] **Prep list from the PC's consumables.** After `deploy.ps1` and a game
+  restart with `inputs\AdviceData.lua` built, `/dump FPLAdvice.level` prints a
+  number. In a dungeon out of combat, each consumable group with no buff up
+  gets one line: the most valuable of its items in your bags, or with none
+  there the item the PC's buying order names, in grey. Lines for what you carry
+  come first. Drinking an elixir, eating or reading a scroll should remove its
+  group's line; a line that stays means the buff ID in
+  `config\consumables.yaml` is not the buff the item gives on Forever. With
+  one of them up, `/fpl snapshot`, `/reload` and the next refresh should
+  export without an unknown-buff stop (`inputs\auto\last-refresh.md`). Also
+  check whether a party member's buff of the same stat (Power Word: Fortitude
+  against a Scroll of Stamina) replaces the scroll's buff: the list can't tell
+  and would keep naming the scroll.
+- [ ] **Talent line.** With `AdviceData.lua` installed and a talent point
+  unspent after a level-up, the notes show "Talent point: " and the next talent
+  of the PC's order with its rank, such as "Talent point: Iron Creed 2/3", out
+  of combat. It goes away a few seconds after you spend the point on that
+  talent (the talent change saves a snapshot, which the line reads), and also
+  after a point spent on another talent, until the next refresh on the PC and
+  `/reload`. It is hidden in combat and after `/fpl rotation talents` or
+  "Talent hint" on the settings page turns it off. If the line stays after the
+  point is spent, check with `/fpl status` that a new snapshot was saved.
 - [ ] **EllesmereUI style.** Turn on "Match EllesmereUI style".
   - The header and the next row's number take EllesmereUI's accent colour
     (bronze by default on Forever), and all the text takes its font.
