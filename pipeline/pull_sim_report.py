@@ -1,0 +1,802 @@
+"""Whole-pull simulation (model/pull_sim.py) from an fpl_export.py file.
+
+  pull_sim_report.py --inputs EXPORT --validate [--report FILE] [--json FILE]
+      Replay every recorded pull of the export and compare with the combat log. Each replay takes from the log
+      what the dice do not decide: which enemies were there, their levels, armor, arrival and death, the times of
+      their swings and the size of their hits before armor, your casts and their times, the stretches without
+      your melee, which enemies stood in Consecration, and mana from outside (totems, potions). It simulates what
+      the dice decide: your hits and crits, the enemies' misses, your dodges, parries and blocks, Holy Shield,
+      Redoubt, Reckoning, Light's Fury absorbs and Shield Specialization's mana.
+
+  pull_sim_report.py --inputs EXPORT --advise [--addon-data FILE] [--report FILE] [--json FILE]
+      Play the same recorded pulls with every priority order instead of your casts, per encounter group (each
+      boss, packs of 1, 2-4 and 5+ attackers), and pick the order with the most threat that takes no more damage
+      than your recorded casts do in the same simulation. --addon-data writes the picks as the addon's
+      RotationData.lua.
+
+  pull_sim_report.py --inputs EXPORT [--mob-level 45] [--mobs 1 3 5] [--length 40] [--level 40] [--report FILE]
+      Play a described pull with every priority order and rank them. --level plays it as a character of another
+      level: the ranks, their costs and the abilities learned follow the level.
+
+The character, talents and spellbook come from the export and SavedVariables. Ability damage comes from
+ability_formulas.py (--values formula, the default) or from the export's log values (--values log).
+"""
+import argparse
+import json
+import re
+import statistics
+from collections import Counter, defaultdict
+from dataclasses import replace
+from itertools import permutations
+from pathlib import Path
+
+import _paths  # noqa: F401  (model/ on the import path)
+import build_item_scores as gear
+import rotation_conditions
+import rotation_observations as observations
+import rotation_report
+import rotation_theory as theory
+from shieldsworn_respec import IRON_CREED_DR
+
+import ability_formulas as af
+import pull_sim as ps
+from pull_sim import CRUSADER, FURY, GROUND, JUDGE, SHIELD, STRIKE, SWIFT
+
+# The combat log's name for the damage of each modeled source. Anything else you deal is "other".
+SOURCE_OF = {"Melee": "white", "Seal of Fury": "seal", "Judgement of Fury": "judgement", "Holy Strike": "holy_strike",
+             "Consecration": "consecration", "Holy Shield": "holy_shield", "Retribution Aura": "ret_aura",
+             "Mithril Shield Spike": "shield_spike"}
+SOURCE_NAMES = dict(white="White swings", seal="Seal of Fury", judgement="Judgement", holy_strike="Holy Strike",
+                    consecration="Consecration", holy_shield="Holy Shield", ret_aura="Retribution Aura",
+                    shield_spike="Shield spike", other="Other")
+RET_AURA = "Retribution Aura"
+# Melee attacks a group buff makes for you. The log shows each as spell damage; it brings its own seal hit.
+EXTRA_ATTACKS = ("Windfury Totem", "Windfury Attack")
+# Absorbs on you that are not Seal of Fury's: a pull with one of them is left out of the absorb comparison.
+OTHER_ABSORBS = ("Power Word: Shield", "Templar's Bulwark", "Sacred Shield", "Mana Shield", "Ice Barrier")
+LEAVE_MARGIN = 0.05     # s after an enemy's last logged event that it is still there (its last swing counts)
+GAP_SLACK = 0.2         # s: a gap between your swings longer than the swing time plus this is time without melee
+MOVE_SECONDS = 3.0      # s: mean length of a stretch of movement in a described pull
+WHITE_SAMPLE = 8        # landed white swings in a pull that give its weapon damage
+IRON_CREED = "Iron Creed"
+IRON_CREED_THREAT = 0.10    # Holy Strike threat per rank of Iron Creed (tooltip), which gives the rank here
+
+
+def setup_for(ch, fight, formulas=True):
+    """(Setup, RotationRules evidence) for a rotation_theory.Character against `fight` (the model's FIGHT keys).
+
+    formulas True takes each ability's damage and the hit table from ability_formulas; False takes the export's
+    log values, which were measured on the same pulls a validation replays."""
+    data = ch.formula_data(fight) if formulas else ch.log_data()
+    state = gear.model_modes.merged(ch.model, data, "buff_independent")[0]
+    char, values, talents = state["CHAR"], state["ASSUMPTIONS"], state["TALENTS"]
+    if formulas:
+        # An export fits Holy Shield's and Redoubt's block bonus to its own pulls (about 100 swings each) and
+        # counts only the blocks the log shows. The model's defaults are pooled over six logs.
+        talents = dict(talents, **{k: ch.model.TALENTS[k] for k in ("HS_BLOCK", "REDOUBT") if talents[k]})
+    rules, evidence = theory.rules_for(ch, data, fight)
+    actions = dict(rules.actions)
+    if CRUSADER not in actions and CRUSADER in ch.spells and char["LEVEL"] >= af.learned_level(CRUSADER):
+        rule = ch.spells[CRUSADER]
+        cost = rule.get("mana_cost") or theory.fallback(CRUSADER, data, 0)
+        actions[CRUSADER] = theory.Action(cost=cost, cooldown=0, gcd=rule.get("gcd") or True)
+    ranks = ch.bases.get(GROUND) or {}
+    top = af.usable_rank(GROUND, ranks, char["LEVEL"])
+    spells = {}
+    for name, a in actions.items():
+        tick = extra = None
+        lower = re.fullmatch(re.escape(GROUND) + r" \(Rank (\d+)\)", name)
+        if lower and top:
+            row = ranks[int(lower[1])]
+            tick = values["CONS_TICK"] * row["tick"] / ranks[top]["tick"]
+            extra = row["extra_tick"]
+        spells[name] = ps.Spell(cost=a.cost or 0.0, cooldown=a.cooldown or 0.0,
+                                gcd=1.5 if a.gcd is True else float(a.gcd or 0.0), family=a.family, tick=tick,
+                                extra_tick=extra)
+    if formulas:
+        table = ps.formula_table(char["LEVEL"], char["HIT"], char["CRIT"], char.get("EXP") or 0.0)
+    else:
+        table = ps.fixed_table(values)
+    shield, crusader = ch.spells.get(SHIELD) or {}, ch.spells.get(CRUSADER) or {}
+    creed_ranks = round((talents["HSTRIKE_THREAT"] - 1) / IRON_CREED_THREAT)
+    setup = ps.Setup(char=char, talents=talents, values=values, spells=spells, table=table,
+                     crusader_power=evidence["crusader_power"], iron_creed=IRON_CREED_DR * max(0, creed_ranks),
+                     shield_charges=int(shield.get("charges") or 4),
+                     shield_seconds=shield.get("duration") or 10.0,
+                     crusader_seconds=crusader.get("judgement_duration") or 40.0,
+                     seal_seconds=values["SEAL_DUR"])
+    return setup, evidence
+
+
+def ground_ids(ch, setup):
+    """Consecration's spell ID -> the name of that rank among the setup's spells."""
+    ranks = ch.bases.get(GROUND) or {}
+    top = af.usable_rank(GROUND, ranks, setup.char["LEVEL"])
+    out = {}
+    for rank, row in ranks.items():
+        name = GROUND if rank == top else f"{GROUND} (Rank {rank})"
+        if name in setup.spells and row.get("spell_id") is not None:
+            out[row["spell_id"]] = name
+    return out
+
+
+def _no_melee(times, length, speed):
+    """(start, end) stretches of a recorded pull without your melee, from the times of your white swings: a gap
+    longer than the swing time plus GAP_SLACK. A stretch starts half a swing time after the swing before it, so
+    the simulated swing that stands for that one lands outside it whether it runs a little early or late."""
+    if not times:
+        return ((0.0, length),)
+    windows = []
+    if times[0] > 0:
+        windows.append((0.0, times[0]))
+    for a, b in zip(times, times[1:]):
+        if b - a > speed + GAP_SLACK:
+            windows.append((a + speed / 2, b))
+    if length - times[-1] > speed + GAP_SLACK:
+        windows.append((times[-1] + speed / 2, length))
+    return tuple(windows)
+
+
+def recorded_pull(trace, cond, setup, ids, own_mp5=0.0, attack_power=None, ap_per_dps=14, white_bases=(),
+                  swing_seconds=None):
+    """(Setup, Encounter, Start, casts, notes) that replay one recorded pull (a rotation_observations timeline and
+    its rotation_conditions). own_mp5 is the mana per 5 seconds from items and your own auras; the pull's camp
+    Mana Well is added to it. attack_power is the pull's reading at its start, on the character sheet's scale:
+    the weapon's damage moves with its distance from the sheet's. white_bases are the pull's landed white swings
+    before armor and crits; with WHITE_SAMPLE or more of them their mean replaces that (the reading at the start
+    misses a proc or a weapon change during the pull). swing_seconds is the pull's time between swings."""
+    notes = []
+    length = trace["length"]
+    char = dict(setup.char)
+    if attack_power is not None:
+        shift = (attack_power - char["AP"]) / ap_per_dps * (char.get("W_SPEED") or char["SPEED"])
+        char.update(AP=attack_power, W_MIN=char["W_MIN"] + shift, W_MAX=char["W_MAX"] + shift)
+    if len(white_bases) >= WHITE_SAMPLE:
+        shift = statistics.mean(white_bases) - (char["W_MIN"] + char["W_MAX"]) / 2
+        char.update(W_MIN=char["W_MIN"] + shift, W_MAX=char["W_MAX"] + shift)
+    if swing_seconds:
+        char["SPEED"] = swing_seconds
+    if cond["spell_power"] is not None:
+        char["SP"] = cond["spell_power"]
+    if cond["max_mana"]:
+        char["MANA"] = cond["max_mana"]
+    char["MP5"] = own_mp5 + cond["camp_mp5"]
+    # Mana from outside is replayed at its logged times, and only modeled damage is compared.
+    values = dict(setup.values, MANA_SPRING=0.0, CONST_DPS=0.0)
+    fury = cond["righteous_fury"]
+    if fury["changes"]:
+        notes.append("Righteous Fury changed during the pull")
+    # A cast outside the model still costs its mana and starts the five-second rule. The log gives a cost before
+    # your discounts, so it is scaled by the discount the modeled casts of this pull show.
+    paid = [setup.spells[c["name"]].cost / c["native_cost"] for c in trace["casts"]
+            if c["name"] in setup.spells and c["native_cost"] and setup.spells[c["name"]].cost]
+    discount = statistics.median(paid) if paid else 1.0
+    modeled = set(setup.spells)
+    spells = dict(setup.spells)
+    for c in trace["casts"]:
+        if c["name"] not in spells and c["name"] != GROUND:
+            spells[c["name"]] = ps.Spell(cost=round((c["native_cost"] or 0) * discount), gcd=0.0)
+    # Retribution Aura is off in a pull where three or more swings landed on you and it hit nothing.
+    landed = sum(1 for e in trace["incoming"] if e["event"] == "SWING_DAMAGE")
+    if landed >= 3 or any(e["name"] == RET_AURA for e in trace["damage"]):
+        values["RET"] = any(e["name"] == RET_AURA for e in trace["damage"])
+    setup = replace(setup, char=char, values=values, spells=spells, righteous_fury=fury["start"] is not False,
+                    spirit_mps=cond["snapshot_spirit_mana_per_second"])
+
+    swings, other, ground_hits, first_hit = defaultdict(list), Counter(), Counter(), {}
+    for e in trace["incoming"]:
+        swings[e["target"]].append(e)
+    for e in trace["incoming_damage"]:
+        if not e["event"].startswith("SWING"):
+            other[e["target"]] += e["amount"]
+    for e in trace["damage"]:
+        if e["name"] == GROUND:
+            ground_hits[e["target"]] += 1
+    for e in trace["melee"]:
+        first_hit.setdefault(e["target"], e["t"])
+    known = [t["level"] for t in trace["targets"].values() if t["level"] is not None]
+    usual = Counter(known).most_common(1)[0][0] if known else setup.char["LEVEL"]
+    armor_of = {t["npc_id"]: t["armor"] for t in trace["targets"].values() if t["armor"] is not None}
+    bases = [e["base"] for e in trace["incoming"] if e["event"] == "SWING_DAMAGE" and e["base"]]
+    rows = []
+    for guid, t in trace["targets"].items():
+        if t["first"] is None or t["last"] is None:
+            continue
+        mine = [e["base"] for e in swings[guid] if e["event"] == "SWING_DAMAGE" and e["base"]]
+        sample = mine if len(mine) >= 3 else bases
+        mean = statistics.mean(sample) if sample else 0.0
+        spread = min(0.5, 1.7 * statistics.pstdev(sample) / mean) if len(sample) > 1 and mean else 0.15
+        level = t["level"] if t["level"] is not None else usual
+        armor = t["armor"] if t["armor"] is not None else armor_of.get(t["npc_id"], af.mob_armor(level))
+        end = min(length, t["death"] if t["death"] is not None else t["last"]) + LEAVE_MARGIN
+        seconds = max(end - t["first"], 0.5)
+        rows.append((first_hit.get(guid, float("inf")), end, guid, ps.Mob(
+            level=level, name=t["name"], armor=armor, swing=mean, spread=spread, arrive=max(0.0, t["first"]),
+            leave=end, other_dps=other[guid] / seconds, in_ground=ground_hits[guid] > 0,
+            swing_times=tuple(e["t"] for e in swings[guid]))))
+    rows.sort(key=lambda r: r[:2])
+    index = {guid: i for i, (_, _, guid, _) in enumerate(rows)}
+    mobs = tuple(r[3] for r in rows)
+
+    casts, ground_times = [], []
+    for c in trace["casts"]:
+        name = c["name"]
+        if name == GROUND:
+            name = ids.get(c["spell_id"], GROUND)
+            ground_times.append(c["t"])
+        casts.append((c["t"], name, index.get(c.get("target"))))
+    carry = trace["carry_in"]
+    last_ground = carry["last_casts"].get(GROUND)
+    if last_ground is not None and last_ground > -setup.ground_ticks * setup.ground_interval:
+        ground_times.insert(0, last_ground)
+    # Share of the ticks that reached an enemy that stood in Consecration at some point of the pull
+    possible = 0
+    for k, start in enumerate(ground_times):
+        for tick in range(1, setup.ground_ticks + 1):
+            when = start + tick * setup.ground_interval
+            if when < 0 or when > length or (k + 1 < len(ground_times) and when > ground_times[k + 1] + 0.025):
+                continue
+            possible += sum(1 for m in mobs if m.in_ground and m.arrive <= when <= m.leave)
+    share = min(1.0, sum(ground_hits.values()) / possible) if possible else 1.0
+
+    mana_events = tuple((e["t"], e["amount"]) for e in trace["mana_changes"]
+                        if e["name"] != "Shield Specialization" and e["amount"] > 0)
+    speed = setup.char["SPEED"]
+    encounter = ps.Encounter(mobs=mobs, max_seconds=length,
+                             no_melee=_no_melee(sorted(e["t"] for e in trace["melee"]), length, speed),
+                             ground_share=share, mana_events=mana_events,
+                             extra_hits=tuple(e["t"] for e in trace["damage"] if e["name"] in EXTRA_ATTACKS))
+
+    auras = {a["name"]: a for a in carry["auras"]}
+    seal = next((name for name in auras if name in ps.SEALS), None)
+    shield = auras.get(SHIELD) or {}
+    refund = carry["last_mana_gains"].get("Shield Specialization")
+    ground_left = max(0.0, setup.ground_ticks * setup.ground_interval + last_ground) if last_ground is not None else 0.0
+    prior = next((c for c in reversed(trace["before"]) if c["name"] == GROUND), None)
+    start = ps.Start(
+        mana=cond["start_mana"], seal=seal, seal_left=(auras.get(seal) or {}).get("remaining"),
+        shield_left=shield.get("remaining") or 0.0, shield_charges=shield.get("charges"),
+        cooldowns={n: left for n, left in carry["cooldowns"].items() if n in modeled},
+        gcd_left=carry["gcd"], ground_left=ground_left,
+        ground_spell=ids.get(prior["spell_id"], GROUND) if prior else GROUND,
+        since_spend=-carry["last_spend"] if carry["last_spend"] is not None else None,
+        refund_left=max(0.0, setup.values["SS_ICD"] + refund) if refund is not None else 0.0,
+        creed_left=(auras.get(IRON_CREED) or {}).get("remaining") or 0.0)
+    return setup, encounter, start, casts, notes
+
+
+def observed(trace, setup):
+    """What the log shows for one pull, in the simulator's terms."""
+    damage = dict.fromkeys(ps.SOURCES, 0.0)
+    for e in trace["damage"]:
+        damage[SOURCE_OF.get(e["name"], "other")] += e["amount"]
+    swings = trace["incoming"]
+    landed = [e for e in swings if e["event"] == "SWING_DAMAGE"]
+    missed = Counter(e.get("miss_type") for e in swings if e["event"] == "SWING_MISSED")
+    refunds = [e for e in trace["mana_changes"] if e["name"] == "Shield Specialization"]
+    readings = trace["mana_readings"]
+    mana_end = None
+    if readings:
+        last = readings[-1]
+        # A cast line carries the mana from before its cost.
+        mana_end = last["mana"] - ((last["native_cost"] or 0) if last["player_cast"] else 0)
+    other_absorb = sorted({a["name"] for a in [*trace["carry_in"]["auras"], *trace["aura_events"]]
+                           if a["name"] in OTHER_ABSORBS})
+    # A block whose remainder Light's Fury absorbed whole is logged as absorbed. The shield spike and Holy Shield
+    # still answer it, which is how it is counted here.
+    answers = defaultdict(list)
+    for e in trace["damage"]:
+        if e["name"] in (SHIELD, "Mithril Shield Spike"):
+            answers[e["target"]].append(e["t"])
+    hidden = sum(1 for e in swings if e.get("miss_type") == "ABSORB"
+                 and any(abs(t - e["t"]) <= 0.12 for t in answers[e["target"]]))
+    full_blocks = missed.get("BLOCK", 0) + hidden
+    # Reckoning's extra attacks land in the same instant as the swing that releases them.
+    times = sorted(e["t"] for e in trace["melee"])
+    extra = sum(1 for a, b in zip(times, times[1:]) if b - a < 0.05)
+    # Holy Shield's last charge is logged as the aura's removal: one that comes before its 10 seconds are up.
+    shield_ends, applied = 0, None
+    for a in trace["aura_events"]:
+        if a["name"] == SHIELD and a["event"] in ("applied", "refresh"):
+            applied = a["t"]
+        elif a["name"] == SHIELD and a["event"] == "removed":
+            if applied is not None and a["t"] - applied < setup.shield_seconds - 0.2:
+                shield_ends += 1
+            applied = None
+    return dict(
+        damage=damage,
+        melee=sum(e["amount"] for e in landed),
+        other=sum(e["amount"] for e in trace["incoming_damage"] if not e["event"].startswith("SWING")),
+        absorbed=sum(e["absorbed"] for e in landed) + sum(e.get("amount", 0) for e in swings
+                                                         if e.get("miss_type") == "ABSORB"),
+        blocks=sum(1 for e in landed if e["blocked"]) + full_blocks,
+        miss=missed.get("MISS", 0), dodge=missed.get("DODGE", 0), parry=missed.get("PARRY", 0),
+        swings_out=len(trace["melee"]), extra_attacks=extra,
+        redoubt=sum(1 for a in trace["aura_events"] if a["name"] == "Redoubt" and a["event"] in ("applied", "refresh")),
+        shield_blocks=sum(1 for a in trace["aura_events"] if a["name"] == SHIELD and a["event"] == "removed_dose")
+        + shield_ends,
+        crits=sum(1 for e in landed if e["crit"]), swings=len(swings),
+        refunds=len(refunds), refund_mana=sum(e["amount"] for e in refunds),
+        mana_end=mana_end, other_absorb=other_absorb,
+        shield_hits=sum(1 for e in trace["damage"] if e["name"] == SHIELD),
+        seal_hits=sum(1 for e in trace["damage"] if e["name"] == FURY))
+
+
+def threat_of(damage, sim):
+    """Modeled threat of damage by source with the multipliers of a pull_sim.Pull."""
+    return sum(amount * sim.mult[source] for source, amount in damage.items())
+
+
+# what a validation compares: label, value from observed(), value from a pull_sim.Result
+MEASURES = (
+    ("Modeled threat", None, lambda r: r.threat),
+    ("Damage dealt", lambda o: sum(v for k, v in o["damage"].items() if k != "other"),
+     lambda r: sum(v for k, v in r.damage_by_source.items() if k != "other")),
+    *((SOURCE_NAMES[s], (lambda o, s=s: o["damage"][s]), (lambda r, s=s: r.damage_by_source[s]))
+      for s in ps.SOURCES if s != "other"),
+    ("Melee damage taken", lambda o: o["melee"], lambda r: r.taken["melee"]),
+    ("Your white swings", lambda o: o["swings_out"], lambda r: r.counts["swings_out"]),
+    ("Reckoning attacks", lambda o: o["extra_attacks"], lambda r: r.counts["extra_attacks"]),
+    ("Blocks", lambda o: o["blocks"], lambda r: r.counts["block"]),
+    ("Enemy misses", lambda o: o["miss"], lambda r: r.counts["miss"]),
+    ("Dodges", lambda o: o["dodge"], lambda r: r.counts["dodge"]),
+    ("Parries", lambda o: o["parry"], lambda r: r.counts["parry"]),
+    ("Crits taken", lambda o: o["crits"], lambda r: r.counts["crit"]),
+    ("Redoubt procs", lambda o: o["redoubt"], lambda r: r.counts["redoubt"]),
+    ("Holy Shield blocks", lambda o: o["shield_blocks"], lambda r: r.counts["shield_blocks"]),
+    ("Absorbed by Light's Fury", lambda o: o["absorbed"], lambda r: r.taken["absorbed"]),
+    ("Shield Specialization refunds", lambda o: o["refunds"], lambda r: r.counts["refunds"]),
+    ("Mana at the end", lambda o: o["mana_end"], lambda r: r.mana_end),
+)
+
+
+def compare(obs, results, setup, encounter, start):
+    """Per measure: the log's value and the simulated mean, standard deviation and 5th-95th percentile range."""
+    sim = ps.Pull(setup, encounter, start)
+    rows = {}
+    for label, seen, run in MEASURES:
+        if label == "Modeled threat":
+            value = threat_of({k: v for k, v in obs["damage"].items() if k != "other"}, sim)
+        else:
+            value = seen(obs)
+        if label == "Absorbed by Light's Fury" and obs["other_absorb"]:
+            value = None
+        stats = ps._stats([run(r) for r in results])
+        rows[label] = dict(log=value, **stats)
+    return rows
+
+
+def prepared_pulls(ch, data, db, consts, paths, formulas=True):
+    """Every recorded pull of the export, ready to simulate: a list of dicts with the matched pair (saved, native),
+    its timeline, and the Setup, Encounter, Start and recorded casts of recorded_pull(). A pull without a mana
+    reading or enemies has only `skipped`."""
+    matched = gear.match_recordings(data, consts, paths)
+    snaps = gear.fe.snapshots(db)
+    traces = observations.extract_timelines(matched, consts, paths, spellbook_snapshots=[*snaps, ch.snap])
+    addons = {p["id"]: p for p in gear.fe.recorded_pulls(db)}
+    own_mp5 = gear.model_modes.merged(ch.model, data, "buff_independent")[0]["CHAR"]["MP5"]
+    offsets = (data.get("checks") or {}).get("log_attack_power_offset") or {}
+    out = []
+    for saved, native in matched:
+        trace = traces[saved["log"], saved["index"]]
+        cond = rotation_conditions.conditions(
+            trace, saved, native, ch.snap, consts, addon_pulls=[addons[i] for i in saved["addon_ids"] if i in addons],
+            buff_info=db.get("buff_info", {}))
+        row = dict(saved=saved, native=native, trace=trace)
+        out.append(row)
+        if cond["start_mana"] is None or not trace["targets"]:
+            row["skipped"] = "no starting mana or no enemies"
+            continue
+        levels = [t["level"] for t in trace["targets"].values() if t["level"] is not None]
+        fight = dict(ch.fight, N_MOBS=max(1, len(trace["targets"])))
+        if levels:
+            fight["MOB_LVL"] = Counter(levels).most_common(1)[0][0]
+        base, _ = setup_for(ch, fight, formulas)
+        # The log's attack power runs a fixed amount above the sheet's (the export's log_attack_power_offset).
+        log_ap, offset = (native.get("me_at_start") or {}).get("ap"), (offsets.get(saved["log"]) or {}).get("used")
+        setup, encounter, start, casts, notes = recorded_pull(
+            trace, cond, base, ground_ids(ch, base), own_mp5,
+            attack_power=log_ap - offset if log_ap is not None and offset is not None else None,
+            ap_per_dps=consts["conversions"]["AP_PER_DPS"],
+            white_bases=(native.get("outgoing_white") or {}).get("bases") or (),
+            swing_seconds=saved.get("swing_interval"))
+        row.update(setup=setup, encounter=encounter, start=start, casts=casts, notes=notes, levels=sorted(set(levels)))
+    return matched, out
+
+
+def validate(data, db, consts, paths, formulas=True, runs=200, seed=0, which="recorded", overrides=None):
+    """Replay every recorded pull of the export. Returns dict(pulls=[...], summary={measure: ...})."""
+    ch = theory.Character(data, db, consts, which=which, overrides=overrides)
+    _, prepared = prepared_pulls(ch, data, db, consts, paths, formulas)
+    pulls = []
+    for row in prepared:
+        saved, trace = row["saved"], row["trace"]
+        if "skipped" in row:
+            pulls.append(dict(index=saved["index"], log=saved["log"], skipped=row["skipped"]))
+            continue
+        setup, encounter, start = row["setup"], row["encounter"], row["start"]
+        results = ps.simulate(setup, encounter, start, casts=row["casts"], runs=runs, seed=seed)
+        obs = observed(trace, setup)
+        issues = Counter(f"{name}: {re.sub(r'^[0-9]+ mana short$', 'mana short', what)}"
+                         for r in results for _, name, what in r.issues)
+        pulls.append(dict(
+            index=saved["index"], log=saved["log"], start=saved["start"], seconds=trace["length"],
+            enemies=len(encounter.mobs), levels=row["levels"], start_mana=start.mana,
+            rows=compare(obs, results, setup, encounter, start),
+            notes=row["notes"] + [f"{name} absorbed damage the simulation takes" for name in obs["other_absorb"]],
+            other_damage=obs["damage"]["other"], other_taken=obs["other"],
+            issues={k: v / len(results) for k, v in issues.items()}))
+    return dict(pulls=pulls, summary=summarize(pulls), runs=runs, formulas=formulas, level=ch.char["LEVEL"],
+                snapshot=data["snapshot"]["id"], zone=data["selection"].get("instance"))
+
+
+def summarize(pulls):
+    """Per measure over the replayed pulls: totals, the simulation's bias, the typical error of one pull and the
+    share of pulls whose logged value is inside the simulated 5th-95th percentile range."""
+    out = {}
+    for label, _, _ in MEASURES:
+        rows = [p["rows"][label] for p in pulls if "rows" in p and p["rows"][label]["log"] is not None]
+        if not rows:
+            continue
+        log, sim = sum(r["log"] for r in rows), sum(r["mean"] for r in rows)
+        errors = [abs(r["mean"] - r["log"]) for r in rows]
+        inside = sum(1 for r in rows if r["p5"] - 1e-9 <= r["log"] <= r["p95"] + 1e-9)
+        # how far the log is from the simulated mean, in simulated standard deviations (1 if the spread is right)
+        z = [(r["log"] - r["mean"]) / r["sd"] for r in rows if r["sd"] > 0]
+        out[label] = dict(pulls=len(rows), log=log, sim=sim, bias=(sim / log - 1) if log else None,
+                          error=sum(errors) / log if log else None, inside=inside / len(rows),
+                          z_rms=(sum(v * v for v in z) / len(z)) ** 0.5 if z else None)
+    return out
+
+
+def validation_lines(result, name):
+    values = "ability_formulas.py" if result["formulas"] else "the export's log values"
+    done = [p for p in result["pulls"] if "rows" in p]
+    lines = [f"# Pull simulator against the log: {result['zone'] or name}", "",
+             f"{len(done)} recorded pulls of snapshot #{result['snapshot']} (level {result['level']:g}), each replayed "
+             f"{result['runs']} times. Ability damage from {values}.", "",
+             "Taken from the log: the enemies, their levels, armor, arrival and death, the times of their swings "
+             "and the size of their hits before armor, your casts, the stretches without your melee, who stood in "
+             "Consecration, and mana from outside. Simulated: every hit, miss, crit, block, proc, absorb and mana "
+             "refund.", "",
+             "| Measure | Log, all pulls | Simulated | Bias | Typical error per pull | Pulls inside the 5-95% range |",
+             "|---|---:|---:|---:|---:|---:|"]
+    for label, s in result["summary"].items():
+        bias = f"{s['bias']:+.1%}" if s["bias"] is not None else "n/a"
+        error = f"{s['error']:.1%}" if s["error"] is not None else "n/a"
+        lines.append(f"| {label} | {s['log']:,.0f} | {s['sim']:,.0f} | {bias} | {error} | "
+                     f"{s['inside']:.0%} of {s['pulls']} |")
+    lines += ["", "Bias is the simulated total against the log's. The typical error is the sum over pulls of the "
+              "distance between the simulated mean and the log, as a share of the log's total. A pull's logged "
+              "value should be inside the simulated 5-95% range about 90% of the time.", "",
+              "## Each pull", "",
+              "| Pull | Seconds | Enemies | Threat, log | Threat, simulated (5-95%) | Melee taken, log | "
+              "Melee taken, simulated (5-95%) | Mana at the end, log | Mana, simulated (5-95%) |",
+              "|---|---:|---:|---:|---:|---:|---:|---:|---:|"]
+    for p in result["pulls"]:
+        if "rows" not in p:
+            lines.append(f"| {p['index']} | | | {p['skipped']} | | | | | |")
+            continue
+        t, m, e = (p["rows"][k] for k in ("Modeled threat", "Melee damage taken", "Mana at the end"))
+
+        def cell(r):
+            return f"{r['mean']:,.0f} ({r['p5']:,.0f}-{r['p95']:,.0f})"
+        mana = f"{e['log']:,.0f}" if e["log"] is not None else "n/a"
+        lines.append(f"| {p['index']} | {p['seconds']:.0f} | {p['enemies']} | {t['log']:,.0f} | {cell(t)} | "
+                     f"{m['log']:,.0f} | {cell(m)} | {mana} | {cell(e)} |")
+    issues = Counter()
+    for p in done:
+        for k, v in p["issues"].items():
+            issues[k] += v
+    if issues:
+        lines += ["", "Recorded casts the simulated state did not allow, per replay of all pulls: "
+                  + "; ".join(f"{k} {v:.1f}" for k, v in issues.most_common()) + "."]
+    notes = [f"pull {p['index']}: {n}" for p in done for n in p["notes"]]
+    if notes:
+        lines += ["", "Notes: " + "; ".join(notes) + "."]
+    return lines
+
+
+# ----- priority orders -----
+
+def candidates(spells, single=False):
+    """(order, keep Holy Shield's mana before Consecration) for every order of Seal of Fury, Holy Strike, Holy Shield
+    and Consecration. Judgement and Swift Judgement come first: they are off the global cooldown. Lower
+    Consecration ranks follow Consecration where the spellbook has them, and Seal of the Crusader opens against a
+    single enemy."""
+    core = [n for n in (FURY, STRIKE, SHIELD, GROUND) if n in spells]
+    lower = sorted((n for n, sp in spells.items() if sp.family == GROUND and n != GROUND), reverse=True)
+    judgements = [n for n in (JUDGE, SWIFT) if n in spells]
+    for order in permutations(core):
+        for crusader in ((False, True) if single and CRUSADER in spells else (False,)):
+            names = ([CRUSADER] if crusader else []) + judgements + list(order)
+            for reserve in ((False, True) if SHIELD in spells and GROUND in spells else (False,)):
+                yield tuple(names), reserve
+                if lower and GROUND in names:
+                    at = names.index(GROUND) + 1
+                    yield tuple(names[:at] + lower + names[at:]), reserve
+
+
+def policy_for(order, reserve, spells, floor=0.0):
+    """The Priority for an order. floor is mana every cast must leave; reserve adds Holy Shield's cost to what
+    Consecration must leave."""
+    keep = {n: floor for n in spells} if floor else {}
+    if reserve and SHIELD in spells:
+        keep.update({n: floor + spells[SHIELD].cost for n, sp in spells.items() if (sp.family or n) == GROUND})
+    return ps.Priority(order, reserve=keep)
+
+
+def order_text(order):
+    return " > ".join(n for n in order if n not in (JUDGE, SWIFT))
+
+
+def _score(runs_by_pull):
+    """Totals over pulls of the mean threat, damage taken and ending mana, with the threat's and the damage's
+    standard errors."""
+    threat = taken = mana = low = 0.0
+    var_threat = var_taken = 0.0
+    for results in runs_by_pull:
+        t = ps._stats([r.threat for r in results])
+        d = ps._stats([r.taken["melee"] + r.taken["other"] for r in results])
+        threat, taken = threat + t["mean"], taken + d["mean"]
+        var_threat, var_taken = var_threat + t["se"] ** 2, var_taken + d["se"] ** 2
+        mana += sum(r.mana_end for r in results) / len(results)
+        low += sum(r.low_mana for r in results) / len(results)
+    return dict(threat=threat, taken=taken, mana_end=mana, low_mana=low, threat_se=var_threat ** 0.5,
+                taken_se=var_taken ** 0.5)
+
+
+def rank(cases, single=False, runs=30, seed=0, first_runs=6, keep=10, floors=None):
+    """Simulate every candidate order on the cases [(Setup, Encounter, Start, fixed casts)] and return the rows
+    sorted by threat. All candidates first get first_runs runs per case; the `keep` with the most threat and the
+    `keep` that take the least damage then get `runs`. Every candidate meets the same dice (run k uses seed + k).
+    floors gives, per case, mana that every cast must leave."""
+    spells = cases[0][0].spells
+    floors = floors or [0.0] * len(cases)
+
+    def play(order, reserve, n):
+        return _score([ps.simulate(setup, enc, start, policy=policy_for(order, reserve, setup.spells, floor),
+                                   casts=fixed, runs=n, seed=seed)
+                       for (setup, enc, start, fixed), floor in zip(cases, floors)])
+
+    tried = [(order, reserve, play(order, reserve, first_runs)) for order, reserve in candidates(spells, single)]
+    by_threat = sorted(tried, key=lambda t: -t[2]["threat"])[:keep]
+    by_taken = sorted(tried, key=lambda t: t[2]["taken"])[:keep]
+    chosen = {(o, r) for o, r, _ in by_threat + by_taken}
+    rows = [dict(order=order, reserve=reserve, **play(order, reserve, runs)) for order, reserve in sorted(chosen)]
+    rows.sort(key=lambda r: (-r["threat"], r["order"], r["reserve"]))
+    return rows, len(tried)
+
+
+def pick(rows, ceiling=None, close=0.005):
+    """The pick among ranked rows: of those that take no more damage than `ceiling` (two standard errors of
+    slack), the ones within `close` of the most threat tie, and the tie goes to the least damage taken. Without
+    a ceiling the limit is 2% above the least damage any row takes. If no row is under the ceiling, the one that
+    takes the least damage."""
+    if ceiling is None:
+        ceiling = min(r["taken"] for r in rows) * 1.02
+    allowed = [r for r in rows if r["taken"] <= ceiling + 2 * r["taken_se"]]
+    if not allowed:
+        return min(rows, key=lambda r: (r["taken"], r["order"], r["reserve"]))
+    top = max(r["threat"] for r in allowed)
+    return min((r for r in allowed if r["threat"] >= top * (1 - close)),
+               key=lambda r: (r["taken"], -r["threat"], r["order"], r["reserve"]))
+
+
+def advise(data, db, consts, paths, formulas=True, runs=30, seed=0, which="recorded", overrides=None):
+    """Per encounter group of the export: the recorded pulls played with every priority order, and the pick."""
+    ch = theory.Character(data, db, consts, which=which, overrides=overrides)
+    matched, prepared = prepared_pulls(ch, data, db, consts, paths, formulas)
+    by_pair = {(row["saved"]["log"], row["saved"]["index"]): row for row in prepared}
+    zone, groups = gear.encounter_groups(matched)
+    profiles = {}
+    for name, group in groups:
+        rows = [by_pair[s["log"], s["index"]] for s, _ in group]
+        rows = [r for r in rows if "skipped" not in r]
+        if not rows:
+            continue
+        cases, recorded = [], []
+        for r in rows:
+            setup = r["setup"]
+            # Casts outside the rotation keep their recorded times whatever the order.
+            fixed = [c for c in r["casts"] if c[1] not in MODELED and (setup.spells[c[1]].family or c[1]) != GROUND]
+            cases.append((setup, r["encounter"], r["start"], fixed))
+            recorded.append(ps.simulate(setup, r["encounter"], r["start"], casts=r["casts"], runs=runs, seed=seed))
+        actual = _score(recorded)
+        single = all(len(enc.mobs) == 1 for _, enc, _, _ in cases)
+        ranked, tested = rank(cases, single=single, runs=runs, seed=seed)
+        best = pick(ranked, ceiling=actual["taken"])
+        # The same search where every cast must leave the mana your recorded casts ended the pull with
+        floors = [sum(r.mana_end for r in results) / len(results) for results in recorded]
+        matched_rows, _ = rank(cases, single=single, runs=runs, seed=seed, floors=floors)
+        profiles[name] = dict(priority=list(best["order"]), reserve=best["reserve"], best=best, recorded=actual,
+                              ranked=ranked, tested=tested, pulls=[r["saved"]["index"] for r in rows],
+                              mana_matched=pick(matched_rows, ceiling=actual["taken"]),
+                              seconds=sum(r["trace"]["length"] for r in rows))
+    return dict(zone=zone, snapshot=data["snapshot"]["id"], level=ch.char["LEVEL"],
+                combat_levels=data["selection"]["pull_levels"], profiles=profiles, runs=runs, formulas=formulas)
+
+
+MODELED = (FURY, CRUSADER, STRIKE, SHIELD, GROUND, JUDGE, SWIFT)
+
+
+def _row_cells(r, base, seconds):
+    return (f"{r['threat'] / seconds:.1f} | {r['threat'] / base['threat'] - 1:+.1%} | {r['taken'] / seconds:.1f} | "
+            f"{r['taken'] / base['taken'] - 1:+.1%} | {r['mana_end']:.0f} | {r['low_mana'] / seconds:.0%}")
+
+
+def advice_lines(result):
+    values = "ability_formulas.py" if result["formulas"] else "the export's log values"
+    lines = [f"# Priority orders from the pull simulator: {result['zone']}", "",
+             f"Snapshot #{result['snapshot']}, level {result['level']:g}. Each recorded pull is played {result['runs']} "
+             f"times per order with the enemies, their swings, your movement and your mana as recorded; only your "
+             f"casts change. Ability damage from {values}. Judgement and Swift Judgement are cast between global "
+             "cooldowns whenever they are ready. The pick takes no more damage than your recorded casts do in the "
+             "same simulation; among such orders, those within 0.5% of the most modeled threat tie and the tie goes "
+             "to the least damage taken. A simulated order casts in the instant an ability is ready and spends "
+             "mana down to nothing, so read its gain over your casts as an upper limit. The mana-matched line is "
+             "the same search where every cast must leave the mana your recorded casts ended that pull with.", ""]
+    for name, p in result["profiles"].items():
+        best, actual, seconds = p["best"], p["recorded"], p["seconds"]
+        se = (best["threat_se"] ** 2 + actual["threat_se"] ** 2) ** 0.5 / actual["threat"]
+        count = f"{len(p['pulls'])} pull" + ("" if len(p["pulls"]) == 1 else "s")
+        lines += [f"## {name} ({count}, {seconds:.0f} s)", "",
+                  f"Pick: **{order_text(best['order'])}**"
+                  + (", keeping Holy Shield's mana before Consecration." if best["reserve"] else "."),
+                  f"Against your recorded casts: threat {best['threat'] / actual['threat'] - 1:+.1%} "
+                  f"(+/- {se:.1%}), damage taken {best['taken'] / actual['taken'] - 1:+.1%}, "
+                  f"{best['mana_end'] / len(p['pulls']):.0f} mana left per pull "
+                  f"({actual['mana_end'] / len(p['pulls']):.0f} recorded).", "",
+                  "| Order | Threat per second | vs recorded | Damage taken per second | vs recorded | "
+                  "Mana left, all pulls | Time out of mana |", "|---|---:|---:|---:|---:|---:|---:|",
+                  f"| Your recorded casts | {_row_cells(actual, actual, seconds)} |"]
+        for r in p["ranked"][:6]:
+            mark = " (pick)" if r is best else ""
+            keep = ", Holy Shield mana kept" if r["reserve"] else ""
+            lines.append(f"| {order_text(r['order'])}{keep}{mark} | {_row_cells(r, actual, seconds)} |")
+        if best not in p["ranked"][:6]:
+            keep = ", Holy Shield mana kept" if best["reserve"] else ""
+            lines.append(f"| {order_text(best['order'])}{keep} (pick) | {_row_cells(best, actual, seconds)} |")
+        m = p["mana_matched"]
+        lines += ["", f"Mana-matched: {order_text(m['order'])}"
+                  + (", Holy Shield mana kept" if m["reserve"] else "")
+                  + f": threat {m['threat'] / actual['threat'] - 1:+.1%}, damage taken "
+                  f"{m['taken'] / actual['taken'] - 1:+.1%}, {m['mana_end'] / len(p['pulls']):.0f} mana left per pull.",
+                  f"{p['tested']} orders tested.", ""]
+    return lines
+
+
+# ----- described pulls -----
+
+def described_pull(setup, fight, mobs, length, start_mana=0.8, first_death=0.5, ground_share=1.0):
+    """(Setup, Encounter, Start) for `mobs` enemies of the model's FIGHT values: each swings for MOB_RAW_HIT every
+    MOB_SPEED seconds on average over the pull, and they die one after another, evenly spaced from
+    first_death x length to the end. You move in stretches of about 3 seconds, often enough to leave MELEE_ACTIVE
+    of your white swings. The pull opens with Seal of Fury up and start_mana of your mana."""
+    values = setup.values
+    step = (1 - first_death) * length / mobs
+    leaves = [first_death * length + step * (k + 1) for k in range(mobs)]
+    # MOB_SPEED is the enemy count over the swings per second of a whole pull, so it counts an enemy that has
+    # died as still there. Each enemy swings faster by the share of the pull the enemies are alive for.
+    speed = fight["MOB_SPEED"] * sum(leaves) / (mobs * length)
+    enemies = tuple(ps.Mob(level=fight["MOB_LVL"], armor=fight["MOB_ARMOR"], swing=fight["MOB_RAW_HIT"], speed=speed,
+                           leave=leave) for leave in leaves)
+    moving = min(0.9, ps.move_share_for(1 - values["MELEE_ACTIVE"], setup.char["SPEED"], MOVE_SECONDS))
+    encounter = ps.Encounter(mobs=enemies, max_seconds=length, ground_share=ground_share, move_share=moving,
+                             move_seconds=MOVE_SECONDS)
+    return setup, encounter, ps.Start(mana=start_mana * setup.char["MANA"], seal=FURY)
+
+
+def describe(ch, mob_level=None, mobs_list=(1, 3, 5), length=40.0, start_mana=0.8, armor=None, formulas=True,
+             runs=100, seed=0):
+    """Rank the priority orders on described pulls of each size in mobs_list."""
+    fight0 = {k: ch.fight[k] for k in theory.FIGHT_KEYS}
+    if mob_level is not None and mob_level != fight0["MOB_LVL"]:
+        fight0.update(MOB_LVL=mob_level, MOB_ARMOR=af.mob_armor(mob_level))
+    if armor is not None:
+        fight0["MOB_ARMOR"] = armor
+    out = dict(level=ch.char["LEVEL"], export_level=ch.export_level, fight=fight0, length=length,
+               start_mana=start_mana, runs=runs, formulas=formulas, snapshot=ch.data["snapshot"]["id"], sizes={})
+    for mobs in mobs_list:
+        fight = dict(fight0, N_MOBS=mobs)
+        setup, _ = setup_for(ch, fight, formulas)
+        case = described_pull(setup, fight, mobs, length, start_mana)
+        ranked, tested = rank([(*case, ())], single=mobs == 1, runs=runs, seed=seed)
+        out["sizes"][mobs] = dict(ranked=ranked, tested=tested, best=pick(ranked))
+    return out
+
+
+def description_lines(result):
+    f = result["fight"]
+    values = "ability_formulas.py" if result["formulas"] else "the export's log values"
+    lines = [f"# Simulated pulls, level {result['level']:g} against level {f['MOB_LVL']:g} enemies", "",
+             f"Snapshot #{result['snapshot']}. Enemies: armor {f['MOB_ARMOR']:.0f}, swings of {f['MOB_RAW_HIT']:g} "
+             f"every {f['MOB_SPEED']:g} s each. Pull length {result['length']:g} s, starting mana "
+             f"{result['start_mana']:.0%}, {result['runs']} runs per order. Ability damage from {values}. The "
+             "enemies die one after another over the second half of the pull. The pick is the order with the most "
+             "threat among those within 2% of the least damage taken.", ""]
+    if result["level"] != result["export_level"]:
+        lines += [f"The export's character is level {result['export_level']:g}. Ranks, their costs and the abilities "
+                  f"learned follow level {result['level']:g}; every other stat is the export's unless set.", ""]
+    seconds = result["length"]
+    for mobs, size in result["sizes"].items():
+        best = size["best"]
+        lines += [f"## {mobs} {'enemy' if mobs == 1 else 'enemies'}", "",
+                  f"Pick: **{order_text(best['order'])}**"
+                  + (", keeping Holy Shield's mana before Consecration." if best["reserve"] else "."), "",
+                  "| Order | Threat per second | vs pick | Damage taken per second | vs pick | Mana left | "
+                  "Time out of mana |", "|---|---:|---:|---:|---:|---:|---:|"]
+        shown = size["ranked"][:6] + ([best] if best not in size["ranked"][:6] else [])
+        for r in shown:
+            keep = ", Holy Shield mana kept" if r["reserve"] else ""
+            lines.append(f"| {order_text(r['order'])}{keep}{' (pick)' if r is best else ''} | "
+                         f"{_row_cells(r, best, seconds)} |")
+        lines += ["", f"{size['tested']} orders tested. One standard error of the pick's threat: "
+                  f"{best['threat_se'] / best['threat']:.1%}.", ""]
+    return lines
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--inputs", required=True, help="an fpl_export.py file")
+    ap.add_argument("--sv", help="SavedVariables file (default: config/constants.yaml paths.saved_variables)")
+    ap.add_argument("--log", action="append", help="combat log file; repeat for several (default: the logs folder)")
+    ap.add_argument("--validate", action="store_true", help="replay the export's recorded pulls against the log")
+    ap.add_argument("--advise", action="store_true",
+                    help="play the recorded pulls with every priority order and pick one per encounter group")
+    ap.add_argument("--addon-data", help="with --advise: also write the picks as the addon's RotationData.lua")
+    ap.add_argument("--values", choices=("formula", "log"), default="formula",
+                    help="ability damage from ability_formulas.py or from the export's log values")
+    ap.add_argument("--sheet", choices=("recorded", "buff_independent"), default="recorded",
+                    help="the export's character sheet to use")
+    ap.add_argument("--set", nargs="*", default=[], metavar="KEY=VALUE",
+                    help="replace a character or fight value of the export, e.g. SP=150 MOB_RAW_HIT=300")
+    ap.add_argument("--level", type=float, help="play a described pull as a character of this level")
+    ap.add_argument("--mob-level", type=float, help="enemy level of a described pull (default: the export's)")
+    ap.add_argument("--mobs", type=int, nargs="+", default=[1, 3, 5], help="enemy counts of the described pulls")
+    ap.add_argument("--length", type=float, default=40.0, help="seconds a described pull lasts")
+    ap.add_argument("--start-mana", type=float, default=0.8, help="share of your mana a described pull opens with")
+    ap.add_argument("--armor", type=float, help="enemy armor of a described pull (default: the level's)")
+    ap.add_argument("--runs", type=int, help="simulated runs per pull (default: 200 to validate, 30 to advise, 100 "
+                    "for a described pull)")
+    ap.add_argument("--seed", type=int, default=0)
+    ap.add_argument("--report", help="write the report to this file instead of printing it")
+    ap.add_argument("--json", help="also write the numbers to this file")
+    args = ap.parse_args()
+    consts = gear.fe.load_constants()
+    data = gear.model_modes.load_inputs(args.inputs)
+    db = gear.fe.load_sv(args.sv or data.get("saved_variables") or consts["paths"]["saved_variables"])
+    overrides = theory.parse_overrides(args.set)
+    if args.level is not None:
+        overrides["LEVEL"] = args.level
+    formulas = args.values == "formula"
+    try:
+        if args.validate:
+            result = validate(data, db, consts, args.log, formulas, args.runs or 200, args.seed, args.sheet, overrides)
+            lines = validation_lines(result, Path(args.inputs).name)
+        elif args.advise:
+            result = advise(data, db, consts, args.log, formulas, args.runs or 30, args.seed, args.sheet, overrides)
+            lines = advice_lines(result)
+            if args.addon_data:
+                snap, _, _ = gear.saved_character(data, db, consts)
+                table = rotation_report.addon_data(result, consts, observations.spell_rules(snap))
+                gear.write_atomic(Path(args.addon_data), "-- Generated locally by pipeline/pull_sim_report.py\n"
+                                  "FPLRotationData = " + gear.lua(table) + "\n")
+        else:
+            ch = theory.Character(data, db, consts, which=args.sheet, overrides=overrides)
+            result = describe(ch, args.mob_level, args.mobs, args.length, args.start_mana, args.armor, formulas,
+                              args.runs or 100, args.seed)
+            lines = description_lines(result)
+    except (ValueError, OSError, gear.fe.Stop) as exc:
+        ap.exit(2, f"Cannot simulate: {exc}\n")
+    text = "\n".join(lines) + "\n"
+    if args.report:
+        gear.write_atomic(Path(args.report), text)
+    else:
+        print(text)
+    if args.json:
+        gear.write_atomic(Path(args.json), json.dumps(result, indent=1, default=list) + "\n")
+
+
+if __name__ == "__main__":
+    main()

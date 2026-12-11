@@ -24,8 +24,8 @@ A branch started before the folder move merges `origin/master` and follows the r
 - **Blocks hidden by a full absorb (Claude Code, branch `claude/hidden-blocks`).** The parser counts a swing
   absorbed in full as `block_absorbed` when the shield spike answers it within 0.12 s
   ([parser validation](../docs/parser-validation.md), last section). Tested on made-up lines only. Next: run
-  `parse_combatlog.py` on the 8 Dec Zul'Farrak log and compare with the simulator's count (17 of 39 full absorbs,
-  227 blocks), then pool `HS_BLOCK`, `REDOUBT` and `SPIKE_PER_BLOCK` again over all logs and update the model's
+  `parse_combatlog.py` on the Zul'Farrak log the simulator replays and compare with its count (17 of 39 full
+  absorbs, 227 blocks), then pool `HS_BLOCK`, `REDOUBT` and `SPIKE_PER_BLOCK` again over all logs and update the model's
   built-in values. Also waiting on the logs: enemy dodge, parry and miss against the sheet by level gap (the
   simulator saw dodge about 2 points under the sheet in two logs), and white swing crit against enemies far below
   your level (27.5% of 444 in Wailing Caverns against 20.5% on the sheet; the Classic 0.04% per skill point gives
@@ -176,6 +176,33 @@ mitigation and the Krol'dok four-piece bonus. The
   snapshot stops another with the same stats, and `buff_independent` subtracts its mp5 (another paladin's rank 4
   added to #15 gives MP5 −30). Give Wisdom's rows a periodic effect like Mana Spring's `mana_per_s`, after a
   snapshot taken under Wisdom confirms it.
+
+## Pull simulator (Claude Code)
+
+Branch `claude/pull-sim` from `afc99b4`: `model/pull_sim.py`, `pipeline/pull_sim_report.py`,
+`tests/test_pull_sim.py` and [the model doc](../docs/model/pull-simulator.md). No Lua change. Self-reviewed by
+Claude Code; no Codex review. `tests.test_pull_sim` has 35 tests; the one that replays the local Zul'Farrak export
+skips without the export, the SavedVariables and the log. The comparison with the logs is in
+[parser validation](../docs/parser-validation.md#pull-simulator-against-the-logs-2026-12-11).
+
+Open, in the order they matter for the rotation advice:
+
+1. The background refresh (`fpl_refresh.py`) still builds `RotationData.lua` with `rotation_report.py`.
+   `pull_sim_report.py --advise --addon-data` writes the same format. Before switching, replay a second at-level
+   dungeon with `--validate` and compare the two scripts' picks on it.
+2. Enemy dodges are below the sheet plus the level term in both replayed runs (Zul'Farrak 4.9% against 7.1%),
+   which is most of the 3% the simulated damage taken is short. A table of enemy swing outcomes by level gap over
+   all logs, with each day's sheet, would settle it; `pipeline/level_gap_outcomes.py` does this for your attacks
+   only.
+3. The export's `HS_BLOCK`, `REDOUBT` and `SPIKE_PER_BLOCK` (`fpl_logvalues.py`) count only the blocks the log
+   shows. A block whose remainder Light's Fury absorbs is logged as `SWING_MISSED ABSORB`; the shield spike within
+   0.12 s identifies it. Draft PR 73 (`claude/hidden-blocks`) counts them in the parser. The simulator works
+   around it (one spike per block; the model's pooled block bonuses with formulas).
+4. The global cooldown is 1.30 s under 15% haste in the Wailing Caverns log. The simulator, `rotation_search.py`
+   and the rate model use 1.5 s.
+5. White swing crits take Classic's level term in the simulator's formula table and not in the rate model.
+6. Not modeled: Hammer of Wrath and Exorcism damage, enemy spell damage in a described pull, resists, Windfury
+   Totem (a replay repeats its logged attacks). Krol'dok and Badlands have no export with a matching log.
 
 ## Follow-up: splitting the largest files
 

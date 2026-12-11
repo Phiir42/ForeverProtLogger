@@ -399,21 +399,148 @@ Flurry Axe: no swing with it and no proc from it in any log; all 880 `SPELL_EXTR
 [workflow/IN_GAME_CHECKS.md](../workflow/IN_GAME_CHECKS.md) lists the play that would measure it, Iron Creed's
 later ranks and a healing-only item.
 
+## Pull simulator against the logs (2026-12-11)
+
+`pipeline/pull_sim_report.py --validate --runs 300` on two exports with their logs: Zul'Farrak of 9 December
+(snapshot #2, level 47, 17 pulls, 87 enemies of levels 44 to 47, 739 s) and Wailing Caverns of 9 December
+(snapshot #55, level 48, 25 pulls, 48 enemies of levels 17 to 21, 663 s). Ability damage from
+`ability_formulas.py`. The log side is Forever client output; the other side is simulation.
+[Pull simulator](model/pull-simulator.md) describes what a replay takes from the log and what it rolls.
+
+### Rules measured for the simulator
+
+Counted on the incoming swings and your damage events of those 42 pulls, pairing events on the same enemy within
+0.12 s.
+
+- Mithril Shield Spike answers every block: 343 of 343 blocks the log shows (210 partial in Zul'Farrak, 116 full
+  and 17 partial in Wailing Caverns). It answers nothing else, with one exception that is a block: 17 of the 39
+  Zul'Farrak swings logged as `SWING_MISSED ABSORB` have a spike, and 9 of those a Holy Shield hit as well. A block
+  whose remainder Light's Fury absorbs whole is logged as absorbed. Zul'Farrak therefore has 227 blocks, not 210;
+  the export's `SPIKE_PER_BLOCK` of 1.081 is 227 / 210. In Wailing Caverns none of the 56 absorbed swings has a
+  spike: the block value there is above the whole swing, so a blocked swing is logged as blocked.
+- Shield Specialization refunds on those hidden blocks too: 17 of the 109 Zul'Farrak refunds have no block line
+  within 0.12 s (2 of 80 in Wailing Caverns). The shortest time between two refunds is 3.01 s.
+- The export's `HS_BLOCK` and `REDOUBT` count the blocks the log shows, so the hidden ones pull them down:
+  0.197 and 0.200 for Zul'Farrak, against the model's pooled 0.24 and 0.235. With the export's values the
+  simulator gives 213 blocks against the log's 227, with the pooled ones 233.
+- Retribution Aura answers every swing that deals damage to you: 663 of 663 (hits, crits, partial blocks, part
+  absorbed). It answers none of the 211 swings a block (116) or an absorb (95) took whole, and no miss, dodge or
+  parry.
+- Light's Fury holds 88% of the Seal of Fury hit that made it (24 to 25 for hits of 27 to 28, 49 to 51 for
+  crits), a new seal hit replaces what is left, and the aura lasts 10.0 s unused.
+- Windfury Totem's attacks each bring a Seal of Fury hit: 39 of 45 in Zul'Farrak.
+- Your white swings in Zul'Farrak, 397 gaps between consecutive swings: 207 at the weapon's 1.9 s (within 0.07 s
+  below and 0.2 s above), 25 shorter (a parry by the enemy took time off), 106 at 0 s (Reckoning's stored
+  attacks land with the swing that releases them) and 59 longer (no melee).
+- White swings crit more against lower levels: 27.5% of 444 in Wailing Caverns with 20.5% on the sheet. Classic's
+  0.04% per point of skill difference gives 26.1%. Zul'Farrak: 9.7% of 414 with 11.5% on the sheet (11.9% with
+  the level term).
+- Hit sizes at one spell power: Seal of Fury 26 to 29, Judgement of Fury 117 to 127, Mithril Shield Spike 15 to
+  20, Holy Shield 94 to 96, Retribution Aura 20 to 21. The simulator spreads the first three by 5%, 4% and 14%
+  either way.
+- Every modeled spell costs 90% of the log's cost field (288 of 320, 64 of 71, 126 of 140, 135 of 150). A replay
+  charges a cast outside the model its cost field times that share.
+- The camp Mana Well arrives as 29 mana every 5 s. The "recorded" sheet's MP5 of 29 is that same buff, so a
+  replay adds the pull's camp value to the sheet's MP5 without buffs.
+- A pull's attack power at its start can differ from the swings in it (a proc, a totem, a reading from before a
+  change). A replay takes the weapon's damage from the pull's own white swings before armor when it has 8 or
+  more, and otherwise from the sheet moved by the log's attack power less the export's offset.
+
+### Zul'Farrak
+
+| Measure | Log, all pulls | Simulated | Bias | Typical error per pull | Pulls inside the 5-95% range |
+|---|---:|---:|---:|---:|---:|
+| Modeled threat | 248,631 | 252,186 | +1.4% | 4.0% | 88% of 17 |
+| Damage dealt | 107,128 | 109,384 | +2.1% | 4.4% | 94% of 17 |
+| White swings | 27,078 | 27,794 | +2.6% | 6.8% | 94% of 17 |
+| Seal of Fury | 11,481 | 11,679 | +1.7% | 5.6% | 94% of 17 |
+| Judgement | 10,664 | 10,758 | +0.9% | 6.1% | 82% of 17 |
+| Holy Strike | 5,701 | 5,887 | +3.3% | 14.6% | 88% of 17 |
+| Consecration | 24,268 | 24,622 | +1.5% | 3.3% | 88% of 17 |
+| Holy Shield | 11,089 | 11,693 | +5.5% | 14.4% | 59% of 17 |
+| Retribution Aura | 12,867 | 12,879 | +0.1% | 9.4% | 76% of 17 |
+| Shield spike | 3,980 | 4,072 | +2.3% | 17.7% | 88% of 17 |
+| Melee damage taken | 54,716 | 53,064 | -3.0% | 11.2% | 88% of 17 |
+| Your white swings | 414 | 409 | -1.2% | 3.2% | 100% of 17 |
+| Reckoning attacks | 106 | 103 | -3.2% | 12.1% | 100% of 17 |
+| Blocks | 227 | 233 | +2.5% | 17.3% | 88% of 17 |
+| Enemy misses | 62 | 53 | -14.7% | 37.5% | 88% of 17 |
+| Dodges | 39 | 57 | +47.0% | 75.2% | 88% of 17 |
+| Parries | 47 | 60 | +26.7% | 39.7% | 100% of 17 |
+| Crits taken | 33 | 27 | -16.7% | 52.7% | 94% of 17 |
+| Redoubt procs | 89 | 80 | -10.3% | 24.6% | 100% of 17 |
+| Holy Shield blocks | 127 | 123 | -3.0% | 11.4% | 94% of 17 |
+| Absorbed by Light's Fury | 4,224 | 3,698 | -12.4% | 19.2% | 93% of 14 |
+| Shield Specialization refunds | 109 | 104 | -4.1% | 10.6% | 100% of 17 |
+| Mana at the end | 8,759 | 8,324 | -5.0% | 12.4% | 88% of 17 |
+
+Modeled threat is each source's damage times its Righteous Fury multiplier; the log has no threat values. The
+typical error is the sum over pulls of the distance between the simulated mean and the log, as a share of the
+log's total. A pull's logged value should be inside the simulated 5-95% range about 90% of the time. Holy Shield's
+59% says its damage per pull varies more in the log than in the simulation. The absorb comparison leaves out the
+three pulls with Templar's Bulwark, whose absorb the log does not separate.
+
+### Wailing Caverns
+
+| Measure | Log, all pulls | Simulated | Bias | Typical error per pull | Pulls inside the 5-95% range |
+|---|---:|---:|---:|---:|---:|
+| Modeled threat | 285,365 | 272,861 | -4.4% | 6.9% | 84% of 25 |
+| Damage dealt | 123,917 | 117,516 | -5.2% | 7.6% | 84% of 25 |
+| White swings | 54,788 | 51,262 | -6.4% | 11.1% | 84% of 25 |
+| Seal of Fury | 15,576 | 15,369 | -1.3% | 7.9% | 88% of 25 |
+| Judgement | 16,777 | 16,282 | -3.0% | 15.9% | 76% of 25 |
+| Holy Strike | 10,283 | 10,428 | +1.4% | 13.6% | 80% of 25 |
+| Consecration | 13,642 | 13,425 | -1.6% | 3.3% | 84% of 25 |
+| Holy Shield | 9,300 | 7,897 | -15.1% | 23.2% | 72% of 25 |
+| Retribution Aura | 1,190 | 888 | -25.4% | 36.8% | 72% of 25 |
+| Shield spike | 2,361 | 1,966 | -16.7% | 24.4% | 80% of 25 |
+| Melee damage taken | 1,874 | 1,504 | -19.7% | 24.1% | 88% of 25 |
+| Your white swings | 444 | 423 | -4.8% | 8.7% | 80% of 25 |
+| Blocks | 133 | 112 | -15.6% | 23.4% | 92% of 25 |
+| Enemy misses | 39 | 39 | -0.7% | 55.3% | 96% of 25 |
+| Dodges | 28 | 37 | +30.4% | 68.5% | 100% of 25 |
+| Parries | 41 | 43 | +4.0% | 45.7% | 100% of 25 |
+| Shield Specialization refunds | 80 | 66 | -17.6% | 28.2% | 92% of 25 |
+| Mana at the end | 26,804 | 24,311 | -9.3% | 9.6% | 44% of 25 |
+
+This run is 28 levels below the character and under world buffs, so it tests the rules far outside the levels
+they were measured at. Three things in it are not modeled:
+
+- In pulls 13 and 27 the time between white swings is about 1.2 s instead of the sheet's 1.65 s (20 of 25 and 22
+  of 24 gaps; 27 swings each against 20 simulated). Eight pulls start with an attack power 175 above the others.
+  The effect behind either is not identified.
+- The global cooldown is 1.30 s under Warchief's Blessing's 15% haste: 32 pairs of consecutive casts on the
+  global cooldown are 1.28 to 1.36 s apart, and 1.5 / 1.15 is 1.30. The simulator uses 1.5 s at any haste. A
+  replay casts at the recorded times either way; an order played by the simulator under haste casts too slowly.
+- Blocks are 16% short: the enemies' swings are blocked 40% of the time, where the sheet's 6.2% plus 5.6 for the
+  level gap, Holy Shield and Redoubt give 34%.
+
+The damage taken in this run is 3 a second.
+
+### Open
+
+- Enemies dodge less than the sheet plus the level term in both runs: 4.9% of 802 swings against 7.1% in
+  Zul'Farrak, 8.5% of 328 against 11.3% in Wailing Caverns. Parries are low in Zul'Farrak only (5.9% against
+  7.5%). By attacker count the Zul'Farrak dodge share is 6.9% (1 attacker, 87 swings), 4.0% (2-3, 302), 4.6%
+  (4-5, 284) and 6.2% (6 or more, 129), so swings from behind do not explain it. A table over all logs by level
+  gap would settle whether the sheet or the level term is off.
+- Light's Fury absorbs 12% more in the Zul'Farrak log than simulated, where the simulated pool is 88% of the
+  latest seal hit.
+- Redoubt procs are 89 in the log against 80 simulated at 10% per swing (11.1% of 802 swings).
+- Krol'dok and Badlands sessions have no export with a matching log and are not replayed.
+
 ## Blocks hidden by a full absorb (2026-12-11)
 
-When Light's Fury absorbs all that is left of a blocked swing, the log writes `SWING_MISSED` with `ABSORB` and no
-blocked amount. The shield spike and Holy Shield still answer the block, and Shield Specialization still refunds
-mana. The pull simulator's reading of the 8 Dec Zul'Farrak log: 17 of the 39 swings absorbed in full had a Mithril
-Shield Spike hit on the attacker within 0.12 s, which makes 227 blocks where the log shows 210, and 16 of 109 Shield
-Specialization refunds had no block shown.
-
-The parser counts such a swing as `block_absorbed`: a spike on the attacker within `pulls.spike_after_block_s`
-(0.12 s) after a swing absorbed in full. One spike answers one block. A block the log shows, or a blocked special,
-from the same attacker takes the spike first. The block rates by Holy Shield and Redoubt state, `blocks` and
-`SPIKE_PER_BLOCK` include these blocks. Without a shield spike nothing marks them, and the swings stay
+The parser counts a swing logged as `SWING_MISSED ABSORB` as `block_absorbed` when a Mithril Shield Spike hit
+lands on the attacker within `pulls.spike_after_block_s` (0.12 s) after it. This is the rule measured above for the
+simulator: the spike answers every block the log shows (343 of 343), and beyond those only 17 of the 39
+Zul'Farrak swings logged as absorbed in full. One spike answers one block, and a block the log shows from the same
+attacker takes the spike first. Whether a blocked special draws a spike is not measured; the parser lets it take
+one, so that its spike is not read as a hidden block. The block rates by Holy Shield and Redoubt state, `blocks`
+and `SPIKE_PER_BLOCK` include the hidden blocks. Without a shield spike nothing marks them, and the swings stay
 `absorb_full`. The Krol'dok Resolve healing per block keeps the blocks the log shows, because its heals are
 paired with those.
 
-The counts above are from the Forever client's log. The parser's rule is tested on made-up lines in the log's
-layout and has not been run on the logs yet. The model's built-in `HS_BLOCK`, `REDOUBT` and `SPIKE_PER_BLOCK`
-were pooled from the blocks the log shows.
+The parser's rule is tested on made-up lines in the log's layout and has not been run on the logs yet; on that
+Zul'Farrak log it should count 17. The model's built-in `HS_BLOCK`, `REDOUBT` and `SPIKE_PER_BLOCK` were pooled
+from the blocks the log shows.

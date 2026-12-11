@@ -587,7 +587,8 @@ GUARD_BLOCK = "{},0000000000000000,2000,2000,150,0,1800,0,0,0,1,0,0,0,-6800.00,-
 
 class HiddenBlocks(LogTest):
     """A block whose remainder Light's Fury absorbs is logged as SWING_MISSED ABSORB. The lines follow the log's
-    layout with made-up units and numbers; the 0.12 s window and the rule come from the 8 Dec Zul'Farrak log."""
+    layout with made-up units and numbers; the 0.12 s window and the rule come from the Zul'Farrak log replayed
+    in docs/parser-validation.md."""
 
     @staticmethod
     def at(ms, body):
