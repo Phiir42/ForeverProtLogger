@@ -9,7 +9,8 @@ applications an hour, or one use per cooldown for potions and runes. The ranking
 Effects the model has no stat for are turned into ones it has:
 - health: maximum health, as Stamina over (health per Stamina x the Stamina multiplier).
 - armor: armor that is not on an item, so without Toughness.
-- weapon_damage: attack power, 14 for each damage per second at the weapon's speed.
+- weapon_damage: attack power, 14 for each damage per second at the weapon's own swing time. A white swing gains
+  the stone's damage exactly; Holy Strike gains its share of it x 2.4 s over the swing time, a little high.
 - heal, mana: one use per pull, or less where pulls come faster than the cooldown, through the model's "Use healing
   per pull" and "Use mana per pull". Anything that heals is valued on the recorded fight's mean pull only:
   spread over a short pull or against a single enemy, a potion heals more than the enemies deal, and the model
@@ -78,7 +79,7 @@ def swap(e, inputs):
         elif key == "armor":
             stat, amount = "Armor", amount / t["TOUGHNESS"]
         elif key == "weapon_damage":
-            stat, amount = "Attack power", amount / c["SPEED"] * PER_DPS
+            stat, amount = "Attack power", amount / (c.get("W_SPEED") or c["SPEED"]) * PER_DPS
         elif key == "heal":
             stat, amount = "Use healing per pull", amount * per_pull
         elif key == "mana":

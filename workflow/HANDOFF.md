@@ -34,8 +34,9 @@ mitigation and the Krol'dok four-piece bonus. The
   53 to 55, Sacred Arbiter at 56, Deflection at 57 to 60. Open: (1) `rotation_theory.rules_for` does not apply a
   saved Shieldsworn (the spellbook's Holy Strike cooldown is the base one); `talent_path.build_rules` applies it
   itself, and `rotation_report.py` will need the same once the talent is taken at 52. (2) Assumed, not measured:
-  Iron Creed's damage reduction at 2% per rank (`--iron-creed-reduction 5` is the other reading), Sanctified
-  Judgement's second rank (interpolated), Vindication (rough), and that Swift Judgement returns no mana. (3) The
+  Iron Creed's damage reduction at ranks 2 and 3 (2% per rank, the figure measured for rank 1;
+  `--iron-creed-reduction 5` is the other reading), Sanctified Judgement's second rank (interpolated), Vindication
+  (rough), and that Swift Judgement returns no mana. (3) The
   prerequisite arrows between talents are not saved, so a talent that needs another first is not checked.
   (4) Whether Elixir of Holy Power and Greater Arcane Elixir stack, and whether a scroll stacks with a party
   member's buff of the same stat, are untested in game; the consumable groups follow Wowhead's elixir types.

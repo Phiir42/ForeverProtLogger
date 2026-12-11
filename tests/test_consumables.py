@@ -162,6 +162,9 @@ class ConsumablesTest(unittest.TestCase):
                       ASSUMPTIONS=dict(HP_PER_STA=15, KINGS=1.1, PULL_INTERVAL=60.0))
         self.assertEqual(cs.swap(dict(effect={"health": 330, "armor": 530}), inputs), {"Stamina": 20.0, "Armor": 500.0})
         self.assertEqual(cs.swap(dict(effect={"weapon_damage": 8}), inputs), {"Attack power": 56.0})
+        # a haste buff shortens the sheet's attack speed; the swing's damage follows the weapon's own 2.0 s
+        hasted = dict(inputs, CHAR=dict(SPEED=1.6, W_SPEED=2.0))
+        self.assertEqual(cs.swap(dict(effect={"weapon_damage": 8}), hasted), {"Attack power": 56.0})
         self.assertEqual(cs.swap(dict(effect={"Spell power": 35}), inputs), {"Spell power": 35})
         # a 2 min cooldown with a pull a minute: half a use per pull
         self.assertEqual(cs.swap(dict(effect={"heal": 1000, "mana": 600}, cooldown=120), inputs),

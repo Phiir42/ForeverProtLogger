@@ -1,11 +1,11 @@
 """Order for the talent points from the saved build to level 60, priced with the formula rotation simulator.
 
-The snapshot's talent tree gives every talent's tab, row, rank and rank text. A talent in row r needs 5 x (r - 1)
-points in its tab (the saved tree's rows imply it; the arrows between talents aren't saved, so a talent that needs
-another one first is not checked). Each build is run in each fight with rotation_theory's priorities: threat and
-damage taken per second. A build's value is its change against the saved build, in Stamina equivalents (the unit of
-the item scores): percent time to die plus percent threat, over the same for one point of Stamina, averaged over
-the fights. Stats, spell ranks and enemies stay the export's at every level; only the talents change.
+The snapshot's talent tree gives every talent's tab, row, rank and rank text. A talent in row r, the top row being 0,
+needs 5 x r points in its tab (the saved tree's rows imply it; the arrows between talents aren't saved, so a talent
+that needs another one first is not checked). Each build is run in each fight with rotation_theory's priorities:
+threat and damage taken per second. A build's value is its change against the saved build, in Stamina equivalents (the
+unit of the item scores): percent time to die plus percent threat, over the same for one point of Stamina, averaged
+over the fights. Stats, spell ranks and enemies stay the export's at every level; only the talents change.
 
 The search goes one point per level. Each level's best builds (--beam) are extended by every open point. They also
 start the runs of points that pay late: every rank left of one talent, and the points that open a closed row plus
@@ -15,7 +15,9 @@ kept at the end weighs as much as all the levels before it).
 
 Per-rank numbers come from the saved rank text where a rank is taken (or rank 1's text at rank 0), taken as the
 same for every rank:
-- Iron Creed: Holy Strike threat +10% and, for 6 s after each Holy Strike, damage taken -2%.
+- Iron Creed: Holy Strike threat +10% and, for 6 s after each Holy Strike, damage taken -2%. The logs confirm the
+  2% at rank 1 (docs/parser-validation.md); ranks 2 and 3 are not measured, and --iron-creed-reduction prices
+  another figure.
 - Toughness: armor from items +2% (taken on all armor, so slightly high).
 - Anticipation: Defense +4, so dodge, parry, block and being missed +0.16% each, being crit -0.16%.
 - Shieldsworn: rotation_theory.with_shieldsworn.
@@ -156,9 +158,10 @@ def sheet(ctx, ranks):
         ap = a["AP_PER_STR"] * more
         c["STR"] += more
         c["AP"] += ap
-        # 14 attack power is 1 damage per second of the weapon
-        c["W_MIN"] += ap / 14 * c["SPEED"]
-        c["W_MAX"] += ap / 14 * c["SPEED"]
+        # 14 attack power is 1 damage per second of the weapon, at its own swing time (SPEED has haste in it)
+        swing = c.get("W_SPEED") or c["SPEED"]
+        c["W_MIN"] += ap / 14 * swing
+        c["W_MAX"] += ap / 14 * swing
     if "Divine Intellect" in per:
         s = per["Divine Intellect"][0] / 100
         more = c["INT"] * ((1 + s * ranks["Divine Intellect"]) / (1 + s * r0["Divine Intellect"]) - 1)
@@ -549,7 +552,8 @@ def report(ctx, result, level, dropped=None, title=None):
     creed = ctx.per.get("Iron Creed")
     notes = []
     if creed:
-        notes.append(f"Iron Creed's damage reduction is taken as {creed[1]:g}% per rank")
+        notes.append(f"Iron Creed's damage reduction is taken as {creed[1]:g}% per rank (the logs give 2% at rank "
+                     "1; ranks 2 and 3 are not measured)")
     if "Vindication" in ctx.per:
         notes.append(f"Vindication is rough: {ctx.per['Vindication'][0]:g} attack power per rank on the enemy you "
                      f"hit for {VINDICATION_UPTIME:.0%} of the pull")
@@ -573,8 +577,8 @@ def make_context(inputs, sv, mobs, length, start, step, shared_cooldown, iron_cr
 
 
 def probes(ctx, start, points):
-    """Builds whose best priorities make the short lists: the start, and the start with Shieldsworn, Iron Creed
-    and Sanctified Judgement where the points reach them."""
+    """Builds whose best priorities make the short lists: the start, and the start with Shieldsworn, Iron Creed,
+    Sanctified Judgement and Sacred Arbiter added one after the other, where the tree has them."""
     out = [dict(start)]
     ranks = dict(start)
     for name in ("Shieldsworn", "Iron Creed", "Sanctified Judgement", "Sacred Arbiter"):
