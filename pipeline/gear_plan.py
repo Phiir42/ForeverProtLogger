@@ -7,7 +7,7 @@ such as crafting. The report compares the places, lists each place's items that 
 order of upgrades per slot. --harder adds a second score against stronger enemies.
 
 Usage: python pipeline/gear_plan.py --inputs EXPORT.json --items config/candidates/levels_48_60.yaml
-       [--harder LEVELS HIT_SCALE] [--report out.md] [--sv PATH] [--logs LOG ...]
+       [--harder LEVELS HIT_SCALE] [--report out.md [--quiet]] [--sv PATH] [--logs LOG ...]
 """
 import argparse
 import re
@@ -253,6 +253,11 @@ def render(cache, rows, places, source, harder_note=""):
     return "\n".join(out) + "\n"
 
 
+def summary(rows, report):
+    """One line in place of the printed plan, for a caller that keeps only a step's last output lines."""
+    return f"{len(rows)} items scored, {sum(map(listed, rows))} listed; plan written to {report}."
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--inputs", type=Path, required=True, help="a single-dungeon fpl_export.py model JSON")
@@ -262,9 +267,12 @@ def main(argv=None):
                     help="also score against enemies LEVELS higher whose hits are HIT_SCALE times as large, with "
                          "ability values from game formulas")
     ap.add_argument("--report", type=Path, help="write the plan here as well as printing it")
+    ap.add_argument("--quiet", action="store_true", help="with --report, print one summary line instead of the plan")
     ap.add_argument("--sv", type=Path, help="override the export's SavedVariables path")
     ap.add_argument("--logs", nargs="+", help="override native log discovery")
     args = ap.parse_args(argv)
+    if args.quiet and not args.report:
+        ap.error("--quiet needs --report")
     try:
         spec = yaml.safe_load(args.items.read_text(encoding="utf-8"))
         data = model_modes.load_inputs(args.inputs)
@@ -286,7 +294,7 @@ def main(argv=None):
     text = render(cache, rows, spec.get("places") or [], spec.get("source", args.items.stem), note)
     if args.report:
         args.report.write_text(text, encoding="utf-8")
-    print(text)
+    print(summary(rows, args.report) if args.quiet else text)
     for name, reason in cache["omitted"].items():
         print(f"No comparison available for {name}. {reason}", file=sys.stderr)
     return 0

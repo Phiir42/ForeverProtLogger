@@ -300,6 +300,63 @@ class Refresh(unittest.TestCase):
             self.assertEqual((root / "addon" / "ItemScoreData.lua").read_text(), "built")
             self.assertEqual((root / "addon" / "AdviceData.lua").read_text(), "the last good one")
 
+    def test_the_upgrade_plan_is_a_report_whose_failure_holds_back_nothing(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            (root / "inputs").mkdir()
+            (root / "addon").mkdir()
+            (root / "addon" / "ForeverProtLogger.toc").write_text("ItemScoreData.lua\nRotationData.lua\nAdviceData.lua\n")
+            snap = {"id": 21}
+            run = dict(instance="Zul'Farrak", since=1_765_000_000, until=1_765_003_000, level=48, pulls=9)
+            failing, hung, ran = set(), set(), {}
+
+            def step(log, script, *args):
+                name = Path(str(script)).name
+                args = ran[name] = [str(a) for a in args]
+                if name in hung:
+                    raise fr.StepTimeout(name, log)
+                if name in failing:
+                    return False
+                for flag in ("--out", "--report", "--addon-data"):
+                    if flag in args:
+                        Path(args[args.index(flag) + 1]).write_text("built")
+                return True
+
+            patches = [mock.patch.object(fr, "ROOT", root), mock.patch.object(fr, "WORK", root / "auto"),
+                       mock.patch.object(fr, "step", side_effect=step), mock.patch.object(fr, "runs", return_value=[run]),
+                       mock.patch.object(fr, "addon_dir", return_value=root / "addon"),
+                       mock.patch.object(fr.fe, "load_constants", return_value={}),
+                       mock.patch.object(fr.fe, "load_sv", return_value={}),
+                       mock.patch.object(fr.fe, "snapshots", return_value=[snap]),
+                       mock.patch.object(fr.fe, "pick_snapshot", return_value=snap),
+                       mock.patch.object(fr.fe, "level_of", return_value=48)]
+            for p in patches:
+                p.start()
+                self.addCleanup(p.stop)
+            # a checkout without the candidate list skips the step
+            self.assertTrue(fr.refresh("sv")[0])
+            self.assertNotIn("gear_plan.py", ran)
+            self.assertFalse((root / "inputs" / "gear-plan.md").exists())
+            items = root / fr.PLAN_ITEMS
+            items.parent.mkdir(parents=True)
+            items.write_text("items: []\n")
+            self.assertTrue(fr.refresh("sv")[0])
+            args = ran["gear_plan.py"]
+            self.assertEqual(args[args.index("--items") + 1], str(items))
+            self.assertEqual(args[args.index("--harder") + 1:][:2], list(fr.PLAN_HARDER))
+            self.assertIn("--quiet", args)
+            self.assertEqual((root / "inputs" / "gear-plan.md").read_text(), "built")
+            self.assertFalse((root / "addon" / "gear-plan.md").exists())      # the addon loads no such file
+            # a plan step that fails or runs past its time limit leaves the last plan, and the tables still install
+            for broken in (failing, hung):
+                broken.add("gear_plan.py")
+                (root / "inputs" / "gear-plan.md").write_text("the last good one")
+                (root / "addon" / "ItemScoreData.lua").write_text("older")
+                self.assertTrue(fr.refresh("sv")[0])
+                self.assertEqual((root / "addon" / "ItemScoreData.lua").read_text(), "built")
+                self.assertEqual((root / "inputs" / "gear-plan.md").read_text(), "the last good one")
+                broken.clear()
+
 
 if __name__ == "__main__":
     unittest.main()

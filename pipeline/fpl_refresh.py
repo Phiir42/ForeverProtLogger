@@ -6,10 +6,11 @@ or launch, so a refresh shows in game on the next /reload after it finishes.
 A refresh takes the latest complete snapshot (the current gear, talents and level) and the most recent
 dungeon run recorded with combat logging. It exports that run, builds the gear score table, the rotation
 comparison with the addon's orders and the advice table (talent order and consumables), and copies the tables
-into the installed addon. A run the score builder can't use (for example enemies far below the character's
-level) is skipped for the next older one. The gear scores must build for anything to be installed; the rotation
-and the advice are each left as they were when their step fails. `--watch` repeats this whenever the
-SavedVariables file changes.
+into the installed addon. It also rewrites the upgrade plan for the candidate list (inputs/gear-plan.md), which
+is a report and not a table the addon loads. A run the score builder can't use (for example enemies far below
+the character's level) is skipped for the next older one. The gear scores must build for anything to be
+installed; the rotation, the advice and the upgrade plan are each left as they were when their step fails.
+`--watch` repeats this whenever the SavedVariables file changes.
 """
 import argparse
 import datetime as dt
@@ -32,6 +33,10 @@ RUN_GAP_S = 3600          # pulls further apart than this belong to different ru
 MIN_PULLS = 5
 STEP_TIMEOUT_S = 900      # a step that runs longer than this is stopped and counts as failed
 RETRIES = 2               # refresh attempts after a failure before waiting for the next save
+PLAN_ITEMS = Path("config") / "candidates" / "levels_48_60.yaml"   # the upgrade plan's candidates, under ROOT
+# The plan's second score: enemies 5 levels higher whose hits are 1.5 times as large. Against a run whose enemies
+# are 2 to 3 levels below the character, that stands for enemies 2 to 3 levels above.
+PLAN_HARDER = ("5", "1.5")
 
 
 def runs(db):
@@ -234,6 +239,15 @@ def refresh(sv, deploy=True, refine=True):
                            "--out", advice, "--plan", WORK / "talent-plan.json")
         except StepTimeout:
             advised = False
+        # The upgrade plan is a report for reading, so a failure or a timeout leaves the last plan and holds back
+        # nothing else. It scores every candidate twice: about a minute for 326 items and 16 pulls.
+        plan = WORK / "gear-plan.md"
+        try:
+            planned = (ROOT / PLAN_ITEMS).exists() and step(
+                log, ROOT / "pipeline" / "gear_plan.py", "--inputs", export, "--sv", sv, "--items", ROOT / PLAN_ITEMS,
+                "--harder", *PLAN_HARDER, "--report", plan, "--quiet")
+        except StepTimeout:
+            planned = False
         if not deploy:
             log.append(f"Built in {WORK.relative_to(ROOT)}; not installed (--no-deploy).")
             return True, log
@@ -250,6 +264,8 @@ def refresh(sv, deploy=True, refine=True):
             else:
                 log.append("AdviceData.lua is built; the installed addon loads it after tools/deploy.ps1 and a game "
                            "restart.")
+        if planned:
+            built.append((plan, "gear-plan.md"))
         # inputs/ gets every build, since deploy.ps1 installs from it. Whether to install is judged against the
         # installed copies: after a failed install inputs/ already matches the build and the next refresh must try.
         for src, name in built:
