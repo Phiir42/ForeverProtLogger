@@ -300,6 +300,30 @@ Runs each talent build that reaches Shieldsworn in each fight and reports threat
 
 `--keep-pursuit` keeps Pursuit of Justice and prices the level 49 to 52 talent points instead of a respec. `--shared-cooldown` is the low case, where the strike's Shield Specialization proc shares the blocks' 3 s cooldown. `--mobs` (default 1 2 4), `--length` and `--start-mana` set the fights, `--step` and `--beam-width` (default 8) the search, `--report` writes the table, and `--sv` overrides the SavedVariables path.
 
+## Talent order to 60 (`talent_path.py`)
+
+Orders the talent points from the saved build to level 60, one per level. It reads the talent tree from the snapshot (tab, row, rank and rank text of every talent), runs each build through the rotation simulator in each fight, and values it against the saved build in Stamina equivalents: percent time to die plus percent threat, over the same for one point of Stamina. The order chosen is the one whose builds are worth most summed over the levels, so a talent that pays at its last rank, or sits in a row that opens later, is weighed against points that pay at once. The report gives the talent for each level, the build's value, its threat and damage taken in each fight, and the next best point.
+
+```powershell
+.venv\Scripts\python pipeline\talent_path.py --inputs inputs\auto\Zul_Farrak_20261209_0204_snap49.json --drop "Pursuit of Justice" --jobs 4 --report inputs\talent-path.md
+```
+
+`--drop TALENT` adds a second order with that talent's points freed and spent at the current level, to price keeping it. `--to-level` (default 60) ends the order sooner. `--mobs` (default 1 2 4), `--length` and `--start-mana` set the fights (defaults: the export's median pull). `--threat-weight` (default 1) is the percent threat counted per percent time to die, `--iron-creed-reduction` sets Iron Creed's damage reduction per rank in percent (default: the rank text's), and `--shared-cooldown` is the low case for Shieldsworn, as in `shieldsworn_respec.py`. `--end-weight` is how many levels the last build counts for when the order is chosen (default: one for each level before it). `--beam` (default 6) is the number of builds extended at each level, `--priorities` (default 12; 0 for all) the number of priorities kept from each probe build for the search, `--step` (default 0.5 s) the simulator's time step, and `--jobs` the number of processes. `--report` writes the table, and `--sv` overrides the SavedVariables path.
+
+Stats, spell ranks and enemies stay the export's at every level; only the talents change. The script's docstring lists what each talent is taken to do; a talent it has no number for is never picked, and the report names those.
+
+## Consumables by value per gold (`consumables.py`, `auction_prices.py`)
+
+Values every consumable in `config\consumables.yaml` with the stat model on the export's character, in Stamina equivalents while its effect is up, and divides by what keeping it up costs per hour at Auctionator's last scanned prices. The report starts with what to buy in order: each row adds a consumable or puts a better one of the same group in its place, most value per gold per hour first. Elixirs, food, weapon oils, scrolls, potions and armor kits follow in full.
+
+```powershell
+.venv\Scripts\python pipeline\consumables.py --inputs inputs\auto\Zul_Farrak_20261209_0204_snap49.json --report inputs\consumables.md
+```
+
+`--prices` names the `Auctionator.lua` to read (default: the one beside the SavedVariables file the export names), and `--realm` the realm in its database (default: the one with the most prices). `--level` lists what is usable at another level; the values stay the export's character's. `--config` reads another consumables file, and `--report` writes the tables.
+
+`auction_prices.py AUCTIONATOR_LUA [ITEM_ID ...]` prints the realm, the number of priced items and the listed items' prices. It reads Auctionator's price database in its version 8 format: each realm's strings of CBOR, with the last scan's lowest price per item. Auctionator writes the file when you log out or type `/reload`.
+
 ## Attack outcomes by level gap (`level_gap_outcomes.py`)
 
 Counts dodge, parry, miss, glancing and crit for your attacks by enemy level minus your level. `ability_formulas.py` takes its measured avoidance and glancing from this table.
