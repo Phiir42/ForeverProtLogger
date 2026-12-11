@@ -244,7 +244,8 @@ item_stats_ignored:          # known, not modelled
   - ITEM_MOD_SHADOW_RESISTANCE_SHORT
   - ITEM_MOD_ARCANE_RESISTANCE_SHORT
 
-# Buffs. Matched by spell ID (every rank has its own). kind:
+# Buffs. Matched by spell ID (every rank has its own). The export adds a row for each entry of consumables.yaml
+# that names its buff (kind consumable, effects from the entry); a row here for the same spell ID wins. kind:
 #   group, camp, world, consumable -> removed for the buff-independent character
 #   self, none                     -> kept
 #   class_buff                     -> self when you cast it, group when someone else did
@@ -370,6 +371,8 @@ buffs_by_name:
          "Summon Charger", "Campfire Nearby", "Honorless Target", "Forbearance", "Renew", "Power Word: Shield",
          "Weakened Soul", "Abolish Disease", "Drink", "Food", "Refreshment", "Resurrection Sickness",
          "Ghost", "Dazed"]
+  # read from the buff's own text, like "effects: tooltip": each food gives a Well Fed with a spell ID of its own
+  consumable: ["Well Fed"]
 
 # Oils and stones on a weapon, by the name the weapon's tooltip shows (with the time left beside it). They are
 # taken off for the buff-independent character. The export stops on one that isn't listed here.

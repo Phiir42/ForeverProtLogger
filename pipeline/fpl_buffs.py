@@ -171,6 +171,9 @@ def classify_auras(snap, consts, buff_info):
         sid, name = a.get("spell_id"), a.get("name")
         text = aura_text(a, buff_info)
         ent = table.get(sid)
+        if ent is None and by_name.get(name) == "consumable":
+            # every food has a Well Fed of its own spell ID: the name is matched and the stats come from its text
+            ent = dict(kind="consumable", effects="tooltip")
         if ent is None and name in by_name:
             kind = by_name[name]
             notes = []

@@ -15,6 +15,7 @@ import types
 import unittest
 
 import local_data
+import yaml
 from unittest.mock import patch
 
 
@@ -104,6 +105,34 @@ class ClassifyAuras(unittest.TestCase):
         recs = fe.classify_auras(snap, CONSTS, {})
         self.assertEqual([(r["kind"], r["effects"]) for r in recs],
                          [("consumable", {"sp": 40}), ("consumable", {"sp": 35}), ("consumable", {"sp": 28})])
+
+    def test_the_consumables_files_buffs_export_as_consumables(self):
+        # the table's number stands when the buff's text names no stat the export reads, and the text's wins when
+        # it does
+        snap = dict(auras=[aura(11348, "Greater Armor", "Armor increased by 450."),
+                           aura(8101, "Stamina", "Stamina increased by 13."),
+                           aura(1250931, "Greater Fortitude", "A drink for the stout of heart.")])
+        recs = fe.classify_auras(snap, CONSTS, {})
+        self.assertEqual([(r["kind"], r["effects"]) for r in recs],
+                         [("consumable", {"armor": 450}), ("consumable", {"sta": 13}), ("consumable", {"hp": 400})])
+
+    def test_every_consumable_with_a_buff_is_in_the_table_but_the_melee_crit_elixirs(self):
+        with open(os.path.join(fe.REPO, "config", "consumables.yaml"), encoding="utf-8") as fh:
+            entries = yaml.safe_load(fh)["consumables"]
+        missing = sorted(e["name"] for e in entries if e.get("buff") and e["buff"] not in CONSTS["buffs"])
+        self.assertEqual(missing, ["Elixir of the Grizzly", "Elixir of the Mongoose"])
+        # constants.yaml's own row for a spell ID is the one kept
+        self.assertEqual(CONSTS["buffs"][8095]["name"], "Armor")
+        self.assertEqual(fe.consumable_buffs(os.path.join(fe.REPO, "config", "no-such-file.yaml")), {})
+
+    def test_any_foods_well_fed_is_read_from_its_text(self):
+        snap = dict(auras=[aura(990001, "Well Fed", "Stamina and Spirit increased by 12.")])
+        recs = fe.classify_auras(snap, CONSTS, {})
+        self.assertEqual([(r["kind"], r["effects"], r["value_source"]) for r in recs],
+                         [("consumable", {"sta": 12, "spi": 12}, "tooltip")])
+        for text in ("You feel well fed.", "Stamina increased by 12 and gills by 3."):
+            with self.assertRaises(fe.UnknownBuffs):
+                fe.classify_auras(dict(auras=[aura(990001, "Well Fed", text)]), CONSTS, {})
 
     def test_unknown_buff_stops_and_lists_it(self):
         snap = dict(auras=[aura(999999, "Mystery Buff", "Increases Strength by 12.")])

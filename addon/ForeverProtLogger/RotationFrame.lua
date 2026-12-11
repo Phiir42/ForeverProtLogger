@@ -20,7 +20,7 @@ local C = {
     -- The suggestion's glow matches the action bar glow: gold for the proc flipbook, green for the plain outline.
     glow = { proc = { 1, 0.82, 0.2 }, outline = { 0.25, 1, 0.38 } },
     notes = { mana = { 0.56, 0.72, 1 }, new = { 1, 0.75, 0.25 }, aura = { 0.79, 0.70, 0.48 },     -- each note's dot
-              prep = { 0.55, 0.85, 0.65 } },
+              prep = { 0.55, 0.85, 0.65 }, talent = { 1, 0.75, 0.25 } },
     prepNone = { 0.45, 0.45, 0.45 },                              -- a prep line with none in bags
 }
 local function rgb(c) return c[1], c[2], c[3] end
@@ -446,7 +446,7 @@ local function same(st, last)
         or st.compact ~= last.compact or st.rows ~= last.rows or st.width ~= last.width
         or st.aura ~= last.aura or st.aura_running ~= last.aura_running or st.eui ~= last.eui
         or st.pick ~= last.pick or (st.lost and true) ~= (last.lost and true) or st.spells ~= last.spells
-        or st.new ~= last.new or st.when ~= last.when then
+        or st.new ~= last.new or st.when ~= last.when or st.talent ~= last.talent then
         return false
     end
     local a, b = st.buffs, last.buffs
@@ -563,13 +563,18 @@ function V.render(st)
             notes[#notes + 1] = { "aura", "Aura: " .. short(st.aura)
                 .. (st.aura_running and (" (now " .. short(st.aura_running) .. ")") or " (none up)") }
         end
+        -- The next planned talent while a point is unspent, out of combat. Kept in compact mode: it's an action.
+        if st.talent then notes[#notes + 1] = { "talent", "Talent point: " .. tostring(st.talent) } end
         -- Missing elixirs, food and armor kits, out of combat in an instance. Kept in compact mode, like the aura.
-        -- Sorted with known values first, best first; entries without a value keep their order after them.
+        -- What the bags hold comes first, then known values, best first; entries without a value keep their order
+        -- after them.
         local prep = st.prep
         if prep and #prep > 0 then
             local order = {}
             for i, e in ipairs(prep) do if type(e) == "table" then order[#order + 1] = i end end
             table.sort(order, function(i, j)
+                local ia, ib = (tonumber(prep[i].count) or 0) > 0, (tonumber(prep[j].count) or 0) > 0
+                if ia ~= ib then return ia end
                 local a, b = tonumber(prep[i].value), tonumber(prep[j].value)
                 if a and b and a ~= b then return a > b end
                 if (a ~= nil) ~= (b ~= nil) then return a ~= nil end

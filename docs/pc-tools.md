@@ -115,7 +115,7 @@ After the parser setup above:
 .venv\Scripts\python pipeline\fpl_export.py
 ```
 
-By default it takes the latest complete snapshot and every pull since your last level-up, gear change or balance patch (with an older `--snapshot`, up to the next change after it), finds the combat logs that cover those pulls, writes `inputs\fpl_inputs_<date>.json`, and prints how each value differs from the one in the model. It stops instead (exit status 2) and lists what it can't value, with spell IDs, names and tooltip text: a buff that isn't in `constants.yaml`'s `buffs` table, an oil or stone on your weapon that isn't in `weapon_buffs`, or a buff whose values come from its tooltip when that text holds a number the export doesn't read. Add them and run it again. It also stops when the snapshot lists no aura but its stats show buffs: an attack speed faster than the main-hand weapon's, or the same stats as another snapshot at that level that listed buffs, your own included, whose effects show in the recorded stats. Resistances, periodic mana and an oil on the snapshot's own weapon don't count. The addon keeps only the auras it could read, so the buffs on such a snapshot are unknown. Snapshot #12 of 9 December is one: its stats equal #11's, which had Arcane Intellect, your own Blessing of Kings and Warchief's Blessing. When the attack speed without the removed buffs still differs from the weapon's own, the export prints a note.
+By default it takes the latest complete snapshot and every pull since your last level-up, gear change or balance patch (with an older `--snapshot`, up to the next change after it), finds the combat logs that cover those pulls, writes `inputs\fpl_inputs_<date>.json`, and prints how each value differs from the one in the model. It stops instead (exit status 2) and lists what it can't value, with spell IDs, names and tooltip text: a buff that isn't in `constants.yaml`'s `buffs` table, an oil or stone on your weapon that isn't in `weapon_buffs`, or a buff whose values come from its tooltip when that text holds a number the export doesn't read. Add them and run it again. The buffs of the elixirs, flasks, scrolls and potions in `config\consumables.yaml` count as in the table, with that file's effects, and any food's Well Fed is read from its own text. Elixir of the Mongoose and Elixir of the Grizzly are the exceptions: their melee crit has no key in the buff table, so a snapshot taken with one up still stops. It also stops when the snapshot lists no aura but its stats show buffs: an attack speed faster than the main-hand weapon's, or the same stats as another snapshot at that level that listed buffs, your own included, whose effects show in the recorded stats. Resistances, periodic mana and an oil on the snapshot's own weapon don't count. The addon keeps only the auras it could read, so the buffs on such a snapshot are unknown. Snapshot #12 of 9 December is one: its stats equal #11's, which had Arcane Intellect, your own Blessing of Kings and Warchief's Blessing. When the attack speed without the removed buffs still differs from the weapon's own, the export prints a note.
 
 | Flag | Meaning |
 |---|---|
@@ -336,6 +336,20 @@ Values every consumable in `config\consumables.yaml` with the stat model on the 
 
 `auction_prices.py AUCTIONATOR_LUA [ITEM_ID ...]` prints the realm, the number of priced items and the listed items' prices. It reads Auctionator's price database in its version 8 format: each realm's strings of CBOR, with the last scan's lowest price per item. Auctionator writes the file when you log out or type `/reload`.
 
+## Talent order and consumables in game (`advice_data.py`)
+
+Writes `AdviceData.lua` (`FPLAdvice`), the table the addon reads for the talent line on the rotation panel and for the consumables in its prep list. The talent part is `talent_path.py`'s order from the saved build, one talent and rank per level. The consumable part is `consumables.py`'s table by group, each group's items best first, with the item the buying order holds for the group within a budget.
+
+```powershell
+.venv\Scripts\python pipeline\advice_data.py --inputs inputs\auto\Zul_Farrak_20261209_0204_snap49.json --out inputs\AdviceData.lua --plan inputs\auto\talent-plan.json
+```
+
+The talent search takes a minute or more, so `--plan` names a file that keeps the order between runs. The order is searched again when the file is missing or another character's, when the saved build is neither the plan's start nor the build after one of its steps, or when the character is three levels past the level the plan was made at. `--replan` searches it whatever the file holds, and `--jobs` (default 2) is the number of processes the search uses. Without `--plan` every run searches.
+
+A group lists only the consumables the addon can tell are up: those with a buff ID in `config\consumables.yaml`, and food, where any Well Fed buff counts. Weapon oils and sharpening stones are left out, and so is a consumable whose buff the export would stop on. `--budget GOLD` (default 0.5) is the gold per hour the buying order may spend; a group's item within it is the one the addon names when the bags hold none of the group. `--prices` and `--realm` are as in `consumables.py`; without a price file the groups name nothing to buy. `--sv` names another SavedVariables file.
+
+The table holds the character's GUID, and the addon ignores another character's. `fpl_refresh.py` runs this script after the rotation orders.
+
 ## Attack outcomes by level gap (`level_gap_outcomes.py`)
 
 Counts dodge, parry, miss, glancing and crit for your attacks by enemy level minus your level. `ability_formulas.py` takes its measured avoidance and glancing from this table.
@@ -359,7 +373,7 @@ Counts dodge, parry, miss, glancing and crit for your attacks by enemy level min
 
 ## Background refresh (`fpl_refresh.py`)
 
-Rebuilds the gear scores and rotation orders from the latest snapshot and the most recent dungeon run recorded with logging, and installs them. They show in game after the next `/reload`.
+Rebuilds the gear scores, the rotation orders and the advice table (talent order and consumables) from the latest snapshot and the most recent dungeon run recorded with logging, and installs them. They show in game after the next `/reload`. The talent order is kept in `inputs\auto\talent-plan.json` and searched again only when `advice_data.py`'s rules say so, so most refreshes spend a few seconds on it. A failed advice step leaves the installed advice table as it is and doesn't hold back the gear scores and rotation orders.
 
 ```powershell
 .venv\Scripts\python pipeline\fpl_refresh.py --watch
@@ -367,4 +381,4 @@ Rebuilds the gear scores and rotation orders from the latest snapshot and the mo
 
 `--watch` keeps running and refreshes after each save of the SavedVariables, checking every `--interval` seconds (default 15). `--no-deploy` builds the tables without installing them, `--fast` skips the rotation search's second pass, and `--sv` names another SavedVariables file. `tools\install-refresh-task.ps1` registers `--watch` as a scheduled task at logon, and `-Remove` deletes it.
 
-`tools\deploy.ps1` copies the addon into the game. `-Destination` is the installed addon folder (default: the `_forever_` AddOns folder under Program Files (x86)), and `-ScoreData` and `-RotationData` name the generated tables to install instead of `inputs\ItemScoreData.lua` and `inputs\RotationData.lua`.
+`tools\deploy.ps1` copies the addon into the game. `-Destination` is the installed addon folder (default: the `_forever_` AddOns folder under Program Files (x86)), and `-ScoreData`, `-RotationData` and `-AdviceData` name the generated tables to install instead of `inputs\ItemScoreData.lua`, `inputs\RotationData.lua` and `inputs\AdviceData.lua`. A table that doesn't exist yet is skipped; the addon then runs on what it ships with.

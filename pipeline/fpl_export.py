@@ -51,7 +51,7 @@ from fpl_sv import (
 )
 
 # Re-exported so fpl_export.<name> keeps working for the other scripts and the tests.
-from fpl_common import HERE  # noqa: F401
+from fpl_common import HERE, consumable_buffs  # noqa: F401
 from fpl_sv import (  # noqa: F401
     SHARED_SECTIONS, SLIMMED, _covering, _lines, archived_texts, changes, epoch_of, gear_key, helpful_auras,
     keyed_patches, last_change, lua_array_value, next_change, patch_time, pull_in_instance, recorded_pulls,

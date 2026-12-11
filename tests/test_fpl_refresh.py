@@ -242,6 +242,64 @@ class Refresh(unittest.TestCase):
             install.assert_not_called()
             self.assertEqual((root / "inputs" / "ItemScoreData.lua").read_text(), "built")
 
+    def test_the_advice_table_installs_only_where_the_addon_loads_it(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            (root / "inputs").mkdir()
+            (root / "addon").mkdir()
+            snap = {"id": 21}
+            run = dict(instance="Zul'Farrak", since=1_765_000_000, until=1_765_003_000, level=48, pulls=9)
+            failing, hung = set(), set()
+
+            def step(log, script, *args):
+                if Path(str(script)).name in hung:
+                    raise fr.StepTimeout(Path(str(script)).name, log)
+                if Path(str(script)).name in failing:
+                    return False
+                args = [str(a) for a in args]
+                for flag in ("--out", "--report", "--addon-data"):
+                    if flag in args:
+                        Path(args[args.index(flag) + 1]).write_text("built")
+                return True
+
+            patches = [mock.patch.object(fr, "ROOT", root), mock.patch.object(fr, "WORK", root / "auto"),
+                       mock.patch.object(fr, "step", side_effect=step), mock.patch.object(fr, "runs", return_value=[run]),
+                       mock.patch.object(fr, "addon_dir", return_value=root / "addon"),
+                       mock.patch.object(fr.fe, "load_constants", return_value={}),
+                       mock.patch.object(fr.fe, "load_sv", return_value={}),
+                       mock.patch.object(fr.fe, "snapshots", return_value=[snap]),
+                       mock.patch.object(fr.fe, "pick_snapshot", return_value=snap),
+                       mock.patch.object(fr.fe, "level_of", return_value=48)]
+            for p in patches:
+                p.start()
+                self.addCleanup(p.stop)
+            toc = root / "addon" / "ForeverProtLogger.toc"
+            # an addon installed before the table existed: the other two go in, and the log says what to run
+            toc.write_text("ItemScoreData.lua\nRotationData.lua\n")
+            ok, log = fr.refresh("sv")
+            self.assertTrue(ok)
+            self.assertEqual(sorted(p.name for p in (root / "addon").iterdir()),
+                             ["ForeverProtLogger.toc", "ItemScoreData.lua", "RotationData.lua"])
+            self.assertTrue(any("AdviceData.lua is built" in line for line in log))
+            self.assertEqual((root / "inputs" / "AdviceData.lua").read_text(), "built")      # for deploy.ps1
+            toc.write_text("ItemScoreData.lua\nRotationData.lua\nAdviceData.lua\n")
+            self.assertTrue(fr.refresh("sv")[0])
+            self.assertEqual((root / "addon" / "AdviceData.lua").read_text(), "built")
+            # a failed advice step leaves the installed table and still installs the others
+            failing.add("advice_data.py")
+            (root / "addon" / "ItemScoreData.lua").write_text("older")
+            (root / "addon" / "AdviceData.lua").write_text("the last good one")
+            self.assertTrue(fr.refresh("sv")[0])
+            self.assertEqual((root / "addon" / "ItemScoreData.lua").read_text(), "built")
+            self.assertEqual((root / "addon" / "AdviceData.lua").read_text(), "the last good one")
+            # so does one that ran past the step's time limit
+            failing.clear()
+            hung.add("advice_data.py")
+            (root / "addon" / "ItemScoreData.lua").write_text("older")
+            self.assertTrue(fr.refresh("sv")[0])
+            self.assertEqual((root / "addon" / "ItemScoreData.lua").read_text(), "built")
+            self.assertEqual((root / "addon" / "AdviceData.lua").read_text(), "the last good one")
+
 
 if __name__ == "__main__":
     unittest.main()

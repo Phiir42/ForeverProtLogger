@@ -2,6 +2,8 @@
 import math
 import os
 
+import yaml
+
 import parse_combatlog as pc
 
 
@@ -45,4 +47,37 @@ def rnd(x, nd=4):
     return x
 
 
-load_constants = pc.load_constants
+# consumables.yaml's effect names -> the buff table's effect keys. "Crit (1%)" has none: the table's crit_pct is
+# melee and spell crit together, and the two elixirs with it (Mongoose, Grizzly) give melee crit.
+CONSUMABLE_EFFECTS = {"Spell power": "sp", "Stamina": "sta", "Strength": "str", "Agility": "agi", "Intellect": "int",
+                      "Spirit": "spi", "Attack power": "ap", "Armor": "armor", "armor": "armor", "health": "hp",
+                      "MP5": "mp5"}
+
+
+def consumable_buffs(path):
+    """{buff spell ID: buff table row} for the entries of a consumables.yaml that name their buff. An entry with an
+    effect the buff table has no key for is left out, so the export still stops on its buff. {} without the file."""
+    try:
+        with open(path, encoding="utf-8") as fh:
+            entries = (yaml.safe_load(fh) or {}).get("consumables") or []
+    except OSError:
+        return {}
+    rows = {}
+    for e in entries:
+        effect = e.get("effect") or {}
+        if e.get("buff") and effect and all(k in CONSUMABLE_EFFECTS for k in effect):
+            rows[e["buff"]] = dict(name=e["name"], kind="consumable",
+                                   effects={CONSUMABLE_EFFECTS[k]: v for k, v in effect.items()})
+    return rows
+
+
+def load_constants(path=None):
+    """constants.yaml as plain data, with the buffs of the consumables.yaml beside it added to its buff table: a
+    snapshot taken with an elixir, scroll or potion up then exports with the buff taken off, where it would stop
+    on an unknown buff. A row constants.yaml has for the same spell ID wins."""
+    path = path or os.path.join(REPO, "config", "constants.yaml")
+    consts = pc.load_constants(path)
+    rows = consumable_buffs(os.path.join(os.path.dirname(os.path.abspath(path)), "consumables.yaml"))
+    if rows:
+        consts["buffs"] = {**rows, **(consts.get("buffs") or {})}
+    return consts
