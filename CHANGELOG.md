@@ -1,5 +1,21 @@
 # Changelog
 
+## 2026-12-11: whole-pull simulator
+
+Scripts and model only; the addon is unchanged. [Pull simulator](docs/model/pull-simulator.md) describes it and
+`docs/parser-validation.md` has the comparison with the logs.
+
+- `model/pull_sim.py` simulates one pull as timed events: each enemy's swings, your white swings and casts,
+  Consecration ticks, Holy Shield charges, Redoubt, Reckoning, Shield Specialization, Light's Fury, Iron Creed,
+  mana with the five-second rule, time without melee, and threat per enemy. Many seeded runs give the mean and
+  the spread.
+- `pipeline/pull_sim_report.py --validate` replays an export's recorded pulls and compares 23 measures with the
+  log. `--advise` plays the recorded pulls with every priority order and picks one per encounter group, and
+  `--addon-data` writes the picks in `RotationData.lua`'s format. Without either it ranks the orders on described
+  pulls, at another character level with `--level`.
+- The simulator's formula table adds Classic's level term to white swing crits (0.04% per point of skill
+  difference), and with formulas it uses the model's pooled Holy Shield and Redoubt block bonuses in place of
+  the export's.
 ## 2026-12-11: talent order to 60 and consumables by value per gold
 
 - `pipeline/talent_path.py` orders the talent points from the saved build to level 60. It reads the saved talent tree, runs each build through the rotation simulator on 1, 2 and 4 enemies, and picks the order whose builds are worth most summed over the levels. `--drop "Pursuit of Justice"` prices keeping a talent against freeing its points.

@@ -290,6 +290,18 @@ Finds the best priority for a fight you describe, with every ability's threat fr
 
 `--mob-level`, `--mob-armor` and `--mobs` (default 1 2 3 5) set the enemies, and `--length` and `--start-mana` the pull (defaults: the export's median pull). `--recorded` uses the sheet with its buffs, and `--set KEY=VALUE ...` changes character or enemy values, such as `LEVEL=30 SP=120 MOB_RAW_HIT=500`. `--min-prevention 0.9` picks the highest-threat order that prevents at least 90% of the most damage any order prevents. `--shieldsworn` also runs each fight with the Shieldsworn talent. `--check EXPORT ...` compares the formula values with each export's log values. `--step` (default 0.5 s) and `--beam-width` (default 64) set the search, `--report` writes the result, and `--sv` overrides the SavedVariables path.
 
+## Whole pulls, simulated (`pull_sim_report.py`)
+
+Plays whole pulls event by event with `model/pull_sim.py`: every enemy swing, your swings and casts, Consecration ticks, procs, absorbs and mana changes, each rolled from the hit tables. [Pull simulator](model/pull-simulator.md) gives the rules and how close it comes to the logs.
+
+```powershell
+.venv\Scripts\python pipeline\pull_sim_report.py --inputs inputs\fpl_inputs_zulfarrak_2026-12-09.json --validate --report inputs\pull-sim-validation.md
+.venv\Scripts\python pipeline\pull_sim_report.py --inputs inputs\fpl_inputs_zulfarrak_2026-12-09.json --advise --report inputs\pull-sim-advice.md
+.venv\Scripts\python pipeline\pull_sim_report.py --inputs inputs\fpl_inputs_zulfarrak_2026-12-09.json --mob-level 50 --mobs 1 3 5 --length 40
+```
+
+`--validate` replays each recorded pull of the export with your casts and compares threat, damage, blocks, procs and mana with the log. `--advise` plays the same pulls with every priority order in place of your casts and picks one per encounter group; `--addon-data` also writes the picks as a `RotationData.lua`. With neither, the script plays described pulls: `--mob-level` (default: the export's), `--mobs` (default 1 3 5), `--length` (default 40 s), `--start-mana` (default 0.8 of your mana) and `--armor` (default: the level's) set them, and `--level` plays them as a character of another level. `--values log` takes ability damage from the export's log values instead of the game formulas, `--sheet buff_independent` uses the sheet without its buffs, and `--set KEY=VALUE ...` changes character or enemy values. `--runs` sets the simulated runs per pull (default 200 to validate, 30 to advise, 100 for a described pull) and `--seed` the random seed. `--report` writes the Markdown to a file instead of printing it, `--json` writes the numbers, and `--sv` and `--log` override the SavedVariables file and the combat logs.
+
 ## Pricing the Shieldsworn respec (`shieldsworn_respec.py`)
 
 Runs each talent build that reaches Shieldsworn in each fight and reports threat and damage taken per second against your current build.

@@ -30,7 +30,7 @@ pipeline/            PC pipeline: parse_combatlog.py (native log), fpl_export.py
                      its parts are fpl_common, fpl_sv, fpl_logs, fpl_items, fpl_buffs, fpl_char, fpl_fits,
                      fpl_logvalues and fpl_sections), threat_join.py, target_effects.py, build_item_scores.py (tooltip score table),
                      prescore_items.py (items not yet owned), rotation_observations.py, rotation_conditions.py,
-                     rotation_ranks.py, rotation_report.py, rotation_theory.py, shieldsworn_respec.py,
+                     rotation_ranks.py, rotation_report.py, rotation_theory.py, pull_sim_report.py, shieldsworn_respec.py,
                      talent_path.py (talent order to 60), consumables.py and auction_prices.py (consumables by
                      value per gold), fpl_refresh.py (background rebuild), level_gap_outcomes.py, reckoning_rate.py,
                      redoubt_rate.py; requirements.txt
@@ -38,7 +38,7 @@ config/              constants.yaml (paths and game data), consumables.yaml (con
                      candidates/ (item lists for prescore_items.py)
 tools/               deploy.ps1, install-refresh-task.ps1
 model/               stat-weight model (forever_prot_weights_model.py), its modes (model_modes.py), encounter_scores.py,
-                     ability_formulas.py, rotation_search.py, rotation_calibration.py
+                     ability_formulas.py, rotation_search.py, rotation_calibration.py, pull_sim.py (whole-pull simulator)
 docs/                project-vision.md, addon-design.md (the addon spec), pc-tools.md, savedvariables-schema.md, findings.md,
                      parser-validation.md, prompt.md, probe/ (raw probe output),
                      model/ (the model docs), reference/ (the paladin research copy, and MidnightGatherLogger for style only; not shipped)
@@ -121,6 +121,18 @@ The search also reports damage taken per second for each order and the order tha
 Two values no tooltip shows come from the logs: Retribution Aura gains 0.056 per spell power (its tooltip shows none), and Judgement crits 6.6 points below the sheet's crit. Judgement of the Crusader adds 42.9% of its value to a Holy Strike and each other ability's spell power coefficient times its value; the measurements are in [parser validation](docs/parser-validation.md#open-model-values-measured-from-the-logs-2026-12-11).
 
 Enemies dodge and parry about half as often as in Classic: 0.51 and 0.64 of the Classic chance, measured on 1,976 attacks against enemies 1–9 levels below you. `pipeline/level_gap_outcomes.py <logs>` tabulates dodge, parry, miss, glancing and crit by level gap. It takes your level from the addon's pull records and the enemy's from the advanced log block.
+
+### Whole pulls, simulated
+
+`model/pull_sim.py` plays a pull event by event: every enemy swing, your swings and casts, Consecration ticks, Holy Shield charges, Redoubt, Reckoning, Light's Fury absorbs and mana, each rolled from the hit tables, with threat kept per enemy. `pipeline/pull_sim_report.py` runs it from an export in three ways:
+
+```powershell
+.\.venv\Scripts\python.exe pipeline\pull_sim_report.py --inputs inputs\fpl_inputs_zulfarrak_2026-12-09.json --validate --report inputs\pull-sim-validation.md
+.\.venv\Scripts\python.exe pipeline\pull_sim_report.py --inputs inputs\fpl_inputs_zulfarrak_2026-12-09.json --advise --report inputs\pull-sim-advice.md
+.\.venv\Scripts\python.exe pipeline\pull_sim_report.py --inputs inputs\fpl_inputs_zulfarrak_2026-12-09.json --mob-level 50 --mobs 1 3 5
+```
+
+`--validate` replays each recorded pull with your casts and compares it with the log: on the 17 Zul'Farrak pulls of 9 December the simulated threat is 1.4% above the log's in total and 4.0% off for a typical pull, and melee damage taken 3.0% below and 11.2% off. `--advise` plays the same pulls with every priority order and picks one per encounter group. With neither flag it ranks the orders on pulls you describe, at any character level. [Pull simulator](docs/model/pull-simulator.md) has the rules, the accuracy and the limits. The background refresh still builds the in-game orders with `rotation_report.py`.
 
 ### Rotation in game
 
