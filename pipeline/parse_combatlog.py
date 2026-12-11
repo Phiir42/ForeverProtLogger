@@ -13,6 +13,7 @@ encounter and adds it to the written records (see README, "Boss encounter record
 Thresholds and names live in config/constants.yaml.
 """
 import argparse
+import bisect
 import collections
 import csv
 import datetime as dt
@@ -33,6 +34,7 @@ REPO = os.path.dirname(HERE)
 # Advanced block field indices (19 fields; see constants.yaml).
 A_GUID, A_OWNER, A_HP, A_HPMAX, A_AP, A_SP, A_ARMOR, A_ABSORB = range(8)
 A_PTYPE, A_POW, A_POWMAX, A_COST, A_LEVEL = 10, 11, 12, 13, 18
+A_X, A_Y, A_FACING = 14, 15, 17     # yards; facing in radians, on the same axes as atan2(dy, dx)
 ADV_N = 19
 
 ADV_EVENTS = {
@@ -353,6 +355,10 @@ def new_outcomes():
 # Incoming swing outcomes that are blocks. block_absorbed is a swing the log shows as absorbed in full that the
 # shield spike answered (Parser.credit_spike).
 BLOCK_KINDS = ("block_partial", "block_full", "crit_blocked", "block_absorbed")
+# Where an attacker stands when it swings: within 90 degrees of your facing or not. An enemy behind you is never
+# dodged, parried or blocked (docs/parser-validation.md).
+ARCS = ("front", "behind")
+STATES = ("none", "hs", "redoubt", "both")
 
 
 class Acc:
@@ -427,6 +433,9 @@ class Parser:
         # seconds a spike may follow the block it answers; None when no spike is named
         self.spike_s = consts["pulls"].get("spike_after_block_s") if self.spike else None
         self.spike_wait = {}          # attacker guid -> [(time, hidden)] blocks no spike has answered yet
+        self.tracks = {}              # guid -> (times, [(x, y, facing)]) of its advanced blocks
+        self.track_s = consts["pulls"].get("position_max_age_s")
+        self.swings_in = []           # the open pull's swings at you: [time, attacker guid, buff state, outcome]
         self.last_spend_t = None
         self.spend_times = []
         self.drink_t = []             # (start, end) of drinking auras
@@ -438,6 +447,7 @@ class Parser:
     def open_pull(self, e):
         st = self.me_state
         self.spike_wait = {}
+        self.swings_in = []
         p = dict(
             schema_version=SCHEMA_VERSION, source="combatlog", index=len(self.pulls),
             start=e.ts.isoformat(timespec="milliseconds"), t_start=e.t, t_end=e.t, duration_s=0.0,
@@ -448,7 +458,8 @@ class Parser:
             me_at_start=None,
             buffs_at_start=sorted(self.my_auras.keys()),
             attackers={},
-            incoming_melee={k: new_outcomes() for k in ("none", "hs", "redoubt", "both")},
+            incoming_melee={k: new_outcomes() for k in STATES},
+            incoming_arc=None,          # the same swings by where the attacker stood (place_swings)
             incoming_landed=[],         # [amount, base, blocked, crit, buff_state]
             incoming_swing_times=[],
             incoming_spells={},
@@ -501,6 +512,7 @@ class Parser:
                 last = s
         p["out5_s"] = round(out5, 3)
         p["spends"] = [round(s - p["t_start"], 3) for s in inside]
+        p["incoming_arc"] = self.place_swings()
         # json-friendly
         p["incoming_melee"] = {k: dict(v) for k, v in p["incoming_melee"].items()}
         p["outgoing_white"]["outcomes"] = dict(p["outgoing_white"]["outcomes"])
@@ -514,8 +526,8 @@ class Parser:
     # ----- blocks hidden by a full absorb -----
     def await_spike(self, e, hidden=None):
         """Queue a block of e.src's attack for the shield spike that answers it. hidden is None for a block the
-        log shows, and (outcome counts, landed row) for a swing absorbed in full: the log gives that one no
-        blocked amount, and the spike is what shows it was blocked."""
+        log shows, and (outcome counts, landed row, swings_in entry) for a swing absorbed in full: the log gives
+        that one no blocked amount, and the spike is what shows it was blocked."""
         if not self.spike_s:
             return
         q = [w for w in self.spike_wait.get(e.src, ()) if e.t - w[0] <= self.spike_s]
@@ -530,12 +542,12 @@ class Parser:
         if pick:
             q.remove(pick)
             if pick[1]:
-                outcomes, row = pick[1]
+                outcomes, row, swing = pick[1]
                 outcomes["absorb_full"] -= 1
                 if not outcomes["absorb_full"]:
                     del outcomes["absorb_full"]
                 outcomes["block_absorbed"] += 1
-                row[5] = "block_absorbed"
+                row[5] = swing[3] = "block_absorbed"
         self.spike_wait[e.dst] = q
 
     # ----- state -----
@@ -575,6 +587,43 @@ class Parser:
             p["mana"]["end"] = st["mana"]
             if prev and prev["mana_max"] and prev["mana"] < self.low * prev["mana_max"]:
                 p["mana"]["below_low_s"] += max(0.0, st["t"] - max(prev["t"], p["t_start"]))
+
+    def note_position(self, e):
+        a = e.adv
+        try:
+            spot = (float(a[A_X]), float(a[A_Y]), float(a[A_FACING]))
+        except (ValueError, IndexError):
+            return
+        times, spots = self.tracks.setdefault(a[A_GUID], ([], []))
+        if not self.cur:                  # between pulls only a unit's latest position can place a swing
+            del times[:], spots[:]
+        times.append(e.t)
+        spots.append(spot)
+
+    def position(self, guid, t):
+        """(x, y, facing) from guid's advanced block nearest in time to t, before or after it. None when that
+        block is more than position_max_age_s away."""
+        times, spots = self.tracks.get(guid, ((), ()))
+        i = bisect.bisect_left(times, t)
+        near = min((j for j in (i - 1, i) if 0 <= j < len(times)), key=lambda j: abs(times[j] - t), default=None)
+        return spots[near] if near is not None and abs(times[near] - t) <= self.track_s else None
+
+    def place_swings(self):
+        """{arc: {buff state: outcome counts}} of the open pull's swings at you, by whether the attacker stood
+        within 90 degrees of your facing. A swing with no position for you or the attacker, or with both on the
+        same point, is in neither arc."""
+        arcs = {side: {k: new_outcomes() for k in STATES} for side in ARCS}
+        for t, attacker, state, key in self.swings_in if self.track_s else ():
+            mine, theirs = self.position(self.me, t), self.position(attacker, t)
+            if not mine or not theirs:
+                continue
+            dx, dy = theirs[0] - mine[0], theirs[1] - mine[1]
+            if dx or dy:
+                side = "front" if math.cos(math.atan2(dy, dx) - mine[2]) > 0 else "behind"
+                arcs[side][state][key] += 1
+        self.swings_in = []
+        self.tracks = {g: (times[-1:], spots[-1:]) for g, (times, spots) in self.tracks.items()}
+        return {side: {k: dict(v) for k, v in by.items()} for side, by in arcs.items()}
 
     def note_unit(self, e):
         a = e.adv
@@ -692,6 +741,7 @@ class Parser:
             if ev == "ENVIRONMENTAL_DAMAGE":
                 continue
             if e.adv:
+                self.note_position(e)
                 if e.adv[A_GUID] == me:
                     if ev == "SPELL_ENERGIZE" or ev == "SPELL_PERIODIC_ENERGIZE":
                         self.regen_dirty = True   # this line's mana already includes the gain
@@ -765,6 +815,8 @@ class Parser:
         if dst_me and hostile_src and ev in ("SWING_DAMAGE", "SWING_MISSED"):
             state = buff_state(self.my_auras, names)
             oc = p["incoming_melee"][state]
+            swing = [e.t, e.src, state, None]
+            self.swings_in.append(swing)
             p["incoming_swing_times"].append(round(e.t - p["t_start"], 3))
             if ev == "SWING_MISSED":
                 m = miss_fields(e.sfx)
@@ -775,7 +827,7 @@ class Parser:
                 if key in ("block_full", "absorb_full"):
                     p["incoming_landed"].append([0, m["base"], m["amount"] if key == "block_full" else 0,
                                                  0, state, key])
-                    self.await_spike(e, (oc, p["incoming_landed"][-1]) if key == "absorb_full" else None)
+                    self.await_spike(e, (oc, p["incoming_landed"][-1], swing) if key == "absorb_full" else None)
             else:
                 d = damage_fields(e.sfx)
                 if d["crushing"]:
@@ -790,6 +842,7 @@ class Parser:
                 p["incoming_landed"].append([d["amount"], d["base"], d["blocked"], d["absorbed"], state, key])
                 if d["blocked"]:
                     self.await_spike(e)
+            swing[3] = key
 
         # incoming specials and spells
         if dst_me and hostile_src and ev in ("SPELL_DAMAGE", "SPELL_PERIODIC_DAMAGE", "RANGE_DAMAGE",
@@ -910,6 +963,29 @@ def se_pct(p, n):
     return 100.0 * math.sqrt(max(p * (1 - p), 0) / n) if n else float("nan")
 
 
+def block_by_state(counters):
+    """Block rate per buff state over a list of {state: outcome counts}, with each state's rate above "none"."""
+    br = {}
+    base_rate = None
+    for st in ("none", "redoubt", "hs", "both"):
+        c = collections.Counter()
+        for by_state in counters:
+            c.update(by_state.get(st) or {})
+        n = sum(c.values())
+        b = sum(c[k] for k in BLOCK_KINDS)
+        if n:
+            r = b / n
+            br[st] = dict(n=n, blocks=b, rate_pct=round(100 * r, 2), se_pct=round(se_pct(r, n), 2))
+            if st == "none":
+                base_rate = (r, n)
+    for st in ("redoubt", "hs", "both"):
+        if st in br and base_rate:
+            r, n = br[st]["blocks"] / br[st]["n"], br[st]["n"]
+            br[st]["bonus_pct"] = round(100 * (r - base_rate[0]), 1)
+            br[st]["bonus_se_pct"] = round(100 * math.sqrt(r * (1 - r) / n + base_rate[0] * (1 - base_rate[0]) / base_rate[1]), 1)
+    return br
+
+
 def linfit(points):
     """points: list of (x, n, sum, sumsq) buckets -> intercept, slope, slope SE (weighted by n)."""
     n = sum(b[1] for b in points)
@@ -990,26 +1066,27 @@ def summarize(pulls, consts):
         out["partial_block_amount_median"] = statistics.median(blk)
         out["partial_blocks"] = len(blk)
 
-    # block rate by Holy Shield / Redoubt state
-    br = {}
-    base_rate = None
-    for st in ("none", "redoubt", "hs", "both"):
+    # block rate by Holy Shield / Redoubt state: over every swing, and over the swings from attackers in front
+    out["block_by_state"] = block_by_state([p["incoming_melee"] for p in pulls])
+    arcs = [p.get("incoming_arc") or {} for p in pulls]
+    out["block_by_state_front"] = block_by_state([a.get("front") or {} for a in arcs])
+    # where the attackers stood
+    placed = {}
+    for side in ARCS:
         c = collections.Counter()
-        for p in pulls:
-            c.update(p["incoming_melee"][st])
+        for a in arcs:
+            for oc in (a.get(side) or {}).values():
+                c.update(oc)
         n = sum(c.values())
-        b = sum(c[k] for k in BLOCK_KINDS)
         if n:
-            r = b / n
-            br[st] = dict(n=n, blocks=b, rate_pct=round(100 * r, 2), se_pct=round(se_pct(r, n), 2))
-            if st == "none":
-                base_rate = (r, n)
-    for st in ("redoubt", "hs", "both"):
-        if st in br and base_rate:
-            r, n = br[st]["blocks"] / br[st]["n"], br[st]["n"]
-            br[st]["bonus_pct"] = round(100 * (r - base_rate[0]), 1)
-            br[st]["bonus_se_pct"] = round(100 * math.sqrt(r * (1 - r) / n + base_rate[0] * (1 - base_rate[0]) / base_rate[1]), 1)
-    out["block_by_state"] = br
+            placed[side] = dict(n=n, blocks=sum(c[k] for k in BLOCK_KINDS),
+                                **{k: c[k] for k in ("miss", "dodge", "parry")})
+    n_placed = sum(v["n"] for v in placed.values())
+    if n_placed:
+        share = placed.get("behind", {}).get("n", 0) / n_placed
+        placed.update(placed=n_placed, behind_share_pct=round(100 * share, 2),
+                      behind_share_se_pct=round(se_pct(share, n_placed), 2))
+    out["incoming_arc"] = placed
 
     # specials and spells
     sp = collections.defaultdict(lambda: collections.Counter())

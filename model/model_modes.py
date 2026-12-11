@@ -60,7 +60,7 @@ def merged(m, data, which):
         got = set()
         for k, ent in src.items():
             v = ent.get("value") if isinstance(ent, dict) else ent
-            if v is None:
+            if v is None or (sec == "TALENTS" and all_swing_fit(data, k, ent)):
                 continue
             if k not in base:
                 extra.append(f"{sec}.{k}")
@@ -79,6 +79,14 @@ def merged(m, data, which):
     # set from the export's items, never from the file
     kept = [k for k in kept if k not in ("ASSUMPTIONS.STACKING_STA", "ASSUMPTIONS.MOVE_PCT", "CHAR.W_SPEED")]
     return dicts, kept, extra
+
+
+def all_swing_fit(data, key, entry):
+    """True for a Holy Shield or Redoubt block bonus that an export of schema 1 fitted to its pulls. That fit ran
+    over every swing, those from behind included. The model takes the swings from behind out with FIGHT BEHIND, so
+    it keeps its own bonus in place of such a fit."""
+    return (key in ("HS_BLOCK", "REDOUBT") and (data.get("schema_version") or 1) < 2 and isinstance(entry, dict)
+            and str(entry.get("source")).startswith("pulls"))
 
 
 def worn_weapon_speed(data):

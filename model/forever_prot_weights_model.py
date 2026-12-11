@@ -51,6 +51,10 @@ FIGHT = dict(MOB_LVL=41,         # LOG Krol'dok 6 Dec: median attacker level 41 
              MOB_RAW_HIT=242,    # LOG: median pre-mitigation swing 242 (Dec 5: 164)
              PHYS_SHARE=0.876,   # LOG: non-swing damage (specials + spells) = 34 per incoming swing -> (1-P)/P x 242 = 34
              MOB_ARMOR=1849,     # LOG: median armor of mobs you hit
+             BEHIND=0.135,       # LOG 5-8 Dec: 13.5%, 13.6%, 13.5% of the swings at you came from outside your front
+                                 # 180 degrees (12.3% over 47,932 swings in 22 logs; 9% to 16% by log). Those
+                                 # are never dodged, parried or blocked: of 5,887 such swings 0.6% were dodged,
+                                 # 0.5% parried and 1.7% blocked, against 5.5%, 5.5% and 25.5% from the front.
              # share of the non-swing damage taken (1 - PHYS_SHARE part) by magic school; the rest is physical
              # specials, Holy or untyped. Measured per export; 0 here, so the default output has no resistance weights.
              MAG_FIRE=0.0, MAG_NATURE=0.0, MAG_FROST=0.0, MAG_SHADOW=0.0, MAG_ARCANE=0.0,
@@ -58,12 +62,16 @@ FIGHT = dict(MOB_LVL=41,         # LOG Krol'dok 6 Dec: median attacker level 41 
              LOG_RES_FIRE=None, LOG_RES_NATURE=None, LOG_RES_FROST=None, LOG_RES_SHADOW=None, LOG_RES_ARCANE=None)
 # ---- Talents (0/24/12, 6 Dec 2026) ----
 TALENTS = dict(
-    HOLY_SHIELD=True, HS_BLOCK=0.24,    # LOG pooled: Dec 1 +30.5+/-4.2, Dec 5 +19.4+/-2.2, Dec 6 +28.7+/-3.0 -> 23.8 (logs disagree, p~0.01)
+    HOLY_SHIELD=True, HS_BLOCK=0.30,    # tooltip, against enemies in front of you. LOG 5, 6 and 8 Dec, front swings with
+                                        # hidden blocks counted: +20.2+/-3.3, +34.2+/-2.7, +34.0+/-2.9 with Holy
+                                        # Shield alone (5 Dec is low) and +57.4, +62.6, +58.2 with Redoubt as well
     HS_INTERVAL=10.0,                   # on cooldown (v3 rotation). LOG Dec 5: you cast it every 22.7 s
     REDOUBT_ANY_SWING=True,             # LOG 6-9 Dec: Redoubt procs on ~10% of ALL melee swings at you: hits 10.3%,
                                         # blocks 9.9%, misses 11.2%, dodges 8.3%, parries 10.7% (n 330-2,713 each);
                                         # False = only on swings that land (the tooltip's "damaging melee hit")
-    REDOUBT=0.235,                      # LOG: six logs, all below 30%: +19.3, 23.7, 26.3, 25.3, 23.7, 21.3 (Dec 6)
+    REDOUBT=0.30,                       # tooltip, rank 5, against enemies in front of you. LOG 5, 6 and 8 Dec, front
+                                        # swings with hidden blocks counted: +30.4+/-2.2, +30.7+/-1.8, +31.2+/-2.0.
+                                        # Over all swings and the blocks the log shows it reads 19 to 26.
     RECK_BLOCK=0.32, RECK_CRIT=0.80,    # Reckoning 4/5 (level 46): ASSUMED linear from the 3/5 tooltip (24% block, 1.5 s lockout; 60% crit)
     TOUGHNESS=1.06,                     # 3/5
     SHIELD_SPEC=1.30,                   # 2/2, +30% to the shield's own block value only (sheet + log fit, v3.5)
@@ -160,17 +168,23 @@ def _stream(n_mobs, speed, T=100000.0, seed=20261206):
             tt = rng.uniform(0, speed) + np.concatenate([[0.0], np.cumsum(iv[:-1])])
             ts.append(tt[tt < T])
         t = np.sort(np.concatenate(ts))
-        u = rng.random((3, len(t)))
-        _STREAMS[key] = (t.tolist(), u[0].tolist(), u[1].tolist(), u[2].tolist(), T)
+        u = rng.random((4, len(t)))     # rows fill in order, so the first three are the same with or without the fourth
+        _STREAMS[key] = (t.tolist(), u[0].tolist(), u[1].tolist(), u[2].tolist(), u[3].tolist(), T)
     return _STREAMS[key]
 
 
-def simulate(m, d, p, c, b0, n_mobs, speed, tal):
-    """Per-swing average chances (hit, crit, block, block with Holy Shield up), swing rate, Reckoning procs/s."""
-    key = (round(m, 7), round(d, 7), round(p, 7), round(c, 7), round(b0, 7), n_mobs, speed, tuple(sorted(tal.items())))
+def simulate(m, d, p, c, b0, n_mobs, speed, tal, behind=0.0):
+    """Per-swing average chances (hit, crit, block, block with Holy Shield up), swing rate, Reckoning procs/s.
+
+    behind is the share of the swings that come from outside your front 180 degrees. Such a swing can miss or
+    crit, and is never dodged, parried or blocked."""
+    key = (round(m, 7), round(d, 7), round(p, 7), round(c, 7), round(b0, 7), n_mobs, speed, tuple(sorted(tal.items())),
+           round(behind, 7))
     if key in _SIMS:
         return _SIMS[key]
-    t, u1, u2, u3, T = _stream(n_mobs, speed)
+    t, u1, u2, u3, u4, T = _stream(n_mobs, speed)
+    front = 1.0 - behind
+    c_behind = min(c, 1.0 - m)
     hs_on, hsb, rb, hint = tal['HOLY_SHIELD'], tal['HS_BLOCK'], tal['REDOUBT'], tal['HS_INTERVAL']
     any_swing = tal.get('REDOUBT_ANY_SWING', True)
     rkb, rkc = tal['RECK_BLOCK'], tal['RECK_CRIT']
@@ -192,13 +206,21 @@ def simulate(m, d, p, c, b0, n_mobs, speed, tal):
             red_on = red_left > 0 and ti <= red_end
             B = min(1.0, b0 + (hsb if hs_ch > 0 else 0.0) + (rb if red_on else 0.0))
             h = 1.0 - avoid - c                      # first roll: miss / dodge / parry / crit / hit
-            S_hit += h * (1 - B); S_crit += c * (1 - B)  # second roll: block on anything not avoided
-            S_blk += h * B; S_bcrit += c * B
+            # second roll: block on anything not avoided
+            S_hit += front * h * (1 - B) + behind * (1.0 - m - c_behind)
+            S_crit += front * c * (1 - B) + behind * c_behind
+            S_blk += front * h * B; S_bcrit += front * c * B
             if hs_ch > 0:
-                S_hs += (1 - avoid) * B; S_hsup += 1
+                S_hs += front * (1 - avoid) * B; S_hsup += 1
             if red_on:
                 S_red += 1
             u = u1[i]
+            if u4[i] < behind:
+                if u >= m and u - m < c_behind and u3[i] < rkc:
+                    reck += 1
+                if (u >= m or any_swing) and rb > 0 and u2[i] < 0.10:
+                    red_left, red_end = 5, ti + 10.0
+                continue
             if u < avoid:
                 if any_swing and rb > 0 and u2[i] < 0.10:
                     red_left, red_end = 5, ti + 10.0
@@ -235,12 +257,20 @@ def simulate(m, d, p, c, b0, n_mobs, speed, tal):
         B = min(B, 1.0 - avoid)
         ci = min(c, 1.0 - avoid - B)
         h = 1.0 - avoid - ci - B
-        S_hit += h; S_crit += ci; S_blk += B
+        S_hit += front * h + behind * (1.0 - m - c_behind)
+        S_crit += front * ci + behind * c_behind
+        S_blk += front * B
         if hs_ch > 0:
-            S_hs += B; S_hsup += 1
+            S_hs += front * B; S_hsup += 1
         if red_on:
             S_red += 1
         u = u1[i]
+        if u4[i] < behind:                               # from behind: miss, crit or hit
+            if u >= m and u - m < c_behind and u3[i] < rkc:
+                reck += 1
+            if (u >= m or any_swing) and rb > 0 and u2[i] < 0.10:
+                red_left, red_end = 5, ti + 10.0
+            continue
         if u < avoid:
             if any_swing and rb > 0 and u2[i] < 0.10:   # a miss, dodge or parry also procs Redoubt (LOG)
                 red_left, red_end = 5, ti + 10.0
@@ -350,12 +380,13 @@ def model(c=CHAR, f=FIGHT, t=TALENTS, a=ASSUMPTIONS, swaps=None, only_stamina_we
         # each chance stays at 0 or above when the enemies are far above you
         table = (max(0.0, 5 + 0.04 * dd) / 100, max(0.0, st['DODGE'] + adj) / 100, max(0.0, st['PARRY'] + adj) / 100,
                  max(0.0, 5 - 0.04 * dd) / 100, max(0.0, st['BLOCK'] + adj) / 100, f['N_MOBS'], f['MOB_SPEED'])
-        sr = sr_on = simulate(*table, t)
+        behind = f.get('BEHIND') or 0.0
+        sr = sr_on = simulate(*table, t, behind)
         kept = 1.0      # share of Holy Shield casts and seal uptime the mana pays for
         if a['MANA_LIMITED'] and t['HOLY_SHIELD']:
             # Holy Shield up for only the share the mana pays for: its blocks, procs, Reckoning swings and refunds too.
             # Its blocks bring refunds, so the share is the largest one whose own refunds still leave it paid for.
-            sr_off = simulate(*table, dict(t, HOLY_SHIELD=False))
+            sr_off = simulate(*table, dict(t, HOLY_SHIELD=False), behind)
 
             def blend(k):
                 return {key: k * sr_on[key] + (1 - k) * sr_off[key] for key in sr_on}

@@ -191,8 +191,13 @@ def log_values(pulls, consts, ctx):
     for sch in RES_SCHOOLS:
         out["MAG_" + sch] = by_school.get(sch.lower(), 0) / total if total else None
     out["MOB_ARMOR"] = s.get("attacker_armor_median")
-    # TALENTS: block bonuses
-    br = s.get("block_by_state") or {}
+    arc = s.get("incoming_arc") or {}
+    if arc.get("placed"):
+        out["BEHIND"] = arc["behind_share_pct"] / 100
+        out["BEHIND|se"] = arc["behind_share_se_pct"] / 100
+        out["BEHIND|n"] = arc["placed"]
+    # TALENTS: block bonuses against attackers in front of you, the only ones you can block
+    br = s.get("block_by_state_front") or {}
     for st, key in (("hs", "HS_BLOCK"), ("redoubt", "REDOUBT")):
         if st in br and "bonus_pct" in br[st]:
             out[key] = br[st]["bonus_pct"] / 100

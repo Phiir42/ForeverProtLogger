@@ -63,6 +63,22 @@ class Rules(unittest.TestCase):
                 self.assertEqual(idle.counts[key], busy.counts[key])
             self.assertGreater(busy.counts["block"], idle.counts["block"])
 
+    def test_a_swing_from_behind_is_never_dodged_parried_or_blocked(self):
+        times = tuple(i * 2.0 for i in range(1, 30))
+        pulls = {share: one(setup(), ps.Encounter(mobs=mobs(3, swing_times=times), max_seconds=60, behind_share=share),
+                            policy=ps.Priority(ALL), seed=2) for share in (0.0, 0.3, 1.0)}
+        front, some, behind = (pulls[share].counts for share in (0.0, 0.3, 1.0))
+        self.assertEqual((front["behind"], behind["behind"]), (0, behind["swings_in"]))
+        self.assertEqual((behind["dodge"], behind["parry"], behind["block"]), (0, 0, 0))
+        self.assertGreater(behind["miss"], 0)
+        self.assertGreater(front["dodge"] + front["parry"], 0)
+        # the same seed meets the same swings and the same misses wherever the enemies stand
+        self.assertEqual({c["swings_in"] for c in (front, some, behind)}, {front["swings_in"]})
+        self.assertEqual({c["miss"] for c in (front, some, behind)}, {front["miss"]})
+        self.assertTrue(0 < some["behind"] < some["swings_in"])
+        self.assertTrue(behind["block"] < some["block"] < front["block"])
+        self.assertTrue(pulls[0.0].taken["melee"] < pulls[0.3].taken["melee"] < pulls[1.0].taken["melee"])
+
     def test_mana_costs_refunds_and_the_five_second_rule(self):
         s = setup(char=dict(MP5=10.0, SPI=100), values=dict(MANA_SPRING=0.0, REGEN_BASE=5.0, SPI_REGEN=0.1))
         enc = ps.Encounter(mobs=mobs(1, swing=0.0), max_seconds=20)
@@ -286,6 +302,29 @@ class AgainstTheRateModel(unittest.TestCase):
                                delta=0.06 * rate["reck"])
         self.assertAlmostEqual(swings / (runs * seconds), rate["rate"], delta=0.02 * rate["rate"])
 
+    def test_the_same_rates_with_a_share_of_the_swings_from_behind(self):
+        c, f, t = m.CHAR, m.FIGHT, m.TALENTS
+        skill = f["MOB_LVL"] * 5
+        shift = 0.2 * (c["LEVEL"] - f["MOB_LVL"])
+        table = (max(0.0, 5 + 0.04 * (c["DEF"] - skill)) / 100, (c["DODGE"] + shift) / 100, (c["PARRY"] + shift) / 100,
+                 max(0.0, 5 - 0.04 * (c["DEF"] - skill)) / 100, (c["BLOCK"] + shift) / 100)
+        front, rate = (m.simulate(*table, f["N_MOBS"], f["MOB_SPEED"], t, behind) for behind in (0.0, 0.3))
+        self.assertLess(rate["blk"], 0.8 * front["blk"])        # 30% fewer swings to block, and charges last longer
+        self.assertAlmostEqual(rate["hit"] + rate["crit"] + rate["blk"], 1 - table[0] - 0.7 * (table[1] + table[2]),
+                               delta=0.002)
+        seconds, runs = 600.0, 60
+        enc = ps.Encounter(mobs=mobs(f["N_MOBS"], speed=f["MOB_SPEED"], leave=seconds), max_seconds=seconds,
+                           behind_share=0.3)
+        casts = [(10.0 * k, ps.SHIELD, None) for k in range(int(seconds / 10))]
+        results = ps.simulate(setup(), enc, ps.Start(mana=1e9, seal=None), casts=casts, runs=runs)
+        swings = sum(r.counts["swings_in"] for r in results)
+        self.assertAlmostEqual(sum(r.counts["behind"] for r in results) / swings, 0.3, delta=0.01)
+        self.assertAlmostEqual(sum(r.counts["block"] for r in results) / swings, rate["blk"], delta=0.012)
+        self.assertAlmostEqual(sum(r.counts["crit"] for r in results) / swings, rate["crit"], delta=0.006)
+        self.assertAlmostEqual(sum(r.counts["dodge"] + r.counts["parry"] for r in results) / swings,
+                               0.7 * (table[1] + table[2]), delta=0.006)
+        self.assertAlmostEqual(sum(r.counts["shield_blocks"] for r in results) / swings, rate["hs"], delta=0.012)
+
 
 def trace():
     """A 20 second pull against two enemies as rotation_observations.extract_timelines returns it."""
@@ -386,6 +425,8 @@ class RecordedPull(unittest.TestCase):
         with_creed = trace()
         with_creed["carry_in"]["auras"].append(dict(name="Iron Creed", remaining=2.5))
         self.assertEqual(report.recorded_pull(with_creed, CONDITIONS, setup(), {})[2].creed_left, 2.5)
+        self.assertEqual(report.recorded_pull(trace(), CONDITIONS, setup(), {})[1].behind_share, 0.0)
+        self.assertEqual(report.recorded_pull(trace(), CONDITIONS, setup(), {}, behind_share=0.2)[1].behind_share, 0.2)
         self.assertEqual(self.casts, [(0.5, ps.JUDGE, 0), (3.0, ps.GROUND, None), (9.5, "Cleanse", None)])
 
     def test_the_log_side_counts_hidden_blocks_and_extra_attacks(self):
@@ -449,6 +490,7 @@ class Orders(unittest.TestCase):
         fight = dict(m.FIGHT, N_MOBS=3)
         case = report.described_pull(s, fight, 3, 30.0, start_mana=0.5)
         self.assertEqual([round(e.leave, 6) for e in case[1].mobs], [20.0, 25.0, 30.0])
+        self.assertEqual(case[1].behind_share, m.FIGHT["BEHIND"])
         # MOB_SPEED is per enemy over the whole pull; the enemies are there for 75 of its 90 enemy-seconds
         self.assertAlmostEqual(case[1].mobs[0].speed, fight["MOB_SPEED"] * 75 / 90)
         self.assertAlmostEqual(ps.swings_lost(case[1].move_share, s.char["SPEED"], case[1].move_seconds),

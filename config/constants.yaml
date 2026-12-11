@@ -41,6 +41,10 @@ pulls:
   # A block whose remainder Light's Fury absorbs whole is logged as SWING_MISSED ABSORB with no blocked amount. The
   # shield spike still answers it, so a spike on the attacker within this many seconds marks the swing as a block.
   spike_after_block_s: 0.12
+  # An enemy outside the front 180 degrees of your facing is never dodged, parried or blocked. A swing is placed in
+  # front of you or behind you from each unit's advanced-block position nearest in time to the swing, before or
+  # after it. A swing with either position more than this many seconds away is left unplaced.
+  position_max_age_s: 1.0
   min_pull_s: 3.0           # fpl_export.py: a log pull shorter than this is a stray swing, not a fight (pull #18 on
                             # 2026-12-09 was 0.023 s: one swing while mounting up); the parser doesn't use it
 

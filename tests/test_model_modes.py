@@ -124,6 +124,17 @@ class Merged(unittest.TestCase):
         self.assertEqual(extra, ["ASSUMPTIONS.NEW_THING"])
         self.assertEqual(m.FIGHT["N_MOBS"], 5)          # the module's own dicts are untouched
 
+    def test_an_older_exports_block_fit_over_every_swing_is_not_used(self):
+        data = inputs_file()
+        data["TALENTS"].update(HS_BLOCK=V(0.197, "pulls:n=17"), REDOUBT=V(0.2, "pulls:n=17"))
+        d, kept, _ = mm.merged(m, data, "recorded")             # no schema_version: an export of schema 1
+        self.assertEqual((d["TALENTS"]["HS_BLOCK"], d["TALENTS"]["REDOUBT"]), (m.TALENTS["HS_BLOCK"], m.TALENTS["REDOUBT"]))
+        self.assertTrue({"TALENTS.HS_BLOCK", "TALENTS.REDOUBT"} <= set(kept))
+        data["TALENTS"]["REDOUBT"] = V(0.0, "sheet")            # not talented: no fit, so the file's value stands
+        self.assertEqual(mm.merged(m, data, "recorded")[0]["TALENTS"]["REDOUBT"], 0.0)
+        data.update(schema_version=2)                           # fitted to the swings from the front
+        self.assertEqual(mm.merged(m, data, "recorded")[0]["TALENTS"]["HS_BLOCK"], 0.197)
+
     def test_weapon_speed_comes_from_the_worn_main_hand(self):
         data = inputs_file()
         self.assertIsNone(mm.merged(m, data, "recorded")[0]["CHAR"]["W_SPEED"])     # no weapon in the export

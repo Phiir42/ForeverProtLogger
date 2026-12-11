@@ -80,18 +80,32 @@ def talent_values(tal, book, lv, se, n_pulls):
     def text(name):
         return tal.get(name, (0, ""))[1]
 
+    def block_bonus(name, key):
+        """The talent's "chance to block by N%", which holds against enemies in front of you (the model takes the
+        swings from behind out with FIGHT BEHIND). The note carries what the pulls' front swings show. Without a
+        readable tooltip the pulls' own value is exported."""
+        seen = lv.get(key)
+        err = combined_se(lv, se, key) if seen is not None else None
+        m = re.search(r"chance to block by (\d+)%", text(name))
+        if m and int(m.group(1)):
+            pulls = (f"; the pulls' swings from the front give {seen:.3f} +/- {err:.3f} (n {lv.get(key + '|n')})"
+                     if seen is not None else "")
+            return V(int(m.group(1)) / 100, T, note=f"{name} {rank(name)}, against enemies in front of you{pulls}")
+        if seen is not None:
+            return V(rnd(seen), P, n=lv.get(key + "|n"), se=rnd(err),
+                     note=f"block rate of swings from the front with {name} up, minus the rate with nothing up")
+        return None
+
     t["HOLY_SHIELD"] = V(bool(rank("Holy Shield")), S, note=f"talent rank {rank('Holy Shield')}")
-    if rank("Holy Shield") and lv.get("HS_BLOCK") is not None:
-        t["HS_BLOCK"] = V(rnd(lv["HS_BLOCK"]), P, n=lv.get("HS_BLOCK|n"), se=rnd(combined_se(lv, se, "HS_BLOCK")),
-                          note="block rate per swing with Holy Shield up, minus the rate with nothing up")
+    hs_block = block_bonus("Holy Shield", "HS_BLOCK") if rank("Holy Shield") else None
+    if hs_block:
+        t["HS_BLOCK"] = hs_block
     hsp = book.get("Holy Shield")
     if hsp and hsp.get("base_cd"):
         t["HS_INTERVAL"] = V(as_list(hsp["base_cd"])[0] / 1000, T, note="cooldown: cast on cooldown (the model's rotation)")
-    if rank("Redoubt") and lv.get("REDOUBT") is not None:
-        t["REDOUBT"] = V(rnd(lv["REDOUBT"]), P, n=lv.get("REDOUBT|n"), se=rnd(combined_se(lv, se, "REDOUBT")),
-                         note="block rate per swing with Redoubt up, minus the rate with nothing up")
-    elif not rank("Redoubt"):
-        t["REDOUBT"] = V(0.0, S, note="not talented")
+    redoubt = block_bonus("Redoubt", "REDOUBT") if rank("Redoubt") else V(0.0, S, note="not talented")
+    if redoubt:
+        t["REDOUBT"] = redoubt
     m = re.search(r"(\d+)% chance after Blocking and a (\d+)% chance after receiving a non-periodic critical", text("Reckoning"))
     if m:
         t["RECK_BLOCK"] = V(int(m.group(1)) / 100, T, note=f"Reckoning {rank('Reckoning')}")

@@ -307,6 +307,10 @@ def build(args, consts, out=None):
     }
     if lv.get("MOB_ARMOR") is not None:
         fight["MOB_ARMOR"] = V(lv["MOB_ARMOR"], P, se=rnd(se.get("MOB_ARMOR"), 0), note="median armor of the attackers")
+    if lv.get("BEHIND") is not None:
+        fight["BEHIND"] = V(rnd(lv["BEHIND"], 3), P, n=lv["BEHIND|n"], se=rnd(combined_se(lv, se, "BEHIND"), 3),
+                            note="share of the swings at you from outside your front 180 degrees, which are never "
+                                 "dodged, parried or blocked (swings with a logged position of both units)")
     for sch in RES_SCHOOLS:
         if lv.get("MAG_" + sch) is not None:
             fight["MAG_" + sch] = V(rnd(lv["MAG_" + sch], 3), P,

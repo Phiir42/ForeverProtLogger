@@ -71,8 +71,8 @@ def setup_for(ch, fight, formulas=True):
     state = gear.model_modes.merged(ch.model, data, "buff_independent")[0]
     char, values, talents = state["CHAR"], state["ASSUMPTIONS"], state["TALENTS"]
     if formulas:
-        # An export fits Holy Shield's and Redoubt's block bonus to its own pulls (about 100 swings each) and
-        # counts only the blocks the log shows. The model's defaults are pooled over six logs.
+        # The model's block bonuses are the tooltips', which hold against enemies in front of you. An export from
+        # before swings were placed carries each bonus over every swing, with only the blocks the log shows.
         talents = dict(talents, **{k: ch.model.TALENTS[k] for k in ("HS_BLOCK", "REDOUBT") if talents[k]})
     rules, evidence = theory.rules_for(ch, data, fight)
     actions = dict(rules.actions)
@@ -138,13 +138,14 @@ def _no_melee(times, length, speed):
 
 
 def recorded_pull(trace, cond, setup, ids, own_mp5=0.0, attack_power=None, ap_per_dps=14, white_bases=(),
-                  swing_seconds=None):
+                  swing_seconds=None, behind_share=0.0):
     """(Setup, Encounter, Start, casts, notes) that replay one recorded pull (a rotation_observations timeline and
     its rotation_conditions). own_mp5 is the mana per 5 seconds from items and your own auras; the pull's camp
     Mana Well is added to it. attack_power is the pull's reading at its start, on the character sheet's scale:
     the weapon's damage moves with its distance from the sheet's. white_bases are the pull's landed white swings
     before armor and crits; with WHITE_SAMPLE or more of them their mean replaces that (the reading at the start
-    misses a proc or a weapon change during the pull). swing_seconds is the pull's time between swings."""
+    misses a proc or a weapon change during the pull). swing_seconds is the pull's time between swings.
+    behind_share is the share of the enemies' swings that come from behind you (the model's FIGHT BEHIND)."""
     notes = []
     length = trace["length"]
     char = dict(setup.char)
@@ -245,7 +246,8 @@ def recorded_pull(trace, cond, setup, ids, own_mp5=0.0, attack_power=None, ap_pe
     encounter = ps.Encounter(mobs=mobs, max_seconds=length,
                              no_melee=_no_melee(sorted(e["t"] for e in trace["melee"]), length, speed),
                              ground_share=share, mana_events=mana_events,
-                             extra_hits=tuple(e["t"] for e in trace["damage"] if e["name"] in EXTRA_ATTACKS))
+                             extra_hits=tuple(e["t"] for e in trace["damage"] if e["name"] in EXTRA_ATTACKS),
+                             behind_share=behind_share)
 
     auras = {a["name"]: a for a in carry["auras"]}
     seal = next((name for name in auras if name in ps.SEALS), None)
@@ -399,7 +401,7 @@ def prepared_pulls(ch, data, db, consts, paths, formulas=True):
             attack_power=log_ap - offset if log_ap is not None and offset is not None else None,
             ap_per_dps=consts["conversions"]["AP_PER_DPS"],
             white_bases=(native.get("outgoing_white") or {}).get("bases") or (),
-            swing_seconds=saved.get("swing_interval"))
+            swing_seconds=saved.get("swing_interval"), behind_share=fight.get("BEHIND") or 0.0)
         row.update(setup=setup, encounter=encounter, start=start, casts=casts, notes=notes, levels=sorted(set(levels)))
     return matched, out
 
@@ -670,9 +672,10 @@ def advice_lines(result):
 
 def described_pull(setup, fight, mobs, length, start_mana=0.8, first_death=0.5, ground_share=1.0):
     """(Setup, Encounter, Start) for `mobs` enemies of the model's FIGHT values: each swings for MOB_RAW_HIT every
-    MOB_SPEED seconds on average over the pull, and they die one after another, evenly spaced from
-    first_death x length to the end. You move in stretches of about 3 seconds, often enough to leave MELEE_ACTIVE
-    of your white swings. The pull opens with Seal of Fury up and start_mana of your mana."""
+    MOB_SPEED seconds on average over the pull, BEHIND of the swings come from behind you, and the enemies die one
+    after another, evenly spaced from first_death x length to the end. You move in stretches of about 3 seconds,
+    often enough to leave MELEE_ACTIVE of your white swings. The pull opens with Seal of Fury up and start_mana
+    of your mana."""
     values = setup.values
     step = (1 - first_death) * length / mobs
     leaves = [first_death * length + step * (k + 1) for k in range(mobs)]
@@ -683,7 +686,7 @@ def described_pull(setup, fight, mobs, length, start_mana=0.8, first_death=0.5, 
                            leave=leave) for leave in leaves)
     moving = min(0.9, ps.move_share_for(1 - values["MELEE_ACTIVE"], setup.char["SPEED"], MOVE_SECONDS))
     encounter = ps.Encounter(mobs=enemies, max_seconds=length, ground_share=ground_share, move_share=moving,
-                             move_seconds=MOVE_SECONDS)
+                             move_seconds=MOVE_SECONDS, behind_share=fight.get("BEHIND") or 0.0)
     return setup, encounter, ps.Start(mana=start_mana * setup.char["MANA"], seal=FURY)
 
 
@@ -700,7 +703,7 @@ def describe(ch, mob_level=None, mobs_list=(1, 3, 5), length=40.0, start_mana=0.
     for mobs in mobs_list:
         fight = dict(fight0, N_MOBS=mobs)
         setup, _ = setup_for(ch, fight, formulas)
-        case = described_pull(setup, fight, mobs, length, start_mana)
+        case = described_pull(setup, dict(fight, BEHIND=ch.fight.get("BEHIND")), mobs, length, start_mana)
         ranked, tested = rank([(*case, ())], single=mobs == 1, runs=runs, seed=seed)
         out["sizes"][mobs] = dict(ranked=ranked, tested=tested, best=pick(ranked))
     return out
