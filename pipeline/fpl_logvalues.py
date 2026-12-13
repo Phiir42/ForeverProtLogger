@@ -324,6 +324,8 @@ def log_values(pulls, consts, ctx):
         if name in cs:
             out[f"cast|{name}|log_cost"] = cs[name].get("mean_cost")
     out["OUT5_FRAC"] = s.get("OUT5_FRAC")
+    hits = sum(p.get("eye_hits", {}).get("total", 0) for p in pulls)
+    out["MURLOC_SHARE"] = sum(p.get("eye_hits", {}).get("murloc", 0) for p in pulls) / hits if hits else 0.
     spike = ab.get(consts.get("shield_spike") or "")
     if spike and (spike.get("hits") or spike.get("crits")):
         out["SPIKE_DMG"], out["SPIKE_DMG|n"] = spike.get("mean_hit"), spike.get("hits")

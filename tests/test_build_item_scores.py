@@ -25,6 +25,111 @@ class ScoreProvenance(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "single-instance"):
             scores.encounter_groups([(None, p) for p in pulls])
 
+    def test_gear_groups_separate_adds_and_long_cleanup_without_changing_replays(self):
+        rows = []
+        for index, mobs, end, kill in ((1, 4, 100, True), (2, 1, 20, True), (3, 1, 30, True),
+                                       (4, 1, 20, False), (5, 1, 20.1, True)):
+            native = self.native(index, mobs, "Boss")
+            native["t_end"] = end
+            native["_boss_encounters"][0].update(t_end=20, kill=kill)
+            rows.append((None, native))
+        rows.append((None, self.native(6, 4)))
+        _, groups = scores.gear_groups(rows)
+        self.assertEqual([(k, [p["index"] for _, p in g]) for k, g in groups],
+                         [("Boss", [2, 5]), ("Boss with adds", [1]), ("Boss (other pulls)", [3, 4]),
+                          ("2-4 attackers", [6])])
+        self.assertEqual(len(scores.encounter_groups(rows)[1][0][1]), 5)
+        self.assertEqual(scores.gear_groups(rows[:1])[1][0][0], "Boss with adds")
+
+    def test_active_boss_counts_exclude_cleanup_but_gear_includes_it(self):
+        saved = dict(log="test", index=1, start_mana=.75)
+        native = dict(attackers={"boss": {}, "first": {}, "second": {}, "late": {}}, t_start=100,
+                      _boss_encounters=[dict(name="Geilhast", t_start=101, t_end=110)])
+        def target(name, start, stop):
+            return dict(name=name, first=start, last=stop, death=stop)
+        targets = {"boss":target("Gelihast", 0, 11), "first":target("Add", 0, 14),
+                   "second":target("Add", 4, 11), "late":target("Add", 14.1, 20)}
+        traces = {("test", 1):dict(length=20, targets=targets,
+                                  incoming=[dict(t=t) for t in (0, 1, 2, 4, 7, 9, 10, 15)])}
+        activity, windows = scores.attacker_activity([(saved, native)], traces)
+        self.assertEqual(round(activity["mean"]), 2)
+        self.assertEqual(windows, {2:[(.75, 3, 2)], 3:[(.75, 6, 3)]})
+        targets["late"]["first"] = None
+        self.assertEqual(scores.attacker_activity([(saved, native)], traces), (None, {}))
+
+    def test_successive_trash_and_swing_rate(self):
+        pair = (dict(log="test", index=1, start_mana=.85), dict(attackers={"a": {}, "b": {}}, n_attackers=2))
+        targets = dict(a=dict(first=0, last=4, death=5), b=dict(first=5, last=10, death=None))
+        traces = {("test", 1):dict(length=10, targets=targets, incoming=[dict(t=t) for t in (1, 2, 4, 5)])}
+        activity, windows = scores.attacker_activity([pair], traces)
+        self.assertEqual(activity, dict(mean=1, peak=1, multi_seconds=0, seconds=10))
+        self.assertEqual(windows, {})
+        fight = dict(N_MOBS=2, MOB_SPEED=3)
+        scores.apply_overlap(fight, activity)
+        self.assertEqual(fight, dict(N_MOBS=1, MOB_SPEED=1.5))
+        targets["b"]["first"] = 2
+        activity, windows = scores.attacker_activity([pair], traces)
+        self.assertEqual(activity, dict(mean=1.3, peak=2, multi_seconds=3, seconds=10))
+        self.assertEqual(windows, {2: [(.85, 3, 2)]})
+        missing = (dict(log="test", index=2), pair[1])
+        self.assertEqual(scores.attacker_activity([pair, missing], traces), (None, {}))
+        pair[1]["n_attackers"] = 3
+        self.assertEqual(scores.attacker_activity([pair], traces), (None, {}))
+
+    def test_count_specific_auras_skip_sparse_windows_and_use_observed_swing_rate(self):
+        spans = {2:[(.5, 4, 1)], 3:[(.5, 1, 2)], 4:[(.5, 5, 10)]}
+        with patch.object(scores.encounter_scores, "encounter_inputs", return_value={}), \
+                patch.object(scores.encounter_scores, "aura_effects", return_value={}) as effects, \
+                patch.object(scores.encounter_scores, "aura_values", return_value=None):
+            result = scores.add_aura_scores(None, {}, {}, spans, {})
+        self.assertEqual(list(result), [4])
+        self.assertEqual(effects.call_args.args[2], dict(N_MOBS=4, MOB_SPEED=2))
+        self.assertNotIn("auras", result[4])
+
+    def test_discount_needs_repeated_payments_and_matching_spellbook_in_same_log(self):
+        book = {"Judgement": dict(spell_id=20271, cost=[dict(name="MANA", cost=65)])}
+        def trace(paid):
+            return dict(mana_readings=[
+                dict(t=1, order=1, mana=500, mana_max=1000, player_cast=True, native_cost=72, spell_id=20271),
+                dict(t=1.02, order=2, mana=500-paid, mana_max=1000)])
+        traces = {("a", 1): trace(65), ("b", 1): trace(65)}
+        self.assertEqual(scores.confirmed_costs(traces, book), {"a": {}, "b": {}})
+        traces["a", 2] = trace(65)
+        costs = scores.confirmed_costs(traces, book)["a"]
+        self.assertEqual(costs, {(20271, 72): 65})
+        partial = trace(65)
+        partial["mana_readings"].pop()
+        cast = partial["mana_readings"][0]
+        self.assertEqual(scores.interval_mana(partial, 1.5, .8, costs), .435)
+        for native in (0, 80):
+            cast["native_cost"] = native
+            self.assertEqual(scores.interval_mana(partial, 1.5, .8, costs), (500-native)/1000)
+        cast.update(spell_id=99, native_cost=72)
+        self.assertEqual(scores.interval_mana(partial, 1.5, .8, costs), .428)
+        traces["a", 3] = trace(64)
+        traces["a", 4] = trace(64)
+        self.assertEqual(scores.confirmed_costs(traces, book)["a"], {})
+        traces["a", 5] = trace(64)
+        self.assertEqual(scores.confirmed_costs(traces, book)["a"], {})
+
+    def test_interval_mana_uses_recent_readings_without_looking_ahead(self):
+        trace = dict(mana_readings=[dict(t=1, mana=800, mana_max=1000),
+                                    dict(t=2, mana=700, mana_max=1000, player_cast=True, native_cost=100),
+                                    dict(t=4, mana=0, mana_max=1000)])
+        for start, expected in ((0, .9), (1.9, .8), (2, .7), (2.1, .6), (3.1, .9), (4, 0)):
+            self.assertEqual(scores.interval_mana(trace, start, .9), expected)
+
+    def test_aura_windows_weight_elapsed_time_and_require_comparable_swaps(self):
+        spans = {2: [(.8, 1, 0), (.4, 9, 10)]}
+        rows = [dict(ret=dict(spell_id=7, speed=n, threat=n*2, survival=0)) for n in (10, 20)]
+        with patch.object(scores.encounter_scores, "encounter_inputs", return_value={}), \
+                patch.object(scores.encounter_scores, "aura_effects", side_effect=rows) as effects, \
+                patch.object(scores.encounter_scores, "aura_values", side_effect=[dict(ret=20, armor=4), dict(ret=10)]):
+            row = scores.add_aura_scores(None, {}, {}, spans, {})[2]
+        self.assertEqual(row["aura_effects"]["ret"], dict(spell_id=7, speed=19, threat=38, survival=0))
+        self.assertEqual(row["auras"], dict(ret=11))
+        self.assertEqual([call.args[3] for call in effects.call_args_list], [[(.8, 1)], [(.4, 9)]])
+
     def test_cached_export_requires_same_native_recording(self):
         native = self.native(1, 3)
         row = {**native, "log": native["log"].removeprefix("Archive-"), "start_mana": 0.5, "length": 12.01}

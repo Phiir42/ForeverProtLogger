@@ -1,0 +1,353 @@
+"""Track player-specific combat effects by native session and observed equipment."""
+from bisect import bisect_left, bisect_right
+from collections import Counter, defaultdict
+from datetime import datetime
+from itertools import groupby
+import json
+from math import isfinite
+from pathlib import Path
+
+import parse_combatlog as pc
+import reckoning_rate
+import redoubt_rate
+import rotation_observations as ro
+
+SET = {275006, 287014, 275005, 287013, 287012}
+ROOT = Path(__file__).resolve().parents[1] / "inputs" / "auto"
+CACHE_VERSION = 3
+
+
+def _amount(fields, index, optional=False):
+    """An omitted suffix on a partial log line is not a measured zero."""
+    try:
+        raw = fields[index]
+        if raw in ("nil", "") and not optional:
+            return None
+        value = pc.log_num(raw)
+    except (IndexError, ValueError):
+        return None
+    return value if isfinite(value) and value >= 0 else None
+
+
+def _gross_mana(fields):
+    if _amount(fields, 2) != 0:
+        return None
+    gained, over = _amount(fields, 0), _amount(fields, 1, optional=True)
+    if gained is not None and over is not None:
+        return gained + over
+
+
+def _potion_amount(sid, fields):
+    if sid == 1309726:
+        return _gross_mana(fields)
+    if sid == 1309728:
+        return 0
+    raw = _amount(fields, 0)
+    if sid == 1309685:
+        return -raw if raw is not None else None
+    over, absorbed = (_amount(fields, i, optional=True) for i in (2, 3))
+    if None not in (raw, over, absorbed):
+        return max(0, raw - over - absorbed)
+
+
+def scan(path, me):
+    counts = Counter()
+    events = pc.iter_events(path, dict(bad_lines=0, events=Counter(), unexpected_layout=Counter()))
+    # Logging can restart in the same file. No observations span that gap.
+    for header, segment in groupby(events, key=lambda e: e.ev == "COMBAT_LOG_VERSION"):
+        if not header:
+            _scan_segment(segment, me, counts)
+    return counts
+
+
+def _scan_segment(events, me, counts):
+    effects = defaultdict(list)
+    attacks, uses, potions = [], [], []
+    ranks, pieces, known, coated = {}, 0, float("-inf"), False
+    weapon = None
+    pool = None
+    for e in events:
+        if e.ev == "COMBATANT_INFO":
+            if len(e.row) <= pc.CI_GUID or e.row[pc.CI_GUID] != me:
+                continue
+            try:
+                info = pc.parse_combatant_info(e.raw)
+            except ValueError:
+                known = float("-inf")
+                continue
+            known = e.t + 1800
+            ranks = {n["node_id"]: n["rank"] for n in info["talents"]}
+            pieces = len(SET.intersection(i["item_id"] for i in info["items"]))
+            main = next((i for i in info["items"] if i["slot"] == 16), None)
+            weapon = main["item_id"] if main else None
+            coated = bool(main and main["enchants"][1:2] == [25])
+            continue
+        if me not in (e.src, e.dst):
+            continue
+        t, v, sid = e.t, e.ev, e.spell_id
+        _, maximum = ro._mana(e, me)
+        if maximum and isfinite(maximum):
+            pool = maximum
+        if (v in ("ENCHANT_APPLIED", "ENCHANT_REMOVED") and e.dst == me and weapon
+                and len(e.row) >= 11 and e.row[9] == "Shadow Oil" and pc.int_or_none(e.row[10]) == weapon):
+            coated = v == "ENCHANT_APPLIED"
+        if e.src == me:
+            if v == "SPELL_CAST_SUCCESS" and sid == 1309685:
+                uses.append(round(t * 1000))
+            if e.dst == me and (sid, v) in ((1309725, "SPELL_HEAL"), (1309726, "SPELL_ENERGIZE"),
+                                           (1309728, "SPELL_AURA_APPLIED"), (1309685, "SPELL_DAMAGE")):
+                potions.append((round(t * 1000), sid, _potion_amount(sid, e.sfx)))
+            if coated and t <= known:
+                if v == "SWING_DAMAGE" or (v == "SPELL_DAMAGE" and e.spell_name == "Holy Strike"):
+                    if _amount(e.sfx, 0) is not None:
+                        counts["oil_attacks"] += 1
+                if sid == 350026 and v in ("SPELL_DAMAGE", "SPELL_MISSED"):
+                    amount = _amount(e.sfx, 0) if v == "SPELL_DAMAGE" else 0
+                    if amount is not None:
+                        counts["oil_hits"] += 1
+                        counts["oil_damage"] += amount
+        if e.dst != me:
+            continue
+        if pc.is_hostile_npc(e.src, e.src_flags) and v in pc.DAMAGE_EVENTS | pc.MISS_EVENTS:
+            hurt = False
+            if v in pc.DAMAGE_EVENTS:
+                if len(e.sfx) < 8 or _amount(e.sfx, 0) is None or _amount(e.sfx, 5, optional=True) is None:
+                    continue
+                try:
+                    damage = pc.damage_fields(e.sfx)
+                except ValueError:
+                    continue
+                hurt = damage["amount"] > 0
+                kind = None
+                if v in reckoning_rate.HIT_EVENTS:
+                    if damage["crit"]:
+                        kind = "blocked_crit" if damage["blocked"] else "crit"
+                    elif damage["blocked"]:
+                        kind = "block"
+            elif e.sfx:
+                kind = reckoning_rate.taken(e)
+            else:
+                continue
+            attacks.append((t, v.startswith("SWING_"), kind, hurt,
+                            ranks if t <= known else {}, pieces if t <= known else 0))
+        if e.src != me:
+            continue
+        if v == "SPELL_ENERGIZE" and sid == 1310925:
+            amount = _gross_mana(e.sfx)
+            if amount is None:
+                continue
+            effects["refund"].append(t)
+            if pool and ranks.get(110874) == 2 and t <= known:
+                counts["refund_samples"] += 1
+                counts["refund_fraction"] += amount / pool
+                counts["refund_match"] += int(abs(amount - pool * .04) <= 1)
+        if e.spell_name == "Redoubt" and v in redoubt_rate.PROC_EVENTS:
+            effects["red"].append(t)
+        if sid == 1326084 and v in ("SPELL_AURA_APPLIED", "SPELL_AURA_APPLIED_DOSE"):
+            effects["reck"].append(t)
+        if sid == 1324296 and v == "SPELL_HEAL":
+            effects["resolve"].append(t)
+        if sid == 1324308 and v in ("SPELL_AURA_APPLIED", "SPELL_AURA_APPLIED_DOSE"):
+            effects["stack"].append(t)
+    for t in uses:
+        counts["uses"] += 1
+        matches = [p for p in potions if 0 <= p[0] - t <= 100]
+        if len(matches) == 1:
+            when, sid, value = matches[0]
+            if value is None or sum(0 <= when - u <= 100 for u in uses) != 1:
+                continue
+            counts["outcomes"] += 1
+            counts["mana" if sid == 1309726 else "health"] += value
+    match_attacks(attacks, effects, counts)
+
+
+def _take_trigger(times, when):
+    """Consume the most recent unused attack in the 60 ms attribution window."""
+    i = bisect_right(times, when) - 1
+    if i >= 0 and when - times[i] <= 60:
+        return times.pop(i)
+
+
+def _block_times(procs, blocks, crits=(), *, refund=False):
+    """Find cooldown starts in milliseconds, including attacks excluded from trials."""
+    blocks, crits = list(blocks), list(crits)
+    starts = []
+    for when in procs:
+        if _take_trigger(crits, when) is not None:
+            continue
+        block = _take_trigger(blocks, when)
+        if block is not None:
+            starts.append(block)
+        elif refund:
+            # A refund confirms a cooldown even if its block cannot be identified.
+            starts.append(when)
+    return sorted(starts)
+
+
+def _ready(starts, t, cooldown):
+    j = bisect_left(starts, t)
+    return not j or t - starts[j-1] >= cooldown
+
+
+def match_attacks(attacks, effects, counts):
+    # Native timestamps have millisecond precision, including at the 60 ms boundary.
+    attacks = sorted(attacks, key=lambda a: a[0])
+    stamps = [round(a[0] * 1000) for a in attacks]
+    procs = {name: sorted(round(t * 1000) for t in times) for name, times in effects.items()}
+    crits = [t for t, a in zip(stamps, attacks) if a[2] in ("crit", "blocked_crit")]
+    blocks = [t for t, a in zip(stamps, attacks) if a[2] in ("block", "absorb")]
+    # Reckoning gives crits priority. A blocked crit still qualifies for a mana refund.
+    reck_starts = _block_times(procs.get("reck", ()), blocks, crits)
+    refund_blocks = [t for t, a in zip(stamps, attacks) if a[2] in ("block", "blocked_crit", "absorb")]
+    refund_starts = _block_times(procs.get("refund", ()), refund_blocks, refund=True)
+
+    for i, (_, swing, kind, hurt, ranks, pieces) in enumerate(attacks):
+        t = stamps[i]
+        if (i and t - stamps[i-1] <= 60) or (i+1 < len(attacks) and stamps[i+1] - t <= 60):
+            continue
+
+        def trial(key, event):
+            times = procs.get(event, ())
+            j = bisect_left(times, t)
+            counts[key + "_n"] += 1
+            counts[key] += int(bisect_right(times, t + 60) > j)
+
+        if swing and ranks.get(105626) == 5:
+            trial("red", "red")
+        if kind in ("crit", "blocked_crit") and ranks.get(105627):
+            trial(f"reck_{ranks[105627]}_crit", "reck")
+        if kind == "block" and ranks.get(105627) and _ready(reck_starts, t, 1500):
+            trial(f"reck_{ranks[105627]}_block", "reck")
+        if kind in ("block", "blocked_crit"):
+            if ranks.get(110874) == 2 and _ready(refund_starts, t, 3000):
+                trial("refund", "refund")
+            if pieces >= 4:
+                trial("resolve", "resolve")
+        if hurt and pieces >= 5:
+            trial("stack", "stack")
+
+
+def load(guid, root=ROOT):
+    try:
+        state = json.loads((root / "defense.json").read_text(encoding="utf8"))
+        if state.get("guid") != guid:
+            return {}
+        version = state.get("version")
+        if version == CACHE_VERSION:
+            return state
+        if version in (1, 2):
+            # Original logs may be offline. Only a stable rescan can replace
+            # these records or admit their counts into current estimates.
+            legacy = state.get("legacy_sessions", {})
+            for date, session in state.get("sessions", {}).items():
+                legacy[date] = dict(session, version=version)
+            return dict(guid=guid, version=CACHE_VERSION, sessions={}, counts={}, legacy_sessions=legacy)
+    except (OSError, ValueError, AttributeError):
+        pass
+    return {}
+
+
+def fitted(counts, key, prior):
+    n = counts.get(key+"_n", 0)
+    return (counts.get(key, 0) + 20*prior)/(n + 20)
+
+
+def satchel(items, counts):
+    n = counts.get("outcomes", 0)
+    if n >= 20:
+        for section in ("equipped", "bags", "bank"):
+            for item in items.get(section) or []:
+                if item.get("item_id") == 280766 and item.get("use_effect"):
+                    item["use_effect"].update(heal=round(counts.get("health", 0)/n, 2),
+                                              mana=round(counts.get("mana", 0)/n, 2))
+
+
+def apply(talents, values, items, counts):
+    """Preserve the tooltip as a prior. A missed log match is not proof a guaranteed effect failed."""
+    satchel(items, counts)
+    rank = talents.get("Reckoning", (0,))[0]
+    red = talents.get("Redoubt", (0,))[0]
+    updates = [("REDOUBT_PROC", "red", .1)] if red == 5 else []
+    if rank:
+        for kind in ("block", "crit"):
+            field = "RECK_" + kind.upper()
+            prior = (values.get(field) or {}).get("value")
+            if prior and prior < 1:
+                updates.append((field, f"reck_{rank}_{kind}", prior))
+    for field, key, prior in updates:
+        n = counts.get(key+"_n", 0)
+        if n >= 30:
+            values[field] = dict(value=fitted(counts, key, prior), source="native archive", n=n,
+                                 note=f"{key}, 20 prior trials at {prior:.1%}")
+
+
+def summarize(sessions):
+    history, rows = Counter(), []
+    for date, session in sorted(sessions.items()):
+        c = Counter(session["counts"])
+        for name in sorted(k[:-2] for k in c if k.endswith("_n")):
+            n, prior = c[name+"_n"], history[name+"_n"]
+            if prior:
+                rows.append((date, name, n, n*history[name]/prior, c[name]))
+        history.update(c)
+    return history, rows
+
+
+def report(counts, rows, pending=0):
+    lines = ["# Defensive and item effects", "",
+             "Talent ranks and equipment use the last player boss record for up to 30 minutes. "
+             "Trials exclude attacks within 60 ms of another incoming attack. The block cooldowns are "
+             "3 seconds for Shield Specialization and 1.5 seconds for Reckoning. "
+             "A match measures event timing and does not prove causality.", "",
+             "| Effect | Matched | Eligible | Rate |", "|---|---:|---:|---:|"]
+    for key in sorted(k[:-2] for k in counts if k.endswith("_n")):
+        n = counts[key+"_n"]
+        lines.append(f"| {key} | {counts[key]} | {n} | {counts[key]/n:.1%} |")
+    if counts["refund_samples"]:
+        n = counts["refund_samples"]
+        lines += ["", f"Shield Specialization averaged {counts['refund_fraction']/n:.2%} of the last known "
+                  f"mana cap. {counts['refund_match']}/{n} gross refunds were within one mana of 4%."]
+    if counts["oil_attacks"]:
+        lines += ["", f"Shadow Oil had {counts['oil_hits']} Shadow Bolt outcomes and {counts['oil_damage']:.0f} damage "
+                  f"across {counts['oil_attacks']} landed melee swings and Holy Strikes during observed coverage. "
+                  "This ratio includes travel time and does not identify the triggering swing."]
+    if counts["outcomes"]:
+        n = counts["outcomes"]
+        lines += ["", f"Satchel of Potions had {n} unambiguous outcomes from {counts['uses']} uses. "
+                  f"Mean net health {counts['health']/n:.1f}, gross mana {counts['mana']/n:.1f} per known outcome."]
+    lines += ["", "## Later sessions compared with earlier rates", "",
+              "| Session | Effect | Trials | Expected matches | Observed |", "|---|---|---:|---:|---:|"]
+    lines += [f"| {date} | {key} | {n} | {expected:.1f} | {hits} |" for date, key, n, expected, hits in rows]
+    if pending:
+        unit = "session" if pending == 1 else "sessions"
+        lines += ["", f"The estimates exclude {pending} older {unit} awaiting a stable rescan."]
+    return "\n".join(lines) + "\n"
+
+
+def refresh(cfg, root=ROOT):
+    from build_item_scores import write_atomic
+    guid = cfg["character"]["guid"]
+    cached = load(guid, root)
+    sessions = cached.get("sessions", {})
+    legacy = cached.get("legacy_sessions", {})
+    for filename in ro.fe.find_logs(cfg, None, 0, 4102444800):
+        path = Path(filename)
+        stamp = "".join(ro.fe.LOG_NAME.fullmatch(path.name).groups())
+        date = datetime.strptime(stamp, "%m%d%y%H%M%S").isoformat()
+        stat = path.stat()
+        fingerprint = [stat.st_size, stat.st_mtime_ns]
+        if sessions.get(date, {}).get("fingerprint") != fingerprint:
+            counts = scan(path, guid)
+            after = path.stat()
+            if fingerprint == [after.st_size, after.st_mtime_ns]:
+                sessions[date] = dict(counts=counts, fingerprint=fingerprint)
+                legacy.pop(date, None)
+    counts, rows = summarize(sessions)
+    state = dict(guid=guid, version=CACHE_VERSION, sessions=sessions, counts=counts, legacy_sessions=legacy)
+    write_atomic(root / "defense.json", json.dumps(state, indent=2) + "\n")
+    write_atomic(root / "defense-validation.md", report(counts, rows, len(legacy)))
+    return state
+
+
+if __name__ == "__main__":
+    refresh(ro.fe.load_constants())

@@ -385,7 +385,7 @@ function Threat.read(c)
     local now = GetTime()
     c.lastRead = now
     c.reads = c.reads + 1
-    local rec, numericValue, tanking
+    local rec, numericValue, tanking, positive
     if U.get("UnitExists", "target") == true then
         local ok, n, r = U.pcallRaw("UnitDetailedThreatSituation", "player", "target")
         if not ok then
@@ -401,7 +401,9 @@ function Threat.read(c)
            and prev[3] == r[3] and prev[4] == r[4] and prev[5] == r[5] then return end
         c.lastRaw, c.lastSerial = r, c.serial
         numericValue = type(r[5]) == "number" and r[5] >= 0 and r[5] < math.huge
-        if numericValue and type(r[1]) == "boolean" then tanking = r[1] end
+        if numericValue and type(r[1]) == "boolean" then
+            tanking, positive = r[1], r[5] > 0
+        end
         local parts, any = {}, false
         for i = 1, 5 do
             if r[i] ~= nil then any = true end
@@ -417,8 +419,9 @@ function Threat.read(c)
     if numericValue then c.valueSamples = c.valueSamples + 1 end
     if c.tankingSerial == c.serial and c.tanking == true and tanking == false then
         c.aggroLosses = c.aggroLosses + 1
+        if not (c.positiveThreat and positive) then c.zeroThreatLosses = c.zeroThreatLosses + 1 end
     end
-    c.tankingSerial, c.tanking = c.serial, tanking
+    c.tankingSerial, c.tanking, c.positiveThreat = c.serial, tanking, positive
     c.lastKey = key
     c.stored = c.stored + 1
     c.buf[#c.buf + 1] = string.format("%.3f %s", now - c.up0, key)
@@ -450,7 +453,7 @@ function Threat.begin(p)
     Threat.cur = nil
     if not (DB.settings.threat and p and Pulls.cur == p) then return end
     local c = { pull = p, token = Pulls.token, up0 = Pulls.curUp or GetTime(), buf = {}, targets = {},
-                reads = 0, stored = 0, serial = 0, valueSamples = 0, aggroLosses = 0 }
+                reads = 0, stored = 0, serial = 0, valueSamples = 0, aggroLosses = 0, zeroThreatLosses = 0 }
     Threat.cur = c
     Threat.markTarget(c)
     Threat.read(c)
@@ -463,7 +466,7 @@ function Threat.finish(p)
     Threat.cur = nil
     if not c or c.pull ~= p then return end
     p.threat = { v = 1, reads = c.reads, stored = c.stored, stop = c.stop,
-                 value_samples = c.valueSamples, aggro_losses = c.aggroLosses,
+                 value_samples = c.valueSamples, aggro_losses = c.aggroLosses, zero_threat_losses = c.zeroThreatLosses,
                  samples = table.concat(c.buf, ";"), targets = table.concat(c.targets, ";") }
 end
 
@@ -490,13 +493,19 @@ function Threat.furyAtStart(p)
     return "unknown"
 end
 
+local function lossText(total, zero)
+    if zero == nil then return string.format("tanking flag losses (legacy): %d", total) end
+    return string.format("target aggro losses: %d, uncertain with zero threat: %d", total - zero, zero)
+end
+
 -- Both commands report a stopped sampler immediately, even if combat is still under way.
 function Threat.describe()
     local text = "threat samples: " .. (DB.settings.threat and "on" or "off")
     local c = Threat.cur
     if c then
-        return text .. string.format(", this pull: %d numeric samples, target aggro losses: %d; Righteous Fury at start: %s%s",
-            c.valueSamples, c.aggroLosses, Threat.furyAtStart(c.pull), c.stop and (" (stopped: " .. c.stop .. ")") or "")
+        return text .. string.format(", this pull: %d numeric samples, %s, Righteous Fury at start: %s%s",
+            c.valueSamples, lossText(c.aggroLosses, c.zeroThreatLosses), Threat.furyAtStart(c.pull),
+            c.stop and (" (stopped: " .. c.stop .. ")") or "")
     end
     local last
     for i = #DB.pulls, 1, -1 do
@@ -508,7 +517,7 @@ function Threat.describe()
         text = text .. string.format("; pull #%s: %s samples from %s reads%s", tostring(last.id), tostring(t.stored),
             tostring(t.reads), t.stop and (" (stopped: " .. tostring(t.stop) .. ")") or "")
         if t.value_samples ~= nil then
-            text = text .. string.format(", %d numeric samples, target aggro losses: %d", t.value_samples, t.aggro_losses)
+            text = text .. string.format(", %d numeric samples, %s", t.value_samples, lossText(t.aggro_losses, t.zero_threat_losses))
         end
         text = text .. "; Righteous Fury at start: " .. Threat.furyAtStart(last)
     else

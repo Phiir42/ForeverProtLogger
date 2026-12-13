@@ -2,6 +2,7 @@
 
 Mock results only: the mock stores what the view sets (text, shown state, size, scale) and draws
 nothing, so the look itself still needs a check in the game."""
+import test_rotation_display as display
 import os
 import unittest
 
@@ -30,6 +31,132 @@ class StyledBase(Base):
 
 
 class StyledDisplay(StyledBase):
+    def test_sustain_uses_reserve_pricing_only_with_matching_readable_budget(self):
+        g = self.start(HIDDEN_COOLDOWNS)
+        g.lua.execute("""
+            local d = FPLRotationData
+            GetInstanceInfo = function() return d.zone end
+            UnitPower = function() return power end
+            UnitPowerMax = function() return 1000 end
+            power = 500
+            local function variants(spend)
+                return {sustain={priority={"Holy Strike"},seconds=12,spend=300},
+                        reserved_sustain={priority={"Holy Shield"},seconds=12,spend=spend,ground_reserve=300}}
+            end
+            d.profiles[2].seconds, d.profiles[2].spend = 12, 500
+            d.plans = {["1 attacker"]=variants(400)}
+            d.encounter_plans = {["1 attacker"]=variants(375)}
+            d.opening_plans = {["1 attacker"]={[50]=variants(225)}}
+            FPLRotation.rebuild()
+        """)
+        g.slash("/fpl rotation objective sustain")
+        g.setTarget({})
+        g.enter_combat()
+        r = g.G.FPLRotation
+        self.assertEqual(self.state().name, "Holy Shield")
+        self.assertEqual(r.objective, "sustain")
+        self.assertEqual(r.pull.accuracy.duration.planSpend, 225)
+        self.assertEqual(r.pull.accuracy.duration.fullSpend, 375)
+        r.d.reserve = 500
+        self.assertEqual(self.state().name, "Holy Strike")
+        r.d.reserve = 300
+        g.G.power = g.secret("number", "power")
+        self.assertEqual(self.state().name, "Holy Strike")
+        self.assertEqual(g.errors, [])
+
+    def test_opening_mana_selects_once_and_never_supplies_a_live_balance(self):
+        for source, band in (("live", 25), ("prepull", 50), ("expired", None), ("cast", None)):
+            with self.subTest(source=source):
+                g = self.start(HIDDEN_COOLDOWNS)
+                g.lua.execute("""
+                    local d = FPLRotationData
+                    GetInstanceInfo = function() return d.zone end
+                    d.profiles[2].seconds, d.profiles[2].spend = 12, 700
+                    power = 500
+                    UnitPower = function() return power end
+                    UnitPowerMax = function() return 1000 end
+                    local function plan(cost)
+                        return {speed={priority={"Holy Strike"}, seconds=12, spend=cost}}
+                    end
+                    d.plans = {["1 attacker"]=plan(750)}
+                    d.encounter_plans = {["1 attacker"]=plan(900)}
+                    d.opening_plans = {["1 attacker"]={[25]=plan(200), [50]=plan(400)}}
+                    FPLRotation.rebuild()
+                """)
+                g.slash("/fpl rotation objective speed")
+                g.setTarget({})
+                self.state()
+                r = g.G.FPLRotation
+                self.assertEqual(r.beforeMana.band, 50)
+                if source == "expired":
+                    r.beforeMana.at -= 2
+                elif source == "cast":
+                    r.onCast("player", None, 20922)
+                g.G.power = 240 if source == "live" else g.secret("number", "power")
+                g.enter_combat()
+                self.state()
+                self.assertEqual(r.pull.openingBand, band)
+                if source != "live":
+                    self.assertIsNone(r.budget)
+                g.G.power = 1000
+                self.state()
+                self.assertEqual(r.active.plan.spend, {25: 200, 50: 400, None: 900}[band])
+                g.leave_combat()
+                saved = g.G.FPLRotationDB.accuracy[1].duration
+                self.assertEqual(saved.planBand, band or 100)
+                self.assertEqual(saved.bandSource, source if band else "unknown")
+                self.assertEqual(saved.fullSpend, 900)
+                self.assertEqual(saved.planSpend, {25: 200, 50: 400, None: 900}[band])
+                self.assertEqual(g.errors, [])
+
+    def test_cooldown_label_and_pick_share_the_live_reading(self):
+        g = self.start(HIDDEN_COOLDOWNS)
+        g.lua.execute("""
+            local v = {speed={priority={"Judgement","Holy Strike","Seal of Fury"},seconds=12,spend=150}}
+            FPLRotationData.plans = {["1 attacker"]=v, ["2-4 attackers"]=v}
+            FPLRotation.rebuild()
+        """)
+        g.slash("/fpl rotation objective speed")
+        g.setTarget({})
+        g.enter_combat()
+        self.cast("Seal of Fury")
+        g.lua.execute("""
+            function remaining(duration)
+                local calls = 0
+                C_Spell.GetSpellCooldown = function(id)
+                    if id == FPLRotation.d.spells.Judgement.spell_id then
+                        calls = calls + 1
+                        return {startTime=GetTime(), duration=duration}
+                    end
+                end
+                FPLRotation.refresh()
+                return calls
+            end
+        """)
+        for duration in (3, 20):
+            self.assertEqual(g.G.remaining(duration), 1)
+            self.assertEqual(g.G.FPLRotationView.state.rows[1].cond, str(duration) + "s")
+            self.assertNotIn("Judgement", g.G.FPLRotationView.state.name)
+        self.assertEqual(g.G.remaining(1.5), 1)
+        self.assertIn("Judgement", g.G.FPLRotationView.state.name)
+        self.assertEqual(g.errors, [])
+
+    def test_active_cast_suspends_rotation_until_finished(self):
+        g = self.start(HIDDEN_COOLDOWNS)
+        g.setTarget({})
+        g.enter_combat()
+        self.assertTrue(self.state().glow)
+        g.lua.execute('UnitCastingInfo = function() return "Hammer of Wrath" end')
+        st = self.state()
+        self.assertEqual((st.name, st.sub), ("Hammer of Wrath", "Casting"))
+        self.assertFalse(st.glow)
+        self.assertFalse(any(st.rows[i].on for i in range(1, len(st.rows) + 1)))
+        g.lua.execute('UnitCastingInfo = nil; UnitChannelInfo = function() return "First Aid" end')
+        self.assertEqual(self.state().name, "First Aid")
+        g.lua.execute('UnitChannelInfo = function() error("hidden") end')
+        self.assertTrue(self.state().glow)
+        self.assertEqual(g.errors, [])
+
     def test_panel_replaces_the_plain_text(self):
         g = self.start(HIDDEN_COOLDOWNS)
         g.setTarget({})
@@ -38,7 +165,7 @@ class StyledDisplay(StyledBase):
         self.assertIsNotNone(rot.view)
         self.assertFalse(self.shown(rot.ui.title))
         self.assertFalse(self.shown(rot.ui.lines[1]))
-        self.assertEqual(st.badge, "2-4 mobs?")                        # a guess until a pull is seen
+        self.assertEqual(st.badge, "Count unknown")                        # a guess until a pull is seen
         self.assertEqual(st.name, "Consecration")
         self.assertEqual(st.sub, "if not burning")
         self.assertTrue(st.glow)
@@ -63,26 +190,66 @@ class StyledDisplay(StyledBase):
     def test_badges(self):
         view = self.start().G.FPLRotationView
         lua = self.g.lua
-        cases = {"{ kind = 'boss', label = 'X' }": "Boss", "{ kind = 'pack', min = 1, max = 1 }": "1 mob",
+        cases = {"{ kind = 'boss', label = 'X' }": "Single boss", "{ kind = 'pack', min = 1, max = 1 }": "Single trash",
                  "{ kind = 'pack', min = 2, max = 4 }": "2-4 mobs", "{ kind = 'pack', min = 5, max = 99 }": "5+ mobs"}
         for profile, want in cases.items():
             self.assertEqual(view.badge(lua.eval(profile), "auto"), want)
-        self.assertEqual(view.badge(lua.eval("{ kind = 'boss' }"), "default"), "Boss?")
-        # The counted attackers follow only in auto mode; a guess keeps its "?".
+        self.assertEqual(view.badge(lua.eval("{ kind = 'boss' }"), "default"), "Count unknown")
+        # The counted attackers follow only in auto mode.
         pack = lua.eval("{ kind = 'pack', min = 2, max = 4 }")
         self.assertEqual(view.badge(pack, "auto", 3), "2-4 mobs (3)")
-        self.assertEqual(view.badge(pack, "default", 3), "2-4 mobs?")
+        self.assertEqual(view.badge(pack, "default", 3), "Count unknown")
         self.assertEqual(view.badge(pack, "chosen", 3), "2-4 mobs")
         self.assertEqual(view.badge(pack, "auto", 0), "2-4 mobs")
 
-    def test_badge_shows_the_count_in_a_pull(self):
-        g = self.start(HIDDEN_COOLDOWNS)
+    TARGET_PLATE = """
+        local same = UnitIsUnit
+        UnitIsUnit = function(a, b)
+            return (a == "nameplate1" and b == "target") or same(a,b)
+        end
+    """
+
+    def test_distinct_target_and_plate_and_hidden_threat(self):
+        g = self.start(display.RotationDisplay.PLATES + self.TARGET_PLATE)
         g.setTarget({})
         g.enter_combat()
-        g.lua.execute("FPLRotation.pull.attackers = 3")
+        self.show_plates(1)
+        self.assertEqual(self.state().badge, "Single trash")
+        g.lua.execute('UnitIsUnit = function() return false end')
+        g.advance(0.6)
+        self.assertEqual(self.state().badge, "2-4 mobs (2)")
+        g.lua.execute("""
+            local threat = UnitDetailedThreatSituation
+            UnitDetailedThreatSituation = function(who,unit)
+                if unit == "target" then return threat(who,unit) end
+                return Mock.secret("boolean","tank"), Mock.secret("number","status")
+            end
+            UnitCanAttack = function() return true end
+            UnitAffectingCombat = function() return true end
+            UnitIsUnit = function(a,b) return a == "nameplate1target" and b == "player" end
+        """)
+        g.advance(0.6)
+        self.assertEqual(self.state().badge, "2-4 mobs (2)")
+        g.lua.execute('UnitIsUnit = function() return false end; IsInGroup = function() return true end')
+        g.advance(0.6)
+        self.assertEqual(self.state().badge, "1 seen (count uncertain)")
+        self.assertEqual(g.errors, [])
+
+    def show_plates(self, count):
+        for i in range(1, count + 1):
+            unit = f"nameplate{i}"
+            self.g.G.TestPlates[unit] = True
+            self.g.fire("NAME_PLATE_UNIT_ADDED", unit)
+        self.g.advance(0.6)
+
+    def test_badge_shows_the_count_in_a_pull(self):
+        g = self.start(HIDDEN_COOLDOWNS + display.RotationDisplay.PLATES + self.TARGET_PLATE)
+        g.setTarget({})
+        g.enter_combat()
+        self.show_plates(3)
         g.advance(0.2)
         self.assertEqual(self.state().badge, "2-4 mobs (3)")
-        g.lua.execute("FPLRotation.pull.attackers = 4")                # a new count is drawn
+        self.show_plates(4)                # a new count is drawn
         g.advance(0.2)
         self.assertEqual(self.state().badge, "2-4 mobs (4)")
         g.leave_combat()
@@ -99,20 +266,23 @@ class StyledDisplay(StyledBase):
         self.assertEqual(g.G.FPLRotationView.drawn, drawn)
 
     def test_badge_count_with_a_boss_and_a_new_pull(self):
-        g = self.start(HIDDEN_COOLDOWNS)
+        g = self.start(HIDDEN_COOLDOWNS + display.RotationDisplay.PLATES + self.TARGET_PLATE)
         g.setTarget({})
         g.enter_combat()
-        g.lua.execute("FPLRotation.pull.attackers = 3")
+        self.show_plates(3)
         g.advance(0.2)
         self.assertEqual(self.state().badge, "2-4 mobs (3)")
         g.leave_combat()
         g.advance(1.5)
-        g.enter_combat()                                               # a new pull counts again
+        g.lua.execute("TestPlates = {}")
+        g.enter_combat()
         g.advance(0.2)
         self.assertNotIn("(3)", self.state().badge)
-        g.lua.execute("FPLRotation.pull.attackers = 3; FPLRotation.pull.boss = true")
+        g.lua.execute("FPLRotation.pull.boss = true")
+        self.assertEqual(self.state().badge, "Single boss")
+        self.show_plates(3)
         g.advance(0.2)
-        self.assertEqual(self.state().badge, "Boss")                   # a boss shows no count
+        self.assertEqual(self.state().badge, "2-4 mobs (3)")
 
     # The data side fills FPLRotation.prep in each buff check (R.checkBuffs) and clears it in combat. These tests
     # set the field themselves, so the buff check keeps what they set.
@@ -145,13 +315,9 @@ class StyledDisplay(StyledBase):
         g.advance(1.5)
         notes = self.notes()
         i = notes.index("Prep")
-        # Known values first, best first; no value after them in the data's order; more than 3 folded.
-        self.assertEqual(notes[i + 1:i + 5], ["Armor kit: legs (none in bags)", "Elixir of Holy Power (2 in bags)",
-                                              "Armor kit: hands (check)", "+2 more"])
+        self.assertEqual(notes[i + 1:i + 3], ["Elixir of Holy Power (2 in bags)", "Greater Arcane Elixir (1 in bags)"])
+        self.assertFalse(any("none in bags" in n or "Armor kit" in n or "more" in n for n in notes))
         V = g.G.FPLRotationView
-        # A line with none in bags is greyed; the label has no dot.
-        self.assertLess(g.lua.eval("(FPLRotationView.ui.notes[%d].text:GetTextColor())" % (i + 2)), 0.5)
-        self.assertGreater(g.lua.eval("(FPLRotationView.ui.notes[%d].text:GetTextColor())" % (i + 3)), 0.7)
         self.assertFalse(g.lua.eval("FPLRotationView.ui.notes[%d].dot:IsShown()" % (i + 1)))
         # A new list with the same contents doesn't redraw; a changed count does.
         g.advance(3.0)
@@ -185,13 +351,13 @@ class StyledDisplay(StyledBase):
         g.advance(1.5)
         self.assertNotIn("Prep", self.notes())
 
-    def test_prep_order_and_grey_for_unknown_kits(self):
+    def test_prep_order_and_carried_unknown_kits(self):
         g = self.start(HIDDEN_COOLDOWNS)
         g.lua.execute(self.KEEP_PREP)
         g.setInstance()
         g.lua.execute("""FPLRotation.prep = {
             { kind = "food", name = "Lobster Stew", count = 1 },
-            { kind = "kit", slot = 8, slot_name = "Feet", known = false, count = 0 },
+            { kind = "kit", slot = 8, slot_name = "Feet", known = false, count = 1 },
             { kind = "elixir", name = "Elixir of Holy Power", count = 1, value = 2 },
         }""")
         g.advance(1.5)
@@ -200,8 +366,6 @@ class StyledDisplay(StyledBase):
         # The valued entry first, then the unvalued ones in the data's order.
         self.assertEqual(notes[i + 1:i + 4], ["Elixir of Holy Power (1 in bags)", "Lobster Stew (1 in bags)",
                                               "Armor kit: feet (check)"])
-        # An unknown kit with none in bags is grey like the other lines with none.
-        self.assertLess(g.lua.eval("(FPLRotationView.ui.notes[%d].text:GetTextColor())" % (i + 4)), 0.5)
         # A battleground is an instance but not a dungeon: no block.
         g.setInstance(g.to_lua({"name": "Warsong Gulch", "type": "pvp", "maxPlayers": 10}))
         g.lua.execute("FPLRotation.prep[1].count = 3")
@@ -213,6 +377,250 @@ class StyledDisplay(StyledBase):
         g.lua.execute("FPLRotation.prep[1].count = 2")
         g.advance(1.5)
         self.assertNotIn("Prep", self.notes())
+        self.assertEqual(g.errors, [])
+
+    def drag_vertical(self, distance):
+        self.g.lua.execute("""
+            local grip = FPLRotationView.ui.grip
+            local y = 500
+            GetCursorPosition = function() return 500, y end
+            grip:GetScript("OnMouseDown")(grip, "LeftButton")
+            y = y - %d
+            grip:GetScript("OnUpdate")(grip, 0.01)
+            grip:GetScript("OnMouseUp")(grip, "LeftButton")
+        """ % distance)
+
+    def test_prep_drag_and_empty_bags(self):
+        g = self.start(HIDDEN_COOLDOWNS)
+        g.lua.execute(self.KEEP_PREP)
+        g.setInstance()
+        g.lua.execute(self.PREP + "; for _, e in ipairs(FPLRotation.prep) do e.count = 0 end")
+        self.assertNotIn("Prep", self.notes())
+        g.lua.execute("for _, e in ipairs(FPLRotation.prep) do e.count = 1 end")
+        self.assertIn("Greater Arcane Elixir (1 in bags)", self.notes())
+        frame = g.G.FPLRotationView.frame
+        full = frame.GetHeight(frame)
+        self.drag_vertical(-30)
+        self.assertIn("Prep (+2 more)", self.notes())
+        self.assertNotIn("Greater Arcane Elixir (1 in bags)", self.notes())
+        self.assertLess(frame.GetHeight(frame), full)
+        self.assertEqual(g.G.FPLRotationDB.settings.prepRows, 3)
+        self.drag_vertical(60)
+        self.assertIn("Greater Arcane Elixir (1 in bags)", self.notes())
+        self.assertEqual(frame.GetHeight(frame), full)
+        self.assertIsNone(g.G.FPLRotationDB.settings.width)
+        self.assertIsNone(g.G.FPLRotationDB.settings.prepRows)
+        self.assertEqual(g.errors, [])
+
+    def test_vertical_drag_without_prep(self):
+        self.start()
+        full = len(self.state().rows)
+        self.drag_vertical(-36)
+        self.assertEqual(len(self.state().rows), full - 2)
+        self.drag_vertical(36)
+        self.assertEqual(len(self.state().rows), full)
+
+    def test_preview_target_before_pull_and_judge_on_contact(self):
+        g = self.start(HIDDEN_COOLDOWNS)
+        g.lua.execute("""
+            local boss = FPLRotationData.profiles[1]
+            boss.label, boss.npcs = "Ghamoo-ra", {4887}
+            boss.opening = {seal="Seal of the Crusader"}
+            FPLRotation.rebuild()
+        """)
+        g.setTarget(dict(name="Ghamoo-ra", guid="Creature-0-6827-48-11712-4887-00001"))
+        self.assertEqual(self.state().name, "Seal of the Crusader")
+        self.assertEqual(g.lua.eval("FPLRotationView.ui.header:GetText()"), "GHAMOO-RA")
+        g.lua.execute('UnitCastingInfo = function() return "Hearthstone" end')
+        self.assertEqual(self.state().name, "Hearthstone")
+        g.lua.execute('UnitCastingInfo = function() end')
+        g.clearTarget()
+        self.assertNotEqual(self.state().name, "Seal of the Crusader")
+        g.setTarget(dict(name="Ghamoo-ra"))
+        self.cast("Seal of the Crusader")
+        self.assertEqual(self.state().name, "Judgement")
+        self.assertIn("On pull", self.state().sub)
+        self.assertIsNone(g.G.FPLRotation.pull)
+        g.enter_combat()
+        self.assertEqual(self.state().name, "Judgement")
+        self.assertIsNone(g.G.FPLRotation.pair)
+        self.assertEqual(g.errors, [])
+
+    def test_keep_existing_fury_on_contact_despite_hidden_mana(self):
+        g = self.start(HIDDEN_COOLDOWNS)
+        g.lua.execute("""
+            local boss = FPLRotationData.profiles[1]
+            boss.label = "Ghamoo-ra"
+            boss.opening = {seal="Seal of the Crusader", by_mana={[50]="Seal of the Crusader"},
+                            with_fury={[50]="Seal of Fury"}}
+            UnitPower = function() return 500 end
+            UnitPowerMax = function() return 1000 end
+            FPLRotation.rebuild()
+        """)
+        self.cast("Seal of Fury")
+        g.setTarget(dict(name="Ghamoo-ra"))
+        self.assertEqual(self.state().sub, "On pull with Seal of Fury")
+        g.lua.execute("UnitPower = function() return nil end")
+        g.enter_combat()
+        self.assertTrue(self.state().name.startswith("Judgement"))
+        self.cast("Judgement")
+        self.assertIsNone(g.G.FPLRotation.kept)
+        self.assertEqual(g.errors, [])
+
+    def test_opener_reserves_mana_for_ready_judgement(self):
+        g = self.start(HIDDEN_COOLDOWNS)
+        g.lua.execute("""
+            local d = FPLRotationData
+            d.profiles[1].label = "Ghamoo-ra"
+            d.profiles[1].opening = {seal="Seal of the Crusader"}
+            d.spells["Seal of the Crusader"].cost = 112
+            d.spells.Judgement.cost = 65
+            d.spells["Swift Judgement"].cost = 0
+            UnitPower = function() return 130 end
+            FPLRotation.rebuild()
+        """)
+        g.setTarget(dict(name="Ghamoo-ra"))
+        self.assertEqual(self.state().name, "Seal of the Crusader")
+        self.cast("Swift Judgement")
+        self.assertIn("Wait for mana", self.state().sub)
+        g.lua.execute("UnitPower = function() return 177 end")
+        self.assertEqual(self.state().name, "Seal of the Crusader")
+        self.cast("Seal of the Crusader")
+        g.lua.execute("UnitPower = function() return 65 end")
+        self.assertEqual(self.state().name, "Judgement")
+        self.assertEqual(g.errors, [])
+
+    def test_paired_rank_is_attached_to_consecration(self):
+        g = self.start(HIDDEN_COOLDOWNS + display.RotationDisplay.BAR + """
+            Mock.allowEvents({"UPDATE_BINDINGS"})
+            GetActionInfo = function(slot) if slot == 1 then return "macro", 71 end end
+            GetMacroBody = function() return "/cast [mod:" .. key .. "] Consecration(Rank 1); Consecration" end
+            key = "shift"
+        """)
+        g.lua.execute("""
+            local d = FPLRotationData
+            d.spells.Consecration.cost = 288
+            d.ground_ranks = {{rank=1, cost=122, spell_id=26573}}
+            local sustain = {priority={"Judgement","Consecration"}, ground_rank=1, seconds=12, spend=240}
+            d.plans = {["1 attacker"]={sustain=sustain},["2-4 attackers"]={sustain=sustain}}
+            FPLRotation.rebuild()
+        """)
+        g.slash("/fpl rotation objective sustain")
+        g.lua.execute("""
+            FPLRotation.d.spells.Judgement.cost = 0
+            FPLRotation.d.spells["Swift Judgement"].cost = 0
+            C_Spell.IsSpellUsable = function() return true, false end
+        """)
+        g.setTarget({})
+        g.enter_combat()
+        self.cast("Seal of Fury")
+        self.assertEqual(self.state().name, "Judgement + Consecration (Rank 1)")
+        self.assertEqual(g.G.FPLRotation.groundID, 26573)
+        self.assertIn("Hold SHIFT for Consecration", self.state().sub)
+        self.assertEqual(g.G.FPLRotation.pull.reads.ground_button, "matched")
+        g.lua.execute("""
+            GetBindingAction = function(combo, active)
+                if not active then return "" end
+                if combo == "1" then return "ACTIONBUTTON1" end
+                if combo == "SHIFT-1" then return redirect end
+                if combo == "CTRL-1" then return "BONUSACTIONBUTTON1" end
+                return ""
+            end
+            redirect = "ACTIONPAGE1"
+        """)
+        g.fire("UPDATE_BINDINGS")
+        self.assertIn("SHIFT-click Consecration  SHIFT+1 is bound elsewhere", self.state().sub)
+        self.assertEqual(g.G.FPLRotation.pull.groundHint.key, "SHIFT")
+        for redirect in ('""', '"CLICK ActionButton1:LeftButton"', 'Mock.secret("string", "hidden")'):
+            g.lua.execute("redirect = " + redirect)
+            g.fire("UPDATE_BINDINGS")
+            self.assertIn("Hold SHIFT for Consecration", self.state().sub)
+        g.G.key = "ctrl"
+        g.fire("ACTIONBAR_SLOT_CHANGED", 1)
+        self.assertIn("CTRL-click Consecration  CTRL+1 is bound elsewhere", self.state().sub)
+        g.lua.execute("GetBindingAction = function() error('hidden') end")
+        g.fire("UPDATE_BINDINGS")
+        self.assertIn("Hold CTRL for Consecration", self.state().sub)
+        g.lua.execute("""
+            local top = FPLRotation.d.spells.Consecration.spell_id
+            GetActionInfo = function(slot) if slot == 1 then return "spell", top end end
+        """)
+        g.fire("ACTIONBAR_SLOT_CHANGED", 1)
+        self.assertIn("No button matched Consecration Rank 1", self.state().sub)
+        g.lua.execute('GetActionInfo = function(slot) if slot == 2 then return "spell", 26573 end end')
+        g.fire("ACTIONBAR_SLOT_CHANGED", 2)
+        self.assertNotIn("No button matched", self.state().sub)
+        self.assertEqual(g.G.FPLRotation.groundMatch, "matched")
+        g.lua.execute("GetActionInfo = function() return nil end")
+        g.fire("ACTIONBAR_SLOT_CHANGED", 1)
+        self.assertNotIn("Hold CTRL", self.state().sub)
+        self.assertIn("unmapped", g.G.FPLRotation.pull.reads.ground_button)
+        self.assertEqual(g.errors, [])
+
+    def test_encounter_plan_requires_matching_zone_level_and_count(self):
+        g = self.start(HIDDEN_COOLDOWNS)
+        g.lua.execute("""
+            local d = FPLRotationData
+            zone = d.zone
+            GetInstanceInfo = function() return zone end
+            d.plans = {["1 attacker"]={speed={priority={"Holy Strike"}, seconds=12, spend=125}}}
+            d.encounter_plans = {["1 attacker"]={speed={priority={"Holy Shield"}, seconds=24, spend=200}}}
+            FPLRotation.rebuild()
+        """)
+        g.slash("/fpl rotation objective speed")
+        g.setTarget({})
+        g.enter_combat()
+        r = g.G.FPLRotation
+        self.assertEqual(self.state().name, "Holy Shield")
+        self.assertEqual(r.active.plan.seconds, 24)
+        g.G.zone = "Elsewhere"
+        self.assertEqual(self.state().name, "Holy Strike")
+        g.G.zone = r.d.zone
+        r.d.level += 1
+        self.assertEqual(self.state().name, "Holy Strike")
+        r.d.level -= 1
+        self.assertEqual(self.state().name, "Holy Shield")
+        self.assertEqual(g.errors, [])
+
+    def test_objectives_and_enemy_history(self):
+        g = self.start(HIDDEN_COOLDOWNS + """
+            UnitPower = function() return 1700 end
+            IsInGroup = function() return false end
+            GetInstanceInfo = function() return "Blackfathom Deeps" end
+        """)
+        g.lua.execute("""
+            FPLRotationData.enemies = { ["Blackfathom Deeps"] = {
+                [4887] = { samples = 4, seconds = 35, fraction = 0.3 } } }
+            local variants = {
+                speed = { priority = {"Holy Strike", "Seal of Fury", "Judgement"}, spend = 300, seconds = 30 },
+                sustain = { priority = {"Seal of Fury", "Judgement"}, spend = 200, seconds = 30 },
+                survival = { priority = {"Holy Shield", "Seal of Fury"}, spend = 350, seconds = 30 } }
+            FPLRotationData.plans = { ["1 attacker"] = variants, ["Single boss"] = variants }
+            FPLRotation.rebuild()
+        """)
+        g.setTarget(dict(name="Ghamoo-ra", level=25, guid="Creature-0-6827-48-11712-4887-00001",
+                         classification="worldboss"))
+        g.enter_combat()
+        self.assertIn("Speed", self.state().sub)
+        self.assertIn("4 kills", self.state().sub)
+        self.assertEqual(self.state().name, "Holy Strike")
+        self.assertIn("Then Seal of Fury, Judgement", self.notes())
+        self.assertTrue(any("Reserve 200" in n for n in self.notes()))
+        speed = int(g.G.FPLRotation.budget.split()[3])
+        g.slash("/fpl rotation objective sustain")
+        self.assertIn("Sustain", self.state().sub)
+        sustain = int(g.G.FPLRotation.budget.split()[3])
+        self.assertGreater(sustain - speed, 100)
+        g.slash("/fpl rotation objective auto")
+        g.lua.execute("UnitPower = function() return 150 end")
+        self.assertIn("Sustain", self.state().sub)
+        g.slash("/fpl rotation objective survival")
+        self.assertEqual(self.state().name, "Holy Shield")
+        g.slash("/fpl rotation objective threat")
+        self.assertIn("Threat", self.state().sub)
+        self.assertIsNone(g.G.FPLRotation.pull.error)
+        g.leave_combat()
+        self.assertEqual(g.G.FPLRotationDB.accuracy[1].planMana.observed, 150)
         self.assertEqual(g.errors, [])
 
     def test_prep_lines_widen_the_panel(self):
@@ -300,7 +708,7 @@ class StyledDisplay(StyledBase):
         g.setTarget({})
         lua = g.lua
         self.state()
-        self.assertEqual(self.g.G.FPLRotationView.state.badge, "2-4 mobs?")
+        self.assertEqual(self.g.G.FPLRotationView.state.badge, "Count unknown")
         self.assertLess(lua.eval("(FPLRotationView.ui.badgeText:GetTextColor())"), 0.6)   # a guess is dimmer
         self.assertEqual(g.G.FPLRotationView.ui.glowStyle, "proc")                         # gold, like the flipbook
         g.slash("/fpl rotation 2-4")
@@ -410,7 +818,7 @@ class StyledDisplay(StyledBase):
 
     def test_boss_profile_names_its_boss_in_the_header(self):
         g = self.start()
-        g.slash("/fpl rotation boss")
+        g.slash("/fpl rotation gahz'rilla")
         self.state()
         self.assertEqual(g.lua.eval("FPLRotationView.ui.header:GetText()"), "GAHZ'RILLA")
         g.slash("/fpl rotation 2-4")

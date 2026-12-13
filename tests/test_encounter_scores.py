@@ -12,6 +12,52 @@ def item(name, location, slot=None, *, item_id=1, unscored=None, **stats):
 
 
 class EncounterScores(unittest.TestCase):
+    def test_fresh_blessings_pay_before_spending_and_share_an_absolute_balance(self):
+        from encounter_scores import blessing_effects
+        data = inputs_file()
+        choices = {"off": (None, {}), "Kings": (1, {"Intellect": 10}), "Might": (2, {"Attack power": 83})}
+        costs = {"Kings": 70, "Might": 62}
+        result = blessing_effects(m, data, {}, [(1, 1)], choices, costs)
+        self.assertAlmostEqual(result["Might"]["fresh"]["sustain"], -62)
+        self.assertAlmostEqual(result["Kings"]["sustain"] - result["Kings"]["fresh"]["sustain"],
+                               70 + 10 * m.ASSUMPTIONS["MANA_PER_INT"])
+        for samples, prices in [([(1, 1), (0, 4)], costs), ([(1, 1)], {"Might": 62})]:
+            rows = blessing_effects(m, data, {}, samples, choices, prices)
+            self.assertTrue(all("fresh" not in row for row in rows.values()))
+
+    def test_blessing_deltas_remove_kings_and_external_stats(self):
+        from build_item_scores import blessing_swaps
+        snap = dict(stats=dict(UnitStat=[[100, 121]] * 5), spellbook=dict(spells=[
+            dict(name="Blessing of Kings", spell_id=20217, desc="Increases total stats by 10%"),
+            dict(name="Blessing of Might", spell_id=19837, desc="Melee attack power by 83"),
+            dict(name="Blessing of Wisdom", spell_id=19853, desc="Restores 30 mana every 5 seconds")]))
+        data = dict(buffs=dict(summary=dict(stat_mult_now=1.1),
+                               removed=[dict(effects=dict(all_stats=10))],
+                               kept=[dict(name="Blessing of Kings", effects=dict(stat_mult=1.1))]))
+        choices = blessing_swaps(snap, data)
+        self.assertAlmostEqual(choices["off"][1]["Strength"], -10)
+        self.assertAlmostEqual(choices["Blessing of Kings"][1]["Intellect"], 0)
+        self.assertEqual(choices["Blessing of Might"][1]["Attack power"], 83)
+        self.assertEqual(choices["Blessing of Wisdom"][1]["MP5"], 30)
+        data["buffs"]["kept"] = [dict(name="Blessing of Wisdom", effects={})]
+        self.assertEqual(blessing_swaps(snap, data), {})
+        data["buffs"]["kept"][0]["effects"]["mp5"] = 30
+        self.assertEqual(blessing_swaps(snap, data)["Blessing of Wisdom"][1]["MP5"], 0)
+        snap["stats"]["UnitStat"] = []
+        self.assertEqual(blessing_swaps(snap, data), {})
+
+    def test_blessings_use_average_of_each_pulls_changes(self):
+        from encounter_scores import blessing_effects
+        data = inputs_file()
+        choices = {"off": (None, {}), "Might": (19837, {"Attack power": 83}), "Wisdom": (19853, {"MP5": 30})}
+        pulls = [(.2, 60), (1, 12)]
+        results = blessing_effects(m, data, {}, pulls, choices)
+        individual = [blessing_effects(m, data, {}, [p], choices) for p in pulls]
+        self.assertGreater(results["Might"]["speed"], 0)
+        for name in results:
+            for key in ("speed", "threat", "sustain"):
+                self.assertAlmostEqual(results[name][key], sum(r[name][key] for r in individual) / 2)
+
     def test_isolated_encounter_uses_its_stats_and_pull_samples(self):
         data = inputs_file()
         items = data["items"]
@@ -126,6 +172,32 @@ class EncounterScores(unittest.TestCase):
 
 
 class WornValues(unittest.TestCase):
+    def test_unavailable_hypothetical_rank_keeps_other_aura_values(self):
+        from unittest.mock import patch
+        import model_modes
+        from encounter_scores import aura_values
+        data = inputs_file()
+        inputs = model_modes.merged(m, data, "buff_independent")[0]
+        def values(model, off, pulls, swaps, general):
+            if "Nature resistance +90" in swaps:
+                raise m.SurvivalRateError("covered")
+            return {key: 1 for key in swaps}
+        with patch.object(model_modes, "swap_values", values):
+            scores = aura_values(m, data, inputs, [(1, 30)])
+        self.assertNotIn("Nature resistance +90", scores)
+        self.assertEqual(scores["Devotion Aura +505"], 1)
+        self.assertEqual(scores["Retribution Aura"], 1)
+
+    def test_learned_ranks_report_damage_and_prevention_independently(self):
+        from encounter_scores import aura_effects
+        data = inputs_file()
+        learned = {"Devotion Aura": (1032, "Armor", 505), "Retribution Aura": (10300, "Retribution Aura", 1)}
+        effects = aura_effects(m, data, {"N_MOBS": 3}, [(.5, 30), (.8, 20)], learned)
+        self.assertGreater(effects["Devotion Aura"]["survival"], 0)
+        self.assertEqual(effects["Devotion Aura"]["threat"], 0)
+        self.assertGreater(effects["Retribution Aura"]["threat"], effects["Retribution Aura"]["speed"])
+        self.assertEqual(effects["Retribution Aura"]["spell_id"], 10300)
+
     def test_a_worn_item_is_worth_what_taking_it_off_loses(self):
         data = inputs_file()
         items = data["items"]

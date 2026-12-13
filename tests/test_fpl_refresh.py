@@ -109,8 +109,27 @@ class Watch(unittest.TestCase):
             self.assertIsNone(seen)
             self.assertEqual(failures, (fr.mtime_of(self.sv), attempt + 1))
         (seen, failures), _ = self.check(seen, failures, boom)
-        self.assertEqual((seen, failures), (fr.mtime_of(self.sv), fr.NO_FAILURES))
+        self.assertEqual(seen, fr.mtime_of(self.sv))
+        self.assertEqual(failures, (seen, fr.RETRIES + 1))
         self.assertIn("half-written file", (self.dir / "auto" / "last-refresh.md").read_text(encoding="utf-8"))
+
+    def test_restart_retries_only_failed_saves(self):
+        def watch_steps(steps, outcome):
+            with mock.patch.object(fr.fe, "load_constants", return_value={"paths": {}}), \
+                    mock.patch.object(fr, "refresh", return_value=(outcome, ["test"])) as refresh, \
+                    mock.patch.object(fr, "check_wisdom", return_value=(None, None)), \
+                    mock.patch.object(fr.time, "sleep", side_effect=[None] * (steps - 1) + [StopIteration]), \
+                    self.assertRaises(StopIteration):
+                fr.watch(str(self.sv), 0, True, False)
+            return refresh.call_count
+
+        for outcome in (True, None):
+            with self.subTest(outcome=outcome):
+                self.sv.write_text(self.sv.read_text() + "x")
+                self.assertEqual(watch_steps(fr.RETRIES + 3, False), fr.RETRIES + 1)
+                self.assertIn("Restart the watcher", (fr.WORK / "last-refresh.md").read_text(encoding="utf-8"))
+                self.assertEqual(watch_steps(2, outcome), 1)
+                self.assertEqual(watch_steps(2, outcome), 0)
 
     def test_a_newer_save_gets_its_own_retries(self):
         boom = mock.Mock(side_effect=ValueError("half-written file"))
@@ -224,6 +243,7 @@ class Refresh(unittest.TestCase):
                 self.addCleanup(p.stop)
             with mock.patch.object(fr, "install_tables", return_value=(False, "no addon")):
                 self.assertFalse(fr.refresh("sv")[0])
+            self.assertEqual((root / "auto" / (fr.slug(run) + "_performance.md")).read_text(), "built")
             self.assertEqual((root / "inputs" / "ItemScoreData.lua").read_text(), "built")   # for deploy.ps1
             with mock.patch.object(fr, "install_tables", return_value=(True, "installed")) as install:
                 self.assertTrue(fr.refresh("sv")[0])

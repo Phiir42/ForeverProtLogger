@@ -39,6 +39,7 @@ One JSON object per pull, in `inputs/pulls_<log>.json` under `pulls`:
 | `zone`, `encounter` | From `ZONE_CHANGE` and `ENCOUNTER_START` |
 | `mana` | `max`, `start` (your last logged mana before the pull, with `start_age_s`), `first_cast` (mana on your first cast, before its cost), `end`, `min`, `below_low_s` (seconds below 15%) |
 | `health` | `max`, `start`, `min`, `died` |
+| `effects` | Debuffs on the player and effects from other players or pets on enemies involved in the pull. See the timeline fields below. |
 | `me_at_start` | Your HP, AP, spell power, armor and mana from the log's advanced block |
 | `buffs_at_start` | Auras on you at the start. Auras applied before the log file started are missing. |
 | `attackers` | GUID → name, NPC ID, level, armor, swings and specials aimed at you |
@@ -56,6 +57,12 @@ One JSON object per pull, in `inputs/pulls_<log>.json` under `pulls`:
 | `out5_s`, `spends` | Seconds outside the five-second rule; times of your mana spends |
 | `before` | Gap since the previous pull, seconds of drinking or Cannibalize in it, mana at the previous end and at this start |
 | `combatant` | Only with `--combatant`, and only on pulls overlapping a boss encounter: your `COMBATANT_INFO` record from that encounter (below) |
+
+Each `effects` row identifies the source and target by GUID and name, the spell by ID and name, and the native buff or debuff classification in `kind`. The model export includes these rows in `per_pull` with `rank` from the saved spellbooks when the ID matches. A missing rank or stack count stays null.
+
+Times are seconds relative to pull start. `start` and `end` bound the observation within the pull. `changes` preserves the order of applications, refreshes and stack changes. A carried row starts at zero and `observed_at` gives the last pre-pull observation. A refresh or dose can be the first evidence of an effect. `ended_by` distinguishes removal, death, a log or zone reset and an ambiguous removal. If the log gives no caster for a removal with several possible sources, the timeline stops counting all those copies. An unobserved end stays null.
+
+`hits` counts hostile damage events against you during a player debuff and your damage events against the affected enemy during an external effect, grouped by attack name. A hit can appear under more than one effect. The parser retains effects removed up to 50 ms before a party kill for the killing blow. These observations do not change the coefficient filters in `checks.target_effects`.
 
 What the log can't supply: threat, auras applied before the file starts, your level, tooltips, and talents and gear outside boss encounters. Those come from the addon.
 
@@ -134,6 +141,8 @@ If you changed gear after a dungeon and have no pulls in the new gear, the expor
 
 For matched boss pulls, `checks.boss_encounters` compares the player's logged attributes and armor with the selected sheet. Each row also includes max health, max mana, spell power and armor from the preceding native advanced block, with its age. These diagnostic readings can include group buffs and leave the buff-independent sheet intact.
 
+For Inspiration, the exporter looks within one hour for complete snapshots without a percentage armor buff. It matches character, level, equipped links, talents, Agility and flat armor buffs. The readings must agree and fall within 1% of the percentage estimate. The armor note identifies the nearest matching snapshot. Without a reliable match the exporter divides armor by the listed multiplier. The time and error limits are conservative choices for this comparison.
+
 Every value in the file is `{"value", "source", "n", "se", "note"}`. The source is `snapshot` (the character sheet), `tooltip` (a spell or talent tooltip in the snapshot), `items`, `snapshots:n=…` (a fit across snapshots), `pulls:n=…` (the logged pulls), `pulls:n=…+tooltip` (a log fit and the tooltips combined), `constants.yaml`, or `model` (kept from the model, with the reason). `n` is the sample size of what the value is taken over (attackers with a known level for `MOB_LVL`, crits for a crit multiplier); `se` is the standard error, from a bootstrap over the pulls for values from the logs.
 
 How the pulls and the log values are read:
@@ -201,7 +210,7 @@ The Righteous Fury check fits threat per point of white-swing and plain Holy dam
 
 The 13 Durotar pulls of 9 Dec (Forever client output: one solo session against low-level mobs, most dead within 2 s) give too few intervals for the fit, but their clean readings agree with the multiplicative reading. In pull #95, two intervals with only white swings and plain Holy damage rose by 492 and 317. That solves to 1.81 per point of white damage and 3.40 per point of Holy, and ×1.80 and ×3.42 predict 491.9 and 317.3. After a single hit the first reading off 0 read Judgement of Fury 118 → 404 (×3.42; in #96 the reading before it was still 0, so the report marks the row late and the fits leave it out), and Holy Strike 84 → 316 twice (×3.76, 3.42 with Iron Creed's 10%). In #107 a reading of 400 after Judgement of Fury 117 (×3.42) came from the corpse, after a killing white swing of 81 whose threat it doesn't show. The additive reading predicts ×2.7 for Holy. A dungeon recording with longer pulls is still needed for the fit. Blessing of Salvation is recognized by name only: none of the 20 logs on disk has it, so its Forever spell IDs are unknown.
 
-Use `/fpl threat` to check Righteous Fury and combat logging before a run. During the pull it reports numeric samples and any reason the recorder stopped. The `value_samples` field counts stored samples with a numeric threat value, including zero. `aggro_losses` counts observed transitions from tanking to not tanking the same target with readable values on both sides. Target switches and gaps start a new comparison. Older pulls retain their original sample data.
+Use `/fpl threat` to check Righteous Fury and combat logging before a run. During the pull it reports numeric samples and any reason the recorder stopped. The `value_samples` field counts stored samples with a numeric threat value, including zero. `aggro_losses` counts observed transitions from tanking to not tanking the same target with readable values on both sides. The command reports the `zero_threat_losses` subset separately as uncertain. Older records without this field show the combined count. Target switches and gaps start a new comparison.
 
 ## Effects on the target (`target_effects.py`)
 
@@ -269,7 +278,159 @@ Scores items from a list of their stats against your gear, so you can compare dr
 
 `--inputs` is a single-dungeon export and `--items` a candidate list from `config\candidates\`. `--report` writes the table to a file as well as printing it, and `--sv` overrides the export's SavedVariables path.
 
+## Talent comparison (`talent_optimizer.py`)
+
+Run this on demand for a level 40 or higher Paladin with Holy Shield. Supply a single dungeon export with `--inputs`. The default report is `inputs/talents.md`. Use `--out` to change it, `--sv` for a different SavedVariables file and `--logs` for one or more native log paths.
+
+The search spends all available class points and moves up to two already spent points. Set `--moves` from 0 to 5. Zero keeps every purchased rank. The search varies Toughness, Anticipation, Deflection, Iron Creed, Benediction and Shieldsworn. It preserves other ranks, checks all purchased rows and requires Holy Shield for Shieldsworn. See the [Paladin tree](https://wowforever.gg/en/talents/paladin/).
+
+The snapshot gives spent and unspent class points. It does not identify Legacy perks. Set `--legacy-points` to a hypothetical total budget from 0 to the [launch cap of 16](https://worldofwarcraft.blizzard.com/en-us/news/24315821/) (default). The [Legacy tree](https://wowforever.gg/en/talents/legacy/) requires five Well Rested before Talented. Each Talented rank starts class points one level earlier, up to 51 points. Only projections above the saved budget appear. Unused Legacy points remain unallocated.
+
+Each build uses the same spell priority, group encounter averages and individual pull lengths, starting mana fractions and haste. Dungeon rates weight pulls by duration. Mean ending mana weights pulls equally. Check the encounter rows for local losses. Use `--shared-cooldown` to test lower mana returns if Shieldsworn shares the block refund cooldown. Toughness scales all armor and Iron Creed uses average uptime. The model excludes spell blocking and movement benefits.
+
+## Wisdom calibration (`wisdom_calibration.py`)
+
+Run `.\.venv\Scripts\python.exe pipeline\wisdom_calibration.py` to refresh manually. The watcher checks for new or changed native logs after a quiet interval and runs calibration before rebuilding tables on a character save. A log change alone updates calibration without installing tables. The watcher keeps session counts in `inputs/auto/wisdom.json` for the configured character. It replaces a growing session, prefers the current log over an archived copy, and retains counts when a session leaves the archive. File size and modification time identify changes.
+
+Open `inputs/auto/wisdom-validation.md` to check predictions. Each session is evaluated using only earlier session counts. This is a historical backtest when logs are first imported. The aggregate table shows nominal Wilson intervals for the observed success fraction. The warning rule uses predictive variance including uncertainty in the fitted probability. It cannot detect every change to the game rules. Each dated row compares predictions with observed successes and gross mana on isolated opportunities. A success may have several returns. The totals exclude collisions, misses and events without a matching aura. A session's sole main-hand ID in boss records is a proxy for the weapon in use.
+
+The starting assumptions are 15 procs per minute for Seal and 50% for Judgement, based on [Classic player research](https://github.com/AskalonDev/classic-paladin-tank/wiki/Mana-Regeneration). These are provisional on Forever. Seal uses unhasted weapon speed times 15/60, capped at 100%. Unknown speeds use 50%. Haste affects swing frequency independently.
+
+Each effect and trigger starts with 20 prior trials. The fit adds the observed successes and trials for the matching rank and weapon, plus up to 20 trials at the pooled rate from other eligible combinations. Seal pools ranks only on the same weapon because its expected probability depends on weapon speed. Judgement pools across weapons as well. Unknown ranks and weapons contribute only to the capped pool. Repeated Fury judgement returns use a separate mean with five single returns as prior. No Wisdom cooldown is assumed. The generic proc rules also support a shared cooldown for effects that have one.
+
+The accuracy table includes only opportunities with relevant evidence from an earlier session. It compares the starting probability, the fitted probability and a fit starting at 50% on the same history. Each Brier score averages squared probability errors over individual opportunities. Lower scores indicate smaller errors. The comparison does not automatically change the model. An attack with both effects active counts once for each effect. Multiple mana returns from one effect count as one success.
+
+**Gear and Wisdom** reruns the five strategies for each supported single swap at 50% starting mana over 60 seconds against a single target. It uses the same item stat changes, weapon damage, speed and set adjustments as the inventory comparison. It also holds the Wisdom opener constant for a direct comparison of gross mana, ending mana, casts and threat. The regular tooltip score keeps its own survival and threat objective.
+
+## Defensive and item effects (`defense_calibration.py`)
+
+Run `.\.venv\Scripts\python.exe pipeline\defense_calibration.py` to refresh manually. The watcher also checks these effects when it checks Wisdom. The character's session counts are in `inputs/auto/defense.json`. A changed log replaces that session. The report in `inputs/auto/defense-validation.md` compares later event counts with rates from earlier sessions. The cache retains sessions that leave the archive.
+
+After 30 eligible attacks at the matching rank, exports blend observed Reckoning and rank-five Redoubt rates with 20 prior trials. Guaranteed effects retain their tooltip values. Shield Specialization checks the gross refund separately from timing. Satchel of Potions uses mean net health and gross mana per known outcome after 20 outcomes. Old exports without counts use the current character's local calibration for encounter trials.
+
+## Dungeon history (`dungeon_history.py`)
+
+Run `.\.venv\Scripts\python.exe pipeline\dungeon_history.py` to rebuild the local reports manually. The watcher checks the archive after character saves and when changed native files stop growing. It reuses sessions by timestamp, size, modification time and known zone names. Current logs take precedence over archived copies. The character-specific `inputs/auto/dungeon-history.json` keeps parsed sessions when files leave the archive. A growing file replaces its session. The first scan takes longer than subsequent checks.
+
+`inputs/auto/accuracy.md` compares each pull with medians from preceding pulls with the same zone and boss name or attacker band. A zone qualifies from a saved party or raid instance or a native boss encounter. A pull needs an attacker and the configured minimum duration. The comparison spans character levels and equipment. Duration and damage are per pull. Ending mana uses the earlier median fraction of the pool spent and requires a starting reading at most one second old. Target threat uses the longest nondecreasing stretch of at least three seconds on one recorded target. The dashboard separates these historical baselines from Wisdom and defensive proc forecasts and the live advisor's paired observations. A blank error means there were no usable pairs.
+
+`inputs/auto/enemy-profiles.md` and `enemy-profiles.json` group observations by zone and NPC ID. Mean incoming damage includes encounters with zero damage from that enemy. Lifetime starts at first contact and needs a recorded death or a successful encounter end matching the boss name. The companion counts include repeated members of a pack. School totals compare actual damage dealt with partial resists. Full resists are counted separately by spell. Neither provides an exact resistance stat.
+
+## Post-dungeon performance (`performance_report.py`)
+
+**Mana available for recorded casts** checks how often a balance difference changes
+whether a paid instant cast meets its modeled mana cost. It excludes missing balances,
+free spells, cast-time spells and payments after a replay violation. A separate check
+compares the highest affordable Consecration rank after reserving one Holy Shield
+with each balance. It tests sensitivity to mana alone, regardless of cooldowns and
+the rotation objective. It cannot establish which button the addon highlighted.
+
+**Iron Creed coverage** compares logged buff windows with six seconds after
+each Holy Strike. Uptime counts overlapping refreshes once. Damage uses the
+order of hits and aura changes in the log, including events at the same
+timestamp. The report counts the remaining duration of an aura carried into
+combat and clips windows at pull end. It leaves coverage unknown when an end
+is missing more than 50 ms past its expected time. No mitigation is added
+to the rotation search by this comparison.
+
+The melee comparison matches each swing to a unique landed copy with the
+same attacker, timestamp and damage fields to read the player's armor. It
+groups normal and crushing swings separately by pull, attacker and armor,
+excluding pulls with a recorded Righteous Fury change. It uses the same
+minimum base damage as the Improved Righteous Fury check. Each side needs
+at least two eligible swings. Reduction is one minus the mean damage-to-base
+ratio with Iron Creed divided by the corresponding mean without it.
+
+The rotation comparison generated with `--addon-data` includes **Consecration
+by opening mana** for measured encounter plans. A limit of Skip excludes the
+spell from the order. None in the Casts column means the simulation did not
+cast it, even if the priority allowed it. Read mixed ranks from left to right.
+The forecast uses the simulated net spend, including mana returned during the fight.
+
+**Starting mana plans** in `accuracy.md` compares the ending mana predictions
+of the selected and full-mana plans using the same native starting balance.
+The table appears for uniquely matched partial-mana openings with both native
+balances and a stable, eligible encounter profile. A band mismatch still counts
+in prediction error. The table separates pre-pull readings from readings taken
+at combat start. It measures forecast accuracy regardless of the spells cast.
+
+**Moving Holy Strike** isolates the effect of changing strike times on those
+physical swings. A single eligible swing is enough because the comparison
+assumes the rank 1 reduction of 2%. It requires a same-level replay without
+issues, no player death, a rank 1 pull snapshot, Righteous Fury carried into
+the pull without changes and a matching Iron Creed application or refresh
+within 25 ms of each successful strike. The comparison undoes the recorded
+reduction before applying six-second windows to both schedules. Overlapping
+windows count once. Positive values mean more damage taken with the suggested
+timing. The comparison does not affect search ranking.
+
+**Recovery after payment** uses the first uncapped native reading strictly after
+payment and before five seconds, then the balance before the next paid cast.
+It subtracts logged returns between those readings, including returns already
+reflected in the final reading. This check requires a snapshot with both regeneration
+rates and does not need the cost of the first spell. Its sample count differs from
+the prepayment comparison. A positive difference does not prove an unlogged proc.
+For intervals longer than five seconds, the report also tests three extra amounts
+of recovery using each pull's positive spirit rate. Closer and farther compare
+absolute errors against the unadjusted prediction. Ties count in neither column.
+These scenarios do not change the mana available to the rotation search.
+
+**Regeneration between payments** compares the prepayment balances of consecutive paid
+casts. The first cost comes from the modeled spell rank. Logged mana returns after the
+first payment and before the next one are subtracted in native event order. A free cast
+does not restart the five-second rule. The report excludes capped or missing balances,
+observed mana cap changes and overflow. The spirit rate uses the pull's same-level
+snapshot when available, then the reference snapshot, then the character model.
+The extra rate is the difference between total and casting regeneration.
+
+If a Holy Shield cast matches the recorded application within 25 milliseconds, an
+early removal with one last known charge ends the estimate of extra block refunds.
+Later logged refunds remain in the replay. Moving the cast outside that tolerance
+uses the simulated charges to estimate additional returns.
+
+**Consecration ranks** counts native cast successes by spell ID, including pulls excluded from replay.
+It changes only the last Consecration in each eligible pull, once per cheaper comparable rank.
+The alternatives preserve cast timing and verified payment order. Compare ending mana with the
+spell cost difference to see how much of the saving survived the mana cap. The threat difference
+is a total for that pull. It cannot show whether an individual enemy would have switched targets.
+
+**Dungeon alternatives** runs 512 paired trials per setup across all matched pulls, including those where the recorded sequence was unaffordable. It generates new casts from each trial's mana and cooldowns. A missing native pull, log change or overlap starts a new sequence at its recorded mana percentage. Each pull uses its measured enemy inputs with model defaults for missing values. Each sequence carries absolute mana, allows passive recovery during recorded gaps and credits spirit five seconds after the last mana payment. Extra drinking up to 40% mana uses a continuous 5% of maximum mana per second. The threshold is a comparison scenario. The report holds pull lengths and recorded gaps fixed, resets health and cooldowns each pull and excludes external healing. Positive seconds saved mean less simulated extra drinking. The intervals measure simulation noise only.
+
+**Consecutive pulls** compares the recorded sequence, the threat search and the reserve search on each clean replay. Each also gets variants that omit the last Consecration, use a cheaper final rank or omit all Consecrations. Every sequence must still meet the pull's prevention requirement. The search carries absolute mana forward, caps it at the next pool and replays each candidate at that balance. It drops dominated paths and keeps up to 64 by accumulated threat per elapsed second. This bounded search can miss a better sequence.
+
+The elapsed time includes fixed fight lengths, recorded gaps and extra drinking. A gap credits spirit regeneration five seconds after the last mana payment, with no assumed drink during the gap. If a cast would fail for mana, the drinking scenario adds enough time before that pull to fund the schedule at an assumed 5% of maximum mana per second. This continuous approximation omits tick timing. The first pull always starts at its recorded or projected balance. The comparison without extra drinking rejects unaffordable sequences. Other conditions, including initial cooldowns, come from each replay. A failed replay, missing pull, overlap or log boundary interrupts the sequence. These estimates cannot establish a faster clear.
+
+**Prediction accuracy** shows mean signed and absolute errors. A historical baseline predicts duration and the fraction of maximum mana spent from prior pulls of the same profile in this report. The live advisor uses the installed profile's median simulated net spend and duration, the player's opening mana and observations made during combat. Live errors cover the configured character across the retained history, including other zones, builds and player choices. They can include changes in rotation or group composition. They do not update spell coefficients.
+
+The mana audit compares prepayment balances on instant casts at the exported level. Expand each pull for modeled costs, recorded gains, regeneration boundaries and the native balances of unaffordable casts. A cast-time spell reports its native balance at completion. The replay charges Hammer of Wrath at completion and uses the observed duration when the native start matches. Warchief's Blessing contributes the saved tooltip rate when the pull starts with the buff in a confirmed party instance. A Holy Shield activation within 25 ms of the recorded start retains the logged refund during that window. A different cast schedule still depends on modeled charges. The audit never supplies extra mana to make a failed replay pass.
+
+Encounter trials run 2,000 fights per setup with a shared seed. Each gear or talent variant follows the equipped Fury schedule, skips unaffordable casts and gets no outside healing. The missed-cast fraction measures how often a planned cast fails for mana. The schedule already accounts for expected mana availability. The simulation compares individual gear swaps and moving one point from Toughness to Anticipation when the saved tree permits it. It uses the exported character and median pull duration and starting mana. The rival threshold applies only to one attacker. The lowest TPS is the lowest sampled result.
+
+The adaptive comparison uses equipped gear and the same enemy and melee rolls as fixed Fury. Each fight checks mana, the global cooldown, spell cooldowns, seal and debuff state, and Holy Shield charges at intervals of at most 0.25 seconds. Retry Fury rechecks affordability each interval. Delay withholds Consecration when paying for it would leave too little mana for Holy Shield due within five seconds. Downrank tries the highest affordable learned rank that preserves that reserve. All ranks share a cooldown. Only ticks within the fight contribute threat.
+
+On one target with Wisdom data, three additional plans use the same reserve and rank rules. Judge Wisdom opens with Wisdom and tries to switch back to Fury once the debuff lands. Hold Wisdom waits until 50% mana or five seconds remain. Late Wisdom starts with Fury and tries the hold strategy once at or below 30% mana with at least 15 seconds left. Seal and debuff returns roll independently on eligible events. Judging Wisdom gives up Fury's direct Judgement threat. The debuff can keep returning mana after resealing. The table counts usable returns after the mana cap.
+
+The report suggests the highest mean threat per second among adaptive plans whose paired 95% interval exceeds fixed Fury and whose observed death and rival-loss counts do not increase. Fixed Fury remains the default if none qualify. The intervals cover simulation noise for each comparison. They do not establish the best possible thresholds or account for testing several plans. The recommendation assumes the displayed duration and does not value mana for a subsequent pull. It does not change the in-game rotation panel.
+
+Trials sample Krol'dok Resolve and Stamina stacks using measured rates with 20 prior observations at 75% and 50% respectively. Resolve uses the profile's mean healing per block. Shadow Oil uses the observed bolt ratio and mean damage when a majority of the group's starts show that coating. This assumes immediate bolts. Active trinket use is excluded. The confidence intervals omit uncertainty in mechanics, fitted rates and encounter inputs.
+
+For each replay without warnings, the report compares the highest threat found with a sequence that finishes with at least the replay's modeled mana. Both keep utility casts fixed and preserve modeled damage prevention. Mana may fall below the target during combat. The search checks the final balance after regeneration and refunds. A gap requires consecutive native pull numbers in the same log. The model starts each pull independently and makes no assumption about drinking or regeneration between pulls.
+
+Pass a single dungeon export with `--inputs`. The report shows recorded casts, hostile damage, mana readings and target tanking samples. Each pull gets its own timed search. The search preserves utility casts and requires the replay's modeled damage prevention. It can use more mana. Rows with global cooldown warnings are excluded from the combined threat estimate.
+
+```powershell
+.venv\Scripts\python pipeline\performance_report.py --inputs inputs\auto\Blackfathom_Deeps_20261211_1609_snap79.json
+```
+
+`--out` sets the Markdown path (default `inputs/dungeon-performance.md`). Use `--sv` for another SavedVariables file and `--logs` for one or more native log paths. When the character level differs from the recorded level, supply the same pulls exported at the recorded level with `--reference-inputs`. Without that reference, the report still shows recorded observations.
+
 ## Recorded pulls against other priorities (`rotation_report.py`)
+
+Both reports include a separate single-target projection. The model averages the export's single-target encounters, uses the snapshot's formula damage and starts with ready cooldowns and either no seal or a fresh Fury. It compares five policies at four mana levels and ten target lifetimes. All use the same spell order. A winner must preserve Fury's ending mana and net damage. These are sampled decisions, not exact lifetime thresholds.
+
+The projection uses the most common recorded haste multiplier among single-target pulls, with missing readings treated as 1. It models regular swings, extra attacks, Reckoning, landed Holy Strikes and Fury judgements, and one opportunity per Consecration cast. The spellbook supplies mana per return. The ordinary replay still uses observed return timestamps. The projection uses expected mana, so a real cast may be unaffordable when a roll fails.
+
+The addon table uses the nearest tested mana and duration for a single enemy. A Wisdom recommendation must also win at half both estimated return rates and with a flat Seal prior. The hint waits for a falling health sample over at least two seconds and checks tanking, mana for the seal, Judgement and Fury, and Judgement availability. It reassesses as mana changes. A target change resets the health estimate. Combat API availability needs verification on Forever.
 
 Replays your recorded pulls with the shared priorities and a timed search, and compares the threat with what you did.
 
@@ -278,6 +439,12 @@ Replays your recorded pulls with the shared priorities and a timed search, and c
 ```
 
 `--reference-inputs` is the export of the character at the level of the recorded pulls, needed when `--inputs` is at another level. `--report` writes the Markdown comparison, `--json` every proposed and recorded cast with its time, and `--addon-data` the in-game panel's table (`RotationData.lua`). `--step` (default 0.5 s) and `--beam-width` (default 128) set the timed search, and `--refine` repeats it at half the step and twice the width. `--formulas` takes damage and hit chances from game formulas, and `--sv` and `--logs` override the export's sources.
+
+The rotation comparison repeats the selected shared priority with minimum gaps of 250 and 500 milliseconds between spell starts. These scenarios test the effect of staggered inputs when the simulation could otherwise cast several spells together. Fixed utility casts stay at their recorded times. The simulator checks mana, cooldowns and eligibility again after each delay. The comparison leaves the addon order unchanged. The JSON stores these results under `spacing_trials`.
+
+The next table tests whether changing the order helps at each gap. It searches the same candidate orders and reserve settings. For each held-out pull, both the original and revised order are selected using the other pulls, then run on the held-out pull at the same gap. The profile's combat calibration stays fixed, so this tests order selection only. The held-out count excludes comparisons where either order cannot preserve fixed casts. A single pull has no held-out comparison. The JSON includes the fitted order and each paired result.
+
+Named boss replays include the entire pull. The single-boss duration and mana estimates require one confirmed kill, at most one recorded attacker and a pull end within half a second of the kill. These checks exclude cleanup after a boss and pulls that ended before the kill. When fewer than two eligible runs remain at the current level, the advisor uses its general objective plans. A measured lifetime for a matching boss NPC can still inform the opening seal.
 
 ## A made-up fight (`rotation_theory.py`)
 
@@ -322,7 +489,7 @@ Counts dodge, parry, miss, glancing and crit for your attacks by enemy level min
 
 ## Background refresh (`fpl_refresh.py`)
 
-Rebuilds the gear scores and rotation orders from the latest snapshot and the most recent dungeon run recorded with logging, and installs them. They show in game after the next `/reload`.
+Writes `inputs/auto/<dungeon>_<date>_<time>_performance.md` for the newest successful export. Both addon tables use the latest snapshot and the most recent run that supports gear scores and rotation orders. If the run was recorded at a different level and no reference for those pulls at that level is available, the refresh tries older runs for both tables. If none qualify, it keeps both previous tables. Installed changes appear after the next `/reload`.
 
 ```powershell
 .venv\Scripts\python pipeline\fpl_refresh.py --watch
@@ -331,3 +498,47 @@ Rebuilds the gear scores and rotation orders from the latest snapshot and the mo
 `--watch` keeps running and refreshes after each save of the SavedVariables, checking every `--interval` seconds (default 15). `--no-deploy` builds the tables without installing them, `--fast` skips the rotation search's second pass, and `--sv` names another SavedVariables file. `tools\install-refresh-task.ps1` registers `--watch` as a scheduled task at logon, and `-Remove` deletes it.
 
 `tools\deploy.ps1` copies the addon into the game. `-Destination` is the installed addon folder (default: the `_forever_` AddOns folder under Program Files (x86)), and `-ScoreData` and `-RotationData` name the generated tables to install instead of `inputs\ItemScoreData.lua` and `inputs\RotationData.lua`.
+
+After three failed refresh attempts the watcher waits for a new save. To retry the same save after correcting an error, restart the watcher. It remembers successful refreshes and saves without usable runs across restarts.
+
+## Complete inventory sets
+
+`model/gear_sets.py` replays each supported land loadout on the encounter's starting mana fractions and
+durations. Each slot can keep its worn item. The search excludes hypothetical loot and checks copy and equip
+limits on the resulting set. It recomputes set thresholds, weapon speed, enchants and supported effects together.
+Unknown effects stay in the caveats. The mana objective maximizes mean ending mana subject to retaining 95%
+of equipped threat on average. Balanced uses Stamina equivalents. Survival maximizes mean relative change
+in time to death. Damage and threat use mean percentage changes in DPS and TPS.
+
+The generator enumerates up to 16,384 raw combinations and 65,536 combination and sample pairs per encounter.
+For larger inventories it retains the equipped set and up to ten leaders per goal as each slot is considered.
+This can miss a later set bonus or a swap that resolves an equip restriction. The report and addon label these
+searches as limited. Encounter sets without finite survival weights are in `extra_sets` so their other goals
+remain available without creating invalid tooltip weights.
+
+## Advisor duration checks
+
+The watcher writes `forecast-validation.json` and `accuracy.md` under `inputs/auto/`. An advisor row matches a
+unique native pull within two seconds of its start and three seconds of its duration. Duplicate matches, missing
+opening context, changes of profile, uncertain readings, addon errors and bosses with additional targets stay
+out of calibration. The offline mana comparison subtracts the opening spend forecast from native starting mana
+and clamps to the observed capacity. The opening and closing readings must be within one second of their
+respective boundaries. The comparison excludes final readings before payment or a later logged mana gain.
+The performance report still shows raw last readings.
+
+The combat readings table matches retained pull diagnostics to duration forecasts using the same start time,
+snapshot and duration rounded to tenths. It counts pulls with readable, hidden, mixed or unavailable readings.
+Missing records may mean a check was never attempted. A readable result does not establish that a spell
+was active or that the player had threat.
+
+The recent combat diagnostics table shows the last 20 retained account-wide pulls, newest first.
+It includes fights without a matching forecast and lists the access recorded for each check. An unspecified
+instance type can mean an outdoor fight or an older record. These diagnostics do not train the model.
+
+Within each zone, level and opening profile, the candidate is the median ratio of observed duration to the
+uncorrected estimate, limited to 0.75 through 1.25. Each test session uses only earlier sessions and needs at
+least three earlier pulls. Eight or more test pulls across at least two later log sessions must reduce mean
+absolute error by at least 10% before the generator exports a correction. The final ratio uses all eligible
+observations. The addon retains the original forecast for future comparisons. The revised prediction is a
+total pull duration, recorded once when a different measured profile is detected with at least the opening
+count and its estimate still exceeds elapsed time. Revisions never replace the opening prediction.

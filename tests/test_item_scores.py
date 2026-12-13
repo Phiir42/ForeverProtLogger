@@ -66,11 +66,12 @@ class ItemScoresTest(unittest.TestCase):
         self.cache["talents"] = g.TestTalents
         g.FPLGearScores = self.cache
 
-    def render(self, link=None, tooltip=None, duplicate=False):
+    def render(self, link=None, tooltip=None, duplicate=False, texts=None):
         g = self.game.G
         tip = tooltip or g.GameTooltip
         tip.SetText(tip, "Native item")
-        data = self.game.to_lua(dict(hyperlink=link or self.link, lines=[dict(leftText="Native item")]))
+        lines = [t if isinstance(t, dict) else dict(leftText=t) for t in (texts or ["Native item"])]
+        data = self.game.to_lua(dict(hyperlink=link or self.link, lines=lines))
         g.FPLTestItemPostCall(tip, data)
         if duplicate:
             g.FPLTestItemPostCall(tip, data)
@@ -185,6 +186,67 @@ class ItemScoresTest(unittest.TestCase):
         self.game.setLevel(59)
         self.game.fire("PLAYER_LEVEL_UP", 59)
         self.assertNotIn(BOSS, self.render())
+
+    def test_unseen_item_keeps_known_stats_and_shows_omissions(self):
+        self.plain_belt("ITEM_MOD_STAMINA_SHORT")
+        self.game.lua.execute("""
+            C_Item.GetItemStats = function()
+                return { ITEM_MOD_STAMINA_SHORT=12, ITEM_MOD_HIT_RATING_SHORT=15, UNKNOWN=4 }
+            end
+        """)
+        self.cache.ratings = self.game.to_lua(dict(ITEM_MOD_HIT_RATING_SHORT=dict(stat="Hit (1%)", per=10)))
+        for i in (1, 2):
+            self.cache.profiles[i].weights["Hit (1%)"] = 4
+        link = "|Hitem:20111|h[Vendor belt]|h"
+        texts = ["Vendor belt", "Use: Grow wings.", "(2) Set: More armor"]
+        lines = self.render(link, texts=texts)
+        self.assertIn(("  Boss", "+15.0"), lines)
+        self.assertIn(("Not counted: Use: Grow wings.", None), lines)
+        self.shift(True)
+        lines = self.render(link, texts=texts + ["Equip: Improves your chance to hit by 2%."])
+        self.assertIn(("  Boss", "+17.0"), lines)
+        self.assertIn(("Not counted: UNKNOWN 4", None), lines)
+        self.assertIn(("Not counted: candidate set bonuses", None), lines)
+
+    def test_two_hands_and_higher_level(self):
+        self.game.lua.execute("""
+            C_Item.GetItemInfo = function(link)
+                return "Hammer", link, 2, 60, 59, "Weapon", "Mace", 1, "INVTYPE_2HWEAPON"
+            end
+            C_Item.GetItemStats = function() return {ITEM_MOD_STAMINA_SHORT=12} end
+        """)
+        for slot in (16, 17):
+            self.cache.equipped[slot].stats = self.game.to_lua(dict(Stamina=3))
+        self.shift(True)
+        lines = self.render("|Hitem:20112|h[Hammer]|h")
+        self.assertIn((HEADER, "vs both hand slots"), lines)
+        self.assertIn(("  Boss", "+6.0"), lines)
+        self.assertIn(("Requires level 59", None), lines)
+        self.assertTrue(any("weapon damage" in t for t, _ in lines))
+
+    def test_unseen_effect_requires_matching_text(self):
+        self.plain_belt("ITEM_MOD_STAMINA_SHORT")
+        self.game.lua.execute("C_Item.GetItemStats = function() return {} end")
+        self.cache.previews = self.game.to_lua({273840: dict(text="Equip: Test", scores=[dict(slot=6, delta=5)])})
+        link = "|Hitem:273840|h[Eye]|h"
+        self.assertIn(("  Boss", "+5.0"), self.render(link, texts=["Equip: Test"]))
+        lines = self.render(link, texts=["Equip: Different effect"])
+        self.assertNotIn(("  Boss", "+5.0"), lines)
+        self.assertIn(("Not counted: Equip: Different effect", None), lines)
+
+    def test_weapon_damage_and_speed_without_other_stats(self):
+        self.game.lua.execute("""
+            C_Item.GetItemInfo = function(link)
+                return "Sword", link, 2, 40, 38, "Weapon", "Sword", 1, "INVTYPE_WEAPON"
+            end
+            C_Item.GetItemStats = function() return {ITEM_MOD_DAMAGE_PER_SECOND_SHORT=15} end
+        """)
+        self.cache.slots.INVTYPE_WEAPON = self.game.to_lua([16])
+        self.cache.equipped[16].stats = self.game.to_lua(dict(Stamina=3))
+        self.cache.profiles[1].weapon = self.game.to_lua(dict(speed=1.8, dps=13, per_dps=5, per_second=-10))
+        lines = self.render("|Hitem:20112|h[Sword]|h", texts=[dict(leftText="20 - 40 Damage", rightText="Speed 2.00")])
+        self.assertIn(("  Boss", "+5.0"), lines)
+        self.assertNotIn(("  Pack", "+5.0"), lines)
 
     def test_approximate_only_for_plain_items_with_modeled_stats(self):
         self.game.lua.execute("""

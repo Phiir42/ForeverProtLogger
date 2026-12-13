@@ -4,7 +4,17 @@ A WoW: Forever addon (`/fpl`) and Python companion scripts. Together they feed t
 
 The [project vision](docs/project-vision.md) describes the local character simulator, encounter-specific gear scores in item tooltips, and rotation optimization. For work with Codex or Claude Code, see the [shared instructions](AGENTS.md) and [project handoff](workflow/HANDOFF.md).
 
-## Status (0.5.6)
+## Status (0.5.59)
+
+The watcher updates [prediction accuracy](inputs/auto/accuracy.md) and [enemy profiles](inputs/auto/enemy-profiles.md) locally. Open **Dungeon alternatives** in a performance report to compare gear, talents and rotations across a recorded run. The [PC tools guide](docs/pc-tools.md#dungeon-history-dungeon_historypy) explains the evidence and assumptions.
+
+The background refresh updates [Wisdom calibration](docs/pc-tools.md#wisdom-calibration-wisdom_calibrationpy) after a save. Open `inputs/auto/wisdom-validation.md` for predicted and observed returns. The dungeon, rotation and gear reports include **Gear and Wisdom**, which compares single-item swaps at the same starting mana percentage and duration.
+
+Open `inputs/auto/defense-validation.md` for defensive talent and item measurements. Each [dungeon report](docs/pc-tools.md#post-dungeon-performance-performance_reportpy) includes a mana audit for same-level replays and simulated survival, mana and threat outcomes for each encounter profile with starting mana data.
+
+Read **Adaptive rotation** for one fight and **Consecutive pulls** for a series of fights. The latter carries mana between pulls and compares extra drinking with continuing immediately after the recorded gap. **Prediction accuracy** separates historical estimates from forecasts scored during play.
+
+Use `/fpl rotation` to see the next spell. With a current rotation table, the advisor can show a cheaper Consecration rank, reserve mana for Holy Shield and switch seals. The time estimate is for the current target. **Save mana**, **Build threat** and **Recover threat** require readable party data. The panel only recommends actions. Its new combat readings still need verification on Forever.
 
 Item tooltips compare a bag item or an item link with your equipped gear for each recorded encounter. The score table also holds each worn item's own value, which is what taking it off would lose. See [Encounter gear scores](#encounter-gear-scores).
 
@@ -56,11 +66,23 @@ Everything the addon records stays in memory until you `/reload`, log out or dis
 
 ## Encounter gear scores
 
+Cursed Murloc Eye estimates 2 Shadow damage per landed melee swing, Holy Strike, Judgement of Fury or Consecration tick per target. It uses 8 damage against the [Blindlight tribe](https://warcraft.wiki.gg/wiki/Blindlight_tribe) in Blackfathom Deeps (NPCs 4818–4820 and 6243) and enemies with Murloc in their name. The score uses the share of eligible hits on those targets in each profile. Unrecognized enemies receive the base damage. The estimate assumes no cooldown, resistance, critical bonus or extra triggers from seals, retaliation or other procs. Trigger eligibility still needs an equipped combat log.
+
+Use `/fpl gear` out of combat to see the balanced gear changes for each recorded encounter. To focus on one fight, try `/fpl gear damage ghamoo-ra` or `/fpl gear mana 2-4`. The goal can be `balanced`, `survival`, `damage`, `threat` or `mana`. The encounter is optional. Use its name or `1`, `2-4` or `5+`. The addon lists swaps from the equipped set and their saved bag or bank locations. Check the tradeoffs before changing equipment. The addon never equips items.
+
+The PC compares complete sets on land. It checks distinct item copies, equip limits and set thresholds across all changed slots. Very large inventories use a limited search, marked in the output. Mana selects the most ending mana among sets with at least 95% of your equipped threat on average. Damage, threat and mana can still be compared when healing and absorbs cover incoming damage. Survival and balanced scoring require finite modeled time to death.
+
+The command and the **Best gear sets** section of the generated report show the mean change in Stamina equivalents, time to death and threat over each encounter's pulls. The combined Stamina score determines the winner. The search uses land movement and the same shield and weapon requirements as the tooltips. It skips combinations without a finite time to death. Check the saved inventory before changing gear. The command lists all changes together and stops showing the old comparison once your equipment changes.
+
+A boss name includes all recorded variants. For example, `/fpl gear damage geilhast` compares the available fights and `/fpl gear damage geilhast with adds` selects only kills with multiple attackers. Other pulls include incomplete encounters and mismatched pull and kill times. Automatic single-boss buff advice uses only the plain boss entry. When adds join, the rotation follows the pack size. Aura advice uses the current enemy count if the log shows that count while the boss was alive, with at least two seconds and two incoming swings observed.
+
 Hover a bag item or chat item link. Each row gives the change from the equipped item in **Stamina equivalents**, combining modeled survival and threat. Positive favors the candidate. A ring or trinket uses the best legal replacement slot for each encounter. The header names the worn item it replaces, and a pull size scored from fewer than 3 pulls is grey with its pull count. An amber "Estimate from stats only" line marks a score from the item's stats alone. Hold Shift for the details: the source dungeon and combat level, the slot each encounter replaces, and caveats for item effects or set bonuses outside the calculation. A zero can occur when both items provide benefits the model cannot value.
 
 Hover an equipped item (in the character pane, or a chat link of a worn item) to see "FPL item value / equipped": one row per pull size with what the item is worth, the Stamina equivalents you would lose by taking it off (whole numbers from 10, one decimal below). Below that, "Best upgrade" lists the best scored bag or bank item for the slot per pull size ("+1.2 <name>"), when any beats the worn item. Rings and trinkets use the slot you hover, and a candidate counts for the slot it scored best in. Movement speed counts in every value (time spent moving between mobs is time without swings), and swim speed gets an indented "underwater" line under each pull size, in upgrades and equipped values alike. A weapon's value counts its damage and speed against bare hands (where bare hands would make Seal of Fury's absorbs cover all the modeled damage, that pull size keeps the stats-only value and says "Weapon damage and speed not counted"), and a slaying enchant adds an indented line under each pull size with what it adds against that kind of enemy ("vs beasts (Beastslaying +6)"). Hold Shift for the dungeon and combat level, the item's caveats (for example a shield's block chance and Holy Shield, which its value leaves out, or an effect the model leaves out, named by when it would matter, such as "Mounted, not in combat"), and "No scored upgrade in your saved bags" when nothing beats it. Hold Shift before you hover: pressing it over an open tooltip doesn't redraw it. A score table built before worn values were added shows "FPL upgrade score / equipped" with only the best upgrades.
 
-Items scanned in bags or the bank receive whole-loadout swap scores. A first-seen piece with readable plain stats can display an **Approximate stat comparison** immediately. This uses per-encounter stat weights and includes modeled effects lost by removing the worn armor, such as hit or a known set threshold. New weapons, shields, items with special effects and unknown stat conversions need a saved scan and a score rebuild. If the character, level, equipped variants or talents change, rebuild for the new loadout.
+Hover loot, a vendor item or a chat link to compare it before you own it. FPL reads the displayed variant from the game and applies the latest encounter weights. It flags omitted effects and requirements in amber. Hold Shift before hovering for the full list. A piece with no readable modeled stats or recognized effect gets no numeric estimate. Cursed Murloc Eye and Satchel of Potions have separate previews when their effect text matches.
+
+Weapon estimates use the change in damage per second and swing speed when both weapons have readable values. Two-handed items replace both hand slots. The estimate omits changes to shield mechanics. New set bonuses and unique group limits need a full check. Items scanned in bags or the bank receive whole-loadout swap scores when supported. If the character, level, equipped variants or talents change, rebuild for the new loadout.
 
 A trinket's use effect counts when `constants.yaml` lists it under `use_effects` with what one use is worth, read from the combat logs. The score counts one use per cooldown of dungeon time, spread over the pulls: with a pull every `PULL_INTERVAL` seconds (the export's mean start-to-start time, 71 s in Zul'Farrak), a 10-minute trinket is ready in about 1 pull in 8. Satchel of Potions is listed: per use, 80 health and 188 mana on average, from Phiir's 62 uses (Healing Potion, Restore Mana, Speed, or about 220 Nature damage to yourself). Its tooltip row says "Use effect averaged over pulls". Dog Whistle isn't listed: its hound dealt a median of 83 damage per summon over 35 summons, and its threat is the hound's, so it still counts as nothing.
 
@@ -85,7 +107,39 @@ For a subsequent run, use `/fpl snapshot` to capture new bag gear, then `/reload
 
 ## Commands
 
+### Post-dungeon performance
+
+The background refresh writes `inputs/auto/<dungeon>_<date>_<time>_performance.md` for the newest run it can export. Its filename is in `inputs/auto/last-refresh.md`. The report still runs when the gear model cannot score the dungeon or the rotation search cannot find one priority for every pull.
+
+To review a single dungeon export separately, run the following from the repository root with your export path.
+
+```powershell
+.\.venv\Scripts\python.exe pipeline\performance_report.py --inputs inputs\auto\Blackfathom_Deeps_20261211_1609_snap79.json
+```
+
+Open `inputs/dungeon-performance.md` or choose a path with `--out`. The report accepts the rotation comparison's `--sv`, `--logs` and `--reference-inputs` options. Supply a reference for the same pulls at the recorded level when projecting a different level.
+
+In **Mana for the next pull**, compare threat and mana saved by keeping at least the replay's ending mana. Both searches preserve modeled damage prevention. The cast review shows the sequence to use when saving mana changes the recommendation.
+
+**Single-target seal decisions** compares Fury, Crusader and Wisdom by starting mana and time remaining. Expand the tables for threat, ending mana and damage. The rotation panel uses the PC table when it can read one enemy's falling health, your mana and tanking status. It keeps the ordinary priority when those readings are unavailable. Run the rotation export with `--addon-data` or let the background refresh generate the table.
+
+To compare talent changes on the same pulls, run the [talent optimizer](docs/pc-tools.md#talent-comparison-talent_optimizerpy).
+
+```powershell
+.\.venv\Scripts\python.exe pipeline\talent_optimizer.py --inputs inputs\auto\Blackfathom_Deeps_20261211_1609_snap79.json
+```
+
+Open `inputs/talents.md` for threat and defense recommendations. The report separates your saved point budget from hypothetical Legacy allocations. Use `--legacy-points 0` to compare only the points recorded on your character.
+
+The first table uses combat log damage, mana readings and casts. The addon records changes in your current target's threat readings. The tanking fraction counts usable readings, so it cannot tell you how long you held threat across the pack.
+
+The Effects section lists debuffs on you and effects other players or pets placed on enemies you fought. Expand a pull to see casters, targets, spell IDs, known ranks, timing, stack changes and overlapping hits. The summary counts effect records, so refreshing an effect does not add a second record. The native log labels some beneficial spells as debuffs. Missing events can leave the start or end uncertain. See [pull records](docs/pc-tools.md#pull-record-schema-1) for the exported fields.
+
+The second table compares two simulations on the selected snapshot. The timed search knows when the pull ends and can spend more mana. Check ending mana and the cast changes before trying a sequence. An asterisk marks a replay that conflicts with the modeled global cooldown. These comparisons are excluded from the total threat change. The cast review explains missing comparisons and the report lists excluded export records.
+
 ### Rotation comparison
+
+When the export records a 1.15 haste multiplier at pull start, replay and search use a 1.304 s global cooldown after Consecration, Holy Shield, Seal of Fury, Seal of the Crusader, Righteous Fury and Blessing of Kings. The model assumes that haste lasts for the pull and applies it to any remaining global cooldown from a cast just before combat. Holy Strike keeps its 1.5 s global cooldown. Individual spell cooldowns and the saved cast time of Hammer of Wrath stay unchanged. See the [timing measurements](docs/parser-validation.md#warchiefs-blessing-and-the-global-cooldown-2026-12-11) for the sample sizes and mana limitations.
 
 Run this from the repository root to compare the current gear and talents with the casts recorded in Zul'Farrak. The single-instance exports must cover the same combat window. Use the combat-level export as both character and reference to analyze the original build.
 
@@ -120,7 +174,60 @@ Enemies dodge and parry about half as often as in Classic: 0.51 and 0.64 of the 
 
 ### Rotation in game
 
-The addon ships with the orders the model chose for each pull size and fills them from your spellbook in game, so they follow your level, ranks and new abilities with no PC step. To rank them against newer fights, add `--addon-data inputs\RotationData.lua` to the rotation comparison, then run `.\tools\deploy.ps1` and type `/reload` in game. The frame names a new damaging ability the model hasn't ranked yet. A small dark panel shows the next ability with its icon, then the order for the pull size with an icon and the condition for each ability, and the mana notes. The badge at the top right gives the pull size, with a question mark while it is a guess. Drag the panel to move it; `/fpl rotation lock` stops that, `/fpl rotation scale` sizes it and `/fpl rotation reset` puts it back. Out of combat with no enemy targeted it fades to 60%. Out of combat the action bar also glows Righteous Fury, the blessing and the paladin aura the model values most for the pull size when they aren't up; an aura another paladin gives you is skipped. The settings page (`/fpl options`) has these and the other on/off settings, and the minimap button opens it with a left-click and shows or hides the panel with a right-click; with EllesmereUI's minimap the button sits in its addon button group. The next-ability mark follows your own casts; if the game hides them in combat, the frame says so and keeps the list. Each pull records which reads the game allowed, and `/fpl rotation reads` shows the last one. The [addon design](docs/addon-design.md#rotation-display-rotationlua) has the details and what still needs an in-game check.
+The addon ships with the orders the model chose for each pull size and fills them from your spellbook in game, so they follow your level, ranks and new abilities with no PC step. To rank them against newer fights, add `--addon-data inputs\RotationData.lua` to the rotation comparison, then run `.\tools\deploy.ps1` and type `/reload` in game. The frame names a new damaging ability the model hasn't ranked yet. A small dark panel shows the next ability with its icon, then the order for the pull size with an icon and the condition for each ability, and the mana notes. The badge shows Single trash, Single boss, 2-4 mobs or 5+ mobs. Auto mode follows the current count and marks unknown counts explicitly. A named boss requires a matching encounter ID, creature ID or name. The generator models any missing pull sizes from your character export. Drag the panel to move it; `/fpl rotation lock` stops that, `/fpl rotation scale` sizes it and `/fpl rotation reset` puts it back. Out of combat with no enemy targeted it fades to 60%. Out of combat the action bar also glows Righteous Fury, the blessing and the paladin aura the model values most for the pull size when they aren't up; an aura another paladin gives you is skipped. The settings page (`/fpl options`) has these and the other on/off settings, and the minimap button opens it with a left-click and shows or hides the panel with a right-click; with EllesmereUI's minimap the button sits in its addon button group. The next-ability mark follows your own casts; if the game hides them in combat, the frame says so and keeps the list. Each pull records which reads the game allowed, and `/fpl rotation reads` shows the last one. The [addon design](docs/addon-design.md#rotation-display-rotationlua) has the details and what still needs an in-game check.
+
+Before a pull in a dungeon or raid, Prep shows carried elixirs, food and armor kits that still apply. The section disappears when there is nothing to use or combat starts. All reminders are visible by default. Drag the unlocked panel's bottom-right corner up or down to change how many reminders you see. With fewer than two reminders, vertical dragging changes the number of rotation rows instead. Drag sideways to adjust width.
+
+### Before the pull
+
+With pull size on Auto, target a living hostile boss to preview its opening seal. The simulator compares Crusader and Fury at different mana levels one global cooldown before contact. It accounts for the cost saved by keeping an active Fury. When mana is hidden, the panel keeps an existing Fury or Crusader and otherwise uses the full-mana choice. Once the recommended seal is active, the panel suggests Judgement on pull. The addon never casts for you.
+
+With Seal of Fury active, a plus sign between two abilities means you can press the two highlighted buttons together. The panel can pair either Judgement with Holy Strike, Holy Shield or Consecration. When mana is hidden, both spells must be usable. Two paid spells can appear together only when full-rank Consecration is usable and its verified cost covers both spells and any Consecration reserve.
+
+The recommended aura glows on the stance bar and on regular action buttons holding the learned rank. A separate aura reminder stays in combat until your aura changes. If the client hides your buffs, the addon checks the stance bar, the last readable auras and successful aura casts.
+
+The following macro button glows for all three Consecration ranks. SHIFT and CTRL appear over the button for ranks 1 and 2 when the client exposes the macro text. The panel repeats the modifier when the visible macros agree. The normal press casts the highest learned rank. Leave the modified key combinations unbound elsewhere.
+
+```text
+#showtooltip
+/cast [mod:shift] Consecration(Rank 1); [mod:ctrl] Consecration(Rank 2); Consecration
+```
+
+If the macro is on 1, check Shift+1 and Ctrl+1 in Keybindings. Action Page 1 and Pet Action Button 1 can take priority over the macro. Keep 1 bound and clear or reassign the conflicting shortcuts. Try holding Shift while clicking the button to test the macro independently of the keyboard shortcut.
+
+Leave the final Consecration without a rank number to follow new ranks. An explicit final rank keeps casting that rank. If the panel recommends full rank and only an older fixed rank is available on the macro, it reminds you to remove the final rank number. A missing lower rank gets a separate message. `/fpl rotation check 1` lists the recognized macro slots and rank assignments and flags a normal press below your highest learned rank.
+
+If a number-row key points to the glowing macro and its modified shortcut selects another action, the panel suggests Shift-click or Ctrl-click. This requires readable active bindings to a main action button or a named left-click button. The addon leaves your bindings unchanged.
+
+After combat, `/fpl rotation reads` lists the last pull's readable Consecration casts with the most recent rank hint, modifier and button match. A hint expires after half a second. For paired hints the addon counts second casts within 500 ms and later casts up to one second separately. The PC accuracy report shows the profile, first cast and delay to the other spell after a save. It counts either order and checks ranks separately.
+
+Run `/fpl rotation check 1` to see the active bindings for 1, Shift+1 and Ctrl+1. Substitute another letter or number to check that key. The command also shows the configured binding when an override changes it. An unbound modifier combination can reach the macro. “Unavailable” means the addon could not read the binding. This check never changes bindings.
+
+### Rotation objectives
+
+Speed, Sustain and Survival use the median duration of at least two successful policy simulations for the same encounter or attacker band at your level. The addon selects those plans in the matching zone with a reliable count. Outside it, with adds on a boss, or without enough samples, it uses the generic plans. Threat keeps the shared priority selected from replay.
+
+The encounter plans simulate 25%, 50%, 75% and full opening mana. The addon selects the nearest starting percentage once per pull. If mana is hidden at combat start, it can use a reading from the last 1.25 seconds before combat unless you cast in between. Without either reading it keeps the full-mana plan. Live affordability checks still apply.
+
+For a missing or expiring blessing, Speed chooses the highest modeled damage, Threat chooses the most threat and Sustain chooses the most ending mana. The addon checks the encounter and learned ranks first. Auto and Survival use the balanced stat weights. If the comparison is incomplete, the addon uses matching weights when available, then Kings, Might and Wisdom in that order.
+
+When your blessing is missing, the comparison deducts each spell's mana cost from the same starting balance. This requires every choice to be affordable on every sampled pull. Otherwise, or for an expiring blessing, the addon uses the comparison starting already buffed at the same mana percentage.
+
+Sustain compares learned Consecration ranks and skipping the cast. It chooses the lowest modeled mana spend among tested orders that retain at least 90% of the fastest order's modeled ability damage. With readable mana it protects the larger of the next trash pull's budget and the cost of Holy Shield due within five seconds when choosing Consecration. If that constraint rules out the damage target, it chooses the highest damage under the constraint. Other spells can still spend the reserve.
+
+Keep the lower ranks on your bars if you want their buttons to light up. When mana is hidden, the addon uses the plan calculated without the trash reserve. It drops below the planned rank only when the client reports insufficient mana and confirms a cheaper rank is usable.
+
+For auras, Auto and Sustain use the balanced encounter score. Speed favors damage, Threat favors threat and Survival favors damage prevented after absorbs and healing. These comparisons use your learned ranks in the matching zone. If no aura scores positively and you have no aura active, the panel suggests Retribution or Devotion, skipping auras another paladin supplies. See [learned aura effects](inputs/auto/encounter-gear-scores.md) for the numbers.
+
+Choose an objective in `/fpl options` or use `/fpl rotation objective auto`. Auto prioritizes a threatened loss of aggro, then health below 35%. With a reliable count it can conserve mana when party threat is low or a solo pull would leave too little for one modeled trash pull. It favors damage against solo enemies at least eight levels below you. Other cases use the threat order. Replace `auto` with `speed`, `sustain`, `threat` or `survival` to choose manually. Urgent party threat still takes priority.
+
+The panel previews up to two currently ready follow-ups assuming your highlighted casts succeed. Cooldowns count down from observed casts. A kill count beside the estimate means the time comes from local history. Mana and party threat estimates require readable client values. The party percentage compares the highest party member with you on your current target. Equal threat can occur before an enemy changes targets. A question mark on a pack or "count uncertain" means some enemies could only be estimated.
+
+### Checking the advisor
+
+After a save, open [prediction accuracy](inputs/auto/accuracy.md) to compare the last 20 duration forecasts with recorded fights. If a pull grows, the opening and revised forecasts are scored separately against the same fight. The report shows which pulls can train a correction. Missing client readings stay unknown. The offline mana comparison uses the recorded starting mana and the expected spend saved at the start of the fight.
+
+The watcher tests duration corrections against later log sessions for the same character, level, dungeon and profile. A correction is limited to 25% in either direction. It needs at least eight test pulls across two later sessions and a 10% reduction in mean absolute error. A new table takes effect on the next UI reload.
 
 ### Background refresh
 
@@ -158,6 +265,7 @@ next `/reload`. The scripts run from this checkout, so keep it on a branch that 
 | `/fpl reset [snapshots\|pulls\|all]` | Delete recorded data after a Yes/No dialog: `snapshots` with the text archive, `pulls` with the buff descriptions, or `all` (the default), which also deletes the bank scan, probe output and error log. Settings stay, and snapshot and pull numbers keep counting up |
 | `/fpl autolog [on\|instance\|off]` | `on` enables all-zone logging (default), `instance` limits it to dungeons and raids, and `off` disables automatic control. Omit the argument to see the current setting and native logging state. |
 | `/fpl threat [on\|off]` | Toggle sampling or check the current or last sampled pull. Out of combat, also shows Righteous Fury and combat logging now. |
+| `/fpl gear` | Compare full sets by goal and optional encounter |
 | `/fpl rotation` | Show or hide the rotation panel (see [Rotation in game](#rotation-in-game)); `show` and `hide` (or `on` and `off`) set it |
 | `/fpl rotation help` | List the rotation commands with their current values |
 | `/fpl rotation auto\|boss\|1\|2-4\|5+` | Pick the pull size the panel follows; `auto` (default) counts the enemies on your threat table |
@@ -165,7 +273,8 @@ next `/reload`. The scripts run from this checkout, so keep it on a branch that 
 | `/fpl minimap [on\|off]` | Show or hide the minimap button |
 | `/fpl rotation lock` | Lock or unlock the panel's position |
 | `/fpl rotation scale <0.5-2>` | The panel's size |
-| `/fpl rotation reset` | Move the panel back to where it started, with width auto |
+| `/fpl rotation prep` | Toggle reminders for items in your bags |
+| `/fpl rotation reset` | Restore the starting position, automatic width and all prep rows |
 | `/fpl rotation width <n\|auto>` | The panel's smallest width; longer text still widens it |
 | `/fpl rotation fade` | Turn the 60% fade out of combat with no enemy targeted on or off |
 | `/fpl rotation eui` | Use EllesmereUI's accent colour and font (off by default) |

@@ -138,6 +138,28 @@ class ScorePipeline(unittest.TestCase):
                     "--out", self.score_file)
         self.install()
         game = self.game(snap)
+        gear = "\n".join(game.slash("/fpl gear"))
+        self.assertIn("Overseer Mugg (other pulls) (1 pull)", gear)
+        self.assertIn("Old Drape -> New Drape (bags)", gear)
+        self.assertIn("time to death", gear)
+        self.assertIn("loadouts scored: 1", gear)
+        survival = " ".join(game.slash("/fpl gear survival overseer mugg"))
+        self.assertIn("Overseer Mugg", survival)
+        self.assertNotIn("Twilight Commander", survival)
+        self.assertIn("Old Drape -> New Drape", survival)
+        self.assertIn("No recorded encounter", " ".join(game.slash("/fpl gear damage missing")))
+        self.assertIn("95%", " ".join(game.slash("/fpl gear mana")))
+        game.lua.execute("""
+            local cache = FPLGearScores
+            cache.extra_sets = {{label="2-4 attackers", samples=2, gear={tested=3, exact=false,
+                objectives={damage={lines={"Damage +2%"}}}}}}
+        """)
+        limited = " ".join(game.slash("/fpl gear damage 2-4"))
+        self.assertIn("limited search", limited)
+        self.assertIn("Damage +2%", limited)
+        self.assertIn("no survival score", " ".join(game.slash("/fpl gear survival 2-4")))
+        game.lua.execute("ForeverProtLoggerDB.bank = {time = 9999999999}")
+        self.assertIn("Newer records", " ".join(game.slash("/fpl gear")))
         hover = game.G.scoreFixtureHover
         text = hover(new["link"], new["item_id"])
         self.assertIn("FPL upgrade score  vs Old Drape", text)
@@ -145,8 +167,8 @@ class ScorePipeline(unittest.TestCase):
         game.lua.execute("IsShiftKeyDown = function() return true end")   # the details
         text = hover(new["link"], new["item_id"])
         self.assertIn("Krol'dok Stronghold, level 47 combat", text)
-        self.assertRegex(text, r"Overseer Mugg \(1 pull\)  \+\d")
-        self.assertRegex(text, r"Twilight Commander Zarmok \(1 pull\)  \+\d")
+        self.assertRegex(text, r"Overseer Mugg \(other pulls\) \(1 pull\)  \+\d")
+        self.assertRegex(text, r"Twilight Commander Zarmok \(other pulls\) \(1 pull\)  \+\d")
 
         game.lua.execute("""
             C_Item.GetItemInfo = function(link)
@@ -159,8 +181,24 @@ class ScorePipeline(unittest.TestCase):
         self.assertIn("vs Worn Chest", text)
         self.assertIn("Lost set effect outside score", text)
 
+        game.lua.execute("""
+            C_Item.GetItemInfo = function(link)
+                return "Cursed Murloc Eye", link, 3, 29, 24, "Armor", "Miscellaneous", 1, "INVTYPE_TRINKET"
+            end
+            C_Item.GetItemStats = function() return {} end
+            local tip = GameTooltip
+            tip:SetText("Cursed Murloc Eye")
+            FPLTestItemPostCall(tip, {id=273840, hyperlink="|Hitem:273840|h[Cursed Murloc Eye]|h",
+                lines={{leftText="Equip: Spells and attacks deal 2 Shadow damage. Deals 4 times as much damage to Murlocs."}}})
+            previewLines = {}
+            for i=1,tip:NumLines() do previewLines[i] = _G["GameTooltipTextLeft"..i]:GetText() or "" end
+        """)
+        self.assertIn("Modeled effect estimate", list(game.G.previewLines.values()))
+        self.assertNotIn("273840", gear)
+
         game.G.scoreFixture.links[15] = None
         game.fire("PLAYER_EQUIPMENT_CHANGED", 15, True)
+        self.assertIn("Cannot verify", " ".join(game.slash("/fpl gear")))
         text = hover(new["link"], new["item_id"])
         self.assertIn("Scores out of date", text)
         self.assertIn("Rebuild the scores on your PC, then /reload.", text)
@@ -192,12 +230,12 @@ class ScorePipeline(unittest.TestCase):
         text = game.G.scoreFixtureHover(cape["link"], cape["item_id"])
         self.assertIn("Zul'Farrak, level 47 combat", text)
         self.assertEqual(game.G.FPLGearScores.level, 48)
-        self.assertRegex(text, r"Gahz'rilla \(1 pull\)  -\d")
+        self.assertRegex(text, r"Gahz'rilla \(other pulls\) \(1 pull\)  -\d")
         self.assertRegex(text, r"Single target \(2 pulls\)  [+-]\d")
         self.assertRegex(text, r"\n  2-4 mobs  (?:[+-]\d|0\.0\n)")  # 3 pulls or more: no count shown; near 0
                                                                       # since the worn Drape's resistances count
         self.assertRegex(text, r"\n  5\+ mobs  -\d")
         profiles = game.G.FPLGearScores.profiles
         self.assertEqual({profiles[i].label: profiles[i].samples for i in range(1, len(profiles) + 1)},
-                         {"Gahz'rilla": 1, "1 attacker": 2, "2-4 attackers": 5, "5+ attackers": 8})
+                         {"Gahz'rilla (other pulls)": 1, "1 attacker": 2, "2-4 attackers": 5, "5+ attackers": 8})
         self.assertIn("FPL upgrade score  vs Desert Ziggurat Drape", text)

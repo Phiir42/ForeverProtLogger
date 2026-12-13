@@ -160,6 +160,25 @@ class TheoryTest(unittest.TestCase):
         self.ch = SimpleNamespace(model=m, spells=spells, char=char, bases=af.rank_bases(spellbook(), 147))
         self.fight = dict(MOB_LVL=45, N_MOBS=3, MOB_ARMOR=2050, MOB_SPEED=2.0, MOB_RAW_HIT=250, PHYS_SHARE=0.9)
 
+    def test_formula_wisdom_uses_weapon_base_speed_and_gear_opportunities(self):
+        self.ch.spells["Seal of Wisdom"] = dict(spell_id=20356, mana_cost=153, melee_mana=71, judgement_mana=46)
+        self.ch.weapon = dict(item_id=9, weapon=dict(speed=1.9))
+        self.ch.proc_rows = []
+        fight = dict(self.fight, N_MOBS=1)
+        base, _ = self.rt.rules_for(self.ch, self.data, fight)
+        changed, _ = self.rt.rules_for(self.ch, self.data, dict(fight, rotation_delta={
+            "Intellect": 10, "Extra attack chance": .15, "Spell power": 10}))
+        self.assertGreater(changed.max_mana, base.max_mana)
+        self.assertGreater(changed.wisdom.swings, base.wisdom.swings)
+        self.assertGreater(changed.actions["Holy Strike"].threat, base.actions["Holy Strike"].threat)
+        self.assertAlmostEqual(base.wisdom.seal["Melee"], .475)
+        self.ch.weapon = dict(item_id=10, weapon=dict(speed=2.4))
+        self.ch.char["SPEED"] = 2.4
+        self.data["CHAR"]["buff_independent"]["SPEED"]["value"] = 2.4
+        slower, _ = self.rt.rules_for(self.ch, self.data, fight)
+        self.assertAlmostEqual(slower.wisdom.seal["Melee"], .6)
+        self.assertLess(slower.wisdom.swings, base.wisdom.swings)
+
     def test_lower_rank_keeps_its_own_base_and_the_full_coefficient(self):
         rules, _ = self.rt.rules_for(self.ch, self.data, self.fight)
         low = rules.actions["Consecration (Rank 1)"]

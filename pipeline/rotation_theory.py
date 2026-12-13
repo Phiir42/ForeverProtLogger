@@ -11,7 +11,10 @@ multiplying Righteous Fury), not from the logs' averages.
 """
 import argparse
 import re
+from collections import Counter
+from copy import copy
 from dataclasses import replace
+from math import prod
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -19,10 +22,12 @@ import _paths  # noqa: F401  (model/ on the import path)
 import build_item_scores as gear
 import rotation_observations as observations
 from rotation_calibration import calibrate
-from rotation_report import CRUSADER, FURY, GROUND, JUDGE, SHIELD, STRIKE, SWIFT, priorities
+from rotation_report import CRUSADER, FURY, GROUND, JUDGE, SHIELD, STRIKE, SWIFT, priorities, pull_actions
 from rotation_search import Action, RotationRules, optimize, run_priority
 
 import ability_formulas as af
+import wisdom_calibration
+from rotation_search import WISDOM
 
 FORMULA_KEYS = ("SOF_BASE", "JOF_BASE", "HSTRIKE_BASE", "CONS_TICK", "HSHIELD_DMG", "OWN_MISS", "MOB_DODGE",
                 "MOB_PARRY", "GLANCE", "JUDGE_MISS", "JUDGE_CRIT", "CONS_MISS", "HSH_MISS")
@@ -73,13 +78,29 @@ def with_formulas(data, snap, char, mob_level):
     return {**data, "ASSUMPTIONS": {**data["ASSUMPTIONS"], **formula}}
 
 
+def sheet_haste(data, which):
+    """Attack speed multiplier already included in the selected sheet's UnitAttackSpeed."""
+    buffs = data.get("buffs") or {}
+    groups = ("kept", "removed") if which == "recorded" else ("kept",)
+    return prod(1 + (b.get("effects") or {}).get("haste_pct", 0) / 100
+                for group in groups for b in buffs.get(group) or [])
+
+
+def typical_haste(data):
+    """Use the most frequent known pull-start multiplier for both columns of --check."""
+    counts = Counter(p["haste"] for p in data.get("per_pull") or [] if not p.get("skip") and p.get("haste"))
+    return counts.most_common(1)[0][0] if counts else 1
+
+
 class Character:
     """The export's character and spellbook, ready for formula-based calibration."""
 
     def __init__(self, data, db, consts, which="buff_independent", overrides=None):
         self.data, self.which = data, which
-        self.snap, _, _ = gear.saved_character(data, db, consts)
+        self.snap, self.records, _ = gear.saved_character(data, db, consts)
         self.spells = observations.spell_rules(self.snap)
+        self.proc_rows = wisdom_calibration.load(consts["character"]["guid"]).get("history", [])
+        self.weapon = next((r for r in data.get("items", {}).get("equipped", []) if r["slot"] == 16), {})
         self.model = gear.fe.load_model()
         self.coefficients = coefficients(data)
         self.bases = af.rank_bases(all_ranks(self.snap), gear.fe.holy_sp(self.snap), self.coefficients)
@@ -91,7 +112,8 @@ class Character:
         if "AP" in overrides and not {"W_MIN", "W_MAX"} & overrides.keys():
             # The model adds attack power to the weapon's damage only as a change from the sheet's (14 AP per
             # point of DPS), so a different AP moves the weapon damage here.
-            shift = (overrides["AP"] - char["AP"]) / 14 * char["SPEED"]
+            speed = (self.weapon.get("weapon") or {}).get("speed") or char["SPEED"] * sheet_haste(data, which)
+            shift = (overrides["AP"] - char["AP"]) / 14 * speed
             char.update(W_MIN=char["W_MIN"] + shift, W_MAX=char["W_MAX"] + shift)
         self.char = {**char, **overrides}
 
@@ -109,9 +131,20 @@ class Character:
         return {**self.data, "CHAR": chars, "ASSUMPTIONS": assumptions}
 
 
-def rules_for(ch, data, fight):
-    """RotationRules for an encounter where every enemy is in reach from the start and stays for the whole pull."""
+def rules_for(ch, data, fight, *, haste=None):
+    """Use sheet timing unless a pull-start multiplier replaces the sheet's haste."""
     spells = ch.spells
+    current = sheet_haste(data, getattr(ch, "which", "buff_independent"))
+    if haste is None:
+        haste = current
+    relative = haste / current
+    if relative != 1:
+        # The export measures melee uptime against hasted swing intervals. Scale regular
+        # swings before calibration so Reckoning and weapon damage per hit stay independent.
+        active = fight.get("MELEE_ACTIVE")
+        if active is None:
+            active = gear.model_modes.merged(ch.model, data, "buff_independent")[0]["ASSUMPTIONS"]["MELEE_ACTIVE"]
+        fight = dict(fight, MELEE_ACTIVE=active * relative)
     fields, direct, evidence = calibrate(ch.model, data, fight, spells)
     shield = spells.get(SHIELD) or {}
     fields.update(shield_duration=shield.get("duration") or 10, shield_charges=shield.get("charges") or 4,
@@ -128,19 +161,30 @@ def rules_for(ch, data, fight):
         cost, cooldown, gcd = rule.get("mana_cost"), rule.get("cooldown"), rule.get("gcd")
         if cooldown is None and gcd is None:
             # A slimmed spellbook entry keeps no cooldowns, and its cost reads as 0: the model's values instead.
-            # Every modeled ability but the two Judgements is on the global cooldown.
             cost = cost or fallback(name, data, 0)     # 0 stays 0 for Swift Judgement
             cooldown = fallback(name, data, 1)
-            gcd = name not in (JUDGE, SWIFT)
         elif cost is None or cooldown is None:
             cost = fallback(name, data, 0) if cost is None else cost
             cooldown = fallback(name, data, 1) if cooldown is None else cooldown
+        if gcd is None or gcd is True:
+            # Haste applies to eligible spells with a base GCD of 1.5 seconds.
+            gcd = 0 if name in (JUDGE, SWIFT) else 1.5
         actions[name] = Action(cost=cost, cooldown=cooldown,
                                gcd=gcd or False, threat=threat, crusader_threat=bonus,
                                requires_target=name in (JUDGE, SWIFT, STRIKE),
                                seal=name if name.startswith("Seal of ") else None)
-    rules = RotationRules(actions=actions, melee_swing_seconds=ch.char["SPEED"], **fields)
-    return add_ground_ranks(ch, at_level(ch, rules), data), evidence
+    rules = RotationRules(actions=actions, melee_swing_seconds=ch.char["SPEED"] / relative, **fields)
+    rules = add_ground_ranks(ch, at_level(ch, rules), data)
+    if single and WISDOM in spells and ch.char["LEVEL"] >= getattr(ch, "export_level", ch.char["LEVEL"]):
+        from seal_planner import with_wisdom
+        if current != 1 and not (ch.weapon.get("weapon") or {}).get("speed"):
+            # Reverse the recorded sheet multiplier before estimating procs per swing.
+            ch = copy(ch)
+            ch.weapon = dict(ch.weapon, weapon={"speed": ch.char["SPEED"] * current})
+        rules = with_wisdom(ch, rules, evidence)
+    if haste != 1:
+        rules = replace(rules, actions=pull_actions(rules.actions, haste))
+    return rules, evidence
 
 
 # Where the export's (or the model's) ASSUMPTIONS hold an ability's cost and cooldown, for a spellbook entry without
@@ -332,6 +376,8 @@ def rank_choices(rules):
             if key not in seen:
                 seen.add(key)
                 yield v, reserve
+                if rules.wisdom and CRUSADER not in v:
+                    yield [WISDOM, *v], reserve
 
 
 def taken(result, length):
@@ -369,6 +415,11 @@ def theory(ch, mob_level, mobs_list, length, start, armor=None, step=0.5, width=
               f"hit {c['HIT']:g}%, crit {c['CRIT']:g}%, mana {c['MANA']:g}.",
               f"Enemies: armor {fight0['MOB_ARMOR']:.0f}, swings of {fight0['MOB_RAW_HIT']:g} every "
               f"{fight0['MOB_SPEED']:g} s each. Pull length {length:g} s, starting mana {start:.0%}.", ""]
+    haste = sheet_haste(ch.data, ch.which)
+    if haste != 1:
+        lines += [f"The sheet's weapon interval includes an attack speed multiplier of {haste:g}. "
+                  f"Seal of Fury starts a {observations.effective_gcd(FURY, 1.5, haste):.3f} s global cooldown. "
+                  "Holy Strike keeps its 1.5 s global cooldown.", ""]
     if c["LEVEL"] != ch.export_level:
         lines += [f"The export's character is level {ch.export_level:g}. At level {c['LEVEL']:g} the ranks, their mana "
                   "costs and the abilities learned follow the level (Seal of the Crusader is left out below it); every stat not "
@@ -473,13 +524,15 @@ def check(paths, db_path=None):
         mobs = round(ch.fight["N_MOBS"])
         length = data["log_summary"]["pull_s_median"]
         start = data["log_summary"]["start_mana_median_pct"] / 100
+        haste = typical_haste(data)
         out = {}
         for label, d in (("formula", ch.formula_data(fight)), ("log", ch.log_data())):
-            rules, _ = rules_for(ch, d, fight)
+            rules, _ = rules_for(ch, d, fight, haste=haste)
             tried, _, _ = search(rules, length, rules.max_mana * start, mobs, width=16)
             out[label] = (rules, tried)
-        lines += [f"Typical pull: {mobs} enemies, {length:g} s, {start:.0%} mana. Both columns use a multiplying "
-                  "Righteous Fury.", ""]
+        lines += [f"Typical pull with {mobs} enemies, {length:g} s and {start:.0%} mana. Both columns use "
+                  f"multiplying Righteous Fury and an attack speed multiplier of {haste:g}. "
+                  "The multiplier is the most common known pull-start value, or 1 if none were recorded.", ""]
         lines += per_cast_table(out["formula"][0], mobs, out["log"][0])
         for label in ("formula", "log"):
             rules, tried = out[label]

@@ -1,5 +1,370 @@
 # Changelog
 
+## 0.5.59 (2026-12-12)
+
+- Separate zero-threat tanking changes in `/fpl threat` and show both readings around each same-target loss in dungeon reports.
+
+## 0.5.58 (2026-12-12)
+
+- Recheck tanking on threat changes before the next party trend sample. Report which tanking flags and threat amounts were readable and how the addon detected lost threat.
+
+## 0.5.57 (2026-12-12)
+
+- Recommend threat recovery when the player is not tanking and a party member is, even with zero or unreadable threat amounts. Clear pending Wisdom holds on target changes and when hiding the panel.
+
+## 0.5.56 (2026-12-12)
+
+- Keep a confirmed Wisdom hold through a brief health trend reset. Avoid repeating Wisdom or Crusader setup on the same identified enemy after a successful Judgement.
+
+## 2026-12-12
+
+- Cap each possible Wisdom return before averaging cast outcomes. Show gross and retained Wisdom mana separately in gear comparisons.
+- Compare Wisdom returns with first-tick Consecration damage, misses and missing observations on judged enemies.
+- Compare Consecration mana returns with predictions for multiple enemies affected by Judgement of Wisdom. Keep these casts separate from single-target calibration.
+
+## 0.5.55 (2026-12-12)
+
+- Preserve the original Consecration rank and modifier for paired casts. Show the paired rank, latest recommendation and actual cast in combat diagnostics and the accuracy report.
+
+## 0.5.54 (2026-12-12)
+
+- Use Holy Shield's readable cooldown for the Consecration reserve after a reload. Check insufficient mana on higher ranks even when the plan limits Consecration to Rank 1.
+
+## 2026-12-12
+
+- Check recorded Judgement pairs against mana before either cast, including the timed Holy Shield reserve for Consecration.
+- Compare full recorded schedules under different spirit recovery timings when replay misses an affordable instant cast.
+- Break down mana disagreements on recorded casts by time between payments in the dungeon performance report.
+- Use discounted mana costs at aura interval boundaries when repeated payments in the same recording confirm the spellbook cost. Reuse matched timelines for gear and seal reports.
+- Weight aura scores for each active attacker count by elapsed time and estimate starting mana from recent combat log readings.
+
+## 0.5.53 (2026-12-12)
+
+- Use measured incoming swing rates for aura recommendations at each observed trash pack size. Recheck the aura when the count changes within the same rotation profile.
+
+## 0.5.52 (2026-12-12)
+
+- Show a steady green border inside the recommended Consecration macro button alongside its animation and any SHIFT or CTRL hint.
+
+## 2026-12-12
+
+- Estimate simultaneous attackers for trash gear scores from time in combat. Show average and peak counts and time with multiple attackers in the gear report.
+
+## 0.5.51 (2026-12-12)
+
+- Use overlapping attacker lifetimes for gear scores on boss pulls with adds. Estimate in-combat aura effects from each observed attacker count before the boss dies.
+
+## 0.5.50 (2026-12-12)
+
+- Use boss-specific aura scores during a fight with adds when the measured attacker count matches. Keep the pack rotation and return to normal pack aura advice after the encounter.
+
+## 0.5.49 (2026-12-12)
+
+- Score single bosses, boss kills with adds and other boss pulls separately for gear, aura and blessing comparisons. Show the sample size and duration even when survival weights are unavailable.
+- Include all recorded variants when searching for a boss by name with `/fpl gear`.
+
+## 2026-12-12
+
+- Keep mixed encounters in dungeon replays while excluding them from single-boss duration and spending estimates. Exclude changed final profiles from duration calibration.
+
+## 0.5.48 (2026-12-12)
+
+- Use the remaining attacker count after a boss encounter ends. Keep the boss profile in the pull recap and PC diagnostics when combat continues.
+
+## 0.5.47 (2026-12-12)
+
+- Ignore named boss profiles from a different dungeon and player names that resemble a boss. Keep the prep list without applying another dungeon's item values. Clear cached opening choices and mana samples when changing zones.
+
+## 2026-12-12
+
+- Recheck alternative spell orders at each simulated input delay and compare their threat, prevention and mana on pulls withheld from order selection.
+
+- Test the selected rotation order with 250 ms and 500 ms between priority spell starts. Report changes in threat, prevention, cast count and ending mana.
+
+## 0.5.46 (2026-12-12)
+
+- Separate paired casts that arrive after 500 ms and within one second. Compare both timing ranges with consecutive native spell successes in the dungeon report.
+
+## 0.5.45 (2026-12-12)
+
+- Compare paired recommendations with successful casts in `/fpl rotation reads` and the PC accuracy report. Record the profile, first spell and delay to the other spell.
+
+## 0.5.44 (2026-12-12)
+
+- Keep the next global cooldown available for a higher-priority spell when the addon cannot confirm a pair with Judgement.
+
+## 0.5.43 (2026-12-12)
+
+- Allow two paid highlights with hidden mana when usable full-rank Consecration covers both verified spell costs and any Consecration reserve.
+
+## 0.5.42 (2026-12-12)
+
+- Keep Consecration rank limits after learning a new rank. Explain a missing downrank button or an outdated normal macro rank on the rotation panel.
+
+## 0.5.41 (2026-12-12)
+
+- Suggest Shift-click or Ctrl-click for a Consecration rank when the corresponding number-row shortcut is bound to another action.
+
+## 2026-12-12
+
+- Preserve the full five-second spirit delay for an opening payment at time zero. Compare periodic recovery in the dungeon report and support optional periodic timing in recorded replays.
+
+- Check whether mana differences at paid casts persist into the next reading using comparable casts in the same pull.
+
+- Compare mana readings at paid casts with earlier readings under the same regeneration rule in the dungeon report.
+
+- Split mana recovery differences at the readings around five seconds after each payment in the dungeon report.
+
+- Compare affordable Consecration ranks in the dungeon report when reserving mana for Holy Shield only if it is ready or due within five seconds.
+
+- Keep gear scores and rotation orders together when the newest run lacks a matching reference. Try older runs for both tables and keep the newest performance report.
+
+- Restarting the watcher retries a save that failed all three refresh attempts. Successful saves and saves without usable runs still stay handled across restarts.
+
+## 0.5.40 (2026-12-12)
+
+- Compare the party threat warning with unchanged and signed trend forecasts on the same pulls. Keep live aggro priorities unchanged.
+
+## 0.5.39 (2026-12-12)
+
+- Compare readable Consecration casts with recent recommended ranks, modifiers and button matches in `/fpl rotation reads` and the accuracy report.
+
+## 2026-12-12
+
+- Show simulated Consecration casts beside each rank limit, opening mana percentage and objective in the rotation comparison.
+
+## 0.5.38 (2026-12-12)
+
+- Simulate the next trash pull's mana reserve when choosing Consecration ranks in Sustain with readable mana. Keep the five-second Holy Shield reserve in both simulations.
+
+## 0.5.37 (2026-12-12)
+
+- Save the opening mana plan and a full-mana comparison for the same objective. Compare their ending mana errors and show button matches in the accuracy report.
+
+## 0.5.36 (2026-12-12)
+
+- Simulate encounter objectives at 25%, 50%, 75% and full starting mana. Select a plan from the opening reading or a recent pre-pull reading.
+
+## 0.5.35 (2026-12-12)
+
+- Simulate Speed, Sustain and Survival at the encounter's median duration when two comparable pulls are available. Use generic plans outside the matching zone, level or attacker band.
+
+## 0.5.34 (2026-12-12)
+
+- Preserve Consecration macro highlights for explicit lower ranks after learning a higher one. Show the mapped ranks and any outdated normal press in `/fpl rotation check 1`.
+
+## 2026-12-12
+
+- Estimate how alternative Holy Strike timing changes rank 1 Iron Creed coverage on recorded melee swings.
+- Compare physical damage with and without Iron Creed against the same attacker at the same armor in the dungeon report.
+- Compare logged Iron Creed uptime and damage coverage against six seconds after each Holy Strike in the dungeon report.
+- Use matching armor readings without Inspiration when available. Keep the percentage estimate for unmatched or contradictory snapshots.
+- Recognize the temporary Iron Creed aura during character export without applying a permanent damage reduction.
+- Recognize Windfury Totem rank 3 and account for Inspiration in the group armor adjustment.
+
+## 0.5.33 (2026-12-12)
+
+- Repeat the Consecration macro modifier in the rotation panel. Record whether a recommended rank matched a button in `/fpl rotation reads`.
+
+## 2026-12-12
+
+- Parse Well Fed attack power without treating the experience bonus from kills as an unknown combat effect.
+
+## 0.5.32 (2026-12-12)
+
+- Compare casting a missing blessing with starting already buffed. Speed, Threat and Sustain account for the initial mana payment when all learned options have comparable samples.
+
+## 0.5.31 (2026-12-12)
+
+- Compare learned blessings in the encounter gear report. Use matching rank effects for Speed, Threat and Sustain even when survival weights are unavailable.
+
+## 0.5.30 (2026-12-12)
+
+- Highlight macros when the action bar returns a spell ID. Look up the macro by its button text for Consecration rank hints and skip item macros.
+
+## 0.5.29 (2026-12-12)
+
+- Use matching character, level, zone and encounter weights for blessing recommendations. Fall back to Kings, Might and Wisdom in that order when weights are missing.
+
+## 0.5.28 (2026-12-12)
+
+- Show active and configured actions for a key and its Shift and Ctrl combinations with `/fpl rotation check 1`. No bindings are changed.
+
+## 0.5.27 (2026-12-12)
+
+- Recognize Consecration macro highlights with an explicit final rank matching the highest learned spell.
+- Show and save “Count unknown” when no attacker count is available. Keep manual profile choices and known bosses separate from the fallback order.
+
+## 2026-12-12
+
+- Compare three spirit recovery adjustments with native mana readings in the dungeon report.
+- Recover Warchief's Blessing mana from its saved tooltip when a later snapshot lacks the buff and all matched party pulls confirm the spell ID.
+- Compare native and replay mana against instant cast costs and Consecration rank thresholds before any earlier replay failure.
+- Check mana recovery between native readings independently of estimated spell costs.
+- Use the regeneration reading from the character snapshot associated with each pull when available.
+- Compare mana recovery between payments on either side of the five-second rule using native balances and logged returns.
+
+- Stop estimating extra shield refunds after an early recorded removal at one remaining charge when the cast time matches.
+- Show recorded Consecration ranks and compare the mana and threat effects of downranking the final cast of each pull.
+
+## 0.5.26 (2026-12-12)
+
+- Reserve Holy Shield mana in the model and the addon when its cooldown ends within five seconds. Honor an all-fight reserve when the selected shared priority requires one.
+- Skip a Consecration rank when the client reports a mana shortage on a higher rank and the lower rank plus reserved mana would cost at least as much.
+
+## 0.5.25 (2026-12-12)
+
+- Keep the last nonempty attacker count for the pull recap. Report peak attackers, stance visibility, spell mana checks and Consecration macro highlights separately.
+
+## 0.5.24 (2026-12-12)
+
+- Show SHIFT or CTRL on the highlighted Consecration macro when its modifier selects the recommended rank.
+
+## 2026-12-12
+
+- Count the total Stamina on the Ogre Dominance aura tooltip once. Apply the stack count only to the per-stack fallback.
+- Start the timed search with the best eligible sequence from all tested priorities on each pull. Show how much damage the shared priority and timed search each prevent compared with recorded casts.
+- Use the pull's measured haste state for modeled Hammer of Wrath casts and missing cast starts. Recorded start and completion times still take precedence.
+
+## 0.5.23 (2026-12-12)
+
+- Retain the selected opening Judgement on contact. Require nearby estimates to agree before changing seals.
+- When mana is hidden, pair individually usable spells only if one is free. Preserve the recommended Consecration rank limit.
+- Clear stale button mappings on page changes and retain a verified aura reminder through a brief gap in precombat readings.
+- Ignore dead targets and retain confirmed threat loss when other party members have missing readings.
+- End Crusader bonuses when the target dies or loses the debuff. Exclude Holy Strike while disarmed and account for cast starts in carried cooldowns.
+- Apply verified post-payment mana gains in replay. Report closely spaced Wisdom returns separately from calibration.
+- Serialize refreshes, detect changed saves during generation and retain backups when rollback fails.
+- Compare Crusader against keeping active Fury. Require model support for Wisdom at low mana.
+- Apply measured melee haste to each replay and use exact cooldown times in encounter trials.
+- Account for payments between pulls, drinking and recovery after death in dungeon estimates.
+
+## 0.5.22 (2026-12-12)
+
+- Simulate opening seals at different starting mana levels. Retain the prepared seal on contact when mana becomes hidden.
+- Evaluate priorities at actual cooldown and cast completion times. Use paired native starts and successes for measured Hammer of Wrath durations.
+- Keep weapon speed and spell haste separate. Check whether a proposed Wisdom or Crusader strategy actually judged its chosen seal.
+- Compare Wisdom probability estimates on the same held-out opportunities and separate evidence by weapon for Seal of Wisdom.
+- Preserve usable gear comparisons when another candidate has no finite survival score. Account for set bonuses and unique equipment groups in bounded searches.
+- Skip bag scans with Prep disabled and preserve readable consumables when another bag slot is restricted.
+
+- Count enemies attacking the player when threat is hidden and deduplicate targets across party members and nameplates.
+- Check the cost of Judgement before suggesting a pre-pull seal. Pause that recommendation during casts.
+- Pair emergency Holy Shield and urgent Judgement with compatible ready abilities. Share cooldown readings between the highlights and countdowns.
+- Keep aura suggestions and action highlights when unrelated buff sources or spell names are hidden. Recompute aura values after a rank upgrade.
+- Exclude other targets' Judgements from replay. Resolve numerical ties in objective scores before comparing secondary benefits.
+- Reconcile logged mana changes against consecutive readings and check defensive effects against player and equipment evidence. Report repeated rotation changes and five-second damage windows.
+
+## 0.5.21 (2026-12-12)
+
+- Remember Crusader and Wisdom Judgement timers separately for each identifiable target. Clear an unidentifiable target's timer when changing targets.
+- Compare opening seals using the boss's isolated lifetime when available.
+
+## 2026-12-12
+
+- Recognize Gelihast in Geilhast encounter kills when the log omits the unit death. Only assign an encounter end to a single matching creature.
+
+## 0.5.20 (2026-12-12)
+
+- Use each rotation objective's mana cost when an enemy has a kill history. Compare opening mana forecasts with the same recorded pulls even when the client hides current mana.
+
+## 0.5.19 (2026-12-12)
+
+- Compare lower Consecration ranks in rotation objectives. Apply the mana reserve to the selected rank and display the rank beside Consecration in paired recommendations.
+- When mana is hidden, use a cheaper rank if the client reports insufficient mana for the intended rank and confirms the cheaper spell is usable.
+
+## 0.5.18 (2026-12-12)
+
+- Estimate unseen gear from the displayed item and encounter weights, including convertible ratings. List omitted stats and effects. Preview Cursed Murloc Eye and Satchel of Potions separately from owned gear.
+
+## 0.5.17 (2026-12-12)
+
+- Keep valid encounter aura scores when a hypothetical resistance rank would prevent all remaining damage.
+- Compare learned auras by damage, threat and net damage prevented per second. Use those comparisons for manual Speed, Threat and Survival recommendations in the matching zone.
+
+## 0.5.16 (2026-12-12)
+
+- If no aura is active and the fight has no usable aura scores, highlight Retribution Aura, then Devotion Aura. Skip auras already supplied by another paladin.
+- Check readable stance buttons when the client hides buffs, including when an aura is toggled off in combat.
+
+## 0.5.15 (2026-12-12)
+
+- Show the current cast or channel while the client exposes its name. Pause rotation highlights during the cast and keep the aura reminder visible.
+- Check Hammer of Wrath affordability at cast start, then deduct mana and restart the five-second rule at success. Compare replay and recorded mana at success in the dungeon report.
+- Score ending mana using readings within one second of the pull boundaries. Exclude final readings that precede a spell payment or a later logged gain.
+- Carry the time until spirit regeneration resumes across consecutive pulls and drinking breaks.
+
+## 2026-12-12
+
+- List recent account-wide combat API readings separately from character-specific forecasts, including fights outside the modeled dungeon.
+- Apply Warchief's Blessing to the global cooldown after Seal of Wisdom. Account for the pre-pull seal's own cooldown and mana payment when comparing openers.
+- Show how often the client exposed mana, targeting, aura and cast information for recent advisor forecasts in the accuracy report.
+
+- Score Cursed Murloc Eye on landed attacks and spell hits. Weight its extra Shadow damage by the share of hits on recognized Murlocs in each encounter.
+
+## 0.5.14 (2026-12-12)
+
+- Keep the opening forecast and the first revised duration estimate when a pull grows. Record the opening profile, raw duration, expected spend, level, peak count and uncertain readings.
+- Match advisor forecasts to recorded fights and compare projected ending mana with native mana samples. Test duration corrections on later log sessions before using them in the addon.
+
+## 0.5.13 (2026-12-12)
+
+- Highlight the recommended aura on Blizzard and EllesmereUI stance buttons and update the glow on stance changes.
+- Search complete gear sets from equipped gear, bags and the last bank scan. Filter `/fpl gear` by objective and encounter. Report limited searches and retain damage, threat and mana comparisons where survival weights are unavailable.
+
+## 0.5.12 (2026-12-12)
+
+- Targeting a known boss previews its opening seal and Judgement before combat. The model compares pre-casting Crusader and Fury at full mana.
+- Highlight compatible off-GCD and on-GCD casts together. Keep the aura switch reminder during combat until the switch is observed.
+- Count the target separately when it differs from every engaged plate. Check who an enemy is attacking when plate threat is hidden and mark uncertain counts.
+- Add Auto, Speed, Sustain, Threat and Survival to rotation settings. The simulator compares cast priorities for damage, mana spending and damage prevention.
+- Show follow-up casts, cooldowns, historical enemy lifetime estimates, projected ending mana and party threat when the required readings are available. Record advisor mana forecasts for comparison with pull outcomes.
+
+## 0.5.11 (2026-12-12)
+
+- Prep shows only items in your bags and hides when none apply. All available reminders appear by default.
+- Drag the bottom-right corner vertically to change the number of prep rows, or rotation rows when there are fewer than two prep items. Horizontal dragging still sets the width.
+
+## 0.5.10 (2026-12-12)
+
+- The rotation panel follows the current attacker count and saves the peak for the pull report. It distinguishes single trash, single bosses, 2-4 mobs and 5+ mobs. The generator models missing profiles from the character export.
+- Boss profiles match encounter IDs, creature IDs and names. An unidentified boss uses the generic single-boss profile.
+
+## 0.5.9 (2026-12-12)
+
+- The rotation panel checks mana, suggests learned Consecration ranks and estimates remaining target lifetime. Party threat readings can change the suggested cast.
+- Dungeon reports compare consecutive pulls with and without extra drinking and track prediction errors. The addon saves paired forecasts and observations in FPLRotationDB.
+
+## 2026-12-12
+
+- The watcher builds a cross-dungeon accuracy report and enemy profiles from recorded pulls. Dungeon reports compare full sequences of simulated gear, talent and rotation alternatives with paired uncertainty estimates.
+- Rotation replay restores Warchief's Blessing mana income on confirmed party pulls and keeps observed Holy Shield refunds for matching casts even when expected charges ran out earlier.
+- Dungeon reports compare adaptive Fury, Consecration delays and lower ranks, and single-target Wisdom strategies against a fixed Fury schedule. The simulator shares attack rolls across plans and samples Wisdom mana returns during each fight.
+- The watcher measures defensive talents, Krol'dok set effects, Shadow Oil and Satchel of Potions from native logs.
+- Dungeon reports show a mana ledger and paired encounter simulations for the equipped character, gear swaps and an eligible talent change.
+
+## 0.5.8 (2026-12-11)
+
+- Dungeon and rotation reports compare seal and Judgement choices by mana and target lifetime. The rotation panel uses the exported single-target recommendations when combat readings are available.
+
+## 2026-12-11
+
+- The watcher fits Wisdom probabilities from saved combat logs and checks each session against predictions from earlier ones. Formula rotations and gear comparisons estimate mana from attacks and casts. The proc model supports fixed probabilities, procs per minute and shared cooldowns.
+
+- The dungeon report compares the highest threat found with a sequence that also preserves the replay's ending mana. It shows time to the next recorded pull and the casts needed to save mana.
+
+- The PC talent optimizer compares nearby Paladin builds across recorded dungeon pulls and projects class point budgets from Talented.
+
+- Native pull records and model exports now track player debuffs and other players' and pets' effects on enemies. The performance report summarizes them by pull and shows timing, stack changes, casters, targets and overlapping hits.
+
+- Rotation replay and search use shorter global cooldowns for six spells when a pull starts with Warchief's Blessing. This includes lower Consecration ranks and cooldowns still active at the start of combat.
+
+- The background refresh writes a post-dungeon performance report with recorded damage, mana, tanking samples and casts. It compares individual pulls with timed alternatives and flags replay conflicts.
+
+## 0.5.7 (2026-12-11)
+
+- `/fpl gear` and the PC report show the best one or two gear swaps from saved bags and bank for each encounter. They list changes in time to death, threat and Stamina equivalents, along with set bonuses gained or lost.
+
 ## 0.5.6 (2026-12-10): movement and swim speed
 
 - Movement speed on items is scored. Your 9 December logs put you on the move for 8.1% of pull time (from the positions in the advanced combat log); a speed change stretches or shrinks that time, and the time is taken from or given to your melee swings. "Minor Speed Increase" on boots counts as 8%.

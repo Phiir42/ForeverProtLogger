@@ -31,7 +31,8 @@ import sys
 
 from fpl_buffs import classify_auras
 from fpl_char import (
-    RES_SCHOOLS, block_value_check, buff_independent, char_recorded, resistances_in_pulls, unread_aura_evidence,
+    RES_SCHOOLS, block_value_check, buff_independent, char_recorded, inspiration_reference,
+    resistances_in_pulls, unread_aura_evidence,
 )
 from fpl_common import EXPORT_SCHEMA, MODEL_PATH, NoPulls, REPO, SECTIONS, STAT_NAMES, Stop, V, load_constants, rnd
 from fpl_fits import measure_conversions, tooltip_series
@@ -179,7 +180,9 @@ def build(args, consts, out=None):
                    "(the addon keeps only the auras it could read), so its stats can't be cleared of buffs. Export "
                    "another snapshot with --snapshot (see --list-snapshots).")
     rec = char_recorded(snap, auras)
-    bi, removed, kept, sp_check, bi_info = buff_independent(rec, auras, consts, conv, items, weapon)
+    bi, removed, kept, sp_check, bi_info = buff_independent(
+        rec, auras, consts, conv, items, weapon,
+        armor_reference=inspiration_reference(snap, snaps, auras, consts, buff_info))
     tips = tooltip_series(snaps, snap, consts)
 
     # pulls
@@ -316,6 +319,9 @@ def build(args, consts, out=None):
                                             note=f"{sch.lower()} resistance in the snapshots in effect at the pulls "
                                                  "(buffs at snapshot time included)")
     tal_v = talent_values(tal, book, lv, se, n)
+    import defense_calibration
+    defense = defense_calibration.load(consts["character"]["guid"]).get("counts", {})
+    defense_calibration.apply(tal, tal_v, items, defense)
     te_check = target_effects_check(matched) if absorbs_read else None
     if te_check and te_check["note"]:
         print(f"  note: {te_check['note']}", file=out)
@@ -333,6 +339,7 @@ def build(args, consts, out=None):
         print(f"  note: {len(imp_rf['mixed_log_pulls'])} log pull(s) matched to addon pulls with different starting "
               "buff states. The check uses the latest unambiguous observation at each swing.", file=out)
     asm = assumption_values(tal, book, lv, se, n, conv, items, auras, consts, model, rec, coefs, tips)
+    asm["MURLOC_SHARE"] = V(lv.get("MURLOC_SHARE", 0.), P, note="Fraction of eligible hits on recognized Murlocs")
     resolve = resolve_check(matched if absorbs_read else [], snaps, items["sets"], consts["kroldok_resolve"]) \
         if consts.get("kroldok_resolve") else {}
     if resolve.get("equipped") and resolve.get("healing_per_block") is not None:
@@ -344,6 +351,7 @@ def build(args, consts, out=None):
     if lv.get("CONST_DPS_self") is not None:
         bi_over["CONST_DPS"] = V(rnd(lv["CONST_DPS_self"], 2), P,
                                  note="without group and weapon oil damage procs (Windfury, Fire Shield, Shadow Oil)")
+    rank_by_id = spell_ranks(snaps)
     per_pull = []
     for lp in sorted(matched, key=lambda p: p["t0"]):
         addon_pulls = addon_by_log[id(lp)]
@@ -353,6 +361,8 @@ def build(args, consts, out=None):
                       length=lp["duration_s"], start_mana=rnd(sm, 4), start_mana_from=sm_src,
                       n_attackers=lp["n_attackers"], snapshot=lp.get("_snapshot"),
                       swing_interval=rnd(lp.get("_speed"), 3), haste=rnd(lp.get("_haste"), 3))
+        if "effects" in lp:
+            record["effects"] = [dict(effect, rank=rank_by_id.get(effect["spell_id"])) for effect in lp["effects"]]
         if lp.get("_weapon_enchant"):
             record["weapon_enchant"] = lp["_weapon_enchant"]
         spell_power = pull_spell_power(addon_pulls, lp)
@@ -382,6 +392,7 @@ def build(args, consts, out=None):
     for k in ("GetShieldBlock", "unit_stat"):
         items.pop(k, None)
     export = {
+        "defense_calibration": defense,
         "schema_version": EXPORT_SCHEMA,
         "generated": dt.datetime.now().isoformat(timespec="seconds"),
         "exporter": "pipeline/fpl_export.py",

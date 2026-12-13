@@ -134,6 +134,14 @@ class ClassifyAuras(unittest.TestCase):
         self.assertEqual((rec["kind"], rec["effects"]), ("proc", {"sta": 3}))
         self.assertIn("proc", fe.REMOVED_KINDS)
 
+    def test_ogre_dominance_tooltip_already_counts_all_stacks(self):
+        a = aura(1324308, "Ogre Dominance", "Stamina increased by 16.")
+        a["stacks"] = 16
+        (rec,) = fe.classify_auras(dict(auras=[a]), CONSTS, {})
+        self.assertEqual(rec["effects"], {"sta": 16})
+        self.assertEqual(rec["value_source"], "tooltip")
+        self.assertEqual(rec["notes"], ["16 stacks"])
+
     def test_your_own_resistance_aura_is_kept_with_its_points(self):
         for text in ("Increases Fire resistance by 30.",
                      "Gives 30 additional Fire resistance to all party members within 30 yards."):
@@ -167,6 +175,38 @@ def buff(name, kind, **eff):
 
 
 class BuffIndependent(unittest.TestCase):
+    def test_inspiration_uses_consistent_nearby_armor_before_flat_adjustments(self):
+        snap = dict(id=7, complete=True, time=100, header=dict(guid="p", level=48),
+                    stats=dict(UnitStat=[[100, 100], [64, 64]], UnitArmor=[334, 5660]),
+                    equipped=[dict(slot=5, link="coat")], talents=dict(nodes=[dict(node_id=3, rank=1)]))
+        inspiration = dict(buff("Inspiration", "group", armor_pct=25), spell_id=14893)
+        effects = [inspiration]
+        other = dict(snap, id=8, time=110, stats=dict(snap["stats"], UnitArmor=[301, 4548]),
+                     auras=[aura(10300, "Retribution Aura", "", mine=True)])
+        def reference(*rows):
+            return fe.inspiration_reference(snap, rows, effects, CONSTS, {})
+
+        self.assertEqual(reference(other, dict(other, time=80, id=6)), (8, 4548))
+        for change in (dict(time=4000), dict(complete=False), dict(auras=[]),
+                       dict(header=dict(guid="other", level=48)),
+                       dict(equipped=[dict(slot=5, link="new")]),
+                       dict(talents=dict(nodes=[dict(node_id=3, rank=2)])),
+                       dict(stats=dict(other["stats"], UnitStat=[[100, 100], [66, 66]])),
+                       dict(auras=[aura(14893, "Inspiration", "Increases armor by 25%.")])):
+            self.assertIsNone(reference(dict(other, **change)))
+        self.assertIsNone(reference(other, dict(other, id=6, stats=dict(other["stats"], UnitArmor=[301, 4530]))))
+        def export(ref):
+            return fe.buff_independent(char(ARMOR=5660), effects, CONSTS, {}, self.items,
+                                       dict(min=25, max=47, speed=1.9), armor_reference=ref)[0]["ARMOR"]
+
+        self.assertEqual(export(reference(other))["value"], 4548)
+        self.assertIn("snapshot #8", export(reference(other))["note"])
+        self.assertEqual(export((8, 4200))["value"], 4528)
+        self.assertEqual(export(None)["value"], 4528)
+        effects.append(buff("Armor", "group", armor=100))
+        self.assertIsNone(reference(other))
+        self.assertEqual(export((8, 4548))["value"], 4448)
+
     def test_holy_sheet_uses_the_holy_school_and_loses_only_intellect_and_shared_crit_buffs(self):
         st = {"GetSpellCritChance": {2: 11.75, 3: 99.0}, "GetCritChance": 8.5}
         self.assertEqual(fe.char_recorded({"stats": st}, [])["HOLY_CRIT"]["value"], 11.75)
@@ -688,6 +728,23 @@ class BuffTexts(unittest.TestCase):
         (rec,) = fe.classify_auras(snap, CONSTS, {})
         self.assertEqual(rec["effects"], {"resist_shadow": 48})
         self.assertIn("resist_shadow 48 differs", rec["notes"][0])
+
+    def test_iron_creed_is_temporary_mitigation_without_sheet_stats(self):
+        snap = dict(auras=[aura(1311033, "Iron Creed", "Damage taken reduced by 2%.", mine=True),
+                           aura(10612, "Windfury Totem", "Main hand attacks have a 20% chance to grant "
+                                "1 extra attack with 246 increased attack power."),
+                           aura(14893, "Inspiration", "Increases armor by 25%.")])
+        rec, wind, inspiration = fe.classify_auras(snap, CONSTS, {})
+        self.assertEqual((rec["kind"], rec["effects"]), ("self", {}))
+        self.assertEqual((wind["kind"], wind["effects"]), ("group", {}))
+        self.assertEqual(inspiration["effects"], {"armor_pct": 25})
+
+    def test_well_fed_experience_is_not_a_combat_stat(self):
+        text = "Your Attack Power is increased by 20. Experience gained from kills increased by 5%."
+        (rec,) = fe.classify_auras(dict(auras=[aura(1249519, "Well Fed", text)]), CONSTS, {})
+        self.assertEqual(rec["effects"], {"ap": 20})
+        with self.assertRaises(fe.UnknownBuffs):
+            fe.classify_auras(dict(auras=[aura(1249519, "Well Fed", text + " Frobs by 8.")]), CONSTS, {})
 
     def test_tooltip_buff_with_a_number_it_cant_read_stops(self):
         snap = dict(auras=[aura(1249519, "Well Fed", "Increases Stamina by 12 and your Frobs by 8.")])

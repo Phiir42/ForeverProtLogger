@@ -11,6 +11,7 @@ from fpl_sv import as_list, lines_of
 # ---------------------------------------------------------------------------
 _N = r"(\d+)(?!\d|%|\.\d)"       # a whole number: not a percentage, not the start of a decimal
 EFFECT_PATTERNS = [
+    (r"\bExperience gained from kills increased by (\d+)%", None),
     (r"(?:Increases|increasing)(?: (?:their|your|the target's))? Stamina by " + _N, "sta"),
     (r"(?:Increases|increasing)(?: (?:their|your|the target's))? Strength by " + _N, "str"),
     (r"(?:Increases|increasing)(?: (?:their|your|the target's))? Agility by " + _N, "agi"),
@@ -245,6 +246,13 @@ def classify_auras(snap, consts, buff_info):
             rec["effects"], rec["value_source"] = got, "tooltip"
         else:
             eff = dict(eff or {})
+            if ent.get("per_stack"):
+                # The aura tooltip shows the total bonus. Only table values are per stack.
+                stacks = a.get("stacks")
+                if type(stacks) not in (int, float) or not stacks > 0:
+                    stacks = 1
+                eff = {k: v * stacks for k, v in eff.items()}
+                rec["notes"].append(f"{stacks:g} stack{'s' if stacks != 1 else ''}")
             got = parse_effects(text)
             used = False
             for k in list(eff):
@@ -256,10 +264,6 @@ def classify_auras(snap, consts, buff_info):
             if used:
                 rec["value_source"] = "tooltip"
             rec["effects"] = eff
-        if ent.get("per_stack"):
-            stacks = a.get("stacks") if isinstance(a.get("stacks"), (int, float)) and a.get("stacks") > 0 else 1
-            rec["effects"] = {k: v * stacks for k, v in rec["effects"].items()}
-            rec["notes"].append(f"{stacks:g} stack{'s' if stacks != 1 else ''}")
         known.append(rec)
     # Oils and stones on the weapons: the tooltip line names them; their values come from constants.yaml.
     wtab = consts.get("weapon_buffs") or {}

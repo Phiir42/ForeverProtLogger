@@ -21,6 +21,7 @@ function Cmd.help()
     print("  /fpl reset [snapshots|pulls|all]   delete recorded data (asks first)")
     print("  /fpl autolog [on|instance|off]  all zones, dungeons and raids, or manual (now " .. Autolog.mode() .. ")")
     print("  /fpl threat [on|off]        threat samples in pulls (now " .. (DB.settings.threat and "on" or "off") .. ")")
+    print("  /fpl gear [goal]            balanced, survival, damage, threat or mana")
     print("  /fpl rotation [help]        show or hide the rotation panel")
     print("  /fpl options                settings (also Esc > Options > AddOns)")
     print("  /fpl minimap [on|off]       show or hide the minimap button")
@@ -241,6 +242,9 @@ function Cmd.run(msg)
     elseif cmd == "reset" then Cmd.reset(args[2], args[3])
     elseif cmd == "autolog" then Cmd.autolog(args[2])
     elseif cmd == "threat" then Cmd.threat(args[2])
+    elseif cmd == "gear" then
+        if type(FPLShowGear) == "function" then FPLShowGear(U.say, args[2], table.concat(args, " ", 3))
+        else U.say("Install ItemScores.lua to see gear sets.") end
     elseif cmd == "rotation" then
         if type(FPLRotation) == "table" then FPLRotation.command(args[2], U.say, args[3])
         else U.say("the rotation panel (Rotation.lua) is not installed") end

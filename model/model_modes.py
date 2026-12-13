@@ -75,6 +75,8 @@ def merged(m, data, which):
         dicts["ASSUMPTIONS"]["MOVE_PCT"] = worn_speed(data)[0]
     # set from the export's items, never from the file
     kept = [k for k in kept if k not in ("ASSUMPTIONS.STACKING_STA", "ASSUMPTIONS.MOVE_PCT")]
+    dicts["ASSUMPTIONS"]["CURSED_EYE"] = sum(
+        has_eye(r) for r in (data.get("items") or {}).get("equipped") or [])
     return dicts, kept, extra
 
 
@@ -341,11 +343,23 @@ def effect_caveat(text, lost=False, part=False):
     return f"{label}{', lost' if lost else ''}: {'part of ' if part else ''}{short_effect(text)}"
 
 
+EYE_LINE = "Equip: Spells and attacks deal 2 Shadow damage. Deals 4 times as much damage to Murlocs."
+
+
+def has_eye(item):
+    return bool(item and item.get("item_id") == 273840 and EYE_LINE in (item.get("unscored") or []))
+
+
+def eye_note(share):
+    return f"Assumes 2 Shadow per hit or tick, 8 vs Murlocs ({share:.0%} of hits)"
+
+
 def unscored_caveats(item, other=None, lost=False):
     """Caveats for item's effects outside the score that other doesn't share: unscored lines (Mithril Spike is
     scored) and the unvalued part of a partly read enchant."""
     other = other or {}
     out = [effect_caveat(t, lost) for t in item.get("unscored") or []
+           if not (t == EYE_LINE and has_eye(item))
            if t not in (other.get("unscored") or []) and not MITHRIL_SPIKE.match(t) and not movement_line(t)]
     out += [effect_caveat(t, lost, part=True) for t in item.get("enchant_partial") or []
             if t not in (other.get("enchant_partial") or []) and not movement_line(t)]
@@ -476,8 +490,8 @@ def use_effect_text(item, assumptions):
             f"(a {use['cooldown_s'] / 60:g} min cooldown, a pull every {assumptions['PULL_INTERVAL']:.0f} s)")
 
 
-def evaluate_gear(m, data, d, pulls, *, general=True):
-    """Evaluate legal inventory swaps. An encounter score retains each supported comparison slot."""
+def evaluate_gear(m, data, d, pulls, *, general=True, inventory=None, options_only=False, score_swaps=None):
+    """Evaluate legal inventory swaps. An encounter scorer can omit individual swaps with no finite score."""
     items = data.get("items") or {}
     slots = items.get("slots") or {}
     if not slots:
@@ -487,7 +501,6 @@ def evaluate_gear(m, data, d, pulls, *, general=True):
     spike_damage = d["ASSUMPTIONS"]["SPIKE_DMG"]
     if shield and shield.get("equip_loc") == "INVTYPE_SHIELD" and mithril_spike(shield) is False:
         d = {**d, "ASSUMPTIONS": {**d["ASSUMPTIONS"], "SPIKE_DMG": 0}}
-    W = general_weights(m, d, pulls)[0] if general else run(m, d, pulls)[0]
     sets = {s["set_id"]: s for s in items.get("sets") or []}
     resolve = ((data.get("checks") or {}).get("kroldok_resolve") or {}).get("healing_per_block")
     cands = [(r, "bags") for r in items.get("bags") or []] + [(r, "bank") for r in items.get("bank") or []]
@@ -515,12 +528,12 @@ def evaluate_gear(m, data, d, pulls, *, general=True):
                 if slot == 17 and (r.get("equip_loc") != "INVTYPE_SHIELD" or
                                    not old or old.get("equip_loc") != "INVTYPE_SHIELD"):
                     continue
-            if not can_equip_copy(r, equipped, slot):    # a second unique item, in either mode
-                continue
             if r.get("equip_loc") in WEAPON_LOCS and not (complete_weapon(r) and complete_weapon(old)):
                 incomplete_weapons.append(r["name"])
                 continue
             net = plus(with_enchant(r), with_enchant(old) if old else {}, sign=[1, -1])
+            if has_eye(r) != has_eye(old):
+                net["Cursed Murloc Eye"] = 1 if has_eye(r) else -1
             net = plus(net, use_effect_stats(r, d["ASSUMPTIONS"]), use_effect_stats(old, d["ASSUMPTIONS"]),
                        sign=[1, 1, -1])
             (land_new, swim_new), (land_old, swim_old) = land_and_swim(r), land_and_swim(old)
@@ -533,12 +546,20 @@ def evaluate_gear(m, data, d, pulls, *, general=True):
                     continue
                 if old_spike != new_spike:
                     net["Shield spike damage"] = spike_damage if new_spike else -d["ASSUMPTIONS"]["SPIKE_DMG"]
+            # A second swap can remove a unique-equipped conflict.
+            if inventory is not None and replacement_slot is None and not r.get("_hypothetical"):
+                inventory.append(dict(i=i, item=r, where=where, slot=slot, old=old, net=net))
+            if not can_equip_copy(r, equipped, slot):    # a second unique item, in either mode
+                continue
             g = set_completion(r, old, sets, equipped.values(), resolve=resolve)
             loss, possible = set_loss(old, r, sets, d["ASSUMPTIONS"].get("KROLDOK_HEAL_PER_BLOCK"))
             if loss:
                 net = plus(net, loss["stats"], sign=[1, -1])
             opts.append(dict(i=i, item=r, where=where, slot=slot, old=old, net=net, set_gain=g, set_loss=loss, swim=swim,
                              set_break=possible, total=plus(net, g["stats"]) if g and g["stats"] else net))
+    if options_only:
+        return opts
+    W = general_weights(m, d, pulls)[0] if general else run(m, d, pulls)[0]
     # Pass 1: every option's whole change, a set bonus it turns on included; a weapon also with its damage and speed.
     swaps, chars = {"hit-1": {"Hit (1%)": -1.0}}, {}
     for j, o in enumerate(opts):
@@ -548,12 +569,14 @@ def evaluate_gear(m, data, d, pulls, *, general=True):
         if r.get("equip_loc") in WEAPON_LOCS and r.get("weapon") and old and old.get("weapon"):
             chars[k] = weapon_char(d["CHAR"], old["weapon"], r["weapon"])
             swaps[k + ":wpn"], chars[k + ":wpn"] = {}, chars[k]
-    vals = swap_values(m, d, pulls, swaps, chars, general=general)
+    score_swaps = score_swaps or swap_values
+    vals = score_swaps(m, d, pulls, swaps, chars, general=general)
+    opts = [o for o in opts if o["key"] in vals]
     # In water: the whole change again with the swim speed change, against your speed in water.
     water = {o["key"]: plus(o["total"], o["swim"]) for o in opts}
     water = {k: v for k, v in water.items() if differs_in_water(v, data)}
     vals_w = water_values(m, d, data, pulls, water, chars, general=general)
-    hit_up, hit_down = W.get("Hit (1%)", 0.0), -vals["hit-1"]
+    hit_up, hit_down = W.get("Hit (1%)", 0.0), -vals["hit-1"] if "hit-1" in vals else None
     zero_misses = all(d["ASSUMPTIONS"][key] == 0 for key in ("OWN_MISS", "JUDGE_MISS", "CONS_MISS"))
     hit_note = "zero modeled miss rates; spare hit is unknown" if zero_misses else "uses the miss rates in the inputs"
     if not zero_misses and d["ASSUMPTIONS"]["OWN_MISS"] == 0:
@@ -584,7 +607,7 @@ def evaluate_gear(m, data, d, pulls, *, general=True):
         if k in chars:
             for kk in [x for x in swaps2 if x.startswith(k + ":")]:
                 chars2[kk] = chars[k]
-    vals2 = swap_values(m, d, pulls, swaps2, chars2, general=general) if swaps2 else {}
+    vals2 = score_swaps(m, d, pulls, swaps2, chars2, general=general) if swaps2 else {}
     for o in rows:
         k, r, old, tot = o["key"], o["item"], o["old"], o["total"]
         o["nohit"], o["worst"], o["noset"] = vals2.get(k + ":nohit"), vals2.get(k + ":worst"), vals2.get(k + ":noset")
@@ -630,6 +653,7 @@ def evaluate_gear(m, data, d, pulls, *, general=True):
                 effect_notes.append("no calibrated spike damage in these inputs")
         for item, other, label in ((old, r, "lost effects outside the score"), (r, old, "effects outside the score")):
             effects = [line for line in (item or {}).get("unscored") or []
+                       if not (line == EYE_LINE and has_eye(item))
                        if line not in ((other or {}).get("unscored") or []) and not MITHRIL_SPIKE.match(line)
                        and not movement_line(line)]
             effects += [f"part of {line}" for line in (item or {}).get("enchant_partial") or []
@@ -637,6 +661,10 @@ def evaluate_gear(m, data, d, pulls, *, general=True):
             if effects:
                 effect_notes.append(label + ": " + "; ".join(effects))
         caveats = []
+        if tot.get("Cursed Murloc Eye"):
+            note = eye_note(d["ASSUMPTIONS"].get("MURLOC_SHARE", 0.))
+            caveats.append(note)
+            effect_notes.append(note)
         if o["set_loss"] and o["set_loss"]["unscored"]:
             caveats.append("Lost set effect outside score")
         if g and g["unscored"]:

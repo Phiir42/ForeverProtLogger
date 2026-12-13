@@ -21,7 +21,6 @@ local C = {
     glow = { proc = { 1, 0.82, 0.2 }, outline = { 0.25, 1, 0.38 } },
     notes = { mana = { 0.56, 0.72, 1 }, new = { 1, 0.75, 0.25 }, aura = { 0.79, 0.70, 0.48 },     -- each note's dot
               prep = { 0.55, 0.85, 0.65 } },
-    prepNone = { 0.45, 0.45, 0.45 },                              -- a prep line with none in bags
 }
 local function rgb(c) return c[1], c[2], c[3] end
 local function rgba(c) return c[1], c[2], c[3], c[4] or 1 end
@@ -307,8 +306,7 @@ end
 
 local rotationSettings = R0.savedSettings or function() return {} end
 
--- The resize grip in the bottom-right corner: shown while the mouse is over an unlocked panel. Dragging it
--- sets the player's own width (settings.width); longer text still widens the panel past it.
+-- Vertical drags change the number of visible rows so the panel never needs empty padding.
 function V.grip(f)
     local g = CreateFrame("Button", nil, f)
     g:SetSize(16, 16)
@@ -331,14 +329,38 @@ function V.grip(f)
     g:SetScript("OnMouseDown", function(self, button)
         if button ~= "LeftButton" or rotationSettings().locked or InCombatLockdown() then return end
         holdTopLeft(f)
-        local x = GetCursorPosition()
-        self.dragging = { x = x / (f:GetEffectiveScale() or 1), w = f:GetWidth() }
-        -- The OnUpdate runs only while the grip is held.
+        local x, y = GetCursorPosition()
+        local prep = (V.prepCount or 0) > 1
+        self.dragging = { x = x, y = y, w = f:GetWidth(), prep = prep,
+            rows = prep and V.prepShown or (V.state and #V.state.rows or 0),
+            maximum = prep and V.prepCount or V.priorityCount or 0 }
         self:SetScript("OnUpdate", function()
-            local cx = GetCursorPosition() / (f:GetEffectiveScale() or 1)
-            local w = math.floor(math.min(MAX_W, math.max(MIN_W, self.dragging.w + cx - self.dragging.x)) + 0.5)
-            f:SetWidth(w)
-            V.width = w
+            local drag = self.dragging
+            if InCombatLockdown() or rotationSettings().locked then
+                self:GetScript("OnMouseUp")(self)
+                return
+            end
+            local cx, cy = GetCursorPosition()
+            local scale = f:GetEffectiveScale() or 1
+            local w = math.floor(math.min(MAX_W, math.max(MIN_W, drag.w + (cx - drag.x) / scale)) + 0.5)
+            if w ~= V.width then
+                f:SetWidth(w)
+                V.width = w
+            end
+            local delta = math.floor((drag.y - cy) / scale / (drag.prep and 15 or ROW) + 0.5)
+            local n = math.min(drag.maximum, math.max(drag.prep and 1 or 3, drag.rows + delta))
+            if n ~= (drag.current or drag.rows) then
+                drag.current = n
+                if drag.prep then
+                    -- At full height include any items acquired later too.
+                    local s = rotationSettings()
+                    if n == drag.maximum then s.prepRows = nil else s.prepRows = n end
+                else
+                    FPLRotation.command("rows", function() end, n == drag.maximum and 8 or n)
+                end
+                V.last = nil
+                FPLRotation.refresh()
+            end
         end)
     end)
     -- Hiding the panel mid-drag ends the drag where it is.
@@ -348,10 +370,11 @@ function V.grip(f)
     g:SetScript("OnMouseUp", function(self)
         if not self.dragging then return end
         self:SetScript("OnUpdate", nil)
+        local changedWidth = self.dragging.w ~= V.width
         self.dragging = nil
         V.last = nil                -- lay out again at the new width, even if the saved width didn't change
         if type(FPLRotation) == "table" and FPLRotation.command then
-            FPLRotation.command("width", function() end, V.width)
+            if changedWidth then FPLRotation.command("width", function() end, V.width) end
             if type(FPLOptions) == "table" and FPLOptions.refresh then pcall(FPLOptions.refresh) end
         end
         update()
@@ -377,18 +400,18 @@ function V.detach()
     V.ui, V.last = nil, nil
 end
 
--- The badge's short pull size: "1 mob", "2-4 mobs", "5+ mobs" or "Boss", with "?" while it is a guess.
--- In auto mode the attackers counted in the pull follow in brackets: "2-4 mobs (3)".
 function V.badge(profile, why, count)
+    if why == "default" then return "Count unknown" end
+    if why == "inferred" then return "Trash (count unknown)" end
     local s
-    if profile.kind == "boss" then s = "Boss"
+    if profile.kind == "boss" then s = "Single boss"
+    elseif profile.min == 1 and profile.max == 1 then return "Single trash"
     elseif profile.min and profile.max and profile.min == profile.max then
         s = profile.min .. (profile.min == 1 and " mob" or " mobs")
     elseif profile.min and profile.max then
         s = (profile.max >= 99 and profile.min .. "+" or profile.min .. "-" .. profile.max) .. " mobs"
     else s = tostring(profile.label) end
-    if why == "default" then s = s .. "?"
-    elseif why == "auto" and type(count) == "number" and count > 0 then s = s .. " (" .. count .. ")" end
+    if why == "auto" and type(count) == "number" and count > 0 then s = s .. " (" .. count .. ")" end
     return s
 end
 
@@ -405,16 +428,11 @@ local function setGlow(ui, on)
     end
 end
 
--- One prep line: "Elixir of Holy Power (2 in bags)", "Armor kit: legs (none in bags)", or "(check)" when the
--- data side can't tell whether the kit is on. The second return is true when the line is greyed: none in bags,
--- so nothing to use now.
-local PREP_MAX = 3
 function V.prepLine(e)
     local name = e.kind == "kit" and ("Armor kit: " .. tostring(e.slot_name or e.slot or "?"):lower())
         or tostring(e.name or "?")
-    local n = tonumber(e.count) or 0
-    if e.known == false then return name .. " (check)", n <= 0 end
-    return name .. (n > 0 and (" (" .. n .. " in bags)") or " (none in bags)"), n <= 0
+    if e.known == false then return name .. " (check)" end
+    return name .. " (" .. e.count .. " in bags)"
 end
 
 -- The prep list's fields that change the panel (value sets the order), compared one by one: the data side may
@@ -442,7 +460,12 @@ local function same(st, last)
         return false
     end
     if not last or st.empty ~= last.empty or st.profile ~= last.profile or st.why ~= last.why
-        or st.count ~= last.count
+        or st.casting ~= last.casting or st.opening ~= last.opening or st.pair ~= last.pair
+        or st.advisor ~= last.advisor or st.budget ~= last.budget or st.lead ~= last.lead
+        or st.preview ~= last.preview or st.timers ~= last.timers
+        or st.uncertain ~= last.uncertain or st.count ~= last.count or st.groundRank ~= last.groundRank
+        or st.groundKey ~= last.groundKey or st.blockedKey ~= last.blockedKey or st.groundHelp ~= last.groundHelp
+        or st.left ~= last.left or st.mode ~= last.mode
         or st.compact ~= last.compact or st.rows ~= last.rows or st.width ~= last.width
         or st.aura ~= last.aura or st.aura_running ~= last.aura_running or st.eui ~= last.eui
         or st.pick ~= last.pick or (st.lost and true) ~= (last.lost and true) or st.spells ~= last.spells
@@ -506,6 +529,7 @@ function V.render(st)
     ui.sub:SetPoint("TOPLEFT", ui.name, "BOTTOMLEFT", 0, -3)
     ui.sub:SetPoint("TOPRIGHT", ui.name, "BOTTOMRIGHT", 0, -3)
     local rows, notes = {}, {}
+    V.prepCount, V.prepShown, V.priorityCount = 0, 0, 0
 
     if st.empty then
         ui.badgeText:SetText("")
@@ -517,9 +541,11 @@ function V.render(st)
         ui.sub:SetText("Rebuild the rotation on your PC, then /reload.")
     else
         local profile, when, spells = st.profile, st.when or {}, st.spells or {}
-        ui.badgeText:SetText(V.badge(profile, st.why, st.count))
+        local badge = V.badge(profile, st.why, st.count)
+        if st.uncertain then badge = st.count == 1 and "1 seen (count uncertain)" or badge .. "?" end
+        ui.badgeText:SetText(badge)
         -- A boss profile names its boss in the header, so several boss lists can be told apart.
-        ui.header:SetText(profile.kind == "boss" and profile.label and tostring(profile.label):upper() or V.HEADER)
+        ui.header:SetText(profile.kind == "boss" and not profile.generic and profile.label and tostring(profile.label):upper() or V.HEADER)
         -- A guessed pull size is dimmer.
         ui.badgeText:SetTextColor(rgb(st.why == "default" and C.badgeGuess or C.badgeText))
         ui.badge:Show()
@@ -528,7 +554,17 @@ function V.render(st)
             local rule = spells[name]
             return rule and rule.spell_id or name
         end
-        if st.buffs and #st.buffs > 0 then
+        if st.casting then
+            ui.icon:SetTexture(iconOf(idOf(st.casting)))
+            setGlow(ui, false)
+            ui.name:SetText(st.casting)
+            ui.sub:SetText("Casting")
+        elseif st.opening then
+            ui.icon:SetTexture(iconOf(st.pick and idOf(st.pick) or ATTACK_ID))
+            setGlow(ui, st.pick ~= nil)
+            ui.name:SetText(st.pick or "Wait")
+            ui.sub:SetText(st.opening)
+        elseif st.buffs and #st.buffs > 0 then
             ui.icon:SetTexture(iconOf(st.buffs[1]))
             setGlow(ui, false)
             -- One buff on the name line (two would not fit beside the icon); the rest on the line below.
@@ -544,19 +580,39 @@ function V.render(st)
         elseif st.pick then
             ui.icon:SetTexture(iconOf(idOf(st.pick)))
             setGlow(ui, true)
-            ui.name:SetText(st.pick)
-            ui.sub:SetText(when[st.pick] or "")
+            ui.name:SetText(st.pick .. (st.pick == "Consecration" and st.groundRank and " (Rank " .. st.groundRank .. ")" or ""))
+            ui.sub:SetText((st.left and "~" .. st.left .. "s left  " or "") .. (st.mode or when[st.pick] or ""))
         else
             ui.icon:SetTexture(iconOf(ATTACK_ID))
             setGlow(ui, false)
             ui.name:SetText("Melee")
-            ui.sub:SetText("Nothing else is ready")
+            ui.sub:SetText((st.left and "~" .. st.left .. "s left  " or "") .. (st.mode or "Nothing else is ready"))
         end
+        if st.pair then
+            local rank = st.pair == "Consecration" and st.groundRank
+            ui.name:SetText(ui.name:GetText() .. " + " .. st.pair .. (rank and " (Rank " .. rank .. ")" or ""))
+        end
+        if st.advisor then
+            ui.sub:SetText((st.left and "~" .. st.left .. "s left  " or "") .. st.advisor)
+            if st.preview then notes[#notes + 1] = { "aura", st.preview } end
+            if st.lead then notes[#notes + 1] = { "mana", st.lead } end
+            if st.budget and not st.compact then notes[#notes + 1] = { "mana", st.budget } end
+        end
+        if st.groundHelp then
+            ui.sub:SetText(st.groundHelp)
+        elseif st.blockedKey then
+            ui.sub:SetText(st.groundKey .. "-click Consecration  " .. st.blockedKey .. " is bound elsewhere")
+        elseif st.groundKey then
+            ui.sub:SetText("Hold " .. st.groundKey .. " for Consecration  " .. (ui.sub:GetText() or ""))
+        end
+        local timers = {}
+        for name, seconds in (st.timers or ""):gmatch("([^|=]+)=(%d+)") do timers[name] = seconds .. "s" end
+        V.priorityCount = math.min(8, #(profile.priority or {}))
         local most = st.rows or 8
         for n, name in ipairs(profile.priority or {}) do
             if n > most then break end
             rows[#rows + 1] = { n = n, name = name, icon = iconOf(idOf(name)),
-                cond = not st.compact and when[name] or "", on = name == st.pick and not st.lost }
+                cond = timers[name] or (not st.compact and when[name] or ""), on = (name == st.pick or name == st.pair) and not st.lost }
         end
         -- The aura to switch to, when the PC tables pick one that isn't up. Kept in compact mode: it's an action.
         if st.aura and st.aura ~= st.aura_running then
@@ -568,19 +624,25 @@ function V.render(st)
         local prep = st.prep
         if prep and #prep > 0 then
             local order = {}
-            for i, e in ipairs(prep) do if type(e) == "table" then order[#order + 1] = i end end
+            for i, e in ipairs(prep) do
+                if type(e) == "table" and (tonumber(e.count) or 0) > 0 then order[#order + 1] = i end
+            end
             table.sort(order, function(i, j)
                 local a, b = tonumber(prep[i].value), tonumber(prep[j].value)
                 if a and b and a ~= b then return a > b end
                 if (a ~= nil) ~= (b ~= nil) then return a ~= nil end
                 return i < j
             end)
-            notes[#notes + 1] = { "label", "Prep" }
-            for k = 1, math.min(#order, PREP_MAX) do
-                local line, none = V.prepLine(prep[order[k]])
-                notes[#notes + 1] = { "prep", line, none }
+            if #order > 0 then
+                local limit = tonumber(rotationSettings().prepRows) or #order
+                V.prepCount, V.prepShown = #order, math.min(#order, math.max(1, math.floor(limit)))
+                local hidden = #order - V.prepShown
+                local heading = hidden > 0 and ("Prep (+" .. hidden .. " more)") or "Prep"
+                notes[#notes + 1] = { "label", heading }
+                for k = 1, V.prepShown do
+                    notes[#notes + 1] = { "prep", V.prepLine(prep[order[k]]) }
+                end
             end
-            if #order > PREP_MAX then notes[#notes + 1] = { "prep", "+" .. (#order - PREP_MAX) .. " more", true } end
         end
         -- Compact mode leaves out the conditions (above) and the other notes.
         if not st.compact then
@@ -676,7 +738,7 @@ function V.render(st)
             n.dot:ClearAllPoints()
             n.dot:SetPoint("TOPLEFT", f, "TOPLEFT", PAD + 1, y - 4)
             n.dot:Show()
-            n.text:SetTextColor(rgb(note[3] and C.prepNone or C.note))
+            n.text:SetTextColor(rgb(C.note))
         end
         local h = n.text:GetStringHeight()
         h = (type(h) == "number" and not secret(h) and h > 0) and h or 12

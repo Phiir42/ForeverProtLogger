@@ -11,6 +11,26 @@ HARD_LOCKS = {11641: "Hex", 11020: "Petrify", 11836: "Freeze Solid"}
 SHIELD = "Holy Shield"
 
 
+def _spent_shields(trace, me):
+    """Identify early removals after the player's Holy Shield reached one charge."""
+    active = {}
+    for aura in trace["aura_events"]:
+        if aura["target"] != me or aura["source"] != me or aura["name"] != SHIELD:
+            continue
+        key = aura["spell_id"]
+        event = aura["event"]
+        if event in ("applied", "refresh"):
+            active[key] = (aura["t"], aura.get("duration"), aura.get("charges"))
+        elif key in active:
+            start, duration, charges = active[key]
+            if event == "removed":
+                del active[key]
+                if charges == 1 and duration and start < aura["t"] < start + duration:
+                    yield start, aura["t"]
+            elif event in ("removed_dose", "applied_dose"):
+                active[key] = (start, duration, aura.get("charges"))
+
+
 def _aura_windows(trace, names, me):
     active, windows = {}, []
 
@@ -169,6 +189,27 @@ def _pull_buffs(addon_pulls, saved, buff_info, consts):
     return names[0] if names and all(row == names[0] for row in names) else None
 
 
+def blessing_mp5(buffs, snapshot, buff_info, addon_pulls):
+    """Restore the removed world buff only on confirmed non-raid pulls."""
+    name = "Warchief's Blessing"
+    if not buffs or name not in buffs or not addon_pulls:
+        return 0
+    if any(not isinstance(p.get("instance"), dict) or p["instance"].get("type") != "party" for p in addon_pulls):
+        return 0
+    for aura in fe.as_list(snapshot.get("auras")):
+        if aura.get("name") == name:
+            rate = fe.parse_effects(fe.aura_text(aura, buff_info)).get("mp5")
+            if rate is not None:
+                return rate
+    # A later sheet can lose the world buff. Match the saved tooltip to each pull's actual buff ID.
+    sid = 16609
+    if all(sid in (fe.pull_buff_ids(p) or ()) for p in addon_pulls):
+        info = buff_info.get(sid) or buff_info.get(str(sid)) or {}
+        if info.get("name") == name:
+            return fe.parse_effects(fe.aura_text({"spell_id": sid}, buff_info)).get("mp5", 0)
+    return 0
+
+
 def _camp_rate(buffs, snapshot, buff_info, regen):
     if buffs is not None and "Camp Benefits" not in buffs:
         return 0, "addon start shows no Camp Benefits"
@@ -207,7 +248,17 @@ def _righteous_fury(trace, buffs, consts):
     return dict(start=start, source=source, changes=changes)
 
 
-def conditions(trace, saved, native, historical_snapshot, consts, *, addon_pulls=(), buff_info=None):
+def spirit_income(snapshot):
+    """GetManaRegen reports total and casting mana per second, including passive income in both."""
+    rates = fe.as_list((snapshot.get("stats") or {}).get("GetManaRegen"))
+    if len(rates) >= 2:
+        total, casting = map(fe.saved_num, rates[:2])
+        if total is not None and casting is not None and total >= casting >= 0:
+            return total - casting
+
+
+def conditions(trace, saved, native, historical_snapshot, consts, *, addon_pulls=(), buff_info=None,
+               regen_snapshot=None):
     """Read fixed restrictions and measured resources without assuming a mana residual is a refund."""
     buff_info = buff_info or {}
     rules = ro.spell_rules(historical_snapshot)
@@ -218,15 +269,21 @@ def conditions(trace, saved, native, historical_snapshot, consts, *, addon_pulls
     regen, budget = _mana_evidence(trace, rules, start, consts["pulls"]["five_second_rule_s"])
     buffs = _pull_buffs(addon_pulls, saved, buff_info, consts)
     camp_rate, camp_source = _camp_rate(buffs, historical_snapshot, buff_info, regen)
-    recorded_regen = fe.as_list((historical_snapshot.get("stats") or {}).get("GetManaRegen"))
-    spirit_rate = None
-    if len(recorded_regen) >= 2 and all(fe.saved_num(rate) is not None for rate in recorded_regen[:2]):
-        spirit_rate = max(0, recorded_regen[0] - recorded_regen[1])
+    blessing = blessing_mp5(buffs, historical_snapshot, buff_info, addon_pulls)
+    # A slimmed snapshot can retain regeneration even when its spellbook is unavailable.
+    source = regen_snapshot or historical_snapshot
+    spirit_rate = spirit_income(source)
+    if spirit_rate is None and source is not historical_snapshot:
+        source = historical_snapshot
+        spirit_rate = spirit_income(source)
     camp_amount = (camp_rate or 0) * budget["player_sample_span"]
     spirit_amount = (spirit_rate or 0) * budget["outside_five_seconds"]
     unaccounted = budget["unaccounted"]
-    budget.update(expected_camp_mana=camp_amount, expected_spirit_mana=spirit_amount,
-                  residual=None if unaccounted is None else unaccounted - camp_amount - spirit_amount)
+    world_amount = blessing / 5 * budget["player_sample_span"]
+    budget.update(spirit_snapshot=source.get("id") if spirit_rate is not None else None,
+                  expected_camp_mana=camp_amount, expected_spirit_mana=spirit_amount,
+                  expected_blessing_mana=world_amount,
+                  residual=None if unaccounted is None else unaccounted - camp_amount - spirit_amount - world_amount)
     shield_windows = _aura_windows(trace, lambda a: a["name"] == SHIELD and a["source"] == me, me)
     shield_refunds = []
     for gain in trace["mana_changes"]:
@@ -237,9 +294,13 @@ def conditions(trace, saved, native, historical_snapshot, consts, *, addon_pulls
         row["holy_shield_active"] = any(a - 0.025 <= row["t"] <= b + 0.025 for a, b in shield_windows)
         shield_refunds.append(row)
     blocked = _aura_windows(trace, lambda a: a["spell_id"] in HARD_LOCKS and a["kind"] == "DEBUFF", me)
-    return dict(blocked_windows=blocked, shield_windows=shield_windows, start_mana=start, max_mana=max_mana,
+    disarms = consts["names"].get("disarm_auras", ("Disarm",))
+    disarmed = _aura_windows(trace, lambda a: a["name"] in disarms and a["kind"] == "DEBUFF", me)
+    return dict(blocked_windows=blocked, disarm_windows=disarmed, shield_windows=shield_windows,
+                spent_shields=list(_spent_shields(trace, me)),
+                start_mana=start, max_mana=max_mana,
                 start_mana_time=start_time, mana_source=mana_source, spell_power=spell_power, spell_power_source=spell_source,
                 righteous_fury=_righteous_fury(trace, buffs, consts), regen=regen, mana_budget=budget,
                 camp_mana_per_second=camp_rate, camp_mp5=5 * (camp_rate or 0), camp_source=camp_source,
-                snapshot_spirit_mana_per_second=spirit_rate,
+                snapshot_spirit_mana_per_second=spirit_rate, blessing_mp5=blessing,
                 shield_refunds=dict(events=shield_refunds, amounts=Counter(r["amount"] for r in shield_refunds)))

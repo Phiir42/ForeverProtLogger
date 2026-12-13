@@ -28,6 +28,31 @@ def mana(t, amount, order, *, cost=None, event="SWING_DAMAGE", **kwargs):
 
 
 class RotationConditions(unittest.TestCase):
+    def test_slim_pull_regeneration_overrides_later_sheet_but_missing_rates_fall_back(self):
+        trace = dict(length=8, carry_in=dict(last_spend=None, auras=[]), aura_events=[],
+                     mana_readings=[mana(0, 700, 2)], mana_changes=[], pre_pull_mana=None)
+        reference = dict(SNAPSHOT, id=8, stats=dict(GetManaRegen=[22, 2]))
+        for rates, expected, source in [([19, 2], 17, 5), ([2, 2], 0, 5), ([], 20, 8),
+                                        (["secret", 2], 20, 8), ([1, 2], 20, 8)]:
+            saved = dict(start_mana=.7, addon_ids=[])
+            pull = dict(id=5, slim=True, stats=dict(GetManaRegen=rates))
+            result = conditions(trace, saved, {}, reference, CONSTS, regen_snapshot=pull)
+            self.assertEqual(result["snapshot_spirit_mana_per_second"], expected)
+            self.assertEqual(result["mana_budget"]["spirit_snapshot"], source)
+
+    def test_spent_shield_requires_own_application_last_charge_and_early_removal(self):
+        from rotation_conditions import _spent_shields
+        def shield(t, event, charges=None, source=ME):
+            return aura("Holy Shield", 20927, t, event, charges=charges, duration=10, source=source)
+        applied = shield(1, "applied", 4)
+        one = shield(2, "removed_dose", 1)
+        end = shield(3, "removed")
+        for events, expected in [([applied, one, end], [(1, 3)]), ([applied, end], []),
+                                 ([one, end], []), ([applied, one, shield(11, "removed")], []),
+                                 ([applied, one, shield(2.5, "refresh", 4), end], []),
+                                 ([applied, one, shield(3, "removed", source=HOSTILE)], [])]:
+            self.assertEqual(list(_spent_shields(dict(aura_events=events), ME)), expected)
+
     def test_carry_in_lock_and_observed_end_of_shield(self):
         trace = dict(length=20, pre_pull_mana=mana(-0.4, 835, 1, cost=150),
                      carry_in={"last_spend": -0.4, "auras": [

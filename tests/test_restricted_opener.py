@@ -1,0 +1,190 @@
+"""Rotation recommendations with incomplete mana, spell and aura readings in the Lua mock."""
+from test_rotation_frame import HIDDEN_COOLDOWNS, StyledBase
+
+
+CRUSADER = "Seal of the Crusader"
+
+
+class RestrictedOpener(StyledBase):
+    def boss(self, mana):
+        g = self.start(HIDDEN_COOLDOWNS)
+        g.G.power = mana
+        g.lua.execute("""
+            local d = FPLRotationData
+            d.profiles[1].label = "Ghamoo-ra"
+            d.profiles[1].opening = {seal="Seal of the Crusader"}
+            d.spells["Seal of the Crusader"].cost = 112
+            d.spells.Judgement.cost = 65
+            d.spells["Swift Judgement"].cost = 0
+            UnitPower = function() return power end
+            FPLRotation.rebuild()
+        """)
+        g.setTarget({"name": "Ghamoo-ra"})
+        return g
+
+    def test_mana_grid_keeps_the_prepaid_seal_and_falls_back_between_conflicting_points(self):
+        g = self.boss(400)
+        g.lua.execute("""
+            UnitPowerMax = function() return 2000 end
+            FPLRotationData.profiles[1].opening.by_mana = {
+                [20]="Seal of Fury", [25]="Seal of the Crusader", [30]="Seal of the Crusader"}
+            FPLRotation.rebuild()
+        """)
+        self.assertEqual(self.state().name, "Seal of Fury")
+        g.G.power = 460
+        self.assertEqual(self.state().name, "Seal of Fury")
+        g.G.power = 520
+        self.assertEqual(self.state().name, CRUSADER)
+        self.cast(CRUSADER)
+        g.G.power = 408
+        self.assertEqual(self.state().name, "Judgement")
+        self.assertEqual(g.errors, [])
+
+    def test_prepaid_fury_survives_hidden_mana_until_first_judgement(self):
+        g = self.boss(500)
+        g.lua.execute("""
+            UnitPowerMax = function() return 1000 end
+            FPLRotationData.spells["Seal of Fury"].cost = 126
+            FPLRotationData.profiles[1].opening.by_mana = {[50]="Seal of Fury"}
+            FPLRotation.rebuild()
+        """)
+        self.assertEqual(self.state().name, "Seal of Fury")
+        self.cast("Seal of Fury")
+        g.lua.execute('UnitPower = function() return Mock.secret("number","power") end')
+        self.assertEqual(self.state().name, "Judgement")
+        g.enter_combat()
+        self.assertIn("Judgement", self.state().name)
+        self.cast("Judgement")
+        self.assertIsNone(g.G.FPLRotation.prepared)
+        self.assertEqual(g.errors, [])
+
+    def test_only_affordable_combo_between_mana_points(self):
+        g = self.boss(180)
+        g.lua.execute("""
+            UnitPowerMax = function() return 1000 end
+            FPLRotationData.spells["Seal of Fury"].cost = 126
+            FPLRotationData.profiles[1].opening.by_mana = {[20]="Seal of the Crusader"}
+            FPLRotation.rebuild()
+        """)
+        self.cast("Swift Judgement")
+        self.assertEqual(self.state().name, CRUSADER)
+        self.assertEqual(g.errors, [])
+
+    def test_seal_alone_is_unaffordable_while_both_judgements_cool_down(self):
+        g = self.boss(40)
+        self.cast("Judgement")
+        self.cast("Swift Judgement")
+        self.assertEqual(self.state().name, "Wait")
+        g.G.power = 177
+        g.advance(9)
+        self.assertEqual(self.state().name, CRUSADER)
+        self.assertEqual(g.errors, [])
+
+    def test_unknown_seal_cost_cannot_hide_known_judgement_shortfall(self):
+        g = self.boss(30)
+        g.G.FPLRotation.d.spells[CRUSADER].cost = None
+        self.cast("Swift Judgement")
+        self.assertEqual(self.state().name, "Wait")
+        self.assertEqual(g.errors, [])
+
+    def test_unknown_judgement_cost_cannot_hide_known_seal_shortfall(self):
+        g = self.boss(100)
+        g.G.FPLRotation.d.spells.Judgement.cost = None
+        self.cast("Swift Judgement")
+        self.assertEqual(self.state().name, "Wait")
+        self.assertEqual(g.errors, [])
+
+    def test_readable_removal_invalidates_previously_observed_seal(self):
+        g = self.boss(200)
+        self.cast(CRUSADER)
+        g.addAura({"name": CRUSADER, "spellId": self.ids[CRUSADER], "duration": 30})
+        self.assertEqual(self.state().name, "Judgement")
+        g.removeAura(self.ids[CRUSADER])
+        g.advance(2)
+        self.assertEqual(self.state().name, CRUSADER)
+        self.assertEqual(g.errors, [])
+
+    def test_forced_judgement_pairs_with_affordable_spell_after_unknown_cost(self):
+        g = self.start(HIDDEN_COOLDOWNS)
+        g.lua.execute("""
+            local d = FPLRotationData
+            d.spells.Judgement.cost = 65
+            d.spells.Consecration.cost = nil
+            d.spells["Holy Shield"].cost = 135
+            d.spells["Holy Strike"].cost = 150
+            FPLRotation.rebuild()
+            FPLRotation.pressure = function() return "Recover threat" end
+            UnitPower = function() return power end
+            power = 200
+        """)
+        g.setTarget({})
+        g.enter_combat()
+        self.cast("Seal of Fury")
+        self.assertEqual(self.state().name, "Judgement + Holy Shield")
+        g.G.power = 199
+        self.assertEqual(self.state().name, "Judgement")
+        self.assertEqual(g.errors, [])
+
+
+class RestrictedAuras(StyledBase):
+    def scored(self):
+        g = self.start()
+        g.lua.execute("""
+            local label = FPLRotation.profile(FPLRotation.d).label
+            FPLGearScores = {
+                character_guid=UnitGUID("player"), level=UnitLevel("player"),
+                profiles={{label=label, weights={Stamina=1},
+                    auras={["Retribution Aura"]=20, ["Armor per point"]=0.05},
+                    aura_effects={
+                        ["Devotion Aura"]={spell_id=1032, speed=0},
+                        ["Retribution Aura"]={spell_id=10300, speed=10}
+                    }
+                }}
+            }
+        """)
+        return g
+
+    def upgrade_retribution(self):
+        g = self.g
+        g.learnSpell({"id": 990125, "name": "Retribution Aura", "rank": "Rank 5", "desc": "25 Holy damage"})
+        g.advance(1.5)
+        self.state()
+        self.assertEqual(g.G.FPLRotation.book["Retribution Aura"].spell_id, 990125)
+
+    def test_speed_does_not_switch_to_armor_after_retribution_upgrade(self):
+        g = self.scored()
+        g.slash("/fpl rotation objective speed")
+        self.state()
+        self.assertEqual(g.G.FPLRotation.aura.name, "Retribution Aura")
+        self.upgrade_retribution()
+        aura = g.G.FPLRotation.aura
+        self.assertNotEqual(aura and aura.name, "Devotion Aura")
+        self.assertEqual(g.errors, [])
+
+    def test_auto_does_not_reuse_previous_retribution_rank_score(self):
+        g = self.scored()
+        g.G.FPLGearScores.profiles[1].auras["Retribution Aura"] = 80
+        self.state()
+        self.assertEqual(g.G.FPLRotation.aura.value, 80)
+        self.upgrade_retribution()
+        aura = g.G.FPLRotation.aura
+        self.assertNotEqual(aura and aura.value, 80)
+        self.assertEqual(g.errors, [])
+
+    def test_hidden_aura_name_with_readable_learned_id(self):
+        g = self.scored()
+        g.lua.execute("""
+            GetShapeshiftFormInfo = nil
+            local read = C_UnitAuras.GetAuraDataByIndex
+            C_UnitAuras.GetAuraDataByIndex = function(...)
+                local a = read(...)
+                if a and a.spellId == 10300 then a.name = Mock.secret("string", "name") end
+                return a
+            end
+        """)
+        g.fire("UNIT_AURA", "player")
+        self.state()
+        aura = g.G.FPLRotation.aura
+        self.assertIsNotNone(aura)
+        self.assertEqual((aura.name, aura.running), ("Devotion Aura", "Retribution Aura"))
+        self.assertEqual(g.errors, [])

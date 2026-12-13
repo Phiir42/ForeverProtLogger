@@ -26,7 +26,7 @@ Derive a rotation by comparing legal action sequences against an explicit goal, 
 
 ## Where it stands (`master`, 0.4.1, 10 December 2026)
 
-The addon records snapshots (sheet stats, gear, talents, spellbook, buffs, bags and bank), pull windows and threat samples, and turns on native logging in every zone. The parser and exporter join these with the native log into model inputs. Legacy points, player debuffs and other players' effects on enemies are not recorded.
+The addon records snapshots (sheet stats, gear, talents, spellbook, buffs, bags and bank), pull windows and threat samples, and turns on native logging in every zone. The parser and exporter join these with the native log into model inputs. The native pull timeline tracks player debuffs and effects other players and pets apply to enemies. Legacy point allocation remains unknown.
 
 The exporter fits conversions, coefficients and target effects from the logs and keeps each value's source and sample size. Krol'dok's five-piece proc, threat sample timing and several of the model's log-fit defaults wait on the measurements listed in the handoff. Righteous Fury's bonuses are measured to multiply, and the model multiplies them.
 

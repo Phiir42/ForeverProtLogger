@@ -10,16 +10,19 @@ import parse_combatlog as pc
 
 CORE = ("Holy Strike", "Holy Shield", "Consecration", "Seal of Fury",
         "Seal of the Crusader", "Judgement", "Swift Judgement")
-AURA_NAMES = {"Holy Shield", "Redoubt", "Reckoning", "Light's Fury", "Righteous Fury",
+AURA_NAMES = {"Holy Shield", "Redoubt", "Reckoning", "Light's Fury", "Righteous Fury", "Iron Creed",
               "Judgement of the Crusader", "Judgement of Wisdom", "Judgement of Fury",
               "Templar's Bulwark", "Retribution Aura", "Devotion Aura"}
 AURA_DURATIONS = {"Judgement of the Crusader": 40, "Judgement of Wisdom": 40, "Redoubt": 10,
-                  "Templar's Bulwark": 8, "Forbearance": 50}
+                  "Templar's Bulwark": 8, "Forbearance": 50, "Iron Creed": 6}
 AURA_EVENTS = {"SPELL_AURA_APPLIED", "SPELL_AURA_REFRESH", "SPELL_AURA_APPLIED_DOSE",
                "SPELL_AURA_REMOVED_DOSE", "SPELL_AURA_REMOVED"}
 ENERGIZE_EVENTS = {"SPELL_ENERGIZE", "SPELL_PERIODIC_ENERGIZE"}
 SWING_EVENTS = {"SWING_DAMAGE", "SWING_MISSED"}
 HISTORY_S = 600
+HAMMER = "Hammer of Wrath"
+# Allow pushback beyond the one-second tooltip, but reject stale unmatched starts.
+HAMMER_PAIR_LIMIT_S = 2
 
 
 def _seconds(text, pattern):
@@ -109,6 +112,30 @@ def _cast(e, me, ranks):
                 mana_max=maximum, native_cost=_adv_num(e, pc.A_COST) if mana is not None else None)
 
 
+def _hammer_start(e, me, pending, cast):
+    """Record elapsed seconds on a matching success and return the remaining pending start."""
+    if e.ev == "COMBAT_LOG_VERSION" or (e.dst == me and e.ev in ("UNIT_DIED", "SPELL_INTERRUPT")):
+        return None
+    if e.src != me or not e.ev.startswith("SPELL_CAST_"):
+        return pending
+    if e.ev == "SPELL_CAST_START":
+        if e.spell_name != HAMMER:
+            return None
+        # There is no cast identifier to distinguish overlapping attempts.
+        if pending and _rel(e.ts, pending[0]) <= HAMMER_PAIR_LIMIT_S:
+            return e.ts, None, None
+        return e.ts, e.spell_id, _unit(e.dst)
+    if pending and cast and cast["name"] == HAMMER:
+        timestamp, spell_id, target = pending
+        elapsed = _rel(e.ts, timestamp)
+        # Native starts commonly omit the target. Reject conflicting known targets.
+        if (cast["spell_id"] == spell_id and 0 < elapsed <= HAMMER_PAIR_LIMIT_S
+                and (not target or not cast["target"] or target == cast["target"])):
+            cast["cast_elapsed"] = elapsed
+    # A success, failure or cancellation consumes the attempt.
+    return None
+
+
 def _swing(e, target):
     data = dict(target=target, event=e.ev)
     if e.ev == "SWING_MISSED":
@@ -139,7 +166,25 @@ def _aura(e, rules):
                 event=event, charges=doses, duration=duration)
 
 
-def _carry_in(start, casts, auras, energizes, rules):
+HASTED_GCD = frozenset({"Consecration", "Holy Shield", "Seal of Fury", "Seal of the Crusader", "Seal of Wisdom",
+                        "Righteous Fury", "Blessing of Kings"})
+
+
+def hammer_duration(tooltip, haste):
+    """Use measured Hammer timings only for recognized tooltip and pull states."""
+    if tooltip in (.87, 1.0) and haste in (1.0, 1.15):
+        return .87 if haste == 1.15 else 1.0
+    return tooltip
+
+
+def effective_gcd(name, base, haste):
+    """Seconds after this cast. Only Warchief's Blessing has a measured multiplier for these spells."""
+    if haste == 1.15 and base == 1.5 and name in HASTED_GCD:
+        return base / haste
+    return base
+
+
+def _carry_in(start, casts, auras, energizes, rules, haste=None):
     cooldowns, last_casts = {}, {}
     gcd, last_spend = 0, None
     for timestamp, cast in casts:
@@ -149,7 +194,11 @@ def _carry_in(start, casts, auras, energizes, rules):
         last_casts[name] = -age
         if (rule.get("cooldown") or 0) > age:
             cooldowns[name] = rule["cooldown"] - age
-        gcd = max(gcd, (rule.get("gcd") or 0) - age)
+        # Hammer starts the GCD at cast start. Its cooldown and mana spend begin at success.
+        gcd_age = age
+        if name == HAMMER:
+            gcd_age += cast.get("cast_elapsed") or hammer_duration(rule.get("cast_time"), haste) or 0
+        gcd = max(gcd, effective_gcd(name, rule.get("gcd") or 0, haste) - gcd_age)
         if (cast["native_cost"] or 0) > 0:
             last_spend = -age
     active = []
@@ -171,22 +220,24 @@ class _Pull:
         self.end = self.start + timedelta(seconds=self.length)
         self.targets = dict(native.get("attackers", {}))
         self.activity = defaultdict(list)
+        self.swings = defaultdict(list)
+        self.landed = defaultdict(list)
         self.events = dict(casts=[], before=[], incoming=[], incoming_damage=[], melee=[], damage=[], aura_events=[],
                            mana_changes=[], mana_readings=[], pre_pull_mana=None)
 
     def begin(self, casts, auras, energizes, last_mana, rules):
-        self.events["carry_in"] = _carry_in(self.start, casts, auras, energizes, rules)
+        self.events["carry_in"] = _carry_in(self.start, casts, auras, energizes, rules, self.saved.get("haste"))
         self.events["before"] = [dict(row, t=_rel(t, self.start)) for t, row in casts]
         if last_mana:
             self.events["pre_pull_mana"] = dict(last_mana[1], t=_rel(last_mana[0], self.start))
 
-    def collect(self, e, me, source_hostile, target_hostile, cast, aura, gain, reading):
+    def collect(self, e, me, source_hostile, target_hostile, cast, aura, gain, reading, order):
         t = _rel(e.ts, self.start)
         events = self.events
         if cast:
             events["casts"].append(dict(cast, t=t))
         if aura:
-            events["aura_events"].append(dict(aura, t=t))
+            events["aura_events"].append(dict(aura, t=t, order=order))
         if gain:
             events["mana_changes"].append(dict(gain, t=t))
         if reading:
@@ -199,7 +250,13 @@ class _Pull:
         if damage and e.src == me and target_hostile:
             events["damage"].append(_damage(e, e.dst, t))
         if damage and e.dst == me and source_hostile:
-            events["incoming_damage"].append(_damage(e, e.src, t))
+            hit = dict(_damage(e, e.src, t), order=order)
+            events["incoming_damage"].append(hit)
+            if e.ev == "SWING_DAMAGE":
+                self.swings[t, e.src, tuple(e.sfx)].append(hit)
+        if e.ev == "SWING_DAMAGE_LANDED" and e.dst == me and source_hostile:
+            armor = pc.int_or_none(e.adv[pc.A_ARMOR]) if e.adv and e.adv[pc.A_GUID] == me else None
+            self.landed[t, e.src, tuple(e.sfx)].append(armor)
         if damage or e.ev == "SPELL_CAST_SUCCESS":
             if target_hostile:
                 self.activity[e.dst].append((t, "activity", None))
@@ -217,6 +274,11 @@ class _Pull:
                 self.activity[guid].append((t, "health", (hp, maximum)))
 
     def finish(self):
+        # Only the landed copy has the defender's armor. Do not guess between duplicate swings.
+        for key, hits in self.swings.items():
+            readings = self.landed.get(key, ())
+            if len(hits) == len(readings) == 1 and readings[0] is not None and readings[0] >= 0:
+                hits[0]["defender_armor"] = readings[0]
         targets = {}
         for guid, info in self.targets.items():
             activity = self.activity[guid]
@@ -232,6 +294,7 @@ class _Pull:
 
 def _native_timelines(path, pulls, me, ranks, rules):
     casts, auras, energizes = deque(), {}, {}
+    pending_hammer = None
     last_mana = None
     upcoming = iter(sorted(pulls, key=lambda p: p.start))
     next_pull = next(upcoming, None)
@@ -251,7 +314,10 @@ def _native_timelines(path, pulls, me, ranks, rules):
             next_pull = next(upcoming, None)
         mana, maximum = _mana(e, me)
         cast = _cast(e, me, ranks) if e.ev == "SPELL_CAST_SUCCESS" and e.src == me and e.spell_id is not None else None
+        if pending_hammer or e.ev == "SPELL_CAST_START":
+            pending_hammer = _hammer_start(e, me, pending_hammer, cast)
         if cast:
+            cast["order"] = order
             casts.append((e.ts, cast))
         reading = (dict(mana=mana, mana_max=maximum, event=e.ev, spell_id=e.spell_id, order=order,
                         name=e.spell_name, player_cast=cast is not None, native_cost=cast and cast["native_cost"])
@@ -286,7 +352,7 @@ def _native_timelines(path, pulls, me, ranks, rules):
             hostile_source = pc.is_hostile_npc(e.src, e.src_flags)
             hostile_target = pc.is_hostile_npc(e.dst, e.dst_flags)
             for pull in active:
-                pull.collect(e, me, hostile_source, hostile_target, cast, aura, gain, reading)
+                pull.collect(e, me, hostile_source, hostile_target, cast, aura, gain, reading, order)
     if next_pull is not None:
         raise ValueError(f"Native log ends before pull #{next_pull.saved['index']}: {path}")
 
@@ -297,7 +363,9 @@ def extract_timelines(observations, consts, paths=None, *, spellbook_snapshots=(
     observations are the (export row, native parser row) pairs already checked
     by build_item_scores.match_recordings. Results use (export log, index)
     keys. The extraction uses native boundaries and only pre-start events for
-    carry-in. Missing pre-start aura or target evidence stays missing.
+    carry-in. Missing pre-start aura or target evidence stays missing. Hammer
+    of Wrath successes with a unique matching start include cast_elapsed in
+    seconds. The cast's t remains its success time relative to pull start.
     """
     groups, by_key = defaultdict(list), {}
     for saved, native in observations:

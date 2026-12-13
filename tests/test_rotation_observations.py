@@ -46,6 +46,20 @@ def adv(guid, *, health=700, mana=700, cost=0):
 
 
 class RotationObservations(unittest.TestCase):
+    def test_only_unique_matching_landed_swings_supply_defender_armor(self):
+        damage = (50, 100, 0, 1, 0, 0, 0, 0, 0, 0)
+        lines = []
+        for t, defender, copies in [(1, ME, 1), (2, MOB, 1), (3, ME, 2), (4, ME, 0)]:
+            lines.append(row(t, "SWING_DAMAGE", MOB, ME, advanced=adv(MOB), suffix=damage))
+            lines.extend([row(t, "SWING_DAMAGE_LANDED", MOB, ME, advanced=adv(defender), suffix=damage)] * copies)
+        saved = dict(log=LOG, index=1, start="2026-12-10T12:00:00.000", zone="Dungeon")
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / LOG
+            path.write_text("\n".join(lines), encoding="utf-8")
+            pairs = [(saved, dict(duration_s=5, attackers={MOB: dict(name="Target")}))]
+            trace = observations.extract_timelines(pairs, {"character": {"guid": ME}}, [path])[LOG, 1]
+        self.assertEqual([h.get("defender_armor") for h in trace["incoming_damage"]], [10, None, None, None])
+
     def test_spellbook_reads_base_gcd_rank_and_talent_adjusted_cooldown(self):
         rules = observations.spell_rules(SNAPSHOT)
         self.assertEqual(rules["Holy Shield"]["rank"], "Rank 2")
@@ -55,6 +69,15 @@ class RotationObservations(unittest.TestCase):
         self.assertEqual(rules["Judgement"]["gcd"], 0)
         self.assertEqual(rules["Swift Judgement"]["cooldown"], 60)
         self.assertEqual(rules["Seal of Fury"]["duration"], 30)
+
+    def test_gcd_remaining_uses_the_pull_haste_and_elapsed_time(self):
+        from datetime import datetime, timedelta
+        start = datetime(2026, 12, 11)
+        name = "Seal of the Crusader"
+        casts = [(start - timedelta(seconds=0.325), dict(name=name, native_cost=30))]
+        for haste, gcd in [(1.15, 1.5 / 1.15), (None, 1.5)]:
+            carry = observations._carry_in(start, casts, {}, {}, {name: dict(gcd=1.5)}, haste)
+            self.assertAlmostEqual(carry["gcd"], gcd - 0.325)
 
     def test_pull_resolves_ordered_own_casts_carry_state_cost_and_enemy_health(self):
         shield = (20927, "Holy Shield", "0x2")

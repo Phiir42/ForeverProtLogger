@@ -1,0 +1,298 @@
+"""Compare complete inventory loadouts on the same recorded pulls."""
+from collections import Counter, defaultdict
+from itertools import product
+import math
+import re
+
+import model_modes as mm
+
+
+EXACT_LIMIT = 16384
+BEAM_PER_GOAL = 10
+JOINT_LIMIT = 256
+NET_DTPS_EPSILON = 1e-9  # The model clamps net damage per second to this value before taking its logarithm.
+GOALS = ("balanced", "survival", "threat", "damage", "mana")
+
+
+def legal(plan, worn):
+    if len({o["i"] for o in plan}) != len(plan):
+        return False
+    changes = {o["slot"]: o["item"] for o in plan}
+    if len(changes) != len(plan):
+        return False
+    final = {**worn, **changes}
+    # A kept copy can have a unique line missing from the candidate's tooltip.
+    return all(mm.can_equip_copy(item, final, slot) for slot, item in final.items()
+               if slot in changes or item.get("equip_limit"))
+
+
+def meets_floor(goal, metrics):
+    # A ratio of 0.95 gives -5.000000000000004 percent in floating point.
+    return goal != "mana" or round(metrics["threat"], 9) >= -5
+
+
+def rank(goal, pair):
+    plan, metrics = pair
+    covered = metrics.get("covered_pulls", 0) if goal == "survival" else 0
+    return (meets_floor(goal, metrics), covered, round(metrics[goal], 9), -len(plan),
+            tuple(sorted(((-o["i"], -o["slot"]) for o in plan), reverse=True)))
+
+
+def linked_slots(slots, worn):
+    """Consider small groups sharing physical copies or unique limits before pruning."""
+    links = defaultdict(set)
+    for slot, options in slots.items():
+        for o in options:
+            links[slot].add(("copy", o["i"]))
+        for item in [worn.get(slot, {}), *(o["item"] for o in options)]:
+            group = (item.get("equip_limit") or {}).get("group")
+            if group is not None:
+                links[slot].add(("group", group))
+    pending = list(slots)
+    while pending:
+        first = pending.pop(0)
+        block = [first]
+        size = len(slots[first]) + 1
+        while True:
+            other = next((s for s in pending if size * (len(slots[s]) + 1) <= JOINT_LIMIT
+                          and any(links[s] & links[t] for t in block)), None)
+            if other is None:
+                break
+            pending.remove(other)
+            block.append(other)
+            size *= len(slots[other]) + 1
+        yield block
+
+
+def leaders(results):
+    keep = set()
+    for goal in GOALS:
+        ranked = sorted((i for i, (_, m) in enumerate(results) if goal in m),
+                        key=lambda i: rank(goal, results[i]), reverse=True)
+        seen = set()
+        for i in ranked:
+            plan = results[i][0]
+            # Reversing two rings or trinkets leaves the same items equipped.
+            key = (frozenset(o["i"] for o in plan), frozenset(o["slot"] for o in plan))
+            if key in seen:
+                continue
+            seen.add(key)
+            keep.add(i)
+            if len(seen) == BEAM_PER_GOAL:
+                break
+    return [results[i] for i in sorted(keep)]
+
+
+def combinations(groups):
+    """None keeps the equipped item. The unchanged loadout is already the baseline."""
+    for choice in product(*([None, *group] for group in groups)):
+        plan = tuple(o for o in choice if o is not None)
+        if plan:
+            yield plan
+
+
+def search(inventory, worn, evaluate, samples):
+    """Each slot can retain its worn item. Keep contenders for every goal when enumeration is too large."""
+    slots = defaultdict(list)
+    for o in inventory:
+        slots[o["slot"]].append(o)
+    if math.prod(len(group) + 1 for group in slots.values()) <= min(EXACT_LIMIT, 65536 // samples):
+        return evaluate([p for p in combinations(slots.values()) if legal(p, worn)]), True
+
+    retained = []
+    results = []
+    blocks = list(linked_slots(slots, worn))
+    for index, block in enumerate(blocks):
+        choices = list(combinations(slots[s] for s in block))
+        prefixes = [()] + [plan for plan, _ in retained]
+        plans = [p + choice for p in prefixes for choice in choices if legal(p + choice, worn)]
+        rows = evaluate(plans)
+        results.extend(rows)
+        if index + 1 < len(blocks):
+            retained = leaders(retained + rows)
+    return results, False
+
+
+def set_effects(lines):
+    """Group copies of a bonus by text and threshold, even if its active tooltip omits the count."""
+    effects = defaultdict(lambda: defaultdict(list))
+    for line in lines:
+        text = re.sub(r"^\(\d+\) ", "", line["text"])
+        effects[text][mm.set_pieces_of(line)].append(line)
+    for thresholds in effects.values():
+        if None in thresholds and len(thresholds) > 1:
+            active = thresholds.pop(None)
+            if len(thresholds) == 1:
+                next(iter(thresholds.values())).extend(active)
+        yield from thresholds.items()
+
+
+def set_delta(worn, changes, data, assumptions):
+    """Apply every threshold crossed by the final piece count exactly once."""
+    before = Counter(r.get("set_id") for r in worn.values())
+    sets = {s["set_id"]: s for s in data["items"].get("sets") or []}
+    for sid, summary in sets.items():
+        before[sid] = summary["pieces"]
+    after = before.copy()
+    for o in changes:
+        after[(o["old"] or {}).get("set_id")] -= 1
+        after[o["item"].get("set_id")] += 1
+    stats, notes = Counter(), []
+    for sid in after:
+        if not sid or after[sid] == before[sid]:
+            continue
+        gain = after[sid] > before[sid]
+        low, high = sorted((before[sid], after[sid]))
+        resolve = (((data.get("checks") or {}).get("kroldok_resolve") or {}).get("healing_per_block")
+                   if gain else assumptions.get("KROLDOK_HEAL_PER_BLOCK"))
+        summary = sets.get(sid, {})
+        name = summary.get("name")
+        records = [*(o["item"] for o in changes), *worn.values()]
+        effects = []
+        for item in records:
+            if item.get("set_id") == sid:
+                name = item.get("set_name") or name
+                effects.extend(item.get("set_lines") or [])
+        effects.extend(summary.get("active_lines") or [])
+        if not effects or (not gain and summary.get("active") and not summary.get("active_lines")):
+            notes.append(f"{name or sid} has an unknown set threshold outside the score.")
+        for n, copies in set_effects(effects):
+            if n is None:
+                notes.append(f"{name or sid} has an unknown set threshold outside the score.")
+            elif low < n <= high:
+                # A partial record can supply the piece count while another supplies the stats.
+                values = max((mm.set_line_stats(line, resolve) for line in copies), key=len)
+                text = max((line["text"] for line in copies), key=len)
+                if gain:
+                    stats.update(values)
+                else:
+                    stats.subtract(values)
+                notes.append(f"{'Gain' if gain else 'Lose'} {name or sid} {text}"
+                             + ("" if values else " (outside score)"))
+    return stats, notes
+
+
+def best_plan(model, data, inputs, pulls, inventory):
+    worn = {r["slot"]: r for r in data["items"].get("equipped") or []}
+    # The character sheet excludes item uses. Each option's net stats include only the change in uses.
+    uses = mm.plus(*(mm.use_effect_stats(item, inputs["ASSUMPTIONS"]) for item in worn.values()))
+    chars = {None: inputs["CHAR"]}
+    samples = []
+    for start, length in pulls or [(None, None)]:
+        a = dict(inputs["ASSUMPTIONS"])
+        if start is not None:
+            a.update(START_MANA=start, T_PULL=length)
+        args = dict(f=inputs["FIGHT"], t=inputs["TALENTS"], a=a)
+        base = model.model(c=chars[None], **args, swaps_only=True, threat_only=True, swaps={0: uses})["swaps"][0]
+        weight = None
+        if base["net_dtps"] > NET_DTPS_EPSILON:
+            try:
+                # Stamina changes only health, so the same net damage cancels in the log difference.
+                weight = model.model(c=chars[None], **args, only_stamina_weight=True)["eff"]["Stamina"][0]
+            except model.SurvivalRateError:
+                pass
+        samples.append((args, base, weight))
+
+    available = list(GOALS)
+    if not all(weight for _, _, weight in samples):
+        available.remove("balanced")
+    if any(base["net_dtps"] <= NET_DTPS_EPSILON for _, base, _ in samples):
+        available.remove("survival")
+    if any(base["mana_left"] is None for _, base, _ in samples):
+        available.remove("mana")
+
+    def evaluate(plans):
+        groups = defaultdict(dict)
+        for k, plan in enumerate(plans):
+            bonus, _ = set_delta(worn, plan, data, inputs["ASSUMPTIONS"])
+            weapon = next((o for o in plan if o["item"].get("equip_loc") in mm.WEAPON_LOCS), None)
+            key = weapon["i"] if weapon else None
+            if key not in chars:
+                chars[key] = mm.weapon_char(chars[None], weapon["old"]["weapon"], weapon["item"]["weapon"])
+            groups[key][k] = mm.plus(uses, bonus, *(o["net"] for o in plan))
+        scores = [dict.fromkeys(available, 0.) for _ in plans]
+        covered = [0] * len(plans)
+        for args, base, weight in samples:
+            for key, swaps in groups.items():
+                rows = model.model(c=chars[key], **args, swaps_only=True, threat_only=True, swaps=swaps)["swaps"]
+                for k, result in rows.items():
+                    score = scores[k]
+                    pct = 100 * (result["threat"] / base["threat"] - 1)
+                    score["threat"] += pct
+                    score["damage"] += 100 * (result["dps"] / base["dps"] - 1)
+                    if result["mana_left"] is None:
+                        score.pop("mana", None)
+                    elif "mana" in score:
+                        score["mana"] += result["mana_left"] - base["mana_left"]
+                    if "survival" not in score:
+                        continue
+                    # Time to death has no finite value when healing and absorbs cover incoming damage.
+                    if result["net_dtps"] <= NET_DTPS_EPSILON:
+                        covered[k] += 1
+                        score.pop("balanced", None)
+                        continue
+                    diff = result["ln_ttd"] - base["ln_ttd"]
+                    score["survival"] += 100 * math.expm1(diff / 100)
+                    if "balanced" in score:
+                        score["balanced"] += (diff + args["a"]["LAM"] * pct) / weight
+        for k, score in enumerate(scores):
+            for goal in score:
+                count = len(samples) - covered[k] if goal == "survival" else len(samples)
+                if count:
+                    score[goal] /= count
+            if covered[k]:
+                score["covered_pulls"] = covered[k]
+        return list(zip(plans, scores))
+
+    results, exact = search(inventory, worn, evaluate, len(samples))
+    goals = {}
+    for goal in available:
+        candidates = [(p, m) for p, m in results if meets_floor(goal, m)
+                      and (m.get(goal, 0) > 1e-9 or (goal == "survival" and m.get("covered_pulls")))]
+        plan, metrics = max(candidates, key=lambda pair: rank(goal, pair), default=((), {}))
+        goals[goal] = describe(plan, metrics, worn, data, inputs["ASSUMPTIONS"], bool(results), len(samples))
+    excluded = sum("balanced" not in m for _, m in results)
+    main = goals.get("balanced") or goals["damage"]
+    return dict(**main, tested=len(results), excluded=excluded, exact=exact, objectives=goals)
+
+
+def describe(plan, metrics, worn, data, a, has_candidates, samples):
+    delta, ttd, tps = (metrics.get(key, 0) for key in ("balanced", "survival", "threat"))
+    covered = metrics.get("covered_pulls", 0)
+    values = dict(delta=delta, survival_pct=ttd)
+    lines = []
+    if plan:
+        if covered:
+            values = dict(covered_pulls=covered)
+            pulls = "the modeled pull" if samples == 1 else f"{covered} of {samples} modeled pulls"
+            lines.append(f"No net damage on {pulls}, threat {tps:+.1f}%")
+            if covered < samples:
+                values["remaining_survival_pct"] = ttd
+                lines.append(f"Time to death on remaining pulls {ttd:+.1f}%")
+        elif "balanced" in metrics:
+            lines.append(f"{delta:+.2f} Stamina equivalents, time to death {ttd:+.1f}%, threat {tps:+.1f}%")
+        elif "survival" in metrics:
+            lines.append(f"Time to death {ttd:+.1f}%, threat {tps:+.1f}%")
+        else:
+            lines.append(f"Threat {tps:+.1f}%, survival unavailable")
+        lines.append(f"Damage {metrics['damage']:+.1f}%" +
+                     (f", ending mana {metrics['mana']:+.0f}" if "mana" in metrics else ""))
+        _, notes = set_delta(worn, plan, data, a)
+        for o in plan:
+            slot, old, new = o["slot"], o["old"] or {}, o["item"]
+            source = o["where"]
+            if new.get("bag") is not None and new.get("bag_slot") is not None:
+                source += f" {new['bag']}, slot {new['bag_slot']}"
+            lines.append(f"{mm.SLOT_NAMES.get(slot, 'slot')} {slot}: {old.get('name') or 'empty'} -> "
+                         f"{new['name']} ({source})")
+            notes.extend(mm.unscored_caveats(new, old) + mm.unscored_caveats(old, new, lost=True))
+            if mm.has_eye(new) != mm.has_eye(old):
+                notes.append(mm.eye_note(a.get("MURLOC_SHARE", 0.)))
+        if any(mm.use_effect_stats(item, a) for item in [*worn.values(), *(o["item"] for o in plan)]):
+            notes.append("Use effect averaged over pulls")
+        if sum(o["net"].get("Hit (1%)", 0) for o in plan) < 0 and not a["OWN_MISS"]:
+            notes.append("Hit loss assumes no spare melee hit")
+        lines.extend(dict.fromkeys(notes))
+    else:
+        lines.append("Keep equipped gear." if has_candidates else "No eligible swaps.")
+    return dict(**values, threat_pct=tps, slots=[o["slot"] for o in plan], lines=lines)
