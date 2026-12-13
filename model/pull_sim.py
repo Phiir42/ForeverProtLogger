@@ -73,6 +73,9 @@ GRAVE_DAMAGE, GRAVE_HEAL = 0.04, 0.05
 # An enemy with a weapon in each hand misses this much more often (Classic's dual wield rule). Logs: the six
 # creature kinds that show two hit sizes missed 25.6% of 3,630 swings against 7% for the other 139 kinds.
 DUAL_WIELD_MISS = 0.19
+# Where the crit window ends on an enemy swing's roll (0 to 1). A layout choice with no effect on any chance;
+# it keeps the window still when dodge or block changes by a few points (Pull._mob_swing).
+TABLE_ANCHOR = 0.5
 # Hammer of Wrath rank 1, spell 24275: 286 to 314 Holy damage on a target at or below 20% health. 68 casts in
 # the logs at 67 to 162 spell power: the damage before the target's modifiers follows the tooltip's range plus
 # 3/7 of spell power (328 at 67, 360 at 147), 8 crits at twice the damage, no miss. The most health a
@@ -1302,7 +1305,12 @@ class Pull:
             if any_swing and t["REDOUBT"] > 0 and proc < REDOUBT_CHANCE:
                 self._redoubt()
             return
-        u -= avoid
+        # Avoidance fills the roll from the bottom, block from the top, and crit and crush sit below
+        # TABLE_ANCHOR with ordinary hits on both sides. The chances are the same as on a table laid end to
+        # end. Laid this way a point of dodge or block turns only ordinary hits into dodges or blocks and
+        # leaves every other swing's outcome as it was, so two sheets compared on the same seed differ by that
+        # point alone. Block pushes the crit window down only once it reaches it, as on the game's table.
+        top = min(1.0 - block, max(TABLE_ANCHOR, avoid + crit + crush))
         observed = m.swing_bases[attempt] if attempt < len(m.swing_bases) else None
         raw = observed or m.swing * size
         armor = m.defender_armor[attempt] if attempt < len(m.defender_armor) else None
@@ -1313,7 +1321,7 @@ class Pull:
             amount *= 1 - self.creed
         self.taken["raw"] += raw
         mine["raw"] += raw
-        blocked = u < block
+        blocked = u >= 1.0 - block
         if blocked:
             counts["block"] += 1
             mine["block"] += 1
@@ -1335,14 +1343,14 @@ class Pull:
                 self.reck += 1
                 self.reck_ready = now + RECKONING_LOCKOUT
                 counts["reckoning"] += 1
-        elif u < block + crit:
+        elif top - crit <= u < top:
             counts["crit"] += 1
             mine["crit"] += 1
             amount *= 2
             if reck < t["RECK_CRIT"] and self.reck < RECKONING_MAX:
                 self.reck += 1
                 counts["reckoning"] += 1
-        elif u < block + crit + crush:
+        elif top - crit - crush <= u < top - crit:
             counts["crush"] += 1
             mine["crush"] += 1
             amount *= 1.5

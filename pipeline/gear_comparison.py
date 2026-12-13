@@ -72,7 +72,21 @@ def sample_blocks(ch, base, fight, summary, choice, runs):
     return ch.model.block_response(samples, reference, ps.Pull(base, enc, start).block_value), len(samples)
 
 
-def compare(ch, summary, choice, runs, use_blocks=False):
+# Control runs that separate the causes of a difference between the two models. Each removes from the event
+# simulation one thing the rate model lacks.
+CONTROLS = {
+    "no-absorb": "Seal of Fury grants no Light's Fury absorb",
+    "fixed-length": "every enemy leaves at its recorded time whatever damage it took",
+}
+
+
+def fixed_length(enc):
+    """The encounter with each enemy leaving when the party's recorded damage ended, health untracked."""
+    mobs = tuple(replace(m, hp=None, leave=m.party.end, party=None, heals=()) for m in enc.mobs)
+    return replace(enc, mobs=mobs, max_seconds=max(m.leave for m in mobs))
+
+
+def compare(ch, summary, choice, runs, use_blocks=False, controls=()):
     enemy = summary["fight"]
     # Control experiment. Remove non-melee damage, set healing and stacking health from both sides.
     fight = dict(ch.fight, **enemy)
@@ -82,6 +96,8 @@ def compare(ch, summary, choice, runs, use_blocks=False):
         fight["MAG_" + school] = 0
     base = calibrated(replay.setup_for(ch, fight)[0], summary)
     base = replace(base, values=dict(base.values, KROLDOK_HEAL_PER_BLOCK=0, STACKING_STA=0))
+    if "no-absorb" in controls:
+        base = replace(base, lf_share=0.0)
     if use_blocks:
         fight["block_response"], _ = sample_blocks(ch, base, fight, summary, choice, BLOCK_RUNS)
     steps = ch.model.stat_steps(base.char, fight, base.talents, base.values)
@@ -101,10 +117,13 @@ def compare(ch, summary, choice, runs, use_blocks=False):
             for j, key in enumerate(("net_dtps", "threat", "dps")):
                 rate[name][j] += rows[name][key] * length
             setup, enc, initial = dynamic_case(setup, fight, shape, melee_only=True)
+            if "fixed-length" in controls:
+                enc = fixed_length(enc)
             if choice["crusader"]:
                 initial = replace(initial, seal=ps.CRUSADER)
             for result in ps.simulate(setup, enc, initial, policy, runs=runs, seed=i * runs):
-                enemy_health.require_kill(result, enc)
+                if "fixed-length" not in controls:
+                    enemy_health.require_kill(result, enc)
                 elapsed[name] += result.seconds
                 event[name][0] += result.taken["melee"]
                 event[name][1] += result.threat
@@ -194,7 +213,7 @@ def exposure(ch, weighted, band, summary, choice, runs):
         yield f"| {ap} | " + " | ".join(f"{v / (summary['weight'] * runs):.3f}" for v in total) + " |"
 
 
-def report(ch, sessions, runs, use_blocks=False, check_exposure=False):
+def report(ch, sessions, runs, use_blocks=False, check_exposure=False, controls=()):
     _, bands = orders(ch, sessions)
     level = ch.char["LEVEL"]
     weighted = history.weigh(sessions, level)
@@ -204,6 +223,8 @@ def report(ch, sessions, runs, use_blocks=False, check_exposure=False):
     yield f"# Level {level:g} {title}"
     if not check_exposure:
         yield f"\nEach pair shows rate / event. {runs} paired runs per shape. Survival is 100 × change in log(HP / total melee damage)."
+        for name in controls:
+            yield f"\nControl: in the event simulation {CONTROLS[name]}."
     for band, row in bands.items():
         summary = enemy_health.summary_for(weighted, level, band)
         if not summary:
@@ -220,7 +241,7 @@ def report(ch, sessions, runs, use_blocks=False, check_exposure=False):
             yield f"\nLight's Fury grants {summary['light']['share']:.1%} of seal damage ({summary['light']['grants']} grants)."
         yield "\n| Item stat | Added | Survival | TPS change (%) | DPS change (%) |"
         yield "|---|---:|---:|---:|---:|"
-        for name, (step, rate, event) in compare(ch, summary, choice, runs, use_blocks).items():
+        for name, (step, rate, event) in compare(ch, summary, choice, runs, use_blocks, controls).items():
             cells = " | ".join(f"{x:+.3f} / {y:+.3f}" for x, y in zip(rate, event))
             yield f"| {name} | {step} | {cells} |"
 
@@ -231,6 +252,8 @@ if __name__ == "__main__":
     parser.add_argument("--history", type=Path, default=gear.ROOT / "inputs/auto/dungeon-history.json")
     parser.add_argument("--exposure", action="store_true", help="Check attack power against every accepted roster")
     parser.add_argument("--sample-blocks", action="store_true", help="Use simulated blocked hits in the rate model")
+    parser.add_argument("--control", action="append", choices=sorted(CONTROLS), default=[],
+                        help="Remove one effect from the event simulation; repeat for several")
     parser.add_argument("--runs", type=int, default=100)
     args = parser.parse_args()
     cfg = gear.fe.load_constants()
@@ -239,4 +262,5 @@ if __name__ == "__main__":
     sessions = history.history_sessions(args.history, cfg["character"]["guid"])
     if args.runs < 1 or not sessions:
         parser.error("Positive run count and matching dungeon history required")
-    print("\n".join(report(rt.Character(data, db, cfg), sessions, args.runs, args.sample_blocks, args.exposure)))
+    print("\n".join(report(rt.Character(data, db, cfg), sessions, args.runs, args.sample_blocks, args.exposure,
+                           tuple(args.control))))
