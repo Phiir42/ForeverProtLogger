@@ -45,6 +45,10 @@ RETRIES = 2               # refresh attempts after a failure before waiting for 
 # and report except its own performance report, while fewer than FAR_RUNS runs have been passed over.
 LEVEL_GAP = 5
 FAR_RUNS = 6
+# Tables measured over fewer pulls than this, after pooling, wait until no near run has more: one 15 s pull
+# against one enemy gave dodge a twentieth of the value that 17 dungeon pulls did.
+MIN_TABLE_PULLS = 15
+POOL_RUNS = 8             # other runs at the same level exported for pooling
 PLAN_ITEMS = Path("config") / "candidates" / "levels_48_60.yaml"   # the upgrade plan's candidates, under ROOT
 # The plan's second score: enemies 5 levels higher whose hits are 1.5 times as large. Against a run whose enemies
 # are 2 to 3 levels below the character, that stands for enemies 2 to 3 levels above.
@@ -55,7 +59,7 @@ def runs(db):
     """Pulls grouped into runs, newest first: instance, first and last pull start, level, logged pulls. A run is the
     pulls of one dungeon instance, or the outdoor pulls of one zone (instance holds the zone's name and outdoor is
     set), with no gap longer than RUN_GAP_S and no level-up."""
-    out = []
+    out, latest = [], {}
     for p in sorted(fe.recorded_pulls(db), key=lambda p: p["start"]):
         inst = p.get("instance")
         name = inst.get("name") if isinstance(inst, dict) else None
@@ -65,14 +69,15 @@ def runs(db):
         if not name:
             continue
         logged = 1 if p.get("logging") is True else 0     # the addon's reading; the log itself decides in the export
-        last = out[-1] if out else None
-        if (last and last["instance"] == name and last["outdoor"] == outdoor and p["start"] - last["until"] <= RUN_GAP_S
-                and last["level"] == p.get("level")):
+        # A pull outside between two wings of a dungeon does not end the dungeon's run.
+        last = latest.get((name, outdoor))
+        if last and p["start"] - last["until"] <= RUN_GAP_S and last["level"] == p.get("level"):
             last["until"], last["pulls"] = p["start"], last["pulls"] + logged
         else:
-            out.append(dict(instance=name, since=p["start"], until=p["start"], level=p.get("level"), pulls=logged,
-                            outdoor=outdoor))
-    return [r for r in reversed(out) if r["pulls"] >= MIN_PULLS]
+            latest[name, outdoor] = dict(instance=name, since=p["start"], until=p["start"], level=p.get("level"),
+                                         pulls=logged, outdoor=outdoor)
+            out.append(latest[name, outdoor])
+    return sorted((r for r in out if r["pulls"] >= MIN_PULLS), key=lambda r: r["since"], reverse=True)
 
 
 def local(epoch, pad=0):
@@ -124,6 +129,16 @@ def enemy_gap(export):
         mob = data["FIGHT"]["MOB_LVL"]
         mob = mob.get("value") if isinstance(mob, dict) else mob
         return data["snapshot"]["level"] - mob
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return None
+
+
+def measured_pulls(export):
+    """Pulls in the export that the tables are measured from. None when the export doesn't say."""
+    try:
+        data = json.loads(Path(export).read_text(encoding="utf-8"))
+        return sum(1 for p in data["per_pull"] if not p.get("skip") and p.get("start_mana") is not None
+                   and p.get("length", 0) > 0)
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
         return None
 
@@ -473,9 +488,10 @@ def build_tables(sv, deploy, refine, build, verify):
     candidates = runs(db)
     # The tables and the advice are for enemies near the character's level. The first pass takes the newest run
     # whose median attacker is within LEVEL_GAP levels and passes over up to FAR_RUNS runs further below. The
-    # second takes a near run's export kept on disk, and the third the newest run passed over.
-    far = []
-    for stage in ("near", "saved", "far"):
+    # second takes the newest near run that had fewer than MIN_TABLE_PULLS pulls, the third a near run's export kept
+    # on disk, and the fourth the newest run passed over.
+    far, thin = [], []
+    for stage in ("near", "thin", "saved", "far"):
         allow_far = stage == "far"
         if stage == "saved":
             # The save file holds no near run. An export kept from an earlier refresh still pairs with its combat
@@ -483,7 +499,7 @@ def build_tables(sv, deploy, refine, build, verify):
             attempts = [dict(saved=path, level=data["snapshot"]["level"])
                         for path, data in saved_near_exports(fe.level_of(current))]
         else:
-            attempts = far if allow_far else candidates
+            attempts = far if allow_far else thin if stage == "thin" else candidates
         for run in attempts:
             if stage == "saved":
                 export = reference = run["saved"]
@@ -541,12 +557,26 @@ def build_tables(sv, deploy, refine, build, verify):
             if reference is None:
                 continue
             single = export, reference
+            if stage in ("near", "thin"):
+                # Kept exports are what pool() reads, so the other runs at this level need one.
+                others = [r for r in candidates if r is not run and r["level"] == run["level"]][:POOL_RUNS]
+                for other in others:
+                    kept = WORK / f"{slug(other)}_snap{current['id']}.json"
+                    if not kept.is_file():
+                        generate("fpl_export.py", *window_of(other), publish_as=kept)
             if not allow_far:
                 pooled, note = pool([export] if reference == export else [export, reference], run["level"],
                                     fe.level_of(current))
                 export, reference = pooled[0], pooled[-1]
                 if note:
                     log.append(note)
+            if stage == "near":
+                count = measured_pulls(export)
+                if count is not None and count < MIN_TABLE_PULLS:
+                    thin.append(run)
+                    log.append(f"Passed over {run['instance']} from {local(run['since'])} for now: {count} pulls with "
+                               f"the pooled ones, fewer than {MIN_TABLE_PULLS}.")
+                    continue
             scores, report = build / "ItemScoreData.lua", build / "encounter-gear-scores.md"
             scored = generate("build_item_scores.py", "--inputs", export, "--sv", sv, "--out", scores, "--report", report)
             if not scored and export != single[0]:

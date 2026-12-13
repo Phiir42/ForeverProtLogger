@@ -38,6 +38,10 @@ class Runs(unittest.TestCase):
         got = self.runs(tanaris + few + zf + unknown)
         self.assertEqual([(r["instance"], r["outdoor"], r["pulls"]) for r in got],
                          [("Zul'Farrak", False, 5), ("Tanaris", True, 6)])
+        # a pull outside between two parts of a dungeon run leaves the run whole
+        between = [dict(pull(1100 + i), zone="Tanaris") for i in range(2)]
+        got = self.runs(zf + between)
+        self.assertEqual([(r["instance"], r["pulls"]) for r in got], [("Zul'Farrak", 5)])
 
     def test_pooling_adds_kept_near_level_pulls_fought_at_the_runs_level(self):
         def export(level, pull_level, mob, pulls, zone):
@@ -476,6 +480,34 @@ class Refresh(unittest.TestCase):
             for script in ("build_item_scores.py", "advice_data.py"):
                 self.assertEqual(inputs(script), fr.slug(low) + "_snap21.json", script)
             self.assertTrue(any("No recent run has enemies within 5 levels" in line for line in log))
+            # a near run measured over too few pulls waits for a near run with more, and is used when there is none
+            def few(log, script, *args):
+                done = step(log, script, *args)
+                args = [str(x) for x in args]
+                if Path(str(script)).name == "fpl_export.py":
+                    out = Path(args[args.index("--out") + 1])
+                    data = json.loads(out.read_text())
+                    zone = args[args.index("--instance") + 1]
+                    count = 3 if zone == "Blackfathom Deeps" else 20
+                    data.update(per_pull=[dict(log=zone, index=i, start_mana=1, length=9, zone=zone) for i in range(count)],
+                                selection=dict(pull_levels=[48], until=zone))
+                    out.write_text(json.dumps(data))
+                return done
+            levels.update({"Blackfathom Deeps": 44, "Wailing Caverns": 44, "Zul'Farrak": 20})
+            with mock.patch.object(fr, "step", side_effect=few):
+                ok, log = fr.refresh("sv")
+                self.assertTrue(ok)
+                self.assertTrue(any("Passed over Blackfathom Deeps" in line and "fewer than 15" in line for line in log), log)
+                self.assertEqual(inputs("advice_data.py"), fr.slug(mid) + "_snap21_pooled.json")   # with the 3 pulls
+                levels["Wailing Caverns"] = 20
+                for path in (root / "auto").glob("*.json"):
+                    path.unlink()
+                ok, log = fr.refresh("sv")
+                self.assertTrue(ok)
+                self.assertEqual(inputs("advice_data.py"), fr.slug(low) + "_snap21.json")
+            for path in (root / "auto").glob("*.json"):
+                path.unlink()
+            levels.update({"Blackfathom Deeps": 24, "Wailing Caverns": 20, "Zul'Farrak": 30})
             # a near run that has left the save file is still used from its kept export
             kept = root / "auto" / "Zul_Farrak_kept_snap20.json"
             kept.write_text(json.dumps(dict(snapshot=dict(level=47, id=20), selection=dict(until="2026-12-09T02:25:41"),
