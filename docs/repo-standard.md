@@ -77,9 +77,10 @@ described by [Diátaxis](https://diataxis.fr/) and GitHub's
 
 ## Where the repository does not meet this yet
 
-- Two lines of simulation answer overlapping questions: `encounter_trials.py`, `dungeon_trials.py` and
-  `pull_chain.py` feed the performance report, and `model/pull_sim.py` with `pull_sim_report.py` replays whole
-  pulls. Each is in use; merging them changes results and needs its own comparison on recorded runs.
+- `pull_chain.py` and `rotation_report.py` replay recorded pulls with the rate model (`rotation_search.py`) for
+  the performance report's cast review and "Consecutive pulls", while `model/pull_sim.py` plays whole pulls event
+  by event for "Encounter trials" and "Dungeon alternatives". Moving the first group to the pull simulator
+  changes results and needs its own comparison on recorded runs.
 - `CHANGELOG.md` entries from 0.5.7 to 0.5.59 are build-by-build work notes, longer than the rule above allows.
 - `docs/parser-validation.md` has about 120 dated sections in one file.
 - `pipeline/parse_combatlog.py`, `pipeline/rotation_report.py` and `model/pull_sim.py` exceed 1,000 lines.

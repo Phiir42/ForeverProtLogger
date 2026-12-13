@@ -1,5 +1,34 @@
 # parse_combatlog.py vs the stat-weight doc (2026-12-08)
 
+## The two fight engines against the logs, and the report sections on the pull simulator, 13 December 2026
+
+Both engines replayed recorded pulls with the recorded casts. Mean error of modeled threat per pull against
+the log:
+
+| Run | Pulls | `model/pull_sim.py` | `encounter_trials.py` |
+|---|---:|---:|---:|
+| Zul'Farrak, snapshot 123 | 9 | 3.5% | 8.3% (21.1% counting its simulated deaths; it has no healer) |
+| Blackfathom Deeps, snapshot 129 | 13 | 7.1% | 13.9% |
+| Wailing Caverns, snapshot 129 | 33 | 8.4% | 22.5% |
+
+Ending mana was off by 49 to 96 per pull in the pull simulator and by 238 to 367 in `encounter_trials.py`.
+`encounter_trials.py`, `dungeon_trials.py` and `adaptive_rotation.py` were removed on this evidence.
+
+"Dungeon alternatives" from `pull_alternatives.py`, 30 runs per plan:
+
+| Run | Plan | Combat threat/s | Elapsed threat/s | vs recorded | Extra drinking (s) |
+|---|---|---:|---:|---:|---:|
+| Zul'Farrak, 9 pulls, 1 stretch | Your recorded casts | 431.1 | 271.9 | - | 0.0 |
+| | Group picks | 431.1 | 270.8 | -1.0 ± 1.9 | 2.9 |
+| | Mana-matched picks | 439.4 | 277.1 | +5.2 ± 2.3 | 0.0 |
+| Wailing Caverns, 33 pulls, 6 stretches | Your recorded casts | 399.1 | 111.6 | - | 0.0 |
+| | Group picks | 465.3 | 128.6 | +17.0 ± 1.1 | 39.7 |
+| | Mana-matched picks | 413.5 | 115.6 | +4.0 ± 0.7 | 0.0 |
+
+In Zul'Farrak (level 47 enemies at level 48) the groups' picks gain 4% to 23% threat pull by pull when each
+pull opens at its recorded mana, and nothing once the mana they spend is carried to the next pull. In Wailing
+Caverns (level 20 enemies) mana is not the limit and the gain stays.
+
 ## Talent tools compared before talent_optimizer.py was removed, 13 December 2026
 
 `talent_optimizer.py` (recorded pulls, six talents) and `talent_path.py --nearby 2`

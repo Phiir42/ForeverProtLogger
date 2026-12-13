@@ -612,7 +612,7 @@ def group_advice(matched, prepared, runs=30, seed=0):
         matched_rows, _ = rank(cases, single=single, runs=runs, seed=seed, floors=floors)
         profiles[name] = dict(priority=list(best["order"]), reserve=best["reserve"], best=best, recorded=actual,
                               ranked=ranked, tested=tested, pulls=[r["saved"]["index"] for r in rows],
-                              pairs=[(r["saved"]["log"], r["saved"]["index"]) for r in rows],
+                              floors={(r["saved"]["log"], r["saved"]["index"]): f for r, f in zip(rows, floors)},
                               mana_matched=pick(matched_rows, ceiling=actual["taken"]),
                               seconds=sum(r["trace"]["length"] for r in rows))
     return zone, profiles

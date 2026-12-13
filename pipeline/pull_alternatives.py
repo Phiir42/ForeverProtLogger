@@ -3,7 +3,6 @@
 "Encounter trials" is pull_sim_report's priority-order search on each encounter group's recorded pulls.
 "Dungeon alternatives" plays the whole run in order with the groups' picks, carrying mana from pull to pull.
 """
-import math
 from dataclasses import replace
 
 import _paths  # noqa: F401  (model/ on the import path)
@@ -19,62 +18,50 @@ RECORDED, PICKS, MATCHED = "Your recorded casts", "Group picks", "Mana-matched p
 
 
 def ordered(prepared):
-    """[(row, gap)] by start time. gap is the seconds between the previous pull's end and this pull's start, or
-    None where mana can't be carried: the first pull, a skipped or missing pull before it, a recorded death, a
-    log or zone change, or a mana payment between the pulls."""
+    """[(row, carried)] by start time. carried is False where the pull opens at its recorded mana whatever came
+    before: the first pull, a skipped or missing pull before it, a recorded death, or a log or zone change."""
     out, previous = [], None
     for row in sorted(prepared, key=lambda r: r["saved"]["start"]):
         if "skipped" in row:
             previous = None
             continue
-        gap = None
-        if previous is not None:
-            since = row["start"].since_spend
-            gap = recovery_gap(previous["saved"], row["saved"],
-                               died=(previous["native"].get("health") or {}).get("died", False),
-                               last_spend=None if since is None else -since)
-        out.append((row, gap))
+        carried = previous is not None and recovery_gap(
+            previous["saved"], row["saved"],
+            died=(previous["native"].get("health") or {}).get("died", False)) is not None
+        out.append((row, carried))
         previous = row
     return out
 
 
-def recover(mana, idle, gap, setup):
-    """(mana at the next pull's start, seconds of extra drinking, seconds since the last mana spend) after `gap`
-    seconds out of combat, entered with `mana` and `idle` seconds since the last spend."""
-    cap = setup.char["MANA"]
-    base, spirit = ps.regen(setup)
-    mana = min(cap, mana + base * gap + spirit * max(0.0, gap - max(0.0, ps.FIVE_SECONDS - idle)))
-    missing = max(0.0, RESERVE * cap - mana)
-    extra = missing / (cap * DRINK)
-    return mana + missing, extra, idle + gap + extra
-
-
-def play(sequence, policies, runs=RUNS, seed=0):
-    """Per run: threat, damage taken, extra drinking, whether any pull killed you and the mana after the last
-    pull, for the run's pulls in order. policies maps a row's (log, index) to a Priority; a pull without one is
-    played with its recorded casts. With carry False every pull opens at its recorded mana."""
-    carry = policies is not None
+def play(sequence, policies=None, floors=None, recorded_ends=None, runs=RUNS, seed=0):
+    """Per run: threat, damage taken, extra drinking, whether any pull killed you, the mana after the last pull
+    and after each pull, for the run's pulls in order. policies maps a row's (log, index) to a Priority; a pull
+    without one is played with its recorded casts. Without recorded_ends (the mean mana your recorded casts
+    leave after each pull) every pull opens at its recorded mana. With them a carried pull opens at its recorded
+    mana plus what the plan left after the pull before, less what your casts left there."""
     out = []
     for k in range(runs):
-        threat = taken = wait = mana = idle = 0.0
+        threat = taken = wait = 0.0
         died = dead = False
-        for row, gap in sequence:
+        ends = []
+        for i, (row, carried) in enumerate(sequence):
             setup, start = row["setup"], row["start"]
-            policy = (policies or {}).get((row["saved"]["log"], row["saved"]["index"]))
-            if carry and gap is not None and not dead:
-                opening, extra, since = recover(mana, idle, gap, setup)
-                wait += extra
-                start = replace(start, mana=opening, since_spend=since)
+            pair = (row["saved"]["log"], row["saved"]["index"])
+            policy = (policies or {}).get(pair)
+            if recorded_ends and carried and not dead:
+                cap = setup.char["MANA"]
+                opening = min(cap, max(0.0, start.mana + ends[-1] - recorded_ends[i - 1]))
+                missing = max(0.0, min(start.mana, RESERVE * cap) - opening)
+                wait += missing / (cap * DRINK)
+                start = replace(start, mana=opening + missing)
             casts = psr.fixed_casts(row) if policy else row["casts"]
             r = ps.Pull(setup, row["encounter"], start, policy, casts, seed + k).run()
-            paid = [t for t, name in r.casts if setup.spells[name].cost > 0]
-            before = math.inf if start.since_spend is None else start.since_spend
-            idle = r.seconds - max(paid) if paid else before + r.seconds
-            mana, dead = r.mana_end, r.died_at is not None
+            dead = r.died_at is not None
             died = died or dead
+            ends.append(r.mana_end)
             threat += r.threat
             taken += r.taken["melee"] + r.taken["other"]
-        out.append(dict(threat=threat, taken=taken, wait=wait, died=died, mana=mana))
+        out.append(dict(threat=threat, taken=taken, wait=wait, died=died, mana=ends[-1], ends=ends))
     return out
 
 
@@ -84,21 +71,21 @@ def _paired(values):
 
 
 def alternatives(sequence, profiles, runs=RUNS, seed=0):
-    """The run's plans: [(name, per-run results)], with the combat seconds and the recorded seconds between
-    pulls of a carried stretch."""
-    rows_by_pair = {(row["saved"]["log"], row["saved"]["index"]): row for row, _ in sequence}
-    policies = {}
+    """([(plan, per-run results)], combat seconds) for the run's plans."""
+    spells = {(row["saved"]["log"], row["saved"]["index"]): row["setup"].spells for row, _ in sequence}
+    policies = {PICKS: {}, MATCHED: {}}
     for p in profiles.values():
-        for plan, pick in ((PICKS, p["best"]), (MATCHED, p["mana_matched"])):
-            for pair in p["pairs"]:
-                if pair in rows_by_pair:
-                    spells = rows_by_pair[pair]["setup"].spells
-                    policies.setdefault(plan, {})[pair] = psr.policy_for(pick["order"], pick["reserve"], spells)
-    results = [(RECORDED, play(sequence, None, runs, seed))]
-    results += [(plan, play(sequence, policies.get(plan, {}), runs, seed)) for plan in (PICKS, MATCHED)]
-    combat = sum(row["trace"]["length"] for row, _ in sequence)
-    gaps = sum(gap for _, gap in sequence if gap is not None)
-    return results, combat, gaps
+        for pair, floor in p["floors"].items():
+            if pair in spells:
+                best, matched = p["best"], p["mana_matched"]
+                policies[PICKS][pair] = psr.policy_for(best["order"], best["reserve"], spells[pair])
+                policies[MATCHED][pair] = psr.policy_for(matched["order"], matched["reserve"], spells[pair], floor)
+    recorded = play(sequence, runs=runs, seed=seed)
+    ends = [sum(r["ends"][i] for r in recorded) / len(recorded) for i in range(len(sequence))]
+    results = [(RECORDED, recorded)]
+    results += [(plan, play(sequence, policies[plan], recorded_ends=ends, runs=runs, seed=seed))
+                for plan in (PICKS, MATCHED)]
+    return results, sum(row["trace"]["length"] for row, _ in sequence)
 
 
 def describe(data, db, consts, paths=None, runs=RUNS, seed=0):
@@ -121,20 +108,26 @@ def describe(data, db, consts, paths=None, runs=RUNS, seed=0):
     sequence = ordered(prepared)
     if not sequence or not profiles:
         return "\n".join(lines) + "\n"
-    results, combat, gaps = alternatives(sequence, profiles, runs, seed)
-    chains = sum(gap is None for _, gap in sequence)
+    results, combat = alternatives(sequence, profiles, runs, seed)
+    gaps = 0.0
+    for (before, _), (after, carried) in zip(sequence, sequence[1:]):
+        if carried:
+            gaps += recovery_gap(before["saved"], after["saved"])
+    chains = sum(not carried for _, carried in sequence)
     lines += ["## Dungeon alternatives", "",
               f"{len(sequence)} pulls in {chains} continuous stretch{'es' if chains != 1 else ''}, each plan played "
               f"{runs} times with the same enemy rolls. Your recorded casts open every pull at its recorded mana. "
-              "The other two plans play each pull with its group's pick from the tables above and carry mana: a "
-              "pull opens with what the one before left, plus MP5 over the recorded gap and Spirit from five "
-              "seconds after the last spend. A stretch ends, and the next pull opens at its recorded mana, at a "
-              "recorded death, a mana payment between pulls, a log or zone change or a pull without a mana "
-              f"reading. Below {RESERVE:.0%} mana the simulated player drinks up to it at {DRINK:.0%} of maximum "
-              "mana per second, and that time counts against elapsed threat per second. Seal, cooldowns and Holy "
-              "Shield at each pull's start stay as recorded, and health resets each pull. A pull outside every "
-              "group keeps your recorded casts in all plans. A simulated death starts the next pull at its "
-              "recorded mana. The +/- is the 95% interval of the paired mean over runs; it covers the dice only.",
+              "The other two plans play each pull with its group's pick from the tables above; the mana-matched "
+              "picks also leave, on every cast, the mana your casts ended that pull with. Both carry mana within "
+              "a stretch: a pull opens at its recorded mana plus what the plan left after the pull before, less "
+              "what your casts left there, so what you did between the pulls (waiting, drinking, casting) stays "
+              "as recorded. A stretch ends, and the next pull opens at its recorded mana, at a recorded or "
+              "simulated death, a log or zone change or a pull without a mana reading. A plan that would open a "
+              f"pull below both its recorded mana and {RESERVE:.0%} drinks up to the lower of the two at "
+              f"{DRINK:.0%} of maximum mana per second, and that time counts against elapsed threat per second. "
+              "Seal, cooldowns and Holy Shield at each pull's start stay as recorded, and health resets each "
+              "pull. A pull outside every group keeps your recorded casts in all plans. The +/- is the 95% "
+              "interval of the paired mean over runs; it covers the dice only.",
               "", "| Plan | Combat threat per second | Elapsed threat per second | vs recorded | "
               "Damage taken per second | Extra drinking (s) | Any death | Mana after the last pull |",
               "|---|---:|---:|---:|---:|---:|---:|---:|"]
