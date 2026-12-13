@@ -510,6 +510,23 @@ class RecordedPull(unittest.TestCase):
         self.assertFalse(quiet.values["RET"])
 
 
+    def test_immune_swings_are_left_out_and_lay_on_hands_drains_mana(self):
+        t = trace()
+        plain = report.recorded_pull(trace(), CONDITIONS, setup(), {})
+        t["incoming"] += [dict(target="Creature-A", event="SWING_MISSED", miss_type="IMMUNE", amount=0, base=0,
+                               blocked=0, t=12.0 + k) for k in range(2)]
+        t["casts"].append(dict(t=12.5, name="Lay on Hands", spell_id=633, target=None, native_cost=0))
+        replayed, enc, start, casts, notes = report.recorded_pull(t, CONDITIONS, setup(), {})
+        self.assertEqual([m.swing_times for m in enc.mobs], [m.swing_times for m in plain[1].mobs])
+        self.assertIn("2 enemy swings met an immunity and are left out", notes)
+        self.assertEqual(report.observed(t, setup())["swings"], report.observed(trace(), setup())["swings"])
+        self.assertIn((12.5, -2000), enc.mana_events)
+        kept = one(plain[0], plain[1], plain[2], casts=plain[3])
+        drained = one(replayed, enc, start, casts=casts)
+        self.assertGreater(kept.mana_end, 600)
+        self.assertLess(drained.mana_end, 300)        # what 7.5 s of regeneration and refunds bring back
+
+
 class Orders(unittest.TestCase):
     def test_candidates_cover_every_order(self):
         packs = list(report.candidates(SPELLS))

@@ -70,6 +70,9 @@ GRAVE_COOLDOWN = 15.0     # s between drains: the shortest of 2,330 gaps in 32 l
 # 8 December: the damage before the target's modifiers is 3.94% to 4.01% of maximum health on 299 hits; it
 # was 5% in the 19 logs before. It cannot crit (0 of 2,247) and takes nothing from spell power or attack power.
 GRAVE_DAMAGE, GRAVE_HEAL = 0.04, 0.05
+# An enemy with a weapon in each hand misses this much more often (Classic's dual wield rule). Logs: the six
+# creature kinds that show two hit sizes missed 25.6% of 3,630 swings against 7% for the other 139 kinds.
+DUAL_WIELD_MISS = 0.19
 # Hammer of Wrath rank 1, spell 24275: 286 to 314 Holy damage on a target at or below 20% health. 68 casts in
 # the logs at 67 to 162 spell power: the damage before the target's modifiers follows the tooltip's range plus
 # 3/7 of spell power (328 at 67, 360 at 147), 8 crits at twice the damage, no miss. The most health a
@@ -202,6 +205,7 @@ class Mob:
     guid: str | None = None
     party: PartyDamage | None = None
     heals: tuple = ()  # (second, effective heal, healer index or None)
+    dual_wield: bool = False  # a weapon in each hand: DUAL_WIELD_MISS more misses
     focus_at: float | None = None  # first recorded white attempt against this target
     retarget: tuple = ()  # later switches back to this enemy
     other_hits: tuple = ()
@@ -281,7 +285,8 @@ class Result:
     any `window` seconds. at_risk is the enemy-seconds a group member's threat was above 110% of yours.
     low_mana is the time spent unable to afford the cheapest ability on the global cooldown. healing holds
     Touch of the Grave's heals: grave is what the 5% of maximum health came to, grave_over the part above full
-    health when health is tracked."""
+    health when health is tracked. by_mob holds each enemy's swings at you in encounter order: swings, miss, dodge,
+    parry, block, crit and crush counts, raw (before armor) and taken (after block and absorbs)."""
     seconds: float
     threat: float
     threat_by_mob: list
@@ -304,6 +309,7 @@ class Result:
     paid: float = 0.0
     enemy_seconds: float = 0.0
     healing: dict = field(default_factory=dict)
+    by_mob: list = field(default_factory=list)
 
 
 def fixed_table(values):
@@ -566,6 +572,8 @@ class Pull:
                            extra_attacks=0, reckoning=0, redoubt=0, shield_blocks=0, refunds=0, seal_hits=0,
                            ground_hits=0, judgements=0, strikes=0, hammers=0, hammer_lost=0, grave=0,
                            cast_swings=0)
+        self.by_mob = [dict(swings=0, miss=0, dodge=0, parry=0, block=0, crit=0, crush=0, taken=0.0, raw=0.0)
+                       for _ in self.mobs]
         self.casts = []
         self.issues = []
         self.mana_min = self.mana
@@ -625,7 +633,7 @@ class Pull:
         skill = 5 * m.level
         gap = c["DEF"] - skill
         shift = 0.2 * (c["LEVEL"] - m.level)      # the sheet's chances are against your own level
-        miss = max(0.0, 5 + 0.04 * gap) / 100
+        miss = max(0.0, 5 + 0.04 * gap) / 100 + (DUAL_WIELD_MISS if m.dual_wield else 0.0)
         dodge = max(0.0, c["DODGE"] + shift) / 100
         parry = max(0.0, c["PARRY"] + shift) / 100
         block = max(0.0, c["BLOCK"] + shift) / 100
@@ -1251,6 +1259,8 @@ class Pull:
         a, t, counts = self.a, self.t, self.counts
         miss, dodge, parry, block0, crit, crush, kept = self.incoming[i]
         counts["swings_in"] += 1
+        mine = self.by_mob[i]
+        mine["swings"] += 1
         shield_up = self.shield_charges > 0 and self.shield_end > now + EPS
         redoubt_up = self.redoubt_charges > 0 and self.redoubt_end > now + EPS
         block = block0 + (t["HS_BLOCK"] if shield_up else 0.0) + (t["REDOUBT"] if redoubt_up else 0.0)
@@ -1281,10 +1291,13 @@ class Pull:
         if u < avoid:
             if u < miss:
                 counts["miss"] += 1
+                mine["miss"] += 1
             elif u < miss + dodge:
                 counts["dodge"] += 1
+                mine["dodge"] += 1
             else:
                 counts["parry"] += 1
+                mine["parry"] += 1
                 self._hasten_me()
             if any_swing and t["REDOUBT"] > 0 and proc < REDOUBT_CHANCE:
                 self._redoubt()
@@ -1299,9 +1312,11 @@ class Pull:
         if now < self.creed_end:
             amount *= 1 - self.creed
         self.taken["raw"] += raw
+        mine["raw"] += raw
         blocked = u < block
         if blocked:
             counts["block"] += 1
+            mine["block"] += 1
             if self.block_samples is not None:
                 # Record damage before block and the absorb available immediately after block.
                 self.block_samples.append((amount, self.lf_pool if self.lf_end > now else 0.0))
@@ -1322,12 +1337,14 @@ class Pull:
                 counts["reckoning"] += 1
         elif u < block + crit:
             counts["crit"] += 1
+            mine["crit"] += 1
             amount *= 2
             if reck < t["RECK_CRIT"] and self.reck < RECKONING_MAX:
                 self.reck += 1
                 counts["reckoning"] += 1
         elif u < block + crit + crush:
             counts["crush"] += 1
+            mine["crush"] += 1
             amount *= 1.5
         else:
             counts["hit"] += 1
@@ -1338,6 +1355,7 @@ class Pull:
         if blocked and (amount > 0 or not before_absorb):
             counts["block_logged"] += 1      # the combat log shows a block that an absorb finished as absorbed
         self._take(amount, "melee", now)
+        mine["taken"] += amount
         # what the swing brings back on the enemy; a hit that kills it ends the rest
         if blocked:
             if shield_up:
@@ -1439,7 +1457,8 @@ class Pull:
                       mana_end=self.mana, mana_min=self.mana_min, mana_gained=dict(self.mana_gained),
                       burst=self.burst, at_risk=self.at_risk, deaths=list(self.deaths), died_at=self.died_at,
                       early_threat=early, engaged_seconds=self.engaged_seconds, enemy_seconds=self.enemy_seconds,
-                      low_mana=self.low_mana, paid=self.paid, healing=dict(self.healing))
+                      low_mana=self.low_mana, paid=self.paid, healing=dict(self.healing),
+                      by_mob=[dict(m) for m in self.by_mob])
 
 
 def simulate(setup, encounter, start, policy=None, casts=(), runs=200, seed=0):

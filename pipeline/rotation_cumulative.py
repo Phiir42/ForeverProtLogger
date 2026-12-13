@@ -89,7 +89,11 @@ def history_sessions(path, guid):
         archive = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return None
-    return archive["sessions"] if archive.get("guid") == guid and archive.get("version") == 3 else None
+    if archive.get("guid") != guid or archive.get("version") != 3:
+        return None
+    import enemy_profiles
+    enemy_profiles.mark(archive["sessions"])
+    return archive["sessions"]
 
 
 def carry(sessions):

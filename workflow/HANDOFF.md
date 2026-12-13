@@ -340,6 +340,9 @@ Open, in the order they matter for the rotation advice:
 6. Not modeled: Exorcism damage, Touch of the Grave's heal in the survival objective and its threat, the
    level rule behind that heal, enemy spell damage in a described pull, resists, Windfury
    Totem (a replay repeats its logged attacks). Krol'dok and Badlands have no export with a matching log.
+   The rate model and `encounter_scores.py` do not know dual wielding enemies; the simulator does.
+   `sim_errors.py` still lists Sandfury Shadowhunter crits and Consecration on one attacker
+   ([parser validation](../docs/parser-validation.md#simulator-error-by-mechanic-and-group-13-december-2026)).
 7. The model's built-in `HS_BLOCK` and `REDOUBT` are the tooltips' 0.30 and `SPIKE_PER_BLOCK` is pooled with
    hidden blocks; `BEHIND` and `SPIKE_PER_BLOCK` were counted without neutral attackers.
 

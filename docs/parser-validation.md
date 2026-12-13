@@ -1,5 +1,77 @@
 # parse_combatlog.py vs the stat-weight doc (2026-12-08)
 
+## Simulator error by mechanic and group, 13 December 2026
+
+`pipeline/sim_errors.py` replays every recorded pull of an export with its recorded casts, swing
+times, hit sizes and facing, and compares each measure with the log. The log's value is one draw.
+Over a group of pulls, z is the simulated total less the logged total, in standard deviations of
+the simulated total. Sample: the 38 pulls that have both a combat log and the addon's record with
+a readable character sheet (Zul'Farrak 9 December 17, Blackfathom Deeps 12 December 14 and
+11 December 5, Stranglethorn Vale 13 December 2), 500 trials each. Pulls from before the addon
+recorded the sheet cannot be replayed. The Blackfathom Deeps run of 11 December is replayed on the
+sheet of snapshot 152, saved two days later, so its damage dealt (-10%) is not evidence about
+the simulator.
+
+| All 38 pulls | Before | After |
+| --- | ---: | ---: |
+| Melee damage taken | +7.8% (z +3.1) | +1.2% (z +0.5) |
+| Mana at the end | +6.8% (z +3.0) | -1.5% (z -0.7) |
+| Enemy misses, 176 logged | -31.7% (z -5.4) | -25.0% (z -4.1) |
+| Blocks, dodges, parries, crits taken | within z 1.6 | within z 1.5 |
+| Damage dealt | -1.1% (z -1.3) | -1.3% (z -1.5) |
+| Cells with z of 3 or more, of 334 tested | 23 | 16 |
+
+Three causes, each a rule the replay lacked:
+
+1. Immunity. In the Stranglethorn Vale pull of 13 December the character cast Divine Shield and 14
+   of 29 enemy swings are logged as IMMUNE. The replay rolled them as ordinary swings and took 8,645
+   damage against 4,129 logged. A swing logged IMMUNE or EVADE is now left out of the replay.
+2. Lay on Hands drains all mana (tooltip). The same pull ended at 0 mana against 2,075 simulated.
+3. Dual wielding enemies. Gelihast missed 66 of 241 swings (27%) against 26 simulated.
+
+### Dual wielding enemies
+
+From the 50,810 enemy swings at the character that rolled on the hit table in the 32 logs
+(dungeon pulls, 443 creature kinds):
+
+| Creature kinds | Swings | Misses | Rate |
+| --- | ---: | ---: | ---: |
+| The 10 the rule calls dual wielding | 3,800 | 974 | 25.6% |
+| All others | 47,010 | 3,001 | 6.4% |
+
+The ten are Druid of the Fang (174 of 636), Scarlet Myrmidon (395 of 1,548), Scarlet Monk (219 of
+931), Gelihast (70 of 273), Lord Pythas (38 of 124), Edwin VanCleef (29 of 116), Houndmaster
+Loksey (14 of 48), Overlord Mugg (14 of 48), Interrogator Vishas (11 of 43) and Overlord Ramtusk
+(10 of 33). Among the 146 kinds with 100 or more swings (every logged swing, outdoors included)
+the miss rates fall in two groups: six kinds at 23.5% to 30.6%, one at 17.8% of 101 (Eastsea
+Raider), 139 at 14% or less. The six also land two sizes of hit (standard deviation 0.33 to 0.49
+of the mean against 0.08 to 0.12 for most others) and Gelihast, Scarlet Myrmidon and Edwin VanCleef
+swing less than 0.9 s apart most of the time. The difference of 19.2 points is Classic's dual wield
+penalty of 19, which `pull_sim.DUAL_WIELD_MISS` uses.
+
+`pipeline/enemy_profiles.py` calls a creature kind dual wielding when its recorded misses are 100
+times likelier at the one-weapon rate plus 19 points than at the one-weapon rate, and one weapon
+when the reverse holds. The threshold of 100 is a judgement. A kind with too few swings stays
+undecided and is simulated with one weapon.
+
+Held out: each of the 32 sessions was classified from the other 31, and the misses counted in the
+session left out.
+
+| Called from the other sessions | Swings in the session left out | Misses | Rate |
+| --- | ---: | ---: | ---: |
+| Dual wielding | 3,383 | 855 | 25.3% +/- 0.8% |
+| One weapon | 21,029 | 1,383 | 6.6% +/- 0.2% |
+| Undecided | 26,398 | 1,737 | 6.6% +/- 0.2% |
+
+The rule predicts 6.6% + 19 = 25.6% for the first row. In the replay above, Gelihast in the run of
+12 December stays undecided, because the other sessions hold 97 of his swings with 17 misses, so
+that run keeps its error (80 misses logged, 44.7 simulated). The run of 11 December, classified
+from the others, moves from -39% to +15% (z +0.8).
+
+Still open after these changes: Sandfury Shadowhunter crits (11 logged, 4.6 simulated, z -3.1),
+Consecration on one attacker (-3.2%, z -3.5) and dodges in Zul'Farrak (+17%, z +1.1, not
+significant).
+
 ## Touch of the Grave and Hammer of Wrath, 13 December 2026
 
 Measured from every event of the character in the 32 native logs of 7 November to 13 December

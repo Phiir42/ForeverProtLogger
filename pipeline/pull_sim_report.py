@@ -61,6 +61,8 @@ WHITE_SAMPLE = 8        # landed white swings in a pull that give its weapon dam
 GCD = 1.5               # s: the global cooldown without haste
 HAMMER_CD = 6.0         # s: Hammer of Wrath's tooltip cooldown, for a spellbook entry saved without one
 IRON_CREED = "Iron Creed"
+LAY_ON_HANDS = "Lay on Hands"
+NO_ROLL = ("IMMUNE", "EVADE")   # logged miss types of a swing that never reached the hit table
 IRON_CREED_THREAT = 0.10    # Holy Strike threat per rank of Iron Creed (tooltip), which gives the rank here
 
 
@@ -150,14 +152,15 @@ def _no_melee(times, length, speed):
 
 
 def recorded_pull(trace, cond, setup, ids, own_mp5=0.0, attack_power=None, ap_per_dps=14, white_bases=(),
-                  swing_seconds=None, behind_share=0.0):
+                  swing_seconds=None, behind_share=0.0, dual_wield=()):
     """(Setup, Encounter, Start, casts, notes) that replay one recorded pull (a rotation_observations timeline and
     its rotation_conditions). own_mp5 is the mana per 5 seconds from items and your own auras; the pull's camp
     Mana Well is added to it. attack_power is the pull's reading at its start, on the character sheet's scale:
     the weapon's damage moves with its distance from the sheet's. white_bases are the pull's landed white swings
     before armor and crits; with WHITE_SAMPLE or more of them their mean replaces that (the reading at the start
     misses a proc or a weapon change during the pull). swing_seconds is the pull's time between swings.
-    behind_share is the share of the enemies' swings that come from behind you (the model's FIGHT BEHIND)."""
+    behind_share is the share of the enemies' swings that come from behind you (the model's FIGHT BEHIND).
+    dual_wield holds the creature ids with a weapon in each hand (enemy_profiles)."""
     notes = []
     length = trace["length"]
     char = dict(setup.char)
@@ -202,8 +205,15 @@ def recorded_pull(trace, cond, setup, ids, own_mp5=0.0, attack_power=None, ap_pe
                     spirit_mps=cond["snapshot_spirit_mana_per_second"])
 
     swings, ground_hits, first_hit = defaultdict(list), Counter(), {}
+    # A swing that met an immunity (Divine Shield, Blessing of Protection) or an evading enemy rolls nothing
+    # on the hit table, so the replay leaves it out.
     for e in trace["incoming"]:
+        if e.get("miss_type") in NO_ROLL:
+            continue
         swings[e["target"]].append(e)
+    skipped = sum(1 for e in trace["incoming"] if e.get("miss_type") in NO_ROLL)
+    if skipped:
+        notes.append(f"{skipped} enemy swings met an immunity and are left out")
     for e in trace["damage"]:
         if e["name"] == GROUND:
             ground_hits[e["target"]] += 1
@@ -226,7 +236,7 @@ def recorded_pull(trace, cond, setup, ids, own_mp5=0.0, attack_power=None, ap_pe
         end = min(length, t["death"] if t["death"] is not None else t["last"]) + LEAVE_MARGIN
         rows.append((first_hit.get(guid, float("inf")), end, guid, ps.Mob(
             level=level, name=t["name"], guid=guid, armor=armor, swing=mean, spread=spread, arrive=max(0.0, t["first"]),
-            leave=end, in_ground=ground_hits[guid] > 0,
+            leave=end, in_ground=ground_hits[guid] > 0, dual_wield=t["npc_id"] in dual_wield,
             behind=tuple(e.get("behind") for e in swings[guid]),
             defender_armor=tuple(e.get("defender_armor") for e in swings[guid]),
             swing_bases=tuple(e.get("base") for e in swings[guid]),
@@ -262,6 +272,8 @@ def recorded_pull(trace, cond, setup, ids, own_mp5=0.0, attack_power=None, ap_pe
 
     mana_events = tuple((e["t"], e["amount"]) for e in trace["mana_changes"]
                         if e["name"] != "Shield Specialization" and e["amount"] > 0)
+    # Lay on Hands drains all mana (tooltip). The simulator keeps mana at or above zero.
+    mana_events += tuple((c["t"], -setup.char["MANA"]) for c in trace["casts"] if c["name"] == LAY_ON_HANDS)
     speed = setup.char["SPEED"]
     encounter = ps.Encounter(mobs=mobs, max_seconds=length,
                              no_melee=_no_melee(sorted(e["t"] for e in trace["melee"]), length, speed),
@@ -298,7 +310,7 @@ def observed(trace, setup):
     damage = dict.fromkeys(ps.SOURCES, 0.0)
     for e in trace["damage"]:
         damage[SOURCE_OF.get(e["name"], "other")] += e["amount"]
-    swings = trace["incoming"]
+    swings = [e for e in trace["incoming"] if e.get("miss_type") not in NO_ROLL]
     landed = [e for e in swings if e["event"] == "SWING_DAMAGE"]
     missed = Counter(e.get("miss_type") for e in swings if e["event"] == "SWING_MISSED")
     refunds = [e for e in trace["mana_changes"] if e["name"] == "Shield Specialization"]
@@ -407,7 +419,7 @@ def compare(obs, results, setup, encounter, start):
     return rows
 
 
-def prepared_pulls(ch, data, db, consts, paths, formulas=True, *, damage_tail=0):
+def prepared_pulls(ch, data, db, consts, paths, formulas=True, *, damage_tail=0, dual_wield=()):
     """Every recorded pull of the export, ready to simulate: a list of dicts with the matched pair (saved, native),
     its timeline, and the Setup, Encounter, Start and recorded casts of recorded_pull(). A pull without a mana
     reading or enemies has only `skipped`."""
@@ -445,7 +457,8 @@ def prepared_pulls(ch, data, db, consts, paths, formulas=True, *, damage_tail=0)
             attack_power=log_ap - offset if log_ap is not None and offset is not None else None,
             ap_per_dps=consts["conversions"]["AP_PER_DPS"],
             white_bases=(native.get("outgoing_white") or {}).get("bases") or (),
-            swing_seconds=saved.get("swing_interval"), behind_share=fight.get("BEHIND") or 0.0)
+            swing_seconds=saved.get("swing_interval"), behind_share=fight.get("BEHIND") or 0.0,
+            dual_wield=dual_wield)
         if trace["start"] >= FURY_TUNING:
             mobs = []
             for mob in encounter.mobs:
