@@ -9,7 +9,6 @@ FPL_ADDON_FILE=<path> runs them against another copy of the addon (see tests/REA
 """
 
 import os
-import re
 import unittest
 
 _HERE = os.path.dirname(os.path.abspath(__file__))

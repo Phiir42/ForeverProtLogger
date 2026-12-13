@@ -39,3 +39,15 @@ These are restricted or missing:
 - Item links use a new colour code, `|cnIQ3:`, which the addon removes.
 
 The native combat log, `WoWCombatLog-*.txt`, is complete and written with `ADVANCED_LOG_ENABLED`. Damage, heal, energize and cast lines carry an advanced block for one unit: current and max health and mana, attack power, spell power, armor, the mana cost of a cast, and a last field that is the level for NPCs. For the player, that last field matched the average equipped item level over 16 slots, rounded down, at all 173 recorded boss encounters; [parser validation](parser-validation.md) gives the comparison. Which unit the block describes depends on the event, as listed in `config/constants.yaml`.
+
+## Recorded runs behind the first tables
+
+The API probe ran on the Forever client with 0.1.x. Its findings are summarised below, and the raw output is in `docs/probe/`. Character snapshots, the commands and the export were built in 0.2.0 and ran through Zul'Farrak on 2026-12-09: login and talent snapshots, 19 pulls and the probe. The export popup has not been tried in game. The bank scan ran on 9 December with 0.4.0 (see [Bank](user-guide.md#bank)).
+
+Forever blocks the combat-log event for addons, so the per-pull combat numbers come from the native combat log, which `pipeline/parse_combatlog.py` reads. The addon adds combat start and end, the buffs at pull start, and checks of what the game lets it read in combat. Automatic combat logging covers all zones by default.
+
+Since 0.3.0 the addon samples your threat on your target through each pull, so `pipeline/threat_join.py` can set it beside what the log shows you did. The SavedVariables of 9 Dec hold 70 Badlands pulls with samples but logging off, and 13 solo Durotar pulls with a log. Those read white swings at ×1.80 and Holy damage at ×3.42, which is Righteous Fury's Holy bonus multiplying its bonus to all threat ([threat samples](pc-tools.md#threat-samples-beside-the-log-threat_joinpy)). The 31 Wailing Caverns pulls of 9 December read 1.92, against 1.90 for multiplying and 1.50 for adding, so the model multiplies (`RF = 'mult'`).
+
+For the level-47 Zul'Farrak run, `fpl_export.py --snapshot 2 --instance "Zul'Farrak"` matched 17 of 19 addon pulls. One had only 0.023 s of log coverage and one had no match. The level-48 snapshot #9 has no recorded pulls. The model accepts the export with `--inputs`. [Model inputs](pc-tools.md#model-inputs-fpl_exportpy) gives the source and limits of each measurement.
+
+`pipeline/rotation_report.py` compares the recorded Zul'Farrak casts with a shared priority and a timed search (`model/rotation_search.py`); see [Rotation comparison](pc-tools.md#rotation-comparison). In game, the addon shows the priority for the pull size and marks the next ability ([Rotation in game](user-guide.md#rotation-in-game)). A scheduled task can rebuild the gear scores and the rotation orders after each save ([Background refresh](pc-tools.md#background-refresh-fpl_refreshpy)).

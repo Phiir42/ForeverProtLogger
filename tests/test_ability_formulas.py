@@ -277,7 +277,6 @@ class ShieldswornRespecTest(unittest.TestCase):
 
     def test_keeping_pursuit_spends_new_points_only(self):
         import shieldsworn_respec as sr
-        total = sum(sr.CURRENT.values())
         for name, ranks, shieldsworn in sr.path_builds():
             level = 48 if name.startswith("Current") else int(name.split(":")[0].split()[1])
             moved = {k: ranks[k] - sr.CURRENT[k] for k in sr.CURRENT}

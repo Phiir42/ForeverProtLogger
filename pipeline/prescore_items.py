@@ -49,7 +49,6 @@ def report(cache, cands, level, source):
     """Markdown table of each candidate's score per encounter profile, in Stamina equivalents against the worn item it
     would replace, with what the score leaves out."""
     profiles = cache["profiles"]
-    by_name = {c["name"]: c for c in cands}
     rows = [f"# Pre-scored items: {source}", "",
             f"Scored against your gear at level {cache['level']} (snapshot #{cache['snapshot_id']}), with the "
             f"{cache['zone']} encounter profiles. Positive values favor the item, in Stamina equivalents, against "

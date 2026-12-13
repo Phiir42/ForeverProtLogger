@@ -1,5 +1,15 @@
 # Changelog
 
+## 2026-12-13: repository standard, linters, shorter README
+
+Documents and tooling only; the addon and the scripts' results are unchanged.
+
+- [Repository standard](docs/repo-standard.md): where files go, what each document is for, what stays out of commits, and where the repository does not meet it yet.
+- `ruff check .` and `luacheck addon` run in CI (`pyproject.toml`, `.luacheckrc`). Removed the unused names they and vulture found in `model/` and `pipeline/`.
+- The README keeps status, layout, install and links. Its in-game sections are now the [user guide](docs/user-guide.md), its script sections are in [PC tools](docs/pc-tools.md#running-the-reports), and its notes on the first recorded runs are in [findings](docs/findings.md).
+- The handoff lists open work only: the paragraphs for builds 0.5.9 to 0.5.59 are reduced to the check each one asked for, and merged or settled entries are removed.
+- `.gitattributes` checks out `tests/fixtures/sv_v1_real.lua` with CRLF, which fixes two `test_mock_selftest` failures on Linux.
+
 ## 0.5.61 (2026-12-13): Seal of Wisdom with hidden mana, rebuffs in combat, weapon oils
 
 - The client hides current mana in combat (secret in 20 of 20 saved pulls on 12 December), and the seal rule stopped without it, so Seal of Wisdom was never suggested. With mana hidden the panel now uses the per-spell "not enough mana" flag, which was readable in all 20: when full-rank Consecration or Holy Shield lacks mana against one attacker, or Holy Shield lacks mana in a pack, it suggests Seal of Wisdom and then Judgement, with the reason "Low mana: Wisdom, then Judgement". It does not when Judgement of Wisdom is already on the target, when a known time to live is under 8 seconds, or when Seal of Wisdom itself lacks mana. `/fpl rotation reads` lists `hidden_mana_seal`. Mock-tested only.
@@ -829,14 +839,14 @@ and allocates 824 KB instead of 949 KB. These are mock counts, not frame time on
 ## Local rotation model (2026-12-09)
 
 - Replayed 277 recorded casts in 16 Zul'Farrak pulls. The local simulator now compares the recorded buttons with a shared encounter priority and with a timed search that keeps the recorded defensive requirement and utility casts.
-- The search models separate Judgement cooldowns, Holy Shield charges, all three learned Consecration ranks, execute windows, incoming swings, incapacitation, spell costs, pre-pull state and conditional mana returns. The [rotation comparison](README.md#rotation-comparison) includes commands for the original level-47 sheet and the current level-48 projection.
+- The search models separate Judgement cooldowns, Holy Shield charges, all three learned Consecration ranks, execute windows, incoming swings, incapacitation, spell costs, pre-pull state and conditional mana returns. The [rotation comparison](docs/pc-tools.md#rotation-comparison) includes commands for the original level-47 sheet and the current level-48 projection.
 - The health-per-Stamina fit now omits a Stamina value when snapshots at that value disagree on health after known buffs are removed. The later level-48 recordings exposed a 300-health discrepancy at equal Stamina. The remaining measurements give 15 health per Stamina.
 
 ## 0.4.0 (2026-12-09)
 
 - Bag and item-link tooltips display the best legal equipped-slot comparison for each encounter. The first local cache scores nine bag items for Gahz'rilla and three groups of non-boss pulls with one, 2–4 and 5+ attackers. The scores project the level-48 loadout into Zul'Farrak combat recorded at level 47.
 - The model reruns each saved swap with the encounter's attack rate, damage mix, enemy stats, mana and durations. Tooltip comparisons check item variants, equipment, talents and character level. New plain-stat items can show approximate scores before a bag scan. Set thresholds, unknown effects and hit-cap assumptions are identified when they affect a comparison.
-- The [score builder and install instructions](README.md#encounter-gear-scores) cover regeneration after a run. Personal score data stays on the local machine.
+- The [score builder and install instructions](docs/user-guide.md#encounter-gear-scores) cover regeneration after a run. Personal score data stays on the local machine.
 
 ## 0.3.3 (2026-12-09)
 

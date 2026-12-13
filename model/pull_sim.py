@@ -361,7 +361,6 @@ class Pull:
         self.spell_crit = max(0.0, holy_crit) / 100
         self.block_value = ((a["SHIELD_BV"] + a["BV_FLAT"]) * t["SHIELD_SPEC"] + c["STR"] / a["STR_PER_BV"]
                             + a["BV_OFFSET"])
-        self.has_shield_talent = bool(t["HOLY_SHIELD"])
         self.ret_on = bool(a["RET"])
         self.max_mana = c["MANA"]
         self.base_mps = c["MP5"] / 5 + a["MANA_SPRING"]

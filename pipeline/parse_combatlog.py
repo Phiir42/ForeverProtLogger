@@ -451,7 +451,6 @@ class Parser:
         self.drink_t = []             # (start, end) of drinking auras
         self.drink_open = {}
         self.regen_dirty = True
-        self.base_dt = None
 
     # ----- pulls -----
     def open_pull(self, e):
@@ -501,7 +500,6 @@ class Parser:
                                mana_prev_end=prev["mana"]["end"], mana_start=p["mana"]["start"])
         self.effects.begin(e.t)
         self.cur = p
-        self._last_low_t = e.t
 
     def close_pull(self):
         p = self.cur
