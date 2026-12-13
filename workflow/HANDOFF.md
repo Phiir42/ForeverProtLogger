@@ -8,9 +8,12 @@ See the [shared instructions](../AGENTS.md) for review and test conventions.
 
 ## Branch `codex/integration` (PR 80), 13 December 2026
 
-Claude Code committed the uncommitted work from `C:\CharacterExport` (`local/integration` at `8dac714`, 115 files) as `c95882a`, merged master `f4b812c` (PRs 70 to 79) into it and added addon 0.5.60. The suite ran 1,560 tests in a Linux container with 29 skips for missing local recordings and two `test_mock_selftest` failures from LF line endings that also fail on master there. Not run: the tests that need the PC's recordings, and any in-game check of 0.5.60 (see [in-game checks](IN_GAME_CHECKS.md)). `C:\CharacterExport` is unchanged and still holds the same work uncommitted with 0.5.59 installed. Next action: Chris reviews PR 80; then switch that checkout to the branch, run the suite there and deploy.
+Codex reviewed the clean checkout at `7ef9138` (0.5.64). The [0.5.65 changes](../CHANGELOG.md)
+include a fix for the rotation panel and a cleanup of the mana audit. Review PR 80 and the local
+changes together before deploying. The [in-game checks](IN_GAME_CHECKS.md) remain open.
 
-Open from the merge: `defense_calibration.py` and the other fits were written against a model where every swing could be blocked, and are not re-derived with master's share of swings from behind. The view's prep sort still orders by "in the bags first", which no longer matters because lines with no item in the bags are not shown.
+The defense calibration and related fits still need to account for the share of incoming swings
+from behind. See [open work](#open-work).
 
 ## Checks named by builds 0.5.14 to 0.5.59
 

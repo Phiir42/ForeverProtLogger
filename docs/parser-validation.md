@@ -1732,6 +1732,13 @@ The default output with `BEHIND` 0.14 and both bonuses at 0.30, against 0 and th
 with one attacker): Dodge and Parry 6.92 to 6.64, Block 5.84 to 5.56, Block value 3.10 to 3.52, Spell power 1.58
 to 1.61.
 
+## Zul'Farrak rotation groups (2026-12-13)
+
+The 9 December replay includes two Scarabs that attacked during pull 57. Counting them moves the pull
+from three attackers to five. Its two Consecration casts bring the total for packs of five or more to 37.
+The replay covers one Gahz'rilla pull, two single attackers, four packs of two to four and nine packs of
+five or more. See the [neutral creature counts](#creatures-with-the-neutral-reaction-bit-2026-12-11).
+
 ## Creatures with the neutral reaction bit (2026-12-11)
 
 A creature whose unit flags carry the neutral reaction bit (0x20) keeps that bit while it fights. The parser

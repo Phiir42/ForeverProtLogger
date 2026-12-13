@@ -41,7 +41,7 @@ A trinket's use effect counts when `constants.yaml` lists it under `use_effects`
 
 The addon writes what it records to its SavedVariables file only on `/reload` or logout, and the score table is built on your PC from that file. When an item in your bags or bank was saved after the table was built, its tooltip says the table is out of date. Type `/reload`, run the two commands below, then `/reload` again. When no saved scan holds the item, the tooltip asks you to put it in your bags and type `/fpl snapshot` and `/reload` first, so that the file has it.
 
-The first local score table pairs level-48 snapshot #9 with level-47 Zul'Farrak combat. It uses one Gahz'rilla pull and three non-boss groups. Two pulls had one attacker, five had 2–4, and eight had 5–11. One other pull had no incoming attackers. Each group supplies its own attack rate, enemy stats, starting mana and pull durations. The five-piece Krol'dok Stamina proc still needs a recording in the current gear.
+The first local score table pairs level-48 snapshot #9 with level-47 Zul'Farrak combat. It uses one Gahz'rilla pull and three non-boss groups. The [replay groups](parser-validation.md#zulfarrak-rotation-groups-2026-12-13) include Scarabs that attacked you. One pull had no incoming attackers and is excluded. Each group supplies its own attack rate, enemy stats, starting mana and pull durations. The five-piece Krol'dok Stamina proc still needs a recording in the current gear.
 
 To rebuild from the existing level-48 projection and install it, run these commands from the repository root.
 
@@ -60,9 +60,47 @@ For a subsequent run, use `/fpl snapshot` to capture new bag gear, then `/reload
 
 ## Rotation in game
 
-The addon ships with the orders the model chose for each pull size and fills them from your spellbook in game, so they follow your level, ranks and new abilities with no PC step. To rank them against newer fights, add `--addon-data inputs\RotationData.lua` to the rotation comparison, then run `.\tools\deploy.ps1` and type `/reload` in game. The frame names a new damaging ability the model hasn't ranked yet. A small dark panel shows the next ability with its icon, then the order for the pull size with an icon and the condition for each ability, and the mana notes. The badge shows Single trash, Single boss, 2-4 mobs or 5+ mobs. Auto mode follows the current count and marks unknown counts explicitly. A named boss requires a matching encounter ID, creature ID or name. The generator models any missing pull sizes from your character export. Drag the panel to move it; `/fpl rotation lock` stops that, `/fpl rotation scale` sizes it and `/fpl rotation reset` puts it back. Out of combat with no enemy targeted it fades to 60%. Out of combat the action bar also glows Righteous Fury, the blessing and the paladin aura the model values most for the pull size when they aren't up; an aura another paladin gives you is skipped. With a living enemy targeted out of combat, the next ability's button glows too. In a pull, a grey note says what set the list and the objective ("3 attackers   Threat: default"), and in a party a red note names an enemy that attacks a party member while you are not tanking it, with the Judgement to taunt it; the note needs the client to show the tanking flag on nameplates, which is unchecked in dungeons. With the PC's `AdviceData.lua` installed, the panel names the next talent of the PC's order ("Talent point: Iron Creed 2/3") out of combat while a point the order expects by your level is unspent, and the prep list takes its consumables from the PC's advice: for each group with no buff up it names the most valuable one in your bags. Without that table there is no talent line and the prep list is the built-in elixirs and food. `/fpl rotation talents` and `/fpl rotation prep` turn the two off. The settings page (`/fpl options`) has these and the other on/off settings, and the minimap button opens it with a left-click and shows or hides the panel with a right-click; with EllesmereUI's minimap the button sits in its addon button group. The next-ability mark follows your own casts; if the game hides them in combat, the frame says so and keeps the list. Each pull records which reads the game allowed, and `/fpl rotation reads` shows the last one. The [addon design](addon-design.md#rotation-display-rotationlua) has the details and what still needs an in-game check.
+Use `/fpl rotation` to show or hide the panel. The minimap button opens settings on left-click and toggles
+the panel on right-click. EllesmereUI puts the button in its addon group. You can also open `/fpl options`.
 
-Before a pull in a dungeon or raid, Prep shows carried elixirs, food and armor kits that still apply. The section disappears when there is nothing to use or combat starts. All reminders are visible by default. Drag the unlocked panel's bottom-right corner up or down to change how many reminders you see. With fewer than two reminders, vertical dragging changes the number of rotation rows instead. Drag sideways to adjust width.
+### Reading the panel
+
+The panel shows the next ability, the priority list with its conditions, and mana reminders. Auto mode uses
+the attacker count to select Single trash, Single boss, 2-4 mobs or 5+ mobs. It marks an unknown count.
+A named boss needs a matching encounter ID, creature ID or name.
+
+Before combat, buttons glow for missing Righteous Fury, a blessing and the recommended paladin aura.
+The addon skips an aura another paladin supplies. Target a living enemy to highlight the next attack too.
+
+During combat, a grey line explains the pull size and [objective](#rotation-objectives). In a party, a red
+line names an enemy attacking another player and suggests a Judgement to taunt it. This requires a readable
+tanking flag on nameplates, which still needs a dungeon check. If the client hides your casts, the panel
+keeps the priority list and warns you. Use `/fpl rotation reads` to check what the last pull recorded.
+
+### Prep and talents
+
+Out of combat, Prep appears in dungeons and raids, and outdoors in a group. It lists only items in your
+bags that you can use, including armor kits. With `AdviceData.lua`, each missing consumable group shows
+its highest-valued available item, including weapon oil when applicable. Without that table, consumable
+reminders cover the built-in elixirs and food. The list disappears in combat or when nothing applies.
+
+With advice installed, an unspent point can show the next planned talent if your build still follows the
+plan. Toggle these reminders with `/fpl rotation talents` and `/fpl rotation prep`.
+
+### Moving and sizing the panel
+
+Drag the unlocked panel to move it. Drag its bottom-right corner sideways for width or vertically for the
+number of prep reminders. All reminders show by default. With fewer than two reminders, vertical dragging
+changes the number of rotation rows. The panel fades to 60% out of combat with no enemy targeted.
+See [addon commands](#addon-commands) for locking, scaling and resetting it.
+
+### Updating priorities
+
+The built-in priorities use your spellbook for learned abilities and ranks. The panel identifies new
+abilities the model has yet to rank. To use newer fights, add `--addon-data inputs\RotationData.lua` to
+the [rotation comparison](pc-tools.md#rotation-comparison), run `.\tools\deploy.ps1` and reload the UI.
+The generator fills missing pull sizes from your character export. See the
+[addon design](addon-design.md#rotation-display-rotationlua) for details.
 
 ## Before the pull
 
@@ -134,6 +172,7 @@ The watcher tests duration corrections against later log sessions for the same c
 | `/fpl threat [on\|off]` | Toggle sampling or check the current or last sampled pull. Out of combat, also shows Righteous Fury and combat logging now. |
 | `/fpl gear` | Compare full sets by goal and optional encounter |
 | `/fpl rotation` | Show or hide the rotation panel (see [Rotation in game](#rotation-in-game)); `show` and `hide` (or `on` and `off`) set it |
+| `/fpl rotation objective auto\|speed\|sustain\|threat\|survival` | Choose a [rotation objective](#rotation-objectives) |
 | `/fpl rotation help` | List the rotation commands with their current values |
 | `/fpl rotation auto\|boss\|1\|2-4\|5+` | Pick the pull size the panel follows; `auto` (default) counts the enemies on your threat table |
 | `/fpl options` | Open the settings page (also `/fpl config`, or Esc > Options > AddOns > ForeverProtLogger) |
@@ -146,7 +185,6 @@ The watcher tests duration corrections against later log sessions for the same c
 | `/fpl rotation fade` | Turn the 60% fade out of combat with no enemy targeted on or off |
 | `/fpl rotation eui` | Use EllesmereUI's accent colour and font (off by default) |
 | `/fpl rotation compact` | Hide the conditions and notes |
-| `/fpl rotation prep` | Turn the list of missing elixirs, food and armor kits in dungeons on or off |
 | `/fpl rotation talents` | Turn the line with the next planned talent on or off |
 | `/fpl rotation rows <3-8>` | How many abilities the list shows (default 8) |
 | `/fpl rotation buttons` | Turn the glow on the next ability's action bar buttons on or off |

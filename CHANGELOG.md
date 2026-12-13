@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.5.65 (2026-12-13)
+
+- The rotation panel now updates the attacker count in the explanation and badge together.
+- Prep settings and help now cover outdoor groups. The panel skips a redundant bag count check when sorting reminders.
+
+## 2026-12-13 (mana audit)
+
+- The mana audit reuses events in combat log order for related calculations. Ruff checks the full module.
+
 ## 0.5.64 (2026-12-13): an unused name removed
 
 - `RotationPanel.lua` no longer imports `secret`, which 0.5.63 left unused. No change in behavior.

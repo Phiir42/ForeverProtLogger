@@ -265,6 +265,20 @@ class StyledDisplay(StyledBase):
         g.advance(0.5)
         self.assertEqual(g.G.FPLRotationView.drawn, drawn)
 
+    def test_attacker_note_matches_the_badge_on_the_first_refresh(self):
+        g = self.start(HIDDEN_COOLDOWNS + display.RotationDisplay.PLATES + self.TARGET_PLATE)
+        g.setTarget({})
+        g.enter_combat()
+        rotation = g.G.FPLRotation
+        for count in (3, 4, 1):
+            rotation.engaged_time = g.G.GetTime()
+            rotation.pull.attackers = count
+            rotation.refresh()
+            state = g.G.FPLRotationView.state
+            self.assertEqual(state.badge, "Single trash" if count == 1 else f"2-4 mobs ({count})")
+            expected = "1 attacker" if count == 1 else f"{count} attackers"
+            self.assertIn(expected, [n[2] for n in state.notes.values()])
+
     def test_a_note_says_what_set_the_list_and_the_objective(self):
         g = self.start(HIDDEN_COOLDOWNS + display.RotationDisplay.PLATES + self.TARGET_PLATE)
         g.setTarget({})

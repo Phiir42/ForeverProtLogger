@@ -202,15 +202,16 @@ class ManaSamples(unittest.TestCase):
             control[field] = value
             first, late = cast(1, 0, 90), cast(5, 10, 80)
             readings = [first, control, sample(3, 3, 75), late, sample(7, 11, 73)]
-            drops = mana_audit._payment_drops({r["order"]: r for r in readings}, {},
-                                             {1: first, 2: control, 5: late}, 1)
+            trace = dict(mana_readings=readings, mana_changes=[], casts=[first, control, late])
+            drops = mana_audit._payment_drops(mana_audit._mana_events(trace), 1)
             self.assertNotIn(5, drops)
         controls = {1: first, 2: cast(2, 2, 82), 5: late}
         for end, gains, extra in [(sample(7, 11, 100), {}, {}), (sample(7, 16, 70), {}, {}),
                                   (sample(7, 11, 70), {6: gain(6, 10, 4, 1)}, {}),
                                   (sample(7, 11, 70), {}, {6: cast(6, 10.5, None)})]:
-            drops = mana_audit._payment_drops({**controls, 3: sample(3, 3, 75), 7: end},
-                                             gains, {**controls, **extra}, 1)
+            trace = dict(mana_readings=[*controls.values(), sample(3, 3, 75), end],
+                         mana_changes=gains.values(), casts=[*controls.values(), *extra.values()])
+            drops = mana_audit._payment_drops(mana_audit._mana_events(trace), 1)
             self.assertNotIn(5, drops)
 
     def test_paid_endpoint_excludes_zero_duration_and_crossing_spans(self):

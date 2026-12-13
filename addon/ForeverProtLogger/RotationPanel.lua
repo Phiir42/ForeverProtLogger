@@ -406,8 +406,7 @@ function R.refresh()
         if switch then glowing[#glowing + 1] = switch end
         -- Righteous Fury or a blessing that was due when the pull began stays due until it is cast.
         for _, name in ipairs(R.rebuff or {}) do glowing[#glowing + 1] = name end
-    end     -- consumables and kits are for before the pull
-    if not R.pull then
+    else
         local okB, need = pcall(R.buffs, profile)
         buffs = okB and need or {}
         glowing = buffs
@@ -492,7 +491,10 @@ function R.refresh()
         end
         if #timers > 0 then st.timers = table.concat(timers, "|") end
     end
-    -- Why this list: what set the pull size, then the objective and its cause.
+    -- The badge and the explanation use the same count from this refresh.
+    local pull = why == "auto" and (R.pull or R.last)
+    st.count = pull and pull.attackers or nil
+    st.uncertain = pull and pull.uncertain or nil
     st.because, st.taunt = nil, nil
     st.rebuff = R.pull and R.rebuff and #R.rebuff > 0 and table.concat(R.rebuff, ", ") or nil
     if R.pull and not R.lost then
@@ -517,10 +519,6 @@ function R.refresh()
     R.cooldowns = nil
     st.pair, st.opening, st.casting = R.pull and not R.lost and R.pair or nil, opening, casting
     st.profile, st.why, st.pick, st.lost, st.buffs = profile, why, pick, R.lost, not R.pull and not opening and buffs or nil
-    -- The badge shows the count only in auto mode, so only then is it part of the state.
-    local pull = why == "auto" and (R.pull or R.last)
-    st.count = pull and pull.attackers or nil
-    st.uncertain = pull and pull.uncertain or nil
     st.spells, st.new, st.when, st.compact, st.rows = d.spells, d.new, WHEN, s.compact == true, tonumber(s.rows) or 8
     st.width, st.eui, st.aura, st.aura_running = tonumber(s.width), s.eui == true,
         auraName(R.aura), auraRunning(R.aura)

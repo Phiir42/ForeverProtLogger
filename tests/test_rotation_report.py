@@ -275,8 +275,12 @@ class RotationComparison(unittest.TestCase):
             self.skipTest(local_data.skip_message(lost))
         result = rr.analyze(data, db, c, None, 16, 0.5, ref)
         profiles = result["profiles"]
-        self.assertEqual([len(p["pulls"]) for p in profiles.values()], [1, 2, 5, 8])
-        self.assertEqual(rr.cast_counts(profiles["5+ attackers"]["pulls"], "actual")[rr.GROUND], 35)
+        self.assertEqual({name: len(p["pulls"]) for name, p in profiles.items()},
+                         {"Gahz'rilla": 1, "1 attacker": 2, "2-4 attackers": 4, "5+ attackers": 9})
+        # Two Scarabs with the neutral reaction flag attacked during pull 57.
+        large = profiles["5+ attackers"]["pulls"]
+        self.assertIn(57, [row["index"] for row in large])
+        self.assertEqual(rr.cast_counts(large, "actual")[rr.GROUND], 37)
         boss = profiles["Gahz'rilla"]["pulls"][0]
         self.assertEqual(rr.cast_counts([boss], "actual")[rr.JUDGE], 4)
         for profile in profiles.values():
