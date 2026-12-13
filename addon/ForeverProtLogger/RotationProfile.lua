@@ -30,85 +30,113 @@ local function onThreat(unit, key)
     if plainNumber(call("simple_threat", UnitThreatSituation, "player", unit)) then return true end
 end
 
+-- The count's working state. It is kept here, not in locals of `engaged`, so that `straying` and `observe` are
+-- built once and the unit records are reused: the count runs twice a second in a pull.
+local units, byGUID, records = {}, {}, {}     -- units seen this count, by position and by GUID; records to reuse
+local unitCount = 0
+local known, uncertain, party, loose, looseName
+-- The read names per source ("plate_dead" and so on), joined once.
+local KIND = {}
+for _, source in ipairs({ "plate", "target", "party_target" }) do
+    KIND[source] = { dead = source .. "_dead", threat = source .. "_threat", enemy = source .. "_enemy",
+        combat = source .. "_combat", victim = source .. "_victim", guid = source .. "_guid" }
+end
+-- "nameplate3" -> "nameplate3target", joined once per unit token.
+local TARGET_OF = setmetatable({}, { __index = function(t, unit)
+    local v = unit .. "target"
+    t[unit] = v
+    return v
+end })
+local PARTY, PARTY_TARGET = {}, {}
+for i = 1, 4 do PARTY[i], PARTY_TARGET[i] = "party" .. i, "party" .. i .. "target" end
+
+-- An enemy with a plate, other than the target, that attacks a party member while the client says the
+-- player is not tanking it. Judgement with Seal of Fury taunts it. Every reading can be hidden in a
+-- dungeon; a hidden one counts nothing.
+local function straying(unit)
+    local ok, tanking = pcall(UnitDetailedThreatSituation, "player", unit)
+    if not ok or secret(tanking) or tanking ~= false then return end
+    if call("loose_target", UnitIsUnit, unit, "target") ~= false then return end
+    if call("loose_combat", UnitAffectingCombat, unit) ~= true then return end
+    for i = 1, party do
+        if call("loose_victim", UnitIsUnit, TARGET_OF[unit], PARTY[i]) == true then
+            loose = loose + 1
+            local name = call("loose_name", UnitName, unit)
+            if loose == 1 and plainString(name) then looseName = name end
+            return
+        end
+    end
+end
+
+local function observe(unit, source)
+    local kind = KIND[source]
+    if call(kind.dead, UnitIsDead, unit) then return end
+    if party and source == "plate" then straying(unit) end
+    local active = onThreat(unit, kind.threat)
+    if active ~= nil then known = true end
+    local estimated = false
+    if not active then
+        local enemy = call(kind.enemy, UnitCanAttack, "player", unit)
+        if enemy == false then return end
+        local combat = call(kind.combat, UnitAffectingCombat, unit)
+        if combat == false then return end
+        if call(kind.victim, UnitIsUnit, TARGET_OF[unit], "player") then
+            active = true
+            note("count_source", "victim")
+        elseif active == false then
+            return
+        elseif enemy and combat and call("grouped", IsInGroup) == false then
+            active, estimated = true, true
+            note("count_source", "combat")
+        end
+    end
+
+    -- A target can also have a plate or be targeted by several party members.
+    local id = call(kind.guid, UnitGUID, unit)
+    if not plainString(id) or id == "" then id = nil end
+    local match = byGUID[id]
+    local ambiguous = false
+    if source ~= "plate" and not match then
+        for i = 1, unitCount do
+            local other = units[i]
+            if not id or not other.id then
+                local same = call("plate_identity", UnitIsUnit, other.unit, unit)
+                if same then
+                    match = other
+                    break
+                end
+                if same == nil and other.active then ambiguous = true end
+            end
+        end
+    end
+    if not match then
+        if ambiguous then uncertain = true; return end
+        unitCount = unitCount + 1
+        match = records[unitCount]
+        if not match then
+            match = {}
+            records[unitCount] = match
+        end
+        match.unit, match.id, match.active, match.estimated = unit, nil, nil, nil
+        units[unitCount] = match
+    end
+    if id then match.id, byGUID[id] = id, match end
+    -- Confirmed threat or a known victim overrides an estimate on another token.
+    if active and (not match.active or not estimated) then
+        match.active, match.estimated = true, estimated
+    end
+end
+
 local function engaged()
     if not R.plate_events or R.plates_stale then
         R.plates_stale = nil
         seedPlates()
     end
-    local units, byGUID = {}, {}
-    local known, uncertain = false, false
-    local party = call("raid", IsInRaid) == false and call("party_size", GetNumSubgroupMembers)
+    for id in pairs(byGUID) do byGUID[id] = nil end
+    unitCount, known, uncertain = 0, false, false
+    party = call("raid", IsInRaid) == false and call("party_size", GetNumSubgroupMembers)
     if not plainNumber(party) or party < 1 or party > 4 then party = nil end
-    local loose, looseName = 0, nil
-
-    -- An enemy with a plate, other than the target, that attacks a party member while the client says the
-    -- player is not tanking it. Judgement with Seal of Fury taunts it. Every reading can be hidden in a
-    -- dungeon; a hidden one counts nothing.
-    local function straying(unit)
-        local ok, tanking = pcall(UnitDetailedThreatSituation, "player", unit)
-        if not ok or secret(tanking) or tanking ~= false then return end
-        if call("loose_target", UnitIsUnit, unit, "target") ~= false then return end
-        if call("loose_combat", UnitAffectingCombat, unit) ~= true then return end
-        for i = 1, party do
-            if call("loose_victim", UnitIsUnit, unit .. "target", "party" .. i) == true then
-                loose = loose + 1
-                local name = call("loose_name", UnitName, unit)
-                if loose == 1 and plainString(name) then looseName = name end
-                return
-            end
-        end
-    end
-
-    local function observe(unit, source)
-        if call(source .. "_dead", UnitIsDead, unit) then return end
-        if party and source == "plate" then straying(unit) end
-        local active = onThreat(unit, source .. "_threat")
-        if active ~= nil then known = true end
-        local estimated = false
-        if not active then
-            local enemy = call(source .. "_enemy", UnitCanAttack, "player", unit)
-            if enemy == false then return end
-            local combat = call(source .. "_combat", UnitAffectingCombat, unit)
-            if combat == false then return end
-            if call(source .. "_victim", UnitIsUnit, unit .. "target", "player") then
-                active = true
-                note("count_source", "victim")
-            elseif active == false then
-                return
-            elseif enemy and combat and call("grouped", IsInGroup) == false then
-                active, estimated = true, true
-                note("count_source", "combat")
-            end
-        end
-
-        -- A target can also have a plate or be targeted by several party members.
-        local id = call(source .. "_guid", UnitGUID, unit)
-        if not plainString(id) or id == "" then id = nil end
-        local match = byGUID[id]
-        local ambiguous = false
-        if source ~= "plate" and not match then
-            for _, other in ipairs(units) do
-                if not id or not other.id then
-                    local same = call("plate_identity", UnitIsUnit, other.unit, unit)
-                    if same then
-                        match = other
-                        break
-                    end
-                    if same == nil and other.active then ambiguous = true end
-                end
-            end
-        end
-        if not match then
-            if ambiguous then uncertain = true; return end
-            match = { unit = unit }
-            units[#units + 1] = match
-        end
-        if id then match.id, byGUID[id] = id, match end
-        -- Confirmed threat or a known victim overrides an estimate on another token.
-        if active and (not match.active or not estimated) then
-            match.active, match.estimated = true, estimated
-        end
-    end
+    loose, looseName = 0, nil
 
     for unit in pairs(R.plates) do
         -- A plate event can supply the unit even when its existence check is hidden.
@@ -119,13 +147,14 @@ local function engaged()
         local size = call("party_size", GetNumSubgroupMembers)
         if plainNumber(size) and size >= 1 and size <= 4 then
             for i = 1, size do
-                local unit = "party" .. i .. "target"
+                local unit = PARTY_TARGET[i]
                 if call("party_target", UnitExists, unit) then observe(unit, "party_target") end
             end
         end
     end
     local count = 0
-    for _, unit in ipairs(units) do
+    for i = 1, unitCount do
+        local unit = units[i]
         if unit.active then count, known = count + 1, true end
         if not unit.active or unit.estimated then uncertain = true end
     end
@@ -166,50 +195,54 @@ function R.bossInstance()
     return R.bossZone
 end
 
+-- A boss profile of the installed data, found by an encounter or creature ID (key "encounters" or "npcs"), by
+-- name or alias with case, spaces and punctuation ignored, or by a unit's creature ID.
+local function bossBy(d, key, value)
+    if not value then return end
+    for _, p in ipairs(d.profiles) do
+        if p.kind == "boss" and not p.generic then
+            for _, v in ipairs(p[key] or {}) do
+                if v == value then return p end
+            end
+        end
+    end
+end
+local function normalized(name)
+    if plainString(name) then return (name:lower():gsub("[%s%p]", "")) end
+end
+local function bossByName(d, name)
+    local key = normalized(name)
+    if not key or key == "" then return end
+    for _, p in ipairs(d.profiles) do
+        if p.kind == "boss" and not p.generic then
+            if key == normalized(p.label) then return p end
+            for _, alias in ipairs(p.aliases or {}) do
+                if key == normalized(alias) then return p end
+            end
+        end
+    end
+end
+local function bossByUnit(d, unit)
+    local guid = call("boss_guid", UnitGUID, unit)
+    if plainString(guid) then
+        local kind, id = guid:match("^(%a+)%-[^-]+%-[^-]+%-[^-]+%-[^-]+%-(%d+)%-")
+        if kind == "Creature" or kind == "Vehicle" then return bossBy(d, "npcs", tonumber(id)) end
+    end
+end
+
 local function bossMatch(d, pull)
     local zone = d.zone and R.bossInstance()
     if zone and zone ~= d.zone then return end
-    local function find(key, value)
-        if not value then return end
-        for _, p in ipairs(d.profiles) do
-            if p.kind == "boss" and not p.generic then
-                for _, v in ipairs(p[key] or {}) do
-                    if v == value then return p end
-                end
-            end
-        end
-    end
-    local function normalized(name)
-        if plainString(name) then return (name:lower():gsub("[%s%p]", "")) end
-    end
-    local function byName(name)
-        local key = normalized(name)
-        if not key or key == "" then return end
-        for _, p in ipairs(d.profiles) do
-            if p.kind == "boss" and not p.generic then
-                if key == normalized(p.label) then return p end
-                for _, alias in ipairs(p.aliases or {}) do
-                    if key == normalized(alias) then return p end
-                end
-            end
-        end
-    end
-    local function byUnit(unit)
-        local guid = call("boss_guid", UnitGUID, unit)
-        if plainString(guid) then
-            local kind, id = guid:match("^(%a+)%-[^-]+%-[^-]+%-[^-]+%-[^-]+%-(%d+)%-")
-            if kind == "Creature" or kind == "Vehicle" then return find("npcs", tonumber(id)) end
-        end
-    end
     local encounter = pull and pull.encounter
-    local match = encounter and (find("encounters", encounter.id) or byName(encounter.name))
+    local match = encounter and (bossBy(d, "encounters", encounter.id) or bossByName(d, encounter.name))
     if pull == R.pull then
-        match = match or (pull and byUnit("boss1")) or byUnit("target")
-            or (pull and byName(call("boss_name", UnitName, "boss1")))
-            or (call("boss_player", UnitIsPlayer, "target") ~= true and byName(call("boss_name", UnitName, "target")))
+        match = match or (pull and bossByUnit(d, "boss1")) or bossByUnit(d, "target")
+            or (pull and bossByName(d, call("boss_name", UnitName, "boss1")))
+            or (call("boss_player", UnitIsPlayer, "target") ~= true
+                and bossByName(d, call("boss_name", UnitName, "target")))
         if pull and match then pull.named, pull.boss = match.label, true end
     end
-    return match or byName(pull and pull.named)
+    return match or bossByName(d, pull and pull.named)
 end
 
 function R.profile(d, s)

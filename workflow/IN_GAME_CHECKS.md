@@ -6,6 +6,14 @@ Forever client. Install the addon with `.\tools\deploy.ps1`, type `/reload`,
 and go through the list. Mark each item with the date and what you saw, or
 write down what was wrong.
 
+## 0.5.69
+
+- [ ] In a pull the panel's next ability and the bar highlight move right after each cast, and an ability on
+  cooldown is highlighted when it comes ready, with no visible delay compared with 0.5.68. Countdown numbers may
+  change up to a quarter second late.
+- [ ] The attacker count and the profile badge follow enemies joining and dying as before.
+- [ ] No Lua errors over a dungeon run, and after `/reload` the newest pulls still carry `mana_probe` rows.
+
 ## 0.5.68
 
 - Out of combat, target a trash enemy with no seal up: the panel's next ability and the bar highlight are Seal of

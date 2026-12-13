@@ -181,12 +181,18 @@ local function named()
     end
 end
 
+local LOADED = GetTime()
 local function candidates()
     local now = GetTime()
     list, seen = R.cands, R.cands_seen
     if R.cands and ((InCombatLockdown and InCombatLockdown())
         or (not R.bars_changed and (#R.cands > 0 or now - R.cands_time < 60))) then
-        named()                                          -- buttons of the known bars made since: a cheap look
+        -- Buttons of the known bars made since the last look. Bar addons make theirs in the first minute after
+        -- loading; later a look every 30 s is enough.
+        if now - LOADED < 60 or now - (R.named_time or 0) >= 30 then
+            R.named_time = now
+            named()
+        end
         return R.cands
     end
     R.bars_changed = nil

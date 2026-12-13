@@ -1038,6 +1038,7 @@ class RotationDisplay(Base):
         def check(count, uncertain=False):
             r.pull.attackers, r.pull.uncertain = count, uncertain
             r.engaged_time = g.G.GetTime()
+            r.dirty = True                      # R.sample marks a changed count for the next frame
             return 2 in self.buff_glow()
         self.assertFalse(check(2))
         self.assertTrue(check(3))
@@ -1073,6 +1074,7 @@ class RotationDisplay(Base):
         def check(count, uncertain=False):
             r.pull.attackers, r.pull.uncertain = count, uncertain
             r.engaged_time = g.G.GetTime()
+            r.dirty = True                      # R.sample marks a changed count for the next frame
             return 2 in self.buff_glow()
         self.assertTrue(check(4))
         self.assertEqual(self.text("title", wait=False), "FPL rotation: 2-4 attackers")

@@ -571,7 +571,9 @@ talent line and the consumables of the prep list come from a third table, `FPLAd
   as a reset) and saves each result's type, or "secret", "nil", "missing" or the error, in
   `FPLRotationDB.api_tests` under `idle_world`, `idle_instance`, `combat_world` or `combat_instance`. Each saved pull
   also records `instance` (the `IsInInstance` type), so its `reads` show what dungeons hide.
-- **Cost.** The list refreshes 10 times a second in a pull and once a second outside one, and a line is written
+- **Cost.** Outside a pull the list refreshes once a second. In a pull it refreshes on an event (a cast, an aura
+  change, a new target, a changed attacker count), when the next cooldown, seal, Holy Shield or Consecration timer
+  runs out, and otherwise every 0.25 s, never more often than every 0.1 s. A line is written
   only when its text changes. The action bars are read again after `ACTIONBAR_SLOT_CHANGED`,
   `ACTIONBAR_PAGE_CHANGED`, `UPDATE_BONUS_ACTIONBAR`, `UPDATE_MACROS` or `PLAYER_ENTERING_WORLD` (the first is
   assumed on Forever, not probed), and otherwise every 5 seconds; the whole-UI frame scan runs only when no button
