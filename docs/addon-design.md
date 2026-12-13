@@ -871,7 +871,7 @@ from counts: the 83 pulls made 4567 threat reads, while the first read, the 1 s 
 target changes allow at most 2257, and 70 pulls exceed what those allow).
 
 **Assumed** (not yet seen working on Forever): for the rotation display, plain spell IDs from `UNIT_SPELLCAST_SUCCEEDED` in combat (the 0.2.0 probe's samples had them, with mana hidden), the
-`ENCOUNTER_START` event, `C_Spell.GetSpellCooldown` fields in combat, `C_Spell.IsSpellUsable`, `UnitExists` and `UnitDetailedThreatSituation` on nameplate units in combat, and `UnitExists("boss1")`; the `ITEM_ENCHANT_TIME_LEFT_*` and
+`ENCOUNTER_START` event, `C_Spell.GetSpellCooldown` fields in combat, accurate mana thresholds for individual ranks from `C_Spell.IsSpellUsable` ([plain flags observed](findings.md#mana-and-spell-usability-13-december-2026)), `UnitExists` and `UnitDetailedThreatSituation` on nameplate units in combat, and `UnitExists("boss1")`; the `ITEM_ENCHANT_TIME_LEFT_*` and
 `TRANSMOGRIFIED_HEADER` strings, `LoggingCombat(false)` switching logging off,
 `C_RestrictedActions.CheckAllowProtectedFunctions` (not called), the restriction-type `Enum`
 table, GameTooltip `SetHyperlink`, `C_TooltipInfo.GetUnitDebuffByAuraInstanceID`,

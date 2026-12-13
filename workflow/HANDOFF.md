@@ -8,9 +8,49 @@ See the [shared instructions](../AGENTS.md) for review and test conventions.
 
 ## Branch `codex/integration` (PR 80), 13 December 2026
 
-Resume on `codex/integration` in `C:\CharacterExport` ([PR 80](https://github.com/Phiir42/ForeverProtLogger/pull/80)).
-Codex implemented and self-reviewed two commits on Claude's `7ef9138`. No uncommitted changes remain.
-Review `7ef9138..64f49a7` before merging. This handoff is the only subsequent change.
+### 0.5.67 mana observations for Claude
+
+Resume in `C:\CharacterExport` on `codex/integration`. Codex implemented
+and deployed 0.5.67 in the commit titled `Record mana affordability for combat log validation`
+with parent `5bc6f85`. Review that commit with `git show :/Record.mana.affordability`,
+including `pipeline/mana_probe.py`, `tests/test_mana_probe.py` and
+`docs/model/hidden-mana.md`.
+
+Chris wants to validate mana affordability before using it to change Wisdom,
+Judgement, Consecration or Sustain recommendations. The recorder in
+`addon/ForeverProtLogger/Pulls.lua` runs independently of the panel.
+It records 12 exact spell IDs, both availability flags and price, plus
+player cast times, in [pull.mana_probe](../docs/savedvariables-schema.md#mana-affordability).
+No new signal affects live recommendations. The [research](../docs/model/hidden-mana.md)
+and [retrospective comparison](../docs/parser-validation.md#mana-thresholds-and-swift-judgement-13-december-2026)
+explain the budgets. The comparison assumed ideal flags.
+
+After Chris's next session and save, run
+`.\.venv\Scripts\python.exe pipeline\mana_probe.py > inputs\mana-probe.json`.
+If no probes exist, check the installed version, completed pulls and most
+recent logout or reload. See [PC tools](../docs/pc-tools.md#mana-affordability-mana_probepy)
+for inputs, alignment and exclusions. Examine caps, failed or unaligned
+pulls, missing prices and unconfirmed ranks first. For Holy Light 1042,
+3472 and 10328 and Righteous Fury 25780 compare covered and shortage
+observations separately. Inspect conflicts by target, cast timing and
+discounts. Keep nearby readings separate from bracketed ones. A false
+shortage flag alone cannot establish affordability. Record results in
+`docs/parser-validation.md` and keep raw files local. The next decision
+is which thresholds, if any, support the reserve checks in
+`RotationAdvice.lua`. Verify again after rank or cost changes.
+
+Codex self-reviewed the changes and verified the installed manifest and
+24 file hashes. Ruff and Luacheck passed. The full suite ran 1,587 tests
+with one skip because the pinned save has a slimmed snapshot 2. The
+Zul'Farrak comparison passed separately with the intact 9 December backup.
+All four mana tests passed. A mock pull survived a SavedVariables round
+trip. The configured save predates the probes. No independent review or
+live 0.5.67 observations yet.
+
+### Prior work on [PR 80](https://github.com/Phiir42/ForeverProtLogger/pull/80)
+
+Codex implemented and self-reviewed two commits on Claude's `7ef9138`.
+Review `7ef9138..64f49a7` before merging. Commit `5bc6f85` updated the handoff.
 
 - `6b7dcc1` synchronizes the rotation badge and attacker count, simplifies `pipeline/mana_audit.py`
   and fixes the recorded Zul'Farrak test expectations for [pull 57](../docs/parser-validation.md#zulfarrak-rotation-groups-2026-12-13).
@@ -19,7 +59,7 @@ Review `7ef9138..64f49a7` before merging. This handoff is the only subsequent ch
   Keep missing items in Options. Mithril Head Trout works with the existing advice table.
   See [prep and talents](../docs/user-guide.md#prep-and-talents) and `tests/test_prep_inventory.py`.
 
-Codex deployed 0.5.66 and verified the installed manifest and 24 files. The Lua mock showed seven
+Before 0.5.67, Codex deployed 0.5.66 and verified the installed manifest and 24 files. The Lua mock showed seven
 trout with the installed advice table. The full suite ran 1,583 tests with one skip because the pinned
 save lacks a complete snapshot #2. The skipped rotation comparison passed separately with the intact
 9 December backup. Ruff and Luacheck passed. No live client check or independent review yet.

@@ -1,5 +1,58 @@
 # parse_combatlog.py vs the stat-weight doc (2026-12-08)
 
+## Mana thresholds and Swift Judgement, 13 December 2026
+
+The [proposed mana checks](model/hidden-mana.md) use level 49 snapshot 135
+prices. I tested how much information the thresholds would provide if every
+spell reported affordability correctly. I used the five native files starting
+on 12 December at 15:22:09, 17:09:02, 23:00:29, 23:19:48 and 23:52:15 local
+time. They contributed 201, 406, 130, 297 and 181 observations respectively.
+
+Using `parse_combatlog.iter_events`, keep SPELL_CAST_SUCCESS within a saved
+pull's start and stop times inclusive. Match both source and advanced block
+owner to the player, require mana type 0 at index 10 and read current mana at
+index 11 (zero-based). Include spell IDs 20922, 20116, 26573, 20927, 20356,
+20421, 20271, 5569, 20307 and 1310994. Count each event once, including
+simultaneous casts. Use the balance on the event without subtracting the cast.
+These are samples of possible balances, not reconstructed decision times.
+The native cost field for 20922 was 320 on all 176 events. The exercise
+uses a fixed 288 for that rank from the snapshot, regardless of historical
+discounts, level or gear.
+
+For each balance, choose the highest Consecration rank leaving 135 for Holy
+Shield, or skip. Ignore timing, targets and plan limits. The exact answer
+changes at 257, 347 and 423. The existing unrestricted hidden-mana rule
+with ideal usability takes Rank 3 at 288 or above, Rank 1 at 212–287 and
+skips below 212. The other rows use the highest affordable probe cost as
+the available budget, starting with 122, 135, 153, 212 and 288 plus the
+Holy Light costs shown. Zero is the default if none are affordable.
+
+| Rule | Same as exact budget | Would spend the reserve | Lower rank or skipped unnecessarily |
+|---|---:|---:|---:|
+| Existing unrestricted rule | 1,132 | 83 | 0 |
+| Require coverage, add 465 | 1,155 | 0 | 60 |
+| Add 365 and 465 | 1,185 | 0 | 30 |
+| Add 275, 365 and 465 | 1,190 | 0 | 25 |
+
+Of 209 balances below 465, the three extra checks matched 184. They
+skipped ten casts at 257–274, selected Rank 1 four times at 347–364 and
+Rank 2 eleven times at 423–464. Zero reserve violations follow from the
+assumed lower bound. This does not validate the API or measure the effect
+on threat. Successful casts underrepresent times when nothing was affordable.
+
+Of 136 balances below 288, 62 were below 153, 42 were 153–219 and 32
+were 220–287. In pull 353, the native balances at Wisdom, Judgement and
+Holy Strike were 239, 157 and 90. The recorded sequence does not show
+which suggestion was displayed or guarantee a return between spells.
+
+I also checked all 13 local native files for this player's SPELL_AURA_APPLIED
+of Judgement of Wisdom within 0.5 s either side of Swift Judgement success.
+Six applications matched the same target, one for 20186 and five for 20354.
+Four had the same timestamp, one followed by 12 ms and one by 16 ms.
+Each had exactly one player Judgement success of either kind within 0.5 s
+of application, Swift 1310994 with native cost zero. This establishes examples
+of application, without estimating its success rate.
+
 ## Selected target aggro losses, 12 December 2026
 
 Replaying all 100 retained threat records over their full sample ranges

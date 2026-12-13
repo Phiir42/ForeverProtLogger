@@ -6,6 +6,14 @@ Forever client. Install the addon with `.\tools\deploy.ps1`, type `/reload`,
 and go through the list. Mark each item with the date and what you saw, or
 write down what was wrong.
 
+## 0.5.67
+
+- [ ] Play normally through a low-mana fight and recovery. Leave the enemy targeted
+  for some of the fight. No test heal is required. Check for Lua errors or pauses.
+  After combat, reload or log out and run the [mana comparison](../docs/pc-tools.md#mana-affordability-mana_probepy).
+  Check for cast times, both mana flags and fixed prices on each Holy Light rank.
+  Inspect disagreements before relying on any new threshold.
+
 ## 0.5.66
 
 - [ ] Alone outdoors, check that carried oil and food appear when their effects are missing.

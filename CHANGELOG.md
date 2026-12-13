@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.5.67 (2026-12-13)
+
+- Record spell affordability and mana prices during combat for comparison with native logs.
+  The rotation recommendations are unchanged.
+
 ## 0.5.66 (2026-12-13)
 
 - Prep shows carried consumables and armor kits out of combat in every zone, even when solo.

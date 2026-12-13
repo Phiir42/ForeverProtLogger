@@ -2,6 +2,36 @@
 
 The Python scripts that read the native combat log and the SavedVariables, and the model modes that use their output. The [README](../README.md) covers install, gear scores and commands.
 
+## Mana affordability (`mana_probe.py`)
+
+After a session and logout or UI reload, run from the repository root
+
+```powershell
+.\.venv\Scripts\python.exe pipeline\mana_probe.py > inputs\mana-probe.json
+```
+
+The default inputs are the configured SavedVariables and native log directory.
+To compare a backup, pass the save path followed by one or more log files or
+directories. Include archived logs explicitly when needed. The report reads
+[mana probe rows](savedvariables-schema.md#mana-affordability) and does not
+change the save, logs or rotation. A save without probes produces an error.
+
+The tool estimates the clock offset per pull using unique nearby player
+successes of the same spell. It rejects inconsistent offsets, requires
+two distinct native timestamps for coarse clocks and accepts a single
+anchored match only within 100 ms. It excludes readings within 250 ms
+of player casts or recorded resource changes and windows with changing
+mana or maximum. `bracketed` requires matching player readings before and
+after the sample within 250 ms. `nearby` has only one side within 100 ms.
+Treat nearby results as weaker evidence. Neither rules out unlogged changes.
+
+Check `totals` for missing matches and capture limits. Each spell's
+`flags_*` counts include all rows. Comparison counts require a learned
+rank in the preceding snapshot, a recorded fixed cost and either usable
+with explicit no shortage or a shortage without a contradictory positive
+usability result. Inspect `conflicts` for timing, discounts and target
+conditions. Zero conflicts with no shortage samples cannot validate a rank.
+
 ## Combat log parser (`parse_combatlog.py`)
 
 Setup, once:
