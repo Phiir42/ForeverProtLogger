@@ -126,6 +126,11 @@ ASSUMPTIONS = dict(
     MOVE_FRAC=0.081,                     # LOG 9 Dec: share of pull time you were moving (79 s of 978 s, advanced-log positions)
     MOVE_PCT=100.0,                      # your speed in % of normal run speed from worn items (model_modes.merged sets it)
     ABSORB_EFF=0.56,                     # LOG: Light's Fury absorbed 8.8/s vs 15.7/s seal damage
+    # ASSUMED, off by default: the least share of incoming damage counted as getting through. With 0 a fight
+    # whose absorbs and block healing cover every hit has no time to death and raises SurvivalRateError. The
+    # scripts set FLOOR_SHARE here to score such a fight on threat, damage and mana, with survival stats valued by
+    # the share of incoming damage they remove.
+    NET_FLOOR=0.0,
     KINGS=1.10,
     LAM=1.0,
     # ---- v3: crit and mana ----
@@ -309,6 +314,9 @@ def armor_constant(attacker_level):
     1%. Above 48 nothing is logged yet; the in-game talent planner's figure against a level 63 attacker (6,294
     armor for 52.24%) gives K = 5,754, which this formula also gives (5,755)."""
     return 400 + 85 * attacker_level
+
+
+FLOOR_SHARE = 0.10   # NET_FLOOR for a fight that raised SurvivalRateError: a tenth of incoming damage gets through
 
 
 class SurvivalRateError(ValueError):
@@ -499,7 +507,7 @@ def model(c=CHAR, f=FIGHT, t=TALENTS, a=ASSUMPTIONS, swaps=None, only_stamina_we
             mana_info = {}
         # ABSORB_EFF is the absorbed share of all Seal of Fury damage (crits and Reckoning swings included)
         absorb = min(a['ABSORB_EFF'] * kept * swings * l * seal * cs, gross)
-        net = gross - absorb - heal - st['HEAL_PS']
+        net = max(gross - absorb - heal - st['HEAL_PS'], a.get('NET_FLOOR', 0.0) * gross)
         if net <= 0 and not threat_only:
             raise SurvivalRateError("Absorbs and healing cover the modeled incoming damage. Time to death and "
                                     "survival weights cannot be calculated for this scenario.")

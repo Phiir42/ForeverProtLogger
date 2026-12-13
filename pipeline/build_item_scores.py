@@ -520,8 +520,16 @@ def build(data, db, consts, paths=None, formulas=False, extra_bags=(), adjust_fi
         phases = add_aura_scores(model, scored, fight, windows, learned) if windows else {}
         effects = encounter_scores.aura_effects(model, scored, fight, samples, learned)
         choices = encounter_scores.blessing_effects(model, scored, fight, samples, blessings, blessing_costs)
+        floored = False
         try:
-            result = encounter_scores.score_profile(model, scored, fight, samples)
+            try:
+                result = encounter_scores.score_profile(model, scored, fight, samples)
+            except model.SurvivalRateError:
+                # Absorbs and block healing cover every hit. Score with a tenth of the incoming damage getting
+                # through, so threat, damage and mana stats keep their value and the profile stays in the table.
+                fight = {**fight, "NET_FLOOR": model.FLOOR_SHARE}
+                result = encounter_scores.score_profile(model, scored, fight, samples)
+                floored = True
         except model.SurvivalRateError as exc:
             omitted[label] = str(exc)
             plan = encounter_scores.score_profile(model, scored, fight, samples, sets_only=True)
@@ -539,6 +547,8 @@ def build(data, db, consts, paths=None, formulas=False, extra_bags=(), adjust_fi
                              aura_effects=effects, blessing_effects=choices,
                              fight=fight, fallback=fallback,
                              median_seconds=statistics.median(lengths), pulls=[p["index"] for p, _ in group]))
+        if floored:
+            profiles[-1]["survival_floor"] = model.FLOOR_SHARE
         if result.get("weapon_preview"):
             profiles[-1]["weapon"] = result["weapon_preview"]
         if result["auras"] is not None:         # Missing scores leave the addon to suggest a default for an empty aura slot.
@@ -627,6 +637,11 @@ def report(cache, overlaps=None):
         if p["fallback"]:
             rows.append("")
             rows.append(f"Pooled inputs used for {p['label']}: {', '.join(p['fallback'])}.")
+    for p in profiles:
+        if p.get("survival_floor"):
+            rows.extend(["", f"{p['label']}: absorbs and block healing cover the modeled incoming damage. Scored with "
+                             f"{p['survival_floor']:.0%} of it getting through, so its survival weights are a lower "
+                             "bound and threat, damage and mana set the order."])
     for name, reason in cache["omitted"].items():
         rows.extend(["", f"No survival weights available for {name}. {reason}"])
     loadouts = [p for p in profiles if p.get("gear")] + cache.get("extra_sets", [])

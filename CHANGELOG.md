@@ -31,6 +31,12 @@ Documents and tooling only; the addon and the scripts' results are unchanged.
 - `Workarounds.lua` records how the client answers calls that could stand in for hidden combat values (percent curves for mana and target health, cooldown flags, Hammer of Wrath's usable flag, seal auras by spell ID, three events). It reads once 3 seconds into each pull and on `/fpl rotation workarounds`, saves to `FPLRotationDB.workarounds`, and changes nothing the rotation display uses. `/fpl rotation marker` shows two test squares and `/fpl rotation sealsound` asks the client for a sound when the last seal ends. A new addon file: it needs a full game restart.
 - The prep list names a weapon oil from the PC's advice when the client says the main hand has no temporary enchant (`GetWeaponEnchantInfo`). With no answer from the client it names none. `advice_data.py` now writes the oils as a `weapon` group; sharpening stones and weightstones stay out because each fits only some weapon types. Whether the read works on Forever needs an in-game check.
 
+## 2026-12-13: fights whose damage is all absorbed are still scored
+
+Scripts and model only; the addon is unchanged.
+
+- When absorbs and block healing cover every hit of a profile's pulls, the model has no time to death and raised an error. `consumables.py` then wrote no consumable values and `build_item_scores.py` left the profile out. Both now score such a fight with a tenth of the incoming damage counted as getting through (`NET_FLOOR`, set from `FLOOR_SHARE` in the model; 0 and unused otherwise). Threat, damage and mana stats keep their value, so Wizard Oil is ranked on its spell power; survival weights there are a lower bound, and the gear report names the profiles scored this way. The tenth is an assumption, not a measurement.
+
 ## 2026-12-13: tables and advice from a run near your level
 
 Scripts only; the addon is unchanged.

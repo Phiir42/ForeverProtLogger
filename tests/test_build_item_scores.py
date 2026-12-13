@@ -211,6 +211,34 @@ class AdjustFight(unittest.TestCase):
         self.assertEqual(plain["profiles"][0]["fight"]["MOB_LVL"], 45)
         self.assertEqual(harder["profiles"][0]["fight"]["MOB_LVL"], 50)   # the profile records what was scored
 
+    def test_a_profile_whose_damage_is_all_absorbed_is_scored_with_the_floor(self):
+        calls = []
+
+        def score_profile(model, data, fight, samples, **kw):
+            calls.append(dict(fight))
+            if "NET_FLOOR" not in fight:
+                raise ValueError("covered")
+            return dict(weights={"Spell power": 0.5}, replacements={}, auras=None, rows=[], gear={})
+
+        snap = dict(header=dict(guid="Player-1"), id=3)
+        records = dict(equipped=[], bags=[], slots={})
+        model = types.SimpleNamespace(SurvivalRateError=ValueError, RES_STAT={}, FLOOR_SHARE=0.1)
+        group = [(dict(index=1), {})]
+        with patch.object(scores, "check_resistances"), \
+                patch.object(scores, "saved_character", return_value=(snap, records, {})), \
+                patch.object(scores, "match_recordings", return_value=[]), \
+                patch.object(scores, "encounter_groups", return_value=("Outdoors", [("1 attacker", group)])), \
+                patch.object(scores, "encounter_inputs", return_value=(dict(MOB_LVL=46), [], [(0.5, 12.0)])), \
+                patch.object(scores.fe, "load_model", return_value=model), \
+                patch.object(scores.fe, "level_of", return_value=49), \
+                patch.object(scores.encounter_scores, "aura_effects", return_value={}), \
+                patch.object(scores.encounter_scores, "blessing_effects", return_value={}), \
+                patch.object(scores.encounter_scores, "score_profile", side_effect=score_profile):
+            cache = scores.build(dict(selection=dict(pull_levels=[49])), {}, dict(item_stats={}))
+        self.assertEqual(calls, [dict(MOB_LVL=46), dict(MOB_LVL=46, NET_FLOOR=0.1)])
+        self.assertEqual(cache["omitted"], {})
+        self.assertEqual((cache["profiles"][0]["label"], cache["profiles"][0]["survival_floor"]), ("1 attacker", 0.1))
+
 
 class KitValues(unittest.TestCase):
     def test_net_of_the_enchant_and_only_where_the_kit_can_go(self):
