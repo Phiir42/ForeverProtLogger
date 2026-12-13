@@ -8,9 +8,24 @@ See the [shared instructions](../AGENTS.md) for review and test conventions.
 
 ## Branch `codex/integration` (PR 80), 13 December 2026
 
-Codex based [0.5.66](../CHANGELOG.md) on `6b7dcc1` on `codex/integration`. The prep reminders
-and settings list are covered by `tests/test_prep_inventory.py`. Review the local changes with PR 80.
-The next step is to verify the [panel and list in game](IN_GAME_CHECKS.md).
+Resume on `codex/integration` in `C:\CharacterExport` ([PR 80](https://github.com/Phiir42/ForeverProtLogger/pull/80)).
+Codex implemented and self-reviewed two commits on Claude's `7ef9138`. No uncommitted changes remain.
+Review `7ef9138..64f49a7` before merging. This handoff is the only subsequent change.
+
+- `6b7dcc1` synchronizes the rotation badge and attacker count, simplifies `pipeline/mana_audit.py`
+  and fixes the recorded Zul'Farrak test expectations for [pull 57](../docs/parser-validation.md#zulfarrak-rotation-groups-2026-12-13).
+- `64f49a7` implements Chris's requested behavior in `RotationBuffs.lua`, `RotationPanel.lua` and
+  `Options.lua`. Show carried prep items out of combat everywhere, including solo outdoors.
+  Keep missing items in Options. Mithril Head Trout works with the existing advice table.
+  See [prep and talents](../docs/user-guide.md#prep-and-talents) and `tests/test_prep_inventory.py`.
+
+Codex deployed 0.5.66 and verified the installed manifest and 24 files. The Lua mock showed seven
+trout with the installed advice table. The full suite ran 1,583 tests with one skip because the pinned
+save lacks a complete snapshot #2. The skipped rotation comparison passed separately with the intact
+9 December backup. Ruff and Luacheck passed. No live client check or independent review yet.
+
+After Chris reloads the UI, verify the [0.5.66 checks](IN_GAME_CHECKS.md) in the Forever client,
+including the solo reminders, active buff suppression and the missing-items popup above Settings.
 
 The defense calibration and related fits still need to account for the share of incoming swings
 from behind. See [open work](#open-work).
