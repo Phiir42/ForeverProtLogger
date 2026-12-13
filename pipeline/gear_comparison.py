@@ -86,7 +86,7 @@ def fixed_length(enc):
     return replace(enc, mobs=mobs, max_seconds=max(m.leave for m in mobs))
 
 
-def compare(ch, summary, choice, runs, use_blocks=False, controls=()):
+def compare(ch, summary, choice, runs, use_blocks=False, controls=(), percent_step=None):
     enemy = summary["fight"]
     # Control experiment. Remove non-melee damage, set healing and stacking health from both sides.
     fight = dict(ch.fight, **enemy)
@@ -101,6 +101,9 @@ def compare(ch, summary, choice, runs, use_blocks=False, controls=()):
     if use_blocks:
         fight["block_response"], _ = sample_blocks(ch, base, fight, summary, choice, BLOCK_RUNS)
     steps = ch.model.stat_steps(base.char, fight, base.talents, base.values)
+    if percent_step:
+        # A percentage stat is measured over percent_step points: one point moves too few swings to measure.
+        steps = {name: (delta, percent_step if step == 1 else step) for name, (delta, step) in steps.items()}
     swaps = {name: {name: step} for name, (_, step) in steps.items()}
     swaps["base"] = {}
     setups = {name: changed(base, delta, step) for name, (delta, step) in steps.items()}
@@ -167,8 +170,42 @@ def orders(ch, sessions):
     return summaries, cumulative["bands"]
 
 
-def pack_blocks(ch, sessions):
+# Paired runs per shape for the corrections the item scores take. 40 runs on the 24 shapes of a band gave the
+# 2-4 attacker values to within about 0.1 of 100 runs (docs/parser-validation.md); a computation budget.
+EVENT_RUNS = 40
+# Points of a percentage stat (dodge, parry, block, crit, expertise) per measurement. At 1 point the 2-4 attacker
+# dodge correction ranged from +0.04 to +0.47 across four seed sets; see docs/parser-validation.md.
+PERCENT_STEP = 4
+EVENT_BANDS = ("2-4 attackers", "5+ attackers")   # one attacker lets too little damage through to measure
+
+
+def event_corrections(ch, summary, choice, runs=EVENT_RUNS):
+    """Per point of each item stat, the event simulation's survival and threat less the rate model's on this
+    band's recorded pulls: ({stat: ln_ttd units}, {stat: % threat}) for the rate model's event_survival and
+    event_threat. The rate model here uses the sampled blocks, as the item scores do, so the corrections hold
+    only what the blocks leave out and the two add up."""
+    survival, threat = {}, {}
+    for name, (step, rate, event) in compare(ch, summary, choice, runs, True, percent_step=PERCENT_STEP).items():
+        survival[name] = (event[0] - rate[0]) / step
+        threat[name] = (event[1] - rate[1]) / step
+    return survival, threat
+
+
+def pack_inputs(ch, sessions, corrections=True):
+    """What the item scores take from the event simulation, per pack band: blocks as pack_blocks gives them and,
+    on EVENT_BANDS, the event corrections. One order search serves both."""
     summaries, bands = orders(ch, sessions)
+    blocks = pack_blocks(ch, sessions, (summaries, bands))
+    fixes = {}
+    for band, row in bands.items():
+        if not corrections or band not in EVENT_BANDS or row["faults"] or "roster" not in summaries[band]["shapes"][0]:
+            continue
+        fixes[band] = event_corrections(ch, summaries[band], row["choice"])
+    return blocks, fixes
+
+
+def pack_blocks(ch, sessions, searched=None):
+    summaries, bands = searched or orders(ch, sessions)
     out = {}
     for band, row in bands.items():
         if band not in gear.PACKS or row["faults"]:

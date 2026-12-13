@@ -455,13 +455,15 @@ def history_enemies(sessions, level):
 
 
 def build(data, db, consts, paths=None, formulas=False, extra_bags=(), adjust_fight=None, *, overlaps=None,
-          recordings=None, sessions=None, block_samples=None):
+          recordings=None, sessions=None, block_samples=None, event_fixes=None):
     """Score equipped and bag items, including optional hypothetical extra_bags (pipeline/prescore_items.py).
 
     adjust_fight is a function that takes an encounter's measured FIGHT inputs and returns the ones to score with
     (pipeline/gear_plan.py scores against stronger enemies this way). recordings holds matched pulls and their
     timelines when the caller also needs a seal report. sessions is the dungeon history: with it, each pack
     profile is scored against the enemy of all recorded dungeon pulls near the level, not the export's own.
+    event_fixes holds, per pack band, the event simulation's survival and threat less the rate model's per point
+    of each stat (gear_comparison.pack_inputs); a band that has them takes them in place of the sampled blocks.
     """
     check_resistances(data)
     snap, records, talents = saved_character(data, db, consts)
@@ -539,8 +541,12 @@ def build(data, db, consts, paths=None, formulas=False, extra_bags=(), adjust_fi
             state = model_modes.merged(model, data, "buff_independent")[0]
             scored = with_formulas(data, snap, state["CHAR"], fight.get("MOB_LVL") or state["FIGHT"]["MOB_LVL"])
         response, count, *dynamic = (block_samples or {}).get(label, (None, 0))
+        fix = (event_fixes or {}).get(label) if history else None
         if history and response:
             scored = dict(scored, _block_response=response)
+        if fix:
+            # Measured against the rate model with sampled blocks, so they add to them.
+            scored = dict(scored, _event_survival=fix[0], _event_threat=fix[1])
         if label == "5+ attackers":
             windows = {n: spans for n, spans in windows.items() if n >= 5}
         phases = add_aura_scores(model, scored, fight, windows, learned) if windows else {}
@@ -575,6 +581,8 @@ def build(data, db, consts, paths=None, formulas=False, extra_bags=(), adjust_fi
                              median_seconds=statistics.median(lengths), pulls=[p["index"] for p, _ in group]))
         if history:
             profiles[-1]["enemy_history"] = dict(pulls=history["pulls"], weight=history["weight"])
+            if fix:
+                profiles[-1]["enemy_history"]["event_runs"] = __import__("gear_comparison").EVENT_RUNS
             if count:
                 profiles[-1]["enemy_history"]["simulated_blocks"] = count
                 if dynamic and dynamic[0]:
@@ -676,6 +684,9 @@ def report(cache, overlaps=None):
                              f"level {f['MOB_LVL']:g}, {f['MOB_RAW_HIT']:g} per swing before "
                              f"armor, {f['N_MOBS']} alive on average, one swing per {f['MOB_SPEED']:.2f} s each."])
             rows.append("Starting mana and duration use the cumulative rotation sample. The table counts export pulls.")
+            if h.get("event_runs"):
+                rows.append(f"Survival and threat per stat follow the event simulation of these pulls "
+                            f"({h['event_runs']} paired runs per shape).")
             if h.get("simulated_blocks"):
                 rows.append(f"Block damage and Retribution Aura use {h['simulated_blocks']:,} simulated blocks.")
                 if h.get("finite_pulls"):
@@ -786,6 +797,8 @@ def main():
     parser.add_argument("--logs", nargs="+", help="Override native log discovery")
     parser.add_argument("--out", type=Path, default=ROOT / "inputs" / "ItemScoreData.lua")
     parser.add_argument("--report", type=Path, help="Also write a readable swap comparison")
+    parser.add_argument("--rate-only", action="store_true",
+                        help="Score pack bands with the rate model alone, without the event simulation's corrections")
     parser.add_argument("--history", type=Path, default=ROOT / "inputs" / "auto" / "dungeon-history.json",
                         help="Dungeon history whose pulls supply each pack profile's enemy")
     parser.add_argument("--formulas", action="store_true",
@@ -803,12 +816,13 @@ def main():
             recordings = pairs, traces
         import rotation_cumulative
         sessions = rotation_cumulative.history_sessions(args.history, consts["character"]["guid"])
-        blocks = {}
+        blocks, fixes = {}, {}
         if sessions and history_enemies(sessions, data["snapshot"]["level"]):
             import gear_comparison
-            blocks = gear_comparison.pack_blocks(gear_comparison.rt.Character(data, db, consts), sessions)
+            blocks, fixes = gear_comparison.pack_inputs(gear_comparison.rt.Character(data, db, consts), sessions,
+                                                        corrections=not args.rate_only)
         cache = build(data, db, consts, args.logs, args.formulas, overlaps=overlaps, recordings=recordings,
-                      sessions=sessions, block_samples=blocks)
+                      sessions=sessions, block_samples=blocks, event_fixes=fixes)
         write_atomic(args.out, "-- Generated locally by pipeline/build_item_scores.py\nFPLGearScores = " + lua(cache) + "\n")
         if args.report:
             import seal_planner

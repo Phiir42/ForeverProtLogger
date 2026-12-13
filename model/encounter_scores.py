@@ -16,6 +16,9 @@ def encounter_inputs(model_module, data, fight_overrides):
     inputs, _, _ = model_modes.merged(model_module, data, "buff_independent")
     if data.get("_block_response"):
         inputs["FIGHT"]["block_response"] = data["_block_response"]
+    for key in ("event_survival", "event_threat"):
+        if data.get("_" + key):
+            inputs["FIGHT"][key] = data["_" + key]
     for key, value in fight_overrides.items():
         for section in ("FIGHT", "ASSUMPTIONS", "TALENTS"):
             if key in inputs[section]:
