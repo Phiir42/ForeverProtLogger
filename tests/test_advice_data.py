@@ -52,6 +52,15 @@ class PlanTest(unittest.TestCase):
         self.assertFalse(ad.usable(None, GUID, 48, SAVED))
         self.assertFalse(ad.usable({"schema": ad.SCHEMA}, GUID, 48, SAVED))           # a cut-off file
 
+    def test_kept_consumables_hold_for_the_same_character_within_three_levels(self):
+        kept = dict(schema=ad.SCHEMA, character_guid="Player-1", level=48, budget=5.0, consumables=[dict(group="oil")])
+        self.assertTrue(ad.kept_usable(kept, "Player-1", 48))
+        self.assertTrue(ad.kept_usable(kept, "Player-1", 48 + ad.REPLAN_LEVELS - 1))
+        self.assertFalse(ad.kept_usable(kept, "Player-1", 48 + ad.REPLAN_LEVELS))
+        self.assertFalse(ad.kept_usable(kept, "Player-2", 48))
+        self.assertFalse(ad.kept_usable(dict(kept, consumables=[]), "Player-1", 48))
+        self.assertFalse(ad.kept_usable(None, "Player-1", 48))
+
     def test_a_missing_or_damaged_plan_file_reads_as_none(self):
         with tempfile.TemporaryDirectory() as d:
             path = Path(d) / "plan.json"

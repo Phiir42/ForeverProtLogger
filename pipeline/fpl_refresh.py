@@ -143,9 +143,19 @@ def measured_pulls(export):
         return None
 
 
-def saved_near_exports(level, work=None):
-    """(path, export) for the snapshot exports kept from earlier refreshes whose median attacker is within LEVEL_GAP
-    levels of a character at this level, newest run first. The addon keeps a fixed number of pulls, so later pulls
+def mark_outdoor(export):
+    """Record in an outdoor run's export that it is one, so a later refresh can tell it from a dungeon's."""
+    try:
+        data = json.loads(Path(export).read_text(encoding="utf-8"))
+        data["selection"]["outdoor"] = True
+        Path(export).write_text(json.dumps(data), encoding="utf-8")
+    except (OSError, ValueError, KeyError, TypeError):
+        pass
+
+
+def saved_near_exports(level, work=None, outdoor=False):
+    """(path, export) for the snapshot exports kept from earlier refreshes of dungeon runs (or of outdoor runs) whose
+    median attacker is within LEVEL_GAP levels of a character at this level, newest run first. The addon keeps a fixed number of pulls, so later pulls
     remove a run from the save file while its export and its combat log stay on disk."""
     found = []
     for path in (work or WORK).glob("*_snap*.json"):
@@ -157,15 +167,17 @@ def saved_near_exports(level, work=None):
             mob = mob.get("value") if isinstance(mob, dict) else mob
             if data["snapshot"]["level"] > level or level - mob > LEVEL_GAP or not data["per_pull"]:
                 continue
+            if bool(data["selection"].get("outdoor")) != outdoor:
+                continue
             found.append((str(data["selection"].get("until") or ""), data["snapshot"].get("id") or 0, path, data))
         except (OSError, ValueError, KeyError, TypeError, AttributeError):
             continue
     return [row[2:] for row in sorted(found, key=lambda row: row[:2], reverse=True)]
 
 
-def pool(exports, run_level, level, work=None):
-    """Add to each of these exports of one run the pulls of every other kept near-level run fought at the same
-    character level, so a profile such as "1 attacker" is measured over all of them. exports are the run's export
+def pool(exports, run_level, level, work=None, outdoor=False):
+    """Add to each of these exports of one run the pulls of every other kept near-level run of its kind (dungeon or
+    outdoor) fought at the same character level, so a profile such as "1 attacker" is measured over all of them. exports are the run's export
     and, when the run's level is below the character's, its reference; both must list the same pulls. Returns the
     pooled copies' paths and a log line, or the given paths and None when there is nothing to add.
 
@@ -176,7 +188,7 @@ def pool(exports, run_level, level, work=None):
         have = {(p.get("log"), p.get("index")) for p in loaded[0]["per_pull"]}
         zones = collections.Counter(p.get("zone") for p in loaded[0]["per_pull"] if p.get("zone"))
         added, names = [], []
-        for path, other in saved_near_exports(level, work):
+        for path, other in saved_near_exports(level, work, outdoor):
             if (path in exports or other["selection"].get("pull_levels") != [run_level]
                     or other["selection"].get("pull_rules") != rules):
                 continue
@@ -486,20 +498,24 @@ def build_tables(sv, deploy, refine, build, verify):
 
     attempted_report = False
     candidates = runs(db)
-    # The tables and the advice are for enemies near the character's level. The first pass takes the newest run
-    # whose median attacker is within LEVEL_GAP levels and passes over up to FAR_RUNS runs further below. The
-    # second takes the newest near run that had fewer than MIN_TABLE_PULLS pulls, the third a near run's export kept
-    # on disk, and the fourth the newest run passed over.
+    # The tables and the advice are for enemies near the character's level, and dungeon enemies come first: outdoor
+    # enemies of the same level hit for less than half as much (105 against 250 at level 46, 12 December), which
+    # leaves block value worth nothing and the survival model without a time to death. The stages, in order: the
+    # newest dungeon run whose median attacker is within LEVEL_GAP levels (up to FAR_RUNS runs further below are
+    # passed over); a near dungeon run's export kept on disk; the newest near outdoor run; a near run that had
+    # fewer than MIN_TABLE_PULLS pulls; the newest run passed over.
     far, thin = [], []
-    for stage in ("near", "thin", "saved", "far"):
+    for stage in ("near", "saved", "outdoor", "thin", "far"):
         allow_far = stage == "far"
         if stage == "saved":
-            # The save file holds no near run. An export kept from an earlier refresh still pairs with its combat
-            # log; its worn gear is the gear of its own snapshot.
+            # The save file holds no near dungeon run. An export kept from an earlier refresh still pairs with its
+            # combat log; its worn gear is the gear of its own snapshot.
             attempts = [dict(saved=path, level=data["snapshot"]["level"])
                         for path, data in saved_near_exports(fe.level_of(current))]
+        elif stage in ("near", "outdoor"):
+            attempts = [r for r in candidates if bool(r.get("outdoor")) == (stage == "outdoor")]
         else:
-            attempts = far if allow_far else thin if stage == "thin" else candidates
+            attempts = far if allow_far else thin
         for run in attempts:
             if stage == "saved":
                 export = reference = run["saved"]
@@ -515,6 +531,8 @@ def build_tables(sv, deploy, refine, build, verify):
                     return False, log
                 if exported is None:
                     continue
+                if run.get("outdoor"):
+                    mark_outdoor(export)
                 reference = WORK / f"{name}_reference.json"
             if stage == "saved":
                 pass
@@ -532,7 +550,7 @@ def build_tables(sv, deploy, refine, build, verify):
                         log.append(f"No matching level {run['level']} reference. Skipping both addon tables for this run.")
                     else:
                         log.append(f"Reference: {reference.name}.")
-            gap = enemy_gap(export) if stage == "near" else None
+            gap = enemy_gap(export) if stage in ("near", "outdoor") else None
             if gap is not None and gap > LEVEL_GAP and len(far) < FAR_RUNS:
                 far.append(run)
                 passed_over = f"Passed over {run['instance']} from {local(run['since'])}: its enemies are {gap:g} levels below you."
@@ -557,20 +575,22 @@ def build_tables(sv, deploy, refine, build, verify):
             if reference is None:
                 continue
             single = export, reference
-            if stage in ("near", "thin"):
-                # Kept exports are what pool() reads, so the other runs at this level need one.
-                others = [r for r in candidates if r is not run and r["level"] == run["level"]][:POOL_RUNS]
+            if stage in ("near", "outdoor", "thin"):
+                # Kept exports are what pool() reads, so the other runs of this kind at this level need one.
+                others = [r for r in candidates if r is not run and r["level"] == run["level"]
+                          and bool(r.get("outdoor")) == bool(run.get("outdoor"))][:POOL_RUNS]
                 for other in others:
                     kept = WORK / f"{slug(other)}_snap{current['id']}.json"
-                    if not kept.is_file():
-                        generate("fpl_export.py", *window_of(other), publish_as=kept)
+                    if not kept.is_file() and generate("fpl_export.py", *window_of(other), publish_as=kept) \
+                            and other.get("outdoor"):
+                        mark_outdoor(kept)
             if not allow_far:
                 pooled, note = pool([export] if reference == export else [export, reference], run["level"],
-                                    fe.level_of(current))
+                                    fe.level_of(current), outdoor=bool(run.get("outdoor")))
                 export, reference = pooled[0], pooled[-1]
                 if note:
                     log.append(note)
-            if stage == "near":
+            if stage in ("near", "outdoor"):
                 count = measured_pulls(export)
                 if count is not None and count < MIN_TABLE_PULLS:
                     thin.append(run)
@@ -602,7 +622,7 @@ def build_tables(sv, deploy, refine, build, verify):
             advice = build / "AdviceData.lua"
             try:
                 advised = generate("advice_data.py", "--inputs", export, "--sv", sv, "--out", advice,
-                                   "--plan", WORK / "talent-plan.json")
+                                   "--plan", WORK / "talent-plan.json", "--kept", WORK / "consumables-kept.json")
             except StepTimeout:
                 advised = False
             # The upgrade plan is a report for reading, so a failure or a timeout leaves the last plan and holds back

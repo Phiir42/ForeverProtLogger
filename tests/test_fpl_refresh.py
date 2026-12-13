@@ -71,6 +71,28 @@ class Runs(unittest.TestCase):
             # the pooled copies are not themselves kept exports
             self.assertNotIn("main_snap49_pooled.json", [p.name for p, _ in fr.saved_near_exports(49, work)])
 
+    def test_kept_exports_and_pooling_keep_dungeon_and_outdoor_runs_apart(self):
+        def export(name, outdoor):
+            data = dict(snapshot=dict(level=48, id=1), FIGHT=dict(MOB_LVL=dict(value=46)),
+                        selection=dict(pull_levels=[48], until=name),
+                        per_pull=[dict(log=name, index=1, zone=name)])
+            return data
+        with tempfile.TemporaryDirectory() as d:
+            work = Path(d)
+            for name in ("zf", "brd", "hinterlands", "tanaris"):
+                (work / f"{name}_snap1.json").write_text(json.dumps(export(name, False)))
+            for name in ("hinterlands", "tanaris"):
+                fr.mark_outdoor(work / f"{name}_snap1.json")
+            self.assertEqual([p.stem for p, _ in fr.saved_near_exports(48, work)], ["zf_snap1", "brd_snap1"])
+            self.assertEqual([p.stem for p, _ in fr.saved_near_exports(48, work, outdoor=True)],
+                             ["tanaris_snap1", "hinterlands_snap1"])
+            pooled, note = fr.pool([work / "zf_snap1.json"], 48, 48, work)
+            self.assertIn("1 from brd_snap1.json", note)
+            self.assertNotIn("tanaris", note)
+            pooled, note = fr.pool([work / "tanaris_snap1.json"], 48, 48, work, outdoor=True)
+            self.assertIn("1 from hinterlands_snap1.json", note)
+            self.assertNotIn("zf", note)
+
     def test_a_level_up_starts_a_new_run(self):
         got = self.runs([pull(60 * i, "Zul'Farrak", level=47) for i in range(5)]
                         + [pull(300 + 60 * i, "Zul'Farrak", level=48) for i in range(5)])
@@ -443,7 +465,7 @@ class Refresh(unittest.TestCase):
                 if name == "fpl_export.py":
                     mob = levels[args[args.index("--instance") + 1]]
                     Path(args[args.index("--out") + 1]).write_text(json.dumps(
-                        dict(snapshot=dict(level=48), FIGHT=dict(MOB_LVL=dict(value=mob)))))
+                        dict(snapshot=dict(level=48), selection={}, FIGHT=dict(MOB_LVL=dict(value=mob)))))
                     return True
                 for flag in ("--out", "--report", "--addon-data"):
                     if flag in args:
@@ -522,6 +544,22 @@ class Refresh(unittest.TestCase):
                 self.assertEqual(inputs(script), kept.name, script)
             self.assertEqual(inputs("performance_report.py"), fr.slug(low) + "_snap21.json")
             self.assertTrue(any("Using the kept export " + kept.name in line for line in log))
+            # a near outdoor run in the save file comes after the kept dungeon export
+            field = dict(instance="Tanaris", since=1_765_200_000, until=1_765_203_000, level=48, pulls=30, outdoor=True)
+            levels["Tanaris"] = 46
+            runs.stop()
+            with mock.patch.object(fr, "runs", return_value=[field, low, mid, near]):
+                ok, log = fr.refresh("sv")
+                self.assertTrue(ok)
+                self.assertEqual(inputs("advice_data.py"), kept.name)
+                kept.rename(kept.with_suffix(".away"))
+                ok, log = fr.refresh("sv")
+                self.assertTrue(ok)
+                self.assertEqual(inputs("advice_data.py"), fr.slug(field) + "_snap21.json")
+                self.assertTrue(json.loads((root / "auto" / (fr.slug(field) + "_snap21.json")).read_text())["selection"]["outdoor"])
+                (root / "auto" / (fr.slug(field) + "_snap21.json")).unlink()
+                kept.with_suffix(".away").rename(kept)
+            runs.start()
             # a kept export that no longer scores falls back to the newest run
             real_step = step
 
