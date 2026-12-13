@@ -134,6 +134,12 @@ ASSUMPTIONS = dict(
     NET_FLOOR=0.0,
     KINGS=1.10,
     LAM=1.0,
+    # How a change in damage taken counts as survival. "log": 100 x the change in log(health / damage per second),
+    # so 10% less damage taken counts the same in every fight. "health": the same change scaled by the share of
+    # health the pull's damage comes to (capped at 1), so cutting damage in a fight that takes 3% of your health
+    # counts a thirtieth of cutting it where the pull takes all of it. A judgement for the owner to decide;
+    # docs/parser-validation.md has what each gives.
+    SURVIVAL_MEASURE="log",
     # ---- v3: crit and mana ----
     INT_PER_SPELL_CRIT=54,               # Icy Veins / Warcraft Tavern: 1% spell crit per 54 Int (paladin)
     MANA_PER_INT=15,
@@ -618,6 +624,12 @@ def model(c=CHAR, f=FIGHT, t=TALENTS, a=ASSUMPTIONS, swaps=None, only_stamina_we
         swaps_only, swaps = True, {"rotation": rotation_delta}
     L0, T0, parts0, dmg0, info0 = (None,) * 5 if swaps_only else evaluate(base)
     STATS = stat_steps(c, f, t, a)
+    # Per point of a stat, what the event simulation adds to this model's survival (ln_ttd units) and threat (%)
+    # on the same enemy (pipeline/gear_comparison.event_corrections). Empty for a fight it has not measured.
+    survival_fix, threat_fix = f.get('event_survival') or {}, f.get('event_threat') or {}
+    scale = 1.0
+    if a.get('SURVIVAL_MEASURE', 'log') == 'health' and info0 is not None:
+        scale = min(1.0, info0['net_dtps'] * T_P / base['HP'])
     eff = {}
     for name, (delta, k) in ({} if swaps_only else STATS).items():
         if only_stamina_weight and name != 'Stamina':
@@ -626,7 +638,9 @@ def model(c=CHAR, f=FIGHT, t=TALENTS, a=ASSUMPTIONS, swaps=None, only_stamina_we
         for key, v in delta.items():
             st[key] += v * k
         L1, T1, _, _, _ = evaluate(st)
-        eff[name] = ((L1 - L0) / k, 100 * (T1 / T0 - 1) / k)
+        L1 += k * survival_fix.get(name, 0.0)
+        T1 *= 1 + k * threat_fix.get(name, 0.0) / 100
+        eff[name] = (scale * (L1 - L0) / k, 100 * (T1 / T0 - 1) / k)
     if swaps_only:
         res = {}
     else:
@@ -635,9 +649,10 @@ def model(c=CHAR, f=FIGHT, t=TALENTS, a=ASSUMPTIONS, swaps=None, only_stamina_we
         w_thr = {k: y / sv for k, (x, y) in eff.items()}
         weights = {k: w_surv[k] + a['LAM'] * w_thr[k] for k in eff}
         res = dict(weights=weights, w_surv=w_surv, w_thr=w_thr, eff=eff, threat=T0, ln_ttd=L0, parts=parts0, dmg=dmg0,
-                   info=info0)
+                   info=info0, survival_scale=scale)
     for key, change in (swaps or {}).items():
         st = dict(base)
+        fix_l = fix_t = 0.0
         for name, amount in change.items():
             if name == 'Cursed Murloc Eye':
                 st['EYE'] += amount
@@ -681,14 +696,18 @@ def model(c=CHAR, f=FIGHT, t=TALENTS, a=ASSUMPTIONS, swaps=None, only_stamina_we
                 raise ValueError(f"swap {key!r}: unknown stat {name!r}")
             for skey, v in STATS[name][0].items():
                 st[skey] += v * amount
+            fix_l += amount * survival_fix.get(name, 0.0)
+            fix_t += amount * threat_fix.get(name, 0.0)
         L1, T1, swap_parts, _, swap_info = evaluate(st)
+        L1 += fix_l
+        T1 *= 1 + fix_t / 100
         if rotation_delta is not None:
             return dict(parts=swap_parts, info=swap_info, sheet=st)
         res.setdefault('swaps', {})[key] = dict(
             ln_ttd=L1, threat=T1, dps=swap_info["dps"], net_dtps=swap_info["net_dtps"],
             mana_left=min(st["MANA"], swap_info["mana_left"]) if "mana_left" in swap_info else None
         ) if swaps_only else dict(
-            value=((L1 - L0) + a['LAM'] * 100 * (T1 / T0 - 1)) / sv, ln_ttd=L1, threat=T1)
+            value=(scale * (L1 - L0) + a['LAM'] * 100 * (T1 / T0 - 1)) / sv, ln_ttd=L1, threat=T1)
     return res
 
 

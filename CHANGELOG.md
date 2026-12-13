@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026-12-13: pack gear scores from the event simulation
+
+- `build_item_scores.py` corrects the survival and threat value of each stat on the 2-4 and 5+
+  attacker profiles by the difference the event simulation measures on the recorded shapes (40 paired
+  runs per shape, steps of 4 points for percent stats). `--rate-only` turns this off.
+- `SURVIVAL_MEASURE` in the rate model chooses between log time to die (`"log"`, the default) and
+  health lost per pull (`"health"`), which counts survival less on pulls that cost little health.
+
 ## 2026-12-13: causes of the rate and event stat differences
 
 - `gear_comparison.py --control no-absorb` and `--control fixed-length` remove Light's Fury or

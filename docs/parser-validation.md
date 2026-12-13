@@ -1,5 +1,69 @@
 # parse_combatlog.py vs the stat-weight doc (2026-12-08)
 
+## Pack gear scores from the event simulation, 13 December 2026
+
+`build_item_scores.py` now corrects the rate model's survival and threat value of each stat on the
+2-4 and 5+ attacker profiles by the difference the event simulation measures. For each stat,
+`gear_comparison.event_corrections` runs the band's searched order on the recorded shapes from the
+dungeon history (40 paired runs per shape, one shared random stream per pair) and on the rate model
+with sampled blocks, both at a step of 4 points for stats counted in percent. The difference per
+point is added to that stat's survival value, and the threat difference as a percentage. The rate
+model's own value, its block response and everything else in the profile are unchanged.
+`--rate-only` turns the corrections off.
+
+Step size. At a step of 1 point, the 2-4 attacker dodge correction ranged from +0.04 to +0.47 over
+five seed sets. At 4 points it ranged from +0.22 to +0.31, block from +0.31 to +0.51 and defense from
++0.06 to +0.11; spell power (about +0.10) and block value (about -0.29) moved less than 0.02.
+
+Corrections on the snapshot 152 sheet (survival per point):
+
+| Stat | 2-4 attackers | 5+ attackers |
+|---|---|---|
+| Defense | +0.029 | +0.048 |
+| Spell power | +0.097 | +0.082 |
+| Crit | +0.292 | |
+| Dodge | +0.051 | +0.335 |
+| Parry | +0.086 | +0.442 |
+| Block chance | +0.065 | +0.305 |
+| Block value | +0.298 | +0.235 |
+| Intellect | +0.036 | +0.128 |
+| MP5 | | +0.182 |
+
+Item scores, 2-4 attacker column, Blackfathom Deeps export with the snapshot 152 sheet (this export has
+no 5+ profile), rate then corrected: Helmet 35.91 to 42.96, Necklace 29.36 to 36.00, Chest 59.16 to
+67.88, Bloodmaster's Ring 15.63 to 18.49, Zarmok's Signet 33.95 to 42.81, Sacrificial Sword 76.32 to
+88.20, Twilight Barrier 131.95 to 168.26. Blessing of Might survival 12.30 to 13.97, Blessing of Wisdom
+9.39 to 7.13. Devotion Aura's learned effect on the 2-4 attacker profile went from +0.00 to -0.55 threat per second.
+The armor threat correction is -0.00024% per point (2-4) and -0.00008% (5+), which over the aura's
+armor comes to about -0.2% of threat. Armor changes no roll in the paired runs, so this is run noise,
+well under the seed spread of the measured stats, and it does not change which aura scores best
+(Retribution Aura +23.65 threat per second).
+
+## Survival measured as log time to die or as health lost, 13 December 2026
+
+The rate model scores survival as 100 times the change in log(health / net damage per second). That
+counts a 1% cut in damage taken the same on a pull where 2% of health is lost as on one where 60% is
+lost. `SURVIVAL_MEASURE = "health"` in `forever_prot_weights_model.py` scales each survival value by
+the share of health a pull costs (net damage per second times pull length over maximum health, at
+most 1), so safe pulls count less. The default stays `"log"`; which one the advice follows is the
+owner's decision.
+
+Rate model, enemies from the dungeon history at level 49, 4,077 health:
+
+| Profile | Pulls | Damage through per pull | Scale |
+|---|---|---|---|
+| 1 attacker | 138 | 135 | 0.033 |
+| 2-4 attackers | 377 | 1,206 | 0.296 |
+| 5+ attackers | 328 | 2,164 | 0.524 |
+
+Stat values (survival plus threat), log then health: 1 attacker Dodge 8.45 to -1.89, Spell power
+0.82 to 21.69, Strength 0.51 to 7.68, Intellect 0.07 to 1.60. 2-4 attackers Dodge 4.90 to 4.31, Spell
+power 0.63 to 2.30, Strength 0.28 to 0.75, Intellect 0.32 to 1.07, block value 3.17 both. 5+ attackers
+Spell power 0.64 to 1.32, Intellect 0.70 to 1.32. Under `"health"` the one attacker profile is decided by threat. Dodge goes negative there because
+its threat term in the rate model is negative and `"log"` hides that behind a larger survival term.
+The likely cause, not checked: a dodge can take the place of a block, which loses that block's Holy
+Shield damage and Reckoning chance.
+
 ## Why the rate model and the event simulation value stats differently, 13 December 2026
 
 `gear_comparison.py` at 6dfd5b0 plus this change, level 49 sheet of snapshot 152, the cumulative

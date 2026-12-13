@@ -324,8 +324,13 @@ Builds the table that the item tooltips read: each item's value per encounter pr
 
 `--inputs` is a single-zone `fpl_export.py` file. `--out` sets where the table is written (default `inputs\ItemScoreData.lua`), `--report` also writes a readable swap comparison, `--sv` and `--logs` override the export's SavedVariables and log discovery, and `--formulas` takes each ability's damage and hit chances from game formulas instead of the logs. `--history` names the dungeon history (default `inputs\auto\dungeon-history.json`): the 1, 2-4 and 5+ attacker profiles are scored against the enemy level, swing damage, swing rate and number alive of all its pulls near your level, and the report states the sample. The same weighted fight shapes supply starting mana and duration. The script runs the cumulative order through
 `pull_sim` to sample damage before each block and the available Light's Fury absorb. It uses those samples
-for block damage and Retribution Aura across equipment swaps. The export still supplies damage schools
-and the timing of aura changes. Without the file each profile uses the export's own pulls.
+for block damage and Retribution Aura across equipment swaps. On the 2-4 and 5+ attacker profiles it also
+runs each item stat through the event simulation of those pulls (`gear_comparison.event_corrections`,
+40 paired runs per shape) and adds the difference from the rate model, per point, to the rate model's
+survival and threat. The rate model in that comparison uses the sampled blocks too, so the corrections add
+to them. `--rate-only` leaves the corrections out.
+The export still supplies damage schools and the timing of aura changes. Without the file each profile
+uses the export's own pulls.
 
 ## Items you don't have yet (`prescore_items.py`)
 

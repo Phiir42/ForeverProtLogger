@@ -202,7 +202,8 @@ def swap_values(m, d, pulls, swaps, chars=None, *, general=True):
             for k, c1 in chars.items():
                 r1 = m.model(c=c1, f=d["FIGHT"], t=d["TALENTS"], a=a, swaps={k: swaps[k]}, swaps_only=True, **kw)
                 s1 = r1["swaps"][k]
-                tot[k] += ((s1["ln_ttd"] - r0["ln_ttd"]) + lam * 100 * (s1["threat"] / r0["threat"] - 1)) / sv
+                tot[k] += (r0.get("survival_scale", 1.0) * (s1["ln_ttd"] - r0["ln_ttd"])
+                           + lam * 100 * (s1["threat"] / r0["threat"] - 1)) / sv
             n += 1
     return {k: tot[k] / n for k in swaps}
 
