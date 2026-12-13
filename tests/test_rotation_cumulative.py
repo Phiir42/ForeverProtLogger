@@ -84,6 +84,13 @@ class Choice(unittest.TestCase):
         self.assertNotIn(rc.GROUND, self.result["bands"]["1 attacker"]["choice"]["priority"])
         self.assertIn(rc.GROUND, self.result["bands"]["5+ attackers"]["choice"]["priority"])
 
+    def test_a_tie_keeps_the_ability(self):
+        band = rc.Band("5+ attackers", dict(shapes=[dict(seconds=30, mobs=5, start=1.0)], fight={}), rules)
+        rows = {True: dict(threat=100.5, taken=50.0, spend=0), False: dict(threat=101.0, taken=49.9, spend=0)}
+        band.total = lambda names, reserve=False, crusader=False: dict(
+            rows[rc.STRIKE in names], priority=names, reserve=reserve, crusader=crusader)
+        self.assertIn(rc.STRIKE, band.choose(0)[0]["priority"])
+
     def test_dropping_holy_shield_raises_damage_taken(self):
         for band in self.result["bands"].values():
             self.assertGreater(band["without"][rc.SHIELD]["taken"], band["choice"]["taken"])
