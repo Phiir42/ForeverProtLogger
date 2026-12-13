@@ -81,11 +81,11 @@ def reset(g):
 def main():
     # --panel adds RotationFrame.lua, the styled panel the game shows; without it the plain text display runs.
     if "--panel" in sys.argv:
-        frame = os.path.join(os.path.dirname(trd.ROTATION), "RotationFrame.lua")
+        frame = os.path.join(trd.ADDON_DIR, "RotationFrame.lua")
         start = trd.RotationDisplay.start
 
         def start_with_panel(self, prelude="", **kw):
-            files = [*trd.CORE_FILES, trd.ROTATION, frame]
+            files = [*trd.CORE_FILES, *trd.ROTATION, frame]
             real = trd.Game
             trd.Game = lambda addon_files=None, **k: real(addon_files=files, **k)
             try:

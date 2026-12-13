@@ -84,6 +84,9 @@ def parse_toc(path):
 # The recorder's files: the .toc entries before ItemScores.lua, the first of the addon's other modules.
 _TOC_FILES = parse_toc(TOC_PATH)[1]
 CORE_FILES = [os.path.join(ADDON_DIR, f) for f in _TOC_FILES[:_TOC_FILES.index("ItemScores.lua")]]
+# The rotation display: Rotation.lua and its parts, up to the file the .toc lists before Workarounds.lua.
+ROTATION_FILES = [os.path.join(ADDON_DIR, f)
+                  for f in _TOC_FILES[_TOC_FILES.index("Rotation.lua"):_TOC_FILES.index("Workarounds.lua")]]
 
 
 def lua_type(v):

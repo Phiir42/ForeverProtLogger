@@ -1,0 +1,557 @@
+-- The panel: its frame, what each refresh draws, the opener and the aura reminder.
+-- Part of the rotation display: Rotation.lua describes the whole and the table the files share.
+local _, ns = ...
+local L = type(ns) == "table" and ns.rotation
+if not L then return end
+local R = L.R
+local FURY, CRUSADER, WISDOM, GROUND, JUDGE, SWIFT = L.FURY, L.CRUSADER, L.WISDOM, L.GROUND, L.JUDGE, L.SWIFT
+local SEALS, WHEN, secret, note, targetGUID, call = L.SEALS, L.WHEN, L.secret, L.note, L.targetGUID, L.call
+local plainNumber, plainString, data, settings = L.plainNumber, L.plainString, L.data, L.settings
+local judgedSeal, onCooldown, usable, hasTarget = L.judgedSeal, L.onCooldown, L.usable, L.hasTarget
+local scoreDeath, objectives, engaged, isBoss = L.scoreDeath, L.objectives, L.engaged, L.isBoss
+local myAuras, ALL_AURAS, stanceAuras = L.myAuras, L.ALL_AURAS, L.stanceAuras
+
+-- Display ------------------------------------------------------------------------------------------------
+
+local frame, lines, title, nextText
+
+local LINES = 11
+
+-- The display's top-left corner stays where it was put: the panel's height changes with the list, and a
+-- scale change would move a frame anchored by its offsets (they are in the frame's own scale). The saved
+-- point is that corner in UIParent's bottom-left coordinates, at the frame's scale `scale`.
+local function pin(f, scale)
+    local left, top = f:GetLeft(), f:GetTop()
+    if type(left) ~= "number" or type(top) ~= "number" then return end
+    local k = (f:GetScale() or 1) / (scale or f:GetScale() or 1)
+    left, top = left * k, top * k
+    if scale then f:SetScale(scale) end
+    f:ClearAllPoints()
+    f:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", left, top)
+    settings().point = { "TOPLEFT", "BOTTOMLEFT", left, top }
+end
+
+-- The saved position, or the starting place right of and below the screen's centre.
+function R.place(f)
+    local p = settings().point
+    f:ClearAllPoints()
+    if type(p) == "table" and type(p[1]) == "string" and type(p[3]) == "number" and type(p[4]) == "number" then
+        f:SetPoint(p[1], UIParent, p[2] or p[1], p[3], p[4])
+    else
+        f:SetPoint("CENTER", UIParent, "CENTER", 300, -120)
+    end
+end
+
+local function build()
+    if frame then return frame end
+    local s = settings()
+    frame = CreateFrame("Frame", "FPLRotationFrame", UIParent)
+    frame:SetSize(300, 40 + 14 * LINES)
+    local bg = frame:CreateTexture(nil, "BACKGROUND")
+    bg:SetAllPoints(frame)
+    bg:SetColorTexture(0, 0, 0, 0.45)
+    R.place(frame)
+    frame:SetMovable(true)
+    frame:EnableMouse(true)
+    frame:SetClampedToScreen(true)
+    frame:RegisterForDrag("LeftButton")
+    frame:SetScript("OnDragStart", function(f) if not InCombatLockdown() and not settings().locked then f:StartMoving() end end)
+    frame:SetScript("OnDragStop", function(f)
+        f:StopMovingOrSizing()
+        pin(f)
+    end)
+    title = frame:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    title:SetPoint("TOPLEFT", frame, "TOPLEFT", 6, -4)
+    title:SetJustifyH("LEFT")
+    nextText = frame:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
+    nextText:SetPoint("TOPLEFT", frame, "TOPLEFT", 6, -18)
+    nextText:SetJustifyH("LEFT")
+    lines = {}
+    for i = 1, LINES do
+        local fs = frame:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        fs:SetPoint("TOPLEFT", frame, "TOPLEFT", 6, -26 - 14 * i)
+        fs:SetJustifyH("LEFT")
+        lines[i] = fs
+    end
+    R.ui = { frame = frame, title = title, next = nextText, lines = lines }
+    L.frame = frame
+    for _, fs in ipairs({ title, nextText, unpack(lines) }) do
+        local set, last = fs.SetText, nil
+        fs.SetText = function(self, text)
+            if text ~= last then last = text; set(self, text) end
+        end
+    end
+    frame:SetScale(tonumber(s.scale) or 1)
+    -- The styled view (RotationFrame.lua) draws on this frame; the plain text above is its fallback.
+    if type(FPLRotationView) == "table" then
+        local ok, err = pcall(FPLRotationView.attach, frame, { bg = bg, title = title, next = nextText, lines = lines })
+        if ok then R.view = FPLRotationView
+        else
+            R.view_error = tostring(err)
+            pcall(FPLRotationView.detach)        -- hide whatever attach made before it raised
+        end
+    end
+    local elapsed = 0
+    frame:SetScript("OnUpdate", function(_, dt)
+        elapsed = elapsed + (dt or 0)
+        if elapsed < (R.pull and 0.1 or 1) and not R.dirty then return end
+        elapsed, R.dirty = 0, false
+        local ok, err = pcall(R.refresh)
+        if not ok then R.fail(err) end
+    end)
+    return frame
+end
+
+-- Hands the state to the styled view; after an error in it the plain text comes back.
+-- The aura the PC tables pick (R.aura, from R.bestAura), as plain strings for the panel's change check.
+local function auraName(a) return type(a) == "table" and type(a.name) == "string" and a.name or nil end
+local function auraRunning(a) return type(a) == "table" and type(a.running) == "string" and a.running or nil end
+
+local STATE, EMPTY = {}, { empty = true }
+
+local function draw(state)
+    if not R.view then return end
+    local ok, err = pcall(R.view.render, state)
+    if not ok then
+        R.view_error = tostring(err)
+        pcall(R.view.detach)
+        R.view = nil
+        R.dirty = true                           -- the next refresh fills the plain text lines
+    end
+end
+
+-- Out of combat with no enemy targeted the display fades to 60% (setting "fade", on unless turned off).
+local function fade(s)
+    local faded = s.fade ~= false and not R.pull and not hasTarget()
+    local alpha = faded and 0.6 or 1
+    if R.alpha ~= alpha then
+        R.alpha = alpha
+        frame:SetAlpha(alpha)
+    end
+end
+
+-- The current and peak attacker counts and boss flag, at most every half second. The event frame's OnUpdate calls
+-- it too, so it goes on while the display is hidden.
+function R.sample()
+    local now = GetTime()
+    if R.pull and data() and now - (R.engaged_time or 0) >= 0.5 then
+        if hasTarget() then
+            R.lifetime(now)
+            R.pressure(now)
+        else
+            scoreDeath(R.pull, now, targetGUID())
+            R.pull.sealSample, R.pull.group, R.pull.forecast = nil, nil, nil
+        end
+        R.engaged_time = now
+        local n = engaged()
+        local p = R.pull
+        p.attackers = n
+        if n and n > 0 then
+            p.peak = math.max(n, p.peak or 0)
+            p.lastCount, p.lastUncertain = n, p.uncertain
+            -- Wait for a fresh count after the boss unit leaves. A fight ending
+            -- with no remaining attackers keeps its original encounter recap.
+            if p.bossEnded and now - p.bossEnded >= .5 and not p.bossProfile then
+                p.bossProfile = p.named or "Single boss"
+                R.dirty = true
+            end
+        end
+        if not p.boss and isBoss() then p.boss = true end
+        if p.opening and n and n > 0 then
+            local profile, why = R.profile(data())
+            if (why == "auto" or why == "boss") and profile.label ~= p.opening and n > (p.initialCount or 0) then
+                p.expanded = true
+                if not p.accuracy.revised and profile.seconds and not p.uncertain then
+                    local elapsed = now - p.began
+                    local estimate = profile.seconds * (p.level == data().level and profile.timing or 1)
+                    if estimate > elapsed then
+                        p.accuracy.revised = { predicted = estimate, at = elapsed, profile = profile.label }
+                    end
+                end
+            end
+        end
+    end
+end
+
+-- Hidden aura fields cannot confirm the switch. A successful cast of the learned rank can.
+function R.auraCast(id)
+    for name in pairs(ALL_AURAS) do
+        if R.book and R.book[name] and R.book[name].spell_id == id then
+            local updated = {}
+            for _, a in ipairs(R.lastAuras or {}) do
+                if not a.mine then updated[#updated + 1] = a end
+            end
+            updated[#updated + 1] = { name = name, spell_id = id, mine = true }
+            R.lastAuras, R.auras_changed, R.dirty = updated, true, true
+            R.lastAuraTime = GetTime()
+            if R.aura then R.aura.running = name end
+            return true
+        end
+    end
+end
+
+local function combatAura(profile, why)
+    local p = R.pull
+    local count, boss
+    if why == "auto" and not p.uncertain and p.attackers and p.attackers > 1 then
+        if p.bossProfile then
+            count = p.attackers
+        elseif not p.bossEnded and (p.named or not p.boss) then
+            count, boss = p.attackers, p.named
+        end
+    end
+    local changed = p.auraBoss ~= boss or p.auraCount ~= count
+    if changed or p.auraProfile ~= profile or R.auras_changed or GetTime() >= (p.nextAura or 0) then
+        local previous = p.auraProfile or R.need_profile
+        if changed or (previous and previous.label ~= profile.label) then R.aura = nil end
+        p.auraBoss, p.auraCount = boss, count
+        p.auraProfile, p.nextAura, R.auras_changed = profile, GetTime() + 2, false
+        local ok, auras = pcall(myAuras, true)
+        if ok and auras then
+            R.lastAuras = auras
+            note("combat_aura", "plain")
+        else
+            note("combat_aura", "hidden")
+            R.lastAuras = stanceAuras(R.lastAuras) or R.lastAuras
+        end
+        if R.lastAuras then
+            local success = pcall(R.bestAura, profile, R.lastAuras, boss, count)
+            if not success then note("combat_aura", "error") end
+        end
+    end
+    if R.aura and R.aura.name ~= R.aura.running then return R.aura.name end
+end
+
+local function opener(profile, d, now)
+    R.kept = nil
+    if profile.kind ~= "boss" or profile.generic then return end
+    local name = profile.opening and profile.opening.seal or profile.priority[1]
+    if not SEALS[name] or not d.spells[name] then return end
+    local ok, buffs = pcall(myAuras, true)
+    if ok and buffs then
+        local seen
+        for _, buff in ipairs(buffs) do
+            if buff.mine and SEALS[buff.name] then
+                if buff.left and buff.left > 0 then
+                    R.casts.seal_name, R.casts.seal = buff.name, now + buff.left
+                    seen = true
+                elseif not buff.left and R.casts.seal_name == buff.name and R.casts.seal and R.casts.seal > now then
+                    -- A hidden expiration confirms the seal is present but cannot extend its timer.
+                    seen = true
+                end
+            end
+        end
+        if not seen and R.casts.observedSeal then
+            R.casts.seal_name, R.casts.seal = nil, nil
+            R.prepared, R.openedFury = nil, nil
+        end
+        R.casts.observedSeal = seen
+    end
+    local mana = call("opener_mana", UnitPower, "player", 0)
+    local points = profile.opening and profile.opening.by_mana
+    local active = R.casts.seal and R.casts.seal > now + 1.5 and R.casts.seal_name
+    if points and active == FURY then
+        name, points = FURY, profile.opening.with_fury
+    elseif points and active == CRUSADER and d.spells[active] then
+        name, points = active, nil
+    end
+    if points and plainNumber(mana) then
+        local cap = call("opener_cap", UnitPowerMax, "player", 0)
+        if plainNumber(cap) and cap > 0 then
+            local pct = math.min(100, 100 * mana / cap)
+            local lo, hi = points[math.floor(pct / 5) * 5], points[math.ceil(pct / 5) * 5]
+            local choice = lo and lo == hi and lo or FURY
+            if d.spells[choice] then name = choice end
+        end
+    end
+    if active and (active == R.prepared or (active == FURY and R.openedFury)) and d.spells[active] then
+        name = active
+    elseif points and plainNumber(mana) then
+        local cheapest
+        for _, judge in ipairs({ JUDGE, SWIFT }) do
+            local j = d.spells[judge]
+            if j and j.cost and not onCooldown(judge, j, now) and usable(j) ~= false then
+                cheapest = math.min(cheapest or j.cost, j.cost)
+            end
+        end
+        local other = name == FURY and CRUSADER or FURY
+        local alternative = d.spells[other]
+        if cheapest and active ~= name and d.spells[name].cost and d.spells[name].cost + cheapest > mana
+            and alternative and alternative.cost and (active == other and 0 or alternative.cost) + cheapest <= mana
+            and (active == other or usable(alternative) ~= false) then name = other end
+    end
+    local ready = active == name
+    -- The first Judgement can arrive before PLAYER_REGEN_DISABLED.
+    if ready and name ~= FURY and judgedSeal(now) == name then return nil, "Judgement already active" end
+    local cost = ready and 0 or d.spells[name].cost
+    if plainNumber(mana) and cost and mana < cost then return nil, "Wait for mana to seal" end
+    local short, available
+    for _, judge in ipairs({ JUDGE, SWIFT }) do
+        local rule = d.spells[judge]
+        if rule and not onCooldown(judge, rule, now) then
+            local can, low = usable(rule)
+            if low or (plainNumber(mana) and mana < (cost or 0) + (rule.cost or 0)) then
+                short = true
+            elseif can ~= false then
+                if ready then
+                    R.kept = name
+                    return judge, "On pull with " .. name
+                end
+                available = true
+            end
+        end
+    end
+    if short and not available then return nil, "Wait for mana to Judge" end
+    if ready then
+        return nil, "Seal ready, waiting for Judgement"
+    end
+    local can, low = usable(d.spells[name])
+    if low then return nil, "Wait for mana to seal" end
+    if can == false or onCooldown(name, d.spells[name], now) then return nil, "Waiting for " .. name end
+    R.openerChoice = name
+    return name, "Before pull, then Judgement"
+end
+
+-- Keep only the closest simulated opening percentage. It is never a current mana reading.
+local function openingBand(power, cap)
+    if plainNumber(power) and plainNumber(cap) and cap > 0 and power >= 0 and power <= cap then
+        return math.max(1, math.floor(4 * power / cap + .5)) * 25
+    end
+end
+
+function R.refresh()
+    local d = data()
+    if not frame then return end
+    local s = settings()
+    fade(s)
+    if not d then
+        title:SetText("FPL rotation")
+        nextText:SetText("No rotation data installed")
+        for i = 1, LINES do lines[i]:SetText("") end
+        if R.view then
+            EMPTY.width = tonumber(s.width)
+            draw(EMPTY)
+        end
+        return
+    end
+    if not R.pull and d.openingPlans then
+        local band = openingBand(call("before_power", UnitPower, "player", 0),
+                                 call("before_cap", UnitPowerMax, "player", 0))
+        R.beforeMana = band and { at = GetTime(), band = band } or nil
+    end
+    R.sample()
+    local profile, why = R.profile(d, s)
+    -- The plain text lines are the fallback for the styled panel: with the panel up, skip formatting them.
+    local plain = not R.view
+    if plain then
+        local label = profile.label
+        if profile.kind == "boss" and not profile.generic then label = "Boss (" .. profile.label .. ")" end
+        if why == "inferred" then label = "Single trash, count unknown" end
+        if why == "default" then
+            label = "Count unknown"
+        end
+        title:SetText("FPL rotation: " .. label)
+    end
+    local pick, opening
+    local casting
+    -- The priority, paired cast and countdown share one reading per spell this refresh.
+    R.cooldowns = {}
+    if R.pull or why == "target" then
+        casting = call("casting", UnitCastingInfo, "player") or call("channel", UnitChannelInfo, "player")
+        if not plainString(casting) then casting = nil end
+    end
+    if why == "target" then pick, opening = opener(profile, d, GetTime()) end
+    if casting then
+        pick, opening, R.pair = nil, nil, nil
+        if plain then nextText:SetText("Casting " .. casting) end
+    elseif opening then
+        if plain then nextText:SetText((pick and pick .. "  " or "") .. opening) end
+    elseif R.lost then
+        if plain then nextText:SetText("Next: casts hidden in combat, follow the list") end
+    else
+        pick = R.pick(profile, d, GetTime())
+        profile = R.active or profile
+        if plain then nextText:SetText("Next: " .. (pick or "melee") ..
+            (pick == GROUND and R.groundRank and " (Rank " .. R.groundRank .. ")" or "") ..
+            (R.pull and R.pair and (" + " .. R.pair .. (R.pair == GROUND and R.groundRank
+                and " (Rank " .. R.groundRank .. ")" or "")) or "") ..
+            (R.mode and "  " .. R.mode or "") .. (R.left and "  ~" .. math.ceil(R.left) .. "s left" or "")) end
+        if pick and R.pull and pick ~= R.pull.last_pick then
+            R.pull.picks, R.pull.last_pick = R.pull.picks + 1, pick
+        end
+    end
+    local i = 0
+    if plain then
+        for n, name in ipairs(profile.priority) do
+            i = i + 1
+            if i > LINES then break end
+            local color = name == pick and "|cff40ff60" or "|cffd0d0d0"
+            lines[i]:SetText(string.format("%s%d. %s|r |cff909090%s|r", color, n, name, WHEN[name] or ""))
+        end
+        if profile.reserve_shield and i < LINES then
+            i = i + 1
+            lines[i]:SetText("|cff909090Keep enough mana for Holy Shield.|r")
+        end
+        if profile.lower_ranks and #profile.lower_ranks > 0 and i < LINES then
+            i = i + 1
+            lines[i]:SetText("|cff909090Low mana: use a lower Consecration rank.|r")
+        end
+    end
+    -- Aura changes can be made during a pull. Other self-buffs and opening seals are for before combat.
+    local glowing, buffs = { pick }
+    if R.pull then
+        R.prep = nil
+        if pick and R.pair and not R.lost then glowing[#glowing + 1] = R.pair end
+        local switch = combatAura(profile, why)
+        if switch then glowing[#glowing + 1] = switch end
+        -- Righteous Fury or a blessing that was due when the pull began stays due until it is cast.
+        for _, name in ipairs(R.rebuff or {}) do glowing[#glowing + 1] = name end
+    end     -- consumables and kits are for before the pull
+    if not R.pull then
+        local okB, need = pcall(R.buffs, profile)
+        buffs = okB and need or {}
+        glowing = buffs
+        if okB then
+            R.rebuff = R.rebuff or {}
+            for i = #R.rebuff, 1, -1 do R.rebuff[i] = nil end
+            for _, name in ipairs(buffs) do
+                if name == "Righteous Fury" or name:find("^Blessing of ") then R.rebuff[#R.rebuff + 1] = name end
+            end
+        end
+        if not okB then R.glow_error = tostring(need) end
+        -- With a living enemy targeted, the next ability glows beside the missing self-buffs.
+        if pick and (opening or hasTarget()) then
+            glowing = { pick }
+            for _, buff in ipairs(buffs) do glowing[#glowing + 1] = buff end
+        end
+        if plain and not casting and not opening and #buffs > 0 then nextText:SetText("Before the pull: " .. table.concat(buffs, ", ")) end
+    end
+    local ok, hint = pcall(R.glow, glowing)
+    if not ok then R.glow_error = tostring(hint) end
+    if R.pull then
+        local p = R.pull
+        if pick and R.pair and not R.lost and frame:IsShown() then
+            local pairHint = p.pairHint or {}
+            pairHint.pick, pairHint.pair, pairHint.profile, pairHint.time = pick, R.pair, profile.label, GetTime()
+            p.pairHint = pairHint
+        else
+            p.pairHint = nil
+        end
+        if pick and (pick == GROUND or R.pair == GROUND) and R.groundID and not R.lost and frame:IsShown() then
+            local sample = p.groundHint or {}
+            sample.time, sample.id = p.pairHint and p.pairHint.time or GetTime(), R.groundID
+            sample.key, sample.button = ok and hint or nil, ok and (R.groundMatch or "off") or "error"
+            p.groundHint = sample
+        else
+            p.groundHint = nil
+        end
+    end
+    -- The next planned talent while a point is unspent, out of combat, unless the setting is off.
+    local talent
+    if not R.pull and s.talents ~= false then
+        local okT, name = pcall(R.talentHint)
+        talent = okT and name or nil
+    end
+    if plain then
+        if #d.new > 0 and i < LINES then
+            i = i + 1
+            local names = table.concat(d.new, ", ", 1, math.min(#d.new, 3)) .. (#d.new > 3 and ", ..." or "")
+            lines[i]:SetText("|cffffd060New, not ranked yet: " .. names .. "|r")
+        end
+        if talent and i < LINES then
+            i = i + 1
+            lines[i]:SetText("|cffffd060Talent point: " .. talent .. "|r")
+        end
+        for k = i + 1, LINES do lines[k]:SetText("") end
+    end
+    if not R.view then R.cooldowns = nil; return end
+    -- One state table, filled in place: the panel compares it with its own copy of the last one.
+    local st = STATE
+    st.groundRank = (pick == GROUND or (pick and R.pair == GROUND)) and R.groundRank or nil
+    st.groundKey = ok and st.groundRank and hint or nil
+    st.blockedKey = st.groundKey and R.blockedKey or nil
+    st.groundHelp = ok and (pick == GROUND or (pick and R.pair == GROUND)) and R.groundHelp or nil
+    st.left = R.pull and R.left and math.ceil(R.left) or nil
+    st.mode = R.pull and R.mode or nil
+    st.advisor, st.budget, st.lead, st.preview, st.timers = nil, nil, nil, nil, nil
+    if R.pull and R.objective and not R.lost and not casting then
+        local reason = R.reason or R.mode or (pick == WISDOM and "Recover mana")
+            or (pick == CRUSADER and "Increase Holy damage")
+            or ({speed="Damage priority", sustain="Save mana for next pull", survival="Damage prevention",
+                threat="Threat priority"})[R.objective]
+        st.advisor = objectives[R.objective] .. "   " .. reason
+        if R.history then st.advisor = st.advisor .. " (" .. R.history .. " kills)" end
+        st.budget, st.lead, st.preview = R.budget, R.lead, R.preview
+        local now, timers = GetTime(), {}
+        for _, name in ipairs(profile.priority) do
+            local rule = d.spells[name]
+            if rule then
+                local cooling, wait = onCooldown(name, rule, now)
+                if cooling then timers[#timers + 1] = name .. "=" .. math.ceil(wait) end
+            end
+        end
+        if #timers > 0 then st.timers = table.concat(timers, "|") end
+    end
+    -- Why this list: what set the pull size, then the objective and its cause.
+    st.because, st.taunt = nil, nil
+    st.rebuff = R.pull and R.rebuff and #R.rebuff > 0 and table.concat(R.rebuff, ", ") or nil
+    if R.pull and not R.lost then
+        local source = why == "chosen" and "Pull size chosen" or why == "boss" and "Boss"
+            or why == "auto" and st.count and (st.count == 1 and "1 attacker" or st.count .. " attackers")
+            or "Count unknown"
+        st.because = source .. (R.objective and ("   " .. objectives[R.objective] .. ": " .. (R.cause or "chosen")) or "")
+        local p = R.pull
+        if p.loose then
+            local now = GetTime()
+            local ready
+            for _, name in ipairs({ JUDGE, SWIFT }) do
+                local rule = d.spells[name]
+                if rule and not onCooldown(name, rule, now) then ready = ready or name end
+            end
+            local fury = R.casts.seal and R.casts.seal > now and R.casts.seal_name == FURY
+            st.taunt = "Not on you: " .. (p.looseName or (p.loose == 1 and "1 enemy" or p.loose .. " enemies"))
+                .. (ready and fury and ("   Target it, " .. ready) or ready and "   Target it, Seal of Fury, " .. ready
+                    or "   Judgement on cooldown")
+        end
+    end
+    R.cooldowns = nil
+    st.pair, st.opening, st.casting = R.pull and not R.lost and R.pair or nil, opening, casting
+    st.profile, st.why, st.pick, st.lost, st.buffs = profile, why, pick, R.lost, not R.pull and not opening and buffs or nil
+    -- The badge shows the count only in auto mode, so only then is it part of the state.
+    local pull = why == "auto" and (R.pull or R.last)
+    st.count = pull and pull.attackers or nil
+    st.uncertain = pull and pull.uncertain or nil
+    st.spells, st.new, st.when, st.compact, st.rows = d.spells, d.new, WHEN, s.compact == true, tonumber(s.rows) or 8
+    st.width, st.eui, st.aura, st.aura_running = tonumber(s.width), s.eui == true,
+        auraName(R.aura), auraRunning(R.aura)
+    -- Consumables and kits that are missing (R.prep, filled out of combat by the data side), shown out of combat
+    -- and in an instance, unless the setting is off.
+    local prep = not R.pull and s.prep ~= false and type(R.prep) == "table" and #R.prep > 0 and R.prep or nil
+    if prep then                    -- a dungeon or raid; not a battleground or arena
+        local inside, kind
+        if IsInInstance then inside, kind = IsInInstance() end
+        if secret(inside) or secret(kind) or not inside or (kind ~= "party" and kind ~= "raid") then prep = nil end
+    end
+    st.prep = prep
+    st.talent = talent
+    draw(st)
+end
+
+function R.show(on)
+    local s = settings()
+    s.shown = on
+    if not on and R.pull then
+        R.pull.groundHint, R.pull.pairHint, R.pull.pairPending, R.pull.holdHint = nil, nil, nil, nil
+    end
+    if on then build():Show(); R.dirty = true elseif frame then frame:Hide(); pcall(R.glow, nil) end
+end
+
+-- Pulls --------------------------------------------------------------------------------------------------
+
+-- An error stops the hint until the next pull; the first one is saved with the pull.
+function R.fail(err)
+    R.error, R.lost = tostring(err), true
+    if R.pull and not R.pull.error then R.pull.error = R.error:sub(1, 200) end
+end
+
+L.pin, L.openingBand = pin, openingBand

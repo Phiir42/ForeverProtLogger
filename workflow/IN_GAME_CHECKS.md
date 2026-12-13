@@ -6,6 +6,12 @@ Forever client. Install the addon with `.\tools\deploy.ps1`, type `/reload`,
 and go through the list. Mark each item with the date and what you saw, or
 write down what was wrong.
 
+## After 0.5.62 (Rotation.lua split)
+
+- [ ] **Load.** Run `.\tools\deploy.ps1`, close the game fully and start it again. `/fpl` shows 0.5.62 and no Lua
+  error appears at login. `/fpl rotation show` shows the panel, and the next-ability glow, the prep list and
+  `/fpl rotation reads` after one pull work as before.
+
 ## Rotation panel
 
 - [ ] **Layout.** Type `/fpl rotation show` out of combat.

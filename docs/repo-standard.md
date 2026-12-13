@@ -23,7 +23,7 @@ repository does not meet these rules yet.
   has a line in [PC tools](pc-tools.md) under the heading that names the script (`tests/test_docs_flags.py`
   checks this).
 - A Lua file or Python module is split by responsibility before it passes about 1,000 lines. This is a project
-  rule, set after `Rotation.lua` grew past 3,000.
+  rule, set after `Rotation.lua` grew past 3,000 lines; it is seven files since 0.5.62.
 - Two modules do not answer the same question. A new script that overlaps an existing one replaces it or
   extends it in the same change.
 
@@ -77,8 +77,6 @@ described by [Diátaxis](https://diataxis.fr/) and GitHub's
 
 ## Where the repository does not meet this yet
 
-- `addon/ForeverProtLogger/Rotation.lua` is about 3,600 lines. Splitting it changes the addon's Lua and needs a
-  version and an in-game load check.
 - Two lines of simulation answer overlapping questions: `encounter_trials.py`, `dungeon_trials.py` and
   `pull_chain.py` feed the performance report, and `model/pull_sim.py` with `pull_sim_report.py` replays whole
   pulls. `talent_optimizer.py` and `talent_path.py` both compare talent builds. Each is in use; merging them

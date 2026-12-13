@@ -1,0 +1,609 @@
+-- Action bar buttons: which button holds which spell or macro, and the glow on the next ability.
+-- Part of the rotation display: Rotation.lua describes the whole and the table the files share.
+local _, ns = ...
+local L = type(ns) == "table" and ns.rotation
+if not L then return end
+local R = L.R
+local GROUND, secret, note, call, plainNumber = L.GROUND, L.secret, L.note, L.call, L.plainNumber
+local plainString, settings, spellName = L.plainString, L.settings, L.spellName
+
+
+-- Action bar buttons --------------------------------------------------------------------------------------
+
+-- Default bars, then Bartender4 and ElvUI by their button names. Each button's `action` (or its "action"
+-- attribute) is the slot; GetActionInfo names the spell or macro in it. Only our own child frame is shown
+-- or hidden on a button, never the button itself, so nothing protected is touched in combat.
+local BARS = { "ActionButton", "MultiBarBottomLeftButton", "MultiBarBottomRightButton", "MultiBarRightButton",
+    "MultiBarLeftButton", "MultiBar5Button", "MultiBar6Button", "MultiBar7Button", "BT4Button",
+    "ElvUI_Bar1Button", "ElvUI_Bar2Button", "ElvUI_Bar3Button", "ElvUI_Bar4Button", "ElvUI_Bar5Button",
+    "ElvUI_Bar6Button", "EABButton" }
+local COUNT = { BT4Button = 120, EABButton = 180 }
+
+-- A conditional macro can change spells when equipment changes without a bar edit.
+-- False keeps an unreadable macro in the cache so a later refresh can recognize it.
+local function macroSpell(id)
+    local ok, spell = pcall(GetMacroSpell, id)
+    return ok and plainNumber(spell) and spell or false
+end
+
+local function actionInfo(slot)
+    local ok, kind, id, subtype = pcall(GetActionInfo, slot)
+    if not ok then note("action_info", "error"); return end
+    if secret(kind) or secret(id) or secret(subtype) then note("action_info", "secret"); return end
+    note("action_info", "plain")
+    return kind, id, subtype
+end
+
+local function macroIndex(slot)
+    local text = GetActionText or (C_ActionBar and C_ActionBar.GetActionText)
+    local ok, name = pcall(text, slot)
+    if not ok or not plainString(name) or name == "" then return end
+    local found, index = pcall(GetMacroIndexByName, name)
+    if found and plainNumber(index) and index > 0 then return index end
+end
+
+local resolvedSlots = {}
+local function slotSpell(slot, macros, checked)
+    local kind, id, subtype = actionInfo(slot)
+    local macro
+    if kind == "macro" then
+        -- A resolved macro reports the spell or item ID in place of the macro index.
+        if subtype == "item" then return nil end
+        macro = macroIndex(slot)
+        if subtype == "spell" then
+            if macros then resolvedSlots[slot] = plainNumber(id) and id or false end
+            if plainNumber(id) then return R.d and spellName(id, R.d), id, macro end
+        elseif not macro and plainNumber(id) and id > 0 then
+            macro = id
+        end
+        if not macro then return nil end
+        local spell = macros and macros[id]
+        if spell == nil and checked then spell = checked[id] end
+        if spell == nil then spell = macroSpell(id) end
+        if macros then macros[id] = spell end
+        id = spell
+    elseif kind ~= "spell" then
+        id = nil
+    end
+    if not plainNumber(id) then return nil, nil, macro end
+    return R.d and spellName(id, R.d), id, macro
+end
+
+-- An explicit fallback stays at its written rank when the player learns a higher one.
+-- More complex conditions still use the spell the client reports for the current keys.
+local function groundModifiers(macro)
+    local ok, body = pcall(GetMacroBody, macro)
+    if not ok or not plainString(body) then
+        local found, _, _, text = pcall(GetMacroInfo, macro)
+        if not found or not plainString(text) then return end
+        body = text
+    end
+    local cast
+    for line in body:lower():gmatch("[^\r\n]+") do
+        line = line:match("^%s*(.-)%s*$")
+        if line ~= "" and line ~= "#showtooltip" and line ~= "#showtooltip consecration" then
+            if cast then return end
+            cast = line:match("^/cast%s+(.+)$")
+            if not cast then return end
+        end
+    end
+    if not cast then return end
+    local keys, ranks = {}, {}
+    while cast ~= "consecration" do
+        local normal = cast:match("^consecration%s*%(rank%s+(%d+)%)$")
+        if normal then
+            for _, row in ipairs(R.d.ground_ranks or {}) do
+                if row.rank == tonumber(normal) and row.spell_id and not ranks[row.spell_id] then
+                    ranks[row.spell_id] = true
+                    ranks.normal = row.rank
+                    return ranks
+                end
+            end
+            return
+        end
+        local key, rank, rest = cast:match("^%[mod:(%a+)%]%s*consecration%s*%(rank%s+(%d+)%)%s*;%s*(.+)$")
+        if (key ~= "shift" and key ~= "ctrl") or keys[key] then return end
+        local id
+        for _, row in ipairs(R.d.ground_ranks or {}) do
+            if row.rank == tonumber(rank) then id = row.spell_id end
+        end
+        if not id or ranks[id] or id == R.d.spells[GROUND].spell_id then return end
+        keys[key], ranks[id], cast = true, key:upper(), rest
+    end
+    if next(ranks) then
+        ranks[R.d.spells[GROUND].spell_id] = true
+        return ranks
+    end
+end
+
+-- The action slot a button shows: its `action` field (Blizzard bars), LibActionButton's `_state_action`, or its
+-- "action" attribute. Nil for anything else.
+-- The "action" attribute comes first: EllesmereUI rewrites it when a bar pages, and its buttons' `action` field is
+-- protected (hidden in combat, and reading it there taints). The field is read only out of combat, for Blizzard's
+-- own buttons, which carry no attribute. A hidden or changed binding invalidates a cached field.
+local function slotOf(button)
+    if type(button.GetAttribute) == "function" then
+        local ok, value = pcall(button.GetAttribute, button, "action")
+        if not ok or secret(value) or value ~= nil then
+            R.slots[button] = nil
+            if ok and plainNumber(value) then return value, "attribute" end
+            return nil, secret(value) and "secret" or "unavailable"
+        end
+    end
+    local state = button._state_type
+    if secret(state) or state ~= nil then
+        R.slots[button] = nil
+        if plainString(state) and state == "action" and plainNumber(button._state_action) then
+            return button._state_action, "state"
+        end
+        return nil
+    end
+    if InCombatLockdown and InCombatLockdown() then
+        local slot = R.slots[button]
+        return slot, slot and "cached field" or "unavailable"
+    end
+    local slot = button.action
+    if not plainNumber(slot) then
+        R.slots[button] = nil
+        return nil, secret(slot) and "secret" or "unavailable"
+    end
+    R.slots[button] = slot
+    return slot, "field"
+end
+
+-- Every button that holds an action slot: the known bar names, then any other frame in the UI (bar addons such as
+-- EllesmereUI name their own buttons). The whole-UI scan is costly: it runs again only out of combat, after a bar
+-- event or once a minute while no button has been found.
+local list, seen                     -- the candidate list being filled and the frames already looked at
+local function consider(f)
+    if type(f) == "table" and not seen[f] and type(f.GetObjectType) == "function" then
+        local ok, kind = pcall(f.GetObjectType, f)
+        local button = ok and (kind == "Button" or kind == "CheckButton")
+        local slot = button and slotOf(f)
+        if slot then table.insert(list, f) end
+        seen[f] = not button or slot ~= nil     -- a button with no slot yet is looked at again
+    end
+end
+-- The known bars' button names, built once rather than joined on every look. Every name is looked at each time:
+-- a bar addon can number one bar's buttons from 61 (EllesmereUI) or make them after the first look.
+local NAMES
+local function named()
+    if not NAMES then
+        NAMES = {}
+        for _, prefix in ipairs(BARS) do
+            local names = {}
+            for i = 1, (COUNT[prefix] or 12) do names[i] = prefix .. i end
+            table.insert(NAMES, names)
+        end
+    end
+    for _, names in ipairs(NAMES) do
+        for _, name in ipairs(names) do consider(_G[name]) end
+    end
+end
+
+local function candidates()
+    local now = GetTime()
+    list, seen = R.cands, R.cands_seen
+    if R.cands and ((InCombatLockdown and InCombatLockdown())
+        or (not R.bars_changed and (#R.cands > 0 or now - R.cands_time < 60))) then
+        named()                                          -- buttons of the known bars made since: a cheap look
+        return R.cands
+    end
+    R.bars_changed = nil
+    list, seen = {}, {}
+    named()
+    if type(EnumerateFrames) == "function" then
+        local f = EnumerateFrames()
+        while f do
+            consider(f)
+            f = EnumerateFrames(f)
+        end
+    end
+    R.cands, R.cands_seen, R.cands_time = list, seen, now
+    return list
+end
+
+local AURA_NAMES = { ["Devotion Aura"] = true, ["Retribution Aura"] = true, ["Concentration Aura"] = true,
+    ["Sanctity Aura"] = true, ["Fire Resistance Aura"] = true, ["Frost Resistance Aura"] = true,
+    ["Shadow Resistance Aura"] = true, ["Nature Resistance Aura"] = true, ["Arcane Resistance Aura"] = true }
+
+-- Blizzard and EllesmereUI use stance buttons without action slots. A stance selects the
+-- learned aura, even when the form API reports its base spell ID.
+local function formAura(icon, id)
+    if plainNumber(id) then
+        for name in pairs(AURA_NAMES) do
+            if R.book and R.book[name] and R.book[name].spell_id == id then return name end
+        end
+        local info = call("stance_spell", C_Spell and C_Spell.GetSpellInfo, id)
+        if type(info) == "table" and plainString(info.name) then
+            if AURA_NAMES[info.name] and R.book and R.book[info.name] then return info.name end
+            return
+        end
+    end
+    if not plainNumber(icon) then return end
+    local match
+    for name in pairs(AURA_NAMES) do
+        local entry = R.book and R.book[name]
+        if entry and call("stance_icon", C_Spell and C_Spell.GetSpellTexture, entry.spell_id) == icon then
+            if match then return end
+            match = name
+        end
+    end
+    return match
+end
+
+local function visibleButton(button)
+    if type(button) ~= "table" then return end
+    if type(button.IsVisible) ~= "function" then return button end
+    local ok, shown = pcall(button.IsVisible, button)
+    if ok and not secret(shown) and shown == true then return button end
+end
+
+local function stanceButtons(map, ids)
+    if type(GetShapeshiftFormInfo) ~= "function" then return end
+    local count = call("stance_count", GetNumShapeshiftForms)
+    for i = 1, plainNumber(count) and math.min(count, 10) or 10 do
+        local button = visibleButton(_G["StanceButton" .. i]) or visibleButton(_G["ShapeshiftButton" .. i])
+        if button then
+            local ok, icon, _, _, id = pcall(GetShapeshiftFormInfo, i)
+            local name = ok and formAura(icon, id)
+            if name then
+                map[name] = map[name] or {}
+                table.insert(map[name], button)
+                ids[button] = R.book[name].spell_id
+            end
+        end
+    end
+end
+
+-- Only visible macros need another spell check between bar events and the five-second slot scan.
+local macros = {}
+-- Only claim a conflict when the plain key resolves to the visible macro button.
+function R.groundBindings(modifiers)
+    local blocked = {}
+    if not next(modifiers) or type(GetBindingAction) ~= "function" then return blocked end
+    local function binding(key)
+        local ok, command = pcall(GetBindingAction, key, true)
+        if ok and plainString(command) then return command end
+    end
+    local function target(command)
+        if not command then return end
+        local n = command:match("^ACTIONBUTTON(%d+)$")
+        local name = n and ("ActionButton" .. n) or command:match("^CLICK ([%w_]+):LeftButton$")
+        if name then return _G[name] end
+    end
+    for key in ("1234567890-="):gmatch(".") do
+        local button = target(binding(key))
+        local ranks = button and modifiers[button]
+        if ranks then
+            for _, mod in ipairs({ "SHIFT", "CTRL" }) do
+                local command = binding(mod .. "-" .. key)
+                if command and command ~= "" and target(command) ~= button then
+                    blocked[button] = blocked[button] or {}
+                    blocked[button][mod] = mod .. "+" .. key
+                end
+            end
+        end
+    end
+    return blocked
+end
+
+local function buttonsByName()
+    local now = GetTime()
+    local checked
+    if R.bar and R.bar_time and not R.slots_changed and now - R.bar_time < 5 then
+        local changed = false
+        for slot, previous in pairs(resolvedSlots) do
+            local kind, id, subtype = actionInfo(slot)
+            if kind ~= "macro" or subtype ~= "spell" or id ~= previous then changed = true end
+        end
+        for id, spell in pairs(macros) do
+            macros[id] = macroSpell(id)
+            if macros[id] ~= spell then changed = true end
+        end
+        if not changed then return R.bar end
+        -- Reuse this refresh's readings even when a macro became unreadable.
+        checked, macros = macros, {}
+    else
+        for id in pairs(macros) do macros[id] = nil end
+    end
+    for slot in pairs(resolvedSlots) do resolvedSlots[slot] = nil end
+    R.slots_changed = nil
+    local map, ids = R.bar or {}, R.bar_ids or {}           -- refilled in place
+    local modifiers, parsed = {}, {}
+    for _, buttons in pairs(map) do for k = #buttons, 1, -1 do buttons[k] = nil end end
+    for button in pairs(ids) do ids[button] = nil end
+    for _, button in ipairs(candidates()) do
+        local slot = slotOf(button)
+        local name, id, macro
+        if slot and visibleButton(button) then name, id, macro = slotSpell(slot, macros, checked) end
+        if (name == GROUND or not id) and macro and R.d and R.d.spells[GROUND] then
+            if parsed[macro] == nil then parsed[macro] = groundModifiers(macro) or false end
+            modifiers[button] = parsed[macro]
+            if parsed[macro] then name = GROUND end
+        end
+        if name then
+            map[name] = map[name] or {}
+            table.insert(map[name], button)
+            ids[button] = id
+        end
+    end
+    stanceButtons(map, ids)
+    for name, buttons in pairs(map) do if #buttons == 0 then map[name] = nil end end
+    R.bar, R.bar_ids, R.bar_time = map, ids, now
+    R.groundModifiers = modifiers
+    R.blockedKeys = R.groundBindings(modifiers)
+    return map
+end
+
+-- The retail proc highlight: a looping flipbook of the client's "UI-HUD-ActionBar-Proc-Loop-Flipbook" atlas
+-- (6 x 5 frames, one second a loop), drawn 1.4 times the button's size as Blizzard and EllesmereUI draw it.
+-- Nil when the client lacks the atlas or flipbook animations.
+local PROC_ATLAS = "UI-HUD-ActionBar-Proc-Loop-Flipbook"
+local function procGlow(g)
+    if C_Texture and type(C_Texture.GetAtlasInfo) == "function" and not C_Texture.GetAtlasInfo(PROC_ATLAS) then
+        return nil
+    end
+    local tex = g:CreateTexture(nil, "OVERLAY")
+    tex:SetPoint("CENTER", g, "CENTER")
+    if tex:SetAtlas(PROC_ATLAS) == false then return nil end
+    local group = tex:CreateAnimationGroup()
+    group:SetLooping("REPEAT")
+    local flip = group:CreateAnimation("FlipBook")
+    flip:SetFlipBookRows(6)
+    flip:SetFlipBookColumns(5)
+    flip:SetFlipBookFrames(30)
+    flip:SetFlipBookFrameWidth(0)
+    flip:SetFlipBookFrameHeight(0)
+    flip:SetDuration(1)
+    g.tex, g.anim = tex, group
+    return true
+end
+
+-- All four edges are inside the button so a clipped animation still has a visible cue.
+local function outline(g)
+    for _, edge in ipairs({ { "TOPLEFT", "TOPRIGHT", nil, 3 }, { "BOTTOMLEFT", "BOTTOMRIGHT", nil, 3 },
+        { "TOPLEFT", "BOTTOMLEFT", 3, nil }, { "TOPRIGHT", "BOTTOMRIGHT", 3, nil } }) do
+        local t = g:CreateTexture(nil, "OVERLAY")
+        t:SetColorTexture(0.25, 1, 0.38, 0.95)
+        t:SetPoint(edge[1], g, edge[1])
+        t:SetPoint(edge[2], g, edge[2])
+        if edge[3] then t:SetWidth(edge[3]) else t:SetHeight(edge[4]) end
+    end
+end
+
+-- Our own child frame on the button, above the bar addon's borders (EllesmereUI raises them by up to 30 levels).
+local function glowOf(button)
+    local g = R.glows[button]
+    if g then return g end
+    g = CreateFrame("Frame", nil, button)
+    g:SetAllPoints(button)
+    g:SetFrameLevel((button:GetFrameLevel() or 0) + 40)
+    local ok, made = pcall(procGlow, g)
+    if ok and made then
+        R.glow_style = "proc"
+    else
+        if not ok then R.glow_error = tostring(made) end
+        if g.tex then g.tex:Hide() end
+        g.tex, g.anim = nil, nil
+        outline(g)
+        R.glow_style = R.glow_style or "outline"
+    end
+    g:Hide()
+    R.glows[button] = g
+    return g
+end
+
+local function showGlow(button, key)
+    local g = glowOf(button)
+    if type(key) == "string" then
+        if not g.modifier then
+            g.modifier = g:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+            g.modifier:SetPoint("CENTER", g, "CENTER", 0, 0)
+            g.modifier:SetShadowColor(0, 0, 0, 1)
+            g.modifier:SetShadowOffset(1, -1)
+        end
+        g.modifier:SetText(key)
+        g.modifier:Show()
+    elseif g.modifier then g.modifier:Hide() end
+    if g.tex and not g:IsShown() then
+        local w, h = button:GetSize()
+        w, h = plainNumber(w) and w > 0 and w or 36, plainNumber(h) and h > 0 and h or 36
+        g.tex:SetSize(w * 1.4, h * 1.4)
+    end
+    if not g:IsShown() then
+        g:Show()
+        if g.anim then g.anim:Play() end
+    end
+end
+
+local function hideGlow(g)
+    if g:IsShown() then
+        g:Hide()
+        if g.anim then g.anim:Stop() end
+    end
+end
+
+-- Outline the buttons holding `name` and clear the rest.
+local ONE, WANT = {}, {}
+function R.glow(names)
+    R.groundMatch, R.blockedKey, R.groundHelp = nil, nil, nil
+    if type(names) ~= "table" then ONE[1] = names; names = ONE end
+    local on = settings().buttons ~= false and L.frame and L.frame:IsShown()
+    local want = WANT
+    local ground, modifier, conflict
+    for button in pairs(want) do want[button] = nil end
+    if on then
+        local map = buttonsByName()
+        for _, name in ipairs(names) do
+            local list = map[name] or {}
+            -- an aura is valued at the spellbook's rank, and a lower rank doesn't count as running it: only a
+            -- button with that rank glows, and none when the bars hold only lower ranks
+            local top = AURA_NAMES[name] and R.book and R.book[name] and R.book[name].spell_id
+            if name == GROUND then
+                top = R.groundID
+                ground = #list == 0 and "unmapped" or "rank missing"
+            end
+            for _, button in ipairs(list) do
+                local ranks = name == GROUND and R.groundModifiers and R.groundModifiers[button]
+                if ranks then
+                    local target = top or R.d.spells[GROUND].spell_id
+                    want[button] = ranks[target]
+                elseif not top or (R.bar_ids or {})[button] == top then want[button] = true end
+                if name == GROUND and want[button] then
+                    ground = "matched"
+                    if type(want[button]) == "string" then
+                        if modifier and modifier ~= want[button] then conflict = true end
+                        modifier = want[button]
+                        local blocked = R.blockedKeys and R.blockedKeys[button]
+                        if blocked and blocked[modifier] then R.blockedKey = blocked[modifier] end
+                    end
+                end
+            end
+        end
+    end
+    if ground then
+        R.groundMatch = ground
+        note("ground_button", ground)
+        if ground == "rank missing" and R.groundID then
+            if R.groundID == R.d.spells[GROUND].spell_id then
+                for _, ranks in pairs(R.groundModifiers or {}) do
+                    if ranks and ranks.normal and not ranks[R.groundID] then
+                        R.groundHelp = "End the macro with Consecration (omit the rank)"
+                        break
+                    end
+                end
+            elseif R.groundRank then
+                R.groundHelp = "No button matched Consecration Rank " .. R.groundRank
+            end
+        end
+    end
+    for button, g in pairs(R.glows) do
+        if not want[button] then hideGlow(g) end
+    end
+    for button, key in pairs(want) do
+        showGlow(button, key)
+        local ranks = R.groundModifiers and R.groundModifiers[button]
+        if ranks then
+            local plain = ranks.normal and not ranks[R.d.spells[GROUND].spell_id] and ("rank " .. ranks.normal) or "full"
+            note("ground_macro", key == true and plain or key)
+        end
+    end
+    -- A single panel hint cannot describe two macros with opposite key assignments.
+    if not conflict then return modifier end
+end
+R.glows, R.slots = {}, {}
+
+-- What the highlight can read on the bars, said in chat and saved in FPLRotationDB.button_check.
+function R.checkButtons(say, key)
+    local out = {}
+    local function add(line) table.insert(out, line); say(line) end
+    add("GetActionInfo: " .. type(GetActionInfo) .. ", GetMacroSpell: " .. type(GetMacroSpell)
+        .. ", C_ActionBar: " .. type(C_ActionBar))
+    local found = 0
+    for _, prefix in ipairs(BARS) do
+        local n, slots, sample = 0, 0, nil
+        for i = 1, (COUNT[prefix] or 12) do
+            local button = _G[prefix .. i]
+            if type(button) == "table" then
+                n = n + 1
+                local slot, from = slotOf(button)
+                if plainNumber(slot) then
+                    slots = slots + 1
+                    if not sample then
+                        local ok, kind, id, subtype = pcall(GetActionInfo, slot)
+                        sample = string.format("%s%d slot %d (%s): %s %s %s -> %s", prefix, i, slot, from,
+                            ok and "ok" or "error", secret(kind) and "secret" or tostring(kind),
+                            secret(id) and "secret" or tostring(id), tostring(slotSpell(slot)))
+                        if ok and not secret(kind) and kind == "macro" then
+                            local _, _, macro = slotSpell(slot)
+                            local ranks = macro and R.d and R.d.spells[GROUND] and groundModifiers(macro)
+                            sample = sample .. " (" .. (plainString(subtype) and subtype or "macro")
+                                .. ", index " .. tostring(macro or "unknown") .. (ranks and ", ranks found)" or ")")
+                        end
+                    end
+                elseif not sample then
+                    sample = prefix .. i .. ": slot " .. (from or "unavailable")
+                end
+            end
+        end
+        if n > 0 then
+            found = found + n
+            add(string.format("%s: %d buttons, %d with a slot. %s", prefix, n, slots, sample or ""))
+        end
+    end
+    if found == 0 then add("No known action bar buttons found.") end
+    R.bars_changed, R.bar_time = true, nil
+    local visible, other = 0, {}
+    for _, button in ipairs(candidates()) do
+        if visibleButton(button) and slotOf(button) then
+            visible = visible + 1
+            local ok, name = pcall(button.GetName, button)
+            local prefix = ok and plainString(name) and name:gsub("%d+$", "") or "unnamed"
+            other[prefix] = (other[prefix] or 0) + 1
+        end
+    end
+    local kinds = {}
+    for prefix, n in pairs(other) do table.insert(kinds, prefix .. " x" .. n) end
+    table.sort(kinds)
+    add(string.format("EnumerateFrames: %s. Shown buttons with a slot: %d (%s)", type(EnumerateFrames), visible,
+        table.concat(kinds, ", ")))
+    local names = {}
+    for name, list in pairs(buttonsByName()) do table.insert(names, name .. " x" .. #list) end
+    table.sort(names)
+    add("Spells on buttons: " .. (#names > 0 and table.concat(names, ", ") or "none"))
+    for button, ranks in pairs(R.groundModifiers or {}) do
+        if ranks then
+            local slot = slotOf(button)
+            local parts = { "normal rank " .. (ranks.normal or "highest") }
+            for _, row in ipairs(R.d.ground_ranks or {}) do
+                local key = ranks[row.spell_id]
+                if type(key) == "string" then table.insert(parts, key .. " rank " .. row.rank) end
+            end
+            add("Consecration slot " .. tostring(slot or "?") .. "  " .. table.concat(parts, ", "))
+            if not ranks[R.d.spells[GROUND].spell_id] then
+                add("For full rank, end this macro with Consecration without a rank number.")
+            end
+        end
+    end
+    local shown = 0
+    for _, g in pairs(R.glows) do if g:IsShown() then shown = shown + 1 end end
+    add(string.format("Highlight: %s. Made: %d, shown: %d, setting: %s, frame shown: %s, last error: %s",
+        R.glow_style or "none yet",
+        (function() local c = 0; for _ in pairs(R.glows) do c = c + 1 end; return c end)(), shown,
+        tostring(settings().buttons ~= false), tostring(L.frame and L.frame:IsShown() or false), R.glow_error or "none"))
+    if key and key ~= "" then
+        key = key:upper()
+        if not key:match("^[A-Z0-9]+$") or #key > 20 then
+            add("Use a single key, for example /fpl rotation check 1")
+        else
+            local function read(combo, overrides)
+                if type(GetBindingAction) ~= "function" then return end
+                local ok, command = pcall(GetBindingAction, combo, overrides)
+                if ok and plainString(command) then return command:gsub("|", "||") end
+            end
+            local function label(command)
+                if not command then return "unavailable" end
+                if command == "" then return "unbound" end
+                return command:gsub("^ACTIONPAGE(%d+)$", "Action Page %1")
+                              :gsub("^BONUSACTIONBUTTON(%d+)$", "Pet Action Button %1")
+            end
+            local base
+            for _, prefix in ipairs({ "", "SHIFT-", "CTRL-" }) do
+                local combo = prefix .. key
+                local active, saved = read(combo, true), read(combo, false)
+                if prefix == "" then base = active end
+                local line = combo .. " -> " .. label(active)
+                if saved and saved ~= active then line = line .. " (configured " .. label(saved) .. ")" end
+                if base and base ~= "" and active and active ~= "" and active ~= base then
+                    line = line .. " uses a different action"
+                end
+                add(line)
+            end
+        end
+    end
+    local db = FPLRotationDB
+    if type(db) == "table" then db.button_check = { time = time(), lines = out } end
+end
+
+L.AURA_NAMES, L.formAura = AURA_NAMES, formAura

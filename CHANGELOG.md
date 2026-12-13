@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.5.62 (2026-12-13): Rotation.lua split into seven files
+
+- `Rotation.lua` (3,595 lines) is now `Rotation.lua`, `RotationAdvice.lua`, `RotationProfile.lua`, `RotationButtons.lua`, `RotationBuffs.lua`, `RotationPanel.lua` and `RotationEvents.lua`, each under 700 lines. Every function moved unchanged; the files share names through `ns.rotation` ([addon design](docs/addon-design.md#rotation-display-rotationlua)). Nothing the addon shows or records changes.
+- Six new files need `tools\deploy.ps1` and one full game restart; `/reload` does not load new files.
+- In the mock, a minute of combat runs 27,480 hundred Lua instructions against 27,523 before, and 29,704 against 29,784 with the styled panel.
+
 ## 2026-12-13: repository standard, linters, shorter README
 
 Documents and tooling only; the addon and the scripts' results are unchanged.
