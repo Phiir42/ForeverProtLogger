@@ -49,6 +49,7 @@ FAR_RUNS = 6
 # against one enemy gave dodge a twentieth of the value that 17 dungeon pulls did.
 MIN_TABLE_PULLS = 15
 POOL_RUNS = 8             # other runs at the same level exported for pooling
+KEPT_TRIES = 3            # kept exports tried, newest first, before the outdoor runs
 PLAN_ITEMS = Path("config") / "candidates" / "levels_48_60.yaml"   # the upgrade plan's candidates, under ROOT
 # The plan's second score: enemies 5 levels higher whose hits are 1.5 times as large. Against a run whose enemies
 # are 2 to 3 levels below the character, that stands for enemies 2 to 3 levels above.
@@ -512,7 +513,7 @@ def build_tables(sv, deploy, refine, build, verify):
             # combat log; its worn gear is the gear of its own snapshot.
             attempts = [dict(saved=path, sheet=data["snapshot"]["level"], instance=data["selection"].get("instance"),
                              level=(data["selection"].get("pull_levels") or [data["snapshot"]["level"]])[-1])
-                        for path, data in saved_near_exports(fe.level_of(current))]
+                        for path, data in saved_near_exports(fe.level_of(current))][:KEPT_TRIES]
         elif stage in ("near", "outdoor"):
             attempts = [r for r in candidates if bool(r.get("outdoor")) == (stage == "outdoor")]
         else:
@@ -611,6 +612,11 @@ def build_tables(sv, deploy, refine, build, verify):
                 log.append("The pooled pulls did not score. Using this run alone.")
                 export, reference = single
                 scored = generate("build_item_scores.py", "--inputs", export, "--sv", sv, "--out", scores, "--report", report)
+            if not scored and stage == "saved":
+                # A kept export can be from an older exporter. It is one of several fallbacks, not the run of the
+                # save that started this refresh, so its failure moves on to the next one.
+                log.append("The kept export did not score. Skipping it.")
+                continue
             if scored is False:
                 return False, log
             if scored is None:

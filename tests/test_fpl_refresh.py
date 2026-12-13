@@ -581,14 +581,16 @@ class Refresh(unittest.TestCase):
             # a kept export that no longer scores falls back to the newest run
             real_step = step
 
-            def failing(log, script, *args):
-                if Path(str(script)).name == "build_item_scores.py" and kept.name in [Path(str(a)).name for a in args]:
-                    return None
-                return real_step(log, script, *args)
-            with mock.patch.object(fr, "step", side_effect=failing):
-                ok, log = fr.refresh("sv")
-            self.assertTrue(ok)
-            self.assertEqual(inputs("advice_data.py"), fr.slug(low) + "_snap21.json")
+            for outcome in (None, False):       # rejected, or failed outright (an export from an older exporter)
+                def failing(log, script, *args, outcome=outcome):
+                    if Path(str(script)).name == "build_item_scores.py" and kept.name in [Path(str(a)).name for a in args]:
+                        return outcome
+                    return real_step(log, script, *args)
+                with mock.patch.object(fr, "step", side_effect=failing):
+                    ok, log = fr.refresh("sv")
+                self.assertTrue(ok)
+                self.assertTrue(any("The kept export did not score" in line for line in log))
+                self.assertEqual(inputs("advice_data.py"), fr.slug(low) + "_snap21.json")
             kept.unlink()
             other_level.unlink()
             # a newest run near the level exports nothing else
