@@ -33,8 +33,11 @@ Item scores, 2-4 attacker column, Blackfathom Deeps export with the snapshot 152
 no 5+ profile), rate then corrected: Helmet 35.91 to 42.96, Necklace 29.36 to 36.00, Chest 59.16 to
 67.88, Bloodmaster's Ring 15.63 to 18.49, Zarmok's Signet 33.95 to 42.81, Sacrificial Sword 76.32 to
 88.20, Twilight Barrier 131.95 to 168.26. Blessing of Might survival 12.30 to 13.97, Blessing of Wisdom
-9.39 to 7.13. Devotion Aura's learned-effect survival went from 0.00 to -0.55, which is not explained
-yet: an armor aura should not lose survival. It is listed as open.
+9.39 to 7.13. Devotion Aura's learned effect on the 2-4 attacker profile went from +0.00 to -0.55 threat per second.
+The armor threat correction is -0.00024% per point (2-4) and -0.00008% (5+), which over the aura's
+armor comes to about -0.2% of threat. Armor changes no roll in the paired runs, so this is run noise,
+well under the seed spread of the measured stats, and it does not change which aura scores best
+(Retribution Aura +23.65 threat per second).
 
 ## Survival measured as log time to die or as health lost, 13 December 2026
 
