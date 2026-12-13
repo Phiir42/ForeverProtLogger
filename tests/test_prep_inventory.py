@@ -1,4 +1,4 @@
-"""Dungeon prep reminders from the mock client's bags and player buffs."""
+"""Prep reminders from the mock client's bags and player buffs."""
 import unittest
 
 from harness import Game
@@ -41,17 +41,95 @@ class PrepInventory(unittest.TestCase):
         self.assertCountEqual(self.reminders(), ["Elixir of Holy Power (5 in bags)", "Lobster Stew (3 in bags)"])
         self.assertIsNotNone(g.G.FPLRotation.bags)
 
-    def test_outdoors_the_list_shows_in_a_group_and_not_alone(self):
+    def test_outdoors_the_list_shows_in_a_group_and_alone(self):
         self.item(0, 11, 21546, "Elixir of Holy Power", 2)
         inside = self.reminders()
         self.assertTrue(inside)
         self.g.leaveInstance()
         self.g.lua.execute("IsInGroup = function() return false end")
         self.g.fire("UNIT_AURA", "player", {})
-        self.assertEqual(self.reminders(), [])
+        self.assertEqual(self.reminders(), inside)
         self.g.lua.execute("IsInGroup = function() return true end")
         self.g.fire("UNIT_AURA", "player", {})
         self.assertEqual(self.reminders(), inside)
+
+    def missing(self):
+        self.g.G.FPLTestButtons["Missing consumables"].click()
+        return self.g.popup_text()
+
+    def test_trout_and_oil_while_solo_with_older_advice(self):
+        g = self.g
+        g.leaveInstance()
+        g.lua.execute("""
+            IsInGroup = function() return false end
+            GetWeaponEnchantInfo = function() return oiled end
+            oiled = false
+            FPLAdvice = { character_guid = UnitGUID("player"), consumables = {
+                { kind = "food", buy = 6887, items = {
+                    { item = 6887, name = "Spotted Yellowtail", level = 35, value = 14 } } },
+                { kind = "weapon", items = {
+                    { item = 20746, name = "Lesser Wizard Oil", level = 30, value = 10 } } },
+                { kind = "scroll", items = {
+                    { item = 99999, name = "Test Scroll", buff = 99997, level = 10, value = 1 } } }
+            } }
+        """)
+        self.item(0, 11, 8364, "Mithril Head Trout", 7)
+        self.item(0, 12, 20746, "Lesser Wizard Oil", 1)
+        self.item(0, 13, 99999, "Test Scroll", 2)
+        self.assertCountEqual(self.reminders(), ["Mithril Head Trout (7 in bags)", "Lesser Wizard Oil (1 in bags)",
+                                                 "Test Scroll (2 in bags)"])
+        missing = self.missing()
+        for name in ("Trout", "Yellowtail", "Oil", "Test Scroll"):
+            self.assertNotIn(name, missing)
+        g.G.oiled = True
+        g.addAura(dict(spellId=99997, name="Scroll buff", duration=1800))
+        g.addAura(dict(spellId=990001, name="Well Fed", duration=900))
+        self.assertEqual(self.reminders(), [])
+        g.setBagItem(0, 11, None)
+        g.setBagItem(0, 12, None)
+        g.setBagItem(0, 13, None)
+        missing = self.missing()
+        for name in ("Yellowtail", "Oil", "Test Scroll"):
+            self.assertNotIn(name, missing)
+        g.G.oiled = False
+        g.removeAura(990001)
+        g.removeAura(99997)
+        self.assertEqual(self.reminders(), [])
+        g.slash("/fpl rotation prep")
+        missing = self.missing()
+        self.assertIn("Within the PC buying budget\nSpotted Yellowtail", missing)
+        self.assertIn("Test Scroll", missing)
+        self.assertIn("Lesser Wizard Oil", missing)
+        self.assertEqual(g.errors, [])
+
+    def test_builtin_trout_level_and_well_fed(self):
+        g = self.g
+        g.leaveInstance()
+        g.setLevel(24)
+        self.item(0, 11, 8364, "Mithril Head Trout", 7)
+        self.assertEqual(self.reminders(), [])
+        g.setLevel(25)
+        g.fire("UNIT_AURA", "player", {})
+        self.assertEqual(self.reminders(), ["Mithril Head Trout (7 in bags)"])
+        g.addAura(dict(spellId=1249519, name="Well Fed", duration=900))
+        self.assertEqual(self.reminders(), [])
+        g.removeAura(1249519)
+        self.assertEqual(self.reminders(), ["Mithril Head Trout (7 in bags)"])
+
+    def test_unlisted_food_requires_a_well_fed_tooltip(self):
+        g = self.g
+        g.leaveInstance()
+        for slot, text in [(11, "Restores health."), (12, "You will become well fed and gain 10 Stamina.")]:
+            g.setBagItem(0, slot, dict(id=990000 + slot, name=f"Food {slot}", classID=0, subID=5,
+                                        q=1, ilvl=35, req=25, icon=1, stack=20, tip=[["Use: " + text]]), 4)
+        self.assertEqual(self.reminders(), ["Food 12 (4 in bags)"])
+        self.assertNotIn("Baked Salmon", self.missing())
+        g.setBagItem(0, 12, None)
+        self.assertEqual(self.reminders(), [])
+
+    def test_missing_list_refuses_partial_bag_reads(self):
+        self.g.lua.execute("C_Container.GetContainerNumSlots = function() return nil end")
+        self.assertIn("Could not read", self.missing())
 
     def test_disabled_prep_skips_bags_and_rechecks_immediately_when_enabled(self):
         g = self.g

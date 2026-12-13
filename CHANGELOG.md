@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.5.66 (2026-12-13)
+
+- Prep shows carried consumables and armor kits out of combat in every zone, even when solo.
+- Mithril Head Trout is included in food scoring. The panel also recognizes unlisted food whose tooltip promises Well Fed.
+- Open Missing consumables in the addon settings to see useful items absent from your bags, with budget picks listed first.
+
 ## 0.5.65 (2026-12-13)
 
 - The rotation panel now updates the attacker count in the explanation and badge together.

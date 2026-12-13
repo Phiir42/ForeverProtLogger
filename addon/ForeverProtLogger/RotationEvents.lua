@@ -433,7 +433,7 @@ events:SetScript("OnEvent", function(_, event, ...)
             R.bossZone, R.beforeMana, R.aura, R.need = nil, nil, nil, nil
             R.bossInstance()
             R.prepared, R.openerChoice, R.kept, R.openedFury = nil, nil, nil, nil
-            R.bars_changed, R.auras_changed = true, true     -- a new zone: the prep list may now apply
+            R.bars_changed, R.auras_changed = true, true
             if not R.pull then R.encounter, R.last = nil, nil; pcall(instanceKind) end   -- remember it while it is plain
         end
         return

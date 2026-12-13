@@ -9,7 +9,7 @@ local SEALS, WHEN, note, targetGUID, call = L.SEALS, L.WHEN, L.note, L.targetGUI
 local plainNumber, plainString, data, settings = L.plainNumber, L.plainString, L.data, L.settings
 local judgedSeal, onCooldown, usable, hasTarget = L.judgedSeal, L.onCooldown, L.usable, L.hasTarget
 local scoreDeath, objectives, engaged, isBoss = L.scoreDeath, L.objectives, L.engaged, L.isBoss
-local myAuras, ALL_AURAS, stanceAuras, prepPlace = L.myAuras, L.ALL_AURAS, L.stanceAuras, L.prepPlace
+local myAuras, ALL_AURAS, stanceAuras = L.myAuras, L.ALL_AURAS, L.stanceAuras
 
 -- Display ------------------------------------------------------------------------------------------------
 
@@ -522,11 +522,7 @@ function R.refresh()
     st.spells, st.new, st.when, st.compact, st.rows = d.spells, d.new, WHEN, s.compact == true, tonumber(s.rows) or 8
     st.width, st.eui, st.aura, st.aura_running = tonumber(s.width), s.eui == true,
         auraName(R.aura), auraRunning(R.aura)
-    -- Consumables and kits that are missing (R.prep, filled out of combat by the data side), shown out of combat
-    -- where prepPlace allows, unless the setting is off.
-    local prep = not R.pull and s.prep ~= false and type(R.prep) == "table" and #R.prep > 0 and R.prep or nil
-    if prep and not prepPlace() then prep = nil end
-    st.prep = prep
+    st.prep = not R.pull and s.prep ~= false and R.prep or nil
     st.talent = talent
     draw(st)
 end

@@ -79,10 +79,17 @@ keeps the priority list and warns you. Use `/fpl rotation reads` to check what t
 
 ### Prep and talents
 
-Out of combat, Prep appears in dungeons and raids, and outdoors in a group. It lists only items in your
-bags that you can use, including armor kits. With `AdviceData.lua`, each missing consumable group shows
-its highest-valued available item, including weapon oil when applicable. Without that table, consumable
-reminders cover the built-in elixirs and food. The list disappears in combat or when nothing applies.
+Prep shows carried consumables and armor kits out of combat, even when you are alone outdoors.
+It recommends one item per missing buff group. The PC's advice table ranks the choices. A temporary
+main-hand enchant suppresses oil reminders. Any Well Fed buff suppresses food reminders.
+
+For example, if you carry Mithril Head Trout and have no Well Fed buff, eat for at least 10 seconds.
+The trout gives 20 Attack Power for 15 minutes and 5% more experience from kills. The panel also
+recognizes food outside the catalogue when its English use text mentions Well Fed.
+
+Open `/fpl options` and click **Show list** beside **Missing consumables**. The list checks your bags
+and buffs when you open it. It shows the PC's budget picks first and lists alternatives separately.
+You can open it with prep reminders or the panel turned off. Only carried items appear on the panel.
 
 With advice installed, an unspent point can show the next planned talent if your build still follows the
 plan. Toggle these reminders with `/fpl rotation talents` and `/fpl rotation prep`.

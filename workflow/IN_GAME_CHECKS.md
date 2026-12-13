@@ -6,10 +6,13 @@ Forever client. Install the addon with `.\tools\deploy.ps1`, type `/reload`,
 and go through the list. Mark each item with the date and what you saw, or
 write down what was wrong.
 
-## 0.5.63: prep list outdoors
+## 0.5.66
 
-- Outdoors in a party, out of combat, with Lesser Wizard Oil in the bags and no oil on the weapon: the panel lists it. Apply it and the line goes.
-- Leave the party: the prep lines go.
+- [ ] Alone outdoors, check that carried oil and food appear when their effects are missing.
+  Eat Mithril Head Trout for 10 seconds. Well Fed should remove the food line. Apply oil and check
+  that its line disappears. Join and leave a party without changing the reminders.
+- [ ] In `/fpl options`, open **Missing consumables**. Check that the list appears above Settings,
+  excludes carried and active groups, and works with the rotation panel hidden.
 
 ## After 0.5.62 (Rotation.lua split)
 

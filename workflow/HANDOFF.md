@@ -8,9 +8,9 @@ See the [shared instructions](../AGENTS.md) for review and test conventions.
 
 ## Branch `codex/integration` (PR 80), 13 December 2026
 
-Codex reviewed the clean checkout at `7ef9138` (0.5.64). The [0.5.65 changes](../CHANGELOG.md)
-include a fix for the rotation panel and a cleanup of the mana audit. Review PR 80 and the local
-changes together before deploying. The [in-game checks](IN_GAME_CHECKS.md) remain open.
+Codex based [0.5.66](../CHANGELOG.md) on `6b7dcc1` on `codex/integration`. The prep reminders
+and settings list are covered by `tests/test_prep_inventory.py`. Review the local changes with PR 80.
+The next step is to verify the [panel and list in game](IN_GAME_CHECKS.md).
 
 The defense calibration and related fits still need to account for the share of incoming swings
 from behind. See [open work](#open-work).

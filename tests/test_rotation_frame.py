@@ -423,7 +423,7 @@ class StyledDisplay(StyledBase):
         g.lua.execute(self.KEEP_PREP)
         g.lua.execute(self.PREP)
         g.advance(1.5)
-        self.assertNotIn("Prep", self.notes())                          # open world: nothing
+        self.assertIn("Prep", self.notes())                             # solo outdoors
         g.setInstance()
         g.advance(1.5)
         notes = self.notes()
@@ -479,17 +479,16 @@ class StyledDisplay(StyledBase):
         # The valued entry first, then the unvalued ones in the data's order.
         self.assertEqual(notes[i + 1:i + 4], ["Elixir of Holy Power (1 in bags)", "Lobster Stew (1 in bags)",
                                               "Armor kit: feet (check)"])
-        # A battleground is an instance but not a dungeon: no block.
+        # Prep no longer depends on instance type or visibility.
         g.setInstance(g.to_lua({"name": "Warsong Gulch", "type": "pvp", "maxPlayers": 10}))
         g.lua.execute("FPLRotation.prep[1].count = 3")
         g.advance(1.5)
-        self.assertNotIn("Prep", self.notes())
+        self.assertIn("Prep", self.notes())
         g.setInstance()
-        # A secret instance flag hides the block instead of raising.
         g.lua.execute('IsInInstance = function() return Mock.secret("boolean", "IsInInstance") end')
         g.lua.execute("FPLRotation.prep[1].count = 2")
         g.advance(1.5)
-        self.assertNotIn("Prep", self.notes())
+        self.assertIn("Prep", self.notes())
         self.assertEqual(g.errors, [])
 
     def drag_vertical(self, distance):
