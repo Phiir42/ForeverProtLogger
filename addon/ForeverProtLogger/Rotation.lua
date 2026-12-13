@@ -108,12 +108,15 @@ end
 
 local targetGUID      -- defined below
 
+-- Runs on every client read of every refresh. The usual outcome, a plain answer of a kind already noted as
+-- plain, makes no further call.
 local function call(kind, fn, ...)
     if type(fn) ~= "function" then note(kind, "missing"); return nil end
     local ok, a, b = pcall(fn, ...)
     if not ok then note(kind, "error"); return nil end
-    if secret(a) or secret(b) then note(kind, "secret"); return nil end
-    note(kind, "plain")
+    if issecretvalue ~= nil and (issecretvalue(a) or issecretvalue(b)) then note(kind, "secret"); return nil end
+    local p = R.pull
+    if p and p.reads[kind] ~= "plain" then note(kind, "plain") end
     return a, b
 end
 

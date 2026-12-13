@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.5.69 (2026-12-13): less work per second in a pull
+
+- In a pull the rotation panel refreshed ten times a second. It now refreshes on an event (a cast, an aura change,
+  a new target, a changed attacker count), at the moment the next cooldown, seal, Holy Shield or Consecration timer
+  runs out, and otherwise four times a second. A countdown number or a change in what mana allows can show up to
+  0.25 s later than before. The advice rules are unchanged.
+- The ability choice and the attacker count no longer build functions and tables on every pass, and each spell's
+  usability is read once per refresh.
+- The mana recorder reads spell prices only when it saves a row (a changed flag or target, a cast, or a second
+  since the last row). The saved rows have the same format.
+- Buttons of the known action bars are looked for every 30 s once the addon has been loaded for a minute, not on
+  every bar check.
+- `tests/measure_scenarios.py` defines `C_Spell.IsSpellUsable` and sends power events in its pull, so the advice's
+  usability checks and the mana recorder are measured.
+
 ## 2026-12-13: second cleanup pass
 
 - Ruff also checks for likely bugs (`B`, `PLE`) and for `noqa` comments that suppress nothing. Seven such comments

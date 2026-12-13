@@ -79,42 +79,56 @@ local manaIDs = {1042, 3472, 10328, 25780, 26573, 20116, 20922, 20927, 20166, 20
 local manaFrame = CreateFrame("Frame")
 local manaState
 
+-- Up to five samples a second read 12 spells each, so these call issecretvalue directly: U.isSecret wraps it
+-- in a pcall, and manaSample already runs under one (tryMana).
+local function hidden(value) return issecretvalue ~= nil and issecretvalue(value) == true end
+
 local function flag(value)
-    if U.isSecret(value) then return "s" end
+    if hidden(value) then return "s" end
     if type(value) ~= "boolean" then return "?" end
     return value and "1" or "0"
 end
 
 local function manaCost(id)
     local costs = C_Spell.GetSpellPowerCost(id)
-    if U.isSecret(costs) then return "s" end
+    if hidden(costs) then return "s" end
     if type(costs) ~= "table" or #costs ~= 1 then return "?" end
     local c = costs[1]
-    if U.isSecret(c) then return "s" end
+    if hidden(c) then return "s" end
     if type(c) ~= "table" then return "?" end
-    if U.isSecret(c.type) or U.isSecret(c.cost) or U.isSecret(c.minCost)
-        or U.isSecret(c.costPerSec) or U.isSecret(c.requiredAuraID) then return "s" end
-    if c.type ~= 0 or type(c.cost) ~= "number" or c.cost <= 0 or c.cost ~= c.minCost
-        or c.costPerSec ~= 0 or c.requiredAuraID ~= 0 then return "?" end
-    return tostring(c.cost)
+    local kind, cost, least, rate, aura = c.type, c.cost, c.minCost, c.costPerSec, c.requiredAuraID
+    if issecretvalue ~= nil and (hidden(kind) or hidden(cost) or hidden(least) or hidden(rate) or hidden(aura)) then
+        return "s"
+    end
+    if kind ~= 0 or type(cost) ~= "number" or cost <= 0 or cost ~= least or rate ~= 0 or aura ~= 0 then return "?" end
+    return tostring(cost)
 end
 
+-- A sample reads the two flags of every spell. It reads the prices, and saves a row, only when a flag or the
+-- target changed, on a cast, or a second after the last row: a price read returns a new table per spell.
+local manaFlags, manaCells = {}, {}  -- one sample's flags and cells, refilled in place
 local function manaSample(now, reason)
-    local m, cells = manaState, {}
+    local m = manaState
     local trace = m.trace
     if #trace.rows >= 240 then trace.capped = true; return end
-    for i, id in ipairs(manaIDs) do
-        local ok, can, short = pcall(C_Spell.IsSpellUsable, id)
-        local priced, cost = pcall(manaCost, id)
-        cells[i] = (ok and flag(can) .. flag(short) or "ee") .. (priced and cost or "e")
+    local usableFn = C_Spell.IsSpellUsable
+    local count = #manaIDs
+    for i = 1, count do
+        local ok, can, short = pcall(usableFn, manaIDs[i])
+        manaFlags[i] = ok and flag(can) .. flag(short) or "ee"
     end
     local target = flag(UnitExists("target"))
     if target == "0" then target = "n"
     elseif target == "1" then target = flag(UnitCanAttack("player", "target")) end
-    local state = target .. ":" .. table.concat(cells, ",")
-    if reason or state ~= m.previous or now - m.saved >= 1 then
-        trace.rows[#trace.rows + 1] = {U.round(now - Pulls.curUp, 3), reason or "update", state}
-        m.previous, m.saved = state, now
+    local flags = target .. table.concat(manaFlags)
+    if reason or flags ~= m.flags or now - m.saved >= 1 then
+        for i = 1, count do
+            local priced, cost = pcall(manaCost, manaIDs[i])
+            manaCells[i] = manaFlags[i] .. (priced and cost or "e")
+        end
+        trace.rows[#trace.rows + 1] = {U.round(now - Pulls.curUp, 3), reason or "update",
+            target .. ":" .. table.concat(manaCells, ",")}
+        m.flags, m.saved = flags, now
     end
     m.nextRead, m.dirty = now + 0.2, false
 end

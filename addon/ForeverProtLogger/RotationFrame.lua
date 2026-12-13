@@ -417,7 +417,7 @@ function V.badge(profile, why, count)
 end
 
 local function setGlow(ui, on)
-    ui.glowOn = on                                  -- for the change check, which runs ten times a second
+    ui.glowOn = on                                  -- for the change check, which runs on every refresh
     ui.glow:SetShown(on)
     ui.glowHolder:SetShown(on)
     local style = type(FPLRotation) == "table" and FPLRotation.glow_style or "proc"
@@ -450,7 +450,7 @@ local function samePrep(a, b)
     return true
 end
 
--- Rotation.lua refreshes every 0.1 s in a pull and most refreshes change nothing, so render skips a state
+-- The panel refreshes several times a second in a pull and most refreshes change nothing, so render skips a state
 -- that matches the last one. profile, spells and new are compared by identity: Rotation.lua rebuilds them
 -- when their contents change. No allocation here.
 local function same(st, last)

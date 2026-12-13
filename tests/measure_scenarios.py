@@ -91,7 +91,13 @@ WRAP = """
     end
 """
 
-PRELUDE = TOOLTIP_PRELUDE + SETTINGS_STUB + MINIMAP_STUB + BAR + trd.RotationDisplay.PLATES + WRAP
+# The mock has no C_Spell.IsSpellUsable. The client has it, and with it the advice checks each spell and the mana
+# recorder in Pulls.lua runs, so the scenarios define one that answers "usable, mana not short".
+USABLE = """
+    C_Spell.IsSpellUsable = function() return true, false end
+"""
+
+PRELUDE = TOOLTIP_PRELUDE + SETTINGS_STUB + MINIMAP_STUB + BAR + trd.RotationDisplay.PLATES + USABLE + WRAP
 
 # Lines run per addon file and per addon function.
 HOOK = """
@@ -207,6 +213,7 @@ class Run:
                     g.fire("UNIT_SPELLCAST_SUCCEEDED", "player", "Cast-3-0-0-0-0-0", self.ids[name])
             if t % 2 == 0:
                 g.fire("UNIT_AURA", "player", {"isFullUpdate": False})
+            g.fire("UNIT_POWER_UPDATE", "player", "MANA")
             g.advance(0.5)
         g.leave_combat()
         for i in (1, 2, 3):

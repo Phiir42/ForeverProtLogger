@@ -11,6 +11,8 @@ local judgedSeal, onCooldown, usable, hasTarget = L.judgedSeal, L.onCooldown, L.
 local scoreDeath, objectives, engaged, isBoss = L.scoreDeath, L.objectives, L.engaged, L.isBoss
 local myAuras, ALL_AURAS, stanceAuras = L.myAuras, L.ALL_AURAS, L.stanceAuras
 
+local PULL_INTERVAL = 0.25           -- seconds between refreshes in a pull when nothing is due sooner
+
 -- Display ------------------------------------------------------------------------------------------------
 
 local frame, lines, title, nextText
@@ -91,10 +93,14 @@ local function build()
             pcall(FPLRotationView.detach)        -- hide whatever attach made before it raised
         end
     end
+    -- Out of combat the panel refreshes once a second. In a pull it refreshes on an event (R.dirty), when the
+    -- next cooldown, seal, Holy Shield or Consecration timer runs out (R.due, set by the refresh), and
+    -- otherwise every PULL_INTERVAL seconds, never more often than every 0.1 s.
     local elapsed = 0
     frame:SetScript("OnUpdate", function(_, dt)
         elapsed = elapsed + (dt or 0)
-        if elapsed < (R.pull and 0.1 or 1) and not R.dirty then return end
+        if not R.dirty and elapsed < (not R.pull and 1 or (R.due and elapsed >= 0.1 and GetTime() >= R.due and 0.1)
+            or PULL_INTERVAL) then return end
         elapsed, R.dirty = 0, false
         local ok, err = pcall(R.refresh)
         if not ok then R.fail(err) end
@@ -108,6 +114,8 @@ local function auraName(a) return type(a) == "table" and type(a.name) == "string
 local function auraRunning(a) return type(a) == "table" and type(a.running) == "string" and a.running or nil end
 
 local STATE, EMPTY = {}, { empty = true }
+-- rule -> ready time and rule -> usable code for the refresh in progress, emptied when the next one starts
+local COOLDOWNS, USABLES = {}, {}
 
 local function draw(state)
     if not R.view then return end
@@ -143,8 +151,11 @@ function R.sample()
             R.pull.sealSample, R.pull.group, R.pull.forecast = nil, nil, nil
         end
         R.engaged_time = now
-        local n = engaged()
         local p = R.pull
+        local before, unsure = p.attackers, p.uncertain
+        local n = engaged()
+        -- A changed count can change the profile, the aura and the advice: the panel follows at once.
+        if n ~= before or p.uncertain ~= unsure then R.dirty = true end
         p.attackers = n
         if n and n > 0 then
             p.peak = math.max(n, p.peak or 0)
@@ -325,6 +336,26 @@ local function openingBand(power, cap)
     end
 end
 
+-- When the advice can next change with no event: the earliest end of a cooldown read this refresh, less the
+-- 0.1 s by which onCooldown counts a spell as ready early, or of the seal, Holy Shield or Consecration.
+local function nextDue()
+    local now, due = GetTime(), nil
+    for _, ready in pairs(COOLDOWNS) do
+        local at = ready - 0.1
+        if at > now and (not due or at < due) then due = at end
+    end
+    local c = R.casts
+    if c then
+        local at = c.seal
+        if at and at > now and (not due or at < due) then due = at end
+        at = c.shield
+        if at and at > now and (not due or at < due) then due = at end
+        at = c.ground
+        if at and at > now and (not due or at < due) then due = at end
+    end
+    R.due = due
+end
+
 function R.refresh()
     local d = data()
     if not frame then return end
@@ -361,7 +392,9 @@ function R.refresh()
     local pick, opening
     local casting
     -- The priority, paired cast and countdown share one reading per spell this refresh.
-    R.cooldowns = {}
+    for rule in pairs(COOLDOWNS) do COOLDOWNS[rule] = nil end
+    for rule in pairs(USABLES) do USABLES[rule] = nil end
+    R.cooldowns, R.usables = COOLDOWNS, USABLES
     if R.pull or why == "target" then
         casting = call("casting", UnitCastingInfo, "player") or call("channel", UnitChannelInfo, "player")
         if not plainString(casting) then casting = nil end
@@ -470,7 +503,7 @@ function R.refresh()
         end
         for k = i + 1, LINES do lines[k]:SetText("") end
     end
-    if not R.view then R.cooldowns = nil; return end
+    if not R.view then nextDue(); R.cooldowns, R.usables = nil, nil; return end
     -- One state table, filled in place: the panel compares it with its own copy of the last one.
     local st = STATE
     st.groundRank = (pick == GROUND or (pick and R.pair == GROUND)) and R.groundRank or nil
@@ -523,7 +556,8 @@ function R.refresh()
                     or "   Judgement on cooldown")
         end
     end
-    R.cooldowns = nil
+    nextDue()
+    R.cooldowns, R.usables = nil, nil
     st.pair, st.opening, st.casting = R.pull and not R.lost and R.pair or nil, opening, casting
     st.profile, st.why, st.pick, st.lost, st.buffs = profile, why, pick, R.lost, not R.pull and not opening and buffs or nil
     st.spells, st.new, st.when, st.compact, st.rows = d.spells, d.new, WHEN, s.compact == true, tonumber(s.rows) or 8

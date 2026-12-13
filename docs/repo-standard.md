@@ -85,17 +85,23 @@ The addon runs in the game's frame loop, so its work per minute is measured, not
 `tests/measure_scenarios.py` plays five scenarios in the mock and counts the Lua lines the addon runs and the
 kilobytes its handlers allocate. These are relative figures from the mock, not frame time on the client.
 
-| Scenario, 60 s | Lines on 10 December (`959516e`) | Lines at 0.5.68 | KB on 10 December | KB at 0.5.68 |
+| Scenario, 60 s | Lines at 0.5.68 | Lines at 0.5.69 | KB at 0.5.68 | KB at 0.5.69 |
 |---|---:|---:|---:|---:|
-| Idle in town | 60,864 | 80,114 | 404 | 355 |
-| Dungeon, out of combat | 68,332 | 87,979 | 609 | 566 |
-| Pull with 3 mobs | 236,900 | 449,011 | 877 | 2,367 |
+| Idle in town | 81,014 | 77,013 | 352 | 294 |
+| Dungeon, out of combat | 88,894 | 84,899 | 566 | 504 |
+| Pull with 3 mobs | 772,611 | 405,870 | 4,588 | 2,221 |
+
+The scenarios answer `C_Spell.IsSpellUsable` and send a power event every half second in the pull, so the advice's
+usability checks and the mana recorder in `Pulls.lua` run as they do in game. Before 0.5.69 the scenarios had no
+such call; on those, the pull ran 236,900 lines and 877 KB on 10 December (`959516e`) and 449,011 lines and
+2,367 KB at 0.5.68.
 
 - A change to code that runs on every panel refresh or every frame (`RotationPanel.lua`, `RotationAdvice.lua`,
   `RotationProfile.lua`, `RotationButtons.lua`, the `OnUpdate` handlers) reports the pull scenario before and
   after in its pull request.
-- The mock has no `C_Spell.IsSpellUsable`, so the mana recorder in `Pulls.lua` (0.5.67) does not run in these
-  scenarios and its cost is not in the table. It reads 12 spells up to five times a second during a pull.
+- Code on those paths defines no function inside a function that runs per pass, and reuses its working tables.
+  State that several helpers share is kept in
+  file-level locals (`pk...` in `RotationAdvice.lua`, the count's state in `RotationProfile.lua`).
 - A recorder added for one measurement is removed when the measurement is done. The mana recorder is such a
   recorder; its removal waits on the comparison described in the [handoff](../workflow/HANDOFF.md).
 
@@ -105,10 +111,6 @@ kilobytes its handlers allocate. These are relative figures from the mock, not f
   the performance report's cast review and "Consecutive pulls", while `model/pull_sim.py` plays whole pulls event
   by event for "Encounter trials" and "Dungeon alternatives". Moving the first group to the pull simulator
   changes results and needs its own comparison on recorded runs.
-- The pull scenario runs 1.9 times the Lua lines and allocates 2.7 times the memory it did on 10 December (table
-  above). `R.pick` in `RotationAdvice.lua` builds two closures and a table on every refresh, and `engaged` in
-  `RotationProfile.lua` two closures and two tables on every count. Removing them means passing their state
-  explicitly, which touches the advice code and needs a check in game.
 - `CHANGELOG.md` entries before 0.5.8 run to several thousand characters each, longer than the rule above allows.
 - `workflow/HANDOFF.md` carries a list of in-game checks for builds 0.5.14 to 0.5.59 that belongs in
   `workflow/IN_GAME_CHECKS.md`.

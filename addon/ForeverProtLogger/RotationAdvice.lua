@@ -10,6 +10,8 @@ local NEEDS_TARGET, secret, note, targetGUID, call = L.NEEDS_TARGET, L.secret, L
 local plainNumber, plainString, settings = L.plainNumber, L.plainString, L.settings
 local judgedSeal = L.judgedSeal
 
+local JUDGEMENTS = { JUDGE, SWIFT }
+
 -- Ready: the game's cooldown when it is readable (a global cooldown alone doesn't count), else the
 -- cooldown the export read from the spellbook, timed from the last cast seen.
 local function cooldownEnd(name, rule, now)
@@ -36,7 +38,9 @@ local function onCooldown(name, rule, now)
     return ready > now + 0.1, ready - now
 end
 
-local function usable(rule)
+-- C_Spell.IsSpellUsable for a rule's spell: can, short of mana, mana confirmed enough. Nil when the answer is
+-- missing or hidden.
+local function readUsable(rule)
     local fn = C_Spell and C_Spell.IsSpellUsable
     if type(fn) ~= "function" then note("usable", "missing"); return nil end
     local ok, can, short = pcall(fn, rule.spell_id)
@@ -51,6 +55,26 @@ local function usable(rule)
     if not secret(can) and can == false then return false, false end
     if not hidden and can == true then return true, false, short == false end
     return nil
+end
+
+-- One reading per spell in a refresh (R.usables, set and cleared with R.cooldowns): the priority, the paired
+-- cast and the seal choice ask about the same spells. The three answers are kept as one number.
+local function usable(rule)
+    local cache = R.usables
+    local code = cache and cache[rule]
+    if not code then
+        local can, short, enough = readUsable(rule)
+        if can == nil then code = 0
+        elseif can == false then code = short and 1 or 2
+        else code = enough and 3 or 4 end
+        if cache then cache[rule] = code else
+            return can, short, enough
+        end
+    end
+    if code == 0 then return nil end
+    if code == 1 then return false, true end
+    if code == 2 then return false, false end
+    return true, false, code == 3
 end
 
 -- A usable, more expensive spell can cover a pair only at confirmed fixed prices.
@@ -284,7 +308,7 @@ local function sealOrder(d, now, seal, debuff, left, mana)
             ((best == "Wisdom" or best == "Hold" or (best == "Late" and seal == FURY and pct <= 30 and left >= 15)) and WISDOM)
         local rule = candidate and d.spells[candidate]
         if rule and rule.cost and d.spells[FURY] and d.spells[FURY].cost then
-            for _, judge in ipairs({ JUDGE, SWIFT }) do
+            for _, judge in ipairs(JUDGEMENTS) do
                 local j = d.spells[judge]
                 local reseal = candidate == WISDOM and (best == "Hold" or best == "Late") and 0 or d.spells[FURY].cost
                 if j and j.cost and mana >= rule.cost + j.cost + reseal
@@ -484,26 +508,93 @@ local function advise(d, profile, now, mana, urgent)
     return selected
 end
 
+-- R.pick's working state. It is kept here, not in locals of R.pick, so that `choose` and `affordable` are built
+-- once: as closures inside R.pick they were made again on every refresh. R.pick sets all of it before use.
+local pkProfile, pkD, pkNow, pkCasts
+local pkMana, pkSeal, pkDebuff, pkTarget, pkDesired, pkUrgent
+local pkUsed = {}
+
+local function affordable(rule)
+    return rule and (not pkMana or not rule.cost or rule.cost <= pkMana) and usable(rule) ~= false
+end
+
+-- The first ability of the profile's priority that can be cast now. `paired` asks for a second cast beside
+-- `first`: "global" one that spends the global cooldown, "off" a Judgement that does not.
+local function choose(preview, paired, keep, first)
+    for _, name in ipairs(pkProfile.priority) do
+        local rule = pkD.spells[name]
+        local skip = pkUsed[name] or not rule or onCooldown(name, rule, pkNow)
+        if paired and rule then
+            if paired == "global" then
+                skip = skip or rule.gcd ~= true
+            else
+                skip = skip or rule.gcd ~= false or (name ~= JUDGE and name ~= SWIFT)
+            end
+        end
+        if not skip and NEEDS_TARGET[name] and not pkTarget then skip = true end
+        if not skip then
+            if SEALS[name] then
+                skip = (pkDesired and name ~= pkDesired) or pkSeal == name or (name == FURY and pkSeal ~= nil and pkDebuff ~= pkSeal)
+                    or (name ~= FURY and pkDebuff == name)
+            elseif name == JUDGE or name == SWIFT then
+                skip = pkSeal == nil or (pkSeal ~= FURY and (pkDebuff == pkSeal or pkUrgent))
+            elseif name == SHIELD then
+                skip = pkCasts.shield ~= nil and pkCasts.shield > pkNow
+            elseif name == GROUND then
+                skip = pkCasts.ground ~= nil and pkCasts.ground > pkNow
+                if R.left and R.pull.attackers == 1 and R.left < 3 then skip = true end
+                if R.mode == "Save mana" and R.pull.attackers == 1 then skip = true end
+                if not skip then
+                    rule = groundChoice(pkD, pkNow, pkMana, pkProfile)
+                    skip = not rule
+                end
+            end
+        end
+        if not skip and (name ~= GROUND or not rule.cost) then
+            local can = usable(rule)
+            if can == false or (name == HAMMER and can == nil) then skip = true end
+        end
+        -- A second highlight spends the global cooldown. During threat recovery
+        -- a verified pair can take precedence over an unpriced spell.
+        if not skip and paired == "global" and (not pkMana or not rule.cost or rule.cost <= pkMana) then
+            if name ~= STRIKE and name ~= SHIELD and name ~= GROUND then return end
+            if pkMana and not rule.cost and not pkUrgent then return end
+        end
+        if not skip and paired and pkMana and (not rule.cost or pkMana - rule.cost < keep) then skip = true end
+        if not skip and paired and not pkMana then
+            skip = usable(rule) ~= true
+            if not skip and first.cost ~= 0 and rule.cost ~= 0 then
+                local reserve = name == GROUND and groundReserve(pkD, pkNow, pkProfile) or keep
+                skip = not coveredPair(pkD, first, rule, reserve)
+            end
+            if skip and paired == "global" then return end
+        end
+        if not skip and (not pkMana or not rule.cost or rule.cost <= pkMana) then
+            if name == GROUND and not preview then
+                R.groundRank, R.groundID = rule.rank, rule.spell_id
+            end
+            return name, rule
+        end
+    end
+end
+
 function R.pick(profile, d, now)
     R.groundRank, R.groundID, R.pair = nil, nil, nil
     R.objective, R.active, R.history, R.budget, R.reserve, R.lead, R.preview, R.reason = nil, nil, nil, nil, nil, nil, nil, nil
     R.cause = nil
-    local mana = R.pull and call("advisor_mana", UnitPower, "player", 0)
-    if not plainNumber(mana) or mana < 0 then mana = nil end
-    local function affordable(rule)
-        return rule and (not mana or not rule.cost or rule.cost <= mana) and usable(rule) ~= false
-    end
+    pkMana = R.pull and call("advisor_mana", UnitPower, "player", 0)
+    if not plainNumber(pkMana) or pkMana < 0 then pkMana = nil end
     local c = R.casts
-    local seal = c.seal and c.seal > now and c.seal_name or nil
-    local debuff = judgedSeal(now)
-    local target = hasTarget()
-    R.left = target and R.lifetime(now) or nil
-    R.mode = target and R.pressure(now) or nil
-    local urgent = R.mode == "Build threat" or R.mode == "Recover threat"
-    if target then profile = advise(d, profile, now, mana, urgent) end
+    pkSeal = c.seal and c.seal > now and c.seal_name or nil
+    pkDebuff = judgedSeal(now)
+    pkTarget = hasTarget()
+    R.left = pkTarget and R.lifetime(now) or nil
+    R.mode = pkTarget and R.pressure(now) or nil
+    pkUrgent = R.mode == "Build threat" or R.mode == "Recover threat"
+    if pkTarget then profile = advise(d, profile, now, pkMana, pkUrgent) end
     -- Before the pull the first cast is the seal: Judgement needs one, and the enemy is not yet in Consecration's
     -- range. The profile's first seal is the one its order was searched with.
-    if target and not R.pull and not seal then
+    if pkTarget and not R.pull and not pkSeal then
         for _, name in ipairs(profile.priority) do
             local rule = SEALS[name] and d.spells[name]
             if rule and affordable(rule) and not onCooldown(name, rule, now) then
@@ -512,23 +603,24 @@ function R.pick(profile, d, now)
             end
         end
     end
-    local desired, hold
+    local hold
+    pkDesired = nil
     if R.pull then R.pull.holdHint = nil end
-    if target then desired, hold = sealOrder(d, now, seal, debuff, not R.history and R.left or nil, mana) end
-    if target and R.pull and not mana and not desired and not urgent then
-        desired = hiddenManaSeal(d, seal, debuff)
-        if desired then R.reason = "Low mana: Wisdom, then Judgement" end
+    if pkTarget then pkDesired, hold = sealOrder(d, now, pkSeal, pkDebuff, not R.history and R.left or nil, pkMana) end
+    if pkTarget and R.pull and not pkMana and not pkDesired and not pkUrgent then
+        pkDesired = hiddenManaSeal(d, pkSeal, pkDebuff)
+        if pkDesired then R.reason = "Low mana: Wisdom, then Judgement" end
     end
-    if not desired and target and R.pull and R.pull.setupJudged and R.pull.setupJudged[targetGUID()]
-        and (not seal or seal == FURY or seal == debuff) then desired = FURY end
+    if not pkDesired and pkTarget and R.pull and R.pull.setupJudged and R.pull.setupJudged[targetGUID()]
+        and (not pkSeal or pkSeal == FURY or pkSeal == pkDebuff) then pkDesired = FURY end
     -- A static Crusader priority must not undo an already judged Fury opener.
     -- A live seal decision can still replace it when enough readings are available.
-    if target and R.pull and not desired and seal == FURY and R.openedFury then desired = FURY end
+    if pkTarget and R.pull and not pkDesired and pkSeal == FURY and R.openedFury then pkDesired = FURY end
     local forced
-    if target and R.pull and seal and (R.prepared == seal or R.kept == seal)
-        and not urgent and now - R.pull.began <= 3 then
-        desired = seal
-        for _, name in ipairs({ JUDGE, SWIFT }) do
+    if pkTarget and R.pull and pkSeal and (R.prepared == pkSeal or R.kept == pkSeal)
+        and not pkUrgent and now - R.pull.began <= 3 then
+        pkDesired = pkSeal
+        for _, name in ipairs(JUDGEMENTS) do
             local rule = d.spells[name]
             if affordable(rule) and not onCooldown(name, rule, now) then forced = name; break end
         end
@@ -544,95 +636,39 @@ function R.pick(profile, d, now)
         R.reason = "Target nearly dead, save mana"
         return
     end
-    if urgent then
-        desired = FURY
-        if seal == FURY then
-            for _, name in ipairs({ JUDGE, SWIFT }) do
+    if pkUrgent then
+        pkDesired = FURY
+        if pkSeal == FURY then
+            for _, name in ipairs(JUDGEMENTS) do
                 local j = d.spells[name]
                 if affordable(j) and not onCooldown(name, j, now) then forced = name; break end
             end
         elseif affordable(d.spells[FURY]) then return FURY end
     end
-    if not forced and desired and desired ~= FURY and desired ~= seal and affordable(d.spells[desired]) then
-        if hold and desired == WISDOM then
+    if not forced and pkDesired and pkDesired ~= FURY and pkDesired ~= pkSeal and affordable(d.spells[pkDesired]) then
+        if hold and pkDesired == WISDOM then
             local guid = targetGUID()
             if guid then R.pull.holdHint = {guid = guid, at = now, ends = now + R.left} end
         end
-        return desired
+        return pkDesired
     end
-    if not forced and not urgent and desired and seal and seal ~= FURY and seal ~= debuff then
-        for _, name in ipairs({ JUDGE, SWIFT }) do
+    if not forced and not pkUrgent and pkDesired and pkSeal and pkSeal ~= FURY and pkSeal ~= pkDebuff then
+        for _, name in ipairs(JUDGEMENTS) do
             local j = d.spells[name]
             if j and not onCooldown(name, j, now) and affordable(j) then return name end
         end
     end
-    if not forced and desired == FURY and seal and seal ~= FURY and seal == debuff and d.spells[FURY]
+    if not forced and pkDesired == FURY and pkSeal and pkSeal ~= FURY and pkSeal == pkDebuff and d.spells[FURY]
         and affordable(d.spells[FURY]) then return FURY end
-    local used = {}
-    local function choose(preview, paired, keep, first)
-        for _, name in ipairs(profile.priority) do
-            local rule = d.spells[name]
-            local skip = used[name] or not rule or onCooldown(name, rule, now)
-            if paired and rule then
-                if paired == "global" then
-                    skip = skip or rule.gcd ~= true
-                else
-                    skip = skip or rule.gcd ~= false or (name ~= JUDGE and name ~= SWIFT)
-                end
-            end
-            if not skip and NEEDS_TARGET[name] and not target then skip = true end
-            if not skip then
-                if SEALS[name] then
-                    skip = (desired and name ~= desired) or seal == name or (name == FURY and seal ~= nil and debuff ~= seal)
-                        or (name ~= FURY and debuff == name)
-                elseif name == JUDGE or name == SWIFT then
-                    skip = seal == nil or (seal ~= FURY and (debuff == seal or urgent))
-                elseif name == SHIELD then
-                    skip = c.shield ~= nil and c.shield > now
-                elseif name == GROUND then
-                    skip = c.ground ~= nil and c.ground > now
-                    if R.left and R.pull.attackers == 1 and R.left < 3 then skip = true end
-                    if R.mode == "Save mana" and R.pull.attackers == 1 then skip = true end
-                    if not skip then
-                        rule = groundChoice(d, now, mana, profile)
-                        skip = not rule
-                    end
-                end
-            end
-            if not skip and (name ~= GROUND or not rule.cost) then
-                local can = usable(rule)
-                if can == false or (name == HAMMER and can == nil) then skip = true end
-            end
-            -- A second highlight spends the global cooldown. During threat recovery
-            -- a verified pair can take precedence over an unpriced spell.
-            if not skip and paired == "global" and (not mana or not rule.cost or rule.cost <= mana) then
-                if name ~= STRIKE and name ~= SHIELD and name ~= GROUND then return end
-                if mana and not rule.cost and not urgent then return end
-            end
-            if not skip and paired and mana and (not rule.cost or mana - rule.cost < keep) then skip = true end
-            if not skip and paired and not mana then
-                skip = usable(rule) ~= true
-                if not skip and first.cost ~= 0 and rule.cost ~= 0 then
-                    local reserve = name == GROUND and groundReserve(d, now, profile) or keep
-                    skip = not coveredPair(d, first, rule, reserve)
-                end
-                if skip and paired == "global" then return end
-            end
-            if not skip and (not mana or not rule.cost or rule.cost <= mana) then
-                if name == GROUND and not preview then
-                    R.groundRank, R.groundID = rule.rank, rule.spell_id
-                end
-                return name, rule
-            end
-        end
-    end
+    pkProfile, pkD, pkNow, pkCasts = profile, d, now, c
+    for name in pairs(pkUsed) do pkUsed[name] = nil end
     local pick, rule
     if forced then pick, rule = forced, d.spells[forced] else pick, rule = choose(false) end
     -- A seal change would change the Judgement. Only pair independent instant casts with Fury active.
-    if R.pull and pick and seal == FURY and (pick == JUDGE or pick == SWIFT or pick == STRIKE
+    if R.pull and pick and pkSeal == FURY and (pick == JUDGE or pick == SWIFT or pick == STRIKE
         or pick == SHIELD or pick == GROUND) then
-        local original = mana
-        if mana and rule.cost then mana = mana - rule.cost end
+        local original = pkMana
+        if pkMana and rule.cost then pkMana = pkMana - rule.cost end
         local keep = pick == GROUND and groundReserve(d, now, profile) or 0
         local pair, second
         if (not original and usable(rule) == true) or (original and rule.cost) then
@@ -640,19 +676,19 @@ function R.pick(profile, d, now)
         end
         if pair then
             R.pair = pair
-            used[pair] = true
-            mana = original and original - second.cost or nil
-        else mana = original end
+            pkUsed[pair] = true
+            pkMana = original and original - second.cost or nil
+        else pkMana = original end
     end
     -- Preview only currently ready follow-ups. Never advance real cooldowns or assume future mana returns.
     if pick and R.active then
         local nextNames = {}
         local name = pick
         for i = 1, 2 do
-            used[name] = true
-            if mana and rule.cost then mana = mana - rule.cost end
-            if SEALS[name] then seal = name end
-            if (name == JUDGE or name == SWIFT) and seal ~= FURY then debuff = seal end
+            pkUsed[name] = true
+            if pkMana and rule.cost then pkMana = pkMana - rule.cost end
+            if SEALS[name] then pkSeal = name end
+            if (name == JUDGE or name == SWIFT) and pkSeal ~= FURY then pkDebuff = pkSeal end
             name, rule = choose(true)
             if not name then break end
             nextNames[i] = name .. (name == GROUND and rule.rank and " (Rank " .. rule.rank .. ")" or "")
