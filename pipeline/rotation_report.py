@@ -14,6 +14,7 @@ import build_item_scores as gear
 from fpl_logs import boss_names, boss_sample_exclusion
 import mana_order
 import rotation_conditions
+import rotation_cumulative
 import rotation_observations as observations
 import seal_planner
 from rotation_ranks import consecration_ranks, _learned
@@ -798,6 +799,15 @@ def apply_timing(table, path):
                     profile["timing"] = fit["factor"]
 
 
+def history_sessions(path, guid):
+    """The dungeon history's sessions for this character, or None."""
+    try:
+        archive = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    return archive["sessions"] if archive.get("guid") == guid and archive.get("version") == 3 else None
+
+
 def enemy_history(path, guid, cap):
     """Use killed, isolated enemies with similar mana capacity. Party size is unknown in this archive."""
     if not path.exists():
@@ -892,9 +902,18 @@ def objective_plans(rules, evidence, seconds, mobs, *, start_fraction=1, ground_
                 results.append(candidate)
     if not candidates:
         return {}
+    # Staying alive comes before speed and mana: Speed and Sustain choose among the plans whose damage taken
+    # is within rotation_cumulative.TAKEN_TOLERANCE of the least, so neither drops Holy Shield to save mana.
+    allowance = rotation_cumulative.TAKEN_TOLERANCE * rules.base_damage_per_second * seconds
+
+    def safe(group):
+        floor = max(c["prevention"] for c in group) - allowance
+        return [c for c in group if c["prevention"] >= floor - 1e-6]
+
+    guarded = safe(guarded) if guarded else guarded
     # Fractional proc totals can differ by floating point summation order.
-    speed = max(candidates, key=lambda c: (round(c["damage"], 6), -round(c["spend"], 6)))
-    sustain = min((c for c in candidates if round(c["damage"] - .9 * speed["damage"], 6) >= 0),
+    speed = max(safe(candidates), key=lambda c: (round(c["damage"], 6), -round(c["spend"], 6)))
+    sustain = min((c for c in safe(candidates) if round(c["damage"] - .9 * speed["damage"], 6) >= 0),
                   key=lambda c: (round(c["spend"], 6), -round(c["damage"], 6)))
     survival = max(candidates, key=lambda c: (round(c["prevention"], 6), round(c["damage"], 6)))
     plans = dict(speed=speed, sustain=sustain, survival=survival)
@@ -959,24 +978,37 @@ def encounter_durations(result):
     return durations
 
 
-def complete_profiles(result, character, enemies=None):
-    """Keep measured priorities and supply missing sizes using the exported character."""
+def complete_profiles(result, character, enemies=None, sessions=None):
+    """Supply every pull size's plans from the exported character. sessions is the dungeon history: with it,
+    each size's order, fight length and enemy come from all recorded pulls (rotation_cumulative) and replace
+    the order fitted to the newest run."""
     import rotation_theory as rt
     profiles = dict(result["profiles"])
     plans, measured, openings = {}, {}, {}
     durations = encounter_durations(result)
 
-    def rules_at(seconds, mobs):
+    def rules_at(seconds, mobs, enemy=None):
         fight = dict({k:character.fight[k] for k in rt.FIGHT_KEYS}, N_MOBS=mobs, T_PULL=seconds)
+        if enemy:
+            fight.update(enemy, MOB_ARMOR=rt.af.mob_armor(enemy["MOB_LVL"]))
         rules, evidence = rt.rules_for(character, character.formula_data(fight), fight,
                                        haste=rt.typical_haste(character.data))
         # The separate seal table handles mana-dependent Wisdom decisions.
         return replace(rules, wisdom=None, actions={k:v for k,v in rules.actions.items() if k != WISDOM}), evidence
 
+    cumulative = rotation_cumulative.build(
+        sessions, character.char["LEVEL"],
+        lambda mobs, enemy: rules_at(30, mobs, enemy)[0]) if sessions else None
+    bands = cumulative["bands"] if cumulative else {}
     reserve = 0
     for label, mobs, seconds in (("1 attacker", 1, 12), ("Single boss", 1, 45),
                                   ("2-4 attackers", 3, 20), ("5+ attackers", 5, 25)):
-        rules, evidence = rules_at(seconds, mobs)
+        enemy = None
+        if label in bands:
+            enemy = bands[label]["fight"]
+            seconds = bands[label]["seconds"]
+            mobs = bands[label]["mobs"] if label != "Single boss" else 1
+        rules, evidence = rules_at(seconds, mobs, enemy)
         if label == "1 attacker":
             # Price one ordinary trash pull before applying a reserve to its own choices.
             unguarded = objective_plans(rules, evidence, seconds, mobs)
@@ -985,7 +1017,7 @@ def complete_profiles(result, character, enemies=None):
         for name, duration in durations.items():
             band = name if ATTACKERS.fullmatch(name) else "Single boss"
             if band == label:
-                fitted, inputs = rules_at(duration, mobs)
+                fitted, inputs = rules_at(duration, mobs, enemy)
                 variants = objective_plans(fitted, inputs, duration, mobs, ground_reserve=reserve)
                 if variants:
                     measured[name] = variants
@@ -1009,7 +1041,17 @@ def complete_profiles(result, character, enemies=None):
                 order.append(HAMMER)
             profiles[label] = dict(priority=order, reserve=best[2], pulls=[], theory=True,
                                    model_seconds=seconds, model_mobs=mobs)
-    return dict(result, profiles=profiles, plans=plans, encounter_plans=measured, opening_plans=openings)
+    for label, band in bands.items():
+        order = list(band["choice"]["priority"])
+        if HAMMER in character.spells:
+            order.append(HAMMER)        # no measured value yet: last, so it never displaces a measured ability
+        names = [label] if label != "Single boss" else [n for n in profiles if not ATTACKERS.fullmatch(n)]
+        for name in names:
+            base = profiles.get(name) or dict(pulls=[], theory=True, model_seconds=band["seconds"],
+                                              model_mobs=band["mobs"])
+            profiles[name] = dict(base, priority=order, reserve=band["choice"]["reserve"])
+    return dict(result, profiles=profiles, plans=plans, encounter_plans=measured, opening_plans=openings,
+                cumulative=cumulative)
 
 
 def ground_plan_report(result):
@@ -1164,8 +1206,12 @@ def main():
             character = rt.Character(data, db, c)
             enemies = enemy_history(args.addon_data.with_name("dungeon-history.json"),
                                     c["character"]["guid"], character.char["MANA"])
-            complete = complete_profiles(result, character, enemies)
+            complete = complete_profiles(result, character, enemies,
+                                         history_sessions(args.addon_data.with_name("dungeon-history.json"),
+                                                          c["character"]["guid"]))
             report += ground_plan_report(complete)
+            if complete["cumulative"]:
+                report += rotation_cumulative.report(complete["cumulative"])
             table = addon_data(complete, c, observations.spell_rules(snap))
             apply_timing(table, args.addon_data.with_name("forecast-validation.json"))
             table["enemies"] = enemies

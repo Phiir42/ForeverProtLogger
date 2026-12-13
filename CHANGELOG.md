@@ -1,5 +1,21 @@
 # Changelog
 
+## 2026-12-13: ability orders from all recorded pulls
+
+- Each pull size's order in `RotationData.lua` now comes from `pipeline/rotation_cumulative.py`. It simulates
+  the candidate orders on fight lengths, enemy counts and starting mana from every dungeon pull in the history,
+  weighted toward the current level, against the enemy level, swing damage and swing rate recorded near that
+  level. It replaces the order fitted to the newest run's pulls and the fixed 12, 20, 25 and 45 second fights.
+- The choice keeps the orders whose damage taken is within 2% of the least, then takes the most threat net of
+  mana. Unspent mana is valued at the share that carries into the next pull times Consecration's return on 2-4
+  attackers. Ties go to less damage taken and an earlier Holy Shield.
+- The Crusader opener is considered only for boss profiles, and its list reads in cast order: Seal of the
+  Crusader, Judgement, Seal of Fury, Swift Judgement.
+- Speed and Sustain plans choose among the plans whose prevention is within the same 2% of the most.
+- The rotation report gains a section with each band's sample, enemy, order, the cost of dropping each ability
+  and a consistency check. `dungeon-history.json` rows carry `level`, `swings` and `raw`; logs still on disk are
+  scanned again once.
+- [AGENTS.md](AGENTS.md) has an evidence section for rules and constants.
 ## 0.5.69 (2026-12-13): less work per second in a pull
 
 - In a pull the rotation panel refreshed ten times a second. It now refreshes on an event (a cast, an aura change,
