@@ -82,4 +82,4 @@ described by [Diátaxis](https://diataxis.fr/) and GitHub's
   pulls. Each is in use; merging them changes results and needs its own comparison on recorded runs.
 - `CHANGELOG.md` entries from 0.5.7 to 0.5.59 are build-by-build work notes, longer than the rule above allows.
 - `docs/parser-validation.md` has about 120 dated sections in one file.
-- `pipeline/mana_audit.py` is exempt from two ruff rules (see `pyproject.toml`).
+- `pipeline/parse_combatlog.py`, `pipeline/rotation_report.py` and `model/pull_sim.py` exceed 1,000 lines.

@@ -12,29 +12,34 @@ def _uncapped(reading):
     return mana is not None and cap is not None and 0 <= mana < cap
 
 
-def _samples(trace, costs):
-    """Reconcile adjacent native samples, including casts without a power block."""
+def _mana_events(trace):
+    """Join readings, casts and gains by native order, including casts without a power block."""
     readings = {r["order"]: r for r in trace.get("mana_readings", ())}
     gains = {e["order"]: e for e in trace["mana_changes"]}
     casts = {i: r for i, r in readings.items() if r.get("player_cast")}
     casts.update({c["order"]: c for c in trace["casts"] if "order" in c})
+    return [(i, readings.get(i), casts.get(i), gains.get(i))
+            for i in sorted(readings.keys() | gains.keys() | casts.keys())]
+
+
+def _samples(events, costs, last):
+    """Reconcile adjacent native samples, including casts without a power block."""
     quiet = dict(seconds=0.0, samples=0, mana=0, positive_steps=Counter())
-    balance = dict(pairs=0, total=max(0, len(readings)-1), change=0, costs=0, gains=0, residual=None)
-    last = trace["carry_in"]["last_spend"]
+    balance = dict(pairs=0, total=0, change=0, costs=0, gains=0, residual=None)
     previous = None
     spent = gained = 0
     eligible, energized = True, False
-    for order in sorted(readings.keys() | gains.keys() | casts.keys()):
+    for order, current, cast, event in events:
         # A power block already includes its energize but precedes payment for its cast.
-        if order in gains:
-            event = gains[order]
+        if event is not None:
             energized = True
             if event.get("amount") is None or event.get("overflow"):
                 eligible = False
             else:
                 gained += event["amount"]
-        current = readings.get(order)
         if current is not None:
+            if previous is not None:
+                balance["total"] += 1
             if (previous and eligible and _uncapped(previous) and _uncapped(current)
                     and previous["mana_max"] == current["mana_max"] and previous["t"] <= current["t"]):
                 delta = current["mana"] - previous["mana"]
@@ -52,8 +57,7 @@ def _samples(trace, costs):
             previous = current
             spent = gained = 0
             eligible, energized = True, False
-        if order in casts:
-            cast = casts[order]
+        if cast is not None:
             # The native cost can precede talent discounts. A zero in the model
             # can also mean the spellbook had no matching cost.
             if cast.get("native_cost") == 0:
@@ -73,13 +77,13 @@ def _samples(trace, costs):
 
 def regeneration_windows(trace, costs, passive, spirit):
     """Reconcile uninterrupted intervals between native payments without replayed refunds."""
-    readings = {r["order"]: r for r in trace.get("mana_readings", ())}
-    gains = {e["order"]: e for e in trace["mana_changes"]}
-    casts = {i: r for i, r in readings.items() if r.get("player_cast")}
-    casts.update({c["order"]: c for c in trace["casts"] if "order" in c})
-    anchor = None
-    for order in sorted(readings.keys() | gains.keys() | casts.keys()):
-        reading, cast, gain = readings.get(order), casts.get(order), gains.get(order)
+    return _regeneration_windows(_mana_events(trace), costs, passive, spirit)
+
+
+def _regeneration_windows(events, costs, passive, spirit):
+    anchor = previous = payment = None
+    logged = 0
+    for order, reading, cast, gain in events:
         if anchor and gain:
             if gain.get("amount") is None or gain.get("overflow"):
                 anchor = None
@@ -109,12 +113,13 @@ def regeneration_windows(trace, costs, passive, spirit):
         logged, previous = 0, reading["t"]
 
 
-def _payment_drops(readings, gains, casts, passive):
+def _payment_drops(events, passive):
     """Estimate debits from the first later reading before spirit recovery can resume."""
     drops, controls = {}, defaultdict(list)
-    pending = previous = None
-    for order in sorted(readings.keys() | gains.keys() | casts.keys()):
-        reading, cast, gain = readings.get(order), casts.get(order), gains.get(order)
+    pending = previous = key = None
+    short = False
+    logged = 0
+    for order, reading, cast, gain in events:
         if pending and gain:
             if gain.get("amount") is None or gain.get("overflow"):
                 pending = None
@@ -146,14 +151,12 @@ def _payment_drops(readings, gains, casts, passive):
 
 def post_payment_windows(trace, passive, spirit):
     """Measure recovery from the first later native balance, without a modeled payment."""
-    readings = {r["order"]: r for r in trace.get("mana_readings", ())}
-    gains = {e["order"]: e for e in trace["mana_changes"]}
-    casts = {i: r for i, r in readings.items() if r.get("player_cast")}
-    casts.update({c["order"]: c for c in trace["casts"] if "order" in c})
-    drops = _payment_drops(readings, gains, casts, passive)
-    paid = anchor = None
-    for order in sorted(readings.keys() | gains.keys() | casts.keys()):
-        reading, cast, gain = readings.get(order), casts.get(order), gains.get(order)
+    events = _mana_events(trace)
+    drops = _payment_drops(events, passive)
+    paid = anchor = previous = None
+    left = right = prior = None
+    logged = 0
+    for order, reading, cast, gain in events:
         if anchor and gain:
             if gain.get("amount") is None or gain.get("overflow"):
                 paid = anchor = None
@@ -599,9 +602,10 @@ def audit(pull, trace):
         elif native_cost:
             last_native = t
     issues = [(t, name, reason) for t, name, reason in pull.actual.issues if "mana short" in reason]
-    quiet, balance = _samples(trace, costs)
-    windows = list(regeneration_windows(trace, costs, pull.rules.base_mana_per_second,
-                                        pull.rules.spirit_mana_per_second))
+    native = _mana_events(trace)
+    quiet, balance = _samples(native, costs, trace["carry_in"]["last_spend"])
+    windows = list(_regeneration_windows(native, costs, pull.rules.base_mana_per_second,
+                                         pull.rules.spirit_mana_per_second))
     comparison = affordability(pull, rows)
     return dict(events=events, issues=issues, quiet=quiet, balance=balance, checks=checks, free_casts=free_casts,
                 regen_windows=windows, affordability=comparison,

@@ -2,6 +2,24 @@
 
 These are observations of the addon running on the Forever client. The [addon design](addon-design.md) lists which API calls are confirmed and which are assumed. [Parser validation](parser-validation.md) compares recorded combat with the logs.
 
+## Mana and spell usability, 13 December 2026
+
+The 0.5.64 save included snapshot 135 on Forever 1.60.1 build 71346.
+Its level 49 maximum mana was 2,075 and full mana was unknown. The
+20 retained rotation summaries matched pulls 345–364 by start time
+within two seconds. All recorded secret advisor mana and plain spell
+usability. Four recorded both values of the shortage flag, three entered
+the hidden Wisdom check, two recorded a reserve rejection and four
+recorded coverage for a paid pair. These groups can overlap.
+
+`Rotation.lua` accumulates labels over each pull. The label `enough`
+only means a plain false shortage flag. It can accompany an unusable
+spell. The summaries omit the spell, timestamp and order of these checks.
+The Wisdom label is recorded before the seal affordability check.
+The world combat probe reported secret mana percent, a built curve and
+an applied mana marker. This confirms the drawing call ran. The visible
+transition still needs inspection. See the [threshold study](parser-validation.md#mana-thresholds-and-swift-judgement-13-december-2026).
+
 ## Zul'Farrak with 0.2.0 (2026-12-09, level 47)
 
 The run recorded 19 pulls and 3 snapshots, with no errors and no blocked calls. The raw output is in `docs/probe/probe-0.2.0.txt`.

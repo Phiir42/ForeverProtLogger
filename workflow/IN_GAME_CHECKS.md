@@ -6,14 +6,25 @@ Forever client. Install the addon with `.\tools\deploy.ps1`, type `/reload`,
 and go through the list. Mark each item with the date and what you saw, or
 write down what was wrong.
 
-## 0.5.63: prep list outdoors
+## 0.5.67
 
-- Outdoors in a party, out of combat, with Lesser Wizard Oil in the bags and no oil on the weapon: the panel lists it. Apply it and the line goes.
-- Leave the party: the prep lines go.
+- [ ] Play normally through a low-mana fight and recovery. Leave the enemy targeted
+  for some of the fight. No test heal is required. Check for Lua errors or pauses.
+  After combat, reload or log out and run the [mana comparison](../docs/pc-tools.md#mana-affordability-mana_probepy).
+  Check for cast times, both mana flags and fixed prices on each Holy Light rank.
+  Inspect disagreements before relying on any new threshold.
+
+## 0.5.66
+
+- [ ] Alone outdoors, check that carried oil and food appear when their effects are missing.
+  Eat Mithril Head Trout for 10 seconds. Well Fed should remove the food line. Apply oil and check
+  that its line disappears. Join and leave a party without changing the reminders.
+- [ ] In `/fpl options`, open **Missing consumables**. Check that the list appears above Settings,
+  excludes carried and active groups, and works with the rotation panel hidden.
 
 ## After 0.5.62 (Rotation.lua split)
 
-- [ ] **Load.** Run `.\tools\deploy.ps1`, close the game fully and start it again. `/fpl` shows 0.5.62 and no Lua
+- [ ] **Load.** Run `.\tools\deploy.ps1`, close the game fully and start it again. `/fpl` shows the installed version and no Lua
   error appears at login. `/fpl rotation show` shows the panel, and the next-ability glow, the prep list and
   `/fpl rotation reads` after one pull work as before.
 
@@ -52,6 +63,7 @@ write down what was wrong.
   highlighted. Clear the target: only missing self-buffs stay highlighted. The Consecration macro button has no
   green border.
 - [ ] **Reason note (0.5.60).** In a pull the panel has a grey note such as "3 attackers   Threat: default".
+  When another enemy joins, the note and badge should change together.
 - [ ] **Taunt note (0.5.60).** In a dungeon party, let an enemy other than your target attack a party member. A red
   note reads "Not on you: <name>   Target it, Judgement", or a count if names are hidden. `/fpl rotation reads`
   lists `loose` when it was shown. If it never shows, the tanking flag on nameplates is hidden in dungeons.
@@ -74,12 +86,10 @@ write down what was wrong.
   different aura up, the notes start with "Aura: <name> (now <running>)" and a
   gold dot. With no aura up, the line ends in "(none up)". Once you switch to
   the named aura, the line goes away.
-- [ ] **Prep reminders.** Out of combat
-  in a dungeon, with no Elixir of Holy Power or food buff up, the notes show
-  "Prep" and lines such as "Elixir of Holy Power (2 in bags)". A line with none
-  in bags is grey, and more than three become "+N more". The block goes away in
-  combat, in the open world, and after "Prep reminders in dungeons" is turned
-  off.
+- [ ] **Prep reminders.** In a dungeon out of combat, check that only carried items appear.
+  Drag the unlocked panel’s bottom-right corner up to limit the rows and check the hidden count.
+  Start combat or disable "Prep reminders" and check that the list disappears.
+
 - [ ] **Prep list contents.** `/dump FPLRotation.prep` out of combat lists an
   armor kit line for a chest, legs, hands or feet item of item level 25 or more
   without a Mystic Thick Armor Kit, unless the score table values the enchant on
@@ -94,9 +104,8 @@ write down what was wrong.
 - [ ] **Prep list from the PC's consumables.** After `deploy.ps1` and a game
   restart with `inputs\AdviceData.lua` built, `/dump FPLAdvice.level` prints a
   number. In a dungeon out of combat, each consumable group with no buff up
-  gets one line: the most valuable of its items in your bags, or with none
-  there the item the PC's buying order names, in grey. Lines for what you carry
-  come first. Drinking an elixir, eating or reading a scroll should remove its
+  shows its most valuable item in your bags. Groups with no carried item stay hidden.
+  Drinking an elixir, eating or reading a scroll should remove its
   group's line; a line that stays means the buff ID in
   `config\consumables.yaml` is not the buff the item gives on Forever. With
   one of them up, `/fpl snapshot`, `/reload` and the next refresh should

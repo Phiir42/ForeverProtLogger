@@ -142,6 +142,15 @@ class LowLevelMobsTest(unittest.TestCase):
         with self.assertRaises(self.m.SurvivalRateError):
             self.m.model(only_stamina_weight=True, **self.low)
 
+    def test_a_damage_floor_scores_the_same_fight(self):
+        floor = dict(self.m.ASSUMPTIONS, NET_FLOOR=self.m.FLOOR_SHARE)
+        r = self.m.model(a=floor, **self.low)
+        survival, threat = r["eff"]["Stamina"][0], r["eff"]["Spell power"][1]
+        self.assertGreater(survival, 0)
+        self.assertGreater(threat, 0)                           # threat keeps its value
+        self.assertGreater(r["eff"]["Dodge (1%)"][0], 0)        # avoidance removes a share of what gets through
+        self.assertEqual(self.m.ASSUMPTIONS["NET_FLOOR"], 0.0)  # off unless a script asks
+
 
 class TheoryTest(unittest.TestCase):
     def setUp(self):

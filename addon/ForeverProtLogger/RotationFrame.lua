@@ -627,9 +627,7 @@ function V.render(st)
         end
         -- The next planned talent while a point is unspent, out of combat. Kept in compact mode: it's an action.
         if st.talent then notes[#notes + 1] = { "talent", "Talent point: " .. tostring(st.talent) } end
-        -- Missing elixirs, food and armor kits, out of combat in an instance. Kept in compact mode, like the aura.
-        -- What the bags hold comes first, then known values, best first; entries without a value keep their order
-        -- after them.
+        -- Show only carried items. Keep the original order for equal or unknown values.
         local prep = st.prep
         if prep and #prep > 0 then
             local order = {}
@@ -637,8 +635,6 @@ function V.render(st)
                 if type(e) == "table" and (tonumber(e.count) or 0) > 0 then order[#order + 1] = i end
             end
             table.sort(order, function(i, j)
-                local ia, ib = (tonumber(prep[i].count) or 0) > 0, (tonumber(prep[j].count) or 0) > 0
-                if ia ~= ib then return ia end
                 local a, b = tonumber(prep[i].value), tonumber(prep[j].value)
                 if a and b and a ~= b then return a > b end
                 if (a ~= nil) ~= (b ~= nil) then return a ~= nil end

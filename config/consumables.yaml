@@ -93,6 +93,9 @@ consumables:
      effect: {Stamina: 15}, text: "well fed and gain 15 Stamina for 15 min"}
   - {name: Smoked Desert Dumplings, item: 20452, level: 45, kind: food, group: food, minutes: 15,
      effect: {Strength: 20}, text: "well fed and gain 20 Strength for 15 min"}
+  # Saved bag tooltip on Forever. Required level from https://foreverdb.net/item/8364.
+  - {name: Mithril Head Trout, item: 8364, level: 25, kind: food, group: food, minutes: 15,
+     effect: {Attack power: 20}, text: "well fed and gain 20 Attack Power for 15 min"}
   - {name: Mightfish Steak, item: 13934, level: 45, kind: food, group: food, minutes: 15,
      effect: {Attack power: 40}, text: "well fed and gain 40 Attack Power for 15 min"}
   - {name: Grilled Squid, item: 13928, level: 35, kind: food, group: food, minutes: 15,

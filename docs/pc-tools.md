@@ -2,6 +2,36 @@
 
 The Python scripts that read the native combat log and the SavedVariables, and the model modes that use their output. The [README](../README.md) covers install, gear scores and commands.
 
+## Mana affordability (`mana_probe.py`)
+
+After a session and logout or UI reload, run from the repository root
+
+```powershell
+.\.venv\Scripts\python.exe pipeline\mana_probe.py > inputs\mana-probe.json
+```
+
+The default inputs are the configured SavedVariables and native log directory.
+To compare a backup, pass the save path followed by one or more log files or
+directories. Include archived logs explicitly when needed. The report reads
+[mana probe rows](savedvariables-schema.md#mana-affordability) and does not
+change the save, logs or rotation. A save without probes produces an error.
+
+The tool estimates the clock offset per pull using unique nearby player
+successes of the same spell. It rejects inconsistent offsets, requires
+two distinct native timestamps for coarse clocks and accepts a single
+anchored match only within 100 ms. It excludes readings within 250 ms
+of player casts or recorded resource changes and windows with changing
+mana or maximum. `bracketed` requires matching player readings before and
+after the sample within 250 ms. `nearby` has only one side within 100 ms.
+Treat nearby results as weaker evidence. Neither rules out unlogged changes.
+
+Check `totals` for missing matches and capture limits. Each spell's
+`flags_*` counts include all rows. Comparison counts require a learned
+rank in the preceding snapshot, a recorded fixed cost and either usable
+with explicit no shortage or a shortage without a contradictory positive
+usability result. Inspect `conflicts` for timing, discounts and target
+conditions. Zero conflicts with no shortage samples cannot validate a rank.
+
 ## Combat log parser (`parse_combatlog.py`)
 
 Setup, once:
@@ -552,7 +582,12 @@ Writes `AdviceData.lua` (`FPLAdvice`), the table the addon reads for the talent 
 
 The talent search takes a minute or more, so `--plan` names a file that keeps the order between runs. The order is searched again when the file is missing or another character's, when the saved build is neither the plan's start nor the build after one of its steps, or when the character is three levels past the level the plan was made at. `--replan` searches it whatever the file holds, and `--jobs` (default 2) is the number of processes the search uses. Without `--plan` every run searches. `--kept` names a file that stores the consumable groups of the last run that had values. When the model has no values for an export, because healing covers all the damage of its pulls, the table takes the stored groups for the same character within three levels, and the output line says so.
 
-A group lists only the consumables the addon can tell are up: those with a buff ID in `config\consumables.yaml`, and food, where any Well Fed buff counts. Weapon oils and sharpening stones are left out, and so is a consumable whose buff the export would stop on. `--budget GOLD` (default 0.5) is the gold per hour the buying order may spend; a group's item within it is the one the addon names when the bags hold none of the group. `--prices` and `--realm` are as in `consumables.py`; without a price file the groups name nothing to buy. `--sv` names another SavedVariables file.
+The table covers foods, weapon oils and consumables with buff IDs the exporter recognizes.
+The addon checks Well Fed for food and the main-hand temporary enchant for oils. Sharpening stones
+and weightstones depend on weapon type and are omitted. `--budget GOLD` (default 0.5) limits the
+buying plan in gold per hour. The [missing consumables list](user-guide.md#prep-and-talents) distinguishes
+budget picks from alternatives. Without prices there are no budget picks. `--prices` and `--realm`
+work as in `consumables.py`. Use `--sv` for another SavedVariables file.
 
 The table holds the character's GUID, and the addon ignores another character's. `fpl_refresh.py` runs this script after the rotation orders.
 
