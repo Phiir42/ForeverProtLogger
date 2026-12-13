@@ -1,5 +1,15 @@
 # Changelog
 
+## 2026-12-13: Touch of the Grave and Hammer of Wrath in the simulator
+
+- The pull simulator rolls Touch of the Grave (20% for each attack, 15 s apart, 4% of maximum health) and
+  casts Hammer of Wrath with its cast time: nothing is dodged, parried or blocked during the cast and the
+  swing timer starts again at its end.
+- The health audit's recorded-cast comparison reports both effects left out, generated and supplied
+  from the log.
+- The rotation table leaves Hammer of Wrath out of a pack order when a paired check on every qualifying
+  pull finds more damage taken or no more threat net of mana.
+
 ## 2026-12-13: live pack simulations and replay corrections
 
 - Gear tables sample block outcomes during fights with finite enemy HP. Rotation tables compare

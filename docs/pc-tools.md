@@ -813,8 +813,10 @@ a positive trial count with `--runs` to compare simulated damage and death times
 This second check includes complete pulls where the recorded hits fall short of maximum HP.
 Kill errors compare the mean simulated death time for each enemy with its last killing blow.
 The damage comparison successively adds facing, recorded defender armor, base hit sizes and
-switches back to previously attacked targets. A separate conditional comparison supplies the
-recorded hits for Touch of the Grave and Hammer of Wrath. The shared search never uses those hits.
+switches back to previously attacked targets. The simulator generates Touch of the Grave and
+Hammer of Wrath. `generated` compares their hits and damage with the log, `without_grave_and_hammer`
+repeats the replay with both left out, and a conditional comparison supplies their recorded hits
+with generation off. The shared search never uses those hits.
 
 ## Gear comparison (gear_comparison.py)
 
