@@ -206,7 +206,9 @@ Each cast is a pair of time and spell ID (zero if unreadable).
 
 Each row holds time, reason and a compact string. Reasons are `start`,
 `cast` (first frame after success), `after` (at least 250 ms after the
-latest success) and `update` (changed state or one second since last save).
+latest success) and `update` (a changed flag or target, or one second since
+the last save). Prices are read when a row is saved, so a price that changes
+with no flag change shows in the next row, at most a second later.
 Power events trigger at most five ordinary checks per second. Casts can
 trigger additional checks. The prefix before the colon describes the target
 (`n` absent, `1` attackable, `0` otherwise, `s` hidden, `?` unknown).
