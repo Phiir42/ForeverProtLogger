@@ -60,7 +60,7 @@ class BarFreshness(display.Base):
             end
         """
 
-    def test_macro_border_survives_stopped_animation_and_clears_on_slot_reuse(self):
+    def test_macro_button_has_no_border_of_its_own_and_clears_on_slot_reuse(self):
         g = self.pull(self.RANKS + """
             local read = GetActionInfo
             GetActionInfo = function(slot)
@@ -73,15 +73,13 @@ class BarFreshness(display.Base):
         for spell, key in ((None, "normal"), (26573, "SHIFT"), (20116, "CTRL")):
             self.assertEqual(g.G.highlight(spell), key)
             glow = r.glows[g.G.ActionButton1]
-            glow.anim.Stop(glow.anim)
-            self.assertTrue(glow.macroBorder.IsShown(glow.macroBorder))
+            self.assertIsNone(glow.macroBorder)
         r.glow(None)
         self.assertFalse(self.lit("ActionButton1"))
         g.lua.execute("replaced = true; TestSlots[1] = TestSlots[2]")
         g.fire("UPDATE_MACROS")
         r.glow("Holy Shield")
         self.assertTrue(self.lit("ActionButton1"))
-        self.assertFalse(glow.macroBorder.IsShown(glow.macroBorder))
 
     def test_learning_a_new_rank_does_not_upgrade_an_explicit_macro(self):
         g = self.pull(self.RANKS + """
@@ -141,7 +139,7 @@ class BarFreshness(display.Base):
         """)
         g.fire("UPDATE_MACROS")
         self.assertEqual(g.G.highlight(None), "normal")
-        self.assertIsNotNone(g.G.FPLRotation.glows[g.G.ActionButton1].macroBorder)
+        self.assertTrue(self.lit("ActionButton1"))
         self.assertEqual(g.G.highlight(26573), "off")
         self.assertIn("rank missing", g.G.FPLRotation.pull.reads.ground_button)
 

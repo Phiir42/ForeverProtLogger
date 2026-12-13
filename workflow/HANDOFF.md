@@ -6,6 +6,12 @@ was checked, what remains open, and the next action. Link to the relevant
 diff, issue, or project document. Remove the entry when the work is resolved.
 See the [shared instructions](../AGENTS.md) for review and test conventions.
 
+## Branch `codex/integration` (PR 80), 13 December 2026
+
+Claude Code committed the uncommitted work from `C:\CharacterExport` (`local/integration` at `8dac714`, 115 files) as `c95882a`, merged master `f4b812c` (PRs 70 to 79) into it and added addon 0.5.60. The suite ran 1,560 tests in a Linux container with 29 skips for missing local recordings and two `test_mock_selftest` failures from LF line endings that also fail on master there. Not run: the tests that need the PC's recordings, and any in-game check of 0.5.60 (see [in-game checks](IN_GAME_CHECKS.md)). `C:\CharacterExport` is unchanged and still holds the same work uncommitted with 0.5.59 installed. Next action: Chris reviews PR 80; then switch that checkout to the branch, run the suite there and deploy.
+
+Open from the merge: `defense_calibration.py` and the other fits were written against a model where every swing could be blocked, and are not re-derived with master's share of swings from behind. The view's prep sort still orders by "in the bags first", which no longer matters because lines with no item in the bags are not shown.
+
 ## Live verification and remaining mana differences
 
 End of day on `local/integration` at `8dac714` with uncommitted changes. Codex installed 0.5.59, verified all 17 files and left the refresh watcher running. The full suite ran 1,415 tests with two skips for missing Zul'Farrak recordings. See [selected target aggro losses](../docs/parser-validation.md#selected-target-aggro-losses-12-december-2026) for `Pulls.lua`, `pipeline/performance_report.py`, `tests/test_addon.py` and `tests/test_performance_report.py`. No client reload was issued. Check `/fpl threat` after the next party pull. Autonomous development stopped at the user's request.

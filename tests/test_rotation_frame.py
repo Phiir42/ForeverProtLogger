@@ -265,6 +265,80 @@ class StyledDisplay(StyledBase):
         g.advance(0.5)
         self.assertEqual(g.G.FPLRotationView.drawn, drawn)
 
+    def test_a_note_says_what_set_the_list_and_the_objective(self):
+        g = self.start(HIDDEN_COOLDOWNS + display.RotationDisplay.PLATES + self.TARGET_PLATE)
+        g.setTarget({})
+        self.assertFalse(any("attacker" in n for n in self.notes()))       # out of combat: no such note
+        g.enter_combat()
+        self.show_plates(3)
+        g.advance(0.2)
+        self.assertIn("3 attackers", self.notes())                         # a list without objective plans
+        g.lua.execute("for _, p in ipairs(FPLRotation.d.profiles) do p.variants = { threat = p, speed = setmetatable({}, { __index = p }) } end")
+        self.assertIn("3 attackers   Threat: default", self.notes())
+        g.slash("/fpl rotation objective speed")
+        self.assertIn("3 attackers   Speed: chosen", self.notes())
+        g.slash("/fpl rotation objective sustain")
+        self.assertIn("3 attackers   Threat: no sustain plan", self.notes())
+        g.slash("/fpl rotation objective auto")
+        g.slash("/fpl rotation 2-4")
+        self.assertIn("Pull size chosen   Threat: default", self.notes())
+        g.slash("/fpl rotation compact")
+        self.assertFalse(any("Pull size chosen" in n for n in self.notes()))
+        self.assertEqual(g.errors, [])
+
+    LOOSE = """
+        IsInRaid = function() return false end
+        IsInGroup = function() return true end
+        GetNumSubgroupMembers = function() return 2 end
+        UnitAffectingCombat = function() return true end
+        local threat, isUnit, name = UnitDetailedThreatSituation, UnitIsUnit, UnitName
+        UnitDetailedThreatSituation = function(who, unit)
+            if who == "player" and TestLoose[unit] then
+                if TestLoose.secret then return Mock.secret("boolean", false), 1 end
+                return false, 1, 40, 40, 400
+            end
+            return threat(who, unit)
+        end
+        UnitIsUnit = function(a, b)
+            if TestLoose[a] and b == "target" then return false end
+            if type(a) == "string" and TestLoose[a:gsub("target$", "")] and a:find("target$") then return b == "party2" end
+            return isUnit(a, b)
+        end
+        UnitName = function(unit)
+            if TestLoose[unit] then
+                if TestLoose.hidden then return Mock.secret("string", "x") end
+                return "Sandfury Witch Doctor"
+            end
+            return name(unit)
+        end
+        TestLoose = {}
+    """
+
+    def test_an_enemy_on_a_party_member_gets_a_taunt_note(self):
+        g = self.start(HIDDEN_COOLDOWNS + display.RotationDisplay.PLATES + self.TARGET_PLATE + self.LOOSE)
+        g.setTarget({})
+        g.enter_combat()
+        self.show_plates(3)
+        self.assertFalse(any(n.startswith("Not on you") for n in self.notes()))
+        g.lua.execute('TestLoose.nameplate2 = true; FPLRotation.casts.seal_name, FPLRotation.casts.seal = "Seal of Fury", GetTime() + 20')
+        g.advance(0.6)
+        self.assertIn("Not on you: Sandfury Witch Doctor   Target it, Judgement", self.notes())
+        g.lua.execute("FPLRotation.casts.seal = nil")
+        g.advance(0.6)
+        self.assertIn("Not on you: Sandfury Witch Doctor   Target it, Seal of Fury, Judgement", self.notes())
+        g.lua.execute("TestLoose.hidden = true")                        # names are hidden in a dungeon
+        g.advance(0.6)
+        self.assertTrue(any(n.startswith("Not on you: 1 enemy ") for n in self.notes()))
+        g.lua.execute("TestLoose.nameplate3 = true")
+        g.advance(0.6)
+        self.assertTrue(any(n.startswith("Not on you: 2 enemies ") for n in self.notes()))
+        g.slash("/fpl rotation compact")                                # an action: kept in compact mode
+        self.assertTrue(any(n.startswith("Not on you: 2 enemies ") for n in self.notes()))
+        g.lua.execute("TestLoose.secret = true")                        # a hidden tanking flag counts nothing
+        g.advance(0.6)
+        self.assertFalse(any(n.startswith("Not on you") for n in self.notes()))
+        self.assertEqual(g.errors, [])
+
     def test_badge_count_with_a_boss_and_a_new_pull(self):
         g = self.start(HIDDEN_COOLDOWNS + display.RotationDisplay.PLATES + self.TARGET_PLATE)
         g.setTarget({})

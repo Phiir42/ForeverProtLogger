@@ -20,7 +20,8 @@ local C = {
     -- The suggestion's glow matches the action bar glow: gold for the proc flipbook, green for the plain outline.
     glow = { proc = { 1, 0.82, 0.2 }, outline = { 0.25, 1, 0.38 } },
     notes = { mana = { 0.56, 0.72, 1 }, new = { 1, 0.75, 0.25 }, aura = { 0.79, 0.70, 0.48 },     -- each note's dot
-              prep = { 0.55, 0.85, 0.65 }, talent = { 1, 0.75, 0.25 } },
+              prep = { 0.55, 0.85, 0.65 }, talent = { 1, 0.75, 0.25 },
+              why = { 0.6, 0.6, 0.6 }, taunt = { 1, 0.35, 0.3 } },
 }
 local function rgb(c) return c[1], c[2], c[3] end
 local function rgba(c) return c[1], c[2], c[3], c[4] or 1 end
@@ -469,7 +470,8 @@ local function same(st, last)
         or st.compact ~= last.compact or st.rows ~= last.rows or st.width ~= last.width
         or st.aura ~= last.aura or st.aura_running ~= last.aura_running or st.eui ~= last.eui
         or st.pick ~= last.pick or (st.lost and true) ~= (last.lost and true) or st.spells ~= last.spells
-        or st.new ~= last.new or st.when ~= last.when or st.talent ~= last.talent then
+        or st.new ~= last.new or st.when ~= last.when or st.talent ~= last.talent
+        or st.because ~= last.because or st.taunt ~= last.taunt then
         return false
     end
     local a, b = st.buffs, last.buffs
@@ -592,6 +594,9 @@ function V.render(st)
             local rank = st.pair == "Consecration" and st.groundRank
             ui.name:SetText(ui.name:GetText() .. " + " .. st.pair .. (rank and " (Rank " .. rank .. ")" or ""))
         end
+        -- An enemy on a party member comes first: it is an action. Then why this list is the one shown.
+        if st.taunt then notes[#notes + 1] = { "taunt", st.taunt } end
+        if st.because and not st.compact then notes[#notes + 1] = { "why", st.because } end
         if st.advisor then
             ui.sub:SetText((st.left and "~" .. st.left .. "s left  " or "") .. st.advisor)
             if st.preview then notes[#notes + 1] = { "aura", st.preview } end

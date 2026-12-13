@@ -291,6 +291,8 @@ A separate test replaced the macro with Holy Shield and checked that the
 button could still glow without the macro border. The mock checks frame
 state. The border's appearance on the Forever client remains unverified.
 
+0.5.60 removed the border. The macro button gets the regular highlight alone.
+
 ## Trash attacker overlap, 12 December 2026
 
 In Wailing Caverns snapshot 73, pull 36, the first Deviate Shambler died

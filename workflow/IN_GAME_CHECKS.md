@@ -37,6 +37,13 @@ write down what was wrong.
 - [ ] **Glow colour.** In a pull, the glow around the big icon matches the action
   bars: gold with the proc animation, or green if the bars use the plain outline.
   `/fpl rotation check` reports which style the bars use.
+- [ ] **Out-of-combat highlight (0.5.60).** Out of combat, target a living enemy: the next ability's button is
+  highlighted. Clear the target: only missing self-buffs stay highlighted. The Consecration macro button has no
+  green border.
+- [ ] **Reason note (0.5.60).** In a pull the panel has a grey note such as "3 attackers   Threat: default".
+- [ ] **Taunt note (0.5.60).** In a dungeon party, let an enemy other than your target attack a party member. A red
+  note reads "Not on you: <name>   Target it, Judgement", or a count if names are hidden. `/fpl rotation reads`
+  lists `loose` when it was shown. If it never shows, the tanking flag on nameplates is hidden in dungeons.
 - [ ] **Fade.** Out of combat with no target, the panel drops to 60% opacity.
   It returns to full within a second of targeting an enemy, and stays at full in
   combat. `/fpl rotation fade` turns the fade off, and typing it again turns it

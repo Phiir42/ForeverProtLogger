@@ -1109,8 +1109,9 @@ class RotationDisplay(Base):
         g = self.start(HIDDEN_COOLDOWNS + self.BAR)
         g.lua.execute(f"TestSlots[1] = {self.ids['Consecration']}; TestSlots[2] = {self.ids['Seal of Fury']}")
         g.fire("ACTIONBAR_SLOT_CHANGED", 0)
+        self.assertEqual(self.glowing(), [])                           # out of combat with no enemy targeted
         g.setTarget({})
-        self.assertEqual(self.glowing(), [])                           # out of combat: no rotation glow
+        self.assertEqual(self.glowing(), [1])                          # an enemy targeted: Consecration
         g.enter_combat()
         self.assertEqual(self.glowing(), [1])                          # Consecration
         R = g.G.FPLRotation

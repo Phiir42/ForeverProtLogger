@@ -856,13 +856,16 @@ local function advise(d, profile, now, mana, urgent)
         variants = profile.openingVariants and profile.openingVariants[p.openingBand] or profile.encounterVariants
     end
     local projected = remaining(projectedSpend(variants.speed or profile.variants.speed))
-    if urgent then key = "threat"
+    -- The cause of the objective, in words for the panel.
+    local cause = "chosen"
+    if urgent then key, cause = "threat", "party threat"
     elseif key == "auto" then
-        if low then key = "survival"
-        elseif p.uncertain or not p.attackers or p.attackers == 0 then key = "threat"
-        elseif R.mode == "Save mana" or (solo and projected and projected < reserve) then key = "sustain"
-        elseif solo and easy then key = "speed"
-        else key = "threat" end
+        if low then key, cause = "survival", "health under 35%"
+        elseif p.uncertain or not p.attackers or p.attackers == 0 then key, cause = "threat", "count uncertain"
+        elseif R.mode == "Save mana" then key, cause = "sustain", "party threat is low"
+        elseif solo and projected and projected < reserve then key, cause = "sustain", "mana for the next pull"
+        elseif solo and easy then key, cause = "speed", "solo, enemy 8+ levels lower"
+        else key, cause = "threat", "default" end
     end
     local planKey = key
     if key == "sustain" and mana and variants.reserved_sustain
@@ -870,8 +873,8 @@ local function advise(d, profile, now, mana, urgent)
         planKey = "reserved_sustain"
     end
     local selected = variants[planKey] or profile.variants[key] or profile
-    if selected == profile then key = "threat" end
-    R.objective, R.active = key, selected
+    if selected == profile and key ~= "threat" then key, cause = "threat", "no " .. key .. " plan" end
+    R.objective, R.active, R.cause = key, selected, cause
     local spend = projectedSpend(selected)
     local opening = p.accuracy and p.accuracy.duration
     if opening and not opening.objective and profile.label == p.opening and elapsed <= 1 and spend then
@@ -903,6 +906,7 @@ end
 function R.pick(profile, d, now)
     R.groundRank, R.groundID, R.pair = nil, nil, nil
     R.objective, R.active, R.history, R.budget, R.reserve, R.lead, R.preview, R.reason = nil, nil, nil, nil, nil, nil, nil, nil
+    R.cause = nil
     local mana = R.pull and call("advisor_mana", UnitPower, "player", 0)
     if not plainNumber(mana) or mana < 0 then mana = nil end
     local function affordable(rule)
@@ -1092,9 +1096,31 @@ local function engaged()
     end
     local units, byGUID = {}, {}
     local known, uncertain = false, false
+    local party = call("raid", IsInRaid) == false and call("party_size", GetNumSubgroupMembers)
+    if not plainNumber(party) or party < 1 or party > 4 then party = nil end
+    local loose, looseName = 0, nil
+
+    -- An enemy with a plate, other than the target, that attacks a party member while the client says the
+    -- player is not tanking it. Judgement with Seal of Fury taunts it. Every reading can be hidden in a
+    -- dungeon; a hidden one counts nothing.
+    local function straying(unit)
+        local ok, tanking = pcall(UnitDetailedThreatSituation, "player", unit)
+        if not ok or secret(tanking) or tanking ~= false then return end
+        if call("loose_target", UnitIsUnit, unit, "target") ~= false then return end
+        if call("loose_combat", UnitAffectingCombat, unit) ~= true then return end
+        for i = 1, party do
+            if call("loose_victim", UnitIsUnit, unit .. "target", "party" .. i) == true then
+                loose = loose + 1
+                local name = call("loose_name", UnitName, unit)
+                if loose == 1 and plainString(name) then looseName = name end
+                return
+            end
+        end
+    end
 
     local function observe(unit, source)
         if call(source .. "_dead", UnitIsDead, unit) then return end
+        if party and source == "plate" then straying(unit) end
         local active = onThreat(unit, source .. "_threat")
         if active ~= nil then known = true end
         local estimated = false
@@ -1164,6 +1190,8 @@ local function engaged()
     end
     R.pull.uncertain = uncertain
     R.pull.partial = R.pull.partial or uncertain
+    R.pull.loose, R.pull.looseName = loose > 0 and loose or nil, loose == 1 and looseName or nil
+    if loose > 0 then note("loose", looseName and "named" or "counted") end
     if count > 1 then R.pull.hadPack = true end
     if uncertain then note("count_source", "partial") end
     return known and count or nil
@@ -1594,7 +1622,7 @@ local function buttonsByName()
     for slot in pairs(resolvedSlots) do resolvedSlots[slot] = nil end
     R.slots_changed = nil
     local map, ids = R.bar or {}, R.bar_ids or {}           -- refilled in place
-    local modifiers, parsed, groundMacros = {}, {}, {}
+    local modifiers, parsed = {}, {}
     for _, buttons in pairs(map) do for k = #buttons, 1, -1 do buttons[k] = nil end end
     for button in pairs(ids) do ids[button] = nil end
     for _, button in ipairs(candidates()) do
@@ -1607,7 +1635,6 @@ local function buttonsByName()
             if parsed[macro] then name = GROUND end
         end
         if name then
-            if name == GROUND and (macro or resolvedSlots[slot]) then groundMacros[button] = true end
             map[name] = map[name] or {}
             table.insert(map[name], button)
             ids[button] = id
@@ -1617,7 +1644,6 @@ local function buttonsByName()
     for name, buttons in pairs(map) do if #buttons == 0 then map[name] = nil end end
     R.bar, R.bar_ids, R.bar_time = map, ids, now
     R.groundModifiers = modifiers
-    R.groundMacros = groundMacros
     R.blockedKeys = R.groundBindings(modifiers)
     return map
 end
@@ -1682,14 +1708,6 @@ end
 
 local function showGlow(button, key)
     local g = glowOf(button)
-    if g.tex and R.groundMacros and R.groundMacros[button] then
-        if not g.macroBorder then
-            g.macroBorder = CreateFrame("Frame", nil, g)
-            g.macroBorder:SetAllPoints(g)
-            outline(g.macroBorder)
-        end
-        g.macroBorder:Show()
-    elseif g.macroBorder then g.macroBorder:Hide() end
     if type(key) == "string" then
         if not g.modifier then
             g.modifier = g:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
@@ -2883,7 +2901,7 @@ function R.refresh()
         end
     end
     -- Aura changes can be made during a pull. Other self-buffs and opening seals are for before combat.
-    local glowing = { pick }
+    local glowing, buffs = { pick }
     if R.pull then
         R.prep = nil
         if pick and R.pair and not R.lost then glowing[#glowing + 1] = R.pair end
@@ -2892,15 +2910,15 @@ function R.refresh()
     end     -- consumables and kits are for before the pull
     if not R.pull then
         local okB, need = pcall(R.buffs, profile)
-        glowing = okB and need or {}
+        buffs = okB and need or {}
+        glowing = buffs
         if not okB then R.glow_error = tostring(need) end
-        if opening then
-            local combined = {}
-            if pick and SEALS[pick] then combined[1] = pick end
-            for _, buff in ipairs(glowing) do combined[#combined + 1] = buff end
-            glowing = combined
+        -- With a living enemy targeted, the next ability glows beside the missing self-buffs.
+        if pick and (opening or hasTarget()) then
+            glowing = { pick }
+            for _, buff in ipairs(buffs) do glowing[#glowing + 1] = buff end
         end
-        if plain and not casting and not opening and #glowing > 0 then nextText:SetText("Before the pull: " .. table.concat(glowing, ", ")) end
+        if plain and not casting and not opening and #buffs > 0 then nextText:SetText("Before the pull: " .. table.concat(buffs, ", ")) end
     end
     local ok, hint = pcall(R.glow, glowing)
     if not ok then R.glow_error = tostring(hint) end
@@ -2968,9 +2986,30 @@ function R.refresh()
         end
         if #timers > 0 then st.timers = table.concat(timers, "|") end
     end
+    -- Why this list: what set the pull size, then the objective and its cause.
+    st.because, st.taunt = nil, nil
+    if R.pull and not R.lost then
+        local source = why == "chosen" and "Pull size chosen" or why == "boss" and "Boss"
+            or why == "auto" and st.count and (st.count == 1 and "1 attacker" or st.count .. " attackers")
+            or "Count unknown"
+        st.because = source .. (R.objective and ("   " .. objectives[R.objective] .. ": " .. (R.cause or "chosen")) or "")
+        local p = R.pull
+        if p.loose then
+            local now = GetTime()
+            local ready
+            for _, name in ipairs({ JUDGE, SWIFT }) do
+                local rule = d.spells[name]
+                if rule and not onCooldown(name, rule, now) then ready = ready or name end
+            end
+            local fury = R.casts.seal and R.casts.seal > now and R.casts.seal_name == FURY
+            st.taunt = "Not on you: " .. (p.looseName or (p.loose == 1 and "1 enemy" or p.loose .. " enemies"))
+                .. (ready and fury and ("   Target it, " .. ready) or ready and "   Target it, Seal of Fury, " .. ready
+                    or "   Judgement on cooldown")
+        end
+    end
     R.cooldowns = nil
     st.pair, st.opening, st.casting = R.pull and not R.lost and R.pair or nil, opening, casting
-    st.profile, st.why, st.pick, st.lost, st.buffs = profile, why, pick, R.lost, not R.pull and not opening and glowing or nil
+    st.profile, st.why, st.pick, st.lost, st.buffs = profile, why, pick, R.lost, not R.pull and not opening and buffs or nil
     -- The badge shows the count only in auto mode, so only then is it part of the state.
     local pull = why == "auto" and (R.pull or R.last)
     st.count = pull and pull.attackers or nil

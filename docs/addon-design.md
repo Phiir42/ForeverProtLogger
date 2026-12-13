@@ -450,7 +450,8 @@ talent line and the consumables of the prep list come from a third table, `FPLAd
 - **Action bar.** The next ability's buttons get the retail proc highlight: a looping flipbook of the client's
   `UI-HUD-ActionBar-Proc-Loop-Flipbook` atlas (6 x 5 frames, 1 s a loop, 1.4 times the button), in a child frame the
   module creates 40 levels above the button (above EllesmereUI's borders). Without that atlas or flipbook animations
-  it draws a green outline. The button itself is never changed. Buttons are found by name (default bars, Bartender4,
+  it draws a green outline. Out of combat the highlight is for the missing self-buffs, and with a living enemy
+  targeted also for the next ability. The button itself is never changed. Buttons are found by name (default bars, Bartender4,
   ElvUI, EllesmereUI's `EABButton1`-`180`) and then across the whole UI (`EnumerateFrames`); only shown buttons are
   outlined, since a bar addon hides Blizzard's. A button's slot is its "action" attribute (EllesmereUI rewrites it
   when a bar pages), LibActionButton's `_state_action`, or, out of combat only, its `action` field (protected in

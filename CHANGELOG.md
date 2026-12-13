@@ -7,7 +7,16 @@ Two builds carried the number 0.5.7: master's, with the talent line, and the one
 
 ### In game
 
-@@LUA@@
+- The Consecration macro button has no green border. It gets the same highlight as every other button, with SHIFT
+  or CTRL over it for ranks 1 and 2.
+- Out of combat with a living enemy targeted, the next ability's buttons are highlighted beside the missing
+  self-buffs. With no enemy targeted only the self-buffs are highlighted.
+- In a pull the panel has a grey note that says what set the list and the objective, such as
+  "3 attackers   Threat: default" or "1 attacker   Sustain: mana for the next pull". Compact mode hides it.
+- In a party, a red note names an enemy that attacks a party member while the client says you are not tanking it:
+  "Not on you: Sandfury Witch Doctor   Target it, Judgement". It counts enemies with a nameplate other than your
+  target, shows a count when the name is hidden or there are several, and shows nothing when the tanking flag is
+  hidden. The addon does not change your target. Mock-tested only.
 - The rotation panel shows the talent line and reads the PC's consumable advice (`AdviceData.lua`) beside the
   0.5.59 panel. The prep list shows only consumables that are in the bags, as in 0.5.59, so the PC's advice
   chooses and orders the lines and an advised consumable that is not in the bags gets no line.
