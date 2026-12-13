@@ -1,0 +1,16 @@
+# Tool settings only. The scripts run from the checkout with no install step
+# (see docs/repo-standard.md), so there is no [project] or [build-system] table.
+
+[tool.ruff]
+target-version = "py311"
+line-length = 120
+extend-exclude = ["inputs", "docs/reference"]
+
+[tool.ruff.lint]
+# Syntax errors, undefined names, unused imports and unused variables.
+select = ["E9", "F"]
+
+[tool.ruff.lint.per-file-ignores]
+# These generators set their running totals in the branch that opens a window and read
+# them only while a window is open, which ruff reads as undefined or unused names.
+"pipeline/mana_audit.py" = ["F821", "F841"]

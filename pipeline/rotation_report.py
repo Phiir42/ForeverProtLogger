@@ -8,7 +8,6 @@ import json
 from pathlib import Path
 import re
 import statistics
-import sys
 
 import _paths  # noqa: F401  (model/ on the import path)
 import build_item_scores as gear

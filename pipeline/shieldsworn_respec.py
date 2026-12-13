@@ -25,7 +25,7 @@ import itertools
 from pathlib import Path
 
 import rotation_theory as rt
-from rotation_theory import JUDGE, STRIKE, SWIFT, gear
+from rotation_theory import JUDGE, STRIKE, gear
 
 CURRENT = dict(Benediction=5, ImprovedJudgement=2, Conviction=3, IronCreed=1, Toughness=3, Anticipation=0)
 RET_DROPS = ("Benediction", "ImprovedJudgement", "Conviction")

@@ -1,0 +1,42 @@
+-- Luacheck settings for the addon. Run from the repository root: luacheck addon
+-- The client runs Lua 5.1. The names below are the client API the addon reads and the
+-- globals the addon defines (saved variables, slash commands, binding labels, view tables).
+-- A new client call or addon global is added here in the change that introduces it.
+std = "lua51"
+max_line_length = false
+exclude_files = { "addon/ForeverProtLogger/*Data.lua" }
+
+-- Not reported: the unused vararg name every file takes from the loader, unused callback
+-- arguments, a local that reuses an outer name, and an empty branch kept for its comment.
+ignore = { "211/ADDON_NAME", "311/ADDON_NAME", "212", "4..", "542" }
+
+globals = {
+    "BINDING_HEADER_FPL", "BINDING_NAME_FPL_OPEN_SETTINGS", "BINDING_NAME_FPL_TOGGLE_PANEL",
+    "FPLLauncher", "FPLOptions", "FPLRotation", "FPLRotationDB", "FPLRotationView", "FPLSettings",
+    "FPLShowGear", "FPL_OnAddonCompartmentClick", "FPL_OnAddonCompartmentEnter",
+    "FPL_OnAddonCompartmentLeave", "ForeverProtLoggerDB", "SLASH_FPL1", "SlashCmdList",
+    "StaticPopupDialogs",
+}
+
+read_globals = {
+    "BANK_CONTAINER", "BOOKTYPE_SPELL", "C_ActionBar", "C_AddOns", "C_ClassTalents", "C_Container",
+    "C_Item", "C_Spell", "C_SpellBook", "C_Texture", "C_Timer", "C_TooltipInfo", "C_Traits",
+    "C_UnitAuras", "CombatLogGetCurrentEventInfo", "CreateColor", "CreateFrame",
+    "CreateSettingsButtonInitializer", "CreateSettingsListSectionHeaderInitializer",
+    "ERR_OUT_OF_MANA", "EllesmereUI", "Enum", "EnumerateFrames", "FPLAdvice", "FPLGearScores",
+    "FPLRotationData", "GameTooltip", "GetActionInfo", "GetActionText", "GetAddOnMetadata",
+    "GetBindingAction", "GetBuildInfo", "GetCursorPosition", "GetInstanceInfo",
+    "GetInventoryItemID", "GetInventoryItemLink", "GetMacroBody", "GetMacroIndexByName",
+    "GetMacroInfo", "GetMacroSpell", "GetNumShapeshiftForms", "GetNumSubgroupMembers",
+    "GetShapeshiftFormInfo", "GetSpellBaseCooldown", "GetSpellTexture", "GetTime",
+    "GetWeaponEnchantInfo", "InCombatLockdown", "InterfaceOptionsFrame_OpenToCategory",
+    "InterfaceOptions_AddCategory", "IsInGroup", "IsInInstance", "IsInRaid", "IsShiftKeyDown",
+    "LibStub", "MinimalSliderWithSteppersMixin", "Minimap", "NO", "NUM_BAG_SLOTS", "PixelUtil",
+    "RETRIEVING_ITEM_INFO", "Settings", "StaticPopup_Show", "TRANSMOGRIFIED_HEADER",
+    "TooltipDataProcessor", "TooltipUtil", "UIParent", "UISpecialFrames", "UnitAffectingCombat",
+    "UnitCanAttack", "UnitCastingInfo", "UnitChannelInfo", "UnitClassification",
+    "UnitDetailedThreatSituation", "UnitExists", "UnitGUID", "UnitHealth", "UnitHealthMax",
+    "UnitHealthPercent", "UnitIsDead", "UnitIsPlayer", "UnitIsUnit", "UnitLevel", "UnitName",
+    "UnitPower", "UnitPowerMax", "UnitPowerPercent", "UnitStat", "UnitThreatSituation",
+    "WOW_PROJECT_CLASSIC", "WOW_PROJECT_ID", "WorldFrame", "YES", "date", "issecretvalue", "time",
+}

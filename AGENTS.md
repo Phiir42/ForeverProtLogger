@@ -49,8 +49,12 @@ fixtures for examples and keep local game logs, SavedVariables, and generated
 
 ## Project checks
 
-- The [README](README.md) covers the addon, combat log parser, exporter, and
-  stat-weight model. The [addon design](docs/addon-design.md) describes the
+- The [repository standard](docs/repo-standard.md) says where files go, what each
+  document is for, and what stays out of commits. Run `ruff check .` and
+  `luacheck addon` before pushing; CI runs both.
+- The [README](README.md) gives the layout and install steps, the
+  [user guide](docs/user-guide.md) the addon in game, and [PC tools](docs/pc-tools.md)
+  the scripts. The [addon design](docs/addon-design.md) describes the
   Lua 5.1 client restrictions and SavedVariables compatibility.
   [docs/prompt.md](docs/prompt.md) is the original project brief.
 - Follow the [test setup](tests/README.md#running) in a fresh worktree. From

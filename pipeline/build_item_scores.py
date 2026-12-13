@@ -1,7 +1,6 @@
 """Build the local tooltip score table from a model export, SavedVariables and its native logs."""
 import argparse
 import collections
-import json
 import math
 import os
 from pathlib import Path

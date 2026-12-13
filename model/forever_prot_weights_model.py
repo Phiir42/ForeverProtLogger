@@ -648,13 +648,6 @@ def score(weights, items=ITEMS):
     return {n: sum(weights.get(k, 0) * v for k, v in st.items()) for n, st in items.items()}
 
 
-def tie_lambda(m, a, b, items=ITEMS):
-    """Threat weight at which items a and b score the same (None if they never cross)."""
-    sa, ta = score(m['w_surv'], items), score(m['w_thr'], items)
-    dt = ta[a] - ta[b]
-    return None if dt == 0 else -(sa[a] - sa[b]) / dt
-
-
 # BEHIND for a single target: LOG, 7.8% of the 4,890 swings taken with one attacker came from behind you.
 SCENARIOS = [('3-mob pull', {}), ('single target', dict(N_MOBS=1, CONS_UPTIME=0.0, BEHIND=0.08)),
              ('survival only', dict(LAM=0.0)), ('threat double', dict(LAM=2.0))]

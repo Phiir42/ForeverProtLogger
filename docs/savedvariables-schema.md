@@ -1,6 +1,6 @@
 # SavedVariables schema (version 2)
 
-What `ForeverProtLoggerDB` holds, field by field. The [README](../README.md#what-the-addon-records) says when each record is taken.
+What `ForeverProtLoggerDB` holds, field by field. The [README](user-guide.md#what-the-addon-records) says when each record is taken.
 
 `ForeverProtLoggerDB` in `WTF/Account/<account>/SavedVariables/ForeverProtLogger.lua`. Sources are the game APIs the addon calls; **assumed** means the call exists in the retail API but hasn't yet been seen working on Forever. A value the game hides is stored as the string `"<secret>"`; an API the client lacks as `"<missing>"`.
 
