@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-12-13: enemy health and death timing
+
+- Dungeon history records maximum HP, attacks, healing and killing blows for each enemy.
+- The offline gear and rotation comparisons share finite enemy HP. The joint search ranks total
+  damage taken per completed pull before threat and damage rates.
+- The enemy health audit checks the recorded damage and can replay casts from an intact export.
+
 ## 2026-12-13: shield and mana simulation
 
 - Pull replays track Light's Fury and Templar's Bulwark separately across melee and spell damage.

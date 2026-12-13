@@ -1,6 +1,5 @@
 """Compare single item swaps and cast priorities together on level-weighted dungeon pulls."""
 import argparse
-from dataclasses import replace
 from pathlib import Path
 from statistics import mean
 
@@ -14,9 +13,11 @@ def scenario(sessions, level, band, enemy):
     # Use the same level estimates as all bands, even when looking up one enemy.
     if len({r["session"] for _, r in rows}) < 2:
         raise ValueError("This selection has fewer than two sessions. Use the full band or collect more pulls.")
-    summary = history.summarize(rows, level).get(band)
+    if any("heals" not in e for _, r in rows for e in r["enemies"]):
+        raise ValueError("Run dungeon_history.py to collect enemy health and party damage")
+    summary = gc.enemy_health.summary_for(rows, level, band)
     if not summary or None in summary["fight"].values():
-        raise ValueError("Insufficient weighted history or no measured swings for this selection")
+        raise ValueError("Insufficient complete kills across sessions or missing swing data")
     if any("other_hits" not in r for _, r in rows):
         raise ValueError("Rebuild dungeon_history.py to include non-melee hits")
     return summary
@@ -64,12 +65,7 @@ def choose(rows):
 
 def cases(setup, summary, fight, rival):
     for shape in summary["shapes"]:
-        _, enc, start = replay.described_pull(setup, fight, shape["mobs"], shape["seconds"],
-                                               shape["start"], first_death=1)
-        # The supplied threat rate is per enemy. Fixed lifetimes keep the same enemies for every item.
-        enc = replace(enc, other_hits=shape["other_hits"], group_dps=rival, group_cleave_dps=rival,
-                      top_threat_share=1 if rival else 0, group_delay=0)
-        yield setup, enc, start
+        yield gc.dynamic_case(setup, fight, shape, rival)
 
 
 def play(cases_, label, order, reserve, runs, seed=0, delay=0):
@@ -79,15 +75,18 @@ def play(cases_, label, order, reserve, runs, seed=0, delay=0):
         policy.not_before[ps.BULWARK] = delay
     results = []
     for i, (setup, enc, start) in enumerate(cases_):
-        results.extend(ps.simulate(setup, enc, start, policy, runs=runs, seed=seed + i*runs))
+        for result in ps.simulate(setup, enc, start, policy, runs=runs, seed=seed + i*runs):
+            gc.enemy_health.require_kill(result, enc)
+            results.append(result)
     seconds = sum(r.seconds for r in results)
     example = results[len(results)//2]
-    enemy_seconds = runs * sum(enc.max_seconds * len(enc.mobs) for _, enc, _ in cases_)
-    return dict(label=label, order=order, delay=delay, reserve=reserve, rival=cases_[0][1].group_dps,
-                taken=sum(r.taken["melee"] + r.taken["other"] for r in results)/seconds,
+    enemy_seconds = sum(r.enemy_seconds for r in results)
+    return dict(label=label, order=order, delay=delay, reserve=reserve, rival=cases_[0][1].rival_tps,
+                taken=mean(r.taken["melee"] + r.taken["other"] for r in results),
+                seconds=seconds / len(results), swings=mean(r.counts["swings_in"] for r in results),
                 threat=sum(r.threat for r in results)/seconds,
                 damage=sum(sum(r.damage_by_source.values()) for r in results)/seconds,
-                risk=sum(r.at_risk for r in results)/enemy_seconds,
+                risk=sum(r.at_risk for r in results)/enemy_seconds if enemy_seconds else 0,
                 paid=mean(r.paid for r in results), mana=mean(r.mana_end for r in results),
                 refunds=mean(r.mana_gained["refund"] for r in results),
                 example=example.casts, example_mana=cases_[len(cases_)//2][2].mana)
@@ -132,19 +131,23 @@ def report(summary, result, title, runs):
     yield f"# {title}"
     yield f"\n{summary['pulls']} pulls, {summary['weight']:.1f} weighted. {len(summary['shapes'])} shapes, {runs} runs each, {count} combinations."
     yield f"Light's Fury uses {summary['light']['grants']} paired hits. Enemy level {summary['fight']['MOB_LVL']:g}."
-    yield "\nStarts with Seal of Fury already paid. Fixed lifetimes and recorded non-melee damage before the two shields."
+    yield (f"\n{summary['observed']} of {summary['available']} eligible pulls had complete HP and killing blows. "
+           f"{summary['pulls']} reproduced every death time "
+           f"across {summary['sessions']} sessions. Seal of Fury starts paid. Each enemy dies when its HP runs out.")
+    yield "Taken, duration, swings and mana are means per pull. Threat and damage are rates over simulated time."
     yield (f"Damage taken within {history.TAKEN_TOLERANCE:.0%} ties. Within that group minimize time at risk "
            f"if a rival is supplied, then maximize threat. Within {history.VALUE_TOLERANCE:.0%} of the highest "
            "threat, prefer more damage.")
     yield f"\nSelected {best['label']}. Rival threat per second per enemy {best['rival']:g}."
     yield "\nExample casts from one simulation at the middle duration, starting with %.0f mana" % best["example_mana"]
     yield "\n" + ", ".join(f"{t:.1f}s {name}" for t, name in best["example"])
-    yield "\n| Gear or omission | Taken/s | Threat/s | Damage/s | At risk | Mana paid | Refund | End mana | Priority |"
-    yield "|---|---:|---:|---:|---:|---:|---:|---:|---|"
+    yield "\n| Gear or omission | Taken | Seconds | Swings | Threat/s | Damage/s | At risk | Mana paid | Refund | End mana | Priority |"
+    yield "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|"
     for label, row in [("Selected", best), *((r["label"], r) for r in by_item),
                        *(("Without " + name, r) for name, r in drops)]:
         order = ", ".join(f"{n} from {row['delay']:.1f}s" if n == ps.BULWARK else n for n in row["order"]) + (" (reserve Holy Shield)" if row["reserve"] else "")
-        yield (f"| {label} | {row['taken']:.2f} | {row['threat']:.2f} | {row['damage']:.2f} | {row['risk']:.2%} | "
+        yield (f"| {label} | {row['taken']:.1f} | {row['seconds']:.2f} | {row['swings']:.1f} | "
+               f"{row['threat']:.2f} | {row['damage']:.2f} | {row['risk']:.2%} | "
                f"{row['paid']:.1f} | {row['refunds']:.1f} | {row['mana']:.1f} | {order} |")
     yield "\nSurvival check passed for optional spells. Removing Seal of Fury tests only its refresh."
     if skipped:

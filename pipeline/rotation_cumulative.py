@@ -121,6 +121,17 @@ def fury_ratio(rows):
                 grants=sum(p["n"] for _, p in pairs))
 
 
+def pull_shape(row, start):
+    """Initial mana fraction and exposure for a single historical pull."""
+    fraction = row["mana"] / row["cap"] if row.get("mana") is not None and row.get("cap") else start
+    shape = dict(seconds=row["seconds"], mobs=max(1, min(MAX_MOBS, round(alive(row)))),
+                 start=min(1.0, fraction if fraction is not None else 1.0),
+                 other_hits=tuple(map(tuple, row.get("other_hits", ()))))
+    if "roster" in row:
+        shape["roster"] = row["roster"]
+    return shape
+
+
 def summarize(weighted, level):
     """Per band: the fight shapes to simulate and the enemy the formulas should use."""
     out = {}
@@ -135,10 +146,7 @@ def summarize(weighted, level):
         for w, r in ordered:          # systematic sample by duration, so each shape stands for equal weight
             seen += w
             while seen >= target and len(shapes) < SHAPES:
-                fraction = r["mana"] / r["cap"] if r.get("mana") is not None and r.get("cap") else start
-                shapes.append(dict(seconds=r["seconds"], mobs=max(1, min(MAX_MOBS, round(alive(r)))),
-                                   start=min(1.0, fraction if fraction is not None else 1.0),
-                                   other_hits=tuple(map(tuple, r.get("other_hits", ())))))
+                shapes.append(pull_shape(r, start))
                 target += total / SHAPES
         # Enemies hit harder each level, so the enemy comes only from pulls within LEVEL_GAP levels of the
         # nearest recorded ones. Fight lengths and sizes use every pull.

@@ -25,6 +25,7 @@ Assumed from Classic and marked where used: crushing blows from enemies three or
 
 The module does no file reading. pipeline/pull_sim_report.py builds a Setup from an export and runs it.
 """
+from bisect import bisect_left, bisect_right
 import heapq
 import math
 import random
@@ -59,7 +60,7 @@ EPS = 1e-9
 SOURCES = ("white", "seal", "judgement", "holy_strike", "consecration", "holy_shield", "ret_aura", "shield_spike",
            "other")
 
-_ARRIVE, _LEAVE, _DIE, _MOB_SWING, _SWING, _TICK, _WAKE, _CAST, _MANA, _MOVE, _EXTRA, _OTHER, _END = range(13)
+_ARRIVE, _LEAVE, _DIE, _MOB_SWING, _SWING, _TICK, _WAKE, _CAST, _MANA, _MOVE, _EXTRA, _OTHER, _END, _HEAL, _TARGET = range(15)
 
 
 def gcd_scale(char):
@@ -123,6 +124,31 @@ def regen(setup):
 
 
 @dataclass(frozen=True)
+class PartyDamage:
+    """Cumulative external damage to one enemy, in pull seconds. Only player damage is replaced.
+
+    If it outlives the recording, extend the observed effective rate on this enemy. This is a
+    judgement for comparisons, not a prediction of party retargeting.
+    """
+    times: tuple
+    totals: tuple
+    end: float
+    tail_dps: float
+
+    def delivered(self, when):
+        n = bisect_right(self.times, when)
+        return (self.totals[n-1] if n else 0) + max(0, when - self.end) * self.tail_dps
+
+    def lethal_time(self, required):
+        n = bisect_left(self.totals, required)
+        if n < len(self.times):
+            return self.times[n]
+        if self.tail_dps > 0:
+            return self.end + (required - (self.totals[-1] if self.totals else 0)) / self.tail_dps
+        return math.inf
+
+
+@dataclass(frozen=True)
 class Mob:
     """One enemy. swing is its mean melee hit before armor and block, spread the +/- share it varies by, speed the
     seconds between its swings and swing_uptime the share of those swings it makes (the rest go to casts and
@@ -143,6 +169,11 @@ class Mob:
     in_ground: bool = True
     swing_times: tuple | None = None
     lf_share: float | None = None
+    guid: str | None = None
+    party: PartyDamage | None = None
+    heals: tuple = ()  # (second, effective heal, healer index or None)
+    focus_at: float | None = None  # first recorded white attempt against this target
+    other_hits: tuple = ()
 
 
 @dataclass(frozen=True)
@@ -179,6 +210,8 @@ class Encounter:
     behind_share: float = 0.0
     # (second, damage after mitigation but before the two modeled absorbs).
     other_hits: tuple = ()
+    # Threat from a hypothetical rival is independent of the damage already in the party timeline.
+    rival_tps: float = 0.0
 
 
 @dataclass(frozen=True)
@@ -234,6 +267,7 @@ class Result:
     engaged_seconds: float
     low_mana: float = 0.0
     paid: float = 0.0
+    enemy_seconds: float = 0.0
 
 
 def fixed_table(values):
@@ -414,7 +448,11 @@ class Pull:
         self.mobs = mobs
         self.n = n
         self.state = [0] * n                 # 0 not here yet, 1 engaged, 2 gone
+        if any(m.party is not None and (m.hp is None or m.leave is not None or encounter.group_dps
+                                        or encounter.group_cleave_dps) for m in mobs):
+            raise ValueError("Timed party damage requires HP without fixed departure or additional group DPS")
         self.hp = [m.hp for m in mobs]
+        self.party_paid = [0.0] * n
         self.hp_t = [0.0] * n
         self.rate = [0.0] * n                # group damage per second on it now
         self.ver = [0] * n
@@ -490,7 +528,7 @@ class Pull:
         self.at_risk = 0.0
         self.deaths = []
         self.early = 0.0
-        self.engaged_seconds = 0.0
+        self.engaged_seconds = self.enemy_seconds = 0.0
         self.low_mana = 0.0
         gcd_costs = [s.cost for s in self.spells.values() if s.gcd and s.cost > 0]
         self.cheapest = min(gcd_costs) if gcd_costs else 0.0
@@ -504,12 +542,17 @@ class Pull:
             self._push(m.arrive, _ARRIVE, i)
             if m.leave is not None:
                 self._push(max(m.leave, m.arrive), _LEAVE, i)
+        for i, m in enumerate(mobs):
+            if m.focus_at is not None:
+                self._push(m.focus_at, _TARGET, i)
+            for when, amount, source in m.heals:
+                self._push(when, _HEAL, (i, amount, source))
         for when, amount in encounter.mana_events:
             self._push(when, _MANA, amount)
         for when, name, target in casts:
             self._push(when, _CAST, (name, target))
         for when, amount in encounter.other_hits:
-            self._push(when, _OTHER, amount)
+            self._push(when, _OTHER, (None, amount))
         for when in encounter.extra_hits:
             self._push(when, _EXTRA, 0)
         if isinstance(policy, Priority):
@@ -626,6 +669,7 @@ class Pull:
         if not self.engaged:
             return
         self.engaged_seconds += dt
+        self.enemy_seconds += self.engaged * dt
         if self.other_rate:
             # Split continuous damage at expiry. Discrete events at the expiry itself see no shield.
             cuts = sorted({end for end in (self.lf_end, self.bulwark_end) if now < end < to})
@@ -633,14 +677,14 @@ class Pull:
             for right in [*cuts, to]:
                 self._take(self._absorb(self.other_rate * (right - left), left), "other", right)
                 left = right
-        if self.enc.top_threat_share > 0:
+        if self.enc.top_threat_share > 0 or self.enc.rival_tps > 0:
             for i in range(self.n):
                 if self.state[i] == 1:
                     # Linear threat growth between events. Only count time above the melee aggro threshold.
                     self._group(i, to)
                     excess = self.group_threat[i] - 1.1 * self.threat[i]
                     if excess > 0:
-                        rate = self.rate[i] * self.enc.top_threat_share
+                        rate = self.rate[i] * self.enc.top_threat_share + self.enc.rival_tps
                         self.at_risk += min(dt, excess / rate) if rate else dt
         f = self.focus
         if f is not None and self.const_dps:
@@ -649,7 +693,13 @@ class Pull:
     def _group(self, i, to):
         """Bring enemy i's health and group threat up to `to` at its current group damage rate."""
         dt = to - self.hp_t[i]
+        party = self.mobs[i].party
+        if party:
+            paid = party.delivered(to)
+            self.hp[i] -= paid - self.party_paid[i]
+            self.party_paid[i] = paid
         if dt > 0:
+            self.group_threat[i] += self.enc.rival_tps * dt
             rate = self.rate[i]
             if rate:
                 if self.hp[i] is not None:
@@ -671,7 +721,12 @@ class Pull:
 
     def _schedule_death(self, i):
         self.ver[i] += 1
-        if self.hp[i] is not None and self.mobs[i].leave is None and self.rate[i] > 0:
+        party = self.mobs[i].party
+        if party:
+            when = party.lethal_time(self.hp[i] + self.party_paid[i])
+            if math.isfinite(when):
+                self._push(max(self.now, when), _DIE, (i, self.ver[i]))
+        elif self.hp[i] is not None and self.mobs[i].leave is None and self.rate[i] > 0:
             self._push(self.now + max(0.0, self.hp[i]) / self.rate[i], _DIE, (i, self.ver[i]))
 
     # ----- damage and threat -----
@@ -679,17 +734,21 @@ class Pull:
         """Your damage to enemy i: threat by the source's multiplier, and its health when that is tracked."""
         if amount <= 0 or self.state[i] != 1:
             return
+        dynamic = self.hp[i] is not None and self.mobs[i].leave is None
+        if dynamic:
+            self._group(i, self.now)
+            # Overkill has no remaining HP to remove and cannot improve the damage objective.
+            amount = min(amount, max(0.0, self.hp[i]))
         self.dmg[source] += amount
         threat = amount * self.mult[source]
         self.thr[source] += threat
         self.threat[i] += threat
         self.early += threat * (when if when is not None else self.now)
-        if self.hp[i] is not None and self.mobs[i].leave is None:
-            self._group(i, self.now)
+        if dynamic:
             self.hp[i] -= amount
             if self.hp[i] <= 0:
                 self._gone(i, died=True)
-            elif self.rate[i] > 0:
+            elif self.rate[i] > 0 or self.mobs[i].party:
                 self._schedule_death(i)
 
     def _absorb(self, amount, when):
@@ -735,7 +794,13 @@ class Pull:
             self.group_from = self.now + self.enc.group_delay
             if self.enc.group_delay > 0 and (self.enc.group_dps or self.enc.group_cleave_dps):
                 self._push(self.group_from, _WAKE, "group")
+        for when, amount in m.other_hits:
+            self._push(when, _OTHER, (i, amount))
         if m.swing_times is not None:
+            # Past the recorded kill there are no observed attacks. Continue at the profile cadence
+            # only for enemies that actually swung at the player.
+            if m.party and m.swing_times and m.speed > 0:
+                self._next_mob_swing(i, max(m.party.end, m.swing_times[-1]) + m.speed)
             for when in m.swing_times:
                 self._push(when, _MOB_SWING, (i, -1))
         elif m.swing > 0:
@@ -1017,7 +1082,7 @@ class Pull:
     def _mob_swing(self, i):
         m = self.mobs[i]
         rng = self.rng_mob[i]
-        if m.swing_times is None:
+        if m.swing_times is None or (m.party and self.now > m.party.end):
             self._next_mob_swing(i, self.now + m.speed)
             if m.swing_uptime < 1 and rng.random() >= m.swing_uptime:
                 return
@@ -1146,8 +1211,21 @@ class Pull:
                     self._gone(i, died=True)
             elif kind == _CAST:
                 self.cast(arg[0], arg[1], forced=True)
+            elif kind == _TARGET:
+                if self.state[arg] == 1 and self.focus != arg:
+                    self.focus = arg
+                    self._set_rates()
+            elif kind == _HEAL:
+                i, amount, source = arg
+                if self.state[i] == 1 and (source is None or self.state[source] != 2):
+                    self._group(i, when)
+                    if self.hp[i] > 0:
+                        self.hp[i] = min(self.mobs[i].hp, self.hp[i] + amount)
+                        self._schedule_death(i)
             elif kind == _OTHER:
-                self._take(self._absorb(arg, when), "other", when)
+                source, amount = arg
+                if source is None or self.state[source] == 1:
+                    self._take(self._absorb(amount, when), "other", when)
             elif kind == _MANA:
                 before = self.mana
                 self.mana = min(self.max_mana, max(0.0, self.mana + arg))
@@ -1181,7 +1259,8 @@ class Pull:
                       counts=dict(self.counts), casts=list(self.casts), issues=list(self.issues),
                       mana_end=self.mana, mana_min=self.mana_min, mana_gained=dict(self.mana_gained),
                       burst=self.burst, at_risk=self.at_risk, deaths=list(self.deaths), died_at=self.died_at,
-                      early_threat=early, engaged_seconds=self.engaged_seconds, low_mana=self.low_mana, paid=self.paid)
+                      early_threat=early, engaged_seconds=self.engaged_seconds, enemy_seconds=self.enemy_seconds,
+                      low_mana=self.low_mana, paid=self.paid)
 
 
 def simulate(setup, encounter, start, policy=None, casts=(), runs=200, seed=0):

@@ -1,5 +1,126 @@
 # parse_combatlog.py vs the stat-weight doc (2026-12-08)
 
+## Enemy health and kill timing, 13 December 2026
+
+### Recorded events
+
+`pipeline/enemy_health.py` checked 32 distinct current and archived log sessions, 23 with dungeon
+pulls. The 1,146 pulls contained 4,901 enemy records. Of those, 17 lacked a stable positive maximum
+HP, 363 lacked a final killing blow and 27 had multiple killing blows. For the remaining 4,494,
+772 kills came after the character's last exchange. Continue collecting damage and healing on known
+targets for at most the configured five-second gap, stopping at the next selected pull.
+
+Advanced damage suffix field 0 is the hit, field 2 is excess damage, negative on a nonlethal hit.
+Count SWING_DAMAGE once and ignore its LANDED copy. For SPELL_HEAL and SPELL_PERIODIC_HEAL,
+subtract field 2 (overheal) from field 0. The archive contained 583 positive heals on 230 targets.
+With healing, total effective damage less healing equalled maximum HP on 3,276 kills, up from
+3,162 without healing. It was within 5% on 4,290. Use maximum HP as the starting estimate.
+Some enemies enter damaged or have missing events. A pull boundary supplies no evidence of a kill.
+
+The simulator schedules death when cumulative external damage reaches maximum HP less player
+damage plus effective healing. It revises that time after each player hit and heal. A direct
+chronological sum agreed with the scheduler on all 4,494 timelines. Recorded damage reached
+the threshold at the observed kill on 3,781, earlier on 38 and never on 675. Only 559 of 890
+complete pulls reproduced every death, up from 515 without healing. This is an accounting check
+using actual hits, not a forecast. Multiplying only player hits by 1.10 as a sensitivity test on
+the 3,819 timelines reaching the threshold moved 2,329 deaths earlier by 1,968 enemy seconds
+in total. There were 620 recorded swings strictly between the two kill times.
+
+### Generated player damage
+
+`enemy_health.py --inputs` with the 9 December Zul'Farrak export, intact SavedVariables and
+`--runs 300` used the character at the time. It retained the recorded casts, party hits,
+movement windows and incoming attack schedules. Of 17 matched pulls, 12 had complete records
+for 61 enemies. Include all 12 here even though only four reproduced every death from logged hits.
+Compare each enemy's mean simulated death time with its observed kill.
+
+| Model | Mean signed error (s) | Mean absolute error (s) | Last kill absolute error per pull (s) | Damage taken | Mean absolute damage error per pull |
+|---|---:|---:|---:|---:|---:|
+| No heals or switches before a kill | +1.86 | 5.25 | 1.09 | 37,983 | 400 |
+| Effective heals and first melee target switches | +0.80 | 1.76 | 1.59 | 39,240 | 323 |
+
+Observed damage was 41,771. The revised simulation underestimated it by 6.1%. The first model
+left Lava Spout Totems and Greater Healing Wards alive while the player attacked other targets.
+Replay each first white attack target change when the target is alive. Cancel heals from a dead
+identified source and cap each heal at maximum HP. The changes reduced individual timing errors
+but increased the last-kill error. These comparisons still use recorded party behavior and cannot
+establish accuracy for a different group or predict which target a party would attack next.
+
+### Paired gear and priority trials
+
+For level 49, 968 pulls met the cumulative level and duration criteria. Use only the 458 where
+every kill time was reproduced, with at least two sessions per selection. Using the level 49
+sword and shield sheet (snapshot 152), `gear_comparison.py --exposure --runs 40` compared
+every such pull at the cumulative priority with identical starting mana fractions and random
+seeds. The second column of each pair adds the rate model's 20 attack power step. These are
+level-weighted simulations including non-melee hits, not observed item effects.
+
+| Group | Accepted / eligible | Sessions | Weighted pulls | Seconds | Swings | Total damage taken per pull |
+|---|---:|---:|---:|---:|---:|---:|
+| One attacker | 65 / 138 | 12 | 5.05 | 12.723 / 12.656 | 5.381 / 5.358 | 134.098 / 133.851 |
+| Two to four | 211 / 377 | 15 | 48.24 | 30.920 / 30.873 | 26.995 / 26.956 | 1,577.807 / 1,576.739 |
+| Five or more | 135 / 328 | 14 | 41.72 | 55.661 / 55.560 | 75.795 / 75.668 | 4,035.617 / 4,031.719 |
+| Boss band | 47 / 125 | 13 | 13.65 | 42.407 / 42.348 | 35.919 / 35.858 | 2,898.499 / 2,894.688 |
+
+The default melee comparison with `--sample-blocks --runs 40` uses 24 duration samples per
+band. The table gives 100 times the change in log(HP / total melee damage) for the rate model
+and the finite HP simulation. It excludes spell damage taken, set healing and stacking HP.
+The rate control uses a fixed duration and average enemy count, so the differences include
+roster, timing, mana and block effects as well as the effect of earlier kills.
+
+| Item stat | Added | One | Two to four | Five or more | Boss band |
+|---|---:|---:|---:|---:|---:|
+| Stamina | 10 | +3.613 / +3.613 | +3.613 / +3.613 | +3.613 / +3.613 | +3.613 / +3.613 |
+| Defense | 5 | +1.504 / +1.876 | +1.505 / +1.640 | +1.498 / +1.640 | +1.389 / +1.551 |
+| Armor | 100 | +1.724 / +2.238 | +1.804 / +1.952 | +1.756 / +1.800 | +1.690 / +1.661 |
+| Spell power | 10 | +0.456 / +1.524 | +0.323 / +1.014 | +0.259 / +0.782 | +0.293 / +0.461 |
+| Attack power | 20 | +0.000 / +0.093 | +0.000 / +0.134 | +0.000 / +0.124 | +0.000 / +0.192 |
+| Strength | 10 | +0.314 / +0.414 | +0.366 / +0.419 | +0.347 / +0.358 | +0.291 / +0.391 |
+| Agility | 10 | +1.341 / +0.905 | +1.353 / +1.502 | +1.324 / +1.427 | +1.255 / +1.335 |
+| Hit (1%) | 1 | +0.148 / +0.000 | +0.000 / +0.000 | +0.000 / +0.000 | +0.000 / +0.000 |
+| Expertise (1%) | 1 | +0.297 / +0.810 | +0.205 / +0.592 | +0.164 / +0.352 | +0.186 / +0.245 |
+| Crit (1%) | 1 | +0.124 / +0.152 | +0.088 / +0.289 | +0.070 / +0.241 | +0.080 / +0.162 |
+| Dodge (1%) | 1 | +1.638 / +2.393 | +1.605 / +1.512 | +1.599 / +1.742 | +1.497 / +1.522 |
+| Parry (1%) | 1 | +1.638 / +2.428 | +1.605 / +1.571 | +1.599 / +1.801 | +1.497 / +1.519 |
+| Block (1%) | 1 | +0.891 / +1.992 | +0.752 / +0.715 | +0.781 / +1.164 | +0.641 / +0.817 |
+| Block value | 10 | +8.385 / +8.643 | +9.255 / +6.948 | +8.719 / +5.705 | +7.510 / +4.999 |
+| Intellect | 10 | +0.025 / +0.033 | +0.018 / +0.858 | +0.014 / +1.102 | +0.016 / +1.083 |
+| Spirit | 10 | +0.000 / +0.000 | +0.000 / +0.064 | +0.000 / +0.090 | +0.000 / +0.045 |
+| MP5 | 5 | +0.000 / +0.000 | +0.000 / +0.294 | +0.000 / +0.436 | +0.000 / +0.599 |
+| Spell crit (1%) | 1 | +0.124 / +0.143 | +0.088 / +0.258 | +0.070 / +0.179 | +0.080 / +0.139 |
+
+The attack power gains are below the 2% comparison tolerance. Neither this sheet nor the
+historical replay establishes new live weights. Keep the additive addon scores and order unchanged.
+
+### Gear and cast priorities together
+
+In two sessions 20 of 22 two-to-four attacker pulls containing Krol'dok Brute qualified
+(12.13 weighted). The offline search compared 544 combinations on 24 samples with 10 paired
+trials each, Bulwark ready, no rival specified. With seeds 0 and 100000 it selected the equipped
+gear (1,626 and 1,634 damage) over Smelting Pants (1,726 and 1,730), and allowed Bulwark from
+11.8 seconds. The two searches disagreed on the order of lower priority abilities. The optional
+spell removal check passed on both. Without Bulwark available, the separate 136-combination
+search at seed 0 selected the equipped gear at 2,256 damage.
+
+The seed 0 example starts with Seal of Fury paid, then Judgement, Swift Judgement, Holy Shield,
+Holy Strike, Consecration, Judgement, Holy Shield, Consecration and Templar's Bulwark.
+Each omission below keeps the remaining priorities. Omitting Seal of Fury tests only its refresh.
+
+| Omitted | Taken | Seconds | Swings | TPS | DPS |
+|---|---:|---:|---:|---:|---:|
+| None | 1626.0 | 34.36 | 23.5 | 440.83 | 139.74 |
+| Judgement | 1630.2 | 34.88 | 23.8 | 407.94 | 130.17 |
+| Swift Judgement | 1639.3 | 34.49 | 23.6 | 427.79 | 135.97 |
+| Holy Shield | 1850.6 | 35.14 | 24.0 | 367.29 | 120.15 |
+| Holy Strike | 1668.6 | 34.63 | 23.7 | 414.48 | 133.69 |
+| Consecration | 1632.7 | 35.65 | 24.2 | 334.33 | 108.25 |
+| Templar's Bulwark | 2246.3 | 34.14 | 23.4 | 458.25 | 144.66 |
+| Seal of Fury | 1642.1 | 34.51 | 23.6 | 435.35 | 137.97 |
+
+Removing Consecration prolonged the pull by about 1.3 seconds at both seeds. Its small effect
+on total damage taken changed sign between searches. Shorter fights can also change shield
+uptime and mana refunds. A shorter fight alone does not prove a survival gain.
+
 ## Shield events, mana and joint search, 13 December 2026
 
 ### Shield accounting

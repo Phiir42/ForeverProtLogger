@@ -270,6 +270,8 @@ class _Pull:
         self.end = self.start + timedelta(seconds=self.length)
         self.targets = dict(native.get("attackers", {}))
         self.activity = defaultdict(list)
+        self.health_events = defaultdict(list)
+        self.heals = defaultdict(list)
         self.swings = defaultdict(list)
         self.landed = defaultdict(list)
         self.events = dict(absorbs=[], casts=[], before=[], incoming=[], incoming_damage=[], melee=[], damage=[], aura_events=[],
@@ -280,6 +282,21 @@ class _Pull:
         self.events["before"] = [dict(row, t=_rel(t, self.start)) for t, row in casts]
         if last_mana:
             self.events["pre_pull_mana"] = dict(last_mana[1], t=_rel(last_mana[0], self.start))
+
+    def record_damage(self, e, me):
+        t = _rel(e.ts, self.start)
+        if e.ev in ("SPELL_HEAL", "SPELL_PERIODIC_HEAL") and len(e.sfx) >= 3:
+            # Advanced log suffix fields 0 and 2 are gross healing and overheal (parser validation).
+            net = pc.log_num(e.sfx[0]) - pc.log_num(e.sfx[2])
+            if net > 0:
+                self.heals[e.dst].append((t, net, e.src))
+        # SWING_DAMAGE_LANDED is a second copy of a swing. Only SWING_DAMAGE belongs in the HP ledger.
+        if e.ev in pc.DAMAGE_EVENTS:
+            amount = pc.damage_fields(e.sfx)["amount"]
+            overkill = pc.int_or_none(e.sfx[2]) if len(e.sfx) > 2 else None
+            if overkill is None:
+                overkill = -1
+            self.health_events[e.dst].append((t, e.src == me, amount, overkill))
 
     def collect(self, e, me, source_hostile, target_hostile, cast, aura, gain, reading, order):
         t = _rel(e.ts, self.start)
@@ -301,6 +318,8 @@ class _Pull:
         if e.src == me and target_hostile and e.ev in SWING_EVENTS:
             events["melee"].append(dict(_swing(e, e.dst), t=t))
         damage = e.ev in pc.DAMAGE_EVENTS or e.ev in pc.MISS_EVENTS
+        if target_hostile:
+            self.record_damage(e, me)
         if damage and e.src == me and target_hostile:
             events["damage"].append(_damage(e, e.dst, t))
         if damage and e.dst == me and source_hostile:
@@ -337,7 +356,8 @@ class _Pull:
         for guid, info in self.targets.items():
             activity = self.activity[guid]
             times = [t for t, kind, _ in activity if kind == "activity"]
-            targets[guid] = dict(name=info.get("name"), npc_id=info.get("npc_id"), level=info.get("level"),
+            targets[guid] = dict(health_events=self.health_events[guid], heals=self.heals[guid],
+                                 name=info.get("name"), npc_id=info.get("npc_id"), level=info.get("level"),
                                  armor=info.get("armor"), first=min(times, default=None), last=max(times, default=None),
                                  death=next((t for t, k, _ in activity if k == "death"), None),
                                  health=[dict(t=t, hp=hp, max_hp=maximum) for t, kind, sample in activity
@@ -346,20 +366,29 @@ class _Pull:
                     start=self.saved["start"], length=self.length, zone=self.saved["zone"])
 
 
-def _native_timelines(path, pulls, me, ranks, rules):
+def _native_timelines(path, pulls, me, ranks, rules, tail=0):
     casts, auras, energizes = deque(), {}, {}
     pending_hammer = None
     last_mana = None
     upcoming = iter(sorted(pulls, key=lambda p: p.start))
     next_pull = next(upcoming, None)
-    active = []
+    active, ended = [], []
     stats = dict(events=Counter(), unexpected_layout=Counter(), bad_lines=0)
     for order, e in enumerate(pc.iter_events(path, stats)):
-        if next_pull is None and not active:
+        if next_pull is None and not active and not ended:
             break
         history_start = e.ts - timedelta(seconds=HISTORY_S)
         while casts and casts[0][0] < history_start:
             casts.popleft()
+        if tail:
+            # The player's last exchange can precede the party's killing blow. Extend only the damage
+            # ledger of already known enemies, for at most one configured pull gap.
+            ended.extend(p for p in active if e.ts > p.end)
+            ended = [p for p in ended if (e.ts - p.end).total_seconds() <= tail
+                     and (next_pull is None or e.ts < next_pull.start)]
+            for p in ended:
+                if e.dst in p.targets:
+                    p.record_damage(e, me)
         active = [pull for pull in active if e.ts <= pull.end]
         while next_pull is not None and e.ts >= next_pull.start:
             next_pull.begin(casts, auras, energizes, last_mana, rules)
@@ -418,7 +447,7 @@ def _native_timelines(path, pulls, me, ranks, rules):
         raise ValueError(f"Native log ends before pull #{next_pull.saved['index']}: {path}")
 
 
-def extract_timelines(observations, consts, paths=None, *, spellbook_snapshots=()):
+def extract_timelines(observations, consts, paths=None, *, spellbook_snapshots=(), damage_tail=0):
     """Extract player-only casts and preserve native timings and state for each matched pull.
 
     observations are the (export row, native parser row) pairs already checked
@@ -452,5 +481,5 @@ def extract_timelines(observations, consts, paths=None, *, spellbook_snapshots=(
     ranks = fe.spell_ranks(snapshots)
     rules = spell_rules(snapshots[-1]) if snapshots else {}
     for session, pulls in groups.items():
-        _native_timelines(files[session], pulls, consts["character"]["guid"], ranks, rules)
+        _native_timelines(files[session], pulls, consts["character"]["guid"], ranks, rules, damage_tail)
     return {key: pull.finish() for key, pull in by_key.items()}

@@ -777,10 +777,26 @@ doesn't install the addon's own code: run `deploy.ps1` for that, once after an a
 The game writes the save file only on `/reload` or logout, so a refresh follows those, and its result shows on the
 next `/reload`. The scripts run from this checkout, so keep it on a branch that has the model changes you want.
 
+## Enemy health audit (enemy_health.py)
+
+Refresh the dungeon history and run `pipeline/enemy_health.py`. Use `--history` to select a different archive. It checks every recorded dungeon enemy
+with a stable maximum HP and a single final killing blow. It compares cumulative damage with HP and
+reports missing damage, early kills and exact matches. The sensitivity check increases only the
+player's logged hits by 10% while keeping attack times fixed. It does not predict a new rotation.
+
+Supply a recorded export with `--inputs`, the corresponding intact SavedVariables with `--sv` and
+a positive trial count with `--runs` to compare simulated damage and death times with recorded casts.
+This second check includes complete pulls where the recorded hits fall short of maximum HP.
+Kill errors compare the mean simulated death time for each enemy with its last killing blow.
+
 ## Gear comparison (gear_comparison.py)
 
 Use `--inputs` for the current model export, `--history` for the character's dungeon archive
 (default `inputs/auto/dungeon-history.json`) and `--runs` for paired event simulations per fight shape.
+Use `--exposure` for a separate paired attack power check on every accepted pull, including spell
+damage. It reports the level-weighted duration, sum of enemy lifetimes, incoming swings and damage
+taken with the current character and priority. The default comparison uses the same finite HP rosters
+as the joint search for event simulation. The rate model keeps fixed durations as a control.
 Use `--sample-blocks` to include the simulated block adjustment in the rate calculation.
 The report compares one stat at a time with identical enemy rolls and starting mana fractions.
 It isolates melee damage taken. It excludes resistance, set healing and stacking health.
@@ -807,10 +823,18 @@ unsupported changes. It does not optimize sets, weapons, offhands, other seals o
 
 The same enemy rolls and starting mana fractions apply to each candidate. The report shows one example
 sequence, the priorities, incoming damage, threat, damage dealt, mana spent, block refunds and ending mana.
-The lowest incoming damage per second defines the survival group using the existing 2% tolerance.
+Both reports require the recorded hits to account for every enemy death at the logged time and
+at least two qualifying sessions. Each enemy starts with its recorded maximum HP. Other players
+and pets repeat their recorded hits. The simulated paladin replaces the character's recorded attacks.
+When a target dies its remaining attacks stop. The next available target follows the recorded order
+of first melee contact. The paladin switches at each recorded first melee attempt if the target
+is alive. Enemies receive their recorded effective heals up to maximum HP while the recipient and
+any identified healer are alive. If a target survives longer, external damage continues at its observed effective
+rate and previous melee attackers continue at the band cadence. No extra spell hits are invented.
+The lowest mean total damage taken per completed pull defines the survival group using the existing 2% tolerance.
 With `--rival-tps`, minimize the fraction of enemy time above the melee aggro threshold within that group.
 This is a scenario with one rival generating the supplied threat per second on each enemy from contact.
-Without that input the comparison uses total threat. Within 1% of the most threat, prefer more damage.
+Without that input the comparison uses threat per second. Within 1% of the most threat, prefer more damage.
 This experimental report does not change addon priorities or item rankings.
 
 ## Shield and mana evidence (shield_audit.py)

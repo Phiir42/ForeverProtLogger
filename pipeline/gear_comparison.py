@@ -6,6 +6,7 @@ from pathlib import Path
 
 import pull_sim_report as replay
 import rotation_cumulative as history
+import enemy_health
 
 ps, gear, rt = replay.ps, replay.gear, replay.theory
 
@@ -36,6 +37,15 @@ def changed(setup, delta, step):
 def calibrated(setup, summary):
     light = summary.get("light") or {}
     return replace(setup, lf_share=light["share"]) if light.get("share") is not None else setup
+
+
+def dynamic_case(setup, fight, shape, rival=0, *, melee_only=False):
+    """Use identical initial resources and movement assumptions for joint and marginal comparisons."""
+    _, template, start = replay.described_pull(setup, fight, shape["mobs"], shape["seconds"],
+                                                shape["start"], first_death=1)
+    enc = enemy_health.encounter(template, shape, fight, rival, melee_only=melee_only)
+    # Unattributed DPS is an export average. It cannot identify the target or killing blow.
+    return replace(setup, values=dict(setup.values, CONST_DPS=0)), enc, start
 
 
 def sample_blocks(ch, base, fight, summary, choice, runs):
@@ -75,6 +85,7 @@ def compare(ch, summary, choice, runs, use_blocks=False):
     setups = {name: changed(base, delta, step) for name, (delta, step) in steps.items()}
     setups["base"] = base
     policy = replay.policy_for(choice["priority"], choice["reserve"], base.spells)
+    elapsed = dict.fromkeys(swaps, 0.0)
     rate, event = ({name: [0., 0., 0.] for name in swaps} for _ in range(2))
     for i, shape in enumerate(summary["shapes"]):
         n, length, start = shape["mobs"], shape["seconds"], shape["start"]
@@ -84,14 +95,20 @@ def compare(ch, summary, choice, runs, use_blocks=False):
         for name, setup in setups.items():
             for j, key in enumerate(("net_dtps", "threat", "dps")):
                 rate[name][j] += rows[name][key] * length
-            # n is already average living enemies. Keep them for the entire shape.
-            _, enc, initial = replay.described_pull(setup, fight, n, length, start, first_death=1)
+            setup, enc, initial = dynamic_case(setup, fight, shape, melee_only=True)
             if choice["crusader"]:
                 initial = replace(initial, seal=ps.CRUSADER)
             for result in ps.simulate(setup, enc, initial, policy, runs=runs, seed=i * runs):
+                enemy_health.require_kill(result, enc)
+                elapsed[name] += result.seconds
                 event[name][0] += result.taken["melee"]
                 event[name][1] += result.threat
                 event[name][2] += sum(result.damage_by_source.values())
+
+    # Survival uses total damage per completed pull. Threat and damage use actual elapsed time.
+    for name, totals in event.items():
+        totals[1] /= elapsed[name]
+        totals[2] /= elapsed[name]
 
     def effects(totals, name):
         taken, threat, damage = totals[name]
@@ -136,21 +153,63 @@ def pack_blocks(ch, sessions):
     return out
 
 
-def report(ch, sessions, runs, use_blocks=False):
-    summaries, bands = orders(ch, sessions)
+def exposure(ch, weighted, band, summary, choice, runs):
+    """Paired attack power sensitivity on every reproducible pull, including recorded spell damage."""
+    fight = dict(ch.fight, **summary["fight"])
+    fight.update(MOB_ARMOR=rt.af.mob_armor(fight["MOB_LVL"]), N_MOBS=summary["mobs"],
+                 BEHIND=ch.model.SCENARIOS[1][1]["BEHIND"] if band == "1 attacker" else ch.model.FIGHT["BEHIND"])
+    base = calibrated(replay.setup_for(ch, fight)[0], summary)
+    delta, step = ch.model.stat_steps(base.char, fight, base.talents, base.values)["Attack power"]
+    policy = replay.policy_for(choice["priority"], choice["reserve"], base.spells)
+    totals = [[0., 0., 0., 0.] for _ in range(2)]
+    for i, (weight, row) in enumerate(weighted):
+        if history.band_of(row) != band or not enemy_health.complete(row) or not enemy_health.reproducible(row):
+            continue
+        shape = history.pull_shape(dict(row, roster=row["enemies"]), summary["start"])
+        for sheet, total in zip((base, changed(base, delta, step)), totals):
+            setup, enc, initial = dynamic_case(sheet, fight, shape)
+            if choice["crusader"]:
+                initial = replace(initial, seal=ps.CRUSADER)
+            for result in ps.simulate(setup, enc, initial, policy, runs=runs, seed=i * runs):
+                enemy_health.require_kill(result, enc)
+                values = (result.seconds, result.enemy_seconds, result.counts["swings_in"],
+                          result.taken["melee"] + result.taken["other"])
+                for j, value in enumerate(values):
+                    total[j] += weight * value
+    yield f"\nAll {summary['pulls']} accepted pulls, weighted means with spell damage, {runs} paired trials each.\n"
+    yield "| Added AP | Seconds | Enemy seconds | Swings | Taken |"
+    yield "|---|---:|---:|---:|---:|"
+    for ap, total in zip((0, step), totals):
+        yield f"| {ap} | " + " | ".join(f"{v / (summary['weight'] * runs):.3f}" for v in total) + " |"
+
+
+def report(ch, sessions, runs, use_blocks=False, check_exposure=False):
+    _, bands = orders(ch, sessions)
+    level = ch.char["LEVEL"]
+    weighted = history.weigh(sessions, level)
     if not bands:
         raise ValueError("No cumulative bands with measured enemies")
-    yield f"# Level {ch.char['LEVEL']:g} melee stat comparison"
-    yield f"\nEach pair shows rate / event. {runs} paired runs per shape. Survival is 100 × change in log(HP / damage rate)."
+    title = "attack power and damage taken" if check_exposure else "melee stat comparison"
+    yield f"# Level {level:g} {title}"
+    if not check_exposure:
+        yield f"\nEach pair shows rate / event. {runs} paired runs per shape. Survival is 100 × change in log(HP / total melee damage)."
     for band, row in bands.items():
+        summary = enemy_health.summary_for(weighted, level, band)
+        if not summary:
+            yield f"\n## {band} lacks complete kills across sessions. Refresh dungeon_history.py."
+            continue
         choice = row["choice"]
-        yield f"\n## {band} ({row['pulls']} pulls, {row['weight']:.1f} weighted, {row['shapes']} shapes)\n"
+        yield (f"\n## {band} ({summary['pulls']} of {summary['available']} pulls, "
+               f"{summary['weight']:.1f} weighted, {len(summary['shapes'])} shapes)\n")
         yield ", ".join(choice["priority"])
-        if row["light"]["grants"]:
-            yield f"\nLight's Fury grants {row['light']['share']:.1%} of seal damage ({row['light']['grants']} grants)."
-        yield "\n| Item stat | Added | Survival | Threat change (%) | Damage change (%) |"
+        if check_exposure:
+            yield from exposure(ch, weighted, band, summary, choice, runs)
+            continue
+        if summary["light"]["grants"]:
+            yield f"\nLight's Fury grants {summary['light']['share']:.1%} of seal damage ({summary['light']['grants']} grants)."
+        yield "\n| Item stat | Added | Survival | TPS change (%) | DPS change (%) |"
         yield "|---|---:|---:|---:|---:|"
-        for name, (step, rate, event) in compare(ch, summaries[band], choice, runs, use_blocks).items():
+        for name, (step, rate, event) in compare(ch, summary, choice, runs, use_blocks).items():
             cells = " | ".join(f"{x:+.3f} / {y:+.3f}" for x, y in zip(rate, event))
             yield f"| {name} | {step} | {cells} |"
 
@@ -159,6 +218,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--inputs", type=Path, required=True)
     parser.add_argument("--history", type=Path, default=gear.ROOT / "inputs/auto/dungeon-history.json")
+    parser.add_argument("--exposure", action="store_true", help="Check attack power against every accepted roster")
     parser.add_argument("--sample-blocks", action="store_true", help="Use simulated blocked hits in the rate model")
     parser.add_argument("--runs", type=int, default=100)
     args = parser.parse_args()
@@ -168,4 +228,4 @@ if __name__ == "__main__":
     sessions = history.history_sessions(args.history, cfg["character"]["guid"])
     if args.runs < 1 or not sessions:
         parser.error("Positive run count and matching dungeon history required")
-    print("\n".join(report(rt.Character(data, db, cfg), sessions, args.runs, args.sample_blocks)))
+    print("\n".join(report(rt.Character(data, db, cfg), sessions, args.runs, args.sample_blocks, args.exposure)))
