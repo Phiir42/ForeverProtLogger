@@ -1,5 +1,49 @@
 # parse_combatlog.py vs the stat-weight doc (2026-12-08)
 
+## Ability values and fight conditions behind the ability orders, 13 December 2026
+
+Level 49, 67 spell power, 429 attack power. Counts are from all 31 combat logs (1,530 pulls) unless a line
+says otherwise.
+
+Spell miss. The formulas give Consecration and Holy Shield 34.5% miss against an enemy 5 levels above. The
+newest export at the time (two Stranglethorn Vale pulls against level 54 elites) supplied that enemy, and every
+order built from it undervalued both spells by about a third. In the dungeon logs near the character's level
+Consecration missed 0 to 3% (3 of 4,666 in Krol'dok Stronghold, 13 of 2,384 in Uldaman, 0 of 3,611 on
+8 December) and Holy Shield missed 5 of about 2,000 hits. The one log with 10% Consecration misses (508 of
+5,044) is Blackfathom Deeps and Shadowfang Keep on 12 November.
+
+Formula against log per hit at 67 spell power, 73 pulls from 12 and 13 December: Judgement of Fury 125 by
+formula against 131 logged with crits and misses (5% low); Consecration 20.9 per tick against 18.6 (12% high);
+Holy Shield 112.8 per block against 95.1 over 290 hits (19% high).
+
+Swings aimed at the tank in Zul'Farrak, Krol'dok Stronghold, Uldaman, The Drowned City and Atal'Byzal: 0.45 per
+second from 1 attacker (17 pulls), 0.88 from 2-4 (93 pulls), 1.41 from 5+ (125 pulls), 0.84 on boss pulls (12).
+Enemies are alive for 81% of a 2-4 pull and 67% of a 5+ pull on average, so each living enemy swings every 2.2,
+2.7 and 2.9 s. Median swing before armor: about 250 in Zul'Farrak (enemy level 45, character 47), 240 in
+Krol'dok Stronghold, 115 in The Drowned City. Share of swings from behind: 0.07, 0.10 and 0.15.
+
+Mana carried between pulls: over 904 consecutive pulls the next pull's starting mana rises 0.53 for each unit
+left at the end of the one before (0.89 when the gap is under 20 s, 0.42 at 20 to 45 s, 0.20 at 45 to 90 s,
+0 beyond).
+
+Threat per mana with enemies 2 levels below, 250 per swing and those swing rates, from dropping one ability
+out of the full rotation over 48 recorded fight shapes per band at full mana (1 attacker / 2-4 / 5+ / boss
+pulls): both Judgements 8.1 / 7.0 / 4.4 / 6.7; Holy Shield 8.2 / 28 / 34 / 17.5, and 59 to 71% of all prevented
+damage; Consecration 1.5 / 4.3 / 6.8 / 1.65; Consecration rank 1 in place of rank 3 saves mana at
+1.5 / 4.4 / 6.7 / 1.65, the same rate, and rank 2 is worse than both. Reordering the same abilities moves threat
+by under 1% in every band. The Crusader opener changes single-target threat by -1% in fights under 8 s, +6% at
+8 to 15 s and +13 to 16% from 15 s, for 115 to 145 mana.
+
+Casting less at low mana. Spirit regeneration outside the 5 s after a cast is 17.4 mana per second. Starting
+at 15% and 30% mana on 5+ attackers, Holy Shield with rank 3 Consecration alone gave 445 and 487 threat per
+second against 416 and 461 for casting everything, with more prevention and about half the mana spent. On 2-4
+attackers it gave 322 and 365 against 357 and 400. Holy Shield alone gained mana in both bands (191 and 536 per
+pull) at 282 and 362 threat per second. A rank 1 Consecration fallback at those mana levels lost 3 to 10% threat
+and up to 37% of prevention.
+
+Not measured: the player's level in logs before the first addon snapshot (estimated from enemy levels),
+Hammer of Wrath's value, and how much threat is enough to hold a target against a party.
+
 ## The two fight engines against the logs, and the report sections on the pull simulator, 13 December 2026
 
 Both engines replayed recorded pulls with the recorded casts. Mean error of modeled threat per pull against

@@ -1,0 +1,104 @@
+"""The order choice from all recorded pulls, on synthetic history and a hand-built character."""
+import unittest
+
+import checkout_paths  # noqa: F401
+import rotation_cumulative as rc
+from rotation_search import Action, RotationRules
+
+
+def row(profile, level, seconds=30, mobs=3, t0=0, mana=1500, end=900, cap=2000, raw=200):
+    enemies = [dict(life=seconds)] * mobs
+    return dict(profile=profile, level=level, seconds=seconds, enemies=enemies, t0=t0, mana=mana, end=end, cap=cap,
+                swings=round(seconds * mobs / 3), raw=raw, boss_exclusion=None)
+
+
+def rules(mobs, enemy):
+    """Holy Shield prevents damage and is cheap threat on packs; Consecration scales with enemies."""
+    actions = {rc.JUDGE: Action(60, cooldown=8, gcd=False, threat=400, crusader_threat=200, requires_target=True),
+               rc.SWIFT: Action(0, cooldown=30, gcd=False, threat=400, crusader_threat=200, requires_target=True),
+               rc.STRIKE: Action(15, cooldown=6, threat=300, crusader_threat=250, requires_target=True),
+               rc.SHIELD: Action(135, cooldown=10),
+               rc.FURY: Action(120, seal=rc.FURY),
+               rc.CRUSADER: Action(110, seal=rc.CRUSADER),
+               rc.GROUND: Action(290, cooldown=8)}
+    return RotationRules(4000, actions, base_threat_per_second=50, base_mana_per_second=5,
+                         base_damage_per_second=60 * mobs, fury_threat_per_second=30,
+                         crusader_fury_threat_per_second=15,
+                         shield_charges=4, shield_procs_per_second=.13 * mobs, shield_threat_per_proc=300,
+                         shield_prevention_per_proc=35, consecration_threat_per_tick=45 * mobs,
+                         melee_swing_seconds=2)
+
+
+class Weights(unittest.TestCase):
+    def test_a_later_run_of_a_low_dungeon_is_left_out(self):
+        sessions = {"a": dict(rows=[row("5+", 20)] * 3), "b": dict(rows=[row("5+", 45)] * 3),
+                    "c": dict(rows=[row("5+", 20)] * 3)}
+        weighted = rc.weigh(sessions, 49)
+        self.assertEqual([r["level"] for _, r in weighted], [20] * 3 + [45] * 3)
+        self.assertLess(weighted[0][0], weighted[-1][0])
+
+    def test_rows_without_an_enemy_level_are_not_used(self):
+        self.assertEqual(rc.weigh({"a": dict(rows=[row("Solo", None)])}, 49), [])
+
+    def test_the_enemy_comes_from_the_nearest_levels_and_shapes_from_every_pull(self):
+        old = [row("2–4", 20, seconds=10, raw=50)] * 40
+        new = [row("2–4", 45, seconds=40, raw=250)] * 10
+        summary = rc.summarize(rc.weigh({"a": dict(rows=old), "b": dict(rows=new)}, 47), 47)["2-4 attackers"]
+        self.assertEqual(summary["fight"]["MOB_RAW_HIT"], 250)
+        self.assertEqual(summary["fight"]["MOB_LVL"], 45)
+        self.assertEqual({s["seconds"] for s in summary["shapes"]}, {10, 40})
+
+    def test_a_band_with_too_few_pulls_is_absent(self):
+        self.assertEqual(rc.summarize(rc.weigh({"a": dict(rows=[row("Solo", 47)] * 2)}, 49), 49), {})
+
+    def test_carry_is_the_slope_between_consecutive_pulls(self):
+        rows = [row("Solo", 47, t0=i, end=200 * (i % 5), mana=1000 + 100 * ((i - 1) % 5)) for i in range(40)]
+        self.assertAlmostEqual(rc.carry({"a": dict(rows=rows)}), .5, places=2)
+
+
+class Choice(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        rows = ([row("Solo", 47, seconds=10, mobs=1)] * 10 + [row("2–4", 47, seconds=30, mobs=3)] * 10
+                + [row("5+", 47, seconds=50, mobs=6)] * 10 + [row("Boss", 47, seconds=40, mobs=1)] * 10)
+        # Half of what a pull leaves is there at the next pull's start.
+        rows = [dict(r, t0=i, end=200 * (i % 5), mana=1000 + 100 * ((i - 1) % 5)) for i, r in enumerate(rows)]
+        cls.result = rc.build({"a": dict(rows=rows)}, 49, rules)
+
+    def test_every_band_keeps_holy_shield_and_passes_the_consistency_check(self):
+        self.assertEqual(set(self.result["bands"]), set(rc.BANDS))
+        for name, band in self.result["bands"].items():
+            self.assertIn(rc.SHIELD, band["choice"]["priority"], name)
+            self.assertEqual(band["faults"], [], name)
+
+    def test_only_the_boss_band_opens_with_crusader_and_fury_follows_the_first_judgement(self):
+        for name, band in self.result["bands"].items():
+            order = band["choice"]["priority"]
+            if name == "Single boss":
+                self.assertEqual(order[:4], [rc.CRUSADER, rc.JUDGE, rc.FURY, rc.SWIFT])
+            else:
+                self.assertNotIn(rc.CRUSADER, order)
+
+    def test_consecration_is_dropped_where_it_returns_less_than_unspent_mana(self):
+        self.assertGreater(self.result["mana_value"], 0)
+        self.assertNotIn(rc.GROUND, self.result["bands"]["1 attacker"]["choice"]["priority"])
+        self.assertIn(rc.GROUND, self.result["bands"]["5+ attackers"]["choice"]["priority"])
+
+    def test_dropping_holy_shield_raises_damage_taken(self):
+        for band in self.result["bands"].values():
+            self.assertGreater(band["without"][rc.SHIELD]["taken"], band["choice"]["taken"])
+
+    def test_a_contradicting_order_is_reported(self):
+        best = dict(priority=[rc.JUDGE, rc.GROUND], threat=100, taken=50, spend=500)
+        without = {rc.GROUND: dict(threat=99, taken=50, spend=100)}
+        found = rc.faults(best, without, {rc.SHIELD: None, rc.GROUND: None}, .01)
+        self.assertEqual(len(found), 2)
+
+    def test_the_report_states_the_data_and_the_check(self):
+        text = rc.report(self.result)
+        self.assertIn("Consistency check: passed.", text)
+        self.assertIn("40 pulls from every log", text)
+
+
+if __name__ == "__main__":
+    unittest.main()
