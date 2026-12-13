@@ -6,6 +6,11 @@ Forever client. Install the addon with `.\tools\deploy.ps1`, type `/reload`,
 and go through the list. Mark each item with the date and what you saw, or
 write down what was wrong.
 
+## 0.5.68
+
+- Out of combat, target a trash enemy with no seal up: the panel's next ability and the bar highlight are Seal of
+  Fury. Cast it: they move to Judgement. Let the seal run out: they return to the seal.
+
 ## 0.5.67
 
 - [ ] Play normally through a low-mana fight and recovery. Leave the enemy targeted

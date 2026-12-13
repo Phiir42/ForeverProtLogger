@@ -222,11 +222,9 @@ local function combatAura(profile, why)
     if R.aura and R.aura.name ~= R.aura.running then return R.aura.name end
 end
 
-local function opener(profile, d, now)
-    R.kept = nil
-    if profile.kind ~= "boss" or profile.generic then return end
-    local name = profile.opening and profile.opening.seal or profile.priority[1]
-    if not SEALS[name] or not d.spells[name] then return end
+-- Before a pull the player's buffs are readable: take the active seal and its time left from them, so a seal
+-- cast before a reload counts and one that ran out or was cancelled does not.
+local function syncSeal(now)
     local ok, buffs = pcall(myAuras, true)
     if ok and buffs then
         local seen
@@ -247,6 +245,14 @@ local function opener(profile, d, now)
         end
         R.casts.observedSeal = seen
     end
+end
+
+local function opener(profile, d, now)
+    R.kept = nil
+    if profile.kind ~= "boss" or profile.generic then return end
+    local name = profile.opening and profile.opening.seal or profile.priority[1]
+    if not SEALS[name] or not d.spells[name] then return end
+    syncSeal(now)
     local mana = call("opener_mana", UnitPower, "player", 0)
     local points = profile.opening and profile.opening.by_mana
     local active = R.casts.seal and R.casts.seal > now + 1.5 and R.casts.seal_name
@@ -369,6 +375,7 @@ function R.refresh()
     elseif R.lost then
         if plain then nextText:SetText("Next: casts hidden in combat, follow the list") end
     else
+        if not R.pull and why ~= "target" and hasTarget() then syncSeal(GetTime()) end
         pick = R.pick(profile, d, GetTime())
         profile = R.active or profile
         if plain then nextText:SetText("Next: " .. (pick or "melee") ..

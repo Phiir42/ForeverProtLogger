@@ -501,6 +501,17 @@ function R.pick(profile, d, now)
     R.mode = target and R.pressure(now) or nil
     local urgent = R.mode == "Build threat" or R.mode == "Recover threat"
     if target then profile = advise(d, profile, now, mana, urgent) end
+    -- Before the pull the first cast is the seal: Judgement needs one, and the enemy is not yet in Consecration's
+    -- range. The profile's first seal is the one its order was searched with.
+    if target and not R.pull and not seal then
+        for _, name in ipairs(profile.priority) do
+            local rule = SEALS[name] and d.spells[name]
+            if rule and affordable(rule) and not onCooldown(name, rule, now) then
+                R.reason = "Before the pull, then Judgement"
+                return name
+            end
+        end
+    end
     local desired, hold
     if R.pull then R.pull.holdHint = nil end
     if target then desired, hold = sealOrder(d, now, seal, debuff, not R.history and R.left or nil, mana) end

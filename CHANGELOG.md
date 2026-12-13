@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.5.68 (2026-12-13): the seal before the pull
+
+- Out of combat with a living enemy targeted and no seal up, the next ability is the profile's seal, then Judgement.
+  Since 0.5.60 the panel followed the list's in-combat order there, which put Consecration first on trash. Boss
+  targets already had the opening seal.
+- Before a trash pull the active seal is read from the player's buffs, so a seal cast before a reload counts.
+
 ## 0.5.67 (2026-12-13)
 
 - Record spell affordability and mana prices during combat for comparison with native logs.

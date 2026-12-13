@@ -160,12 +160,16 @@ class StyledDisplay(StyledBase):
     def test_panel_replaces_the_plain_text(self):
         g = self.start(HIDDEN_COOLDOWNS)
         g.setTarget({})
+        self.assertEqual(self.state().name, "Seal of Fury")                # before the pull with no seal up
+        self.assertEqual(self.state().sub, "if no seal is up")
+        self.assertEqual(self.state().badge, "Count unknown")              # a guess until a pull is seen
+        for name in ("Seal of Fury", "Judgement", "Swift Judgement"):
+            self.cast(name)
         st = self.state()
         rot = g.G.FPLRotation
         self.assertIsNotNone(rot.view)
         self.assertFalse(self.shown(rot.ui.title))
         self.assertFalse(self.shown(rot.ui.lines[1]))
-        self.assertEqual(st.badge, "Count unknown")                        # a guess until a pull is seen
         self.assertEqual(st.name, "Consecration")
         self.assertEqual(st.sub, "if not burning")
         self.assertTrue(st.glow)
@@ -183,7 +187,7 @@ class StyledDisplay(StyledBase):
         self.assertTrue(220 <= frame.GetWidth(frame) <= 420)
         self.assertGreater(frame.GetHeight(frame), 100)
         self.cast("Consecration")
-        self.assertEqual(self.state().name, "Seal of Fury")
+        self.assertEqual(self.state().name, "Holy Shield")
         # With the panel up, the plain text lines aren't formatted (they're the fallback).
         self.assertIsNone(self.text("next"))
 

@@ -449,9 +449,10 @@ class RotationDisplay(Base):
         lines = self.text("lines")
         self.assertIn("1. Judgement", lines[0])
         self.assertIn("Keep enough mana for Holy Shield.", lines[7])
-        self.assertEqual(self.text("next"), "Next: Consecration")     # no seal: no Judgement yet
-        for name, then in (("Consecration", "Seal of Fury"), ("Seal of Fury", "Judgement"),
-                           ("Judgement", "Swift Judgement"), ("Swift Judgement", "Holy Shield"), ("Holy Shield", "Holy Strike"), ("Holy Strike", "melee")):
+        self.assertEqual(self.text("next"), "Next: Seal of Fury")     # before the pull with no seal up: the seal
+        for name, then in (("Seal of Fury", "Judgement"), ("Judgement", "Swift Judgement"),
+                           ("Swift Judgement", "Consecration"), ("Consecration", "Holy Shield"),
+                           ("Holy Shield", "Holy Strike"), ("Holy Strike", "melee")):
             self.cast(name)
             self.assertEqual(self.text("next"), "Next: " + then, "after " + name)
         g.clearTarget()
@@ -1110,9 +1111,9 @@ class RotationDisplay(Base):
         g.fire("ACTIONBAR_SLOT_CHANGED", 0)
         self.assertEqual(self.glowing(), [])                           # out of combat with no enemy targeted
         g.setTarget({})
-        self.assertEqual(self.glowing(), [1])                          # an enemy targeted: Consecration
+        self.assertEqual(self.glowing(), [2])                          # an enemy targeted, no seal up: the seal
         g.enter_combat()
-        self.assertEqual(self.glowing(), [1])                          # Consecration
+        self.assertEqual(self.glowing(), [1])                          # in the pull the list's order: Consecration
         R = g.G.FPLRotation
         glow = R.glows[g.G.ActionButton1]
         self.assertEqual(R.glow_style, "proc")                         # the retail proc flipbook, 1.4x the button
@@ -2049,13 +2050,25 @@ class RotationDisplay(Base):
         self.assertIsNotNone(tests.combat_instance)
         self.assertIsNone(g.secret_path(g.G.FPLRotationDB, "FPLRotationDB"))
 
+    def test_before_the_pull_a_seal_on_the_player_counts(self):
+        g = self.start(HIDDEN_COOLDOWNS)
+        g.setTarget({})
+        self.assertEqual(self.text("next"), "Next: Seal of Fury")
+        g.addAura({"spellId": self.ids["Seal of Fury"], "name": "Seal of Fury", "duration": 30})
+        g.fire("UNIT_AURA", "player")
+        self.assertEqual(self.text("next"), "Next: Judgement")        # read from the buff, with no cast seen
+        g.removeAura(self.ids["Seal of Fury"])
+        g.fire("UNIT_AURA", "player")
+        self.assertEqual(self.text("next"), "Next: Seal of Fury")     # cancelled or run out
+        self.assertEqual(g.errors, [])
+
     def test_without_a_pc_table_the_built_in_orders_show(self):
         g = self.start(data=False)
         self.assertFalse(g.G.FPLRotation.d.from_pc)
         self.assertEqual(self.text("title"), "FPL rotation: Count unknown")
         self.assertIn("1. Judgement", self.text("lines")[0])
         g.setTarget({})
-        self.assertEqual(self.text("next"), "Next: Holy Shield")
+        self.assertEqual(self.text("next"), "Next: Seal of Fury")     # before the pull with no seal up
 
 class RotationParity(Base):
     """The display's picks match rotation_search.run_priority on the same rules over a fight with one target."""
@@ -2070,6 +2083,7 @@ class RotationParity(Base):
         self.assertGreater(len(casts), 12)
         g = self.start(HIDDEN_COOLDOWNS)
         g.setTarget({})
+        g.enter_combat()                                      # before the pull the display puts the seal first
         now = 0.0
         for at, name in casts:
             if at > now:
