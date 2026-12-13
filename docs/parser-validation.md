@@ -1,5 +1,106 @@
 # parse_combatlog.py vs the stat-weight doc (2026-12-08)
 
+## Shield events, mana and joint search, 13 December 2026
+
+### Shield accounting
+
+`pipeline/shield_audit.py` read 32 unique current and archived logs from 7 November through 13 December.
+The parser rejected zero lines. On incoming damage, the absorber's GUID starts at index 9 for melee
+and 12 for spells in the zero-based event row. Its spell name and amount are five and seven fields later.
+The shield's aura row gives the granted or remaining pool. Subtract each attributed absorption from the
+latest grant and compare the remainder with the removal row. Reset at native session boundaries.
+
+- Templar's Bulwark (1311015) granted the caster's maximum HP on 109 of 109 casts. The pool balanced
+  on all 109 removals. One depleted and all 108 with a balance ended within 0.2 seconds of 8 seconds.
+  It absorbed 84,110 melee and 23,256 other damage. The shortest cast interval was 239.992 seconds.
+  Snapshot 152 gives a 300 second base cooldown and no global cooldown. Sacred Duty rank 2 removes
+  60 seconds of cooldown and 10 seconds of Forbearance. The adjusted tooltip reads 4 minutes,
+  50 seconds of Forbearance and 99 mana.
+- Light's Fury (1310927) had 17,494 grants. All 13,140 removals with a tracked pool balanced when
+  a refresh replaced the pool. Of 499 nonempty removals, 493 were within 0.2 seconds of 10 seconds.
+  It absorbed 156,570 melee and 30,846 other damage. In 282 pairs of one row for each shield at the
+  same time from the same attacker and attack type, Light's Fury came first in every pair.
+  Timestamps do not uniquely identify simultaneous attacks.
+- The Seal of Fury tooltip gives a shield equal to 100% of damage with a shield equipped. Pair each
+  grant with the most recent unused landed seal hit within 100 ms. That window is a judgement.
+  From the 5 December tuning onward, damage-weighted grants were 99.9% of damage in The Hinterlands
+  (935 pairs), 94.8% in Krol'dok Stronghold (2,192), 90.6% in Zul'Farrak (396), 83.8% in Uldaman
+  (869), 79.4% in Blackfathom Deeps (353) and 73.3% in Wailing Caverns (815).
+  Against level 21 targets in Wailing Caverns they were 69.1% on both 9 and 11 December
+  (223 and 230 pairs). The exact scaling formula is unknown.
+
+Replays use earlier pulls of the same zone and target level, falling back to the tooltip. The cumulative
+comparison weights both grant and damage totals by character level after the tuning date. Among 968
+eligible historical pulls the 1, 2-4, 5+ and boss samples contained 28, 907, 1,848 and 410 current-rule
+pairs. The resulting shares were 90.6%, 93.2%, 92.4% and 85.6%. Do not apply those shares to the older
+half-strength seal. A pre-tuning replay has no calibrated share.
+
+### Replay against observed damage
+
+Zul'Farrak, intact level 47 snapshot 2, 17 pulls, 300 runs each. The log supplies non-melee damage after
+mitigation with both shield amounts restored, at the hit time. Melee outcomes remain simulated. The
+recorded cast supplies maximum HP for Bulwark. The starting Righteous Fury state stays fixed during
+each pull, even though it changed in two pulls.
+
+| Measure | Observed | Simulated | Bias | Absolute error across pulls | Simulated variation |
+|---|---:|---:|---:|---:|---:|
+| Melee taken | 57,039 | 55,217 | -3.2% | 8.3% | 7.7% |
+| Melee on three Bulwark pulls | 19,151 | 19,324 | +0.9% | 2.5% | 6.4% |
+| Melee on remaining 14 | 37,888 | 35,893 | -5.3% | 11.3% | 8.3% |
+| Light's Fury, all schools | 6,288 | 6,497 | +3.3% | 9.4% | 8.7% |
+| Bulwark, all schools | 3,166 | 2,816 | -11.1% | 11.1% | 14.0% |
+| Shield Specialization refunds | 109 | 111 | +1.4% | 10.6% | 14.5% |
+| Ending mana | 8,809 | 8,800 | -0.1% | 10.0% | 13.4% |
+
+With the tooltip alone, melee error was 8.9% and Light's Fury bias +12.6%. The earlier baseline below
+used only melee absorbs without Bulwark. The ending mana reference now deducts the effective spell cost
+where a final player cast has a matching rule. More blocks than observed (262 against 244) and dodges
+(54 against 43) remain sources of error.
+
+### Mana evidence
+
+All 4,451 Shield Specialization energizes with readable caps returned 4% of maximum mana within one
+point including overflow. None of 4,375 within-session intervals was shorter than 2.95 seconds.
+The tooltip's three-second cooldown and the measured four percent determine the expected return before
+capping. Do not count overflow as usable mana. For 38 Bulwark casts followed within 250 ms by a lower
+reading at the same cap without an intervening energize, the drop was 90% of the native cost rounded
+to two decimals. This supports the 99 mana spellbook cost against 110 native. The window can include
+passive regeneration. Use rank costs from the spellbook where available.
+
+Replacing rolled block refunds with recorded net gains brought the Zul'Farrak ending mana error to 4.5%.
+That check holds timing, caps and overflow effects of the original refunds fixed. A separate projection
+of the 11 December Wailing Caverns run used the current level 49 sheet on 33 level 48 pulls, 100 runs
+each. Ending mana error was 6.7% with rolled refunds and 1.5% with recorded returns. Light's Fury was
+3.5% low in total and melee damage 3.9% low with 31.5% absolute error. The original snapshot 73 is
+slimmed, so the projection cannot verify costs on that original sheet.
+
+The save contained 27 affordability probes, none capped or failed. Twenty-two pulls did not align.
+Of 645 sample rows, 414 were unaligned, 130 lacked readings, 80 were near a change, three were
+changing and 18 had a nearby balance. Holy Light ranks 1042, 3472 and 10328 had 18/0, 16/2 and
+13/5 covered/short readings respectively. Righteous Fury 25780 had 17/1. There were no conflicts.
+These are nearby readings. They do not establish the hidden mana balance or justify new live reserve rules.
+
+### Joint comparison
+
+Krol'dok Brute, 2-4 attackers. The level 49 comparison included 22 pulls in two sessions with weight
+13.3, 390 paired seal grants and 24 fight shapes. Each shape used 12 paired runs for each of 544
+combinations. The candidates were two loadouts, 68 Fury priorities and four Bulwark choices including
+holding it. The character began with Fury already paid. No rival threat rate was assumed. The search
+compared the equipped items with Smelting Pants. The cloak's movement speed and resistances could not
+be scored by this comparison.
+
+| Scenario | Incoming damage/s | Threat/s | Damage/s | Mean block refund | Mean end mana |
+|---|---:|---:|---:|---:|---:|
+| Bulwark available, seed 0 | 56.08 | 483.98 | 155.40 | 473.4 | 131.4 |
+| Bulwark available, seed 100000 | 56.25 | 485.35 | 155.75 | 475.0 | 135.1 |
+| Bulwark unavailable, seed 0 | 76.67 | 505.74 | 161.94 | 452.7 | 108.5 |
+
+Both seeds selected the equipped gear with Holy Shield mana reserved and Bulwark eligible from 12.9 s.
+That time is the start of an eight-second window centered on the historical median duration.
+It is one of three tested times. It does not establish when to spend a four-minute cooldown across pulls.
+The order after Holy Shield varied. In the seed 0 example the first casts were Judgement, Swift
+Judgement, Holy Shield, Consecration and Holy Strike. These are offline results. No live order changed.
+
 ## Gear and replay checks, 13 December 2026
 
 Snapshot 152 at level 49. The archive held 32 sessions. The cumulative filter kept 968 pulls.
@@ -76,7 +177,7 @@ even if the model were correct. It cannot be subtracted from absolute error to e
 | 3 with Templar's Bulwark | 19,151 | 21,784 | +13.7% | 13.7% | 7.0% |
 | 14 without it | 37,888 | 35,905 | -5.2% | 11.4% | 8.3% |
 
-The simulator omits Bulwark and the log does not separate its absorb. Opposite errors partly cancel
+This baseline omitted Bulwark and used aggregate absorbs on swing lines. Opposite errors partly cancel
 in the total. Without Bulwark, Light's Fury absorbed 3,927 simulated against 4,496 logged. Over all
 17 pulls the simulator produced 262 blocks against 244 and 54 dodges against 43. These discrepancies
 do not justify scaling all incoming damage by a constant.
@@ -1718,7 +1819,7 @@ Counted on the incoming swings and your damage events of those 42 pulls, pairing
 - Retribution Aura answers every swing that deals damage to you: 663 of 663 (hits, crits, partial blocks, part
   absorbed). It answers none of the 211 swings a block (116) or an absorb (95) took whole, and no miss, dodge or
   parry.
-- Light's Fury holds 88% of the Seal of Fury hit that made it (24 to 25 for hits of 27 to 28, 49 to 51 for
+- This replay assumed Light's Fury holds 88% of the Seal of Fury hit that made it (24 to 25 for hits of 27 to 28, 49 to 51 for
   crits), a new seal hit replaces what is left, and the aura lasts 10.0 s unused.
 - Windfury Totem's attacks each bring a Seal of Fury hit: 39 of 45 in Zul'Farrak.
 - Your white swings in Zul'Farrak, 397 gaps between consecutive swings: 207 at the weapon's 1.9 s (within 0.07 s
@@ -1771,7 +1872,7 @@ typical error is the sum over pulls of the distance between the simulated mean a
 log's total. A pull's logged value should be inside the simulated 5-95% range about 90% of the time. Holy Shield's
 59% says its damage per pull varies more in the log than in the simulation. White swings are 4.7% high in damage
 with the count of swings 0.4% high. The absorb comparison leaves out the
-three pulls with Templar's Bulwark, whose absorb the log does not separate.
+three pulls with Templar's Bulwark. The later shield audit uses separate SPELL_ABSORBED rows.
 
 ### Wailing Caverns
 

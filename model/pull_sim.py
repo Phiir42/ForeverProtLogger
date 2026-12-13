@@ -39,7 +39,11 @@ JUDGE, SWIFT = "Judgement", "Swift Judgement"
 SEALS = (FURY, CRUSADER, WISDOM)
 JUDGEMENTS = (JUDGE, SWIFT)
 
-LF_SHARE = 0.88       # Light's Fury absorb / the seal hit that made it (logs: 24-25 for hits of 27-28, 49-51 for crits)
+# Seal of Fury tooltip with a shield. Dungeon scaling varies by zone and enemy level (shield_audit.py).
+LF_SHARE = 1.0
+BULWARK = "Templar's Bulwark"
+# Spell 1311015 tooltip and 109 casts. Forbearance is separate from the four-minute cooldown.
+BULWARK_SECONDS, FORBEARANCE_SECONDS, BULWARK_CD = 8.0, 50.0, 240.0
 LF_SECONDS = 10.0     # Light's Fury lasts this long unused (logs: 10.0 s between applied and removed)
 PARRY_HASTE = 0.40    # share of the swing time a parry takes off the next swing
 PARRY_FLOOR = 0.20    # a parry leaves at least this share of the swing time
@@ -55,7 +59,7 @@ EPS = 1e-9
 SOURCES = ("white", "seal", "judgement", "holy_strike", "consecration", "holy_shield", "ret_aura", "shield_spike",
            "other")
 
-_ARRIVE, _LEAVE, _DIE, _MOB_SWING, _SWING, _TICK, _WAKE, _CAST, _MANA, _MOVE, _EXTRA, _END = range(12)
+_ARRIVE, _LEAVE, _DIE, _MOB_SWING, _SWING, _TICK, _WAKE, _CAST, _MANA, _MOVE, _EXTRA, _OTHER, _END = range(13)
 
 
 def gcd_scale(char):
@@ -107,6 +111,8 @@ class Setup:
     crusader_seconds: float = 40.0
     ground_ticks: int = 8
     ground_interval: float = 1.0
+    lf_share: float = LF_SHARE
+    forbearance_seconds: float = FORBEARANCE_SECONDS
 
 
 def regen(setup):
@@ -136,6 +142,7 @@ class Mob:
     other_dps: float = 0.0
     in_ground: bool = True
     swing_times: tuple | None = None
+    lf_share: float | None = None
 
 
 @dataclass(frozen=True)
@@ -170,6 +177,8 @@ class Encounter:
     mana_events: tuple = ()
     extra_hits: tuple = ()
     behind_share: float = 0.0
+    # (second, damage after mitigation but before the two modeled absorbs).
+    other_hits: tuple = ()
 
 
 @dataclass(frozen=True)
@@ -189,12 +198,18 @@ class Start:
     since_spend: float | None = None
     refund_left: float = 0.0
     creed_left: float = 0.0
+    lf_left: float = 0.0
+    lf_pool: float = 0.0
+    bulwark_left: float = 0.0
+    bulwark_pool: float = 0.0
+    forbearance_left: float = 0.0
 
 
 @dataclass
 class Result:
     """One simulated pull. threat and damage are sums over enemies; *_by_source split them by ability. taken holds
-    the damage that reached you by kind (melee, other), with absorbed, blocked and raw (before armor) beside it.
+    the damage that reached you by kind (melee, other), with absorbed (Light's Fury), bulwark, blocked and raw
+    (before armor) beside it. paid is mana actually deducted, including partial payment on a forced replay.
     counts holds incoming swing outcomes (block_logged: the blocks that left damage after absorbs, which is how the
     combat log shows a block), your swing outcomes and proc counts. burst is the most damage taken in
     any `window` seconds. at_risk is the enemy-seconds a group member's threat was above 110% of yours.
@@ -218,6 +233,7 @@ class Result:
     early_threat: float
     engaged_seconds: float
     low_mana: float = 0.0
+    paid: float = 0.0
 
 
 def fixed_table(values):
@@ -280,18 +296,25 @@ class Priority:
     reserve maps an ability to the mana that must remain after casting it. min_targets maps an ability to the
     number of engaged enemies it needs."""
 
-    def __init__(self, order, reserve=None, refresh_window=0.0, min_targets=None):
+    def __init__(self, order, reserve=None, refresh_window=0.0, min_targets=None, not_before=None):
         self.order = tuple(order)
         self.reserve = reserve or {}
         self.refresh_window = refresh_window
         self.min_targets = min_targets or {}
+        self.not_before = not_before or {}
 
-    def wants(self, sim, name):
+    def price(self, name, spell):
+        if not spell.cost:
+            return 0
+        return spell.cost + self.reserve.get(name, self.reserve.get(spell.family or name, 0.0))
+
+    def wants(self, sim, name, *, check_mana=True):
         now = sim.now
+        if now < self.not_before.get(name, 0):
+            return False
         spell = sim.spells[name]
         family = spell.family or name
-        keep = self.reserve.get(name, self.reserve.get(family, 0.0))
-        if spell.cost > 0 and sim.mana - spell.cost < keep - EPS:
+        if check_mana and sim.mana + EPS < self.price(name, spell):
             return False
         need = self.min_targets.get(name, self.min_targets.get(family, 0))
         if need and sim.engaged < need:
@@ -315,13 +338,23 @@ class Priority:
     def __call__(self, sim):
         used = set()
         while True:
+            need = math.inf
             for name in self.order:
-                if name in used or name not in sim.spells or not sim.usable(name) or not self.wants(sim, name):
+                if name in used or name not in sim.spells or not sim.usable(name, check_mana=False):
+                    continue
+                if not self.wants(sim, name, check_mana=False):
+                    continue
+                spell = sim.spells[name]
+                price = self.price(name, spell)
+                if spell.cost and sim.mana + EPS < price:
+                    need = min(need, price)
                     continue
                 sim.cast(name)
                 used.add(name)
                 break
             else:
+                if need <= sim.max_mana:
+                    sim.wait_for_mana(need)
                 return
 
 
@@ -407,6 +440,7 @@ class Pull:
         self.end = None
 
         self.mana = min(start.mana, self.max_mana)
+        self.paid = 0.0
         self.last_spend = -start.since_spend if start.since_spend is not None else -math.inf
         self.gcd_ready = start.gcd_left
         self.ready = {}
@@ -430,7 +464,9 @@ class Pull:
         self.creed_end = start.creed_left
         self.redoubt_end, self.redoubt_charges = 0.0, 0
         self.reck, self.reck_ready = 0, 0.0
-        self.lf_pool, self.lf_end = 0.0, 0.0
+        self.lf_pool, self.lf_end = start.lf_pool, start.lf_left
+        self.bulwark_pool, self.bulwark_end = start.bulwark_pool, start.bulwark_left
+        self.forbearance_end = start.forbearance_left
         self.moving = False
         self.swing_ready = 0.0
         self.swing_ver = 0
@@ -439,7 +475,7 @@ class Pull:
 
         self.dmg = dict.fromkeys(SOURCES, 0.0)
         self.thr = dict.fromkeys(SOURCES, 0.0)
-        self.taken = dict(melee=0.0, other=0.0, absorbed=0.0, blocked=0.0, raw=0.0)
+        self.taken = dict(melee=0.0, other=0.0, absorbed=0.0, bulwark=0.0, blocked=0.0, raw=0.0)
         self.counts = dict(swings_in=0, behind=0, miss=0, dodge=0, parry=0, block=0, block_logged=0, crit=0, crush=0, hit=0,
                            swings_out=0, out_miss=0, out_dodge=0, out_parry=0, out_glance=0, out_crit=0, out_hit=0,
                            extra_attacks=0, reckoning=0, redoubt=0, shield_blocks=0, refunds=0, seal_hits=0,
@@ -472,8 +508,19 @@ class Pull:
             self._push(when, _MANA, amount)
         for when, name, target in casts:
             self._push(when, _CAST, (name, target))
+        for when, amount in encounter.other_hits:
+            self._push(when, _OTHER, amount)
         for when in encounter.extra_hits:
             self._push(when, _EXTRA, 0)
+        if isinstance(policy, Priority):
+            # A cooldown or prepaid seal can end between two swings.
+            for when in (self.gcd_ready, self.shield_end, self.forbearance_end,
+                         self.seal_end - policy.refresh_window, *self.ready.values()):
+                if 0 < when < encounter.max_seconds:
+                    self._push(when, _WAKE, "initial")
+        for when in getattr(policy, "not_before", {}).values():
+            if 0 < when < encounter.max_seconds:
+                self._push(when, _WAKE, "policy")
         self._push(encounter.max_seconds, _END, 0)
 
     # ----- setup helpers -----
@@ -524,21 +571,40 @@ class Pull:
         f = self.focus
         return f is not None and self.crus_end[f] > self.now + EPS
 
-    def usable(self, name):
-        """True when the spell is off cooldown, affordable and has what it needs now."""
+    def usable(self, name, *, check_mana=True):
+        """Check readiness. The priority can check mana separately to include its reserve."""
         spell = self.spells[name]
         now = self.now
         if spell.gcd and self.gcd_ready > now + EPS:
             return False
         if self.ready.get(spell.family or name, 0.0) > now + EPS:
             return False
-        if self.mana + EPS < spell.cost:
+        if name == BULWARK and self.forbearance_end > now + EPS:
+            return False
+        if check_mana and self.mana + EPS < spell.cost:
             return False
         if name in JUDGEMENTS:
             return self.engaged > 0 and self.seal is not None and self.seal_end > now + EPS
         if name == STRIKE:
             return self.focus is not None and not self.moving and now + EPS >= self.melee_from
         return True
+
+    def wait_for_mana(self, price):
+        """Earliest affordable time under the same piecewise-linear income as _advance."""
+        missing = price - self.mana
+        if missing <= EPS or price > self.max_mana:
+            return
+        inside = max(0.0, self.last_spend + FIVE_SECONDS - self.now)
+        if self.base_mps > 0 and missing <= self.base_mps * inside:
+            delay = missing / self.base_mps
+        elif self.base_mps + self.spirit_mps > 0:
+            delay = inside + (missing - self.base_mps * inside) / (self.base_mps + self.spirit_mps)
+        else:
+            return
+        # Every earlier event runs the policy again, including a refund or another mana spend.
+        when = self.now + delay
+        if self.now < when < self.enc.max_seconds and (not self.heap or when < self.heap[0][0]):
+            self._push(when, _WAKE, "mana")
 
     # ----- continuous quantities -----
     def _advance(self, to):
@@ -561,13 +627,21 @@ class Pull:
             return
         self.engaged_seconds += dt
         if self.other_rate:
-            self._take(self.other_rate * dt, "other", to)
+            # Split continuous damage at expiry. Discrete events at the expiry itself see no shield.
+            cuts = sorted({end for end in (self.lf_end, self.bulwark_end) if now < end < to})
+            left = now
+            for right in [*cuts, to]:
+                self._take(self._absorb(self.other_rate * (right - left), left), "other", right)
+                left = right
         if self.enc.top_threat_share > 0:
             for i in range(self.n):
                 if self.state[i] == 1:
+                    # Linear threat growth between events. Only count time above the melee aggro threshold.
                     self._group(i, to)
-                    if self.group_threat[i] > 1.1 * self.threat[i]:
-                        self.at_risk += dt
+                    excess = self.group_threat[i] - 1.1 * self.threat[i]
+                    if excess > 0:
+                        rate = self.rate[i] * self.enc.top_threat_share
+                        self.at_risk += min(dt, excess / rate) if rate else dt
         f = self.focus
         if f is not None and self.const_dps:
             self._deal(f, self.const_dps * dt, "other", now + dt / 2)
@@ -617,6 +691,20 @@ class Pull:
                 self._gone(i, died=True)
             elif self.rate[i] > 0:
                 self._schedule_death(i)
+
+    def _absorb(self, amount, when):
+        # Light's Fury precedes Bulwark in all 282 split hits in 32 native logs.
+        if self.lf_pool > 0 and self.lf_end > when:
+            used = min(amount, self.lf_pool)
+            self.lf_pool -= used
+            self.taken["absorbed"] += used
+            amount -= used
+        if self.bulwark_pool > 0 and self.bulwark_end > when:
+            used = min(amount, self.bulwark_pool)
+            self.bulwark_pool -= used
+            self.taken["bulwark"] += used
+            amount -= used
+        return amount
 
     def _take(self, amount, kind, when):
         if amount <= 0:
@@ -696,7 +784,9 @@ class Pull:
         if self.rng_out.random() < self.spell_crit:
             amount *= 2
         self.counts["seal_hits"] += 1
-        self.lf_pool, self.lf_end = LF_SHARE * amount, self.now + LF_SECONDS
+        share = self.mobs[i].lf_share
+        self.lf_pool = (self.setup.lf_share if share is None else share) * amount
+        self.lf_end = self.now + LF_SECONDS
         self._deal(i, amount, "seal")
 
     @staticmethod
@@ -855,6 +945,8 @@ class Pull:
             return False
         family = spell.family or name
         if forced:
+            if name == BULWARK and self.forbearance_end > now + EPS:
+                self.issues.append((now, name, "Forbearance"))
             if spell.gcd and self.gcd_ready > now + 0.05:
                 self.issues.append((now, name, "global cooldown"))
             if self.ready.get(family, 0.0) > now + 0.05:
@@ -865,6 +957,7 @@ class Pull:
             return False
         self.casts.append((now, name))
         if spell.cost > 0:
+            self.paid += min(spell.cost, self.mana)
             self.mana = max(0.0, self.mana - spell.cost)
             self.last_spend = now
             if self.mana < self.mana_min:
@@ -872,11 +965,20 @@ class Pull:
         if spell.gcd:
             self.gcd_ready = now + spell.gcd * self.gcd_scale
             self._push(self.gcd_ready, _WAKE, "gcd")
-        if spell.cooldown > 0:
-            self.ready[family] = now + spell.cooldown
+        cooldown = spell.cooldown
+        if cooldown > 0:
+            self.ready[family] = now + cooldown
             self._push(self.ready[family], _WAKE, family)
-        if name in SEALS:
+        if name == BULWARK:
+            self.bulwark_pool = self.c["HP"]
+            self.bulwark_end = now + BULWARK_SECONDS
+            self.forbearance_end = now + self.setup.forbearance_seconds
+        elif name in SEALS:
             self.seal, self.seal_end = name, now + self.setup.seal_seconds
+            if isinstance(self.policy, Priority):
+                refresh = self.seal_end - self.policy.refresh_window
+                if now < refresh < self.seal_end:
+                    self._push(refresh, _WAKE, "seal")
             self._push(self.seal_end, _WAKE, "seal")
         elif name in JUDGEMENTS:
             if self.seal is not None and self.seal_end > now + EPS:
@@ -990,13 +1092,9 @@ class Pull:
             counts["hit"] += 1
         if t["REDOUBT"] > 0 and proc < REDOUBT_CHANCE:
             self._redoubt()
-        used = 0.0
-        if amount > 0 and self.lf_pool > 0 and self.lf_end > now:
-            used = min(amount, self.lf_pool)
-            amount -= used
-            self.taken["absorbed"] += used
-            self.lf_pool -= used
-        if blocked and (amount > 0 or not used):
+        before_absorb = amount
+        amount = self._absorb(amount, now)
+        if blocked and (amount > 0 or not before_absorb):
             counts["block_logged"] += 1      # the combat log shows a block that an absorb finished as absorbed
         self._take(amount, "melee", now)
         # what the swing brings back on the enemy; a hit that kills it ends the rest
@@ -1048,6 +1146,8 @@ class Pull:
                     self._gone(i, died=True)
             elif kind == _CAST:
                 self.cast(arg[0], arg[1], forced=True)
+            elif kind == _OTHER:
+                self._take(self._absorb(arg, when), "other", when)
             elif kind == _MANA:
                 before = self.mana
                 self.mana = min(self.max_mana, max(0.0, self.mana + arg))
@@ -1081,7 +1181,7 @@ class Pull:
                       counts=dict(self.counts), casts=list(self.casts), issues=list(self.issues),
                       mana_end=self.mana, mana_min=self.mana_min, mana_gained=dict(self.mana_gained),
                       burst=self.burst, at_risk=self.at_risk, deaths=list(self.deaths), died_at=self.died_at,
-                      early_threat=early, engaged_seconds=self.engaged_seconds, low_mana=self.low_mana)
+                      early_threat=early, engaged_seconds=self.engaged_seconds, low_mana=self.low_mana, paid=self.paid)
 
 
 def simulate(setup, encounter, start, policy=None, casts=(), runs=200, seed=0):

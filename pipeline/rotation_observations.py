@@ -12,8 +12,8 @@ CORE = ("Holy Strike", "Holy Shield", "Consecration", "Seal of Fury",
         "Seal of the Crusader", "Judgement", "Swift Judgement")
 AURA_NAMES = {"Holy Shield", "Redoubt", "Reckoning", "Light's Fury", "Righteous Fury", "Iron Creed",
               "Judgement of the Crusader", "Judgement of Wisdom", "Judgement of Fury",
-              "Templar's Bulwark", "Retribution Aura", "Devotion Aura"}
-AURA_DURATIONS = {"Judgement of the Crusader": 40, "Judgement of Wisdom": 40, "Redoubt": 10,
+              "Templar's Bulwark", "Forbearance", "Retribution Aura", "Devotion Aura"}
+AURA_DURATIONS = {"Light's Fury": 10, "Judgement of the Crusader": 40, "Judgement of Wisdom": 40, "Redoubt": 10,
                   "Templar's Bulwark": 8, "Forbearance": 50, "Iron Creed": 6}
 AURA_EVENTS = {"SPELL_AURA_APPLIED", "SPELL_AURA_REFRESH", "SPELL_AURA_APPLIED_DOSE",
                "SPELL_AURA_REMOVED_DOSE", "SPELL_AURA_REMOVED"}
@@ -42,6 +42,7 @@ def spell_rules(snapshot):
     talents = fe.talents(snapshot)
     improved_judgement = _seconds(talents.get("Improved Judgement", (0, ""))[1] or "",
                                  r"by (\d+(?:\.\d+)?) sec")
+    duty = talents.get("Sacred Duty", (0, ""))[1] or ""
     shield = talents.get("Holy Shield", (0, ""))[1] or ""
     result = {}
     for name, spell in fe.spellbook(snapshot).items():
@@ -60,6 +61,12 @@ def spell_rules(snapshot):
                             mana_cost=cost, cooldown=cooldown, gcd=gcd, duration=duration,
                             cast_time=cast_time if cast_time is not None else (0 if "Instant" in text else None),
                             tooltip=text)
+        if name == "Templar's Bulwark":
+            # Base cooldown ignores Sacred Duty. The spell tooltip already includes the talent.
+            reduction = _seconds(duty, r"Bulwark spells by (\d+) sec") or 0
+            if cooldown is not None:
+                result[name]["cooldown"] = max(0, cooldown - reduction)
+            result[name]["forbearance"] = _seconds(text, r"Applies Forbearance for (\d+) sec")
         if name == "Holy Shield":
             result[name]["charges"] = _seconds(shield, r"(\d+) charges")
         if name == "Seal of the Crusader":
@@ -136,6 +143,44 @@ def _hammer_start(e, me, pending, cast):
     return None
 
 
+def shield_absorb(e, me):
+    """SPELL_ABSORBED has a three-field attack spell prefix only on non-melee damage."""
+    if e.ev != "SPELL_ABSORBED" or e.dst != me:
+        return None
+    for i in (9, 12):
+        if len(e.row) > i + 7 and e.row[i] == me and e.row[i+5] in ("Light's Fury", "Templar's Bulwark"):
+            return e.row[i+5], pc.log_num(e.row[i+7]), i == 9
+    return None
+
+
+def other_hits(trace):
+    """Reconstruct each non-melee damage timestamp before our shields, after other mitigation."""
+    hits = Counter()
+    for event in trace["incoming_damage"]:
+        if not event["event"].startswith("SWING") and not event.get("miss_type"):
+            hits[event["t"]] += event["amount"]
+    for row in trace.get("absorbs", ()):
+        if not row["melee"]:
+            hits[row["t"]] += row["amount"]
+    return tuple(sorted((t, amount) for t, amount in hits.items() if amount > 0))
+
+
+def fury_grants(trace):
+    """One landed seal per subsequent grant. The 100 ms pairing limit is a judgement to reject stale hits."""
+    hits = iter(e for e in trace["damage"] if e.get("name") == "Seal of Fury" and e.get("amount", 0) > 0
+                and e["event"] == "SPELL_DAMAGE")
+    hit = next(hits, None)
+    previous = None
+    for aura in trace.get("aura_events", ()):
+        if aura["name"] != "Light's Fury" or aura["event"] not in ("applied", "refresh") or not aura.get("pool"):
+            continue
+        while hit and hit["t"] <= aura["t"]:
+            previous, hit = hit, next(hits, None)
+        if previous and aura["t"] - previous["t"] <= .1:
+            yield previous["target"], previous["amount"], aura["pool"]
+        previous = None
+
+
 def _swing(e, target):
     data = dict(target=target, event=e.ev)
     if e.ev == "SWING_MISSED":
@@ -158,12 +203,17 @@ def _damage(e, target, t):
 
 def _aura(e, rules):
     duration = AURA_DURATIONS.get(e.spell_name, (rules.get(e.spell_name) or {}).get("duration"))
+    if e.spell_name == "Forbearance":
+        duration = (rules.get("Templar's Bulwark") or {}).get("forbearance") or duration
     event = e.ev.removeprefix("SPELL_AURA_").lower()
     doses = pc.int_or_none(e.sfx[1]) if len(e.sfx) > 1 and event.endswith("_dose") else None
     if e.spell_name == "Holy Shield" and event in ("applied", "refresh") and doses is None:
         doses = (rules.get("Holy Shield") or {}).get("charges")
-    return dict(name=e.spell_name, spell_id=e.spell_id, target=e.dst, source=e.src, kind=e.sfx[0] if e.sfx else None,
-                event=event, charges=doses, duration=duration)
+    record = dict(name=e.spell_name, spell_id=e.spell_id, target=e.dst, source=e.src,
+                  kind=e.sfx[0] if e.sfx else None, event=event, charges=doses, duration=duration)
+    if e.spell_name in ("Light's Fury", "Templar's Bulwark") and len(e.sfx) > 1:
+        record["pool"] = pc.log_num(e.sfx[1])
+    return record
 
 
 HASTED_GCD = frozenset({"Consecration", "Holy Shield", "Seal of Fury", "Seal of the Crusader", "Seal of Wisdom",
@@ -222,7 +272,7 @@ class _Pull:
         self.activity = defaultdict(list)
         self.swings = defaultdict(list)
         self.landed = defaultdict(list)
-        self.events = dict(casts=[], before=[], incoming=[], incoming_damage=[], melee=[], damage=[], aura_events=[],
+        self.events = dict(absorbs=[], casts=[], before=[], incoming=[], incoming_damage=[], melee=[], damage=[], aura_events=[],
                            mana_changes=[], mana_readings=[], pre_pull_mana=None)
 
     def begin(self, casts, auras, energizes, last_mana, rules):
@@ -234,6 +284,10 @@ class _Pull:
     def collect(self, e, me, source_hostile, target_hostile, cast, aura, gain, reading, order):
         t = _rel(e.ts, self.start)
         events = self.events
+        absorb = shield_absorb(e, me)
+        if absorb and source_hostile:
+            name, value, melee = absorb
+            events["absorbs"].append(dict(t=t, name=name, amount=value, melee=melee, target=e.src))
         if cast:
             events["casts"].append(dict(cast, t=t))
         if aura:
@@ -317,6 +371,8 @@ def _native_timelines(path, pulls, me, ranks, rules):
         if pending_hammer or e.ev == "SPELL_CAST_START":
             pending_hammer = _hammer_start(e, me, pending_hammer, cast)
         if cast:
+            if e.spell_name == "Templar's Bulwark" and e.adv and e.adv[pc.A_GUID] == me:
+                cast["max_hp"] = _adv_num(e, pc.A_HPMAX)
             cast["order"] = order
             casts.append((e.ts, cast))
         reading = (dict(mana=mana, mana_max=maximum, event=e.ev, spell_id=e.spell_id, order=order,
@@ -346,6 +402,11 @@ def _native_timelines(path, pulls, me, ranks, rules):
                     if e.dst == me and e.spell_name.startswith("Seal of "):
                         auras = {k: v for k, v in auras.items() if not k[0].startswith("Seal of ")}
                     auras[key] = dict(aura, applied=e.ts)
+        absorb = shield_absorb(e, me)
+        if absorb:
+            row = auras.get((absorb[0], me, me))
+            if row and "pool" in row:
+                row["pool"] = max(0, row["pool"] - absorb[1])
         if e.ev == "UNIT_DIED":
             auras = {k: v for k, v in auras.items() if k[1] != e.dst}
         if active:

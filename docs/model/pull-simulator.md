@@ -27,7 +27,8 @@ own threat.
 | Mithril Shield Spike | Once on every block, also one that left no damage. | Measured |
 | Retribution Aura | Once on every swing that dealt damage to you; never on a swing a block or an absorb took whole. | Measured |
 | Seal of Fury | A Holy hit with every landed white swing. | Tooltip; logs |
-| Light's Fury | An absorb of 88% of the latest Seal of Fury hit. A new seal hit replaces what is left. It lasts 10 s. | Measured |
+| Light's Fury | Each landed seal replaces the remaining pool for 10 s. The default is the full hit. Replays estimate dungeon scaling from earlier pulls at the same target level. | Seal tooltip and paired aura amounts |
+| Templar's Bulwark | Maximum HP for 8 s. Light's Fury absorbs first. With Sacred Duty rank 2, cooldown is 240 s and Forbearance lasts 50 s. | Spell and talent tooltips, native absorb rows |
 | Your white swings | One roll: miss, dodge, parry, glancing, crit, hit. The enemy's level adds 0.04% crit per point of skill difference. A parry by either side takes 40% of the swing time off the parrying side's next swing. | Classic rules; measured crit |
 | Holy Strike | 43% of weapon damage with attack power at a 2.4 s swing, plus the rank's Holy part. Judgement of the Crusader adds 42.9% of its value. | Measured |
 | Judgement | Off the global cooldown. Seal of Fury's deals damage on the enemy with the least of your threat; Seal of the Crusader's puts the debuff on the kill target. | Spellbook |
@@ -48,37 +49,22 @@ their hits before armor, your casts and their times, the stretches without your 
 swings before armor, who stood in Consecration, and mana from outside (totems, potions). It simulates every hit,
 miss, crit, block, proc, absorb and refund, 300 times, and compares the totals with the log.
 
-Zul'Farrak, 9 December, level 47 against levels 44 to 47, 17 pulls, 96 enemies, 743 s of combat:
+The log attributes each absorb to a spell. For non-melee damage the replay adds the two shield amounts
+back to the damage received, then applies the simulated shields at that time. It keeps the effects of
+other mitigation fixed. The replay restores pools still active at the start from earlier grants and
+payments. The report checks ending mana again with the recorded block refunds to isolate the effects
+of rolling different blocks. See [shield and mana validation](../parser-validation.md#shield-events-mana-and-joint-search-13-december-2026).
 
-| Measure | Log | Simulated | Difference in total | Typical error of one pull |
-|---|---:|---:|---:|---:|
-| Modeled threat | 258,913 | 261,385 | +1.0% | 3.6% |
-| Damage dealt | 112,630 | 114,741 | +1.9% | 3.9% |
-| Melee damage taken | 57,039 | 56,286 | -1.3% | 12.3% |
-| Blocks | 244 | 256 | +5.0% | 17.3% |
-| Your white swings | 429 | 431 | +0.4% | 3.0% |
-| Shield Specialization refunds | 109 | 110 | +1.0% | 10.6% |
-| Mana at the end, summed over pulls | 8,793 | 8,775 | -0.2% | 10.3% |
+Priority simulations reconsider a spell at the first instant that passive mana income can cover its price
+and reserve. The calculation splits the interval at the end of the five-second rule. A refund, an intervening
+cast or another event causes a new calculation. This models continuous income. The game can pay in ticks.
 
-The log's value is inside the simulated 5-95% range in 88% of the pulls for threat, 82% for damage taken and 94%
-for ending mana; 90% is what a correct simulator gives. [Parser validation](../parser-validation.md#pull-simulator-against-the-logs-2026-12-11)
-has every measure, the second dungeon and the rules measured for this.
+## Comparing equipment and orders together
 
-Known differences:
-
-- Enemies dodge and parry less than the sheet says: 43 dodges and 53 parries in 888 swings, where the simulator
-  gives 63 and 66. With fewer swings avoided the log also has fewer blocks than simulated (244 against 256). The
-  table was simulated without the rule for swings from behind: 19% of the Zul'Farrak swings came from behind,
-  and those are never dodged, parried or blocked.
-- Light's Fury absorbs 13% more in the log than simulated.
-- Your white swings deal 4.7% more damage than in the log at the same number of swings.
-- Wailing Caverns at level 48 against level 20 enemies is 4.7% low on threat. Two of its pulls ran at a faster
-  swing than the sheet's from an effect that is not identified, and blocks so far below your level are 16% more
-  frequent than simulated.
-
-Not modeled: Hammer of Wrath, Exorcism and other casts outside the rotation (a replay charges their mana and
-nothing else), spell damage from enemies in a described pull, resists, the group's healing unless given, and
-Windfury Totem (a replay repeats its logged attacks).
+[Joint search](../pc-tools.md#joint-equipment-and-rotation-comparison-joint_searchpy) evaluates each
+supported loadout and order with the same event simulator. It holds the encounter fixed across swaps
+and can compare a ready Bulwark with saving it. The ordinary addon tables still use the cumulative
+rotation search and the gear rate model with sampled block responses.
 
 ## Priority orders
 

@@ -1,5 +1,14 @@
 # Changelog
 
+## 2026-12-13: shield and mana simulation
+
+- Pull replays track Light's Fury and Templar's Bulwark separately across melee and spell damage.
+  The validation report also checks ending mana with recorded Shield Specialization refunds.
+- Priority simulations reconsider spells when mana covers the cost and reserve.
+- Dungeon history records paired shield grants and non-melee hits. The gear comparison uses the
+  level-weighted grant ratio when sampling blocks.
+- The joint search compares gear swaps, ability priorities and Bulwark timing in one simulation.
+
 ## 0.5.70 (2026-12-13)
 
 - Crusader requires an elite, rare elite or world boss with a recorded median lifetime of at least 15 seconds.
