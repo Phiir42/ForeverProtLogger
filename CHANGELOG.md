@@ -34,6 +34,15 @@
 - Six new files need `tools\deploy.ps1` and one full game restart; `/reload` does not load new files.
 - In the mock, a minute of combat runs 27,480 hundred Lua instructions against 27,523 before, and 29,704 against 29,784 with the styled panel.
 
+## 2026-12-13: performance report sections from the pull simulator
+
+The addon is unchanged.
+
+- The performance report's "Encounter trials" and "Dungeon alternatives" now come from `model/pull_sim.py` through the new `pipeline/pull_alternatives.py`. On the recorded runs the pull simulator's threat was within 3.5% to 8.4% of the log per pull and the old engine's within 8.3% to 22.5% ([parser validation](docs/parser-validation.md)).
+- "Encounter trials" is the priority-order search of `pull_sim_report.py --advise` per encounter group. "Dungeon alternatives" plays the run in order with your recorded casts, the groups' picks and the mana-matched picks, carrying each plan's mana difference from pull to pull.
+- Removed with the old engine: `encounter_trials.py`, `dungeon_trials.py`, `adaptive_rotation.py` and their tests. The two sections no longer compare gear swaps, the Toughness to Anticipation point or the Seal of Wisdom plans; item scores, `talent_path.py --nearby` and "Single-target seal decisions" cover those.
+- On the Wailing Caverns export (33 pulls) the two sections take 43 s against 25 s before.
+
 ## 2026-12-13: one talent tool
 
 The addon and the talent order it shows are unchanged.

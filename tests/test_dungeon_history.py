@@ -4,13 +4,11 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
-import numpy as np
 import checkout_paths  # noqa: F401
 import dungeon_history as history
 import forecast_accuracy as fa
 import json
 import rotation_report as rr
-import dungeon_trials as trials
 import rotation_conditions as rc
 from rotation_search import Action, RotationRules, replay
 
@@ -298,17 +296,3 @@ class ManaChecks(unittest.TestCase):
                         observed_shield_windows=[(0,4)])
         self.assertEqual(replay(rules,3,0,[(0,"Holy Shield")],**settings).mana_remaining,40)
         self.assertEqual(replay(rules,3,0,[(.5,"Holy Shield")],**settings).mana_remaining,20)
-
-    def test_drink_recovers_trials_independently_and_breaks_at_missing_pull(self):
-        start,wait = trials.recover(np.array([35,35]),100,3,0,4,np.array([1,4]))
-        np.testing.assert_allclose(start,[43,40])
-        np.testing.assert_allclose(wait,[0,1])
-        start,wait = trials.recover(np.array([10,90]),100,6,1,4)
-        np.testing.assert_allclose(start,[40,100])
-        np.testing.assert_allclose(wait,[4,0])
-        a = dict(log="a",index=1,start="2026-12-11T01:00:00",length=5)
-        b = dict(a,index=2,start="2026-12-11T01:00:15")
-        self.assertEqual(trials.gap(a,b),10)
-        self.assertIsNone(trials.gap(a,dict(b,index=3)))
-        self.assertIsNone(trials.gap(a,dict(b,log="b")))
-

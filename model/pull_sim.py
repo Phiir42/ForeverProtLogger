@@ -109,6 +109,13 @@ class Setup:
     ground_interval: float = 1.0
 
 
+def regen(setup):
+    """(mana per second at all times, mana per second from Spirit outside the five-second rule)."""
+    c, a = setup.char, setup.values
+    spirit = setup.spirit_mps if setup.spirit_mps is not None else a["REGEN_BASE"] + a["SPI_REGEN"] * c["SPI"]
+    return c["MP5"] / 5 + a["MANA_SPRING"], spirit
+
+
 @dataclass(frozen=True)
 class Mob:
     """One enemy. swing is its mean melee hit before armor and block, spread the +/- share it varies by, speed the
@@ -363,9 +370,7 @@ class Pull:
                             + a["BV_OFFSET"])
         self.ret_on = bool(a["RET"])
         self.max_mana = c["MANA"]
-        self.base_mps = c["MP5"] / 5 + a["MANA_SPRING"]
-        self.spirit_mps = (setup.spirit_mps if setup.spirit_mps is not None
-                           else a["REGEN_BASE"] + a["SPI_REGEN"] * c["SPI"])
+        self.base_mps, self.spirit_mps = regen(setup)
         self.refund = a["SS_REFUND"] * self.max_mana
         self.refund_icd = a["SS_ICD"]
         self.a, self.t, self.c = a, t, c

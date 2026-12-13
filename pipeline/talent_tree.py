@@ -1,7 +1,6 @@
 """The Paladin talent tree as the snapshot saves it: positions, rank limits, prerequisites and point budgets, the
-check that a set of ranks is a legal build, the builds within a few moved points of the saved one, and the sheet
-effects of Toughness, Anticipation and Deflection. talent_path.py values builds with it."""
-from copy import copy
+check that a set of ranks is a legal build, the builds within a few moved points of the saved one, and the item
+armor Toughness scales. talent_path.py values builds with it."""
 from itertools import product
 
 from rotation_theory import gear
@@ -115,19 +114,6 @@ def item_armor(base):
     return sum((r.get(field) or {}).get("Armor", 0)
                for source in ("equipped", "sets") for r in records.get(source) or ()
                for field in ("stats", "enchant"))
-
-
-def sheet(base, old, ranks):
-    ch = copy(base)
-    c = ch.char = dict(base.char)
-    armor = item_armor(base) or c["ARMOR"] / (1 + .02 * old["Toughness"])
-    c["ARMOR"] += .02 * (ranks["Toughness"] - old["Toughness"]) * armor
-    defense = 4 * (ranks["Anticipation"] - old["Anticipation"])
-    c["DEF"] += defense
-    for key in ("DODGE", "PARRY", "BLOCK"):
-        c[key] += .04 * defense
-    c["PARRY"] += ranks["Deflection"] - old["Deflection"]
-    return ch
 
 
 def winners(rows, baseline, old):

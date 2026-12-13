@@ -61,14 +61,6 @@ class TalentBudgets(unittest.TestCase):
                 (alt, (14, 6, 1)), (alt, (8, 1, 1))]
         self.assertEqual(dict(tt.winners(rows, (10, 5, 1), old)), {"Threat": rows[1], "Defense": rows[2]})
 
-    def test_sheet_deltas_do_not_mutate_snapshot(self):
-        _, old = tt.tree(saved_tree())
-        base = SimpleNamespace(char=dict(DEF=200, ARMOR=1060, DODGE=1, PARRY=2, BLOCK=3))
-        ch = tt.sheet(base, old, dict(old, Toughness=2, Anticipation=1, Deflection=1))
-        self.assertEqual(ch.char["DEF"], 204)
-        self.assertAlmostEqual(ch.char["PARRY"], 3.16)
-        self.assertAlmostEqual(ch.char["ARMOR"], 1040)
-        self.assertEqual(base.char["PARRY"], 2)
 
 
 def node(talents, name):
@@ -173,11 +165,8 @@ class TalentChoices(unittest.TestCase):
             with self.subTest(metrics=metrics):
                 self.assertEqual(list(tt.winners(rows, (10, 5, 10), old)), [])
 
-    def test_toughness_does_not_scale_armor_from_other_sources(self):
-        _, old = tt.tree(saved_tree())
-        base = SimpleNamespace(char=dict(DEF=200, ARMOR=1565, DODGE=1, PARRY=2, BLOCK=3),
-                               records=dict(equipped=[dict(stats={"Armor": 868}, enchant={"Armor": 32})],
+    def test_item_armor_counts_items_enchants_and_set_bonuses(self):
+        base = SimpleNamespace(records=dict(equipped=[dict(stats={"Armor": 868}, enchant={"Armor": 32}), {}],
                                             sets=[dict(stats={"Armor": 100})]))
-        changed = tt.sheet(base, old, dict(old, Toughness=5))
-        self.assertEqual(changed.char["ARMOR"], 1605)
-        self.assertEqual(base.char["ARMOR"], 1565)
+        self.assertEqual(tt.item_armor(base), 1000)
+        self.assertEqual(tt.item_armor(SimpleNamespace()), 0)
