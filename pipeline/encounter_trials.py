@@ -14,7 +14,7 @@ import adaptive_rotation as adaptive
 import rotation_conditions as rc
 import rotation_theory as rt
 import seal_planner
-import talent_optimizer as talents
+import talent_tree as talents
 
 N = 2000
 SEED = 7301

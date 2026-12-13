@@ -1,5 +1,26 @@
 # parse_combatlog.py vs the stat-weight doc (2026-12-08)
 
+## Talent tools compared before talent_optimizer.py was removed, 13 December 2026
+
+`talent_optimizer.py` (recorded pulls, six talents) and `talent_path.py --nearby 2`
+(fights of 1, 2 and 4 enemies at the export's median pull) ranked the same 626
+builds on the Zul'Farrak export (snapshot 123, level 48, 0/27/12) and the same
+690 builds on the Blackfathom Deeps and Wailing Caverns exports (snapshot 129,
+level 49, 0/28/12). Both spend the first extra point on Iron Creed and take
+Shieldsworn at the first budget that reaches it (three extra points). Shieldsworn's
+threat gain per second: Zul'Farrak +160 in the optimizer against +148 here,
+Blackfathom Deeps +99 against +89, Wailing Caverns +115 against +79 to +80.
+The Zul'Farrak threat picks are the same at four of five budgets. The picks
+differ in the filler points (Toughness, Anticipation, Deflection), which are
+worth under 1 damage per second in either tool, and in Wailing Caverns'
+defense picks at 43 to 45 points, where this tool finds a build without
+Shieldsworn that takes 0.2 damage per second less. The saved build takes
+0.55 damage per second there, so that pick rests on little damage.
+
+With the prerequisite check and item-armor Toughness (4,172 of the armor), the
+order of points to 60 on the Zul'Farrak export is unchanged and each build's
+value moves by at most 0.3 Stamina.
+
 ## Mana thresholds and Swift Judgement, 13 December 2026
 
 The [proposed mana checks](model/hidden-mana.md) use level 49 snapshot 135

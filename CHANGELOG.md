@@ -34,6 +34,14 @@
 - Six new files need `tools\deploy.ps1` and one full game restart; `/reload` does not load new files.
 - In the mock, a minute of combat runs 27,480 hundred Lua instructions against 27,523 before, and 29,704 against 29,784 with the styled panel.
 
+## 2026-12-13: one talent tool
+
+The addon and the talent order it shows are unchanged.
+
+- `talent_optimizer.py` is removed. Its comparison of builds near the saved one is `talent_path.py --nearby MOVES`, with `--legacy-points` for the Legacy budgets. The builds are run in `talent_path.py`'s fights (1, 2 and 4 enemies at the export's median pull) with its fifteen modeled talents, in place of the recorded pulls with six.
+- `pipeline/talent_tree.py` holds the tree layout, point budgets, prerequisites and the list of nearby builds. `encounter_trials.py` reads the tree from it.
+- `talent_path.py` now requires the talent an arrow comes from (Holy Shield for Shieldsworn) and scales only item armor with Toughness when the export has item records. On the Zul'Farrak export the order to 60 is the same and each build's value moves by at most 0.3 Stamina.
+
 ## 2026-12-13: repository standard, linters, shorter README
 
 Documents and tooling only; the addon and the scripts' results are unchanged.
