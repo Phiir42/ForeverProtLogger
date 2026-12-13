@@ -240,6 +240,8 @@ class AdjustFight(unittest.TestCase):
                 patch.object(scores.encounter_scores, "blessing_effects", return_value={}), \
                 patch.object(scores.encounter_scores, "score_profile", side_effect=score_profile):
             cache = scores.build(dict(selection=dict(pull_levels=[47])), {}, dict(item_stats={}), sessions=sessions)
+        history = scores.history_enemies(sessions, 47)["1 attacker"]
+        self.assertEqual(set(history["samples"]), {(0.75, 20)})
         pack, boss = seen
         self.assertEqual((pack["MOB_LVL"], pack["MOB_RAW_HIT"], pack["MOB_SPEED"], pack["N_MOBS"]), (45, 250, 2.0, 1))
         self.assertEqual(pack["MOB_ARMOR"], 50.4 * 45 - 217)

@@ -72,6 +72,17 @@ def weigh(sessions, level):
     return out
 
 
+def lifetimes(sessions, level):
+    """Median seconds from first contact to recorded death, by enemy name across eligible pulls."""
+    samples = {}
+    for weight, row in weigh(sessions or {}, level):
+        for enemy in row["enemies"]:
+            life, name = enemy.get("life"), enemy.get("name")
+            if name and life is not None and 0 <= life <= row["seconds"]:
+                samples.setdefault(name, []).append((life, weight))
+    return {name: dict(seconds=weighted_median(rows), kills=len(rows)) for name, rows in samples.items()}
+
+
 def history_sessions(path, guid):
     """The dungeon history's sessions for this character, or None."""
     try:
@@ -193,8 +204,8 @@ class Band:
 
     def choose(self, mana_value):
         """The order for this band and every candidate's totals."""
-        # The Crusader opener gains threat only on a target that lives 15 s or longer (-1% under 8 s, +6% at
-        # 8 to 15 s, +13 to 16% beyond), which in the recorded pulls means elites and bosses.
+        # The boss order tests Crusader. The client checks classification and the named lifetime before use
+        # (docs/parser-validation.md, 13 December, single-target threat by duration).
         rows = [self.total(*c) for c in candidates(self.at(1).actions, self.name == "Single boss")]
         least = min(r["taken"] for r in rows)
         safe = [r for r in rows if r["taken"] <= least * (1 + TAKEN_TOLERANCE) + 1e-9]
@@ -223,7 +234,7 @@ class Band:
         """The chosen order with one ability removed: what that ability is worth in this band."""
         names = [n for n in best["priority"] if n != name and not (name == JUDGE and n == SWIFT)]
         reserve = best["reserve"] and GROUND in names and SHIELD in names
-        crusader = best["crusader"] and name not in (JUDGE, FURY)
+        crusader = best["crusader"] and name not in (CRUSADER, JUDGE, FURY)
         if not crusader:
             names = [n for n in names if n != CRUSADER]
         return self.total(names, reserve, crusader)
@@ -257,7 +268,7 @@ def build(sessions, level, rules_for):
             if price:
                 out.update(mana_value=kept * max(0.0, price), ground_price=price)
                 best, rows, least = band.choose(out["mana_value"])
-        without = {n: band.without(best, n) for n in (JUDGE, SHIELD, GROUND, STRIKE, FURY) if n in best["priority"]}
+        without = {n: band.without(best, n) for n in best["priority"] if n != SWIFT}
         per_second = len(band.shapes) / band.seconds
         out["bands"][name] = dict({k: v for k, v in summary.items() if k != "shapes"}, shapes=len(summary["shapes"]),
                                   choice=best, least_taken=least, candidates=len(rows), without=without,

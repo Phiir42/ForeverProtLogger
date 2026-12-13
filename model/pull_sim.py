@@ -330,7 +330,8 @@ class Pull:
     happened or became ready and casts through cast(); `casts` replays (second, name, enemy index or None) casts
     at their times instead, whatever the modeled state allows (each disagreement is listed in the result)."""
 
-    def __init__(self, setup, encounter, start, policy=None, casts=(), seed=0, window=5.0):
+    def __init__(self, setup, encounter, start, policy=None, casts=(), seed=0, window=5.0, block_samples=None):
+        self.block_samples = block_samples
         self.setup, self.enc = setup, encounter
         c, t, a = setup.char, setup.talents, setup.values
         # Separate streams, so that two ways of playing one seed meet the same enemy rolls and the same movement:
@@ -958,6 +959,9 @@ class Pull:
         blocked = u < block
         if blocked:
             counts["block"] += 1
+            if self.block_samples is not None:
+                # Record damage before block and the absorb available immediately after block.
+                self.block_samples.append((amount, self.lf_pool if self.lf_end > now else 0.0))
             stopped = min(amount, self.block_value)
             amount -= stopped
             self.taken["blocked"] += stopped

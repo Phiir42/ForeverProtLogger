@@ -449,12 +449,13 @@ def history_enemies(sessions, level):
         enemy = summary["fight"]
         if band in PACKS and summary["shapes"] and None not in enemy.values():
             out[band] = dict(fight=dict(enemy, N_MOBS=summary["mobs"], MOB_ARMOR=ability_formulas.mob_armor(enemy["MOB_LVL"])),
+                             samples=[(shape["start"], shape["seconds"]) for shape in summary["shapes"]],
                              pulls=summary["pulls"], weight=round(summary["weight"], 1))
     return out
 
 
 def build(data, db, consts, paths=None, formulas=False, extra_bags=(), adjust_fight=None, *, overlaps=None,
-          recordings=None, sessions=None):
+          recordings=None, sessions=None, block_samples=None):
     """Score equipped and bag items, including optional hypothetical extra_bags (pipeline/prescore_items.py).
 
     adjust_fight is a function that takes an encounter's measured FIGHT inputs and returns the ones to score with
@@ -529,6 +530,7 @@ def build(data, db, consts, paths=None, formulas=False, extra_bags=(), adjust_fi
         history = enemies.get(label)
         if history:
             fight = {**fight, **history["fight"]}
+            samples = history["samples"]
         if adjust_fight:
             fight = adjust_fight(fight)
         scored = data
@@ -536,6 +538,9 @@ def build(data, db, consts, paths=None, formulas=False, extra_bags=(), adjust_fi
             from rotation_theory import with_formulas
             state = model_modes.merged(model, data, "buff_independent")[0]
             scored = with_formulas(data, snap, state["CHAR"], fight.get("MOB_LVL") or state["FIGHT"]["MOB_LVL"])
+        response, count = (block_samples or {}).get(label, (None, 0))
+        if history and response:
+            scored = dict(scored, _block_response=response)
         if label == "5+ attackers":
             windows = {n: spans for n, spans in windows.items() if n >= 5}
         phases = add_aura_scores(model, scored, fight, windows, learned) if windows else {}
@@ -570,6 +575,8 @@ def build(data, db, consts, paths=None, formulas=False, extra_bags=(), adjust_fi
                              median_seconds=statistics.median(lengths), pulls=[p["index"] for p, _ in group]))
         if history:
             profiles[-1]["enemy_history"] = dict(pulls=history["pulls"], weight=history["weight"])
+            if count:
+                profiles[-1]["enemy_history"]["simulated_blocks"] = count
         if floored:
             profiles[-1]["survival_floor"] = model.FLOOR_SHARE
         if result.get("weapon_preview"):
@@ -664,8 +671,11 @@ def report(cache, overlaps=None):
         if p.get("enemy_history"):
             f, h = p["fight"], p["enemy_history"]
             rows.extend(["", f"{p['label']}: enemy from {h['pulls']} dungeon pulls in the history (weight {h['weight']:g}), "
-                             f"not this export's pulls. Level {f['MOB_LVL']:g}, {f['MOB_RAW_HIT']:g} per swing before "
+                             f"level {f['MOB_LVL']:g}, {f['MOB_RAW_HIT']:g} per swing before "
                              f"armor, {f['N_MOBS']} alive on average, one swing per {f['MOB_SPEED']:.2f} s each."])
+            rows.append("Starting mana and duration use the cumulative rotation sample. The table counts export pulls.")
+            if h.get("simulated_blocks"):
+                rows.append(f"Block damage and Retribution Aura use {h['simulated_blocks']:,} simulated blocks.")
     for p in profiles:
         if p.get("survival_floor"):
             rows.extend(["", f"{p['label']}: absorbs and block healing cover the modeled incoming damage. Scored with "
@@ -789,8 +799,12 @@ def main():
             recordings = pairs, traces
         import rotation_cumulative
         sessions = rotation_cumulative.history_sessions(args.history, consts["character"]["guid"])
+        blocks = {}
+        if sessions and history_enemies(sessions, data["snapshot"]["level"]):
+            import gear_comparison
+            blocks = gear_comparison.pack_blocks(gear_comparison.rt.Character(data, db, consts), sessions)
         cache = build(data, db, consts, args.logs, args.formulas, overlaps=overlaps, recordings=recordings,
-                      sessions=sessions)
+                      sessions=sessions, block_samples=blocks)
         write_atomic(args.out, "-- Generated locally by pipeline/build_item_scores.py\nFPLGearScores = " + lua(cache) + "\n")
         if args.report:
             import seal_planner

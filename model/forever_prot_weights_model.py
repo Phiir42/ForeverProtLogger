@@ -18,6 +18,7 @@ Method
 - Weight = (% survival + LAM x % threat) per point, divided by the same for 1 Stamina.
 """
 import math
+from functools import lru_cache
 import numpy as np
 
 # Magic schools that resistance on gear reduces, with the model's stat names. FIGHT['MAG_<S>'] is the school's share
@@ -335,6 +336,55 @@ def mean_stacks(t_pull, rate=STACKS_PER_S, cap=STACK_CAP):
     return x / 2 if x <= cap else cap - cap * cap / (2 * x)
 
 
+def block_response(samples, reference_hit, reference_value):
+    """Effective block damage and fraction triggering Retribution Aura on a simulated block.
+
+    Scale the same swings for each armor change. The rate model already subtracts seal absorbs.
+    Add back the equipped shield's simulated absorb so only the change in overlap counts here.
+    The available pool at each swing stays fixed, ignoring carryover changes between swings.
+    """
+    if not samples or reference_hit <= 0:
+        raise ValueError("Block samples need a positive reference hit")
+    hits, pools = np.asarray(samples, dtype=float).T
+    factors = hits / reference_hit
+    absorbed = np.minimum(np.maximum(0, hits - reference_value), pools).mean()
+
+    @lru_cache(maxsize=4096)
+    def response(hit, value):
+        left = np.maximum(0, factors * hit - value)
+        # 663 of 663 damaging swings and none of 211 fully stopped swings (pull_sim.Pull._mob_swing).
+        return float(np.maximum(0, left - pools).mean() + absorbed), float((left > pools).mean())
+
+    return response
+
+
+def stat_steps(c, f, t, a):
+    """Sheet change per item point and finite difference step used by both models."""
+    kings, SS = a['KINGS'], t['SHIELD_SPEC']
+    return {
+        'Stamina': ({'HP': a['HP_PER_STA'] * kings}, 10),
+        'Defense': ({'DEF': 1}, 5),
+        'Armor': ({'ARMOR': t['TOUGHNESS']}, 100),
+        'Spell power': ({'SP': 1}, 10),
+        'Attack power': ({'AP': 1}, 20),
+        'Strength': ({'AP': a['AP_PER_STR'] * kings, 'BV': kings / a['STR_PER_BV']}, 10),
+        'Agility': ({'ARMOR': a['ARMOR_PER_AGI'] * kings, 'DODGE': kings / a['AGI_PER_DODGE'], 'CRIT': kings / a['AGI_PER_CRIT']}, 10),
+        'Hit (1%)': ({'HIT': 1}, 1),
+        'Expertise (1%)': ({'EXP': 1}, 1),
+        'Crit (1%)': ({'CRIT': 1, 'SCRIT': 1} if c.get('HOLY_CRIT') is not None else {'CRIT': 1}, 1),
+        'Dodge (1%)': ({'DODGE': 1}, 1),
+        'Parry (1%)': ({'PARRY': 1}, 1),
+        'Block (1%)': ({'BLOCK': 1}, 1),
+        'Block value': ({'BV': SS}, 10),    # any "+X block value (of your shield)" item, x1.3 from Shield Specialization
+        'Intellect': ({'INT': kings, 'MANA': a['MANA_PER_INT'] * kings}, 10),
+        'Spirit': ({'SPI': kings}, 10),                 # regen only outside the five-second rule (OUT5_FRAC of pull time)
+        'MP5': ({'MP5': 1}, 5),
+        'Spell crit (1%)': ({'SCRIT': 1}, 1),          # spell-only crit, e.g. "+1% crit with spells"
+        # a resistance gets a weight only where its school hits you (a swap can still carry any of them)
+        **{RES_STAT[sch]: ({'RES_' + sch: 1}, 10) for sch in RES_SCHOOLS if f.get('MAG_' + sch)},
+    }
+
+
 def model(c=CHAR, f=FIGHT, t=TALENTS, a=ASSUMPTIONS, swaps=None, only_stamina_weight=False, threat_only=False,
           swaps_only=False, rotation_delta=None, target_holy=0.0, **override):
     """swaps: optional {key: {stat name: change}}, net stat changes (an item swap) evaluated in one step, so a
@@ -441,8 +491,14 @@ def model(c=CHAR, f=FIGHT, t=TALENTS, a=ASSUMPTIONS, swaps=None, only_stamina_we
         rf = 1 - t['IMP_RF']
         Dr = rf * D                                    # Imp. RF reduces the hit first; the block then removes full BV (LOG)
         r = sr['rate']
-        phys_in = r * (sr['hit'] * Dr + sr['crit'] * 2 * Dr + sr['blk'] * max(0.0, Dr - st['BV'])
-                       + sr['bcrit'] * max(0.0, 2 * Dr - st['BV']))
+        blocked, answers = max(0.0, Dr - st['BV']), 1.0
+        critical, crit_answers = max(0.0, 2 * Dr - st['BV']), 1.0
+        if f.get("block_response"):
+            blocked, answers = f["block_response"](Dr, st["BV"])
+            if sr["bcrit"]:
+                critical, crit_answers = f["block_response"](2 * Dr, st["BV"])
+        phys_in = r * (sr['hit'] * Dr + sr['crit'] * 2 * Dr + sr['blk'] * blocked + sr['bcrit'] * critical)
+        aura_hits = sr['hit'] + sr['crit'] + sr['blk'] * answers + sr['bcrit'] * crit_answers
         mag = r * f['MOB_RAW_HIT'] * (1 - f['PHYS_SHARE']) / f['PHYS_SHARE']
         # the logged magic damage passed the resistance worn during the pulls; today's scales its school's share
         mag *= 1 - sum((f.get('MAG_' + sch) or 0) * (1 - (1 - resist_mean(st['RES_' + sch], f['MOB_LVL'])) / kept0[sch])
@@ -520,7 +576,7 @@ def model(c=CHAR, f=FIGHT, t=TALENTS, a=ASSUMPTIONS, swaps=None, only_stamina_we
             holy_strike=rate['holy_strike'] * per_h,
             consecration=rate['consecration'] * per_c,
             holy_shield=r * sr['hs'] * lh * (a['HSHIELD_DMG'] + a['C_HSHIELD'] * sp_t),
-            ret_aura=st['RET_ON'] * r * (sr['hit'] + sr['crit'] + sr['blk'] + sr['bcrit']) * lr * (a['RET_BASE'] + a['C_RET'] * st['SP']),
+            ret_aura=st['RET_ON'] * r * aura_hits * lr * (a['RET_BASE'] + a['C_RET'] * st['SP']),
             shield_spike=blocks * a['SPIKE_PER_BLOCK'] * st['SPIKE_DMG'],
             other=a['CONST_DPS'])
         mult = dict(white=phys, seal=holy, judgement=holy, holy_strike=holy * t['HSTRIKE_THREAT'], consecration=holy,
@@ -556,28 +612,7 @@ def model(c=CHAR, f=FIGHT, t=TALENTS, a=ASSUMPTIONS, swaps=None, only_stamina_we
     if rotation_delta is not None:
         swaps_only, swaps = True, {"rotation": rotation_delta}
     L0, T0, parts0, dmg0, info0 = (None,) * 5 if swaps_only else evaluate(base)
-    STATS = {
-        'Stamina': ({'HP': a['HP_PER_STA'] * kings}, 10),
-        'Defense': ({'DEF': 1}, 5),
-        'Armor': ({'ARMOR': t['TOUGHNESS']}, 100),
-        'Spell power': ({'SP': 1}, 10),
-        'Attack power': ({'AP': 1}, 20),
-        'Strength': ({'AP': a['AP_PER_STR'] * kings, 'BV': kings / a['STR_PER_BV']}, 10),
-        'Agility': ({'ARMOR': a['ARMOR_PER_AGI'] * kings, 'DODGE': kings / a['AGI_PER_DODGE'], 'CRIT': kings / a['AGI_PER_CRIT']}, 10),
-        'Hit (1%)': ({'HIT': 1}, 1),
-        'Expertise (1%)': ({'EXP': 1}, 1),
-        'Crit (1%)': ({'CRIT': 1, 'SCRIT': 1} if c.get('HOLY_CRIT') is not None else {'CRIT': 1}, 1),
-        'Dodge (1%)': ({'DODGE': 1}, 1),
-        'Parry (1%)': ({'PARRY': 1}, 1),
-        'Block (1%)': ({'BLOCK': 1}, 1),
-        'Block value': ({'BV': SS}, 10),    # any "+X block value (of your shield)" item, x1.3 from Shield Specialization
-        'Intellect': ({'INT': kings, 'MANA': a['MANA_PER_INT'] * kings}, 10),
-        'Spirit': ({'SPI': kings}, 10),                 # regen only outside the five-second rule (OUT5_FRAC of pull time)
-        'MP5': ({'MP5': 1}, 5),
-        'Spell crit (1%)': ({'SCRIT': 1}, 1),          # spell-only crit, e.g. "+1% crit with spells"
-        # a resistance gets a weight only where its school hits you (a swap can still carry any of them)
-        **{RES_STAT[sch]: ({'RES_' + sch: 1}, 10) for sch in RES_SCHOOLS if f.get('MAG_' + sch)},
-    }
+    STATS = stat_steps(c, f, t, a)
     eff = {}
     for name, (delta, k) in ({} if swaps_only else STATS).items():
         if only_stamina_weight and name != 'Stamina':

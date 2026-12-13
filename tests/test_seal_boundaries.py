@@ -14,10 +14,11 @@ def cell(mana, seconds, plan="Wisdom", up=False):
 class SealBoundaries(Base):
     def setUp(self):
         g = self.start(HIDDEN_COOLDOWNS)
-        g.setTarget({})
+        g.setTarget(dict(name="Guard", classification="elite"))
         g.enter_combat()
         g.lua.execute("""
             local r, d = FPLRotation, FPLRotation.d
+            d.lifetimes = {Guard={seconds=20}}
             d.spells["Seal of Wisdom"] = {spell_id=20356, cost=153, duration=30}
             d.spells["Seal of the Crusader"].cost = 112
             d.spells["Seal of Fury"].cost = 126

@@ -322,7 +322,10 @@ Builds the table that the item tooltips read: each item's value per encounter pr
 .venv\Scripts\python pipeline\build_item_scores.py --inputs inputs\fpl_inputs_zulfarrak.json --report inputs\item-scores.md
 ```
 
-`--inputs` is a single-zone `fpl_export.py` file. `--out` sets where the table is written (default `inputs\ItemScoreData.lua`), `--report` also writes a readable swap comparison, `--sv` and `--logs` override the export's SavedVariables and log discovery, and `--formulas` takes each ability's damage and hit chances from game formulas instead of the logs. `--history` names the dungeon history (default `inputs\auto\dungeon-history.json`): the 1, 2-4 and 5+ attacker profiles are scored against the enemy level, swing damage, swing rate and number alive of all its pulls near your level, and the report states the sample. Without the file each profile uses the export's own pulls.
+`--inputs` is a single-zone `fpl_export.py` file. `--out` sets where the table is written (default `inputs\ItemScoreData.lua`), `--report` also writes a readable swap comparison, `--sv` and `--logs` override the export's SavedVariables and log discovery, and `--formulas` takes each ability's damage and hit chances from game formulas instead of the logs. `--history` names the dungeon history (default `inputs\auto\dungeon-history.json`): the 1, 2-4 and 5+ attacker profiles are scored against the enemy level, swing damage, swing rate and number alive of all its pulls near your level, and the report states the sample. The same weighted fight shapes supply starting mana and duration. The script runs the cumulative order through
+`pull_sim` to sample damage before each block and the available Light's Fury absorb. It uses those samples
+for block damage and Retribution Aura across equipment swaps. The export still supplies damage schools
+and the timing of aura changes. Without the file each profile uses the export's own pulls.
 
 ## Items you don't have yet (`prescore_items.py`)
 
@@ -773,3 +776,11 @@ doesn't install the addon's own code: run `deploy.ps1` for that, once after an a
 
 The game writes the save file only on `/reload` or logout, so a refresh follows those, and its result shows on the
 next `/reload`. The scripts run from this checkout, so keep it on a branch that has the model changes you want.
+
+## Gear comparison (gear_comparison.py)
+
+Use `--inputs` for the current model export, `--history` for the character's dungeon archive
+(default `inputs/auto/dungeon-history.json`) and `--runs` for paired event simulations per fight shape.
+Use `--sample-blocks` to include the simulated block adjustment in the rate calculation.
+The report compares one stat at a time with identical enemy rolls and starting mana fractions.
+It isolates melee damage taken. It excludes resistance, set healing and stacking health.

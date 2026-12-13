@@ -30,6 +30,13 @@ def rules(mobs, enemy):
 
 
 class Weights(unittest.TestCase):
+    def test_named_lifetimes_exclude_missing_deaths_and_weight_by_level(self):
+        old = dict(row("Solo", 20), enemies=[dict(name="A", life=3)] * 2)
+        new = dict(row("2–4", 47), enemies=[dict(name="A", life=15), dict(name="B", life=None),
+                                          dict(name="C", life=0), dict(name="D", life=31)])
+        self.assertEqual(rc.lifetimes({"a": dict(rows=[old]), "b": dict(rows=[new])}, 49),
+                         {"A": dict(seconds=15, kills=3), "C": dict(seconds=0, kills=1)})
+
     def test_a_later_run_of_a_low_dungeon_is_left_out(self):
         sessions = {"a": dict(rows=[row("5+", 20)] * 3), "b": dict(rows=[row("5+", 45)] * 3),
                     "c": dict(rows=[row("5+", 20)] * 3)}
@@ -75,6 +82,8 @@ class Choice(unittest.TestCase):
         for name, band in self.result["bands"].items():
             order = band["choice"]["priority"]
             if name == "Single boss":
+                self.assertFalse(band["without"][rc.CRUSADER]["crusader"])
+                self.assertEqual(band["without"][rc.CRUSADER]["priority"], order[1:])
                 self.assertEqual(order[:4], [rc.CRUSADER, rc.JUDGE, rc.FURY, rc.SWIFT])
             else:
                 self.assertNotIn(rc.CRUSADER, order)

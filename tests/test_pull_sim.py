@@ -14,6 +14,7 @@ import ability_formulas as af
 import forever_prot_weights_model as m
 import pull_sim as ps
 import pull_sim_report as report
+import gear_comparison
 from test_ability_formulas import spellbook
 
 SPELLS = {
@@ -48,6 +49,32 @@ def one(setup_, encounter, start=None, **kw):
 
 
 class Rules(unittest.TestCase):
+    def test_block_response_reuses_swings_and_counts_absorption_once(self):
+        response = m.block_response([(40, 0), (80, 20)], 60, 50)
+        self.assertEqual(response(60, 50), (15, 0.5))
+        self.assertEqual(response(60, 60), (10, 0))
+        self.assertEqual(response(60, 90), (10, 0))
+        self.assertEqual(response(30, 50), (10, 0))
+
+    def test_comparison_converts_defense_and_block_value_once(self):
+        base = setup()
+        changed = gear_comparison.changed(base, {"DEF": 1, "BV": 1.3}, 5)
+        enc = ps.Encounter(mobs=mobs())
+        before, after = [ps.Pull(s, enc, ps.Start(mana=0)) for s in (base, changed)]
+        self.assertAlmostEqual(after.block_value - before.block_value, 6.5)
+        for i, expected in enumerate((.002, .002, .002, .002, -.002)):
+            self.assertAlmostEqual(after.incoming[0][i] - before.incoming[0][i], expected)
+
+    def test_sampling_blocks_does_not_change_the_simulation(self):
+        base = setup(char={"BLOCK": 100})
+        enc = ps.Encounter(mobs=mobs())
+        start = ps.Start(mana=0)
+        samples = []
+        run = ps.Pull(base, enc, start, block_samples=samples).run()
+        self.assertEqual(run, ps.Pull(base, enc, start).run())
+        self.assertGreater(len(samples), 0)
+        self.assertEqual(len(samples), run.counts["block"])
+
     def test_a_seed_fixes_the_pull_and_another_seed_changes_it(self):
         enc = ps.Encounter(mobs=mobs(3), max_seconds=60)
         a, b, c = (one(setup(), enc, policy=ps.Priority(ALL), seed=s) for s in (4, 4, 5))
@@ -469,6 +496,9 @@ class RecordedPull(unittest.TestCase):
         self.assertEqual(rows["Your white swings"]["log"], 5)
         self.assertAlmostEqual(rows["Your white swings"]["mean"], 4 + rows["Reckoning attacks"]["mean"])
         summary = report.summarize([dict(rows=rows)])
+        swings = [r.counts["extra_attacks"] for r in results]
+        variation = sum(abs(x - (sum(swings) - x) / 19) for x in swings) / 20
+        self.assertAlmostEqual(rows["Reckoning attacks"]["expected_absolute_error"], variation)
         self.assertEqual(summary["Consecration"]["pulls"], 1)
         self.assertAlmostEqual(summary["Consecration"]["log"], 220)
 
