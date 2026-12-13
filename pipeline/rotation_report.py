@@ -1038,8 +1038,11 @@ def complete_profiles(result, character, enemies=None, sessions=None):
     for label, band in bands.items():
         selected = live_encounters.choice(band)
         order = list(selected["priority"])
-        if HAMMER in character.spells:
-            order.append(HAMMER)        # no measured value yet: last, so it never displaces a measured ability
+        tested = (band.get("event") or {}).get("hammer")
+        if HAMMER in character.spells and HAMMER not in order and not (tested and tested["rejected"]):
+            # Last, so it never displaces a measured ability, and left out where the finite health
+            # comparison found that its cast raises damage taken past the survival tolerance.
+            order.append(HAMMER)
         names = [label] if label != "Single boss" else [n for n in profiles if not ATTACKERS.fullmatch(n)]
         for name in names:
             base = profiles.get(name) or dict(pulls=[], theory=True, model_seconds=band["seconds"],

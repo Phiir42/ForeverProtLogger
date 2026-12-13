@@ -337,7 +337,8 @@ Open, in the order they matter for the rotation advice:
 4. The global cooldown is 1.30 s under 15% haste in the Wailing Caverns log. The simulator shortens it with
    haste. `rotation_search.py` and the rate model use 1.5 s.
 5. White swing crits take Classic's level term in the simulator's formula table and not in the rate model.
-6. Not modeled: Hammer of Wrath and Exorcism damage, enemy spell damage in a described pull, resists, Windfury
+6. Not modeled: Exorcism damage, Touch of the Grave's heal in the survival objective and its threat, the
+   level rule behind that heal, enemy spell damage in a described pull, resists, Windfury
    Totem (a replay repeats its logged attacks). Krol'dok and Badlands have no export with a matching log.
 7. The model's built-in `HS_BLOCK` and `REDOUBT` are the tooltips' 0.30 and `SPIKE_PER_BLOCK` is pooled with
    hidden blocks; `BEHIND` and `SPIKE_PER_BLOCK` were counted without neutral attackers.

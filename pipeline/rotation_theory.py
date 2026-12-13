@@ -99,6 +99,8 @@ class Character:
         self.data, self.which = data, which
         self.snap, self.records, _ = gear.saved_character(data, db, consts)
         self.spells = observations.spell_rules(self.snap)
+        # config const_dps marks the racial's damage as the character's own.
+        self.grave = (consts.get("const_dps") or {}).get("Touch of the Grave") == "self"
         self.proc_rows = wisdom_calibration.load(consts["character"]["guid"]).get("history", [])
         self.weapon = next((r for r in data.get("items", {}).get("equipped", []) if r["slot"] == 16), {})
         self.model = gear.fe.load_model()

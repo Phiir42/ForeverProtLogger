@@ -33,6 +33,8 @@ own threat.
 | Holy Strike | 43% of weapon damage with attack power at a 2.4 s swing, plus the rank's Holy part. Judgement of the Crusader adds 42.9% of its value. | Measured |
 | Judgement | Off the global cooldown. Seal of Fury's deals damage on the enemy with the least of your threat; Seal of the Crusader's puts the debuff on the kill target. | Spellbook |
 | Global cooldown | 1.5 s, shortened by haste in the proportion haste shortens your swing time: 1.30 s at 15% haste. A swing slower than the weapon's does not lengthen it. | Measured |
+| Touch of the Grave | 20% for each swing, Holy Strike, damaging Judgement and Hammer of Wrath, at most once in 15 s: Shadow damage of 4% of maximum health. The 5% heal is recorded and not counted in damage taken. | Tooltip; measured ([parser validation](../parser-validation.md#touch-of-the-grave-and-hammer-of-wrath-13-december-2026)) |
+| Hammer of Wrath | Only on your target at or below 20% health, where enemy health is tracked. A 1 s cast, shortened by haste. Nothing is dodged, parried or blocked during it and the swing timer starts again at its end. 286 to 314 plus 3/7 of spell power, crits x2. | Tooltip; measured |
 | Consecration | 8 ticks, one a second. The first four enemies take the full tick, the rest the small one. Crits are x1.5. | Measured |
 | Mana | Costs, refunds, MP5 at all times, Spirit regeneration from 5 s after the last cost. | Sheet; five-second rule |
 | Threat | Damage x 1.8 with Righteous Fury, and x 1.9 more for Holy. Holy Shield x 1.2. Kept per enemy. | Measured |

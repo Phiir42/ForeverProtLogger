@@ -194,6 +194,15 @@ def with_recorded_hits(mob, hits):
     return replace(mob, party=party)
 
 
+def without_generated(setup):
+    """The same sheet with no Touch of the Grave and with Hammer of Wrath as a cost alone, for comparisons
+    that leave both out or supply their recorded hits."""
+    spells = dict(setup.spells)
+    if ps.HAMMER in spells:
+        spells[ps.HAMMER] = ps.Spell(cost=spells[ps.HAMMER].cost, gcd=0.0)
+    return replace(setup, grave_chance=0.0, spells=spells)
+
+
 def validate_casts(data, db, cfg, runs):
     """Generate the player's damage from recorded casts. Include HP shortfalls to measure their error."""
     from dungeon_history import health_record
@@ -204,6 +213,8 @@ def validate_casts(data, db, cfg, runs):
     exact = 0
     threat = []
     conditional, conditional_errors, conditional_last = [], [], []
+    omitted, omitted_errors, omitted_last = [], [], []
+    generated = {name: [0.0, 0.0, 0, 0.0] for name in (ps.GRAVE, ps.HAMMER)}
     stages = {k: [] for k in ("average", "side", "armor", "base", "switches")}
     for row in prepared:
         if "skipped" in row:
@@ -238,8 +249,23 @@ def validate_casts(data, db, cfg, runs):
         errors.extend(mean(sample) - m.party.end for sample, m in zip(times, mobs))
         duration.append(mean(r.seconds for r in results) - max(m.party.end for m in mobs))
         taken.append((actual, mean(r.taken["melee"] + r.taken["other"] for r in results)))
+        for name, key, count in ((ps.GRAVE, "grave", "grave"), (ps.HAMMER, "hammer", "hammers")):
+            hits = [h for h in trace["damage"] if h.get("name") == name and not h.get("miss_type")]
+            totals = generated[name]
+            totals[0] += sum(h["amount"] for h in hits)
+            totals[1] += mean(r.damage_by_source[key] for r in results)
+            totals[2] += len(hits)
+            totals[3] += mean(r.counts[count] for r in results)
+        plain = without_generated(row["setup"])
+        samples = ps.simulate(plain, enc, row["start"], casts=row["casts"], runs=runs)
+        for r in samples:
+            require_kill(r, enc)
+        omitted.append(mean(r.taken["melee"] + r.taken["other"] for r in samples))
+        omitted_last.append(mean(r.seconds for r in samples) - max(m.party.end for m in mobs))
+        deaths = [dict((i, t) for t, i, _ in r.deaths) for r in samples]
+        omitted_errors.extend(mean(d[i] for d in deaths) - m.party.end for i, m in enumerate(mobs))
         fixed = replace(enc, mobs=tuple(with_recorded_hits(m, trace["damage"]) for m in mobs))
-        samples = ps.simulate(row["setup"], fixed, row["start"], casts=row["casts"], runs=runs)
+        samples = ps.simulate(plain, fixed, row["start"], casts=row["casts"], runs=runs)
         for r in samples:
             require_kill(r, fixed)
         conditional.append(mean(r.taken["melee"] + r.taken["other"] for r in samples))
@@ -249,6 +275,11 @@ def validate_casts(data, db, cfg, runs):
     if not errors:
         raise ValueError("No complete kill records in the matched export")
     return dict(matched=len(prepared), complete=len(duration), reproduced=exact, enemies=len(errors), runs=runs,
+                generated={name: dict(damage_observed=v[0], damage_simulated=v[1], hits_observed=v[2],
+                                      hits_simulated=v[3]) for name, v in generated.items()},
+                without_grave_and_hammer=dict(taken=sum(omitted), kill_bias_s=mean(omitted_errors),
+                                              kill_mae_s=mean(map(abs, omitted_errors)),
+                                              last_kill_mae_s=mean(map(abs, omitted_last))),
                 with_recorded_grave_and_hammer=dict(taken=sum(conditional),
                                                      kill_mae_s=mean(map(abs, conditional_errors)),
                                                      last_kill_mae_s=mean(map(abs, conditional_last))),

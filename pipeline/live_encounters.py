@@ -14,6 +14,10 @@ TRIALS = 4
 # Same paired trial budget as the gear exposure audit. A separate seed range keeps
 # confirmation rolls independent of the 24-shape search (parser validation).
 CONFIRM_RUNS = 40
+# Paired trials per qualifying pull for Hammer of Wrath's place, a build time judgement. On 260 and 196
+# pack pulls, 6 and 4 trials each put the rise in damage taken at 2.1% +/- 0.4% and 2.2% +/- 0.2%
+# (parser validation).
+HAMMER_RUNS = 4
 
 
 def variants(order, reserve, spells):
@@ -115,6 +119,22 @@ def compare(cases, choice, mana_value, confirm, runs=TRIALS):
                 rejected=rejected, runs=2*runs, candidates=len(candidates))
 
 
+def hammer_check(full, key, mana_value, seed):
+    """Hammer of Wrath last in the order against the order without it, on every qualifying pull.
+
+    The cast takes a second in which nothing is dodged, parried or blocked and delays the next white swing
+    by a swing time. It stays out of an order when it raises damage taken past the survival tolerance, or
+    when it brings no more threat net of mana: then the order without it is at least as good on every part
+    of the objective."""
+    order, reserve = key
+    order = tuple(s for s in order if s != ps.HAMMER)
+    without, added = (measure(full, (names, reserve), mana_value, HAMMER_RUNS, seed)
+                      for names in (order, order + (ps.HAMMER,)))
+    return dict(without=without, added=added, pulls=len(full), runs=HAMMER_RUNS,
+                rejected=(added["taken"] > without["taken"] * (1 + history.TAKEN_TOLERANCE)
+                          or added["value"] <= without["value"]))
+
+
 def refine(ch, sessions, cumulative):
     """Only trash bands with verified multi-session HP and recorded geometry can replace an order."""
     level = ch.char["LEVEL"]
@@ -133,19 +153,29 @@ def refine(ch, sessions, cumulative):
         if not set(row["choice"]["priority"]) <= base.spells.keys():
             continue
 
-        def confirm(initial, selected):
+        memo = []
+
+        def qualifying(band=band, summary=summary, base=base, fight=fight, memo=memo):
             # Include every qualifying pull once with its own level weight. A duration
             # sample can overrepresent an atypical starting balance or kill time.
-            full = []
-            for weight, pull in weighted:
-                if history.band_of(pull) == band and enemy_health.complete(pull) and enemy_health.reproducible(pull):
-                    shape = history.pull_shape(dict(pull, roster=pull["enemies"]), summary["start"])
-                    full.append((weight, gc.dynamic_case(base, fight, shape)))
-            return [measure(full, key, cumulative["mana_value"], CONFIRM_RUNS, 2*len(cases)*TRIALS)
+            if not memo:
+                memo.append([(weight, gc.dynamic_case(base, fight, history.pull_shape(
+                    dict(pull, roster=pull["enemies"]), summary["start"])))
+                    for weight, pull in weighted
+                    if history.band_of(pull) == band and enemy_health.complete(pull)
+                    and enemy_health.reproducible(pull)])
+            return memo[0]
+
+        def confirm(initial, selected, qualifying=qualifying, cases=cases):
+            return [measure(qualifying(), key, cumulative["mana_value"], CONFIRM_RUNS, 2*len(cases)*TRIALS)
                     for key in (initial, selected)]
 
         checked = compare(cases, row["choice"], cumulative["mana_value"], confirm)
         checked.update(pulls=summary["pulls"], sessions=summary["sessions"], weight=summary["weight"])
+        if ps.HAMMER in base.spells and not checked["faults"]:
+            c = checked["choice"]
+            checked["hammer"] = hammer_check(qualifying(), (tuple(c["priority"]), c["reserve"]),
+                                             cumulative["mana_value"], (2*len(cases)*TRIALS + CONFIRM_RUNS) * 1000)
         row["event"] = checked
 
 
@@ -182,4 +212,15 @@ def lines(event):
         yield (f"| {label} | {r['taken']:.1f} | {r['seconds']:.2f} | {r['threat']:.1f} | "
                f"{r['value']:.1f} | {r['dps']:.1f} | {r['spend']:.0f} |")
     yield "Removal check failed for " + ", ".join(event["faults"]) if event["faults"] else "Removal check passed."
+    hammer = event.get("hammer")
+    if hammer:
+        a, b = hammer["without"], hammer["added"]
+        change = b["taken"] / a["taken"] - 1 if a["taken"] else 0.0
+        verdict = ("It stays out of this order: it raises damage taken past the survival tolerance or brings "
+                   "no more net threat." if hammer["rejected"] else "It stays last in this order.")
+        yield ""
+        yield (f"Hammer of Wrath last in the order, {hammer['pulls']} pulls with {hammer['runs']} paired trials "
+               f"each: {b['taken']:.1f} damage taken against {a['taken']:.1f} without it ({change:+.1%}), "
+               f"{b['seconds']:.2f} s against {a['seconds']:.2f} s, {b['value']:.1f} against {a['value']:.1f} "
+               f"net TPS, {b['spend']:.0f} against {a['spend']:.0f} mana. {verdict}")
     yield ""

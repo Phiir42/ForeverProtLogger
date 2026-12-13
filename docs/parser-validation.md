@@ -1,5 +1,100 @@
 # parse_combatlog.py vs the stat-weight doc (2026-12-08)
 
+## Touch of the Grave and Hammer of Wrath, 13 December 2026
+
+Measured from every event of the character in the 32 native logs of 7 November to 13 December
+(17 archived, 15 current), read directly from the log lines.
+
+### Touch of the Grave
+
+The racial is passive spell 1260189, whose tooltip gives spells and attacks a 20% chance to
+drain. The drain is spell 1260198: Shadow damage of 4% and a heal of 5% of maximum health.
+The logs hold 2,247 drains that hit, 112 that did not (81 immune, 21 missed, 8 reflected,
+2 absorbed) and 2,247 heals.
+
+| Rule | Evidence |
+|---|---|
+| 15 s between drains | The shortest of 2,330 gaps is 14.99 s. 685 gaps are between 15 and 20 s. Eight gaps under 0.02 s are reflected drains, logged once as reflected and once as the damage to the character. |
+| 20% for each attack | Count instants with a landed white swing, Holy Strike, Judgement, Exorcism or Hammer of Wrath, 15 s or more after the previous drain, killing blows left out. 2,312 of 11,754 drew a drain: 19.7% +/- 0.4%. The 17 logs to 5 December give 19.7% (1,718 of 8,726) and the 15 since give 19.6% (594 of 3,028). Counted per landed hit the rate is 18.2%, and the number of hits until the next drain is geometric: 18.0%, 14.8%, 12.7%, 10.4% on the first four against 18.2%, 14.9%, 12.2%, 10.0%. |
+| What rolls | White swings, Holy Strike and Judgement of Fury and of Righteousness each drew drains on 16% to 22% of ready instants, Exorcism on 5 of 29 and Hammer of Wrath on 3 of 20. With every drain assigned to the attack before it, Retribution Aura (9,190 events), Consecration ticks (6,596), the shield spike, Holy Shield, dodged, parried and missed swings drew none. A swing's seal damage adds no second roll: a swing with its seal hit drew 18.5% (889 of 4,818). Since 6 December a swing that landed with Reckoning's extra attacks drew 22.5% (86 of 383), one roll and not one per attack. |
+| Damage | Before the target's modifiers it is 3.94% to 4.01% of maximum health on the 299 paired hits since 8 December and 4.9% to 5.0% on the 969 before (the 5% became 4% between the logs of 6 and 8 December). It never crit (0 of 2,247) and does not move with attack power or spell power: 133 at 780 attack power and 17 spell power, 142 at 611 and 49, both 5% of health. |
+| Heal | 5% of maximum health against enemies of the zone's lowest level and less against higher ones: 1.00, 0.91, 0.83, 0.75, 0.70 of it at levels 17 to 21 in Wailing Caverns, 1.00 to 0.75 at 22 to 26 in Blackfathom Deeps, 1.00, 0.96, 0.92, 0.89 at 40 to 43 against the Twilight and Krol'dok enemies of 8 December, and 1.00 outdoors at levels 46 to 55 on 12 and 13 December. A killing drain heals in proportion to the damage that was left to deal. Since 8 December the 395 heals came to 88% of 5% of health, and 40% of that was overhealing. The level rule is not explained. |
+
+The simulator rolls 20% once for each swing (Reckoning's attacks included), Holy Strike,
+Judgement that dealt damage and Hammer of Wrath, from 15 s after the last drain, on its own
+random stream. It deals 4% of the sheet's health and records the 5% heal separately. The
+heal does not enter the survival objective, and its threat is not modeled. The drain's threat
+takes Righteous Fury's all-damage multiplier, which is an assumption for a Shadow spell.
+A setup that rolls the drain leaves out `CONST_DPS`, whose buff-independent value is this
+spell's average.
+
+### Hammer of Wrath
+
+Rank 1 (spell 24275) was cast 68 times. All 68 hit, 8 crit and 36 killed their target, with
+6,592 of the 27,416 displayed damage past the target's remaining health.
+
+| Rule | Evidence |
+|---|---|
+| Damage | The tooltip's 286 to 314 plus 3/7 of spell power. Before the target's modifiers: 312 to 340 on the 40 casts at 67 to 99 spell power (315 to 343 by the rule at 67) and a median of 360 on the 28 casts at 147 to 162 (363 by the rule at 147). Spell power is the reading on the white swing before the cast. A crit is twice the damage on all 8. |
+| Health limit | The most health a target had before a hit was 19.1%. |
+| Cast | 1.00 s without haste and 0.875 s at 15% (the earlier section on pull haste). The global cooldown starts with the cast. Cost and cooldown start at success. |
+| No avoidance while casting | 53 enemy swings arrived during a Hammer of Wrath cast: 40 hit, 12 were absorbed whole and 1 missed. None was dodged, parried or blocked. Of all 54,863 swings 5.8% were dodged, 5.7% parried and 21.6% blocked. The same holds for the 10 swings during Holy Light. |
+| Swing timer | After 41 casts between two white swings, the next swing came 1.64 s or more after the success in 38 cases, the swing time, and the gap across the cast had a median of 3.93 s against 1.66 s before it. The swing timer starts again when the cast ends. |
+
+The simulator casts it only on your current target at or below 20% health, because the addon
+reads the spell's usable flag for that target. A cast whose target dies first costs nothing,
+which is assumed from Classic.
+
+### Recorded pulls with both effects generated
+
+`enemy_health.py --inputs ... --runs 300` replays the recorded casts three ways: both
+effects left out as before, both generated by the simulator, and the logged hits supplied.
+The first and third rows repeat the earlier comparison exactly.
+
+| Zul'Farrak, 9 December, 12 complete pulls, 61 enemies | Damage taken | Kill time error | Last kill error | Bias |
+|---|---:|---:|---:|---:|
+| Observed | 41,771 | | | |
+| Left out | 40,922 | 1.54 s | 0.90 s | +1.16 s |
+| Generated | 40,730 | 1.49 s | 0.59 s | +0.88 s |
+| Logged hits supplied | 40,681 | 1.48 s | 0.65 s | |
+
+| Blackfathom Deeps, 12 December, 14 pulls, 20 enemies | Damage taken | Kill time error | Last kill error | Bias |
+|---|---:|---:|---:|---:|
+| Observed | 1,963 | | | |
+| Left out | 2,275 | 7.74 s | 7.59 s | +7.74 s |
+| Generated | 1,885 | 2.16 s | 1.68 s | +1.02 s |
+| Logged hits supplied | 1,796 | 1.88 s | 1.70 s | |
+
+The simulated drains numbered 22.9 against 22 logged in Zul'Farrak (4,419 damage against
+4,249) and 28.3 against 27 in Blackfathom Deeps (4,870 against 5,150). The 14 replayed
+Hammers dealt 4,590 against a displayed 5,586, which includes damage past the target's
+health. Modeled threat error in Zul'Farrak fell from 6.36% to 4.2%. The Blackfathom Deeps
+comparison still uses a level 49 sheet for a level 48 run. Zul'Farrak had no Hammer cast.
+The proc chance was measured on all logs, these two runs included, so the proc count here
+is a consistency check. The two halves of the logs give the same chance separately.
+
+### Where Hammer of Wrath belongs in the order
+
+Level 49 sheet of snapshot 152, every qualifying pull of the dungeon history, the band's
+order with Hammer of Wrath added last against the same order without it, paired seeds.
+
+| Pack | Pulls x trials | Damage taken | Pull length | TPS | Mana | Casts per pull |
+|---|---:|---:|---:|---:|---:|---:|
+| One | 81 x 24 | +0.1% +/- 0.7% | -0.29 s +/- 0.06 | 400.6 to 426.4 | +89 | 0.43 |
+| Two to four | 260 x 6 | +2.1% +/- 0.4% | +0.11 s +/- 0.03 | 489.0 to 492.5 | +91 | 0.69 |
+| Five or more | 196 x 4 | +2.2% +/- 0.2% | +0.40 s +/- 0.06 | 501.8 to 489.9 | +53 | 0.73 |
+
+Against one attacker the cast ends the pull sooner and survival does not change. In packs
+the second without dodge, parry and block and the delayed swing cost more than the hit
+returns: damage taken rises, the pull is no shorter and threat net of mana falls. The
+rotation table keeps Hammer of Wrath last where the paired check finds no rise in damage
+taken past the 2% tolerance and more threat net of mana, and leaves it out otherwise
+(`live_encounters.hammer_check`).
+
+Touch of the Grave on the same pulls, against the same sheet without it: 0.93, 1.62 and
+2.61 drains per pull, pulls 0.53 s, 0.34 s and 0.54 s shorter and damage taken 2.6%, 0.9%
+and 0.7% lower (8, 3 and 2 trials per pull).
+
 ## Damage and death timing by cause, 13 December 2026
 
 ### All dungeon records

@@ -45,10 +45,10 @@ from pull_sim import CRUSADER, FURY, GROUND, JUDGE, SHIELD, STRIKE, SWIFT
 # The combat log's name for the damage of each modeled source. Anything else you deal is "other".
 SOURCE_OF = {"Melee": "white", "Seal of Fury": "seal", "Judgement of Fury": "judgement", "Holy Strike": "holy_strike",
              "Consecration": "consecration", "Holy Shield": "holy_shield", "Retribution Aura": "ret_aura",
-             "Mithril Shield Spike": "shield_spike"}
+             "Mithril Shield Spike": "shield_spike", ps.HAMMER: "hammer", ps.GRAVE: "grave"}
 SOURCE_NAMES = dict(white="White swings", seal="Seal of Fury", judgement="Judgement", holy_strike="Holy Strike",
                     consecration="Consecration", holy_shield="Holy Shield", ret_aura="Retribution Aura",
-                    shield_spike="Shield spike", other="Other")
+                    shield_spike="Shield spike", hammer=ps.HAMMER, grave=ps.GRAVE, other="Other")
 RET_AURA = "Retribution Aura"
 # Melee attacks a group buff makes for you. The log shows each as spell damage; it brings its own seal hit.
 EXTRA_ATTACKS = ("Windfury Totem", "Windfury Attack")
@@ -59,6 +59,7 @@ GAP_SLACK = 0.2         # s: a gap between your swings longer than the swing tim
 MOVE_SECONDS = 3.0      # s: mean length of a stretch of movement in a described pull
 WHITE_SAMPLE = 8        # landed white swings in a pull that give its weapon damage
 GCD = 1.5               # s: the global cooldown without haste
+HAMMER_CD = 6.0         # s: Hammer of Wrath's tooltip cooldown, for a spellbook entry saved without one
 IRON_CREED = "Iron Creed"
 IRON_CREED_THREAT = 0.10    # Holy Strike threat per rank of Iron Creed (tooltip), which gives the rank here
 
@@ -98,6 +99,10 @@ def setup_for(ch, fight, formulas=True):
     if bulwark and bulwark.get("mana_cost"):
         spells[ps.BULWARK] = ps.Spell(cost=bulwark["mana_cost"], cooldown=bulwark.get("cooldown") or ps.BULWARK_CD,
                                       gcd=GCD if bulwark.get("gcd") is True else float(bulwark.get("gcd") or 0))
+    hammer = ch.spells.get(ps.HAMMER)
+    if hammer and hammer.get("mana_cost") and hammer.get("cast_time"):
+        spells[ps.HAMMER] = ps.Spell(cost=hammer["mana_cost"], cooldown=hammer.get("cooldown") or HAMMER_CD,
+                                     gcd=GCD, cast_time=hammer["cast_time"])
     if formulas:
         table = ps.formula_table(char["LEVEL"], char["HIT"], char["CRIT"], char.get("EXP") or 0.0)
     else:
@@ -110,7 +115,8 @@ def setup_for(ch, fight, formulas=True):
                      shield_charges=int(shield.get("charges") or 4),
                      shield_seconds=shield.get("duration") or 10.0,
                      crusader_seconds=crusader.get("judgement_duration") or 40.0,
-                     seal_seconds=values["SEAL_DUR"])
+                     seal_seconds=values["SEAL_DUR"],
+                     grave_chance=ps.GRAVE_CHANCE if getattr(ch, "grave", False) else 0.0)
     return setup, evidence
 
 
@@ -235,7 +241,11 @@ def recorded_pull(trace, cond, setup, ids, own_mp5=0.0, attack_power=None, ap_pe
         if name == GROUND:
             name = ids.get(c["spell_id"], GROUND)
             ground_times.append(c["t"])
-        casts.append((c["t"], name, index.get(c.get("target"))))
+        when = c["t"]
+        if name == ps.HAMMER and name in modeled:
+            # The log's cast is the success. The simulator starts the cast and finishes it itself.
+            when = max(0.0, when - (c.get("cast_elapsed") or setup.spells[name].cast_time * ps.gcd_scale(char)))
+        casts.append((when, name, index.get(c.get("target"))))
     carry = trace["carry_in"]
     last_ground = carry["last_casts"].get(GROUND)
     if last_ground is not None and last_ground > -setup.ground_ticks * setup.ground_interval:

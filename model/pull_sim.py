@@ -37,6 +37,7 @@ from forever_prot_weights_model import physical_share
 FURY, CRUSADER, WISDOM = "Seal of Fury", "Seal of the Crusader", "Seal of Wisdom"
 STRIKE, SHIELD, GROUND = "Holy Strike", "Holy Shield", "Consecration"
 JUDGE, SWIFT = "Judgement", "Swift Judgement"
+HAMMER, GRAVE = "Hammer of Wrath", "Touch of the Grave"
 SEALS = (FURY, CRUSADER, WISDOM)
 JUDGEMENTS = (JUDGE, SWIFT)
 
@@ -55,12 +56,31 @@ REDOUBT_CHANCE = 0.10
 REDOUBT_SECONDS, REDOUBT_BLOCKS = 10.0, 5
 RECKONING_LOCKOUT, RECKONING_MAX = 1.5, 4
 FIVE_SECONDS = 5.0
+
+# Touch of the Grave, the Forsaken racial (docs/parser-validation.md, "Touch of the Grave and Hammer of Wrath").
+# Passive 1260189's tooltip gives a 20% chance on spells and attacks. Logs: of 11,754 instants with a landed
+# white swing, Holy Strike, Judgement, Exorcism or Hammer of Wrath, 15 s or more after the previous drain and
+# killing blows left out, 2,312 drew one: 19.7% +/- 0.4% (19.7% in the 17 logs to 5 December, 19.6% in the 15
+# since). The count of instants to the next drain is geometric. A swing's seal damage, Consecration,
+# Retribution Aura, Holy Shield and the shield spike drew none, and a swing that lands with Reckoning's extra
+# attacks rolls once (86 of 383 such instants since 6 December, 22.5%).
+GRAVE_CHANCE = 0.20
+GRAVE_COOLDOWN = 15.0     # s between drains: the shortest of 2,330 gaps in 32 logs is 14.99
+# Spell 1260198's tooltip: Shadow damage of 4% and a heal of 5% of your maximum health. Logs since
+# 8 December: the damage before the target's modifiers is 3.94% to 4.01% of maximum health on 299 hits; it
+# was 5% in the 19 logs before. It cannot crit (0 of 2,247) and takes nothing from spell power or attack power.
+GRAVE_DAMAGE, GRAVE_HEAL = 0.04, 0.05
+# Hammer of Wrath rank 1, spell 24275: 286 to 314 Holy damage on a target at or below 20% health. 68 casts in
+# the logs at 67 to 162 spell power: the damage before the target's modifiers follows the tooltip's range plus
+# 3/7 of spell power (328 at 67, 360 at 147), 8 crits at twice the damage, no miss. The most health a
+# target had before a hit was 19.1%.
+HAMMER_MIN, HAMMER_MAX, HAMMER_COEFFICIENT, HAMMER_HEALTH = 286.0, 314.0, 3 / 7, 0.20
 EPS = 1e-9
 
 SOURCES = ("white", "seal", "judgement", "holy_strike", "consecration", "holy_shield", "ret_aura", "shield_spike",
-           "other")
+           "hammer", "grave", "other")
 
-_ARRIVE, _LEAVE, _DIE, _MOB_SWING, _SWING, _TICK, _WAKE, _CAST, _MANA, _MOVE, _EXTRA, _OTHER, _END, _HEAL, _TARGET = range(15)
+_ARRIVE, _LEAVE, _DIE, _MOB_SWING, _SWING, _TICK, _WAKE, _CAST, _MANA, _MOVE, _EXTRA, _OTHER, _END, _HEAL, _TARGET, _FINISH = range(16)
 
 
 def gcd_scale(char):
@@ -76,13 +96,16 @@ class Spell:
     """A castable ability: mana cost, cooldown and global cooldown in seconds (0: off the global cooldown; the
     time is the one without haste).
     family names the ability whose cooldown and effect it shares (a lower Consecration rank). tick and extra_tick
-    are a Consecration rank's damage per tick at 0 spell power, on the first four enemies and on the rest."""
+    are a Consecration rank's damage per tick at 0 spell power, on the first four enemies and on the rest.
+    cast_time is the seconds from start to success without haste. The global cooldown starts with the cast;
+    the cost is paid and the cooldown starts at success (logs, Hammer of Wrath)."""
     cost: float = 0.0
     cooldown: float = 0.0
     gcd: float = 1.5
     family: str | None = None
     tick: float | None = None
     extra_tick: float | None = None
+    cast_time: float = 0.0
 
 
 @dataclass(frozen=True)
@@ -95,7 +118,8 @@ class Setup:
     second Spirit gives outside the five-second rule (None: the model's REGEN_BASE + SPI_REGEN x Spirit).
     righteous_fury False removes the threat multipliers and Improved Righteous Fury's damage reduction.
     iron_creed is the share Iron Creed takes off swings at you for iron_creed_seconds after a Holy Strike, with
-    Righteous Fury up."""
+    Righteous Fury up. grave_chance is Touch of the Grave's chance per landed hit (0 for a character
+    without the racial) and grave_heal_scale the share of its 5% heal that arrives (see Pull._grave)."""
     char: dict
     talents: dict
     values: dict
@@ -114,6 +138,8 @@ class Setup:
     ground_interval: float = 1.0
     lf_share: float = LF_SHARE
     forbearance_seconds: float = FORBEARANCE_SECONDS
+    grave_chance: float = 0.0
+    grave_heal_scale: float = 1.0
 
 
 def regen(setup):
@@ -223,7 +249,8 @@ class Encounter:
 class Start:
     """Your state when the pull opens: mana, active seal and time left, Holy Shield's time and charges left,
     cooldowns left by ability, global cooldown left, Consecration's time left, seconds since the last mana spend,
-    Shield Specialization's internal cooldown left and Iron Creed's time left."""
+    Shield Specialization's internal cooldown left, Iron Creed's time left and the time until Touch of the
+    Grave can drain again."""
     mana: float
     seal: str | None = FURY
     seal_left: float | None = None
@@ -241,6 +268,7 @@ class Start:
     bulwark_left: float = 0.0
     bulwark_pool: float = 0.0
     forbearance_left: float = 0.0
+    grave_left: float = 0.0
 
 
 @dataclass
@@ -251,7 +279,9 @@ class Result:
     counts holds incoming swing outcomes (block_logged: the blocks that left damage after absorbs, which is how the
     combat log shows a block), your swing outcomes and proc counts. burst is the most damage taken in
     any `window` seconds. at_risk is the enemy-seconds a group member's threat was above 110% of yours.
-    low_mana is the time spent unable to afford the cheapest ability on the global cooldown."""
+    low_mana is the time spent unable to afford the cheapest ability on the global cooldown. healing holds
+    Touch of the Grave's heals: grave is what the 5% of maximum health came to, grave_over the part above full
+    health when health is tracked."""
     seconds: float
     threat: float
     threat_by_mob: list
@@ -273,6 +303,7 @@ class Result:
     low_mana: float = 0.0
     paid: float = 0.0
     enemy_seconds: float = 0.0
+    healing: dict = field(default_factory=dict)
 
 
 def fixed_table(values):
@@ -413,6 +444,8 @@ class Pull:
         self.rng_behind = [random.Random((seed + 1) * 2003 + i) for i in range(len(encounter.mobs))]
         self.rng_out = random.Random(seed * 3 + 2)
         self.rng_env = random.Random(seed * 3 + 3)
+        # Its own stream: a character with the racial meets the same swing and spell rolls as one without.
+        self.rng_grave = random.Random(seed * 3 + 4)
         self.policy = policy
         self.spells = setup.spells
         self.window = window
@@ -422,10 +455,12 @@ class Pull:
         self.holy = ((1 + a["RF_ALL"] + a["RF_HOLY"] if a["RF"] == "add" else (1 + a["RF_ALL"]) * (1 + a["RF_HOLY"]))
                      if rf else 1.0)
         self.taken_mult = 1 - (t["IMP_RF"] if rf else 0.0)
+        # Touch of the Grave is Shadow: it takes Righteous Fury's all-damage part and not the Holy part. That
+        # is an assumption. The logs carry no threat and the addon's samples have not been split by this spell.
         self.mult = dict(white=self.phys, seal=self.holy, judgement=self.holy,
                          holy_strike=self.holy * t["HSTRIKE_THREAT"], consecration=self.holy,
                          holy_shield=self.holy * a["HS_THREAT"], ret_aura=self.holy, shield_spike=self.phys,
-                         other=self.phys)
+                         hammer=self.holy, grave=self.phys, other=self.phys)
 
         self.level = c["LEVEL"]
         self.sp = c["SP"]
@@ -474,7 +509,9 @@ class Pull:
         self.focus = None
         self.group_from = math.inf
         self.other_rate = 0.0                # non-swing damage per second from the engaged enemies
-        self.const_dps = a["CONST_DPS"]
+        # The buff-independent CONST_DPS is Touch of the Grave's average (config const_dps): a setup that rolls
+        # the drain leaves it out.
+        self.const_dps = 0.0 if setup.grave_chance else a["CONST_DPS"]
 
         self.now = 0.0
         self.heap = []
@@ -510,6 +547,11 @@ class Pull:
         self.lf_pool, self.lf_end = start.lf_pool, start.lf_left
         self.bulwark_pool, self.bulwark_end = start.bulwark_pool, start.bulwark_left
         self.forbearance_end = start.forbearance_left
+        self.grave_chance = setup.grave_chance
+        self.grave_ready = start.grave_left
+        self.casting = None                  # (ability, enemy index, version) while a cast with a cast time runs
+        self.cast_end = 0.0
+        self.cast_ver = 0
         self.moving = False
         self.swing_ready = 0.0
         self.swing_ver = 0
@@ -522,7 +564,8 @@ class Pull:
         self.counts = dict(swings_in=0, behind=0, miss=0, dodge=0, parry=0, block=0, block_logged=0, crit=0, crush=0, hit=0,
                            swings_out=0, out_miss=0, out_dodge=0, out_parry=0, out_glance=0, out_crit=0, out_hit=0,
                            extra_attacks=0, reckoning=0, redoubt=0, shield_blocks=0, refunds=0, seal_hits=0,
-                           ground_hits=0, judgements=0, strikes=0)
+                           ground_hits=0, judgements=0, strikes=0, hammers=0, hammer_lost=0, grave=0,
+                           cast_swings=0)
         self.casts = []
         self.issues = []
         self.mana_min = self.mana
@@ -539,6 +582,7 @@ class Pull:
         self.cheapest = min(gcd_costs) if gcd_costs else 0.0
         self.health = c["HP"] if encounter.heal_per_second is not None else None
         self.died_at = None
+        self.healing = dict(grave=0.0, grave_over=0.0)
 
         # Events at the same second run in the order they are pushed: a stretch without melee that starts with
         # the pull has to be in force before the first enemy arrives.
@@ -625,6 +669,8 @@ class Pull:
         """Check readiness. The priority can check mana separately to include its reserve."""
         spell = self.spells[name]
         now = self.now
+        if self.casting is not None:
+            return False
         if spell.gcd and self.gcd_ready > now + EPS:
             return False
         if self.ready.get(spell.family or name, 0.0) > now + EPS:
@@ -637,7 +683,19 @@ class Pull:
             return self.engaged > 0 and self.seal is not None and self.seal_end > now + EPS
         if name == STRIKE:
             return self.focus is not None and not self.moving and now + EPS >= self.melee_from
+        if name == HAMMER:
+            return self.hammer_target() is not None
         return True
+
+    def hammer_target(self):
+        """Your target when Hammer of Wrath can go on it: health tracked and at or below 20%. The addon reads
+        the spell's usable flag, which answers for the current target only, so an order never sends it at
+        another enemy."""
+        i = self.focus
+        if i is None or self.state[i] != 1 or self.hp[i] is None or self.mobs[i].leave is not None:
+            return None
+        self._group(i, self.now)
+        return i if 0 < self.hp[i] <= HAMMER_HEALTH * self.mobs[i].hp else None
 
     def wait_for_mana(self, price):
         """Earliest affordable time under the same piecewise-linear income as _advance."""
@@ -890,7 +948,7 @@ class Pull:
         if outcome in ("miss", "dodge", "parry"):
             if outcome == "parry":
                 self._hasten_mob(i)
-            return
+            return False
         amount = self.rng_out.uniform(self.w_min, self.w_max) * self.armor_out[i]
         if outcome == "glance":
             amount *= self.a["GLANCE_DMG"]
@@ -899,6 +957,7 @@ class Pull:
         self._deal(i, amount, "white")
         if self.state[i] == 1:
             self._landed(i)
+        return True
 
     def _landed(self, i):
         """A landed melee hit refreshes your Judgement of the Crusader on the enemy and brings the seal's hit."""
@@ -911,18 +970,22 @@ class Pull:
     def _swing(self):
         now = self.now
         if (self.moving or self.focus is None or now + EPS < self.swing_ready or now + EPS < self.melee_from
-                or self.over):
+                or self.over or self.casting is not None):
             self.swing_waiting = True
             return
         self.swing_waiting = False
         attacks = 1 + self.reck
         self.counts["extra_attacks"] += self.reck
         self.reck = 0
+        landed = None
         for _ in range(attacks):
             target = self.focus
             if target is None:
                 break
-            self._white(target)
+            if self._white(target):
+                landed = target
+        if landed is not None:
+            self._grave(landed)      # one roll for the swing and the Reckoning attacks that land with it
         self.swing_ready = now + self.speed
         self.swing_ver += 1
         self._push(self.swing_ready, _SWING, self.swing_ver)
@@ -957,6 +1020,72 @@ class Pull:
             if self.rng_out.random() < tb["judge_crit"]:
                 amount *= 2
             self._deal(i, amount, "judgement")
+            self._grave(i)
+
+    def _grave(self, i):
+        """Touch of the Grave's roll after a landed hit on enemy i. A hit that killed the enemy draws none (the
+        logs' count leaves killing blows out). The drain can miss as Judgement does (21 misses in 2,278
+        drains on enemies that were not immune, 0.9%). The heal is 5% of maximum health on enemies of the
+        zone's lowest level and less on higher ones (5% x 0.70 to 0.93 in Wailing Caverns, Blackfathom Deeps
+        and Zul'Farrak, 5% outdoors at levels 46 to 55); grave_heal_scale carries that share. The heal makes
+        no threat here."""
+        if not self.grave_chance or self.state[i] != 1 or self.now + EPS < self.grave_ready:
+            return
+        rng = self.rng_grave
+        if rng.random() >= self.grave_chance:
+            return
+        self.grave_ready = self.now + GRAVE_COOLDOWN
+        if rng.random() < self.tables[i]["judge_miss"]:
+            return
+        self.counts["grave"] += 1
+        heal = GRAVE_HEAL * self.c["HP"] * self.setup.grave_heal_scale
+        self.healing["grave"] += heal
+        if self.health is not None and self.died_at is None:
+            over = max(0.0, self.health + heal - self.c["HP"])
+            self.healing["grave_over"] += over
+            self.health += heal - over
+        self._deal(i, GRAVE_DAMAGE * self.c["HP"], "grave")
+
+    def _hammer(self, i):
+        """Hammer of Wrath's hit at the end of its cast. It crits for twice the damage on the Holy spell crit
+        chance (8 of 68 casts in the logs, all at 2.0 times)."""
+        self.counts["hammers"] += 1
+        if self.rng_out.random() < self.tables[i]["judge_miss"]:
+            return
+        amount = (self.rng_out.uniform(HAMMER_MIN, HAMMER_MAX)
+                  + HAMMER_COEFFICIENT * (self.sp + self._bonus(i)))
+        if self.rng_out.random() < self.spell_crit:
+            amount *= 2
+        self._deal(i, amount, "hammer")
+        self._grave(i)
+
+    def _finish(self):
+        """The end of a cast with a cast time. The cost is paid and the cooldown starts here. A cast whose
+        target died meanwhile costs nothing and starts no cooldown (assumed from Classic; the logs have no
+        such case). Your swing timer starts again at the end of the cast: after 41 Hammers the next white
+        swing came 1.65 s or more after the success (the swing time), not earlier."""
+        name, i, _ = self.casting
+        self.casting = None
+        spell = self.spells[name]
+        now = self.now
+        if self.state[i] == 1:
+            if spell.cost > 0:
+                self.paid += min(spell.cost, self.mana)
+                self.mana = max(0.0, self.mana - spell.cost)
+                self.last_spend = now
+                if self.mana < self.mana_min:
+                    self.mana_min = self.mana
+            if spell.cooldown > 0:
+                family = spell.family or name
+                self.ready[family] = now + spell.cooldown
+                self._push(self.ready[family], _WAKE, family)
+            self._hammer(i)
+        else:
+            self.counts["hammer_lost"] += 1
+        self.swing_ready = now + self.speed
+        self.swing_ver += 1
+        self.swing_waiting = False
+        self._push(self.swing_ready, _SWING, self.swing_ver)
 
     def _strike(self, i):
         a = self.a
@@ -978,6 +1107,7 @@ class Pull:
         self._deal(i, amount, "holy_strike")
         if self.state[i] == 1 and self.crus_end[i] > self.now + EPS:
             self.crus_end[i] = self.now + self.setup.crusader_seconds
+        self._grave(i)
 
     def _tick(self):
         a = self.a
@@ -1027,6 +1157,8 @@ class Pull:
                 self.issues.append((now, name, f"{spell.cost - self.mana:.0f} mana short"))
         elif not self.usable(name):
             return False
+        if spell.cast_time > 0:
+            return self._start_cast(name, spell, target, forced)
         self.casts.append((now, name))
         if spell.cost > 0:
             self.paid += min(spell.cost, self.mana)
@@ -1074,6 +1206,28 @@ class Pull:
             self._push(now + self.setup.ground_ticks * self.setup.ground_interval + 1e-6, _WAKE, "ground")
         return True
 
+    def _start_cast(self, name, spell, target, forced):
+        """Begin Hammer of Wrath, the one modeled cast with a cast time. Haste shortens it as it shortens the
+        global cooldown (logs: 1.00 s without haste, 0.875 s at 15%). A replayed cast goes on its recorded
+        target whatever that enemy's health."""
+        now = self.now
+        i = target if forced and target is not None and self.state[target] == 1 else self.hammer_target()
+        if i is None and forced:
+            i = self.focus
+            self.issues.append((now, name, "no target at or below 20% health"))
+        if i is None or self.casting is not None:
+            return False
+        self.casts.append((now, name))
+        if spell.gcd:
+            self.gcd_ready = now + spell.gcd * self.gcd_scale
+            self._push(self.gcd_ready, _WAKE, "gcd")
+        self.cast_ver += 1
+        self.casting = (name, i, self.cast_ver)
+        self.cast_end = now + spell.cast_time * self.gcd_scale
+        self.swing_ver += 1                  # the swing that was due waits for the end of the cast
+        self._push(self.cast_end, _FINISH, self.cast_ver)
+        return True
+
     def _judge_target(self):
         """Judgement goes on the engaged enemy with the least of your threat (its taunt is worth most there);
         with Seal of the Crusader up it goes on the kill target."""
@@ -1110,6 +1264,11 @@ class Pull:
             side = fallback
         if side:
             counts["behind"] += 1
+            dodge = parry = block = 0.0
+        if self.casting is not None:
+            # Nothing is dodged, parried or blocked during a cast: 0 of the 53 swings that arrived during a
+            # Hammer of Wrath cast and 0 of 10 during Holy Light, against 33% of all 54,863 swings.
+            counts["cast_swings"] += 1
             dodge = parry = block = 0.0
         avoid = miss + dodge + parry
         block = min(block, max(0.0, 1.0 - avoid))
@@ -1239,6 +1398,9 @@ class Pull:
                     if self.hp[i] > 0:
                         self.hp[i] = min(self.mobs[i].hp, self.hp[i] + amount)
                         self._schedule_death(i)
+            elif kind == _FINISH:
+                if self.casting is not None and arg == self.casting[2]:
+                    self._finish()
             elif kind == _OTHER:
                 source, amount = arg
                 if source is None or self.state[source] == 1:
@@ -1277,7 +1439,7 @@ class Pull:
                       mana_end=self.mana, mana_min=self.mana_min, mana_gained=dict(self.mana_gained),
                       burst=self.burst, at_risk=self.at_risk, deaths=list(self.deaths), died_at=self.died_at,
                       early_threat=early, engaged_seconds=self.engaged_seconds, enemy_seconds=self.enemy_seconds,
-                      low_mana=self.low_mana, paid=self.paid)
+                      low_mana=self.low_mana, paid=self.paid, healing=dict(self.healing))
 
 
 def simulate(setup, encounter, start, policy=None, casts=(), runs=200, seed=0):
@@ -1313,7 +1475,7 @@ def summarize(results):
                   issues=lambda r: float(len(r.issues)))
     for key, get in simple.items():
         out[key] = _stats([get(r) for r in results])
-    for group in ("threat_by_source", "damage_by_source", "taken", "counts", "mana_gained"):
+    for group in ("threat_by_source", "damage_by_source", "taken", "counts", "mana_gained", "healing"):
         out[group] = {k: _stats([getattr(r, group)[k] for r in results]) for k in getattr(r0, group)}
     names = sorted({name for r in results for _, name in r.casts})
     out["casts"] = {name: _stats([sum(1 for _, n in r.casts if n == name) for r in results]) for name in names}
