@@ -1,5 +1,16 @@
 # Changelog
 
+## 2026-12-13: second cleanup pass
+
+- Ruff also checks for likely bugs (`B`, `PLE`) and for `noqa` comments that suppress nothing. Seven such comments
+  are removed.
+- Python dependencies have version ranges, and CI installs one minor version of ruff. A newer push to a branch
+  cancels the CI run in progress for it.
+- Removed: `rotation_observations.observed_costs`, which nothing called, and the copy of MidnightGatherLogger under
+  `docs/reference/`, an addon this project does not load or build.
+- The [repository standard](docs/repo-standard.md#addon-cost) records the addon's measured cost per scenario on
+  10 December and at 0.5.68 and asks a change to the per-refresh code to report it.
+
 ## 0.5.68 (2026-12-13): the seal before the pull
 
 - Out of combat with a living enemy targeted and no seal up, the next ability is the profile's seal, then Judgement.

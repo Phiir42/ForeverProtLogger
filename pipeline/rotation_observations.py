@@ -393,29 +393,3 @@ def extract_timelines(observations, consts, paths=None, *, spellbook_snapshots=(
     for session, pulls in groups.items():
         _native_timelines(files[session], pulls, consts["character"]["guid"], ranks, rules)
     return {key: pull.finish() for key, pull in by_key.items()}
-
-
-def observed_costs(timelines, max_gap=0.1):
-    """Count positive post-cast mana drops in adjacent advanced player samples.
-
-    The cast's own sample precedes payment. Its native cost field can show the
-    cost before talents. Ignore adjacent spends and energizes that could obscure
-    the measured difference.
-    """
-    result = defaultdict(Counter)
-    for timeline in timelines:
-        readings = timeline["mana_readings"]
-        energizes = {gain["order"] for gain in timeline["mana_changes"]}
-        for cast, soon in zip(readings, readings[1:]):
-            if not cast["player_cast"] or not cast["native_cost"] or soon["t"] - cast["t"] > max_gap:
-                continue
-            if cast["mana_max"] != soon["mana_max"] or soon["event"] in ENERGIZE_EVENTS:
-                continue
-            if soon["player_cast"] and soon["native_cost"]:
-                continue
-            if any(order in energizes for order in range(cast["order"] + 1, soon["order"])):
-                continue
-            delta = cast["mana"] - soon["mana"]
-            if delta > 0:
-                result[cast["spell_id"]][delta] += 1
-    return dict(result)

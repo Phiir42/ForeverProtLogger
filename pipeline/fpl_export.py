@@ -78,7 +78,7 @@ from fpl_logvalues import (  # noqa: F401
     buckets, combined_se, finite, pull_buff_ids, pull_interval, pull_ranks, rate_se, spell_ranks,
 )
 from fpl_sections import RF_TEXT, pull_buff_names, reason_counts  # noqa: F401
-import parse_combatlog as pc  # noqa: F401
+import parse_combatlog as pc
 
 
 # ---------------------------------------------------------------------------

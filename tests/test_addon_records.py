@@ -13,7 +13,7 @@ _HERE = os.path.dirname(os.path.abspath(__file__))
 if not os.path.exists(os.path.join(_HERE, "harness.py")):
     _HERE = os.path.join(os.getcwd(), "tests")
 
-from harness import Game  # noqa: E402
+from harness import Game
 
 # FPL_ADDON_FILE=<path> runs these tests against another copy of the addon (one .lua file),
 # for example the previous release, to check that a test catches what it was written for.

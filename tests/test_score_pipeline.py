@@ -17,7 +17,7 @@ from test_parse_combatlog import MINI_LOG
 
 ROOT = Path(ADDON_DIR).parents[1]
 import checkout_paths  # noqa: F401  (pipeline/ and model/ on the import path)
-import build_item_scores as scores  # noqa: E402
+import build_item_scores as scores
 
 fe = scores.fe
 CONSTS = fe.load_constants()
