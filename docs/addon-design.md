@@ -146,7 +146,7 @@ after the pull (`meter`, see [Pull](#pull)).
 | `/fpl rotation width <n\|auto>` | The panel's smallest width in pixels (220 to 420), or `auto` to fit the text. |
 | `/fpl rotation rows <3-8>` | How many abilities the list shows. |
 | `/fpl rotation compact` | Hide the conditions and notes, except the aura, talent and prep lines. |
-| `/fpl rotation prep` | Turn the list of missing elixirs, food and armor kits in dungeons on or off. |
+| `/fpl rotation prep` | Turn the list of missing weapon oil, elixirs, food and armor kits on or off. It shows in dungeons and raids, and outdoors in a group. |
 | `/fpl rotation talents` | Turn the line with the next planned talent on or off. |
 | `/fpl rotation fade` | Fade to 60% out of combat with no enemy targeted (on by default). |
 | `/fpl rotation eui` | Use EllesmereUI's accent colour and font on the panel. |
@@ -548,7 +548,7 @@ talent line and the consumables of the prep list come from a third table, `FPLAd
   and so is Kings under another buff whose tooltip says "all stats" (a camp's Fish Bowl; whether they stack on
   Forever isn't checked). Auras are read with `C_UnitAuras.GetAuraDataByIndex` and
   `C_TooltipInfo.GetUnitBuffByAuraInstanceID`; when a read fails the panel skips the self-buff check.
-- **Prep list.** Out of combat in a dungeon or raid, `FPLRotation.prep` lists what is missing for the next pull and
+- **Prep list.** Out of combat in a dungeon or raid, or outdoors in a group, `FPLRotation.prep` lists what is missing for the next pull and
   the panel shows the lines whose item is in the bags under "Prep", by value. The armor kit lines
   come from the score table. The consumables come from the PC's advice table when it is this character's:
   `FPLAdvice` in `AdviceData.lua`, written by `pipeline/advice_data.py` and installed like the other two tables. It

@@ -6,6 +6,11 @@ Forever client. Install the addon with `.\tools\deploy.ps1`, type `/reload`,
 and go through the list. Mark each item with the date and what you saw, or
 write down what was wrong.
 
+## 0.5.63: prep list outdoors
+
+- Outdoors in a party, out of combat, with Lesser Wizard Oil in the bags and no oil on the weapon: the panel lists it. Apply it and the line goes.
+- Leave the party: the prep lines go.
+
 ## After 0.5.62 (Rotation.lua split)
 
 - [ ] **Load.** Run `.\tools\deploy.ps1`, close the game fully and start it again. `/fpl` shows 0.5.62 and no Lua

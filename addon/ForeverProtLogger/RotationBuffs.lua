@@ -282,6 +282,16 @@ function R.bestAura(profile, auras, boss, attackers)
     if best and best ~= mine then return best end
 end
 
+-- Where the prep list is built and shown: in a dungeon or raid, and outside any instance while in a group. Not
+-- in a battleground or arena, and not alone outdoors. An unreadable answer counts as no.
+local function prepPlace()
+    local inside, kind
+    if IsInInstance then inside, kind = IsInInstance() end
+    if secret(inside) or secret(kind) then return false end
+    if inside then return kind == "party" or kind == "raid" end
+    return type(IsInGroup) == "function" and call("grouped", IsInGroup) == true
+end
+
 -- Self-buffs to cast now: Righteous Fury when it is missing or near its end, and the best known blessing when
 -- the player's own is missing or near its end. A blessing type already on the player from someone else is out,
 -- and so is Kings under another percent-to-all-stats buff (a camp's Fish Bowl).
@@ -318,10 +328,7 @@ function R.checkBuffs(profile)
     R.lastAuras = auras
     if auras then R.lastAuraTime = GetTime() end
     if not auras or not R.book then R.aura, R.prep = nil, nil; return {} end
-    -- the prep list is for a dungeon or raid; elsewhere it isn't built
-    local inside, kind
-    if IsInInstance then inside, kind = IsInInstance() end
-    if not secret(inside) and not secret(kind) and inside and (kind == "party" or kind == "raid") then
+    if prepPlace() then
         local okP, prep = pcall(R.prepList, profile, auras)
         R.prep = okP and prep or nil
     else
@@ -615,4 +622,4 @@ function R.talentHint()
     return nil
 end
 
-L.myAuras, L.ALL_AURAS, L.stanceAuras = myAuras, ALL_AURAS, stanceAuras
+L.myAuras, L.ALL_AURAS, L.stanceAuras, L.prepPlace = myAuras, ALL_AURAS, stanceAuras, prepPlace

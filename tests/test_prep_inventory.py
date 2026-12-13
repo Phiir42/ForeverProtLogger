@@ -41,6 +41,18 @@ class PrepInventory(unittest.TestCase):
         self.assertCountEqual(self.reminders(), ["Elixir of Holy Power (5 in bags)", "Lobster Stew (3 in bags)"])
         self.assertIsNotNone(g.G.FPLRotation.bags)
 
+    def test_outdoors_the_list_shows_in_a_group_and_not_alone(self):
+        self.item(0, 11, 21546, "Elixir of Holy Power", 2)
+        inside = self.reminders()
+        self.assertTrue(inside)
+        self.g.leaveInstance()
+        self.g.lua.execute("IsInGroup = function() return false end")
+        self.g.fire("UNIT_AURA", "player", {})
+        self.assertEqual(self.reminders(), [])
+        self.g.lua.execute("IsInGroup = function() return true end")
+        self.g.fire("UNIT_AURA", "player", {})
+        self.assertEqual(self.reminders(), inside)
+
     def test_disabled_prep_skips_bags_and_rechecks_immediately_when_enabled(self):
         g = self.g
         g.lua.execute("""
