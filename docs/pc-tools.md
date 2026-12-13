@@ -561,7 +561,7 @@ Writes `inputs/auto/<dungeon>_<date>_<time>_performance.md` for the newest succe
 
 After the rotation table, the same export builds the advice table (talent order and consumables), `AdviceData.lua`. The talent order is kept in `inputs\auto\talent-plan.json` and searched again only when `advice_data.py`'s rules say so, so most refreshes spend a few seconds on it. A failed advice step leaves the installed advice table as it is and doesn't hold back the gear scores and rotation orders. An installed addon whose manifest doesn't list `AdviceData.lua` gets the other two tables, and the refresh log says to run `tools\deploy.ps1`.
 
-The advice and the upgrade plan are for enemies near your level. When the median attacker of the run behind the tables is more than 5 levels below you, they use the most recent of the next six older runs that is within 5 levels, and the refresh log names it. With no such run they use the same run as the tables and the log says so.
+The tables, the advice and the upgrade plan are for enemies near your level. A run whose median attacker is more than 5 levels below you is passed over for all of them, and the refresh uses the most recent run within 5 levels; the log names each run passed over. After six such runs, or with no nearer run, it uses the newest one and the log says so. The passed-over run still gets its performance report.
 
 Each refresh also rewrites the upgrade plan, `inputs\gear-plan.md`, from the same export with `gear_plan.py --harder 5 1.5` and the list `config\candidates\levels_48_60.yaml`. The plan is a report to read: the addon doesn't load it. The step takes about a minute, and a failure leaves the last plan and holds back nothing else.
 

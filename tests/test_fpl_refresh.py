@@ -377,7 +377,7 @@ class Refresh(unittest.TestCase):
                 self.assertEqual((root / "inputs" / "gear-plan.md").read_text(), "the last good one")
                 broken.clear()
 
-    def test_advice_and_plan_pass_over_a_run_far_below_the_characters_level(self):
+    def test_tables_and_advice_pass_over_a_run_far_below_the_characters_level(self):
         with tempfile.TemporaryDirectory() as d:
             root = Path(d)
             (root / "inputs").mkdir()
@@ -426,15 +426,17 @@ class Refresh(unittest.TestCase):
 
             ok, log = fr.refresh("sv")
             self.assertTrue(ok)
-            self.assertEqual(inputs("build_item_scores.py"), fr.slug(low) + "_snap21.json")   # the tables: newest run
-            self.assertEqual(inputs("advice_data.py"), fr.slug(near) + "_snap21.json")
-            self.assertEqual(inputs("gear_plan.py"), fr.slug(near) + "_snap21.json")
-            self.assertTrue(any("use Zul'Farrak" in line and "24 levels below" in line for line in log))
+            for script in ("build_item_scores.py", "rotation_report.py", "advice_data.py", "gear_plan.py"):
+                self.assertEqual(inputs(script), fr.slug(near) + "_snap21.json", script)
+            self.assertEqual(inputs("performance_report.py"), fr.slug(low) + "_snap21.json")   # the newest run's own
+            self.assertTrue(any("Passed over Blackfathom Deeps" in line and "24 levels below" in line for line in log))
             # with no closer run the newest one is used and the log says so
             levels["Zul'Farrak"] = 30
             ok, log = fr.refresh("sv")
-            self.assertEqual(inputs("advice_data.py"), fr.slug(low) + "_snap21.json")
-            self.assertTrue(any("no recent run is closer" in line for line in log))
+            self.assertTrue(ok)
+            for script in ("build_item_scores.py", "advice_data.py"):
+                self.assertEqual(inputs(script), fr.slug(low) + "_snap21.json", script)
+            self.assertTrue(any("No recent run has enemies within 5 levels" in line for line in log))
             # a newest run near the level exports nothing else
             levels["Blackfathom Deeps"] = 44
             ran.clear()

@@ -6,11 +6,11 @@
 - A Righteous Fury or blessing reminder that is due when a pull begins stays in combat, on the action bar and as a "Rebuff:" note, until you cast it. Any blessing cast ends the blessing reminder. Buffs are hidden in combat, so the addon goes by its last reading before the pull and your own casts.
 - The prep list names a weapon oil from the PC's advice when the client says the main hand has no temporary enchant (`GetWeaponEnchantInfo`). With no answer from the client it names none. `advice_data.py` now writes the oils as a `weapon` group; sharpening stones and weightstones stay out because each fits only some weapon types. Whether the read works on Forever needs an in-game check.
 
-## 2026-12-13: advice and upgrade plan from a run near your level
+## 2026-12-13: tables and advice from a run near your level
 
 Scripts only; the addon is unchanged.
 
-- `fpl_refresh.py` builds `AdviceData.lua` and `inputs/gear-plan.md` from the most recent run whose median attacker is within 5 levels of the character, when the newest run's enemies are further below. The gear scores and rotation orders still use the newest usable run. The refresh log names the run used.
+- `fpl_refresh.py` builds the gear scores, the rotation orders, `AdviceData.lua` and `inputs/gear-plan.md` from the most recent run whose median attacker is within 5 levels of the character, and passes over up to six runs whose enemies are further below. A passed-over run still gets its performance report, and the refresh log names it. Item tooltips no longer score against a boss 20 levels below the character.
 
 ## 0.5.60 (2026-12-13): the installed build and master in one version
 
