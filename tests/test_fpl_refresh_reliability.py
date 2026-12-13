@@ -19,7 +19,8 @@ class RefreshFiles(unittest.TestCase):
     def setUp(self):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
-        self.root = Path(folder.name)
+        # The refresh resolves the save path, which on Windows expands a short (8.3) temporary folder name.
+        self.root = Path(folder.name).resolve()
         self.inputs = self.root / "inputs"
         self.work = self.inputs / "auto"
         self.sv = self.root / "WTF" / "Account" / "A" / "SavedVariables" / "ForeverProtLogger.lua"
