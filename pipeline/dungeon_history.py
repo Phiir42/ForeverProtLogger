@@ -73,7 +73,9 @@ def observation(p, trace):
     levels = [a["level"] for a in p.get("attackers", {}).values() if a.get("level") and a["level"] > 0
               for _ in range(max(1, a.get("swings") or 0))]
     raw = [row[1] for row in p.get("incoming_landed", []) if row[1]]
-    return dict(start=p["start"], index=p["index"], zone=p["zone"], profile=label, seconds=p["duration_s"],
+    grants = list(ro.fury_grants(trace))
+    return dict(lf=dict(n=len(grants), damage=sum(d for _, d, _ in grants), shield=sum(a for _, _, a in grants)),
+                other_hits=ro.other_hits(trace), start=p["start"], index=p["index"], zone=p["zone"], profile=label, seconds=p["duration_s"],
                 boss_exclusion=boss_sample_exclusion(p), level=median(levels) if levels else None,
                 swings=len(p.get("incoming_swing_times", [])), raw=median(raw) if raw else None,
                 t0=p["t0"], t1=p["t1"], duration_s=p["duration_s"],
@@ -233,7 +235,7 @@ def refresh(cfg, db, sv, root=ROOT):
         stamp = "".join(fe.LOG_NAME.fullmatch(path.name).groups())
         key = datetime.strptime(stamp,"%m%d%y%H%M%S").isoformat()
         stat = path.stat()
-        fingerprint = [stat.st_size,stat.st_mtime_ns,sorted(zones),"boss-boundaries-1","fight-conditions-1","mana-boundaries-1"]
+        fingerprint = [stat.st_size,stat.st_mtime_ns,sorted(zones),"boss-boundaries-1","fight-conditions-1","absorbs-1","mana-boundaries-1"]
         previous = sessions.get(key,{})
         if previous.get("fingerprint") == fingerprint:
             continue

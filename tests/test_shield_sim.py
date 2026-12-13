@@ -1,0 +1,126 @@
+"""Event and report contracts for the two absorb shields and the joint gear search."""
+from dataclasses import replace
+from pathlib import Path
+import tempfile
+import unittest
+
+import checkout_paths  # noqa: F401
+import joint_search as search
+import pull_sim as ps
+import pull_sim_report as report
+import rotation_observations as ro
+import rotation_cumulative as history
+from test_pull_sim import CONDITIONS, mobs, one, setup, trace
+from test_rotation_observations import LOG, ME, MOB, ALLY, row
+
+
+def unit(guid):
+    return (guid, "Player", "0x410", "0x0")
+
+
+class Shields(unittest.TestCase):
+    def setUp(self):
+        self.sheet = setup(char={"HP": 100})
+        self.sheet = replace(self.sheet, spells={**self.sheet.spells, ps.BULWARK: ps.Spell(99, 240, 0)})
+        self.enc = ps.Encounter(mobs=mobs(swing_times=()), max_seconds=12)
+        self.start = ps.Start(mana=200, seal=None)
+
+    def test_bulwark_is_max_health_and_fury_goes_first(self):
+        enc = replace(self.enc, other_hits=((1, 80), (2, 60)))
+        start = replace(self.start, lf_pool=25, lf_left=10)
+        r = one(self.sheet, enc, start, casts=[(0, ps.BULWARK, None)])
+        self.assertEqual((r.taken["absorbed"], r.taken["bulwark"], r.taken["other"]), (25, 100, 15))
+        self.assertEqual(r.paid, 99)
+        self.assertAlmostEqual(r.mana_end, start.mana - r.paid + sum(r.mana_gained.values()))
+
+    def test_expiry_is_exclusive_and_continuous_damage_splits_at_expiry(self):
+        enc = replace(self.enc, other_hits=((7.999, 10), (8, 20)))
+        r = one(self.sheet, enc, self.start, casts=[(0, ps.BULWARK, None)])
+        self.assertEqual((r.taken["bulwark"], r.taken["other"]), (10, 20))
+        enc = replace(self.enc, mobs=mobs(swing_times=(), other_dps=5))
+        r = one(self.sheet, enc, self.start, casts=[(0, ps.BULWARK, None)])
+        self.assertAlmostEqual(r.taken["bulwark"], 40)
+        self.assertAlmostEqual(r.taken["other"], 20)
+
+    def test_forbearance_mana_cooldown_and_policy_timer(self):
+        for start in (replace(self.start, forbearance_left=20), replace(self.start, mana=0),
+                      replace(self.start, cooldowns={ps.BULWARK: 20})):
+            self.assertFalse(ps.Pull(self.sheet, self.enc, start).usable(ps.BULWARK))
+        policy = ps.Priority([ps.BULWARK], not_before={ps.BULWARK: 3.125})
+        r = one(self.sheet, self.enc, self.start, policy=policy)
+        self.assertEqual(r.casts, [(3.125, ps.BULWARK)])
+
+    def test_ready_between_swings_after_spirit_resumes_with_reserve(self):
+        base = replace(self.sheet, char=dict(self.sheet.char, MP5=5), spirit_mps=9,
+                       values=dict(self.sheet.values, MANA_SPRING=0))
+        # Need 19 mana. Five come from MP5 alone, then the remaining 14 take 1.4 seconds.
+        start = ps.Start(mana=90, seal=None, since_spend=0)
+        policy = ps.Priority([ps.BULWARK], reserve={ps.BULWARK: 10})
+        r = one(base, self.enc, start, policy=policy)
+        self.assertAlmostEqual(r.casts[0][0], 6.4)
+        self.assertAlmostEqual(r.mana_min, 10)
+        self.assertAlmostEqual(r.mana_end, start.mana + sum(r.mana_gained.values()) - r.paid)
+
+    def test_rival_crossing_only_counts_time_after_threshold(self):
+        sim = ps.Pull(self.sheet, replace(self.enc, group_dps=10, top_threat_share=1), self.start)
+        sim._arrive(0)
+        sim.threat[0] = 50
+        sim._advance(8)
+        self.assertAlmostEqual(sim.at_risk, 2.5)
+
+    def test_sacred_duty_adjusts_base_cooldown(self):
+        snap = dict(talents=dict(nodes=[dict(name="Sacred Duty", rank=2,
+                                             desc_rank="Reduces Templar's Bulwark spells by 60 sec.")]),
+                    spellbook=dict(spells=[dict(name=ps.BULWARK, base_cd=[300000, 0],
+                                                desc="Applies Forbearance for 50 sec.")]))
+        rule = ro.spell_rules(snap)[ps.BULWARK]
+        self.assertEqual((rule["cooldown"], rule["gcd"], rule["forbearance"]), (240, 0, 50))
+
+    def test_native_attribution_and_pool_at_pull_start(self):
+        lines = [row(1, "SPELL_AURA_APPLIED", ME, ME, spell=(1311015, ps.BULWARK, 2), suffix=("BUFF", 100)),
+                 row(2, "SPELL_ABSORBED", MOB, ME, suffix=(*unit(ME), 1311015, ps.BULWARK, 2, 40, 80, "nil")),
+                 row(4, "SPELL_ABSORBED", MOB, ME, spell=(3, "Fire", 4),
+                     suffix=(*unit(ME), 1310927, "Light's Fury", 2, 15, 90, "nil")),
+                 row(4, "SPELL_ABSORBED", MOB, ME, spell=(3, "Fire", 4),
+                     suffix=(*unit(ME), 1311015, ps.BULWARK, 2, 50, 90, "nil")),
+                 row(5, "SPELL_ABSORBED", MOB, ME, suffix=(*unit(ALLY), 1311015, ps.BULWARK, 2, 90, 90, "nil"))]
+        saved = dict(log=LOG, index=1, start="2026-12-10T12:00:03.000", zone="Dungeon")
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / LOG
+            path.write_text("\n".join(lines), encoding="utf8")
+            pairs = [(saved, dict(duration_s=5, attackers={MOB: dict(name="Target")}))]
+            t = ro.extract_timelines(pairs, {"character": {"guid": ME}}, [path])[LOG, 1]
+        self.assertEqual(t["carry_in"]["auras"][0]["pool"], 60)
+        self.assertEqual(ro.other_hits(t), ((1, 65),))
+        self.assertEqual([x["amount"] for x in t["absorbs"]], [15, 50])
+
+    def test_spell_misses_are_not_damage_and_a_full_absorb_is_restored_once(self):
+        t = trace()
+        t["incoming_damage"] = [dict(event="SPELL_MISSED", miss_type=k, amount=100, t=4)
+                                for k in ("RESIST", "ABSORB")]
+        t["absorbs"] = [dict(t=4, melee=False, amount=100, name=ps.BULWARK)]
+        self.assertEqual(ro.other_hits(t), ((4, 100),))
+        self.assertEqual(report.observed(t, self.sheet)["other"], 0)
+        sheet = report.recorded_pull(t, dict(CONDITIONS, blessing_mp5=10), self.sheet, {})[0]
+        self.assertEqual(sheet.char["MP5"], 39)
+
+    def test_paired_hits_do_not_stack_and_earlier_tuning_is_excluded(self):
+        hits = [dict(t=t, event="SPELL_DAMAGE", name=ps.FURY, amount=v, target="a") for t, v in [(1, 30), (2, 60)]]
+        auras = [dict(t=t, event="refresh", name="Light's Fury", pool=v) for t, v in [(1.01, 26), (2.01, 52), (2.02, 52)]]
+        self.assertEqual(list(ro.fury_grants(dict(damage=hits, aura_events=auras))), [("a", 30, 26), ("a", 60, 52)])
+        old = dict(start="2026-12-01", lf=dict(n=10, damage=100, shield=50))
+        new = dict(start="2026-12-06", lf=dict(n=2, damage=90, shield=78))
+        self.assertEqual(history.fury_ratio([(1, old), (.5, new)]), dict(grants=2, share=78/90))
+
+
+class Joint(unittest.TestCase):
+    def test_survival_then_risk_then_threat_then_damage(self):
+        top = dict(taken=100, risk=.02, rival=90, threat=150, damage=48)
+        other = [dict(top, taken=103, risk=0), dict(top, risk=.05, threat=200),
+                 dict(top, threat=146, damage=100), dict(top, threat=151, damage=46)]
+        self.assertEqual(search.choose([top, *other]), top)
+
+    def test_same_session_cannot_supply_a_named_scenario(self):
+        row_ = dict(profile="Solo", level=45, seconds=30, enemies=[dict(name="A", life=20)])
+        with self.assertRaisesRegex(ValueError, "two sessions"):
+            search.scenario({"only": dict(rows=[row_] * 25)}, 47, "1 attacker", "A")

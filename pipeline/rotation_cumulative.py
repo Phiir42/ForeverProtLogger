@@ -68,7 +68,7 @@ def weigh(sessions, level):
         weight = math.exp(-(level - reached) / LEVEL_SCALE)
         for row in rows:
             if row["level"] + ABOVE + LEVEL_GAP >= reached and row["seconds"] > 0 and band_of(row):
-                out.append((weight, dict(row, level_offset=row["level"] - reached)))
+                out.append((weight, dict(row, session=key, level_offset=row["level"] - reached)))
     return out
 
 
@@ -109,6 +109,18 @@ def carry(sessions):
     return max(0.0, min(1.0, sum((x - mx) * (y - my) for x, y in zip(xs, ys)) / spread)) if spread else None
 
 
+# First logs with the 100% Seal of Fury tooltip after the December tuning (docs/parser-validation.md).
+FURY_TUNING = "2026-12-05"
+
+
+def fury_ratio(rows):
+    """Weight both sums by level. Each grant contributes its own hit, including critical hits."""
+    pairs = [(w, r["lf"]) for w, r in rows if r.get("lf") and r.get("start", "") >= FURY_TUNING]
+    damage = sum(w * p["damage"] for w, p in pairs)
+    return dict(share=sum(w * p["shield"] for w, p in pairs) / damage if damage else None,
+                grants=sum(p["n"] for _, p in pairs))
+
+
 def summarize(weighted, level):
     """Per band: the fight shapes to simulate and the enemy the formulas should use."""
     out = {}
@@ -125,7 +137,8 @@ def summarize(weighted, level):
             while seen >= target and len(shapes) < SHAPES:
                 fraction = r["mana"] / r["cap"] if r.get("mana") is not None and r.get("cap") else start
                 shapes.append(dict(seconds=r["seconds"], mobs=max(1, min(MAX_MOBS, round(alive(r)))),
-                                   start=min(1.0, fraction if fraction is not None else 1.0)))
+                                   start=min(1.0, fraction if fraction is not None else 1.0),
+                                   other_hits=tuple(map(tuple, r.get("other_hits", ())))))
                 target += total / SHAPES
         # Enemies hit harder each level, so the enemy comes only from pulls within LEVEL_GAP levels of the
         # nearest recorded ones. Fight lengths and sizes use every pull.
@@ -135,7 +148,7 @@ def summarize(weighted, level):
         mob_seconds = sum(w * alive(r) * r["seconds"] for w, r in swings)
         attempts = sum(w * r["swings"] for w, r in swings)
         out[band] = dict(
-            pulls=len(rows), weight=total, shapes=shapes,
+            pulls=len(rows), weight=total, shapes=shapes, light=fury_ratio(rows),
             seconds=weighted_median((r["seconds"], w) for w, r in rows),
             mobs=max(1, min(MAX_MOBS, round(weighted_median((alive(r), w) for w, r in rows)))),
             start=start,

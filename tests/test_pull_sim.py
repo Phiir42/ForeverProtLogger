@@ -322,7 +322,7 @@ class Rules(unittest.TestCase):
         for key in ("threat", "tps", "damage_taken", "dtps", "mana_end", "low_mana", "burst"):
             self.assertLessEqual(out[key]["p5"], out[key]["p95"])
         self.assertAlmostEqual(sum(v["mean"] for v in out["threat_by_source"].values()), out["threat"]["mean"])
-        self.assertEqual(set(out["taken"]), {"melee", "other", "absorbed", "blocked", "raw"})
+        self.assertEqual(set(out["taken"]), {"melee", "other", "absorbed", "bulwark", "blocked", "raw"})
 
 
 class AgainstTheRateModel(unittest.TestCase):
@@ -398,6 +398,7 @@ def trace():
         length=20.0, casts=[dict(t=0.5, name="Judgement", spell_id=20271, target=a, native_cost=72),
                             dict(t=3.0, name="Consecration", spell_id=20922, target=None, native_cost=320),
                             dict(t=9.5, name="Cleanse", spell_id=4987, target=None, native_cost=100)],
+        absorbs=[dict(t=5, name="Light's Fury", melee=True, amount=30)],
         before=[], incoming=incoming, incoming_damage=incoming + [dict(target=b, event="SPELL_DAMAGE", amount=50, t=7)],
         melee=melee, damage=damage,
         aura_events=[dict(name="Holy Shield", event="applied", t=1.0, target="me"),
@@ -452,7 +453,7 @@ class RecordedPull(unittest.TestCase):
         # no level or armor in the log: the pull's usual level and that level's armor; few swings: the pull's mean
         self.assertEqual((second.level, second.armor), (45, af.mob_armor(45)))
         self.assertAlmostEqual(second.swing, 250.0)
-        self.assertAlmostEqual(second.other_dps, 50 / (20.0 + report.LEAVE_MARGIN - 6.0))
+        self.assertEqual(self.enc.other_hits, ((7, 50),))
         # 8 ticks from 4 to 11 s: 8 on the first enemy, 6 possible on the second from 6 s, 11 logged
         self.assertAlmostEqual(self.enc.ground_share, 11 / 14)
         self.assertEqual(self.enc.mana_events, ((4.0, 6),))

@@ -94,6 +94,10 @@ def setup_for(ch, fight, formulas=True):
         spells[name] = ps.Spell(cost=a.cost or 0.0, cooldown=a.cooldown or 0.0,
                                 gcd=GCD if a.gcd is True else float(a.gcd or 0.0), family=a.family, tick=tick,
                                 extra_tick=extra)
+    bulwark = ch.spells.get(ps.BULWARK)
+    if bulwark and bulwark.get("mana_cost"):
+        spells[ps.BULWARK] = ps.Spell(cost=bulwark["mana_cost"], cooldown=bulwark.get("cooldown") or ps.BULWARK_CD,
+                                      gcd=GCD if bulwark.get("gcd") is True else float(bulwark.get("gcd") or 0))
     if formulas:
         table = ps.formula_table(char["LEVEL"], char["HIT"], char["CRIT"], char.get("EXP") or 0.0)
     else:
@@ -102,6 +106,7 @@ def setup_for(ch, fight, formulas=True):
     creed_ranks = round((talents["HSTRIKE_THREAT"] - 1) / IRON_CREED_THREAT)
     setup = ps.Setup(char=char, talents=talents, values=values, spells=spells, table=table,
                      crusader_power=evidence["crusader_power"], iron_creed=IRON_CREED_DR * max(0, creed_ranks),
+                     forbearance_seconds=(bulwark or {}).get("forbearance") or ps.FORBEARANCE_SECONDS,
                      shield_charges=int(shield.get("charges") or 4),
                      shield_seconds=shield.get("duration") or 10.0,
                      crusader_seconds=crusader.get("judgement_duration") or 40.0,
@@ -150,6 +155,10 @@ def recorded_pull(trace, cond, setup, ids, own_mp5=0.0, attack_power=None, ap_pe
     notes = []
     length = trace["length"]
     char = dict(setup.char)
+    # The recorded maximum includes temporary buffs. Do not infer it from absorbed damage.
+    hp = next((c["max_hp"] for c in trace["casts"] if c["name"] == ps.BULWARK and c.get("max_hp")), None)
+    if hp:
+        char["HP"] = hp
     if attack_power is not None:
         shift = (attack_power - char["AP"]) / ap_per_dps * (char.get("W_SPEED") or char["SPEED"])
         char.update(AP=attack_power, W_MIN=char["W_MIN"] + shift, W_MAX=char["W_MAX"] + shift)
@@ -162,7 +171,7 @@ def recorded_pull(trace, cond, setup, ids, own_mp5=0.0, attack_power=None, ap_pe
         char["SP"] = cond["spell_power"]
     if cond["max_mana"]:
         char["MANA"] = cond["max_mana"]
-    char["MP5"] = own_mp5 + cond["camp_mp5"]
+    char["MP5"] = own_mp5 + cond["camp_mp5"] + (cond.get("blessing_mp5") or 0)
     # Mana from outside is replayed at its logged times, and only modeled damage is compared.
     values = dict(setup.values, MANA_SPRING=0.0, CONST_DPS=0.0)
     fury = cond["righteous_fury"]
@@ -177,7 +186,8 @@ def recorded_pull(trace, cond, setup, ids, own_mp5=0.0, attack_power=None, ap_pe
     spells = dict(setup.spells)
     for c in trace["casts"]:
         if c["name"] not in spells and c["name"] != GROUND:
-            spells[c["name"]] = ps.Spell(cost=round((c["native_cost"] or 0) * discount), gcd=0.0)
+            spells[c["name"]] = ps.Spell(cost=round((c["native_cost"] or 0) * discount), gcd=0.0,
+                                         cooldown=ps.BULWARK_CD if c["name"] == ps.BULWARK else 0)
     # Retribution Aura is off in a pull where three or more swings landed on you and it hit nothing.
     landed = sum(1 for e in trace["incoming"] if e["event"] == "SWING_DAMAGE")
     if landed >= 3 or any(e["name"] == RET_AURA for e in trace["damage"]):
@@ -185,12 +195,9 @@ def recorded_pull(trace, cond, setup, ids, own_mp5=0.0, attack_power=None, ap_pe
     setup = replace(setup, char=char, values=values, spells=spells, righteous_fury=fury["start"] is not False,
                     spirit_mps=cond["snapshot_spirit_mana_per_second"])
 
-    swings, other, ground_hits, first_hit = defaultdict(list), Counter(), Counter(), {}
+    swings, ground_hits, first_hit = defaultdict(list), Counter(), {}
     for e in trace["incoming"]:
         swings[e["target"]].append(e)
-    for e in trace["incoming_damage"]:
-        if not e["event"].startswith("SWING"):
-            other[e["target"]] += e["amount"]
     for e in trace["damage"]:
         if e["name"] == GROUND:
             ground_hits[e["target"]] += 1
@@ -211,10 +218,9 @@ def recorded_pull(trace, cond, setup, ids, own_mp5=0.0, attack_power=None, ap_pe
         level = t["level"] if t["level"] is not None else usual
         armor = t["armor"] if t["armor"] is not None else armor_of.get(t["npc_id"], af.mob_armor(level))
         end = min(length, t["death"] if t["death"] is not None else t["last"]) + LEAVE_MARGIN
-        seconds = max(end - t["first"], 0.5)
         rows.append((first_hit.get(guid, float("inf")), end, guid, ps.Mob(
             level=level, name=t["name"], armor=armor, swing=mean, spread=spread, arrive=max(0.0, t["first"]),
-            leave=end, other_dps=other[guid] / seconds, in_ground=ground_hits[guid] > 0,
+            leave=end, in_ground=ground_hits[guid] > 0,
             swing_times=tuple(e["t"] for e in swings[guid]))))
     rows.sort(key=lambda r: r[:2])
     index = {guid: i for i, (_, _, guid, _) in enumerate(rows)}
@@ -248,7 +254,7 @@ def recorded_pull(trace, cond, setup, ids, own_mp5=0.0, attack_power=None, ap_pe
                              no_melee=_no_melee(sorted(e["t"] for e in trace["melee"]), length, speed),
                              ground_share=share, mana_events=mana_events,
                              extra_hits=tuple(e["t"] for e in trace["damage"] if e["name"] in EXTRA_ATTACKS),
-                             behind_share=behind_share)
+                             behind_share=behind_share, other_hits=observations.other_hits(trace))
 
     auras = {a["name"]: a for a in carry["auras"]}
     seal = next((name for name in auras if name in ps.SEALS), None)
@@ -256,7 +262,12 @@ def recorded_pull(trace, cond, setup, ids, own_mp5=0.0, attack_power=None, ap_pe
     refund = carry["last_mana_gains"].get("Shield Specialization")
     ground_left = max(0.0, setup.ground_ticks * setup.ground_interval + last_ground) if last_ground is not None else 0.0
     prior = next((c for c in reversed(trace["before"]) if c["name"] == GROUND), None)
+    light = auras.get("Light's Fury", {})
+    bulwark = auras.get(ps.BULWARK, {})
     start = ps.Start(
+        lf_pool=light.get("pool") or 0, lf_left=light.get("remaining") or 0,
+        bulwark_pool=bulwark.get("pool") or 0, bulwark_left=bulwark.get("remaining") or 0,
+        forbearance_left=auras.get("Forbearance", {}).get("remaining") or 0,
         mana=cond["start_mana"], seal=seal, seal_left=(auras.get(seal) or {}).get("remaining"),
         shield_left=shield.get("remaining") or 0.0, shield_charges=shield.get("charges"),
         cooldowns={n: left for n, left in carry["cooldowns"].items() if n in modeled},
@@ -283,7 +294,16 @@ def observed(trace, setup):
     if readings:
         last = readings[-1]
         # A cast line carries the mana from before its cost.
-        mana_end = last["mana"] - ((last["native_cost"] or 0) if last["player_cast"] else 0)
+        cost = 0
+        if last["player_cast"]:
+            cast = next((c for c in reversed(trace["casts"]) if c.get("order") == last.get("order")
+                         and c["t"] == last["t"]), None)
+            spell = setup.spells.get(cast["name"]) if cast else None
+            cost = spell.cost if spell else last["native_cost"] or 0
+        mana_end = max(0, last["mana"] - cost)
+    totals = Counter()
+    for row in trace.get("absorbs", ()):
+        totals[row["name"]] += row["amount"]
     other_absorb = sorted({a["name"] for a in [*trace["carry_in"]["auras"], *trace["aura_events"]]
                            if a["name"] in OTHER_ABSORBS})
     # A block whose remainder Light's Fury absorbed whole is logged as absorbed. The shield spike and Holy Shield
@@ -310,9 +330,10 @@ def observed(trace, setup):
     return dict(
         damage=damage,
         melee=sum(e["amount"] for e in landed),
-        other=sum(e["amount"] for e in trace["incoming_damage"] if not e["event"].startswith("SWING")),
-        absorbed=sum(e["absorbed"] for e in landed) + sum(e.get("amount", 0) for e in swings
-                                                         if e.get("miss_type") == "ABSORB"),
+        other=sum(e["amount"] for e in trace["incoming_damage"]
+                  if not e["event"].startswith("SWING") and not e.get("miss_type")),
+        absorbed=totals["Light's Fury"] if "absorbs" in trace else None,
+        bulwark=totals[ps.BULWARK] if "absorbs" in trace else None,
         blocks=sum(1 for e in landed if e["blocked"]) + full_blocks,
         miss=missed.get("MISS", 0), dodge=missed.get("DODGE", 0), parry=missed.get("PARRY", 0),
         swings_out=len(trace["melee"]), extra_attacks=extra,
@@ -349,6 +370,7 @@ MEASURES = (
     ("Redoubt procs", lambda o: o["redoubt"], lambda r: r.counts["redoubt"]),
     ("Holy Shield blocks", lambda o: o["shield_blocks"], lambda r: r.counts["shield_blocks"]),
     ("Absorbed by Light's Fury", lambda o: o["absorbed"], lambda r: r.taken["absorbed"]),
+    ("Absorbed by Templar's Bulwark", lambda o: o["bulwark"], lambda r: r.taken["bulwark"]),
     ("Shield Specialization refunds", lambda o: o["refunds"], lambda r: r.counts["refunds"]),
     ("Mana at the end", lambda o: o["mana_end"], lambda r: r.mana_end),
 )
@@ -363,8 +385,6 @@ def compare(obs, results, setup, encounter, start):
             value = threat_of({k: v for k, v in obs["damage"].items() if k != "other"}, sim)
         else:
             value = seen(obs)
-        if label == "Absorbed by Light's Fury" and obs["other_absorb"]:
-            value = None
         samples = [run(r) for r in results]
         stats = ps._stats(samples)
         # A single observed fight is one draw. Compare each simulated draw to the mean of all the others.
@@ -385,7 +405,11 @@ def prepared_pulls(ch, data, db, consts, paths, formulas=True):
     own_mp5 = gear.model_modes.merged(ch.model, data, "buff_independent")[0]["CHAR"]["MP5"]
     offsets = (data.get("checks") or {}).get("log_attack_power_offset") or {}
     out = []
-    for saved, native in matched:
+    # Predict each pull from earlier observations in the same zone at the same enemy level.
+    # Current-pull grants never enter its forecast.
+    from rotation_cumulative import FURY_TUNING
+    past = defaultdict(Counter)
+    for saved, native in sorted(matched, key=lambda pair: pair[0]["start"]):
         trace = traces[saved["log"], saved["index"]]
         cond = rotation_conditions.conditions(
             trace, saved, native, ch.snap, consts, addon_pulls=[addons[i] for i in saved["addon_ids"] if i in addons],
@@ -408,6 +432,18 @@ def prepared_pulls(ch, data, db, consts, paths, formulas=True):
             ap_per_dps=consts["conversions"]["AP_PER_DPS"],
             white_bases=(native.get("outgoing_white") or {}).get("bases") or (),
             swing_seconds=saved.get("swing_interval"), behind_share=fight.get("BEHIND") or 0.0)
+        if trace["start"] >= FURY_TUNING:
+            mobs = []
+            for mob in encounter.mobs:
+                prior = past[trace["zone"], mob.level]
+                if prior["damage"]:
+                    mob = replace(mob, lf_share=prior["amount"] / prior["damage"])
+                mobs.append(mob)
+            encounter = replace(encounter, mobs=tuple(mobs))
+            for guid, hit, amount in observations.fury_grants(trace):
+                level = trace["targets"].get(guid, {}).get("level")
+                if level:
+                    past[trace["zone"], level].update(damage=hit, amount=amount)
         row.update(setup=setup, encounter=encounter, start=start, casts=casts, notes=notes, levels=sorted(set(levels)))
     return matched, out
 
@@ -425,13 +461,19 @@ def validate(data, db, consts, paths, formulas=True, runs=200, seed=0, which="re
         setup, encounter, start = row["setup"], row["encounter"], row["start"]
         results = ps.simulate(setup, encounter, start, casts=row["casts"], runs=runs, seed=seed)
         obs = observed(trace, setup)
+        # Isolate costs and passive regeneration by replaying each actual net refund instead of rolling blocks.
+        # This diagnostic cannot rank swaps because those change the blocks and the refund amounts.
+        refunds = tuple((e["t"], e["amount"]) for e in trace["mana_changes"] if e["name"] == "Shield Specialization")
+        fixed = ps.Pull(replace(setup, values=dict(setup.values, SS_REFUND=0)),
+                        replace(encounter, mana_events=encounter.mana_events + refunds), start,
+                        casts=row["casts"], seed=seed).run()
         issues = Counter(f"{name}: {re.sub(r'^[0-9]+ mana short$', 'mana short', what)}"
                          for r in results for _, name, what in r.issues)
         pulls.append(dict(
             index=saved["index"], log=saved["log"], start=saved["start"], seconds=trace["length"],
             enemies=len(encounter.mobs), levels=row["levels"], start_mana=start.mana,
-            rows=compare(obs, results, setup, encounter, start),
-            notes=row["notes"] + [f"{name} absorbed damage the simulation takes" for name in obs["other_absorb"]],
+            fixed_refund_mana=fixed.mana_end, rows=compare(obs, results, setup, encounter, start),
+            notes=row["notes"] + [f"{name} is unmodeled" for name in obs["other_absorb"] if name != ps.BULWARK],
             other_damage=obs["damage"]["other"], other_taken=obs["other"], other_absorbs=obs["other_absorb"],
             issues={k: v / len(results) for k, v in issues.items()}))
     return dict(pulls=pulls, summary=summarize(pulls), runs=runs, formulas=formulas, level=ch.char["LEVEL"],
@@ -499,7 +541,7 @@ def validation_lines(result, name):
                      f"{m['log']:,.0f} | {cell(m)} | {mana} | {cell(e)} |")
     if any(p.get("other_absorbs") for p in done):
         lines += ["", "### Melee damage by absorb coverage", "",
-                  "| Other absorb observed | Pulls | Log | Simulated | Bias | Typical error | Simulated variation |",
+                  "| Bulwark or other shield observed | Pulls | Log | Simulated | Bias | Typical error | Simulated variation |",
                   "|---|---:|---:|---:|---:|---:|---:|"]
         for flag in (True, False):
             group = [p for p in done if bool(p.get("other_absorbs")) == flag]
@@ -507,6 +549,13 @@ def validation_lines(result, name):
             if row and row["log"] and row["expected_error"] is not None:
                 lines.append(f"| {'Yes' if flag else 'No'} | {len(group)} | {row['log']:,.0f} | {row['sim']:,.0f} | "
                              f"{row['bias']:+.1%} | {row['error']:.1%} | {row['expected_error']:.1%} |")
+    checks = [(p["fixed_refund_mana"], p["rows"]["Mana at the end"]["log"]) for p in done
+              if "fixed_refund_mana" in p and p["rows"]["Mana at the end"]["log"] is not None]
+    total = sum(log for _, log in checks)
+    if total:
+        error = sum(abs(fixed - log) for fixed, log in checks) / total
+        lines += ["", f"With recorded net Shield Specialization refunds, absolute ending mana error is {error:.1%} "
+                  f"across {len(checks)} pulls. This diagnostic holds the refund amounts and times fixed."]
     issues = Counter()
     for p in done:
         for k, v in p["issues"].items():

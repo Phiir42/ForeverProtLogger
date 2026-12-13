@@ -33,9 +33,15 @@ def changed(setup, delta, step):
                    table=ps.formula_table(c["LEVEL"], c["HIT"], c["CRIT"], c["EXP"]))
 
 
+def calibrated(setup, summary):
+    light = summary.get("light") or {}
+    return replace(setup, lf_share=light["share"]) if light.get("share") is not None else setup
+
+
 def sample_blocks(ch, base, fight, summary, choice, runs):
     """Collect blocked swings using the cumulative order, duration, living count and starting mana."""
     samples = []
+    base = calibrated(base, summary)
     policy = replay.policy_for(choice["priority"], choice["reserve"], base.spells)
     for i, shape in enumerate(summary["shapes"]):
         _, enc, start = replay.described_pull(base, fight, shape["mobs"], shape["seconds"], shape["start"],
@@ -59,7 +65,7 @@ def compare(ch, summary, choice, runs, use_blocks=False):
                  BEHIND=0.08 if summary["mobs"] == 1 else ch.model.FIGHT["BEHIND"])
     for school in ch.model.RES_SCHOOLS:
         fight["MAG_" + school] = 0
-    base = replay.setup_for(ch, fight)[0]
+    base = calibrated(replay.setup_for(ch, fight)[0], summary)
     base = replace(base, values=dict(base.values, KROLDOK_HEAL_PER_BLOCK=0, STACKING_STA=0))
     if use_blocks:
         fight["block_response"], _ = sample_blocks(ch, base, fight, summary, choice, BLOCK_RUNS)
@@ -140,6 +146,8 @@ def report(ch, sessions, runs, use_blocks=False):
         choice = row["choice"]
         yield f"\n## {band} ({row['pulls']} pulls, {row['weight']:.1f} weighted, {row['shapes']} shapes)\n"
         yield ", ".join(choice["priority"])
+        if row["light"]["grants"]:
+            yield f"\nLight's Fury grants {row['light']['share']:.1%} of seal damage ({row['light']['grants']} grants)."
         yield "\n| Item stat | Added | Survival | Threat change (%) | Damage change (%) |"
         yield "|---|---:|---:|---:|---:|"
         for name, (step, rate, event) in compare(ch, summaries[band], choice, runs, use_blocks).items():
