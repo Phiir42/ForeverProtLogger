@@ -13,6 +13,9 @@ Scripts only; the addon is unchanged.
 
 - `fpl_refresh.py` builds the gear scores, the rotation orders, `AdviceData.lua` and `inputs/gear-plan.md` from the most recent run whose median attacker is within 5 levels of the character, and passes over up to six runs whose enemies are further below. A passed-over run still gets its performance report, and the refresh log names it. Item tooltips no longer score against a boss 20 levels below the character.
 - The addon keeps the last 300 pulls, so later pulls remove an older run from the save file. When no run within 5 levels is left there, the refresh uses the newest export of such a run kept in `inputs/auto/` at the character's level, with the worn gear of that export's snapshot, before it uses a run further below.
+- Outdoor pulls count. The outdoor pulls of one zone, with no gap over an hour, form a run like a dungeon run, under the same 5-level rule.
+- The tables pool pulls. To the run it builds from, the refresh adds the pulls of every other kept near-level export fought at the same character level, so a profile such as "1 attacker" is measured over outdoor and dungeon pulls together and the dungeon's packs and bosses stay in the tables. The tables carry the zone of the newest run. If the pooled pulls do not score, the refresh uses the run alone and the log says so.
+- A kept export from a lower character level is used when its enemies are within 5 levels of the current level; its tables are built with the character of that export's snapshot.
 
 ## 0.5.60 (2026-12-13): the installed build and master in one version
 

@@ -17,6 +17,7 @@ import argparse
 from contextlib import contextmanager, ExitStack
 import datetime as dt
 import errno
+import collections
 import json
 import os
 from pathlib import Path
@@ -51,19 +52,26 @@ PLAN_HARDER = ("5", "1.5")
 
 
 def runs(db):
-    """Dungeon pulls grouped into runs, newest first: instance, first and last pull start, level, logged pulls."""
+    """Pulls grouped into runs, newest first: instance, first and last pull start, level, logged pulls. A run is the
+    pulls of one dungeon instance, or the outdoor pulls of one zone (instance holds the zone's name and outdoor is
+    set), with no gap longer than RUN_GAP_S and no level-up."""
     out = []
     for p in sorted(fe.recorded_pulls(db), key=lambda p: p["start"]):
         inst = p.get("instance")
         name = inst.get("name") if isinstance(inst, dict) else None
+        outdoor = not name
+        if outdoor:
+            name = None if p.get("in_instance") else p.get("zone")
         if not name:
             continue
         logged = 1 if p.get("logging") is True else 0     # the addon's reading; the log itself decides in the export
         last = out[-1] if out else None
-        if last and last["instance"] == name and p["start"] - last["until"] <= RUN_GAP_S and last["level"] == p.get("level"):
+        if (last and last["instance"] == name and last["outdoor"] == outdoor and p["start"] - last["until"] <= RUN_GAP_S
+                and last["level"] == p.get("level")):
             last["until"], last["pulls"] = p["start"], last["pulls"] + logged
         else:
-            out.append(dict(instance=name, since=p["start"], until=p["start"], level=p.get("level"), pulls=logged))
+            out.append(dict(instance=name, since=p["start"], until=p["start"], level=p.get("level"), pulls=logged,
+                            outdoor=outdoor))
     return [r for r in reversed(out) if r["pulls"] >= MIN_PULLS]
 
 
@@ -121,24 +129,60 @@ def enemy_gap(export):
 
 
 def saved_near_exports(level, work=None):
-    """Snapshot exports kept from earlier refreshes, made at this level against enemies within LEVEL_GAP levels,
-    newest run first. The addon keeps a fixed number of pulls, so later pulls remove a run from the save file
-    while its export and its combat log stay on disk."""
+    """(path, export) for the snapshot exports kept from earlier refreshes whose median attacker is within LEVEL_GAP
+    levels of a character at this level, newest run first. The addon keeps a fixed number of pulls, so later pulls
+    remove a run from the save file while its export and its combat log stay on disk."""
     found = []
     for path in (work or WORK).glob("*_snap*.json"):
         if not re.search(r"_snap\d+$", path.stem):
             continue
         try:
             data = json.loads(path.read_text(encoding="utf-8"))
-            if data["snapshot"]["level"] != level:
+            mob = data["FIGHT"]["MOB_LVL"]
+            mob = mob.get("value") if isinstance(mob, dict) else mob
+            if data["snapshot"]["level"] > level or level - mob > LEVEL_GAP or not data["per_pull"]:
                 continue
-            gap = enemy_gap(path)
-            if gap is None or gap > LEVEL_GAP:
-                continue
-            found.append((str(data["selection"].get("until") or ""), data["snapshot"].get("id") or 0, path))
+            found.append((str(data["selection"].get("until") or ""), data["snapshot"].get("id") or 0, path, data))
         except (OSError, ValueError, KeyError, TypeError, AttributeError):
             continue
-    return [path for _, _, path in sorted(found, key=lambda row: row[:2], reverse=True)]
+    return [row[2:] for row in sorted(found, key=lambda row: row[:2], reverse=True)]
+
+
+def pool(exports, run_level, level, work=None):
+    """Add to each of these exports of one run the pulls of every other kept near-level run fought at the same
+    character level, so a profile such as "1 attacker" is measured over all of them. exports are the run's export
+    and, when the run's level is below the character's, its reference; both must list the same pulls. Returns the
+    pooled copies' paths and a log line, or the given paths and None when there is nothing to add.
+
+    Pulls at another level stay out: the rotation comparison replays pulls with the character of their level."""
+    try:
+        loaded = [json.loads(Path(p).read_text(encoding="utf-8")) for p in exports]
+        rules = loaded[0]["selection"].get("pull_rules")
+        have = {(p.get("log"), p.get("index")) for p in loaded[0]["per_pull"]}
+        zones = collections.Counter(p.get("zone") for p in loaded[0]["per_pull"] if p.get("zone"))
+        added, names = [], []
+        for path, other in saved_near_exports(level, work):
+            if (path in exports or other["selection"].get("pull_levels") != [run_level]
+                    or other["selection"].get("pull_rules") != rules):
+                continue
+            fresh = [p for p in other["per_pull"] if not p.get("skip") and (p.get("log"), p.get("index")) not in have]
+            if fresh:
+                have.update((p.get("log"), p.get("index")) for p in fresh)
+                added += fresh
+                names.append(f"{len(fresh)} from {path.name}")
+        if not added or not zones:
+            return list(exports), None
+        out = []
+        for path, data in zip(exports, loaded):
+            data["per_pull"] = data["per_pull"] + added
+            data["selection"]["pooled_zone"] = zones.most_common(1)[0][0]
+            data["selection"]["pooled"] = names
+            target = Path(path).with_name(Path(path).stem + "_pooled.json")
+            target.write_text(json.dumps(data), encoding="utf-8")
+            out.append(target)
+        return out, f"Pooled {len(added)} more near-level pulls: {', '.join(names)}."
+    except (OSError, ValueError, KeyError, TypeError, AttributeError, IndexError) as exc:
+        return list(exports), f"Could not pool the other near-level runs. {exc}"
 
 
 class RefreshBusy(Exception):
@@ -436,14 +480,15 @@ def build_tables(sv, deploy, refine, build, verify):
         if stage == "saved":
             # The save file holds no near run. An export kept from an earlier refresh still pairs with its combat
             # log; its worn gear is the gear of its own snapshot.
-            attempts = [dict(saved=path) for path in saved_near_exports(fe.level_of(current))]
+            attempts = [dict(saved=path, level=data["snapshot"]["level"])
+                        for path, data in saved_near_exports(fe.level_of(current))]
         else:
             attempts = far if allow_far else candidates
         for run in attempts:
             if stage == "saved":
                 export = reference = run["saved"]
                 log.append(f"No run within {LEVEL_GAP} levels of you is left in the saved pulls. "
-                           f"Using the kept export {export.name}.")
+                           f"Using the kept export {export.name}, with the character of its level {run['level']} snapshot.")
             else:
                 name = slug(run)
                 window = window_of(run)
@@ -495,8 +540,19 @@ def build_tables(sv, deploy, refine, build, verify):
                 log.append(f"No recent run has enemies within {LEVEL_GAP} levels of you. Using {run['instance']}.")
             if reference is None:
                 continue
+            single = export, reference
+            if not allow_far:
+                pooled, note = pool([export] if reference == export else [export, reference], run["level"],
+                                    fe.level_of(current))
+                export, reference = pooled[0], pooled[-1]
+                if note:
+                    log.append(note)
             scores, report = build / "ItemScoreData.lua", build / "encounter-gear-scores.md"
             scored = generate("build_item_scores.py", "--inputs", export, "--sv", sv, "--out", scores, "--report", report)
+            if not scored and export != single[0]:
+                log.append("The pooled pulls did not score. Using this run alone.")
+                export, reference = single
+                scored = generate("build_item_scores.py", "--inputs", export, "--sv", sv, "--out", scores, "--report", report)
             if scored is False:
                 return False, log
             if scored is None:

@@ -554,7 +554,7 @@ def analyze(data, db, consts, paths, width, step, reference=None, refine=False, 
     """Rotation comparison for each encounter group of the export. reference is an export whose snapshot is at
     the level of the recorded pulls, required when data's snapshot is at another level."""
     matched = gear.match_recordings(data, consts, paths)
-    zone, groups = gear.encounter_groups(matched)
+    zone, groups = gear.encounter_groups(matched, gear.pooled_zone(data))
     profiles, traces = {}, {}
     for name, coverage, states, pulls in replay_groups(data, db, consts, reference, formulas, matched, groups, paths,
                                                       traces=traces):

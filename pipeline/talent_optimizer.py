@@ -260,7 +260,7 @@ def build(data, db, consts, logs=None, legacy=16, moves=2, shared=False):
     if old.get(rt.SWIFT) and rt.SWIFT not in ch.spells:
         raise ValueError("The saved spellbook is missing the purchased Swift Judgement")
     order = [name for name in priority(old) if name in ch.spells]
-    zone, groups = gear.encounter_groups(gear.match_recordings(data, consts, logs))
+    zone, groups = gear.encounter_groups(gear.match_recordings(data, consts, logs), gear.pooled_zone(data))
     profiles = [evaluator(ch, old, group, consts, shared) for _, group in groups]
     seconds = sum(s for _, s, _ in profiles)
     pulls = sum(len(group) for _, group in groups)

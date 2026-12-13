@@ -28,6 +28,45 @@ class Runs(unittest.TestCase):
         self.assertEqual([(r["instance"], r["since"], r["pulls"], r["level"]) for r in got],
                          [("Wailing Caverns", 20000, 5, 48), ("Zul'Farrak", 1000, 5, 47)])  # the late pull is too few
 
+    def test_outdoor_pulls_in_one_zone_are_a_run(self):
+        def outdoor(start, zone):
+            return dict(pull(start), zone=zone)
+        tanaris = [outdoor(60 * i, "Tanaris") for i in range(6)]
+        few = [outdoor(400 + i, "Feralas") for i in range(3)]
+        zf = [dict(pull(1000 + 60 * i, "Zul'Farrak"), zone="Zul'Farrak") for i in range(5)]
+        unknown = [dict(pull(2000 + i), zone="Zul'Farrak", in_instance=True) for i in range(6)]
+        got = self.runs(tanaris + few + zf + unknown)
+        self.assertEqual([(r["instance"], r["outdoor"], r["pulls"]) for r in got],
+                         [("Zul'Farrak", False, 5), ("Tanaris", True, 6)])
+
+    def test_pooling_adds_kept_near_level_pulls_fought_at_the_runs_level(self):
+        def export(level, pull_level, mob, pulls, zone):
+            return dict(snapshot=dict(level=level, id=level), FIGHT=dict(MOB_LVL=dict(value=mob)),
+                        selection=dict(pull_levels=[pull_level], pull_rules=2, until=f"2026-12-{pull_level}"),
+                        per_pull=[dict(log="log", index=i, zone=zone) for i in pulls])
+        with tempfile.TemporaryDirectory() as d:
+            work = Path(d)
+            files = dict(main=export(49, 48, 46, [1, 2], "Tanaris"), ref=export(48, 48, 46, [1, 2], "Tanaris"),
+                         zf=export(48, 48, 45, [2, 3, 4], "Zul'Farrak"), older=export(47, 47, 45, [9], "Zul'Farrak"),
+                         low=export(48, 48, 24, [8], "Blackfathom Deeps"))
+            paths = {}
+            for name, data in files.items():
+                paths[name] = work / f"{name}_snap{data['snapshot']['id']}.json"
+                paths[name].write_text(json.dumps(data))
+            ref = work / "main_reference.json"
+            ref.write_text(json.dumps(files["ref"]))
+            pooled, note = fr.pool([paths["main"], ref], 48, 49, work)
+            self.assertEqual([p.name for p in pooled], ["main_snap49_pooled.json", "main_reference_pooled.json"])
+            for path in pooled:
+                data = json.loads(path.read_text())
+                self.assertEqual([p["index"] for p in data["per_pull"]], [1, 2, 3, 4])
+                self.assertEqual(data["selection"]["pooled_zone"], "Tanaris")
+            self.assertIn("Pooled 2 more near-level pulls: 2 from zf_snap48.json", note)
+            self.assertEqual(json.loads(paths["main"].read_text()), files["main"])
+            self.assertEqual(fr.pool([paths["older"]], 47, 49, work), ([paths["older"]], None))
+            # the pooled copies are not themselves kept exports
+            self.assertNotIn("main_snap49_pooled.json", [p.name for p, _ in fr.saved_near_exports(49, work)])
+
     def test_a_level_up_starts_a_new_run(self):
         got = self.runs([pull(60 * i, "Zul'Farrak", level=47) for i in range(5)]
                         + [pull(300 + 60 * i, "Zul'Farrak", level=48) for i in range(5)])
@@ -439,11 +478,11 @@ class Refresh(unittest.TestCase):
             self.assertTrue(any("No recent run has enemies within 5 levels" in line for line in log))
             # a near run that has left the save file is still used from its kept export
             kept = root / "auto" / "Zul_Farrak_kept_snap20.json"
-            kept.write_text(json.dumps(dict(snapshot=dict(level=48, id=20), selection=dict(until="2026-12-09T02:25:41"),
-                                            FIGHT=dict(MOB_LVL=dict(value=45)))))
-            other_level = root / "auto" / "Zul_Farrak_old_snap2.json"
-            other_level.write_text(json.dumps(dict(snapshot=dict(level=47, id=2), selection=dict(until="2026-12-10T00:00:00"),
-                                                   FIGHT=dict(MOB_LVL=dict(value=45)))))
+            kept.write_text(json.dumps(dict(snapshot=dict(level=47, id=20), selection=dict(until="2026-12-09T02:25:41"),
+                                            per_pull=[dict(log="a", index=1)], FIGHT=dict(MOB_LVL=dict(value=45)))))
+            other_level = root / "auto" / "Zul_Farrak_old_snap2.json"   # enemies too far below a level 48 character
+            other_level.write_text(json.dumps(dict(snapshot=dict(level=40, id=2), selection=dict(until="2026-12-10T00:00:00"),
+                                                   per_pull=[dict(log="b", index=1)], FIGHT=dict(MOB_LVL=dict(value=38)))))
             ran.clear()
             ok, log = fr.refresh("sv")
             self.assertTrue(ok)

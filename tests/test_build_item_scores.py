@@ -25,6 +25,11 @@ class ScoreProvenance(unittest.TestCase):
         pulls[0]["zone"] = "Other"
         with self.assertRaisesRegex(ValueError, "single-instance"):
             scores.encounter_groups([(None, p) for p in pulls])
+        # pulls pooled from several zones are grouped under the zone the export names
+        zone, groups = scores.encounter_groups([(None, p) for p in pulls], scores.pooled_zone(
+            dict(selection=dict(pooled_zone="Tanaris"))))
+        self.assertEqual((zone, len(groups)), ("Tanaris", 4))
+        self.assertIsNone(scores.pooled_zone({}))
 
     def test_gear_groups_separate_adds_and_long_cleanup_without_changing_replays(self):
         rows = []

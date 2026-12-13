@@ -123,10 +123,16 @@ def match_recordings(data, consts, paths=None):
     return observations
 
 
-def encounter_groups(observations):
+def pooled_zone(data):
+    """The zone of the export's own run when fpl_refresh.pool added pulls of other runs to it, else None."""
+    return (data.get("selection") or {}).get("pooled_zone")
+
+
+def encounter_groups(observations, zone=None):
     """(zone, [(label, pairs)]): one group per named boss, then packs of 1, 2-4 and 5+ attackers.
-    Pulls with two boss names or no attackers are left out. All pairs must share one zone."""
-    zones = {p["zone"] for _, p in observations}
+    Pulls with two boss names or no attackers are left out. All pairs must share one zone, unless zone names the
+    one that the per-zone calibrations and the tables' heading use for pulls pooled from several."""
+    zones = {p["zone"] for _, p in observations} if zone is None else {zone}
     if len(zones) != 1:
         raise ValueError("Use a single-instance export to retain its combat calibration")
     bosses, packs = collections.defaultdict(list), collections.defaultdict(list)
@@ -148,9 +154,9 @@ def encounter_groups(observations):
     return zones.pop(), groups
 
 
-def gear_groups(observations):
+def gear_groups(observations, zone=None):
     """Keep the plain boss label for samples suitable for single-boss buff advice."""
-    zone, groups = encounter_groups(observations)
+    zone, groups = encounter_groups(observations, zone)
     result = []
     for label, group in groups:
         buckets = collections.defaultdict(list)
@@ -469,7 +475,7 @@ def build(data, db, consts, paths=None, formulas=False, extra_bags=(), adjust_fi
         observations, traces = match_recordings(data, consts, paths), {}
     else:
         observations, traces = recordings
-    zone, groups = gear_groups(observations)
+    zone, groups = gear_groups(observations, pooled_zone(data))
     mixed_labels = {label for label, _ in groups
                     if label.endswith(" with adds") or label in ("2-4 attackers", "5+ attackers")}
     if recordings is None and any(p.get("attackers") for label, group in groups
