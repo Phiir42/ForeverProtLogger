@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.5.67 (2026-12-13)
+
+- Record spell affordability and mana prices during combat for comparison with native logs.
+  The rotation recommendations are unchanged.
+
+## 0.5.66 (2026-12-13)
+
+- Prep shows carried consumables and armor kits out of combat in every zone, even when solo.
+- Mithril Head Trout is included in food scoring. The panel also recognizes unlisted food whose tooltip promises Well Fed.
+- Open Missing consumables in the addon settings to see useful items absent from your bags, with budget picks listed first.
+
+## 0.5.65 (2026-12-13)
+
+- The rotation panel now updates the attacker count in the explanation and badge together.
+- Prep settings and help now cover outdoor groups. The panel skips a redundant bag count check when sorting reminders.
+
+## 2026-12-13 (mana audit)
+
+- The mana audit reuses events in combat log order for related calculations. Ruff checks the full module.
+
 ## 0.5.64 (2026-12-13): an unused name removed
 
 - `RotationPanel.lua` no longer imports `secret`, which 0.5.63 left unused. No change in behavior.
@@ -38,6 +58,12 @@ Documents and tooling only; the addon and the scripts' results are unchanged.
 - A Righteous Fury or blessing reminder that is due when a pull begins stays in combat, on the action bar and as a "Rebuff:" note, until you cast it. Any blessing cast ends the blessing reminder. Buffs are hidden in combat, so the addon goes by its last reading before the pull and your own casts.
 - `Workarounds.lua` records how the client answers calls that could stand in for hidden combat values (percent curves for mana and target health, cooldown flags, Hammer of Wrath's usable flag, seal auras by spell ID, three events). It reads once 3 seconds into each pull and on `/fpl rotation workarounds`, saves to `FPLRotationDB.workarounds`, and changes nothing the rotation display uses. `/fpl rotation marker` shows two test squares and `/fpl rotation sealsound` asks the client for a sound when the last seal ends. A new addon file: it needs a full game restart.
 - The prep list names a weapon oil from the PC's advice when the client says the main hand has no temporary enchant (`GetWeaponEnchantInfo`). With no answer from the client it names none. `advice_data.py` now writes the oils as a `weapon` group; sharpening stones and weightstones stay out because each fits only some weapon types. Whether the read works on Forever needs an in-game check.
+
+## 2026-12-13: fights whose damage is all absorbed are still scored
+
+Scripts and model only; the addon is unchanged.
+
+- When absorbs and block healing cover every hit of a profile's pulls, the model has no time to death and raised an error. `consumables.py` then wrote no consumable values and `build_item_scores.py` left the profile out. Both now score such a fight with a tenth of the incoming damage counted as getting through (`NET_FLOOR`, set from `FLOOR_SHARE` in the model; 0 and unused otherwise). Threat, damage and mana stats keep their value, so Wizard Oil is ranked on its spell power; survival weights there are a lower bound, and the gear report names the profiles scored this way. The tenth is an assumption, not a measurement.
 
 ## 2026-12-13: tables and advice from a run near your level
 

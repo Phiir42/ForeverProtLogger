@@ -146,7 +146,7 @@ after the pull (`meter`, see [Pull](#pull)).
 | `/fpl rotation width <n\|auto>` | The panel's smallest width in pixels (220 to 420), or `auto` to fit the text. |
 | `/fpl rotation rows <3-8>` | How many abilities the list shows. |
 | `/fpl rotation compact` | Hide the conditions and notes, except the aura, talent and prep lines. |
-| `/fpl rotation prep` | Turn the list of missing weapon oil, elixirs, food and armor kits on or off. It shows in dungeons and raids, and outdoors in a group. |
+| `/fpl rotation prep` | Toggle reminders for carried items out of combat, in any zone or group size. |
 | `/fpl rotation talents` | Turn the line with the next planned talent on or off. |
 | `/fpl rotation fade` | Fade to 60% out of combat with no enemy targeted (on by default). |
 | `/fpl rotation eui` | Use EllesmereUI's accent colour and font on the panel. |
@@ -548,18 +548,15 @@ talent line and the consumables of the prep list come from a third table, `FPLAd
   and so is Kings under another buff whose tooltip says "all stats" (a camp's Fish Bowl; whether they stack on
   Forever isn't checked). Auras are read with `C_UnitAuras.GetAuraDataByIndex` and
   `C_TooltipInfo.GetUnitBuffByAuraInstanceID`; when a read fails the panel skips the self-buff check.
-- **Prep list.** Out of combat in a dungeon or raid, or outdoors in a group, `FPLRotation.prep` lists what is missing for the next pull and
-  the panel shows the lines whose item is in the bags under "Prep", by value. The armor kit lines
-  come from the score table. The consumables come from the PC's advice table when it is this character's:
-  `FPLAdvice` in `AdviceData.lua`, written by `pipeline/advice_data.py` and installed like the other two tables. It
-  holds the consumables by group, where one of a group is up at a time, each item with its value on the PC's general
-  score, its level and its buff's spell ID. A group with none of its buffs up gets one line: the most valuable of
-  its items in the bags, or with none there the item the PC's buying order holds for the group (`buy`), with count
-  0, which the panel leaves out. A group with neither gets no line. Food has no buff ID: any Well Fed covers the
-  group. The bag pass counts the
-  table's item IDs with the built-in ones, still once per bag event. Without the table the list is the built-in
-  Elixir of Holy Power, Greater Arcane Elixir and food, valued with the pull size's spell power weight. The buff
-  IDs are Wowhead's; whether each is the buff its item gives on Forever needs an in-game check.
+- **Prep list.** Out of combat, the panel shows only carried items for missing effects. The advice
+  table ranks eligible items by group. A main-hand temporary enchant suppresses oil suggestions.
+  Any Well Fed aura covers food. The built-in foods and oils also work with older advice tables.
+  For unlisted Food & Drink items, the bag scan checks the English use text for Well Fed and caches
+  the result by item ID. The level requirement still applies. The armor kit comparison uses gear scores.
+- **Missing consumables.** The settings button checks bags and auras independently of the panel toggle.
+  It lists one choice per absent group, preferring the PC buying plan. Alternatives and kits appear
+  separately. An incomplete bag scan prevents a missing-item recommendation.
+
 - **Talent line.** `FPLAdvice.talents` is `talent_path.py`'s order from the build the PC saw: `points` (the points
   that build had spent) and one `{level, name, rank, max}` per later point. Out of combat, `FPLRotation.talentHint`
   compares it with the newest snapshot's talent ranks; a snapshot is taken a few seconds after a level-up and after
@@ -874,7 +871,7 @@ from counts: the 83 pulls made 4567 threat reads, while the first read, the 1 s 
 target changes allow at most 2257, and 70 pulls exceed what those allow).
 
 **Assumed** (not yet seen working on Forever): for the rotation display, plain spell IDs from `UNIT_SPELLCAST_SUCCEEDED` in combat (the 0.2.0 probe's samples had them, with mana hidden), the
-`ENCOUNTER_START` event, `C_Spell.GetSpellCooldown` fields in combat, `C_Spell.IsSpellUsable`, `UnitExists` and `UnitDetailedThreatSituation` on nameplate units in combat, and `UnitExists("boss1")`; the `ITEM_ENCHANT_TIME_LEFT_*` and
+`ENCOUNTER_START` event, `C_Spell.GetSpellCooldown` fields in combat, accurate mana thresholds for individual ranks from `C_Spell.IsSpellUsable` ([plain flags observed](findings.md#mana-and-spell-usability-13-december-2026)), `UnitExists` and `UnitDetailedThreatSituation` on nameplate units in combat, and `UnitExists("boss1")`; the `ITEM_ENCHANT_TIME_LEFT_*` and
 `TRANSMOGRIFIED_HEADER` strings, `LoggingCombat(false)` switching logging off,
 `C_RestrictedActions.CheckAllowProtectedFunctions` (not called), the restriction-type `Enum`
 table, GameTooltip `SetHyperlink`, `C_TooltipInfo.GetUnitDebuffByAuraInstanceID`,

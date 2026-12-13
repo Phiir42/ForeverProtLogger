@@ -98,7 +98,13 @@ def rows(model, data, entries, prices):
     pulls = model_modes.pull_list(data)
     swaps = {e["name"]: swap(e, inputs) for e in entries if e["effect"]}
     plain = {k: v for k, v in swaps.items() if "Use healing per pull" not in v}
-    values = model_modes.swap_values(model, inputs, pulls, plain, general=True) if plain else {}
+    try:
+        values = model_modes.swap_values(model, inputs, pulls, plain, general=True) if plain else {}
+    except model.SurvivalRateError:
+        # Absorbs and block healing cover every hit of these pulls. Spell power, mana and the rest still have
+        # value: count a tenth of the incoming damage as getting through and rank on that.
+        inputs = {**inputs, "ASSUMPTIONS": {**inputs["ASSUMPTIONS"], "NET_FLOOR": model.FLOOR_SHARE}}
+        values = model_modes.swap_values(model, inputs, pulls, plain, general=True)
     for name in swaps.keys() - plain.keys():
         try:
             values[name] = model_modes.swap_values(model, inputs, None, {name: swaps[name]}, general=False)[name]

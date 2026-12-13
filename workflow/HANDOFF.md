@@ -8,9 +8,67 @@ See the [shared instructions](../AGENTS.md) for review and test conventions.
 
 ## Branch `codex/integration` (PR 80), 13 December 2026
 
-Claude Code committed the uncommitted work from `C:\CharacterExport` (`local/integration` at `8dac714`, 115 files) as `c95882a`, merged master `f4b812c` (PRs 70 to 79) into it and added addon 0.5.60. The suite ran 1,560 tests in a Linux container with 29 skips for missing local recordings and two `test_mock_selftest` failures from LF line endings that also fail on master there. Not run: the tests that need the PC's recordings, and any in-game check of 0.5.60 (see [in-game checks](IN_GAME_CHECKS.md)). `C:\CharacterExport` is unchanged and still holds the same work uncommitted with 0.5.59 installed. Next action: Chris reviews PR 80; then switch that checkout to the branch, run the suite there and deploy.
+### 0.5.67 mana observations for Claude
 
-Open from the merge: `defense_calibration.py` and the other fits were written against a model where every swing could be blocked, and are not re-derived with master's share of swings from behind. The view's prep sort still orders by "in the bags first", which no longer matters because lines with no item in the bags are not shown.
+Resume in `C:\CharacterExport` on `codex/integration`. Codex implemented
+and deployed 0.5.67 in the commit titled `Record mana affordability for combat log validation`
+with parent `5bc6f85`. Review that commit with `git show :/Record.mana.affordability`,
+including `pipeline/mana_probe.py`, `tests/test_mana_probe.py` and
+`docs/model/hidden-mana.md`.
+
+Chris wants to validate mana affordability before using it to change Wisdom,
+Judgement, Consecration or Sustain recommendations. The recorder in
+`addon/ForeverProtLogger/Pulls.lua` runs independently of the panel.
+It records 12 exact spell IDs, both availability flags and price, plus
+player cast times, in [pull.mana_probe](../docs/savedvariables-schema.md#mana-affordability).
+No new signal affects live recommendations. The [research](../docs/model/hidden-mana.md)
+and [retrospective comparison](../docs/parser-validation.md#mana-thresholds-and-swift-judgement-13-december-2026)
+explain the budgets. The comparison assumed ideal flags.
+
+After Chris's next session and save, run
+`.\.venv\Scripts\python.exe pipeline\mana_probe.py > inputs\mana-probe.json`.
+If no probes exist, check the installed version, completed pulls and most
+recent logout or reload. See [PC tools](../docs/pc-tools.md#mana-affordability-mana_probepy)
+for inputs, alignment and exclusions. Examine caps, failed or unaligned
+pulls, missing prices and unconfirmed ranks first. For Holy Light 1042,
+3472 and 10328 and Righteous Fury 25780 compare covered and shortage
+observations separately. Inspect conflicts by target, cast timing and
+discounts. Keep nearby readings separate from bracketed ones. A false
+shortage flag alone cannot establish affordability. Record results in
+`docs/parser-validation.md` and keep raw files local. The next decision
+is which thresholds, if any, support the reserve checks in
+`RotationAdvice.lua`. Verify again after rank or cost changes.
+
+Codex self-reviewed the changes and verified the installed manifest and
+24 file hashes. Ruff and Luacheck passed. The full suite ran 1,587 tests
+with one skip because the pinned save has a slimmed snapshot 2. The
+Zul'Farrak comparison passed separately with the intact 9 December backup.
+All four mana tests passed. A mock pull survived a SavedVariables round
+trip. The configured save predates the probes. No independent review or
+live 0.5.67 observations yet.
+
+### Prior work on [PR 80](https://github.com/Phiir42/ForeverProtLogger/pull/80)
+
+Codex implemented and self-reviewed two commits on Claude's `7ef9138`.
+Review `7ef9138..64f49a7` before merging. Commit `5bc6f85` updated the handoff.
+
+- `6b7dcc1` synchronizes the rotation badge and attacker count, simplifies `pipeline/mana_audit.py`
+  and fixes the recorded Zul'Farrak test expectations for [pull 57](../docs/parser-validation.md#zulfarrak-rotation-groups-2026-12-13).
+- `64f49a7` implements Chris's requested behavior in `RotationBuffs.lua`, `RotationPanel.lua` and
+  `Options.lua`. Show carried prep items out of combat everywhere, including solo outdoors.
+  Keep missing items in Options. Mithril Head Trout works with the existing advice table.
+  See [prep and talents](../docs/user-guide.md#prep-and-talents) and `tests/test_prep_inventory.py`.
+
+Before 0.5.67, Codex deployed 0.5.66 and verified the installed manifest and 24 files. The Lua mock showed seven
+trout with the installed advice table. The full suite ran 1,583 tests with one skip because the pinned
+save lacks a complete snapshot #2. The skipped rotation comparison passed separately with the intact
+9 December backup. Ruff and Luacheck passed. No live client check or independent review yet.
+
+After Chris reloads the UI, verify the [0.5.66 checks](IN_GAME_CHECKS.md) in the Forever client,
+including the solo reminders, active buff suppression and the missing-items popup above Settings.
+
+The defense calibration and related fits still need to account for the share of incoming swings
+from behind. See [open work](#open-work).
 
 ## Checks named by builds 0.5.14 to 0.5.59
 

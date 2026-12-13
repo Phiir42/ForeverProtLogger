@@ -1430,7 +1430,7 @@ class RotationDisplay(Base):
     def test_prep_lists_missing_elixirs_food_and_kits_best_first(self):
         g = self.start(HIDDEN_COOLDOWNS + self.BUFF_BAR)
         self.prep()
-        self.assertIsNone(g.lua.eval("FPLRotation.prep"))     # out in the world: not built
+        self.assertIsNotNone(g.lua.eval("FPLRotation.prep"))  # solo outdoors
         g.setInstance()
         g.addAura({"spellId": 25780, "name": "Righteous Fury", "duration": 1800})
         self.aura_weights(ret=20, armor=0.05)

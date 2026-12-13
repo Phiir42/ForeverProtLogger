@@ -73,6 +73,91 @@ function Pulls.cacheBuffs()
     end
 end
 
+-- These observations never feed the rotation. Each column is an exact rank,
+-- including Holy Light and Righteous Fury as possible higher mana thresholds.
+local manaIDs = {1042, 3472, 10328, 25780, 26573, 20116, 20922, 20927, 20166, 20356, 20271, 20421}
+local manaFrame = CreateFrame("Frame")
+local manaState
+
+local function flag(value)
+    if U.isSecret(value) then return "s" end
+    if type(value) ~= "boolean" then return "?" end
+    return value and "1" or "0"
+end
+
+local function manaCost(id)
+    local costs = C_Spell.GetSpellPowerCost(id)
+    if U.isSecret(costs) then return "s" end
+    if type(costs) ~= "table" or #costs ~= 1 then return "?" end
+    local c = costs[1]
+    if U.isSecret(c) then return "s" end
+    if type(c) ~= "table" then return "?" end
+    if U.isSecret(c.type) or U.isSecret(c.cost) or U.isSecret(c.minCost)
+        or U.isSecret(c.costPerSec) or U.isSecret(c.requiredAuraID) then return "s" end
+    if c.type ~= 0 or type(c.cost) ~= "number" or c.cost <= 0 or c.cost ~= c.minCost
+        or c.costPerSec ~= 0 or c.requiredAuraID ~= 0 then return "?" end
+    return tostring(c.cost)
+end
+
+local function manaSample(now, reason)
+    local m, cells = manaState, {}
+    local trace = m.trace
+    if #trace.rows >= 240 then trace.capped = true; return end
+    for i, id in ipairs(manaIDs) do
+        local ok, can, short = pcall(C_Spell.IsSpellUsable, id)
+        local priced, cost = pcall(manaCost, id)
+        cells[i] = (ok and flag(can) .. flag(short) or "ee") .. (priced and cost or "e")
+    end
+    local target = flag(UnitExists("target"))
+    if target == "0" then target = "n"
+    elseif target == "1" then target = flag(UnitCanAttack("player", "target")) end
+    local state = target .. ":" .. table.concat(cells, ",")
+    if reason or state ~= m.previous or now - m.saved >= 1 then
+        trace.rows[#trace.rows + 1] = {U.round(now - Pulls.curUp, 3), reason or "update", state}
+        m.previous, m.saved = state, now
+    end
+    m.nextRead, m.dirty = now + 0.2, false
+end
+
+local function tryMana(now, reason)
+    if not pcall(manaSample, now, reason) then
+        manaState.trace.failed = true
+        manaState = nil
+        manaFrame:SetScript("OnUpdate", nil)
+    end
+end
+
+local function manaUpdate()
+    local m, now = manaState, GetTime()
+    if not m or not Pulls.cur or m.trace.capped then return end
+    if m.cast then
+        m.cast = nil
+        tryMana(now, "cast")
+    elseif m.settle and now >= m.settle then
+        m.settle = nil
+        tryMana(now, "after")
+    elseif (m.dirty and now >= m.nextRead) or now - m.saved >= 1 then
+        tryMana(now)
+    end
+end
+
+-- Power events can repeat in the same frame. Cast IDs give the offline
+-- comparison an independent check on the pull clock, even for paired casts.
+pcall(manaFrame.RegisterUnitEvent, manaFrame, "UNIT_POWER_UPDATE", "player")
+pcall(manaFrame.RegisterUnitEvent, manaFrame, "UNIT_SPELLCAST_SUCCEEDED", "player")
+manaFrame:SetScript("OnEvent", function(_, event, unit, _, id)
+    local m = manaState
+    if not m or not Pulls.cur or U.isSecret(unit) or unit ~= "player" then return end
+    m.dirty = true
+    if event == "UNIT_SPELLCAST_SUCCEEDED" then
+        local now, casts = GetTime(), m.trace.casts
+        m.cast, m.settle = true, now + 0.25
+        if #casts < 160 then
+            casts[#casts + 1] = {U.round(now - Pulls.curUp, 3), not U.isSecret(id) and type(id) == "number" and id or 0}
+        else m.trace.casts_capped = true end
+    end
+end)
+
 function Pulls.start()
     local now, clock, err = Clock.now()
     local p = { schema_version = SCHEMA_VERSION, addon_version = VERSION, start = U.round(now, 3), clock = clock,
@@ -123,12 +208,21 @@ function Pulls.start()
     end, "pull diagnostics")
     local okT, errT = pcall(Threat.begin, p)
     if not okT then U.error("threat samples", errT) end
+    if C_Spell and type(C_Spell.IsSpellUsable) == "function" then
+        p.mana_probe = {v = 1, ids = {}, rows = {}, casts = {}}
+        for i, id in ipairs(manaIDs) do p.mana_probe.ids[i] = id end
+        manaState = {trace = p.mana_probe}
+        manaFrame:SetScript("OnUpdate", manaUpdate)
+        tryMana(GetTime(), "start")
+    end
 end
 
 function Pulls.stop()
     local p = Pulls.cur
     if not p then return end
     Pulls.cur = nil
+    manaState = nil
+    manaFrame:SetScript("OnUpdate", nil)
     local now = Clock.now()
     p.stop = U.round(now, 3)
     p.duration = U.round(GetTime() - (Pulls.curUp or GetTime()), 3)
@@ -194,6 +288,9 @@ function Pulls.trim()
     local keepT = tonumber(DB.settings.keep_threat_pulls) or 100
     for i = 1, #DB.pulls - keepT do
         if type(DB.pulls[i]) == "table" then DB.pulls[i].threat = nil end
+    end
+    for i = 1, #DB.pulls - 100 do
+        if type(DB.pulls[i]) == "table" then DB.pulls[i].mana_probe = nil end
     end
 end
 

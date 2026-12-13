@@ -4,7 +4,7 @@ A WoW: Forever addon (`/fpl`) and Python companion scripts. Together they feed t
 
 The [project vision](docs/project-vision.md) describes the local character simulator, encounter-specific gear scores in item tooltips, and rotation optimization. For work with Codex or Claude Code, see the [shared instructions](AGENTS.md) and [project handoff](workflow/HANDOFF.md).
 
-## Status (0.5.64)
+## Status (0.5.67)
 
 The addon records character snapshots, pull windows, threat samples and a bank scan, shows encounter gear scores in item tooltips, and shows a rotation panel with the next ability, a talent line and a prep list. A background task on the PC rebuilds the score, rotation and advice tables after each save. Forever blocks the combat-log event for addons, so per-pull combat numbers come from the native combat log.
 
@@ -23,7 +23,7 @@ docs/                      user-guide.md, pc-tools.md, addon-design.md, savedvar
                            parser-validation.md, repo-standard.md, project-vision.md, prompt.md,
                            model/ (model docs), probe/ (raw probe output), reference/ (not shipped)
 workflow/                  HANDOFF.md (open work), IN_GAME_CHECKS.md, TEXT_CHANGES.md, review records
-.github/workflows/         tests.yml: tests and linters on each push and pull request
+.github/workflows/         tests.yml: tests and linters on pushes to master and on pull requests
 inputs/                    local exports, tables and reports (generated, gitignored)
 ```
 
@@ -31,9 +31,9 @@ inputs/                    local exports, tables and reports (generated, gitigno
 
 ## Install
 
-1. Run `tools\deploy.ps1`. It copies `addon\ForeverProtLogger\` into `C:\Program Files (x86)\World of Warcraft\_forever_\Interface\AddOns\`. All paths are in `config/constants.yaml`.
+1. Run `tools\deploy.ps1`. It copies `addon\ForeverProtLogger\` into `C:\Program Files (x86)\World of Warcraft\_forever_\Interface\AddOns\`. Use `-Destination` to specify a different addon folder.
 2. The `.toc` declares `## Interface: 16001`, the same number other Forever addons use (client 1.60.1). If the game lists it as out of date, tick **Load out of date AddOns**.
-3. `/reload` (or log in). The addon prints nothing at login unless debug mode is on (`/fpl debug on`); `/fpl` shows its status. On a fresh installation the first login snapshot follows about eight seconds later.
+3. Restart the game after the first install or when an update adds files. Otherwise use `/reload`. The addon prints nothing at login unless debug mode is on (`/fpl debug on`); `/fpl` shows its status. On a fresh installation the first login snapshot follows about eight seconds later.
 
 Everything the addon records stays in memory until you `/reload`, log out or disconnect. Only then does the game write `WTF/Account/<account>/SavedVariables/ForeverProtLogger.lua`.
 

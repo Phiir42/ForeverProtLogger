@@ -68,7 +68,10 @@ python -m venv .venv
 .venv\Scripts\python -m pip install -r pipeline\requirements.txt -r tests\requirements-test.txt
 ```
 
-Run the suite from the same directory.
+Run the suite from the same directory. For the [lint checks](../docs/repo-standard.md#linting-and-tests),
+install Ruff with `.venv\Scripts\python -m pip install ruff` and put
+[`luacheck.exe`](https://github.com/lunarmodules/luacheck/releases) in `.venv\Scripts`.
+Run `.venv\Scripts\ruff check .` and `.venv\Scripts\luacheck addon` from the repository root.
 
 ```powershell
 .venv\Scripts\python -m unittest discover -s tests -v

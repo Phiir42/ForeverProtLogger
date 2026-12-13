@@ -18,6 +18,7 @@ MODEL = os.path.join(ROOT, "model", "forever_prot_weights_model.py")
 
 import checkout_paths  # noqa: F401  (pipeline/ and model/ on the import path)
 import forever_prot_weights_model as m  # noqa: E402
+import local_data
 import model_modes as mm  # noqa: E402
 
 
@@ -530,23 +531,19 @@ class RealInputs(unittest.TestCase):
             import fpl_export as fe
         except ImportError as e:
             raise unittest.SkipTest(f"can't import fpl_export: {e}")
-        if not os.path.exists(fe.load_constants()["paths"]["saved_variables"]):
+        sv = local_data.saved_variables(fe.load_constants())
+        if not os.path.isfile(sv):
             raise unittest.SkipTest("the game's SavedVariables aren't on this machine")
-        cls.tmp = tempfile.TemporaryDirectory()
-        cls.path = os.path.join(cls.tmp.name, "zf.json")
-        old = sys.stdout
-        sys.stdout = io.StringIO()
-        try:
-            code = fe.main(["--snapshot", "9", "--since", "2026-12-09T02:04", "--until", "2026-12-09T02:30",
-                            "--out", cls.path, "--bootstrap", "2", "--no-diff"])
-        finally:
-            sys.stdout = old
+        lost = local_data.slimmed(fe.load_sv(sv), [9])
+        if lost:
+            raise unittest.SkipTest(local_data.skip_message(lost))
+        folder = cls.enterClassContext(tempfile.TemporaryDirectory())
+        cls.path = os.path.join(folder, "zf.json")
+        with contextlib.redirect_stdout(io.StringIO()):
+            code = fe.main(["--sv", sv, "--snapshot", "9", "--since", "2026-12-09T02:04",
+                            "--until", "2026-12-09T02:30", "--out", cls.path, "--bootstrap", "2", "--no-diff"])
         if code not in (0, None) or not os.path.exists(cls.path):
             raise unittest.SkipTest("the Zul'Farrak export didn't run here")
-
-    @classmethod
-    def tearDownClass(cls):
-        cls.tmp.cleanup()
 
     def test_gear(self):
         buf = io.StringIO()
