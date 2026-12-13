@@ -20,6 +20,7 @@ Shieldsworn that takes 0.2 damage per second less. The saved build takes
 With the prerequisite check and item-armor Toughness (4,172 of the armor), the
 order of points to 60 on the Zul'Farrak export is unchanged and each build's
 value moves by at most 0.3 Stamina.
+
 ## Mana thresholds and Swift Judgement, 13 December 2026
 
 The [proposed mana checks](model/hidden-mana.md) use level 49 snapshot 135
