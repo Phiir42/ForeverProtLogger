@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.64 (2026-12-13): an unused name removed
+
+- `RotationPanel.lua` no longer imports `secret`, which 0.5.63 left unused. No change in behavior.
+
 ## 0.5.63 (2026-12-13): prep list outdoors in a group
 
 - The prep list (weapon oil, elixirs, food, armor kits) was built and shown only inside a dungeon or raid. It now also shows outdoors while you are in a group. Alone outdoors, and in a battleground or arena, it stays hidden.

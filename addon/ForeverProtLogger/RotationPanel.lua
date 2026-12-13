@@ -5,7 +5,7 @@ local L = type(ns) == "table" and ns.rotation
 if not L then return end
 local R = L.R
 local FURY, CRUSADER, WISDOM, GROUND, JUDGE, SWIFT = L.FURY, L.CRUSADER, L.WISDOM, L.GROUND, L.JUDGE, L.SWIFT
-local SEALS, WHEN, secret, note, targetGUID, call = L.SEALS, L.WHEN, L.secret, L.note, L.targetGUID, L.call
+local SEALS, WHEN, note, targetGUID, call = L.SEALS, L.WHEN, L.note, L.targetGUID, L.call
 local plainNumber, plainString, data, settings = L.plainNumber, L.plainString, L.data, L.settings
 local judgedSeal, onCooldown, usable, hasTarget = L.judgedSeal, L.onCooldown, L.usable, L.hasTarget
 local scoreDeath, objectives, engaged, isBoss = L.scoreDeath, L.objectives, L.engaged, L.isBoss
