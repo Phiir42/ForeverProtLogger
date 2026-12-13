@@ -185,3 +185,53 @@ class SealBoundaries(Base):
         for mana, seconds in ((24, 10), (76, 90), (25, 9.9), (75, 90.1)):
             with self.subTest(mana=mana, seconds=seconds):
                 self.assertEqual(self.pick(rows, mana, seconds), FURY)
+
+
+class HiddenMana(Base):
+    """Current mana is secret in combat on Forever. The per-spell mana flag stands in for it."""
+
+    def setUp(self):
+        g = self.start(HIDDEN_COOLDOWNS)
+        g.setTarget({})
+        g.enter_combat()
+        g.lua.execute("""
+            local r, d = FPLRotation, FPLRotation.d
+            d.spells["Seal of Wisdom"] = {spell_id=20356, cost=153, duration=30}
+            UnitPower = function() return Mock.secret("number", 100) end
+            UnitGUID = function() return "enemy-A" end
+            short = {}
+            C_Spell.IsSpellUsable = function(id)
+                if short[id] then return false, true end
+                return true, false
+            end
+            function lowOn(...)
+                short = {}
+                for _, name in ipairs({...}) do short[d.spells[name].spell_id] = true end
+            end
+            function nextPick(attackers, seal, debuff, left)
+                r.pull.attackers = attackers
+                r.casts.seal_name, r.casts.seal = seal, seal and 60 or nil
+                r.casts.judged_name, r.casts.judged = debuff, debuff and 60 or nil
+                r.lifetime = function() return left end
+                local pick = r.pick({priority={"Holy Shield", "Seal of Fury", "Judgement", "Consecration"}}, d, 5)
+                return pick, r.reason
+            end
+        """)
+
+    def tearDown(self):
+        self.assertEqual(self.g.errors, [])
+
+    def test_wisdom_then_judgement_when_an_expensive_spell_lacks_mana(self):
+        G = self.g.G
+        self.assertNotEqual(G.nextPick(1, FURY, None, None)[0], WISDOM)          # every spell affordable
+        G.lowOn("Consecration")
+        self.assertEqual(G.nextPick(1, FURY, None, None), (WISDOM, "Low mana: Wisdom, then Judgement"))
+        self.assertEqual(G.nextPick(1, None, None, None)[0], WISDOM)
+        self.assertEqual(G.nextPick(1, WISDOM, None, None)[0], "Judgement")
+        self.assertNotEqual(G.nextPick(1, FURY, None, 5)[0], WISDOM)             # the enemy dies too soon
+        self.assertNotEqual(G.nextPick(3, FURY, None, None)[0], WISDOM)          # a pack: Holy Shield still affordable
+        G.lowOn("Consecration", "Holy Shield")
+        self.assertEqual(G.nextPick(3, FURY, None, None)[0], WISDOM)
+        G.lowOn("Consecration", "Holy Shield", "Seal of Wisdom")
+        self.assertNotEqual(G.nextPick(1, FURY, None, None)[0], WISDOM)          # Wisdom itself lacks mana
+

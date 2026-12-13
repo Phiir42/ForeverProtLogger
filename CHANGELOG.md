@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.5.61 (2026-12-13): Seal of Wisdom with hidden mana, rebuffs in combat, weapon oils
+
+- The client hides current mana in combat (secret in 20 of 20 saved pulls on 12 December), and the seal rule stopped without it, so Seal of Wisdom was never suggested. With mana hidden the panel now uses the per-spell "not enough mana" flag, which was readable in all 20: when full-rank Consecration or Holy Shield lacks mana against one attacker, or Holy Shield lacks mana in a pack, it suggests Seal of Wisdom and then Judgement, with the reason "Low mana: Wisdom, then Judgement". It does not when Judgement of Wisdom is already on the target, when a known time to live is under 8 seconds, or when Seal of Wisdom itself lacks mana. `/fpl rotation reads` lists `hidden_mana_seal`. Mock-tested only.
+- A Righteous Fury or blessing reminder that is due when a pull begins stays in combat, on the action bar and as a "Rebuff:" note, until you cast it. Any blessing cast ends the blessing reminder. Buffs are hidden in combat, so the addon goes by its last reading before the pull and your own casts.
+- The prep list names a weapon oil from the PC's advice when the client says the main hand has no temporary enchant (`GetWeaponEnchantInfo`). With no answer from the client it names none. `advice_data.py` now writes the oils as a `weapon` group; sharpening stones and weightstones stay out because each fits only some weapon types. Whether the read works on Forever needs an in-game check.
+
 ## 2026-12-13: advice and upgrade plan from a run near your level
 
 Scripts only; the addon is unchanged.

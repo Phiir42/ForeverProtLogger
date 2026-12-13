@@ -398,6 +398,17 @@ function R.onCast(unit, _, spellID)
     note("cast_id", "plain")
     local name = spellName(spellID, d)
     if R.pull and R.auraCast and R.auraCast(spellID) then return end
+    -- A carried rebuff reminder ends with the player's own cast: buffs are hidden in combat.
+    if R.rebuff and type(name) == "string" then
+        local blessing = name:find("^Blessing of ") ~= nil
+        for i = #R.rebuff, 1, -1 do
+            local due = R.rebuff[i]
+            if due == name or (blessing and due:find("^Blessing of ")) then
+                table.remove(R.rebuff, i)
+                R.dirty = true
+            end
+        end
+    end
     local rule = name and d.spells[name]
     local now = GetTime()
     local c = R.casts
@@ -742,6 +753,32 @@ local function sealOrder(d, now, seal, debuff, left, mana)
     return desired
 end
 
+-- The client hides current mana in combat but says for each spell whether mana is what it lacks. With mana
+-- hidden, a full-rank Consecration or a Holy Shield that lacks mana stands for low mana: Seal of Wisdom, then its
+-- Judgement, unless Judgement of Wisdom is already on the target. A pack needs Holy Shield itself to lack mana,
+-- since Seal of Fury holds threat on the others. A known time to live under 8 seconds is too short to repay it.
+local function hiddenManaSeal(d, seal, debuff)
+    local p = R.pull
+    local wisdom = d.spells[WISDOM]
+    if not p or not wisdom or debuff == WISDOM then return end
+    if p.setupJudged and p.setupJudged[targetGUID()] then return end
+    if R.left and R.left < 8 then return end
+    local short
+    for _, name in ipairs({ SHIELD, GROUND }) do
+        local rule = (name == SHIELD or p.attackers == 1) and d.spells[name]
+        if rule then
+            local _, low = usable(rule)
+            short = short or low
+        end
+    end
+    if not short then return end
+    note("hidden_mana_seal", "wisdom")
+    if seal == WISDOM then return WISDOM end
+    local can, low = usable(wisdom)
+    if can == false or low then return end
+    return WISDOM
+end
+
 local function groundReserve(d, now, profile)
     local shield = d.spells[SHIELD]
     local remaining = 0
@@ -923,6 +960,10 @@ function R.pick(profile, d, now)
     local desired, hold
     if R.pull then R.pull.holdHint = nil end
     if target then desired, hold = sealOrder(d, now, seal, debuff, not R.history and R.left or nil, mana) end
+    if target and R.pull and not mana and not desired and not urgent then
+        desired = hiddenManaSeal(d, seal, debuff)
+        if desired then R.reason = "Low mana: Wisdom, then Judgement" end
+    end
     if not desired and target and R.pull and R.pull.setupJudged and R.pull.setupJudged[targetGUID()]
         and (not seal or seal == FURY or seal == debuff) then desired = FURY end
     -- A static Crusader priority must not undo an already judged Fury opener.
@@ -2371,6 +2412,14 @@ local function advisedPrep(groups, level, has, fed, bags, out)
     for _, g in ipairs(groups) do
         if type(g) == "table" and type(g.items) == "table" then
             local up = g.kind == "food" and fed
+            if g.kind == "weapon" then
+                -- An oil is a temporary enchant on the main hand, not a buff. A failed or hidden read names no oil.
+                up = true
+                if type(GetWeaponEnchantInfo) == "function" then
+                    local ok, oiled = pcall(GetWeaponEnchantInfo)
+                    if ok and not secret(oiled) then up = oiled and true or false end
+                end
+            end
             local best, buy
             for _, e in ipairs(g.items) do
                 if type(e) == "table" and type(e.item) == "number" and type(e.name) == "string" then
@@ -2907,11 +2956,20 @@ function R.refresh()
         if pick and R.pair and not R.lost then glowing[#glowing + 1] = R.pair end
         local switch = combatAura(profile, why)
         if switch then glowing[#glowing + 1] = switch end
+        -- Righteous Fury or a blessing that was due when the pull began stays due until it is cast.
+        for _, name in ipairs(R.rebuff or {}) do glowing[#glowing + 1] = name end
     end     -- consumables and kits are for before the pull
     if not R.pull then
         local okB, need = pcall(R.buffs, profile)
         buffs = okB and need or {}
         glowing = buffs
+        if okB then
+            R.rebuff = R.rebuff or {}
+            for i = #R.rebuff, 1, -1 do R.rebuff[i] = nil end
+            for _, name in ipairs(buffs) do
+                if name == "Righteous Fury" or name:find("^Blessing of ") then R.rebuff[#R.rebuff + 1] = name end
+            end
+        end
         if not okB then R.glow_error = tostring(need) end
         -- With a living enemy targeted, the next ability glows beside the missing self-buffs.
         if pick and (opening or hasTarget()) then
@@ -2988,6 +3046,7 @@ function R.refresh()
     end
     -- Why this list: what set the pull size, then the objective and its cause.
     st.because, st.taunt = nil, nil
+    st.rebuff = R.pull and R.rebuff and #R.rebuff > 0 and table.concat(R.rebuff, ", ") or nil
     if R.pull and not R.lost then
         local source = why == "chosen" and "Pull size chosen" or why == "boss" and "Boss"
             or why == "auto" and st.count and (st.count == 1 and "1 attacker" or st.count .. " attackers")

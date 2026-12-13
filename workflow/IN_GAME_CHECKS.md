@@ -44,6 +44,8 @@ write down what was wrong.
 - [ ] **Taunt note (0.5.60).** In a dungeon party, let an enemy other than your target attack a party member. A red
   note reads "Not on you: <name>   Target it, Judgement", or a count if names are hidden. `/fpl rotation reads`
   lists `loose` when it was shown. If it never shows, the tanking flag on nameplates is hidden in dungeons.
+- [ ] **Wisdom at low mana (0.5.61).** Fight one enemy until Consecration is greyed out for mana. The panel
+  suggests Seal of Wisdom, then Judgement, then Seal of Fury again once it is affordable.
 - [ ] **Fade.** Out of combat with no target, the panel drops to 60% opacity.
   It returns to full within a second of targeting an enemy, and stays at full in
   combat. `/fpl rotation fade` turns the fade off, and typing it again turns it

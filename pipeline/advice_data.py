@@ -6,8 +6,9 @@ search runs when there is no plan, the plan is another character's, the saved bu
 build after one of its steps, the character is REPLAN_LEVELS levels past the plan's level, or --replan is given.
 
 Consumables: consumables.py's table by group (one of a group is up at a time). A group lists the consumables the
-addon can tell are up: one with a buff ID the export's buff table has, or a food (any Well Fed counts). Weapon oils
-and stones are left out: the addon has no confirmed read of the main hand's temporary enchant. `buy` is the group's
+addon can tell are up: one with a buff ID the export's buff table has, a food (any Well Fed counts), or a weapon
+oil (the addon asks the client whether the main hand has a temporary enchant, and names no oil when that read
+fails). Sharpening stones and weightstones are left out: each fits only some weapon types. `buy` is the group's
 item in the buying order within --budget gold per hour, the one the addon names when the bags hold none of the
 group. Without a price file the groups have no `buy`.
 
@@ -90,6 +91,7 @@ def consumable_groups(table, level, budget=BUDGET, exported=None):
     this level. exported: the export's buff table; a consumable whose buff it lacks is left out, since a snapshot
     taken with that buff up stops the export."""
     checked = [r for r in table if r["kind"] in CHECKED_WITHOUT_BUFF
+               or (r["kind"] == "weapon" and "weapon_damage" not in (r.get("effect") or {"weapon_damage": 0}))
                or (r.get("buff") and (exported is None or r["buff"] in exported))]
     bought, spent = {}, 0.0
     for step in cs.ladder(checked, level):

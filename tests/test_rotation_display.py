@@ -1251,7 +1251,12 @@ class RotationDisplay(Base):
         self.assertEqual(self.buff_glow(), [1, 3])
         g.setTarget({})
         g.enter_combat()
-        self.assertEqual(self.buff_glow(), [4])                        # in combat: the rotation (Consecration)
+        # In combat: the rotation (Consecration), and the two rebuffs that were due stay until they are cast.
+        self.assertEqual(self.buff_glow(), [1, 3, 4])
+        g.fire("UNIT_SPELLCAST_SUCCEEDED", "player", "Cast-3-0-0-0-0-0", 25780)      # Righteous Fury
+        self.assertEqual(self.buff_glow(), [3, 4])
+        g.fire("UNIT_SPELLCAST_SUCCEEDED", "player", "Cast-3-0-0-0-0-0", 20217)      # any blessing ends the reminder
+        self.assertEqual(self.buff_glow(), [4])
 
     def aura_weights(self, ret, armor, fire=0.0, guid=None, level=None, labels=None):
         labels = labels or ["Boss", "1 attacker", "2-4 attackers", "5+ attackers"]
@@ -1517,6 +1522,18 @@ class RotationDisplay(Base):
         g.addAura({"spellId": 1249520, "name": "Well Fed", "duration": 900})
         self.assertEqual(self.consumables(), [("Elixir of Holy Power", 1, 29.6)])
         g.addAura({"spellId": 1310077, "name": "Holy Power", "duration": 1800})
+        self.assertEqual(self.consumables(), [])
+        # A weapon oil is a temporary enchant on the main hand: named while the client says there is none.
+        g.lua.execute("""FPLAdvice.consumables = { { group = "weapon", kind = "weapon", items = {
+            { item = 20746, name = "Lesser Wizard Oil", level = 30, value = 9.1 } } } }
+            GetWeaponEnchantInfo = function() return oiled end""")
+        g.setBagItem(0, 13, g.to_lua({"id": 20746, "name": "Lesser Wizard Oil", "q": 1, "ilvl": 30, "icon": 134900,
+                                      "classID": 0, "subID": 8, "stack": 5}), 2)
+        g.G.oiled = False
+        self.assertEqual(self.consumables(), [("Lesser Wizard Oil", 2, 9.1)])
+        g.G.oiled = True
+        self.assertEqual(self.consumables(), [])
+        g.lua.execute("GetWeaponEnchantInfo = nil")                   # no read: no line
         self.assertEqual(self.consumables(), [])
         g.lua.execute("FPLAdvice.consumables = 5")                    # a damaged table: the built-in list
         self.assertEqual([c[0] for c in self.consumables()], [])      # whose elixir and food are both up

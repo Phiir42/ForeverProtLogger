@@ -471,7 +471,7 @@ local function same(st, last)
         or st.aura ~= last.aura or st.aura_running ~= last.aura_running or st.eui ~= last.eui
         or st.pick ~= last.pick or (st.lost and true) ~= (last.lost and true) or st.spells ~= last.spells
         or st.new ~= last.new or st.when ~= last.when or st.talent ~= last.talent
-        or st.because ~= last.because or st.taunt ~= last.taunt then
+        or st.because ~= last.because or st.taunt ~= last.taunt or st.rebuff ~= last.rebuff then
         return false
     end
     local a, b = st.buffs, last.buffs
@@ -596,6 +596,7 @@ function V.render(st)
         end
         -- An enemy on a party member comes first: it is an action. Then why this list is the one shown.
         if st.taunt then notes[#notes + 1] = { "taunt", st.taunt } end
+        if st.rebuff then notes[#notes + 1] = { "aura", "Rebuff: " .. st.rebuff } end
         if st.because and not st.compact then notes[#notes + 1] = { "why", st.because } end
         if st.advisor then
             ui.sub:SetText((st.left and "~" .. st.left .. "s left  " or "") .. st.advisor)

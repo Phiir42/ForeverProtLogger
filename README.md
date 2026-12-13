@@ -4,7 +4,7 @@ A WoW: Forever addon (`/fpl`) and Python companion scripts. Together they feed t
 
 The [project vision](docs/project-vision.md) describes the local character simulator, encounter-specific gear scores in item tooltips, and rotation optimization. For work with Codex or Claude Code, see the [shared instructions](AGENTS.md) and [project handoff](workflow/HANDOFF.md).
 
-## Status (0.5.60)
+## Status (0.5.61)
 
 The watcher updates [prediction accuracy](inputs/auto/accuracy.md) and [enemy profiles](inputs/auto/enemy-profiles.md) locally. Open **Dungeon alternatives** in a performance report to compare gear, talents and rotations across a recorded run. The [PC tools guide](docs/pc-tools.md#dungeon-history-dungeon_historypy) explains the evidence and assumptions.
 
