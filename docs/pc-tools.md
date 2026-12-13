@@ -818,6 +818,22 @@ Hammer of Wrath. `generated` compares their hits and damage with the log, `witho
 repeats the replay with both left out, and a conditional comparison supplies their recorded hits
 with generation off. The shared search never uses those hits.
 
+## Simulator error by mechanic (sim_errors.py)
+
+`pipeline/sim_errors.py` shows where the pull simulator and the log disagree. It works in two
+steps. With `--inputs` (a recorded export), `--sv` (the intact SavedVariables that match it) and
+`--runs` (trials per pull, 200 unless given) it replays every recorded pull of that export and
+writes one row per pull to the single file named by `--rows`. `--history` selects the dungeon
+history that names the dual wielding enemies; the export's own sessions are left out of that
+decision. Without `--inputs`, `--rows` takes any number of row files and the script prints the
+report, or writes it to `--out`.
+
+The report gives, for each measure and group of pulls (all, run, pack size, enemy level, enemy
+kind), the simulated total against the logged one and z, the difference in standard deviations of
+the simulated total. It lists every cell with z of 3 or more and says how many cells it tested.
+The replay keeps the recorded casts, swing times, hit sizes and facing, so a difference points at
+a rule of the simulator and not at the forecast of the fight.
+
 ## Gear comparison (gear_comparison.py)
 
 Use `--inputs` for the current model export, `--history` for the character's dungeon archive

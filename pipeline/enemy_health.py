@@ -62,6 +62,7 @@ def finite(mob, unit, index, melee_only=False):
     party = party_curve(unit)
     heals = tuple((t, amount, index.get(src)) for t, amount, src in unit.get("heals", ()) if t <= party.end)
     return replace(mob, hp=unit["hp"], leave=None, party=party, heals=heals, focus_at=unit["focus"],
+                   dual_wield=mob.dual_wield or bool(unit.get("dual_wield")),
                    retarget=tuple(unit.get("switches", ())[1:]),
                    behind=tuple(unit.get("sides", ())), swing_bases=tuple(unit.get("swing_bases", ())),
                    swing_times=tuple(t for t in unit["swing_times"] if t <= party.end),
@@ -203,12 +204,16 @@ def without_generated(setup):
     return replace(setup, grave_chance=0.0, spells=spells)
 
 
-def validate_casts(data, db, cfg, runs):
-    """Generate the player's damage from recorded casts. Include HP shortfalls to measure their error."""
+def validate_casts(data, db, cfg, runs, sessions=None):
+    """Generate the player's damage from recorded casts. Include HP shortfalls to measure their error.
+    Dual wielding enemies are named from the history's other sessions."""
     from dungeon_history import health_record
+    import enemy_profiles
     import pull_sim_report as replay
     ch = replay.theory.Character(data, db, cfg, which="recorded")
-    _, prepared = replay.prepared_pulls(ch, data, db, cfg, None, damage_tail=cfg["pulls"]["gap_s"])
+    skip = {enemy_profiles.session_key(p["log"]) for p in data.get("per_pull", ())}
+    _, prepared = replay.prepared_pulls(ch, data, db, cfg, None, damage_tail=cfg["pulls"]["gap_s"],
+                                        dual_wield=enemy_profiles.dual_wielders(sessions, skip))
     errors, duration, taken = [], [], []
     exact = 0
     threat = []
@@ -312,5 +317,5 @@ if __name__ == "__main__":
         import pull_sim_report
         data = pull_sim_report.gear.model_modes.load_inputs(args.inputs)
         db = fe.load_sv(args.sv or data.get("saved_variables") or cfg["paths"]["saved_variables"])
-        report["recorded_casts"] = validate_casts(data, db, cfg, args.runs)
+        report["recorded_casts"] = validate_casts(data, db, cfg, args.runs, sessions)
     print(json.dumps(report, indent=2))

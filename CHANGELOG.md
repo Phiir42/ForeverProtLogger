@@ -1,5 +1,15 @@
 # Changelog
 
+## 2026-12-13: simulator error by mechanic, dual wielding enemies
+
+- `pipeline/sim_errors.py` replays the recorded pulls of each export and reports where the simulator
+  and the log disagree, by measure, run, pack size, enemy level and enemy kind.
+- An enemy with a weapon in each hand misses 19 points more often in the simulator. The dungeon
+  history counts each enemy's misses and `pipeline/enemy_profiles.py` names the dual wielders from
+  them. The history rescans every log once.
+- A replayed pull leaves out enemy swings that met an immunity and drains mana at Lay on Hands.
+- A simulated pull records each enemy's swing outcomes.
+
 ## 2026-12-13: Touch of the Grave and Hammer of Wrath in the simulator
 
 - The pull simulator rolls Touch of the Grave (20% for each attack, 15 s apart, 4% of maximum health) and
