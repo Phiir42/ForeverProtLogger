@@ -219,7 +219,7 @@ def recorded_pull(trace, cond, setup, ids, own_mp5=0.0, attack_power=None, ap_pe
         armor = t["armor"] if t["armor"] is not None else armor_of.get(t["npc_id"], af.mob_armor(level))
         end = min(length, t["death"] if t["death"] is not None else t["last"]) + LEAVE_MARGIN
         rows.append((first_hit.get(guid, float("inf")), end, guid, ps.Mob(
-            level=level, name=t["name"], armor=armor, swing=mean, spread=spread, arrive=max(0.0, t["first"]),
+            level=level, name=t["name"], guid=guid, armor=armor, swing=mean, spread=spread, arrive=max(0.0, t["first"]),
             leave=end, in_ground=ground_hits[guid] > 0,
             swing_times=tuple(e["t"] for e in swings[guid]))))
     rows.sort(key=lambda r: r[:2])
@@ -394,13 +394,14 @@ def compare(obs, results, setup, encounter, start):
     return rows
 
 
-def prepared_pulls(ch, data, db, consts, paths, formulas=True):
+def prepared_pulls(ch, data, db, consts, paths, formulas=True, *, damage_tail=0):
     """Every recorded pull of the export, ready to simulate: a list of dicts with the matched pair (saved, native),
     its timeline, and the Setup, Encounter, Start and recorded casts of recorded_pull(). A pull without a mana
     reading or enemies has only `skipped`."""
     matched = gear.match_recordings(data, consts, paths)
     snaps = gear.fe.snapshots(db)
-    traces = observations.extract_timelines(matched, consts, paths, spellbook_snapshots=[*snaps, ch.snap])
+    traces = observations.extract_timelines(matched, consts, paths, spellbook_snapshots=[*snaps, ch.snap],
+                                            damage_tail=damage_tail)
     addons = {p["id"]: p for p in gear.fe.recorded_pulls(db)}
     own_mp5 = gear.model_modes.merged(ch.model, data, "buff_independent")[0]["CHAR"]["MP5"]
     offsets = (data.get("checks") or {}).get("log_attack_power_offset") or {}

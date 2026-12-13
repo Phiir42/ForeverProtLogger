@@ -31,6 +31,21 @@ def threat_rate(addons, pull):
     return max(valid)[1] if valid else None
 
 
+def health_record(trace, guid, enemy):
+    maxima = {x["max_hp"] for x in enemy.get("health", ()) if x.get("max_hp")}
+    swings = [e for e in trace.get("incoming", ()) if e["target"] == guid]
+    bases = [e["base"] for e in swings if e["event"] == "SWING_DAMAGE" and e.get("base")]
+    focus = next((e["t"] for e in trace.get("melee", ()) if e["target"] == guid), None)
+    # Local target indices distinguish identical names without storing combat GUIDs.
+    indices = {key: n for n, key in enumerate(trace["targets"])}
+    heals = [(t, amount, indices.get(src)) for t, amount, src in enemy.get("heals", ()) if t >= enemy["first"]]
+    return dict(unit=indices[guid], heals=heals, health_events=enemy.get("health_events", []), hp=next(iter(maxima)) if len(maxima) == 1 else None,
+                first=enemy["first"], focus=focus, level=enemy.get("level"),
+                swing_times=[e["t"] for e in swings], raw=mean(bases) if bases else None,
+                other=ro.other_hits({k: [e for e in trace.get(k, []) if e["target"] == guid]
+                                     for k in ("incoming_damage", "absorbs")}))
+
+
 def observation(p, trace):
     start, end, cap = forecast_accuracy.mana_bounds(p, trace)
     mobs = max(1, p["n_attackers"])
@@ -64,7 +79,8 @@ def observation(p, trace):
         for e in outgoing:
             if e["school"] != 1:
                 schools[str(e["school"])].update(damage=e["amount"], resisted=e["resisted"])
-        enemies.append(dict(id=enemy["npc_id"], name=enemy["name"], life=life, armor=enemy["armor"],
+        enemies.append(dict(**health_record(trace, guid, enemy),
+                            id=enemy["npc_id"], name=enemy["name"], life=life, armor=enemy["armor"],
                             hits=len(incoming), damage=sum(e["amount"] for e in incoming),
                             peak=max((e["amount"] for e in incoming), default=0),
                             spells=Counter(e["name"] for e in incoming), schools=schools, resisted=resisted))
@@ -90,7 +106,7 @@ def scan(path, cfg, zones):
                 and p.get("n_attackers")]
     if not selected:
         return []
-    traces = ro.extract_timelines([(p,p) for p in selected], cfg, [str(path)])
+    traces = ro.extract_timelines([(p,p) for p in selected], cfg, [str(path)], damage_tail=cfg["pulls"]["gap_s"])
     return [observation(p, traces[p["log"],p["index"]]) for p in selected]
 
 
@@ -235,7 +251,7 @@ def refresh(cfg, db, sv, root=ROOT):
         stamp = "".join(fe.LOG_NAME.fullmatch(path.name).groups())
         key = datetime.strptime(stamp,"%m%d%y%H%M%S").isoformat()
         stat = path.stat()
-        fingerprint = [stat.st_size,stat.st_mtime_ns,sorted(zones),"boss-boundaries-1","fight-conditions-1","absorbs-1","mana-boundaries-1"]
+        fingerprint = [stat.st_size,stat.st_mtime_ns,sorted(zones),"boss-boundaries-1","fight-conditions-1","absorbs-1","health-2","mana-boundaries-1"]
         previous = sessions.get(key,{})
         if previous.get("fingerprint") == fingerprint:
             continue
