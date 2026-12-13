@@ -353,6 +353,24 @@ trimmed, and keep everything else.
 
 ## Rotation display (`Rotation.lua`)
 
+The rotation display is seven files that the `.toc` loads in this order. "`Rotation.lua`" below means all of them.
+
+| File | Contents |
+|---|---|
+| `Rotation.lua` | The built-in orders, the spellbook read (`R.rebuild`), settings, and the record of your own casts (`R.onCast`). |
+| `RotationAdvice.lua` | Which ability comes next: cooldowns, mana, target lifetime, threat pressure, seal and Consecration choices, `R.pick`. |
+| `RotationProfile.lua` | Pull size: attackers counted from nameplates and threat, boss matching, `R.profile`. |
+| `RotationButtons.lua` | Action bar buttons: which button holds which spell or macro, the glow, `R.checkButtons`. |
+| `RotationBuffs.lua` | Out of combat: auras and blessings, the prep list, the talent line. |
+| `RotationPanel.lua` | The frame, `R.refresh`, the opener and the aura reminder. |
+| `RotationEvents.lua` | API tests, pull start and end, `R.command`, the event frame. |
+
+Functions other addon files call are fields of the global `FPLRotation` (`R`). Names only these seven files share
+go through `ns.rotation`: a file adds what later files use at its end, and each later file copies what it needs
+into locals when it loads, so a call costs the same as a call to a local in one file. The panel's frame is created
+after load, so the other files read it as `L.frame`. A function that a later file needs is added to the export
+line at the end of its file and to the import line at the top of the file that uses it.
+
 `Rotation.lua` shows the ability priority for each pull size. The orders come from `pipeline/rotation_report.py`:
 `FPLRotationData` in `RotationData.lua` (written by `--addon-data`, installed by `deploy.ps1` after the addon's files)
 when it is this character's, else the built-in table in `Rotation.lua` (Zul'Farrak, level 48, snapshot #22). The

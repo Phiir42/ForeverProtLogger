@@ -53,8 +53,9 @@ class LoadOrder(unittest.TestCase):
         # and the settings page still shows the saved values.
         import os
         from harness import ADDON_DIR, TOC_PATH, parse_toc
-        files = [os.path.join(ADDON_DIR, f) for f in parse_toc(TOC_PATH)[1] if not f.endswith("Rotation.lua")
-                 or f.endswith("RotationFrame.lua")]
+        from harness import ROTATION_FILES
+        files = [os.path.join(ADDON_DIR, f) for f in parse_toc(TOC_PATH)[1]
+                 if os.path.join(ADDON_DIR, f) not in ROTATION_FILES]
         g = Game(addon_files=files, prelude=SETTINGS_STUB + MINIMAP_STUB,
                  sv_text="FPLRotationDB = { settings = { locked = true, scale = 1.5 } }").login()
         self.assertIsNotNone(g.G.FPLRotationView)

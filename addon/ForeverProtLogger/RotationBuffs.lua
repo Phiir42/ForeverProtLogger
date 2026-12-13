@@ -1,0 +1,618 @@
+-- Out of combat: auras and blessings to cast, the prep list and the talent line.
+-- Part of the rotation display: Rotation.lua describes the whole and the table the files share.
+local _, ns = ...
+local L = type(ns) == "table" and ns.rotation
+if not L then return end
+local R = L.R
+local SEALS, secret, note, call, plainNumber = L.SEALS, L.secret, L.note, L.call, L.plainNumber
+local plainString, settings, learnedName = L.plainString, L.settings, L.learnedName
+local AURA_NAMES, formAura = L.AURA_NAMES, L.formAura
+
+-- Self-buffs out of combat -------------------------------------------------------------------------------
+
+-- Cast again when fewer than this many seconds remain (the reference's pre-pull rule: Righteous Fury with more
+-- than 5 minutes left; blessings last an hour).
+local REFRESH_S = 300
+local BLESSINGS = { "Blessing of Kings", "Blessing of Might", "Blessing of Wisdom" }
+local STATS = { "Strength", "Agility", "Stamina", "Intellect", "Spirit" }
+-- Without the PC's stat weights: Kings, then Might, then Wisdom.
+local FALLBACK = { ["Blessing of Kings"] = 3, ["Blessing of Might"] = 2, ["Blessing of Wisdom"] = 1 }
+
+-- The player's helpful auras, readable out of combat: name, source is the player, seconds left (nil: no end),
+-- tooltip text. Nil when any of it is hidden.
+-- A buff's tooltip text, lower case, kept by spell ID for up to a minute and dropped at each change to your buffs
+-- (UNIT_AURA): a tooltip still loading is read again soon. Only its "all stats" is used. Camp Benefits (1229741)
+-- is one spell ID for whichever camp parts are up, so its text is read every time.
+local TIP_TEXT, TIP_VARIES, TIP_KEEP_S = {}, { [1229741] = true }, 60
+R.tip_text = TIP_TEXT
+local function auraText(a)
+    local id, now = plainNumber(a.spellId) and a.spellId or nil, GetTime()
+    local kept = id and TIP_TEXT[id]
+    if kept and now - kept.time < TIP_KEEP_S then return kept.text end
+    local text, body = "", false
+    local name = plainString(a.name) and a.name:lower() or nil
+    if C_TooltipInfo and C_TooltipInfo.GetUnitBuffByAuraInstanceID and plainNumber(a.auraInstanceID) then
+        local okT, tip = pcall(C_TooltipInfo.GetUnitBuffByAuraInstanceID, "player", a.auraInstanceID)
+        if okT and type(tip) == "table" and type(tip.lines) == "table" then
+            for _, line in ipairs(tip.lines) do
+                if type(line) == "table" and plainString(line.leftText) then
+                    local l = line.leftText:lower()
+                    text = text .. " " .. l
+                    -- a description line: not the name, not "<n> min remaining", not blank
+                    if l ~= name and not l:find("remaining", 1, true) and l:match("%S") then body = true end
+                end
+            end
+        end
+    end
+    -- a tooltip with no description line yet is still loading: not kept
+    if id and body and not TIP_VARIES[id] then TIP_TEXT[id] = { text = text, time = now } end
+    return text
+end
+
+local function myAuras(onlyAuras)
+    if not (C_UnitAuras and C_UnitAuras.GetAuraDataByIndex) then return nil end
+    local out, now = {}, GetTime()
+    for i = 1, 40 do
+        local ok, a = pcall(C_UnitAuras.GetAuraDataByIndex, "player", i, "HELPFUL")
+        if not ok or secret(a) then return nil end
+        if type(a) ~= "table" then break end
+        local name = plainString(a.name) and a.name
+        if not name and plainNumber(a.spellId) then name = learnedName(a.spellId) end
+        if not name then return nil end
+        local left
+        if plainNumber(a.expirationTime) and plainNumber(a.duration) and a.duration > 0 then
+            left = a.expirationTime - now
+        end
+        if not onlyAuras or AURA_NAMES[name] or SEALS[name] then
+            if secret(a.isFromPlayerOrPlayerPet) or secret(a.sourceUnit) then return nil end
+            table.insert(out, { name = name, mine = a.isFromPlayerOrPlayerPet == true or a.sourceUnit == "player",
+                left = left, text = not onlyAuras and auraText(a) or nil, spell_id = plainNumber(a.spellId) and a.spellId or nil })
+        end
+    end
+    return out
+end
+
+-- The first number after `pattern` in a spell's description.
+local function described(name, pattern)
+    local entry = R.book and R.book[name]
+    local text = entry and C_Spell and C_Spell.GetSpellDescription and C_Spell.GetSpellDescription(entry.spell_id)
+    if not plainString(text) then return nil end
+    return tonumber(text:lower():match(pattern))
+end
+
+-- Paladin auras the model can value. Devotion: armor; a resistance aura: its school's resistance; Retribution:
+-- its own value from the PC. Concentration and the rest have no modeled value and are never suggested.
+local AURA_SCHOOL = { ["Fire Resistance Aura"] = "Fire", ["Frost Resistance Aura"] = "Frost",
+    ["Shadow Resistance Aura"] = "Shadow", ["Nature Resistance Aura"] = "Nature", ["Arcane Resistance Aura"] = "Arcane" }
+local AURAS = { "Devotion Aura", "Retribution Aura", "Fire Resistance Aura", "Frost Resistance Aura",
+    "Shadow Resistance Aura", "Nature Resistance Aura", "Arcane Resistance Aura" }
+local ALL_AURAS = { ["Concentration Aura"] = true, ["Sanctity Aura"] = true }
+for _, n in ipairs(AURAS) do ALL_AURAS[n] = true end
+
+-- The pull size's gear score profile, or nil. The table must be this character's at this level, and the profile
+-- must be this pull size's: another encounter can favor a different blessing or aura.
+local function scoreProfile(profile, forBuff)
+    local scores = FPLGearScores
+    if type(scores) ~= "table" or type(scores.profiles) ~= "table" then return nil end
+    local guid, level = UnitGUID("player"), UnitLevel("player")
+    if not plainString(guid) or not plainNumber(level) then return nil end
+    if guid ~= scores.character_guid or level ~= scores.level then return nil end
+    if scores.zone and call(forBuff and "aura_zone" or "prep_zone", GetInstanceInfo) ~= scores.zone then return nil end
+    for _, p in ipairs(scores.profiles) do
+        if type(p) == "table" and p.label == profile.label then return p end
+    end
+    if forBuff and type(scores.extra_sets) == "table" then
+        for _, p in ipairs(scores.extra_sets) do
+            if type(p) == "table" and p.label == profile.label then return p end
+        end
+    end
+    return nil
+end
+
+-- The model's value of each blessing with the stat weights of the pull size's gear score profile (Stamina = 1):
+-- Kings is its percent of the five stats now, Might its attack power, Wisdom its mana per 5 seconds.
+local function blessingValues(profile, missing)
+    local p = scoreProfile(profile, true)
+    local mode = settings().objective
+    if p and type(p.blessing_effects) == "table" and (mode == "speed" or mode == "threat" or mode == "sustain") then
+        local effects, complete, fresh, paid = {}, true, {}, missing
+        local mana = missing and call("blessing_mana", UnitPower, "player", 0)
+        for _, name in ipairs(BLESSINGS) do
+            local known, row = R.book[name], p.blessing_effects[name]
+            if known then
+                if type(row) == "table" and row.spell_id == known.spell_id and plainNumber(row[mode]) then
+                    effects[name] = row[mode]
+                    local cast = row.fresh
+                    if type(cast) == "table" and plainNumber(cast.cost) and plainNumber(cast[mode]) then
+                        if not plainNumber(mana) or mana >= cast.cost then fresh[name] = cast[mode] end
+                    else
+                        paid = false
+                    end
+                else
+                    complete = false
+                end
+            end
+        end
+        if complete and next(effects) then
+            if paid then return fresh, mode end
+            return effects, mode
+        end
+    end
+    local weights = p and p.weights
+    if type(weights) ~= "table" then return FALLBACK, "built in" end
+    local value = {}
+    local pct = described("Blessing of Kings", "by (%d+)%%")
+    if pct then
+        local total = 0
+        for i, stat in ipairs(STATS) do
+            local _, now = UnitStat("player", i)
+            if plainNumber(now) then total = total + now * pct / 100 * (weights[stat] or 0) end
+        end
+        value["Blessing of Kings"] = total
+    end
+    local ap = described("Blessing of Might", "attack power by (%d+)")
+    if ap then value["Blessing of Might"] = ap * (weights["Attack power"] or 0) end
+    local mana = described("Blessing of Wisdom", "(%d+) mana every 5")
+    if mana then value["Blessing of Wisdom"] = mana * (weights["MP5"] or 0) end
+    return value, "model"
+end
+
+-- The PC's advice table (FPLAdvice, AdviceData.lua from pipeline/advice_data.py): the talent order and the
+-- consumables by group. Nil unless it is this character's. It holds no level check: the talent order runs to 60.
+local function advice()
+    local a = FPLAdvice
+    if type(a) ~= "table" then return nil end
+    local guid = UnitGUID("player")
+    if not plainString(guid) or guid ~= a.character_guid then return nil end
+    return a
+end
+
+-- Manual objectives use the learned rank's per-second effect. Auto and Sustain
+-- use the balanced score so a transient change in priority cannot reverse a switch.
+local function auraValues(p, phase)
+    if not p then return {} end
+    local value = {}
+    local mode = settings().objective
+    local effects = type(p.aura_effects) == "table" and p.aura_effects
+    local ret = effects and effects["Retribution Aura"]
+    local learned = R.book and R.book["Retribution Aura"]
+    local staleRet = ret and learned and ret.spell_id ~= learned.spell_id
+    if (mode == "speed" or mode == "survival" or mode == "threat") and effects then
+        local stale
+        for _, name in ipairs(AURAS) do
+            local row, spell = effects[name], R.book and R.book[name]
+            if spell and row and spell.spell_id == row.spell_id and plainNumber(row[mode]) then
+                value[name] = row[mode]
+            elseif spell and row and plainNumber(row[mode]) and row[mode] > 0 then
+                stale = true
+            end
+        end
+        if staleRet and plainNumber(ret[mode]) and ret[mode] > 0 then return {} end
+        if next(value) and not stale then return value end
+        -- Compare every candidate in the same units after a rank change.
+        value = {}
+    end
+    -- The balanced score has no per-point damage conversion for a new Retribution rank.
+    if staleRet or type(p.auras) ~= "table" or (not phase and type(p.weights) ~= "table") then return {} end
+    -- a known aura whose numbers can't be read leaves no valid comparison: suggest nothing rather than the next best
+    local function known(name) return R.book and R.book[name] and true or false end
+    local armor = described("Devotion Aura", "(%d+) additional armor") or described("Devotion Aura", "armor by (%d+)")
+    if not armor and known("Devotion Aura") then return {} end
+    if armor then     -- the whole value for this rank's armor; per point only for a rank the PC didn't list
+        local whole = p.auras["Devotion Aura +" .. armor]
+        if plainNumber(whole) then value["Devotion Aura"] = whole
+        elseif plainNumber(p.auras["Armor per point"]) then value["Devotion Aura"] = armor * p.auras["Armor per point"] end
+    end
+    if learned and plainNumber(p.auras["Retribution Aura"]) then
+        value["Retribution Aura"] = p.auras["Retribution Aura"]
+    end
+    for name, school in pairs(AURA_SCHOOL) do
+        local r = described(name, "(%d+) additional") or described(name, "resistance by (%d+)")
+        if not r and known(name) then return {} end
+        -- the whole aura against no aura, for its exact points: resistance stops counting at the cap
+        local v = r and p.auras[school .. " resistance +" .. r]
+        if plainNumber(v) then value[name] = v end
+    end
+    return value
+end
+
+-- Hidden buff fields can leave the previous aura cached after toggling it off.
+-- Only a complete, readable aura bar can confirm that no form is selected.
+local function stanceAuras(previous)
+    if type(GetShapeshiftFormInfo) ~= "function" then return end
+    local count = call("stance_count", GetNumShapeshiftForms)
+    if not plainNumber(count) or count < 1 or count > 10 then
+        note("stance_forms", count == 0 and "zero" or "unknown")
+        return
+    end
+    local result = {}
+    for _, a in ipairs(previous or {}) do
+        if not a.mine then result[#result + 1] = a end
+    end
+    for i = 1, count do
+        local ok, icon, active, _, id = pcall(GetShapeshiftFormInfo, i)
+        if not ok or secret(active) or type(active) ~= "boolean" then note("stance_forms", "hidden"); return end
+        local name = formAura(icon, id)
+        if not name then note("stance_forms", "unrecognized"); return end
+        if active then
+            result[#result + 1] = { name = name, mine = true, spell_id = R.book[name].spell_id }
+        end
+    end
+    note("stance_forms", "read")
+    return result
+end
+
+function R.bestAura(profile, auras, boss, attackers)
+    local taken, mine, active = {}, nil, false
+    for _, a in ipairs(auras) do
+        if ALL_AURAS[a.name] then
+            -- a lower rank of your own aura than the spellbook's counts as not running it
+            local book = R.book and R.book[a.name]
+            local lower = a.mine and book and a.spell_id and book.spell_id and a.spell_id ~= book.spell_id
+            if a.mine then
+                active = true
+                mine = (not lower) and a.name or nil
+            else taken[a.name] = true end
+        end
+    end
+    local value
+    if attackers and type(FPLGearScores) == "table" and FPLGearScores.zone and FPLGearScores.zone == R.d.zone then
+        local mixed = scoreProfile(boss and {label = boss .. " with adds"} or profile, true)
+        local window = mixed and type(mixed.add_auras) == "table" and mixed.add_auras[attackers]
+        if type(window) == "table" then
+            local specific = auraValues(window, true)
+            if next(specific) then
+                value = specific
+                note("aura_source", boss and "boss with adds" or "pack " .. attackers)
+            end
+        end
+    end
+    if not value then value = auraValues(scoreProfile(profile, true)) end
+    local best, bestValue
+    for _, name in ipairs(AURAS) do
+        local v = value[name]
+        if v and v > 0 and not taken[name] and (not bestValue or v > bestValue) then best, bestValue = name, v end
+    end
+    if not best and not active and R.book then
+        for _, name in ipairs({ "Retribution Aura", "Devotion Aura" }) do
+            if R.book[name] and not taken[name] then best = name; break end
+        end
+    end
+    R.aura = best and { name = best, value = bestValue, running = mine } or nil
+    if best and best ~= mine then return best end
+end
+
+-- Self-buffs to cast now: Righteous Fury when it is missing or near its end, and the best known blessing when
+-- the player's own is missing or near its end. A blessing type already on the player from someone else is out,
+-- and so is Kings under another percent-to-all-stats buff (a camp's Fish Bowl).
+function R.buffs(profile)
+    local now = GetTime()
+    if R.need and not R.retryAura and not R.auras_changed and R.need_profile == profile and R.need_scores == FPLGearScores
+        and now - R.need_time < 5 then return R.need end
+    local ok, need = pcall(R.checkBuffs, profile)
+    if not ok then      -- a failed read: suggest nothing rather than keep the last suggestion
+        R.need, R.aura, R.prep = nil, nil, nil
+        return {}
+    end
+    R.auras_changed, R.need_profile, R.need_scores, R.need_time = nil, profile, FPLGearScores, now
+    R.need = need
+    return R.need
+end
+
+function R.checkBuffs(profile)
+    R.blessing = nil
+    local auras = myAuras()
+    R.retryAura = nil
+    if not auras and R.book then
+        local seen = myAuras(true) or stanceAuras(R.lastAuras)
+        if seen then
+            R.lastAuraTime = GetTime()
+        elseif R.lastAuraTime and GetTime() - R.lastAuraTime < 2.5 then
+            seen, R.retryAura = R.lastAuras, true
+        end
+        R.lastAuras = seen
+        R.aura, R.prep = nil, nil
+        local name = R.lastAuras and R.bestAura(profile, R.lastAuras)
+        return name and { name } or {}
+    end
+    R.lastAuras = auras
+    if auras then R.lastAuraTime = GetTime() end
+    if not auras or not R.book then R.aura, R.prep = nil, nil; return {} end
+    -- the prep list is for a dungeon or raid; elsewhere it isn't built
+    local inside, kind
+    if IsInInstance then inside, kind = IsInInstance() end
+    if not secret(inside) and not secret(kind) and inside and (kind == "party" or kind == "raid") then
+        local okP, prep = pcall(R.prepList, profile, auras)
+        R.prep = okP and prep or nil
+    else
+        R.prep = nil
+    end
+    local need = {}
+    local function have(name, mineOnly)
+        for _, a in ipairs(auras) do
+            if a.name == name and (a.mine or not mineOnly) then return a end
+        end
+    end
+    if R.book["Righteous Fury"] then
+        local rf = have("Righteous Fury", true)
+        if not rf or (rf.left and rf.left < REFRESH_S) then table.insert(need, "Righteous Fury") end
+    end
+    local okA, aura = pcall(R.bestAura, profile, auras)
+    if not okA then R.aura, aura = nil, nil end     -- a failed aura read leaves the other buffs' checks standing
+    if aura then table.insert(need, aura) end
+    local taken, mine, allStats = {}, nil, false
+    for _, a in ipairs(auras) do
+        local kind = a.name:gsub("^Greater ", "")
+        if FALLBACK[kind] then
+            if a.mine then mine = a else taken[kind] = true end
+        elseif a.text:find("all stats", 1, true) then
+            allStats = true
+        end
+    end
+    if mine and not (mine.left and mine.left < REFRESH_S) then return need end
+    if allStats then taken["Blessing of Kings"] = true end
+    local value, source = blessingValues(profile, not mine)
+    local best, bestValue
+    for _, name in ipairs(BLESSINGS) do
+        local v = value[name]
+        if R.book[name] and not taken[name] and v and (not bestValue or v > bestValue) then best, bestValue = name, v end
+    end
+    R.blessing = best and { name = best, value = bestValue, source = source } or nil
+    if best then table.insert(need, best) end
+    return need
+end
+
+-- Consumables and armor kits worth having before a pull, from Wowhead's Forever tooltips (item and buff spell IDs).
+-- Spell power on each: all your threat is Holy, so Holy-only spell damage counts the same.
+local ELIXIRS = {
+    { name = "Elixir of Holy Power", item = 21546, buff = 1310077, buff_name = "Holy Power", level = 40, sp = 40 },
+    { name = "Greater Arcane Elixir", item = 13454, buff = 17539, level = 47, sp = 35 },
+}
+local FOODS = { { name = "Baked Salmon", item = 13935 }, { name = "Lobster Stew", item = 13933 } }
+-- Well Fed, the buff both foods give. Any Well Fed counts (1249519 is another food's): a second food replaces it.
+local FOOD = { buff = 1249520, name = "Well Fed", level = 45, sp = 28 }
+local KIT = { name = "Mystic Thick Armor Kit", item = 252462, enchant = 8489, level = 40, item_level = 25,
+    slots = { 5, 7, 10, 8 }, sp = 5, armor = 32 }
+-- the client's own slot names (INVTYPE_CHEST and so on), English when a global is missing
+local SLOT_GLOBALS = { [5] = { "INVTYPE_CHEST", "Chest" }, [7] = { "INVTYPE_LEGS", "Legs" },
+    [8] = { "INVTYPE_FEET", "Feet" }, [10] = { "INVTYPE_HAND", "Hands" } }
+local function slotName(slot)
+    local g = SLOT_GLOBALS[slot]
+    local text = g and _G[g[1]]
+    return plainString(text) and text or (g and g[2])
+end
+
+-- The item IDs the bag pass counts: the built-in list's, and the PC's consumables when its table is installed.
+-- Built once per table.
+local BUILT_IN_ITEMS = { [21546] = true, [13454] = true, [13935] = true, [13933] = true, [252462] = true }
+local prepItems, prepItemsFor = BUILT_IN_ITEMS, nil
+local function countedItems()
+    local a = advice()
+    local groups = a and type(a.consumables) == "table" and a.consumables or nil
+    if groups == prepItemsFor then return prepItems end
+    prepItems, prepItemsFor = BUILT_IN_ITEMS, groups
+    if groups then
+        prepItems = {}
+        for id in pairs(BUILT_IN_ITEMS) do prepItems[id] = true end
+        for _, g in ipairs(groups) do
+            for _, e in ipairs(type(g) == "table" and type(g.items) == "table" and g.items or {}) do
+                if type(e) == "table" and type(e.item) == "number" then prepItems[e.item] = true end
+            end
+        end
+    end
+    return prepItems
+end
+
+-- The prep items in the bags: itemID -> { count, icon }, from one pass over the bags. Nil when the bags can't be read.
+local function bagScan()
+    if not (C_Container and C_Container.GetContainerNumSlots and C_Container.GetContainerItemInfo) then return nil end
+    local found, complete = {}, true
+    local PREP_ITEMS = countedItems()
+    for bag = 0, NUM_BAG_SLOTS or 4 do
+        local okN, n = pcall(C_Container.GetContainerNumSlots, bag)
+        if not okN or not plainNumber(n) then
+            complete = false
+        else
+            for slot = 1, n do
+                local ok, info = pcall(C_Container.GetContainerItemInfo, bag, slot)
+                if not ok or secret(info) then
+                    complete = false
+                elseif type(info) == "table" then
+                    local id = info.itemID
+                    if not plainNumber(id) or (PREP_ITEMS[id] and not plainNumber(info.stackCount)) then
+                        complete = false
+                    elseif PREP_ITEMS[id] then
+                        local f = found[id] or { count = 0 }
+                        f.count = f.count + info.stackCount
+                        if plainNumber(info.iconFileID) then f.icon = info.iconFileID end
+                        found[id] = f
+                    end
+                end
+            end
+        end
+    end
+    return found, complete
+end
+
+-- How many of an item are in the bags (nil when unreadable), and its icon.
+local function bagCount(bags, itemID)
+    if not bags then return nil end
+    local f = bags[itemID]
+    local count, icon = f and f.count or 0, f and f.icon
+    if not icon and C_Item and C_Item.GetItemInfo then
+        local ok, _, _, _, _, _, _, _, _, _, tex = pcall(C_Item.GetItemInfo, itemID)
+        if ok and plainNumber(tex) then icon = tex end
+    end
+    return count, icon
+end
+
+-- The enchant field of an equipped item's link: a number, 0 for none, nil when the link can't be read.
+local function slotEnchant(slot)
+    local ok, link = pcall(GetInventoryItemLink, "player", slot)
+    if not ok or not plainString(link) then return nil, nil end
+    return tonumber(link:match("item:%d+:(%d*)")) or 0, link
+end
+
+-- The PC's consumable groups, one line for each group with none of its buffs up: the most valuable of its items
+-- in the bags, or with none of them there the item the PC's buying order names (g.buy), with count 0. One of a
+-- group is up at a time, so a lower one that is up is left alone. Items above the player's level are left out.
+-- value is the PC's, in Stamina equivalents on its general score.
+local function advisedPrep(groups, level, has, fed, bags, out)
+    for _, g in ipairs(groups) do
+        if type(g) == "table" and type(g.items) == "table" then
+            local up = g.kind == "food" and fed
+            if g.kind == "weapon" then
+                -- An oil is a temporary enchant on the main hand, not a buff. A failed or hidden read names no oil.
+                up = true
+                if type(GetWeaponEnchantInfo) == "function" then
+                    local ok, oiled = pcall(GetWeaponEnchantInfo)
+                    if ok and not secret(oiled) then up = oiled and true or false end
+                end
+            end
+            local best, buy
+            for _, e in ipairs(g.items) do
+                if type(e) == "table" and type(e.item) == "number" and type(e.name) == "string" then
+                    if e.buff and has[e.buff] then up = true end
+                    if type(e.level) == "number" and level >= e.level then
+                        local count, icon = bagCount(bags, e.item)
+                        local value = type(e.value) == "number" and e.value or nil
+                        if (count or 0) > 0 and (not best or (value or 0) > (best.value or 0)) then
+                            best = { kind = g.kind, name = e.name, icon = icon, count = count, value = value }
+                        end
+                        if e.item == g.buy then
+                            buy = { kind = g.kind, name = e.name, icon = icon, count = 0, value = value }
+                        end
+                    end
+                end
+            end
+            if not up and (best or buy) then table.insert(out, best or buy) end
+        end
+    end
+end
+
+-- What is missing for the next pull: { kind, name, icon, count, slot, slot_name, value, known }, what the bags
+-- hold first, then best value first. The consumables are the PC's groups when its advice table is installed, and
+-- the built-in elixirs and food otherwise. A built-in value is in Stamina equivalents with the pull size's weights
+-- (nil without them). A kit's value is net of the enchant it replaces, from the PC's table when the enchant is
+-- still the one it saw (nil otherwise).
+function R.prepList(profile, auras)
+    if R.savedSettings().prep == false then return nil end
+    local level = UnitLevel("player")
+    if not plainNumber(level) then return nil end
+    local p = scoreProfile(profile)
+    local w = p and type(p.weights) == "table" and p.weights or nil
+    local sp = w and plainNumber(w["Spell power"]) and w["Spell power"] or nil
+    local has = {}
+    local fed = false
+    for _, a in ipairs(auras) do
+        local key = a.spell_id or a.name
+        if key then has[key] = true end
+        if a.name == FOOD.name or a.spell_id == 1249519 then fed = true end
+    end
+    -- the bag pass is kept until a bag event, when the client sends them (BAG_UPDATE_DELAYED, seen on Forever)
+    -- a pass with a failed read is used once and not kept
+    local bags, complete = R.bag_events and R.bags, true
+    if not bags then bags, complete = bagScan() end
+    if R.bag_events and complete then R.bags = bags end
+    local out = {}
+    local a = advice()
+    local groups = a and type(a.consumables) == "table" and a.consumables or nil
+    if groups then
+        advisedPrep(groups, level, has, fed or has[FOOD.buff], bags, out)
+    else
+        for _, e in ipairs(ELIXIRS) do
+            if level >= e.level and not has[e.buff] and not has[e.buff_name or e.name] then
+                local count, icon = bagCount(bags, e.item)
+                table.insert(out, { kind = "elixir", name = e.name, icon = icon, count = count or 0,
+                    value = sp and e.sp * sp })
+            end
+        end
+        if level >= FOOD.level and not has[FOOD.buff] and not fed then
+            local best
+            for _, f in ipairs(FOODS) do
+                local count, icon = bagCount(bags, f.item)
+                if not best or (count or 0) > best.count then
+                    best = { kind = "food", name = f.name, icon = icon, count = count or 0, value = sp and FOOD.sp * sp }
+                end
+            end
+            table.insert(out, best)
+        end
+    end
+    if level >= KIT.level then
+        local count, icon = bagCount(bags, KIT.item)
+        local kits = p and type(p.kits) == "table" and p.kits or {}
+        for _, slot in ipairs(KIT.slots) do
+            local enchant, link = slotEnchant(slot)
+            local ilvl = link and C_Item and C_Item.GetDetailedItemLevelInfo and select(2, pcall(C_Item.GetDetailedItemLevelInfo, link))
+            local pc = kits[slot]
+            local value = type(pc) == "table" and pc.enchant == enchant and plainNumber(pc.value) and pc.value or nil
+            -- a kit worth no more than the enchant it would replace isn't listed; another enchant the PC hasn't
+            -- valued is listed as unknown, so the panel says to check it rather than to replace it
+            if link and enchant ~= KIT.enchant and (not plainNumber(ilvl) or ilvl >= KIT.item_level)
+                and not (value and value <= 0) then
+                local known = plainNumber(ilvl) and (enchant == 0 or value ~= nil) or false
+                table.insert(out, { kind = "kit", name = KIT.name, icon = icon, count = count or 0, slot = slot,
+                    slot_name = slotName(slot), value = value, known = known })
+            end
+        end
+    end
+    table.sort(out, function(a, b)
+        local ia, ib = (a.count or 0) > 0, (b.count or 0) > 0
+        if ia ~= ib then return ia end          -- what can be used now comes first
+        if (a.value ~= nil) ~= (b.value ~= nil) then return a.value ~= nil end
+        if a.value and b.value and a.value ~= b.value then return a.value > b.value end
+        if (a.slot or 0) ~= (b.slot or 0) then return (a.slot or 0) < (b.slot or 0) end
+        return tostring(a.name) < tostring(b.name)
+    end)
+    return #out > 0 and out or nil
+end
+
+-- The next talent of the PC's order while a point it expects by this level is unspent, such as "Iron Creed 2/3";
+-- nil otherwise. The ranks are the newest snapshot's (one is taken a few seconds after a level-up and after each
+-- talent change), so this calls no talent API. Nil too when the saved build has left the order: a point went
+-- elsewhere, and the PC searches a new order at its next refresh.
+function R.talentHint()
+    local a = advice()
+    local plan = a and a.talents
+    local db = ForeverProtLoggerDB
+    local snaps = type(db) == "table" and db.snapshots
+    local snap = type(snaps) == "table" and snaps[#snaps]
+    local level = UnitLevel("player")
+    if type(plan) ~= "table" or type(plan.steps) ~= "table" or type(plan.points) ~= "number"
+        or type(snap) ~= "table" or not plainNumber(level) then return nil end
+    -- kept until the table, the newest snapshot or the level changes
+    if R.hint_plan == plan and R.hint_snap == snap and R.hint_level == level then return R.hint end
+    R.hint_plan, R.hint_snap, R.hint_level, R.hint = plan, snap, level, nil
+    local talents = snap.talents
+    local nodes = type(talents) == "table" and talents.nodes
+    if type(nodes) ~= "table" or talents.staged == true then return nil end
+    if type(snap.header) ~= "table" or snap.header.guid ~= a.character_guid then return nil end
+    local rank, spent = {}, 0
+    for _, n in ipairs(nodes) do
+        if type(n) == "table" and type(n.name) == "string" and type(n.rank) == "number" then
+            rank[n.name] = n.rank
+            spent = spent + n.rank
+        end
+    end
+    local due = plan.points
+    for _, step in ipairs(plan.steps) do
+        if type(step) ~= "table" or type(step.level) ~= "number" or type(step.rank) ~= "number"
+            or type(step.name) ~= "string" then return nil end
+        if step.level <= level then due = due + 1 end
+    end
+    local taken = spent - plan.points
+    if taken < 0 or spent >= due then return nil end
+    for i, step in ipairs(plan.steps) do
+        local have = rank[step.name] or 0
+        if i <= taken then
+            if have < step.rank then return nil end             -- a point went elsewhere
+        else
+            if have ~= step.rank - 1 then return nil end        -- a later step was taken first
+            R.hint = step.name .. " " .. step.rank .. (type(step.max) == "number" and ("/" .. step.max) or "")
+            return R.hint
+        end
+    end
+    return nil
+end
+
+L.myAuras, L.ALL_AURAS, L.stanceAuras = myAuras, ALL_AURAS, stanceAuras

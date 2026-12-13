@@ -15,7 +15,7 @@ VIEW = os.path.join(ADDON_DIR, "RotationFrame.lua")
 class StyledBase(Base):
     def start(self, prelude="", data=True, level=None, unverified=True):
         from harness import Game
-        self.g = Game(addon_files=[*CORE_FILES, ROTATION, VIEW], prelude=prelude, unverified=unverified)
+        self.g = Game(addon_files=[*CORE_FILES, *ROTATION, VIEW], prelude=prelude, unverified=unverified)
         if data:
             self.install(level)
         self.g.login()
