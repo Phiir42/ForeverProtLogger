@@ -225,7 +225,7 @@ class ScorePipeline(unittest.TestCase):
         self.python("fpl_export.py", "--sv", sv, "--snapshot", 9, "--since", "2026-12-09T02:04", "--until", "2026-12-09T02:30",
                     "--instance", "Zul'Farrak", "--no-diff", "--out", self.out)
         self.python("build_item_scores.py", "--inputs", self.out, "--sv", sv, "--out",
-                    self.score_file)
+                    self.score_file, "--history", self.out.with_name("absent-history.json"))
         self.install()
         cape = next(i for i in snap["bags"]["gear"] if i["name"] == "South Seas Shroud")
         game = self.game(snap)

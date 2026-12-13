@@ -1874,7 +1874,7 @@ class RotationDisplay(Base):
         g.setTarget({"classification": "worldboss"})
         g.enter_combat()
         self.assertEqual(self.text("title"), "FPL rotation: Single boss")
-        self.assertEqual(self.text("next"), "Next: Seal of the Crusader")
+        self.assertEqual(self.text("next"), "Next: Seal of Fury")
         g.slash("/fpl rotation")
         self.assertFalse(g.G.FPLRotation.ui.frame.IsShown(g.G.FPLRotation.ui.frame))
 

@@ -260,13 +260,16 @@ end
 
 local function opener(profile, d, now)
     R.kept = nil
-    if profile.kind ~= "boss" or profile.generic then return end
-    local name = profile.opening and profile.opening.seal or profile.priority[1]
+    local single = profile.kind == "pack" and profile.max == 1
+    if single and not R.canCrusade(d) then return end
+    if not single and profile.kind ~= "boss" then return end
+    local name = single and CRUSADER or (profile.opening and profile.opening.seal or profile.priority[1])
     if not SEALS[name] or not d.spells[name] then return end
     syncSeal(now)
     local mana = call("opener_mana", UnitPower, "player", 0)
     local points = profile.opening and profile.opening.by_mana
     local active = R.casts.seal and R.casts.seal > now + 1.5 and R.casts.seal_name
+    if single and active == FURY then name = FURY end
     if points and active == FURY then
         name, points = FURY, profile.opening.with_fury
     elseif points and active == CRUSADER and d.spells[active] then
@@ -296,6 +299,10 @@ local function opener(profile, d, now)
         if cheapest and active ~= name and d.spells[name].cost and d.spells[name].cost + cheapest > mana
             and alternative and alternative.cost and (active == other and 0 or alternative.cost) + cheapest <= mana
             and (active == other or usable(alternative) ~= false) then name = other end
+    end
+    if name == CRUSADER and not R.canCrusade(d) then
+        if not d.spells[FURY] then return end
+        name = FURY
     end
     local ready = active == name
     -- The first Judgement can arrive before PLAYER_REGEN_DISABLED.
@@ -422,11 +429,13 @@ function R.refresh()
     end
     local i = 0
     if plain then
-        for n, name in ipairs(profile.priority) do
-            i = i + 1
-            if i > LINES then break end
-            local color = name == pick and "|cff40ff60" or "|cffd0d0d0"
-            lines[i]:SetText(string.format("%s%d. %s|r |cff909090%s|r", color, n, name, WHEN[name] or ""))
+        for _, name in ipairs(profile.priority) do
+            if name ~= CRUSADER or R.canCrusade(d) then
+                i = i + 1
+                if i > LINES then break end
+                local color = name == pick and "|cff40ff60" or "|cffd0d0d0"
+                lines[i]:SetText(string.format("%s%d. %s|r |cff909090%s|r", color, i, name, WHEN[name] or ""))
+            end
         end
         if profile.reserve_shield and i < LINES then
             i = i + 1

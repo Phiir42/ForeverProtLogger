@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.5.70 (2026-12-13)
+
+- Crusader requires an elite, rare elite or world boss with a recorded median lifetime of at least 15 seconds.
+- Pack gear scores use cumulative pull durations and starting mana. Simulated blocks determine damage left
+  after blocking and whether Retribution Aura answers a block.
+- The gear comparison reports each stat's survival, threat and damage effects in both models.
+  The replay report compares observed error with simulated variation and separates pulls with other absorbs.
+
 ## 2026-12-13: pack gear scores use the enemy of all recorded dungeon pulls
 
 - `build_item_scores.py` scores the 1, 2-4 and 5+ attacker profiles against the enemy level, swing damage, swing

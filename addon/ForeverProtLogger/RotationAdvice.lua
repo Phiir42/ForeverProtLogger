@@ -282,6 +282,15 @@ local function sealPlan(rows, up, pct, left)
     if lowShort and lowLong and highShort and highLong then return plan end
 end
 
+-- The single-target comparison in docs/parser-validation.md gains 13 to 16% threat from 15 seconds.
+function R.canCrusade(d)
+    local class = call("boss", UnitClassification, "target")
+    if class ~= "elite" and class ~= "rareelite" and class ~= "worldboss" then return false end
+    local name = call("boss_name", UnitName, "target")
+    local row = plainString(name) and d.lifetimes and d.lifetimes[name]
+    return row and plainNumber(row.seconds) and row.seconds >= 15
+end
+
 local function sealOrder(d, now, seal, debuff, left, mana)
     local p = R.pull
     if not p or p.attackers ~= 1 or not mana or not d.seal_rows or #d.seal_rows == 0 then return end
@@ -304,7 +313,7 @@ local function sealOrder(d, now, seal, debuff, left, mana)
     elseif tanking and left >= 5 and not debuff and (not seal or seal == FURY)
         and not (p.setupJudged and p.setupJudged[guid]) then
         local best = sealPlan(d.seal_rows, seal == FURY, pct, left)
-        local candidate = best == "Crusader" and CRUSADER or
+        local candidate = best == "Crusader" and left >= 15 and R.canCrusade(d) and CRUSADER or
             ((best == "Wisdom" or best == "Hold" or (best == "Late" and seal == FURY and pct <= 30 and left >= 15)) and WISDOM)
         local rule = candidate and d.spells[candidate]
         if rule and rule.cost and d.spells[FURY] and d.spells[FURY].cost then
@@ -524,6 +533,7 @@ local function choose(preview, paired, keep, first)
     for _, name in ipairs(pkProfile.priority) do
         local rule = pkD.spells[name]
         local skip = pkUsed[name] or not rule or onCooldown(name, rule, pkNow)
+        if name == CRUSADER and not R.canCrusade(pkD) then skip = true end
         if paired and rule then
             if paired == "global" then
                 skip = skip or rule.gcd ~= true
@@ -596,7 +606,7 @@ function R.pick(profile, d, now)
     -- range. The profile's first seal is the one its order was searched with.
     if pkTarget and not R.pull and not pkSeal then
         for _, name in ipairs(profile.priority) do
-            local rule = SEALS[name] and d.spells[name]
+            local rule = SEALS[name] and (name ~= CRUSADER or R.canCrusade(d)) and d.spells[name]
             if rule and affordable(rule) and not onCooldown(name, rule, now) then
                 R.reason = "Before the pull, then Judgement"
                 return name

@@ -1042,7 +1042,7 @@ def complete_profiles(result, character, enemies=None, sessions=None):
                                               model_mobs=band["mobs"])
             profiles[name] = dict(base, priority=order, reserve=band["choice"]["reserve"])
     return dict(result, profiles=profiles, plans=plans, encounter_plans=measured, opening_plans=openings,
-                cumulative=cumulative)
+                lifetimes=rotation_cumulative.lifetimes(sessions, character.char["LEVEL"]), cumulative=cumulative)
 
 
 def ground_plan_report(result):
@@ -1160,7 +1160,8 @@ def addon_data(result, consts, spells):
     # Every active spell the model saw, so the addon can name abilities learned since.
     return dict(zone=result["zone"], level=result["level"], snapshot_id=result["snapshot"],
                 guid=consts["character"]["guid"], combat_levels=result["combat_levels"], profiles=profiles, spells=rules,
-                known=sorted(spells), seal_rows=seal_rows, plans=_live_plans(result.get("plans", {})),
+                known=sorted(spells), lifetimes=result.get("lifetimes", {}),
+                seal_rows=seal_rows, plans=_live_plans(result.get("plans", {})),
                 encounter_plans=_live_plans(result.get("encounter_plans", {})),
                 opening_plans={name: _live_plans(starts) for name, starts in result.get("opening_plans", {}).items()})
 

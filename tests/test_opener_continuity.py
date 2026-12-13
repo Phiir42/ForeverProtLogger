@@ -12,6 +12,7 @@ class OpenerContinuity(StyledBase):
         g.G.power = power
         g.lua.execute("""
             local d = FPLRotationData
+            d.lifetimes = {["Ghamoo-ra"]={seconds=20}}
             d.profiles[1].label = "Ghamoo-ra"
             d.profiles[1].opening = {seal="Seal of the Crusader",
                 by_mana={[50]="Seal of Fury", [100]="Seal of the Crusader"}}

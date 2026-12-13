@@ -46,6 +46,7 @@ class RestrictedAuras(unittest.TestCase):
     def test_hidden_expiration_keeps_the_observed_timer_until_removal(self):
         g, r = self.g, self.rotation
         g.lua.execute("""
+            FPLRotation.d.lifetimes = {["Ghamoo-ra"]={seconds=15}}
             local boss = FPLRotation.d.profiles[1]
             boss.label, boss.opening = "Ghamoo-ra", {seal = "Seal of the Crusader"}
             local read = C_UnitAuras.GetAuraDataByIndex
@@ -57,7 +58,7 @@ class RestrictedAuras(unittest.TestCase):
                 return a
             end
         """)
-        g.setTarget(dict(name="Ghamoo-ra"))
+        g.setTarget(dict(name="Ghamoo-ra", classification="elite"))
         spell = r.book["Seal of the Crusader"].spell_id
         g.addAura(dict(name="Seal of the Crusader", spellId=spell, duration=30))
         self.assertEqual(self.refresh().name, "Judgement")

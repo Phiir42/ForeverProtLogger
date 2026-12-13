@@ -269,7 +269,7 @@ function R.rebuild()
     R.book, R.slots_changed, R.beforeMana = book, true, nil
     R.d = { profiles = profiles, spells = spells, new = new, from_pc = pc ~= nil, level = base.level,
         snapshot_id = base.snapshot_id, book = book ~= nil, seal_rows = base.seal_rows,
-        ground_ranks = base.ground_ranks, zone = base.zone, enemies = base.enemies,
+        ground_ranks = base.ground_ranks, zone = base.zone, enemies = base.enemies, lifetimes = base.lifetimes,
         reserve = trash and trash.sustain and trash.sustain.spend, openingPlans = base.opening_plans ~= nil }
     R.dirty = true
     return R.d

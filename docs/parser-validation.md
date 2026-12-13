@@ -1,5 +1,86 @@
 # parse_combatlog.py vs the stat-weight doc (2026-12-08)
 
+## Gear and replay checks, 13 December 2026
+
+Snapshot 152 at level 49. The archive held 32 sessions. The cumulative filter kept 968 pulls.
+The pack bands had 138, 377 and 328 pulls (weights 13.0, 77.7 and 91.3).
+The boss band had 125 (weight 26.5), including 66 with adds, 36 with different pull and kill boundaries
+and one without a confirmed kill. Only 22 were clean single-boss kills. Of six boss pulls at enemy level
+44 or higher, only one Overseer Mugg kill met that definition. Rejoining the 9 December backup's pulls to
+the current sheet after matching snapshot dates and hashes scored 17 Zul'Farrak pulls at median enemy level
+45. Gahz'rilla's kill and pull ended apart. Its gear comparison stays separate from clean boss estimates.
+
+### Item stat changes
+
+Each cell gives the unadjusted rate estimate / event simulation for 100 times the change in log(HP / melee
+damage per second). Higher means longer survival. Each band used 24 equally weighted shapes from the history.
+Each stat used 200 runs per shape with common seeds across swaps. The rate model allocates casts by mana
+and the event model follows the cumulative order. Both keep the average living count for the full shape.
+The comparison excludes non-melee damage, stacking health and set healing. A value here is a model
+comparison, not a measured effect of equipping an item.
+
+| Added | 1 attacker | 2-4 attackers | 5+ attackers | Boss encounters |
+|---|---:|---:|---:|---:|
+| 10 Stamina | +3.613 / +3.613 | +3.613 / +3.613 | +3.613 / +3.613 | +3.613 / +3.613 |
+| 5 Defense | +2.899 / +3.185 | +1.441 / +1.563 | +1.752 / +1.801 | +1.452 / +1.591 |
+| 100 Armor | +3.217 / +2.096 | +1.803 / +1.854 | +2.141 / +1.992 | +1.833 / +1.942 |
+| 10 Spell power | +1.300 / +1.311 | +0.325 / +0.500 | +0.392 / +0.470 | +0.356 / +0.476 |
+| 20 Attack power | +0.000 / +0.000 | +0.000 / +0.000 | +0.000 / +0.000 | +0.000 / +0.000 |
+| 10 Strength | +1.121 / +0.310 | +0.354 / +0.345 | +0.582 / +0.456 | +0.381 / +0.377 |
+| 10 Agility | +2.430 / +2.355 | +1.303 / +1.387 | +1.551 / +1.443 | +1.303 / +1.371 |
+| 1 Hit (1%) | +0.000 / +0.000 | +0.000 / +0.000 | +0.000 / +0.000 | +0.011 / +0.004 |
+| 1 Expertise (1%) | +0.824 / +1.037 | +0.207 / +0.449 | +0.249 / +0.349 | +0.227 / +0.412 |
+| 1 Crit (1%) | +0.352 / +0.329 | +0.088 / +0.127 | +0.107 / +0.132 | +0.097 / +0.181 |
+| 1 Dodge (1%) | +2.947 / +3.031 | +1.540 / +1.565 | +1.827 / +1.861 | +1.550 / +1.634 |
+| 1 Parry (1%) | +2.947 / +3.039 | +1.540 / +1.585 | +1.827 / +1.848 | +1.550 / +1.652 |
+| 1 Block (1%) | +2.650 / +2.840 | +0.697 / +0.854 | +1.115 / +1.241 | +0.756 / +0.882 |
+| 10 Block value | +15.638 / +4.486 | +9.648 / +9.284 | +12.268 / +7.821 | +10.399 / +9.842 |
+| 10 Intellect | +0.072 / +0.219 | +0.018 / +0.045 | +0.022 / +0.962 | +0.020 / +0.128 |
+| 10 Spirit | +0.000 / +0.021 | +0.000 / +0.030 | +0.000 / +0.128 | +0.000 / +0.003 |
+| 5 MP5 | +0.000 / +0.044 | +0.000 / +0.159 | +0.000 / +0.620 | +0.000 / +0.043 |
+| 1 Spell crit (1%) | +0.352 / +0.329 | +0.088 / +0.127 | +0.107 / +0.132 | +0.097 / +0.181 |
+
+The rate model subtracted block value from one fixed swing. In the event simulation a weak swing can
+already be fully blocked or absorbed. Retribution Aura requires damage left after both, as measured
+on 663 damaging and 211 fully stopped swings below. Gear scoring samples the amount before block and
+the available Light's Fury pool from the event simulation. At each armor and block value it averages
+the positive remainder and counts the share above zero. It adds back the baseline absorbed amount
+because the rate model already deducts seal absorption. This holds the pool fixed per swing. A full
+replay also changes how much of that pool reaches the next swing.
+
+The pack calculation sampled 40 runs per shape (2,604 / 9,763 / 26,411 blocks). Adding 10 block value
+then gave 3.23 / 9.31 / 6.17 survival points and -0.78% / -0.39% / -2.65% threat. The 200-run event
+comparison gave 4.49 / 9.28 / 7.82 and -0.73% / -0.37% / -2.81%. The block approximation still
+underestimates survival in the first and last bands. A repeated 20-run event comparison gave
+4.33 / 9.33 / 7.87. Do not extrapolate the correction to a boss from these packs.
+
+Mana remains unresolved. In the boss band 10 Intellect gave +2.35% threat by rate and +0.24% by events.
+The difference depends on cast timing and which spells the budget buys. The two models also disagree
+on Spirit and MP5. Check against the mana probes before changing the spending rules.
+
+### Crusader and melee damage
+
+The archive supplied 3,226 recorded lifetimes for 356 names. Of those names 299 met the 15 second
+threshold from the single-target threat comparison below. The client separately checks classification.
+The level-weighted median includes time spent alive while the group attacks another enemy. Missing
+deaths are excluded. The estimate can be based on one kill and does not measure remaining health.
+
+With the intact 9 December snapshot 2, 300 replays of each Zul'Farrak pull gave the following results.
+Variation is the mean absolute distance of each simulated outcome from the mean of all the other runs
+of that pull, summed across pulls and divided by total logged damage. It estimates the spread expected
+even if the model were correct. It cannot be subtracted from absolute error to estimate bias.
+
+| Pulls | Logged melee | Simulated | Bias | Absolute error | Variation |
+|---|---:|---:|---:|---:|---:|
+| All 17 | 57,039 | 57,689 | +1.1% | 12.2% | 7.9% |
+| 3 with Templar's Bulwark | 19,151 | 21,784 | +13.7% | 13.7% | 7.0% |
+| 14 without it | 37,888 | 35,905 | -5.2% | 11.4% | 8.3% |
+
+The simulator omits Bulwark and the log does not separate its absorb. Opposite errors partly cancel
+in the total. Without Bulwark, Light's Fury absorbed 3,927 simulated against 4,496 logged. Over all
+17 pulls the simulator produced 262 blocks against 244 and 54 dodges against 43. These discrepancies
+do not justify scaling all incoming damage by a constant.
+
 ## Ability values and fight conditions behind the ability orders, 13 December 2026
 
 Level 49, 67 spell power, 429 attack power. Counts are from all 31 combat logs (1,530 pulls) unless a line

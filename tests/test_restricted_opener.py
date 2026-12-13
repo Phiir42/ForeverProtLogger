@@ -12,6 +12,7 @@ class RestrictedOpener(StyledBase):
         g.lua.execute("""
             local d = FPLRotationData
             d.profiles[1].label = "Ghamoo-ra"
+            d.lifetimes = {["Ghamoo-ra"]={seconds=15}}
             d.profiles[1].opening = {seal="Seal of the Crusader"}
             d.spells["Seal of the Crusader"].cost = 112
             d.spells.Judgement.cost = 65
@@ -19,8 +20,34 @@ class RestrictedOpener(StyledBase):
             UnitPower = function() return power end
             FPLRotation.rebuild()
         """)
-        g.setTarget({"name": "Ghamoo-ra"})
+        g.setTarget({"name": "Ghamoo-ra", "classification": "elite"})
         return g
+
+    def test_crusader_needs_a_long_lived_elite_or_boss(self):
+        g = self.boss(500)
+        for kind in ("normal", "rare", "elite", "rareelite", "worldboss"):
+            for lifetime in (14.99, 15):
+                g.G.FPLRotation.d.lifetimes["Ghamoo-ra"].seconds = lifetime
+                g.setTarget(dict(name="Ghamoo-ra", classification=kind))
+                allow = lifetime >= 15 and kind in ("elite", "rareelite", "worldboss")
+                self.assertEqual(self.state().name, CRUSADER if allow else "Seal of Fury")
+        g.lua.execute('UnitName = function() return Mock.secret("string", "target") end')
+        self.assertNotEqual(self.state().name, CRUSADER)
+        self.assertEqual(g.errors, [])
+
+    def test_pack_preview_for_known_elite_switches_back_on_normal_target(self):
+        g = self.boss(500)
+        g.lua.execute("""
+            FPLRotation.d.reserve = 200
+            FPLRotation.d.lifetimes.Guard = {seconds=21, kills=3}
+        """)
+        g.setTarget(dict(name="Guard", classification="elite"))
+        self.assertEqual(self.state().name, CRUSADER)
+        g.setTarget(dict(name="Guard", classification="normal"))
+        self.assertEqual(self.state().name, "Seal of Fury")
+        g.setTarget(dict(name="Unknown", classification="elite"))
+        self.assertEqual(self.state().name, "Seal of Fury")
+        self.assertEqual(g.errors, [])
 
     def test_mana_grid_keeps_the_prepaid_seal_and_falls_back_between_conflicting_points(self):
         g = self.boss(400)

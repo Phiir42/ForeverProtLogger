@@ -116,7 +116,11 @@ The generator fills missing pull sizes from your character export. See the
 
 ## Before the pull
 
-With pull size on Auto, target a living hostile boss to preview its opening seal. The simulator compares Crusader and Fury at different mana levels one global cooldown before contact. It accounts for the cost saved by keeping an active Fury. When mana is hidden, the panel keeps an existing Fury or Crusader and otherwise uses the full-mana choice. Once the recommended seal is active, the panel suggests Judgement on pull. The addon never casts for you.
+With pull size on Auto, target a living hostile elite or boss to preview its opening seal.
+Crusader needs a readable elite, rare elite or world boss classification and a level-weighted median lifetime
+of at least 15 seconds for that enemy name. An unknown name or hidden classification rules out Crusader.
+The lifetime runs from first contact to death, including time before the group focused that enemy.
+For a named boss with a mana table, the panel also checks your available mana. The simulator compares Crusader and Fury at different mana levels one global cooldown before contact. It accounts for the cost saved by keeping an active Fury. When mana is hidden, the panel keeps an eligible active seal and otherwise uses the full-mana choice. Once the recommended seal is active, the panel suggests Judgement on pull. The addon never casts for you.
 
 With Seal of Fury active, a plus sign between two abilities means you can press the two highlighted buttons together. The panel can pair either Judgement with Holy Strike, Holy Shield or Consecration. When mana is hidden, both spells must be usable. Two paid spells can appear together only when full-rank Consecration is usable and its verified cost covers both spells and any Consecration reserve.
 

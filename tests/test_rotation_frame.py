@@ -541,10 +541,11 @@ class StyledDisplay(StyledBase):
         g.lua.execute("""
             local boss = FPLRotationData.profiles[1]
             boss.label, boss.npcs = "Ghamoo-ra", {4887}
+            FPLRotationData.lifetimes = {["Ghamoo-ra"]={seconds=15}}
             boss.opening = {seal="Seal of the Crusader"}
             FPLRotation.rebuild()
         """)
-        g.setTarget(dict(name="Ghamoo-ra", guid="Creature-0-6827-48-11712-4887-00001"))
+        g.setTarget(dict(name="Ghamoo-ra", classification="elite", guid="Creature-0-6827-48-11712-4887-00001"))
         self.assertEqual(self.state().name, "Seal of the Crusader")
         self.assertEqual(g.lua.eval("FPLRotationView.ui.header:GetText()"), "GHAMOO-RA")
         g.lua.execute('UnitCastingInfo = function() return "Hearthstone" end')
@@ -552,7 +553,7 @@ class StyledDisplay(StyledBase):
         g.lua.execute('UnitCastingInfo = function() end')
         g.clearTarget()
         self.assertNotEqual(self.state().name, "Seal of the Crusader")
-        g.setTarget(dict(name="Ghamoo-ra"))
+        g.setTarget(dict(name="Ghamoo-ra", classification="elite"))
         self.cast("Seal of the Crusader")
         self.assertEqual(self.state().name, "Judgement")
         self.assertIn("On pull", self.state().sub)
@@ -574,7 +575,7 @@ class StyledDisplay(StyledBase):
             FPLRotation.rebuild()
         """)
         self.cast("Seal of Fury")
-        g.setTarget(dict(name="Ghamoo-ra"))
+        g.setTarget(dict(name="Ghamoo-ra", classification="elite"))
         self.assertEqual(self.state().sub, "On pull with Seal of Fury")
         g.lua.execute("UnitPower = function() return nil end")
         g.enter_combat()
@@ -588,6 +589,7 @@ class StyledDisplay(StyledBase):
         g.lua.execute("""
             local d = FPLRotationData
             d.profiles[1].label = "Ghamoo-ra"
+            d.lifetimes = {["Ghamoo-ra"]={seconds=15}}
             d.profiles[1].opening = {seal="Seal of the Crusader"}
             d.spells["Seal of the Crusader"].cost = 112
             d.spells.Judgement.cost = 65
@@ -595,7 +597,7 @@ class StyledDisplay(StyledBase):
             UnitPower = function() return 130 end
             FPLRotation.rebuild()
         """)
-        g.setTarget(dict(name="Ghamoo-ra"))
+        g.setTarget(dict(name="Ghamoo-ra", classification="elite"))
         self.assertEqual(self.state().name, "Seal of the Crusader")
         self.cast("Swift Judgement")
         self.assertIn("Wait for mana", self.state().sub)

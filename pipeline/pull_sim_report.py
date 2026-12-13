@@ -365,7 +365,11 @@ def compare(obs, results, setup, encounter, start):
             value = seen(obs)
         if label == "Absorbed by Light's Fury" and obs["other_absorb"]:
             value = None
-        stats = ps._stats([run(r) for r in results])
+        samples = [run(r) for r in results]
+        stats = ps._stats(samples)
+        # A single observed fight is one draw. Compare each simulated draw to the mean of all the others.
+        if len(samples) > 1:
+            stats["expected_absolute_error"] = sum(abs(x - stats["mean"]) for x in samples) / (len(samples) - 1)
         rows[label] = dict(log=value, **stats)
     return rows
 
@@ -428,7 +432,7 @@ def validate(data, db, consts, paths, formulas=True, runs=200, seed=0, which="re
             enemies=len(encounter.mobs), levels=row["levels"], start_mana=start.mana,
             rows=compare(obs, results, setup, encounter, start),
             notes=row["notes"] + [f"{name} absorbed damage the simulation takes" for name in obs["other_absorb"]],
-            other_damage=obs["damage"]["other"], other_taken=obs["other"],
+            other_damage=obs["damage"]["other"], other_taken=obs["other"], other_absorbs=obs["other_absorb"],
             issues={k: v / len(results) for k, v in issues.items()}))
     return dict(pulls=pulls, summary=summarize(pulls), runs=runs, formulas=formulas, level=ch.char["LEVEL"],
                 snapshot=data["snapshot"]["id"], zone=data["selection"].get("instance"))
@@ -447,7 +451,10 @@ def summarize(pulls):
         inside = sum(1 for r in rows if r["p5"] - 1e-9 <= r["log"] <= r["p95"] + 1e-9)
         # how far the log is from the simulated mean, in simulated standard deviations (1 if the spread is right)
         z = [(r["log"] - r["mean"]) / r["sd"] for r in rows if r["sd"] > 0]
-        out[label] = dict(pulls=len(rows), log=log, sim=sim, bias=(sim / log - 1) if log else None,
+        expected = None
+        if log and all("expected_absolute_error" in r for r in rows):
+            expected = sum(r["expected_absolute_error"] for r in rows) / log
+        out[label] = dict(pulls=len(rows), log=log, sim=sim, expected_error=expected, bias=(sim / log - 1) if log else None,
                           error=sum(errors) / log if log else None, inside=inside / len(rows),
                           z_rms=(sum(v * v for v in z) / len(z)) ** 0.5 if z else None)
     return out
@@ -463,15 +470,17 @@ def validation_lines(result, name):
              "and the size of their hits before armor, your casts, the stretches without your melee, who stood in "
              "Consecration, and mana from outside. Simulated: every hit, miss, crit, block, proc, absorb and mana "
              "refund.", "",
-             "| Measure | Log, all pulls | Simulated | Bias | Typical error per pull | Pulls inside the 5-95% range |",
-             "|---|---:|---:|---:|---:|---:|"]
+             "| Measure | Log, all pulls | Simulated | Bias | Typical error per pull | Simulated variation | Pulls inside the 5-95% range |",
+             "|---|---:|---:|---:|---:|---:|---:|"]
     for label, s in result["summary"].items():
+        variation = f"{s['expected_error']:.1%}" if s.get("expected_error") is not None else "n/a"
         bias = f"{s['bias']:+.1%}" if s["bias"] is not None else "n/a"
         error = f"{s['error']:.1%}" if s["error"] is not None else "n/a"
-        lines.append(f"| {label} | {s['log']:,.0f} | {s['sim']:,.0f} | {bias} | {error} | "
+        lines.append(f"| {label} | {s['log']:,.0f} | {s['sim']:,.0f} | {bias} | {error} | {variation} | "
                      f"{s['inside']:.0%} of {s['pulls']} |")
     lines += ["", "Bias is the simulated total against the log's. The typical error is the sum over pulls of the "
-              "distance between the simulated mean and the log, as a share of the log's total. A pull's logged "
+              "distance between the simulated mean and the log, as a share of the log's total. Simulated variation uses the same "
+              "denominator and compares each replay with the mean of the remaining replays. A pull's logged "
               "value should be inside the simulated 5-95% range about 90% of the time.", "",
               "## Each pull", "",
               "| Pull | Seconds | Enemies | Threat, log | Threat, simulated (5-95%) | Melee taken, log | "
@@ -488,6 +497,16 @@ def validation_lines(result, name):
         mana = f"{e['log']:,.0f}" if e["log"] is not None else "n/a"
         lines.append(f"| {p['index']} | {p['seconds']:.0f} | {p['enemies']} | {t['log']:,.0f} | {cell(t)} | "
                      f"{m['log']:,.0f} | {cell(m)} | {mana} | {cell(e)} |")
+    if any(p.get("other_absorbs") for p in done):
+        lines += ["", "### Melee damage by absorb coverage", "",
+                  "| Other absorb observed | Pulls | Log | Simulated | Bias | Typical error | Simulated variation |",
+                  "|---|---:|---:|---:|---:|---:|---:|"]
+        for flag in (True, False):
+            group = [p for p in done if bool(p.get("other_absorbs")) == flag]
+            row = summarize(group).get("Melee damage taken")
+            if row and row["log"] and row["expected_error"] is not None:
+                lines.append(f"| {'Yes' if flag else 'No'} | {len(group)} | {row['log']:,.0f} | {row['sim']:,.0f} | "
+                             f"{row['bias']:+.1%} | {row['error']:.1%} | {row['expected_error']:.1%} |")
     issues = Counter()
     for p in done:
         for k, v in p["issues"].items():
