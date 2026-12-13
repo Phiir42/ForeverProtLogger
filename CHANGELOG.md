@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-12-13: advice and upgrade plan from a run near your level
+
+Scripts only; the addon is unchanged.
+
+- `fpl_refresh.py` builds `AdviceData.lua` and `inputs/gear-plan.md` from the most recent run whose median attacker is within 5 levels of the character, when the newest run's enemies are further below. The gear scores and rotation orders still use the newest usable run. The refresh log names the run used.
+
 ## 0.5.60 (2026-12-13): the installed build and master in one version
 
 Two builds carried the number 0.5.7: master's, with the talent line, and the one installed on the PC, with

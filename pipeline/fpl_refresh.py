@@ -7,7 +7,8 @@ The first successful dungeon export supplies the performance report. If the gear
 that run or its rotation lacks a reference, try older runs for both tables. A failed report does
 not block their installation. The export that builds the two tables also builds the advice table
 (talent order and consumables) and rewrites the upgrade plan for the candidate list
-(inputs/gear-plan.md), which is a report and not a table the addon loads. The advice and the
+(inputs/gear-plan.md), which is a report and not a table the addon loads. Those two use an older run
+when the newest one's enemies are more than ADVICE_LEVEL_GAP levels below the character. The advice and the
 upgrade plan are each left as they were when their step fails.
 `--watch` repeats the refresh whenever the SavedVariables file changes.
 """
@@ -38,6 +39,11 @@ RUN_GAP_S = 3600          # pulls further apart than this belong to different ru
 MIN_PULLS = 5
 STEP_TIMEOUT_S = 900      # a step that runs longer than this is stopped and counts as failed
 RETRIES = 2               # refresh attempts after a failure before waiting for the next save
+# The talent order, the consumables and the upgrade plan are for enemies near the character's level. A run whose
+# median attacker is more than this many levels below the character is passed over for them when one of the next
+# ADVICE_RUNS older runs is closer.
+ADVICE_LEVEL_GAP = 5
+ADVICE_RUNS = 6
 PLAN_ITEMS = Path("config") / "candidates" / "levels_48_60.yaml"   # the upgrade plan's candidates, under ROOT
 # The plan's second score: enemies 5 levels higher whose hits are 1.5 times as large. Against a run whose enemies
 # are 2 to 3 levels below the character, that stands for enemies 2 to 3 levels above.
@@ -101,6 +107,17 @@ def saved_reference(run, export, candidates=None):
         except invalid:
             continue
     return None
+
+
+def enemy_gap(export):
+    """Levels by which the export's median attacker is below the character. None when the export doesn't say."""
+    try:
+        data = json.loads(Path(export).read_text(encoding="utf-8"))
+        mob = data["FIGHT"]["MOB_LVL"]
+        mob = mob.get("value") if isinstance(mob, dict) else mob
+        return data["snapshot"]["level"] - mob
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return None
 
 
 class RefreshBusy(Exception):
@@ -383,11 +400,33 @@ def build_tables(sv, deploy, refine, build, verify):
             log.append(f"Updated accuracy.md and enemy-profiles.md from {len(rows)} pulls.")
         except (OSError, ValueError, fe.Stop) as exc:
             log.append(f"Could not update encounter history. {exc}")
+    def window_of(run):
+        return ["--since", local(run["since"], -1), "--until", local(run["until"], 1), "--instance", run["instance"],
+                "--no-diff", "--sv", sv]
+
+    def advice_export(export, run, later):
+        """The export for the advice and the upgrade plan: this run's, or an older run's against enemies nearer
+        the character's level when this run's are far below it."""
+        gap = enemy_gap(export)
+        if gap is None or gap <= ADVICE_LEVEL_GAP:
+            return export
+        for older in later[:ADVICE_RUNS]:
+            other = WORK / f"{slug(older)}_snap{current['id']}.json"
+            if generate("fpl_export.py", *window_of(older), publish_as=other):
+                near = enemy_gap(other)
+                if near is not None and near <= ADVICE_LEVEL_GAP:
+                    log.append(f"Advice and upgrade plan use {older['instance']} from {local(older['since'])}: "
+                               f"{run['instance']}'s enemies are {gap:g} levels below you.")
+                    return other
+        log.append(f"Advice and upgrade plan use {run['instance']}, whose enemies are {gap:g} levels below you: "
+                   "no recent run is closer.")
+        return export
+
     attempted_report = False
-    for run in runs(db):
+    candidates = runs(db)
+    for position, run in enumerate(candidates):
         name = slug(run)
-        window = ["--since", local(run["since"], -1), "--until", local(run["until"], 1), "--instance", run["instance"],
-                  "--no-diff", "--sv", sv]
+        window = window_of(run)
         log.append(f"Trying {run['instance']}, {run['pulls']} pulls from {local(run['since'])} at level {run['level']}.")
         export = WORK / f"{name}_snap{current['id']}.json"
         exported = generate("fpl_export.py", *window, publish_as=export)
@@ -443,7 +482,11 @@ def build_tables(sv, deploy, refine, build, verify):
         # before, so this step's timeout is not the whole refresh's.
         advice = build / "AdviceData.lua"
         try:
-            advised = generate("advice_data.py", "--inputs", export, "--sv", sv, "--out", advice,
+            near = advice_export(export, run, candidates[position + 1:])
+        except StepTimeout:
+            near = export
+        try:
+            advised = generate("advice_data.py", "--inputs", near, "--sv", sv, "--out", advice,
                                "--plan", WORK / "talent-plan.json")
         except StepTimeout:
             advised = False
@@ -452,7 +495,7 @@ def build_tables(sv, deploy, refine, build, verify):
         plan = build / "gear-plan.md"
         try:
             planned = (ROOT / PLAN_ITEMS).exists() and generate(
-                "gear_plan.py", "--inputs", export, "--sv", sv, "--items", ROOT / PLAN_ITEMS,
+                "gear_plan.py", "--inputs", near, "--sv", sv, "--items", ROOT / PLAN_ITEMS,
                 "--harder", *PLAN_HARDER, "--report", plan, "--quiet")
         except StepTimeout:
             planned = False

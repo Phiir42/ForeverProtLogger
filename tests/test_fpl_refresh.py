@@ -377,6 +377,71 @@ class Refresh(unittest.TestCase):
                 self.assertEqual((root / "inputs" / "gear-plan.md").read_text(), "the last good one")
                 broken.clear()
 
+    def test_advice_and_plan_pass_over_a_run_far_below_the_characters_level(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            (root / "inputs").mkdir()
+            (root / "addon").mkdir()
+            (root / "addon" / "ForeverProtLogger.toc").write_text("ItemScoreData.lua\nRotationData.lua\nAdviceData.lua\n")
+            items = root / fr.PLAN_ITEMS
+            items.parent.mkdir(parents=True)
+            items.write_text("items: []\n")
+            snap = {"id": 21}
+            low = dict(instance="Blackfathom Deeps", since=1_765_100_000, until=1_765_103_000, level=48, pulls=9)
+            mid = dict(instance="Wailing Caverns", since=1_765_050_000, until=1_765_053_000, level=48, pulls=9)
+            near = dict(instance="Zul'Farrak", since=1_765_000_000, until=1_765_003_000, level=48, pulls=9)
+            levels = {"Blackfathom Deeps": 24, "Wailing Caverns": 20, "Zul'Farrak": 45}
+            ran = {}
+
+            def step(log, script, *args):
+                name = Path(str(script)).name
+                args = [str(a) for a in args]
+                ran.setdefault(name, []).append(args)
+                if name == "fpl_export.py":
+                    mob = levels[args[args.index("--instance") + 1]]
+                    Path(args[args.index("--out") + 1]).write_text(json.dumps(
+                        dict(snapshot=dict(level=48), FIGHT=dict(MOB_LVL=dict(value=mob)))))
+                    return True
+                for flag in ("--out", "--report", "--addon-data"):
+                    if flag in args:
+                        Path(args[args.index(flag) + 1]).write_text("built")
+                return True
+
+            runs = mock.patch.object(fr, "runs", return_value=[low, mid, near])
+            patches = [mock.patch.object(fr, "ROOT", root), mock.patch.object(fr, "WORK", root / "auto"),
+                       mock.patch.object(fr, "step", side_effect=step), runs,
+                       mock.patch.object(fr, "addon_dir", return_value=root / "addon"),
+                       mock.patch.object(fr.fe, "load_constants", return_value={}),
+                       mock.patch.object(fr.fe, "load_sv", return_value={}),
+                       mock.patch.object(fr.fe, "snapshots", return_value=[snap]),
+                       mock.patch.object(fr.fe, "pick_snapshot", return_value=snap),
+                       mock.patch.object(fr.fe, "level_of", return_value=48)]
+            for p in patches:
+                p.start()
+                self.addCleanup(p.stop)
+
+            def inputs(name):
+                args = ran[name][-1]
+                return Path(args[args.index("--inputs") + 1]).name
+
+            ok, log = fr.refresh("sv")
+            self.assertTrue(ok)
+            self.assertEqual(inputs("build_item_scores.py"), fr.slug(low) + "_snap21.json")   # the tables: newest run
+            self.assertEqual(inputs("advice_data.py"), fr.slug(near) + "_snap21.json")
+            self.assertEqual(inputs("gear_plan.py"), fr.slug(near) + "_snap21.json")
+            self.assertTrue(any("use Zul'Farrak" in line and "24 levels below" in line for line in log))
+            # with no closer run the newest one is used and the log says so
+            levels["Zul'Farrak"] = 30
+            ok, log = fr.refresh("sv")
+            self.assertEqual(inputs("advice_data.py"), fr.slug(low) + "_snap21.json")
+            self.assertTrue(any("no recent run is closer" in line for line in log))
+            # a newest run near the level exports nothing else
+            levels["Blackfathom Deeps"] = 44
+            ran.clear()
+            fr.refresh("sv")
+            self.assertEqual(len(ran["fpl_export.py"]), 1)
+            self.assertEqual(inputs("gear_plan.py"), fr.slug(low) + "_snap21.json")
+
 
 if __name__ == "__main__":
     unittest.main()
