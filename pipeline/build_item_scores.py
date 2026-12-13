@@ -13,6 +13,7 @@ import _paths  # noqa: F401  (model/ on the import path)
 import fpl_export as fe
 
 ROOT = Path(fe.REPO)
+PACKS = ("1 attacker", "2-4 attackers", "5+ attackers")
 import encounter_scores
 import mana_order
 import model_modes
@@ -437,13 +438,29 @@ def learned_auras(snap):
     return result
 
 
+def history_enemies(sessions, level):
+    """Per pack size, the enemy and attacker count that all dungeon pulls in the history give for this level
+    (pipeline/rotation_cumulative.py), with the sample behind it. The export's own pulls can be two outdoor fights
+    or enemies far from the level, and the scores would follow them."""
+    import ability_formulas
+    import rotation_cumulative
+    out = {}
+    for band, summary in rotation_cumulative.summarize(rotation_cumulative.weigh(sessions or {}, level), level).items():
+        enemy = summary["fight"]
+        if band in PACKS and summary["shapes"] and None not in enemy.values():
+            out[band] = dict(fight=dict(enemy, N_MOBS=summary["mobs"], MOB_ARMOR=ability_formulas.mob_armor(enemy["MOB_LVL"])),
+                             pulls=summary["pulls"], weight=round(summary["weight"], 1))
+    return out
+
+
 def build(data, db, consts, paths=None, formulas=False, extra_bags=(), adjust_fight=None, *, overlaps=None,
-          recordings=None):
+          recordings=None, sessions=None):
     """Score equipped and bag items, including optional hypothetical extra_bags (pipeline/prescore_items.py).
 
     adjust_fight is a function that takes an encounter's measured FIGHT inputs and returns the ones to score with
     (pipeline/gear_plan.py scores against stronger enemies this way). recordings holds matched pulls and their
-    timelines when the caller also needs a seal report.
+    timelines when the caller also needs a seal report. sessions is the dungeon history: with it, each pack
+    profile is scored against the enemy of all recorded dungeon pulls near the level, not the export's own.
     """
     check_resistances(data)
     snap, records, talents = saved_character(data, db, consts)
@@ -501,6 +518,7 @@ def build(data, db, consts, paths=None, formulas=False, extra_bags=(), adjust_fi
     # that reading. Use the base level only when the detailed field is absent.
     detailed_levels = {r["slot"]: r["detailed_ilvl"] for r in fe.as_list(snap.get("equipped"))
                        if isinstance(r, dict) and r.get("slot") in KIT["slots"] and "detailed_ilvl" in r}
+    enemies = history_enemies(sessions, fe.level_of(snap))
     for label, group in groups:
         fight, fallback, samples = encounter_inputs(group, consts)
         activity, windows = attacker_activity(group, traces, costs_by_log) if label in mixed_labels else (None, {})
@@ -508,6 +526,9 @@ def build(data, db, consts, paths=None, formulas=False, extra_bags=(), adjust_fi
             apply_overlap(fight, activity)
             if overlaps is not None:
                 overlaps[label] = activity
+        history = enemies.get(label)
+        if history:
+            fight = {**fight, **history["fight"]}
         if adjust_fight:
             fight = adjust_fight(fight)
         scored = data
@@ -547,6 +568,8 @@ def build(data, db, consts, paths=None, formulas=False, extra_bags=(), adjust_fi
                              aura_effects=effects, blessing_effects=choices,
                              fight=fight, fallback=fallback,
                              median_seconds=statistics.median(lengths), pulls=[p["index"] for p, _ in group]))
+        if history:
+            profiles[-1]["enemy_history"] = dict(pulls=history["pulls"], weight=history["weight"])
         if floored:
             profiles[-1]["survival_floor"] = model.FLOOR_SHARE
         if result.get("weapon_preview"):
@@ -637,6 +660,12 @@ def report(cache, overlaps=None):
         if p["fallback"]:
             rows.append("")
             rows.append(f"Pooled inputs used for {p['label']}: {', '.join(p['fallback'])}.")
+    for p in profiles:
+        if p.get("enemy_history"):
+            f, h = p["fight"], p["enemy_history"]
+            rows.extend(["", f"{p['label']}: enemy from {h['pulls']} dungeon pulls in the history (weight {h['weight']:g}), "
+                             f"not this export's pulls. Level {f['MOB_LVL']:g}, {f['MOB_RAW_HIT']:g} per swing before "
+                             f"armor, {f['N_MOBS']} alive on average, one swing per {f['MOB_SPEED']:.2f} s each."])
     for p in profiles:
         if p.get("survival_floor"):
             rows.extend(["", f"{p['label']}: absorbs and block healing cover the modeled incoming damage. Scored with "
@@ -743,6 +772,8 @@ def main():
     parser.add_argument("--logs", nargs="+", help="Override native log discovery")
     parser.add_argument("--out", type=Path, default=ROOT / "inputs" / "ItemScoreData.lua")
     parser.add_argument("--report", type=Path, help="Also write a readable swap comparison")
+    parser.add_argument("--history", type=Path, default=ROOT / "inputs" / "auto" / "dungeon-history.json",
+                        help="Dungeon history whose pulls supply each pack profile's enemy")
     parser.add_argument("--formulas", action="store_true",
                         help="Take each ability's damage and hit chances from game formulas instead of the logs")
     args = parser.parse_args()
@@ -756,7 +787,10 @@ def main():
             pairs = match_recordings(data, consts, args.logs)
             traces = rotation_observations.extract_timelines(pairs, consts, args.logs)
             recordings = pairs, traces
-        cache = build(data, db, consts, args.logs, args.formulas, overlaps=overlaps, recordings=recordings)
+        import rotation_cumulative
+        sessions = rotation_cumulative.history_sessions(args.history, consts["character"]["guid"])
+        cache = build(data, db, consts, args.logs, args.formulas, overlaps=overlaps, recordings=recordings,
+                      sessions=sessions)
         write_atomic(args.out, "-- Generated locally by pipeline/build_item_scores.py\nFPLGearScores = " + lua(cache) + "\n")
         if args.report:
             import seal_planner

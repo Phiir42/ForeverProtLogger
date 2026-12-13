@@ -211,6 +211,44 @@ class AdjustFight(unittest.TestCase):
         self.assertEqual(plain["profiles"][0]["fight"]["MOB_LVL"], 45)
         self.assertEqual(harder["profiles"][0]["fight"]["MOB_LVL"], 50)   # the profile records what was scored
 
+    def test_a_pack_is_scored_against_the_enemy_of_the_dungeon_history(self):
+        seen = []
+
+        def score_profile(model, data, fight, samples):
+            seen.append(fight)
+            return dict(weights={}, replacements={}, auras=None, rows=[], gear={})
+
+        def pull(t0):
+            return dict(profile="Solo", level=45, seconds=20, enemies=[dict(life=20)], t0=t0, mana=1500, end=900,
+                        cap=2000, swings=10, raw=250, boss_exclusion=None)
+
+        sessions = {"a": dict(rows=[pull(i) for i in range(12)])}
+        snap = dict(header=dict(guid="Player-1"), id=3)
+        records = dict(equipped=[], bags=[], slots={})
+        model = types.SimpleNamespace(SurvivalRateError=ValueError, RES_STAT={})
+        group = [(dict(index=1), {})]
+        outdoor = dict(MOB_LVL=54, MOB_RAW_HIT=105.0, MOB_SPEED=3.4, N_MOBS=1, PHYS_SHARE=1.0)
+        with patch.object(scores, "check_resistances"), \
+                patch.object(scores, "saved_character", return_value=(snap, records, {})), \
+                patch.object(scores, "match_recordings", return_value=[]), \
+                patch.object(scores, "encounter_groups",
+                             return_value=("Outdoors", [("1 attacker", group), ("Boss", group)])), \
+                patch.object(scores, "encounter_inputs", return_value=(outdoor, [], [(0.5, 12.0)])), \
+                patch.object(scores.fe, "load_model", return_value=model), \
+                patch.object(scores.fe, "level_of", return_value=47), \
+                patch.object(scores.encounter_scores, "aura_effects", return_value={}), \
+                patch.object(scores.encounter_scores, "blessing_effects", return_value={}), \
+                patch.object(scores.encounter_scores, "score_profile", side_effect=score_profile):
+            cache = scores.build(dict(selection=dict(pull_levels=[47])), {}, dict(item_stats={}), sessions=sessions)
+        pack, boss = seen
+        self.assertEqual((pack["MOB_LVL"], pack["MOB_RAW_HIT"], pack["MOB_SPEED"], pack["N_MOBS"]), (45, 250, 2.0, 1))
+        self.assertEqual(pack["MOB_ARMOR"], 50.4 * 45 - 217)
+        self.assertEqual(pack["PHYS_SHARE"], 1.0)                 # what the history does not measure stays
+        self.assertEqual(boss, outdoor)                           # a named boss keeps its own pulls
+        self.assertEqual(cache["profiles"][0]["enemy_history"], dict(pulls=12, weight=12.0))
+        self.assertNotIn("enemy_history", cache["profiles"][1])
+        self.assertIn("1 attacker: enemy from 12 dungeon pulls", scores.report(cache))
+
     def test_a_profile_whose_damage_is_all_absorbed_is_scored_with_the_floor(self):
         calls = []
 

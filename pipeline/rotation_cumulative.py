@@ -3,6 +3,7 @@
 The objective follows the tank's priorities in order: damage taken first, then threat with unspent mana valued
 at what the next pull would buy with it. Each choice carries the numbers behind it for the rotation report."""
 from itertools import permutations
+import json
 import math
 from statistics import median
 
@@ -69,6 +70,15 @@ def weigh(sessions, level):
             if row["level"] + ABOVE + LEVEL_GAP >= reached and row["seconds"] > 0 and band_of(row):
                 out.append((weight, dict(row, level_offset=row["level"] - reached)))
     return out
+
+
+def history_sessions(path, guid):
+    """The dungeon history's sessions for this character, or None."""
+    try:
+        archive = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    return archive["sessions"] if archive.get("guid") == guid and archive.get("version") == 3 else None
 
 
 def carry(sessions):

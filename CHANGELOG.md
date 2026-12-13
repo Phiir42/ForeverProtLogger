@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026-12-13: pack gear scores use the enemy of all recorded dungeon pulls
+
+- `build_item_scores.py` scores the 1, 2-4 and 5+ attacker profiles against the enemy level, swing damage, swing
+  rate and number alive that `pipeline/rotation_cumulative.py` takes from every dungeon pull in
+  `inputs/auto/dungeon-history.json` (`--history`), the same enemy the ability orders use. The export's own pulls
+  still supply the damage schools, the pull lengths and the starting mana. A named boss keeps its own pulls. The
+  report states each profile's sample.
+
 ## 2026-12-13: an ability is dropped for damage taken only past the limit
 
 - The order choice measured its 2% damage-taken limit from the single least-damage order, so Holy Strike left the
