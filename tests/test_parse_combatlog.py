@@ -697,6 +697,7 @@ class SwingsFromBehind(LogTest):
         self.assertEqual(arcs, {"front": {"hit": 2}, "behind": {}})
         p, arcs = self.arcs(self.me(1000), self.hit(1100, -3, 0), self.hit(1200, -0.5, -3, GUARD2))  # 180 and 99
         self.assertEqual(arcs, {"front": {}, "behind": {"hit": 2}})
+        self.assertEqual([side for _, side in p["_swing_sides"]], [True, True])
         self.assertEqual(p["incoming_melee"]["none"], {"hit": 2})
 
     def test_your_facing_turns_the_arc(self):

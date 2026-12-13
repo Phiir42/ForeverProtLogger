@@ -521,7 +521,9 @@ class Parser:
                 last = s
         p["out5_s"] = round(out5, 3)
         p["spends"] = [round(s - p["t_start"], 3) for s in inside]
-        p["incoming_arc"] = self.place_swings()
+        # Preserve attempt order so the simulator can use observed geometry without copying outcomes.
+        p["_swing_sides"] = []
+        p["incoming_arc"] = self.place_swings(p["_swing_sides"])
         # json-friendly
         p["incoming_melee"] = {k: dict(v) for k, v in p["incoming_melee"].items()}
         p["outgoing_white"]["outcomes"] = dict(p["outgoing_white"]["outcomes"])
@@ -618,12 +620,14 @@ class Parser:
         near = min((j for j in (i - 1, i) if 0 <= j < len(times)), key=lambda j: abs(times[j] - t), default=None)
         return spots[near] if near is not None and abs(times[near] - t) <= self.track_s else None
 
-    def place_swings(self):
+    def place_swings(self, sides=None):
         """{arc: {buff state: outcome counts}} of the open pull's swings at you, by whether the attacker stood
         within 90 degrees of your facing. A swing with no position for you or the attacker, or with both on the
         same point, is in neither arc."""
         arcs = {side: {k: new_outcomes() for k in STATES} for side in ARCS}
         for t, attacker, state, key in self.swings_in if self.track_s else ():
+            if sides is not None:
+                sides.append((attacker, None))
             mine, theirs = self.position(self.me, t), self.position(attacker, t)
             if not mine or not theirs:
                 continue
@@ -631,6 +635,8 @@ class Parser:
             if dx or dy:
                 side = "front" if math.cos(math.atan2(dy, dx) - mine[2]) > 0 else "behind"
                 arcs[side][state][key] += 1
+                if sides is not None:
+                    sides[-1] = (attacker, side == "behind")
         self.swings_in = []
         self.tracks = {g: (times[-1:], spots[-1:]) for g, (times, spots) in self.tracks.items()}
         return {side: {k: dict(v) for k, v in by.items()} for side, by in arcs.items()}

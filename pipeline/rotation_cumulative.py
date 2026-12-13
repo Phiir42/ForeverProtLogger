@@ -346,4 +346,7 @@ def report(result):
                              f"{row['spend'] - c['spend']:+.0f} |")
         lines += ["", "Consistency check: " + ("passed." if not b["faults"] else "FAILED: " + "; ".join(b["faults"]) + "."),
                   ""]
+        if b.get("event"):
+            import live_encounters
+            lines.extend(live_encounters.lines(b["event"]))
     return "\n".join(lines)

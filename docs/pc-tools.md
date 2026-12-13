@@ -777,6 +777,30 @@ doesn't install the addon's own code: run `deploy.ps1` for that, once after an a
 The game writes the save file only on `/reload` or logout, so a refresh follows those, and its result shows on the
 next `/reload`. The scripts run from this checkout, so keep it on a branch that has the model changes you want.
 
+## Shared pack comparisons (live_encounters.py)
+
+The gear and rotation builders use the same encounter generator for the one, two to four and
+five or more attacker groups. Refresh dungeon history after changing parser versions. With
+insufficient verified kills or missing direction data, the builders keep the cumulative formulas
+and fixed-duration block simulation. Boss priorities still use the cumulative formulas.
+
+For each pack size the rotation builder tests the original priority, moving Holy Shield ahead
+of other global cooldowns, toggling the reserve and adding or removing Holy Strike or Consecration
+one at a time. The opener stays fixed. Each of two batches runs four paired trials per duration
+sample. Compare total damage per pull first. Keep the existing 2% survival limit for a trade
+for threat. Require a survival advantage above the 8% replay margin to reverse the original
+choice on survival alone. Among safe candidates prefer threat per second after pricing mana
+carried to the next pull, then damage per second. Keep the original on unresolved ties, disagreement
+between batches or a failed removal check. Any proposed change must also win on every qualifying
+pull taken together with the original level weights and 40 new paired trials per pull.
+The report shows the original calculation, the
+finite HP decision and the effect of removing each ability.
+
+The gear builder samples blocked damage and the Light's Fury pool with the selected priority,
+the candidate sheet and each enemy's recorded attack opportunities. The additive score formula
+uses this distribution for block value and Retribution Aura. Other marginal stat effects
+still use the rate calculation. Historical defender armor only enters recorded character replay.
+
 ## Enemy health audit (enemy_health.py)
 
 Refresh the dungeon history and run `pipeline/enemy_health.py`. Use `--history` to select a different archive. It checks every recorded dungeon enemy
@@ -788,6 +812,9 @@ Supply a recorded export with `--inputs`, the corresponding intact SavedVariable
 a positive trial count with `--runs` to compare simulated damage and death times with recorded casts.
 This second check includes complete pulls where the recorded hits fall short of maximum HP.
 Kill errors compare the mean simulated death time for each enemy with its last killing blow.
+The damage comparison successively adds facing, recorded defender armor, base hit sizes and
+switches back to previously attacked targets. A separate conditional comparison supplies the
+recorded hits for Touch of the Grave and Hammer of Wrath. The shared search never uses those hits.
 
 ## Gear comparison (gear_comparison.py)
 
@@ -827,8 +854,7 @@ Both reports require the recorded hits to account for every enemy death at the l
 at least two qualifying sessions. Each enemy starts with its recorded maximum HP. Other players
 and pets repeat their recorded hits. The simulated paladin replaces the character's recorded attacks.
 When a target dies its remaining attacks stop. The next available target follows the recorded order
-of first melee contact. The paladin switches at each recorded first melee attempt if the target
-is alive. Enemies receive their recorded effective heals up to maximum HP while the recipient and
+of first melee contact. The paladin repeats recorded melee target changes while the new target is alive. Enemies receive their recorded effective heals up to maximum HP while the recipient and
 any identified healer are alive. If a target survives longer, external damage continues at its observed effective
 rate and previous melee attackers continue at the band cadence. No extra spell hits are invented.
 The lowest mean total damage taken per completed pull defines the survival group using the existing 2% tolerance.

@@ -31,16 +31,55 @@ def threat_rate(addons, pull):
     return max(valid)[1] if valid else None
 
 
+def health_deltas(enemy, events, heals):
+    """Account for measured HP lost above displayed damage, without using the killing timestamp.
+
+    Only compare consecutive samples separated by one known damage batch. Each displayed integer
+    can lose up to one point to rounding. A mixed batch cannot identify the player's contribution.
+    """
+    hp = {h["t"]: h["hp"] for h in enemy.get("health", ())}
+    batches = defaultdict(list)
+    for i, hit in enumerate(events):
+        batches[hit[0]].append(i)
+    healing = {t for t, _, _ in heals}
+    previous = None
+    corrections = []
+    for t in sorted(hp.keys() | batches.keys() | healing):
+        group = batches.get(t)
+        if group and previous and hp.get(t) and t not in healing:
+            hits = [events[i] for i in group]
+            if len({x[1] for x in hits}) == 1 and all(x[3] < 0 for x in hits):
+                gap = previous - hp[t] - sum(x[2] for x in hits)
+                if 0 < gap <= len(group):
+                    corrections.append((group[-1], gap))
+        previous = hp.get(t)
+    return corrections
+
+
 def health_record(trace, guid, enemy):
     maxima = {x["max_hp"] for x in enemy.get("health", ()) if x.get("max_hp")}
     swings = [e for e in trace.get("incoming", ()) if e["target"] == guid]
     bases = [e["base"] for e in swings if e["event"] == "SWING_DAMAGE" and e.get("base")]
-    focus = next((e["t"] for e in trace.get("melee", ()) if e["target"] == guid), None)
+    switches = []
+    previous = None
+    for hit in trace.get("melee", ()):
+        if hit["target"] == guid and guid != previous:
+            switches.append(hit["t"])
+        previous = hit["target"]
     # Local target indices distinguish identical names without storing combat GUIDs.
     indices = {key: n for n, key in enumerate(trace["targets"])}
     heals = [(t, amount, indices.get(src)) for t, amount, src in enemy.get("heals", ()) if t >= enemy["first"]]
-    return dict(unit=indices[guid], heals=heals, health_events=enemy.get("health_events", []), hp=next(iter(maxima)) if len(maxima) == 1 else None,
-                first=enemy["first"], focus=focus, level=enemy.get("level"),
+    events = list(enemy.get("health_events", ()))
+    corrections = health_deltas(enemy, events, heals)
+    for i, gap in corrections:
+        t, mine, amount, over = events[i]
+        events[i] = (t, mine, amount + gap, over)
+    return dict(unit=indices[guid], heals=heals, health_events=events, corrections=corrections,
+                hp=next(iter(maxima)) if len(maxima) == 1 else None,
+                sides=[e.get("behind") for e in swings],
+                swing_bases=[e.get("base") or None for e in swings],
+                first=enemy["first"], focus=switches[0] if switches else None, switches=switches,
+                level=enemy.get("level"),
                 swing_times=[e["t"] for e in swings], raw=mean(bases) if bases else None,
                 other=ro.other_hits({k: [e for e in trace.get(k, []) if e["target"] == guid]
                                      for k in ("incoming_damage", "absorbs")}))
@@ -89,8 +128,15 @@ def observation(p, trace):
     levels = [a["level"] for a in p.get("attackers", {}).values() if a.get("level") and a["level"] > 0
               for _ in range(max(1, a.get("swings") or 0))]
     raw = [row[1] for row in p.get("incoming_landed", []) if row[1]]
+    arcs = {side: sum((Counter(group) for group in states.values()), Counter())
+            for side, states in (p.get("incoming_arc") or {}).items()}
     grants = list(ro.fury_grants(trace))
-    return dict(lf=dict(n=len(grants), damage=sum(d for _, d, _ in grants), shield=sum(a for _, _, a in grants)),
+    # Recorded damage absent from the cast simulator. Diagnostics only, never grant a future execute.
+    supplemental = Counter()
+    for hit in trace["damage"]:
+        if hit.get("name") in ("Touch of the Grave", "Hammer of Wrath") and not hit.get("miss_type"):
+            supplemental[hit["name"]] += hit["amount"]
+    return dict(supplemental=supplemental, arcs=arcs, lf=dict(n=len(grants), damage=sum(d for _, d, _ in grants), shield=sum(a for _, _, a in grants)),
                 other_hits=ro.other_hits(trace), start=p["start"], index=p["index"], zone=p["zone"], profile=label, seconds=p["duration_s"],
                 boss_exclusion=boss_sample_exclusion(p), level=median(levels) if levels else None,
                 swings=len(p.get("incoming_swing_times", [])), raw=median(raw) if raw else None,
@@ -251,7 +297,7 @@ def refresh(cfg, db, sv, root=ROOT):
         stamp = "".join(fe.LOG_NAME.fullmatch(path.name).groups())
         key = datetime.strptime(stamp,"%m%d%y%H%M%S").isoformat()
         stat = path.stat()
-        fingerprint = [stat.st_size,stat.st_mtime_ns,sorted(zones),"boss-boundaries-1","fight-conditions-1","absorbs-1","health-2","mana-boundaries-1"]
+        fingerprint = [stat.st_size,stat.st_mtime_ns,sorted(zones),"boss-boundaries-1","fight-conditions-1","absorbs-1","health-2","geometry-4","mana-boundaries-1"]
         previous = sessions.get(key,{})
         if previous.get("fingerprint") == fingerprint:
             continue

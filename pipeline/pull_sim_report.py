@@ -221,6 +221,9 @@ def recorded_pull(trace, cond, setup, ids, own_mp5=0.0, attack_power=None, ap_pe
         rows.append((first_hit.get(guid, float("inf")), end, guid, ps.Mob(
             level=level, name=t["name"], guid=guid, armor=armor, swing=mean, spread=spread, arrive=max(0.0, t["first"]),
             leave=end, in_ground=ground_hits[guid] > 0,
+            behind=tuple(e.get("behind") for e in swings[guid]),
+            defender_armor=tuple(e.get("defender_armor") for e in swings[guid]),
+            swing_bases=tuple(e.get("base") for e in swings[guid]),
             swing_times=tuple(e["t"] for e in swings[guid]))))
     rows.sort(key=lambda r: r[:2])
     index = {guid: i for i, (_, _, guid, _) in enumerate(rows)}

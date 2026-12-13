@@ -62,6 +62,8 @@ def finite(mob, unit, index, melee_only=False):
     party = party_curve(unit)
     heals = tuple((t, amount, index.get(src)) for t, amount, src in unit.get("heals", ()) if t <= party.end)
     return replace(mob, hp=unit["hp"], leave=None, party=party, heals=heals, focus_at=unit["focus"],
+                   retarget=tuple(unit.get("switches", ())[1:]),
+                   behind=tuple(unit.get("sides", ())), swing_bases=tuple(unit.get("swing_bases", ())),
                    swing_times=tuple(t for t in unit["swing_times"] if t <= party.end),
                    other_hits=() if melee_only else tuple(map(tuple, unit["other"])))
 
@@ -128,6 +130,10 @@ def audit(rows):
     skipped = Counter()
     errors, saved, relative = [], [], []
     later = swings = kills = 0
+    sides = Counter(s for r in rows for e in r["enemies"] for s in e.get("sides", ()))
+    arcs = {side: sum((Counter(row.get("arcs", {}).get(side, {})) for row in rows), Counter())
+            for side in ("front", "behind")}
+    recovered = lost = batches = points = 0
     for row in rows:
         for e in row["enemies"]:
             reason = exclusion(e)
@@ -142,6 +148,16 @@ def audit(rows):
             healed = sum(a for t, a, _ in e.get("heals", ()) if t < when)
             relative.append(abs((effective - healed) / e["hp"] - 1))
             predicted = crossing(e, 1)
+            if e.get("corrections"):
+                displayed = list(hits)
+                for i, gap in e["corrections"]:
+                    t, mine, amount, over = displayed[i]
+                    displayed[i] = (t, mine, amount - gap, over)
+                    batches += 1
+                    points += gap
+                before = crossing(dict(e, health_events=displayed), 1)
+                recovered += before != when and predicted == when
+                lost += before == when and predicted != when
             if predicted != replay_death(e):
                 raise ValueError("Scheduled death disagrees with direct damage sum")
             if predicted is None:
@@ -151,13 +167,31 @@ def audit(rows):
             earlier = crossing(e, 1.1)
             saved.append(predicted - earlier)
             swings += sum(earlier < t < predicted for t in e["swing_times"])
-    return dict(pulls=len(rows), complete=sum(map(complete, rows)),
+    supplemental = sum((Counter(row.get("supplemental", {})) for row in rows), Counter())
+    return dict(supplemental=supplemental, outcomes=arcs, front=sides[False], behind=sides[True], unknown=sides[None],
+                corrected_batches=batches, hp_difference=points, recovered=recovered, lost=lost,
+                pulls=len(rows), complete=sum(map(complete, rows)),
                 reproduced=sum(complete(r) and reproducible(r) for r in rows), kills=kills, skipped=skipped,
                 after_end=later, exact_hp=sum(x == 0 for x in relative),
                 within_five_percent=sum(x <= .05 for x in relative), reached=len(errors),
                 exact_time=errors.count(0), mean_error=mean(errors) if errors else None,
                 median_error=median(errors) if errors else None, faster=sum(x > 0 for x in saved),
                 seconds_saved=sum(saved), swings_saved=swings)
+
+
+def with_recorded_hits(mob, hits):
+    """Conditional replay only. Hold omitted player hits fixed without extrapolating their rate or threat."""
+    amounts = [(h["t"], h["amount"]) for h in hits if h.get("target") == mob.guid and not h.get("miss_type")
+               and h.get("name") in ("Touch of the Grave", "Hammer of Wrath") and h["t"] <= mob.party.end]
+    if not amounts:
+        return mob
+    last = 0
+    for t, total in zip(mob.party.times, mob.party.totals):
+        amounts.append((t, total - last))
+        last = total
+    amounts.sort()
+    party = replace(mob.party, times=tuple(t for t, _ in amounts), totals=tuple(accumulate(v for _, v in amounts)))
+    return replace(mob, party=party)
 
 
 def validate_casts(data, db, cfg, runs):
@@ -168,6 +202,9 @@ def validate_casts(data, db, cfg, runs):
     _, prepared = replay.prepared_pulls(ch, data, db, cfg, None, damage_tail=cfg["pulls"]["gap_s"])
     errors, duration, taken = [], [], []
     exact = 0
+    threat = []
+    conditional, conditional_errors, conditional_last = [], [], []
+    stages = {k: [] for k in ("average", "side", "armor", "base", "switches")}
     for row in prepared:
         if "skipped" in row:
             continue
@@ -181,19 +218,42 @@ def validate_casts(data, db, cfg, runs):
         index = {unit["unit"]: i for i, unit in enumerate(units)}
         mobs = tuple(finite(replace(m, speed=ch.fight["MOB_SPEED"]), u, index) for m, u in zip(template.mobs, units))
         enc = replace(template, mobs=mobs, other_hits=(), max_seconds=limit_for(mobs))
-        results = ps.simulate(row["setup"], enc, row["start"], casts=row["casts"], runs=runs)
+        actual = sum(h["amount"] for h in trace["incoming_damage"] if not h.get("miss_type"))
+        for step, measures in enumerate(stages.values()):
+            changes = dict(retarget=(), swing_bases=(), defender_armor=(), behind=())
+            for key in ("behind", "defender_armor", "swing_bases", "retarget")[:step]:
+                changes.pop(key)
+            case = replace(enc, mobs=tuple(replace(m, **changes) for m in mobs))
+            results = ps.simulate(row["setup"], case, row["start"], casts=row["casts"], runs=runs)
+            for result in results:
+                require_kill(result, case)
+            measures.append(mean(r.taken["melee"] + r.taken["other"] for r in results) - actual)
+        obs = replay.observed(trace, row["setup"])
+        sim = ps.Pull(row["setup"], enc, row["start"])
+        threat.append((replay.threat_of(obs["damage"], sim), mean(r.threat for r in results)))
         times = [[] for _ in mobs]
         for result in results:
-            require_kill(result, enc)
             for t, i, _ in result.deaths:
                 times[i].append(t)
         errors.extend(mean(sample) - m.party.end for sample, m in zip(times, mobs))
         duration.append(mean(r.seconds for r in results) - max(m.party.end for m in mobs))
-        actual = sum(h["amount"] for h in trace["incoming_damage"] if not h.get("miss_type"))
         taken.append((actual, mean(r.taken["melee"] + r.taken["other"] for r in results)))
+        fixed = replace(enc, mobs=tuple(with_recorded_hits(m, trace["damage"]) for m in mobs))
+        samples = ps.simulate(row["setup"], fixed, row["start"], casts=row["casts"], runs=runs)
+        for r in samples:
+            require_kill(r, fixed)
+        conditional.append(mean(r.taken["melee"] + r.taken["other"] for r in samples))
+        conditional_last.append(mean(r.seconds for r in samples) - max(m.party.end for m in mobs))
+        deaths = [dict((i, t) for t, i, _ in r.deaths) for r in samples]
+        conditional_errors.extend(mean(d[i] for d in deaths) - m.party.end for i, m in enumerate(mobs))
     if not errors:
         raise ValueError("No complete kill records in the matched export")
     return dict(matched=len(prepared), complete=len(duration), reproduced=exact, enemies=len(errors), runs=runs,
+                with_recorded_grave_and_hammer=dict(taken=sum(conditional),
+                                                     kill_mae_s=mean(map(abs, conditional_errors)),
+                                                     last_kill_mae_s=mean(map(abs, conditional_last))),
+                damage_stages={k: dict(error=sum(v), mae=mean(map(abs, v))) for k, v in stages.items()},
+                threat_error=sum(abs(x-y) for x, y in threat) / sum(x for x, y in threat) if any(x for x,y in threat) else None,
                 kill_bias_s=mean(errors), kill_mae_s=mean(map(abs, errors)), last_kill_mae_s=mean(map(abs, duration)),
                 taken_observed=sum(x for x, y in taken), taken_predicted=sum(y for x, y in taken),
                 taken_mae=mean(abs(x - y) for x, y in taken))

@@ -32,7 +32,7 @@ import random
 from collections import deque
 from dataclasses import dataclass, field
 
-from forever_prot_weights_model import armor_constant
+from forever_prot_weights_model import physical_share
 
 FURY, CRUSADER, WISDOM = "Seal of Fury", "Seal of the Crusader", "Seal of Wisdom"
 STRIKE, SHIELD, GROUND = "Holy Strike", "Holy Shield", "Consecration"
@@ -169,10 +169,15 @@ class Mob:
     in_ground: bool = True
     swing_times: tuple | None = None
     lf_share: float | None = None
+    # Attempt-aligned log data. Missing values and swings beyond the log use the profile.
+    behind: tuple = ()
+    defender_armor: tuple = ()  # historical replay only, never replace the candidate sheet
+    swing_bases: tuple = ()
     guid: str | None = None
     party: PartyDamage | None = None
     heals: tuple = ()  # (second, effective heal, healer index or None)
     focus_at: float | None = None  # first recorded white attempt against this target
+    retarget: tuple = ()  # later switches back to this enemy
     other_hits: tuple = ()
 
 
@@ -452,6 +457,7 @@ class Pull:
                                         or encounter.group_cleave_dps) for m in mobs):
             raise ValueError("Timed party damage requires HP without fixed departure or additional group DPS")
         self.hp = [m.hp for m in mobs]
+        self.attempt = [0] * n
         self.party_paid = [0.0] * n
         self.hp_t = [0.0] * n
         self.rate = [0.0] * n                # group damage per second on it now
@@ -461,8 +467,7 @@ class Pull:
         self.threat = [0.0] * n
         self.group_threat = [0.0] * n
         self.crus_end = [0.0] * n
-        self.armor_out = [1 - (m.armor if m.armor is not None else 0.0)
-                          / ((m.armor if m.armor is not None else 0.0) + armor_constant(self.level)) for m in mobs]
+        self.armor_out = [physical_share(m.armor or 0, self.level) for m in mobs]
         self.tables = [setup.table(m.level) for m in mobs]
         self.incoming = [self._incoming_table(m) for m in mobs]
         self.engaged = 0
@@ -545,6 +550,8 @@ class Pull:
         for i, m in enumerate(mobs):
             if m.focus_at is not None:
                 self._push(m.focus_at, _TARGET, i)
+            for when in m.retarget:
+                self._push(when, _TARGET, i)
             for when, amount, source in m.heals:
                 self._push(when, _HEAL, (i, amount, source))
         for when, amount in encounter.mana_events:
@@ -582,7 +589,7 @@ class Pull:
         # Classic: an enemy 3 or more levels above you crushes for 150% on 2% per skill point above 15, less 15%.
         over = 5 * (m.level - c["LEVEL"])
         crush = max(0.0, 2 * over - 15) / 100 if over >= 15 else 0.0
-        kept = 1 - min(0.75, c["ARMOR"] / (c["ARMOR"] + armor_constant(m.level)))
+        kept = physical_share(c["ARMOR"], m.level)
         return miss, dodge, parry, block, crit, crush, kept * self.taken_mult
 
     def _plan_movement(self):
@@ -1095,7 +1102,13 @@ class Pull:
         block = block0 + (t["HS_BLOCK"] if shield_up else 0.0) + (t["REDOUBT"] if redoubt_up else 0.0)
         # An enemy outside your front 180 degrees is never dodged, parried or blocked (logs: 0.9%, 0.8% and 1.7%
         # of 6,130 such swings against 6.4%, 6.2% and 24.7% from the front).
-        if self.rng_behind[i].random() < self.enc.behind_share:
+        attempt = self.attempt[i]
+        self.attempt[i] += 1
+        side = m.behind[attempt] if attempt < len(m.behind) else None
+        fallback = self.rng_behind[i].random() < self.enc.behind_share
+        if side is None:
+            side = fallback
+        if side:
             counts["behind"] += 1
             dodge = parry = block = 0.0
         avoid = miss + dodge + parry
@@ -1118,7 +1131,11 @@ class Pull:
                 self._redoubt()
             return
         u -= avoid
-        raw = m.swing * size
+        observed = m.swing_bases[attempt] if attempt < len(m.swing_bases) else None
+        raw = observed or m.swing * size
+        armor = m.defender_armor[attempt] if attempt < len(m.defender_armor) else None
+        if armor is not None:
+            kept = physical_share(armor, m.level) * self.taken_mult
         amount = raw * kept
         if now < self.creed_end:
             amount *= 1 - self.creed

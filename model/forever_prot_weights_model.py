@@ -308,6 +308,11 @@ def simulate(m, d, p, c, b0, n_mobs, speed, tal, behind=0.0):
     return out
 
 
+def physical_share(armor, attacker_level):
+    """Fraction passing armor. 145 unblocked normal hits on Ghamoo-ra across three logs confirm the 75% cap."""
+    return 1 - min(0.75, armor / (armor + armor_constant(attacker_level)))
+
+
 def armor_constant(attacker_level):
     """K in armor / (armor + K): 400 + 85 x the attacker's level (5,500 at 60, 5,755 at 63).
 
@@ -404,7 +409,7 @@ def model(c=CHAR, f=FIGHT, t=TALENTS, a=ASSUMPTIONS, swaps=None, only_stamina_we
     ws = c.get('W_SPEED') or s          # haste shortens the time between swings, not the damage of one
     mob_skill = f['MOB_LVL'] * 5
     K_in = armor_constant(f['MOB_LVL'])
-    arm_out = 1 - f['MOB_ARMOR'] / (f['MOB_ARMOR'] + armor_constant(c['LEVEL']))
+    arm_out = physical_share(f['MOB_ARMOR'], c['LEVEL'])
     holy = 1 + a['RF_ALL'] + a['RF_HOLY'] if a['RF'] == 'add' else (1 + a['RF_ALL']) * (1 + a['RF_HOLY'])
     phys = 1 + a['RF_ALL']
     MA = a['MELEE_ACTIVE']
