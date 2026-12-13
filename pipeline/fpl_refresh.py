@@ -120,6 +120,27 @@ def enemy_gap(export):
         return None
 
 
+def saved_near_exports(level, work=None):
+    """Snapshot exports kept from earlier refreshes, made at this level against enemies within LEVEL_GAP levels,
+    newest run first. The addon keeps a fixed number of pulls, so later pulls remove a run from the save file
+    while its export and its combat log stay on disk."""
+    found = []
+    for path in (work or WORK).glob("*_snap*.json"):
+        if not re.search(r"_snap\d+$", path.stem):
+            continue
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+            if data["snapshot"]["level"] != level:
+                continue
+            gap = enemy_gap(path)
+            if gap is None or gap > LEVEL_GAP:
+                continue
+            found.append((str(data["selection"].get("until") or ""), data["snapshot"].get("id") or 0, path))
+        except (OSError, ValueError, KeyError, TypeError, AttributeError):
+            continue
+    return [path for _, _, path in sorted(found, key=lambda row: row[:2], reverse=True)]
+
+
 class RefreshBusy(Exception):
     """Another process is updating this checkout's calibration files or tables."""
 
@@ -408,21 +429,35 @@ def build_tables(sv, deploy, refine, build, verify):
     candidates = runs(db)
     # The tables and the advice are for enemies near the character's level. The first pass takes the newest run
     # whose median attacker is within LEVEL_GAP levels and passes over up to FAR_RUNS runs further below. The
-    # second pass takes the newest of those when no run was near.
+    # second takes a near run's export kept on disk, and the third the newest run passed over.
     far = []
-    for allow_far in (False, True):
-        for run in (far if allow_far else candidates):
-            name = slug(run)
-            window = window_of(run)
-            log.append(f"Trying {run['instance']}, {run['pulls']} pulls from {local(run['since'])} at level {run['level']}.")
-            export = WORK / f"{name}_snap{current['id']}.json"
-            exported = generate("fpl_export.py", *window, publish_as=export)
-            if exported is False:
-                return False, log
-            if exported is None:
-                continue
-            reference = WORK / f"{name}_reference.json"
-            if run["level"] == fe.level_of(current):
+    for stage in ("near", "saved", "far"):
+        allow_far = stage == "far"
+        if stage == "saved":
+            # The save file holds no near run. An export kept from an earlier refresh still pairs with its combat
+            # log; its worn gear is the gear of its own snapshot.
+            attempts = [dict(saved=path) for path in saved_near_exports(fe.level_of(current))]
+        else:
+            attempts = far if allow_far else candidates
+        for run in attempts:
+            if stage == "saved":
+                export = reference = run["saved"]
+                log.append(f"No run within {LEVEL_GAP} levels of you is left in the saved pulls. "
+                           f"Using the kept export {export.name}.")
+            else:
+                name = slug(run)
+                window = window_of(run)
+                log.append(f"Trying {run['instance']}, {run['pulls']} pulls from {local(run['since'])} at level {run['level']}.")
+                export = WORK / f"{name}_snap{current['id']}.json"
+                exported = generate("fpl_export.py", *window, publish_as=export)
+                if exported is False:
+                    return False, log
+                if exported is None:
+                    continue
+                reference = WORK / f"{name}_reference.json"
+            if stage == "saved":
+                pass
+            elif run["level"] == fe.level_of(current):
                 reference = export
             elif not reference.is_file() or not saved_reference(run, export, [reference]):
                 ref = reference_snapshot(snaps, run)
@@ -436,13 +471,13 @@ def build_tables(sv, deploy, refine, build, verify):
                         log.append(f"No matching level {run['level']} reference. Skipping both addon tables for this run.")
                     else:
                         log.append(f"Reference: {reference.name}.")
-            gap = None if allow_far else enemy_gap(export)
+            gap = enemy_gap(export) if stage == "near" else None
             if gap is not None and gap > LEVEL_GAP and len(far) < FAR_RUNS:
                 far.append(run)
                 passed_over = f"Passed over {run['instance']} from {local(run['since'])}: its enemies are {gap:g} levels below you."
             else:
                 passed_over = None
-            if not attempted_report:
+            if not attempted_report and stage != "saved":
                 attempted_report = True
                 performance = WORK / f"{name}_performance.md"
                 ref_args = ["--reference-inputs", reference] if reference and reference != export else []

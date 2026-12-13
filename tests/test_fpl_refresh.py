@@ -437,6 +437,33 @@ class Refresh(unittest.TestCase):
             for script in ("build_item_scores.py", "advice_data.py"):
                 self.assertEqual(inputs(script), fr.slug(low) + "_snap21.json", script)
             self.assertTrue(any("No recent run has enemies within 5 levels" in line for line in log))
+            # a near run that has left the save file is still used from its kept export
+            kept = root / "auto" / "Zul_Farrak_kept_snap20.json"
+            kept.write_text(json.dumps(dict(snapshot=dict(level=48, id=20), selection=dict(until="2026-12-09T02:25:41"),
+                                            FIGHT=dict(MOB_LVL=dict(value=45)))))
+            other_level = root / "auto" / "Zul_Farrak_old_snap2.json"
+            other_level.write_text(json.dumps(dict(snapshot=dict(level=47, id=2), selection=dict(until="2026-12-10T00:00:00"),
+                                                   FIGHT=dict(MOB_LVL=dict(value=45)))))
+            ran.clear()
+            ok, log = fr.refresh("sv")
+            self.assertTrue(ok)
+            for script in ("build_item_scores.py", "rotation_report.py", "advice_data.py", "gear_plan.py"):
+                self.assertEqual(inputs(script), kept.name, script)
+            self.assertEqual(inputs("performance_report.py"), fr.slug(low) + "_snap21.json")
+            self.assertTrue(any("Using the kept export " + kept.name in line for line in log))
+            # a kept export that no longer scores falls back to the newest run
+            real_step = step
+
+            def failing(log, script, *args):
+                if Path(str(script)).name == "build_item_scores.py" and kept.name in [Path(str(a)).name for a in args]:
+                    return None
+                return real_step(log, script, *args)
+            with mock.patch.object(fr, "step", side_effect=failing):
+                ok, log = fr.refresh("sv")
+            self.assertTrue(ok)
+            self.assertEqual(inputs("advice_data.py"), fr.slug(low) + "_snap21.json")
+            kept.unlink()
+            other_level.unlink()
             # a newest run near the level exports nothing else
             levels["Blackfathom Deeps"] = 44
             ran.clear()
