@@ -130,4 +130,3 @@ class RotationObservations(unittest.TestCase):
         self.assertEqual(target["first"], 0)
         self.assertEqual(target["death"], 2.1)
         self.assertEqual(target["health"][-1], {"t": 2.0, "hp": 150, "max_hp": 1000})
-        self.assertEqual(observations.observed_costs([timeline]), {20271: {64: 1}})

@@ -15,7 +15,7 @@ _HERE = os.path.dirname(os.path.abspath(__file__))
 if not os.path.exists(os.path.join(_HERE, "harness.py")):
     _HERE = os.path.join(os.getcwd(), "tests")
 
-from harness import Game  # noqa: E402
+from harness import Game
 
 ADDON_FILE = os.environ.get("FPL_ADDON_FILE")
 

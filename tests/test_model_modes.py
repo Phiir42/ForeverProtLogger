@@ -17,9 +17,9 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 MODEL = os.path.join(ROOT, "model", "forever_prot_weights_model.py")
 
 import checkout_paths  # noqa: F401  (pipeline/ and model/ on the import path)
-import forever_prot_weights_model as m  # noqa: E402
+import forever_prot_weights_model as m
 import local_data
-import model_modes as mm  # noqa: E402
+import model_modes as mm
 
 
 def V(v, src="test"):

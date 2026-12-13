@@ -1,6 +1,6 @@
 """Measure the addon's Lua work and allocation per scenario in the mock client (a relative measure, not frame time).
 
-Run from the repository root: .venv\Scripts\python.exe tests\measure_scenarios.py [--top N]
+Run from the repository root: .venv\\Scripts\\python.exe tests\\measure_scenarios.py [--top N]
 
 All the addon files load as the .toc lists them, with the rotation table, a score table and the styled panel.
 Each scenario reports:

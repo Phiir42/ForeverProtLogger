@@ -30,10 +30,14 @@ repository does not meet these rules yet.
 ## Linting and tests
 
 - Python is checked with [ruff](https://docs.astral.sh/ruff/), configured in `pyproject.toml`: syntax errors,
-  undefined names, unused imports and unused variables (`E9`, `F`). Run `ruff check .` from the root. Guides for
-  new projects also enable `B`, `I` and `UP`
+  undefined names, unused imports and unused variables (`E9`, `F`), likely bugs (`B`, `PLE`) and `noqa` comments
+  that suppress nothing (`RUF100`). Run `ruff check .` from the root. Five `B` rules that flag style in working
+  code are ignored there, each named with its reason. Guides for new projects also enable `I` and `UP`
   ([KDnuggets, Python project setup 2026](https://www.kdnuggets.com/python-project-setup-2026-uv-ruff-ty-polars));
-  those are left off until the existing code is brought to them, because they would reformat most files.
+  those are left off until the existing code is brought to them, because they would reformat most files. CI
+  installs one minor version of ruff, since a newer one can add checks to a selected group.
+- Python dependencies carry a lower and an upper bound (`pipeline/requirements.txt`,
+  `tests/requirements-test.txt`), so a new major release cannot change the refresh that runs unattended.
 - Lua is checked with [luacheck](https://github.com/lunarmodules/luacheck), the linter WoW addon projects use,
   configured in `.luacheckrc` for Lua 5.1 with the client calls the addon reads and the globals it defines. Run
   `luacheck addon` from the root. A new client call or addon global is added to `.luacheckrc` in the change that
@@ -75,12 +79,38 @@ described by [Diátaxis](https://diataxis.fr/) and GitHub's
   `tests/fixtures/` or skips when the local file is missing.
 - A fixture whose bytes matter has its line endings fixed in `.gitattributes`.
 
+## Addon cost
+
+The addon runs in the game's frame loop, so its work per minute is measured, not estimated.
+`tests/measure_scenarios.py` plays five scenarios in the mock and counts the Lua lines the addon runs and the
+kilobytes its handlers allocate. These are relative figures from the mock, not frame time on the client.
+
+| Scenario, 60 s | Lines on 10 December (`959516e`) | Lines at 0.5.68 | KB on 10 December | KB at 0.5.68 |
+|---|---:|---:|---:|---:|
+| Idle in town | 60,864 | 80,114 | 404 | 355 |
+| Dungeon, out of combat | 68,332 | 87,979 | 609 | 566 |
+| Pull with 3 mobs | 236,900 | 449,011 | 877 | 2,367 |
+
+- A change to code that runs on every panel refresh or every frame (`RotationPanel.lua`, `RotationAdvice.lua`,
+  `RotationProfile.lua`, `RotationButtons.lua`, the `OnUpdate` handlers) reports the pull scenario before and
+  after in its pull request.
+- The mock has no `C_Spell.IsSpellUsable`, so the mana recorder in `Pulls.lua` (0.5.67) does not run in these
+  scenarios and its cost is not in the table. It reads 12 spells up to five times a second during a pull.
+- A recorder added for one measurement is removed when the measurement is done. The mana recorder is such a
+  recorder; its removal waits on the comparison described in the [handoff](../workflow/HANDOFF.md).
+
 ## Where the repository does not meet this yet
 
 - `pull_chain.py` and `rotation_report.py` replay recorded pulls with the rate model (`rotation_search.py`) for
   the performance report's cast review and "Consecutive pulls", while `model/pull_sim.py` plays whole pulls event
   by event for "Encounter trials" and "Dungeon alternatives". Moving the first group to the pull simulator
   changes results and needs its own comparison on recorded runs.
-- `CHANGELOG.md` entries from 0.5.7 to 0.5.59 are build-by-build work notes, longer than the rule above allows.
+- The pull scenario runs 1.9 times the Lua lines and allocates 2.7 times the memory it did on 10 December (table
+  above). `R.pick` in `RotationAdvice.lua` builds two closures and a table on every refresh, and `engaged` in
+  `RotationProfile.lua` two closures and two tables on every count. Removing them means passing their state
+  explicitly, which touches the advice code and needs a check in game.
+- `CHANGELOG.md` entries before 0.5.8 run to several thousand characters each, longer than the rule above allows.
+- `workflow/HANDOFF.md` carries a list of in-game checks for builds 0.5.14 to 0.5.59 that belongs in
+  `workflow/IN_GAME_CHECKS.md`.
 - `docs/parser-validation.md` has about 120 dated sections in one file.
 - `pipeline/parse_combatlog.py`, `pipeline/rotation_report.py` and `model/pull_sim.py` exceed 1,000 lines.

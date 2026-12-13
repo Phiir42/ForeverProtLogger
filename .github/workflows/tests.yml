@@ -7,6 +7,11 @@ on:
     branches: [master]
   pull_request:
 
+# A newer push to the same branch or pull request replaces the run in progress.
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   unittest:
     runs-on: windows-latest
@@ -29,7 +34,8 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
-      - run: python -m pip install ruff
+      # Pinned to a minor version: a newer ruff can add checks to the selected rule groups.
+      - run: python -m pip install "ruff==0.17.*"
       - run: ruff check .
       - run: sudo apt-get update && sudo apt-get install -y lua-check
       - run: luacheck addon
