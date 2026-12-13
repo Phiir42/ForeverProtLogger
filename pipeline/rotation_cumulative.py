@@ -195,7 +195,19 @@ class Band:
         tied = [r for r in safe if r["value"] >= top - abs(top) * VALUE_TOLERANCE]
         best = min(tied, key=lambda r: (-len(r["priority"]), round(r["taken"], 6), r["priority"].index(SHIELD) if SHIELD in r["priority"]
                                         else 99, -r["value"]))
-        return best, rows, least
+        # The limit above is measured from the single least-damage order, so an order can miss it by a fraction
+        # of a point. Dropping an ability is justified only when the same abilities without it take more than
+        # the tolerance less damage: the simulator's damage taken is 12% off per pull against the logs
+        # (docs/parser-validation.md), so a smaller difference between two orders is a tie, and ties keep the
+        # ability.
+        while True:
+            longer = [r for r in rows if r["crusader"] == best["crusader"]
+                      and len(r["priority"]) == len(best["priority"]) + 1 and set(best["priority"]) < set(r["priority"])
+                      and r["taken"] <= best["taken"] * (1 + TAKEN_TOLERANCE)
+                      and r["value"] >= best["value"] - abs(best["value"]) * VALUE_TOLERANCE]
+            if not longer:
+                return best, rows, least
+            best = max(longer, key=lambda r: (r["value"], -r["taken"]))
 
     def without(self, best, name):
         """The chosen order with one ability removed: what that ability is worth in this band."""
@@ -270,7 +282,9 @@ def report(result):
              "consecutive pulls). Unspent mana is valued at "
              f"{result['mana_value']:.2f} threat per mana: that share times Consecration's return on 2-4 attackers.",
              "", "The order is the one with the most threat net of mana among the orders whose damage taken is within "
-             f"{TAKEN_TOLERANCE:.0%} of the least.", ""]
+             f"{TAKEN_TOLERANCE:.0%} of the least. An ability that order leaves out is put back when the order "
+             f"with it takes at most {TAKEN_TOLERANCE:.0%} more damage than the one without it and its threat net "
+             f"of mana is not more than {VALUE_TOLERANCE:.0%} lower.", ""]
     for band, b in result["bands"].items():
         c, f = b["choice"], b["fight"]
         lines += [f"### {band}", "",
