@@ -318,16 +318,6 @@ Read the plan with these limits in mind. Every score is for your current level a
 
 `config\candidates\levels_48_60.yaml` holds 326 items for levels 48 to 60 from eleven dungeons, crafting, vendors and the auction house, read from Wowhead on 2026-12-11. Its header comment says what was left out.
 
-## Talent comparison (`talent_optimizer.py`)
-
-Run this on demand for a level 40 or higher Paladin with Holy Shield. Supply a single dungeon export with `--inputs`. The default report is `inputs/talents.md`. Use `--out` to change it, `--sv` for a different SavedVariables file and `--logs` for one or more native log paths.
-
-The search spends all available class points and moves up to two already spent points. Set `--moves` from 0 to 5. Zero keeps every purchased rank. The search varies Toughness, Anticipation, Deflection, Iron Creed, Benediction and Shieldsworn. It preserves other ranks, checks all purchased rows and requires Holy Shield for Shieldsworn. See the [Paladin tree](https://wowforever.gg/en/talents/paladin/).
-
-The snapshot gives spent and unspent class points. It does not identify Legacy perks. Set `--legacy-points` to a hypothetical total budget from 0 to the [launch cap of 16](https://worldofwarcraft.blizzard.com/en-us/news/24315821/) (default). The [Legacy tree](https://wowforever.gg/en/talents/legacy/) requires five Well Rested before Talented. Each Talented rank starts class points one level earlier, up to 51 points. Only projections above the saved budget appear. Unused Legacy points remain unallocated.
-
-Each build uses the same spell priority, group encounter averages and individual pull lengths, starting mana fractions and haste. Dungeon rates weight pulls by duration. Mean ending mana weights pulls equally. Check the encounter rows for local losses. Use `--shared-cooldown` to test lower mana returns if Shieldsworn shares the block refund cooldown. Toughness scales all armor and Iron Creed uses average uptime. The model excludes spell blocking and movement benefits.
-
 ## Wisdom calibration (`wisdom_calibration.py`)
 
 Run `.\.venv\Scripts\python.exe pipeline\wisdom_calibration.py` to refresh manually. The watcher checks for new or changed native logs after a quiet interval and runs calibration before rebuilding tables on a character save. A log change alone updates calibration without installing tables. The watcher keeps session counts in `inputs/auto/wisdom.json` for the configured character. It replaces a growing session, prefers the current log over an archived copy, and retains counts when a session leaves the archive. File size and modification time identify changes.
@@ -530,6 +520,16 @@ Orders the talent points from the saved build to level 60, one per level. It rea
 
 Stats, spell ranks and enemies stay the export's at every level; only the talents change. The script's docstring lists what each talent is taken to do; a talent it has no number for is never picked, and the report names those.
 
+`--nearby MOVES` (0 to 5) compares builds instead of ordering points, for a level 40 or higher Paladin with Holy Shield. It lists every legal build that spends the whole budget and moves at most that many spent points, varying Toughness, Anticipation, Deflection, Iron Creed, Benediction and Shieldsworn, and runs each in the same fights. For each point budget the report names the build with the most threat and the one that takes the least damage, among builds no worse than the saved one on both. The tree checks are strict here: every purchased talent must sit where the [Paladin tree](https://wowforever.gg/en/talents/paladin/) puts it, and a talent needs the talent its arrow comes from (Holy Shield for Shieldsworn).
+
+The snapshot gives spent and unspent class points and does not identify Legacy perks. `--legacy-points` (0 to the [launch cap of 16](https://worldofwarcraft.blizzard.com/en-us/news/24315821/), the default) is a hypothetical Legacy total. The [Legacy tree](https://wowforever.gg/en/talents/legacy/) requires five ranks of Well Rested before Talented, and each Talented rank starts class points one level earlier, up to 51 points. The report adds one budget per Talented rank that fits; `--legacy-points 0` compares only the points recorded on the character.
+
+```powershell
+.venv\Scripts\python pipeline\talent_path.py --inputs inputs\auto\Zul_Farrak_20261209_0204_snap49.json --nearby 2 --jobs 4 --report inputs\talents.md
+```
+
+`pipeline/talent_tree.py` holds the tree's layout, the point budgets and the list of nearby builds; `encounter_trials.py` uses it too.
+
 ## Consumables by value per gold (`consumables.py`, `auction_prices.py`)
 
 Values every consumable in `config\consumables.yaml` with the stat model on the export's character, in Stamina equivalents while its effect is up, and divides by what keeping it up costs per hour at Auctionator's last scanned prices. The report starts with what to buy in order: each row adds a consumable or puts a better one of the same group in its place, most value per gold per hour first. Elixirs, food, weapon oils, scrolls, potions and armor kits follow in full.
@@ -661,13 +661,13 @@ In **Mana for the next pull**, compare threat and mana saved by keeping at least
 
 **Single-target seal decisions** compares Fury, Crusader and Wisdom by starting mana and time remaining. Expand the tables for threat, ending mana and damage. The rotation panel uses the PC table when it can read one enemy's falling health, your mana and tanking status. It keeps the ordinary priority when those readings are unavailable. Run the rotation export with `--addon-data` or let the background refresh generate the table.
 
-To compare talent changes on the same pulls, run the [talent optimizer](#talent-comparison-talent_optimizerpy).
+To compare talent changes near your build, run [`talent_path.py --nearby`](#talent-order-to-60-talent_pathpy).
 
 ```powershell
-.\.venv\Scripts\python.exe pipeline\talent_optimizer.py --inputs inputs\auto\Blackfathom_Deeps_20261211_1609_snap79.json
+.\.venv\Scripts\python.exe pipeline\talent_path.py --inputs inputs\auto\Blackfathom_Deeps_20261211_1609_snap79.json --nearby 2 --report inputs\talents.md
 ```
 
-Open `inputs/talents.md` for threat and defense recommendations. The report separates your saved point budget from hypothetical Legacy allocations. Use `--legacy-points 0` to compare only the points recorded on your character.
+Open `inputs/talents.md` for threat and defense picks. The report separates your saved point budget from hypothetical Legacy allocations. Use `--legacy-points 0` to compare only the points recorded on your character.
 
 The first table uses combat log damage, mana readings and casts. The addon records changes in your current target's threat readings. The tanking fraction counts usable readings, so it cannot tell you how long you held threat across the pack.
 
