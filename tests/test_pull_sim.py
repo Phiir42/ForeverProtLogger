@@ -527,6 +527,41 @@ class RecordedPull(unittest.TestCase):
         self.assertLess(drained.mana_end, 300)        # what 7.5 s of regeneration and refunds bring back
 
 
+class PairedSheets(unittest.TestCase):
+    """Two sheets on one seed: a point of avoidance or block changes ordinary hits and nothing else."""
+    QUIET = dict(talents=dict(REDOUBT=0.0), values=dict(REDOUBT_ANY_SWING=False))
+
+    def counts(self, **char):
+        base = dict(m.CHAR)
+        s = setup(char={k: base[k] + v for k, v in char.items()}, **self.QUIET)
+        enc = ps.Encounter(mobs=mobs(1, leave=2000.0), max_seconds=2000)
+        return one(s, enc, ps.Start(mana=0, seal=None), seed=9).counts
+
+    def test_a_point_of_dodge_takes_only_ordinary_hits(self):
+        base, more = self.counts(), self.counts(DODGE=5)
+        self.assertGreater(more["dodge"], base["dodge"])
+        # parries sit above dodges on the roll, so the swings pushed out of the avoided part are ordinary hits
+        avoided = lambda c: c["dodge"] + c["parry"]
+        self.assertEqual(avoided(more) - avoided(base), base["hit"] - more["hit"])
+        for key in ("miss", "block", "crit", "crush", "swings_in"):
+            self.assertEqual(more[key], base[key])
+
+    def test_a_point_of_block_takes_only_ordinary_hits(self):
+        base, more = self.counts(), self.counts(BLOCK=5)
+        self.assertGreater(more["block"], base["block"])
+        self.assertEqual(more["block"] - base["block"], base["hit"] - more["hit"])
+        for key in ("miss", "dodge", "parry", "crit", "crush", "swings_in"):
+            self.assertEqual(more[key], base[key])
+
+    def test_the_layout_keeps_the_chances(self):
+        c = self.counts()
+        base = dict(m.CHAR)
+        n = c["swings_in"]
+        self.assertAlmostEqual(c["dodge"] / n, base["DODGE"] / 100, delta=0.03)
+        self.assertAlmostEqual(c["block"] / n, base["BLOCK"] / 100, delta=0.03)
+        self.assertAlmostEqual(c["crit"] / n, 0.05, delta=0.03)
+
+
 class Orders(unittest.TestCase):
     def test_candidates_cover_every_order(self):
         packs = list(report.candidates(SPELLS))

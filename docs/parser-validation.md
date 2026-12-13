@@ -1,5 +1,96 @@
 # parse_combatlog.py vs the stat-weight doc (2026-12-08)
 
+## Why the rate model and the event simulation value stats differently, 13 December 2026
+
+`gear_comparison.py` at 6dfd5b0 plus this change, level 49 sheet of snapshot 152, the cumulative
+orders, melee damage only. Survival is 100 x the change in log(health / melee damage taken in a
+completed pull). 1 attacker: 81 pulls, 300 paired runs per shape. 2-4 attackers: 260 pulls, 100
+runs. 5+ attackers: 196 pulls, 64 runs. The control columns remove one thing from the event
+simulation with `--control`: `no-absorb` gives Seal of Fury no Light's Fury absorb, `fixed-length`
+makes every enemy leave at its recorded time whatever damage it took.
+
+Survival for the added amount, 2-4 attackers:
+
+| Added | Rate | Event | No absorb | Fixed length | Both |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 5 Defense | +1.49 | +1.93 | +1.64 | +1.95 | +1.65 |
+| 100 Armor | +1.84 | +2.11 | +1.68 | +2.11 | +1.68 |
+| 10 Spell power | +0.25 | +1.28 | +0.28 | +0.96 | +0.00 |
+| 20 Attack power | +0.00 | +0.20 | +0.20 | +0.00 | +0.00 |
+| 10 Strength | +0.40 | +0.53 | +0.49 | +0.33 | +0.29 |
+| 10 Agility | +1.34 | +1.65 | +1.40 | +1.61 | +1.39 |
+| 1 Expertise | +0.16 | +0.62 | +0.21 | +0.36 | +0.00 |
+| 1 Crit | +0.07 | +0.36 | +0.12 | +0.24 | +0.00 |
+| 1 Dodge | +1.57 | +1.92 | +1.67 | +1.96 | +1.70 |
+| 1 Parry | +1.57 | +1.90 | +1.67 | +1.92 | +1.70 |
+| 1 Block | +0.73 | +1.25 | +1.04 | +1.13 | +0.97 |
+| 10 Block value | +11.01 | +8.12 | +7.35 | +8.20 | +7.33 |
+| 10 Intellect | +0.01 | +0.60 | +0.45 | +0.38 | +0.34 |
+| 5 MP5 | +0.00 | +0.23 | +0.16 | +0.15 | +0.15 |
+
+The same columns for the other two bands (rate, event, no absorb, fixed length, both):
+
+| Added | 1 attacker | 5+ attackers |
+| --- | --- | --- |
+| 5 Defense | +1.41, +1.90, +1.67, +1.90, +1.72 | +1.50, +1.91, +1.65, +1.90, +1.66 |
+| 100 Armor | +1.65, +2.55, +1.67, +2.58, +1.67 | +1.84, +1.91, +1.60, +1.91, +1.59 |
+| 10 Spell power | +0.28, +1.90, +0.16, +1.91, +0.00 | +0.18, +1.02, +0.31, +0.73, +0.00 |
+| 1 Expertise | +0.18, +0.72, +0.02, +0.77, +0.00 | +0.12, +0.38, +0.18, +0.26, +0.00 |
+| 1 Dodge | +1.53, +2.03, +1.95, +1.97, +1.97 | +1.58, +1.86, +1.70, +1.97, +1.75 |
+| 1 Block | +0.71, +1.22, +1.21, +1.30, +1.36 | +0.78, +1.20, +1.04, +1.22, +1.04 |
+| 10 Block value | +8.14, +11.91, +7.19, +11.52, +6.77 | +11.41, +5.76, +5.22, +5.74, +5.18 |
+| 10 Intellect | +0.02, +0.41, +0.31, +0.74, +0.45 | +0.01, +1.60, +1.19, +1.19, +0.77 |
+| 5 MP5 | +0.00, +0.01, +0.01, +0.03, +0.01 | +0.00, +0.74, +0.56, +0.49, +0.36 |
+
+What the columns show:
+
+1. Spell power, Expertise, Crit and Attack power reduce damage taken in the event simulation and
+   almost not in the rate model. With both controls on their survival value is 0.00 in every band.
+   The larger part is Light's Fury, 88% of each Seal of Fury hit as an absorb: 10 Spell power is
+   worth +1.28 on 2-4 attackers and +0.28 without the absorb. The rest is the shorter fight:
+   +0.96 with fixed length against +1.28.
+2. Armor, Dodge, Parry and Defense are worth 4% to 55% more in the event simulation with the
+   absorb on, and within 0.45 of the rate model with it off. The absorb is an amount per
+   Seal of Fury hit and does not shrink when fewer swings land, so each swing avoided comes off
+   the damage that gets through. The rate model scales the absorbed amount with the damage.
+3. Block value is worth less on packs than the rate model says (8.12 against 11.01 on 2-4, 5.76
+   against 11.41 on 5+) with or without the absorb. The rate model subtracts the block value
+   from one average swing; in the event simulation a share of swings is smaller than the block
+   value, so added block value stops nothing more on them. On one attacker the event value is
+   higher (11.91 against 8.14) for the reason in 2: 7.19 without the absorb.
+4. Intellect and MP5 reduce damage taken on packs in the event simulation (+1.60 and +0.74 on
+   5+ attackers) and not in the rate model. With both controls on, +0.77 and +0.36 remain: more
+   mana buys more Holy Shield casts.
+5. Threat per second agrees within 0.4 points for every stat but one. 10 Block value costs 0.55%
+   of threat on packs in the event simulation and nothing in the rate model: a swing stopped whole
+   draws no Retribution Aura hit.
+
+The event simulation holds the mechanics in 1 to 4 and the rate model cannot without becoming
+an event simulation. Pack gear scores should come from the event simulation. That change is
+not made here.
+
+### Stability across seeds
+
+An enemy swing's roll is now laid out with avoidance from the bottom, block from the top and the
+crit window below a fixed point, with ordinary hits on both sides (`Pull._mob_swing`,
+`TABLE_ANCHOR`). Every chance is unchanged. A sheet with one more point of dodge or block then
+differs from the base sheet, on the same seed, only in swings that were ordinary hits. Before,
+a point of dodge moved the block and crit windows and changed unrelated swings in both sheets.
+
+One attacker, four seed sets of 240, 260, 280 and 320 runs per shape, event survival:
+
+| Added | Before: mean, spread | After: mean, spread |
+| --- | ---: | ---: |
+| 1 Dodge | +2.29, 0.44 | +2.03, 0.14 |
+| 5 Defense | +2.16, 0.38 | +2.12, 0.22 |
+| 1 Block | +1.72, 0.51 | +1.68, 0.28 |
+| 100 Armor | +2.54, 0.02 | +2.54, 0.01 |
+| 10 Block value | +11.63, 0.27 | +11.70, 0.11 |
+
+Spread is the standard deviation of the four values. One attacker is the noisiest band: about
+110 damage gets through in a mean pull, so a few unblocked hits move the ratio. Block and Defense
+on one attacker need more than 300 runs per shape before the second digit means anything.
+
 ## Simulator error by mechanic and group, 13 December 2026
 
 `pipeline/sim_errors.py` replays every recorded pull of an export with its recorded casts, swing

@@ -1,5 +1,14 @@
 # Changelog
 
+## 2026-12-13: causes of the rate and event stat differences
+
+- `gear_comparison.py --control no-absorb` and `--control fixed-length` remove Light's Fury or
+  finite enemy health from the event simulation, which separates the causes of each stat's
+  difference from the rate model.
+- An enemy swing's roll is laid out so that a sheet with more dodge or block differs from the base
+  sheet, on the same seed, only in swings that were ordinary hits. No chance changes. The spread of
+  one attacker dodge value across seed sets fell from 0.44 to 0.14.
+
 ## 2026-12-13: simulator error by mechanic, dual wielding enemies
 
 - `pipeline/sim_errors.py` replays the recorded pulls of each export and reports where the simulator

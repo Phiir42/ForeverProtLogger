@@ -843,6 +843,10 @@ damage. It reports the level-weighted duration, sum of enemy lifetimes, incoming
 taken with the current character and priority. The default comparison uses the same finite HP rosters
 as the joint search for event simulation. The rate model keeps fixed durations as a control.
 Use `--sample-blocks` to include the simulated block adjustment in the rate calculation.
+`--control no-absorb` gives Seal of Fury no Light's Fury absorb in the event simulation and
+`--control fixed-length` makes every enemy leave at its recorded time whatever damage it took.
+Give `--control` twice for both. The rate columns do not change, so the event columns show how
+much of a difference each effect explains.
 The report compares one stat at a time with identical enemy rolls and starting mana fractions.
 It isolates melee damage taken. It excludes resistance, set healing and stacking health.
 
