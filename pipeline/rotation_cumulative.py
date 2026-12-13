@@ -25,8 +25,9 @@ SHAPES = 24         # fight shapes simulated per band
 # measurement: the rotation controls 7 to 18% of the damage taken, and a 2% difference is below the pull-to-pull
 # spread of the healing received.
 TAKEN_TOLERANCE = 0.02
-# Orders within this share of the best value count as tied, and the tie goes to less damage taken and an
-# earlier Holy Shield. Reordering the same abilities moves threat by under 1% in every band, well inside the
+# Orders within this share of the best value count as tied. The tie goes to the order that keeps more
+# abilities, so one is dropped only when that gains more than the model can resolve, then to less damage taken
+# and an earlier Holy Shield. Reordering the same abilities moves threat by under 1% in every band, well inside the
 # formulas' 5 to 19% error against the logs (docs/parser-validation.md).
 VALUE_TOLERANCE = 0.01
 MAX_MOBS = 8
@@ -192,7 +193,7 @@ class Band:
             r["value"] = r["threat"] - mana_value * r["spend"] * per_second
         top = max(r["value"] for r in safe)
         tied = [r for r in safe if r["value"] >= top - abs(top) * VALUE_TOLERANCE]
-        best = min(tied, key=lambda r: (round(r["taken"], 6), r["priority"].index(SHIELD) if SHIELD in r["priority"]
+        best = min(tied, key=lambda r: (-len(r["priority"]), round(r["taken"], 6), r["priority"].index(SHIELD) if SHIELD in r["priority"]
                                         else 99, -r["value"]))
         return best, rows, least
 

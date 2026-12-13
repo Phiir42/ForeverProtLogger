@@ -8,7 +8,8 @@
   level. It replaces the order fitted to the newest run's pulls and the fixed 12, 20, 25 and 45 second fights.
 - The choice keeps the orders whose damage taken is within 2% of the least, then takes the most threat net of
   mana. Unspent mana is valued at the share that carries into the next pull times Consecration's return on 2-4
-  attackers. Ties go to less damage taken and an earlier Holy Shield.
+  attackers. Ties go to the order that keeps more abilities, then to less damage taken and an earlier Holy
+  Shield.
 - The Crusader opener is considered only for boss profiles, and its list reads in cast order: Seal of the
   Crusader, Judgement, Seal of Fury, Swift Judgement.
 - Speed and Sustain plans choose among the plans whose prevention is within the same 2% of the most.
