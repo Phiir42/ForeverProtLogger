@@ -799,15 +799,6 @@ def apply_timing(table, path):
                     profile["timing"] = fit["factor"]
 
 
-def history_sessions(path, guid):
-    """The dungeon history's sessions for this character, or None."""
-    try:
-        archive = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return None
-    return archive["sessions"] if archive.get("guid") == guid and archive.get("version") == 3 else None
-
-
 def enemy_history(path, guid, cap):
     """Use killed, isolated enemies with similar mana capacity. Party size is unknown in this archive."""
     if not path.exists():
@@ -1207,7 +1198,7 @@ def main():
             enemies = enemy_history(args.addon_data.with_name("dungeon-history.json"),
                                     c["character"]["guid"], character.char["MANA"])
             complete = complete_profiles(result, character, enemies,
-                                         history_sessions(args.addon_data.with_name("dungeon-history.json"),
+                                         rotation_cumulative.history_sessions(args.addon_data.with_name("dungeon-history.json"),
                                                           c["character"]["guid"]))
             report += ground_plan_report(complete)
             if complete["cumulative"]:
