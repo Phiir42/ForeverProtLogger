@@ -92,7 +92,8 @@ after the pull (`meter`, see [Pull](#pull)).
   `Events.lua` (events and the clock), `Snapshots.lua` (snapshots and the bank), `Pulls.lua`
   (pull windows and threat samples), `Autolog.lua`, `Probe.lua` and `Commands.lua` (the `/fpl`
   command). Then `ItemScores.lua` (item tooltips),
-  `Rotation.lua` (the rotation logic and its plain text display), `RotationFrame.lua` (the
+  `Rotation.lua` (the rotation logic and its plain text display), `Workarounds.lua` (checks of client
+  calls that could stand in for hidden combat values), `RotationFrame.lua` (the
   rotation panel), `Options.lua` (the settings page) and `Launcher.lua` (the minimap button,
   key bindings and addon compartment). `Bindings.xml` names the key bindings. A later file
   may use what an earlier one defines: `RotationFrame.lua` takes `FPLRotation.secret` and
@@ -153,6 +154,9 @@ after the pull (`meter`, see [Pull](#pull)).
 | `/fpl rotation buttons` | Turn the action bar glow on or off. |
 | `/fpl rotation check` | List what the action bar glow can see; saved in `FPLRotationDB.button_check`. |
 | `/fpl rotation test` | Try the damage meter and assisted combat APIs and save the result in `FPLRotationDB.api_tests`. It also runs 3 s after each pull starts, if the player is in combat then. |
+| `/fpl rotation workarounds [on\|off]` | Run the workaround checks of `Workarounds.lua` now, print each answer and save them in `FPLRotationDB.workarounds`. `off` stops the checks that run in each pull, `on` resumes them. |
+| `/fpl rotation marker` | Show or hide two test squares: the left one is drawn while mana is below 30%, the right one while the target is below 20% health. The client draws them from a percent curve; the addon reads neither value. |
+| `/fpl rotation sealsound` | Ask the client to play a sound when the seal last cast leaves the player (`C_UnitAuras.AddAuraSound`), and print the client's answer. The request lasts until `/reload`. |
 | `/fpl rotation reads` | What the game let the panel read in the last pull. |
 | `/fpl rotation help` | List these, most with their current value. |
 | `/fpl options` or `/fpl config` | Open the settings page (Esc > Options > AddOns > ForeverProtLogger), out of combat only. |
@@ -585,6 +589,15 @@ welcomed   true once the one-time settings line has printed (debug mode only)
 button_check  { time, lines }: the last /fpl rotation check
 api_tests  idle_world, idle_instance, combat_world, combat_instance: the last /fpl rotation test result in
            each situation, { time, combat, instance, results }
+workarounds  idle_world, idle_instance, combat_world, combat_instance: the last workaround read of each kind,
+           { time, combat, place, results }. results holds, as text, how each call answered: cooldowns (the
+           cooldown table and duration object of four spells and of the global cooldown), hammer_usable,
+           mana_percent, health_percent, curve, mana_marker, health_marker, seal_auras, seal_cast, units
+           (maximum health, level and kind of the target and five nameplates) and assisted_next.
+           events_world, events_instance: the last pull's counts { seconds, power_events, died_events,
+           died_registered, died_guid, no_mana_errors, hammer (when Hammer of Wrath's usable answer changed),
+           read }. target_world, target_instance: the target's maximum health, level and kind read out of
+           combat. seal_sound: the last /fpl rotation sealsound answer. auto: false after workarounds off.
 ```
 
 ## Auto-logging
