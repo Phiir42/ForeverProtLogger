@@ -199,6 +199,45 @@ mitigation and the Krol'dok four-piece bonus. The
 [changelog](../CHANGELOG.md) lists the changes and the
 [archive checks](../docs/parser-validation.md) give the combat log evidence.
 
+- **Swings from behind (Claude Code, branch `claude/swings-from-behind`, 11 Dec).** An enemy outside your front
+  180 degrees is never dodged, parried or blocked
+  ([evidence](../docs/parser-validation.md#enemy-swings-from-behind-2026-12-11)). The parser places each swing
+  (`incoming_arc`), the export writes `FIGHT.BEHIND` and takes the block bonuses from the talent tooltips, the
+  model and `pull_sim.py` take the share from behind out of dodge, parry and block, and the built-in `HS_BLOCK`,
+  `REDOUBT` (0.30) and `SPIKE_PER_BLOCK` (1.11) are pooled again. Self-reviewed by Claude Code; no Codex review.
+  Checked: the parser on the 24 archived logs, run in a scratch copy on the PC; the suite on Linux. Not run: an
+  export, `build_item_scores.py` or `pull_sim_report.py --validate` on the PC's data with this branch. The next
+  refresh writes exports of schema 2; until then the model ignores a stored export's block fits
+  (`model_modes.all_swing_fit`). Open:
+  1. `pull_sim_report.py` gives every recorded pull the export's one `BEHIND`. Each pull's own share is in its
+     `incoming_arc`; the simulator's validation tables predate the rule.
+  2. Holy Shield alone on 5 December adds 19.5 +/- 3.2 points from the front, 3 standard errors under 30. Not
+     explained.
+  3. White swing crit against enemies far below your level: 27.5% of 444 in Wailing Caverns against 20.5% on
+     the sheet; Classic's 0.04% per skill point gives 26.1%. The rate model keeps the sheet's crit.
+  4. A direct in-game check of the rule is in [IN_GAME_CHECKS.md](IN_GAME_CHECKS.md), "Measurements that need
+     play".
+- **Talent order and consumables (Claude Code, branch `claude/talent-consumable-advice`, 11 Dec).**
+  `pipeline/talent_path.py`, `pipeline/consumables.py`, `pipeline/auction_prices.py` and `config/consumables.yaml`;
+  [PC tools](../docs/pc-tools.md#talent-order-to-60-talent_pathpy) has the options. Run on snapshot #49 with the 9
+  December Zul'Farrak export: Iron Creed at 49 and 50, Toughness at 51, Shieldsworn at 52, Sanctified Judgement at
+  53 to 55, Sacred Arbiter at 56, Deflection at 57 to 60. Open: (1) `rotation_theory.rules_for` does not apply a
+  saved Shieldsworn (the spellbook's Holy Strike cooldown is the base one); `talent_path.build_rules` applies it
+  itself, and `rotation_report.py` will need the same once the talent is taken at 52. (2) Assumed, not measured:
+  Iron Creed's damage reduction at ranks 2 and 3 (2% per rank, the figure measured for rank 1;
+  `--iron-creed-reduction 5` is the other reading), Sanctified Judgement's second rank (interpolated), Vindication
+  (rough), and that Swift Judgement returns no mana. (3) The
+  prerequisite arrows between talents are not saved, so a talent that needs another first is not checked.
+  (4) Whether Elixir of Holy Power and Greater Arcane Elixir stack, and whether a scroll stacks with a party
+  member's buff of the same stat, are untested in game; the consumable groups follow Wowhead's elixir types.
+  (5) In the addon since 0.5.7 (branch `claude/talent-consumable-addon`): `pipeline/advice_data.py` writes
+  `AdviceData.lua`, `fpl_refresh.py` builds and installs it, the panel names the next planned talent while a point
+  is unspent, and the prep list takes its consumables from the table. The installed addon needs `tools\deploy.ps1`
+  and a game restart once to load the table. Mock-tested only; the
+  [in-game checks](IN_GAME_CHECKS.md) list what to look at. Left out: weapon oils and stones (no confirmed read of
+  the main hand's temporary enchant in the addon, and the export stops on an oil that isn't in `weapon_buffs`),
+  and Elixir of the Mongoose and Elixir of the Grizzly (the buff table has no melee-only crit key, so the export
+  stops on their buffs). The consumables' buff spell IDs are Wowhead's; none is confirmed in game yet.
 - **Visual polish (Claude Code), branch `visual-polish`, worktree `C:\CharacterExport-visual`, PR 12 (merged to master
   on 10 Dec).**
   Merged into `local/integration` after each reviewed change (the deploy branch; not pushed). Adds the styled rotation
@@ -211,9 +250,10 @@ mitigation and the Krol'dok four-piece bonus. The
 - **Rotation from game formulas (Claude Code, branch `claude/formula-sim`, PR 11, merged to master
   after PR 9 on 10 Dec; two Codex reviews).**
   `model/ability_formulas.py` and `pipeline/rotation_theory.py`; `rotation_report.py --formulas` is opt-in, so the
-  background refresh still uses the log values; `build_item_scores.py --formulas` is opt-in too. Three terms no
-  tooltip shows are fitted to the logs (`LOG_CALIBRATION`): Holy Strike +0.054 per spell power, Retribution Aura
-  +0.056 per spell power, Judgement crit 6.6 points below the sheet. Open: (1) why those three exist (a hidden
+  background refresh still uses the log values; `build_item_scores.py --formulas` is opt-in too. Two terms no
+  tooltip shows are fitted to the logs (`LOG_CALIBRATION`): Retribution Aura +0.056 per spell power, Judgement
+  crit 6.6 points below the sheet. Holy Strike's third term is gone: its weapon part counts attack power over a
+  2.4 s swing (`HSTRIKE_NORM_SPEED`), which accounts for it. Open: (1) why those two exist (a hidden
   coefficient, a Forever change). Hypothesis: Judgement ignores Conviction: its offset (-6.6 +/- 1.4) brackets
   Conviction's 6%, and Zul'Farrak's sheet 10.83 less 6 is the logged 4.8; (2) enemy dodge and parry are the Classic chance times 0.51 and 0.64, measured on 1,976 attacks 1-9 levels below
   (`pipeline/level_gap_outcomes.py`); above your level they are unmeasured, and the logs' few glancing blows below
@@ -223,7 +263,7 @@ mitigation and the Krol'dok four-piece bonus. The
   default changes one Wailing Caverns in-game order (1 attacker: Consecration moves ahead of Seal of Fury).
   (5) `--shieldsworn` follows the talent's text in the saved talents (snapshot #41: rank 0 of 1); its spell blocking
   isn't modeled (`shieldsworn_respec.py` prices the point cost; it assumes 5 points per talent row and Iron
-  Creed's damage reduction at 2% per rank), and whether a missed strike still procs is unknown; check in game whether the strike's Shield Specialization
+  Creed's damage reduction at 2% per rank, measured for rank 1), and whether a missed strike still procs is unknown; check in game whether the strike's Shield Specialization
   refund ignores the blocks' 3 s cooldown (modeled: it does; `--shared-cooldown` is the low case). (6) Another
   level: `--set LEVEL=30` gives that level's ranks, costs and abilities (`ability_formulas.LEARNED_LEVELS`,
   talents by row); stats, passive talents and enemy swings stay the export's unless set; Seal of the Crusader is
@@ -322,6 +362,48 @@ mitigation and the Krol'dok four-piece bonus. The
   snapshot stops another with the same stats, and `buff_independent` subtracts its mp5 (another paladin's rank 4
   added to #15 gives MP5 −30). Give Wisdom's rows a periodic effect like Mana Spring's `mana_per_s`, after a
   snapshot taken under Wisdom confirms it.
+
+## Pull simulator (Claude Code)
+
+`model/pull_sim.py`, `pipeline/pull_sim_report.py`, `tests/test_pull_sim.py` and
+[the model doc](../docs/model/pull-simulator.md) are on `master` (PR 74). No Lua change. Self-reviewed by Claude
+Code; no Codex review. The comparison with the logs is in
+[parser validation](../docs/parser-validation.md#pull-simulator-against-the-logs-2026-12-11).
+
+Branch `claude/neutral-attackers` from `0d25031` makes the parser take creatures with the neutral reaction bit
+for enemies ([evidence](../docs/parser-validation.md#creatures-with-the-neutral-reaction-bit-2026-12-11)). On the
+PC after it merges:
+
+- Exports in `inputs/` written before it carry no `selection.pull_rules`. Their attacker counts and lengths are
+  read from the log when a script pairs them again, but `FIGHT`, `HS_BLOCK`, `REDOUBT` and `log_summary` in them
+  stay as written, without the Scarabs: a fresh Zul'Farrak export has `N_MOBS` 5 and `MOB_SPEED` 4.19 where the
+  stored ones have 4 and 3.69. The refresh exports each run again, so only files kept by hand are affected.
+- The level 47 character of `fpl_inputs_zulfarrak_2026-12-09.json` (snapshot #2) cannot be exported again, since
+  the pinned SavedVariables hold that snapshot slimmed. Snapshots #3 and #4 are level 47 and whole there.
+- The three tests that read local data were run against a copy of the PC's `inputs/`, pinned SavedVariables and
+  logs: `test_pull_sim` passes, `test_score_pipeline` passes with the new group sizes (4 pulls with 2-4
+  attackers, 9 with 5 or more), `test_rotation_report`'s comparison skips because snapshot #2 is slimmed.
+- The refresh steps were run by hand on both dungeon runs with the staged data: export, `build_item_scores.py`
+  and `rotation_report.py` finish for Wailing Caverns and for Zul'Farrak.
+
+Open, in the order they matter for the rotation advice:
+
+1. The background refresh (`fpl_refresh.py`) still builds `RotationData.lua` with `rotation_report.py`.
+   `pull_sim_report.py --advise --addon-data` writes the same format. Before switching, replay a second at-level
+   dungeon with `--validate` and compare the two scripts' picks on it.
+2. Enemy dodges and parries are below the sheet plus the level term in both replayed runs (Zul'Farrak 43 dodges
+   and 53 parries in 888 swings against 63 and 66 simulated). That comparison predates the rule for swings from
+   behind (`Encounter.behind_share`); it has not been run again with it.
+3. `rotation_search.optimize` ranks its beam by threat and keeps no state for the mana of a later fixed cast. In
+   Zul'Farrak pull 57 every kept state had spent the mana the recorded Cleanse needs; the search now returns the
+   fixed casts alone there. `run_priority` reserves that mana and the beam could do the same.
+4. The global cooldown is 1.30 s under 15% haste in the Wailing Caverns log. The simulator shortens it with
+   haste. `rotation_search.py` and the rate model use 1.5 s.
+5. White swing crits take Classic's level term in the simulator's formula table and not in the rate model.
+6. Not modeled: Hammer of Wrath and Exorcism damage, enemy spell damage in a described pull, resists, Windfury
+   Totem (a replay repeats its logged attacks). Krol'dok and Badlands have no export with a matching log.
+7. The model's built-in `HS_BLOCK` and `REDOUBT` are the tooltips' 0.30 and `SPIKE_PER_BLOCK` is pooled with
+   hidden blocks; `BEHIND` and `SPIKE_PER_BLOCK` were counted without neutral attackers.
 
 ## Follow-up: splitting the largest files
 

@@ -4,7 +4,7 @@ A WoW: Forever addon (`/fpl`) and Python companion scripts. Together they feed t
 
 The [project vision](docs/project-vision.md) describes the local character simulator, encounter-specific gear scores in item tooltips, and rotation optimization. For work with Codex or Claude Code, see the [shared instructions](AGENTS.md) and [project handoff](workflow/HANDOFF.md).
 
-## Status (0.5.59)
+## Status (0.5.60)
 
 The watcher updates [prediction accuracy](inputs/auto/accuracy.md) and [enemy profiles](inputs/auto/enemy-profiles.md) locally. Open **Dungeon alternatives** in a performance report to compare gear, talents and rotations across a recorded run. The [PC tools guide](docs/pc-tools.md#dungeon-history-dungeon_historypy) explains the evidence and assumptions.
 
@@ -39,14 +39,17 @@ addon/ForeverProtLogger/
 pipeline/            PC pipeline: parse_combatlog.py (native log), fpl_export.py (SavedVariables + logs -> model inputs;
                      its parts are fpl_common, fpl_sv, fpl_logs, fpl_items, fpl_buffs, fpl_char, fpl_fits,
                      fpl_logvalues and fpl_sections), threat_join.py, target_effects.py, build_item_scores.py (tooltip score table),
-                     prescore_items.py (items not yet owned), rotation_observations.py, rotation_conditions.py,
-                     rotation_ranks.py, rotation_report.py, rotation_theory.py, shieldsworn_respec.py,
-                     fpl_refresh.py (background rebuild), level_gap_outcomes.py, reckoning_rate.py, redoubt_rate.py;
-                     requirements.txt
-config/              constants.yaml (paths and game data), candidates/ (item lists for prescore_items.py)
+                     prescore_items.py (items not yet owned), gear_plan.py (upgrade plan by dungeon),
+                     rotation_observations.py, rotation_conditions.py, rotation_ranks.py, rotation_report.py,
+                     rotation_theory.py, pull_sim_report.py, shieldsworn_respec.py,
+                     talent_path.py (talent order to 60), consumables.py and auction_prices.py (consumables by
+                     value per gold), advice_data.py (both as a table for the addon), fpl_refresh.py (background
+                     rebuild), level_gap_outcomes.py, reckoning_rate.py, redoubt_rate.py; requirements.txt
+config/              constants.yaml (paths and game data), consumables.yaml (consumable effects),
+                     candidates/ (item lists for prescore_items.py and gear_plan.py)
 tools/               deploy.ps1, install-refresh-task.ps1
 model/               stat-weight model (forever_prot_weights_model.py), its modes (model_modes.py), encounter_scores.py,
-                     ability_formulas.py, rotation_search.py, rotation_calibration.py
+                     ability_formulas.py, rotation_search.py, rotation_calibration.py, pull_sim.py (whole-pull simulator)
 docs/                project-vision.md, addon-design.md (the addon spec), pc-tools.md, savedvariables-schema.md, findings.md,
                      parser-validation.md, prompt.md, probe/ (raw probe output),
                      model/ (the model docs), reference/ (the paladin research copy, and MidnightGatherLogger for style only; not shipped)
@@ -157,7 +160,7 @@ The search defaults to half-second decisions and up to 128 candidate states at e
 
 ### Rotation from game formulas
 
-`pipeline/rotation_theory.py` finds the best priority for a fight you describe instead of one you recorded: enemy level, number of enemies, pull length and starting mana. It takes the character, spellbook and talents from an export, and each ability's damage from game formulas in [`model/ability_formulas.py`](model/ability_formulas.py): the rank's tooltip less its spell power coefficient times the spell power it was read at, plus the coefficient times your spell power, 43% of weapon damage for Holy Strike, a Classic hit table from the level difference, armor on white swings, crits, and a multiplying Righteous Fury (x1.8, then x1.9 on Holy). It also tries each lower Consecration rank in place of the highest one, with no downrank penalty.
+`pipeline/rotation_theory.py` finds the best priority for a fight you describe instead of one you recorded: enemy level, number of enemies, pull length and starting mana. It takes the character, spellbook and talents from an export, and each ability's damage from game formulas in [`model/ability_formulas.py`](model/ability_formulas.py): the rank's tooltip less its spell power coefficient times the spell power it was read at, plus the coefficient times your spell power, 43% of weapon damage for Holy Strike (the weapon's own damage plus attack power over a 2.4 s swing, whatever the weapon's speed), a Classic hit table from the level difference, armor on white swings, crits, and a multiplying Righteous Fury (x1.8, then x1.9 on Holy). It also tries each lower Consecration rank in place of the highest one, with no downrank penalty.
 
 ```powershell
 .\.venv\Scripts\python.exe pipeline\rotation_theory.py --inputs inputs\auto\Wailing_Caverns_20261209_2031_snap41.json --mob-level 20 --mobs 1 2 3 5 --report inputs\rotation-theory.md
@@ -168,13 +171,27 @@ The search defaults to half-second decisions and up to 128 candidate states at e
 
 The search also reports damage taken per second for each order and the order that takes least. `--min-prevention 0.9` picks the highest-threat order that prevents at least 90% of the most damage any order prevents (Holy Shield's blocks, mostly). `--shieldsworn` reruns each fight with Forever's Shieldsworn talent: Holy Strike every 6 s instead of 10, and each landed strike deals one Holy Shield hit while Holy Shield is up and procs Shield Specialization, neither spending a charge. Its spell blocking is not modeled. `pipeline/shieldsworn_respec.py --inputs <export>` prices the respec: Shieldsworn needs 30 Protection points, so a 27/12 build moves Pursuit of Justice and two more Retribution points into Shieldsworn and three of Iron Creed, Toughness and Anticipation, and each build is simulated in each fight. In `rotation_theory.py`, `--set LEVEL=30 SP=20 ...` describes another character: each ability's rank, damage and mana cost follow the level, and abilities it can't have yet are left out (talents by their row: Swift Judgement 25, Holy Shield 30, Shieldsworn 40). Seal of the Crusader is left out below the export's level (its ranks aren't parsed). Give its other stats, and the enemies' swings, with `--set`; passive talents stay the export's, and the report says so.
 
-Three values no tooltip shows come from the logs: Holy Strike's Holy part gains 0.054 per spell power more than its tooltip slope, Retribution Aura gains 0.056 per spell power (its tooltip shows none), and Judgement crits 6.6 points below the sheet's crit.
+`pipeline/talent_path.py --inputs <export>` orders the talent points from the saved build to level 60 with the same simulator: one point per level, each build valued against today's in Stamina equivalents, and the order chosen by the sum over the levels. `--drop "Pursuit of Justice"` adds the order with that talent's points freed, to show what keeping it costs. `pipeline/consumables.py --inputs <export>` values the consumables in [`config/consumables.yaml`](config/consumables.yaml) with the stat model and ranks them by value per gold per hour, at the prices of your last Auctionator scan. [PC tools](docs/pc-tools.md#talent-order-to-60-talent_pathpy) has the options of both. `pipeline/advice_data.py` writes the order and the consumables by group as `AdviceData.lua` for the addon ([Rotation in game](#rotation-in-game)).
+
+Two values no tooltip shows come from the logs: Retribution Aura gains 0.056 per spell power (its tooltip shows none), and Judgement crits 6.6 points below the sheet's crit. Judgement of the Crusader adds 42.9% of its value to a Holy Strike and each other ability's spell power coefficient times its value; the measurements are in [parser validation](docs/parser-validation.md#open-model-values-measured-from-the-logs-2026-12-11).
 
 Enemies dodge and parry about half as often as in Classic: 0.51 and 0.64 of the Classic chance, measured on 1,976 attacks against enemies 1–9 levels below you. `pipeline/level_gap_outcomes.py <logs>` tabulates dodge, parry, miss, glancing and crit by level gap. It takes your level from the addon's pull records and the enemy's from the advanced log block.
 
+### Whole pulls, simulated
+
+`model/pull_sim.py` plays a pull event by event: every enemy swing, your swings and casts, Consecration ticks, Holy Shield charges, Redoubt, Reckoning, Light's Fury absorbs and mana, each rolled from the hit tables, with threat kept per enemy. `pipeline/pull_sim_report.py` runs it from an export in three ways:
+
+```powershell
+.\.venv\Scripts\python.exe pipeline\pull_sim_report.py --inputs inputs\fpl_inputs_zulfarrak_2026-12-09.json --validate --report inputs\pull-sim-validation.md
+.\.venv\Scripts\python.exe pipeline\pull_sim_report.py --inputs inputs\fpl_inputs_zulfarrak_2026-12-09.json --advise --report inputs\pull-sim-advice.md
+.\.venv\Scripts\python.exe pipeline\pull_sim_report.py --inputs inputs\fpl_inputs_zulfarrak_2026-12-09.json --mob-level 50 --mobs 1 3 5
+```
+
+`--validate` replays each recorded pull with your casts and compares it with the log: on the 17 Zul'Farrak pulls of 9 December the simulated threat is 1.4% above the log's in total and 4.0% off for a typical pull, and melee damage taken 3.0% below and 11.2% off. `--advise` plays the same pulls with every priority order and picks one per encounter group. With neither flag it ranks the orders on pulls you describe, at any character level. [Pull simulator](docs/model/pull-simulator.md) has the rules, the accuracy and the limits. The background refresh still builds the in-game orders with `rotation_report.py`.
+
 ### Rotation in game
 
-The addon ships with the orders the model chose for each pull size and fills them from your spellbook in game, so they follow your level, ranks and new abilities with no PC step. To rank them against newer fights, add `--addon-data inputs\RotationData.lua` to the rotation comparison, then run `.\tools\deploy.ps1` and type `/reload` in game. The frame names a new damaging ability the model hasn't ranked yet. A small dark panel shows the next ability with its icon, then the order for the pull size with an icon and the condition for each ability, and the mana notes. The badge shows Single trash, Single boss, 2-4 mobs or 5+ mobs. Auto mode follows the current count and marks unknown counts explicitly. A named boss requires a matching encounter ID, creature ID or name. The generator models any missing pull sizes from your character export. Drag the panel to move it; `/fpl rotation lock` stops that, `/fpl rotation scale` sizes it and `/fpl rotation reset` puts it back. Out of combat with no enemy targeted it fades to 60%. Out of combat the action bar also glows Righteous Fury, the blessing and the paladin aura the model values most for the pull size when they aren't up; an aura another paladin gives you is skipped. The settings page (`/fpl options`) has these and the other on/off settings, and the minimap button opens it with a left-click and shows or hides the panel with a right-click; with EllesmereUI's minimap the button sits in its addon button group. The next-ability mark follows your own casts; if the game hides them in combat, the frame says so and keeps the list. Each pull records which reads the game allowed, and `/fpl rotation reads` shows the last one. The [addon design](docs/addon-design.md#rotation-display-rotationlua) has the details and what still needs an in-game check.
+The addon ships with the orders the model chose for each pull size and fills them from your spellbook in game, so they follow your level, ranks and new abilities with no PC step. To rank them against newer fights, add `--addon-data inputs\RotationData.lua` to the rotation comparison, then run `.\tools\deploy.ps1` and type `/reload` in game. The frame names a new damaging ability the model hasn't ranked yet. A small dark panel shows the next ability with its icon, then the order for the pull size with an icon and the condition for each ability, and the mana notes. The badge shows Single trash, Single boss, 2-4 mobs or 5+ mobs. Auto mode follows the current count and marks unknown counts explicitly. A named boss requires a matching encounter ID, creature ID or name. The generator models any missing pull sizes from your character export. Drag the panel to move it; `/fpl rotation lock` stops that, `/fpl rotation scale` sizes it and `/fpl rotation reset` puts it back. Out of combat with no enemy targeted it fades to 60%. Out of combat the action bar also glows Righteous Fury, the blessing and the paladin aura the model values most for the pull size when they aren't up; an aura another paladin gives you is skipped. With the PC's `AdviceData.lua` installed, the panel names the next talent of the PC's order ("Talent point: Iron Creed 2/3") out of combat while a point the order expects by your level is unspent, and the prep list takes its consumables from the PC's advice: for each group with no buff up it names the most valuable one in your bags. Without that table there is no talent line and the prep list is the built-in elixirs and food. `/fpl rotation talents` and `/fpl rotation prep` turn the two off. The settings page (`/fpl options`) has these and the other on/off settings, and the minimap button opens it with a left-click and shows or hides the panel with a right-click; with EllesmereUI's minimap the button sits in its addon button group. The next-ability mark follows your own casts; if the game hides them in combat, the frame says so and keeps the list. Each pull records which reads the game allowed, and `/fpl rotation reads` shows the last one. The [addon design](docs/addon-design.md#rotation-display-rotationlua) has the details and what still needs an in-game check.
 
 Before a pull in a dungeon or raid, Prep shows carried elixirs, food and armor kits that still apply. The section disappears when there is nothing to use or combat starts. All reminders are visible by default. Drag the unlocked panel's bottom-right corner up or down to change how many reminders you see. With fewer than two reminders, vertical dragging changes the number of rotation rows instead. Drag sideways to adjust width.
 
@@ -231,12 +248,14 @@ The watcher tests duration corrections against later log sessions for the same c
 
 ### Background refresh
 
-`pipeline\fpl_refresh.py` rebuilds the gear scores and the rotation orders from the latest save and copies the two
-tables (`ItemScoreData.lua`, `RotationData.lua`) into the installed addon, so `/reload` in game loads them. It takes
+`pipeline\fpl_refresh.py` rebuilds the gear scores, the rotation orders and the advice table (talent order and
+consumables) from the latest save and copies the three tables (`ItemScoreData.lua`, `RotationData.lua`,
+`AdviceData.lua`) into the installed addon, so `/reload` in game loads them. It takes
 the latest snapshot (current gear, talents and level) and the most recent dungeon run with combat logging, and falls
 back to an older run when the score builder can't use one (a dungeon far below your level gives "attack table
-overflow"). It installs nothing when a step fails or when the tables are unchanged; each run's steps are in
-`inputs\auto\last-refresh.md`. It doesn't install the addon's own code: run `deploy.ps1` for that.
+overflow"). It installs nothing when the gear scores can't be built or when the tables are unchanged, and a failed
+rotation or advice step leaves that table as it was; each run's steps are in `inputs\auto\last-refresh.md`. It
+doesn't install the addon's own code: run `deploy.ps1` for that, once after an addon update that adds a table.
 
 ```powershell
 .\.venv\Scripts\python.exe pipeline\fpl_refresh.py            # once
@@ -279,6 +298,8 @@ next `/reload`. The scripts run from this checkout, so keep it on a branch that 
 | `/fpl rotation fade` | Turn the 60% fade out of combat with no enemy targeted on or off |
 | `/fpl rotation eui` | Use EllesmereUI's accent colour and font (off by default) |
 | `/fpl rotation compact` | Hide the conditions and notes |
+| `/fpl rotation prep` | Turn the list of missing elixirs, food and armor kits in dungeons on or off |
+| `/fpl rotation talents` | Turn the line with the next planned talent on or off |
 | `/fpl rotation rows <3-8>` | How many abilities the list shows (default 8) |
 | `/fpl rotation buttons` | Turn the glow on the next ability's action bar buttons on or off |
 | `/fpl rotation check` | What the action bar glow can see, saved for the PC |

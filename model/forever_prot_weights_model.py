@@ -40,6 +40,7 @@ def resist_mean(r, attacker_level):
 #      The model uses the in-dungeon HP and spell power, since the fight values come from that run.
 CHAR = dict(LEVEL=46, HP=5411, ARMOR=4504, DEF=249, AP=476, SP=89, DODGE=6.3, PARRY=6.7, BLOCK=5.9,
             STR=179, HIT=4.5, CRIT=11.5, EXP=0.0, W_MIN=89, W_MAX=112, SPEED=1.9,
+            W_SPEED=None,                 # the main-hand weapon's own swing time, where SPEED has haste in it; None: SPEED
             INT=81, SPI=126, HOLY_CRIT=None,   # % on the Holy school sheet, when present in a character export
             MANA=2099,
             MP5=29.0,                     # camp Mana Well; LOG: 6.6 mana/s inside the five-second rule (29/5 = 5.8)
@@ -50,6 +51,11 @@ FIGHT = dict(MOB_LVL=41,         # LOG Krol'dok 6 Dec: median attacker level 41 
              MOB_RAW_HIT=242,    # LOG: median pre-mitigation swing 242 (Dec 5: 164)
              PHYS_SHARE=0.876,   # LOG: non-swing damage (specials + spells) = 34 per incoming swing -> (1-P)/P x 242 = 34
              MOB_ARMOR=1849,     # LOG: median armor of mobs you hit
+             BEHIND=0.14,        # LOG 5, 6 and 8 Dec: 13.6%, 13.9%, 13.7% of the swings at you came from outside
+                                 # your front 180 degrees (12.3% over 49,798 swings in 22 logs; 9% to 16% by
+                                 # log). Those are never dodged, parried or blocked: of 6,130 such swings 0.9%
+                                 # were dodged, 0.8% parried and 1.7% blocked, against 6.4%, 6.2% and 24.7%
+                                 # from the front.
              # share of the non-swing damage taken (1 - PHYS_SHARE part) by magic school; the rest is physical
              # specials, Holy or untyped. Measured per export; 0 here, so the default output has no resistance weights.
              MAG_FIRE=0.0, MAG_NATURE=0.0, MAG_FROST=0.0, MAG_SHADOW=0.0, MAG_ARCANE=0.0,
@@ -58,12 +64,16 @@ FIGHT = dict(MOB_LVL=41,         # LOG Krol'dok 6 Dec: median attacker level 41 
 # ---- Talents (0/24/12, 6 Dec 2026) ----
 TALENTS = dict(
     REDOUBT_PROC=0.10,
-    HOLY_SHIELD=True, HS_BLOCK=0.24,    # LOG pooled: Dec 1 +30.5+/-4.2, Dec 5 +19.4+/-2.2, Dec 6 +28.7+/-3.0 -> 23.8 (logs disagree, p~0.01)
+    HOLY_SHIELD=True, HS_BLOCK=0.30,    # tooltip, against enemies in front of you. LOG 5, 6 and 8 Dec, front swings with
+                                        # hidden blocks counted: +19.5+/-3.2, +32.6+/-2.6, +32.4+/-2.8 with Holy
+                                        # Shield alone (5 Dec is low) and +53.1, +60.5, +55.0 with Redoubt as well
     HS_INTERVAL=10.0,                   # on cooldown (v3 rotation). LOG Dec 5: you cast it every 22.7 s
     REDOUBT_ANY_SWING=True,             # LOG 6-9 Dec: Redoubt procs on ~10% of ALL melee swings at you: hits 10.3%,
                                         # blocks 9.9%, misses 11.2%, dodges 8.3%, parries 10.7% (n 330-2,713 each);
                                         # False = only on swings that land (the tooltip's "damaging melee hit")
-    REDOUBT=0.235,                      # LOG: six logs, all below 30%: +19.3, 23.7, 26.3, 25.3, 23.7, 21.3 (Dec 6)
+    REDOUBT=0.30,                       # tooltip, rank 5, against enemies in front of you. LOG 5, 6 and 8 Dec, front
+                                        # swings with hidden blocks counted: +29.0+/-2.1, +29.7+/-1.7, +29.8+/-1.9.
+                                        # Over all swings and the blocks the log shows it reads 19 to 26.
     RECK_BLOCK=0.32, RECK_CRIT=0.80,    # Reckoning 4/5 (level 46): ASSUMED linear from the 3/5 tooltip (24% block, 1.5 s lockout; 60% crit)
     TOUGHNESS=1.06,                     # 3/5
     SHIELD_SPEC=1.30,                   # 2/2, +30% to the shield's own block value only (sheet + log fit, v3.5)
@@ -90,7 +100,13 @@ ASSUMPTIONS = dict(
     SOF_BASE=20.8, C_SOF=0.093,         # LOG fit, n=647 (tooltip 29 already includes spell power)
     JOF_BASE=86.5, C_JOF=0.36,          # LOG fit, n=155 (0.429 x 0.82 = 0.35: the 4 Dec cut hit coefficients)
     JUDGE_CD=11.0, JUDGE_CRIT=4.9,      # LOG: 0.91 casts per 10 s; 4.9% crits
-    HSTRIKE_WPN=0.43, HSTRIKE_BASE=42.5, C_HSTRIKE=0.43, HSTRIKE_CD=14.3,   # coefficient: Crusader +54 per hit / 127 = 0.43 (log fit 0.36 +/- 0.21)
+    HSTRIKE_WPN=0.43, HSTRIKE_BASE=24.9, C_HSTRIKE=0.1875, HSTRIKE_CD=14.3,   # rank 6 tooltip: 43% weapon damage + 24.9 + 0.1875 x spell power
+    HSTRIKE_NORM_SPEED=2.4,             # LOG: the strike's weapon damage takes attack power / 14 x 2.4 s, whatever the
+                                        # weapon's speed (one-handers of 1.9 to 2.6 s; slope on white damage 0.548 +/-
+                                        # 0.017 with the 1.9 s sword, 0.543 expected, 0.43 if the weapon's own speed)
+    C_HSTRIKE_TARGET=0.4286,            # LOG: Judgement of the Crusader adds 42.9% (3/7) of its value to a Holy Strike at four
+                                        # debuff ranks (+15.4 of 35, +24.9 of 58, +39.4 of 92, +54.4 of 127); the other
+                                        # Holy abilities gain their spell power coefficient x the value
     CONS_TICK=17.6, C_CONS=0.037, CONS_UPTIME=0.46, CONS_EXTRA_TARGET_TICK=6.0,  # targets beyond the first four
     HSHIELD_DMG=89.634, C_HSHIELD=0.059, HS_THREAT=1.2,   # rank 2 tooltip 94 at 74 SP minus 0.059 x 74; LOG fit (rank 1): 90.6 + 0.059 x SP
     RET=True, RET_BASE=16.4, C_RET=0.056,                                    # LOG fit n=1,515
@@ -98,7 +114,9 @@ ASSUMPTIONS = dict(
                            # exactly 0 inside the rule (1,220 intervals) -> Spirit works in combat outside the five-second rule.
     KROLDOK_HEAL_PER_BLOCK=0.0,          # effective set healing per melee block, measured for the selected zone
     STACKING_STA=0.0,                    # Stamina per stack of a worn bonus that stacks as you take damage (Krol'dok 5/5)
-    SPIKE_DMG=18, SPIKE_PER_BLOCK=1.21,  # LOG: Mithril Shield Spike 18 per proc, 576 procs / 476 blocks
+    SPIKE_DMG=18, SPIKE_PER_BLOCK=1.11,  # LOG: Mithril Shield Spike 18 per proc. 5, 6 and 8 Dec: 2,759 procs on 2,481
+                                         # blocked swings with hidden blocks counted (1.04, 1.13, 1.14 by log); the
+                                         # part above 1 is blocked melee specials, which draw a spike as well
     MURLOC_SHARE=0.,                    # fraction of eligible hits on recognized Murlocs
     CONST_DPS=15.9,                      # LOG: Touch of the Grave 9.4 + Windfury Totem 6.5 damage per s
     OWN_MISS=0.0, MOB_DODGE=1.7, MOB_PARRY=4.0,   # LOG 6 Dec: 0 misses in 527 swings at 4.5% hit; dodged 1.7%, parried 4.0% (Dec 5 at 3% hit: miss 1.6)
@@ -155,17 +173,23 @@ def _stream(n_mobs, speed, T=100000.0, seed=20261206):
             tt = rng.uniform(0, speed) + np.concatenate([[0.0], np.cumsum(iv[:-1])])
             ts.append(tt[tt < T])
         t = np.sort(np.concatenate(ts))
-        u = rng.random((3, len(t)))
-        _STREAMS[key] = (t.tolist(), u[0].tolist(), u[1].tolist(), u[2].tolist(), T)
+        u = rng.random((4, len(t)))     # rows fill in order, so the first three are the same with or without the fourth
+        _STREAMS[key] = (t.tolist(), u[0].tolist(), u[1].tolist(), u[2].tolist(), u[3].tolist(), T)
     return _STREAMS[key]
 
 
-def simulate(m, d, p, c, b0, n_mobs, speed, tal):
-    """Per-swing average chances (hit, crit, block, block with Holy Shield up), swing rate, Reckoning procs/s."""
-    key = (round(m, 7), round(d, 7), round(p, 7), round(c, 7), round(b0, 7), n_mobs, speed, tuple(sorted(tal.items())))
+def simulate(m, d, p, c, b0, n_mobs, speed, tal, behind=0.0):
+    """Per-swing average chances (hit, crit, block, block with Holy Shield up), swing rate, Reckoning procs/s.
+
+    behind is the share of the swings that come from outside your front 180 degrees. Such a swing can miss or
+    crit, and is never dodged, parried or blocked."""
+    key = (round(m, 7), round(d, 7), round(p, 7), round(c, 7), round(b0, 7), n_mobs, speed, tuple(sorted(tal.items())),
+           round(behind, 7))
     if key in _SIMS:
         return _SIMS[key]
-    t, u1, u2, u3, T = _stream(n_mobs, speed)
+    t, u1, u2, u3, u4, T = _stream(n_mobs, speed)
+    front = 1.0 - behind
+    c_behind = min(c, 1.0 - m)
     hs_on, hsb, rb, hint = tal['HOLY_SHIELD'], tal['HS_BLOCK'], tal['REDOUBT'], tal['HS_INTERVAL']
     any_swing = tal.get('REDOUBT_ANY_SWING', True)
     red_chance = tal.get('REDOUBT_PROC', .10)
@@ -188,13 +212,21 @@ def simulate(m, d, p, c, b0, n_mobs, speed, tal):
             red_on = red_left > 0 and ti <= red_end
             B = min(1.0, b0 + (hsb if hs_ch > 0 else 0.0) + (rb if red_on else 0.0))
             h = 1.0 - avoid - c                      # first roll: miss / dodge / parry / crit / hit
-            S_hit += h * (1 - B); S_crit += c * (1 - B)  # second roll: block on anything not avoided
-            S_blk += h * B; S_bcrit += c * B
+            # second roll: block on anything not avoided
+            S_hit += front * h * (1 - B) + behind * (1.0 - m - c_behind)
+            S_crit += front * c * (1 - B) + behind * c_behind
+            S_blk += front * h * B; S_bcrit += front * c * B
             if hs_ch > 0:
-                S_hs += (1 - avoid) * B; S_hsup += 1
+                S_hs += front * (1 - avoid) * B; S_hsup += 1
             if red_on:
                 S_red += 1
             u = u1[i]
+            if u4[i] < behind:
+                if u >= m and u - m < c_behind and u3[i] < rkc:
+                    reck += 1
+                if (u >= m or any_swing) and rb > 0 and u2[i] < red_chance:
+                    red_left, red_end = 5, ti + 10.0
+                continue
             if u < avoid:
                 if any_swing and rb > 0 and u2[i] < red_chance:
                     red_left, red_end = 5, ti + 10.0
@@ -231,12 +263,20 @@ def simulate(m, d, p, c, b0, n_mobs, speed, tal):
         B = min(B, 1.0 - avoid)
         ci = min(c, 1.0 - avoid - B)
         h = 1.0 - avoid - ci - B
-        S_hit += h; S_crit += ci; S_blk += B
+        S_hit += front * h + behind * (1.0 - m - c_behind)
+        S_crit += front * ci + behind * c_behind
+        S_blk += front * B
         if hs_ch > 0:
-            S_hs += B; S_hsup += 1
+            S_hs += front * B; S_hsup += 1
         if red_on:
             S_red += 1
         u = u1[i]
+        if u4[i] < behind:                               # from behind: miss, crit or hit
+            if u >= m and u - m < c_behind and u3[i] < rkc:
+                reck += 1
+            if (u >= m or any_swing) and rb > 0 and u2[i] < red_chance:
+                red_left, red_end = 5, ti + 10.0
+            continue
         if u < avoid:
             if any_swing and rb > 0 and u2[i] < red_chance:
                 red_left, red_end = 5, ti + 10.0
@@ -263,11 +303,12 @@ def simulate(m, d, p, c, b0, n_mobs, speed, tal):
 
 
 def armor_constant(attacker_level):
-    """K in armor / (armor + K), by the attacker's level: 400 + 85 x level below 60, 467.5 x level - 22167.5 from 60
-    (7285 at 63)."""
-    if attacker_level < 60:
-        return 400 + 85 * attacker_level
-    return 467.5 * attacker_level - 22167.5
+    """K in armor / (armor + K): 400 + 85 x the attacker's level (5,500 at 60, 5,755 at 63).
+
+    LOG: swings taken from attackers of levels 15 to 47 and white swings dealt at levels 39 to 48 fit it within
+    1%. Above 48 nothing is logged yet; the in-game talent planner's figure against a level 63 attacker (6,294
+    armor for 52.24%) gives K = 5,754, which this formula also gives (5,755)."""
+    return 400 + 85 * attacker_level
 
 
 class SurvivalRateError(ValueError):
@@ -287,19 +328,22 @@ def mean_stacks(t_pull, rate=STACKS_PER_S, cap=STACK_CAP):
 
 
 def model(c=CHAR, f=FIGHT, t=TALENTS, a=ASSUMPTIONS, swaps=None, only_stamina_weight=False, threat_only=False,
-          swaps_only=False, rotation_delta=None, **override):
+          swaps_only=False, rotation_delta=None, target_holy=0.0, **override):
     """swaps: optional {key: {stat name: change}}, net stat changes (an item swap) evaluated in one step, so a
     loss below a cap (hit) counts; the result then also has 'swaps': {key: dict(value, ln_ttd, threat)}, value in
     Stamina-equivalents (survival + LAM x threat, as the weights). Swap-only callers can request just the
     Stamina weight used for normalization. "Shield spike damage" changes damage per spike proc. threat_only (the
     rotation simulator) also runs when absorbs and healing cover all modeled damage; its survival values are then
     meaningless. swaps_only returns swap outcomes including DPS, net damage and mana, without evaluating the sheet c
-    itself: a weapon swap passes the other weapon's sheet, which is a valid state only with the swap's stats."""
+    itself: a weapon swap passes the other weapon's sheet, which is a valid state only with the swap's stats.
+    target_holy is the value of Judgement of the Crusader on the target ("increasing Holy damage taken by up to
+    N"), 0 without the debuff."""
     a = {**a, **{k: v for k, v in override.items() if k in a}}
     f = {**f, **{k: v for k, v in override.items() if k in f}}
     t = {**t, **{k: v for k, v in override.items() if k in t}}
     c = {**c, **{k: v for k, v in override.items() if k in c}}
     s, W_AVG, kings, SS = c['SPEED'], (c['W_MIN'] + c['W_MAX']) / 2, a['KINGS'], t['SHIELD_SPEC']
+    ws = c.get('W_SPEED') or s          # haste shortens the time between swings, not the damage of one
     mob_skill = f['MOB_LVL'] * 5
     K_in = armor_constant(f['MOB_LVL'])
     arm_out = 1 - f['MOB_ARMOR'] / (f['MOB_ARMOR'] + armor_constant(c['LEVEL']))
@@ -342,12 +386,13 @@ def model(c=CHAR, f=FIGHT, t=TALENTS, a=ASSUMPTIONS, swaps=None, only_stamina_we
         # each chance stays at 0 or above when the enemies are far above you
         table = (max(0.0, 5 + 0.04 * dd) / 100, max(0.0, st['DODGE'] + adj) / 100, max(0.0, st['PARRY'] + adj) / 100,
                  max(0.0, 5 - 0.04 * dd) / 100, max(0.0, st['BLOCK'] + adj) / 100, f['N_MOBS'], f['MOB_SPEED'])
-        sr = sr_on = simulate(*table, t)
+        behind = f.get('BEHIND') or 0.0
+        sr = sr_on = simulate(*table, t, behind)
         kept = 1.0      # share of Holy Shield casts and seal uptime the mana pays for
         if a['MANA_LIMITED'] and t['HOLY_SHIELD']:
             # Holy Shield up for only the share the mana pays for: its blocks, procs, Reckoning swings and refunds too.
             # Its blocks bring refunds, so the share is the largest one whose own refunds still leave it paid for.
-            sr_off = simulate(*table, dict(t, HOLY_SHIELD=False))
+            sr_off = simulate(*table, dict(t, HOLY_SHIELD=False), behind)
 
             def blend(k):
                 return {key: k * sr_on[key] + (1 - k) * sr_off[key] for key in sr_on}
@@ -396,21 +441,28 @@ def model(c=CHAR, f=FIGHT, t=TALENTS, a=ASSUMPTIONS, swaps=None, only_stamina_we
                        for sch in RES_SCHOOLS)
         # mag is the non-swing damage that landed in the logs, so Improved Righteous Fury has already reduced it
         gross = phys_in + mag
-        seal = a['SOF_BASE'] + a['C_SOF'] * st['SP']
+        # Judgement of the Crusader adds to each Holy hit as spell power on the caster would (LOG: Judgement +44.4,
+        # seal +10.2, Consecration tick +5.0, Holy Shield +8.2 at 127), except Holy Strike (C_HSTRIKE_TARGET) and
+        # Retribution Aura (no gain)
+        sp_t = st['SP'] + target_holy
+        seal = a['SOF_BASE'] + a['C_SOF'] * sp_t
         blocks = r * (sr['blk'] + sr['bcrit'])
         heal = blocks * st['RESOLVE']
         # damage per second by source
-        w = W_AVG + (st['AP'] - c['AP']) / 14 * s
+        w = W_AVG + (st['AP'] - c['AP']) / 14 * ws
         e = sr['reck']
         # time spent moving between mobs is time without swings; a speed change stretches or shrinks it
         # a speed gain can't take swings above one per weapon swing (MELEE_ACTIVE itself can be, over short pulls)
         ma = min(max(MA, 1.0), max(0.0, MA - a['MOVE_FRAC'] * (a['MOVE_PCT'] / max(1.0, a['MOVE_PCT'] + st['MOVE']) - 1)))
         swings = ma / s * (1 + st['XA']) + e      # XA: extra attacks per regular swing from an item's proc
         # damage per cast of the mana-gated abilities
-        per_j = lj * cj * (a['JOF_BASE'] + a['C_JOF'] * st['SP'])
-        per_h = l * cs * (a['HSTRIKE_WPN'] * w + a['HSTRIKE_BASE'] + a['C_HSTRIKE'] * st['SP'])
+        per_j = lj * cj * (a['JOF_BASE'] + a['C_JOF'] * sp_t)
+        # the weapon's own damage plus attack power at the normalized swing time (UnitDamage has it at the weapon's)
+        w_strike = w + st['AP'] / 14 * (a['HSTRIKE_NORM_SPEED'] - ws)
+        per_h = l * cs * (a['HSTRIKE_WPN'] * w_strike + a['HSTRIKE_BASE'] + a['C_HSTRIKE'] * st['SP']
+                          + a['C_HSTRIKE_TARGET'] * target_holy)
         n_full = min(f['N_MOBS'], 4)
-        per_c = lc * cc * 8 * (n_full * (a['CONS_TICK'] + a['C_CONS'] * st['SP'])
+        per_c = lc * cc * 8 * (n_full * (a['CONS_TICK'] + a['C_CONS'] * sp_t)
                                + (f['N_MOBS'] - n_full) * a.get('CONS_EXTRA_TARGET_TICK', 6.0))
         if a['MANA_LIMITED']:
             # Casts available in one pull, everything on cooldown
@@ -459,7 +511,7 @@ def model(c=CHAR, f=FIGHT, t=TALENTS, a=ASSUMPTIONS, swaps=None, only_stamina_we
             judgement=rate['judgement'] * per_j,
             holy_strike=rate['holy_strike'] * per_h,
             consecration=rate['consecration'] * per_c,
-            holy_shield=r * sr['hs'] * lh * (a['HSHIELD_DMG'] + a['C_HSHIELD'] * st['SP']),
+            holy_shield=r * sr['hs'] * lh * (a['HSHIELD_DMG'] + a['C_HSHIELD'] * sp_t),
             ret_aura=st['RET_ON'] * r * (sr['hit'] + sr['crit'] + sr['blk'] + sr['bcrit']) * lr * (a['RET_BASE'] + a['C_RET'] * st['SP']),
             shield_spike=blocks * a['SPIKE_PER_BLOCK'] * st['SPIKE_DMG'],
             other=a['CONST_DPS'])
@@ -479,11 +531,11 @@ def model(c=CHAR, f=FIGHT, t=TALENTS, a=ASSUMPTIONS, swaps=None, only_stamina_we
                     **mana_info)
         # The rotation simulator schedules individual casts and ground ticks on its own clock.
         info.update(swings_out=swings, landing=l, judge_landing=lj,
-                    incoming_table=table, physical_hit=Dr, magic_dps=mag, block_value=st["BV"],
+                    incoming_table=table, behind_share=behind, physical_hit=Dr, magic_dps=mag, block_value=st["BV"],
                     regular_swings=swings-e, health=st["HP"], resolve=st["RESOLVE"],
                     absorb_per_swing=a["ABSORB_EFF"] * seal * cs,
                     judgement_per_cast=per_j * holy, holy_strike_per_cast=per_h * mult['holy_strike'],
-                    cons_primary_per_tick=lc * cc * (a['CONS_TICK'] + a['C_CONS'] * st['SP']) * holy,
+                    cons_primary_per_tick=lc * cc * (a['CONS_TICK'] + a['C_CONS'] * sp_t) * holy,
                     cons_extra_per_tick=lc * cc * a.get('CONS_EXTRA_TARGET_TICK', 6.0) * holy)
         if eye:
             info['eye_melee_tps'] = swings * l * eye * phys
@@ -603,7 +655,8 @@ def tie_lambda(m, a, b, items=ITEMS):
     return None if dt == 0 else -(sa[a] - sa[b]) / dt
 
 
-SCENARIOS = [('3-mob pull', {}), ('single target', dict(N_MOBS=1, CONS_UPTIME=0.0)),
+# BEHIND for a single target: LOG, 7.8% of the 4,890 swings taken with one attacker came from behind you.
+SCENARIOS = [('3-mob pull', {}), ('single target', dict(N_MOBS=1, CONS_UPTIME=0.0, BEHIND=0.08)),
              ('survival only', dict(LAM=0.0)), ('threat double', dict(LAM=2.0))]
 
 if __name__ == '__main__':

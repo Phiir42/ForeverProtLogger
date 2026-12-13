@@ -144,7 +144,9 @@ after the pull (`meter`, see [Pull](#pull)).
 | `/fpl rotation scale <0.5-2>` | Panel scale. Once the panel has been dragged, its top-left corner stays put. |
 | `/fpl rotation width <n\|auto>` | The panel's smallest width in pixels (220 to 420), or `auto` to fit the text. |
 | `/fpl rotation rows <3-8>` | How many abilities the list shows. |
-| `/fpl rotation compact` | Hide the conditions and notes, except the aura line. |
+| `/fpl rotation compact` | Hide the conditions and notes, except the aura, talent and prep lines. |
+| `/fpl rotation prep` | Turn the list of missing elixirs, food and armor kits in dungeons on or off. |
+| `/fpl rotation talents` | Turn the line with the next planned talent on or off. |
 | `/fpl rotation fade` | Fade to 60% out of combat with no enemy targeted (on by default). |
 | `/fpl rotation eui` | Use EllesmereUI's accent colour and font on the panel. |
 | `/fpl rotation reset` | Move the panel back to where it started and set the width to Auto. |
@@ -349,7 +351,8 @@ trimmed, and keep everything else.
 
 `Rotation.lua` shows the ability priority for each pull size. The orders come from `pipeline/rotation_report.py`:
 `FPLRotationData` in `RotationData.lua` (written by `--addon-data`, installed by `deploy.ps1` after the addon's files)
-when it is this character's, else the built-in table in `Rotation.lua` (Zul'Farrak, level 48, snapshot #22).
+when it is this character's, else the built-in table in `Rotation.lua` (Zul'Farrak, level 48, snapshot #22). The
+talent line and the consumables of the prep list come from a third table, `FPLAdvice` in `AdviceData.lua`.
 
 - **Spells from the game.** At login, level-up, a new spell or a talent change (out of combat, a second after the
   event; a change in combat waits for its end) the module reads the spellbook (`C_SpellBook`, confirmed) for the
@@ -380,7 +383,7 @@ when it is this character's, else the built-in table in `Rotation.lua` (Zul'Farr
   corner stays put when the width changes. The grip adjusts visible prep rows vertically when there are at least
   two carried reminders. Otherwise it adjusts rotation rows. Prep filters out zero and unknown bag counts before
   sorting and shows all eligible rows unless the player shortened the list. The heading gives the hidden count.
-  Compact mode keeps aura and prep reminders. `/fpl rotation reset` restores all prep rows.
+  Compact mode keeps aura, talent and prep reminders. `/fpl rotation reset` restores all prep rows.
 
   It skips a redraw when none of these changed: the pull size, the count, the next ability, the buffs, the order,
   the notes, the glow style or a setting. It reads each icon once until `SPELLS_CHANGED`, and an icon the client
@@ -388,8 +391,8 @@ when it is this character's, else the built-in table in `Rotation.lua` (Zul'Farr
   text back for the session. All of this is checked in the mock only, and the look needs an in-game check.
 - **Settings page and minimap button (`Options.lua`, `Launcher.lua`).** The page is a vertical layout category of the
   game's Settings API with proxy settings (as the Forever addons Aegis Instance Journal and ProfessionShoppingList use
-  it): show, lock, fade, scale, EllesmereUI style, compact, rows, width, pull size, objective and action bar glow for the
-  panel, combat logging and threat samples, the minimap button and debug mode. Each control reads the saved setting and changes it through the matching command
+  it): show, lock, fade, scale, EllesmereUI style, compact, prep reminders, talent hint, rows, width, pull size,
+  objective and action bar glow for the panel, combat logging and threat samples, the minimap button and debug mode. Each control reads the saved setting and changes it through the matching command
   (`FPLRotation.command`, or `/fpl` itself for autolog, threat and debug, which print their usual answer), so nothing
   is decided twice. Without that API it falls back to `InterfaceOptions_AddCategory` with the on/off settings.
   `/fpl options` (or `/fpl config`) opens it, out of combat only. The launcher is a LibDataBroker-1.1 data object when
@@ -522,6 +525,26 @@ when it is this character's, else the built-in table in `Rotation.lua` (Zul'Farr
   and so is Kings under another buff whose tooltip says "all stats" (a camp's Fish Bowl; whether they stack on
   Forever isn't checked). Auras are read with `C_UnitAuras.GetAuraDataByIndex` and
   `C_TooltipInfo.GetUnitBuffByAuraInstanceID`; when a read fails the panel skips the self-buff check.
+- **Prep list.** Out of combat in a dungeon or raid, `FPLRotation.prep` lists what is missing for the next pull and
+  the panel shows the lines whose item is in the bags under "Prep", by value. The armor kit lines
+  come from the score table. The consumables come from the PC's advice table when it is this character's:
+  `FPLAdvice` in `AdviceData.lua`, written by `pipeline/advice_data.py` and installed like the other two tables. It
+  holds the consumables by group, where one of a group is up at a time, each item with its value on the PC's general
+  score, its level and its buff's spell ID. A group with none of its buffs up gets one line: the most valuable of
+  its items in the bags, or with none there the item the PC's buying order holds for the group (`buy`), with count
+  0, which the panel leaves out. A group with neither gets no line. Food has no buff ID: any Well Fed covers the
+  group. The bag pass counts the
+  table's item IDs with the built-in ones, still once per bag event. Without the table the list is the built-in
+  Elixir of Holy Power, Greater Arcane Elixir and food, valued with the pull size's spell power weight. The buff
+  IDs are Wowhead's; whether each is the buff its item gives on Forever needs an in-game check.
+- **Talent line.** `FPLAdvice.talents` is `talent_path.py`'s order from the build the PC saw: `points` (the points
+  that build had spent) and one `{level, name, rank, max}` per later point. Out of combat, `FPLRotation.talentHint`
+  compares it with the newest snapshot's talent ranks; a snapshot is taken a few seconds after a level-up and after
+  each talent change, so no talent API is called here. While the snapshot has fewer points spent than the order
+  expects by the player's level, and every point spent since the PC's build followed the order, the panel's notes
+  show "Talent point: " with the next step, such as "Iron Creed 2/3". A build that left the order gets no line
+  until the PC searches a new order at its next refresh. The result is kept until the table, the newest snapshot
+  or the level changes. Mock-tested only.
 - **API tests.** On its own 5 seconds after each login or `/reload` and 3 seconds into each pull (or with
   `/fpl rotation test`), the module calls every `Get`, `Is`, `Has` and
   `Can` function of `C_DamageMeter` and `C_AssistedCombat` with no arguments (never anything that changes state, such
@@ -546,6 +569,7 @@ when it is this character's, else the built-in table in `Rotation.lua` (Zul'Farr
 settings   shown (boolean), locked (boolean), fade (boolean, absent = on), scale (0.5-2), point ({point,
            relativePoint, x, y}, the top-left corner), width (220-420, absent = Auto), rows (3-8, absent = 8), prepRows (absent = all),
            compact (boolean), eui (boolean, the EllesmereUI style), buttons (boolean, the action bar glow),
+           prep (boolean, absent = on), talents (boolean, absent = on),
            profile ("auto", "boss", "1", "2-4", "5+" or a profile label)
 pulls[]    the last 20: start (time()), seconds, attackers (peak count, absent if never read), boss (true or absent),
            casts (own casts matched to the table), picks (times the highlight changed), profile (label),

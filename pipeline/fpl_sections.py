@@ -80,18 +80,32 @@ def talent_values(tal, book, lv, se, n_pulls):
     def text(name):
         return tal.get(name, (0, ""))[1]
 
+    def block_bonus(name, key):
+        """The talent's "chance to block by N%", which holds against enemies in front of you (the model takes the
+        swings from behind out with FIGHT BEHIND). The note carries what the pulls' front swings show. Without a
+        readable tooltip the pulls' own value is exported."""
+        seen = lv.get(key)
+        err = combined_se(lv, se, key) if seen is not None else None
+        m = re.search(r"chance to block by (\d+)%", text(name))
+        if m and int(m.group(1)):
+            pulls = (f"; the pulls' swings from the front give {seen:.3f} +/- {err:.3f} (n {lv.get(key + '|n')})"
+                     if seen is not None else "")
+            return V(int(m.group(1)) / 100, T, note=f"{name} {rank(name)}, against enemies in front of you{pulls}")
+        if seen is not None:
+            return V(rnd(seen), P, n=lv.get(key + "|n"), se=rnd(err),
+                     note=f"block rate of swings from the front with {name} up, minus the rate with nothing up")
+        return None
+
     t["HOLY_SHIELD"] = V(bool(rank("Holy Shield")), S, note=f"talent rank {rank('Holy Shield')}")
-    if rank("Holy Shield") and lv.get("HS_BLOCK") is not None:
-        t["HS_BLOCK"] = V(rnd(lv["HS_BLOCK"]), P, n=lv.get("HS_BLOCK|n"), se=rnd(combined_se(lv, se, "HS_BLOCK")),
-                          note="block rate per swing with Holy Shield up, minus the rate with nothing up")
+    hs_block = block_bonus("Holy Shield", "HS_BLOCK") if rank("Holy Shield") else None
+    if hs_block:
+        t["HS_BLOCK"] = hs_block
     hsp = book.get("Holy Shield")
     if hsp and hsp.get("base_cd"):
         t["HS_INTERVAL"] = V(as_list(hsp["base_cd"])[0] / 1000, T, note="cooldown: cast on cooldown (the model's rotation)")
-    if rank("Redoubt") and lv.get("REDOUBT") is not None:
-        t["REDOUBT"] = V(rnd(lv["REDOUBT"]), P, n=lv.get("REDOUBT|n"), se=rnd(combined_se(lv, se, "REDOUBT")),
-                         note="block rate per swing with Redoubt up, minus the rate with nothing up")
-    elif not rank("Redoubt"):
-        t["REDOUBT"] = V(0.0, S, note="not talented")
+    redoubt = block_bonus("Redoubt", "REDOUBT") if rank("Redoubt") else V(0.0, S, note="not talented")
+    if redoubt:
+        t["REDOUBT"] = redoubt
     m = re.search(r"(\d+)% chance after Blocking and a (\d+)% chance after receiving a non-periodic critical", text("Reckoning"))
     if m:
         t["RECK_BLOCK"] = V(int(m.group(1)) / 100, T, note=f"Reckoning {rank('Reckoning')}")
@@ -288,7 +302,8 @@ def assumption_values(tal, book, lv, se, n_pulls, conv, items, auras, consts, mo
                 bse = math.sqrt(bse ** 2 + (msp * ch["se"]) ** 2)
             note = f"mean damage dealt per non-crit hit {lv[f'{name}|mean']:.1f} at spell power {msp:.0f}, less the coefficient x spell power"
             if lv.get(f"{name}|w_mean") is not None:
-                note = (f"mean damage dealt per non-crit hit less HSTRIKE_WPN x weapon damage (mean {lv[f'{name}|w_mean']:.1f}) "
+                note = (f"mean damage dealt per non-crit hit less HSTRIKE_WPN x weapon damage at a "
+                        f"{consts['conversions']['HSTRIKE_NORM_SPEED']:g} s swing (mean {lv[f'{name}|w_mean']:.1f}) "
                         f"is {lv[f'{name}|mean']:.1f} at spell power {msp:.0f}; less the coefficient x spell power")
             if lv.get(f"{name}|other_frac") is not None:
                 note += (f"; ticks on the first four targets only ({100 * lv[f'{name}|other_frac']:.0f}% of ticks were "
@@ -313,6 +328,11 @@ def assumption_values(tal, book, lv, se, n_pulls, conv, items, auras, consts, mo
     m = re.search(r"(\d+)% weapon damage", spell_text(hstrike)) if hstrike else None
     if m:
         a["HSTRIKE_WPN"] = V(int(m.group(1)) / 100, T, note=f"{m.group(1)}% weapon damage")
+    a["HSTRIKE_NORM_SPEED"] = V(consts["conversions"]["HSTRIKE_NORM_SPEED"], "constants.yaml",
+                                note="swing time at which Holy Strike's weapon damage counts attack power; "
+                                     "HSTRIKE_BASE is what the logged hits leave after that weapon damage")
+    a["C_HSTRIKE_TARGET"] = V(consts["conversions"]["C_HSTRIKE_TARGET"], "constants.yaml",
+                              note="share of Judgement of the Crusader's value that a Holy Strike gains")
     logv("JUDGE_CD", nd=2, note="combat seconds per Judgement of Fury (hits, crits and misses; Swift Judgement's "
                                 "included) in the pulls (the model's fixed-rate mode)")
     logv("HSTRIKE_CD", nd=2, note="combat seconds per Holy Strike cast in the pulls (the model's fixed-rate mode)")
@@ -440,11 +460,13 @@ def rf_mitigation(pairs, consts, buff_info, tooltip):
 
     Use the most recent observation at or before each swing, from native aura events or addon buff reads.
     A cached addon read is dated when it was recorded. Conflicting addon reads at the same time are ambiguous,
-    and evidence before the last combat log header cannot establish the current state.
+    and evidence before the last combat log header cannot establish the current state. Swings taken with Iron
+    Creed's aura up carry its reduction as well, so they are compared apart (with_iron_creed) and left out of
+    the Righteous Fury groups.
     """
     name, cv = consts["names"]["righteous_fury"], consts["conversions"]
     k0, k1, min_base = cv["ARMOR_K_BASE"], cv["ARMOR_K_PER_LEVEL"], consts["export"]["imp_rf_min_base"]
-    groups, pulls, down, unknown = {True: [], False: []}, 0, [], []
+    groups, pulls, down, unknown = {True: [], False: [], "creed": []}, 0, [], []
     windows = {}
     for a, lp in pairs:
         if lp is None:
@@ -470,7 +492,7 @@ def rf_mitigation(pairs, consts, buff_info, tooltip):
         if len(states) > 1:
             mixed.append(dict(log=lp.get("log"), index=lp.get("index")))
         stamps = sorted(readings)
-        for amount, base, armor, level, stamp, observed, segment_start in lp.get("_taken") or []:
+        for amount, base, armor, level, stamp, observed, segment_start, creed in lp.get("_taken") or []:
             if base < min_base:
                 continue
             idx = bisect.bisect_right(stamps, stamp) - 1
@@ -486,21 +508,29 @@ def rf_mitigation(pairs, consts, buff_info, tooltip):
             if up is None:
                 unresolved_swings += 1
                 continue
-            groups[up].append(amount / base / (1 - armor / (armor + k0 + k1 * level)))
+            # Iron Creed reduces damage only while Righteous Fury is active
+            groups["creed" if creed and up else up].append(amount / base / (1 - armor / (armor + k0 + k1 * level)))
     out = dict(tooltip=tooltip, pulls=pulls, pulls_without_rf=down, pulls_unknown_rf=unknown,
                mixed_log_pulls=mixed, native_state_swings=native_swings, unresolved_state_swings=unresolved_swings)
     for up, qs in groups.items():
         if len(qs) >= 2:
             m, s = statistics.mean(qs), statistics.stdev(qs) / math.sqrt(len(qs))
-            out["with_rf" if up else "without_rf"] = dict(ratio=rnd(m, 4), se=rnd(s, 4), n=len(qs),
-                                                           reduction=rnd(1 - m, 4))
-    w = out.get("with_rf")
+            key = {True: "with_rf", False: "without_rf", "creed": "with_iron_creed"}[up]
+            out[key] = dict(ratio=rnd(m, 4), se=rnd(s, 4), n=len(qs), reduction=rnd(1 - m, 4))
+    w, creed = out.get("with_rf"), out.get("with_iron_creed")
+    if w and creed:
+        # the aura's own reduction: its swings against those with Righteous Fury alone
+        creed["own_reduction"] = rnd(1 - creed["ratio"] / w["ratio"], 4)
+        creed["own_se"] = rnd(math.hypot(creed["se"], creed["ratio"] / w["ratio"] * w["se"]) / w["ratio"], 4)
     if w:
         out["note"] = (f"swings you took with Righteous Fury up landed at {w['ratio']} +/- {w['se']} of the armor formula "
                        f"({100 * w['reduction']:.1f}% less; Improved Righteous Fury's tooltip says "
                        f"{'nothing' if tooltip is None else f'{100 * tooltip:g}%'}), n = {w['n']}"
                        + (f"; without it {out['without_rf']['ratio']} (n = {out['without_rf']['n']})"
-                          if out.get("without_rf") else ""))
+                          if out.get("without_rf") else "")
+                       + (f"; with Iron Creed up as well {creed['ratio']} (n = {creed['n']}): Iron Creed takes off "
+                          f"{100 * creed['own_reduction']:.1f}% +/- {100 * creed['own_se']:.1f}"
+                          if creed else ""))
     return out
 
 

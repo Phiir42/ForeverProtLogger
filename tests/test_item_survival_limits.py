@@ -63,7 +63,9 @@ class ItemSurvivalLimits(unittest.TestCase):
         self.assertAlmostEqual(row["delta"], result["gear"]["delta"])
 
     def test_unavailable_spare_hit_estimate_keeps_the_actual_swap(self):
-        self.fight.update(OWN_MISS=0, JUDGE_MISS=0, CONS_MISS=0)
+        # From 148.2 to 149.2 a hit, the spare spell power covers the incoming damage and the swap that also loses
+        # 1% hit does not.
+        self.fight.update(MOB_RAW_HIT=148.7, OWN_MISS=0, JUDGE_MISS=0, CONS_MISS=0)
         old = item("Hit cape", "INVTYPE_CLOAK", 15, item_id=1, **{"Hit (1%)": 1})
         new = item("Spell cape", "INVTYPE_CLOAK", item_id=2, **{"Spell power": 36})
         self.items.update(equipped=[old], bags=[new])

@@ -135,6 +135,17 @@ class Trials(unittest.TestCase):
         self.assertFalse(result["dead"].any())
         self.assertFalse(result["tps"].any())
 
+    def test_swings_from_behind_miss_or_land_and_are_never_dodged_or_blocked(self):
+        self.i["behind_share"] = 1
+        self.assertTrue(self.sample()["dead"].all())            # block is 100%
+        self.i["incoming_table"] = (0,1,0,0,0,1,1)
+        self.assertTrue(self.sample()["dead"].all())            # dodge is 100%
+        self.i["incoming_table"] = (1,0,0,0,0,1,1)
+        self.assertFalse(self.sample()["dead"].any())
+        self.i.update(incoming_table=(0,0,0,0,1,1,1), behind_share=.5)
+        dead = self.sample()["dead"]
+        self.assertTrue(dead.any() and not dead.all())
+
     def test_lethal_unblocked_hit_and_repeatable_seed(self):
         self.i["incoming_table"] = (0,0,0,0,0,1,1)
         self.assertTrue(self.sample()["dead"].all())

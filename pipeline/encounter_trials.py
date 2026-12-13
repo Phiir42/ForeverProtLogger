@@ -50,13 +50,16 @@ def simulate(r, ev, duration, fraction, casts, counts, stack_hp, oil=False, n=N,
     i, a, t = ev["incoming"], ev["assumptions"], ev["talents"]
     miss, dodge, parry, crit, block, mobs, speed = i["incoming_table"]
     avoid = miss + dodge + parry
+    # The share of enemy swings from behind, which can miss, crit or hit but are never dodged, parried or blocked.
+    behind = i.get("behind_share") or 0.0
     regular = i["regular_swings"]
     dt = 1 / int(np.ceil(max(4, 1/speed, regular)))
     steps = int(np.ceil(duration/dt))
     attack_rng = np.random.default_rng(seed)
-    # Optional melee oil rolls must leave attack, spell and Wisdom rolls paired across setups.
-    seeds = np.random.SeedSequence(seed).spawn(3)
-    spell_rng, wisdom_rng, melee_oil_rng = map(np.random.default_rng, seeds)
+    # Optional melee oil rolls must leave attack, spell and Wisdom rolls paired across setups. So must the rolls
+    # for the side a swing comes from.
+    seeds = np.random.SeedSequence(seed).spawn(4)
+    spell_rng, wisdom_rng, melee_oil_rng, arc_rng = map(np.random.default_rng, seeds)
     policy = adaptive.Policy(r, plan, n) if plan else None
     events, eligible_at = [], {}
 
@@ -190,9 +193,10 @@ def simulate(r, ev, duration, fraction, casts, counts, stack_hp, oil=False, n=N,
             holy = (shield > 0) & (now < shield_end)
             active = (red > 0) & (now < red_end)
             cutoff = avoid + block + holy*t["HS_BLOCK"] + active*t["REDOUBT"]
-            contact = swing & (u >= avoid)
-            blocked = contact & (u < cutoff)
-            critical = contact & ~blocked & (u < cutoff + crit)
+            rear = swing & (arc_rng.random(n) < behind) if behind else np.zeros(n, dtype=bool)
+            contact = swing & (u >= np.where(rear, miss, avoid))
+            blocked = contact & ~rear & (u < cutoff)
+            critical = contact & ~blocked & (u < np.where(rear, miss, cutoff) + crit)
             shield[holy & blocked] -= 1
             threat += (holy & blocked)*ev["shield_damage_threat_per_proc"]
             red[active & blocked] -= 1

@@ -22,7 +22,7 @@ def calibrate(model, data, encounter, spells, *, mana=None, spell_power=None):
     def baseline(shield, bonus=0):
         return model.model(c=c, f=state["FIGHT"], t=state["TALENTS"], a=a, only_stamina_weight=True,
                            threat_only=True,
-                           **encounter, MANA_LIMITED=False, HOLY_SHIELD=shield, SP=c["SP"] + bonus)
+                           **encounter, MANA_LIMITED=False, HOLY_SHIELD=shield, target_holy=bonus)
 
     off = baseline(False)
     shield_known = bool(state["TALENTS"]["HOLY_SHIELD"] and "Holy Shield" in spells)

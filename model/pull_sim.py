@@ -1,0 +1,1117 @@
+"""Event simulation of whole pulls for a Protection Paladin.
+
+One run plays one pull as timed events: each enemy's swings, your white swings, casts, Consecration ticks, procs,
+absorbs and mana changes. Every outcome is rolled from the hit tables and per-hit values the formula model uses
+(forever_prot_weights_model.py, ability_formulas.py), so one run is one possible pull and many runs give the spread
+of threat, damage taken and mana for one way of playing it.
+
+What a run tracks that the rate model averages over a whole pull:
+- Each enemy has its own level, armor, health, swing timer, arrival and death, so the number of enemies changes
+  during the pull and Consecration, Holy Shield's charges, Redoubt, Reckoning and Shield Specialization meet the
+  actual sequence of swings.
+- Threat on each enemy, by ability, with Righteous Fury's multipliers.
+- Mana second by second: costs, Shield Specialization's refunds and their internal cooldown, MP5, and Spirit outside
+  the five-second rule.
+- Time without melee: enemies still running in, a change of target, and movement.
+
+Rules measured from the logs for this simulator (docs/parser-validation.md, "Pull simulator"):
+- Seal of Fury's absorb (Light's Fury) holds LF_SHARE of the latest seal hit. A new seal hit replaces what is
+  left of it. It lasts LF_SECONDS or until hits use it up.
+- A parry takes PARRY_HASTE of the swing time off the parrying side's next swing, down to PARRY_FLOOR of it left.
+- Reckoning's stored attacks all land with your next swing, each with its own seal hit.
+- Haste shortens the global cooldown by the share it shortens your swing time.
+
+Assumed from Classic and marked where used: crushing blows from enemies three or more levels above you.
+
+The module does no file reading. pipeline/pull_sim_report.py builds a Setup from an export and runs it.
+"""
+import heapq
+import math
+import random
+from collections import deque
+from dataclasses import dataclass, field
+
+from forever_prot_weights_model import armor_constant
+
+FURY, CRUSADER, WISDOM = "Seal of Fury", "Seal of the Crusader", "Seal of Wisdom"
+STRIKE, SHIELD, GROUND = "Holy Strike", "Holy Shield", "Consecration"
+JUDGE, SWIFT = "Judgement", "Swift Judgement"
+SEALS = (FURY, CRUSADER, WISDOM)
+JUDGEMENTS = (JUDGE, SWIFT)
+
+LF_SHARE = 0.88       # Light's Fury absorb / the seal hit that made it (logs: 24-25 for hits of 27-28, 49-51 for crits)
+LF_SECONDS = 10.0     # Light's Fury lasts this long unused (logs: 10.0 s between applied and removed)
+PARRY_HASTE = 0.40    # share of the swing time a parry takes off the next swing
+PARRY_FLOOR = 0.20    # a parry leaves at least this share of the swing time
+# Half-width of a non-crit hit's range as a share of its mean (logs at one spell power: Seal of Fury 26-29,
+# Judgement of Fury 117-127, Mithril Shield Spike 15-20). The other abilities vary by 1 or 2 points.
+HIT_SPREAD = dict(seal=0.05, judgement=0.04, shield_spike=0.14)
+REDOUBT_CHANCE = 0.10
+REDOUBT_SECONDS, REDOUBT_BLOCKS = 10.0, 5
+RECKONING_LOCKOUT, RECKONING_MAX = 1.5, 4
+FIVE_SECONDS = 5.0
+EPS = 1e-9
+
+SOURCES = ("white", "seal", "judgement", "holy_strike", "consecration", "holy_shield", "ret_aura", "shield_spike",
+           "other")
+
+_ARRIVE, _LEAVE, _DIE, _MOB_SWING, _SWING, _TICK, _WAKE, _CAST, _MANA, _MOVE, _EXTRA, _END = range(12)
+
+
+def gcd_scale(char):
+    """Share of a spell's global cooldown that is left under the character's haste. Haste shortens the global
+    cooldown as it shortens the swing: casts on it come 1.50 s apart at the weapon's own swing time and 1.30 s
+    apart under Warchief's Blessing's 15% (logs). A swing slower than the weapon's does not lengthen it. SPEED
+    must hold haste only: an effect that sped up the swing alone left the global cooldown as it was."""
+    return min(1.0, char["SPEED"] / char["W_SPEED"]) if char.get("W_SPEED") else 1.0
+
+
+@dataclass(frozen=True)
+class Spell:
+    """A castable ability: mana cost, cooldown and global cooldown in seconds (0: off the global cooldown; the
+    time is the one without haste).
+    family names the ability whose cooldown and effect it shares (a lower Consecration rank). tick and extra_tick
+    are a Consecration rank's damage per tick at 0 spell power, on the first four enemies and on the rest."""
+    cost: float = 0.0
+    cooldown: float = 0.0
+    gcd: float = 1.5
+    family: str | None = None
+    tick: float | None = None
+    extra_tick: float | None = None
+
+
+@dataclass(frozen=True)
+class Setup:
+    """The character for one simulation: the model's CHAR, TALENTS and ASSUMPTIONS values and the spells it can cast.
+
+    table(enemy level) returns the hit table against that level as fractions (see fixed_table and formula_table).
+    crusader_power is the value of Judgement of the Crusader on its target: your Holy abilities take it as spell
+    power, Holy Strike takes C_HSTRIKE_TARGET of it and Retribution Aura none. spirit_mps is the mana per
+    second Spirit gives outside the five-second rule (None: the model's REGEN_BASE + SPI_REGEN x Spirit).
+    righteous_fury False removes the threat multipliers and Improved Righteous Fury's damage reduction.
+    iron_creed is the share Iron Creed takes off swings at you for iron_creed_seconds after a Holy Strike, with
+    Righteous Fury up."""
+    char: dict
+    talents: dict
+    values: dict
+    spells: dict
+    table: object
+    crusader_power: float = 0.0
+    spirit_mps: float | None = None
+    righteous_fury: bool = True
+    iron_creed: float = 0.0
+    iron_creed_seconds: float = 6.0
+    shield_charges: int = 4
+    shield_seconds: float = 10.0
+    seal_seconds: float = 30.0
+    crusader_seconds: float = 40.0
+    ground_ticks: int = 8
+    ground_interval: float = 1.0
+
+
+@dataclass(frozen=True)
+class Mob:
+    """One enemy. swing is its mean melee hit before armor and block, spread the +/- share it varies by, speed the
+    seconds between its swings and swing_uptime the share of those swings it makes (the rest go to casts and
+    stuns). arrive is the second of the pull it reaches you; its first swing comes within one swing time of that.
+    It leaves at `leave` when that is set (a recorded pull), otherwise when its health is gone. other_dps is the
+    non-swing damage per second it lands on you. swing_times replays its swings at exactly these seconds."""
+    level: float
+    name: str = "enemy"
+    hp: float | None = None
+    armor: float | None = None
+    swing: float = 0.0
+    spread: float = 0.15
+    speed: float = 2.0
+    swing_uptime: float = 1.0
+    arrive: float = 0.0
+    leave: float | None = None
+    other_dps: float = 0.0
+    in_ground: bool = True
+    swing_times: tuple | None = None
+
+
+@dataclass(frozen=True)
+class Encounter:
+    """A pull: its enemies in the order the group kills them, and what happens around you.
+
+    group_dps is the others' damage per second on the kill target and group_cleave_dps on each other enemy, from
+    group_delay seconds after the first enemy arrives. top_threat_share is the share of that damage that is one
+    player's threat (their threat per damage included); with it above 0 a run counts the seconds an enemy's
+    highest group threat is above 110% of yours.
+    move_share is the share of the pull you spend moving, in stretches of about move_seconds; your swing timer
+    runs on while you move, so the share of white swings this costs is smaller (swings_lost). no_melee lists fixed
+    (start, end) windows without your melee instead (a recorded pull). switch_seconds is the time without melee
+    after your target dies. ground_share is the chance a Consecration tick reaches an enemy in it.
+    heal_per_second is the group's healing on you; with it a run tracks your health.
+    mana_events are (second, mana) gains from outside the model. extra_hits are the seconds of landed melee
+    attacks from outside the model (a Windfury Totem's): each brings the seal's hit on the kill target.
+    behind_share is the chance that an enemy swings from outside your front 180 degrees; such a swing can miss,
+    crit or crush and is never dodged, parried or blocked."""
+    mobs: tuple
+    max_seconds: float = 300.0
+    group_dps: float = 0.0
+    group_cleave_dps: float = 0.0
+    group_delay: float = 0.0
+    top_threat_share: float = 0.0
+    move_share: float = 0.0
+    move_seconds: float = 2.0
+    no_melee: tuple = ()
+    switch_seconds: float = 0.0
+    ground_share: float = 1.0
+    heal_per_second: float | None = None
+    mana_events: tuple = ()
+    extra_hits: tuple = ()
+    behind_share: float = 0.0
+
+
+@dataclass(frozen=True)
+class Start:
+    """Your state when the pull opens: mana, active seal and time left, Holy Shield's time and charges left,
+    cooldowns left by ability, global cooldown left, Consecration's time left, seconds since the last mana spend,
+    Shield Specialization's internal cooldown left and Iron Creed's time left."""
+    mana: float
+    seal: str | None = FURY
+    seal_left: float | None = None
+    shield_left: float = 0.0
+    shield_charges: int | None = None
+    cooldowns: dict = field(default_factory=dict)
+    gcd_left: float = 0.0
+    ground_left: float = 0.0
+    ground_spell: str = GROUND
+    since_spend: float | None = None
+    refund_left: float = 0.0
+    creed_left: float = 0.0
+
+
+@dataclass
+class Result:
+    """One simulated pull. threat and damage are sums over enemies; *_by_source split them by ability. taken holds
+    the damage that reached you by kind (melee, other), with absorbed, blocked and raw (before armor) beside it.
+    counts holds incoming swing outcomes (block_logged: the blocks that left damage after absorbs, which is how the
+    combat log shows a block), your swing outcomes and proc counts. burst is the most damage taken in
+    any `window` seconds. at_risk is the enemy-seconds a group member's threat was above 110% of yours.
+    low_mana is the time spent unable to afford the cheapest ability on the global cooldown."""
+    seconds: float
+    threat: float
+    threat_by_mob: list
+    threat_by_source: dict
+    damage_by_source: dict
+    taken: dict
+    counts: dict
+    casts: list
+    issues: list
+    mana_end: float
+    mana_min: float
+    mana_gained: dict
+    burst: float
+    at_risk: float
+    deaths: list
+    died_at: float | None
+    early_threat: float
+    engaged_seconds: float
+    low_mana: float = 0.0
+
+
+def fixed_table(values):
+    """One hit table for every enemy level, from the model's ASSUMPTIONS (an export's log values)."""
+    row = dict(own_miss=max(0.0, values["OWN_MISS"]) / 100, mob_dodge=max(0.0, values["MOB_DODGE"]) / 100,
+               mob_parry=max(0.0, values["MOB_PARRY"]) / 100, glance=max(0.0, values["GLANCE"]),
+               judge_miss=max(0.0, values["JUDGE_MISS"]) / 100, cons_miss=max(0.0, values["CONS_MISS"]) / 100,
+               hsh_miss=max(0.0, values["HSH_MISS"]) / 100, ret_miss=max(0.0, values["RET_MISS"]) / 100,
+               judge_crit=max(0.0, values["JUDGE_CRIT"]) / 100, white_crit=0.0)
+    return lambda level: row
+
+
+def formula_table(level, hit, crit, expertise=0.0):
+    """A hit table per enemy level from ability_formulas.hit_table, for a character of this level, hit, crit and
+    expertise (all in %). white_crit is what the enemy's level adds to the sheet's crit chance on white swings:
+    Classic's 0.04% per point of skill difference (logs: 27.5% of 444 swings at level 48 against level 20 with
+    20.5% on the sheet, 26.1% by this rule)."""
+    import ability_formulas as af
+    rows = {}
+
+    def table(mob_level):
+        row = rows.get(mob_level)
+        if row is None:
+            t = af.hit_table(level, mob_level, hit, crit, expertise)
+            row = rows[mob_level] = dict(
+                own_miss=max(0.0, t["OWN_MISS"]) / 100, mob_dodge=max(0.0, t["MOB_DODGE"]) / 100,
+                mob_parry=max(0.0, t["MOB_PARRY"]) / 100, glance=max(0.0, t["GLANCE"]),
+                judge_miss=max(0.0, t["JUDGE_MISS"]) / 100, cons_miss=max(0.0, t["CONS_MISS"]) / 100,
+                hsh_miss=max(0.0, t["HSH_MISS"]) / 100, ret_miss=max(0.0, t["RET_MISS"]) / 100,
+                judge_crit=max(0.0, t["JUDGE_CRIT"]) / 100, white_crit=0.04 * 5 * (level - mob_level) / 100)
+        return row
+    return table
+
+
+def swings_lost(move_share, speed, move_seconds=2.0):
+    """Share of your white swings that moving for move_share of a pull costs, in stretches of mean move_seconds
+    (exponential lengths, as Pull plans them) with a weapon of this speed.
+
+    The swing timer runs on while you are out of reach and the waiting swing lands when you are back. A stretch of
+    L seconds that starts U seconds before the next swing was due costs max(0, L - U) of swing time; with U
+    uniform over one swing time that is move_seconds^2 / speed x (1 - exp(-speed / move_seconds)) per stretch."""
+    if move_share <= 0:
+        return 0.0
+    return move_share * move_seconds / speed * (1 - math.exp(-speed / move_seconds))
+
+
+def move_share_for(lost, speed, move_seconds=2.0):
+    """The move_share that costs `lost` of your white swings (the inverse of swings_lost)."""
+    if lost <= 0:
+        return 0.0
+    return lost * speed / (move_seconds * (1 - math.exp(-speed / move_seconds)))
+
+
+class Priority:
+    """Cast the first usable ability of `order` whenever one is ready, with rotation_search.run_priority's rules:
+    a seal only when it is down or within refresh_window of ending, Seal of the Crusader only until its Judgement
+    is on the target, Judgements only where they do something, Holy Shield only with no charges left,
+    Consecration only when none is on the ground.
+
+    reserve maps an ability to the mana that must remain after casting it. min_targets maps an ability to the
+    number of engaged enemies it needs."""
+
+    def __init__(self, order, reserve=None, refresh_window=0.0, min_targets=None):
+        self.order = tuple(order)
+        self.reserve = reserve or {}
+        self.refresh_window = refresh_window
+        self.min_targets = min_targets or {}
+
+    def wants(self, sim, name):
+        now = sim.now
+        spell = sim.spells[name]
+        family = spell.family or name
+        keep = self.reserve.get(name, self.reserve.get(family, 0.0))
+        if spell.cost > 0 and sim.mana - spell.cost < keep - EPS:
+            return False
+        need = self.min_targets.get(name, self.min_targets.get(family, 0))
+        if need and sim.engaged < need:
+            return False
+        seal = sim.seal if sim.seal_end > now + EPS else None
+        judged = sim.crusader_on_target()
+        if name in SEALS and seal == name and sim.seal_end > now + self.refresh_window:
+            return False
+        if name == FURY and seal == CRUSADER and not judged:
+            return False
+        if name == CRUSADER and judged:
+            return False
+        if name in JUDGEMENTS and (seal == CRUSADER and judged or seal not in (FURY, CRUSADER)):
+            return False
+        if name == SHIELD and sim.shield_charges > 0 and sim.shield_end > now + EPS:
+            return False
+        if family == GROUND and sim.ground_ticks:
+            return False
+        return True
+
+    def __call__(self, sim):
+        used = set()
+        while True:
+            for name in self.order:
+                if name in used or name not in sim.spells or not sim.usable(name) or not self.wants(sim, name):
+                    continue
+                sim.cast(name)
+                used.add(name)
+                break
+            else:
+                return
+
+
+class Pull:
+    """One run. Build it, call run(), read the Result. A policy is called with the Pull whenever something
+    happened or became ready and casts through cast(); `casts` replays (second, name, enemy index or None) casts
+    at their times instead, whatever the modeled state allows (each disagreement is listed in the result)."""
+
+    def __init__(self, setup, encounter, start, policy=None, casts=(), seed=0, window=5.0):
+        self.setup, self.enc = setup, encounter
+        c, t, a = setup.char, setup.talents, setup.values
+        # Separate streams, so that two ways of playing one seed meet the same enemy rolls and the same movement:
+        # one per enemy for its swings and what they proc, one per enemy for whether it stands behind you at a
+        # swing, one for your attacks, one for timing (movement and the enemies' first swings).
+        self.rng_mob = [random.Random((seed + 1) * 1009 + i) for i in range(len(encounter.mobs))]
+        self.rng_behind = [random.Random((seed + 1) * 2003 + i) for i in range(len(encounter.mobs))]
+        self.rng_out = random.Random(seed * 3 + 2)
+        self.rng_env = random.Random(seed * 3 + 3)
+        self.policy = policy
+        self.spells = setup.spells
+        self.window = window
+
+        rf = setup.righteous_fury
+        self.phys = (1 + a["RF_ALL"]) if rf else 1.0
+        self.holy = ((1 + a["RF_ALL"] + a["RF_HOLY"] if a["RF"] == "add" else (1 + a["RF_ALL"]) * (1 + a["RF_HOLY"]))
+                     if rf else 1.0)
+        self.taken_mult = 1 - (t["IMP_RF"] if rf else 0.0)
+        self.mult = dict(white=self.phys, seal=self.holy, judgement=self.holy,
+                         holy_strike=self.holy * t["HSTRIKE_THREAT"], consecration=self.holy,
+                         holy_shield=self.holy * a["HS_THREAT"], ret_aura=self.holy, shield_spike=self.phys,
+                         other=self.phys)
+
+        self.level = c["LEVEL"]
+        self.sp = c["SP"]
+        self.w_min, self.w_max, self.speed = c["W_MIN"], c["W_MAX"], c["SPEED"]
+        # Holy Strike's weapon damage takes attack power at HSTRIKE_NORM_SPEED where the sheet's weapon damage
+        # has it at the weapon's own swing time (W_SPEED; SPEED has haste in it).
+        self.strike_ap = c["AP"] / 14 * (a["HSTRIKE_NORM_SPEED"] - (c.get("W_SPEED") or c["SPEED"]))
+        self.gcd_scale = gcd_scale(c)
+        self.crit = max(0.0, c["CRIT"]) / 100
+        holy_crit = c.get("HOLY_CRIT")
+        if holy_crit is None:
+            holy_crit = c["CRIT"] + c["INT"] / a["INT_PER_SPELL_CRIT"]
+        self.spell_crit = max(0.0, holy_crit) / 100
+        self.block_value = ((a["SHIELD_BV"] + a["BV_FLAT"]) * t["SHIELD_SPEC"] + c["STR"] / a["STR_PER_BV"]
+                            + a["BV_OFFSET"])
+        self.has_shield_talent = bool(t["HOLY_SHIELD"])
+        self.ret_on = bool(a["RET"])
+        self.max_mana = c["MANA"]
+        self.base_mps = c["MP5"] / 5 + a["MANA_SPRING"]
+        self.spirit_mps = (setup.spirit_mps if setup.spirit_mps is not None
+                           else a["REGEN_BASE"] + a["SPI_REGEN"] * c["SPI"])
+        self.refund = a["SS_REFUND"] * self.max_mana
+        self.refund_icd = a["SS_ICD"]
+        self.a, self.t, self.c = a, t, c
+
+        mobs = encounter.mobs
+        n = len(mobs)
+        self.mobs = mobs
+        self.n = n
+        self.state = [0] * n                 # 0 not here yet, 1 engaged, 2 gone
+        self.hp = [m.hp for m in mobs]
+        self.hp_t = [0.0] * n
+        self.rate = [0.0] * n                # group damage per second on it now
+        self.ver = [0] * n
+        self.swing_at = [math.inf] * n
+        self.swing_no = [0] * n              # invalidates an enemy's scheduled swing when a parry moves it
+        self.threat = [0.0] * n
+        self.group_threat = [0.0] * n
+        self.crus_end = [0.0] * n
+        self.armor_out = [1 - (m.armor if m.armor is not None else 0.0)
+                          / ((m.armor if m.armor is not None else 0.0) + armor_constant(self.level)) for m in mobs]
+        self.tables = [setup.table(m.level) for m in mobs]
+        self.incoming = [self._incoming_table(m) for m in mobs]
+        self.engaged = 0
+        self.focus = None
+        self.group_from = math.inf
+        self.other_rate = 0.0                # non-swing damage per second from the engaged enemies
+        self.const_dps = a["CONST_DPS"]
+
+        self.now = 0.0
+        self.heap = []
+        self.seq = 0
+        self.over = False
+        self.end = None
+
+        self.mana = min(start.mana, self.max_mana)
+        self.last_spend = -start.since_spend if start.since_spend is not None else -math.inf
+        self.gcd_ready = start.gcd_left
+        self.ready = {}
+        for name, left in start.cooldowns.items():
+            key = (self.spells[name].family or name) if name in self.spells else name
+            self.ready[key] = max(self.ready.get(key, 0.0), left)
+        self.seal = start.seal
+        self.seal_end = (start.seal_left if start.seal_left is not None else setup.seal_seconds) if start.seal else 0.0
+        self.shield_end = start.shield_left
+        self.shield_charges = ((start.shield_charges if start.shield_charges is not None else setup.shield_charges)
+                               if start.shield_left > 0 else 0)
+        self.ground_ticks = 0
+        self.ground_spell = start.ground_spell
+        self.ground_ver = 0
+        if start.ground_left > 0:
+            ticks = min(setup.ground_ticks, int((start.ground_left + 1e-6) / setup.ground_interval) + 1)
+            self.ground_ticks = ticks
+            self._push(max(0.0, start.ground_left - (ticks - 1) * setup.ground_interval), _TICK, self.ground_ver)
+        self.refund_ready = start.refund_left
+        self.creed = setup.iron_creed if rf else 0.0
+        self.creed_end = start.creed_left
+        self.redoubt_end, self.redoubt_charges = 0.0, 0
+        self.reck, self.reck_ready = 0, 0.0
+        self.lf_pool, self.lf_end = 0.0, 0.0
+        self.moving = False
+        self.swing_ready = 0.0
+        self.swing_ver = 0
+        self.swing_waiting = True
+        self.melee_from = 0.0
+
+        self.dmg = dict.fromkeys(SOURCES, 0.0)
+        self.thr = dict.fromkeys(SOURCES, 0.0)
+        self.taken = dict(melee=0.0, other=0.0, absorbed=0.0, blocked=0.0, raw=0.0)
+        self.counts = dict(swings_in=0, behind=0, miss=0, dodge=0, parry=0, block=0, block_logged=0, crit=0, crush=0, hit=0,
+                           swings_out=0, out_miss=0, out_dodge=0, out_parry=0, out_glance=0, out_crit=0, out_hit=0,
+                           extra_attacks=0, reckoning=0, redoubt=0, shield_blocks=0, refunds=0, seal_hits=0,
+                           ground_hits=0, judgements=0, strikes=0)
+        self.casts = []
+        self.issues = []
+        self.mana_min = self.mana
+        self.mana_gained = dict(refund=0.0, regen=0.0, events=0.0)
+        self.recent = deque()
+        self.recent_sum = 0.0
+        self.burst = 0.0
+        self.at_risk = 0.0
+        self.deaths = []
+        self.early = 0.0
+        self.engaged_seconds = 0.0
+        self.low_mana = 0.0
+        gcd_costs = [s.cost for s in self.spells.values() if s.gcd and s.cost > 0]
+        self.cheapest = min(gcd_costs) if gcd_costs else 0.0
+        self.health = c["HP"] if encounter.heal_per_second is not None else None
+        self.died_at = None
+
+        # Events at the same second run in the order they are pushed: a stretch without melee that starts with
+        # the pull has to be in force before the first enemy arrives.
+        self._plan_movement()
+        for i, m in enumerate(mobs):
+            self._push(m.arrive, _ARRIVE, i)
+            if m.leave is not None:
+                self._push(max(m.leave, m.arrive), _LEAVE, i)
+        for when, amount in encounter.mana_events:
+            self._push(when, _MANA, amount)
+        for when, name, target in casts:
+            self._push(when, _CAST, (name, target))
+        for when in encounter.extra_hits:
+            self._push(when, _EXTRA, 0)
+        self._push(encounter.max_seconds, _END, 0)
+
+    # ----- setup helpers -----
+    def _incoming_table(self, m):
+        """Chances of an enemy's swing against you: (miss, dodge, parry, block with nothing up, crit, crush) and
+        the share of the hit left after armor and Improved Righteous Fury."""
+        c = self.c
+        skill = 5 * m.level
+        gap = c["DEF"] - skill
+        shift = 0.2 * (c["LEVEL"] - m.level)      # the sheet's chances are against your own level
+        miss = max(0.0, 5 + 0.04 * gap) / 100
+        dodge = max(0.0, c["DODGE"] + shift) / 100
+        parry = max(0.0, c["PARRY"] + shift) / 100
+        block = max(0.0, c["BLOCK"] + shift) / 100
+        crit = max(0.0, 5 - 0.04 * gap) / 100
+        # Classic: an enemy 3 or more levels above you crushes for 150% on 2% per skill point above 15, less 15%.
+        over = 5 * (m.level - c["LEVEL"])
+        crush = max(0.0, 2 * over - 15) / 100 if over >= 15 else 0.0
+        kept = 1 - min(0.75, c["ARMOR"] / (c["ARMOR"] + armor_constant(m.level)))
+        return miss, dodge, parry, block, crit, crush, kept * self.taken_mult
+
+    def _plan_movement(self):
+        enc = self.enc
+        for start, end in enc.no_melee:
+            if end > start:
+                self._push(start, _MOVE, 1)
+                if end < enc.max_seconds:        # a stretch that runs to the end of the pull never ends
+                    self._push(end, _MOVE, -1)
+        if enc.move_share <= 0 or enc.no_melee:
+            return
+        share = min(enc.move_share, 0.9)
+        # Stretches of mean move_seconds, separated by exponential gaps, cover move_share of the time on average.
+        gap = enc.move_seconds * (1 - share) / share
+        first = min((m.arrive for m in self.mobs), default=0.0)
+        t = first + self.rng_env.expovariate(1 / gap)
+        while t < enc.max_seconds:
+            length = self.rng_env.expovariate(1 / enc.move_seconds)
+            self._push(t, _MOVE, 1)
+            self._push(t + length, _MOVE, -1)
+            t += length + self.rng_env.expovariate(1 / gap)
+
+    def _push(self, when, kind, arg):
+        self.seq += 1
+        heapq.heappush(self.heap, (when, self.seq, kind, arg))
+
+    # ----- state the policy reads -----
+    def crusader_on_target(self):
+        f = self.focus
+        return f is not None and self.crus_end[f] > self.now + EPS
+
+    def usable(self, name):
+        """True when the spell is off cooldown, affordable and has what it needs now."""
+        spell = self.spells[name]
+        now = self.now
+        if spell.gcd and self.gcd_ready > now + EPS:
+            return False
+        if self.ready.get(spell.family or name, 0.0) > now + EPS:
+            return False
+        if self.mana + EPS < spell.cost:
+            return False
+        if name in JUDGEMENTS:
+            return self.engaged > 0 and self.seal is not None and self.seal_end > now + EPS
+        if name == STRIKE:
+            return self.focus is not None and not self.moving and now + EPS >= self.melee_from
+        return True
+
+    # ----- continuous quantities -----
+    def _advance(self, to):
+        """Move the clock to `to`: mana regeneration, damage that comes at a steady rate, and group threat."""
+        now = self.now
+        dt = to - now
+        if dt <= 0:
+            return
+        self.now = to
+        gain = self.base_mps * dt + self.spirit_mps * max(0.0, to - max(now, self.last_spend + FIVE_SECONDS))
+        if gain:
+            before = self.mana
+            self.mana = min(self.max_mana, self.mana + gain)
+            self.mana_gained["regen"] += self.mana - before
+        if self.mana < self.cheapest:
+            self.low_mana += dt
+        if self.health is not None and self.died_at is None:
+            self.health = min(self.c["HP"], self.health + self.enc.heal_per_second * dt)
+        if not self.engaged:
+            return
+        self.engaged_seconds += dt
+        if self.other_rate:
+            self._take(self.other_rate * dt, "other", to)
+        if self.enc.top_threat_share > 0:
+            for i in range(self.n):
+                if self.state[i] == 1:
+                    self._group(i, to)
+                    if self.group_threat[i] > 1.1 * self.threat[i]:
+                        self.at_risk += dt
+        f = self.focus
+        if f is not None and self.const_dps:
+            self._deal(f, self.const_dps * dt, "other", now + dt / 2)
+
+    def _group(self, i, to):
+        """Bring enemy i's health and group threat up to `to` at its current group damage rate."""
+        dt = to - self.hp_t[i]
+        if dt > 0:
+            rate = self.rate[i]
+            if rate:
+                if self.hp[i] is not None:
+                    self.hp[i] -= rate * dt
+                self.group_threat[i] += rate * dt * self.enc.top_threat_share
+            self.hp_t[i] = to
+
+    def _set_rates(self):
+        """Group damage follows the kill target: recompute each engaged enemy's rate and its time of death."""
+        enc = self.enc
+        now = self.now
+        on = now + EPS >= self.group_from
+        for i in range(self.n):
+            if self.state[i] != 1:
+                continue
+            self._group(i, now)
+            self.rate[i] = (enc.group_dps if i == self.focus else enc.group_cleave_dps) if on else 0.0
+            self._schedule_death(i)
+
+    def _schedule_death(self, i):
+        self.ver[i] += 1
+        if self.hp[i] is not None and self.mobs[i].leave is None and self.rate[i] > 0:
+            self._push(self.now + max(0.0, self.hp[i]) / self.rate[i], _DIE, (i, self.ver[i]))
+
+    # ----- damage and threat -----
+    def _deal(self, i, amount, source, when=None):
+        """Your damage to enemy i: threat by the source's multiplier, and its health when that is tracked."""
+        if amount <= 0 or self.state[i] != 1:
+            return
+        self.dmg[source] += amount
+        threat = amount * self.mult[source]
+        self.thr[source] += threat
+        self.threat[i] += threat
+        self.early += threat * (when if when is not None else self.now)
+        if self.hp[i] is not None and self.mobs[i].leave is None:
+            self._group(i, self.now)
+            self.hp[i] -= amount
+            if self.hp[i] <= 0:
+                self._gone(i, died=True)
+            elif self.rate[i] > 0:
+                self._schedule_death(i)
+
+    def _take(self, amount, kind, when):
+        if amount <= 0:
+            return
+        self.taken[kind] += amount
+        recent = self.recent
+        recent.append((when, amount))
+        self.recent_sum += amount
+        while recent and recent[0][0] < when - self.window:
+            self.recent_sum -= recent.popleft()[1]
+        if self.recent_sum > self.burst:
+            self.burst = self.recent_sum
+        if self.health is not None and self.died_at is None:
+            self.health -= amount
+            if self.health <= 0:
+                self.died_at = when
+
+    # ----- enemies arriving and leaving -----
+    def _arrive(self, i):
+        if self.state[i] != 0:
+            return
+        self.state[i] = 1
+        self.engaged += 1
+        self.hp_t[i] = self.now
+        m = self.mobs[i]
+        self.other_rate += m.other_dps
+        if self.group_from == math.inf:
+            self.group_from = self.now + self.enc.group_delay
+            if self.enc.group_delay > 0 and (self.enc.group_dps or self.enc.group_cleave_dps):
+                self._push(self.group_from, _WAKE, "group")
+        if m.swing_times is not None:
+            for when in m.swing_times:
+                self._push(when, _MOB_SWING, (i, -1))
+        elif m.swing > 0:
+            self._next_mob_swing(i, self.now + self.rng_env.random() * m.speed)
+        if self.focus is None:
+            self._refocus(switch=False)
+        else:
+            self._set_rates()
+        if self.swing_waiting:
+            self._swing()
+
+    def _next_mob_swing(self, i, when):
+        self.swing_at[i] = when
+        self.swing_no[i] += 1
+        self._push(when, _MOB_SWING, (i, self.swing_no[i]))
+
+    def _gone(self, i, died):
+        if self.state[i] != 1:
+            return
+        self.state[i] = 2
+        self.engaged -= 1
+        self.other_rate = sum(self.mobs[k].other_dps for k in range(self.n) if self.state[k] == 1)
+        self.ver[i] += 1
+        self.swing_at[i] = math.inf
+        self.deaths.append((self.now, i, died))
+        if i == self.focus:
+            self._refocus(switch=True)
+        if self.engaged == 0 and all(s == 2 for s in self.state):
+            self.over = True
+            self.end = self.now
+
+    def _refocus(self, switch):
+        self.focus = next((i for i in range(self.n) if self.state[i] == 1), None)
+        if switch and self.focus is not None and self.enc.switch_seconds > 0:
+            self.melee_from = self.now + self.enc.switch_seconds
+            self._push(self.melee_from, _WAKE, "melee")
+        self._set_rates()
+
+    # ----- your attacks -----
+    def _bonus(self, i):
+        return self.setup.crusader_power if self.crus_end[i] > self.now + EPS else 0.0
+
+    def _seal_hit(self, i):
+        a = self.a
+        amount = (a["SOF_BASE"] + a["C_SOF"] * (self.sp + self._bonus(i))) * self._vary(self.rng_out, "seal")
+        if self.rng_out.random() < self.spell_crit:
+            amount *= 2
+        self.counts["seal_hits"] += 1
+        self.lf_pool, self.lf_end = LF_SHARE * amount, self.now + LF_SECONDS
+        self._deal(i, amount, "seal")
+
+    @staticmethod
+    def _vary(rng, source):
+        spread = HIT_SPREAD[source]
+        return rng.uniform(1 - spread, 1 + spread)
+
+    def _melee_roll(self, i, white):
+        """One roll for your melee attack on enemy i: 'miss', 'dodge', 'parry' or 'hit', and for a white swing
+        also 'glance' and 'crit' (the sheet's crit chance is a share of all white swings)."""
+        tb = self.tables[i]
+        u = self.rng_out.random()
+        for outcome, key in (("miss", "own_miss"), ("dodge", "mob_dodge"), ("parry", "mob_parry")):
+            u -= tb[key]
+            if u < 0:
+                return outcome
+        if white:
+            u -= tb["glance"]
+            if u < 0:
+                return "glance"
+            if u < self.crit + tb["white_crit"]:
+                return "crit"
+        return "hit"
+
+    def _white(self, i):
+        self.counts["swings_out"] += 1
+        outcome = self._melee_roll(i, True)
+        self.counts["out_" + outcome] += 1
+        if outcome in ("miss", "dodge", "parry"):
+            if outcome == "parry":
+                self._hasten_mob(i)
+            return
+        amount = self.rng_out.uniform(self.w_min, self.w_max) * self.armor_out[i]
+        if outcome == "glance":
+            amount *= self.a["GLANCE_DMG"]
+        elif outcome == "crit":
+            amount *= 2
+        self._deal(i, amount, "white")
+        if self.state[i] == 1:
+            self._landed(i)
+
+    def _landed(self, i):
+        """A landed melee hit refreshes your Judgement of the Crusader on the enemy and brings the seal's hit."""
+        now = self.now
+        if self.crus_end[i] > now + EPS:
+            self.crus_end[i] = now + self.setup.crusader_seconds
+        if self.seal == FURY and self.seal_end > now + EPS:
+            self._seal_hit(i)
+
+    def _swing(self):
+        now = self.now
+        if (self.moving or self.focus is None or now + EPS < self.swing_ready or now + EPS < self.melee_from
+                or self.over):
+            self.swing_waiting = True
+            return
+        self.swing_waiting = False
+        attacks = 1 + self.reck
+        self.counts["extra_attacks"] += self.reck
+        self.reck = 0
+        for _ in range(attacks):
+            target = self.focus
+            if target is None:
+                break
+            self._white(target)
+        self.swing_ready = now + self.speed
+        self.swing_ver += 1
+        self._push(self.swing_ready, _SWING, self.swing_ver)
+
+    def _hasten_me(self):
+        left = self.swing_ready - self.now
+        floor = PARRY_FLOOR * self.speed
+        if left > floor:
+            self.swing_ready = self.now + max(floor, left - PARRY_HASTE * self.speed)
+            self.swing_ver += 1
+            self._push(self.swing_ready, _SWING, self.swing_ver)
+
+    def _hasten_mob(self, i):
+        m = self.mobs[i]
+        if m.swing_times is not None or self.swing_at[i] == math.inf:
+            return
+        left = self.swing_at[i] - self.now
+        floor = PARRY_FLOOR * m.speed
+        if left > floor:
+            self._next_mob_swing(i, self.now + max(floor, left - PARRY_HASTE * m.speed))
+
+    def _judge(self, i):
+        a, tb = self.a, self.tables[i]
+        now = self.now
+        self.counts["judgements"] += 1
+        if self.rng_out.random() < tb["judge_miss"]:
+            return
+        if self.seal == CRUSADER:
+            self.crus_end[i] = now + self.setup.crusader_seconds
+        elif self.seal == FURY:
+            amount = (a["JOF_BASE"] + a["C_JOF"] * (self.sp + self._bonus(i))) * self._vary(self.rng_out, "judgement")
+            if self.rng_out.random() < tb["judge_crit"]:
+                amount *= 2
+            self._deal(i, amount, "judgement")
+
+    def _strike(self, i):
+        a = self.a
+        self.counts["strikes"] += 1
+        if self.creed:
+            self.creed_end = self.now + self.setup.iron_creed_seconds
+        outcome = self._melee_roll(i, False)
+        if outcome != "hit":
+            self.counts["out_" + outcome] += 1
+            if outcome == "parry":
+                self._hasten_mob(i)
+            return
+        weapon = self.rng_out.uniform(self.w_min, self.w_max) + self.strike_ap
+        # Judgement of the Crusader adds C_HSTRIKE_TARGET of its value here, not the spell power coefficient
+        amount = (a["HSTRIKE_WPN"] * weapon + a["HSTRIKE_BASE"] + a["C_HSTRIKE"] * self.sp
+                  + a["C_HSTRIKE_TARGET"] * self._bonus(i))
+        if self.rng_out.random() < self.spell_crit:
+            amount *= 2
+        self._deal(i, amount, "holy_strike")
+        if self.state[i] == 1 and self.crus_end[i] > self.now + EPS:
+            self.crus_end[i] = self.now + self.setup.crusader_seconds
+
+    def _tick(self):
+        a = self.a
+        spell = self.spells.get(self.ground_spell)
+        base = spell.tick if spell is not None and spell.tick is not None else a["CONS_TICK"]
+        extra = (spell.extra_tick if spell is not None and spell.extra_tick is not None
+                 else a.get("CONS_EXTRA_TARGET_TICK", 6.0))
+        share = self.enc.ground_share
+        rank = 0
+        for i in range(self.n):
+            if self.state[i] != 1 or not self.mobs[i].in_ground:
+                continue
+            rank += 1
+            if share < 1 and self.rng_out.random() >= share:
+                continue
+            if self.rng_out.random() < self.tables[i]["cons_miss"]:
+                continue
+            amount = base + a["C_CONS"] * (self.sp + self._bonus(i)) if rank <= 4 else extra
+            if self.rng_out.random() < self.spell_crit:
+                amount *= a["CONS_CRIT_MULT"]
+            self.counts["ground_hits"] += 1
+            self._deal(i, amount, "consecration")
+        self.ground_ticks -= 1
+        if self.ground_ticks:
+            self._push(self.now + self.setup.ground_interval, _TICK, self.ground_ver)
+
+    # ----- casting -----
+    def cast(self, name, target=None, forced=False):
+        """Cast `name` now. A forced cast (a replayed one) goes through whatever the state, and what it broke is
+        added to the issues."""
+        spell = self.spells.get(name)
+        now = self.now
+        if spell is None:
+            if forced:
+                self.issues.append((now, name, "not modeled"))
+                self.casts.append((now, name))
+            return False
+        family = spell.family or name
+        if forced:
+            if spell.gcd and self.gcd_ready > now + 0.05:
+                self.issues.append((now, name, "global cooldown"))
+            if self.ready.get(family, 0.0) > now + 0.05:
+                self.issues.append((now, name, "cooldown"))
+            if self.mana + 0.5 < spell.cost:
+                self.issues.append((now, name, f"{spell.cost - self.mana:.0f} mana short"))
+        elif not self.usable(name):
+            return False
+        self.casts.append((now, name))
+        if spell.cost > 0:
+            self.mana = max(0.0, self.mana - spell.cost)
+            self.last_spend = now
+            if self.mana < self.mana_min:
+                self.mana_min = self.mana
+        if spell.gcd:
+            self.gcd_ready = now + spell.gcd * self.gcd_scale
+            self._push(self.gcd_ready, _WAKE, "gcd")
+        if spell.cooldown > 0:
+            self.ready[family] = now + spell.cooldown
+            self._push(self.ready[family], _WAKE, family)
+        if name in SEALS:
+            self.seal, self.seal_end = name, now + self.setup.seal_seconds
+            self._push(self.seal_end, _WAKE, "seal")
+        elif name in JUDGEMENTS:
+            if self.seal is not None and self.seal_end > now + EPS:
+                i = target if target is not None and self.state[target] == 1 else self._judge_target()
+                if i is not None:
+                    self._judge(i)
+            elif forced:
+                self.issues.append((now, name, "no active seal"))
+        elif name == STRIKE:
+            i = target if target is not None and self.state[target] == 1 else self.focus
+            if i is not None:
+                self._strike(i)
+        elif name == SHIELD:
+            self.shield_end, self.shield_charges = now + self.setup.shield_seconds, self.setup.shield_charges
+            self._push(self.shield_end, _WAKE, "shield")
+        elif family == GROUND:
+            self.ground_ver += 1
+            self.ground_ticks = self.setup.ground_ticks
+            self.ground_spell = name
+            self._push(now + self.setup.ground_interval, _TICK, self.ground_ver)
+            self._push(now + self.setup.ground_ticks * self.setup.ground_interval + 1e-6, _WAKE, "ground")
+        return True
+
+    def _judge_target(self):
+        """Judgement goes on the engaged enemy with the least of your threat (its taunt is worth most there);
+        with Seal of the Crusader up it goes on the kill target."""
+        if self.seal == CRUSADER:
+            return self.focus
+        best = None
+        for i in range(self.n):
+            if self.state[i] == 1 and (best is None or self.threat[i] < self.threat[best]):
+                best = i
+        return best
+
+    # ----- enemy swings -----
+    def _mob_swing(self, i):
+        m = self.mobs[i]
+        rng = self.rng_mob[i]
+        if m.swing_times is None:
+            self._next_mob_swing(i, self.now + m.speed)
+            if m.swing_uptime < 1 and rng.random() >= m.swing_uptime:
+                return
+        now = self.now
+        a, t, counts = self.a, self.t, self.counts
+        miss, dodge, parry, block0, crit, crush, kept = self.incoming[i]
+        counts["swings_in"] += 1
+        shield_up = self.shield_charges > 0 and self.shield_end > now + EPS
+        redoubt_up = self.redoubt_charges > 0 and self.redoubt_end > now + EPS
+        block = block0 + (t["HS_BLOCK"] if shield_up else 0.0) + (t["REDOUBT"] if redoubt_up else 0.0)
+        # An enemy outside your front 180 degrees is never dodged, parried or blocked (logs: 0.9%, 0.8% and 1.7%
+        # of 6,130 such swings against 6.4%, 6.2% and 24.7% from the front).
+        if self.rng_behind[i].random() < self.enc.behind_share:
+            counts["behind"] += 1
+            dodge = parry = block = 0.0
+        avoid = miss + dodge + parry
+        block = min(block, max(0.0, 1.0 - avoid))
+        crit = min(crit, max(0.0, 1.0 - avoid - block))
+        # Seven draws for every swing, used or not: the enemy's later swings then meet the same rolls whatever
+        # you had up for this one.
+        u, proc, reck, size, shield_roll, spike_roll, ret_roll = (rng.random() for _ in range(7))
+        size = 1 + m.spread * (2 * size - 1)
+        any_swing = t.get("REDOUBT_ANY_SWING", True)
+        if u < avoid:
+            if u < miss:
+                counts["miss"] += 1
+            elif u < miss + dodge:
+                counts["dodge"] += 1
+            else:
+                counts["parry"] += 1
+                self._hasten_me()
+            if any_swing and t["REDOUBT"] > 0 and proc < REDOUBT_CHANCE:
+                self._redoubt()
+            return
+        u -= avoid
+        raw = m.swing * size
+        amount = raw * kept
+        if now < self.creed_end:
+            amount *= 1 - self.creed
+        self.taken["raw"] += raw
+        blocked = u < block
+        if blocked:
+            counts["block"] += 1
+            stopped = min(amount, self.block_value)
+            amount -= stopped
+            self.taken["blocked"] += stopped
+            if redoubt_up:
+                self.redoubt_charges -= 1
+            if now + EPS >= self.refund_ready and self.refund > 0:
+                self.refund_ready = now + self.refund_icd
+                before = self.mana
+                self.mana = min(self.max_mana, self.mana + self.refund)
+                self.mana_gained["refund"] += self.mana - before
+                counts["refunds"] += 1
+            if reck < t["RECK_BLOCK"] and now + EPS >= self.reck_ready and self.reck < RECKONING_MAX:
+                self.reck += 1
+                self.reck_ready = now + RECKONING_LOCKOUT
+                counts["reckoning"] += 1
+        elif u < block + crit:
+            counts["crit"] += 1
+            amount *= 2
+            if reck < t["RECK_CRIT"] and self.reck < RECKONING_MAX:
+                self.reck += 1
+                counts["reckoning"] += 1
+        elif u < block + crit + crush:
+            counts["crush"] += 1
+            amount *= 1.5
+        else:
+            counts["hit"] += 1
+        if t["REDOUBT"] > 0 and proc < REDOUBT_CHANCE:
+            self._redoubt()
+        used = 0.0
+        if amount > 0 and self.lf_pool > 0 and self.lf_end > now:
+            used = min(amount, self.lf_pool)
+            amount -= used
+            self.taken["absorbed"] += used
+            self.lf_pool -= used
+        if blocked and (amount > 0 or not used):
+            counts["block_logged"] += 1      # the combat log shows a block that an absorb finished as absorbed
+        self._take(amount, "melee", now)
+        # what the swing brings back on the enemy; a hit that kills it ends the rest
+        if blocked:
+            if shield_up:
+                self.shield_charges -= 1
+                counts["shield_blocks"] += 1
+                if shield_roll >= self.tables[i]["hsh_miss"]:
+                    self._deal(i, a["HSHIELD_DMG"] + a["C_HSHIELD"] * (self.sp + self._bonus(i)), "holy_shield")
+            # one spike per block, whatever the block left (logs: 343 of 343 blocks). The export's
+            # SPIKE_PER_BLOCK counts spikes per block the log shows and is not used here.
+            self._deal(i, a["SPIKE_DMG"] * (1 + HIT_SPREAD["shield_spike"] * (2 * spike_roll - 1)), "shield_spike")
+        # Retribution Aura answers only a swing that dealt damage (logs: 663 of 663; 0 of 211 swings that a
+        # block or an absorb took whole)
+        if amount > 0 and self.ret_on and ret_roll >= self.tables[i]["ret_miss"]:
+            self._deal(i, a["RET_BASE"] + a["C_RET"] * self.sp, "ret_aura")
+
+    def _redoubt(self):
+        self.redoubt_end, self.redoubt_charges = self.now + REDOUBT_SECONDS, REDOUBT_BLOCKS
+        self.counts["redoubt"] += 1
+
+    # ----- the run -----
+    def run(self):
+        heap = self.heap
+        end = self.enc.max_seconds
+        while heap and not self.over:
+            when, _, kind, arg = heapq.heappop(heap)
+            if when > end:
+                break
+            self._advance(when)
+            if kind == _MOB_SWING:
+                i, ver = arg
+                if self.state[i] == 1 and (ver == -1 or ver == self.swing_no[i]):
+                    self._mob_swing(i)
+            elif kind == _SWING:
+                if arg == self.swing_ver:
+                    self._swing()
+            elif kind == _TICK:
+                if arg == self.ground_ver and self.ground_ticks:
+                    self._tick()
+            elif kind == _ARRIVE:
+                self._arrive(arg)
+            elif kind == _LEAVE:
+                self._gone(arg, died=True)
+            elif kind == _DIE:
+                i, ver = arg
+                if self.state[i] == 1 and ver == self.ver[i]:
+                    self._group(i, when)
+                    self._gone(i, died=True)
+            elif kind == _CAST:
+                self.cast(arg[0], arg[1], forced=True)
+            elif kind == _MANA:
+                before = self.mana
+                self.mana = min(self.max_mana, max(0.0, self.mana + arg))
+                self.mana_gained["events"] += self.mana - before
+            elif kind == _EXTRA:
+                if self.focus is not None:
+                    self._landed(self.focus)
+            elif kind == _MOVE:
+                self.moving = arg > 0
+                if not self.moving and self.swing_waiting:
+                    self._swing()
+            elif kind == _WAKE:
+                if arg == "group":
+                    self._set_rates()
+                elif arg == "melee" and self.swing_waiting:
+                    self._swing()
+            elif kind == _END:
+                break
+            if self.over:
+                break
+            if self.policy is not None and self.engaged:
+                self.policy(self)
+        seconds = self.end if self.end is not None else min(self.now, end)
+        if self.end is None and self.now < end and not heap:
+            seconds = self.now
+        total = sum(self.threat)
+        # threat-weighted mean time, as a share of the pull: lower means threat came earlier
+        early = self.early / (total * seconds) if total > 0 and seconds > 0 else 0.0
+        return Result(seconds=seconds, threat=total, threat_by_mob=list(self.threat),
+                      threat_by_source=dict(self.thr), damage_by_source=dict(self.dmg), taken=dict(self.taken),
+                      counts=dict(self.counts), casts=list(self.casts), issues=list(self.issues),
+                      mana_end=self.mana, mana_min=self.mana_min, mana_gained=dict(self.mana_gained),
+                      burst=self.burst, at_risk=self.at_risk, deaths=list(self.deaths), died_at=self.died_at,
+                      early_threat=early, engaged_seconds=self.engaged_seconds, low_mana=self.low_mana)
+
+
+def simulate(setup, encounter, start, policy=None, casts=(), runs=200, seed=0):
+    """`runs` results for one setup, encounter and way of playing: a policy (called with the Pull) or replayed
+    casts. Run k uses seed + k for every way of playing, so two policies meet the same enemy swing rolls and
+    their difference carries less chance."""
+    return [Pull(setup, encounter, start, policy, casts, seed + k).run() for k in range(runs)]
+
+
+def _stats(values):
+    n = len(values)
+    mean = sum(values) / n
+    var = sum((v - mean) ** 2 for v in values) / (n - 1) if n > 1 else 0.0
+    ordered = sorted(values)
+
+    def q(p):
+        return ordered[min(n - 1, max(0, int(round(p * (n - 1)))))]
+    return dict(mean=mean, sd=math.sqrt(var), se=math.sqrt(var / n), p5=q(0.05), p50=q(0.5), p95=q(0.95))
+
+
+def summarize(results):
+    """Mean, standard deviation, standard error and 5th, 50th and 95th percentiles of each quantity over runs."""
+    r0 = results[0]
+    out = dict(runs=len(results))
+    simple = dict(seconds=lambda r: r.seconds, threat=lambda r: r.threat,
+                  tps=lambda r: r.threat / r.seconds if r.seconds else 0.0,
+                  damage_taken=lambda r: r.taken["melee"] + r.taken["other"],
+                  dtps=lambda r: (r.taken["melee"] + r.taken["other"]) / r.seconds if r.seconds else 0.0,
+                  mana_end=lambda r: r.mana_end, mana_min=lambda r: r.mana_min, burst=lambda r: r.burst,
+                  at_risk=lambda r: r.at_risk, early_threat=lambda r: r.early_threat,
+                  low_mana=lambda r: r.low_mana,
+                  least_threat=lambda r: min(r.threat_by_mob) if r.threat_by_mob else 0.0,
+                  issues=lambda r: float(len(r.issues)))
+    for key, get in simple.items():
+        out[key] = _stats([get(r) for r in results])
+    for group in ("threat_by_source", "damage_by_source", "taken", "counts", "mana_gained"):
+        out[group] = {k: _stats([getattr(r, group)[k] for r in results]) for k in getattr(r0, group)}
+    names = sorted({name for r in results for _, name in r.casts})
+    out["casts"] = {name: _stats([sum(1 for _, n in r.casts if n == name) for r in results]) for name in names}
+    out["died"] = sum(1 for r in results if r.died_at is not None) / len(results)
+    return out

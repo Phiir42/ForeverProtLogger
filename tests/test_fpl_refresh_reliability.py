@@ -189,7 +189,8 @@ class RefreshFiles(unittest.TestCase):
                 for (argv,), _ in self.process.call_args_list if "--inputs" in argv]
         export = fr.slug(older) + "_snap21.json"
         self.assertEqual(used, [("performance_report.py", fr.slug(self.run_info) + "_snap21.json"),
-                                ("build_item_scores.py", export), ("rotation_report.py", export)])
+                                ("build_item_scores.py", export), ("rotation_report.py", export),
+                                ("advice_data.py", export)])
         for name in TABLES:
             self.assertEqual((self.addon / name).read_text(), "complete")
 

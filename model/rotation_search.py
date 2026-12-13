@@ -930,7 +930,14 @@ def optimize(rules, duration, start_mana, *, minimum_prevention=0, incumbent=Non
     else:
         reconsidered = None
     if not ends and reconsidered is None:
-        raise ValueError("No legal schedule found that preserves the fixed casts")
+        # Every state the beam kept had spent the mana a later fixed cast needs. The fixed casts with nothing
+        # added are the one schedule left to try.
+        bare = replay(rules, duration, start_mana, fixed_casts, **fight)
+        if bare.issues:
+            raise ValueError("No legal schedule found that preserves the fixed casts")
+        if bare.mana_remaining + EPSILON < minimum_end_mana:
+            raise ValueError("No schedule found with the requested ending mana")
+        return replace(bare, meets_floor=bare.prevented + EPSILON >= minimum_prevention, search_pruned=True)
     if minimum_end_mana:
         ends = [s for s in ends if s.mana + EPSILON >= minimum_end_mana]
         if reconsidered is not None and reconsidered.mana_remaining + EPSILON < minimum_end_mana:

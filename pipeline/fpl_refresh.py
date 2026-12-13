@@ -5,7 +5,10 @@ or launch, so a refresh shows in game on the next /reload after it finishes.
 
 The first successful dungeon export supplies the performance report. If the gear model cannot score
 that run or its rotation lacks a reference, try older runs for both tables. A failed report does
-not block their installation.
+not block their installation. The export that builds the two tables also builds the advice table
+(talent order and consumables) and rewrites the upgrade plan for the candidate list
+(inputs/gear-plan.md), which is a report and not a table the addon loads. The advice and the
+upgrade plan are each left as they were when their step fails.
 `--watch` repeats the refresh whenever the SavedVariables file changes.
 """
 import argparse
@@ -35,6 +38,10 @@ RUN_GAP_S = 3600          # pulls further apart than this belong to different ru
 MIN_PULLS = 5
 STEP_TIMEOUT_S = 900      # a step that runs longer than this is stopped and counts as failed
 RETRIES = 2               # refresh attempts after a failure before waiting for the next save
+PLAN_ITEMS = Path("config") / "candidates" / "levels_48_60.yaml"   # the upgrade plan's candidates, under ROOT
+# The plan's second score: enemies 5 levels higher whose hits are 1.5 times as large. Against a run whose enemies
+# are 2 to 3 levels below the character, that stands for enemies 2 to 3 levels above.
+PLAN_HARDER = ("5", "1.5")
 
 
 def runs(db):
@@ -431,7 +438,25 @@ def build_tables(sv, deploy, refine, build, verify):
                         "--report", comparison, "--addon-data", rotation, *(["--refine"] if refine else [])):
             log.append("Rotation failed. Keeping the previous tables.")
             return False, log
-        built = [scores, report, rotation, comparison]
+        # The talent order and the consumables: the order is searched (minutes) only when the plan file no longer
+        # fits the saved build. A failure or a timeout here leaves the gear scores and rotation to install as
+        # before, so this step's timeout is not the whole refresh's.
+        advice = build / "AdviceData.lua"
+        try:
+            advised = generate("advice_data.py", "--inputs", export, "--sv", sv, "--out", advice,
+                               "--plan", WORK / "talent-plan.json")
+        except StepTimeout:
+            advised = False
+        # The upgrade plan is a report for reading, so a failure or a timeout leaves the last plan and holds back
+        # nothing else. It scores every candidate twice: about a minute for 326 items and 16 pulls.
+        plan = build / "gear-plan.md"
+        try:
+            planned = (ROOT / PLAN_ITEMS).exists() and generate(
+                "gear_plan.py", "--inputs", export, "--sv", sv, "--items", ROOT / PLAN_ITEMS,
+                "--harder", *PLAN_HARDER, "--report", plan, "--quiet")
+        except StepTimeout:
+            planned = False
+        built = [scores, report, rotation, comparison] + [advice] * bool(advised) + [plan] * bool(planned)
         # Nested rollback callbacks can replace earlier exceptions. Keep every failure from this build.
         restore_errors = []
         with publish(built, WORK, verify, restore_errors):
@@ -440,7 +465,15 @@ def build_tables(sv, deploy, refine, build, verify):
                 return True, log
             # deploy.ps1 needs the new inputs even if the installed manifest is missing.
             with publish(built, ROOT / "inputs", verify, restore_errors):
-                tables = [src for src in built if src.suffix == ".lua"]
+                tables = [scores, rotation]
+                if advised:
+                    # An addon installed before this table existed doesn't load it: the other tables still go in,
+                    # and deploy.ps1 adds this one from inputs/.
+                    if advice.name in (toc_entries(sv) or set()):
+                        tables.append(advice)
+                    else:
+                        log.append("AdviceData.lua is built; the installed addon loads it after tools/deploy.ps1 "
+                                   "and a game restart.")
                 if installed(sv, tables):
                     verify()
                     log.append("The generated tables are unchanged: nothing to install.")

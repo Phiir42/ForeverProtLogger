@@ -35,7 +35,7 @@ One JSON object per pull, in `inputs/pulls_<log>.json` under `pulls`:
 
 | Field | Meaning |
 |---|---|
-| `start`, `t_start`, `t_end`, `duration_s` | Local start time; seconds from the start of the log; length. A pull is a run of hostile exchanges involving you with no gap longer than `gap_s`. |
+| `start`, `t_start`, `t_end`, `duration_s` | Local start time; seconds from the start of the log; length. A pull is a run of hostile exchanges involving you with no gap longer than `gap_s`. The other side of an exchange is a creature whose unit flags carry the hostile (0x40) or the neutral (0x20) reaction bit; a neutral creature keeps its bit while it fights. |
 | `zone`, `encounter` | From `ZONE_CHANGE` and `ENCOUNTER_START` |
 | `mana` | `max`, `start` (your last logged mana before the pull, with `start_age_s`), `first_cast` (mana on your first cast, before its cost), `end`, `min`, `below_low_s` (seconds below 15%) |
 | `health` | `max`, `start`, `min`, `died` |
@@ -43,7 +43,8 @@ One JSON object per pull, in `inputs/pulls_<log>.json` under `pulls`:
 | `me_at_start` | Your HP, AP, spell power, armor and mana from the log's advanced block |
 | `buffs_at_start` | Auras on you at the start. Auras applied before the log file started are missing. |
 | `attackers` | GUID → name, NPC ID, level, armor, swings and specials aimed at you |
-| `incoming_melee` | Outcome counts (miss, dodge, parry, block_full, block_partial, crit, crush, hit, absorb_full) split by state: `none`, `hs` (Holy Shield), `redoubt`, `both` |
+| `incoming_melee` | Outcome counts (miss, dodge, parry, block_full, block_partial, block_absorbed, crit, crush, hit, absorb_full) split by state: `none`, `hs` (Holy Shield), `redoubt`, `both`. `block_absorbed` is a swing logged as absorbed in full that your shield spike answered within `pulls.spike_after_block_s`: a block whose remainder Light's Fury absorbed. Without a shield spike such a swing stays `absorb_full`. |
+| `incoming_arc` | The same swings by where the attacker stood, `front` (within 90 degrees of your facing) or `behind`, each split by the same states. The positions are the advanced blocks' nearest in time to the swing; a swing with either one more than `pulls.position_max_age_s` (3 s) away is in neither. An enemy behind you is never dodged, parried or blocked ([evidence](parser-validation.md#enemy-swings-from-behind-2026-12-11)). |
 | `incoming_landed` | One row per landed swing: amount, unmitigated base, blocked, absorbed, state, outcome |
 | `incoming_swing_times` | Seconds into the pull of every swing at you |
 | `incoming_spells` | Spell ID → name, school, hits, crits, damage, base, blocked, absorbed, resisted, partial blocks, misses |
@@ -122,7 +123,7 @@ After the parser setup above:
 .venv\Scripts\python pipeline\fpl_export.py
 ```
 
-By default it takes the latest complete snapshot and every pull since your last level-up, gear change or balance patch (with an older `--snapshot`, up to the next change after it), finds the combat logs that cover those pulls, writes `inputs\fpl_inputs_<date>.json`, and prints how each value differs from the one in the model. It stops instead (exit status 2) and lists what it can't value, with spell IDs, names and tooltip text: a buff that isn't in `constants.yaml`'s `buffs` table, an oil or stone on your weapon that isn't in `weapon_buffs`, or a buff whose values come from its tooltip when that text holds a number the export doesn't read. Add them and run it again. It also stops when the snapshot lists no aura but its stats show buffs: an attack speed faster than the main-hand weapon's, or the same stats as another snapshot at that level that listed buffs, your own included, whose effects show in the recorded stats. Resistances, periodic mana and an oil on the snapshot's own weapon don't count. The addon keeps only the auras it could read, so the buffs on such a snapshot are unknown. Snapshot #12 of 9 December is one: its stats equal #11's, which had Arcane Intellect, your own Blessing of Kings and Warchief's Blessing. When the attack speed without the removed buffs still differs from the weapon's own, the export prints a note.
+By default it takes the latest complete snapshot and every pull since your last level-up, gear change or balance patch (with an older `--snapshot`, up to the next change after it), finds the combat logs that cover those pulls, writes `inputs\fpl_inputs_<date>.json`, and prints how each value differs from the one in the model. It stops instead (exit status 2) and lists what it can't value, with spell IDs, names and tooltip text: a buff that isn't in `constants.yaml`'s `buffs` table, an oil or stone on your weapon that isn't in `weapon_buffs`, or a buff whose values come from its tooltip when that text holds a number the export doesn't read. Add them and run it again. The buffs of the elixirs, flasks, scrolls and potions in `config\consumables.yaml` count as in the table, with that file's effects, and any food's Well Fed is read from its own text. Elixir of the Mongoose and Elixir of the Grizzly are the exceptions: their melee crit has no key in the buff table, so a snapshot taken with one up still stops. It also stops when the snapshot lists no aura but its stats show buffs: an attack speed faster than the main-hand weapon's, or the same stats as another snapshot at that level that listed buffs, your own included, whose effects show in the recorded stats. Resistances, periodic mana and an oil on the snapshot's own weapon don't count. The addon keeps only the auras it could read, so the buffs on such a snapshot are unknown. Snapshot #12 of 9 December is one: its stats equal #11's, which had Arcane Intellect, your own Blessing of Kings and Warchief's Blessing. When the attack speed without the removed buffs still differs from the weapon's own, the export prints a note.
 
 | Flag | Meaning |
 |---|---|
@@ -154,6 +155,7 @@ How the pulls and the log values are read:
 - Ranks. An ability's damage values use only hits at the rank in the snapshot's spellbook, read from the spell IDs you cast in each pull (else from the snapshot in effect then). Hits at another rank are left out and counted in the note; if too few remain, the tooltip's damage at 0 spell power is used, or the model's value.
 - `JUDGE_CD` is combat time per Judgement of Fury (hits, crits and misses), so Swift Judgement's count too: 84 in Zul'Farrak, against 72 casts of Judgement.
 - Hits count on hostile mobs only, as the attempts do.
+- Swings from behind and the block bonuses. `FIGHT.BEHIND` is the share of the pulls' placed swings that came from outside your front 180 degrees; the model takes that share out of dodge, parry and block. `TALENTS.HS_BLOCK` and `TALENTS.REDOUBT` are the bonuses against enemies in front of you: the talent tooltip's "chance to block by N%" (source `tooltip`), with the pulls' own figure in the note, which is the block rate of the swings from the front with the buff up less the rate with nothing up. A snapshot without the talent text exports that figure instead (source `pulls`). An export of schema 1 fitted both bonuses over every swing; the model keeps its own 0.30 in place of such a fit (`model_modes.all_swing_fit`), and a new export replaces it.
 - Effects on the target. The log gives each hit's damage and a base figure from before the target's own modifiers. Twilight Lieutenants in Krol'dok Stronghold cast Shield Wall on themselves, and a hit on one under it deals a quarter of its base; warrior mobs in Defensive Stance take 0.90 of it. The export follows the auras on every NPC through the logs, from any caster. Each ability's per-hit values (its mean damage, the fit on spell power, and the base it implies) leave out the hits on a mob under an aura listed in `constants.yaml` (`target_effects`): Shield Wall (×0.25), Defensive Stance (×0.90), Berserker Stance (×1.10, provisional), Curse of the Elements (×1.06), and Judgement of the Crusader from anyone. They also leave out any non-crit hit whose damage, with partial resists, blocks and absorbs added back, is further from the base than 3 or 5% of the base, whichever is more, and the export lists the auras those mobs had. The log removes a dying mob's auras just before the killing blow, which was dealt with them up, so the auras removed in the 50 ms before a `PARTY_KILL` stay on the mob until it dies. `checks.target_effects` holds the counts, and the export prints them. Over the 20 logs on disk (7 Nov – 9 Dec) every hit away from its base is under a listed aura, and the per-hit values leave out 6,469 hits they used to count: 5,147 under Defensive Stance, 563 under Curse of the Elements, 394 under Berserker Stance, 344 under Shield Wall, and 21 killing blows under your Crusader. Holy Shield's mean rises by 1.5% and 1.9% on 6 and 8 Dec, Judgement of Fury's by 2.5% on 6 Dec, Retribution Aura's by 2.5% on 17 Nov and Seal of Fury's by 1.8% on 18 Nov. The recorded pulls checked (Zul'Farrak, and since the 9 Dec gear change) had no listed aura on the mobs you hit, so those exports are unchanged. Values taken from the parser's per-pull sums still count the hits under listed auras: the crit multipliers, `SPIKE_DMG`, `CONST_DPS`, the Seal of Fury damage behind `ABSORB_EFF`, and `GLANCE_DMG`, as does the parser's own `log_summary` (over the 6 Dec log the Shield Wall hits lower its Holy Shield mean hit from 96.11 to 94.75). [`target_effects.py`](#effects-on-the-target-target_effectspy) measures each aura's effect.
 - Patches. `constants.yaml` lists balance patches (`patches`). A patch that changed values the export measures from the logs lists them (`keys`), and bounds the default selection the way a gear change does: for the latest snapshot the pulls start after it, so pulls from before a patch aren't mixed in. A `--since`/`--until` selection that spans one is reported. The diff marks a key `P` when the model's own number comes from logs older than a patch that changed it (`model_logs_until`, now the 6 Dec Krol'dok log). A patch without keys is on record only.
 - The December class tuning is on record. Its paladin changes were announced for two waves, 4 and 7 Dec, without saying which came when: Righteous Fury's threat bonus, Seal of Fury, Judgement of Fury and Holy Shield damage, Seal of Fury's absorb, and Improved Righteous Fury. The logs put all the measurable ones in the first wave. On 5 Dec (the parsed pulls in `inputs/`), 6 Dec and 8–9 Dec alike, hits on you land at 0.884 of the armor formula with Righteous Fury up, the new 12%. Holy Shield and Seal of Fury deal the same per hit at the same spell power. On 6 and 8–9 Dec, Light's Fury shields are 0.93–1.0 of each Seal of Fury hit, the new 100%. Nothing measured changed across 7 Dec, so the model's numbers, calibrated on 5 and 6 Dec, are post-tuning. Righteous Fury's threat isn't in a combat log; its tooltip read +80% on 6 Dec and on 8–9 Dec.
@@ -168,8 +170,9 @@ How the pulls and the log values are read:
 | `buff_independent_overrides` | Assumptions that change without group buffs: no Mana Spring, no Windfury, Fire Shield or weapon oil procs, `KINGS` from your own stat multipliers only |
 | `FIGHT`, `TALENTS`, `ASSUMPTIONS` | The model's dictionaries. `KINGS` is the product of every stat multiplier you had (Blessing of Kings, the camp's Fish Bowl); the conversion factors the snapshots can't measure come from `constants.yaml` |
 | `per_pull` | Start mana, source, and length, for every selected addon pull. A pull the logs don't have (logging was off, or too short) or whose match was turned down carries a `skip` reason; one the logs don't have also has `log`, `index`, `start_mana` and `n_attackers` null. `spell_power_at_start` gives available addon and native readings with their ages. `weapon_enchant` gives the temporary main-hand enchant observed at each start and changes during the native pull. |
-| `checks` | Block value against the doc's formula, spell power against items and buffs, the snapshot's buffs against the pulls' (`char_vs_pulls`), Improved Righteous Fury from the swings you took and the pulls without Righteous Fury (`imp_rf`), the patches the pulls span or the model's numbers predate (`patches`), the hits left out for effects on the target (`target_effects`), ability damage against the tooltips, the log's attack power offset, rating conversions |
+| `checks` | Block value against the doc's formula, spell power against items and buffs, the snapshot's buffs against the pulls' (`char_vs_pulls`), Improved Righteous Fury from the swings you took and the pulls without Righteous Fury (`imp_rf`; swings taken under Iron Creed's aura are compared apart, and `with_iron_creed.own_reduction` is the aura's measured reduction), the patches the pulls span or the model's numbers predate (`patches`), the hits left out for effects on the target (`target_effects`), ability damage against the tooltips, the log's attack power offset, rating conversions |
 | `log_summary` | The parser's summary of the selected pulls |
+| `selection.pull_rules` | The parser's rule for which units a pull contains (`parse_combatlog.PULL_RULES`; 2 since neutral creatures count). `build_item_scores.py`, `rotation_report.py` and `pull_sim_report.py` pair an export with the log again. For an export written under an older rule they pair each pull by log and start time and take its attacker count and length from the log; the export's values measured over all pulls stay as written. A pull that starts at another time under the current rule stops them, and the run has to be exported again. |
 | `items` | What you wear, your bags and bank, set bonuses and slots, for the gear mode |
 | `not_filled` | The model values the export leaves alone, and why |
 
@@ -187,10 +190,11 @@ The diff lists each value beside the model's and marks it `*` when the change is
 Filled, with caveats:
 
 - Hit. Neither your white swings nor your spells missed in Zul'Farrak (0 of 414 swings, at 4.5% hit against mobs two levels below you). With no misses, more hit is worth nothing there, which is right for those mobs. Bosses a level or two above you would show misses. The gear mode prices hit you'd lose as if you were exactly at the cap (−1% costs 2.4 in Zul'Farrak), an upper bound, and shows each such item's score without that cost too.
-- Holy Strike's coefficient. Its tooltips give 0.19 per spell power (37.5 at 67, 40.5 at 83). The log fit, 0.123 ± 0.092 from 51 hits, is too uncertain to compare. The model has 0.43. The first pull's 3 hits are left out: it started before the first snapshot, so its weapon damage is unknown.
+- Holy Strike's coefficient. Its tooltips give 0.19 per spell power (37.5 at 67, 40.5 at 83). The log fit, 0.123 ± 0.092 from 51 hits, is too uncertain to compare. The model has the tooltip slope, 0.1875, which 668 hits across 5 to 9 December support (0.198 ± 0.006). The first pull's 3 hits are left out: it started before the first snapshot, so its weapon damage is unknown.
 - Rating conversions. Hit, parry and defense ratings are read from the snapshot. No dodge, block, crit or expertise rating has been on your gear, so those conversions are unknown: an item with one lists it as unscored.
 - Explained since: the Zul'Farrak login's spell power of 83, 16 above items and buffs, was a Lesser Wizard Oil on your sword: the snapshot's weapon tooltip shows it, and the log shows it removed at 02:22:24, when spell power fell to 67. The export reads oils and stones from the weapon's tooltip (`weapon_buffs` in `constants.yaml`). Retribution Aura's 20 per hit against a tooltip of 16 is its spell power part: the tooltip leaves spell power out.
-- Unexplained, and reported under `checks`: Holy Strike's Holy part hits 12% above its tooltip (a fixed ~5 more per hit). Holy damage dealt runs about 1 above the log's own figure for each hit, and that extra was missing for about two minutes between pulls. Consecration ticks lower on some targets (18 and 4 instead of 20 and 6). In Krol'dok (6 Dec) your spell power read 22 above the sheet in runs of up to 15 minutes that ended mid-fight with no aura event; it wasn't the Shadow Oil on your sword then (removed at 23:44:51, with no change in spell power).
+- Explained since: Holy Strike's Holy part hit 12% above its tooltip (a fixed ~5 more per hit) because the strike counts attack power over a 2.4 s swing and the export took the weapon part off at the sword's 1.9 s. The export now takes it off at 2.4 s (`HSTRIKE_NORM_SPEED`).
+- Unexplained, and reported under `checks`: Holy damage dealt runs about 1 above the log's own figure for each hit, and that extra was missing for about two minutes between pulls. Consecration ticks lower on some targets (18 and 4 instead of 20 and 6). In Krol'dok (6 Dec) your spell power read 22 above the sheet in runs of up to 15 minutes that ended mid-fight with no aura event; it wasn't the Shadow Oil on your sword then (removed at 23:44:51, with no change in spell power).
 - Bank. Scanned on 9 December with 0.4.0: one 48-slot character tab with 15 kinds of consumable and no gear, so the gear mode sees only your bags. Open the bank again after storing gear there, then `/reload`.
 
 ## Threat samples beside the log (`threat_join.py`)
@@ -277,6 +281,20 @@ Scores items from a list of their stats against your gear, so you can compare dr
 ```
 
 `--inputs` is a single-dungeon export and `--items` a candidate list from `config\candidates\`. `--report` writes the table to a file as well as printing it, and `--sv` overrides the export's SavedVariables path.
+
+## Upgrade plan by dungeon (`gear_plan.py`)
+
+Scores a candidate list like `prescore_items.py` and turns the scores into a plan: a comparison of the dungeons and other sources, each one's items that beat what you wear, and the order of upgrades per slot. A score is the item's Stamina equivalents against the worn item, averaged over the export's recorded pulls.
+
+```powershell
+.venv\Scripts\python pipeline\gear_plan.py --inputs inputs\fpl_inputs_zulfarrak.json --items config\candidates\levels_48_60.yaml --harder 5 1.5 --report inputs\gear-plan.md
+```
+
+`--inputs` is a single-dungeon export and `--items` a candidate list whose items name a `place`. `--harder LEVELS HIT_SCALE` adds a second score against enemies that many levels higher whose hits are that many times as large, with ability values from game formulas; `--harder 5 1.5` on a Zul'Farrak export stands for enemies 2 to 3 levels above a level 48 character. `--report` writes the plan to a file as well as printing it, `--quiet` with `--report` prints one summary line instead of the plan, and `--sv` and `--logs` override the export's SavedVariables path and log discovery.
+
+Read the plan with these limits in mind. Every score is for your current level and gear, so an item you can't equip for several levels is scored as if you wore it today. Procs, use effects and the set bonuses of a candidate's own set are not counted and are named in the last column. An item marked † replaces a piece of a set you wear: its score is for the first piece replaced, and a second swap loses further set bonuses that no row shows. Rerun the plan after a new recording or a few levels.
+
+`config\candidates\levels_48_60.yaml` holds 326 items for levels 48 to 60 from eleven dungeons, crafting, vendors and the auction house, read from Wowhead on 2026-12-11. Its header comment says what was left out.
 
 ## Talent comparison (`talent_optimizer.py`)
 
@@ -404,7 +422,7 @@ The elapsed time includes fixed fight lengths, recorded gaps and extra drinking.
 
 The mana audit compares prepayment balances on instant casts at the exported level. Expand each pull for modeled costs, recorded gains, regeneration boundaries and the native balances of unaffordable casts. A cast-time spell reports its native balance at completion. The replay charges Hammer of Wrath at completion and uses the observed duration when the native start matches. Warchief's Blessing contributes the saved tooltip rate when the pull starts with the buff in a confirmed party instance. A Holy Shield activation within 25 ms of the recorded start retains the logged refund during that window. A different cast schedule still depends on modeled charges. The audit never supplies extra mana to make a failed replay pass.
 
-Encounter trials run 2,000 fights per setup with a shared seed. Each gear or talent variant follows the equipped Fury schedule, skips unaffordable casts and gets no outside healing. The missed-cast fraction measures how often a planned cast fails for mana. The schedule already accounts for expected mana availability. The simulation compares individual gear swaps and moving one point from Toughness to Anticipation when the saved tree permits it. It uses the exported character and median pull duration and starting mana. The rival threshold applies only to one attacker. The lowest TPS is the lowest sampled result.
+Encounter trials run 2,000 fights per setup with a shared seed. Each gear or talent variant follows the equipped Fury schedule, skips unaffordable casts and gets no outside healing. The missed-cast fraction measures how often a planned cast fails for mana. The schedule already accounts for expected mana availability. The simulation compares individual gear swaps and moving one point from Toughness to Anticipation when the saved tree permits it. It uses the exported character and median pull duration and starting mana. The rival threshold applies only to one attacker. The lowest TPS is the lowest sampled result. The export's share of enemy swings from behind applies to each trial: such a swing can miss, crit or hit and is never dodged, parried or blocked.
 
 The adaptive comparison uses equipped gear and the same enemy and melee rolls as fixed Fury. Each fight checks mana, the global cooldown, spell cooldowns, seal and debuff state, and Holy Shield charges at intervals of at most 0.25 seconds. Retry Fury rechecks affordability each interval. Delay withholds Consecration when paying for it would leave too little mana for Holy Shield due within five seconds. Downrank tries the highest affordable learned rank that preserves that reserve. All ranks share a cooldown. Only ticks within the fight contribute threat.
 
@@ -438,7 +456,7 @@ Replays your recorded pulls with the shared priorities and a timed search, and c
 .venv\Scripts\python pipeline\rotation_report.py --inputs inputs\fpl_rotation_level48_zulfarrak.json --reference-inputs inputs\fpl_inputs_zulfarrak_2026-12-09.json --refine --report inputs\rotation-comparison.md --json inputs\rotation-comparison.json
 ```
 
-`--reference-inputs` is the export of the character at the level of the recorded pulls, needed when `--inputs` is at another level. `--report` writes the Markdown comparison, `--json` every proposed and recorded cast with its time, and `--addon-data` the in-game panel's table (`RotationData.lua`). `--step` (default 0.5 s) and `--beam-width` (default 128) set the timed search, and `--refine` repeats it at half the step and twice the width. `--formulas` takes damage and hit chances from game formulas, and `--sv` and `--logs` override the export's sources.
+`--reference-inputs` is the export of the character at the level of the recorded pulls, needed when `--inputs` is at another level. `--report` writes the Markdown comparison, `--json` every proposed and recorded cast with its time, and `--addon-data` the in-game panel's table (`RotationData.lua`). `--step` (default 0.5 s) and `--beam-width` (default 128) set the timed search, and `--refine` repeats it at half the step and twice the width. `--formulas` takes damage and hit chances from game formulas, and `--sv` and `--logs` override the export's sources. The timed search keeps the casts outside the rotation (Cleanse, Righteous Fury) at their recorded times. When every sequence it kept has spent the mana one of those casts needs, the pull's search row is those casts alone, marked as pruned.
 
 The rotation comparison repeats the selected shared priority with minimum gaps of 250 and 500 milliseconds between spell starts. These scenarios test the effect of staggered inputs when the simulation could otherwise cast several spells together. Fixed utility casts stay at their recorded times. The simulator checks mana, cooldowns and eligibility again after each delay. The comparison leaves the addon order unchanged. The JSON stores these results under `spacing_trials`.
 
@@ -456,6 +474,18 @@ Finds the best priority for a fight you describe, with every ability's threat fr
 
 `--mob-level`, `--mob-armor` and `--mobs` (default 1 2 3 5) set the enemies, and `--length` and `--start-mana` the pull (defaults: the export's median pull). `--recorded` uses the sheet with its buffs, and `--set KEY=VALUE ...` changes character or enemy values, such as `LEVEL=30 SP=120 MOB_RAW_HIT=500`. `--min-prevention 0.9` picks the highest-threat order that prevents at least 90% of the most damage any order prevents. `--shieldsworn` also runs each fight with the Shieldsworn talent. `--check EXPORT ...` compares the formula values with each export's log values. `--step` (default 0.5 s) and `--beam-width` (default 64) set the search, `--report` writes the result, and `--sv` overrides the SavedVariables path.
 
+## Whole pulls, simulated (`pull_sim_report.py`)
+
+Plays whole pulls event by event with `model/pull_sim.py`: every enemy swing, your swings and casts, Consecration ticks, procs, absorbs and mana changes, each rolled from the hit tables. [Pull simulator](model/pull-simulator.md) gives the rules and how close it comes to the logs.
+
+```powershell
+.venv\Scripts\python pipeline\pull_sim_report.py --inputs inputs\fpl_inputs_zulfarrak_2026-12-09.json --validate --report inputs\pull-sim-validation.md
+.venv\Scripts\python pipeline\pull_sim_report.py --inputs inputs\fpl_inputs_zulfarrak_2026-12-09.json --advise --report inputs\pull-sim-advice.md
+.venv\Scripts\python pipeline\pull_sim_report.py --inputs inputs\fpl_inputs_zulfarrak_2026-12-09.json --mob-level 50 --mobs 1 3 5 --length 40
+```
+
+`--validate` replays each recorded pull of the export with your casts and compares threat, damage, blocks, procs and mana with the log. `--advise` plays the same pulls with every priority order in place of your casts and picks one per encounter group; `--addon-data` also writes the picks as a `RotationData.lua`. With neither, the script plays described pulls: `--mob-level` (default: the export's), `--mobs` (default 1 3 5), `--length` (default 40 s), `--start-mana` (default 0.8 of your mana) and `--armor` (default: the level's) set them, and `--level` plays them as a character of another level. `--values log` takes ability damage from the export's log values instead of the game formulas, `--sheet buff_independent` uses the sheet without its buffs, and `--set KEY=VALUE ...` changes character or enemy values. `--runs` sets the simulated runs per pull (default 200 to validate, 30 to advise, 100 for a described pull) and `--seed` the random seed. `--report` writes the Markdown to a file instead of printing it, `--json` writes the numbers, and `--sv` and `--log` override the SavedVariables file and the combat logs.
+
 ## Pricing the Shieldsworn respec (`shieldsworn_respec.py`)
 
 Runs each talent build that reaches Shieldsworn in each fight and reports threat and damage taken per second against your current build.
@@ -465,6 +495,44 @@ Runs each talent build that reaches Shieldsworn in each fight and reports threat
 ```
 
 `--keep-pursuit` keeps Pursuit of Justice and prices the level 49 to 52 talent points instead of a respec. `--shared-cooldown` is the low case, where the strike's Shield Specialization proc shares the blocks' 3 s cooldown. `--mobs` (default 1 2 4), `--length` and `--start-mana` set the fights, `--step` and `--beam-width` (default 8) the search, `--report` writes the table, and `--sv` overrides the SavedVariables path.
+
+## Talent order to 60 (`talent_path.py`)
+
+Orders the talent points from the saved build to level 60, one per level. It reads the talent tree from the snapshot (tab, row, rank and rank text of every talent), runs each build through the rotation simulator in each fight, and values it against the saved build in Stamina equivalents: percent time to die plus percent threat, over the same for one point of Stamina. The order chosen is the one whose builds are worth most summed over the levels, so a talent that pays at its last rank, or sits in a row that opens later, is weighed against points that pay at once. The report gives the talent for each level, the build's value, its threat and damage taken in each fight, and the next best point.
+
+```powershell
+.venv\Scripts\python pipeline\talent_path.py --inputs inputs\auto\Zul_Farrak_20261209_0204_snap49.json --drop "Pursuit of Justice" --jobs 4 --report inputs\talent-path.md
+```
+
+`--drop TALENT` adds a second order with that talent's points freed and spent at the current level, to price keeping it. `--to-level` (default 60) ends the order sooner. `--mobs` (default 1 2 4), `--length` and `--start-mana` set the fights (defaults: the export's median pull). `--threat-weight` (default 1) is the percent threat counted per percent time to die, `--iron-creed-reduction` sets Iron Creed's damage reduction per rank in percent (default: the rank text's), and `--shared-cooldown` is the low case for Shieldsworn, as in `shieldsworn_respec.py`. `--end-weight` is how many levels the last build counts for when the order is chosen (default: one for each level before it). `--beam` (default 6) is the number of builds extended at each level, `--priorities` (default 12; 0 for all) the number of priorities kept from each probe build for the search, `--step` (default 0.5 s) the simulator's time step, and `--jobs` the number of processes. `--report` writes the table, and `--sv` overrides the SavedVariables path.
+
+Stats, spell ranks and enemies stay the export's at every level; only the talents change. The script's docstring lists what each talent is taken to do; a talent it has no number for is never picked, and the report names those.
+
+## Consumables by value per gold (`consumables.py`, `auction_prices.py`)
+
+Values every consumable in `config\consumables.yaml` with the stat model on the export's character, in Stamina equivalents while its effect is up, and divides by what keeping it up costs per hour at Auctionator's last scanned prices. The report starts with what to buy in order: each row adds a consumable or puts a better one of the same group in its place, most value per gold per hour first. Elixirs, food, weapon oils, scrolls, potions and armor kits follow in full.
+
+```powershell
+.venv\Scripts\python pipeline\consumables.py --inputs inputs\auto\Zul_Farrak_20261209_0204_snap49.json --report inputs\consumables.md
+```
+
+`--prices` names the `Auctionator.lua` to read (default: the one beside the SavedVariables file the export names), and `--realm` the realm in its database (default: the one with the most prices). `--level` lists what is usable at another level; the values stay the export's character's. `--config` reads another consumables file, and `--report` writes the tables.
+
+`auction_prices.py AUCTIONATOR_LUA [ITEM_ID ...]` prints the realm, the number of priced items and the listed items' prices. It reads Auctionator's price database in its version 8 format: each realm's strings of CBOR, with the last scan's lowest price per item. Auctionator writes the file when you log out or type `/reload`.
+
+## Talent order and consumables in game (`advice_data.py`)
+
+Writes `AdviceData.lua` (`FPLAdvice`), the table the addon reads for the talent line on the rotation panel and for the consumables in its prep list. The talent part is `talent_path.py`'s order from the saved build, one talent and rank per level. The consumable part is `consumables.py`'s table by group, each group's items best first, with the item the buying order holds for the group within a budget.
+
+```powershell
+.venv\Scripts\python pipeline\advice_data.py --inputs inputs\auto\Zul_Farrak_20261209_0204_snap49.json --out inputs\AdviceData.lua --plan inputs\auto\talent-plan.json
+```
+
+The talent search takes a minute or more, so `--plan` names a file that keeps the order between runs. The order is searched again when the file is missing or another character's, when the saved build is neither the plan's start nor the build after one of its steps, or when the character is three levels past the level the plan was made at. `--replan` searches it whatever the file holds, and `--jobs` (default 2) is the number of processes the search uses. Without `--plan` every run searches.
+
+A group lists only the consumables the addon can tell are up: those with a buff ID in `config\consumables.yaml`, and food, where any Well Fed buff counts. Weapon oils and sharpening stones are left out, and so is a consumable whose buff the export would stop on. `--budget GOLD` (default 0.5) is the gold per hour the buying order may spend; a group's item within it is the one the addon names when the bags hold none of the group. `--prices` and `--realm` are as in `consumables.py`; without a price file the groups name nothing to buy. `--sv` names another SavedVariables file.
+
+The table holds the character's GUID, and the addon ignores another character's. `fpl_refresh.py` runs this script after the rotation orders.
 
 ## Attack outcomes by level gap (`level_gap_outcomes.py`)
 
@@ -491,13 +559,17 @@ Counts dodge, parry, miss, glancing and crit for your attacks by enemy level min
 
 Writes `inputs/auto/<dungeon>_<date>_<time>_performance.md` for the newest successful export. Both addon tables use the latest snapshot and the most recent run that supports gear scores and rotation orders. If the run was recorded at a different level and no reference for those pulls at that level is available, the refresh tries older runs for both tables. If none qualify, it keeps both previous tables. Installed changes appear after the next `/reload`.
 
+After the rotation table, the same export builds the advice table (talent order and consumables), `AdviceData.lua`. The talent order is kept in `inputs\auto\talent-plan.json` and searched again only when `advice_data.py`'s rules say so, so most refreshes spend a few seconds on it. A failed advice step leaves the installed advice table as it is and doesn't hold back the gear scores and rotation orders. An installed addon whose manifest doesn't list `AdviceData.lua` gets the other two tables, and the refresh log says to run `tools\deploy.ps1`.
+
+Each refresh also rewrites the upgrade plan, `inputs\gear-plan.md`, from the same export with `gear_plan.py --harder 5 1.5` and the list `config\candidates\levels_48_60.yaml`. The plan is a report to read: the addon doesn't load it. The step takes about a minute, and a failure leaves the last plan and holds back nothing else.
+
 ```powershell
 .venv\Scripts\python pipeline\fpl_refresh.py --watch
 ```
 
 `--watch` keeps running and refreshes after each save of the SavedVariables, checking every `--interval` seconds (default 15). `--no-deploy` builds the tables without installing them, `--fast` skips the rotation search's second pass, and `--sv` names another SavedVariables file. `tools\install-refresh-task.ps1` registers `--watch` as a scheduled task at logon, and `-Remove` deletes it.
 
-`tools\deploy.ps1` copies the addon into the game. `-Destination` is the installed addon folder (default: the `_forever_` AddOns folder under Program Files (x86)), and `-ScoreData` and `-RotationData` name the generated tables to install instead of `inputs\ItemScoreData.lua` and `inputs\RotationData.lua`.
+`tools\deploy.ps1` copies the addon into the game. `-Destination` is the installed addon folder (default: the `_forever_` AddOns folder under Program Files (x86)), and `-ScoreData`, `-RotationData` and `-AdviceData` name the generated tables to install instead of `inputs\ItemScoreData.lua`, `inputs\RotationData.lua` and `inputs\AdviceData.lua`. A table that doesn't exist yet is skipped; the addon then runs on what it ships with.
 
 After three failed refresh attempts the watcher waits for a new save. To retry the same save after correcting an error, restart the watcher. It remembers successful refreshes and saves without usable runs across restarts.
 

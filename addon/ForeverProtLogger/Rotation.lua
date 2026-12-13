@@ -2049,6 +2049,16 @@ local function blessingValues(profile, missing)
     return value, "model"
 end
 
+-- The PC's advice table (FPLAdvice, AdviceData.lua from pipeline/advice_data.py): the talent order and the
+-- consumables by group. Nil unless it is this character's. It holds no level check: the talent order runs to 60.
+local function advice()
+    local a = FPLAdvice
+    if type(a) ~= "table" then return nil end
+    local guid = UnitGUID("player")
+    if not plainString(guid) or guid ~= a.character_guid then return nil end
+    return a
+end
+
 -- Manual objectives use the learned rank's per-second effect. Auto and Sustain
 -- use the balanced score so a transient change in priority cannot reverse a switch.
 local function auraValues(p, phase)
@@ -2264,11 +2274,32 @@ local function slotName(slot)
     return plainString(text) and text or (g and g[2])
 end
 
+-- The item IDs the bag pass counts: the built-in list's, and the PC's consumables when its table is installed.
+-- Built once per table.
+local BUILT_IN_ITEMS = { [21546] = true, [13454] = true, [13935] = true, [13933] = true, [252462] = true }
+local prepItems, prepItemsFor = BUILT_IN_ITEMS, nil
+local function countedItems()
+    local a = advice()
+    local groups = a and type(a.consumables) == "table" and a.consumables or nil
+    if groups == prepItemsFor then return prepItems end
+    prepItems, prepItemsFor = BUILT_IN_ITEMS, groups
+    if groups then
+        prepItems = {}
+        for id in pairs(BUILT_IN_ITEMS) do prepItems[id] = true end
+        for _, g in ipairs(groups) do
+            for _, e in ipairs(type(g) == "table" and type(g.items) == "table" and g.items or {}) do
+                if type(e) == "table" and type(e.item) == "number" then prepItems[e.item] = true end
+            end
+        end
+    end
+    return prepItems
+end
+
 -- The prep items in the bags: itemID -> { count, icon }, from one pass over the bags. Nil when the bags can't be read.
-local PREP_ITEMS = { [21546] = true, [13454] = true, [13935] = true, [13933] = true, [252462] = true }
 local function bagScan()
     if not (C_Container and C_Container.GetContainerNumSlots and C_Container.GetContainerItemInfo) then return nil end
     local found, complete = {}, true
+    local PREP_ITEMS = countedItems()
     for bag = 0, NUM_BAG_SLOTS or 4 do
         local okN, n = pcall(C_Container.GetContainerNumSlots, bag)
         if not okN or not plainNumber(n) then
@@ -2314,9 +2345,40 @@ local function slotEnchant(slot)
     return tonumber(link:match("item:%d+:(%d*)")) or 0, link
 end
 
--- What is missing for the next pull, best value first: { kind, name, icon, count, slot, slot_name, value, known }.
--- value is in Stamina equivalents with the pull size's weights (nil without them). A kit's value is net of the
--- enchant it replaces, from the PC's table when the enchant is still the one it saw (nil otherwise).
+-- The PC's consumable groups, one line for each group with none of its buffs up: the most valuable of its items
+-- in the bags, or with none of them there the item the PC's buying order names (g.buy), with count 0. One of a
+-- group is up at a time, so a lower one that is up is left alone. Items above the player's level are left out.
+-- value is the PC's, in Stamina equivalents on its general score.
+local function advisedPrep(groups, level, has, fed, bags, out)
+    for _, g in ipairs(groups) do
+        if type(g) == "table" and type(g.items) == "table" then
+            local up = g.kind == "food" and fed
+            local best, buy
+            for _, e in ipairs(g.items) do
+                if type(e) == "table" and type(e.item) == "number" and type(e.name) == "string" then
+                    if e.buff and has[e.buff] then up = true end
+                    if type(e.level) == "number" and level >= e.level then
+                        local count, icon = bagCount(bags, e.item)
+                        local value = type(e.value) == "number" and e.value or nil
+                        if (count or 0) > 0 and (not best or (value or 0) > (best.value or 0)) then
+                            best = { kind = g.kind, name = e.name, icon = icon, count = count, value = value }
+                        end
+                        if e.item == g.buy then
+                            buy = { kind = g.kind, name = e.name, icon = icon, count = 0, value = value }
+                        end
+                    end
+                end
+            end
+            if not up and (best or buy) then table.insert(out, best or buy) end
+        end
+    end
+end
+
+-- What is missing for the next pull: { kind, name, icon, count, slot, slot_name, value, known }, what the bags
+-- hold first, then best value first. The consumables are the PC's groups when its advice table is installed, and
+-- the built-in elixirs and food otherwise. A built-in value is in Stamina equivalents with the pull size's weights
+-- (nil without them). A kit's value is net of the enchant it replaces, from the PC's table when the enchant is
+-- still the one it saw (nil otherwise).
 function R.prepList(profile, auras)
     if R.savedSettings().prep == false then return nil end
     local level = UnitLevel("player")
@@ -2337,21 +2399,28 @@ function R.prepList(profile, auras)
     if not bags then bags, complete = bagScan() end
     if R.bag_events and complete then R.bags = bags end
     local out = {}
-    for _, e in ipairs(ELIXIRS) do
-        if level >= e.level and not has[e.buff] and not has[e.buff_name or e.name] then
-            local count, icon = bagCount(bags, e.item)
-            table.insert(out, { kind = "elixir", name = e.name, icon = icon, count = count or 0, value = sp and e.sp * sp })
-        end
-    end
-    if level >= FOOD.level and not has[FOOD.buff] and not fed then
-        local best
-        for _, f in ipairs(FOODS) do
-            local count, icon = bagCount(bags, f.item)
-            if not best or (count or 0) > best.count then
-                best = { kind = "food", name = f.name, icon = icon, count = count or 0, value = sp and FOOD.sp * sp }
+    local a = advice()
+    local groups = a and type(a.consumables) == "table" and a.consumables or nil
+    if groups then
+        advisedPrep(groups, level, has, fed or has[FOOD.buff], bags, out)
+    else
+        for _, e in ipairs(ELIXIRS) do
+            if level >= e.level and not has[e.buff] and not has[e.buff_name or e.name] then
+                local count, icon = bagCount(bags, e.item)
+                table.insert(out, { kind = "elixir", name = e.name, icon = icon, count = count or 0,
+                    value = sp and e.sp * sp })
             end
         end
-        table.insert(out, best)
+        if level >= FOOD.level and not has[FOOD.buff] and not fed then
+            local best
+            for _, f in ipairs(FOODS) do
+                local count, icon = bagCount(bags, f.item)
+                if not best or (count or 0) > best.count then
+                    best = { kind = "food", name = f.name, icon = icon, count = count or 0, value = sp and FOOD.sp * sp }
+                end
+            end
+            table.insert(out, best)
+        end
     end
     if level >= KIT.level then
         local count, icon = bagCount(bags, KIT.item)
@@ -2372,11 +2441,62 @@ function R.prepList(profile, auras)
         end
     end
     table.sort(out, function(a, b)
+        local ia, ib = (a.count or 0) > 0, (b.count or 0) > 0
+        if ia ~= ib then return ia end          -- what can be used now comes first
         if (a.value ~= nil) ~= (b.value ~= nil) then return a.value ~= nil end
         if a.value and b.value and a.value ~= b.value then return a.value > b.value end
-        return (a.slot or 0) < (b.slot or 0)
+        if (a.slot or 0) ~= (b.slot or 0) then return (a.slot or 0) < (b.slot or 0) end
+        return tostring(a.name) < tostring(b.name)
     end)
     return #out > 0 and out or nil
+end
+
+-- The next talent of the PC's order while a point it expects by this level is unspent, such as "Iron Creed 2/3";
+-- nil otherwise. The ranks are the newest snapshot's (one is taken a few seconds after a level-up and after each
+-- talent change), so this calls no talent API. Nil too when the saved build has left the order: a point went
+-- elsewhere, and the PC searches a new order at its next refresh.
+function R.talentHint()
+    local a = advice()
+    local plan = a and a.talents
+    local db = ForeverProtLoggerDB
+    local snaps = type(db) == "table" and db.snapshots
+    local snap = type(snaps) == "table" and snaps[#snaps]
+    local level = UnitLevel("player")
+    if type(plan) ~= "table" or type(plan.steps) ~= "table" or type(plan.points) ~= "number"
+        or type(snap) ~= "table" or not plainNumber(level) then return nil end
+    -- kept until the table, the newest snapshot or the level changes
+    if R.hint_plan == plan and R.hint_snap == snap and R.hint_level == level then return R.hint end
+    R.hint_plan, R.hint_snap, R.hint_level, R.hint = plan, snap, level, nil
+    local talents = snap.talents
+    local nodes = type(talents) == "table" and talents.nodes
+    if type(nodes) ~= "table" or talents.staged == true then return nil end
+    if type(snap.header) ~= "table" or snap.header.guid ~= a.character_guid then return nil end
+    local rank, spent = {}, 0
+    for _, n in ipairs(nodes) do
+        if type(n) == "table" and type(n.name) == "string" and type(n.rank) == "number" then
+            rank[n.name] = n.rank
+            spent = spent + n.rank
+        end
+    end
+    local due = plan.points
+    for _, step in ipairs(plan.steps) do
+        if type(step) ~= "table" or type(step.level) ~= "number" or type(step.rank) ~= "number"
+            or type(step.name) ~= "string" then return nil end
+        if step.level <= level then due = due + 1 end
+    end
+    local taken = spent - plan.points
+    if taken < 0 or spent >= due then return nil end
+    for i, step in ipairs(plan.steps) do
+        local have = rank[step.name] or 0
+        if i <= taken then
+            if have < step.rank then return nil end             -- a point went elsewhere
+        else
+            if have ~= step.rank - 1 then return nil end        -- a later step was taken first
+            R.hint = step.name .. " " .. step.rank .. (type(step.max) == "number" and ("/" .. step.max) or "")
+            return R.hint
+        end
+    end
+    return nil
 end
 
 -- Display ------------------------------------------------------------------------------------------------
@@ -2802,11 +2922,21 @@ function R.refresh()
             p.groundHint = nil
         end
     end
+    -- The next planned talent while a point is unspent, out of combat, unless the setting is off.
+    local talent
+    if not R.pull and s.talents ~= false then
+        local okT, name = pcall(R.talentHint)
+        talent = okT and name or nil
+    end
     if plain then
         if #d.new > 0 and i < LINES then
             i = i + 1
             local names = table.concat(d.new, ", ", 1, math.min(#d.new, 3)) .. (#d.new > 3 and ", ..." or "")
             lines[i]:SetText("|cffffd060New, not ranked yet: " .. names .. "|r")
+        end
+        if talent and i < LINES then
+            i = i + 1
+            lines[i]:SetText("|cffffd060Talent point: " .. talent .. "|r")
         end
         for k = i + 1, LINES do lines[k]:SetText("") end
     end
@@ -2857,6 +2987,7 @@ function R.refresh()
         if secret(inside) or secret(kind) or not inside or (kind ~= "party" and kind ~= "raid") then prep = nil end
     end
     st.prep = prep
+    st.talent = talent
     draw(st)
 end
 
@@ -3133,6 +3264,10 @@ function R.command(arg, say, value)
         s.compact = not s.compact
         R.dirty = true
         say("rotation panel compact: " .. (s.compact and "on" or "off"))
+    elseif arg == "talents" then
+        s.talents = s.talents == false
+        R.dirty = true
+        say("rotation panel talent hint: " .. (s.talents ~= false and "on" or "off"))
     elseif arg == "prep" then
         s.prep = s.prep == false
         -- The buff check caches the prep list for up to five seconds.
@@ -3198,6 +3333,8 @@ function R.command(arg, say, value)
         say("/fpl rotation compact        hide the conditions and notes (now " .. (s.compact and "on" or "off") .. ")")
         say("/fpl rotation prep           carried elixirs, food and armor kits in dungeons (now "
             .. (s.prep ~= false and "on" or "off") .. ")")
+        say("/fpl rotation talents        the next planned talent while a point is unspent (now "
+            .. (s.talents ~= false and "on" or "off") .. ")")
         say("/fpl rotation rows <3-8>     how many abilities the list shows (now " .. tostring(s.rows or 8) .. ")")
         say("/fpl rotation buttons        action bar glow on or off")
         say("/fpl rotation check [key]    inspect buttons and optional Shift and Ctrl bindings")

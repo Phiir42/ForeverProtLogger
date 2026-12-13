@@ -52,7 +52,7 @@ from fpl_sv import (
 )
 
 # Re-exported so fpl_export.<name> keeps working for the other scripts and the tests.
-from fpl_common import HERE  # noqa: F401
+from fpl_common import HERE, consumable_buffs  # noqa: F401
 from fpl_sv import (  # noqa: F401
     SHARED_SECTIONS, SLIMMED, _covering, _lines, archived_texts, changes, epoch_of, gear_key, helpful_auras,
     keyed_patches, last_change, lua_array_value, next_change, patch_time, pull_in_instance, recorded_pulls,
@@ -310,6 +310,10 @@ def build(args, consts, out=None):
     }
     if lv.get("MOB_ARMOR") is not None:
         fight["MOB_ARMOR"] = V(lv["MOB_ARMOR"], P, se=rnd(se.get("MOB_ARMOR"), 0), note="median armor of the attackers")
+    if lv.get("BEHIND") is not None:
+        fight["BEHIND"] = V(rnd(lv["BEHIND"], 3), P, n=lv["BEHIND|n"], se=rnd(combined_se(lv, se, "BEHIND"), 3),
+                            note="share of the swings at you from outside your front 180 degrees, which are never "
+                                 "dodged, parried or blocked (swings with a logged position of both units)")
     for sch in RES_SCHOOLS:
         if lv.get("MAG_" + sch) is not None:
             fight["MAG_" + sch] = V(rnd(lv["MAG_" + sch], 3), P,
@@ -409,7 +413,7 @@ def build(args, consts, out=None):
                          addon_version=snap.get("addon_version")),
         "selection": dict(rule=rule, since=args.since, until=args.until, instance=args.instance, min_mobs=args.min_mobs,
                           addon_pulls=[a.get("id") for a, lp in pairs], not_in_logs=[dict(id=i, why=w) for i, w in no_log],
-                          log_pulls=n, logs=log_meta, pull_levels=pull_levels,
+                          log_pulls=n, logs=log_meta, pull_rules=pc.PULL_RULES, pull_levels=pull_levels,
                           patches_spanned=[patch_brief(p) for p in spanned]),
         "CHAR": {"recorded": rec, "buff_independent": bi},
         "buffs": {"removed": removed, "kept": kept, "summary": bi_info},

@@ -71,6 +71,28 @@ write down what was wrong.
   them up, `/fpl snapshot` and the next refresh should export without an
   unknown-buff stop; the buff table in `config/constants.yaml` has their
   spell power from the item tooltips.
+- [ ] **Prep list from the PC's consumables.** After `deploy.ps1` and a game
+  restart with `inputs\AdviceData.lua` built, `/dump FPLAdvice.level` prints a
+  number. In a dungeon out of combat, each consumable group with no buff up
+  gets one line: the most valuable of its items in your bags, or with none
+  there the item the PC's buying order names, in grey. Lines for what you carry
+  come first. Drinking an elixir, eating or reading a scroll should remove its
+  group's line; a line that stays means the buff ID in
+  `config\consumables.yaml` is not the buff the item gives on Forever. With
+  one of them up, `/fpl snapshot`, `/reload` and the next refresh should
+  export without an unknown-buff stop (`inputs\auto\last-refresh.md`). Also
+  check whether a party member's buff of the same stat (Power Word: Fortitude
+  against a Scroll of Stamina) replaces the scroll's buff: the list can't tell
+  and would keep naming the scroll.
+- [ ] **Talent line.** With `AdviceData.lua` installed and a talent point
+  unspent after a level-up, the notes show "Talent point: " and the next talent
+  of the PC's order with its rank, such as "Talent point: Iron Creed 2/3", out
+  of combat. It goes away a few seconds after you spend the point on that
+  talent (the talent change saves a snapshot, which the line reads), and also
+  after a point spent on another talent, until the next refresh on the PC and
+  `/reload`. It is hidden in combat and after `/fpl rotation talents` or
+  "Talent hint" on the settings page turns it off. If the line stays after the
+  point is spent, check with `/fpl status` that a new snapshot was saved.
 - [ ] **EllesmereUI style.** Turn on "Match EllesmereUI style".
   - The header and the next row's number take EllesmereUI's accent colour
     (bronze by default on Forever), and all the text takes its font.
@@ -178,3 +200,27 @@ not enough.
 - [ ] **Pull.** After one pull, `/fpl pulls 1` lists it with its time, length and zone.
 - [ ] **Rotation.** `/fpl rotation` hides or shows the rotation panel; type it again to put it back.
 - [ ] **Reload.** `/reload` gives no Lua error, and `/fpl pulls 1` still lists the pull.
+
+## Measurements that need play (2026-12-11)
+
+The 24 logs through 10 December could not settle these. Combat logging is on in every zone by default
+(`/fpl` shows it), and the next refresh reads the new log.
+
+- [ ] **Iron Creed, ranks 2 and 3.** Rank 1 is 2% (58 of 58 logged hits). Open the talent window and hover Iron
+  Creed: write down the "Next rank" line's damage reduction, and after taking that rank the one after it. With
+  rank 2 or 3 taken, tank one dungeon with Righteous Fury up and use Holy Strike on cooldown. The export then
+  prints "with Iron Creed up as well ... Iron Creed takes off N%"; about 60 swings taken under the aura give
+  N within half a point.
+- [ ] **Flurry Axe proc rate.** With a Flurry Axe in the main hand, fight for about 5 minutes (200 landed white
+  swings; any enemies, the normal rotation). The log's `SPELL_EXTRA_ATTACKS` lines name the proc, so Reckoning's
+  extra attacks do not mix in. 200 swings give the rate within about 2 points; a full dungeon run within 1.
+- [ ] **A healing-only item.** If an item reads "Increases healing done by up to X" with no damage part, hover
+  Seal of Fury in the spellbook out of combat and write down the "inflicts A to B" numbers, equip the item,
+  and read them again. One third of X as spell power raises both by 0.35 x X / 3. Then `/reload` so the snapshot
+  has it.
+- [ ] **Swings from behind.** The logs show that an enemy behind you is never dodged, parried or blocked, read
+  from the positions in 49,798 swings. A direct check takes two minutes: pull one enemy that only melees, cast
+  Holy Shield, turn your back to it for a minute (about 30 swings), then face it for a minute. The first minute
+  should have no dodge, parry or block in the log.
+- [ ] **Holy Strike's tooltip at each new level.** After each level up, `/fpl snapshot force` out of combat. The
+  saved spellbook shows whether the rank's "additional A to B" grows with level at the same spell power.

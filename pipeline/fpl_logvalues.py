@@ -191,8 +191,13 @@ def log_values(pulls, consts, ctx):
     for sch in RES_SCHOOLS:
         out["MAG_" + sch] = by_school.get(sch.lower(), 0) / total if total else None
     out["MOB_ARMOR"] = s.get("attacker_armor_median")
-    # TALENTS: block bonuses
-    br = s.get("block_by_state") or {}
+    arc = s.get("incoming_arc") or {}
+    if arc.get("placed"):
+        out["BEHIND"] = arc["behind_share_pct"] / 100
+        out["BEHIND|se"] = arc["behind_share_se_pct"] / 100
+        out["BEHIND|n"] = arc["placed"]
+    # TALENTS: block bonuses against attackers in front of you, the only ones you can block
+    br = s.get("block_by_state_front") or {}
     for st, key in (("hs", "HS_BLOCK"), ("redoubt", "REDOUBT")):
         if st in br and "bonus_pct" in br[st]:
             out[key] = br[st]["bonus_pct"] / 100
@@ -204,7 +209,7 @@ def log_values(pulls, consts, ctx):
             inc.update(oc)
     out["crits_taken"] = inc["crit"] + inc["crit_blocked"]
     out["crits_blocked"] = inc["crit_blocked"]
-    out["blocks"] = inc["block_partial"] + inc["block_full"] + inc["crit_blocked"]
+    out["blocks"] = sum(inc[k] for k in pc.BLOCK_KINDS)
     # white swings
     wo = collections.Counter()
     active_swings = 0
@@ -273,8 +278,10 @@ def log_values(pulls, consts, ctx):
             out[f"{name}|other_n"] = len(lo)
             out[f"{name}|other_mean"] = statistics.mean(v[1] for v in lo) if lo else None
         elif name == "Holy Strike" and ctx.get("hstrike_wpn") is not None:
-            # take off the weapon part: the weapon's damage at the hit's attack power (the log's, less its offset)
+            # take off the weapon part: the weapon's own damage plus the hit's attack power (the log's, less its
+            # offset) over the strike's fixed swing time, as the model adds it back
             per_dps, v2, ws, no_weapon = consts["conversions"]["AP_PER_DPS"], [], [], collections.Counter()
+            norm = consts["conversions"]["HSTRIKE_NORM_SPEED"]
             for p in use:
                 w, off = p.get("_weapon"), p.get("_ap_offset")
                 hits = (p.get("_hits") or {}).get(name) or []
@@ -288,7 +295,7 @@ def log_values(pulls, consts, ctx):
                     if ap is None:
                         no_weapon["no attack power reading"] += 1
                         continue
-                    wd = (w["min"] + w["max"]) / 2 + (ap - off) / per_dps * w["speed"]
+                    wd = (w["min"] + w["max"]) / 2 + (ap - off) / per_dps * norm
                     v2.append((sp, amount - ctx["hstrike_wpn"] * wd, b - ctx["hstrike_wpn"] * wd))
                     ws.append(wd)
             out[f"{name}|w_mean"] = statistics.mean(ws) if ws else None

@@ -15,6 +15,7 @@ import types
 import unittest
 
 import local_data
+import yaml
 from unittest.mock import patch
 
 
@@ -104,6 +105,34 @@ class ClassifyAuras(unittest.TestCase):
         recs = fe.classify_auras(snap, CONSTS, {})
         self.assertEqual([(r["kind"], r["effects"]) for r in recs],
                          [("consumable", {"sp": 40}), ("consumable", {"sp": 35}), ("consumable", {"sp": 28})])
+
+    def test_the_consumables_files_buffs_export_as_consumables(self):
+        # the table's number stands when the buff's text names no stat the export reads, and the text's wins when
+        # it does
+        snap = dict(auras=[aura(11348, "Greater Armor", "Armor increased by 450."),
+                           aura(8101, "Stamina", "Stamina increased by 13."),
+                           aura(1250931, "Greater Fortitude", "A drink for the stout of heart.")])
+        recs = fe.classify_auras(snap, CONSTS, {})
+        self.assertEqual([(r["kind"], r["effects"]) for r in recs],
+                         [("consumable", {"armor": 450}), ("consumable", {"sta": 13}), ("consumable", {"hp": 400})])
+
+    def test_every_consumable_with_a_buff_is_in_the_table_but_the_melee_crit_elixirs(self):
+        with open(os.path.join(fe.REPO, "config", "consumables.yaml"), encoding="utf-8") as fh:
+            entries = yaml.safe_load(fh)["consumables"]
+        missing = sorted(e["name"] for e in entries if e.get("buff") and e["buff"] not in CONSTS["buffs"])
+        self.assertEqual(missing, ["Elixir of the Grizzly", "Elixir of the Mongoose"])
+        # constants.yaml's own row for a spell ID is the one kept
+        self.assertEqual(CONSTS["buffs"][8095]["name"], "Armor")
+        self.assertEqual(fe.consumable_buffs(os.path.join(fe.REPO, "config", "no-such-file.yaml")), {})
+
+    def test_any_foods_well_fed_is_read_from_its_text(self):
+        snap = dict(auras=[aura(990001, "Well Fed", "Stamina and Spirit increased by 12.")])
+        recs = fe.classify_auras(snap, CONSTS, {})
+        self.assertEqual([(r["kind"], r["effects"], r["value_source"]) for r in recs],
+                         [("consumable", {"sta": 12, "spi": 12}, "tooltip")])
+        for text in ("You feel well fed.", "Stamina increased by 12 and gills by 3."):
+            with self.assertRaises(fe.UnknownBuffs):
+                fe.classify_auras(dict(auras=[aura(990001, "Well Fed", text)]), CONSTS, {})
 
     def test_unknown_buff_stops_and_lists_it(self):
         snap = dict(auras=[aura(999999, "Mystery Buff", "Increases Strength by 12.")])
@@ -1343,9 +1372,9 @@ class RighteousFury(unittest.TestCase):
                               "an additional 90%.  Lasts 30 min.")
         self.assertEqual(m.groups(), ("80", "90"))
 
-    def rows(self, ratio, n, base=200, armor=4000, level=45, stamp=15, observed=None, segment_start=None):
+    def rows(self, ratio, n, base=200, armor=4000, level=45, stamp=15, observed=None, segment_start=None, creed=False):
         f = 1 - armor / (armor + 400 + 85 * level)
-        return [(base * f * ratio, base, armor, level, stamp, observed, segment_start)] * n
+        return [(base * f * ratio, base, armor, level, stamp, observed, segment_start, creed)] * n
 
     def test_reduction_split_by_the_buff_at_the_pull_start(self):
         lp_up, lp_down = dict(_taken=self.rows(0.88, 30) + self.rows(0.5, 3, base=30)), dict(_taken=self.rows(1.0, 20))
@@ -1359,6 +1388,21 @@ class RighteousFury(unittest.TestCase):
         self.assertAlmostEqual(r["without_rf"]["ratio"], 1.0, places=4)
         self.assertEqual((r["pulls"], r["pulls_without_rf"]), (3, [3]))
         self.assertIn("tooltip says 12%", r["note"])
+
+    def test_swings_under_iron_creed_are_compared_apart(self):
+        # 9 Dec, Iron Creed 1/3: 0.8645 of the armor formula with its aura up, 0.882 with Righteous Fury alone
+        lp = dict(_taken=self.rows(0.882, 30) + self.rows(0.8645, 20, creed=True))
+        r = fe.rf_mitigation([(dict(id=1, start=10, buffs=[25780]), lp)], CONSTS, {}, 0.12)
+        self.assertEqual((r["with_rf"]["n"], r["with_iron_creed"]["n"]), (30, 20))
+        self.assertAlmostEqual(r["with_rf"]["reduction"], 0.118, places=4)
+        self.assertAlmostEqual(r["with_iron_creed"]["own_reduction"], 1 - 0.8645 / 0.882, places=4)
+        self.assertIn("Iron Creed takes off 2.0%", r["note"])
+
+    def test_iron_creed_without_righteous_fury_is_a_plain_swing(self):
+        lp = dict(_taken=self.rows(1.0, 4, creed=True))
+        r = fe.rf_mitigation([(dict(id=1, start=10, buffs=[]), lp)], CONSTS, {}, 0.12)
+        self.assertEqual(r["without_rf"]["n"], 4)
+        self.assertNotIn("with_iron_creed", r)
 
     def test_aura_changes_before_and_within_native_pull_override_earlier_addon_read(self):
         lp = dict(t0=12, _taken=self.rows(1.00, 2, stamp=12, observed=(11, False)) +
@@ -1591,6 +1635,46 @@ class LogValues(unittest.TestCase):
         self.assertEqual(safe, {"a": [None, 1.5, [None, "x"]], "b": {"c": None}, 2: True})
         json.dumps(safe, allow_nan=False)
 
+    def test_a_block_hidden_by_a_full_absorb_counts_as_a_block(self):
+        spike = dict(hits=6, crits=0, misses={}, miss_pct=0.0, crit_pct=0.0, mean_hit=18)
+        p = self.pull(incoming_melee={"none": {"block_partial": 3, "block_absorbed": 1, "absorb_full": 2, "hit": 4},
+                                      "hs": {"block_full": 1, "crit_blocked": 1}})
+        lv = self.run_lv([p], dict(combat_s=100.0, abilities={"Mithril Shield Spike": spike}, casts={}))
+        self.assertEqual((lv["blocks"], lv["SPIKE_PER_BLOCK"]), (6, 1.0))
+
+    def test_the_share_from_behind_and_the_front_block_bonuses_come_from_the_placed_swings(self):
+        every = {"hs": dict(n=240, blocks=74, bonus_pct=24.0, bonus_se_pct=3.2)}
+        front = {"hs": dict(n=200, blocks=74, bonus_pct=30.5, bonus_se_pct=3.6), "none": dict(n=300, blocks=20)}
+        arc = dict(front=dict(n=430), behind=dict(n=70), placed=500, behind_share_pct=14.0, behind_share_se_pct=1.55)
+        lv = self.run_lv([self.pull()], dict(combat_s=100.0, abilities={}, casts={}, block_by_state=every,
+                                             block_by_state_front=front, incoming_arc=arc))
+        self.assertEqual((lv["BEHIND"], lv["BEHIND|n"]), (0.14, 500))
+        self.assertAlmostEqual(lv["BEHIND|se"], 0.0155)
+        self.assertEqual((lv["HS_BLOCK"], lv["HS_BLOCK|n"]), (0.305, 200))
+        self.assertNotIn("REDOUBT", lv)
+        # pulls parsed without positions: no share, and no bonus over swings that include the ones from behind
+        lv = self.run_lv([self.pull()], dict(combat_s=100.0, abilities={}, casts={}, block_by_state=every,
+                                             block_by_state_front={}, incoming_arc={}))
+        self.assertNotIn("BEHIND", lv)
+        self.assertNotIn("HS_BLOCK", lv)
+
+    def test_block_bonuses_are_the_talents_own_with_the_pulls_as_a_check(self):
+        shield = "Increases chance to block by 30% for 10 sec, and deals 71 Holy damage for each attack blocked."
+        redoubt = "Damaging melee attacks against you have a 10% chance to increase your chance to block by 18%."
+        lv = {"HS_BLOCK": 0.312, "HS_BLOCK|se": 0.017, "HS_BLOCK|n": 949, "REDOUBT": 0.21, "REDOUBT|se": 0.03, "REDOUBT|n": 400}
+        t = fe.talent_values({"Holy Shield": (1, shield), "Redoubt": (3, redoubt)}, {}, lv, {}, 12)
+        self.assertEqual((t["HS_BLOCK"]["value"], t["HS_BLOCK"]["source"]), (0.30, "tooltip"))
+        self.assertIn("give 0.312 +/- 0.017 (n 949)", t["HS_BLOCK"]["note"])
+        self.assertEqual((t["REDOUBT"]["value"], t["REDOUBT"]["source"]), (0.18, "tooltip"))
+        # a snapshot without the talents' texts: the pulls' own front-arc value
+        t = fe.talent_values({"Holy Shield": (1, ""), "Redoubt": (5, "")}, {}, lv, {}, 12)
+        self.assertEqual((t["HS_BLOCK"]["value"], t["HS_BLOCK"]["source"], t["HS_BLOCK"]["n"]), (0.312, "pulls:n=12", 949))
+        self.assertEqual((t["REDOUBT"]["value"], t["REDOUBT"]["se"]), (0.21, 0.03))
+        # neither a text nor placed swings: the model's own value stands
+        t = fe.talent_values({"Holy Shield": (1, ""), "Redoubt": (0, "")}, {}, {}, {}, 12)
+        self.assertNotIn("HS_BLOCK", t)
+        self.assertEqual(t["REDOUBT"]["value"], 0.0)
+
     def test_holy_strike_hits_without_a_known_weapon_are_counted(self):
         hs = dict(hits=4, crits=0, misses={}, miss_pct=0.0, crit_pct=0.0)
         w = dict(min=50, max=70, speed=2.0)
@@ -1600,6 +1684,9 @@ class LogValues(unittest.TestCase):
         lv = self.run_lv([known, no_snapshot, no_ap], dict(combat_s=100.0, abilities={"Holy Strike": hs}, casts={}),
                          hstrike_wpn=0.5)
         self.assertEqual((lv["Holy Strike|hits"], lv["Holy Strike|no_weapon_hits"]), (1, 3))
+        # the weapon's own damage plus attack power over the strike's 2.4 s, not the weapon's 2.0 s
+        self.assertAlmostEqual(lv["Holy Strike|w_mean"], 60 + 300 / 14 * 2.4)
+        self.assertAlmostEqual(lv["Holy Strike|mean"], 101 - 0.5 * (60 + 300 / 14 * 2.4))
 
     def test_judgement_rate_counts_every_judgement_of_fury(self):
         jof = dict(hits=10, crits=1, misses={"MISS": 1}, miss_pct=8.3, crit_pct=9.1)

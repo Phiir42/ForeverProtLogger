@@ -1,0 +1,2948 @@
+# Items for levels 48 to 60 with Forever stats, for the gear plan (pipeline/gear_plan.py) and for pre-scoring
+# (pipeline/prescore_items.py). Drops and quest rewards come from Wowhead's Forever pages of eleven dungeons, read
+# on 2026-12-11: Zul'Farrak, Maraudon, Alcaz Prison, Sunken Temple, Blackrock Depths, Dire Maul, Blackrock Spire,
+# Blackmaw Hold, Scholomance, Stratholme and The Shaper's Terrace. Stats are from each item's Wowhead tooltip.
+# "Other sources" holds crafted, vendor, world-drop and quest items from research/forever-paladin-reference.md
+# section 8.
+#
+# Left out before scoring: items with a drop chance under 1%, and plain-stat armor and jewelry whose stats, by
+# rough weights, came to under about four fifths of the best item of their slot at the same required level.
+# Weapons, shields, trinkets, quest rewards and items with an effect were kept.
+#
+# Keys beyond the ones prescore_items.py reads: id is the Wowhead item id, place is the dungeon or source the
+# plan groups by, and chance is the drop chance Wowhead lists (absent for quest rewards and chests). The top-level
+# places list gives the order of the places in the report and each one's level range. req_level of a quest reward
+# with no required level is the quest's minimum level. Quest names are the Horde quests.
+#
+# Stat names are the model's. "N block" on a shield is counted as block value, HP5 is "Use healing per s"
+# (HP5 / 5), and "+N Holy spell damage" is counted as spell power. Procs, use effects and set bonuses are listed
+# under unscored.
+source: "Levels 48 to 60: dungeon drops, quest rewards and other sources (Wowhead Forever, 2026-12-11)"
+places:
+  - {name: Alcaz Prison, levels: "48-53"}
+  - {name: Maraudon, levels: "45-52"}
+  - {name: "Zul'Farrak", levels: "44-54"}
+  - {name: Sunken Temple, levels: "50-60"}
+  - {name: Blackrock Depths, levels: "52-60"}
+  - {name: Dire Maul East, levels: "54-60"}
+  - {name: Lower Blackrock Spire, levels: "55-60"}
+  - {name: Blackmaw Hold, levels: "55-60"}
+  - {name: Dire Maul West, levels: "56-60"}
+  - {name: Dire Maul North, levels: "56-60"}
+  - {name: "Dire Maul, any wing", levels: "54-60"}
+  - {name: Scholomance, levels: "58-60"}
+  - {name: Stratholme, levels: "58-60"}
+  - {name: "The Shaper's Terrace", levels: "58-60"}
+  - {name: Upper Blackrock Spire, levels: "59-60, 10 players"}
+  - {name: "Blackrock Spire, trash in either half", levels: "55-60"}
+  - {name: Other sources}
+items:
+  # Alcaz Prison
+  - name: Grips of Control
+    id: 276733
+    place: Alcaz Prison
+    from: Overseer Wrex
+    chance: 0.31
+    equip_loc: INVTYPE_HAND
+    req_level: 47
+    stats: {Armor: 342, Stamina: 12, Intellect: 12, MP5: 5}
+  - name: Cloak of the Tidemistress
+    id: 276737
+    place: Alcaz Prison
+    from: "Tidemistress Ca'zass"
+    chance: 0.33
+    equip_loc: INVTYPE_CLOAK
+    req_level: 47
+    stats: {Armor: 97, Stamina: 13, "Hit (1%)": 0.5}
+  - name: Girdle of Extracted Answers
+    id: 276742
+    place: Alcaz Prison
+    from: The Questioner
+    chance: 0.3
+    equip_loc: INVTYPE_WAIST
+    req_level: 48
+    stats: {Armor: 313, Strength: 12, Stamina: 15}
+    stats_per_block_damage: 25
+  - name: Fingerbreaker Stamp
+    id: 276743
+    place: Alcaz Prison
+    from: The Questioner
+    chance: 0.35
+    equip_loc: INVTYPE_TRINKET
+    req_level: 48
+    stats: {Defense: 6}
+    unscored:
+      - "Increases Strength by 38 while affected by a Bleed."
+  - name: "Zarla's Snack Pouch"
+    id: 276744
+    place: Alcaz Prison
+    from: Blazeroar
+    chance: 0.33
+    equip_loc: INVTYPE_TRINKET
+    req_level: 50
+    stats: {Nature resistance: 13, Spell power: 11}
+    unscored:
+      - "Use: Calls forth a Black Dragon Whelp to protect you in battle for a short period of time. (15 Min Cooldown)"
+  - name: Spaulders of Containment
+    id: 287022
+    place: Alcaz Prison
+    from: "Trash (bind on equip)"
+    equip_loc: INVTYPE_SHOULDER
+    req_level: 47
+    stats: {Armor: 233, Strength: 10, Stamina: 15, "Expertise (1%)": 1}
+  - name: "Iron-Wrought Cuffs"
+    id: 287023
+    place: Alcaz Prison
+    from: "Trash (bind on equip)"
+    equip_loc: INVTYPE_WRIST
+    req_level: 48
+    stats: {Armor: 244, Stamina: 8, Spirit: 7, Defense: 8}
+  - name: "Courier's Clasp"
+    id: 279833
+    place: Alcaz Prison
+    from: "Quest: Thrall Needs to Know"
+    equip_loc: INVTYPE_NECK
+    req_level: 48
+    stats: {Intellect: 10, Spirit: 7, Spell power: 8}
+    unscored:
+      - "Increases damage done to Humanoids by magical spells and effects by up to 10."
+  - name: Fatebound Buckler
+    id: 279831
+    place: Alcaz Prison
+    from: "Quest: Thrall Needs to Know"
+    equip_loc: INVTYPE_SHIELD
+    req_level: 48
+    stats: {Armor: 1898, Block value: 46, Strength: 8, Agility: 5, Stamina: 9}
+    mithril_spike: false
+  - name: "Kor'kron Battle Gauntlets"
+    id: 279824
+    place: Alcaz Prison
+    from: "Quest: A Little Payback"
+    equip_loc: INVTYPE_HAND
+    req_level: 48
+    stats: {Armor: 328, Strength: 6, Stamina: 9, Intellect: 8, "Crit (1%)": 0.5}
+  - name: "Wrex's Pinky Ring"
+    id: 276734
+    place: Alcaz Prison
+    from: Overseer Wrex
+    chance: 0.32
+    equip_loc: INVTYPE_FINGER
+    req_level: 47
+    stats: {Agility: 11, Stamina: 9, Use healing per s: 1.8}
+  - name: Sentimental Locket
+    id: 276740
+    place: Alcaz Prison
+    from: Katerina the Cleaner
+    chance: 0.33
+    equip_loc: INVTYPE_NECK
+    req_level: 49
+    stats: {Strength: 7, Shadow resistance: 9, "Hit (1%)": 1}
+  - name: Mark of Captivity
+    id: 287024
+    place: Alcaz Prison
+    from: "Trash (bind on equip)"
+    equip_loc: INVTYPE_NECK
+    req_level: 47
+    stats: {Stamina: 11, Defense: 5, Attack power: 15}
+  # Maraudon
+  - name: Elemental Rockridge Leggings
+    id: 17711
+    place: Maraudon
+    from: Princess Theradras
+    chance: 0.17
+    equip_loc: INVTYPE_LEGS
+    req_level: 49
+    stats: {Armor: 496, Strength: 20, Stamina: 16, Nature resistance: 10}
+  - name: "Gizlock's Hypertech Buckler"
+    id: 17718
+    place: Maraudon
+    from: Tinkerer Gizlock
+    chance: 0.31
+    equip_loc: INVTYPE_SHIELD
+    req_level: 48
+    stats: {Armor: 1835, Block value: 32, Intellect: 10, MP5: 4, Spell power: 5}
+    mithril_spike: false
+  - name: "Inventor's Focal Sword"
+    id: 17719
+    place: Maraudon
+    from: Tinkerer Gizlock
+    chance: 0.32
+    equip_loc: INVTYPE_WEAPONMAINHAND
+    req_level: 48
+    weapon: {min: 36, max: 67, speed: 2.20}
+    stats: {"Crit (1%)": 1, Spell power: 60}
+  - name: Helm of the Mountain
+    id: 17734
+    place: Maraudon
+    from: Landslide
+    chance: 0.22
+    equip_loc: INVTYPE_HEAD
+    req_level: 48
+    stats: {Armor: 683, Stamina: 3, Nature resistance: 10, Defense: 7}
+  - name: Rockgrip Gauntlets
+    id: 17736
+    place: Maraudon
+    from: Landslide
+    chance: 0.22
+    equip_loc: INVTYPE_HAND
+    req_level: 48
+    stats: {Armor: 198, Stamina: 10, Intellect: 11, Attack power: 28}
+  - name: Heart of Noxxion
+    id: 17744
+    place: Maraudon
+    from: Noxxion
+    chance: 0.32
+    equip_loc: INVTYPE_TRINKET
+    req_level: 46
+    stats: {Nature resistance: 12}
+    unscored:
+      - "Reduces the duration of all poison effects applied to you by 10%."
+      - "Use: Removes 1 poison effect. (5 Min Cooldown)"
+  - name: "Noxxion's Shackles"
+    id: 17746
+    place: Maraudon
+    from: Noxxion
+    chance: 0.28
+    equip_loc: INVTYPE_WRIST
+    req_level: 46
+    stats: {Armor: 235, Strength: 5, Stamina: 9, Nature resistance: 10}
+  - name: Infernal Trickster Leggings
+    id: 17754
+    place: Maraudon
+    from: Lord Vyletongue
+    chance: 0.24
+    equip_loc: INVTYPE_LEGS
+    req_level: 45
+    stats: {Armor: 263, Agility: 20, Intellect: 8, Spirit: 10}
+    unscored:
+      - "Improves your chance to hit with ranged weapons by 1.0%."
+  - name: Fist of Stone
+    id: 17943
+    place: Maraudon
+    from: Landslide
+    chance: 0.22
+    equip_loc: INVTYPE_WEAPONMAINHAND
+    req_level: 48
+    weapon: {min: 44, max: 83, speed: 1.80}
+    stats: {Armor: 40}
+    unscored:
+      - "Chance on hit to restore 32 mana. Restores 3 times as much if attacking an Earth Elemental, Golem, or Titan-forged enemy."
+  - name: Putridus Wall
+    id: 275864
+    place: Maraudon
+    from: Lord Vyletongue
+    chance: 0.22
+    equip_loc: INVTYPE_SHIELD
+    req_level: 45
+    stats: {Armor: 1739, Block value: 29, Stamina: 10, Nature resistance: 8, Defense: 5}
+    mithril_spike: false
+  - name: Thrash Blade
+    id: 17705
+    place: Maraudon
+    from: "Quest: Corruption of Earth and Seed"
+    equip_loc: INVTYPE_WEAPON
+    req_level: 45
+    weapon: {min: 66, max: 124, speed: 2.70}
+    stats: {}
+    unscored:
+      - "Chance on hit: Grants an extra attack on your next swing."
+  - name: Hulkstone Pauldrons
+    id: 17779
+    place: Maraudon
+    from: "Quest: Twisted Evils"
+    equip_loc: INVTYPE_SHOULDER
+    req_level: 41
+    stats: {Armor: 354, Stamina: 13, "Block (1%)": 1}
+  - name: Mark of the Chosen
+    id: 17774
+    place: Maraudon
+    from: "Quest: The Pariah's Instructions"
+    equip_loc: INVTYPE_TRINKET
+    req_level: 39
+    stats: {}
+    unscored:
+      - "Has a 2% chance when struck in combat of increasing all stats by 21 for 1 min. (Proc chance: 2%, 2m cooldown)"
+  # Zul'Farrak
+  - name: "Sang'thraze the Deflector"
+    id: 9379
+    place: "Zul'Farrak"
+    from: "Antu'sul"
+    chance: 0.1
+    equip_loc: INVTYPE_WEAPON
+    req_level: 45
+    weapon: {min: 39, max: 74, speed: 1.70}
+    stats: {}
+    unscored:
+      - "Chance on hit: Increases your chance to Parry attacks by 2% for 9 sec."
+  - name: Big Bad Pauldrons
+    id: 9476
+    place: "Zul'Farrak"
+    from: Chief Ukorz Sandscalp
+    chance: 0.25
+    equip_loc: INVTYPE_SHOULDER
+    req_level: 45
+    stats: {Armor: 396, Strength: 12, Stamina: 12, Use healing per s: 2.4}
+  - name: Ripsaw
+    id: 9478
+    place: "Zul'Farrak"
+    from: Chief Ukorz Sandscalp
+    chance: 0.3
+    equip_loc: INVTYPE_WEAPONMAINHAND
+    req_level: 45
+    weapon: {min: 63, max: 117, speed: 2.70}
+    stats: {Attack power: 10}
+    unscored:
+      - "Chance on hit: Wounds the target for 70 Physical damage."
+  - name: Bloodletter Scalpel
+    id: 9511
+    place: "Zul'Farrak"
+    from: "Trash (bind on equip)"
+    equip_loc: INVTYPE_WEAPON
+    req_level: 41
+    weapon: {min: 39, max: 73, speed: 1.80}
+    stats: {}
+    unscored:
+      - "Chance on hit: Wounds the target for 71 to 83 Physical damage."
+  - name: Blackmetal Cape
+    id: 9512
+    place: "Zul'Farrak"
+    from: "Trash (bind on equip)"
+    equip_loc: INVTYPE_CLOAK
+    req_level: 41
+    stats: {Armor: 33, Agility: 12, Stamina: 5}
+  - name: "The Hand of Antu'sul"
+    id: 9639
+    place: "Zul'Farrak"
+    from: "Antu'sul"
+    chance: 0.31
+    equip_loc: INVTYPE_WEAPONMAINHAND
+    req_level: 45
+    weapon: {min: 63, max: 117, speed: 2.70}
+    stats: {}
+    unscored:
+      - "Chance on hit: Blasts nearby enemies with thunder increasing the time between their attacks by 11% for 10 sec and doing 42 Nature damag"
+  - name: "Jang'thraze the Protector"
+    id: 11086
+    place: "Zul'Farrak"
+    from: Chief Ukorz Sandscalp
+    chance: 0.11
+    equip_loc: INVTYPE_WEAPONMAINHAND
+    req_level: 45
+    weapon: {min: 44, max: 83, speed: 1.90}
+    stats: {}
+    unscored:
+      - "Use: Combines Jang'thraze and Sang'thraze to form the mighty sword, Sul'thraze."
+      - "Chance on hit: Shields the wielder from physical damage, absorbing 83 to 128 damage. Lasts 20 sec."
+  - name: "Theka's Last Breath"
+    id: 274641
+    place: "Zul'Farrak"
+    from: Theka the Martyr
+    chance: 0.33
+    equip_loc: INVTYPE_TRINKET
+    req_level: 42
+    stats: {MP5: 6}
+    unscored:
+      - "Use: Transform all enemies within 10 yds into scarabs, slowing movement speed by 45% for 10 sec. Qiraji and Silithid targets are stunne"
+  - name: Blood Ritual Ring
+    id: 274642
+    place: "Zul'Farrak"
+    from: Trash
+    equip_loc: INVTYPE_FINGER
+    req_level: 43
+    stats: {Stamina: 13, Defense: 3}
+  - name: Desert Ziggurat Drape
+    id: 274645
+    place: "Zul'Farrak"
+    from: Nekrum Gutchewer
+    chance: 0.29
+    equip_loc: INVTYPE_CLOAK
+    req_level: 43
+    stats: {Armor: 34, Stamina: 9, Fire resistance: 7, Nature resistance: 7}
+  - name: The Desert Rose
+    id: 274648
+    place: "Zul'Farrak"
+    from: Sergeant Bly
+    chance: 0.31
+    equip_loc: INVTYPE_TRINKET
+    req_level: 42
+    stats: {}
+    unscored:
+      - "Increases mount speed by 7% in Desert areas."
+  - name: Zealot Plate
+    id: 274651
+    place: "Zul'Farrak"
+    from: Hydromancer Velratha
+    chance: 0.29
+    equip_loc: INVTYPE_CHEST
+    req_level: 43
+    stats: {Armor: 509, Strength: 13}
+    unscored:
+      - "When struck in combat, has a chance to energize you for 66 to 110 mana. This effect cannot occur more than once every 15 sec. (15s"
+  - name: Wall of Water
+    id: 274652
+    place: "Zul'Farrak"
+    from: Hydromancer Velratha
+    chance: 0.28
+    equip_loc: INVTYPE_SHIELD
+    req_level: 43
+    stats: {Armor: 1676, Block value: 27, MP5: 3, Spell power: 14}
+    mithril_spike: false
+  - name: Dune Hacker
+    id: 274658
+    place: "Zul'Farrak"
+    from: Zerillis
+    chance: 0.47
+    equip_loc: INVTYPE_WEAPONMAINHAND
+    req_level: 42
+    weapon: {min: 34, max: 63, speed: 2.30}
+    stats: {Stamina: 10, Nature resistance: 10, Spell power: 54}
+  - name: Bloodsand Belt
+    id: 274659
+    place: "Zul'Farrak"
+    from: Sandarr Dunereaver
+    chance: 0.45
+    equip_loc: INVTYPE_WAIST
+    req_level: 42
+    stats: {Armor: 281, Stamina: 7, MP5: 6, Spell power: 6}
+  - name: Carrot on a Stick
+    id: 11122
+    place: "Zul'Farrak"
+    from: "Quest: Gahz'rilla"
+    equip_loc: INVTYPE_TRINKET
+    req_level: 40
+    stats: {}
+    unscored:
+      - "Increases mount speed by 3%."
+  - name: Gemshale Pauldrons
+    id: 9531
+    place: "Zul'Farrak"
+    from: "Quest: Tiara of the Deep"
+    equip_loc: INVTYPE_SHOULDER
+    req_level: 40
+    stats: {Armor: 347, Strength: 5, Stamina: 10, Intellect: 8}
+  # Sunken Temple
+  - name: Murkwater Gauntlets
+    id: 10631
+    place: Sunken Temple
+    from: "Trash (bind on equip)"
+    equip_loc: INVTYPE_HAND
+    req_level: 41
+    stats: {Armor: 174, Strength: 13, Stamina: 12, Intellect: 5}
+  - name: Firebreather
+    id: 10797
+    place: Sunken Temple
+    from: Trash
+    equip_loc: INVTYPE_WEAPON
+    req_level: 48
+    weapon: {min: 54, max: 101, speed: 2.20}
+    stats: {}
+    unscored:
+      - "Chance on hit: Hurls a fiery ball that causes 77 Fire damage and an additional 14 damage over 7 sec."
+  - name: "Atal'alarion's Tusk Ring"
+    id: 10798
+    place: Sunken Temple
+    from: "Atal'alarion"
+    chance: 0.29
+    equip_loc: INVTYPE_WAIST
+    req_level: 46
+    stats: {Armor: 302, Strength: 18, Stamina: 8, Use healing per s: 1.6}
+  - name: Blade of the Wretched
+    id: 10803
+    place: Sunken Temple
+    from: Ogom the Wretched
+    chance: 0.34
+    equip_loc: INVTYPE_WEAPONMAINHAND
+    req_level: 49
+    weapon: {min: 52, max: 98, speed: 2.10}
+    stats: {}
+    unscored:
+      - "Chance on hit: Corrupts the target, causing 90 damage over 3 sec."
+  - name: Fist of the Damned
+    id: 10804
+    place: Sunken Temple
+    from: Ogom the Wretched
+    chance: 0.31
+    equip_loc: INVTYPE_WEAPON
+    req_level: 49
+    weapon: {min: 47, max: 89, speed: 1.90}
+    stats: {Defense: 2}
+    unscored:
+      - "Chance on hit: Steals 56 life from target enemy."
+  - name: Eater of the Dead
+    id: 10805
+    place: Sunken Temple
+    from: Ogom the Wretched
+    chance: 0.33
+    equip_loc: INVTYPE_WEAPONMAINHAND
+    req_level: 49
+    weapon: {min: 55, max: 103, speed: 2.20}
+    stats: {Attack power: 16}
+    unscored:
+      - "+15 Attack Power against Undead."
+      - "Chance on hit: Steals 21 life from the target enemy. Deals 3 times as much damage to Undead."
+  - name: Crest of Supremacy
+    id: 10835
+    place: Sunken Temple
+    from: Shade of Eranikus
+    chance: 0.25
+    equip_loc: INVTYPE_SHIELD
+    req_level: 51
+    stats: {Armor: 1930, Block value: 35, Strength: 6, Agility: 6, Stamina: 7, Intellect: 7, Defense: 5}
+    mithril_spike: false
+  - name: Tooth of Eranikus
+    id: 10837
+    place: Sunken Temple
+    from: Shade of Eranikus
+    chance: 0.27
+    equip_loc: INVTYPE_WEAPONMAINHAND
+    req_level: 51
+    weapon: {min: 62, max: 116, speed: 2.40}
+    stats: {Strength: 6, "Hit (1%)": 1}
+    unscored:
+      - "Reduces the hit chance of Sleep effects against you by 3%."
+  - name: Might of Hakkar
+    id: 10838
+    place: Sunken Temple
+    from: Trash
+    equip_loc: INVTYPE_WEAPONMAINHAND
+    req_level: 49
+    weapon: {min: 60, max: 112, speed: 2.40}
+    stats: {Stamina: 11, Spirit: 3, "Hit (1%)": 0.5}
+  - name: "Warrior's Embrace"
+    id: 10845
+    place: Sunken Temple
+    from: Trash
+    equip_loc: INVTYPE_CHEST
+    req_level: 49
+    stats: {Armor: 567, Agility: 6, Stamina: 14, Defense: 8, "Dodge (1%)": 1.5}
+  - name: Bloodshot Greaves
+    id: 10846
+    place: Sunken Temple
+    from: Trash
+    equip_loc: INVTYPE_FEET
+    req_level: 49
+    stats: {Armor: 221, Strength: 5, Agility: 6, Stamina: 14, Intellect: 13}
+  - name: "Dragon's Call"
+    id: 10847
+    place: Sunken Temple
+    from: Shade of Eranikus
+    chance: 0.02
+    equip_loc: INVTYPE_WEAPON
+    req_level: 52
+    weapon: {min: 72, max: 135, speed: 2.50}
+    stats: {}
+    unscored:
+      - "Chance on hit: Calls forth an Emerald Dragon Whelp to protect you in battle for a short period of time."
+  - name: Nightfall Drape
+    id: 12465
+    place: Sunken Temple
+    from: Trash
+    equip_loc: INVTYPE_CLOAK
+    req_level: 48
+    stats: {Armor: 38, Stamina: 14, Spell power: 9}
+  - name: Avenguard Helm
+    id: 10749
+    place: Sunken Temple
+    from: "Quest: The God Hakkar"
+    equip_loc: INVTYPE_HEAD
+    req_level: 40
+    stats: {Armor: 461, Agility: 9, Stamina: 25, Spirit: 10}
+  - name: Helm of Exile
+    id: 11124
+    place: Sunken Temple
+    from: "Quest: Jammal'an the Prophet"
+    equip_loc: INVTYPE_HEAD
+    req_level: 38
+    stats: {Armor: 266, Agility: 11, Intellect: 18, Spirit: 17}
+  - name: Chained Essence of Eranikus
+    id: 10455
+    place: Sunken Temple
+    from: "Quest: The Essence of Eranikus"
+    equip_loc: INVTYPE_TRINKET
+    req_level: 48
+    stats: {}
+    unscored:
+      - "Use: Creates a cloud of poison in a 0 yard radius around the caster. Enemies inside the cloud suffer 140 Nature damage every 2 sec. Dea"
+  - name: Guardian Talisman
+    id: 1490
+    place: Sunken Temple
+    from: "Quest: The Temple of Atal'Hakkar"
+    equip_loc: INVTYPE_TRINKET
+    req_level: 38
+    stats: {Stamina: 9}
+    unscored:
+      - "Use: Reduces the range enemies detect you by 10 yds for 15 sec. (15 Min Cooldown)"
+  # Blackrock Depths
+  - name: Spritecaster Cape
+    id: 11623
+    place: Blackrock Depths
+    from: Houndmaster Grebmar
+    chance: 0.25
+    equip_loc: INVTYPE_CLOAK
+    req_level: 47
+    stats: {Armor: 37, Stamina: 5, Intellect: 6, Spirit: 6, Spell power: 14}
+  - name: Fleetfoot Greaves
+    id: 11627
+    place: Blackrock Depths
+    from: Houndmaster Grebmar
+    chance: 0.23
+    equip_loc: INVTYPE_FEET
+    req_level: 48
+    stats: {Armor: 218, Agility: 19, Stamina: 6, Intellect: 6}
+  - name: Stoneshell Guard
+    id: 11631
+    place: Blackrock Depths
+    from: Lord Roccor
+    chance: 0.23
+    equip_loc: INVTYPE_SHIELD
+    req_level: 47
+    stats: {Armor: 1903, Block value: 31, Strength: 7, Stamina: 9}
+    mithril_spike: false
+  - name: Earthslag Shoulders
+    id: 11632
+    place: Blackrock Depths
+    from: Lord Roccor
+    chance: 0.23
+    equip_loc: INVTYPE_SHOULDER
+    req_level: 47
+    stats: {Armor: 410, Strength: 13, Stamina: 8, Intellect: 8, Spell power: 11}
+  - name: Spiderfang Carapace
+    id: 11633
+    place: Blackrock Depths
+    from: Hedrum the Creeper
+    chance: 0.24
+    equip_loc: INVTYPE_CHEST
+    req_level: 49
+    stats: {Armor: 567, Strength: 14, Stamina: 14, Intellect: 13, Spell power: 13}
+  - name: Naglering
+    id: 11669
+    place: Blackrock Depths
+    from: Golem Lord Argelmach
+    chance: 0.22
+    equip_loc: INVTYPE_FINGER
+    req_level: 54
+    stats: {Stamina: 10, Defense: 5, Armor: 60}
+    unscored:
+      - "When struck in combat inflicts 3 Arcane damage to the attacker."
+  - name: Graverot Cape
+    id: 11677
+    place: Blackrock Depths
+    from: "Anub'shiah"
+    chance: 0.25
+    equip_loc: INVTYPE_CLOAK
+    req_level: 50
+    stats: {Armor: 79, Stamina: 15, Spirit: 5}
+  - name: "Carapace of Anub'shiah"
+    id: 11678
+    place: Blackrock Depths
+    from: "Anub'shiah"
+    chance: 0.26
+    equip_loc: INVTYPE_CHEST
+    req_level: 50
+    stats: {Armor: 577, Strength: 11, Agility: 11, Stamina: 22, Shadow resistance: 5}
+  - name: Rubicund Armguards
+    id: 11679
+    place: Blackrock Depths
+    from: Eviscerator
+    chance: 0.23
+    equip_loc: INVTYPE_WRIST
+    req_level: 50
+    stats: {Armor: 143, Agility: 8, Stamina: 14, Intellect: 3}
+  - name: Ironfoe
+    id: 11684
+    place: Blackrock Depths
+    from: Emperor Dagran Thaurissan
+    chance: 0.01
+    equip_loc: INVTYPE_WEAPONMAINHAND
+    req_level: 55
+    weapon: {min: 73, max: 136, speed: 2.40}
+    stats: {}
+    unscored:
+      - "Attacks have a chance to grant 2 extra attacks on your next swing. Attacks against Orcs are 2 times as likely to activate this eff"
+  - name: "Grizzle's Skinner"
+    id: 11702
+    place: Blackrock Depths
+    from: Grizzle
+    chance: 0.2
+    equip_loc: INVTYPE_WEAPONMAINHAND
+    req_level: 50
+    weapon: {min: 61, max: 114, speed: 2.40}
+    stats: {Strength: 8, Agility: 6, Stamina: 6}
+    unscored:
+      - "Use: Skin a Humanoid target. (30 Sec Cooldown)"
+      - "30 Charges"
+  - name: Stonewall Girdle
+    id: 11703
+    place: Blackrock Depths
+    from: Grizzle
+    chance: 0.19
+    equip_loc: INVTYPE_WAIST
+    req_level: 50
+    stats: {Armor: 484, Strength: 6, Stamina: 12, Defense: 4}
+  - name: Savage Gladiator Leggings
+    id: 11728
+    place: Blackrock Depths
+    from: "Ok'thor the Breaker"
+    chance: 0.26
+    equip_loc: INVTYPE_LEGS
+    req_level: 52
+    stats: {Armor: 296, Strength: 12, Agility: 18, Stamina: 19, Use healing per s: 1.2}
+    unscored:
+      - "Set bonuses of The Gladiator"
+  - name: Savage Gladiator Helm
+    id: 11729
+    place: Blackrock Depths
+    from: Hedrum the Creeper
+    chance: 0.25
+    equip_loc: INVTYPE_HEAD
+    req_level: 52
+    stats: {Armor: 275, Strength: 8, Agility: 12, Stamina: 26}
+    unscored:
+      - "Set bonuses of The Gladiator"
+  - name: Savage Gladiator Grips
+    id: 11730
+    place: Blackrock Depths
+    from: Eviscerator
+    chance: 0.23
+    equip_loc: INVTYPE_HAND
+    req_level: 52
+    stats: {Armor: 211, Strength: 5, Agility: 9, Stamina: 14, Intellect: 12}
+    unscored:
+      - "Set bonuses of The Gladiator"
+  - name: Fists of Phalanx
+    id: 11745
+    place: Blackrock Depths
+    from: Phalanx
+    chance: 0.23
+    equip_loc: INVTYPE_HAND
+    req_level: 51
+    stats: {Armor: 367, Strength: 20, Stamina: 9, Attack power: 4}
+    unscored:
+      - "+6 Attack Power against Elementals."
+  - name: Golem Skull Helm
+    id: 11746
+    place: Blackrock Depths
+    from: Magmus
+    chance: 0.19
+    equip_loc: INVTYPE_HEAD
+    req_level: 51
+    stats: {Armor: 477, Strength: 18, Stamina: 18, Defense: 8}
+  - name: "Arbiter's Blade"
+    id: 11784
+    place: Blackrock Depths
+    from: Warder Stilgiss
+    chance: 0.24
+    equip_loc: INVTYPE_WEAPONMAINHAND
+    req_level: 48
+    weapon: {min: 39, max: 73, speed: 2.40}
+    stats: {Stamina: 8, Intellect: 5, "Hit (1%)": 0.7, Spell power: 60}
+  - name: Rock Golem Bulwark
+    id: 11785
+    place: Blackrock Depths
+    from: Panzor the Invincible
+    chance: 0.27
+    equip_loc: INVTYPE_SHIELD
+    req_level: 53
+    stats: {Armor: 1994, Block value: 36, Stamina: 10, Arcane resistance: 10, Nature resistance: 10}
+    mithril_spike: false
+  - name: Shalehusk Boots
+    id: 11787
+    place: Blackrock Depths
+    from: Panzor the Invincible
+    chance: 0.2
+    equip_loc: INVTYPE_FEET
+    req_level: 53
+    stats: {Armor: 517, Stamina: 10, "Dodge (1%)": 1.5}
+  - name: Lavacrest Leggings
+    id: 11802
+    place: Blackrock Depths
+    from: "Bael'Gar"
+    chance: 0.21
+    equip_loc: INVTYPE_LEGS
+    req_level: 53
+    stats: {Armor: 531, Strength: 27, Stamina: 12, Spirit: 5}
+  - name: Rubidium Hammer
+    id: 11805
+    place: Blackrock Depths
+    from: "Bael'Gar"
+    chance: 0.21
+    equip_loc: INVTYPE_WEAPONMAINHAND
+    req_level: 51
+    weapon: {min: 51, max: 96, speed: 2.00}
+    stats: {Strength: 5, Armor: 120}
+  - name: Force of Will
+    id: 11810
+    place: Blackrock Depths
+    from: General Angerforge
+    chance: 0.15
+    equip_loc: INVTYPE_TRINKET
+    req_level: 55
+    stats: {Defense: 4}
+    unscored:
+      - "When struck in combat has a chance to reduce all damage taken by 51 for 10 sec. (30s cooldown)"
+  - name: Molten Fists
+    id: 11814
+    place: Blackrock Depths
+    from: Ambassador Flamelash
+    chance: 0.23
+    equip_loc: INVTYPE_HAND
+    req_level: 53
+    stats: {Armor: 215, Agility: 10, Stamina: 11, Intellect: 11, Fire resistance: 10}
+  - name: Hand of Justice
+    id: 11815
+    place: Blackrock Depths
+    from: Emperor Dagran Thaurissan
+    chance: 0.17
+    equip_loc: INVTYPE_TRINKET
+    req_level: 53
+    stats: {Attack power: 12}
+    unscored:
+      - "1% chance on Melee hit to gain 1 extra attack. Attacks against Dwarves are 3 times as likely to activate this effect. (Proc chance"
+  - name: "Lord General's Sword"
+    id: 11817
+    place: Blackrock Depths
+    from: General Angerforge
+    chance: 0.18
+    equip_loc: INVTYPE_WEAPONMAINHAND
+    req_level: 51
+    weapon: {min: 67, max: 125, speed: 2.60}
+    stats: {}
+    unscored:
+      - "Chance on hit: Increases attack power by 84 for 10 sec."
+  - name: Second Wind
+    id: 11819
+    place: Blackrock Depths
+    from: Golem Lord Argelmach
+    chance: 0.23
+    equip_loc: INVTYPE_TRINKET
+    req_level: 54
+    stats: {Spell power: 5}
+    unscored:
+      - "Use: Restores 63 Mana every 1 sec for 10 sec. This effect is doubled in Mountainous areas. (15 Min Cooldown)"
+  - name: Royal Decorated Armor
+    id: 11820
+    place: Blackrock Depths
+    from: General Angerforge
+    chance: 0.17
+    equip_loc: INVTYPE_CHEST
+    req_level: 53
+    stats: {Armor: 344, Strength: 9, Agility: 12, Stamina: 26}
+  - name: Cyclopean Band
+    id: 11824
+    place: Blackrock Depths
+    from: "Ok'thor the Breaker"
+    chance: 0.26
+    equip_loc: INVTYPE_FINGER
+    req_level: 49
+    stats: {Strength: 4, Stamina: 8, Intellect: 7, Spirit: 4, Spell power: 9}
+  - name: Burst of Knowledge
+    id: 11832
+    place: Blackrock Depths
+    from: Ambassador Flamelash
+    chance: 0.23
+    equip_loc: INVTYPE_TRINKET
+    req_level: 53
+    stats: {MP5: 8}
+    unscored:
+      - "Use: Reduces the Mana cost of all spells by 150 for 10 sec. (6 Min Cooldown)"
+  - name: Wraith Scythe
+    id: 11920
+    place: Blackrock Depths
+    from: Trash
+    equip_loc: INVTYPE_WEAPONMAINHAND
+    req_level: 51
+    weapon: {min: 57, max: 106, speed: 2.20}
+    stats: {}
+    unscored:
+      - "Chance on hit: Steals 49 life from target enemy. Deals 2 times as much damage to Undead."
+  - name: The Hammer of Grace
+    id: 11923
+    place: Blackrock Depths
+    from: Chest of The Seven
+    equip_loc: INVTYPE_WEAPONMAINHAND
+    req_level: 52
+    weapon: {min: 47, max: 88, speed: 2.70}
+    stats: {Spell power: 41}
+    unscored:
+      - "Dying heals all party members within 40 yds for 1082 to 1270."
+  - name: Legplates of the Eternal Guardian
+    id: 11927
+    place: Blackrock Depths
+    from: "Doom'rel"
+    equip_loc: INVTYPE_LEGS
+    req_level: 52
+    stats: {Armor: 682, Defense: 15, "Block (1%)": 2}
+  - name: "The Emperor's New Cape"
+    id: 11930
+    place: Blackrock Depths
+    from: Emperor Dagran Thaurissan
+    chance: 0.19
+    equip_loc: INVTYPE_CLOAK
+    req_level: 55
+    stats: {Armor: 43, Agility: 8, Stamina: 16}
+  - name: Stoneshield Cloak
+    id: 12551
+    place: Blackrock Depths
+    from: "Trash (bind on equip)"
+    equip_loc: INVTYPE_CLOAK
+    req_level: 51
+    stats: {Armor: 190, Stamina: 6}
+  - name: "Battlechaser's Greaves"
+    id: 12555
+    place: Blackrock Depths
+    from: "Trash (bind on equip)"
+    equip_loc: INVTYPE_FEET
+    req_level: 50
+    stats: {Armor: 397, Strength: 14, Agility: 13, Stamina: 8}
+  - name: Ebonsteel Spaulders
+    id: 12557
+    place: Blackrock Depths
+    from: Trash
+    equip_loc: INVTYPE_SHOULDER
+    req_level: 54
+    stats: {Armor: 553, Strength: 8, Agility: 9, Stamina: 16}
+  - name: "Hurley's Tankard"
+    id: 18044
+    place: Blackrock Depths
+    from: Hurley Blackbreath
+    chance: 0.21
+    equip_loc: INVTYPE_WEAPONMAINHAND
+    req_level: 52
+    weapon: {min: 71, max: 132, speed: 2.70}
+    stats: {Agility: 5, Stamina: 12, Spirit: 3}
+  - name: Black Steel Bindings
+    id: 22205
+    place: Blackrock Depths
+    from: Secret Safe
+    equip_loc: INVTYPE_WRIST
+    req_level: 52
+    stats: {Armor: 261, Strength: 10, Agility: 7, Stamina: 10}
+  - name: Golem Fitted Pauldrons
+    id: 22212
+    place: Blackrock Depths
+    from: Phalanx
+    chance: 0.23
+    equip_loc: INVTYPE_SHOULDER
+    req_level: 51
+    stats: {Armor: 250, Agility: 13, Stamina: 17, Intellect: 6}
+  - name: "Foreman's Head Protector"
+    id: 22223
+    place: Blackrock Depths
+    from: Fineous Darkvire
+    chance: 0.21
+    equip_loc: INVTYPE_HEAD
+    req_level: 50
+    stats: {Armor: 469, Strength: 15, Stamina: 14, Intellect: 11, Spell power: 14}
+  - name: Greaves of Withering Despair
+    id: 22240
+    place: Blackrock Depths
+    from: High Interrogator Gerstahn
+    chance: 0.22
+    equip_loc: INVTYPE_FEET
+    req_level: 48
+    stats: {Armor: 218, Stamina: 10, Intellect: 10, "Hit (1%)": 1, Spell power: 11}
+  - name: "Verek's Leash"
+    id: 22242
+    place: Blackrock Depths
+    from: Verek
+    chance: 0.32
+    equip_loc: INVTYPE_WAIST
+    req_level: 51
+    stats: {Armor: 187, Strength: 8, Agility: 7, Stamina: 8, Intellect: 8, Spell power: 11}
+  - name: Bloodclot Band
+    id: 22257
+    place: Blackrock Depths
+    from: Gorosh the Dervish
+    chance: 0.34
+    equip_loc: INVTYPE_FINGER
+    req_level: 52
+    stats: {Stamina: 8, Intellect: 8, Spirit: 6, Spell power: 5}
+    unscored:
+      - "Reduces the hit chance of Bleed effects against you by 10%."
+  - name: Entrenching Boots
+    id: 22270
+    place: Blackrock Depths
+    from: Grizzle
+    chance: 0.18
+    equip_loc: INVTYPE_FEET
+    req_level: 50
+    stats: {Armor: 397, Strength: 11, Stamina: 10, Intellect: 10, Defense: 3, Spell power: 7}
+  - name: Shroud of Arcane Mastery
+    id: 22330
+    place: Blackrock Depths
+    from: Arena Spoils
+    equip_loc: INVTYPE_CLOAK
+    req_level: 56
+    stats: {Armor: 43, Stamina: 10, Intellect: 10}
+    unscored:
+      - "Your spells pierce 4 Magical Resistance."
+  - name: Backroom Bulwark
+    id: 276879
+    place: Blackrock Depths
+    from: Phalanx
+    chance: 0.23
+    equip_loc: INVTYPE_SHIELD
+    req_level: 51
+    stats: {Armor: 1930, Block value: 35, Stamina: 12, Spirit: 8, Spell power: 6}
+    mithril_spike: false
+  - name: Eye of Orgrimmar
+    id: 12545
+    place: Blackrock Depths
+    from: "Quest: The Princess Saved?"
+    equip_loc: INVTYPE_FINGER
+    req_level: 48
+    stats: {Intellect: 7, Spell power: 18}
+    unscored:
+      - "Your spells pierce 2 Magical Resistance."
+  - name: "Private Rocknot's Spare Bracers"
+    id: 270121
+    place: Blackrock Depths
+    from: "Quest: The Love Potion"
+    equip_loc: INVTYPE_WRIST
+    req_level: 50
+    stats: {Armor: 252, Strength: 10, Stamina: 9, Spirit: 8}
+  - name: "Thrall's Resolve"
+    id: 12544
+    place: Blackrock Depths
+    from: "Quest: The Princess Saved?"
+    equip_loc: INVTYPE_FINGER
+    req_level: 48
+    stats: {Strength: 6, Stamina: 7, Armor: 150}
+  - name: Lavaplate Gauntlets
+    id: 12111
+    place: Blackrock Depths
+    from: "Quest: The Rise of the Machines"
+    equip_loc: INVTYPE_HAND
+    req_level: 52
+    stats: {Armor: 345, Strength: 13, Stamina: 8, Fire resistance: 8}
+  - name: Shaleskin Cape
+    id: 12066
+    place: Blackrock Depths
+    from: "Quest: A Taste of Flame"
+    equip_loc: INVTYPE_CLOAK
+    req_level: 52
+    stats: {Armor: 38, Agility: 6, Stamina: 11}
+  - name: Stalwart Clutch
+    id: 12115
+    place: Blackrock Depths
+    from: "Quest: Disharmony of Fire"
+    equip_loc: INVTYPE_WAIST
+    req_level: 48
+    stats: {Armor: 300, Stamina: 9, Spirit: 9, Defense: 6}
+  - name: Sunborne Cape
+    id: 12113
+    place: Blackrock Depths
+    from: "Quest: Disharmony of Fire"
+    equip_loc: INVTYPE_CLOAK
+    req_level: 48
+    stats: {Armor: 36, Spirit: 5, MP5: 3}
+    unscored:
+      - "Increases damage done by Fire spells and effects by up to 13."
+  - name: Swiftstrike Cudgel
+    id: 11964
+    place: Blackrock Depths
+    from: "Quest: Lost Thunderbrew Recipe"
+    equip_loc: INVTYPE_WEAPONMAINHAND
+    req_level: 50
+    weapon: {min: 36, max: 68, speed: 1.60}
+    stats: {Agility: 5, "Hit (1%)": 0.8}
+  # Dire Maul East
+  - name: Nimble Buckler
+    id: 18303
+    place: Dire Maul East
+    from: Pusillin
+    chance: 0.21
+    equip_loc: INVTYPE_SHIELD
+    req_level: 53
+    stats: {Armor: 1776, Block value: 32, Agility: 9, "Block (1%)": 2}
+    mithril_spike: false
+  - name: Fiendish Machete
+    id: 18310
+    place: Dire Maul East
+    from: Alzzin the Wildshaper
+    chance: 0.16
+    equip_loc: INVTYPE_WEAPON
+    req_level: 54
+    weapon: {min: 65, max: 121, speed: 2.40}
+    stats: {Agility: 5, Attack power: 18}
+    unscored:
+      - "+18 Attack Power against Elementals."
+  - name: Energized Chestplate
+    id: 18312
+    place: Dire Maul East
+    from: Alzzin the Wildshaper
+    chance: 0.17
+    equip_loc: INVTYPE_CHEST
+    req_level: 54
+    stats: {Armor: 617, Strength: 13, Stamina: 20, Intellect: 12, Spell power: 15}
+  - name: Helm of Awareness
+    id: 18313
+    place: Dire Maul East
+    from: Zevrim Thornhoof
+    chance: 0.19
+    equip_loc: INVTYPE_HEAD
+    req_level: 53
+    stats: {Armor: 493, Stamina: 17, "Dodge (1%)": 2}
+    unscored:
+      - "Increases your effective stealth detection level by 1."
+  - name: Ring of Demonic Potency
+    id: 18315
+    place: Dire Maul East
+    from: Alzzin the Wildshaper
+    chance: 0.18
+    equip_loc: INVTYPE_FINGER
+    req_level: 54
+    stats: {Stamina: 10, Use healing per s: 2.4, Defense: 7}
+  - name: Energetic Rod
+    id: 18321
+    place: Dire Maul East
+    from: Alzzin the Wildshaper
+    chance: 0.18
+    equip_loc: INVTYPE_WEAPONMAINHAND
+    req_level: 54
+    weapon: {min: 41, max: 78, speed: 2.30}
+    stats: {Intellect: 5, Spell power: 68}
+    unscored:
+      - "Chance on landing a damaging spell to restore 48 mana to you."
+  - name: Razor Gauntlets
+    id: 18326
+    place: Dire Maul East
+    from: Alzzin the Wildshaper
+    chance: 0.18
+    equip_loc: INVTYPE_HAND
+    req_level: 54
+    stats: {Armor: 386, Strength: 9}
+    unscored:
+      - "When struck in combat, inflicts 7 Nature damage to the attacker."
+  - name: Hammer of Revitalization
+    id: 22315
+    place: Dire Maul East
+    from: Isalien
+    chance: 0.19
+    equip_loc: INVTYPE_WEAPONMAINHAND
+    req_level: 56
+    weapon: {min: 50, max: 94, speed: 2.70}
+    stats: {Stamina: 5, MP5: 5, Spell power: 43}
+  - name: "Milli's Shield"
+    id: 18535
+    place: Dire Maul East
+    from: "Quest: Shards of the Felvine"
+    equip_loc: INVTYPE_SHIELD
+    req_level: 56
+    stats: {Armor: 2116, Block value: 37, Stamina: 7, Use healing per s: 3, Spell power: 5}
+    mithril_spike: false
+  # Lower Blackrock Spire
+  - name: Demonfork
+    id: 12621
+    place: Lower Blackrock Spire
+    from: Bannok Grimaxe
+    chance: 0.33
+    equip_loc: INVTYPE_WEAPONMAINHAND
+    req_level: 54
+    weapon: {min: 76, max: 142, speed: 2.80}
+    stats: {}
+    unscored:
+      - "Chance on hit: Transfers 10 health every 1 seconds from the target to the caster for 5 sec."
+  - name: Backusarian Gauntlets
+    id: 12637
+    place: Lower Blackrock Spire
+    from: Bannok Grimaxe
+    chance: 0.29
+    equip_loc: INVTYPE_HAND
+    req_level: 55
+    stats: {Armor: 392, Strength: 9, Stamina: 15, Intellect: 9, Defense: 7}
+  - name: Mark of the Dragon Lord
+    id: 13143
+    place: Lower Blackrock Spire
+    from: Overlord Wyrmthalak
+    chance: 0.03
+    equip_loc: INVTYPE_FINGER
+    req_level: 56
+    stats: {}
+    unscored:
+      - "Use: A protective mana shield surrounds the caster absorbing 500 damage. While the shield holds, increases mana regeneration by 22 ever"
+  - name: Reiver Claws
+    id: 13162
+    place: Lower Blackrock Spire
+    from: Overlord Wyrmthalak
+    chance: 0.14
+    equip_loc: INVTYPE_HAND
+    req_level: 56
+    stats: {Armor: 398, Strength: 11, Stamina: 15, "Crit (1%)": 1}
+  - name: Heart of the Scale
+    id: 13164
+    place: Lower Blackrock Spire
+    from: Overlord Wyrmthalak
+    chance: 0.06
+    equip_loc: INVTYPE_TRINKET
+    req_level: 56
+    stats: {}
+    unscored:
+      - "Use: Increases Fire Resistance by 20 and deals 20 Fire damage to anyone who strikes you with a melee attack for 5 min. (30 Min Cooldown"
+  - name: Slamshot Shoulders
+    id: 13166
+    place: Lower Blackrock Spire
+    from: Highlord Omokk
+    chance: 0.14
+    equip_loc: INVTYPE_SHOULDER
+    req_level: 55
+    stats: {Armor: 470, Stamina: 21, "Hit (1%)": 0.5, Attack power: 20}
+  - name: Plate of the Shaman King
+    id: 13168
+    place: Lower Blackrock Spire
+    from: Highlord Omokk
+    chance: 0.14
+    equip_loc: INVTYPE_CHEST
+    req_level: 55
+    stats: {Armor: 627, Strength: 12, Stamina: 15, Intellect: 14, Spell power: 18}
+  - name: Venomspitter
+    id: 13183
+    place: Lower Blackrock Spire
+    from: Mother Smolderweb
+    chance: 0.22
+    equip_loc: INVTYPE_WEAPON
+    req_level: 55
+    weapon: {min: 52, max: 98, speed: 1.90}
+    stats: {}
+    unscored:
+      - "Chance on hit: Poisons target for 7 Nature damage every 1 sec for 15 sec."
+      - "Set bonuses of Spider's Kiss"
+  - name: Armswake Cloak
+    id: 13203
+    place: Lower Blackrock Spire
+    from: Ghok Bashguud
+    chance: 0.31
+    equip_loc: INVTYPE_CLOAK
+    req_level: 55
+    stats: {Armor: 43, Stamina: 15, Attack power: 16}
+  - name: Bashguuder
+    id: 13204
+    place: Lower Blackrock Spire
+    from: Ghok Bashguud
+    chance: 0.34
+    equip_loc: INVTYPE_WEAPON
+    req_level: 55
+    weapon: {min: 49, max: 93, speed: 1.80}
+    stats: {Strength: 9}
+    unscored:
+      - "Chance on hit: Punctures target's armor lowering it by 100. Can be applied up to 3 times."
+  - name: Rhombeard Protector
+    id: 13205
+    place: Lower Blackrock Spire
+    from: Gizrul the Slavener
+    chance: 0.25
+    equip_loc: INVTYPE_SHIELD
+    req_level: 56
+    stats: {Armor: 2089, Block value: 38, Intellect: 14, Spirit: 7, Spell power: 12}
+    mithril_spike: false
+  - name: "Smolderweb's Eye"
+    id: 13213
+    place: Lower Blackrock Spire
+    from: Mother Smolderweb
+    chance: 0.25
+    equip_loc: INVTYPE_TRINKET
+    req_level: 55
+    stats: {Nature resistance: 5, "Hit (1%)": 1}
+    unscored:
+      - "Use: Remove 1 Disarm effect from target ally. (8 Min Cooldown)"
+  - name: Ribsteel Footguards
+    id: 13259
+    place: Lower Blackrock Spire
+    from: Urok Doomhowl
+    chance: 0.2
+    equip_loc: INVTYPE_FEET
+    req_level: 56
+    stats: {Armor: 438, Strength: 10, Agility: 10, Stamina: 19}
+  - name: Magus Ring
+    id: 13283
+    place: Lower Blackrock Spire
+    from: Spirestone Lord Magus
+    chance: 0.36
+    equip_loc: INVTYPE_FINGER
+    req_level: 54
+    stats: {Stamina: 8, Intellect: 12, Spirit: 7, "Hit (1%)": 0.5}
+  - name: Rivenspike
+    id: 13286
+    place: Lower Blackrock Spire
+    from: Spirestone Butcher
+    chance: 0.5
+    equip_loc: INVTYPE_WEAPON
+    req_level: 53
+    weapon: {min: 77, max: 144, speed: 2.90}
+    stats: {}
+    unscored:
+      - "Chance on hit: Punctures target's armor lowering it by 100. Can be applied up to 3 times."
+  - name: Heart of Wyrmthalak
+    id: 22321
+    place: Lower Blackrock Spire
+    from: Overlord Wyrmthalak
+    chance: 0.15
+    equip_loc: INVTYPE_TRINKET
+    req_level: 56
+    stats: {Fire resistance: 13}
+    unscored:
+      - "Melee and Ranged attacks have a chance to deal 112 to 168 Fire damage. Deals 3 times as much damage to Orcs."
+  - name: The Jaw Breaker
+    id: 22322
+    place: Lower Blackrock Spire
+    from: Mor Grayhoof
+    chance: 0.22
+    equip_loc: INVTYPE_WEAPON
+    req_level: 56
+    weapon: {min: 45, max: 84, speed: 1.60}
+    stats: {"Crit (1%)": 1, Attack power: 6}
+    unscored:
+      - "+6 Attack Power against Humanoids."
+  - name: "Omokk's Girth Restrainer"
+    id: 13959
+    place: Lower Blackrock Spire
+    from: "Quest: Warlord's Command"
+    equip_loc: INVTYPE_WAIST
+    req_level: 55
+    stats: {Armor: 353, Strength: 14, Stamina: 9, "Crit (1%)": 1}
+    unscored:
+      - "Decreases all threat generated by 1%."
+  - name: "Ragged John's Neverending Cup"
+    id: 15873
+    place: Lower Blackrock Spire
+    from: "Quest: Mother's Milk"
+    equip_loc: INVTYPE_TRINKET
+    req_level: 55
+    stats: {}
+    unscored:
+      - "Use: Increases Stamina by 40 and reduces physical damage taken by 20 for 2.1 min. However, lowers Strength and Agility by 10 and increa"
+  - name: Blinkstrike Armguards
+    id: 15860
+    place: Lower Blackrock Spire
+    from: "Quest: The Darkstone Tablet"
+    equip_loc: INVTYPE_WRIST
+    req_level: 57
+    stats: {Armor: 249, Strength: 4, "Crit (1%)": 0.5}
+    unscored:
+      - "Increased Daggers +1."
+  - name: Prismcharm
+    id: 15867
+    place: Lower Blackrock Spire
+    from: "Quest: Urok Doomhowl"
+    equip_loc: INVTYPE_TRINKET
+    req_level: 55
+    stats: {}
+    unscored:
+      - "Use: Increases all resistances by 27 for 30 sec. (5 Min Cooldown)"
+  - name: Phase Blade
+    id: 13182
+    place: Lower Blackrock Spire
+    from: Burning Felguard
+    chance: 0.36
+    equip_loc: INVTYPE_WEAPON
+    req_level: 52
+    weapon: {min: 55, max: 103, speed: 2.10}
+    stats: {Strength: 7, Stamina: 12}
+  # Blackmaw Hold
+  - name: Lucky Shovelnose Tuft
+    id: 280060
+    place: Blackmaw Hold
+    from: Bonesnout the Unbroken
+    chance: 0.32
+    equip_loc: INVTYPE_TRINKET
+    req_level: 55
+    stats: {Strength: 11, Spirit: 11}
+    unscored:
+      - "Use: Increases your chance to Dodge by 5% for 15 sec. (5 Min Cooldown)"
+  - name: Spike Crested Bracers
+    id: 280061
+    place: Blackmaw Hold
+    from: Bonesnout the Unbroken
+    chance: 0.31
+    equip_loc: INVTYPE_WRIST
+    req_level: 55
+    stats: {Armor: 274, Stamina: 10, "Hit (1%)": 0.9, Attack power: 20}
+  - name: Bloodfur Bulwark
+    id: 280063
+    place: Blackmaw Hold
+    from: Withermaw
+    chance: 0.29
+    equip_loc: INVTYPE_SHIELD
+    req_level: 55
+    stats: {Armor: 2057, Block value: 53, Stamina: 10, "Block (1%)": 2}
+    mithril_spike: false
+  - name: Shamanic Wristguards
+    id: 280069
+    place: Blackmaw Hold
+    from: Elder Shaman Bloodmane
+    chance: 0.22
+    equip_loc: INVTYPE_WRIST
+    req_level: 56
+    stats: {Armor: 157, Stamina: 13, Intellect: 10, MP5: 3}
+  - name: Flamebreak Talisman
+    id: 280071
+    place: Blackmaw Hold
+    from: Unbound Spirit
+    chance: 0.33
+    equip_loc: INVTYPE_TRINKET
+    req_level: 56
+    stats: {Fire resistance: 17}
+    unscored:
+      - "Use: Increase your agility by 33 for 30 sec. If there is an elemental nearby, gain an additional 33. (5 Min Cooldown)"
+  - name: Scalding Flamehoof
+    id: 280074
+    place: Blackmaw Hold
+    from: Varrox Bleakhoof
+    chance: 0.32
+    equip_loc: INVTYPE_TRINKET
+    req_level: 57
+    stats: {Strength: 4, Agility: 4, Stamina: 4, Intellect: 4, Spirit: 4}
+    unscored:
+      - "Use: Increases Fire damage taken by 14% and movement speed by 14% for 20 sec. (5 Min Cooldown)"
+  - name: Bleak Eye Shoulderplates
+    id: 280075
+    place: Blackmaw Hold
+    from: Varrox Bleakhoof
+    chance: 0.31
+    equip_loc: INVTYPE_SHOULDER
+    req_level: 57
+    stats: {Armor: 485, Agility: 14, Stamina: 14, Intellect: 12}
+  - name: Octofinger Gauntlets
+    id: 280086
+    place: Blackmaw Hold
+    from: Tunnelweb Matriarch
+    chance: 0.49
+    equip_loc: INVTYPE_HAND
+    req_level: 52
+    stats: {Armor: 373, Stamina: 16, "Dodge (1%)": 1, "Hit (1%)": 0.8}
+  - name: "Malefactor's End"
+    id: 260218
+    place: Blackmaw Hold
+    from: "Quest: Blackmaw Reclamation"
+    equip_loc: INVTYPE_FINGER
+    req_level: 47
+    stats: {Stamina: 6, Intellect: 14, MP5: 4}
+  - name: Ouroboros Ring
+    id: 260216
+    place: Blackmaw Hold
+    from: "Quest: Blackmaw Reclamation"
+    equip_loc: INVTYPE_FINGER
+    req_level: 47
+    stats: {Strength: 7, Stamina: 13, Armor: 100}
+  - name: Guidance of Ursoc
+    id: 279891
+    place: Blackmaw Hold
+    from: "Quest: The Twin Bears"
+    equip_loc: INVTYPE_CLOAK
+    req_level: 47
+    stats: {Armor: 37, Strength: 10, Stamina: 4}
+    unscored:
+      - "Movement speed increased by 2% in Forest and Grassland areas."
+  - name: "Nama's Cherished Necklace"
+    id: 279893
+    place: Blackmaw Hold
+    from: "Quest: A Lost Memento"
+    equip_loc: INVTYPE_NECK
+    req_level: 47
+    stats: {Stamina: 9, Attack power: 12}
+    unscored:
+      - "+19 Attack Power against Humanoids."
+  - name: Wisdom of Ursol
+    id: 279892
+    place: Blackmaw Hold
+    from: "Quest: The Twin Bears"
+    equip_loc: INVTYPE_CLOAK
+    req_level: 47
+    stats: {Armor: 37, Intellect: 10, Spell power: 5}
+    unscored:
+      - "Restores 4 Mana per 5 sec in Forest and Grassland areas."
+  # Dire Maul West
+  - name: Well Balanced Axe
+    id: 18347
+    place: Dire Maul West
+    from: Illyanna Ravenoak
+    chance: 0.23
+    equip_loc: INVTYPE_WEAPON
+    req_level: 56
+    weapon: {min: 53, max: 99, speed: 1.90}
+    stats: {Agility: 11, Stamina: 9}
+  - name: Magically Sealed Bracers
+    id: 18351
+    place: Dire Maul West
+    from: Magister Kalendris
+    chance: 0.18
+    equip_loc: INVTYPE_WRIST
+    req_level: 56
+    stats: {Armor: 359, Defense: 5}
+    unscored:
+      - "Spell Damage received is reduced by 5."
+  - name: Petrified Bark Shield
+    id: 18352
+    place: Dire Maul West
+    from: Tendris Warpwood
+    chance: 0.24
+    equip_loc: INVTYPE_SHIELD
+    req_level: 56
+    stats: {Armor: 2089, Block value: 62, Nature resistance: 10}
+    mithril_spike: false
+  - name: Vigilance Charm
+    id: 18370
+    place: Dire Maul West
+    from: "Immol'thar"
+    chance: 0.19
+    equip_loc: INVTYPE_TRINKET
+    req_level: 57
+    stats: {Strength: 10}
+    unscored:
+      - "Use: Increases your chance to Dodge by 20% for 20 sec or until you Dodge 3 attacks. (6 Min Cooldown)"
+  - name: Mindtap Talisman
+    id: 18371
+    place: Dire Maul West
+    from: Magister Kalendris
+    chance: 0.18
+    equip_loc: INVTYPE_TRINKET
+    req_level: 56
+    stats: {MP5: 6}
+    unscored:
+      - "Use: Tap your mind, restoring 1250 mana over 10 sec, but reducing Intellect by 60 for 2 min. (7 Min Cooldown)"
+  - name: Timeworn Mace
+    id: 18376
+    place: Dire Maul West
+    from: Prince Tortheldrin
+    chance: 0.18
+    equip_loc: INVTYPE_WEAPON
+    req_level: 57
+    weapon: {min: 62, max: 117, speed: 2.20}
+    stats: {Strength: 7, Stamina: 11, Armor: 50}
+  - name: Silvermoon Leggings
+    id: 18378
+    place: Dire Maul West
+    from: Prince Tortheldrin
+    chance: 0.19
+    equip_loc: INVTYPE_LEGS
+    req_level: 57
+    stats: {Armor: 320, Agility: 6, Stamina: 16, Intellect: 16, Spirit: 10, Spell power: 18}
+    unscored:
+      - "Your spells pierce 2 Magical Resistance."
+  - name: Eldritch Reinforced Legplates
+    id: 18380
+    place: Dire Maul West
+    from: Prince Tortheldrin
+    chance: 0.19
+    equip_loc: INVTYPE_LEGS
+    req_level: 57
+    stats: {Armor: 566, Strength: 15, Stamina: 20, Intellect: 9, Arcane resistance: 8, "Crit (1%)": 1}
+  - name: Force Imbued Gauntlets
+    id: 18383
+    place: Dire Maul West
+    from: Illyanna Ravenoak
+    chance: 0.21
+    equip_loc: INVTYPE_HAND
+    req_level: 56
+    stats: {Armor: 478, Stamina: 14, Defense: 7}
+    unscored:
+      - "Adds 2 Arcane damage to your melee attacks."
+  - name: "Bile-etched Spaulders"
+    id: 18384
+    place: Dire Maul West
+    from: "Immol'thar"
+    chance: 0.19
+    equip_loc: INVTYPE_SHOULDER
+    req_level: 57
+    stats: {Armor: 485, Strength: 17, Stamina: 10, Intellect: 9, Defense: 7}
+  - name: Cloak of the Cosmos
+    id: 18389
+    place: Dire Maul West
+    from: "Immol'thar"
+    chance: 0.19
+    equip_loc: INVTYPE_CLOAK
+    req_level: 57
+    stats: {Armor: 44, Stamina: 7, Intellect: 14, Spell power: 7}
+  - name: Mind Carver
+    id: 18396
+    place: Dire Maul West
+    from: Prince Tortheldrin
+    chance: 0.2
+    equip_loc: INVTYPE_WEAPONMAINHAND
+    req_level: 57
+    weapon: {min: 38, max: 71, speed: 2.00}
+    stats: {Spell power: 72}
+    unscored:
+      - "Chance on landing a damaging spell to assault the target's mind, increasing the casting time of all spells by 10% for 30 sec. Stac"
+  - name: Fel Hardened Bracers
+    id: 18754
+    place: Dire Maul West
+    from: "Lord Hel'nurath"
+    chance: 0.24
+    equip_loc: INVTYPE_WRIST
+    req_level: 57
+    stats: {Armor: 283, Strength: 12, Stamina: 12, Defense: 3}
+  - name: "Dreadguard's Protector"
+    id: 18756
+    place: Dire Maul West
+    from: "Lord Hel'nurath"
+    chance: 0.29
+    equip_loc: INVTYPE_SHIELD
+    req_level: 57
+    stats: {Armor: 2121, Block value: 39, Strength: 18, Stamina: 5}
+    mithril_spike: false
+  # Dire Maul North
+  - name: Scarab Plate Helm
+    id: 18480
+    place: Dire Maul North
+    from: Gordok Tribute chest
+    equip_loc: INVTYPE_HEAD
+    req_level: 55
+    stats: {Armor: 463, Stamina: 10, Intellect: 17, Spell power: 7}
+  - name: "Cho'Rush's Blade"
+    id: 18484
+    place: Dire Maul North
+    from: "Cho'Rush the Observer"
+    chance: 0.45
+    equip_loc: INVTYPE_WEAPON
+    req_level: 56
+    weapon: {min: 67, max: 125, speed: 2.40}
+    stats: {Attack power: 20}
+    unscored:
+      - "+30 Attack Power against Humanoids."
+  - name: "Observer's Shield"
+    id: 18485
+    place: Dire Maul North
+    from: "Cho'Rush the Observer"
+    chance: 0.44
+    equip_loc: INVTYPE_SHIELD
+    req_level: 56
+    stats: {Armor: 2089, Block value: 38, Stamina: 7, Intellect: 14, "Hit (1%)": 1}
+    mithril_spike: false
+  - name: Redoubt Cloak
+    id: 18495
+    place: Dire Maul North
+    from: Gordok Tribute chest
+    equip_loc: INVTYPE_CLOAK
+    req_level: 58
+    stats: {Armor: 45, Stamina: 15, Defense: 7}
+  - name: Barrier Shield
+    id: 18499
+    place: Dire Maul North
+    from: Gordok Tribute chest
+    equip_loc: INVTYPE_SHIELD
+    req_level: 57
+    stats: {Armor: 2121, Block value: 62, "Block (1%)": 2}
+    mithril_spike: false
+  - name: "Kromcrush's Chestplate"
+    id: 18503
+    place: Dire Maul North
+    from: Captain Kromcrush
+    chance: 0.18
+    equip_loc: INVTYPE_CHEST
+    req_level: 57
+    stats: {Armor: 777, Strength: 16, Stamina: 16, Defense: 10}
+  - name: Grimy Metal Boots
+    id: 18521
+    place: Dire Maul North
+    from: King Gordok
+    chance: 0.23
+    equip_loc: INVTYPE_FEET
+    req_level: 58
+    stats: {Armor: 552, Strength: 17, Stamina: 7, "Dodge (1%)": 1}
+  - name: Counterattack Lodestone
+    id: 18537
+    place: Dire Maul North
+    from: Gordok Tribute chest
+    equip_loc: INVTYPE_TRINKET
+    req_level: 58
+    stats: {}
+    unscored:
+      - "+30 Attack Power, doubled against Mechanical units."
+      - "Use: Energize the lodestone for 10 sec, heightening its magnetic pull and drawing in the weapon of the next melee attacker that strikes"
+  - name: "Gordok's Handguards"
+    id: 18366
+    place: Dire Maul North
+    from: "Quest: Unfinished Gordok Business"
+    equip_loc: INVTYPE_HAND
+    req_level: 56
+    stats: {Armor: 392, Strength: 10, Stamina: 10, Spirit: 9, "Crit (1%)": 1}
+  # Dire Maul, any wing
+  - name: Barbed Thorn Necklace
+    id: 18289
+    place: "Dire Maul, any wing"
+    from: "Trash (bind on equip)"
+    equip_loc: INVTYPE_NECK
+    req_level: 51
+    stats: {Stamina: 7, Intellect: 6}
+    unscored:
+      - "Increases damage done by Nature spells and effects by up to 21."
+  - name: Eidolon Talisman
+    id: 18340
+    place: "Dire Maul, any wing"
+    from: "Trash (bind on equip)"
+    equip_loc: INVTYPE_NECK
+    req_level: 54
+    stats: {Shadow resistance: 10}
+    unscored:
+      - "Use: Absorbs 1176 Shadow damage for 30 sec. (6 Min Cooldown)"
+  - name: Ogre Pocket Knife
+    id: 18463
+    place: "Dire Maul, any wing"
+    from: Trash
+    equip_loc: INVTYPE_WEAPON
+    req_level: 55
+    weapon: {min: 60, max: 112, speed: 2.40}
+    stats: {Stamina: 5, Attack power: 16}
+    unscored:
+      - "Increases the chance your Pick Pocket and Distract abilities are successful by 2%."
+  - name: Bulky Iron Spaulders
+    id: 18493
+    place: "Dire Maul, any wing"
+    from: Trash
+    equip_loc: INVTYPE_SHOULDER
+    req_level: 55
+    stats: {Armor: 470, Strength: 15, Stamina: 12, Spirit: 5, Defense: 7}
+  - name: Hedgecutter
+    id: 18498
+    place: "Dire Maul, any wing"
+    from: Trash
+    equip_loc: INVTYPE_WEAPON
+    req_level: 55
+    weapon: {min: 52, max: 98, speed: 1.90}
+    stats: {Strength: 5, Stamina: 11}
+    unscored:
+      - "Chance on hit: Slice the target with magically enhanced precision, dealing 33 to 51 Arcane damage. Deals 3 times as much damage to Plan"
+  - name: "Royal Seal of Eldre'Thalas"
+    id: 18472
+    place: "Dire Maul, any wing"
+    from: "Quest: The Light and How To Swing It"
+    equip_loc: INVTYPE_TRINKET
+    req_level: 54
+    stats: {Spell power: 7, Nature resistance: 15}
+    unscored:
+      - "Restores 9 Mana per 5 sec in Haunted areas."
+  # Scholomance
+  - name: Vigorsteel Vambraces
+    id: 13951
+    place: Scholomance
+    from: Darkmaster Gandling
+    chance: 0.12
+    equip_loc: INVTYPE_WRIST
+    req_level: 57
+    stats: {Armor: 283, Agility: 7, Stamina: 17, "Hit (1%)": 0.3}
+  - name: Iceblade Hacker
+    id: 13952
+    place: Scholomance
+    from: Ras Frostwhisper
+    chance: 0.14
+    equip_loc: INVTYPE_WEAPONMAINHAND
+    req_level: 57
+    weapon: {min: 16, max: 65, speed: 2.00}
+    stats: {}
+    unscored:
+      - "Melee attacks with this weapon deal 41 Frost damage."
+      - "Chance on hit: Deal an additional 74 to 137 Frost damage and slow movement speed by 50% for 5 sec."
+  - name: Silent Fang
+    id: 13953
+    place: Scholomance
+    from: Darkmaster Gandling
+    chance: 0.13
+    equip_loc: INVTYPE_WEAPONMAINHAND
+    req_level: 57
+    weapon: {min: 45, max: 85, speed: 1.60}
+    stats: {}
+    unscored:
+      - "Chance on hit: Silences an enemy, preventing it from casting spells for 6 sec."
+  - name: Stoneform Shoulders
+    id: 13955
+    place: Scholomance
+    from: Kirtonos the Herald
+    chance: 0.23
+    equip_loc: INVTYPE_SHOULDER
+    req_level: 56
+    stats: {Armor: 658, Defense: 7}
+    unscored:
+      - "After entering combat, reduce the next instance of Physical damage taken within 20 sec by 60."
+  - name: Bonechill Hammer
+    id: 14487
+    place: Scholomance
+    from: Ras Frostwhisper
+    chance: 0.15
+    equip_loc: INVTYPE_WEAPON
+    req_level: 57
+    weapon: {min: 68, max: 127, speed: 2.40}
+    stats: {}
+    unscored:
+      - "Chance on hit: Blasts a target for 105 Frost damage."
+  - name: Boneclenched Gauntlets
+    id: 14525
+    place: Scholomance
+    from: Ras Frostwhisper
+    chance: 0.14
+    equip_loc: INVTYPE_HAND
+    req_level: 57
+    stats: {Armor: 404, Strength: 16, Stamina: 15, Defense: 7}
+  - name: Rattlecage Buckler
+    id: 14528
+    place: Scholomance
+    from: Rattlegore
+    chance: 0.13
+    equip_loc: INVTYPE_SHIELD
+    req_level: 57
+    stats: {Armor: 2121, Block value: 39, Stamina: 7, Intellect: 12, Shadow resistance: 7, Spell power: 5}
+    mithril_spike: false
+  - name: Corpselight Greaves
+    id: 14537
+    place: Scholomance
+    from: Rattlegore
+    chance: 0.13
+    equip_loc: INVTYPE_FEET
+    req_level: 57
+    stats: {Armor: 445, Stamina: 20, Shadow resistance: 10, Attack power: 14}
+    unscored:
+      - "+18 Attack Power against Undead."
+  - name: Ebon Hilt of Marduk
+    id: 14576
+    place: Scholomance
+    from: Marduk Blackpool
+    chance: 0.04
+    equip_loc: INVTYPE_WEAPONMAINHAND
+    req_level: 54
+    weapon: {min: 73, max: 137, speed: 2.70}
+    stats: {}
+    unscored:
+      - "Decreases all threat generated by 1%."
+      - "Chance on hit: Corrupts the target, causing 84 damage over 9 sec."
+  - name: Deathbone Girdle
+    id: 14620
+    place: Scholomance
+    from: Trash
+    equip_loc: INVTYPE_WAIST
+    req_level: 56
+    stats: {Armor: 358, Stamina: 15, Intellect: 11, Defense: 9}
+    unscored:
+      - "Set bonuses of Deathbone Guardian"
+  - name: Deathbone Sabatons
+    id: 14621
+    place: Scholomance
+    from: Trash
+    equip_loc: INVTYPE_FEET
+    req_level: 56
+    stats: {Armor: 438, Stamina: 11, Intellect: 14, Defense: 10}
+    unscored:
+      - "Set bonuses of Deathbone Guardian"
+  - name: Deathbone Gauntlets
+    id: 14622
+    place: Scholomance
+    from: Trash
+    equip_loc: INVTYPE_HAND
+    req_level: 56
+    stats: {Armor: 398, Stamina: 14, Intellect: 11, Defense: 10}
+    unscored:
+      - "Set bonuses of Deathbone Guardian"
+  - name: Deathbone Legguards
+    id: 14623
+    place: Scholomance
+    from: Trash
+    equip_loc: INVTYPE_LEGS
+    req_level: 56
+    stats: {Armor: 557, Stamina: 20, Intellect: 14, Defense: 13}
+    unscored:
+      - "Set bonuses of Deathbone Guardian"
+  - name: Deathbone Chestplate
+    id: 14624
+    place: Scholomance
+    from: Trash
+    equip_loc: INVTYPE_CHEST
+    req_level: 56
+    stats: {Armor: 637, Stamina: 16, Intellect: 11, Defense: 17}
+    unscored:
+      - "Set bonuses of Deathbone Guardian"
+  - name: Lightforge Bracers
+    id: 16722
+    place: Scholomance
+    from: "Trash (bind on equip)"
+    equip_loc: INVTYPE_WRIST
+    req_level: 52
+    stats: {Armor: 261, Strength: 8, Agility: 5, Stamina: 10, Intellect: 7}
+    unscored:
+      - "Set bonuses of Lightforge Armor"
+  - name: Lightforge Helm
+    id: 16727
+    place: Scholomance
+    from: Darkmaster Gandling
+    chance: 0.09
+    equip_loc: INVTYPE_HEAD
+    req_level: 57
+    stats: {Armor: 526, Strength: 14, Agility: 7, Stamina: 20, Intellect: 13, MP5: 4}
+    unscored:
+      - "Set bonuses of Lightforge Armor"
+  - name: Helm of Valor
+    id: 16731
+    place: Scholomance
+    from: Darkmaster Gandling
+    chance: 0.1
+    equip_loc: INVTYPE_HEAD
+    req_level: 57
+    stats: {Armor: 526, Strength: 15, Agility: 9, Stamina: 27, Use healing per s: 1.6}
+    unscored:
+      - "Set bonuses of Battlegear of Valor"
+  - name: Boots of Valor
+    id: 16734
+    place: Scholomance
+    from: Kirtonos the Herald
+    chance: 0.22
+    equip_loc: INVTYPE_FEET
+    req_level: 54
+    stats: {Armor: 424, Strength: 9, Agility: 5, Stamina: 20, Defense: 2}
+    unscored:
+      - "Set bonuses of Battlegear of Valor"
+  - name: Hammer of the Vesper
+    id: 18683
+    place: Scholomance
+    from: Trash
+    equip_loc: INVTYPE_WEAPON
+    req_level: 56
+    weapon: {min: 70, max: 131, speed: 2.50}
+    stats: {Strength: 8, Stamina: 12}
+  - name: Phantasmal Cloak
+    id: 18689
+    place: Scholomance
+    from: Jandice Barov
+    chance: 0.13
+    equip_loc: INVTYPE_CLOAK
+    req_level: 57
+    stats: {Armor: 114, Strength: 12, Stamina: 11}
+  - name: Wraithplate Leggings
+    id: 18690
+    place: Scholomance
+    from: Jandice Barov
+    chance: 0.12
+    equip_loc: INVTYPE_LEGS
+    req_level: 57
+    stats: {Armor: 746, Stamina: 20, "Parry (1%)": 1.2}
+  - name: "Dark Advisor's Pendant"
+    id: 18691
+    place: Scholomance
+    from: Vectus
+    chance: 0.03
+    equip_loc: INVTYPE_NECK
+    req_level: 56
+    stats: {Stamina: 9, Intellect: 8}
+    unscored:
+      - "Increases damage done by Shadow spells and effects by up to 20."
+  - name: Death Knight Sabatons
+    id: 18692
+    place: Scholomance
+    from: Marduk Blackpool
+    chance: 0.04
+    equip_loc: INVTYPE_FEET
+    req_level: 54
+    stats: {Armor: 424, Strength: 11, Stamina: 11, Intellect: 11, Spell power: 11}
+  - name: Intricately Runed Shield
+    id: 18696
+    place: Scholomance
+    from: Ras Frostwhisper
+    chance: 0.15
+    equip_loc: INVTYPE_SHIELD
+    req_level: 57
+    stats: {Armor: 2121, Block value: 62, Stamina: 8, Spell power: 6}
+    mithril_spike: false
+  - name: Belt of the Ordained
+    id: 18702
+    place: Scholomance
+    from: "Trash (bind on equip)"
+    equip_loc: INVTYPE_WAIST
+    req_level: 55
+    stats: {Armor: 353, Stamina: 11, Intellect: 14, Spell power: 11}
+  - name: Band of the Steadfast Hero
+    id: 22331
+    place: Scholomance
+    from: Kormok
+    chance: 0.18
+    equip_loc: INVTYPE_FINGER
+    req_level: 57
+    stats: {Strength: 7, Stamina: 12, Defense: 7}
+  - name: Blade of Necromancy
+    id: 22332
+    place: Scholomance
+    from: Kormok
+    chance: 0.18
+    equip_loc: INVTYPE_WEAPONMAINHAND
+    req_level: 57
+    weapon: {min: 28, max: 53, speed: 1.50}
+    stats: {Spell power: 72}
+    unscored:
+      - "Killing a non-trivial enemy has a chance to raise a Skeleton from their corpse for 2 min. (Proc chance: 5%, 2m cooldown)"
+  - name: The Black Helm
+    id: 276071
+    place: Scholomance
+    from: Marduk Blackpool
+    chance: 0.04
+    equip_loc: INVTYPE_HEAD
+    req_level: 54
+    stats: {Armor: 501, Strength: 13, Stamina: 25, Defense: 8}
+  - name: Darrowshire Strongguard
+    id: 14002
+    place: Scholomance
+    from: "Quest: The Lich, Ras Frostwhisper"
+    equip_loc: INVTYPE_SHIELD
+    req_level: 57
+    stats: {Armor: 2153, Block value: 40, Stamina: 8, Nature resistance: 10, Frost resistance: 10, Defense: 5}
+    mithril_spike: false
+  - name: "Mirah's Song"
+    id: 15806
+    place: Scholomance
+    from: "Quest: Kirtonos the Herald"
+    equip_loc: INVTYPE_WEAPON
+    req_level: 55
+    weapon: {min: 50, max: 94, speed: 1.80}
+    stats: {Strength: 9, Agility: 9, Use healing per s: 1.6}
+  - name: Windreaper
+    id: 15853
+    place: Scholomance
+    from: "Quest: Dawn's Gambit"
+    equip_loc: INVTYPE_WEAPON
+    req_level: 57
+    weapon: {min: 63, max: 118, speed: 2.30}
+    stats: {}
+    unscored:
+      - "Chance on hit: Inflicts 21 Nature damage every 2 sec for 10 sec."
+  - name: Spectral Essence
+    id: 13544
+    place: Scholomance
+    from: "Quest: Kirtonos the Herald"
+    equip_loc: INVTYPE_TRINKET
+    req_level: 55
+    stats: {}
+    unscored:
+      - "Use: Releases the spirit from an Undead corpse within 10 yds, laying it to rest and restoring 878 to 988 Health. (5 Min Cooldown)"
+  # Stratholme
+  - name: Scepter of the Unholy
+    id: 13349
+    place: Stratholme
+    from: Baron Rivendare
+    chance: 0.14
+    equip_loc: INVTYPE_WEAPONMAINHAND
+    req_level: 58
+    weapon: {min: 46, max: 86, speed: 2.40}
+    stats: {Stamina: 5, Shadow resistance: 13}
+    unscored:
+      - "Increases damage done by Shadow spells and effects by up to 88."
+  - name: Skullforge Reaver
+    id: 13361
+    place: Stratholme
+    from: Baron Rivendare
+    chance: 0.08
+    equip_loc: INVTYPE_WEAPON
+    req_level: 58
+    weapon: {min: 72, max: 135, speed: 2.50}
+    stats: {}
+    unscored:
+      - "Chance on hit: Drains target for 21 Shadow damage every 1 sec and transfers it to the caster. Lasts for 10 sec."
+  - name: Band of Flesh
+    id: 13373
+    place: Stratholme
+    from: Ramstein the Gorger
+    chance: 0.12
+    equip_loc: INVTYPE_FINGER
+    req_level: 55
+    stats: {Strength: 6, Agility: 3, Stamina: 16, Armor: 40}
+  - name: Crest of Retribution
+    id: 13375
+    place: Stratholme
+    from: Ramstein the Gorger
+    chance: 0.11
+    equip_loc: INVTYPE_SHIELD
+    req_level: 55
+    stats: {Armor: 2057, Block value: 38, Strength: 14, "Block (1%)": 1.2}
+    stats_per_block_damage: 22.5
+    mithril_spike: false
+  - name: Royal Tribunal Cloak
+    id: 13376
+    place: Stratholme
+    from: Magistrate Barthilas
+    chance: 0.15
+    equip_loc: INVTYPE_CLOAK
+    req_level: 54
+    stats: {Armor: 42, Stamina: 5, Intellect: 16, Spell power: 5}
+  - name: Master Cannoneer Boots
+    id: 13381
+    place: Stratholme
+    from: Cannon Master Willey
+    chance: 0.18
+    equip_loc: INVTYPE_FEET
+    req_level: 56
+    stats: {Armor: 438, Strength: 10, Stamina: 21, "Block (1%)": 1}
+  - name: Cannonball Runner
+    id: 13382
+    place: Stratholme
+    from: Cannon Master Willey
+    chance: 0.19
+    equip_loc: INVTYPE_TRINKET
+    req_level: 56
+    stats: {"Hit (1%)": 0.5}
+    unscored:
+      - "Use: Summons a Scarlet Cannon that fires at targets, dealing 85 to 139 Holy damage. This effect deals 2 times as much damage to Undead "
+  - name: Rainbow Girdle
+    id: 13384
+    place: Stratholme
+    from: Hearthsinger Forresten
+    chance: 0.18
+    equip_loc: INVTYPE_WAIST
+    req_level: 53
+    stats: {Armor: 341, Strength: 10, Agility: 8, Stamina: 10, Spirit: 8, Spell power: 12}
+  - name: "Skul's Cold Embrace"
+    id: 13394
+    place: Stratholme
+    from: Skul
+    chance: 0.32
+    equip_loc: INVTYPE_CHEST
+    req_level: 55
+    stats: {Armor: 627, Strength: 19, Stamina: 20, Frost resistance: 10, Defense: 6}
+  - name: Stoneskin Gargoyle Cape
+    id: 13397
+    place: Stratholme
+    from: Stonespine
+    chance: 0.32
+    equip_loc: INVTYPE_CLOAK
+    req_level: 57
+    stats: {Armor: 94, Strength: 7, Agility: 8, Stamina: 14}
+  - name: Vambraces of the Sadist
+    id: 13400
+    place: Stratholme
+    from: Timmy the Cruel
+    chance: 0.18
+    equip_loc: INVTYPE_WRIST
+    req_level: 55
+    stats: {Armor: 274, Strength: 7, Stamina: 8, "Crit (1%)": 1}
+  - name: The Cruel Hand of Timmy
+    id: 13401
+    place: Stratholme
+    from: Timmy the Cruel
+    chance: 0.19
+    equip_loc: INVTYPE_WEAPON
+    req_level: 55
+    weapon: {min: 49, max: 93, speed: 1.80}
+    stats: {}
+    unscored:
+      - "Chance on hit: Steals 85 life from target enemy."
+  - name: Wailing Nightbane Pauldrons
+    id: 13405
+    place: Stratholme
+    from: The Unforgiven
+    chance: 0.18
+    equip_loc: INVTYPE_SHOULDER
+    req_level: 52
+    stats: {Armor: 448, Strength: 14, Stamina: 14, Shadow resistance: 6, Defense: 3}
+  - name: Soul Breaker
+    id: 13408
+    place: Stratholme
+    from: The Unforgiven
+    chance: 0.17
+    equip_loc: INVTYPE_WEAPONMAINHAND
+    req_level: 52
+    weapon: {min: 42, max: 78, speed: 1.60}
+    stats: {}
+    unscored:
+      - "Chance on hit: Target enemy loses 10 health and mana every 1 sec for 10 sec."
+  - name: "Ramstein's Lightning Bolts"
+    id: 13515
+    place: Stratholme
+    from: Ramstein the Gorger
+    chance: 0.12
+    equip_loc: INVTYPE_TRINKET
+    req_level: 55
+    stats: {}
+    unscored:
+      - "Use: Harness the power of lightning to strike the target, stunning them for 2 sec. Stuns players in water for 2 times as long. (5 Min C"
+  - name: "Husk of Nerub'enkan"
+    id: 13529
+    place: Stratholme
+    from: "Nerub'enkan"
+    chance: 0.17
+    equip_loc: INVTYPE_SHIELD
+    req_level: 56
+    stats: {Armor: 2089, Block value: 38, Stamina: 10, Nature resistance: 15, Defense: 2}
+    mithril_spike: false
+  - name: Lightforge Belt
+    id: 16723
+    place: Stratholme
+    from: "Trash (bind on equip)"
+    equip_loc: INVTYPE_WAIST
+    req_level: 53
+    stats: {Armor: 341, Strength: 10, Stamina: 9, Intellect: 15, "Hit (1%)": 0.5, Spell power: 7}
+    unscored:
+      - "Set bonuses of Lightforge Armor"
+  - name: Lightforge Gauntlets
+    id: 16724
+    place: Stratholme
+    from: Timmy the Cruel
+    chance: 0.18
+    equip_loc: INVTYPE_HAND
+    req_level: 54
+    stats: {Armor: 386, Strength: 14, Stamina: 9, Intellect: 5, Spirit: 14}
+    unscored:
+      - "Set bonuses of Lightforge Armor"
+  - name: Lightforge Boots
+    id: 16725
+    place: Stratholme
+    from: Trash
+    equip_loc: INVTYPE_FEET
+    req_level: 54
+    stats: {Armor: 424, Strength: 11, Stamina: 18, Spirit: 9}
+    unscored:
+      - "Set bonuses of Lightforge Armor"
+  - name: Lightforge Legplates
+    id: 16728
+    place: Stratholme
+    from: Baron Rivendare
+    chance: 0.09
+    equip_loc: INVTYPE_LEGS
+    req_level: 56
+    stats: {Armor: 557, Strength: 20, Agility: 9, Stamina: 14, Intellect: 12, MP5: 3}
+    unscored:
+      - "Set bonuses of Lightforge Armor"
+  - name: Legplates of Valor
+    id: 16732
+    place: Stratholme
+    from: Baron Rivendare
+    chance: 0.09
+    equip_loc: INVTYPE_LEGS
+    req_level: 56
+    stats: {Armor: 557, Strength: 23, Agility: 11, Stamina: 15, Spirit: 4, Block value: 17}
+    unscored:
+      - "Set bonuses of Battlegear of Valor"
+  - name: Gauntlets of Valor
+    id: 16737
+    place: Stratholme
+    from: Ramstein the Gorger
+    chance: 0.16
+    equip_loc: INVTYPE_HAND
+    req_level: 54
+    stats: {Armor: 386, Strength: 17, Agility: 3, Stamina: 10, Spirit: 8, Defense: 4}
+    unscored:
+      - "Set bonuses of Battlegear of Valor"
+  - name: "Grand Crusader's Helm"
+    id: 18718
+    place: Stratholme
+    from: Trash
+    equip_loc: INVTYPE_HEAD
+    req_level: 58
+    stats: {Armor: 534, Strength: 16, Stamina: 16, Spirit: 10, Shadow resistance: 10, Spell power: 17}
+  - name: Anastari Heirloom
+    id: 18728
+    place: Stratholme
+    from: Baroness Anastari
+    chance: 0.16
+    equip_loc: INVTYPE_NECK
+    req_level: 55
+    stats: {Stamina: 15}
+    unscored:
+      - "Increases damage done by Shadow spells and effects by up to 11."
+      - "Your spells pierce 2 Magical Resistance."
+  - name: Bone Slicing Hatchet
+    id: 18737
+    place: Stratholme
+    from: Maleki the Pallid
+    chance: 0.18
+    equip_loc: INVTYPE_WEAPON
+    req_level: 57
+    weapon: {min: 48, max: 90, speed: 1.70}
+    stats: {Agility: 13, Stamina: 5}
+    unscored:
+      - "+9 Attack Power against Undead."
+  - name: Chitinous Plate Legguards
+    id: 18739
+    place: Stratholme
+    from: "Nerub'enkan"
+    chance: 0.18
+    equip_loc: INVTYPE_LEGS
+    req_level: 56
+    stats: {Armor: 557, Stamina: 20, Intellect: 20, MP5: 5, Spell power: 7}
+  - name: "Morlune's Bracer"
+    id: 18741
+    place: Stratholme
+    from: "Trash (bind on equip)"
+    equip_loc: INVTYPE_WRIST
+    req_level: 56
+    stats: {Armor: 279, Intellect: 12, Spirit: 11, Spell power: 5}
+  - name: Legplates of Vigilance
+    id: 22328
+    place: Stratholme
+    from: "Sothos and Jarien's Heirlooms"
+    equip_loc: INVTYPE_LEGS
+    req_level: 58
+    stats: {Armor: 575, Stamina: 22, Defense: 15, "Hit (1%)": 1}
+  - name: Gauntlets of Deftness
+    id: 22410
+    place: Stratholme
+    from: Baron Rivendare
+    chance: 0.17
+    equip_loc: INVTYPE_HAND
+    req_level: 58
+    stats: {Armor: 291, Agility: 20, Stamina: 10, Intellect: 6}
+  - name: Helm of the Executioner
+    id: 22411
+    place: Stratholme
+    from: Baron Rivendare
+    chance: 0.17
+    equip_loc: INVTYPE_HEAD
+    req_level: 58
+    stats: {Armor: 534, Strength: 15, Stamina: 23, "Hit (1%)": 1.5}
+  - name: "Ezra's Seal of Authenticity"
+    id: 276396
+    place: Stratholme
+    from: Ezra Grimm
+    chance: 0.28
+    equip_loc: INVTYPE_FINGER
+    req_level: 54
+    stats: {Strength: 9, Stamina: 12, Defense: 3, "Dodge (1%)": 0.5}
+  - name: Scarlet Malice
+    id: 276398
+    place: Stratholme
+    from: Malor the Zealous
+    chance: 0.31
+    equip_loc: INVTYPE_WEAPON
+    req_level: 55
+    weapon: {min: 63, max: 118, speed: 2.30}
+    stats: {Stamina: 10, Attack power: 16}
+    unscored:
+      - "+15 Attack Power against Undead."
+  - name: Plate of the Scarlet Bastion
+    id: 276399
+    place: Stratholme
+    from: Malor the Zealous
+    chance: 0.31
+    equip_loc: INVTYPE_CHEST
+    req_level: 55
+    stats: {Armor: 627, Stamina: 18, MP5: 7, Spell power: 12}
+  - name: Masterwork Crimson Hammer
+    id: 276404
+    place: Stratholme
+    from: Crimson Hammersmith
+    chance: 0.34
+    equip_loc: INVTYPE_WEAPONMAINHAND
+    req_level: 55
+    weapon: {min: 44, max: 82, speed: 2.40}
+    stats: {Stamina: 10, Spirit: 10, Spell power: 42}
+  - name: Lightcrest Hammer
+    id: 276419
+    place: Stratholme
+    from: Crimson Hammersmith
+    chance: 0.31
+    equip_loc: INVTYPE_WEAPON
+    req_level: 55
+    weapon: {min: 66, max: 123, speed: 2.40}
+    stats: {}
+    unscored:
+      - "Chance on hit: Smites a target for 105 Holy damage. Deals 2 times as much damage to Undead."
+  - name: Plague Defiled Buckler
+    id: 276456
+    place: Stratholme
+    from: Black Guard Swordsmith
+    chance: 0.32
+    equip_loc: INVTYPE_SHIELD
+    req_level: 55
+    stats: {Armor: 2057, Block value: 38, Stamina: 8, Nature resistance: 10, Spell power: 13}
+    mithril_spike: false
+  - name: Blood of the Martyr
+    id: 17045
+    place: Stratholme
+    from: "Quest: Aurius' Reckoning"
+    equip_loc: INVTYPE_FINGER
+    req_level: 55
+    stats: {Stamina: 10, Intellect: 10, Spell power: 12}
+  - name: Rune of the Dawn
+    id: 19812
+    place: Stratholme
+    from: "Quest: The Active Agent"
+    equip_loc: INVTYPE_TRINKET
+    req_level: 55
+    stats: {}
+    unscored:
+      - "Increases damage done to Undead by magical spells and effects by up to 46. Allows the acquisition of Scourgestones on behalf of th"
+  - name: Seal of the Dawn
+    id: 13209
+    place: Stratholme
+    from: "Quest: The Active Agent"
+    equip_loc: INVTYPE_TRINKET
+    req_level: 55
+    stats: {}
+    unscored:
+      - "+78 Attack Power against Undead. Allows the acquisition of Scourgestones on behalf of the Argent Dawn."
+  - name: "Smokey's Lighter"
+    id: 13171
+    place: Stratholme
+    from: "Quest: The Great Ezra Grimm"
+    equip_loc: INVTYPE_TRINKET
+    req_level: 55
+    stats: {}
+    unscored:
+      - "Use: Flick the lighter, dealing 210 Fire damage to all enemies in a cone in front of you. Deals 2 times as much damage to Plants. (1 Mi"
+  # The Shaper's Terrace
+  - name: Gargantuan Wristguards
+    id: 280010
+    place: "The Shaper's Terrace"
+    from: Titanosaur
+    chance: 0.49
+    equip_loc: INVTYPE_WRIST
+    req_level: 58
+    stats: {Armor: 287, Stamina: 11, Spirit: 5, "Hit (1%)": 0.8, Attack power: 20}
+  - name: "Talon of Tor'Rel"
+    id: 280012
+    place: "The Shaper's Terrace"
+    from: "Tor'Rel"
+    chance: 0.32
+    equip_loc: INVTYPE_WEAPON
+    req_level: 58
+    weapon: {min: 54, max: 99, speed: 1.80}
+    stats: {Stamina: 5, Attack power: 16}
+  - name: Raptorscale Bulwark
+    id: 280014
+    place: "The Shaper's Terrace"
+    from: "Tor'Rel"
+    chance: 0.31
+    equip_loc: INVTYPE_SHIELD
+    req_level: 58
+    stats: {Armor: 2153, Block value: 40, Strength: 12, Nature resistance: 10, "Parry (1%)": 0.6}
+    mithril_spike: false
+  - name: Octoclaw Chain Boots
+    id: 280017
+    place: "The Shaper's Terrace"
+    from: Venomridge
+    chance: 0.28
+    equip_loc: INVTYPE_FEET
+    req_level: 58
+    stats: {Armor: 255, Agility: 11, Stamina: 16, Intellect: 14}
+  - name: Scaleguard Scimitar
+    id: 280022
+    place: "The Shaper's Terrace"
+    from: Direhorn Matriarch
+    chance: 0.31
+    equip_loc: INVTYPE_WEAPON
+    req_level: 58
+    weapon: {min: 63, max: 119, speed: 2.20}
+    stats: {Stamina: 8, Attack power: 14, Block value: 12}
+  - name: Legplates of Reinforced Crystal
+    id: 280024
+    place: "The Shaper's Terrace"
+    from: Nanaya
+    chance: 0.31
+    equip_loc: INVTYPE_LEGS
+    req_level: 58
+    stats: {Armor: 575, Strength: 18, Stamina: 22, "Crit (1%)": 1}
+  - name: Heartflame Gauntlets
+    id: 280028
+    place: "The Shaper's Terrace"
+    from: Trash
+    equip_loc: INVTYPE_HAND
+    req_level: 58
+    stats: {Armor: 410, Intellect: 14, "Crit (1%)": 1, Spell power: 18}
+  - name: Cinderedge Crescent
+    id: 280029
+    place: "The Shaper's Terrace"
+    from: Trash
+    equip_loc: INVTYPE_WEAPON
+    req_level: 58
+    weapon: {min: 69, max: 129, speed: 2.40}
+    stats: {Stamina: 10, "Crit (1%)": 0.5, Attack power: 14}
+  - name: "Bolt's Charged Eyeball"
+    id: 280032
+    place: "The Shaper's Terrace"
+    from: Trash
+    equip_loc: INVTYPE_TRINKET
+    req_level: 58
+    stats: {}
+    unscored:
+      - "Dealing damage has a chance to deal 60 Nature damage to you or your current target. Deals 3 times as much damage to Dinosaurs. (Pr"
+  - name: Regal Direhorn Drape
+    id: 280045
+    place: "The Shaper's Terrace"
+    from: Direhorn Matriarch
+    chance: 0.32
+    equip_loc: INVTYPE_CLOAK
+    req_level: 58
+    stats: {Armor: 45, Stamina: 11, Spell power: 12, Attack power: 18}
+  - name: Pauldrons of the Stone Guardian
+    id: 287042
+    place: "The Shaper's Terrace"
+    from: "Trash (bind on equip)"
+    equip_loc: INVTYPE_SHOULDER
+    req_level: 56
+    stats: {Armor: 478, Stamina: 12, Spirit: 11, Defense: 6, Attack power: 24}
+  - name: Predaceous Band
+    id: 287043
+    place: "The Shaper's Terrace"
+    from: "Trash (bind on equip)"
+    equip_loc: INVTYPE_FINGER
+    req_level: 55
+    stats: {Stamina: 14}
+    unscored:
+      - "+18 Attack Power against Beasts."
+      - "Movement speed increased by 2% in Forest and Grassland areas."
+  - name: "Predator's Shroud"
+    id: 287044
+    place: "The Shaper's Terrace"
+    from: "Trash (bind on equip)"
+    equip_loc: INVTYPE_CLOAK
+    req_level: 55
+    stats: {Armor: 43, Agility: 9, Stamina: 14, Attack power: 11}
+  - name: Ancient Mattock
+    id: 287045
+    place: "The Shaper's Terrace"
+    from: "Trash (bind on equip)"
+    equip_loc: INVTYPE_WEAPON
+    req_level: 56
+    weapon: {min: 73, max: 136, speed: 2.60}
+    stats: {Stamina: 8, Spirit: 8}
+    unscored:
+      - "Use: Sift through an Un'Goro Dirt Pile. (2 Min Cooldown)"
+  # Upper Blackrock Spire
+  - name: "Teebu's Blazing Longsword"
+    id: 1728
+    place: Upper Blackrock Spire
+    from: Warchief Rend Blackhand
+    equip_loc: INVTYPE_WEAPONMAINHAND
+    req_level: 60
+    weapon: {min: 96, max: 178, speed: 2.90}
+    stats: {}
+    unscored:
+      - "Chance on hit: Blasts a target for 140 Fire damage."
+  - name: Draconian Deflector
+    id: 12602
+    place: Upper Blackrock Spire
+    from: General Drakkisath
+    chance: 0.22
+    equip_loc: INVTYPE_SHIELD
+    req_level: 58
+    stats: {Armor: 2153, Block value: 40, Stamina: 7, Fire resistance: 8, Defense: 10}
+    mithril_spike: false
+  - name: Briarwood Reed
+    id: 12930
+    place: Upper Blackrock Spire
+    from: Jed Runewatcher
+    chance: 0.34
+    equip_loc: INVTYPE_TRINKET
+    req_level: 55
+    stats: {}
+    unscored:
+      - "Increases damage and healing done by magical spells and effects by up to 15. This effect is doubled in Marsh and Swamp areas."
+      - "Unable to be tracked."
+  - name: Warmaster Legguards
+    id: 12935
+    place: Upper Blackrock Spire
+    from: Warchief Rend Blackhand
+    chance: 0.18
+    equip_loc: INVTYPE_LEGS
+    req_level: 58
+    stats: {Armor: 575, Strength: 13, Stamina: 16, "Dodge (1%)": 2, "Parry (1%)": 0.4}
+  - name: "Dal'Rend's Sacred Charge"
+    id: 12940
+    place: Upper Blackrock Spire
+    from: Warchief Rend Blackhand
+    chance: 0.15
+    equip_loc: INVTYPE_WEAPONMAINHAND
+    req_level: 58
+    weapon: {min: 81, max: 151, speed: 2.80}
+    stats: {Strength: 4, "Crit (1%)": 1}
+    unscored:
+      - "Set bonuses of Dal'Rend's Arms"
+  - name: Bloodmoon Cloak
+    id: 12967
+    place: Upper Blackrock Spire
+    from: The Beast
+    chance: 0.19
+    equip_loc: INVTYPE_CLOAK
+    req_level: 58
+    stats: {Armor: 45, Stamina: 17, Arcane resistance: 5, Defense: 3}
+  - name: Brigam Girdle
+    id: 13142
+    place: Upper Blackrock Spire
+    from: General Drakkisath
+    chance: 0.23
+    equip_loc: INVTYPE_WAIST
+    req_level: 58
+    stats: {Armor: 369, Strength: 14, Stamina: 18, "Hit (1%)": 1}
+  - name: Handcrafted Mastersmith Leggings
+    id: 13498
+    place: Upper Blackrock Spire
+    from: Goraluk Anvilcrack
+    chance: 0.22
+    equip_loc: INVTYPE_LEGS
+    req_level: 55
+    stats: {Armor: 548, Strength: 25, Stamina: 12, "Expertise (1%)": 1}
+  - name: Handcrafted Mastersmith Girdle
+    id: 13502
+    place: Upper Blackrock Spire
+    from: Goraluk Anvilcrack
+    chance: 0.21
+    equip_loc: INVTYPE_WAIST
+    req_level: 58
+    stats: {Armor: 519, Strength: 11, Agility: 10, Stamina: 10}
+  - name: Vest of Elements
+    id: 16666
+    place: Upper Blackrock Spire
+    from: General Drakkisath
+    chance: 0.09
+    equip_loc: INVTYPE_CHEST
+    req_level: 58
+    stats: {Armor: 370, Stamina: 13, Intellect: 20, Spell power: 23}
+    unscored:
+      - "Your spells pierce 2 Magical Resistance."
+      - "Set bonuses of The Elements"
+  - name: Lightforge Breastplate
+    id: 16726
+    place: Upper Blackrock Spire
+    from: General Drakkisath
+    chance: 0.1
+    equip_loc: INVTYPE_CHEST
+    req_level: 58
+    stats: {Armor: 657, Strength: 13, Stamina: 21, Intellect: 16, Spirit: 8, "Crit (1%)": 0.5}
+    unscored:
+      - "Set bonuses of Lightforge Armor"
+  - name: Lightforge Spaulders
+    id: 16729
+    place: Upper Blackrock Spire
+    from: The Beast
+    chance: 0.19
+    equip_loc: INVTYPE_SHOULDER
+    req_level: 55
+    stats: {Armor: 470, Strength: 9, Agility: 5, Stamina: 15, Intellect: 10, "Hit (1%)": 0.9}
+    unscored:
+      - "Set bonuses of Lightforge Armor"
+  - name: Breastplate of Valor
+    id: 16730
+    place: Upper Blackrock Spire
+    from: General Drakkisath
+    chance: 0.1
+    equip_loc: INVTYPE_CHEST
+    req_level: 58
+    stats: {Armor: 657, Strength: 15, Agility: 10, Stamina: 24, Spirit: 12}
+    unscored:
+      - "Set bonuses of Battlegear of Valor"
+  - name: Spaulders of Valor
+    id: 16733
+    place: Upper Blackrock Spire
+    from: Warchief Rend Blackhand
+    chance: 0.18
+    equip_loc: INVTYPE_SHOULDER
+    req_level: 55
+    stats: {Armor: 470, Strength: 11, Agility: 9, Stamina: 17, Defense: 4}
+    unscored:
+      - "Set bonuses of Battlegear of Valor"
+  - name: Flame Walkers
+    id: 18047
+    place: Upper Blackrock Spire
+    from: Goraluk Anvilcrack
+    chance: 0.21
+    equip_loc: INVTYPE_FEET
+    req_level: 57
+    stats: {Armor: 251, Stamina: 10, Fire resistance: 18, "Dodge (1%)": 1}
+    unscored:
+      - "Use: Ignore all damage taken from standing or swimming in Lava for 15 sec. (10 Min Cooldown)"
+  - name: "Mastersmith's Hammer"
+    id: 18048
+    place: Upper Blackrock Spire
+    from: Goraluk Anvilcrack
+    chance: 0.22
+    equip_loc: INVTYPE_WEAPONMAINHAND
+    req_level: 55
+    weapon: {min: 44, max: 82, speed: 2.40}
+    stats: {Stamina: 10, "Hit (1%)": 1, Spell power: 68}
+  - name: Draconic Infused Emblem
+    id: 22268
+    place: Upper Blackrock Spire
+    from: General Drakkisath
+    chance: 0.24
+    equip_loc: INVTYPE_TRINKET
+    req_level: 58
+    stats: {Fire resistance: 15}
+    unscored:
+      - "Chance on harmful spellcast to increase your spell damage and healing by up to 35 for 10 sec. This spell damage increase is double"
+  - name: Draconian Aegis of the Legion
+    id: 22336
+    place: Upper Blackrock Spire
+    from: Lord Valthalak
+    chance: 0.24
+    equip_loc: INVTYPE_SHIELD
+    req_level: 58
+    stats: {Armor: 2153, Block value: 40, Stamina: 7, Spell power: 18}
+    mithril_spike: false
+    unscored:
+      - "Increases damage done to Dragonkin by magical spells and effects by up to 9."
+  - name: "Blackhand's Breadth"
+    id: 13965
+    place: Upper Blackrock Spire
+    from: "Quest: For The Horde!"
+    equip_loc: INVTYPE_TRINKET
+    req_level: 55
+    stats: {}
+    unscored:
+      - "Improves your chance to get a Critical Strike with Melee and Ranged attacks by 1.0%."
+      - "Use: Marks your target, increasing your Critical Strike chance against them by 5% for 20 sec. This effect is doubled against Orcs and O"
+  - name: Eye of the Beast
+    id: 13968
+    place: Upper Blackrock Spire
+    from: "Quest: For The Horde!"
+    equip_loc: INVTYPE_TRINKET
+    req_level: 55
+    stats: {"Spell crit (1%)": 1}
+    unscored:
+      - "Use: Increases your Spell Hit chance by 7% for 20 sec. (5 Min Cooldown)"
+  - name: Mark of Tyranny
+    id: 13966
+    place: Upper Blackrock Spire
+    from: "Quest: For The Horde!"
+    equip_loc: INVTYPE_TRINKET
+    req_level: 55
+    stats: {"Dodge (1%)": 1}
+    unscored:
+      - "Use: Increases maximum health by 620 for 15 sec. This effect is doubled in Strongholds and Cities. (5 Min Cooldown)"
+  # Blackrock Spire, trash in either half
+  - name: The Lion Horn of Stormwind
+    id: 14557
+    place: "Blackrock Spire, trash in either half"
+    from: "Trash (bind on equip)"
+    equip_loc: INVTYPE_TRINKET
+    req_level: 58
+    stats: {Defense: 8}
+    unscored:
+      - "When struck in combat has a 5% chance of increasing all party member's armor by 725 for 30 sec. This chance is doubled in Strongho"
+  - name: "Lady Maye's Pendant"
+    id: 14558
+    place: "Blackrock Spire, trash in either half"
+    from: "Trash (bind on equip)"
+    equip_loc: INVTYPE_NECK
+    req_level: 59
+    stats: {Stamina: 10, Intellect: 19, Spell power: 11}
+  - name: Bracers of Valor
+    id: 16735
+    place: "Blackrock Spire, trash in either half"
+    from: "Trash (bind on equip)"
+    equip_loc: INVTYPE_WRIST
+    req_level: 52
+    stats: {Armor: 261, Strength: 7, Agility: 3, Stamina: 14, Spirit: 2, Defense: 2}
+    unscored:
+      - "Set bonuses of Battlegear of Valor"
+  # Other sources
+  - name: "Warder's Wristguards"
+    id: 250583
+    place: Other sources
+    from: Blacksmithing 250
+    equip_loc: INVTYPE_WRIST
+    req_level: 45
+    stats: {Armor: 231, Stamina: 11, Defense: 8, Spell power: 7}
+  - name: "Warder's Sabatons"
+    id: 250563
+    place: Other sources
+    from: Blacksmithing 260
+    equip_loc: INVTYPE_FEET
+    req_level: 47
+    stats: {Armor: 376, Stamina: 13, Defense: 9, Spell power: 14}
+  - name: "Warder's Gloves"
+    id: 250553
+    place: Other sources
+    from: Blacksmithing 255
+    equip_loc: INVTYPE_HAND
+    req_level: 50
+    stats: {Armor: 361, Stamina: 16, Defense: 11, Spell power: 11}
+  - name: "Warder's Waistguard"
+    id: 250573
+    place: Other sources
+    from: Blacksmithing 270
+    equip_loc: INVTYPE_WAIST
+    req_level: 50
+    stats: {Armor: 324, Stamina: 14, Defense: 10, Spell power: 15}
+  - name: Enriched Thorium Helm
+    id: 250597
+    place: Other sources
+    from: "Blacksmithing (bind on pickup)"
+    equip_loc: INVTYPE_HEAD
+    req_level: 58
+    stats: {Armor: 534, Stamina: 21, Defense: 8, Spell power: 23}
+  - name: Stalwart Helm
+    id: 250599
+    place: Other sources
+    from: "Blacksmithing (bind on equip)"
+    equip_loc: INVTYPE_HEAD
+    req_level: 56
+    stats: {Armor: 565, Strength: 12, "Hit (1%)": 2, Spell power: 38}
+  - name: Sageblade
+    id: 22383
+    place: Other sources
+    from: "Blacksmithing (bind on equip)"
+    equip_loc: INVTYPE_WEAPONMAINHAND
+    req_level: 59
+    weapon: {min: 39, max: 73, speed: 1.80}
+    stats: {Stamina: 14, Intellect: 6, "Hit (1%)": 1, Spell power: 94}
+  - name: Greenhammer
+    id: 279261
+    place: Other sources
+    from: "Blacksmithing (bind on equip)"
+    equip_loc: INVTYPE_WEAPON
+    req_level: 60
+    weapon: {min: 76, max: 142, speed: 2.30}
+    stats: {Agility: 8, Stamina: 12, "Hit (1%)": 1}
+  - name: Evergreen Shield
+    id: 279262
+    place: Other sources
+    from: "Blacksmithing (bind on equip)"
+    equip_loc: INVTYPE_SHIELD
+    req_level: 60
+    stats: {Armor: 2468, Block value: 44, Stamina: 16, "Crit (1%)": 1, Spell power: 8}
+    mithril_spike: false
+  - name: Stockade Pauldrons
+    id: 14552
+    place: Other sources
+    from: "World drop (auction house)"
+    equip_loc: INVTYPE_SHOULDER
+    req_level: 50
+    stats: {Armor: 472, Stamina: 20, Defense: 10, Spell power: 12}
+  - name: Hand of Edward the Odd
+    id: 2243
+    place: Other sources
+    from: "World drop (auction house)"
+    equip_loc: INVTYPE_WEAPON
+    req_level: 57
+    weapon: {min: 33, max: 62, speed: 1.60}
+    stats: {Intellect: 13, Spirit: 10, Spell power: 90}
+    unscored:
+      - "Chance on hit: next spell cast within 4 sec is instant"
+  - name: Flurry Axe
+    id: 871
+    place: Other sources
+    from: "World drop (auction house)"
+    equip_loc: INVTYPE_WEAPON
+    req_level: 42
+    weapon: {min: 37, max: 69, speed: 1.50}
+    stats: {}
+    unscored:
+      - "Chance on hit: 1 extra attack"
+  - name: "Uther's Strength"
+    id: 11302
+    place: Other sources
+    from: "World drop (auction house)"
+    equip_loc: INVTYPE_TRINKET
+    req_level: 47
+    stats: {Spell power: 6}
+    unscored:
+      - "2% chance when struck in melee to gain a shield absorbing 216 for 15 sec, chance doubled in Wasteland and Haunted areas"
+  - name: Darkmoon Ring
+    id: 19302
+    place: Other sources
+    from: Darkmoon Faire vendor
+    equip_loc: INVTYPE_FINGER
+    req_level: 50
+    stats: {Stamina: 14, Use healing per s: 2.8}
+  - name: Chains of the Lich
+    id: 23125
+    place: Other sources
+    from: Balzaphon
+    chance: 0.28
+    equip_loc: INVTYPE_NECK
+    req_level: 55
+    stats: {Spell power: 22}
+  - name: "Horn of Ve'han"
+    id: 275736
+    place: Other sources
+    from: "Quest: Work Well Done"
+    equip_loc: INVTYPE_NECK
+    req_level: 54
+    stats: {Stamina: 10, Defense: 5, "Hit (1%)": 1.3}
+  - name: Mark of Resolution
+    id: 17759
+    place: Other sources
+    from: "Quest: Alas, Andorhal"
+    equip_loc: INVTYPE_TRINKET
+    req_level: 50
+    stats: {}
+    unscored:
+      - "Reduces the chance to be hit by Stun and Fear by 1%"
+      - "Use: absorbs 546 to 1014 Physical damage for 10 sec (5 Min Cooldown)"
+  - name: "Defender's Grip Stabilizer"
+    id: 272440
+    place: Other sources
+    from: "125 Tarnished Undermine Real"
+    equip_loc: INVTYPE_TRINKET
+    req_level: 60
+    stats: {Defense: 13}
+    unscored:
+      - "Use: +8% block for 15 sec, doubled in Strongholds and Cities (6 Min Cooldown)"
+  - name: Arcanoweave Cloak
+    id: 272411
+    place: Other sources
+    from: "75 Tarnished Undermine Real"
+    equip_loc: INVTYPE_CLOAK
+    req_level: 60
+    stats: {Armor: 46, Intellect: 8, "Hit (1%)": 1, Spell power: 16}
+  - name: Ring of Awareness
+    id: 272409
+    place: Other sources
+    from: "75 Tarnished Undermine Real"
+    equip_loc: INVTYPE_FINGER
+    req_level: 60
+    stats: {Strength: 8, Stamina: 10, Defense: 9}
+  - name: Soulforge Faceguard
+    id: 226989
+    place: Other sources
+    from: "Quest: Dungeon set upgrade chain"
+    equip_loc: INVTYPE_HEAD
+    req_level: 60
+    stats: {Armor: 556, Stamina: 33, Intellect: 18, Defense: 4, Spell power: 13}
+    unscored:
+      - "Set bonuses of Soulforge Armor"
+  - name: Soulforge Pauldrons
+    id: 226987
+    place: Other sources
+    from: "Quest: Dungeon set upgrade chain"
+    equip_loc: INVTYPE_SHOULDER
+    req_level: 60
+    stats: {Armor: 507, Stamina: 18, Intellect: 12, Defense: 5, "Block (1%)": 1, Spell power: 9}
+    unscored:
+      - "Set bonuses of Soulforge Armor"
+  - name: Soulforge Chestguards
+    id: 226992
+    place: Other sources
+    from: "Quest: Dungeon set upgrade chain"
+    equip_loc: INVTYPE_CHEST
+    req_level: 60
+    stats: {Armor: 684, Stamina: 29, Intellect: 18, Defense: 5, Spell power: 14, "Expertise (1%)": 1.2}
+    unscored:
+      - "Set bonuses of Soulforge Armor"
+  - name: Soulforge Wristguards
+    id: 226985
+    place: Other sources
+    from: "Quest: Dungeon set upgrade chain"
+    equip_loc: INVTYPE_WRIST
+    req_level: 60
+    stats: {Armor: 296, Stamina: 16, Intellect: 8, Defense: 3, Spell power: 6}
+    unscored:
+      - "Set bonuses of Soulforge Armor"
+  - name: Soulforge Handguards
+    id: 226990
+    place: Other sources
+    from: "Quest: Dungeon set upgrade chain"
+    equip_loc: INVTYPE_HAND
+    req_level: 60
+    stats: {Armor: 393, Stamina: 15, Intellect: 11, Defense: 5, "Parry (1%)": 0.8, Spell power: 12}
+    unscored:
+      - "Set bonuses of Soulforge Armor"
+  - name: Soulforge Waistguard
+    id: 226986
+    place: Other sources
+    from: "Quest: Dungeon set upgrade chain"
+    equip_loc: INVTYPE_WAIST
+    req_level: 60
+    stats: {Armor: 380, Stamina: 18, Intellect: 13, Defense: 3, Spell power: 12}
+    unscored:
+      - "Set bonuses of Soulforge Armor"
+  - name: Soulforge Legguards
+    id: 226988
+    place: Other sources
+    from: "Quest: Dungeon set upgrade chain"
+    equip_loc: INVTYPE_LEGS
+    req_level: 60
+    stats: {Armor: 601, Stamina: 24, Intellect: 16, Defense: 9, Block value: 14, Spell power: 16}
+    unscored:
+      - "Set bonuses of Soulforge Armor"
+  - name: Soulforge Sabatons
+    id: 226991
+    place: Other sources
+    from: "Quest: Dungeon set upgrade chain"
+    equip_loc: INVTYPE_FEET
+    req_level: 60
+    stats: {Armor: 470, Stamina: 26, Intellect: 12, Defense: 3, Spell power: 8}
+    unscored:
+      - "Set bonuses of Soulforge Armor"

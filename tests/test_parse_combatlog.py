@@ -1,10 +1,12 @@
-"""Tests of pipeline/parse_combatlog.py: COMBATANT_INFO decoding, boss encounter records and --combatant, and the
-layout of ENVIRONMENTAL_DAMAGE.
+"""Tests of pipeline/parse_combatlog.py: COMBATANT_INFO decoding, boss encounter records and --combatant, the
+layout of ENVIRONMENTAL_DAMAGE, blocks hidden by a full absorb, enemy swings placed in front of or behind you,
+and creatures with the neutral reaction bit.
 
 The sample lines are real lines from Phiir's combat logs (13, 18 and 23 Nov, 6 and 8 Dec 2026), unchanged except
 that the one group member's GUID is replaced by a made-up one. MINI_LOG is a cut of the 6 Dec log
 (Krol'dok Stronghold): the Twilight Commander Zarmok and Overseer Mugg encounters, keeping only lines
-between you and the bosses. No test reads the real log files.
+between you and the bosses. HiddenBlocks, SwingsFromBehind and NeutralCreatures use made-up lines. No test reads
+the real log files.
 """
 import contextlib
 import io
@@ -577,6 +579,214 @@ class EnvironmentalDamageTest(LogTest):
         pr, pulls = self.parse([NOV23[0], NOV23[DIABLO_AT].replace(",Fire,", ",", 1)])
         self.assertEqual(pr.stats["unexpected_layout"], {"ENVIRONMENTAL_DAMAGE (type)": 1})
         self.assertEqual((pulls, pr.me_state), ([], None))
+
+
+GUARD = "Creature-0-6822-209-1000-7272-00001632BB,\"Sandfury Guardian\",0x10a48,0x80000000"
+GUARD2 = "Creature-0-6822-209-1000-7272-00001632BC,\"Sandfury Guardian\",0x10a48,0x80000000"
+PHIIR = "Player-6925-003DB1F8,\"Phiir-Gravesworn-Normal-US\",0x511,0x80000000"
+GUARD_BLOCK = "{},0000000000000000,2000,2000,150,0,1800,0,0,0,1,0,0,0,-6800.00,-2890.00,1446,1.0000,45"
+
+
+class HiddenBlocks(LogTest):
+    """A block whose remainder Light's Fury absorbs is logged as SWING_MISSED ABSORB. The lines follow the log's
+    layout with made-up units and numbers. In the 8 Dec log the spike follows the absorbed swing by 0.009 to
+    0.038 s (docs/parser-validation.md)."""
+
+    @staticmethod
+    def at(ms, body):
+        return f"12/8/2026 21:00:{ms // 1000:02d}.{ms % 1000:03d}-5  {body}"
+
+    def absorbed(self, ms, mob=GUARD):
+        return self.at(ms, f"SWING_MISSED,{mob},{PHIIR},ABSORB,nil,150,150,nil")
+
+    def blocked(self, ms, mob=GUARD):
+        adv = GUARD_BLOCK.format(mob.split(",")[0])
+        return self.at(ms, f"SWING_DAMAGE,{mob},{PHIIR},{adv},60,150,-1,1,0,45,0,nil,nil,nil")
+
+    def special_blocked(self, ms, mob=GUARD):
+        adv = GUARD_BLOCK.format(PHIIR.split(",")[0])
+        return self.at(ms, f"SPELL_DAMAGE,{mob},{PHIIR},11976,\"Strike\",0x1,{adv},90,200,-1,1,0,45,0,nil,nil,nil,ST")
+
+    def spike(self, ms, mob=GUARD):
+        adv = GUARD_BLOCK.format(mob.split(",")[0])
+        return self.at(ms, f"DAMAGE_SHIELD,{PHIIR},{mob},9784,\"Mithril Shield Spike\",0x1,{adv},"
+                           "18,18,-1,1,0,0,0,nil,nil,nil,ST")
+
+    def outcomes(self, *lines):
+        pr, pulls = self.parse([MINI_LOG[0], *lines])
+        self.assertEqual(pr.stats["unexpected_layout"], {})
+        (p,) = pulls
+        return p
+
+    def test_a_spike_after_a_full_absorb_makes_it_a_block(self):
+        p = self.outcomes(self.absorbed(1000), self.spike(1040))
+        self.assertEqual(p["incoming_melee"]["none"], {"block_absorbed": 1})
+        self.assertEqual([r[5] for r in p["incoming_landed"]], ["block_absorbed"])
+        self.assertEqual(p["abilities"]["Mithril Shield Spike"]["hits"], 1)
+
+    def test_a_full_absorb_without_a_spike_stays_an_absorb(self):
+        late = self.outcomes(self.absorbed(1000), self.spike(1200))        # 0.2 s after: past the window
+        self.assertEqual(late["incoming_melee"]["none"], {"absorb_full": 1})
+        other = self.outcomes(self.absorbed(1000), self.spike(1040, GUARD2))   # the spike hit another attacker
+        self.assertEqual(other["incoming_melee"]["none"], {"absorb_full": 1})
+        self.assertEqual([r[5] for r in other["incoming_landed"]], ["absorb_full"])
+
+    def test_a_spike_goes_to_the_block_the_log_shows_first(self):
+        """One spike per block: the spike that answers a logged block or a blocked special is not also read as a
+        block of the absorbed swing beside it."""
+        p = self.outcomes(self.blocked(1000), self.absorbed(1010), self.spike(1040))
+        self.assertEqual(p["incoming_melee"]["none"], {"block_partial": 1, "absorb_full": 1})
+        p = self.outcomes(self.special_blocked(1000), self.absorbed(1010), self.spike(1040))
+        self.assertEqual(p["incoming_melee"]["none"], {"absorb_full": 1})
+        p = self.outcomes(self.blocked(1000), self.absorbed(1010), self.spike(1040), self.spike(1045))
+        self.assertEqual(p["incoming_melee"]["none"], {"block_partial": 1, "block_absorbed": 1})
+
+    def test_hidden_blocks_count_in_the_block_rate(self):
+        lines = [self.blocked(1000), self.spike(1030), self.absorbed(3000), self.spike(3030), self.absorbed(5000),
+                 self.at(7000, f"SWING_MISSED,{GUARD},{PHIIR},DODGE,nil")]
+        pr, pulls = self.parse([MINI_LOG[0], *lines])
+        s = pc.summarize(pulls, pc.load_constants())
+        self.assertEqual(s["block_by_state"]["none"]["blocks"], 2)
+        self.assertEqual(s["block_by_state"]["none"]["n"], 4)
+        self.assertEqual(s["incoming_table_pct"], {"absorb_full": 25.0, "block_absorbed": 25.0,
+                                                   "block_partial": 25.0, "dodge": 25.0})
+
+    def test_no_spike_name_or_window_leaves_the_table_alone(self):
+        consts = pc.load_constants()
+        consts["pulls"] = dict(consts["pulls"], spike_after_block_s=None)
+        pr = pc.Parser(consts)
+        (p,) = pr.run(self.write_log([MINI_LOG[0], self.absorbed(1000), self.spike(1040)]))
+        self.assertEqual(p["incoming_melee"]["none"], {"absorb_full": 1})
+
+
+class SwingsFromBehind(LogTest):
+    """Each enemy swing is placed in front of you or behind you from the positions in the advanced blocks. The lines
+    follow the log's layout with made-up units and numbers; you stand at (0, 0)."""
+
+    at = staticmethod(HiddenBlocks.at)
+
+    def me(self, ms, facing=0.0):
+        """Your own swing: its advanced block is yours."""
+        adv = f"{ME},0000000000000000,5000,5000,700,60,4500,0,0,0,0,2000,2100,0,0.00,0.00,1446,{facing:.4f},47"
+        return self.at(ms, f"SWING_DAMAGE,{PHIIR},{GUARD},{adv},100,120,-1,1,0,0,0,nil,nil,nil")
+
+    @staticmethod
+    def mob_at(mob, x, y):
+        return f"{mob.split(',')[0]},0000000000000000,2000,2000,150,0,1800,0,0,0,1,0,0,0,{x:.2f},{y:.2f},1446,1.0000,45"
+
+    def hit(self, ms, x, y, mob=GUARD, blocked=0):
+        return self.at(ms, f"SWING_DAMAGE,{mob},{PHIIR},{self.mob_at(mob, x, y)},60,150,-1,1,0,{blocked},0,nil,nil,nil")
+
+    def missed(self, ms, kind, mob=GUARD):
+        tail = "ABSORB,nil,150,150,nil" if kind == "ABSORB" else f"{kind},nil"
+        return self.at(ms, f"SWING_MISSED,{mob},{PHIIR},{tail}")
+
+    def spike(self, ms, x, y, mob=GUARD):
+        """The spike's advanced block is the attacker's."""
+        return self.at(ms, f"DAMAGE_SHIELD,{PHIIR},{mob},9784,\"Mithril Shield Spike\",0x1,{self.mob_at(mob, x, y)},"
+                           "18,18,-1,1,0,0,0,nil,nil,nil,ST")
+
+    def arcs(self, *lines):
+        pr, pulls = self.parse([MINI_LOG[0], *lines])
+        self.assertEqual(pr.stats["unexpected_layout"], {})
+        (p,) = pulls
+        return p, {side: p["incoming_arc"][side]["none"] for side in pc.ARCS}
+
+    def test_an_attacker_within_90_degrees_of_your_facing_is_in_front(self):
+        p, arcs = self.arcs(self.me(1000), self.hit(1100, 3, 0), self.hit(1200, 0.5, 3, GUARD2))     # 0 and 80 degrees
+        self.assertEqual(arcs, {"front": {"hit": 2}, "behind": {}})
+        p, arcs = self.arcs(self.me(1000), self.hit(1100, -3, 0), self.hit(1200, -0.5, -3, GUARD2))  # 180 and 99
+        self.assertEqual(arcs, {"front": {}, "behind": {"hit": 2}})
+        self.assertEqual(p["incoming_melee"]["none"], {"hit": 2})
+
+    def test_your_facing_turns_the_arc(self):
+        up = 1.5708                                                   # facing +y
+        p, arcs = self.arcs(self.me(1000, up), self.hit(1100, 0, 3), self.hit(1200, 0, -3, GUARD2))
+        self.assertEqual(arcs, {"front": {"hit": 1}, "behind": {"hit": 1}})
+
+    def test_a_swing_takes_each_units_nearest_position_in_time(self):
+        """A missed swing has no advanced block: the attacker's nearest one places it. Your own nearest block can
+        be the SWING_DAMAGE_LANDED line that follows the swing."""
+        p, arcs = self.arcs(self.me(1000), self.hit(1100, -3, 0), self.missed(1400, "MISS"), self.me(2400),
+                            self.hit(2500, 3, 0), self.missed(2800, "DODGE"))
+        self.assertEqual(arcs, {"front": {"hit": 1, "dodge": 1}, "behind": {"hit": 1, "miss": 1}})
+        p, arcs = self.arcs(self.hit(1000, -3, 0), self.me(1040))
+        self.assertEqual(arcs, {"front": {}, "behind": {"hit": 1}})
+
+    LIMIT = round(1000 * pc.load_constants()["pulls"]["position_max_age_s"])       # ms
+
+    def test_positions_further_away_than_the_limit_leave_the_swing_unplaced(self):
+        late = 1200 + self.LIMIT
+        p, arcs = self.arcs(self.me(1000), self.hit(1100, 3, 0),
+                            self.hit(late, 3, 0),                   # yours: 0.2 s over the limit before, 0.4 s after
+                            self.me(late + self.LIMIT + 400),
+                            self.missed(late + self.LIMIT + 450, "PARRY"))    # the attacker's: 0.45 s over, before
+        self.assertEqual(arcs, {"front": {"hit": 1}, "behind": {}})
+        self.assertEqual(p["incoming_melee"]["none"], {"hit": 2, "parry": 1})
+        consts = pc.load_constants()
+        consts["pulls"] = dict(consts["pulls"], position_max_age_s=None)
+        (p,) = pc.Parser(consts).run(self.write_log([MINI_LOG[0], self.me(1000), self.hit(1100, 3, 0)]))
+        self.assertEqual((p["incoming_arc"]["front"]["none"], p["incoming_melee"]["none"]), ({}, {"hit": 1}))
+
+    def test_a_hidden_block_is_counted_where_the_attacker_stood(self):
+        p, arcs = self.arcs(self.me(1000), self.hit(1100, 3, 0, blocked=45), self.spike(1130, 3, 0),
+                            self.missed(1500, "ABSORB"), self.spike(1530, 3, 0))
+        self.assertEqual(arcs, {"front": {"block_partial": 1, "block_absorbed": 1}, "behind": {}})
+        self.assertEqual(p["incoming_melee"]["none"], {"block_partial": 1, "block_absorbed": 1})
+
+    def test_the_summary_gives_the_share_from_behind_and_the_front_block_rate(self):
+        lines = [self.me(1000), self.hit(1100, 3, 0, blocked=45), self.hit(1200, 3, 0), self.missed(1300, "DODGE"),
+                 self.hit(1400, -3, 0, GUARD2), self.hit(1600 + self.LIMIT, 3, 0)]     # the last one is unplaced
+        pr, pulls = self.parse([MINI_LOG[0], *lines])
+        s = pc.summarize(pulls, pc.load_constants())
+        self.assertEqual(s["incoming_arc"], dict(
+            front=dict(n=3, blocks=1, miss=0, dodge=1, parry=0), behind=dict(n=1, blocks=0, miss=0, dodge=0, parry=0),
+            placed=4, behind_share_pct=25.0, behind_share_se_pct=21.65))
+        self.assertEqual((s["block_by_state"]["none"]["n"], s["block_by_state"]["none"]["blocks"]), (5, 1))
+        self.assertEqual((s["block_by_state_front"]["none"]["n"], s["block_by_state_front"]["none"]["blocks"]), (3, 1))
+
+    def test_pulls_parsed_before_this_have_no_arc(self):
+        pr, pulls = self.parse([MINI_LOG[0], self.me(1000), self.hit(1100, 3, 0)])
+        del pulls[0]["incoming_arc"]
+        s = pc.summarize(pulls, pc.load_constants())
+        self.assertEqual((s["incoming_arc"], s["block_by_state_front"]), ({}, {}))
+
+
+SCARAB = "Creature-0-6822-209-1000-7269-00001632C1,\"Scarab\",0xa28,0x80000000"
+
+
+class NeutralCreatures(LogTest):
+    """A creature with the neutral reaction bit (0x20) keeps that bit while it fights. In the 8 Dec log
+    Zul'Farrak's Scarabs swing at you with flags 0xa28 and 0x10a28 (docs/parser-validation.md). The lines follow
+    the log's layout with made-up units and numbers."""
+
+    guid = SCARAB.split(",")[0]
+
+    def test_reaction_bits(self):
+        for flags, fights in (("0xa48", True), ("0x10a48", True), ("0xa28", True), ("0x10a28", True),
+                              ("0xa18", False), ("0x1111", False), ("nil", False)):
+            self.assertEqual(pc.is_hostile_npc(self.guid, flags), fights, flags)
+        self.assertFalse(pc.is_hostile_npc("Player-6925-0A0B0C0D", "0x548"), "a hostile player is not a creature")
+
+    def test_its_swings_and_your_hits_on_it_are_in_the_pull(self):
+        at, adv = HiddenBlocks.at, GUARD_BLOCK.format(self.guid)
+        pr, pulls = self.parse([
+            MINI_LOG[0],
+            at(1000, f"SWING_MISSED,{SCARAB},{PHIIR},DODGE,nil"),
+            at(2000, f"SWING_DAMAGE,{SCARAB},{PHIIR},{adv},60,150,-1,1,0,45,0,nil,nil,nil"),
+            at(2030, f"DAMAGE_SHIELD,{PHIIR},{SCARAB},9784,\"Mithril Shield Spike\",0x1,{adv},"
+                     "18,18,-1,1,0,0,0,nil,nil,nil,ST")])
+        self.assertEqual(pr.stats["unexpected_layout"], {})
+        (p,) = pulls
+        self.assertEqual({g: a["swings"] for g, a in p["attackers"].items()}, {self.guid: 2})
+        self.assertEqual(p["incoming_melee"]["none"], {"dodge": 1, "block_partial": 1})
+        self.assertEqual(p["abilities"]["Mithril Shield Spike"]["hits"], 1)
+        self.assertAlmostEqual(p["duration_s"], 1.03)
+
+    def test_a_friendly_creature_opens_no_pull(self):
+        pet = SCARAB.replace("0xa28", "0x1111")
+        pr, pulls = self.parse([MINI_LOG[0], HiddenBlocks.at(1000, f"SWING_MISSED,{pet},{PHIIR},DODGE,nil")])
+        self.assertEqual(pulls, [])
 
 
 if __name__ == "__main__":

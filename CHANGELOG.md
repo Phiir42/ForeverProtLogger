@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.5.60 (2026-12-13): the installed build and master in one version
+
+Two builds carried the number 0.5.7: master's, with the talent line, and the one installed on the PC, with
+`/fpl gear`, which went on to 0.5.59. This version holds both. The entries of both follow below.
+
+### In game
+
+@@LUA@@
+- The rotation panel shows the talent line and reads the PC's consumable advice (`AdviceData.lua`) beside the
+  0.5.59 panel. The prep list shows only consumables that are in the bags, as in 0.5.59, so the PC's advice
+  chooses and orders the lines and an advised consumable that is not in the bags gets no line.
+
+### On the PC
+
+- The background refresh builds `AdviceData.lua` and `inputs/gear-plan.md` after the rotation table and publishes
+  them with the other tables of the same build. A failure or a timeout in either step leaves its last output in
+  place and holds back nothing else.
+- The gear model uses master's measured values (enemy swings from behind, Holy Shield and Redoubt at 30% against
+  attackers in front, 1.11 damage spikes per block) together with the installed build's Redoubt proc chance,
+  target Holy resistance and rotation deltas. `build_item_scores.build` takes `adjust_fight` and the overlap
+  arguments.
+
 ## 0.5.59 (2026-12-12)
 
 - Separate zero-threat tanking changes in `/fpl threat` and show both readings around each same-target loss in dungeon reports.
@@ -361,9 +383,154 @@
 
 - The background refresh writes a post-dungeon performance report with recorded damage, mana, tanking samples and casts. It compares individual pulls with timed alternatives and flags replay conflicts.
 
-## 0.5.7 (2026-12-11)
+## 0.5.7 (2026-12-11), the build installed on the PC: gear swaps
 
 - `/fpl gear` and the PC report show the best one or two gear swaps from saved bags and bank for each encounter. They list changes in time to death, threat and Stamina equivalents, along with set bonuses gained or lost.
+
+## 2026-12-11: upgrade plan in the background refresh
+
+Scripts only; the addon is unchanged.
+
+- `fpl_refresh.py` rewrites `inputs/gear-plan.md` on every refresh: `gear_plan.py` with `--harder 5 1.5` on the refresh's export and `config/candidates/levels_48_60.yaml`. A plan step that fails or runs past the step time limit leaves the last plan and holds back nothing else.
+- `gear_plan.py --quiet`, with `--report`, prints one summary line instead of the plan.
+
+## 2026-12-11: gear plan for levels 48 to 60
+
+- `pipeline/gear_plan.py` scores a candidate list and prints an upgrade plan: the dungeons and other sources compared (best item per slot, what you can equip now, expected gain per clear from the drop chances), each one's items that beat the worn item, and the order of upgrades per slot. `--harder LEVELS HIT_SCALE` adds a score against stronger enemies.
+- `config/candidates/levels_48_60.yaml` lists 326 items with Forever stats from Zul'Farrak, Maraudon, Alcaz Prison, Sunken Temple, Blackrock Depths, Dire Maul, Blackrock Spire, Blackmaw Hold, Scholomance, Stratholme and The Shaper's Terrace, plus crafted, vendor and world-drop items. Each item names its place, its source and the drop chance Wowhead lists.
+- `build_item_scores.build` takes `adjust_fight`, a function applied to each encounter's measured fight inputs before scoring.
+
+## 2026-12-11: enemy swings from behind
+
+Scripts and model only; the addon is unchanged. `docs/parser-validation.md` has the measurements.
+
+- An enemy outside your front 180 degrees is never dodged, parried or blocked. The parser places each swing at you
+  in front of or behind you from the positions in the log (`incoming_arc` on a pull; `incoming_arc` and
+  `block_by_state_front` in the summary; `pulls.position_max_age_s`).
+- Model: `FIGHT.BEHIND` (0.14) is the share of swings from behind and is taken out of dodge, parry and block.
+  The single-target scenario uses 0.08. `HS_BLOCK` and `REDOUBT` are 0.30, the tooltips' bonus against enemies in
+  front (0.24 and 0.235 before, fitted over every swing). `SPIKE_PER_BLOCK` is 1.11 with hidden blocks counted
+  (1.21). In the default output's 3-mob pull Dodge and Parry fall from 4.20 to 3.47 per 1%, Block chance from
+  4.09 to 3.13 and Defense from 0.78 to 0.67, so gear scores change for items with those stats.
+- Export (schema 2): `FIGHT.BEHIND` is measured from the pulls' placed swings. `TALENTS.HS_BLOCK` and `REDOUBT`
+  come from the talent tooltips, with the pulls' front-arc fit in the note; without the talent text the front-arc
+  fit is exported. The model ignores the block fits of a schema 1 export, which ran over every swing.
+- `pull_sim.py`: `Encounter.behind_share` rolls each enemy swing as coming from behind on its own random stream.
+  `pull_sim_report.py` passes the export's `BEHIND`.
+
+## 2026-12-11: global cooldown under haste in the pull simulator
+
+Scripts and model only; the addon is unchanged.
+
+- The simulator shortens the global cooldown by the share haste shortens your swing time: 1.30 s at 15% haste,
+  as the Wailing Caverns log shows. An order played under haste fits more casts into a pull. A replay of recorded
+  casts gives the same numbers as before and no longer reports casts 1.30 s apart as made during the global
+  cooldown.
+- `pull_sim_report.py --advise` stopped with a division by zero for a group whose recorded casts take no damage
+  in the simulation (Kresh in Wailing Caverns). The report now gives the damage as a number there.
+
+## 2026-12-11: neutral creatures count as attackers
+
+Scripts and model only; the addon is unchanged. `docs/parser-validation.md` has the counts.
+
+- The parser takes a creature with the neutral reaction bit for an enemy, as it does one with the hostile bit. A
+  neutral creature keeps that bit while it fights, so Zul'Farrak's Scarabs (84 swings on 8 December) and Kresh in
+  Wailing Caverns were in no pull. Attacker counts, swing counts, block rates, damage taken and pull lengths
+  include them from the next export, and a fight against only such creatures is a pull.
+- An export records the rule it was written under (`selection.pull_rules`). For an older export the scripts that
+  pair it with the log again take each pull's attacker count and length from the log. A pull that now starts at
+  another time needs a new export.
+- The rotation report's timed search returns the casts outside the rotation alone for a pull where every kept
+  sequence had spent the mana one of them needs. It stopped the whole report before.
+- The simulator's comparison with the logs is taken again with these attackers: Zul'Farrak threat 1.0% high, melee
+  damage taken 1.3% low, mana at the end 0.2% low.
+
+## 0.5.7 (2026-12-11), master: talent line and the PC's consumables in the prep list
+
+### In game
+
+- The rotation panel names the next talent of the PC's order while a point is unspent, out of combat: "Talent
+  point: Iron Creed 2/3". It compares the order with the newest snapshot's talent ranks, which the addon saves a few
+  seconds after a level-up and after each talent change, so it calls no talent API. A build that has left the order
+  gets no line until the PC searches a new one. `/fpl rotation talents` and "Talent hint" on the settings page turn
+  it off.
+- The prep list in dungeons takes its consumables from the PC when its table is installed: one line for each group
+  of consumables with no buff up, naming the most valuable one in your bags, or with none there the one the PC's
+  buying order holds for that group. Without the table it is the built-in Elixir of Holy Power, Greater Arcane
+  Elixir and food.
+- Prep lines for what your bags hold come before the lines for what they lack.
+
+### On the PC
+
+- `pipeline/advice_data.py` writes `AdviceData.lua` (`FPLAdvice`): `talent_path.py`'s order from the saved build
+  and `consumables.py`'s table by group, each group with the item the buying order holds within `--budget` gold
+  per hour (default 0.5). The talent order is kept in a plan file and searched again when the saved build leaves
+  it, another character is exported, or the character is three levels past the plan's level.
+- `fpl_refresh.py` builds the table after the rotation orders and installs it with the other two. A failed or
+  timed-out advice step leaves the installed table and still installs the gear scores and rotation orders. An
+  addon installed before 0.5.7 doesn't load the table: run `tools\deploy.ps1` once and restart the game.
+  `deploy.ps1` takes `-AdviceData`.
+- The export knows the buffs of the elixirs, flasks, scrolls and potions in `config/consumables.yaml`, and reads
+  any food's Well Fed from its text, so a snapshot taken with one of them up exports with the buff taken off
+  where it stopped on an unknown buff. Elixir of the Mongoose and Elixir of the Grizzly still stop it (their melee
+  crit has no key in the buff table), and the addon's table leaves those two out.
+
+## 2026-12-11: blocks hidden by a full absorb
+
+Scripts only; the addon is unchanged.
+
+- The parser counts a swing logged as absorbed in full as a block (`block_absorbed`) when your shield spike hit
+  the attacker within 0.12 s (`pulls.spike_after_block_s`). Light's Fury absorbing the rest of a blocked swing
+  hides the block from the log. The export's `HS_BLOCK`, `REDOUBT`, `blocks` and `SPIKE_PER_BLOCK` include these
+  blocks from the next refresh: block rates rise and spike hits per block fall.
+
+## 2026-12-11: whole-pull simulator
+
+Scripts and model only; the addon is unchanged. [Pull simulator](docs/model/pull-simulator.md) describes it and
+`docs/parser-validation.md` has the comparison with the logs.
+
+- `model/pull_sim.py` simulates one pull as timed events: each enemy's swings, your white swings and casts,
+  Consecration ticks, Holy Shield charges, Redoubt, Reckoning, Shield Specialization, Light's Fury, Iron Creed,
+  mana with the five-second rule, time without melee, and threat per enemy. Many seeded runs give the mean and
+  the spread.
+- `pipeline/pull_sim_report.py --validate` replays an export's recorded pulls and compares 23 measures with the
+  log. `--advise` plays the recorded pulls with every priority order and picks one per encounter group, and
+  `--addon-data` writes the picks in `RotationData.lua`'s format. Without either it ranks the orders on described
+  pulls, at another character level with `--level`.
+- The simulator's formula table adds Classic's level term to white swing crits (0.04% per point of skill
+  difference), and with formulas it uses the model's pooled Holy Shield and Redoubt block bonuses in place of
+  the export's.
+
+## 2026-12-11: talent order to 60 and consumables by value per gold
+
+- `pipeline/talent_path.py` orders the talent points from the saved build to level 60. It reads the saved talent tree, runs each build through the rotation simulator on 1, 2 and 4 enemies, and picks the order whose builds are worth most summed over the levels. `--drop "Pursuit of Justice"` prices keeping a talent against freeing its points.
+- `pipeline/consumables.py` values the 65 consumables of `config/consumables.yaml` (elixirs, flasks, food, weapon oils, scrolls, potions and armor kits, from Wowhead's Forever tooltips) with the stat model and ranks them by value per gold per hour. Its report lists what to buy in order.
+- `pipeline/auction_prices.py` reads the prices from Auctionator's SavedVariables file (price database version 8).
+
+## 2026-12-11: open model values measured from the logs
+
+Scripts and model only; the addon is unchanged. The measurements are in `docs/parser-validation.md`.
+
+- Holy Strike: the weapon part counts attack power over a 2.4 s swing whatever the weapon's speed
+  (`HSTRIKE_NORM_SPEED`), the whole strike is Holy, and the spell power coefficient is the tooltip's 0.1875. The
+  fitted extra 0.054 per spell power is removed. A weapon's speed no longer changes Holy Strike; only its damage
+  range does. The export takes the weapon part off logged hits at 2.4 s as well, so `HSTRIKE_BASE` from an export
+  made before this change is about 8 too high until the next refresh.
+- Judgement of the Crusader is a model input of its own (`target_holy`): Holy Strike gains 42.9% of its value,
+  the other Holy abilities their spell power coefficient times it, Retribution Aura nothing. The rotation
+  calibration had given Holy Strike its spell power coefficient, +24 to +31 per strike under the 127 debuff
+  where the logs show +54.4.
+- Attack power adds damage per swing at the main-hand weapon's own speed (`W_SPEED`, read from the export's
+  worn weapon). A sheet recorded under a haste buff used its shortened attack speed there.
+- Armor: K = 400 + 85 x attacker level at every level. The branch for level 60 and above (7,285 at 63) is gone;
+  the planner's own figure gives 5,754 at 63. Armor is worth more against level 60+ attackers than before.
+- The model's built-in Holy Strike numbers are rank 6's tooltip (24.9 + 0.1875 x spell power). In the default
+  output spell power's weight falls about 5% (1.66 to 1.58 single target), Strength's rises about 5%, and the
+  others move 4% or less.
+- The export's Improved Righteous Fury check compares swings taken under Iron Creed's aura apart and reports the
+  aura's own reduction (`checks.imp_rf.with_iron_creed`): 2% at rank 1.
+- `workflow/IN_GAME_CHECKS.md` lists what the logs can't give yet: Iron Creed's later ranks, the Flurry Axe proc
+  rate, a healing-only item.
 
 ## 0.5.6 (2026-12-10): movement and swim speed
 
