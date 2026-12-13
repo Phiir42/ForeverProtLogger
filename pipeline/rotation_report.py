@@ -990,6 +990,9 @@ def complete_profiles(result, character, enemies=None, sessions=None):
     cumulative = rotation_cumulative.build(
         sessions, character.char["LEVEL"],
         lambda mobs, enemy: rules_at(30, mobs, enemy)[0]) if sessions else None
+    if cumulative:
+        import live_encounters
+        live_encounters.refine(character, sessions, cumulative)
     bands = cumulative["bands"] if cumulative else {}
     reserve = 0
     for label, mobs, seconds in (("1 attacker", 1, 12), ("Single boss", 1, 45),
@@ -1033,14 +1036,15 @@ def complete_profiles(result, character, enemies=None, sessions=None):
             profiles[label] = dict(priority=order, reserve=best[2], pulls=[], theory=True,
                                    model_seconds=seconds, model_mobs=mobs)
     for label, band in bands.items():
-        order = list(band["choice"]["priority"])
+        selected = live_encounters.choice(band)
+        order = list(selected["priority"])
         if HAMMER in character.spells:
             order.append(HAMMER)        # no measured value yet: last, so it never displaces a measured ability
         names = [label] if label != "Single boss" else [n for n in profiles if not ATTACKERS.fullmatch(n)]
         for name in names:
             base = profiles.get(name) or dict(pulls=[], theory=True, model_seconds=band["seconds"],
                                               model_mobs=band["mobs"])
-            profiles[name] = dict(base, priority=order, reserve=band["choice"]["reserve"])
+            profiles[name] = dict(base, priority=order, reserve=selected["reserve"])
     return dict(result, profiles=profiles, plans=plans, encounter_plans=measured, opening_plans=openings,
                 lifetimes=rotation_cumulative.lifetimes(sessions, character.char["LEVEL"]), cumulative=cumulative)
 

@@ -54,12 +54,17 @@ def sample_blocks(ch, base, fight, summary, choice, runs):
     base = calibrated(base, summary)
     policy = replay.policy_for(choice["priority"], choice["reserve"], base.spells)
     for i, shape in enumerate(summary["shapes"]):
-        _, enc, start = replay.described_pull(base, fight, shape["mobs"], shape["seconds"], shape["start"],
-                                              first_death=1)
+        if "roster" in shape:
+            sheet, enc, start = dynamic_case(base, dict(fight, **summary["fight"]), shape)
+        else:
+            sheet, enc, start = replay.described_pull(base, fight, shape["mobs"], shape["seconds"], shape["start"],
+                                                      first_death=1)
         if choice["crusader"]:
             start = replace(start, seal=ps.CRUSADER)
         for j in range(runs):
-            ps.Pull(base, enc, start, policy, seed=i * runs + j, block_samples=samples).run()
+            result = ps.Pull(sheet, enc, start, policy, seed=i * runs + j, block_samples=samples).run()
+            if "roster" in shape:
+                enemy_health.require_kill(result, enc)
     if not samples or fight["MOB_RAW_HIT"] <= 0:
         return None, 0
     k = ch.model.armor_constant(fight["MOB_LVL"])
@@ -133,8 +138,14 @@ def orders(ch, sessions):
         r = rt.rules_for(ch, ch.formula_data(fight), fight, haste=rt.typical_haste(ch.data))[0]
         return replace(r, wisdom=None, actions={k: v for k, v in r.actions.items() if k != "Seal of Wisdom"})
 
-    bands = history.build(sessions, level, rules)["bands"]
-    return summaries, bands
+    import live_encounters
+    cumulative = history.build(sessions, level, rules)
+    live_encounters.refine(ch, sessions, cumulative)
+    for name, row in cumulative["bands"].items():
+        if row.get("event") and not row["event"]["faults"]:
+            summaries[name] = enemy_health.summary_for(history.weigh(sessions, level), level, name)
+            row["choice"] = live_encounters.choice(row)
+    return summaries, cumulative["bands"]
 
 
 def pack_blocks(ch, sessions):
@@ -149,7 +160,7 @@ def pack_blocks(ch, sessions):
         setup = replay.setup_for(ch, fight)[0]
         response, count = sample_blocks(ch, setup, fight, summaries[band], row["choice"], BLOCK_RUNS)
         if response:
-            out[band] = response, count
+            out[band] = response, count, summaries[band]["pulls"] if "roster" in summaries[band]["shapes"][0] else 0
     return out
 
 

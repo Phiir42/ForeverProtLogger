@@ -538,7 +538,7 @@ def build(data, db, consts, paths=None, formulas=False, extra_bags=(), adjust_fi
             from rotation_theory import with_formulas
             state = model_modes.merged(model, data, "buff_independent")[0]
             scored = with_formulas(data, snap, state["CHAR"], fight.get("MOB_LVL") or state["FIGHT"]["MOB_LVL"])
-        response, count = (block_samples or {}).get(label, (None, 0))
+        response, count, *dynamic = (block_samples or {}).get(label, (None, 0))
         if history and response:
             scored = dict(scored, _block_response=response)
         if label == "5+ attackers":
@@ -577,6 +577,8 @@ def build(data, db, consts, paths=None, formulas=False, extra_bags=(), adjust_fi
             profiles[-1]["enemy_history"] = dict(pulls=history["pulls"], weight=history["weight"])
             if count:
                 profiles[-1]["enemy_history"]["simulated_blocks"] = count
+                if dynamic and dynamic[0]:
+                    profiles[-1]["enemy_history"]["finite_pulls"] = dynamic[0]
         if floored:
             profiles[-1]["survival_floor"] = model.FLOOR_SHARE
         if result.get("weapon_preview"):
@@ -676,6 +678,8 @@ def report(cache, overlaps=None):
             rows.append("Starting mana and duration use the cumulative rotation sample. The table counts export pulls.")
             if h.get("simulated_blocks"):
                 rows.append(f"Block damage and Retribution Aura use {h['simulated_blocks']:,} simulated blocks.")
+                if h.get("finite_pulls"):
+                    rows.append(f"The simulation sampled {h['finite_pulls']} pulls with verified enemy death times.")
     for p in profiles:
         if p.get("survival_floor"):
             rows.extend(["", f"{p['label']}: absorbs and block healing cover the modeled incoming damage. Scored with "

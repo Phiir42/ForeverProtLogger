@@ -1,5 +1,14 @@
 # Changelog
 
+## 2026-12-13: live pack simulations and replay corrections
+
+- Gear tables sample block outcomes during fights with finite enemy HP. Rotation tables compare
+  nearby priorities and Holy Shield reserves in the same fights.
+- Combat replay uses recorded attack direction, swing size, armor and target switches. Both
+  models cap physical damage reduction from armor at 75%.
+- The health audit checks displayed damage against consecutive HP readings and measures the
+  effect of replaying recorded Touch of the Grave and Hammer of Wrath hits.
+
 ## 2026-12-13: enemy health and death timing
 
 - Dungeon history records maximum HP, attacks, healing and killing blows for each enemy.

@@ -3,9 +3,13 @@ import tempfile
 import unittest
 from dataclasses import replace
 from pathlib import Path
+from unittest.mock import patch
 
 import checkout_paths  # noqa: F401
+import dungeon_history
 import enemy_health as health
+import live_encounters as live
+from forever_prot_weights_model import physical_share
 import pull_sim as ps
 import rotation_observations as ro
 from test_pull_sim import mobs, one, setup
@@ -81,3 +85,67 @@ class Health(unittest.TestCase):
         self.assertIsNone(health.replay_death(dict(enemy, hp=101)))
         self.assertFalse(health.reproducible(dict(enemies=[dict(enemy, hp=50)])))
         self.assertFalse(health.complete(dict(enemies=[dict(enemy, hp=None)])))
+
+    def test_display_rounding_needs_adjacent_samples_and_one_side(self):
+        enemy = dict(health=[dict(t=0, hp=100), dict(t=1, hp=88), dict(t=2, hp=81)])
+        hits = [(1, True, 6, -1), (1, True, 4, -1), (2, True, 6, -1)]
+        self.assertEqual(dungeon_history.health_deltas(enemy, hits, []), [(1, 2), (2, 1)])
+        hits[1] = (1, False, 4, -1)
+        self.assertEqual(dungeon_history.health_deltas(enemy, hits, [(2, 1, None)]), [])
+        hits.insert(2, (1.5, False, 1, -1))
+        self.assertEqual(dungeon_history.health_deltas(enemy, hits, []), [])
+
+    def test_geometry_overrides_only_known_attempts(self):
+        pack = mobs(swing_times=(1, 2, 3), behind=(False, True, None), leave=4)
+        char = setup(char=dict(BLOCK=100))
+        result = one(char, ps.Encounter(mobs=pack, behind_share=1))
+        self.assertEqual(result.counts["behind"], 2)
+        self.assertEqual(result.counts["swings_in"], 3)
+
+    def test_extreme_armor_cap_in_both_models(self):
+        char = setup(char=dict(W_MIN=100, W_MAX=100, CRIT=0))
+        self.assertEqual(physical_share(1037000, 48), .25)
+        enc = ps.Encounter(mobs=mobs(armor=1037000, leave=.5, swing_times=()))
+        self.assertEqual(one(char, enc).damage_by_source["white"], 25)
+
+    def test_replay_only_hits_do_not_change_live_rates(self):
+        curve = ps.PartyDamage((2,), (50,), 3, 10)
+        target = mobs(guid="a", party=curve)[0]
+        hits = [dict(target=t, name=n, amount=20, t=1)
+                for t, n in [("a", "Touch of the Grave"), ("a", "Melee"), ("b", "Hammer of Wrath")]]
+        replay = health.with_recorded_hits(target, hits)
+        self.assertEqual(replay.party.delivered(4), 80)
+        self.assertEqual(target.party.delivered(4), 60)
+
+    def test_live_rule_prioritizes_total_damage_and_keeps_uncertain_ties(self):
+        base = dict(taken=100, value=100, dps=10)
+        for challenger, wins in [(dict(taken=108, value=1000), False), (dict(taken=90, value=1), True),
+                                 (dict(taken=99, value=105), False), (dict(taken=100, value=120), True)]:
+            challenger["dps"] = 10
+            self.assertIs(live.select([base, challenger]), challenger if wins else base)
+        self.assertIs(live.select([base, dict(taken=104, value=120, dps=15)]), base)
+        faster = dict(taken=100, value=100, dps=12)
+        self.assertIs(live.select([base, faster]), faster)
+        row = dict(choice=base, event=dict(faults=["Holy Shield"], choice=challenger))
+        self.assertIs(live.choice(row), base)
+
+    def test_weighted_confirmation_can_reject_a_sampled_priority(self):
+        initial = (ps.JUDGE, ps.SWIFT, ps.SHIELD, ps.FURY, ps.STRIKE)
+        choice = dict(priority=initial, reserve=False)
+        cases = [(1., (setup(), None, None))]
+
+        def measured(cases, key, price, runs, seed):
+            order, reserve = key
+            return dict(priority=order, reserve=reserve, taken=100, seconds=10, spend=0, threat=100,
+                        value=100 if ps.GROUND in order else 80, dps=10)
+
+        for value, accepted in [(60, False), (100, True)]:
+            def confirm(old, new):
+                return [dict(measured(cases, k, 0, 1, 0), value=v) for k, v in [(old, 80), (new, value)]]
+
+            with patch.object(live, "measure", measured):
+                event = live.compare(cases, choice, 0, confirm)
+            self.assertTrue(event["agree"])
+            self.assertIsNotNone(event["verification"])
+            self.assertEqual(ps.GROUND in live.choice(dict(event=event))["priority"], accepted)
+            self.assertEqual(ps.GROUND in event["without"], accepted)

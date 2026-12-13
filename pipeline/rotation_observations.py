@@ -269,6 +269,7 @@ class _Pull:
         self.length = native["duration_s"]
         self.end = self.start + timedelta(seconds=self.length)
         self.targets = dict(native.get("attackers", {}))
+        self.sides = native.get("_swing_sides", ())
         self.activity = defaultdict(list)
         self.health_events = defaultdict(list)
         self.heals = defaultdict(list)
@@ -352,6 +353,14 @@ class _Pull:
             readings = self.landed.get(key, ())
             if len(hits) == len(readings) == 1 and readings[0] is not None and readings[0] >= 0:
                 hits[0]["defender_armor"] = readings[0]
+        swings = self.events["incoming"]
+        hits = [h for h in self.events["incoming_damage"] if h["event"] in SWING_EVENTS]
+        if len(swings) == len(self.sides) and all(h["target"] == g for h, (g, _) in zip(swings, self.sides)):
+            for swing, (_, behind) in zip(swings, self.sides):
+                swing["behind"] = behind
+        if len(hits) == len(swings):
+            for swing, hit in zip(swings, hits):
+                swing["defender_armor"] = hit.get("defender_armor")
         targets = {}
         for guid, info in self.targets.items():
             activity = self.activity[guid]

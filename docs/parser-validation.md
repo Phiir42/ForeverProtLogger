@@ -1,5 +1,116 @@
 # parse_combatlog.py vs the stat-weight doc (2026-12-08)
 
+## Damage and death timing by cause, 13 December 2026
+
+### All dungeon records
+
+The archive contained 1,146 dungeon pulls in 23 of 32 sessions. Of 50,814 incoming swings,
+44,516 were from the front, 6,208 from behind and 90 had no usable position.
+The parser uses the nearest positions within the configured age and the sign of the dot
+product between the player's facing and the direction to the attacker. The front had
+10,982 blocks (24.7%), 2,894 dodges and 2,844 parries. Behind had 104 blocks (1.7%), 56
+dodges and 50 parries. Position readings can be stale. Use the observed direction for each
+attempt and the profile probability only for missing positions or later simulated swings.
+No observed hit or block decision is forced on a candidate.
+
+For enemies with usable HP and a final kill, 48,258 damage batches removed 50,024 more
+HP than displayed. Compare two consecutive HP readings when only one side dealt damage,
+there was no intervening heal, every hit was nonlethal and the difference was positive
+and no greater than one point per hit. Only assign the measured difference. Mixed batches,
+missing readings and larger discrepancies remain unexplained. The test preserves full
+killing blow amounts and never fits starting HP to the final damage total.
+
+Of 4,494 deaths, the correction recovered 454 exact times and lost 14 previous matches.
+There were 4,221 exact, 55 early and 218 unreached deaths. Whole pulls reproducing every
+death increased from 559 to 726 of 890 complete pulls. At level 49, 596 of 968 eligible pulls
+reproduced every death. These checks use recorded player hits, so they measure accounting
+accuracy. The following tests generate the player's damage.
+
+### Recorded character and casts
+
+The 9 December Zul'Farrak export with the intact backup had 12 complete pulls and 61 enemies
+in 17 matched pulls. The comparison uses 300 trials per pull and identical seeds. Observed
+damage was 41,771. Each row retains the changes above it. The first row already includes
+the HP correction. The old archive without that correction predicted 39,240.
+
+| Simulation inputs | Total damage error | Mean absolute damage error per pull |
+|---|---:|---:|
+| Average facing, armor and hit size, first switches only | −2,578 | 324 |
+| Recorded direction | −1,143 | 242 |
+| Recorded defender armor where available | −969 | 255 |
+| Individual enemy base hits where available | −1,005 | 254 |
+| Later melee target switches | −849 | 241 |
+
+Facing explains most of the aggregate improvement. On pull 49, 32 of 55 swings came from
+behind versus the previous 14% assumption. Armor improved the aggregate but worsened the
+average absolute error. The final simulation predicted 40,922 damage (2.0% low). Mean
+absolute error divided by mean observed damage was 6.93%. The equivalent error in modeled
+threat was 6.36%. Threat here uses the game's modeled multipliers, without independent
+evidence of aggro changes. On the fixed-lifetime control across all 17 pulls, melee damage
+was 57,232 against 57,039 with 7.5% typical error per pull.
+
+Mean absolute enemy death-time error fell from 1.76 to 1.54 seconds and last-kill error from
+1.59 to 0.90 seconds. Mean signed error increased from +0.80 to +1.16 seconds. Replaying
+the logged Touch of the Grave and Hammer of Wrath hits separately reduced the absolute
+errors to 1.48 and 0.65 seconds but predicted 40,681 damage. This conditional test supplies
+damage from the log and cannot validate a future proc or execute. Those spells accounted
+for 266,574 and 17,896 displayed damage respectively across all recorded dungeon pulls.
+
+### Extreme armor and a second dungeon
+
+Seven Ghamoo-ra records had 1,037,000 armor. The uncapped formula left a simulated enemy
+alive after 300 seconds. Across three sessions, 145 normal unblocked white hits with no
+absorption or resistance dealt 25.08% of base in total. All 145 were within one point of
+base divided by four. The two Vault Warder records above 10,000 armor had no qualifying
+white hits. Cap armor reduction at 75% for attacks in either direction.
+
+The 12 December Blackfathom Deeps export had 14 complete pulls and 20 enemies. Only a
+later level 49 sheet was available for the comparison with the level 48 run. Across 300
+trials per pull the simulation predicted 2,275 damage against 1,963 observed, with 7.74
+seconds mean absolute death-time error. Supplying the two omitted abilities reduced that
+error to 1.88 seconds and predicted 1,796 damage. This is a sensitivity test using a different
+sheet. It does not establish accuracy for low-level solo encounters.
+
+### Live pack table checks
+
+The builders start with the cumulative formula order. They compare total damage per completed
+pull before modeled threat per second, priced for mana spent, then damage per second.
+The existing 2% maximum survival trade still applies. As a judgement use an 8% decision
+margin for reversing a choice on survival alone, then for distinguishing net threat and damage
+rates. This rounds up the 7.5% melee error and the 6.93% and 6.36% errors above. It is not
+a confidence bound. The Blackfathom projection cannot validate this margin on a different
+character. Require agreement across two sets of four paired trials per shape, at least two
+sessions and the cumulative minimum weight. A change must also beat the incumbent across
+every qualifying pull, weighted by level, with 40 fresh paired trials per pull.
+
+The level 49 snapshot 152 build used the following samples. The first stage samples 24
+durations per group. The gear builder samples blocks over 40 trials per shape using the
+accepted priority. The block samples include the Light's Fury pool at each block. Incoming
+spells compete for the same pool. The model still evaluates marginal gear stats with the
+rate formula, so a disagreement over a stat is not resolved by the block sample alone.
+
+| Pack | Eligible | Exact | Sessions | Weighted | Simulated blocks |
+|---|---:|---:|---:|---:|---:|
+| One | 138 | 81 | 12 | 5.80 | 1,893 |
+| Two to four | 377 | 260 | 15 | 56.80 | 9,610 |
+| Five or more | 328 | 196 | 14 | 56.01 | 29,672 |
+
+Both sample batches proposed adding Consecration on a single attacker. The independent
+comparison across 81 pulls rejected that change. Net TPS subtracts the cumulative mana
+price (2.21 threat per mana here) times net mana spent per second.
+
+| Single attacker with Fury prepaid | Damage taken | Mana spent | TPS | Net TPS | DPS |
+|---|---:|---:|---:|---:|---:|
+| Judgement, Swift Judgement, Holy Shield, Holy Strike, refresh Fury | 116.9 | 258 | 327.1 | 282.5 | 108.3 |
+| Same priority followed by Consecration | 115.8 | 660 | 378.6 | 258.8 | 123.5 |
+
+The survival difference was under 1%. The extra 402 mana reduced net threat by 8.4%.
+A separate set of 40 trials per pull with a different seed range gave 283.7 versus 258.8
+net TPS. Both larger packs retained their original order and reserve. All four cumulative
+checks and the three finite HP removal checks passed. The generated rotation table for
+snapshot 152 matched the installed table byte for byte. The boss band retains the formula
+order. The new table builders have not been verified in game.
+
 ## Enemy health and kill timing, 13 December 2026
 
 ### Recorded events
