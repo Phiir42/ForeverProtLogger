@@ -171,7 +171,7 @@ class RefreshFiles(unittest.TestCase):
 
         self.process.side_effect = reject
         self.assertEqual(self.check(), (fr.mtime_of(self.sv), fr.NO_FAILURES))
-        self.assertEqual(self.process.call_count, 4)
+        self.assertEqual(self.process.call_count, 5)   # the fifth exports the other run at this level for pooling
         self.assert_previous(self.work, self.inputs, self.addon)
 
     def test_missing_reference_preserves_both_tables_but_writes_performance(self):
