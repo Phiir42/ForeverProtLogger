@@ -587,10 +587,9 @@ def pick(rows, ceiling=None, close=0.005):
                key=lambda r: (r["taken"], -r["threat"], r["order"], r["reserve"]))
 
 
-def advise(data, db, consts, paths, formulas=True, runs=30, seed=0, which="recorded", overrides=None):
-    """Per encounter group of the export: the recorded pulls played with every priority order, and the pick."""
-    ch = theory.Character(data, db, consts, which=which, overrides=overrides)
-    matched, prepared = prepared_pulls(ch, data, db, consts, paths, formulas)
+def group_advice(matched, prepared, runs=30, seed=0):
+    """(zone, {group: profile}) for prepared_pulls()' pulls: each encounter group's recorded pulls played with
+    every priority order, and the pick."""
     by_pair = {(row["saved"]["log"], row["saved"]["index"]): row for row in prepared}
     zone, groups = gear.encounter_groups(matched)
     profiles = {}
@@ -601,11 +600,9 @@ def advise(data, db, consts, paths, formulas=True, runs=30, seed=0, which="recor
             continue
         cases, recorded = [], []
         for r in rows:
-            setup = r["setup"]
-            # Casts outside the rotation keep their recorded times whatever the order.
-            fixed = [c for c in r["casts"] if c[1] not in MODELED and (setup.spells[c[1]].family or c[1]) != GROUND]
-            cases.append((setup, r["encounter"], r["start"], fixed))
-            recorded.append(ps.simulate(setup, r["encounter"], r["start"], casts=r["casts"], runs=runs, seed=seed))
+            cases.append((r["setup"], r["encounter"], r["start"], fixed_casts(r)))
+            recorded.append(ps.simulate(r["setup"], r["encounter"], r["start"], casts=r["casts"], runs=runs,
+                                        seed=seed))
         actual = _score(recorded)
         single = all(len(enc.mobs) == 1 for _, enc, _, _ in cases)
         ranked, tested = rank(cases, single=single, runs=runs, seed=seed)
@@ -615,8 +612,23 @@ def advise(data, db, consts, paths, formulas=True, runs=30, seed=0, which="recor
         matched_rows, _ = rank(cases, single=single, runs=runs, seed=seed, floors=floors)
         profiles[name] = dict(priority=list(best["order"]), reserve=best["reserve"], best=best, recorded=actual,
                               ranked=ranked, tested=tested, pulls=[r["saved"]["index"] for r in rows],
+                              pairs=[(r["saved"]["log"], r["saved"]["index"]) for r in rows],
                               mana_matched=pick(matched_rows, ceiling=actual["taken"]),
                               seconds=sum(r["trace"]["length"] for r in rows))
+    return zone, profiles
+
+
+def fixed_casts(row):
+    """A prepared pull's casts outside the rotation, which keep their recorded times whatever the order."""
+    spells = row["setup"].spells
+    return [c for c in row["casts"] if c[1] not in MODELED and (spells[c[1]].family or c[1]) != GROUND]
+
+
+def advise(data, db, consts, paths, formulas=True, runs=30, seed=0, which="recorded", overrides=None):
+    """Per encounter group of the export: the recorded pulls played with every priority order, and the pick."""
+    ch = theory.Character(data, db, consts, which=which, overrides=overrides)
+    matched, prepared = prepared_pulls(ch, data, db, consts, paths, formulas)
+    zone, profiles = group_advice(matched, prepared, runs, seed)
     return dict(zone=zone, snapshot=data["snapshot"]["id"], level=ch.char["LEVEL"],
                 combat_levels=data["selection"]["pull_levels"], profiles=profiles, runs=runs, formulas=formulas)
 
@@ -653,32 +665,38 @@ def advice_lines(result):
              "mana down to nothing, so read its gain over your casts as an upper limit. The mana-matched line is "
              "the same search where every cast must leave the mana your recorded casts ended that pull with.", ""]
     for name, p in result["profiles"].items():
-        best, actual, seconds = p["best"], p["recorded"], p["seconds"]
-        se = (best["threat_se"] ** 2 + actual["threat_se"] ** 2) ** 0.5 / actual["threat"]
-        count = f"{len(p['pulls'])} pull" + ("" if len(p["pulls"]) == 1 else "s")
-        lines += [f"## {name} ({count}, {seconds:.0f} s)", "",
-                  f"Pick: **{order_text(best['order'])}**"
-                  + (", keeping Holy Shield's mana before Consecration." if best["reserve"] else "."),
-                  f"Against your recorded casts: threat {best['threat'] / actual['threat'] - 1:+.1%} "
-                  f"(+/- {se:.1%}), {_taken_text(best, actual)}, "
-                  f"{best['mana_end'] / len(p['pulls']):.0f} mana left per pull "
-                  f"({actual['mana_end'] / len(p['pulls']):.0f} recorded).", "",
-                  "| Order | Threat per second | vs recorded | Damage taken per second | vs recorded | "
-                  "Mana left, all pulls | Time out of mana |", "|---|---:|---:|---:|---:|---:|---:|",
-                  f"| Your recorded casts | {_row_cells(actual, actual, seconds)} |"]
-        for r in p["ranked"][:6]:
-            mark = " (pick)" if r is best else ""
-            keep = ", Holy Shield mana kept" if r["reserve"] else ""
-            lines.append(f"| {order_text(r['order'])}{keep}{mark} | {_row_cells(r, actual, seconds)} |")
-        if best not in p["ranked"][:6]:
-            keep = ", Holy Shield mana kept" if best["reserve"] else ""
-            lines.append(f"| {order_text(best['order'])}{keep} (pick) | {_row_cells(best, actual, seconds)} |")
-        m = p["mana_matched"]
-        lines += ["", f"Mana-matched: {order_text(m['order'])}"
-                  + (", Holy Shield mana kept" if m["reserve"] else "")
-                  + f": threat {m['threat'] / actual['threat'] - 1:+.1%}, {_taken_text(m, actual)}, "
-                  f"{m['mana_end'] / len(p['pulls']):.0f} mana left per pull.",
-                  f"{p['tested']} orders tested.", ""]
+        lines += profile_lines(name, p)
+    return lines
+
+
+def profile_lines(name, p, heading="##"):
+    """One encounter group of group_advice(): the pick, the table of orders and the mana-matched pick."""
+    best, actual, seconds = p["best"], p["recorded"], p["seconds"]
+    se = (best["threat_se"] ** 2 + actual["threat_se"] ** 2) ** 0.5 / actual["threat"]
+    count = f"{len(p['pulls'])} pull" + ("" if len(p["pulls"]) == 1 else "s")
+    lines = [f"{heading} {name} ({count}, {seconds:.0f} s)", "",
+             f"Pick: **{order_text(best['order'])}**"
+             + (", keeping Holy Shield's mana before Consecration." if best["reserve"] else "."),
+             f"Against your recorded casts: threat {best['threat'] / actual['threat'] - 1:+.1%} "
+             f"(+/- {se:.1%}), {_taken_text(best, actual)}, "
+             f"{best['mana_end'] / len(p['pulls']):.0f} mana left per pull "
+             f"({actual['mana_end'] / len(p['pulls']):.0f} recorded).", "",
+             "| Order | Threat per second | vs recorded | Damage taken per second | vs recorded | "
+             "Mana left, all pulls | Time out of mana |", "|---|---:|---:|---:|---:|---:|---:|",
+             f"| Your recorded casts | {_row_cells(actual, actual, seconds)} |"]
+    for r in p["ranked"][:6]:
+        mark = " (pick)" if r is best else ""
+        keep = ", Holy Shield mana kept" if r["reserve"] else ""
+        lines.append(f"| {order_text(r['order'])}{keep}{mark} | {_row_cells(r, actual, seconds)} |")
+    if best not in p["ranked"][:6]:
+        keep = ", Holy Shield mana kept" if best["reserve"] else ""
+        lines.append(f"| {order_text(best['order'])}{keep} (pick) | {_row_cells(best, actual, seconds)} |")
+    m = p["mana_matched"]
+    lines += ["", f"Mana-matched: {order_text(m['order'])}"
+              + (", Holy Shield mana kept" if m["reserve"] else "")
+              + f": threat {m['threat'] / actual['threat'] - 1:+.1%}, {_taken_text(m, actual)}, "
+              f"{m['mana_end'] / len(p['pulls']):.0f} mana left per pull.",
+              f"{p['tested']} orders tested.", ""]
     return lines
 
 

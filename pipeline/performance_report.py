@@ -9,10 +9,9 @@ import parse_combatlog as pc
 import rotation_report as rr
 import threat_join
 import mana_audit
-import encounter_trials
 import pull_chain
 import forecast_accuracy
-import dungeon_trials
+import pull_alternatives
 
 
 def tanking_samples(saved, addons, losses=None):
@@ -138,8 +137,7 @@ def build(data, db, consts, paths=None, reference=None, width=64, forecasts=()):
                    "Matched pulls by profile: " + ", ".join(f"{name} ({len(group)})" for name, group in groups)
                    + ".\n\n")
         report += "\n".join(rr.seal_planner.describe(plan)) + "\n"
-        report += encounter_trials.describe(data, db, consts, groups)
-        report += dungeon_trials.describe(data, db, consts, matched, traces=traces)
+        report += pull_alternatives.describe(data, db, consts, paths)
     return report
 
 
