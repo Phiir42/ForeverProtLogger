@@ -44,6 +44,19 @@ and up to 37% of prevention.
 Not measured: the player's level in logs before the first addon snapshot (estimated from enemy levels),
 Hammer of Wrath's value, and how much threat is enough to hold a target against a party.
 
+Holy Strike on 5+ attackers and the damage-taken limit. Model result, 5+ band of the refresh at 640d361 (328
+pulls, weight 91, 24 fight shapes, 68 orders). The least-damage order takes 73.99 per second. Judgement, Swift
+Judgement, Holy Shield, Seal of Fury, Consecration takes 75.34 (+1.8%) for 498.8 threat per second. The same
+order with Holy Strike after Holy Shield takes 75.78 (+2.4%) for 516.5 threat per second: 0.6% more damage for
+3.5% more threat. The difference comes from pulls that start low on mana (4 of the 24 shapes start under 30%),
+where a 15 mana Holy Strike sometimes delays a 135 mana Holy Shield. With every shape started at full mana the
+order with Holy Strike takes less damage than the one without (74.61 against 74.83). The pull simulator's melee
+damage taken is 12.3% off per pull against Zul'Farrak, so 0.6% between two orders is a tie. Only spells with a
+readable shortage can hold mana for Holy Shield in game, because mana is hidden in a dungeon; in the model,
+allowing Holy Strike and Judgement only while Holy Shield is affordable changed damage taken by 0.3 to 0.7% and
+threat by 0.4 to 2% on the four bands (staged history, snapshot 147), which is also inside the error, so the
+addon is unchanged.
+
 ## The two fight engines against the logs, and the report sections on the pull simulator, 13 December 2026
 
 Both engines replayed recorded pulls with the recorded casts. Mean error of modeled threat per pull against

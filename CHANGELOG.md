@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-12-13: an ability is dropped for damage taken only past the limit
+
+- The order choice measured its 2% damage-taken limit from the single least-damage order, so Holy Strike left the
+  5+ list for adding 0.6% (75.78 against 75.34 damage taken per second, for 3.5% more threat). The choice now
+  also keeps an ability when the order with it takes at most 2% more damage than the same order without it and
+  its threat net of mana is not more than 1% lower.
+
 ## 2026-12-13: ability orders from all recorded pulls
 
 - Each pull size's order in `RotationData.lua` now comes from `pipeline/rotation_cumulative.py`. It simulates

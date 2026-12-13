@@ -91,6 +91,29 @@ class Choice(unittest.TestCase):
             rows[rc.STRIKE in names], priority=names, reserve=reserve, crusader=crusader)
         self.assertIn(rc.STRIKE, band.choose(0)[0]["priority"])
 
+    def test_an_ability_just_past_the_limit_is_kept(self):
+        # The 5+ band on 13 December: the least-damage order took 73.99 per second, the best order without Holy
+        # Strike 75.34 (+1.8%) and the same order with it 75.78 (+2.4%, 0.6% above the one without).
+        band = rc.Band("5+ attackers", dict(shapes=[dict(seconds=30, mobs=5, start=1.0)], fight={}), rules)
+
+        def total(names, reserve=False, crusader=False):
+            if rc.STRIKE in names:
+                row = dict(threat=516.5, taken=75.78, spend=0)
+            elif names[2] == rc.SHIELD:
+                row = dict(threat=498.8, taken=75.34, spend=0)
+            else:
+                row = dict(threat=450.0, taken=73.99, spend=0)
+            return dict(row, priority=names, reserve=reserve, crusader=crusader)
+        band.total = total
+        self.assertIn(rc.STRIKE, band.choose(0)[0]["priority"])
+
+    def test_an_ability_that_costs_more_damage_than_the_limit_is_dropped(self):
+        band = rc.Band("5+ attackers", dict(shapes=[dict(seconds=30, mobs=5, start=1.0)], fight={}), rules)
+        rows = {True: dict(threat=520.0, taken=77.5, spend=0), False: dict(threat=500.0, taken=75.0, spend=0)}
+        band.total = lambda names, reserve=False, crusader=False: dict(
+            rows[rc.STRIKE in names], priority=names, reserve=reserve, crusader=crusader)
+        self.assertNotIn(rc.STRIKE, band.choose(0)[0]["priority"])
+
     def test_dropping_holy_shield_raises_damage_taken(self):
         for band in self.result["bands"].values():
             self.assertGreater(band["without"][rc.SHIELD]["taken"], band["choice"]["taken"])
