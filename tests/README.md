@@ -24,6 +24,7 @@ expects.
 | `test_item_scores.py` | The tooltip score module (`ItemScores.lua`) in the mock: score lines, staleness checks, approximate estimates, equipped-item values and the cases that show no lines. |
 | `test_rotation_display.py` | The rotation display (`Rotation.lua`) in the mock, including the aura glow. Whether the Forever client gives plain spell IDs, cooldowns and nameplate threat in combat is what the per-pull `reads` record shows in game. |
 | `test_rotation_frame.py` | The styled rotation panel (`RotationFrame.lua`) in the mock. The mock stores what the view sets and draws nothing, so the look needs a check in game. |
+| `test_workarounds.py` | The workaround checks (`Workarounds.lua`) in the mock: how a missing call, a hidden answer, a plain answer and an error are recorded, the counts kept during a pull, the marker and the seal sound request. The mock lacks the curve, duration-object and aura-sound calls, so the answers that matter come from the game. |
 | `test_options.py` | The settings page (`Options.lua`) and the minimap launcher (`Launcher.lua`), with a prelude standing in for the Settings API and the minimap, which the mock lacks. |
 | `test_settings_coverage.py` | Every setting on the settings page has a `/fpl` command, a control, a tooltip and a default that a fresh install reads. |
 | `test_load_order.py` | Every `.toc` file loads in order, and the commands, panel, tooltips and launcher run without a Lua error with no PC tables, empty ones, older formats and wrong types. |

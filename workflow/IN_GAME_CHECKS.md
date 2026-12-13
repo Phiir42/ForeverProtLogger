@@ -233,3 +233,14 @@ The 24 logs through 10 December could not settle these. Combat logging is on in 
   should have no dodge, parry or block in the log.
 - [ ] **Holy Strike's tooltip at each new level.** After each level up, `/fpl snapshot force` out of combat. The
   saved spellbook shows whether the rank's "additional A to B" grows with level at the same spell power.
+- [ ] **Workaround checks (`Workarounds.lua`).** After a full game restart, fight one enemy outdoors until it
+  dies and one pack in a dungeon, then `/reload`. `FPLRotationDB.workarounds` then holds `combat_world`,
+  `combat_instance`, `events_world` and `events_instance`. The answers that decide what to build: whether
+  `isActive` and `isOnGCD` in `cooldowns` are plain in combat, whether `hammer_usable` is plain and `hammer`
+  shows it turning true near 20% health, whether `mana_marker` says "applied", whether `seal_auras` differs
+  between the seal that is up (`seal_cast`) and the others, whether `units` shows plain maximum health before
+  and during a pull, and whether `power_events` and `died_events` are above zero.
+- [ ] **Percent markers.** `/fpl rotation marker`, then spend mana to below 30%: the left square should appear
+  in combat with no error. Bring a target below 20% health: the right square should appear.
+- [ ] **Seal sound.** Cast a seal, `/fpl rotation sealsound`, then Judge in combat. A sound at the moment the
+  seal leaves means the client accepts the request. The line printed by the command shows the client's answer.

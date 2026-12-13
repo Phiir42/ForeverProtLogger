@@ -19,6 +19,7 @@ Probe.lua
 Commands.lua
 ItemScores.lua
 Rotation.lua
+Workarounds.lua
 RotationFrame.lua
 Options.lua
 Launcher.lua
