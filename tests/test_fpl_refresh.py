@@ -560,6 +560,24 @@ class Refresh(unittest.TestCase):
                 (root / "auto" / (fr.slug(field) + "_snap21.json")).unlink()
                 kept.with_suffix(".away").rename(kept)
             runs.start()
+            # pulls fought a level below the kept export's sheet need a reference of that level
+            data = json.loads(kept.read_text())
+            data["selection"].update(pull_levels=[46], instance="Zul'Farrak")
+            kept.write_text(json.dumps(data))
+            ok, log = fr.refresh("sv")
+            self.assertTrue(ok)
+            self.assertTrue(any("No matching level 46 reference" in line for line in log), log)
+            self.assertEqual(inputs("advice_data.py"), fr.slug(low) + "_snap21.json")
+            sheet = root / "auto" / "Zul_Farrak_kept_reference.json"
+            sheet.write_text(json.dumps(dict(data, snapshot=dict(level=46, id=3))))
+            ok, log = fr.refresh("sv")
+            self.assertTrue(ok)
+            args = ran["rotation_report.py"][-1]
+            self.assertEqual((inputs("rotation_report.py"), Path(args[args.index("--reference-inputs") + 1]).name),
+                             (kept.name, sheet.name))
+            sheet.unlink()
+            data["selection"].pop("pull_levels")
+            kept.write_text(json.dumps(data))
             # a kept export that no longer scores falls back to the newest run
             real_step = step
 

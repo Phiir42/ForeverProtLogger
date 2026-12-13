@@ -510,7 +510,8 @@ def build_tables(sv, deploy, refine, build, verify):
         if stage == "saved":
             # The save file holds no near dungeon run. An export kept from an earlier refresh still pairs with its
             # combat log; its worn gear is the gear of its own snapshot.
-            attempts = [dict(saved=path, level=data["snapshot"]["level"])
+            attempts = [dict(saved=path, sheet=data["snapshot"]["level"], instance=data["selection"].get("instance"),
+                             level=(data["selection"].get("pull_levels") or [data["snapshot"]["level"]])[-1])
                         for path, data in saved_near_exports(fe.level_of(current))]
         elif stage in ("near", "outdoor"):
             attempts = [r for r in candidates if bool(r.get("outdoor")) == (stage == "outdoor")]
@@ -520,7 +521,14 @@ def build_tables(sv, deploy, refine, build, verify):
             if stage == "saved":
                 export = reference = run["saved"]
                 log.append(f"No run within {LEVEL_GAP} levels of you is left in the saved pulls. "
-                           f"Using the kept export {export.name}, with the character of its level {run['level']} snapshot.")
+                           f"Using the kept export {export.name}, with the character of its level {run['sheet']} snapshot.")
+                if run["level"] != run["sheet"]:
+                    # The rotation comparison replays the pulls with a sheet of the level they were fought at.
+                    reference = saved_reference(run, export)
+                    if reference is None:
+                        log.append(f"No matching level {run['level']} reference for it. Skipping it.")
+                        continue
+                    log.append(f"Reference: {reference.name}.")
             else:
                 name = slug(run)
                 window = window_of(run)
@@ -614,6 +622,9 @@ def build_tables(sv, deploy, refine, build, verify):
                     shutil.copyfile(WORK / cache, build / cache)
             if not generate("rotation_report.py", "--inputs", export, "--reference-inputs", reference, "--sv", sv,
                             "--report", comparison, "--addon-data", rotation, *(["--refine"] if refine else [])):
+                if stage == "saved":
+                    log.append("Rotation failed for the kept export. Skipping it.")
+                    continue
                 log.append("Rotation failed. Keeping the previous tables.")
                 return False, log
             # The talent order and the consumables: the order is searched (minutes) only when the plan file no longer
