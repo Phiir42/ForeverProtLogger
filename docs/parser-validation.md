@@ -62,7 +62,8 @@ Wrath" below). `rotation_calibration.py`'s execute multiplier used 1.5 and now u
 `pipeline/upcoming_dungeons.py` builds pulls for the dungeons of levels 46 to 60 that the history has no pulls
 from: Maraudon, Sunken Temple, Blackrock Depths, Blackmaw Hold, Blackrock Spire, Dire Maul, Stratholme and
 Scholomance. Creatures come from Wowhead's WoW Forever zone pages, read on 14 December 2026
-(`config/dungeon_npcs.txt`, 390 elite creatures of level 40 to 63 in 10 zones). Alcaz Prison and The Shaper's
+(`config/dungeon_npcs.txt`, 390 elite creatures of level 40 to 63 in 10 zones, and 57 ordinary creatures with 1,000
+health or more in 7 of them). Alcaz Prison and The Shaper's
 Terrace list no creatures there, so they have no projection. The 164 pulls from the 5 to 13 December sessions
 (Uldaman, Krol'dok Stronghold, Zul'Farrak; median enemy 41 to 45) are the templates.
 
@@ -91,10 +92,42 @@ armor of each pull, mean health per enemy):
 | Zul'Farrak | 2-4 | 5 | 38.4 s | 259 | 5,859 | 54 | 33.2 s | 277 | 6,224 |
 | Zul'Farrak | 5+ | 9 | 58.0 s | 246 | 4,795 | 68 | 50.2 s | 246 | 6,319 |
 
-Pull lengths come from the templates and fall within 25% of the held-out dungeon's. Zul'Farrak's swings match.
-Uldaman's 5+ pulls were mostly non-elite Earthen and Shadowforge adds (3,577 health on average); the catalog holds
-elites only, so its projection hits 1.7 times as hard. A projected dungeon with many non-elite adds is harder than
-the real one, which errs toward survival.
+The table above is the projection with elites only. Pull lengths come from the templates and fall within 25% of
+the held-out dungeon's. Uldaman's 5+ pulls were mostly ordinary Earthen and Shadowforge adds (3,577 health on
+average, 79 of the 110 enemies with a known class ordinary). The 1.7 times larger median swing there came from the
+templates' mix of enemies more than from the elite catalog: Krol'dok Stronghold's template enemies are 0.12 ordinary
+and Zul'Farrak's 0.32, against Uldaman's 0.50, and each template enemy kept its own hit.
+
+Ordinary creatures. Ordinary kinds hit for 0.88 of the level curve (median of the 3 ordinary kinds with 10 or more
+landed hits) against 1.37 for elites (13 kinds), so an ordinary enemy hits 0.64 times as hard as an elite of its
+level (`ORDINARY_HIT`). Recorded ordinary kinds of level 42 to 45 have 2,676 to 2,882 health against 6,951 for
+elites (`ORDINARY_HP` 0.40). An enemy the catalog does not list counts as ordinary under 0.6 of an elite's health at
+its level (`NORMAL_SHARE`; recorded ordinary kinds have 0.23 to 0.41, elites 0.89 or more). In the logs a dungeon's
+share of ordinary enemies is larger than its share of ordinary listed kinds: Zul'Farrak 0.32 against 0.25,
+Uldaman 0.50 against 0.375. `KIND_TO_PULL` 1.3 is that ratio from two dungeons. Ordinary adds gather in large
+packs: Uldaman 0.61 of the enemies in 5+ pulls against 0.16 in 2-4, Zul'Farrak 0.36 against 0.21.
+
+Each projection now keeps a template enemy's class, ordinary or elite, and then converts enemies between the
+classes until the dungeon's ordinary share is its listed share times 1.3. The conversion multiplies each band's
+odds of an ordinary enemy by one factor, which keeps large packs richer in adds. A converted enemy's template hit
+and health are multiplied by 0.64 and 0.40 or divided by them. Held out as above (pack hit is the mean over pulls
+of the sum of the enemies' swings before armor):
+
+| Held out | Band | Recorded: pack hit, swing, health, ordinary | Elites only | With ordinary creatures |
+|---|---|---|---|---|
+| Uldaman | 2-4 | 688, 236, 5,351, 0.16 | 798, 272, 7,280, 0 | 734, 257, 5,866, 0.27 |
+| Uldaman | 5+ | 1,130, 154, 3,577, 0.61 | 1,462, 258, 7,060, 0 | 1,242, 209, 4,724, 0.52 |
+| Zul'Farrak | 2-4 | 764, 259, 5,859, 0.21 | 844, 277, 6,224, 0 | 815, 267, 5,804, 0.14 |
+| Zul'Farrak | 5+ | 1,364, 246, 4,795, 0.36 | 1,496, 246, 6,319, 0 | 1,426, 233, 4,756, 0.40 |
+
+Pack hit on Uldaman's 5+ pulls falls from 1.29 to 1.10 times the recorded value and health per enemy from 1.97 to
+1.32 times; the other rows end within 7% on pack hit and 10% on health. The median swing stays high on Uldaman's 5+
+pulls because the projected share of ordinary enemies, 0.52, is below the recorded 0.61, and the median of a pack
+then still falls on an elite.
+
+Where the catalog lists no ordinary creature for a dungeon (Dire Maul, Scholomance, Blackmaw Hold), an ordinary
+template enemy keeps its name, hit and health, moved to the dungeon's level, and no enemy is converted. Maraudon
+lists 2 ordinary creatures against 27 elite, so its projection turns many template adds into elites.
 
 Each enemy's recorded hits by you stay; the rest of the group's hits are multiplied so the larger health still runs
 out at the logged kill (`party_factor`). An enemy the log shows only you hitting keeps its recorded health. Of the
@@ -103,7 +136,7 @@ dungeon. With every hit scaled with health instead, yours included, 7 of 650 pro
 not be finished in the simulator's 300 s limit; with the rule above, none.
 
 Effect at level 49 (snapshot 174, Stranglethorn pooled export), Maraudon and Sunken Temple in range at 0.22 and 0.17
-per pull against 0.78 for the recorded December pulls:
+per pull against 0.78 for the recorded December pulls, with elites only:
 
 | Band | Swing before armor, recorded only | With projections | Order, recorded only | With projections |
 |---|---:|---:|---|---|
@@ -117,6 +150,9 @@ shields lose 9 to 14 Stamina equivalents (Intricately Runed Shield 35 to 21, Fat
 fixed block amount takes a smaller share of larger hits, and hit and attack power items gain up to 4. At level 55
 the projected enemy is level 54 with a 391 swing on 2-4 attackers, against level 52 and 244 from recorded pulls
 moved up by level only.
+
+With ordinary creatures the level 49 band swings are 235 on 1 attacker, 261 on 2-4, 244 on 5+ and 288 on a single
+boss, and all four orders stay as in the table.
 
 ## Touch of the Grave's heal by enemy level, 14 December 2026
 
