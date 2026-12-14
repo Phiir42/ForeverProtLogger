@@ -528,6 +528,22 @@ class RecordedPull(unittest.TestCase):
         self.assertLess(drained.mana_end, 300)        # what 7.5 s of regeneration and refunds bring back
 
 
+class RegenSheet(unittest.TestCase):
+    def test_the_snapshot_before_the_pull_then_the_nearest(self):
+        import datetime as dt
+        t = dt.datetime(2026, 12, 12, 15, 0).timestamp()
+
+        def snap(i, hours, regen=(20.0, 2.0)):
+            return dict(id=i, time=t + hours * 3600, stats=dict(GetManaRegen=list(regen)))
+        snaps = [snap(1, -30), snap(2, -2), snap(3, -1, regen=()), snap(4, 3)]
+        chosen, kind = report.regen_sheet(snaps, "2026-12-12T15:00:00")
+        self.assertEqual((chosen["id"], kind), (2, "before"))
+        # Nothing readable in the six hours before: the closest in time, here 3 hours after.
+        chosen, kind = report.regen_sheet(snaps[:1] + snaps[2:], "2026-12-12T15:00:00")
+        self.assertEqual((chosen["id"], kind), (4, "nearest"))
+        self.assertEqual(report.regen_sheet([snap(5, -1, regen=())], "2026-12-12T15:00:00"), (None, None))
+
+
 class PairedSheets(unittest.TestCase):
     """Two sheets on one seed: a point of avoidance or block changes ordinary hits and nothing else."""
     QUIET = dict(talents=dict(REDOUBT=0.0), values=dict(REDOUBT_ANY_SWING=False))
