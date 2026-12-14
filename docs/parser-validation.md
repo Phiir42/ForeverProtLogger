@@ -1,5 +1,44 @@
 # parse_combatlog.py vs the stat-weight doc (2026-12-08)
 
+## The advice against your casts, 14 December 2026
+
+`pipeline/advice_vs_play.py` replays the same 1,236 pulls as the switch threshold check (207 addon records, 1,029
+log replays, levels 19 to 49) with your recorded casts and with the Auto objective of addon 0.5.80 on the installed
+RotationData.lua (level 49 orders; at lower levels the spells the sheet lacks are left out). Same dice for both,
+20 trials per pull. The advice is pressed your median wait after each global cooldown, measured per pull (median
+0.32 s); pressed at once the results change by under 2 points of threat, so timing explains little of the
+difference. A pull counts as helped or hurt by the first of these that moves past its tolerance: lowest health
+(2 points), damage taken (2% and 1% of maximum health), threat (2%), damage dealt (2%). Cells are advice minus
+your casts per pull, ± two standard errors.
+
+| Group | Pulls | Helped | Hurt | Lowest health | Damage taken | Threat | Mana at end |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| All | 1,236 | 969 | 227 | +0.9 ± 0.1 | -4.5% ± 0.3 | +16.3% ± 1.3 | -226 ± 24 |
+| Level 10-29 | 348 | 184 | 146 | +0.2 ± 0.1 | +0.0% ± 0.2 | -4.1% ± 2.5 | -6 ± 19 |
+| Level 30-39 | 454 | 425 | 24 | +1.5 ± 0.2 | -5.8% ± 0.4 | +24.7% ± 2.0 | -305 ± 39 |
+| Level 40-44 | 125 | 118 | 4 | +1.4 ± 0.3 | -5.2% ± 0.7 | +19.0% ± 2.2 | -439 ± 69 |
+| Level 45-49 | 309 | 242 | 53 | +0.7 ± 0.1 | -4.4% ± 0.8 | +13.2% ± 2.0 | -272 ± 60 |
+| Level 45-49, 1 attacker | 102 | 53 | 42 | +0.2 ± 0.1 | -8.9% ± 4.5 | +7.1% ± 5.3 | +155 ± 82 |
+| Level 45-49, 2-4 attackers | 122 | 112 | 6 | +1.0 ± 0.3 | -7.1% ± 1.7 | +20.3% ± 3.8 | -520 ± 83 |
+| Level 45-49, 5+ attackers | 85 | 77 | 5 | +0.8 ± 0.3 | -3.3% ± 0.7 | +10.8% ± 2.1 | -429 ± 94 |
+
+- The difference is mostly Holy Shield. You cast it 0.6 times per pull where you had it, the advice 2.6 (level
+  45-49: 2.1 against 3.4), and Swift Judgement 0.5 against 1.0. The advice casts Consecration less on 1 attacker
+  (none) and on 5+ (4.1 against 2.8 grouped).
+- Levels 10-29 are the only group the advice does not improve: without Holy Shield the level 49 orders drop
+  Consecration (2.0 against 0.9 per pull) and lose 4% threat. Those orders are not what the addon would have shown
+  at those levels, so this says nothing about current play.
+- At level 45-49 the pulls the advice loses are mostly single enemies where you cast Consecration (1.6 per pull
+  on the 42 it lost, 0.4 on those it won): your Consecration gave more threat for mana. Over all 102 single-enemy
+  pulls the advice still gains 7% threat, takes 9% less damage and keeps 155 more mana.
+- The advice spends more mana on packs. Played as whole runs with that mana carried from pull to pull and drinking
+  time counted (`--chain`, 13 addon runs), it keeps its gain: threat per elapsed second +7 to +21% on every run
+  of 14 pulls or more, damage taken lower on every run, 8 to 37 s more drinking per run, no added deaths.
+- Not modeled: the boss profile and dungeon-specific variants (every pull uses its pack size band), the solo
+  "mana for the next pull" Sustain switch, and the hidden-mana Seal of Wisdom rule.
+
+No order changes follow from this. Rows and report: project files `advice-work/`.
+
 ## Auto objective switch thresholds, 14 December 2026
 
 `pipeline/switch_thresholds.py` replays 1,236 recorded pulls at levels 19 to 49: 207 from addon records
