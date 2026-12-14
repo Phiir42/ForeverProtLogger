@@ -38,6 +38,7 @@ FURY, CRUSADER, WISDOM = "Seal of Fury", "Seal of the Crusader", "Seal of Wisdom
 STRIKE, SHIELD, GROUND = "Holy Strike", "Holy Shield", "Consecration"
 JUDGE, SWIFT = "Judgement", "Swift Judgement"
 HAMMER, GRAVE = "Hammer of Wrath", "Touch of the Grave"
+JUSTICE = "Hammer of Justice"
 SEALS = (FURY, CRUSADER, WISDOM)
 JUDGEMENTS = (JUDGE, SWIFT)
 
@@ -126,6 +127,7 @@ class Spell:
     tick: float | None = None
     extra_tick: float | None = None
     cast_time: float = 0.0
+    stun_seconds: float | None = None  # conditional effect on generated swings, zero for a failed stun
 
 
 @dataclass(frozen=True)
@@ -288,6 +290,7 @@ class Mob:
     retarget: tuple = ()  # later switches back to this enemy
     other_hits: tuple = ()
     swing_outcomes: tuple = ()  # diagnostic replay only, aligned with swing_times
+    stuns: tuple = ()  # recorded [application, removal) in seconds, already reflected in swing_times
 
 
 @dataclass(frozen=True)
@@ -687,6 +690,7 @@ class Pull:
         self.rate = [0.0] * n                # group damage per second on it now
         self.ver = [0] * n
         self.swing_at = [math.inf] * n
+        self.stunned_until = [0.0] * n if JUSTICE in setup.spells else None
         self.swing_no = [0] * n              # invalidates an enemy's scheduled swing when a parry moves it
         self.threat = [0.0] * n
         self.group_threat = [0.0] * n
@@ -923,6 +927,10 @@ class Pull:
             return self.focus is not None and not self.moving and now + EPS >= self.melee_from
         if name == HAMMER:
             return self.hammer_target() is not None
+        if name == JUSTICE:
+            # The comparison assumes the focus is within the tooltip's ten yards at melee range.
+            return (spell.stun_seconds is not None and self.focus is not None and not self.moving
+                    and now + EPS >= self.melee_from and self.mobs[self.focus].swing_times is None)
         return True
 
     def hammer_target(self):
@@ -1212,7 +1220,13 @@ class Pull:
         also 'glance' and 'crit' (the sheet's crit chance is a share of all white swings)."""
         tb = self.tables[i]
         u = self.rng_out.random()
+        # No dodge or parry on 270 white attacks during a confirmed stun. Seven missed.
+        stuns = self.mobs[i].stuns
+        stunned = ((self.stunned_until and self.now < self.stunned_until[i])
+                   or (stuns and any(begin <= self.now < end for begin, end in stuns)))
         for outcome, key in (("miss", "own_miss"), ("dodge", "mob_dodge"), ("parry", "mob_parry")):
+            if stunned and outcome != "miss":
+                break
             u -= tb[key]
             if u < 0:
                 return outcome
@@ -1456,7 +1470,11 @@ class Pull:
         if cooldown > 0:
             self.ready[family] = now + cooldown
             self._push(self.ready[family], _WAKE, family)
-        if name == BULWARK:
+        if name == JUSTICE and spell.stun_seconds:
+            i = self.focus if target is None else target
+            if i is not None and self.state[i] == 1 and self.mobs[i].swing_times is None:
+                self.stunned_until[i] = now + spell.stun_seconds
+        elif name == BULWARK:
             self.bulwark_pool = self.max_hp
             self.bulwark_end = now + BULWARK_SECONDS
             self.forbearance_end = now + self.setup.forbearance_seconds
@@ -1525,6 +1543,11 @@ class Pull:
     # ----- enemy swings -----
     def _mob_swing(self, i):
         m = self.mobs[i]
+        if self.stunned_until and self.now < self.stunned_until[i]:
+            # No swing within 211 matched stun windows. Approximate the first overdue
+            # attack as immediate on release (median observed delay 126 ms on 143 targets).
+            self._next_mob_swing(i, self.stunned_until[i])
+            return
         rng = self.rng_mob[i]
         if m.swing_times is None or (m.party and self.now > m.party.end):
             self._next_mob_swing(i, self.now + m.speed)

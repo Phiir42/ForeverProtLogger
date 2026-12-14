@@ -491,7 +491,10 @@ def _native_timelines(path, pulls, me, ranks, rules, tail=0):
                                          or e.sfx and e.sfx[0] == "DEBUFF")
                         and (e.spell_name != "Ogre Dominance" or e.src == me))
             personal_judgement = e.src == me and e.spell_name.startswith("Judgement of ")
-            if personal or personal_judgement:
+            # The same cast puts a separate, identically named buff on the player.
+            stun = (e.src == me and e.dst != me and e.spell_name == "Hammer of Justice"
+                    and e.sfx and e.sfx[0] == "DEBUFF")
+            if personal or personal_judgement or stun:
                 aura = _aura(e, rules)
                 key = e.spell_name, e.dst, e.src
                 if aura["event"] == "removed":

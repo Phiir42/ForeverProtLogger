@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-12-14: Hammer of Justice comparisons
+
+- Replay confirmed stun windows on their original targets. The PC report
+  `stun_comparison.py` compares an immediate stun with waiting for Holy Shield
+  and with skipping the cast. It leaves live priorities unchanged.
+
 ## 2026-12-14: shared rotation and gear measurements
 
 - One refresh uses the same enemy profiles and cumulative rotation search for the

@@ -46,6 +46,21 @@ def adv(guid, *, health=700, maximum=1000, mana=700, cost=0):
 
 
 class RotationObservations(unittest.TestCase):
+    def test_hammer_uses_the_players_enemy_debuff_and_not_the_parallel_self_buff(self):
+        spell = (5589, "Hammer of Justice", 2)
+        lines = [row(1, "SPELL_AURA_APPLIED", ME, ME, (1324516, spell[1], 2), suffix=("BUFF",)),
+                 row(1, "SPELL_AURA_APPLIED", ME, MOB, spell, suffix=("DEBUFF",)),
+                 row(2, "SPELL_AURA_APPLIED", ALLY, MOB, spell, suffix=("DEBUFF",)),
+                 row(3.5, "SPELL_AURA_REMOVED", ME, MOB, spell, suffix=("DEBUFF",))]
+        saved = dict(log=LOG, index=1, start="2026-12-10T12:00:00.000", zone="Dungeon")
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / LOG
+            path.write_text("\n".join(lines), encoding="utf-8")
+            pairs = [(saved, dict(duration_s=5, attackers={MOB: dict(name="Target")}))]
+            trace = observations.extract_timelines(pairs, {"character": {"guid": ME}}, [path])[LOG, 1]
+        self.assertEqual([(e["target"], e["event"], e["t"]) for e in trace["aura_events"]],
+                         [(MOB, "applied", 1), (MOB, "removed", 3.5)])
+
     def test_ogre_refresh_preserves_the_last_dose_across_pulls(self):
         spell = (1324308, "Ogre Dominance", 1)
         lines = [row(1, "SPELL_AURA_APPLIED", ME, ME, spell, suffix=("BUFF",)),

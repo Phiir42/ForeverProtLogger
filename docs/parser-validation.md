@@ -1,5 +1,51 @@
 # parse_combatlog.py vs the stat-weight doc (2026-12-08)
 
+## Hammer of Justice, 14 December 2026
+
+Across 33 native logs the character completed 225 casts of Hammer of Justice (28 of
+spell 853, 129 of 5588 and 68 of 5589). I paired each cast with the application and
+removal of the player's debuff on that target within 16 seconds. The identically named
+self-buff is a separate event. Of 211 matched windows, 137 ended within 100 ms of the
+expected 3, 4 or 5 seconds, 45 ended within 100 ms of death and 29 ended at other
+times. Among the 66 current-rank windows, 38 met the full duration check and 18 ended
+at death. A miss and an immunity accounted for the other two casts at that rank.
+
+No target swung strictly between application and removal. The player made 270 white
+attacks during those windows, seven misses and no dodges or parries. Outside the windows,
+within 13 seconds before and 16 seconds after the cast, 28 of 946 white attacks were
+dodged and 23 were parried. Three enemy spell successes occurred during the stuns.
+The simulator leaves spell damage unchanged. It assumes the same avoidance rule for
+Holy Strike as for white swings.
+
+On the 143 targets that swung again within the observation window, the median delay
+from removal to the next swing was 126 ms. Of these, 96 swung within 250 ms. For 31
+windows with two swings on each side and intervals within 150 ms of each other (0.9
+to 4 seconds before the stun, last swing within one interval plus 150 ms), the mean
+absolute error for an immediate attack was 488 ms. Resuming the remaining swing timer
+gave 881 ms and restarting it gave 1,586 ms. These sample cuts are judgements to reduce
+movement and target changes. The model releases an overdue attack immediately and
+leaves a later deadline alone. A replay already has the recorded swing times.
+
+Snapshot 174 shows a five-second stun, 68 mana, a 1.5-second global cooldown and
+ten-yard range. I ran `stun_comparison.py` with 200 paired trials on each of 24
+level-weighted fight samples per band, starting at seed 400,000. The samples
+use the average number of enemies alive, held constant over the pull. Each cell
+below is mean melee damage taken. The first two timed columns assume a full stun.
+The last two assume a miss or immunity.
+
+| Attackers | Pulls | Weight | Skip | First | After Holy Shield | Failed first | Failed after shield |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| 1 | 138 | 13.04 | 185.6 | 118.2 | 132.3 | 194.0 | 187.3 |
+| 2–4 | 377 | 77.71 | 1,705.1 | 1,627.8 | 1,626.9 | 1,715.7 | 1,706.2 |
+| 5+ | 328 | 91.29 | 2,913.0 | 2,875.3 | 2,878.3 | 2,925.4 | 2,921.1 |
+
+Waiting for Holy Shield allowed a cast in 91.6%, 99.7% and 100% of trials respectively.
+Against one attacker, a successful opening stun reduced modeled threat per second from
+362.3 to 322.4 and ending mana from 1,241 to 1,132. This omits any innate stun threat,
+interrupt value, changing enemy lifetimes and the opportunity cost of having the cooldown
+unavailable later. The timing differences on packs are below replay error. The comparison
+does not set live priorities.
+
 ## Rotation panel work, 14 December 2026
 
 I ran `tests/measure_scenarios.py --top 10` with 0.5.74 and 0.5.75. Over the

@@ -155,6 +155,22 @@ def _no_melee(times, length, speed):
     return tuple(windows)
 
 
+def recorded_stuns(trace):
+    """Ignore incomplete windows. A boss can resist the cast or shorten a stun."""
+    starts, windows = {}, defaultdict(list)
+    for aura in trace.get("aura_events", ()):
+        if aura["name"] != ps.JUSTICE or aura.get("kind") != "DEBUFF":
+            continue
+        guid = aura["target"]
+        if aura["event"] == "applied":
+            starts[guid] = aura["t"]
+        elif aura["event"] == "removed":
+            begin = starts.pop(guid, None)
+            if begin is not None and begin < aura["t"]:
+                windows[guid].append((begin, aura["t"]))
+    return windows
+
+
 def recorded_heals(trace):
     """Only include the pull itself, even when the trace extends past its end."""
     return [h for h in trace.get("self_heals", ()) if h["amount"] > 0 and 0 <= h["t"] <= trace["length"]]
@@ -233,6 +249,7 @@ def recorded_pull(trace, cond, setup, ids, own_mp5=0.0, attack_power=None, ap_pe
     usual = Counter(known).most_common(1)[0][0] if known else setup.char["LEVEL"]
     armor_of = {t["npc_id"]: t["armor"] for t in trace["targets"].values() if t["armor"] is not None}
     bases = [e["base"] for e in trace["incoming"] if e["event"] == "SWING_DAMAGE" and e["base"]]
+    stuns = recorded_stuns(trace)
     rows = []
     for guid, t in trace["targets"].items():
         if t["first"] is None or t["last"] is None:
@@ -248,6 +265,7 @@ def recorded_pull(trace, cond, setup, ids, own_mp5=0.0, attack_power=None, ap_pe
             level=level, name=t["name"], guid=guid, armor=armor, swing=mean, spread=spread, arrive=max(0.0, t["first"]),
             leave=end, in_ground=ground_hits[guid] > 0, dual_wield=t["npc_id"] in dual_wield,
             behind=tuple(e.get("behind") for e in swings[guid]),
+            stuns=tuple(stuns.get(guid, ())),
             defender_armor=tuple(e.get("defender_armor") for e in swings[guid]),
             swing_bases=tuple(e.get("base") for e in swings[guid]),
             swing_times=tuple(e["t"] for e in swings[guid]))))
