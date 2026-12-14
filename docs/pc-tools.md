@@ -541,6 +541,12 @@ after recorded costs and gains. A paid cast's own reading precedes payment. The 
 `n/a` without a qualifying reading and lists the reasons below the table. The JSON field
 `mana_exclusion` identifies the reason for each affected pull.
 
+For minimum health, validation requires an opening reading at most one second old and a matching
+maximum in the pull. It replays observed increases of 15 or 30 HP, preserving the fraction of health
+remaining. A different change or an explicit HP override excludes that comparison. The JSON
+`health` section gives the starting values, number of changes, exclusion reason and minimum
+fractions. Other measures still run. Gear and priority searches retain their comparison sheet.
+
 Plays whole pulls event by event with `model/pull_sim.py`: every enemy swing, your swings and casts, Consecration ticks, procs, absorbs and mana changes, each rolled from the hit tables. [Pull simulator](model/pull-simulator.md) gives the rules and how close it comes to the logs.
 
 ```powershell

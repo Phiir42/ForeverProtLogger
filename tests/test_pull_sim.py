@@ -466,6 +466,30 @@ CONDITIONS = dict(spell_power=100, max_mana=2000, camp_mp5=29.0, start_mana=900,
 
 
 class RecordedPull(unittest.TestCase):
+    def test_replay_health_needs_a_recent_opening_and_stable_cap(self):
+        native = dict(health=dict(max=3000, start=2700, min=0), mana=dict(start_age_s=1))
+        row = dict(native=native, trace=dict(player_max_hp=3000, lowest_share=0), setup=setup(char=dict(HP=4000)),
+                   start=ps.Start(mana=100, health=3600))
+        s, start, low, reason = report.replay_health(row)
+        self.assertEqual((s.char["HP"], start.health, low, reason), (3000, 2700, 0, None))
+        self.assertEqual(row["setup"].char["HP"], 4000)
+        s, start, low, reason = report.replay_health(row, override=5000)
+        self.assertEqual((s.char["HP"], start.health, low, reason), (5000, 4500, None, "HP override"))
+        for change in (dict(player_max_hp=3100), dict(hp_changes=[(1, 2900)])):
+            s, start, low, reason = report.replay_health(dict(row, trace={**row["trace"], **change}))
+            self.assertEqual((s.char["HP"], start.health, low), (4000, 3600, None))
+            self.assertIn("maximum", reason)
+        native["mana"]["start_age_s"] = 1.001
+        self.assertEqual(report.replay_health(row)[2:], (None, "no recent opening reading"))
+
+    def test_health_gains_preserve_fraction_and_apply_before_same_time_damage(self):
+        s = setup(char=dict(HP=1000), hp_changes=((1, 1015), (2, 1045)))
+        enc = ps.Encounter(mobs=mobs(swing=0), max_seconds=4, heal_per_second=0, other_hits=((2, 209),))
+        r = one(s, enc, ps.Start(mana=0, seal=None, health=500))
+        self.assertAlmostEqual(r.health_min, 313.5)
+        self.assertAlmostEqual(r.lowest_share, .3)
+        self.assertEqual(s.char["HP"], 1000)
+
     def test_replay_holds_gross_heals_fixed_and_compares_effective_healing(self):
         t = trace()
         t["self_heals"] = [dict(t=2, amount=500, over=150), dict(t=21, amount=300, over=0)]

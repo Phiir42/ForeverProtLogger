@@ -89,9 +89,10 @@ def pull_rows(data, db, consts, paths=None, runs=200, seed=0, sessions=None):
     for row in prepared:
         if "skipped" in row:
             continue
-        saved, trace, setup, encounter = row["saved"], row["trace"], row["setup"], row["encounter"]
-        results = ps.simulate(setup, encounter, row["start"], casts=row["casts"], runs=runs, seed=seed)
-        compared = replay.compare(replay.observed(trace, setup), results, setup, encounter, row["start"])
+        saved, trace, encounter = row["saved"], row["trace"], row["encounter"]
+        setup, start, _, _ = replay.replay_health(row)
+        results = ps.simulate(setup, encounter, start, casts=row["casts"], runs=runs, seed=seed)
+        compared = replay.compare(replay.observed(trace, setup), results, setup, encounter, start)
         measures = {label: [v["log"], v["mean"], v["sd"] ** 2] for label, v in compared.items() if v["log"] is not None}
         logged = enemy_log(trace)
         enemies = []

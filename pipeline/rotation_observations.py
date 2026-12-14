@@ -307,6 +307,15 @@ class _Pull:
     def collect(self, e, me, source_hostile, target_hostile, cast, aura, gain, reading, order):
         t = _rel(e.ts, self.start)
         events = self.events
+        if e.adv and e.adv[pc.A_GUID] == me:
+            hp, maximum = _adv_num(e, pc.A_HP), _adv_num(e, pc.A_HPMAX)
+            if maximum and maximum > 0 and hp is not None and 0 <= hp <= maximum:
+                if "player_max_hp" not in events:
+                    events["player_max_hp"] = maximum
+                caps = events.get("hp_changes")
+                if maximum != (caps[-1][1] if caps else events["player_max_hp"]):
+                    events.setdefault("hp_changes", []).append((t, maximum))
+                events["lowest_share"] = min(events.get("lowest_share", 1), hp / maximum)
         absorb = shield_absorb(e, me)
         if absorb and source_hostile:
             name, value, melee = absorb

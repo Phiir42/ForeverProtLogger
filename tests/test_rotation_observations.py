@@ -41,8 +41,8 @@ def row(seconds, event, source, target, spell=(), advanced=(), suffix=()):
     return f"12/10/2026 12:00:{seconds:06.3f}-5  " + ",".join(map(str, fields))
 
 
-def adv(guid, *, health=700, mana=700, cost=0):
-    return (guid, NULL, health, 1000, 0, 0, 10, 0, 0, 0, 0, mana, 1000, cost, 0, 0, 0, 0, 47)
+def adv(guid, *, health=700, maximum=1000, mana=700, cost=0):
+    return (guid, NULL, health, maximum, 0, 0, 10, 0, 0, 0, 0, mana, 1000, cost, 0, 0, 0, 0, 47)
 
 
 class RotationObservations(unittest.TestCase):
@@ -51,7 +51,8 @@ class RotationObservations(unittest.TestCase):
         lines = []
         for t, defender, copies in [(1, ME, 1), (2, MOB, 1), (3, ME, 2), (4, ME, 0)]:
             lines.append(row(t, "SWING_DAMAGE", MOB, ME, advanced=adv(MOB), suffix=damage))
-            lines.extend([row(t, "SWING_DAMAGE_LANDED", MOB, ME, advanced=adv(defender), suffix=damage)] * copies)
+            lines.extend([row(t, "SWING_DAMAGE_LANDED", MOB, ME,
+                              advanced=adv(defender, maximum=1015 if t == 3 else 1000), suffix=damage)] * copies)
         saved = dict(log=LOG, index=1, start="2026-12-10T12:00:00.000", zone="Dungeon")
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / LOG
@@ -59,6 +60,8 @@ class RotationObservations(unittest.TestCase):
             pairs = [(saved, dict(duration_s=5, attackers={MOB: dict(name="Target")}))]
             trace = observations.extract_timelines(pairs, {"character": {"guid": ME}}, [path])[LOG, 1]
         self.assertEqual([h.get("defender_armor") for h in trace["incoming_damage"]], [10, None, None, None])
+        self.assertEqual(trace["hp_changes"], [(3, 1015)])
+        self.assertAlmostEqual(trace["lowest_share"], 700 / 1015)
 
     def test_spellbook_reads_base_gcd_rank_and_talent_adjusted_cooldown(self):
         rules = observations.spell_rules(SNAPSHOT)
@@ -116,6 +119,8 @@ class RotationObservations(unittest.TestCase):
             consts = {"character": {"guid": ME}}
             got = observations.extract_timelines([(saved, native)], consts, [path], spellbook_snapshots=[SNAPSHOT])
         timeline = got[(LOG, 1)]
+        self.assertEqual(timeline["player_max_hp"], 1000)
+        self.assertNotIn("hp_changes", timeline)
         self.assertEqual(timeline["self_heals"], [dict(t=1.5, name="Lay on Hands", amount=1000, over=700)])
         self.assertEqual([(row["t"], row["name"]) for row in timeline["casts"]],
                          [(1.0, "Judgement"), (1.25, "Unknown utility")])

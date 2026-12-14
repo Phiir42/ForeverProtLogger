@@ -94,7 +94,7 @@ SOURCES = ("white", "seal", "judgement", "holy_strike", "consecration", "holy_sh
            "hammer", "grave", "other")
 
 (_ARRIVE, _LEAVE, _DIE, _MOB_SWING, _SWING, _TICK, _WAKE, _CAST, _MANA, _MOVE, _EXTRA, _OTHER, _END, _HEAL, _TARGET,
- _FINISH, _HEALER, _FURY_CHANGE, _SELF_HEAL) = range(19)
+ _FINISH, _HEALER, _FURY_CHANGE, _SELF_HEAL, _MAX_HEALTH) = range(20)
 
 # The group's healer (docs/parser-validation.md, "Healing received from the group"). Renew's ticks: 2,450 gaps
 # between ticks of one cast on the character, median 3.000 s (10th to 90th percentile 2.991 to 3.009); 5 ticks on
@@ -161,6 +161,7 @@ class Setup:
     grave_chance: float = 0.0
     grave_heal_scale: float = 1.0
     fury_changes: tuple = ()  # (seconds, active) from the player's native Righteous Fury aura events
+    hp_changes: tuple = ()  # (seconds, maximum health) for recorded validation only
 
 
 def threat_multipliers(setup, active):
@@ -452,6 +453,7 @@ class Result:
     healing: dict = field(default_factory=dict)
     by_mob: list = field(default_factory=list)
     health_min: float | None = None
+    lowest_share: float | None = None
 
 
 def fixed_table(values):
@@ -717,9 +719,11 @@ class Pull:
         self.low_mana = 0.0
         gcd_costs = [s.cost for s in self.spells.values() if s.gcd and s.cost > 0]
         self.cheapest = min(gcd_costs) if gcd_costs else 0.0
+        self.max_hp = c["HP"]
         tracked = encounter.heal_per_second is not None or encounter.healer is not None or bool(encounter.self_heals)
         self.health = (c["HP"] if start.health is None else min(c["HP"], start.health)) if tracked else None
         self.health_min = self.health
+        self.lowest_share = self.health / self.max_hp if tracked and setup.hp_changes else None
         self.died_at = None
         self.healing = dict(grave=0.0, grave_over=0.0)
         if encounter.self_heals:
@@ -736,6 +740,8 @@ class Pull:
         # A replay treats the new aura state as effective for hits at the same timestamp (assumption).
         for when, active in setup.fury_changes:
             self._push(when, _FURY_CHANGE, active)
+        for when, maximum in setup.hp_changes:
+            self._push(when, _MAX_HEALTH, maximum)
         self._plan_movement()
         for i, m in enumerate(mobs):
             self._push(m.arrive, _ARRIVE, i)
@@ -904,7 +910,7 @@ class Pull:
             self.mana = min(self.max_mana, self.mana + gain)
             self.mana_gained["regen"] += self.mana - before
         if self.health is not None and self.died_at is None and self.enc.heal_per_second:
-            self.health = min(self.c["HP"], self.health + self.enc.heal_per_second * dt)
+            self.health = min(self.max_hp, self.health + self.enc.heal_per_second * dt)
         if not self.engaged:
             return
         self.engaged_seconds += dt
@@ -1018,6 +1024,8 @@ class Pull:
         if self.health is not None and self.died_at is None:
             self.health -= amount
             self.health_min = min(self.health_min, self.health)
+            if self.lowest_share is not None:
+                self.lowest_share = min(self.lowest_share, max(0.0, self.health) / self.max_hp)
             if self.health <= 0:
                 self.died_at = when
             elif self.healer:
@@ -1033,7 +1041,7 @@ class Pull:
         if self.health is None or self.died_at is not None:
             return
         key = "self" if kind == "self" else "healer" if kind == "heal" else "hot"
-        over = max(0.0, self.health + amount - self.c["HP"])
+        over = max(0.0, self.health + amount - self.max_hp)
         self.healing[key] += amount
         self.healing[key + "_over"] += over
         self.health += amount - over
@@ -1232,13 +1240,13 @@ class Pull:
         if rng.random() < self.tables[i]["judge_miss"]:
             return
         self.counts["grave"] += 1
-        heal = GRAVE_HEAL * self.c["HP"] * self.setup.grave_heal_scale
+        heal = GRAVE_HEAL * self.max_hp * self.setup.grave_heal_scale
         self.healing["grave"] += heal
         if self.health is not None and self.died_at is None:
-            over = max(0.0, self.health + heal - self.c["HP"])
+            over = max(0.0, self.health + heal - self.max_hp)
             self.healing["grave_over"] += over
             self.health += heal - over
-        self._deal(i, GRAVE_DAMAGE * self.c["HP"], "grave")
+        self._deal(i, GRAVE_DAMAGE * self.max_hp, "grave")
 
     def _hammer(self, i):
         """Hammer of Wrath's hit at the end of its cast. It crits for twice the damage on the Holy spell crit
@@ -1368,7 +1376,7 @@ class Pull:
             self.ready[family] = now + cooldown
             self._push(self.ready[family], _WAKE, family)
         if name == BULWARK:
-            self.bulwark_pool = self.c["HP"]
+            self.bulwark_pool = self.max_hp
             self.bulwark_end = now + BULWARK_SECONDS
             self.forbearance_end = now + self.setup.forbearance_seconds
         elif name in SEALS:
@@ -1600,6 +1608,13 @@ class Pull:
                 self._set_fury(arg)
                 if not arg:
                     self.creed_end = 0.0  # assume a lost prerequisite cancels the remaining reduction
+            elif kind == _MAX_HEALTH:
+                # Preserving the fraction fit 321 observed Ogre Dominance increases best (parser validation).
+                if self.health is not None and self.died_at is None:
+                    self.health *= arg / self.max_hp
+                self.max_hp = arg
+                if self.healer:
+                    self.healer.max_hp = arg
             elif kind == _TARGET:
                 if self.state[arg] == 1 and self.focus != arg:
                     self.focus = arg
@@ -1657,6 +1672,8 @@ class Pull:
         total = sum(self.threat)
         # threat-weighted mean time, as a share of the pull: lower means threat came earlier
         early = self.early / (total * seconds) if total > 0 and seconds > 0 else 0.0
+        if self.lowest_share is None and self.health_min is not None:
+            self.lowest_share = max(0.0, self.health_min) / self.max_hp
         return Result(seconds=seconds, threat=total, threat_by_mob=list(self.threat),
                       threat_by_source=dict(self.thr), damage_by_source=dict(self.dmg), taken=dict(self.taken),
                       counts=dict(self.counts), casts=list(self.casts), issues=list(self.issues),
@@ -1664,7 +1681,7 @@ class Pull:
                       burst=self.burst, at_risk=self.at_risk, deaths=list(self.deaths), died_at=self.died_at,
                       early_threat=early, engaged_seconds=self.engaged_seconds, enemy_seconds=self.enemy_seconds,
                       low_mana=self.low_mana, paid=self.paid, healing=dict(self.healing),
-                      by_mob=[dict(m) for m in self.by_mob], health_min=self.health_min)
+                      by_mob=[dict(m) for m in self.by_mob], health_min=self.health_min, lowest_share=self.lowest_share)
 
 
 def simulate(setup, encounter, start, policy=None, casts=(), runs=200, seed=0):

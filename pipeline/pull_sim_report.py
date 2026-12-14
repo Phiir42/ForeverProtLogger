@@ -570,6 +570,43 @@ def prepared_pulls(ch, data, db, consts, paths, formulas=True, *, damage_tail=0,
     return matched, out
 
 
+def replay_health(row, *, override=None):
+    """Use the pull's health for validation only. The opening health and mana share one native reading."""
+    native, trace = row["native"], row["trace"]
+    health = native.get("health") or {}
+    cap, opening = health.get("max"), health.get("start")
+    changes = tuple(trace.get("hp_changes", ()))
+    previous = cap
+    supported = True
+    for _, maximum in changes:
+        # One or two 15 HP increments between readings, as observed for Ogre Dominance.
+        if not previous or maximum - previous not in (15, 30):
+            supported = False
+            break
+        previous = maximum
+    age = (native.get("mana") or {}).get("start_age_s")
+    setup = row["setup"]
+    # The one-second freshness limit is a judgement shared with forecast_accuracy.mana_bounds.
+    if override is not None:
+        reason = "HP override"
+    elif age is None or not 0 <= age <= 1:
+        reason = "no recent opening reading"
+    elif not cap or cap != trace.get("player_max_hp") or not supported:
+        reason = "unconfirmed maximum or unsupported change"
+    elif opening is None or not 0 < opening <= cap:
+        reason = "invalid opening health"
+    else:
+        setup = replace(setup, char=dict(setup.char, HP=cap), hp_changes=changes)
+        minimum = min(opening / cap, trace["lowest_share"])
+        return setup, replace(row["start"], health=opening), minimum, None
+    start = row["start"]
+    if override is not None:
+        setup = replace(setup, char=dict(setup.char, HP=override))
+        if cap and opening is not None:
+            start = replace(start, health=override * opening / cap)
+    return setup, start, None, reason
+
+
 def validate(data, db, consts, paths, formulas=True, runs=200, seed=0, which="recorded", overrides=None,
              *, sessions=None):
     """Replay every recorded pull of the export. Returns dict(pulls=[...], summary={measure: ...})."""
@@ -583,8 +620,10 @@ def validate(data, db, consts, paths, formulas=True, runs=200, seed=0, which="re
         if "skipped" in row:
             pulls.append(dict(index=saved["index"], log=saved["log"], skipped=row["skipped"]))
             continue
-        setup, encounter, start = row["setup"], row["encounter"], row["start"]
+        setup, start, low, reason = replay_health(row, override=(overrides or {}).get("HP"))
+        encounter = row["encounter"]
         results = ps.simulate(setup, encounter, start, casts=row["casts"], runs=runs, seed=seed)
+        lowest = ps._stats([r.lowest_share for r in results])
         obs = observed(trace, setup)
         # Isolate costs and passive regeneration by replaying each actual net refund instead of rolling blocks.
         # This diagnostic cannot rank swaps because those change the blocks and the refund amounts.
@@ -598,6 +637,9 @@ def validate(data, db, consts, paths, formulas=True, runs=200, seed=0, which="re
             index=saved["index"], log=saved["log"], start=saved["start"], seconds=trace["length"], regen=row["regen"],
             enemies=len(encounter.mobs), dual_wielders=sum(m.dual_wield for m in encounter.mobs),
             levels=row["levels"], start_mana=start.mana,
+            health=dict(maximum=setup.char["HP"], start=start.health, changes=len(setup.hp_changes),
+                        exclusion=reason, log_min=low,
+                        simulated_min=lowest),
             fixed_refund_mana=fixed.mana_end, mana_exclusion=obs["mana_exclusion"],
             rows=compare(obs, results, setup, encounter, start),
             notes=row["notes"] + [f"{name} is unmodeled" for name in obs["other_absorb"] if name != ps.BULWARK],
@@ -682,6 +724,16 @@ def validation_lines(result, name):
             if row and row["log"] and row["expected_error"] is not None:
                 lines.append(f"| {'Yes' if flag else 'No'} | {len(group)} | {row['log']:,.0f} | {row['sim']:,.0f} | "
                              f"{row['bias']:+.1%} | {row['error']:.1%} | {row['expected_error']:.1%} |")
+    health = [p["health"] for p in done if p.get("health")]
+    paired = [h for h in health if h["log_min"] is not None]
+    if health:
+        lines += ["", f"Lowest health compared on {len(paired)} of {len(health)} pulls. The log's lowest reading "
+                  "can miss a dip between samples. The simulation checks after every hit."]
+        if paired:
+            error = statistics.mean(abs(h["simulated_min"]["mean"] - h["log_min"]) for h in paired)
+            lines.append(f"Mean absolute difference from the log: {100 * error:.2f} percentage points of maximum health.")
+        for reason, n in sorted(Counter(h["exclusion"] for h in health if h["exclusion"]).items()):
+            lines.append(f"- {reason} ({n} pulls)")
     excluded = Counter(p["mana_exclusion"] for p in done if p.get("mana_exclusion"))
     if excluded:
         lines += ["", "Ending mana uses direct readings in the last second after costs and gains. "

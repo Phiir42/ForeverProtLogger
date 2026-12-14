@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026-12-14: health during replay validation
+
+- Validation uses recent opening health and replays observed 15 or 30 HP increases. It compares
+  minimum health as a fraction of the maximum at the time and counts excluded pulls.
+
 ## 2026-12-14: recorded self-healing
 
 - Recorded pulls replay the player's self-directed healing spells and consumables. The simulator

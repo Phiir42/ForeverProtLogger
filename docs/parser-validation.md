@@ -1,5 +1,44 @@
 # parse_combatlog.py vs the stat-weight doc (2026-12-08)
 
+## Maximum health during recorded pulls, 14 December 2026
+
+The [Stamina conversion](#combatant_info-at-boss-encounters-2026-12-09) predicts 15 HP per
+point. Across 33 logs I found 321 pairs of consecutive player readings at most a second apart
+with an Ogre Dominance gain between them, a 15 or 30 HP increase in maximum health and no
+intervening recorded damage, healing or death. Both readings were above zero and below full.
+I compared three rules on 9 and 11 December (96 pairs) and checked them on 12 and 13 December
+(225 pairs). Mean absolute error in HP and count within 1 HP were as follows.
+
+| Rule | First 96 | Later 225 |
+|---|---:|---:|
+| Unchanged current HP | 10.60 (31) | 10.67 (66) |
+| Add the full increase | 5.96 (56) | 5.80 (117) |
+| Preserve health percentage | 5.22 (65) | 4.49 (159) |
+
+The replay uses the percentage rule at the first reading of each increase. It assumes a change
+of the measured size follows that rule even without an observed aura. The log does not resolve
+the exact time between readings. Healer decisions use the new maximum but the simulated healer's
+spell sizes stay based on the initial sheet.
+
+I compared the same 200 trials per case from seed 0 with recorded casts and per-pull Spirit on
+the seven unpooled snapshot 174 exports. Of 107 pulls, 29 lacked a recent opening reading and
+seven had an unconfirmed maximum or a change outside the measured sizes. The remaining 71 had
+426 changes. Mean absolute differences from the lowest sampled health percentage, in percentage
+points, were as follows. The log can miss a minimum between readings.
+
+| Zone | Pulls | Export HP | Opening HP | Opening HP and changes |
+|---|---:|---:|---:|---:|
+| Blackfathom Deeps | 11 | 0.412 | 0.422 | 0.433 |
+| Stranglethorn Vale | 1 | 0 | 0 | 0 |
+| The Hinterlands | 20 | 2.363 | 1.831 | 1.775 |
+| Wailing Caverns | 39 | 1.116 | 1.010 | 0.995 |
+| All | 71 | 1.343 | 1.136 | 1.114 |
+
+Most of the improvement came from the opening sheet. In Wailing Caverns pull 25 on 11 December,
+the potion still healed 8 HP effectively on average against 86 logged. In Stranglethorn Vale
+pull 60, mean time to death rose from 18.984 to 21.006 s against 21.829 s logged. These runs
+use fewer seeds than the separate self-heal check. Neither comparison validates gear rankings.
+
 ## Recorded self-healing, 14 December 2026
 
 In the 33 native logs the player healed himself with Lay on Hands 15 times (39,567 gross,
