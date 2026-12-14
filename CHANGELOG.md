@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026-12-14: simulator organization
+
+- Separate combat rules, encounter inputs and results from the event loop.
+  Existing scripts still import the simulator through `pull_sim`.
+
 ## 2026-12-14: absorbed swings and periodic damage
 
 - Keep recorded poison ticks, regeneration and active buffs through the end

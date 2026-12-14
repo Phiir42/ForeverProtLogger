@@ -1,11 +1,12 @@
 # Pull simulator
 
-`model/pull_sim.py` plays one pull as a sequence of timed events: each enemy's swings, your white swings, your
+[The combat rules](../../model/pull_rules.py) define the character, enemies, encounter, healer, hit tables,
+priority policy and result summaries. [The event loop](../../model/pull_sim.py) processes each enemy's swings, your white swings, your
 casts, Consecration's ticks, procs, absorbs and mana changes. Every outcome is rolled from the same hit tables and
 per-hit values the [stat-weight model](forever-prot-stat-weights.md) and
 [`ability_formulas.py`](../../model/ability_formulas.py) use. One run is one possible pull. Many runs give the mean
 and the spread of threat, damage taken and mana for one way of playing it.
-`pipeline/pull_sim_report.py` builds the inputs from an export and writes the reports;
+`pipeline/pull_sim_report.py` builds the inputs from an export and writes the reports.
 [PC tools](../pc-tools.md#whole-pulls-simulated-pull_sim_reportpy) lists its flags.
 
 The stat-weight model works with rates averaged over a pull, and `rotation_search.py` schedules casts against those
