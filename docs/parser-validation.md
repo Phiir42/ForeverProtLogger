@@ -1,5 +1,33 @@
 # parse_combatlog.py vs the stat-weight doc (2026-12-08)
 
+## Full absorbs and effects after enemy death, 14 December 2026
+
+In the [107-pull replay](#separating-enemy-attack-outcomes-from-mitigation-14-december-2026)
+all 254 uncertain swings across 60 pulls were full absorbs without a
+matched block response. These swings had connected. In the diagnostic
+replay each uniform roll now covers only the range left after misses,
+dodges and parries. A block can still precede an absorb. The model does
+not condition the remaining outcomes on the absorb amount.
+
+With the [recorded Iron Creed ranks](#iron-creed-by-saved-rank-14-december-2026)
+and the same 200 trials per pull, diagnostic melee damage rose from
+38,071 to 38,264 against 38,732 logged. Mean absolute error fell from 13.45
+to 13.00 HP per pull. Mean effective self-healing error rose from 38.22
+to 38.50 HP on two pulls. Mean error in average Ogre Dominance stacks
+fell from 0.087 to 0.019. The normal roll still gave 52.03 HP melee error.
+
+Two Blackfathom Deeps pulls continued after the last modeled enemy left.
+Leech Poison ticked twice in the last 5.356 seconds of pull 49 on 11
+December and once in the last 0.845 seconds of pull 7 on 12 December.
+Playing until the recorded end brought diagnostic stack-seconds from
+150.112 to 192.960 against 192.915 logged and from 1,220.854 to 1,237.754
+against 1,237.604. Across all 107 pulls the mean absolute error in
+average stacks fell to 0.007. With recorded refunds, ending mana moved
+from 475 to 503 against 518 and from 577 to 595 against 575. Minimum
+health on pull 49 moved from 99.17% to 98.47% against 99.21%. Absorb
+timing and the age of the final readings still matter. Projected fights
+continue to end when the last enemy dies.
+
 ## Iron Creed by saved rank, 14 December 2026
 
 Snapshot 127 at 23:38:28 on 12 December first shows rank 2. Snapshot 174

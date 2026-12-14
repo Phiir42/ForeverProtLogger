@@ -655,6 +655,7 @@ def prepared_pulls(ch, data, db, consts, paths, formulas=True, *, damage_tail=0,
             swing_seconds=saved.get("swing_interval"), behind_share=fight.get("BEHIND") or 0.0,
             dual_wield=dual_wield)
         if historical_build:
+            encounter = replace(encounter, replay_to_end=True)
             when = gear.fe.epoch_of(saved["start"])
             sheet = gear.fe.snapshot_at(snaps, when)
             rank = recorded_creed(sheet, when)
@@ -746,6 +747,8 @@ def with_recorded_swings(trace, encounter):
             result = miss.lower()
         elif i in hidden:
             result = "block"
+        elif miss == "ABSORB":
+            result = "contact"
         elif swing["event"] == "SWING_DAMAGE":
             flags = [outcome for field, outcome in (("blocked", "block"), ("crit", "crit"), ("crushing", "crush"))
                      if swing.get(field)]
@@ -768,7 +771,9 @@ def swing_check(trace, setup, encounter, start, casts, runs, seed):
     fixed = with_recorded_swings(trace, encounter)
     outcomes = [value for m in fixed.mobs for value in m.swing_outcomes]
     results = ps.simulate(setup, fixed, start, casts=casts, runs=runs, seed=seed)
-    return dict(fixed=len(outcomes) - outcomes.count(None), unknown=outcomes.count(None),
+    contacts = outcomes.count("contact")
+    unknown = outcomes.count(None) + contacts
+    return dict(fixed=len(outcomes) - unknown, unknown=unknown, contacts=contacts,
                 melee=statistics.mean(r.taken["melee"] for r in results),
                 ogre_seconds=statistics.mean(r.counts["ogre_seconds"] for r in results) if setup.ogre else None,
                 self_healing=statistics.mean(r.healing.get("self", 0) - r.healing.get("self_over", 0) for r in results))
@@ -909,8 +914,10 @@ def validation_lines(result, name):
     if controlled:
         fixed = sum(p["swing_check"]["fixed"] for p in controlled)
         unknown = sum(p["swing_check"]["unknown"] for p in controlled)
+        contacts = sum(p["swing_check"].get("contacts", 0) for p in controlled)
         lines += ["", "### Recorded enemy swing outcomes", "",
                   f"The second replay fixes {fixed} outcomes and rolls {unknown} uncertain ones. "
+                  f"Of these, {contacts} full absorbs require contact but leave the block roll open. "
                   "It still models mitigation, absorbs and procs. This checks damage after the hit table, "
                   "not whether the predicted hit chances are right.", "",
                   "| Measure | Pulls | Log | Normal replay | Fixed outcomes | Mean absolute error, normal | Mean absolute error, fixed |",

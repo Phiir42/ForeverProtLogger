@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-12-14: absorbed swings and periodic damage
+
+- Keep recorded poison ticks, regeneration and active buffs through the end
+  of historical pulls. Require full absorbs to connect in the diagnostic
+  swing replay.
+
 ## 2026-12-14: historical Iron Creed ranks
 
 - Replay Iron Creed mitigation and Holy Strike threat at the rank saved

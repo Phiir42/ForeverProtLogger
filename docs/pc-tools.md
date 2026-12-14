@@ -575,8 +575,9 @@ enemy. See the [stun comparison](parser-validation.md#hammer-of-justice-14-decem
 ## Whole pulls, simulated (`pull_sim_report.py`)
 
 Add `--swing-check` to `--validate` for a second simulation with the same seeds. It keeps each
-known enemy melee outcome at its recorded time and rolls uncertain outcomes, including full
-absorbs without block evidence and blocked crits. It compares melee damage and effective
+known enemy melee outcome at its recorded time and rolls uncertain outcomes. A full absorb
+without block evidence rules out a miss, dodge or parry. It still allows a block, normal
+hit, crit or crushing blow. Blocked crits remain uncertain. The report compares melee damage and effective
 self-healing with the normal replay. The JSON stores `swing_check` per pull. This check uses
 observed outcomes and cannot evaluate a different loadout or priority.
 

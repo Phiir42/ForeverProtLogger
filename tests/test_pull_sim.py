@@ -50,6 +50,20 @@ def one(setup_, encounter, start=None, **kw):
 
 
 class Rules(unittest.TestCase):
+    def test_validation_keeps_poison_and_recovery_after_the_last_death(self):
+        sheet = setup(ogre=ps.Ogre(3))
+        enc = ps.Encounter(mobs=mobs(leave=2, swing_times=(1,), swing_outcomes=("hit",)),
+                           other_hits=((3, 45), (8, 38)), max_seconds=8)
+        start = ps.Start(0, seal=None)
+        normal = one(sheet, enc, start)
+        replay = one(sheet, replace(enc, replay_to_end=True), start)
+        self.assertEqual((normal.seconds, normal.taken["other"]), (2, 0))
+        self.assertEqual((replay.seconds, replay.taken["other"]), (8, 83))
+        self.assertEqual(replay.counts["ogre_seconds"], 7)
+        self.assertGreater(replay.mana_end, normal.mana_end)
+        self.assertEqual(replay.deaths, normal.deaths)
+        self.assertEqual(replay.damage_by_source, normal.damage_by_source)
+
     def test_ogre_contact_cooldown_cap_refresh_and_expiry(self):
         state = ps.OgreState(ps.Ogre(3, stacks=19, age=2))
         state.contact(.999)
@@ -571,6 +585,18 @@ class RecordedPull(unittest.TestCase):
         t["incoming"].append(dict(t=12, target=self.enc.mobs[0].guid, miss_type="IMMUNE", event="SWING_MISSED"))
         check = report.swing_check(t, self.setup, self.enc, self.start, self.casts, 2, 0)
         self.assertEqual((check["fixed"], check["unknown"]), (6, 2))
+        self.assertEqual(check["contacts"], 1)
+
+    def test_full_absorbs_require_contact_and_still_allow_blocks(self):
+        sheet = setup(char=dict(DODGE=55, PARRY=0, BLOCK=20))
+        enemy = mobs(swing_times=(1,), swing_outcomes=("contact",))
+        enc = ps.Encounter(mobs=enemy, max_seconds=1.1)
+        results = ps.simulate(sheet, enc, ps.Start(0), runs=100)
+        self.assertFalse(any(r.counts["miss"] + r.counts["dodge"] + r.counts["parry"] for r in results))
+        self.assertTrue(any(r.counts["block"] for r in results))
+        self.assertTrue(any(r.counts["hit"] for r in results))
+        impossible = one(setup(char=dict(DODGE=100)), enc)
+        self.assertIn("contact despite full avoidance", str(impossible.issues))
 
     def test_replay_health_needs_a_recent_opening_and_stable_cap(self):
         native = dict(health=dict(max=3000, start=2700, min=0), mana=dict(start_age_s=1))

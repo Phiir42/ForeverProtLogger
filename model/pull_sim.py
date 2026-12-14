@@ -444,6 +444,7 @@ class Encounter:
     self_heals: tuple = ()
     special_blocks: tuple = ()  # recorded blocks outside the melee swing table, in seconds
     special_contacts: tuple = ()  # recorded physical hits outside the melee swing table, in seconds
+    replay_to_end: bool = False  # historical poison ticks can outlast every enemy
 
 
 @dataclass(frozen=True)
@@ -1194,7 +1195,7 @@ class Pull:
         self.deaths.append((self.now, i, died))
         if i == self.focus:
             self._refocus(switch=True)
-        if self.engaged == 0 and all(s == 2 for s in self.state):
+        if self.engaged == 0 and not self.enc.replay_to_end and all(s == 2 for s in self.state):
             self.over = True
             self.end = self.now
 
@@ -1620,6 +1621,16 @@ class Pull:
         any_swing = t.get("REDOUBT_ANY_SWING", True)
         # A diagnostic can fix the attack result without replacing mitigation or changing the RNG stream.
         outcome = m.swing_outcomes[attempt] if attempt < len(m.swing_outcomes) else None
+        if outcome == "contact":
+            # Full absorbs prove contact, but can hide a block. Restrict the same
+            # uniform draw to the part of the table left after avoidance.
+            if avoid < 1:
+                u = avoid + (1 - avoid) * u
+                outcome = None
+            else:
+                # A contradictory table has no conditional distribution.
+                self.issues.append((now, "Incoming swing", "contact despite full avoidance"))
+                outcome = "hit"
         if outcome is None and u < avoid:
             outcome = "miss" if u < miss else "dodge" if u < miss + dodge else "parry"
         if outcome in ("miss", "dodge", "parry"):
