@@ -245,6 +245,7 @@ def recorded_pull(trace, cond, setup, ids, own_mp5=0.0, attack_power=None, ap_pe
             ground_hits[e["target"]] += 1
     for e in trace["melee"]:
         first_hit.setdefault(e["target"], e["t"])
+    swing_kills = {e["target"] for e in trace["damage"] if e["name"] == "Melee" and e.get("killing")}
     known = [t["level"] for t in trace["targets"].values() if t["level"] is not None]
     usual = Counter(known).most_common(1)[0][0] if known else setup.char["LEVEL"]
     armor_of = {t["npc_id"]: t["armor"] for t in trace["targets"].values() if t["armor"] is not None}
@@ -268,7 +269,7 @@ def recorded_pull(trace, cond, setup, ids, own_mp5=0.0, attack_power=None, ap_pe
             stuns=tuple(stuns.get(guid, ())),
             defender_armor=tuple(e.get("defender_armor") for e in swings[guid]),
             swing_bases=tuple(e.get("base") for e in swings[guid]),
-            swing_times=tuple(e["t"] for e in swings[guid]))))
+            swing_times=tuple(e["t"] for e in swings[guid]), killed_by_swing=guid in swing_kills)))
     rows.sort(key=lambda r: r[:2])
     index = {guid: i for i, (_, _, guid, _) in enumerate(rows)}
     mobs = tuple(r[3] for r in rows)

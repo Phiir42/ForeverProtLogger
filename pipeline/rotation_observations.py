@@ -213,7 +213,10 @@ def _damage(e, target, t):
     else:
         data = pc.damage_fields(e.sfx)
     name = e.spell_name or ("Melee" if e.ev.startswith("SWING_") else e.ev)
-    return dict(data, t=t, target=target, event=e.ev, spell_id=e.spell_id, name=name)
+    # The damage suffix's third field is overkill: 0 or more on the hit that killed, -1 otherwise.
+    overkill = pc.int_or_none(e.sfx[2]) if e.ev in pc.DAMAGE_EVENTS and len(e.sfx) > 2 else None
+    return dict(data, t=t, target=target, event=e.ev, spell_id=e.spell_id, name=name,
+                killing=overkill is not None and overkill >= 0)
 
 
 def _aura(e, rules):

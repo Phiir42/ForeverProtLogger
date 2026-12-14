@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026-12-14: no Seal of Fury hit on a killing swing
+
+- A replayed enemy killed by your white swing (`Mob.killed_by_swing`, from the log's overkill field) gets no seal
+  hit from your last swing on it before its recorded death. Trace damage rows carry `killing`.
+
 ## 2026-12-14: replays with the sheet of their day
 
 - `fpl_export.py --restored` accepts a snapshot the addon slimmed. `fpl_sv.fill_for_replay` fills its item, aura,
