@@ -608,6 +608,14 @@ class StyledDisplay(StyledBase):
         self.assertNotIn("Rebuff: Righteous Fury", notes)
         g.fire("UNIT_SPELLCAST_SUCCEEDED", "player", "Cast-3-0-0-0-0-0", 25780)
         self.assertNotEqual(self.state().name, "Righteous Fury")
+        g.leave_combat()
+        # one with under 5 minutes left: first before the pull, but only a note once the pull starts
+        g.addAura({"spellId": 25780, "name": "Righteous Fury", "duration": 200})
+        self.assertEqual(self.state().name, "Righteous Fury")
+        g.enter_combat()
+        st = self.state()
+        self.assertNotEqual(st.name, "Righteous Fury")
+        self.assertIn("Rebuff: Righteous Fury", [st.notes[i][2] for i in range(1, len(st.notes) + 1)])
         self.assertEqual(g.errors, [])
 
     def test_keep_existing_fury_on_contact_despite_hidden_mana(self):

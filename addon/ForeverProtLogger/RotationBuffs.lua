@@ -299,7 +299,7 @@ function R.buffs(profile)
 end
 
 function R.checkBuffs(profile)
-    R.blessing = nil
+    R.blessing, R.furyMissing = nil, nil
     local auras = myAuras()
     R.retryAura = nil
     if not auras and R.book then
@@ -328,6 +328,7 @@ function R.checkBuffs(profile)
     if R.book["Righteous Fury"] then
         local rf = have("Righteous Fury", true)
         if not rf or (rf.left and rf.left < REFRESH_S) then table.insert(need, "Righteous Fury") end
+        R.furyMissing = not rf
     end
     local okA, aura = pcall(R.bestAura, profile, auras)
     if not okA then R.aura, aura = nil, nil end     -- a failed aura read leaves the other buffs' checks standing

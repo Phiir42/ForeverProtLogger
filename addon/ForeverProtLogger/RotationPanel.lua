@@ -461,10 +461,11 @@ function R.refresh()
         if pick and R.pair and not R.lost then glowing[#glowing + 1] = R.pair end
         local switch = combatAura(profile, why)
         if switch then glowing[#glowing + 1] = switch end
-        -- Righteous Fury or a blessing that was due when the pull began stays due until it is cast.
+        -- Righteous Fury or a blessing that was due when the pull began stays due until it is cast. A Righteous
+        -- Fury that was missing, not only near its end, also takes the Next line.
         for _, name in ipairs(R.rebuff or NO_BUFFS) do
             glowing[#glowing + 1] = name
-            if name == "Righteous Fury" and not casting and not R.lost then fury = "pull" end
+            if name == "Righteous Fury" and R.furyMissing and not casting and not R.lost then fury = "pull" end
         end
     else
         local okB, need = pcall(R.buffs, profile)
