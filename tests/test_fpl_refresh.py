@@ -14,6 +14,21 @@ def pull(start, instance=None, logging=True, level=48):
 
 
 class Runs(unittest.TestCase):
+    def test_kept_sheet_requires_restore_of_every_equipped_tooltip(self):
+        candidates = [(Path(f"kept_snap{i}.json"), dict(snapshot=dict(level=48, id=i),
+                                                       selection=dict(instance="Keep", pull_levels=[47])))
+                      for i in range(1, 5)]
+        snaps = [dict(id=1, stats={"ok": 1}, slim=True, restored=True, equipped=[dict(tooltip=["A"]), {}]),
+                 dict(id=2, stats={"ok": 1}, slim=True, restored=True, equipped=[dict(tooltip=["B"])]),
+                 dict(id=4, stats={"ok": 1})]
+        log = []
+        with mock.patch.object(fr, "saved_near_exports", return_value=candidates):
+            runs = fr.kept_runs({}, snaps, 49, log)
+        self.assertEqual(runs, [dict(saved=candidates[1][0], sheet=48, instance="Keep", level=47)])
+        self.assertEqual(len(log), 2)
+        self.assertIn("Snapshot #1", log[0])
+        self.assertIn("Snapshot #3", log[1])
+
     def runs(self, pulls):
         with mock.patch.object(fr.fe, "recorded_pulls", return_value=pulls):
             return fr.runs({})
@@ -427,6 +442,11 @@ class Refresh(unittest.TestCase):
             items.write_text("items: []\n")
             self.assertTrue(fr.refresh("sv")[0])
             args = ran["gear_plan.py"]
+            scoring = ran["build_item_scores.py"]
+            shared = scoring[scoring.index("--write-measurements") + 1]
+            for call in (args, ran["rotation_report.py"]):
+                self.assertEqual(call[call.index("--read-measurements") + 1], shared)
+            self.assertFalse(Path(shared).parent.exists())
             self.assertEqual(args[args.index("--items") + 1], str(items))
             self.assertEqual(args[args.index("--harder") + 1:][:2], list(fr.PLAN_HARDER))
             self.assertIn("--quiet", args)

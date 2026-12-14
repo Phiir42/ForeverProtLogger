@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-12-14: shared rotation and gear measurements
+
+- One refresh uses the same enemy profiles and cumulative rotation search for the
+  gear and rotation tables. The refresh skips kept exports without a usable snapshot
+  before starting a separate scoring process.
+
 ## 0.5.76
 
 - Tooltips identify items used by recommended gear sets. Hold Shift to see the

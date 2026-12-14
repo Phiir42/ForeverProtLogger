@@ -158,9 +158,9 @@ def compare(ch, summary, choice, runs, use_blocks=False, controls=(), percent_st
 BLOCK_RUNS = 40
 
 
-def orders(ch, sessions):
+def rotation_orders(ch, sessions):
+    """Preserve both the cumulative comparison and the independent event check for the report."""
     level = ch.char["LEVEL"]
-    summaries = history.summarize(history.weigh(sessions, level), level)
 
     def rules(mobs, enemy):
         fight = {k: ch.fight[k] for k in rt.FIGHT_KEYS}
@@ -171,11 +171,20 @@ def orders(ch, sessions):
     import live_encounters
     cumulative = history.build(sessions, level, rules)
     live_encounters.refine(ch, sessions, cumulative)
-    for name, row in cumulative["bands"].items():
+    return cumulative
+
+
+def orders(ch, sessions, cumulative=None):
+    import live_encounters
+    level = ch.char["LEVEL"]
+    weighted = history.weigh(sessions, level)
+    summaries = history.summarize(weighted, level)
+    bands = dict((cumulative or rotation_orders(ch, sessions))["bands"])
+    for name, row in bands.items():
         if row.get("event") and not row["event"]["faults"]:
-            summaries[name] = enemy_health.summary_for(history.weigh(sessions, level), level, name)
-            row["choice"] = live_encounters.choice(row)
-    return summaries, cumulative["bands"]
+            summaries[name] = enemy_health.summary_for(weighted, level, name)
+            bands[name] = dict(row, choice=live_encounters.choice(row))
+    return summaries, bands
 
 
 # Paired runs per shape for the corrections the item scores take. 40 runs on the 24 shapes of a band gave the
@@ -204,14 +213,15 @@ def event_corrections(ch, summary, choice, runs=EVENT_RUNS, healer=incoming_heal
 
 def pack_measurements(ch, sessions, corrections=True):
     """Numerical results shared by the tooltip and gear plan during one refresh."""
-    summaries, bands = orders(ch, sessions)
+    cumulative = rotation_orders(ch, sessions)
+    summaries, bands = orders(ch, sessions, cumulative)
     blocks = pack_blocks(ch, sessions, (summaries, bands))
     fixes = {}
     for band, row in bands.items():
         if not corrections or band not in EVENT_BANDS or row["faults"] or "roster" not in summaries[band]["shapes"][0]:
             continue
         fixes[band] = event_corrections(ch, summaries[band], row["choice"])
-    return dict(blocks=blocks, fixes=fixes)
+    return dict(blocks=blocks, fixes=fixes, cumulative=cumulative)
 
 
 def pack_blocks(ch, sessions, searched=None):

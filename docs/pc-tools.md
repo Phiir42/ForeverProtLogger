@@ -356,8 +356,10 @@ the tooltip builder where available. The plan averages the change in Stamina equ
 using each pack profile's cumulative weight and the recorded pull count for other profiles.
 It shows swaps that change sign between zero and 20 stacks in a separate table. The
 harder-enemy calculation changes the enemy and omits corrections fitted to the original
-fight. The refresh shares the original measurements between processes in its temporary
-directory and checks that the export and history still match.
+fight. The refresh shares the original measurements and the cumulative rotation search
+between processes in its temporary directory. It checks the export and the character's
+history with enemy profiles applied before reusing the results. The rotation report
+retains the original ability values even when the event simulation chooses another order.
 
 ```powershell
 .venv\Scripts\python pipeline\gear_plan.py --inputs inputs\fpl_inputs_zulfarrak.json --items config\candidates\levels_48_60.yaml --harder 5 1.5 --report inputs\gear-plan.md

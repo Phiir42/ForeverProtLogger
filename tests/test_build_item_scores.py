@@ -12,6 +12,21 @@ import build_item_scores as scores
 
 
 class ScoreProvenance(unittest.TestCase):
+    def test_event_choice_does_not_replace_cumulative_ability_evidence(self):
+        import gear_comparison as comparison
+        band = "5+ attackers"
+        first = dict(priority=["A"], reserve=False)
+        simulated = dict(priority=["B"], reserve=True)
+        row = dict(choice=first, event=dict(choice=simulated, faults=[]))
+        result = dict(bands={band: row})
+        ch = types.SimpleNamespace(char={"LEVEL": 49})
+        with patch("enemy_health.summary_for", return_value={"pulls": 17}), \
+                patch.object(comparison, "rotation_orders", side_effect=AssertionError("repeat search")):
+            summaries, bands = comparison.orders(ch, {}, result)
+        self.assertEqual(summaries[band]["pulls"], 17)
+        self.assertEqual(bands[band]["choice"], dict(simulated, crusader=False))
+        self.assertIs(result["bands"][band]["choice"], first)
+
     def test_refresh_reuses_only_matching_gear_measurements(self):
         data = dict(snapshot=dict(level=49, id=174))
         cfg = dict(character=dict(guid="me"))

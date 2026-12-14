@@ -969,7 +969,7 @@ def encounter_durations(result):
     return durations
 
 
-def complete_profiles(result, character, enemies=None, sessions=None):
+def complete_profiles(result, character, enemies=None, sessions=None, *, cumulative=None):
     """Supply every pull size's plans from the exported character. sessions is the dungeon history: with it,
     each size's order, fight length and enemy come from all recorded pulls (rotation_cumulative) and replace
     the order fitted to the newest run."""
@@ -987,12 +987,10 @@ def complete_profiles(result, character, enemies=None, sessions=None):
         # The separate seal table handles mana-dependent Wisdom decisions.
         return replace(rules, wisdom=None, actions={k:v for k,v in rules.actions.items() if k != WISDOM}), evidence
 
-    cumulative = rotation_cumulative.build(
-        sessions, character.char["LEVEL"],
-        lambda mobs, enemy: rules_at(30, mobs, enemy)[0]) if sessions else None
-    if cumulative:
-        import live_encounters
-        live_encounters.refine(character, sessions, cumulative)
+    import live_encounters
+    if sessions and cumulative is None:
+        import gear_comparison
+        cumulative = gear_comparison.rotation_orders(character, sessions)
     bands = cumulative["bands"] if cumulative else {}
     reserve = 0
     for label, mobs, seconds in (("1 attacker", 1, 12), ("Single boss", 1, 45),
@@ -1188,6 +1186,7 @@ def main():
     parser.add_argument("--step", type=float, default=0.5)
     parser.add_argument("--refine", action="store_true", help="Repeat timed search at half the interval and twice the width")
     parser.add_argument("--addon-data", type=Path, help="Also write the in-game display's table (RotationData.lua)")
+    parser.add_argument("--read-measurements", type=Path, help=argparse.SUPPRESS)
     parser.add_argument("--formulas", action="store_true",
                         help="Take each ability's damage and hit chances from game formulas instead of the logs")
     args = parser.parse_args()
@@ -1208,9 +1207,16 @@ def main():
             character = rt.Character(data, db, c)
             enemies = enemy_history(args.addon_data.with_name("dungeon-history.json"),
                                     c["character"]["guid"], character.char["MANA"])
-            complete = complete_profiles(result, character, enemies,
-                                         rotation_cumulative.history_sessions(args.addon_data.with_name("dungeon-history.json"),
-                                                          c["character"]["guid"]))
+            guid = c["character"]["guid"]
+            sessions = rotation_cumulative.history_sessions(args.addon_data.with_name("dungeon-history.json"), guid)
+            cumulative = None
+            if sessions and args.read_measurements:
+                evidence = gear.read_measurements(args.read_measurements, gear.measurement_key(data, guid, sessions))
+                if evidence:
+                    cumulative = evidence.get("cumulative")
+                    if cumulative:
+                        print("Using this refresh's gear simulation for cumulative rotation orders.")
+            complete = complete_profiles(result, character, enemies, sessions, cumulative=cumulative)
             report += ground_plan_report(complete)
             if complete["cumulative"]:
                 report += rotation_cumulative.report(complete["cumulative"])

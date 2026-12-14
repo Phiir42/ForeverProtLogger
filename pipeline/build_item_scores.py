@@ -846,6 +846,22 @@ def history_argument(parser):
                         help="Dungeon history whose pulls supply each pack profile's enemy")
 
 
+def measurement_key(data, guid, sessions, corrections=True):
+    """Fingerprint one export and its level-weighted history, including enemy kind estimates."""
+    digest = hashlib.sha256()
+    for part in (data, corrections, guid, *sessions.items()):
+        digest.update(json.dumps(part, separators=(",", ":")).encode())
+    return digest.hexdigest()
+
+
+def read_measurements(path, key):
+    if path and path.is_file():
+        saved = json.loads(path.read_text(encoding="utf8"))
+        if key and saved.get("key") == key:
+            return saved["measurements"]
+    return None
+
+
 def gear_inputs(data, db, consts, path, *, corrections=True, read=None, write=None):
     """Use the same cumulative enemy and simulation in each gear report.
 
@@ -857,17 +873,8 @@ def gear_inputs(data, db, consts, path, *, corrections=True, read=None, write=No
     if not sessions or not history_enemies(sessions, data["snapshot"]["level"]):
         return dict(sessions=sessions)
     import gear_comparison
-    key = None
-    if read or write:
-        digest = hashlib.sha256()
-        for part in (data, corrections, consts["character"]["guid"], *sessions.items()):
-            digest.update(json.dumps(part, separators=(",", ":")).encode())
-        key = digest.hexdigest()
-    evidence = None
-    if read and read.is_file():
-        saved = json.loads(read.read_text(encoding="utf8"))
-        if saved.get("key") == key:
-            evidence = saved["measurements"]
+    key = measurement_key(data, consts["character"]["guid"], sessions, corrections) if read or write else None
+    evidence = read_measurements(read, key)
     if evidence is None:
         ch = gear_comparison.rt.Character(data, db, consts)
         evidence = gear_comparison.pack_measurements(ch, sessions, corrections)

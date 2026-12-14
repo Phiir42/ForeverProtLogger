@@ -176,6 +176,29 @@ def saved_near_exports(level, work=None, outdoor=False):
     return [row[2:] for row in sorted(found, key=lambda row: row[:2], reverse=True)]
 
 
+def kept_runs(db, snaps, level, log):
+    """Skip a kept sheet the gear builder cannot load before searching for a reference."""
+    candidates = saved_near_exports(level)[:KEPT_TRIES]
+    if not candidates:
+        return []
+    fe.restore_slimmed(db, snaps)
+    attempts = []
+    for path, data in candidates:
+        sheet, selection = data["snapshot"], data["selection"]
+        sid = sheet.get("id")
+        if sid is None:
+            log.append(f"Skipping {path.name} without a snapshot id.")
+            continue
+        try:
+            fe.pick_snapshot(snaps, sid, restored=True)
+        except fe.Stop:
+            log.append(f"Skipping {path.name}. Snapshot #{sid} lacks the saved data required for gear scores.")
+            continue
+        attempts.append(dict(saved=path, sheet=sheet["level"], instance=selection.get("instance"),
+                             level=(selection.get("pull_levels") or [sheet["level"]])[-1]))
+    return attempts
+
+
 def pool(exports, run_level, level, work=None, outdoor=False):
     """Add to each of these exports of one run the pulls of every other kept near-level run of its kind (dungeon or
     outdoor) fought at the same character level, so a profile such as "1 attacker" is measured over all of them. exports are the run's export
@@ -518,9 +541,7 @@ def build_tables(sv, deploy, refine, build, verify):
         if stage == "saved":
             # The save file holds no near dungeon run. An export kept from an earlier refresh still pairs with its
             # combat log; its worn gear is the gear of its own snapshot.
-            attempts = [dict(saved=path, sheet=data["snapshot"]["level"], instance=data["selection"].get("instance"),
-                             level=(data["selection"].get("pull_levels") or [data["snapshot"]["level"]])[-1])
-                        for path, data in saved_near_exports(fe.level_of(current))][:KEPT_TRIES]
+            attempts = kept_runs(db, snaps, fe.level_of(current), log)
         elif stage in ("near", "outdoor"):
             attempts = [r for r in candidates if bool(r.get("outdoor")) == (stage == "outdoor")]
         else:
@@ -642,11 +663,12 @@ def build_tables(sv, deploy, refine, build, verify):
                 continue
             rotation, comparison = build / "RotationData.lua", build / "rotation-comparison.md"
             # rotation_report reads the calibration files beside --addon-data.
-            for cache in ("dungeon-history.json", "forecast-validation.json"):
+            for cache in ("dungeon-history.json", "enemy-kinds.json", "forecast-validation.json"):
                 if (WORK / cache).is_file():
                     shutil.copyfile(WORK / cache, build / cache)
             if not generate("rotation_report.py", "--inputs", export, "--reference-inputs", reference, "--sv", sv,
-                            "--report", comparison, "--addon-data", rotation, *(["--refine"] if refine else [])):
+                            "--report", comparison, "--addon-data", rotation, "--read-measurements", measurements,
+                            *(["--refine"] if refine else [])):
                 if stage == "saved":
                     log.append("Rotation failed for the kept export. Skipping it.")
                     continue
