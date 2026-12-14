@@ -9,10 +9,16 @@ See the [shared instructions](../AGENTS.md) for review and test conventions.
 ## Current integration, 14 December 2026
 
 Resume in `C:\CharacterExport` on `codex/integration`. OpenAI Codex
-implemented and self-reviewed the local changes from `f0092d6` through
-`7ceb0df`. Review `git diff f0092d6..7ceb0df` before integration. There
-has been no independent review. The full suite passed 1,698 tests without
-skips. Ruff and Luacheck passed. The Zul'Farrak test found a matching
+implemented and self-reviewed the changes from `f0092d6` through
+`7ceb0df` and the Rallying Cry crit replay committed as `46a8bb7`.
+Claude Code reviewed `f0092d6..46a8bb7` on 14 December 2026 against
+the survival objective order, the rule that scores and advice are never
+blanked, addon CPU and memory, and chat output. It found no defect to
+fix. A consistency fault in a cumulative rotation band now fails the
+rotation step, so the refresh keeps all installed tables, including the
+gear scores, until the fault clears. All four bands passed on the
+01:32 refresh. The full suite passed 1,699 tests without skips. Ruff and
+Luacheck passed. The Zul'Farrak test found a matching
 intact backup. The installed addon is 0.5.78 at `2cbbba4`, with all 24
 manifest and binding files verified, including the three generated tables.
 The scheduled refresh was restarted from this checkout and the PC gear
