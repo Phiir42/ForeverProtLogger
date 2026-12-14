@@ -1,5 +1,23 @@
 # parse_combatlog.py vs the stat-weight doc (2026-12-08)
 
+## Delayed defender armor readings, 14 December 2026
+
+Across 33 native logs, 39,488 hostile melee damage events targeted the player. A timing scan
+matched landed copies to the most recent unmatched swing with the same attacker and damage
+fields. Of 38,500 player-owned matches within 25 ms, 33,204 were simultaneous and 1,915 came
+1 ms later. The 25 ms limit is a judgement that includes common frame delays and excludes
+matches near 100 ms. Two repeated signatures occurred within 100 ms before a match. The
+replay requires uniqueness in both directions and a later line in native order. Only the armor
+reading can extend past the last exchange for this match.
+
+Against Gammerita on pull 24 of the 12 December 23:52 session the copies at 12.037 and
+16.008 s were 1 ms late. Both showed 2,600 armor after Pierce Armor. With the nine outcomes
+fixed, mean simulated melee damage rose from 1,111 to 1,184 against 1,199 logged. Across
+the [107-pull comparison](#separating-enemy-attack-outcomes-from-mitigation-14-december-2026)
+using the same 200 seeds, mean absolute error fell from 52.81 to 52.24 HP for normal replays
+and 13.96 to 13.50 HP with recorded outcomes. Aggregate normal damage moved from 37,706
+to 37,703 against 38,732 logged, so total bias did not improve.
+
 ## Separating enemy attack outcomes from mitigation, 14 December 2026
 
 I ran `pull_sim_report.py` validation with `--swing-check` on the seven unpooled snapshot 174

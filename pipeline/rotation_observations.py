@@ -21,6 +21,9 @@ AURA_EVENTS = {"SPELL_AURA_APPLIED", "SPELL_AURA_REFRESH", "SPELL_AURA_APPLIED_D
                "SPELL_AURA_REMOVED_DOSE", "SPELL_AURA_REMOVED"}
 ENERGIZE_EVENTS = {"SPELL_ENERGIZE", "SPELL_PERIODIC_ENERGIZE"}
 SWING_EVENTS = {"SWING_DAMAGE", "SWING_MISSED"}
+# 33 native logs: 33,204 exact matches and 1,915 more one millisecond later.
+# 25 ms includes the common frame delays and excludes the separate cluster near 100 ms (judgement).
+LANDED_DELAY_MS = 25
 # Recorded self-directed actions only. Passive heals depend on simulated attacks or gear.
 SELF_HEALS = {"Lay on Hands", "Holy Light", "Flash of Light", "Healing Potion", "Wildvine Potion",
               "Lesser Healthstone", "Cannibalize", "Trail Snack"}
@@ -353,10 +356,9 @@ class _Pull:
             hit = dict(_damage(e, e.src, t), order=order)
             events["incoming_damage"].append(hit)
             if e.ev == "SWING_DAMAGE":
-                self.swings[t, e.src, tuple(e.sfx)].append(hit)
+                self.swings[e.src, tuple(e.sfx)].append(hit)
         if e.ev == "SWING_DAMAGE_LANDED" and e.dst == me and source_hostile:
-            armor = pc.int_or_none(e.adv[pc.A_ARMOR]) if e.adv and e.adv[pc.A_GUID] == me else None
-            self.landed[t, e.src, tuple(e.sfx)].append(armor)
+            self.record_armor(e, me, order)
         if damage or e.ev == "SPELL_CAST_SUCCESS":
             if target_hostile:
                 self.activity[e.dst].append((t, "activity", None))
@@ -373,12 +375,23 @@ class _Pull:
             if observed_target and maximum and hp is not None and 0 <= hp <= maximum:
                 self.activity[guid].append((t, "health", (hp, maximum)))
 
+    def record_armor(self, e, me, order):
+        armor = pc.int_or_none(e.adv[pc.A_ARMOR]) if e.adv and e.adv[pc.A_GUID] == me else None
+        self.landed[e.src, tuple(e.sfx)].append((_rel(e.ts, self.start), order, armor))
+
     def finish(self):
         # Only the landed copy has the defender's armor. Do not guess between duplicate swings.
         for key, hits in self.swings.items():
-            readings = self.landed.get(key, ())
-            if len(hits) == len(readings) == 1 and readings[0] is not None and readings[0] >= 0:
-                hits[0]["defender_armor"] = readings[0]
+            matches = defaultdict(list)
+            for t, order, armor in self.landed.get(key, ()):
+                possible = [h for h in hits if h["order"] < order
+                            and 0 <= round((t - h["t"]) * 1000) <= LANDED_DELAY_MS]
+                for h in possible:
+                    matches[h["order"]].append(armor if len(possible) == 1 else None)
+            for h in hits:
+                readings = matches[h["order"]]
+                if len(readings) == 1 and readings[0] is not None and readings[0] >= 0:
+                    h["defender_armor"] = readings[0]
         swings = self.events["incoming"]
         hits = [h for h in self.events["incoming_damage"] if h["event"] in SWING_EVENTS]
         if len(swings) == len(self.sides) and all(h["target"] == g for h, (g, _) in zip(swings, self.sides)):
@@ -408,6 +421,8 @@ def _native_timelines(path, pulls, me, ranks, rules, tail=0):
     upcoming = iter(sorted(pulls, key=lambda p: p.start))
     next_pull = next(upcoming, None)
     active, ended = [], []
+    armor_tail = LANDED_DELAY_MS / 1000
+    longest_tail = max(tail, armor_tail)
     stats = dict(events=Counter(), unexpected_layout=Counter(), bad_lines=0)
     for order, e in enumerate(pc.iter_events(path, stats)):
         if next_pull is None and not active and not ended:
@@ -415,16 +430,22 @@ def _native_timelines(path, pulls, me, ranks, rules, tail=0):
         history_start = e.ts - timedelta(seconds=HISTORY_S)
         while casts and casts[0][0] < history_start:
             casts.popleft()
-        if tail:
-            # The player's last exchange can precede the party's killing blow. Extend only the damage
-            # ledger of already known enemies, for at most one configured pull gap.
-            ended.extend(p for p in active if e.ts > p.end)
-            ended = [p for p in ended if (e.ts - p.end).total_seconds() <= tail
+        # A delayed armor copy can follow the final swing. The party's killing blow can also
+        # follow the player's last exchange. Neither extends combat or crosses into the next pull.
+        for p in active:
+            if e.ts > p.end:
+                ended.append(p)
+        if ended:
+            active = [p for p in active if e.ts <= p.end]
+            ended = [p for p in ended if (e.ts - p.end).total_seconds() <= longest_tail
                      and (next_pull is None or e.ts < next_pull.start)]
             for p in ended:
-                if e.dst in p.targets:
+                delay = (e.ts - p.end).total_seconds()
+                if delay <= tail and e.dst in p.targets:
                     p.record_damage(e, me)
-        active = [pull for pull in active if e.ts <= pull.end]
+                if (delay <= armor_tail and e.ev == "SWING_DAMAGE_LANDED" and e.dst == me
+                        and pc.is_hostile_npc(e.src, e.src_flags)):
+                    p.record_armor(e, me, order)
         while next_pull is not None and e.ts >= next_pull.start:
             next_pull.begin(casts, auras, energizes, last_mana, rules)
             if e.ts <= next_pull.end:

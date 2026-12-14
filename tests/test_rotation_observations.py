@@ -46,6 +46,27 @@ def adv(guid, *, health=700, maximum=1000, mana=700, cost=0):
 
 
 class RotationObservations(unittest.TestCase):
+    def test_delayed_armor_is_unique_and_does_not_extend_combat(self):
+        damage = (50, 100, 0, 1, 0, 0, 0, 0, 0, 0)
+
+        def swing(t):
+            return row(t, "SWING_DAMAGE", MOB, ME, advanced=adv(MOB), suffix=damage)
+
+        def landed(t):
+            return row(t, "SWING_DAMAGE_LANDED", MOB, ME, advanced=adv(ME), suffix=damage)
+
+        lines = [swing(1), landed(1.025), swing(2), landed(2.026), swing(3), swing(3.001), landed(3.002),
+                 landed(4), swing(4), swing(5), landed(5.001), swing(5.002)]
+        saved = dict(log=LOG, index=1, start="2026-12-10T12:00:00.000", zone="Dungeon")
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / LOG
+            path.write_text("\n".join(lines), encoding="utf-8")
+            pairs = [(saved, dict(duration_s=5, attackers={MOB: dict(name="Target")}))]
+            trace = observations.extract_timelines(pairs, {"character": {"guid": ME}}, [path])[LOG, 1]
+        self.assertEqual([h.get("defender_armor") for h in trace["incoming"]], [10, None, None, None, None, 10])
+        self.assertEqual(trace["length"], 5)
+        self.assertLessEqual(max(h["t"] for h in trace["mana_readings"]), 5)
+
     def test_only_unique_matching_landed_swings_supply_defender_armor(self):
         damage = (50, 100, 0, 1, 0, 0, 0, 0, 0, 0)
         lines = []

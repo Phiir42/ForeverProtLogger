@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026-12-14: armor on delayed swing records
+
+- The replay accepts a unique defender armor reading up to 25 ms after its matching swing,
+  including the last swing in a pull.
+
 ## 2026-12-14: replay with recorded enemy swings
 
 - Recorded enemy attacks at the exact end time count before the simulator ends the pull.
