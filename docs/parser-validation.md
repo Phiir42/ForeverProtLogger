@@ -53,8 +53,16 @@ L = 0.4 lowers the error on every run. L = 0.6 lowers the mean error further and
 0.2 (it rises on Zul'Farrak and The Hinterlands), and it would absorb drift that is not Spirit timing: between paid casts less than 5 s apart the simulation's
 error changes by -0.23 to -0.47 mana per second on the Blackfathom Deeps and Wailing Caverns runs and by +0.35
 and +0.83 on Zul'Farrak and The Hinterlands (costs, MP5 or unlogged gains).
-The replays in `pull_sim_report.py` take the Spirit rate from the export's sheet; passing the snapshot
-taken before each pull (`rotation_conditions.conditions(regen_snapshot=...)`) is the larger remaining gain.
+`pull_sim_report.py --validate` and `sim_errors.py` now take each pull's Spirit rate from the snapshot taken
+before it (`regen_sheet`: the newest with a readable GetManaRegen up to 6 hours earlier, else the nearest in
+time). With 20 runs per pull, the ending mana error with recorded Shield Specialization returns, export sheet
+against the day's snapshot: Blackfathom Deeps 12 December 1.8% to 0.9% (14 pulls), Wailing Caverns 11 December
+1.2% to 0.8% (33), The Hinterlands 3.0% to 0.8% (27), Wailing Caverns 9 December 1.4% to 1.2% (25), Blackfathom
+Deeps 11 December 3.4% to 2.8% (5), Zul'Farrak 2.9% unchanged (17, already on its own snapshot 2 sheet),
+Stranglethorn Vale 10.1% to 15.0% (2 pulls, one with Divine Shield and Lay on Hands). 120 of the 123 pulls had a
+snapshot in the 6 hours before; one Zul'Farrak pull used the nearest. The advice (`--advise`) keeps the export's
+sheet so it describes the current character: its output on Blackfathom Deeps 12 December and Zul'Farrak was
+byte-identical before and after.
 
 Casts with a cast time pay at success, and mana rose during two Hammer of Wrath casts that crossed 5 s
 ("Wailing Caverns mana accounting" below), so the rule starts at success as the simulator already does.
