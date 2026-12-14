@@ -1,0 +1,178 @@
+"""pipeline/fpl_service.py: the game check, the fast-forward and its undo on failed tests, the checks that stop an
+update, the installed-addon comparison and the watcher's restart delays. Git runs on temporary repositories."""
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+import checkout_paths  # noqa: F401
+import fpl_service as fs
+
+PASS = "import unittest\n\nclass T(unittest.TestCase):\n    def test_ok(self):\n        pass\n"
+FAIL = "import unittest\n\nclass T(unittest.TestCase):\n    def test_ok(self):\n        self.fail('broken')\n"
+
+
+def run(cwd, *args):
+    return subprocess.run(args, cwd=cwd, check=True, capture_output=True, text=True).stdout.strip()
+
+
+@unittest.skipUnless(shutil.which("git"), "needs git")
+class Update(unittest.TestCase):
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
+        origin = self.tmp / "origin.git"
+        run(self.tmp, "git", "init", "--bare", "-q", "-b", "main", str(origin))
+        self.dev = self.tmp / "dev"
+        run(self.tmp, "git", "clone", "-q", str(origin), str(self.dev))
+        self.pc = self.tmp / "pc"
+        for repo in (self.dev,):
+            run(repo, "git", "config", "user.email", "t@example.com")
+            run(repo, "git", "config", "user.name", "t")
+            run(repo, "git", "checkout", "-q", "-b", "main")
+        self.commit("t_fast.py", PASS)
+        run(self.tmp, "git", "clone", "-q", str(origin), str(self.pc))
+        run(self.pc, "git", "config", "user.email", "t@example.com")
+        run(self.pc, "git", "config", "user.name", "t")
+        work = self.pc / "inputs" / "auto"
+        work.mkdir(parents=True)
+        for patch in (mock.patch.object(fs, "ROOT", self.pc), mock.patch.object(fs, "WORK", work),
+                      mock.patch.object(fs, "FAST_TESTS", ("t_fast",)), mock.patch.object(fs, "PY", sys.executable)):
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def commit(self, name, text):
+        (self.dev / name).write_text(text, encoding="utf-8")
+        run(self.dev, "git", "add", name)
+        run(self.dev, "git", "commit", "-q", "-m", f"change {name}")
+        run(self.dev, "git", "push", "-q", "origin", "main")
+        return run(self.dev, "git", "rev-parse", "HEAD")
+
+    def head(self):
+        return run(self.pc, "git", "rev-parse", "HEAD")
+
+    def update(self, state):
+        stopped = []
+        with mock.patch.object(fs, "addon_differs", return_value=[]):
+            fs.update(self.tmp, state, lambda: stopped.append(True))
+        return stopped
+
+    def test_up_to_date_does_nothing(self):
+        self.assertIsNone(fs.pending())
+        self.assertEqual(self.update({}), [])
+
+    def test_fast_forward_with_passing_tests_is_kept(self):
+        target = self.commit("other.txt", "x\n")
+        state = {}
+        self.assertEqual(self.update(state), [True])
+        self.assertEqual(self.head(), target)
+        self.assertNotIn("rejected", state)
+        self.assertIn("Fast tests passed", (fs.WORK / "last-update.md").read_text(encoding="utf-8"))
+
+    def test_failing_tests_move_back_and_the_commit_is_not_retried(self):
+        before = self.head()
+        target = self.commit("t_fast.py", FAIL)
+        state = {}
+        self.update(state)
+        self.assertEqual(self.head(), before)
+        self.assertEqual(state["rejected"], target)
+        report = (fs.WORK / "last-update.md").read_text(encoding="utf-8")
+        self.assertIn("Fast tests failed", report)
+        self.assertIn("Moved back", report)
+        self.assertEqual(self.update(state), [])               # same commit: no second attempt
+        fixed = self.commit("t_fast.py", PASS)
+        self.update(state)
+        self.assertEqual(self.head(), fixed)
+
+    def test_local_changes_stop_the_update(self):
+        self.commit("other.txt", "x\n")
+        (self.pc / "t_fast.py").write_text(PASS + "# edited\n", encoding="utf-8")
+        found = fs.pending()
+        self.assertIsInstance(found, str)
+        self.assertIn("t_fast.py", found)
+
+    def test_local_commits_stop_the_update(self):
+        self.commit("other.txt", "x\n")
+        (self.pc / "mine.txt").write_text("y\n", encoding="utf-8")
+        run(self.pc, "git", "add", "mine.txt")
+        run(self.pc, "git", "commit", "-q", "-m", "local")
+        self.assertIn("has commits the upstream branch lacks", fs.pending())
+
+    def test_the_lock_held_by_a_refresh_defers_the_update(self):
+        self.commit("other.txt", "x\n")
+        before = self.head()
+        with fs.checkout_lock(fs.WORK):
+            if os.name != "nt":                     # flock locks per open file, so one process can test it
+                with self.assertRaises(fs.RefreshBusy):
+                    self.update({})
+                self.assertEqual(self.head(), before)
+
+
+class Addon(unittest.TestCase):
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
+        self.src, self.dest = self.tmp / "src", self.tmp / "dest"
+        for folder in (self.src, self.dest):
+            folder.mkdir()
+            (folder / "A.lua").write_text("a = 1\n", encoding="utf-8")
+        (self.src / "ForeverProtLogger.toc").write_text("## Version: 1\nA.lua\n", encoding="utf-8")
+        (self.dest / "ForeverProtLogger.toc").write_text("## Version: 1\nA.lua\nItemScoreData.lua\n"
+                                                         "RotationData.lua\n", encoding="utf-8")
+
+    def test_installed_copy_with_its_tables_matches(self):
+        self.assertEqual(fs.addon_differs(self.dest, self.src), [])
+
+    def test_a_changed_file_or_version_is_found(self):
+        (self.src / "A.lua").write_text("a = 2\n", encoding="utf-8")
+        (self.src / "ForeverProtLogger.toc").write_text("## Version: 2\nA.lua\nB.lua\n", encoding="utf-8")
+        (self.src / "B.lua").write_text("b = 1\n", encoding="utf-8")
+        self.assertEqual(fs.addon_differs(self.dest, self.src), ["ForeverProtLogger.toc", "A.lua", "B.lua"])
+
+    def test_no_installed_addon(self):
+        self.assertIn("ForeverProtLogger.toc", fs.addon_differs(self.tmp / "none", self.src))
+
+
+class Game(unittest.TestCase):
+    def test_tasklist_names(self):
+        self.assertTrue(fs.game_listed('"System","4","Services","0","152 K"\n"Wow.exe","9","Console","1","2 K"\n'))
+        self.assertTrue(fs.game_listed('"WowClassic.exe","9","Console","1","2 K"\n'))
+        self.assertFalse(fs.game_listed('"Battle.net.exe","9","Console","1","2 K"\n"pythonw.exe","1","C","1","K"\n'))
+
+    def test_addon_folder_from_the_save_file(self):
+        sv = r"C:/Games/WoW/_forever_/WTF/Account/1#1/SavedVariables/ForeverProtLogger.lua"
+        self.assertEqual(fs.addon_dest(sv), Path("C:/Games/WoW/_forever_/Interface/AddOns/ForeverProtLogger"))
+
+
+class WatcherRestarts(unittest.TestCase):
+    def test_quick_exits_wait_longer_each_time(self):
+        w = fs.Watcher()
+        starts = []
+        with mock.patch.object(fs, "note"), mock.patch.object(w, "start",
+                                                              side_effect=lambda: starts.append(1)):
+            w.keep_running(0)
+            self.assertEqual(len(starts), 1)
+            for expected in (60, 120, 240):
+                w.proc = mock.Mock(returncode=1, poll=mock.Mock(return_value=1))
+                w.started = 1000
+                w.keep_running(1010)                # exited 10 s after its start
+                self.assertEqual(w.wait_until, 1010 + expected)
+                w.keep_running(1010 + expected - 1)
+                n = len(starts)
+                w.keep_running(1010 + expected)
+                self.assertEqual(len(starts), n + 1)
+
+    def test_running_watcher_is_left_alone(self):
+        w = fs.Watcher()
+        w.proc = mock.Mock(poll=mock.Mock(return_value=None))
+        with mock.patch.object(w, "start") as start:
+            w.keep_running(5)
+        start.assert_not_called()
+
+
+if __name__ == "__main__":
+    unittest.main()
