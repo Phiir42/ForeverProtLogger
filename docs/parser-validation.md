@@ -116,7 +116,8 @@ be blocked; this is not explained yet.
 The enemy kind profiles (`enemy_profiles.kind_profiles`, `enemy-kinds.json`) and the group healer
 (`incoming_healing.GROUP_HEALER`) were already fitted on every combat log from 7 November, so the 1,045 pulls
 that `log_sheet_replays.py` made replayable add no data to either fit. What they add is a test in the whole
-simulator at levels 19 to 47. Replays at a6328cc, 100 trials per pull; the healer is on where the log shows
+simulator at levels 19 to 47. Replays at a6328cc with a fresh export of the 9 December Zul'Farrak run as the
+template, 100 trials per pull; the healer is on where the log shows
 party heals.
 
 Lowest health, as a share of maximum (`sim_errors.py`, "Lowest health"). The log reads your health only at
@@ -139,7 +140,7 @@ sit 1.3 points over the simulation's at those levels. The held-out December chec
 That is not enough to fit a separate healer for the higher levels, so `GROUP_HEALER` stays.
 
 Enemy kinds. The replays take each enemy's recorded swings, hit sizes and swing times, so of the kind profile only
-the dual wield call enters, and that comes from the sessions other than the one replayed. Of the 2,641 cells the
+the dual wield call enters, and that comes from the sessions other than the one replayed. Of the 2,649 cells the
 report tests, the enemy rows with |z| of 3 or more are:
 
 - Dalaran 18 November, arcane enemies (Arcane Manaling, Mana Fiend, Arcane Echo, Seeking Remnant): melee taken
@@ -154,9 +155,9 @@ report tests, the enemy rows with |z| of 3 or more are:
 
 No refit: neither model has a bias the older pulls show beyond what they already measured.
 
-Mana at the end. This run gives -28.2% over the 1,045 pulls (log 638,967, simulated 458,903), where "Replays of
-pulls before the addon recorded" above gives -4.6% for the same pulls; the base commit without this change gives
-the same -32% on the 23 November log. Not explained yet; the lowest health and enemy measures do not depend on it.
+The template export matters for mana but not for these measures: with `inputs\fpl_inputs_zulfarrak_2026-12-09.json`
+(written by the old exporter) mana at the end comes out -28.2%, with a fresh export of the same run -4.4%, and the
+lowest health and enemy tables are the same with either. The tables above use the fresh export.
 
 ## Swings from behind, per pull, 14 December 2026
 
