@@ -11,7 +11,7 @@ What a run tracks that the rate model averages over a whole pull:
   actual sequence of swings.
 - Threat on each enemy, by ability, with Righteous Fury's multipliers.
 - Mana second by second: costs, Shield Specialization's refunds and their internal cooldown, MP5, and Spirit outside
-  the five-second rule.
+  the five-second rule (continuous, with SPIRIT_LEAD seconds credited when the rule ends).
 - Time without melee: enemies still running in, a change of target, and movement.
 
 Rules measured from the logs for this simulator (docs/parser-validation.md, "Pull simulator"):
@@ -56,6 +56,13 @@ REDOUBT_CHANCE = 0.10
 REDOUBT_SECONDS, REDOUBT_BLOCKS = 10.0, 5
 RECKONING_LOCKOUT, RECKONING_MAX = 1.5, 4
 FIVE_SECONDS = 5.0
+# Spirit regeneration after the five-second rule (docs/parser-validation.md, "Spirit regeneration timing").
+# Mana accrues continuously, not in 2 s ticks: a gain between two readings is the rate times the time since the
+# previous gain (120 consecutive gains). Gains over 3 mana are rare before 5.0 s after a payment (3 of 197 short
+# brackets from 4.0 to 5.0 s against 31 of 113 from 5.0 to 5.6 s), yet the first gain after 5.0 s is the rate
+# times (time - 4.6 s): a fit over 983 gains in 305 payment windows puts the start 0.40 s early (0.35 s on November
+# logs, 0.40 s on December logs). The model credits SPIRIT_LEAD seconds of Spirit at the moment the rule ends.
+SPIRIT_LEAD = 0.40
 
 # Touch of the Grave, the Forsaken racial (docs/parser-validation.md, "Touch of the Grave and Hammer of Wrath").
 # Passive 1260189's tooltip gives a 20% chance on spells and attacks. Logs: of 11,754 instants with a landed
@@ -842,10 +849,13 @@ class Pull:
         if missing <= EPS or price > self.max_mana:
             return
         inside = max(0.0, self.last_spend + FIVE_SECONDS - self.now)
+        lead = self.spirit_mps * SPIRIT_LEAD if inside > 0 else 0.0
         if self.base_mps > 0 and missing <= self.base_mps * inside:
             delay = missing / self.base_mps
+        elif missing <= self.base_mps * inside + lead:
+            delay = inside
         elif self.base_mps + self.spirit_mps > 0:
-            delay = inside + (missing - self.base_mps * inside) / (self.base_mps + self.spirit_mps)
+            delay = inside + (missing - self.base_mps * inside - lead) / (self.base_mps + self.spirit_mps)
         else:
             return
         # Every earlier event runs the policy again, including a refund or another mana spend.
@@ -861,7 +871,10 @@ class Pull:
         if dt <= 0:
             return
         self.now = to
-        gain = self.base_mps * dt + self.spirit_mps * max(0.0, to - max(now, self.last_spend + FIVE_SECONDS))
+        rule_end = self.last_spend + FIVE_SECONDS
+        gain = self.base_mps * dt + self.spirit_mps * max(0.0, to - max(now, rule_end))
+        if now < rule_end <= to:
+            gain += self.spirit_mps * SPIRIT_LEAD
         if gain:
             before = self.mana
             self.mana = min(self.max_mana, self.mana + gain)
