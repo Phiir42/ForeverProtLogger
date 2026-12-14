@@ -1,5 +1,14 @@
 # Changelog
 
+## 2026-12-14: ordinary adds in projected dungeons
+
+- `config/dungeon_npcs.txt` lists 57 ordinary creatures with 1,000 health or more from the Wowhead zone pages.
+- `upcoming_dungeons.project` keeps each template enemy's class: ordinary adds become the dungeon's ordinary
+  creatures, or keep their own hit and health where the dungeon lists none. Enemies switch class so the
+  dungeon's ordinary share is its listed share times `KIND_TO_PULL`, with large packs keeping more adds. A
+  switched enemy's hit and health change by `ORDINARY_HIT` and `ORDINARY_HP`.
+- A recorded kind's health is moved to the creature's catalog level by the health curve's slope.
+
 ## 2026-12-14: projected pulls for unrecorded dungeons
 
 - `pipeline/upcoming_dungeons.py` builds pulls for the dungeons of levels 46 to 60 with no recorded pulls from the

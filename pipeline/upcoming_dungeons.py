@@ -47,6 +47,19 @@ PROJECTED_SHARE = 0.5
 # Wowhead's health against the logs, used when the catalog and the kind profiles have no creature in common.
 # Measured 14 December 2026: median of recorded over Wowhead health on 29 creatures (docs/parser-validation.md).
 HP_RATIO = 1.30
+# A recorded enemy with less than this share of an elite's health at its level is ordinary. Measured 14 December
+# 2026 on the creatures the catalog classes: ordinary ones (Earthen Rocksmasher, Stonebreaker, Sculptor, Deadly Cleft
+# Scorpid) have 0.23 to 0.41 of the elites' 6,951 at level 44, elites 0.89 or more.
+NORMAL_SHARE = 0.6
+# An ordinary creature's hit and health against an elite's at the same level, from the kind profiles of 14 December
+# 2026: hit ratio 0.88 (median of the 3 ordinary kinds with 10 or more landed hits) against 1.37 (13 elite kinds),
+# health 2,676 to 2,882 against 6,951 at level 42 to 45.
+ORDINARY_HIT = 0.64
+ORDINARY_HP = 0.40
+# The share of a dungeon's pulled enemies that are ordinary, against the share of its listed non-boss creature kinds
+# that are: Zul'Farrak 0.32 against 0.25, Uldaman 0.50 against 0.375 (14 December 2026). Two dungeons, so a
+# judgement as much as a measurement.
+KIND_TO_PULL = 1.3
 
 
 def load_catalog(path=CATALOG):
@@ -82,20 +95,39 @@ def hp_fit(catalog, kinds):
         sxx = sum((x - mx) ** 2 for x, _ in points)
         b = sum((x - mx) * (y - my) for x, y in points) / sxx if sxx else 0.0
         curve = (my - b * mx, b)
-    return dict(ratio=ratio, pairs=len(pairs), curve=curve)
+    elites = [(sum(k["levels"]) / 2, k["hp"]) for npc, k in (kinds or {}).get("kinds", {}).items()
+              if k.get("hp") and k.get("levels") and int(npc) in known and known[int(npc)]["elite"]
+              and not known[int(npc)]["boss"]]
+    elite = (median(x for x, _ in elites), median(y for _, y in elites)) if len(elites) >= 5 else None
+    return dict(ratio=ratio, pairs=len(pairs), curve=curve, elite=elite)
 
 
-def health(creature, kinds, fit, enemy=None):
-    """Health of a creature at its catalog level, by the first source that has it: its recorded health, Wowhead's
+def non_elite(enemy, fit):
+    """Whether a recorded enemy is an ordinary (non-elite) creature: by the catalog when it lists the creature,
+    otherwise by health under NORMAL_SHARE of an elite's at its level (fit["elite"] grown by the curve's slope)."""
+    known = fit.get("classes", {}).get(enemy.get("id"))
+    if known is not None:
+        return not known
+    if not enemy.get("hp") or not fit.get("elite") or not fit.get("curve"):
+        return False
+    level, hp = fit["elite"]
+    return enemy["hp"] < NORMAL_SHARE * hp * math.exp(fit["curve"][1] * ((enemy.get("level") or level) - level))
+
+
+def health(creature, kinds, fit, enemy=None, hp_scale=1.0):
+    """Health of a creature at its catalog level, by the first source that has it: its recorded health (moved to the
+    level by the curve's slope), Wowhead's
     times the measured ratio, or the recorded enemy it replaces grown by the level curve's slope. The curve itself is
     fit on outdoor enemies too and gives dungeon elites about two thirds of their health, so only its slope is used."""
     kind = (kinds or {}).get("kinds", {}).get(str(creature["id"]))
     if kind and kind.get("hp"):
-        return kind["hp"]
+        seen = sum(kind["levels"]) / 2 if kind.get("levels") else creature["level"]
+        slope = fit["curve"][1] if fit["curve"] else 0.0
+        return kind["hp"] * math.exp(slope * (creature["level"] - seen))
     if creature["hp"]:
         return creature["hp"] * fit["ratio"]
     if enemy and enemy.get("hp") and fit["curve"]:
-        return enemy["hp"] * math.exp(fit["curve"][1] * (creature["level"] - (enemy.get("level") or creature["level"])))
+        return hp_scale * enemy["hp"] * math.exp(fit["curve"][1] * (creature["level"] - (enemy.get("level") or creature["level"])))
     return None
 
 
@@ -120,11 +152,13 @@ def _scaled(pairs, factor):
     return [(t, amount * factor) for t, amount in pairs]
 
 
-def project_enemy(enemy, creature, kinds, fit):
+def project_enemy(enemy, creature, kinds, fit, change=(1.0, 1.0)):
     """The recorded enemy with the creature's level, health, hit size and spell damage. Your recorded hits stay and
-    the rest of the group's grow by party_factor, so the enemy dies at its logged time if you deal what you dealt."""
+    the rest of the group's grow by party_factor, so the enemy dies at its logged time if you deal what you dealt.
+    `change` multiplies the recorded hit and the health taken from the recorded enemy when the creature is of the
+    other class (ordinary for elite or the reverse)."""
     level = creature["level"]
-    hp = health(creature, kinds, fit, enemy)
+    hp = health(creature, kinds, fit, enemy, change[1])
     old_level = enemy.get("level") or level
     a, b = (kinds or {}).get("curve") or (0.0, 0.0)
     grow = math.exp(b * (level - old_level))          # pooled hit growth per level of the logs
@@ -137,7 +171,7 @@ def project_enemy(enemy, creature, kinds, fit):
     if profile:
         hit = enemy_profiles.hit_at(kinds, creature["id"], level)
     elif template_hit:
-        hit = template_hit * grow
+        hit = template_hit * grow * change[0]
     else:
         hit = enemy_profiles.hit_at(kinds, creature["id"], level)
     swing = hit / enemy["raw"] if hit and enemy.get("raw") else grow
@@ -191,9 +225,10 @@ def _rng(*parts):
 
 
 def project(dungeon, creatures, rows, kinds, fit):
-    """One projected session for a dungeon from the template rows. Trash enemies become the dungeon's elite trash,
-    drawn at random with a seed fixed by dungeon, session and pull; each boss pull gets the dungeon's bosses in
-    turn, and its other enemies become trash."""
+    """One projected session for a dungeon from the template rows. Elite trash becomes the dungeon's elite trash and
+    ordinary enemies (adds, totems, critters) its ordinary creatures, each drawn at random with a seed fixed by
+    dungeon, session and pull; each boss pull gets the dungeon's bosses in turn. Where the catalog lists no ordinary
+    creature for the dungeon, an ordinary enemy keeps its own name, hit and health, moved to the dungeon's level."""
     import rotation_cumulative as history
     trash = [c for c in creatures if c["elite"] and not c["boss"]]
     # A named creature with over twice the median trash health is an event or wing boss in all but name; it joins
@@ -204,16 +239,36 @@ def project(dungeon, creatures, rows, kinds, fit):
     bosses = [c for c in creatures if c["boss"]] + big
     if not trash:
         return None
+    typical = median(c["level"] for c in trash)
+    ordinary = [c for c in creatures if not c["elite"]]
+    convert = mix(rows, ordinary, trash, fit)
+    stay = {False: 0.0, True: 0.0}
     out, boss_turn = [], 0
     for key, row in rows:
         rng = _rng(dungeon, key, row.get("index"), row.get("t0"))
         named = set(row["profile"].split(" + ")) if history.band_of(row) == "Single boss" else set()
+        chance = convert.get(history.band_of(row), stay)
         boss = None
         if named and bosses:
             boss = bosses[boss_turn % len(bosses)]
             boss_turn += 1
-        enemies = [project_enemy(e, boss if boss and e["name"] in named else rng.choice(trash), kinds, fit)
-                   for e in row["enemies"]]
+        def pick(e):
+            if boss and e["name"] in named:
+                return boss, (1.0, 1.0)
+            low = non_elite(e, fit)
+            if rng.random() < chance[low]:
+                return (rng.choice(trash), (1 / ORDINARY_HIT, 1 / ORDINARY_HP)) if low else \
+                    (rng.choice(ordinary), (ORDINARY_HIT, ORDINARY_HP))
+            if not low:
+                return rng.choice(trash), (1.0, 1.0)
+            if ordinary:
+                return rng.choice(ordinary), (1.0, 1.0)
+            return dict(id=e["id"], name=e["name"], level=typical, elite=False, boss=False, hp=None), (1.0, 1.0)
+
+        enemies = []
+        for e in row["enemies"]:
+            creature, change = pick(e)
+            enemies.append(project_enemy(e, creature, kinds, fit, change))
         levels = [e["level"] for e in enemies] or [row["level"]]
         raws = [e["raw"] for e in enemies if e.get("raw")]
         grow = (median(raws) / row["raw"]) if raws and row.get("raw") else 1.0
@@ -221,11 +276,61 @@ def project(dungeon, creatures, rows, kinds, fit):
                         other_hits=_scaled(row.get("other_hits", ()), grow), lf=None, threat=None,
                         profile=boss["name"] if boss else row["profile"], enemies=enemies, template=key,
                         projected=True))
-    typical = median(c["level"] for c in trash)
     # Touch of the Grave's heal in a dungeon is set by its lowest enemy level (pull_rules.GRAVE_HEAL_EXPONENT). The
-    # catalog holds elites only, so this is the lowest elite.
-    base = min(c["level"] for c in creatures if c["elite"])
+    # catalog leaves out creatures under level 40 and under 1,000 health, such as wards and totems.
+    base = min(c["level"] for c in creatures)
     return dict(rows=out, projected=True, dungeon=dungeon, typical=typical, base=base, templates=len(rows))
+
+
+def mix(rows, ordinary, trash, fit):
+    """{band: {False: chance an elite becomes ordinary, True: chance an ordinary enemy becomes elite}}, so that the
+    projected pulls have the dungeon's expected ordinary share: its listed share of ordinary kinds times KIND_TO_PULL.
+    Each band's odds of an ordinary enemy are multiplied by one common factor, so big packs keep more of the ordinary
+    adds than small pulls, as in the logs (Uldaman 0.61 of enemies in 5+ pulls against 0.16 in 2-4, Zul'Farrak 0.36
+    against 0.21). Without ordinary creatures in the catalog the recorded mix stays, since the list then says nothing
+    about the dungeon's."""
+    if not ordinary:
+        return {}
+    counts = {}
+    for _, r in rows:
+        band = rc_band(r)
+        for e in r["enemies"]:
+            if band == "Single boss" and e["name"] in r["profile"].split(" + "):
+                continue
+            n = counts.setdefault(band, [0, 0])
+            n[0] += non_elite(e, fit)
+            n[1] += 1
+    total = sum(n for _, n in counts.values())
+    if not total:
+        return {}
+    want = min(1.0, KIND_TO_PULL * len(ordinary) / (len(ordinary) + len(trash)))
+
+    def shifted(p, k):
+        return 1.0 if p >= 1 else k * p / (1 - p + k * p)
+
+    def share(k):
+        return sum(shifted(low / n, k) * n for low, n in counts.values()) / total
+
+    # Bisection on log k; a band with no ordinary enemy cannot gain any by an odds factor, so the mix falls short
+    # of `want` when every ordinary enemy is in such bands (it then converts nothing there).
+    lo, hi = -12.0, 12.0
+    for _ in range(60):
+        mid = (lo + hi) / 2
+        lo, hi = (mid, hi) if share(math.exp(mid)) < want else (lo, mid)
+    k = math.exp((lo + hi) / 2)
+    out = {}
+    for band, (low, n) in counts.items():
+        have, goal = low / n, shifted(low / n, k)
+        if goal >= have:
+            out[band] = {False: (goal - have) / (1 - have) if have < 1 else 0.0, True: 0.0}
+        else:
+            out[band] = {False: 0.0, True: (have - goal) / have}
+    return out
+
+
+def rc_band(row):
+    import rotation_cumulative as history
+    return history.band_of(row)
 
 
 def recorded_zones(sessions):
@@ -239,7 +344,7 @@ def projected_sessions(sessions, kinds, catalog=None):
     rows = templates(sessions)
     if not rows:
         return {}
-    fit = hp_fit(catalog, kinds)
+    fit = dict(hp_fit(catalog, kinds), classes={c["id"]: c["elite"] for cs in catalog.values() for c in cs})
     seen = recorded_zones(sessions)
     out = {}
     for dungeon, creatures in sorted(catalog.items()):
