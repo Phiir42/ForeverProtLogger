@@ -39,6 +39,27 @@ armor comes to about -0.2% of threat. Armor changes no roll in the paired runs, 
 well under the seed spread of the measured stats, and it does not change which aura scores best
 (Retribution Aura +23.65 threat per second).
 
+## Survival scaled by the danger of the enemies, 14 December 2026
+
+`SURVIVAL_MEASURE = "health"` lowers survival's weight on any pull that costs little health, including
+one that is safe only because the gear mitigates it, so better mitigation would make mitigation look
+less useful. `"danger"` scales instead by the damage the enemies would do before armor, avoidance, block
+and absorbs (swings per second times the raw hit, plus magic damage), times pull length, over maximum
+health, at most 1. Mitigation then gets full survival credit on a pull against strong enemies and less
+only against weak ones. Healing is not counted on either side.
+
+Same enemies and sheet as the next section (level 49, 4,077 health). Values are log / health / danger:
+
+| Profile | Health scale | Danger scale | Dodge | Spell power | Strength | Intellect |
+|---|---|---|---|---|---|---|
+| 1 attacker | 0.033 | 0.248 | 8.45 / -1.89 / 7.29 | 0.82 / 21.69 / 3.16 | 0.51 / 7.68 / 1.31 | 0.07 / 1.60 / 0.23 |
+| 2-4 attackers | 0.296 | 0.933 | 4.90 / 4.31 / 4.87 | 0.63 / 2.30 / 0.71 | 0.28 / 0.75 / 0.30 | 0.32 / 1.07 / 0.34 |
+| 5+ attackers | 0.524 | 1.000 | 5.67 / 5.09 / 5.67 | 0.64 / 1.32 / 0.64 | 0.33 / 0.50 / 0.33 | 0.70 / 1.32 / 0.70 |
+
+Defense, armor and block value keep their values in Stamina equivalents under every measure, because
+Stamina is scaled the same way. Under "danger" only the one attacker profile changes much: its
+enemies would do a quarter of the character's health over a pull with no mitigation at all.
+
 ## Survival measured as log time to die or as health lost, 13 December 2026
 
 The rate model scores survival as 100 times the change in log(health / net damage per second). That

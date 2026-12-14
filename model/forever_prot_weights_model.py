@@ -137,7 +137,9 @@ ASSUMPTIONS = dict(
     # How a change in damage taken counts as survival. "log": 100 x the change in log(health / damage per second),
     # so 10% less damage taken counts the same in every fight. "health": the same change scaled by the share of
     # health the pull's damage comes to (capped at 1), so cutting damage in a fight that takes 3% of your health
-    # counts a thirtieth of cutting it where the pull takes all of it. A judgement for the owner to decide;
+    # counts a thirtieth of cutting it where the pull takes all of it. "danger": the same scaling, but by the
+    # damage the enemies would do before armor, avoidance, block and absorbs, so a pull made safe by mitigation
+    # still counts in full and only a pull against weak enemies counts less. A judgement for the owner to decide;
     # docs/parser-validation.md has what each gives.
     SURVIVAL_MEASURE="log",
     # ---- v3: crit and mana ----
@@ -601,7 +603,10 @@ def model(c=CHAR, f=FIGHT, t=TALENTS, a=ASSUMPTIONS, swaps=None, only_stamina_we
             dmg['cursed_eye'] = eye * hits
             mult['cursed_eye'] = phys
         parts = {k: v * mult[k] for k, v in dmg.items()}
-        info = dict(net_dtps=net, absorb=absorb, block_avg=sr['blk'] + sr['bcrit'], hs_up=sr['hs_up'], hs_procs_per_s=r * sr['hs'],
+        # Damage per second the enemies would do before armor, avoidance, block and absorbs: how dangerous the
+        # enemies are, apart from the player's mitigation. The SURVIVAL_MEASURE "danger" option scales by it.
+        raw = r * f['MOB_RAW_HIT'] + mag
+        info = dict(net_dtps=net, raw_dtps=raw, absorb=absorb, block_avg=sr['blk'] + sr['bcrit'], hs_up=sr['hs_up'], hs_procs_per_s=r * sr['hs'],
                     redoubt_up=sr['red_up'], reck_per_s=e, blocks_per_s=blocks, swings_in_per_s=r, dps=sum(dmg.values()),
                     **mana_info)
         # The rotation simulator schedules individual casts and ground ticks on its own clock.
@@ -628,8 +633,10 @@ def model(c=CHAR, f=FIGHT, t=TALENTS, a=ASSUMPTIONS, swaps=None, only_stamina_we
     # on the same enemy (pipeline/gear_comparison.event_corrections). Empty for a fight it has not measured.
     survival_fix, threat_fix = f.get('event_survival') or {}, f.get('event_threat') or {}
     scale = 1.0
-    if a.get('SURVIVAL_MEASURE', 'log') == 'health' and info0 is not None:
-        scale = min(1.0, info0['net_dtps'] * T_P / base['HP'])
+    measure = a.get('SURVIVAL_MEASURE', 'log')
+    if measure != 'log' and info0 is not None:
+        lost = info0['net_dtps'] if measure == 'health' else info0['raw_dtps']
+        scale = min(1.0, lost * T_P / base['HP'])
     eff = {}
     for name, (delta, k) in ({} if swaps_only else STATS).items():
         if only_stamina_weight and name != 'Stamina':

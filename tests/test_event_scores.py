@@ -63,6 +63,18 @@ class SurvivalMeasure(unittest.TestCase):
         self.assertAlmostEqual(health["w_surv"]["Dodge (1%)"], log["w_surv"]["Dodge (1%)"])
         self.assertAlmostEqual(health["w_thr"]["Spell power"], log["w_thr"]["Spell power"] / scale)
 
+    def test_danger_scales_by_damage_before_mitigation(self):
+        log = m.model()
+        danger = m.model(SURVIVAL_MEASURE="danger")
+        info = log["info"]
+        self.assertGreater(info["raw_dtps"], info["net_dtps"])
+        expected = min(1.0, info["raw_dtps"] * m.ASSUMPTIONS["T_PULL"] / m.CHAR["HP"])
+        self.assertAlmostEqual(danger["survival_scale"], expected)
+        # more armor lowers damage taken but not the danger of the enemies
+        armored = m.model(c=dict(m.CHAR, ARMOR=m.CHAR["ARMOR"] * 2), SURVIVAL_MEASURE="danger")
+        self.assertAlmostEqual(armored["info"]["raw_dtps"], info["raw_dtps"])
+        self.assertLess(armored["info"]["net_dtps"], info["net_dtps"])
+
     def test_swap_values_use_the_same_scale(self):
         d = dict(CHAR=m.CHAR, FIGHT=m.FIGHT, TALENTS=m.TALENTS, ASSUMPTIONS=dict(m.ASSUMPTIONS, SURVIVAL_MEASURE="health"))
         char = dict(m.CHAR, HP=m.CHAR["HP"] + 100)
