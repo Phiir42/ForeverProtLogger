@@ -6,15 +6,40 @@ was checked, what remains open, and the next action. Link to the relevant
 diff, issue, or project document. Remove the entry when the work is resolved.
 See the [shared instructions](../AGENTS.md) for review and test conventions.
 
-## Branch `codex/integration` (PR 80), 13 December 2026
+## Current integration, 14 December 2026
 
-### 0.5.67 mana observations for Claude
+Resume in `C:\CharacterExport` on `codex/integration`. OpenAI Codex
+implemented and self-reviewed the local changes from `f0092d6` through
+`7ceb0df`. Review `git diff f0092d6..7ceb0df` before integration. There
+has been no independent review. The full suite passed 1,698 tests without
+skips. Ruff and Luacheck passed. The Zul'Farrak test found a matching
+intact backup. The installed addon is 0.5.78 at `2cbbba4`, with all 24
+manifest and binding files verified, including the three generated tables.
+The scheduled refresh was restarted from this checkout and the PC gear
+report was regenerated. No live session has tested this installation.
 
-Resume in `C:\CharacterExport` on `codex/integration`. Codex implemented
-and deployed 0.5.67 in the commit titled `Record mana affordability for combat log validation`
-with parent `5bc6f85`. Review that commit with `git show :/Record.mana.affordability`,
-including `pipeline/mana_probe.py`, `tests/test_mana_probe.py` and
-`docs/model/hidden-mana.md`.
+- Follow [the client checks](IN_GAME_CHECKS.md) after reload. Compare
+  the saved ranks, creature types and talent changes with the game.
+  Inspect the five-attacker reserve and item set comparisons on actual gear.
+- Recheck the [pack order](../docs/parser-validation.md#large-pack-priority-14-december-2026)
+  against a new at-level run. The order and gear tables use the shared
+  cumulative search. `pipeline/live_encounters.py` checks complete pulls.
+  The [conditional comparisons](../docs/pc-tools.md#conditional-abilities-ability_comparisonpy-exorcism_comparisonpy-stun_comparisonpy)
+  do not add a live priority. Obtain successful rank 4 Exorcism casts and
+  verify target eligibility before using them for recommendations.
+- For a new capture, run `pipeline/pull_sim_report.py --validate --swing-check`
+  with the export and compare normal rolls with known outcomes.
+  [Combat rules](../model/pull_rules.py) and [event timing](../model/pull_sim.py)
+  have separate modules. Keep current gear and order comparisons independent
+  of observed outcomes. Use [simulator errors](../docs/pc-tools.md#simulator-error-by-mechanic-sim_errorspy)
+  to separate discrepancies by enemy level. Record evidence in
+  [parser validation](../docs/parser-validation.md).
+
+### Combat mana observations
+
+The [first observations](../docs/parser-validation.md#spell-ids-after-snapshot-trimming-13-december-2026)
+through pull 404 lack stable readings bracketing the affordability checks.
+Check a new save before changing reserve logic.
 
 Chris wants to validate mana affordability before using it to change Wisdom,
 Judgement, Consecration or Sustain recommendations. The recorder in
@@ -39,14 +64,6 @@ shortage flag alone cannot establish affordability. Record results in
 is which thresholds, if any, support the reserve checks in
 `RotationAdvice.lua`. Verify again after rank or cost changes.
 
-Codex self-reviewed the changes and verified the installed manifest and
-24 file hashes. Ruff and Luacheck passed. The full suite ran 1,587 tests
-with one skip because the pinned save has a slimmed snapshot 2. The
-Zul'Farrak comparison passed separately with the intact 9 December backup.
-All four mana tests passed. A mock pull survived a SavedVariables round
-trip. The configured save predates the probes. No independent review or
-live 0.5.67 observations yet.
-
 ### Prior work on [PR 80](https://github.com/Phiir42/ForeverProtLogger/pull/80)
 
 Codex implemented and self-reviewed two commits on Claude's `7ef9138`.
@@ -58,11 +75,6 @@ Review `7ef9138..64f49a7` before merging. Commit `5bc6f85` updated the handoff.
   `Options.lua`. Show carried prep items out of combat everywhere, including solo outdoors.
   Keep missing items in Options. Mithril Head Trout works with the existing advice table.
   See [prep and talents](../docs/user-guide.md#prep-and-talents) and `tests/test_prep_inventory.py`.
-
-Before 0.5.67, Codex deployed 0.5.66 and verified the installed manifest and 24 files. The Lua mock showed seven
-trout with the installed advice table. The full suite ran 1,583 tests with one skip because the pinned
-save lacks a complete snapshot #2. The skipped rotation comparison passed separately with the intact
-9 December backup. Ruff and Luacheck passed. No live client check or independent review yet.
 
 After Chris reloads the UI, verify the [0.5.66 checks](IN_GAME_CHECKS.md) in the Forever client,
 including the solo reminders, active buff suppression and the missing-items popup above Settings.
@@ -106,7 +118,7 @@ mitigation and the Krol'dok four-piece bonus. The
   53 to 55, Sacred Arbiter at 56, Deflection at 57 to 60. Open: (1) `rotation_theory.rules_for` does not apply a
   saved Shieldsworn (the spellbook's Holy Strike cooldown is the base one); `talent_path.build_rules` applies it
   itself, and `rotation_report.py` will need the same once the talent is taken at 52. (2) Assumed, not measured:
-  Iron Creed's damage reduction at ranks 2 and 3 (2% per rank, the figure measured for rank 1;
+  Iron Creed's damage reduction at rank 3 (2% per rank measured at ranks 1 and 2,
   `--iron-creed-reduction 5` is the other reading), Sanctified Judgement's second rank (interpolated), Vindication
   (rough), and that Swift Judgement returns no mana. (3) The
   prerequisite arrows between talents are not saved, so a talent that needs another first is not checked.
@@ -179,11 +191,9 @@ mitigation and the Krol'dok four-piece bonus. The
   67 to 89 after Shadow Oil had expired. The later boss gear records show no
   temporary weapon enchant. The source of the extra 22 points is still unknown.
   Future exports pair the addon's Holy reading with the native log reading.
-- **Bank gear.** The bank scan kept from 9 December (13:48:36, 0.4.0) found one tab (`CharacterBankTab_1`, bag 6,
-  48 slots), 15 kinds of consumable (35 items) and no gear. Open the bank again after storing gear there, then `/reload`.
-- **Krol'dok five-piece.** The latest level-48 sheet has five pieces. The Zul'Farrak
-  pulls were at level 47 with four pieces. A level-48 run can measure the uptime
-  of the stacking Stamina proc and the amount of additional health it supplies.
+- Verify the bank item locations against the next scan. The PC report now lists saved bag and bank items.
+- Check [Ogre Dominance](../docs/parser-validation.md#ogre-dominance-triggers-14-december-2026)
+  on more at-level pulls before replacing the buildup estimate in gear scores.
 - **Values that still count hits under listed auras.** `parse_combatlog.py` sums every hit, so its per-ability
   summaries (`log_summary`) count hits on mobs under the auras listed in `constants.yaml` (`target_effects`):
   Twilight Lieutenants under Shield Wall in Krol'dok take a quarter of the base, and warrior mobs in Defensive

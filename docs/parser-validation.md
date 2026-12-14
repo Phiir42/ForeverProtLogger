@@ -1,5 +1,23 @@
 # parse_combatlog.py vs the stat-weight doc (2026-12-08)
 
+## Critical strike under Rallying Cry, 14 December 2026
+
+Rallying Cry (spell 22888) adds ten critical strike points by its Forever
+tooltip. The exported sheet is read out of combat, so pulls fought under
+the buff had replayed with the unbuffed crit chance. In the seven unpooled
+snapshot 174 exports, 65 of 107 pulls had the buff both in the snapshot
+taken before the pull (melee crit 20.8% to 21.0%) and in every matched
+addon record of the pull's opening buffs. The other 42 pulls had neither,
+with melee crit 8.1% to 11.5%. No pull had one reading without the other.
+`pull_sim_report.py` now replays the snapshot's melee and Holy crit only
+when both readings show the buff and the snapshot is from the same session.
+
+With that replay, 200 trials per pull over the same 107 pulls changed the
+total errors as follows: damage dealt from -5.7% to -1.7%, modeled threat
+from -5.3% to -1.7%, melee damage taken from -2.5% to -2.8%, and ending
+mana stayed at +0.9%. The threat comparison still applies multipliers to
+logged damage and does not establish actual threat in game.
+
 ## Mana on death and Lay on Hands, 14 December 2026
 
 In Stranglethorn Vale pull 60, at 3.027 seconds, the player had zero

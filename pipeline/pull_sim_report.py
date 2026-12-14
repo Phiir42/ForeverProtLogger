@@ -560,6 +560,26 @@ def regen_sheet(snaps, start):
     return min(usable, key=lambda s: abs(s["time"] - t)), "nearest"
 
 
+def recorded_crit(setup, snapshot, when, pulls):
+    """Replay snapshot crit only with matching evidence for Rallying Cry at combat entry."""
+    # Spell 22888 adds ten crit points (Forever tooltip, constants.yaml).
+    if not snapshot or not pulls or not 0 <= when - snapshot["time"] <= SAME_SESSION:
+        return setup
+    buffs = gear.fe.as_list(snapshot.get("auras"))
+    if not any(a.get("spell_id") == 22888 for a in buffs if isinstance(a, dict)):
+        return setup
+    if not all(22888 in (gear.fe.pull_buff_ids(p) or ()) for p in pulls):
+        return setup
+    stats = snapshot.get("stats") or {}
+    crit = gear.fe.saved_num(stats.get("GetCritChance"))
+    holy = gear.fe.saved_num(gear.fe.lua_array_value(stats.get("GetSpellCritChance"), 2))
+    if any(n is None or not 0 <= n <= 100 for n in (crit, holy)):
+        return setup
+    char = dict(setup.char, CRIT=crit, HOLY_CRIT=holy)
+    table = ps.formula_table(char["LEVEL"], char["HIT"], crit, char.get("EXP") or 0.0)
+    return replace(setup, char=char, table=table)
+
+
 def recorded_creed(snapshot, when):
     """A rank of zero needs a complete accounting of spent points, including on trimmed saves."""
     if not snapshot or not 0 <= when - snapshot["time"] <= SAME_SESSION:
@@ -637,8 +657,9 @@ def prepared_pulls(ch, data, db, consts, paths, formulas=True, *, damage_tail=0,
     for saved, native in sorted(matched, key=lambda pair: pair[0]["start"]):
         trace = traces[saved["log"], saved["index"]]
         regen, kind = regen_sheet(snaps, saved["start"]) if regen_by_pull else (None, None)
+        addon_pulls = [addons[i] for i in saved["addon_ids"] if i in addons]
         cond = rotation_conditions.conditions(
-            trace, saved, native, ch.snap, consts, addon_pulls=[addons[i] for i in saved["addon_ids"] if i in addons],
+            trace, saved, native, ch.snap, consts, addon_pulls=addon_pulls,
             buff_info=db.get("buff_info", {}), regen_snapshot=regen)
         row = dict(saved=saved, native=native, trace=trace,
                    regen=dict(snapshot=regen.get("id"), kind=kind) if regen is not None else None)
@@ -664,6 +685,11 @@ def prepared_pulls(ch, data, db, consts, paths, formulas=True, *, damage_tail=0,
             encounter = replace(encounter, replay_to_end=True)
             when = gear.fe.epoch_of(saved["start"])
             sheet = gear.fe.snapshot_at(snaps, when)
+            if formulas and len(addon_pulls) == len(saved["addon_ids"]):
+                buffed = recorded_crit(setup, sheet, when, addon_pulls)
+                if buffed is not setup:
+                    row["crit_snapshot"] = sheet["id"]
+                    setup = buffed
             rank = recorded_creed(sheet, when)
             if rank is not None:
                 row["creed_rank"] = rank
@@ -818,6 +844,7 @@ def validate(data, db, consts, paths, formulas=True, runs=200, seed=0, which="re
             creature_types=dict(Counter(trace["targets"][m.guid]["creature_type"] for m in encounter.mobs
                                         if trace["targets"].get(m.guid, {}).get("creature_type"))),
             opening_ogre=setup.ogre.stacks if setup.ogre else None, creed_rank=row.get("creed_rank"),
+            crit_snapshot=row.get("crit_snapshot"),
             levels=row["levels"], start_mana=start.mana,
             health=dict(maximum=setup.char["HP"], start=start.health, changes=len(setup.hp_changes),
                         exclusion=reason, log_min=low,
@@ -962,6 +989,9 @@ def validation_lines(result, name):
     if excluded:
         lines += ["", "Ending mana uses direct readings in the last second after costs and gains. "
                   "Excluded from ending mana only: " + ", ".join(f"{k} ({v})" for k, v in sorted(excluded.items())) + "."]
+    buffed = sum(p.get("crit_snapshot") is not None for p in done)
+    if buffed:
+        lines += ["", f"Recorded melee and Holy crit with Rallying Cry on {buffed} pulls."]
     ranks = Counter(p.get("creed_rank") for p in done)
     fallback = ranks.pop(None, 0)
     if ranks:

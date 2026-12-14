@@ -528,6 +528,21 @@ CONDITIONS = dict(spell_power=100, max_mana=2000, camp_mp5=29.0, start_mana=900,
 
 
 class RecordedPull(unittest.TestCase):
+    def test_rallying_cry_requires_both_sheet_and_opening_buff_evidence(self):
+        sheet = setup()
+        snap = dict(time=10, auras=[dict(spell_id=22888)],
+                    stats=dict(GetCritChance=21, GetSpellCritChance={2: 23}))
+        active = dict(buffs=[22888])
+        buffed = report.recorded_crit(sheet, snap, 15, [active])
+        self.assertEqual((buffed.char["CRIT"], buffed.char["HOLY_CRIT"]), (21, 23))
+        self.assertIsNot(buffed.table, sheet.table)
+        for pulls in ([], [{}], [active, dict(buffs=[])], [dict(active, buffs_source="unknown")]):
+            self.assertIs(report.recorded_crit(sheet, snap, 15, pulls), sheet)
+        self.assertIs(report.recorded_crit(sheet, snap, 9, [active]), sheet)
+        self.assertIs(report.recorded_crit(sheet, dict(snap, auras=[]), 15, [active]), sheet)
+        snap["stats"]["GetSpellCritChance"] = {3: 22}
+        self.assertIs(report.recorded_crit(sheet, snap, 15, [active]), sheet)
+
     def test_iron_creed_uses_applied_points_even_after_tooltip_trimming(self):
         nodes = [dict(name="Redoubt", rank=5), dict(name="Iron Creed", rank=1)]
         tree = dict(points=6, nodes=nodes)

@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026-12-14: critical strike under Rallying Cry
+
+- Replay the snapshot's melee and Holy crit in recorded pull validation
+  when the snapshot and the pull's opening buffs both show Rallying Cry.
+
 ## 2026-12-14: mana on death and replay diagnostics
 
 - Drain mana before the observed Lay on Hands return. Exclude readings
