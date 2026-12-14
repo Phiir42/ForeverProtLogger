@@ -1,9 +1,11 @@
-# Hostile elite creatures of level 40 to 63 listed on Wowhead's WoW Forever zone pages, read 2026-12-14 for
-# pipeline/upcoming_dungeons.py. One creature per line: zone id | creature id | name | lowest level | highest level |
-# classification (1 elite, 2 rare elite) | boss flag on Wowhead | health on the creature's Wowhead page (blank where the
-# page was not read). Wowhead's health is lower than the logs show for the same creatures (docs/parser-validation.md,
-# "Projected dungeons"), so the script scales it. Scholomance's bosses carry no flag on Wowhead and are named in
-# BOSS_NAMES. Alcaz Prison and The Shaper's Terrace list no creatures.
+# Hostile creatures of level 40 to 63 listed on Wowhead's WoW Forever zone pages, read 2026-12-14 for
+# pipeline/upcoming_dungeons.py: every elite, and the ordinary creatures with 1,000 health or more whose pages were
+# read (none for Dire Maul, Scholomance and Blackmaw Hold; Maraudon's two without health). One creature per line:
+# zone id | creature id | name | lowest level | highest level | classification (0 ordinary, 1 elite, 2 rare elite) |
+# boss flag on Wowhead | health on the creature's Wowhead page (blank where the page was not read). Wowhead's health
+# is lower than the logs show for the same creatures (docs/parser-validation.md, "Projected dungeons"), so the
+# script scales it. Scholomance's bosses carry no flag on Wowhead and are named in BOSS_NAMES. Alcaz Prison and The
+# Shaper's Terrace list no creatures.
 zone|id|name|min|max|cls|boss|hp
 1176|5648|Sandfury Shadowcaster|43|44|1|0|3741
 1176|5649|Sandfury Blood Drinker|44|45|1|0|5544
@@ -413,3 +415,61 @@ zone|id|name|min|max|cls|boss|hp
 16554|250027|Blackmaw Headhunter|55|57|1|0|
 16554|255347|Legashi Slayer|55|57|1|0|
 16554|255394|Blackmaw Champion|57|57|1|0|
+1176|7276|Zul'Farrak Dead Hero|45|46|0|0|1919
+1176|7787|Sandfury Slave|43|44|0|0|1337
+1176|7788|Sandfury Drudge|44|45|0|0|2218
+1176|8876|Sandfury Acolyte|42|44|0|0|1711
+1176|8877|Sandfury Zealot|44|45|0|0|2218
+1337|7011|Earthen Rocksmasher|42|43|0|0|2059
+1337|7012|Earthen Sculptor|42|43|0|0|1441
+1337|7091|Shadowforge Ambusher|43|44|0|0|2138
+1337|7396|Earthen Stonebreaker|44|45|0|0|2218
+1337|7397|Earthen Stonecarver|44|45|0|0|1553
+1337|7405|Deadly Cleft Scorpid|42|43|0|0|1287
+1477|8318|Atal'ai Slave|46|47|0|0|2488
+1477|8319|Nightmare Whelp|49|50|0|0|2769
+1477|8324|Atal'ai Skeleton|46|50|0|0|2488
+1477|8437|Hakkari Minion|45|46|0|0|1919
+1477|8656|Hukku's Voidwalker|52|52|0|0|2846
+1477|8657|Hukku's Succubus|52|52|0|0|1612
+1477|8658|Hukku's Imp|52|52|0|0|1660
+1583|9416|Scarshield Worg|53|54|0|0|3293
+1583|9696|Bloodaxe Worg|56|57|0|0|2784
+1583|9701|Spire Scorpid|58|58|0|0|3876
+1583|9708|Burning Imp|54|55|0|0|1307
+1583|10161|Rookery Whelp|56|57|0|0|2784
+1583|10177|Spire Scarab|58|58|0|0|3876
+1583|10221|Bloodaxe Worg Pup|52|53|0|0|3189
+1583|10261|Burning Felhound|54|55|0|0|2614
+1583|10316|Blackhand Incarcerator|59|60|0|0|7630
+1583|10375|Spire Spiderling|55|56|0|0|2699
+1583|10442|Chromatic Whelp|57|58|0|0|3446
+1583|11859|Doomguard|60|60|0|0|4518
+1583|16066|Spectral Assassin|60|60|0|0|1526
+1584|8896|Shadowforge Peasant|52|54|0|0|2634
+1584|8897|Doomforge Craftsman|52|54|0|0|3293
+1584|8900|Doomforge Arcanasmith|54|55|0|0|2379
+1584|8902|Shadowforge Citizen|54|56|0|0|2159
+1584|8904|Shadowforge Senator|55|56|0|0|2550
+1584|8915|Twilight's Hammer Ambassador|54|55|0|0|2718
+1584|8916|Arena Spectator|52|54|0|0|2634
+1584|8920|Weapon Technician|54|56|0|0|2699
+1584|8921|Bloodhound|49|50|0|0|2769
+1584|8922|Bloodhound Mastiff|54|55|0|0|3398
+1584|8925|Dredge Worm|50|52|0|0|4268
+1584|8926|Deep Stinger|50|52|0|0|7113
+1584|8927|Dark Screecher|50|52|0|0|2371
+1584|8928|Burrowing Thundersnout|50|52|0|0|5928
+1584|8932|Borer Beetle|50|52|0|0|2371
+1584|8933|Cave Creeper|50|52|0|0|5928
+1584|9436|Spawn of Bael'Gar|50|50|0|0|2769
+1584|16095|Gnashjaw|60|60|0|0|3052
+2017|10390|Skeletal Guardian|55|56|0|0|2915
+2017|10391|Skeletal Berserker|56|57|0|0|2784
+2017|10399|Thuzadin Acolyte|59|60|0|0|3052
+2017|10876|Undead Scarab|57|57|0|0|1949
+2017|10955|Summoned Water Elemental|55|56|0|0|1350
+2017|11030|Mindless Undead|56|57|0|0|1114
+2017|11054|Crimson Rifleman|60|60|0|0|3052
+2100|11783|Theradrim Shardling|46|46|0|0|
+2100|11789|Deep Borer|46|48|0|0|

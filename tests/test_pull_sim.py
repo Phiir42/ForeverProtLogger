@@ -362,15 +362,32 @@ class Rules(unittest.TestCase):
 
     def test_white_swings_crit_more_against_lower_levels_with_formulas(self):
         table = ps.formula_table(48, 4.5, 20.0)
-        self.assertAlmostEqual(table(20)["white_crit"], 0.04 * 5 * 28 / 100)
-        self.assertEqual(table(48)["white_crit"], 0.0)
-        self.assertEqual(ps.fixed_table(setup().values)(20)["white_crit"], 0.0)
+        self.assertAlmostEqual(table(20)["level_crit"], 0.04 * 5 * 28 / 100)
+        self.assertEqual(table(48)["level_crit"], 0.0)
+        self.assertAlmostEqual(table(50)["level_crit"], -0.04 * 5 * 2 / 100)
+        self.assertEqual(ps.fixed_table(setup().values)(20)["level_crit"], 0.0)
         s = setup(char=dict(CRIT=20.0, LEVEL=48))
         enc = ps.Encounter(mobs=mobs(1, swing=0.0, level=20, leave=600.0), max_seconds=600)
         flat = one(s, enc, ps.Start(mana=0, seal=None)).counts
         level = one(replace(s, table=ps.formula_table(48, 100.0, 20.0)), enc, ps.Start(mana=0, seal=None)).counts
         self.assertAlmostEqual(flat["out_crit"] / flat["swings_out"], 0.20, delta=0.06)
         self.assertGreater(level["out_crit"], flat["out_crit"])
+
+    def test_holy_strike_and_seal_crit_more_against_lower_levels(self):
+        # The log measurement: Holy Strike and Seal of Fury hits gain the same level term as white swings.
+        s = setup(char=dict(CRIT=0.0, LEVEL=48))
+        enc = ps.Encounter(mobs=mobs(1, swing=0.0, level=48, leave=600.0), max_seconds=600)
+        same = ps.formula_table(48, 100.0, 0.0, 100.0)
+        low = lambda level: dict(same(level), level_crit=1.0)
+        start = ps.Start(mana=100000, seal=ps.FURY, seal_left=600.0)
+        casts = [(1.0 + 10 * k, ps.STRIKE, None) for k in range(50)]
+        flat = one(replace(s, table=same), enc, start, casts=casts)
+        crits = one(replace(s, table=low), enc, start, casts=casts)
+        for source, count in (("seal", "seal_hits"), ("holy_strike", "strikes")):
+            self.assertGreater(flat.counts[count], 0)
+            per_flat = flat.damage_by_source[source] / flat.counts[count]
+            per_crit = crits.damage_by_source[source] / crits.counts[count]
+            self.assertAlmostEqual(per_crit / per_flat, 2.0, delta=0.05)
 
     def test_reckoning_attacks_land_with_the_next_swing(self):
         s = setup(char=dict(BLOCK=200.0), talents=dict(RECK_BLOCK=1.0, REDOUBT=0.0))

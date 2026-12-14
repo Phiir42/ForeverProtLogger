@@ -47,13 +47,70 @@ mostly absorbs. The full report is `sim_errors.py --rows` over the 13 row files.
 Not recovered: pulls before 9 December (about 1,000 dungeon pulls in the logs from 7 November on) have no addon
 record and no snapshot, and outdoor pulls where the log's pull covers under 25% of the addon's (Stranglethorn
 Vale 8 of 10 on 13 December, Western Plaguelands 12 of 13) stay unmatched.
+## Crit against lower-level enemies, 14 December 2026
+
+`pipeline/level_crit.py` over the 34 native logs of 7 November to 14 December. The enemy's level is the advanced
+block's; yours is the snapshots' (from 9 December) or your COMBATANT_INFO talent points + 9. The sheet is the
+snapshot taken up to 6 hours before the attack, with its crit buffs taken off and the buffs on you at the attack
+put back (Rallying Cry +10, Blessing of Kings +0.3 by Agility). Crits a block or absorb took whole count.
+
+| Attack | Attacks with a sheet | Crits | Sheet alone | Sheet + 0.04 per skill point | Fit against the sheet, per point |
+|---|---:|---:|---:|---:|---:|
+| White swing | 3,230 | 592 | 493.0 | 581.3 | 0.051 ± 0.007 |
+| Holy Strike (Holy sheet) | 409 | 77 | 64.6 | 76.3 | 0.056 ± 0.020 |
+| Seal of Fury (Holy sheet) | 2,400 | 460 | 376.4 | 444.9 | 0.055 ± 0.009 |
+| Consecration (Holy sheet) | 5,604 | 846 | 790.6 | 896.7 | 0.026 ± 0.007 |
+| Hammer of Wrath (Holy sheet) | 55 | 9 | 9.3 | 11.3 | 0.00 ± 0.05 |
+
+White swings by gap (your level minus the enemy's), all logs and the part with a sheet:
+
+| Gap | Attacks | Crit % | With a sheet | Crits | Sheet | Sheet + rule |
+|---|---:|---:|---:|---:|---:|---:|
+| enemy higher | 2,199 | 10.1 ± 0.6 | 218 | 22 | 28.0 | 27.1 |
+| 0 | 2,132 | 11.8 ± 0.7 | 167 | 22 | 18.7 | 18.7 |
+| 1–2 | 4,229 | 12.2 ± 0.5 | 616 | 59 | 68.2 | 70.2 |
+| 3–5 | 6,485 | 12.9 ± 0.4 | 425 | 55 | 49.9 | 52.7 |
+| 6–10 | 4,290 | 13.9 ± 0.5 | 230 | 43 | 42.0 | 45.3 |
+| 11–20 | 1,519 | 15.4 ± 0.9 | 74 | 14 | 8.3 | 9.9 |
+| 21+ | 1,544 | 24.9 ± 1.1 | 1,500 | 377 | 278.0 | 357.5 |
+
+The 21+ rows hold three sessions at level 48 against Wailing Caverns and Blackfathom Deeps (gap 23 to 27). The one
+without Rallying Cry, 12 December 15:22, gives 55 crits in 351 swings against 38.5 from the sheet and 54.9 with
+the rule, so the excess is not the buff. Within each log (no sheet needed, the 22,398 swings with your level
+known), the slope is 0.074 ± 0.026 per point on enemies at or below your level and 0.107 ± 0.020 with higher enemies
+included; enemies above you take more crit off than the rule's 0.04 per point (22 crits where it gives 27.1).
+
+Rule kept: Classic's 0.04% per point of skill difference (`pull_rules.LEVEL_CRIT_PER_POINT`), 5 points a level.
+`pull_sim` already added it to white swings; it now adds it to Holy Strike and Seal of Fury hits too, which
+had the sheet's Holy crit alone. Melee and Holy sheet crit differ by under 0.2 points on these snapshots, so the
+data do not tell which one Holy Strike and the seal roll on; `pull_sim` keeps the Holy one. Consecration is left
+on the sheet: the fit against the sheet is between 0 and 0.04, and within each log it is 0.006 ± 0.010 over 81,045
+ticks. Judgement keeps its own term (`JUDGE_CRIT`). The rate model in `forever_prot_weights_model.py` has one hit
+table per export and no enemy level, so it is unchanged.
+
+Replay with `pull_sim_report.py --validate` (snapshot #176, 100 runs per pull), before and after:
+
+| Session | Pulls | Modeled threat bias | Damage dealt bias | Seal of Fury bias | Holy Strike bias |
+|---|---:|---|---|---|---|
+| Wailing Caverns, 9 December 20:31 | 25 | -3.1% → -1.8% | -3.5% → -2.6% | -2.0% → +2.9% | +3.0% → +7.8% |
+| Wailing Caverns, 11 December 14:45 | 33 | +0.4% → +1.6% | +0.8% → +1.7% | +0.3% → +5.1% | -6.5% → -1.9% |
+| Blackfathom Deeps, 12 December 15:23 | 14 | -1.4% → -0.5% | -1.2% → -0.5% | -1.3% → +2.9% | -11.6% → -7.3% |
+| All three | 72 | -1.1% → 0.0% | -1.5% → -0.3% | -0.9% → +3.9% | -3.8% → +0.9% |
+
+The seal's damage is now 3.9% over the log while its crit count is near the rule's (306 crits at gap 21+ against
+284): the remaining seal excess comes from the number or size of seal hits, which this change does not touch.
+Typical error per pull is unchanged within 0.5 points.
+
+Hammer of Wrath's crit is twice the damage (8 of 68 casts, all at 2.0, section "Touch of the Grave and Hammer of
+Wrath" below). `rotation_calibration.py`'s execute multiplier used 1.5 and now uses 2.
 
 ## Projected dungeons, 14 December 2026
 
 `pipeline/upcoming_dungeons.py` builds pulls for the dungeons of levels 46 to 60 that the history has no pulls
 from: Maraudon, Sunken Temple, Blackrock Depths, Blackmaw Hold, Blackrock Spire, Dire Maul, Stratholme and
 Scholomance. Creatures come from Wowhead's WoW Forever zone pages, read on 14 December 2026
-(`config/dungeon_npcs.txt`, 390 elite creatures of level 40 to 63 in 10 zones). Alcaz Prison and The Shaper's
+(`config/dungeon_npcs.txt`, 390 elite creatures of level 40 to 63 in 10 zones, and 57 ordinary creatures with 1,000
+health or more in 7 of them). Alcaz Prison and The Shaper's
 Terrace list no creatures there, so they have no projection. The 164 pulls from the 5 to 13 December sessions
 (Uldaman, Krol'dok Stronghold, Zul'Farrak; median enemy 41 to 45) are the templates.
 
@@ -82,10 +139,42 @@ armor of each pull, mean health per enemy):
 | Zul'Farrak | 2-4 | 5 | 38.4 s | 259 | 5,859 | 54 | 33.2 s | 277 | 6,224 |
 | Zul'Farrak | 5+ | 9 | 58.0 s | 246 | 4,795 | 68 | 50.2 s | 246 | 6,319 |
 
-Pull lengths come from the templates and fall within 25% of the held-out dungeon's. Zul'Farrak's swings match.
-Uldaman's 5+ pulls were mostly non-elite Earthen and Shadowforge adds (3,577 health on average); the catalog holds
-elites only, so its projection hits 1.7 times as hard. A projected dungeon with many non-elite adds is harder than
-the real one, which errs toward survival.
+The table above is the projection with elites only. Pull lengths come from the templates and fall within 25% of
+the held-out dungeon's. Uldaman's 5+ pulls were mostly ordinary Earthen and Shadowforge adds (3,577 health on
+average, 79 of the 110 enemies with a known class ordinary). The 1.7 times larger median swing there came from the
+templates' mix of enemies more than from the elite catalog: Krol'dok Stronghold's template enemies are 0.12 ordinary
+and Zul'Farrak's 0.32, against Uldaman's 0.50, and each template enemy kept its own hit.
+
+Ordinary creatures. Ordinary kinds hit for 0.88 of the level curve (median of the 3 ordinary kinds with 10 or more
+landed hits) against 1.37 for elites (13 kinds), so an ordinary enemy hits 0.64 times as hard as an elite of its
+level (`ORDINARY_HIT`). Recorded ordinary kinds of level 42 to 45 have 2,676 to 2,882 health against 6,951 for
+elites (`ORDINARY_HP` 0.40). An enemy the catalog does not list counts as ordinary under 0.6 of an elite's health at
+its level (`NORMAL_SHARE`; recorded ordinary kinds have 0.23 to 0.41, elites 0.89 or more). In the logs a dungeon's
+share of ordinary enemies is larger than its share of ordinary listed kinds: Zul'Farrak 0.32 against 0.25,
+Uldaman 0.50 against 0.375. `KIND_TO_PULL` 1.3 is that ratio from two dungeons. Ordinary adds gather in large
+packs: Uldaman 0.61 of the enemies in 5+ pulls against 0.16 in 2-4, Zul'Farrak 0.36 against 0.21.
+
+Each projection now keeps a template enemy's class, ordinary or elite, and then converts enemies between the
+classes until the dungeon's ordinary share is its listed share times 1.3. The conversion multiplies each band's
+odds of an ordinary enemy by one factor, which keeps large packs richer in adds. A converted enemy's template hit
+and health are multiplied by 0.64 and 0.40 or divided by them. Held out as above (pack hit is the mean over pulls
+of the sum of the enemies' swings before armor):
+
+| Held out | Band | Recorded: pack hit, swing, health, ordinary | Elites only | With ordinary creatures |
+|---|---|---|---|---|
+| Uldaman | 2-4 | 688, 236, 5,351, 0.16 | 798, 272, 7,280, 0 | 734, 257, 5,866, 0.27 |
+| Uldaman | 5+ | 1,130, 154, 3,577, 0.61 | 1,462, 258, 7,060, 0 | 1,242, 209, 4,724, 0.52 |
+| Zul'Farrak | 2-4 | 764, 259, 5,859, 0.21 | 844, 277, 6,224, 0 | 815, 267, 5,804, 0.14 |
+| Zul'Farrak | 5+ | 1,364, 246, 4,795, 0.36 | 1,496, 246, 6,319, 0 | 1,426, 233, 4,756, 0.40 |
+
+Pack hit on Uldaman's 5+ pulls falls from 1.29 to 1.10 times the recorded value and health per enemy from 1.97 to
+1.32 times; the other rows end within 7% on pack hit and 10% on health. The median swing stays high on Uldaman's 5+
+pulls because the projected share of ordinary enemies, 0.52, is below the recorded 0.61, and the median of a pack
+then still falls on an elite.
+
+Where the catalog lists no ordinary creature for a dungeon (Dire Maul, Scholomance, Blackmaw Hold), an ordinary
+template enemy keeps its name, hit and health, moved to the dungeon's level, and no enemy is converted. Maraudon
+lists 2 ordinary creatures against 27 elite, so its projection turns many template adds into elites.
 
 Each enemy's recorded hits by you stay; the rest of the group's hits are multiplied so the larger health still runs
 out at the logged kill (`party_factor`). An enemy the log shows only you hitting keeps its recorded health. Of the
@@ -94,7 +183,7 @@ dungeon. With every hit scaled with health instead, yours included, 7 of 650 pro
 not be finished in the simulator's 300 s limit; with the rule above, none.
 
 Effect at level 49 (snapshot 174, Stranglethorn pooled export), Maraudon and Sunken Temple in range at 0.22 and 0.17
-per pull against 0.78 for the recorded December pulls:
+per pull against 0.78 for the recorded December pulls, with elites only:
 
 | Band | Swing before armor, recorded only | With projections | Order, recorded only | With projections |
 |---|---:|---:|---|---|
@@ -108,6 +197,9 @@ shields lose 9 to 14 Stamina equivalents (Intricately Runed Shield 35 to 21, Fat
 fixed block amount takes a smaller share of larger hits, and hit and attack power items gain up to 4. At level 55
 the projected enemy is level 54 with a 391 swing on 2-4 attackers, against level 52 and 244 from recorded pulls
 moved up by level only.
+
+With ordinary creatures the level 49 band swings are 235 on 1 attacker, 261 on 2-4, 244 on 5+ and 288 on a single
+boss, and all four orders stay as in the table.
 
 ## Touch of the Grave's heal by enemy level, 14 December 2026
 

@@ -414,7 +414,7 @@ Run `.\.venv\Scripts\python.exe pipeline\enemy_profiles.py` to rebuild `inputs/a
 
 ## Projected dungeons (`upcoming_dungeons.py`)
 
-The gear scores, the gear plan and the ability orders add pulls for dungeons you have not recorded. Each is one of your recorded pulls from the highest-level dungeons with its enemies replaced by creatures of the dungeon, listed in `config/dungeon_npcs.txt` from Wowhead's Forever zone pages. A dungeon counts when the level you would run it at is within 4 levels of yours, and the dungeons in range together weigh half as much as the recorded pulls they were built from. The rotation report lists them under "Projected dungeons". To add a dungeon, add its zone id to `ZONES` and its elite creatures to the list. Evidence: [parser validation](parser-validation.md#projected-dungeons-14-december-2026).
+The gear scores, the gear plan and the ability orders add pulls for dungeons you have not recorded. Each is one of your recorded pulls from the highest-level dungeons with its enemies replaced by creatures of the dungeon, listed in `config/dungeon_npcs.txt` from Wowhead's Forever zone pages. A dungeon counts when the level you would run it at is within 4 levels of yours, and the dungeons in range together weigh half as much as the recorded pulls they were built from. The rotation report lists them under "Projected dungeons". Each recorded enemy keeps its class: elites become the dungeon's elite trash and ordinary adds its ordinary creatures, and some enemies switch class so that the dungeon's share of ordinary enemies follows the share of ordinary creatures it lists. To add a dungeon, add its zone id to `ZONES` and its creatures to the list, with ordinary ones of 1,000 health or more. Evidence: [parser validation](parser-validation.md#projected-dungeons-14-december-2026).
 ## Post-dungeon performance (`performance_report.py`)
 
 **Mana available for recorded casts** checks how often a balance difference changes
@@ -693,6 +693,16 @@ Counts dodge, parry, miss, glancing and crit for your attacks by enemy level min
 ```
 
 `--guid` gives your player GUID (default: the one in the SavedVariables snapshots), `--min-n` the fewest attacks a row needs (default 40), and `--sv` another SavedVariables file.
+
+## Crit by level gap against the sheet (`level_crit.py`)
+
+Compares the crit rate of one attack kind with the character sheet's crit chance, by your level minus the enemy's. It fits the crit points added per point of skill difference, against the sheet and within each log. `pull_rules.LEVEL_CRIT_PER_POINT` comes from this comparison.
+
+```powershell
+.venv\Scripts\python pipeline\level_crit.py <log> [<log> ...] [--kind "Holy Strike"] [--basis holy]
+```
+
+`--kind` is `white` (default), `Holy Strike`, `Seal of Fury`, `Judgement of Fury`, `Consecration`, `Exorcism` or `Hammer of Wrath`. `--basis holy` compares with the Holy spell crit on the sheet instead of the melee crit. The sheet comes from a snapshot taken up to 6 hours before the attack, so only logs from 9 December 2026 on have one. `--sv` and `--guid` work as above.
 
 ## Reckoning and Redoubt proc rates (`reckoning_rate.py`, `redoubt_rate.py`)
 

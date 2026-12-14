@@ -9,6 +9,21 @@
   before the run, for `sim_errors.py` and `pull_sim_report.py --validate`.
 - The tooltip coefficient fit leaves out a spell tooltip read at another spell power, and `rank_bases` takes such a
   tooltip's base damage at the spell power it was read at.
+## 2026-12-14: crit against lower-level enemies
+
+- `pull_sim` adds the enemy-level crit term (0.04% per skill point, `pull_rules.LEVEL_CRIT_PER_POINT`) to Holy
+  Strike and Seal of Fury hits as well as white swings. The hit-table key is `level_crit`.
+- `rotation_calibration.py` values Hammer of Wrath crits at twice the damage.
+- `pipeline/level_crit.py` compares crit rates by level gap with the character sheet.
+
+## 2026-12-14: ordinary adds in projected dungeons
+
+- `config/dungeon_npcs.txt` lists 57 ordinary creatures with 1,000 health or more from the Wowhead zone pages.
+- `upcoming_dungeons.project` keeps each template enemy's class: ordinary adds become the dungeon's ordinary
+  creatures, or keep their own hit and health where the dungeon lists none. Enemies switch class so the
+  dungeon's ordinary share is its listed share times `KIND_TO_PULL`, with large packs keeping more adds. A
+  switched enemy's hit and health change by `ORDINARY_HIT` and `ORDINARY_HP`.
+- A recorded kind's health is moved to the creature's catalog level by the health curve's slope.
 
 ## 2026-12-14: projected pulls for unrecorded dungeons
 

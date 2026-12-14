@@ -73,6 +73,9 @@ TABLE_ANCHOR = 0.5
 # 3/7 of spell power (328 at 67, 360 at 147), 8 crits at twice the damage, no miss. The most health a
 # target had before a hit was 19.1%.
 HAMMER_MIN, HAMMER_MAX, HAMMER_COEFFICIENT, HAMMER_HEALTH = 286.0, 314.0, 3 / 7, 0.20
+# Crit chance added per point of skill above the enemy's defense (your level minus the enemy's, times 5) on white
+# swings, Holy Strike and Seal of Fury. Classic's rule; the logs fit 0.051 +/- 0.007 (formula_table).
+LEVEL_CRIT_PER_POINT = 0.04
 EPS = 1e-9
 
 SOURCES = ("white", "seal", "judgement", "holy_strike", "consecration", "holy_shield", "ret_aura", "shield_spike",
@@ -501,15 +504,18 @@ def fixed_table(values):
                mob_parry=max(0.0, values["MOB_PARRY"]) / 100, glance=max(0.0, values["GLANCE"]),
                judge_miss=max(0.0, values["JUDGE_MISS"]) / 100, cons_miss=max(0.0, values["CONS_MISS"]) / 100,
                hsh_miss=max(0.0, values["HSH_MISS"]) / 100, ret_miss=max(0.0, values["RET_MISS"]) / 100,
-               judge_crit=max(0.0, values["JUDGE_CRIT"]) / 100, white_crit=0.0)
+               judge_crit=max(0.0, values["JUDGE_CRIT"]) / 100, level_crit=0.0)
     return lambda level: row
 
 
 def formula_table(level, hit, crit, expertise=0.0):
     """A hit table per enemy level from ability_formulas.hit_table, for a character of this level, hit, crit and
-    expertise (all in %). white_crit is what the enemy's level adds to the sheet's crit chance on white swings:
-    Classic's 0.04% per point of skill difference (logs: 27.5% of 444 swings at level 48 against level 20 with
-    20.5% on the sheet, 26.1% by this rule)."""
+    expertise (all in %). level_crit is what the enemy's level adds to the sheet's crit chance on white swings,
+    Holy Strike and Seal of Fury hits: Classic's 0.04% per point of skill difference, 5 points a level, negative
+    against higher enemies. Logs of 9-14 December with a sheet: white swings 592 crits where the sheet plus this
+    rule gives 581 and the sheet alone 493 (fit 0.051 +/- 0.007 per point); Holy Strike 77 against 76 and 65;
+    Seal of Fury 460 against 445 and 376 (docs/parser-validation.md, "Crit against lower-level enemies").
+    Judgement has its own term (JUDGE_CRIT); Consecration, Exorcism and Hammer of Wrath keep the sheet's."""
     import ability_formulas as af
     rows = {}
 
@@ -522,7 +528,8 @@ def formula_table(level, hit, crit, expertise=0.0):
                 mob_parry=max(0.0, t["MOB_PARRY"]) / 100, glance=max(0.0, t["GLANCE"]),
                 judge_miss=max(0.0, t["JUDGE_MISS"]) / 100, cons_miss=max(0.0, t["CONS_MISS"]) / 100,
                 hsh_miss=max(0.0, t["HSH_MISS"]) / 100, ret_miss=max(0.0, t["RET_MISS"]) / 100,
-                judge_crit=max(0.0, t["JUDGE_CRIT"]) / 100, white_crit=0.04 * 5 * (level - mob_level) / 100)
+                judge_crit=max(0.0, t["JUDGE_CRIT"]) / 100,
+                level_crit=LEVEL_CRIT_PER_POINT * 5 * (level - mob_level) / 100)
         return row
     return table
 
