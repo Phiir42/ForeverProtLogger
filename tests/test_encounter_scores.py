@@ -315,6 +315,14 @@ class WornEffects(unittest.TestCase):
         short = m.model(T_PULL=20, swaps={"s": {"Stacking Stamina": 1}, "t": {"Stamina": 0.23 * 20 / 2}})
         self.assertAlmostEqual(short["swaps"]["s"]["value"], short["swaps"]["t"]["value"])
 
+    def test_fixed_stacks_cancel_on_set_loss_and_match_plain_stamina_on_gain(self):
+        for count in (0, 20):
+            params = dict(m.ASSUMPTIONS, FIXED_STACKS=count)
+            gain = m.model(a=params, swaps={"bonus": {"Stacking Stamina": 1}, "flat": {"Stamina": count}})
+            self.assertAlmostEqual(gain["swaps"]["bonus"]["value"], gain["swaps"]["flat"]["value"])
+            loss = m.model(a=dict(params, STACKING_STA=1), swaps={"off": {"Stacking Stamina": -1}})
+            self.assertAlmostEqual(loss["swaps"]["off"]["ln_ttd"], gain["ln_ttd"])
+
     def test_the_krol_dok_stacking_bonus_is_scored(self):
         import model_modes
         line = dict(text="(5) Set: Taking damage has a high chance to increase your Stamina by 1 for 30 sec, "
@@ -339,12 +347,26 @@ class WornEffects(unittest.TestCase):
                          "stacking up to 20 times.", pieces=5, stats={}, active=True)
         piece = item("Piece", "INVTYPE_HEAD", 1, item_id=106, Stamina=10)
         piece.update(set_id=7, set_lines=[line])
-        data["items"].update(equipped=[piece], bags=[],
+        candidate = item("Plain helm", "INVTYPE_HEAD", item_id=107, Stamina=16)
+        data["items"]["slots"]["INVTYPE_HEAD"] = [1]
+        data["items"].update(equipped=[piece], bags=[candidate],
                              sets=[dict(set_id=7, name="Set", pieces=5, active=[line["text"]], active_lines=[line])])
-        with_set = score_profile(m, data, dict(N_MOBS=3), [(0.5, 30.0)])["worn"][1]
+        profile = score_profile(m, data, dict(N_MOBS=3), [(0.5, 30.0)])
+        with_set = profile["worn"][1]
+        fresh, capped = with_set["scenarios"]
+        self.assertEqual([fresh["label"], capped["label"]], ["at 0 Stamina stacks", "at 20 Stamina stacks"])
+        self.assertGreater(capped["value"], 0)
+        self.assertLess(fresh["value"], 0)
+        swap, = profile["rows"]
+        self.assertGreater(swap["delta"] + swap["scenarios"][0]["value"], 0)
+        self.assertLess(swap["delta"] + swap["scenarios"][1]["value"], 0)
+        proxy = profile["replacements"][1]
+        self.assertAlmostEqual(proxy["delta"] + proxy["scenarios"][0]["value"], 0)
         data["items"]["sets"] = []
         piece.pop("set_id")
         without = score_profile(m, data, dict(N_MOBS=3), [(0.5, 30.0)])["worn"][1]
+        self.assertAlmostEqual(with_set["value"] + fresh["value"], without["value"])
+        self.assertNotIn("scenarios", without)
         self.assertGreater(with_set["value"], without["value"])        # taking the piece off breaks the bonus
 
     def test_gear_mode_puts_worn_stacking_stamina_in_the_baseline(self):

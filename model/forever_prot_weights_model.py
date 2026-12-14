@@ -339,7 +339,7 @@ class SurvivalRateError(ValueError):
 
 # Krol'dok Battlegear's 5-piece bonus ("Taking damage has a high chance to increase your Stamina by 1 for 30 sec,
 # stacking up to 20 times"). LOG: 161 stacks gained in 699 s of pulls on 9 December (40 pulls, both logs with the
-# full set), 0.23 a second; the stacks fall off between pulls.
+# full set), 0.23 a second. The default estimate excludes stacks from earlier pulls.
 STACKS_PER_S, STACK_CAP = 0.23, 20
 
 
@@ -437,8 +437,11 @@ def model(c=CHAR, f=FIGHT, t=TALENTS, a=ASSUMPTIONS, swaps=None, only_stamina_we
     kept0 = {sch: 1 - resist_mean(base['RES_' + sch] if f.get('LOG_RES_' + sch) is None else f['LOG_RES_' + sch],
                                   f['MOB_LVL']) for sch in RES_SCHOOLS}
     T_P = a['T_PULL']
-    # the exported sheet is taken out of combat, without the stacks; a pull averages mean_stacks(T_P) of them
-    base['HP'] += a['HP_PER_STA'] * kings * a.get('STACKING_STA', 0.0) * mean_stacks(T_P)
+    # Compare both sides at the same stack count. A fixed count describes a gear scenario.
+    stacks = a.get('FIXED_STACKS')
+    if stacks is None:
+        stacks = mean_stacks(T_P)
+    base['HP'] += a['HP_PER_STA'] * kings * a.get('STACKING_STA', 0.0) * stacks
 
     def fixed_budget(st, sr):
         """(mana the pull has, mana all of Holy Shield's casts and the seal's uptime would cost)."""
@@ -686,7 +689,7 @@ def model(c=CHAR, f=FIGHT, t=TALENTS, a=ASSUMPTIONS, swaps=None, only_stamina_we
             # Stamina per stack of a bonus that stacks while you take damage: its average over this pull's length
             if name == 'Stacking Stamina':
                 for skey, v in STATS['Stamina'][0].items():
-                    st[skey] += v * amount * mean_stacks(T_P)
+                    st[skey] += v * amount * stacks
                 continue
             # a use effect's amount per pull, spread over this pull's length (T_PULL)
             if name == 'Use healing per pull':

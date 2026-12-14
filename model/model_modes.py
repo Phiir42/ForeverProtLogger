@@ -289,6 +289,18 @@ def water_values(m, d, data, pulls, swaps, chars, *, general=True):
     return out
 
 
+def stack_values(m, d, pulls, swaps, chars, score_swaps, *, general=False):
+    """Score the complete swap at both ends of the five-piece tooltip's Stamina range."""
+    affected = {k: change for k, change in swaps.items() if change.get("Stacking Stamina")}
+    if not affected:
+        return
+    sheets = {k: chars[k] for k in affected if k in chars}
+    for count in (0, m.STACK_CAP):
+        assumptions = dict(d["ASSUMPTIONS"], FIXED_STACKS=count)
+        values = score_swaps(m, dict(d, ASSUMPTIONS=assumptions), pulls, affected, sheets, general=general)
+        yield f"at {count} Stamina stacks", values
+
+
 def differs_in_water(change, data):
     """Whether a swap's value can differ in water: it changes swim speed, or it changes movement speed while worn
     swim speed makes your speed in water differ from your speed on land."""
@@ -614,6 +626,10 @@ def evaluate_gear(m, data, d, pulls, *, general=True, inventory=None, options_on
         if o["i"] not in best or o["delta"] > best[o["i"]]["delta"]:
             best[o["i"]] = o
     rows = sorted(best.values() if general else opts, key=lambda x: -x["delta"])
+    for label, values in stack_values(m, d, pulls, swaps, chars, score_swaps, general=general):
+        for o in rows:
+            if o["key"] in values:
+                o["scenarios"].append(dict(label=label, value=values[o["key"]] - o["delta"]))
     # Pass 2: the same change with no hit cost, with a worn set's scored bonuses lost, without the bonus it turns on.
     swaps2, chars2 = {}, {}
     for o in rows:
@@ -712,8 +728,9 @@ def evaluate_gear(m, data, d, pulls, *, general=True, inventory=None, options_on
             score = f", {o['noset']:+.1f} without it" if o["noset"] is not None else ""
             uns = f", outside the score: {'; '.join(g['unscored'])}" if g["unscored"] else ""
             extras.append(f"turns on a bonus of {g['name']}{score}{uns}")
-        extras += [f"{sc['label']} {sc['value']:+.1f}" for sc in o["scenarios"]]
-        notes += [f"{sc['label']}: {sc['value']:+.1f} more" for sc in o["scenarios"]]
+        totals = [f"total {sc['label']} {o['delta'] + sc['value']:+.1f}" for sc in o["scenarios"]]
+        extras.extend(totals)
+        notes.extend(totals)
         if o.get("water_note"):
             extras.append(o["water_note"])
             notes.append(o["water_note"])

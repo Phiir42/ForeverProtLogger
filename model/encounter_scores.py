@@ -229,6 +229,10 @@ def worn_values(model_module, data, inputs, pulls):
                 caveats[key] = ["Weapon damage and speed not counted"
                                 if n == "Damage and speed counted against bare hands" else n for n in caveats[key]]
     out = {slot: dict(value=-vals[slot], caveats=caveats[slot]) for slot in removals if slot in vals}
+    for label, values in model_modes.stack_values(model_module, inputs, pulls, removals, chars, _item_values):
+        for slot, value in values.items():
+            if slot in out:
+                out[slot].setdefault("scenarios", []).append(dict(label=label, value=-value - out[slot]["value"]))
     for slot, (key, kind, text) in slaying.items():
         if slot not in out:
             continue

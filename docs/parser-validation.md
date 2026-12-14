@@ -1,5 +1,22 @@
 # parse_combatlog.py vs the stat-weight doc (2026-12-08)
 
+## Stamina when replacing the fifth set piece, 14 December 2026
+
+I checked whether the [three-second rule](#ogre-dominance-triggers-14-december-2026) could
+also estimate opening stacks. The history held 1,146 dungeon pulls. For each pull I used
+recorded physical contacts and the preceding pull's final trigger within 30 seconds in the
+same zone and log. A pull without contact broke the chain. Of 89 pulls with five pieces
+in the preceding complete snapshot, 85 had exactly the predicted starting count. Mean
+absolute error in average stacks per pull was 2.320 with the 0.23 per second rule, 1.792
+with physical contacts from a zero start and 0.245 with carryover.
+
+Only one of those 89 pulls qualified for the level 49 cumulative enemy sample. The main
+score therefore keeps its existing estimate. The separate totals at zero and 20 stacks
+show the sensitivity to the tooltip limits. The log includes both states, including a
+24.125-second pull at 20 throughout in The Hinterlands. These totals do not predict how
+often either occurs. In snapshot 174's 2–4 attacker profile, Smelting Pants against Krol'dok
+Warplate Legplates scored −36.00 and −66.74 respectively. Neither case values crafting time.
+
 ## Ogre Dominance triggers, 14 December 2026
 
 The five-piece tooltip gives one Stamina per stack for 30 seconds, up to 20. Across 33 logs,

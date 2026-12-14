@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-12-14: gear values with and without Stamina stacks
+
+- Gear comparisons that gain or lose the five-piece bonus show the total at zero
+  and 20 stacks alongside the usual score. The gear report shows full totals for
+  conditional swaps. These comparisons leave the default ranking unchanged.
+
 ## 2026-12-14: Ogre Dominance in pull validation
 
 - Defensive calibration counts direct physical hits that grant or refresh the five-piece
