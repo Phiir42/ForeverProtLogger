@@ -90,38 +90,46 @@ def pull_rows(data, db, consts, paths=None, runs=200, seed=0, sessions=None):
     for row in prepared:
         if "skipped" in row:
             continue
-        saved, trace, encounter = row["saved"], row["trace"], row["encounter"]
+        saved, trace = row["saved"], row["trace"]
         setup, start, _, _ = replay.replay_health(row)
-        results = ps.simulate(setup, encounter, start, casts=row["casts"], runs=runs, seed=seed)
-        compared = replay.compare(replay.observed(trace, setup), results, setup, encounter, start)
-        measures = {label: [v["log"], v["mean"], v["sd"] ** 2] for label, v in compared.items() if v["log"] is not None}
-        logged = enemy_log(trace)
-        enemies = []
-        for i, mob in enumerate(encounter.mobs):
-            seen = logged.get(mob.guid, Counter())
-            cells = {}
-            for label in ENEMY_MEASURES:
-                mean, variance = moments([r.by_mob[i][SIM_KEYS[label]] for r in results])
-                cells[label] = [seen[label], mean, variance]
-            enemies.append(dict(npc=npc_of(mob.guid), name=mob.name, level=mob.level, swings=seen["swings"],
-                                measures=cells))
-        level = ch.char["LEVEL"]
-        usual = Counter(m.level for m in encounter.mobs).most_common(1)[0][0]
-        rows.append(dict(
-            zone=trace.get("zone") or data["selection"].get("instance"), log=saved["log"], index=saved["index"],
-            start=saved["start"], level=level, enemy_level=usual, enemies=enemies, measures=measures,
-            regen=(row["regen"] or {}).get("kind"),
-            groups={"Run": f"{trace.get('zone') or data['selection'].get('instance')}, {str(saved['start'])[:10]}",
-                    "Pack size": named(len(encounter.mobs), BANDS),
-                    "Enemy level": named(level - usual, GAPS)}))
+        rows.append(replay_row(trace, setup, row["encounter"], start, row["casts"], runs, seed,
+                               zone=trace.get("zone") or data["selection"].get("instance"), log=saved["log"],
+                               index=saved["index"], when=saved["start"], level=ch.char["LEVEL"],
+                               regen=(row["regen"] or {}).get("kind")))
     return rows
+
+
+def replay_row(trace, setup, encounter, start, casts, runs, seed, *, zone, log, index, when, level, regen):
+    """One replayed pull as a row: its group keys, {measure: [log, simulated mean, simulated variance]} and the
+    same per enemy. `regen` names where its Spirit regeneration came from."""
+    results = ps.simulate(setup, encounter, start, casts=casts, runs=runs, seed=seed)
+    compared = replay.compare(replay.observed(trace, setup), results, setup, encounter, start)
+    measures = {label: [v["log"], v["mean"], v["sd"] ** 2] for label, v in compared.items() if v["log"] is not None}
+    logged = enemy_log(trace)
+    enemies = []
+    for i, mob in enumerate(encounter.mobs):
+        seen = logged.get(mob.guid, Counter())
+        cells = {}
+        for label in ENEMY_MEASURES:
+            mean, variance = moments([r.by_mob[i][SIM_KEYS[label]] for r in results])
+            cells[label] = [seen[label], mean, variance]
+        enemies.append(dict(npc=npc_of(mob.guid), name=mob.name, level=mob.level, swings=seen["swings"],
+                            measures=cells))
+    usual = Counter(m.level for m in encounter.mobs).most_common(1)[0][0]
+    return dict(zone=zone, log=log, index=index, start=when, level=level, enemy_level=usual, enemies=enemies,
+                measures=measures, regen=regen,
+                groups={"Run": f"{zone}, {str(when)[:10]}",
+                        "Pack size": named(len(encounter.mobs), BANDS),
+                        "Enemy level": named(level - usual, GAPS)})
 
 
 def cell(triples):
     """Totals over [log, mean, variance] triples: the simulation's bias and its z against the log."""
     log, sim, variance = (sum(t[k] for t in triples) for k in range(3))
+    # A measure no trial varies (mana with fixed casts and no random refunds) sums to rounding noise, not a spread.
+    spread = variance > 1e-9 * max(1.0, abs(sim)) ** 2
     return dict(pulls=len(triples), log=log, sim=sim, bias=(sim / log - 1) if log else None,
-                z=(sim - log) / math.sqrt(variance) if variance > 0 else None)
+                z=(sim - log) / math.sqrt(variance) if spread else None)
 
 
 def breakdown(rows):
@@ -187,7 +195,8 @@ def lines(result, rows, runs):
     kinds = Counter(r.get("regen") for r in rows)
     yield ""
     yield (f"Spirit regeneration from the snapshot taken before each pull on {kinds['before']} pulls, from the "
-           f"nearest snapshot in time on {kinds['nearest']} and from the export's sheet on {kinds[None]}.")
+           f"nearest snapshot in time on {kinds['nearest']}, from the export's sheet on {kinds[None]} and from the "
+           f"Spirit in the combat log's COMBATANT_INFO (log_sheet_replays) on {kinds['log']}.")
     for grouping, keys in result["groups"].items():
         yield ""
         yield f"## {grouping}"

@@ -195,7 +195,8 @@ class Setup:
     righteous_fury False removes the threat multipliers and Improved Righteous Fury's damage reduction.
     iron_creed is the share Iron Creed takes off swings at you for iron_creed_seconds after a Holy Strike, with
     Righteous Fury up. grave_chance is Touch of the Grave's chance per landed hit (0 for a character
-    without the racial)."""
+    without the racial), grave_damage its damage as a share of your maximum health (GRAVE_DAMAGE; 0.05 for a
+    replay of a pull before 8 December)."""
     char: dict
     talents: dict
     values: dict
@@ -215,6 +216,7 @@ class Setup:
     lf_share: float = LF_SHARE
     forbearance_seconds: float = FORBEARANCE_SECONDS
     grave_chance: float = 0.0
+    grave_damage: float = GRAVE_DAMAGE
     fury_changes: tuple = ()  # (seconds, active) from the player's native Righteous Fury aura events
     hp_changes: tuple = ()  # (seconds, maximum health) for recorded validation only
     resolve: Resolve | None = None

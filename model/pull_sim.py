@@ -35,7 +35,7 @@ from forever_prot_weights_model import physical_share
 from pull_rules import (
     FURY, CRUSADER, STRIKE, SHIELD, GROUND, HAMMER, JUSTICE, EXORCISM, EXORCISM_COEFFICIENT, SEALS, JUDGEMENTS,
     BULWARK, BULWARK_SECONDS, LF_SECONDS, PARRY_HASTE, PARRY_FLOOR, HIT_SPREAD, REDOUBT_CHANCE, REDOUBT_SECONDS,
-    REDOUBT_BLOCKS, RECKONING_LOCKOUT, RECKONING_MAX, FIVE_SECONDS, SPIRIT_LEAD, GRAVE_COOLDOWN, GRAVE_DAMAGE,
+    REDOUBT_BLOCKS, RECKONING_LOCKOUT, RECKONING_MAX, FIVE_SECONDS, SPIRIT_LEAD, GRAVE_COOLDOWN,
     GRAVE_HEAL, GRAVE_HEAL_EXPONENT, DUAL_WIELD_MISS, TABLE_ANCHOR, HAMMER_MIN, HAMMER_MAX, HAMMER_COEFFICIENT, HAMMER_HEALTH, EPS,
     SOURCES, gcd_scale, OgreState, threat_multipliers, regen, HealerState, Result, Priority,
     WISDOM as WISDOM, JUDGE as JUDGE, SWIFT as SWIFT, GRAVE as GRAVE, LF_SHARE as LF_SHARE,
@@ -782,7 +782,7 @@ class Pull:
             over = max(0.0, self.health + heal - self.max_hp)
             self.healing["grave_over"] += over
             self.health += heal - over
-        self._deal(i, GRAVE_DAMAGE * self.max_hp, "grave")
+        self._deal(i, self.setup.grave_damage * self.max_hp, "grave")
 
     def _exorcism_target(self, i, spell):
         # English spellbook restriction. Unknown types cannot establish eligibility.

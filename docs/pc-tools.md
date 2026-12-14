@@ -939,6 +939,21 @@ exports; a file that exists is kept unless `--force` is given. Pass each file to
 .\.venv\Scripts\python.exe pipeline\replay_exports.py --sv "C:\Program Files (x86)\World of Warcraft\_forever_\WTF\Account\2261099#1\SavedVariables\ForeverProtLogger.lua" inputs\sv-pinned\ForeverProtLogger.lua
 ```
 
+## Replays of pulls before the addon recorded (log_sheet_replays.py)
+
+`pipeline/log_sheet_replays.py` replays dungeon pulls from combat logs that have no addon record, with the
+character sheet read from the log's COMBATANT_INFO lines and the stats the log does not give measured from the
+other pulls of the same session at the same level. `--template` is a whole-snapshot export whose tooltips and
+spellbook give ability damage and ranks, `--sv` the SavedVariables that hold its snapshot, `--logs` the combat
+logs, `--zones` the zones to keep (the dungeon history's unless given), `--min-group` the fewest pulls at one level
+a session needs (6), `--history` the dungeon history that names the dual wielding enemies, `--runs` the trials
+per pull (200), and `--rows` the file for the rows. Run `sim_errors.py --rows` over the rows for the report.
+These rows are for checking the simulator, not for gear scores or advice.
+
+```powershell
+.\.venv\Scripts\python.exe pipeline\log_sheet_replays.py --template inputs\fpl_inputs_zulfarrak_2026-12-09.json --sv inputs\sv-pinned\ForeverProtLogger.lua --logs "C:\Program Files (x86)\World of Warcraft\_forever_\Logs\WoWCombatLog-120626_202402.txt" --rows inputs\replay\log-1206.json
+```
+
 ## Simulator error by mechanic (sim_errors.py)
 
 `pipeline/sim_errors.py` shows where the pull simulator and the log disagree. It works in two

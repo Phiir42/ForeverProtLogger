@@ -37,6 +37,11 @@ class TouchOfTheGrave(unittest.TestCase):
         self.assertAlmostEqual(r.healing["grave"], n * 0.05 * 5000)
         self.assertAlmostEqual(r.threat_by_source["grave"], r.damage_by_source["grave"] * 1.8)
 
+    def test_damage_share_before_8_december(self):
+        s = setup(char=dict(HP=5000, SPEED=2.0), values=QUIET, grave_chance=1.0, grave_damage=0.05)
+        r = one(s, ps.Encounter(mobs=mobs(1, swing=0.0, leave=61.0), max_seconds=61), ps.Start(mana=0, seal=None))
+        self.assertAlmostEqual(r.damage_by_source["grave"], r.counts["grave"] * 0.05 * 5000)
+
     def test_chance_per_landed_hit(self):
         s = setup(values=QUIET, grave_chance=ps.GRAVE_CHANCE)
         enc = ps.Encounter(mobs=mobs(1, swing=0.0, leave=14.9), max_seconds=14.9)
