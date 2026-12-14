@@ -568,6 +568,11 @@ class FromAnExport(unittest.TestCase):
         self.assertAlmostEqual(creed.iron_creed, 0.02)
         self.assertEqual((creed.talents["HS_BLOCK"], creed.talents["REDOUBT"]), (m.TALENTS["HS_BLOCK"], 0.0))
         self.assertEqual(report.setup_for(ch, ch.fight, formulas=False)[0].talents["HS_BLOCK"], 0.19)
+        # a bonus read from the talent tooltip stays with formulas: Redoubt 3/5 gives 18 points
+        ch.data["TALENTS"]["REDOUBT"] = dict(value=0.18, source="tooltip")
+        partial, _ = report.setup_for(ch, ch.fight, formulas=True)
+        self.assertEqual((partial.talents["HS_BLOCK"], partial.talents["REDOUBT"]), (m.TALENTS["HS_BLOCK"], 0.18))
+        ch.data["TALENTS"]["REDOUBT"] = dict(value=0.0)
         fixed, _ = report.setup_for(ch, ch.fight, formulas=False)
         self.assertEqual(fixed.table(45), fixed.table(50))
 

@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-12-14: tooltip block bonuses in the pull simulator
+
+Scripts only; the addon is unchanged.
+
+- `pull_sim_report.setup_for` with game formulas keeps a Holy Shield or Redoubt block bonus that the export read from the talent tooltip. It replaced every bonus with the model's 0.30, which is wrong below 5/5 Redoubt (the tooltip gives 6 points per rank). A bonus fitted to the pulls is still replaced.
+
 ## 2026-12-11: upgrade plan in the background refresh
 
 Scripts only; the addon is unchanged.
