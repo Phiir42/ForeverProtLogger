@@ -493,6 +493,13 @@ def build_tables(sv, deploy, refine, build, verify):
             log.append(f"Updated accuracy.md and enemy-profiles.md from {len(rows)} pulls.")
         except (OSError, ValueError, fe.Stop) as exc:
             log.append(f"Could not update encounter history. {exc}")
+        import enemy_profiles
+        try:
+            kinds = enemy_profiles.refresh(consts, WORK)
+            if kinds:
+                log.append(f"Updated enemy-kinds.md: {len(kinds['kinds'])} enemy kinds from {kinds['sessions']} logs.")
+        except (OSError, ValueError, fe.Stop) as exc:
+            log.append(f"Could not update enemy kinds. {exc}")
     def window_of(run):
         return ["--since", local(run["since"], -1), "--until", local(run["until"], 1), "--instance", run["instance"],
                 "--no-diff", "--sv", sv]

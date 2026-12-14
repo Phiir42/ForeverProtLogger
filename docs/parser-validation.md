@@ -248,6 +248,79 @@ Still open after these changes: Sandfury Shadowhunter crits (11 logged, 4.6 simu
 Consecration on one attacker (-3.2%, z -3.5) and dodges in Zul'Farrak (+17%, z +1.1, not
 significant).
 
+## Enemy kinds by NPC ID, 14 December 2026
+
+`pipeline/enemy_profiles.py` reads every creature's swings and damaging spells aimed at the character
+straight from the 33 current and archived combat logs of 7 November to 13 December (31 hold the
+character; 4,973 enemies of 546 kinds, 54,913 swings that rolled on the hit table). Your level at each
+swing is the talent points of your latest `COMBATANT_INFO` line plus 9.
+
+### Hit size and swing speed differ by kind
+
+Over 38,711 landed swings that were not crits or crushes, the swing before armor grows 4.6% per
+enemy level (log fit, e^(3.156 + 0.0450 x level)). At the same level the kinds differ: among the 230
+kinds with 30 or more landed swings the ratio to that curve runs from 0.57 at the 10th percentile to
+1.48 at the 90th. Of the 309 kinds with 20 or more swing gaps, 259 swing every 2.0 s +/- 0.15 s. The
+rest are the dual wielders (0.6 to 1.0 s between swings, both hands counted), beasts at 1.2 to 1.6 s
+(Scarlet Tracking Hound 1.50, Slavering Worg 1.21, Broodling 1.50) and slow hitters at 2.7 to 3.5 s
+(Scarlet Guardsman 2.81, Withered Reaver 2.80, Verdan the Everliving 3.51). Of the 322 kinds with a
+minute or more of contact, 144 hit you with no spell and 147 deal 1 or more damage per second by spells
+(Stone Keeper, Arcanist Doan and Amnennar the Coldbringer about 49; Twilight Grunt 14 and Krol'dok
+Brute 17, both physical).
+
+A kind's hit is the curve times its ratio, shrunk toward the pooled value by tau2 / (tau2 + within / n)
+(tau 0.46 between kinds). Its swing rate at you counts the pooled rate as 20 s of contact and its
+spell damage per second the pooled value as 60 s; both weights are judgements. Each session was then
+predicted from the others:
+
+| Held out by session | Level curve | Kind profile |
+| --- | ---: | ---: |
+| Unit's mean hit, all 38,711 hits | 32.3% | 20.8% |
+| The 53% of hits from kinds seen in another session | 28.2% | 6.3% |
+| Unit's swings at you per second of contact (149,071 s) | 43.0% | 37.7% |
+
+Errors are mean absolute errors relative to the logged value (hit) or the mean rate.
+
+### Misses and crits by kind
+
+The kinds' misses and crits beyond the dual wield rule were tested the same way: a per-kind miss offset
+and a per-kind crit factor, each shrunk by its between-kind spread, against the formula with the dual
+wield rule alone. Held out by session the log likelihood changed by +2.0 for misses (54,913 swings)
+and -3.2 for crits (18,450 swings from level 40), so the simulator keeps the formula and the dual wield
+rule. Sandfury Shadowhunter's 14 crits in 192 swings against 7.4 expected is z +2.5, the largest of 48
+kinds with 3 or more expected crits; one such kind in 48 is expected by chance.
+
+Enemies almost never crit while the character was below level 40: 26 crits in 36,463 swings (0.07%)
+in the logs of 7 to 29 November, levels 19 to 39. From level 41 (1 December on) they crit on 589 of
+18,450 swings (3.19%), against 524 from Classic's formula with defense at 5 x level + 30 (the sheet's
+275 at level 49) and 591 at 5 x level + 20. The logs cannot tell whether the change came with level 40
+or with the December tuning.
+
+### In the simulator
+
+The watcher writes `inputs/auto/enemy-kinds.json` and `enemy-kinds.md`. `rotation_cumulative.history_sessions`
+marks each recorded enemy with its kind's hit at that enemy's level, seconds between swings and share
+of swings aimed at you, and `enemy_health.encounter` uses them for the swings it generates past the
+recorded ones (a kill slower than the log's) and for the hit size of an enemy with no landed swing.
+Recorded swings, recorded hit sizes and the pooled enemy of `rotation_cumulative.summarize`
+(`MOB_RAW_HIT`, `MOB_SPEED`) are unchanged, so the danger scale of the survival measure is unchanged.
+
+Event corrections of the 2-4 attacker profile on the snapshot 167 export (40 paired runs per shape,
+survival in ln time to die per point), before and after the kind profiles:
+
+| Stat | Before | After |
+| --- | ---: | ---: |
+| Spell power | +0.056 | +0.062 |
+| Strength | +0.016 | +0.021 |
+| Dodge (1%) | +0.014 | +0.008 |
+| Parry (1%) | +0.022 | +0.031 |
+| Block (1%) | +0.009 | +0.020 |
+| Block value | +0.208 | +0.213 |
+| MP5 | +0.018 | +0.033 |
+
+Every other stat moved by 0.005 or less. The searched priority orders of all four bands are the same.
+The 5+ attacker band has no complete roster, so it takes no event correction either way.
+
 ## Touch of the Grave and Hammer of Wrath, 13 December 2026
 
 Measured from every event of the character in the 32 native logs of 7 November to 13 December
