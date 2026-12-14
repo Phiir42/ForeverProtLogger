@@ -746,7 +746,7 @@ def describe(result):
                   "can change which action is best in play.",
                   "", "Enemy contact runs from first to last observation or death. Ground coverage uses measured native ticks. "
                   "Spell range, target position, interruptions, and movement are only partially observed. "
-                  "Hammer of Wrath uses observed enemy health and the saved cast time. Its crit multiplier is assumed. "
+                  "Hammer of Wrath uses observed enemy health and the saved cast time, and crits for twice the damage as the logs show. "
                   "Exorcism needs a verified creature type. Utility casts retain their recorded times and mana costs when available. "
                   "The control or healing value of those fixed actions is outside the threat comparison.",
                   "", f"Native mana caps, starting fractions and Holy spell power are adjusted by the difference between "
