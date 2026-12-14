@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-12-13: time below the cheapest spell cost
+
+- The simulator counts time until regeneration covers the cheapest paid global cooldown spell, including
+  recovery between events.
+- The pull advice report writes per-pull mana floors to JSON and handles recorded casts with zero threat.
+
 ## 0.5.72 (2026-12-13)
 
 - Trimmed snapshots keep spell IDs. The exporter uses them to exclude archived ranks absent from that snapshot.

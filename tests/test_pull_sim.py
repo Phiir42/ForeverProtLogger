@@ -1,6 +1,7 @@
 """Tests of model/pull_sim.py and pipeline/pull_sim_report.py: the simulator's rules one at a time, its long-run
 rates against the rate model, the replay of a hand-made recorded pull, and the Zul'Farrak validation when the local
 exports and logs exist."""
+import json
 import unittest
 from dataclasses import replace
 from pathlib import Path
@@ -49,6 +50,20 @@ def one(setup_, encounter, start=None, **kw):
 
 
 class Rules(unittest.TestCase):
+    def test_low_mana_time_is_independent_of_event_spacing(self):
+        # Holy Strike costs 15. At 5 s Spirit first gives 4 mana, then 10 per second.
+        enc = ps.Encounter(mobs=mobs())
+        for mana, mp5, spirit, expected in (
+                (11, 10, 10, 2), (2, 10, 10, 5), (0, 10, 10, 5 + 1 / 12),
+                (0, 0, 10, 6.1), (0, 0, 0, 9), (15, 0, 0, 0)):
+            s = setup(char=dict(MP5=mp5), values=dict(MANA_SPRING=0), spirit_mps=spirit)
+            for times in ([9], [1, 3, 4.9, 5, 5.05, 6, 9]):
+                with self.subTest(mana=mana, mp5=mp5, spirit=spirit, times=times):
+                    sim = ps.Pull(s, enc, ps.Start(mana=mana, since_spend=0))
+                    for t in times:
+                        sim._advance(t)
+                    self.assertAlmostEqual(sim.low_mana, expected)
+
     def test_block_response_reuses_swings_and_counts_absorption_once(self):
         response = m.block_response([(40, 0), (80, 20)], 60, 50)
         self.assertEqual(response(60, 50), (15, 0.5))
@@ -616,6 +631,17 @@ class Orders(unittest.TestCase):
                                                   formulas=True, profiles={"Kresh": group})))
         self.assertIn("threat +20.0% (+/- 1.4%), damage taken 0 against 0 recorded", text)
         self.assertIn("| 60.0 | +20.0% | 0.0 | - | 500 | 0% |", text)
+        group["recorded"]["threat"] = 0
+        text = "\n".join(report.profile_lines("Kresh", group))
+        self.assertEqual(text.count("threat 1200 against 0 recorded"), 2)
+        self.assertIn("| 60.0 | - | 0.0 | - |", text)
+
+    def test_json_preserves_mana_floors_for_repeated_pull_indices(self):
+        profile = dict(floors={("a", 2): 15, ("b", 2): 35})
+        result = json.loads(report.report_json(dict(profiles={"pack": profile})))
+        self.assertEqual(result["profiles"]["pack"]["floors"],
+                         [dict(log="a", index=2, mana=15), dict(log="b", index=2, mana=35)])
+        self.assertEqual(profile["floors"][("b", 2)], 35)
 
     def test_ranking_a_described_pull_is_repeatable(self):
         s = setup()

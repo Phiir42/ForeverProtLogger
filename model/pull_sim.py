@@ -843,20 +843,26 @@ class Pull:
         self._group(i, self.now)
         return i if 0 < self.hp[i] <= HAMMER_HEALTH * self.mobs[i].hp else None
 
-    def wait_for_mana(self, price):
-        """Earliest affordable time under the same piecewise-linear income as _advance."""
+    def _mana_delay(self, price):
+        """Seconds to afford price from regeneration alone, including the gain at rule expiry."""
         missing = price - self.mana
-        if missing <= EPS or price > self.max_mana:
-            return
+        if missing <= EPS:
+            return 0.0
+        if price > self.max_mana:
+            return math.inf
         inside = max(0.0, self.last_spend + FIVE_SECONDS - self.now)
         lead = self.spirit_mps * SPIRIT_LEAD if inside > 0 else 0.0
         if self.base_mps > 0 and missing <= self.base_mps * inside:
-            delay = missing / self.base_mps
-        elif missing <= self.base_mps * inside + lead:
-            delay = inside
-        elif self.base_mps + self.spirit_mps > 0:
-            delay = inside + (missing - self.base_mps * inside - lead) / (self.base_mps + self.spirit_mps)
-        else:
+            return missing / self.base_mps
+        if missing <= self.base_mps * inside + lead:
+            return inside
+        if self.base_mps + self.spirit_mps > 0:
+            return inside + (missing - self.base_mps * inside - lead) / (self.base_mps + self.spirit_mps)
+        return math.inf
+
+    def wait_for_mana(self, price):
+        delay = self._mana_delay(price)
+        if not delay or not math.isfinite(delay):
             return
         # Every earlier event runs the policy again, including a refund or another mana spend.
         when = self.now + delay
@@ -870,6 +876,9 @@ class Pull:
         dt = to - now
         if dt <= 0:
             return
+        # Recovery can occur between events, even when a replay schedules no mana wake.
+        if self.mana < self.cheapest:
+            self.low_mana += min(dt, self._mana_delay(self.cheapest))
         self.now = to
         rule_end = self.last_spend + FIVE_SECONDS
         gain = self.base_mps * dt + self.spirit_mps * max(0.0, to - max(now, rule_end))
@@ -879,8 +888,6 @@ class Pull:
             before = self.mana
             self.mana = min(self.max_mana, self.mana + gain)
             self.mana_gained["regen"] += self.mana - before
-        if self.mana < self.cheapest:
-            self.low_mana += dt
         if self.health is not None and self.died_at is None and self.enc.heal_per_second:
             self.health = min(self.c["HP"], self.health + self.enc.heal_per_second * dt)
         if not self.engaged:

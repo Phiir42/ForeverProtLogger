@@ -1,5 +1,15 @@
 # parse_combatlog.py vs the stat-weight doc (2026-12-08)
 
+## Time below the cheapest paid spell cost, 13 December 2026
+
+I replayed all 107 pulls from the seven unpooled snapshot 174 exports with recorded casts,
+recorded Shield Specialization returns, Spirit from the pull's sheet where available and seed 0.
+Counting a whole interval only if mana was still low at its end gave 36.10 s across the pulls.
+Counting until regeneration covered the cheapest paid spell on the global cooldown gave 40.33 s.
+One pull each in Blackfathom Deeps, Stranglethorn Vale and the Hinterlands changed.
+This compares two measurements of the same simulated balances. Native readings are too sparse
+to establish exact recovery times. The statistic does not determine the order pick.
+
 ## Spell IDs after snapshot trimming, 13 December 2026
 
 The save through pull 404 contained 35 mana probes with 876 rows. No probe failed or reached a cap.

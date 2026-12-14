@@ -802,7 +802,7 @@ def _taken_text(row, actual):
 
 
 def _row_cells(r, base, seconds):
-    return (f"{r['threat'] / seconds:.1f} | {r['threat'] / base['threat'] - 1:+.1%} | {r['taken'] / seconds:.1f} | "
+    return (f"{r['threat'] / seconds:.1f} | {_against(r['threat'], base['threat'])} | {r['taken'] / seconds:.1f} | "
             f"{_against(r['taken'], base['taken'])} | {r['mana_end']:.0f} | {r['low_mana'] / seconds:.0%}")
 
 
@@ -826,7 +826,14 @@ def advice_lines(result):
 def profile_lines(name, p, heading="##"):
     """One encounter group of group_advice(): the pick, the table of orders and the mana-matched pick."""
     best, actual, seconds = p["best"], p["recorded"], p["seconds"]
-    se = (best["threat_se"] ** 2 + actual["threat_se"] ** 2) ** 0.5 / actual["threat"]
+    se = (best["threat_se"] ** 2 + actual["threat_se"] ** 2) ** 0.5
+
+    def threat_text(row, uncertainty=False):
+        if not actual["threat"]:
+            return f"threat {row['threat']:.0f} against 0 recorded"
+        error = f" (+/- {se / actual['threat']:.1%})" if uncertainty else ""
+        return f"threat {_against(row['threat'], actual['threat'])}{error}"
+
     count = f"{len(p['pulls'])} pull" + ("" if len(p["pulls"]) == 1 else "s")
     health = actual.get("lowest") is not None
 
@@ -835,13 +842,12 @@ def profile_lines(name, p, heading="##"):
     lines = [f"{heading} {name} ({count}, {seconds:.0f} s)", "",
              f"Pick: **{order_text(best['order'])}**"
              + (", keeping Holy Shield's mana before Consecration." if best["reserve"] else "."),
-             f"Against your recorded casts: threat {best['threat'] / actual['threat'] - 1:+.1%} "
-             f"(+/- {se:.1%}), {_taken_text(best, actual)}, "
+             f"Against your recorded casts: {threat_text(best, True)}, {_taken_text(best, actual)}, "
              + (f"lowest health {best['lowest']:.0%} ({actual['lowest']:.0%} recorded), " if health else "")
              + f"{best['mana_end'] / len(p['pulls']):.0f} mana left per pull "
              f"({actual['mana_end'] / len(p['pulls']):.0f} recorded).", "",
              "| Order | Threat per second | vs recorded | Damage taken per second | vs recorded | "
-             "Mana left, all pulls | Time out of mana |" + (" Lowest health |" if health else ""),
+             "Mana left, all pulls | Time below cheapest paid GCD spell cost |" + (" Lowest health |" if health else ""),
              "|---|---:|---:|---:|---:|---:|---:|" + ("---:|" if health else ""),
              f"| Your recorded casts | {cells(actual)} |"]
     for r in p["ranked"][:6]:
@@ -854,7 +860,7 @@ def profile_lines(name, p, heading="##"):
     m = p["mana_matched"]
     lines += ["", f"Mana-matched: {order_text(m['order'])}"
               + (", Holy Shield mana kept" if m["reserve"] else "")
-              + f": threat {m['threat'] / actual['threat'] - 1:+.1%}, {_taken_text(m, actual)}, "
+              + f": {threat_text(m)}, {_taken_text(m, actual)}, "
               f"{m['mana_end'] / len(p['pulls']):.0f} mana left per pull.",
               f"{p['tested']} orders tested."
               + (" Lowest health is the mean over pulls of each pull's lowest, as a share of maximum, with the "
@@ -933,6 +939,17 @@ def description_lines(result):
     return lines
 
 
+def report_json(result):
+    """Keep the log and pull index separate. Different logs reuse the same pull indices."""
+    if "profiles" in result:
+        profiles = {}
+        for name, profile in result["profiles"].items():
+            floors = [dict(log=log, index=index, mana=mana) for (log, index), mana in profile["floors"].items()]
+            profiles[name] = dict(profile, floors=floors)
+        result = dict(result, profiles=profiles)
+    return json.dumps(result, indent=1, default=list) + "\n"
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--inputs", required=True, help="an fpl_export.py file")
@@ -992,7 +1009,7 @@ def main():
     else:
         print(text)
     if args.json:
-        gear.write_atomic(Path(args.json), json.dumps(result, indent=1, default=list) + "\n")
+        gear.write_atomic(Path(args.json), report_json(result))
 
 
 if __name__ == "__main__":
