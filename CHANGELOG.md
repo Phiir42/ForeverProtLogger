@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-12-14: the advice against your casts
+
+- `pipeline/advice_vs_play.py` replays recorded pulls with your casts and with the Auto objective's order (same
+  dice, pressed your own median wait after each global cooldown) and reports what the advice would have changed
+  by pack size, solo or grouped, your level and enemy level; `--chain` plays a run in order with mana carried.
+  Results in docs/parser-validation.md. No addon or table change.
+
 ## 0.5.80
 
 - Auto switches to Survival below 50% of maximum health (was 35%) and no longer switches to Speed when solo

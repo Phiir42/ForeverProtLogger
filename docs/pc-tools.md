@@ -974,6 +974,25 @@ prints seal_planner's Seal of Wisdom against Fury comparison at 2 to 8% mana ins
 .\.venv\Scripts\python.exe pipeline\switch_thresholds.py --rows inputs\replay\switch-*.json --out inputs\replay\switch-report.md
 ```
 
+## The advice against your casts (advice_vs_play.py)
+
+`pipeline/advice_vs_play.py` replays recorded pulls twice with the same dice: once with your recorded casts and
+once with the order the addon's Auto objective would have shown (Survival under 50% health, Threat when party
+threat is urgent, Sustain under 80% of your threat, otherwise the band's Threat order from `--rotation-data`). The
+advice is pressed your own median wait after each global cooldown, measured from your casts in that pull; the
+report also shows it pressed at once. Casts the advice does not choose stay at their recorded times. Inputs are as
+for `switch_thresholds.py`: `--inputs` and `--sv`, or `--template`, `--sv` and `--logs`, each writing one `--rows`
+file (`--runs` trials per pull, 20; `--history` the dungeon history). `--chain` with `--inputs` plays the run in order instead, carrying the
+advice's mana from pull to pull as `pull_alternatives.py` does and counting the drinking it needs. Without either,
+`--rows` takes the row files and the report goes to `--out` or the screen. Results:
+[parser validation](parser-validation.md#the-advice-against-your-casts-14-december-2026).
+
+```powershell
+.\.venv\Scripts\python.exe pipeline\advice_vs_play.py --rotation-data inputs\RotationData.lua --inputs inputs\replay\Zul_Farrak_20261209_0204_snap1.json --rows inputs\replay\advice-zf.json
+.\.venv\Scripts\python.exe pipeline\advice_vs_play.py --chain --rotation-data inputs\RotationData.lua --inputs inputs\replay\Zul_Farrak_20261209_0204_snap1.json --rows inputs\replay\advice-chain-zf.json
+.\.venv\Scripts\python.exe pipeline\advice_vs_play.py --rows inputs\replay\advice-*.json --out inputs\replay\advice-report.md
+```
+
 ## Simulator error by mechanic (sim_errors.py)
 
 `pipeline/sim_errors.py` shows where the pull simulator and the log disagree. It works in two
