@@ -1175,6 +1175,13 @@ class SlimSnapshots(unittest.TestCase):
                    "14#a": dict(spell_id=14, name="Later", rank="Rank 1", lines=tip("L"), first=3, last=9)})
         return dict(texts=texts, settings=dict(keep_texts=keep_texts)), [slim, whole]
 
+    def test_restore_restricts_archive_to_observed_spell_ids(self):
+        db, snaps = self.archive_db()
+        snaps[0]["spell_ids"] = "11,12,14,99"
+        fe.restore_slimmed(db, snaps)
+        # 14 has only a future tooltip and 99 has none.
+        self.assertEqual([s["spell_id"] for s in snaps[0]["spellbook"]["spells"]], [11, 12])
+
     def test_restore_gives_slimmed_snapshots_their_archived_texts(self):
         db, snaps = self.archive_db()
         got = fe.restore_slimmed(db, snaps)

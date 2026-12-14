@@ -8,7 +8,7 @@ from statistics import median
 
 import _paths  # noqa: F401
 import parse_combatlog as pc
-from fpl_sv import as_list, load_sv, snapshot_at, snapshots
+from fpl_sv import as_list, load_sv, observed_spell_ids, restore_slimmed, snapshot_at, snapshots
 
 
 def native(paths, player):
@@ -70,6 +70,7 @@ def balance(t, readings, changes):
 
 def compare(db, paths):
     snaps = snapshots(db)
+    restore_slimmed(db, snaps)
     totals, spells, conflicts = Counter(), defaultdict(Counter), []
     logs = {}
     for pull in as_list(db.get("pulls")):
@@ -84,14 +85,19 @@ def compare(db, paths):
         if not player:
             totals["no_player"] += 1
             continue
-        learned = {x["spell_id"] for x in as_list((snap.get("spellbook") or {}).get("spells"))
-                   if isinstance(x, dict) and x.get("spell_id")}
+        learned = observed_spell_ids(snap)
+        inferred = set()
+        if learned is None:
+            inferred = {s["spell_id"] for s in as_list((snap.get("spellbook") or {}).get("spells"))
+                        if isinstance(s, dict) and s.get("spell_id")}
+            learned = set()
         if player not in logs:
             logs[player] = native(paths, player)
         readings, changes, casts = logs[player]
         offset = alignment(pull, casts)
         if offset is None:
             totals["unaligned"] += 1
+            totals["unmatched_casts" if as_list(probe.get("casts")) else "no_casts"] += 1
         for at, reason, state in as_list(probe.get("rows")):
             target, cells = state.split(":", 1)
             group, mana = ("unaligned_rows", None) if offset is None else balance(
@@ -103,19 +109,21 @@ def compare(db, paths):
                 counts["flags_" + flags] += 1
                 if spell not in learned:
                     counts["unconfirmed_rank"] += 1
-                    continue
+                    if spell not in inferred:
+                        continue
                 if not price.isdigit() or int(price) <= 0:
                     counts["unknown_price"] += 1
                     continue
                 if mana is None or flags not in ("10", "01", "s1", "?1"):
                     continue
                 short = flags[1] == "1"
-                label = group + ("_short" if short else "_covered")
+                evidence = ("inferred_" if spell in inferred else "") + group
+                label = evidence + ("_short" if short else "_covered")
                 counts[label] += 1
                 if short != (mana < int(price)):
                     counts[label + "_conflicts"] += 1
                     conflicts.append(dict(pull=pull["id"], seconds=at, spell=spell, cell=cell, target=target,
-                                          mana=mana, reason=reason, group=group, offset=round(offset, 3)))
+                                          mana=mana, reason=reason, group=evidence, offset=round(offset, 3)))
     return dict(totals=totals, spells=dict(spells), conflicts=conflicts)
 
 

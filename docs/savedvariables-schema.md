@@ -46,6 +46,7 @@ A file from a newer version is never changed. If `schema_version` is higher than
 | `missing` | strings | What couldn't be read, and why |
 | `api` | map | Which API variant produced each kind of tooltip, with counts |
 | `slim` | bool | Trimmed to save space (absent otherwise) |
+| `spell_ids` | string | Comma-separated numeric IDs from the original spellbook when trimmed. Missing on older saves and when no book was available. An empty string means no numeric IDs were read. |
 | `bank_seen` | epoch s | Time of the bank scan held in `bank`, if any |
 | `header`, `stats`, `auras`, `talents`, `spellbook`, `equipped`, `bags` | | Below |
 

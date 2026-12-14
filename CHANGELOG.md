@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.5.72 (2026-12-13)
+
+- Trimmed snapshots keep spell IDs. The exporter uses them to exclude archived ranks absent from that snapshot.
+- The mana report separates inferred ranks from observed ranks and distinguishes missing casts from failed matches.
+
 ## 0.5.71 (2026-12-14)
 
 - Item tooltips and `/fpl gear` show scores built for an earlier level, gear or talents, with a note that they

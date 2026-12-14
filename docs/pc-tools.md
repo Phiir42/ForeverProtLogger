@@ -26,8 +26,12 @@ after the sample within 250 ms. `nearby` has only one side within 100 ms.
 Treat nearby results as weaker evidence. Neither rules out unlogged changes.
 
 Check `totals` for missing matches and capture limits. Each spell's
-`flags_*` counts include all rows. Comparison counts require a learned
-rank in the preceding snapshot, a recorded fixed cost and either usable
+`flags_*` counts include all rows. Of the unaligned pulls, `no_casts` have no
+saved casts and `unmatched_casts` have no reliable match. Counts prefixed
+`inferred_` use archived tooltip coverage when the preceding snapshot lost
+its spellbook and has no saved IDs. They also count toward `unconfirmed_rank`.
+Other comparisons require an observed rank in the preceding snapshot.
+Both groups require a recorded fixed cost and either usable
 with explicit no shortage or a shortage without a contradictory positive
 usability result. Inspect `conflicts` for timing, discounts and target
 conditions. Zero conflicts with no shortage samples cannot validate a rank.

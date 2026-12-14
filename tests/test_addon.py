@@ -32,7 +32,7 @@ import unittest
 from harness import DEFAULT_STEP, FIXTURES_DIR, Game, parse_sv_with_slpp, slpp_view, write_saved_variables
 
 SV_V1 = os.path.join(FIXTURES_DIR, "sv_v1_real.lua")
-VERSION = "0.5.71"
+VERSION = "0.5.72"
 SCHEMA = 3                  # SavedVariables schema (ForeverProtLogger.lua SCHEMA_VERSION)
 # Design: "SavedVariables schema 2" > settings (all eight, with these defaults).
 DEFAULT_SETTINGS = {"autolog": True, "keep_pulls": 300, "keep_full_snapshots": 20, "keep_snapshots": 200,
@@ -1905,6 +1905,8 @@ class S18CosmeticLinesAndTextsTest(AddonTest):
         for s in snaps[:-1]:
             what = "snapshot %r" % s.get("id")
             self.assertIs(s.get("slim"), True, what)
+            self.assertEqual(s["spell_ids"], ",".join(str(sp["spell_id"]) for sp in first["spellbook"]["spells"]
+                                                       if isinstance(sp.get("spell_id"), int)))
             for gone in ("spellbook", "bags"):
                 self.assertNotIn(gone, s, what)
             self.assertNotIn("tooltip", dict_keys(s), what)

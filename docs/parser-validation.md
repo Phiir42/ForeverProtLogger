@@ -1,5 +1,20 @@
 # parse_combatlog.py vs the stat-weight doc (2026-12-08)
 
+## Spell IDs after snapshot trimming, 13 December 2026
+
+The save through pull 404 contained 35 mana probes with 876 rows. No probe failed or reached a cap.
+Of 26 unaligned pulls, 25 recorded no casts and one had no reliable match. Of the 400 aligned rows,
+134 were near a change, six had changing readings, 231 lacked readings and 29 had a nearby reading.
+None had stable readings on both sides. Eleven nearby samples had observed ranks and covered all four
+costs (Holy Light 1042, 3472, 10328 and Righteous Fury 25780). For the 645 rows whose original
+spellbooks had been trimmed, archive inference reproduced the earlier 18 nearby comparisons for each
+of those spells, including 0, 2, 5 and 1 shortages respectively. Neither group showed conflicts.
+These are the same historical shortages, so they add no independent evidence for changing reserves.
+
+Each of the 20 whole books in this save would take 587 bytes as comma-separated IDs before field
+overhead. The Lua mock verified that trimming shared books retains the same IDs. A live save after
+trimming is still needed to verify the new field.
+
 ## Spirit regeneration timing, 14 December 2026
 
 Source: the character's mana readings in the advanced block of every line where he is the unit described

@@ -92,6 +92,13 @@ class ManaComparison(unittest.TestCase):
                             + line("02.000", "SPELL_DAMAGE", "Creature-1", 100)
                             + line("02.100", "SPELL_DAMAGE", "Player-1", 332))
             report = audit.compare(db, [path])
+            snap.update(slim=True, spell_ids="1042,3472,10328,25780")
+            del snap["spellbook"]
+            self.assertEqual(audit.compare(db, [path]), report)
+            snap.pop("spell_ids")
+            snap["spellbook"] = dict(restored=True, spells=[dict(spell_id=1042)])
+            inferred = audit.compare(db, [path])["spells"][1042]
+            self.assertEqual(inferred, {"flags_10": 1, "unconfirmed_rank": 1, "inferred_bracketed_covered": 1})
         self.assertEqual(report["totals"]["bracketed"], 1)
         self.assertEqual(report["spells"][1042]["bracketed_covered"], 1)
         self.assertEqual(report["spells"][3472]["bracketed_short"], 1)

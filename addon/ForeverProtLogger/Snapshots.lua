@@ -674,6 +674,13 @@ function Snap.slimOld()
     for i = 1, #list - keep do
         local s = list[i]
         if type(s) == "table" and not s.slim then
+            -- Archived tooltips can span a respec. Keep the observed ranks
+            -- separately so the exporter can exclude spells lost in between.
+            local book, ids = Snap.section(s, "spellbook"), {}
+            for _, spell in ipairs(book and book.spells or {}) do
+                if type(spell.spell_id) == "number" then ids[#ids + 1] = spell.spell_id end
+            end
+            if book then s.spell_ids = table.concat(ids, ",") end
             s.spellbook, s.bags = nil, nil
             -- Shared with a whole snapshot: a copy of its own, slimmed below (a slim snapshot never points to a
             -- whole one, so slimming that one later can't change this one).
