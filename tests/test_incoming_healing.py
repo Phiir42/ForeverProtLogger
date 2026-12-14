@@ -1,0 +1,147 @@
+"""The group's healer in model/pull_sim.py and its fit and replay in pipeline/incoming_healing.py."""
+import random
+import unittest
+from dataclasses import replace
+
+import checkout_paths  # noqa: F401  (pipeline/ and model/ on the import path)
+import incoming_healing as ih
+import pull_sim as ps
+from test_pull_sim import SPELLS, mobs, one, setup
+
+QUIET = dict(RET=0, SPIKE_DMG=0.0)
+# A healer that always starts a 2 s heal of 30% at 25% missing and never casts a heal over time.
+FIXED = ps.Healer(start_deficit=(0.25,), size=(0.30,), cast=2.0, heal_mana=0.1)
+HEALER = "Player-1-AAAA"
+
+
+def row(hits, heals=(), casts=(), starts=(), hp_max=1000, window=30.0, n_attackers=3):
+    """An incoming_healing row: hits (t, amount, health read or None), heals as dicts."""
+    return dict(log="WoWCombatLog-120126_000000.txt", index=0, zone="Test", start="2026-12-01T00:00:00",
+                duration=window, n_attackers=n_attackers, hp_max=hp_max, hp_start=hp_max, hp_min=None, end=window,
+                window=window, levels=[], hits=list(hits), heals=list(heals), casts=list(casts),
+                starts=list(starts), given=[])
+
+
+def heal(t, amount, hp, src=HEALER, kind="party", spell="Heal", periodic=False, over=0):
+    return dict(t=t, src=src, kind=kind, spell=spell, periodic=periodic, amount=amount, over=over, absorbed=0,
+                crit=False, hp=hp, hp_max=1000)
+
+
+class Draws(unittest.TestCase):
+    def test_quantile_draws_cover_the_range_and_one_point_is_constant(self):
+        rng = random.Random(1)
+        values = [ps.draw_quantile((0.0, 0.5, 1.0), rng) for _ in range(4000)]
+        self.assertTrue(all(0.0 <= v <= 1.0 for v in values))
+        self.assertAlmostEqual(sum(values) / len(values), 0.5, delta=0.02)
+        self.assertEqual(ps.draw_quantile((0.3,), rng), 0.3)
+
+
+class HealerState(unittest.TestCase):
+    def test_heal_starts_at_the_threshold_and_lands_after_the_cast(self):
+        state = ps.HealerState(FIXED, 1000, random.Random(0))
+        self.assertEqual(state.act(0.0, 800), [])
+        self.assertEqual(state.act(1.0, 750), [(3.0, "heal", 300.0)])
+        self.assertEqual(state.act(2.0, 500), [])          # still casting
+        self.assertEqual(state.casts, dict(heal=1, hot=0))
+        self.assertAlmostEqual(state.mana, 0.1)
+
+    def test_lookback_starts_the_heal_earlier_under_steady_damage(self):
+        state = ps.HealerState(replace(FIXED, lookback=2.0), 1000, random.Random(0))
+        state.took(0.0, 50)
+        state.took(1.0, 50)
+        # 10% missing now, 100 damage over the last 2 s projects 10% more over the 2 s cast: 20% < 25%
+        self.assertEqual(state.act(1.0, 900), [])
+        state.took(2.0, 100)
+        # 20% missing, 200 over 2 s projects 20% more: 40%
+        self.assertEqual(state.act(2.0, 800)[0][:2], (4.0, "heal"))
+
+    def test_heal_over_time_ticks_and_holds_the_global_cooldown(self):
+        healer = replace(FIXED, start_deficit=(0.9,), hot_deficit=(0.05,), hot=0.15, hot_mana=0.06)
+        state = ps.HealerState(healer, 1000, random.Random(0))
+        events = state.act(0.0, 900)
+        ticks = [e for e in events if e[1] == "tick"]
+        self.assertEqual([t for t, _, _ in ticks], [3.0, 6.0, 9.0, 12.0, 15.0])
+        self.assertAlmostEqual(sum(a for _, _, a in ticks), 150.0)
+        self.assertIn((ps.HEALER_GCD, "free", 0.0), events)
+        self.assertEqual(state.act(5.0, 800), [])          # one heal over time at a time
+
+    def test_a_passed_over_heal_over_time_waits_for_the_next_direct_heal(self):
+        healer = replace(FIXED, hot_deficit=(0.05,), hot=0.15, hot_chance=0.0)
+        state = ps.HealerState(healer, 1000, random.Random(0))
+        self.assertEqual(state.act(0.0, 900), [])
+        self.assertEqual(state.hot_at, float("inf"))
+        state.act(1.0, 700)                                 # a direct heal draws the threshold again
+        self.assertEqual(state.hot_at, 0.05)
+
+
+class PullWithHealer(unittest.TestCase):
+    def test_health_is_tracked_and_the_healer_keeps_it_up(self):
+        s = setup(char=dict(HP=3000), values=QUIET)
+        enc = ps.Encounter(mobs=mobs(4, swing=400.0, speed=1.5, leave=40.0), max_seconds=40)
+        start = ps.Start(mana=0, seal=None)
+        alone = one(s, replace(enc, heal_per_second=0.0), start)
+        healed = one(s, replace(enc, healer=FIXED), start)
+        self.assertIsNotNone(alone.died_at)
+        self.assertIsNone(healed.died_at)
+        self.assertGreater(healed.healing["healer"], 0)
+        self.assertEqual(healed.taken, alone.taken)           # the healer changes no roll
+        self.assertGreater(healed.health_min, 0)
+        self.assertAlmostEqual(healed.healing["healer_mana"], 0.1 * healed.healing["healer_casts"])
+
+    def test_no_healer_leaves_results_unchanged(self):
+        s = setup(values=QUIET)
+        enc = ps.Encounter(mobs=mobs(2), max_seconds=30)
+        r = one(s, enc, policy=ps.Priority(tuple(SPELLS)), seed=2)
+        self.assertIsNone(r.health_min)
+        self.assertNotIn("healer", r.healing)
+
+    def test_start_health_and_summary(self):
+        s = setup(char=dict(HP=3000), values=QUIET)
+        enc = ps.Encounter(mobs=mobs(1, swing=0.0, leave=5.0), max_seconds=5, healer=FIXED)
+        results = ps.simulate(s, enc, ps.Start(mana=0, seal=None, health=1500), runs=3)
+        self.assertEqual(results[0].health_min, 1500)
+        # half missing at the start: one heal of 30%, which leaves 20% missing, under the threshold
+        self.assertEqual(results[0].healing["healer"], 900.0)
+        self.assertIn("health_min", ps.summarize(results))
+
+
+class FitAndReplay(unittest.TestCase):
+    def sample(self):
+        starts = [(1.0, HEALER, "Heal"), (9.0, HEALER, "Heal")]
+        hits = [(0.5, 300, 700), (8.5, 400, None), (8.8, 100, None)]
+        heals = [heal(3.5, 300, 1000), heal(11.5, 300, 800)]
+        casts = [(3.5, HEALER, "Heal", 300, 2700, 3000, True), (11.5, HEALER, "Heal", 300, 2400, 3000, True)]
+        return row(hits, heals, casts, starts)
+
+    def test_samples_read_health_between_readings_from_the_logged_changes(self):
+        s = ih.healer_samples([self.sample()], cast=2.5)
+        self.assertEqual(s["cast"], [2.5, 2.5])
+        # at 1.0 s: 700 read after the first hit; at 9.0 s: 1,000 after the heal, less 500 since
+        self.assertEqual([round(x, 3) for x in s["start_deficit"]], [0.3, 0.5])
+        self.assertEqual([round(x, 3) for x in s["land_deficit"]], [0.3, 0.5])
+        self.assertEqual(s["size"], [0.3, 0.3])
+        self.assertEqual(s["heal_mana"], [0.1, 0.1])
+
+    def test_log_values_and_replay(self):
+        r = self.sample()
+        log = ih.logged(r)
+        self.assertEqual((log["raw"], log["healed"], log["heals"], log["hots"]), (600, 600, 2, 0))
+        self.assertAlmostEqual(log["mana"], 0.2)
+        self.assertAlmostEqual(log["low"], 0.7)               # the swings at 8.5 and 8.8 s carry no reading
+        self.assertAlmostEqual(log["true_low"], 0.5)
+        runs = ih.replay(r, FIXED, runs=5)
+        for x in runs:
+            self.assertEqual(x["heals"], 2)                    # at 0.5 s (30% missing) and at 8.5 s
+            self.assertAlmostEqual(x["true_low"], 0.5)
+            self.assertFalse(x["died"])
+
+    def test_fit_gives_a_healer(self):
+        healer, sizes = ih.fit([self.sample()] * 3, lookback=0.0, threshold="land")
+        self.assertEqual(sizes["size"], 6)
+        self.assertEqual(healer.cast, 2.5)
+        self.assertEqual(healer.hot, 0.0)
+        self.assertEqual(len(healer.start_deficit), ih.QUANTILES)
+
+
+if __name__ == "__main__":
+    unittest.main()

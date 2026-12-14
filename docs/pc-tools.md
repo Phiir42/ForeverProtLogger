@@ -843,6 +843,23 @@ the simulated total. It lists every cell with z of 3 or more and says how many c
 The replay keeps the recorded casts, swing times, hit sizes and facing, so a difference points at
 a rule of the simulator and not at the forecast of the fight.
 
+## Healing received (incoming_healing.py)
+
+`pipeline/incoming_healing.py` measures the healing the character receives in recorded pulls, from
+the group's healer, other players and its own effects, and fits the simulator's healer from it. It
+works in two steps. `--log` scans one combat log and writes that log's pulls, with the damage and
+heals on the character and the healer's casts, to the JSON file named by `--out`. `--report` takes
+any number of those files and prints the healing by source and spell, the healer's share of the
+damage taken and its mana, the health missing when its heals land and the lowest health by pack
+size. `--summary-json` also writes the per-pull figures.
+
+`--validate` fits the healer on the pulls before 1 December 2026 and replays the later ones: the
+recorded damage and the heals from anyone else, with the healer modeled. It prints, per pack size,
+the log against the replay for healing, lowest health, healer mana and casts. `--threshold` (`land`
+unless given) and `--lookback` (3 s unless given) choose how the healer's threshold is fitted;
+`--thresholds` and `--lookbacks` compare several on the earlier pulls first. The fit on every pull is
+printed last; `GROUP_HEALER` in the script holds it.
+
 ## Gear comparison (gear_comparison.py)
 
 Use `--inputs` for the current model export, `--history` for the character's dungeon archive

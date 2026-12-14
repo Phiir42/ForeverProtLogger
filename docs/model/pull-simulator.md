@@ -39,6 +39,7 @@ own threat.
 | Consecration | 8 ticks, one a second. The first four enemies take the full tick, the rest the small one. Crits are x1.5. | Measured |
 | Mana | Costs, refunds, MP5 at all times, Spirit regeneration from 5 s after the last cost. | Sheet; five-second rule |
 | Threat | Damage x 1.8 with Righteous Fury, and x 1.9 more for Holy. Holy Shield x 1.2. Kept per enemy. | Measured |
+| Group healer | Optional (`Encounter.healer`, a `Healer`). It starts a direct heal when the health it expects to be missing when the heal lands (missing now plus the last 3 s of damage taken over the 2.5 s cast) reaches a drawn threshold, and lands a drawn share of your maximum health. It puts Renew on you (5 ticks 3 s apart, 14.5% of maximum health) when the missing share reaches another drawn threshold and none is running, on 41% of the chances. With a healer a run tracks your health and reports the lowest health and the healer's mana as a share of its pool. Nothing in the advice uses it yet. | Fitted on 848 pulls with a healer (`pipeline/incoming_healing.py`, `GROUP_HEALER`); held-out check in [parser validation](../parser-validation.md#healing-received-from-the-group-14-december-2026) |
 | Time without melee | Enemies still arriving, a change of target, and movement. Your swing timer runs on while you move, so moving for a share of the pull costs a smaller share of swings. | Game rule |
 
 A run uses separate random streams for each enemy's swings, for your attacks and for timing. Two ways of playing

@@ -1,5 +1,87 @@
 # parse_combatlog.py vs the stat-weight doc (2026-12-08)
 
+## Healing received from the group, 14 December 2026
+
+`pipeline/incoming_healing.py` over the 33 logs of 7 November to 13 December 2026: 1,473 pulls with damage or
+healing on the character, 848 of them with a party member healing him, in 20 logs. The healer is the party member
+who healed the character most in the pull; nearly all are priests. A pull's heals run to the next pull or 15 s
+after its last exchange.
+
+Effective healing on the character, overheal in brackets: healer Heal 929,155 (5.9%), Greater Heal 553,499
+(2.4%), Renew 260,639 (7.9%), Lesser Heal 62,626 (1.6%), Prayer of Healing 36,264, Holy Nova 23,725; own Touch of
+the Grave 226,403 (22.1%), Cannibalize 40,802 (63.4%), Krol'dok Resolve 29,542 (26.0%), Lay on Hands 29,442
+(25.6%), Healing Potion 14,836 (16.5%), Holy Light 10,319.
+
+| Pulls with a healer | Pulls | Damage taken | Healer on you | before the fight ends | Other healing | Healing on you per healer mana | Healer's healing that is on you |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| 1 attacker | 98 | 108,446 | 75.8% | 58.1% | 10.0% | 1.03 | 60.7% |
+| 2-4 attackers | 368 | 623,363 | 80.1% | 70.9% | 13.3% | 1.18 | 70.6% |
+| 5+ attackers | 382 | 1,597,327 | 81.0% | 77.2% | 14.0% | 1.32 | 68.8% |
+
+Healer mana here counts all its casts, damage spells included. Lowest health read in the pull, median: with a
+healer 72%, 63% and 54% by the three sizes; without one 96%, 91% and 83%.
+
+The healer's decisions. A direct heal is matched to its caster's last start of the same spell up to 4.5 s
+before it lands (2,236 of 2,427). Casts take 2.5 s (Heal 2.2 to 2.9 s, 10th to 90th percentile, Greater Heal
+2.50 to 2.52). A heal is 30% of the character's maximum health at the median (Lesser Heal 18%, Greater Heal 26%,
+Heal 33%); the session medians stayed between 20% and 37% from level 20 to 48 in the 17 sessions with 10 or more
+heals. Health missing at the cast start, median: Heal 33%, Greater Heal 34%, Lesser Heal 25%; when a heal lands:
+37.5%. Only 12 casts started with under 10% missing. Renew: 699 casts on the character, median 11.5% missing at the
+cast, 5 ticks 3.000 s apart, 14.5% of maximum health in all. 6% of the healer's heal cast starts have no cast
+success (stopped or interrupted).
+
+The character's health. A melee swing's advanced block describes the attacker, so the log reads the character's
+health only at spell damage and heals. Between readings `health_at` carries it by the logged damage and healing.
+The lowest reading in a pull is about 4 points above the lowest health after any hit.
+
+### The healer in the simulator
+
+`pull_sim.Healer`: a direct heal starts when the expected missing share reaches a threshold drawn from its fitted
+distribution, and Renew goes on when the missing share reaches another drawn threshold and none is running, on a
+fitted share of the chances (the count of Renews then matches the log). Each run of the check replays a pull's
+recorded damage and the heals from anyone else, with the healer modeled, and reads its health at the moments the
+log does.
+
+Thresholds compared on the pulls before 1 December (fitted on them and replayed on the 588 with a healer, 60 runs
+each), bias per pull of the replay against the log:
+
+| Threshold from | Lookback | Healing incl. overheal | Lowest health read | Healer mana, points of pool | Direct heals |
+|---|---:|---:|---:|---:|---:|
+| missing at cast start | 0 s | -78 | -2.7 | -1.4 | -0.31 |
+| missing at cast start | 3 s | -95 | -3.3 | -1.6 | -0.34 |
+| missing when heals land | 0 s | -210 | -6.5 | -3.7 | -0.54 |
+| missing when heals land | 1.5 s | +99 | +0.2 | +1.8 | -0.01 |
+| missing when heals land | 3 s | +35 | -0.8 | +0.6 | -0.12 |
+| missing when heals land | 6 s | -18 | -1.8 | -0.3 | -0.21 |
+
+The lookback projects the damage of the last that many seconds over the cast. The threshold from the missing health
+when heals land, with 3 s, is the default (a judgement among these). Two other rules were tried with the sparse
+health readings above and dropped: a threshold scaled by the size of the next heal (lowest health 10 to 14 points
+low) and stopping a cast that would overheal (no better once Renew's count was fitted).
+
+Held out: fitted on the pulls before 1 December, replayed on the 247 later pulls with a healer (200 runs each),
+the most recent sessions at the character's highest levels.
+
+| Pulls | Measure | Log | Model | Mean abs. error per pull | Log inside middle 80% of runs |
+|---|---|---:|---:|---:|---:|
+| all (247) | Healing on you, overheal left out | 777,822 | 712,192 | 510 | 78% |
+| all (247) | Healing on you | 808,658 | 818,097 | 550 | 90% |
+| all (247) | Lowest health read, % of maximum | 64.8 | 63.7 | 6.2 | 85% |
+| all (247) | Lowest health after any hit, % of maximum | 60.5 | 59.3 | 6.3 | 85% |
+| all (247) | Healer mana, % of pool | 29.9 | 25.8 | 7.8 | 70% |
+| all (247) | Direct heals cast | 591 | 519 | 0.8 | 83% |
+| all (247) | Renews cast | 262 | 158 | 0.7 | 89% |
+| 1 attacker (12) | Lowest health read | 67.6 | 69.3 | 2.9 | 92% |
+| 2-4 attackers (93) | Lowest health read | 70.2 | 69.8 | 4.9 | 83% |
+| 5+ attackers (142) | Lowest health read | 61.0 | 59.3 | 7.3 | 86% |
+| 2-4 attackers (93) | Healer mana, % of pool | 20.4 | 15.0 | 6.9 | 69% |
+| 5+ attackers (142) | Healer mana, % of pool | 36.5 | 32.5 | 8.3 | 72% |
+
+Lowest health is within 2 points in every size, and the log falls inside the middle 80% of the runs 85% of the
+time, so the simulated spread is about right. Healer mana is 14% low and Renew 40% low: the December healers cast
+Renew on the character 1.06 times per pull against 0.74 in the earlier pulls. The replay expects health to reach 0 in 1.0
+of the 247 pulls; it did in none. `GROUP_HEALER` is the same fit on all 1,531 pulls (Renew chance 0.41).
+
 ## Pack gear scores from the event simulation, 13 December 2026
 
 `build_item_scores.py` now corrects the rate model's survival and threat value of each stat on the
