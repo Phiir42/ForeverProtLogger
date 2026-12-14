@@ -82,7 +82,7 @@ described by [Diátaxis](https://diataxis.fr/) and GitHub's
 ## Addon cost
 
 The addon runs in the game's frame loop, so its work per minute is measured, not estimated.
-`tests/measure_scenarios.py` plays five scenarios in the mock and counts the Lua lines the addon runs and the
+`tests/measure_scenarios.py` plays six scenarios in the mock and counts the Lua lines the addon runs and the
 kilobytes its handlers allocate. These are relative figures from the mock, not frame time on the client.
 
 | Scenario, 60 s | Lines at 0.5.68 | Lines at 0.5.69 | KB at 0.5.68 | KB at 0.5.69 |

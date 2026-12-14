@@ -1,5 +1,23 @@
 # parse_combatlog.py vs the stat-weight doc (2026-12-08)
 
+## Repeated gear checks, 14 December 2026
+
+I warmed the score table with one equipment event and two seconds of
+idle time, then ran five five-second mock pulls two seconds apart with
+unchanged gear and talents. Across the five pulls, handler allocations
+fell from 1,433 to 928 KB. The gear timer allocated 505 KB before and
+less than 1 KB after. The number of Lua lines executed in ItemScores
+fell from 6,645 to 1,430. A separate instrumented run including the
+initial check saw 357 talent node reads before and 102 after. The 145
+equipment link reads were unchanged.
+
+The full `tests/measure_scenarios.py --top 10` run gave 387,647 addon
+lines and 2,113 KB for one 60-second three-enemy pull, which includes
+an instance change and a required talent scan. After ten simulated
+minutes the retained increase was 196 KB, including saved pull records.
+Mock allocations include Lua implementations of client calls. The
+measurements do not establish live frame time or memory use.
+
 ## Full absorbs and effects after enemy death, 14 December 2026
 
 In the [107-pull replay](#separating-enemy-attack-outcomes-from-mitigation-14-december-2026)

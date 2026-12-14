@@ -136,13 +136,8 @@ local function addMessage(tooltip, msg, shift)
     if shift then tooltip:AddLine(msg[2], 0.8, 0.8, 0.8, true) else tooltip:AddLine(HINT, 0.5, 0.5, 0.5) end
 end
 
-local function talentsMatch(expected)
+local function talentsMatch(expected, config)
     if type(expected) ~= "table" or type(expected.nodes) ~= "table" then return nil end
-    if not (C_ClassTalents and C_Traits) then return nil end
-    local config = read(C_ClassTalents.GetActiveConfigID)
-    if not plain(config, "number") then return nil end
-    if config ~= expected.config_id then return false end
-    if read(C_Traits.ConfigHasStagedChanges, config) == true then return nil end
     local info = read(C_Traits.GetConfigInfo, config)
     if not plain(info, "table") or not plain(info.treeIDs, "table") or #info.treeIDs == 0 then return nil end
     local seen = {}
@@ -193,10 +188,12 @@ local function checkBaseline(cache)
         end
     end
     if talentsFor ~= cache.talents then talentsOK, talentsFor = nil, cache.talents end
-    -- Staged (unapplied) talent changes may come without an event: asked each time, as talentsMatch does.
+    -- Check the active configuration before reusing a node scan. Staging can change without an event.
     local config = read(C_ClassTalents and C_ClassTalents.GetActiveConfigID)
-    if plain(config, "number") and C_Traits and read(C_Traits.ConfigHasStagedChanges, config) == true then return nil end
-    if talentsOK == nil then talentsOK = talentsMatch(cache.talents) end
+    if not plain(config, "number") or not C_Traits or type(cache.talents) ~= "table" then return nil end
+    if config ~= cache.talents.config_id then talentsOK = nil; return false end
+    if read(C_Traits.ConfigHasStagedChanges, config) == true then return nil end
+    if talentsOK == nil then talentsOK = talentsMatch(cache.talents, config) end
     return talentsOK
 end
 
@@ -301,18 +298,20 @@ function FPLShowGear(say, goal, encounter)
 end
 
 local checkPending = false
+local function checkAfterEvent()
+    checkPending = false
+    local cache = FPLGearScores
+    if type(cache) == "table" and cache.schema == 1 and type(cache.equipped) == "table" then
+        matchesBaseline(cache)
+    end
+end
+
 local function markDirty(gearOnly)
     baselineOK = nil
     if not gearOnly then talentsOK = nil end
     if checkPending or not (C_Timer and C_Timer.After) then return end
     checkPending = true
-    C_Timer.After(0, function()
-        checkPending = false
-        local cache = FPLGearScores
-        if type(cache) == "table" and cache.schema == 1 and type(cache.equipped) == "table" then
-            matchesBaseline(cache)
-        end
-    end)
+    C_Timer.After(0, checkAfterEvent)
 end
 
 local function displayedLink(tooltip, data)
@@ -838,7 +837,8 @@ if processor and type(processor.AddTooltipPostCall) == "function" and itemType ~
     frame:SetScript("OnEvent", function(_, event, unit)
         -- No redraw on Shift: calling RefreshData from addon code can taint Blizzard's tooltip. The game
         -- rebuilds the tooltip on the next hover, and the Shift lines show then.
-        if event == "PLAYER_EQUIPMENT_CHANGED" then markDirty(true)
+        -- Leaving combat retries deferred reads. Any talent event during combat already cleared talentsOK.
+        if event == "PLAYER_EQUIPMENT_CHANGED" or event == "PLAYER_REGEN_ENABLED" then markDirty(true)
         elseif event == "UNIT_INVENTORY_CHANGED" then if unit == "player" then markDirty(true) end
         else markDirty() end
     end)

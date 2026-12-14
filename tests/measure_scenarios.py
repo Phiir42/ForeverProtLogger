@@ -223,6 +223,13 @@ class Run:
         g.advance(2)
         g.leaveInstance()
 
+    def repeated_pulls(self):
+        for _ in range(5):
+            self.g.enter_combat()
+            self.g.advance(5)
+            self.g.leave_combat()
+            self.g.advance(2)
+
     def hover_20_tooltips(self):
         g = self.g
         G = g.G
@@ -247,6 +254,7 @@ class Run:
 SCENARIOS = [("idle in town, 60 s", Run.idle_town),
              ("dungeon out of combat, 60 s", Run.dungeon_out_of_combat),
              ("60 s pull, 3 mobs", Run.pull_3_mobs),
+             ("five 5 s pulls with unchanged equipment and talents", Run.repeated_pulls),
              ("hover 20 item tooltips", Run.hover_20_tooltips),
              ("bag updates x3", Run.open_bags)]
 
@@ -266,14 +274,23 @@ def session(run):
     return g.lua.eval("CostStart"), g.lua.eval("collectgarbage('count')")
 
 
+def prepared(play):
+    run = Run()
+    if play is Run.repeated_pulls:
+        # The first scan has already completed when the player starts another pull.
+        run.g.fire("PLAYER_EQUIPMENT_CHANGED", 6)
+        run.g.advance(2)
+    return run
+
+
 def main():
     top = int(sys.argv[sys.argv.index("--top") + 1]) if "--top" in sys.argv else 0
     errors = []
     for name, play in SCENARIOS:
-        run = Run()
+        run = prepared(play)
         files, funcs = run.measure(play, lines=True)
         errors += run.g.errors
-        run = Run()
+        run = prepared(play)
         kb, runs = run.measure(play, lines=False)
         errors += run.g.errors
         print(f"== {name}")

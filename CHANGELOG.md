@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.5.78
+
+- Recheck equipped items and the active talent configuration after combat
+  without rereading every talent node when the applied talents are unchanged.
+
 ## 2026-12-14: simulator organization
 
 - Separate combat rules, encounter inputs and results from the event loop.

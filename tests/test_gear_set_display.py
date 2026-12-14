@@ -77,6 +77,36 @@ class GearSetDisplay(unittest.TestCase):
         self.game.lua.execute("C_Traits.ConfigHasStagedChanges = function() return false end")
         self.assertIn("Healing trinket", self.gear("survival"))
 
+    def test_combat_exit_retries_dirty_talents_but_reuses_an_unchanged_tree(self):
+        self.load([self.profile()])
+        g = self.game
+        g.lua.execute("""
+            GearNodes = 0
+            local info = C_Traits.GetNodeInfo
+            C_Traits.GetNodeInfo = function(config, node)
+                if config == 1 and node == 10 then GearNodes = GearNodes + 1 end
+                return info(config, node)
+            end
+        """)
+        self.assertNotIn("earlier level", self.gear("survival"))
+        initial = g.G.GearNodes
+        self.assertGreater(initial, 0)
+        g.fire("PLAYER_REGEN_ENABLED")
+        g.advance(.1)
+        self.assertEqual(g.G.GearNodes, initial)
+        g.G.scoreFixture.config = 2
+        self.assertIn("earlier level", self.gear("survival"))
+        g.G.scoreFixture.config = 1
+        self.assertNotIn("earlier level", self.gear("survival"))
+        self.assertGreater(g.G.GearNodes, initial)
+        g.enter_combat()
+        g.G.scoreFixture.nodes[10].currentRank = 2
+        g.fire("TRAIT_CONFIG_UPDATED", 1)
+        g.advance(.1)
+        g.leave_combat()
+        g.advance(.1)
+        self.assertIn("earlier level", self.gear("survival"))
+
     def test_combat_guard_precedes_equipment_reads(self):
         self.load([self.profile()])
         self.game.lua.execute("""
