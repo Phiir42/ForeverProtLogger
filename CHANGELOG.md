@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026-12-14: lowest health first in the simulator's order picks
+
+- `pull_sim_report.py` tracks your health on every recorded pull and adds the fitted healer
+  (`incoming_healing.GROUP_HEALER`) where a party member healed you. The pick keeps only orders whose
+  mean lowest health is within two standard errors of the best order's and of the recorded casts', then
+  applies the damage taken, threat and damage rules as before. The advice tables show lowest health.
+- `rotation_observations.py` records party members' heals on you (`party_heals`).
+
 ## 2026-12-14: the group's healer
 
 - `pipeline/incoming_healing.py` measures the healing received in recorded pulls by source and spell,

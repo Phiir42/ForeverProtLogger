@@ -32,6 +32,7 @@ from pathlib import Path
 
 import _paths  # noqa: F401  (model/ on the import path)
 import build_item_scores as gear
+import incoming_healing
 import rotation_conditions
 import rotation_observations as observations
 import rotation_report
@@ -471,6 +472,13 @@ def prepared_pulls(ch, data, db, consts, paths, formulas=True, *, damage_tail=0,
                 level = trace["targets"].get(guid, {}).get("level")
                 if level:
                     past[trace["zone"], level].update(damage=hit, amount=amount)
+        # Your health is tracked on every pull. A pull in which a party member healed you gets the fitted
+        # healer (incoming_healing.GROUP_HEALER); the advice ranks survival by the lowest health (pick).
+        encounter = replace(encounter, healer=incoming_healing.GROUP_HEALER if trace.get("party_heals") else None,
+                            heal_per_second=encounter.heal_per_second or 0.0)
+        health = native.get("health") or {}
+        if health.get("max") and health.get("start") is not None:
+            start = replace(start, health=setup.char["HP"] * health["start"] / health["max"])
         row.update(setup=setup, encounter=encounter, start=start, casts=casts, notes=notes, levels=sorted(set(levels)))
     return matched, out
 
@@ -629,20 +637,28 @@ def order_text(order):
     return " > ".join(n for n in order if n not in (JUDGE, SWIFT))
 
 
-def _score(runs_by_pull):
+def _score(runs_by_pull, max_health=None):
     """Totals over pulls of the mean threat, damage taken and ending mana, with the threat's and the damage's
-    standard errors."""
+    standard errors. With each pull's maximum health (max_health) and tracked health, also the mean over pulls
+    of the lowest health as a share of maximum (lowest) and its standard error; otherwise lowest is None."""
     threat = taken = mana = low = 0.0
     var_threat = var_taken = 0.0
-    for results in runs_by_pull:
+    lows, var_low = [], 0.0
+    for k, results in enumerate(runs_by_pull):
         t = ps._stats([r.threat for r in results])
         d = ps._stats([r.taken["melee"] + r.taken["other"] for r in results])
         threat, taken = threat + t["mean"], taken + d["mean"]
         var_threat, var_taken = var_threat + t["se"] ** 2, var_taken + d["se"] ** 2
         mana += sum(r.mana_end for r in results) / len(results)
         low += sum(r.low_mana for r in results) / len(results)
+        if max_health and results[0].health_min is not None:
+            h = ps._stats([max(0.0, r.health_min) / max_health[k] for r in results])
+            lows.append(h["mean"])
+            var_low += h["se"] ** 2
+    lowest = sum(lows) / len(lows) if lows and len(lows) == len(runs_by_pull) else None
     return dict(threat=threat, taken=taken, mana_end=mana, low_mana=low, threat_se=var_threat ** 0.5,
-                taken_se=var_taken ** 0.5)
+                taken_se=var_taken ** 0.5, lowest=lowest,
+                lowest_se=var_low ** 0.5 / len(lows) if lowest is not None else None)
 
 
 def rank(cases, single=False, runs=30, seed=0, first_runs=6, keep=10, floors=None):
@@ -656,22 +672,36 @@ def rank(cases, single=False, runs=30, seed=0, first_runs=6, keep=10, floors=Non
     def play(order, reserve, n):
         return _score([ps.simulate(setup, enc, start, policy=policy_for(order, reserve, setup.spells, floor),
                                    casts=fixed, runs=n, seed=seed)
-                       for (setup, enc, start, fixed), floor in zip(cases, floors)])
+                       for (setup, enc, start, fixed), floor in zip(cases, floors)],
+                      [setup.char["HP"] for setup, _, _, _ in cases])
 
     tried = [(order, reserve, play(order, reserve, first_runs)) for order, reserve in candidates(spells, single)]
     by_threat = sorted(tried, key=lambda t: -t[2]["threat"])[:keep]
     by_taken = sorted(tried, key=lambda t: t[2]["taken"])[:keep]
-    chosen = {(o, r) for o, r, _ in by_threat + by_taken}
+    by_low = sorted(tried, key=lambda t: -(t[2]["lowest"] or 0.0))[:keep]
+    chosen = {(o, r) for o, r, _ in by_threat + by_taken + by_low}
     rows = [dict(order=order, reserve=reserve, **play(order, reserve, runs)) for order, reserve in sorted(chosen)]
     rows.sort(key=lambda r: (-r["threat"], r["order"], r["reserve"]))
     return rows, len(tried)
 
 
-def pick(rows, ceiling=None, close=0.005):
-    """The pick among ranked rows: of those that take no more damage than `ceiling` (two standard errors of
-    slack), the ones within `close` of the most threat tie, and the tie goes to the least damage taken. Without
-    a ceiling the limit is 2% above the least damage any row takes. If no row is under the ceiling, the one that
-    takes the least damage."""
+def pick(rows, ceiling=None, close=0.005, floor=None):
+    """The pick among ranked rows. Survival comes first: where the rows carry the lowest health (pulls with
+    tracked health), only those whose mean lowest health is within two standard errors of the best row's, and of
+    `floor` when given (the recorded casts' lowest health), stay; if none reaches the floor, those within two
+    standard errors of the best. Damage taken then decides survival among them: of those that take no more
+    damage than `ceiling` (two standard errors of slack), the ones within `close` of the most threat tie, and the
+    tie goes to the least damage taken. Without a ceiling the limit is 2% above the least damage any remaining
+    row takes. If no row is under the ceiling, the one that takes the least damage. Chris's order, 14 December
+    2026: lowest health with the healer modeled first, damage taken (the healer's mana) next, then threat, then
+    damage."""
+    if rows and all(r.get("lowest") is not None for r in rows):
+        best = max(rows, key=lambda r: r["lowest"])
+
+        def near(r, level):
+            return r["lowest"] >= level - 2 * (r["lowest_se"] ** 2 + best["lowest_se"] ** 2) ** 0.5
+        safe = [r for r in rows if near(r, best["lowest"]) and (floor is None or near(r, floor))]
+        rows = safe or [r for r in rows if near(r, best["lowest"])]
     if ceiling is None:
         ceiling = min(r["taken"] for r in rows) * 1.02
     allowed = [r for r in rows if r["taken"] <= ceiling + 2 * r["taken_se"]]
@@ -698,17 +728,17 @@ def group_advice(matched, prepared, runs=30, seed=0):
             cases.append((r["setup"], r["encounter"], r["start"], fixed_casts(r)))
             recorded.append(ps.simulate(r["setup"], r["encounter"], r["start"], casts=r["casts"], runs=runs,
                                         seed=seed))
-        actual = _score(recorded)
+        actual = _score(recorded, [setup.char["HP"] for setup, _, _, _ in cases])
         single = all(len(enc.mobs) == 1 for _, enc, _, _ in cases)
         ranked, tested = rank(cases, single=single, runs=runs, seed=seed)
-        best = pick(ranked, ceiling=actual["taken"])
+        best = pick(ranked, ceiling=actual["taken"], floor=actual["lowest"])
         # The same search where every cast must leave the mana your recorded casts ended the pull with
         floors = [sum(r.mana_end for r in results) / len(results) for results in recorded]
         matched_rows, _ = rank(cases, single=single, runs=runs, seed=seed, floors=floors)
         profiles[name] = dict(priority=list(best["order"]), reserve=best["reserve"], best=best, recorded=actual,
                               ranked=ranked, tested=tested, pulls=[r["saved"]["index"] for r in rows],
                               floors={(r["saved"]["log"], r["saved"]["index"]): f for r, f in zip(rows, floors)},
-                              mana_matched=pick(matched_rows, ceiling=actual["taken"]),
+                              mana_matched=pick(matched_rows, ceiling=actual["taken"], floor=actual["lowest"]),
                               seconds=sum(r["trace"]["length"] for r in rows))
     return zone, profiles
 
@@ -754,9 +784,10 @@ def advice_lines(result):
              f"Snapshot #{result['snapshot']}, level {result['level']:g}. Each recorded pull is played {result['runs']} "
              f"times per order with the enemies, their swings, your movement and your mana as recorded; only your "
              f"casts change. Ability damage from {values}. Judgement and Swift Judgement are cast between global "
-             "cooldowns whenever they are ready. The pick takes no more damage than your recorded casts do in the "
-             "same simulation; among such orders, those within 0.5% of the most modeled threat tie and the tie goes "
-             "to the least damage taken. A simulated order casts in the instant an ability is ready and spends "
+             "cooldowns whenever they are ready. The pick keeps your lowest health within two standard errors of the "
+             "best order's and of your recorded casts' (survival first), takes no more damage than your recorded "
+             "casts do in the same simulation; among such orders, those within 0.5% of the most modeled threat tie "
+             "and the tie goes to the least damage taken. A simulated order casts in the instant an ability is ready and spends "
              "mana down to nothing, so read its gain over your casts as an upper limit. The mana-matched line is "
              "the same search where every cast must leave the mana your recorded casts ended that pull with.", ""]
     for name, p in result["profiles"].items():
@@ -769,29 +800,37 @@ def profile_lines(name, p, heading="##"):
     best, actual, seconds = p["best"], p["recorded"], p["seconds"]
     se = (best["threat_se"] ** 2 + actual["threat_se"] ** 2) ** 0.5 / actual["threat"]
     count = f"{len(p['pulls'])} pull" + ("" if len(p["pulls"]) == 1 else "s")
+    health = actual.get("lowest") is not None
+
+    def cells(r):
+        return _row_cells(r, actual, seconds) + (f" | {r['lowest']:.0%}" if health else "")
     lines = [f"{heading} {name} ({count}, {seconds:.0f} s)", "",
              f"Pick: **{order_text(best['order'])}**"
              + (", keeping Holy Shield's mana before Consecration." if best["reserve"] else "."),
              f"Against your recorded casts: threat {best['threat'] / actual['threat'] - 1:+.1%} "
              f"(+/- {se:.1%}), {_taken_text(best, actual)}, "
-             f"{best['mana_end'] / len(p['pulls']):.0f} mana left per pull "
+             + (f"lowest health {best['lowest']:.0%} ({actual['lowest']:.0%} recorded), " if health else "")
+             + f"{best['mana_end'] / len(p['pulls']):.0f} mana left per pull "
              f"({actual['mana_end'] / len(p['pulls']):.0f} recorded).", "",
              "| Order | Threat per second | vs recorded | Damage taken per second | vs recorded | "
-             "Mana left, all pulls | Time out of mana |", "|---|---:|---:|---:|---:|---:|---:|",
-             f"| Your recorded casts | {_row_cells(actual, actual, seconds)} |"]
+             "Mana left, all pulls | Time out of mana |" + (" Lowest health |" if health else ""),
+             "|---|---:|---:|---:|---:|---:|---:|" + ("---:|" if health else ""),
+             f"| Your recorded casts | {cells(actual)} |"]
     for r in p["ranked"][:6]:
         mark = " (pick)" if r is best else ""
         keep = ", Holy Shield mana kept" if r["reserve"] else ""
-        lines.append(f"| {order_text(r['order'])}{keep}{mark} | {_row_cells(r, actual, seconds)} |")
+        lines.append(f"| {order_text(r['order'])}{keep}{mark} | {cells(r)} |")
     if best not in p["ranked"][:6]:
         keep = ", Holy Shield mana kept" if best["reserve"] else ""
-        lines.append(f"| {order_text(best['order'])}{keep} (pick) | {_row_cells(best, actual, seconds)} |")
+        lines.append(f"| {order_text(best['order'])}{keep} (pick) | {cells(best)} |")
     m = p["mana_matched"]
     lines += ["", f"Mana-matched: {order_text(m['order'])}"
               + (", Holy Shield mana kept" if m["reserve"] else "")
               + f": threat {m['threat'] / actual['threat'] - 1:+.1%}, {_taken_text(m, actual)}, "
               f"{m['mana_end'] / len(p['pulls']):.0f} mana left per pull.",
-              f"{p['tested']} orders tested.", ""]
+              f"{p['tested']} orders tested."
+              + (" Lowest health is the mean over pulls of each pull's lowest, as a share of maximum, with the "
+                 "group's healer modeled on pulls where a party member healed you." if health else ""), ""]
     return lines
 
 
