@@ -482,6 +482,8 @@ def _native_timelines(path, pulls, me, ranks, rules, tail=0):
                         name=e.spell_name, player_cast=cast is not None, native_cost=cast and cast["native_cost"])
                    if mana is not None else None)
         if reading:
+            if _adv_num(e, pc.A_HP) == 0 and (_adv_num(e, pc.A_HPMAX) or 0) > 0:
+                reading["zero_health"] = True
             last_mana = (e.ts, reading)
         gain = None
         if e.dst == me and e.ev in ENERGIZE_EVENTS and len(e.sfx) >= 3 and pc.int_or_none(e.sfx[2]) == 0:

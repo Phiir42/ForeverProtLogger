@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-12-14: mana on death and replay diagnostics
+
+- Drain mana before the observed Lay on Hands return. Exclude readings
+  at zero health from ending mana comparisons.
+- Separate higher-level enemies and report differences hidden by zero
+  simulated variance in `sim_errors.py`.
+
 ## 2026-12-14: inventory review
 
 - List the best displayed comparisons, saved locations, complete set uses

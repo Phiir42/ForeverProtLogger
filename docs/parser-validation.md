@@ -1,5 +1,30 @@
 # parse_combatlog.py vs the stat-weight doc (2026-12-08)
 
+## Mana on death and Lay on Hands, 14 December 2026
+
+In Stranglethorn Vale pull 60, at 3.027 seconds, the player had zero
+mana on the Lay on Hands heal, 250 on its energize and 250 on its cast
+success. The rank 2 tooltip (2800) says it drains the caster and restores
+250 to the recipient without interrupting regeneration. Replaying the
+drain first reproduces the immediate balance on this self-heal. The
+model uses only recorded grants to the player. On the same pull,
+Knockdown showed 427 mana at 21.823 seconds. Four milliseconds later
+the player had zero health and zero mana. Treating the latter as an
+ordinary payment had produced a 261 mana error. The comparison excludes
+the death reading. It does not substitute the earlier reading.
+
+Across the seven unpooled snapshot 174 exports, 83 of 107 pulls had
+direct ending mana comparisons after this exclusion. The simulator
+predicted 0.9% more ending mana in total on 200 trials per pull.
+`sim_errors.py` found four individual differences with no variation
+across trials, one each in Holy Shield, Retribution Aura, white swing
+count and ending mana. Two pulls were against higher-level enemies,
+15 against enemies zero to two levels below, ten against enemies three
+to five levels below and 80 against enemies at least six levels below.
+The model underestimated total damage dealt by 5.7% and modeled threat
+by 5.3%. The threat comparison applies multipliers to logged damage.
+It does not establish actual threat in game.
+
 ## Repeated gear checks, 14 December 2026
 
 I warmed the score table with one equipment event and two seconds of

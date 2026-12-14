@@ -720,6 +720,9 @@ class RecordedPull(unittest.TestCase):
         seen = report.observed(t, self.setup)
         self.assertEqual(seen["mana_end"], 0)
         self.assertIsNone(seen["mana_exclusion"])
+        t["mana_readings"][-1]["zero_health"] = True
+        self.assertIsNone(report.observed(t, self.setup)["mana_end"])
+        self.assertEqual(report.observed(t, self.setup)["mana_exclusion"], "zero health")
         t["mana_readings"][-1]["t"] = 18.99
         self.assertEqual(report.observed(t, self.setup)["mana_exclusion"], "outside final second")
 
@@ -743,6 +746,16 @@ class RecordedPull(unittest.TestCase):
         quiet, *_ = report.recorded_pull(t, CONDITIONS, setup(), {})
         self.assertFalse(quiet.values["RET"])
 
+
+    def test_lay_on_hands_restores_self_mana_after_the_drain_only_on_a_recorded_gain(self):
+        t = trace()
+        t["casts"] = [dict(t=20, name="Lay on Hands", spell_id=2800, native_cost=0)]
+        t["mana_changes"] = [dict(t=20, name="Lay on Hands", amount=250)]
+        sheet, enc, start, casts, _ = report.recorded_pull(t, CONDITIONS, setup(), {})
+        self.assertEqual(enc.mana_events, ((20, -2000), (20, 250)))
+        self.assertEqual(one(sheet, enc, start, casts=casts).mana_end, 250)
+        t["mana_changes"] = []
+        self.assertEqual(report.recorded_pull(t, CONDITIONS, setup(), {})[1].mana_events, ((20, -2000),))
 
     def test_immune_swings_are_left_out_and_lay_on_hands_drains_mana(self):
         t = trace()

@@ -298,14 +298,20 @@ def recorded_pull(trace, cond, setup, ids, own_mp5=0.0, attack_power=None, ap_pe
             possible += sum(1 for m in mobs if m.in_ground and m.arrive <= when <= m.leave)
     share = min(1.0, sum(ground_hits.values()) / possible) if possible else 1.0
 
-    mana_events = tuple((e["t"], e["amount"]) for e in trace["mana_changes"]
-                        if e["name"] != "Shield Specialization" and e["amount"] > 0)
-    # Lay on Hands drains all mana (tooltip). The simulator keeps mana at or above zero.
-    mana_events += tuple((c["t"], -setup.char["MANA"]) for c in trace["casts"] if c["name"] == LAY_ON_HANDS)
+    # Lay on Hands drains the caster before restoring mana to the recipient.
+    # On a self-heal, the log can put the grant before the cast success (SV pull 60).
+    drains = {c["t"] for c in trace["casts"] if c["name"] == LAY_ON_HANDS}
+    mana_events = [(e["t"], e["amount"]) for e in trace["mana_changes"]
+                   if e["name"] != "Shield Specialization" and e["amount"] > 0
+                   and not (e["name"] == LAY_ON_HANDS and e["t"] in drains)]
+    for when in sorted(drains):
+        mana_events.append((when, -setup.char["MANA"]))
+        mana_events.extend((when, e["amount"]) for e in trace["mana_changes"]
+                           if e["name"] == LAY_ON_HANDS and e["t"] == when and e["amount"] > 0)
     speed = setup.char["SPEED"]
     encounter = ps.Encounter(mobs=mobs, max_seconds=length,
                              no_melee=_no_melee(sorted(e["t"] for e in trace["melee"]), length, speed),
-                             ground_share=share, mana_events=mana_events,
+                             ground_share=share, mana_events=tuple(mana_events),
                              self_heals=tuple((h["t"], h["amount"]) for h in recorded_heals(trace)),
                              extra_hits=tuple(e["t"] for e in trace["damage"] if e["name"] in EXTRA_ATTACKS),
                              behind_share=behind_share, other_hits=observations.other_hits(trace))

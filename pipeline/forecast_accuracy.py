@@ -212,6 +212,8 @@ def ending_mana(trace, cap):
     last = readings[-1]
     if not 0 <= trace["length"] - last["t"] <= 1:
         return None, "outside final second"
+    if last.get("zero_health"):
+        return None, "zero health"
     # The native cost can omit talent discounts. A paid cast's own reading
     # cannot establish the remaining balance even when its timestamp matches.
     if (last.get("player_cast") and last.get("native_cost") is None) or last.get("native_cost"):

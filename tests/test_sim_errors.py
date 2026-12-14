@@ -34,7 +34,9 @@ class Grouping(unittest.TestCase):
     def test_bands(self):
         self.assertEqual([se.named(n, se.BANDS) for n in (1, 2, 4, 5, 9)],
                          ["1 attacker", "2-4 attackers", "2-4 attackers", "5+ attackers", "5+ attackers"])
-        self.assertEqual(se.named(-1, se.GAPS), "enemy 0-2 levels below")
+        self.assertEqual(se.named(-1, se.GAPS), "higher-level enemy")
+        self.assertEqual(se.named(0, se.GAPS), "enemy 0-2 levels below")
+        self.assertEqual(se.named(100, se.BANDS), "5+ attackers")
         self.assertEqual(se.named(28, se.GAPS), "enemy 6+ levels below")
 
     def test_cell_z_uses_the_summed_variance(self):
@@ -43,6 +45,15 @@ class Grouping(unittest.TestCase):
         self.assertAlmostEqual(c["z"], 4 / 4.0)
         self.assertAlmostEqual(c["bias"], 34 / 30 - 1)
         self.assertIsNone(se.cell([[5, 5, 0.0]])["z"])
+
+    def test_constant_errors_do_not_cancel_and_zero_log_totals_remain_visible(self):
+        rows = [pull("Coast", "1 attacker", x, y, 0, index=i)
+                for i, (x, y) in enumerate([(0, 2), (2, 0), (3, 3), (0, 1e-12)])]
+        self.assertEqual(len(se.constant_mismatches(rows)["Blocks"]), 2)
+        self.assertEqual(se._cell_text(se.cell([[0, 2, 0]])), "+2.0 vs 0")
+        text = "\n".join(se.lines(se.breakdown(rows), rows, 20))
+        self.assertIn("Differences with no variation", text)
+        self.assertIn("| Blocks | 2 |", text)
 
     def test_each_response_requires_a_distinct_earlier_swing_on_the_same_enemy(self):
         absorb = dict(target="a", event="SWING_MISSED", miss_type="ABSORB", t=1, order=3)

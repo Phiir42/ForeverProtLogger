@@ -921,9 +921,11 @@ report, or writes it to `--out`.
 
 The report gives, for each measure and group of pulls (all, run, pack size, enemy level, enemy
 kind), the simulated total against the logged one and z, the difference in standard deviations of
-the simulated total. It lists every cell with z of 3 or more and says how many cells it tested.
-The replay keeps the recorded casts, swing times, hit sizes and facing, so a difference points at
-a rule of the simulator and not at the forecast of the fight.
+the simulated total. It lists cells with absolute z of 3 or more. Small or rare samples may
+not follow a normal distribution. A separate table shows differences when every trial gives
+the same result, including effects absent from the simulation. The replay keeps the recorded
+casts, swing times, hit sizes and facing. Check both the combat rule and the completeness
+of the original observations before adjusting a formula.
 
 ## Healing received (incoming_healing.py)
 
