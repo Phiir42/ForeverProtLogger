@@ -139,9 +139,9 @@ ASSUMPTIONS = dict(
     # health the pull's damage comes to (capped at 1), so cutting damage in a fight that takes 3% of your health
     # counts a thirtieth of cutting it where the pull takes all of it. "danger": the same scaling, but by the
     # damage the enemies would do before armor, avoidance, block and absorbs, so a pull made safe by mitigation
-    # still counts in full and only a pull against weak enemies counts less. A judgement for the owner to decide;
-    # docs/parser-validation.md has what each gives.
-    SURVIVAL_MEASURE="log",
+    # still counts in full and only a pull against weak enemies counts less. "danger" is the owner's choice
+    # (Chris, 14 December 2026); docs/parser-validation.md has what each gives.
+    SURVIVAL_MEASURE="danger",
     # ---- v3: crit and mana ----
     INT_PER_SPELL_CRIT=54,               # Icy Veins / Warcraft Tavern: 1% spell crit per 54 Int (paladin)
     MANA_PER_INT=15,
