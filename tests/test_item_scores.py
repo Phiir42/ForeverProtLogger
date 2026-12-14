@@ -122,8 +122,17 @@ class ItemScoresTest(unittest.TestCase):
             [dict(label="underwater (swim speed +33%)", value=4.66)])
         lines = self.render()
         at = lines.index(BOSS)
-        self.assertEqual(lines[at + 1], ("    underwater (swim speed +33%)", "+4.7"))
+        self.assertEqual(lines[at + 1], ("    Total underwater (swim speed +33%)", "+5.9"))
         self.assertEqual(lines[at + 2][0], "  Pack")
+
+    def test_conditional_totals_use_the_unrounded_base_independently(self):
+        row = self.cache["items"][variant(self.link)]["scores"][1]
+        row.delta = -1.24
+        row.scenarios = self.game.to_lua([dict(label="underwater", value=0.67),
+                                          dict(label="vs beasts", value=1.22)])
+        lines = self.render()
+        self.assertIn(("    Total underwater", "-0.6"), lines)
+        self.assertIn(("    Total vs beasts", "0.0"), lines)
 
     def test_enchants_and_bonus_positions_are_part_of_the_variant(self):
         for link in (self.link.replace("20001:4", "20001:6"), self.link.replace(":2:12719:5255:", ":2:12718:5255:"),
@@ -426,7 +435,7 @@ class ItemScoresTest(unittest.TestCase):
         self.assertEqual(sum(left == VALUE for left, _ in lines), 1)
         self.assertNotIn(HEADER, [left for left, _ in lines])
         at = lines.index((VALUE, "equipped"))
-        self.assertEqual(lines[at + 1:at + 7], [("  Boss", "23"), ("    vs beasts (Beastslaying +6)", "+4.5"),
+        self.assertEqual(lines[at + 1:at + 7], [("  Boss", "23"), ("    Total vs beasts (Beastslaying +6)", "+27.9"),
                                                 ("  Pack (2 pulls)", "9.8"), ("Best upgrade", None),
                                                 ("  Boss", "+1.2 Candidate"), (HINT, None)])
         lines = self.worn(16, shift=True)

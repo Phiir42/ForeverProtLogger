@@ -10,6 +10,16 @@ import build_item_scores as scores
 
 
 class ScoreProvenance(unittest.TestCase):
+    def test_report_shows_conditional_totals_for_the_same_slot(self):
+        scenario = [dict(label="underwater", value=4.25)]
+        worn = dict(name="Drape", scores={1: dict(value=12.5, caveats=[], scenarios=scenario)})
+        bag = dict(name="Cloak", scores={1: dict(delta=-10.5, slot=15, caveats=[], scenarios=scenario)})
+        cache = dict(level=49, snapshot_id=1, zone="Coast", combat_levels=[49], omitted={},
+                     profiles=[dict(label="Pack", fallback=[])], equipped={15: worn}, items={"cloak": bag})
+        text = scores.report(cache)
+        self.assertIn("12.50; total underwater +16.75", text)
+        self.assertIn("-10.50 (Drape); total underwater -6.25", text)
+
     def native(self, index, count, boss=None):
         return dict(index=index, log="Archive-WoWCombatLog-120826_223605.txt", zone="Dungeon", n_attackers=count,
                     duration_s=12.01, start="2026-12-09T02:04:52.651",

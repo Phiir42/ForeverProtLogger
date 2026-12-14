@@ -642,6 +642,11 @@ def lua(value):
     raise ValueError(f"Cannot encode {type(value).__name__} in a score table")
 
 
+def scenario_totals(row, base):
+    """Each scenario adds one adjustment to the unrounded value for this slot."""
+    return "".join(f"; total {x['label']} {base + x['value']:+.2f}" for x in row.get("scenarios") or [])
+
+
 def report(cache, overlaps=None):
     """Markdown report of a score table: encounter profiles, worn item values and upgrade deltas in Stamina."""
     profiles = cache["profiles"]
@@ -752,7 +757,7 @@ def report(cache, overlaps=None):
     for slot in sorted(cache["equipped"]):
         e = cache["equipped"][slot]
         sc = e.get("scores") or {}
-        cells = [f"{sc[i]['value']:.2f}" + "".join(f"; {x['label']} {x['value']:+.2f}" for x in sc[i].get("scenarios") or [])
+        cells = [f"{sc[i]['value']:.2f}" + scenario_totals(sc[i], sc[i]["value"])
                  if i in sc else "Unavailable" for i in range(1, len(profiles) + 1)]
         notes = {}
         for i in sorted(sc):
@@ -760,7 +765,8 @@ def report(cache, overlaps=None):
                 notes.setdefault(n, []).append(profiles[i - 1]["label"])
         notes = [n if len(at) == len(sc) else f"{n} ({', '.join(at)})" for n, at in notes.items()]
         rows.append("| " + " | ".join([str(slot), e["name"], *cells, ". ".join(notes) or "—"]) + " |")
-    rows += ["", "## Upgrades", "", "Each value compares the item to the worn item in parentheses.", "",
+    rows += ["", "## Gear swaps", "", "Each value compares the item to the worn item in parentheses. "
+             "Conditional totals include the base score for that same swap.", "",
              "| Item | " + " | ".join(p["label"] for p in profiles) + " | Effects and assumptions |",
              "|---|" + "---|" * (len(profiles) + 1)]
     for entry in sorted(cache["items"].values(), key=lambda e: e["name"]):
@@ -772,7 +778,7 @@ def report(cache, overlaps=None):
                 continue
             old = cache["equipped"].get(s["slot"])
             cells.append(f"{s['delta']:+.2f} ({old['name'] if old else 'empty slot'})"
-                         + "".join(f"; {x['label']} {x['value']:+.2f}" for x in s.get("scenarios") or []))
+                         + scenario_totals(s, s["delta"]))
             notes.extend(s["caveats"])
         rows.append("| " + " | ".join([entry["name"], *cells, ". ".join(dict.fromkeys(notes)) or "—"]) + " |")
     return "\n".join(rows) + "\n"

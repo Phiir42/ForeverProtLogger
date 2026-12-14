@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.5.74 (2026-12-14)
+
+- Item tooltips and the gear report show the total value underwater or against a creature type.
+  Each total includes the base score for the same slot.
+
 ## 0.5.73 (2026-12-13)
 
 - The rotation panel shares one threat reading per nameplate between attacker counts and party warnings,

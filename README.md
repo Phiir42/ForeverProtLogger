@@ -4,7 +4,7 @@ A WoW: Forever addon (`/fpl`) and Python companion scripts. Together they feed t
 
 The [project vision](docs/project-vision.md) describes the local character simulator, encounter-specific gear scores in item tooltips, and rotation optimization. For work with Codex or Claude Code, see the [shared instructions](AGENTS.md) and [project handoff](workflow/HANDOFF.md).
 
-## Status (0.5.73)
+## Status (0.5.74)
 
 The addon records character snapshots, pull windows, threat samples and a bank scan, shows encounter gear scores in item tooltips, and shows a rotation panel with the next ability, a talent line and a prep list. A background task on the PC rebuilds the score, rotation and advice tables after each save. Forever blocks the combat-log event for addons, so per-pull combat numbers come from the native combat log.
 
