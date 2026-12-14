@@ -42,6 +42,10 @@ class HistoryBase(unittest.TestCase):
     def test_lowest_recorded_level_of_each_dungeon(self):
         self.assertEqual(rc.zone_bases(self.sessions()), {"Wailing Caverns": 17})
 
+    def test_raw_history_rows_hold_their_enemies_as_enemies(self):
+        sessions = {"a": dict(rows=[dict(zone="Wailing Caverns", level=20, enemies=[dict(level=17), dict(level=21)])])}
+        self.assertEqual(rc.zone_bases(sessions), {"Wailing Caverns": 17})
+
     def test_a_history_shape_carries_it_into_the_encounter(self):
         weighted = rc.weigh(self.sessions(), 22)
         self.assertTrue(weighted)

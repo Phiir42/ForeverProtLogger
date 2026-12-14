@@ -8,6 +8,20 @@
 - `pull_rules.Setup.grave_damage` holds Touch of the Grave's damage share (5% of maximum health before 8 December).
 - `sim_errors.replay_row` replays one pull; `pull_rows` uses it. A cell shows z only when the simulated total varies.
 
+## 2026-12-14: each pull's share of swings from behind
+
+- A swing with no recorded side, and a swing past the recorded ones, comes from behind at the pull's own share
+  of placed swings shrunk toward its band's share (`pull_rules.pull_behind`, `BEHIND_PRIOR_SWINGS` 250).
+  History pulls take the band's share from every recorded pull (`rotation_cumulative.behind_pools`) instead of
+  8% on one attacker and the export's FIGHT BEHIND on packs; replays fall back to `BEHIND_BY_ENEMIES`.
+- `rotation_cumulative.zone_bases` reads a history row's `enemies`, so Touch of the Grave's dungeon base is the
+  lowest enemy level and not the lowest pull median.
+
+## 2026-12-14: no Seal of Fury hit on a killing swing
+
+- A replayed enemy killed by your white swing (`Mob.killed_by_swing`, from the log's overkill field) gets no seal
+  hit from your last swing on it before its recorded death. Trace damage rows carry `killing`.
+
 ## 2026-12-14: replays with the sheet of their day
 
 - `fpl_export.py --restored` accepts a snapshot the addon slimmed. `fpl_sv.fill_for_replay` fills its item, aura,

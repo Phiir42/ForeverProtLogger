@@ -90,7 +90,7 @@ def encounter(template, shape, fight, rival=0, *, melee_only=False):
                      speed=kind.get("speed") or fight["MOB_SPEED"], swing_uptime=kind.get("uptime") or 1.0)
         mobs.append(finite(mob, unit, index, melee_only))
     return replace(template, mobs=tuple(mobs), max_seconds=limit_for(mobs), rival_tps=rival,
-                   grave_base_level=shape.get("grave_base"))
+                   grave_base_level=shape.get("grave_base"), behind_share=shape.get("behind", template.behind_share))
 
 
 def require_kill(result, enc):

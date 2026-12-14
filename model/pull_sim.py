@@ -43,6 +43,7 @@ from pull_rules import (
     HOT_TICKS as HOT_TICKS, HOT_EVERY as HOT_EVERY, HEALER_GCD as HEALER_GCD, Spell as Spell,
     Resolve as Resolve, Ogre as Ogre, Setup as Setup, PartyDamage as PartyDamage, Mob as Mob, Healer as Healer,
     draw_quantile as draw_quantile, Encounter as Encounter, Start as Start, fixed_table as fixed_table,
+    band_behind as band_behind, pull_behind as pull_behind,
     formula_table as formula_table, swings_lost as swings_lost, move_share_for as move_share_for,
     _stats as _stats, summarize as summarize,
 )
@@ -112,6 +113,7 @@ class Pull:
         self.ver = [0] * n
         self.swing_at = [math.inf] * n
         self.stunned_until = [0.0] * n if JUSTICE in setup.spells else None
+        self.kill_swung = [False] * n
         self.swing_no = [0] * n              # invalidates an enemy's scheduled swing when a parry moves it
         self.threat = [0.0] * n
         self.group_threat = [0.0] * n
@@ -677,15 +679,26 @@ class Pull:
             amount *= 2
         self._deal(i, amount, "white")
         if self.state[i] == 1:
-            self._landed(i)
+            self._landed(i, seal=not self._killing_swing(i))
         return True
 
-    def _landed(self, i):
+    def _killing_swing(self, i):
+        """True for your last swing on a recorded enemy your white swing killed: one landing within a swing time
+        of its `leave`, once per enemy. A killing white swing brings no Seal of Fury hit (logs: 0 of 53 killing
+        swings with the seal up). An enemy whose health is tracked leaves on the killing hit instead, and _deal
+        has already ended it."""
+        m = self.mobs[i]
+        if not m.killed_by_swing or m.leave is None or self.kill_swung[i] or m.leave - self.now >= self.speed:
+            return False
+        self.kill_swung[i] = True
+        return True
+
+    def _landed(self, i, seal=True):
         """A landed melee hit refreshes your Judgement of the Crusader on the enemy and brings the seal's hit."""
         now = self.now
         if self.crus_end[i] > now + EPS:
             self.crus_end[i] = now + self.setup.crusader_seconds
-        if self.seal == FURY and self.seal_end > now + EPS:
+        if seal and self.seal == FURY and self.seal_end > now + EPS:
             self._seal_hit(i)
 
     def _swing(self):
