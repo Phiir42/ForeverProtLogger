@@ -268,6 +268,24 @@ class Rules(unittest.TestCase):
         carried = one(replace(s, iron_creed=0.02), enc, ps.Start(mana=500, seal=None, creed_left=1.5))
         self.assertAlmostEqual(carried.taken["melee"], without.taken["melee"] * (0.98 + 1 + 1) / 3)
 
+    def test_righteous_fury_changes_mitigation_and_threat_at_the_event(self):
+        s = setup(char=dict(BLOCK=-50, DODGE=-50, PARRY=-50, DEF=m.FIGHT["MOB_LVL"] * 5 - 125),
+                  talents=dict(REDOUBT=0, IMP_RF=.12), values=dict(RET=False),
+                  fury_changes=((2, False), (3, True)))
+        enc = ps.Encounter(mobs=mobs(spread=0, swing_times=(1, 2, 3)), max_seconds=4.5,
+                           no_melee=((0, 5),))
+        def run(sheet):
+            return one(sheet, enc, ps.Start(mana=500, seal=None), casts=[(0, ps.GROUND, None)])
+        changed = run(s)
+        off = run(replace(s, righteous_fury=False, fury_changes=()))
+        self.assertGreater(off.taken["melee"], 0)
+        self.assertAlmostEqual(changed.taken["melee"], off.taken["melee"] * (2 * .88 + 1) / 3)
+        on = run(replace(s, fury_changes=()))
+        key = "consecration"
+        self.assertGreater(on.threat_by_source[key], off.threat_by_source[key])
+        self.assertAlmostEqual(changed.threat_by_source[key],
+                               (3 * on.threat_by_source[key] + off.threat_by_source[key]) / 4)
+
     def test_white_swings_crit_more_against_lower_levels_with_formulas(self):
         table = ps.formula_table(48, 4.5, 20.0)
         self.assertAlmostEqual(table(20)["white_crit"], 0.04 * 5 * 28 / 100)
@@ -436,6 +454,14 @@ CONDITIONS = dict(spell_power=100, max_mana=2000, camp_mp5=29.0, start_mana=900,
 
 
 class RecordedPull(unittest.TestCase):
+    def test_recorded_damage_uses_fury_at_hit_time(self):
+        cond = dict(CONDITIONS, righteous_fury=dict(start=True, changes=[(4, False), (6, True)]))
+        s, *_ = report.recorded_pull(trace(), cond, setup(), {20922: ps.GROUND})
+        obs = report.observed(trace(), s)
+        self.assertEqual(obs["damage_by_fury"][False]["consecration"], 40)
+        self.assertEqual(obs["damage_by_fury"][True]["consecration"], 180)
+        self.assertEqual(report.observed_threat(obs, s, include_other=True) - report.observed_threat(obs, s), 80)
+
     def setUp(self):
         self.setup, self.enc, self.start, self.casts, self.notes = report.recorded_pull(
             trace(), CONDITIONS, setup(), {20922: ps.GROUND}, own_mp5=5.0, attack_power=m.CHAR["AP"] + 28)

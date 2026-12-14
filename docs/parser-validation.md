@@ -1,5 +1,19 @@
 # parse_combatlog.py vs the stat-weight doc (2026-12-08)
 
+## Righteous Fury removal during a pull, 14 December 2026
+
+Among the 107 pulls in the seven unpooled snapshot 174 exports, one had a Righteous Fury
+application or removal during combat. In Wailing Caverns on 9 December, pull 16 lasted 38.612 s
+and lost the aura at 1.237 s. Across 500 trials from seed 0 with recorded casts and swing times,
+the mean melee damage taken over the pull changed from 425.54 with the starting aura held
+throughout to 553.25 with the recorded removal. The log shows 557 damage across 11 incoming
+swing events. This is one comparison on a later character sheet.
+
+Applying the aura at each hit changed estimated threat from 14,505 to 5,681 for recorded
+damage and from 14,345 to 5,841 for simulated damage. The native log does not measure threat.
+The comparison does not independently verify the multipliers, the order of simultaneous aura
+and hit events, reapplication, or the assumption that losing Righteous Fury cancels Iron Creed.
+
 ## Rotation panel cost in the Lua mock, 13 December 2026
 
 I ran the 60 s three-enemy pull from `tests/measure_scenarios.py` with four party members

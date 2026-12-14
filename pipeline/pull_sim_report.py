@@ -204,6 +204,7 @@ def recorded_pull(trace, cond, setup, ids, own_mp5=0.0, attack_power=None, ap_pe
     if landed >= 3 or any(e["name"] == RET_AURA for e in trace["damage"]):
         values["RET"] = any(e["name"] == RET_AURA for e in trace["damage"])
     setup = replace(setup, char=char, values=values, spells=spells, righteous_fury=fury["start"] is not False,
+                    fury_changes=tuple((t, on) for t, on in fury["changes"] if 0 <= t <= length),
                     spirit_mps=cond["snapshot_spirit_mana_per_second"])
 
     swings, ground_hits, first_hit = defaultdict(list), Counter(), {}
@@ -310,8 +311,16 @@ def recorded_pull(trace, cond, setup, ids, own_mp5=0.0, attack_power=None, ap_pe
 def observed(trace, setup):
     """What the log shows for one pull, in the simulator's terms."""
     damage = dict.fromkeys(ps.SOURCES, 0.0)
+    by_fury = {True: Counter(), False: Counter()} if setup.fury_changes else None
     for e in trace["damage"]:
-        damage[SOURCE_OF.get(e["name"], "other")] += e["amount"]
+        source = SOURCE_OF.get(e["name"], "other")
+        damage[source] += e["amount"]
+        if by_fury:
+            active = setup.righteous_fury
+            for when, on in setup.fury_changes:
+                if when <= e["t"]:
+                    active = on
+            by_fury[active][source] += e["amount"]
     swings = [e for e in trace["incoming"] if e.get("miss_type") not in NO_ROLL]
     landed = [e for e in swings if e["event"] == "SWING_DAMAGE"]
     missed = Counter(e.get("miss_type") for e in swings if e["event"] == "SWING_MISSED")
@@ -355,7 +364,7 @@ def observed(trace, setup):
                 shield_ends += 1
             applied = None
     return dict(
-        damage=damage,
+        damage=damage, damage_by_fury=by_fury,
         melee=sum(e["amount"] for e in landed),
         other=sum(e["amount"] for e in trace["incoming_damage"]
                   if not e["event"].startswith("SWING") and not e.get("miss_type")),
@@ -374,9 +383,15 @@ def observed(trace, setup):
         seal_hits=sum(1 for e in trace["damage"] if e["name"] == FURY))
 
 
-def threat_of(damage, sim):
-    """Modeled threat of damage by source with the multipliers of a pull_sim.Pull."""
-    return sum(amount * sim.mult[source] for source, amount in damage.items())
+def observed_threat(obs, setup, *, include_other=False):
+    """Apply the same aura timeline to recorded damage as to the simulated hits."""
+    groups = obs.get("damage_by_fury") or {setup.righteous_fury: obs["damage"]}
+    total = 0.0
+    for active, amounts in groups.items():
+        mult = ps.threat_multipliers(setup, active)
+        total += sum(amount * mult[source] for source, amount in amounts.items()
+                     if include_other or source != "other")
+    return total
 
 
 # what a validation compares: label, value from observed(), value from a pull_sim.Result
@@ -405,11 +420,10 @@ MEASURES = (
 
 def compare(obs, results, setup, encounter, start):
     """Per measure: the log's value and the simulated mean, standard deviation and 5th-95th percentile range."""
-    sim = ps.Pull(setup, encounter, start)
     rows = {}
     for label, seen, run in MEASURES:
         if label == "Modeled threat":
-            value = threat_of({k: v for k, v in obs["damage"].items() if k != "other"}, sim)
+            value = observed_threat(obs, setup)
         else:
             value = seen(obs)
         samples = [run(r) for r in results]

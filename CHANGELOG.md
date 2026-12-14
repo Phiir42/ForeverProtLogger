@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026-12-14: Righteous Fury during recorded pulls
+
+- The pull simulator applies recorded Righteous Fury gains and removals to threat and melee mitigation.
+  The comparison applies the same changes when estimating threat from recorded hits.
+
 ## 0.5.74 (2026-12-14)
 
 - Item tooltips and the gear report show the total value underwater or against a creature type.

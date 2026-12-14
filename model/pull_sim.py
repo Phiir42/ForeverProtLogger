@@ -94,7 +94,7 @@ SOURCES = ("white", "seal", "judgement", "holy_strike", "consecration", "holy_sh
            "hammer", "grave", "other")
 
 (_ARRIVE, _LEAVE, _DIE, _MOB_SWING, _SWING, _TICK, _WAKE, _CAST, _MANA, _MOVE, _EXTRA, _OTHER, _END, _HEAL, _TARGET,
- _FINISH, _HEALER) = range(17)
+ _FINISH, _HEALER, _FURY_CHANGE) = range(18)
 
 # The group's healer (docs/parser-validation.md, "Healing received from the group"). Renew's ticks: 2,450 gaps
 # between ticks of one cast on the character, median 3.000 s (10th to 90th percentile 2.991 to 3.009); 5 ticks on
@@ -160,6 +160,18 @@ class Setup:
     forbearance_seconds: float = FORBEARANCE_SECONDS
     grave_chance: float = 0.0
     grave_heal_scale: float = 1.0
+    fury_changes: tuple = ()  # (seconds, active) from the player's native Righteous Fury aura events
+
+
+def threat_multipliers(setup, active):
+    """Righteous Fury applies to all damage and again to Holy damage. Spell bonuses apply in either state."""
+    a, t = setup.values, setup.talents
+    phys = 1 + a["RF_ALL"] if active else 1.0
+    holy = (phys + a["RF_HOLY"] if a["RF"] == "add" else phys * (1 + a["RF_HOLY"])) if active else 1.0
+    # Touch of the Grave is Shadow. Applying only the all-damage bonus is an unmeasured assumption.
+    return dict(white=phys, seal=holy, judgement=holy, holy_strike=holy * t["HSTRIKE_THREAT"],
+                consecration=holy, holy_shield=holy * a["HS_THREAT"], ret_aura=holy, shield_spike=phys,
+                hammer=holy, grave=phys, other=phys)
 
 
 def regen(setup):
@@ -583,18 +595,6 @@ class Pull:
         self.spells = setup.spells
         self.window = window
 
-        rf = setup.righteous_fury
-        self.phys = (1 + a["RF_ALL"]) if rf else 1.0
-        self.holy = ((1 + a["RF_ALL"] + a["RF_HOLY"] if a["RF"] == "add" else (1 + a["RF_ALL"]) * (1 + a["RF_HOLY"]))
-                     if rf else 1.0)
-        self.taken_mult = 1 - (t["IMP_RF"] if rf else 0.0)
-        # Touch of the Grave is Shadow: it takes Righteous Fury's all-damage part and not the Holy part. That
-        # is an assumption. The logs carry no threat and the addon's samples have not been split by this spell.
-        self.mult = dict(white=self.phys, seal=self.holy, judgement=self.holy,
-                         holy_strike=self.holy * t["HSTRIKE_THREAT"], consecration=self.holy,
-                         holy_shield=self.holy * a["HS_THREAT"], ret_aura=self.holy, shield_spike=self.phys,
-                         hammer=self.holy, grave=self.phys, other=self.phys)
-
         self.level = c["LEVEL"]
         self.sp = c["SP"]
         self.w_min, self.w_max, self.speed = c["W_MIN"], c["W_MAX"], c["SPEED"]
@@ -637,7 +637,7 @@ class Pull:
         self.crus_end = [0.0] * n
         self.armor_out = [physical_share(m.armor or 0, self.level) for m in mobs]
         self.tables = [setup.table(m.level) for m in mobs]
-        self.incoming = [self._incoming_table(m) for m in mobs]
+        self._set_fury(setup.righteous_fury)
         self.engaged = 0
         self.focus = None
         self.group_from = math.inf
@@ -673,7 +673,6 @@ class Pull:
             self.ground_ticks = ticks
             self._push(max(0.0, start.ground_left - (ticks - 1) * setup.ground_interval), _TICK, self.ground_ver)
         self.refund_ready = start.refund_left
-        self.creed = setup.iron_creed if rf else 0.0
         self.creed_end = start.creed_left
         self.redoubt_end, self.redoubt_charges = 0.0, 0
         self.reck, self.reck_ready = 0, 0.0
@@ -729,6 +728,9 @@ class Pull:
 
         # Events at the same second run in the order they are pushed: a stretch without melee that starts with
         # the pull has to be in force before the first enemy arrives.
+        # A replay treats the new aura state as effective for hits at the same timestamp (assumption).
+        for when, active in setup.fury_changes:
+            self._push(when, _FURY_CHANGE, active)
         self._plan_movement()
         for i, m in enumerate(mobs):
             self._push(m.arrive, _ARRIVE, i)
@@ -764,6 +766,12 @@ class Pull:
         self._push(encounter.max_seconds, _END, 0)
 
     # ----- setup helpers -----
+    def _set_fury(self, active):
+        self.mult = threat_multipliers(self.setup, active)
+        self.taken_mult = 1 - (self.t["IMP_RF"] if active else 0.0)
+        self.creed = self.setup.iron_creed if active else 0.0
+        self.incoming = [self._incoming_table(m) for m in self.enc.mobs]
+
     def _incoming_table(self, m):
         """Chances of an enemy's swing against you: (miss, dodge, parry, block with nothing up, crit, crush) and
         the share of the hit left after armor and Improved Righteous Fury."""
@@ -1580,6 +1588,10 @@ class Pull:
                     self._gone(i, died=True)
             elif kind == _CAST:
                 self.cast(arg[0], arg[1], forced=True)
+            elif kind == _FURY_CHANGE:
+                self._set_fury(arg)
+                if not arg:
+                    self.creed_end = 0.0  # assume a lost prerequisite cancels the remaining reduction
             elif kind == _TARGET:
                 if self.state[arg] == 1 and self.focus != arg:
                     self.focus = arg
