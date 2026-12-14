@@ -1094,6 +1094,9 @@ def _live_plans(profiles):
 
 def addon_data(result, consts, spells):
     """The in-game display's table: each profile's shared priority and the timers the addon needs to follow it."""
+    for label, band in (result.get("cumulative") or {}).get("bands", {}).items():
+        if band.get("faults"):
+            raise ValueError(f"Rotation consistency check failed for {label}. " + ". ".join(band["faults"]))
     profiles, used = [], set()
     for name, profile in result["profiles"].items():
         order = []

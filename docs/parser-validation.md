@@ -1,5 +1,53 @@
 # parse_combatlog.py vs the stat-weight doc (2026-12-08)
 
+## Large pack priority, 14 December 2026
+
+Snapshot 174 at level 49 used 968 level-weighted pulls from 33 logs. Of these, 328
+had at least five attackers (weight 91.29). All 68 cumulative orders used the same
+24 sampled fights. Adding Holy Strike back to a tied order put Consecration ahead of
+Holy Shield. Removing Consecration then reduced incoming damage from 75.253 to
+73.536 per second (2.28%), contradicting the 2% survival rule. The report flagged
+the order but the addon table still used it.
+
+Checking both optional removals before accepting a longer order gives Judgement,
+Swift Judgement, Seal of Fury, Holy Shield, Holy Strike, Consecration. Reserve mana
+for Holy Shield before Consecration. The cumulative comparison gives 74.856 damage
+per second with the full order and 73.536 without Consecration (1.76% lower). All
+four cumulative checks passed. The other three cumulative orders stayed the same.
+
+The event simulation admitted 196 qualifying pulls from 14 sessions, weight 56.01.
+On 24 sampled encounters with a group healer, two batches of four trials agreed on
+the order and the removal check passed. The Judgement row removes both Judgements.
+Damage taken and net mana spent are per pull. Minimum health is the mean of each
+trial's lowest health as a percentage of maximum.
+
+| Ability removed | Minimum health | Damage taken | Threat/s | Mana spent |
+|---|---:|---:|---:|---:|
+| None | 62.69% | 3,930 | 535.11 | 1,222 |
+| Judgement and Swift Judgement | 62.78% | 3,889 | 518.87 | 1,068 |
+| Seal of Fury | 62.06% | 4,035 | 525.03 | 1,119 |
+| Holy Shield | 60.33% | 4,354 | 473.87 | 1,166 |
+| Holy Strike | 61.97% | 3,988 | 522.88 | 1,209 |
+| Consecration | 62.34% | 3,967 | 442.47 | 487 |
+
+I compared both orders on all 196 qualifying pulls with 40 paired trials per pull
+starting at seed 200,000. The previous priority was Judgement, Swift Judgement,
+Seal of Fury, Consecration, Holy Shield, Holy Strike. Both kept the Holy Shield
+reserve. When included, Hammer of Wrath came last.
+
+| Order | Hammer | Minimum health | Damage taken | Threat/s | Mana spent |
+|---|---|---:|---:|---:|---:|
+| Previous | Yes | 63.90% | 3,500 | 505.41 | 1,421 |
+| Previous | No | 64.42% | 3,421 | 516.41 | 1,370 |
+| Revised | Yes | 63.97% | 3,487 | 505.84 | 1,410 |
+| Revised | No | 64.43% | 3,407 | 517.35 | 1,355 |
+
+Without Hammer, the 0.43% reduction in damage taken from reordering alone is
+below replay error. The removal check resolves the tie. Adding Hammer to the revised
+order raised damage taken by 2.35% and lowered threat, consistent with the four-trial
+Hammer check. These estimates use simulated decisions on recorded encounters. The
+player did not play all four alternatives.
+
 ## Stamina when replacing the fifth set piece, 14 December 2026
 
 I checked whether the [three-second rule](#ogre-dominance-triggers-14-december-2026) could

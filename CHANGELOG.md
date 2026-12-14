@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-12-14: check every optional ability in extended orders
+
+- The rotation search checks both Holy Strike and Consecration when it restores an
+  ability in a tie. An order that fails the cumulative check cannot replace the addon
+  table. The [five-or-more attacker comparison](docs/parser-validation.md#large-pack-priority-14-december-2026)
+  gives the resulting priority and the effect of each removal.
+
 ## 2026-12-14: consistent gear comparisons
 
 - The upgrade plan and candidate reports use the tooltip builder's cumulative dungeon

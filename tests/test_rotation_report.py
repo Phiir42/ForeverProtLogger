@@ -14,6 +14,11 @@ from test_model_modes import inputs_file, m
 
 
 class RotationComparison(unittest.TestCase):
+    def test_inconsistent_cumulative_order_cannot_replace_the_installed_table(self):
+        result = dict(cumulative=dict(bands={"5+ attackers": dict(faults=["dropping Consecration lowers damage"])}))
+        with self.assertRaisesRegex(ValueError, r"consistency check failed for 5\+ attackers.*Consecration"):
+            rr.addon_data(result, {}, {})
+
     def test_spacing_trials_hold_the_shared_priority_fixed(self):
         from unittest.mock import patch
         rules = rr.RotationRules(100, {"A": rr.Action(10, cooldown=8, gcd=False, threat=20),

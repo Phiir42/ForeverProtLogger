@@ -123,6 +123,29 @@ class Choice(unittest.TestCase):
             rows[rc.STRIKE in names], priority=names, reserve=reserve, crusader=crusader)
         self.assertNotIn(rc.STRIKE, band.choose(0)[0]["priority"])
 
+    def test_adding_strike_must_not_make_ground_fail_its_removal_check(self):
+        band = rc.Band("5+ attackers", dict(shapes=[dict(seconds=30, mobs=5, start=1.0)], fight={}), rules)
+
+        def total(names, reserve=False, crusader=False):
+            # The highest threat extension passes the Strike check alone. Moving
+            # Consecration after Holy Shield keeps both reductions within 2%.
+            if rc.GROUND not in names:
+                taken, threat = (73.54, 460) if rc.STRIKE in names else (73.21, 440)
+            elif rc.STRIKE not in names:
+                taken, threat = 74.45, 515
+            elif names.index(rc.GROUND) < names.index(rc.SHIELD):
+                taken, threat = 75.25, 532
+            else:
+                taken, threat = 74.86, 531
+            return dict(taken=taken, threat=threat, spend=0, priority=names, reserve=reserve, crusader=crusader)
+
+        band.total = total
+        best, rows, _ = band.choose(0)
+        self.assertEqual(best["threat"], 531)
+        without = {n: band.without(best, n) for n in (rc.GROUND, rc.STRIKE)}
+        self.assertEqual(rc.faults(best, without, band.at(1).actions, 0), [])
+        self.assertEqual(len(rows), 68)
+
     def test_dropping_holy_shield_raises_damage_taken(self):
         for band in self.result["bands"].values():
             self.assertGreater(band["without"][rc.SHIELD]["taken"], band["choice"]["taken"])
