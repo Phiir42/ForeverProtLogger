@@ -1,9 +1,10 @@
 """Check live pack priorities and sample gear blocks on the same historical enemies."""
 
+from dataclasses import replace
 from functools import lru_cache
 
 import gear_comparison as gc
-from gear_comparison import enemy_health, gear, history, ps, replay, rt
+from gear_comparison import enemy_health, gear, history, incoming_healing, ps, replay, rt
 
 # Decision margin, a judgement. Round up the fixed-time melee error (7.5% on 17 pulls)
 # and finite HP damage and modeled threat errors (6.93% and 6.36% on 12 overlapping pulls).
@@ -36,13 +37,26 @@ def variants(order, reserve, spells):
             yield order + (spell,), reserve
 
 
+def survivors(rows):
+    """The rows whose mean lowest health is within two standard errors of the best row's: survival first, the
+    owner's choice of 14 December 2026 (lowest health with the healer modeled, then damage taken). The input
+    order is kept. Rows without a lowest health all stay."""
+    if not all(r.get("lowest") is not None for r in rows):
+        return rows
+    best = max(rows, key=lambda r: r["lowest"])
+    return [r for r in rows
+            if r["lowest"] >= best["lowest"] - 2 * (r["lowest_se"] ** 2 + best["lowest_se"] ** 2) ** 0.5]
+
+
 def select(rows):
     """The incumbent is first and wins unresolved ties. Price remaining mana as in rotation_cumulative."""
+    incumbent = rows[0]
+    rows = survivors(rows)
     least = min(r["taken"] for r in rows)
     # Preserve the existing two percent cap on a survival trade for more threat.
     # A survival-only reversal must also clear the measured replay error.
-    if least * (1 + history.TAKEN_TOLERANCE) < rows[0]["taken"] <= least * (1 + TOLERANCE):
-        return rows[0]
+    if rows[0] is incumbent and least * (1 + history.TAKEN_TOLERANCE) < incumbent["taken"] <= least * (1 + TOLERANCE):
+        return incumbent
     safe = [r for r in rows if r["taken"] <= least * (1 + history.TAKEN_TOLERANCE)]
     top = max(r["value"] for r in safe)
     tied = [r for r in safe if r["value"] >= top - abs(top) * TOLERANCE]
@@ -54,8 +68,11 @@ def measure(cases, key, mana_value, runs, seed):
     order, reserve = key
     policy = replay.policy_for(order, reserve, cases[0][1][0].spells)
     damage = seconds = threat = spend = dealt = n = 0.
+    low = low_var = 0.
+    tracked = True
     for i, (weight, (sheet, enc, start)) in enumerate(cases):
-        for r in ps.simulate(sheet, enc, start, policy, runs=runs, seed=seed+i*runs):
+        results = ps.simulate(sheet, enc, start, policy, runs=runs, seed=seed+i*runs)
+        for r in results:
             enemy_health.require_kill(r, enc)
             damage += weight * (r.taken["melee"] + r.taken["other"])
             seconds += weight * r.seconds
@@ -63,10 +80,19 @@ def measure(cases, key, mana_value, runs, seed):
             spend += weight * (start.mana - r.mana_end)
             dealt += weight * sum(r.damage_by_source.values())
             n += weight
+        if results[0].health_min is None:
+            tracked = False
+            continue
+        # Lowest health as a share of maximum, a pull's mean over its runs weighted as the pull.
+        h = ps._stats([max(0.0, r.health_min) / sheet.char["HP"] for r in results])
+        low += weight * h["mean"]
+        low_var += (weight * h["se"]) ** 2
     if seconds <= 0:
         raise ValueError("No elapsed combat time for priority comparison")
+    weights = sum(w for w, _ in cases)
     return dict(priority=order, reserve=reserve, taken=damage/n, seconds=seconds/n, threat=threat/seconds,
-                value=(threat - mana_value * spend)/seconds, spend=spend/n, dps=dealt/seconds)
+                value=(threat - mana_value * spend)/seconds, spend=spend/n, dps=dealt/seconds,
+                lowest=low / weights if tracked else None, lowest_se=low_var ** 0.5 / weights if tracked else None)
 
 
 def compare(cases, choice, mana_value, confirm, runs=TRIALS):
@@ -85,6 +111,9 @@ def compare(cases, choice, mana_value, confirm, runs=TRIALS):
     def paired(key):
         a, b = (score(*key, i) for i in range(2))
         combined = dict(a, **{k: (a[k]+b[k])/2 for k in ("taken", "spend", "seconds")})
+        if a.get("lowest") is not None and b.get("lowest") is not None:
+            combined.update(lowest=(a["lowest"] + b["lowest"]) / 2,
+                            lowest_se=(a["lowest_se"] ** 2 + b["lowest_se"] ** 2) ** 0.5 / 2)
         for k in ("threat", "value", "dps"):
             combined[k] = (a[k]*a["seconds"] + b[k]*b["seconds"]) / (a["seconds"] + b["seconds"])
         return combined
@@ -123,20 +152,29 @@ def hammer_check(full, key, mana_value, seed):
     """Hammer of Wrath last in the order against the order without it, on every qualifying pull.
 
     The cast takes a second in which nothing is dodged, parried or blocked and delays the next white swing
-    by a swing time. It stays out of an order when it raises damage taken past the survival tolerance, or
-    when it brings no more threat net of mana: then the order without it is at least as good on every part
-    of the objective."""
+    by a swing time. It stays out of an order when it lowers your lowest health by more than two standard errors,
+    when it raises damage taken past the survival tolerance, or when it brings no more threat net of mana: then
+    the order without it is at least as good on every part of the objective."""
     order, reserve = key
     order = tuple(s for s in order if s != ps.HAMMER)
     without, added = (measure(full, (names, reserve), mana_value, HAMMER_RUNS, seed)
                       for names in (order, order + (ps.HAMMER,)))
     return dict(without=without, added=added, pulls=len(full), runs=HAMMER_RUNS,
-                rejected=(added["taken"] > without["taken"] * (1 + history.TAKEN_TOLERANCE)
+                rejected=(not any(r is added for r in survivors([without, added]))
+                          or added["taken"] > without["taken"] * (1 + history.TAKEN_TOLERANCE)
                           or added["value"] <= without["value"]))
 
 
+def healed(case):
+    """A dynamic_case with the group healer, so the run tracks your health (pull_sim.Healer)."""
+    sheet, enc, start = case
+    return sheet, replace(enc, healer=incoming_healing.GROUP_HEALER), start
+
+
 def refine(ch, sessions, cumulative):
-    """Only trash bands with verified multi-session HP and recorded geometry can replace an order."""
+    """Only trash bands with verified multi-session HP and recorded geometry can replace an order. Every pull is
+    played with the group healer: a dungeon pull of 2 or more attackers had one in most logs
+    (docs/parser-validation.md)."""
     level = ch.char["LEVEL"]
     weighted = history.weigh(sessions, level)
     for band, row in cumulative["bands"].items():
@@ -149,7 +187,7 @@ def refine(ch, sessions, cumulative):
         fight.update(MOB_ARMOR=rt.af.mob_armor(fight["MOB_LVL"]), N_MOBS=summary["mobs"],
                      BEHIND=ch.model.SCENARIOS[1][1]["BEHIND"] if band == "1 attacker" else ch.model.FIGHT["BEHIND"])
         base = gc.calibrated(replay.setup_for(ch, fight)[0], summary)
-        cases = [(1., gc.dynamic_case(base, fight, shape)) for shape in summary["shapes"]]
+        cases = [(1., healed(gc.dynamic_case(base, fight, shape))) for shape in summary["shapes"]]
         if not set(row["choice"]["priority"]) <= base.spells.keys():
             continue
 
@@ -159,8 +197,8 @@ def refine(ch, sessions, cumulative):
             # Include every qualifying pull once with its own level weight. A duration
             # sample can overrepresent an atypical starting balance or kill time.
             if not memo:
-                memo.append([(weight, gc.dynamic_case(base, fight, history.pull_shape(
-                    dict(pull, roster=pull["enemies"]), summary["start"])))
+                memo.append([(weight, healed(gc.dynamic_case(base, fight, history.pull_shape(
+                    dict(pull, roster=pull["enemies"]), summary["start"]))))
                     for weight, pull in weighted
                     if history.band_of(pull) == band and enemy_health.complete(pull)
                     and enemy_health.reproducible(pull)])

@@ -339,8 +339,10 @@ Open, in the order they matter for the rotation advice:
 5. White swing crits take Classic's level term in the simulator's formula table and not in the rate model.
 6. The group's healer is in the simulator (`Encounter.healer`, fitted as `incoming_healing.GROUP_HEALER`). Chris
    chose lowest health first for survival (14 December). `pull_sim_report.pick` follows it (`--advise` and the
-   performance report's sections); the gear event corrections (`gear_comparison.event_corrections`) and the
-   in-game ability order (`rotation_report.py`, rate model) still rank survival by damage taken.
+   performance report's sections), and so do the gear event corrections (`gear_comparison.event_corrections`)
+   and the pack orders `live_encounters` installs. The rate model (`rotation_report.py`, `rotation_cumulative`,
+   the 1-attacker and boss item scores, `joint_search.py`) still ranks survival by damage taken, since it has
+   no health over time. The 5+ attacker correction is skipped while that band's order has a fault.
    The held-out check runs 14% low on healer mana and Renew casts (the December healer used Renew more often).
    Self-heals other than Touch of the Grave (Lay on Hands, potions, Krol'dok Resolve) are replayed from the log
    in the healer check but not modeled.

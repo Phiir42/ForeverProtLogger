@@ -1,5 +1,54 @@
 # parse_combatlog.py vs the stat-weight doc (2026-12-08)
 
+## Gear and pack orders on lowest health, 14 December 2026
+
+Claude Code. The healer reacts to the share of your health that is missing, and its heal is a fixed amount.
+Inside one log, with one healer and one spell, your maximum health varies by about 6% (buffs). Over 2,295 direct
+heals in 39 such groups, missing health at the heal's landing grows as maximum health to the power 0.82 +/- 0.14,
+and the heal amount as 0.09 +/- 0.06 (log-log slopes within groups). So `pull_sim.Healer.reference_hp` keeps the
+heal amounts at the base sheet's health when a stat changes yours, and the thresholds stay shares of yours.
+
+In 33 logs, pulls of 2 or more attackers outside the open world had a party healer in 699 of 850; without
+Wailing Caverns (run 28 levels above it) 673 of 738. The gear corrections and `live_encounters` play every pack
+pull with `incoming_healing.GROUP_HEALER`.
+
+Survival in `gear_comparison.compare(..., healer=...)` is 100 x the change in log(HP / health missing at the
+pull's lowest point), summed over pulls. Without healing that missing health is the damage taken, so the unit
+is the one the rate model adds the correction to before the danger scale. Level 49 sheet (snapshot 168), 2-4
+attackers (24 shapes, 40 paired runs each), event survival per step and the correction per point; the healer
+columns are the mean and spread of 5 seed sets:
+
+| Stat | Step | Rate | Event, damage taken | Event, lowest health | Correction before | Correction now (sd) |
+|---|---:|---:|---:|---:|---:|---:|
+| Stamina | 10 | +3.68 | +3.67 | +2.94 | -0.001 | -0.073 (0.012) |
+| Armor | 100 | +1.66 | +1.98 | +1.66 | +0.003 | +0.000 (0.001) |
+| Defense | 5 | +1.72 | +1.89 | +1.65 | +0.033 | -0.013 (0.032) |
+| Dodge (1%) | 4 | +7.43 | +7.51 | +6.39 | +0.020 | -0.260 (0.061) |
+| Parry (1%) | 4 | +7.43 | +7.55 | +6.53 | +0.029 | -0.226 (0.075) |
+| Block (1%) | 4 | +4.25 | +4.34 | +4.17 | +0.022 | -0.021 (0.063) |
+| Block value | 10 | +5.69 | +7.83 | +6.44 | +0.214 | +0.075 (0.026) |
+| Agility | 10 | +1.56 | +1.71 | +1.48 | +0.015 | -0.008 (0.008) |
+| Strength | 10 | +0.26 | +0.47 | +0.41 | +0.022 | +0.016 (0.012) |
+| Spell power | 10 | +0.40 | +0.99 | +0.79 | +0.059 | +0.039 (0.013) |
+| Crit (1%) | 4 | +0.44 | +1.04 | +0.89 | +0.151 | +0.111 (0.039) |
+| Intellect | 10 | +0.03 | +0.62 | +0.66 | +0.060 | +0.064 (0.029) |
+| Expertise (1%) | 4 | +0.65 | +0.87 | +0.68 | +0.055 | +0.007 (0.068) |
+
+With the healer every defensive stat is worth less survival, Stamina most (by a fifth): the healer waits for the
+same share missing, so more health mostly buys a larger gap before the next heal. Per Stamina, dodge is worth
+2.17 survival with the healer against 2.05 on damage taken. Threat columns are unchanged.
+
+Item scores, 2-4 attacker column (`build_item_scores.py` on the refresh's export, Stamina equivalents), before ->
+after: Krol'dok Warplate Chest 51.4 -> 56.4, Legplates 49.9 -> 53.5, Helmet 35.3 -> 37.1, Warder's Belt 26.8 ->
+30.0, Bloodmaster's Ring 19.3 -> 22.1, Sacrificial Sword 83.2 -> 104.1, Satchel of Potions 14.5 -> 19.1. Items
+with threat or offensive stats gain most, since each Stamina equivalent is now less survival. The 1 attacker and
+5+ attacker columns are unchanged (no correction on 1 attacker; the 5+ order has a fault, so it gets none).
+
+Pack orders (`live_encounters`, level 49 history): the picks on 1 attacker and 2-4 attackers are unchanged. On
+2-4 attackers the picked order's mean lowest health is 77.9% +/- 0.5; without Holy Shield 75.5%, without Holy
+Strike 77.5%, without Consecration 77.7%, without Judgement or Seal of Fury 77.8%. Hammer of Wrath stays out
+(damage taken). On 1 attacker the lowest health is 97.6% and moves by under 0.8 points between orders.
+
 ## Lowest health first in the order picks, 14 December 2026
 
 `pull_sim_report.py --advise` (30 runs per order) with the health of every recorded pull tracked and the fitted

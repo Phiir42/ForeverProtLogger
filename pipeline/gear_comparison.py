@@ -7,6 +7,7 @@ from pathlib import Path
 import pull_sim_report as replay
 import rotation_cumulative as history
 import enemy_health
+import incoming_healing
 
 ps, gear, rt = replay.ps, replay.gear, replay.theory
 
@@ -86,7 +87,11 @@ def fixed_length(enc):
     return replace(enc, mobs=mobs, max_seconds=max(m.leave for m in mobs))
 
 
-def compare(ch, summary, choice, runs, use_blocks=False, controls=(), percent_step=None):
+def compare(ch, summary, choice, runs, use_blocks=False, controls=(), percent_step=None, healer=None):
+    """Rate and event effects of one step of each item stat on the band's recorded pulls. Survival is 100 times
+    the change in log(HP / damage): melee damage taken in all, or with a healer (pull_sim.Healer) the largest
+    health missing during each pull, which is how low your health falls. The healer's heals keep the base
+    sheet's amounts when a stat changes your maximum health."""
     enemy = summary["fight"]
     # Control experiment. Remove non-melee damage, set healing and stacking health from both sides.
     fight = dict(ch.fight, **enemy)
@@ -124,15 +129,17 @@ def compare(ch, summary, choice, runs, use_blocks=False, controls=(), percent_st
                 enc = fixed_length(enc)
             if choice["crusader"]:
                 initial = replace(initial, seal=ps.CRUSADER)
+            if healer:
+                enc = replace(enc, healer=replace(healer, reference_hp=base.char["HP"]))
             for result in ps.simulate(setup, enc, initial, policy, runs=runs, seed=i * runs):
                 if "fixed-length" not in controls:
                     enemy_health.require_kill(result, enc)
                 elapsed[name] += result.seconds
-                event[name][0] += result.taken["melee"]
+                event[name][0] += (setup.char["HP"] - result.health_min) if healer else result.taken["melee"]
                 event[name][1] += result.threat
                 event[name][2] += sum(result.damage_by_source.values())
 
-    # Survival uses total damage per completed pull. Threat and damage use actual elapsed time.
+    # Survival uses total damage, or health missing at the lowest point, per completed pull. Threat and damage use actual elapsed time.
     for name, totals in event.items():
         totals[1] /= elapsed[name]
         totals[2] /= elapsed[name]
@@ -179,13 +186,16 @@ PERCENT_STEP = 4
 EVENT_BANDS = ("2-4 attackers", "5+ attackers")   # one attacker lets too little damage through to measure
 
 
-def event_corrections(ch, summary, choice, runs=EVENT_RUNS):
+def event_corrections(ch, summary, choice, runs=EVENT_RUNS, healer=incoming_healing.GROUP_HEALER):
     """Per point of each item stat, the event simulation's survival and threat less the rate model's on this
     band's recorded pulls: ({stat: ln_ttd units}, {stat: % threat}) for the rate model's event_survival and
     event_threat. The rate model here uses the sampled blocks, as the item scores do, so the corrections hold
-    only what the blocks leave out and the two add up."""
+    only what the blocks leave out and the two add up. Event survival is how low your health falls with the
+    group healer modeled (the owner's choice of 14 December 2026: lowest health first); healer=None measures
+    melee damage taken instead."""
     survival, threat = {}, {}
-    for name, (step, rate, event) in compare(ch, summary, choice, runs, True, percent_step=PERCENT_STEP).items():
+    for name, (step, rate, event) in compare(ch, summary, choice, runs, True, percent_step=PERCENT_STEP,
+                                             healer=healer).items():
         survival[name] = (event[0] - rate[0]) / step
         threat[name] = (event[1] - rate[1]) / step
     return survival, threat
@@ -250,7 +260,7 @@ def exposure(ch, weighted, band, summary, choice, runs):
         yield f"| {ap} | " + " | ".join(f"{v / (summary['weight'] * runs):.3f}" for v in total) + " |"
 
 
-def report(ch, sessions, runs, use_blocks=False, check_exposure=False, controls=()):
+def report(ch, sessions, runs, use_blocks=False, check_exposure=False, controls=(), healer=None):
     _, bands = orders(ch, sessions)
     level = ch.char["LEVEL"]
     weighted = history.weigh(sessions, level)
@@ -259,7 +269,9 @@ def report(ch, sessions, runs, use_blocks=False, check_exposure=False, controls=
     title = "attack power and damage taken" if check_exposure else "melee stat comparison"
     yield f"# Level {level:g} {title}"
     if not check_exposure:
-        yield f"\nEach pair shows rate / event. {runs} paired runs per shape. Survival is 100 × change in log(HP / total melee damage)."
+        damage = ("health missing at the lowest point, with the group healer" if healer
+                  else "total melee damage")
+        yield f"\nEach pair shows rate / event. {runs} paired runs per shape. Survival is 100 × change in log(HP / {damage})."
         for name in controls:
             yield f"\nControl: in the event simulation {CONTROLS[name]}."
     for band, row in bands.items():
@@ -278,7 +290,8 @@ def report(ch, sessions, runs, use_blocks=False, check_exposure=False, controls=
             yield f"\nLight's Fury grants {summary['light']['share']:.1%} of seal damage ({summary['light']['grants']} grants)."
         yield "\n| Item stat | Added | Survival | TPS change (%) | DPS change (%) |"
         yield "|---|---:|---:|---:|---:|"
-        for name, (step, rate, event) in compare(ch, summary, choice, runs, use_blocks, controls).items():
+        for name, (step, rate, event) in compare(ch, summary, choice, runs, use_blocks, controls,
+                                                 healer=healer).items():
             cells = " | ".join(f"{x:+.3f} / {y:+.3f}" for x, y in zip(rate, event))
             yield f"| {name} | {step} | {cells} |"
 
@@ -291,6 +304,8 @@ if __name__ == "__main__":
     parser.add_argument("--sample-blocks", action="store_true", help="Use simulated blocked hits in the rate model")
     parser.add_argument("--control", action="append", choices=sorted(CONTROLS), default=[],
                         help="Remove one effect from the event simulation; repeat for several")
+    parser.add_argument("--healer", action="store_true",
+                        help="Model the group healer and measure survival by how low health falls")
     parser.add_argument("--runs", type=int, default=100)
     args = parser.parse_args()
     cfg = gear.fe.load_constants()
@@ -300,4 +315,4 @@ if __name__ == "__main__":
     if args.runs < 1 or not sessions:
         parser.error("Positive run count and matching dungeon history required")
     print("\n".join(report(rt.Character(data, db, cfg), sessions, args.runs, args.sample_blocks, args.exposure,
-                           tuple(args.control))))
+                           tuple(args.control), incoming_healing.GROUP_HEALER if args.healer else None)))

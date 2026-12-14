@@ -1,5 +1,15 @@
 # Changelog
 
+## 2026-12-14: gear and pack orders scored on lowest health
+
+- `gear_comparison.event_corrections`, which the item scores add on the 2-4 and 5+ attacker profiles,
+  measures survival with the group healer as the health missing at each pull's lowest point instead of
+  the melee damage taken. `gear_comparison.py --healer` shows the same measure in its report.
+- `live_encounters` plays every pack pull with the group healer and keeps only orders whose mean lowest
+  health is within two standard errors of the best before its damage taken, threat and damage rules.
+  Hammer of Wrath stays out of an order that lowers it by more than that.
+- `pull_sim.Healer.reference_hp` keeps a heal's amount fixed when a stat changes your maximum health.
+
 ## 2026-12-14: lowest health first in the simulator's order picks
 
 - `pull_sim_report.py` tracks your health on every recorded pull and adds the fitted healer
