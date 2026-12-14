@@ -147,6 +147,33 @@ def print_diff(rows, out=None, patches=None):
 # ---------------------------------------------------------------------------
 # Main
 # ---------------------------------------------------------------------------
+def sheet_problem(snap, snaps, consts, buff_info):
+    """Why this snapshot's stats can't be cleared of buffs, or None when they can."""
+    try:
+        classify_auras(snap, consts, buff_info)
+    except UnknownBuffs as e:
+        return str(e).splitlines()[0]
+    rp, _ = ratings_table(snap, consts)
+    unread = unread_aura_evidence(snap, snaps, consts, buff_info, main_hand(snap, consts, rp))
+    if unread:
+        return f"it lists no auras, but {' and '.join(unread)}"
+    return None
+
+
+def usable_sheet(snaps, snap, consts, buff_info):
+    """The newest snapshot, or when its stats can't be cleared of buffs the newest earlier one that can, with a note.
+    Gear and talents change little between snapshots, and tables from an older sheet are better than none."""
+    problem = sheet_problem(snap, snaps, consts, buff_info)
+    if problem is None:
+        return snap, None
+    for earlier in reversed([s for s in snaps if s.get("complete") and s.get("stats") and not s.get("slim")
+                             and s.get("time", 0) < snap.get("time", 0)]):
+        if sheet_problem(earlier, snaps, consts, buff_info) is None:
+            return earlier, (f"snapshot #{snap['id']} could not be used ({problem}); the character comes from "
+                             f"snapshot #{earlier['id']} ({earlier.get('date')}, level {level_of(earlier)}).")
+    return snap, None
+
+
 def build(args, consts, out=None):
     """The export and the loaded model for the selected snapshot and pulls. Prints the selection and notes to out."""
     out = out or sys.stdout
@@ -156,6 +183,9 @@ def build(args, consts, out=None):
     snaps = snapshots(db)
     snap = pick_snapshot(snaps, args.snapshot)
     restore_slimmed(db, snaps)
+    sheet_note = None
+    if args.snapshot is None:
+        snap, sheet_note = usable_sheet(snaps, snap, consts, buff_info)
     try:
         sel, rule = select_pulls(db, snaps, snap, args, consts)
     except NoPulls as e:
@@ -205,8 +235,11 @@ def build(args, consts, out=None):
     print(f"snapshot #{snap['id']} {snap.get('date')} ({snap.get('reason')}), level {level_of(snap)}, "
           f"{(snap.get('header') or {}).get('zone')}", file=out)
     print(f"pulls: {rule}: {len(pairs)} recorded, {len(matched)} found in the combat logs", file=out)
-    if bi_info["speed_check"]:
-        print(f"  note: {bi_info['speed_check']}", file=out)
+    for key in ("speed_check", "kings"):
+        if bi_info.get(key):
+            print(f"  note: {bi_info[key]}", file=out)
+    if sheet_note:
+        print(f"  note: {sheet_note}", file=out)
     slimmed = slimmed_snapshots(snaps)
     if slimmed:
         print(f"  note: {slimmed['note']}", file=out)
@@ -414,7 +447,7 @@ def build(args, consts, out=None):
         "selection": dict(rule=rule, since=args.since, until=args.until, instance=args.instance, min_mobs=args.min_mobs,
                           addon_pulls=[a.get("id") for a, lp in pairs], not_in_logs=[dict(id=i, why=w) for i, w in no_log],
                           log_pulls=n, logs=log_meta, pull_rules=pc.PULL_RULES, pull_levels=pull_levels,
-                          patches_spanned=[patch_brief(p) for p in spanned]),
+                          patches_spanned=[patch_brief(p) for p in spanned], sheet_note=sheet_note),
         "CHAR": {"recorded": rec, "buff_independent": bi},
         "buffs": {"removed": removed, "kept": kept, "summary": bi_info},
         "buff_independent_overrides": bi_over,

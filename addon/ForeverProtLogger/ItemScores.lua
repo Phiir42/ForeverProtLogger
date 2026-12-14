@@ -120,8 +120,8 @@ local MSG = {
     unsaved = { "Not scored yet.",
         "Put it in your bags, type /fpl snapshot and /reload, then rebuild the scores on your PC and /reload." },
     full = { "Not scored: needs a full comparison on your PC.", REBUILD },
-    changed = { "Scores out of date: your level, gear or talents changed.", REBUILD },
-    waiting = { "Scores show after combat." },
+    changed = { "Built for your earlier level, gear or talents: they update at your next save.",
+        "The PC rebuilds the scores after each /reload or logout." },
 }
 local AMBER = { 1, 0.82, 0.4 }
 local UNITS = "Values in Stamina equivalents"
@@ -229,10 +229,14 @@ function FPLShowGear(say, goal, encounter)
         say("Use /fpl gear out of combat.")
         return
     end
-    -- Staged talents can change without invalidating the tooltip's cached check.
-    if not checkBaseline(cache) then
-        say("Cannot verify the scored character, gear and talents. Rebuild the scores, then /reload.")
+    local guid = read(UnitGUID, "player")
+    if plain(guid, "string") and guid ~= cache.character_guid then
+        say("These gear scores are for another character.")
         return
+    end
+    -- Staged talents can change without invalidating the tooltip's cached check.
+    if checkBaseline(cache) == false then
+        say("These sets were built for your earlier level, gear or talents; the PC rebuilds them at your next save.")
     end
     say(cache.zone .. " on land, " .. goal .. " sets from snapshot #" .. cache.snapshot_id
         .. (cache.bank_time and " and saved bank." or "."))
@@ -570,18 +574,16 @@ local function onItem(tooltip, data)
     local header = values and valueHeader or scoreHeader
     local old = rendered[tooltip]
     if old and old.key == shown and lineText(name, old.line) == header then return end
-    local matches = matchesBaseline(cache)
+    -- Scores built for an earlier level, gear or talents still show, with a note: the PC rebuilds them at the next
+    -- save, and an older score is more use than none.
+    local guid = read(UnitGUID, "player")
+    if plain(guid, "string") and guid ~= cache.character_guid then return end   -- another character's table
+    local outdated = matchesBaseline(cache) == false
     local shift = read(IsShiftKeyDown) == true
-    if matches ~= true then
-        if item or wornSlot then
-            local count = read(tooltip.NumLines, tooltip)
-            if not plain(count, "number") then return end
-            tooltip:AddLine(" ")
-            tooltip:AddLine(header, 1, 0.82, 0)
-            addMessage(tooltip, matches == false and MSG.changed or MSG.waiting, shift)
-            rendered[tooltip] = { key = shown, line = count + 2 }
-        end
-        return
+    local function outdatedLine()
+        if not outdated then return end
+        tooltip:AddLine(MSG.changed[1], AMBER[1], AMBER[2], AMBER[3], true)
+        if shift then tooltip:AddLine(MSG.changed[2], 0.8, 0.8, 0.8, true) end
     end
     local function profileLabel(profile)
         local label, shade = "  " .. (SHORT[profile.label] or tostring(profile.label)), 0.95
@@ -613,6 +615,7 @@ local function onItem(tooltip, data)
         tooltip:AddLine(" ")
         rendered[tooltip] = { key = shown, line = count + 2 }
         tooltip:AddDoubleLine(valueHeader, "equipped", 1, 0.82, 0, 0.6, 0.6, 0.6)
+        outdatedLine()
         local notes, seen, rows = {}, {}, 0
         for i, profile in ipairs(cache.profiles) do
             local row = values[i]
@@ -672,6 +675,7 @@ local function onItem(tooltip, data)
         tooltip:AddLine(" ")
         rendered[tooltip] = { key = shown, line = count + 2 }
         tooltip:AddDoubleLine(scoreHeader, "equipped", 1, 0.82, 0, 0.6, 0.6, 0.6)
+        outdatedLine()
         local best = bestUpgrades(cache, wornSlot)
         for i, profile in ipairs(cache.profiles) do
             local label, shade = profileLabel(profile)
@@ -742,6 +746,7 @@ local function onItem(tooltip, data)
     end
     tooltip:AddDoubleLine(scoreHeader, sameSlot and firstSlot and ("vs " .. wornName(firstSlot)) or "vs best slot",
         1, 0.82, 0, 0.6, 0.6, 0.6)
+    outdatedLine()
     local details = false
     for i, profile in ipairs(cache.profiles) do
         local row = scores[i]

@@ -67,13 +67,13 @@ class GearSetDisplay(unittest.TestCase):
         self.load([dict(label="1 attacker", samples=1, gear=plan)])
         self.assertIn("No eligible swaps.", self.gear("balanced 1"))
 
-    def test_staged_talent_change_after_first_command_withholds_cached_plan(self):
+    def test_staged_talent_change_keeps_the_cached_plan(self):
         self.load([self.profile()])
         self.assertIn("Healing trinket", self.gear("survival"))
         self.game.lua.execute("C_Traits.ConfigHasStagedChanges = function() return true end")
         output = self.gear("survival")
-        self.assertIn("Cannot verify", output)
-        self.assertNotIn("Healing trinket", output)
+        self.assertIn("Healing trinket", output)            # unverifiable, not changed: no note
+        self.assertNotIn("earlier level", output)
         self.game.lua.execute("C_Traits.ConfigHasStagedChanges = function() return false end")
         self.assertIn("Healing trinket", self.gear("survival"))
 

@@ -567,7 +567,10 @@ class Refresh(unittest.TestCase):
             ok, log = fr.refresh("sv")
             self.assertTrue(ok)
             self.assertTrue(any("No matching level 46 reference" in line for line in log), log)
-            self.assertEqual(inputs("advice_data.py"), fr.slug(low) + "_snap21.json")
+            # without one, the kept export replays its pulls with its own sheet rather than giving way to a far run
+            self.assertEqual(inputs("advice_data.py"), kept.name)
+            self.assertEqual(Path(ran["rotation_report.py"][-1][ran["rotation_report.py"][-1].index("--reference-inputs")
+                                                                + 1]).name, kept.name)
             sheet = root / "auto" / "Zul_Farrak_kept_reference.json"
             sheet.write_text(json.dumps(dict(data, snapshot=dict(level=46, id=3))))
             ok, log = fr.refresh("sv")
