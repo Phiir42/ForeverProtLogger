@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026-12-14: inventory review
+
+- List the best displayed comparisons, saved locations, complete set uses
+  and special effects in the PC gear report before selling items.
+
 ## 0.5.78
 
 - Recheck equipped items and the active talent configuration after combat

@@ -320,6 +320,13 @@ Set comparisons use the current number of equipped pieces and apply each known b
 
 ## Gear scores in tooltips (`build_item_scores.py`)
 
+The report's **Before selling gear** table lists bag and bank locations,
+the best displayed swap for each saved variant, and which complete sets
+use it. It includes tools outside the combat model. Check crafting, travel
+and other utility separately. Duplicate locations do not imply that a set
+requires every copy. The report uses the saved bank scan, which may be older
+than the character snapshot.
+
 Builds the table that the item tooltips read: each item's value per encounter profile of one dungeon, against what you wear.
 
 ```powershell

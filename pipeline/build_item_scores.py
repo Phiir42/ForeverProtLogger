@@ -17,6 +17,7 @@ import fpl_export as fe
 ROOT = Path(fe.REPO)
 PACKS = ("1 attacker", "2-4 attackers", "5+ attackers")
 import encounter_scores
+import inventory_review
 import mana_order
 import model_modes
 from fpl_logs import boss_names, boss_sample_exclusion
@@ -490,7 +491,7 @@ def selected_loadouts(profiles):
 
 
 def build(data, db, consts, paths=None, formulas=False, extra_bags=(), adjust_fight=None, *, overlaps=None,
-          recordings=None, sessions=None, block_samples=None, event_fixes=None):
+          recordings=None, sessions=None, block_samples=None, event_fixes=None, inventory=None):
     """Score equipped and bag items, including optional hypothetical extra_bags (pipeline/prescore_items.py).
 
     adjust_fight is a function that takes an encounter's measured FIGHT inputs and returns the ones to score with
@@ -502,6 +503,9 @@ def build(data, db, consts, paths=None, formulas=False, extra_bags=(), adjust_fi
     """
     check_resistances(data)
     snap, records, talents = saved_character(data, db, consts)
+    if inventory is not None:
+        # Only the PC report needs bag locations and utility text. Exclude hypothetical items.
+        inventory.update({k: records.get(k) for k in ("bags", "bank", "bank_date", "bags_scanned")})
     if extra_bags:
         hypothetical = [dict(r, _hypothetical=True) for r in extra_bags]
         records = {**records, "bags": [*records["bags"], *hypothetical]}
@@ -685,13 +689,13 @@ def scenario_totals(row, base):
     return "".join(f"; total {x['label']} {base + x['value']:+.2f}" for x in row.get("scenarios") or [])
 
 
-def report(cache, overlaps=None):
+def report(cache, overlaps=None, inventory=None):
     """Markdown report of a score table: encounter profiles, worn item values and upgrade deltas in Stamina."""
     profiles = cache["profiles"]
     rows = ["# Encounter gear scores", "",
             f"Level {cache['level']}, snapshot #{cache['snapshot_id']}. {cache['zone']} combat at level "
             + ", ".join(map(str, cache["combat_levels"])) + ". Positive values favor the item, in Stamina equivalents.",
-            "", "| Encounter | Pulls | Modeled attackers | Median duration |", "|---|---:|---:|---:|"]
+            "", "| Encounter | Export pulls | Modeled attackers | Median duration |", "|---|---:|---:|---:|"]
     for p in profiles + cache.get("extra_sets", []):
         if not p.get("fight") or p.get("median_seconds") is None:
             continue
@@ -741,6 +745,8 @@ def report(cache, overlaps=None):
                              "bound and threat, damage and mana set the order."])
     for name, reason in cache["omitted"].items():
         rows.extend(["", f"No survival weights available for {name}. {reason}"])
+    if inventory:
+        rows.extend(inventory_review.lines(cache, inventory, item_key))
     loadouts = [p for p in profiles if p.get("gear")] + cache.get("extra_sets", [])
     if any(p.get("blessing_effects") for p in loadouts):
         rows += ["", "## Learned blessing effects", "",
@@ -914,14 +920,15 @@ def main():
             recordings = pairs, traces
         inputs = gear_inputs(data, db, consts, args.history, corrections=not args.rate_only,
                              write=args.write_measurements)
-        cache = build(data, db, consts, args.logs, args.formulas, overlaps=overlaps, recordings=recordings,
+        inventory = {} if args.report else None
+        cache = build(data, db, consts, args.logs, args.formulas, overlaps=overlaps, recordings=recordings, inventory=inventory,
                       **inputs)
         write_atomic(args.out, "-- Generated locally by pipeline/build_item_scores.py\nFPLGearScores = " + lua(cache) + "\n")
         if args.report:
             import seal_planner
             plan = seal_planner.build(data, db, consts, pairs, traces)
             extra = seal_planner.gear_lines((plan or {}).get("gear"))
-            write_atomic(args.report, report(cache, overlaps) + "\n".join(extra) + "\n")
+            write_atomic(args.report, report(cache, overlaps, inventory) + "\n".join(extra) + "\n")
     except (ValueError, fe.Stop, OSError) as exc:
         parser.exit(2, f"Cannot build item scores: {exc}\n")
     print(f"{cache['zone']}: {len(cache['profiles'])} encounter profiles, {len(cache['items'])} scored items -> {args.out}")

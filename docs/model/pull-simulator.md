@@ -58,7 +58,10 @@ the same seed meet the same enemy rolls, so their difference carries less chance
 decide: which enemies were there, their levels, armor, arrival and death, the times of their swings and the size of
 their hits before armor, your casts and their times, the stretches without your melee, the size of your white
 swings before armor, who stood in Consecration, and mana from outside (totems, potions). It simulates every hit,
-miss, crit, block, proc, absorb and refund, 300 times, and compares the totals with the log.
+miss, crit, block, proc, absorb and refund, 200 times by default, and compares the totals with the log.
+The optional `--swing-check` fixes recorded outcomes to isolate mitigation. Full absorbs
+establish contact even when the log cannot identify a block. This replay includes effects
+through the last recorded event, even after all enemies have died.
 
 The log attributes each absorb to a spell. For non-melee damage the replay adds the two shield amounts
 back to the damage received, then applies the simulated shields at that time. It keeps the effects of
@@ -100,12 +103,14 @@ follows your level and the situation without a recording.
 `--advise --addon-data FILE` writes the picks in the format of `RotationData.lua`. The background refresh
 (`fpl_refresh.py`) still builds that file with `rotation_report.py`.
 
-## Limits of the advice
+## Limits of the fixed-duration comparison
 
 - The top orders are usually within 0.5% of each other in threat. The differences that matter are the first one
   or two entries and whether Holy Shield's mana is kept.
 - The recorded pulls set the enemies' lifetimes. An order that deals more damage does not shorten the pull.
 - Damage taken counts melee swings and, in a replay, the logged spell damage. Holy Shield's value against a
   described pull's casters is not counted.
-- One Zul'Farrak run is the only at-level validation so far. Each further dungeon export can be checked with
-  `--validate`.
+- The [validation record](../parser-validation.md) includes several zones and levels.
+  Estimates against low-level enemies do not establish accuracy against at-level bosses.
+  The cumulative priority checks and the offline Exorcism comparison also run encounters
+  with finite enemy health where the log supports them.
