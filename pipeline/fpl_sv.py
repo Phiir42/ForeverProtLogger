@@ -218,11 +218,11 @@ def fill_for_replay(db, snaps, snap):
     differ by lines the client had not loaded yet ("Set:" against "Set: +100 Armor.", 12 December save), and with
     none covering it the version seen nearest in snapshot number. A spell tooltip's damage moves with spell power,
     so a spell without one takes the version first seen at a snapshot of the same level, spell power and talents
-    when that version is unique, and otherwise a version chosen as for items, marked tooltip_inferred and with
-    tooltip_sp, the spell power of the snapshot it was first seen at, which its damage numbers were read at. Spell costs and cooldowns aren't archived: they come from an unslimmed
-    snapshot's record of the same spell ID, else from an archived tooltip's "N Mana" and "N sec cooldown".
-    Returns counts of what was filled, or None when the snapshot isn't slimmed or an equipped item has no archived
-    text at all."""
+    when that version is unique. Otherwise it takes a version chosen as for items, marked tooltip_inferred, with
+    tooltip_sp holding the spell power of the snapshot that version was first seen at. Spell costs and cooldowns
+    aren't archived: they come from an unslimmed snapshot's record of the same spell ID, else from an archived
+    tooltip's "N Mana" and "N sec cooldown". Returns counts of what was filled, or None when the snapshot isn't
+    slimmed or an equipped item has no archived text at all."""
     if not snap.get("slim"):
         return None
     k = saved_num(snap.get("id"))
@@ -291,8 +291,7 @@ def fill_for_replay(db, snaps, snap):
                 got["spell_tooltips_other_power"] += 1
         if sp.get("cost") is None:
             same = whole.get(sp.get("spell_id"))
-            # A spell tooltip's damage moves with spell power, so restore_slimmed's choice of tooltip stands; any
-            # archived version of the spell states its cost and cooldown.
+            # Every archived version of a spell states the same cost and cooldown.
             lines = sp.get("tooltip") or (_lines(_archived_pick(versions, k)[0]) if versions else [])
             text = " ".join(f"{ln.get('l') or ''} {ln.get('r') or ''}" for ln in lines)
             if same is not None:
