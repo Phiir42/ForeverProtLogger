@@ -326,7 +326,8 @@ Builds the table that the item tooltips read: each item's value per encounter pr
 `pull_sim` to sample damage before each block and the available Light's Fury absorb. It uses those samples
 for block damage and Retribution Aura across equipment swaps. On the 2-4 and 5+ attacker profiles it also
 runs each item stat through the event simulation of those pulls (`gear_comparison.event_corrections`,
-40 paired runs per shape) and adds the difference from the rate model, per point, to the rate model's
+40 paired runs per shape, with the group healer `incoming_healing.GROUP_HEALER` and survival measured by how
+low your health falls) and adds the difference from the rate model, per point, to the rate model's
 survival and threat. The rate model in that comparison uses the sampled blocks too, so the corrections add
 to them. `--rate-only` leaves the corrections out.
 The export still supplies damage schools and the timing of aura changes. Without the file each profile
@@ -872,7 +873,9 @@ Use `--sample-blocks` to include the simulated block adjustment in the rate calc
 `--control no-absorb` gives Seal of Fury no Light's Fury absorb in the event simulation and
 `--control fixed-length` makes every enemy leave at its recorded time whatever damage it took.
 Give `--control` twice for both. The rate columns do not change, so the event columns show how
-much of a difference each effect explains.
+much of a difference each effect explains. `--healer` adds the group healer to the event simulation and
+measures survival by the health missing at each pull's lowest point instead of the melee damage taken; the
+item scores use that measure.
 The report compares one stat at a time with identical enemy rolls and starting mana fractions.
 It isolates melee damage taken. It excludes resistance, set healing and stacking health.
 

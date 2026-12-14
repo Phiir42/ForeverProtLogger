@@ -233,6 +233,10 @@ class Healer:
     first. Each threshold is drawn again after the cast it started. The tuples are quantiles at equal steps of
     probability from 0 to 1 (draw_quantile). heal_mana and hot_mana are one cast's share of the healer's mana pool.
     The thresholds are measured with the healer also healing others, so they include that delay.
+    With reference_hp set, `size` and `hot` are shares of that health instead of yours, so a heal stays the same
+    amount when your maximum health changes; the thresholds stay shares of yours. Inside one log, missing health at
+    a direct heal's landing grows as your maximum health to the power 0.82 +/- 0.14 and the heal as 0.09 +/- 0.06
+    (2,295 heals, 39 groups of one healer and spell; docs/parser-validation.md).
     pipeline/incoming_healing.py fits these from recorded pulls."""
     start_deficit: tuple
     size: tuple
@@ -243,6 +247,7 @@ class Healer:
     hot_chance: float = 1.0
     heal_mana: float = 0.0
     hot_mana: float = 0.0
+    reference_hp: float | None = None
 
 
 def draw_quantile(quantiles, rng):
@@ -262,6 +267,7 @@ class HealerState:
 
     def __init__(self, healer, max_hp, rng):
         self.h, self.max_hp, self.rng = healer, max_hp, rng
+        self.heal_hp = healer.reference_hp or max_hp
         self.busy = 0.0
         self.hot_end = -math.inf
         self._next_heal()
@@ -301,7 +307,7 @@ class HealerState:
                 self.hot_at = draw_quantile(h.hot_deficit, self.rng)
             self.mana += h.heal_mana
             self.casts["heal"] += 1
-            return [(self.busy, "heal", size * self.max_hp)]
+            return [(self.busy, "heal", size * self.heal_hp)]
         if missing >= self.hot_at and now + EPS >= self.hot_end:
             if self.rng.random() >= h.hot_chance:
                 # Passed over until the healer's next direct heal.
@@ -312,7 +318,7 @@ class HealerState:
             self.hot_at = draw_quantile(h.hot_deficit, self.rng)
             self.mana += h.hot_mana
             self.casts["hot"] += 1
-            tick = h.hot * self.max_hp / HOT_TICKS
+            tick = h.hot * self.heal_hp / HOT_TICKS
             # A wake when the global cooldown ends, so a heal that is due then is not left until the next hit.
             return [(now + HOT_EVERY * (k + 1), "tick", tick) for k in range(HOT_TICKS)] + [(self.busy, "free", 0.0)]
         return []

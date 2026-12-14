@@ -1,6 +1,7 @@
 """The group's healer in model/pull_sim.py and its fit and replay in pipeline/incoming_healing.py."""
 import random
 import unittest
+import unittest.mock
 from dataclasses import replace
 
 import checkout_paths  # noqa: F401  (pipeline/ and model/ on the import path)
@@ -104,6 +105,13 @@ class PullWithHealer(unittest.TestCase):
         self.assertEqual(results[0].healing["healer"], 900.0)
         self.assertIn("health_min", ps.summarize(results))
 
+    def test_reference_health_keeps_the_heal_amount_when_maximum_health_changes(self):
+        enc = ps.Encounter(mobs=mobs(1, swing=0.0, leave=5.0), max_seconds=5,
+                           healer=replace(FIXED, reference_hp=2000))
+        r = ps.simulate(setup(char=dict(HP=3000), values=QUIET), enc, ps.Start(mana=0, seal=None, health=1500))[0]
+        # 30% of 2000 each, not of 3000; the second starts because 30% of 3000 is still missing after the first
+        self.assertEqual((r.healing["healer"], r.healing["healer_casts"]), (1200.0, 2))
+
 
 class FitAndReplay(unittest.TestCase):
     def sample(self):
@@ -176,6 +184,38 @@ class LowestHealthFirst(unittest.TestCase):
         score = psr._score([runs, runs], [3000, 3000])
         self.assertAlmostEqual(score["lowest"], sum(r.health_min for r in runs) / 4 / 3000)
         self.assertIsNone(psr._score([runs])["lowest"])
+
+
+class LiveOrders(unittest.TestCase):
+    """live_encounters picks pack orders by lowest health first, then the damage taken rule."""
+
+    @staticmethod
+    def r(taken, value, lowest, se=0.01):
+        return dict(taken=taken, value=value, dps=10, lowest=lowest, lowest_se=se)
+
+    def test_lower_health_loses_even_with_less_damage_and_noise_leaves_the_old_rule(self):
+        import live_encounters as le
+        base = self.r(100, 100, 0.60)
+        riskier = self.r(90, 200, 0.50)
+        self.assertIs(le.select([base, riskier]), base)
+        close = self.r(90, 100, 0.59)
+        self.assertIs(le.select([base, close]), close)
+        # the incumbent dropped for lower health: the safer challenger wins outright
+        self.assertIs(le.select([riskier, self.r(103, 50, 0.60)])["taken"], 103)
+        self.assertEqual(le.survivors([dict(base, lowest=None), riskier]), [dict(base, lowest=None), riskier])
+
+    def test_measure_reports_lowest_health_with_the_healer(self):
+        import live_encounters as le
+        s = setup(char=dict(HP=3000), values=QUIET)
+        enc = ps.Encounter(mobs=mobs(2, swing=300.0, leave=20.0), max_seconds=20)
+        case = le.healed((s, enc, ps.Start(mana=0, seal=None)))
+        self.assertIs(case[1].healer, ih.GROUP_HEALER)
+        with unittest.mock.patch.object(le.enemy_health, "require_kill", lambda *a: None):
+            row = le.measure([(1.0, case)], ((ps.JUDGE,), False), 0.0, 3, 0)
+            plain = le.measure([(1.0, (s, enc, case[2]))], ((ps.JUDGE,), False), 0.0, 3, 0)
+        self.assertTrue(0 < row["lowest"] <= 1 and row["lowest_se"] >= 0)
+        self.assertIsNone(plain["lowest"])
+        self.assertEqual(row["taken"], plain["taken"])
 
 
 if __name__ == "__main__":
