@@ -22,6 +22,7 @@ The character, talents and spellbook come from the export and SavedVariables. Ab
 ability_formulas.py (--values formula, the default) or from the export's log values (--values log).
 """
 import argparse
+from bisect import bisect_left
 import json
 import re
 import statistics
@@ -309,6 +310,58 @@ def recorded_pull(trace, cond, setup, ids, own_mp5=0.0, attack_power=None, ap_pe
     return setup, encounter, start, casts, notes
 
 
+def hidden_blocks(trace):
+    """Indices of absorbed melee swings with a subsequent block response from the player."""
+    targets = {e["target"] for e in trace["incoming"] if e.get("miss_type") == "ABSORB"}
+    if not targets:
+        return set()
+    # The parser's spike window (pulls.spike_after_block_s) is 120 ms, measured on 343 visible
+    # blocks in Zul'Farrak. Using the same limit for Holy Shield is a judgement.
+    candidates = defaultdict(list)
+    for i, hit in enumerate(trace["incoming"]):
+        if hit["target"] in targets and (hit.get("blocked") or hit.get("miss_type") in ("BLOCK", "ABSORB")):
+            candidates[hit["target"]].append((hit, i))
+    for hit in trace.get("incoming_damage", ()):
+        if (hit["event"] not in observations.SWING_EVENTS and hit.get("target") in targets
+                and (hit.get("blocked") or hit.get("miss_type") == "BLOCK")):
+            candidates[hit["target"]].append((hit, None))
+    # A visible block (including a special) takes priority. Each block can cause both kinds
+    # of response, but cannot account for two responses of the same kind.
+    times = {}
+    for target, hits in candidates.items():
+        hits.sort(key=lambda pair: (pair[0]["t"], pair[0].get("order", 0)))
+        times[target] = [round(hit["t"] * 1000) for hit, _ in hits]
+    used, hidden = set(), set()
+    for answer in trace["damage"]:
+        if answer["name"] not in (SHIELD, "Mithril Shield Spike"):
+            continue
+        target = answer["target"]
+        if target not in times:
+            continue
+        at = round(answer["t"] * 1000)
+        match = None
+        for index in range(bisect_left(times[target], at - 120), len(times[target])):
+            if times[target][index] > at:
+                break
+            hit, i = candidates[target][index]
+            if "order" in hit and "order" in answer and hit["order"] >= answer["order"]:
+                continue
+            key = target, index, answer["name"]
+            if key in used:
+                continue
+            if hit.get("miss_type") != "ABSORB":
+                match = key, None
+                break
+            if match is None:
+                match = key, i
+        if match is not None:
+            key, i = match
+            used.add(key)
+            if i is not None:
+                hidden.add(i)
+    return hidden
+
+
 def observed(trace, setup):
     """What the log shows for one pull, in the simulator's terms."""
     damage = dict.fromkeys(ps.SOURCES, 0.0)
@@ -334,12 +387,7 @@ def observed(trace, setup):
                            if a["name"] in OTHER_ABSORBS})
     # A block whose remainder Light's Fury absorbed whole is logged as absorbed. The shield spike and Holy Shield
     # still answer it, which is how it is counted here.
-    answers = defaultdict(list)
-    for e in trace["damage"]:
-        if e["name"] in (SHIELD, "Mithril Shield Spike"):
-            answers[e["target"]].append(e["t"])
-    hidden = sum(1 for e in swings if e.get("miss_type") == "ABSORB"
-                 and any(abs(t - e["t"]) <= 0.12 for t in answers[e["target"]]))
+    hidden = len(hidden_blocks(trace))
     full_blocks = missed.get("BLOCK", 0) + hidden
     # Reckoning's extra attacks land in the same instant as the swing that releases them.
     times = sorted(e["t"] for e in trace["melee"])

@@ -317,7 +317,7 @@ class _Pull:
         if reading:
             events["mana_readings"].append(dict(reading, t=t))
         if e.dst == me and source_hostile and e.ev in SWING_EVENTS:
-            events["incoming"].append(dict(_swing(e, e.src), t=t))
+            events["incoming"].append(dict(_swing(e, e.src), t=t, order=order))
         if (e.dst == me and e.src != me and e.ev in ("SPELL_HEAL", "SPELL_PERIODIC_HEAL") and len(e.sfx) >= 3
                 and e.src.startswith("Player-") and (pc.flag(e.src_flags) or 0) & PARTY_FLAGS):
             # A party or raid member's heal on you: the pull had a healer (incoming_healing.py).
@@ -329,7 +329,10 @@ class _Pull:
         if target_hostile:
             self.record_damage(e, me)
         if damage and e.src == me and target_hostile:
-            events["damage"].append(_damage(e, e.dst, t))
+            hit = _damage(e, e.dst, t)
+            if hit["name"] in ("Holy Shield", "Mithril Shield Spike"):
+                hit["order"] = order
+            events["damage"].append(hit)
         if damage and e.dst == me and source_hostile:
             hit = dict(_damage(e, e.src, t), order=order)
             events["incoming_damage"].append(hit)

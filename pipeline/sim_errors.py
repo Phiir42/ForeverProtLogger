@@ -46,12 +46,9 @@ def enemy_log(trace):
     """Per enemy GUID, the logged outcomes of its swings at the character, counted as pull_sim_report.observed
     counts them for the pull: a block that Light's Fury finished shows as an absorb with a shield spike or
     Holy Shield hit back within 0.12 s."""
-    answers = defaultdict(list)
-    for e in trace["damage"]:
-        if e["name"] in (replay.SHIELD, "Mithril Shield Spike"):
-            answers[e["target"]].append(e["t"])
+    hidden = replay.hidden_blocks(trace)
     out = defaultdict(Counter)
-    for e in trace["incoming"]:
+    for i, e in enumerate(trace["incoming"]):
         if e.get("miss_type") in replay.NO_ROLL:
             continue
         row = out[e["target"]]
@@ -62,9 +59,8 @@ def enemy_log(trace):
             row["Crits taken"] += bool(e["crit"])
             continue
         kind = e.get("miss_type")
-        hidden = kind == "ABSORB" and any(abs(t - e["t"]) <= 0.12 for t in answers[e["target"]])
         label = dict(MISS="Misses", DODGE="Dodges", PARRY="Parries", BLOCK="Blocks").get(kind)
-        if hidden:
+        if i in hidden:
             label = "Blocks"
         if label:
             row[label] += 1

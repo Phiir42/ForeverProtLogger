@@ -44,6 +44,24 @@ class Grouping(unittest.TestCase):
         self.assertAlmostEqual(c["bias"], 34 / 30 - 1)
         self.assertIsNone(se.cell([[5, 5, 0.0]])["z"])
 
+    def test_each_response_requires_a_distinct_earlier_swing_on_the_same_enemy(self):
+        absorb = dict(target="a", event="SWING_MISSED", miss_type="ABSORB", t=1, order=3)
+        spike = dict(target="a", name="Mithril Shield Spike", t=1.12, order=6)
+        trace = dict(incoming=[absorb, dict(absorb, order=4)], damage=[
+            dict(spike, t=1, order=2), dict(spike, t=.99, order=1), dict(spike, target="b"),
+            dict(spike, t=1.121)])
+        self.assertEqual(se.replay.hidden_blocks(trace), set())
+        trace["damage"] = [spike, dict(spike, name="Holy Shield")]
+        self.assertEqual(se.replay.hidden_blocks(trace), {0})
+        self.assertEqual(se.enemy_log(trace)["a"]["Blocks"], 1)
+        trace["damage"].append(dict(spike, order=7))
+        self.assertEqual(se.replay.hidden_blocks(trace), {0, 1})
+        trace["incoming_damage"] = [dict(target="a", event="SPELL_DAMAGE", t=1.01, order=5, blocked=15)]
+        self.assertEqual(se.replay.hidden_blocks(trace), {0})
+        trace["incoming"].append(dict(absorb, miss_type="BLOCK", order=5))
+        self.assertEqual(se.replay.hidden_blocks(trace), set())
+        self.assertEqual(se.enemy_log(trace)["a"]["Blocks"], 1)
+
     def test_enemy_log_counts_a_hidden_block(self):
         trace = dict(
             damage=[dict(name="Mithril Shield Spike", target="g1", t=3.02)],

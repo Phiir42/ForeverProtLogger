@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026-12-14: blocks hidden by absorption
+
+- Both replay reports match shield responses to earlier attacks by the same enemy. A visible block
+  takes priority and one response can confirm at most one absorbed swing.
+
 ## 2026-12-14: direct ending mana readings
 
 - Pull validation and simulator error reports compare ending mana only with a recent reading after payment.

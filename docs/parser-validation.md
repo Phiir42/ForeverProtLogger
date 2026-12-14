@@ -1,5 +1,20 @@
 # parse_combatlog.py vs the stat-weight doc (2026-12-08)
 
+## Block response attribution, 14 December 2026
+
+The 33 native logs contained 54,981 incoming player swings including 2,610 full absorbs. Searching
+120 ms in either direction for a Holy Shield or Mithril Shield Spike response marked 393 absorbs as
+blocks. Requiring a later response in native line order from the same attacker within 120 ms and
+giving visible blocks priority left 388. The [spike measurement](#blocks-hidden-by-a-full-absorb-2026-12-11)
+supports that window for the spike. Using it for Holy Shield is a judgement. Both effects can answer
+the same swing. Each response is used once.
+
+In three rejected cases the spike answered a visible block 9 ms after it, 91 to 100 ms before
+the absorbed swing. Another spike followed a visible block in the same millisecond. In the fifth
+case a blocked Trample 43 ms after the absorb preceded both responses by 16 ms. The 107 pulls
+from the seven unpooled snapshot 174 exports gave identical whole-pull and summed per-enemy
+counts in every pull, 787 blocks including three inferred from full absorbs.
+
 ## Direct ending mana readings, 14 December 2026
 
 I checked the final mana readings in the seven unpooled snapshot 174 exports. Of 107 replayable
