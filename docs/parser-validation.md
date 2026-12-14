@@ -1,5 +1,49 @@
 # parse_combatlog.py vs the stat-weight doc (2026-12-08)
 
+## Level rules against sessions at levels 19 to 48, 14 December 2026
+
+The rules that change with the enemy's level relative to yours, checked on 1,238 pulls with a COMBATANT_INFO
+(level from talent points + 9) in the logs of 7 November to 12 December, levels 19 to 48. Gap is the enemy's level
+less yours.
+
+Avoidance (`pull_sim._incoming_table`): the sheet's dodge, parry and block, and the enemies' misses, change by 0.2
+points per level of gap (0.04 per point of skill). Fit: share of swings by the pull's swing-weighted gap, with one
+intercept per log and level so gear and talents drop out, weighted by swings. Dodge and parry count front swings,
+block front swings with no Holy Shield or Redoubt up, misses all swings from enemies that do not dual wield.
+
+| Outcome | Swings | Slope per level of gap | Model |
+| --- | ---: | ---: | ---: |
+| Dodge | 40,155 | -0.164 +/- 0.066 | -0.2 |
+| Parry | 40,155 | -0.148 +/- 0.065 | -0.2 |
+| Block, nothing up | 14,461 | -0.298 +/- 0.109 | -0.2 |
+| Enemy miss | 38,235 | -0.088 +/- 0.064 | -0.2 |
+
+The four together give -0.150 +/- 0.035 (z +1.4 against the model). Most swings come from gaps of -9 to +1.
+By character level the slopes scatter within their errors (dodge -0.25, -0.19 and -0.04 at 19 to 29, 30 to 39
+and 41 to 48, each +/- 0.08 to 0.20). The rule stays.
+
+Armor (`armor_constant`, 400 + 85 x the attacker's level): ordinary unblocked hits taken divided by base damage x
+`physical_share` at the armor at the start of the pull, single-level pulls. By gap from -7 to +2 the median is
+0.996 to 1.022 (120 to 520 hits each). By character level it is 1.00 to 1.02 from 19 to 37 and falls to 0.88 to
+0.89 from 44 on, which is Improved Righteous Fury (taken separately in `taken_mult`), not armor. The replays of
+"Replays of pulls before the addon recorded" (which apply both) put melee damage taken within -1.9% to +2.4% at
+every level band after the crit rule below.
+
+Crushing blows (Classic: 2% per skill point above 15, an enemy 3 or more levels above you, your defense from gear
+not counted): from the per-swing log scan (`inputs/auto/enemy-scan.json`), 3 levels above 23 crushes in 191
+swings (12.0%, model 15%), 4 above 39 in 195 (20.0%, model 25%), 6 to 9 above 65 in 137 (Shadra and outdoor
+enemies on 12 December at level 48; model 45% to 75% before the table fills). At 3 and 4 levels the count is 62
+against 77.5 (z -2.0); the formula is kept until bosses 3 levels above give more swings, which levels 50 to 60
+will. One or two levels above, none in 3,832 swings. Swings from creatures at or below your level flagged as
+crushes in the 12 November log (Shadowfang Keep, 65 swings, every one flagged) are left out; the cause is not known.
+
+Crits taken: see "Enemy crits below character level 40". From level 41 the formula fits by gap.
+
+Not tested here: Agility per crit and per dodge are measured from the snapshots at the current level
+(`fpl_fits`, about 15.8 at 48 against Classic's 20 at 60), so advice at each level uses that level's value; the
+logs before 9 December have no dodge chance to measure them by level. The scripts are in the PC's
+`inputs\claude-level` (not tracked).
+
 ## Enemy crits below character level 40, 14 December 2026
 
 Enemy swings at the character, by the character's level at the time (COMBATANT_INFO) and the enemy's level, from
@@ -53,7 +97,9 @@ Shield or Redoubt up, defense as 5 x level plus the gap whose predicted misses (
 crits come closest to the counted ones, crit and hit from white swings. For the results in this section crits
 taken entered the defense fit only from enemies of level 40 and up; the section above replaced that rule. Costs are 0.9 of the logged
 cost (Benediction 5/5 in every COMBATANT_INFO). Ability damage comes from `ability_formulas` with the ranks a
-character of that level has learned, and the tooltips of the 9 December Zul'Farrak export. Spirit regeneration
+character of that level has learned, and the tooltips of the 9 December Zul'Farrak run exported on 14 December
+(snapshot 2 of the pinned save, `--restored`); the 9 December export written by the older exporter gives mana at
+the end 28% low. Spirit regeneration
 is min(0.25 x Spirit, 0.125 x Spirit + 6.25), the fit of the December snapshots' `GetManaRegen`. Camp Benefits'
 Mana Well gives 29 mana per 5 s at levels 47 to 49 by its tooltip and 20 to 21 in the 24 November log at levels
 36 to 39, so the script takes the session's recurring gain inside the five-second rule instead of the tooltip.
