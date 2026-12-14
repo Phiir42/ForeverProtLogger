@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.5.80
+
+- Auto switches to Survival below 50% of maximum health (was 35%) and no longer switches to Speed when solo
+  against an enemy 8 or more levels below. The hidden-mana Seal of Wisdom waits for a known time to live of 40 s
+  (was 8 s). The Save mana share (80%) and Build threat share (95%) are named constants.
+- `pipeline/switch_thresholds.py` replays recorded pulls with these switches at several thresholds. Other players'
+  recorded damage on each enemy is their threat (`pull_sim_report.rival_curve`, `Mob.rival`); `Result.at_risk`
+  and `Pull.rival_threat` count it. `sim_errors.pull_rows` and `log_sheet_replays.log_rows` take a `row_for`.
+
 ## 2026-12-14: lowest health in the replay rows
 
 - `sim_errors.replay_row` takes the log's lowest health and stores the trials' mean, 10th and 90th percentile and

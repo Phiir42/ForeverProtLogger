@@ -957,6 +957,23 @@ puts mana at the end of the November pulls 28% low.
 .\.venv\Scripts\python.exe pipeline\log_sheet_replays.py --template inputs\replay\zf_1209_template.json --sv inputs\sv-pinned\ForeverProtLogger.lua --logs "C:\Program Files (x86)\World of Warcraft\_forever_\Logs\WoWCombatLog-120626_202402.txt" --rows inputs\replay\log-1206.json
 ```
 
+## Auto objective switch thresholds (switch_thresholds.py)
+
+`pipeline/switch_thresholds.py` replays recorded pulls with the switches the addon's Auto objective makes
+(Survival below a share of maximum health, Sustain when party threat is low, Speed solo) at several thresholds,
+using the orders of `--rotation-data` (an installed RotationData.lua). With `--inputs` (a recorded export from
+`replay_exports.py`) and `--sv`, or with `--template`, `--sv` and `--logs` (as `log_sheet_replays.py`), it writes
+one row per pull to the single `--rows` file; `--runs` is trials per pull and policy (20), `--history` the
+dungeon history. Without either, `--rows` takes the row files and the report goes to `--out` or the screen; a
+pull in both an addon export and a log replay keeps the export's row. `--wisdom` with `--inputs` and `--sv`
+prints seal_planner's Seal of Wisdom against Fury comparison at 2 to 8% mana instead, and writes it to the one
+`--rows` file. Results: [parser validation](parser-validation.md#auto-objective-switch-thresholds-14-december-2026).
+
+```powershell
+.\.venv\Scripts\python.exe pipeline\switch_thresholds.py --rotation-data inputs\RotationData.lua --inputs inputs\replay\Zul_Farrak_20261209_0204_snap1.json --rows inputs\replay\switch-zf.json
+.\.venv\Scripts\python.exe pipeline\switch_thresholds.py --rows inputs\replay\switch-*.json --out inputs\replay\switch-report.md
+```
+
 ## Simulator error by mechanic (sim_errors.py)
 
 `pipeline/sim_errors.py` shows where the pull simulator and the log disagree. It works in two

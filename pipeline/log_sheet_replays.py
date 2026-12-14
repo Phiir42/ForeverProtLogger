@@ -445,8 +445,9 @@ def pull_setup(template, ch, m, ranks, trace, cond, lp, speed, dual):
     return setup, encounter, start, casts
 
 
-def group_rows(template, path, level, group, sessions, runs, seed=0):
-    """sim_errors rows for one level's pulls of one log. Each pull is replayed with values measured on the others."""
+def group_rows(template, path, level, group, sessions, runs, seed=0, row_for=None):
+    """sim_errors rows for one level's pulls of one log. Each pull is replayed with values measured on the others.
+    row_for replaces sim_errors.replay_row (same arguments)."""
     consts = template.consts
     dual = enemy_profiles.dual_wielders(enemy_profiles.replay_sample(sessions, {"per_pull": [{"log": path.name}]}))
     cast_ids = {i for lp in group for c in lp["casts"].values() for i in c["ids"]}
@@ -497,14 +498,14 @@ def group_rows(template, path, level, group, sessions, runs, seed=0):
             start = replace(start, health=setup.char["HP"] * health["start"] / health["max"])
         row = dict(native=lp, trace=trace, setup=setup, start=start)
         setup, start, low, _ = replay.replay_health(row)
-        rows.append(sim_errors.replay_row(trace, setup, encounter, start, casts, runs, seed, zone=lp["zone"], low=low,
-                                          log=lp["log"], index=lp["index"], when=lp["start"], level=level,
-                                          regen="log"))
+        rows.append((row_for or sim_errors.replay_row)(trace, setup, encounter, start, casts, runs, seed,
+                                                       zone=lp["zone"], low=low, log=lp["log"], index=lp["index"],
+                                                       when=lp["start"], level=level, regen="log"))
     return rows
 
 
-def log_rows(template, path, zones, sessions, runs, min_group=MIN_GROUP, out=sys.stdout):
-    """sim_errors rows for every measurable dungeon pull of one combat log."""
+def log_rows(template, path, zones, sessions, runs, min_group=MIN_GROUP, out=sys.stdout, row_for=None):
+    """sim_errors rows for every measurable dungeon pull of one combat log. row_for replaces sim_errors.replay_row."""
     path = Path(path)
     records = combatant_records(path, template.consts["character"]["guid"])
     pulls = log_pulls(path, template.consts, zones, records)
@@ -517,7 +518,7 @@ def log_rows(template, path, zones, sessions, runs, min_group=MIN_GROUP, out=sys
         if len(group) < min_group:
             print(f"  level {level}: {len(group)} pulls, fewer than {min_group} to measure from", file=out)
             continue
-        rows += group_rows(template, path, level, group, sessions, runs)
+        rows += group_rows(template, path, level, group, sessions, runs, row_for=row_for)
     return rows
 
 

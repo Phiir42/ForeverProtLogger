@@ -176,6 +176,23 @@ def recorded_heals(trace):
     return [h for h in trace.get("self_heals", ()) if h["amount"] > 0 and 0 <= h["t"] <= trace["length"]]
 
 
+def rival_curve(hits, end=None):
+    """The highest other player's cumulative threat on one enemy, from its recorded (second, source, damage) hits
+    by players and pets (rotation_observations other_damage). Threat is taken as equal to damage: class and stance
+    threat modifiers and healing threat are not in the log, and leaving them out overstates rogues (0.71 in
+    Classic) and understates a warrior in Defensive Stance, a judgement. None when nobody else hit it."""
+    if not hits:
+        return None
+    totals, top, times, curve = Counter(), 0.0, [], []
+    for t, source, amount in sorted(hits):
+        totals[source] += amount
+        if totals[source] > top:
+            top = totals[source]
+            times.append(t)
+            curve.append(top)
+    return ps.PartyDamage(tuple(times), tuple(curve), times[-1] if end is None else end, 0.0)
+
+
 def recorded_pull(trace, cond, setup, ids, own_mp5=0.0, attack_power=None, ap_per_dps=14, white_bases=(),
                   swing_seconds=None, behind_share=None, dual_wield=()):
     """(Setup, Encounter, Start, casts, notes) that replay one recorded pull (a rotation_observations timeline and
@@ -273,7 +290,8 @@ def recorded_pull(trace, cond, setup, ids, own_mp5=0.0, attack_power=None, ap_pe
             stuns=tuple(stuns.get(guid, ())),
             defender_armor=tuple(e.get("defender_armor") for e in swings[guid]),
             swing_bases=tuple(e.get("base") for e in swings[guid]),
-            swing_times=tuple(e["t"] for e in swings[guid]), killed_by_swing=guid in swing_kills)))
+            swing_times=tuple(e["t"] for e in swings[guid]), killed_by_swing=guid in swing_kills,
+            rival=rival_curve(t.get("other_damage")))))
     rows.sort(key=lambda r: r[:2])
     index = {guid: i for i, (_, _, guid, _) in enumerate(rows)}
     mobs = tuple(r[3] for r in rows)

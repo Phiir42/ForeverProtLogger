@@ -774,8 +774,11 @@ class StyledDisplay(StyledBase):
         g.setTarget(dict(name="Ghamoo-ra", level=25, guid="Creature-0-6827-48-11712-4887-00001",
                          classification="worldboss"))
         g.enter_combat()
-        self.assertIn("Speed", self.state().sub)
+        # Auto keeps Threat solo against a much lower enemy (switch_thresholds.py: Speed costs mana for no time).
+        self.assertIn("Threat", self.state().sub)
         self.assertIn("4 kills", self.state().sub)
+        g.slash("/fpl rotation objective speed")
+        self.assertIn("Speed", self.state().sub)
         self.assertEqual(self.state().name, "Holy Strike")
         self.assertIn("Then Seal of Fury, Judgement", self.notes())
         self.assertTrue(any("Reserve 200" in n for n in self.notes()))
