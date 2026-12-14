@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026-12-14: Exorcism comparisons
+
+- Compare two Exorcism priorities with skipping the spell against an eligible
+  target. Exorcism and Hammer of Justice use the same sampled fights on the PC.
+
 ## 0.5.77
 
 - Record readable creature types on target changes and combat entry. The export

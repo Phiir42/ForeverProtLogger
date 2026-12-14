@@ -1,5 +1,38 @@
 # parse_combatlog.py vs the stat-weight doc (2026-12-08)
 
+## Exorcism, 14 December 2026
+
+In 33 native logs the character completed 54 casts of rank 1, ten of rank 2
+and 25 of rank 3. There were 87 damage events. The two critical hits did
+357 and 351 damage against bases of 238 and 234. Rank 4 had a failed cast
+and no success. At level 49 the rank 4 tooltip (10312) showed 294 to 329
+Holy damage at 19 Holy power (six full snapshots), 314 to 349 at 67 (five)
+and 349 to 384 at 147 (nine). The instant spell coefficient 1.5 / 3.5
+predicts each endpoint within one point when starting at 67. Snapshot 174
+shows 212 mana, a 1.5 s global cooldown and a 15 s cooldown.
+
+`exorcism_comparison.py` used 40 paired trials from seed 400,000 for
+each complete dungeon pull with reproducible enemy death times. It assumes
+every focus is eligible and in range, uses Judgement's miss rate and normal
+Holy threat, and holds the other players' damage events fixed. The healer is
+simulated. Each row shows the level-weighted means with the usual order
+and with Exorcism last. The PC report also tests inserting it before the
+first Holy Strike or Consecration. On large packs both Exorcism and
+Consecration leave mana for Holy Shield.
+
+| Attackers | Pulls | Sessions | Weight | Exorcism | Damage taken | Lowest HP | Seconds | Threat/s | Damage/s | Ending mana |
+|---|---:|---:|---:|---|---:|---:|---:|---:|---:|---:|
+| 1 | 81 | 12 | 5.80 | Skip | 108.4 | 97.83% | 12.17 | 356.7 | 123.6 | 1,158.2 |
+| 1 | 81 | 12 | 5.80 | Last | 103.5 | 97.92% | 10.82 | 489.1 | 163.3 | 931.9 |
+| 2 to 4 | 260 | 15 | 56.80 | Skip | 1,407.8 | 80.25% | 30.76 | 498.9 | 163.4 | 255.8 |
+| 2 to 4 | 260 | 15 | 56.80 | Last | 1,417.9 | 80.22% | 30.62 | 527.7 | 172.1 | 142.0 |
+| 5 or more | 196 | 14 | 56.01 | Skip | 3,409.6 | 64.56% | 52.86 | 516.7 | 169.3 | 134.9 |
+| 5 or more | 196 | 14 | 56.01 | Last | 3,432.8 | 64.45% | 53.20 | 513.7 | 168.5 | 85.7 |
+
+The single-target threat gain needs an independent check on actual rank 4
+casts against eligible targets. The differences in damage taken are inside
+the eight percent replay margin. No live order changes.
+
 ## Creature type coverage, 14 December 2026
 
 Of 599 target records in the saved threat traces through snapshot 174, 410 supplied

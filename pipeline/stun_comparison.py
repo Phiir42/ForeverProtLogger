@@ -1,11 +1,9 @@
 """Compare a single Hammer of Justice on the first target with the same priority without it."""
-import argparse
 from dataclasses import replace
-from pathlib import Path
 from statistics import mean
 
-import gear_comparison as gc
-from gear_comparison import gear, history, ps, replay, rt
+import ability_comparison
+from gear_comparison import ps, replay
 
 
 class OpeningStun(ps.Priority):
@@ -60,12 +58,8 @@ def compare(cases, order, reserve, stun, runs, seed):
 
 
 def report(ch, sessions, runs, seed):
-    if not sessions:
-        raise ValueError("Need the character's dungeon history.")
     stun = spell_for(ch)
     level = ch.char["LEVEL"]
-    summaries = history.summarize(history.weigh(sessions, level), level)
-    cumulative = gc.rotation_orders(ch, sessions)
     lines = ["# Hammer of Justice on the first target", "",
              f"Level {level:g}. Cost {stun.cost:g} mana and one global cooldown. "
              f"{runs} paired trials per sampled fight, starting at seed {seed}.",
@@ -74,18 +68,7 @@ def report(ch, sessions, runs, seed):
              "Only melee attacks are delayed. No interruption, stun threat or change in enemy lifetime is assumed.",
              "", "The number of enemies is the rounded mean alive in each sampled pull. They remain until "
              "the end. All cases open with Seal of Fury paid. The comparison does not change live advice."]
-    for label in gear.PACKS:
-        band = cumulative["bands"].get(label)
-        if not band or band["faults"]:
-            continue
-        import live_encounters
-        choice = live_encounters.choice(band)
-        summary = summaries[label]
-        fight = dict(ch.fight, **summary["fight"])
-        fight.update(MOB_ARMOR=rt.af.mob_armor(fight["MOB_LVL"]), N_MOBS=summary["mobs"])
-        setup = gc.calibrated(replay.setup_for(ch, fight)[0], summary)
-        cases = [replay.described_pull(setup, fight, s["mobs"], s["seconds"], s["start"], first_death=1)
-                 for s in summary["shapes"]]
+    for label, summary, choice, cases in ability_comparison.bands(ch, sessions):
         order = choice["priority"]
         rows = compare(cases, order, choice["reserve"], stun, runs, seed)
         lines.extend(["", f"## {label}", "",
@@ -105,28 +88,5 @@ def report(ch, sessions, runs, seed):
     return "\n".join(lines) + "\n"
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--inputs", required=True, type=Path)
-    parser.add_argument("--sv", type=Path)
-    parser.add_argument("--report", type=Path)
-    parser.add_argument("--runs", type=int, default=40, help="Paired trials per fight, a computation limit")
-    parser.add_argument("--seed", type=int, default=0)
-    gear.history_argument(parser)
-    args = parser.parse_args()
-    try:
-        cfg = gear.fe.load_constants()
-        data = gear.model_modes.load_inputs(args.inputs)
-        db = gear.fe.load_sv(args.sv or data.get("saved_variables") or cfg["paths"]["saved_variables"])
-        sessions = history.history_sessions(args.history, cfg["character"]["guid"])
-        text = report(rt.Character(data, db, cfg), sessions, args.runs, args.seed)
-        if args.report:
-            gear.write_atomic(args.report, text)
-        else:
-            print(text, end="")
-    except (OSError, ValueError, gear.fe.Stop) as exc:
-        parser.error(str(exc))
-
-
 if __name__ == "__main__":
-    main()
+    ability_comparison.run(report, __doc__)

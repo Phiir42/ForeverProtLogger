@@ -39,6 +39,10 @@ STRIKE, SHIELD, GROUND = "Holy Strike", "Holy Shield", "Consecration"
 JUDGE, SWIFT = "Judgement", "Swift Judgement"
 HAMMER, GRAVE = "Hammer of Wrath", "Touch of the Grave"
 JUSTICE = "Hammer of Justice"
+EXORCISM = "Exorcism"
+# Instant spell, 1.5 / 3.5. Rank 4 tooltips change by 55 over 128 Holy power
+# at level 49. The two recorded rank 3 critical hits did 1.5 times normal damage.
+EXORCISM_COEFFICIENT = 3 / 7
 SEALS = (FURY, CRUSADER, WISDOM)
 JUDGEMENTS = (JUDGE, SWIFT)
 
@@ -92,7 +96,7 @@ HAMMER_MIN, HAMMER_MAX, HAMMER_COEFFICIENT, HAMMER_HEALTH = 286.0, 314.0, 3 / 7,
 EPS = 1e-9
 
 SOURCES = ("white", "seal", "judgement", "holy_strike", "consecration", "holy_shield", "ret_aura", "shield_spike",
-           "hammer", "grave", "other")
+           "hammer", "grave", "exorcism", "other")
 
 (_ARRIVE, _LEAVE, _DIE, _MOB_SWING, _SWING, _TICK, _WAKE, _CAST, _MANA, _MOVE, _EXTRA, _OTHER, _END, _HEAL, _TARGET,
  _FINISH, _HEALER, _FURY_CHANGE, _SELF_HEAL, _MAX_HEALTH, _SPECIAL_BLOCK, _SPECIAL_CONTACT) = range(22)
@@ -128,6 +132,7 @@ class Spell:
     extra_tick: float | None = None
     cast_time: float = 0.0
     stun_seconds: float | None = None  # conditional effect on generated swings, zero for a failed stun
+    holy_range: tuple | None = None  # Exorcism damage at zero Holy power
 
 
 @dataclass(frozen=True)
@@ -222,7 +227,7 @@ def threat_multipliers(setup, active):
     # Touch of the Grave is Shadow. Applying only the all-damage bonus is an unmeasured assumption.
     return dict(white=phys, seal=holy, judgement=holy, holy_strike=holy * t["HSTRIKE_THREAT"],
                 consecration=holy, holy_shield=holy * a["HS_THREAT"], ret_aura=holy, shield_spike=phys,
-                hammer=holy, grave=phys, other=phys)
+                hammer=holy, grave=phys, exorcism=holy, other=phys)
 
 
 def regen(setup):
@@ -291,6 +296,7 @@ class Mob:
     other_hits: tuple = ()
     swing_outcomes: tuple = ()  # diagnostic replay only, aligned with swing_times
     stuns: tuple = ()  # recorded [application, removal) in seconds, already reflected in swing_times
+    creature_type: str | None = None
 
 
 @dataclass(frozen=True)
@@ -652,6 +658,8 @@ class Pull:
         self.rng_grave = random.Random(seed * 3 + 4)
         self.policy = policy
         self.spells = setup.spells
+        if EXORCISM in self.spells:
+            self.rng_exorcism = random.Random(seed * 3 + 8)
         self.window = window
 
         self.level = c["LEVEL"]
@@ -927,6 +935,8 @@ class Pull:
             return self.focus is not None and not self.moving and now + EPS >= self.melee_from
         if name == HAMMER:
             return self.hammer_target() is not None
+        if name == EXORCISM:
+            return self._exorcism_target(self.focus, spell)
         if name == JUSTICE:
             # The comparison assumes the focus is within the tooltip's ten yards at melee range.
             return (spell.stun_seconds is not None and self.focus is not None and not self.moving
@@ -1343,6 +1353,22 @@ class Pull:
             self.health += heal - over
         self._deal(i, GRAVE_DAMAGE * self.max_hp, "grave")
 
+    def _exorcism_target(self, i, spell):
+        # English spellbook restriction. Unknown types cannot establish eligibility.
+        return (i is not None and self.state[i] == 1 and spell.holy_range is not None
+                and self.mobs[i].creature_type in ("Undead", "Demon"))
+
+    def _exorcism(self, i, spell):
+        # Judgement's miss rate is an assumption until there are rank 4 hits.
+        rng = self.rng_exorcism
+        if rng.random() < self.tables[i]["judge_miss"]:
+            return
+        amount = rng.uniform(*spell.holy_range) + EXORCISM_COEFFICIENT * (self.sp + self._bonus(i))
+        if rng.random() < self.spell_crit:
+            amount *= 1.5
+        self._deal(i, amount, "exorcism")
+        self._grave(i)
+
     def _hammer(self, i):
         """Hammer of Wrath's hit at the end of its cast. It crits for twice the damage on the Holy spell crit
         chance (8 of 68 casts in the logs, all at 2.0 times)."""
@@ -1470,7 +1496,13 @@ class Pull:
         if cooldown > 0:
             self.ready[family] = now + cooldown
             self._push(self.ready[family], _WAKE, family)
-        if name == JUSTICE and spell.stun_seconds:
+        if name == EXORCISM:
+            i = self.focus if target is None else target
+            if self._exorcism_target(i, spell):
+                self._exorcism(i, spell)
+            else:
+                self.issues.append((now, name, "unverified target or damage"))
+        elif name == JUSTICE and spell.stun_seconds:
             i = self.focus if target is None else target
             if i is not None and self.state[i] == 1 and self.mobs[i].swing_times is None:
                 self.stunned_until[i] = now + spell.stun_seconds

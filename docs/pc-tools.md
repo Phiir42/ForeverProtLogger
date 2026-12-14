@@ -537,14 +537,31 @@ Finds the best priority for a fight you describe, with every ability's threat fr
 
 `--mob-level`, `--mob-armor` and `--mobs` (default 1 2 3 5) set the enemies, and `--length` and `--start-mana` the pull (defaults: the export's median pull). `--recorded` uses the sheet with its buffs, and `--set KEY=VALUE ...` changes character or enemy values, such as `LEVEL=30 SP=120 MOB_RAW_HIT=500`. `--min-prevention 0.9` picks the highest-threat order that prevents at least 90% of the most damage any order prevents. `--shieldsworn` also runs each fight with the Shieldsworn talent. `--check EXPORT ...` compares the formula values with each export's log values. `--step` (default 0.5 s) and `--beam-width` (default 64) set the search, `--report` writes the result, and `--sv` overrides the SavedVariables path.
 
-## Hammer of Justice (`stun_comparison.py`)
+## Conditional abilities (`ability_comparison.py`, `exorcism_comparison.py`, `stun_comparison.py`)
+
+Both commands use the shared loader in `ability_comparison.py`. Pass the export
+with `--inputs`, override the save with `--sv` or the dungeon history with
+`--history`, choose paired trials per sample with `--runs` and the initial
+random seed with `--seed`. Use `--report` to write a file.
+
+### Exorcism
+
+Compare omitting Exorcism, using it before other direct damage spells and
+using it last. The target must be an Undead or Demon in range for this
+comparison to apply. The command reads the English tooltip and Holy power at
+the saved character level. The first table holds duration fixed. The second
+lets enemy death times change on complete pulls with reproducible killing
+blows. It includes the group healer and the recorded party's damage.
+
+```powershell
+.venv\Scripts\python pipeline\exorcism_comparison.py --inputs inputs\auto\Stranglethorn_Vale_20261213_0220_snap174_pooled.json --runs 40 --seed 400000 --report inputs\exorcism.md
+```
+
+### Hammer of Justice
 
 Compare one Hammer of Justice at the first melee opportunity or after the first Holy
-Shield with the same order without a stun. Supply the character export with `--inputs`.
-Use `--sv` to override its SavedVariables path and `--history` to change the default
-`inputs/auto/dungeon-history.json` for this character. Each pack size uses the
-level-weighted dungeon history. Set the trials per sample with `--runs` and the first
-random seed with `--seed`. Use `--report` to write the comparison instead of printing it.
+Shield with the same order without a stun. Each pack size uses the
+level-weighted dungeon history.
 
 ```powershell
 .venv\Scripts\python pipeline\stun_comparison.py --inputs inputs\auto\Stranglethorn_Vale_20261213_0220_snap174_pooled.json --runs 200 --seed 400000 --report inputs\hammer-of-justice.md

@@ -489,7 +489,8 @@ MEASURES = (
     ("Damage dealt", lambda o: sum(v for k, v in o["damage"].items() if k != "other"),
      lambda r: sum(v for k, v in r.damage_by_source.items() if k != "other")),
     *((SOURCE_NAMES[s], (lambda o, s=s: o["damage"][s]), (lambda r, s=s: r.damage_by_source[s]))
-      for s in ps.SOURCES if s != "other"),
+      # Exorcism is conditional on a supplied type and rank. Historical replays lack both.
+      for s in ps.SOURCES if s not in ("other", "exorcism")),
     ("Melee damage taken", lambda o: o["melee"], lambda r: r.taken["melee"]),
     ("Effective healing from recorded self-heals", lambda o: o["self_healing"],
      lambda r: r.healing.get("self", 0) - r.healing.get("self_over", 0)),
