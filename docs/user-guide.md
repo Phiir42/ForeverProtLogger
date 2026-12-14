@@ -84,6 +84,8 @@ A named boss needs a matching encounter ID, creature ID or name.
 
 Before combat, buttons glow for missing Righteous Fury, a blessing and the recommended paladin aura.
 The addon skips an aura another paladin supplies. Target a living enemy to highlight the next attack too.
+With an enemy targeted, a missing Righteous Fury, or one with under 5 minutes left, takes the Next line
+ahead of the opening seal. If a pull starts without it, it stays on the Next line until you cast it.
 
 During combat, a grey line explains the pull size and [objective](#rotation-objectives). In a party, a red
 line names an enemy attacking another player and suggests a Judgement to taunt it. This requires a readable

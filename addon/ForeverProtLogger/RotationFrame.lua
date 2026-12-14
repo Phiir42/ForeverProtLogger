@@ -461,7 +461,7 @@ local function same(st, last)
         return false
     end
     if not last or st.empty ~= last.empty or st.profile ~= last.profile or st.why ~= last.why
-        or st.casting ~= last.casting or st.opening ~= last.opening or st.pair ~= last.pair
+        or st.casting ~= last.casting or st.opening ~= last.opening or st.pair ~= last.pair or st.fury ~= last.fury
         or st.advisor ~= last.advisor or st.budget ~= last.budget or st.lead ~= last.lead
         or st.preview ~= last.preview or st.timers ~= last.timers
         or st.uncertain ~= last.uncertain or st.count ~= last.count or st.groundRank ~= last.groundRank
@@ -561,6 +561,12 @@ function V.render(st)
             setGlow(ui, false)
             ui.name:SetText(st.casting)
             ui.sub:SetText("Casting")
+        elseif st.fury then
+            ui.icon:SetTexture(iconOf("Righteous Fury"))
+            setGlow(ui, true)
+            ui.name:SetText("Righteous Fury")
+            ui.sub:SetText((st.fury == "pull" and "Missing since the pull began" or "Before the pull")
+                .. (st.pick and (", then " .. st.pick) or ""))
         elseif st.opening then
             ui.icon:SetTexture(iconOf(st.pick and idOf(st.pick) or ATTACK_ID))
             setGlow(ui, st.pick ~= nil)
