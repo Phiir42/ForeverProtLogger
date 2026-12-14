@@ -97,7 +97,9 @@ Shield or Redoubt up, defense as 5 x level plus the gap whose predicted misses (
 crits come closest to the counted ones, crit and hit from white swings. For the results in this section crits
 taken entered the defense fit only from enemies of level 40 and up; the section above replaced that rule. Costs are 0.9 of the logged
 cost (Benediction 5/5 in every COMBATANT_INFO). Ability damage comes from `ability_formulas` with the ranks a
-character of that level has learned, and the tooltips of the 9 December Zul'Farrak export. Spirit regeneration
+character of that level has learned, and the tooltips of the 9 December Zul'Farrak run exported on 14 December
+(snapshot 2 of the pinned save, `--restored`); the 9 December export written by the older exporter gives mana at
+the end 28% low. Spirit regeneration
 is min(0.25 x Spirit, 0.125 x Spirit + 6.25), the fit of the December snapshots' `GetManaRegen`. Camp Benefits'
 Mana Well gives 29 mana per 5 s at levels 47 to 49 by its tooltip and 20 to 21 in the 24 November log at levels
 36 to 39, so the script takes the session's recurring gain inside the five-second rule instead of the tooltip.
