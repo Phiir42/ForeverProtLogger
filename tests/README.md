@@ -54,6 +54,7 @@ expects.
 | `test_resistance.py` | Resistance in the model: it scales the logged magic damage of its school by the change in the average resisted. |
 | `test_target_effects.py` | Effects on the target: `fpl_export`'s aura tracking on mobs, the hits left out of the damage values, and `pipeline/target_effects.py`'s survey. Also the log scan's mark on swings taken under Iron Creed's aura. |
 | `test_fpl_refresh.py` | `pipeline/fpl_refresh.py`: choosing the run and the reference export, installing the tables, the upgrade plan step, and the watcher's retries, step timeouts and file-error guards. |
+| `test_fpl_service.py` | `pipeline/fpl_service.py`: the fast-forward on temporary git repositories, its undo when the fast tests fail, local changes and commits that stop an update, the refresh lock, the installed-addon comparison, the game's process names and the watcher's restart delays. |
 | `test_docs_flags.py` | Every command-line flag of a pipeline script is described in `docs/pc-tools.md` under the heading that names the script. |
 | `test_import_paths.py` | The pipeline and model modules the tests import come from this checkout. |
 | `local_data.py` | Tests use `inputs\sv-pinned\` first. The Zul'Farrak rotation comparison also checks `inputs\sv-backup\ForeverProtLogger*.lua` for one save containing both complete snapshots with matching IDs, hashes and character GUID. |

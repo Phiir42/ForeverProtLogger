@@ -16,7 +16,6 @@ upgrade plan are each left as they were when their step fails.
 import argparse
 from contextlib import contextmanager, ExitStack
 import datetime as dt
-import errno
 import collections
 import json
 import os
@@ -32,6 +31,7 @@ from uuid import uuid4
 import fpl_export as fe
 import defense_calibration
 from build_item_scores import write_atomic
+from checkout_lock import RefreshBusy, checkout_lock
 
 ROOT = Path(__file__).resolve().parents[1]
 WORK = ROOT / "inputs" / "auto"
@@ -236,32 +236,13 @@ def pool(exports, run_level, level, work=None, outdoor=False):
         return list(exports), f"Could not pool the other near-level runs. {exc}"
 
 
-class RefreshBusy(Exception):
-    """Another process is updating this checkout's calibration files or tables."""
-
-
 class SaveChanged(Exception):
     """The game saved again while the scripts were reading the character."""
 
 
-@contextmanager
 def refresh_lock():
-    """Serialize manual and scheduled builds. The operating system releases the lock on process exit."""
-    WORK.mkdir(parents=True, exist_ok=True)
-    with (WORK / "refresh.lock").open("a+b") as lock:
-        try:
-            if os.name == "nt":
-                import msvcrt
-                lock.seek(0)
-                msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
-            else:
-                import fcntl
-                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except OSError as exc:
-            if exc.errno not in (errno.EACCES, errno.EAGAIN, errno.EDEADLK):
-                raise
-            raise RefreshBusy("Another refresh is running in this checkout.") from exc
-        yield
+    """Serialize manual and scheduled builds and the code update (fpl_service.py)."""
+    return checkout_lock(WORK)
 
 
 def file_version(path):
@@ -825,10 +806,22 @@ def check_wisdom(cfg, pending, handled):
     return signature, handled
 
 
+def code_revision():
+    """The git trees of the folders whose code and data build the tables, or None outside a git checkout."""
+    try:
+        result = subprocess.run(["git", "rev-parse", "HEAD:pipeline", "HEAD:model", "HEAD:config"], cwd=ROOT,
+                                capture_output=True, text=True, creationflags=NO_WINDOW, timeout=60)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return " ".join(result.stdout.split()) if result.returncode == 0 else None
+
+
 def watch(sv, interval, refine, deploy=True):
-    """Refresh after each save: the file's modification time changed and then held still for one interval."""
+    """Refresh after each save: the file's modification time changed and then held still for one interval.
+    The saved state names the code that built the tables, so a watcher started on changed code refreshes the
+    current save again."""
     state = WORK / "state.json"
-    settings = dict(sv=str(Path(sv).resolve()), refine=refine, deploy=deploy)
+    settings = dict(sv=str(Path(sv).resolve()), refine=refine, deploy=deploy, code=code_revision())
     seen, failures = None, NO_FAILURES
     identity = None
     cfg = fe.load_constants()

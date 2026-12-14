@@ -731,11 +731,19 @@ Each refresh also rewrites the upgrade plan, `inputs\gear-plan.md`, from the sam
 .venv\Scripts\python pipeline\fpl_refresh.py --watch
 ```
 
-`--watch` keeps running and refreshes after each save of the SavedVariables, checking every `--interval` seconds (default 15). `--no-deploy` builds the tables without installing them, `--fast` skips the rotation search's second pass, and `--sv` names another SavedVariables file. `tools\install-refresh-task.ps1` registers `--watch` as a scheduled task at logon, and `-Remove` deletes it.
+`--watch` keeps running and refreshes after each save of the SavedVariables, checking every `--interval` seconds (default 15). `--no-deploy` builds the tables without installing them, `--fast` skips the rotation search's second pass, and `--sv` names another SavedVariables file. `tools\install-refresh-task.ps1` registers the hands-off service below, which runs `--watch`, as a scheduled task at logon, and `-Remove` deletes it.
 
 `tools\deploy.ps1` copies the addon into the game. `-Destination` is the installed addon folder (default: the `_forever_` AddOns folder under Program Files (x86)), and `-ScoreData`, `-RotationData` and `-AdviceData` name the generated tables to install instead of `inputs\ItemScoreData.lua`, `inputs\RotationData.lua` and `inputs\AdviceData.lua`. A table that doesn't exist yet is skipped; the addon then runs on what it ships with.
 
 After three failed refresh attempts the watcher waits for a new save. To retry the same save after correcting an error, restart the watcher. It remembers successful refreshes and saves without usable runs across restarts.
+
+## Hands-off service (`fpl_service.py`)
+
+The scheduled task from `tools\install-refresh-task.ps1` runs `pipeline\fpl_service.py` hidden from Windows logon, at below normal priority. It keeps `fpl_refresh.py --watch` running and starts it again if it stops; a watcher that stops within a minute of its start waits 1, 2, 4 and up to 30 minutes before the next start.
+
+While no `Wow*.exe` process runs, the service fetches the checkout's upstream branch every 10 minutes and once right after the game exits. When the branch has new commits that fast-forward the checkout and the tracked files have no local changes, it takes them, installs `pipeline\requirements.txt` and `tests\requirements-test.txt` again if either changed, and runs the fast tests (the refresh, the table loader, `deploy.ps1`, the addon in the mock and this service; about 35 s). If a test fails it moves the checkout back and doesn't try that commit again; the next new commit is tried. It then compares the installed addon with the checkout's files and runs `tools\deploy.ps1` when one differs, and restarts the watcher on the new code. The watcher's saved state names the code it built the tables with, so it rebuilds them from the current save without waiting for a new one. New addon files load at the next game launch. Nothing changes while the game is open, and a refresh in progress delays the update by two minutes.
+
+`--no-update` keeps the watcher running and leaves the code and the installed addon alone (`install-refresh-task.ps1 -NoUpdate`). Events go to `inputs\auto\service.log`, the watcher's own output to `inputs\auto\watcher.log`, and the latest update attempt, with the tail of any failed test run, to `inputs\auto\last-update.md`. A fetch that needs a password fails instead of waiting for one, so git must have stored credentials for the remote.
 
 ## Complete inventory sets
 
@@ -876,12 +884,12 @@ doesn't install the addon's own code: run `deploy.ps1` for that, once after an a
 ```powershell
 .\.venv\Scripts\python.exe pipeline\fpl_refresh.py            # once
 .\.venv\Scripts\python.exe pipeline\fpl_refresh.py --watch    # after every save (/reload or logout)
-.\tools\install-refresh-task.ps1                               # --watch at every Windows logon, hidden
+.\tools\install-refresh-task.ps1                               # service at every Windows logon, hidden
 .\tools\install-refresh-task.ps1 -Remove
 ```
 
 The game writes the save file only on `/reload` or logout, so a refresh follows those, and its result shows on the
-next `/reload`. The scripts run from this checkout, so keep it on a branch that has the model changes you want.
+next `/reload`. The scripts run from this checkout. The service keeps it at the newest commit of its upstream branch (see [hands-off service](#hands-off-service-fpl_servicepy)).
 
 ## Shared pack comparisons (live_encounters.py)
 
