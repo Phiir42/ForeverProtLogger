@@ -34,7 +34,7 @@ read_globals = {
     "LibStub", "MinimalSliderWithSteppersMixin", "Minimap", "NO", "NUM_BAG_SLOTS", "PixelUtil",
     "RETRIEVING_ITEM_INFO", "Settings", "StaticPopup_Show", "TRANSMOGRIFIED_HEADER",
     "TooltipDataProcessor", "TooltipUtil", "UIParent", "UISpecialFrames", "UnitAffectingCombat",
-    "UnitCanAttack", "UnitCastingInfo", "UnitChannelInfo", "UnitClassification",
+    "UnitCanAttack", "UnitCastingInfo", "UnitChannelInfo", "UnitClassification", "UnitCreatureType",
     "UnitDetailedThreatSituation", "UnitExists", "UnitGUID", "UnitHealth", "UnitHealthMax",
     "UnitHealthPercent", "UnitIsDead", "UnitIsPlayer", "UnitIsUnit", "UnitLevel", "UnitName",
     "UnitPower", "UnitPowerMax", "UnitPowerPercent", "UnitStat", "UnitThreatSituation",
