@@ -11,8 +11,14 @@
 #
 # kind: elixir, flask, food, drink, weapon, scroll, potion, kit.
 # group: consumables of one group are taken not to stack with each other; the buying order holds one per group.
-#   Elixir groups follow the Wowhead guide's elixir types. Whether Forever lets two of a group stack, or two of
-#   different groups (Elixir of Holy Power with Greater Arcane Elixir), is unconfirmed for most pairs.
+#   Elixir groups are Wowhead's Forever stacking guide (/forever/guide/consumables-elixirs-stacking-overview-guide,
+#   read 2026-12-14, tested with Wowsims): one elixir per stat, no battle or guardian split, and a school damage
+#   elixir (Elixir of Holy Power) is its own group on top of Greater Arcane Elixir. Elixir of the Phalanx conflicts
+#   with both the health and the armor group; it is listed under armor. Only one 2% crit bonus from elixirs counts
+#   (Mongoose, Grizzly); that overlap is not modelled.
+# class_buffs (below): stats a group member's class buff gives. An elixir or scroll that gives the same stat adds
+#   nothing for that stat (Wowhead's table names Fortitude, Arcane Intellect and Divine Spirit for elixirs; scrolls
+#   are taken to follow the same rule, unconfirmed), so consumables.py leaves that part of the effect out.
 # effect keys: the model's stat names ("Spell power", "Stamina", "Strength", "Agility", "Intellect", "Spirit",
 #   "Attack power", "Armor", "MP5", "Crit (1%)", "Spell crit (1%)"), and
 #   health         maximum health (not Stamina: Blessing of Kings doesn't multiply it)
@@ -20,54 +26,60 @@
 #   weapon_damage  damage added to each weapon swing
 #   heal, mana     restored per use
 #   An empty effect is a consumable the model has no value for (a damage proc); it is listed with its price.
-# minutes: how long one application lasts; kits are permanent (no minutes).
+# minutes: how long one application lasts; kits are permanent (no minutes). The 2026-12-11 hotfix raised every
+#   stat elixir that lasted 30 minutes to 1 hour and Winterfall Firewater from 20 to 30 minutes; the text fields
+#   keep the tooltips as read before it.
+
+# Judgement (Chris, 2026-12-14): he always groups with a priest, so Power Word: Fortitude is up.
+class_buffs:
+  Stamina: "Power Word: Fortitude"
 
 consumables:
   # ---- Elixirs: spell power ----
   - {name: Greater Arcane Elixir, item: 13454, buff: 17539, level: 47, kind: elixir, group: spell power, minutes: 60,
      effect: {Spell power: 35}, text: "Increases spell damage by up to 35 for 1 hour."}
-  - {name: Arcane Elixir, item: 9155, buff: 11390, level: 37, kind: elixir, group: spell power, minutes: 30,
+  - {name: Arcane Elixir, item: 9155, buff: 11390, level: 37, kind: elixir, group: spell power, minutes: 60,
      effect: {Spell power: 20}, text: "Increases spell damage by up to 20 for 30 min."}
-  - {name: Elixir of Holy Power, item: 21546, buff: 1310077, level: 40, kind: elixir, group: holy power, minutes: 30,
+  - {name: Elixir of Holy Power, item: 21546, buff: 1310077, level: 40, kind: elixir, group: holy power, minutes: 60,
      effect: {Spell power: 40}, text: "Increases spell Holy damage by up to 40 for 30 min.",
      note: "Holy only, which is all of your spell damage"}
   # ---- Elixirs: health and armor ----
-  - {name: Elixir of the Phalanx, item: 250329, buff: 1250920, level: 55, kind: elixir, group: health and armor,
-     minutes: 30, effect: {health: 400, armor: 500}, text: "Drink to gain 400 Maximum Health and 500 Armor. Lasts for 30 min."}
-  - {name: Elixir of Greater Fortitude, item: 250335, buff: 1250931, level: 55, kind: elixir, group: health and armor,
-     minutes: 30, effect: {health: 400}, text: "Drink to increase your maximum health by 400. Lasts for 30 min."}
-  - {name: Elixir of Fortitude, item: 250334, buff: 1250928, level: 45, kind: elixir, group: health and armor,
-     minutes: 30, effect: {health: 200}, text: "Drink to increase your maximum health by 200. Lasts for 30 min."}
-  - {name: Elixir of Greater Defense, item: 13445, buff: 11348, level: 43, kind: elixir, group: health and armor,
+  - {name: Elixir of the Phalanx, item: 250329, buff: 1250920, level: 55, kind: elixir, group: armor,
+     minutes: 60, effect: {health: 400, armor: 500}, text: "Drink to gain 400 Maximum Health and 500 Armor. Lasts for 30 min."}
+  - {name: Elixir of Greater Fortitude, item: 250335, buff: 1250931, level: 55, kind: elixir, group: health,
+     minutes: 60, effect: {health: 400}, text: "Drink to increase your maximum health by 400. Lasts for 30 min."}
+  - {name: Elixir of Fortitude, item: 250334, buff: 1250928, level: 45, kind: elixir, group: health,
+     minutes: 60, effect: {health: 200}, text: "Drink to increase your maximum health by 200. Lasts for 30 min."}
+  - {name: Elixir of Greater Defense, item: 13445, buff: 11348, level: 43, kind: elixir, group: armor,
      minutes: 60, effect: {armor: 450}, text: "Increases armor by 450 for 1 hour."}
-  - {name: Elixir of Defense, item: 8951, buff: 11349, level: 29, kind: elixir, group: health and armor,
+  - {name: Elixir of Defense, item: 8951, buff: 11349, level: 29, kind: elixir, group: armor,
      minutes: 60, effect: {armor: 250}, text: "Increases armor by 250 for 1 hour."}
   # ---- Elixirs: Strength, Agility, attack power ----
-  - {name: Elixir of Greater Strength, item: 9206, buff: 11405, level: 48, kind: elixir, group: strength or agility,
+  - {name: Elixir of Greater Strength, item: 9206, buff: 11405, level: 48, kind: elixir, group: strength,
      minutes: 60, effect: {Strength: 25}, text: "Increases your Strength by 25 for 1 hour."}
-  - {name: Elixir of Strength, item: 250349, buff: 1250984, level: 45, kind: elixir, group: strength or agility,
-     minutes: 30, effect: {Strength: 10}, text: "Drink to increase your Strength by 10. Lasts for 30 min."}
-  - {name: Elixir of the Grizzly, item: 250351, buff: 1250986, level: 55, kind: elixir, group: strength or agility,
-     minutes: 30, effect: {Strength: 25, "Crit (1%)": 2},
+  - {name: Elixir of Strength, item: 250349, buff: 1250984, level: 45, kind: elixir, group: strength,
+     minutes: 60, effect: {Strength: 10}, text: "Drink to increase your Strength by 10. Lasts for 30 min."}
+  - {name: Elixir of the Grizzly, item: 250351, buff: 1250986, level: 55, kind: elixir, group: strength,
+     minutes: 60, effect: {Strength: 25, "Crit (1%)": 2},
      text: "Drink to increase your Strength by 25 and chance to critically hit by 2%. Lasts for 30 min."}
-  - {name: Elixir of Brute Force, item: 13453, buff: 17537, level: 45, kind: elixir, group: strength or agility,
+  - {name: Elixir of Brute Force, item: 13453, buff: 17537, level: 45, kind: elixir, group: strength,
      minutes: 60, effect: {Strength: 18, Stamina: 18}, text: "Increases Strength and Stamina by 18 for 1 hour."}
-  - {name: Elixir of Greater Agility, item: 9187, buff: 11334, level: 38, kind: elixir, group: strength or agility,
+  - {name: Elixir of Greater Agility, item: 9187, buff: 11334, level: 38, kind: elixir, group: agility,
      minutes: 60, effect: {Agility: 25}, text: "Increases Agility by 25 for 1 hour."}
-  - {name: Elixir of the Mongoose, item: 13452, buff: 17538, level: 46, kind: elixir, group: strength or agility,
-     minutes: 30, effect: {Agility: 25, "Crit (1%)": 2},
+  - {name: Elixir of the Mongoose, item: 13452, buff: 17538, level: 46, kind: elixir, group: agility,
+     minutes: 60, effect: {Agility: 25, "Crit (1%)": 2},
      text: "Increases Agility by 25 and chance to get a critical hit by 2%. Lasts for 30 min."}
-  - {name: Winterfall Firewater, item: 12820, buff: 17038, level: 45, kind: elixir, group: strength or agility,
-     minutes: 20, effect: {Attack power: 35}, text: "Increases your melee attack power by 35 and size for 20 min."}
+  - {name: Winterfall Firewater, item: 12820, buff: 17038, level: 45, kind: elixir, group: attack power,
+     minutes: 30, effect: {Attack power: 35}, text: "Increases your melee attack power by 35 and size for 20 min."}
   # ---- Elixirs: mana ----
-  - {name: Greater Mageblood Elixir, item: 250341, buff: 1250948, level: 55, kind: elixir, group: mana, minutes: 30,
+  - {name: Greater Mageblood Elixir, item: 250341, buff: 1250948, level: 55, kind: elixir, group: mp5, minutes: 60,
      effect: {MP5: 20}, text: "Drink to regenerate 20 mana every 5 sec. Lasts for 30 min."}
-  - {name: Elixir of Wicked Regeneration, item: 250336, buff: 1250932, level: 55, kind: elixir, group: mana,
-     minutes: 30, effect: {MP5: 10}, text: "Drink to restore 9 health and 10 mana every 5 sec. Lasts for 30 min.",
+  - {name: Elixir of Wicked Regeneration, item: 250336, buff: 1250932, level: 55, kind: elixir, group: mp5,
+     minutes: 60, effect: {MP5: 10}, text: "Drink to restore 9 health and 10 mana every 5 sec. Lasts for 30 min.",
      note: "its 9 health per 5 s is not counted"}
-  - {name: Elixir of the Sages, item: 13447, buff: 17535, level: 38, kind: elixir, group: mana, minutes: 60,
+  - {name: Elixir of the Sages, item: 13447, buff: 17535, level: 38, kind: elixir, group: intellect, minutes: 60,
      effect: {Intellect: 18, Spirit: 18}, text: "Increases Intellect and Spirit by 18 for 1 hour."}
-  - {name: Elixir of Greater Intellect, item: 9179, buff: 11396, level: 37, kind: elixir, group: mana, minutes: 60,
+  - {name: Elixir of Greater Intellect, item: 9179, buff: 11396, level: 37, kind: elixir, group: intellect, minutes: 60,
      effect: {Intellect: 25}, text: "Increases Intellect by 25 for 1 hour."}
   # ---- Flasks ----
   - {name: Flask of the Titans, item: 13510, buff: 17626, level: 50, kind: flask, group: flask, minutes: 120,

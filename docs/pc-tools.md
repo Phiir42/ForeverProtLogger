@@ -657,6 +657,8 @@ The snapshot gives spent and unspent class points and does not identify Legacy p
 
 Values every consumable in `config\consumables.yaml` with the stat model on the export's character, in Stamina equivalents while its effect is up, and divides by what keeping it up costs per hour at Auctionator's last scanned prices. The report starts with what to buy in order: each row adds a consumable or puts a better one of the same group in its place, most value per gold per hour first. Elixirs, food, weapon oils, scrolls, potions and armor kits follow in full.
 
+A group holds the consumables that do not stack with each other. Elixirs are grouped by stat, as in Wowhead's Forever stacking guide: one elixir per stat counts, and a school damage elixir such as Elixir of Holy Power is a group of its own beside Greater Arcane Elixir. `class_buffs` in the same file names the stats your group's class buffs already give (Stamina from Power Word: Fortitude); that part of an elixir's or scroll's effect is left out, so a Scroll of Stamina has no value and Elixir of Brute Force counts its Strength only. Food and alcohol keep theirs.
+
 ```powershell
 .venv\Scripts\python pipeline\consumables.py --inputs inputs\auto\Zul_Farrak_20261209_0204_snap49.json --report inputs\consumables.md
 ```
