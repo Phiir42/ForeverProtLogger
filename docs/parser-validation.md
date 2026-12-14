@@ -1,5 +1,52 @@
 # parse_combatlog.py vs the stat-weight doc (2026-12-08)
 
+## Replays with the sheet of their day, 14 December 2026
+
+A replay needs an export, and an export needed a whole snapshot. The addon keeps the newest 20 snapshots whole
+and slims the rest, so on 14 December snapshots #1 to #156 of the live save were slimmed. The replays checked so
+far used exports made with snapshot #152 (level 49, 13 December) for pulls fought at level 48. Once #152 was
+slimmed those exports stopped loading as well: of the 124 pulls they held, only the 17 of the pinned
+Zul'Farrak export could still be replayed. Five runs that the addon recorded were never exported at all (The
+Hinterlands 12 December 22:22, Badlands, Dustwallow Marsh, Western Plaguelands, Durotar).
+
+A slimmed snapshot keeps its stats, ranked talents, auras and equipped item strings. The addon's text archive
+(`DB.texts`, 157 item, 72 aura, 106 talent and spell texts in the 14 December save, not pruned) keeps every version
+of every text with the first and last snapshot it was seen in. `fpl_sv.fill_for_replay` gives the snapshot back
+what the export reads: item tooltips by item string (where two versions cover the snapshot they differ only by
+set lines the client had not loaded, such as "Set:" against "Set: +100 Armor.", so the longer one is taken), aura
+texts by spell ID, talent texts by entry and rank, spell tooltips by the version first seen at a snapshot of the
+same level, spell power and talents, and spell costs and cooldowns from a whole snapshot's record of the same
+spell ID. A spell tooltip with no such version is taken from another spell power, marked, kept out of the tooltip
+coefficient fit, and its base damage is computed at the spell power it was read at.
+
+Check of the fill: whole snapshot #160, slimmed in the script the way `Snap.slimOld` does it and filled, exported
+the 11 December Blackfathom Deeps pulls with the same values as the whole snapshot in every field but the item
+link text and the bag list (2,997 fields). For #166 the tooltip coefficient fits differ, since none of its spell
+tooltips has a unique version at its spell power; the character, talents and items are the same.
+
+`pipeline/replay_exports.py` exported 13 runs from the live and the pinned save, each with the newest snapshot
+at or before its first pull: 207 pulls, 200 trials each, `sim_errors.py` rows.
+
+| Measure | 124 pulls, sheet #176 | Same 124, sheet of the day | 83 new pulls, sheet of the day |
+| --- | ---: | ---: | ---: |
+| Melee damage taken | -0.8% (z -0.5) | -0.5% (z -0.3) | -4.1% (z -1.5) |
+| Dodges | +11.6% (z +1.8) | +10.0% (z +1.5) | -1.3% (z -0.1) |
+| Parries | +9.7% (z +1.6) | +8.0% (z +1.4) | +5.4% (z +0.6) |
+| Crits taken | -21.5% (z -2.3) | -19.0% (z -2.0) | -9.0% (z -0.8) |
+| Damage dealt | -1.1% (z -1.9) | -1.2% (z -2.1) | +0.3% (z +0.4) |
+| Modeled threat | -1.3% (z -2.2) | -1.3% (z -2.4) | +0.1% (z +0.1) |
+| Mana at the end | +0.5% (z +0.6) | +0.5% (z +0.6) | -0.8% (z -0.8) |
+
+The sheet of the day changes little against the 13 December sheet: avoidance and crits taken move slightly toward
+the log, the rest stays within 0.5 points. The 83 pulls the simulator had not been checked against before
+(Hinterlands 55, Badlands 15, Dustwallow Marsh 7, Durotar 5, Western Plaguelands 1) agree as well as the old set.
+One group does not: the 5 Durotar pulls (enemies 30 or more levels below) take 92% less melee damage in the
+replay than in the log (z -10.7), a few hits on a small sample that the 6+ levels below band (-7.7%, z -1.7)
+mostly absorbs. The full report is `sim_errors.py --rows` over the 13 row files.
+
+Not recovered: pulls before 9 December (about 1,000 dungeon pulls in the logs from 7 November on) have no addon
+record and no snapshot, and outdoor pulls where the log's pull covers under 25% of the addon's (Stranglethorn
+Vale 8 of 10 on 13 December, Western Plaguelands 12 of 13) stay unmatched.
 ## Crit against lower-level enemies, 14 December 2026
 
 `pipeline/level_crit.py` over the 34 native logs of 7 November to 14 December. The enemy's level is the advanced

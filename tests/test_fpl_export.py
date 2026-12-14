@@ -352,6 +352,17 @@ class TooltipSeries(unittest.TestCase):
         self.assertNotIn("coef", t)
 
 
+    def test_a_tooltip_from_another_spell_power_is_left_out(self):
+        snaps = [snap_with(1, 47, 83, 118, 127), snap_with(3, 47, 67, 112, 121), snap_with(4, 47, 67, 118, 127),
+                 snap_with(5, 48, 67, 115, 124)]
+        snaps[2]["spellbook"]["spells"][0]["tooltip_inferred"] = True       # read at 83, filled into #4 at 67
+        t = fe.tooltip_series(snaps, snaps[-1], self.consts())["Judgement of Fury"]
+        self.assertNotIn("note", t)
+        self.assertAlmostEqual(t["coef"], 6 / 16)
+        snaps[-1]["spellbook"]["spells"][0]["tooltip_inferred"] = True
+        self.assertNotIn("Judgement of Fury", fe.tooltip_series(snaps, snaps[-1], self.consts()))
+
+
 class SlopeAndErrors(unittest.TestCase):
     def test_slope_fit(self):
         b, a, se, nx = fe.slope_fit([(0, 1), (1, 3), (2, 5)])
@@ -1233,6 +1244,63 @@ class SlimSnapshots(unittest.TestCase):
         self.assertEqual(lp["_snapshot"], 2)
         self.assertNotIn("_no_weapon_why", lp)
         self.assertEqual(lp["_ranks"]["Holy Strike"], ("Rank 3", "snapshot #2"))
+
+    def replay_db(self):
+        """Snapshot #3 whole, #2 slimmed as the addon does it, and the text archive the addon kept for both."""
+        tip = lambda *lines: [dict(l=t) for t in lines]
+        helm = dict(slot=1, item_string="item:8", stats={"STAMINA": 10})
+        fury = dict(spell_id=20, name="Seal of Fury", rank="Rank 5")
+        whole = dict(id=3, time=300, complete=True, stats=dict(GetSpellBonusDamage=[0, 80]), header=dict(level=49),
+                     auras=[dict(spell_id=50, name="Well Fed", tooltip=tip("Stamina increased by 10."))],
+                     talents=dict(nodes=[dict(name="Redoubt", entry_id=7, rank=5, desc_rank="30% block")]),
+                     spellbook=dict(spells=[dict(fury, tooltip=tip("Fury 30"), cost=[dict(cost=126, type=0)],
+                                                 base_cd=[0, 1500])]),
+                     equipped=[dict(helm, tooltip=tip("Helm", "Set: +100 Armor."))])
+        slim = dict(id=2, time=200, complete=True, slim=True, stats=dict(GetSpellBonusDamage=[0, 70]),
+                    header=dict(level=49), spell_ids="20,21", auras=[dict(spell_id=50, name="Well Fed")],
+                    talents=dict(nodes=[dict(name="Redoubt", entry_id=7, rank=5)]), equipped=[dict(helm)])
+        one = dict(id=1, time=100, complete=True, slim=True, stats=dict(GetSpellBonusDamage=[0, 60]),
+                   header=dict(level=49), talents=dict(nodes=[dict(name="Redoubt", entry_id=7, rank=5)]))
+        texts = dict(
+            item={"a": dict(item_string="item:8", lines=tip("Helm", "Set:"), first=1, last=3),
+                  "b": dict(item_string="item:8", lines=tip("Helm", "Set: +100 Armor."), first=2, last=3)},
+            aura={"a": dict(spell_id=50, name="Well Fed", lines=tip("Stamina increased by 10."), first=1, last=3)},
+            talent={"a": dict(entry_id=7, rank=5, name="Redoubt", desc_rank="30% block", first=1, last=3)},
+            spell={"a": dict(spell_id=20, name="Seal of Fury", rank="Rank 5", lines=tip("Fury 25"), first=1, last=2),
+                   "b": dict(spell_id=20, name="Seal of Fury", rank="Rank 5", lines=tip("Fury 30"), first=2, last=3),
+                   "c": dict(spell_id=21, name="Holy Strike", rank="Rank 6", lines=tip("15 Mana", "Strike 40"),
+                             first=1, last=2),
+                   "d": dict(spell_id=21, name="Holy Strike", rank="Rank 6", lines=tip("15 Mana", "Strike 41"),
+                             first=1, last=2)})
+        return dict(texts=texts, settings=dict(keep_texts=3000)), [one, slim, whole]
+
+    def test_fill_for_replay_completes_a_slimmed_sheet_from_the_archive(self):
+        db, snaps = self.replay_db()
+        fe.restore_slimmed(db, snaps)
+        slim = snaps[1]
+        self.assertIsNone(slim["equipped"][0].get("tooltip"))            # two versions cover #2
+        got = fe.fill_for_replay(db, snaps, slim)
+        self.assertEqual(slim["equipped"][0]["tooltip"], [dict(l="Helm"), dict(l="Set: +100 Armor.")])   # longest
+        self.assertEqual(slim["auras"][0]["tooltip"], [dict(l="Stamina increased by 10.")])
+        self.assertEqual(slim["talents"]["nodes"][0]["desc_rank"], "30% block")
+        book = {s["name"]: s for s in slim["spellbook"]["spells"]}
+        # Fury: "Fury 30" was first seen at #2 (70 spell power); Strike: neither version was first seen at #2's power.
+        self.assertEqual(book["Seal of Fury"]["tooltip"], [dict(l="Fury 30")])
+        self.assertNotIn("tooltip_inferred", book["Seal of Fury"])
+        self.assertTrue(book["Holy Strike"]["tooltip_inferred"])
+        self.assertEqual(book["Holy Strike"]["tooltip_sp"], 60)
+        self.assertEqual(book["Seal of Fury"]["cost"], [dict(cost=126, type=0)])          # same spell ID, whole #3
+        self.assertEqual(book["Holy Strike"]["cost"][0]["cost"], 15)                      # from the tooltip
+        self.assertEqual(got["items_covering"], 1)
+        self.assertEqual(fe.pick_snapshot(snaps, 2, restored=True)["id"], 2)
+        with self.assertRaisesRegex(fe.Stop, "snapshot #2 was slimmed"):
+            fe.pick_snapshot(snaps, 2)                                     # an export without --restored refuses it
+        self.assertIsNone(fe.fill_for_replay(db, snaps, snaps[2]))        # a whole snapshot is left alone
+
+    def test_fill_for_replay_needs_every_equipped_item_in_the_archive(self):
+        db, snaps = self.replay_db()
+        snaps[1]["equipped"].append(dict(slot=2, item_string="item:9"))
+        self.assertIsNone(fe.fill_for_replay(db, snaps, snaps[1]))
 
     def test_the_export_names_slimmed_snapshots(self):
         # check of a1b4ac8..be14061 (f3a9f7c): only the printout named them, and only for the coefficients

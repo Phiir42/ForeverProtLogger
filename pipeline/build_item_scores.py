@@ -54,6 +54,8 @@ def saved_character(data, db, consts):
     desc = data["snapshot"]
     snaps = fe.snapshots(db)
     fe.restore_slimmed(db, snaps)          # an export made before the addon slimmed its snapshot still checks
+    if desc.get("filled_for_replay") is not None:       # fpl_export --restored: a replay of the pulls of its day
+        fe.fill_for_replay(db, snaps, next((s for s in snaps if s.get("id") == desc["id"]), {}))
     snap = fe.pick_snapshot(snaps, desc["id"], restored=True)
     if (not snap.get("complete") or not desc.get("hash") or snap.get("hash") != desc["hash"]
             or snap.get("date") != desc["date"] or fe.level_of(snap) != desc["level"]

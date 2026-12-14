@@ -44,6 +44,12 @@ class RankBasesTest(unittest.TestCase):
         # No downrank penalty: rank 1 keeps the full coefficient, so its base is its own tooltip less the same amount.
         self.assertAlmostEqual(low["tick"], (16 + 81) / 8 - 0.0406 * 147)
 
+    def test_a_tooltip_read_at_another_spell_power_uses_that_power(self):
+        book = [dict(s, tooltip_sp=100) if s["name"] == "Holy Shield" else s for s in spellbook()]
+        bases = af.rank_bases(book, 147)
+        self.assertAlmostEqual(bases["Holy Shield"][2]["per_block"], 99 - 0.0625 * 100)
+        self.assertAlmostEqual(bases["Holy Strike"][6]["holy"], 52.5 - 0.1875 * 147)
+
     def test_unreadable_tooltip_is_left_out(self):
         bases = af.rank_bases([dict(name="Holy Strike", rank=1, tooltip="no numbers")], 0)
         self.assertEqual(bases, {})

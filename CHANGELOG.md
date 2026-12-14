@@ -1,5 +1,14 @@
 # Changelog
 
+## 2026-12-14: replays with the sheet of their day
+
+- `fpl_export.py --restored` accepts a snapshot the addon slimmed. `fpl_sv.fill_for_replay` fills its item, aura,
+  talent and spell texts from the addon's text archive and its spell costs from whole snapshots. Such exports are
+  for replays only.
+- `pipeline/replay_exports.py` exports every recorded run of one or more save files with the newest snapshot at or
+  before the run, for `sim_errors.py` and `pull_sim_report.py --validate`.
+- The tooltip coefficient fit leaves out a spell tooltip read at another spell power, and `rank_bases` takes such a
+  tooltip's base damage at the spell power it was read at.
 ## 2026-12-14: crit against lower-level enemies
 
 - `pull_sim` adds the enemy-level crit term (0.04% per skill point, `pull_rules.LEVEL_CRIT_PER_POINT`) to Holy

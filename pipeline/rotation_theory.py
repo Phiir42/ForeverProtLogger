@@ -44,7 +44,8 @@ def all_ranks(snap):
     for s in gear.fe.as_list((snap.get("spellbook") or {}).get("spells")):
         if isinstance(s, dict) and s.get("name") in (*af.RANK_LEVELS, "Retribution Aura"):
             out.append(dict(name=s["name"], rank=gear.fe.rank_no(s.get("rank")) or 1, spell_id=s.get("spell_id"),
-                            mana_cost=gear.fe.mana_cost(s), tooltip=gear.fe.spell_text(s)))
+                            mana_cost=gear.fe.mana_cost(s), tooltip=gear.fe.spell_text(s),
+                            **({"tooltip_sp": s["tooltip_sp"]} if s.get("tooltip_sp") is not None else {})))
     return out
 
 
