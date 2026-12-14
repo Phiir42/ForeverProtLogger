@@ -337,13 +337,18 @@ Open, in the order they matter for the rotation advice:
 4. The global cooldown is 1.30 s under 15% haste in the Wailing Caverns log. The simulator shortens it with
    haste. `rotation_search.py` and the rate model use 1.5 s.
 5. White swing crits take Classic's level term in the simulator's formula table and not in the rate model.
-6. Not modeled: Exorcism damage, Touch of the Grave's heal in the survival objective and its threat, the
+6. The group's healer is in the simulator (`Encounter.healer`, fitted as `incoming_healing.GROUP_HEALER`), but no
+   report or objective attaches it yet. Using lowest health or healer mana in survival is the owner's decision.
+   The held-out check runs 14% low on healer mana and Renew casts (the December healer used Renew more often).
+   Self-heals other than Touch of the Grave (Lay on Hands, potions, Krol'dok Resolve) are replayed from the log
+   in the healer check but not modeled.
+7. Not modeled: Exorcism damage, Touch of the Grave's heal in the survival objective and its threat, the
    level rule behind that heal, enemy spell damage in a described pull, resists, Windfury
    Totem (a replay repeats its logged attacks). Krol'dok and Badlands have no export with a matching log.
    The rate model and `encounter_scores.py` do not know dual wielding enemies; the simulator does.
    `sim_errors.py` still lists Sandfury Shadowhunter crits and Consecration on one attacker
    ([parser validation](../docs/parser-validation.md#simulator-error-by-mechanic-and-group-13-december-2026)).
-7. The model's built-in `HS_BLOCK` and `REDOUBT` are the tooltips' 0.30 and `SPIKE_PER_BLOCK` is pooled with
+8. The model's built-in `HS_BLOCK` and `REDOUBT` are the tooltips' 0.30 and `SPIKE_PER_BLOCK` is pooled with
    hidden blocks; `BEHIND` and `SPIKE_PER_BLOCK` were counted without neutral attackers.
 
 ## Rotation display (Claude Code)

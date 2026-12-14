@@ -86,7 +86,14 @@ EPS = 1e-9
 SOURCES = ("white", "seal", "judgement", "holy_strike", "consecration", "holy_shield", "ret_aura", "shield_spike",
            "hammer", "grave", "other")
 
-_ARRIVE, _LEAVE, _DIE, _MOB_SWING, _SWING, _TICK, _WAKE, _CAST, _MANA, _MOVE, _EXTRA, _OTHER, _END, _HEAL, _TARGET, _FINISH = range(16)
+(_ARRIVE, _LEAVE, _DIE, _MOB_SWING, _SWING, _TICK, _WAKE, _CAST, _MANA, _MOVE, _EXTRA, _OTHER, _END, _HEAL, _TARGET,
+ _FINISH, _HEALER) = range(17)
+
+# The group's healer (docs/parser-validation.md, "Healing received from the group"). Renew's ticks: 2,450 gaps
+# between ticks of one cast on the character, median 3.000 s (10th to 90th percentile 2.991 to 3.009); 5 ticks on
+# most of 703 casts. Renew is an instant and takes the healer's global cooldown (tooltip).
+HOT_TICKS, HOT_EVERY = 5, 3.0
+HEALER_GCD = 1.5
 
 
 def gcd_scale(char):
@@ -215,6 +222,103 @@ class Mob:
 
 
 @dataclass(frozen=True)
+class Healer:
+    """The group's healer as it treats you. It starts a direct heal when the share of your maximum health that it
+    expects to be missing when the heal lands reaches a threshold drawn from `start_deficit`, and the heal lands
+    `cast` seconds later for a share of your maximum health drawn from `size`. The expected share is the missing
+    share now plus the damage you took in the last `lookback` seconds, at that rate over the cast time (0: the
+    missing share now). It puts a heal over time on you (HOT_TICKS ticks HOT_EVERY seconds apart, `hot` of your
+    maximum health in all) when the missing share reaches a draw from `hot_deficit` and none is running, with
+    chance `hot_chance`; when it passes one over it waits for its next direct heal. A direct heal that is due goes
+    first. Each threshold is drawn again after the cast it started. The tuples are quantiles at equal steps of
+    probability from 0 to 1 (draw_quantile). heal_mana and hot_mana are one cast's share of the healer's mana pool.
+    The thresholds are measured with the healer also healing others, so they include that delay.
+    pipeline/incoming_healing.py fits these from recorded pulls."""
+    start_deficit: tuple
+    size: tuple
+    cast: float = 2.5
+    lookback: float = 0.0
+    hot_deficit: tuple = ()
+    hot: float = 0.0
+    hot_chance: float = 1.0
+    heal_mana: float = 0.0
+    hot_mana: float = 0.0
+
+
+def draw_quantile(quantiles, rng):
+    """A value from a distribution given as quantiles at equal steps of probability, interpolated linearly."""
+    n = len(quantiles)
+    if n == 1:
+        return quantiles[0]
+    x = rng.random() * (n - 1)
+    k = min(int(x), n - 2)
+    return quantiles[k] + (quantiles[k + 1] - quantiles[k]) * (x - k)
+
+
+class HealerState:
+    """What the healer is doing during one run. took() records damage you take; act() is called whenever your health
+    drops or a heal lands and returns the events the healer's decision schedules: (second, "heal", "tick" or
+    "free", amount)."""
+
+    def __init__(self, healer, max_hp, rng):
+        self.h, self.max_hp, self.rng = healer, max_hp, rng
+        self.busy = 0.0
+        self.hot_end = -math.inf
+        self._next_heal()
+        self.hot_at = draw_quantile(healer.hot_deficit, rng) if healer.hot_deficit and healer.hot > 0 else math.inf
+        self.mana = 0.0
+        self.casts = dict(heal=0, hot=0)
+        self.recent = deque()
+        self.recent_sum = 0.0
+
+    def _next_heal(self):
+        self.size = draw_quantile(self.h.size, self.rng)
+        self.heal_at = draw_quantile(self.h.start_deficit, self.rng)
+
+    def took(self, now, amount):
+        if self.h.lookback > 0:
+            self.recent.append((now, amount))
+            self.recent_sum += amount
+
+    def expected(self, now, missing):
+        """The share of maximum health the healer expects to be missing when a heal started now lands."""
+        h = self.h
+        if h.lookback <= 0:
+            return missing
+        while self.recent and self.recent[0][0] < now - h.lookback:
+            self.recent_sum -= self.recent.popleft()[1]
+        return missing + self.recent_sum / h.lookback * h.cast / self.max_hp
+
+    def act(self, now, health):
+        if now + EPS < self.busy:
+            return []
+        h, missing = self.h, 1 - health / self.max_hp
+        if self.expected(now, missing) >= self.heal_at:
+            self.busy = now + h.cast
+            size = self.size
+            self._next_heal()
+            if self.hot_at == math.inf and h.hot_deficit and h.hot > 0:
+                self.hot_at = draw_quantile(h.hot_deficit, self.rng)
+            self.mana += h.heal_mana
+            self.casts["heal"] += 1
+            return [(self.busy, "heal", size * self.max_hp)]
+        if missing >= self.hot_at and now + EPS >= self.hot_end:
+            if self.rng.random() >= h.hot_chance:
+                # Passed over until the healer's next direct heal.
+                self.hot_at = math.inf
+                return []
+            self.busy = now + HEALER_GCD
+            self.hot_end = now + HOT_TICKS * HOT_EVERY
+            self.hot_at = draw_quantile(h.hot_deficit, self.rng)
+            self.mana += h.hot_mana
+            self.casts["hot"] += 1
+            tick = h.hot * self.max_hp / HOT_TICKS
+            # A wake when the global cooldown ends, so a heal that is due then is not left until the next hit.
+            return [(now + HOT_EVERY * (k + 1), "tick", tick) for k in range(HOT_TICKS)] + [(self.busy, "free", 0.0)]
+        return []
+
+
+@dataclass(frozen=True)
 class Encounter:
     """A pull: its enemies in the order the group kills them, and what happens around you.
 
@@ -226,7 +330,8 @@ class Encounter:
     runs on while you move, so the share of white swings this costs is smaller (swings_lost). no_melee lists fixed
     (start, end) windows without your melee instead (a recorded pull). switch_seconds is the time without melee
     after your target dies. ground_share is the chance a Consecration tick reaches an enemy in it.
-    heal_per_second is the group's healing on you; with it a run tracks your health.
+    heal_per_second is the group's healing on you at a steady rate, and healer the group's healer (Healer); with
+    either a run tracks your health.
     mana_events are (second, mana) gains from outside the model. extra_hits are the seconds of landed melee
     attacks from outside the model (a Windfury Totem's): each brings the seal's hit on the kill target.
     behind_share is the chance that an enemy swings from outside your front 180 degrees; such a swing can miss,
@@ -243,6 +348,7 @@ class Encounter:
     switch_seconds: float = 0.0
     ground_share: float = 1.0
     heal_per_second: float | None = None
+    healer: Healer | None = None
     mana_events: tuple = ()
     extra_hits: tuple = ()
     behind_share: float = 0.0
@@ -276,6 +382,7 @@ class Start:
     bulwark_pool: float = 0.0
     forbearance_left: float = 0.0
     grave_left: float = 0.0
+    health: float | None = None   # your health when the pull opens; None is full
 
 
 @dataclass
@@ -288,8 +395,11 @@ class Result:
     any `window` seconds. at_risk is the enemy-seconds a group member's threat was above 110% of yours.
     low_mana is the time spent unable to afford the cheapest ability on the global cooldown. healing holds
     Touch of the Grave's heals: grave is what the 5% of maximum health came to, grave_over the part above full
-    health when health is tracked. by_mob holds each enemy's swings at you in encounter order: swings, miss, dodge,
-    parry, block, crit and crush counts, raw (before armor) and taken (after block and absorbs)."""
+    health when health is tracked. With a healer it also holds healer and hot (the healer's direct heals and
+    heal over time, overheal included), healer_over and hot_over, healer_mana (the share of the healer's mana
+    pool spent) and healer_casts. health_min is the lowest health when health is tracked. by_mob holds each
+    enemy's swings at you in encounter order: swings, miss, dodge, parry, block, crit and crush counts, raw
+    (before armor) and taken (after block and absorbs)."""
     seconds: float
     threat: float
     threat_by_mob: list
@@ -313,6 +423,7 @@ class Result:
     enemy_seconds: float = 0.0
     healing: dict = field(default_factory=dict)
     by_mob: list = field(default_factory=list)
+    health_min: float | None = None
 
 
 def fixed_table(values):
@@ -591,9 +702,17 @@ class Pull:
         self.low_mana = 0.0
         gcd_costs = [s.cost for s in self.spells.values() if s.gcd and s.cost > 0]
         self.cheapest = min(gcd_costs) if gcd_costs else 0.0
-        self.health = c["HP"] if encounter.heal_per_second is not None else None
+        tracked = encounter.heal_per_second is not None or encounter.healer is not None
+        self.health = (c["HP"] if start.health is None else min(c["HP"], start.health)) if tracked else None
+        self.health_min = self.health
         self.died_at = None
         self.healing = dict(grave=0.0, grave_over=0.0)
+        # Its own stream, so that two ways of playing one seed meet the same healer decisions.
+        self.healer = (HealerState(encounter.healer, c["HP"], random.Random(seed * 3 + 5))
+                       if encounter.healer is not None else None)
+        if self.healer:
+            self.healing.update(healer=0.0, healer_over=0.0, hot=0.0, hot_over=0.0, healer_mana=0.0,
+                                healer_casts=0.0)
 
         # Events at the same second run in the order they are pushed: a stretch without melee that starts with
         # the pull has to be in force before the first enemy arrives.
@@ -611,6 +730,9 @@ class Pull:
                 self._push(when, _HEAL, (i, amount, source))
         for when, amount in encounter.mana_events:
             self._push(when, _MANA, amount)
+        if self.healer:
+            # A pull that opens with health missing gets a look from the healer before the first hit.
+            self._push(0.0, _HEALER, ("free", 0.0))
         for when, name, target in casts:
             self._push(when, _CAST, (name, target))
         for when, amount in encounter.other_hits:
@@ -740,7 +862,7 @@ class Pull:
             self.mana_gained["regen"] += self.mana - before
         if self.mana < self.cheapest:
             self.low_mana += dt
-        if self.health is not None and self.died_at is None:
+        if self.health is not None and self.died_at is None and self.enc.heal_per_second:
             self.health = min(self.c["HP"], self.health + self.enc.heal_per_second * dt)
         if not self.engaged:
             return
@@ -854,8 +976,27 @@ class Pull:
             self.burst = self.recent_sum
         if self.health is not None and self.died_at is None:
             self.health -= amount
+            self.health_min = min(self.health_min, self.health)
             if self.health <= 0:
                 self.died_at = when
+            elif self.healer:
+                self.healer.took(when, amount)
+                self._healer_acts(when)
+
+    def _healer_acts(self, when):
+        for at, kind, amount in self.healer.act(when, self.health):
+            self._push(at, _HEALER, (kind, amount))
+
+    def _healed(self, kind, amount):
+        """A heal from the healer lands: direct ("heal") or a tick of its heal over time ("tick")."""
+        if self.health is None or self.died_at is not None:
+            return
+        key = "healer" if kind == "heal" else "hot"
+        over = max(0.0, self.health + amount - self.c["HP"])
+        self.healing[key] += amount
+        self.healing[key + "_over"] += over
+        self.health += amount - over
+        self._healer_acts(self.now)
 
     # ----- enemies arriving and leaving -----
     def _arrive(self, i):
@@ -1424,6 +1565,12 @@ class Pull:
                     if self.hp[i] > 0:
                         self.hp[i] = min(self.mobs[i].hp, self.hp[i] + amount)
                         self._schedule_death(i)
+            elif kind == _HEALER:
+                if arg[0] == "free":
+                    if self.health is not None and self.died_at is None:
+                        self._healer_acts(when)
+                else:
+                    self._healed(*arg)
             elif kind == _FINISH:
                 if self.casting is not None and arg == self.casting[2]:
                     self._finish()
@@ -1456,6 +1603,9 @@ class Pull:
         seconds = self.end if self.end is not None else min(self.now, end)
         if self.end is None and self.now < end and not heap:
             seconds = self.now
+        if self.healer:
+            self.healing["healer_mana"] = self.healer.mana
+            self.healing["healer_casts"] = float(sum(self.healer.casts.values()))
         total = sum(self.threat)
         # threat-weighted mean time, as a share of the pull: lower means threat came earlier
         early = self.early / (total * seconds) if total > 0 and seconds > 0 else 0.0
@@ -1466,7 +1616,7 @@ class Pull:
                       burst=self.burst, at_risk=self.at_risk, deaths=list(self.deaths), died_at=self.died_at,
                       early_threat=early, engaged_seconds=self.engaged_seconds, enemy_seconds=self.enemy_seconds,
                       low_mana=self.low_mana, paid=self.paid, healing=dict(self.healing),
-                      by_mob=[dict(m) for m in self.by_mob])
+                      by_mob=[dict(m) for m in self.by_mob], health_min=self.health_min)
 
 
 def simulate(setup, encounter, start, policy=None, casts=(), runs=200, seed=0):
@@ -1507,4 +1657,6 @@ def summarize(results):
     names = sorted({name for r in results for _, name in r.casts})
     out["casts"] = {name: _stats([sum(1 for _, n in r.casts if n == name) for r in results]) for name in names}
     out["died"] = sum(1 for r in results if r.died_at is not None) / len(results)
+    if r0.health_min is not None:
+        out["health_min"] = _stats([r.health_min for r in results])
     return out

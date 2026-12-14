@@ -1,5 +1,14 @@
 # Changelog
 
+## 2026-12-14: the group's healer
+
+- `pipeline/incoming_healing.py` measures the healing received in recorded pulls by source and spell,
+  with the healer's mana, and fits a healer from it (`GROUP_HEALER`). `--validate` replays the pulls
+  after 1 December with a healer fitted on the earlier ones.
+- `pull_sim.Encounter.healer` adds that healer to a run: direct heals at a drawn threshold of expected
+  missing health, Renew, the healer's mana, and the lowest health (`Result.health_min`). Runs without
+  a healer are unchanged. `Start.health` sets the health a pull opens with.
+
 ## 2026-12-14: enemy kinds by NPC ID
 
 - `pipeline/enemy_profiles.py` reads every creature's swings and spells at the character from all
