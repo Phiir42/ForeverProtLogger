@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026-12-14: direct ending mana readings
+
+- Pull validation and simulator error reports compare ending mana only with a recent reading after payment.
+  The validation report lists why it excluded readings.
+
 ## 2026-12-14: Righteous Fury during recorded pulls
 
 - The pull simulator applies recorded Righteous Fury gains and removals to threat and melee mitigation.

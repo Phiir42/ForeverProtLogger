@@ -530,7 +530,19 @@ class RecordedPull(unittest.TestCase):
         self.assertEqual((seen["dodge"], seen["crits"], seen["absorbed"]), (1, 1, 30))
         self.assertEqual((seen["swings_out"], seen["extra_attacks"]), (5, 1))
         self.assertEqual((seen["shield_blocks"], seen["redoubt"], seen["refunds"]), (1, 1, 1))
-        self.assertEqual(seen["mana_end"], 500 - 72)
+        self.assertIsNone(seen["mana_end"])
+        self.assertEqual(seen["mana_exclusion"], "cast before payment")
+
+    def test_only_direct_ending_mana_enters_the_validation_total(self):
+        t = trace()
+        for i, event in enumerate(t["casts"] + t["mana_changes"]):
+            event["order"] = i
+        t["mana_readings"].append(dict(t=19.5, order=100, mana=0, mana_max=2000))
+        seen = report.observed(t, self.setup)
+        self.assertEqual(seen["mana_end"], 0)
+        self.assertIsNone(seen["mana_exclusion"])
+        t["mana_readings"][-1]["t"] = 18.99
+        self.assertEqual(report.observed(t, self.setup)["mana_exclusion"], "outside final second")
 
     def test_the_replay_runs_and_compares(self):
         results = ps.simulate(self.setup, self.enc, self.start, casts=self.casts, runs=20)
@@ -539,6 +551,7 @@ class RecordedPull(unittest.TestCase):
         self.assertEqual(rows["Your white swings"]["log"], 5)
         self.assertAlmostEqual(rows["Your white swings"]["mean"], 4 + rows["Reckoning attacks"]["mean"])
         summary = report.summarize([dict(rows=rows)])
+        self.assertNotIn("Mana at the end", summary)
         swings = [r.counts["extra_attacks"] for r in results]
         variation = sum(abs(x - (sum(swings) - x) / 19) for x in swings) / 20
         self.assertAlmostEqual(rows["Reckoning attacks"]["expected_absolute_error"], variation)

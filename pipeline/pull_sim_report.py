@@ -33,6 +33,7 @@ from pathlib import Path
 import _paths  # noqa: F401  (model/ on the import path)
 import build_item_scores as gear
 import enemy_profiles
+import forecast_accuracy
 import incoming_healing
 import rotation_conditions
 import rotation_observations as observations
@@ -325,18 +326,7 @@ def observed(trace, setup):
     landed = [e for e in swings if e["event"] == "SWING_DAMAGE"]
     missed = Counter(e.get("miss_type") for e in swings if e["event"] == "SWING_MISSED")
     refunds = [e for e in trace["mana_changes"] if e["name"] == "Shield Specialization"]
-    readings = trace["mana_readings"]
-    mana_end = None
-    if readings:
-        last = readings[-1]
-        # A cast line carries the mana from before its cost.
-        cost = 0
-        if last["player_cast"]:
-            cast = next((c for c in reversed(trace["casts"]) if c.get("order") == last.get("order")
-                         and c["t"] == last["t"]), None)
-            spell = setup.spells.get(cast["name"]) if cast else None
-            cost = spell.cost if spell else last["native_cost"] or 0
-        mana_end = max(0, last["mana"] - cost)
+    mana_end, mana_exclusion = forecast_accuracy.ending_mana(trace, setup.char["MANA"])
     totals = Counter()
     for row in trace.get("absorbs", ()):
         totals[row["name"]] += row["amount"]
@@ -378,7 +368,7 @@ def observed(trace, setup):
         + shield_ends,
         crits=sum(1 for e in landed if e["crit"]), swings=len(swings),
         refunds=len(refunds), refund_mana=sum(e["amount"] for e in refunds),
-        mana_end=mana_end, other_absorb=other_absorb,
+        mana_end=mana_end, mana_exclusion=mana_exclusion, other_absorb=other_absorb,
         shield_hits=sum(1 for e in trace["damage"] if e["name"] == SHIELD),
         seal_hits=sum(1 for e in trace["damage"] if e["name"] == FURY))
 
@@ -550,7 +540,8 @@ def validate(data, db, consts, paths, formulas=True, runs=200, seed=0, which="re
             index=saved["index"], log=saved["log"], start=saved["start"], seconds=trace["length"], regen=row["regen"],
             enemies=len(encounter.mobs), dual_wielders=sum(m.dual_wield for m in encounter.mobs),
             levels=row["levels"], start_mana=start.mana,
-            fixed_refund_mana=fixed.mana_end, rows=compare(obs, results, setup, encounter, start),
+            fixed_refund_mana=fixed.mana_end, mana_exclusion=obs["mana_exclusion"],
+            rows=compare(obs, results, setup, encounter, start),
             notes=row["notes"] + [f"{name} is unmodeled" for name in obs["other_absorb"] if name != ps.BULWARK],
             other_damage=obs["damage"]["other"], other_taken=obs["other"], other_absorbs=obs["other_absorb"],
             issues={k: v / len(results) for k, v in issues.items()}))
@@ -596,7 +587,7 @@ def validation_lines(result, name):
              "and the size of their hits before armor, your casts, the stretches without your melee, who stood in "
              "Consecration, and mana from outside. Simulated: every hit, miss, crit, block, proc, absorb and mana "
              "refund.", "",
-             "| Measure | Log, all pulls | Simulated | Bias | Typical error per pull | Simulated variation | Pulls inside the 5-95% range |",
+             "| Measure | Log, comparable pulls | Simulated | Bias | Typical error per pull | Simulated variation | Pulls inside the 5-95% range |",
              "|---|---:|---:|---:|---:|---:|---:|"]
     for label, s in result["summary"].items():
         variation = f"{s['expected_error']:.1%}" if s.get("expected_error") is not None else "n/a"
@@ -633,6 +624,10 @@ def validation_lines(result, name):
             if row and row["log"] and row["expected_error"] is not None:
                 lines.append(f"| {'Yes' if flag else 'No'} | {len(group)} | {row['log']:,.0f} | {row['sim']:,.0f} | "
                              f"{row['bias']:+.1%} | {row['error']:.1%} | {row['expected_error']:.1%} |")
+    excluded = Counter(p["mana_exclusion"] for p in done if p.get("mana_exclusion"))
+    if excluded:
+        lines += ["", "Ending mana uses direct readings in the last second after costs and gains. "
+                  "Excluded from ending mana only: " + ", ".join(f"{k} ({v})" for k, v in sorted(excluded.items())) + "."]
     kinds = Counter((p.get("regen") or {}).get("kind") for p in done)
     lines += ["", f"Spirit regeneration from the snapshot taken before each pull on {kinds['before']} pulls, from the "
               f"nearest snapshot in time on {kinds['nearest']} with none in the {SAME_SESSION // 3600} hours before, "

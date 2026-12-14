@@ -1,5 +1,19 @@
 # parse_combatlog.py vs the stat-weight doc (2026-12-08)
 
+## Direct ending mana readings, 14 December 2026
+
+I checked the final mana readings in the seven unpooled snapshot 174 exports. Of 107 replayable
+pulls, 84 ended with a reading in the last second after the last recorded mana change and cost,
+with the expected mana cap. In 21 the last reading was on a paid cast before payment.
+Two more readings were 1.123 and 1.242 seconds before the end. The simulator and forecast
+reports agreed on all 107 inclusions and exclusions.
+
+With recorded casts and net Shield Specialization returns, per-pull Spirit and seed 0, the sum of
+absolute ending mana errors divided by summed observed mana was 1.29% on the 84 direct readings.
+Including the two older readings and subtracting estimated spell costs from the other 21 had
+given 1.25% across 107 pulls. The one-second limit is a judgement shared with forecast validation.
+Regeneration after the last reading can still contribute error. All pulls still count for other measures.
+
 ## Righteous Fury removal during a pull, 14 December 2026
 
 Among the 107 pulls in the seven unpooled snapshot 174 exports, one had a Righteous Fury

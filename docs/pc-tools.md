@@ -536,6 +536,11 @@ usable history for the configured character remains, all enemies use the one-wea
 The JSON includes the number of contributing sessions, the classified creature IDs and the number
 of dual wielders in each replay. This option does not change priority searches.
 
+Ending mana comparisons require a player reading in the final second with the expected mana cap,
+after recorded costs and gains. A paid cast's own reading precedes payment. The report shows
+`n/a` without a qualifying reading and lists the reasons below the table. The JSON field
+`mana_exclusion` identifies the reason for each affected pull.
+
 Plays whole pulls event by event with `model/pull_sim.py`: every enemy swing, your swings and casts, Consecration ticks, procs, absorbs and mana changes, each rolled from the hit tables. [Pull simulator](model/pull-simulator.md) gives the rules and how close it comes to the logs.
 
 ```powershell
