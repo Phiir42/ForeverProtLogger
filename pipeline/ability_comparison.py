@@ -41,7 +41,7 @@ def run(report, description):
         cfg = gear.fe.load_constants()
         data = gear.model_modes.load_inputs(args.inputs)
         db = gear.fe.load_sv(args.sv or data.get("saved_variables") or cfg["paths"]["saved_variables"])
-        sessions = history.history_sessions(args.history, cfg["character"]["guid"])
+        sessions = history.planning_sessions(args.history, cfg["character"]["guid"])
         text = report(rt.Character(data, db, cfg), sessions, args.runs, args.seed)
         if args.report:
             gear.write_atomic(args.report, text)

@@ -68,13 +68,36 @@ def zone_bases(sessions):
     return bases
 
 
+def projected_weights(sessions, level):
+    """{session key: weight per pull} for the projected dungeons (upcoming_dungeons) that count at this level. A
+    dungeon counts when the level it is run at, its median trash level plus ABOVE, is within PROJECT_RANGE of the
+    character; its weight falls with that distance as a recorded session's does, and the dungeons in range share
+    PROJECTED_SHARE between them."""
+    import upcoming_dungeons as up
+    near = {key: abs(s["typical"] + ABOVE - level) for key, s in sessions.items()
+            if s.get("projected") and abs(s["typical"] + ABOVE - level) <= up.PROJECT_RANGE}
+    return {key: up.PROJECTED_SHARE * math.exp(-gap / LEVEL_SCALE) / len(near) for key, gap in near.items()}
+
+
 def weigh(sessions, level):
     """(weight, row) for every usable row. A session's character level is the highest median enemy level seen
     up to then plus ABOVE, so a later run of a low dungeon reads as over-levelled and is left out. Each row
-    carries its dungeon's lowest enemy level as grave_base."""
-    bases = zone_bases(sessions)
+    carries its dungeon's lowest enemy level as grave_base. Projected sessions take their weight from
+    projected_weights. Each row carries level_weight, the weight its level alone gives, which decides whose
+    enemies stand for the level (summarize)."""
+    bases = zone_bases({k: s for k, s in sessions.items() if not s.get("projected")})
     reached, out = 0, []
+    projected = projected_weights(sessions, level)
     for key in sorted(sessions):
+        if sessions[key].get("projected"):
+            weight = projected.get(key)
+            if weight:
+                gap = math.exp(-abs(sessions[key]["typical"] + ABOVE - level) / LEVEL_SCALE)
+                out.extend((weight, dict(row, session=key, level_offset=row["level"] - level, level_weight=gap,
+                                         grave_base=sessions[key]["base"]))
+                           for row in sessions[key]["rows"] if row.get("level") and row["seconds"] > 0
+                           and band_of(row))
+            continue
         rows = [r for r in sessions[key]["rows"] if r.get("level")]
         if not rows:
             continue
@@ -84,7 +107,7 @@ def weigh(sessions, level):
         for row in rows:
             if row["level"] + ABOVE + LEVEL_GAP >= reached and row["seconds"] > 0 and band_of(row):
                 out.append((weight, dict(row, session=key, level_offset=row["level"] - reached,
-                                         grave_base=bases.get(row.get("zone")))))
+                                         grave_base=bases.get(row.get("zone")), level_weight=weight)))
     return out
 
 
@@ -112,11 +135,25 @@ def history_sessions(path, guid):
     return archive["sessions"]
 
 
+def planning_sessions(path, guid):
+    """history_sessions plus the projected sessions of unrecorded dungeons (upcoming_dungeons), for the gear scores
+    and the ability orders. Validation against the logs uses history_sessions alone."""
+    sessions = history_sessions(path, guid)
+    if not sessions:
+        return sessions
+    import enemy_profiles
+    import upcoming_dungeons
+    kinds = enemy_profiles.load_kinds(path.with_name("enemy-kinds.json"), guid) if path else None
+    return dict(sessions, **upcoming_dungeons.projected_sessions(sessions, kinds))
+
+
 def carry(sessions):
     """Share of a pull's ending mana that the next pull starts with beyond what it would have had anyway: the
-    least-squares slope of the next start on this end, both as fractions of the pool."""
+    least-squares slope of the next start on this end, both as fractions of the pool. Recorded sessions only."""
     xs, ys = [], []
     for session in sessions.values():
+        if session.get("projected"):
+            continue
         rows = sorted(session["rows"], key=lambda r: r["t0"])
         for a, b in zip(rows, rows[1:]):
             if a.get("end") is not None and b.get("mana") is not None and a.get("cap") and b.get("cap"):
@@ -172,8 +209,8 @@ def summarize(weighted, level):
                 target += total / SHAPES
         # Enemies hit harder each level, so the enemy comes only from pulls within LEVEL_GAP levels of the
         # nearest recorded ones. Fight lengths and sizes use every pull.
-        floor = max(w for w, _ in rows) * math.exp(-LEVEL_GAP / LEVEL_SCALE)
-        near = [(w, r) for w, r in rows if w >= floor]
+        floor = max(r.get("level_weight", w) for w, r in rows) * math.exp(-LEVEL_GAP / LEVEL_SCALE)
+        near = [(w, r) for w, r in rows if r.get("level_weight", w) >= floor]
         swings = [(w, r) for w, r in near if r.get("swings")]
         mob_seconds = sum(w * alive(r) * r["seconds"] for w, r in swings)
         attempts = sum(w * r["swings"] for w, r in swings)
@@ -312,7 +349,9 @@ def build(sessions, level, rules_for):
     """Orders for every band with enough weighted pulls, plus the evidence for the report."""
     weighted = weigh(sessions, level)
     kept = carry(sessions) or 0.0
-    out = dict(carry=kept, mana_value=0.0, bands={}, rows_used=len(weighted))
+    import upcoming_dungeons
+    out = dict(carry=kept, mana_value=0.0, bands={}, rows_used=len(weighted),
+               projected=upcoming_dungeons.summary(sessions, level))
     for name, summary in summarize(weighted, level).items():
         if not summary["shapes"] or None in summary["fight"].values():
             continue
@@ -353,7 +392,7 @@ def faults(best, without, actions, mana_per_second):
 
 def report(result):
     lines = ["", "## Orders from all recorded dungeon pulls", "",
-             f"{result['rows_used']} pulls from every log, weighted by exp(-levels ago / {LEVEL_SCALE}); pulls whose "
+             f"{result['rows_used']} pulls from every log and the projected dungeons below, weighted by exp(-levels ago / {LEVEL_SCALE}); pulls whose "
              f"enemies were more than {LEVEL_GAP} levels below the character at the time are left out. The "
              f"character's level in a session is estimated as the highest median enemy level seen so far plus {ABOVE}.",
              "", f"Mana carried into the next pull: {result['carry']:.2f} of what is left (least-squares slope over "
@@ -363,6 +402,8 @@ def report(result):
              f"{TAKEN_TOLERANCE:.0%} of the least. An ability that order leaves out is put back when the order "
              f"with it takes at most {TAKEN_TOLERANCE:.0%} more damage than the one without it and its threat net "
              f"of mana is not more than {VALUE_TOLERANCE:.0%} lower.", ""]
+    import upcoming_dungeons
+    lines += upcoming_dungeons.lines(result.get("projected"))
     for band, b in result["bands"].items():
         c, f = b["choice"], b["fight"]
         lines += [f"### {band}", "",

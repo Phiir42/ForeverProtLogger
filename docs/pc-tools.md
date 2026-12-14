@@ -410,6 +410,10 @@ Run `.\.venv\Scripts\python.exe pipeline\dungeon_history.py` to rebuild the loca
 
 Run `.\.venv\Scripts\python.exe pipeline\enemy_profiles.py` to rebuild `inputs/auto/enemy-kinds.json` and `enemy-kinds.md` by hand; the watcher runs it after the dungeon history. It reads every current and archived combat log, keeps what it read per file in `inputs/auto/enemy-scan.json` and reads a file again only when its size or modification time changes. Each kind of enemy (NPC ID) gets its hit before armor relative to the level curve, spread, seconds between swings, swings at you per second of contact, spell damage per second by school, lifetime and health, each shrunk toward the pooled value by its sample. The report also gives the held-out check: each log predicted from the others. Evidence: [parser validation](parser-validation.md#enemy-kinds-by-npc-id-14-december-2026).
 
+
+## Projected dungeons (`upcoming_dungeons.py`)
+
+The gear scores, the gear plan and the ability orders add pulls for dungeons you have not recorded. Each is one of your recorded pulls from the highest-level dungeons with its enemies replaced by creatures of the dungeon, listed in `config/dungeon_npcs.txt` from Wowhead's Forever zone pages. A dungeon counts when the level you would run it at is within 4 levels of yours, and the dungeons in range together weigh half as much as the recorded pulls they were built from. The rotation report lists them under "Projected dungeons". To add a dungeon, add its zone id to `ZONES` and its elite creatures to the list. Evidence: [parser validation](parser-validation.md#projected-dungeons-14-december-2026).
 ## Post-dungeon performance (`performance_report.py`)
 
 **Mana available for recorded casts** checks how often a balance difference changes

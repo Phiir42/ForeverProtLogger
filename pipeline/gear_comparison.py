@@ -322,7 +322,7 @@ if __name__ == "__main__":
     cfg = gear.fe.load_constants()
     data = gear.model_modes.load_inputs(args.inputs)
     db = gear.fe.load_sv(data.get("saved_variables") or cfg["paths"]["saved_variables"])
-    sessions = history.history_sessions(args.history, cfg["character"]["guid"])
+    sessions = history.planning_sessions(args.history, cfg["character"]["guid"])
     if args.runs < 1 or not sessions:
         parser.error("Positive run count and matching dungeon history required")
     print("\n".join(report(rt.Character(data, db, cfg), sessions, args.runs, args.sample_blocks, args.exposure,

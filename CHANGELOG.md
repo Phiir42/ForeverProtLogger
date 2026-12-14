@@ -1,5 +1,16 @@
 # Changelog
 
+## 2026-12-14: projected pulls for unrecorded dungeons
+
+- `pipeline/upcoming_dungeons.py` builds pulls for the dungeons of levels 46 to 60 with no recorded pulls from the
+  recorded at-level pulls and the creatures in `config/dungeon_npcs.txt` (Wowhead Forever). The gear scores, the
+  gear plan and the ability orders read them through `rotation_cumulative.planning_sessions`; validation tools
+  read recorded pulls only.
+- A projected dungeon counts when its run level is within 4 levels of the character. The dungeons in range share
+  half the weight of the template pulls (`PROJECTED_SHARE`).
+- The enemy a band assumes comes from the pulls nearest the level by level alone (`level_weight`), so the
+  projections decide it once the recorded dungeons are 5 or more levels behind.
+
 ## 0.5.79
 
 - Out of combat with an enemy targeted, show a missing or ending Righteous

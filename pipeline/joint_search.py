@@ -171,7 +171,7 @@ def main():
     data = gear.model_modes.load_inputs(args.inputs)
     db = gear.fe.load_sv(data.get("saved_variables") or cfg["paths"]["saved_variables"])
     ch = rt.Character(data, db, cfg)
-    sessions = history.history_sessions(args.history, cfg["character"]["guid"])
+    sessions = history.planning_sessions(args.history, cfg["character"]["guid"])
     try:
         summary = scenario(sessions or {}, ch.char["LEVEL"], args.band, args.enemy)
         result = search(ch, summary, args.band, args.runs, args.rival_tps, args.bulwark, args.seed)
