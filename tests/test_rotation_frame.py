@@ -332,6 +332,24 @@ class StyledDisplay(StyledBase):
         TestLoose = {}
     """
 
+    def test_party_warning_and_count_share_one_read_per_plate(self):
+        g = self.start(HIDDEN_COOLDOWNS + display.RotationDisplay.PLATES + self.TARGET_PLATE + self.LOOSE)
+        g.enter_combat()
+        self.show_plates(3)
+        g.lua.execute("""
+            local read = UnitDetailedThreatSituation
+            TestLoose.nameplate2 = true
+            PlateReads = 0
+            UnitDetailedThreatSituation = function(who, unit)
+                if who == "player" and unit == "nameplate2" then PlateReads = PlateReads + 1 end
+                return read(who, unit)
+            end
+            FPLRotation.engaged_time = GetTime() - 1
+            FPLRotation.sample()
+        """)
+        self.assertEqual(g.G.PlateReads, 1)
+        self.assertEqual(g.G.FPLRotation.pull.loose, 1)
+
     def test_an_enemy_on_a_party_member_gets_a_taunt_note(self):
         g = self.start(HIDDEN_COOLDOWNS + display.RotationDisplay.PLATES + self.TARGET_PLATE + self.LOOSE)
         g.setTarget({})

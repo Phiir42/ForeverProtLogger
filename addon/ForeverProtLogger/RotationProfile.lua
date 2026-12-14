@@ -20,8 +20,7 @@ local function seedPlates()
     end
 end
 
-local function onThreat(unit, key)
-    local ok, tanking, status = pcall(UnitDetailedThreatSituation, "player", unit)
+local function onThreat(unit, key, ok, tanking, status)
     if not ok then note(key, "error")
     elseif secret(status) or secret(tanking) then note(key, "secret")
     else note(key, "plain") end
@@ -54,8 +53,6 @@ for i = 1, 4 do PARTY[i], PARTY_TARGET[i] = "party" .. i, "party" .. i .. "targe
 -- player is not tanking it. Judgement with Seal of Fury taunts it. Every reading can be hidden in a
 -- dungeon; a hidden one counts nothing.
 local function straying(unit)
-    local ok, tanking = pcall(UnitDetailedThreatSituation, "player", unit)
-    if not ok or secret(tanking) or tanking ~= false then return end
     if call("loose_target", UnitIsUnit, unit, "target") ~= false then return end
     if call("loose_combat", UnitAffectingCombat, unit) ~= true then return end
     for i = 1, party do
@@ -71,8 +68,10 @@ end
 local function observe(unit, source)
     local kind = KIND[source]
     if call(kind.dead, UnitIsDead, unit) then return end
-    if party and source == "plate" then straying(unit) end
-    local active = onThreat(unit, kind.threat)
+    -- The attacker count and party warning must describe the same threat reading.
+    local ok, tanking, status = pcall(UnitDetailedThreatSituation, "player", unit)
+    if party and source == "plate" and ok and not secret(tanking) and tanking == false then straying(unit) end
+    local active = onThreat(unit, kind.threat, ok, tanking, status)
     if active ~= nil then known = true end
     local estimated = false
     if not active then
@@ -143,13 +142,10 @@ local function engaged()
         if call("plates", UnitExists, unit) ~= false then observe(unit, "plate") end
     end
     if call("target", UnitExists, "target") ~= false then observe("target", "target") end
-    if call("raid", IsInRaid) == false then
-        local size = call("party_size", GetNumSubgroupMembers)
-        if plainNumber(size) and size >= 1 and size <= 4 then
-            for i = 1, size do
-                local unit = PARTY_TARGET[i]
-                if call("party_target", UnitExists, unit) then observe(unit, "party_target") end
-            end
+    if party then
+        for i = 1, party do
+            local unit = PARTY_TARGET[i]
+            if call("party_target", UnitExists, unit) then observe(unit, "party_target") end
         end
     end
     local count = 0

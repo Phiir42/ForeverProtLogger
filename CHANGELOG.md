@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.5.73 (2026-12-13)
+
+- The rotation panel shares one threat reading per nameplate between attacker counts and party warnings,
+  reads party size once per count and reuses lists for button highlights, cooldowns and follow-up casts.
+
 ## 2026-12-13: enemy miss rates in validation
 
 - Pull validation and the simulator error report identify dual wielders from sessions outside the export.

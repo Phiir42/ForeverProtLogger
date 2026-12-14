@@ -1,5 +1,15 @@
 # parse_combatlog.py vs the stat-weight doc (2026-12-08)
 
+## Rotation panel cost in the Lua mock, 13 December 2026
+
+I ran the 60 s three-enemy pull from `tests/measure_scenarios.py` with four party members
+and counted calls on 0.5.72 and 0.5.73. Player threat reads on nameplates fell from 726 to 363
+and party size reads from 603 to 482. Both runs finished without mock errors. In the unmodified
+three-enemy scenario, handler allocation fell from 2,220.8 to 2,204.1 KB. Executed addon lines
+rose from 407,266 to 407,386. Retained memory growth over the ten-minute scenario was 195.5
+and 196.0 KB respectively, including the mock and saved data. These checks measure neither
+frame time nor memory use on the Forever client.
+
 ## Enemy miss rates in held-out sessions, 13 December 2026
 
 I rebuilt dungeon history from 33 native logs (1,146 pulls). The previous local cache had no swing

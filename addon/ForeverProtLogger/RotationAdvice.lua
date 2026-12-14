@@ -521,7 +521,7 @@ end
 -- once: as closures inside R.pick they were made again on every refresh. R.pick sets all of it before use.
 local pkProfile, pkD, pkNow, pkCasts
 local pkMana, pkSeal, pkDebuff, pkTarget, pkDesired, pkUrgent
-local pkUsed = {}
+local pkUsed, nextNames = {}, {}
 
 local function affordable(rule)
     return rule and (not pkMana or not rule.cost or rule.cost <= pkMana) and usable(rule) ~= false
@@ -692,7 +692,7 @@ function R.pick(profile, d, now)
     end
     -- Preview only currently ready follow-ups. Never advance real cooldowns or assume future mana returns.
     if pick and R.active then
-        local nextNames = {}
+        nextNames[1], nextNames[2] = nil, nil
         local name = pick
         for i = 1, 2 do
             pkUsed[name] = true
