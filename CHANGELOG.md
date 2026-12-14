@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026-12-14: replays of pulls before the addon recorded
+
+- `pipeline/log_sheet_replays.py` replays dungeon pulls from logs with no addon record, with the character sheet
+  from COMBATANT_INFO and the rest measured from the session's other pulls. Pulls before 4 December get the
+  pre-tuning values.
+- `pull_rules.Setup.grave_damage` holds Touch of the Grave's damage share (5% of maximum health before 8 December).
+- `sim_errors.replay_row` replays one pull; `pull_rows` uses it. A cell shows z only when the simulated total varies.
+
 ## 2026-12-14: replays with the sheet of their day
 
 - `fpl_export.py --restored` accepts a snapshot the addon slimmed. `fpl_sv.fill_for_replay` fills its item, aura,

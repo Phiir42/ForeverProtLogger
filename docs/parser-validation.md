@@ -1,5 +1,83 @@
 # parse_combatlog.py vs the stat-weight doc (2026-12-08)
 
+## Replays of pulls before the addon recorded, 14 December 2026
+
+The addon recorded its first pull on 9 December. The combat logs go back to 7 November and hold about 1,000
+dungeon pulls with no addon record and no snapshot. `pipeline/log_sheet_replays.py` builds the character sheet
+for those pulls from the log. At each boss start the log writes a COMBATANT_INFO line for the character. After
+the GUID and faction it holds Strength, Agility, Stamina, Intellect, Spirit, 16 ratings, armor, the
+specialization (1486), the talents as (node, entry, rank), and the equipped items as (item ID, item level,
+enchants). On 10 snapshots from 9, 11 and 12 December the five stats and armor equal the snapshot's effective
+`UnitStat` and `UnitArmor` exactly. The last advanced field on the character's own events is item level, not
+character level (43 at level 48); the level is the talent points plus 9. Every event of the character also gives
+health, maximum health, attack power, spell power, armor and mana. Logged attack power is 209 above the game's
+in all 13 December exports.
+
+Dodge, parry, block, defense, hit, crit, block value, the weapon range and swing time are not in the log. The
+script measures them from the other pulls of the same session at the same level, leaving the replayed pull out:
+avoidance as the share of front swings less the model's 0.2 points per level, block over swings with no Holy
+Shield or Redoubt up, defense as 5 x level plus the gap whose predicted misses (with the dual wield extra) and
+crits come closest to the counted ones, crit and hit from white swings. Crits taken enter the defense fit only
+from enemies of level 40 and up, because enemies below 40 rarely crit (see below). Costs are 0.9 of the logged
+cost (Benediction 5/5 in every COMBATANT_INFO). Ability damage comes from `ability_formulas` with the ranks a
+character of that level has learned, and the tooltips of the 9 December Zul'Farrak export. Spirit regeneration
+is min(0.25 x Spirit, 0.125 x Spirit + 6.25), the fit of the December snapshots' `GetManaRegen`. Camp Benefits'
+Mana Well gives 29 mana per 5 s at levels 47 to 49 by its tooltip and 20 to 21 in the 24 November log at levels
+36 to 39, so the script takes the session's recurring gain inside the five-second rule instead of the tooltip.
+
+Pulls before the class tuning of 4 December get the values the config patches give for that time: Seal of Fury,
+Judgement of Fury and Holy Shield damage 1/0.82 of today's, Righteous Fury threat 0.33 for all schools,
+Improved Righteous Fury 3% per rank, Light's Fury share 0.435 (median of 1,039 grants on 1 December). Touch of the
+Grave deals 5% of maximum health before 8 December (`Setup.grave_damage`).
+
+Check of the method on 92 pulls that have both an addon snapshot and COMBATANT_INFO (Zul'Farrak 9 December,
+Wailing Caverns 9 and 11 December, Blackfathom Deeps 11 and 12 December), 200 trials each, simulated minus logged:
+
+| Measure | Sheet of the day | Sheet from the log |
+| --- | ---: | ---: |
+| Melee damage taken | -0.3% (mean absolute 57 per pull) | -2.5% (81 per pull) |
+| Modeled threat | -1.4% | -0.7% |
+| Damage dealt | -1.2% | -0.6% |
+| Mana at the end | -0.1% | -2.9% |
+| Dodges | +11.5% | -1.4% |
+| Misses | -8.2% | -5.5% |
+| Crits taken | -16.5% | -11.8% |
+| Light's Fury absorbed | -4.6% | -2.5% |
+
+The log sheet is as close as the real sheet on threat, damage and avoidance and about 2 points lower on melee
+damage taken and mana.
+
+Result: 19 logs (7 November to 8 December) gave 1,045 pulls at levels 19 to 47. The 20 November log gave none,
+since no level of that session had the 6 pulls the leave-one-out measurement needs. Over all 1,045 pulls:
+
+| Measure | Simulated minus logged |
+| --- | ---: |
+| Melee damage taken | +3.6% (z 9.8) |
+| Modeled threat | -0.4% |
+| Damage dealt | -0.2% |
+| Mana at the end | -4.6% |
+| Dodges / parries / blocks | -1.7% / -2.1% / +4.4% |
+| Misses | +0.5% |
+| Crits taken | 1,580 against 421 (+275%) |
+| Seal of Fury / Judgement / Holy Strike / Consecration | -0.2% / +4.1% / +4.3% / 0.0% |
+| Light's Fury absorbed | +7.5% |
+| Retribution Aura / Reckoning | -6.6% / -15.7% |
+| Touch of the Grave / shield spike | +7.3% / -12.3% |
+
+By the attackers' level, the crits come apart: enemies below level 40 crit 215 times in the log and 1,364 times in
+the simulation (melee damage +4.9%); enemies of 40 and up crit 206 times against 216 (melee -0.4%). The simulator
+gives enemies below 40 the same crit chance as enemies of the character's level less the level term, and that is
+too high. That is a model fault for a later change; these replays only report it.
+
+Melee damage taken and threat by character level: 19: +4.4% / -5.7%; 21 to 24: +3.7% / -3.9%; 25 to 29: +3.8% /
++2.4%; 30 to 34: +3.5% / +1.3%; 35 to 39: +6.8% / +1.5% (mana -8.6%); 41 to 44: +3.3% / -2.2%; 45 to 47: -1.1% /
+-2.0%. Without the pre-tuning values threat was +1.9% overall and +12 to +22% at levels 21 to 30, Seal of Fury
+-13.5%, Judgement -10.2%, Light's Fury +57.6% and Touch of the Grave -12.0%.
+
+One session is off: Dalaran on 18 November (36 pulls, level 33) takes 26.6% less melee damage in the replay, with
+150 logged blocks against 321 simulated. Arcane Manaling melee is 56% low there, which suggests swings that cannot
+be blocked; this is not explained yet.
+
 ## Replays with the sheet of their day, 14 December 2026
 
 A replay needs an export, and an export needed a whole snapshot. The addon keeps the newest 20 snapshots whole
