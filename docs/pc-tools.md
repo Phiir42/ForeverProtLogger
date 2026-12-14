@@ -529,6 +529,13 @@ Finds the best priority for a fight you describe, with every ability's threat fr
 
 ## Whole pulls, simulated (`pull_sim_report.py`)
 
+For `--validate`, `--history` selects a dungeon history file (default `inputs/auto/dungeon-history.json`).
+The report identifies dual wielders from other sessions with swing counts. It excludes all sessions
+represented by the export's unskipped pulls. If any of those log names cannot be parsed, or no
+usable history for the configured character remains, all enemies use the one-weapon miss rate.
+The JSON includes the number of contributing sessions, the classified creature IDs and the number
+of dual wielders in each replay. This option does not change priority searches.
+
 Plays whole pulls event by event with `model/pull_sim.py`: every enemy swing, your swings and casts, Consecration ticks, procs, absorbs and mana changes, each rolled from the hit tables. [Pull simulator](model/pull-simulator.md) gives the rules and how close it comes to the logs.
 
 ```powershell

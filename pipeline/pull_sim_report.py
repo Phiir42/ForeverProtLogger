@@ -32,6 +32,7 @@ from pathlib import Path
 
 import _paths  # noqa: F401  (model/ on the import path)
 import build_item_scores as gear
+import enemy_profiles
 import incoming_healing
 import rotation_conditions
 import rotation_observations as observations
@@ -507,10 +508,13 @@ def prepared_pulls(ch, data, db, consts, paths, formulas=True, *, damage_tail=0,
     return matched, out
 
 
-def validate(data, db, consts, paths, formulas=True, runs=200, seed=0, which="recorded", overrides=None):
+def validate(data, db, consts, paths, formulas=True, runs=200, seed=0, which="recorded", overrides=None,
+             *, sessions=None):
     """Replay every recorded pull of the export. Returns dict(pulls=[...], summary={measure: ...})."""
     ch = theory.Character(data, db, consts, which=which, overrides=overrides)
-    _, prepared = prepared_pulls(ch, data, db, consts, paths, formulas, regen_by_pull=True)
+    sample = enemy_profiles.replay_sample(sessions, data)
+    dual = enemy_profiles.dual_wielders(sample)
+    _, prepared = prepared_pulls(ch, data, db, consts, paths, formulas, regen_by_pull=True, dual_wield=dual)
     pulls = []
     for row in prepared:
         saved, trace = row["saved"], row["trace"]
@@ -530,12 +534,14 @@ def validate(data, db, consts, paths, formulas=True, runs=200, seed=0, which="re
                          for r in results for _, name, what in r.issues)
         pulls.append(dict(
             index=saved["index"], log=saved["log"], start=saved["start"], seconds=trace["length"], regen=row["regen"],
-            enemies=len(encounter.mobs), levels=row["levels"], start_mana=start.mana,
+            enemies=len(encounter.mobs), dual_wielders=sum(m.dual_wield for m in encounter.mobs),
+            levels=row["levels"], start_mana=start.mana,
             fixed_refund_mana=fixed.mana_end, rows=compare(obs, results, setup, encounter, start),
             notes=row["notes"] + [f"{name} is unmodeled" for name in obs["other_absorb"] if name != ps.BULWARK],
             other_damage=obs["damage"]["other"], other_taken=obs["other"], other_absorbs=obs["other_absorb"],
             issues={k: v / len(results) for k, v in issues.items()}))
     return dict(pulls=pulls, summary=summarize(pulls), runs=runs, formulas=formulas, level=ch.char["LEVEL"],
+                history_sessions=len(sample), dual_wield_ids=sorted(dual),
                 snapshot=data["snapshot"]["id"], zone=data["selection"].get("instance"))
 
 
@@ -564,9 +570,14 @@ def summarize(pulls):
 def validation_lines(result, name):
     values = "ability_formulas.py" if result["formulas"] else "the export's log values"
     done = [p for p in result["pulls"] if "rows" in p]
+    sessions = result.get("history_sessions", 0)
+    dual = sum(p.get("dual_wielders", 0) for p in done)
+    weapons = (f"Miss rates from {sessions} other sessions identify {dual} enemies in these pulls as dual wielders."
+               if sessions else "No independent history available. All enemies use the one-weapon miss rate.")
     lines = [f"# Pull simulator against the log: {result['zone'] or name}", "",
              f"{len(done)} recorded pulls of snapshot #{result['snapshot']} (level {result['level']:g}), each replayed "
              f"{result['runs']} times. Ability damage from {values}.", "",
+             weapons, "",
              "Taken from the log: the enemies, their levels, armor, arrival and death, the times of their swings "
              "and the size of their hits before armor, your casts, the stretches without your melee, who stood in "
              "Consecration, and mana from outside. Simulated: every hit, miss, crit, block, proc, absorb and mana "
@@ -956,6 +967,8 @@ def main():
     ap.add_argument("--sv", help="SavedVariables file (default: config/constants.yaml paths.saved_variables)")
     ap.add_argument("--log", action="append", help="combat log file; repeat for several (default: the logs folder)")
     ap.add_argument("--validate", action="store_true", help="replay the export's recorded pulls against the log")
+    ap.add_argument("--history", type=Path, default=Path(gear.fe.REPO) / "inputs/auto/dungeon-history.json",
+                    help="dungeon history for identifying dual wielders in validation")
     ap.add_argument("--advise", action="store_true",
                     help="play the recorded pulls with every priority order and pick one per encounter group")
     ap.add_argument("--addon-data", help="with --advise: also write the picks as the addon's RotationData.lua")
@@ -986,7 +999,10 @@ def main():
     formulas = args.values == "formula"
     try:
         if args.validate:
-            result = validate(data, db, consts, args.log, formulas, args.runs or 200, args.seed, args.sheet, overrides)
+            from rotation_cumulative import history_sessions
+            sessions = history_sessions(args.history, consts["character"]["guid"])
+            result = validate(data, db, consts, args.log, formulas, args.runs or 200, args.seed, args.sheet, overrides,
+                              sessions=sessions)
             lines = validation_lines(result, Path(args.inputs).name)
         elif args.advise:
             result = advise(data, db, consts, args.log, formulas, args.runs or 30, args.seed, args.sheet, overrides)

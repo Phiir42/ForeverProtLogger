@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026-12-13: enemy miss rates in validation
+
+- Pull validation and the simulator error report identify dual wielders from sessions outside the export.
+  Pull validation reports the sample size and whether it fell back to one weapon.
+
 ## 2026-12-13: time below the cheapest spell cost
 
 - The simulator counts time until regeneration covers the cheapest paid global cooldown spell, including

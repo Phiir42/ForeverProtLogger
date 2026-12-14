@@ -1,5 +1,26 @@
 # parse_combatlog.py vs the stat-weight doc (2026-12-08)
 
+## Enemy miss rates in held-out sessions, 13 December 2026
+
+I rebuilt dungeon history from 33 native logs (1,146 pulls). The previous local cache had no swing
+outcome counts. For each of the seven unpooled snapshot 174 exports I excluded every session named
+by its unskipped pulls, including archived copies. Of 107 replayable pulls, 15 contained a creature
+classified as dual wielding by the [miss likelihood test](#dual-wielding-enemies) on other sessions.
+Each of the affected exports had 22 other sessions with swing counts. I replayed the 15 pulls
+500 times per case from seed 0 with recorded casts and the per-pull Spirit estimate.
+
+| Measure across 15 pulls | Log | One weapon for all | Dual wielders from other sessions |
+|---|---:|---:|---:|
+| Enemy misses | 114 | 84.81 | 130.40 |
+| Mean absolute miss count error per pull | | 2.72 | 2.37 |
+| Melee damage taken | 1,289 | 1,278.53 | 1,114.49 |
+| Mean absolute melee damage error per pull | | 22.43 | 17.23 |
+
+The dual wield rule reduced absolute errors per pull but overpredicted misses. Total damage was
+13.5% low compared with 0.8% low under the one-weapon assumption. Errors of opposite signs
+cancel in the total. These replays use snapshot 174 for older fights, so sheet differences can
+also affect avoidance and mitigation. This comparison changes validation only.
+
 ## Time below the cheapest paid spell cost, 13 December 2026
 
 I replayed all 107 pulls from the seven unpooled snapshot 174 exports with recorded casts,

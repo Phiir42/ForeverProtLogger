@@ -86,9 +86,9 @@ def pull_rows(data, db, consts, paths=None, runs=200, seed=0, sessions=None):
     same per enemy. With the dungeon history's sessions, dual wielding enemies are named from the sessions
     other than the export's own."""
     ch = replay.theory.Character(data, db, consts, which="recorded")
-    skip = {enemy_profiles.session_key(p["log"]) for p in data.get("per_pull", ())}
+    sample = enemy_profiles.replay_sample(sessions, data)
     _, prepared = replay.prepared_pulls(ch, data, db, consts, paths, regen_by_pull=True,
-                                        dual_wield=enemy_profiles.dual_wielders(sessions, skip))
+                                        dual_wield=enemy_profiles.dual_wielders(sample))
     rows = []
     for row in prepared:
         if "skipped" in row:
