@@ -1,5 +1,14 @@
 # Changelog
 
+## 2026-12-14: each pull's share of swings from behind
+
+- A swing with no recorded side, and a swing past the recorded ones, comes from behind at the pull's own share
+  of placed swings shrunk toward its band's share (`pull_rules.pull_behind`, `BEHIND_PRIOR_SWINGS` 250).
+  History pulls take the band's share from every recorded pull (`rotation_cumulative.behind_pools`) instead of
+  8% on one attacker and the export's FIGHT BEHIND on packs; replays fall back to `BEHIND_BY_ENEMIES`.
+- `rotation_cumulative.zone_bases` reads a history row's `enemies`, so Touch of the Grave's dungeon base is the
+  lowest enemy level and not the lowest pull median.
+
 ## 2026-12-14: no Seal of Fury hit on a killing swing
 
 - A replayed enemy killed by your white swing (`Mob.killed_by_swing`, from the log's overkill field) gets no seal

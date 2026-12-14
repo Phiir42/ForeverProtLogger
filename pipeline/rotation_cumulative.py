@@ -7,6 +7,7 @@ import json
 import math
 from statistics import median
 
+from pull_rules import BEHIND_PRIOR_SWINGS, band_behind, pull_behind
 from rotation_search import run_priority
 
 FURY, CRUSADER = "Seal of Fury", "Seal of the Crusader"
@@ -61,11 +62,26 @@ def zone_bases(sessions):
     bases = {}
     for session in sessions.values():
         for row in session["rows"]:
-            levels = [u["level"] for u in row.get("roster", ()) if (u.get("level") or 0) > 0]
+            levels = [u["level"] for u in row.get("roster") or row.get("enemies", ()) if (u.get("level") or 0) > 0]
             low = min(levels) if levels else row.get("level")
             if row.get("zone") and low:
                 bases[row["zone"]] = min(low, bases.get(row["zone"], low))
     return bases
+
+
+def behind_pools(sessions):
+    """{band: share of the placed enemy swings that came from behind you} over every recorded row, for bands with
+    at least BEHIND_PRIOR_SWINGS placed swings. Where the attacker stood does not depend on its level, so every
+    pull counts the same."""
+    counts = {}
+    for session in sessions.values():
+        for row in session["rows"]:
+            band = band_of(row)
+            placed = [s for e in row.get("enemies", ()) for s in e.get("sides") or () if s is not None]
+            total = counts.setdefault(band, [0, 0])
+            total[0] += sum(placed)
+            total[1] += len(placed)
+    return {band: behind / n for band, (behind, n) in counts.items() if n >= BEHIND_PRIOR_SWINGS}
 
 
 def projected_weights(sessions, level):
@@ -85,7 +101,8 @@ def weigh(sessions, level):
     carries its dungeon's lowest enemy level as grave_base. Projected sessions take their weight from
     projected_weights. Each row carries level_weight, the weight its level alone gives, which decides whose
     enemies stand for the level (summarize)."""
-    bases = zone_bases({k: s for k, s in sessions.items() if not s.get("projected")})
+    recorded = {k: s for k, s in sessions.items() if not s.get("projected")}
+    bases, behind = zone_bases(recorded), behind_pools(recorded)
     reached, out = 0, []
     projected = projected_weights(sessions, level)
     for key in sorted(sessions):
@@ -94,7 +111,7 @@ def weigh(sessions, level):
             if weight:
                 gap = math.exp(-abs(sessions[key]["typical"] + ABOVE - level) / LEVEL_SCALE)
                 out.extend((weight, dict(row, session=key, level_offset=row["level"] - level, level_weight=gap,
-                                         grave_base=sessions[key]["base"]))
+                                         grave_base=sessions[key]["base"], behind_prior=behind.get(band_of(row))))
                            for row in sessions[key]["rows"] if row.get("level") and row["seconds"] > 0
                            and band_of(row))
             continue
@@ -107,7 +124,8 @@ def weigh(sessions, level):
         for row in rows:
             if row["level"] + ABOVE + LEVEL_GAP >= reached and row["seconds"] > 0 and band_of(row):
                 out.append((weight, dict(row, session=key, level_offset=row["level"] - reached,
-                                         grave_base=bases.get(row.get("zone")), level_weight=weight)))
+                                         grave_base=bases.get(row.get("zone")), level_weight=weight,
+                                         behind_prior=behind.get(band_of(row)))))
     return out
 
 
@@ -188,6 +206,13 @@ def pull_shape(row, start):
         shape["roster"] = row["roster"]
     if row.get("grave_base"):
         shape["grave_base"] = row["grave_base"]
+    # Swings the simulation adds past the recorded ones, and recorded swings with no position, come from behind
+    # at the pull's own share shrunk toward its band's (pull_rules.pull_behind).
+    enemies = row.get("roster") or row.get("enemies") or ()
+    prior = row.get("behind_prior")
+    if prior is None:
+        prior = band_behind(len(enemies) or shape["mobs"])
+    shape["behind"] = pull_behind([s for e in enemies for s in e.get("sides") or ()], prior)
     return shape
 
 

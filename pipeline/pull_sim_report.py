@@ -177,14 +177,15 @@ def recorded_heals(trace):
 
 
 def recorded_pull(trace, cond, setup, ids, own_mp5=0.0, attack_power=None, ap_per_dps=14, white_bases=(),
-                  swing_seconds=None, behind_share=0.0, dual_wield=()):
+                  swing_seconds=None, behind_share=None, dual_wield=()):
     """(Setup, Encounter, Start, casts, notes) that replay one recorded pull (a rotation_observations timeline and
     its rotation_conditions). own_mp5 is the mana per 5 seconds from items and your own auras; the pull's camp
     Mana Well is added to it. attack_power is the pull's reading at its start, on the character sheet's scale:
     the weapon's damage moves with its distance from the sheet's. white_bases are the pull's landed white swings
     before armor and crits; with WHITE_SAMPLE or more of them their mean replaces that (the reading at the start
     misses a proc or a weapon change during the pull). swing_seconds is the pull's time between swings.
-    behind_share is the share of the enemies' swings that come from behind you (the model's FIGHT BEHIND).
+    behind_share is the chance that a swing with no recorded position comes from behind you; by default the
+    pull's placed swings shrunk toward its band's share (pull_rules.pull_behind).
     dual_wield holds the creature ids with a weapon in each hand (enemy_profiles)."""
     notes = []
     length = trace["length"]
@@ -237,6 +238,9 @@ def recorded_pull(trace, cond, setup, ids, own_mp5=0.0, attack_power=None, ap_pe
         if e.get("miss_type") in NO_ROLL:
             continue
         swings[e["target"]].append(e)
+    if behind_share is None:
+        behind_share = ps.pull_behind([e.get("behind") for rows in swings.values() for e in rows],
+                                      ps.band_behind(max(1, len(trace["targets"]))))
     skipped = sum(1 for e in trace["incoming"] if e.get("miss_type") in NO_ROLL)
     if skipped:
         notes.append(f"{skipped} enemy swings met an immunity and are left out")
@@ -680,7 +684,7 @@ def prepared_pulls(ch, data, db, consts, paths, formulas=True, *, damage_tail=0,
             attack_power=log_ap - offset if log_ap is not None and offset is not None else None,
             ap_per_dps=consts["conversions"]["AP_PER_DPS"],
             white_bases=(native.get("outgoing_white") or {}).get("bases") or (),
-            swing_seconds=saved.get("swing_interval"), behind_share=fight.get("BEHIND") or 0.0,
+            swing_seconds=saved.get("swing_interval"),
             dual_wield=dual_wield)
         if historical_build:
             encounter = replace(encounter, replay_to_end=True)
