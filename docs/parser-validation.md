@@ -1,5 +1,35 @@
 # parse_combatlog.py vs the stat-weight doc (2026-12-08)
 
+## Krol'dok Resolve cooldown, 14 December 2026
+
+Across 33 native logs, 637 visible blocks had a record of four or more set pieces within
+the preceding 30 minutes and no other incoming attack within 60 ms. I matched the player's
+own heal (1324296) within 60 ms. For cooldowns, each heal used the latest unused block or
+possible absorbed block within that interval, including attacks excluded from trials.
+An unmatched heal started the cooldown at its own timestamp.
+
+Of 508 trials at least one second after a trigger or with no prior trigger, 505 healed.
+None of 129 earlier blocks healed. On 8, 9 and 11 December, 990, 1,000 and 1,010 ms
+predicted 7, 3 and 6 trials incorrectly out of 517. All three cutoffs predicted all
+120 trials on 12 December correctly. That session supports a cooldown but cannot distinguish
+these values. Of 1,392 heals, 1,372 followed a possible block within 60 ms and 864 shared
+its timestamp. The replay applies the heal immediately after damage and recomputes overheal.
+
+In Blackfathom Deeps and Zul'Farrak all 290 noncritical heals restored 44 gross HP and all
+42 critical heals restored 66. The 788 heals in Wailing Caverns, The Hinterlands and
+Stranglethorn Vale fit the tooltip range of 14 to 22 HP and a 1.5 critical multiplier.
+The uniform integer roll and use of sheet spell crit remain assumptions. Amounts varied
+in Krol'dok Stronghold. The replay omits it and other uncalibrated zones.
+
+In the [107-pull comparison](#separating-enemy-attack-outcomes-from-mitigation-14-december-2026),
+106 pulls had a measured zone and a preceding complete snapshot with the set. Normal replays
+predicted 602.6 heals for 15,733 gross and 6,676 effective HP against 595 heals for 15,688
+gross and 6,765 effective HP. These totals include pulls without reliable starting health.
+Mean absolute error in minimum health fell from 1.064 to 1.002 percentage points across the
+71 comparable pulls. It rose from 1.668 to 1.845 in The Hinterlands and from 0.449 to
+0.531 in the second Blackfathom run. This comparison reuses logs that informed the amounts.
+It does not establish the benefit of replacing the set. Live weights stay unchanged.
+
 ## Delayed defender armor readings, 14 December 2026
 
 Across 33 native logs, 39,488 hostile melee damage events targeted the player. A timing scan

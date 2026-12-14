@@ -14,7 +14,10 @@ import rotation_observations as ro
 
 SET = {275006, 287014, 275005, 287013, 287012}
 ROOT = Path(__file__).resolve().parents[1] / "inputs" / "auto"
-CACHE_VERSION = 3
+CACHE_VERSION = 4
+# 505 of 508 isolated blocks at least 1 s after a trigger healed, 0 of 129 earlier
+# blocks did (docs/parser-validation.md, Krol'dok Resolve cooldown).
+RESOLVE_ICD_MS = 1000
 
 
 def _amount(fields, index, optional=False):
@@ -200,6 +203,8 @@ def match_attacks(attacks, effects, counts):
     reck_starts = _block_times(procs.get("reck", ()), blocks, crits)
     refund_blocks = [t for t, a in zip(stamps, attacks) if a[2] in ("block", "blocked_crit", "absorb")]
     refund_starts = _block_times(procs.get("refund", ()), refund_blocks, refund=True)
+    # An unmatched self-heal still establishes that the cooldown started, just as a refund does.
+    resolve_starts = _block_times(procs.get("resolve", ()), refund_blocks, refund=True)
 
     for i, (_, swing, kind, hurt, ranks, pieces) in enumerate(attacks):
         t = stamps[i]
@@ -223,6 +228,8 @@ def match_attacks(attacks, effects, counts):
                 trial("refund", "refund")
             if pieces >= 4:
                 trial("resolve", "resolve")
+                ready = _ready(resolve_starts, t, RESOLVE_ICD_MS)
+                trial("resolve_ready" if ready else "resolve_cooling", "resolve")
         if hurt and pieces >= 5:
             trial("stack", "stack")
 
@@ -235,7 +242,7 @@ def load(guid, root=ROOT):
         version = state.get("version")
         if version == CACHE_VERSION:
             return state
-        if version in (1, 2):
+        if version in (1, 2, 3):
             # Original logs may be offline. Only a stable rescan can replace
             # these records or admit their counts into current estimates.
             legacy = state.get("legacy_sessions", {})
@@ -297,7 +304,8 @@ def report(counts, rows, pending=0):
     lines = ["# Defensive and item effects", "",
              "Talent ranks and equipment use the last player boss record for up to 30 minutes. "
              "Trials exclude attacks within 60 ms of another incoming attack. The block cooldowns are "
-             "3 seconds for Shield Specialization and 1.5 seconds for Reckoning. "
+             "3 seconds for Shield Specialization, 1.5 seconds for Reckoning and 1 second for Krol'dok Resolve. "
+             "The resolve row includes all isolated blocks with the set. The ready and cooling rows split those trials. "
              "A match measures event timing and does not prove causality.", "",
              "| Effect | Matched | Eligible | Rate |", "|---|---:|---:|---:|"]
     for key in sorted(k[:-2] for k in counts if k.endswith("_n")):

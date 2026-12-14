@@ -130,6 +130,14 @@ class DefenseEvidence(unittest.TestCase):
                  (2, BLOCK), (4, BLOCK), (4.08, BLOCK), (4.09, f"{REFUND},{advanced(1000)},40,0,0"))
         self.assertEqual((c["refund_n"], c["refund"]), (2, 1))
 
+    def test_resolve_cooldown_begins_on_the_triggering_block(self):
+        attacks = [(t, True, "block", True, {}, 4) for t in (1, 1.5, 2, 2.999, 4)]
+        counts = Counter()
+        dc.match_attacks(attacks, dict(resolve=[1.025, 2.025, 4.025]), counts)
+        self.assertEqual((counts["resolve_n"], counts["resolve"]), (5, 3))
+        self.assertEqual((counts["resolve_ready_n"], counts["resolve_ready"]), (3, 3))
+        self.assertEqual((counts["resolve_cooling_n"], counts["resolve_cooling"]), (2, 0))
+
     def test_gear_trials_require_own_effects_and_current_record(self):
         info = INFO
         for item, replacement in zip((10763, 10711, 7718, 6125, 3844), sorted(dc.SET)):

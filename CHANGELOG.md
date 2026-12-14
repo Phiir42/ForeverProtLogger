@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-12-14: Krol'dok Resolve in pull validation
+
+- Defensive calibration separates blocks during the one-second cooldown. Validation
+  simulates the four-piece heal in zones with measured amounts and reports the number
+  of heals, gross healing and effective healing. Live gear scores are unchanged.
+
 ## 2026-12-14: armor on delayed swing records
 
 - The replay accepts a unique defender armor reading up to 25 ms after its matching swing,

@@ -337,6 +337,12 @@ class _Pull:
                 and e.spell_name in SELF_HEALS):
             events["self_heals"].append(dict(t=t, name=e.spell_name, amount=pc.log_num(e.sfx[0]),
                                              over=pc.log_num(e.sfx[2])))
+        if e.dst == me and e.src == me and e.ev == "SPELL_HEAL" and e.spell_id == 1324296 and len(e.sfx) >= 4:
+            amount, over, absorbed = (pc.log_num(e.sfx[i]) for i in (0, 2, 3))
+            heals = events.setdefault("resolve", dict(count=0, gross=0, effective=0))
+            heals["count"] += 1
+            heals["gross"] += amount
+            heals["effective"] += max(0, amount - over - absorbed)
         if (e.dst == me and e.src != me and e.ev in ("SPELL_HEAL", "SPELL_PERIODIC_HEAL") and len(e.sfx) >= 3
                 and e.src.startswith("Player-") and (pc.flag(e.src_flags) or 0) & PARTY_FLAGS):
             # A party or raid member's heal on you: the pull had a healer (incoming_healing.py).

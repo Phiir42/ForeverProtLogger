@@ -50,6 +50,29 @@ def one(setup_, encounter, start=None, **kw):
 
 
 class Rules(unittest.TestCase):
+    def test_resolve_shares_one_second_cooldown_with_special_blocks(self):
+        s = setup(char=dict(HP=1000), resolve=ps.Resolve(44, 44, 1))
+        enemy = mobs(swing_times=(1, 1.999, 2, 3.5), swing_outcomes=("block",) * 4, swing=0)
+        enc = ps.Encounter(mobs=enemy, max_seconds=4, special_blocks=(.5, 3.0), heal_per_second=0)
+        start = ps.Start(mana=0, seal=None, health=900)
+        r = one(s, enc, start)
+        self.assertEqual(r.healing["resolve_procs"], 3)
+        self.assertEqual((r.healing["resolve"], r.healing["resolve_over"]), (132, 32))
+        baseline = one(replace(s, resolve=None), enc, start)
+        self.assertNotIn("resolve", baseline.healing)
+        self.assertEqual(baseline.damage_by_source, r.damage_by_source)
+        crit = one(replace(s, char=dict(s.char, HOLY_CRIT=100)), enc, start)
+        self.assertEqual(crit.healing["resolve"], 198)
+
+    def test_resolve_exact_cooldown_and_overheal(self):
+        s = setup(char=dict(HP=1000), resolve=ps.Resolve(14, 22, 1))
+        enc = ps.Encounter(mobs=mobs(swing=0, swing_times=(1, 1.999, 2), swing_outcomes=("block",) * 3),
+                           max_seconds=3)
+        r = one(s, enc, ps.Start(mana=0, seal=None))
+        self.assertEqual(r.healing["resolve_procs"], 2)
+        self.assertTrue(28 <= r.healing["resolve"] <= 44)
+        self.assertEqual(r.healing["resolve"], r.healing["resolve_over"])
+
     def test_last_recorded_attacks_count_at_the_pull_boundary(self):
         enemies = mobs(arrive=1, swing_times=(2, 3, 3.001), other_hits=((3, 15), (3.001, 150)))
         result = one(setup(), ps.Encounter(mobs=enemies, max_seconds=3), ps.Start(mana=0, seal=None))
@@ -472,6 +495,15 @@ CONDITIONS = dict(spell_power=100, max_mana=2000, camp_mp5=29.0, start_mana=900,
 
 
 class RecordedPull(unittest.TestCase):
+    def test_resolve_requires_the_recorded_set_and_a_known_zone(self):
+        config = dict(set_id=2135, pieces=4)
+        snap = dict(equipped=[dict(set_id=2135)] * 3)
+        self.assertIsNone(report.recorded_resolve(snap, "Wailing Caverns", config))
+        snap["equipped"].append(dict(set_id=2135))
+        self.assertIsNone(report.recorded_resolve(snap, "Krol'dok Stronghold", config))
+        self.assertEqual(report.recorded_resolve(snap, "Wailing Caverns", config), ps.Resolve(14, 22, 1))
+        self.assertEqual(report.recorded_resolve(snap, "Blackfathom Deeps", config), ps.Resolve(44, 44, 1))
+
     def test_conditioned_replay_matches_enemy_and_preserves_the_original_encounter(self):
         t = trace()
         fixed = report.with_recorded_swings(t, self.enc)

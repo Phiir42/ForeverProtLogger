@@ -411,6 +411,7 @@ def observed(trace, setup):
     return dict(
         damage=damage, damage_by_fury=by_fury,
         self_healing=sum(h["amount"] - h["over"] for h in heals) if heals else None,
+        resolve=trace.get("resolve", {}) if setup.resolve else None,
         melee=sum(e["amount"] for e in landed),
         other=sum(e["amount"] for e in trace["incoming_damage"]
                   if not e["event"].startswith("SWING") and not e.get("miss_type")),
@@ -450,6 +451,12 @@ MEASURES = (
     ("Melee damage taken", lambda o: o["melee"], lambda r: r.taken["melee"]),
     ("Effective healing from recorded self-heals", lambda o: o["self_healing"],
      lambda r: r.healing.get("self", 0) - r.healing.get("self_over", 0)),
+    ("Resolve heals", lambda o: o["resolve"].get("count", 0) if o["resolve"] is not None else None,
+     lambda r: r.healing.get("resolve_procs", 0)),
+    ("Resolve gross healing", lambda o: o["resolve"].get("gross", 0) if o["resolve"] is not None else None,
+     lambda r: r.healing.get("resolve", 0)),
+    ("Resolve effective healing", lambda o: o["resolve"].get("effective", 0) if o["resolve"] is not None else None,
+     lambda r: r.healing.get("resolve", 0) - r.healing.get("resolve_over", 0)),
     ("Your white swings", lambda o: o["swings_out"], lambda r: r.counts["swings_out"]),
     ("Reckoning attacks", lambda o: o["extra_attacks"], lambda r: r.counts["extra_attacks"]),
     ("Blocks", lambda o: o["blocks"], lambda r: r.counts["block"]),
@@ -502,13 +509,32 @@ def regen_sheet(snaps, start):
     return min(usable, key=lambda s: abs(s["time"] - t)), "nearest"
 
 
-def prepared_pulls(ch, data, db, consts, paths, formulas=True, *, damage_tail=0, dual_wield=(), regen_by_pull=False):
+def recorded_resolve(snapshot, zone, config):
+    """Replay the four-piece bonus only on a confirmed set and a measured zone."""
+    from defense_calibration import RESOLVE_ICD_MS
+    if not snapshot or not config:
+        return None
+    pieces = sum(it.get("set_id") == config["set_id"] for it in gear.fe.as_list(snapshot.get("equipped"))
+                 if isinstance(it, dict))
+    if pieces < config["pieces"]:
+        return None
+    # Noncritical heals were all 44 in these two zones (290 of 290). The tooltip's
+    # 14-22 range fits the other three (788 heals including crits). Krol'dok itself was mixed.
+    if zone in ("Zul'Farrak", "Blackfathom Deeps"):
+        return ps.Resolve(44, 44, RESOLVE_ICD_MS / 1000)
+    if zone in ("Wailing Caverns", "The Hinterlands", "Stranglethorn Vale"):
+        return ps.Resolve(14, 22, RESOLVE_ICD_MS / 1000)
+    return None
+
+
+def prepared_pulls(ch, data, db, consts, paths, formulas=True, *, damage_tail=0, dual_wield=(), regen_by_pull=False,
+                   replay_sets=False):
     """Every recorded pull of the export, ready to simulate: a list of dicts with the matched pair (saved, native),
     its timeline, and the Setup, Encounter, Start and recorded casts of recorded_pull(). A pull without a mana
     reading or enemies has only `skipped`. With regen_by_pull the Spirit rate comes from the snapshot of the
     day of each pull (regen_sheet(); the row's `regen` holds its id and kind), which checks the simulator against
     what happened. Without it every pull uses the character sheet `ch`, which is what advice for the current
-    character needs."""
+    character needs. replay_sets checks the actual equipment before each pull for Krol'dok Resolve."""
     matched = gear.match_recordings(data, consts, paths)
     snaps = gear.fe.snapshots(db)
     traces = observations.extract_timelines(matched, consts, paths, spellbook_snapshots=[*snaps, ch.snap],
@@ -547,6 +573,14 @@ def prepared_pulls(ch, data, db, consts, paths, formulas=True, *, damage_tail=0,
             white_bases=(native.get("outgoing_white") or {}).get("bases") or (),
             swing_seconds=saved.get("swing_interval"), behind_share=fight.get("BEHIND") or 0.0,
             dual_wield=dual_wield)
+        if replay_sets:
+            sheet = gear.fe.snapshot_at(snaps, gear.fe.epoch_of(saved["start"]))
+            resolve = recorded_resolve(sheet, trace["zone"], consts.get("kroldok_resolve"))
+            if resolve:
+                setup = replace(setup, resolve=resolve)
+                specials = tuple(e["t"] for e in trace["incoming_damage"] if not e["event"].startswith("SWING")
+                                 and (e.get("blocked") or e.get("miss_type") == "BLOCK"))
+                encounter = replace(encounter, special_blocks=specials)
         if trace["start"] >= FURY_TUNING:
             mobs = []
             for mob in encounter.mobs:
@@ -653,7 +687,8 @@ def validate(data, db, consts, paths, formulas=True, runs=200, seed=0, which="re
     ch = theory.Character(data, db, consts, which=which, overrides=overrides)
     sample = enemy_profiles.replay_sample(sessions, data)
     dual = enemy_profiles.dual_wielders(sample)
-    _, prepared = prepared_pulls(ch, data, db, consts, paths, formulas, regen_by_pull=True, dual_wield=dual)
+    _, prepared = prepared_pulls(ch, data, db, consts, paths, formulas, regen_by_pull=True, dual_wield=dual,
+                                 replay_sets=True)
     pulls = []
     for row in prepared:
         saved, trace = row["saved"], row["trace"]

@@ -127,6 +127,8 @@ class RotationObservations(unittest.TestCase):
             row(4.6, "SPELL_HEAL", ME, ALLY, (3472, "Holy Light", 2), adv(ALLY), (600, 0, 0)),
             row(4.7, "SPELL_HEAL", ALLY, ME, (3472, "Holy Light", 2), adv(ME), (700, 0, 0)),
             row(4.8, "SPELL_HEAL", ME, ME, (1260198, "Touch of the Grave", 32), adv(ME), (50, 0, 0)),
+            row(4.81, "SPELL_HEAL", ME, ME, (1324296, "Krol'dok Resolve", 2), adv(ME), (44, 44, 10, 2)),
+            row(4.82, "SPELL_HEAL", ALLY, ME, (1324296, "Krol'dok Resolve", 2), adv(ME), (44, 44, 10, 2)),
             row(4.9, "SWING_MISSED", ME, MOB, suffix=("DODGE", 0)),
             row(5, "SPELL_DAMAGE", ALLY, MOB, judgement, adv(MOB, health=150), damage),
             row(5.1, "UNIT_DIED", NULL, MOB),
@@ -143,6 +145,7 @@ class RotationObservations(unittest.TestCase):
         self.assertEqual(timeline["player_max_hp"], 1000)
         self.assertNotIn("hp_changes", timeline)
         self.assertEqual(timeline["self_heals"], [dict(t=1.5, name="Lay on Hands", amount=1000, over=700)])
+        self.assertEqual(timeline["resolve"], dict(count=1, gross=44, effective=32))
         self.assertEqual([(row["t"], row["name"]) for row in timeline["casts"]],
                          [(1.0, "Judgement"), (1.25, "Unknown utility")])
         self.assertEqual(timeline["casts"][0]["target"], MOB)

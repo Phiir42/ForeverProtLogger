@@ -94,7 +94,7 @@ SOURCES = ("white", "seal", "judgement", "holy_strike", "consecration", "holy_sh
            "hammer", "grave", "other")
 
 (_ARRIVE, _LEAVE, _DIE, _MOB_SWING, _SWING, _TICK, _WAKE, _CAST, _MANA, _MOVE, _EXTRA, _OTHER, _END, _HEAL, _TARGET,
- _FINISH, _HEALER, _FURY_CHANGE, _SELF_HEAL, _MAX_HEALTH) = range(20)
+ _FINISH, _HEALER, _FURY_CHANGE, _SELF_HEAL, _MAX_HEALTH, _SPECIAL_BLOCK) = range(21)
 
 # The group's healer (docs/parser-validation.md, "Healing received from the group"). Renew's ticks: 2,450 gaps
 # between ticks of one cast on the character, median 3.000 s (10th to 90th percentile 2.991 to 3.009); 5 ticks on
@@ -126,6 +126,14 @@ class Spell:
     tick: float | None = None
     extra_tick: float | None = None
     cast_time: float = 0.0
+
+
+@dataclass(frozen=True)
+class Resolve:
+    """Gross HP range and seconds between Krol'dok Resolve heals."""
+    low: int
+    high: int
+    cooldown: float
 
 
 @dataclass(frozen=True)
@@ -162,6 +170,7 @@ class Setup:
     grave_heal_scale: float = 1.0
     fury_changes: tuple = ()  # (seconds, active) from the player's native Righteous Fury aura events
     hp_changes: tuple = ()  # (seconds, maximum health) for recorded validation only
+    resolve: Resolve | None = None
 
 
 def threat_multipliers(setup, active):
@@ -385,6 +394,7 @@ class Encounter:
     rival_tps: float = 0.0
     # (second, gross heal) for recorded self-directed spells and consumables held fixed in the replay.
     self_heals: tuple = ()
+    special_blocks: tuple = ()  # recorded blocks outside the melee swing table, in seconds
 
 
 @dataclass(frozen=True)
@@ -721,12 +731,18 @@ class Pull:
         gcd_costs = [s.cost for s in self.spells.values() if s.gcd and s.cost > 0]
         self.cheapest = min(gcd_costs) if gcd_costs else 0.0
         self.max_hp = c["HP"]
-        tracked = encounter.heal_per_second is not None or encounter.healer is not None or bool(encounter.self_heals)
+        tracked = (encounter.heal_per_second is not None or encounter.healer is not None
+                   or bool(encounter.self_heals) or setup.resolve is not None)
         self.health = (c["HP"] if start.health is None else min(c["HP"], start.health)) if tracked else None
         self.health_min = self.health
         self.lowest_share = self.health / self.max_hp if tracked and setup.hp_changes else None
         self.died_at = None
         self.healing = dict(grave=0.0, grave_over=0.0)
+        if setup.resolve:
+            # Keep offensive, defensive and healer draws paired when the set is removed.
+            self.rng_resolve = random.Random(seed * 3 + 7)
+            self.resolve_ready = 0.0
+            self.healing.update(resolve=0.0, resolve_over=0.0, resolve_procs=0)
         if encounter.self_heals:
             self.healing.update(self=0.0, self_over=0.0)
         # Its own stream, so that two ways of playing one seed meet the same healer decisions.
@@ -766,6 +782,9 @@ class Pull:
             self._push(when, _OTHER, (None, amount))
         for when, amount in encounter.self_heals:
             self._push(when, _SELF_HEAL, amount)
+        if setup.resolve:
+            for when in encounter.special_blocks:
+                self._push(when, _SPECIAL_BLOCK, 0)
         for when in encounter.extra_hits:
             self._push(when, _EXTRA, 0)
         if isinstance(policy, Priority):
@@ -1048,13 +1067,27 @@ class Pull:
         """Apply a gross heal to the current deficit. Recorded overheal belongs to the original fight."""
         if self.health is None or self.died_at is not None:
             return
-        key = "self" if kind == "self" else "healer" if kind == "heal" else "hot"
+        key = "healer" if kind == "heal" else "hot" if kind == "tick" else kind
         over = max(0.0, self.health + amount - self.max_hp)
         self.healing[key] += amount
         self.healing[key + "_over"] += over
         self.health += amount - over
         if self.healer:
             self._healer_acts(self.now)
+
+    def _resolve(self):
+        """A block heals immediately when ready (505 of 508 isolated eligible blocks)."""
+        if self.now + EPS < self.resolve_ready or self.health is None or self.died_at is not None:
+            return
+        effect = self.setup.resolve
+        self.resolve_ready = self.now + effect.cooldown
+        # Uniform integer roll and sheet spell crit are assumptions. The log shows 44 HP
+        # noncrits and 66 HP crits in 332 Blackfathom Deeps and Zul'Farrak heals.
+        amount = self.rng_resolve.randint(effect.low, effect.high)
+        if self.rng_resolve.random() < self.spell_crit:
+            amount *= 1.5
+        self.healing["resolve_procs"] += 1
+        self._healed("resolve", amount)
 
     # ----- enemies arriving and leaving -----
     def _arrive(self, i):
@@ -1569,6 +1602,8 @@ class Pull:
         if blocked and (amount > 0 or not before_absorb):
             counts["block_logged"] += 1      # the combat log shows a block that an absorb finished as absorbed
         self._take(amount, "melee", now)
+        if blocked and self.setup.resolve:
+            self._resolve()
         mine["taken"] += amount
         # what the swing brings back on the enemy; a hit that kills it ends the rest
         if blocked:
@@ -1649,6 +1684,8 @@ class Pull:
                     self._healed(*arg)
             elif kind == _SELF_HEAL:
                 self._healed("self", arg)
+            elif kind == _SPECIAL_BLOCK:
+                self._resolve()
             elif kind == _FINISH:
                 if self.casting is not None and arg == self.casting[2]:
                     self._finish()
