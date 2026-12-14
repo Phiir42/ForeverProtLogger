@@ -12,6 +12,12 @@
 - A run without a reference sheet of its pulls' level replays them with the current sheet instead of
   skipping both tables.
 
+## 2026-12-14: replays use the Spirit rate of the day
+
+- `pull_sim_report.py --validate` and `sim_errors.py` replay each recorded pull with the Spirit rate of the
+  snapshot taken before it (`regen_sheet`), falling back to the nearest snapshot, and say how many pulls fell
+  back. Advice, gear scoring, `pull_alternatives.py` and `enemy_health.py` keep the export's sheet.
+
 ## 2026-12-14: Spirit regeneration timing
 
 - `model/pull_sim.py`: Spirit regeneration stays continuous after the five-second rule and credits `SPIRIT_LEAD`

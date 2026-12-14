@@ -87,7 +87,7 @@ def pull_rows(data, db, consts, paths=None, runs=200, seed=0, sessions=None):
     other than the export's own."""
     ch = replay.theory.Character(data, db, consts, which="recorded")
     skip = {enemy_profiles.session_key(p["log"]) for p in data.get("per_pull", ())}
-    _, prepared = replay.prepared_pulls(ch, data, db, consts, paths,
+    _, prepared = replay.prepared_pulls(ch, data, db, consts, paths, regen_by_pull=True,
                                         dual_wield=enemy_profiles.dual_wielders(sessions, skip))
     rows = []
     for row in prepared:
@@ -112,6 +112,7 @@ def pull_rows(data, db, consts, paths=None, runs=200, seed=0, sessions=None):
         rows.append(dict(
             zone=trace.get("zone") or data["selection"].get("instance"), log=saved["log"], index=saved["index"],
             start=saved["start"], level=level, enemy_level=usual, enemies=enemies, measures=measures,
+            regen=(row["regen"] or {}).get("kind"),
             groups={"Run": f"{trace.get('zone') or data['selection'].get('instance')}, {str(saved['start'])[:10]}",
                     "Pack size": named(len(encounter.mobs), BANDS),
                     "Enemy level": named(level - usual, GAPS)}))
@@ -171,6 +172,10 @@ def lines(result, rows, runs):
            f"{runs} trials each. A cell gives the simulation's total against the log's and, in brackets, z: the "
            "difference in standard deviations of the simulated total. Chance alone gives |z| of 3 or more about "
            "once in 370 cells.")
+    kinds = Counter(r.get("regen") for r in rows)
+    yield ""
+    yield (f"Spirit regeneration from the snapshot taken before each pull on {kinds['before']} pulls, from the "
+           f"nearest snapshot in time on {kinds['nearest']} and from the export's sheet on {kinds[None]}.")
     for grouping, keys in result["groups"].items():
         yield ""
         yield f"## {grouping}"
