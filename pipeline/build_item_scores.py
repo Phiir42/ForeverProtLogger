@@ -1,6 +1,8 @@
 """Build the local tooltip score table from a model export, SavedVariables and its native logs."""
 import argparse
 import collections
+import hashlib
+import json
 import math
 import os
 from pathlib import Path
@@ -796,6 +798,46 @@ def write_atomic(path, content):
         Path(temp.name).unlink(missing_ok=True)
 
 
+def history_argument(parser):
+    parser.add_argument("--history", type=Path, default=ROOT / "inputs" / "auto" / "dungeon-history.json",
+                        help="Dungeon history whose pulls supply each pack profile's enemy")
+
+
+def gear_inputs(data, db, consts, path, *, corrections=True, read=None, write=None):
+    """Use the same cumulative enemy and simulation in each gear report.
+
+    The refresh can pass measurements between processes in its private temporary directory.
+    Verify the export and the marked history before using them, including on a fallback attempt.
+    """
+    import rotation_cumulative
+    sessions = rotation_cumulative.history_sessions(path, consts["character"]["guid"])
+    if not sessions or not history_enemies(sessions, data["snapshot"]["level"]):
+        return dict(sessions=sessions)
+    import gear_comparison
+    key = None
+    if read or write:
+        digest = hashlib.sha256()
+        for part in (data, corrections, consts["character"]["guid"], *sessions.items()):
+            digest.update(json.dumps(part, separators=(",", ":")).encode())
+        key = digest.hexdigest()
+    evidence = None
+    if read and read.is_file():
+        saved = json.loads(read.read_text(encoding="utf8"))
+        if saved.get("key") == key:
+            evidence = saved["measurements"]
+    if evidence is None:
+        ch = gear_comparison.rt.Character(data, db, consts)
+        evidence = gear_comparison.pack_measurements(ch, sessions, corrections)
+    if write:
+        write_atomic(write, json.dumps(dict(key=key, measurements=evidence), allow_nan=False))
+    model = fe.load_model()
+    blocks = {}
+    for band, row in evidence["blocks"].items():
+        measured = row["measured"]
+        blocks[band] = model.block_response(**measured), len(measured["samples"]), row["pulls"]
+    return dict(sessions=sessions, block_samples=blocks, event_fixes=evidence["fixes"])
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--inputs", type=Path, required=True, help="Single-zone fpl_export.py model JSON")
@@ -805,8 +847,8 @@ def main():
     parser.add_argument("--report", type=Path, help="Also write a readable swap comparison")
     parser.add_argument("--rate-only", action="store_true",
                         help="Score pack bands with the rate model alone, without the event simulation's corrections")
-    parser.add_argument("--history", type=Path, default=ROOT / "inputs" / "auto" / "dungeon-history.json",
-                        help="Dungeon history whose pulls supply each pack profile's enemy")
+    history_argument(parser)
+    parser.add_argument("--write-measurements", type=Path, help=argparse.SUPPRESS)
     parser.add_argument("--formulas", action="store_true",
                         help="Take each ability's damage and hit chances from game formulas instead of the logs")
     args = parser.parse_args()
@@ -820,15 +862,10 @@ def main():
             pairs = match_recordings(data, consts, args.logs)
             traces = rotation_observations.extract_timelines(pairs, consts, args.logs)
             recordings = pairs, traces
-        import rotation_cumulative
-        sessions = rotation_cumulative.history_sessions(args.history, consts["character"]["guid"])
-        blocks, fixes = {}, {}
-        if sessions and history_enemies(sessions, data["snapshot"]["level"]):
-            import gear_comparison
-            blocks, fixes = gear_comparison.pack_inputs(gear_comparison.rt.Character(data, db, consts), sessions,
-                                                        corrections=not args.rate_only)
+        inputs = gear_inputs(data, db, consts, args.history, corrections=not args.rate_only,
+                             write=args.write_measurements)
         cache = build(data, db, consts, args.logs, args.formulas, overlaps=overlaps, recordings=recordings,
-                      sessions=sessions, block_samples=blocks, event_fixes=fixes)
+                      **inputs)
         write_atomic(args.out, "-- Generated locally by pipeline/build_item_scores.py\nFPLGearScores = " + lua(cache) + "\n")
         if args.report:
             import seal_planner

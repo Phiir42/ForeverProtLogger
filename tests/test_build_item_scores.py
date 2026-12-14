@@ -1,6 +1,8 @@
 """Tests of pipeline/build_item_scores.py: which native pulls feed each encounter group, the check that a cached
 export comes from the same recording, item variant keys, and scoring with adjusted fight inputs."""
 
+from pathlib import Path
+import tempfile
 import types
 import unittest
 from unittest.mock import patch
@@ -10,6 +12,29 @@ import build_item_scores as scores
 
 
 class ScoreProvenance(unittest.TestCase):
+    def test_refresh_reuses_only_matching_gear_measurements(self):
+        data = dict(snapshot=dict(level=49, id=174))
+        cfg = dict(character=dict(guid="me"))
+        history = {"run": dict(rows=[dict(level=47)])}
+        evidence = dict(blocks={"pack": dict(measured=dict(samples=[[200, 10]], reference_hit=100,
+                                                            reference_value=40), pulls=7)},
+                        fixes={"pack": [{"Stamina": 0.05}, {}]})
+        with tempfile.TemporaryDirectory() as folder, patch("rotation_cumulative.history_sessions", return_value=history), \
+                patch.object(scores, "history_enemies", return_value={"pack": {}}), \
+                patch("gear_comparison.rt.Character"), patch("gear_comparison.pack_measurements", return_value=evidence) as compute:
+            path = Path(folder) / "local.json"
+            initial = scores.gear_inputs(data, {}, cfg, None, write=path)
+            reused = scores.gear_inputs(data, {}, cfg, None, read=path)
+            compute.assert_called_once()
+            self.assertEqual(reused["event_fixes"], initial["event_fixes"])
+            block, count, pulls = reused["block_samples"]["pack"]
+            self.assertEqual((block(100, 40), count, pulls), ((160, 1), 1, 7))
+            scores.gear_inputs(dict(data, snapshot=dict(level=49, id=175)), {}, cfg, None, read=path)
+            scores.gear_inputs(data, {}, cfg, None, read=path, corrections=False)
+            history["run"]["rows"][0]["level"] = 48
+            scores.gear_inputs(data, {}, cfg, None, read=path)
+            self.assertEqual(compute.call_count, 4)
+
     def test_report_shows_conditional_totals_for_the_same_slot(self):
         scenario = [dict(label="underwater", value=4.25)]
         worn = dict(name="Drape", scores={1: dict(value=12.5, caveats=[], scenarios=scenario)})

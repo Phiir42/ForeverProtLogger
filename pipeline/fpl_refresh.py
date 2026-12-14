@@ -620,11 +620,17 @@ def build_tables(sv, deploy, refine, build, verify):
                                f"the pooled ones, fewer than {MIN_TABLE_PULLS}.")
                     continue
             scores, report = build / "ItemScoreData.lua", build / "encounter-gear-scores.md"
-            scored = generate("build_item_scores.py", "--inputs", export, "--sv", sv, "--out", scores, "--report", report)
+            measurements = build / "gear-measurements.json"
+
+            def score_items(source):
+                return generate("build_item_scores.py", "--inputs", source, "--sv", sv, "--out", scores,
+                                "--report", report, "--write-measurements", measurements)
+
+            scored = score_items(export)
             if not scored and export != single[0]:
                 log.append("The pooled pulls did not score. Using this run alone.")
                 export, reference = single
-                scored = generate("build_item_scores.py", "--inputs", export, "--sv", sv, "--out", scores, "--report", report)
+                scored = score_items(export)
             if not scored and stage == "saved":
                 # A kept export can be from an older exporter. It is one of several fallbacks, not the run of the
                 # save that started this refresh, so its failure moves on to the next one.
@@ -661,7 +667,7 @@ def build_tables(sv, deploy, refine, build, verify):
             try:
                 planned = (ROOT / PLAN_ITEMS).exists() and generate(
                     "gear_plan.py", "--inputs", export, "--sv", sv, "--items", ROOT / PLAN_ITEMS,
-                    "--harder", *PLAN_HARDER, "--report", plan, "--quiet")
+                    "--harder", *PLAN_HARDER, "--report", plan, "--quiet", "--read-measurements", measurements)
             except StepTimeout:
                 planned = False
             built = [scores, report, rotation, comparison] + [advice] * bool(advised) + [plan] * bool(planned)

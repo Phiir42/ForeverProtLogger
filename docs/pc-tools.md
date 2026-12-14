@@ -349,7 +349,15 @@ Scores items from a list of their stats against your gear, so you can compare dr
 
 ## Upgrade plan by dungeon (`gear_plan.py`)
 
-Scores a candidate list like `prescore_items.py` and turns the scores into a plan: a comparison of the dungeons and other sources, each one's items that beat what you wear, and the order of upgrades per slot. A score is the item's Stamina equivalents against the worn item, averaged over the export's recorded pulls.
+The plan compares sources, lists their upgrades and gives the order of upgrades per slot.
+Both candidate tools accept `--history` (default `inputs/auto/dungeon-history.json`).
+They use the same level-weighted enemies, simulated blocks and stat corrections as
+the tooltip builder where available. The plan averages the change in Stamina equivalents
+using each pack profile's cumulative weight and the recorded pull count for other profiles.
+It shows swaps that change sign between zero and 20 stacks in a separate table. The
+harder-enemy calculation changes the enemy and omits corrections fitted to the original
+fight. The refresh shares the original measurements between processes in its temporary
+directory and checks that the export and history still match.
 
 ```powershell
 .venv\Scripts\python pipeline\gear_plan.py --inputs inputs\fpl_inputs_zulfarrak.json --items config\candidates\levels_48_60.yaml --harder 5 1.5 --report inputs\gear-plan.md

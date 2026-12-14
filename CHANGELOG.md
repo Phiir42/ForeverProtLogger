@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-12-14: consistent gear comparisons
+
+- The upgrade plan and candidate reports use the tooltip builder's cumulative dungeon
+  enemies, block samples and event simulation corrections. One refresh shares those
+  measurements between reports. The plan separates swaps that change sign between zero
+  and 20 Stamina stacks.
+
 ## 2026-12-14: gear values with and without Stamina stacks
 
 - Gear comparisons that gain or lose the five-piece bonus show the total at zero
