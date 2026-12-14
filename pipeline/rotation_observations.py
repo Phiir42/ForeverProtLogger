@@ -425,6 +425,9 @@ class _Pull:
                                  death=next((t for t, k, _ in activity if k == "death"), None),
                                  health=[dict(t=t, hp=hp, max_hp=maximum) for t, kind, sample in activity
                                          if kind == "health" for hp, maximum in (sample,)])
+            creature = (self.saved.get("creature_types") or {}).get(guid)
+            if creature:
+                targets[guid]["creature_type"] = creature
         return dict(self.events, targets=targets, log=self.saved["log"], index=self.saved["index"],
                     start=self.saved["start"], length=self.length, zone=self.saved["zone"])
 

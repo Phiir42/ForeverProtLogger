@@ -174,6 +174,21 @@ def usable_sheet(snaps, snap, consts, buff_info):
     return snap, None
 
 
+def creature_types(addon_pulls, native):
+    """Match by complete enemy GUID. Contradictory reads stay unclassified."""
+    observations = collections.defaultdict(set)
+    enemies = native.get("attackers") or {}
+    for pull in addon_pulls:
+        types = pull.get("creature_types")
+        if not isinstance(types, dict):
+            continue
+        for guid, kind in types.items():
+            if isinstance(guid, str) and guid in enemies and pc.npc_id(guid):
+                valid = isinstance(kind, str) and kind.strip() and not kind.startswith("<")
+                observations[guid].add(kind if valid else None)
+    return {guid: next(iter(values)) for guid, values in observations.items() if len(values) == 1 and None not in values}
+
+
 def build(args, consts, out=None):
     """The export and the loaded model for the selected snapshot and pulls. Prints the selection and notes to out."""
     out = out or sys.stdout
@@ -403,6 +418,9 @@ def build(args, consts, out=None):
         if lp.get("_weapon_enchant"):
             record["weapon_enchant"] = lp["_weapon_enchant"]
         spell_power = pull_spell_power(addon_pulls, lp)
+        types = creature_types(addon_pulls, lp)
+        if types:
+            record["creature_types"] = types
         if spell_power is not None:
             record["spell_power_at_start"] = spell_power
         per_pull.append(record)

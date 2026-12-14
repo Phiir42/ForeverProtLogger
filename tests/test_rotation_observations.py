@@ -46,6 +46,15 @@ def adv(guid, *, health=700, maximum=1000, mana=700, cost=0):
 
 
 class RotationObservations(unittest.TestCase):
+    def test_only_unambiguous_observations_for_real_attackers_reach_the_export(self):
+        other = MOB + "0"
+        rows = [dict(creature_types={MOB: "Undead", other: "Beast", ME: "Demon", "bad": "Giant"}), {}]
+        native = dict(attackers={MOB: {}, ME: {}, "bad": {}})
+        self.assertEqual(observations.fe.creature_types(rows, native), {MOB: "Undead"})
+        for conflict in (False, "Demon", "<secret>", "", []):
+            rows[1] = dict(creature_types={MOB: conflict})
+            self.assertEqual(observations.fe.creature_types(rows, native), {})
+
     def test_hammer_uses_the_players_enemy_debuff_and_not_the_parallel_self_buff(self):
         spell = (5589, "Hammer of Justice", 2)
         lines = [row(1, "SPELL_AURA_APPLIED", ME, ME, (1324516, spell[1], 2), suffix=("BUFF",)),

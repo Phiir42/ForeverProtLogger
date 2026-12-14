@@ -1,5 +1,15 @@
 # parse_combatlog.py vs the stat-weight doc (2026-12-08)
 
+## Creature type coverage, 14 December 2026
+
+Of 599 target records in the saved threat traces through snapshot 174, 410 supplied
+a creature GUID, three hid the GUID, 184 had no target and two showed a player or pet.
+This checks only the join key. The Lua mock can record different types for individual
+instances of the same NPC while threat sampling is off. The Forever client still needs
+to confirm whether the type is readable in combat. The export accepts only unambiguous
+types for attacker GUIDs in the matched native pull. A name or NPC ID alone cannot
+establish eligibility for Exorcism or an enchant.
+
 ## Hammer of Justice, 14 December 2026
 
 Across 33 native logs the character completed 225 casts of Hammer of Justice (28 of

@@ -777,6 +777,8 @@ def validate(data, db, consts, paths, formulas=True, runs=200, seed=0, which="re
         pulls.append(dict(
             index=saved["index"], log=saved["log"], start=saved["start"], seconds=trace["length"], regen=row["regen"],
             enemies=len(encounter.mobs), dual_wielders=sum(m.dual_wield for m in encounter.mobs),
+            creature_types=dict(Counter(trace["targets"][m.guid]["creature_type"] for m in encounter.mobs
+                                        if trace["targets"].get(m.guid, {}).get("creature_type"))),
             opening_ogre=setup.ogre.stacks if setup.ogre else None,
             levels=row["levels"], start_mana=start.mana,
             health=dict(maximum=setup.char["HP"], start=start.health, changes=len(setup.hp_changes),
@@ -868,6 +870,14 @@ def validation_lines(result, name):
             if row and row["log"] and row["expected_error"] is not None:
                 lines.append(f"| {'Yes' if flag else 'No'} | {len(group)} | {row['log']:,.0f} | {row['sim']:,.0f} | "
                              f"{row['bias']:+.1%} | {row['error']:.1%} | {row['expected_error']:.1%} |")
+    kinds = Counter()
+    for p in done:
+        kinds.update(p.get("creature_types", {}))
+    if kinds:
+        enemies = sum(p["enemies"] for p in done)
+        lines += ["", f"Creature types recorded for {sum(kinds.values())} of {enemies} replay enemies. "
+                  f"English labels identified {kinds['Undead']} undead and {kinds['Demon']} demons. "
+                  "Missing types remain unknown."]
     controlled = [p for p in done if "swing_check" in p]
     if controlled:
         fixed = sum(p["swing_check"]["fixed"] for p in controlled)

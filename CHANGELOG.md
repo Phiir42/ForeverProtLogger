@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.5.77
+
+- Record readable creature types on target changes and combat entry. The export
+  keeps unambiguous matches to individual attackers for future ability and gear checks.
+
 ## 2026-12-14: Hammer of Justice comparisons
 
 - Replay confirmed stun windows on their original targets. The PC report

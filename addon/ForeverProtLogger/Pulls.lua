@@ -172,6 +172,26 @@ manaFrame:SetScript("OnEvent", function(_, event, unit, _, id)
     end
 end)
 
+-- A target can change while nameplates and threat are unavailable. Only a readable
+-- creature GUID can join the localized type to a particular enemy in the native log.
+local function observeCreature(p)
+    if not p or type(_G.UnitCreatureType) ~= "function" then return end
+    local guid = U.get("UnitGUID", "target")
+    if type(guid) ~= "string" or not (guid:match("^Creature%-") or guid:match("^Vehicle%-")) then return end
+    local kind = U.get("UnitCreatureType", "target")
+    if type(kind) ~= "string" or kind == "" or kind:sub(1, 1) == "<" or #kind > 64 then return end
+    local types = p.creature_types
+    if not types then types = {}; p.creature_types = types end
+    if types[guid] ~= nil then
+        if types[guid] ~= kind then types[guid] = false end
+        return
+    end
+    -- Storage limits by judgement. Never discard a conflict to make room for a new target.
+    if Pulls.typeCount >= 40 then p.creature_types_capped = true; return end
+    Pulls.typeCount = Pulls.typeCount + 1
+    types[guid] = kind
+end
+
 function Pulls.start()
     local now, clock, err = Clock.now()
     local p = { schema_version = SCHEMA_VERSION, addon_version = VERSION, start = U.round(now, 3), clock = clock,
@@ -215,6 +235,8 @@ function Pulls.start()
         p.target = { name = U.text(U.get("UnitName", "target")), level = U.get("UnitLevel", "target") }
     end
     Pulls.cur, Pulls.curUp = p, GetTime()
+    Pulls.typeCount = 0
+    observeCreature(p)
     Pulls.token = (Pulls.token or 0) + 1
     local token = Pulls.token
     U.after(2, function()
@@ -583,6 +605,7 @@ end
 
 Ev.on("UNIT_THREAT_LIST_UPDATE", function() Threat.request() end)
 Ev.on("PLAYER_TARGET_CHANGED", function()
+    observeCreature(Pulls.cur)
     local c = Threat.cur
     if not Threat.live(c) then return end
     c.serial = c.serial + 1
