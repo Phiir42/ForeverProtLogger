@@ -948,10 +948,13 @@ spellbook give ability damage and ranks, `--sv` the SavedVariables that hold its
 logs, `--zones` the zones to keep (the dungeon history's unless given), `--min-group` the fewest pulls at one level
 a session needs (6), `--history` the dungeon history that names the dual wielding enemies, `--runs` the trials
 per pull (200), and `--rows` the file for the rows. Run `sim_errors.py --rows` over the rows for the report.
-These rows are for checking the simulator, not for gear scores or advice.
+These rows are for checking the simulator, not for gear scores or advice. Make the template with the current
+`fpl_export.py`: an export written by an older exporter (such as `inputs\fpl_inputs_zulfarrak_2026-12-09.json`)
+puts mana at the end of the November pulls 28% low.
 
 ```powershell
-.\.venv\Scripts\python.exe pipeline\log_sheet_replays.py --template inputs\fpl_inputs_zulfarrak_2026-12-09.json --sv inputs\sv-pinned\ForeverProtLogger.lua --logs "C:\Program Files (x86)\World of Warcraft\_forever_\Logs\WoWCombatLog-120626_202402.txt" --rows inputs\replay\log-1206.json
+.\.venv\Scripts\python.exe pipeline\fpl_export.py --sv inputs\sv-pinned\ForeverProtLogger.lua --snapshot 2 --restored --since 2026-12-09T02:04:50 --until 2026-12-09T02:25:40 --instance "Zul'Farrak" --no-diff --out inputs\replay\zf_1209_template.json
+.\.venv\Scripts\python.exe pipeline\log_sheet_replays.py --template inputs\replay\zf_1209_template.json --sv inputs\sv-pinned\ForeverProtLogger.lua --logs "C:\Program Files (x86)\World of Warcraft\_forever_\Logs\WoWCombatLog-120626_202402.txt" --rows inputs\replay\log-1206.json
 ```
 
 ## Simulator error by mechanic (sim_errors.py)

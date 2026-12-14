@@ -6,6 +6,11 @@
   the log's rank among them (`lowest_health`); `sim_errors.py` and `log_sheet_replays.py` pass it, and the report
   has a "Lowest health" table by healer and character level.
 
+## 2026-12-14: level rules checked against levels 19 to 48
+
+- docs/parser-validation.md records the avoidance shift per enemy level, the armor constant by attacker level and
+  crushing blows against 1,238 pulls with a COMBATANT_INFO. No rule changed.
+
 ## 2026-12-14: no enemy crits below character level 40
 
 - `forever_prot_weights_model.enemy_crit` gives the enemy's crit chance: 0.07% while the character is below level
