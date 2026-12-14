@@ -50,6 +50,25 @@ def one(setup_, encounter, start=None, **kw):
 
 
 class Rules(unittest.TestCase):
+    def test_ogre_contact_cooldown_cap_refresh_and_expiry(self):
+        state = ps.OgreState(ps.Ogre(3, stacks=19, age=2))
+        state.contact(.999)
+        state.contact(1)
+        state.contact(4)
+        self.assertEqual(state.gains, 1)
+        self.assertEqual(state.stack_seconds(35), 19 + 33 * 20)
+        state.contact(35)
+        self.assertEqual((state.stacks, state.gains), (1, 2))
+        self.assertEqual(state.stack_seconds(36), 19 + 33 * 20 + 1)
+
+    def test_ogre_counts_a_full_block_and_physical_special_but_not_a_parry(self):
+        s = setup(ogre=ps.Ogre(3))
+        enc = ps.Encounter(mobs=mobs(swing=0, swing_times=(1, 4, 7), swing_outcomes=("block", "parry", "hit")),
+                           special_contacts=(4.5,), max_seconds=8)
+        r = one(s, enc)
+        self.assertEqual(r.counts["ogre_gains"], 2)
+        self.assertEqual(r.counts["ogre_seconds"], 10.5)
+
     def test_resolve_shares_one_second_cooldown_with_special_blocks(self):
         s = setup(char=dict(HP=1000), resolve=ps.Resolve(44, 44, 1))
         enemy = mobs(swing_times=(1, 1.999, 2, 3.5), swing_outcomes=("block",) * 4, swing=0)
@@ -495,6 +514,21 @@ CONDITIONS = dict(spell_power=100, max_mana=2000, camp_mp5=29.0, start_mana=900,
 
 
 class RecordedPull(unittest.TestCase):
+    def test_ogre_requires_five_pieces_and_known_opening_charges(self):
+        config = dict(set_id=2135)
+        snap = dict(equipped=[dict(set_id=2135)] * 4)
+        aura = dict(name="Ogre Dominance", t=-1, charges=3)
+        t = dict(carry_in=dict(auras=[aura]), length=10, aura_events=[
+            dict(aura, event="applied_dose", charges=4, t=2), dict(aura, event="refresh", charges=4, t=2),
+            dict(aura, event="removed", t=6)])
+        self.assertIsNone(report.recorded_ogre(snap, t, config))
+        snap["equipped"].append(dict(set_id=2135))
+        effect = report.recorded_ogre(snap, t, config)
+        self.assertEqual(effect, ps.Ogre(3, 3, 1))
+        self.assertEqual(report.observed_ogre(t, effect), dict(gains=1, seconds=22))
+        aura["charges"] = None
+        self.assertIsNone(report.recorded_ogre(snap, t, config))
+
     def test_resolve_requires_the_recorded_set_and_a_known_zone(self):
         config = dict(set_id=2135, pieces=4)
         snap = dict(equipped=[dict(set_id=2135)] * 3)

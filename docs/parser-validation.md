@@ -1,5 +1,35 @@
 # parse_combatlog.py vs the stat-weight doc (2026-12-08)
 
+## Ogre Dominance triggers, 14 December 2026
+
+The five-piece tooltip gives one Stamina per stack for 30 seconds, up to 20. Across 33 logs,
+I counted isolated incoming hits with the same equipment and timing checks as for Resolve.
+A gain of aura 1324308 often had a second refresh record at the same time (810 adjacent
+pairs) or 1 ms later (4 pairs). A refresh within 60 ms of a gain counts once. At the cap
+a refresh alone can restart the timer.
+
+| Session | Physical hits ready after 3 s | Of those, fully blocked or absorbed | Hits less than 3 s after a trigger |
+|---|---:|---:|---:|
+| 9 December | 106/107 | 68/69 | 0/102 |
+| 11 December | 214/217 | 128/129 | 0/252 |
+| 12 December | 101/101 | 63/63 | 2/138 |
+
+These fractions count a gain or refresh within 60 ms. The two early matches were at
+2,992 and 2,993 ms. The older positive damage test counted 161 gains on 372 trials. It
+excluded prevented attacks and included periodic and magical damage. None of 28 isolated
+Nature spell hits or 16 periodic Nature hits after at least three seconds triggered the aura.
+Five of five direct physical spell hits did. Other schools and specials need more data.
+
+In the [107-pull comparison](#separating-enemy-attack-outcomes-from-mitigation-14-december-2026),
+31 pulls started with stacks. I integrated the number of stacks over the 3,308 seconds of
+combat. The log showed 611 gains and 21,143 stack-seconds. Starting from zero and gaining
+0.23 per second to the cap predicted 17,074 stack-seconds. Starting with the recorded aura,
+rolling melee outcomes and keeping recorded direct physical specials predicted 606 gains
+and 21,026 stack-seconds. Mean absolute error in average stacks per pull fell from 2.138 to
+0.366. Fixing known melee outcomes gave 20,812 stack-seconds and 0.087 mean absolute error.
+This checks trigger timing on the same logs used to infer the rule. It does not test a
+prediction of the opening stacks. The health comparison still uses measured maximum health.
+
 ## Krol'dok Resolve cooldown, 14 December 2026
 
 Across 33 native logs, 637 visible blocks had a record of four or more set pieces within

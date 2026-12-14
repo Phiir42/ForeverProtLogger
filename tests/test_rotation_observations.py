@@ -46,6 +46,24 @@ def adv(guid, *, health=700, maximum=1000, mana=700, cost=0):
 
 
 class RotationObservations(unittest.TestCase):
+    def test_ogre_refresh_preserves_the_last_dose_across_pulls(self):
+        spell = (1324308, "Ogre Dominance", 1)
+        lines = [row(1, "SPELL_AURA_APPLIED", ME, ME, spell, suffix=("BUFF",)),
+                 row(5, "SPELL_AURA_APPLIED_DOSE", ME, ME, spell, suffix=("BUFF", 2)),
+                 row(5, "SPELL_AURA_REFRESH", ME, ME, spell, suffix=("BUFF",)),
+                 row(6, "SPELL_AURA_APPLIED", ALLY, ME, spell, suffix=("BUFF",)),
+                 row(32, "SPELL_MISSED", MOB, ME, (123, "Strike", 1), suffix=("ABSORB", 0)),
+                 row(33, "SPELL_MISSED", MOB, ME, (124, "Bolt", 8), suffix=("ABSORB", 0))]
+        saved = dict(log=LOG, index=1, start="2026-12-10T12:00:31.000", zone="Dungeon")
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / LOG
+            path.write_text("\n".join(lines), encoding="utf-8")
+            pairs = [(saved, dict(duration_s=5, attackers={MOB: dict(name="Target")}))]
+            trace = observations.extract_timelines(pairs, {"character": {"guid": ME}}, [path])[LOG, 1]
+        aura, = trace["carry_in"]["auras"]
+        self.assertEqual((aura["charges"], aura["remaining"]), (2, 4))
+        self.assertEqual([e.get("ogre_contact") for e in trace["incoming_damage"]], [True, None])
+
     def test_delayed_armor_is_unique_and_does_not_extend_combat(self):
         damage = (50, 100, 0, 1, 0, 0, 0, 0, 0, 0)
 

@@ -94,7 +94,7 @@ SOURCES = ("white", "seal", "judgement", "holy_strike", "consecration", "holy_sh
            "hammer", "grave", "other")
 
 (_ARRIVE, _LEAVE, _DIE, _MOB_SWING, _SWING, _TICK, _WAKE, _CAST, _MANA, _MOVE, _EXTRA, _OTHER, _END, _HEAL, _TARGET,
- _FINISH, _HEALER, _FURY_CHANGE, _SELF_HEAL, _MAX_HEALTH, _SPECIAL_BLOCK) = range(21)
+ _FINISH, _HEALER, _FURY_CHANGE, _SELF_HEAL, _MAX_HEALTH, _SPECIAL_BLOCK, _SPECIAL_CONTACT) = range(22)
 
 # The group's healer (docs/parser-validation.md, "Healing received from the group"). Renew's ticks: 2,450 gaps
 # between ticks of one cast on the character, median 3.000 s (10th to 90th percentile 2.991 to 3.009); 5 ticks on
@@ -137,6 +137,44 @@ class Resolve:
 
 
 @dataclass(frozen=True)
+class Ogre:
+    """Ogre Dominance at pull start. The five-piece tooltip gives 30 seconds and 20 stacks."""
+    cooldown: float
+    stacks: int = 0
+    age: float = 0.0
+    duration: float = 30.0
+    cap: int = 20
+
+
+class OgreState:
+    """Measure Stamina over time independently of the recorded maximum health in validation."""
+
+    def __init__(self, effect):
+        self.effect = effect
+        self.stacks = effect.stacks
+        self.ready = effect.cooldown - effect.age if effect.stacks else 0.0
+        self.expires = effect.duration - effect.age
+        self.last = self.area = 0.0
+        self.gains = 0
+
+    def stack_seconds(self, now):
+        return self.area + self.stacks * max(0.0, min(now, self.expires) - self.last)
+
+    def contact(self, now):
+        if now + EPS < self.ready:
+            return
+        self.area = self.stack_seconds(now)
+        self.last = now
+        if now >= self.expires:
+            self.stacks = 0
+        if self.stacks < self.effect.cap:
+            self.stacks += 1
+            self.gains += 1
+        self.ready = now + self.effect.cooldown
+        self.expires = now + self.effect.duration
+
+
+@dataclass(frozen=True)
 class Setup:
     """The character for one simulation: the model's CHAR, TALENTS and ASSUMPTIONS values and the spells it can cast.
 
@@ -171,6 +209,7 @@ class Setup:
     fury_changes: tuple = ()  # (seconds, active) from the player's native Righteous Fury aura events
     hp_changes: tuple = ()  # (seconds, maximum health) for recorded validation only
     resolve: Resolve | None = None
+    ogre: Ogre | None = None
 
 
 def threat_multipliers(setup, active):
@@ -395,6 +434,7 @@ class Encounter:
     # (second, gross heal) for recorded self-directed spells and consumables held fixed in the replay.
     self_heals: tuple = ()
     special_blocks: tuple = ()  # recorded blocks outside the melee swing table, in seconds
+    special_contacts: tuple = ()  # recorded physical hits outside the melee swing table, in seconds
 
 
 @dataclass(frozen=True)
@@ -738,6 +778,7 @@ class Pull:
         self.lowest_share = self.health / self.max_hp if tracked and setup.hp_changes else None
         self.died_at = None
         self.healing = dict(grave=0.0, grave_over=0.0)
+        self.ogre = OgreState(setup.ogre) if setup.ogre else None
         if setup.resolve:
             # Keep offensive, defensive and healer draws paired when the set is removed.
             self.rng_resolve = random.Random(seed * 3 + 7)
@@ -785,6 +826,9 @@ class Pull:
         if setup.resolve:
             for when in encounter.special_blocks:
                 self._push(when, _SPECIAL_BLOCK, 0)
+        if self.ogre:
+            for when in encounter.special_contacts:
+                self._push(when, _SPECIAL_CONTACT, 0)
         for when in encounter.extra_hits:
             self._push(when, _EXTRA, 0)
         if isinstance(policy, Priority):
@@ -1602,6 +1646,8 @@ class Pull:
         if blocked and (amount > 0 or not before_absorb):
             counts["block_logged"] += 1      # the combat log shows a block that an absorb finished as absorbed
         self._take(amount, "melee", now)
+        if self.ogre and self.died_at is None:
+            self.ogre.contact(now)
         if blocked and self.setup.resolve:
             self._resolve()
         mine["taken"] += amount
@@ -1686,6 +1732,9 @@ class Pull:
                 self._healed("self", arg)
             elif kind == _SPECIAL_BLOCK:
                 self._resolve()
+            elif kind == _SPECIAL_CONTACT:
+                if self.died_at is None:
+                    self.ogre.contact(self.now)
             elif kind == _FINISH:
                 if self.casting is not None and arg == self.casting[2]:
                     self._finish()
@@ -1721,6 +1770,8 @@ class Pull:
         if self.healer:
             self.healing["healer_mana"] = self.healer.mana
             self.healing["healer_casts"] = float(sum(self.healer.casts.values()))
+        if self.ogre:
+            self.counts.update(ogre_gains=self.ogre.gains, ogre_seconds=self.ogre.stack_seconds(seconds))
         total = sum(self.threat)
         # threat-weighted mean time, as a share of the pull: lower means threat came earlier
         early = self.early / (total * seconds) if total > 0 and seconds > 0 else 0.0

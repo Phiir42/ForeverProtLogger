@@ -368,6 +368,29 @@ def hidden_blocks(trace):
     return hidden
 
 
+def observed_ogre(trace, effect):
+    """Integrate recorded charges over time, including stacks already up at the opening."""
+    if effect is None:
+        return {}
+    last = area = gains = 0
+    stacks, expires = effect.stacks, effect.duration - effect.age
+    for aura in trace["aura_events"]:
+        if aura["name"] != "Ogre Dominance":
+            continue
+        when = aura["t"]
+        area += stacks * max(0, min(when, expires) - last)
+        if aura["event"] in ("applied", "applied_dose"):
+            gains += 1
+        if aura["event"] == "removed":
+            stacks = 0
+        elif not aura.get("charges"):
+            return {}
+        else:
+            stacks = aura["charges"]
+        last, expires = when, when + effect.duration
+    return dict(gains=gains, seconds=area + stacks * max(0, min(trace["length"], expires) - last))
+
+
 def observed(trace, setup):
     """What the log shows for one pull, in the simulator's terms."""
     damage = dict.fromkeys(ps.SOURCES, 0.0)
@@ -412,6 +435,7 @@ def observed(trace, setup):
         damage=damage, damage_by_fury=by_fury,
         self_healing=sum(h["amount"] - h["over"] for h in heals) if heals else None,
         resolve=trace.get("resolve", {}) if setup.resolve else None,
+        ogre=observed_ogre(trace, setup.ogre),
         melee=sum(e["amount"] for e in landed),
         other=sum(e["amount"] for e in trace["incoming_damage"]
                   if not e["event"].startswith("SWING") and not e.get("miss_type")),
@@ -457,6 +481,8 @@ MEASURES = (
      lambda r: r.healing.get("resolve", 0)),
     ("Resolve effective healing", lambda o: o["resolve"].get("effective", 0) if o["resolve"] is not None else None,
      lambda r: r.healing.get("resolve", 0) - r.healing.get("resolve_over", 0)),
+    ("Ogre Dominance gains", lambda o: o["ogre"].get("gains"), lambda r: r.counts.get("ogre_gains", 0)),
+    ("Ogre Dominance stack-seconds", lambda o: o["ogre"].get("seconds"), lambda r: r.counts.get("ogre_seconds", 0)),
     ("Your white swings", lambda o: o["swings_out"], lambda r: r.counts["swings_out"]),
     ("Reckoning attacks", lambda o: o["extra_attacks"], lambda r: r.counts["extra_attacks"]),
     ("Blocks", lambda o: o["blocks"], lambda r: r.counts["block"]),
@@ -509,14 +535,30 @@ def regen_sheet(snaps, start):
     return min(usable, key=lambda s: abs(s["time"] - t)), "nearest"
 
 
+def set_pieces(snapshot, config):
+    if not snapshot or not config:
+        return 0
+    return sum(it.get("set_id") == config["set_id"] for it in gear.fe.as_list(snapshot.get("equipped"))
+               if isinstance(it, dict))
+
+
+def recorded_ogre(snapshot, trace, config):
+    """Five-piece tooltip. An isolated refresh cannot establish the starting dose."""
+    from defense_calibration import OGRE_ICD_MS
+    if set_pieces(snapshot, config) < 5:
+        return None
+    for aura in trace["carry_in"]["auras"]:
+        if aura["name"] == "Ogre Dominance":
+            if not aura.get("charges"):
+                return None
+            return ps.Ogre(OGRE_ICD_MS / 1000, aura["charges"], -aura["t"])
+    return ps.Ogre(OGRE_ICD_MS / 1000)
+
+
 def recorded_resolve(snapshot, zone, config):
     """Replay the four-piece bonus only on a confirmed set and a measured zone."""
     from defense_calibration import RESOLVE_ICD_MS
-    if not snapshot or not config:
-        return None
-    pieces = sum(it.get("set_id") == config["set_id"] for it in gear.fe.as_list(snapshot.get("equipped"))
-                 if isinstance(it, dict))
-    if pieces < config["pieces"]:
+    if not config or set_pieces(snapshot, config) < config["pieces"]:
         return None
     # Noncritical heals were all 44 in these two zones (290 of 290). The tooltip's
     # 14-22 range fits the other three (788 heals including crits). Krol'dok itself was mixed.
@@ -534,7 +576,7 @@ def prepared_pulls(ch, data, db, consts, paths, formulas=True, *, damage_tail=0,
     reading or enemies has only `skipped`. With regen_by_pull the Spirit rate comes from the snapshot of the
     day of each pull (regen_sheet(); the row's `regen` holds its id and kind), which checks the simulator against
     what happened. Without it every pull uses the character sheet `ch`, which is what advice for the current
-    character needs. replay_sets checks the actual equipment before each pull for Krol'dok Resolve."""
+    character needs. replay_sets checks the equipment before each pull for Krol'dok set bonuses."""
     matched = gear.match_recordings(data, consts, paths)
     snaps = gear.fe.snapshots(db)
     traces = observations.extract_timelines(matched, consts, paths, spellbook_snapshots=[*snaps, ch.snap],
@@ -576,6 +618,11 @@ def prepared_pulls(ch, data, db, consts, paths, formulas=True, *, damage_tail=0,
         if replay_sets:
             sheet = gear.fe.snapshot_at(snaps, gear.fe.epoch_of(saved["start"]))
             resolve = recorded_resolve(sheet, trace["zone"], consts.get("kroldok_resolve"))
+            ogre = recorded_ogre(sheet, trace, consts.get("kroldok_resolve"))
+            if ogre:
+                setup = replace(setup, ogre=ogre)
+                contacts = tuple(e["t"] for e in trace["incoming_damage"] if e.get("ogre_contact"))
+                encounter = replace(encounter, special_contacts=contacts)
             if resolve:
                 setup = replace(setup, resolve=resolve)
                 specials = tuple(e["t"] for e in trace["incoming_damage"] if not e["event"].startswith("SWING")
@@ -678,6 +725,7 @@ def swing_check(trace, setup, encounter, start, casts, runs, seed):
     results = ps.simulate(setup, fixed, start, casts=casts, runs=runs, seed=seed)
     return dict(fixed=len(outcomes) - outcomes.count(None), unknown=outcomes.count(None),
                 melee=statistics.mean(r.taken["melee"] for r in results),
+                ogre_seconds=statistics.mean(r.counts["ogre_seconds"] for r in results) if setup.ogre else None,
                 self_healing=statistics.mean(r.healing.get("self", 0) - r.healing.get("self_over", 0) for r in results))
 
 
@@ -711,6 +759,7 @@ def validate(data, db, consts, paths, formulas=True, runs=200, seed=0, which="re
         pulls.append(dict(
             index=saved["index"], log=saved["log"], start=saved["start"], seconds=trace["length"], regen=row["regen"],
             enemies=len(encounter.mobs), dual_wielders=sum(m.dual_wield for m in encounter.mobs),
+            opening_ogre=setup.ogre.stacks if setup.ogre else None,
             levels=row["levels"], start_mana=start.mana,
             health=dict(maximum=setup.char["HP"], start=start.health, changes=len(setup.hp_changes),
                         exclusion=reason, log_min=low,
@@ -811,7 +860,8 @@ def validation_lines(result, name):
                   "not whether the predicted hit chances are right.", "",
                   "| Measure | Pulls | Log | Normal replay | Fixed outcomes | Mean absolute error, normal | Mean absolute error, fixed |",
                   "|---|---:|---:|---:|---:|---:|---:|"]
-        for label, key in (("Melee damage taken", "melee"), ("Effective healing from recorded self-heals", "self_healing")):
+        for label, key in (("Melee damage taken", "melee"), ("Effective healing from recorded self-heals", "self_healing"),
+                           ("Ogre Dominance stack-seconds", "ogre_seconds")):
             matches = [(p["rows"][label], p["swing_check"][key]) for p in controlled if p["rows"][label]["log"] is not None]
             if not matches:
                 continue
@@ -820,6 +870,16 @@ def validation_lines(result, name):
             lines.append(f"| {label} | {len(matches)} | {sum(r['log'] for r, _ in matches):,.0f} | "
                          f"{sum(r['mean'] for r, _ in matches):,.1f} | {sum(v for _, v in matches):,.1f} | "
                          f"{normal:.2f} | {check:.2f} |")
+    stacking = [p for p in done if p.get("opening_ogre") is not None and p["seconds"] > 0
+                and p["rows"]["Ogre Dominance stack-seconds"]["log"] is not None]
+    if stacking:
+        rows = [(p["rows"]["Ogre Dominance stack-seconds"], p["seconds"]) for p in stacking]
+        error = statistics.mean(abs(r["mean"] - r["log"]) / seconds for r, seconds in rows)
+        carry = sum(p["opening_ogre"] > 0 for p in stacking)
+        lines += ["", f"Ogre Dominance was active at the start of {carry} of {len(stacking)} comparable pulls. "
+                  "Stack-seconds count each active stack for each second it lasts. "
+                  f"Mean absolute error in average stacks per pull was {error:.2f}. "
+                  "The health replay still uses recorded maximum health."]
     health = [p["health"] for p in done if p.get("health")]
     paired = [h for h in health if h["log_min"] is not None]
     if health:

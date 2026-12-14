@@ -14,10 +14,13 @@ import rotation_observations as ro
 
 SET = {275006, 287014, 275005, 287013, 287012}
 ROOT = Path(__file__).resolve().parents[1] / "inputs" / "auto"
-CACHE_VERSION = 4
+CACHE_VERSION = 5
 # 505 of 508 isolated blocks at least 1 s after a trigger healed, 0 of 129 earlier
 # blocks did (docs/parser-validation.md, Krol'dok Resolve cooldown).
 RESOLVE_ICD_MS = 1000
+# Ogre Dominance gains and refreshes after physical contact, including fully blocked
+# and absorbed swings (docs/parser-validation.md, Ogre Dominance triggers).
+OGRE_ICD_MS = 3000
 
 
 def _amount(fields, index, optional=False):
@@ -65,7 +68,7 @@ def scan(path, me):
 
 def _scan_segment(events, me, counts):
     effects = defaultdict(list)
-    attacks, uses, potions = [], [], []
+    attacks, uses, potions, contacts = [], [], [], []
     ranks, pieces, known, coated = {}, 0, float("-inf"), False
     weapon = None
     pool = None
@@ -133,6 +136,8 @@ def _scan_segment(events, me, counts):
                 continue
             attacks.append((t, v.startswith("SWING_"), kind, hurt,
                             ranks if t <= known else {}, pieces if t <= known else 0))
+            if ro.ogre_contact(e):
+                contacts.append(t)
         if e.src != me:
             continue
         if v == "SPELL_ENERGIZE" and sid == 1310925:
@@ -152,6 +157,12 @@ def _scan_segment(events, me, counts):
             effects["resolve"].append(t)
         if sid == 1324308 and v in ("SPELL_AURA_APPLIED", "SPELL_AURA_APPLIED_DOSE"):
             effects["stack"].append(t)
+            effects["ogre"].append(t)
+        elif sid == 1324308 and v == "SPELL_AURA_REFRESH":
+            # A dose can have a second record 0 or 1 ms later. At 20 stacks only
+            # the refresh remains. Use the same 60 ms pairing limit as other trials.
+            if not effects["ogre"] or round(t * 1000) - round(effects["ogre"][-1] * 1000) > 60:
+                effects["ogre"].append(t)
     for t in uses:
         counts["uses"] += 1
         matches = [p for p in potions if 0 <= p[0] - t <= 100]
@@ -161,7 +172,7 @@ def _scan_segment(events, me, counts):
                 continue
             counts["outcomes"] += 1
             counts["mana" if sid == 1309726 else "health"] += value
-    match_attacks(attacks, effects, counts)
+    match_attacks(attacks, effects, counts, contacts)
 
 
 def _take_trigger(times, when):
@@ -171,18 +182,17 @@ def _take_trigger(times, when):
         return times.pop(i)
 
 
-def _block_times(procs, blocks, crits=(), *, refund=False):
+def _trigger_times(procs, eligible, crits=(), *, include_unmatched=False):
     """Find cooldown starts in milliseconds, including attacks excluded from trials."""
-    blocks, crits = list(blocks), list(crits)
+    eligible, crits = list(eligible), list(crits)
     starts = []
     for when in procs:
         if _take_trigger(crits, when) is not None:
             continue
-        block = _take_trigger(blocks, when)
-        if block is not None:
-            starts.append(block)
-        elif refund:
-            # A refund confirms a cooldown even if its block cannot be identified.
+        trigger = _take_trigger(eligible, when)
+        if trigger is not None:
+            starts.append(trigger)
+        elif include_unmatched:
             starts.append(when)
     return sorted(starts)
 
@@ -192,7 +202,7 @@ def _ready(starts, t, cooldown):
     return not j or t - starts[j-1] >= cooldown
 
 
-def match_attacks(attacks, effects, counts):
+def match_attacks(attacks, effects, counts, contacts=()):
     # Native timestamps have millisecond precision, including at the 60 ms boundary.
     attacks = sorted(attacks, key=lambda a: a[0])
     stamps = [round(a[0] * 1000) for a in attacks]
@@ -200,11 +210,14 @@ def match_attacks(attacks, effects, counts):
     crits = [t for t, a in zip(stamps, attacks) if a[2] in ("crit", "blocked_crit")]
     blocks = [t for t, a in zip(stamps, attacks) if a[2] in ("block", "absorb")]
     # Reckoning gives crits priority. A blocked crit still qualifies for a mana refund.
-    reck_starts = _block_times(procs.get("reck", ()), blocks, crits)
+    reck_starts = _trigger_times(procs.get("reck", ()), blocks, crits)
     refund_blocks = [t for t, a in zip(stamps, attacks) if a[2] in ("block", "blocked_crit", "absorb")]
-    refund_starts = _block_times(procs.get("refund", ()), refund_blocks, refund=True)
+    refund_starts = _trigger_times(procs.get("refund", ()), refund_blocks, include_unmatched=True)
     # An unmatched self-heal still establishes that the cooldown started, just as a refund does.
-    resolve_starts = _block_times(procs.get("resolve", ()), refund_blocks, refund=True)
+    resolve_starts = _trigger_times(procs.get("resolve", ()), refund_blocks, include_unmatched=True)
+    contact_ms = sorted(round(t * 1000) for t in contacts)
+    ogre_starts = _trigger_times(procs.get("ogre", ()), contact_ms, include_unmatched=True)
+    contact_times = set(contact_ms)
 
     for i, (_, swing, kind, hurt, ranks, pieces) in enumerate(attacks):
         t = stamps[i]
@@ -232,6 +245,11 @@ def match_attacks(attacks, effects, counts):
                 trial("resolve_ready" if ready else "resolve_cooling", "resolve")
         if hurt and pieces >= 5:
             trial("stack", "stack")
+        if pieces >= 5 and t in contact_times:
+            ready = _ready(ogre_starts, t, OGRE_ICD_MS)
+            trial("ogre_ready" if ready else "ogre_cooling", "ogre")
+            if ready and not hurt:
+                trial("ogre_prevented", "ogre")
 
 
 def load(guid, root=ROOT):
@@ -242,7 +260,7 @@ def load(guid, root=ROOT):
         version = state.get("version")
         if version == CACHE_VERSION:
             return state
-        if version in (1, 2, 3):
+        if version in (1, 2, 3, 4):
             # Original logs may be offline. Only a stable rescan can replace
             # these records or admit their counts into current estimates.
             legacy = state.get("legacy_sessions", {})
@@ -306,6 +324,9 @@ def report(counts, rows, pending=0):
              "Trials exclude attacks within 60 ms of another incoming attack. The block cooldowns are "
              "3 seconds for Shield Specialization, 1.5 seconds for Reckoning and 1 second for Krol'dok Resolve. "
              "The resolve row includes all isolated blocks with the set. The ready and cooling rows split those trials. "
+             "The stack row counts Ogre Dominance gains on positive damage. The ogre rows count gains and "
+             "refreshes on direct physical hits with a 3-second cooldown. Prevented hits are the subset of "
+             "ready hits fully blocked or absorbed. "
              "A match measures event timing and does not prove causality.", "",
              "| Effect | Matched | Eligible | Rate |", "|---|---:|---:|---:|"]
     for key in sorted(k[:-2] for k in counts if k.endswith("_n")):

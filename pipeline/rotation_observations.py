@@ -14,9 +14,9 @@ CORE = ("Holy Strike", "Holy Shield", "Consecration", "Seal of Fury",
         "Seal of the Crusader", "Judgement", "Swift Judgement")
 AURA_NAMES = {"Holy Shield", "Redoubt", "Reckoning", "Light's Fury", "Righteous Fury", "Iron Creed",
               "Judgement of the Crusader", "Judgement of Wisdom", "Judgement of Fury",
-              "Templar's Bulwark", "Forbearance", "Retribution Aura", "Devotion Aura"}
+              "Templar's Bulwark", "Forbearance", "Retribution Aura", "Devotion Aura", "Ogre Dominance"}
 AURA_DURATIONS = {"Light's Fury": 10, "Judgement of the Crusader": 40, "Judgement of Wisdom": 40, "Redoubt": 10,
-                  "Templar's Bulwark": 8, "Forbearance": 50, "Iron Creed": 6}
+                  "Templar's Bulwark": 8, "Forbearance": 50, "Iron Creed": 6, "Ogre Dominance": 30}
 AURA_EVENTS = {"SPELL_AURA_APPLIED", "SPELL_AURA_REFRESH", "SPELL_AURA_APPLIED_DOSE",
                "SPELL_AURA_REMOVED_DOSE", "SPELL_AURA_REMOVED"}
 ENERGIZE_EVENTS = {"SPELL_ENERGIZE", "SPELL_PERIODIC_ENERGIZE"}
@@ -200,6 +200,13 @@ def _swing(e, target):
     return data
 
 
+def ogre_contact(e):
+    """Physical contact for Ogre Dominance. Fully prevented hits can trigger the set."""
+    if e.ev not in SWING_EVENTS and not (e.ev in ("SPELL_DAMAGE", "SPELL_MISSED") and e.school == 1):
+        return False
+    return e.ev.endswith("_DAMAGE") or bool(e.sfx and e.sfx[0] in ("BLOCK", "ABSORB"))
+
+
 def _damage(e, target, t):
     if e.ev in pc.MISS_EVENTS:
         data = pc.miss_fields(e.sfx)
@@ -360,6 +367,8 @@ class _Pull:
             events["damage"].append(hit)
         if damage and e.dst == me and source_hostile:
             hit = dict(_damage(e, e.src, t), order=order)
+            if e.ev not in SWING_EVENTS and ogre_contact(e):
+                hit["ogre_contact"] = True
             events["incoming_damage"].append(hit)
             if e.ev == "SWING_DAMAGE":
                 self.swings[e.src, tuple(e.sfx)].append(hit)
@@ -478,14 +487,22 @@ def _native_timelines(path, pulls, me, ranks, rules, tail=0):
             energizes[e.spell_name] = e.ts
         aura = None
         if e.ev in AURA_EVENTS and e.spell_name:
-            personal = e.dst == me and (e.spell_name in AURA_NAMES or e.spell_name.startswith("Seal of ")
-                                        or e.sfx and e.sfx[0] == "DEBUFF")
+            personal = (e.dst == me and (e.spell_name in AURA_NAMES or e.spell_name.startswith("Seal of ")
+                                         or e.sfx and e.sfx[0] == "DEBUFF")
+                        and (e.spell_name != "Ogre Dominance" or e.src == me))
             personal_judgement = e.src == me and e.spell_name.startswith("Judgement of ")
             if personal or personal_judgement:
                 aura = _aura(e, rules)
                 key = e.spell_name, e.dst, e.src
                 if aura["event"] == "removed":
                     auras.pop(key, None)
+                elif e.spell_name == "Ogre Dominance":
+                    # A dose restarts the 30 s duration, even without a second refresh record.
+                    if aura["event"] == "applied":
+                        aura["charges"] = 1
+                    elif aura["event"] == "refresh":
+                        aura["charges"] = auras.get(key, {}).get("charges")
+                    auras[key] = dict(aura, applied=e.ts)
                 elif aura["event"].endswith("_dose"):
                     if key in auras:
                         auras[key]["charges"] = aura["charges"]

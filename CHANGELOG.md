@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-12-14: Ogre Dominance in pull validation
+
+- Defensive calibration counts direct physical hits that grant or refresh the five-piece
+  bonus, including full blocks and absorbs. Pull validation compares gains and average
+  Stamina with the log and tracks stacks carried between pulls.
+
 ## 2026-12-14: Krol'dok Resolve in pull validation
 
 - Defensive calibration separates blocks during the one-second cooldown. Validation
