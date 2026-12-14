@@ -111,6 +111,53 @@ One session is off: Dalaran on 18 November (36 pulls, level 33) takes 26.6% less
 150 logged blocks against 321 simulated. Arcane Manaling melee is 56% low there, which suggests swings that cannot
 be blocked; this is not explained yet.
 
+## Enemy kinds and the group healer on the older pulls, 14 December 2026
+
+The enemy kind profiles (`enemy_profiles.kind_profiles`, `enemy-kinds.json`) and the group healer
+(`incoming_healing.GROUP_HEALER`) were already fitted on every combat log from 7 November, so the 1,045 pulls
+that `log_sheet_replays.py` made replayable add no data to either fit. What they add is a test in the whole
+simulator at levels 19 to 47. Replays at a6328cc, 100 trials per pull; the healer is on where the log shows
+party heals.
+
+Lowest health, as a share of maximum (`sim_errors.py`, "Lowest health"). The log reads your health only at
+spell damage and heals, so its lowest can miss a dip; the simulation checks after every hit. Rank is the mean
+share of trials at or under the log's lowest; with a right model and exact readings it is 0.50 and 80% of the
+logged values fall inside the trials' 10th to 90th percentile.
+
+| Pulls | Count | Log | Simulated | Mean absolute difference | Inside 10th-90th | Rank |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Older pulls, no healer | 245 | 80.1% | 80.8% | 3.1% | 78% | 0.47 |
+| Older pulls, healer, levels 19 to 29 | 173 | 57.8% | 56.4% | 7.2% | 80% | 0.54 |
+| Older pulls, healer, levels 30 to 39 | 225 | 54.2% | 53.1% | 8.4% | 76% | 0.52 |
+| Older pulls, healer, levels 40 to 47 | 151 | 61.0% | 57.3% | 7.3% | 77% | 0.61 |
+| December exports, no healer | 128 | 94.5% | 95.0% | 1.0% | 79% | 0.53 |
+| December exports, healer | 19 | 61.8% | 61.7% | 6.9% | 79% | 0.53 |
+
+The healer model holds across levels. At 40 to 47 the simulated lowest is 3.7 points under the log's (rank 0.61,
+about 4 standard errors from 0.50), of which the missed dips explain part: without a healer the same readings
+sit 1.3 points over the simulation's at those levels. The held-out December check of the healer gave 1.1 points.
+That is not enough to fit a separate healer for the higher levels, so `GROUP_HEALER` stays.
+
+Enemy kinds. The replays take each enemy's recorded swings, hit sizes and swing times, so of the kind profile only
+the dual wield call enters, and that comes from the sessions other than the one replayed. Of the 2,641 cells the
+report tests, the enemy rows with |z| of 3 or more are:
+
+- Dalaran 18 November, arcane enemies (Arcane Manaling, Mana Fiend, Arcane Echo, Seeking Remnant): melee taken
+  45% to 66% under the log, the session already listed above as unexplained.
+- Dual wielders with few swings elsewhere (Edwin VanCleef 29 misses logged against 6.8, Houndmaster Loksey,
+  Interrogator Vishas, Overlord Mugg): when the replayed session is left out, the other sessions do not reach
+  `LIKELIHOOD_RATIO`, so the replay treats them as one weapon. Advice uses every session and calls them dual
+  wielding.
+- Casters (Scarlet Wizard, Scarlet Sorcerer, Twilight Elementalist, Scarlet Abbot): 1 to 3 melee crits each where
+  the simulation gives almost none, which the crit rule below level 40 expects to be rare.
+- About 20 single cells at |z| 3 to 5 on blocks, parries or melee taken of one kind, in no common direction.
+
+No refit: neither model has a bias the older pulls show beyond what they already measured.
+
+Mana at the end. This run gives -28.2% over the 1,045 pulls (log 638,967, simulated 458,903), where "Replays of
+pulls before the addon recorded" above gives -4.6% for the same pulls; the base commit without this change gives
+the same -32% on the 23 November log. Not explained yet; the lowest health and enemy measures do not depend on it.
+
 ## Swings from behind, per pull, 14 December 2026
 
 The parser places each enemy swing in front of you or behind you from the advanced log positions. In the 13

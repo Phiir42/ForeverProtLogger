@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-12-14: lowest health in the replay rows
+
+- `sim_errors.replay_row` takes the log's lowest health and stores the trials' mean, 10th and 90th percentile and
+  the log's rank among them (`lowest_health`); `sim_errors.py` and `log_sheet_replays.py` pass it, and the report
+  has a "Lowest health" table by healer and character level.
+
 ## 2026-12-14: no enemy crits below character level 40
 
 - `forever_prot_weights_model.enemy_crit` gives the enemy's crit chance: 0.07% while the character is below level
