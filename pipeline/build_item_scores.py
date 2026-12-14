@@ -456,6 +456,39 @@ def history_enemies(sessions, level):
     return out
 
 
+def selected_loadouts(profiles):
+    """Index the exact item variants needed by winning sets, even without a legal single swap."""
+    import gear_sets
+    index = {}
+    for profile in profiles:
+        gear = profile.get("gear") or {}
+        for goal, pieces in gear.pop("selected", {}).items():
+            choice = gear["objectives"][goal]
+            line = f"{profile['label']}, {goal} set"
+            if len(choice["slots"]) > 1:
+                line += f" ({len(choice['slots'])} swaps)"
+            if goal == "mana" and "ending_mana_change" in choice:
+                line += ", ending mana " + gear_sets.mana_change(choice["ending_mana_change"])
+            if "survival_pct" in choice:
+                line += f", time to death {choice['survival_pct']:+.1f}%"
+            elif choice.get("covered_pulls"):
+                line += f", no net damage on {choice['covered_pulls']} pulls"
+            else:
+                line += ", survival unavailable"
+            line += f", threat {choice['threat_pct']:+.1f}%"
+            if not gear["exact"]:
+                line += " (limited search)"
+            for link, name in pieces:
+                entry = index.setdefault(item_key(link), dict(name=name, goals=[], details=[]))
+                if goal not in entry["goals"]:
+                    entry["goals"].append(goal)
+                if line not in entry["details"]:
+                    entry["details"].append(line)
+    for entry in index.values():
+        entry["summary"] = "In saved gear sets for " + ", ".join(entry.pop("goals"))
+    return index
+
+
 def build(data, db, consts, paths=None, formulas=False, extra_bags=(), adjust_fight=None, *, overlaps=None,
           recordings=None, sessions=None, block_samples=None, event_fixes=None):
     """Score equipped and bag items, including optional hypothetical extra_bags (pipeline/prescore_items.py).
@@ -616,6 +649,9 @@ def build(data, db, consts, paths=None, formulas=False, extra_bags=(), adjust_fi
     bank = db.get("bank") if isinstance(db.get("bank"), dict) else {}
     extra = dict(bank_time=bank["time"]) if isinstance(bank.get("time"), (int, float)) else {}
     extra["previews"] = preview_scores
+    selections = selected_loadouts(profiles + sets)
+    if selections:
+        extra["loadouts"] = selections
     rates, _ = fe.ratings_table(snap, consts)
     extra["ratings"] = {token: dict(stat=spec["stat"], per=rates[spec["rating"]])
                         for token, spec in consts["item_stats"].items()
@@ -743,6 +779,13 @@ def report(cache, overlaps=None):
             for goal, choice in plan.get("objectives", {"balanced": plan}).items():
                 rows.extend(["", f"#### {goal.title()}", ""])
                 rows.extend("- " + line for line in choice["lines"])
+    if cache.get("loadouts"):
+        rows += ["", "## Items used in recommended sets", "",
+                 "Each comparison covers the entire set. A piece can lose as a single swap and help in combination.",
+                 "", "| Item | Set and change from equipped gear |", "|---|---|"]
+        for entry in sorted(cache["loadouts"].values(), key=lambda item: item["name"]):
+            for line in entry["details"]:
+                rows.append(f"| {entry['name']} | {line} |")
     if not profiles:
         return "\n".join(rows) + "\n"
     if all(p.get("auras") for p in profiles):

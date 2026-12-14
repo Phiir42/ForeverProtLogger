@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.5.76
+
+- Tooltips identify items used by recommended gear sets. Hold Shift to see the
+  encounter, number of swaps for a combination and the change in survival and threat.
+  Mana comparisons retain the sign of gains and losses smaller than one point.
+
 ## 0.5.75
 
 - The rotation panel skips cooldown queries for spells excluded by the target or

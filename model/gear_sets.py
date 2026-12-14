@@ -247,15 +247,26 @@ def best_plan(model, data, inputs, pulls, inventory):
         return list(zip(plans, scores))
 
     results, exact = search(inventory, worn, evaluate, len(samples))
-    goals = {}
+    goals, selected = {}, {}
     for goal in available:
         candidates = [(p, m) for p, m in results if meets_floor(goal, m)
                       and (m.get(goal, 0) > 1e-9 or (goal == "survival" and m.get("covered_pulls")))]
         plan, metrics = max(candidates, key=lambda pair: rank(goal, pair), default=((), {}))
         goals[goal] = describe(plan, metrics, worn, data, inputs["ASSUMPTIONS"], bool(results), len(samples))
+        if plan:
+            selected[goal] = [(o["item"]["link"], o["item"]["name"]) for o in plan if o["item"].get("link")]
     excluded = sum("balanced" not in m for _, m in results)
     main = goals.get("balanced") or goals["damage"]
-    return dict(**main, tested=len(results), excluded=excluded, exact=exact, objectives=goals)
+    return dict(**main, tested=len(results), excluded=excluded, exact=exact, objectives=goals, selected=selected)
+
+
+def mana_change(value):
+    """Preserve the direction of small mean changes across pulls."""
+    if value == 0:
+        return "unchanged"
+    if abs(value) < .05:
+        return "up by less than 0.1" if value > 0 else "down by less than 0.1"
+    return f"{value:+.1f}" if abs(value) < 10 else f"{value:+.0f}"
 
 
 def describe(plan, metrics, worn, data, a, has_candidates, samples):
@@ -274,11 +285,15 @@ def describe(plan, metrics, worn, data, a, has_candidates, samples):
         elif "balanced" in metrics:
             lines.append(f"{delta:+.2f} Stamina equivalents, time to death {ttd:+.1f}%, threat {tps:+.1f}%")
         elif "survival" in metrics:
+            values.pop("delta")
             lines.append(f"Time to death {ttd:+.1f}%, threat {tps:+.1f}%")
         else:
+            values = {}
             lines.append(f"Threat {tps:+.1f}%, survival unavailable")
+        if "mana" in metrics:
+            values["ending_mana_change"] = metrics["mana"]
         lines.append(f"Damage {metrics['damage']:+.1f}%" +
-                     (f", ending mana {metrics['mana']:+.0f}" if "mana" in metrics else ""))
+                     (f", ending mana {mana_change(metrics['mana'])}" if "mana" in metrics else ""))
         _, notes = set_delta(worn, plan, data, a)
         for o in plan:
             slot, old, new = o["slot"], o["old"] or {}, o["item"]

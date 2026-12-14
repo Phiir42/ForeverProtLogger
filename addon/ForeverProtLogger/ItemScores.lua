@@ -545,6 +545,18 @@ local function lineText(name, index)
     if label then return read(label.GetText, label) end
 end
 
+local function showSets(tooltip, uses, shift)
+    if not uses then return end
+    tooltip:AddLine(uses.summary, 0.6, 0.85, 1, true)
+    if shift and type(uses.details) == "table" then
+        for _, line in ipairs(uses.details) do
+            if type(line) == "string" then tooltip:AddLine(line, 0.8, 0.8, 0.8, true) end
+        end
+    end
+end
+
+local POSITIVE, NEGATIVE, NEUTRAL = { 0.25, 1, 0.40 }, { 1, 0.45, 0.38 }, { 0.6, 0.6, 0.6 }
+
 local function onItem(tooltip, data)
     if not plain(tooltip, "table") or not plain(data, "table") or read(tooltip.IsForbidden, tooltip) then return end
     local name = read(tooltip.GetName, tooltip)
@@ -558,13 +570,13 @@ local function onItem(tooltip, data)
     local cache = FPLGearScores
     if type(cache) ~= "table" or cache.schema ~= 1 or type(cache.items) ~= "table"
         or type(cache.profiles) ~= "table" or type(cache.equipped) ~= "table" then return end
-    if not cache.profiles[1] then return end
     local link = displayedLink(tooltip, data)
     local key = itemKey(link)
     if not key then return end
     -- The character pane names its slot; that wins over a bag copy of the same item in the table.
     local wornSlot = inventorySlot(tooltip)
     local item = not wornSlot and cache.items[key] or nil
+    if not cache.profiles[1] and (wornSlot or type(cache.loadouts) ~= "table" or not cache.loadouts[key]) then return end
     if wornSlot == nil and not item then wornSlot = wornSlotOf(key, cache) end
     if wornSlot == false or wornSlot == 4 or wornSlot == 19 then return end -- shirt and tabard have no scores
     local shown = wornSlot and key .. "@" .. wornSlot or key
@@ -578,7 +590,8 @@ local function onItem(tooltip, data)
     -- save, and an older score is more use than none.
     local guid = read(UnitGUID, "player")
     if plain(guid, "string") and guid ~= cache.character_guid then return end   -- another character's table
-    local outdated = matchesBaseline(cache) == false
+    local baseline = matchesBaseline(cache)
+    local outdated = baseline == false
     local shift = read(IsShiftKeyDown) == true
     local function outdatedLine()
         if not outdated then return end
@@ -699,9 +712,16 @@ local function onItem(tooltip, data)
         end
         return
     end
+    -- The PC indexes winning sets by the full variant key. A unique-equipped conflict
+    -- can make one piece legal only when another slot changes in the same set.
+    local uses = baseline == true and type(cache.loadouts) == "table" and cache.loadouts[key]
+    if type(uses) ~= "table" or type(uses.summary) ~= "string" then uses = nil end
+    if not cache.profiles[1] and not uses then return end
     local scores, why, estimated, stale, warnings, preview, twoHand
     if item then
         scores = item.scores
+    elseif uses then
+        why = { "No separate swap score for this item." }
     else
         scores, why, warnings, preview, twoHand = approximate(link, data, cache)
         estimated = scores ~= nil
@@ -727,6 +747,8 @@ local function onItem(tooltip, data)
     end
     if not scores then
         tooltip:AddLine(scoreHeader, 1, 0.82, 0)
+        showSets(tooltip, uses, shift)
+        if uses and not shift then tooltip:AddLine(HINT, 0.5, 0.5, 0.5) end
         if why then addMessage(tooltip, why, shift)
         elseif not shift then tooltip:AddLine(HINT, 0.5, 0.5, 0.5) end
         omissions()
@@ -756,9 +778,9 @@ local function onItem(tooltip, data)
             and row.delta > -math.huge and row.delta < math.huge then
             local delta = math.abs(row.delta) < 0.05 and 0 or row.delta
             local value, color
-            if delta > 0 then value, color = string.format("+%.1f", delta), { 0.25, 1, 0.40 }
-            elseif delta < 0 then value, color = string.format("%.1f", delta), { 1, 0.45, 0.38 }
-            else value, color = "0.0", { 0.6, 0.6, 0.6 } end
+            if delta > 0 then value, color = string.format("+%.1f", delta), POSITIVE
+            elseif delta < 0 then value, color = string.format("%.1f", delta), NEGATIVE
+            else value, color = "0.0", NEUTRAL end
             local label, shade = profileLabel(profile)
             tooltip:AddDoubleLine(label, value, shade, shade, shade, unpack(color))
             scenarioLines(row, row.delta)
@@ -771,6 +793,7 @@ local function onItem(tooltip, data)
             end
         end
     end
+    showSets(tooltip, uses, shift)
     if stale then tooltip:AddLine(MSG.stale[1], AMBER[1], AMBER[2], AMBER[3], true) end
     local extra = {}
     if stale then extra[#extra + 1] = { MSG.stale[2], 0.8, 0.8, 0.8 } end

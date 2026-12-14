@@ -83,6 +83,31 @@ class ItemScoresTest(unittest.TestCase):
     def shift(self, down):
         self.game.lua.execute("IsShiftKeyDown = function() return %s end" % ("true" if down else "false"))
 
+    def test_set_membership_is_for_the_exact_variant_and_current_character(self):
+        summary = "In saved gear sets for mana"
+        line = "Boss, mana set (2 swaps), ending mana +2.3, time to death -1.4%, threat -0.8%"
+        self.cache.loadouts = self.game.to_lua({variant(self.link): dict(summary=summary, details=[line])})
+        self.shift(False)
+        text = [l for l, _ in self.render(duplicate=True)]
+        self.assertEqual(text.count(summary), 1)
+        self.assertNotIn(line, text)
+        self.shift(True)
+        self.assertIn(line, [l for l, _ in self.render()])
+        self.assertNotIn(summary, [l for l, _ in self.render(self.link.replace("20001:4:", "20001:6:"))])
+        self.cache.level = 1
+        self.game.fire("PLAYER_LEVEL_UP", 49)
+        self.assertNotIn(summary, [l for l, _ in self.render()])
+
+    def test_a_set_can_use_a_variant_without_an_individual_swap(self):
+        key = variant(self.link)
+        self.cache["items"][key] = None
+        self.cache.loadouts = self.game.to_lua({key: dict(summary="In saved gear sets for survival")})
+        lines = [l for l, _ in self.render()]
+        self.assertIn("In saved gear sets for survival", lines)
+        self.assertIn("No separate swap score for this item.", lines)
+        self.cache.profiles = self.game.to_lua([])
+        self.assertIn("In saved gear sets for survival", [l for l, _ in self.render()])
+
     def test_pull_counts_zero_and_stale_lines(self):
         profiles = self.cache["profiles"]
         profiles[1]["samples"] = 1
