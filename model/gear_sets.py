@@ -184,21 +184,22 @@ def best_plan(model, data, inputs, pulls, inventory):
             a.update(START_MANA=start, T_PULL=length)
         args = dict(f=inputs["FIGHT"], t=inputs["TALENTS"], a=a)
         base = model.model(c=chars[None], **args, swaps_only=True, threat_only=True, swaps={0: uses})["swaps"][0]
-        weight = None
+        weight, scale = None, 1.0
         if base["net_dtps"] > NET_DTPS_EPSILON:
             try:
                 # Stamina changes only health, so the same net damage cancels in the log difference.
-                weight = model.model(c=chars[None], **args, only_stamina_weight=True)["eff"]["Stamina"][0]
+                stamina = model.model(c=chars[None], **args, only_stamina_weight=True)
+                weight, scale = stamina["eff"]["Stamina"][0], stamina.get("survival_scale", 1.0)
             except model.SurvivalRateError:
                 pass
-        samples.append((args, base, weight))
+        samples.append((args, base, weight, scale))
 
     available = list(GOALS)
-    if not all(weight for _, _, weight in samples):
+    if not all(weight for _, _, weight, _ in samples):
         available.remove("balanced")
-    if any(base["net_dtps"] <= NET_DTPS_EPSILON for _, base, _ in samples):
+    if any(base["net_dtps"] <= NET_DTPS_EPSILON for _, base, _, _ in samples):
         available.remove("survival")
-    if any(base["mana_left"] is None for _, base, _ in samples):
+    if any(base["mana_left"] is None for _, base, _, _ in samples):
         available.remove("mana")
 
     def evaluate(plans):
@@ -212,7 +213,7 @@ def best_plan(model, data, inputs, pulls, inventory):
             groups[key][k] = mm.plus(uses, bonus, *(o["net"] for o in plan))
         scores = [dict.fromkeys(available, 0.) for _ in plans]
         covered = [0] * len(plans)
-        for args, base, weight in samples:
+        for args, base, weight, scale in samples:
             for key, swaps in groups.items():
                 rows = model.model(c=chars[key], **args, swaps_only=True, threat_only=True, swaps=swaps)["swaps"]
                 for k, result in rows.items():
@@ -234,7 +235,8 @@ def best_plan(model, data, inputs, pulls, inventory):
                     diff = result["ln_ttd"] - base["ln_ttd"]
                     score["survival"] += 100 * math.expm1(diff / 100)
                     if "balanced" in score:
-                        score["balanced"] += (diff + args["a"]["LAM"] * pct) / weight
+                        # the Stamina weight carries the model's survival scale, so the difference takes it too
+                        score["balanced"] += (scale * diff + args["a"]["LAM"] * pct) / weight
         for k, score in enumerate(scores):
             for goal in score:
                 count = len(samples) - covered[k] if goal == "survival" else len(samples)

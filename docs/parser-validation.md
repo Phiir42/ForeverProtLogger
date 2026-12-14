@@ -46,7 +46,8 @@ one that is safe only because the gear mitigates it, so better mitigation would 
 less useful. `"danger"` scales instead by the damage the enemies would do before armor, avoidance, block
 and absorbs (swings per second times the raw hit, plus magic damage), times pull length, over maximum
 health, at most 1. Mitigation then gets full survival credit on a pull against strong enemies and less
-only against weak ones. Healing is not counted on either side.
+only against weak ones. Healing is not counted on either side. Chris chose this as the default on
+14 December 2026.
 
 Same enemies and sheet as the next section (level 49, 4,077 health). Values are log / health / danger:
 
@@ -66,8 +67,7 @@ The rate model scores survival as 100 times the change in log(health / net damag
 counts a 1% cut in damage taken the same on a pull where 2% of health is lost as on one where 60% is
 lost. `SURVIVAL_MEASURE = "health"` in `forever_prot_weights_model.py` scales each survival value by
 the share of health a pull costs (net damage per second times pull length over maximum health, at
-most 1), so safe pulls count less. The default stays `"log"`; which one the advice follows is the
-owner's decision.
+most 1), so safe pulls count less. Chris chose `"danger"` (next section) on 14 December 2026.
 
 Rate model, enemies from the dungeon history at level 49, 4,077 health:
 

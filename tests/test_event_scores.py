@@ -48,8 +48,11 @@ class Corrections(unittest.TestCase):
 
 
 class SurvivalMeasure(unittest.TestCase):
-    def test_log_is_the_default_and_health_scales_survival_only(self):
-        log = m.model()
+    def test_danger_is_the_default(self):
+        self.assertEqual(m.ASSUMPTIONS["SURVIVAL_MEASURE"], "danger")
+
+    def test_health_scales_survival_only(self):
+        log = m.model(SURVIVAL_MEASURE="log")
         health = m.model(SURVIVAL_MEASURE="health")
         scale = health["survival_scale"]
         self.assertEqual(log["survival_scale"], 1.0)
@@ -64,7 +67,7 @@ class SurvivalMeasure(unittest.TestCase):
         self.assertAlmostEqual(health["w_thr"]["Spell power"], log["w_thr"]["Spell power"] / scale)
 
     def test_danger_scales_by_damage_before_mitigation(self):
-        log = m.model()
+        log = m.model(SURVIVAL_MEASURE="log")
         danger = m.model(SURVIVAL_MEASURE="danger")
         info = log["info"]
         self.assertGreater(info["raw_dtps"], info["net_dtps"])

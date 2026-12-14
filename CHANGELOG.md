@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026-12-14: danger is the default survival measure
+
+- `SURVIVAL_MEASURE` defaults to `"danger"`: survival counts less only on pulls against enemies that
+  would do little damage even without the player's mitigation. Chris chose this.
+
 ## 2026-12-14: survival scaled by enemy danger
 
 - `SURVIVAL_MEASURE = "danger"` scales survival by the damage the enemies would do before the

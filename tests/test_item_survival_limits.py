@@ -57,6 +57,9 @@ class ItemSurvivalLimits(unittest.TestCase):
                    weapon=dict(min=25, max=47, speed=1.9))
         fast = dict(item("Fast", "INVTYPE_WEAPONMAINHAND", item_id=2), weapon=dict(min=23, max=40, speed=1.6))
         self.items.update(equipped=[old], bags=[fast])
+        # Under "danger" this short pull against one weak enemy counts little survival and the swap's threat
+        # change decides; "log" keeps the case where the swap's survival gain makes it the upgrade.
+        self.data["ASSUMPTIONS"]["SURVIVAL_MEASURE"] = dict(value="log", source="test")
         result = self.profile()
         row, = result["rows"]
         self.assertEqual(result["gear"]["slots"], [16])
