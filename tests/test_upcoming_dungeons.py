@@ -44,7 +44,8 @@ class Catalog(unittest.TestCase):
     def test_reads_the_shipped_list(self):
         catalog = up.load_catalog()
         self.assertIn("Maraudon", catalog)
-        self.assertTrue(all(c["elite"] for creatures in catalog.values() for c in creatures))
+        self.assertTrue(any(not c["elite"] for c in catalog["Blackrock Depths"]))
+        self.assertTrue(all(c["elite"] for c in catalog["Scholomance"]))
         bosses = {c["name"] for c in catalog["Scholomance"] if c["boss"]}
         self.assertIn("Darkmaster Gandling", bosses)
 
@@ -112,6 +113,24 @@ class Projection(unittest.TestCase):
         self.assertEqual(rc.band_of(first["rows"][1]), "Single boss")
         self.assertIsNone(first["rows"][0]["lf"])
         self.assertEqual((first["typical"], first["base"]), (50.5, 50))
+
+    def test_ordinary_enemies_stay_ordinary(self):
+        fit = dict(self.fit, elite=(45, 7000), classes={7: False})
+        add = dict(enemy(name="Peon", hp=2500, party=500), id=9)
+        listed = dict(enemy(name="Slave", hp=6000), id=7)
+        self.assertTrue(up.non_elite(add, fit))
+        self.assertTrue(up.non_elite(listed, fit))
+        self.assertFalse(up.non_elite(enemy(), fit))
+        creatures = CATALOG["Near Dungeon"] + [dict(id=104, name="Imp", level=49, elite=False, boss=False, hp=2000)]
+        out = up.project("Near Dungeon", creatures, [("s1", row(enemies=[enemy(), add]))], KINDS, fit)
+        self.assertEqual(out["rows"][0]["enemies"][1]["name"], "Imp")
+        self.assertIn(out["rows"][0]["enemies"][0]["name"], {"Brute", "Shaman"})
+        self.assertEqual(out["base"], 49)
+        # No ordinary creature listed: the add keeps its name and moves to the dungeon's trash level.
+        out = up.project("Near Dungeon", CATALOG["Near Dungeon"], [("s1", row(enemies=[enemy(), add]))], KINDS, fit)
+        kept = out["rows"][0]["enemies"][1]
+        self.assertEqual((kept["name"], kept["level"]), ("Peon", 50.5))
+        self.assertAlmostEqual(kept["hp"], 2500 * math.exp(0.02 * 5.5))
 
     def test_recorded_dungeons_are_not_projected(self):
         sessions = {"2026-12-05T20:00:00": dict(rows=[row()])}
