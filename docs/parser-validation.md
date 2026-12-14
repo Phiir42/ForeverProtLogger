@@ -1,5 +1,26 @@
 # parse_combatlog.py vs the stat-weight doc (2026-12-08)
 
+## Recorded self-healing, 14 December 2026
+
+In the 33 native logs the player healed himself with Lay on Hands 15 times (39,567 gross,
+10,125 overheal). The logs also show Holy Light, Flash of Light, Cannibalize, Healing Potion,
+Wildvine Potion, Lesser Healthstone and Trail Snack. Replays use each observed gross amount
+at its logged time. Passive Touch of the Grave and Krol'dok Resolve events are excluded from
+this input because they depend on the attacks and gear being simulated.
+
+Two of the 107 pulls from the seven unpooled snapshot 174 exports had one of these self-heals.
+I replayed both with recorded casts, 500 trials starting at seed 0. In Stranglethorn Vale pull 60
+Lay on Hands at 3.027 s healed 6,768 gross and 3,403 effectively. The character died at 21.829 s.
+Replaying the heal moved mean simulated death time from 6.024 to 18.681 s. All trials still
+ended in death. Mean effective healing was 3,611. In Wailing Caverns on 11 December, pull 25,
+a potion healed 683 gross and 86 effectively at 28.611 s. Simulated effective healing averaged
+9.83. No trial ended in death. The simulated sheet had 4,407 maximum health against 4,512
+and 4,704 logged respectively.
+
+These trials test the health deficit when an observed heal lands. They do not predict which
+heal to cast, whether a different rotation could afford it, healing threat or the gross amount
+on a different sheet. Same-time hits and heals can differ in order from the log.
+
 ## Block response attribution, 14 December 2026
 
 The 33 native logs contained 54,981 incoming player swings including 2,610 full absorbs. Searching

@@ -21,6 +21,9 @@ AURA_EVENTS = {"SPELL_AURA_APPLIED", "SPELL_AURA_REFRESH", "SPELL_AURA_APPLIED_D
                "SPELL_AURA_REMOVED_DOSE", "SPELL_AURA_REMOVED"}
 ENERGIZE_EVENTS = {"SPELL_ENERGIZE", "SPELL_PERIODIC_ENERGIZE"}
 SWING_EVENTS = {"SWING_DAMAGE", "SWING_MISSED"}
+# Recorded self-directed actions only. Passive heals depend on simulated attacks or gear.
+SELF_HEALS = {"Lay on Hands", "Holy Light", "Flash of Light", "Healing Potion", "Wildvine Potion",
+              "Lesser Healthstone", "Cannibalize", "Trail Snack"}
 HISTORY_S = 600
 HAMMER = "Hammer of Wrath"
 # Allow pushback beyond the one-second tooltip, but reject stale unmatched starts.
@@ -278,7 +281,7 @@ class _Pull:
         self.swings = defaultdict(list)
         self.landed = defaultdict(list)
         self.events = dict(absorbs=[], casts=[], before=[], incoming=[], incoming_damage=[], melee=[], damage=[], aura_events=[],
-                           mana_changes=[], mana_readings=[], pre_pull_mana=None, party_heals=[])
+                           mana_changes=[], mana_readings=[], pre_pull_mana=None, party_heals=[], self_heals=[])
 
     def begin(self, casts, auras, energizes, last_mana, rules):
         self.events["carry_in"] = _carry_in(self.start, casts, auras, energizes, rules, self.saved.get("haste"))
@@ -318,6 +321,10 @@ class _Pull:
             events["mana_readings"].append(dict(reading, t=t))
         if e.dst == me and source_hostile and e.ev in SWING_EVENTS:
             events["incoming"].append(dict(_swing(e, e.src), t=t, order=order))
+        if (e.dst == me and e.src == me and e.ev in ("SPELL_HEAL", "SPELL_PERIODIC_HEAL") and len(e.sfx) >= 3
+                and e.spell_name in SELF_HEALS):
+            events["self_heals"].append(dict(t=t, name=e.spell_name, amount=pc.log_num(e.sfx[0]),
+                                             over=pc.log_num(e.sfx[2])))
         if (e.dst == me and e.src != me and e.ev in ("SPELL_HEAL", "SPELL_PERIODIC_HEAL") and len(e.sfx) >= 3
                 and e.src.startswith("Player-") and (pc.flag(e.src_flags) or 0) & PARTY_FLAGS):
             # A party or raid member's heal on you: the pull had a healer (incoming_healing.py).

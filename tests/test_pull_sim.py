@@ -50,6 +50,18 @@ def one(setup_, encounter, start=None, **kw):
 
 
 class Rules(unittest.TestCase):
+    def test_recorded_self_healing_uses_the_simulated_deficit_and_cannot_revive(self):
+        s = setup(char=dict(HP=1000))
+        enc = ps.Encounter(mobs=mobs(swing=0), max_seconds=4, other_hits=((1, 300), (3, 500)),
+                           self_heals=((2, 700),))
+        start = ps.Start(mana=0, seal=None)
+        result = one(s, enc, start)
+        self.assertEqual(result.health_min, 500)
+        self.assertEqual((result.healing["self"], result.healing["self_over"]), (700, 400))
+        dead = one(s, replace(enc, other_hits=((1, 1100),)), start)
+        self.assertEqual(dead.died_at, 1)
+        self.assertEqual(dead.healing["self"], 0)
+
     def test_low_mana_time_is_independent_of_event_spacing(self):
         # Holy Strike costs 15. At 5 s Spirit first gives 4 mana, then 10 per second.
         enc = ps.Encounter(mobs=mobs())
@@ -454,6 +466,17 @@ CONDITIONS = dict(spell_power=100, max_mana=2000, camp_mp5=29.0, start_mana=900,
 
 
 class RecordedPull(unittest.TestCase):
+    def test_replay_holds_gross_heals_fixed_and_compares_effective_healing(self):
+        t = trace()
+        t["self_heals"] = [dict(t=2, amount=500, over=150), dict(t=21, amount=300, over=0)]
+        s, enc, start, casts, _ = report.recorded_pull(t, CONDITIONS, setup(), {20922: ps.GROUND})
+        self.assertEqual(enc.self_heals, ((2, 500),))
+        results = ps.simulate(s, enc, start, casts=casts, runs=2)
+        rows = report.compare(report.observed(t, s), results, s, enc, start)
+        row = rows["Effective healing from recorded self-heals"]
+        self.assertEqual(row["log"], 350)
+        self.assertEqual(row["mean"], sum(r.healing["self"] - r.healing["self_over"] for r in results) / 2)
+
     def test_recorded_damage_uses_fury_at_hit_time(self):
         cond = dict(CONDITIONS, righteous_fury=dict(start=True, changes=[(4, False), (6, True)]))
         s, *_ = report.recorded_pull(trace(), cond, setup(), {20922: ps.GROUND})

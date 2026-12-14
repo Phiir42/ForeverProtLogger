@@ -99,6 +99,10 @@ class RotationObservations(unittest.TestCase):
             row(4.25, "SPELL_CAST_SUCCESS", ME, NULL, cons, adv(ME, mana=300, cost=100)),
             row(4.26, "SPELL_ENERGIZE", ALLY, ME, (42, "Mana", "0x2"), adv(ALLY), (25, 0, 0)),
             row(4.27, "SWING_DAMAGE", MOB, ME, advanced=adv(ME, mana=230), suffix=damage),
+            row(4.5, "SPELL_HEAL", ME, ME, (2800, "Lay on Hands", 2), adv(ME), (1000, 0, 700)),
+            row(4.6, "SPELL_HEAL", ME, ALLY, (3472, "Holy Light", 2), adv(ALLY), (600, 0, 0)),
+            row(4.7, "SPELL_HEAL", ALLY, ME, (3472, "Holy Light", 2), adv(ME), (700, 0, 0)),
+            row(4.8, "SPELL_HEAL", ME, ME, (1260198, "Touch of the Grave", 32), adv(ME), (50, 0, 0)),
             row(4.9, "SWING_MISSED", ME, MOB, suffix=("DODGE", 0)),
             row(5, "SPELL_DAMAGE", ALLY, MOB, judgement, adv(MOB, health=150), damage),
             row(5.1, "UNIT_DIED", NULL, MOB),
@@ -112,6 +116,7 @@ class RotationObservations(unittest.TestCase):
             consts = {"character": {"guid": ME}}
             got = observations.extract_timelines([(saved, native)], consts, [path], spellbook_snapshots=[SNAPSHOT])
         timeline = got[(LOG, 1)]
+        self.assertEqual(timeline["self_heals"], [dict(t=1.5, name="Lay on Hands", amount=1000, over=700)])
         self.assertEqual([(row["t"], row["name"]) for row in timeline["casts"]],
                          [(1.0, "Judgement"), (1.25, "Unknown utility")])
         self.assertEqual(timeline["casts"][0]["target"], MOB)

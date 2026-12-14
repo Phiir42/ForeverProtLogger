@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026-12-14: recorded self-healing
+
+- Recorded pulls replay the player's self-directed healing spells and consumables. The simulator
+  recalculates overhealing from current health and reports effective healing against the log.
+
 ## 2026-12-14: blocks hidden by absorption
 
 - Both replay reports match shield responses to earlier attacks by the same enemy. A visible block

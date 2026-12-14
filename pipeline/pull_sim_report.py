@@ -155,6 +155,11 @@ def _no_melee(times, length, speed):
     return tuple(windows)
 
 
+def recorded_heals(trace):
+    """Only include the pull itself, even when the trace extends past its end."""
+    return [h for h in trace.get("self_heals", ()) if h["amount"] > 0 and 0 <= h["t"] <= trace["length"]]
+
+
 def recorded_pull(trace, cond, setup, ids, own_mp5=0.0, attack_power=None, ap_per_dps=14, white_bases=(),
                   swing_seconds=None, behind_share=0.0, dual_wield=()):
     """(Setup, Encounter, Start, casts, notes) that replay one recorded pull (a rotation_observations timeline and
@@ -283,6 +288,7 @@ def recorded_pull(trace, cond, setup, ids, own_mp5=0.0, attack_power=None, ap_pe
     encounter = ps.Encounter(mobs=mobs, max_seconds=length,
                              no_melee=_no_melee(sorted(e["t"] for e in trace["melee"]), length, speed),
                              ground_share=share, mana_events=mana_events,
+                             self_heals=tuple((h["t"], h["amount"]) for h in recorded_heals(trace)),
                              extra_hits=tuple(e["t"] for e in trace["damage"] if e["name"] in EXTRA_ATTACKS),
                              behind_share=behind_share, other_hits=observations.other_hits(trace))
 
@@ -401,8 +407,10 @@ def observed(trace, setup):
             if applied is not None and a["t"] - applied < setup.shield_seconds - 0.2:
                 shield_ends += 1
             applied = None
+    heals = recorded_heals(trace)
     return dict(
         damage=damage, damage_by_fury=by_fury,
+        self_healing=sum(h["amount"] - h["over"] for h in heals) if heals else None,
         melee=sum(e["amount"] for e in landed),
         other=sum(e["amount"] for e in trace["incoming_damage"]
                   if not e["event"].startswith("SWING") and not e.get("miss_type")),
@@ -440,6 +448,8 @@ MEASURES = (
     *((SOURCE_NAMES[s], (lambda o, s=s: o["damage"][s]), (lambda r, s=s: r.damage_by_source[s]))
       for s in ps.SOURCES if s != "other"),
     ("Melee damage taken", lambda o: o["melee"], lambda r: r.taken["melee"]),
+    ("Effective healing from recorded self-heals", lambda o: o["self_healing"],
+     lambda r: r.healing.get("self", 0) - r.healing.get("self_over", 0)),
     ("Your white swings", lambda o: o["swings_out"], lambda r: r.counts["swings_out"]),
     ("Reckoning attacks", lambda o: o["extra_attacks"], lambda r: r.counts["extra_attacks"]),
     ("Blocks", lambda o: o["blocks"], lambda r: r.counts["block"]),

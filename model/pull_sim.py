@@ -94,7 +94,7 @@ SOURCES = ("white", "seal", "judgement", "holy_strike", "consecration", "holy_sh
            "hammer", "grave", "other")
 
 (_ARRIVE, _LEAVE, _DIE, _MOB_SWING, _SWING, _TICK, _WAKE, _CAST, _MANA, _MOVE, _EXTRA, _OTHER, _END, _HEAL, _TARGET,
- _FINISH, _HEALER, _FURY_CHANGE) = range(18)
+ _FINISH, _HEALER, _FURY_CHANGE, _SELF_HEAL) = range(19)
 
 # The group's healer (docs/parser-validation.md, "Healing received from the group"). Renew's ticks: 2,450 gaps
 # between ticks of one cast on the character, median 3.000 s (10th to 90th percentile 2.991 to 3.009); 5 ticks on
@@ -381,6 +381,8 @@ class Encounter:
     other_hits: tuple = ()
     # Threat from a hypothetical rival is independent of the damage already in the party timeline.
     rival_tps: float = 0.0
+    # (second, gross heal) for recorded self-directed spells and consumables held fixed in the replay.
+    self_heals: tuple = ()
 
 
 @dataclass(frozen=True)
@@ -422,7 +424,8 @@ class Result:
     Touch of the Grave's heals: grave is what the 5% of maximum health came to, grave_over the part above full
     health when health is tracked. With a healer it also holds healer and hot (the healer's direct heals and
     heal over time, overheal included), healer_over and hot_over, healer_mana (the share of the healer's mana
-    pool spent) and healer_casts. health_min is the lowest health when health is tracked. by_mob holds each
+    pool spent) and healer_casts. Recorded self-heals contribute self and self_over, gross and excess healing.
+    health_min is the lowest health when health is tracked. by_mob holds each
     enemy's swings at you in encounter order: swings, miss, dodge, parry, block, crit and crush counts, raw
     (before armor) and taken (after block and absorbs)."""
     seconds: float
@@ -714,11 +717,13 @@ class Pull:
         self.low_mana = 0.0
         gcd_costs = [s.cost for s in self.spells.values() if s.gcd and s.cost > 0]
         self.cheapest = min(gcd_costs) if gcd_costs else 0.0
-        tracked = encounter.heal_per_second is not None or encounter.healer is not None
+        tracked = encounter.heal_per_second is not None or encounter.healer is not None or bool(encounter.self_heals)
         self.health = (c["HP"] if start.health is None else min(c["HP"], start.health)) if tracked else None
         self.health_min = self.health
         self.died_at = None
         self.healing = dict(grave=0.0, grave_over=0.0)
+        if encounter.self_heals:
+            self.healing.update(self=0.0, self_over=0.0)
         # Its own stream, so that two ways of playing one seed meet the same healer decisions.
         self.healer = (HealerState(encounter.healer, c["HP"], random.Random(seed * 3 + 5))
                        if encounter.healer is not None else None)
@@ -752,6 +757,8 @@ class Pull:
             self._push(when, _CAST, (name, target))
         for when, amount in encounter.other_hits:
             self._push(when, _OTHER, (None, amount))
+        for when, amount in encounter.self_heals:
+            self._push(when, _SELF_HEAL, amount)
         for when in encounter.extra_hits:
             self._push(when, _EXTRA, 0)
         if isinstance(policy, Priority):
@@ -1022,15 +1029,16 @@ class Pull:
             self._push(at, _HEALER, (kind, amount))
 
     def _healed(self, kind, amount):
-        """A heal from the healer lands: direct ("heal") or a tick of its heal over time ("tick")."""
+        """Apply a gross heal to the current deficit. Recorded overheal belongs to the original fight."""
         if self.health is None or self.died_at is not None:
             return
-        key = "healer" if kind == "heal" else "hot"
+        key = "self" if kind == "self" else "healer" if kind == "heal" else "hot"
         over = max(0.0, self.health + amount - self.c["HP"])
         self.healing[key] += amount
         self.healing[key + "_over"] += over
         self.health += amount - over
-        self._healer_acts(self.now)
+        if self.healer:
+            self._healer_acts(self.now)
 
     # ----- enemies arriving and leaving -----
     def _arrive(self, i):
@@ -1609,6 +1617,8 @@ class Pull:
                         self._healer_acts(when)
                 else:
                     self._healed(*arg)
+            elif kind == _SELF_HEAL:
+                self._healed("self", arg)
             elif kind == _FINISH:
                 if self.casting is not None and arg == self.casting[2]:
                     self._finish()
