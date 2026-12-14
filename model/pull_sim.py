@@ -36,7 +36,7 @@ from pull_rules import (
     FURY, CRUSADER, STRIKE, SHIELD, GROUND, HAMMER, JUSTICE, EXORCISM, EXORCISM_COEFFICIENT, SEALS, JUDGEMENTS,
     BULWARK, BULWARK_SECONDS, LF_SECONDS, PARRY_HASTE, PARRY_FLOOR, HIT_SPREAD, REDOUBT_CHANCE, REDOUBT_SECONDS,
     REDOUBT_BLOCKS, RECKONING_LOCKOUT, RECKONING_MAX, FIVE_SECONDS, SPIRIT_LEAD, GRAVE_COOLDOWN, GRAVE_DAMAGE,
-    GRAVE_HEAL, DUAL_WIELD_MISS, TABLE_ANCHOR, HAMMER_MIN, HAMMER_MAX, HAMMER_COEFFICIENT, HAMMER_HEALTH, EPS,
+    GRAVE_HEAL, GRAVE_HEAL_EXPONENT, DUAL_WIELD_MISS, TABLE_ANCHOR, HAMMER_MIN, HAMMER_MAX, HAMMER_COEFFICIENT, HAMMER_HEALTH, EPS,
     SOURCES, gcd_scale, OgreState, threat_multipliers, regen, HealerState, Result, Priority,
     WISDOM as WISDOM, JUDGE as JUDGE, SWIFT as SWIFT, GRAVE as GRAVE, LF_SHARE as LF_SHARE,
     FORBEARANCE_SECONDS as FORBEARANCE_SECONDS, BULWARK_CD as BULWARK_CD, GRAVE_CHANCE as GRAVE_CHANCE,
@@ -742,13 +742,17 @@ class Pull:
             self._deal(i, amount, "judgement")
             self._grave(i)
 
+    def grave_heal(self, i):
+        """Touch of the Grave's heal from a drain on enemy i: 5% of maximum health outdoors, less in a dungeon on an
+        enemy above the dungeon's lowest level (GRAVE_HEAL_EXPONENT)."""
+        base, level = self.enc.grave_base_level, self.mobs[i].level
+        share = min(1.0, (base / level) ** GRAVE_HEAL_EXPONENT) if base and level and level > 0 else 1.0
+        return GRAVE_HEAL * self.max_hp * share
+
     def _grave(self, i):
         """Touch of the Grave's roll after a landed hit on enemy i. A hit that killed the enemy draws none (the
         logs' count leaves killing blows out). The drain can miss as Judgement does (21 misses in 2,278
-        drains on enemies that were not immune, 0.9%). The heal is 5% of maximum health on enemies of the
-        zone's lowest level and less on higher ones (5% x 0.70 to 0.93 in Wailing Caverns, Blackfathom Deeps
-        and Zul'Farrak, 5% outdoors at levels 46 to 55); grave_heal_scale carries that share. The heal makes
-        no threat here."""
+        drains on enemies that were not immune, 0.9%). The heal is grave_heal(i). It makes no threat here."""
         if not self.grave_chance or self.state[i] != 1 or self.now + EPS < self.grave_ready:
             return
         rng = self.rng_grave
@@ -758,7 +762,7 @@ class Pull:
         if rng.random() < self.tables[i]["judge_miss"]:
             return
         self.counts["grave"] += 1
-        heal = GRAVE_HEAL * self.max_hp * self.setup.grave_heal_scale
+        heal = self.grave_heal(i)
         self.healing["grave"] += heal
         if self.health is not None and self.died_at is None:
             over = max(0.0, self.health + heal - self.max_hp)

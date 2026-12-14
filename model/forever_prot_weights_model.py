@@ -142,6 +142,11 @@ ASSUMPTIONS = dict(
     # still counts in full and only a pull against weak enemies counts less. "danger" is the owner's choice
     # (Chris, 14 December 2026); docs/parser-validation.md has what each gives.
     SURVIVAL_MEASURE="danger",
+    # Touch of the Grave (the character is Forsaken; model/pull_rules.py has the measured rules): a 20% chance per
+    # landed attack, 15 s apart, to heal. GRAVE_HEAL_EFF is the health one drain restores on average. LOG since
+    # 8 December: 395 heals came to 88% of 5% of maximum health (dungeon enemies above the lowest level heal
+    # less), and 40% of that was overhealing: 0.05 x 0.88 x 0.60 = 0.026.
+    GRAVE=True, GRAVE_CHANCE=0.20, GRAVE_COOLDOWN=15.0, GRAVE_HEAL_EFF=0.026,
     # ---- v3: crit and mana ----
     INT_PER_SPELL_CRIT=54,               # Icy Veins / Warcraft Tavern: 1% spell crit per 54 Int (paladin)
     MANA_PER_INT=15,
@@ -577,6 +582,12 @@ def model(c=CHAR, f=FIGHT, t=TALENTS, a=ASSUMPTIONS, swaps=None, only_stamina_we
             rate = dict(judgement=1 / a['JUDGE_CD'], holy_strike=0.0 if c.get('UNARMED') else 1 / a['HSTRIKE_CD'],
                         consecration=a['CONS_UPTIME'] / 8)
             mana_info = {}
+        # Touch of the Grave's heal: a drain comes GRAVE_COOLDOWN after the last plus the wait for a 20% roll on
+        # the landed attacks (white swings, Holy Strike, Judgement).
+        instants = (swings + rate['holy_strike']) * l + rate['judgement'] * lj
+        grave_heal = (a['GRAVE_HEAL_EFF'] * st['HP'] / (a['GRAVE_COOLDOWN'] + 1 / (a['GRAVE_CHANCE'] * instants))
+                      if a.get('GRAVE') and instants > 0 else 0.0)
+        heal += grave_heal
         # ABSORB_EFF is the absorbed share of all Seal of Fury damage (crits and Reckoning swings included)
         absorb = min(a['ABSORB_EFF'] * kept * swings * l * seal * cs, gross)
         net = max(gross - absorb - heal - st['HEAL_PS'], a.get('NET_FLOOR', 0.0) * gross)
@@ -609,7 +620,7 @@ def model(c=CHAR, f=FIGHT, t=TALENTS, a=ASSUMPTIONS, swaps=None, only_stamina_we
         # Damage per second the enemies would do before armor, avoidance, block and absorbs: how dangerous the
         # enemies are, apart from the player's mitigation. The SURVIVAL_MEASURE "danger" option scales by it.
         raw = r * f['MOB_RAW_HIT'] + mag
-        info = dict(net_dtps=net, raw_dtps=raw, absorb=absorb, block_avg=sr['blk'] + sr['bcrit'], hs_up=sr['hs_up'], hs_procs_per_s=r * sr['hs'],
+        info = dict(net_dtps=net, raw_dtps=raw, absorb=absorb, grave_heal=grave_heal, block_avg=sr['blk'] + sr['bcrit'], hs_up=sr['hs_up'], hs_procs_per_s=r * sr['hs'],
                     redoubt_up=sr['red_up'], reck_per_s=e, blocks_per_s=blocks, swings_in_per_s=r, dps=sum(dmg.values()),
                     **mana_info)
         # The rotation simulator schedules individual casts and ground ticks on its own clock.
