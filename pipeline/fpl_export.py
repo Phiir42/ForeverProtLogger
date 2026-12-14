@@ -48,7 +48,8 @@ from fpl_sections import (
 )
 from fpl_sv import (
     as_list, earlier_snapshot_hint, holy_sp, level_of, lines_of, list_snapshots, load_sv, model_predates,
-    patch_brief, patches_spanned, pick_snapshot, restore_slimmed, saved_num, select_pulls, snapshots, unit_stat,
+    patch_brief, patches_spanned, pick_snapshot, restore_slimmed, fill_for_replay, saved_num, select_pulls, snapshots,
+    unit_stat,
 )
 
 # Re-exported so fpl_export.<name> keeps working for the other scripts and the tests.
@@ -196,9 +197,21 @@ def build(args, consts, out=None):
     db = load_sv(sv_path)
     buff_info = db.get("buff_info") or {}
     snaps = snapshots(db)
-    snap = pick_snapshot(snaps, args.snapshot)
-    restore_slimmed(db, snaps)
+    replay_sheet = getattr(args, "restored", False)
+    if replay_sheet:
+        if args.snapshot is None:
+            raise Stop("--restored needs --snapshot")
+        restore_slimmed(db, snaps)
+        filled = fill_for_replay(db, snaps, next((s for s in snaps if s.get("id") == args.snapshot), {}))
+        snap = pick_snapshot(snaps, args.snapshot, restored=True)
+    else:
+        snap = pick_snapshot(snaps, args.snapshot)
+        restore_slimmed(db, snaps)
     sheet_note = None
+    if replay_sheet and snap.get("slim"):
+        sheet_note = (f"snapshot #{snap['id']} was slimmed by the addon; its stats are whole and its tooltips and "
+                      f"talent texts were filled from the text archive and other snapshots ({filled}). For replays "
+                      "only, not for gear scores.")
     if args.snapshot is None:
         snap, sheet_note = usable_sheet(snaps, snap, consts, buff_info)
     try:
@@ -461,7 +474,8 @@ def build(args, consts, out=None):
         "saved_variables": sv_path,
         "snapshot": dict(id=snap.get("id"), date=snap.get("date"), reason=snap.get("reason"), level=level_of(snap),
                          zone=(snap.get("header") or {}).get("zone"), hash=snap.get("hash"),
-                         addon_version=snap.get("addon_version")),
+                         addon_version=snap.get("addon_version"),
+                         **({"filled_for_replay": snap["filled_for_replay"]} if "filled_for_replay" in snap else {})),
         "selection": dict(rule=rule, since=args.since, until=args.until, instance=args.instance, min_mobs=args.min_mobs,
                           addon_pulls=[a.get("id") for a, lp in pairs], not_in_logs=[dict(id=i, why=w) for i, w in no_log],
                           log_pulls=n, logs=log_meta, pull_rules=pc.PULL_RULES, pull_levels=pull_levels,
@@ -501,6 +515,8 @@ def main(argv=None):
     ap.add_argument("--since", help="pulls starting at or after this local time, e.g. 2026-12-09T02:00")
     ap.add_argument("--until", help="pulls starting at or before this local time")
     ap.add_argument("--instance", help="only pulls in this instance (or zone); 'any' = any instance")
+    ap.add_argument("--restored", action="store_true",
+                    help="accept a slimmed --snapshot whose tooltips the text archive can fill (for replays only)")
     ap.add_argument("--min-mobs", type=int, default=0, help="only logged pulls with at least this many attackers")
     ap.add_argument("--logs", nargs="+", help="explicit combat log files (default: overlapping current and archived logs)")
     ap.add_argument("--out", help="output file (default: inputs/fpl_inputs_<date>.json)")

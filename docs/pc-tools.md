@@ -165,6 +165,7 @@ By default it takes the latest complete snapshot and every pull since your last 
 | `--instance` | Only pulls in this instance or zone (`any` = any instance) |
 | `--min-mobs` | Only logged pulls with at least this many attackers |
 | `--snapshot` | The snapshot to use (default: the latest complete one) |
+| `--restored` | With `--snapshot`, accept a snapshot the addon slimmed: its stats are whole, and the item tooltips and talent texts it lost are filled from the text archive and from unslimmed snapshots. For replaying pulls with the sheet of their day (`pull_sim_report.py --validate`, `sim_errors.py`), not for gear scores. |
 | `--list-snapshots` | List saved snapshots, their level and zone, and the number of pulls recorded under each. A complete snapshot that lists no aura is marked `no auras listed`. Pulls that started before the first complete snapshot are counted on a line of their own. Reads SavedVariables only. |
 | `--logs` | Use the specified files. By default the exporter finds logs that cover the pulls in both the active Logs folder and the configured Warcraft Logs archive. |
 | `--sv` | Another SavedVariables file |
@@ -912,6 +913,21 @@ switches back to previously attacked targets. The simulator generates Touch of t
 Hammer of Wrath. `generated` compares their hits and damage with the log, `without_grave_and_hammer`
 repeats the replay with both left out, and a conditional comparison supplies their recorded hits
 with generation off. The shared search never uses those hits.
+
+## Replay exports with the sheet of their day (replay_exports.py)
+
+`pipeline/replay_exports.py` writes one export per recorded run for the replay checks. `--sv` takes the
+SavedVariables files to read, the live save first and then older copies such as `inputs\sv-pinned`; a run found
+in an earlier file is not exported again from a later one. Each run (one dungeon instance or one outdoor zone, no
+gap over an hour, no level-up) is exported with `fpl_export.py --restored` and the newest snapshot taken at or
+before its first pull, so a replay uses the stats, gear, talents and spell ranks of that day even after the addon
+slimmed the snapshot. The files go to `--out-dir` (`inputs\replay` unless given), named like the refresh's kept
+exports; a file that exists is kept unless `--force` is given. Pass each file to `sim_errors.py --inputs` or
+`pull_sim_report.py --validate`. These exports are not for gear scores or advice.
+
+```powershell
+.\.venv\Scripts\python.exe pipeline\replay_exports.py --sv "C:\Program Files (x86)\World of Warcraft\_forever_\WTF\Account\2261099#1\SavedVariables\ForeverProtLogger.lua" inputs\sv-pinned\ForeverProtLogger.lua
+```
 
 ## Simulator error by mechanic (sim_errors.py)
 

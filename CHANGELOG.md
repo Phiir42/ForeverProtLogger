@@ -1,5 +1,15 @@
 # Changelog
 
+## 2026-12-14: replays with the sheet of their day
+
+- `fpl_export.py --restored` accepts a snapshot the addon slimmed. `fpl_sv.fill_for_replay` fills its item, aura,
+  talent and spell texts from the addon's text archive and its spell costs from whole snapshots. Such exports are
+  for replays only.
+- `pipeline/replay_exports.py` exports every recorded run of one or more save files with the newest snapshot at or
+  before the run, for `sim_errors.py` and `pull_sim_report.py --validate`.
+- The tooltip coefficient fit leaves out a spell tooltip read at another spell power, and `rank_bases` takes such a
+  tooltip's base damage at the spell power it was read at.
+
 ## 2026-12-14: projected pulls for unrecorded dungeons
 
 - `pipeline/upcoming_dungeons.py` builds pulls for the dungeons of levels 46 to 60 with no recorded pulls from the
