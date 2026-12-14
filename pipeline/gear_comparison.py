@@ -49,7 +49,7 @@ def dynamic_case(setup, fight, shape, rival=0, *, melee_only=False):
     return replace(setup, values=dict(setup.values, CONST_DPS=0)), enc, start
 
 
-def sample_blocks(ch, base, fight, summary, choice, runs):
+def block_measurement(ch, base, fight, summary, choice, runs):
     """Collect blocked swings using the cumulative order, duration, living count and starting mana."""
     samples = []
     base = calibrated(base, summary)
@@ -67,10 +67,10 @@ def sample_blocks(ch, base, fight, summary, choice, runs):
             if "roster" in shape:
                 enemy_health.require_kill(result, enc)
     if not samples or fight["MOB_RAW_HIT"] <= 0:
-        return None, 0
+        return None
     k = ch.model.armor_constant(fight["MOB_LVL"])
     reference = fight["MOB_RAW_HIT"] * (1 - base.talents["IMP_RF"]) * k / (base.char["ARMOR"] + k)
-    return ch.model.block_response(samples, reference, ps.Pull(base, enc, start).block_value), len(samples)
+    return dict(samples=samples, reference_hit=reference, reference_value=ps.Pull(base, enc, start).block_value)
 
 
 # Control runs that separate the causes of a difference between the two models. Each removes from the event
@@ -104,7 +104,8 @@ def compare(ch, summary, choice, runs, use_blocks=False, controls=(), percent_st
     if "no-absorb" in controls:
         base = replace(base, lf_share=0.0)
     if use_blocks:
-        fight["block_response"], _ = sample_blocks(ch, base, fight, summary, choice, BLOCK_RUNS)
+        measured = block_measurement(ch, base, fight, summary, choice, BLOCK_RUNS)
+        fight["block_response"] = ch.model.block_response(**measured) if measured else None
     steps = ch.model.stat_steps(base.char, fight, base.talents, base.values)
     if percent_step:
         # A percentage stat is measured over percent_step points: one point moves too few swings to measure.
@@ -157,9 +158,9 @@ def compare(ch, summary, choice, runs, use_blocks=False, controls=(), percent_st
 BLOCK_RUNS = 40
 
 
-def orders(ch, sessions):
+def rotation_orders(ch, sessions):
+    """Preserve both the cumulative comparison and the independent event check for the report."""
     level = ch.char["LEVEL"]
-    summaries = history.summarize(history.weigh(sessions, level), level)
 
     def rules(mobs, enemy):
         fight = {k: ch.fight[k] for k in rt.FIGHT_KEYS}
@@ -170,11 +171,20 @@ def orders(ch, sessions):
     import live_encounters
     cumulative = history.build(sessions, level, rules)
     live_encounters.refine(ch, sessions, cumulative)
-    for name, row in cumulative["bands"].items():
+    return cumulative
+
+
+def orders(ch, sessions, cumulative=None):
+    import live_encounters
+    level = ch.char["LEVEL"]
+    weighted = history.weigh(sessions, level)
+    summaries = history.summarize(weighted, level)
+    bands = dict((cumulative or rotation_orders(ch, sessions))["bands"])
+    for name, row in bands.items():
         if row.get("event") and not row["event"]["faults"]:
-            summaries[name] = enemy_health.summary_for(history.weigh(sessions, level), level, name)
-            row["choice"] = live_encounters.choice(row)
-    return summaries, cumulative["bands"]
+            summaries[name] = enemy_health.summary_for(weighted, level, name)
+            bands[name] = dict(row, choice=live_encounters.choice(row))
+    return summaries, bands
 
 
 # Paired runs per shape for the corrections the item scores take. 40 runs on the 24 shapes of a band gave the
@@ -201,17 +211,17 @@ def event_corrections(ch, summary, choice, runs=EVENT_RUNS, healer=incoming_heal
     return survival, threat
 
 
-def pack_inputs(ch, sessions, corrections=True):
-    """What the item scores take from the event simulation, per pack band: blocks as pack_blocks gives them and,
-    on EVENT_BANDS, the event corrections. One order search serves both."""
-    summaries, bands = orders(ch, sessions)
+def pack_measurements(ch, sessions, corrections=True):
+    """Numerical results shared by the tooltip and gear plan during one refresh."""
+    cumulative = rotation_orders(ch, sessions)
+    summaries, bands = orders(ch, sessions, cumulative)
     blocks = pack_blocks(ch, sessions, (summaries, bands))
     fixes = {}
     for band, row in bands.items():
         if not corrections or band not in EVENT_BANDS or row["faults"] or "roster" not in summaries[band]["shapes"][0]:
             continue
         fixes[band] = event_corrections(ch, summaries[band], row["choice"])
-    return blocks, fixes
+    return dict(blocks=blocks, fixes=fixes, cumulative=cumulative)
 
 
 def pack_blocks(ch, sessions, searched=None):
@@ -224,9 +234,10 @@ def pack_blocks(ch, sessions, searched=None):
         fight.update(MOB_ARMOR=rt.af.mob_armor(fight["MOB_LVL"]), N_MOBS=row["mobs"],
                      BEHIND=0.08 if band == "1 attacker" else ch.model.FIGHT["BEHIND"])
         setup = replay.setup_for(ch, fight)[0]
-        response, count = sample_blocks(ch, setup, fight, summaries[band], row["choice"], BLOCK_RUNS)
-        if response:
-            out[band] = response, count, summaries[band]["pulls"] if "roster" in summaries[band]["shapes"][0] else 0
+        measured = block_measurement(ch, setup, fight, summaries[band], row["choice"], BLOCK_RUNS)
+        if measured:
+            pulls = summaries[band]["pulls"] if "roster" in summaries[band]["shapes"][0] else 0
+            out[band] = dict(measured=measured, pulls=pulls)
     return out
 
 

@@ -162,6 +162,56 @@ class TextArchive(unittest.TestCase):
 
 
 class PullFields(unittest.TestCase):
+    def test_creature_type_is_optional_and_bound_to_each_target_guid(self):
+        g = game().login(advance=12)
+        g.lua.execute("""
+            ForeverProtLoggerDB.settings.threat = false
+            TestKind = "Undead"
+            UnitCreatureType = function(unit)
+                if unit == "target" then return TestKind end
+            end
+        """)
+        a, b, c = [f"Creature-0-1-0-1-201-{i}" for i in (1, 2, 3)]
+        g.setTarget(dict(guid=a))
+        g.enter_combat()
+        g.G.TestKind = "Demon"
+        g.setTarget(dict(guid=b))
+        g.setTarget(dict(guid="Player-1-123"))
+        g.lua.execute('TestKind = Mock.secret("string", "kind")')
+        g.setTarget(dict(guid=c))
+        g.G.TestKind = "Beast"
+        g.setTarget(dict(guid=a))
+        g.G.TestKind = "Undead"
+        g.setTarget(dict(guid=a))
+        g.advance(4)
+        g.leave_combat()
+        self.assertEqual(g.db()["pulls"][-1]["creature_types"], {a: False, b: "Demon"})
+        self.assertEqual(g.errors, [])
+
+    def test_creature_type_is_bounded_and_hidden_guids_do_not_join_by_name(self):
+        g = game().login(advance=12)
+        g.lua.execute('UnitCreatureType = function() return "Beast" end')
+        g.enter_combat()
+        g.setTarget(dict(guid="Player-1-123"))
+        g.lua.execute("""
+            local original = UnitGUID
+            UnitGUID = function(unit)
+                if unit == "target" then return Mock.secret("string", "guid") end
+                return original(unit)
+            end
+            Mock.setTarget({})
+            UnitGUID = original
+        """)
+        for i in range(41):
+            g.setTarget(dict(guid=f"Creature-0-1-0-1-1234-{i}"))
+        g.advance(4)
+        g.leave_combat()
+        p = g.db()["pulls"][-1]
+        self.assertTrue(p["creature_types_capped"])
+        self.assertEqual(len(p["creature_types"]), 40)
+        self.assertIn("Creature-0-1-0-1-1234-39", p["creature_types"])
+        self.assertEqual(g.errors, [])
+
     def test_pull_has_buff_sources_clock_error_and_buff_info(self):
         g = game().login(advance=12)
         g.addAura({"spellId": 25780, "name": "Righteous Fury"})         # cast by the player

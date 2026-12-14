@@ -34,7 +34,9 @@ class Grouping(unittest.TestCase):
     def test_bands(self):
         self.assertEqual([se.named(n, se.BANDS) for n in (1, 2, 4, 5, 9)],
                          ["1 attacker", "2-4 attackers", "2-4 attackers", "5+ attackers", "5+ attackers"])
-        self.assertEqual(se.named(-1, se.GAPS), "enemy 0-2 levels below")
+        self.assertEqual(se.named(-1, se.GAPS), "higher-level enemy")
+        self.assertEqual(se.named(0, se.GAPS), "enemy 0-2 levels below")
+        self.assertEqual(se.named(100, se.BANDS), "5+ attackers")
         self.assertEqual(se.named(28, se.GAPS), "enemy 6+ levels below")
 
     def test_cell_z_uses_the_summed_variance(self):
@@ -43,6 +45,33 @@ class Grouping(unittest.TestCase):
         self.assertAlmostEqual(c["z"], 4 / 4.0)
         self.assertAlmostEqual(c["bias"], 34 / 30 - 1)
         self.assertIsNone(se.cell([[5, 5, 0.0]])["z"])
+
+    def test_constant_errors_do_not_cancel_and_zero_log_totals_remain_visible(self):
+        rows = [pull("Coast", "1 attacker", x, y, 0, index=i)
+                for i, (x, y) in enumerate([(0, 2), (2, 0), (3, 3), (0, 1e-12)])]
+        self.assertEqual(len(se.constant_mismatches(rows)["Blocks"]), 2)
+        self.assertEqual(se._cell_text(se.cell([[0, 2, 0]])), "+2.0 vs 0")
+        text = "\n".join(se.lines(se.breakdown(rows), rows, 20))
+        self.assertIn("Differences with no variation", text)
+        self.assertIn("| Blocks | 2 |", text)
+
+    def test_each_response_requires_a_distinct_earlier_swing_on_the_same_enemy(self):
+        absorb = dict(target="a", event="SWING_MISSED", miss_type="ABSORB", t=1, order=3)
+        spike = dict(target="a", name="Mithril Shield Spike", t=1.12, order=6)
+        trace = dict(incoming=[absorb, dict(absorb, order=4)], damage=[
+            dict(spike, t=1, order=2), dict(spike, t=.99, order=1), dict(spike, target="b"),
+            dict(spike, t=1.121)])
+        self.assertEqual(se.replay.hidden_blocks(trace), set())
+        trace["damage"] = [spike, dict(spike, name="Holy Shield")]
+        self.assertEqual(se.replay.hidden_blocks(trace), {0})
+        self.assertEqual(se.enemy_log(trace)["a"]["Blocks"], 1)
+        trace["damage"].append(dict(spike, order=7))
+        self.assertEqual(se.replay.hidden_blocks(trace), {0, 1})
+        trace["incoming_damage"] = [dict(target="a", event="SPELL_DAMAGE", t=1.01, order=5, blocked=15)]
+        self.assertEqual(se.replay.hidden_blocks(trace), {0})
+        trace["incoming"].append(dict(absorb, miss_type="BLOCK", order=5))
+        self.assertEqual(se.replay.hidden_blocks(trace), set())
+        self.assertEqual(se.enemy_log(trace)["a"]["Blocks"], 1)
 
     def test_enemy_log_counts_a_hidden_block(self):
         trace = dict(

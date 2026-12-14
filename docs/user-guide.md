@@ -30,13 +30,26 @@ Use `/fpl gear` out of combat to see the balanced gear changes for each recorded
 
 The PC compares complete sets on land. It checks distinct item copies, equip limits and set thresholds across all changed slots. Very large inventories use a limited search, marked in the output. Mana selects the most ending mana among sets with at least 95% of your equipped threat on average. Damage, threat and mana can still be compared when healing and absorbs cover incoming damage. Survival and balanced scoring require finite modeled time to death.
 
-The command and the **Best gear sets** section of the generated report show the mean change in Stamina equivalents, time to death and threat over each encounter's pulls. The combined Stamina score determines the winner. The search uses land movement and the same shield and weapon requirements as the tooltips. It skips combinations without a finite time to death. Check the saved inventory before changing gear. The command lists all changes together and stops showing the old comparison once your equipment changes.
+The command and the **Best gear sets** section of the report compare whole
+loadouts. An earlier-gear warning means the comparison still uses the old
+equipment. Check **Before selling gear** in `inputs/encounter-gear-scores.md`
+for bag and bank locations, the bank scan date, each item's best displayed
+swap and uses outside combat. A piece can lose every single swap and still
+help in combination.
 
 A boss name includes all recorded variants. For example, `/fpl gear damage geilhast` compares the available fights and `/fpl gear damage geilhast with adds` selects only kills with multiple attackers. Other pulls include incomplete encounters and mismatched pull and kill times. Automatic single-boss buff advice uses only the plain boss entry. When adds join, the rotation follows the pack size. Aura advice uses the current enemy count if the log shows that count while the boss was alive, with at least two seconds and two incoming swings observed.
 
 Hover a bag item or chat item link. Each row gives the change from the equipped item in **Stamina equivalents**, combining modeled survival and threat. Positive favors the candidate. A ring or trinket uses the best legal replacement slot for each encounter. The header names the worn item it replaces, and a pull size scored from fewer than 3 pulls is grey with its pull count. An amber "Estimate from stats only" line marks a score from the item's stats alone. Hold Shift for the details: the source dungeon and combat level, the slot each encounter replaces, and caveats for item effects or set bonuses outside the calculation. A zero can occur when both items provide benefits the model cannot value.
 
-Hover an equipped item (in the character pane, or a chat link of a worn item) to see "FPL item value / equipped": one row per pull size with what the item is worth, the Stamina equivalents you would lose by taking it off (whole numbers from 10, one decimal below). Below that, "Best upgrade" lists the best scored bag or bank item for the slot per pull size ("+1.2 <name>"), when any beats the worn item. Rings and trinkets use the slot you hover, and a candidate counts for the slot it scored best in. Movement speed counts in every value (time spent moving between mobs is time without swings), and swim speed gets an indented "underwater" line under each pull size, in upgrades and equipped values alike. A weapon's value counts its damage and speed against bare hands (where bare hands would make Seal of Fury's absorbs cover all the modeled damage, that pull size keeps the stats-only value and says "Weapon damage and speed not counted"), and a slaying enchant adds an indented line under each pull size with what it adds against that kind of enemy ("vs beasts (Beastslaying +6)"). Hold Shift for the dungeon and combat level, the item's caveats (for example a shield's block chance and Holy Shield, which its value leaves out, or an effect the model leaves out, named by when it would matter, such as "Mounted, not in combat"), and "No scored upgrade in your saved bags" when nothing beats it. Hold Shift before you hover: pressing it over an open tooltip doesn't redraw it. A score table built before worn values were added shows "FPL upgrade score / equipped" with only the best upgrades.
+When a swap gains or loses Krol'dok Battlegear's five-piece bonus, the two Stamina totals show the entire comparison with no stacks and with 20 stacks throughout the fight. A positive swap at zero and a negative swap at 20 means the set can win while you keep stacks between pulls. The main score assumes you start without stacks and gain them during the pull. Each total is a separate case.
+
+Before selling a piece with a negative score, check for **In saved gear sets**.
+Hold Shift while hovering to see which sets use this exact variant. Each line describes
+the entire set, including the other swaps. A mana set can gain very little mana and lose
+survival. Compare the size of both changes before equipping it. The absence of a set
+line does not settle the value of an unscored effect, a profession bonus or a future set.
+
+Hover an equipped item (in the character pane, or a chat link of a worn item) to see "FPL item value / equipped": one row per pull size with what the item is worth, the Stamina equivalents you would lose by taking it off (whole numbers from 10, one decimal below). Below that, "Best upgrade" lists the best scored bag or bank item for the slot per pull size ("+1.2 <name>"), when any beats the worn item. Rings and trinkets use the slot you hover, and a candidate counts for the slot it scored best in. Movement speed counts in every value (time spent moving between mobs is time without swings), and swim speed gets an indented "Total underwater" line under each pull size, in upgrades and equipped values alike. A weapon's value counts its damage and speed against bare hands (where bare hands would make Seal of Fury's absorbs cover all the modeled damage, that pull size keeps the stats-only value and says "Weapon damage and speed not counted"), and a slaying enchant adds an indented line under each pull size with the total against that kind of enemy ("Total vs beasts (Beastslaying +6)"). Each indented total includes the base value above it. A negative underwater swap score means the worn item still wins in water. Hold Shift for the dungeon and combat level, the item's caveats (for example a shield's block chance and Holy Shield, which its value leaves out, or an effect the model leaves out, named by when it would matter, such as "Mounted, not in combat"), and "No scored upgrade in your saved bags" when nothing beats it. Hold Shift before you hover: pressing it over an open tooltip doesn't redraw it. A score table built before worn values were added shows "FPL upgrade score / equipped" with only the best upgrades.
 
 Hover loot, a vendor item or a chat link to compare it before you own it. FPL reads the displayed variant from the game and applies the latest encounter weights. It flags omitted effects and requirements in amber. Hold Shift before hovering for the full list. A piece with no readable modeled stats or recognized effect gets no numeric estimate. Cursed Murloc Eye and Satchel of Potions have separate previews when their effect text matches.
 
@@ -44,24 +57,19 @@ Weapon estimates use the change in damage per second and swing speed when both w
 
 A trinket's use effect counts when `constants.yaml` lists it under `use_effects` with what one use is worth, read from the combat logs. The score counts one use per cooldown of dungeon time, spread over the pulls: with a pull every `PULL_INTERVAL` seconds (the export's mean start-to-start time, 71 s in Zul'Farrak), a 10-minute trinket is ready in about 1 pull in 8. Satchel of Potions is listed: per use, 80 health and 188 mana on average, from Phiir's 62 uses (Healing Potion, Restore Mana, Speed, or about 220 Nature damage to yourself). Its tooltip row says "Use effect averaged over pulls". Dog Whistle isn't listed: its hound dealt a median of 83 damage per summon over 35 summons, and its threat is the hound's, so it still counts as nothing.
 
-The addon writes what it records to its SavedVariables file only on `/reload` or logout, and the score table is built on your PC from that file. When an item in your bags or bank was saved after the table was built, its tooltip says the table is out of date. Type `/reload`, run the two commands below, then `/reload` again. When no saved scan holds the item, the tooltip asks you to put it in your bags and type `/fpl snapshot` and `/reload` first, so that the file has it.
+### Updating scores
 
-The first local score table pairs level-48 snapshot #9 with level-47 Zul'Farrak combat. It uses one Gahz'rilla pull and three non-boss groups. The [replay groups](parser-validation.md#zulfarrak-rotation-groups-2026-12-13) include Scarabs that attacked you. One pull had no incoming attackers and is excluded. Each group supplies its own attack rate, enemy stats, starting mana and pull durations. The five-piece Krol'dok Stamina proc still needs a recording in the current gear.
+Put new gear in your bags and use `/fpl snapshot`. Open the bank to refresh
+its inventory. Use `/reload` or log out to write the save. If the PC watcher
+is running, wait for it to finish before reloading the UI to read the new
+tables. A first installation can require restarting the client. See the
+[PC tools](pc-tools.md#gear-scores-in-tooltips-build_item_scorespy) for manual builds.
 
-To rebuild from the existing level-48 projection and install it, run these commands from the repository root.
-
-```powershell
-.\.venv\Scripts\python.exe pipeline\build_item_scores.py --inputs inputs\fpl_level48_projection_zulfarrak_2026-12-09.json --report inputs\encounter-gear-scores.md
-.\tools\deploy.ps1
-```
-
-To recreate the example JSON from the original log and SavedVariables, use the recorded combat window with the newer snapshot. The addon keeps whole only the newest 20 snapshots, and `--snapshot` needs its snapshot whole: the `--snapshot 2` recipe below stops from the 22nd saved snapshot, this one from the 29th and `--snapshot 13` from the 33rd. The exporter stops on a slimmed `--snapshot`. A slimmed snapshot in effect for some of the pulls doesn't stop it: the exporter gives it back its item tooltips and spellbook from the addon's text archive (below). An item tooltip comes back when exactly one archived text for that item string was first seen at or before the snapshot and last seen at or after it. The spellbook is every spell with such a text, with its tooltip when exactly one covers the snapshot; a talent spell needs the snapshot's ranked talents to name it. Once the archive has reached `settings.keep_texts`, only texts first or last seen at that snapshot count. Spell costs, cooldowns, aura and talent texts and the weapon's temporary enchant aren't archived and stay unknown. With snapshots #1 to #6 slimmed in memory, the Zul'Farrak exports with `--snapshot 13` and the default snapshot give the same values as with them whole. A pull whose snapshot gets nothing back loses its weapon and spell ranks, the values that need them (Holy Strike's base, the melee swing share, the damage values that check a spell's rank) leave it out, and the export says which snapshots were slimmed and what came back.
-
-```powershell
-.\.venv\Scripts\python.exe pipeline\fpl_export.py --snapshot 9 --since 2026-12-09T02:04 --until 2026-12-09T02:30 --instance "Zul'Farrak" --out inputs\fpl_level48_projection_zulfarrak_2026-12-09.json
-```
-
-For a subsequent run, use `/fpl snapshot` to capture new bag gear, then `/reload` to save. Generate a single-instance export with the intended snapshot and combat window, and pass its JSON file to `--inputs`. The builder checks the snapshot and matches each native pull by session, index, start time, duration and attacker count. It looks in the configured active and archived log folders. Use `--sv` or `--logs` to supply another location. The generated score table and optional report stay in `inputs/`. Reload the UI after deployment. If the open client has not discovered the new addon files, restart it once.
+Pack scores use level-weighted dungeon history when available. The report
+distinguishes the export's pull count from the sample used for enemy stats,
+fight duration and opening mana. The main five-piece Stamina score uses a
+buildup estimate. The [measured triggers](parser-validation.md#ogre-dominance-triggers-14-december-2026)
+are still being checked against recorded fights.
 
 ## Rotation in game
 
@@ -242,10 +250,22 @@ A snapshot is the character as the game shows it: sheet stats, buffs, talents, s
 - **No duplicates.** A snapshot identical to the latest one is not stored. "Identical" ignores what changes by itself: time, buff time left, cooldowns, durability, sell prices, the vendor-refund timer, a weapon oil's or stone's time left, and consumable counts. It also ignores tooltip lines that say nothing about the character: the transmog appearance and equipment-manager sets. A changed buff, stat, talent, spell or item does count.
 - **Incomplete data is retried.** If the game hasn't loaded an item's data yet, the snapshot is stored with `complete = false`, and the capture is retried every 3 s, up to 3 times. Each retry replaces it in place. A later snapshot that is identical but complete replaces it too.
 - **Talent picks not yet applied** in the talent window are noted under `missing`, so such a snapshot is marked incomplete; the ranks are the applied ones. So is a spellbook the game wouldn't let the addon read whole (a skill line or slot unreadable).
-- **Size:** the latest 20 snapshots are kept whole, and 200 in all (`settings.keep_full_snapshots`, `settings.keep_snapshots`). Older ones lose their tooltips, spellbook, bags, raw item links and unranked talent nodes, but keep stats, buffs, ranked talents and gear, so the history stays. The exporter stops on a slimmed snapshot, given with `--snapshot` or picked as the newest complete one (its talents and weapon can't be read without those texts), and `--list-snapshots` marks it. Pulls taken while a slimmed snapshot was in effect lose their weapon and spell ranks, and the tooltip coefficients, damage bases and their level shifts lose its spell tooltips; the export names the slimmed snapshots in its printout and in `checks.slimmed_snapshots`. A large section (spellbook, talents, gear, bags) equal to the next snapshot's is stored once, in the newer snapshot, with `{same_as = id}` in the older one; the exporter fills it back in when it reads the file.
-- **No text is lost.** Every distinct item and spell tooltip, talent description and buff text is also kept once in a text archive (`texts`), with the first and last snapshot that had it. Slimming a snapshot doesn't touch the archive, and the exporter reads a slimmed snapshot's item tooltips and spellbook back from it. It holds up to 3000 texts of each kind (`settings.keep_texts`); past that, the texts seen longest ago go first.
+- By default, the addon keeps 200 snapshots and retains the newest 20 in
+  full. Adjacent snapshots share unchanged sections. Trimmed snapshots keep
+  stats, buffs, ranked talents, equipped item strings and the observed spell
+  IDs when available. They lose the full spellbook, bags and tooltip text.
+- The text archive holds up to 3,000 entries of each kind. The exporter
+  restores unambiguous tooltips for historical pulls. Observed spell IDs
+  restrict which ranks can be restored. Older records without IDs can only
+  support inferred ranks. A trimmed snapshot cannot supply a new export's
+  character sheet. Use `--list-snapshots` to identify full snapshots.
 
 ### Pull windows
+
+The addon checks the current target's creature type at combat entry and
+on target changes, including with threat sampling off. The export uses
+only unambiguous readings matched by full attacker GUID. Hidden types
+remain unknown. These observations do not change live priorities.
 
 A pull runs from entering combat to leaving it. The addon stores its start and end (epoch seconds with milliseconds, lined up with the combat log's clock), zone, your level, the buffs on you at the start and which of them you cast, your target, whether you died, and whether the game was logging. Pulls hold spell IDs only: the first time a buff is seen out of combat, its name, rank, description and tooltip go into `buff_info`. Two seconds into each pull it also records which values are hidden in combat (health, mana, buffs, threat), so later versions know what they can sample. The last 300 pulls are kept. Half a second after the pull ends it also keeps the built-in damage meter's totals (`meter`: damage done and taken, healing, absorbs, with your own share), as a fallback for fights without a combat log. Nothing is printed per pull. In debug mode (`/fpl debug on`), leaving an instance prints how many pulls were recorded there and how many since login aren't on disk yet; outside it the addon only prints answers to commands, errors and warnings.
 

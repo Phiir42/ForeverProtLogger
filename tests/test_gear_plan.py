@@ -63,6 +63,25 @@ def rows(harder=True):
 
 
 class Scores(unittest.TestCase):
+    def test_cumulative_weights_and_full_stack_totals_share_the_same_sample(self):
+        cands = pi.records(SPEC, 1.25)
+        cache = cache_for(cands, {"Keep Helm": [10, -2]}, slots=SLOTS)
+        for profile, weight in zip(cache["profiles"], (9, 3)):
+            profile["enemy_history"] = dict(pulls=20, weight=weight)
+        scores = next(iter(cache["items"].values()))["scores"]
+        for s in scores.values():
+            s["scenarios"] = [dict(label="at 0 Stamina stacks", value=2),
+                              dict(label="at 20 Stamina stacks", value=-18)]
+        row, = gp.plan_rows(cache, SPEC, cands, set_slots={1})
+        self.assertEqual((row["score"], row["no_stacks"], row["full_stacks"]), (7, 9, -11))
+        text = gp.render(cache, [row], SPEC["places"], SPEC["source"])
+        self.assertIn("| P1 | 20 | 9.0 |", text)
+        self.assertIn("| Keep Helm | Head | 50 | +7.0 | +9.0 | -11 | Keep |", text)
+        scores[1]["scenarios"].pop()
+        row, = gp.plan_rows(cache, SPEC, cands)
+        self.assertIsNone(row["full_stacks"])
+        self.assertNotIn("Swaps that depend", gp.render(cache, [row], SPEC["places"], SPEC["source"]))
+
     def test_mean_weighs_each_profile_by_its_pulls(self):
         profiles = [dict(samples=1), dict(samples=3)]
         self.assertAlmostEqual(gp.mean_score({1: dict(delta=40.0), 2: dict(delta=80.0)}, profiles), 70.0)

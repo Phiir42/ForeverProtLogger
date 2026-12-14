@@ -46,6 +46,7 @@ A file from a newer version is never changed. If `schema_version` is higher than
 | `missing` | strings | What couldn't be read, and why |
 | `api` | map | Which API variant produced each kind of tooltip, with counts |
 | `slim` | bool | Trimmed to save space (absent otherwise) |
+| `spell_ids` | string | Comma-separated numeric IDs from the original spellbook when trimmed. Missing on older saves and when no book was available. An empty string means no numeric IDs were read. |
 | `bank_seen` | epoch s | Time of the bank scan held in `bank`, if any |
 | `header`, `stats`, `auras`, `talents`, `spellbook`, `equipped`, `bags` | | Below |
 
@@ -192,6 +193,8 @@ Item records in `equipped`, `bags.gear` and the bank's `gear` have these fields:
 | `holy_sp`, `holy_sp_source`, `holy_sp_age_s` | points, source, seconds | Holy spell power at combat entry. A cached reading includes its age. These fields are absent when no reading was available and in pulls before 0.3.1. |
 | `buffs_age_s` | seconds | Age of a cached starting buff list in 0.3.2 and later. An empty list with an age records a successful scan that found no buffs. |
 | `target` | `{name, level}` | Your target at the start, if any. Inside Forever's dungeons the name is usually `"<secret>"` (hidden in combat); the parser has the names from the log |
+| `creature_types` | table or absent | Full creature or vehicle GUID to the localized `UnitCreatureType` string. Read at combat entry and on target change. A conflicting type for the same GUID leaves `false`. Missing, hidden or failed reads add nothing. Up to 40 distinct targets per pull. |
+| `creature_types_capped` | boolean or absent | A further distinct type observation did not fit. |
 | `died` | bool | You died during the pull |
 | `threat` | table | 0.3.0, while `settings.threat` is on. `reads` (calls made), `stored` (samples kept: changes only), `stop` (`cap`, `secret`, `error: …` or `off` if sampling ended before the pull did). `samples`: `"t tanking status scaled raw value target;…"`, where `t` is seconds since the start (3 decimals; the sample's epoch time is `start + t`), the next five are `UnitDetailedThreatSituation(player, target)`'s returns in its order (`tanking` 1 or 0, numbers to 2 decimals), and `target` is the target serial; `"t - target"` means no values (no target or no threat list). `targets`: `"serial t guid level;…"`, serial 0 being the target at the start; `guid` is `<secret>` if the game hid it, `-` with no target |
 | `diag` | table | 2 s in. `secrets` = whether health, mana, a buff's spell ID and threat were hidden (`true`/`false`); for the buff, `"nil"` (no record came back), `"secret record"` or `"error: …"` instead, and for threat `"no target"` or `"no values"`. `threat` = `UnitDetailedThreatSituation(player, target)` as returned: `isTanking, status, scaled %, raw %, threat value`. `restricted` = `{enum, <type> = {active, state}}`: the `Enum` table's name, and per restriction type `IsAddOnRestrictionActive` and `GetAddOnRestrictionState` (only if one `Enum` table of types is found: the one whose name contains `Restrict`, or of several the one ending in `Type`; Forever's isn't known yet, so it is usually absent). `logging` = `{start, at_2s}`, what `LoggingCombat()` answered (`true`, `false`, `"nil"`, `"<secret>"` or `"<error: …>"`) |

@@ -1,6 +1,8 @@
 """Build the local tooltip score table from a model export, SavedVariables and its native logs."""
 import argparse
 import collections
+import hashlib
+import json
 import math
 import os
 from pathlib import Path
@@ -15,6 +17,7 @@ import fpl_export as fe
 ROOT = Path(fe.REPO)
 PACKS = ("1 attacker", "2-4 attackers", "5+ attackers")
 import encounter_scores
+import inventory_review
 import mana_order
 import model_modes
 from fpl_logs import boss_names, boss_sample_exclusion
@@ -454,8 +457,41 @@ def history_enemies(sessions, level):
     return out
 
 
+def selected_loadouts(profiles):
+    """Index the exact item variants needed by winning sets, even without a legal single swap."""
+    import gear_sets
+    index = {}
+    for profile in profiles:
+        gear = profile.get("gear") or {}
+        for goal, pieces in gear.pop("selected", {}).items():
+            choice = gear["objectives"][goal]
+            line = f"{profile['label']}, {goal} set"
+            if len(choice["slots"]) > 1:
+                line += f" ({len(choice['slots'])} swaps)"
+            if goal == "mana" and "ending_mana_change" in choice:
+                line += ", ending mana " + gear_sets.mana_change(choice["ending_mana_change"])
+            if "survival_pct" in choice:
+                line += f", time to death {choice['survival_pct']:+.1f}%"
+            elif choice.get("covered_pulls"):
+                line += f", no net damage on {choice['covered_pulls']} pulls"
+            else:
+                line += ", survival unavailable"
+            line += f", threat {choice['threat_pct']:+.1f}%"
+            if not gear["exact"]:
+                line += " (limited search)"
+            for link, name in pieces:
+                entry = index.setdefault(item_key(link), dict(name=name, goals=[], details=[]))
+                if goal not in entry["goals"]:
+                    entry["goals"].append(goal)
+                if line not in entry["details"]:
+                    entry["details"].append(line)
+    for entry in index.values():
+        entry["summary"] = "In saved gear sets for " + ", ".join(entry.pop("goals"))
+    return index
+
+
 def build(data, db, consts, paths=None, formulas=False, extra_bags=(), adjust_fight=None, *, overlaps=None,
-          recordings=None, sessions=None, block_samples=None, event_fixes=None):
+          recordings=None, sessions=None, block_samples=None, event_fixes=None, inventory=None):
     """Score equipped and bag items, including optional hypothetical extra_bags (pipeline/prescore_items.py).
 
     adjust_fight is a function that takes an encounter's measured FIGHT inputs and returns the ones to score with
@@ -467,6 +503,9 @@ def build(data, db, consts, paths=None, formulas=False, extra_bags=(), adjust_fi
     """
     check_resistances(data)
     snap, records, talents = saved_character(data, db, consts)
+    if inventory is not None:
+        # Only the PC report needs bag locations and utility text. Exclude hypothetical items.
+        inventory.update({k: records.get(k) for k in ("bags", "bank", "bank_date", "bags_scanned")})
     if extra_bags:
         hypothetical = [dict(r, _hypothetical=True) for r in extra_bags]
         records = {**records, "bags": [*records["bags"], *hypothetical]}
@@ -614,6 +653,9 @@ def build(data, db, consts, paths=None, formulas=False, extra_bags=(), adjust_fi
     bank = db.get("bank") if isinstance(db.get("bank"), dict) else {}
     extra = dict(bank_time=bank["time"]) if isinstance(bank.get("time"), (int, float)) else {}
     extra["previews"] = preview_scores
+    selections = selected_loadouts(profiles + sets)
+    if selections:
+        extra["loadouts"] = selections
     rates, _ = fe.ratings_table(snap, consts)
     extra["ratings"] = {token: dict(stat=spec["stat"], per=rates[spec["rating"]])
                         for token, spec in consts["item_stats"].items()
@@ -642,13 +684,18 @@ def lua(value):
     raise ValueError(f"Cannot encode {type(value).__name__} in a score table")
 
 
-def report(cache, overlaps=None):
+def scenario_totals(row, base):
+    """Each scenario adds one adjustment to the unrounded value for this slot."""
+    return "".join(f"; total {x['label']} {base + x['value']:+.2f}" for x in row.get("scenarios") or [])
+
+
+def report(cache, overlaps=None, inventory=None):
     """Markdown report of a score table: encounter profiles, worn item values and upgrade deltas in Stamina."""
     profiles = cache["profiles"]
     rows = ["# Encounter gear scores", "",
             f"Level {cache['level']}, snapshot #{cache['snapshot_id']}. {cache['zone']} combat at level "
             + ", ".join(map(str, cache["combat_levels"])) + ". Positive values favor the item, in Stamina equivalents.",
-            "", "| Encounter | Pulls | Modeled attackers | Median duration |", "|---|---:|---:|---:|"]
+            "", "| Encounter | Export pulls | Modeled attackers | Median duration |", "|---|---:|---:|---:|"]
     for p in profiles + cache.get("extra_sets", []):
         if not p.get("fight") or p.get("median_seconds") is None:
             continue
@@ -698,6 +745,8 @@ def report(cache, overlaps=None):
                              "bound and threat, damage and mana set the order."])
     for name, reason in cache["omitted"].items():
         rows.extend(["", f"No survival weights available for {name}. {reason}"])
+    if inventory:
+        rows.extend(inventory_review.lines(cache, inventory, item_key))
     loadouts = [p for p in profiles if p.get("gear")] + cache.get("extra_sets", [])
     if any(p.get("blessing_effects") for p in loadouts):
         rows += ["", "## Learned blessing effects", "",
@@ -736,6 +785,13 @@ def report(cache, overlaps=None):
             for goal, choice in plan.get("objectives", {"balanced": plan}).items():
                 rows.extend(["", f"#### {goal.title()}", ""])
                 rows.extend("- " + line for line in choice["lines"])
+    if cache.get("loadouts"):
+        rows += ["", "## Items used in recommended sets", "",
+                 "Each comparison covers the entire set. A piece can lose as a single swap and help in combination.",
+                 "", "| Item | Set and change from equipped gear |", "|---|---|"]
+        for entry in sorted(cache["loadouts"].values(), key=lambda item: item["name"]):
+            for line in entry["details"]:
+                rows.append(f"| {entry['name']} | {line} |")
     if not profiles:
         return "\n".join(rows) + "\n"
     if all(p.get("auras") for p in profiles):
@@ -752,7 +808,7 @@ def report(cache, overlaps=None):
     for slot in sorted(cache["equipped"]):
         e = cache["equipped"][slot]
         sc = e.get("scores") or {}
-        cells = [f"{sc[i]['value']:.2f}" + "".join(f"; {x['label']} {x['value']:+.2f}" for x in sc[i].get("scenarios") or [])
+        cells = [f"{sc[i]['value']:.2f}" + scenario_totals(sc[i], sc[i]["value"])
                  if i in sc else "Unavailable" for i in range(1, len(profiles) + 1)]
         notes = {}
         for i in sorted(sc):
@@ -760,7 +816,8 @@ def report(cache, overlaps=None):
                 notes.setdefault(n, []).append(profiles[i - 1]["label"])
         notes = [n if len(at) == len(sc) else f"{n} ({', '.join(at)})" for n, at in notes.items()]
         rows.append("| " + " | ".join([str(slot), e["name"], *cells, ". ".join(notes) or "—"]) + " |")
-    rows += ["", "## Upgrades", "", "Each value compares the item to the worn item in parentheses.", "",
+    rows += ["", "## Gear swaps", "", "Each value compares the item to the worn item in parentheses. "
+             "Conditional totals include the base score for that same swap.", "",
              "| Item | " + " | ".join(p["label"] for p in profiles) + " | Effects and assumptions |",
              "|---|" + "---|" * (len(profiles) + 1)]
     for entry in sorted(cache["items"].values(), key=lambda e: e["name"]):
@@ -772,7 +829,7 @@ def report(cache, overlaps=None):
                 continue
             old = cache["equipped"].get(s["slot"])
             cells.append(f"{s['delta']:+.2f} ({old['name'] if old else 'empty slot'})"
-                         + "".join(f"; {x['label']} {x['value']:+.2f}" for x in s.get("scenarios") or []))
+                         + scenario_totals(s, s["delta"]))
             notes.extend(s["caveats"])
         rows.append("| " + " | ".join([entry["name"], *cells, ". ".join(dict.fromkeys(notes)) or "—"]) + " |")
     return "\n".join(rows) + "\n"
@@ -790,6 +847,53 @@ def write_atomic(path, content):
         Path(temp.name).unlink(missing_ok=True)
 
 
+def history_argument(parser):
+    parser.add_argument("--history", type=Path, default=ROOT / "inputs" / "auto" / "dungeon-history.json",
+                        help="Dungeon history whose pulls supply each pack profile's enemy")
+
+
+def measurement_key(data, guid, sessions, corrections=True):
+    """Fingerprint one export and its level-weighted history, including enemy kind estimates."""
+    digest = hashlib.sha256()
+    for part in (data, corrections, guid, *sessions.items()):
+        digest.update(json.dumps(part, separators=(",", ":")).encode())
+    return digest.hexdigest()
+
+
+def read_measurements(path, key):
+    if path and path.is_file():
+        saved = json.loads(path.read_text(encoding="utf8"))
+        if key and saved.get("key") == key:
+            return saved["measurements"]
+    return None
+
+
+def gear_inputs(data, db, consts, path, *, corrections=True, read=None, write=None):
+    """Use the same cumulative enemy and simulation in each gear report.
+
+    The refresh can pass measurements between processes in its private temporary directory.
+    Verify the export and the marked history before using them, including on a fallback attempt.
+    """
+    import rotation_cumulative
+    sessions = rotation_cumulative.history_sessions(path, consts["character"]["guid"])
+    if not sessions or not history_enemies(sessions, data["snapshot"]["level"]):
+        return dict(sessions=sessions)
+    import gear_comparison
+    key = measurement_key(data, consts["character"]["guid"], sessions, corrections) if read or write else None
+    evidence = read_measurements(read, key)
+    if evidence is None:
+        ch = gear_comparison.rt.Character(data, db, consts)
+        evidence = gear_comparison.pack_measurements(ch, sessions, corrections)
+    if write:
+        write_atomic(write, json.dumps(dict(key=key, measurements=evidence), allow_nan=False))
+    model = fe.load_model()
+    blocks = {}
+    for band, row in evidence["blocks"].items():
+        measured = row["measured"]
+        blocks[band] = model.block_response(**measured), len(measured["samples"]), row["pulls"]
+    return dict(sessions=sessions, block_samples=blocks, event_fixes=evidence["fixes"])
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--inputs", type=Path, required=True, help="Single-zone fpl_export.py model JSON")
@@ -799,8 +903,8 @@ def main():
     parser.add_argument("--report", type=Path, help="Also write a readable swap comparison")
     parser.add_argument("--rate-only", action="store_true",
                         help="Score pack bands with the rate model alone, without the event simulation's corrections")
-    parser.add_argument("--history", type=Path, default=ROOT / "inputs" / "auto" / "dungeon-history.json",
-                        help="Dungeon history whose pulls supply each pack profile's enemy")
+    history_argument(parser)
+    parser.add_argument("--write-measurements", type=Path, help=argparse.SUPPRESS)
     parser.add_argument("--formulas", action="store_true",
                         help="Take each ability's damage and hit chances from game formulas instead of the logs")
     args = parser.parse_args()
@@ -814,21 +918,17 @@ def main():
             pairs = match_recordings(data, consts, args.logs)
             traces = rotation_observations.extract_timelines(pairs, consts, args.logs)
             recordings = pairs, traces
-        import rotation_cumulative
-        sessions = rotation_cumulative.history_sessions(args.history, consts["character"]["guid"])
-        blocks, fixes = {}, {}
-        if sessions and history_enemies(sessions, data["snapshot"]["level"]):
-            import gear_comparison
-            blocks, fixes = gear_comparison.pack_inputs(gear_comparison.rt.Character(data, db, consts), sessions,
-                                                        corrections=not args.rate_only)
-        cache = build(data, db, consts, args.logs, args.formulas, overlaps=overlaps, recordings=recordings,
-                      sessions=sessions, block_samples=blocks, event_fixes=fixes)
+        inputs = gear_inputs(data, db, consts, args.history, corrections=not args.rate_only,
+                             write=args.write_measurements)
+        inventory = {} if args.report else None
+        cache = build(data, db, consts, args.logs, args.formulas, overlaps=overlaps, recordings=recordings, inventory=inventory,
+                      **inputs)
         write_atomic(args.out, "-- Generated locally by pipeline/build_item_scores.py\nFPLGearScores = " + lua(cache) + "\n")
         if args.report:
             import seal_planner
             plan = seal_planner.build(data, db, consts, pairs, traces)
             extra = seal_planner.gear_lines((plan or {}).get("gear"))
-            write_atomic(args.report, report(cache, overlaps) + "\n".join(extra) + "\n")
+            write_atomic(args.report, report(cache, overlaps, inventory) + "\n".join(extra) + "\n")
     except (ValueError, fe.Stop, OSError) as exc:
         parser.exit(2, f"Cannot build item scores: {exc}\n")
     print(f"{cache['zone']}: {len(cache['profiles'])} encounter profiles, {len(cache['items'])} scored items -> {args.out}")

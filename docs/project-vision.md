@@ -24,14 +24,30 @@ Simulate the entire equipped loadout before and after a swap. Account for lost a
 
 Derive a rotation by comparing legal action sequences against an explicit goal, such as maintaining threat while surviving a boss's damage. Start each comparison with the same gear, talents, resources and encounter. Model cooldowns, the global cooldown, mana, buffs, debuffs and proc state. The observed rotation supplies a comparison and a test of the rules. The simulator should be able to find a better sequence even if I have never played it.
 
-## Where it stands (`master`, 0.4.1, 10 December 2026)
+## Current implementation
 
-The addon records snapshots (sheet stats, gear, talents, spellbook, buffs, bags and bank), pull windows and threat samples, and turns on native logging in every zone. The parser and exporter join these with the native log into model inputs. The native pull timeline tracks player debuffs and effects other players and pets apply to enemies. Legacy point allocation remains unknown.
+The addon takes character snapshots, records pull windows and samples threat.
+The PC export joins those observations to the native combat log. Exact spell
+IDs survive snapshot trimming. The export accepts a creature type only when
+the saved target GUID matches a native attacker and the observations agree.
+Legacy point allocation and some in-combat fields remain unknown.
 
-The exporter fits conversions, coefficients and target effects from the logs and keeps each value's source and sample size. Krol'dok's five-piece proc, threat sample timing and several of the model's log-fit defaults wait on the measurements listed in the handoff. Righteous Fury's bonuses are measured to multiply, and the model multiplies them.
+The event simulator replays timed actions, enemy swings, mitigation, mana,
+heals and changes in maximum health. The [validation record](parser-validation.md)
+separates measured outcomes from estimates. One diagnostic fixes recorded
+swing outcomes to isolate errors in mitigation. Ordinary comparisons roll
+new outcomes so a different loadout can change avoidance and blocks.
 
-Item tooltips show whole-loadout swap scores per recorded encounter from a table built on the PC, including listed trinket use effects, and say when the table is out of date. A new plain-stat item gets an approximate estimate in game.
+The PC builds rotation and gear tables from the same level-weighted dungeon
+history. Where the log contains enough complete fights, the simulator tracks
+individual enemies until death, applies recorded party damage and models the
+group healer. The rotation search checks the effect of removing abilities
+before publishing an order. The panel uses that order, the current pull
+and readable cooldowns and resources to suggest the next cast.
 
-`rotation_report.py` compares the recorded casts with a shared priority and a timed search on the Zul'Farrak pulls, on the PC. In game, `/fpl rotation` shows that priority for the pull size and marks the ability to use next from the player's own casts; whether Forever lets the addon read spell IDs, cooldowns and nameplate threat in combat is still unconfirmed.
-
-The [README](../README.md) describes the addon's features. The [handoff](../workflow/HANDOFF.md) identifies measurements and implementation work that remain open.
+Item tooltips compare swaps by encounter. Conditional scores include the
+rest of the swap, and items selected for a complete set can show the cost
+and benefit of that set. Estimates for unseen items cannot price every
+effect. The [user guide](user-guide.md) explains the displays and the
+[client checklist](../workflow/IN_GAME_CHECKS.md) lists unverified behavior.
+The [handoff](../workflow/HANDOFF.md) identifies open model work.

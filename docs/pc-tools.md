@@ -26,8 +26,12 @@ after the sample within 250 ms. `nearby` has only one side within 100 ms.
 Treat nearby results as weaker evidence. Neither rules out unlogged changes.
 
 Check `totals` for missing matches and capture limits. Each spell's
-`flags_*` counts include all rows. Comparison counts require a learned
-rank in the preceding snapshot, a recorded fixed cost and either usable
+`flags_*` counts include all rows. Of the unaligned pulls, `no_casts` have no
+saved casts and `unmatched_casts` have no reliable match. Counts prefixed
+`inferred_` use archived tooltip coverage when the preceding snapshot lost
+its spellbook and has no saved IDs. They also count toward `unconfirmed_rank`.
+Other comparisons require an observed rank in the preceding snapshot.
+Both groups require a recorded fixed cost and either usable
 with explicit no shortage or a shortage without a contradictory positive
 usability result. Inspect `conflicts` for timing, discounts and target
 conditions. Zero conflicts with no shortage samples cannot validate a rank.
@@ -316,6 +320,13 @@ Set comparisons use the current number of equipped pieces and apply each known b
 
 ## Gear scores in tooltips (`build_item_scores.py`)
 
+The report's **Before selling gear** table lists bag and bank locations,
+the best displayed swap for each saved variant, and which complete sets
+use it. It includes tools outside the combat model. Check crafting, travel
+and other utility separately. Duplicate locations do not imply that a set
+requires every copy. The report uses the saved bank scan, which may be older
+than the character snapshot.
+
 Builds the table that the item tooltips read: each item's value per encounter profile of one dungeon, against what you wear.
 
 ```powershell
@@ -345,7 +356,17 @@ Scores items from a list of their stats against your gear, so you can compare dr
 
 ## Upgrade plan by dungeon (`gear_plan.py`)
 
-Scores a candidate list like `prescore_items.py` and turns the scores into a plan: a comparison of the dungeons and other sources, each one's items that beat what you wear, and the order of upgrades per slot. A score is the item's Stamina equivalents against the worn item, averaged over the export's recorded pulls.
+The plan compares sources, lists their upgrades and gives the order of upgrades per slot.
+Both candidate tools accept `--history` (default `inputs/auto/dungeon-history.json`).
+They use the same level-weighted enemies, simulated blocks and stat corrections as
+the tooltip builder where available. The plan averages the change in Stamina equivalents
+using each pack profile's cumulative weight and the recorded pull count for other profiles.
+It shows swaps that change sign between zero and 20 stacks in a separate table. The
+harder-enemy calculation changes the enemy and omits corrections fitted to the original
+fight. The refresh shares the original measurements and the cumulative rotation search
+between processes in its temporary directory. It checks the export and the character's
+history with enemy profiles applied before reusing the results. The rotation report
+retains the original ability values even when the event simulation chooses another order.
 
 ```powershell
 .venv\Scripts\python pipeline\gear_plan.py --inputs inputs\fpl_inputs_zulfarrak.json --items config\candidates\levels_48_60.yaml --harder 5 1.5 --report inputs\gear-plan.md
@@ -523,7 +544,67 @@ Finds the best priority for a fight you describe, with every ability's threat fr
 
 `--mob-level`, `--mob-armor` and `--mobs` (default 1 2 3 5) set the enemies, and `--length` and `--start-mana` the pull (defaults: the export's median pull). `--recorded` uses the sheet with its buffs, and `--set KEY=VALUE ...` changes character or enemy values, such as `LEVEL=30 SP=120 MOB_RAW_HIT=500`. `--min-prevention 0.9` picks the highest-threat order that prevents at least 90% of the most damage any order prevents. `--shieldsworn` also runs each fight with the Shieldsworn talent. `--check EXPORT ...` compares the formula values with each export's log values. `--step` (default 0.5 s) and `--beam-width` (default 64) set the search, `--report` writes the result, and `--sv` overrides the SavedVariables path.
 
+## Conditional abilities (`ability_comparison.py`, `exorcism_comparison.py`, `stun_comparison.py`)
+
+Both commands use the shared loader in `ability_comparison.py`. Pass the export
+with `--inputs`, override the save with `--sv` or the dungeon history with
+`--history`, choose paired trials per sample with `--runs` and the initial
+random seed with `--seed`. Use `--report` to write a file.
+
+### Exorcism
+
+Compare omitting Exorcism, using it before other direct damage spells and
+using it last. The target must be an Undead or Demon in range for this
+comparison to apply. The command reads the English tooltip and Holy power at
+the saved character level. The first table holds duration fixed. The second
+lets enemy death times change on complete pulls with reproducible killing
+blows. It includes the group healer and the recorded party's damage.
+
+```powershell
+.venv\Scripts\python pipeline\exorcism_comparison.py --inputs inputs\auto\Stranglethorn_Vale_20261213_0220_snap174_pooled.json --runs 40 --seed 400000 --report inputs\exorcism.md
+```
+
+### Hammer of Justice
+
+Compare one Hammer of Justice at the first melee opportunity or after the first Holy
+Shield with the same order without a stun. Each pack size uses the
+level-weighted dungeon history.
+
+```powershell
+.venv\Scripts\python pipeline\stun_comparison.py --inputs inputs\auto\Stranglethorn_Vale_20261213_0220_snap174_pooled.json --runs 200 --seed 400000 --report inputs\hammer-of-justice.md
+```
+
+The report separates a miss or immunity, half duration and full duration. It assumes
+an available cooldown, a target in melee range when cast and enemies that live for
+the whole sample. It cannot identify interruptions or recommend stunning a particular
+enemy. See the [stun comparison](parser-validation.md#hammer-of-justice-14-december-2026).
+
 ## Whole pulls, simulated (`pull_sim_report.py`)
+
+Add `--swing-check` to `--validate` for a second simulation with the same seeds. It keeps each
+known enemy melee outcome at its recorded time and rolls uncertain outcomes. A full absorb
+without block evidence rules out a miss, dodge or parry. It still allows a block, normal
+hit, crit or crushing blow. Blocked crits remain uncertain. The report compares melee damage and effective
+self-healing with the normal replay. The JSON stores `swing_check` per pull. This check uses
+observed outcomes and cannot evaluate a different loadout or priority.
+
+For `--validate`, `--history` selects a dungeon history file (default `inputs/auto/dungeon-history.json`).
+The report identifies dual wielders from other sessions with swing counts. It excludes all sessions
+represented by the export's unskipped pulls. If any of those log names cannot be parsed, or no
+usable history for the configured character remains, all enemies use the one-weapon miss rate.
+The JSON includes the number of contributing sessions, the classified creature IDs and the number
+of dual wielders in each replay. This option does not change priority searches.
+
+Ending mana comparisons require a player reading in the final second with the expected mana cap,
+after recorded costs and gains. A paid cast's own reading precedes payment. The report shows
+`n/a` without a qualifying reading and lists the reasons below the table. The JSON field
+`mana_exclusion` identifies the reason for each affected pull.
+
+For minimum health, validation requires an opening reading at most one second old and a matching
+maximum in the pull. It replays observed increases of 15 or 30 HP, preserving the fraction of health
+remaining. A different change or an explicit HP override excludes that comparison. The JSON
+`health` section gives the starting values, number of changes, exclusion reason and minimum
+fractions. Other measures still run. Gear and priority searches retain their comparison sheet.
 
 Plays whole pulls event by event with `model/pull_sim.py`: every enemy swing, your swings and casts, Consecration ticks, procs, absorbs and mana changes, each rolled from the hit tables. [Pull simulator](model/pull-simulator.md) gives the rules and how close it comes to the logs.
 
@@ -840,9 +921,11 @@ report, or writes it to `--out`.
 
 The report gives, for each measure and group of pulls (all, run, pack size, enemy level, enemy
 kind), the simulated total against the logged one and z, the difference in standard deviations of
-the simulated total. It lists every cell with z of 3 or more and says how many cells it tested.
-The replay keeps the recorded casts, swing times, hit sizes and facing, so a difference points at
-a rule of the simulator and not at the forecast of the fight.
+the simulated total. It lists cells with absolute z of 3 or more. Small or rare samples may
+not follow a normal distribution. A separate table shows differences when every trial gives
+the same result, including effects absent from the simulation. The replay keeps the recorded
+casts, swing times, hit sizes and facing. Check both the combat rule and the completeness
+of the original observations before adjusting a formula.
 
 ## Healing received (incoming_healing.py)
 

@@ -118,10 +118,23 @@ def _lines(entry):
     return [dict(ln) for ln in as_list(entry.get("lines")) if isinstance(ln, dict)]
 
 
+def observed_spell_ids(snap):
+    """IDs read from the spellbook. None means only archive inference is possible."""
+    book = snap.get("spellbook") or {}
+    if book and not book.get("restored"):
+        return {s["spell_id"] for s in as_list(book.get("spells"))
+                if isinstance(s, dict) and isinstance(s.get("spell_id"), int)}
+    ids = snap.get("spell_ids")
+    if isinstance(ids, str):
+        return {int(i) for i in ids.split(",") if i.isdecimal()}
+    return None
+
+
 def restore_slimmed(db, snaps):
     """Give each slimmed snapshot back the item tooltips and spellbook that the addon's text archive (DB.texts)
     attributes to it. An equipped item keeps its item string, and its tooltip comes back when exactly one archived
-    text for that string covers the snapshot. The spellbook is inferred: every spell with an archived text covering
+    text for that string covers the snapshot. Saved spell IDs restrict restoration to observed ranks.
+    Without IDs the spellbook is inferred: every spell with an archived text covering
     the snapshot, with that text when exactly one covers it and without a tooltip otherwise. A talent spell is left
     out unless the snapshot's ranked talents name it, since a respec drops it from the spellbook. Spell costs,
     cooldowns and aura and talent texts aren't archived and stay gone. The snapshot stays slimmed: pick_snapshot
@@ -153,12 +166,15 @@ def restore_slimmed(db, snaps):
         if not s.get("spellbook") and by_spell:
             ranked = {n.get("name") for n in as_list((s.get("talents") or {}).get("nodes")) if isinstance(n, dict)}
             book = []
+            observed = observed_spell_ids(s)
             for sid, entries in sorted(by_spell.items(), key=lambda kv: str(kv[0])):
+                if observed is not None and sid not in observed:
+                    continue
                 cov = _covering(entries, k, spells_pruned)
                 if not cov:
                     continue
                 name = cov[0].get("name")
-                if name in talent_names and name not in ranked:
+                if observed is None and name in talent_names and name not in ranked:
                     continue
                 rec = dict(spell_id=sid, name=name, rank=cov[0].get("rank"))
                 if len(cov) == 1:

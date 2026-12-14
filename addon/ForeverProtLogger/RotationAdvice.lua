@@ -46,13 +46,14 @@ local function readUsable(rule)
     local ok, can, short = pcall(fn, rule.spell_id)
     if not ok then note("usable", "error"); return nil end
     -- Either field can rule out the spell even when the other is hidden.
-    local hidden = secret(can) or secret(short)
+    local hiddenCan, hiddenShort = secret(can), secret(short)
+    local hidden = hiddenCan or hiddenShort
     note("usable", hidden and "secret" or "plain")
-    if not secret(short) and type(short) == "boolean" then
+    if not hiddenShort and type(short) == "boolean" then
         note("usable_mana", short and "short" or "enough")
         if short then return false, true end
     end
-    if not secret(can) and can == false then return false, false end
+    if not hiddenCan and can == false then return false, false end
     if not hidden and can == true then return true, false, short == false end
     return nil
 end
@@ -140,8 +141,11 @@ function R.lifetime(now)
         local points = sample.points
         if hp < sample.hp then sample.changed = now end
         sample.at, sample.hp = now, hp
-        points[#points+1] = {now, hp}
-        while points[1][1] < now - 6 do table.remove(points, 1) end
+        local point
+        while points[1] and points[1][1] < now - 6 do point = table.remove(points, 1) end
+        point = point or {}
+        point[1], point[2] = now, hp
+        points[#points+1] = point
         local elapsed, loss = now - points[1][1], points[1][2] - hp
         if elapsed >= 2 and loss > 0 then sample.untilTime = now + hp * elapsed / loss end
     end
@@ -423,6 +427,24 @@ local function enemyRecord(d, profile)
     end
 end
 
+local function projectedSpend(variant, seconds, elapsed, record, cap)
+    if not variant then return end
+    local plan = variant.plan or variant
+    if not plan.seconds or plan.seconds <= 0 or not plan.spend then return end
+    seconds = seconds or (elapsed and plan.seconds - elapsed)
+    if not seconds or seconds <= 0 then return end
+    -- Historical kills mix rotations. Only the default priority uses their net mana rate.
+    if not variant.plan and record and record.fraction and plainNumber(cap) and cap > 0 then
+        return cap * record.fraction * seconds / record.seconds
+    end
+    return plan.spend * seconds / plan.seconds
+end
+
+local function remaining(mana, cap, cost)
+    if not mana or not cost then return end
+    return math.floor(math.max(0, math.min(plainNumber(cap) and cap or mana, mana - cost)))
+end
+
 local function advise(d, profile, now, mana, urgent)
     local p = R.pull
     if not p or not profile.variants then return profile end
@@ -442,26 +464,10 @@ local function advise(d, profile, now, mana, urgent)
     end
     local cap = call("advisor_cap", UnitPowerMax, "player", 0)
     local reserve = math.max(0, d.reserve or 0)
-    local function projectedSpend(variant, atStart)
-        if not variant then return end
-        local plan = variant.plan or variant
-        if not plan.seconds or plan.seconds <= 0 or not plan.spend then return end
-        local revised = p.accuracy and p.accuracy.revised
-        local duration = revised and profile.label == revised.profile and revised.predicted
-            or profile.label == p.opening and p.forecastSeconds or plan.seconds
-        local seconds = single and R.left or duration - elapsed
-        if atStart then seconds = record and record.seconds or p.forecastSeconds end
-        if seconds <= 0 then return end
-        -- Historical kills mix rotations. Only the default priority uses their net mana rate.
-        if not variant.plan and record and record.fraction and plainNumber(cap) and cap > 0 then
-            return cap * record.fraction * seconds / record.seconds
-        end
-        return plan.spend * seconds / plan.seconds
-    end
-    local function remaining(cost)
-        if not mana or not cost then return end
-        return math.floor(math.max(0, math.min(plainNumber(cap) and cap or mana, mana - cost)))
-    end
+    local revised = p.accuracy and p.accuracy.revised
+    local duration = revised and profile.label == revised.profile and revised.predicted
+        or profile.label == p.opening and p.forecastSeconds
+    local seconds = single and R.left or duration and duration - elapsed
     local variants = profile.variants
     if profile.encounterVariants and plainNumber(level) and level == d.level and d.zone
         and not p.uncertain and p.attackers and call("plan_zone", GetInstanceInfo) == d.zone
@@ -469,7 +475,7 @@ local function advise(d, profile, now, mana, urgent)
             and p.attackers >= profile.min and p.attackers <= profile.max)) then
         variants = profile.openingVariants and profile.openingVariants[p.openingBand] or profile.encounterVariants
     end
-    local projected = remaining(projectedSpend(variants.speed or profile.variants.speed))
+    local projected = remaining(mana, cap, projectedSpend(variants.speed or profile.variants.speed, seconds, elapsed, record, cap))
     -- The cause of the objective, in words for the panel.
     local cause = "chosen"
     if urgent then key, cause = "threat", "party threat"
@@ -489,18 +495,19 @@ local function advise(d, profile, now, mana, urgent)
     local selected = variants[planKey] or profile.variants[key] or profile
     if selected == profile and key ~= "threat" then key, cause = "threat", "no " .. key .. " plan" end
     R.objective, R.active, R.cause = key, selected, cause
-    local spend = projectedSpend(selected)
+    local spend = projectedSpend(selected, seconds, elapsed, record, cap)
     local opening = p.accuracy and p.accuracy.duration
     if opening and not opening.objective and profile.label == p.opening and elapsed <= 1 and spend then
-        opening.objective, opening.planSpend = key, projectedSpend(selected, true)
+        local initial = record and record.seconds or p.forecastSeconds
+        opening.objective, opening.planSpend = key, projectedSpend(selected, initial, nil, record, cap)
         local full = profile.encounterVariants and profile.encounterVariants[planKey]
         if full and selected == variants[planKey] and variants ~= profile.variants then
             opening.planBand = variants == profile.encounterVariants and 100 or p.openingBand
             opening.bandSource = p.reads.opening_mana
-            opening.fullSpend = projectedSpend(full, true)
+            opening.fullSpend = projectedSpend(full, initial, nil, record, cap)
         end
     end
-    local after = remaining(spend)
+    local after = remaining(mana, cap, spend)
     if after then
         R.budget = string.format("Est. end mana %d   Reserve %d", after, math.ceil(reserve))
         if p.accuracy and not p.accuracy.planMana then p.accuracy.planMana = { predicted = after, objective = key } end
@@ -521,7 +528,7 @@ end
 -- once: as closures inside R.pick they were made again on every refresh. R.pick sets all of it before use.
 local pkProfile, pkD, pkNow, pkCasts
 local pkMana, pkSeal, pkDebuff, pkTarget, pkDesired, pkUrgent
-local pkUsed = {}
+local pkUsed, nextNames = {}, {}
 
 local function affordable(rule)
     return rule and (not pkMana or not rule.cost or rule.cost <= pkMana) and usable(rule) ~= false
@@ -532,7 +539,7 @@ end
 local function choose(preview, paired, keep, first)
     for _, name in ipairs(pkProfile.priority) do
         local rule = pkD.spells[name]
-        local skip = pkUsed[name] or not rule or onCooldown(name, rule, pkNow)
+        local skip = pkUsed[name] or not rule or (not pkTarget and NEEDS_TARGET[name])
         if name == CRUSADER and not R.canCrusade(pkD) then skip = true end
         if paired and rule then
             if paired == "global" then
@@ -541,7 +548,7 @@ local function choose(preview, paired, keep, first)
                 skip = skip or rule.gcd ~= false or (name ~= JUDGE and name ~= SWIFT)
             end
         end
-        if not skip and NEEDS_TARGET[name] and not pkTarget then skip = true end
+        if not skip and onCooldown(name, rule, pkNow) then skip = true end
         if not skip then
             if SEALS[name] then
                 skip = (pkDesired and name ~= pkDesired) or pkSeal == name or (name == FURY and pkSeal ~= nil and pkDebuff ~= pkSeal)
@@ -692,7 +699,7 @@ function R.pick(profile, d, now)
     end
     -- Preview only currently ready follow-ups. Never advance real cooldowns or assume future mana returns.
     if pick and R.active then
-        local nextNames = {}
+        nextNames[1], nextNames[2] = nil, nil
         local name = pick
         for i = 1, 2 do
             pkUsed[name] = true

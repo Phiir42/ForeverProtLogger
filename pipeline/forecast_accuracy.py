@@ -201,15 +201,29 @@ def mana_bounds(native, trace):
             and not any(c["order"] < first["order"] for c in trace["casts"])
             and not any(e["order"] <= first["order"] for e in trace["mana_changes"])):
         start = first["mana"]
+    return start, ending_mana(trace, cap)[0], cap
+
+
+def ending_mana(trace, cap):
+    """Return a direct reading and an exclusion reason. One second is the forecast's freshness judgement."""
+    readings = trace.get("mana_readings")
+    if not readings or "length" not in trace:
+        return None, "no reading"
     last = readings[-1]
+    if not 0 <= trace["length"] - last["t"] <= 1:
+        return None, "outside final second"
+    if last.get("zero_health"):
+        return None, "zero health"
     # The native cost can omit talent discounts. A paid cast's own reading
     # cannot establish the remaining balance even when its timestamp matches.
-    if (not 0 <= trace["length"] - last["t"] <= 1 or last["mana_max"] != cap
-            or (last.get("player_cast") and last.get("native_cost") is None) or last.get("native_cost")
-            or any(c["order"] > last["order"] and c.get("native_cost") != 0 for c in trace["casts"])
+    if (last.get("player_cast") and last.get("native_cost") is None) or last.get("native_cost"):
+        return None, "cast before payment"
+    if not cap or last.get("mana_max") != cap:
+        return None, "unconfirmed mana cap"
+    if (any(c["order"] > last["order"] and c.get("native_cost") != 0 for c in trace["casts"])
             or any(e["order"] > last["order"] for e in trace["mana_changes"])):
-        return start, None, cap
-    return start, last["mana"], cap
+        return None, "later mana event"
+    return last["mana"], None
 
 
 def historical(groups, traces=None):

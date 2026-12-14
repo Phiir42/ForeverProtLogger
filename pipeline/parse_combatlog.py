@@ -491,6 +491,16 @@ class Parser:
             p["me_at_start"] = {k: st[k] for k in ME_KEYS}
             p["mana"]["min"] = st["mana"]
             p["health"]["min"] = st["hp"]
+            # The opening spell's player block is post-hit (4,101 of 4,154 adjacent samples,
+            # docs/parser-validation.md). Replays apply this damage, so start before it.
+            if (e.dst == self.me and e.adv and e.adv[A_GUID] == self.me
+                    and e.ev in ("SPELL_DAMAGE", "SPELL_PERIODIC_DAMAGE", "DAMAGE_SHIELD")):
+                amount = damage_fields(e.sfx)["amount"]
+                overkill = int_or_none(e.sfx[2]) if len(e.sfx) > 2 else None
+                if overkill is not None and 0 <= st["hp"] <= st["hp_max"]:
+                    before = st["hp"] + amount - max(0, overkill)
+                    if st["hp"] < before <= st["hp_max"]:
+                        p["health"]["start"] = before
         if self.pulls:
             prev = self.pulls[-1]
             gap_s = e.t - prev["t_end"]

@@ -1,5 +1,571 @@
 # parse_combatlog.py vs the stat-weight doc (2026-12-08)
 
+## Critical strike under Rallying Cry, 14 December 2026
+
+Rallying Cry (spell 22888) adds ten critical strike points by its Forever
+tooltip. The exported sheet is read out of combat, so pulls fought under
+the buff had replayed with the unbuffed crit chance. In the seven unpooled
+snapshot 174 exports, 65 of 107 pulls had the buff both in the snapshot
+taken before the pull (melee crit 20.8% to 21.0%) and in every matched
+addon record of the pull's opening buffs. The other 42 pulls had neither,
+with melee crit 8.1% to 11.5%. No pull had one reading without the other.
+`pull_sim_report.py` now replays the snapshot's melee and Holy crit only
+when both readings show the buff and the snapshot is from the same session.
+
+With that replay, 200 trials per pull over the same 107 pulls changed the
+total errors as follows: damage dealt from -5.7% to -1.7%, modeled threat
+from -5.3% to -1.7%, melee damage taken from -2.5% to -2.8%, and ending
+mana stayed at +0.9%. The threat comparison still applies multipliers to
+logged damage and does not establish actual threat in game.
+
+## Mana on death and Lay on Hands, 14 December 2026
+
+In Stranglethorn Vale pull 60, at 3.027 seconds, the player had zero
+mana on the Lay on Hands heal, 250 on its energize and 250 on its cast
+success. The rank 2 tooltip (2800) says it drains the caster and restores
+250 to the recipient without interrupting regeneration. Replaying the
+drain first reproduces the immediate balance on this self-heal. The
+model uses only recorded grants to the player. On the same pull,
+Knockdown showed 427 mana at 21.823 seconds. Four milliseconds later
+the player had zero health and zero mana. Treating the latter as an
+ordinary payment had produced a 261 mana error. The comparison excludes
+the death reading. It does not substitute the earlier reading.
+
+Across the seven unpooled snapshot 174 exports, 83 of 107 pulls had
+direct ending mana comparisons after this exclusion. The simulator
+predicted 0.9% more ending mana in total on 200 trials per pull.
+`sim_errors.py` found four individual differences with no variation
+across trials, one each in Holy Shield, Retribution Aura, white swing
+count and ending mana. Two pulls were against higher-level enemies,
+15 against enemies zero to two levels below, ten against enemies three
+to five levels below and 80 against enemies at least six levels below.
+The model underestimated total damage dealt by 5.7% and modeled threat
+by 5.3%. The threat comparison applies multipliers to logged damage.
+It does not establish actual threat in game.
+
+## Repeated gear checks, 14 December 2026
+
+I warmed the score table with one equipment event and two seconds of
+idle time, then ran five five-second mock pulls two seconds apart with
+unchanged gear and talents. Across the five pulls, handler allocations
+fell from 1,433 to 928 KB. The gear timer allocated 505 KB before and
+less than 1 KB after. The number of Lua lines executed in ItemScores
+fell from 6,645 to 1,430. A separate instrumented run including the
+initial check saw 357 talent node reads before and 102 after. The 145
+equipment link reads were unchanged.
+
+The full `tests/measure_scenarios.py --top 10` run gave 387,647 addon
+lines and 2,113 KB for one 60-second three-enemy pull, which includes
+an instance change and a required talent scan. After ten simulated
+minutes the retained increase was 196 KB, including saved pull records.
+Mock allocations include Lua implementations of client calls. The
+measurements do not establish live frame time or memory use.
+
+## Full absorbs and effects after enemy death, 14 December 2026
+
+In the [107-pull replay](#separating-enemy-attack-outcomes-from-mitigation-14-december-2026)
+all 254 uncertain swings across 60 pulls were full absorbs without a
+matched block response. These swings had connected. In the diagnostic
+replay each uniform roll now covers only the range left after misses,
+dodges and parries. A block can still precede an absorb. The model does
+not condition the remaining outcomes on the absorb amount.
+
+With the [recorded Iron Creed ranks](#iron-creed-by-saved-rank-14-december-2026)
+and the same 200 trials per pull, diagnostic melee damage rose from
+38,071 to 38,264 against 38,732 logged. Mean absolute error fell from 13.45
+to 13.00 HP per pull. Mean effective self-healing error rose from 38.22
+to 38.50 HP on two pulls. Mean error in average Ogre Dominance stacks
+fell from 0.087 to 0.019. The normal roll still gave 52.03 HP melee error.
+
+Two Blackfathom Deeps pulls continued after the last modeled enemy left.
+Leech Poison ticked twice in the last 5.356 seconds of pull 49 on 11
+December and once in the last 0.845 seconds of pull 7 on 12 December.
+Playing until the recorded end brought diagnostic stack-seconds from
+150.112 to 192.960 against 192.915 logged and from 1,220.854 to 1,237.754
+against 1,237.604. Across all 107 pulls the mean absolute error in
+average stacks fell to 0.007. With recorded refunds, ending mana moved
+from 475 to 503 against 518 and from 577 to 595 against 575. Minimum
+health on pull 49 moved from 99.17% to 98.47% against 99.21%. Absorb
+timing and the age of the final readings still matter. Projected fights
+continue to end when the last enemy dies.
+
+## Iron Creed by saved rank, 14 December 2026
+
+Snapshot 127 at 23:38:28 on 12 December first shows rank 2. Snapshot 174
+gives 20% more Holy Strike threat and 4% less damage for six seconds with
+Righteous Fury. After the first rank 2 snapshot, native logs recorded 76
+applications and 76 removals of aura 1311033. I grouped normal unblocked,
+unabsorbed landed swings by native file, enemy NPC ID and defender armor.
+For each group I compared mean damage divided by base damage while the
+aura was present with the same ratio while absent.
+
+Eleven groups had at least two swings in each state (112 with the aura,
+269 without). The unweighted mean reduction was 4.11%. Requiring eight
+per state left six groups with 97 and 244 swings and a mean of 4.01%.
+The sample cuts are judgements. Other modifiers and enemy levels can
+still differ. Neither sample measures rank 3 or the threat multiplier.
+
+The [107-pull replay](#separating-enemy-attack-outcomes-from-mitigation-14-december-2026)
+used rank 1 on 77 pulls and rank 2 on 30, from the latest complete snapshot
+in the preceding six hours. With 200 trials from seed zero, total melee
+damage moved from 37,703 to 37,764 against 38,732 recorded. Mean absolute
+error went from 52.24 to 52.03 HP and from 13.50 to 13.45 HP with known
+swing outcomes fixed. On 71 comparable pulls the minimum health error
+rose from 1.002 to 1.003 percentage points. Both the simulated and the
+log-derived threat use the historical multiplier. Live advice and gear
+scores continue to use the selected character.
+
+## Exorcism, 14 December 2026
+
+In 33 native logs the character completed 54 casts of rank 1, ten of rank 2
+and 25 of rank 3. There were 87 damage events. The two critical hits did
+357 and 351 damage against bases of 238 and 234. Rank 4 had a failed cast
+and no success. At level 49 the rank 4 tooltip (10312) showed 294 to 329
+Holy damage at 19 Holy power (six full snapshots), 314 to 349 at 67 (five)
+and 349 to 384 at 147 (nine). The instant spell coefficient 1.5 / 3.5
+predicts each endpoint within one point when starting at 67. Snapshot 174
+shows 212 mana, a 1.5 s global cooldown and a 15 s cooldown.
+
+`exorcism_comparison.py` used 40 paired trials from seed 400,000 for
+each complete dungeon pull with reproducible enemy death times. It assumes
+every focus is eligible and in range, uses Judgement's miss rate and normal
+Holy threat, and holds the other players' damage events fixed. The healer is
+simulated. Each row shows the level-weighted means with the usual order
+and with Exorcism last. The PC report also tests inserting it before the
+first Holy Strike or Consecration. On large packs both Exorcism and
+Consecration leave mana for Holy Shield.
+
+| Attackers | Pulls | Sessions | Weight | Exorcism | Damage taken | Lowest HP | Seconds | Threat/s | Damage/s | Ending mana |
+|---|---:|---:|---:|---|---:|---:|---:|---:|---:|---:|
+| 1 | 81 | 12 | 5.80 | Skip | 108.4 | 97.83% | 12.17 | 356.7 | 123.6 | 1,158.2 |
+| 1 | 81 | 12 | 5.80 | Last | 103.5 | 97.92% | 10.82 | 489.1 | 163.3 | 931.9 |
+| 2 to 4 | 260 | 15 | 56.80 | Skip | 1,407.8 | 80.25% | 30.76 | 498.9 | 163.4 | 255.8 |
+| 2 to 4 | 260 | 15 | 56.80 | Last | 1,417.9 | 80.22% | 30.62 | 527.7 | 172.1 | 142.0 |
+| 5 or more | 196 | 14 | 56.01 | Skip | 3,409.6 | 64.56% | 52.86 | 516.7 | 169.3 | 134.9 |
+| 5 or more | 196 | 14 | 56.01 | Last | 3,432.8 | 64.45% | 53.20 | 513.7 | 168.5 | 85.7 |
+
+The single-target threat gain needs an independent check on actual rank 4
+casts against eligible targets. The differences in damage taken are inside
+the eight percent replay margin. No live order changes.
+
+## Creature type coverage, 14 December 2026
+
+Of 599 target records in the saved threat traces through snapshot 174, 410 supplied
+a creature GUID, three hid the GUID, 184 had no target and two showed a player or pet.
+This checks only the join key. The Lua mock can record different types for individual
+instances of the same NPC while threat sampling is off. The Forever client still needs
+to confirm whether the type is readable in combat. The export accepts only unambiguous
+types for attacker GUIDs in the matched native pull. A name or NPC ID alone cannot
+establish eligibility for Exorcism or an enchant.
+
+## Hammer of Justice, 14 December 2026
+
+Across 33 native logs the character completed 225 casts of Hammer of Justice (28 of
+spell 853, 129 of 5588 and 68 of 5589). I paired each cast with the application and
+removal of the player's debuff on that target within 16 seconds. The identically named
+self-buff is a separate event. Of 211 matched windows, 137 ended within 100 ms of the
+expected 3, 4 or 5 seconds, 45 ended within 100 ms of death and 29 ended at other
+times. Among the 66 current-rank windows, 38 met the full duration check and 18 ended
+at death. A miss and an immunity accounted for the other two casts at that rank.
+
+No target swung strictly between application and removal. The player made 270 white
+attacks during those windows, seven misses and no dodges or parries. Outside the windows,
+within 13 seconds before and 16 seconds after the cast, 28 of 946 white attacks were
+dodged and 23 were parried. Three enemy spell successes occurred during the stuns.
+The simulator leaves spell damage unchanged. It assumes the same avoidance rule for
+Holy Strike as for white swings.
+
+On the 143 targets that swung again within the observation window, the median delay
+from removal to the next swing was 126 ms. Of these, 96 swung within 250 ms. For 31
+windows with two swings on each side and intervals within 150 ms of each other (0.9
+to 4 seconds before the stun, last swing within one interval plus 150 ms), the mean
+absolute error for an immediate attack was 488 ms. Resuming the remaining swing timer
+gave 881 ms and restarting it gave 1,586 ms. These sample cuts are judgements to reduce
+movement and target changes. The model releases an overdue attack immediately and
+leaves a later deadline alone. A replay already has the recorded swing times.
+
+Snapshot 174 shows a five-second stun, 68 mana, a 1.5-second global cooldown and
+ten-yard range. I ran `stun_comparison.py` with 200 paired trials on each of 24
+level-weighted fight samples per band, starting at seed 400,000. The samples
+use the average number of enemies alive, held constant over the pull. Each cell
+below is mean melee damage taken. The first two timed columns assume a full stun.
+The last two assume a miss or immunity.
+
+| Attackers | Pulls | Weight | Skip | First | After Holy Shield | Failed first | Failed after shield |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| 1 | 138 | 13.04 | 185.6 | 118.2 | 132.3 | 194.0 | 187.3 |
+| 2–4 | 377 | 77.71 | 1,705.1 | 1,627.8 | 1,626.9 | 1,715.7 | 1,706.2 |
+| 5+ | 328 | 91.29 | 2,913.0 | 2,875.3 | 2,878.3 | 2,925.4 | 2,921.1 |
+
+Waiting for Holy Shield allowed a cast in 91.6%, 99.7% and 100% of trials respectively.
+Against one attacker, a successful opening stun reduced modeled threat per second from
+362.3 to 322.4 and ending mana from 1,241 to 1,132. This omits any innate stun threat,
+interrupt value, changing enemy lifetimes and the opportunity cost of having the cooldown
+unavailable later. The timing differences on packs are below replay error. The comparison
+does not set live priorities.
+
+## Rotation panel work, 14 December 2026
+
+I ran `tests/measure_scenarios.py --top 10` with 0.5.74 and 0.5.75. Over the
+60-second three-enemy pull, the addon's executed Lua lines fell from 407,386
+to 387,658 and handler allocations from 2,201.8 to 2,113.4 KB. Idle in town
+for 60 seconds took 77,157 and 73,857 lines and allocated 287.1 and 242.1 KB
+respectively. Wrapping the mock APIs separately counted 1,421 and 1,185 combat
+cooldown queries and 180 and 60 idle queries. Both runs queried spell costs
+1,452 times in combat and made 243 panel refreshes. The ten-minute session
+retained 195.4 and 195.7 KB after collection, including the mock and saved
+observations. Neither run reported a mock error. This does not measure frame
+time, API costs or memory retention in the Forever client.
+
+## Large pack priority, 14 December 2026
+
+Snapshot 174 at level 49 used 968 level-weighted pulls from 33 logs. Of these, 328
+had at least five attackers (weight 91.29). All 68 cumulative orders used the same
+24 sampled fights. Adding Holy Strike back to a tied order put Consecration ahead of
+Holy Shield. Removing Consecration then reduced incoming damage from 75.253 to
+73.536 per second (2.28%), contradicting the 2% survival rule. The report flagged
+the order but the addon table still used it.
+
+Checking both optional removals before accepting a longer order gives Judgement,
+Swift Judgement, Seal of Fury, Holy Shield, Holy Strike, Consecration. Reserve mana
+for Holy Shield before Consecration. The cumulative comparison gives 74.856 damage
+per second with the full order and 73.536 without Consecration (1.76% lower). All
+four cumulative checks passed. The other three cumulative orders stayed the same.
+
+The event simulation admitted 196 qualifying pulls from 14 sessions, weight 56.01.
+The comparison used a separate rebuild of the dungeon history without the optional
+enemy kind profiles. A full refresh with those profiles also passed both checks
+and kept the same priority. It sampled 29,236 blocks for the large pack gear scores.
+On 24 sampled encounters with a group healer, two batches of four trials agreed on
+the order and the removal check passed. The Judgement row removes both Judgements.
+Damage taken and net mana spent are per pull. Minimum health is the mean of each
+trial's lowest health as a percentage of maximum.
+
+| Ability removed | Minimum health | Damage taken | Threat/s | Mana spent |
+|---|---:|---:|---:|---:|
+| None | 62.69% | 3,930 | 535.11 | 1,222 |
+| Judgement and Swift Judgement | 62.78% | 3,889 | 518.87 | 1,068 |
+| Seal of Fury | 62.06% | 4,035 | 525.03 | 1,119 |
+| Holy Shield | 60.33% | 4,354 | 473.87 | 1,166 |
+| Holy Strike | 61.97% | 3,988 | 522.88 | 1,209 |
+| Consecration | 62.34% | 3,967 | 442.47 | 487 |
+
+I compared both orders on all 196 qualifying pulls with 40 paired trials per pull
+starting at seed 200,000. The previous priority was Judgement, Swift Judgement,
+Seal of Fury, Consecration, Holy Shield, Holy Strike. Both kept the Holy Shield
+reserve. When included, Hammer of Wrath came last.
+
+| Order | Hammer | Minimum health | Damage taken | Threat/s | Mana spent |
+|---|---|---:|---:|---:|---:|
+| Previous | Yes | 63.90% | 3,500 | 505.41 | 1,421 |
+| Previous | No | 64.42% | 3,421 | 516.41 | 1,370 |
+| Revised | Yes | 63.97% | 3,487 | 505.84 | 1,410 |
+| Revised | No | 64.43% | 3,407 | 517.35 | 1,355 |
+
+Without Hammer, the 0.43% reduction in damage taken from reordering alone is
+below replay error. The removal check resolves the tie. Adding Hammer to the revised
+order raised damage taken by 2.35% and lowered threat, consistent with the four-trial
+Hammer check. These estimates use simulated decisions on recorded encounters. The
+player did not play all four alternatives.
+
+## Stamina when replacing the fifth set piece, 14 December 2026
+
+I checked whether the [three-second rule](#ogre-dominance-triggers-14-december-2026) could
+also estimate opening stacks. The history held 1,146 dungeon pulls. For each pull I used
+recorded physical contacts and the preceding pull's final trigger within 30 seconds in the
+same zone and log. A pull without contact broke the chain. Of 89 pulls with five pieces
+in the preceding complete snapshot, 85 had exactly the predicted starting count. Mean
+absolute error in average stacks per pull was 2.320 with the 0.23 per second rule, 1.792
+with physical contacts from a zero start and 0.245 with carryover.
+
+Only one of those 89 pulls qualified for the level 49 cumulative enemy sample. The main
+score therefore keeps its existing estimate. The separate totals at zero and 20 stacks
+show the sensitivity to the tooltip limits. The log includes both states, including a
+24.125-second pull at 20 throughout in The Hinterlands. These totals do not predict how
+often either occurs. In snapshot 174's 2–4 attacker profile, Smelting Pants against Krol'dok
+Warplate Legplates scored −36.82 and −68.84 respectively in the full refresh. Neither
+case values crafting time.
+
+## Ogre Dominance triggers, 14 December 2026
+
+The five-piece tooltip gives one Stamina per stack for 30 seconds, up to 20. Across 33 logs,
+I counted isolated incoming hits with the same equipment and timing checks as for Resolve.
+A gain of aura 1324308 often had a second refresh record at the same time (810 adjacent
+pairs) or 1 ms later (4 pairs). A refresh within 60 ms of a gain counts once. At the cap
+a refresh alone can restart the timer.
+
+| Session | Physical hits ready after 3 s | Of those, fully blocked or absorbed | Hits less than 3 s after a trigger |
+|---|---:|---:|---:|
+| 9 December | 106/107 | 68/69 | 0/102 |
+| 11 December | 214/217 | 128/129 | 0/252 |
+| 12 December | 101/101 | 63/63 | 2/138 |
+
+These fractions count a gain or refresh within 60 ms. The two early matches were at
+2,992 and 2,993 ms. The older positive damage test counted 161 gains on 372 trials. It
+excluded prevented attacks and included periodic and magical damage. None of 28 isolated
+Nature spell hits or 16 periodic Nature hits after at least three seconds triggered the aura.
+Five of five direct physical spell hits did. Other schools and specials need more data.
+
+In the [107-pull comparison](#separating-enemy-attack-outcomes-from-mitigation-14-december-2026),
+31 pulls started with stacks. I integrated the number of stacks over the 3,308 seconds of
+combat. The log showed 611 gains and 21,143 stack-seconds. Starting from zero and gaining
+0.23 per second to the cap predicted 17,074 stack-seconds. Starting with the recorded aura,
+rolling melee outcomes and keeping recorded direct physical specials predicted 606 gains
+and 21,026 stack-seconds. Mean absolute error in average stacks per pull fell from 2.138 to
+0.366. Fixing known melee outcomes gave 20,812 stack-seconds and 0.087 mean absolute error.
+This checks trigger timing on the same logs used to infer the rule. It does not test a
+prediction of the opening stacks. The health comparison still uses measured maximum health.
+
+## Krol'dok Resolve cooldown, 14 December 2026
+
+Across 33 native logs, 637 visible blocks had a record of four or more set pieces within
+the preceding 30 minutes and no other incoming attack within 60 ms. I matched the player's
+own heal (1324296) within 60 ms. For cooldowns, each heal used the latest unused block or
+possible absorbed block within that interval, including attacks excluded from trials.
+An unmatched heal started the cooldown at its own timestamp.
+
+Of 508 trials at least one second after a trigger or with no prior trigger, 505 healed.
+None of 129 earlier blocks healed. On 8, 9 and 11 December, 990, 1,000 and 1,010 ms
+predicted 7, 3 and 6 trials incorrectly out of 517. All three cutoffs predicted all
+120 trials on 12 December correctly. That session supports a cooldown but cannot distinguish
+these values. Of 1,392 heals, 1,372 followed a possible block within 60 ms and 864 shared
+its timestamp. The replay applies the heal immediately after damage and recomputes overheal.
+
+In Blackfathom Deeps and Zul'Farrak all 290 noncritical heals restored 44 gross HP and all
+42 critical heals restored 66. The 788 heals in Wailing Caverns, The Hinterlands and
+Stranglethorn Vale fit the tooltip range of 14 to 22 HP and a 1.5 critical multiplier.
+The uniform integer roll and use of sheet spell crit remain assumptions. Amounts varied
+in Krol'dok Stronghold. The replay omits it and other uncalibrated zones.
+
+In the [107-pull comparison](#separating-enemy-attack-outcomes-from-mitigation-14-december-2026),
+106 pulls had a measured zone and a preceding complete snapshot with the set. Normal replays
+predicted 602.6 heals for 15,733 gross and 6,676 effective HP against 595 heals for 15,688
+gross and 6,765 effective HP. These totals include pulls without reliable starting health.
+Mean absolute error in minimum health fell from 1.064 to 1.002 percentage points across the
+71 comparable pulls. It rose from 1.668 to 1.845 in The Hinterlands and from 0.449 to
+0.531 in the second Blackfathom run. This comparison reuses logs that informed the amounts.
+It does not establish the benefit of replacing the set. Live weights stay unchanged.
+
+## Delayed defender armor readings, 14 December 2026
+
+Across 33 native logs, 39,488 hostile melee damage events targeted the player. A timing scan
+matched landed copies to the most recent unmatched swing with the same attacker and damage
+fields. Of 38,500 player-owned matches within 25 ms, 33,204 were simultaneous and 1,915 came
+1 ms later. The 25 ms limit is a judgement that includes common frame delays and excludes
+matches near 100 ms. Two repeated signatures occurred within 100 ms before a match. The
+replay requires uniqueness in both directions and a later line in native order. Only the armor
+reading can extend past the last exchange for this match.
+
+Against Gammerita on pull 24 of the 12 December 23:52 session the copies at 12.037 and
+16.008 s were 1 ms late. Both showed 2,600 armor after Pierce Armor. With the nine outcomes
+fixed, mean simulated melee damage rose from 1,111 to 1,184 against 1,199 logged. Across
+the [107-pull comparison](#separating-enemy-attack-outcomes-from-mitigation-14-december-2026)
+using the same 200 seeds, mean absolute error fell from 52.81 to 52.24 HP for normal replays
+and 13.96 to 13.50 HP with recorded outcomes. Aggregate normal damage moved from 37,706
+to 37,703 against 38,732 logged, so total bias did not improve.
+
+## Separating enemy attack outcomes from mitigation, 14 December 2026
+
+I ran `pull_sim_report.py` validation with `--swing-check` on the seven unpooled snapshot 174
+exports. Each of 107 pulls had 200 trials per case from seed 0. Dungeon history came from the
+33 native logs with the export's sessions held out. Both cases used recorded casts and attack
+times. The second fixed 2,389 enemy melee outcomes and rolled 254 uncertain ones. It used
+the same number of random draws per swing. Block amounts, armor, absorbs, cooldowns and
+proc results were still simulated.
+
+| Measure | Pulls | Log | Normal | Fixed outcomes | Mean absolute error, normal | Mean absolute error, fixed |
+|---|---:|---:|---:|---:|---:|---:|
+| Melee damage taken | 107 | 38,732 | 37,706.3 | 38,022.5 | 52.81 | 13.96 |
+| Effective healing from recorded self-heals | 2 | 3,489 | 3,697.8 | 3,413.4 | 182.33 | 37.81 |
+
+In Stranglethorn Vale pull 60, reproducing the first swing's miss brought the effective
+Lay on Hands heal to 3,403, exactly the amount logged. In Wailing Caverns pull 25 the potion
+still healed 10.38 on average against 86 recorded. The check cannot score the hit table or
+isolate individual mitigation effects.
+
+On pull 24 of the 12 December 23:52 session the ninth swing landed at exactly 16.007 s,
+the pull duration. The end event had run first, leaving 1,007 simulated melee damage against
+1,199 logged even with recorded outcomes. Queuing recorded attacks before the end event
+raised the mean to 1,111. Six pulls changed in the second replay. Across all 107, mean
+absolute error fell from 54.10 to 52.81 HP in normal replays and from 16.11 to 13.96 HP
+with recorded outcomes. The swings at 12.036 and 16.007 s on pull 24 lacked matched defender
+armor records after Pierce Armor, so mitigation still warrants a separate check.
+
+## Incoming spells that open a pull, 14 December 2026
+
+Across 33 logs, 4,154 damaging enemy spell events had a player reading within the preceding
+0.5 s at the same maximum, no intervening damage or heal, and a new player reading above
+zero and below full. The previous health minus the damage matched the new reading exactly
+on 2,900 of 2,924 direct spells, 744 of 773 periodic events and 457 of 457 damage shield events.
+Only one new reading equaled the previous reading.
+
+In the seven unpooled snapshot 174 exports only Stranglethorn Vale pull 60 needed correction.
+Earth Shock dealt 662 and showed 1,109 HP. The replay must start at 1,771 to apply that damage
+once. The next reading, Lay on Hands, filled 3,403 of 4,512 HP, confirming 1,109 before the heal.
+With observed health increases and 500 trials from seed 0, 499 trials in each case ended in death.
+Their mean death time moved from 20.629 to 21.673 s (logged 21.829 s). Effective healing moved
+from 4,110 to 3,696 on average. The first enemy swing at 2.425 s missed in the log and can land
+in the simulation. These figures use one pull and cannot establish death prediction accuracy.
+
+## Maximum health during recorded pulls, 14 December 2026
+
+The [Stamina conversion](#combatant_info-at-boss-encounters-2026-12-09) predicts 15 HP per
+point. Across 33 logs I found 321 pairs of consecutive player readings at most a second apart
+with an Ogre Dominance gain between them, a 15 or 30 HP increase in maximum health and no
+intervening recorded damage, healing or death. Both readings were above zero and below full.
+I compared three rules on 9 and 11 December (96 pairs) and checked them on 12 and 13 December
+(225 pairs). Mean absolute error in HP and count within 1 HP were as follows.
+
+| Rule | First 96 | Later 225 |
+|---|---:|---:|
+| Unchanged current HP | 10.60 (31) | 10.67 (66) |
+| Add the full increase | 5.96 (56) | 5.80 (117) |
+| Preserve health percentage | 5.22 (65) | 4.49 (159) |
+
+The replay uses the percentage rule at the first reading of each increase. It assumes a change
+of the measured size follows that rule even without an observed aura. The log does not resolve
+the exact time between readings. Healer decisions use the new maximum but the simulated healer's
+spell sizes stay based on the initial sheet.
+
+I compared the same 200 trials per case from seed 0 with recorded casts and per-pull Spirit on
+the seven unpooled snapshot 174 exports. Of 107 pulls, 29 lacked a recent opening reading and
+seven had an unconfirmed maximum or a change outside the measured sizes. The remaining 71 had
+426 changes. Mean absolute differences from the lowest sampled health percentage, in percentage
+points, were as follows. The log can miss a minimum between readings.
+
+| Zone | Pulls | Export HP | Opening HP | Opening HP and changes |
+|---|---:|---:|---:|---:|
+| Blackfathom Deeps | 11 | 0.412 | 0.422 | 0.433 |
+| Stranglethorn Vale | 1 | 0 | 0 | 0 |
+| The Hinterlands | 20 | 2.363 | 1.831 | 1.775 |
+| Wailing Caverns | 39 | 1.116 | 1.010 | 0.995 |
+| All | 71 | 1.343 | 1.136 | 1.114 |
+
+Most of the improvement came from the opening sheet. In Wailing Caverns pull 25 on 11 December,
+the potion still healed 8 HP effectively on average against 86 logged. In Stranglethorn Vale
+pull 60, mean time to death rose from 18.984 to 21.006 s against 21.829 s logged. These runs
+use fewer seeds than the separate self-heal check. Neither comparison validates gear rankings.
+
+## Recorded self-healing, 14 December 2026
+
+In the 33 native logs the player healed himself with Lay on Hands 15 times (39,567 gross,
+10,125 overheal). The logs also show Holy Light, Flash of Light, Cannibalize, Healing Potion,
+Wildvine Potion, Lesser Healthstone and Trail Snack. Replays use each observed gross amount
+at its logged time. Passive Touch of the Grave and Krol'dok Resolve events are excluded from
+this input because they depend on the attacks and gear being simulated.
+
+Two of the 107 pulls from the seven unpooled snapshot 174 exports had one of these self-heals.
+I replayed both with recorded casts, 500 trials starting at seed 0. In Stranglethorn Vale pull 60
+Lay on Hands at 3.027 s healed 6,768 gross and 3,403 effectively. The character died at 21.829 s.
+Replaying the heal moved mean simulated death time from 6.024 to 18.681 s. All trials still
+ended in death. Mean effective healing was 3,611. In Wailing Caverns on 11 December, pull 25,
+a potion healed 683 gross and 86 effectively at 28.611 s. Simulated effective healing averaged
+9.83. No trial ended in death. The simulated sheet had 4,407 maximum health against 4,512
+and 4,704 logged respectively.
+
+These trials test the health deficit when an observed heal lands. They do not predict which
+heal to cast, whether a different rotation could afford it, healing threat or the gross amount
+on a different sheet. Same-time hits and heals can differ in order from the log.
+
+## Block response attribution, 14 December 2026
+
+The 33 native logs contained 54,981 incoming player swings including 2,610 full absorbs. Searching
+120 ms in either direction for a Holy Shield or Mithril Shield Spike response marked 393 absorbs as
+blocks. Requiring a later response in native line order from the same attacker within 120 ms and
+giving visible blocks priority left 388. The [spike measurement](#blocks-hidden-by-a-full-absorb-2026-12-11)
+supports that window for the spike. Using it for Holy Shield is a judgement. Both effects can answer
+the same swing. Each response is used once.
+
+In three rejected cases the spike answered a visible block 9 ms after it, 91 to 100 ms before
+the absorbed swing. Another spike followed a visible block in the same millisecond. In the fifth
+case a blocked Trample 43 ms after the absorb preceded both responses by 16 ms. The 107 pulls
+from the seven unpooled snapshot 174 exports gave identical whole-pull and summed per-enemy
+counts in every pull, 787 blocks including three inferred from full absorbs.
+
+## Direct ending mana readings, 14 December 2026
+
+I checked the final mana readings in the seven unpooled snapshot 174 exports. Of 107 replayable
+pulls, 84 ended with a reading in the last second after the last recorded mana change and cost,
+with the expected mana cap. In 21 the last reading was on a paid cast before payment.
+Two more readings were 1.123 and 1.242 seconds before the end. The simulator and forecast
+reports agreed on all 107 inclusions and exclusions.
+
+With recorded casts and net Shield Specialization returns, per-pull Spirit and seed 0, the sum of
+absolute ending mana errors divided by summed observed mana was 1.29% on the 84 direct readings.
+Including the two older readings and subtracting estimated spell costs from the other 21 had
+given 1.25% across 107 pulls. The one-second limit is a judgement shared with forecast validation.
+Regeneration after the last reading can still contribute error. All pulls still count for other measures.
+
+## Righteous Fury removal during a pull, 14 December 2026
+
+Among the 107 pulls in the seven unpooled snapshot 174 exports, one had a Righteous Fury
+application or removal during combat. In Wailing Caverns on 9 December, pull 16 lasted 38.612 s
+and lost the aura at 1.237 s. Across 500 trials from seed 0 with recorded casts and swing times,
+the mean melee damage taken over the pull changed from 425.54 with the starting aura held
+throughout to 553.25 with the recorded removal. The log shows 557 damage across 11 incoming
+swing events. This is one comparison on a later character sheet.
+
+Applying the aura at each hit changed estimated threat from 14,505 to 5,681 for recorded
+damage and from 14,345 to 5,841 for simulated damage. The native log does not measure threat.
+The comparison does not independently verify the multipliers, the order of simultaneous aura
+and hit events, reapplication, or the assumption that losing Righteous Fury cancels Iron Creed.
+
+## Rotation panel cost in the Lua mock, 13 December 2026
+
+I ran the 60 s three-enemy pull from `tests/measure_scenarios.py` with four party members
+and counted calls on 0.5.72 and 0.5.73. Player threat reads on nameplates fell from 726 to 363
+and party size reads from 603 to 482. Both runs finished without mock errors. In the unmodified
+three-enemy scenario, handler allocation fell from 2,220.8 to 2,204.1 KB. Executed addon lines
+rose from 407,266 to 407,386. Retained memory growth over the ten-minute scenario was 195.5
+and 196.0 KB respectively, including the mock and saved data. These checks measure neither
+frame time nor memory use on the Forever client.
+
+## Enemy miss rates in held-out sessions, 13 December 2026
+
+I rebuilt dungeon history from 33 native logs (1,146 pulls). The previous local cache had no swing
+outcome counts. For each of the seven unpooled snapshot 174 exports I excluded every session named
+by its unskipped pulls, including archived copies. Of 107 replayable pulls, 15 contained a creature
+classified as dual wielding by the [miss likelihood test](#dual-wielding-enemies) on other sessions.
+Each of the affected exports had 22 other sessions with swing counts. I replayed the 15 pulls
+500 times per case from seed 0 with recorded casts and the per-pull Spirit estimate.
+
+| Measure across 15 pulls | Log | One weapon for all | Dual wielders from other sessions |
+|---|---:|---:|---:|
+| Enemy misses | 114 | 84.81 | 130.40 |
+| Mean absolute miss count error per pull | | 2.72 | 2.37 |
+| Melee damage taken | 1,289 | 1,278.53 | 1,114.49 |
+| Mean absolute melee damage error per pull | | 22.43 | 17.23 |
+
+The dual wield rule reduced absolute errors per pull but overpredicted misses. Total damage was
+13.5% low compared with 0.8% low under the one-weapon assumption. Errors of opposite signs
+cancel in the total. These replays use snapshot 174 for older fights, so sheet differences can
+also affect avoidance and mitigation. This comparison changes validation only.
+
+## Time below the cheapest paid spell cost, 13 December 2026
+
+I replayed all 107 pulls from the seven unpooled snapshot 174 exports with recorded casts,
+recorded Shield Specialization returns, Spirit from the pull's sheet where available and seed 0.
+Counting a whole interval only if mana was still low at its end gave 36.10 s across the pulls.
+Counting until regeneration covered the cheapest paid spell on the global cooldown gave 40.33 s.
+One pull each in Blackfathom Deeps, Stranglethorn Vale and the Hinterlands changed.
+This compares two measurements of the same simulated balances. Native readings are too sparse
+to establish exact recovery times. The statistic does not determine the order pick.
+
+## Spell IDs after snapshot trimming, 13 December 2026
+
+The save through pull 404 contained 35 mana probes with 876 rows. No probe failed or reached a cap.
+Of 26 unaligned pulls, 25 recorded no casts and one had no reliable match. Of the 400 aligned rows,
+134 were near a change, six had changing readings, 231 lacked readings and 29 had a nearby reading.
+None had stable readings on both sides. Eleven nearby samples had observed ranks and covered all four
+costs (Holy Light 1042, 3472, 10328 and Righteous Fury 25780). For the 645 rows whose original
+spellbooks had been trimmed, archive inference reproduced the earlier 18 nearby comparisons for each
+of those spells, including 0, 2, 5 and 1 shortages respectively. Neither group showed conflicts.
+These are the same historical shortages, so they add no independent evidence for changing reserves.
+
+Each of the 20 whole books in this save would take 587 bytes as comma-separated IDs before field
+overhead. The Lua mock verified that trimming shared books retains the same IDs. A live save after
+trimming is still needed to verify the new field.
+
 ## Spirit regeneration timing, 14 December 2026
 
 Source: the character's mana readings in the advanced block of every line where he is the unit described

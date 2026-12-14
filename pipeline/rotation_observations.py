@@ -14,13 +14,19 @@ CORE = ("Holy Strike", "Holy Shield", "Consecration", "Seal of Fury",
         "Seal of the Crusader", "Judgement", "Swift Judgement")
 AURA_NAMES = {"Holy Shield", "Redoubt", "Reckoning", "Light's Fury", "Righteous Fury", "Iron Creed",
               "Judgement of the Crusader", "Judgement of Wisdom", "Judgement of Fury",
-              "Templar's Bulwark", "Forbearance", "Retribution Aura", "Devotion Aura"}
+              "Templar's Bulwark", "Forbearance", "Retribution Aura", "Devotion Aura", "Ogre Dominance"}
 AURA_DURATIONS = {"Light's Fury": 10, "Judgement of the Crusader": 40, "Judgement of Wisdom": 40, "Redoubt": 10,
-                  "Templar's Bulwark": 8, "Forbearance": 50, "Iron Creed": 6}
+                  "Templar's Bulwark": 8, "Forbearance": 50, "Iron Creed": 6, "Ogre Dominance": 30}
 AURA_EVENTS = {"SPELL_AURA_APPLIED", "SPELL_AURA_REFRESH", "SPELL_AURA_APPLIED_DOSE",
                "SPELL_AURA_REMOVED_DOSE", "SPELL_AURA_REMOVED"}
 ENERGIZE_EVENTS = {"SPELL_ENERGIZE", "SPELL_PERIODIC_ENERGIZE"}
 SWING_EVENTS = {"SWING_DAMAGE", "SWING_MISSED"}
+# 33 native logs: 33,204 exact matches and 1,915 more one millisecond later.
+# 25 ms includes the common frame delays and excludes the separate cluster near 100 ms (judgement).
+LANDED_DELAY_MS = 25
+# Recorded self-directed actions only. Passive heals depend on simulated attacks or gear.
+SELF_HEALS = {"Lay on Hands", "Holy Light", "Flash of Light", "Healing Potion", "Wildvine Potion",
+              "Lesser Healthstone", "Cannibalize", "Trail Snack"}
 HISTORY_S = 600
 HAMMER = "Hammer of Wrath"
 # Allow pushback beyond the one-second tooltip, but reject stale unmatched starts.
@@ -194,6 +200,13 @@ def _swing(e, target):
     return data
 
 
+def ogre_contact(e):
+    """Physical contact for Ogre Dominance. Fully prevented hits can trigger the set."""
+    if e.ev not in SWING_EVENTS and not (e.ev in ("SPELL_DAMAGE", "SPELL_MISSED") and e.school == 1):
+        return False
+    return e.ev.endswith("_DAMAGE") or bool(e.sfx and e.sfx[0] in ("BLOCK", "ABSORB"))
+
+
 def _damage(e, target, t):
     if e.ev in pc.MISS_EVENTS:
         data = pc.miss_fields(e.sfx)
@@ -278,7 +291,7 @@ class _Pull:
         self.swings = defaultdict(list)
         self.landed = defaultdict(list)
         self.events = dict(absorbs=[], casts=[], before=[], incoming=[], incoming_damage=[], melee=[], damage=[], aura_events=[],
-                           mana_changes=[], mana_readings=[], pre_pull_mana=None, party_heals=[])
+                           mana_changes=[], mana_readings=[], pre_pull_mana=None, party_heals=[], self_heals=[])
 
     def begin(self, casts, auras, energizes, last_mana, rules):
         self.events["carry_in"] = _carry_in(self.start, casts, auras, energizes, rules, self.saved.get("haste"))
@@ -304,6 +317,15 @@ class _Pull:
     def collect(self, e, me, source_hostile, target_hostile, cast, aura, gain, reading, order):
         t = _rel(e.ts, self.start)
         events = self.events
+        if e.adv and e.adv[pc.A_GUID] == me:
+            hp, maximum = _adv_num(e, pc.A_HP), _adv_num(e, pc.A_HPMAX)
+            if maximum and maximum > 0 and hp is not None and 0 <= hp <= maximum:
+                if "player_max_hp" not in events:
+                    events["player_max_hp"] = maximum
+                caps = events.get("hp_changes")
+                if maximum != (caps[-1][1] if caps else events["player_max_hp"]):
+                    events.setdefault("hp_changes", []).append((t, maximum))
+                events["lowest_share"] = min(events.get("lowest_share", 1), hp / maximum)
         absorb = shield_absorb(e, me)
         if absorb and source_hostile:
             name, value, melee = absorb
@@ -317,7 +339,17 @@ class _Pull:
         if reading:
             events["mana_readings"].append(dict(reading, t=t))
         if e.dst == me and source_hostile and e.ev in SWING_EVENTS:
-            events["incoming"].append(dict(_swing(e, e.src), t=t))
+            events["incoming"].append(dict(_swing(e, e.src), t=t, order=order))
+        if (e.dst == me and e.src == me and e.ev in ("SPELL_HEAL", "SPELL_PERIODIC_HEAL") and len(e.sfx) >= 3
+                and e.spell_name in SELF_HEALS):
+            events["self_heals"].append(dict(t=t, name=e.spell_name, amount=pc.log_num(e.sfx[0]),
+                                             over=pc.log_num(e.sfx[2])))
+        if e.dst == me and e.src == me and e.ev == "SPELL_HEAL" and e.spell_id == 1324296 and len(e.sfx) >= 4:
+            amount, over, absorbed = (pc.log_num(e.sfx[i]) for i in (0, 2, 3))
+            heals = events.setdefault("resolve", dict(count=0, gross=0, effective=0))
+            heals["count"] += 1
+            heals["gross"] += amount
+            heals["effective"] += max(0, amount - over - absorbed)
         if (e.dst == me and e.src != me and e.ev in ("SPELL_HEAL", "SPELL_PERIODIC_HEAL") and len(e.sfx) >= 3
                 and e.src.startswith("Player-") and (pc.flag(e.src_flags) or 0) & PARTY_FLAGS):
             # A party or raid member's heal on you: the pull had a healer (incoming_healing.py).
@@ -329,15 +361,19 @@ class _Pull:
         if target_hostile:
             self.record_damage(e, me)
         if damage and e.src == me and target_hostile:
-            events["damage"].append(_damage(e, e.dst, t))
+            hit = _damage(e, e.dst, t)
+            if hit["name"] in ("Holy Shield", "Mithril Shield Spike"):
+                hit["order"] = order
+            events["damage"].append(hit)
         if damage and e.dst == me and source_hostile:
             hit = dict(_damage(e, e.src, t), order=order)
+            if e.ev not in SWING_EVENTS and ogre_contact(e):
+                hit["ogre_contact"] = True
             events["incoming_damage"].append(hit)
             if e.ev == "SWING_DAMAGE":
-                self.swings[t, e.src, tuple(e.sfx)].append(hit)
+                self.swings[e.src, tuple(e.sfx)].append(hit)
         if e.ev == "SWING_DAMAGE_LANDED" and e.dst == me and source_hostile:
-            armor = pc.int_or_none(e.adv[pc.A_ARMOR]) if e.adv and e.adv[pc.A_GUID] == me else None
-            self.landed[t, e.src, tuple(e.sfx)].append(armor)
+            self.record_armor(e, me, order)
         if damage or e.ev == "SPELL_CAST_SUCCESS":
             if target_hostile:
                 self.activity[e.dst].append((t, "activity", None))
@@ -354,12 +390,23 @@ class _Pull:
             if observed_target and maximum and hp is not None and 0 <= hp <= maximum:
                 self.activity[guid].append((t, "health", (hp, maximum)))
 
+    def record_armor(self, e, me, order):
+        armor = pc.int_or_none(e.adv[pc.A_ARMOR]) if e.adv and e.adv[pc.A_GUID] == me else None
+        self.landed[e.src, tuple(e.sfx)].append((_rel(e.ts, self.start), order, armor))
+
     def finish(self):
         # Only the landed copy has the defender's armor. Do not guess between duplicate swings.
         for key, hits in self.swings.items():
-            readings = self.landed.get(key, ())
-            if len(hits) == len(readings) == 1 and readings[0] is not None and readings[0] >= 0:
-                hits[0]["defender_armor"] = readings[0]
+            matches = defaultdict(list)
+            for t, order, armor in self.landed.get(key, ()):
+                possible = [h for h in hits if h["order"] < order
+                            and 0 <= round((t - h["t"]) * 1000) <= LANDED_DELAY_MS]
+                for h in possible:
+                    matches[h["order"]].append(armor if len(possible) == 1 else None)
+            for h in hits:
+                readings = matches[h["order"]]
+                if len(readings) == 1 and readings[0] is not None and readings[0] >= 0:
+                    h["defender_armor"] = readings[0]
         swings = self.events["incoming"]
         hits = [h for h in self.events["incoming_damage"] if h["event"] in SWING_EVENTS]
         if len(swings) == len(self.sides) and all(h["target"] == g for h, (g, _) in zip(swings, self.sides)):
@@ -378,6 +425,9 @@ class _Pull:
                                  death=next((t for t, k, _ in activity if k == "death"), None),
                                  health=[dict(t=t, hp=hp, max_hp=maximum) for t, kind, sample in activity
                                          if kind == "health" for hp, maximum in (sample,)])
+            creature = (self.saved.get("creature_types") or {}).get(guid)
+            if creature:
+                targets[guid]["creature_type"] = creature
         return dict(self.events, targets=targets, log=self.saved["log"], index=self.saved["index"],
                     start=self.saved["start"], length=self.length, zone=self.saved["zone"])
 
@@ -389,6 +439,8 @@ def _native_timelines(path, pulls, me, ranks, rules, tail=0):
     upcoming = iter(sorted(pulls, key=lambda p: p.start))
     next_pull = next(upcoming, None)
     active, ended = [], []
+    armor_tail = LANDED_DELAY_MS / 1000
+    longest_tail = max(tail, armor_tail)
     stats = dict(events=Counter(), unexpected_layout=Counter(), bad_lines=0)
     for order, e in enumerate(pc.iter_events(path, stats)):
         if next_pull is None and not active and not ended:
@@ -396,16 +448,22 @@ def _native_timelines(path, pulls, me, ranks, rules, tail=0):
         history_start = e.ts - timedelta(seconds=HISTORY_S)
         while casts and casts[0][0] < history_start:
             casts.popleft()
-        if tail:
-            # The player's last exchange can precede the party's killing blow. Extend only the damage
-            # ledger of already known enemies, for at most one configured pull gap.
-            ended.extend(p for p in active if e.ts > p.end)
-            ended = [p for p in ended if (e.ts - p.end).total_seconds() <= tail
+        # A delayed armor copy can follow the final swing. The party's killing blow can also
+        # follow the player's last exchange. Neither extends combat or crosses into the next pull.
+        for p in active:
+            if e.ts > p.end:
+                ended.append(p)
+        if ended:
+            active = [p for p in active if e.ts <= p.end]
+            ended = [p for p in ended if (e.ts - p.end).total_seconds() <= longest_tail
                      and (next_pull is None or e.ts < next_pull.start)]
             for p in ended:
-                if e.dst in p.targets:
+                delay = (e.ts - p.end).total_seconds()
+                if delay <= tail and e.dst in p.targets:
                     p.record_damage(e, me)
-        active = [pull for pull in active if e.ts <= pull.end]
+                if (delay <= armor_tail and e.ev == "SWING_DAMAGE_LANDED" and e.dst == me
+                        and pc.is_hostile_npc(e.src, e.src_flags)):
+                    p.record_armor(e, me, order)
         while next_pull is not None and e.ts >= next_pull.start:
             next_pull.begin(casts, auras, energizes, last_mana, rules)
             if e.ts <= next_pull.end:
@@ -424,6 +482,8 @@ def _native_timelines(path, pulls, me, ranks, rules, tail=0):
                         name=e.spell_name, player_cast=cast is not None, native_cost=cast and cast["native_cost"])
                    if mana is not None else None)
         if reading:
+            if _adv_num(e, pc.A_HP) == 0 and (_adv_num(e, pc.A_HPMAX) or 0) > 0:
+                reading["zero_health"] = True
             last_mana = (e.ts, reading)
         gain = None
         if e.dst == me and e.ev in ENERGIZE_EVENTS and len(e.sfx) >= 3 and pc.int_or_none(e.sfx[2]) == 0:
@@ -432,14 +492,25 @@ def _native_timelines(path, pulls, me, ranks, rules, tail=0):
             energizes[e.spell_name] = e.ts
         aura = None
         if e.ev in AURA_EVENTS and e.spell_name:
-            personal = e.dst == me and (e.spell_name in AURA_NAMES or e.spell_name.startswith("Seal of ")
-                                        or e.sfx and e.sfx[0] == "DEBUFF")
+            personal = (e.dst == me and (e.spell_name in AURA_NAMES or e.spell_name.startswith("Seal of ")
+                                         or e.sfx and e.sfx[0] == "DEBUFF")
+                        and (e.spell_name != "Ogre Dominance" or e.src == me))
             personal_judgement = e.src == me and e.spell_name.startswith("Judgement of ")
-            if personal or personal_judgement:
+            # The same cast puts a separate, identically named buff on the player.
+            stun = (e.src == me and e.dst != me and e.spell_name == "Hammer of Justice"
+                    and e.sfx and e.sfx[0] == "DEBUFF")
+            if personal or personal_judgement or stun:
                 aura = _aura(e, rules)
                 key = e.spell_name, e.dst, e.src
                 if aura["event"] == "removed":
                     auras.pop(key, None)
+                elif e.spell_name == "Ogre Dominance":
+                    # A dose restarts the 30 s duration, even without a second refresh record.
+                    if aura["event"] == "applied":
+                        aura["charges"] = 1
+                    elif aura["event"] == "refresh":
+                        aura["charges"] = auras.get(key, {}).get("charges")
+                    auras[key] = dict(aura, applied=e.ts)
                 elif aura["event"].endswith("_dose"):
                     if key in auras:
                         auras[key]["charges"] = aura["charges"]

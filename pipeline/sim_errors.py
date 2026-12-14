@@ -7,8 +7,8 @@ right it comes from the simulated distribution, so over a group of pulls
 
     z = (sum of simulated means - sum of logged values) / sqrt(sum of simulated variances)
 
-is close to a standard normal value. A cell with |z| of 3 or more is a disagreement that chance explains
-about once in 370 cells. The report states how many cells it tested.
+is approximately standard normal for independent pulls with enough observations. Small samples and rare
+effects can violate this approximation. A separate table lists discrepancies with no simulated variation.
 
 Run once per export to write that export's rows, then once more over the row files for the report.
 """
@@ -24,8 +24,9 @@ import pull_sim_report as replay
 
 FLAG = 3.0            # |z| at which a cell is listed as a disagreement (two-sided chance 0.27% per cell)
 MIN_SWINGS = 40       # logged swings an enemy kind needs for its own row
-BANDS = ((1, 1, "1 attacker"), (2, 4, "2-4 attackers"), (5, 99, "5+ attackers"))
-GAPS = ((-99, 2, "enemy 0-2 levels below"), (3, 5, "enemy 3-5 levels below"), (6, 99, "enemy 6+ levels below"))
+BANDS = ((1, 1, "1 attacker"), (2, 4, "2-4 attackers"), (5, math.inf, "5+ attackers"))
+GAPS = ((-math.inf, -1, "higher-level enemy"), (0, 2, "enemy 0-2 levels below"),
+        (3, 5, "enemy 3-5 levels below"), (6, math.inf, "enemy 6+ levels below"))
 ENEMY_MEASURES = ("Misses", "Dodges", "Parries", "Blocks", "Crits taken", "Melee damage taken")
 # The measures shown in each group table. Every measure of pull_sim_report.MEASURES is tested.
 SHOWN = ("Melee damage taken", "Blocks", "Dodges", "Parries", "Enemy misses", "Crits taken", "Damage dealt",
@@ -46,12 +47,9 @@ def enemy_log(trace):
     """Per enemy GUID, the logged outcomes of its swings at the character, counted as pull_sim_report.observed
     counts them for the pull: a block that Light's Fury finished shows as an absorb with a shield spike or
     Holy Shield hit back within 0.12 s."""
-    answers = defaultdict(list)
-    for e in trace["damage"]:
-        if e["name"] in (replay.SHIELD, "Mithril Shield Spike"):
-            answers[e["target"]].append(e["t"])
+    hidden = replay.hidden_blocks(trace)
     out = defaultdict(Counter)
-    for e in trace["incoming"]:
+    for i, e in enumerate(trace["incoming"]):
         if e.get("miss_type") in replay.NO_ROLL:
             continue
         row = out[e["target"]]
@@ -62,9 +60,8 @@ def enemy_log(trace):
             row["Crits taken"] += bool(e["crit"])
             continue
         kind = e.get("miss_type")
-        hidden = kind == "ABSORB" and any(abs(t - e["t"]) <= 0.12 for t in answers[e["target"]])
         label = dict(MISS="Misses", DODGE="Dodges", PARRY="Parries", BLOCK="Blocks").get(kind)
-        if hidden:
+        if i in hidden:
             label = "Blocks"
         if label:
             row[label] += 1
@@ -86,16 +83,17 @@ def pull_rows(data, db, consts, paths=None, runs=200, seed=0, sessions=None):
     same per enemy. With the dungeon history's sessions, dual wielding enemies are named from the sessions
     other than the export's own."""
     ch = replay.theory.Character(data, db, consts, which="recorded")
-    skip = {enemy_profiles.session_key(p["log"]) for p in data.get("per_pull", ())}
-    _, prepared = replay.prepared_pulls(ch, data, db, consts, paths, regen_by_pull=True,
-                                        dual_wield=enemy_profiles.dual_wielders(sessions, skip))
+    sample = enemy_profiles.replay_sample(sessions, data)
+    _, prepared = replay.prepared_pulls(ch, data, db, consts, paths, regen_by_pull=True, historical_build=True,
+                                        dual_wield=enemy_profiles.dual_wielders(sample))
     rows = []
     for row in prepared:
         if "skipped" in row:
             continue
-        saved, trace, setup, encounter = row["saved"], row["trace"], row["setup"], row["encounter"]
-        results = ps.simulate(setup, encounter, row["start"], casts=row["casts"], runs=runs, seed=seed)
-        compared = replay.compare(replay.observed(trace, setup), results, setup, encounter, row["start"])
+        saved, trace, encounter = row["saved"], row["trace"], row["encounter"]
+        setup, start, _, _ = replay.replay_health(row)
+        results = ps.simulate(setup, encounter, start, casts=row["casts"], runs=runs, seed=seed)
+        compared = replay.compare(replay.observed(trace, setup), results, setup, encounter, start)
         measures = {label: [v["log"], v["mean"], v["sd"] ** 2] for label, v in compared.items() if v["log"] is not None}
         logged = enemy_log(trace)
         enemies = []
@@ -160,18 +158,32 @@ def flagged(result):
 
 
 def _cell_text(c):
-    if c is None or c["z"] is None or not c["log"]:
+    if c is None:
         return ""
-    return f"{c['bias']:+.1%} ({c['z']:+.1f})"
+    delta = f"{c['bias']:+.1%}" if c["log"] else f"{c['sim']:+.1f} vs 0"
+    return f"{delta} ({c['z']:+.1f})" if c["z"] is not None else delta
+
+
+def constant_mismatches(rows):
+    """Inspect individual pulls before aggregation can cancel opposite errors."""
+    groups = defaultdict(list)
+    for row in rows:
+        for name, (logged, simulated, variance) in row["measures"].items():
+            # Ignore floating point summation noise in otherwise identical trial results.
+            if not math.isclose(math.sqrt(variance), 0, abs_tol=1e-9):
+                continue
+            if not math.isclose(logged, simulated, abs_tol=1e-9):
+                groups[name].append((row, logged, simulated))
+    return groups
 
 
 def lines(result, rows, runs):
     yield "# Simulator error by mechanic and group"
     yield ""
     yield (f"{len(rows)} recorded pulls replayed with their recorded casts, swing times, hit sizes and facing, "
-           f"{runs} trials each. A cell gives the simulation's total against the log's and, in brackets, z: the "
-           "difference in standard deviations of the simulated total. Chance alone gives |z| of 3 or more about "
-           "once in 370 cells.")
+           f"at least {runs} trials each. Cells show the relative difference or the simulated amount when "
+           "the log total is zero. Parentheses show the difference in simulated standard deviations when defined. "
+           "The normal approximation can be poor for small groups and rare events.")
     kinds = Counter(r.get("regen") for r in rows)
     yield ""
     yield (f"Spirit regeneration from the snapshot taken before each pull on {kinds['before']} pulls, from the "
@@ -197,7 +209,7 @@ def lines(result, rows, runs):
     yield ""
     yield f"## Disagreements (|z| of {FLAG:g} or more)"
     yield ""
-    yield (f"{tested} cells tested, {len(hits)} listed; chance alone would list about {tested * 0.0027:.1f}. "
+    yield (f"{tested} cells tested, {len(hits)} listed. A normal approximation predicts about {tested * 0.0027:.1f}. "
            "Groupings overlap, so one cause can appear in several rows.")
     yield ""
     yield "| Grouping | Group | Measure | Log | Simulated | Difference | z |"
@@ -205,6 +217,19 @@ def lines(result, rows, runs):
     for grouping, key, label, c in hits:
         bias = f"{c['bias']:+.1%}" if c["bias"] is not None else ""
         yield f"| {grouping} | {key} | {label} | {c['log']:,.0f} | {c['sim']:,.1f} | {bias} | {c['z']:+.1f} |"
+    constant = constant_mismatches(rows)
+    if constant:
+        yield ""
+        yield "## Differences with no variation across trials"
+        yield ""
+        yield ("Each row counts individual pull differences and shows the largest absolute difference. "
+               "A rare event can be absent from every trial. These cases have no per-pull z score.")
+        yield ""
+        yield "| Measure | Pulls | Largest difference by start time | Pull | Log | Simulated |"
+        yield "|---|---:|---|---:|---:|---:|"
+        for name, cases in sorted(constant.items()):
+            row, logged, simulated = max(cases, key=lambda c: abs(c[1] - c[2]))
+            yield f"| {name} | {len(cases)} | {row['start']} | {row['index']} | {logged:,.3f} | {simulated:,.3f} |"
 
 
 def main():

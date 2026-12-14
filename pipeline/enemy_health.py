@@ -249,8 +249,7 @@ def validate_casts(data, db, cfg, runs, sessions=None):
                 require_kill(result, case)
             measures.append(mean(r.taken["melee"] + r.taken["other"] for r in results) - actual)
         obs = replay.observed(trace, row["setup"])
-        sim = ps.Pull(row["setup"], enc, row["start"])
-        threat.append((replay.threat_of(obs["damage"], sim), mean(r.threat for r in results)))
+        threat.append((replay.observed_threat(obs, row["setup"], include_other=True), mean(r.threat for r in results)))
         times = [[] for _ in mobs]
         for result in results:
             for t, i, _ in result.deaths:

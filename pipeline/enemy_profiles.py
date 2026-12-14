@@ -65,6 +65,15 @@ def dual_wielders(sessions, skip=()):
     return frozenset(npc for npc, kind in counted.items() if dual_wield(kind[0], kind[1], misses / rolls))
 
 
+def replay_sample(sessions, data):
+    """Exclude the export's sessions from both the one-weapon rate and the per-kind counts."""
+    skip = {session_key(p.get("log")) for p in data.get("per_pull", ()) if not p.get("skip")}
+    if not skip or None in skip:
+        return {}
+    return {key: session for key, session in (sessions or {}).items() if key not in skip
+            and any(e.get("rolls") for row in session["rows"] for e in row["enemies"])}
+
+
 def mark(sessions, skip=(), kinds=None):
     """Set dual_wield on every enemy row of the sessions, from the sessions outside `skip`, and with kind profiles
     (kind_profiles) set `kind`: the kind's mean swing before armor at the row's level, its seconds between swings

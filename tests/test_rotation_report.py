@@ -14,6 +14,11 @@ from test_model_modes import inputs_file, m
 
 
 class RotationComparison(unittest.TestCase):
+    def test_inconsistent_cumulative_order_cannot_replace_the_installed_table(self):
+        result = dict(cumulative=dict(bands={"5+ attackers": dict(faults=["dropping Consecration lowers damage"])}))
+        with self.assertRaisesRegex(ValueError, r"consistency check failed for 5\+ attackers.*Consecration"):
+            rr.addon_data(result, {}, {})
+
     def test_spacing_trials_hold_the_shared_priority_fixed(self):
         from unittest.mock import patch
         rules = rr.RotationRules(100, {"A": rr.Action(10, cooldown=8, gcd=False, threat=20),
@@ -260,19 +265,36 @@ class RotationComparison(unittest.TestCase):
         self.assertTrue(0 < evidence["conditional_block"] < 1)
         self.assertGreater(fields["shield_prevention_per_proc"], 0)
 
+    def test_snapshot_matching_requires_both_whole_snapshots_in_one_save(self):
+        def snap(i):
+            return dict(id=i, hash=str(i), complete=True, header=dict(guid="A"))
+
+        with tempfile.TemporaryDirectory() as directory:
+            files = {}
+            for bad in [dict(slim=True), dict(header=dict(guid="B")), dict(hash="other"), dict(complete=False)]:
+                path = Path(directory) / str(len(files))
+                path.touch()
+                files[path] = dict(snapshots=[snap(1), {**snap(2), **bad}])
+            second = Path(directory) / "second"
+            second.touch()
+            files[second] = dict(snapshots=[snap(2)])
+            wanted = [snap(1), snap(2)]
+            self.assertIsNone(local_data.matching_save(files, wanted, "A", files.get))
+            files[second] = dict(snapshots=wanted)
+            self.assertIs(local_data.matching_save(files, wanted, "A", files.get), files[second])
+
     def test_real_zulfarrak_rotation_comparison_when_local_exports_exist(self):
         current = ROOT / "inputs" / "fpl_rotation_level48_zulfarrak.json"
         reference = ROOT / "inputs" / "fpl_inputs_zulfarrak_2026-12-09.json"
         c = rr.gear.fe.load_constants()
-        sv = Path(local_data.saved_variables(c))
-        if not (current.is_file() and reference.is_file() and sv.is_file()):
-            self.skipTest("Local Zul'Farrak exports and SavedVariables required")
+        if not (current.is_file() and reference.is_file()):
+            self.skipTest("Local Zul'Farrak exports required")
         with current.open(encoding="utf-8") as fp, reference.open(encoding="utf-8") as other:
             data, ref = json.load(fp), json.load(other)
-        db = rr.gear.fe.load_sv(sv)
-        lost = local_data.slimmed(db, [data["snapshot"]["id"], ref["snapshot"]["id"]])
-        if lost:
-            self.skipTest(local_data.skip_message(lost))
+        wanted = [data["snapshot"], ref["snapshot"]]
+        db = local_data.matching_save(local_data.recording_paths(c), wanted, c["character"]["guid"], rr.gear.fe.load_sv)
+        if db is None:
+            self.skipTest("No local save has both complete Zul'Farrak snapshots with matching hashes and character")
         result = rr.analyze(data, db, c, None, 16, 0.5, ref)
         profiles = result["profiles"]
         self.assertEqual({name: len(p["pulls"]) for name, p in profiles.items()},

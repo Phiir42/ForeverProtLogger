@@ -1,5 +1,177 @@
 # Changelog
 
+## 2026-12-14: critical strike under Rallying Cry
+
+- Replay the snapshot's melee and Holy crit in recorded pull validation
+  when the snapshot and the pull's opening buffs both show Rallying Cry.
+
+## 2026-12-14: mana on death and replay diagnostics
+
+- Drain mana before the observed Lay on Hands return. Exclude readings
+  at zero health from ending mana comparisons.
+- Separate higher-level enemies and report differences hidden by zero
+  simulated variance in `sim_errors.py`.
+
+## 2026-12-14: inventory review
+
+- List the best displayed comparisons, saved locations, complete set uses
+  and special effects in the PC gear report before selling items.
+
+## 0.5.78
+
+- Recheck equipped items and the active talent configuration after combat
+  without rereading every talent node when the applied talents are unchanged.
+
+## 2026-12-14: simulator organization
+
+- Separate combat rules, encounter inputs and results from the event loop.
+  Existing scripts still import the simulator through `pull_sim`.
+
+## 2026-12-14: absorbed swings and periodic damage
+
+- Keep recorded poison ticks, regeneration and active buffs through the end
+  of historical pulls. Require full absorbs to connect in the diagnostic
+  swing replay.
+
+## 2026-12-14: historical Iron Creed ranks
+
+- Replay Iron Creed mitigation and Holy Strike threat at the rank saved
+  before combat. Identify pulls that fall back to the export's rank.
+
+## 2026-12-14: Exorcism comparisons
+
+- Compare two Exorcism priorities with skipping the spell against an eligible
+  target. Exorcism and Hammer of Justice use the same sampled fights on the PC.
+
+## 0.5.77
+
+- Record readable creature types on target changes and combat entry. The export
+  keeps unambiguous matches to individual attackers for future ability and gear checks.
+
+## 2026-12-14: Hammer of Justice comparisons
+
+- Replay confirmed stun windows on their original targets. The PC report
+  `stun_comparison.py` compares an immediate stun with waiting for Holy Shield
+  and with skipping the cast. It leaves live priorities unchanged.
+
+## 2026-12-14: shared rotation and gear measurements
+
+- One refresh uses the same enemy profiles and cumulative rotation search for the
+  gear and rotation tables. The refresh skips kept exports without a usable snapshot
+  before starting a separate scoring process.
+
+## 0.5.76
+
+- Tooltips identify items used by recommended gear sets. Hold Shift to see the
+  encounter, number of swaps for a combination and the change in survival and threat.
+  Mana comparisons retain the sign of gains and losses smaller than one point.
+
+## 0.5.75
+
+- The rotation panel skips cooldown queries for spells excluded by the target or
+  paired cast. Attacker sampling checks its interval before entering the protected
+  call. The panel reuses target health samples and mana projection functions.
+
+## 2026-12-14: check every optional ability in extended orders
+
+- The rotation search checks both Holy Strike and Consecration when it restores an
+  ability in a tie. An order that fails the cumulative check cannot replace the addon
+  table. The [five-or-more attacker comparison](docs/parser-validation.md#large-pack-priority-14-december-2026)
+  gives the resulting priority and the effect of each removal.
+
+## 2026-12-14: consistent gear comparisons
+
+- The upgrade plan and candidate reports use the tooltip builder's cumulative dungeon
+  enemies, block samples and event simulation corrections. One refresh shares those
+  measurements between reports. The plan separates swaps that change sign between zero
+  and 20 Stamina stacks.
+
+## 2026-12-14: gear values with and without Stamina stacks
+
+- Gear comparisons that gain or lose the five-piece bonus show the total at zero
+  and 20 stacks alongside the usual score. The gear report shows full totals for
+  conditional swaps. These comparisons leave the default ranking unchanged.
+
+## 2026-12-14: Ogre Dominance in pull validation
+
+- Defensive calibration counts direct physical hits that grant or refresh the five-piece
+  bonus, including full blocks and absorbs. Pull validation compares gains and average
+  Stamina with the log and tracks stacks carried between pulls.
+
+## 2026-12-14: Krol'dok Resolve in pull validation
+
+- Defensive calibration separates blocks during the one-second cooldown. Validation
+  simulates the four-piece heal in zones with measured amounts and reports the number
+  of heals, gross healing and effective healing. Live gear scores are unchanged.
+
+## 2026-12-14: armor on delayed swing records
+
+- The replay accepts a unique defender armor reading up to 25 ms after its matching swing,
+  including the last swing in a pull.
+
+## 2026-12-14: replay with recorded enemy swings
+
+- Recorded enemy attacks at the exact end time count before the simulator ends the pull.
+
+- `pull_sim_report.py --validate --swing-check` compares the normal simulation with a second
+  replay that holds known enemy attack outcomes fixed and still computes damage and healing.
+
+## 2026-12-14: health before an opening hit
+
+- The parser restores the damage of an opening enemy spell to starting health when its player
+  reading already includes the hit. The raw reading and observed minimum stay unchanged.
+
+## 2026-12-14: health during replay validation
+
+- Validation uses recent opening health and replays observed 15 or 30 HP increases. It compares
+  minimum health as a fraction of the maximum at the time and counts excluded pulls.
+
+## 2026-12-14: recorded self-healing
+
+- Recorded pulls replay the player's self-directed healing spells and consumables. The simulator
+  recalculates overhealing from current health and reports effective healing against the log.
+
+## 2026-12-14: blocks hidden by absorption
+
+- Both replay reports match shield responses to earlier attacks by the same enemy. A visible block
+  takes priority and one response can confirm at most one absorbed swing.
+
+## 2026-12-14: direct ending mana readings
+
+- Pull validation and simulator error reports compare ending mana only with a recent reading after payment.
+  The validation report lists why it excluded readings.
+
+## 2026-12-14: Righteous Fury during recorded pulls
+
+- The pull simulator applies recorded Righteous Fury gains and removals to threat and melee mitigation.
+  The comparison applies the same changes when estimating threat from recorded hits.
+
+## 0.5.74 (2026-12-14)
+
+- Item tooltips and the gear report show the total value underwater or against a creature type.
+  Each total includes the base score for the same slot.
+
+## 0.5.73 (2026-12-13)
+
+- The rotation panel shares one threat reading per nameplate between attacker counts and party warnings,
+  reads party size once per count and reuses lists for button highlights, cooldowns and follow-up casts.
+
+## 2026-12-13: enemy miss rates in validation
+
+- Pull validation and the simulator error report identify dual wielders from sessions outside the export.
+  Pull validation reports the sample size and whether it fell back to one weapon.
+
+## 2026-12-13: time below the cheapest spell cost
+
+- The simulator counts time until regeneration covers the cheapest paid global cooldown spell, including
+  recovery between events.
+- The pull advice report writes per-pull mana floors to JSON and handles recorded casts with zero threat.
+
+## 0.5.72 (2026-12-13)
+
+- Trimmed snapshots keep spell IDs. The exporter uses them to exclude archived ranks absent from that snapshot.
+- The mana report separates inferred ranks from observed ranks and distinguishes missing casts from failed matches.
+
 ## 0.5.71 (2026-12-14)
 
 - Item tooltips and `/fpl gear` show scores built for an earlier level, gear or talents, with a note that they

@@ -171,6 +171,28 @@ def healed(case):
     return sheet, replace(enc, healer=incoming_healing.GROUP_HEALER), start
 
 
+def finite_setup(ch, weighted, band):
+    """Calibrate the sheet against complete rosters with reproducible deaths."""
+    level = ch.char["LEVEL"]
+    summary = enemy_health.summary_for(weighted, level, band)
+    if not summary or any("sides" not in e for s in summary["shapes"] for e in s["roster"]):
+        return None
+    fight = dict(ch.fight, **summary["fight"])
+    fight.update(MOB_ARMOR=rt.af.mob_armor(fight["MOB_LVL"]), N_MOBS=summary["mobs"],
+                 BEHIND=ch.model.SCENARIOS[1][1]["BEHIND"] if band == "1 attacker" else ch.model.FIGHT["BEHIND"])
+    base = gc.calibrated(replay.setup_for(ch, fight)[0], summary)
+    return summary, fight, base
+
+
+def qualifying_cases(weighted, band, summary, fight, base):
+    """Keep the recorded party damage and the level weight of every complete pull."""
+    return [(weight, healed(gc.dynamic_case(base, fight, history.pull_shape(
+            dict(pull, roster=pull["enemies"]), summary["start"]))))
+            for weight, pull in weighted
+            if history.band_of(pull) == band and enemy_health.complete(pull)
+            and enemy_health.reproducible(pull)]
+
+
 def refine(ch, sessions, cumulative):
     """Only trash bands with verified multi-session HP and recorded geometry can replace an order. Every pull is
     played with the group healer: a dungeon pull of 2 or more attackers had one in most logs
@@ -180,13 +202,10 @@ def refine(ch, sessions, cumulative):
     for band, row in cumulative["bands"].items():
         if band not in gear.PACKS or row["faults"] or row["choice"]["crusader"]:
             continue
-        summary = enemy_health.summary_for(weighted, level, band)
-        if not summary or any("sides" not in e for s in summary["shapes"] for e in s["roster"]):
+        finite = finite_setup(ch, weighted, band)
+        if finite is None:
             continue
-        fight = dict(ch.fight, **summary["fight"])
-        fight.update(MOB_ARMOR=rt.af.mob_armor(fight["MOB_LVL"]), N_MOBS=summary["mobs"],
-                     BEHIND=ch.model.SCENARIOS[1][1]["BEHIND"] if band == "1 attacker" else ch.model.FIGHT["BEHIND"])
-        base = gc.calibrated(replay.setup_for(ch, fight)[0], summary)
+        summary, fight, base = finite
         cases = [(1., healed(gc.dynamic_case(base, fight, shape))) for shape in summary["shapes"]]
         if not set(row["choice"]["priority"]) <= base.spells.keys():
             continue
@@ -197,11 +216,7 @@ def refine(ch, sessions, cumulative):
             # Include every qualifying pull once with its own level weight. A duration
             # sample can overrepresent an atypical starting balance or kill time.
             if not memo:
-                memo.append([(weight, healed(gc.dynamic_case(base, fight, history.pull_shape(
-                    dict(pull, roster=pull["enemies"]), summary["start"]))))
-                    for weight, pull in weighted
-                    if history.band_of(pull) == band and enemy_health.complete(pull)
-                    and enemy_health.reproducible(pull)])
+                memo.append(qualifying_cases(weighted, band, summary, fight, base))
             return memo[0]
 
         def confirm(initial, selected, qualifying=qualifying, cases=cases):

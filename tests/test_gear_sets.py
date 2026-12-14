@@ -28,7 +28,7 @@ class GearSets(unittest.TestCase):
         self.items["equipped"].append(item("Old boots", "INVTYPE_FEET", 8, item_id=15, Stamina=6))
         self.items["bank"].append(item("Boots", "INVTYPE_FEET", item_id=16, Stamina=5))
         for candidate in [*self.items["bags"], *self.items["bank"]]:
-            candidate.update(set_id=77, set_name="Test", set_lines=[
+            candidate.update(link=f"item:{candidate['item_id']}", set_id=77, set_name="Test", set_lines=[
                 dict(text="(3) Set: Stamina", stats={"Stamina": 20})])
         plan = self.score()
         self.assertTrue(plan["exact"])
@@ -37,6 +37,17 @@ class GearSets(unittest.TestCase):
         self.assertEqual(plan["objectives"]["survival"]["slots"], plan["slots"])
         self.assertEqual(plan["objectives"]["damage"]["slots"], [])
         self.assertEqual(sum("Gain Test" in line for line in plan["lines"]), 1)
+        import build_item_scores as scores
+        uses = scores.selected_loadouts([dict(label="Boss", gear=plan)])
+        self.assertEqual(set(uses), {scores.item_key(f"item:{i}") for i in (12, 13, 16)})
+        self.assertIn("balanced", uses[scores.item_key("item:13")]["summary"])
+        self.assertIn("Boss, survival set (3 swaps)", uses[scores.item_key("item:12")]["details"][1])
+        self.assertNotIn("selected", plan)
+
+    def test_small_mana_changes_retain_the_sign(self):
+        import gear_sets
+        self.assertEqual([gear_sets.mana_change(n) for n in [0, .001, -.001, .2, -1.4, 100]],
+                         ["unchanged", "up by less than 0.1", "down by less than 0.1", "+0.2", "-1.4", "+100"])
 
     def test_limited_search_keeps_full_sets_and_reports_the_limit(self):
         from unittest.mock import patch

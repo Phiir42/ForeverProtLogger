@@ -82,7 +82,7 @@ described by [Diátaxis](https://diataxis.fr/) and GitHub's
 ## Addon cost
 
 The addon runs in the game's frame loop, so its work per minute is measured, not estimated.
-`tests/measure_scenarios.py` plays five scenarios in the mock and counts the Lua lines the addon runs and the
+`tests/measure_scenarios.py` plays six scenarios in the mock and counts the Lua lines the addon runs and the
 kilobytes its handlers allocate. These are relative figures from the mock, not frame time on the client.
 
 | Scenario, 60 s | Lines at 0.5.68 | Lines at 0.5.69 | KB at 0.5.68 | KB at 0.5.69 |
@@ -112,7 +112,5 @@ such call; on those, the pull ran 236,900 lines and 877 KB on 10 December (`9595
   by event for "Encounter trials" and "Dungeon alternatives". Moving the first group to the pull simulator
   changes results and needs its own comparison on recorded runs.
 - `CHANGELOG.md` entries before 0.5.8 run to several thousand characters each, longer than the rule above allows.
-- `workflow/HANDOFF.md` carries a list of in-game checks for builds 0.5.14 to 0.5.59 that belongs in
-  `workflow/IN_GAME_CHECKS.md`.
 - `docs/parser-validation.md` has about 120 dated sections in one file.
 - `pipeline/parse_combatlog.py`, `pipeline/rotation_report.py` and `model/pull_sim.py` exceed 1,000 lines.

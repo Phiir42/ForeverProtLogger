@@ -16,6 +16,17 @@ def sessions(**kinds):
 
 
 class DualWield(unittest.TestCase):
+    def test_replay_excludes_entire_sessions_including_archived_logs(self):
+        history = sessions(other=dict(Monk=(4540, 150, 36)), empty={})
+        history.update({"2026-12-12T15:22:09": {}, "2026-11-07T21:35:48": {}})
+        data = dict(per_pull=[dict(log="WoWCombatLog-121226_152209.txt"),
+                              dict(log=None, skip="not in the logs"),
+                              dict(log="Archive-WoWCombatLog-110726_213548.txt")])
+        self.assertEqual(ep.replay_sample(history, data), {"other": history["other"]})
+        data["per_pull"].append(dict(log="unknown"))
+        self.assertEqual(ep.replay_sample(history, data), {})
+        self.assertEqual(len(history), 4)
+
     def test_the_misses_decide_or_leave_it_open(self):
         self.assertIs(ep.dual_wield(273, 70, 0.07), True)       # Gelihast: 25.6%
         self.assertIs(ep.dual_wield(757, 57, 0.07), False)      # Krol'dok Brute: 7.5%

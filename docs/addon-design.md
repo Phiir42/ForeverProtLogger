@@ -233,7 +233,8 @@ dropped.
 Older ones are slimmed (`slim = true`): `spellbook`, all `tooltip` lists, `bags`, raw item
 `link`s and unranked talent nodes are removed; `header`, `stats`, `auras` (without
 tooltips), `talents` (ranked nodes, without descriptions) and `equipped` (item strings,
-names, stats) stay, so gear and level history remain.
+names, stats) stay, so gear and level history remain. The addon resolves shared spellbooks before
+removing them and keeps the numeric spell IDs as one comma-separated string in `spell_ids`.
 
 **Shared sections:** when a snapshot is stored, each of its predecessor's `spellbook`, `talents`, `equipped` and
 `bags` that is exactly equal (compared as JSON text, `v_*` keys included) is replaced in the predecessor by

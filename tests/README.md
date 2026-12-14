@@ -56,7 +56,7 @@ expects.
 | `test_fpl_refresh.py` | `pipeline/fpl_refresh.py`: choosing the run and the reference export, installing the tables, the upgrade plan step, and the watcher's retries, step timeouts and file-error guards. |
 | `test_docs_flags.py` | Every command-line flag of a pipeline script is described in `docs/pc-tools.md` under the heading that names the script. |
 | `test_import_paths.py` | The pipeline and model modules the tests import come from this checkout. |
-| `local_data.py` | Where tests that read recorded data find the SavedVariables (`inputs\sv-pinned\` first), and the skip message when a snapshot they need is slimmed. |
+| `local_data.py` | Tests use `inputs\sv-pinned\` first. The Zul'Farrak rotation comparison also checks `inputs\sv-backup\ForeverProtLogger*.lua` for one save containing both complete snapshots with matching IDs, hashes and character GUID. |
 | `checkout_paths.py` | Puts this checkout's `tests/`, `pipeline/` and `model/` first on the import path; test modules that import pipeline or model code import it first. |
 | `measure_cost.py`, `measure_scenarios.py` | Not tests: scripts that count the addon's Lua work and allocation in the mock, run as `.venv\Scripts\python.exe tests\measure_cost.py`. |
 | `fixtures/sv_v1_real.lua` | A real schema-1 SavedVariables file written by the client. |

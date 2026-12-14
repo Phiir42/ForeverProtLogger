@@ -237,6 +237,15 @@ class Band:
         per_second = len(self.shapes) / self.seconds          # mana per pull to mana per second of combat
         for r in rows:
             r["value"] = r["threat"] - mana_value * r["spend"] * per_second
+        # Adding Holy Strike can change the cost of keeping Consecration, and vice versa.
+        # Both single removals already occur in the search. Check them before accepting
+        # an extension outside the original survival tolerance.
+        lookup = {(tuple(r["priority"]), r["reserve"], r["crusader"]): r for r in rows}
+
+        def consistent(row):
+            without = {name: lookup[removal(row, name)] for name in (GROUND, STRIKE) if name in row["priority"]}
+            return not faults(row, without, self.at(1).actions, mana_value * per_second)
+
         top = max(r["value"] for r in safe)
         tied = [r for r in safe if r["value"] >= top - abs(top) * VALUE_TOLERANCE]
         best = min(tied, key=lambda r: (-len(r["priority"]), round(r["taken"], 6), r["priority"].index(SHIELD) if SHIELD in r["priority"]
@@ -250,19 +259,24 @@ class Band:
             longer = [r for r in rows if r["crusader"] == best["crusader"]
                       and len(r["priority"]) == len(best["priority"]) + 1 and set(best["priority"]) < set(r["priority"])
                       and r["taken"] <= best["taken"] * (1 + TAKEN_TOLERANCE)
-                      and r["value"] >= best["value"] - abs(best["value"]) * VALUE_TOLERANCE]
+                      and r["value"] >= best["value"] - abs(best["value"]) * VALUE_TOLERANCE
+                      and consistent(r)]
             if not longer:
                 return best, rows, least
             best = max(longer, key=lambda r: (r["value"], -r["taken"]))
 
     def without(self, best, name):
         """The chosen order with one ability removed: what that ability is worth in this band."""
-        names = [n for n in best["priority"] if n != name and not (name == JUDGE and n == SWIFT)]
-        reserve = best["reserve"] and GROUND in names and SHIELD in names
-        crusader = best["crusader"] and name not in (CRUSADER, JUDGE, FURY)
-        if not crusader:
-            names = [n for n in names if n != CRUSADER]
-        return self.total(names, reserve, crusader)
+        names, reserve, crusader = removal(best, name)
+        return self.total(list(names), reserve, crusader)
+
+
+def removal(row, name):
+    """The matching order after removing an ability and its dependent rules."""
+    crusader = row["crusader"] and name not in (CRUSADER, JUDGE, FURY)
+    names = tuple(n for n in row["priority"] if n != name and not (name == JUDGE and n == SWIFT)
+                  and (crusader or n != CRUSADER))
+    return names, row["reserve"] and GROUND in names and SHIELD in names, crusader
 
 
 def ground_price(rows, seconds):

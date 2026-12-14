@@ -116,6 +116,11 @@ local function auraRunning(a) return type(a) == "table" and type(a.running) == "
 local STATE, EMPTY = {}, { empty = true }
 -- rule -> ready time and rule -> usable code for the refresh in progress, emptied when the next one starts
 local COOLDOWNS, USABLES = {}, {}
+-- Only strings reach the view. R.glow consumes its list before returning.
+local GLOWING, TIMERS, NO_BUFFS = {}, {}, {}
+local REASONS = { speed="Damage priority", sustain="Save mana for next pull", survival="Damage prevention",
+                  threat="Threat priority" }
+local JUDGEMENTS = { JUDGE, SWIFT }
 
 local function draw(state)
     if not R.view then return end
@@ -140,9 +145,10 @@ end
 
 -- The current and peak attacker counts and boss flag, at most every half second. The event frame's OnUpdate calls
 -- it too, so it goes on while the display is hidden.
-function R.sample()
-    local now = GetTime()
-    if R.pull and data() and now - (R.engaged_time or 0) >= 0.5 then
+R.sampleInterval = 0.5
+function R.sample(now)
+    now = now or GetTime()
+    if R.pull and now - (R.engaged_time or 0) >= R.sampleInterval and data() then
         if hasTarget() then
             R.lifetime(now)
             R.pressure(now)
@@ -447,14 +453,16 @@ function R.refresh()
         end
     end
     -- Aura changes can be made during a pull. Other self-buffs and opening seals are for before combat.
-    local glowing, buffs = { pick }
+    local glowing, buffs = GLOWING
+    for j = #glowing, 1, -1 do glowing[j] = nil end
     if R.pull then
+        glowing[1] = pick
         R.prep = nil
         if pick and R.pair and not R.lost then glowing[#glowing + 1] = R.pair end
         local switch = combatAura(profile, why)
         if switch then glowing[#glowing + 1] = switch end
         -- Righteous Fury or a blessing that was due when the pull began stays due until it is cast.
-        for _, name in ipairs(R.rebuff or {}) do glowing[#glowing + 1] = name end
+        for _, name in ipairs(R.rebuff or NO_BUFFS) do glowing[#glowing + 1] = name end
     else
         local okB, need = pcall(R.buffs, profile)
         buffs = okB and need or {}
@@ -469,7 +477,8 @@ function R.refresh()
         if not okB then R.glow_error = tostring(need) end
         -- With a living enemy targeted, the next ability glows beside the missing self-buffs.
         if pick and (opening or hasTarget()) then
-            glowing = { pick }
+            glowing = GLOWING
+            glowing[1] = pick
             for _, buff in ipairs(buffs) do glowing[#glowing + 1] = buff end
         end
         if plain and not casting and not opening and #buffs > 0 then nextText:SetText("Before the pull: " .. table.concat(buffs, ", ")) end
@@ -525,12 +534,12 @@ function R.refresh()
     if R.pull and R.objective and not R.lost and not casting then
         local reason = R.reason or R.mode or (pick == WISDOM and "Recover mana")
             or (pick == CRUSADER and "Increase Holy damage")
-            or ({speed="Damage priority", sustain="Save mana for next pull", survival="Damage prevention",
-                threat="Threat priority"})[R.objective]
+            or REASONS[R.objective]
         st.advisor = objectives[R.objective] .. "   " .. reason
         if R.history then st.advisor = st.advisor .. " (" .. R.history .. " kills)" end
         st.budget, st.lead, st.preview = R.budget, R.lead, R.preview
-        local now, timers = GetTime(), {}
+        local now, timers = GetTime(), TIMERS
+        for j = #timers, 1, -1 do timers[j] = nil end
         for _, name in ipairs(profile.priority) do
             local rule = d.spells[name]
             if rule then
@@ -555,7 +564,7 @@ function R.refresh()
         if p.loose then
             local now = GetTime()
             local ready
-            for _, name in ipairs({ JUDGE, SWIFT }) do
+            for _, name in ipairs(JUDGEMENTS) do
                 local rule = d.spells[name]
                 if rule and not onCooldown(name, rule, now) then ready = ready or name end
             end

@@ -130,6 +130,14 @@ class DefenseEvidence(unittest.TestCase):
                  (2, BLOCK), (4, BLOCK), (4.08, BLOCK), (4.09, f"{REFUND},{advanced(1000)},40,0,0"))
         self.assertEqual((c["refund_n"], c["refund"]), (2, 1))
 
+    def test_resolve_cooldown_begins_on_the_triggering_block(self):
+        attacks = [(t, True, "block", True, {}, 4) for t in (1, 1.5, 2, 2.999, 4)]
+        counts = Counter()
+        dc.match_attacks(attacks, dict(resolve=[1.025, 2.025, 4.025]), counts)
+        self.assertEqual((counts["resolve_n"], counts["resolve"]), (5, 3))
+        self.assertEqual((counts["resolve_ready_n"], counts["resolve_ready"]), (3, 3))
+        self.assertEqual((counts["resolve_cooling_n"], counts["resolve_cooling"]), (2, 0))
+
     def test_gear_trials_require_own_effects_and_current_record(self):
         info = INFO
         for item, replacement in zip((10763, 10711, 7718, 6125, 3844), sorted(dc.SET)):
@@ -140,6 +148,23 @@ class DefenseEvidence(unittest.TestCase):
         c = scan((0, info), (1, hit), (1.01, resolve.replace(PLAYER, ALLY, 1)),
                  (1.02, stack.replace(PLAYER, ALLY, 1)), (2, hit), (2.01, resolve), (2.02, stack))
         self.assertEqual((c["resolve_n"], c["resolve"], c["stack_n"], c["stack"]), (2, 1, 2, 1))
+
+    def test_ogre_counts_contact_at_zero_damage_and_a_refresh_at_the_cap(self):
+        info = INFO
+        for item, replacement in zip((10763, 10711, 7718, 6125, 3844), sorted(dc.SET)):
+            info = info.replace(f"({item},", f"({replacement},")
+        dose = f"SPELL_AURA_APPLIED_DOSE,{PLAYER},{PLAYER},1324308,Ogre Dominance,1,BUFF,20"
+        refresh = f"SPELL_AURA_REFRESH,{PLAYER},{PLAYER},1324308,Ogre Dominance,1,BUFF"
+        physical = f"SPELL_DAMAGE,{MOB},{PLAYER},123,Strike,1,100,150,-1,1,nil,50,nil,nil,nil,nil"
+        c = scan((0, info), (1, BLOCK), (1.01, dose), (1.011, refresh), (2, BLOCK),
+                 (4, BLOCK.replace("BLOCK", "ABSORB")), (4.03, refresh),
+                 (6.9, physical), (7, physical), (7.04, refresh),
+                 (10, physical.replace("Strike,1,", "Bolt,8,")),
+                 (11, physical.replace("SPELL_DAMAGE", "SPELL_PERIODIC_DAMAGE")),
+                 (12, BLOCK.replace("BLOCK", "PARRY")))
+        self.assertEqual((c["ogre_ready_n"], c["ogre_ready"]), (3, 3))
+        self.assertEqual((c["ogre_prevented_n"], c["ogre_prevented"]), (2, 2))
+        self.assertEqual((c["ogre_cooling_n"], c["ogre_cooling"]), (2, 0))
 
     def test_invalid_damage_does_not_stop_later_trials(self):
         c = scan((0, INFO), (1, f"SWING_DAMAGE,{MOB},{PLAYER},bad"),

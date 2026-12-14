@@ -6,15 +6,46 @@ was checked, what remains open, and the next action. Link to the relevant
 diff, issue, or project document. Remove the entry when the work is resolved.
 See the [shared instructions](../AGENTS.md) for review and test conventions.
 
-## Branch `codex/integration` (PR 80), 13 December 2026
+## Current integration, 14 December 2026
 
-### 0.5.67 mana observations for Claude
+Resume in `C:\CharacterExport` on `codex/integration`. OpenAI Codex
+implemented and self-reviewed the changes from `f0092d6` through
+`7ceb0df` and the Rallying Cry crit replay committed as `46a8bb7`.
+Claude Code reviewed `f0092d6..46a8bb7` on 14 December 2026 against
+the survival objective order, the rule that scores and advice are never
+blanked, addon CPU and memory, and chat output. It found no defect to
+fix. A consistency fault in a cumulative rotation band now fails the
+rotation step, so the refresh keeps all installed tables, including the
+gear scores, until the fault clears. All four bands passed on the
+01:32 refresh. The full suite passed 1,699 tests without skips. Ruff and
+Luacheck passed. The Zul'Farrak test found a matching
+intact backup. The installed addon is 0.5.78 at `2cbbba4`, with all 24
+manifest and binding files verified, including the three generated tables.
+The scheduled refresh was restarted from this checkout and the PC gear
+report was regenerated. No live session has tested this installation.
 
-Resume in `C:\CharacterExport` on `codex/integration`. Codex implemented
-and deployed 0.5.67 in the commit titled `Record mana affordability for combat log validation`
-with parent `5bc6f85`. Review that commit with `git show :/Record.mana.affordability`,
-including `pipeline/mana_probe.py`, `tests/test_mana_probe.py` and
-`docs/model/hidden-mana.md`.
+- Follow [the client checks](IN_GAME_CHECKS.md) after reload. Compare
+  the saved ranks, creature types and talent changes with the game.
+  Inspect the five-attacker reserve and item set comparisons on actual gear.
+- Recheck the [pack order](../docs/parser-validation.md#large-pack-priority-14-december-2026)
+  against a new at-level run. The order and gear tables use the shared
+  cumulative search. `pipeline/live_encounters.py` checks complete pulls.
+  The [conditional comparisons](../docs/pc-tools.md#conditional-abilities-ability_comparisonpy-exorcism_comparisonpy-stun_comparisonpy)
+  do not add a live priority. Obtain successful rank 4 Exorcism casts and
+  verify target eligibility before using them for recommendations.
+- For a new capture, run `pipeline/pull_sim_report.py --validate --swing-check`
+  with the export and compare normal rolls with known outcomes.
+  [Combat rules](../model/pull_rules.py) and [event timing](../model/pull_sim.py)
+  have separate modules. Keep current gear and order comparisons independent
+  of observed outcomes. Use [simulator errors](../docs/pc-tools.md#simulator-error-by-mechanic-sim_errorspy)
+  to separate discrepancies by enemy level. Record evidence in
+  [parser validation](../docs/parser-validation.md).
+
+### Combat mana observations
+
+The [first observations](../docs/parser-validation.md#spell-ids-after-snapshot-trimming-13-december-2026)
+through pull 404 lack stable readings bracketing the affordability checks.
+Check a new save before changing reserve logic.
 
 Chris wants to validate mana affordability before using it to change Wisdom,
 Judgement, Consecration or Sustain recommendations. The recorder in
@@ -39,14 +70,6 @@ shortage flag alone cannot establish affordability. Record results in
 is which thresholds, if any, support the reserve checks in
 `RotationAdvice.lua`. Verify again after rank or cost changes.
 
-Codex self-reviewed the changes and verified the installed manifest and
-24 file hashes. Ruff and Luacheck passed. The full suite ran 1,587 tests
-with one skip because the pinned save has a slimmed snapshot 2. The
-Zul'Farrak comparison passed separately with the intact 9 December backup.
-All four mana tests passed. A mock pull survived a SavedVariables round
-trip. The configured save predates the probes. No independent review or
-live 0.5.67 observations yet.
-
 ### Prior work on [PR 80](https://github.com/Phiir42/ForeverProtLogger/pull/80)
 
 Codex implemented and self-reviewed two commits on Claude's `7ef9138`.
@@ -59,86 +82,14 @@ Review `7ef9138..64f49a7` before merging. Commit `5bc6f85` updated the handoff.
   Keep missing items in Options. Mithril Head Trout works with the existing advice table.
   See [prep and talents](../docs/user-guide.md#prep-and-talents) and `tests/test_prep_inventory.py`.
 
-Before 0.5.67, Codex deployed 0.5.66 and verified the installed manifest and 24 files. The Lua mock showed seven
-trout with the installed advice table. The full suite ran 1,583 tests with one skip because the pinned
-save lacks a complete snapshot #2. The skipped rotation comparison passed separately with the intact
-9 December backup. Ruff and Luacheck passed. No live client check or independent review yet.
-
 After Chris reloads the UI, verify the [0.5.66 checks](IN_GAME_CHECKS.md) in the Forever client,
 including the solo reminders, active buff suppression and the missing-items popup above Settings.
 
 The defense calibration and related fits still need to account for the share of incoming swings
 from behind. See [open work](#open-work).
 
-## Checks named by builds 0.5.14 to 0.5.59
-
-Codex built these on 11 and 12 December; the work is committed on `codex/integration` and the [changelog](../CHANGELOG.md) describes each build. Each line is the check its build asked for, newest first. None is recorded as done. A line without a version belongs to a script or model change between builds.
-
-- 0.5.59: Check `/fpl threat` after the next party pull. Evidence: [selected target aggro losses](../docs/parser-validation.md#selected-target-aggro-losses-12-december-2026).
-- 0.5.58: Check the first live party reads after reload. Evidence: [threat changes between samples](../docs/parser-validation.md#threat-changes-between-samples-12-december-2026).
-- 0.5.57: Check tanking flag availability during live party combat. Evidence: [threat recovery with hidden amounts](../docs/parser-validation.md#threat-recovery-with-hidden-amounts-12-december-2026).
-- 0.5.56: Check live hold behavior when mana, threat and target identity are readable. Evidence: [Wisdom hold after healing](../docs/parser-validation.md#wisdom-hold-through-a-health-reset-12-december-2026).
-- Compare discrete returns near the cap when native overflow becomes available. Evidence: [Wisdom overflow](../docs/parser-validation.md#wisdom-returns-near-the-mana-cap-12-december-2026).
-- Check gross versus usable Wisdom returns near the mana cap before changing the seal planner. Evidence: [first-tick report](../docs/parser-validation.md#consecration-first-tick-coverage-12-december-2026).
-- Check first damage ticks for evidence that judged enemies were actually inside Consecration. Evidence: [multi-target Wisdom report](../docs/parser-validation.md#consecration-and-multiple-judgements-of-wisdom-12-december-2026).
-- 0.5.55: Check the first live paired Consecration after reload for the original and latest ranks. Evidence: [paired rank diagnostics](../docs/parser-validation.md#consecration-rank-on-paired-hints-12-december-2026).
-- Compare the next low-mana pairs against actual addon hints before changing live pairing rules. Evidence: [mana for adjacent Judgements](../docs/parser-validation.md#mana-for-adjacent-judgements-12-december-2026).
-- 0.5.54: Check live rank advice when cooldown fields are hidden after a reload. Evidence: [Holy Shield reserve after reload](../docs/parser-validation.md#holy-shield-reserve-after-reload-12-december-2026).
-- Compare errors and later failures on the next independent run before changing live timing. Evidence: [recovery timing across a full schedule](../docs/parser-validation.md#recovery-timing-across-a-full-schedule-12-december-2026).
-- Check whether the next independent recording also shows excess recovery in long intervals before changing the replay. Evidence: [mana gap before Holy Shield](../docs/parser-validation.md#mana-gap-before-holy-shield-12-december-2026).
-- Compare Holy Shield payments on another recording with more than one isolated sample. Evidence: [confirmed discounts](../docs/parser-validation.md#discounts-at-aura-interval-boundaries-12-december-2026).
-- 0.5.53: Check the next at-level pack with balanced scores and confirm recent cast payments against player readings. Evidence: [mana and duration of aura intervals](../docs/parser-validation.md#mana-and-duration-of-aura-intervals-12-december-2026).
-- 0.5.53: Check the next at-level pack for aura changes and compare the recorded count with the native timeline. Evidence: [trash aura scores](../docs/parser-validation.md#trash-aura-scores-by-attacker-count-12-december-2026).
-- 0.5.52: Check the green border on button 1 after the next client reload. Evidence: [Consecration macro border](../docs/parser-validation.md#consecration-macro-border-12-december-2026).
-- Check the estimate on the next large trash pull, especially any attackers with only one recorded event. Evidence: [trash attacker overlap](../docs/parser-validation.md#trash-attacker-overlap-12-december-2026).
-- 0.5.51: Check the measured aura scores against new boss fights with adds. Evidence: [overlapping attackers](../docs/parser-validation.md#overlapping-attackers-12-december-2026).
-- 0.5.50: Check the next live named boss pull with multiple attackers for the aura source. Evidence: [combat aura selection with adds](../docs/parser-validation.md#combat-aura-selection-with-adds-12-december-2026).
-- 0.5.49: Compare the recommendations after more multi-attacker kills. Evidence: [gear scores with adds](../docs/parser-validation.md#gear-scores-for-boss-pulls-with-adds-12-december-2026).
-- Compare future boss-only forecasts after reload. Evidence: [single-boss timing](../docs/parser-validation.md#single-boss-timing-samples-12-december-2026).
-- 0.5.48: Check live encounter end events and remaining counts. Evidence: [remaining attackers](../docs/parser-validation.md#remaining-attackers-after-a-boss-12-december-2026).
-- 0.5.47: Confirm profile selection after the next live instance transfer. Evidence: [instance changes](../docs/parser-validation.md#instance-changes-and-named-bosses-12-december-2026).
-- Check the results on an independent run before recommending a revised order. Evidence: [order selection at delayed inputs](../docs/parser-validation.md#selecting-priorities-with-input-delays-12-december-2026).
-- Check whether alternative spell orders improve results at measured input delays before changing the installed priority. Evidence: [priority cast spacing](../docs/parser-validation.md#priority-cast-spacing-12-december-2026).
-- 0.5.46: Check later paired cast records against the next dungeon log. Evidence: [native cast spacing](../docs/parser-validation.md#native-cast-spacing-12-december-2026).
-- 0.5.45: Check the next saved pair records against native cast times. Evidence: [paired cast observations](../docs/parser-validation.md#paired-cast-observations-12-december-2026).
-- 0.5.44: Compare the next live paired recommendations with the active profile. Evidence: [paired spell priority](../docs/parser-validation.md#paired-spell-priority-12-december-2026).
-- 0.5.43: Check the next live pull for readable cost and usability fields. Evidence: [paid pairs with hidden mana](../docs/parser-validation.md#paid-pairs-with-hidden-mana-12-december-2026).
-- 0.5.42: Check actual rank advice after learning Rank 4. Evidence: [new rank checks](../docs/parser-validation.md#consecration-after-learning-a-rank-12-december-2026).
-- 0.5.41: Check the panel after a client reload if a number-row shortcut is intercepted. Evidence: [shortcut conflicts](../docs/parser-validation.md#consecration-shortcut-conflicts-12-december-2026).
-- Compare the next independent run before adopting periodic recovery. Evidence: [periodic spirit recovery](../docs/parser-validation.md#periodic-spirit-recovery-12-december-2026).
-- Test whether a model with periodic mana updates predicts the observed payment balances across runs before changing rotation decisions. Evidence: [mana after paid casts](../docs/parser-validation.md#mana-after-paid-casts-12-december-2026).
-- Check whether the excess at payment persists into the first later reading using spells with validated costs. Evidence: [mana readings at paid casts](../docs/parser-validation.md#mana-readings-at-paid-casts-12-december-2026).
-- Compare the final step into paid casts with intermediate samples across the four runs before changing spirit recovery. Evidence: [recovery around five seconds](../docs/parser-validation.md#recovery-around-five-seconds-12-december-2026).
-- Check the selected run in `last-refresh.md` after a level change.
-- Check `last-refresh.md` after the next real save failure.
-- 0.5.40: Check later live forecasts before changing aggro decisions. Evidence: [party threat forecasts](../docs/parser-validation.md#party-threat-forecasts-12-december-2026).
-- 0.5.39: Check actual casts in the next saved diagnostics. Evidence: [Consecration hint comparisons](../docs/parser-validation.md#consecration-hint-comparisons-12-december-2026).
-- Compare the simulation's mixed ranks with future live casts.
-- 0.5.37: Check the first eligible partial-mana forecast against native balances when available. Evidence: [opening mana forecasts](../docs/parser-validation.md#opening-mana-forecasts-12-december-2026).
-- 0.5.36: Check `reads.opening_mana` and the resulting spend estimate on future dungeon pulls. Evidence: [starting mana for objectives](../docs/parser-validation.md#starting-mana-for-objectives-12-december-2026).
-- 0.5.35: Compare live mana spending on a later run. Evidence: [objective plan duration](../docs/parser-validation.md#objective-plan-duration-12-december-2026).
-- 0.5.34: Check the live diagnostic on the next rank change. Evidence: [Consecration rank changes](../docs/parser-validation.md#consecration-rank-changes-12-december-2026).
-- Check damage coverage on a higher-damage session before revising the talent optimizer's uptime estimate. Evidence: [Iron Creed timing](../docs/parser-validation.md#iron-creed-timing-12-december-2026).
-- Check the percentage estimate at a different armor baseline when recorded. Evidence: [Inspiration armor](../docs/parser-validation.md#inspiration-armor-12-december-2026).
-- 0.5.33: Check the panel hint in combat and compare armor on another matched pair with Inspiration. Evidence: [macro hints and temporary buffs](../docs/parser-validation.md#macro-hints-and-temporary-buffs-12-december-2026).
-- 0.5.31: Confirm live pre-pull recommendations when a blessing is missing or near expiration. Evidence: [blessing comparisons](../docs/parser-validation.md#blessing-comparisons-12-december-2026).
-- 0.5.30: Confirm the live highlight after reload. Evidence: [macro spell IDs](../docs/parser-validation.md#macro-spell-ids-12-december-2026).
-- Check the 0.15 s scenario on the next independent run before changing live recommendations. Evidence: [spirit recovery sensitivity](../docs/parser-validation.md#spirit-recovery-sensitivity-12-december-2026).
-- Check the remaining Holy Shield shortfall against another run before changing regeneration timing. Evidence: [spell affordability and expired buffs](../docs/parser-validation.md#spell-affordability-and-expired-buffs-12-december-2026).
-- 0.5.28: After reload, `/fpl rotation check 1` shows active and configured key actions. Evidence: [action binding checks](../docs/parser-validation.md#action-binding-checks-12-december-2026).
-- 0.5.26: Check the next save for `reads.ground_reserve` alongside `reads.ground_macro`. Evidence: [Holy Shield reserve rule](../docs/parser-validation.md#holy-shield-reserve-checks-12-december-2026).
-- 0.5.25: After the next save with 0.5.25 loaded, check `inputs/auto/accuracy.md` for the last count and macro indicators. Evidence: [recap diagnostics](../docs/parser-validation.md#pull-recap-and-macro-diagnostics-12-december-2026).
-- 0.5.24: After reload, check whether the client exposes the macro text and shows SHIFT and CTRL on the player's action bar. Evidence: [Consecration macro checks](../docs/parser-validation.md#consecration-macro-button-12-december-2026).
-- After a player reload and a new pull, check the saved addon version, `usable_mana`, `stance_forms`, enemy count, opener and aura changes.
-- Check the next mixed-haste run with an intact snapshot for changes in the selected execute window. Evidence: [Hammer timings](../docs/parser-validation.md#hammer-of-wrath-by-pull-haste-12-december-2026).
-- Check the next isolated Gelihast pull for the history indicator after reload. Evidence: [Geilhast encounter times](../docs/parser-validation.md#geilhast-encounter-times-12-december-2026).
-- 0.5.20: After the player reloads, check for `duration.planSpend` from `Rotation.lua` and objective errors in `inputs/auto/accuracy.md`. Evidence: [opening mana estimates](../docs/parser-validation.md#opening-mana-estimates-12-december-2026).
-- 0.5.19: Check the next client save for rank-specific spell IDs and combat mana visibility after reload. Evidence: [Consecration ranks](../docs/parser-validation.md#consecration-ranks-12-december-2026).
-- Check the next dungeon save for readings on the new build.
-- 0.5.16: Check the empty aura reminder and stance highlight on the client after reload.
-- The client still needs to confirm this during Hammer of Wrath and confirm that the aura highlight persists until switching. Check the next save for current cast, channel and aura visibility before changing fallback behavior.
-- 0.5.14: After the client reloads, check the opening profiles, revised forecasts and offline mana comparisons in `inputs/auto/accuracy.md`. Evidence: [advisor duration matches](../docs/parser-validation.md#advisor-duration-matches-12-december-2026).
-- After a party run on this build, inspect the saved rotation reads and the live advisor section of the accuracy report for target health, party threat and power coverage. Compare the timing of the first regeneration samples after five seconds with `pipeline/mana_audit.py` before changing the spirit model in `model/rotation_search.py`.
+See [in-game checks](IN_GAME_CHECKS.md) for client verification and the
+measurements requested by earlier builds.
 
 ## Open work
 
@@ -173,7 +124,7 @@ mitigation and the Krol'dok four-piece bonus. The
   53 to 55, Sacred Arbiter at 56, Deflection at 57 to 60. Open: (1) `rotation_theory.rules_for` does not apply a
   saved Shieldsworn (the spellbook's Holy Strike cooldown is the base one); `talent_path.build_rules` applies it
   itself, and `rotation_report.py` will need the same once the talent is taken at 52. (2) Assumed, not measured:
-  Iron Creed's damage reduction at ranks 2 and 3 (2% per rank, the figure measured for rank 1;
+  Iron Creed's damage reduction at rank 3 (2% per rank measured at ranks 1 and 2,
   `--iron-creed-reduction 5` is the other reading), Sanctified Judgement's second rank (interpolated), Vindication
   (rough), and that Swift Judgement returns no mana. (3) The
   prerequisite arrows between talents are not saved, so a talent that needs another first is not checked.
@@ -246,11 +197,9 @@ mitigation and the Krol'dok four-piece bonus. The
   67 to 89 after Shadow Oil had expired. The later boss gear records show no
   temporary weapon enchant. The source of the extra 22 points is still unknown.
   Future exports pair the addon's Holy reading with the native log reading.
-- **Bank gear.** The bank scan kept from 9 December (13:48:36, 0.4.0) found one tab (`CharacterBankTab_1`, bag 6,
-  48 slots), 15 kinds of consumable (35 items) and no gear. Open the bank again after storing gear there, then `/reload`.
-- **Krol'dok five-piece.** The latest level-48 sheet has five pieces. The Zul'Farrak
-  pulls were at level 47 with four pieces. A level-48 run can measure the uptime
-  of the stacking Stamina proc and the amount of additional health it supplies.
+- Verify the bank item locations against the next scan. The PC report now lists saved bag and bank items.
+- Check [Ogre Dominance](../docs/parser-validation.md#ogre-dominance-triggers-14-december-2026)
+  on more at-level pulls before replacing the buildup estimate in gear scores.
 - **Values that still count hits under listed auras.** `parse_combatlog.py` sums every hit, so its per-ability
   summaries (`log_summary`) count hits on mobs under the auras listed in `constants.yaml` (`target_effects`):
   Twilight Lieutenants under Shield Wall in Krol'dok take a quarter of the base, and warrior mobs in Defensive

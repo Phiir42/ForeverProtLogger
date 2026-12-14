@@ -1,0 +1,645 @@
+"""Combat rules, encounter inputs, priority policies and results for whole-pull simulation.
+
+The event loop in pull_sim owns each run. This module does not schedule events or read exports.
+"""
+from bisect import bisect_left, bisect_right
+from collections import deque
+from dataclasses import dataclass, field
+import math
+
+FURY, CRUSADER, WISDOM = "Seal of Fury", "Seal of the Crusader", "Seal of Wisdom"
+STRIKE, SHIELD, GROUND = "Holy Strike", "Holy Shield", "Consecration"
+JUDGE, SWIFT = "Judgement", "Swift Judgement"
+HAMMER, GRAVE = "Hammer of Wrath", "Touch of the Grave"
+JUSTICE = "Hammer of Justice"
+EXORCISM = "Exorcism"
+# Instant spell, 1.5 / 3.5. Rank 4 tooltips change by 55 over 128 Holy power
+# at level 49. The two recorded rank 3 critical hits did 1.5 times normal damage.
+EXORCISM_COEFFICIENT = 3 / 7
+SEALS = (FURY, CRUSADER, WISDOM)
+JUDGEMENTS = (JUDGE, SWIFT)
+
+# Seal of Fury tooltip with a shield. Dungeon scaling varies by zone and enemy level (shield_audit.py).
+LF_SHARE = 1.0
+BULWARK = "Templar's Bulwark"
+# Spell 1311015 tooltip and 109 casts. Forbearance is separate from the four-minute cooldown.
+BULWARK_SECONDS, FORBEARANCE_SECONDS, BULWARK_CD = 8.0, 50.0, 240.0
+LF_SECONDS = 10.0     # Light's Fury lasts this long unused (logs: 10.0 s between applied and removed)
+PARRY_HASTE = 0.40    # share of the swing time a parry takes off the next swing
+PARRY_FLOOR = 0.20    # a parry leaves at least this share of the swing time
+# Half-width of a non-crit hit's range as a share of its mean (logs at one spell power: Seal of Fury 26-29,
+# Judgement of Fury 117-127, Mithril Shield Spike 15-20). The other abilities vary by 1 or 2 points.
+HIT_SPREAD = dict(seal=0.05, judgement=0.04, shield_spike=0.14)
+REDOUBT_CHANCE = 0.10
+REDOUBT_SECONDS, REDOUBT_BLOCKS = 10.0, 5
+RECKONING_LOCKOUT, RECKONING_MAX = 1.5, 4
+FIVE_SECONDS = 5.0
+# Spirit regeneration after the five-second rule (docs/parser-validation.md, "Spirit regeneration timing").
+# Mana accrues continuously, not in 2 s ticks: a gain between two readings is the rate times the time since the
+# previous gain (120 consecutive gains). Gains over 3 mana are rare before 5.0 s after a payment (3 of 197 short
+# brackets from 4.0 to 5.0 s against 31 of 113 from 5.0 to 5.6 s), yet the first gain after 5.0 s is the rate
+# times (time - 4.6 s): a fit over 983 gains in 305 payment windows puts the start 0.40 s early (0.35 s on November
+# logs, 0.40 s on December logs). The model credits SPIRIT_LEAD seconds of Spirit at the moment the rule ends.
+SPIRIT_LEAD = 0.40
+
+# Touch of the Grave, the Forsaken racial (docs/parser-validation.md, "Touch of the Grave and Hammer of Wrath").
+# Passive 1260189's tooltip gives a 20% chance on spells and attacks. Logs: of 11,754 instants with a landed
+# white swing, Holy Strike, Judgement, Exorcism or Hammer of Wrath, 15 s or more after the previous drain and
+# killing blows left out, 2,312 drew one: 19.7% +/- 0.4% (19.7% in the 17 logs to 5 December, 19.6% in the 15
+# since). The count of instants to the next drain is geometric. A swing's seal damage, Consecration,
+# Retribution Aura, Holy Shield and the shield spike drew none, and a swing that lands with Reckoning's extra
+# attacks rolls once (86 of 383 such instants since 6 December, 22.5%).
+GRAVE_CHANCE = 0.20
+GRAVE_COOLDOWN = 15.0     # s between drains: the shortest of 2,330 gaps in 32 logs is 14.99
+# Spell 1260198's tooltip: Shadow damage of 4% and a heal of 5% of your maximum health. Logs since
+# 8 December: the damage before the target's modifiers is 3.94% to 4.01% of maximum health on 299 hits; it
+# was 5% in the 19 logs before. It cannot crit (0 of 2,247) and takes nothing from spell power or attack power.
+GRAVE_DAMAGE, GRAVE_HEAL = 0.04, 0.05
+# An enemy with a weapon in each hand misses this much more often (Classic's dual wield rule). Logs: the six
+# creature kinds that show two hit sizes missed 25.6% of 3,630 swings against 7% for the other 139 kinds.
+DUAL_WIELD_MISS = 0.19
+# Where the crit window ends on an enemy swing's roll (0 to 1). A layout choice with no effect on any chance;
+# it keeps the window still when dodge or block changes by a few points (Pull._mob_swing).
+TABLE_ANCHOR = 0.5
+# Hammer of Wrath rank 1, spell 24275: 286 to 314 Holy damage on a target at or below 20% health. 68 casts in
+# the logs at 67 to 162 spell power: the damage before the target's modifiers follows the tooltip's range plus
+# 3/7 of spell power (328 at 67, 360 at 147), 8 crits at twice the damage, no miss. The most health a
+# target had before a hit was 19.1%.
+HAMMER_MIN, HAMMER_MAX, HAMMER_COEFFICIENT, HAMMER_HEALTH = 286.0, 314.0, 3 / 7, 0.20
+EPS = 1e-9
+
+SOURCES = ("white", "seal", "judgement", "holy_strike", "consecration", "holy_shield", "ret_aura", "shield_spike",
+           "hammer", "grave", "exorcism", "other")
+
+# The group's healer (docs/parser-validation.md, "Healing received from the group"). Renew's ticks: 2,450 gaps
+# between ticks of one cast on the character, median 3.000 s (10th to 90th percentile 2.991 to 3.009); 5 ticks on
+# most of 703 casts. Renew is an instant and takes the healer's global cooldown (tooltip).
+HOT_TICKS, HOT_EVERY = 5, 3.0
+HEALER_GCD = 1.5
+
+
+def gcd_scale(char):
+    """Share of a spell's global cooldown that is left under the character's haste. Haste shortens the global
+    cooldown as it shortens the swing: casts on it come 1.50 s apart at the weapon's own swing time and 1.30 s
+    apart under Warchief's Blessing's 15% (logs). A swing slower than the weapon's does not lengthen it. SPEED
+    must hold haste only: an effect that sped up the swing alone left the global cooldown as it was."""
+    return min(1.0, char["SPEED"] / char["W_SPEED"]) if char.get("W_SPEED") else 1.0
+
+
+@dataclass(frozen=True)
+class Spell:
+    """A castable ability: mana cost, cooldown and global cooldown in seconds (0: off the global cooldown; the
+    time is the one without haste).
+    family names the ability whose cooldown and effect it shares (a lower Consecration rank). tick and extra_tick
+    are a Consecration rank's damage per tick at 0 spell power, on the first four enemies and on the rest.
+    cast_time is the seconds from start to success without haste. The global cooldown starts with the cast;
+    the cost is paid and the cooldown starts at success (logs, Hammer of Wrath)."""
+    cost: float = 0.0
+    cooldown: float = 0.0
+    gcd: float = 1.5
+    family: str | None = None
+    tick: float | None = None
+    extra_tick: float | None = None
+    cast_time: float = 0.0
+    stun_seconds: float | None = None  # conditional effect on generated swings, zero for a failed stun
+    holy_range: tuple | None = None  # Exorcism damage at zero Holy power
+
+
+@dataclass(frozen=True)
+class Resolve:
+    """Gross HP range and seconds between Krol'dok Resolve heals."""
+    low: int
+    high: int
+    cooldown: float
+
+
+@dataclass(frozen=True)
+class Ogre:
+    """Ogre Dominance at pull start. The five-piece tooltip gives 30 seconds and 20 stacks."""
+    cooldown: float
+    stacks: int = 0
+    age: float = 0.0
+    duration: float = 30.0
+    cap: int = 20
+
+
+class OgreState:
+    """Measure Stamina over time independently of the recorded maximum health in validation."""
+
+    def __init__(self, effect):
+        self.effect = effect
+        self.stacks = effect.stacks
+        self.ready = effect.cooldown - effect.age if effect.stacks else 0.0
+        self.expires = effect.duration - effect.age
+        self.last = self.area = 0.0
+        self.gains = 0
+
+    def stack_seconds(self, now):
+        return self.area + self.stacks * max(0.0, min(now, self.expires) - self.last)
+
+    def contact(self, now):
+        if now + EPS < self.ready:
+            return
+        self.area = self.stack_seconds(now)
+        self.last = now
+        if now >= self.expires:
+            self.stacks = 0
+        if self.stacks < self.effect.cap:
+            self.stacks += 1
+            self.gains += 1
+        self.ready = now + self.effect.cooldown
+        self.expires = now + self.effect.duration
+
+
+@dataclass(frozen=True)
+class Setup:
+    """The character for one simulation: the model's CHAR, TALENTS and ASSUMPTIONS values and the spells it can cast.
+
+    table(enemy level) returns the hit table against that level as fractions (see fixed_table and formula_table).
+    crusader_power is the value of Judgement of the Crusader on its target: your Holy abilities take it as spell
+    power, Holy Strike takes C_HSTRIKE_TARGET of it and Retribution Aura none. spirit_mps is the mana per
+    second Spirit gives outside the five-second rule (None: the model's REGEN_BASE + SPI_REGEN x Spirit).
+    righteous_fury False removes the threat multipliers and Improved Righteous Fury's damage reduction.
+    iron_creed is the share Iron Creed takes off swings at you for iron_creed_seconds after a Holy Strike, with
+    Righteous Fury up. grave_chance is Touch of the Grave's chance per landed hit (0 for a character
+    without the racial) and grave_heal_scale the share of its 5% heal that arrives (see Pull._grave)."""
+    char: dict
+    talents: dict
+    values: dict
+    spells: dict
+    table: object
+    crusader_power: float = 0.0
+    spirit_mps: float | None = None
+    righteous_fury: bool = True
+    iron_creed: float = 0.0
+    iron_creed_seconds: float = 6.0
+    shield_charges: int = 4
+    shield_seconds: float = 10.0
+    seal_seconds: float = 30.0
+    crusader_seconds: float = 40.0
+    ground_ticks: int = 8
+    ground_interval: float = 1.0
+    lf_share: float = LF_SHARE
+    forbearance_seconds: float = FORBEARANCE_SECONDS
+    grave_chance: float = 0.0
+    grave_heal_scale: float = 1.0
+    fury_changes: tuple = ()  # (seconds, active) from the player's native Righteous Fury aura events
+    hp_changes: tuple = ()  # (seconds, maximum health) for recorded validation only
+    resolve: Resolve | None = None
+    ogre: Ogre | None = None
+
+
+def threat_multipliers(setup, active):
+    """Righteous Fury applies to all damage and again to Holy damage. Spell bonuses apply in either state."""
+    a, t = setup.values, setup.talents
+    phys = 1 + a["RF_ALL"] if active else 1.0
+    holy = (phys + a["RF_HOLY"] if a["RF"] == "add" else phys * (1 + a["RF_HOLY"])) if active else 1.0
+    # Touch of the Grave is Shadow. Applying only the all-damage bonus is an unmeasured assumption.
+    return dict(white=phys, seal=holy, judgement=holy, holy_strike=holy * t["HSTRIKE_THREAT"],
+                consecration=holy, holy_shield=holy * a["HS_THREAT"], ret_aura=holy, shield_spike=phys,
+                hammer=holy, grave=phys, exorcism=holy, other=phys)
+
+
+def regen(setup):
+    """(mana per second at all times, mana per second from Spirit outside the five-second rule)."""
+    c, a = setup.char, setup.values
+    spirit = setup.spirit_mps if setup.spirit_mps is not None else a["REGEN_BASE"] + a["SPI_REGEN"] * c["SPI"]
+    return c["MP5"] / 5 + a["MANA_SPRING"], spirit
+
+
+@dataclass(frozen=True)
+class PartyDamage:
+    """Cumulative external damage to one enemy, in pull seconds. Only player damage is replaced.
+
+    If it outlives the recording, extend the observed effective rate on this enemy. This is a
+    judgement for comparisons, not a prediction of party retargeting.
+    """
+    times: tuple
+    totals: tuple
+    end: float
+    tail_dps: float
+
+    def delivered(self, when):
+        n = bisect_right(self.times, when)
+        return (self.totals[n-1] if n else 0) + max(0, when - self.end) * self.tail_dps
+
+    def lethal_time(self, required):
+        n = bisect_left(self.totals, required)
+        if n < len(self.times):
+            return self.times[n]
+        if self.tail_dps > 0:
+            return self.end + (required - (self.totals[-1] if self.totals else 0)) / self.tail_dps
+        return math.inf
+
+
+@dataclass(frozen=True)
+class Mob:
+    """One enemy. swing is its mean melee hit before armor and block, spread the +/- share it varies by, speed the
+    seconds between its swings and swing_uptime the share of those swings it makes (the rest go to casts and
+    stuns). arrive is the second of the pull it reaches you; its first swing comes within one swing time of that.
+    It leaves at `leave` when that is set (a recorded pull), otherwise when its health is gone. other_dps is the
+    non-swing damage per second it lands on you. swing_times replays its swings at exactly these seconds."""
+    level: float
+    name: str = "enemy"
+    hp: float | None = None
+    armor: float | None = None
+    swing: float = 0.0
+    spread: float = 0.15
+    speed: float = 2.0
+    swing_uptime: float = 1.0
+    arrive: float = 0.0
+    leave: float | None = None
+    other_dps: float = 0.0
+    in_ground: bool = True
+    swing_times: tuple | None = None
+    lf_share: float | None = None
+    # Attempt-aligned log data. Missing values and swings beyond the log use the profile.
+    behind: tuple = ()
+    defender_armor: tuple = ()  # historical replay only, never replace the candidate sheet
+    swing_bases: tuple = ()
+    guid: str | None = None
+    party: PartyDamage | None = None
+    heals: tuple = ()  # (second, effective heal, healer index or None)
+    dual_wield: bool = False  # a weapon in each hand: DUAL_WIELD_MISS more misses
+    focus_at: float | None = None  # first recorded white attempt against this target
+    retarget: tuple = ()  # later switches back to this enemy
+    other_hits: tuple = ()
+    swing_outcomes: tuple = ()  # diagnostic replay only, aligned with swing_times
+    stuns: tuple = ()  # recorded [application, removal) in seconds, already reflected in swing_times
+    creature_type: str | None = None
+
+
+@dataclass(frozen=True)
+class Healer:
+    """The group's healer as it treats you. It starts a direct heal when the share of your maximum health that it
+    expects to be missing when the heal lands reaches a threshold drawn from `start_deficit`, and the heal lands
+    `cast` seconds later for a share of your maximum health drawn from `size`. The expected share is the missing
+    share now plus the damage you took in the last `lookback` seconds, at that rate over the cast time (0: the
+    missing share now). It puts a heal over time on you (HOT_TICKS ticks HOT_EVERY seconds apart, `hot` of your
+    maximum health in all) when the missing share reaches a draw from `hot_deficit` and none is running, with
+    chance `hot_chance`; when it passes one over it waits for its next direct heal. A direct heal that is due goes
+    first. Each threshold is drawn again after the cast it started. The tuples are quantiles at equal steps of
+    probability from 0 to 1 (draw_quantile). heal_mana and hot_mana are one cast's share of the healer's mana pool.
+    The thresholds are measured with the healer also healing others, so they include that delay.
+    With reference_hp set, `size` and `hot` are shares of that health instead of yours, so a heal stays the same
+    amount when your maximum health changes; the thresholds stay shares of yours. Inside one log, missing health at
+    a direct heal's landing grows as your maximum health to the power 0.82 +/- 0.14 and the heal as 0.09 +/- 0.06
+    (2,295 heals, 39 groups of one healer and spell; docs/parser-validation.md).
+    pipeline/incoming_healing.py fits these from recorded pulls."""
+    start_deficit: tuple
+    size: tuple
+    cast: float = 2.5
+    lookback: float = 0.0
+    hot_deficit: tuple = ()
+    hot: float = 0.0
+    hot_chance: float = 1.0
+    heal_mana: float = 0.0
+    hot_mana: float = 0.0
+    reference_hp: float | None = None
+
+
+def draw_quantile(quantiles, rng):
+    """A value from a distribution given as quantiles at equal steps of probability, interpolated linearly."""
+    n = len(quantiles)
+    if n == 1:
+        return quantiles[0]
+    x = rng.random() * (n - 1)
+    k = min(int(x), n - 2)
+    return quantiles[k] + (quantiles[k + 1] - quantiles[k]) * (x - k)
+
+
+class HealerState:
+    """What the healer is doing during one run. took() records damage you take; act() is called whenever your health
+    drops or a heal lands and returns the events the healer's decision schedules: (second, "heal", "tick" or
+    "free", amount)."""
+
+    def __init__(self, healer, max_hp, rng):
+        self.h, self.max_hp, self.rng = healer, max_hp, rng
+        self.heal_hp = healer.reference_hp or max_hp
+        self.busy = 0.0
+        self.hot_end = -math.inf
+        self._next_heal()
+        self.hot_at = draw_quantile(healer.hot_deficit, rng) if healer.hot_deficit and healer.hot > 0 else math.inf
+        self.mana = 0.0
+        self.casts = dict(heal=0, hot=0)
+        self.recent = deque()
+        self.recent_sum = 0.0
+
+    def _next_heal(self):
+        self.size = draw_quantile(self.h.size, self.rng)
+        self.heal_at = draw_quantile(self.h.start_deficit, self.rng)
+
+    def took(self, now, amount):
+        if self.h.lookback > 0:
+            self.recent.append((now, amount))
+            self.recent_sum += amount
+
+    def expected(self, now, missing):
+        """The share of maximum health the healer expects to be missing when a heal started now lands."""
+        h = self.h
+        if h.lookback <= 0:
+            return missing
+        while self.recent and self.recent[0][0] < now - h.lookback:
+            self.recent_sum -= self.recent.popleft()[1]
+        return missing + self.recent_sum / h.lookback * h.cast / self.max_hp
+
+    def act(self, now, health):
+        if now + EPS < self.busy:
+            return []
+        h, missing = self.h, 1 - health / self.max_hp
+        if self.expected(now, missing) >= self.heal_at:
+            self.busy = now + h.cast
+            size = self.size
+            self._next_heal()
+            if self.hot_at == math.inf and h.hot_deficit and h.hot > 0:
+                self.hot_at = draw_quantile(h.hot_deficit, self.rng)
+            self.mana += h.heal_mana
+            self.casts["heal"] += 1
+            return [(self.busy, "heal", size * self.heal_hp)]
+        if missing >= self.hot_at and now + EPS >= self.hot_end:
+            if self.rng.random() >= h.hot_chance:
+                # Passed over until the healer's next direct heal.
+                self.hot_at = math.inf
+                return []
+            self.busy = now + HEALER_GCD
+            self.hot_end = now + HOT_TICKS * HOT_EVERY
+            self.hot_at = draw_quantile(h.hot_deficit, self.rng)
+            self.mana += h.hot_mana
+            self.casts["hot"] += 1
+            tick = h.hot * self.heal_hp / HOT_TICKS
+            # A wake when the global cooldown ends, so a heal that is due then is not left until the next hit.
+            return [(now + HOT_EVERY * (k + 1), "tick", tick) for k in range(HOT_TICKS)] + [(self.busy, "free", 0.0)]
+        return []
+
+
+@dataclass(frozen=True)
+class Encounter:
+    """A pull: its enemies in the order the group kills them, and what happens around you.
+
+    group_dps is the others' damage per second on the kill target and group_cleave_dps on each other enemy, from
+    group_delay seconds after the first enemy arrives. top_threat_share is the share of that damage that is one
+    player's threat (their threat per damage included); with it above 0 a run counts the seconds an enemy's
+    highest group threat is above 110% of yours.
+    move_share is the share of the pull you spend moving, in stretches of about move_seconds; your swing timer
+    runs on while you move, so the share of white swings this costs is smaller (swings_lost). no_melee lists fixed
+    (start, end) windows without your melee instead (a recorded pull). switch_seconds is the time without melee
+    after your target dies. ground_share is the chance a Consecration tick reaches an enemy in it.
+    heal_per_second is the group's healing on you at a steady rate, and healer the group's healer (Healer); with
+    either a run tracks your health.
+    mana_events are (second, mana) gains from outside the model. extra_hits are the seconds of landed melee
+    attacks from outside the model (a Windfury Totem's): each brings the seal's hit on the kill target.
+    behind_share is the chance that an enemy swings from outside your front 180 degrees; such a swing can miss,
+    crit or crush and is never dodged, parried or blocked."""
+    mobs: tuple
+    max_seconds: float = 300.0
+    group_dps: float = 0.0
+    group_cleave_dps: float = 0.0
+    group_delay: float = 0.0
+    top_threat_share: float = 0.0
+    move_share: float = 0.0
+    move_seconds: float = 2.0
+    no_melee: tuple = ()
+    switch_seconds: float = 0.0
+    ground_share: float = 1.0
+    heal_per_second: float | None = None
+    healer: Healer | None = None
+    mana_events: tuple = ()
+    extra_hits: tuple = ()
+    behind_share: float = 0.0
+    # (second, damage after mitigation but before the two modeled absorbs).
+    other_hits: tuple = ()
+    # Threat from a hypothetical rival is independent of the damage already in the party timeline.
+    rival_tps: float = 0.0
+    # (second, gross heal) for recorded self-directed spells and consumables held fixed in the replay.
+    self_heals: tuple = ()
+    special_blocks: tuple = ()  # recorded blocks outside the melee swing table, in seconds
+    special_contacts: tuple = ()  # recorded physical hits outside the melee swing table, in seconds
+    replay_to_end: bool = False  # historical poison ticks can outlast every enemy
+
+
+@dataclass(frozen=True)
+class Start:
+    """Your state when the pull opens: mana, active seal and time left, Holy Shield's time and charges left,
+    cooldowns left by ability, global cooldown left, Consecration's time left, seconds since the last mana spend,
+    Shield Specialization's internal cooldown left, Iron Creed's time left and the time until Touch of the
+    Grave can drain again."""
+    mana: float
+    seal: str | None = FURY
+    seal_left: float | None = None
+    shield_left: float = 0.0
+    shield_charges: int | None = None
+    cooldowns: dict = field(default_factory=dict)
+    gcd_left: float = 0.0
+    ground_left: float = 0.0
+    ground_spell: str = GROUND
+    since_spend: float | None = None
+    refund_left: float = 0.0
+    creed_left: float = 0.0
+    lf_left: float = 0.0
+    lf_pool: float = 0.0
+    bulwark_left: float = 0.0
+    bulwark_pool: float = 0.0
+    forbearance_left: float = 0.0
+    grave_left: float = 0.0
+    health: float | None = None   # your health when the pull opens; None is full
+
+
+@dataclass
+class Result:
+    """One simulated pull. threat and damage are sums over enemies; *_by_source split them by ability. taken holds
+    the damage that reached you by kind (melee, other), with absorbed (Light's Fury), bulwark, blocked and raw
+    (before armor) beside it. paid is mana actually deducted, including partial payment on a forced replay.
+    counts holds incoming swing outcomes (block_logged: the blocks that left damage after absorbs, which is how the
+    combat log shows a block), your swing outcomes and proc counts. burst is the most damage taken in
+    any `window` seconds. at_risk is the enemy-seconds a group member's threat was above 110% of yours.
+    low_mana is the time spent unable to afford the cheapest ability on the global cooldown. healing holds
+    Touch of the Grave's heals: grave is what the 5% of maximum health came to, grave_over the part above full
+    health when health is tracked. With a healer it also holds healer and hot (the healer's direct heals and
+    heal over time, overheal included), healer_over and hot_over, healer_mana (the share of the healer's mana
+    pool spent) and healer_casts. Recorded self-heals contribute self and self_over, gross and excess healing.
+    health_min is the lowest health when health is tracked. by_mob holds each
+    enemy's swings at you in encounter order: swings, miss, dodge, parry, block, crit and crush counts, raw
+    (before armor) and taken (after block and absorbs)."""
+    seconds: float
+    threat: float
+    threat_by_mob: list
+    threat_by_source: dict
+    damage_by_source: dict
+    taken: dict
+    counts: dict
+    casts: list
+    issues: list
+    mana_end: float
+    mana_min: float
+    mana_gained: dict
+    burst: float
+    at_risk: float
+    deaths: list
+    died_at: float | None
+    early_threat: float
+    engaged_seconds: float
+    low_mana: float = 0.0
+    paid: float = 0.0
+    enemy_seconds: float = 0.0
+    healing: dict = field(default_factory=dict)
+    by_mob: list = field(default_factory=list)
+    health_min: float | None = None
+    lowest_share: float | None = None
+
+
+def fixed_table(values):
+    """One hit table for every enemy level, from the model's ASSUMPTIONS (an export's log values)."""
+    row = dict(own_miss=max(0.0, values["OWN_MISS"]) / 100, mob_dodge=max(0.0, values["MOB_DODGE"]) / 100,
+               mob_parry=max(0.0, values["MOB_PARRY"]) / 100, glance=max(0.0, values["GLANCE"]),
+               judge_miss=max(0.0, values["JUDGE_MISS"]) / 100, cons_miss=max(0.0, values["CONS_MISS"]) / 100,
+               hsh_miss=max(0.0, values["HSH_MISS"]) / 100, ret_miss=max(0.0, values["RET_MISS"]) / 100,
+               judge_crit=max(0.0, values["JUDGE_CRIT"]) / 100, white_crit=0.0)
+    return lambda level: row
+
+
+def formula_table(level, hit, crit, expertise=0.0):
+    """A hit table per enemy level from ability_formulas.hit_table, for a character of this level, hit, crit and
+    expertise (all in %). white_crit is what the enemy's level adds to the sheet's crit chance on white swings:
+    Classic's 0.04% per point of skill difference (logs: 27.5% of 444 swings at level 48 against level 20 with
+    20.5% on the sheet, 26.1% by this rule)."""
+    import ability_formulas as af
+    rows = {}
+
+    def table(mob_level):
+        row = rows.get(mob_level)
+        if row is None:
+            t = af.hit_table(level, mob_level, hit, crit, expertise)
+            row = rows[mob_level] = dict(
+                own_miss=max(0.0, t["OWN_MISS"]) / 100, mob_dodge=max(0.0, t["MOB_DODGE"]) / 100,
+                mob_parry=max(0.0, t["MOB_PARRY"]) / 100, glance=max(0.0, t["GLANCE"]),
+                judge_miss=max(0.0, t["JUDGE_MISS"]) / 100, cons_miss=max(0.0, t["CONS_MISS"]) / 100,
+                hsh_miss=max(0.0, t["HSH_MISS"]) / 100, ret_miss=max(0.0, t["RET_MISS"]) / 100,
+                judge_crit=max(0.0, t["JUDGE_CRIT"]) / 100, white_crit=0.04 * 5 * (level - mob_level) / 100)
+        return row
+    return table
+
+
+def swings_lost(move_share, speed, move_seconds=2.0):
+    """Share of your white swings that moving for move_share of a pull costs, in stretches of mean move_seconds
+    (exponential lengths, as Pull plans them) with a weapon of this speed.
+
+    The swing timer runs on while you are out of reach and the waiting swing lands when you are back. A stretch of
+    L seconds that starts U seconds before the next swing was due costs max(0, L - U) of swing time; with U
+    uniform over one swing time that is move_seconds^2 / speed x (1 - exp(-speed / move_seconds)) per stretch."""
+    if move_share <= 0:
+        return 0.0
+    return move_share * move_seconds / speed * (1 - math.exp(-speed / move_seconds))
+
+
+def move_share_for(lost, speed, move_seconds=2.0):
+    """The move_share that costs `lost` of your white swings (the inverse of swings_lost)."""
+    if lost <= 0:
+        return 0.0
+    return lost * speed / (move_seconds * (1 - math.exp(-speed / move_seconds)))
+
+
+class Priority:
+    """Cast the first usable ability of `order` whenever one is ready, with rotation_search.run_priority's rules:
+    a seal only when it is down or within refresh_window of ending, Seal of the Crusader only until its Judgement
+    is on the target, Judgements only where they do something, Holy Shield only with no charges left,
+    Consecration only when none is on the ground.
+
+    reserve maps an ability to the mana that must remain after casting it. min_targets maps an ability to the
+    number of engaged enemies it needs."""
+
+    def __init__(self, order, reserve=None, refresh_window=0.0, min_targets=None, not_before=None):
+        self.order = tuple(order)
+        self.reserve = reserve or {}
+        self.refresh_window = refresh_window
+        self.min_targets = min_targets or {}
+        self.not_before = not_before or {}
+
+    def price(self, name, spell):
+        if not spell.cost:
+            return 0
+        return spell.cost + self.reserve.get(name, self.reserve.get(spell.family or name, 0.0))
+
+    def wants(self, sim, name, *, check_mana=True):
+        now = sim.now
+        if now < self.not_before.get(name, 0):
+            return False
+        spell = sim.spells[name]
+        family = spell.family or name
+        if check_mana and sim.mana + EPS < self.price(name, spell):
+            return False
+        need = self.min_targets.get(name, self.min_targets.get(family, 0))
+        if need and sim.engaged < need:
+            return False
+        seal = sim.seal if sim.seal_end > now + EPS else None
+        judged = sim.crusader_on_target()
+        if name in SEALS and seal == name and sim.seal_end > now + self.refresh_window:
+            return False
+        if name == FURY and seal == CRUSADER and not judged:
+            return False
+        if name == CRUSADER and judged:
+            return False
+        if name in JUDGEMENTS and (seal == CRUSADER and judged or seal not in (FURY, CRUSADER)):
+            return False
+        if name == SHIELD and sim.shield_charges > 0 and sim.shield_end > now + EPS:
+            return False
+        if family == GROUND and sim.ground_ticks:
+            return False
+        return True
+
+    def __call__(self, sim):
+        used = set()
+        while True:
+            need = math.inf
+            for name in self.order:
+                if name in used or name not in sim.spells or not sim.usable(name, check_mana=False):
+                    continue
+                if not self.wants(sim, name, check_mana=False):
+                    continue
+                spell = sim.spells[name]
+                price = self.price(name, spell)
+                if spell.cost and sim.mana + EPS < price:
+                    need = min(need, price)
+                    continue
+                sim.cast(name)
+                used.add(name)
+                break
+            else:
+                if need <= sim.max_mana:
+                    sim.wait_for_mana(need)
+                return
+
+
+def _stats(values):
+    n = len(values)
+    mean = sum(values) / n
+    var = sum((v - mean) ** 2 for v in values) / (n - 1) if n > 1 else 0.0
+    ordered = sorted(values)
+
+    def q(p):
+        return ordered[min(n - 1, max(0, int(round(p * (n - 1)))))]
+    return dict(mean=mean, sd=math.sqrt(var), se=math.sqrt(var / n), p5=q(0.05), p50=q(0.5), p95=q(0.95))
+
+
+def summarize(results):
+    """Mean, standard deviation, standard error and 5th, 50th and 95th percentiles of each quantity over runs."""
+    r0 = results[0]
+    out = dict(runs=len(results))
+    simple = dict(seconds=lambda r: r.seconds, threat=lambda r: r.threat,
+                  tps=lambda r: r.threat / r.seconds if r.seconds else 0.0,
+                  damage_taken=lambda r: r.taken["melee"] + r.taken["other"],
+                  dtps=lambda r: (r.taken["melee"] + r.taken["other"]) / r.seconds if r.seconds else 0.0,
+                  mana_end=lambda r: r.mana_end, mana_min=lambda r: r.mana_min, burst=lambda r: r.burst,
+                  at_risk=lambda r: r.at_risk, early_threat=lambda r: r.early_threat,
+                  low_mana=lambda r: r.low_mana,
+                  least_threat=lambda r: min(r.threat_by_mob) if r.threat_by_mob else 0.0,
+                  issues=lambda r: float(len(r.issues)))
+    for key, get in simple.items():
+        out[key] = _stats([get(r) for r in results])
+    for group in ("threat_by_source", "damage_by_source", "taken", "counts", "mana_gained", "healing"):
+        out[group] = {k: _stats([getattr(r, group)[k] for r in results]) for k in getattr(r0, group)}
+    names = sorted({name for r in results for _, name in r.casts})
+    out["casts"] = {name: _stats([sum(1 for _, n in r.casts if n == name) for r in results]) for name in names}
+    out["died"] = sum(1 for r in results if r.died_at is not None) / len(results)
+    if r0.health_min is not None:
+        out["health_min"] = _stats([r.health_min for r in results])
+    return out
