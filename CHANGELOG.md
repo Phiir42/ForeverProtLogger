@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-12-14: survival scaled by enemy danger
+
+- `SURVIVAL_MEASURE = "danger"` scales survival by the damage the enemies would do before the
+  player's mitigation, so mitigation keeps full credit on dangerous pulls. The model reports
+  `raw_dtps`. The default stays `"log"`.
+
 ## 2026-12-13: pack gear scores from the event simulation
 
 - `build_item_scores.py` corrects the survival and threat value of each stat on the 2-4 and 5+
