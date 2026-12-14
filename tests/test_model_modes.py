@@ -12,6 +12,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 MODEL = os.path.join(ROOT, "model", "forever_prot_weights_model.py")
@@ -213,6 +214,10 @@ class Swaps(unittest.TestCase):
 
 class Gear(unittest.TestCase):
     def setUp(self):
+        # incoming damage close to what Resolve heals; Touch of the Grave's heal would cover it
+        grave = patch.dict(m.ASSUMPTIONS, GRAVE=False)
+        grave.start()
+        self.addCleanup(grave.stop)
         self.data = inputs_file()
         self.d, _, _ = mm.merged(m, self.data, "buff_independent")
         W, _, _ = mm.general_weights(m, self.d, None)

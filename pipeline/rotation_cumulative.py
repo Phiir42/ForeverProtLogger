@@ -55,9 +55,24 @@ def alive(row):
     return sum(lives) / seconds if lives and seconds > 0 else 1.0
 
 
+def zone_bases(sessions):
+    """Each dungeon's lowest recorded enemy level, from every row: Touch of the Grave's heal is set by it
+    (pull_rules.GRAVE_HEAL_EXPONENT)."""
+    bases = {}
+    for session in sessions.values():
+        for row in session["rows"]:
+            levels = [u["level"] for u in row.get("roster", ()) if (u.get("level") or 0) > 0]
+            low = min(levels) if levels else row.get("level")
+            if row.get("zone") and low:
+                bases[row["zone"]] = min(low, bases.get(row["zone"], low))
+    return bases
+
+
 def weigh(sessions, level):
     """(weight, row) for every usable row. A session's character level is the highest median enemy level seen
-    up to then plus ABOVE, so a later run of a low dungeon reads as over-levelled and is left out."""
+    up to then plus ABOVE, so a later run of a low dungeon reads as over-levelled and is left out. Each row
+    carries its dungeon's lowest enemy level as grave_base."""
+    bases = zone_bases(sessions)
     reached, out = 0, []
     for key in sorted(sessions):
         rows = [r for r in sessions[key]["rows"] if r.get("level")]
@@ -68,7 +83,8 @@ def weigh(sessions, level):
         weight = math.exp(-(level - reached) / LEVEL_SCALE)
         for row in rows:
             if row["level"] + ABOVE + LEVEL_GAP >= reached and row["seconds"] > 0 and band_of(row):
-                out.append((weight, dict(row, session=key, level_offset=row["level"] - reached)))
+                out.append((weight, dict(row, session=key, level_offset=row["level"] - reached,
+                                         grave_base=bases.get(row.get("zone")))))
     return out
 
 
@@ -133,6 +149,8 @@ def pull_shape(row, start):
                  other_hits=tuple(map(tuple, row.get("other_hits", ()))))
     if "roster" in row:
         shape["roster"] = row["roster"]
+    if row.get("grave_base"):
+        shape["grave_base"] = row["grave_base"]
     return shape
 
 

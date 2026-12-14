@@ -9,6 +9,14 @@
   with the rotation's next ability after it, until it is cast. It was a
   note below the list.
 
+## 2026-12-14: Touch of the Grave's heal counts toward survival
+
+- The simulator's Touch of the Grave heal follows the logged dungeon rule: 5% of maximum health x
+  (lowest enemy level of the dungeon / enemy level) ** 1.72, whole outdoors. History pulls carry their
+  dungeon's lowest level (`rotation_cumulative.zone_bases`).
+- The rate model counts the heal's average effective health per second in net damage taken (`GRAVE`,
+  `GRAVE_HEAL_EFF`).
+
 ## 2026-12-14: critical strike under Rallying Cry
 
 - Replay the snapshot's melee and Holy crit in recorded pull validation
