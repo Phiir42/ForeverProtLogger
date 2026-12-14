@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-12-14: replay with recorded enemy swings
+
+- Recorded enemy attacks at the exact end time count before the simulator ends the pull.
+
+- `pull_sim_report.py --validate --swing-check` compares the normal simulation with a second
+  replay that holds known enemy attack outcomes fixed and still computes damage and healing.
+
 ## 2026-12-14: health before an opening hit
 
 - The parser restores the damage of an opening enemy spell to starting health when its player

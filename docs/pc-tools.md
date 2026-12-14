@@ -529,6 +529,12 @@ Finds the best priority for a fight you describe, with every ability's threat fr
 
 ## Whole pulls, simulated (`pull_sim_report.py`)
 
+Add `--swing-check` to `--validate` for a second simulation with the same seeds. It keeps each
+known enemy melee outcome at its recorded time and rolls uncertain outcomes, including full
+absorbs without block evidence and blocked crits. It compares melee damage and effective
+self-healing with the normal replay. The JSON stores `swing_check` per pull. This check uses
+observed outcomes and cannot evaluate a different loadout or priority.
+
 For `--validate`, `--history` selects a dungeon history file (default `inputs/auto/dungeon-history.json`).
 The report identifies dual wielders from other sessions with swing counts. It excludes all sessions
 represented by the export's unskipped pulls. If any of those log names cannot be parsed, or no

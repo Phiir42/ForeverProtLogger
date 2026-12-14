@@ -50,6 +50,12 @@ def one(setup_, encounter, start=None, **kw):
 
 
 class Rules(unittest.TestCase):
+    def test_last_recorded_attacks_count_at_the_pull_boundary(self):
+        enemies = mobs(arrive=1, swing_times=(2, 3, 3.001), other_hits=((3, 15), (3.001, 150)))
+        result = one(setup(), ps.Encounter(mobs=enemies, max_seconds=3), ps.Start(mana=0, seal=None))
+        self.assertEqual(result.counts["swings_in"], 2)
+        self.assertEqual(result.taken["other"], 15)
+
     def test_recorded_self_healing_uses_the_simulated_deficit_and_cannot_revive(self):
         s = setup(char=dict(HP=1000))
         enc = ps.Encounter(mobs=mobs(swing=0), max_seconds=4, other_hits=((1, 300), (3, 500)),
@@ -466,6 +472,27 @@ CONDITIONS = dict(spell_power=100, max_mana=2000, camp_mp5=29.0, start_mana=900,
 
 
 class RecordedPull(unittest.TestCase):
+    def test_conditioned_replay_matches_enemy_and_preserves_the_original_encounter(self):
+        t = trace()
+        fixed = report.with_recorded_swings(t, self.enc)
+        self.assertEqual(fixed.mobs[0].swing_outcomes, ("hit", "block", "hit", "hit", "dodge", "block"))
+        self.assertEqual(fixed.mobs[1].swing_outcomes, ("hit", "crit"))
+        self.assertFalse(self.enc.mobs[0].swing_outcomes)
+        for seed in range(5):
+            r = one(self.setup, fixed, self.start, casts=self.casts, seed=seed)
+            self.assertEqual((r.counts["dodge"], r.counts["block"], r.counts["crit"]), (1, 2, 1))
+        t["incoming"][0]["t"] += .01
+        with self.assertRaisesRegex(ValueError, "swing times"):
+            report.with_recorded_swings(t, self.enc)
+
+    def test_conditioned_replay_leaves_ambiguous_results_unfixed(self):
+        t = trace()
+        t["damage"] = []
+        t["incoming"][1]["crit"] = True
+        t["incoming"].append(dict(t=12, target=self.enc.mobs[0].guid, miss_type="IMMUNE", event="SWING_MISSED"))
+        check = report.swing_check(t, self.setup, self.enc, self.start, self.casts, 2, 0)
+        self.assertEqual((check["fixed"], check["unknown"]), (6, 2))
+
     def test_replay_health_needs_a_recent_opening_and_stable_cap(self):
         native = dict(health=dict(max=3000, start=2700, min=0), mana=dict(start_age_s=1))
         row = dict(native=native, trace=dict(player_max_hp=3000, lowest_share=0), setup=setup(char=dict(HP=4000)),

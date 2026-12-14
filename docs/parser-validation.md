@@ -1,5 +1,32 @@
 # parse_combatlog.py vs the stat-weight doc (2026-12-08)
 
+## Separating enemy attack outcomes from mitigation, 14 December 2026
+
+I ran `pull_sim_report.py` validation with `--swing-check` on the seven unpooled snapshot 174
+exports. Each of 107 pulls had 200 trials per case from seed 0. Dungeon history came from the
+33 native logs with the export's sessions held out. Both cases used recorded casts and attack
+times. The second fixed 2,389 enemy melee outcomes and rolled 254 uncertain ones. It used
+the same number of random draws per swing. Block amounts, armor, absorbs, cooldowns and
+proc results were still simulated.
+
+| Measure | Pulls | Log | Normal | Fixed outcomes | Mean absolute error, normal | Mean absolute error, fixed |
+|---|---:|---:|---:|---:|---:|---:|
+| Melee damage taken | 107 | 38,732 | 37,706.3 | 38,022.5 | 52.81 | 13.96 |
+| Effective healing from recorded self-heals | 2 | 3,489 | 3,697.8 | 3,413.4 | 182.33 | 37.81 |
+
+In Stranglethorn Vale pull 60, reproducing the first swing's miss brought the effective
+Lay on Hands heal to 3,403, exactly the amount logged. In Wailing Caverns pull 25 the potion
+still healed 10.38 on average against 86 recorded. The check cannot score the hit table or
+isolate individual mitigation effects.
+
+On pull 24 of the 12 December 23:52 session the ninth swing landed at exactly 16.007 s,
+the pull duration. The end event had run first, leaving 1,007 simulated melee damage against
+1,199 logged even with recorded outcomes. Queuing recorded attacks before the end event
+raised the mean to 1,111. Six pulls changed in the second replay. Across all 107, mean
+absolute error fell from 54.10 to 52.81 HP in normal replays and from 16.11 to 13.96 HP
+with recorded outcomes. The swings at 12.036 and 16.007 s on pull 24 lacked matched defender
+armor records after Pierce Armor, so mitigation still warrants a separate check.
+
 ## Incoming spells that open a pull, 14 December 2026
 
 Across 33 logs, 4,154 damaging enemy spell events had a player reading within the preceding

@@ -239,6 +239,7 @@ class Mob:
     focus_at: float | None = None  # first recorded white attempt against this target
     retarget: tuple = ()  # later switches back to this enemy
     other_hits: tuple = ()
+    swing_outcomes: tuple = ()  # diagnostic replay only, aligned with swing_times
 
 
 @dataclass(frozen=True)
@@ -776,6 +777,13 @@ class Pull:
         for when in getattr(policy, "not_before", {}).values():
             if 0 < when < encounter.max_seconds:
                 self._push(when, _WAKE, "policy")
+        # The last logged exchange defines the pull length. Queue recorded attacks before
+        # the end marker so that a hit at exactly that time still counts.
+        for i, m in enumerate(mobs):
+            for when, amount in m.other_hits:
+                self._push(when, _OTHER, (i, amount))
+            for when in m.swing_times or ():
+                self._push(when, _MOB_SWING, (i, -1))
         self._push(encounter.max_seconds, _END, 0)
 
     # ----- setup helpers -----
@@ -1061,15 +1069,11 @@ class Pull:
             self.group_from = self.now + self.enc.group_delay
             if self.enc.group_delay > 0 and (self.enc.group_dps or self.enc.group_cleave_dps):
                 self._push(self.group_from, _WAKE, "group")
-        for when, amount in m.other_hits:
-            self._push(when, _OTHER, (i, amount))
         if m.swing_times is not None:
             # Past the recorded kill there are no observed attacks. Continue at the profile cadence
             # only for enemies that actually swung at the player.
             if m.party and m.swing_times and m.speed > 0:
                 self._next_mob_swing(i, max(m.party.end, m.swing_times[-1]) + m.speed)
-            for when in m.swing_times:
-                self._push(when, _MOB_SWING, (i, -1))
         elif m.swing > 0:
             self._next_mob_swing(i, self.now + self.rng_env.random() * m.speed)
         if self.focus is None:
@@ -1482,11 +1486,15 @@ class Pull:
         u, proc, reck, size, shield_roll, spike_roll, ret_roll = (rng.random() for _ in range(7))
         size = 1 + m.spread * (2 * size - 1)
         any_swing = t.get("REDOUBT_ANY_SWING", True)
-        if u < avoid:
-            if u < miss:
+        # A diagnostic can fix the attack result without replacing mitigation or changing the RNG stream.
+        outcome = m.swing_outcomes[attempt] if attempt < len(m.swing_outcomes) else None
+        if outcome is None and u < avoid:
+            outcome = "miss" if u < miss else "dodge" if u < miss + dodge else "parry"
+        if outcome in ("miss", "dodge", "parry"):
+            if outcome == "miss":
                 counts["miss"] += 1
                 mine["miss"] += 1
-            elif u < miss + dodge:
+            elif outcome == "dodge":
                 counts["dodge"] += 1
                 mine["dodge"] += 1
             else:
@@ -1501,7 +1509,14 @@ class Pull:
         # end. Laid this way a point of dodge or block turns only ordinary hits into dodges or blocks and
         # leaves every other swing's outcome as it was, so two sheets compared on the same seed differ by that
         # point alone. Block pushes the crit window down only once it reaches it, as on the game's table.
-        top = min(1.0 - block, max(TABLE_ANCHOR, avoid + crit + crush))
+        if outcome is None:
+            top = min(1.0 - block, max(TABLE_ANCHOR, avoid + crit + crush))
+            if u >= 1.0 - block:
+                outcome = "block"
+            elif top - crit <= u < top:
+                outcome = "crit"
+            elif top - crit - crush <= u < top - crit:
+                outcome = "crush"
         observed = m.swing_bases[attempt] if attempt < len(m.swing_bases) else None
         raw = observed or m.swing * size
         armor = m.defender_armor[attempt] if attempt < len(m.defender_armor) else None
@@ -1512,7 +1527,7 @@ class Pull:
             amount *= 1 - self.creed
         self.taken["raw"] += raw
         mine["raw"] += raw
-        blocked = u >= 1.0 - block
+        blocked = outcome == "block"
         if blocked:
             counts["block"] += 1
             mine["block"] += 1
@@ -1534,14 +1549,14 @@ class Pull:
                 self.reck += 1
                 self.reck_ready = now + RECKONING_LOCKOUT
                 counts["reckoning"] += 1
-        elif top - crit <= u < top:
+        elif outcome == "crit":
             counts["crit"] += 1
             mine["crit"] += 1
             amount *= 2
             if reck < t["RECK_CRIT"] and self.reck < RECKONING_MAX:
                 self.reck += 1
                 counts["reckoning"] += 1
-        elif top - crit - crush <= u < top - crit:
+        elif outcome == "crush":
             counts["crush"] += 1
             mine["crush"] += 1
             amount *= 1.5

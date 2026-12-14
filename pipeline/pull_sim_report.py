@@ -607,8 +607,48 @@ def replay_health(row, *, override=None):
     return setup, start, None, reason
 
 
+def with_recorded_swings(trace, encounter):
+    """Keep the enemy hit table results fixed for a second pass over the same pull."""
+    hidden = hidden_blocks(trace)
+    events = defaultdict(list)
+    for i, swing in enumerate(trace["incoming"]):
+        miss = swing.get("miss_type")
+        if miss in NO_ROLL:
+            continue
+        result = None
+        if miss in ("DODGE", "PARRY", "MISS", "BLOCK"):
+            result = miss.lower()
+        elif i in hidden:
+            result = "block"
+        elif swing["event"] == "SWING_DAMAGE":
+            flags = [outcome for field, outcome in (("blocked", "block"), ("crit", "crit"), ("crushing", "crush"))
+                     if swing.get(field)]
+            # A blocked crit cannot be represented on the simulator's one-roll table.
+            if len(flags) < 2:
+                result = flags[0] if flags else "hit"
+        events[swing["target"]].append((swing["t"], result))
+    mobs = []
+    for mob in encounter.mobs:
+        rows = events.pop(mob.guid, [])
+        if tuple(t for t, _ in rows) != mob.swing_times:
+            raise ValueError("Recorded swing times do not match the replay enemy")
+        mobs.append(replace(mob, swing_outcomes=tuple(outcome for _, outcome in rows)))
+    if events:
+        raise ValueError("Recorded swings have no matching replay enemy")
+    return replace(encounter, mobs=tuple(mobs))
+
+
+def swing_check(trace, setup, encounter, start, casts, runs, seed):
+    fixed = with_recorded_swings(trace, encounter)
+    outcomes = [value for m in fixed.mobs for value in m.swing_outcomes]
+    results = ps.simulate(setup, fixed, start, casts=casts, runs=runs, seed=seed)
+    return dict(fixed=len(outcomes) - outcomes.count(None), unknown=outcomes.count(None),
+                melee=statistics.mean(r.taken["melee"] for r in results),
+                self_healing=statistics.mean(r.healing.get("self", 0) - r.healing.get("self_over", 0) for r in results))
+
+
 def validate(data, db, consts, paths, formulas=True, runs=200, seed=0, which="recorded", overrides=None,
-             *, sessions=None):
+             *, sessions=None, check_swings=False):
     """Replay every recorded pull of the export. Returns dict(pulls=[...], summary={measure: ...})."""
     ch = theory.Character(data, db, consts, which=which, overrides=overrides)
     sample = enemy_profiles.replay_sample(sessions, data)
@@ -645,6 +685,8 @@ def validate(data, db, consts, paths, formulas=True, runs=200, seed=0, which="re
             notes=row["notes"] + [f"{name} is unmodeled" for name in obs["other_absorb"] if name != ps.BULWARK],
             other_damage=obs["damage"]["other"], other_taken=obs["other"], other_absorbs=obs["other_absorb"],
             issues={k: v / len(results) for k, v in issues.items()}))
+        if check_swings:
+            pulls[-1]["swing_check"] = swing_check(trace, setup, encounter, start, row["casts"], runs, seed)
     return dict(pulls=pulls, summary=summarize(pulls), runs=runs, formulas=formulas, level=ch.char["LEVEL"],
                 history_sessions=len(sample), dual_wield_ids=sorted(dual),
                 snapshot=data["snapshot"]["id"], zone=data["selection"].get("instance"))
@@ -724,6 +766,25 @@ def validation_lines(result, name):
             if row and row["log"] and row["expected_error"] is not None:
                 lines.append(f"| {'Yes' if flag else 'No'} | {len(group)} | {row['log']:,.0f} | {row['sim']:,.0f} | "
                              f"{row['bias']:+.1%} | {row['error']:.1%} | {row['expected_error']:.1%} |")
+    controlled = [p for p in done if "swing_check" in p]
+    if controlled:
+        fixed = sum(p["swing_check"]["fixed"] for p in controlled)
+        unknown = sum(p["swing_check"]["unknown"] for p in controlled)
+        lines += ["", "### Recorded enemy swing outcomes", "",
+                  f"The second replay fixes {fixed} outcomes and rolls {unknown} uncertain ones. "
+                  "It still models mitigation, absorbs and procs. This checks damage after the hit table, "
+                  "not whether the predicted hit chances are right.", "",
+                  "| Measure | Pulls | Log | Normal replay | Fixed outcomes | Mean absolute error, normal | Mean absolute error, fixed |",
+                  "|---|---:|---:|---:|---:|---:|---:|"]
+        for label, key in (("Melee damage taken", "melee"), ("Effective healing from recorded self-heals", "self_healing")):
+            matches = [(p["rows"][label], p["swing_check"][key]) for p in controlled if p["rows"][label]["log"] is not None]
+            if not matches:
+                continue
+            normal = statistics.mean(abs(r["mean"] - r["log"]) for r, _ in matches)
+            check = statistics.mean(abs(v - r["log"]) for r, v in matches)
+            lines.append(f"| {label} | {len(matches)} | {sum(r['log'] for r, _ in matches):,.0f} | "
+                         f"{sum(r['mean'] for r, _ in matches):,.1f} | {sum(v for _, v in matches):,.1f} | "
+                         f"{normal:.2f} | {check:.2f} |")
     health = [p["health"] for p in done if p.get("health")]
     paired = [h for h in health if h["log_min"] is not None]
     if health:
@@ -1086,6 +1147,7 @@ def main():
     ap.add_argument("--sv", help="SavedVariables file (default: config/constants.yaml paths.saved_variables)")
     ap.add_argument("--log", action="append", help="combat log file; repeat for several (default: the logs folder)")
     ap.add_argument("--validate", action="store_true", help="replay the export's recorded pulls against the log")
+    ap.add_argument("--swing-check", action="store_true", help="also replay with recorded enemy outcomes in --validate")
     ap.add_argument("--history", type=Path, default=Path(gear.fe.REPO) / "inputs/auto/dungeon-history.json",
                     help="dungeon history for identifying dual wielders in validation")
     ap.add_argument("--advise", action="store_true",
@@ -1109,6 +1171,8 @@ def main():
     ap.add_argument("--report", help="write the report to this file instead of printing it")
     ap.add_argument("--json", help="also write the numbers to this file")
     args = ap.parse_args()
+    if args.swing_check and not args.validate:
+        ap.error("--swing-check requires --validate")
     consts = gear.fe.load_constants()
     data = gear.model_modes.load_inputs(args.inputs)
     db = gear.fe.load_sv(args.sv or data.get("saved_variables") or consts["paths"]["saved_variables"])
@@ -1121,7 +1185,7 @@ def main():
             from rotation_cumulative import history_sessions
             sessions = history_sessions(args.history, consts["character"]["guid"])
             result = validate(data, db, consts, args.log, formulas, args.runs or 200, args.seed, args.sheet, overrides,
-                              sessions=sessions)
+                              sessions=sessions, check_swings=args.swing_check)
             lines = validation_lines(result, Path(args.inputs).name)
         elif args.advise:
             result = advise(data, db, consts, args.log, formulas, args.runs or 30, args.seed, args.sheet, overrides)
