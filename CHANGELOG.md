@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026-12-14: health before an opening hit
+
+- The parser restores the damage of an opening enemy spell to starting health when its player
+  reading already includes the hit. The raw reading and observed minimum stay unchanged.
+
 ## 2026-12-14: health during replay validation
 
 - Validation uses recent opening health and replays observed 15 or 30 HP increases. It compares

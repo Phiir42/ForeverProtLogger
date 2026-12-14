@@ -1,5 +1,21 @@
 # parse_combatlog.py vs the stat-weight doc (2026-12-08)
 
+## Incoming spells that open a pull, 14 December 2026
+
+Across 33 logs, 4,154 damaging enemy spell events had a player reading within the preceding
+0.5 s at the same maximum, no intervening damage or heal, and a new player reading above
+zero and below full. The previous health minus the damage matched the new reading exactly
+on 2,900 of 2,924 direct spells, 744 of 773 periodic events and 457 of 457 damage shield events.
+Only one new reading equaled the previous reading.
+
+In the seven unpooled snapshot 174 exports only Stranglethorn Vale pull 60 needed correction.
+Earth Shock dealt 662 and showed 1,109 HP. The replay must start at 1,771 to apply that damage
+once. The next reading, Lay on Hands, filled 3,403 of 4,512 HP, confirming 1,109 before the heal.
+With observed health increases and 500 trials from seed 0, 499 trials in each case ended in death.
+Their mean death time moved from 20.629 to 21.673 s (logged 21.829 s). Effective healing moved
+from 4,110 to 3,696 on average. The first enemy swing at 2.425 s missed in the log and can land
+in the simulation. These figures use one pull and cannot establish death prediction accuracy.
+
 ## Maximum health during recorded pulls, 14 December 2026
 
 The [Stamina conversion](#combatant_info-at-boss-encounters-2026-12-09) predicts 15 HP per
