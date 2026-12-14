@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-12-14: no enemy crits below character level 40
+
+- `forever_prot_weights_model.enemy_crit` gives the enemy's crit chance: 0.07% while the character is below level
+  40 (`ENEMY_CRIT_LEVEL`, `LOW_LEVEL_ENEMY_CRIT`), Classic's formula from 40. `pull_sim` and the rate model use it.
+- `log_sheet_replays` fits defense to enemy crits from character level 40, from enemies of every level.
+
 ## 2026-12-14: replays of pulls before the addon recorded
 
 - `pipeline/log_sheet_replays.py` replays dungeon pulls from logs with no addon record, with the character sheet

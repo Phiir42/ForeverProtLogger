@@ -321,6 +321,22 @@ def simulate(m, d, p, c, b0, n_mobs, speed, tal, behind=0.0):
     return out
 
 
+# Enemies did not crit while the character was below level 40: 26 crits in 36,460 swings (0.07%) in the logs of
+# 7 to 29 November at character levels 19 to 39, 4 of them in 637 swings from enemies of level 40 and up. At level
+# 41 on 1 December, before the class tuning of 4 December, they crit 3.3% of 5,253 swings, so the change came with
+# the character's level. Level 40 itself has no swings in the logs; it is put with the levels above by judgement.
+ENEMY_CRIT_LEVEL = 40
+LOW_LEVEL_ENEMY_CRIT = 26 / 36460 * 100     # percent
+
+
+def enemy_crit(defense, enemy_level, level):
+    """Percent chance that an enemy's swing crits you: Classic's 5 less 0.04 per point of your defense above the
+    enemy's weapon skill (5 x its level), and LOW_LEVEL_ENEMY_CRIT while you are below ENEMY_CRIT_LEVEL."""
+    if level < ENEMY_CRIT_LEVEL:
+        return LOW_LEVEL_ENEMY_CRIT
+    return max(0.0, 5 - 0.04 * (defense - 5 * enemy_level))
+
+
 def physical_share(armor, attacker_level):
     """Fraction passing armor. 145 unblocked normal hits on Ghamoo-ra across three logs confirm the 75% cap."""
     return 1 - min(0.75, armor / (armor + armor_constant(attacker_level)))
@@ -464,7 +480,8 @@ def model(c=CHAR, f=FIGHT, t=TALENTS, a=ASSUMPTIONS, swaps=None, only_stamina_we
         adj = 0.04 * (st['DEF'] - mob_skill) - 0.04 * (c['DEF'] - c['LEVEL'] * 5)
         # each chance stays at 0 or above when the enemies are far above you
         table = (max(0.0, 5 + 0.04 * dd) / 100, max(0.0, st['DODGE'] + adj) / 100, max(0.0, st['PARRY'] + adj) / 100,
-                 max(0.0, 5 - 0.04 * dd) / 100, max(0.0, st['BLOCK'] + adj) / 100, f['N_MOBS'], f['MOB_SPEED'])
+                 enemy_crit(st['DEF'], f['MOB_LVL'], c['LEVEL']) / 100, max(0.0, st['BLOCK'] + adj) / 100,
+                 f['N_MOBS'], f['MOB_SPEED'])
         behind = f.get('BEHIND') or 0.0
         sr = sr_on = simulate(*table, t, behind)
         kept = 1.0      # share of Holy Shield casts and seal uptime the mana pays for

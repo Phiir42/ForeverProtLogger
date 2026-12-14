@@ -10,7 +10,7 @@ on itself:
   dodge, parry   share of the swings from the front, less the model's 0.2 points per level of the attackers
   block          the same over swings with no Holy Shield or Redoubt up
   defense        5 x level + g (g >= 0), the g whose predicted enemy misses (all swings, plus the dual wield extra)
-                 and crits (enemies of CRIT_FIT_LEVEL and up) come closest to the counted ones
+                 and crits (from level ENEMY_CRIT_LEVEL on) come closest to the counted ones
   hit            the smallest value whose predicted white misses come closest to the counted ones
   crit           share of white swings that crit, less the model's level term
   block value    the commonest amount a partial block took off
@@ -50,6 +50,7 @@ import sim_errors
 import ability_formulas as af
 import pull_sim as ps
 from pull_rules import GRAVE_DAMAGE, LEVEL_CRIT_PER_POINT
+from forever_prot_weights_model import ENEMY_CRIT_LEVEL, enemy_crit
 
 # The log's attack power runs 209 above the game's: every export's log_attack_power_offset from 8 to 13 December
 # (13 exports, white swings and snapshots agree).
@@ -67,9 +68,6 @@ PRE_TUNING_LF_SHARE = 0.435
 # Touch of the Grave hit for 5% of your maximum health in the 19 logs before 8 December (pull_rules GRAVE_DAMAGE).
 GRAVE_BEFORE = "2026-12-08"
 GRAVE_DAMAGE_BEFORE = 0.05
-# Enemies below level 40 rarely crit whatever your defense (enemy-kinds notes: per-kind crit rates gave no gain),
-# so only their misses enter the defense fit.
-CRIT_FIT_LEVEL = 40
 DEFENSE_RANGE = range(0, 151)      # defense above 5 x level tried by the fit
 HIT_STEPS = [h / 2 for h in range(0, 21)]
 # Benediction 5/5 ("Reduces the Mana cost of all instant cast spells and abilities by 10%") in every
@@ -241,16 +239,18 @@ def measure(pulls, level, dual=frozenset()):
                ss_refund=statistics.median(refunds) if refunds else None,
                behind=behind["behind"] / max(1, behind["front"] + behind["behind"]),
                ret=(ret[1] / ret[0], ret[2] / ret[0], ret[0]) if ret[0] >= MIN_RET_HITS else None)
-    high_crits = sum(n for lv, n in crits if lv >= CRIT_FIT_LEVEL)
+    # Below ENEMY_CRIT_LEVEL enemies do not crit whatever your defense, so only misses enter the fit there.
+    fit_crits = level >= ENEMY_CRIT_LEVEL
+    all_crits = sum(n for _, n in crits)
 
     def defense_fit(g):
         misses = crit = 0.0
         for lv, n, extra in per_attacker:
             gap = 5 * level + g - 5 * lv
             misses += n * (max(0.0, 5 + 0.04 * gap) / 100 + extra)
-            if lv >= CRIT_FIT_LEVEL:
-                crit += n * max(0.0, 5 - 0.04 * gap) / 100
-        return (every["miss"] - misses) ** 2 / max(misses, 1.0) + (high_crits - crit) ** 2 / max(crit, 1.0)
+            crit += n * enemy_crit(5 * level + g, lv, level) / 100
+        crit_term = (all_crits - crit) ** 2 / max(crit, 1.0) if fit_crits else 0.0
+        return (every["miss"] - misses) ** 2 / max(misses, 1.0) + crit_term
 
     out["DEF"] = 5 * level + min(DEFENSE_RANGE, key=lambda g: (round(defense_fit(g), 9), g))
     own_misses = sum(k for _, _, k in own)
