@@ -81,6 +81,23 @@ class Measure(unittest.TestCase):
             lp["incoming_melee"]["none"]["miss"] = 0
         self.assertEqual(lsr.measure(few, 32)["DEF"], 160)
 
+    def test_crits_enter_the_defense_fit_from_level_40(self):
+        def with_crits(level_mob):
+            out = []
+            for lp in self.pulls():
+                lp["attackers"]["0"]["level"] = level_mob
+                lp["incoming_melee"]["none"]["hit"] -= 5          # same swings, 5 of the hits crit
+                lp["incoming_melee"]["none"]["crit"] = 5
+                out.append(lp)
+            return out
+        # Below level 40 enemies do not crit, so turning 5 hits into crits leaves the misses' fit.
+        self.assertEqual(lsr.measure(with_crits(30), 32)["DEF"], lsr.measure(self.pulls(), 32)["DEF"])
+        plain = self.pulls()
+        for lp in plain:
+            lp["attackers"]["0"]["level"] = 40
+        # At 42 the same 5 crits a pull lower the defense the misses alone give.
+        self.assertLess(lsr.measure(with_crits(40), 42)["DEF"], lsr.measure(plain, 42)["DEF"])
+
     def test_dual_wielders_explain_part_of_the_misses(self):
         plain = lsr.measure(self.pulls(), 32)["DEF"]
         self.assertLess(lsr.measure(self.pulls(), 32, dual=frozenset({1}))["DEF"], plain)

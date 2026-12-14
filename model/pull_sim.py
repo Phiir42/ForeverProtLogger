@@ -30,7 +30,7 @@ import math
 import random
 from collections import deque
 
-from forever_prot_weights_model import physical_share
+from forever_prot_weights_model import enemy_crit, physical_share
 # Reports and simulations share these names through the pull_sim interface.
 from pull_rules import (
     FURY, CRUSADER, STRIKE, SHIELD, GROUND, HAMMER, JUSTICE, EXORCISM, EXORCISM_COEFFICIENT, SEALS, JUDGEMENTS,
@@ -294,7 +294,7 @@ class Pull:
         dodge = max(0.0, c["DODGE"] + shift) / 100
         parry = max(0.0, c["PARRY"] + shift) / 100
         block = max(0.0, c["BLOCK"] + shift) / 100
-        crit = max(0.0, 5 - 0.04 * gap) / 100
+        crit = enemy_crit(c["DEF"], m.level, c["LEVEL"]) / 100
         # Classic: an enemy 3 or more levels above you crushes for 150% on 2% per skill point above 15, less 15%.
         over = 5 * (m.level - c["LEVEL"])
         crush = max(0.0, 2 * over - 15) / 100 if over >= 15 else 0.0

@@ -50,6 +50,16 @@ def one(setup_, encounter, start=None, **kw):
 
 
 class Rules(unittest.TestCase):
+    def test_enemies_do_not_crit_below_level_40(self):
+        self.assertAlmostEqual(m.enemy_crit(150, 30, 30), m.LOW_LEVEL_ENEMY_CRIT)
+        self.assertAlmostEqual(m.enemy_crit(200, 40, 40), 5.0)
+        self.assertEqual(m.enemy_crit(270, 25, 48), 0.0)          # far below you: Classic's term reaches 0
+        low = dict(LEVEL=30, DEF=150)
+        enc = ps.Encounter(mobs=mobs(3, level=30, leave=1500.0), max_seconds=1500.0)
+        r = one(setup(char=low), enc)
+        self.assertGreater(r.counts["swings_in"], 2000)
+        self.assertLessEqual(r.counts["crit"], 5)          # 0.07% of the swings: under 2 expected
+
     def test_validation_keeps_poison_and_recovery_after_the_last_death(self):
         sheet = setup(ogre=ps.Ogre(3))
         enc = ps.Encounter(mobs=mobs(leave=2, swing_times=(1,), swing_outcomes=("hit",)),

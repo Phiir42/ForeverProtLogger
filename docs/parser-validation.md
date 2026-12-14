@@ -1,5 +1,38 @@
 # parse_combatlog.py vs the stat-weight doc (2026-12-08)
 
+## Enemy crits below character level 40, 14 December 2026
+
+Enemy swings at the character, by the character's level at the time (COMBATANT_INFO) and the enemy's level, from
+`inputs/auto/enemy-scan.json` (every log from 7 November to 13 December):
+
+| Character level | Enemy level | Swings | Crits | Share |
+| --- | --- | ---: | ---: | ---: |
+| 19 to 39 | below 40 | 35,823 | 22 | 0.06% |
+| 19 to 39 | 40 and up | 637 | 4 | 0.63% |
+| 41 to 48 | below 40 | 8,584 | 216 | 2.52% |
+| 41 to 48 | 40 and up | 9,898 | 376 | 3.80% |
+
+On 1 December, at level 41 and before the class tuning of 4 December, enemies below 40 crit 173 of 5,213 swings
+(3.3%), so the change came with the character's level, not the tuning. The logs hold no swings at level 40; the
+model puts 40 with the levels above. From 9 December, at level 48, enemies below 40 crit 1 of 1,808 swings, which
+Classic's formula already gives (5 less 0.04 per defense point above 5 x the enemy's level reaches 0 about 24
+levels below).
+
+`forever_prot_weights_model.enemy_crit` gives 26 / 36,460 (0.07%) below character level 40 and Classic's formula
+from 40; `pull_sim` and the rate model use it, and `log_sheet_replays` fits defense to crits only from level 40.
+Replays of the 1,045 pulls of 7 November to 8 December (200 trials, same rows as above):
+
+| Measure | Before | After |
+| --- | ---: | ---: |
+| Crits taken (log 421) | +275% (z 30.3) | -5.0% (z -1.1) |
+| Melee damage taken | +3.6% (z 9.8, mean absolute 194) | +0.4% (z 1.1, 172) |
+| Modeled threat | -0.4% | -0.5% |
+| Seal of Fury | -0.2% | -1.2% |
+| Light's Fury absorbed | +7.5% | +6.9% |
+
+Melee damage taken by character level after the change: 19: -1.9%; 21 to 24: 0.0%; 25 to 29: -1.4%; 30 to 34:
+-1.3%; 37 to 39: +2.4%; 41 to 44: +2.2%; 45 to 47: -1.2%. Advice and gear scores at level 49 do not change.
+
 ## Replays of pulls before the addon recorded, 14 December 2026
 
 The addon recorded its first pull on 9 December. The combat logs go back to 7 November and hold about 1,000
@@ -17,8 +50,8 @@ Dodge, parry, block, defense, hit, crit, block value, the weapon range and swing
 script measures them from the other pulls of the same session at the same level, leaving the replayed pull out:
 avoidance as the share of front swings less the model's 0.2 points per level, block over swings with no Holy
 Shield or Redoubt up, defense as 5 x level plus the gap whose predicted misses (with the dual wield extra) and
-crits come closest to the counted ones, crit and hit from white swings. Crits taken enter the defense fit only
-from enemies of level 40 and up, because enemies below 40 rarely crit (see below). Costs are 0.9 of the logged
+crits come closest to the counted ones, crit and hit from white swings. For the results in this section crits
+taken entered the defense fit only from enemies of level 40 and up; the section above replaced that rule. Costs are 0.9 of the logged
 cost (Benediction 5/5 in every COMBATANT_INFO). Ability damage comes from `ability_formulas` with the ranks a
 character of that level has learned, and the tooltips of the 9 December Zul'Farrak export. Spirit regeneration
 is min(0.25 x Spirit, 0.125 x Spirit + 6.25), the fit of the December snapshots' `GetManaRegen`. Camp Benefits'
@@ -67,7 +100,7 @@ since no level of that session had the 6 pulls the leave-one-out measurement nee
 By the attackers' level, the crits come apart: enemies below level 40 crit 215 times in the log and 1,364 times in
 the simulation (melee damage +4.9%); enemies of 40 and up crit 206 times against 216 (melee -0.4%). The simulator
 gives enemies below 40 the same crit chance as enemies of the character's level less the level term, and that is
-too high. That is a model fault for a later change; these replays only report it.
+too high. "Enemy crits below character level 40" above corrects it.
 
 Melee damage taken and threat by character level: 19: +4.4% / -5.7%; 21 to 24: +3.7% / -3.9%; 25 to 29: +3.8% /
 +2.4%; 30 to 34: +3.5% / +1.3%; 35 to 39: +6.8% / +1.5% (mana -8.6%); 41 to 44: +3.3% / -2.2%; 45 to 47: -1.1% /
