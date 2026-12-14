@@ -7,6 +7,18 @@
   by pack size, solo or grouped, your level and enemy level; `--chain` plays a run in order with mana carried.
   Results in docs/parser-validation.md. No addon or table change.
 
+## 2026-12-14: hands-off background refresh
+
+- `pipeline/fpl_service.py` runs from the logon task in place of `fpl_refresh.py --watch`. It keeps the watcher
+  running, and while the game is closed it fast-forwards the checkout to its upstream branch, runs the fast tests
+  (moving back on a failure), runs `deploy.ps1` when the installed addon differs and restarts the watcher on the new
+  code. Logs: `inputs/auto/service.log`, `watcher.log`, `last-update.md`.
+- The watcher's saved state includes the git trees of `pipeline/`, `model/` and `config/`, so new code rebuilds
+  the tables from the current save.
+- The refresh lock moved to `pipeline/checkout_lock.py`, which the service also holds while it updates.
+- `install-refresh-task.ps1` registers the service at below normal priority, restarts it after a crash, stops the
+  running instance first and takes `-NoUpdate`.
+
 ## 0.5.80
 
 - Auto switches to Survival below 50% of maximum health (was 35%) and no longer switches to Speed when solo
