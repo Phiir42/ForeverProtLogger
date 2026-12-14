@@ -581,6 +581,35 @@ class StyledDisplay(StyledBase):
         self.assertIsNone(g.G.FPLRotation.pair)
         self.assertEqual(g.errors, [])
 
+    def test_missing_righteous_fury_comes_before_the_seal_opener(self):
+        g = self.start(HIDDEN_COOLDOWNS)
+        g.lua.execute("""
+            local boss = FPLRotationData.profiles[1]
+            boss.label, boss.npcs = "Ghamoo-ra", {4887}
+            FPLRotationData.lifetimes = {["Ghamoo-ra"]={seconds=15}}
+            boss.opening = {seal="Seal of the Crusader"}
+            FPLRotation.rebuild()
+        """)
+        g.removeAura(25780)
+        g.setTarget(dict(name="Ghamoo-ra", classification="elite", guid="Creature-0-6827-48-11712-4887-00001"))
+        st = self.state()
+        self.assertEqual(st.name, "Righteous Fury")
+        self.assertEqual(st.sub, "Before the pull, then Seal of the Crusader")
+        g.addAura({"spellId": 25780, "name": "Righteous Fury", "duration": 1800})
+        self.assertEqual(self.state().name, "Seal of the Crusader")
+        g.removeAura(25780)
+        self.assertEqual(self.state().name, "Righteous Fury")
+        g.enter_combat()
+        # a pull that began without it keeps it on the Next line until it is cast
+        st = self.state()
+        self.assertEqual(st.name, "Righteous Fury")
+        self.assertTrue(st.sub.startswith("Missing since the pull began, then "), st.sub)
+        notes = [st.notes[i][2] for i in range(1, len(st.notes) + 1)]
+        self.assertNotIn("Rebuff: Righteous Fury", notes)
+        g.fire("UNIT_SPELLCAST_SUCCEEDED", "player", "Cast-3-0-0-0-0-0", 25780)
+        self.assertNotEqual(self.state().name, "Righteous Fury")
+        self.assertEqual(g.errors, [])
+
     def test_keep_existing_fury_on_contact_despite_hidden_mana(self):
         g = self.start(HIDDEN_COOLDOWNS)
         g.lua.execute("""

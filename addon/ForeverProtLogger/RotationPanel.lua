@@ -453,7 +453,7 @@ function R.refresh()
         end
     end
     -- Aura changes can be made during a pull. Other self-buffs and opening seals are for before combat.
-    local glowing, buffs = GLOWING
+    local glowing, buffs, fury = GLOWING, nil, nil
     for j = #glowing, 1, -1 do glowing[j] = nil end
     if R.pull then
         glowing[1] = pick
@@ -462,7 +462,10 @@ function R.refresh()
         local switch = combatAura(profile, why)
         if switch then glowing[#glowing + 1] = switch end
         -- Righteous Fury or a blessing that was due when the pull began stays due until it is cast.
-        for _, name in ipairs(R.rebuff or NO_BUFFS) do glowing[#glowing + 1] = name end
+        for _, name in ipairs(R.rebuff or NO_BUFFS) do
+            glowing[#glowing + 1] = name
+            if name == "Righteous Fury" and not casting and not R.lost then fury = "pull" end
+        end
     else
         local okB, need = pcall(R.buffs, profile)
         buffs = okB and need or {}
@@ -482,6 +485,17 @@ function R.refresh()
             for _, buff in ipairs(buffs) do glowing[#glowing + 1] = buff end
         end
         if plain and not casting and not opening and #buffs > 0 then nextText:SetText("Before the pull: " .. table.concat(buffs, ", ")) end
+        -- The seal opener fills the Next line with an enemy targeted. A missing or ending Righteous Fury takes
+        -- that line first: all of a paladin tank's threat is Holy, and Righteous Fury multiplies it.
+        if opening then
+            for _, name in ipairs(buffs) do
+                if name == "Righteous Fury" then fury = "before"; break end
+            end
+        end
+    end
+    if plain and fury then
+        nextText:SetText((fury == "pull" and "Missing: Righteous Fury" or "Before the pull: Righteous Fury")
+            .. (pick and (", then " .. pick) or ""))
     end
     local ok, hint = pcall(R.glow, glowing)
     if not ok then R.glow_error = tostring(hint) end
@@ -554,7 +568,17 @@ function R.refresh()
     st.count = pull and pull.attackers or nil
     st.uncertain = pull and pull.uncertain or nil
     st.because, st.taunt = nil, nil
-    st.rebuff = R.pull and R.rebuff and #R.rebuff > 0 and table.concat(R.rebuff, ", ") or nil
+    st.rebuff = nil
+    if R.pull and R.rebuff and #R.rebuff > 0 then
+        -- Righteous Fury on the Next line is left out of the note.
+        if fury then
+            for _, name in ipairs(R.rebuff) do
+                if name ~= "Righteous Fury" then st.rebuff = (st.rebuff and st.rebuff .. ", " or "") .. name end
+            end
+        else
+            st.rebuff = table.concat(R.rebuff, ", ")
+        end
+    end
     if R.pull and not R.lost then
         local source = why == "chosen" and "Pull size chosen" or why == "boss" and "Boss"
             or why == "auto" and st.count and (st.count == 1 and "1 attacker" or st.count .. " attackers")
@@ -576,7 +600,7 @@ function R.refresh()
     end
     nextDue()
     R.cooldowns, R.usables = nil, nil
-    st.pair, st.opening, st.casting = R.pull and not R.lost and R.pair or nil, opening, casting
+    st.pair, st.opening, st.casting, st.fury = R.pull and not R.lost and not fury and R.pair or nil, opening, casting, fury
     st.profile, st.why, st.pick, st.lost, st.buffs = profile, why, pick, R.lost, not R.pull and not opening and buffs or nil
     st.spells, st.new, st.when, st.compact, st.rows = d.spells, d.new, WHEN, s.compact == true, tonumber(s.rows) or 8
     st.width, st.eui, st.aura, st.aura_running = tonumber(s.width), s.eui == true,
