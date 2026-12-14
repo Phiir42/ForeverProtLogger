@@ -1201,7 +1201,7 @@ class RotationDisplay(Base):
         self.assertEqual(self.buff_glow(), [1, 2])
         self.assertEqual(g.errors, [])
 
-    def test_blessing_requires_the_same_character_level_zone_and_encounter(self):
+    def test_blessing_requires_the_same_character_and_encounter(self):
         g = self.start(HIDDEN_COOLDOWNS + self.BUFF_BAR)
         self.bare()
         if g.G.FPLRotation.book["Blessing of Might"] is None:
@@ -1213,8 +1213,10 @@ class RotationDisplay(Base):
                        'scores.zone = "Wailing Caverns"', ''):
             self.gear_weights(ap=1.0)
             g.lua.execute('local scores = FPLGearScores; scores.zone = "Blackfathom Deeps"; ' + change)
-            self.assertEqual(self.buff_glow(), [1, 2] if change else [1, 3], change)
-            self.assertEqual(g.G.FPLRotation.blessing.source, "built in" if change else "model")
+            # a table from another level or zone still counts; another character's or another encounter's doesn't
+            kept = change in ("", "scores.level = scores.level + 1", 'scores.zone = "Wailing Caverns"')
+            self.assertEqual(self.buff_glow(), [1, 3] if kept else [1, 2], change)
+            self.assertEqual(g.G.FPLRotation.blessing.source, "model" if kept else "built in")
         self.assertEqual(g.errors, [])
 
     def bare(self):
@@ -1413,7 +1415,7 @@ class RotationDisplay(Base):
         self.assertGreater(first, 0)
         self.assertEqual(g.lua.eval("TipReads"), first)
 
-    def test_prep_keeps_inventory_but_drops_weights_from_another_instance(self):
+    def test_prep_keeps_weights_from_another_instance(self):
         g = self.start(HIDDEN_COOLDOWNS + self.BUFF_BAR)
         g.setInstance()
         self.aura_weights(ret=20, armor=.05)
@@ -1425,9 +1427,7 @@ class RotationDisplay(Base):
         g.G.zone = "Blackfathom Deeps"
         self.assertEqual(self.prep()[1].value, 20)
         g.G.zone = "Wailing Caverns"
-        prep = self.prep()
-        self.assertGreater(len(prep), 0)
-        self.assertTrue(all(row.value is None for row in prep.values()))
+        self.assertEqual(self.prep()[1].value, 20)          # weights from another instance still count
         self.assertEqual(g.errors, [])
 
     def test_prep_lists_missing_elixirs_food_and_kits_best_first(self):
@@ -1648,12 +1648,12 @@ class RotationDisplay(Base):
         self.aura_weights(ret=20, armor=0.05, guid="Player-1-0")
         self.assertEqual(self.buff_glow(), [])
         self.aura_weights(ret=20, armor=0.05, level=10)
-        self.assertEqual(self.buff_glow(), [])
+        self.assertEqual(self.buff_glow(), [2])          # a table from another level still counts
         self.aura_weights(ret=20, armor=0.05, labels=["Somewhere else"])
         self.assertEqual(self.buff_glow(), [])
         self.assertIsNone(g.G.FPLRotation.aura)
 
-    def test_manual_aura_objective_respects_rank_and_zone_without_survival_weights(self):
+    def test_manual_aura_objective_respects_rank_without_survival_weights(self):
         g = self.start(HIDDEN_COOLDOWNS + self.BUFF_BAR + "TestSlots[2] = 1032")
         self.aura_weights(ret=0, armor=0)
         g.lua.execute("""
@@ -1672,7 +1672,7 @@ class RotationDisplay(Base):
             g.slash("/fpl rotation objective " + mode)
             self.assertEqual(2 in self.buff_glow(), expected)
         g.lua.execute('GetInstanceInfo = function() return "Elsewhere" end; FPLRotation.need = nil')
-        self.assertNotIn(2, self.buff_glow())
+        self.assertIn(2, self.buff_glow())               # a table from another zone still counts
         g.lua.execute("""
             FPLGearScores.zone = "Elsewhere"
             for _, p in ipairs(FPLGearScores.extra_sets) do p.aura_effects["Devotion Aura"].spell_id = 465 end

@@ -96,8 +96,9 @@ class ItemScoresTest(unittest.TestCase):
         self.assertIn(("  2-4 mobs", "+1.2"), self.render())
         self.game.equip(16, None)
         lines = self.render()
-        self.assertEqual(lines[1:3], [(" ", None), (HEADER, None)])
-        self.assertTrue(lines[3][0].startswith("Scores out of date: your level, gear or talents changed"))
+        self.assertEqual(lines[1:3], [(" ", None), (HEADER, "vs best slot")])
+        self.assertTrue(lines[3][0].startswith("Built for your earlier level, gear or talents"))
+        self.assertIn(("  2-4 mobs", "+1.2"), lines)
 
     def test_known_variant_scores_and_caveats_survive_viewer_metadata(self):
         displayed = self.link.replace(":777:48:1486:", ":888:49:70:").replace("|h[", ":0:Player-1|h[")
@@ -130,23 +131,24 @@ class ItemScoresTest(unittest.TestCase):
                      self.link.replace(":28:6326|h", ":28:6327|h")):
             self.assertNotIn(BOSS, self.render(link))
 
-    def test_equipment_changes_invalidate_exact_scores(self):
+    def test_equipment_changes_keep_scores_with_a_note(self):
         self.assertIn(BOSS, self.render())
         self.game.equip(16, None)
         lines = self.render()
-        self.assertNotIn(BOSS, lines)
-        self.assertTrue(any(left.startswith("Scores out of date") for left, _ in lines))
+        self.assertIn(BOSS, lines)
+        self.assertTrue(any(left.startswith("Built for your earlier level, gear or talents") for left, _ in lines))
+        self.assertEqual([left for left, _ in lines].count(HINT), 1)
 
-    def test_first_unreadable_build_defers_scores_until_out_of_combat(self):
+    def test_scores_show_in_combat_before_the_first_check(self):
         self.game.lua.execute("InCombatLockdown = function() return true end")
         self.game.fire("PLAYER_ENTERING_WORLD")
         lines = self.render()
-        self.assertIn(("Scores show after combat.", None), lines)
-        self.assertNotIn(BOSS, lines)
+        self.assertIn(BOSS, lines)
+        self.assertFalse(any(left.startswith("Built for your earlier") for left, _ in lines))
         self.game.lua.execute("InCombatLockdown = function() return false end")
         self.assertIn(BOSS, self.render())
 
-    def test_newly_ranked_talent_invalidates_exact_scores(self):
+    def test_newly_ranked_talent_keeps_scores_with_a_note(self):
         self.assertIn(BOSS, self.render())
         self.game.lua.execute("""
             local cfg = TestTalents.config_id
@@ -157,7 +159,9 @@ class ItemScoresTest(unittest.TestCase):
                 end
             end
         """)
-        self.assertNotIn(BOSS, self.render())
+        lines = self.render()
+        self.assertIn(BOSS, lines)
+        self.assertTrue(any(left.startswith("Built for your earlier level, gear or talents") for left, _ in lines))
 
     def test_gear_events_check_gear_only(self):
         self.assertIn(BOSS, self.render())
@@ -173,11 +177,13 @@ class ItemScoresTest(unittest.TestCase):
         self.game.advance(0.1)
         self.assertIn(BOSS, self.render())
         self.assertGreater(self.game.G.TestNodeReads, 0)
-        # Staged talent changes with no event: a gear event still withholds the scores.
+        # Staged talent changes with no event: the check can't tell, so the scores show without a note.
         self.game.lua.execute("Mock.stagedTalents = true")
         self.game.fire("UNIT_INVENTORY_CHANGED", "player")
         self.game.advance(0.1)
-        self.assertNotIn(BOSS, self.render())
+        lines = self.render()
+        self.assertIn(BOSS, lines)
+        self.assertFalse(any(left.startswith("Built for your earlier level, gear or talents") for left, _ in lines))
 
     def test_level_and_character_mismatch(self):
         self.cache["character_guid"] = "Player-1-2"
@@ -185,7 +191,9 @@ class ItemScoresTest(unittest.TestCase):
         self.cache["character_guid"] = self.game.G.UnitGUID("player")
         self.game.setLevel(59)
         self.game.fire("PLAYER_LEVEL_UP", 59)
-        self.assertNotIn(BOSS, self.render())
+        lines = self.render()
+        self.assertIn(BOSS, lines)                       # a level up keeps the scores, with a note
+        self.assertTrue(any(left.startswith("Built for your earlier level, gear or talents") for left, _ in lines))
 
     def test_unseen_item_keeps_known_stats_and_shows_omissions(self):
         self.plain_belt("ITEM_MOD_STAMINA_SHORT")
@@ -437,8 +445,8 @@ class ItemScoresTest(unittest.TestCase):
         self.assertEqual(self.render(g.GetInventoryItemLink("player", 16), duplicate=True).count((VALUE, "equipped")), 1)
         self.game.equip(17, None)
         lines = self.worn(16)
-        self.assertEqual(lines[1:3], [(" ", None), (VALUE, None)])
-        self.assertTrue(lines[3][0].startswith("Scores out of date: your level, gear or talents changed"))
+        self.assertEqual(lines[1:3], [(" ", None), (VALUE, "equipped")])
+        self.assertTrue(lines[3][0].startswith("Built for your earlier level, gear or talents"))
 
     def test_character_pane_wins_over_a_bag_copy_in_the_table(self):
         g = self.game.G
@@ -460,8 +468,8 @@ class ItemScoresTest(unittest.TestCase):
         self.assertEqual(self.render(g.GetInventoryItemLink("player", 16), duplicate=True).count((HEADER, "equipped")), 1)
         self.game.equip(17, None)
         lines = self.worn(16)
-        self.assertEqual(lines[1:3], [(" ", None), (HEADER, None)])
-        self.assertTrue(lines[3][0].startswith("Scores out of date: your level, gear or talents changed"))
+        self.assertEqual(lines[1:3], [(" ", None), (HEADER, "equipped")])
+        self.assertTrue(lines[3][0].startswith("Built for your earlier level, gear or talents"))
 
     def test_chat_links_comparisons_and_refreshes(self):
         g = self.game.G

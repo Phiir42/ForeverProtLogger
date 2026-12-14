@@ -201,11 +201,9 @@ class ScorePipeline(unittest.TestCase):
 
         game.G.scoreFixture.links[15] = None
         game.fire("PLAYER_EQUIPMENT_CHANGED", 15, True)
-        self.assertIn("Cannot verify", " ".join(game.slash("/fpl gear")))
+        self.assertIn("built for your earlier level, gear or talents", " ".join(game.slash("/fpl gear")))
         text = hover(new["link"], new["item_id"])
-        self.assertIn("Scores out of date", text)
-        self.assertIn("Rebuild the scores on your PC, then /reload.", text)
-        self.assertNotIn("Overseer Mugg", text)
+        self.assertIn("Built for your earlier level, gear or talents", text)
 
     def test_local_zulfarrak_projection_if_recordings_are_available(self):
         sv = Path(local_data.saved_variables(CONSTS))

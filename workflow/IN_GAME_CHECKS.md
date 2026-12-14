@@ -277,3 +277,6 @@ The 24 logs through 10 December could not settle these. Combat logging is on in 
   in combat with no error. Bring a target below 20% health: the right square should appear.
 - [ ] **Seal sound.** Cast a seal, `/fpl rotation sealsound`, then Judge in combat. A sound at the moment the
   seal leaves means the client accepts the request. The line printed by the command shows the client's answer.
+- [ ] **Scores after a change (0.5.71).** Equip a different item or level up, then hover an item: the scores
+  should still show, under an amber line saying they were built for your earlier level, gear or talents. After
+  the next save and refresh the line should go away.

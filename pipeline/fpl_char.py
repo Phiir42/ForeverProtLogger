@@ -2,7 +2,7 @@
 import re
 
 from fpl_buffs import UnknownBuffs, classify_auras, stat_mult
-from fpl_common import STAT_NAMES, Stop, V, rnd
+from fpl_common import STAT_NAMES, V, rnd
 from fpl_sv import as_list, helpful_auras, holy_sp, level_of, lua_array_value, saved_num, unit_stat
 
 
@@ -183,11 +183,16 @@ def inspiration_reference(snap, snaps, auras, consts, buff_info):
 
 def buff_independent(rec, auras, consts, conv, items, weapon, *, armor_reference=None):
     """CHAR with group, camp, world and consumable buffs taken off (your own buffs kept)."""
-    removed = [b for b in auras if b["kind"] in REMOVED_KINDS]
-    kept = [b for b in auras if b["kind"] not in REMOVED_KINDS]
-    if any("stat_mult" in b["effects"] and b["name"] == "Blessing of Kings" for b in removed):
-        raise Stop("Blessing of Kings from another paladin is active; the buff-independent character keeps only your "
-                   "own Kings. Take a snapshot with your own Kings (or none) and rerun.")
+    # Another paladin's Blessing of Kings multiplies stats exactly as the player's own does, and the character the
+    # model takes is the one with the player's own Kings, so it is kept as if it were the player's.
+    def others_kings(b):
+        return b["kind"] in REMOVED_KINDS and "stat_mult" in b["effects"] and b["name"] == "Blessing of Kings"
+
+    kings_note = None
+    if any(others_kings(b) for b in auras):
+        kings_note = "Blessing of Kings came from another paladin; it is kept as your own (same stat multiplier)."
+    removed = [b for b in auras if b["kind"] in REMOVED_KINDS and not others_kings(b)]
+    kept = [b for b in auras if b["kind"] not in REMOVED_KINDS or others_kings(b)]
     c = {k: dict(v) for k, v in rec.items()}
     val = {k: v["value"] for k, v in rec.items()}
     m_now, m_kept = stat_mult(auras), stat_mult(kept)
@@ -303,7 +308,7 @@ def buff_independent(rec, auras, consts, conv, items, weapon, *, armor_reference
         c["SP"] = V(rnd(sp_items + sp_self, 1), "items", note=f"{val['SP']} as recorded; {left:+.0f} spell power that no "
                     "listed buff explains (a party or instance effect) is left out")
     return c, removed, kept, sp_check, dict(removed=names, stat_mult_now=m_now, stat_mult_kept=m_kept,
-                                            speed_check=speed_note)
+                                            speed_check=speed_note, kings=kings_note)
 
 
 # ---------------------------------------------------------------------------

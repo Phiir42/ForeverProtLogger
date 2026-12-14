@@ -89,15 +89,14 @@ local AURAS = { "Devotion Aura", "Retribution Aura", "Fire Resistance Aura", "Fr
 local ALL_AURAS = { ["Concentration Aura"] = true, ["Sanctity Aura"] = true }
 for _, n in ipairs(AURAS) do ALL_AURAS[n] = true end
 
--- The pull size's gear score profile, or nil. The table must be this character's at this level, and the profile
--- must be this pull size's: another encounter can favor a different blessing or aura.
+-- The pull size's gear score profile, or nil. The table must be this character's and the profile this pull size's:
+-- another encounter can favor a different blessing or aura. A table built at another level or in another zone still
+-- counts: the PC rebuilds it at the next save, and its weights are a better guide than none.
 local function scoreProfile(profile, forBuff)
     local scores = FPLGearScores
     if type(scores) ~= "table" or type(scores.profiles) ~= "table" then return nil end
-    local guid, level = UnitGUID("player"), UnitLevel("player")
-    if not plainString(guid) or not plainNumber(level) then return nil end
-    if guid ~= scores.character_guid or level ~= scores.level then return nil end
-    if scores.zone and call(forBuff and "aura_zone" or "prep_zone", GetInstanceInfo) ~= scores.zone then return nil end
+    local guid = UnitGUID("player")
+    if not plainString(guid) or guid ~= scores.character_guid then return nil end
     for _, p in ipairs(scores.profiles) do
         if type(p) == "table" and p.label == profile.label then return p end
     end

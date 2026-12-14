@@ -174,24 +174,28 @@ class RefreshFiles(unittest.TestCase):
         self.assertEqual(self.process.call_count, 5)   # the fifth exports the other run at this level for pooling
         self.assert_previous(self.work, self.inputs, self.addon)
 
-    def test_missing_reference_preserves_both_tables_but_writes_performance(self):
+    def test_missing_reference_builds_both_tables_with_the_current_sheet(self):
         self.run_info["level"] = 47
         self.assertEqual(self.check(), (fr.mtime_of(self.sv), fr.NO_FAILURES))
-        self.assert_previous(self.work, self.inputs, self.addon)
+        for name in TABLES:
+            self.assertEqual((self.addon / name).read_text(), "complete")
         self.assertTrue((self.work / (fr.slug(self.run_info) + "_performance.md")).is_file())
-        self.assertIn("No matching level 47 reference", (self.work / "last-refresh.md").read_text(encoding="utf-8"))
+        text = (self.work / "last-refresh.md").read_text(encoding="utf-8")
+        self.assertIn("No matching level 47 reference. The rotation replays these pulls with the current sheet.", text)
 
-    def test_missing_reference_uses_one_older_run_for_both_tables(self):
+    def test_missing_reference_keeps_the_newest_run_for_both_tables(self):
         self.run_info["level"] = 47
         older = dict(self.run_info, instance="WC", level=48, since=1764900000, until=1764903000)
         fr.runs.return_value.append(older)
         self.assertEqual(self.check(), (fr.mtime_of(self.sv), fr.NO_FAILURES))
         used = [(Path(argv[1]).name, Path(argv[argv.index("--inputs") + 1]).name)
                 for (argv,), _ in self.process.call_args_list if "--inputs" in argv]
-        export = fr.slug(older) + "_snap21.json"
-        self.assertEqual(used, [("performance_report.py", fr.slug(self.run_info) + "_snap21.json"),
-                                ("build_item_scores.py", export), ("rotation_report.py", export),
-                                ("advice_data.py", export)])
+        export = fr.slug(self.run_info) + "_snap21.json"
+        self.assertEqual(used, [("performance_report.py", export), ("build_item_scores.py", export),
+                                ("rotation_report.py", export), ("advice_data.py", export)])
+        reference = [argv[argv.index("--reference-inputs") + 1] for (argv,), _ in self.process.call_args_list
+                     if Path(argv[1]).name == "rotation_report.py"]
+        self.assertEqual([Path(r).name for r in reference], [export])
         for name in TABLES:
             self.assertEqual((self.addon / name).read_text(), "complete")
 

@@ -47,7 +47,8 @@ class ConsumableScoring(Base):
 
         self.assertEqual(reminders(), {"Armor kit: legs (2 in bags)", "Armor kit: hands (2 in bags)"})
         game.setInstance(game.to_lua({"name": "Another dungeon"}))
-        self.assertIn("Armor kit: chest (check)", reminders())
+        # the scored zone's weights still apply elsewhere, so the better chest enchant stays
+        self.assertEqual(reminders(), {"Armor kit: legs (2 in bags)", "Armor kit: hands (2 in bags)"})
         game.setInstance(game.to_lua({"name": cache["zone"]}))
         game.setBagItem(0, 11, 252462, 1)
         self.assertEqual(reminders(), {"Armor kit: legs (1 in bags)", "Armor kit: hands (1 in bags)"})

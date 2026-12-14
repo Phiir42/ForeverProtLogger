@@ -534,9 +534,12 @@ def build_tables(sv, deploy, refine, build, verify):
                     # The rotation comparison replays the pulls with a sheet of the level they were fought at.
                     reference = saved_reference(run, export)
                     if reference is None:
-                        log.append(f"No matching level {run['level']} reference for it. Skipping it.")
-                        continue
-                    log.append(f"Reference: {reference.name}.")
+                        # Replaying with today's sheet is less exact than with that day's, and better than no table.
+                        reference = export
+                        log.append(f"No matching level {run['level']} reference for it. The rotation replays its "
+                                   "pulls with its own sheet.")
+                    else:
+                        log.append(f"Reference: {reference.name}.")
             else:
                 name = slug(run)
                 window = window_of(run)
@@ -563,7 +566,10 @@ def build_tables(sv, deploy, refine, build, verify):
                     if reference is None:
                         if regenerated is False:
                             return False, log
-                        log.append(f"No matching level {run['level']} reference. Skipping both addon tables for this run.")
+                        # Replaying with today's sheet is less exact than with that day's, and better than no table.
+                        reference = export
+                        log.append(f"No matching level {run['level']} reference. The rotation replays these pulls "
+                                   "with the current sheet.")
                     else:
                         log.append(f"Reference: {reference.name}.")
             gap = enemy_gap(export) if stage in ("near", "outdoor") else None

@@ -287,9 +287,13 @@ class BuffIndependent(unittest.TestCase):
         c, *_ = self.run_bi(auras, STR=165)
         self.assertAlmostEqual(c["STR"]["value"], 165 / (1.08 * 1.1) * 1.1, places=2)
 
-    def test_another_paladins_kings_stops(self):
-        with self.assertRaises(fe.Stop):
-            self.run_bi([buff("Blessing of Kings", "group", stat_mult=1.1)])
+    def test_another_paladins_kings_counts_as_your_own(self):
+        theirs = self.run_bi([buff("Blessing of Kings", "group", stat_mult=1.1)], STR=165)
+        mine = self.run_bi([buff("Blessing of Kings", "self", stat_mult=1.1)], STR=165)
+        self.assertEqual(theirs[0]["STR"]["value"], mine[0]["STR"]["value"])
+        self.assertEqual(theirs[1], [])
+        self.assertIn("another paladin", theirs[4]["kings"])
+        self.assertIsNone(mine[4]["kings"])
 
     def test_unexplained_spell_power_is_left_out(self):
         self.items["equipped"] = [dict(stats={"Spell power": 50})]
@@ -1985,3 +1989,21 @@ class RealZulFarrak(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class UsableSheet(unittest.TestCase):
+    def test_falls_back_to_the_newest_earlier_sheet_that_clears(self):
+        snaps = [dict(id=1, time=10, complete=True, stats={"x": 1}, level=48),
+                 dict(id=2, time=20, complete=True, stats={"x": 1}, slim=True),
+                 dict(id=3, time=30, complete=True, stats={"x": 1}),
+                 dict(id=4, time=40, complete=True, stats={"x": 1})]
+        problems = {4: "unknown buff", 3: "no auras read"}
+        with patch.object(fe, "sheet_problem", lambda s, *_: problems.get(s["id"])):
+            snap, note = fe.usable_sheet(snaps, snaps[-1], CONSTS, {})
+        self.assertEqual(snap["id"], 1)
+        self.assertIn("snapshot #4 could not be used (unknown buff)", note)
+
+    def test_keeps_a_sheet_that_clears(self):
+        snaps = [dict(id=1, time=10, complete=True, stats={"x": 1})]
+        with patch.object(fe, "sheet_problem", lambda *_: None):
+            self.assertEqual(fe.usable_sheet(snaps, snaps[0], CONSTS, {}), (snaps[0], None))

@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.5.71 (2026-12-14)
+
+- Item tooltips and `/fpl gear` show scores built for an earlier level, gear or talents, with a note that they
+  update at the next save. Only another character's table stays hidden.
+- Blessing, aura and prep advice use the gear score weights from another level or zone.
+- The export keeps another paladin's Blessing of Kings as the player's own, since the multiplier is the
+  same, instead of stopping the refresh.
+- When the newest snapshot's stats can't be cleared of buffs (an unknown buff, auras not read), the export
+  uses the newest earlier snapshot that can be and notes it.
+- A run without a reference sheet of its pulls' level replays them with the current sheet instead of
+  skipping both tables.
+
 ## 2026-12-14: Spirit regeneration timing
 
 - `model/pull_sim.py`: Spirit regeneration stays continuous after the five-second rule and credits `SPIRIT_LEAD`
