@@ -11,6 +11,15 @@
 - The enemy a band assumes comes from the pulls nearest the level by level alone (`level_weight`), so the
   projections decide it once the recorded dungeons are 5 or more levels behind.
 
+## 0.5.79
+
+- Out of combat with an enemy targeted, show a missing or ending Righteous
+  Fury on the Next line ahead of the seal opener. The opener used to hide
+  the self-buff list there, leaving only the action bar glow.
+- In a pull that began without Righteous Fury, show it on the Next line,
+  with the rotation's next ability after it, until it is cast. It was a
+  note below the list.
+
 ## 2026-12-14: Touch of the Grave's heal counts toward survival
 
 - The simulator's Touch of the Grave heal follows the logged dungeon rule: 5% of maximum health x
