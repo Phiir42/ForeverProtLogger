@@ -236,6 +236,27 @@ class RotationDisplay(Base):
             self.assertEqual(g.G.shieldDue(cooldown, guard), ("Consecration", rank))
         self.assertEqual(g.errors, [])
 
+    def test_target_required_cooldowns_wait_for_a_target(self):
+        g = self.start()
+        g.lua.execute("""
+            local r, d = FPLRotation, FPLRotation.d
+            local profile = {priority={"Judgement", "Swift Judgement", "Holy Strike", "Hammer of Wrath"}}
+            local reads = 0
+            C_Spell.GetSpellCooldown = function()
+                reads = reads + 1
+                return {startTime=0, duration=0}
+            end
+            function pickReads()
+                reads = 0
+                r.pick(profile, d, GetTime())
+                return reads
+            end
+        """)
+        self.assertEqual(g.G.pickReads(), 0)
+        g.setTarget({})
+        self.assertGreater(g.G.pickReads(), 0)
+        self.assertEqual(g.errors, [])
+
     def test_ground_reserve_uses_live_shield_cooldown_without_cast_history(self):
         g = self.start(HIDDEN_COOLDOWNS)
         g.setTarget({})

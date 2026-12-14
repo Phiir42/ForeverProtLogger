@@ -1,5 +1,18 @@
 # parse_combatlog.py vs the stat-weight doc (2026-12-08)
 
+## Rotation panel work, 14 December 2026
+
+I ran `tests/measure_scenarios.py --top 10` with 0.5.74 and 0.5.75. Over the
+60-second three-enemy pull, the addon's executed Lua lines fell from 407,386
+to 387,658 and handler allocations from 2,201.8 to 2,113.4 KB. Idle in town
+for 60 seconds took 77,157 and 73,857 lines and allocated 287.1 and 242.1 KB
+respectively. Wrapping the mock APIs separately counted 1,421 and 1,185 combat
+cooldown queries and 180 and 60 idle queries. Both runs queried spell costs
+1,452 times in combat and made 243 panel refreshes. The ten-minute session
+retained 195.4 and 195.7 KB after collection, including the mock and saved
+observations. Neither run reported a mock error. This does not measure frame
+time, API costs or memory retention in the Forever client.
+
 ## Large pack priority, 14 December 2026
 
 Snapshot 174 at level 49 used 968 level-weighted pulls from 33 logs. Of these, 328
@@ -16,6 +29,9 @@ per second with the full order and 73.536 without Consecration (1.76% lower). Al
 four cumulative checks passed. The other three cumulative orders stayed the same.
 
 The event simulation admitted 196 qualifying pulls from 14 sessions, weight 56.01.
+The comparison used a separate rebuild of the dungeon history without the optional
+enemy kind profiles. A full refresh with those profiles also passed both checks
+and kept the same priority. It sampled 29,236 blocks for the large pack gear scores.
 On 24 sampled encounters with a group healer, two batches of four trials agreed on
 the order and the removal check passed. The Judgement row removes both Judgements.
 Damage taken and net mana spent are per pull. Minimum health is the mean of each
@@ -63,7 +79,8 @@ score therefore keeps its existing estimate. The separate totals at zero and 20 
 show the sensitivity to the tooltip limits. The log includes both states, including a
 24.125-second pull at 20 throughout in The Hinterlands. These totals do not predict how
 often either occurs. In snapshot 174's 2–4 attacker profile, Smelting Pants against Krol'dok
-Warplate Legplates scored −36.00 and −66.74 respectively. Neither case values crafting time.
+Warplate Legplates scored −36.82 and −68.84 respectively in the full refresh. Neither
+case values crafting time.
 
 ## Ogre Dominance triggers, 14 December 2026
 

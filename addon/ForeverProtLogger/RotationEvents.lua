@@ -374,8 +374,9 @@ end
 -- Attacker sampling in a pull, whether or not the display is shown (a hidden frame gets no OnUpdate). Set at the
 -- start of a pull and cleared at its end, so it costs nothing out of combat.
 local function sampleFrame()
-    if R.pull then
-        local ok, err = pcall(R.sample)
+    local now = GetTime()
+    if R.pull and now - (R.engaged_time or 0) >= R.sampleInterval then
+        local ok, err = pcall(R.sample, now)
         if not ok then R.fail(err) end
     end
 end

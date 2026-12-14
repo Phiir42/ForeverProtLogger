@@ -145,9 +145,10 @@ end
 
 -- The current and peak attacker counts and boss flag, at most every half second. The event frame's OnUpdate calls
 -- it too, so it goes on while the display is hidden.
-function R.sample()
-    local now = GetTime()
-    if R.pull and data() and now - (R.engaged_time or 0) >= 0.5 then
+R.sampleInterval = 0.5
+function R.sample(now)
+    now = now or GetTime()
+    if R.pull and now - (R.engaged_time or 0) >= R.sampleInterval and data() then
         if hasTarget() then
             R.lifetime(now)
             R.pressure(now)

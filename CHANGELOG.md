@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.5.75
+
+- The rotation panel skips cooldown queries for spells excluded by the target or
+  paired cast. Attacker sampling checks its interval before entering the protected
+  call. The panel reuses target health samples and mana projection functions.
+
 ## 2026-12-14: check every optional ability in extended orders
 
 - The rotation search checks both Holy Strike and Consecration when it restores an
