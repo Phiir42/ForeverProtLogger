@@ -514,6 +514,19 @@ CONDITIONS = dict(spell_power=100, max_mana=2000, camp_mp5=29.0, start_mana=900,
 
 
 class RecordedPull(unittest.TestCase):
+    def test_iron_creed_uses_applied_points_even_after_tooltip_trimming(self):
+        nodes = [dict(name="Redoubt", rank=5), dict(name="Iron Creed", rank=1)]
+        tree = dict(points=6, nodes=nodes)
+        snap = dict(time=100, slim=True, talents=tree)
+        self.assertEqual(report.recorded_creed(snap, 101), 1)
+        self.assertIsNone(report.recorded_creed(snap, 99))
+        self.assertIsNone(report.recorded_creed(snap, 101 + report.SAME_SESSION))
+        for change in (dict(staged=True), dict(unnamed=1), dict(points=7), dict(nodes=nodes[:1]),
+                       dict(nodes=[*nodes, nodes[1]], points=7)):
+            self.assertIsNone(report.recorded_creed(dict(snap, talents=dict(tree, **change)), 101))
+        tree.update(points=5, nodes=nodes[:1])
+        self.assertEqual(report.recorded_creed(snap, 101), 0)
+
     def test_ogre_requires_five_pieces_and_known_opening_charges(self):
         config = dict(set_id=2135)
         snap = dict(equipped=[dict(set_id=2135)] * 4)

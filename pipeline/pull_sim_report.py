@@ -554,6 +554,26 @@ def regen_sheet(snaps, start):
     return min(usable, key=lambda s: abs(s["time"] - t)), "nearest"
 
 
+def recorded_creed(snapshot, when):
+    """A rank of zero needs a complete accounting of spent points, including on trimmed saves."""
+    if not snapshot or not 0 <= when - snapshot["time"] <= SAME_SESSION:
+        return None
+    tree = snapshot.get("talents") or {}
+    if tree.get("staged") or tree.get("unnamed") or not tree.get("points"):
+        return None
+    ranks = {}
+    for node in gear.fe.as_list(tree.get("nodes")):
+        if not isinstance(node, dict):
+            return None
+        name, rank = node.get("name"), node.get("rank")
+        if not isinstance(name, str) or not name or name in ranks or type(rank) is not int or rank < 0:
+            return None
+        ranks[name] = rank
+    if sum(ranks.values()) != tree["points"] or ranks.get(IRON_CREED, 0) > 3:
+        return None
+    return ranks.get(IRON_CREED, 0)
+
+
 def set_pieces(snapshot, config):
     if not snapshot or not config:
         return 0
@@ -589,13 +609,13 @@ def recorded_resolve(snapshot, zone, config):
 
 
 def prepared_pulls(ch, data, db, consts, paths, formulas=True, *, damage_tail=0, dual_wield=(), regen_by_pull=False,
-                   replay_sets=False):
+                   historical_build=False):
     """Every recorded pull of the export, ready to simulate: a list of dicts with the matched pair (saved, native),
     its timeline, and the Setup, Encounter, Start and recorded casts of recorded_pull(). A pull without a mana
     reading or enemies has only `skipped`. With regen_by_pull the Spirit rate comes from the snapshot of the
     day of each pull (regen_sheet(); the row's `regen` holds its id and kind), which checks the simulator against
     what happened. Without it every pull uses the character sheet `ch`, which is what advice for the current
-    character needs. replay_sets checks the equipment before each pull for Krol'dok set bonuses."""
+    character needs. historical_build checks the preceding snapshot for Krol'dok bonuses and Iron Creed."""
     matched = gear.match_recordings(data, consts, paths)
     snaps = gear.fe.snapshots(db)
     traces = observations.extract_timelines(matched, consts, paths, spellbook_snapshots=[*snaps, ch.snap],
@@ -634,8 +654,14 @@ def prepared_pulls(ch, data, db, consts, paths, formulas=True, *, damage_tail=0,
             white_bases=(native.get("outgoing_white") or {}).get("bases") or (),
             swing_seconds=saved.get("swing_interval"), behind_share=fight.get("BEHIND") or 0.0,
             dual_wield=dual_wield)
-        if replay_sets:
-            sheet = gear.fe.snapshot_at(snaps, gear.fe.epoch_of(saved["start"]))
+        if historical_build:
+            when = gear.fe.epoch_of(saved["start"])
+            sheet = gear.fe.snapshot_at(snaps, when)
+            rank = recorded_creed(sheet, when)
+            if rank is not None:
+                row["creed_rank"] = rank
+                setup = replace(setup, iron_creed=IRON_CREED_DR * rank,
+                                talents=dict(setup.talents, HSTRIKE_THREAT=1 + IRON_CREED_THREAT * rank))
             resolve = recorded_resolve(sheet, trace["zone"], consts.get("kroldok_resolve"))
             ogre = recorded_ogre(sheet, trace, consts.get("kroldok_resolve"))
             if ogre:
@@ -755,7 +781,7 @@ def validate(data, db, consts, paths, formulas=True, runs=200, seed=0, which="re
     sample = enemy_profiles.replay_sample(sessions, data)
     dual = enemy_profiles.dual_wielders(sample)
     _, prepared = prepared_pulls(ch, data, db, consts, paths, formulas, regen_by_pull=True, dual_wield=dual,
-                                 replay_sets=True)
+                                 historical_build=True)
     pulls = []
     for row in prepared:
         saved, trace = row["saved"], row["trace"]
@@ -780,7 +806,7 @@ def validate(data, db, consts, paths, formulas=True, runs=200, seed=0, which="re
             enemies=len(encounter.mobs), dual_wielders=sum(m.dual_wield for m in encounter.mobs),
             creature_types=dict(Counter(trace["targets"][m.guid]["creature_type"] for m in encounter.mobs
                                         if trace["targets"].get(m.guid, {}).get("creature_type"))),
-            opening_ogre=setup.ogre.stacks if setup.ogre else None,
+            opening_ogre=setup.ogre.stacks if setup.ogre else None, creed_rank=row.get("creed_rank"),
             levels=row["levels"], start_mana=start.mana,
             health=dict(maximum=setup.char["HP"], start=start.health, changes=len(setup.hp_changes),
                         exclusion=reason, log_min=low,
@@ -923,6 +949,12 @@ def validation_lines(result, name):
     if excluded:
         lines += ["", "Ending mana uses direct readings in the last second after costs and gains. "
                   "Excluded from ending mana only: " + ", ".join(f"{k} ({v})" for k, v in sorted(excluded.items())) + "."]
+    ranks = Counter(p.get("creed_rank") for p in done)
+    fallback = ranks.pop(None, 0)
+    if ranks:
+        counts = ", ".join(f"rank {r} on {n}" for r, n in sorted(ranks.items()))
+        lines += ["", f"Iron Creed from the preceding snapshot ({counts}). "
+                  f"{fallback} pulls used the export rank without a confirmed prior rank."]
     kinds = Counter((p.get("regen") or {}).get("kind") for p in done)
     lines += ["", f"Spirit regeneration from the snapshot taken before each pull on {kinds['before']} pulls, from the "
               f"nearest snapshot in time on {kinds['nearest']} with none in the {SAME_SESSION // 3600} hours before, "

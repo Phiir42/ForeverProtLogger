@@ -83,7 +83,7 @@ def pull_rows(data, db, consts, paths=None, runs=200, seed=0, sessions=None):
     other than the export's own."""
     ch = replay.theory.Character(data, db, consts, which="recorded")
     sample = enemy_profiles.replay_sample(sessions, data)
-    _, prepared = replay.prepared_pulls(ch, data, db, consts, paths, regen_by_pull=True, replay_sets=True,
+    _, prepared = replay.prepared_pulls(ch, data, db, consts, paths, regen_by_pull=True, historical_build=True,
                                         dual_wield=enemy_profiles.dual_wielders(sample))
     rows = []
     for row in prepared:

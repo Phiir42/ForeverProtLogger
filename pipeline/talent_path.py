@@ -15,9 +15,9 @@ kept at the end weighs as much as all the levels before it).
 
 Per-rank numbers come from the saved rank text where a rank is taken (or rank 1's text at rank 0), taken as the
 same for every rank:
-- Iron Creed: Holy Strike threat +10% and, for 6 s after each Holy Strike, damage taken -2%. The logs confirm the
-  2% at rank 1 (docs/parser-validation.md); ranks 2 and 3 are not measured, and --iron-creed-reduction prices
-  another figure.
+- Iron Creed: Holy Strike threat +10% and, for 6 s after each Holy Strike, damage taken -2% per rank. Logs
+  support ranks 1 and 2 (docs/parser-validation.md). Rank 3 is an extrapolation. Use --iron-creed-reduction
+  to test another rate.
 - Toughness: armor from items +2%, on the armor of the equipped items, enchants and active set bonuses when the
   export's item records give it, else on all armor (slightly high).
 - Anticipation: Defense +4, so dodge, parry, block and being missed +0.16% each, being crit -0.16%.
@@ -567,8 +567,8 @@ def report(ctx, result, level, dropped=None, title=None):
     creed = ctx.per.get("Iron Creed")
     notes = []
     if creed:
-        notes.append(f"Iron Creed's damage reduction is taken as {creed[1]:g}% per rank (the logs give 2% at rank "
-                     "1; ranks 2 and 3 are not measured)")
+        notes.append(f"Iron Creed uses {creed[1]:g}% damage reduction per rank. Logs support 2% at rank 1 "
+                     "and 4% at rank 2. Rank 3 is unmeasured")
     if "Vindication" in ctx.per:
         notes.append(f"Vindication is rough: {ctx.per['Vindication'][0]:g} attack power per rank on the enemy you "
                      f"hit for {VINDICATION_UPTIME:.0%} of the pull")

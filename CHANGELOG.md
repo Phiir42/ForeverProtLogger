@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026-12-14: historical Iron Creed ranks
+
+- Replay Iron Creed mitigation and Holy Strike threat at the rank saved
+  before combat. Identify pulls that fall back to the export's rank.
+
 ## 2026-12-14: Exorcism comparisons
 
 - Compare two Exorcism priorities with skipping the spell against an eligible

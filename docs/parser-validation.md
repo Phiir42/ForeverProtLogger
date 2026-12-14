@@ -1,5 +1,31 @@
 # parse_combatlog.py vs the stat-weight doc (2026-12-08)
 
+## Iron Creed by saved rank, 14 December 2026
+
+Snapshot 127 at 23:38:28 on 12 December first shows rank 2. Snapshot 174
+gives 20% more Holy Strike threat and 4% less damage for six seconds with
+Righteous Fury. After the first rank 2 snapshot, native logs recorded 76
+applications and 76 removals of aura 1311033. I grouped normal unblocked,
+unabsorbed landed swings by native file, enemy NPC ID and defender armor.
+For each group I compared mean damage divided by base damage while the
+aura was present with the same ratio while absent.
+
+Eleven groups had at least two swings in each state (112 with the aura,
+269 without). The unweighted mean reduction was 4.11%. Requiring eight
+per state left six groups with 97 and 244 swings and a mean of 4.01%.
+The sample cuts are judgements. Other modifiers and enemy levels can
+still differ. Neither sample measures rank 3 or the threat multiplier.
+
+The [107-pull replay](#separating-enemy-attack-outcomes-from-mitigation-14-december-2026)
+used rank 1 on 77 pulls and rank 2 on 30, from the latest complete snapshot
+in the preceding six hours. With 200 trials from seed zero, total melee
+damage moved from 37,703 to 37,764 against 38,732 recorded. Mean absolute
+error went from 52.24 to 52.03 HP and from 13.50 to 13.45 HP with known
+swing outcomes fixed. On 71 comparable pulls the minimum health error
+rose from 1.002 to 1.003 percentage points. Both the simulated and the
+log-derived threat use the historical multiplier. Live advice and gear
+scores continue to use the selected character.
+
 ## Exorcism, 14 December 2026
 
 In 33 native logs the character completed 54 casts of rank 1, ten of rank 2
