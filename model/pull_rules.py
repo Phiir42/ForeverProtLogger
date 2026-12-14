@@ -293,6 +293,9 @@ class Mob:
     swing_bases: tuple = ()
     guid: str | None = None
     party: PartyDamage | None = None
+    # The highest other player's cumulative threat on this enemy, from a recording (pull_sim_report.rival_curve).
+    # It only counts toward Result.at_risk and Pull.rival_threat; it does not damage the enemy.
+    rival: PartyDamage | None = None
     heals: tuple = ()  # (second, effective heal, healer index or None)
     dual_wield: bool = False  # a weapon in each hand: DUAL_WIELD_MISS more misses
     focus_at: float | None = None  # first recorded white attempt against this target

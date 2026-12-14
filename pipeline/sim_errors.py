@@ -78,10 +78,11 @@ def moments(samples):
     return mean, (sum((v - mean) ** 2 for v in samples) / (n - 1) if n > 1 else 0.0)
 
 
-def pull_rows(data, db, consts, paths=None, runs=200, seed=0, sessions=None):
+def pull_rows(data, db, consts, paths=None, runs=200, seed=0, sessions=None, row_for=None):
     """One row per replayed pull: its group keys, {measure: [log, simulated mean, simulated variance]} and the
     same per enemy. With the dungeon history's sessions, dual wielding enemies are named from the sessions
-    other than the export's own."""
+    other than the export's own. row_for replaces replay_row (same arguments) to compute other rows from the same
+    replayed pulls."""
     ch = replay.theory.Character(data, db, consts, which="recorded")
     sample = enemy_profiles.replay_sample(sessions, data)
     _, prepared = replay.prepared_pulls(ch, data, db, consts, paths, regen_by_pull=True, historical_build=True,
@@ -92,7 +93,7 @@ def pull_rows(data, db, consts, paths=None, runs=200, seed=0, sessions=None):
             continue
         saved, trace = row["saved"], row["trace"]
         setup, start, low, _ = replay.replay_health(row)
-        rows.append(replay_row(trace, setup, row["encounter"], start, row["casts"], runs, seed, low=low,
+        rows.append((row_for or replay_row)(trace, setup, row["encounter"], start, row["casts"], runs, seed, low=low,
                                zone=trace.get("zone") or data["selection"].get("instance"), log=saved["log"],
                                index=saved["index"], when=saved["start"], level=ch.char["LEVEL"],
                                regen=(row["regen"] or {}).get("kind")))

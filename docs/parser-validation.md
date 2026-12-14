@@ -1,5 +1,90 @@
 # parse_combatlog.py vs the stat-weight doc (2026-12-08)
 
+## Auto objective switch thresholds, 14 December 2026
+
+`pipeline/switch_thresholds.py` replays 1,236 recorded pulls at levels 19 to 49: 207 from addon records
+(`replay_exports.py`, 13 runs) and 1,029 from the combat logs of 7 November to 8 December
+(`log_sheet_replays.py`, COMBATANT_INFO sheets), with 16 pulls both cover kept as the addon's. Each pull is played
+20 times by each policy with the same dice; the orders are the installed RotationData.lua's (snapshot 176, level
+49): the profile's priority for Threat and `plans[band]` for Speed, Sustain and Survival. Enemy swing times, other
+players' damage and the healer's behaviour come from the recording; 765 pulls had a party member heal you and use
+the fitted group healer. Cells below are mean changes per pull against the first row with two standard errors
+across pulls. Lowest health is in points of maximum health; time at risk is seconds per pull that another
+player's threat on an enemy was above 110% of yours. The full tables are in the project files
+(switch-work/report3.md).
+
+Other players' threat is their recorded damage on each enemy (rotation_observations `other_damage`), the
+highest player at each moment (`pull_sim_report.rival_curve`), with no class or stance modifier and no healing
+threat. It feeds `Result.at_risk` and the policies' party threat readings; it does not change the enemy's health.
+
+Survival below a share of maximum health (all 1,236 pulls; 267 of them fall below 50% under Threat, 73 below 35%):
+
+| Share | Lowest health | Damage taken | Threat | Mana at end | Time at risk |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| never (mean per pull) | 67.4% | 1,821 | 10,733 | 313 | 14.73 s |
+| 20% | +0.00 ± 0.00 | -0.00 ± 0.00% | -0.01 ± 0.01% | -0.1 ± 0.4 | +0.00 ± 0.00 |
+| 35% | +0.00 ± 0.00 | -0.01 ± 0.00% | -0.02 ± 0.01% | -0.2 ± 0.6 | +0.00 ± 0.01 |
+| 50% | +0.01 ± 0.00 | -0.02 ± 0.01% | -0.06 ± 0.03% | +0.2 ± 1.4 | +0.00 ± 0.02 |
+| 65% | +0.02 ± 0.01 | -0.09 ± 0.02% | -0.32 ± 0.11% | +1.0 ± 4.0 | +0.06 ± 0.05 |
+| always | +0.16 ± 0.04 | -1.21 ± 0.16% | -6.98 ± 1.21% | +137 ± 31 | +4.51 ± 0.79 |
+
+The objective puts lowest health first and holding threat second. Always playing Survival raises the lowest
+health most but adds 4.5 s at risk per pull (31%), and at 65% time at risk rises overall and on packs of 5+
+(+0.17 ± 0.14 s). 50% is the highest share that leaves time at risk unchanged; against 35% it raises lowest
+health by 0.005 ± 0.004 points and takes 0.35 ± 0.15 less damage per pull. On one attacker no share changes the
+lowest health: the Survival plan adds Consecration there, and from 50% up it only spends mana (-8.6 ± 5.1 at
+50%). The addon now switches at 50% (`LOW_HEALTH` in RotationAdvice.lua).
+
+Sustain when projected party threat is under a share of yours (the 1,059 pulls with another player's damage or
+healing; `R.pressure`'s three-second trend, readings 0.5 to 2 s apart; Build threat held at 95%; one attacker
+drops Consecration from Sustain as `choose()` does):
+
+| Share | Lowest health | Damage taken | Threat | Mana at end | Time at risk |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| never (mean per pull) | 63.7% | 2,078 | 10,576 | 243 | 17.20 s |
+| 20% | +0.03 ± 0.02 | -0.05 ± 0.03% | +0.04 ± 0.11% | +10.6 ± 3.3 | -0.00 ± 0.09 |
+| 50% | +0.04 ± 0.02 | -0.06 ± 0.04% | -0.01 ± 0.12% | +20.6 ± 4.4 | -0.03 ± 0.11 |
+| 80% | +0.04 ± 0.02 | -0.07 ± 0.04% | +0.04 ± 0.14% | +25.9 ± 5.0 | -0.07 ± 0.12 |
+| 90% | +0.04 ± 0.02 | -0.08 ± 0.04% | +0.04 ± 0.14% | +27.3 ± 5.2 | -0.07 ± 0.12 |
+
+90% against 80% differs only in mana (+1.4 ± 0.6 per pull) and is otherwise tied, so the documented 80% stays.
+On 2-4 attackers Sustain at any share adds 0.16 to 0.19 s at risk (± 0.09) to 9.2 s, and at 80% costs 0.5%
+threat while saving 52 mana; on 5+ it changes nothing measurable. Putting low health before urgent party threat changed
+nothing (0.00 ± 0.00 points), so urgent threat keeps its place. The 95% Build threat share was not varied.
+
+Speed against Threat when solo, each enemy at its recorded maximum health and dying from your damage (174 solo
+pulls; Speed minus Threat):
+
+| Enemy level | Pulls | Seconds | Lowest health | Damage taken | Mana at end |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 0-2 below or higher | 10 | -0.84 ± 0.98 | -0.05 ± 0.18 | +0.0 ± 1.1% | -398 ± 233 |
+| 3-5 below | 9 | -0.80 ± 1.16 | +0.17 ± 0.25 | -3.0 ± 3.9% | -454 ± 239 |
+| 6-7 below | 12 | -0.30 ± 1.27 | +0.04 ± 0.07 | -0.8 ± 1.6% | -501 ± 135 |
+| 8-10 below | 3 | +2.89 ± 4.48 | +0.06 ± 0.15 | -1.0 ± 4.0% | -125 ± 210 |
+| 11+ below | 140 | -0.33 ± 0.27 | -0.08 ± 0.07 | +1.8 ± 1.2% | -247 ± 55 |
+
+Speed shortens no group of solo pulls by more than a second, spends 125 to 500 more mana, and against enemies
+11+ levels below lowers the lowest health and takes 1.8% more damage. Auto no longer switches to Speed solo; the
+8-level rule is gone. Only 3 pulls fall at 8-10 levels below and 31 within 7 levels, so the solo comparison at
+those gaps rests on few pulls.
+
+Seal of Wisdom with mana hidden (`hiddenManaSeal`). It fires when Consecration (288 mana) or Holy Shield (135)
+lacks mana, and needs Seal of Wisdom (153) itself to be affordable, so it acts between 7% and 14% of the 2,075
+mana pool. `switch_thresholds.py --wisdom` runs seal_planner's one-enemy comparison (snapshot 176's export,
+Fury up) of Wisdom and its Judgement against keeping Fury. At 8% mana, Wisdom minus Fury:
+
+| Seconds left | 4 | 8 | 12 | 16 | 20 | 24 | 28 | 35 | 40 | 50 | 60 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Damage taken | +11.6 | +17.7 | +31.3 | +45.0 | +50.1 | +48.4 | +34.8 | +1.5 | -7.3 | -36.3 | -39.3 |
+| Threat | -882 | -933 | -1,029 | -735 | -1,161 | -759 | -663 | -403 | -326 | +320 | +736 |
+| Ending mana | +16 | +13 | +54 | +12 | +130 | +3 | +3 | +95 | +4 | -46 | +118 |
+
+Losing Seal of Fury loses its threat and Light's Fury absorbs, which the returned mana repays in damage taken
+from 35 to 40 s and in threat from 40 to 50 s. At 10% damage taken crosses zero between 35 and 40 s, at 12%
+it stays at +2 to +4 to 60 s. The mana column is not monotonic: the rate model's mean balance between casts
+makes single Holy Shield casts appear and disappear. The addon now keeps Fury when the known time to live is
+under 40 s (`WISDOM_SECONDS`, was 8 s). With no known time to live the rule still fires.
+
 ## Level rules against sessions at levels 19 to 48, 14 December 2026
 
 The rules that change with the enemy's level relative to yours, checked on 1,238 pulls with a COMBATANT_INFO

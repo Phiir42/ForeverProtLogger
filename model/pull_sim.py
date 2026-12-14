@@ -117,6 +117,7 @@ class Pull:
         self.swing_no = [0] * n              # invalidates an enemy's scheduled swing when a parry moves it
         self.threat = [0.0] * n
         self.group_threat = [0.0] * n
+        self.has_rival = any(m.rival is not None for m in mobs)
         self.crus_end = [0.0] * n
         self.armor_out = [physical_share(m.armor or 0, self.level) for m in mobs]
         self.tables = [setup.table(m.level) for m in mobs]
@@ -395,6 +396,11 @@ class Pull:
             self._push(when, _WAKE, "mana")
 
     # ----- continuous quantities -----
+    def rival_threat(self, i):
+        """The highest other player's threat on enemy i now: the recorded curve plus any modeled group threat."""
+        rival = self.mobs[i].rival
+        return self.group_threat[i] + (rival.delivered(self.now) if rival else 0.0)
+
     def _advance(self, to):
         """Move the clock to `to`: mana regeneration, damage that comes at a steady rate, and group threat."""
         now = self.now
@@ -426,14 +432,18 @@ class Pull:
             for right in [*cuts, to]:
                 self._take(self._absorb(self.other_rate * (right - left), left), "other", right)
                 left = right
-        if self.enc.top_threat_share > 0 or self.enc.rival_tps > 0:
+        if self.enc.top_threat_share > 0 or self.enc.rival_tps > 0 or self.has_rival:
             for i in range(self.n):
                 if self.state[i] == 1:
                     # Linear threat growth between events. Only count time above the melee aggro threshold.
                     self._group(i, to)
-                    excess = self.group_threat[i] - 1.1 * self.threat[i]
+                    rival = self.mobs[i].rival
+                    recorded = rival.delivered(to) if rival else 0.0
+                    excess = self.group_threat[i] + recorded - 1.1 * self.threat[i]
                     if excess > 0:
                         rate = self.rate[i] * self.enc.top_threat_share + self.enc.rival_tps
+                        if rival:
+                            rate += (recorded - rival.delivered(now)) / dt
                         self.at_risk += min(dt, excess / rate) if rate else dt
         f = self.focus
         if f is not None and self.const_dps:

@@ -290,6 +290,7 @@ class _Pull:
         self.sides = native.get("_swing_sides", ())
         self.activity = defaultdict(list)
         self.health_events = defaultdict(list)
+        self.other_damage = defaultdict(list)
         self.heals = defaultdict(list)
         self.swings = defaultdict(list)
         self.landed = defaultdict(list)
@@ -316,6 +317,8 @@ class _Pull:
             if overkill is None:
                 overkill = -1
             self.health_events[e.dst].append((t, e.src == me, amount, overkill))
+            if e.src != me and (e.src or "").startswith(("Player-", "Pet-")):
+                self.other_damage[e.dst].append((t, e.src, amount))
 
     def collect(self, e, me, source_hostile, target_hostile, cast, aura, gain, reading, order):
         t = _rel(e.ts, self.start)
@@ -423,6 +426,7 @@ class _Pull:
             activity = self.activity[guid]
             times = [t for t, kind, _ in activity if kind == "activity"]
             targets[guid] = dict(health_events=self.health_events[guid], heals=self.heals[guid],
+                                 other_damage=self.other_damage[guid],
                                  name=info.get("name"), npc_id=info.get("npc_id"), level=info.get("level"),
                                  armor=info.get("armor"), first=min(times, default=None), last=max(times, default=None),
                                  death=next((t for t, k, _ in activity if k == "death"), None),

@@ -172,6 +172,8 @@ local function threatValue(unit)
     return nil, tanking
 end
 
+local BUILD_SHARE, SAVE_SHARE = 0.95, 0.80
+
 function R.pressure(now)
     local p = R.pull
     if not p then return end
@@ -251,9 +253,12 @@ function R.pressure(now)
                 current = forecast.current, trend = forecast.trend, seconds = now - forecast.at }
         end
     end
+    -- SAVE_SHARE: on 1,059 replayed group pulls (pipeline/switch_thresholds.py) Sustain below 80% of your threat
+    -- kept 26 more mana per pull than never switching with no change in time at risk over all of them (+0.18 s on
+    -- 2-4 attackers); 90% was within noise of 80% and lower shares kept less. BUILD_SHARE (95%) is unmeasured.
     if not tanking then group.mode = "Recover threat"
-    elseif valid and demand >= own * 0.95 then group.mode = "Build threat"
-    elseif valid and demand < own * 0.80 then group.mode = "Save mana" end
+    elseif valid and demand >= own * BUILD_SHARE then group.mode = "Build threat"
+    elseif valid and demand < own * SAVE_SHARE then group.mode = "Save mana" end
     return group.mode
 end
 
@@ -337,13 +342,16 @@ end
 -- The client hides current mana in combat but says for each spell whether mana is what it lacks. With mana
 -- hidden, a full-rank Consecration or a Holy Shield that lacks mana stands for low mana: Seal of Wisdom, then its
 -- Judgement, unless Judgement of Wisdom is already on the target. A pack needs Holy Shield itself to lack mana,
--- since Seal of Fury holds threat on the others. A known time to live under 8 seconds is too short to repay it.
+-- since Seal of Fury holds threat on the others. WISDOM_SECONDS: seal_planner at 8 to 10% mana with Fury up
+-- (snapshot 176, level 49) has Wisdom raising damage taken until 35 to 40 s and losing threat until 45 to 50 s,
+-- so a known time to live under 40 s keeps Fury (docs/parser-validation.md, "Auto objective switch thresholds").
+local WISDOM_SECONDS = 40
 local function hiddenManaSeal(d, seal, debuff)
     local p = R.pull
     local wisdom = d.spells[WISDOM]
     if not p or not wisdom or debuff == WISDOM then return end
     if p.setupJudged and p.setupJudged[targetGUID()] then return end
-    if R.left and R.left < 8 then return end
+    if R.left and R.left < WISDOM_SECONDS then return end
     local short
     for _, name in ipairs({ SHIELD, GROUND }) do
         local rule = (name == SHIELD or p.attackers == 1) and d.spells[name]
@@ -445,14 +453,20 @@ local function remaining(mana, cap, cost)
     return math.floor(math.max(0, math.min(plainNumber(cap) and cap or mana, mana - cost)))
 end
 
+-- LOW_HEALTH: on 1,236 replayed pulls (pipeline/switch_thresholds.py) 50% of maximum health was the highest share
+-- at which switching to Survival did not raise the time another player's threat was past yours; at 65% it rose on
+-- packs of 5+. Against 35% the gain is small: lowest health +0.005 points and 0.35 less damage taken per pull.
+-- Solo, Speed is never chosen automatically: on 174 solo replays it shortened pulls by under a second, spent 125
+-- to 500 more mana and, with enemies 11+ levels below, took 1.8% more damage (docs/parser-validation.md).
+local LOW_HEALTH = 0.5
+
 local function advise(d, profile, now, mana, urgent)
     local p = R.pull
     if not p or not profile.variants then return profile end
     local key = settings().objective or "auto"
     local hp, max = call("own_health", UnitHealth, "player"), call("own_max", UnitHealthMax, "player")
-    local low = plainNumber(hp) and plainNumber(max) and max > 0 and hp < max * .35
-    local level, enemy = call("own_level", UnitLevel, "player"), call("enemy_level", UnitLevel, "target")
-    local easy = plainNumber(level) and plainNumber(enemy) and enemy > 0 and level >= enemy + 8
+    local low = plainNumber(hp) and plainNumber(max) and max > 0 and hp < max * LOW_HEALTH
+    local level = call("own_level", UnitLevel, "player")
     local solo = call("grouped", IsInGroup) == false
     local single = p.attackers == 1 and not p.uncertain
     local record = single and not p.hadPack and enemyRecord(d, profile)
@@ -480,11 +494,10 @@ local function advise(d, profile, now, mana, urgent)
     local cause = "chosen"
     if urgent then key, cause = "threat", "party threat"
     elseif key == "auto" then
-        if low then key, cause = "survival", "health under 35%"
+        if low then key, cause = "survival", "health under 50%"
         elseif p.uncertain or not p.attackers or p.attackers == 0 then key, cause = "threat", "count uncertain"
         elseif R.mode == "Save mana" then key, cause = "sustain", "party threat is low"
         elseif solo and projected and projected < reserve then key, cause = "sustain", "mana for the next pull"
-        elseif solo and easy then key, cause = "speed", "solo, enemy 8+ levels lower"
         else key, cause = "threat", "default" end
     end
     local planKey = key
