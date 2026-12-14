@@ -143,5 +143,40 @@ class FitAndReplay(unittest.TestCase):
         self.assertEqual(len(healer.start_deficit), ih.QUANTILES)
 
 
+class LowestHealthFirst(unittest.TestCase):
+    """pull_sim_report.pick: lowest health first, then damage taken, then threat (Chris, 14 December 2026)."""
+
+    @staticmethod
+    def r(order, threat, taken, lowest, se=0.01):
+        return dict(order=(order,), reserve=False, threat=threat, taken=taken, taken_se=1.0, threat_se=1.0,
+                    lowest=lowest, lowest_se=se)
+
+    def test_a_safer_order_wins_over_more_threat(self):
+        import pull_sim_report as psr
+        rows = [self.r("a", 1000, 500, 0.40), self.r("b", 900, 500, 0.60)]
+        self.assertEqual(psr.pick(rows)["order"], ("b",))
+
+    def test_within_noise_threat_decides(self):
+        import pull_sim_report as psr
+        rows = [self.r("a", 1000, 500, 0.59), self.r("b", 900, 500, 0.60)]
+        self.assertEqual(psr.pick(rows)["order"], ("a",))
+
+    def test_the_recorded_casts_set_a_floor_and_rows_without_health_keep_the_old_rule(self):
+        import pull_sim_report as psr
+        rows = [self.r("a", 1000, 500, 0.50), self.r("b", 900, 500, 0.52, se=0.03)]
+        self.assertEqual(psr.pick(rows, floor=0.60)["order"], ("b",))
+        plain = [dict(row, lowest=None) for row in rows]
+        self.assertEqual(psr.pick(plain)["order"], ("a",))
+
+    def test_score_reports_the_mean_lowest_share(self):
+        import pull_sim_report as psr
+        s = setup(char=dict(HP=3000), values=QUIET)
+        enc = ps.Encounter(mobs=mobs(2, swing=300.0, leave=20.0), max_seconds=20, healer=FIXED)
+        runs = ps.simulate(s, enc, ps.Start(mana=0, seal=None), runs=4)
+        score = psr._score([runs, runs], [3000, 3000])
+        self.assertAlmostEqual(score["lowest"], sum(r.health_min for r in runs) / 4 / 3000)
+        self.assertIsNone(psr._score([runs])["lowest"])
+
+
 if __name__ == "__main__":
     unittest.main()

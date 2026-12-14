@@ -1,5 +1,15 @@
 # parse_combatlog.py vs the stat-weight doc (2026-12-08)
 
+## Lowest health first in the order picks, 14 December 2026
+
+`pull_sim_report.py --advise` (30 runs per order) with the health of every recorded pull tracked and the fitted
+healer on pulls where a party member healed the character, before and after the pick ranks lowest health first.
+Zul'Farrak 9 December (snapshot 21 sheet, 16 pulls, healer present): all four picks are unchanged. On the 5+
+attacker group every order shown keeps 52% lowest health against 51% for the recorded casts; on 2-4 attackers 62%
+against 61%. Blackfathom Deeps 12 December (snapshot 168, 14 pulls, no healer, enemies 29 levels below): all
+four picks unchanged, lowest health 97% to 99%. The ability orders move lowest health by less than its noise,
+so on these runs the survival step leaves the choice to damage taken and threat as before.
+
 ## Healing received from the group, 14 December 2026
 
 `pipeline/incoming_healing.py` over the 33 logs of 7 November to 13 December 2026: 1,473 pulls with damage or

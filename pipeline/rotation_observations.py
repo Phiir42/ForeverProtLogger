@@ -7,6 +7,8 @@ import re
 import fpl_export as fe
 import parse_combatlog as pc
 
+PARTY_FLAGS = 0x2 | 0x4   # unit flags of a party and a raid member
+
 
 CORE = ("Holy Strike", "Holy Shield", "Consecration", "Seal of Fury",
         "Seal of the Crusader", "Judgement", "Swift Judgement")
@@ -276,7 +278,7 @@ class _Pull:
         self.swings = defaultdict(list)
         self.landed = defaultdict(list)
         self.events = dict(absorbs=[], casts=[], before=[], incoming=[], incoming_damage=[], melee=[], damage=[], aura_events=[],
-                           mana_changes=[], mana_readings=[], pre_pull_mana=None)
+                           mana_changes=[], mana_readings=[], pre_pull_mana=None, party_heals=[])
 
     def begin(self, casts, auras, energizes, last_mana, rules):
         self.events["carry_in"] = _carry_in(self.start, casts, auras, energizes, rules, self.saved.get("haste"))
@@ -316,6 +318,11 @@ class _Pull:
             events["mana_readings"].append(dict(reading, t=t))
         if e.dst == me and source_hostile and e.ev in SWING_EVENTS:
             events["incoming"].append(dict(_swing(e, e.src), t=t))
+        if (e.dst == me and e.src != me and e.ev in ("SPELL_HEAL", "SPELL_PERIODIC_HEAL") and len(e.sfx) >= 3
+                and e.src.startswith("Player-") and (pc.flag(e.src_flags) or 0) & PARTY_FLAGS):
+            # A party or raid member's heal on you: the pull had a healer (incoming_healing.py).
+            events["party_heals"].append(dict(t=t, src=e.src, amount=pc.log_num(e.sfx[0]),
+                                              over=pc.log_num(e.sfx[2])))
         if e.src == me and target_hostile and e.ev in SWING_EVENTS:
             events["melee"].append(dict(_swing(e, e.dst), t=t))
         damage = e.ev in pc.DAMAGE_EVENTS or e.ev in pc.MISS_EVENTS

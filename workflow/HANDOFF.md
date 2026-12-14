@@ -337,8 +337,10 @@ Open, in the order they matter for the rotation advice:
 4. The global cooldown is 1.30 s under 15% haste in the Wailing Caverns log. The simulator shortens it with
    haste. `rotation_search.py` and the rate model use 1.5 s.
 5. White swing crits take Classic's level term in the simulator's formula table and not in the rate model.
-6. The group's healer is in the simulator (`Encounter.healer`, fitted as `incoming_healing.GROUP_HEALER`), but no
-   report or objective attaches it yet. Using lowest health or healer mana in survival is the owner's decision.
+6. The group's healer is in the simulator (`Encounter.healer`, fitted as `incoming_healing.GROUP_HEALER`). Chris
+   chose lowest health first for survival (14 December). `pull_sim_report.pick` follows it (`--advise` and the
+   performance report's sections); the gear event corrections (`gear_comparison.event_corrections`) and the
+   in-game ability order (`rotation_report.py`, rate model) still rank survival by damage taken.
    The held-out check runs 14% low on healer mana and Renew casts (the December healer used Renew more often).
    Self-heals other than Touch of the Grave (Lay on Hands, potions, Krol'dok Resolve) are replayed from the log
    in the healer check but not modeled.
