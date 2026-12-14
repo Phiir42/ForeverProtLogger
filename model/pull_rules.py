@@ -276,6 +276,9 @@ class Mob:
     swing_outcomes: tuple = ()  # diagnostic replay only, aligned with swing_times
     stuns: tuple = ()  # recorded [application, removal) in seconds, already reflected in swing_times
     creature_type: str | None = None
+    # A recorded pull's enemy that your white swing killed. That swing brings no Seal of Fury hit, and the
+    # replay drops the seal hit of your last swing on it before `leave` (pull_sim.Pull._white).
+    killed_by_swing: bool = False
 
 
 @dataclass(frozen=True)
