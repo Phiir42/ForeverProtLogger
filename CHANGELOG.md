@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-12-14: Spirit regeneration timing
+
+- `model/pull_sim.py`: Spirit regeneration stays continuous after the five-second rule and credits `SPIRIT_LEAD`
+  (0.40 s of Spirit) when the rule ends, measured from mana readings in 25 logs. The replay's error in mana before
+  each paid cast fell from 19.6 to 14.3 mana on 123 recorded pulls.
+
 ## 2026-12-14: gear and pack orders scored on lowest health
 
 - `gear_comparison.event_corrections`, which the item scores add on the 2-4 and 5+ attacker profiles,

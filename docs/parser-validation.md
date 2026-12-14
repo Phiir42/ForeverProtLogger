@@ -1,5 +1,64 @@
 # parse_combatlog.py vs the stat-weight doc (2026-12-08)
 
+## Spirit regeneration timing, 14 December 2026
+
+Source: the character's mana readings in the advanced block of every line where he is the unit described
+(his casts, energizes, heals and spell damage on him, swings by and at him) in the 33 logs of 7 November to
+13 December 2026. A window runs from one paid cast to the next; logged energizes (Shield Specialization,
+Blessing of Wisdom, Mana Spring, Cannibalize, potions) are subtracted, gains at one timestamp are applied
+before the readings at that timestamp, and windows that reach the cap, overflow or include drinking are left
+out. Eight logs (15, 23, 24 and 29 November, 1, 6 and 8 December) show gains of 20 to 30 mana every 5 s inside
+the five-second rule with no energize line (Rayleigh concentration 0.37 to 0.98 at a 5 s period, none at 2 to
+4 s), an unlogged periodic effect; they are left out, which leaves 25 logs.
+
+Regeneration is continuous. Readings refresh at irregular moments, at least every 2 s: after 5.3 s, gaps between
+readings show a gain in 43% of 0 to 0.2 s gaps (median 10 mana), 58% of 0.5 to 1 s gaps, 92% of 1.5 to 2 s gaps
+and 99% of 2 to 3 s gaps. A fixed 2 s tick would put a gain in 5%, 38%, 88% and every one of those gaps, each of
+about 38 mana. Each gain is the rate times the time since the previous gain (120 consecutive gains bracketed to
+0.3 s): 0.14 of a second's rate for gains under 0.25 s apart, 0.57 at 0.5 to 0.75 s, 1.28 at 1 to 1.25 s.
+
+The five-second rule ends at 5.0 s after the cast's success. Short brackets (0.4 s or less) with a gain over
+3 mana: 3 of 197 between 4.0 and 5.0 s, 31 of 113 between 5.0 and 5.6 s. The first gain after 5.0 s is larger
+than the time since 5.0 s allows: over 98 windows its size divided by the window's later rate is 0.84 times its
+time minus 3.61 s, and its time minus that quotient has median 4.5 to 4.8 s. Fitting gain = rate x (time - 5 + L)
+to 983 bracketed gains after 5.0 s in 305 windows, each window with its own rate:
+
+| L (s) | 0 | 0.2 | 0.3 | 0.4 | 0.5 | 0.6 | 0.8 |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Mean squared error (mana²) | 86.6 | 78.4 | 76.8 | 76.4 | 77.2 | 79.0 | 85.2 |
+
+Fitted on the 264 windows of the November logs alone, L = 0.35 s; on the December windows (held out) that gives
+154.0 against 171.9 at L = 0 (December's own best, 0.40 s, gives 153.5). `model/pull_sim.py` credits
+SPIRIT_LEAD = 0.40 s of Spirit at the moment the rule ends and continuous Spirit after it.
+
+The rate is the character sheet's. In 23 windows without Divine Spirit the fitted rate was 0.988 of the nearest
+earlier snapshot's GetManaRegen total (median 19.92 against 20.63; mean difference -0.15 ± 0.47 mana per second).
+
+Replays of 123 recorded pulls (`pull_sim.Pull` with the recorded casts and recorded Shield Specialization
+returns; Zul'Farrak 9 December on the snapshot 2 sheet, Wailing Caverns 9 and 11 December, Blackfathom Deeps 11
+and 12 December, The Hinterlands 12 December and Stranglethorn Vale 13 December on snapshot 152) compared the
+simulated mana before each of 1,360 paid casts with the log's reading at that cast:
+
+| Spirit rate | L (s) | Mean error | Mean absolute error | Median absolute error | Casts short of mana |
+|---|---:|---:|---:|---:|---:|
+| Sheet of the export | 0 | -19.2 | 19.6 | 7.7 | 27 |
+| Sheet of the export | 0.4 | -13.4 | 14.3 | 4.9 | 13 |
+| Snapshot before the pull | 0 | -13.5 | 14.7 | 6.4 | 23 |
+| Snapshot before the pull | 0.4 | -7.1 | 9.7 | 3.7 | 11 |
+| Snapshot before the pull | 0.6 | -3.8 | 9.5 | 4.0 | 6 |
+
+Zul'Farrak keeps its snapshot 2 sheet, taken during that run, in every row.
+
+L = 0.4 lowers the error on every run. L = 0.6 lowers the mean error further and the absolute error by only
+0.2 (it rises on Zul'Farrak and The Hinterlands), and it would absorb drift that is not Spirit timing: between paid casts less than 5 s apart the simulation's
+error changes by -0.23 to -0.47 mana per second on the Blackfathom Deeps and Wailing Caverns runs and by +0.35
+and +0.83 on Zul'Farrak and The Hinterlands (costs, MP5 or unlogged gains).
+The replays in `pull_sim_report.py` take the Spirit rate from the export's sheet; passing the snapshot
+taken before each pull (`rotation_conditions.conditions(regen_snapshot=...)`) is the larger remaining gain.
+
+Casts with a cast time pay at success, and mana rose during two Hammer of Wrath casts that crossed 5 s
+("Wailing Caverns mana accounting" below), so the rule starts at success as the simulator already does.
+
 ## Gear and pack orders on lowest health, 14 December 2026
 
 Claude Code. The healer reacts to the share of your health that is missing, and its heal is a fixed amount.

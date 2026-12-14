@@ -110,8 +110,9 @@ class Rules(unittest.TestCase):
         s = setup(char=dict(MP5=10.0, SPI=100), values=dict(MANA_SPRING=0.0, REGEN_BASE=5.0, SPI_REGEN=0.1))
         enc = ps.Encounter(mobs=mobs(1, swing=0.0), max_seconds=20)
         r = one(s, enc, ps.Start(mana=1000, seal=None), casts=[(2.0, ps.GROUND, None)])
-        # 2 s of MP5 and Spirit (15 a second) before the cast, then 5 s of MP5 alone, then both for 13 s
-        self.assertAlmostEqual(r.mana_end, 1000 - 288 + 20 * 2 + 15 * (2 + 13), places=6)
+        # 2 s of MP5 and Spirit (15 a second) before the cast, then 5 s of MP5 alone, SPIRIT_LEAD seconds of
+        # Spirit when the rule ends, then both for 13 s
+        self.assertAlmostEqual(r.mana_end, 1000 - 288 + 20 * 2 + 15 * (2 + 13 + ps.SPIRIT_LEAD), places=6)
         self.assertAlmostEqual(r.mana_min, 1000 + 2 * 17 - 288, places=6)
         full = one(s, enc, ps.Start(mana=s.char["MANA"], seal=None))
         self.assertEqual(full.mana_end, s.char["MANA"])

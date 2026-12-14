@@ -50,14 +50,28 @@ class Shields(unittest.TestCase):
         r = one(self.sheet, self.enc, self.start, policy=policy)
         self.assertEqual(r.casts, [(3.125, ps.BULWARK)])
 
+    def test_spirit_lead_arrives_when_the_rule_ends_and_not_before(self):
+        base = replace(self.sheet, char=dict(self.sheet.char, MP5=0), spirit_mps=10,
+                       values=dict(self.sheet.values, MANA_SPRING=0))
+        # 3 mana short with nothing from MP5: the 4 mana of SPIRIT_LEAD at 5.0 s pay for it at once.
+        start = ps.Start(mana=96, seal=None, since_spend=0)
+        r = one(base, self.enc, start, policy=ps.Priority([ps.BULWARK]))
+        self.assertAlmostEqual(r.casts[0][0], 5.0)
+        # The cast at 5 s starts the rule again: a second lead at 10 s, then the rate to 12 s.
+        self.assertAlmostEqual(r.mana_gained["regen"], 2 * 10 * ps.SPIRIT_LEAD + 10 * (12 - 10.0))
+        # Already past the rule: no lead, only the rate.
+        r = one(base, self.enc, ps.Start(mana=96, seal=None, since_spend=6), policy=ps.Priority([ps.BULWARK]))
+        self.assertAlmostEqual(r.casts[0][0], 0.3)
+
     def test_ready_between_swings_after_spirit_resumes_with_reserve(self):
         base = replace(self.sheet, char=dict(self.sheet.char, MP5=5), spirit_mps=9,
                        values=dict(self.sheet.values, MANA_SPRING=0))
-        # Need 19 mana. Five come from MP5 alone, then the remaining 14 take 1.4 seconds.
+        # Need 19 mana. Five come from MP5 alone and 3.6 from SPIRIT_LEAD (0.4 s of Spirit) when the rule ends;
+        # the remaining 10.4 take 1.04 seconds at 10 a second.
         start = ps.Start(mana=90, seal=None, since_spend=0)
         policy = ps.Priority([ps.BULWARK], reserve={ps.BULWARK: 10})
         r = one(base, self.enc, start, policy=policy)
-        self.assertAlmostEqual(r.casts[0][0], 6.4)
+        self.assertAlmostEqual(r.casts[0][0], 5 + (19 - 5 - 9 * ps.SPIRIT_LEAD) / 10)
         self.assertAlmostEqual(r.mana_min, 10)
         self.assertAlmostEqual(r.mana_end, start.mana + sum(r.mana_gained.values()) - r.paid)
 
