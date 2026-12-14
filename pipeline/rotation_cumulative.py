@@ -92,7 +92,7 @@ def history_sessions(path, guid):
     if archive.get("guid") != guid or archive.get("version") != 3:
         return None
     import enemy_profiles
-    enemy_profiles.mark(archive["sessions"])
+    enemy_profiles.mark(archive["sessions"], kinds=enemy_profiles.load_kinds(path.with_name("enemy-kinds.json"), guid))
     return archive["sessions"]
 
 

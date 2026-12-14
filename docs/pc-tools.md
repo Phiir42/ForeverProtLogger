@@ -384,6 +384,10 @@ Run `.\.venv\Scripts\python.exe pipeline\dungeon_history.py` to rebuild the loca
 
 `inputs/auto/enemy-profiles.md` and `enemy-profiles.json` group observations by zone and NPC ID. Mean incoming damage includes encounters with zero damage from that enemy. Lifetime starts at first contact and needs a recorded death or a successful encounter end matching the boss name. The companion counts include repeated members of a pack. School totals compare actual damage dealt with partial resists. Full resists are counted separately by spell. Neither provides an exact resistance stat.
 
+## Enemy kinds (`enemy_profiles.py`)
+
+Run `.\.venv\Scripts\python.exe pipeline\enemy_profiles.py` to rebuild `inputs/auto/enemy-kinds.json` and `enemy-kinds.md` by hand; the watcher runs it after the dungeon history. It reads every current and archived combat log, keeps what it read per file in `inputs/auto/enemy-scan.json` and reads a file again only when its size or modification time changes. Each kind of enemy (NPC ID) gets its hit before armor relative to the level curve, spread, seconds between swings, swings at you per second of contact, spell damage per second by school, lifetime and health, each shrunk toward the pooled value by its sample. The report also gives the held-out check: each log predicted from the others. Evidence: [parser validation](parser-validation.md#enemy-kinds-by-npc-id-14-december-2026).
+
 ## Post-dungeon performance (`performance_report.py`)
 
 **Mana available for recorded casts** checks how often a balance difference changes

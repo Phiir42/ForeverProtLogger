@@ -1,5 +1,14 @@
 # Changelog
 
+## 2026-12-14: enemy kinds by NPC ID
+
+- `pipeline/enemy_profiles.py` reads every creature's swings and spells at the character from all
+  combat logs (cached in `inputs/auto/enemy-scan.json`) and writes each kind's hit size, swing speed,
+  swing rate, spell damage by school, lifetime and health, shrunk toward pooled values, to
+  `inputs/auto/enemy-kinds.json` and `enemy-kinds.md`. The watcher runs it after the dungeon history.
+- Swings the event simulation generates past a recorded enemy's last swing use the kind's speed and
+  rate instead of the pooled enemy.
+
 ## 2026-12-14: danger is the default survival measure
 
 - `SURVIVAL_MEASURE` defaults to `"danger"`: survival counts less only on pulls against enemies that

@@ -82,8 +82,12 @@ def encounter(template, shape, fight, rival=0, *, melee_only=False):
     for unit in units:
         level = unit["level"] if (unit["level"] or 0) > 0 else fight["MOB_LVL"]
         armor = unit["armor"] if unit["armor"] is not None else af.mob_armor(level)
+        # Swings past the recorded ones (a slower kill than the log's) come from the enemy's kind when
+        # enemy_profiles has one: its seconds between swings and the share of them aimed at you.
+        kind = unit.get("kind") or {}
         mob = ps.Mob(level=level, armor=armor, name=unit["name"], arrive=unit["first"],
-                     swing=unit["raw"] or fight["MOB_RAW_HIT"], speed=fight["MOB_SPEED"])
+                     swing=unit["raw"] or kind.get("hit") or fight["MOB_RAW_HIT"],
+                     speed=kind.get("speed") or fight["MOB_SPEED"], swing_uptime=kind.get("uptime") or 1.0)
         mobs.append(finite(mob, unit, index, melee_only))
     return replace(template, mobs=tuple(mobs), max_seconds=limit_for(mobs), rival_tps=rival)
 
