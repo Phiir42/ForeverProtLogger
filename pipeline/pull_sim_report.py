@@ -420,10 +420,32 @@ def compare(obs, results, setup, encounter, start):
     return rows
 
 
-def prepared_pulls(ch, data, db, consts, paths, formulas=True, *, damage_tail=0, dual_wield=()):
+SAME_SESSION = 6 * 3600   # a snapshot taken up to this long before a pull counts as that pull's sheet (judgement)
+
+
+def regen_sheet(snaps, start):
+    """(snapshot, kind) whose Spirit regeneration a replay of the pull starting at `start` (local ISO time) uses.
+    kind "before": the newest snapshot with a readable GetManaRegen taken at most SAME_SESSION seconds before
+    the pull. kind "nearest": no such snapshot, so the one closest in time on either side. (None, None) when no
+    snapshot has a time and a readable rate. The measured Spirit rate after the five-second rule matched the
+    nearest earlier snapshot's GetManaRegen within 1% (docs/parser-validation.md, "Spirit regeneration timing")."""
+    usable = [s for s in snaps if s.get("time") and rotation_conditions.spirit_income(s) is not None]
+    if not usable:
+        return None, None
+    t = gear.fe.epoch_of(str(start))
+    earlier = [s for s in usable if t - SAME_SESSION <= s["time"] <= t]
+    if earlier:
+        return max(earlier, key=lambda s: s["time"]), "before"
+    return min(usable, key=lambda s: abs(s["time"] - t)), "nearest"
+
+
+def prepared_pulls(ch, data, db, consts, paths, formulas=True, *, damage_tail=0, dual_wield=(), regen_by_pull=False):
     """Every recorded pull of the export, ready to simulate: a list of dicts with the matched pair (saved, native),
     its timeline, and the Setup, Encounter, Start and recorded casts of recorded_pull(). A pull without a mana
-    reading or enemies has only `skipped`."""
+    reading or enemies has only `skipped`. With regen_by_pull the Spirit rate comes from the snapshot of the
+    day of each pull (regen_sheet(); the row's `regen` holds its id and kind), which checks the simulator against
+    what happened. Without it every pull uses the character sheet `ch`, which is what advice for the current
+    character needs."""
     matched = gear.match_recordings(data, consts, paths)
     snaps = gear.fe.snapshots(db)
     traces = observations.extract_timelines(matched, consts, paths, spellbook_snapshots=[*snaps, ch.snap],
@@ -438,10 +460,12 @@ def prepared_pulls(ch, data, db, consts, paths, formulas=True, *, damage_tail=0,
     past = defaultdict(Counter)
     for saved, native in sorted(matched, key=lambda pair: pair[0]["start"]):
         trace = traces[saved["log"], saved["index"]]
+        regen, kind = regen_sheet(snaps, saved["start"]) if regen_by_pull else (None, None)
         cond = rotation_conditions.conditions(
             trace, saved, native, ch.snap, consts, addon_pulls=[addons[i] for i in saved["addon_ids"] if i in addons],
-            buff_info=db.get("buff_info", {}))
-        row = dict(saved=saved, native=native, trace=trace)
+            buff_info=db.get("buff_info", {}), regen_snapshot=regen)
+        row = dict(saved=saved, native=native, trace=trace,
+                   regen=dict(snapshot=regen.get("id"), kind=kind) if regen is not None else None)
         out.append(row)
         if cond["start_mana"] is None or not trace["targets"]:
             row["skipped"] = "no starting mana or no enemies"
@@ -486,7 +510,7 @@ def prepared_pulls(ch, data, db, consts, paths, formulas=True, *, damage_tail=0,
 def validate(data, db, consts, paths, formulas=True, runs=200, seed=0, which="recorded", overrides=None):
     """Replay every recorded pull of the export. Returns dict(pulls=[...], summary={measure: ...})."""
     ch = theory.Character(data, db, consts, which=which, overrides=overrides)
-    _, prepared = prepared_pulls(ch, data, db, consts, paths, formulas)
+    _, prepared = prepared_pulls(ch, data, db, consts, paths, formulas, regen_by_pull=True)
     pulls = []
     for row in prepared:
         saved, trace = row["saved"], row["trace"]
@@ -505,7 +529,7 @@ def validate(data, db, consts, paths, formulas=True, runs=200, seed=0, which="re
         issues = Counter(f"{name}: {re.sub(r'^[0-9]+ mana short$', 'mana short', what)}"
                          for r in results for _, name, what in r.issues)
         pulls.append(dict(
-            index=saved["index"], log=saved["log"], start=saved["start"], seconds=trace["length"],
+            index=saved["index"], log=saved["log"], start=saved["start"], seconds=trace["length"], regen=row["regen"],
             enemies=len(encounter.mobs), levels=row["levels"], start_mana=start.mana,
             fixed_refund_mana=fixed.mana_end, rows=compare(obs, results, setup, encounter, start),
             notes=row["notes"] + [f"{name} is unmodeled" for name in obs["other_absorb"] if name != ps.BULWARK],
@@ -584,6 +608,10 @@ def validation_lines(result, name):
             if row and row["log"] and row["expected_error"] is not None:
                 lines.append(f"| {'Yes' if flag else 'No'} | {len(group)} | {row['log']:,.0f} | {row['sim']:,.0f} | "
                              f"{row['bias']:+.1%} | {row['error']:.1%} | {row['expected_error']:.1%} |")
+    kinds = Counter((p.get("regen") or {}).get("kind") for p in done)
+    lines += ["", f"Spirit regeneration from the snapshot taken before each pull on {kinds['before']} pulls, from the "
+              f"nearest snapshot in time on {kinds['nearest']} with none in the {SAME_SESSION // 3600} hours before, "
+              f"and from the export's sheet on {kinds[None]}."]
     checks = [(p["fixed_refund_mana"], p["rows"]["Mana at the end"]["log"]) for p in done
               if "fixed_refund_mana" in p and p["rows"]["Mana at the end"]["log"] is not None]
     total = sum(log for _, log in checks)
