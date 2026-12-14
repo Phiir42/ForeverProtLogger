@@ -55,6 +55,13 @@ GRAVE_COOLDOWN = 15.0     # s between drains: the shortest of 2,330 gaps in 32 l
 # 8 December: the damage before the target's modifiers is 3.94% to 4.01% of maximum health on 299 hits; it
 # was 5% in the 19 logs before. It cannot crit (0 of 2,247) and takes nothing from spell power or attack power.
 GRAVE_DAMAGE, GRAVE_HEAL = 0.04, 0.05
+# Inside a dungeon the heal is GRAVE_HEAL x (B / L) ** GRAVE_HEAL_EXPONENT, L the drained enemy's level and B the
+# lowest enemy level of the dungeon; outdoors it is the whole 5%. Logs since 8 December, heals that were not
+# killing blows: the exponent from each level's mean is 1.67 to 1.78 at levels 18 to 21 in Wailing Caverns
+# (B 17, 51 heals) and 1.71 to 1.75 at 23 to 26 in Blackfathom Deeps (B 22, 30 heals); 1.72 gives 0.888 at
+# level 45 in Zul'Farrak against 0.889 logged (B 42). Outdoors 164 heals at levels 37 to 55 came to 0.997 to
+# 1.002 of 5%. The cause of the rule is not known; it is a fit.
+GRAVE_HEAL_EXPONENT = 1.72
 # An enemy with a weapon in each hand misses this much more often (Classic's dual wield rule). Logs: the six
 # creature kinds that show two hit sizes missed 25.6% of 3,630 swings against 7% for the other 139 kinds.
 DUAL_WIELD_MISS = 0.19
@@ -162,7 +169,7 @@ class Setup:
     righteous_fury False removes the threat multipliers and Improved Righteous Fury's damage reduction.
     iron_creed is the share Iron Creed takes off swings at you for iron_creed_seconds after a Holy Strike, with
     Righteous Fury up. grave_chance is Touch of the Grave's chance per landed hit (0 for a character
-    without the racial) and grave_heal_scale the share of its 5% heal that arrives (see Pull._grave)."""
+    without the racial)."""
     char: dict
     talents: dict
     values: dict
@@ -182,7 +189,6 @@ class Setup:
     lf_share: float = LF_SHARE
     forbearance_seconds: float = FORBEARANCE_SECONDS
     grave_chance: float = 0.0
-    grave_heal_scale: float = 1.0
     fury_changes: tuple = ()  # (seconds, active) from the player's native Righteous Fury aura events
     hp_changes: tuple = ()  # (seconds, maximum health) for recorded validation only
     resolve: Resolve | None = None
@@ -389,7 +395,8 @@ class Encounter:
     mana_events are (second, mana) gains from outside the model. extra_hits are the seconds of landed melee
     attacks from outside the model (a Windfury Totem's): each brings the seal's hit on the kill target.
     behind_share is the chance that an enemy swings from outside your front 180 degrees; such a swing can miss,
-    crit or crush and is never dodged, parried or blocked."""
+    crit or crush and is never dodged, parried or blocked. grave_base_level is the dungeon's lowest enemy level,
+    which sets Touch of the Grave's heal (GRAVE_HEAL_EXPONENT); None outdoors, where the heal is whole."""
     mobs: tuple
     max_seconds: float = 300.0
     group_dps: float = 0.0
@@ -404,6 +411,7 @@ class Encounter:
     heal_per_second: float | None = None
     healer: Healer | None = None
     mana_events: tuple = ()
+    grave_base_level: float | None = None
     extra_hits: tuple = ()
     behind_share: float = 0.0
     # (second, damage after mitigation but before the two modeled absorbs).

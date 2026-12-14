@@ -1,10 +1,26 @@
 """An item can cover the remaining damage on just one pull or in just one slot."""
 import json
 import unittest
+from unittest.mock import patch
 
 from test_encounter_scores import item
 from test_model_modes import inputs_file, m
 from encounter_scores import score_profile
+
+
+# These cases pin incoming damage close to what absorbs and healing cover. Touch of the Grave's heal is left out
+# (as for a character without the racial) so each case tests its own mechanism; tests/test_touch_heal.py covers it.
+_no_grave = None
+
+
+def setUpModule():
+    global _no_grave
+    _no_grave = patch.dict(m.ASSUMPTIONS, GRAVE=False)
+    _no_grave.start()
+
+
+def tearDownModule():
+    _no_grave.stop()
 
 
 class ItemSurvivalLimits(unittest.TestCase):

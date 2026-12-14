@@ -17,6 +17,21 @@ def indices(plan):
     return tuple(o["i"] for o in plan)
 
 
+# These cases pin incoming damage close to what absorbs and healing cover. Touch of the Grave's heal is left out
+# (as for a character without the racial) so each case tests its own mechanism; tests/test_touch_heal.py covers it.
+_no_grave = None
+
+
+def setUpModule():
+    global _no_grave
+    _no_grave = patch.dict(m.ASSUMPTIONS, GRAVE=False)
+    _no_grave.start()
+
+
+def tearDownModule():
+    _no_grave.stop()
+
+
 class EquipmentLimits(unittest.TestCase):
     def test_one_change_per_slot_and_per_copy(self):
         self.assertFalse(gs.legal([option(0, 11), option(1, 11)], {}))

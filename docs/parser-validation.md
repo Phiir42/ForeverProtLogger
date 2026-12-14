@@ -1,5 +1,30 @@
 # parse_combatlog.py vs the stat-weight doc (2026-12-08)
 
+## Touch of the Grave's heal by enemy level, 14 December 2026
+
+The heal is 5% of maximum health outdoors. In a dungeon it is 5% x (B / L) ** 1.72, L the drained enemy's
+level and B the dungeon's lowest enemy level, never more than 5%. Heals since 8 December that were not killing
+blows, mean of heal / 5% of maximum health by level:
+
+| Log | B | Level: logged share (heals) |
+|---|---|---|
+| Wailing Caverns, 9 Dec | 17 | 17: 0.996 (1), 19: 0.825 (2), 20: 0.749 (9), 21: 0.697 (21) |
+| Wailing Caverns and Blackfathom Deeps, 11 Dec | 17, 22 | 17: 0.998, 18: 0.909, 19: 0.825, 20: 0.749, 21: 0.697, 23: 0.927, 25: 0.802, 26: 0.748 |
+| Blackfathom Deeps, 12 Dec | 22 | 22: 1.001, 23: 0.925, 24: 0.862, 25: 0.803, 26: 0.750 |
+| Zul'Farrak, 13 Dec | 42 | 42: 0.996, 45: 0.889 |
+| Outdoors, 12 and 13 Dec (5 logs) | none | 0.997 to 1.002 at levels 37 to 55 (164 heals) |
+
+The exponent from each level's mean is 1.67 to 1.78. With 1.72 the formula gives 20,336 health on the 113
+dungeon heals against 20,312 logged (0.7 per heal mean absolute error), and 35,596 on 133 outdoor heals against
+35,560. The 8 December log (Twilight and Krol'dok enemies, 124 heals) is left out: its zones are mixed and its
+shares (0.84 to 1.09) don't follow one base. Why the game scales the heal this way is not known.
+
+The simulator uses each dungeon's lowest enemy level from the dungeon history (`rotation_cumulative.zone_bases`)
+and counts the heal in the health it tracks, so it enters lowest health, the first survival measure. The rate
+model counts `GRAVE_HEAL_EFF` = 0.026 of maximum health per drain (0.05 x 0.88 average share x 0.60 not
+overhealing, from 395 heals), at one drain per 15 s plus the wait for a 20% roll on landed attacks: about 6.2
+health per second on the model's default sheet.
+
 ## Critical strike under Rallying Cry, 14 December 2026
 
 Rallying Cry (spell 22888) adds ten critical strike points by its Forever
