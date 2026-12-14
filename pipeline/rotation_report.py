@@ -1208,7 +1208,7 @@ def main():
             enemies = enemy_history(args.addon_data.with_name("dungeon-history.json"),
                                     c["character"]["guid"], character.char["MANA"])
             guid = c["character"]["guid"]
-            sessions = rotation_cumulative.history_sessions(args.addon_data.with_name("dungeon-history.json"), guid)
+            sessions = rotation_cumulative.planning_sessions(args.addon_data.with_name("dungeon-history.json"), guid)
             cumulative = None
             if sessions and args.read_measurements:
                 evidence = gear.read_measurements(args.read_measurements, gear.measurement_key(data, guid, sessions))

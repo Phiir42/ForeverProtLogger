@@ -1,5 +1,66 @@
 # parse_combatlog.py vs the stat-weight doc (2026-12-08)
 
+## Projected dungeons, 14 December 2026
+
+`pipeline/upcoming_dungeons.py` builds pulls for the dungeons of levels 46 to 60 that the history has no pulls
+from: Maraudon, Sunken Temple, Blackrock Depths, Blackmaw Hold, Blackrock Spire, Dire Maul, Stratholme and
+Scholomance. Creatures come from Wowhead's WoW Forever zone pages, read on 14 December 2026
+(`config/dungeon_npcs.txt`, 390 elite creatures of level 40 to 63 in 10 zones). Alcaz Prison and The Shaper's
+Terrace list no creatures there, so they have no projection. The 164 pulls from the 5 to 13 December sessions
+(Uldaman, Krol'dok Stronghold, Zul'Farrak; median enemy 41 to 45) are the templates.
+
+Health: for the 29 creatures that have both a recorded health (`enemy-kinds.json`) and a Wowhead health, recorded
+over Wowhead has median 1.30. Casters differ most: Sandfury Witch Doctor 6,951 against 4,434 (1.57), Stonevault
+Brawler 6,951 against 5,346 (1.30). Forever appears to give an elite of a level one health whatever its class.
+The level curve fit on all kinds with health gives dungeon elites about two thirds of their recorded health, because
+outdoor enemies are in the fit, so a creature with neither value takes the replaced enemy's health grown by the
+curve's slope (1.9% per level).
+
+Held out by dungeon, with the dungeon's own creatures removed from the kind profiles and the ratio refit without
+them (Uldaman: ratio 1.43 on 8 creatures; Zul'Farrak: 1.30 on 21):
+
+| Held out | Creatures with recorded health | Median error | Mean absolute error |
+|---|---:|---:|---:|
+| Uldaman | 21 | +10.2% | 11.3% |
+| Zul'Farrak | 8 | -8.4% | 10.6% |
+
+Projected against recorded pulls of the held-out dungeon, by attacker band (mean pull length, median swing before
+armor of each pull, mean health per enemy):
+
+| Held out | Band | Recorded pulls | Length | Swing | Health | Projected pulls | Length | Swing | Health |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| Uldaman | 2-4 | 15 | 38.6 s | 236 | 5,351 | 44 | 32.0 s | 272 | 7,280 |
+| Uldaman | 5+ | 24 | 42.7 s | 154 | 3,577 | 53 | 55.0 s | 258 | 7,060 |
+| Zul'Farrak | 2-4 | 5 | 38.4 s | 259 | 5,859 | 54 | 33.2 s | 277 | 6,224 |
+| Zul'Farrak | 5+ | 9 | 58.0 s | 246 | 4,795 | 68 | 50.2 s | 246 | 6,319 |
+
+Pull lengths come from the templates and fall within 25% of the held-out dungeon's. Zul'Farrak's swings match.
+Uldaman's 5+ pulls were mostly non-elite Earthen and Shadowforge adds (3,577 health on average); the catalog holds
+elites only, so its projection hits 1.7 times as hard. A projected dungeon with many non-elite adds is harder than
+the real one, which errs toward survival.
+
+Each enemy's recorded hits by you stay; the rest of the group's hits are multiplied so the larger health still runs
+out at the logged kill (`party_factor`). An enemy the log shows only you hitting keeps its recorded health. Of the
+130 template pulls with every death recorded, 114 replay their kills exactly; the projections keep 113 or 114 per
+dungeon. With every hit scaled with health instead, yours included, 7 of 650 projected pack pulls at level 49 could
+not be finished in the simulator's 300 s limit; with the rule above, none.
+
+Effect at level 49 (snapshot 174, Stranglethorn pooled export), Maraudon and Sunken Temple in range at 0.22 and 0.17
+per pull against 0.78 for the recorded December pulls:
+
+| Band | Swing before armor, recorded only | With projections | Order, recorded only | With projections |
+|---|---:|---:|---|---|
+| 1 attacker | 147 | 235 | Holy Shield > Holy Strike > Seal of Fury | unchanged |
+| 2-4 attackers | 244 | 262 | Holy Shield > Seal of Fury > Consecration > Holy Strike | same, Holy Shield's mana kept before Consecration |
+| 5+ attackers | 155 | 244 | Seal of Fury > Holy Shield > Holy Strike > Consecration, reserve | Holy Shield > Seal of Fury > Holy Strike > Consecration, reserve |
+| Single boss | 216 | 298 | Crusader opener, Holy Shield > Holy Strike | adds Consecration last, with the reserve |
+
+Both Judgements open every order. Hammer of Wrath stays out of both pack orders in both runs. In the gear plan,
+shields lose 9 to 14 Stamina equivalents (Intricately Runed Shield 35 to 21, Fatebound Buckler 26 to 17), since a
+fixed block amount takes a smaller share of larger hits, and hit and attack power items gain up to 4. At level 55
+the projected enemy is level 54 with a 391 swing on 2-4 attackers, against level 52 and 244 from recorded pulls
+moved up by level only.
+
 ## Touch of the Grave's heal by enemy level, 14 December 2026
 
 The heal is 5% of maximum health outdoors. In a dungeon it is 5% x (B / L) ** 1.72, L the drained enemy's

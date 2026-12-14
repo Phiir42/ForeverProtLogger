@@ -875,7 +875,7 @@ def gear_inputs(data, db, consts, path, *, corrections=True, read=None, write=No
     Verify the export and the marked history before using them, including on a fallback attempt.
     """
     import rotation_cumulative
-    sessions = rotation_cumulative.history_sessions(path, consts["character"]["guid"])
+    sessions = rotation_cumulative.planning_sessions(path, consts["character"]["guid"])
     if not sessions or not history_enemies(sessions, data["snapshot"]["level"]):
         return dict(sessions=sessions)
     import gear_comparison

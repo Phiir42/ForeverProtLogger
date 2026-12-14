@@ -1,0 +1,157 @@
+"""Projected pulls of unrecorded dungeons, on synthetic history and a small catalog."""
+import math
+import tempfile
+import unittest
+from pathlib import Path
+
+import checkout_paths  # noqa: F401
+import enemy_health
+import rotation_cumulative as rc
+import upcoming_dungeons as up
+
+KINDS = dict(curve=[3.0, 0.045], hit_shift=0.0, speed=2.0, uptime=0.7, kinds={})
+
+
+def enemy(name="Raider", hp=6000, level=45, mine=2000, party=4000, raw=250, kill_by_party=True):
+    """An enemy killed at 20 s: your hits at 5 s and the party's at 10 s and 20 s, the last one with 100 overkill."""
+    first = party / 2
+    events = [(5.0, True, mine, -1), (10.0, False, first, -1),
+              (20.0, not kill_by_party, party - first + 100, 100)]
+    if not kill_by_party:
+        events = [(5.0, False, party, -1), (20.0, True, mine + 100, 100)]
+    return dict(id=1, name=name, hp=hp, level=level, first=0.0, focus=0.0, switches=[0.0], unit=0, life=20.0,
+                health_events=events, heals=[], corrections=[], sides=[False] * 8, swing_bases=[raw] * 8,
+                swing_times=[2.0 * k for k in range(8)], raw=raw, other=[(3.0, 40)], armor=3000, damage=1600,
+                peak=300, rolls=8, misses=1)
+
+
+def row(profile="2–4", level=45, enemies=None, t0=0.0):
+    enemies = enemies if enemies is not None else [enemy(), enemy(name="Caster", hp=5000, mine=1000, party=4000)]
+    return dict(profile=profile, level=level, seconds=20.0, enemies=enemies, t0=t0, index=int(t0), mana=1500, end=900,
+                cap=2000, swings=16, raw=250, other_hits=[(3.0, 40)], zone="Old Dungeon", lf=dict(n=1, damage=10, shield=8))
+
+
+CATALOG = {
+    "Near Dungeon": [dict(id=101, name="Brute", level=50, elite=True, boss=False, hp=6000),
+                     dict(id=102, name="Shaman", level=51, elite=True, boss=False, hp=None),
+                     dict(id=103, name="Chief", level=52, elite=True, boss=True, hp=20000)],
+    "Far Dungeon": [dict(id=201, name="Giant", level=60, elite=True, boss=False, hp=9000)],
+    "Old Dungeon": [dict(id=301, name="Raider", level=45, elite=True, boss=False, hp=4600)],
+}
+
+
+class Catalog(unittest.TestCase):
+    def test_reads_the_shipped_list(self):
+        catalog = up.load_catalog()
+        self.assertIn("Maraudon", catalog)
+        self.assertTrue(all(c["elite"] for creatures in catalog.values() for c in creatures))
+        bosses = {c["name"] for c in catalog["Scholomance"] if c["boss"]}
+        self.assertIn("Darkmaster Gandling", bosses)
+
+    def test_parses_lines_and_names_bosses(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "npcs.txt"
+            path.write_text("# comment\nzone|id|name|min|max|cls|boss|hp\n2100|1|A|46|48|1|0|5000\n"
+                            "2057|2|Rattlegore|61|61|1|0|\n9999|3|Elsewhere|50|50|1|0|1\n", encoding="utf-8")
+            catalog = up.load_catalog(path)
+        self.assertEqual(catalog["Maraudon"][0], dict(id=1, name="A", level=47, elite=True, boss=False, hp=5000))
+        self.assertTrue(catalog["Scholomance"][0]["boss"])
+        self.assertEqual(set(catalog), {"Maraudon", "Scholomance"})
+
+
+class Projection(unittest.TestCase):
+    def setUp(self):
+        self.fit = dict(ratio=1.3, pairs=10, curve=(7.6, 0.02))
+
+    def test_party_hits_grow_so_the_kill_time_holds(self):
+        e = enemy()
+        out = up.project_enemy(e, CATALOG["Near Dungeon"][0], KINDS, self.fit)
+        self.assertAlmostEqual(out["hp"], 6000 * 1.3)
+        mine = [a for _, m, a, _ in out["health_events"] if m]
+        self.assertEqual(mine, [2000])
+        effective = sum(a for _, _, a, _ in out["health_events"]) - out["health_events"][-1][3]
+        self.assertAlmostEqual(effective, out["hp"])
+        self.assertEqual(enemy_health.replay_death(out), 20.0)
+
+    def test_an_enemy_only_you_hit_keeps_its_health(self):
+        e = enemy(mine=6000, party=0)
+        e["health_events"] = [(5.0, True, 3000, -1), (20.0, True, 3100, 100)]
+        out = up.project_enemy(e, CATALOG["Near Dungeon"][0], KINDS, self.fit)
+        self.assertEqual(out["hp"], 6000)
+        self.assertEqual(out["health_events"], e["health_events"])
+
+    def test_unseen_creature_grows_the_replaced_hit_by_level(self):
+        out = up.project_enemy(enemy(level=45, raw=250), CATALOG["Near Dungeon"][1], KINDS, self.fit)
+        grow = math.exp(0.045 * 6)
+        self.assertAlmostEqual(out["raw"], 250 * grow)
+        self.assertAlmostEqual(out["swing_bases"][0], 250 * grow)
+        self.assertAlmostEqual(out["kind"]["hit"], 250 * grow)
+        self.assertIsNone(out["armor"])
+        # No Wowhead health: the replaced enemy's, grown by the curve's slope.
+        self.assertAlmostEqual(out["hp"], 6000 * math.exp(0.02 * 6))
+
+    def test_known_kind_uses_its_profile(self):
+        kinds = dict(KINDS, kinds={"101": dict(hit_ratio=1.5, landed=40, speed=1.4, uptime=0.9, hp=7000,
+                                               dual_wield=True)})
+        out = up.project_enemy(enemy(), CATALOG["Near Dungeon"][0], kinds, self.fit)
+        self.assertAlmostEqual(out["raw"], math.exp(3.0 + 0.045 * 50) * 1.5)
+        self.assertEqual(out["hp"], 7000)
+        self.assertEqual(out["kind"]["speed"], 1.4)
+        self.assertTrue(out["dual_wield"])
+
+    def test_boss_pull_takes_the_dungeons_boss_and_seeded_trash(self):
+        boss = dict(row(profile="Old Boss", enemies=[enemy(name="Old Boss", hp=20000, party=16000), enemy()]),
+                    t0=5.0)
+        rows = [("s1", row()), ("s1", boss)]
+        first = up.project("Near Dungeon", CATALOG["Near Dungeon"], rows, KINDS, self.fit)
+        again = up.project("Near Dungeon", CATALOG["Near Dungeon"], rows, KINDS, self.fit)
+        self.assertEqual(first, again)
+        self.assertEqual(first["rows"][1]["profile"], "Chief")
+        self.assertEqual(first["rows"][1]["enemies"][0]["name"], "Chief")
+        self.assertIn(first["rows"][1]["enemies"][1]["name"], {"Brute", "Shaman"})
+        self.assertEqual(rc.band_of(first["rows"][1]), "Single boss")
+        self.assertIsNone(first["rows"][0]["lf"])
+        self.assertEqual((first["typical"], first["base"]), (50.5, 50))
+
+    def test_recorded_dungeons_are_not_projected(self):
+        sessions = {"2026-12-05T20:00:00": dict(rows=[row()])}
+        out = up.projected_sessions(sessions, KINDS, CATALOG)
+        self.assertEqual(set(out), {"projected Near Dungeon", "projected Far Dungeon"})
+
+
+class Weights(unittest.TestCase):
+    def sessions(self):
+        recorded = {"2026-12-05T20:00:00": dict(rows=[row(t0=k) for k in range(10)])}
+        return dict(recorded, **up.projected_sessions(recorded, KINDS, CATALOG))
+
+    def test_only_dungeons_in_range_count_and_share_the_projected_weight(self):
+        sessions = self.sessions()
+        weights = rc.projected_weights(sessions, 52)
+        self.assertEqual(set(weights), {"projected Near Dungeon"})
+        gap = abs(50.5 + rc.ABOVE - 52)
+        self.assertAlmostEqual(weights["projected Near Dungeon"], up.PROJECTED_SHARE * math.exp(-gap / rc.LEVEL_SCALE))
+        self.assertEqual(set(rc.projected_weights(sessions, 61)), {"projected Far Dungeon"})
+
+    def test_projected_rows_enter_the_weighted_pulls_at_the_characters_level(self):
+        weighted = rc.weigh(self.sessions(), 52)
+        projected = [r for _, r in weighted if r.get("projected")]
+        self.assertEqual(len(projected), 10)
+        self.assertTrue(all(r["level_offset"] == r["level"] - 52 for r in projected))
+        self.assertTrue(all(r["grave_base"] == 50 for r in projected))
+        recorded = [r for _, r in weighted if not r.get("projected")]
+        self.assertTrue(all(r["level_weight"] == w for w, r in weighted if not r.get("projected")))
+        self.assertEqual(len(recorded), 10)
+
+    def test_projected_enemy_decides_the_fight_when_nearer_the_level(self):
+        summary = rc.summarize(rc.weigh(self.sessions(), 54), 54)["2-4 attackers"]
+        self.assertGreater(summary["fight"]["MOB_RAW_HIT"], 250)
+        self.assertGreater(summary["fight"]["MOB_LVL"], 50)
+
+    def test_mana_carry_reads_recorded_pulls_only(self):
+        sessions = self.sessions()
+        recorded = {k: s for k, s in sessions.items() if not s.get("projected")}
+        self.assertEqual(rc.carry(sessions), rc.carry(recorded))
+
+
+if __name__ == "__main__":
+    unittest.main()
