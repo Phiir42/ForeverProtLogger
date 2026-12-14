@@ -59,7 +59,7 @@ time). With 20 runs per pull, the ending mana error with recorded Shield Special
 against the day's snapshot: Blackfathom Deeps 12 December 1.8% to 0.9% (14 pulls), Wailing Caverns 11 December
 1.2% to 0.8% (33), The Hinterlands 3.0% to 0.8% (27), Wailing Caverns 9 December 1.4% to 1.2% (25), Blackfathom
 Deeps 11 December 3.4% to 2.8% (5), Zul'Farrak 2.9% unchanged (17, already on its own snapshot 2 sheet),
-Stranglethorn Vale 10.1% to 15.0% (2 pulls, one with Divine Shield and Lay on Hands). 120 of the 123 pulls had a
+Stranglethorn Vale 10.1% to 15.0% (2 pulls, one with Divine Shield and Lay on Hands). 122 of the 123 pulls had a
 snapshot in the 6 hours before; one Zul'Farrak pull used the nearest. The advice (`--advise`) keeps the export's
 sheet so it describes the current character: its output on Blackfathom Deeps 12 December and Zul'Farrak was
 byte-identical before and after.
