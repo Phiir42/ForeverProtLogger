@@ -496,8 +496,8 @@ def group_rows(template, path, level, group, sessions, runs, seed=0):
         if health.get("max") and health.get("start") is not None:
             start = replace(start, health=setup.char["HP"] * health["start"] / health["max"])
         row = dict(native=lp, trace=trace, setup=setup, start=start)
-        setup, start, _, _ = replay.replay_health(row)
-        rows.append(sim_errors.replay_row(trace, setup, encounter, start, casts, runs, seed, zone=lp["zone"],
+        setup, start, low, _ = replay.replay_health(row)
+        rows.append(sim_errors.replay_row(trace, setup, encounter, start, casts, runs, seed, zone=lp["zone"], low=low,
                                           log=lp["log"], index=lp["index"], when=lp["start"], level=level,
                                           regen="log"))
     return rows

@@ -108,3 +108,30 @@ class Grouping(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class LowestHealth(unittest.TestCase):
+    class Trial:
+        def __init__(self, share):
+            self.lowest_share = share
+
+    def test_quantiles_and_rank_of_the_logs_lowest(self):
+        trials = [self.Trial(s / 10) for s in range(10)]
+        h = se.lowest_health(trials, 0.45, True)
+        self.assertAlmostEqual(h["mean"], 0.45)
+        self.assertEqual((h["low"], h["high"]), (0.1, 0.9))
+        self.assertEqual(h["rank"], 0.5)
+        self.assertTrue(h["healer"])
+
+    def test_none_without_a_reading_or_tracked_trials(self):
+        self.assertIsNone(se.lowest_health([self.Trial(0.5)] * 3, None, False))
+        self.assertIsNone(se.lowest_health([self.Trial(None)] * 3, 0.5, False))
+
+    def test_report_groups_by_healer_and_level(self):
+        rows = [dict(level=lv, health=dict(log=log, mean=mean, low=mean - 0.1, high=mean + 0.1, rank=0.5, healer=hl))
+                for lv, log, mean, hl in ((25, 0.6, 0.55, True), (45, 0.7, 0.7, True), (35, 0.9, 0.9, False))]
+        text = "\n".join(se.health_lines(rows + [dict(level=30, health=None)]))
+        self.assertIn("3 of 4 pulls", text)
+        self.assertIn("| with a healer | 2 | 65.0% | 62.5% | 2.5% | 100% | 0.50 |", text)
+        self.assertIn("| no healer, levels 30 to 39 | 1 |", text)
+        self.assertEqual(list(se.health_lines([dict(level=30, health=None)])), [])

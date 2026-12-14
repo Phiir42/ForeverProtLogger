@@ -91,17 +91,29 @@ def pull_rows(data, db, consts, paths=None, runs=200, seed=0, sessions=None):
         if "skipped" in row:
             continue
         saved, trace = row["saved"], row["trace"]
-        setup, start, _, _ = replay.replay_health(row)
-        rows.append(replay_row(trace, setup, row["encounter"], start, row["casts"], runs, seed,
+        setup, start, low, _ = replay.replay_health(row)
+        rows.append(replay_row(trace, setup, row["encounter"], start, row["casts"], runs, seed, low=low,
                                zone=trace.get("zone") or data["selection"].get("instance"), log=saved["log"],
                                index=saved["index"], when=saved["start"], level=ch.char["LEVEL"],
                                regen=(row["regen"] or {}).get("kind")))
     return rows
 
 
-def replay_row(trace, setup, encounter, start, casts, runs, seed, *, zone, log, index, when, level, regen):
+def lowest_health(results, low, healer):
+    """The pull's lowest health as a share of maximum: the log's (`low`, from readings, which can miss a dip
+    between them) and the trials' mean, 10th and 90th percentile, and the share of trials at or under the log's.
+    None when the replay does not track health or the log has no usable reading."""
+    sims = sorted(r.lowest_share for r in results if r.lowest_share is not None)
+    if low is None or len(sims) < 2:
+        return None
+    return dict(log=low, mean=sum(sims) / len(sims), low=sims[len(sims) // 10], high=sims[(9 * len(sims)) // 10],
+                rank=sum(v <= low for v in sims) / len(sims), healer=healer)
+
+
+def replay_row(trace, setup, encounter, start, casts, runs, seed, *, zone, log, index, when, level, regen, low=None):
     """One replayed pull as a row: its group keys, {measure: [log, simulated mean, simulated variance]} and the
-    same per enemy. `regen` names where its Spirit regeneration came from."""
+    same per enemy. `regen` names where its Spirit regeneration came from. With the log's lowest health `low`
+    the row has `health` (lowest_health)."""
     results = ps.simulate(setup, encounter, start, casts=casts, runs=runs, seed=seed)
     compared = replay.compare(replay.observed(trace, setup), results, setup, encounter, start)
     measures = {label: [v["log"], v["mean"], v["sd"] ** 2] for label, v in compared.items() if v["log"] is not None}
@@ -117,7 +129,7 @@ def replay_row(trace, setup, encounter, start, casts, runs, seed, *, zone, log, 
                             measures=cells))
     usual = Counter(m.level for m in encounter.mobs).most_common(1)[0][0]
     return dict(zone=zone, log=log, index=index, start=when, level=level, enemy_level=usual, enemies=enemies,
-                measures=measures, regen=regen,
+                measures=measures, regen=regen, health=lowest_health(results, low, encounter.healer is not None),
                 groups={"Run": f"{zone}, {str(when)[:10]}",
                         "Pack size": named(len(encounter.mobs), BANDS),
                         "Enemy level": named(level - usual, GAPS)})
@@ -185,6 +197,38 @@ def constant_mismatches(rows):
     return groups
 
 
+HEALTH_LEVELS = ((1, 29, "levels 19 to 29"), (30, 39, "levels 30 to 39"), (40, math.inf, "levels 40 and up"))
+
+
+def health_lines(rows):
+    """Lowest health per pull, simulated against logged, by healer and character level."""
+    paired = [r for r in rows if r.get("health")]
+    if not paired:
+        return
+    yield ""
+    yield "## Lowest health"
+    yield ""
+    yield (f"{len(paired)} of {len(rows)} pulls have a tracked replay and a logged lowest reading. Shares of maximum "
+           "health. The log reads your health only at spell damage and heals, so its lowest can miss a dip "
+           "that the simulation sees; a simulated lowest under the log's is expected. Rank is the mean share of "
+           "trials at or under the log's lowest (0.5 when the log sits in the middle).")
+    yield ""
+    yield "| Group | Pulls | Log | Simulated | Mean absolute difference | Log inside 10th-90th | Rank |"
+    yield "| --- | ---: | ---: | ---: | ---: | ---: | ---: |"
+    groups = defaultdict(list)
+    for r in paired:
+        h = r["health"]
+        healer = "with a healer" if h["healer"] else "no healer"
+        groups["All"].append(h)
+        groups[healer].append(h)
+        groups[f"{healer}, {named(r['level'], HEALTH_LEVELS)}"].append(h)
+    for key, hs in sorted(groups.items(), key=lambda kv: (kv[0] != "All", kv[0])):
+        n = len(hs)
+        yield (f"| {key} | {n} | {sum(h['log'] for h in hs) / n:.1%} | {sum(h['mean'] for h in hs) / n:.1%} | "
+               f"{sum(abs(h['mean'] - h['log']) for h in hs) / n:.1%} | "
+               f"{sum(h['low'] <= h['log'] <= h['high'] for h in hs) / n:.0%} | {sum(h['rank'] for h in hs) / n:.2f} |")
+
+
 def lines(result, rows, runs):
     yield "# Simulator error by mechanic and group"
     yield ""
@@ -214,6 +258,7 @@ def lines(result, rows, runs):
     for e in sorted(result["enemies"], key=lambda e: -e["swings"]):
         yield (f"| {e['name']} | {e['level']:g} | {e['zone']} | {e['pulls']} | {e['swings']} | "
                + " | ".join(_cell_text(e["measures"].get(m)) for m in ENEMY_MEASURES) + " |")
+    yield from health_lines(rows)
     hits, tested = flagged(result)
     yield ""
     yield f"## Disagreements (|z| of {FLAG:g} or more)"
