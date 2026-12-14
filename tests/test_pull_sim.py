@@ -389,6 +389,15 @@ class Rules(unittest.TestCase):
             per_crit = crits.damage_by_source[source] / crits.counts[count]
             self.assertAlmostEqual(per_crit / per_flat, 2.0, delta=0.05)
 
+    def test_killing_swing_brings_no_seal_hit(self):
+        s = setup()
+        start = ps.Start(mana=100000, seal=ps.FURY, seal_left=600.0)
+
+        def seals(killed):
+            enc = ps.Encounter(mobs=mobs(1, swing=0.0, leave=10.0, killed_by_swing=killed), max_seconds=20)
+            return one(s, enc, start).counts["seal_hits"]
+        self.assertEqual(seals(False) - seals(True), 1)
+
     def test_reckoning_attacks_land_with_the_next_swing(self):
         s = setup(char=dict(BLOCK=200.0), talents=dict(RECK_BLOCK=1.0, REDOUBT=0.0))
         enc = ps.Encounter(mobs=mobs(1, swing_times=(0.5, 0.6, 2.5)), max_seconds=4.0)

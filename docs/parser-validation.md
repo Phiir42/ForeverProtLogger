@@ -29,6 +29,40 @@ pull on 1 attacker, 28.2 against 30.2 on 2-4, 72.9 against 76.5 on 5+), so the f
 damage taken moved by -0.07% on 2-4 and +0.04% on 5+, threat by under 0.01%, nothing on 1 attacker. Swings from behind are no
 source of the remaining avoidance and crit errors.
 
+## Seal of Fury on killing swings, 14 December 2026
+
+The replays of "Crit against lower-level enemies" below put simulated Seal of Fury damage 3.9% over the log. Per
+pull, against the log (snapshot #176, 30 runs per pull), the size of a seal hit agrees and the count does not:
+
+| Session | Seal hits, log | Seal hits, simulated | Mean non-crit hit, log | Simulated | Seal-up swings, log | Simulated |
+|---|---:|---:|---:|---:|---:|---:|
+| Wailing Caverns, 11 December | 433 | 466.5 | 35.60 | 35.43 | 458 | 466.5 |
+| Wailing Caverns, 9 December | 363 | 373.4 | 35.77 | 35.50 | 388 | 373.4 |
+| Blackfathom Deeps, 12 December | 258 | 267.3 | 31.64 | 31.46 | 263 | 267.8 |
+
+No seal hit was resisted or missed. In the simulator every swing with the seal up brings a hit; in the log 55
+seal-up swings did not. Over six logs of 8 to 12 December, landed white swings with the seal up brought a seal
+hit on the same target within 0.15 s 99.3% of the time (1,434 of 1,444 hits, 362 of 363 crits, 74 of 74
+glancing), and a swing that killed its target (overkill field 0 or more) brought none: 0 of 53. In those three
+sessions 64 of 157 deaths of enemies you hit came from your white swing.
+
+A replayed enemy leaves at its recorded death, so the simulator never saw the killing swing and gave it a seal
+hit: 60 simulated seal hits came from swings landing within 0.5 s of an enemy's recorded death. The replay now
+marks an enemy whose log death came from your white swing (`Mob.killed_by_swing`), and the last simulated swing
+on it within a swing time of its death brings no seal hit. An enemy whose health the simulator tracks already died
+on the killing hit before the seal could proc.
+
+`pull_sim_report.py --validate`, 100 runs per pull, before and after:
+
+| Session | Pulls | Seal of Fury bias | Modeled threat bias | Damage dealt bias |
+|---|---:|---|---|---|
+| Wailing Caverns, 11 December 14:45 | 33 | +5.1% → +0.4% | +1.6% → +0.9% | +1.7% → +1.1% |
+| Wailing Caverns, 9 December 20:31 | 25 | +2.9% → -2.2% | -1.8% → -2.6% | -2.6% → -3.2% |
+| Blackfathom Deeps, 12 December 15:23 | 14 | +2.9% → +1.9% | -0.5% → -0.7% | -0.5% → -0.6% |
+| All three | 72 | +3.9% → -0.2% | 0.0% → -0.6% | -0.3% → -0.8% |
+
+The 9 December session simulates 5.2% fewer white swing damage than the log, and its seal follows the swings.
+
 ## Replays with the sheet of their day, 14 December 2026
 
 A replay needs an export, and an export needed a whole snapshot. The addon keeps the newest 20 snapshots whole
