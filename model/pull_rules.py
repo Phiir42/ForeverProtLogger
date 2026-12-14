@@ -62,6 +62,29 @@ GRAVE_DAMAGE, GRAVE_HEAL = 0.04, 0.05
 # level 45 in Zul'Farrak against 0.889 logged (B 42). Outdoors 164 heals at levels 37 to 55 came to 0.997 to
 # 1.002 of 5%. The cause of the rule is not known; it is a fit.
 GRAVE_HEAL_EXPONENT = 1.72
+# Share of enemy swings from outside your front 180 degrees, by enemies in the pull: 1 enemy 4.9% of 1,916 placed
+# swings (265 pulls), 2 to 4 10.1% of 14,384 (486), 5 or more 13.6% of 34,424 (376); dungeon history of 7 November
+# to 14 December, 1,146 pulls. The fallback where the dungeon history gives no pool (rotation_cumulative.behind_pools).
+BEHIND_BY_ENEMIES = ((1, 0.049), (4, 0.101), (math.inf, 0.136))
+# A pull's own placed swings count against its band's share as if the band's share came from this many swings.
+# Split-half test on the same 1,146 pulls, predicting the second half of each pull's swings from the first:
+# log-likelihood -7,143.7 with the band's share alone, -7,117.8 at 160, -7,109.4 at 250, -7,111.2 at 400,
+# -7,279.9 at 40. Where the attacker stood early in a pull says little about where it stands later.
+BEHIND_PRIOR_SWINGS = 250
+
+
+def band_behind(enemies):
+    """BEHIND_BY_ENEMIES for a pull with this many enemies."""
+    return next(share for most, share in BEHIND_BY_ENEMIES if enemies <= most)
+
+
+def pull_behind(sides, prior):
+    """Chance that a swing of the pull comes from behind you, from its placed swings (True behind, False in front,
+    None unplaced) shrunk toward the band's share `prior` (BEHIND_PRIOR_SWINGS)."""
+    placed = [s for s in sides if s is not None]
+    return (sum(placed) + BEHIND_PRIOR_SWINGS * prior) / (len(placed) + BEHIND_PRIOR_SWINGS)
+
+
 # An enemy with a weapon in each hand misses this much more often (Classic's dual wield rule). Logs: the six
 # creature kinds that show two hit sizes missed 25.6% of 3,630 swings against 7% for the other 139 kinds.
 DUAL_WIELD_MISS = 0.19
@@ -397,8 +420,8 @@ class Encounter:
     either a run tracks your health.
     mana_events are (second, mana) gains from outside the model. extra_hits are the seconds of landed melee
     attacks from outside the model (a Windfury Totem's): each brings the seal's hit on the kill target.
-    behind_share is the chance that an enemy swings from outside your front 180 degrees; such a swing can miss,
-    crit or crush and is never dodged, parried or blocked. grave_base_level is the dungeon's lowest enemy level,
+    behind_share is the chance that an enemy swings from outside your front 180 degrees when its Mob.behind has no
+    recorded side for the swing; such a swing can miss, crit or crush and is never dodged, parried or blocked. grave_base_level is the dungeon's lowest enemy level,
     which sets Touch of the Grave's heal (GRAVE_HEAL_EXPONENT); None outdoors, where the heal is whole."""
     mobs: tuple
     max_seconds: float = 300.0

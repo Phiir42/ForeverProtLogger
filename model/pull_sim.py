@@ -43,6 +43,7 @@ from pull_rules import (
     HOT_TICKS as HOT_TICKS, HOT_EVERY as HOT_EVERY, HEALER_GCD as HEALER_GCD, Spell as Spell,
     Resolve as Resolve, Ogre as Ogre, Setup as Setup, PartyDamage as PartyDamage, Mob as Mob, Healer as Healer,
     draw_quantile as draw_quantile, Encounter as Encounter, Start as Start, fixed_table as fixed_table,
+    band_behind as band_behind, pull_behind as pull_behind,
     formula_table as formula_table, swings_lost as swings_lost, move_share_for as move_share_for,
     _stats as _stats, summarize as summarize,
 )

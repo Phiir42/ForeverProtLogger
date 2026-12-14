@@ -1,5 +1,34 @@
 # parse_combatlog.py vs the stat-weight doc (2026-12-08)
 
+## Swings from behind, per pull, 14 December 2026
+
+The parser places each enemy swing in front of you or behind you from the advanced log positions. In the 13
+replay exports (207 pulls, 5,000 swings) 26 swings had no position; in the dungeon history (1,146 pulls) 90 of
+50,814. The replay and the history pulls already take each recorded swing's own side, so a fallback share
+only applies to those swings and to swings the simulation adds past the recorded ones. Before this change that
+share was the export's FIGHT BEHIND in replays and in history pulls on packs (the newest export's average over
+its pulls), and 8% on one attacker.
+
+Share from behind by enemies in the pull (placed swings): 1 enemy 4.9% of 1,916, 2 to 4 10.1% of 14,384, 5 or more
+13.6% of 34,424. By the rotation bands, which count enemies alive on average: 1 attacker 11.5% of 767, 2-4 10.3%
+of 11,334, 5+ 14.3% of 29,013, single boss 8.5% of 9,610. A pull's early swings say little about its later ones.
+Predicting each pull's second half of swings from its first half, shrunk toward the band's share as if the band
+counted k swings:
+
+| k | 40 | 160 | 250 | 400 | 640 | band share alone |
+|---|---:|---:|---:|---:|---:|---:|
+| Log-likelihood, 25,621 swings | -7,279.9 | -7,117.8 | -7,109.4 | -7,111.2 | -7,117.6 | -7,143.7 |
+
+The share of the same run as the prior instead of the band's gains 7 more (-7,102.1), so it is left out.
+`pull_rules.BEHIND_PRIOR_SWINGS` is 250.
+
+Effect. Replay of the 13 exports, 100 runs per pull, before and after: melee damage taken -2.05% both, dodges
++4.44% → +4.48%, blocks +3.59% → +3.60%, threat +0.12% both. History pulls at level 49 (snapshot #176 sheet, 4 runs
+per pull) with the installed orders: the simulation swings fewer times than the log (5.0 against 6.3 recorded per
+pull on 1 attacker, 28.2 against 30.2 on 2-4, 72.9 against 76.5 on 5+), so the fallback rarely applies. Melee
+damage taken moved by -0.07% on 2-4 and +0.04% on 5+, threat by under 0.01%, nothing on 1 attacker. Swings from behind are no
+source of the remaining avoidance and crit errors.
+
 ## Replays with the sheet of their day, 14 December 2026
 
 A replay needs an export, and an export needed a whole snapshot. The addon keeps the newest 20 snapshots whole
