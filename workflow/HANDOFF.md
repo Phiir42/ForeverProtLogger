@@ -113,8 +113,9 @@ mitigation and the Krol'dok four-piece bonus. The
      `incoming_arc`; the simulator's validation tables predate the rule.
   2. Holy Shield alone on 5 December adds 19.5 +/- 3.2 points from the front, 3 standard errors under 30. Not
      explained.
-  3. White swing crit against enemies far below your level: 27.5% of 444 in Wailing Caverns against 20.5% on
-     the sheet; Classic's 0.04% per skill point gives 26.1%. The rate model keeps the sheet's crit.
+  3. Settled 14 Dec: white swings, Holy Strike and Seal of Fury gain 0.04% crit per skill point of level gap
+     ([parser validation](../docs/parser-validation.md), "Crit against lower-level enemies"); `pull_sim` applies
+     it. The rate model has no enemy level and keeps the sheet's crit.
   4. A direct in-game check of the rule is in [IN_GAME_CHECKS.md](IN_GAME_CHECKS.md), "Measurements that need
      play".
 - **Talent order and consumables (Claude Code, branch `claude/talent-consumable-advice`, 11 Dec).**

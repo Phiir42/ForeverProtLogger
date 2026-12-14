@@ -625,7 +625,7 @@ class Pull:
     def _seal_hit(self, i):
         a = self.a
         amount = (a["SOF_BASE"] + a["C_SOF"] * (self.sp + self._bonus(i))) * self._vary(self.rng_out, "seal")
-        if self.rng_out.random() < self.spell_crit:
+        if self.rng_out.random() < self.spell_crit + self.tables[i]["level_crit"]:
             amount *= 2
         self.counts["seal_hits"] += 1
         share = self.mobs[i].lf_share
@@ -640,7 +640,8 @@ class Pull:
 
     def _melee_roll(self, i, white):
         """One roll for your melee attack on enemy i: 'miss', 'dodge', 'parry' or 'hit', and for a white swing
-        also 'glance' and 'crit' (the sheet's crit chance is a share of all white swings)."""
+        also 'glance' and 'crit' (the sheet's crit chance plus the enemy level's term is a share of all white
+        swings)."""
         tb = self.tables[i]
         u = self.rng_out.random()
         # No dodge or parry on 270 white attacks during a confirmed stun. Seven missed.
@@ -657,7 +658,7 @@ class Pull:
             u -= tb["glance"]
             if u < 0:
                 return "glance"
-            if u < self.crit + tb["white_crit"]:
+            if u < self.crit + tb["level_crit"]:
                 return "crit"
         return "hit"
 
@@ -842,7 +843,7 @@ class Pull:
         # Judgement of the Crusader adds C_HSTRIKE_TARGET of its value here, not the spell power coefficient
         amount = (a["HSTRIKE_WPN"] * weapon + a["HSTRIKE_BASE"] + a["C_HSTRIKE"] * self.sp
                   + a["C_HSTRIKE_TARGET"] * self._bonus(i))
-        if self.rng_out.random() < self.spell_crit:
+        if self.rng_out.random() < self.spell_crit + self.tables[i]["level_crit"]:
             amount *= 2
         self._deal(i, amount, "holy_strike")
         if self.state[i] == 1 and self.crus_end[i] > self.now + EPS:

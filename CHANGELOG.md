@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-12-14: crit against lower-level enemies
+
+- `pull_sim` adds the enemy-level crit term (0.04% per skill point, `pull_rules.LEVEL_CRIT_PER_POINT`) to Holy
+  Strike and Seal of Fury hits as well as white swings. The hit-table key is `level_crit`.
+- `rotation_calibration.py` values Hammer of Wrath crits at twice the damage.
+- `pipeline/level_crit.py` compares crit rates by level gap with the character sheet.
+
 ## 2026-12-14: ordinary adds in projected dungeons
 
 - `config/dungeon_npcs.txt` lists 57 ordinary creatures with 1,000 health or more from the Wowhead zone pages.

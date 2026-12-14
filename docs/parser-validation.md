@@ -1,5 +1,62 @@
 # parse_combatlog.py vs the stat-weight doc (2026-12-08)
 
+## Crit against lower-level enemies, 14 December 2026
+
+`pipeline/level_crit.py` over the 34 native logs of 7 November to 14 December. The enemy's level is the advanced
+block's; yours is the snapshots' (from 9 December) or your COMBATANT_INFO talent points + 9. The sheet is the
+snapshot taken up to 6 hours before the attack, with its crit buffs taken off and the buffs on you at the attack
+put back (Rallying Cry +10, Blessing of Kings +0.3 by Agility). Crits a block or absorb took whole count.
+
+| Attack | Attacks with a sheet | Crits | Sheet alone | Sheet + 0.04 per skill point | Fit against the sheet, per point |
+|---|---:|---:|---:|---:|---:|
+| White swing | 3,230 | 592 | 493.0 | 581.3 | 0.051 ± 0.007 |
+| Holy Strike (Holy sheet) | 409 | 77 | 64.6 | 76.3 | 0.056 ± 0.020 |
+| Seal of Fury (Holy sheet) | 2,400 | 460 | 376.4 | 444.9 | 0.055 ± 0.009 |
+| Consecration (Holy sheet) | 5,604 | 846 | 790.6 | 896.7 | 0.026 ± 0.007 |
+| Hammer of Wrath (Holy sheet) | 55 | 9 | 9.3 | 11.3 | 0.00 ± 0.05 |
+
+White swings by gap (your level minus the enemy's), all logs and the part with a sheet:
+
+| Gap | Attacks | Crit % | With a sheet | Crits | Sheet | Sheet + rule |
+|---|---:|---:|---:|---:|---:|---:|
+| enemy higher | 2,199 | 10.1 ± 0.6 | 218 | 22 | 28.0 | 27.1 |
+| 0 | 2,132 | 11.8 ± 0.7 | 167 | 22 | 18.7 | 18.7 |
+| 1–2 | 4,229 | 12.2 ± 0.5 | 616 | 59 | 68.2 | 70.2 |
+| 3–5 | 6,485 | 12.9 ± 0.4 | 425 | 55 | 49.9 | 52.7 |
+| 6–10 | 4,290 | 13.9 ± 0.5 | 230 | 43 | 42.0 | 45.3 |
+| 11–20 | 1,519 | 15.4 ± 0.9 | 74 | 14 | 8.3 | 9.9 |
+| 21+ | 1,544 | 24.9 ± 1.1 | 1,500 | 377 | 278.0 | 357.5 |
+
+The 21+ rows hold three sessions at level 48 against Wailing Caverns and Blackfathom Deeps (gap 23 to 27). The one
+without Rallying Cry, 12 December 15:22, gives 55 crits in 351 swings against 38.5 from the sheet and 54.9 with
+the rule, so the excess is not the buff. Within each log (no sheet needed, the 22,398 swings with your level
+known), the slope is 0.074 ± 0.026 per point on enemies at or below your level and 0.107 ± 0.020 with higher enemies
+included; enemies above you take more crit off than the rule's 0.04 per point (22 crits where it gives 27.1).
+
+Rule kept: Classic's 0.04% per point of skill difference (`pull_rules.LEVEL_CRIT_PER_POINT`), 5 points a level.
+`pull_sim` already added it to white swings; it now adds it to Holy Strike and Seal of Fury hits too, which
+had the sheet's Holy crit alone. Melee and Holy sheet crit differ by under 0.2 points on these snapshots, so the
+data do not tell which one Holy Strike and the seal roll on; `pull_sim` keeps the Holy one. Consecration is left
+on the sheet: the fit against the sheet is between 0 and 0.04, and within each log it is 0.006 ± 0.010 over 81,045
+ticks. Judgement keeps its own term (`JUDGE_CRIT`). The rate model in `forever_prot_weights_model.py` has one hit
+table per export and no enemy level, so it is unchanged.
+
+Replay with `pull_sim_report.py --validate` (snapshot #176, 100 runs per pull), before and after:
+
+| Session | Pulls | Modeled threat bias | Damage dealt bias | Seal of Fury bias | Holy Strike bias |
+|---|---:|---|---|---|---|
+| Wailing Caverns, 9 December 20:31 | 25 | -3.1% → -1.8% | -3.5% → -2.6% | -2.0% → +2.9% | +3.0% → +7.8% |
+| Wailing Caverns, 11 December 14:45 | 33 | +0.4% → +1.6% | +0.8% → +1.7% | +0.3% → +5.1% | -6.5% → -1.9% |
+| Blackfathom Deeps, 12 December 15:23 | 14 | -1.4% → -0.5% | -1.2% → -0.5% | -1.3% → +2.9% | -11.6% → -7.3% |
+| All three | 72 | -1.1% → 0.0% | -1.5% → -0.3% | -0.9% → +3.9% | -3.8% → +0.9% |
+
+The seal's damage is now 3.9% over the log while its crit count is near the rule's (306 crits at gap 21+ against
+284): the remaining seal excess comes from the number or size of seal hits, which this change does not touch.
+Typical error per pull is unchanged within 0.5 points.
+
+Hammer of Wrath's crit is twice the damage (8 of 68 casts, all at 2.0, section "Touch of the Grave and Hammer of
+Wrath" below). `rotation_calibration.py`'s execute multiplier used 1.5 and now uses 2.
+
 ## Projected dungeons, 14 December 2026
 
 `pipeline/upcoming_dungeons.py` builds pulls for the dungeons of levels 46 to 60 that the history has no pulls

@@ -693,6 +693,16 @@ Counts dodge, parry, miss, glancing and crit for your attacks by enemy level min
 
 `--guid` gives your player GUID (default: the one in the SavedVariables snapshots), `--min-n` the fewest attacks a row needs (default 40), and `--sv` another SavedVariables file.
 
+## Crit by level gap against the sheet (`level_crit.py`)
+
+Compares the crit rate of one attack kind with the character sheet's crit chance, by your level minus the enemy's. It fits the crit points added per point of skill difference, against the sheet and within each log. `pull_rules.LEVEL_CRIT_PER_POINT` comes from this comparison.
+
+```powershell
+.venv\Scripts\python pipeline\level_crit.py <log> [<log> ...] [--kind "Holy Strike"] [--basis holy]
+```
+
+`--kind` is `white` (default), `Holy Strike`, `Seal of Fury`, `Judgement of Fury`, `Consecration`, `Exorcism` or `Hammer of Wrath`. `--basis holy` compares with the Holy spell crit on the sheet instead of the melee crit. The sheet comes from a snapshot taken up to 6 hours before the attack, so only logs from 9 December 2026 on have one. `--sv` and `--guid` work as above.
+
 ## Reckoning and Redoubt proc rates (`reckoning_rate.py`, `redoubt_rate.py`)
 
 `reckoning_rate.py` measures Reckoning's proc chance per block and per critical hit taken, by talent rank. `redoubt_rate.py` measures Redoubt's proc chance by what hit you. [Parser validation](parser-validation.md) has the results.
