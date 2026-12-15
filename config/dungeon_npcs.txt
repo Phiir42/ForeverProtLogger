@@ -8,7 +8,7 @@
 # lists no creatures. Alcaz Prison's zone page (read 2026-12-15) lists its creatures without levels, health or boss
 # flags, so its levels are a judgement: the guides give 48 to 53 for the dungeon, and the boss drops' item levels run
 # 52 (Ca'zass, Wrex) to 55 (Blazeroar), about three above the boss in the other dungeons. Its bosses are flagged here
-# from the Wowhead and Icy Veins guides. Its ordinary creatures (Hawk, Black Dragon Whelp, Zombie Troll of Zum'rah)
+# from the Wowhead and Icy Veins guides; Zarla Ober (255707, not on the zone page) is Blazeroar's first phase. Its ordinary creatures (Hawk, Black Dragon Whelp, Zombie Troll of Zum'rah)
 # are pets and quest summons and are left out.
 zone|id|name|min|max|cls|boss|hp
 1176|5648|Sandfury Shadowcaster|43|44|1|0|3741
@@ -493,4 +493,5 @@ zone|id|name|min|max|cls|boss|hp
 16620|255391|Overseer Wrex|49|49|1|1|
 16620|256236|The Questioner|50|50|1|1|
 16620|257016|Katerina the Cleaner|51|51|1|1|
+16620|255707|Zarla Ober|52|52|1|1|
 16620|255702|Blazeroar|52|52|1|1|

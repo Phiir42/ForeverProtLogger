@@ -15,7 +15,7 @@ Wowhead's Alcaz Prison zone page now lists its creatures (read 15 December 2026 
 trash kinds, 5 bosses and 3 ordinary pets or quest summons, with spell lists and no levels or health. Seven Humanoid
 kinds, three Elementals (the Renegade Conjurer's Servitors), one Beast (Slavering Hound) and one Dragonkin
 (Blazeroar); none is Undead or Demon, so `config/creature_types.txt` gains nothing. `config/dungeon_npcs.txt` now
-has the 17 elites with judged levels (trash 49 to 51, bosses 49 to 52; the guides give the dungeon 48 to 53 and the
+has the 17 elites and Zarla Ober (255707, Blazeroar's first phase, found by name) with judged levels (trash 49 to 51, bosses 49 to 52; the guides give the dungeon 48 to 53 and the
 boss drops' item levels run 52 to 55). With no Wowhead health, each creature takes the replaced enemy's health grown
 by the level curve's slope.
 
