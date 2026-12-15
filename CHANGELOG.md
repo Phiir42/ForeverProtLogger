@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026-12-15: Holy Strike tried ahead of Consecration
+
+`live_encounters.variants` also tries an order without Holy Strike with it inserted just before Consecration, where
+the Sustain and Survival orders have it, besides appending it at the end.
+
 ## 2026-12-15: Health cue thresholds under the survival cost
 
 `switch_thresholds.measures` and `defensive_thresholds.measures` report the survival cost in the healer's mana

@@ -46,6 +46,13 @@ def variants(order, reserve, spells):
             yield tuple(s for s in order if s != spell), reserve and spell != ps.GROUND
         elif spell in spells:
             yield order + (spell,), reserve
+            if spell == ps.STRIKE and ps.GROUND in order:
+                # Holy Strike ahead of Consecration, as the Sustain and Survival orders place it. On 166 replayed
+                # pulls of 5 or more enemies (1 to 15 December) the Survival order with it there made 3.6% more
+                # threat than the 5+ Threat order without it (docs/parser-validation.md, "Health cue thresholds
+                # under the survival cost").
+                i = order.index(ps.GROUND)
+                yield order[:i] + (spell,) + order[i:], reserve
 
 
 # Survival as one cost in the group healer's mana (shares of its pool per pull), the owner's objective of
