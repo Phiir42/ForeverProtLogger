@@ -1,5 +1,18 @@
 # parse_combatlog.py vs the stat-weight doc (2026-12-08)
 
+## Target GUID reads in the mock, 15 December 2026
+
+In combat with a target, hidden cooldowns, judgement tracking and a seal setup table, 100 direct panel
+refreshes called UnitGUID for the target 500 times before sharing the reading and 100 times afterwards.
+The mock checked three consecutive refreshes with a readable target, a secret GUID and another readable
+target. The hidden read cleared the lifetime sample and the next sample belonged to the new target.
+This is a count of API calls. It does not measure the client's frame time.
+
+The standard 60-second three-enemy pull in `tests/measure_scenarios.py` ran 403,678 addon Lua lines
+and allocated 2,223.3 KB before sharing target reads. It ran 402,955 lines and allocated 2,221.6 KB
+afterwards. Retained growth over the ten-minute mock session was 215.8 KB in both runs. Other scenarios
+did not consistently improve. There were no mock errors.
+
 ## Affordability through pull 565, 15 December 2026
 
 The save had 100 probes with no failures or caps. Fourteen pulls did not align, ten without casts and

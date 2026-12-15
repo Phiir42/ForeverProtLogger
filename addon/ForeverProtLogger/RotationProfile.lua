@@ -185,7 +185,7 @@ local function isBoss()
     local class = call("boss", UnitClassification, "target")
     if class == "worldboss" then return true end
     if class ~= "elite" and class ~= "rareelite" then return false end
-    local guid = call("boss_guid", UnitGUID, "target")
+    local guid = L.targetGUID("boss_guid")
     if not plainString(guid) then return false end
     local kind, id = guid:match("^(%a+)%-[^-]+%-[^-]+%-[^-]+%-[^-]+%-(%d+)%-")
     return (kind == "Creature" or kind == "Vehicle") and BOSS_NPCS[tonumber(id)] == true
@@ -241,7 +241,9 @@ local function bossByName(d, name)
     end
 end
 local function bossByUnit(d, unit)
-    local guid = call("boss_guid", UnitGUID, unit)
+    local guid
+    if unit == "target" then guid = L.targetGUID("boss_guid")
+    else guid = call("boss_guid", UnitGUID, unit) end
     if plainString(guid) then
         local kind, id = guid:match("^(%a+)%-[^-]+%-[^-]+%-[^-]+%-[^-]+%-(%d+)%-")
         if kind == "Creature" or kind == "Vehicle" then return bossBy(d, "npcs", tonumber(id)) end

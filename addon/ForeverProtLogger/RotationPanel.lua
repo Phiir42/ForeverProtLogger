@@ -390,6 +390,10 @@ function R.refresh()
                                  call("before_cap", UnitPowerMax, "player", 0))
         R.beforeMana = band and { at = GetTime(), band = band } or nil
     end
+    -- Profile selection, priority, paired cast and countdown share readings only within this refresh.
+    for rule in pairs(COOLDOWNS) do COOLDOWNS[rule] = nil end
+    for rule in pairs(USABLES) do USABLES[rule] = nil end
+    R.cooldowns, R.usables, R.refreshGUID = COOLDOWNS, USABLES, nil
     R.sample()
     local profile, why = R.profile(d, s)
     -- The plain text lines are the fallback for the styled panel: with the panel up, skip formatting them.
@@ -405,10 +409,6 @@ function R.refresh()
     end
     local pick, opening
     local casting
-    -- The priority, paired cast and countdown share one reading per spell this refresh.
-    for rule in pairs(COOLDOWNS) do COOLDOWNS[rule] = nil end
-    for rule in pairs(USABLES) do USABLES[rule] = nil end
-    R.cooldowns, R.usables = COOLDOWNS, USABLES
     if R.pull or why == "target" then
         casting = call("casting", UnitCastingInfo, "player") or call("channel", UnitChannelInfo, "player")
         if not plainString(casting) then casting = nil end
@@ -544,7 +544,7 @@ function R.refresh()
         end
         for k = i + 1, LINES do lines[k]:SetText("") end
     end
-    if not R.view then nextDue(); R.cooldowns, R.usables = nil, nil; return end
+    if not R.view then nextDue(); R.cooldowns, R.usables, R.refreshGUID = nil, nil, nil; return end
     -- One state table, filled in place: the panel compares it with its own copy of the last one.
     local st = STATE
     st.groundRank = (pick == GROUND or (pick and R.pair == GROUND)) and R.groundRank or nil
@@ -608,7 +608,7 @@ function R.refresh()
         end
     end
     nextDue()
-    R.cooldowns, R.usables = nil, nil
+    R.cooldowns, R.usables, R.refreshGUID = nil, nil, nil
     st.pair, st.opening, st.casting, st.fury = R.pull and not R.lost and not fury and R.pair or nil, opening, casting, fury
     st.profile, st.why, st.pick, st.lost, st.buffs = profile, why, pick, R.lost, not R.pull and not opening and buffs or nil
     st.spells, st.new, st.when, st.compact, st.rows = d.spells, d.new, WHEN, s.compact == true, tonumber(s.rows) or 8
@@ -632,6 +632,7 @@ end
 
 -- An error stops the hint until the next pull; the first one is saved with the pull.
 function R.fail(err)
+    R.cooldowns, R.usables, R.refreshGUID = nil, nil, nil
     R.error, R.lost = tostring(err), true
     if R.pull and not R.pull.error then R.pull.error = R.error:sub(1, 200) end
 end

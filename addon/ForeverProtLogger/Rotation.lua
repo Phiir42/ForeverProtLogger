@@ -330,9 +330,14 @@ local function spellName(id, d)
 end
 
 -- The target's GUID, or nil when there is none or it can't be read.
-function targetGUID()
-    local g = call("target_guid", UnitGUID, "target")
-    if type(g) == "string" and not secret(g) then return g end
+function targetGUID(kind)
+    -- During a single panel refresh, lifetime, threat and seal checks share the same
+    -- target. False records an unreadable GUID without retaining a secret value.
+    if R.refreshGUID ~= nil then return R.refreshGUID or nil end
+    local g = call(kind or "target_guid", UnitGUID, "target")
+    if type(g) ~= "string" or secret(g) then g = nil end
+    if R.cooldowns then R.refreshGUID = g or false end
+    return g
 end
 
 local function judgedSeal(now)

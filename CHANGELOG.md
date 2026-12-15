@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.5.96
+
+Boss matching, lifetime, threat, seal and judgement checks share the target GUID during each panel
+refresh. The panel discards the reading before the next update, including after an error.
+
 ## 2026-12-15: affordability evidence by spell price
 
 The mana probe report separates each observed price, counts distinct pulls and compares direct

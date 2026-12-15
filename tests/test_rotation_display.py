@@ -2193,6 +2193,33 @@ class RotationDisplay(Base):
         self.assertEqual(g.G.scans, 2)
         self.assertEqual(g.errors, [])
 
+    def test_one_target_read_per_refresh_even_when_hidden(self):
+        g = self.start(HIDDEN_COOLDOWNS)
+        g.setTarget({})
+        g.enter_combat()
+        g.advance(.5)
+        g.lua.execute("""
+            local orig = UnitGUID
+            targetReads = 0
+            UnitHealth = function() return 900 end
+            UnitGUID = function(unit)
+                if unit ~= "target" then return orig(unit) end
+                targetReads = targetReads + 1
+                if hideGUID then return Mock.secret("string", "guid") end
+                return currentGUID
+            end
+            FPLRotation.casts.judgements = {}
+            FPLRotation.pull.setupJudged = {}
+        """)
+        r = g.G.FPLRotation
+        for i, guid in enumerate(("Creature-A", None, "Creature-B"), 1):
+            g.G.currentGUID, g.G.hideGUID = guid, guid is None
+            r.refresh()
+            self.assertEqual(g.G.targetReads, i)
+            self.assertIsNone(r.refreshGUID)
+            self.assertEqual(r.pull.sealSample.guid if r.pull.sealSample else None, guid)
+        self.assertEqual(g.errors, [])
+
     def test_before_the_pull_a_seal_on_the_player_counts(self):
         g = self.start(HIDDEN_COOLDOWNS)
         g.setTarget({})
