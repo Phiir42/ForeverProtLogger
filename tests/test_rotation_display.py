@@ -749,6 +749,27 @@ class RotationDisplay(Base):
                       and g.G.FPLRotation.glows[g.G["ActionButton%d" % i]].IsShown(
                           g.G.FPLRotation.glows[g.G["ActionButton%d" % i]]))
 
+    def test_hammer_of_wrath_stays_in_the_profiles_that_selected_it(self):
+        g = self.start(HIDDEN_COOLDOWNS)
+        g.lua.execute("""
+            local d = FPLRotationData
+            local single, pack = d.profiles[2], d.profiles[3]
+            pack.priority = {"Judgement", "Holy Shield"}
+            local v = {survival={priority={"Holy Shield", "Judgement"}}}
+            d.plans = {[single.label]=v, [pack.label]=v}
+            d.encounter_plans = d.plans
+            d.opening_plans = {[single.label]={[50]=v}, [pack.label]={[50]=v}}
+            FPLRotation.rebuild()
+        """)
+        for index in (2, 3):
+            profile = g.G.FPLRotation.d.profiles[index]
+            for plans in (profile.variants, profile.encounterVariants, profile.openingVariants[50]):
+                expected = ["Holy Shield", "Judgement"]
+                if index == 2:
+                    expected.append("Hammer of Wrath")
+                self.assertEqual(list(plans.survival.priority.values()), expected)
+        self.assertEqual(g.errors, [])
+
     def test_macro_button_glows_for_paired_and_primary_downrank(self):
         g = self.start(HIDDEN_COOLDOWNS + self.BAR)
         g.lua.execute(f"""

@@ -1,5 +1,28 @@
 # parse_combatlog.py vs the stat-weight doc (2026-12-08)
 
+## Hammer of Wrath after an objective change, 15 December 2026
+
+Snapshot 201's rotation comparison passed the four consistency checks and included the values of the
+abilities in cast order. In paired trials the single-attacker profile kept Hammer of Wrath last. It
+raised net threat from 349.6 to 361.4 per second on 99 pulls with a 0.4% increase in damage taken.
+The other three profiles rejected it. The table gives the effect of adding it last, four trials per pull.
+
+| Profile | Pulls | Damage taken | Net threat per second without | With | Extra mana spent |
+|---|---:|---:|---:|---:|---:|
+| 2 to 4 attackers | 357 | +1.8% | 465.0 | 460.1 | 115 |
+| 5 or more attackers | 287 | +2.6% | 499.4 | 484.2 | 52 |
+| Boss | 80 | +1.4% | 351.3 | 350.5 | 56 |
+
+I repeated the pack comparison using the level 50 Survival, Sustain and Speed priority lists, the group
+healer, four paired trials per pull, seed 513000 and the report's rounded 2.32 threat per mana. Adding
+Hammer of Wrath lowered net threat in all six comparisons and increased mean damage taken by 39 to 112
+per pull. This checks the lists without the addon's changing mana or health thresholds.
+
+The mock reproduced the error with two profiles sharing a spellbook. With the corrected selection and
+snapshot 201's RotationData, all 20 single-attacker variants ended in Hammer of Wrath. None of the 40
+multi-attacker or 36 boss variants included it. The check covered the default, encounter and opening
+mana plans. It did not change any PC priority or measure casts on the client.
+
 ## Held-out swings in mixed packs, 15 December 2026
 
 For each enemy with one to three known raw swings, I removed that enemy's swings. I compared the other

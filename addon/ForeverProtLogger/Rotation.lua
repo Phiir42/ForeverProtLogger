@@ -229,8 +229,10 @@ function R.rebuild()
         local copy = {}
         for k, v in pairs(profile) do copy[k] = v end
         copy.priority = {}
+        local hammer = false
         for _, name in ipairs(profile.priority) do
             if spells[name] then copy.priority[#copy.priority + 1] = name end
+            if name == HAMMER and spells[name] then hammer = true end
         end
         local function variantsFor(variants)
             if not variants then return end
@@ -244,9 +246,10 @@ function R.rebuild()
                     if not spells[name] and base.spells[name] and (not book or book[name]) then
                         spells[name] = book and liveRule(name, book[name].spell_id, base.spells[name]) or base.spells[name]
                     end
-                    if spells[name] then table.insert(variant.priority, name) end
+                    if spells[name] and name ~= HAMMER then table.insert(variant.priority, name) end
                 end
-                if spells[HAMMER] then table.insert(variant.priority, HAMMER) end
+                -- The PC tests Hammer of Wrath last for this profile. Other profiles share the spellbook.
+                if hammer then table.insert(variant.priority, HAMMER) end
                 if #variant.priority > 0 then orders[objective] = variant end
             end
             return orders

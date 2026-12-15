@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.5.94
+
+Changing rotation objectives or opening mana plans now keeps Hammer of Wrath last only in profiles
+that selected it. Learning it for one profile no longer adds it to other encounters.
+
 ## 2026-12-15: missing swing damage in mixed pulls
 
 When a replay enemy has fewer than three landed damage samples, the replay estimates missing raw swings
