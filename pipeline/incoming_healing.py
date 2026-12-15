@@ -388,7 +388,8 @@ def fit(rows, lookback=LOOKBACK, threshold=THRESHOLD):
         recent = recent_rows(rows)
         since = min((r["start"] for r in mending_rows(rows)), default=None)
         sizes.update(hot_since=recent[0]["start"] if recent else None,
-                     earlier_hot_chance=fit_hot_chance([r for r in rows if r not in recent], healer, mend_since=since))
+                     earlier_hot_chance=fit_hot_chance([r for r in rows if id(r) not in {id(x) for x in recent}],
+                                                       healer, mend_since=since))
         healer = replace(healer, hot_chance=fit_hot_chance(recent, healer, mend_since=since))
     return healer, sizes
 
