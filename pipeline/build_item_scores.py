@@ -580,6 +580,7 @@ def build(data, db, consts, paths=None, formulas=False, extra_bags=(), adjust_fi
                        if isinstance(r, dict) and r.get("slot") in KIT["slots"] and "detailed_ilvl" in r}
     enemies = history_enemies(sessions, fe.level_of(snap))
     boss_mixes = boss_swings(sessions, fe.level_of(snap))
+    review_samples = {}
     for label, group in groups:
         fight, fallback, samples = encounter_inputs(group, consts)
         mix = boss_mixes.get((group[0][1].get("zone"), label))
@@ -613,6 +614,9 @@ def build(data, db, consts, paths=None, formulas=False, extra_bags=(), adjust_fi
         phases = add_aura_scores(model, scored, fight, windows, learned) if windows else {}
         effects = encounter_scores.aura_effects(model, scored, fight, samples, learned)
         choices = encounter_scores.blessing_effects(model, scored, fight, samples, blessings, blessing_costs)
+        if inventory is not None:
+            scored = dict(scored, _compare_copies=True)
+            review_samples[label] = (history["pulls"] if history else len(group), len(samples) or 1)
         floored = False
         try:
             try:
@@ -681,6 +685,13 @@ def build(data, db, consts, paths=None, formulas=False, extra_bags=(), adjust_fi
     bank = db.get("bank") if isinstance(db.get("bank"), dict) else {}
     extra = dict(bank_time=bank["time"]) if isinstance(bank.get("time"), (int, float)) else {}
     extra["previews"] = preview_scores
+    if inventory is not None:
+        inventory["copies"] = []
+        for profile in profiles + sets:
+            label, plan = profile["label"], profile["gear"]
+            pulls, samples = review_samples[label]
+            inventory["copies"].extend(dict(row, label=label, pulls=pulls, samples=samples, exact=plan["exact"])
+                                       for row in plan.pop("copies", []))
     selections = selected_loadouts(profiles + sets)
     if selections:
         extra["loadouts"] = selections

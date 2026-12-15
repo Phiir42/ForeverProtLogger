@@ -350,6 +350,12 @@ and other utility separately. Duplicate locations do not imply that a set
 requires every copy. The report uses the saved bank scan, which may be older
 than the character snapshot.
 
+**Complete sets without one copy** excludes each piece in a winning set from
+all slots, then finds the best remaining tested result for that goal. A ring
+in another bag slot can still substitute. The mana comparison keeps the 5%
+threat limit. A limited search can miss a better substitute. Each comparison
+assumes you keep every other piece.
+
 Builds the table that the item tooltips read: each item's value per encounter profile of one dungeon, against what you wear.
 
 ```powershell

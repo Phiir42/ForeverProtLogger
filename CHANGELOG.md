@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026-12-15: Inventory alternatives
+
+The PC gear report compares complete sets with and without each bag or
+bank copy in a winning set. It marks limited searches and ties.
+
 ## 2026-12-15: Combat exit in replay validation
 
 When native events continue after combat ends, validation reports the final in-combat

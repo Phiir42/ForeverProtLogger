@@ -35,7 +35,9 @@ loadouts. An earlier-gear warning means the comparison still uses the old
 equipment. Check **Before selling gear** in `inputs/encounter-gear-scores.md`
 for bag and bank locations, the bank scan date, each item's best displayed
 swap and uses outside combat. A piece can lose every single swap and still
-help in combination.
+help in combination. **Complete sets without one copy** shows what you
+would lose for each goal if you removed that copy. Two identical rings
+can each show a tie when you need to keep one.
 
 A boss name includes all recorded variants. For example, `/fpl gear damage geilhast` compares the available fights and `/fpl gear damage geilhast with adds` selects only kills with multiple attackers. Other pulls include incomplete encounters and mismatched pull and kill times. Automatic single-boss buff advice uses only the plain boss entry. When adds join, the rotation follows the pack size. Aura advice uses the current enemy count if the log shows that count while the boss was alive, with at least two seconds and two incoming swings observed.
 

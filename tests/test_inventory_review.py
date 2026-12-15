@@ -26,6 +26,15 @@ class InventoryReview(unittest.TestCase):
         self.assertIn("+1.00 for Pack, undead", self.text())
         self.assertIn("Compare for this encounter", self.text())
 
+    def test_set_loss_uses_coverage_before_survival_and_marks_limited_searches(self):
+        row = dict(name="Hat|Helm", source="bank", bag=5, slot=2, label="Solo", pulls=75, samples=3, exact=False,
+                   goal="survival", covered=2, without=1, best=-20, fallback=40, swaps=1)
+        text = "\n".join(review.copy_lines([row, dict(row, goal="damage", best=40.001, covered=0, without=0),
+                                           dict(row, goal="mana", best=0.1, fallback=0, covered=0, without=0, swaps=0)]))
+        self.assertIn("Hat&#124;Helm | bank 5, slot 2 | Solo | 75 | 3 | Limited | survival | 2 covered | 1 covered | 1 covered", text)
+        self.assertIn("damage | +40.00% | +40.00% | <0.01 pp", text)
+        self.assertIn("mana | +0.10 | +0.00 (worn) | 0.10", text)
+
     def test_use_exact_variant_even_without_a_legal_single_swap(self):
         self.scores.clear()
         self.cache["loadouts"] = {self.key: dict(summary="Used in the mana set")}

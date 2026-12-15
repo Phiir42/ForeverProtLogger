@@ -9,6 +9,18 @@ The latest comparisons appear first. The [archive index](#archive-index) lists e
 - [12 December 2026](validation/2026-12-12.md)
 - [8 to 11 December 2026](validation/2026-12-08-to-11.md)
 
+## Complete sets without one copy, 15 December 2026
+
+Two builds for snapshot 201 used the same 11 Maraudon profiles with cumulative
+pack enemies and no event corrections. The addon data structures compared equal
+with and without the inventory review. All searches enumerated every legal
+combination of the modeled candidates. There were 54 comparisons for four
+pieces. Excluding Earth Warder's Vest reduced the best ending mana by 39.89
+to 256.33 across nine profiles. Excluding Cloak of Hermitic Bliss cost 0.006
+to 0.040 mana across four. Those fractions are below the resolution of a
+recorded mana reading. These are modeled differences on the same pulls.
+They do not measure the effects of actually equipping the sets.
+
 ## Mana before post-combat recovery, 15 December 2026
 
 Snapshot 201's Maraudon validation replayed 66 pulls at 100 trials each. Eight native traces
