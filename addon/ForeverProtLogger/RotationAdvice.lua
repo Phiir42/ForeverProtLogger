@@ -342,9 +342,35 @@ function R.pressure(now)
     return group.mode
 end
 
+-- seal_planner.grid writes LIVE_BANDS (10% to 100%) and LIVE_SECONDS (5 to 70),
+-- without Fury first. Verify the layout once before using positions in the PC table.
+local gridRows, orderedGrid
+local function orderedSeals(rows)
+    if #rows ~= 280 then return false end
+    for i = 1, 280 do
+        local row, index = rows[i], i - 1
+        if not row or row.up ~= (index >= 140) or row.mana ~= (math.floor(index / 14) % 10 + 1) * 10
+            or row.seconds ~= (index % 14 + 1) * 5 then return false end
+    end
+    return true
+end
+
 -- Bound both axes using only simulations with the current Fury state. An exact
 -- coordinate is its own lower and upper bound, so it needs no adjacent sample.
 local function sealPlan(rows, up, pct, left)
+    if rows ~= gridRows then gridRows, orderedGrid = rows, orderedSeals(rows) end
+    if orderedGrid then
+        if not (pct >= 10 and pct <= 100 and left >= 5 and left <= 70) then return end
+        local offset = up and 140 or 0
+        local low = offset + (math.floor(pct / 10) - 1) * 14
+        local high = offset + (math.ceil(pct / 10) - 1) * 14
+        local short, long = math.floor(left / 5), math.ceil(left / 5)
+        local plan = rows[low + short].plan
+        if plan and rows[low + long].plan == plan and rows[high + short].plan == plan
+            and rows[high + long].plan == plan then return plan end
+        return
+    end
+    -- Older exports can be sparse or in a different order.
     local low, high, short, long
     for _, row in ipairs(rows) do
         if row.up == up then

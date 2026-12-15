@@ -42,6 +42,17 @@ class SealBoundaries(Base):
     def pick(self, rows, mana, seconds, up=False):
         return self.g.G.selectSeal(self.g.to_lua(rows), mana, seconds, up)
 
+    def test_ordered_lookup_matches_shuffled_table_and_all_boundaries(self):
+        rows = [cell(m, s, "Wisdom" if (m <= 60 and s >= 20) != up else "Fury", up)
+                for up in (False, True) for m in range(10, 101, 10) for s in range(5, 71, 5)]
+        def picks(table):
+            data = self.g.to_lua(table)
+            return [self.g.G.selectSeal(data, m, s, up) for up in (False, True)
+                    for m in range(5, 106, 5) for s in (2, 5, 16, 19.99, 20, 21, 65, 67, 70, 71)]
+        ordered = picks(rows)
+        self.assertIn(WISDOM, ordered)
+        self.assertEqual(ordered, picks(list(reversed(rows))))
+
     def setup_casts(self, plan):
         g = self.g
         g.G.plan = plan

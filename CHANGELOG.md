@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.5.98
+
+The panel checks the layout of the seal table once. For complete ordered tables it reads the four
+surrounding choices directly. It still searches older or incomplete tables by mana and time.
+
 ## 2026-12-15: timed rotation search
 
 The search stops checking a cast after the first failed rule and copies candidate states without

@@ -1,5 +1,14 @@
 # parse_combatlog.py vs the stat-weight doc (2026-12-08)
 
+## Seal table lookup in the mock, 15 December 2026
+
+Snapshot 201's 280 seal rows and a reversed copy gave identical choices at 2,460 inputs. The test
+covered Fury on and off, 5% to 105% mana and 2.5 to 75 seconds remaining in steps of 2.5 on each axis.
+Twenty passes through the mock took 0.39 seconds of process CPU with direct indexing and 1.03 seconds
+with the fallback search. The three-enemy scenario uses neither single-target lookup and stayed at
+383,233 Lua lines and 2,220.8 KB allocated in 60 seconds. Retained growth over the ten-minute mock
+session was 216.4 KB against 215.9 KB previously. No client timings are available.
+
 ## Timed search against the prior implementation, 15 December 2026
 
 I ran `performance_report.alternatives` at width 64 on the same 66 prepared Maraudon pulls with
