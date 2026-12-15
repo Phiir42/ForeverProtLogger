@@ -27,6 +27,7 @@ RotationPanel.lua
 RotationEvents.lua
 Workarounds.lua
 Emergency.lua
+Dispel.lua
 RotationFrame.lua
 Options.lua
 Launcher.lua
