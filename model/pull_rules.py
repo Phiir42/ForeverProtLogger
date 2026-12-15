@@ -734,7 +734,7 @@ class Priority:
             return False
         return True
 
-    def __call__(self, sim):
+    def __call__(self, sim, *, on_choice=None):
         used = set()
         while True:
             need = math.inf
@@ -748,6 +748,8 @@ class Priority:
                 if spell.cost and sim.mana + EPS < price:
                     need = min(need, price)
                     continue
+                if on_choice is not None:
+                    on_choice(sim, used, name)
                 sim.cast(name)
                 used.add(name)
                 break

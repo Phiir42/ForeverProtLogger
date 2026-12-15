@@ -9,6 +9,22 @@ The latest comparisons appear first. The [archive index](#archive-index) lists e
 - [12 December 2026](validation/2026-12-12.md)
 - [8 to 11 December 2026](validation/2026-12-08-to-11.md)
 
+## Priority order equivalence, 15 December 2026
+
+Snapshot 201's 11 Maraudon encounter groups used 96 or 192 orders each,
+six initial trials and 30 final trials per pull, starting at seed zero.
+Both the unrestricted and ending-mana searches used the same casts outside
+the rotation. With matching ability sets and reserves, a different order
+needs its own trial only if another ready and affordable spell precedes
+a chosen cast. Without a cast, the minimum price that can wake the policy
+is independent of order.
+
+The serialized profiles, including all finalist scores, matched byte for
+byte. The two searches together ran 60,541 simulated fights instead of
+178,206. Process CPU time for the group comparisons fell from 245.1 to
+81.5 seconds. This measures the PC on this recording. It does not establish
+accuracy against a new pull.
+
 ## Complete sets without one copy, 15 December 2026
 
 Two builds for snapshot 201 used the same 11 Maraudon profiles with cumulative

@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026-12-15: Priority search CPU time
+
+The PC performance report shares a simulated fight across orders that
+make the same choices and reuses the initial trials when scoring finalists.
+
 ## 2026-12-15: Inventory alternatives
 
 The PC gear report compares complete sets with and without each bag or

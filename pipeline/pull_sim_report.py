@@ -46,6 +46,7 @@ from shieldsworn_respec import IRON_CREED_DR
 
 import ability_formulas as af
 import pull_sim as ps
+import priority_trials
 from pull_sim import CRUSADER, FURY, GROUND, JUDGE, SHIELD, STRIKE, SWIFT
 
 # The combat log's name for the damage of each modeled source. Anything else you deal is "other".
@@ -1279,18 +1280,25 @@ def rank(cases, single=False, runs=30, seed=0, first_runs=6, keep=10, floors=Non
     spells = cases[0][0].spells
     floors = floors or [0.0] * len(cases)
 
-    def play(order, reserve, n):
-        return _score([ps.simulate(setup, enc, start, policy=policy_for(order, reserve, setup.spells, floor),
-                                   casts=fixed, runs=n, seed=seed)
-                       for (setup, enc, start, fixed), floor in zip(cases, floors)],
-                      [setup.char["HP"] for setup, _, _, _ in cases])
+    health = [setup.char["HP"] for setup, _, _, _ in cases]
 
-    tried = [(order, reserve, play(order, reserve, first_runs)) for order, reserve in candidates(spells, single)]
+    def play(keys, n, offset):
+        return [priority_trials.trials(case, {(o, r): policy_for(o, r, case[0].spells, floor) for o, r in keys},
+                                       n, seed + offset) for case, floor in zip(cases, floors)]
+
+    keys = list(candidates(spells, single))
+    initial = play(keys, first_runs, 0)
+    tried = [(o, r, _score([row[o, r] for row in initial], health)) for o, r in keys]
     by_threat = sorted(tried, key=lambda t: -t[2]["threat"])[:keep]
     by_taken = sorted(tried, key=lambda t: t[2]["taken"])[:keep]
     by_low = sorted(tried, key=lambda t: -(t[2]["lowest"] or 0.0))[:keep]
     chosen = {(o, r) for o, r, _ in by_threat + by_taken + by_low}
-    rows = [dict(order=order, reserve=reserve, **play(order, reserve, runs)) for order, reserve in sorted(chosen)]
+    extra = play(chosen, runs - first_runs, first_runs) if runs > first_runs else None
+    rows = []
+    for order, reserve in sorted(chosen):
+        key = order, reserve
+        samples = [row[key] + extra[i][key] if extra else row[key][:runs] for i, row in enumerate(initial)]
+        rows.append(dict(order=order, reserve=reserve, **_score(samples, health)))
     rows.sort(key=lambda r: (-r["threat"], r["order"], r["reserve"]))
     return rows, len(tried)
 
