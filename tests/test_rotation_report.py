@@ -24,6 +24,29 @@ class RotationComparison(unittest.TestCase):
         self.assertEqual(rr.trainer_check(snap, 50), ["Consecration rank 4"])
         self.assertEqual(rr.trainer_check({}, 50), [])
 
+    def test_a_pull_that_cannot_be_replayed_is_listed_and_the_refresh_continues(self):
+        # One pull casts a Consecration rank the saved spellbook cannot describe. The other group still gets orders.
+        from unittest.mock import patch
+
+        def groups(*args, errors, **kwargs):
+            errors["log", 45] = "No comparable saved Consecration rank for spell 26573 on pull 45"
+            yield "Trash", {}, [], []
+            yield "Boss", {}, ["state"], ["pull"]
+        boss = [(dict(log="log", index=7), {})]
+        with patch.object(rr.gear, "match_recordings", return_value=[]), \
+                patch.object(rr.gear, "encounter_groups", return_value=("Zone", [("Trash", []), ("Boss", boss)])), \
+                patch.object(rr.gear, "pooled_zone", return_value=None), \
+                patch.object(rr, "replay_groups", groups), \
+                patch.object(rr, "compare_profile", return_value=dict(pulls=[dict(log="log", index=7)])), \
+                patch.object(rr, "boss_identity", return_value={}), \
+                patch.object(rr, "boss_sample_exclusion", return_value=None), \
+                patch.object(rr.seal_planner, "build", return_value={}):
+            data = dict(snapshot=dict(id=216, level=51), selection=dict(pull_levels=[51]))
+            result = rr.analyze(data, {}, {}, None, 8, 0.5)
+        self.assertEqual(list(result["profiles"]), ["Boss"])
+        self.assertEqual(result["skipped_pulls"], [dict(log="log", index=45, reason=(
+            "No comparable saved Consecration rank for spell 26573 on pull 45"))])
+
     def test_inconsistent_cumulative_order_cannot_replace_the_installed_table(self):
         result = dict(cumulative=dict(bands={"5+ attackers": dict(faults=["dropping Consecration lowers damage"])}))
         with self.assertRaisesRegex(ValueError, r"consistency check failed for 5\+ attackers.*Consecration"):

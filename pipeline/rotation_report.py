@@ -563,9 +563,12 @@ def analyze(data, db, consts, paths, width, step, reference=None, refine=False, 
     the level of the recorded pulls, required when data's snapshot is at another level."""
     matched = gear.match_recordings(data, consts, paths)
     zone, groups = gear.encounter_groups(matched, gear.pooled_zone(data))
-    profiles, traces = {}, {}
+    profiles, traces, errors = {}, {}, {}
+    # A pull that cannot be replayed is listed in the report and left out; the other pulls still give orders.
     for name, coverage, states, pulls in replay_groups(data, db, consts, reference, formulas, matched, groups, paths,
-                                                      traces=traces):
+                                                      errors=errors, traces=traces):
+        if not pulls:
+            continue
         profiles[name] = dict(coverage=coverage, states=states, **compare_profile(pulls, width, step, refine))
     snap = data["snapshot"]
     ref_snap = (reference or data)["snapshot"]
@@ -580,7 +583,8 @@ def analyze(data, db, consts, paths, width, step, reference=None, refine=False, 
     return dict(zone=zone, snapshot=snap["id"], level=snap["level"],
                 seals=seal_planner.build(data, db, consts, matched, traces),
                 combat_levels=data["selection"]["pull_levels"], width=width, step=step, profiles=profiles,
-                reference_snapshot=ref_snap["id"], refine=refine)
+                reference_snapshot=ref_snap["id"], refine=refine,
+                skipped_pulls=[dict(log=log, index=index, reason=reason) for (log, index), reason in errors.items()])
 
 
 def totals(rows, variant):
@@ -636,6 +640,9 @@ def describe(result):
     if result.get("trainer_check"):
         lines += ["Check with a trainer for " + ", ".join(result["trainer_check"])
                   + ". The saved spellbook has lower ranks.", ""]
+    if result.get("skipped_pulls"):
+        lines += ["Left out because they could not be replayed: "
+                  + "; ".join(f"pull {p['index']} ({p['reason']})" for p in result["skipped_pulls"]) + ".", ""]
     lines += ["The objective is total threat while preventing at least as much modeled damage as the recorded casts. "
              "The shared priority checks total prevention across the profile. The timed search checks prevention on each "
              "pull separately, so it can give up threat on a pull where the shared priority prevents too little damage. "
