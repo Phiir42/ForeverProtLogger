@@ -673,6 +673,13 @@ must be anchored. The diagnostic replays to the last eligible reading in that wi
 second. The JSON field `combat_exit` includes the timing and predictions or an exclusion
 reason. The main totals continue to use the entire trace.
 
+Add `--weapon-check` to `--validate` to see how much the match depends on
+using the pull's own white hit sizes. For each pull with a matched weapon
+and swing interval, the second replay uses the item's damage range and
+attack power without centering it on logged damage. It keeps the same
+seeds, casts, movement and enemies. The JSON stores `weapon_check` on each
+comparable pull. This can run alongside `--swing-check`.
+
 Add `--swing-check` to `--validate` for a second simulation with the same seeds. It keeps each
 known enemy melee outcome at its recorded time and rolls uncertain outcomes. A full absorb
 without block evidence rules out a miss, dodge or parry. When the same pull shows a Mithril

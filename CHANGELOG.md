@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026-12-15: Weapon damage validation
+
+`pull_sim_report.py --validate --weapon-check` compares the normal replay
+with one that calculates weapon damage without the pull's observed hit sizes.
+
 ## 2026-12-15: Attack power after an equipment change
 
 The exporter and replay use the attack power difference measured for the

@@ -9,6 +9,29 @@ The latest comparisons appear first. The [archive index](#archive-index) lists e
 - [12 December 2026](validation/2026-12-12.md)
 - [8 to 11 December 2026](validation/2026-12-08-to-11.md)
 
+## Weapon formula without observed hit sizes, 15 December 2026
+
+The weapon check replays the same casts with the same seeds and the original
+main hand, withholding the pull's observed white hit sizes. It uses the
+opening attack power when available, or sheet attack power if Crusader
+was already active. The normal replay uses the mean raw hit when at least
+eight landed. These are mean absolute errors per comparable pull at 100
+trials. All 66 Maraudon pulls had a matched weapon and 13 of 17 Zul'Farrak
+pulls did.
+
+| Quantity | Maraudon normal | Maraudon formula | Zul'Farrak normal | Zul'Farrak formula |
+|---|---:|---:|---:|---:|
+| White damage | 169.25 | 182.64 | 74.51 | 136.05 |
+| Holy Strike damage | 42.75 | 43.39 | 40.42 | 40.08 |
+| Total modeled damage dealt | 323.45 | 335.47 | 159.43 | 212.07 |
+| Modeled threat | 827.36 | 850.57 | 507.89 | 583.95 |
+
+In Zul'Farrak, total white damage was 22,603 in the log and 22,777
+with the weapon formula. The small total difference conceals substantial
+errors on individual pulls. Neither comparison measures the error in the
+difference between two sets of gear. Both use recorded enemy defenses,
+timing and movement and can use attack power calibration from the same log.
+
 ## Attack power by equipped item, 15 December 2026
 
 On the Maraudon log for snapshot 201 the log's attack power exceeded

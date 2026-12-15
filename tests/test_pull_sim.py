@@ -15,6 +15,7 @@ import ability_formulas as af
 import forever_prot_weights_model as m
 import pull_sim as ps
 import pull_sim_report as report
+import replay_validation
 import gear_comparison
 from test_ability_formulas import spellbook
 
@@ -50,6 +51,19 @@ def one(setup_, encounter, start=None, **kw):
 
 
 class Rules(unittest.TestCase):
+    def test_weapon_check_withholds_fitted_white_sizes_and_preserves_the_original_sheet(self):
+        s = setup(char=dict(CRIT=0, AP=140, W_MIN=200, W_MAX=200, W_SPEED=2, SPEED=2))
+        enc = ps.Encounter(mobs=mobs(armor=0, swing_times=()), max_seconds=1)
+        bounds = report.weapon_range(dict(s.char, W_MIN=100, W_MAX=100), 210, 14)
+        result = report.weapon_check(s, bounds, enc, ps.Start(0, seal=None), (), 3, 0)
+        self.assertEqual(result["means"]["White swings"], 110)
+        self.assertEqual(s.char["W_MIN"], 200)
+        self.assertIn("No matched", " ".join(replay_validation.weapon_lines([{}])))
+        rows = {name: dict(log=120, mean=200) for name in result["means"]}
+        lines = replay_validation.weapon_lines([dict(weapon_check=result, rows=rows), {}])
+        self.assertIn("1 of 2 pulls", " ".join(lines))
+        self.assertIn("| White swings | 120.00 | 200.00 | 110.00 | 80.00 | 10.00 |", lines)
+
     def test_crusader_uses_base_speed_for_power_and_hasted_speed_for_the_timer(self):
         s = setup(char=dict(CRIT=0, SPEED=2.1, W_SPEED=2.8, W_MIN=110, W_MAX=110), crusader_ap=140)
         enc = ps.Encounter(mobs=mobs(armor=0, swing_times=()), max_seconds=1.6)

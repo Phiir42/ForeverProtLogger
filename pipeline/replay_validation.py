@@ -231,6 +231,26 @@ def party_healing_lines(controlled):
     return lines
 
 
+def weapon_lines(pulls):
+    checked = [p for p in pulls if "weapon_check" in p]
+    if not checked:
+        return ["", "No matched weapon ranges for the weapon check."]
+    lines = ["", "### Weapon damage without recorded hit sizes", "",
+             f"{len(checked)} of {len(pulls)} pulls had a matched weapon. Both passes use the same seeds, "
+             "recorded casts, enemy defenses and movement. The second uses the weapon tooltip and opening "
+             "attack power without centering on the pull's landed swings. Attack power calibration can use "
+             "other readings in this log.", "",
+             "| Measure | Log | Normal replay | Weapon formula | Mean absolute error, normal | Mean absolute error, formula |",
+             "|---|---:|---:|---:|---:|---:|"]
+    for label in checked[0]["weapon_check"]["means"]:
+        rows = [(p["rows"][label]["log"], p["rows"][label]["mean"], p["weapon_check"]["means"][label])
+                for p in checked]
+        totals = [sum(series) for series in zip(*rows)]
+        errors = [statistics.mean(abs(row[i] - row[0]) for row in rows) for i in (1, 2)]
+        lines.append(f"| {label} | " + " | ".join(f"{x:,.2f}" for x in totals + errors) + " |")
+    return lines + [""]
+
+
 def validation_lines(result, name):
     values = "ability_formulas.py" if result["formulas"] else "the export's log values"
     done = [p for p in result["pulls"] if "rows" in p]
@@ -371,6 +391,8 @@ def validation_lines(result, name):
     if equipped:
         lines += ["", f"Matched the weapon's base speed and damage range to the saved equipment on {equipped} pulls. "
                   "With eight or more landed swings, the recorded mean sets the center of that range."]
+    if result.get("check_weapon"):
+        lines += weapon_lines(done)
     buffed = sum(p.get("crit_snapshot") is not None for p in done)
     if buffed:
         lines += ["", f"Recorded melee and Holy crit with Rallying Cry on {buffed} pulls."]

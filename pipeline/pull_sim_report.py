@@ -247,6 +247,11 @@ def rival_curve(hits, end=None):
     return ps.PartyDamage(tuple(times), tuple(curve), times[-1] if end is None else end, 0.0)
 
 
+def weapon_range(char, power, ap_per_dps):
+    shift = (power - char["AP"]) / ap_per_dps * (char.get("W_SPEED") or char["SPEED"])
+    return dict(W_MIN=char["W_MIN"] + shift, W_MAX=char["W_MAX"] + shift)
+
+
 def recorded_pull(trace, cond, setup, ids, own_mp5=0.0, attack_power=None, ap_per_dps=14, white_bases=(),
                   swing_seconds=None, behind_share=None, dual_wield=()):
     """(Setup, Encounter, Start, casts, notes) that replay one recorded pull (a rotation_observations timeline and
@@ -273,8 +278,7 @@ def recorded_pull(trace, cond, setup, ids, own_mp5=0.0, attack_power=None, ap_pe
     if hp:
         char["HP"] = hp
     if attack_power is not None:
-        shift = (attack_power - char["AP"]) / ap_per_dps * (char.get("W_SPEED") or char["SPEED"])
-        char.update(AP=attack_power, W_MIN=char["W_MIN"] + shift, W_MAX=char["W_MAX"] + shift)
+        char.update(AP=attack_power, **weapon_range(char, attack_power, ap_per_dps))
     if len(white_bases) >= WHITE_SAMPLE:
         shift = statistics.mean(white_bases) - (char["W_MIN"] + char["W_MAX"]) / 2
         char.update(W_MIN=char["W_MIN"] + shift, W_MAX=char["W_MAX"] + shift)
@@ -627,6 +631,8 @@ def prepared_pulls(ch, data, db, consts, paths, formulas=True, *, damage_tail=0,
             dual_wield=dual_wield)
         if historical_build:
             encounter = replace(encounter, replay_to_end=True)
+            if "weapon_snapshot" in row:
+                row["weapon_range"] = weapon_range(base.char, setup.char["AP"], consts["conversions"]["AP_PER_DPS"])
             when = gear.fe.epoch_of(saved["start"])
             if addon_pulls and len(addon_pulls) == len(saved["addon_ids"]):
                 last = max(addon_pulls, key=lambda p: p["start"])
@@ -715,8 +721,17 @@ def replay_health(row, *, override=None):
     return setup, start, None, reason
 
 
+def weapon_check(setup, bounds, encounter, start, casts, runs, seed):
+    """Keep casts and movement while withholding the observed sizes of the player's swings."""
+    independent = replace(setup, char=dict(setup.char, **bounds))
+    rerun = ps.simulate(independent, encounter, start, casts=casts, runs=runs, seed=seed)
+    means = {name: statistics.mean(read(r) for r in rerun) for name, _, read in MEASURES
+             if name in ("White swings", "Holy Strike", "Damage dealt", "Modeled threat")}
+    return dict(damage_range=bounds, means=means)
+
+
 def validate(data, db, consts, paths, formulas=True, runs=200, seed=0, which="recorded", overrides=None,
-             *, sessions=None, check_swings=False):
+             *, sessions=None, check_swings=False, check_weapon=False):
     """Replay every recorded pull of the export. Returns dict(pulls=[...], summary={measure: ...})."""
     ch = theory.Character(data, db, consts, which=which, overrides=overrides)
     sample = enemy_profiles.replay_sample(sessions, data)
@@ -766,10 +781,13 @@ def validate(data, db, consts, paths, formulas=True, runs=200, seed=0, which="re
         if row.get("combat_exit"):
             pulls[-1]["combat_exit"] = replay_mana.compare_exit(
                 row["combat_exit"], setup, encounter, fixed_setup, fixed_encounter, start, row["casts"], runs, seed)
+        if check_weapon and "weapon_range" in row:
+            pulls[-1]["weapon_check"] = weapon_check(
+                setup, row["weapon_range"], encounter, start, row["casts"], runs, seed)
         if check_swings:
             pulls[-1]["swing_check"] = swing_check(trace, setup, encounter, start, row["casts"], runs, seed)
     return dict(pulls=pulls, summary=summarize(pulls), runs=runs, formulas=formulas, level=ch.char["LEVEL"],
-                history_sessions=len(sample), dual_wield_ids=sorted(dual),
+                history_sessions=len(sample), dual_wield_ids=sorted(dual), check_weapon=check_weapon,
                 snapshot=data["snapshot"]["id"], zone=data["selection"].get("instance"))
 
 
@@ -843,6 +861,7 @@ def main():
     ap.add_argument("--log", action="append", help="combat log file; repeat for several (default: the logs folder)")
     ap.add_argument("--validate", action="store_true", help="replay the export's recorded pulls against the log")
     ap.add_argument("--swing-check", action="store_true", help="also replay with recorded enemy outcomes in --validate")
+    ap.add_argument("--weapon-check", action="store_true", help="also replay without using observed white hit sizes")
     ap.add_argument("--history", type=Path, default=Path(gear.fe.REPO) / "inputs/auto/dungeon-history.json",
                     help="dungeon history for identifying dual wielders in validation")
     ap.add_argument("--advise", action="store_true",
@@ -868,6 +887,8 @@ def main():
     args = ap.parse_args()
     if args.swing_check and not args.validate:
         ap.error("--swing-check requires --validate")
+    if args.weapon_check and not args.validate:
+        ap.error("--weapon-check requires --validate")
     consts = gear.fe.load_constants()
     data = gear.model_modes.load_inputs(args.inputs)
     db = gear.fe.load_sv(args.sv or data.get("saved_variables") or consts["paths"]["saved_variables"])
@@ -880,7 +901,7 @@ def main():
             from rotation_cumulative import history_sessions
             sessions = history_sessions(args.history, consts["character"]["guid"])
             result = validate(data, db, consts, args.log, formulas, args.runs or 200, args.seed, args.sheet, overrides,
-                              sessions=sessions, check_swings=args.swing_check)
+                              sessions=sessions, check_swings=args.swing_check, check_weapon=args.weapon_check)
             lines = validation_lines(result, Path(args.inputs).name)
         elif args.advise:
             result = advise(data, db, consts, args.log, formulas, args.runs or 30, args.seed, args.sheet, overrides)
