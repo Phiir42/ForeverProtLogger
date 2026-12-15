@@ -6,6 +6,11 @@
 enemies' actions, damage taken and healing in `model/pull_incoming.py`. `Pull.__init__` is split into one method per
 part of its state. Simulated results are unchanged.
 
+## 2026-12-15: Shared command line for the replay experiments
+
+`switch_thresholds.py`, `defensive_thresholds.py`, `advice_vs_play.py` and `wisdom_plan.py` read their common flags,
+load the export or logs and write the report through `pipeline/replay_experiment.py`. Flags and output are unchanged.
+
 ## 2026-12-15: Report after each dungeon run
 
 `pipeline/after_run.py` compares each finished dungeon run with the forecast and the planner built from the
