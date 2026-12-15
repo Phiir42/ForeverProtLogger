@@ -31,8 +31,10 @@ from itertools import accumulate
 from pathlib import Path
 
 import _paths  # noqa: F401  (model/ on the import path)
+import fpl_export as fe
+import model_modes
 from generated import lua, write_atomic
-import build_item_scores as gear
+import recordings
 import enemy_profiles
 import incoming_healing
 from replay_defense import (
@@ -106,9 +108,9 @@ def defensive_spells(book):
 
 def crusader_ranks(snapshot):
     """Read the seal's attack power separately from its Judgement's Holy bonus."""
-    for spell in gear.fe.as_list((snapshot.get("spellbook") or {}).get("spells")):
+    for spell in fe.as_list((snapshot.get("spellbook") or {}).get("spells")):
         if isinstance(spell, dict) and spell.get("name") == CRUSADER and spell.get("spell_id"):
-            match = re.search(r"granting (\d+) melee attack power", gear.fe.spell_text(spell) or "")
+            match = re.search(r"granting (\d+) melee attack power", fe.spell_text(spell) or "")
             if match:
                 yield spell["spell_id"], int(match[1])
 
@@ -125,7 +127,7 @@ def setup_for(ch, fight, formulas=True, *, timing_only=False):
     log values, which were measured on the same pulls a validation replays.
     With timing_only, omit rate calibration and return only the Crusader bonus as evidence."""
     data = ch.formula_data(fight) if formulas else ch.log_data()
-    state = gear.model_modes.merged(ch.model, data, "buff_independent")[0]
+    state = model_modes.merged(ch.model, data, "buff_independent")[0]
     char, values, talents = state["CHAR"], state["ASSUMPTIONS"], state["TALENTS"]
     if formulas:
         # An export without the talent text fits Holy Shield's and Redoubt's block bonus to its own pulls' swings
@@ -531,7 +533,7 @@ def regen_sheet(snaps, start):
     usable = [s for s in snaps if s.get("time") and rotation_conditions.spirit_income(s) is not None]
     if not usable:
         return None, None
-    t = gear.fe.epoch_of(str(start))
+    t = fe.epoch_of(str(start))
     earlier = [s for s in usable if t - SAME_SESSION <= s["time"] <= t]
     if earlier:
         return max(earlier, key=lambda s: s["time"]), "before"
@@ -544,16 +546,16 @@ def recorded_crit(setup, snapshot, when, pulls, sheet_buffs=()):
     snapshot has it too. Otherwise a buff of sheet_buffs (the export's removed buffs, with effects) that every
     pull started without takes its crit_pct off CRIT and HOLY_CRIT: a world buff that ended within a run left
     the 15 December Maraudon pulls after midnight 6% high on damage dealt (docs/parser-validation.md)."""
-    ids = [gear.fe.pull_buff_ids(p) for p in pulls]
+    ids = [fe.pull_buff_ids(p) for p in pulls]
     if not pulls or any(x is None for x in ids):
         return setup
     # Spell 22888 adds ten crit points (Forever tooltip, constants.yaml).
-    buffs = gear.fe.as_list((snapshot or {}).get("auras"))
+    buffs = fe.as_list((snapshot or {}).get("auras"))
     if (snapshot and 0 <= when - snapshot["time"] <= SAME_SESSION and all(22888 in x for x in ids)
             and any(a.get("spell_id") == 22888 for a in buffs if isinstance(a, dict))):
         stats = snapshot.get("stats") or {}
-        crit = gear.fe.saved_num(stats.get("GetCritChance"))
-        holy = gear.fe.saved_num(gear.fe.lua_array_value(stats.get("GetSpellCritChance"), 2))
+        crit = fe.saved_num(stats.get("GetCritChance"))
+        holy = fe.saved_num(fe.lua_array_value(stats.get("GetSpellCritChance"), 2))
         if any(n is None or not 0 <= n <= 100 for n in (crit, holy)):
             return setup
         return _with_crit(setup, crit, holy)
@@ -580,7 +582,7 @@ def recorded_creed(snapshot, when):
     if tree.get("staged") or tree.get("unnamed") or not tree.get("points"):
         return None
     ranks = {}
-    for node in gear.fe.as_list(tree.get("nodes")):
+    for node in fe.as_list(tree.get("nodes")):
         if not isinstance(node, dict):
             return None
         name, rank = node.get("name"), node.get("rank")
@@ -598,10 +600,10 @@ def worn_item_procs(snapshot, weapon_speed):
     proc records anyway."""
     import item_effects
     effects = []
-    for it in gear.fe.as_list((snapshot or {}).get("equipped")):
+    for it in fe.as_list((snapshot or {}).get("equipped")):
         if not isinstance(it, dict):
             continue
-        for ln in gear.fe.as_list(it.get("tooltip")):
+        for ln in fe.as_list(it.get("tooltip")):
             text = ln.get("l") if isinstance(ln, dict) else None
             if isinstance(text, str) and "Set:" not in text and text.startswith(("Equip:", "Chance on hit")):
                 effects += item_effects.parse(text)
@@ -611,7 +613,7 @@ def worn_item_procs(snapshot, weapon_speed):
 def set_pieces(snapshot, config):
     if not snapshot or not config:
         return 0
-    return sum(it.get("set_id") == config["set_id"] for it in gear.fe.as_list(snapshot.get("equipped"))
+    return sum(it.get("set_id") == config["set_id"] for it in fe.as_list(snapshot.get("equipped"))
                if isinstance(it, dict))
 
 
@@ -646,14 +648,14 @@ def historical_weapon(setup, sheet, consts):
     """Use the matched main hand's base speed and damage range before applying pull buffs."""
     if not sheet:
         return setup
-    ratings, _ = gear.fe.ratings_table(sheet, consts)
-    weapon = gear.fe.main_hand(sheet, consts, ratings)
+    ratings, _ = fe.ratings_table(sheet, consts)
+    weapon = fe.main_hand(sheet, consts, ratings)
     if not weapon or not weapon.get("speed") or any(weapon.get(k) is None for k in ("min", "max")):
         return setup
     # UnitAttackPower's first field excludes buffs. The opening log reading
     # replaces it in recorded_pull unless Crusader would be counted twice.
-    ap = gear.fe.as_list((sheet.get("stats") or {}).get("UnitAttackPower"))
-    power = gear.fe.saved_num(ap[0]) if ap else None
+    ap = fe.as_list((sheet.get("stats") or {}).get("UnitAttackPower"))
+    power = fe.saved_num(ap[0]) if ap else None
     if power is None:
         power = setup.char["AP"]
     bonus = power * weapon["speed"] / consts["conversions"]["AP_PER_DPS"]
@@ -669,13 +671,13 @@ def prepared_pulls(ch, data, db, consts, paths, formulas=True, *, damage_tail=0,
     day of each pull (regen_sheet(); the row's `regen` holds its id and kind), which checks the simulator against
     what happened. Without it every pull uses the character sheet `ch`, which is what advice for the current
     character needs. historical_build checks the preceding snapshot for Krol'dok bonuses and Iron Creed."""
-    matched = gear.match_recordings(data, consts, paths)
-    snaps = gear.fe.snapshots(db)
+    matched = recordings.match_recordings(data, consts, paths)
+    snaps = fe.snapshots(db)
     by_id = {s["id"]: s for s in snaps} if historical_build else {}
     traces = observations.extract_timelines(matched, consts, paths, spellbook_snapshots=[*snaps, ch.snap],
                                             damage_tail=damage_tail)
-    addons = {p["id"]: p for p in gear.fe.recorded_pulls(db)}
-    own_mp5 = gear.model_modes.merged(ch.model, data, "buff_independent")[0]["CHAR"]["MP5"]
+    addons = {p["id"]: p for p in fe.recorded_pulls(db)}
+    own_mp5 = model_modes.merged(ch.model, data, "buff_independent")[0]["CHAR"]["MP5"]
     offsets = (data.get("checks") or {}).get("log_attack_power_offset") or {}
     out = []
     # Predict each pull from earlier observations in the same zone at the same enemy level.
@@ -721,11 +723,11 @@ def prepared_pulls(ch, data, db, consts, paths, formulas=True, *, damage_tail=0,
             encounter = replace(encounter, replay_to_end=True)
             if "weapon_snapshot" in row:
                 row["weapon_range"] = weapon_range(base.char, setup.char["AP"], consts["conversions"]["AP_PER_DPS"])
-            when = gear.fe.epoch_of(saved["start"])
+            when = fe.epoch_of(saved["start"])
             if addon_pulls and len(addon_pulls) == len(saved["addon_ids"]):
                 last = max(addon_pulls, key=lambda p: p["start"])
                 row["combat_exit"] = replay_mana.at_exit(trace, last, when, setup.char["MANA"])
-            sheet = gear.fe.snapshot_at(snaps, when)
+            sheet = fe.snapshot_at(snaps, when)
             if formulas and len(addon_pulls) == len(saved["addon_ids"]):
                 # the recorded sheet holds the export snapshot's buffs; a buff-independent one has none to take off
                 on_sheet = (data.get("buffs") or {}).get("removed") if getattr(ch, "which", None) == "recorded" else None
@@ -950,7 +952,7 @@ def main():
     ap.add_argument("--validate", action="store_true", help="replay the export's recorded pulls against the log")
     ap.add_argument("--swing-check", action="store_true", help="also replay with recorded enemy outcomes in --validate")
     ap.add_argument("--weapon-check", action="store_true", help="also replay without using observed white hit sizes")
-    ap.add_argument("--history", type=Path, default=Path(gear.fe.REPO) / "inputs/auto/dungeon-history.json",
+    ap.add_argument("--history", type=Path, default=Path(fe.REPO) / "inputs/auto/dungeon-history.json",
                     help="dungeon history for identifying dual wielders in validation")
     ap.add_argument("--advise", action="store_true",
                     help="play the recorded pulls with every priority order and pick one per encounter group")
@@ -977,9 +979,9 @@ def main():
         ap.error("--swing-check requires --validate")
     if args.weapon_check and not args.validate:
         ap.error("--weapon-check requires --validate")
-    consts = gear.fe.load_constants()
-    data = gear.model_modes.load_inputs(args.inputs)
-    db = gear.fe.load_sv(args.sv or data.get("saved_variables") or consts["paths"]["saved_variables"])
+    consts = fe.load_constants()
+    data = model_modes.load_inputs(args.inputs)
+    db = fe.load_sv(args.sv or data.get("saved_variables") or consts["paths"]["saved_variables"])
     overrides = theory.parse_overrides(args.set)
     if args.level is not None:
         overrides["LEVEL"] = args.level
@@ -995,7 +997,7 @@ def main():
             result = advise(data, db, consts, args.log, formulas, args.runs or 30, args.seed, args.sheet, overrides)
             lines = advice_lines(result)
             if args.addon_data:
-                snap, _, _ = gear.saved_character(data, db, consts)
+                snap, _, _ = recordings.saved_character(data, db, consts)
                 table = rotation_data.addon_data(result, consts, observations.spell_rules(snap))
                 write_atomic(Path(args.addon_data), "-- Generated locally by pipeline/pull_sim_report.py\n"
                                   "FPLRotationData = " + lua(table) + "\n")
@@ -1004,7 +1006,7 @@ def main():
             result = describe(ch, args.mob_level, args.mobs, args.length, args.start_mana, args.armor, formulas,
                               args.runs or 100, args.seed)
             lines = description_lines(result)
-    except (ValueError, OSError, gear.fe.Stop) as exc:
+    except (ValueError, OSError, fe.Stop) as exc:
         ap.exit(2, f"Cannot simulate: {exc}\n")
     text = "\n".join(lines) + "\n"
     if args.report:

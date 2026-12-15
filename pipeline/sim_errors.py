@@ -18,6 +18,8 @@ from collections import Counter, defaultdict
 from pathlib import Path
 
 import _paths  # noqa: F401
+import fpl_export as fe
+import model_modes
 import enemy_profiles
 import pull_sim as ps
 import pull_sim_report as replay
@@ -299,7 +301,6 @@ def lines(result, rows, runs):
 
 def main():
     import argparse
-    import fpl_export as fe
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--inputs", type=Path, help="A recorded export to replay; its rows go to the --rows file")
     parser.add_argument("--sv", type=Path, help="Intact SavedVariables matching the export")
@@ -314,7 +315,7 @@ def main():
         if args.runs < 2 or len(args.rows) != 1:
             parser.error("--inputs needs one --rows file and at least 2 runs")
         consts = fe.load_constants()
-        data = replay.gear.model_modes.load_inputs(args.inputs)
+        data = model_modes.load_inputs(args.inputs)
         db = fe.load_sv(args.sv or data.get("saved_variables") or consts["paths"]["saved_variables"])
         import rotation_cumulative
         sessions = rotation_cumulative.history_sessions(args.history, consts["character"]["guid"])

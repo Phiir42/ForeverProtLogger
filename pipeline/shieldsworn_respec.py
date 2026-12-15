@@ -25,8 +25,10 @@ import itertools
 from pathlib import Path
 
 import rotation_theory as rt
-from rotation_theory import JUDGE, STRIKE, gear
+from rotation_theory import JUDGE, STRIKE
 from generated import write_atomic
+import fpl_export as fe
+import model_modes
 
 CURRENT = dict(Benediction=5, ImprovedJudgement=2, Conviction=3, IronCreed=1, Toughness=3, Anticipation=0)
 RET_DROPS = ("Benediction", "ImprovedJudgement", "Conviction")
@@ -215,9 +217,9 @@ def main():
     parser.add_argument("--shared-cooldown", action="store_true",
                         help="Low case: the strike's Shield Specialization proc shares the blocks' 3 s cooldown")
     args = parser.parse_args()
-    data = gear.model_modes.load_inputs(args.inputs)
-    consts = gear.fe.load_constants()
-    db = gear.fe.load_sv(args.sv or data.get("saved_variables") or consts["paths"]["saved_variables"])
+    data = model_modes.load_inputs(args.inputs)
+    consts = fe.load_constants()
+    db = fe.load_sv(args.sv or data.get("saved_variables") or consts["paths"]["saved_variables"])
     base = rt.Character(data, db, consts)
     try:
         check_build(base.snap)

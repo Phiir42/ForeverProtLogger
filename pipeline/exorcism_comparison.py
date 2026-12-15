@@ -1,26 +1,14 @@
 """Write Exorcism comparisons from the learned spellbook, character export and weighted dungeon history."""
 from dataclasses import replace
-import re
 from statistics import fmean
 
 import ability_comparison
-from gear_comparison import enemy_health, gear, history, ps, replay
+import enemy_health
+import rotation_cumulative as history
+import pull_sim as ps
+import pull_sim_report as replay
 import live_encounters
-
-
-def spell_for(ch):
-    rule = ch.spells.get(ps.EXORCISM) or {}
-    power = gear.fe.holy_sp(ch.snap)
-    match = re.search(r"Causes (\d+) to (\d+) Holy damage to an Undead or Demon target", rule.get("tooltip") or "")
-    if (not match or power is None or rule.get("cast_time") != 0
-            or gear.fe.level_of(ch.snap) != ch.char["LEVEL"]
-            or not all((rule.get(k) or 0) > 0 for k in ("mana_cost", "cooldown", "gcd"))):
-        raise ValueError("Need the learned instant Exorcism tooltip, Holy power and cast costs at this level.")
-    # The tooltip already includes the snapshot bonus. The simulated sheet can differ.
-    low, high = (int(x) - ps.EXORCISM_COEFFICIENT * power for x in match.groups())
-    if not 0 < low <= high:
-        raise ValueError("Invalid Exorcism damage range.")
-    return ps.Spell(cost=rule["mana_cost"], cooldown=rule["cooldown"], gcd=rule["gcd"], holy_range=(low, high))
+from live_encounters import exorcism_rule as spell_for
 
 
 def variants(order):

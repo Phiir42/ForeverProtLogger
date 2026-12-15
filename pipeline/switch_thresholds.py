@@ -26,6 +26,7 @@ from dataclasses import replace
 import _paths  # noqa: F401
 import pull_sim_report as replay
 from replay_experiment import BANDS
+import recordings
 
 ps = replay.ps
 
@@ -215,10 +216,10 @@ def wisdom_rows(data, db, consts, percents=(2, 5, 8), seconds=tuple(range(2, 31,
     import rotation_theory as rt
     import seal_planner as sp
     from collections import Counter
-    matched = replay.gear.match_recordings(data, consts)
+    matched = recordings.match_recordings(data, consts)
     singles = [(s, n) for s, n in matched if s.get("n_attackers") == 1] or matched
     ch = rt.Character(data, db, consts)
-    measured, _, _ = rt.gear.encounter_inputs(singles, consts)
+    measured, _, _ = recordings.encounter_inputs(singles, consts)
     fight = {**{k: ch.fight[k] for k in rt.FIGHT_KEYS}, **measured, "N_MOBS": 1}
     haste = Counter(s.get("haste") or 1 for s, _ in singles).most_common(1)[0][0]
     rules, _ = sp.projected(ch, fight, haste)

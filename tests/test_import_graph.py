@@ -11,10 +11,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 
 KNOWN_CYCLE = frozenset({
-    "ability_comparison", "build_item_scores", "enemy_health", "exorcism_comparison", "gear_comparison",
-    "item_score_report", "live_encounters", "priority_comparison", "pull_sim_report", "rotation_cumulative",
-    "rotation_data", "rotation_report", "rotation_theory", "seal_planner", "shieldsworn_respec", "stun_comparison",
-    "upcoming_dungeons",
+    "enemy_health", "live_encounters", "pull_sim_report", "rotation_cumulative", "rotation_data", "upcoming_dungeons",
 })
 
 

@@ -25,7 +25,7 @@ import parse_combatlog as pc
 import pull_sim as ps
 import rotation_cumulative
 import rotation_theory as rt
-from gear_comparison import history
+import rotation_cumulative as history
 
 BANDS = ("1 attacker", "2-4 attackers", "5+ attackers")
 # Blessing of Sacrifice rank 3 (spell 6940, level 46, snapshot 206 tooltip): 45 damage of each hit on the target

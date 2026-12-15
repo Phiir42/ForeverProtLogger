@@ -14,7 +14,7 @@ import item_score_report
 
 class ScoreProvenance(unittest.TestCase):
     def test_event_choice_does_not_replace_cumulative_ability_evidence(self):
-        import gear_comparison as comparison
+        import live_encounters as comparison
         band = "5+ attackers"
         first = dict(priority=["A"], reserve=False)
         simulated = dict(priority=["B"], reserve=True)

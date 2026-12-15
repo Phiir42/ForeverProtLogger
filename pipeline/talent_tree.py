@@ -3,7 +3,7 @@ check that a set of ranks is a legal build, the builds within a few moved points
 armor Toughness scales. talent_path.py values builds with it."""
 from itertools import product
 
-from rotation_theory import gear
+import fpl_export as fe
 
 # Tab, zero-based row, rank limit and x from docs/probe/probe-0.1.3.txt.
 # The Paladin tree linked in the report supplies rows and caps for the four unpurchased choices.
@@ -47,7 +47,7 @@ def tree(talents):
             or any(type(talents.get(k)) is not int or talents[k] < 0 for k in ("points", "unspent"))
             or talents["points"] + talents["unspent"] > 51):
         raise ValueError("Invalid spent or unspent class points")
-    entries = gear.fe.as_list(talents.get("nodes"))
+    entries = fe.as_list(talents.get("nodes"))
     nodes = {}
     for n in entries:
         if (not isinstance(n, dict) or not isinstance(n.get("name"), str) or not n["name"]

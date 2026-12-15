@@ -6,8 +6,11 @@ from pathlib import Path
 from statistics import mean, median
 
 import _paths  # noqa: F401
+import fpl_export as fe
+import model_modes
 import ability_formulas as af
 import pull_sim as ps
+import pull_sim_report as replay
 import rotation_cumulative as history
 
 
@@ -218,7 +221,6 @@ def validate_casts(data, db, cfg, runs, sessions=None):
     Dual wielding enemies are named from the history's other sessions."""
     from dungeon_history import health_record
     import enemy_profiles
-    import pull_sim_report as replay
     ch = replay.theory.Character(data, db, cfg, which="recorded")
     skip = {enemy_profiles.session_key(p["log"]) for p in data.get("per_pull", ())}
     _, prepared = replay.prepared_pulls(ch, data, db, cfg, None, damage_tail=cfg["pulls"]["gap_s"],
@@ -303,6 +305,20 @@ def validate_casts(data, db, cfg, runs, sessions=None):
                 taken_mae=mean(abs(x - y) for x, y in taken))
 
 
+def calibrated(setup, summary):
+    light = summary.get("light") or {}
+    return replace(setup, lf_share=light["share"]) if light.get("share") is not None else setup
+
+
+def dynamic_case(setup, fight, shape, rival=0, *, melee_only=False):
+    """Use identical initial resources and movement assumptions for joint and marginal comparisons."""
+    _, template, start = replay.described_pull(setup, fight, shape["mobs"], shape["seconds"],
+                                                shape["start"], first_death=1)
+    enc = encounter(template, shape, fight, rival, melee_only=melee_only)
+    # Unattributed DPS is an export average. It cannot identify the target or killing blow.
+    return replace(setup, values=dict(setup.values, CONST_DPS=0)), enc, start
+
+
 if __name__ == "__main__":
     import argparse
     import json
@@ -322,8 +338,7 @@ if __name__ == "__main__":
         raise SystemExit("Refresh dungeon_history.py before the health audit")
     report = dict(sessions=len(sessions), **audit(rows))
     if args.inputs:
-        import pull_sim_report
-        data = pull_sim_report.gear.model_modes.load_inputs(args.inputs)
+        data = model_modes.load_inputs(args.inputs)
         db = fe.load_sv(args.sv or data.get("saved_variables") or cfg["paths"]["saved_variables"])
         report["recorded_casts"] = validate_casts(data, db, cfg, args.runs, sessions)
     print(json.dumps(report, indent=2))

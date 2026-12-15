@@ -13,18 +13,22 @@ import argparse
 import re
 from collections import Counter
 from copy import copy
+from itertools import permutations, product
 from dataclasses import replace
 from math import prod
 from pathlib import Path
 from types import SimpleNamespace
 
 import _paths  # noqa: F401  (model/ on the import path)
+import fpl_export as fe
+import model_modes
+import procs
 from generated import write_atomic
-import build_item_scores as gear
+import recordings
 import rotation_observations as observations
 from rotation_calibration import calibrate, crusader_bonus
-from rotation_report import CRUSADER, FURY, GROUND, JUDGE, SHIELD, STRIKE, SWIFT, priorities, pull_actions
-from rotation_search import Action, RotationRules, optimize, run_priority
+from pull_rules import CRUSADER, FURY, GROUND, HAMMER, JUDGE, SHIELD, STRIKE, SWIFT
+from rotation_search import Action, DEFAULT_GCD, RotationRules, optimize, run_priority
 
 import ability_formulas as af
 from rotation_ranks import missing_ranks as missing_ranks, trainer_check
@@ -43,10 +47,10 @@ FIGHT_KEYS = ("MOB_LVL", "N_MOBS", "MOB_ARMOR", "MOB_SPEED", "MOB_RAW_HIT", "PHY
 def all_ranks(snap):
     """Every learned rank of the modeled spells, as ability_formulas.rank_bases expects them."""
     out = []
-    for s in gear.fe.as_list((snap.get("spellbook") or {}).get("spells")):
+    for s in fe.as_list((snap.get("spellbook") or {}).get("spells")):
         if isinstance(s, dict) and s.get("name") in (*af.RANK_LEVELS, "Retribution Aura"):
-            out.append(dict(name=s["name"], rank=gear.fe.rank_no(s.get("rank")) or 1, spell_id=s.get("spell_id"),
-                            mana_cost=gear.fe.mana_cost(s), tooltip=gear.fe.spell_text(s),
+            out.append(dict(name=s["name"], rank=fe.rank_no(s.get("rank")) or 1, spell_id=s.get("spell_id"),
+                            mana_cost=fe.mana_cost(s), tooltip=fe.spell_text(s),
                             **({"tooltip_sp": s["tooltip_sp"]} if s.get("tooltip_sp") is not None else {})))
     return out
 
@@ -64,7 +68,7 @@ def coefficients(data):
 def with_formulas(data, snap, char, mob_level):
     """The export with its ability values (ASSUMPTIONS) taken from ability_formulas for this enemy level."""
     coeffs = coefficients(data)
-    bases = af.rank_bases(all_ranks(snap), gear.fe.holy_sp(snap), coeffs)
+    bases = af.rank_bases(all_ranks(snap), fe.holy_sp(snap), coeffs)
     values, _ = af.assumptions(bases, char["LEVEL"], mob_level, char["HIT"], coeffs, char["CRIT"], char.get("EXP") or 0.0)
     formula = {k: dict(value=v, source="formula") for k, v in values.items()}
     return {**data, "ASSUMPTIONS": {**data["ASSUMPTIONS"], **formula}}
@@ -89,16 +93,16 @@ class Character:
 
     def __init__(self, data, db, consts, which="buff_independent", overrides=None):
         self.data, self.which = data, which
-        self.snap, self.records, _ = gear.saved_character(data, db, consts)
+        self.snap, self.records, _ = recordings.saved_character(data, db, consts)
         self.spells = observations.spell_rules(self.snap)
         # config const_dps marks the racial's damage as the character's own.
         self.grave = (consts.get("const_dps") or {}).get("Touch of the Grave") == "self"
         self.proc_rows = wisdom_calibration.load(consts["character"]["guid"]).get("history", [])
         self.weapon = next((r for r in data.get("items", {}).get("equipped", []) if r["slot"] == 16), {})
-        self.model = gear.fe.load_model()
+        self.model = fe.load_model()
         self.coefficients = coefficients(data)
-        self.bases = af.rank_bases(all_ranks(self.snap), gear.fe.holy_sp(self.snap), self.coefficients)
-        state = gear.model_modes.merged(self.model, data, which)[0]
+        self.bases = af.rank_bases(all_ranks(self.snap), fe.holy_sp(self.snap), self.coefficients)
+        state = model_modes.merged(self.model, data, which)[0]
         self.export_level = state["CHAR"]["LEVEL"]
         overrides = dict(overrides or {})
         self.fight = dict(state["FIGHT"], **{k: overrides.pop(k) for k in FIGHT_KEYS if k in overrides})
@@ -138,7 +142,7 @@ def rules_for(ch, data, fight, *, haste=None):
         # swings before calibration so Reckoning and weapon damage per hit stay independent.
         active = fight.get("MELEE_ACTIVE")
         if active is None:
-            active = gear.model_modes.merged(ch.model, data, "buff_independent")[0]["ASSUMPTIONS"]["MELEE_ACTIVE"]
+            active = model_modes.merged(ch.model, data, "buff_independent")[0]["ASSUMPTIONS"]["MELEE_ACTIVE"]
         fight = dict(fight, MELEE_ACTIVE=active * relative)
     fields, direct, evidence = calibrate(ch.model, data, fight, spells)
     shield = spells.get(SHIELD) or {}
@@ -149,7 +153,6 @@ def rules_for(ch, data, fight, *, haste=None):
     single = fight["N_MOBS"] == 1
     rules = ranked_rules(ch, data, single and evidence["crusader_power"], direct, fields, relative)
     if single and WISDOM in spells and ch.char["LEVEL"] >= getattr(ch, "export_level", ch.char["LEVEL"]):
-        from seal_planner import with_wisdom
         if current != 1 and not (ch.weapon.get("weapon") or {}).get("speed"):
             # Reverse the recorded sheet multiplier before estimating procs per swing.
             ch = copy(ch)
@@ -194,7 +197,6 @@ def event_actions(ch, data, fight):
     fields = dict(max_mana=ch.char["MANA"], consecration_primary_threat_per_tick=0)
     actions = ranked_rules(ch, data, single and power, {}, fields, 1).actions
     if single and WISDOM in ch.spells and ch.char["LEVEL"] >= getattr(ch, "export_level", ch.char["LEVEL"]):
-        from seal_planner import wisdom_action
         action = wisdom_action(ch.spells[WISDOM])
         if action:
             actions[WISDOM] = action
@@ -220,7 +222,7 @@ def fallback(name, data, which):
         return key
     entry = data["ASSUMPTIONS"].get(key)
     value = entry.get("value") if isinstance(entry, dict) else entry
-    return value if value is not None else gear.fe.load_model().ASSUMPTIONS[key]
+    return value if value is not None else fe.load_model().ASSUMPTIONS[key]
 
 
 def at_level(ch, rules):
@@ -499,11 +501,11 @@ def theory(ch, mob_level, mobs_list, length, start, armor=None, step=0.5, width=
 
 def check(paths, db_path=None):
     """Formula values against each export's log values, and the simulator's best order with each."""
-    consts = gear.fe.load_constants()
+    consts = fe.load_constants()
     lines = ["# Formula values against the logs", ""]
     for path in paths:
-        data = gear.model_modes.load_inputs(path)
-        db = gear.fe.load_sv(db_path or data.get("saved_variables") or consts["paths"]["saved_variables"])
+        data = model_modes.load_inputs(path)
+        db = fe.load_sv(db_path or data.get("saved_variables") or consts["paths"]["saved_variables"])
         level = data["selection"]["pull_levels"][0]
         recorded = {k: v["value"] for k, v in data["CHAR"]["recorded"].items()}
         ch = Character(data, db, consts, overrides=dict(LEVEL=level))
@@ -572,6 +574,69 @@ def parse_overrides(pairs):
     return out
 
 
+def pull_actions(actions, haste, default_gcd=DEFAULT_GCD):
+    """Rank matching uses base cooldowns. Apply pull haste only after all ranks have been matched."""
+    result = {}
+    for name, action in actions.items():
+        base = action.gcd_seconds(default_gcd)
+        gcd = observations.effective_gcd(action.family or name, base, haste)
+        result[name] = replace(action, gcd=gcd) if gcd != base else action
+    return result
+
+
+def priorities(pulls):
+    """Compare shared orders with each Consecration rank as the highest allowed rank."""
+    # Each candidate is the same reactive policy across all pulls within this profile.
+    # Off-GCD Judgements can be used at the same decision time as a primary spell.
+    has_crusader = any(CRUSADER in p.rules.actions for p in pulls)
+    has_execute = any(HAMMER in p.rules.actions for p in pulls)
+    lower = {n: int(match[1]) for p in pulls for n, act in p.rules.actions.items()
+             if act.family == GROUND and act.searchable and GROUND in p.rules.actions
+             and act.cost < p.rules.actions[GROUND].cost
+             and (match := re.fullmatch(r"Consecration \(Rank (\d+)\)", n))}
+    ranks = [GROUND, *sorted(lower, key=lower.get, reverse=True)]
+    for order, crusader, reserve, early_execute in product(permutations((FURY, STRIKE, SHIELD, GROUND)),
+            (False, True) if has_crusader else (False,), (False, True), (False, True) if has_execute else (False,)):
+        names = ([CRUSADER] if crusader else []) + [JUDGE, SWIFT, *([HAMMER] if early_execute else []),
+                                                   *order, *([] if early_execute else [HAMMER])]
+        index = names.index(GROUND)
+        for start in range(len(ranks)):
+            yield names[:index] + ranks[start:] + names[index + 1:], reserve
+
+
+def wisdom_action(spell):
+    if not spell.get("melee_mana") or not spell.get("judgement_mana") or spell.get("mana_cost") is None:
+        return None
+    return Action(spell["mana_cost"], gcd=spell.get("gcd") or 1.5, seal=WISDOM)
+
+
+def with_wisdom(ch, rules, evidence, flat=False):
+    """rules with the Seal of Wisdom action and the Wisdom proc model fitted to your logs (procs.fit per trigger), or
+    rules unchanged when the spellbook has no usable Wisdom. flat=True fits one rate per trigger without the weapon
+    speed."""
+    spell = ch.spells[WISDOM]
+    action = wisdom_action(spell)
+    if not action:
+        return rules
+    weapon = ch.weapon
+    # A sheet swing interval can include haste, which already affects opportunity frequency.
+    speed = (weapon.get("weapon") or {}).get("speed") or None
+    # Aura IDs differ from the spell IDs of the mana returns.
+    rank = spell["spell_id"]
+    judged_rank = {20166: 20186, 20356: 20354, 20357: 20355}.get(rank, "unknown")
+    def rates(effect, triggers, aura):
+        return {key: procs.fit(ch.proc_rows, effect, key, aura, weapon.get("item_id"), speed, flat)[0]
+                for key in sorted(triggers)}
+    model = procs.Wisdom(rates("Seal", procs.SEAL.triggers, rank),
+                         rates("Judgement", procs.JUDGED.triggers, judged_rank),
+                         spell["melee_mana"], spell["judgement_mana"], evidence["swings"],
+                         evidence["extra_swings"], evidence["landing"], evidence["judge_landing"],
+                         fury_returns=procs.multiplicity(ch.proc_rows, "Judgement", "Judgement of Fury"))
+    # The flat proc comparison reuses the projected, haste-adjusted action.
+    action = rules.actions.get(WISDOM) or action
+    return replace(rules, actions={**rules.actions, WISDOM: action}, wisdom=model)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--inputs", type=Path, help="fpl_export.py file that supplies the character")
@@ -600,9 +665,9 @@ def main():
         if args.check:
             text = check(args.check, args.sv)
         elif args.inputs:
-            data = gear.model_modes.load_inputs(args.inputs)
-            consts = gear.fe.load_constants()
-            db = gear.fe.load_sv(args.sv or data.get("saved_variables") or consts["paths"]["saved_variables"])
+            data = model_modes.load_inputs(args.inputs)
+            consts = fe.load_constants()
+            db = fe.load_sv(args.sv or data.get("saved_variables") or consts["paths"]["saved_variables"])
             ch = Character(data, db, consts, "recorded" if args.recorded else "buff_independent",
                            parse_overrides(args.set))
             summary = data["log_summary"]
@@ -613,7 +678,7 @@ def main():
                           args.shieldsworn)
         else:
             parser.error("give --inputs or --check")
-    except (ValueError, OSError, KeyError, gear.fe.Stop) as exc:
+    except (ValueError, OSError, KeyError, fe.Stop) as exc:
         parser.exit(2, f"Cannot build the theoretical rotation: {exc!r}\n")
     if args.report:
         write_atomic(args.report, text)

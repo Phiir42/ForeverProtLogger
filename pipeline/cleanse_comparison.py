@@ -18,7 +18,8 @@ from dataclasses import replace
 from pathlib import Path
 
 import ability_comparison
-from gear_comparison import ps, replay
+import pull_sim as ps
+import pull_sim_report as replay
 
 CLEANSE, PURIFY = "Cleanse", "Purify"
 # Seconds into a sampled fight at which the effect lands. Debuffs from the logs land in the first seconds of a

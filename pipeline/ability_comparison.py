@@ -3,8 +3,13 @@ import argparse
 from pathlib import Path
 
 import gear_comparison as gc
-from gear_comparison import gear, history, replay, rt
+import build_item_scores as gear
+import pull_sim_report as replay
+import rotation_theory as rt
 from generated import write_atomic
+import fpl_export as fe
+import model_modes
+import rotation_cumulative as history
 
 
 def bands(ch, sessions):
@@ -14,8 +19,8 @@ def bands(ch, sessions):
     import live_encounters
     level = ch.char["LEVEL"]
     summaries = history.summarize(history.weigh(sessions, level), level)
-    cumulative = gc.rotation_orders(ch, sessions)
-    for label in gear.PACKS:
+    cumulative = live_encounters.rotation_orders(ch, sessions)
+    for label in history.PACKS:
         band = cumulative["bands"].get(label)
         if not band or band["faults"]:
             continue
@@ -42,9 +47,9 @@ def run(report, description, extra=()):
     gear.history_argument(parser)
     args = parser.parse_args()
     try:
-        cfg = gear.fe.load_constants()
-        data = gear.model_modes.load_inputs(args.inputs)
-        db = gear.fe.load_sv(args.sv or data.get("saved_variables") or cfg["paths"]["saved_variables"])
+        cfg = fe.load_constants()
+        data = model_modes.load_inputs(args.inputs)
+        db = fe.load_sv(args.sv or data.get("saved_variables") or cfg["paths"]["saved_variables"])
         sessions = history.planning_sessions(args.history, cfg["character"]["guid"])
         more = {flag.lstrip("-").replace("-", "_"): None for flag, _ in extra}
         more = {key: getattr(args, key) for key in more}
@@ -53,5 +58,5 @@ def run(report, description, extra=()):
             write_atomic(args.report, text)
         else:
             print(text, end="")
-    except (OSError, ValueError, gear.fe.Stop) as exc:
+    except (OSError, ValueError, fe.Stop) as exc:
         parser.error(str(exc))

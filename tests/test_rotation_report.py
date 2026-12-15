@@ -9,6 +9,7 @@ import local_data
 
 ROOT = Path(__file__).resolve().parents[1]
 import checkout_paths  # noqa: F401  (pipeline/ and model/ on the import path)
+import pull_rules
 import rotation_data as rd
 import rotation_report as rr
 from test_model_modes import inputs_file, m
@@ -33,9 +34,9 @@ class RotationComparison(unittest.TestCase):
             yield "Trash", {}, [], []
             yield "Boss", {}, ["state"], ["pull"]
         boss = [(dict(log="log", index=7), {})]
-        with patch.object(rr.gear, "match_recordings", return_value=[]), \
-                patch.object(rr.gear, "encounter_groups", return_value=("Zone", [("Trash", []), ("Boss", boss)])), \
-                patch.object(rr.gear, "pooled_zone", return_value=None), \
+        with patch.object(rr.recordings, "match_recordings", return_value=[]), \
+                patch.object(rr.recordings, "encounter_groups", return_value=("Zone", [("Trash", []), ("Boss", boss)])), \
+                patch.object(rr.recordings, "pooled_zone", return_value=None), \
                 patch.object(rr, "replay_groups", groups), \
                 patch.object(rr, "compare_profile", return_value=dict(pulls=[dict(log="log", index=7)])), \
                 patch.object(rr, "boss_identity", return_value={}), \
@@ -278,11 +279,11 @@ class RotationComparison(unittest.TestCase):
             "1 attacker": dict(priority=[rr.JUDGE], reserve=False, pulls=[], exorcism="early",
                                 aura="Devotion Aura")})
         spells = {rr.JUDGE: dict(spell_id=2, cooldown=8, gcd=0, duration=None),
-                  rr.EXORCISM: dict(spell_id=10312, cooldown=15, gcd=1.5, duration=None, mana_cost=212)}
+                  pull_rules.EXORCISM: dict(spell_id=10312, cooldown=15, gcd=1.5, duration=None, mana_cost=212)}
         table = rd.addon_data(result, dict(character=dict(guid="Player-1")), spells)
         self.assertEqual(table["profiles"][0]["exorcism"], "early")
         self.assertEqual(table["profiles"][0]["aura"], "Devotion Aura")
-        self.assertEqual(table["spells"][rr.EXORCISM], dict(spell_id=10312, cooldown=15, gcd=True, cost=212))
+        self.assertEqual(table["spells"][pull_rules.EXORCISM], dict(spell_id=10312, cooldown=15, gcd=True, cost=212))
 
     def test_execute_and_consecration_use_observed_target_lifetimes(self):
         target = dict(first=0, last=3, death=3, health=[dict(t=2, hp=10, max_hp=100)])
