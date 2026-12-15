@@ -29,8 +29,10 @@ This applies to every rule and constant in the rotation advice, the gear scores 
 - Each rule and constant states its source where it is defined: a log measurement with its sample size, a
   tooltip or game file, a formula, or a judgement named as one. A value without a source is a fault to fix,
   and a comment marks it as unmeasured until then.
-- The advice follows one objective in this order: damage taken, then holding threat, then damage. A new
-  objective or tie-break needs the owner's decision before it changes what the game shows.
+- The advice follows one objective in this order: survival, then holding threat, then damage. Survival covers
+  your lowest health, the healer's work and the damage the rest of the group takes, weighted by what each costs
+  the healer on the same pulls (`live_encounters.safe_rows`). A new objective or tie-break needs the owner's
+  decision before it changes what the game shows.
 - The enemy and the fight a calculation assumes come from all recorded pulls weighted toward the current
   level (`pipeline/rotation_cumulative.py`), never from the newest run or export alone. State the sample.
 - Check a formula against the logs before it decides advice, and record the comparison in

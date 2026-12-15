@@ -9,6 +9,51 @@ The latest comparisons appear first. The [archive index](#archive-index) lists e
 - [12 December 2026](validation/2026-12-12.md)
 - [8 to 11 December 2026](validation/2026-12-08-to-11.md)
 
+## Survival cost in the healer's mana, 15 December 2026
+
+The objective puts survival first: your lowest health, the healer's work and the damage the rest of the group takes.
+`live_encounters.survival` adds these in one unit, the group healer's mana pool (`incoming_healing.GROUP_HEALER`),
+so each part is weighted by what it costs the healer on the same pulls rather than by a chosen weight.
+
+The healer's mana is what `pull_sim` spends for it. The other two parts are converted with rates measured by
+`seal_comparison.py --rates` on the level 51 sheet (snapshot 206, installed orders, 10 runs a pull). Damage you take
+costs the healer 0.315 of its pool per maximum health on 2-4 attackers and 0.333 on 5+ (pooled 0.327). Starting each
+heal at 0.7 of its measured threshold raises your lowest health; one maximum health at the lowest point costs 1.106
+and 1.263 of the pool (pooled 1.198). On single enemies the healer casts too little for a slope of its own (1.88 and
+0.163 from 18 pulls), so the pooled pack rates apply to every band.
+
+Group damage needs threat for the other members, which the logs do not carry. A member's damage on an enemy is taken
+as its threat (a judgement). In 1,381 enemies of the 19 logs the top member dealt 0.635 of the group's damage
+weighted by damage (1.000 with one other dealer, 0.526 with four or more); `pull_sim` credits that share of the
+recorded party damage to one member. Enemy-seconds above 110% of your threat (`at_risk`) times the enemy's swing per
+second give the group's damage. That overstates the logs, because the model moves an enemy the moment a member
+passes 110% and counts the swing before armor, block and the member's avoidance:
+
+| Attackers | Logged melee on other members a pull | Grouped pulls | Modeled, installed orders | Pulls | Scale |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 1 | 197 | 37 | 263 | 18 | 0.749 |
+| 2-4 | 245 | 96 | 1,150 | 96 | 0.213 |
+| 5+ | 769 | 121 | 2,942 | 91 | 0.261 |
+
+`GROUP_SCALE` applies the scale by pack size. Rows whose cost is within two standard errors or 2% of the least are
+tied, and threat then damage decides among them. The incumbent order, or the order without an added ability, stays
+while its cost is within the 8% replay error of the best.
+
+Picks on the level 51 bands, the earlier rule (lowest health within two standard errors, then damage taken within
+2%) against the survival cost on the same rows:
+
+| Check | 1 attacker (18 pulls) | 2-4 (96) | 5+ (91) |
+| --- | --- | --- | --- |
+| Seal | Light opener -> Fury | Light -> Fury | Light -> Fury |
+| Aura | Devotion -> Retribution | Devotion -> Retribution | Devotion -> Retribution |
+| Hammer of Justice | first -> out | first -> out | out -> out |
+| Exorcism (all Undead) | early -> early | none -> none | none -> none |
+
+On single enemies the Light opener cost 0.147 of the pool against Fury's 0.162 (standard errors 0.007 and 0.008),
+a tie, and Fury holds 32% more net threat. Devotion cost 0.143 against Retribution's 0.156 (errors 0.005 and 0.006),
+also a tie, and Retribution adds 4% damage and 6% net threat. Hammer of Justice first lowered damage taken by 15% but
+its cost of 0.143 against 0.154 without is within error, and it gives up 17% net threat.
+
 ## Weapon procs from Seal of Fury hits, 15 December 2026
 
 The Maraudon log of 14 December (`WoWCombatLog-121426_214428.txt`) has 756 Fiery Weapon procs (spell 13897: 740

@@ -1200,7 +1200,9 @@ advice's mana from pull to pull as `pull_alternatives.py` does and counting the 
 `inputs\auto\dungeon-history.json`) with the sheet and spellbook of the export in `--inputs`, with Seal of Fury
 and with Seal of Light or Seal of Justice in its place. `--band` limits it to one band (repeatable). `--logs`
 (a glob, repeatable) adds the Blessing of Sacrifice table: per party member, the enemy hits on them in your pulls
-and the damage the blessing would have moved to you. `--out` writes the report to a file. It takes about a
+and the damage the blessing would have moved to you. `--rates` (with `--inputs`) adds the healer mana rates behind
+the survival cost in `live_encounters.py` (`LOWEST_RATE`, `TAKEN_RATE`), per band and pooled over the pack bands;
+re-measure them when the healer model or the level changes. `--out` writes the report to a file. It takes about a
 minute for all three bands.
 
 ```powershell
