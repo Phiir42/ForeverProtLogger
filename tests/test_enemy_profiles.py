@@ -107,6 +107,13 @@ def unit(session, npc, level, landed, gaps=(), rolls=None, contact=10.0, schools
 
 
 class KindProfiles(unittest.TestCase):
+    def test_swing_mix_weights_attempts_separately_from_raw_damage(self):
+        boss = dict(raw=300, rolls=10, kind=dict(swing_school=8))
+        add = dict(raw=100, rolls=20)
+        mix = ep.swing_mix([(1, dict(enemies=[boss])), (.5, dict(enemies=[add]))])
+        self.assertEqual(mix, dict(physical=.5, pulls=2, samples=30, damage={"NATURE": .75}))
+        self.assertIsNone(ep.swing_mix([(1, dict(enemies=[add]))]))
+
     def test_scan_log_reads_swings_spells_and_deaths(self):
         import os
         import tempfile

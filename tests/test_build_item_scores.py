@@ -231,6 +231,19 @@ class ScoreProvenance(unittest.TestCase):
 
 
 class AdjustFight(unittest.TestCase):
+    def test_elemental_boss_history_is_separate_by_zone_and_adds(self):
+        def row(name, zone, reason, school):
+            enemy = dict(raw=100, rolls=5, kind=dict(swing_school=school))
+            return dict(profile=name, zone=zone, level=48, seconds=30, boss_exclusion=reason,
+                        enemies=[enemy], t0=0, swings=5, raw=100)
+        rows = [row("Guard", "Marsh", "Boss with adds", 8), row("Guard", "Marsh", None, 1),
+                row("Guard", "Keep", "Boss with adds", 64), row("Solo", "Marsh", None, 8)]
+        mixes = scores.boss_swings({"a": dict(rows=rows)}, 50)
+        self.assertEqual(mixes["Marsh", "Guard with adds"]["damage"], {"NATURE": 1})
+        self.assertEqual(mixes["Keep", "Guard with adds"]["damage"], {"ARCANE": 1})
+        self.assertIsNone(mixes["Marsh", "Guard"])
+        self.assertNotIn(("Marsh", "Solo"), mixes)
+
     def test_an_encounter_is_scored_with_the_adjusted_inputs(self):
         seen = []
 

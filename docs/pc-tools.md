@@ -330,6 +330,13 @@ Set comparisons use the current number of equipped pieces and apply each known b
 
 ## Gear scores in tooltips (`build_item_scores.py`)
 
+For a named encounter, the PC groups recorded swings by zone, boss and whether adds were
+present. The same level weights as the rotation report apply. The share of physical swings
+determines how often a block is possible. Damage shares also account for the hit size of each
+enemy. Missing schools count as physical. The report gives the sample for encounters with
+elemental swings. Resistance values use the Classic formula and have limited validation on
+Forever. See [boss gear scores](parser-validation.md#boss-gear-scores-by-swing-school-15-december-2026).
+
 The report's **Before selling gear** table lists bag and bank locations,
 the best displayed swap for each saved variant, and which complete sets
 use it. It includes tools outside the combat model. Check crafting, travel

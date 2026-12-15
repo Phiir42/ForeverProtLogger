@@ -1,5 +1,31 @@
 # parse_combatlog.py vs the stat-weight doc (2026-12-08)
 
+## Boss gear scores by swing school, 15 December 2026
+
+Maraudon pull 69 (Noxxion and five adds) had 23 swing attempts, all Nature, and zero blocks.
+Of 3,538 damage taken from swings, the event replay predicted 1,087 with physical swings and
+3,521 with elemental swings. Expected blocks fell from nine to zero. Pull 61 (Razorlash with
+adds) had 32 physical and five Nature attempts. Noxxious Scions accounted for 13.5% of attempts
+and 5.4% of expected raw swing damage using the mean raw hit per enemy. The event replay went
+from 2,287 damage to 2,549 against 2,577 logged. Each comparison used 200 trials.
+
+The separate gear calculation scales the encounter's typical raw hit by these shares and
+assumes independent attack order and facing. Snapshot 201 had 10 Nature resistance. Across
+29 damaging Nature swings, two partial resists removed 50 of 5,555 raw damage. Classic's
+mean at level 48 is 3.125%, higher than the observed 0.9%. This sample does not establish
+the resistance curve. Treat the following resistance estimates as tentative.
+
+| Profile | Armor per point | Block value per point | Nature resistance per point |
+|---|---:|---:|---:|
+| Noxxion with adds, physical assumption | 0.0468 | 2.9231 | 0 |
+| Noxxion with adds, measured schools | 0 | 0 | 0.8655 |
+| Razorlash with adds, physical assumption | 0.0329 | 1.6452 | 0.0058 |
+| Razorlash with adds, measured schools | 0.0283 | 1.2908 | 0.0978 |
+
+Values are in Stamina equivalents. Both profiles kept the equipped set against all four
+saved alternatives. Earth Warder's Vest moved from -47.62 to -17.41 on Noxxion. Each named
+profile has one recorded pull. Pack scores use their separate cumulative comparisons.
+
 ## Elemental swings, 15 December 2026
 
 The damage school in SWING_DAMAGE identifies 41,871 physical, 557 Arcane, 43 Frost, 29 Nature

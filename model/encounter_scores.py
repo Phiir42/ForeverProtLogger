@@ -20,6 +20,9 @@ def encounter_inputs(model_module, data, fight_overrides):
         if data.get("_" + key):
             inputs["FIGHT"][key] = data["_" + key]
     for key, value in fight_overrides.items():
+        if key == "swing_mix":
+            inputs["FIGHT"][key] = value
+            continue
         for section in ("FIGHT", "ASSUMPTIONS", "TALENTS"):
             if key in inputs[section]:
                 inputs[section][key] = value

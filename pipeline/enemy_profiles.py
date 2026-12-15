@@ -9,7 +9,7 @@ The six also show two hit sizes (spread 0.33 to 0.49 of the mean against 0.08 to
 a second. Measurements are in docs/parser-validation.md.
 """
 import math
-from collections import defaultdict
+from collections import Counter, defaultdict
 from datetime import datetime
 
 import _paths  # noqa: F401
@@ -440,6 +440,30 @@ def held_out(rows):
 
 
 SCHOOLS = {"1": "Physical", "2": "Holy", "4": "Fire", "8": "Nature", "16": "Frost", "32": "Shadow", "64": "Arcane"}
+
+
+def swing_mix(weighted):
+    """Relative damage before avoidance, armor and block. Each enemy contributes
+    its attempt count times its own mean raw hit, including for avoided attempts."""
+    attempts, damage = Counter(), Counter()
+    samples = pulls = 0
+    for weight, row in weighted:
+        pulls += 1
+        for enemy in row["enemies"]:
+            rolls = enemy.get("rolls", len(enemy.get("swing_times", ())))
+            kind = enemy.get("kind") or {}
+            raw = enemy.get("raw") or kind.get("hit") or row.get("raw")
+            if not rolls or not raw:
+                continue
+            school = SCHOOLS.get(str(kind.get("swing_school", 1)), "Physical").upper()
+            samples += rolls
+            attempts[school] += weight * rolls
+            damage[school] += weight * rolls * raw
+    total = sum(damage.values())
+    if not total or damage["PHYSICAL"] == total:
+        return None
+    return dict(physical=attempts["PHYSICAL"] / sum(attempts.values()), pulls=pulls, samples=samples,
+                damage={s: n / total for s, n in damage.items() if s != "PHYSICAL"})
 
 
 def describe(profiles, check, rows):

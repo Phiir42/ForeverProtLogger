@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026-12-15: Boss gear scores by swing school
+
+Named boss profiles use recorded swing schools to price armor, block and resistance. The
+rate model applies the same 75% armor mitigation cap as the event simulator.
+
 ## 2026-12-15: Elemental swings
 
 Recorded and finite-health encounters retain the enemy's swing school. Elemental swings bypass
