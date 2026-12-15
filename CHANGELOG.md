@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026-12-15: Every talent on the event simulator
+
+`talent_events.py` prices the talents the saved build lacks and the Protection talents a build leaves out
+(`Events.full_tree`), and offers them to the search with `--full`. `pull_sim` models Vindication as a proc with an
+optional spread by tab targeting, Vengeance, Eye for an Eye, Seal of Command, Repentance, Holy Shock, Reverence,
+Spiritual Focus and Consecrated Ground. `--boss` adds the single boss pulls as a band. The refresh's search is
+unchanged.
+
 ## 2026-12-15: Independent pull_sim random streams
 
 Each `pull_sim` random stream takes its seed from a hash of (run seed, stream name, enemy index) in `_stream`. The

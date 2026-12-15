@@ -36,7 +36,14 @@ EXORCISM_COEFFICIENT = 3 / 7
 # Blessing of Sacrifice"), modeled from their tooltips and rates from other sources.
 LIGHT, JUSTICE_SEAL = "Seal of Light", "Seal of Justice"
 SACRIFICE = "Blessing of Sacrifice"
-SEALS = (FURY, CRUSADER, WISDOM, LIGHT, JUSTICE_SEAL)
+# Talents the saved build lacks, modeled from their Forever tooltips (pipeline/talent_events.py). Seal of Command:
+# 7 procs per minute (MaNGOS Zero spell_proc_event; a Wowhead /forever comment says 6, unmeasured here).
+# Repentance: incapacitates a Humanoid for up to 6 s, broken by any damage (tooltip, snapshot 206).
+# Holy Shock: 161 to 172 Holy damage (talent text, snapshot 206), 225 mana and 10 s cooldown (Wowhead /forever
+# spell 20473), spell power coefficient taken as Exorcism's 3/7 (unmeasured).
+COMMAND, REPENTANCE, HOLY_SHOCK = "Seal of Command", "Repentance", "Holy Shock"
+COMMAND_PPM = 7.0
+SEALS = (FURY, CRUSADER, WISDOM, LIGHT, JUSTICE_SEAL, COMMAND)
 # All five saved ranks say 40% faster. The median interval ratio was 0.714 on 277 pairs.
 CRUSADER_HASTE = 1.4
 JUDGEMENTS = (JUDGE, SWIFT)
@@ -197,7 +204,7 @@ LEVEL_CRIT_PER_POINT = 0.04
 EPS = 1e-9
 
 SOURCES = ("white", "seal", "judgement", "holy_strike", "consecration", "holy_shield", "ret_aura", "shield_spike",
-           "hammer", "grave", "exorcism", "other", "heal", "item", "item_holy")
+           "hammer", "grave", "exorcism", "other", "heal", "item", "item_holy", "command", "eye", "holy_shock")
 
 # The group's healer (docs/parser-validation.md, "Healing received from the group"). Renew's ticks: 2,450 gaps
 # between ticks of one cast on the character, median 3.000 s (10th to 90th percentile 2.991 to 3.009); 5 ticks on
@@ -408,6 +415,23 @@ class Setup:
     strike_damage: float = 1.0
     shieldsworn: bool = False
     judgement_return: tuple = (0.0, 0.0)
+    # vindication: (chance per landed melee attack, enemy attack power taken off, seconds, spread). With spread your
+    # white swings and Holy Strike go to an engaged enemy without the debuff while your target has it (tab
+    # targeting). vengeance: (damage share per stack, most stacks, seconds) after a non-periodic crit of yours.
+    # crit_reflect: Eye for an Eye's share of a crit you take dealt back to its enemy, at most half your health.
+    # focus_chance: Spiritual Focus's chance that a hit does not push back Holy Light or Flash of Light.
+    # casting_regen: Reverence's share of Spirit regeneration that continues inside the five-second rule.
+    # command: Seal of Command (procs per minute, share of weapon damage, Judgement low, Judgement high).
+    # turn_types: creature types Turn Undead affects (Turn Evil adds Demon).
+    # ground_bonus: Consecrated Ground's extra Holy damage on the first four enemies standing in Consecration.
+    vindication: tuple = ()
+    vengeance: tuple = ()
+    crit_reflect: float = 0.0
+    focus_chance: float = 0.0
+    casting_regen: float = 0.0
+    command: tuple = ()
+    turn_types: tuple = ("Undead",)
+    ground_bonus: float = 0.0
 
 
 def threat_multipliers(setup, active):
@@ -419,7 +443,7 @@ def threat_multipliers(setup, active):
     return dict(white=phys, seal=holy, judgement=holy, holy_strike=holy * t["HSTRIKE_THREAT"],
                 consecration=holy, holy_shield=holy * a["HS_THREAT"], ret_aura=holy, shield_spike=phys,
                 hammer=holy, grave=phys, exorcism=holy, other=phys, heal=holy * HEAL_THREAT,
-                item=phys, item_holy=holy)
+                item=phys, item_holy=holy, command=holy, eye=phys, holy_shock=holy)
 
 
 def regen(setup):

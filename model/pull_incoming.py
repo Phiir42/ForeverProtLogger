@@ -8,7 +8,7 @@ import math
 from forever_prot_weights_model import enemy_crit, physical_share
 from pull_events import _FINISH, _HEALER, _MOB_SWING, _RECORDED_ARGS, _WAKE
 from pull_rules import (
-    DUAL_WIELD_MISS, EPS, HEAL_CRIT, HIT_SPREAD, PUSHBACK, RECKONING_LOCKOUT, RECKONING_MAX, REDOUBT_BLOCKS,
+    DUAL_WIELD_MISS, EPS, FLASH, HEAL_CRIT, HIT_SPREAD, HOLY_LIGHT, PUSHBACK, RECKONING_LOCKOUT, RECKONING_MAX, REDOUBT_BLOCKS,
     REDOUBT_CHANCE, REDOUBT_SECONDS, TABLE_ANCHOR,
 )
 
@@ -79,6 +79,9 @@ class EnemyActions:
 
     def _pushback(self, when):
         """A damaging hit during a cast sets it back (PUSHBACK), by no more than the time already cast."""
+        if (self.setup.focus_chance and self.casting and self.casting[0] in (HOLY_LIGHT, FLASH)
+                and self.rng_talent.random() < self.setup.focus_chance):
+            return          # Spiritual Focus
         done = self.cast_length - (self.cast_end - when)
         push = min(PUSHBACK[min(self.cast_pushes, len(PUSHBACK) - 1)], max(0.0, done))
         self.cast_pushes += 1
@@ -306,6 +309,9 @@ class EnemyActions:
                 outcome = "crush"
         observed = m.swing_bases[attempt] if attempt < len(m.swing_bases) else None
         raw = observed or m.swing * size
+        if physical and self.vind_end[i] > now + EPS:
+            # Vindication: the attack power taken off, at 14 attack power per point of damage per second
+            raw = max(0.0, raw - self.setup.vindication[1] / 14 * m.speed)
         armor = m.defender_armor[attempt] if attempt < len(m.defender_armor) else None
         if physical and armor is not None:
             kept = physical_share(armor, m.level) * self.taken_mult
@@ -345,6 +351,8 @@ class EnemyActions:
         if blocked and (amount > 0 or not before_absorb):
             counts["block_logged"] += 1      # the combat log shows a block that an absorb finished as absorbed
         self._take(amount, "melee", now)
+        if outcome == "crit" and self.setup.crit_reflect and amount > 0:
+            self._deal(i, min(self.setup.crit_reflect * amount, 0.5 * self.max_hp), "eye")
         if self.ogre and self.died_at is None:
             self.ogre.contact(now)
         if blocked and self.setup.resolve:

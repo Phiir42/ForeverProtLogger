@@ -8,11 +8,16 @@ from bisect import bisect_right
 
 from pull_events import _SWING, _TICK
 from pull_rules import (
-    CRUSADER, CRUSADER_HASTE, EPS, EXORCISM_COEFFICIENT, FURY, GRAVE_COOLDOWN, GRAVE_HEAL, GRAVE_HEAL_EXPONENT,
+    COMMAND, CRUSADER, CRUSADER_HASTE, EPS, EXORCISM_COEFFICIENT, FURY, GRAVE_COOLDOWN, GRAVE_HEAL, GRAVE_HEAL_EXPONENT,
     HAMMER_COEFFICIENT, HAMMER_MAX, HAMMER_MIN, HIT_SPREAD, JUSTICE_MISS, JUSTICE_SEAL, JUSTICE_SEAL_PPM, LF_SECONDS,
     LIGHT, LIGHT_JUDGED_CHANCE, LIGHT_SEAL_CHANCE, PARRY_FLOOR, PARRY_HASTE, WISDOM, WISDOM_JOF_CHANCE,
     WISDOM_JOF_RETURNS, WISDOM_JUDGED_CHANCE, WISDOM_SEAL_CHANCE,
 )
+
+
+# Holy spell damage Consecrated Ground raises (its text: "your Holy spells").
+GROUND_SOURCES = frozenset(("seal", "judgement", "holy_strike", "consecration", "holy_shield", "hammer", "exorcism",
+                            "command", "holy_shock"))
 
 
 class YourAttacks:
@@ -21,6 +26,14 @@ class YourAttacks:
         """Your damage to enemy i: threat by the source's multiplier, and its health when that is tracked."""
         if amount <= 0 or self.state[i] != 1:
             return
+        if i == self.repented:
+            self.stunned_until[i] = min(self.stunned_until[i], self.now)    # damage ends Repentance
+            self.repented = None
+        if self.veng_stacks and self.now < self.veng_end and source not in ("grave", "item", "eye"):
+            amount *= 1 + self.setup.vengeance[0] * self.veng_stacks
+        if (self.setup.ground_bonus and source in GROUND_SOURCES and i < 4 and self.ground_ticks
+                and self.mobs[i].in_ground):
+            amount *= 1 + self.setup.ground_bonus
         if self.now < self.kept_end:
             amount *= self.kept_share
         dynamic = self.hp[i] is not None and self.mobs[i].leave is None
@@ -48,12 +61,59 @@ class YourAttacks:
         amount = (a["SOF_BASE"] + a["C_SOF"] * (self.sp + self._bonus(i))) * self._vary(self.rng_out, "seal")
         if self.rng_out.random() < self.spell_crit + self.tables[i]["level_crit"]:
             amount *= 2
+            self._own_crit()
         self.counts["seal_hits"] += 1
         share = self.mobs[i].lf_share
         self.lf_pool = (self.setup.lf_share if share is None else share) * amount
         self.lf_end = self.now + LF_SECONDS
         self._deal(i, amount, "seal")
         self._items(i, "hit")       # a Seal of Fury hit rolls weapon procs (item_effects.SEAL_ROLLS)
+
+    def _command_hit(self, i):
+        """Seal of Command's roll for a landed white swing on enemy i: COMMAND_PPM procs per minute at the weapon's
+        speed, each the share of a weapon swing's damage the tooltip gives, as Holy damage (no armor)."""
+        ppm, share, _, _ = self.setup.command
+        if self.rng_seal.random() >= ppm * (self.c.get("W_SPEED") or self.speed) / 60:
+            return
+        amount = share * self.rng_seal.uniform(self.w_min, self.w_max)
+        if self.rng_seal.random() < self.crit + self.tables[i]["level_crit"]:
+            amount *= 2
+            self._own_crit()
+        self.counts["command_hits"] = self.counts.get("command_hits", 0) + 1
+        self._deal(i, amount, "command")
+
+    def _own_crit(self):
+        """Vengeance: a non-periodic crit of yours adds a stack, up to the most, and restarts its time."""
+        if self.setup.vengeance:
+            _, most, seconds = self.setup.vengeance
+            self.veng_stacks = min(most, self.veng_stacks + 1)
+            self.veng_end = self.now + seconds
+
+    def _vindicate(self, i):
+        """Vindication's roll for a landed damaging melee attack on enemy i."""
+        v = self.setup.vindication
+        if v and self.state[i] == 1 and self.rng_talent.random() < v[0]:
+            self.vind_end[i] = self.now + v[2]
+
+    def _melee_target(self):
+        """Your target, or with Vindication spread an engaged enemy without the debuff while your target has it:
+        the one that hits hardest, not held by Turn Undead or Repentance."""
+        v, focus = self.setup.vindication, self.focus
+        if not v or not v[3] or focus is None or self.vind_end[focus] <= self.now + EPS:
+            return focus
+        best = None
+        for i in range(self.n):
+            if (self.state[i] == 1 and i != focus and self.vind_end[i] <= self.now + EPS
+                    and not (self.stunned_until is not None and self.stunned_until[i] > self.now + EPS)
+                    and (best is None or self.mobs[i].swing > self.mobs[best].swing)):
+                best = i
+        return focus if best is None else best
+
+    def _repent(self, i, spell):
+        """Repentance lands: enemy i stops acting until flee_seconds pass or it takes damage (_deal)."""
+        self.stunned_until[i] = max(self.stunned_until[i], self.now + spell.flee_seconds)
+        self.repented = i
+        self.counts["repents"] = self.counts.get("repents", 0) + 1
 
     @staticmethod
     def _vary(rng, source):
@@ -101,8 +161,10 @@ class YourAttacks:
             amount *= self.a["GLANCE_DMG"]
         elif outcome == "crit":
             amount *= 2
+            self._own_crit()
         self._deal(i, amount, "white")
         if self.state[i] == 1:
+            self._vindicate(i)
             self._landed(i, seal=not self._killing_swing(i))
         return True
 
@@ -125,6 +187,8 @@ class YourAttacks:
             self.crus_end[i] = now + self.setup.crusader_seconds
         if seal and self.seal == FURY and self.seal_end > now + EPS:
             self._seal_hit(i)
+        elif seal and self.seal == COMMAND and self.seal_end > now + EPS and self.setup.command:
+            self._command_hit(i)
         self._wisdom(i, seal)
         self._light_justice(i, seal)
 
@@ -176,7 +240,7 @@ class YourAttacks:
         self.reck = 0
         landed = None
         for _ in range(attacks):
-            target = self.focus
+            target = self._melee_target()
             if target is None:
                 break
             if self._white(target):
@@ -229,10 +293,20 @@ class YourAttacks:
         elif self.seal == LIGHT:
             self.light_end[i] = now + self.setup.light_seconds
             self.crus_end[i] = self.wis_end[i] = 0.0
+        elif self.seal == COMMAND and self.setup.command:
+            _, _, low, high = self.setup.command
+            amount = self.rng_out.uniform(low, high)
+            if self.stunned_until is not None and self.stunned_until[i] > now + EPS:
+                amount *= 2         # the tooltip's higher range on a stunned or incapacitated target
+            if self.rng_out.random() < tb["judge_crit"]:
+                amount *= 2
+                self._own_crit()
+            self._deal(i, amount, "judgement")
         elif self.seal == FURY:
             amount = (a["JOF_BASE"] + a["C_JOF"] * (self.sp + self._bonus(i))) * self._vary(self.rng_out, "judgement")
             if self.rng_out.random() < tb["judge_crit"]:
                 amount *= 2
+                self._own_crit()
             self._deal(i, amount, "judgement")
             if self.wis_end[i] > now + EPS and self.rng_wisdom.random() < WISDOM_JOF_CHANCE:
                 # One return, or two: WISDOM_JOF_RETURNS per Judgement that returned any.
@@ -308,7 +382,21 @@ class YourAttacks:
         amount = rng.uniform(*spell.holy_range) + EXORCISM_COEFFICIENT * (self.sp + self._bonus(i))
         if rng.random() < self.spell_crit:
             amount *= 1.5
+            self._own_crit()
         self._deal(i, amount, "exorcism")
+        self._items(i, "spell")
+        self._grave(i)
+
+    def _holy_shock(self, i, spell):
+        """Holy Shock on enemy i: rolls Judgement's spell miss and the spell crit for 1.5 times, like Exorcism."""
+        rng = self.rng_shock
+        if rng.random() < self.tables[i]["judge_miss"]:
+            return
+        amount = rng.uniform(*spell.holy_range) + EXORCISM_COEFFICIENT * (self.sp + self._bonus(i))
+        if rng.random() < self.spell_crit:
+            amount *= 1.5
+            self._own_crit()
+        self._deal(i, amount, "holy_shock")
         self._items(i, "spell")
         self._grave(i)
 
@@ -322,6 +410,7 @@ class YourAttacks:
                   + HAMMER_COEFFICIENT * (self.sp + self._bonus(i)))
         if self.rng_out.random() < self.spell_crit:
             amount *= 2
+            self._own_crit()
         self._deal(i, amount, "hammer")
         self._items(i, "spell")
         self._grave(i)
@@ -356,7 +445,9 @@ class YourAttacks:
                   + a["C_HSTRIKE_TARGET"] * self._bonus(i)) * self.setup.strike_damage
         if self.rng_out.random() < self.spell_crit + self.tables[i]["level_crit"]:
             amount *= 2
+            self._own_crit()
         self._deal(i, amount, "holy_strike")
+        self._vindicate(i)
         if self.setup.shieldsworn:
             self._shieldsworn(i)
         if self.state[i] == 1 and self.crus_end[i] > self.now + EPS:

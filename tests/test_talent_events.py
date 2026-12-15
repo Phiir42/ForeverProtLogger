@@ -107,5 +107,62 @@ class Search(unittest.TestCase):
         self.assertAlmostEqual(scorer(build, base), (0.5 * 2.0 + 0.0) / (0.5 * 1.0), places=6)
 
 
+class FullTree(unittest.TestCase):
+    """Talents the saved build lacks (pull_sim fields set by talent_events.Events.full_tree)."""
+
+    def test_vindication_lowers_enemy_swings_and_spread_reaches_the_second_enemy(self):
+        enc = ps.Encounter(mobs=mobs(2, armor=0), max_seconds=40.0)
+        start = ps.Start(mana=1000, seal=None)
+        base = setup(char=dict(CRIT=0, BLOCK=0, DODGE=0, PARRY=0))
+        plain = one(base, enc, start, policy=ps.Priority(()))
+        vind = one(replace(base, vindication=(1.0, 280.0, 30.0, False)), enc, start, policy=ps.Priority(()))
+        spread = one(replace(base, vindication=(1.0, 280.0, 30.0, True)), enc, start, policy=ps.Priority(()))
+        self.assertLess(vind.taken["melee"], plain.taken["melee"])
+        self.assertLess(spread.taken["melee"], vind.taken["melee"])
+
+    def test_vengeance_raises_damage_after_a_crit(self):
+        s = setup(char=dict(CRIT=100))
+        on = strikes_only(replace(s, vengeance=(0.03, 5, 30.0)))
+        off = strikes_only(s)
+        self.assertGreater(on.damage_by_source["holy_strike"], off.damage_by_source["holy_strike"])
+
+    def test_seal_of_command_procs_holy_damage_on_white_swings(self):
+        s = setup(char=dict(CRIT=0), command=(60.0, 0.7, 85.0, 90.0))
+        s = replace(s, spells={**SPELLS, ps.COMMAND: ps.Spell(cost=80)})
+        enc = ps.Encounter(mobs=mobs(armor=0, swing_times=()), max_seconds=20.0)
+        r = one(s, enc, ps.Start(mana=1000, seal=ps.COMMAND, seal_left=30), policy=ps.Priority((ps.JUDGE,)))
+        self.assertGreater(r.damage_by_source["command"], 0)
+        self.assertGreater(r.counts["command_hits"], 0)
+
+    def test_holy_shock_is_cast_on_its_cooldown(self):
+        s = setup(char=dict(CRIT=0))
+        s = replace(s, spells={**SPELLS, ps.HOLY_SHOCK: ps.Spell(cost=225, cooldown=10.0, holy_range=(161, 172))})
+        enc = ps.Encounter(mobs=mobs(armor=0, swing_times=()), max_seconds=25.0)
+        r = one(s, enc, ps.Start(mana=2000, seal=None), policy=ps.Priority((ps.HOLY_SHOCK,)))
+        self.assertGreaterEqual(r.damage_by_source["holy_shock"], 3 * 161)
+
+    def test_eye_for_an_eye_returns_damage_from_crits_taken(self):
+        enc = ps.Encounter(mobs=mobs(armor=0), max_seconds=30.0)
+        s = setup(char=dict(BLOCK=0, DODGE=0, PARRY=0, DEF=0))
+        r = one(replace(s, crit_reflect=0.1), enc, ps.Start(mana=0, seal=None), policy=ps.Priority(()))
+        self.assertGreater(r.damage_by_source["eye"], 0)
+
+    def test_orders_add_the_new_spells_and_drop_missing_ones(self):
+        ev = te.Events.__new__(te.Events)
+        b = dict(orders=[(ps.JUDGE, ps.SHIELD, ps.FURY)])
+        spells = {ps.JUDGE: 0, ps.FURY: 0, ps.COMMAND: 0, ps.HOLY_SHOCK: 0}
+        got = ev.orders_for(b, spells)
+        self.assertEqual(got, [(ps.JUDGE, ps.FURY), (ps.JUDGE, ps.COMMAND),
+                               (ps.JUDGE, ps.HOLY_SHOCK, ps.FURY), (ps.JUDGE, ps.HOLY_SHOCK, ps.COMMAND)])
+
+    def test_shifted_table_lowers_misses(self):
+        table = te.shifted(lambda level: dict(own_miss=0.05, judge_miss=0.05, cons_miss=0.1, hsh_miss=0.1,
+                                              ret_miss=0.1), 0.01, 0.04)
+        row = table(50)
+        self.assertAlmostEqual(row["own_miss"], 0.04)
+        self.assertAlmostEqual(row["judge_miss"], 0.0)
+        self.assertAlmostEqual(row["cons_miss"], 0.05)
+
+
 if __name__ == "__main__":
     unittest.main()
