@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.5.92
+
+- Exorcism inside dungeons: `UnitCreatureType` is secret in combat in an instance (Maraudon, 15 December 2026), so the
+  Exorcism check falls back on the target's creature ID against the Undead and Demon creatures of the dungeons of
+  levels 43 to 62 (`config/creature_types.txt`, 210 creatures from Wowhead's WoW Forever zone pages; Maraudon's satyrs,
+  Corruptors, Poison Sprites and Lord Vyletongue are Demons).
+- `upcoming_dungeons.mix` treats the catalog's ordinary share as a floor: a dungeon whose listing has fewer ordinary
+  creatures than the template pulls keeps the templates' mix. Held out, Maraudon's 5+ pulls go from 0.14 to 0.33
+  ordinary (recorded 0.52). Measurements in docs/parser-validation.md, "Maraudon against its projection".
+
 ## 0.5.91
 
 - `live_encounters.aura_check` plays every qualifying pull of a trash band with Retribution Aura and with Devotion Aura (the learned rank's armor from its tooltip) and the group healer, and keeps the higher lowest health, then damage taken within the 2% survival tolerance, then net threat; Retribution keeps ties. The pick goes into RotationData as each profile's `aura` and into the band report.
