@@ -615,8 +615,9 @@ def prepared_pulls(ch, data, db, consts, paths, formulas=True, *, damage_tail=0,
             if original is not base:
                 row["weapon_snapshot"] = saved["snapshot"]
                 base = original
-        # The log's attack power runs a fixed amount above the sheet's (the export's log_attack_power_offset).
+        # Older exports and weapons without repeated sheet matches have only a log-wide offset.
         log_ap, offset = (native.get("me_at_start") or {}).get("ap"), (offsets.get(saved["log"]) or {}).get("used")
+        offset = (saved.get("attack_power_calibration") or {}).get("offset", offset)
         setup, encounter, start, casts, notes = recorded_pull(
             trace, cond, base, ground_ids(ch, base), own_mp5,
             attack_power=log_ap - offset if log_ap is not None and offset is not None else None,

@@ -9,6 +9,35 @@ The latest comparisons appear first. The [archive index](#archive-index) lists e
 - [12 December 2026](validation/2026-12-12.md)
 - [8 to 11 December 2026](validation/2026-12-08-to-11.md)
 
+## Attack power by equipped item, 15 December 2026
+
+On the Maraudon log for snapshot 201 the log's attack power exceeded
+the sum of the three UnitAttackPower fields by 209 on eight of 11
+timestamps for Sacrificial Sword and 300 on five of five for Inventor's
+Focal Sword. The whole log's median was 209. These observations do not
+establish which item or character property causes the difference.
+
+For each of 66 pulls, exclude its equipment snapshot and any nearby
+snapshot whose paired reading could fall in that pull. Compare the
+remaining log-wide and per-item medians using the logged attack power at
+each landed swing. Expected base damage is the midpoint of the weapon
+tooltip range plus corrected attack power times base speed divided by
+14. Exclude Seal of the Crusader swings because the seal changes damage
+and attack speed.
+
+| Weapon | Pulls | Hits | Mean absolute error with log median | With item median |
+|---|---:|---:|---:|---:|
+| Sacrificial Sword | 57 | 1,159 | 5.68 | 5.68 |
+| Inventor's Focal Sword | 9 | 140 | 15.09 | 8.11 |
+
+The item medians agreed with the repeated offsets in the full sample.
+Requiring three distinct matches and a strict majority is a judgement.
+This comparison isolates the conversion of logged attack power. It uses
+other snapshots in the same log, including later ones. Ordinary replay
+already centers longer pulls on observed swing sizes. On 66 pulls at
+100 trials each, white damage was unchanged and mean absolute Holy
+Strike error fell from 42.83 to 42.75.
+
 ## Weapon changes during Maraudon, 15 December 2026
 
 All 66 comparable pulls in snapshot 201 had a matched equipment snapshot.

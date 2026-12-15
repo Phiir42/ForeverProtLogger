@@ -226,6 +226,13 @@ How the pulls and the log values are read:
 | `items` | What you wear, your bags and bank, set bonuses and slots, for the gear mode |
 | `not_filled` | The model values the export leaves alone, and why |
 
+`per_pull.attack_power_calibration` identifies the equipped main hand,
+the amount subtracted from logged attack power, the number of matching
+readings and the total number of distinct log timestamps compared. It
+requires three matching readings and a strict majority for that item in
+the same log. Otherwise the exporter uses `checks.log_attack_power_offset`
+for the whole file. See the [weapon comparison](parser-validation.md#attack-power-by-equipped-item-15-december-2026).
+
 The diff lists each value beside the model's and marks it `*` when the change is larger than its standard error (any change, for values without one), and `P` when the model's number was measured before a patch changed it. The model file is never edited: copy a value in by hand, or run the model with `--inputs`.
 
 ### Modules of the export

@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-12-15: Attack power after an equipment change
+
+The exporter and replay use the attack power difference measured for the
+equipped main hand when enough snapshots agree. Older exports and sparse
+measurements retain the log-wide correction.
+
 ## 2026-12-15: Equipment changes during historical replays
 
 Validation uses the main hand recorded for each pull to separate weapon
