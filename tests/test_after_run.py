@@ -1,0 +1,153 @@
+"""The after-run report (pipeline/after_run.py), its start from the watcher (fpl_refresh.AfterRunJob) and the gear
+margins it measures (encounter_scores.measured_errors)."""
+import json
+import tempfile
+import unittest
+import unittest.mock
+from pathlib import Path
+
+import checkout_paths  # noqa: F401
+import after_run as ar
+import encounter_scores
+import fpl_refresh
+import holdout_runs as hr
+
+
+def history(*runs):
+    """{session: {rows}} with `pulls` rows of `zone` whose last pull ends at `end`."""
+    sessions = {}
+    for session, zone, pulls, end in runs:
+        rows = sessions.setdefault(session, dict(rows=[]))["rows"]
+        rows += [dict(zone=zone, t1=end - 60 * (pulls - 1 - i)) for i in range(pulls)]
+    return sessions
+
+
+def measures(taken=100.0, lowest=0.7, threat=600.0, seconds=30.0, healer=None):
+    return dict(seconds=seconds, threat=threat * seconds, dealt=300.0 * seconds, taken=taken * seconds,
+                lowest=lowest, spent=500.0, healer=healer, died=0.0)
+
+
+def shape(band, advice, stats=None):
+    out = dict(band=band, mobs=3, advice=advice, hp=4000.0)
+    if stats is not None:
+        out["stats"] = stats
+    return out
+
+
+def row(first_visit=True):
+    band = "2-4 attackers"
+    own = [shape(band, measures(taken=100.0, healer=0.2)) for _ in range(6)]
+    return dict(zone="Alcaz Prison", session="2026-12-15T11:43:09", log="WoWCombatLog-121526_114309.txt", level=51,
+                healer=True, prior_sessions=37, first_visit=first_visit, history_pulls=6,
+                pulls=[dict(band=band, seconds=30.0, log_values=measures(taken=110.0), recorded=measures(taken=105.0),
+                            advice=measures(taken=95.0, threat=700.0)) for _ in range(6)],
+                sources={"own pulls": own,
+                         "dungeon": [shape(band, measures(taken=80.0, healer=0.15)) for _ in range(24)],
+                         "level": [shape(band, measures(taken=90.0, healer=0.18)) for _ in range(24)],
+                         hr.RESEED: [shape(band, measures(taken=100.5, healer=0.2)) for _ in range(6)]})
+
+
+class Finished(unittest.TestCase):
+    def test_a_run_counts_once_its_last_pull_is_settle_seconds_old(self):
+        sessions = history(("2026-12-15T11:43:09", "Alcaz Prison", 12, 10_000.0),
+                           ("2026-12-15T11:43:09", "Maraudon", ar.MIN_RUN_PULLS - 1, 5_000.0))
+        self.assertEqual(ar.finished_runs(sessions, 10_000.0 + ar.SETTLE_S - 1), [])
+        found = ar.finished_runs(sessions, 10_000.0 + ar.SETTLE_S)
+        self.assertEqual([(r["zone"], r["pulls"]) for r in found], [("Alcaz Prison", 12)])
+
+    def test_pending_skips_runs_with_rows_runs_before_the_start_and_runs_that_failed_too_often(self):
+        sessions = history(("2026-12-14T21:44:28", "Maraudon", 20, 50_000.0),
+                           ("2026-12-15T11:43:09", "Alcaz Prison", 20, 60_000.0),
+                           ("2026-12-15T11:43:09", "Sunken Temple", 20, 61_000.0),
+                           ("2026-12-01T10:00:00", "Uldaman", 20, 1_000.0))
+        now = 61_000.0 + ar.SETTLE_S
+        with tempfile.TemporaryDirectory() as d:
+            work = Path(d)
+            ar.save_state(dict(since=10_000.0, failures={ar.run_id("2026-12-15T11:43:09", "Sunken Temple"):
+                                                         ar.RETRIES + 1}), work)
+            rows = ar.folder(work) / "rows"
+            rows.mkdir(parents=True)
+            (rows / f"{ar.run_id('2026-12-14T21:44:28', 'Maraudon')}.json").write_text("{}", encoding="utf-8")
+            self.assertEqual([r["zone"] for r in ar.pending(work, now, sessions)], ["Alcaz Prison"])
+
+    def test_the_first_start_reports_runs_of_the_last_day_only(self):
+        sessions = history(("2026-12-14T21:44:28", "Maraudon", 20, 100_000.0),
+                           ("2026-12-01T10:00:00", "Uldaman", 20, 1_000.0))
+        with tempfile.TemporaryDirectory() as d:
+            found = ar.pending(Path(d), 100_000.0 + ar.SETTLE_S, sessions)
+        self.assertEqual([r["zone"] for r in found], ["Maraudon"])
+
+    def test_run_ids_are_file_names(self):
+        self.assertEqual(ar.run_id("2026-12-15T11:43:09", "Alcaz Prison"), "2026-12-15T114309_Alcaz_Prison")
+
+
+class Summary(unittest.TestCase):
+    def test_forecast_planner_and_advice_lines(self):
+        text = ar.summary(row())
+        self.assertIn("# Alcaz Prison, 15 December 2026", text)
+        self.assertIn("| Band | Measure | Log | Run | Forecast | Planner |", text)
+        self.assertIn("| 2-4 attackers (6) | Damage taken/s | 110 | 100 | 80.0 (-20%) | 90.0 (-10%) |", text)
+        self.assertIn("| Healer's pool spent on you per pull | - | 20.0% | 15.0% (-25%) | 18.0% (-10%) |", text)
+        self.assertIn("Largest miss: forecast damage taken/s on 2-4 attackers (-20%)", text)
+        self.assertIn("- 2-4 attackers (6 pulls): damage taken/s (-10%)", text)
+
+    def test_margins_line_names_changes_and_unused_stats(self):
+        errors = dict(runs=9, by="x", stats={"Armor": dict(error=0.65, samples=28), "Hit (1%)": dict(error=0.9, samples=3)})
+        previous = dict(stats={"Armor": dict(error=0.71, samples=26)})
+        text = ar.summary(row(), errors, previous)
+        self.assertIn("measured on 9 runs (x): Armor 0.65 (was 0.71); Hit (1%) 0.90, not used yet.", text)
+
+
+class WeightErrors(unittest.TestCase):
+    def run_with(self, armor_own, armor_planner, armor_seed):
+        def stats(armor):
+            return {"Stamina": dict(measures(lowest=0.75), hp=4000.0), "Armor": dict(measures(lowest=0.70 + armor), hp=4000.0)}
+        own = [shape("2-4 attackers", measures(lowest=0.7), stats(armor_own)) for _ in range(5)]
+        level = [shape("2-4 attackers", measures(lowest=0.7), stats(armor_planner)) for _ in range(5)]
+        seed = [shape("2-4 attackers", measures(lowest=0.7), stats(armor_seed)) for _ in range(5)]
+        return dict(sources={"own pulls": own, "level": level, hr.RESEED: seed})
+
+    def test_the_error_is_relative_to_the_own_value_with_the_seed_noise_removed(self):
+        errors = ar.weight_errors([self.run_with(0.02, 0.04, 0.02)])
+        self.assertEqual(set(errors), {"Armor"})
+        self.assertEqual(errors["Armor"]["measure"], "lowest health")
+        self.assertEqual(errors["Armor"]["samples"], 1)
+        self.assertGreater(errors["Armor"]["error"], 0.0)
+
+    def test_an_error_inside_the_seed_noise_falls_back_to_damage_taken_or_is_left_out(self):
+        self.assertEqual(ar.weight_errors([self.run_with(0.02, 0.02, 0.02)]), {})
+
+    def test_measured_errors_need_enough_samples(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d) / "weight-errors.json"
+            path.write_text(json.dumps(dict(stats={"Armor": dict(error=0.5, samples=encounter_scores.MEASURED_MIN_SAMPLES),
+                                                   "Defense": dict(error=0.2, samples=3)})), encoding="utf-8")
+            self.assertEqual(encounter_scores.measured_errors(path), {"Armor": 0.5})
+            self.assertEqual(encounter_scores.measured_errors(Path(d) / "missing.json"), {})
+
+
+class Watcher(unittest.TestCase):
+    def test_starts_only_with_a_pending_run_and_not_twice(self):
+        with tempfile.TemporaryDirectory() as d:
+            job = fpl_refresh.AfterRunJob(Path(d))
+            proc = unittest.mock.Mock()
+            proc.poll.return_value = None
+            with unittest.mock.patch.object(ar, "pending", return_value=[]), \
+                    unittest.mock.patch.object(fpl_refresh.subprocess, "Popen", return_value=proc) as popen:
+                self.assertFalse(job.start_if_due(now=1000.0))
+                popen.assert_not_called()
+            with unittest.mock.patch.object(ar, "pending", return_value=[dict(zone="Alcaz Prison")]), \
+                    unittest.mock.patch.object(fpl_refresh.subprocess, "Popen", return_value=proc) as popen:
+                self.assertFalse(job.start_if_due(now=1000.0 + job.LOOK_S - 1))
+                self.assertTrue(job.start_if_due(now=1000.0 + job.LOOK_S))
+                self.assertFalse(job.start_if_due(now=1000.0 + 3 * job.LOOK_S))
+                self.assertEqual(popen.call_count, 1)
+                self.assertIn("--auto", popen.call_args[0][0])
+            with unittest.mock.patch.object(fpl_refresh.subprocess, "run"):
+                job.stop()
+            proc.terminate.assert_called_once()
+            self.assertFalse(job.running())
+
+
+if __name__ == "__main__":
+    unittest.main()

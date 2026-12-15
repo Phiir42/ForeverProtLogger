@@ -5,6 +5,15 @@
 `switch_thresholds.py`, `defensive_thresholds.py`, `advice_vs_play.py` and `wisdom_plan.py` read their common flags,
 load the export or logs and write the report through `pipeline/replay_experiment.py`. Flags and output are unchanged.
 
+## 2026-12-15: Report after each dungeon run
+
+`pipeline/after_run.py` compares each finished dungeon run with the forecast and the planner built from the
+sessions before it (`holdout_runs.run_rows`, limited by `sources` to those two predictions), and writes
+`inputs/auto/after-run.md`. The watcher runs it while no save waits (`fpl_refresh.AfterRunJob`) and stops it when
+one arrives. Each run's rows are kept, and the stat errors measured on all of them are written to
+`inputs/auto/weight-errors.json`, which `encounter_scores.measured_errors` reads in place of `WEIGHT_ERROR` for stats
+with 20 or more band samples. `holdout_runs` measures the share of the healer's pool spent on you (`healer`).
+
 ## 0.5.110
 
 Saved snapshots share a section with the next snapshot when the two differ only in a spell's cooldown state, an

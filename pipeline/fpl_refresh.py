@@ -856,10 +856,56 @@ def code_revision():
     return " ".join(result.stdout.split()) if result.returncode == 0 else None
 
 
+class AfterRunJob:
+    """after_run.py --auto as a child process, started while no save waits to be built and stopped when one
+    arrives, so the comparison never delays the tables. A stopped comparison starts over at the next quiet moment."""
+
+    LOOK_S = 300              # seconds between looks for a finished run without a report
+
+    def __init__(self, work=None):
+        self.work, self.proc, self.looked = work or WORK, None, -self.LOOK_S
+
+    def running(self):
+        return self.proc is not None and self.proc.poll() is None
+
+    def stop(self):
+        if not self.running():
+            return
+        if os.name == "nt":       # the comparison's worker processes are the child's children
+            try:
+                subprocess.run(["taskkill", "/PID", str(self.proc.pid), "/T", "/F"], capture_output=True,
+                               creationflags=NO_WINDOW, timeout=60)
+            except (OSError, subprocess.SubprocessError):
+                pass
+        self.proc.terminate()
+        try:
+            self.proc.wait(30)
+        except subprocess.TimeoutExpired:
+            self.proc.kill()
+        self.proc = None
+
+    def start_if_due(self, now=None):
+        now = time.monotonic() if now is None else now
+        if self.running() or now - self.looked < self.LOOK_S:
+            return False
+        self.looked = now
+        import after_run
+        if not after_run.pending(self.work):
+            return False
+        log = self.work / "after-run.log"
+        out = log.open("ab")
+        self.proc = subprocess.Popen([PY, str(ROOT / "pipeline" / "after_run.py"), "--auto"], cwd=ROOT, stdout=out,
+                                     stderr=subprocess.STDOUT, creationflags=NO_WINDOW,
+                                     env={**os.environ, "PYTHONIOENCODING": "utf-8"})
+        out.close()
+        return True
+
+
 def watch(sv, interval, refine, deploy=True):
     """Refresh after each save: the file's modification time changed and then held still for one interval.
     The saved state names the code that built the tables, so a watcher started on changed code refreshes the
-    current save again."""
+    current save again. While nothing waits to be built, finished dungeon runs get their after-run report
+    (AfterRunJob)."""
     state = WORK / "state.json"
     settings = dict(sv=str(Path(sv).resolve()), refine=refine, deploy=deploy, code=code_revision())
     seen, failures = None, NO_FAILURES
@@ -867,8 +913,11 @@ def watch(sv, interval, refine, deploy=True):
     cfg = fe.load_constants()
     cfg["paths"]["saved_variables"] = sv
     pending = handled = None
+    after = AfterRunJob()
     while True:
         version = file_version(sv)
+        if version and version[0] != seen:
+            after.stop()
         if version and version[1:] != identity:
             identity = version[1:]
             settings.update(size=version[1], file_id=version[2])
@@ -886,6 +935,10 @@ def watch(sv, interval, refine, deploy=True):
                 pass
             except Exception as exc:
                 write_status([f"Cannot update procs from the native logs. {exc}"])
+            try:
+                after.start_if_due()
+            except Exception as exc:                           # the report is optional; the watcher keeps going
+                print(f"Cannot start the after-run report. {exc}", file=sys.stderr, flush=True)
         time.sleep(interval)
 
 
