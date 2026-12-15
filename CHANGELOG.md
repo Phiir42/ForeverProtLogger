@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-12-15: Enemies that die from damage in Wisdom replays
+
+- `pull_sim_report.finite_encounter` lets each recorded enemy with a killing blow die from damage (its logged
+  damage taken as health, everyone else's damage at its recorded times), and `wisdom_plan.py --finite` uses it, so
+  running out of mana lengthens a pull. Your recorded casts replay within 0.6 s a pull; the Wisdom plan results are
+  in docs/parser-validation.md, "Banking mana with Seal of Wisdom".
+
 ## 2026-12-15: the refresh builds from a copy of the save
 
 - `fpl_refresh.refresh` copies the SavedVariables to `inputs/auto/save-copy/` at the start and every step reads the copy;

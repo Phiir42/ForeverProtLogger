@@ -1050,7 +1050,10 @@ advice's mana from pull to pull as `pull_alternatives.py` does and counting the 
 while mana is under a share of maximum, then Seal of Fury, or the seal kept until mana reaches a higher share,
 optionally only while one or two enemies are engaged. Mana carries from pull to pull. A pull that would open below
 both its recorded mana and `--reserve` of maximum (0.40, `pull_alternatives.RESERVE`) waits for it at `--rate` of
-maximum per second (0.05); `--reserve 0` lets every pull open at whatever mana the plan left. With `--inputs`, a
+maximum per second (0.05); `--reserve 0` lets every pull open at whatever mana the plan left. `--finite` makes
+the enemies that died in the recording die from damage instead (`pull_sim_report.finite_encounter`), so a pull
+where you deal less damage lasts longer and you take more swings; the report then compares your recorded casts'
+replayed length with the recorded one. With `--inputs`, a
 replay export, `--sv` its SavedVariables, `--rotation-data` the installed RotationData.lua, `--runs` trials per
 run (10) and `--history` the dungeon history, it writes one `--rows` file. Without `--inputs`, `--rows` takes the
 row files and the report goes to `--out` or the screen. Results:
