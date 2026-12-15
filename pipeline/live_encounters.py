@@ -203,6 +203,9 @@ def healer_runs(cases, policy, seed, runs=2, scale=1.0):
 
 
 def measure(cases, key, mana_value, runs, seed, below=None):
+    """The weighted means of one (order, reserve) over the cases, runs trials each from seed: damage taken, seconds,
+    threat and its value net of mana, damage per second, lowest health and, when every case has a modeled healer, the
+    survival cost in the healer's mana with its standard error."""
     order, reserve = key
     policy = replay.policy_for(order, reserve, cases[0][1][0].spells)
     policy.below = below or {}
@@ -247,6 +250,9 @@ def measure(cases, key, mana_value, runs, seed, below=None):
 
 
 def compare(cases, choice, mana_value, confirm, runs=TRIALS, recorded=None):
+    """Choose the band's order: the best variant of the current choice in both of two independent batches, else the
+    current choice. Orders tied in both batches are replayed on the recorded pulls (recorded_tiebreak) when given.
+    The pick is then checked by removing each spell in turn and confirmed with confirm runs."""
     spells = cases[0][1][0].spells
 
     @lru_cache(maxsize=None)

@@ -430,6 +430,9 @@ def blessing_swaps(snap, data):
 
 
 def learned_auras(snap):
+    """{aura name: (spell ID, stat, points)} for the learned auras the gear model values: Devotion Aura as armor, a
+    resistance aura the model scores as that resistance, and Retribution Aura as one point. The points come from the
+    spell's tooltip."""
     result = {}
     for name, spell in fe.spellbook(snap).items():
         if not spell.get("spell_id") or not name.endswith(" Aura"):

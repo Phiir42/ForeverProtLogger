@@ -65,6 +65,8 @@ def linked_slots(slots, worn):
 
 
 def leaders(results):
+    """The results kept for the next step of the search: the BEAM_PER_GOAL best distinct plans for each goal. Two
+    plans that swap the same items between paired slots count once."""
     keep = set()
     for goal in GOALS:
         ranked = sorted((i for i, (_, m) in enumerate(results) if goal in m),
@@ -187,6 +189,9 @@ def compare_copies(goal, plan, metrics, candidates):
 
 
 def best_plan(model, data, inputs, pulls, inventory):
+    """{the balanced (or damage) goal's plan, tested and excluded counts, objectives: each goal's plan, selected item
+    links}: the best swaps from the inventory for each goal in GOALS over the given pulls. A goal is left out when
+    the pulls cannot score it."""
     worn = {r["slot"]: r for r in data["items"].get("equipped") or []}
     # The character sheet excludes item uses. Each option's net stats include only the change in uses.
     uses = mm.plus(*(mm.use_effect_stats(item, inputs["ASSUMPTIONS"]) for item in worn.values()))

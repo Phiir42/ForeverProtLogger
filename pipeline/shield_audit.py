@@ -10,6 +10,8 @@ LF, BULWARK = "Light's Fury", "Templar's Bulwark"
 
 
 def measure(events, me):
+    """(counts, payments, grants by zone and level) from one combat log for Light's Fury and Templar's Bulwark:
+    grants, their pairing with Seal of Fury hits, absorbed amounts and the mana each cast paid."""
     counts = Counter()
     last_hit = last_cast = last_refund = last_payment = None
     payments = defaultdict(Counter)

@@ -83,6 +83,9 @@ def sheet_value(data, key):
 
 
 def encounter_inputs(model_module, data, fight_overrides):
+    """The model inputs for one encounter: the export's buff-independent inputs with the fight overrides applied to
+    the section that has each key, the creature type shares and the item effect rates. Raises ValueError for an
+    unknown override."""
     inputs, _, _ = model_modes.merged(model_module, data, "buff_independent")
     if data.get("_block_response"):
         inputs["FIGHT"]["block_response"] = data["_block_response"]
