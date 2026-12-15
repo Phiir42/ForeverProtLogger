@@ -1,5 +1,17 @@
 # parse_combatlog.py vs the stat-weight doc (2026-12-08)
 
+## Power Word: Shield in Maraudon, 15 December 2026
+
+In snapshot 201's 66 replayed pulls, SPELL_ABSORBED credited another player's Power Word: Shield with
+7,501 melee and 1,650 other damage absorbed on 12 pulls. On those pulls, the log showed 23,866 melee
+damage taken and 100 trials per pull predicted 32,923. On the other 54 pulls the log showed 169,546
+and the simulation predicted 169,523. Aggregate agreement can hide errors in individual pulls.
+
+With 3,390 enemy swing outcomes fixed and 109 full absorbs still subject to a block roll, the replay
+predicted 32,256 and 175,880 melee damage in the two groups. The shield explains part of the discrepancy.
+The recorded amounts depend on the actual attacks and the shield remaining at each hit. They cannot tell
+us how much a different character would absorb. The new attribution left every existing replay field unchanged.
+
 ## Recorded mana returns in Maraudon, 15 December 2026
 
 With snapshot 201, the ordinary replay rolled Shield Specialization, Seal of Wisdom and Judgement of Wisdom.

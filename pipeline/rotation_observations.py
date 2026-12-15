@@ -151,13 +151,24 @@ def _hammer_start(e, me, pending, cast):
     return None
 
 
-def shield_absorb(e, me):
+OWN_SHIELDS = ("Light's Fury", "Templar's Bulwark")
+
+
+def player_absorb(e, me):
     """SPELL_ABSORBED has a three-field attack spell prefix only on non-melee damage."""
     if e.ev != "SPELL_ABSORBED" or e.dst != me:
         return None
     for i in (9, 12):
-        if len(e.row) > i + 7 and e.row[i] == me and e.row[i+5] in ("Light's Fury", "Templar's Bulwark"):
-            return e.row[i+5], pc.log_num(e.row[i+7]), i == 9
+        if len(e.row) > i + 7 and (e.row[i] or "").startswith("Player-"):
+            return e.row[i], e.row[i+5], pc.log_num(e.row[i+7]), i == 9
+    return None
+
+
+def shield_absorb(e, me):
+    """Only the player's own modeled shields can spend the simulated pools."""
+    absorb = player_absorb(e, me)
+    if absorb and absorb[0] == me and absorb[1] in OWN_SHIELDS:
+        return absorb[1:]
     return None
 
 
@@ -332,10 +343,15 @@ class _Pull:
                 if maximum != (caps[-1][1] if caps else events["player_max_hp"]):
                     events.setdefault("hp_changes", []).append((t, maximum))
                 events["lowest_share"] = min(events.get("lowest_share", 1), hp / maximum)
-        absorb = shield_absorb(e, me)
+        absorb = player_absorb(e, me)
         if absorb and source_hostile:
-            name, value, melee = absorb
-            events["absorbs"].append(dict(t=t, name=name, amount=value, melee=melee, target=e.src))
+            source, name, value, melee = absorb
+            if source != me:
+                # External absorbs explain replay error but cannot predict the next shield.
+                totals = events.setdefault("external_absorbs", {}).setdefault(name, dict(melee=0, other=0))
+                totals["melee" if melee else "other"] += value
+            elif name in OWN_SHIELDS:
+                events["absorbs"].append(dict(t=t, name=name, amount=value, melee=melee, target=e.src))
         if cast:
             events["casts"].append(dict(cast, t=t))
         if aura:

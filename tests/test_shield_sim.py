@@ -97,7 +97,9 @@ class Shields(unittest.TestCase):
                      suffix=(*unit(ME), 1310927, "Light's Fury", 2, 15, 90, "nil")),
                  row(4, "SPELL_ABSORBED", MOB, ME, spell=(3, "Fire", 4),
                      suffix=(*unit(ME), 1311015, ps.BULWARK, 2, 50, 90, "nil")),
-                 row(5, "SPELL_ABSORBED", MOB, ME, suffix=(*unit(ALLY), 1311015, ps.BULWARK, 2, 90, 90, "nil"))]
+                 row(5, "SPELL_ABSORBED", MOB, ME, suffix=(*unit(ALLY), 1311015, ps.BULWARK, 2, 90, 90, "nil")),
+                 row(6, "SPELL_ABSORBED", MOB, ME, spell=(3, "Fire", 4),
+                     suffix=(*unit(ALLY), 10899, "Power Word: Shield", 2, 20, 90, "nil"))]
         saved = dict(log=LOG, index=1, start="2026-12-10T12:00:03.000", zone="Dungeon")
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / LOG
@@ -107,6 +109,8 @@ class Shields(unittest.TestCase):
         self.assertEqual(t["carry_in"]["auras"][0]["pool"], 60)
         self.assertEqual(ro.other_hits(t), ((1, 65),))
         self.assertEqual([x["amount"] for x in t["absorbs"]], [15, 50])
+        self.assertEqual(t["external_absorbs"], {ps.BULWARK: dict(melee=90, other=0),
+                                                 "Power Word: Shield": dict(melee=0, other=20)})
 
     def test_spell_misses_are_not_damage_and_a_full_absorb_is_restored_once(self):
         t = trace()

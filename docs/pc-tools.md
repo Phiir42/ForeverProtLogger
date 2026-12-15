@@ -615,6 +615,12 @@ hit, crit or crushing blow. Blocked crits remain uncertain. The report compares 
 self-healing with the normal replay. The JSON stores `swing_check` per pull. This check uses
 observed outcomes and cannot evaluate a different loadout or priority.
 
+The validation report lists damage absorbed by other players' shields from hostile NPC attacks. The JSON
+stores each spell's melee and other totals in `external_absorbs`. A pull with both an external shield and
+Templar's Bulwark counts once in the other-player group. The simulator does not grant these observed absorbs
+to a different loadout. The fixed mana check replays logged net Shield Specialization and Wisdom returns
+to isolate spending and passive regeneration.
+
 For `--validate`, `--history` selects a dungeon history file (default `inputs/auto/dungeon-history.json`).
 The report identifies dual wielders from other sessions with swing counts. It excludes all sessions
 represented by the export's unskipped pulls. If any of those log names cannot be parsed, or no

@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026-12-15: shields from other players
+
+The validation report separates pulls with another player's shield and shows how much melee and other
+damage each shield absorbed. The simulator leaves these observed amounts out of gear and rotation comparisons.
+
 ## 2026-12-15: recorded Wisdom returns in the mana diagnostic
 
 The fixed mana check now replays net Wisdom returns alongside Shield Specialization refunds. The ordinary

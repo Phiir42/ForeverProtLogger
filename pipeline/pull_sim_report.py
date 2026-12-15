@@ -977,6 +977,7 @@ def validate(data, db, consts, paths, formulas=True, runs=200, seed=0, which="re
                         exclusion=reason, log_min=low,
                         simulated_min=lowest),
             fixed_refund_mana=fixed.mana_end, mana_exclusion=obs["mana_exclusion"],
+            external_absorbs=trace.get("external_absorbs", {}),
             rows=compare(obs, results, setup, encounter, start),
             notes=row["notes"] + [f"{name} is unmodeled" for name in obs["other_absorb"] if name != ps.BULWARK],
             other_damage=obs["damage"]["other"], other_taken=obs["other"], other_absorbs=obs["other_absorb"],
@@ -1052,15 +1053,27 @@ def validation_lines(result, name):
         mana = f"{e['log']:,.0f}" if e["log"] is not None else "n/a"
         lines.append(f"| {p['index']} | {p['seconds']:.0f} | {p['enemies']} | {t['log']:,.0f} | {cell(t)} | "
                      f"{m['log']:,.0f} | {cell(m)} | {mana} | {cell(e)} |")
-    if any(p.get("other_absorbs") for p in done):
+    external = [p for p in done if p.get("external_absorbs")]
+    if external:
+        lines += ["", "### Shields from other players", "",
+                  "The replay leaves these absorbs out. The log reports damage after these shields.",
+                  "", "| Shield | Pulls | Melee absorbed | Other damage absorbed |", "|---|---:|---:|---:|"]
+        for name in sorted({n for p in external for n in p["external_absorbs"]}):
+            values = [p["external_absorbs"][name] for p in external if name in p["external_absorbs"]]
+            lines.append(f"| {name} | {len(values)} | {sum(v['melee'] for v in values):,.0f} | "
+                         f"{sum(v['other'] for v in values):,.0f} |")
+    if external or any(p.get("other_absorbs") for p in done):
         lines += ["", "### Melee damage by absorb coverage", "",
                   "| Bulwark or other shield observed | Pulls | Log | Simulated | Bias | Typical error | Simulated variation |",
                   "|---|---:|---:|---:|---:|---:|---:|"]
-        for flag in (True, False):
-            group = [p for p in done if bool(p.get("other_absorbs")) == flag]
+        for label, group in (
+            ("Other player", external),
+            ("Own or unattributed", [p for p in done if p.get("other_absorbs") and not p.get("external_absorbs")]),
+            ("None observed", [p for p in done if not (p.get("other_absorbs") or p.get("external_absorbs"))]),
+        ):
             row = summarize(group).get("Melee damage taken")
             if row and row["log"] and row["expected_error"] is not None:
-                lines.append(f"| {'Yes' if flag else 'No'} | {len(group)} | {row['log']:,.0f} | {row['sim']:,.0f} | "
+                lines.append(f"| {label} | {len(group)} | {row['log']:,.0f} | {row['sim']:,.0f} | "
                              f"{row['bias']:+.1%} | {row['error']:.1%} | {row['expected_error']:.1%} |")
     kinds = Counter()
     for p in done:
