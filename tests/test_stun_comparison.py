@@ -2,6 +2,7 @@
 from dataclasses import replace
 from types import SimpleNamespace
 import unittest
+from unittest import mock
 
 import checkout_paths  # noqa: F401
 import pull_sim as ps
@@ -33,11 +34,23 @@ class StunComparison(unittest.TestCase):
         earlier = one(self.sheet, replace(encounter, max_seconds=4.99), casts=[(0, ps.JUSTICE, 1)])
         self.assertEqual(earlier.by_mob[1]["swings"], 0)
 
-    def test_stun_neither_postpones_an_attack_already_due_later_nor_changes_recorded_times(self):
-        fixed = ps.Encounter(mobs=mobs(swing_times=(1, 3, 5)), max_seconds=7)
-        r = one(self.sheet, fixed, casts=[(0, ps.JUSTICE, 0)])
-        self.assertEqual(r.counts["swings_in"], 3)
-        self.assertFalse(one(self.sheet, fixed, policy=ps.Priority([ps.JUSTICE])).casts)
+    def test_stun_delays_recorded_actions_and_keeps_their_gaps(self):
+        fixed = ps.Encounter(mobs=mobs(swing_times=(1, 3, 5), other_hits=((2, 50),)), max_seconds=20)
+        with mock.patch.object(ps, "JUSTICE_MISS", 0), mock.patch.object(ps, "JUSTICE_HALF", 0):
+            r = one(self.sheet, fixed, casts=[(0, ps.JUSTICE, 0)])
+            self.assertEqual((r.counts["swings_in"], r.counts["stuns"]), (3, 1))
+            self.assertGreater(r.taken["other"], 0)
+            # The first swing comes on release at 5 s and the next two 2 s apart after it.
+            short = one(self.sheet, replace(fixed, max_seconds=8.5), casts=[(0, ps.JUSTICE, 0)])
+            self.assertEqual(short.counts["swings_in"], 2)
+            self.assertGreater(short.taken["other"], 0)
+            self.assertEqual(one(self.sheet, replace(fixed, max_seconds=5.5), casts=[(0, ps.JUSTICE, 0)])
+                             .taken["other"], 0)
+            self.assertTrue(one(self.sheet, fixed, policy=ps.Priority([ps.JUSTICE])).casts)
+            # A recorded stun is already in the logged times, so a replayed cast on that enemy changes nothing.
+            logged = replace(fixed, mobs=mobs(swing_times=(1, 3, 5), stuns=((0, 5),)))
+            self.assertEqual(one(self.sheet, replace(logged, max_seconds=5.5), casts=[(0, ps.JUSTICE, 0)])
+                             .counts["swings_in"], 3)
         slow = ps.Encounter(mobs=mobs(speed=60), max_seconds=6)
         # Seed zero puts the first swing at 14.28 seconds.
         self.assertEqual(one(self.sheet, slow, casts=[(0, ps.JUSTICE, 0)]).counts["swings_in"], 0)

@@ -19,8 +19,10 @@ local KEEP_PULLS = 20
 local FURY, CRUSADER, WISDOM = "Seal of Fury", "Seal of the Crusader", "Seal of Wisdom"
 local SHIELD, GROUND, JUDGE, SWIFT = "Holy Shield", "Consecration", "Judgement", "Swift Judgement"
 local STRIKE, HAMMER, EXORCISM = "Holy Strike", "Hammer of Wrath", "Exorcism"
+local JUSTICE = "Hammer of Justice"
 local SEALS = { [FURY] = true, [CRUSADER] = true, [WISDOM] = true }
-local NEEDS_TARGET = { [JUDGE] = true, [SWIFT] = true, [STRIKE] = true, [HAMMER] = true, [EXORCISM] = true }
+local NEEDS_TARGET = { [JUDGE] = true, [SWIFT] = true, [STRIKE] = true, [HAMMER] = true, [EXORCISM] = true,
+    [JUSTICE] = true }
 local WHEN = {
     [CRUSADER] = "Judgement missing",
     [WISDOM] = "recover mana",
@@ -32,6 +34,7 @@ local WHEN = {
     [STRIKE] = "when ready",
     [HAMMER] = "target under 20%",
     [EXORCISM] = "Undead or Demon",
+    [JUSTICE] = "stun your target",
 }
 
 -- The orders rotation_report.py chose for Zul'Farrak at level 48 (snapshot #22, 9 December 2026,

@@ -12,6 +12,19 @@ STRIKE, SHIELD, GROUND = "Holy Strike", "Holy Shield", "Consecration"
 JUDGE, SWIFT = "Judgement", "Swift Judgement"
 HAMMER, GRAVE = "Hammer of Wrath", "Touch of the Grave"
 JUSTICE = "Hammer of Justice"
+# Hammer of Justice on enemies, logs of 7 November to 14 December (docs/parser-validation.md, "Hammer of Justice
+# and Turn Undead"). Of 225 casts, 9 met an immune target (bosses and a few named enemies) and 5 of the other 216
+# missed or were reflected. From level 40 on, 49 stuns ran until removed rather than until the target died: 39
+# lasted the rank's full time and 10 half of it, for reasons the logs do not show. A stunned enemy swung 0 times
+# in 211 stuns and first swung a median 0.15 s after release (122 stuns); a caster began its next cast a median
+# 0.8 s after release (114), and 106 of 109 casts in progress when the stun landed never finished.
+JUSTICE_MISS = 5 / 216
+# Turn Undead rank 2 (tooltip, snapshot 179): 50 mana, 1.3 s cast, 30 s cooldown; the targeted undead flees for up
+# to 15 s, damage may end it, one target at a time. The logs hold 2 casts (12 November, Shadowfang Keep: 7.6 s
+# and 10.0 s), too few to measure when damage ends it. The model ends it at the next recorded hit on that enemy
+# from anyone else and keeps your own attacks off it, which is the most a fear can be worth to you.
+TURN = "Turn Undead"
+JUSTICE_HALF = 10 / 49
 EXORCISM = "Exorcism"
 # Instant spell, 1.5 / 3.5. Rank 4 tooltips change by 55 over 128 Holy power
 # at level 49. The two recorded rank 3 critical hits did 1.5 times normal damage.
@@ -140,8 +153,9 @@ class Spell:
     tick: float | None = None
     extra_tick: float | None = None
     cast_time: float = 0.0
-    stun_seconds: float | None = None  # conditional effect on generated swings, zero for a failed stun
+    stun_seconds: float | None = None  # Hammer of Justice's full stun; None leaves a replayed cast without effect
     holy_range: tuple | None = None  # Exorcism damage at zero Holy power
+    flee_seconds: float | None = None  # Turn Undead's longest fear
 
 
 @dataclass(frozen=True)
@@ -597,10 +611,12 @@ class Priority:
     Consecration only when none is on the ground.
 
     reserve maps an ability to the mana that must remain after casting it. min_targets maps an ability to the
-    number of engaged enemies it needs."""
+    number of engaged enemies it needs. below maps an ability to the share of maximum health you must be under
+    for it to go out (only in a run that tracks your health)."""
 
-    def __init__(self, order, reserve=None, refresh_window=0.0, min_targets=None, not_before=None):
+    def __init__(self, order, reserve=None, refresh_window=0.0, min_targets=None, not_before=None, below=None):
         self.order = tuple(order)
+        self.below = below or {}
         self.reserve = reserve or {}
         self.refresh_window = refresh_window
         self.min_targets = min_targets or {}
@@ -621,6 +637,8 @@ class Priority:
             return False
         need = self.min_targets.get(name, self.min_targets.get(family, 0))
         if need and sim.engaged < need:
+            return False
+        if name in self.below and (sim.health is None or sim.health >= self.below[name] * sim.max_hp):
             return False
         seal = sim.seal if sim.seal_end > now + EPS else None
         judged = sim.crusader_on_target()

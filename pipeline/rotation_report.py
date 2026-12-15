@@ -24,6 +24,7 @@ from rotation_search import Action, DEFAULT_GCD, RotationRules, best_incumbent, 
 FURY, CRUSADER, WISDOM = "Seal of Fury", "Seal of the Crusader", "Seal of Wisdom"
 STRIKE, SHIELD, GROUND = "Holy Strike", "Holy Shield", "Consecration"
 JUDGE, SWIFT, HAMMER, EXORCISM = "Judgement", "Swift Judgement", "Hammer of Wrath", "Exorcism"
+JUSTICE = "Hammer of Justice"
 CORE = {FURY, CRUSADER, WISDOM, STRIKE, SHIELD, GROUND, JUDGE, SWIFT, HAMMER}
 
 
@@ -1042,6 +1043,11 @@ def complete_profiles(result, character, enemies=None, sessions=None, *, cumulat
             # Last, so it never displaces a measured ability, and left out where the finite health
             # comparison found that its cast raises damage taken past the survival tolerance.
             order.append(HAMMER)
+        # Hammer of Justice on your target where live_encounters.justice_check placed it. Its "low" place needs
+        # your health in the addon, which the order cannot carry, so it stays out of the table.
+        justice = (band.get("event") or {}).get("justice")
+        if justice and justice["place"] in ("first", "early", "last") and JUSTICE in character.spells:
+            order = list(live_encounters.with_justice(tuple(order), justice["place"]))
         names = [label] if label != "Single boss" else [n for n in profiles if not ATTACKERS.fullmatch(n)]
         for name in names:
             base = profiles.get(name) or dict(pulls=[], theory=True, model_seconds=band["seconds"],
