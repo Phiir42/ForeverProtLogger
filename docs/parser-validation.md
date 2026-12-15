@@ -9,6 +9,24 @@ The latest comparisons appear first. The [archive index](#archive-index) lists e
 - [12 December 2026](validation/2026-12-12.md)
 - [8 to 11 December 2026](validation/2026-12-08-to-11.md)
 
+## Redoubt charges identify hidden blocks, 15 December 2026
+
+With a spike response somewhere in the pull, 719 fully absorbed swings
+had no other visible block or full absorb on any enemy within 120 ms.
+Of the 189 followed by a Redoubt charge loss within 120 ms, all had
+independent evidence from a spike or Holy Shield, 126 before the latest
+Maraudon session and 63 in it. Another 110 had independent evidence
+without a charge loss. Absence of a charge loss cannot rule out a block.
+An aura removal alone can be expiration and is excluded.
+
+On 1,216 pulls, 298 more blocks in 141 pulls met the charge test without
+a damage response. All were in pulls without a recorded spike. Their
+longest delay was 26 ms. Counting them raised the observed total from
+12,128 to 12,426 against 12,579.88 simulated blocks in the 200-trial
+comparison. Bias fell from +3.73% to +1.24%. Mean absolute error fell
+from 2.150 to 2.109 blocks per pull. This corrects the observed count.
+The ordinary simulation never reads those charge events to decide a roll.
+
 ## Talent triggers on special attacks, 15 December 2026
 
 For each incoming ability, exclude another attack within 60 ms on

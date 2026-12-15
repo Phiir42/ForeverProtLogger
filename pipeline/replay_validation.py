@@ -72,8 +72,8 @@ def observed(trace, setup):
         totals[row["name"]] += row["amount"]
     other_absorb = sorted({a["name"] for a in [*trace["carry_in"]["auras"], *trace["aura_events"]]
                            if a["name"] in OTHER_ABSORBS})
-    # A block whose remainder Light's Fury absorbed whole is logged as absorbed. The shield spike and Holy Shield
-    # still answer it, which is how it is counted here.
+    # A full absorb hides a block. Spike and Holy Shield damage or an isolated
+    # Redoubt charge loss can identify it.
     hidden = len(hidden_blocks(trace))
     full_blocks = missed.get("BLOCK", 0) + hidden
     # Reckoning's extra attacks land in the same instant as the swing that releases them.

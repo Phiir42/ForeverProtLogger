@@ -73,6 +73,21 @@ class Grouping(unittest.TestCase):
         self.assertEqual(se.replay.hidden_blocks(trace), set())
         self.assertEqual(se.enemy_log(trace)["a"]["Blocks"], 1)
 
+    def test_redoubt_charge_loss_only_identifies_isolated_absorbs(self):
+        hit = dict(target="a", event="SWING_MISSED", miss_type="ABSORB", t=1, order=3)
+        loss = dict(name="Redoubt", event="removed_dose", t=1.12, order=4)
+        trace = dict(incoming=[hit], damage=[], aura_events=[loss])
+        self.assertEqual(se.replay.hidden_blocks(trace), {0})
+        self.assertEqual(se.enemy_log(trace)["a"]["Blocks"], 1)
+        for other in (dict(hit, target="b", t=.88), dict(hit, t=1.12, miss_type="BLOCK")):
+            self.assertEqual(se.replay.hidden_blocks(dict(trace, incoming=[hit, other])), set())
+        spell = dict(hit, event="SPELL_MISSED", target="b", t=1.01)
+        self.assertEqual(se.replay.hidden_blocks(dict(trace, incoming_damage=[spell])), set())
+        for change in (dict(t=1.121), dict(t=1, order=2), dict(event="removed"), dict(name="Other")):
+            self.assertFalse(se.replay.hidden_blocks(dict(trace, aura_events=[dict(loss, **change)])))
+        trace["damage"].append(dict(name="Mithril Shield Spike", target="a", t=1.01))
+        self.assertEqual(se.enemy_log(trace)["a"]["Blocks"], 1)
+
     def test_enemy_log_counts_a_hidden_block(self):
         trace = dict(
             damage=[dict(name="Mithril Shield Spike", target="g1", t=3.02)],

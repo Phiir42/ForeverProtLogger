@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026-12-15: Blocks hidden by absorbs
+
+Replay validation counts a Redoubt charge loss after a fully absorbed
+swing when no other attack could account for it in the response window.
+
 ## 2026-12-15: Talent triggers on special attacks
 
 Historical validation rolls Reckoning on eligible special blocks and

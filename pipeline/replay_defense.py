@@ -11,6 +11,38 @@ import rotation_observations as observations
 
 
 NO_ROLL = ("IMMUNE", "EVADE")   # logged miss types of a swing that never reached the hit table
+# 343 visible blocks in Zul'Farrak established the parser's response window.
+# The same limit for Holy Shield and Redoubt is a judgement.
+BLOCK_WINDOW_MS = 120
+
+
+def _block_candidates(trace):
+    for i, hit in enumerate(trace["incoming"]):
+        if hit.get("blocked") or hit.get("miss_type") in ("BLOCK", "ABSORB"):
+            yield i, hit
+    for hit in trace.get("incoming_damage", ()):
+        if hit["event"] not in observations.SWING_EVENTS and (hit.get("blocked") or hit.get("miss_type") in ("BLOCK", "ABSORB")):
+            yield None, hit
+
+
+def _charge_blocks(trace, hidden):
+    """A charge loss has no attacker ID. Exclude overlapping candidates from any enemy."""
+    losses = [(round(a["t"] * 1000), a.get("order")) for a in trace.get("aura_events", ())
+              if a["name"] == "Redoubt" and a["event"] == "removed_dose"]
+    if not losses:
+        return
+    # Every one of 189 isolated absorbs followed by a charge loss in pulls
+    # with a spike also had an independent spike or Holy Shield response.
+    times = sorted(round(hit["t"] * 1000) for _, hit in _block_candidates(trace))
+    for i, hit in enumerate(trace["incoming"]):
+        if i in hidden or hit.get("miss_type") != "ABSORB":
+            continue
+        at = round(hit["t"] * 1000)
+        if bisect_left(times, at + BLOCK_WINDOW_MS + 1) - bisect_left(times, at - BLOCK_WINDOW_MS) != 1:
+            continue
+        if any(0 <= t - at <= BLOCK_WINDOW_MS and
+               (t > at or (order is not None and "order" in hit and order > hit["order"])) for t, order in losses):
+            hidden.add(i)
 
 
 def hidden_blocks(trace):
@@ -18,16 +50,10 @@ def hidden_blocks(trace):
     targets = {e["target"] for e in trace["incoming"] if e.get("miss_type") == "ABSORB"}
     if not targets:
         return set()
-    # The parser's spike window (pulls.spike_after_block_s) is 120 ms, measured on 343 visible
-    # blocks in Zul'Farrak. Using the same limit for Holy Shield is a judgement.
     candidates = defaultdict(list)
-    for i, hit in enumerate(trace["incoming"]):
-        if hit["target"] in targets and (hit.get("blocked") or hit.get("miss_type") in ("BLOCK", "ABSORB")):
+    for i, hit in _block_candidates(trace):
+        if hit.get("target") in targets and (i is not None or hit.get("miss_type") != "ABSORB"):
             candidates[hit["target"]].append((hit, i))
-    for hit in trace.get("incoming_damage", ()):
-        if (hit["event"] not in observations.SWING_EVENTS and hit.get("target") in targets
-                and (hit.get("blocked") or hit.get("miss_type") == "BLOCK")):
-            candidates[hit["target"]].append((hit, None))
     # A visible block (including a special) takes priority. Each block can cause both kinds
     # of response, but cannot account for two responses of the same kind.
     times = {}
@@ -43,7 +69,7 @@ def hidden_blocks(trace):
             continue
         at = round(answer["t"] * 1000)
         match = None
-        for index in range(bisect_left(times[target], at - 120), len(times[target])):
+        for index in range(bisect_left(times[target], at - BLOCK_WINDOW_MS), len(times[target])):
             if times[target][index] > at:
                 break
             hit, i = candidates[target][index]
@@ -62,6 +88,7 @@ def hidden_blocks(trace):
             used.add(key)
             if i is not None:
                 hidden.add(i)
+    _charge_blocks(trace, hidden)
     return hidden
 
 
@@ -151,20 +178,16 @@ def unblocked_absorbs(trace, hidden):
     if not spikes:
         return set()
     hits = defaultdict(list)
-    for hit in trace["incoming"]:
-        if hit.get("blocked") or hit.get("miss_type") in ("BLOCK", "ABSORB"):
-            hits[hit["target"]].append(round(hit["t"] * 1000))
-    for hit in trace.get("incoming_damage", ()):
-        if hit["event"] not in observations.SWING_EVENTS and (hit.get("blocked") or hit.get("miss_type") in ("BLOCK", "ABSORB")):
-            hits[hit["target"]].append(round(hit["t"] * 1000))
+    for _, hit in _block_candidates(trace):
+        hits[hit.get("target")].append(round(hit["t"] * 1000))
     unblocked = set()
     for i, hit in enumerate(trace["incoming"]):
         if i in hidden or hit.get("miss_type") != "ABSORB":
             continue
         at = round(hit["t"] * 1000)
-        if at + 120 > round(trace["length"] * 1000):
+        if at + BLOCK_WINDOW_MS > round(trace["length"] * 1000):
             continue
-        if sum(abs(t - at) <= 120 for t in hits[hit["target"]]) == 1:
+        if sum(abs(t - at) <= BLOCK_WINDOW_MS for t in hits[hit["target"]]) == 1:
             unblocked.add(i)
     return unblocked
 
