@@ -6,6 +6,12 @@ Forever client. Install the addon with `.\tools\deploy.ps1`, type `/reload`,
 and go through the list. Mark each item with the date and what you saw, or
 write down what was wrong.
 
+## 0.5.110
+
+- [ ] After the first login or `/reload` on 0.5.110, wait 10 seconds out of combat, then `/reload` again. The saved
+  file (`WTF\Account\<account>\SavedVariables\ForeverProtLogger.lua`) should be about 1.3 MB smaller, the next
+  refresh should build its tables as before, and `/fpl` should show no Lua error.
+
 ## 0.5.109
 
 - [ ] In a pull with the objective on Auto and Holy Shield ready but not the Next ability, drop under 50% health.

@@ -80,9 +80,65 @@ class SharedSections(unittest.TestCase):
         self.assertNotIn("same_as", text)
         g2 = g.load_sv(text)
         g2.login(advance=12.0)
-        self.assertEqual(g2.db().get("shared_sections"), 1)
+        self.assertEqual(g2.db().get("shared_sections"), 2)
         self.assertIn("same_as", g2.save_sv())
         self.assertLess(len(g2.save_sv()), len(text))
+
+    def test_volatile_parts_do_not_keep_a_copy(self):
+        # Durability, a spell's cooldown state and a volatile tooltip line differ; the sections are still shared.
+        g = self.start()
+        g.slash("/fpl snapshot force")
+        g.advance(1.0)
+        g.lua.execute("""
+            local s = ForeverProtLoggerDB.snapshots[#ForeverProtLoggerDB.snapshots]
+            s.equipped[1].v_durability = { cur = 1, max = 99 }
+            local spell = s.spellbook.spells[1]
+            spell.v_cooldown = { start = 5, duration = 99 }
+            table.insert(spell.tooltip, 2, { l = "Cooldown remaining: 9 sec", v = true })""")
+        g.slash("/fpl snapshot force")
+        g.advance(1.0)
+        a, b = snaps(g)[-2:]
+        self.assertEqual(a["equipped"], {"same_as": b["id"]})
+        self.assertEqual(a["spellbook"], {"same_as": b["id"]})
+
+    def test_a_weapon_oil_time_left_keeps_its_copy(self):
+        # v_left is what the exporter reads to tell whether an oil was on; it is compared exactly.
+        g = self.start()
+        g.slash("/fpl snapshot force")
+        g.advance(1.0)
+        g.lua.execute("""
+            local s = ForeverProtLoggerDB.snapshots[#ForeverProtLoggerDB.snapshots]
+            table.insert(s.equipped[1].tooltip, { l = "Brilliant Mana Oil", v_left = "(29 min)" })""")
+        g.slash("/fpl snapshot force")
+        g.advance(1.0)
+        a, b = snaps(g)[-2:]
+        self.assertNotIn("same_as", a["equipped"])
+        self.assertEqual(a["equipped"][0]["tooltip"][-1]["v_left"], "(29 min)")
+
+    def test_a_file_shared_with_the_exact_rule_is_shared_again(self):
+        g = self.start()
+        g.slash("/fpl snapshot force")
+        g.advance(1.0)
+        g.lua.execute("""
+            local list = ForeverProtLoggerDB.snapshots
+            local older = list[#list - 1]
+            older.equipped = ForeverProtLoggerDB.snapshots[#list].equipped
+            local copy = {}
+            for i, it in ipairs(older.equipped) do
+                copy[i] = {}
+                for k, v in pairs(it) do copy[i][k] = v end
+            end
+            copy[1].v_durability = { cur = 2, max = 99 }
+            older.equipped = copy
+            ForeverProtLoggerDB.shared_sections = 1""")
+        older_id = snaps(g)[-2]["id"]
+        self.assertNotIn("same_as", snaps(g)[-2]["equipped"])
+        text = g.save_sv()
+        g2 = g.load_sv(text)
+        g2.login(advance=12.0)
+        self.assertEqual(g2.db().get("shared_sections"), 2)
+        older = next(x for x in snaps(g2) if x["id"] == older_id)
+        self.assertIn("same_as", older["equipped"])
 
     def unshared_file(self):
         g = self.start()
@@ -107,7 +163,7 @@ class SharedSections(unittest.TestCase):
         self.assertIsNone(g2.db().get("shared_sections"))
         g2.leave_combat()
         g2.advance(30.0)
-        self.assertEqual(g2.db().get("shared_sections"), 1)
+        self.assertEqual(g2.db().get("shared_sections"), 2)
         self.assertIn("same_as", g2.save_sv())
 
     def test_a_retry_that_removes_the_newest_snapshot_gives_the_older_one_its_data_back(self):

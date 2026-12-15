@@ -237,14 +237,18 @@ names, stats) stay, so gear and level history remain. The addon resolves shared 
 removing them and keeps the numeric spell IDs as one comma-separated string in `spell_ids`.
 
 **Shared sections:** when a snapshot is stored, each of its predecessor's `spellbook`, `talents`, `equipped` and
-`bags` that is exactly equal (compared as JSON text, `v_*` keys included) is replaced in the predecessor by
-`{ same_as = <newer id> }`. The data stays in the newer snapshot; a chain of references ends at the snapshot that
+`bags` that is equal to the newer one's is replaced in the predecessor by `{ same_as = <newer id> }`
+(`Snap.sameContent`). The comparison leaves out `v_cooldown`, `v_durability` and tooltip lines marked `v = true`, so
+a predecessor that differs only there reads the newer snapshot's values; no PC script reads them. Every other key,
+`v_left` included, must be equal. The data stays in the newer snapshot; a chain of references ends at the snapshot that
 holds it, and the newest snapshot always holds all four. Only snapshots both whole or both slim share. When a
 whole snapshot is slimmed, its shared `equipped` and `talents` become copies first, and it then shares with a slim
 predecessor. A retry that replaces or removes the newest snapshot gives the predecessor its data back first.
-Files written before this (`shared_sections` unset) are shared once, 2 seconds after the login snapshot.
-`fpl_export.load_sv` resolves the references, so every PC script sees whole snapshots. On Phiir's file of
-2026-12-10 this took it from 4.2 MB to 3.0 MB with no data lost.
+Files whose `shared_sections` is below 2 (unset, or 1 from the exact comparison) are shared again once, 2 seconds
+after the login snapshot. `fpl_export.load_sv` resolves the references, so every PC script sees whole snapshots. On
+Phiir's file of 2026-12-10 exact sharing took it from 4.2 MB to 3.0 MB. On the file of 2026-12-15 (200 snapshots)
+leaving out the volatile parts took the four sections from 4.2 MB to 2.7 MB, and the file written by the test
+harness from 7.0 MB to 5.7 MB.
 
 **Text archive (`DB.texts`):** after a snapshot is stored (or replaced), every distinct
 text in it is kept once, so slimming loses no text: item tooltips (key `item_string#h`),
