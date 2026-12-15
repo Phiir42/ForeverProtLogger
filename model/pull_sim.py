@@ -29,6 +29,7 @@ pull_incoming.EnemyActions. pull_events names the event kinds.
 
 The module does no file reading. pipeline/pull_sim_report.py builds a Setup from an export and runs it.
 """
+import hashlib
 import heapq
 import math
 import random
@@ -66,6 +67,11 @@ from pull_rules import (
     move_share_for as move_share_for, item_procs as item_procs, _stats as _stats, summarize as summarize,
 )
 
+def _stream(seed, name, i=0):
+    """The random stream for one kind of roll (name, and enemy i for per-enemy rolls) on run seed. Its seed is a
+    hash of all three, so no two streams of one run, and no stream of two different runs, share a sequence."""
+    digest = hashlib.blake2b(f"{seed}|{name}|{i}".encode(), digest_size=8).digest()
+    return random.Random(int.from_bytes(digest, "big"))
 
 class Pull(YourAttacks, EnemyActions):
     """One run. Build it, call run(), read the Result. A policy is called with the Pull whenever something
@@ -95,28 +101,27 @@ class Pull(YourAttacks, EnemyActions):
         # Separate streams, so that two ways of playing one seed meet the same enemy rolls and the same movement:
         # one per enemy for its swings and what they proc, one per enemy for whether it stands behind you at a
         # swing, one for your attacks, one for timing (movement and the enemies' first swings).
-        self.rng_mob = [random.Random((seed + 1) * 1009 + i) for i in range(len(encounter.mobs))]
-        self.rng_behind = [random.Random((seed + 1) * 2003 + i) for i in range(len(encounter.mobs))]
-        self.rng_out = random.Random(seed * 3 + 2)
-        self.rng_env = random.Random(seed * 3 + 3)
+        self.rng_mob = [_stream(seed, "mob", i) for i in range(len(encounter.mobs))]
+        self.rng_behind = [_stream(seed, "behind", i) for i in range(len(encounter.mobs))]
+        self.rng_out = _stream(seed, "out")
+        self.rng_env = _stream(seed, "env")
         # Its own stream: a character with the racial meets the same swing and spell rolls as one without.
-        self.rng_grave = random.Random(seed * 3 + 4)
+        self.rng_grave = _stream(seed, "grave")
         self.spells = setup.spells
         if EXORCISM in self.spells:
-            self.rng_exorcism = random.Random(seed * 3 + 8)
+            self.rng_exorcism = _stream(seed, "exorcism")
         # Its own stream, so that a heal cast in one way of playing leaves your attack rolls as they were.
-        self.rng_heal = random.Random(seed * 3 + 9)
+        self.rng_heal = _stream(seed, "heal")
         # Its own stream: Wisdom's returns leave your attack rolls as they were in a way of playing without it.
-        self.rng_wisdom = random.Random((seed + 1) * 4007 + 1)
+        self.rng_wisdom = _stream(seed, "wisdom")
         # Its own stream for Seal of Light, Judgement of Light and Seal of Justice rolls.
-        self.rng_seal = random.Random((seed + 1) * 5003 + 7)
+        self.rng_seal = _stream(seed, "seal")
         # Its own stream for talent rolls (Sanctified Judgement), so a build without them keeps every other roll.
-        self.rng_talent = random.Random((seed + 1) * 6007 + 3)
-        # Its own stream: worn item procs leave every other roll as it was without them. The multiplier differs
-        # from rng_seal's, so seal rolls and item proc rolls are not the same sequence.
+        self.rng_talent = _stream(seed, "talent")
+        # Its own stream: worn item procs leave every other roll as it was without them.
         self.item_procs = setup.item_procs
         if self.item_procs:
-            self.rng_items = random.Random((seed + 1) * 7001 + 5)
+            self.rng_items = _stream(seed, "items")
             self.item_ready = [0.0] * len(self.item_procs)
 
     def _init_character(self, seed):
@@ -144,7 +149,7 @@ class Pull(YourAttacks, EnemyActions):
         self.melee_specials = dict(encounter.melee_specials) if self.ret_on and encounter.melee_specials else None
         if self.melee_specials:
             # Additional aura rolls must not change the swing rolls in paired trials.
-            self.rng_special_ret = random.Random(seed * 3 + 10)
+            self.rng_special_ret = _stream(seed, "special_ret")
         self.max_mana = c["MANA"]
         self.base_mps, self.spirit_mps = regen(setup)
         self.refund = a["SS_REFUND"] * self.max_mana
@@ -296,13 +301,13 @@ class Pull(YourAttacks, EnemyActions):
         self.ogre = OgreState(setup.ogre) if setup.ogre else None
         if setup.resolve:
             # Keep offensive, defensive and healer draws paired when the set is removed.
-            self.rng_resolve = random.Random(seed * 3 + 7)
+            self.rng_resolve = _stream(seed, "resolve")
             self.resolve_ready = 0.0
             self.healing.update(resolve=0.0, resolve_over=0.0, resolve_procs=0)
         if encounter.self_heals:
             self.healing.update(self=0.0, self_over=0.0)
         # Its own stream, so that two ways of playing one seed meet the same healer decisions.
-        self.healer = (HealerState(encounter.healer, c["HP"], random.Random(seed * 3 + 5))
+        self.healer = (HealerState(encounter.healer, c["HP"], _stream(seed, "healer"))
                        if encounter.healer is not None else None)
         if self.healer:
             self.healing.update(healer=0.0, healer_over=0.0, hot=0.0, hot_over=0.0, healer_mana=0.0,
@@ -361,13 +366,13 @@ class Pull(YourAttacks, EnemyActions):
                 self._push(when, _SPECIAL_BLOCK, None)
         if encounter.block_responses:
             # Keep the swing rolls paired when validation includes a recorded special.
-            self.rng_special_block = random.Random(seed * 3 + 11)
-            self.rng_special_reckoning = random.Random((seed + 1) * 5003 + 1)
+            self.rng_special_block = _stream(seed, "special_block")
+            self.rng_special_reckoning = _stream(seed, "special_reckoning")
             for when, i, spike in encounter.block_responses:
                 self._push(when, _SPECIAL_BLOCK, (i, spike))
         if encounter.redoubt_attempts and t["REDOUBT"] > 0:
             # As on a regular swing, consume a charge before refreshing the aura.
-            special_roll = random.Random((seed + 1) * 5003 + 2)
+            special_roll = _stream(seed, "special_roll")
             for when, i, landed in encounter.redoubt_attempts:
                 if special_roll.random() < REDOUBT_CHANCE and (landed or t.get("REDOUBT_ANY_SWING", True)):
                     self._push(when, _SPECIAL_REDOUBT, i)
