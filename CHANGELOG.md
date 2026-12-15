@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-12-15: Pull report modules
+
+The PC tool keeps the command line and pull construction in
+`pull_sim_report.py`. Separate modules handle defensive replay, validation
+and priority comparisons.
+
 ## 2026-12-15: Block responses in recorded fights
 
 Replays keep Redoubt charges at pull start. Historical validation applies
