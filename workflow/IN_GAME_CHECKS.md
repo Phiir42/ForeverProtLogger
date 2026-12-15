@@ -6,7 +6,11 @@ Forever client. Install the addon with `.\tools\deploy.ps1`, type `/reload`,
 and go through the list. Mark each item with the date and what you saw, or
 write down what was wrong.
 
-## 0.5.93 through 0.5.102
+## 0.5.93 through 0.5.103
+
+- [ ] At level 50, compare `/fpl` with the trainer for Seal of Fury 6,
+  Holy Shield 3 and Consecration 4. After learning a rank, check that
+  the reminder disappears once the spellbook updates.
 
 - [ ] Switch from a friendly unit to an enemy before a pull. Check
   the opener and panel fade. Hide the panel during a pull, switch

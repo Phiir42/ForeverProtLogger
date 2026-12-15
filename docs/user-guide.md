@@ -83,6 +83,10 @@ are still being checked against recorded fights.
 
 ## Rotation in game
 
+Outside combat, `/fpl` lists higher ranks to check at a trainer for spells you
+already know. It compares the spellbook with the PC level table. The trainer
+can confirm availability. Take a new snapshot after learning a rank.
+
 Use `/fpl rotation` to show or hide the panel. The minimap button opens settings on left-click and toggles
 the panel on right-click. EllesmereUI puts the button in its addon group. You can also open `/fpl options`.
 

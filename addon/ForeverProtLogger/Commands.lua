@@ -46,6 +46,10 @@ function Cmd.status()
         Autolog.word(), DB.autolog_owned and " (switched on by FPL)" or ""))
     print("  bank: " .. (DB.bank and ("scanned " .. tostring(DB.bank.date)) or "not scanned yet (open the bank)"))
     print("  " .. Threat.describe())
+    if FPLRotation and FPLRotation.trainerCheck then
+        local check = FPLRotation.trainerCheck()
+        if check then print("  " .. check) end
+    end
     if not DB.detached and (Snap.unsaved > 0 or Pulls.session > 0) then
         print(string.format("  not on disk yet: %d snapshot(s), %d pull(s). %s",
             Snap.unsaved, math.min(Pulls.session, #DB.pulls), U.diskNote("them")))

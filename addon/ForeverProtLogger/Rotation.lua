@@ -283,10 +283,35 @@ function R.rebuild()
     R.book, R.slots_changed, R.beforeMana = book, true, nil
     R.d = { profiles = profiles, spells = spells, new = new, from_pc = pc ~= nil, level = base.level,
         snapshot_id = base.snapshot_id, book = book ~= nil, seal_rows = base.seal_rows, seal_grids = base.seal_grids,
-        ground_ranks = base.ground_ranks, zone = base.zone, enemies = base.enemies, lifetimes = base.lifetimes,
+        ground_ranks = base.ground_ranks, rank_levels = base.rank_levels,
+        zone = base.zone, enemies = base.enemies, lifetimes = base.lifetimes,
         reserve = trash and trash.sustain and trash.sustain.spend, openingPlans = base.opening_plans ~= nil }
     R.dirty = true
     return R.d
+end
+
+-- Only /fpl requests this comparison. Use the book already read outside combat.
+function R.trainerCheck()
+    local levels = R.d and R.d.rank_levels
+    if not levels or not R.book or R.pull then return end
+    local ok, level = pcall(UnitLevel, "player")
+    if not ok or not plainNumber(level) then return end
+    local checks = {}
+    for name, ranks in pairs(levels) do
+        local known = R.book[name] and R.book[name].rank
+        if known and known > 0 then
+            for rank = #ranks, known + 1, -1 do
+                if level >= ranks[rank] then
+                    checks[#checks + 1] = name .. " rank " .. rank
+                    break
+                end
+            end
+        end
+    end
+    if #checks > 0 then
+        table.sort(checks)
+        return "Check with a trainer for " .. table.concat(checks, ", ") .. "."
+    end
 end
 
 local function data()

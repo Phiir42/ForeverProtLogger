@@ -26,6 +26,7 @@ from rotation_report import CRUSADER, FURY, GROUND, JUDGE, SHIELD, STRIKE, SWIFT
 from rotation_search import Action, RotationRules, optimize, run_priority
 
 import ability_formulas as af
+from rotation_ranks import missing_ranks as missing_ranks, trainer_check
 import wisdom_calibration
 from rotation_search import WISDOM
 
@@ -46,17 +47,6 @@ def all_ranks(snap):
             out.append(dict(name=s["name"], rank=gear.fe.rank_no(s.get("rank")) or 1, spell_id=s.get("spell_id"),
                             mana_cost=gear.fe.mana_cost(s), tooltip=gear.fe.spell_text(s),
                             **({"tooltip_sp": s["tooltip_sp"]} if s.get("tooltip_sp") is not None else {})))
-    return out
-
-
-def missing_ranks(bases, level):
-    """'Seal of Fury rank 6'-style names of ranks a character of this level has learned but the spellbook lacks."""
-    out = []
-    for name, levels in af.RANK_LEVELS.items():
-        saved = max((bases.get(name) or {}), default=0)
-        learned = sum(1 for lv in levels if lv <= level)
-        if saved and learned > saved:
-            out.append(f"{name} rank {learned}")
     return out
 
 
@@ -449,10 +439,9 @@ def theory(ch, mob_level, mobs_list, length, start, armor=None, step=0.5, width=
                   "costs and the abilities learned follow the level (Seal of the Crusader is left out below it); every stat not "
                   "given with --set is the export's, and so are the passive talents (Reckoning, Iron Creed, Shield "
                   "Specialization, Improved Righteous Fury) and the enemies' swings unless set.", ""]
-    missing = missing_ranks(ch.bases, c["LEVEL"])
+    missing = trainer_check(ch.snap, c["LEVEL"])
     if missing:
-        lines += ["Not in the saved spellbook, so modeled at the highest saved rank: " + ", ".join(missing)
-                  + ". Damage and mana cost are understated.", ""]
+        lines += ["Check with a trainer for " + ", ".join(missing) + ". The saved spellbook has lower ranks.", ""]
     for mobs in mobs_list:
         fight = dict(fight0, N_MOBS=mobs)
         data = ch.formula_data(fight)

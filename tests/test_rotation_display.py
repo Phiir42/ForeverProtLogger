@@ -75,6 +75,26 @@ class Base(unittest.TestCase):
 
 
 class RotationDisplay(Base):
+    def test_status_checks_trainer_ranks_only_with_readable_spellbook_and_level(self):
+        g = self.start()
+        g.lua.execute("""
+            UnitLevel = function() return 50 end
+            FPLRotationData.rank_levels = {Consecration={20,30,40,50}, ["Holy Shield"]={1,40,50},
+                ["Seal of Fury"]={10,18,26,34,42,50}}
+            FPLRotation.rebuild()
+            FPLRotation.book = {Consecration={rank=3}, ["Holy Shield"]={rank=2}, ["Seal of Fury"]={rank=0}}
+        """)
+        def checks():
+            return [s.strip() for s in g.slash("/fpl") if "trainer" in s]
+
+        self.assertEqual(checks(), ["Check with a trainer for Consecration rank 4, Holy Shield rank 3."])
+        g.lua.execute("FPLRotation.book.Consecration.rank = 4")
+        self.assertEqual(checks(), ["Check with a trainer for Holy Shield rank 3."])
+        g.lua.execute("UnitLevel = function() return Mock.secret('number', 'level') end")
+        self.assertEqual(checks(), [])
+        g.lua.execute("UnitLevel = function() return 50 end; FPLRotation.book = nil")
+        self.assertEqual(checks(), [])
+
     def test_forecast_uses_opening_profile_and_scores_only_at_pull_end(self):
         g = self.start()
         g.setTarget({})

@@ -14,6 +14,15 @@ from test_model_modes import inputs_file, m
 
 
 class RotationComparison(unittest.TestCase):
+    def test_trainer_check_requires_a_known_lower_rank_even_without_tooltips(self):
+        snap = dict(spellbook=dict(spells=[dict(name=rr.GROUND, rank="Rank 3"),
+                                           dict(name=rr.SHIELD, rank=None),
+                                           dict(name=rr.FURY, rank="Rank 6"),
+                                           dict(name=rr.FURY, rank="Rank 1")]))
+        self.assertEqual(rr.trainer_check(snap, 49), [])
+        self.assertEqual(rr.trainer_check(snap, 50), ["Consecration rank 4"])
+        self.assertEqual(rr.trainer_check({}, 50), [])
+
     def test_inconsistent_cumulative_order_cannot_replace_the_installed_table(self):
         result = dict(cumulative=dict(bands={"5+ attackers": dict(faults=["dropping Consecration lowers damage"])}))
         with self.assertRaisesRegex(ValueError, r"consistency check failed for 5\+ attackers.*Consecration"):
@@ -234,6 +243,7 @@ class RotationComparison(unittest.TestCase):
         self.assertEqual(table["spells"][rr.CRUSADER]["judgement_duration"], 40)
         self.assertEqual((table["guid"], table["level"], table["snapshot_id"]), ("Player-1", 48, 22))
         self.assertEqual(table["known"], sorted(spells))
+        self.assertEqual(table["rank_levels"][rr.SHIELD][2], 50)
         self.assertIn("FPLRotationData", "FPLRotationData = " + rr.gear.lua(table))
         del spells[rr.SHIELD]
         with self.assertRaisesRegex(ValueError, "spellbook has no Holy Shield"):

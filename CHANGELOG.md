@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.5.103
+
+`/fpl` and the PC rotation report list higher ranks to check at a trainer
+when the character has a lower rank than the model expects at this level.
+
 ## 2026-12-15: Critical hits absorbed in full
 
 The parser counts fully absorbed critical swings in defense estimates
