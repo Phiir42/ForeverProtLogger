@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026-12-15: code updates while the game runs
+
+- `pipeline/fpl_service.py` fetches, tests and deploys every 5 minutes whether or not the game runs, since the client
+  reads the addon's files and `.toc` again at each `/reload`. The `Wow*.exe` process check is gone.
+
 ## 0.5.84
 
 - Emergency cues (`Emergency.lua`): a red layer on the action bar buttons of Templar's Bulwark under 50% health, Lay
