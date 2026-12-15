@@ -803,7 +803,7 @@ local function onItem(tooltip, data)
             and row.delta > -math.huge and row.delta < math.huge then
             local built = not twoHand and cache.equipped[row.slot]
             local name = twoHand and "both hand slots" or built and built.name or "empty slot"
-            local delta, list, old = row.delta, row.scenarios, false
+            local delta, list = row.delta, row.scenarios
             local link = not twoHand and read(GetInventoryItemLink, "player", row.slot)
             local now = link and itemKey(link)
             local builtKey = built and built.key
@@ -824,7 +824,6 @@ local function onItem(tooltip, data)
                     delta, name = delta + wv, "empty slot"
                     list = combine(row.scenarios, wornRow.scenarios, 1)
                 else
-                    old = true
                     oldName = oldName and oldName ~= name and "" or name
                 end
             end
