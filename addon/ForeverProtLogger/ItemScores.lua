@@ -478,6 +478,31 @@ local function onHitStat(t, perMin)
     return stat, tonumber(v) * (1 - math.exp(-perMin * tonumber(secs) / 60))
 end
 
+-- "Equip: Has a 2% chance when struck in combat of increasing all stats by 21 for 1 min." (Mark of the Chosen), as
+-- fpl_items.struck_effect reads it. Each profile carries its rate of landed enemy swings (struck_per_min).
+local ALL_STATS = { "Strength", "Agility", "Stamina", "Intellect", "Spirit" }
+
+local function struckEffect(t, id, cache)
+    local pct, what, v, n, unit = t:match(
+        "^Equip: Has an? ([%d.]+)%% chance when struck in %a+ [ot][fo] increas%a+ (.-) by ([%d.]+) for (%d+) (%a+)")
+    if not pct or (unit ~= "min" and unit ~= "sec") then return end
+    what = what:lower():gsub("^your ", "")
+    local stats = what == "all stats" and ALL_STATS or { onHitBuffs[what] }
+    if not stats[1] or stats[1]:find("(1%)", 1, true) then return end
+    local cds = cache.struck_cooldowns
+    return { chance = tonumber(pct) / 100, stats = stats, amount = tonumber(v),
+        seconds = tonumber(n) * (unit == "min" and 60 or 1), cooldown = type(cds) == "table" and tonumber(cds[id]) or 0 }
+end
+
+-- Share of combat a struck buff is up, as model_modes.struck_uptime: with a cooldown at least the buff's length,
+-- r x duration / (1 + r x cooldown) at r procs a second; otherwise 1 - exp(-r x duration).
+local function struckUptime(e, perMin)
+    local r = (tonumber(perMin) or 0) / 60 * e.chance
+    if r <= 0 then return 0 end
+    if e.cooldown >= e.seconds then return math.min(1, r * e.seconds / (1 + r * e.cooldown)) end
+    return 1 - math.exp(-r * e.seconds)
+end
+
 local function previewStats(link, data, cache)
     if not (C_Item and C_Item.GetItemInfo and C_Item.GetItemStats) then return end
     local ok, name, _, _, _, level, _, _, _, loc, _, _, _, _, _, _, setID = pcall(C_Item.GetItemInfo, link)
@@ -490,7 +515,7 @@ local function previewStats(link, data, cache)
     if not plain(raw, "table") then return nil, MSG.unsaved end
     local id, ench, g1, g2, g3, g4 = itemKey(link):match("^item:(%d+):(%d+):(%d+):(%d+):(%d+):(%d+):")
     local preview = cache.previews and cache.previews[tonumber(id)]
-    local stats, printed, procs, notes, seen, twice = {}, {}, {}, {}, {}, {}
+    local stats, printed, procs, notes, seen, twice, struck = {}, {}, {}, {}, {}, {}, {}
     local function note(t)
         if not seen[t] then notes[#notes+1], seen[t] = t, true end
     end
@@ -531,6 +556,14 @@ local function previewStats(link, data, cache)
                     end
                 end
             end
+            if not found and t:find("^Equip:") then
+                local e = struckEffect(t, tonumber(id), cache)
+                if e then
+                    struck[#struck + 1] = e
+                    note("Assumed proc rate: " .. t:gsub("^Equip: ", ""))
+                    found = true
+                end
+            end
             if not found and t:find("^Chance on hit") then
                 local stat, v = onHitStat(t, cache.on_hit_per_min)
                 if stat then
@@ -563,9 +596,11 @@ local function previewStats(link, data, cache)
     if matched and not next(stats) and not next(notes) then return { preview = preview.scores } end
     if matched then note("Not counted: " .. preview.text) end
     if loc:find("WEAPON") and not dps then note("Not counted: weapon damage and speed on both items") end
-    if not next(stats) and not dps then return nil, MSG.unsaved, notes end
+    -- An item with nothing the scores read still gets a value: what you lose by taking the worn item off, with
+    -- its effects named as not counted (Chris, 2026-12-14: never leave a score blank).
     return { slots = slots, stats = stats, notes = notes, note = note, twoHand = loc == "INVTYPE_2HWEAPON",
-        unique = unique and id, speed = speed, dps = dps }
+        unique = unique and id, speed = speed, dps = dps, struck = struck,
+        bare = not next(stats) and not dps and not struck[1] }
 end
 
 local function approximate(link, data, cache)
@@ -592,11 +627,21 @@ local function approximate(link, data, cache)
                 counted = true
             else item.note("Not counted: weapon damage and speed for " .. profile.label) end
         end
-        for stat, v in pairs(item.stats) do
+        local stats = item.stats
+        if item.struck[1] then
+            stats = {}
+            for stat, v in pairs(item.stats) do stats[stat] = v end
+            for _, e in ipairs(item.struck) do
+                local up = struckUptime(e, profile.struck_per_min)
+                for _, stat in ipairs(e.stats) do stats[stat] = (stats[stat] or 0) + e.amount * up end
+            end
+        end
+        for stat, v in pairs(stats) do
             if weights[stat] then value, counted = value + v * weights[stat], true
             else item.note("Not counted: " .. stat) end
             if surv then surv = surv + v * (sw[stat] or 0) end
         end
+        if item.bare then counted = true end
         for _, slot in ipairs(item.slots) do
             local allowed = counted
             if item.unique then

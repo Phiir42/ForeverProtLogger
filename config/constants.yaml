@@ -86,6 +86,11 @@ use_effects:
   # drunk in a pull and that it doesn't displace a potion you would have drunk anyway.
   280766: {name: "Satchel of Potions", cooldown_s: 600, heal: 80, mana: 188}
 
+# Internal cooldowns of "chance when struck" procs, by item id (fpl_items.struck_effect). The game tooltip leaves them
+# out; these are from the Wowhead Forever tooltip (config/candidates/levels_48_60.yaml) and are unchecked in the logs.
+struck_cooldowns:
+  17774: 120     # Mark of the Chosen: "Proc chance: 2%, 2m cooldown"
+
 export:
   pull_gap_cap_s: 600                # PULL_INTERVAL: a gap between pulls counts at most this long (a break)
   output: "fpl_inputs_{date}.json"   # in paths.inputs_dir; {date} = YYYY-MM-DD of the run

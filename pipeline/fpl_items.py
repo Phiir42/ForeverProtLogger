@@ -135,6 +135,24 @@ def on_hit_stats(text, per_min):
     return {stat: float(m.group(2)) * (1 - math.exp(-per_min * float(m.group(4)) / 60))}
 
 
+# "Equip: Has a 2% chance when struck in combat of increasing all stats by 21 for 1 min." (Mark of the Chosen). The
+# model turns it into stats with the encounter's rate of swings that land on you (model_modes.struck_effect_stats).
+STRUCK_BUFF = re.compile(r"^Equip: (?:Has an? )?(\d+(?:\.\d+)?)% chance when struck(?: in (?:combat|melee))? (?:of|to) "
+                         r"increas(?:e|ing) (?:your )?(.+?) by (\d+(?:\.\d+)?) for (\d+) (sec|min)")
+STRUCK_STATS = {**ON_HIT_BUFF_STATS, "all stats": ("Strength", "Agility", "Stamina", "Intellect", "Spirit")}
+
+
+def struck_effect(text, cooldown_s=None):
+    """A "chance when struck" stat buff as dict(chance, stats, seconds, cooldown_s, text), or None."""
+    m = STRUCK_BUFF.match(text.rstrip("."))
+    stat = STRUCK_STATS.get(m.group(2).lower()) if m else None
+    if not stat or (isinstance(stat, str) and stat.endswith("(1%)")):
+        return None
+    amount = float(m.group(3))
+    return dict(chance=float(m.group(1)) / 100, stats={s: amount for s in ((stat,) if isinstance(stat, str) else stat)},
+                seconds=int(m.group(4)) * (60 if m.group(5) == "min" else 1), cooldown_s=cooldown_s or 0, text=text)
+
+
 RESIST_LINE = re.compile(r"[+-]\d+ (?:to )?Holy Resistance")   # the other schools are scored (RESISTANCE<n>_NAME)
 
 
@@ -250,6 +268,12 @@ def item_record(item, consts, rp, level):
     if use and (use.get("heal") or use.get("mana")):
         record["use_effect"] = {k: use[k] for k in ("cooldown_s", "heal", "mana") if use.get(k) is not None}
         record["unscored"] = [u for u in record["unscored"] if not u.startswith("Use:")]
+    for t in list(record["unscored"]):
+        got = struck_effect(t, ((consts.get("struck_cooldowns") or {}).get(saved_num(item.get("item_id")))))
+        if got:
+            record["struck_effect"] = got
+            record["unscored"].remove(t)
+            break
     spike_id = consts["gear"].get("mithril_spike_enchant_id")
     enchant_id = saved_num(item.get("enchant_id"))
     if item.get("equip_loc") == "INVTYPE_SHIELD" and enchant_id is not None and spike_id is not None:

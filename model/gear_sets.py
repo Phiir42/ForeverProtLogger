@@ -322,7 +322,8 @@ def describe(plan, metrics, worn, data, a, has_candidates, samples):
             notes.extend(mm.unscored_caveats(new, old) + mm.unscored_caveats(old, new, lost=True))
             if mm.has_eye(new) != mm.has_eye(old):
                 notes.append(mm.eye_note(a.get("MURLOC_SHARE", 0.)))
-        if any(mm.use_effect_stats(item, a) for item in [*worn.values(), *(o["item"] for o in plan)]):
+        if any(mm.use_effect_stats(item, a) for item in [*worn.values(), *(o["item"] for o in plan)]
+               if item.get("use_effect")):
             notes.append("Use effect averaged over pulls")
         if sum(o["net"].get("Hit (1%)", 0) for o in plan) < 0 and not a["OWN_MISS"]:
             notes.append("Hit loss assumes no spare melee hit")

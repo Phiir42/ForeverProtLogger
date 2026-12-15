@@ -642,6 +642,28 @@ class ItemRecord(unittest.TestCase):
                                          rate), {"Parry (1%)": 2 * (1 - math.exp(-rate * 9 / 60))})
         self.assertEqual(fe.on_hit_stats("Chance on hit: Increases attack power by 84 for 10 sec.", 0), {})
 
+    def test_struck_stat_buff_counts_at_its_uptime(self):
+        text = "Equip: Has a 2% chance when struck in combat of increasing all stats by 21 for 1 min."
+        mark = dict(name="Mark of the Chosen", item_id=17774, slot=13, equip_loc="INVTYPE_TRINKET",
+                    **{"class": "Armor"}, subclass="Miscellaneous", req_level=39, stats={},
+                    tooltip=[dict(l="Mark of the Chosen"), dict(l=text)])
+        r = fe.item_record(mark, CONSTS, {}, 50)
+        self.assertEqual(r["unscored"], [])
+        self.assertEqual(r["struck_effect"]["cooldown_s"], 120)
+        self.assertEqual(r["struck_effect"]["seconds"], 60)
+        self.assertEqual(set(r["struck_effect"]["stats"]), {"Strength", "Agility", "Stamina", "Intellect", "Spirit"})
+        self.assertEqual(model_modes.use_effect_stats(r, {"PULL_INTERVAL": 60}), {})     # no encounter rate
+        # 1 landed swing a second: 0.02 procs a second, up 0.02 x 60 / (1 + 0.02 x 120) of combat
+        got = model_modes.use_effect_stats(r, {"PULL_INTERVAL": 60, "STRUCK_PER_S": 1.0})
+        self.assertAlmostEqual(got["Stamina"], 21 * 1.2 / 3.4)
+        self.assertAlmostEqual(model_modes.struck_uptime(dict(r["struck_effect"], cooldown_s=0), 1.0),
+                               1 - math.exp(-0.02 * 60))
+        self.assertIsNone(fe.struck_effect("Equip: Has a 2% chance when struck in combat of increasing your chance "
+                                           "to dodge attacks by 2 for 10 sec."))
+        # 2 enemies at 2 s, defense 250 against level 50 (miss 5%), dodge 6%, parry 5%, a quarter from behind
+        inputs = dict(CHAR=dict(DEF=250, DODGE=6, PARRY=5), FIGHT=dict(N_MOBS=2, MOB_SPEED=2.0, MOB_LVL=50, BEHIND=.25))
+        self.assertAlmostEqual(model_modes.struck_rate(inputs), 1.0 * (.75 * .84 + .25 * .95))
+
     def test_pull_interval_is_the_pace_within_each_log(self):
         pulls = [dict(log="a", t_start=0), dict(log="a", t_start=60), dict(log="a", t_start=60),
                  dict(log="a", t_start=2000), dict(log="b", t_start=5000), dict(log="b", t_start=5090)]

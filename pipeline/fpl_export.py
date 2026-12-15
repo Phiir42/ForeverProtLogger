@@ -65,7 +65,7 @@ from fpl_logs import (  # noqa: F401
 )
 from fpl_items import (  # noqa: F401
     ENCHANT_NAMES, ENCHANT_PAIR, EQUIP_LINES, RESIST_LINE, enchant_fully_read, equip_stats, item_record, mana_cost,
-    on_hit_stats,
+    on_hit_stats, struck_effect,
     rank_no, set_bonuses, weapon_lost,
 )
 from fpl_buffs import (  # noqa: F401
