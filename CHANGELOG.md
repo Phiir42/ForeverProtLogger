@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.5.86
+
+- Cleanse cue (`Dispel.lua`): while a poison, disease or magic effect your Cleanse removes (Purify: poison and
+  disease) is on you or a party member, its icon shows left of the rotation panel beside your dispel's icon, and your
+  Cleanse buttons get a blue layer for one on you. In combat an AuraContainer with the "HARMFUL|RAID" filter finds and
+  draws the effect; without that frame type the cue works out of combat only. The path the client allowed is saved in
+  `FPLRotationDB.workarounds.dispel`. `/fpl rotation dispel` and the options page turn it off.
+- `pull_sim` models dispels: `Encounter.dispellable` holds effects on you with their ticks, and a `Spell` with
+  `dispel` ends the oldest running one.
+- `pipeline/debuff_scan.py` measures debuffs on you and the group from the combat logs, with dispel types from the
+  dispels seen; `pipeline/cleanse_comparison.py` compares Cleanse in front of the order with the order alone
+  (docs/parser-validation.md, "Cleanse and Purify").
+
 ## 2026-12-15: Wisdom mana in the simulator
 
 - `pull_sim` models Seal of Wisdom's and Judgement of Wisdom's mana returns with rates measured from the logs

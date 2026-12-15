@@ -549,7 +549,7 @@ Finds the best priority for a fight you describe, with every ability's threat fr
 
 `--mob-level`, `--mob-armor` and `--mobs` (default 1 2 3 5) set the enemies, and `--length` and `--start-mana` the pull (defaults: the export's median pull). `--recorded` uses the sheet with its buffs, and `--set KEY=VALUE ...` changes character or enemy values, such as `LEVEL=30 SP=120 MOB_RAW_HIT=500`. `--min-prevention 0.9` picks the highest-threat order that prevents at least 90% of the most damage any order prevents. `--shieldsworn` also runs each fight with the Shieldsworn talent. `--check EXPORT ...` compares the formula values with each export's log values. `--step` (default 0.5 s) and `--beam-width` (default 64) set the search, `--report` writes the result, and `--sv` overrides the SavedVariables path.
 
-## Conditional abilities (`ability_comparison.py`, `exorcism_comparison.py`, `stun_comparison.py`)
+## Conditional abilities (`ability_comparison.py`, `exorcism_comparison.py`, `stun_comparison.py`, `cleanse_comparison.py`)
 
 Both commands use the shared loader in `ability_comparison.py`. Pass the export
 with `--inputs`, override the save with `--sv` or the dungeon history with
@@ -583,6 +583,28 @@ The report separates a miss or immunity, half duration and full duration. It ass
 an available cooldown, a target in melee range when cast and enemies that live for
 the whole sample. It cannot identify interruptions or recommend stunning a particular
 enemy. See the [stun comparison](parser-validation.md#hammer-of-justice-14-december-2026).
+
+### Cleanse
+
+Compare Cleanse (or Purify) in front of the order with the order alone, for each damaging effect it removes that
+the debuff scan found on you. `--debuffs` takes the scan's output. See
+[Cleanse and Purify](parser-validation.md#cleanse-and-purify-15-december-2026).
+
+```powershell
+.venv\Scripts\python pipeline\cleanse_comparison.py --inputs inputs\auto\Maraudon_20261214_2354_snap189.json --debuffs inputs\debuffs.json --runs 20 --seed 500000 --report inputs\cleanse.md
+```
+
+## Debuffs on you and the group (`debuff_scan.py`)
+
+Reads the combat logs for debuffs creatures put on you and your group, their periodic damage and the dispels that
+ended them, and writes one row per effect with its dispel type and whether Cleanse and Purify remove it. `--logs`
+takes log files or folders (the archive folder too), `--out` the JSON to write, `--since YYYY-MM-DD` limits the rows
+to newer logs while the dispel types still come from all of them, and `--guid` overrides the character GUID from
+constants.yaml.
+
+```powershell
+.venv\Scripts\python pipeline\debuff_scan.py --logs "C:\Program Files (x86)\World of Warcraft\_forever_\Logs" --since 2026-12-06 --out inputs\debuffs.json
+```
 
 ## Whole pulls, simulated (`pull_sim_report.py`)
 
