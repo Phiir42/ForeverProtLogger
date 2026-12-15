@@ -1,0 +1,447 @@
+-- Item links and estimated scores for items the score table does not hold.
+-- ItemScores.lua shows the tooltip; this file reads an item link's key and, for an item outside the table,
+-- estimates its score from the tooltip's stats and effects (approximate). Shared through ns.itemEstimate.
+local _, ns = ...
+
+local function plain(value, kind)
+    return type(value) == kind and not (issecretvalue and issecretvalue(value))
+end
+
+local function read(fn, ...)
+    if type(fn) ~= "function" then return nil end
+    local ok, value = pcall(fn, ...)
+    if ok and not (issecretvalue and issecretvalue(value)) then return value end
+end
+
+-- Keep the enchant, gem positions, suffix, instance context and bonus/modifier
+-- fields. The unique ID, viewer level/spec and owner GUID are display metadata.
+-- Keep this in step with the Python score generator's item key.
+local function parseKey(link)
+    local payload = link:match("|Hitem:([^|]+)|h") or link:match("^item:([^|]+)$")
+    if not payload then return nil end
+    local fields = {}
+    for value in (payload .. ":"):gmatch("([^:]*):") do fields[#fields + 1] = value end
+    local id = tonumber(fields[1])
+    if not id or id <= 0 then return nil end
+    local result = {}
+    for i = 1, 7 do
+        local value = fields[i]
+        local n = value and value ~= "" and tonumber(value) or 0
+        if value and value ~= "" and not tonumber(value) then return nil end
+        result[i] = tostring(n)
+    end
+    local n = 7
+    for i = 11, #fields do
+        local value = fields[i]
+        if not value:match("^Player%-") then
+            n = n + 1
+            result[n] = value == "" and "0" or value
+        end
+    end
+    while n > 7 and result[n] == "0" do
+        result[n], n = nil, n - 1
+    end
+    return "item:" .. table.concat(result, ":")
+end
+
+-- Each link's key, parsed once: the gear check runs over the 17 worn links after every inventory event, and a
+-- tooltip asks for its link's key two or three times. false marks a link that has no key. Emptied at 256 links.
+local keys, keyCount = {}, 0
+local function itemKey(link)
+    if not plain(link, "string") then return nil end
+    local key = keys[link]
+    if key == nil then
+        if keyCount >= 256 then keys, keyCount = {}, 0 end
+        key = parseKey(link) or false
+        keys[link], keyCount = key, keyCount + 1
+    end
+    return key or nil
+end
+
+-- Tooltip percentages override the rating for the same stat, as in fpl_items.py.
+local equipPatterns = {
+    { "Improves your chance to hit by ([%d.]+)%%", "Hit (1%)" },
+    { "chance to [Pp]arry an attack by ([%d.]+)%%", "Parry (1%)" },
+    { "chance to [Dd]odge an attack by ([%d.]+)%%", "Dodge (1%)" },
+    { "chance to block attacks with a shield by ([%d.]+)%%", "Block (1%)" },
+    { "chance to get a critical strike by ([%d.]+)%%", "Crit (1%)" },
+    { "chance to get a critical strike with all spells and attacks by ([%d.]+)%%", "Crit (1%)" },
+    { "to be dodged or parried by ([%d.]+)%%", "Expertise (1%)" },
+    { "Increased Defense %+(%d+)", "Defense" },
+    { "[Bb]lock [Vv]alue of your shield by (%d+)", "Block value" },
+    { "damage and healing done by magical spells and effects by up to (%d+)", "Spell power" },
+    { "damage done by up to (%d+) for all magical spells", "Spell power" },
+    { "damage done by Holy spells and effects by up to (%d+)", "Spell power" },
+    { "^Equip: Restores (%d+) [Mm]ana per 5 sec", "MP5" },
+    { "Equip: %+(%d+) Attack Power", "Attack power" },
+}
+
+-- Buff words of proc and use lines, in the model's stat names (model/item_effects.py STAT_WORDS).
+local buffWords = {
+    ["attack power"] = "Attack power", strength = "Strength", agility = "Agility", stamina = "Stamina",
+    intellect = "Intellect", spirit = "Spirit", armor = "Armor", defense = "Defense", ["block value"] = "Block value",
+    ["chance to parry attacks"] = "Parry (1%)", ["chance to dodge attacks"] = "Dodge (1%)",
+    ["chance to block attacks"] = "Block (1%)", ["spell damage and healing"] = "Spell power",
+    ["spell damage"] = "Spell power", ["damage and healing done by magical spells and effects"] = "Spell power",
+}
+
+-- Item effects on items outside the table: the common forms of model/item_effects.py. A proc on your hits, harmful
+-- spells, the swings that reach you or your blocks, or a use effect, that gives stats, deals damage, heals or returns
+-- mana. Each profile carries its event rates (effect_rates, per second) and the Stamina-equivalent value of one unit
+-- of each item channel (effect_weights); cache.effect_defaults holds the rates a tooltip without a number takes.
+local ALL_STATS = { "Strength", "Agility", "Stamina", "Intellect", "Spirit" }
+local TRIGGERS = {
+    { "^Chance on hit to ", "hit" }, { "^Chance on hit:? ", "hit" }, { "^Equip: Chance on hit:? ", "hit" },
+    { "^Equip: Chance on melee attack to ", "hit" },
+    { "^Equip: Chance on melee autoattack and spellcast to ", "attack" },
+    { "^Equip: Dealing damage has a chance to ", "attack" },
+    { "^Equip: Chance on harmful spellcast to ", "spell" },
+    { "^Equip: Has an? ([%d.]+)%% chance when struck in %a+ [ot][fo] ", "struck" },
+    { "^Equip: When struck in combat,? has an? ([%d.]+)%% chance [ot][fo] ", "struck" },
+    { "^Equip: When struck in combat,? has a chance to ", "struck" },
+    { "^Equip: When struck in combat,? ", "struck" },
+    { "^Equip: Chance on block to ", "block" },
+    { "^Use: ", "use" },
+}
+local GERUNDS = { restoring = "restore", healing = "heal", dealing = "deal", causing = "cause",
+    increasing = "increase", granting = "grant" }
+local TIME_UNITS = { sec = 1, min = 60, hr = 3600, hrs = 3600 }
+
+local function cooldownOf(t)
+    local n, unit = t:match("%(([%d.]+) (%a+) [Cc]ooldown%)")
+    if n then return tonumber(n) * (TIME_UNITS[unit:lower()] or 1), t:gsub("%s*%b()%s*$", "") end
+    return 0, t
+end
+
+local function readEffect(t, id, cache)
+    local cd
+    cd, t = cooldownOf(t)
+    local trigger, chance, rest
+    for _, rule in ipairs(TRIGGERS) do
+        local s, e, pct = t:find(rule[1])
+        if s then
+            trigger, chance, rest = rule[2], pct and tonumber(pct) / 100, t:sub(e + 1)
+            break
+        end
+    end
+    if not trigger then return end
+    rest = rest:gsub("%.$", "")
+    local word = rest:match("^(%a+) ")
+    if word and GERUNDS[word] then rest = GERUNDS[word] .. rest:sub(#word + 1) end
+    rest = rest:gsub("^giving you (%d+) [Mm]ana", "restore %1 mana")
+    local cds = cache.struck_cooldowns
+    if cd == 0 and type(cds) == "table" then cd = tonumber(cds[id]) or 0 end
+    local e = { trigger = trigger, chance = chance, cooldown = cd, sd = 0 }
+    -- No number on the tooltip: the item's known Forever rate (config/proc_rates.yaml), else the default rate
+    -- with its wide error (item_effects.RATE_SD).
+    local d = type(cache.effect_defaults) == "table" and cache.effect_defaults or {}
+    local known = type(cache.proc_rates) == "table" and cache.proc_rates[id]
+    if not chance and trigger ~= "use" then
+        if type(known) == "table" and (tonumber(known.ppm) or tonumber(known.chance)) then
+            e.ppm, e.chance, e.known = tonumber(known.ppm), tonumber(known.chance), true
+            e.sd = tonumber(known.sd) or 0
+        else
+            e.sd = tonumber(d.default_rate_sd) or 0
+        end
+    end
+    local what, v, pct, n, unit = rest:match("^[Ii]ncreas%a* (.-) by ([%d.]+)(%%?) for (%d+) (%a+)")
+    if what then
+        what = what:lower():gsub("^your ", ""):gsub("^up to ", "")
+        local stats = what == "all stats" and ALL_STATS or { buffWords[what] }
+        if not stats[1] or (pct == "%") ~= (stats[1]:find("(1%)", 1, true) ~= nil) or not TIME_UNITS[unit] then return end
+        e.kind, e.stats, e.amount, e.seconds = "stats", stats, tonumber(v), tonumber(n) * TIME_UNITS[unit]
+        return e
+    end
+    local low, high, school = rest:match("(%d+) to (%d+) (%a+) damage")
+    if not low then
+        low, school = rest:match("(%d+) (%a+) damage")
+        if not low then low = rest:match("for (%d+) damage"); school = "Physical" end
+    end
+    if low and not rest:find("every") then
+        e.kind, e.school = "damage", school
+        e.amount = high and (tonumber(low) + tonumber(high)) / 2 or tonumber(low)
+        return e
+    end
+    low, high = rest:match("[Hh]eals? [%a ]-for (%d+) to (%d+)")
+    if not low then low = rest:match("[Hh]eals? [%a ]-for (%d+)") end
+    if not low then low, high = rest:match("^[Rr]estores? (%d+) to (%d+) health") end
+    if not low then low = rest:match("^[Rr]estores? (%d+) health") end
+    if low then
+        e.kind, e.amount = "heal", high and (tonumber(low) + tonumber(high)) / 2 or tonumber(low)
+        return e
+    end
+    low, high = rest:match("^[Rr]estores? (%d+) to (%d+) [Mm]ana")
+    if not low then low = rest:match("^[Rr]estores? (%d+) [Mm]ana$") or rest:match("^[Rr]estores? (%d+) [Mm]ana to you$") end
+    if low then
+        e.kind, e.amount = "mana", high and (tonumber(low) + tonumber(high)) / 2 or tonumber(low)
+        return e
+    end
+    n = rest:match("(%d*) ?extra attacks?")
+    if n and trigger ~= "use" then
+        e.kind, e.amount = "extra", tonumber(n) or 1
+        return e
+    end
+end
+
+local OPPORTUNITY = { hit = "hits", attack = "attacks", spell = "spells", struck = "struck", block = "blocks" }
+local FALLBACK = { attack = "attack_chance", spell = "spell_chance", struck = "struck_chance", block = "block_chance" }
+
+-- Procs (or uses) a second, as item_effects.proc_rate: a cooldown after each proc.
+local function effectRate(e, r, d)
+    if e.trigger == "use" then
+        if e.cooldown <= 0 then return 0 end
+        return math.min(1, (tonumber(r.interval) or 92) / e.cooldown) / (tonumber(r.t_pull) or 37)
+    end
+    local opportunity = tonumber(r[OPPORTUNITY[e.trigger]]) or 0
+    local chance = e.chance
+    if not chance and e.trigger == "struck" and e.kind == "damage" then chance = 1 end
+    if not chance and e.ppm then chance = e.ppm * (tonumber(r.weapon_speed) or 2) / 60 end
+    if not chance then
+        if e.trigger == "hit" then chance = (tonumber(d.hit_ppm) or 1.95) * (tonumber(r.weapon_speed) or 2) / 60
+        else chance = tonumber(d[FALLBACK[e.trigger]]) or 0 end
+    end
+    local raw = opportunity * chance
+    return raw / (1 + raw * e.cooldown)
+end
+
+local function effectUptime(e, r, d)
+    local secs = e.seconds or tonumber(d.buff_seconds) or 30
+    local t = tonumber(r.t_pull) or 37
+    if e.trigger == "use" then
+        if e.cooldown <= 0 then return 0 end
+        return math.min(1, (tonumber(r.interval) or 92) / e.cooldown) * math.min(secs, t) / t
+    end
+    local p = effectRate(e, r, d)
+    if p <= 0 then return 0 end
+    if e.cooldown >= secs then return math.min(1, p * secs) end
+    return 1 - math.exp(-p / math.max(1e-9, 1 - p * e.cooldown) * secs)
+end
+
+-- Stats the effect adds in this profile, and its value through the item channels (Stamina equivalents).
+local CHANNEL = { Physical = "Item physical damage per s", Holy = "Item Holy damage per s" }
+local function effectValue(e, profile, cache, stats)
+    local r = type(profile.effect_rates) == "table" and profile.effect_rates
+    if not r then return 0, false end
+    local d = type(cache.effect_defaults) == "table" and cache.effect_defaults or {}
+    local w = type(profile.effect_weights) == "table" and profile.effect_weights or {}
+    local weights = profile.weights or {}
+    if e.kind == "stats" then
+        local up, worth = effectUptime(e, r, d), 0
+        for _, stat in ipairs(e.stats) do
+            stats[stat] = (stats[stat] or 0) + e.amount * up
+            worth = worth + e.amount * up * (tonumber(weights[stat]) or 0)
+        end
+        return 0, true, worth
+    end
+    local rate = effectRate(e, r, d)
+    if e.kind == "mana" then
+        stats.MP5 = (stats.MP5 or 0) + e.amount * rate * 5
+        return 0, true, e.amount * rate * 5 * (tonumber(weights.MP5) or 0)
+    end
+    local channel, amount = nil, e.amount * rate
+    if e.kind == "damage" then channel = CHANNEL[e.school] or "Item magic damage per s"
+    elseif e.kind == "heal" then
+        channel, amount = "Use healing per s", amount * (tonumber(d.heal_efficiency) or 0.6)
+    elseif e.kind == "extra" then
+        local hits = tonumber(r.hits) or 0
+        channel, amount = "Extra attack chance", hits > 0 and e.amount * rate / hits or 0
+    end
+    local per = tonumber(w[channel])
+    if not per then return 0, false, 0 end
+    return amount * per, true, amount * per
+end
+
+local function previewStats(link, data, cache)
+    if not (C_Item and C_Item.GetItemInfo and C_Item.GetItemStats) then return end
+    local ok, name, _, _, _, level, _, _, _, loc, _, _, _, _, _, _, setID = pcall(C_Item.GetItemInfo, link)
+    if not ok or not plain(name, "string") or not plain(loc, "string") then return end
+    local slots = cache.slots and cache.slots[loc]
+    if loc == "INVTYPE_2HWEAPON" then slots = {16} end
+    if type(slots) ~= "table" or not slots[1] then return end
+    if not plain(data.lines, "table") or #data.lines == 0 then return nil, "unsaved" end
+    local raw = read(C_Item.GetItemStats, link)
+    if not plain(raw, "table") then return nil, "unsaved" end
+    local id, ench, g1, g2, g3, g4 = itemKey(link):match("^item:(%d+):(%d+):(%d+):(%d+):(%d+):(%d+):")
+    local preview = cache.previews and cache.previews[tonumber(id)]
+    local stats, printed, notes, seen, twice, effects = {}, {}, {}, {}, {}, {}
+    local function note(t)
+        if not seen[t] then notes[#notes+1], seen[t] = t, true end
+    end
+    if plain(level, "number") and level > cache.level then note("Requires level " .. level) end
+    if plain(setID, "number") and setID > 0 then note("Not counted: candidate set bonuses") end
+    if ench ~= "0" then note("Enchant not evaluated separately") end
+    if g1 ~= "0" or g2 ~= "0" or g3 ~= "0" or g4 ~= "0" then note("Gems not evaluated separately") end
+    if loc == "INVTYPE_SHIELD" or loc == "INVTYPE_HOLDABLE" or loc == "INVTYPE_2HWEAPON" then
+        note("Not counted: shield mechanics and special effects on worn hand gear")
+    end
+    local unique, matched, block, speed, dps
+    for _, line in ipairs(data.lines) do
+        if not plain(line, "table") then return nil, "unsaved" end
+        if issecretvalue and (issecretvalue(line.leftText) or issecretvalue(line.rightText)) then return nil, "unsaved" end
+        local t = plain(line.leftText, "string") and line.leftText:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "") or ""
+        local low, high = t:match("^(%d+) %- (%d+) Damage$")
+        if low and loc:find("WEAPON") and plain(line.rightText, "string") then
+            speed = tonumber((line.rightText:match("^Speed ([%d.]+)$")))
+            if speed and speed > 0 then dps = (tonumber(low) + tonumber(high)) / (2 * speed) end
+        end
+        if t:find("^Unique") then
+            unique = true
+            if t:find(":") then note("Check unique group limits") end
+        elseif t:find("^Classes:") or (t:find("^Requires ") and not t:find("^Requires Level %d+$")) then
+            note(t)
+        elseif t:find("Set:") then note("Not counted: candidate set bonuses")
+        elseif t:find("[Ss]ocket") or t:find("^Enchanted:") then note("Not evaluated separately: " .. t)
+        elseif preview and t == preview.text then matched = true
+        elseif t:find("^Equip:") or t:find("^Use:") or t:find("^Chance on") then
+            local found
+            if t:find("^Equip:") then
+                for _, pair in ipairs(equipPatterns) do
+                    local v = tonumber((t:match(pair[1] .. "%.?$")))
+                    if v then
+                        printed[pair[2]] = (printed[pair[2]] or 0) + v
+                        found = true
+                        break
+                    end
+                end
+            end
+            if not found then
+                local e = readEffect(t, tonumber(id), cache)
+                if e then
+                    effects[#effects + 1] = e
+                    if not e.chance and not e.known and e.trigger ~= "use" then
+                        note("Assumed proc rate: " .. t:gsub("^Equip: ", ""):gsub("^Chance on hit:? ", ""):gsub("^to ", ""))
+                    end
+                    found = true
+                end
+            end
+            if not found then note("Not counted: " .. t) end
+        elseif t:match("^%d+ Block$") then block = tonumber(t:match("^%d+")) end
+        local c = line.leftColor
+        if plain(c, "table") and plain(c.r, "number") and plain(c.g, "number") and plain(c.b, "number")
+            and c.r > 0.85 and c.g < 0.25 and c.b < 0.25 then note("Check equip requirements") end
+    end
+    for _, token in ipairs(cache.item_stats_twice or {}) do twice[token] = true end
+    for token, v in pairs(raw) do
+        if not plain(token, "string") or not plain(v, "number") then return nil, "unsaved" end
+        local rating = cache.ratings and cache.ratings[token]
+        local stat = (cache.item_stats or {})[token]
+        if rating then stat, v = rating.stat, v / rating.per end
+        if stat then stats[stat] = (stats[stat] or 0) + v
+        elseif v ~= 0 and not twice[token] and not (dps and token == "ITEM_MOD_DAMAGE_PER_SECOND_SHORT") then
+            local label = _G[token]
+            note("Not counted: " .. (plain(label, "string") and label or token) .. " " .. v)
+        end
+    end
+    for stat, v in pairs(printed) do stats[stat] = v end
+    if block then stats["Block value"] = (stats["Block value"] or 0) + block end
+    if matched and not next(stats) and not next(notes) then return { preview = preview.scores } end
+    if matched then note("Not counted: " .. preview.text) end
+    if loc:find("WEAPON") and not dps then note("Not counted: weapon damage and speed on both items") end
+    -- An item with nothing the scores read still gets a value: what you lose by taking the worn item off, with
+    -- its effects named as not counted (Chris, 2026-12-14: never leave a score blank).
+    return { slots = slots, stats = stats, notes = notes, note = note, twoHand = loc == "INVTYPE_2HWEAPON",
+        unique = unique and id, speed = speed, dps = dps, effects = effects,
+        bare = not next(stats) and not dps and not effects[1] }
+end
+
+local function approximate(link, data, cache)
+    local item, why, warnings = previewStats(link, data, cache)
+    if not item then return nil, why, warnings end
+    if item.preview then return item.preview, nil, {}, true end
+    local scores = {}
+    for i, profile in ipairs(cache.profiles) do
+        local best
+        local weights, value, counted = profile.weights or {}, 0, false
+        -- The survival part alone, from the survival weights; nil when a part of the comparison has none (weapon
+        -- damage and speed are scored as one blended value).
+        local sw = type(profile.survival_weights) == "table" and profile.survival_weights or nil
+        local surv = sw and 0 or nil
+        -- The margin from the net stat change, the weapon part and any scored worn item; nil for an older table.
+        local errors = type(profile.weight_errors) == "table" and profile.weight_errors or nil
+        local weaponPart = 0
+        if item.dps then
+            surv = nil
+            local w = profile.weapon
+            if w then
+                value = (item.dps - w.dps) * w.per_dps + (item.speed - w.speed) * w.per_second
+                weaponPart = value * (tonumber(profile.weapon_error) or 0)
+                counted = true
+            else item.note("Not counted: weapon damage and speed for " .. profile.label) end
+        end
+        local stats, rateError = item.stats, 0
+        if item.effects[1] then
+            stats = {}
+            for stat, v in pairs(item.stats) do stats[stat] = v end
+            for _, e in ipairs(item.effects) do
+                local v, ok, worth = effectValue(e, profile, cache, stats)
+                -- an effect this table can't price counts as nothing, with a note; the score still shows
+                value, counted = value + v, true
+                if not ok then item.note("Not counted: an item effect for " .. profile.label) end
+                if v ~= 0 then surv = nil end
+                rateError = rateError + ((worth or 0) * e.sd) ^ 2
+            end
+        end
+        for stat, v in pairs(stats) do
+            if weights[stat] then value, counted = value + v * weights[stat], true
+            else item.note("Not counted: " .. stat) end
+            if surv then surv = surv + v * (sw[stat] or 0) end
+        end
+        if item.bare then counted = true end
+        for _, slot in ipairs(item.slots) do
+            local allowed = counted
+            if item.unique then
+                for _, other in ipairs(item.slots) do
+                    local keep = cache.equipped[other]
+                    if other ~= slot and keep and keep.key:match("^item:(%d+):") == item.unique then allowed = false end
+                end
+            end
+            local delta, notes, scenarios, survival = value, {}, nil, surv
+            local net, extra = {}, errors and 0 or nil
+            for stat, v in pairs(item.stats) do net[stat] = v end
+            for s = slot, item.twoHand and 17 or slot do
+                local worn = cache.equipped[s]
+                local replacement = profile.replacements and profile.replacements[s]
+                local removal = worn and worn.scores and worn.scores[i]
+                local hand = s == 16 or s == 17
+                if worn and not hand and not replacement and not worn.simple and removal then
+                    delta = delta - removal.value
+                    notes = removal.caveats or {}
+                    extra = extra and tonumber(removal.margin) and extra + removal.margin ^ 2
+                    survival = survival and tonumber(removal.survival) and survival - removal.survival
+                elseif worn and type(worn.stats) == "table" then
+                    if replacement then
+                        delta = delta + replacement.delta
+                        notes, scenarios = replacement.caveats or {}, replacement.scenarios
+                        extra = extra and tonumber(replacement.margin) and extra + replacement.margin ^ 2
+                        survival = survival and tonumber(replacement.survival) and survival + replacement.survival
+                    elseif not worn.simple then
+                        item.note("Not counted: special effects on " .. worn.name)
+                    end
+                    for stat, v in pairs(worn.stats) do
+                        if not (replacement and stat == "Hit (1%)") then
+                            if weights[stat] then delta = delta - v * weights[stat]
+                            else item.note("Not counted on equipped gear: " .. stat) end
+                            if survival then survival = survival - v * (sw[stat] or 0) end
+                            net[stat] = (net[stat] or 0) - v
+                        end
+                    end
+                elseif worn then allowed = false end
+            end
+            local margin
+            if extra then
+                margin = extra + weaponPart ^ 2 + rateError
+                for stat, v in pairs(net) do margin = margin + ((tonumber(errors[stat]) or 0) * v) ^ 2 end
+                margin = math.sqrt(margin)
+            end
+            if allowed and (not best or delta > best.delta) then
+                best = { delta = delta, slot = slot, caveats = notes, scenarios = scenarios, survival = survival,
+                    margin = margin }
+            end
+        end
+        scores[i] = best
+    end
+    if next(scores) then return scores, nil, item.notes, false, item.twoHand end
+    return nil, "full", item.notes
+end
+
+ns.itemEstimate = { plain = plain, read = read, itemKey = itemKey, approximate = approximate }

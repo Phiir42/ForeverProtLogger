@@ -1,12 +1,10 @@
-"""The tooltip score module (ItemScores.lua) in the mock client: score lines, staleness checks, approximate
+"""The tooltip score modules (ItemEstimate.lua, ItemScores.lua) in the mock client: score lines, staleness checks, approximate
 estimates, equipped-item values and the cases that show no lines."""
-import os
 import unittest
 
-from harness import ADDON_DIR, Game
+from harness import ITEM_SCORE_FILES, Game
 
 
-ITEM_SCORES = os.path.join(ADDON_DIR, "ItemScores.lua")
 HEADER = "FPL upgrade score"
 BOSS = ("  Boss", "+1.2")
 STALE = "Not scored yet: the scores are older than this item."
@@ -36,7 +34,7 @@ def variant(link):
 
 class ItemScoresTest(unittest.TestCase):
     def setUp(self):
-        self.game = Game(addon_files=[ITEM_SCORES], prelude=PRELUDE).login()
+        self.game = Game(addon_files=ITEM_SCORE_FILES, prelude=PRELUDE).login()
         self.game.lua.execute("""
             TestTalents = { config_id = C_ClassTalents.GetActiveConfigID(), nodes = {} }
             for _, tree in ipairs(C_Traits.GetConfigInfo(TestTalents.config_id).treeIDs) do

@@ -87,15 +87,18 @@ after the pull (`meter`, see [Pull](#pull)).
 
 ## Platform rules the code must follow
 
-- The .toc loads the recorder's eight files first, in this order: `ForeverProtLogger.lua`
+- The .toc loads the recorder's nine files first, in this order: `ForeverProtLogger.lua`
   (utilities and the compatibility layer), `Tooltips.lua` (tooltips and the copy popup),
-  `Events.lua` (events and the clock), `Snapshots.lua` (snapshots and the bank), `Pulls.lua`
-  (pull windows and threat samples), `Autolog.lua`, `Probe.lua` and `Commands.lua` (the `/fpl`
-  command). Then `ItemScores.lua` (item tooltips),
-  `Rotation.lua` (the rotation logic and its plain text display), `Workarounds.lua` (checks of client
-  calls that could stand in for hidden combat values), `RotationFrame.lua` (the
-  rotation panel), `Options.lua` (the settings page) and `Launcher.lua` (the minimap button,
-  key bindings and addon compartment). `Bindings.xml` names the key bindings. A later file
+  `Events.lua` (events and the clock), `Snapshots.lua` (snapshots and the bank), `SnapshotStore.lua`
+  (the text archive, slimming of old snapshots and shared sections), `Pulls.lua` (pull windows and threat
+  samples), `Autolog.lua`, `Probe.lua` and `Commands.lua` (the `/fpl` command). Then `ItemEstimate.lua` (item
+  keys and estimated scores for items outside the score table) and `ItemScores.lua` (item tooltips);
+  `Rotation.lua` and its parts `RotationAdvice.lua`, `RotationProfile.lua`, `RotationButtons.lua`,
+  `RotationBuffs.lua`, `RotationPanel.lua` and `RotationEvents.lua` (the rotation logic; `Rotation.lua`
+  describes the split); `Workarounds.lua` (checks of client calls that could stand in for hidden combat
+  values); `Emergency.lua` (emergency cues on action bar buttons); `Dispel.lua` (the Cleanse cue);
+  `RotationFrame.lua` (the rotation panel); `Options.lua` (the settings page) and `Launcher.lua` (the minimap
+  button, key bindings and addon compartment). `Bindings.xml` names the key bindings. A later file
   may use what an earlier one defines: `RotationFrame.lua` takes `FPLRotation.secret` and
   `FPLRotation.savedSettings` from `Rotation.lua` when it loads.
 - Lua 5.1: at most 200 locals per function and **60 upvalues per function**, so
@@ -107,7 +110,7 @@ after the pull (`meter`, see [Pull](#pull)).
   `DB` local, registered with `ns.core.onDB`, and the login handler calls `ns.core.setDB`. `Rotation.lua`, `RotationFrame.lua`,
   `Options.lua` and `Launcher.lua` each keep their state in one global table
   (`FPLRotation`, `FPLRotationView`, `FPLOptions`, `FPLLauncher`); `ItemScores.lua`
-  uses file locals only.
+  uses file locals and the helpers `ItemEstimate.lua` puts in `ns.itemEstimate`.
 - No `os`, `io`, `require`, `debug`, `CopyToClipboard`. Use `time()`, `date()`, `GetTime()`.
 - Secret values: test every value read from the game with `issecretvalue` before any
   arithmetic, comparison, concatenation, `tonumber`, `string.format` or storing.

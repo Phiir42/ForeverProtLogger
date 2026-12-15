@@ -6,6 +6,12 @@ Forever client. Install the addon with `.\tools\deploy.ps1`, type `/reload`,
 and go through the list. Mark each item with the date and what you saw, or
 write down what was wrong.
 
+## 0.5.111
+
+- [ ] After `/reload` on 0.5.111, hover a worn item, a bag item in the score table and one outside it. Each should
+  show the same lines as on 0.5.110, and `/fpl snapshot` should store a snapshot with no Lua error. 0.5.111 moves
+  code into two new files (`ItemEstimate.lua`, `SnapshotStore.lua`) without changing what it does.
+
 ## 0.5.110
 
 - [ ] After the first login or `/reload` on 0.5.110, wait 10 seconds out of combat, then `/reload` again. The saved
