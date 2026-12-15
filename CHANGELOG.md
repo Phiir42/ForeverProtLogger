@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-12-15: RotationData and gear score report in their own modules
+
+`pipeline/rotation_data.py` builds RotationData.lua's table (`complete_profiles`, `objective_plans`, `addon_data`)
+from a `rotation_report.analyze` result, and `pipeline/item_score_report.py` writes the gear score report that
+`build_item_scores.py` used to hold. The command lines and the generated tables are unchanged.
+
 ## 2026-12-15: Report after each dungeon run
 
 `pipeline/after_run.py` compares each finished dungeon run with the forecast and the planner built from the

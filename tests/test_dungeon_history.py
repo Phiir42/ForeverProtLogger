@@ -8,7 +8,7 @@ import checkout_paths  # noqa: F401
 import dungeon_history as history
 import forecast_accuracy as fa
 import json
-import rotation_report as rr
+import rotation_data as rd
 import rotation_conditions as rc
 from rotation_search import Action, RotationRules, replay
 
@@ -225,10 +225,10 @@ class DungeonHistory(unittest.TestCase):
             path = Path(folder) / "forecast-validation.json"
             path.write_text(json.dumps(dict(guid="player", **result)))
             table = dict(guid="other", zone="A", level=48, profiles=[dict(label="Boss", seconds=15)])
-            rr.apply_timing(table, path)
+            rd.apply_timing(table, path)
             self.assertNotIn("timing", table["profiles"][0])
             table["guid"] = "player"
-            rr.apply_timing(table, path)
+            rd.apply_timing(table, path)
             self.assertEqual(table["profiles"][0]["timing"], 1.25)
         records[-1]["uncertain"] = True
         self.assertFalse(fa.validate(records, sessions)["fits"][0]["applied"])

@@ -9,6 +9,7 @@ import local_data
 
 ROOT = Path(__file__).resolve().parents[1]
 import checkout_paths  # noqa: F401  (pipeline/ and model/ on the import path)
+import rotation_data as rd
 import rotation_report as rr
 from test_model_modes import inputs_file, m
 
@@ -26,7 +27,7 @@ class RotationComparison(unittest.TestCase):
     def test_inconsistent_cumulative_order_cannot_replace_the_installed_table(self):
         result = dict(cumulative=dict(bands={"5+ attackers": dict(faults=["dropping Consecration lowers damage"])}))
         with self.assertRaisesRegex(ValueError, r"consistency check failed for 5\+ attackers.*Consecration"):
-            rr.addon_data(result, {}, {})
+            rd.addon_data(result, {}, {})
 
     def test_spacing_trials_hold_the_shared_priority_fixed(self):
         from unittest.mock import patch
@@ -146,7 +147,7 @@ class RotationComparison(unittest.TestCase):
                                  consecration_extra_threat_per_tick=0, consecration_threat_per_tick=2)
         evidence = dict(holy_threat=2, talents=dict(HSTRIKE_THREAT=1), assumptions=dict(HS_THREAT=1.2),
                         shield_damage_threat_per_proc=0)
-        plans = rr.objective_plans(rules, evidence, 6, 1)
+        plans = rd.objective_plans(rules, evidence, 6, 1)
         self.assertIn(rr.GROUND, plans["speed"]["priority"])
         self.assertNotIn(rr.GROUND, plans["sustain"]["priority"])
         self.assertEqual(plans["sustain"]["damage"], 100)
@@ -161,7 +162,7 @@ class RotationComparison(unittest.TestCase):
                                  consecration_extra_threat_per_tick=4)
         evidence = dict(holy_threat=2, talents=dict(HSTRIKE_THREAT=1), assumptions=dict(HS_THREAT=1.2),
                         shield_damage_threat_per_proc=0)
-        plans = rr.objective_plans(rules, evidence, 6, 5)
+        plans = rd.objective_plans(rules, evidence, 6, 5)
         self.assertEqual(plans["speed"]["damage"], 252)
         self.assertNotIn("ground_rank", plans["speed"])
         self.assertEqual(plans["sustain"]["damage"], 240)
@@ -176,8 +177,8 @@ class RotationComparison(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "history.json"
             path.write_text(json.dumps(dict(version=3, guid="A", sessions={"one": dict(rows=rows)})))
-            self.assertEqual(rr.enemy_history(path, "B", 2000), {})
-            history = rr.enemy_history(path, "A", 2000)
+            self.assertEqual(rd.enemy_history(path, "B", 2000), {})
+            history = rd.enemy_history(path, "A", 2000)
             self.assertEqual(list(history), ["BFD"])
             self.assertEqual(history["BFD"][4887]["samples"], 3)
             self.assertEqual(history["BFD"][4887]["fraction"], .25)
@@ -185,10 +186,10 @@ class RotationComparison(unittest.TestCase):
     def test_opener_uses_isolated_lifetime_only_for_one_known_boss(self):
         profile = dict(npcs=[6243], pulls=[dict(duration=101), dict(duration=29)])
         enemies = {6243: dict(seconds=26), 4887: dict(seconds=35)}
-        self.assertEqual(rr.opener_seconds(profile, enemies, 45), 26)
-        self.assertEqual(rr.opener_seconds(profile, {}, 45), 65)
-        self.assertEqual(rr.opener_seconds(dict(profile, npcs=[6243, 4887]), enemies, 45), 65)
-        self.assertEqual(rr.opener_seconds(dict(pulls=[]), enemies, 45), 45)
+        self.assertEqual(rd.opener_seconds(profile, enemies, 45), 26)
+        self.assertEqual(rd.opener_seconds(profile, {}, 45), 65)
+        self.assertEqual(rd.opener_seconds(dict(profile, npcs=[6243, 4887]), enemies, 45), 65)
+        self.assertEqual(rd.opener_seconds(dict(pulls=[]), enemies, 45), 45)
 
     def test_boss_forecasts_use_only_kills_that_end_the_pull(self):
         end = dict(kill=True, t_end=20)
@@ -204,14 +205,14 @@ class RotationComparison(unittest.TestCase):
                         boss_exclusion=reason)
         boss = dict(priority=[], reserve=False, pulls=[row(20, 100), row(26, 140), row(101, 400, "Boss with adds")])
         result = dict(zone="Test", level=48, combat_levels=[48], snapshot=1, profiles={"Boss":boss})
-        self.assertEqual(rr.encounter_durations(result), {"Boss":23})
-        self.assertEqual(rr.opener_seconds(boss, {}, 45), 23)
-        table = rr.addon_data(result, dict(character=dict(guid="player")), {})
+        self.assertEqual(rd.encounter_durations(result), {"Boss":23})
+        self.assertEqual(rd.opener_seconds(boss, {}, 45), 23)
+        table = rd.addon_data(result, dict(character=dict(guid="player")), {})
         entry = table["profiles"][0]
         self.assertEqual((entry["seconds"], entry["spend"], entry["pulls"]), (23, 120, 3))
         boss["pulls"] = boss["pulls"][2:]
-        self.assertEqual(rr.opener_seconds(boss, {}, 45), 45)
-        self.assertNotIn("spend", rr.addon_data(result, dict(character=dict(guid="player")), {})["profiles"][0])
+        self.assertEqual(rd.opener_seconds(boss, {}, 45), 45)
+        self.assertNotIn("spend", rd.addon_data(result, dict(character=dict(guid="player")), {})["profiles"][0])
 
     def test_boss_identity_excludes_adds(self):
         native = dict(_boss_encounters=[dict(name="Geilhast", encounter_id=2914)],
@@ -231,7 +232,7 @@ class RotationComparison(unittest.TestCase):
                   rr.GROUND: dict(spell_id=4, cooldown=8, gcd=1.5, duration=None),
                   rr.SHIELD: dict(spell_id=5, cooldown=10, gcd=1.5, duration=10)}
         consts = dict(character=dict(guid="Player-1"))
-        table = rr.addon_data(result, consts, spells)
+        table = rd.addon_data(result, consts, spells)
         boss, pack = table["profiles"]
         self.assertEqual((boss["kind"], boss["pulls"]), ("boss", 1))
         self.assertEqual((pack["min"], pack["max"], pack["reserve_shield"]), (5, 99, True))
@@ -247,7 +248,7 @@ class RotationComparison(unittest.TestCase):
         self.assertIn("FPLRotationData", "FPLRotationData = " + rr.gear.lua(table))
         del spells[rr.SHIELD]
         with self.assertRaisesRegex(ValueError, "spellbook has no Holy Shield"):
-            rr.addon_data(result, consts, spells)
+            rd.addon_data(result, consts, spells)
 
     def test_addon_data_carries_exorcisms_place_and_rule(self):
         result = dict(zone="Zul'Farrak", level=48, snapshot=22, combat_levels=[47], profiles={
@@ -255,7 +256,7 @@ class RotationComparison(unittest.TestCase):
                                 aura="Devotion Aura")})
         spells = {rr.JUDGE: dict(spell_id=2, cooldown=8, gcd=0, duration=None),
                   rr.EXORCISM: dict(spell_id=10312, cooldown=15, gcd=1.5, duration=None, mana_cost=212)}
-        table = rr.addon_data(result, dict(character=dict(guid="Player-1")), spells)
+        table = rd.addon_data(result, dict(character=dict(guid="Player-1")), spells)
         self.assertEqual(table["profiles"][0]["exorcism"], "early")
         self.assertEqual(table["profiles"][0]["aura"], "Devotion Aura")
         self.assertEqual(table["spells"][rr.EXORCISM], dict(spell_id=10312, cooldown=15, gcd=True, cost=212))
