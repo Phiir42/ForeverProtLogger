@@ -61,6 +61,29 @@ function Pulls.learnBuffs(where)
     end
 end
 
+-- Poison ticks can extend a native pull past combat and into drinking.
+-- Keep the first readable balance and the first observed drink separately.
+local recovery
+local function recoverySample(drink)
+    if not recovery then return end
+    local elapsed = GetTime() - Pulls.lastStopUp
+    -- One minute covers the observed postcombat intervals. No extra polls.
+    if elapsed > 60 then recovery = nil; return end
+    local mana, cap = U.get(UnitPower, "player", 0), U.get(UnitPowerMax, "player", 0)
+    local valid = type(mana) == "number" and type(cap) == "number" and cap > 0 and mana >= 0 and mana <= cap
+    if not valid and not drink then return end
+    local row = { delay = U.round(elapsed, 3), spell_id = drink }
+    if valid then row.mana, row.cap = mana, cap end
+    local rate = U.get("GetManaRegen")
+    if type(rate) == "number" and rate >= 0 then row.regen = U.round(rate, 3) end
+    if drink then
+        recovery.drink = row
+        recovery = nil
+    else
+        recovery.exit = row
+    end
+end
+
 function Pulls.cacheBuffs()
     if Pulls.cur or Snap.inCombat() then return end
     local sp = U.get("GetSpellBonusDamage", 2)       -- Holy school, confirmed out of combat
@@ -70,6 +93,15 @@ function Pulls.cacheBuffs()
         Pulls.cache, Pulls.cacheMine, Pulls.cacheTime = ids, mine, GetTime()
         local ok, err = pcall(Pulls.learnBuffs, where)
         if not ok then U.error("buff info", err) end
+        if recovery then
+            if GetTime() - Pulls.lastStopUp > 60 then recovery = nil; return end
+            for id, aura in pairs(where) do
+                if aura.name == "Drink" or aura.name == "Refreshment" then
+                    recoverySample(id)
+                    break
+                end
+            end
+        end
     end
 end
 
@@ -198,6 +230,7 @@ local function observeCreature(p)
 end
 
 function Pulls.start()
+    recovery = nil
     local now, clock, err = Clock.now()
     local p = { schema_version = SCHEMA_VERSION, addon_version = VERSION, start = U.round(now, 3), clock = clock,
                 clock_err = err and U.round(err, 3) or nil,
@@ -275,10 +308,13 @@ function Pulls.stop()
     Pulls.trim()
     Pulls.session = Pulls.session + 1
     Pulls.lastStopUp = GetTime()
+    recovery = p.mana_probe
+    recoverySample()
     if p.in_instance then Pulls.instancePulls = Pulls.instancePulls + 1 end
     if DB.debug then U.dbg(Pulls.describe(p)) end     -- the description is built only for debug output
     local session = Pulls.session
     U.after(0.5, function()
+        if recovery and recovery == p.mana_probe and not recovery.exit then recoverySample() end
         if Pulls.session == session then Pulls.meter(p) end      -- no later pull ended in between
     end, "damage meter")
 end
@@ -455,6 +491,7 @@ Ev.on("PLAYER_EQUIPMENT_CHANGED", function()
     U.debounce("buffcache", 0.5, Pulls.cacheBuffs)
 end)
 Ev.on("PLAYER_ENTERING_WORLD", function()
+    recovery = nil
     Pulls.cache, Pulls.cacheMine, Pulls.cacheTime = nil, nil, nil
     Pulls.cachedSP, Pulls.cachedSPTime = nil, nil
     U.after(1, Pulls.cacheBuffs, "buff cache")

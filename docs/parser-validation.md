@@ -9,6 +9,25 @@ The latest comparisons appear first. The [archive index](#archive-index) lists e
 - [12 December 2026](validation/2026-12-12.md)
 - [8 to 11 December 2026](validation/2026-12-08-to-11.md)
 
+## Recovery between addon pulls, 15 December 2026
+
+In a scan of the first minute after 275 recorded combats with subsequent events,
+three Maraudon gaps showed large recurring mana gains without a matching logged
+Cannibalize return. After addon pull 463 the balance rose from 477 to 1,634
+over ten seconds. Mana Spring accounts for 40, Spirit for about 210 and two
+Mana Well ticks for 58. That leaves about 85 mana per second. The same calculation
+after pull 481 gives 85 per second over six seconds. After 524 the balance
+rose from 1,176 to 1,830 in six seconds, including 24 Mana Spring and about
+122 Spirit, again leaving about 85 per second. An earlier saved Drink tooltip
+(1135) lists 83 per second. No application in those gaps confirms the source.
+
+In the mock, combat exit, a retry after a hidden reading and the first Drink
+observation stayed separate. Reprocessing the 100 existing probes preserved
+all audit results and returned an empty recovery list. The three-enemy mock
+ran 383,760 Lua lines and allocated 2,209.0 KB in 60 seconds versus 383,684
+and 2,210.0 KB. Ten-minute retained growth was 217.1 KB versus 216.9 KB.
+No live exit or drink sample is available yet.
+
 ## Event setup without rate calibration, 15 December 2026
 
 On the 103 pulls from 24 November and 84 from 14 December, the log sheet reconstruction with

@@ -51,7 +51,7 @@ def alignment(pull, casts):
     return offset
 
 
-def balance(t, readings, changes):
+def balance(t, readings, changes, cap=None):
     # The cast block can still show pre-payment mana. Keep adjacent changes
     # out of both groups, including changes between the two stable readings.
     if bisect_right(changes, t + .25) != bisect_left(changes, t - .25):
@@ -61,11 +61,31 @@ def balance(t, readings, changes):
         return "no_reading", None
     if len({r[1:] for r in window}) != 1:
         return "changing", None
+    if cap is not None and window[0][2] != cap:
+        return "different_cap", None
     if window[0][0] < t < window[-1][0]:
         return "bracketed", window[0][1]
     if min(abs(r[0] - t) for r in window) <= .1:
         return "nearby", window[0][1]
     return "no_reading", None
+
+
+def recovery_rows(pull, offset, readings, changes):
+    """Use the elapsed combat duration so the cast alignment also applies at exit."""
+    for phase in ("exit", "drink"):
+        sample = pull["mana_probe"].get(phase)
+        if not sample:
+            continue
+        group, native_mana = "unaligned", None
+        if offset is not None and pull.get("duration") is not None:
+            t = pull["start"] + pull["duration"] + sample["delay"] + offset
+            group, native_mana = balance(t, readings, changes, sample.get("cap"))
+        row = dict(sample, pull=pull["id"], phase=phase, evidence=group)
+        if native_mana is not None:
+            row["native_mana"] = native_mana
+            if sample.get("mana") is not None:
+                row["difference"] = sample["mana"] - native_mana
+        yield row
 
 
 # Exact IDs in Pulls.lua's manaIDs and the saved rank tooltips. Prices come from each observation.
@@ -110,6 +130,7 @@ def compare(db, paths):
     totals, spells, conflicts = Counter(), defaultdict(Counter), []
     thresholds = {}
     reserves = defaultdict(Counter)
+    recovery = []
     logs = {}
     for pull in as_list(db.get("pulls")):
         probe = pull.get("mana_probe", {})
@@ -122,6 +143,7 @@ def compare(db, paths):
         player = snap.get("header", {}).get("guid")
         if not player:
             totals["no_player"] += 1
+            recovery.extend(recovery_rows(pull, None, (), ()))
             continue
         learned = observed_spell_ids(snap)
         inferred = set()
@@ -133,6 +155,7 @@ def compare(db, paths):
             logs[player] = native(paths, player)
         readings, changes, casts = logs[player]
         offset = alignment(pull, casts)
+        recovery.extend(recovery_rows(pull, offset, readings, changes))
         if offset is None:
             totals["unaligned"] += 1
             totals["unmatched_casts" if as_list(probe.get("casts")) else "no_casts"] += 1
@@ -180,7 +203,8 @@ def compare(db, paths):
                 reserves[group][reserve_check(checks, mana)] += 1
     rows = [dict(sample, spell=spell, price=price, evidence=label, pulls=len(sample["pulls"]))
             for (spell, price, label), sample in sorted(thresholds.items())]
-    return dict(totals=totals, spells=dict(spells), conflicts=conflicts, thresholds=rows, reserves=dict(reserves))
+    return dict(totals=totals, spells=dict(spells), conflicts=conflicts, thresholds=rows,
+                reserves=dict(reserves), recovery=recovery)
 
 
 def main():

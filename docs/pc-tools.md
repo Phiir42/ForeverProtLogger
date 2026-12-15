@@ -16,6 +16,12 @@ directories. Include archived logs explicitly when needed. The report reads
 [mana probe rows](savedvariables-schema.md#mana-affordability) and does not
 change the save, logs or rotation. A save without probes produces an error.
 
+The `recovery` array separates the first readable combat-exit balance from a
+subsequent Drink or Refreshment observation. `delay` is seconds after combat.
+With aligned clocks and stable native mana, `difference` is addon minus native
+mana. A different maximum mana prevents the comparison. Missing Drink observations
+cannot establish that no drink was used. These rows never alter combat estimates.
+
 The tool estimates the clock offset per pull using unique nearby player
 successes of the same spell. It rejects inconsistent offsets, requires
 two distinct native timestamps for coarse clocks and accepts a single

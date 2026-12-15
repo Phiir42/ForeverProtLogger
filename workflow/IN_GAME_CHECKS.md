@@ -6,7 +6,12 @@ Forever client. Install the addon with `.\tools\deploy.ps1`, type `/reload`,
 and go through the list. Mark each item with the date and what you saw, or
 write down what was wrong.
 
-## 0.5.93 through 0.5.100
+## 0.5.93 through 0.5.101
+
+- [ ] After a fight, compare the first readable mana with the audit's
+  `exit` row. Drink before the next pull and check the `drink` row for
+  the aura ID, elapsed time and mana regeneration. Check that the next
+  pull starts without inheriting the prior reading.
 
 - [ ] With no highlighted spell, wait for the action bars to load. Move
   a spell or edit its macro, then target an enemy. Verify the highlight

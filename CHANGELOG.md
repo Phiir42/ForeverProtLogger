@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.5.101
+
+The mana probe records a readable balance at combat exit and the first Drink or Refreshment
+seen by the buff cache in the following minute. The PC audit compares these with native
+readings separately from combat affordability.
+
 ## 2026-12-15: Event simulation setup
 
 Event simulations read rank costs, cooldowns and spell timing without running the average
