@@ -12,7 +12,8 @@ COMMANDS = {
     "prep": "/fpl rotation prep", "talents": "/fpl rotation talents",
     "objective": "/fpl rotation objective sustain",
     "rows": "/fpl rotation rows 4", "width": "/fpl rotation width 300", "profile": "/fpl rotation 2-4",
-    "buttons": "/fpl rotation buttons", "autolog": "/fpl autolog off", "threat": "/fpl threat off",
+    "buttons": "/fpl rotation buttons", "emergency": "/fpl rotation emergency",
+    "autolog": "/fpl autolog off", "threat": "/fpl threat off",
     "minimap": "/fpl minimap", "debug": "/fpl debug on",
 }
 

@@ -103,6 +103,10 @@ O.CONTROLS = {
         "Lights up the next ability's buttons, and missing buffs out of combat.", true,
         function() return rotationSettings().buttons ~= false end,
         function(v) if (rotationSettings().buttons ~= false) ~= v then rotation("buttons") end end },
+    { "check", "emergency", "Emergency cues",
+        "Tints Templar's Bulwark, Lay on Hands, Divine Shield or Holy Light on your bars while your health is under the share where it pays.",
+        true, function() return rotationSettings().emergency ~= false end,
+        function(v) if (rotationSettings().emergency ~= false) ~= v then rotation("emergency") end end },
     { header = "Logging", text = "What gets recorded for the scores on your PC." },
     { "dropdown", "autolog", "Combat logging", "Where to turn the combat log on.", "on",
         function()
