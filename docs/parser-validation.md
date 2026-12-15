@@ -1,5 +1,30 @@
 # parse_combatlog.py vs the stat-weight doc (2026-12-08)
 
+## Resistance auras and Satchel of Potions, 15 December 2026
+
+Incoming damage by school, from the 35 combat logs (enemy SWING, SPELL, SPELL_PERIODIC and RANGE damage on you,
+by the zone in force). Shares of all damage taken in the zones near level 49:
+
+| Zone | Melee | Nature | Physical spells | Shadow | Frost | Fire | Arcane |
+|---|---|---|---|---|---|---|---|
+| Maraudon | 69% | 22.8% | 6.3% | 1.4% | 0.1% | | 0.2% |
+| The Drowned City | 67% | 2.9% | 21.3% | 5.1% | 3.9% | 0.1% | |
+| Krol'dok Stronghold | 65% | 2.5% | 28.8% | 0.5% | | 2.3% | 0.6% |
+| Uldaman | 81% | 3.8% | 6.2% | 0.5% | | 8.5% | |
+| Zul'Farrak | 87% | | 5.3% | 0.5% | 1.3% | 6.0% | |
+
+Paladins have no Nature Resistance Aura, so Maraudon's nature damage stays. The largest share a Shadow, Frost or
+Fire Resistance Aura could act on is Uldaman's 8.5% fire. Even if the aura removed 15% of that school's damage, it
+would lower damage taken by about 1.3%, against 4 to 6% for Devotion Aura ("Devotion Aura and Retribution Aura"),
+so the event simulator's aura check compares Devotion and Retribution only. The rate model's encounter scores
+give the resistance auras +0.00 on every Maraudon encounter.
+
+Satchel of Potions (trinket, 10 minute cooldown): 88 uses. Matching each use to the effects on you logged at the
+same millisecond, 25 restored 456 to 575 mana ("Restore Mana"), 13 healed 366 to 1,022 ("Healing Potion"), 13
+applied "Speed", 12 dealt 150 to 200 Fire damage to you, 25 showed no effect, and one showed both mana and
+Consecration. Per use that is about 140 mana and 90 health against 25 health of damage. An earlier count that
+looked one second after the use matched the heals to the potion's own spell and missed them.
+
 ## Devotion Aura and Retribution Aura, 15 December 2026
 
 The event simulator played every qualifying recorded pull of each trash band with the group healer, once with
