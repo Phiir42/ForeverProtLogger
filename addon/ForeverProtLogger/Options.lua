@@ -36,7 +36,8 @@ local function fpl(msg)
 end
 
 local function main(key)
-    return type(FPLSettings) == "table" and FPLSettings.get(key) or nil
+    if type(FPLSettings) ~= "table" then return nil end
+    return FPLSettings.get(key)
 end
 
 -- Each control: kind, variable, label, tooltip, default, getter, setter (and options or slider bounds).
@@ -121,6 +122,11 @@ O.CONTROLS = {
     { "check", "threat", "Record threat", "Record your threat on the target in each pull.", true,
         function() return main("threat") == true end,
         function(v) fpl("threat " .. (v and "on" or "off")) end },
+    { header = "Gear scores", text = "Lines the addon adds to item tooltips." },
+    { "check", "armor_warning", "Warn on cloth, leather and mail",
+        "Marks armor of a lighter type than plate as meant for other classes, whatever its score.", true,
+        function() return main("armor_warning") ~= false end,
+        function(v) fpl("armor " .. (v and "on" or "off")) end },
     { header = "Other", text = "The minimap button and troubleshooting." },
     { "check", "minimap", "Minimap button",
         "On the minimap, or in EllesmereUI's button group.", true,
