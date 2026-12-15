@@ -1,5 +1,135 @@
 # parse_combatlog.py vs the stat-weight doc (2026-12-08)
 
+## Resistance auras and Satchel of Potions, 15 December 2026
+
+Incoming damage by school, from the 35 combat logs (enemy SWING, SPELL, SPELL_PERIODIC and RANGE damage on you,
+by the zone in force). Shares of all damage taken in the zones near level 49:
+
+| Zone | Melee | Nature | Physical spells | Shadow | Frost | Fire | Arcane |
+|---|---|---|---|---|---|---|---|
+| Maraudon | 69% | 22.8% | 6.3% | 1.4% | 0.1% | | 0.2% |
+| The Drowned City | 67% | 2.9% | 21.3% | 5.1% | 3.9% | 0.1% | |
+| Krol'dok Stronghold | 65% | 2.5% | 28.8% | 0.5% | | 2.3% | 0.6% |
+| Uldaman | 81% | 3.8% | 6.2% | 0.5% | | 8.5% | |
+| Zul'Farrak | 87% | | 5.3% | 0.5% | 1.3% | 6.0% | |
+
+Paladins have no Nature Resistance Aura, so Maraudon's nature damage stays. The largest share a Shadow, Frost or
+Fire Resistance Aura could act on is Uldaman's 8.5% fire. Even if the aura removed 15% of that school's damage, it
+would lower damage taken by about 1.3%, against 4 to 6% for Devotion Aura ("Devotion Aura and Retribution Aura"),
+so the event simulator's aura check compares Devotion and Retribution only. The rate model's encounter scores
+give the resistance auras +0.00 on every Maraudon encounter.
+
+Satchel of Potions (trinket, 10 minute cooldown): 88 uses. Matching each use to the effects on you logged at the
+same millisecond, 25 restored 456 to 575 mana ("Restore Mana"), 13 healed 366 to 1,022 ("Healing Potion"), 13
+applied "Speed", 12 dealt 150 to 200 Fire damage to you, 25 showed no effect, and one showed both mana and
+Consecration. Per use that is about 140 mana and 90 health against 25 health of damage. An earlier count that
+looked one second after the use matched the heals to the potion's own spell and missed them.
+
+## Devotion Aura and Retribution Aura, 15 December 2026
+
+The event simulator played every qualifying recorded pull of each trash band with the group healer, once with
+Retribution Aura (the sheet as recorded) and once with Devotion Aura, which turns Retribution's damage off and adds
+the learned rank's 505 armor ("Gives 505 additional armor", level 49 spellbook). The order was the live one:
+Judgement, Swift Judgement, Holy Shield, Holy Strike, Seal of Fury, Consecration. Pulls are weighted toward level 49
+as in `rotation_cumulative`. The first two columns come from a driver with two seeds of 4 trials (8 trials per pull);
+the third is `live_encounters.aura_check` itself with 4 trials and another seed, on the export of 15 December 00:00.
+
+| Band | Pulls | Damage taken, 8 trials | Damage taken, aura_check | Lowest health | Threat per second |
+|---|---|---|---|---|---|
+| 1 attacker | 95 / 99 | -5.7% | -5.8% (334.7 to 315.3) | +0.3 to +0.4 points | -3.3% |
+| 2-4 attackers | 343 / 347 | -4.3% | -4.2% (1,970 to 1,887) | +0.7 points | -6.2% |
+| 5+ attackers | 273 / 277 | -4.0% | -4.1% (4,558 to 4,373) | +0.5 to +0.9 points | -8.8% |
+
+Lowest health rose with Devotion in every band, inside two standard errors, so the survival filter keeps both
+auras. Damage taken then falls by more than the 2% survival tolerance (`TAKEN_TOLERANCE`), so Devotion is picked in
+all three bands before threat is compared. Retribution would win only where damage taken differs by less than 2%.
+
+Both comparisons leave out the rest of the party. Devotion's armor also reaches them, which lowers the healer's
+load. Retribution's damage from enemies hitting them is not yours: the logs credit it to the party member who was
+hit, so it adds neither threat nor damage to your pull.
+
+With the same driver, Blessing of Might instead of Blessing of Kings (83 attack power against 10% of the five stats,
+Fortitude on) lowered lowest health by 0.4 to 1.5 points across the bands, so Kings stays.
+
+## Crit buffs that end within a run, 15 December 2026
+
+The 14 to 15 December Maraudon run was exported with snapshot 188, taken at
+23:54 with Rallying Cry up (melee crit 20.5%). Only 2 of its 41 pulls
+started with the buff in the addon's opening record; snapshot 189 at 00:20
+shows melee crit 10.7%. The replay kept the snapshot's crit for every pull
+because the rule above only adds the buff's crit. In the log, melee crit
+fell from 17.7% before midnight to 14.0% after, Seal of Fury crit from
+17.4% to 11.9%, and Holy Strike crit from 21.6% to 12.0%.
+
+`pull_sim_report.recorded_crit` now also takes a buff's crit points off
+the recorded sheet's CRIT and HOLY_CRIT when the export lists the buff
+among the snapshot's removed buffs with a crit effect and every addon
+record of the pull's opening buffs lacks it. Attack power and spell power
+already came from each pull's own readings.
+
+`sim_errors.py` over 225 replayable pulls from 16 runs (13 from the live
+save, 3 from the pinned 9 December save), 200 trials per pull:
+
+| Group | Measure | Before | After |
+| --- | --- | ---: | ---: |
+| Maraudon, 15 December, 28 pulls | Damage dealt | +6.0% (z +5.8) | +1.1% (z +1.2) |
+| Maraudon, 15 December | Modeled threat | +5.9% (z +6.3) | +1.4% (z +1.6) |
+| Maraudon, 15 December | White swing damage | +9.9% (z +3.9) | +0.2% |
+| Maraudon, 15 December | Seal of Fury | +14.6% (z +5.2) | +5.2% |
+| All 225 pulls | Damage dealt | +0.5% | -0.5% |
+| All 225 pulls | Modeled threat | +0.3% | -0.7% |
+| All 225 pulls | Melee damage taken | -0.8% | -0.6% |
+
+Cells with |z| of 3 or more went from 44 to 34 of 974 (2.6 expected by
+chance). The largest that remain: Retribution Aura -3.5% over all pulls
+and -10.3% against enemies six or more levels below; Reckoning attacks
++11.6%; Highvale Ranger and Gelihast misses; Shen'dralas ending mana -7.1%.
+Lowest health with a healer is 3.8 points low (47 pulls, rank 0.62).
+
+The Maraudon exports also needed Stoneskin (spell 10404, "Reduces
+Physical damage taken by 22"), Resting and Welcoming Campfire in
+constants.yaml. Stoneskin's flat cut per hit is in the logged hit sizes the
+replays use; no sheet stat changes.
+
+## Crusader opener and enemy lifetimes, 15 December 2026
+
+The addon opens a single elite enemy with Seal of the Crusader when that enemy's lifetime in the rotation table
+is 15 s or more (`R.canCrusade`). The event simulator checked the line on the 99 qualifying single-attacker pulls
+(level 49 weighting, group healer, 16 paired trials each): Seal of the Crusader already up at the pull, then
+Judgement and Seal of Fury ahead of the usual order, against the usual order with Seal of Fury.
+
+| Fight length with Fury | Pulls | Damage taken | Threat | Damage | Lowest health |
+|---|---|---|---|---|---|
+| under 8 s | 44 | +15.6% | -7.0% | -7.0% | -0.25 points |
+| 8 to 12 s | 31 | +9.5% | +0.7% | 0.0% | -0.12 points |
+| 12 to 15 s | 8 | +7.7% | +0.8% | +0.4% | 0.00 points |
+| 15 to 20 s | 10 | -1.4% | +9.4% | +7.5% | +0.50 points |
+| 20 s or more | 6 | -2.6% | +8.1% | +6.5% | +0.63 points |
+
+A second seed with 8 trials gave the same signs in every row. Below 15 s the opener raises damage taken past the
+2% survival tolerance; from 15 s it takes no more damage and adds 8 to 9% threat. The 15 s line stands.
+
+The lifetimes it reads were wrong for single enemies. They were the median life by name over all pulls, and most
+kills are in packs, where the group's damage is split: on the 60 names killed both alone and in packs, the median
+life alone was 0.546 of the median life in packs (weighted median of the per-name ratios). Unscaled, 367 of 439
+names in the table were at 15 s or more, and the pack lifetime put only 20 of those 60 names on the same side of
+15 s as their kills alone. `rotation_cumulative.lifetimes` now uses the kills alone where there are any and the
+pack lifetime times 0.546 otherwise (45 of 60 on the right side); 154 of 465 names are now at 15 s or more.
+
+1,118 of the 1,400 enemies with no death record have a single killing blow (overkill field 0 or more). On the
+3,807 enemies with both, the killing blow came a median 0.017 s before the death (10th to 90th percentile 0.033 to
+0.001 s), so a missing death now takes the killing blow's time. A killing blow up to 1 s after the pull's recorded
+end counts: the two Primordial Behemoths killed alone died 0.15 and 0.43 s after it.
+
+On the same 99 pulls, opening with Crusader where the old table said 15 s or more chose it on 84 pulls: damage
+taken -0.5%, threat +4.2%, damage +2.9% against never. The new table chooses it on 28: damage taken -1.4%,
+threat +5.1%, damage +4.0%. Choosing by each pull's actual length gives -1.5% and +5.0%, so the new table is
+near the best any lifetime rule can do here. These pulls are also in the lifetime sample.
+
+Primordial Behemoth: killed alone in 17.1 and 16.9 s, in packs in 20 to 39 s; its table lifetime is now 16.9 s,
+so a lone Behemoth still opens with Crusader. Krol'dok Brute drops from 24.9 s to 10.8 s (one kill alone) and
+opens with Seal of Fury.
+
 ## Banking mana with Seal of Wisdom, 15 December 2026
 
 Your own use, from the 18 combat logs in the Logs folder (`habit.py`, project files `wisdom-work/`): 41 Seal of
@@ -4687,3 +4817,109 @@ Geilhast pull with four recorded targets. Two other Geilhast pulls lasted 29.6 a
 multi-enemy trash pulls lasted 43.8 and 35.4 seconds against forecasts of 17.7 seconds each. Ghamoo-ra
 lasted 35.5 seconds against 31.6 predicted. No opening profiles or spend estimates were saved in these rows.
 They support error reporting only. The correction and revised forecast checks use synthetic observations.
+
+## Maraudon against its projection, 15 December 2026
+
+Chris ran Maraudon on 14-15 December at levels 49 and 50 with a group (log `WoWCombatLog-121426_214428.txt`, instance
+pulls 23:46 to 01:10 local, 8 bosses killed). It was the first at-level dungeon recorded since the projection of
+unrecorded dungeons (`upcoming_dungeons.py`) was built, so it is a held-out test of that method: the projection was
+rebuilt with the Maraudon rows removed from the history and the Maraudon session removed from the kind profiles.
+
+Recorded instance pulls against the held-out projection, by attacker band (per pull: enemies, mean enemy swing
+before armor, median enemy health, ordinary share, melee and spell damage taken per second):
+
+| Band | Recorded pulls | Enemies | Swing | Health | Ordinary | Melee/s | Spell/s | Projected: enemies, swing, health, ordinary, melee/s, spell/s |
+|---|---:|---:|---:|---:|---:|---:|---:|---|
+| 1 attacker | 5 | 1.0 | 423 | 14,228 | 0 | 35.6 | 29.0 | 1.0, 216, 6,804, 0.12, 35.1, 12.9 |
+| 2-4 attackers | 26 | 3.2 | 312 | 7,485 | 0.08 | 106.1 | 65.0 | 3.4, 283, 7,215, 0.03, 92.2, 60.5 |
+| 5+ attackers | 33 | 9.6 | 185 | 2,681 | 0.52 | 114.9 | 75.5 | 7.3, 249, 6,750, 0.14, 127.7, 82.5 |
+| Single boss | 8 | 3.5 | 284 | 6,822 | 0.43 | 92.2 | 51.5 | 4.9, 286, 6,645, 0.18, 99.7, 65.2 |
+
+Damage taken per second came within 13% of the recorded values in every band, and the spell share of damage
+(Maraudon 0.38 to 0.45, mostly Nature from vines, slimes and Princess Theradras's Dust Field) within 4% on 2-4 and 5+.
+By enemy class, elites were 270 against 288 swing and 6,914 against 7,205 health; bosses 445 against 514 and 18,437
+against 20,362. The miss was the share of ordinary enemies: 0.12 projected against 0.43 recorded (0.52 in 5+ pulls:
+Vile Larva, Theradrim Shardling, Deep Borer, Corruptor, Poison Sprite). The catalog lists only the ordinary creatures
+whose Wowhead pages show 1,000 health or more: 2 for Maraudon against 18 elite trash kinds, a target of 0.13, and
+`mix()` converted template adds into elites to reach it. The 5+ projection therefore had fewer, larger enemies
+(7.3 at 6,750 health against 9.6 at 2,681).
+
+Change: the listed share is a floor. When the templates' own ordinary share is at or above the catalog's target,
+`mix()` converts nothing. Held out by dungeon (ordinary share per band, projected against recorded):
+
+| Held out | Band | Recorded | Before | After |
+|---|---|---:|---:|---:|
+| Maraudon | 2-4 | 0.08 | 0.03 | 0.10 |
+| Maraudon | 5+ | 0.52 | 0.14 | 0.33 |
+| Maraudon | Single boss | 0.60 | 0.21 | 0.41 |
+| Zul'Farrak | 5+ | 0.36 | 0.41 | 0.41 |
+| Uldaman | 5+ | 0.61 | 0.59 | 0.59 |
+
+Zul'Farrak and Uldaman, whose catalog targets are above their templates' share, are unchanged. Across the recorded
+at-level dungeons the ordinary share of 5+ pulls runs from 0.11 (Krol'dok Stronghold) to 0.63 (Uldaman) and of 2-4
+pulls from 0.03 to 0.46, so no single value fits every dungeon. Ordinary enemies hit 0.34 to 0.86 of an elite at the
+same level (median 0.6) and have 0.25 to 0.40 of its health; bosses hit 1.3 to 2.1 times an elite and have 1.7 to
+3.3 times its health. At level 50 Sunken Temple's projected 5+ pulls go from 0.26 to 0.40 ordinary.
+
+Open: spell damage per second is projected from the template enemies, whatever creature replaces them. Held out,
+Maraudon came within 10%, but Zul'Farrak's projection had 2.5 to 3.3 times its recorded spell damage and Uldaman's
+1.9 to 3.7 times, because the templates now include Maraudon's Nature casters. A creature's own spells are known
+only once it has been fought. Ordinary catalog creatures that replace low-level template adds hit 1.4 times their
+recorded size (136 against 97) because the replaced add's hit is grown from its own level.
+
+### Replays
+
+`sim_errors.py` over the 71 instance pulls found in the log (exports per sheet: snapshots 185, 186, 188, 189 and 192
+around the level-up and two item changes; 200 trials per pull):
+
+| Measure | Difference | z |
+|---|---:|---:|
+| Melee damage taken | +2.8% | +2.1 |
+| Blocks | +10.8% | +4.3 |
+| Dodges | -1.0% | -0.2 |
+| Parries | +5.8% | +0.9 |
+| Enemy misses | +4.5% | +0.7 |
+| Damage dealt | +0.2% | +0.3 |
+| Modeled threat | +0.2% | +0.3 |
+| Mana at the end | -0.3% | -0.2 |
+
+Lowest health, 56 pulls with a healer: log 69.7%, simulated 63.6% (the log reads health only at spell damage and
+heals). Cells with |z| of 3 or more (17 of 434, 1.2 expected): blocks against enemies 6 or more levels below
+(+35%, z +6.0, mostly the level-49 pulls against Corruptors, Poison Sprites and Vile Larvae) and the shield spikes that
+follow them (+20%); Retribution Aura -4.1% (-10% against enemies 6+ below, as in the 12-15 kit check); Seal of Fury
++5.3% on 5+ pulls; Consecration +1.4% to +2.6%. The export's own fit of Redoubt's extra block from the front over the
+whole run is 0.248 +/- 0.016 (1,395 swings) against the tooltip's 0.30 that the model uses; Holy Shield's is 0.280
++/- 0.026. Not changed here: earlier runs fit 0.30 to 0.32 for Redoubt, and the block excess sits with the
+lower-level enemies.
+
+### Bosses
+
+From the log (encounter start to end; swing is the mean before armor of landed non-crit swings at Chris):
+
+| Boss | Fight | Health | Swing (n) | Damage to Chris besides melee | Notes |
+|---|---:|---:|---:|---|---|
+| Lord Vyletongue | 21.8 s | 19,402 | 382 (5) | Multi-Shot 359 | Blink 2, Smoke Bomb; Putridus Shadowstalker adds Hamstring |
+| Razorlash | 13.3 s | 17,427 | 331 (6) | Puncture 425, Cleave 174 | |
+| Noxxion | 23.3 s | 18,767 | 391 (9) | Uppercut 256 | summons 5 Noxxion's Spawn (997 health, swing 102) |
+| Celebras the Cursed | 20.2 s | 22,232 | 431 (2) | none | Wrath casts; Corrupt Force of Nature adds |
+| Landslide | 25.4 s | 20,362 | 564 (7) | Trample 203 (2,062 on the group) | summons 4 Theradrim Shardling (2,495 health) |
+| Tinkerer Gizlock | 18.5 s | 23,271 | 550 (2) | Goblin Dragon Gun 761, Bomb 143, Shoot 235 | Fire, ranged |
+| Princess Theradras | 43.7 s | 30,400 | 636 (18) | Dust Field 1,075 (5,891 on the group) | Nature; Thrash, Boulder, Repulsive Gaze |
+| Rotgrip | 21.0 s | 20,362 | 824 (9) | Puncture 587 | with Thessala Hydra (14,228 health, swing 415) |
+
+Landslide's Fist of Stone did not drop; Chris's new items were Noxxion's Shackles (wrist) and Inventor's Focal Sword.
+Seal of Wisdom returned mana 88 times and Judgement of Wisdom 77 times in the run.
+
+### In-game reads (FPLRotationDB of the run, addon 0.5.84 to 0.5.85)
+
+- `UnitCreatureType("target")` read secret in combat in all 15 kept pull records inside Maraudon; outside the
+  instance in the same evening it was plain. Addon 0.5.92 falls back on the creature ID (`config/creature_types.txt`).
+- The Cleanse cue's AuraContainer was built (`workarounds.dispel.container = "built"`), so Forever has it.
+- Boss flags: Landslide, Tinkerer Gizlock, Princess Theradras and Rotgrip were recorded as boss pulls; Gizlock and
+  Theradras under the "Single boss" profile. The records keep the last 20 pulls, so the earlier bosses are not there.
+- Righteous Fury stayed up the whole run (refreshed 4 times, never removed).
+- 7 of 56 pulls went under half health (lowest 19%, 00:04 local); Chris cast Templar's Bulwark 8 times and no Lay on
+  Hands. The 20 kept records all ran on the Threat objective; none of them dipped under half health.
+- Casts in the instance: Judgement 250, Holy Strike 179, Holy Shield 179, Consecration 165, Seal of Fury 103, Swift
+  Judgement 57, Hammer of Justice 28, Cleanse 19, Seal of Wisdom 15, Seal of the Crusader 12, Exorcism 3, Hammer of
+  Wrath 1.

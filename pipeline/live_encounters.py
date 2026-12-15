@@ -1,5 +1,6 @@
 """Check live pack priorities and sample gear blocks on the same historical enemies."""
 
+import re
 from dataclasses import replace
 from functools import lru_cache
 
@@ -19,6 +20,10 @@ CONFIRM_RUNS = 40
 # pack pulls, 6 and 4 trials each put the rise in damage taken at 2.1% +/- 0.4% and 2.2% +/- 0.2%
 # (parser validation).
 HAMMER_RUNS = 4
+# Paired trials per qualifying pull for the aura check, a build time judgement. On the 1, 2-4 and 5+ attacker bands at
+# level 49, 8 trials (two seeds) and 4 trials (a third seed) gave the same pick and Devotion's change in damage taken
+# within 0.1 points (docs/parser-validation.md, "Devotion Aura and Retribution Aura").
+AURA_RUNS = 4
 
 
 def variants(order, reserve, spells):
@@ -313,6 +318,40 @@ def exorcism_spell(ch):
         return None
 
 
+# Auras compared on the event simulator. The sheet's own aura must be Retribution (ASSUMPTIONS RET): Devotion's
+# armor is then added to a sheet that holds none of it.
+RETRIBUTION, DEVOTION = "Retribution Aura", "Devotion Aura"
+
+
+def devotion_armor(ch):
+    """Devotion Aura's armor from the learned rank's tooltip, or None."""
+    match = re.search(r"Gives (\d+) additional armor", ((ch.spells or {}).get(DEVOTION) or {}).get("tooltip") or "")
+    return int(match[1]) if match else None
+
+
+def aura_check(full, key, mana_value, seed, armor):
+    """Retribution Aura or Devotion Aura for a band, on every qualifying pull with the group healer.
+
+    The objective is the order's own (exorcism_choice): lowest health first (survivors), then damage taken within
+    TAKEN_TOLERANCE of the least, then threat net of mana, then damage; Retribution, the sheet's aura, wins ties.
+    The simulator plays only you: Devotion's armor on the rest of the party and Retribution's damage on enemies
+    that hit them
+    (the logs credit that damage to the party member) are left out."""
+    devotion = [(w, (replace(sheet, values=dict(sheet.values, RET=False),
+                             char=dict(sheet.char, ARMOR=sheet.char["ARMOR"] + armor)), enc, start))
+                for w, (sheet, enc, start) in full]
+    rows = [measure(full, key, mana_value, AURA_RUNS, seed), measure(devotion, key, mana_value, AURA_RUNS, seed)]
+    kept = survivors(rows)
+    least = min(r["taken"] for r in kept)
+    safe = [r for r in kept if r["taken"] <= least * (1 + history.TAKEN_TOLERANCE)]
+    top = max(r["value"] for r in safe)
+    tied = [r for r in safe if r["value"] >= top - abs(top) * TOLERANCE]
+    most = max(r["dps"] for r in tied)
+    best = next(r for r in tied if r["dps"] >= most * (1 - TOLERANCE))
+    return dict(rows=rows, pick=(RETRIBUTION, DEVOTION)[rows.index(best)], pulls=len(full), runs=AURA_RUNS,
+                armor=armor)
+
+
 def healed(case):
     """A dynamic_case with the group healer, so the run tracks your health (pull_sim.Healer)."""
     sheet, enc, start = case
@@ -375,6 +414,7 @@ def refine(ch, sessions, cumulative):
     exorcism = exorcism_spell(ch)
     justice = justice_spell(ch)
     turn = turn_spell(ch)
+    armor = devotion_armor(ch)
     for band, row in cumulative["bands"].items():
         if band == BOSS_BAND and not row["faults"]:
             checks = boss_checks(ch, weighted, row, cumulative["mana_value"], exorcism)
@@ -419,6 +459,10 @@ def refine(ch, sessions, cumulative):
             checked["justice"] = justice_check(qualifying(), (tuple(c["priority"]), c["reserve"]),
                                                cumulative["mana_value"],
                                                (2*len(cases)*TRIALS + CONFIRM_RUNS) * 3000, justice)
+        if armor and base.values.get("RET") and not checked["faults"]:
+            c = checked["choice"]
+            checked["aura"] = aura_check(qualifying(), (tuple(c["priority"]), c["reserve"]), cumulative["mana_value"],
+                                         (2*len(cases)*TRIALS + CONFIRM_RUNS) * 5000, armor)
         if turn is not None and not checked["faults"]:
             c = checked["choice"]
             checked["turn"] = turn_check(qualifying(), (tuple(c["priority"]), c["reserve"]),
@@ -464,7 +508,8 @@ def lines(event):
 
 
 def check_lines(checks):
-    """Report lines for the Hammer of Wrath, Exorcism, Hammer of Justice and Turn Undead checks of a band (an event or a boss band's checks)."""
+    """Report lines for the Hammer of Wrath, Exorcism, Hammer of Justice, aura and Turn Undead checks of a band (an
+    event or a boss band's checks)."""
     hammer = checks.get("hammer")
     if hammer:
         a, b = hammer["without"], hammer["added"]
@@ -491,6 +536,14 @@ def check_lines(checks):
         yield (f"Hammer of Justice on your target, {justice['pulls']} pulls with {justice['runs']} trials each: "
                + ("left out." if justice["place"] is None else f"{justice['place']}."))
         for label, r in zip(labels, justice["rows"]):
+            low = "" if r.get("lowest") is None else f", lowest health {r['lowest']:.1%}"
+            yield (f"{label} took {r['taken']:.1f} damage{low}, spent {r['spend']:.0f} mana, and produced "
+                   f"{r['threat']:.1f} TPS, {r['value']:.1f} net TPS and {r['dps']:.1f} DPS.")
+    aura = checks.get("aura")
+    if aura:
+        yield (f"Aura, {aura['pulls']} pulls with {aura['runs']} paired trials each, Devotion Aura adding "
+               f"{aura['armor']} armor: {aura['pick']}.")
+        for label, r in zip((RETRIBUTION, DEVOTION), aura["rows"]):
             low = "" if r.get("lowest") is None else f", lowest health {r['lowest']:.1%}"
             yield (f"{label} took {r['taken']:.1f} damage{low}, spent {r['spend']:.0f} mana, and produced "
                    f"{r['threat']:.1f} TPS, {r['value']:.1f} net TPS and {r['dps']:.1f} DPS.")

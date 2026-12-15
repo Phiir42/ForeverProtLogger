@@ -1,6 +1,5 @@
 """pipeline/fpl_service.py: the game check, the fast-forward and its undo on failed tests, the checks that stop an
 update, the installed-addon comparison and the watcher's restart delays. Git runs on temporary repositories."""
-import os
 import shutil
 import subprocess
 import sys
@@ -102,14 +101,47 @@ class Update(unittest.TestCase):
         run(self.pc, "git", "commit", "-q", "-m", "local")
         self.assertIn("has commits the upstream branch lacks", fs.pending())
 
-    def test_the_lock_held_by_a_refresh_defers_the_update(self):
+    def held_until(self, stopped):
+        """A checkout_lock stand-in that is busy until stopped is non-empty, as while the watcher builds."""
+        real = fs.checkout_lock
+
+        def lock(folder):
+            if not stopped:
+                raise fs.RefreshBusy("busy")
+            return real(folder)
+        return mock.patch.object(fs, "checkout_lock", lock)
+
+    def test_a_waiting_update_stops_the_watchers_build(self):
+        target = self.commit("other.txt", "x\n")
+        stopped, state = [], {}
+        with self.held_until(stopped), mock.patch.object(fs, "addon_differs", return_value=[]):
+            fs.update(self.tmp, state, lambda: stopped.append(True))
+        self.assertEqual(self.head(), target)
+        self.assertTrue(stopped)
+        self.assertIn("Stopping the watcher's build", (fs.WORK / "service.log").read_text(encoding="utf-8"))
+
+    def test_a_busy_lock_without_an_update_leaves_the_watcher(self):
+        stopped = []
+        with self.held_until(stopped), self.assertRaises(fs.RefreshBusy):
+            fs.update(self.tmp, {}, lambda: stopped.append(True))
+        self.assertEqual(stopped, [])
+
+    def test_a_rejected_update_does_not_stop_the_watcher(self):
+        target = self.commit("other.txt", "x\n")
+        stopped = []
+        with self.held_until(stopped), self.assertRaises(fs.RefreshBusy):
+            fs.update(self.tmp, {"rejected": target}, lambda: stopped.append(True))
+        self.assertEqual(stopped, [])
+
+    def test_a_lock_still_held_after_the_stop_defers_the_update(self):
         self.commit("other.txt", "x\n")
         before = self.head()
-        with fs.checkout_lock(fs.WORK):
-            if os.name != "nt":                     # flock locks per open file, so one process can test it
-                with self.assertRaises(fs.RefreshBusy):
-                    self.update({})
-                self.assertEqual(self.head(), before)
+        stopped = []
+        with mock.patch.object(fs, "checkout_lock", side_effect=fs.RefreshBusy("busy")), \
+                mock.patch.object(fs, "LOCK_WAIT_S", 0), self.assertRaises(fs.RefreshBusy):
+            fs.update(self.tmp, {}, lambda: stopped.append(True))
+        self.assertEqual(stopped, [True])
+        self.assertEqual(self.head(), before)
 
 
 class Addon(unittest.TestCase):

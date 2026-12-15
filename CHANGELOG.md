@@ -7,6 +7,43 @@
   running out of mana lengthens a pull. Your recorded casts replay within 0.6 s a pull; the Wisdom plan results are
   in docs/parser-validation.md, "Banking mana with Seal of Wisdom".
 
+## 2026-12-15: the refresh builds from a copy of the save
+
+- `fpl_refresh.refresh` copies the SavedVariables to `inputs/auto/save-copy/` at the start and every step reads the copy;
+  the tables install beside the save in the game folder. A save written during the build no longer stops it (while
+  playing, saves came faster than the 10-minute build, and the tables stayed on snapshot 190). The watcher builds
+  again from the newer save afterwards.
+
+## 2026-12-15: code updates while the watcher builds
+
+- When the watcher holds the checkout lock and a fast-forward is waiting, `fpl_service.update` stops the watcher's
+  build and takes the lock within `LOCK_WAIT_S` (60 s). That build ran on the code being replaced, and the new watcher
+  builds the tables again. Before, a save that came before each build finished kept the lock held and the update
+  waited indefinitely (15 December 2026, Maraudon: no fetch from 01:20 to 01:49).
+- `Watcher.stop` ends the watcher's whole process tree on Windows, the build's scripts included.
+
+## 0.5.92
+
+- Exorcism inside dungeons: `UnitCreatureType` is secret in combat in an instance (Maraudon, 15 December 2026), so the
+  Exorcism check falls back on the target's creature ID against the Undead and Demon creatures of the dungeons of
+  levels 43 to 62 (`config/creature_types.txt`, 210 creatures from Wowhead's WoW Forever zone pages; Maraudon's satyrs,
+  Corruptors, Poison Sprites and Lord Vyletongue are Demons).
+- `upcoming_dungeons.mix` treats the catalog's ordinary share as a floor: a dungeon whose listing has fewer ordinary
+  creatures than the template pulls keeps the templates' mix. Held out, Maraudon's 5+ pulls go from 0.14 to 0.33
+  ordinary (recorded 0.52). Measurements in docs/parser-validation.md, "Maraudon against its projection".
+
+## 0.5.91
+
+- `live_encounters.aura_check` plays every qualifying pull of a trash band with Retribution Aura and with Devotion Aura (the learned rank's armor from its tooltip) and the group healer, and keeps the higher lowest health, then damage taken within the 2% survival tolerance, then net threat; Retribution keeps ties. The pick goes into RotationData as each profile's `aura` and into the band report.
+- `R.bestAura` uses that pick under Auto, Sustain and Survival when the spell is learned and no other paladin runs it. Speed and Threat keep their per-mode values.
+
+## 2026-12-15: enemy lifetimes for the Crusader opener
+
+- `rotation_cumulative.lifetimes` gives each enemy's expected life when fought alone: the weighted median of its
+  kills alone, else its pack lifetime times `ALONE_RATIO` (0.546), and counts `alone` kills. A missing death record
+  takes the time of the single killing blow (`death_time`), up to `END_SLACK` (1 s) after the pull's end.
+  The addon's Crusader opener on single elites reads these lifetimes.
+
 ## 0.5.90
 
 - Cooldowns survive a /reload. Cast times, seal and Holy Shield ends, judgement marks, cooldown ends read from the
@@ -15,6 +52,12 @@
   while the times are plain, for use in combat when they are hidden. In combat, the plain isActive flag marks a
   spell ready when it is not cooling down, and one cooling down outside the global cooldown with no known end is
   checked again each second. Before, a spell cast before a /reload showed as ready in combat.
+
+## 2026-12-15: replays drop crit buffs that ended
+
+- `pull_sim_report.recorded_crit` takes a world or consumable buff's crit off the replayed sheet when every pull's
+  opening record lacks it (Rallying Cry ended mid-run in the 15 December Maraudon export).
+- `constants.yaml` lists Stoneskin (rank 5), Resting and Welcoming Campfire, which stopped the Maraudon exports.
 
 ## 0.5.88
 
