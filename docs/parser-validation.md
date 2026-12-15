@@ -1872,6 +1872,22 @@ Improved Hammer of Justice 0.00 (pulls end before its cooldown matters). Without
 worth 6.2 more (Deflection 5/5 and Toughness 4/5). The refresh's settings (1 run, beam 1) give the same order to 59
 and Anticipation in place of Deflection at 60, a tie within the error.
 
+## Every talent and the guide builds on the event simulator, 15 December 2026
+
+`talent_events.py --full --boss` on snapshot 206 (level 51, 0/30/12): the 1 attacker (28 pulls), 2-4 (170), 5+
+(160) and single boss (39, 1 attacker order) bands with the group healer. Builds at 51 points, 8 runs per pull,
+against the saved build in Stamina equivalents: Standard 0/35/16 +158.2, saved build with the search's order
+(Shieldsworn, Sanctified Judgement 3, Sacred Arbiter, Deflection 4) +156.5, Dungeon 0/32/19 +152.8 (+154.0 with
+Vindication spread), Wowhead's leveling build 0/32/19 +148.2, Shockprot 23/28/0 +55.8, Retprot 0/21/30 +52.0,
+Offensive off-tank 23/0/28 -31.3 (3 runs). Differences between builds agree within 2.6 across the two halves of the
+runs. Value per point added to the saved build (3 runs): Shieldsworn 102.3, Sanctified Judgement 11.9, Vengeance
+10.8, Reverence 9.7, Sacred Arbiter 8.4, Consecrated Ground 7.8, Holy Shock 5.4 (51 on 1 attacker), Champion of the
+Light 5.0, Improved Seals 4.0, Deflection 2.6, Toughness 2.1, Anticipation 1.7, Vindication 1.3 (1.2 spread; 2.4 on
+the boss band), Eye for an Eye 0.8. Seal of Command, Repentance (counting every enemy as a Humanoid) and the talents
+that act only through heals or cooldowns longer than one pull come out at 0. Removing a saved talent: Holy Shield
+-70.6, Shield Specialization -65.5, Redoubt -49.7, Reckoning -32.7, Improved Righteous Fury -30.1. The search with
+every talent offered (4 runs, beam 2) gives the same order to 60 as the search above.
+
 ## Archive index
 
 ### 14 December 2026

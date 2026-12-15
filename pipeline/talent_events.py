@@ -553,7 +553,7 @@ def report(ctx, events, scorer, result, level, title=None, dropped=None):
         per = scorer.bands(last["metrics"], result["base"])
         lines += ["", f"Orders of the level {last['level']} build:", ""]
         lines += [f"- {b}: {', '.join(per[b]['order'])}" for b in bands]
-    rest = tp.unmodeled(ctx)
+    rest = [n for n in tp.unmodeled(ctx) if n not in ctx.modeled]
     if rest:
         lines += ["", "No value in the model, so never picked: " + ", ".join(rest) + "."]
     return "\n".join(lines) + "\n"
