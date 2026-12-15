@@ -579,6 +579,20 @@ class RecordedPull(unittest.TestCase):
         snap["stats"]["GetSpellCritChance"] = {3: 22}
         self.assertIs(report.recorded_crit(sheet, snap, 15, [active]), sheet)
 
+    def test_a_sheet_crit_buff_that_every_pull_started_without_is_taken_off(self):
+        base = setup(char=dict(CRIT=20.5))
+        sheet = replace(base, char=dict(base.char, HOLY_CRIT=22.0))
+        snap = dict(time=10, auras=[dict(spell_id=22888)], stats=dict(GetCritChance=20.5, GetSpellCritChance={2: 22}))
+        rally = [dict(spell_id=22888, effects=dict(crit_pct=10, sp=80, ap=140)),
+                 dict(spell_id=11390, effects=dict(sp=20))]
+        gone = report.recorded_crit(sheet, snap, 15, [dict(buffs=[11390])], rally)
+        self.assertEqual((gone.char["CRIT"], gone.char["HOLY_CRIT"]), (10.5, 12.0))
+        self.assertIsNot(gone.table, sheet.table)
+        # one pull of the group still had it, or the start buffs are unknown: the sheet stays
+        self.assertIs(report.recorded_crit(sheet, snap, 15, [dict(buffs=[11390]), dict(buffs=[22888])], rally), sheet)
+        self.assertIs(report.recorded_crit(sheet, snap, 15, [dict(buffs_source="unknown", buffs=[])], rally), sheet)
+        self.assertIs(report.recorded_crit(sheet, snap, 15, [dict(buffs=[11390])]), sheet)
+
     def test_iron_creed_uses_applied_points_even_after_tooltip_trimming(self):
         nodes = [dict(name="Redoubt", rank=5), dict(name="Iron Creed", rank=1)]
         tree = dict(points=6, nodes=nodes)

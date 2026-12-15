@@ -254,6 +254,17 @@ function R.bestAura(profile, auras, boss, attackers)
             else taken[a.name] = true end
         end
     end
+    -- The event simulator's pick for the pull size (RotationData "aura", live_encounters.aura_check) decides under
+    -- the objectives that put damage taken first. Speed and Threat keep their per-mode values below.
+    local mode = settings().objective or "auto"
+    local picked = type(profile) == "table" and profile.aura
+    if plainString(picked) and (mode == "auto" or mode == "sustain" or mode == "survival") and R.book
+        and R.book[picked] and not taken[picked] then
+        note("aura_source", "event")
+        R.aura = { name = picked, running = mine }
+        if picked ~= mine then return picked end
+        return
+    end
     local value
     if attackers and type(FPLGearScores) == "table" and FPLGearScores.zone and FPLGearScores.zone == R.d.zone then
         local mixed = scoreProfile(boss and {label = boss .. " with adds"} or profile, true)

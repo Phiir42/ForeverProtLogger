@@ -1,5 +1,71 @@
 # parse_combatlog.py vs the stat-weight doc (2026-12-08)
 
+## Devotion Aura and Retribution Aura, 15 December 2026
+
+The event simulator played every qualifying recorded pull of each trash band with the group healer, once with
+Retribution Aura (the sheet as recorded) and once with Devotion Aura, which turns Retribution's damage off and adds
+the learned rank's 505 armor ("Gives 505 additional armor", level 49 spellbook). The order was the live one:
+Judgement, Swift Judgement, Holy Shield, Holy Strike, Seal of Fury, Consecration. Pulls are weighted toward level 49
+as in `rotation_cumulative`. The first two columns come from a driver with two seeds of 4 trials (8 trials per pull);
+the third is `live_encounters.aura_check` itself with 4 trials and another seed, on the export of 15 December 00:00.
+
+| Band | Pulls | Damage taken, 8 trials | Damage taken, aura_check | Lowest health | Threat per second |
+|---|---|---|---|---|---|
+| 1 attacker | 95 / 99 | -5.7% | -5.8% (334.7 to 315.3) | +0.3 to +0.4 points | -3.3% |
+| 2-4 attackers | 343 / 347 | -4.3% | -4.2% (1,970 to 1,887) | +0.7 points | -6.2% |
+| 5+ attackers | 273 / 277 | -4.0% | -4.1% (4,558 to 4,373) | +0.5 to +0.9 points | -8.8% |
+
+Lowest health rose with Devotion in every band, inside two standard errors, so the survival filter keeps both
+auras. Damage taken then falls by more than the 2% survival tolerance (`TAKEN_TOLERANCE`), so Devotion is picked in
+all three bands before threat is compared. Retribution would win only where damage taken differs by less than 2%.
+
+Both comparisons leave out the rest of the party. Devotion's armor also reaches them, which lowers the healer's
+load. Retribution's damage from enemies hitting them is not yours: the logs credit it to the party member who was
+hit, so it adds neither threat nor damage to your pull.
+
+With the same driver, Blessing of Might instead of Blessing of Kings (83 attack power against 10% of the five stats,
+Fortitude on) lowered lowest health by 0.4 to 1.5 points across the bands, so Kings stays.
+
+## Crit buffs that end within a run, 15 December 2026
+
+The 14 to 15 December Maraudon run was exported with snapshot 188, taken at
+23:54 with Rallying Cry up (melee crit 20.5%). Only 2 of its 41 pulls
+started with the buff in the addon's opening record; snapshot 189 at 00:20
+shows melee crit 10.7%. The replay kept the snapshot's crit for every pull
+because the rule above only adds the buff's crit. In the log, melee crit
+fell from 17.7% before midnight to 14.0% after, Seal of Fury crit from
+17.4% to 11.9%, and Holy Strike crit from 21.6% to 12.0%.
+
+`pull_sim_report.recorded_crit` now also takes a buff's crit points off
+the recorded sheet's CRIT and HOLY_CRIT when the export lists the buff
+among the snapshot's removed buffs with a crit effect and every addon
+record of the pull's opening buffs lacks it. Attack power and spell power
+already came from each pull's own readings.
+
+`sim_errors.py` over 225 replayable pulls from 16 runs (13 from the live
+save, 3 from the pinned 9 December save), 200 trials per pull:
+
+| Group | Measure | Before | After |
+| --- | --- | ---: | ---: |
+| Maraudon, 15 December, 28 pulls | Damage dealt | +6.0% (z +5.8) | +1.1% (z +1.2) |
+| Maraudon, 15 December | Modeled threat | +5.9% (z +6.3) | +1.4% (z +1.6) |
+| Maraudon, 15 December | White swing damage | +9.9% (z +3.9) | +0.2% |
+| Maraudon, 15 December | Seal of Fury | +14.6% (z +5.2) | +5.2% |
+| All 225 pulls | Damage dealt | +0.5% | -0.5% |
+| All 225 pulls | Modeled threat | +0.3% | -0.7% |
+| All 225 pulls | Melee damage taken | -0.8% | -0.6% |
+
+Cells with |z| of 3 or more went from 44 to 34 of 974 (2.6 expected by
+chance). The largest that remain: Retribution Aura -3.5% over all pulls
+and -10.3% against enemies six or more levels below; Reckoning attacks
++11.6%; Highvale Ranger and Gelihast misses; Shen'dralas ending mana -7.1%.
+Lowest health with a healer is 3.8 points low (47 pulls, rank 0.62).
+
+The Maraudon exports also needed Stoneskin (spell 10404, "Reduces
+Physical damage taken by 22"), Resting and Welcoming Campfire in
+constants.yaml. Stoneskin's flat cut per hit is in the logged hit sizes the
+replays use; no sheet stat changes.
+
 ## Crusader opener and enemy lifetimes, 15 December 2026
 
 The addon opens a single elite enemy with Seal of the Crusader when that enemy's lifetime in the rotation table
