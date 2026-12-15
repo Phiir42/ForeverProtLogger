@@ -1856,6 +1856,22 @@ Tie rule (owner's decision, 15 December 2026): orders tied on the projected shap
 recorded pulls with paired seeds (`live_encounters.recorded_tiebreak`), and a difference beyond two paired standard
 errors decides. The 8% margin stays for changes the projection finds on its own.
 
+## Talent order on the event simulator, 15 December 2026
+
+`talent_events.py --runs 6 --jobs 4 --drop "Pursuit of Justice" --per-point` on snapshot 206 (level 51, 0/30/12),
+the 1 attacker (28 pulls), 2-4 (170) and 5+ (160) bands with the group healer and the installed orders. Sanctified
+Judgement's ranks come from Wowhead /forever spell 1311074: 33, 66 and 100% chance to return 20, 40 and 60% of the
+judged seal's cost. Shieldsworn's spell blocking is not modeled.
+
+Order: 52 Shieldsworn (+91.7 Stamina equivalents; survival +15.1, +10.4 and +14.5 and threat +34%, +24% and +23%
+on the three bands, Holy Strike enters the 5+ order), 53-55 Sanctified Judgement, 56 Sacred Arbiter, 57-60
+Deflection, +140.0 at 60. The formula search on the same export had Deflection at 53-55. Value per point against
+the saved build (paired standard error of the survival cost 0.2-1.9%): Deflection 2.64, Toughness 2.47,
+Anticipation 1.61, Improved Seals 3.88 (row closed), Divine Strength 0.91, Divine Intellect 0.60, Vindication 0.37,
+Improved Hammer of Justice 0.00 (pulls end before its cooldown matters). Without Pursuit of Justice the build at 60 is
+worth 6.2 more (Deflection 5/5 and Toughness 4/5). The refresh's settings (1 run, beam 1) give the same order to 59
+and Anticipation in place of Deflection at 60, a tie within the error.
+
 ## Archive index
 
 ### 14 December 2026

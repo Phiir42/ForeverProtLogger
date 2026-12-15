@@ -184,7 +184,42 @@ def setup_for(ch, fight, formulas=True, *, timing_only=False):
                      wisdom_seal_mana=wisdom.get("melee_mana") or 0.0,
                      wisdom_judged_mana=wisdom.get("judgement_mana") or 0.0,
                      item_procs=worn_item_procs(getattr(ch, "snap", None), char.get("W_SPEED") or char["SPEED"]))
-    return setup, evidence
+    return with_saved_talents(setup, saved_ranks(getattr(ch, "snap", None))), evidence
+
+
+def saved_ranks(snap):
+    """{talent name: (rank, rank text)} for the snapshot's talents with a rank."""
+    nodes = ((snap or {}).get("talents") or {}).get("nodes") or ()
+    nodes = nodes.values() if isinstance(nodes, dict) else nodes
+    return {n["name"]: (n["rank"], n.get("desc_rank") or "") for n in nodes
+            if isinstance(n, dict) and n.get("name") and (n.get("rank") or 0) > 0}
+
+
+def with_saved_talents(setup, ranks):
+    """The setup with the saved ranks of the talents the event simulator takes as Setup fields (pull_rules.Setup):
+    Sacred Arbiter's Holy Strike damage, Shieldsworn (Holy Strike's cooldown shorter by the text's seconds, since
+    the spellbook gives the base one) and Sanctified Judgement's return (33% chance and 20% of the seal's cost per
+    rank, Wowhead /forever spell 1311074). Numbers come from the rank text where it has them."""
+    def number(text, pattern, default):
+        m = re.search(pattern, text)
+        return float(m[1]) if m else default
+
+    fields = {}
+    if "Sacred Arbiter" in ranks:
+        rank, text = ranks["Sacred Arbiter"]
+        fields["strike_damage"] = 1 + number(text, r"Holy Strike ability by (\d+)%", 20.0 * rank) / 100
+    if "Shieldsworn" in ranks and ps.STRIKE in setup.spells:
+        _, text = ranks["Shieldsworn"]
+        strike = setup.spells[ps.STRIKE]
+        seconds = number(text, r"cooldown of your Holy Strike ability by (\d+) sec", 4.0)
+        fields.update(shieldsworn=True, spells=dict(setup.spells, **{ps.STRIKE: replace(
+            strike, cooldown=max(strike.gcd, strike.cooldown - seconds))}))
+    if "Sanctified Judgement" in ranks:
+        rank, text = ranks["Sanctified Judgement"]
+        m = re.search(r"(\d+)% chance to return (\d+)%", text)
+        chance, share = (float(m[1]) / 100, float(m[2]) / 100) if m else (0.33 * rank, 0.20 * rank)
+        fields["judgement_return"] = (min(1.0, chance), min(1.0, share))
+    return replace(setup, **fields) if fields else setup
 
 
 def ground_ids(ch, setup):

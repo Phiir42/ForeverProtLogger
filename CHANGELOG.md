@@ -7,6 +7,15 @@ estimate for items outside the score table, which `ItemScores.lua` reads through
 `SnapshotStore.lua` holds the text archive, slimming of old snapshots and shared sections from `Snapshots.lua`.
 `/reload` loads the new files.
 
+## 2026-12-15: Talent order on the event simulator
+
+`pipeline/talent_events.py` runs `talent_path.py`'s search with every build played by the event simulator on the
+1, 2-4 and 5+ attacker pulls near the character's level, valued in Stamina equivalents from the survival cost and
+threat net of mana. `pull_sim` models Sacred Arbiter, Shieldsworn and Sanctified Judgement, and
+`pull_sim_report.with_saved_talents` applies their saved ranks to every event setup. `advice_data.py` uses the
+event search when the refresh passes the dungeon history and the rotation table, and searches again once for a plan
+from the formula search.
+
 ## 2026-12-15: RotationData and gear score report in their own modules
 
 `pipeline/rotation_data.py` builds RotationData.lua's table (`complete_profiles`, `objective_plans`, `addon_data`)

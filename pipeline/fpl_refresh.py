@@ -698,7 +698,9 @@ def build_tables(sv, deploy, refine, build, verify, game_sv=None):
             advice = build / "AdviceData.lua"
             try:
                 advised = generate("advice_data.py", "--inputs", export, "--sv", sv, "--out", advice,
-                                   "--plan", WORK / "talent-plan.json", "--kept", WORK / "consumables-kept.json")
+                                   "--plan", WORK / "talent-plan.json", "--kept", WORK / "consumables-kept.json",
+                                   *(["--history", build / "dungeon-history.json", "--rotation", rotation]
+                                     if (build / "dungeon-history.json").is_file() else []))
             except StepTimeout:
                 advised = False
             # The upgrade plan is a report for reading, so a failure or a timeout leaves the last plan and holds back

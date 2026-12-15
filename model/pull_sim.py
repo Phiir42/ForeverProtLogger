@@ -110,6 +110,8 @@ class Pull(YourAttacks, EnemyActions):
         self.rng_wisdom = random.Random((seed + 1) * 4007 + 1)
         # Its own stream for Seal of Light, Judgement of Light and Seal of Justice rolls.
         self.rng_seal = random.Random((seed + 1) * 5003 + 7)
+        # Its own stream for talent rolls (Sanctified Judgement), so a build without them keeps every other roll.
+        self.rng_talent = random.Random((seed + 1) * 6007 + 3)
         # Its own stream: worn item procs leave every other roll as it was without them.
         self.item_procs = setup.item_procs
         if self.item_procs:
@@ -266,7 +268,8 @@ class Pull(YourAttacks, EnemyActions):
         self.casts = []
         self.issues = []
         self.mana_min = self.mana
-        self.mana_gained = dict(refund=0.0, regen=0.0, events=0.0, wisdom_seal=0.0, wisdom_judged=0.0, item=0.0)
+        self.mana_gained = dict(refund=0.0, regen=0.0, events=0.0, wisdom_seal=0.0, wisdom_judged=0.0, item=0.0,
+                                talent=0.0)
         self.recent = deque()
         self.recent_sum = 0.0
         self.burst = 0.0
@@ -764,8 +767,11 @@ class Pull(YourAttacks, EnemyActions):
         elif name in JUDGEMENTS:
             if self.seal is not None and self.seal_end > now + EPS:
                 i = target if target is not None and self.state[target] == 1 else self._judge_target()
-                if i is not None:
-                    self._judge(i)
+                seal = self.seal
+                if i is not None and self._judge(i) and name == JUDGE and self.setup.judgement_return[0]:
+                    chance, share = self.setup.judgement_return
+                    if self.rng_talent.random() < chance and seal in self.spells:
+                        self._gain(share * self.spells[seal].cost, "talent")
             elif forced:
                 self.issues.append((now, name, "no active seal"))
         elif name == STRIKE:

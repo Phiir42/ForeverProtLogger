@@ -52,6 +52,11 @@ class PlanTest(unittest.TestCase):
         self.assertFalse(ad.usable(None, GUID, 48, SAVED))
         self.assertFalse(ad.usable({"schema": ad.SCHEMA}, GUID, 48, SAVED))           # a cut-off file
 
+    def test_a_plan_from_the_other_search_is_searched_again(self):
+        self.assertTrue(ad.usable(plan(), GUID, 48, SAVED, "formula"))                # older plans have no model
+        self.assertFalse(ad.usable(plan(), GUID, 48, SAVED, "events"))
+        self.assertTrue(ad.usable(plan(model="events"), GUID, 48, SAVED, "events"))
+
     def test_kept_consumables_hold_for_the_same_character_within_three_levels(self):
         kept = dict(schema=ad.SCHEMA, character_guid="Player-1", level=48, budget=5.0, consumables=[dict(group="oil")])
         self.assertTrue(ad.kept_usable(kept, "Player-1", 48))
