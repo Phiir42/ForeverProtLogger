@@ -429,6 +429,9 @@ fight. The refresh shares the original measurements and the cumulative rotation 
 between processes in its temporary directory. It checks the export and the character's
 history with enemy profiles applied before reusing the results. The rotation report
 retains the original ability values even when the event simulation chooses another order.
+Each score carries its margin (± in the tables), averaged over the profiles with the score's weights. Armor whose
+list entry has an `armor_type` other than plate is marked ‡ as loot meant for other classes and stays out of the
+place totals and the upgrade order.
 
 ```powershell
 .venv\Scripts\python pipeline\gear_plan.py --inputs inputs\fpl_inputs_zulfarrak.json --items config\candidates\levels_48_60.yaml --harder 5 1.5 --report inputs\gear-plan.md
@@ -782,6 +785,39 @@ limits the run to some instances of the log, `--sv`, `--history` and `--scan` ov
 sets the simulator runs per shape (40 matches the gear corrections) and `--jobs` the worker processes (Linux and
 macOS only). One log at 40 runs took about 10 minutes with 4 processes. Results: [parser validation](parser-validation.md#whole-runs-predicted-before-they-were-played-15-december-2026).
 
+## After each dungeon run (`after_run.py`)
+
+The background refresh compares each finished dungeon run with what the evidence before it predicted, and writes a
+short report. A run is one dungeon in one combat log with 10 or more pulls in the dungeon history, finished 30
+minutes after its last pull. For each run without a report, `holdout_runs.run_rows` cuts the history, the enemy kinds
+and the projections at the run's session and plays the dungeon's forecast (its catalog projection on a first visit,
+its earlier pulls otherwise) and the planner's near-level pulls with the installed advice, against the run's own
+pulls played the same way and again with other seeds. The log's pulls are replayed with your casts and with the
+advice. 20 simulator runs per shape; Maraudon's 84 pulls took 4 minutes on one core.
+
+`inputs\auto\after-run.md` holds the newest report: per pull-size band the log, the run's own pulls, the forecast
+and the planner for damage taken per second, lowest health, threat per second, the share of the healer's mana pool
+spent on you and pull length, with each prediction's error; the largest miss; the advice against your casts; and
+the gear score margins. Each run's report is kept as `inputs\auto\after-run\<session>_<dungeon>.md` and its rows as
+`after-run\rows\<session>_<dungeon>.json`. After each run every row file is measured again for each stat's error
+in Stamina equivalents (the method of [parser validation](parser-validation.md#whole-runs-predicted-before-they-were-played-15-december-2026))
+and written to `inputs\auto\weight-errors.json`; a stat measured on 20 or more band samples replaces
+`encounter_scores.WEIGHT_ERROR` in the gear score margins from the next refresh.
+
+The watcher starts `after_run.py --auto` while no save waits to be built, at most every 5 minutes, and stops it when
+one arrives, so the comparison never delays the tables; it starts over at the next quiet moment. Its output goes to
+`inputs\auto\after-run.log`. A run that fails three times gets a report naming the error and is not tried again.
+On its first start the job reports runs finished in the last day only; `after-run\state.json` holds that start.
+
+```powershell
+.venv\Scripts\python pipeline\after_run.py --pending
+.venv\Scripts\python pipeline\after_run.py --auto
+.venv\Scripts\python pipeline\after_run.py --summary inputs\auto\after-run\rows\2026-12-14T214428_Maraudon.json
+```
+
+`--pending` lists the finished runs without a report, `--auto` reports them, newest first, and `--summary` prints
+the report of a row file again.
+
 ## Pricing the Shieldsworn respec (`shieldsworn_respec.py`)
 
 Runs each talent build that reaches Shieldsworn in each fight and reports threat and damage taken per second against your current build.
@@ -909,6 +945,9 @@ Each refresh also rewrites the upgrade plan, `inputs\gear-plan.md`, from the sam
 `tools\deploy.ps1` copies the addon into the game. `-Destination` is the installed addon folder (default: the `_forever_` AddOns folder under Program Files (x86)), and `-ScoreData`, `-RotationData` and `-AdviceData` name the generated tables to install instead of `inputs\ItemScoreData.lua`, `inputs\RotationData.lua` and `inputs\AdviceData.lua`. A table that doesn't exist yet is skipped; the addon then runs on what it ships with.
 
 A refresh copies the save to `inputs\auto\save-copy\` when it starts and builds every table from that copy, so a save the game writes during the build (one every few minutes while playing; a build takes about 10) does not stop it. The tables install when the build ends, and the watcher then builds again from the newer save. The copy stays after the build: the exports name it as their save, so a script run by hand on a kept export reads the save that export came from.
+
+While no save waits to be built, the watcher also writes the report of each finished dungeon run (`after_run.py`
+above) to `inputs\auto\after-run.md`.
 
 After three failed refresh attempts the watcher waits for a new save. To retry the same save after correcting an error, restart the watcher. It remembers successful refreshes and saves without usable runs across restarts.
 
@@ -1150,6 +1189,16 @@ puts mana at the end of the November pulls 28% low.
 .\.venv\Scripts\python.exe pipeline\fpl_export.py --sv inputs\sv-pinned\ForeverProtLogger.lua --snapshot 2 --restored --since 2026-12-09T02:04:50 --until 2026-12-09T02:25:40 --instance "Zul'Farrak" --no-diff --out inputs\replay\zf_1209_template.json
 .\.venv\Scripts\python.exe pipeline\log_sheet_replays.py --template inputs\replay\zf_1209_template.json --sv inputs\sv-pinned\ForeverProtLogger.lua --logs "C:\Program Files (x86)\World of Warcraft\_forever_\Logs\WoWCombatLog-120626_202402.txt" --rows inputs\replay\log-1206.json
 ```
+
+## Replay experiment flags (replay_experiment.py)
+
+`pipeline/replay_experiment.py` is not run on its own. It holds the flags and the loading that
+`switch_thresholds.py`, `defensive_thresholds.py` and `advice_vs_play.py` share. `--rotation-data` is the installed
+RotationData.lua whose orders are played. `--inputs` is a recorded export from `replay_exports.py`, with `--sv` the
+SavedVariables that match it; or `--template`, `--sv` and `--logs` replay combat logs as `log_sheet_replays.py`
+does. Either writes one row per pull to the single `--rows` file, with `--runs` trials per pull (20) and enemy
+profiles from `--history`, the dungeon history. Without `--inputs` or `--logs`, `--rows` takes the row files and the
+report goes to `--out` or the screen.
 
 ## Auto objective switch thresholds (switch_thresholds.py)
 

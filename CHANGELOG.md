@@ -1,5 +1,52 @@
 # Changelog
 
+## 2026-12-15: Pull simulator in three files
+
+`model/pull_sim.py` keeps the event loop, setup and casting; your attacks are in `model/pull_attacks.py` and the
+enemies' actions, damage taken and healing in `model/pull_incoming.py`. `Pull.__init__` is split into one method per
+part of its state. Simulated results are unchanged.
+
+## 2026-12-15: Shared command line for the replay experiments
+
+`switch_thresholds.py`, `defensive_thresholds.py`, `advice_vs_play.py` and `wisdom_plan.py` read their common flags,
+load the export or logs and write the report through `pipeline/replay_experiment.py`. Flags and output are unchanged.
+
+## 2026-12-15: Report after each dungeon run
+
+`pipeline/after_run.py` compares each finished dungeon run with the forecast and the planner built from the
+sessions before it (`holdout_runs.run_rows`, limited by `sources` to those two predictions), and writes
+`inputs/auto/after-run.md`. The watcher runs it while no save waits (`fpl_refresh.AfterRunJob`) and stops it when
+one arrives. Each run's rows are kept, and the stat errors measured on all of them are written to
+`inputs/auto/weight-errors.json`, which `encounter_scores.measured_errors` reads in place of `WEIGHT_ERROR` for stats
+with 20 or more band samples. `holdout_runs` measures the share of the healer's pool spent on you (`healer`).
+
+## 0.5.110
+
+Saved snapshots share a section with the next snapshot when the two differ only in a spell's cooldown state, an
+item's durability or a volatile tooltip line (durability, sell price, cooldown remaining and the rest of
+`Tip.VOLATILE`). Before, any such difference kept a full copy. The older snapshot reads the newer one's values for
+those parts; no PC script reads them. The stored snapshots are shared again once at login (`shared_sections` 2). On
+the 15 December save this takes the shared sections from 4.2 MB to 2.7 MB, about a fifth of the file.
+
+The emergency cue check refills its two working tables instead of making new ones on each cooldown event.
+`U.same` is removed; nothing else used it.
+
+## 2026-12-15: Gear plan margins, armor type and 67 more candidates
+
+`gear_plan.py` prints each score's margin and marks cloth, leather and mail (the list's `armor_type`) as loot meant
+for other classes, kept out of the place totals and the upgrade order. `config/candidates/levels_48_60.yaml` marks
+22 mail items and adds 67 items from the same zone pages that the first filter left out; every entry's stats were
+checked against its Forever tooltip.
+
+## 2026-12-15: Ties between pack orders broken on recorded pulls
+
+When orders are tied on the projected shapes in both trial batches (`live_encounters.tied`: safe on survival and
+within `TOLERANCE` of the best net threat), `compare` replays them on the band's recorded pulls
+(`recorded_tiebreak`, the qualifying pulls the confirmation uses) with paired seed blocks. A challenger replaces the
+pick when its survival cost is lower by more than two paired standard errors, or when it is not higher by more than
+two and its threat net of mana is higher by more than two. The refresh report lists each tied order's difference.
+The owner chose this rule on 15 December 2026.
+
 ## 0.5.109
 
 In a pull on Auto the panel shows the Survival pick under 50% health. The game hides your health in combat, so the objective

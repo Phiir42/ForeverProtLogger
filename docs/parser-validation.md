@@ -1668,6 +1668,13 @@ measured, a judgement). A score no larger than its margin shows grey with the ma
 0.5.105). On the Maraudon bags of snapshot 201 (rate model only) every scored swap was larger than its margin: the
 four candidates lost 15 to 72 Stamina equivalents with margins of 1 to 35.
 
+After each dungeon run `pipeline/after_run.py` repeats this comparison for the new run (forecast and level
+predictions only, 20 runs per shape) and measures the stat errors again over every run it has rows for, the eight
+above included. On these eight runs its `weight_errors` gives the table above to two decimals. Maraudon played again
+on 15 December with the code of that day (PR 155's level shift in the planner): planner damage taken per second
++8% (2-4) and +17% (5+) against the run's own pulls, lowest health -3 and -8 points; the dungeon forecast -7% and
++1%, -0 and -5 points; other seeds within 0.6%.
+
 ## First visits at level and the healer's Prayer of Mending, 15 December 2026
 
 ### The log's health readings
@@ -1844,6 +1851,10 @@ Consecration) has no Holy Strike and the Survival order has it. The switch share
 `LOW_HEALTH` stays at 50%; the 5+ Threat order is a question for the order picker. Sustain under a share of your
 threat: 0.8 against 0.9, survival cost -0.32 ± 0.18 and -0.34 ± 0.18, so 80% stays. Low health against urgent party
 threat: no difference.
+
+Tie rule (owner's decision, 15 December 2026): orders tied on the projected shapes are compared again on the band's
+recorded pulls with paired seeds (`live_encounters.recorded_tiebreak`), and a difference beyond two paired standard
+errors decides. The 8% margin stays for changes the projection finds on its own.
 
 ## Archive index
 

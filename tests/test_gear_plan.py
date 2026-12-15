@@ -195,6 +195,36 @@ class Report(unittest.TestCase):
                       "Quest: Hold the Keep |  |", text)
 
 
+class ArmorTypeAndMargin(unittest.TestCase):
+    def setUp(self):
+        self.spec = dict(SPEC, items=SPEC["items"] + [
+            dict(name="Keep Mail Helm", place="Keep", **{"from": "Warden"}, chance=0.3, equip_loc="INVTYPE_HEAD",
+                 req_level=48, armor_type="Mail", stats={"Stamina": 30})])
+        self.cands = pi.records(self.spec, 1.25)
+        deltas = dict(DELTAS, **{"Keep Mail Helm": [30.0, 30.0]})
+        self.cache = cache_for(self.cands, deltas, slots=SLOTS)
+        for entry in self.cache["items"].values():
+            for i, score in entry["scores"].items():
+                score["margin"] = 4.0 if i == 1 else 8.0
+        self.rows = gp.plan_rows(self.cache, self.spec, self.cands, set_slots={1, 10})
+
+    def test_margin_is_weighted_like_the_score(self):
+        helm = next(r for r in self.rows if r["name"] == "Keep Helm")
+        self.assertAlmostEqual(helm["margin"], (4.0 * 1 + 8.0 * 3) / 4)
+
+    def test_other_class_armor_is_listed_but_left_out_of_totals_and_order(self):
+        mail = next(r for r in self.rows if r["name"] == "Keep Mail Helm")
+        self.assertEqual(mail["off_type"], "mail, meant for hunters and shamans")
+        keep = next(s for s in gp.place_summaries(self.rows, SPEC["places"], 48) if s["name"] == "Keep")
+        self.assertAlmostEqual(keep["total"], 70.0 + 11.0 + 20.0)         # the plate helm, not the mail one
+        self.assertIn("Keep Mail Helm", [r["name"] for r in keep["rows"]])
+        self.assertNotIn("Keep Mail Helm", [r["name"] for r in gp.progression(self.rows)])
+        text = gp.render(self.cache, self.rows, SPEC["places"], SPEC["source"])
+        self.assertIn("| Keep Mail Helm | Head ‡ | 48 | +30 ±7 |", text)
+        self.assertIn("‡ is armor meant for other classes (mail, meant for hunters and shamans)", text)
+        self.assertIn("A score's ± is its margin", text)
+
+
 class Levels48To60(unittest.TestCase):
     def test_every_item_names_a_listed_place_and_a_valid_chance(self):
         spec = yaml.safe_load((ROOT / "config" / "candidates" / "levels_48_60.yaml").read_text(encoding="utf-8"))

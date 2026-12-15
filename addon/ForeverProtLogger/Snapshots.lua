@@ -708,9 +708,44 @@ end
 
 -- Shared sections: a large section equal to the next snapshot's is stored once, in the newer snapshot, and the
 -- older one holds { same_as = <newer id> } (chains end at the snapshot holding the data, the newest always does).
--- Readers resolve it with Snap.section; the PC exporter resolves it when it loads the file. Lossless: the texts
--- are compared exactly (no canonical form), so a changed durability or tooltip line keeps its own copy.
+-- Readers resolve it with Snap.section; the PC exporter resolves it when it loads the file. The comparison leaves
+-- out a spell's cooldown state (v_cooldown), an item's durability (v_durability) and tooltip lines marked v = true
+-- (durability, sell price, cooldown remaining and the rest of Tip.VOLATILE), so an older snapshot that differs only
+-- in those reads the newer one's. No PC script reads them; the snapshot hash leaves them out too. Everything else,
+-- a weapon oil's time left (v_left) included, is compared exactly.
+-- On the 15 December 2026 save (200 snapshots, 6.9 MB) exact comparison kept 4.2 MB of these sections and this one
+-- keeps 2.7 MB.
 Snap.SHARED = { "spellbook", "talents", "equipped", "bags" }
+Snap.SHARE_VERSION = 2          -- DB.shared_sections below this: share the stored snapshots again at login
+
+local IGNORED = { v_cooldown = true, v_durability = true }
+
+-- The next index from i whose element is not a volatile tooltip line.
+local function kept(t, i)
+    while type(t[i]) == "table" and t[i].v == true do i = i + 1 end
+    return i
+end
+
+-- a and b equal apart from the parts named above. The array part is walked with volatile lines skipped; other
+-- keys are compared one by one.
+function Snap.sameContent(a, b)
+    if type(a) ~= "table" or type(b) ~= "table" then return a == b end
+    local i, j = kept(a, 1), kept(b, 1)
+    while a[i] ~= nil and b[j] ~= nil do
+        if not Snap.sameContent(a[i], b[j]) then return false end
+        i, j = kept(a, i + 1), kept(b, j + 1)
+    end
+    if a[i] ~= nil or b[j] ~= nil then return false end
+    for k, x in pairs(a) do
+        local walked = type(k) == "number" and k >= 1 and k < i and k == math.floor(k)
+        if not walked and not IGNORED[k] and not Snap.sameContent(x, b[k]) then return false end
+    end
+    for k in pairs(b) do
+        local walked = type(k) == "number" and k >= 1 and k < j and k == math.floor(k)
+        if not walked and not IGNORED[k] and a[k] == nil then return false end
+    end
+    return true
+end
 
 function Snap.section(s, name, list)
     local v, seen = s and s[name], 0
@@ -732,7 +767,7 @@ function Snap.share(older, newer)
     if type(older) ~= "table" or type(newer) ~= "table" or newer.id == nil or older.slim ~= newer.slim then return end
     for _, name in ipairs(Snap.SHARED) do
         local a, b = older[name], Snap.section(newer, name)
-        if type(a) == "table" and a.same_as == nil and type(b) == "table" and U.same(a, b) then
+        if type(a) == "table" and a.same_as == nil and type(b) == "table" and Snap.sameContent(a, b) then
             older[name] = { same_as = newer.id }
         end
     end
@@ -749,16 +784,16 @@ function Snap.unshare(older, gone)
     end
 end
 
--- Once per file: share the sections of the snapshots stored before this format, newest first.
+-- Once per comparison rule: share the sections of the snapshots stored before it, newest first.
 function Snap.shareAll()
     local list = DB.snapshots
-    if DB.shared_sections then return end
+    if (tonumber(DB.shared_sections) or 0) >= Snap.SHARE_VERSION then return end
     if Snap.inCombat() then                          -- try again once out of combat
         U.after(10, Snap.shareAll, "shared sections")
         return
     end
     for i = #list - 1, 1, -1 do Snap.share(list[i], list[i + 1]) end
-    DB.shared_sections = 1
+    DB.shared_sections = Snap.SHARE_VERSION
 end
 
 -- Returns "stored" | "replaced" | "removed" | "completed" | "duplicate", and the

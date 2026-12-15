@@ -85,9 +85,12 @@ local function grouped()
     return ok and not secret(v) and v == true
 end
 
--- The names whose cues can show now.
+-- The names whose cues can show now. Runs on every cooldown event, so its two tables are refilled in place; the
+-- result is read before the next call.
+local ACTIVE, READY = {}, {}
 function E.active(now)
-    local out, ok = {}, {}
+    local out, ok = ACTIVE, READY
+    for name in pairs(out) do out[name] = nil end
     for _, rung in ipairs(E.RUNGS) do ok[rung.name] = ready(rung.name, now) end
     local blocked = now < E.forbearanceUntil
     for _, rung in ipairs(E.RUNGS) do
