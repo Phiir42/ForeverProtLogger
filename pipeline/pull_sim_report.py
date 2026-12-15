@@ -618,21 +618,35 @@ def regen_sheet(snaps, start):
     return min(usable, key=lambda s: abs(s["time"] - t)), "nearest"
 
 
-def recorded_crit(setup, snapshot, when, pulls):
-    """Replay snapshot crit only with matching evidence for Rallying Cry at combat entry."""
+def recorded_crit(setup, snapshot, when, pulls, sheet_buffs=()):
+    """The pull's crit chances when a crit buff was up at the pull's start and the sheet doesn't show it, or the sheet
+    shows one that was gone. Rallying Cry at combat entry takes the crit of the snapshot of the time, when that
+    snapshot has it too. Otherwise a buff of sheet_buffs (the export's removed buffs, with effects) that every
+    pull started without takes its crit_pct off CRIT and HOLY_CRIT: a world buff that ended within a run left
+    the 15 December Maraudon pulls after midnight 6% high on damage dealt (docs/parser-validation.md)."""
+    ids = [gear.fe.pull_buff_ids(p) for p in pulls]
+    if not pulls or any(x is None for x in ids):
+        return setup
     # Spell 22888 adds ten crit points (Forever tooltip, constants.yaml).
-    if not snapshot or not pulls or not 0 <= when - snapshot["time"] <= SAME_SESSION:
+    buffs = gear.fe.as_list((snapshot or {}).get("auras"))
+    if (snapshot and 0 <= when - snapshot["time"] <= SAME_SESSION and all(22888 in x for x in ids)
+            and any(a.get("spell_id") == 22888 for a in buffs if isinstance(a, dict))):
+        stats = snapshot.get("stats") or {}
+        crit = gear.fe.saved_num(stats.get("GetCritChance"))
+        holy = gear.fe.saved_num(gear.fe.lua_array_value(stats.get("GetSpellCritChance"), 2))
+        if any(n is None or not 0 <= n <= 100 for n in (crit, holy)):
+            return setup
+        return _with_crit(setup, crit, holy)
+    gone = sum(b["effects"]["crit_pct"] for b in sheet_buffs
+               if b.get("spell_id") is not None and (b.get("effects") or {}).get("crit_pct")
+               and all(b["spell_id"] not in x for x in ids))
+    if not gone:
         return setup
-    buffs = gear.fe.as_list(snapshot.get("auras"))
-    if not any(a.get("spell_id") == 22888 for a in buffs if isinstance(a, dict)):
-        return setup
-    if not all(22888 in (gear.fe.pull_buff_ids(p) or ()) for p in pulls):
-        return setup
-    stats = snapshot.get("stats") or {}
-    crit = gear.fe.saved_num(stats.get("GetCritChance"))
-    holy = gear.fe.saved_num(gear.fe.lua_array_value(stats.get("GetSpellCritChance"), 2))
-    if any(n is None or not 0 <= n <= 100 for n in (crit, holy)):
-        return setup
+    holy = setup.char.get("HOLY_CRIT")
+    return _with_crit(setup, max(0.0, setup.char["CRIT"] - gone), None if holy is None else max(0.0, holy - gone))
+
+
+def _with_crit(setup, crit, holy):
     char = dict(setup.char, CRIT=crit, HOLY_CRIT=holy)
     table = ps.formula_table(char["LEVEL"], char["HIT"], crit, char.get("EXP") or 0.0)
     return replace(setup, char=char, table=table)
@@ -744,9 +758,11 @@ def prepared_pulls(ch, data, db, consts, paths, formulas=True, *, damage_tail=0,
             when = gear.fe.epoch_of(saved["start"])
             sheet = gear.fe.snapshot_at(snaps, when)
             if formulas and len(addon_pulls) == len(saved["addon_ids"]):
-                buffed = recorded_crit(setup, sheet, when, addon_pulls)
+                # the recorded sheet holds the export snapshot's buffs; a buff-independent one has none to take off
+                on_sheet = (data.get("buffs") or {}).get("removed") if getattr(ch, "which", None) == "recorded" else None
+                buffed = recorded_crit(setup, sheet, when, addon_pulls, on_sheet or ())
                 if buffed is not setup:
-                    row["crit_snapshot"] = sheet["id"]
+                    row["crit_snapshot"] = (sheet or {}).get("id")
                     setup = buffed
             rank = recorded_creed(sheet, when)
             if rank is not None:

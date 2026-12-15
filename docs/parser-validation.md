@@ -1,5 +1,45 @@
 # parse_combatlog.py vs the stat-weight doc (2026-12-08)
 
+## Crit buffs that end within a run, 15 December 2026
+
+The 14 to 15 December Maraudon run was exported with snapshot 188, taken at
+23:54 with Rallying Cry up (melee crit 20.5%). Only 2 of its 41 pulls
+started with the buff in the addon's opening record; snapshot 189 at 00:20
+shows melee crit 10.7%. The replay kept the snapshot's crit for every pull
+because the rule above only adds the buff's crit. In the log, melee crit
+fell from 17.7% before midnight to 14.0% after, Seal of Fury crit from
+17.4% to 11.9%, and Holy Strike crit from 21.6% to 12.0%.
+
+`pull_sim_report.recorded_crit` now also takes a buff's crit points off
+the recorded sheet's CRIT and HOLY_CRIT when the export lists the buff
+among the snapshot's removed buffs with a crit effect and every addon
+record of the pull's opening buffs lacks it. Attack power and spell power
+already came from each pull's own readings.
+
+`sim_errors.py` over 225 replayable pulls from 16 runs (13 from the live
+save, 3 from the pinned 9 December save), 200 trials per pull:
+
+| Group | Measure | Before | After |
+| --- | --- | ---: | ---: |
+| Maraudon, 15 December, 28 pulls | Damage dealt | +6.0% (z +5.8) | +1.1% (z +1.2) |
+| Maraudon, 15 December | Modeled threat | +5.9% (z +6.3) | +1.4% (z +1.6) |
+| Maraudon, 15 December | White swing damage | +9.9% (z +3.9) | +0.2% |
+| Maraudon, 15 December | Seal of Fury | +14.6% (z +5.2) | +5.2% |
+| All 225 pulls | Damage dealt | +0.5% | -0.5% |
+| All 225 pulls | Modeled threat | +0.3% | -0.7% |
+| All 225 pulls | Melee damage taken | -0.8% | -0.6% |
+
+Cells with |z| of 3 or more went from 44 to 34 of 974 (2.6 expected by
+chance). The largest that remain: Retribution Aura -3.5% over all pulls
+and -10.3% against enemies six or more levels below; Reckoning attacks
++11.6%; Highvale Ranger and Gelihast misses; Shen'dralas ending mana -7.1%.
+Lowest health with a healer is 3.8 points low (47 pulls, rank 0.62).
+
+The Maraudon exports also needed Stoneskin (spell 10404, "Reduces
+Physical damage taken by 22"), Resting and Welcoming Campfire in
+constants.yaml. Stoneskin's flat cut per hit is in the logged hit sizes the
+replays use; no sheet stat changes.
+
 ## Defensive cooldowns and self-heals, 15 December 2026
 
 Every combat log from 7 November to 14 December (35 files, 1,542 pulls) was scanned for your casts of Templar's

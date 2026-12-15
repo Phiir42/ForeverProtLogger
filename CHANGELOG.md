@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-12-15: replays drop crit buffs that ended
+
+- `pull_sim_report.recorded_crit` takes a world or consumable buff's crit off the replayed sheet when every pull's
+  opening record lacks it (Rallying Cry ended mid-run in the 15 December Maraudon export).
+- `constants.yaml` lists Stoneskin (rank 5), Resting and Welcoming Campfire, which stopped the Maraudon exports.
+
 ## 0.5.85
 
 - A targeted elite whose creature ID is a dungeon boss of level 40 to 63 (config/dungeon_npcs.txt) selects the boss

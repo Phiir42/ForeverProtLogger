@@ -265,6 +265,9 @@ buffs:
   10491: {name: "Mana Spring", rank: 2, kind: group, effects: {mana_per_s: 3.0}}    # "Gain 6 mana every 2 seconds"
   10609: {name: "Windfury Totem", rank: 2, kind: group, effects: {}}                # extra attacks: in CONST_DPS
   10612: {name: "Windfury Totem", rank: 3, kind: group, effects: {}}
+  # Stoneskin Totem's buff: "Reduces Physical damage taken by 22" (tooltip, 14 Dec Maraudon). A flat cut per hit
+  # changes no sheet stat; replays take hit sizes from the log, which already hold it.
+  10404: {name: "Stoneskin", rank: 5, kind: group, effects: {}}
   14893: {name: "Inspiration", kind: group, effects: {armor_pct: 25}}
   10957: {name: "Shadow Protection", rank: 2, kind: group, effects: {resist_shadow: 45}}
   8095: {name: "Armor", rank: 3, kind: consumable, effects: {armor: 180}}          # Scroll of Protection III
@@ -375,7 +378,7 @@ buffs_by_name:
   none: ["Find Minerals", "Find Herbs", "Find Treasure", "Sense Undead", "Well-Rested", "Summon Warhorse",
          "Summon Charger", "Campfire Nearby", "Honorless Target", "Forbearance", "Renew", "Power Word: Shield",
          "Weakened Soul", "Abolish Disease", "Drink", "Food", "Refreshment", "Resurrection Sickness",
-         "Ghost", "Dazed"]
+         "Ghost", "Dazed", "Resting", "Welcoming Campfire"]
   # read from the buff's own text, like "effects: tooltip": each food gives a Well Fed with a spell ID of its own
   consumable: ["Well Fed"]
 
