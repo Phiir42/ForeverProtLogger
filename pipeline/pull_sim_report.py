@@ -359,6 +359,13 @@ def recorded_pull(trace, cond, setup, ids, own_mp5=0.0, attack_power=None, ap_pe
     usual = Counter(known).most_common(1)[0][0] if known else setup.char["LEVEL"]
     armor_of = {t["npc_id"]: t["armor"] for t in trace["targets"].values() if t["armor"] is not None}
     bases = [e["base"] for e in trace["incoming"] if e["event"] == "SWING_DAMAGE" and e["base"]]
+    # A miss lacks a raw hit size. In mixed packs the other enemies can hit much harder.
+    # Three samples is a judgement for estimating spread. See the held-out swings in parser validation.
+    by_kind = defaultdict(list)
+    for guid, target in trace["targets"].items():
+        if target["npc_id"] and target["level"]:
+            by_kind[target["npc_id"], target["level"]].extend(
+                e["base"] for e in swings[guid] if e.get("base"))
     stuns = recorded_stuns(trace)
     wisdom_left = {a["target"]: a["remaining"] for a in trace["carry_in"]["auras"]
                    if a["name"] == WISDOM_JUDGED and a.get("remaining")}
@@ -367,7 +374,9 @@ def recorded_pull(trace, cond, setup, ids, own_mp5=0.0, attack_power=None, ap_pe
         if t["first"] is None or t["last"] is None:
             continue
         mine = [e["base"] for e in swings[guid] if e["event"] == "SWING_DAMAGE" and e["base"]]
-        sample = mine if len(mine) >= 3 else bases
+        sample = mine if len(mine) >= 3 else by_kind.get((t["npc_id"], t["level"]), ())
+        if len(sample) < 3:
+            sample = bases
         mean = statistics.mean(sample) if sample else 0.0
         spread = min(0.5, 1.7 * statistics.pstdev(sample) / mean) if len(sample) > 1 and mean else 0.15
         level = t["level"] if t["level"] is not None else usual

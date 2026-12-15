@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026-12-15: missing swing damage in mixed pulls
+
+When a replay enemy has fewer than three landed damage samples, the replay estimates missing raw swings
+from the same creature ID and level in the pull before using the whole pack.
+
 ## 2026-12-15: encounter upgrades in the gear plan
 
 The PC gear plan lists items that beat the worn item in individual encounters even when their average

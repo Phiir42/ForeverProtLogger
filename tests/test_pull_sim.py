@@ -745,6 +745,20 @@ class RecordedPull(unittest.TestCase):
         self.assertEqual(self.enc.mana_events, ((4.0, 6),))
         self.assertEqual(self.enc.extra_hits, (4.5,))
 
+    def test_sparse_enemy_uses_its_own_kind_and_level_before_the_pack(self):
+        t = trace()
+        t["targets"]["Creature-B"].update(npc_id=1, level=45)
+        for e in t["incoming"]:
+            if e["target"] == "Creature-B":
+                e["base"] = 220
+        t["targets"]["Creature-C"] = dict(t["targets"]["Creature-A"], level=46)
+        t["incoming"].append(dict(t["incoming"][0], target="Creature-C", base=800))
+        enc = report.recorded_pull(t, CONDITIONS, setup(), {})[1]
+        means = {m.guid: m.swing for m in enc.mobs}
+        self.assertEqual(means["Creature-A"], 250)
+        self.assertEqual(means["Creature-B"], (4 * 250 + 2 * 220) / 6)
+        self.assertEqual(means["Creature-C"], (4 * 250 + 2 * 220 + 800) / 7)
+
     def test_gaps_between_swings_become_time_without_melee(self):
         speed = m.CHAR["SPEED"]
         self.assertEqual(self.enc.no_melee, ((0.0, 2.0), (5.8 + speed / 2, 12.0), (12.0 + speed / 2, 20.0)))

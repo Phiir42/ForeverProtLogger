@@ -1,5 +1,19 @@
 # parse_combatlog.py vs the stat-weight doc (2026-12-08)
 
+## Held-out swings in mixed packs, 15 December 2026
+
+For each enemy with one to three known raw swings, I removed that enemy's swings. I compared the other
+enemies' mean raw hit with the mean for the same creature ID and level, requiring three such samples
+and at least one other kind in the pack. The sample includes full absorbs with a raw amount. I weighted
+absolute errors with the level 50 planning history. On 821 swings in 220 pulls outside Maraudon, error
+fell from 46.2 to 13.3 damage. On 132 swings in 29 Maraudon pulls it fell from 58.8 to 11.2.
+
+The replay keeps known raw amounts and prefers the individual enemy's sample with three landed hits.
+For sparse enemies it pools known amounts of the same kind and level, including the enemy's own. It still
+uses the pack if that pool has fewer than three values. On 66 Maraudon pulls with 100 trials per pull,
+seed 0, mean absolute melee error fell from 295.74 to 283.02 with recorded outcomes. With ordinary rolls
+it changed from 383.46 to 383.30. This checks missing hit sizes in historical replays only.
+
 ## Power Word: Shield in Maraudon, 15 December 2026
 
 In snapshot 201's 66 replayed pulls, SPELL_ABSORBED credited another player's Power Word: Shield with
