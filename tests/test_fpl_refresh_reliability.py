@@ -71,7 +71,7 @@ class RefreshFiles(unittest.TestCase):
         self.assertEqual(result, (None, fr.NO_FAILURES))
         self.process.assert_not_called()
 
-    def test_save_replaced_during_search_is_not_published_or_marked_seen(self):
+    def test_save_replaced_during_search_installs_the_copy_and_builds_the_new_save_next(self):
         def replace_save(argv, **kw):
             result = self.build(argv)
             if "--addon-data" in argv:
@@ -83,8 +83,10 @@ class RefreshFiles(unittest.TestCase):
             return result
 
         self.process.side_effect = replace_save
-        self.assertEqual(self.check(), (None, fr.NO_FAILURES))
-        self.assert_previous(self.work, self.inputs, self.addon)
+        self.assertEqual(self.check(), (None, fr.NO_FAILURES))      # not seen: the newer save builds next
+        for name in TABLES:
+            self.assertEqual((self.addon / name).read_text(), "complete")
+        self.assertEqual((self.work / "save-copy" / self.sv.name).read_text(), "first save")
         self.process.side_effect = self.build
         self.assertEqual(self.check(), (fr.mtime_of(self.sv), fr.NO_FAILURES))
         for name in TABLES:
@@ -102,13 +104,31 @@ class RefreshFiles(unittest.TestCase):
         self.assertFalse(ok, log)
         self.assert_previous(self.work, self.inputs, self.addon)
 
-    def test_save_during_install_restores_local_and_installed_tables(self):
+    def copy(self):
+        """The copy of the save the build reads. Writing it stands for anything that makes the build's inputs
+        inconsistent, which rolls the installation back."""
+        return self.work / "save-copy" / self.sv.name
+
+    def test_save_during_install_keeps_the_install(self):
         replace = os.replace
 
         def save_after_first_table(src, dest):
             replace(src, dest)
             if Path(dest) == self.addon / TABLES[0]:
                 self.sv.write_text("second character save")
+
+        with mock.patch.object(fr.os, "replace", side_effect=save_after_first_table):
+            self.assertEqual(self.check(), (None, fr.NO_FAILURES))
+        for name in TABLES:
+            self.assertEqual((self.addon / name).read_text(), "complete")
+
+    def test_changed_copy_during_install_restores_local_and_installed_tables(self):
+        replace = os.replace
+
+        def save_after_first_table(src, dest):
+            replace(src, dest)
+            if Path(dest) == self.addon / TABLES[0]:
+                self.copy().write_text("second character save")
 
         with mock.patch.object(fr.os, "replace", side_effect=save_after_first_table):
             self.assertEqual(self.check(), (None, fr.NO_FAILURES))
@@ -343,14 +363,14 @@ class RefreshFiles(unittest.TestCase):
         self.assertEqual(second.read_text(), "complete")
         self.assertEqual(backups[0].read_text(), "previous")
 
-    def test_save_change_during_failed_rollback_still_reports_the_backup(self):
+    def test_changed_copy_during_failed_rollback_still_reports_the_backup(self):
         replace = os.replace
 
         def save_then_lock(src, dest):
             if Path(dest) == self.addon / TABLES[0]:
                 if Path(src).suffix == ".old":
                     raise PermissionError("busy")
-                self.sv.write_text("next save")
+                self.copy().write_text("next save")
             replace(src, dest)
 
         with mock.patch.object(fr.os, "replace", side_effect=save_then_lock):
@@ -368,7 +388,7 @@ class RefreshFiles(unittest.TestCase):
                 raise PermissionError(f"busy in {Path(dest).parent.name}")
             replace(src, dest)
             if Path(dest) == self.addon / TABLES[1]:
-                self.sv.write_text("new save during installation")
+                self.copy().write_text("new save during installation")
 
         with mock.patch.object(fr.os, "replace", side_effect=fail_restores):
             self.assertEqual(self.check(), (None, fr.NO_FAILURES))

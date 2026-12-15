@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-12-15: the refresh builds from a copy of the save
+
+- `fpl_refresh.refresh` copies the SavedVariables to `inputs/auto/save-copy/` at the start and every step reads the copy;
+  the tables install beside the save in the game folder. A save written during the build no longer stops it (while
+  playing, saves came faster than the 10-minute build, and the tables stayed on snapshot 190). The watcher builds
+  again from the newer save afterwards.
+
 ## 2026-12-15: code updates while the watcher builds
 
 - When the watcher holds the checkout lock and a fast-forward is waiting, `fpl_service.update` stops the watcher's
