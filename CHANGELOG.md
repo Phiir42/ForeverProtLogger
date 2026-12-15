@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.5.108
+
+In a pull on Auto the panel shows the Survival pick under 50% health. The game hides your health in combat, so the objective
+cannot change on it; the panel instead draws the Survival pick, Holy Shield while it is ready, over the Next icon
+and its two lines through a step curve on `UnitHealthPercent`, the same client-side read the emergency cues use. The
+cover shows only under the share (`LOW_HEALTH`), on Auto, without urgent party threat, and when Holy Shield is not
+already the next ability or up. Survival's other order changes are not shown. Repainted on each draw and on
+`UNIT_HEALTH`.
+
 ## 0.5.107
 
 Item effects of every kind are read and scored: chance on hit, on spell cast, when struck and on block; use effects

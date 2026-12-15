@@ -187,6 +187,8 @@ events:SetScript("OnEvent", function(_, event, unit, _, spellID)
         end
     elseif event == "UNIT_HEALTH" then
         E.color()
+        local view = R.view
+        if view and view.paintSurvival then pcall(view.paintSurvival) end
         return
     elseif event == "PLAYER_ENTERING_WORLD" or event == "PLAYER_REGEN_ENABLED" then
         readForbearance()
