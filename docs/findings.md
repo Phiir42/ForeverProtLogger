@@ -2,6 +2,27 @@
 
 These are observations of the addon running on the Forever client. The [addon design](addon-design.md) lists which API calls are confirmed and which are assumed. [Parser validation](parser-validation.md) compares recorded combat with the logs.
 
+## Workaround checks, 15 December 2026
+
+The save written at 09:49 local time on 15 December holds the newest workaround read of each kind: a dungeon pull at
+01:09:59 local time (three level 47 elites, 40 s) and an outdoor pull at 09:35:38 (a level 39 normal enemy, 12 s).
+Both agree with the reads of 13 December. `C_Spell.GetSpellCooldown` returned plain `isActive` and `isEnabled`
+with secret start, duration and modRate; Judgement showed `isActive` true in the dungeon read. Holy Shield,
+Consecration, Hammer of Wrath and Judgement returned a duration object; the global cooldown spell returned nil.
+`C_Spell.IsSpellUsable(Hammer of Wrath)` stayed plain and changed within the dungeon pull: usable at 24 s, short
+of mana at 39 s, neither at 1, 26 and 40 s. Your health percent, mana percent and every unit's maximum health were
+secret, and unit level and classification were plain on the target and both nameplates. The mana and health
+markers were applied and the curve was built. `GetPlayerAuraBySpellID` gave nil for all six seals with Seal of
+Fury cast, `C_AssistedCombat.GetNextCastSpell` gave nil, and no "not enough mana" error fired. `UNIT_DIED` fired
+twice in the dungeon pull with a secret GUID and not in the outdoor pull, where nothing died in the 12 s read;
+`UNIT_POWER_UPDATE` fired 26 times in 40 s and 6 times in 12 s. The Cleanse cue's `AuraContainer` was built.
+
+The live advice already uses each plain answer that decides something: `isActive` and `isOnGCD` for readiness,
+`IsSpellUsable` for usability, shortage of mana and Hammer of Wrath, the health step curve for the emergency cues,
+and the aura container for Cleanse. The auto objective's switch to Survival under 50% health reads
+`UnitHealth`, which is secret in combat, so it does not switch during a pull. `UNIT_DIED` with a secret GUID
+counts deaths in a pull but cannot say whose.
+
 ## Mana and spell usability, 13 December 2026
 
 The 0.5.64 save included snapshot 135 on Forever 1.60.1 build 71346.
