@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.5.82
+
+- Hammer of Justice joins an order where the PC placed it (`live_encounters.justice_check`; RotationData lists it in
+  the profile's priority). It needs a target and shows "stun your target". At level 49 it goes first on 1 attacker
+  and stays out on packs (docs/parser-validation.md, "Hammer of Justice and Turn Undead").
+- `pull_sim` applies a stun to recorded enemies: their later recorded swings, spell hits and heals move by the time
+  the stun held them. Hammer of Justice misses 5 of 216 times and lasts half its time 10 of 49 times.
+- `pull_sim` models Turn Undead on another Undead enemy, ended by the next hit on it from the group;
+  `live_encounters.turn_check` keeps it out at level 49.
+- `pull_rules.Priority` takes `below`, a health share under which an ability may go out.
+
 ## 2026-12-15: Hammer of Wrath and Exorcism on bosses
 
 - `live_encounters.boss_checks` runs the Hammer of Wrath and Exorcism checks on the single boss order, on every

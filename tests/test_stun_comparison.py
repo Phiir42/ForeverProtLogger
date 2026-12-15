@@ -51,6 +51,13 @@ class StunComparison(unittest.TestCase):
             logged = replace(fixed, mobs=mobs(swing_times=(1, 3, 5), stuns=((0, 5),)))
             self.assertEqual(one(self.sheet, replace(logged, max_seconds=5.5), casts=[(0, ps.JUSTICE, 0)])
                              .counts["swings_in"], 3)
+            # A heal the stunned enemy casts on another enemy waits for the release too.
+            sim = ps.Pull(self.sheet, ps.Encounter(mobs=mobs(2), max_seconds=9), ps.Start(mana=2000))
+            sim.state = [1, 1]
+            sim.stunned_until[1] = 5.0
+            self.assertTrue(sim._held(1, 2.0, ps._HEAL, (0, 100, 1)))
+            self.assertIn((5.0, ps._HEAL, (0, 100, 1, 3.0)), [(e[0], e[2], e[3]) for e in sim.heap])
+            self.assertFalse(sim._held(0, 2.0, ps._HEAL, (1, 100, 0)))
         slow = ps.Encounter(mobs=mobs(speed=60), max_seconds=6)
         # Seed zero puts the first swing at 14.28 seconds.
         self.assertEqual(one(self.sheet, slow, casts=[(0, ps.JUSTICE, 0)]).counts["swings_in"], 0)

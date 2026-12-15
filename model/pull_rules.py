@@ -22,7 +22,8 @@ JUSTICE_MISS = 5 / 216
 # Turn Undead rank 2 (tooltip, snapshot 179): 50 mana, 1.3 s cast, 30 s cooldown; the targeted undead flees for up
 # to 15 s, damage may end it, one target at a time. The logs hold 2 casts (12 November, Shadowfang Keep: 7.6 s
 # and 10.0 s), too few to measure when damage ends it. The model ends it at the next recorded hit on that enemy
-# from anyone else and keeps your own attacks off it, which is the most a fear can be worth to you.
+# from anyone else and keeps your own attacks off it: the shortest fear the tooltip allows when the group keeps
+# hitting it. A fear that ran its full 15 s is the other bound (docs/parser-validation.md).
 TURN = "Turn Undead"
 JUSTICE_HALF = 10 / 49
 EXORCISM = "Exorcism"
