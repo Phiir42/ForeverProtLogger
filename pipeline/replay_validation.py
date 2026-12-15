@@ -255,6 +255,8 @@ def weapon_lines(pulls):
 
 
 def validation_lines(result, name):
+    """Report lines comparing the pull simulator with the log for the replayed pulls: what the replay takes from the
+    log, then per measure and per pull the simulated mean and 5th to 95th percentile against the recorded value."""
     values = "ability_formulas.py" if result["formulas"] else "the export's log values"
     done = [p for p in result["pulls"] if "rows" in p]
     sessions = result.get("history_sessions", 0)

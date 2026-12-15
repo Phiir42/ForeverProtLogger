@@ -93,6 +93,8 @@ def simulated(effects, spell_name):
 
 
 def report(ch, sessions, runs, seed, debuffs):
+    """Markdown report on dispelling each logged debuff on yourself: per band, the change in damage taken, threat and
+    lowest health when the dispel goes in front of the order, from runs paired trials per sampled fight."""
     name, spell = spell_for(ch)
     effects = debuffs["effects"]
     chosen = simulated(effects, name)

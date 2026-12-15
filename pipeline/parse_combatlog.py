@@ -326,6 +326,8 @@ class Parser:
 
     # ----- pulls -----
     def open_pull(self, e):
+        """Start a pull at event e: a new pull record with the zone, encounter, your state and auras at the start and
+        empty tallies."""
         st = self.me_state
         self.spike_wait = {}
         self.swings_in = []
@@ -384,6 +386,8 @@ class Parser:
         self.cur = p
 
     def close_pull(self):
+        """Finish the current pull: its length, time outside the five-second rule, mana regen, tallies converted to
+        plain dicts and item effects, then add it to the pulls."""
         p = self.cur
         if not p:
             return
@@ -446,6 +450,9 @@ class Parser:
 
     # ----- state -----
     def update_me(self, e):
+        """Record your state from e's advanced log fields (health, mana, attack power, armor, level) and, when nothing
+        but regen could have changed the mana since the previous reading, credit the interval to regen inside or
+        outside the five-second rule."""
         a = e.adv
         st = dict(t=e.t, hp=log_num(a[A_HP]), hp_max=log_num(a[A_HPMAX]), ap=log_num(a[A_AP]), sp=log_num(a[A_SP]),
                   armor=log_num(a[A_ARMOR]), mana=log_num(a[A_POW]), mana_max=log_num(a[A_POWMAX]),
@@ -593,6 +600,8 @@ class Parser:
 
     # ----- main loop -----
     def run(self, path):
+        """Parse the combat log at path and return its pulls. Exits when the log header is not the supported version
+        with advanced logging on."""
         self.between_regen = dict(in5_s=0.0, in5_gain=0, out5_s=0.0, out5_gain=0, n_in5=0, n_out5=0)
         me, names = self.me, self.names
         for e in iter_events(path, self.stats):
@@ -701,6 +710,8 @@ class Parser:
         return self.pulls
 
     def collect(self, e, p, src_me, dst_me, hostile_src, hostile_dst):
+        """Add event e to pull p: the attackers and their swings, incoming melee and spells, your white swings, your
+        abilities with their unmitigated sizes, casts with their mana costs and mana gains."""
         ev, names = e.ev, self.names
         # attackers
         if dst_me and hostile_src and (ev in DAMAGE_EVENTS or ev in MISS_EVENTS):

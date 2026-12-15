@@ -30,6 +30,8 @@ class PullEffects:
             self.record(e.t, e.dst, "hit", data=e.spell_name or "Melee")
 
     def update(self, e):
+        """Follow event e: clear every aura at a log or zone change, and record deaths, kills and the aura
+        applications, refreshes, doses and removals on targets in the pull."""
         if e.ev in ("COMBAT_LOG_VERSION", "ZONE_CHANGE"):
             for target in self.active:
                 self.record(e.t, target, "reset")

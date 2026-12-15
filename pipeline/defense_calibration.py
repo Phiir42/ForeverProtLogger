@@ -87,6 +87,9 @@ def scan(path, me, cooldowns=None):
 
 
 def _scan_segment(events, me, counts, cooldowns=None):
+    """Add one log segment's trials to counts: talent ranks and worn items from your COMBATANT_INFO records, the
+    defensive effects and item procs that followed incoming attacks (match_attacks), and health and mana from potions
+    used. cooldowns carries each effect's internal cooldown between segments."""
     effects = defaultdict(list)
     attacks, uses, potions, contacts = [], [], [], []
     ranks, pieces, known, coated = {}, 0, float("-inf"), False
@@ -471,6 +474,8 @@ def proc_report(counts, table=None):
 
 
 def report(counts, rows, pending=0):
+    """defense-validation.md: matched trials, eligible trials and rate for each defensive and item effect in counts,
+    then the estimate rows."""
     lines = ["# Defensive and item effects", "",
              "Talent ranks and equipment use the last player boss record for up to 30 minutes. "
              "Trials exclude attacks within 60 ms of another incoming attack. The block cooldowns are "

@@ -233,6 +233,9 @@ def health_lines(rows):
 
 
 def lines(result, rows, runs):
+    """Lines of the simulator error report: the relative error of each measure by grouping, per enemy with enough
+    swings, the health lines, the cells whose difference exceeds FLAG standard deviations and the differences that
+    never vary across trials."""
     yield "# Simulator error by mechanic and group"
     yield ""
     yield (f"{len(rows)} recorded pulls replayed with their recorded casts, swing times, hit sizes and facing, "

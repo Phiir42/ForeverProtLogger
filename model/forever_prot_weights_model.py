@@ -490,6 +490,9 @@ def model(c=CHAR, f=FIGHT, t=TALENTS, a=ASSUMPTIONS, swaps=None, only_stamina_we
         return avail, fixed
 
     def evaluate(st):
+        """Score one stat sheet against the fight. Returns (100 times the log of time to death, threat per second,
+        threat per second by source, damage per second by source before threat multipliers, info), where info holds the
+        incoming damage, mana and per-cast values that the reports and the rotation simulator read."""
         dd = st['DEF'] - mob_skill
         adj = 0.04 * (st['DEF'] - mob_skill) - 0.04 * (c['DEF'] - c['LEVEL'] * 5)
         # each chance stays at 0 or above when the enemies are far above you

@@ -196,6 +196,8 @@ def brier(rows, field):
 
 
 def cluster_lines(sessions):
+    """Report lines on attacks that came close together: per effect and trigger, how many returns each pair of attacks
+    produced, and the distinct double returns with their attack times."""
     groups, details = defaultdict(Counter), []
     covered = 0
     for date, session in sorted(sessions.items()):
@@ -308,6 +310,8 @@ def ground_tick_lines(sessions):
 
 
 def report(state):
+    """wisdom-validation.md: the prediction checks per effect and trigger with their warnings, Brier scores of the
+    theory, fitted and flat predictions, then the close-attack, multiple-ground and ground tick sections."""
     lines = ["# Wisdom calibration", "", f"Scanned {len(state['sessions'])} log sessions. "
              "Each prediction uses only earlier sessions. The first observation uses theory. "
              "Counts are isolated opportunities, excluding other candidate attacks within 80 ms. "

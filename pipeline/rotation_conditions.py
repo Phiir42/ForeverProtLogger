@@ -32,6 +32,8 @@ def _spent_shields(trace, me):
 
 
 def _aura_windows(trace, names, me):
+    """Merged (start, stop) windows, in seconds from the pull's start, while an aura that names accepts was on you. An
+    aura still up at the end closes at its expiry or the pull's end."""
     active, windows = {}, []
 
     def open_aura(aura, start):
@@ -119,6 +121,9 @@ def _cost(reading, rules):
 
 
 def _mana_evidence(trace, rules, start, five_seconds):
+    """(regen, budget) for one pull's mana readings. regen has the seconds, samples and mana gained between readings
+    inside and outside the five-second rule; budget has the ending mana, known spend, logged gains, unknown costs, pool
+    changes and the mana no logged event explains."""
     readings = trace["mana_readings"]
     log_gains = trace["mana_changes"]
     gain_orders = [e["order"] for e in log_gains]

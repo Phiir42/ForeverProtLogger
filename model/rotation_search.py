@@ -147,6 +147,8 @@ _state_args = attrgetter(*(f.name for f in fields(_State) if f.init))
 
 
 class _Fight:
+    """One fight for the rotation search: the rules, length, starting seal, cooldowns and timers, the enemy count over
+    time and Holy Shield's block opportunities. Its methods move a _State through the fight and apply casts."""
     payments = None
     spirit_period = None
     # Only a recorded replay has evidence for ordering simultaneous mana events.
@@ -327,6 +329,8 @@ class _Fight:
         state.next_tick = time + r.consecration_tick_interval if state.ticks else inf
 
     def accumulate(self, state, start, end):
+        """Add to state what accrues between start and end without a cast: passive and Seal of Fury threat, Crusader's
+        prevented damage, mana from base regen, spirit, Holy Shield refunds and Wisdom, capped at the mana pool."""
         r = self.rules
         seconds = end - start
         engaged = self.targets(start) > 0
@@ -392,6 +396,8 @@ class _Fight:
         state.mana = min(state.mana_cap, state.mana + income)
 
     def advance(self, state, to, *, include_start=False):
+        """A copy of state moved forward to time to: accrues income between events (accumulate), Consecration ticks,
+        cast completions and recorded fight events in order. Raises ValueError when to is before the state's time."""
         if to < state.time - EPSILON:
             raise ValueError("Fight events must be ordered")
         result = _State(*_state_args(state))
@@ -511,6 +517,9 @@ class _Fight:
         return result
 
     def finish_cast(self, result, name, time):
+        """Apply a completed cast of name at time to result: pay its mana, start the five-second spirit rule, credit
+        Wisdom returns, apply its threat, prevented damage, seal, Judgement debuff, Holy Shield charges or ground
+        ticks."""
         r = self.rules
         a = r.actions[name]
         # Hammer of Wrath can regenerate mana during its cast. Eligibility
@@ -687,6 +696,10 @@ def _signature(state):
 
 
 def _prune(candidates, floor, width, minimum_end_mana=0):
+    """Keep at most width of the candidate schedules, best rank first, after dropping duplicates with the same
+    signature. A quarter of the width each is kept for the schedules with the most threat plus mana and the most
+    prevented damage (or, with minimum_end_mana, the most mana up to that reserve). Returns (kept, whether any were
+    dropped)."""
     if len(candidates) <= width:
         return candidates, False
     distinct = {}

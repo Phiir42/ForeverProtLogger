@@ -112,10 +112,11 @@ class Pull(YourAttacks, EnemyActions):
         self.rng_seal = random.Random((seed + 1) * 5003 + 7)
         # Its own stream for talent rolls (Sanctified Judgement), so a build without them keeps every other roll.
         self.rng_talent = random.Random((seed + 1) * 6007 + 3)
-        # Its own stream: worn item procs leave every other roll as it was without them.
+        # Its own stream: worn item procs leave every other roll as it was without them. The multiplier differs
+        # from rng_seal's, so seal rolls and item proc rolls are not the same sequence.
         self.item_procs = setup.item_procs
         if self.item_procs:
-            self.rng_items = random.Random((seed + 1) * 5003 + 7)
+            self.rng_items = random.Random((seed + 1) * 7001 + 5)
             self.item_ready = [0.0] * len(self.item_procs)
 
     def _init_character(self, seed):
@@ -841,6 +842,8 @@ class Pull(YourAttacks, EnemyActions):
 
     # ----- the run -----
     def run(self):
+        """Play the queued events in time order until every enemy is dead or max_seconds passes, and return the pull's
+        Result: length, threat in total and per enemy, damage taken, lowest health, mana and the per-spell counts."""
         heap = self.heap
         end = self.enc.max_seconds
         while heap and not self.over:

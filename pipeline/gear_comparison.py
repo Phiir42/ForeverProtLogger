@@ -273,6 +273,9 @@ def exposure(ch, weighted, band, summary, choice, runs):
 
 
 def report(ch, sessions, runs, use_blocks=False, check_exposure=False, controls=(), healer=None):
+    """Lines of the gear stat report for every cumulative band: the band's order, then the survival, threat and damage
+    change from each added melee stat, or with check_exposure the attack power and damage taken comparison. Raises
+    ValueError when no band has measured enemies."""
     _, bands = orders(ch, sessions)
     level = ch.char["LEVEL"]
     weighted = history.weigh(sessions, level)
