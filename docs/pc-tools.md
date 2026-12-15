@@ -984,6 +984,22 @@ prints seal_planner's Seal of Wisdom against Fury comparison at 2 to 8% mana ins
 .\.venv\Scripts\python.exe pipeline\switch_thresholds.py --rows inputs\replay\switch-*.json --out inputs\replay\switch-report.md
 ```
 
+## Defensive cooldown thresholds (defensive_thresholds.py)
+
+`pipeline/defensive_thresholds.py` replays recorded pulls with the Threat order of `--rotation-data` and one rule in
+front of it: cast Templar's Bulwark, Lay on Hands, Divine Shield, Divine Protection, Blessing of Protection, Holy
+Light or Flash of Light on yourself while health is under a share of maximum, at several shares, and a few ladders
+of two or three. The recorded casts of those spells and their heals are taken out first. A pull where a party member
+healed you is also played with the healer gone. Inputs are as for `switch_thresholds.py`: `--inputs` and `--sv`, or
+`--template`, `--sv` and `--logs`, each writing one `--rows` file (`--runs` trials per pull and rule, 20;
+`--history` the dungeon history). Without either, `--rows` takes the row files and the report goes to `--out` or
+the screen. Results: [parser validation](parser-validation.md#defensive-cooldowns-and-self-heals-15-december-2026).
+
+```powershell
+.\.venv\Scripts\python.exe pipeline\defensive_thresholds.py --rotation-data inputs\RotationData.lua --inputs inputs\replay\Zul_Farrak_20261209_0204_snap1.json --sv inputs\sv-pinned\ForeverProtLogger.lua --rows inputs\replay\defense-zf.json
+.\.venv\Scripts\python.exe pipeline\defensive_thresholds.py --rows inputs\replay\defense-*.json --out inputs\replay\defense-report.md
+```
+
 ## The advice against your casts (advice_vs_play.py)
 
 `pipeline/advice_vs_play.py` replays recorded pulls twice with the same dice: once with your recorded casts and

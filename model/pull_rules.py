@@ -27,6 +27,8 @@ JUSTICE_MISS = 5 / 216
 TURN = "Turn Undead"
 JUSTICE_HALF = 10 / 49
 EXORCISM = "Exorcism"
+LAY_ON_HANDS, HOLY_LIGHT, FLASH = "Lay on Hands", "Holy Light", "Flash of Light"
+DIVINE_PROTECTION, DIVINE_SHIELD, PROTECTION = "Divine Protection", "Divine Shield", "Blessing of Protection"
 # Instant spell, 1.5 / 3.5. Rank 4 tooltips change by 55 over 128 Holy power
 # at level 49. The two recorded rank 3 critical hits did 1.5 times normal damage.
 EXORCISM_COEFFICIENT = 3 / 7
@@ -116,13 +118,41 @@ HAMMER_MIN, HAMMER_MAX, HAMMER_COEFFICIENT, HAMMER_HEALTH = 286.0, 314.0, 3 / 7,
 # mean absolute error of the predicted end 0.089 s with these values, 0.35 s with 1.0 per hit, 0.38 s with 0.5,
 # 0.28 s with 1.0 then 0.5. Fully absorbed hits and avoided swings did not delay a cast (8 and 4 casts).
 PUSHBACK = (1.0, 0.8, 0.6, 0.4, 0.2)
+# Defensive and healing spells (docs/parser-validation.md, "Defensive cooldowns and self-heals"). Tooltips of
+# snapshot 179 (level 49) and the character's casts in 35 logs of 7 November to 14 December:
+# - Templar's Bulwark, Divine Protection, Divine Shield and Blessing of Protection each apply Forbearance (126 of 126
+#   casts), and none can be cast under it. Lay on Hands, Holy Light and Flash of Light do not (0 of 92).
+# - Divine Protection: all physical attacks and spells on you miss (IMMUNE) for 8 s (4 of 4 auras lasted 8.0 s);
+#   you cannot attack or use physical abilities. During it the logs show Consecration and Judgement and no white
+#   swing or Holy Strike.
+# - Divine Shield: all damage on you misses for 10 s (3 of 4 auras 9.9 to 10.0 s, one cancelled at 9.1 s); your
+#   damage is halved. White swings, Holy Strike and Consecration went on during it.
+# - Under these three, enemies mostly stop attacking you and turn on the group: 18 swings at you in their windows
+#   against 174 in windows as long before them (Bulwark: 1,653 against 1,522). The simulator counts no damage on
+#   you in the window and leaves the group's damage out; it keeps your threat where it was.
+# - Blessing of Protection on yourself: physical attacks miss for 10 s; you cannot attack or use physical
+#   abilities. Enemy spells still land.
+# IMMUNITY: name -> (seconds, physical only, attacks blocked, share of your damage kept).
+IMMUNITY = {DIVINE_PROTECTION: (8.0, False, True, 1.0), DIVINE_SHIELD: (10.0, False, False, 0.5),
+            PROTECTION: (10.0, True, True, 1.0)}
+FORBEARANCE_SPELLS = (BULWARK, DIVINE_PROTECTION, DIVINE_SHIELD, PROTECTION)
+# Lay on Hands heals your maximum health: 17 of 17 heals were exactly the maximum before any overheal, 2 of them
+# critical at 1.5 times. It sets your mana to 0, then restores the tooltip's mana to the target (Spell
+# mana_to_target; rank 2 gives 250, and the log's mana after each of the 13 rank 2 self-casts is 250). It does
+# not start the five-second rule (tooltip).
+# A critical heal heals 1.5 times as much: Holy Light 763 against 510 to 552 at the same rank, Lay on Hands 3,153
+# and 6,768 against maxima of 2,102 and 4,512.
+HEAL_CRIT = 1.5
+# Healing makes threat: half the effective heal, split between the enemies engaged with you, with Righteous Fury's
+# Holy multiplier. Classic's rule, not measured on Forever.
+HEAL_THREAT = 0.5
 # Crit chance added per point of skill above the enemy's defense (your level minus the enemy's, times 5) on white
 # swings, Holy Strike and Seal of Fury. Classic's rule; the logs fit 0.051 +/- 0.007 (formula_table).
 LEVEL_CRIT_PER_POINT = 0.04
 EPS = 1e-9
 
 SOURCES = ("white", "seal", "judgement", "holy_strike", "consecration", "holy_shield", "ret_aura", "shield_spike",
-           "hammer", "grave", "exorcism", "other")
+           "hammer", "grave", "exorcism", "other", "heal")
 
 # The group's healer (docs/parser-validation.md, "Healing received from the group"). Renew's ticks: 2,450 gaps
 # between ticks of one cast on the character, median 3.000 s (10th to 90th percentile 2.991 to 3.009); 5 ticks on
@@ -157,6 +187,9 @@ class Spell:
     stun_seconds: float | None = None  # Hammer of Justice's full stun; None leaves a replayed cast without effect
     holy_range: tuple | None = None  # Exorcism damage at zero Holy power
     flee_seconds: float | None = None  # Turn Undead's longest fear
+    heal: tuple | None = None  # a heal's (low, high) as the sheet's tooltip gives it, spell power included
+    lay_on_hands: bool = False  # heals your maximum health, drains your mana, then restores mana_to_target
+    mana_to_target: float = 0.0
 
 
 @dataclass(frozen=True)
@@ -242,6 +275,9 @@ class Setup:
     hp_changes: tuple = ()  # (seconds, maximum health) for recorded validation only
     resolve: Resolve | None = None
     ogre: Ogre | None = None
+    # Spells of the spellbook that a recorded replay plays as recorded instead (its heals on you): a policy
+    # comparison on the replay can add them back.
+    held_spells: dict = field(default_factory=dict)
 
 
 def threat_multipliers(setup, active):
@@ -252,7 +288,7 @@ def threat_multipliers(setup, active):
     # Touch of the Grave is Shadow. Applying only the all-damage bonus is an unmeasured assumption.
     return dict(white=phys, seal=holy, judgement=holy, holy_strike=holy * t["HSTRIKE_THREAT"],
                 consecration=holy, holy_shield=holy * a["HS_THREAT"], ret_aura=holy, shield_spike=phys,
-                hammer=holy, grave=phys, exorcism=holy, other=phys)
+                hammer=holy, grave=phys, exorcism=holy, other=phys, heal=holy * HEAL_THREAT)
 
 
 def regen(setup):
@@ -678,6 +714,42 @@ class Priority:
                 if need <= sim.max_mana:
                     sim.wait_for_mana(need)
                 return
+
+
+# Seconds from your health first falling under a rule's share to the press. A judgement: a reaction to the health
+# bar, not measured.
+REACTION = 0.5
+
+
+class Emergency(Priority):
+    """Plays `base`, and first casts a defensive spell or a heal on yourself while your health is under its share of
+    maximum. rules are (name, share) pairs, tried in order; one is cast per call. A rule fires `reaction` seconds
+    after health first fell under its share, if health is still under it then. A Priority with no order of its own,
+    so the simulator wakes it as it wakes `base`."""
+
+    def __init__(self, base, rules, reaction=REACTION):
+        super().__init__(())
+        self.base, self.rules, self.reaction = base, tuple(rules), reaction
+        self.sim, self.below = None, {}
+
+    def __call__(self, sim):
+        if sim is not self.sim:
+            self.sim, self.below = sim, {}
+        if sim.health is not None and sim.died_at is None:
+            for name, share in self.rules:
+                if name not in sim.spells:
+                    continue
+                if sim.health >= share * sim.max_hp:
+                    self.below.pop(name, None)
+                    continue
+                since = self.below.setdefault(name, sim.now)
+                if sim.now + EPS < since + self.reaction:
+                    sim.wake_at(since + self.reaction)
+                    continue
+                if sim.usable(name) and sim.cast(name):
+                    self.below.pop(name, None)
+                    break
+        self.base(sim)
 
 
 def _stats(values):

@@ -1,5 +1,71 @@
 # parse_combatlog.py vs the stat-weight doc (2026-12-08)
 
+## Defensive cooldowns and self-heals, 15 December 2026
+
+Every combat log from 7 November to 14 December (35 files, 1,542 pulls) was scanned for your casts of Templar's
+Bulwark, Lay on Hands, Divine Protection, Divine Shield, Blessing of Protection, Holy Light and Flash of Light, the
+Forbearance they apply, and the swings at you around them. Spell values are the tooltips of snapshot 179 (level 49).
+
+| Spell | Casts in the logs | What the logs show |
+| --- | ---: | --- |
+| Templar's Bulwark | 109 | Median health before the cast about 70%. Enemies keep swinging: 1,653 swings during its windows against 1,522 in as long before them. |
+| Lay on Hands | 17 (15 on yourself) | Cast at 6 to 42% health. The heal equals maximum health exactly; 2 of 15 critted for x1.5. Mana after the cast was 250, the tooltip's "restores 250 of their mana". No Forbearance. |
+| Divine Protection | 4 | Lasts 8.0 s. Cast at 3, 7 and 50% health. |
+| Divine Shield | 4 | Lasts about 10 s; 16 swings logged IMMUNE in one shield. |
+| Blessing of Protection | 14 (8 on yourself) | Mostly out of combat, often cancelled after 1.3 to 3 s. |
+| Holy Light | 69 landed (20 on yourself), 43 failed | 19 failed casts were interrupted and 10 lacked mana. Rank 7: 465 mana, 2.2 s, 973 to 1,072. |
+| Flash of Light | 6 | Rank 4: 90 mana, 1.3 s, 217 to 236. |
+
+Forbearance followed all 126 casts of Bulwark, Divine Protection, Divine Shield and Blessing of Protection on
+yourself and lasted 50 s; Lay on Hands, Holy Light and Flash of Light never applied it. Under Divine Protection,
+Divine Shield and Blessing of Protection enemies stop attacking you: 18 swings at you during those windows against
+174 in windows as long just before them. Ten pulls ended in your death; several came after Lay on Hands was spent,
+and one (Hinterlands, one attacker) had nothing used.
+
+The simulator models these spells as the tooltips and the logs above give them (`pull_rules.IMMUNITY`,
+`FORBEARANCE_SPELLS`, `Spell.heal`, `Spell.lay_on_hands`). Heals crit x1.5 on the Holy spell crit chance and give
+half of their effective healing as threat, split over the enemies engaged with you (`HEAL_CRIT`, `HEAL_THREAT`, the
+Classic rule; not measured here). Holy Light and Flash of Light are cast on yourself, need you to stand still and
+are pushed back by hits as Hammer of Wrath is. Under Divine Protection, Divine Shield and Blessing of Protection the
+enemies' attacks at you stop; their attacks on the group, which the logs show, are outside the simulator.
+
+`pipeline/defensive_thresholds.py` replayed 1,231 recorded pulls (12 addon exports and 19 combat logs, 20 trials per
+pull and rule) with the installed Threat order and one rule in front of it: cast the spell while health is under
+the share, 0.5 s after health first falls under it (`pull_sim.Emergency`, `REACTION`, a judgement). The recorded
+casts of these spells and their heals were taken out and each spell starts ready. Pulls where a party member healed
+you were also played with the healer gone. Changes are per pull against the order alone, with two standard errors.
+
+| Rule | As recorded: deaths /100 | Lowest health | Damage taken | Uses /100 | Healer gone: deaths /100 | Uses /100 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Order alone | 0.58 | 66.6 | 1,908 | | 37.4 | |
+| Bulwark 30% | -0.24 | +0.19 | -1.6% | 3.9 | -7.2 ± 1.4 | 46.9 |
+| Bulwark 50% | -0.16 ± 0.16 | +0.73 ± 0.11 | -5.8% ± 0.8 | 16.0 | -9.4 ± 1.7 | 63.2 |
+| Bulwark 70% | -0.13 | +2.31 | -15.6% | 50 | -9.4 ± 1.7 | 81.9 |
+| Lay on Hands 10% | -0.18 | | | 0.6 | -25.3 ± 2.8 | 39.5 |
+| Lay on Hands 20% | -0.39 ± 0.23 | +0.12 ± 0.04 | 0 | 2.1 | -25.0 ± 2.9 | 47.7 |
+| Lay on Hands 30% | -0.38 | | | 5.4 | -22.9 ± 2.7 | 55.1 |
+| Lay on Hands 40% | -0.33 | | | 11.5 | -20.7 ± 2.6 | 62.2 |
+| Divine Shield 30% | -0.37 ± 0.27 | +0.22 ± 0.06 | -2.0% ± 0.6 | 4.1 | -10.3 ± 1.7 | 50.4 |
+| Divine Protection 30% | -0.36 | | | | -8.2 ± 1.5 | 53.9 |
+| Blessing of Protection 30% | -0.27 | | | | -8.0 ± 1.5 | 50.6 |
+| Holy Light 50% | +0.07 ± 0.09 | -0.04 ± 0.05 | +1.1% ± 0.4 | 8.3 | -7.7 ± 1.6 | 50.5 |
+| Flash of Light 70% | | | | 140 | -9.4 ± 1.8 | 394 |
+| Bulwark 50%, Lay on Hands 20% | -0.49 ± 0.28 | +0.83 ± 0.12 | -5.8% ± 0.8 | 17.6 | -29.7 ± 3.1 | 99.3 |
+
+With the healer, deaths are rare and every rule's change in deaths is within two standard errors of the others;
+Bulwark is the rule that raises lowest health and cuts damage taken, and more so the higher its share, at a use
+rate the 4 minute cooldown limits (16 per 100 pulls at 50%, 50 at 70%). Lay on Hands at 20% prevents the most
+deaths in both scenes; at 30% and 40% it spends its 20 minute cooldown on pulls the healer would have saved. Holy
+Light with a healer present raises damage taken (its 2.2 s cast holds your swings and abilities) and does not raise
+lowest health; Flash of Light costs 7% of threat at 70%. The level 40 and above subset agrees.
+Solo pulls in the recordings were rarely dangerous, so the healer-gone scene stands in for them.
+
+The addon's emergency cues (`Emergency.lua`, 0.5.84) follow this: Bulwark at 50%, Lay on Hands at 20%, Divine Shield
+at 30% only while Lay on Hands is cooling down (it pulls the enemies off you onto the group), and Holy Light at 50%
+only out of a group with Bulwark and Lay on Hands cooling down. Divine Protection, Blessing of Protection and Flash
+of Light get no cue. Limits: the simulator keeps a dead tank acting, so threat after a death counts; log replays
+below level 40 use the level 47 template's spellbook.
+
 ## Hammer of Justice and Turn Undead, 15 December 2026
 
 Every combat log from 7 November to 14 December (35 files) was scanned for your Hammer of Justice and Turn Undead

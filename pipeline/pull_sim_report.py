@@ -70,6 +70,36 @@ NO_ROLL = ("IMMUNE", "EVADE")   # logged miss types of a swing that never reache
 IRON_CREED_THREAT = 0.10    # Holy Strike threat per rank of Iron Creed (tooltip), which gives the rank here
 
 
+def _tooltip_number(text, pattern):
+    match = re.search(pattern, text or "")
+    return float(match[1].replace(",", "")) if match else None
+
+
+def defensive_spells(book):
+    """Lay on Hands, Holy Light, Flash of Light, Divine Protection, Divine Shield and Blessing of Protection as
+    simulator spells, from the spellbook's records (rotation_observations.spell_rules). A heal's range is its
+    tooltip's, which holds the sheet's spell power. A spell whose record lacks what the simulator needs is left
+    out."""
+    out = {}
+    for name in (ps.HOLY_LIGHT, ps.FLASH):
+        rule = book.get(name) or {}
+        low = _tooltip_number(rule.get("tooltip"), r"Heals a friendly target for ([\d,]+) to")
+        high = _tooltip_number(rule.get("tooltip"), r"Heals a friendly target for [\d,]+ to ([\d,]+)")
+        if low and high and rule.get("mana_cost") and rule.get("cast_time"):
+            out[name] = ps.Spell(cost=rule["mana_cost"], cooldown=rule.get("cooldown") or 0.0, gcd=GCD,
+                                 cast_time=rule["cast_time"], heal=(low, high))
+    rule = book.get(ps.LAY_ON_HANDS) or {}
+    if rule.get("cooldown"):
+        mana = _tooltip_number(rule.get("tooltip"), r"restores (\d+) of their mana")
+        out[ps.LAY_ON_HANDS] = ps.Spell(cost=0.0, cooldown=rule["cooldown"], gcd=GCD, lay_on_hands=True,
+                                        mana_to_target=mana if mana is not None else 0.0)
+    for name in (ps.DIVINE_PROTECTION, ps.DIVINE_SHIELD, ps.PROTECTION):
+        rule = book.get(name) or {}
+        if rule.get("mana_cost") and rule.get("cooldown"):
+            out[name] = ps.Spell(cost=rule["mana_cost"], cooldown=rule["cooldown"], gcd=GCD)
+    return out
+
+
 def setup_for(ch, fight, formulas=True):
     """(Setup, RotationRules evidence) for a rotation_theory.Character against `fight` (the model's FIGHT keys).
 
@@ -105,6 +135,7 @@ def setup_for(ch, fight, formulas=True):
     if bulwark and bulwark.get("mana_cost"):
         spells[ps.BULWARK] = ps.Spell(cost=bulwark["mana_cost"], cooldown=bulwark.get("cooldown") or ps.BULWARK_CD,
                                       gcd=GCD if bulwark.get("gcd") is True else float(bulwark.get("gcd") or 0))
+    spells.update(defensive_spells(ch.spells))
     hammer = ch.spells.get(ps.HAMMER)
     if hammer and hammer.get("mana_cost") and hammer.get("cast_time"):
         spells[ps.HAMMER] = ps.Spell(cost=hammer["mana_cost"], cooldown=hammer.get("cooldown") or HAMMER_CD,
@@ -234,8 +265,11 @@ def recorded_pull(trace, cond, setup, ids, own_mp5=0.0, attack_power=None, ap_pe
     paid = [setup.spells[c["name"]].cost / c["native_cost"] for c in trace["casts"]
             if c["name"] in setup.spells and c["native_cost"] and setup.spells[c["name"]].cost]
     discount = statistics.median(paid) if paid else 1.0
-    modeled = set(setup.spells)
-    spells = dict(setup.spells)
+    # A recorded heal on yourself lands as recorded (Encounter.self_heals) and Lay on Hands' mana as recorded
+    # (mana_events), so their casts replay as unmodeled ones that only pay their mana.
+    spells = {n: s for n, s in setup.spells.items() if s.heal is None and not s.lay_on_hands}
+    held = {n: s for n, s in setup.spells.items() if n not in spells}
+    modeled = set(spells)
     for c in trace["casts"]:
         if c["name"] not in spells and c["name"] != GROUND:
             spells[c["name"]] = ps.Spell(cost=round((c["native_cost"] or 0) * discount), gcd=0.0,
@@ -244,7 +278,8 @@ def recorded_pull(trace, cond, setup, ids, own_mp5=0.0, attack_power=None, ap_pe
     landed = sum(1 for e in trace["incoming"] if e["event"] == "SWING_DAMAGE")
     if landed >= 3 or any(e["name"] == RET_AURA for e in trace["damage"]):
         values["RET"] = any(e["name"] == RET_AURA for e in trace["damage"])
-    setup = replace(setup, char=char, values=values, spells=spells, righteous_fury=fury["start"] is not False,
+    setup = replace(setup, char=char, values=values, spells=spells, held_spells=held,
+                    righteous_fury=fury["start"] is not False,
                     fury_changes=tuple((t, on) for t, on in fury["changes"] if 0 <= t <= length),
                     spirit_mps=cond["snapshot_spirit_mana_per_second"])
 
@@ -518,8 +553,8 @@ MEASURES = (
     ("Damage dealt", lambda o: sum(v for k, v in o["damage"].items() if k != "other"),
      lambda r: sum(v for k, v in r.damage_by_source.items() if k != "other")),
     *((SOURCE_NAMES[s], (lambda o, s=s: o["damage"][s]), (lambda r, s=s: r.damage_by_source[s]))
-      # Exorcism is conditional on a supplied type and rank. Historical replays lack both.
-      for s in ps.SOURCES if s not in ("other", "exorcism")),
+      # Exorcism is conditional on a supplied type and rank. Historical replays lack both. Healing deals no damage.
+      for s in ps.SOURCES if s not in ("other", "exorcism", "heal")),
     ("Melee damage taken", lambda o: o["melee"], lambda r: r.taken["melee"]),
     ("Effective healing from recorded self-heals", lambda o: o["self_healing"],
      lambda r: r.healing.get("self", 0) - r.healing.get("self_over", 0)),

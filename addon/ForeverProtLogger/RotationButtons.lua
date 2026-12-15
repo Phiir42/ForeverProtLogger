@@ -342,6 +342,8 @@ local function buttonsByName()
     return map
 end
 
+R.buttonMap = buttonsByName
+
 -- The retail proc highlight: a looping flipbook of the client's "UI-HUD-ActionBar-Proc-Loop-Flipbook" atlas
 -- (6 x 5 frames, one second a loop), drawn 1.4 times the button's size as Blizzard and EllesmereUI draw it.
 -- Nil when the client lacks the atlas or flipbook animations.

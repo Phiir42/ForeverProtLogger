@@ -214,6 +214,7 @@ The watcher tests duration corrections against later log sessions for the same c
 | `/fpl rotation talents` | Turn the line with the next planned talent on or off |
 | `/fpl rotation rows <3-8>` | How many abilities the list shows (default 8) |
 | `/fpl rotation buttons` | Turn the glow on the next ability's action bar buttons on or off |
+| `/fpl rotation emergency` | Turn the red emergency cues on Templar's Bulwark, Lay on Hands, Divine Shield and Holy Light buttons on or off |
 | `/fpl rotation check` | What the action bar glow can see, saved for the PC |
 | `/fpl rotation test` | Try the damage meter and assisted combat APIs and save the results (also runs 3 s into each pull) |
 | `/fpl rotation reads` | What the game let the panel read in the last pull |

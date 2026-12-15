@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.5.84
+
+- Emergency cues (`Emergency.lua`): a red layer on the action bar buttons of Templar's Bulwark under 50% health, Lay
+  on Hands under 20%, Divine Shield under 30% while Lay on Hands is cooling down, and Holy Light under 50% out of a
+  group while Bulwark and Lay on Hands are cooling down. The client compares your hidden health with each share on a
+  color curve; the addon tracks cooldowns and Forbearance from its own casts. `/fpl rotation emergency` and the
+  options page turn it off. Shares from 1,231 replayed pulls (docs/parser-validation.md, "Defensive cooldowns and
+  self-heals").
+- `pull_sim` models Divine Protection, Divine Shield, Blessing of Protection, Lay on Hands, Holy Light and Flash of
+  Light on yourself, with Forbearance, heal crits and heal threat. `pull_rules.Emergency` adds a cast under a health
+  share in front of an order. `pull_sim_report` reads these spells from the spellbook and keeps recorded casts of them
+  as recorded.
+- `pipeline/defensive_thresholds.py` measures each spell's value at several health shares, with the group's healer
+  and without it.
+
 ## 0.5.83
 
 - Item tooltips compare with the item worn now when the score table was built with another one in that slot: the

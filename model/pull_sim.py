@@ -35,11 +35,14 @@ from forever_prot_weights_model import enemy_crit, physical_share
 # Reports and simulations share these names through the pull_sim interface.
 from pull_rules import (
     FURY, CRUSADER, STRIKE, SHIELD, GROUND, HAMMER, JUSTICE, EXORCISM, EXORCISM_COEFFICIENT, SEALS, JUDGEMENTS,
+    IMMUNITY, FORBEARANCE_SPELLS, HEAL_CRIT, LAY_ON_HANDS as LAY_ON_HANDS, HOLY_LIGHT as HOLY_LIGHT, FLASH as FLASH,
     BULWARK, BULWARK_SECONDS, LF_SECONDS, PARRY_HASTE, PARRY_FLOOR, HIT_SPREAD, REDOUBT_CHANCE, REDOUBT_SECONDS,
     REDOUBT_BLOCKS, RECKONING_LOCKOUT, RECKONING_MAX, FIVE_SECONDS, SPIRIT_LEAD, GRAVE_COOLDOWN,
     GRAVE_HEAL, GRAVE_HEAL_EXPONENT, DUAL_WIELD_MISS, TABLE_ANCHOR, HAMMER_MIN, HAMMER_MAX, HAMMER_COEFFICIENT, HAMMER_HEALTH, PUSHBACK, EPS,
     JUSTICE_MISS, JUSTICE_HALF, TURN,
-    SOURCES, gcd_scale, OgreState, threat_multipliers, regen, HealerState, Result, Priority,
+    SOURCES, gcd_scale, OgreState, threat_multipliers, regen, HealerState, Result, Priority, Emergency as Emergency,
+    DIVINE_PROTECTION as DIVINE_PROTECTION, DIVINE_SHIELD as DIVINE_SHIELD, PROTECTION as PROTECTION,
+    REACTION as REACTION,
     WISDOM as WISDOM, JUDGE as JUDGE, SWIFT as SWIFT, GRAVE as GRAVE, LF_SHARE as LF_SHARE,
     FORBEARANCE_SECONDS as FORBEARANCE_SECONDS, BULWARK_CD as BULWARK_CD, GRAVE_CHANCE as GRAVE_CHANCE,
     HOT_TICKS as HOT_TICKS, HOT_EVERY as HOT_EVERY, HEALER_GCD as HEALER_GCD, Spell as Spell,
@@ -78,6 +81,8 @@ class Pull:
         self.spells = setup.spells
         if EXORCISM in self.spells:
             self.rng_exorcism = random.Random(seed * 3 + 8)
+        # Its own stream, so that a heal cast in one way of playing leaves your attack rolls as they were.
+        self.rng_heal = random.Random(seed * 3 + 9)
         self.window = window
 
         self.level = c["LEVEL"]
@@ -172,6 +177,11 @@ class Pull:
         self.lf_pool, self.lf_end = start.lf_pool, start.lf_left
         self.bulwark_pool, self.bulwark_end = start.bulwark_pool, start.bulwark_left
         self.forbearance_end = start.forbearance_left
+        # Divine Protection, Divine Shield or Blessing of Protection on you: when it ends, whether it stops only
+        # physical attacks, until when you cannot attack, and the share of your damage kept while it lasts.
+        self.immune_end, self.immune_physical = 0.0, False
+        self.no_attack_end = 0.0
+        self.kept_end, self.kept_share = 0.0, 1.0
         self.grave_chance = setup.grave_chance
         self.grave_ready = start.grave_left
         self.casting = None                  # (ability, enemy index, version) while a cast with a cast time runs
@@ -192,7 +202,7 @@ class Pull:
                            swings_out=0, out_miss=0, out_dodge=0, out_parry=0, out_glance=0, out_crit=0, out_hit=0,
                            extra_attacks=0, reckoning=0, redoubt=0, shield_blocks=0, refunds=0, seal_hits=0,
                            ground_hits=0, judgements=0, strikes=0, hammers=0, hammer_lost=0, grave=0,
-                           cast_swings=0, stuns=0, turns=0)
+                           cast_swings=0, stuns=0, turns=0, immune=0, heals_cast=0)
         self.by_mob = [dict(swings=0, miss=0, dodge=0, parry=0, block=0, crit=0, crush=0, taken=0.0, raw=0.0)
                        for _ in self.mobs]
         self.casts = []
@@ -207,7 +217,9 @@ class Pull:
         self.early = 0.0
         self.engaged_seconds = self.enemy_seconds = 0.0
         self.low_mana = 0.0
-        gcd_costs = [s.cost for s in self.spells.values() if s.gcd and s.cost > 0]
+        # The rotation's abilities only: defensive spells and heals are not what running out of mana withholds.
+        gcd_costs = [s.cost for n, s in self.spells.items()
+                     if s.gcd and s.cost > 0 and s.heal is None and n not in IMMUNITY]
         self.cheapest = min(gcd_costs) if gcd_costs else 0.0
         self.max_hp = c["HP"]
         tracked = (encounter.heal_per_second is not None or encounter.healer is not None
@@ -337,6 +349,11 @@ class Pull:
         self.seq += 1
         heapq.heappush(self.heap, (when, self.seq, kind, arg))
 
+    def wake_at(self, when):
+        """Call the policy again at `when` (inside the pull)."""
+        if self.now < when < self.enc.max_seconds:
+            self._push(when, _WAKE, "policy")
+
     # ----- state the policy reads -----
     def crusader_on_target(self):
         f = self.focus
@@ -352,14 +369,17 @@ class Pull:
             return False
         if self.ready.get(spell.family or name, 0.0) > now + EPS:
             return False
-        if name == BULWARK and self.forbearance_end > now + EPS:
+        if name in FORBEARANCE_SPELLS and self.forbearance_end > now + EPS:
             return False
         if check_mana and self.mana + EPS < spell.cost:
             return False
         if name in JUDGEMENTS:
             return self.engaged > 0 and self.seal is not None and self.seal_end > now + EPS
         if name == STRIKE:
-            return self.focus is not None and not self.moving and now + EPS >= self.melee_from
+            return (self.focus is not None and not self.moving and now + EPS >= self.melee_from
+                    and now + EPS >= self.no_attack_end)
+        if spell.heal is not None:
+            return not self.moving
         if name == HAMMER:
             return self.hammer_target() is not None
         if name == EXORCISM:
@@ -522,6 +542,8 @@ class Pull:
         """Your damage to enemy i: threat by the source's multiplier, and its health when that is tracked."""
         if amount <= 0 or self.state[i] != 1:
             return
+        if self.now < self.kept_end:
+            amount *= self.kept_share
         dynamic = self.hp[i] is not None and self.mobs[i].leave is None
         if dynamic:
             self._group(i, self.now)
@@ -761,7 +783,7 @@ class Pull:
     def _swing(self):
         now = self.now
         if (self.moving or self.focus is None or now + EPS < self.swing_ready or now + EPS < self.melee_from
-                or self.over or self.casting is not None):
+                or self.over or self.casting is not None or now + EPS < self.no_attack_end):
             self.swing_waiting = True
             return
         self.swing_waiting = False
@@ -892,7 +914,12 @@ class Pull:
         self.casting = None
         spell = self.spells[name]
         now = self.now
-        if self.state[i] == 1:
+        if spell.heal is not None:
+            self._pay(spell)
+            self.counts["heals_cast"] += 1
+            amount = self.rng_heal.uniform(*spell.heal)
+            self._self_heal(name, amount)
+        elif self.state[i] == 1:
             if spell.cost > 0:
                 self.paid += min(spell.cost, self.mana)
                 self.mana = max(0.0, self.mana - spell.cost)
@@ -913,6 +940,35 @@ class Pull:
         self.swing_ver += 1
         self.swing_waiting = False
         self._push(self.swing_ready, _SWING, self.swing_ver)
+
+    def _pay(self, spell):
+        if spell.cost > 0:
+            self.paid += min(spell.cost, self.mana)
+            self.mana = max(0.0, self.mana - spell.cost)
+            self.last_spend = self.now
+            if self.mana < self.mana_min:
+                self.mana_min = self.mana
+
+    def _self_heal(self, name, amount):
+        """A heal you cast on yourself: it crits on the Holy spell crit chance (HEAL_CRIT) and its effective part
+        makes threat on the enemies engaged with you (HEAL_THREAT)."""
+        if self.rng_heal.random() < self.spell_crit:
+            amount *= HEAL_CRIT
+        self.healing[name] = self.healing.get(name, 0.0) + amount
+        if self.health is None or self.died_at is not None:
+            return
+        over = max(0.0, self.health + amount - self.max_hp)
+        self.healing[name + "_over"] = self.healing.get(name + "_over", 0.0) + over
+        self.health += amount - over
+        engaged = [i for i in range(self.n) if self.state[i] == 1]
+        if engaged and amount > over:
+            threat = (amount - over) * self.mult["heal"] / len(engaged)
+            for i in engaged:
+                self.threat[i] += threat
+                self.early += threat * self.now
+            self.thr["heal"] += threat * len(engaged)
+        if self.healer:
+            self._healer_acts(self.now)
 
     def _strike(self, i):
         a = self.a
@@ -974,7 +1030,7 @@ class Pull:
             return False
         family = spell.family or name
         if forced:
-            if name == BULWARK and self.forbearance_end > now + EPS:
+            if name in FORBEARANCE_SPELLS and self.forbearance_end > now + EPS:
                 self.issues.append((now, name, "Forbearance"))
             if spell.gcd and self.gcd_ready > now + 0.05:
                 self.issues.append((now, name, "global cooldown"))
@@ -987,7 +1043,11 @@ class Pull:
         if spell.cast_time > 0:
             return self._start_cast(name, spell, target, forced)
         self.casts.append((now, name))
-        if spell.cost > 0:
+        if spell.lay_on_hands:
+            self.paid += self.mana
+            self.mana = 0.0
+            self.mana_min = 0.0
+        elif spell.cost > 0:
             self.paid += min(spell.cost, self.mana)
             self.mana = max(0.0, self.mana - spell.cost)
             self.last_spend = now
@@ -1018,6 +1078,19 @@ class Pull:
             self.bulwark_pool = self.max_hp
             self.bulwark_end = now + BULWARK_SECONDS
             self.forbearance_end = now + self.setup.forbearance_seconds
+        elif name in IMMUNITY:
+            seconds, physical, blocks_attacks, kept = IMMUNITY[name]
+            self.immune_end, self.immune_physical = now + seconds, physical
+            if blocks_attacks:
+                self.no_attack_end = now + seconds
+                self._push(self.no_attack_end, _WAKE, "melee")
+            if kept < 1:
+                self.kept_end, self.kept_share = now + seconds, kept
+            self.forbearance_end = now + self.setup.forbearance_seconds
+        elif spell.lay_on_hands:
+            self._self_heal(name, self.max_hp)
+            self.mana = min(self.max_mana, spell.mana_to_target)
+            self.mana_gained["events"] += self.mana
         elif name in SEALS:
             self.seal, self.seal_end = name, now + self.setup.seal_seconds
             if isinstance(self.policy, Priority):
@@ -1048,16 +1121,21 @@ class Pull:
         return True
 
     def _start_cast(self, name, spell, target, forced):
-        """Begin Hammer of Wrath, the one modeled cast with a cast time. Haste shortens it as it shortens the
-        global cooldown (logs: 1.00 s without haste, 0.875 s at 15%). A replayed cast goes on its recorded
-        target whatever that enemy's health."""
+        """Begin a cast with a cast time: Hammer of Wrath on an enemy, or a heal on yourself. Haste shortens it as
+        it shortens the global cooldown (logs: Hammer 1.00 s without haste, 0.875 s at 15%). A replayed Hammer
+        goes on its recorded target whatever that enemy's health."""
         now = self.now
-        i = (target if forced and target is not None and self.state[target] == 1
-             else self.turn_target() if name == TURN else self.hammer_target())
-        if i is None and forced:
-            i = self.focus
-            self.issues.append((now, name, "no target at or below 20% health"))
-        if i is None or self.casting is not None:
+        if spell.heal is not None:
+            i = None
+        else:
+            i = (target if forced and target is not None and self.state[target] == 1
+                 else self.turn_target() if name == TURN else self.hammer_target())
+            if i is None and forced:
+                i = self.focus
+                self.issues.append((now, name, "no target at or below 20% health"))
+            if i is None:
+                return False
+        if self.casting is not None:
             return False
         self.casts.append((now, name))
         if spell.gcd:
@@ -1130,6 +1208,10 @@ class Pull:
         # Seven draws for every swing, used or not: the enemy's later swings then meet the same rolls whatever
         # you had up for this one.
         u, proc, reck, size, shield_roll, spike_roll, ret_roll = (rng.random() for _ in range(7))
+        if now < self.immune_end:
+            # Every swing misses as IMMUNE: it reaches no hit table, so it blocks nothing and procs nothing.
+            counts["immune"] += 1
+            return
         size = 1 + m.spread * (2 * size - 1)
         any_swing = t.get("REDOUBT_ANY_SWING", True)
         # A diagnostic can fix the attack result without replacing mitigation or changing the RNG stream.
@@ -1343,7 +1425,10 @@ class Pull:
                 source, amount = arg[:2]
                 if source is not None and self._held(source, when, kind, arg):
                     continue
-                if source is None or self.state[source] == 1:
+                # Recorded damage other than swings is taken as spells: Blessing of Protection lets it through.
+                if when < self.immune_end and not self.immune_physical:
+                    self.counts["immune"] += 1
+                elif source is None or self.state[source] == 1:
                     self._take(self._absorb(amount, when), "other", when)
             elif kind == _MANA:
                 before = self.mana

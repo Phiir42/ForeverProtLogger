@@ -103,6 +103,8 @@ local function stepCurve(limit, r, g, b)
     return curve
 end
 
+W.stepCurve = stepCurve
+
 local function curves()
     if W.manaCurve == nil then
         local c, why = stepCurve(W.LOW_MANA, 1, 0.15, 0.15)
