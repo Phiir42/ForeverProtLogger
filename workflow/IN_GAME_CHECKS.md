@@ -6,7 +6,7 @@ Forever client. Install the addon with `.\tools\deploy.ps1`, type `/reload`,
 and go through the list. Mark each item with the date and what you saw, or
 write down what was wrong.
 
-## 0.5.108
+## 0.5.109
 
 - [ ] In a pull with the objective on Auto and Holy Shield ready but not the Next ability, drop under 50% health.
   Holy Shield with "Survival   health under 50%" should cover the Next icon and both lines, and clear above 50%.

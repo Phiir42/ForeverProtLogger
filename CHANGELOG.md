@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.5.108
+## 0.5.109
 
 In a pull on Auto the panel shows the Survival pick under 50% health. The game hides your health in combat, so the objective
 cannot change on it; the panel instead draws the Survival pick, Holy Shield while it is ready, over the Next icon
@@ -12,6 +12,13 @@ already the next ability or up. Survival's other order changes are not shown. Re
 The emergency cue on Templar's Bulwark shows under 70% health, up from 50%: on 281 grouped pulls the survival cost
 in the healer's mana was lowest from 70 to 90% (docs/parser-validation.md, "Health cue thresholds under the
 survival cost, 15 December 2026").
+
+## 0.5.108
+
+`config/dungeon_npcs.txt` lists Alcaz Prison's 17 elite creatures from its Wowhead zone page with judged levels, plus
+Zarla Ober, and `upcoming_dungeons.ZONES` names zone 16620, so the gear scores and ability orders include projected
+Alcaz Prison pulls until a run of it is recorded. The rotation panel's boss list (`RotationProfile.lua`) takes the six
+Alcaz bosses, so a pull on one of them uses the single boss order.
 
 ## 2026-12-15: Worn item procs checked against the logs
 

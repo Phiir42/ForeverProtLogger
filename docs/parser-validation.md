@@ -9,6 +9,26 @@ The latest comparisons appear first. The [archive index](#archive-index) lists e
 - [12 December 2026](validation/2026-12-12.md)
 - [8 to 11 December 2026](validation/2026-12-08-to-11.md)
 
+## Alcaz Prison projection, 15 December 2026
+
+Wowhead's Alcaz Prison zone page now lists its creatures (read 15 December 2026 in the built-in browser): 12 elite
+trash kinds, 5 bosses and 3 ordinary pets or quest summons, with spell lists and no levels or health. Seven Humanoid
+kinds, three Elementals (the Renegade Conjurer's Servitors), one Beast (Slavering Hound) and one Dragonkin
+(Blazeroar); none is Undead or Demon, so `config/creature_types.txt` gains nothing. `config/dungeon_npcs.txt` now
+has the 17 elites and Zarla Ober (255707, Blazeroar's first phase, found by name) with judged levels (trash 49 to 51, bosses 49 to 52; the guides give the dungeon 48 to 53 and the
+boss drops' item levels run 52 to 55). With no Wowhead health, each creature takes the replaced enemy's health grown
+by the level curve's slope.
+
+At level 51 (snapshot 206) the projection has 248 pulls (113 of 5+ attackers, 88 of 2-4, 19 of 1, 28 single boss),
+median trash level 50, and shares the projected weight with Sunken Temple, 0.221 per pull each. Run alone at weight
+1, the cumulative orders are 2-4: Judgement > Swift Judgement > Holy Shield > Seal of Fury > Consecration > Holy
+Strike; 5+: Judgement > Swift Judgement > Holy Shield > Holy Strike > Seal of Fury > Consecration; 1 attacker as 2-4;
+single boss: Seal of the Crusader > Judgement > Seal of Fury > Swift Judgement > Holy Shield > Holy Strike. Against
+the orders installed from snapshot 206 (recorded pulls plus projected Sunken Temple), only the places of Seal of
+Fury and Holy Strike differ on 2-4 and 5+, and 1 attacker gains Consecration. The installed tables blend Alcaz into
+the recorded pulls by weight, so they change less than this. Spell damage in the projected pulls still comes from the template
+enemies; Alcaz's casters (Truthfinder, Conjurer, Enchantress, Ca'zass, Zarla) are not yet measured.
+
 ## Survival cost in the healer's mana, 15 December 2026
 
 The objective puts survival first: your lowest health, the healer's work and the damage the rest of the group takes.
