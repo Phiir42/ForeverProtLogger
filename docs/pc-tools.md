@@ -1133,8 +1133,11 @@ both its recorded mana and `--reserve` of maximum (0.40, `pull_alternatives.RESE
 maximum per second (0.05); `--reserve 0` lets every pull open at whatever mana the plan left. With `--inputs`, a
 replay export, `--sv` its SavedVariables, `--rotation-data` the installed RotationData.lua, `--runs` trials per
 run (10) and `--history` the dungeon history, it writes one `--rows` file. Without `--inputs`, `--rows` takes the
-row files and the report goes to `--out` or the screen. Results:
-[parser validation](parser-validation.md#banking-mana-with-seal-of-wisdom-15-december-2026).
+row files and the report goes to `--out` or the screen. Compare files with the
+same plans and recovery settings. The report uses the common trial count
+across runs and averages threat per second over those trials. Older files
+without recovery settings can be compared separately. See the
+[paired recovery results](parser-validation.md#wisdom-with-paired-recovery-15-december-2026).
 
 ```powershell
 .\.venv\Scripts\python.exe pipeline\wisdom_plan.py --rotation-data inputs\auto\RotationData.lua --inputs inputs\replay\Zul_Farrak_20261209_0204_snap1.json --reserve 0 --rows inputs\replay\wisdom-zf.json

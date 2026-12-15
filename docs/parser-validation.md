@@ -9,6 +9,31 @@ The latest comparisons appear first. The [archive index](#archive-index) lists e
 - [12 December 2026](validation/2026-12-12.md)
 - [8 to 11 December 2026](validation/2026-12-08-to-11.md)
 
+## Wisdom with paired recovery, 15 December 2026
+
+Of the 12 exports in the earlier Wisdom comparison, 11 retained a usable
+spellbook, including three in the pinned 9 December save. Shen'dralas
+snapshot 179 was slimmed. These results cover 152 pulls and 4,800 seconds
+of combat with the installed orders and 30 trials per pull. Each export
+used a separate range of seeds. Enemies kept their recorded departure
+times. The comparison cannot measure a change in time to kill.
+
+All seven tested plans increased mean damage taken, with or without an
+extra wait for mana. With no extra waiting, judging Wisdom below 12%
+and holding the seal to 57% with one enemy cost 1.5% threat per second
+and added 1.2% damage taken. Allowing the hold with more enemies raised
+threat per second by 1.2% and damage taken by 3.7%. The other plans
+judged at 8%, 20% or 30% with single-enemy holds to 57%, 40% or 50%
+respectively, or judged at 10% or 20% without holding.
+
+With extra recovery to the lower of 40% and the recorded opening,
+the single-enemy 12% plan saved 6.2 seconds at 5% of maximum mana per
+second, or 51.7 seconds at 0.6%. It increased damage taken by 1.4%.
+The unrestricted 12% plan saved 29.3 or 243.9 seconds and increased
+damage taken by 3.9%. The slow case rescales waiting time only. Both
+rates are scenarios from the earlier comparison. These results do
+not support changing the live order.
+
 ## Mana carried between paired trials, 15 December 2026
 
 Snapshot 201 provided 66 Maraudon pulls, 63 of them following another

@@ -114,19 +114,33 @@ def chain(data, db, consts, orders, plans=PLANS, runs=10, seed=0, sessions=None,
             lambda setup, enc, b=below, h=hold, m=most: Bank(auto(setup, enc), b, h, m))
     return dict(zone=data["selection"].get("instance") or (pulls[0][0]["trace"].get("zone")),
                 pulls=len(pulls), stretches=sum(not c for _, c, _, _ in pulls),
-                cap=pulls[-1][2].char["MANA"], ways=ways)
+                cap=pulls[-1][2].char["MANA"], recovery=dict(reserve=reserve, rate=rate), ways=ways)
 
 
 
 def report(files):
     """Plan minus the advice without Wisdom, summed over runs, with 95% intervals from the paired trials."""
     chains = [c for f in files for c in f["chains"] if c]
-    names = list(chains[0]["ways"]) if chains else []
-    trials = min(len(c["ways"][BASE]) for c in chains) if chains else 0
+    if not chains:
+        return "# Banking mana with Seal of Wisdom over whole runs\n\nNo eligible runs with Seal of Wisdom.\n"
+    names = list(chains[0]["ways"])
+    scenario = chains[0].get("recovery")
+    if any(c.get("recovery") != scenario for c in chains):
+        raise ValueError("Compare runs with the same recovery assumptions. Regenerate older rows separately.")
+    if BASE not in names or any(set(c["ways"]) != set(names) for c in chains):
+        raise ValueError("Every run must compare the same Wisdom plans and baseline")
+    trials = min(len(c["ways"][BASE]) for c in chains)
+    if not trials or any(len(w) != len(c["ways"][BASE]) for c in chains for w in c["ways"].values()):
+        raise ValueError("Each plan needs one result per baseline trial in its run")
+    recovery = ("Recovery settings were not saved with these rows." if not scenario else
+                "No extra waiting for mana." if not scenario["reserve"] else
+                f"Extra waiting assumes {scenario['rate']:.2%} of maximum mana per second up to the lower of "
+                f"{scenario['reserve']:.1%} and the recorded opening.")
     lines = ["# Banking mana with Seal of Wisdom over whole runs", "",
              f"{len(chains)} recorded runs, {sum(c['pulls'] for c in chains)} pulls, {trials} paired trials each. "
              "Time is the pulls' length plus drinking. Differences are each plan minus the advice without Wisdom, "
-             "summed over the runs; ± is a 95% interval over trials.", "", "{baseline}", "",
+             "summed over the runs. Threat per second averages the rate from each trial. "
+             "Approximate 95% intervals cover simulation noise only.", "", recovery, "", "{baseline}", "",
              "| Plan | Time (s) | Drinking (s) | Threat/s of time | Damage taken | Lowest health (points) | Deaths "
              "| Wisdom mana | Mana at the end (% of max) |",
              "| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |"]
@@ -141,36 +155,45 @@ def report(files):
         half = 1.96 * statistics.stdev(d) / math.sqrt(len(d)) if len(d) > 1 else 0.0
         return mean, half, statistics.mean(a)
 
-    if chains:
-        lines[lines.index("{baseline}")] = (
-            f"Advice without Wisdom: {statistics.mean(per_trial(BASE, lambda t: t['seconds'])):,.0f} s of pulls, "
-            f"{statistics.mean(per_trial(BASE, lambda t: t['wait'])):,.0f} s of drinking, "
-            f"{statistics.mean(per_trial(BASE, lambda t: t['taken'])):,.0f} damage taken.")
+    def mean_rate(name):
+        amounts = per_trial(name, lambda t: t["threat"])
+        elapsed = per_trial(name, lambda t: t["seconds"] + t["wait"])
+        if any(t <= 0 for t in elapsed):
+            return None
+        return statistics.mean(a / t for a, t in zip(amounts, elapsed))
+
+    def interval(mean, half):
+        return f"{mean:+.1f}" + (f" ± {half:.1f}" if trials > 1 else "")
+
+    base_rate = mean_rate(BASE)
+    lines[lines.index("{baseline}")] = (
+        f"Advice without Wisdom: {statistics.mean(per_trial(BASE, lambda t: t['seconds'])):,.0f} s of pulls, "
+        f"{statistics.mean(per_trial(BASE, lambda t: t['wait'])):,.0f} s of drinking, "
+        f"{statistics.mean(per_trial(BASE, lambda t: t['taken'])):,.0f} damage taken.")
     for name in names:
         time = diff(name, lambda t: t["seconds"] + t["wait"])
         wait = diff(name, lambda t: t["wait"])
-        base_rate = statistics.mean(per_trial(BASE, lambda t: t["threat"])) / time[2]
-        rates = [sum(c["ways"][name][k]["threat"] for c in chains)
-                 / sum(c["ways"][name][k]["seconds"] + c["ways"][name][k]["wait"] for c in chains)
-                 for k in range(trials)]
+        rate = mean_rate(name)
+        threat = f"{100 * (rate / base_rate - 1):+.1f}%" if base_rate and rate is not None else "n/a"
         taken = diff(name, lambda t: t["taken"])
+        damage = interval(100 * taken[0] / taken[2], 100 * taken[1] / taken[2]) + "%" if taken[2] else "n/a"
         lowest = diff(name, lambda t: t["lowest"])
         deaths = diff(name, lambda t: t["deaths"])
         wisdom = statistics.mean(per_trial(name, lambda t: t["wisdom"]))
         end = diff(name, lambda t: t["mana_end"])
         lines.append(
-            f"| {name} | {time[0]:+.1f} ± {time[1]:.1f} | {wait[0]:+.1f} ± {wait[1]:.1f} "
-            f"| {100 * (statistics.mean(rates) / base_rate - 1):+.1f}% | "
-            f"{100 * taken[0] / max(taken[2], 1):+.1f}% ± {100 * taken[1] / max(taken[2], 1):.1f} | "
+            f"| {name} | {interval(*time[:2])} | {interval(*wait[:2])} | {threat} | {damage} | "
             f"{100 * lowest[0] / max(len(chains), 1):+.2f} | {deaths[0]:+.2f} | {wisdom:,.0f} | "
             f"{100 * end[0] / max(len(chains), 1):+.1f} |")
     lines += ["", "## By run", "", "| Run | Pulls | Plan | Time (s) | Drinking (s) | Damage taken | Threat |",
               "| --- | ---: | --- | ---: | ---: | ---: | ---: |"]
     for c in chains:
         base = c["ways"][BASE]
-        for name in names[1:]:
+        for name in names:
+            if name == BASE:
+                continue
             way = c["ways"][name]
-            n = min(len(base), len(way))
+            n = trials
             dt = statistics.mean(way[k]["seconds"] + way[k]["wait"] - base[k]["seconds"] - base[k]["wait"]
                                  for k in range(n))
             dw = statistics.mean(way[k]["wait"] - base[k]["wait"] for k in range(n))
@@ -214,7 +237,10 @@ def main():
         print(f"{args.inputs.name}: {result and result['pulls']} pulls written to {args.rows[0]}")
         return
     files = [json.loads(path.read_text(encoding="utf-8")) for path in args.rows]
-    text = report(files)
+    try:
+        text = report(files)
+    except ValueError as exc:
+        parser.error(str(exc))
     if args.out:
         args.out.write_text(text, encoding="utf-8")
     else:

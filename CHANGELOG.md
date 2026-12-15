@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026-12-15: Wisdom comparisons
+
+The Wisdom report uses the same threat rate calculation for every plan,
+records the recovery settings and rejects incompatible comparison files.
+
 ## 2026-12-15: Mana between pulls
 
 Whole-run comparisons pair each plan with the matching trial of recorded
