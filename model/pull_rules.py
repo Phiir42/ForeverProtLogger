@@ -391,6 +391,11 @@ class Mob:
     # replay drops the seal hit of your last swing on it before `leave` (pull_sim.Pull._white).
     killed_by_swing: bool = False
     wisdom_left: float = 0.0  # seconds your Judgement of Wisdom on it has left when the pull opens
+    swing_school: int = 1  # combat log damage mask, physical unless a recorded school is known
+
+    @property
+    def physical_swing(self):
+        return bool(self.swing_school & 1)
 
 
 @dataclass(frozen=True)

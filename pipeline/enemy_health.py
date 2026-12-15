@@ -86,6 +86,7 @@ def encounter(template, shape, fight, rival=0, *, melee_only=False):
         # enemy_profiles has one: its seconds between swings and the share of them aimed at you.
         kind = unit.get("kind") or {}
         mob = ps.Mob(level=level, armor=armor, name=unit["name"], arrive=unit["first"],
+                     swing_school=kind.get("swing_school", 1),
                      swing=unit["raw"] or kind.get("hit") or fight["MOB_RAW_HIT"],
                      speed=kind.get("speed") or fight["MOB_SPEED"], swing_uptime=kind.get("uptime") or 1.0)
         mobs.append(finite(mob, unit, index, melee_only))

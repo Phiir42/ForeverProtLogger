@@ -341,7 +341,7 @@ class Pull:
         # Classic: an enemy 3 or more levels above you crushes for 150% on 2% per skill point above 15, less 15%.
         over = 5 * (m.level - c["LEVEL"])
         crush = max(0.0, 2 * over - 15) / 100 if over >= 15 else 0.0
-        kept = physical_share(c["ARMOR"], m.level)
+        kept = physical_share(c["ARMOR"], m.level) if m.physical_swing else 1.0
         return miss, dodge, parry, block, crit, crush, kept * self.taken_mult
 
     def _plan_movement(self):
@@ -1267,6 +1267,11 @@ class Pull:
         shield_up = self.shield_charges > 0 and self.shield_end > now + EPS
         redoubt_up = self.redoubt_charges > 0 and self.redoubt_end > now + EPS
         block = block0 + (t["HS_BLOCK"] if shield_up else 0.0) + (t["REDOUBT"] if redoubt_up else 0.0)
+        # No blocks on 637 landed elemental swings across 35 logs. Their enemies
+        # still missed and were dodged and parried. Resistances remain unmodeled.
+        physical = m.physical_swing
+        if not physical:
+            block = 0.0
         # An enemy outside your front 180 degrees is never dodged, parried or blocked (logs: 0.9%, 0.8% and 1.7%
         # of 6,130 such swings against 6.4%, 6.2% and 24.7% from the front).
         attempt = self.attempt[i]
@@ -1289,7 +1294,7 @@ class Pull:
         # Seven draws for every swing, used or not: the enemy's later swings then meet the same rolls whatever
         # you had up for this one.
         u, proc, reck, size, shield_roll, spike_roll, ret_roll = (rng.random() for _ in range(7))
-        if now < self.immune_end:
+        if now < self.immune_end and (physical or not self.immune_physical):
             # Every swing misses as IMMUNE: it reaches no hit table, so it blocks nothing and procs nothing.
             counts["immune"] += 1
             return
@@ -1339,7 +1344,7 @@ class Pull:
         observed = m.swing_bases[attempt] if attempt < len(m.swing_bases) else None
         raw = observed or m.swing * size
         armor = m.defender_armor[attempt] if attempt < len(m.defender_armor) else None
-        if armor is not None:
+        if physical and armor is not None:
             kept = physical_share(armor, m.level) * self.taken_mult
         amount = raw * kept
         if now < self.creed_end:

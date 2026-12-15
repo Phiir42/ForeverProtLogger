@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026-12-15: Elemental swings
+
+Recorded and finite-health encounters retain the enemy's swing school. Elemental swings bypass
+armor, block and Blessing of Protection. The enemy report lists the school for each creature kind.
+
 ## 2026-12-15: Stuns and dispels
 
 The simulator keeps a delayed enemy hit when the delay in seconds equals the index of a

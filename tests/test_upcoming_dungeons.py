@@ -93,11 +93,12 @@ class Projection(unittest.TestCase):
 
     def test_known_kind_uses_its_profile(self):
         kinds = dict(KINDS, kinds={"101": dict(hit_ratio=1.5, landed=40, speed=1.4, uptime=0.9, hp=7000,
-                                               dual_wield=True)})
+                                               dual_wield=True, swing_school=8)})
         out = up.project_enemy(enemy(), CATALOG["Near Dungeon"][0], kinds, self.fit)
         self.assertAlmostEqual(out["raw"], math.exp(3.0 + 0.045 * 50) * 1.5)
         self.assertEqual(out["hp"], 7000)
         self.assertEqual(out["kind"]["speed"], 1.4)
+        self.assertEqual(out["kind"]["swing_school"], 8)
         self.assertTrue(out["dual_wield"])
 
     def test_boss_pull_takes_the_dungeons_boss_and_seeded_trash(self):

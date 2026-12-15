@@ -17,6 +17,13 @@ from test_rotation_observations import ALLY, LOG, ME, MOB, adv, row
 
 
 class Health(unittest.TestCase):
+    def test_finite_roster_keeps_the_creature_swing_school(self):
+        unit = dict(unit=1, level=20, armor=None, name="Elemental", first=0, focus=0, raw=100, hp=500,
+                    swing_times=[1], other=[], health_events=[(2, False, 500, 0)], kind=dict(swing_school=16))
+        encounter = health.encounter(ps.Encounter(mobs=mobs(1)), dict(roster=[unit]),
+                                     dict(MOB_LVL=20, MOB_RAW_HIT=100, MOB_SPEED=2))
+        self.assertEqual(encounter.mobs[0].swing_school, 16)
+
     def test_kill_removes_only_that_enemy_and_caps_damage(self):
         first, second = mobs(2, hp=50, armor=0, swing_times=(1,), leave=None, other_hits=((1, 20),))
         enc = ps.Encounter(mobs=(first, replace(second, hp=200, other_hits=((1, 30),))))

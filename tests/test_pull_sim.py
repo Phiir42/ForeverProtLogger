@@ -50,6 +50,31 @@ def one(setup_, encounter, start=None, **kw):
 
 
 class Rules(unittest.TestCase):
+    def test_physical_immunity_does_not_stop_elemental_swings(self):
+        sheet = setup()
+        sheet = replace(sheet, spells={**sheet.spells, ps.PROTECTION: ps.Spell(cost=20),
+                                       ps.DIVINE_SHIELD: ps.Spell(cost=20)})
+        enemy = mobs(swing_times=(2,), swing_outcomes=("hit",))[0]
+        enc = ps.Encounter(mobs=(enemy, replace(enemy, swing_school=8)), max_seconds=3)
+        partial = one(sheet, enc, casts=[(0, ps.PROTECTION, None)])
+        full = one(sheet, enc, casts=[(0, ps.DIVINE_SHIELD, None)])
+        self.assertEqual((partial.counts["immune"], full.counts["immune"]), (1, 2))
+        self.assertGreater(partial.by_mob[1]["taken"], 0)
+
+    def test_elemental_swings_keep_avoidance_but_ignore_armor_and_block(self):
+        sheet = setup(char=dict(BLOCK=100, ARMOR=3000), righteous_fury=False)
+        start = ps.Start(mana=1000, seal=None, shield_left=10)
+        enemy = mobs(swing_times=tuple(t / 20 for t in range(1, 201)), swing=10, spread=0,
+                     defender_armor=(5000,) * 200, behind=(False,) * 200)[0]
+        physical = one(sheet, ps.Encounter(mobs=(enemy,), max_seconds=10), start)
+        elemental = one(sheet, ps.Encounter(mobs=(replace(enemy, swing_school=64),), max_seconds=10), start)
+        for key in ("dodge", "parry", "miss"):
+            self.assertGreater(physical.counts[key], 0)
+            self.assertEqual(physical.counts[key], elemental.counts[key])
+        self.assertGreater(physical.counts["shield_blocks"], 0)
+        self.assertEqual((elemental.counts["block"], elemental.counts["refunds"]), (0, 0))
+        self.assertAlmostEqual(elemental.taken["melee"], elemental.taken["raw"] + 10 * elemental.counts["crit"])
+
     def test_enemies_do_not_crit_below_level_40(self):
         self.assertAlmostEqual(m.enemy_crit(150, 30, 30), m.LOW_LEVEL_ENEMY_CRIT)
         self.assertAlmostEqual(m.enemy_crit(200, 40, 40), 5.0)
@@ -709,6 +734,20 @@ class RecordedPull(unittest.TestCase):
     def setUp(self):
         self.setup, self.enc, self.start, self.casts, self.notes = report.recorded_pull(
             trace(), CONDITIONS, setup(), {20922: ps.GROUND}, own_mp5=5.0, attack_power=m.CHAR["AP"] + 28)
+
+    def test_swing_school_comes_from_landed_swings_of_the_same_creature_kind(self):
+        data = trace()
+        for hit in data["incoming"]:
+            if hit["target"] == "Creature-B":
+                hit["school"] = 8
+        def schools():
+            _, enc, *_ = report.recorded_pull(data, CONDITIONS, setup(), {})
+            return {mob.guid: mob.swing_school for mob in enc.mobs}
+        self.assertEqual(schools(), {"Creature-A": 1, "Creature-B": 8})
+        data["targets"]["Creature-A"]["npc_id"] = 2
+        self.assertEqual(schools()["Creature-A"], 8)
+        data["incoming"][0]["school"] = 1
+        self.assertEqual(schools()["Creature-B"], 1)
 
     def test_the_character_takes_the_pulls_state(self):
         c = self.setup.char

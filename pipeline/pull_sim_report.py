@@ -362,7 +362,11 @@ def recorded_pull(trace, cond, setup, ids, own_mp5=0.0, attack_power=None, ap_pe
     # A miss lacks a raw hit size. In mixed packs the other enemies can hit much harder.
     # Three samples is a judgement for estimating spread. See the held-out swings in parser validation.
     by_kind = defaultdict(list)
+    schools = defaultdict(set)
     for guid, target in trace["targets"].items():
+        # Misses carry no school. Use landed swings of this creature ID in the
+        # same pull. Never group unrelated creatures with missing IDs.
+        schools[target["npc_id"] or guid].update(e["school"] for e in swings[guid] if e.get("school"))
         if target["npc_id"] and target["level"]:
             by_kind[target["npc_id"], target["level"]].extend(
                 e["base"] for e in swings[guid] if e.get("base"))
@@ -374,6 +378,7 @@ def recorded_pull(trace, cond, setup, ids, own_mp5=0.0, attack_power=None, ap_pe
         if t["first"] is None or t["last"] is None:
             continue
         mine = [e["base"] for e in swings[guid] if e["event"] == "SWING_DAMAGE" and e["base"]]
+        known_schools = schools[t["npc_id"] or guid]
         sample = mine if len(mine) >= 3 else by_kind.get((t["npc_id"], t["level"]), ())
         if len(sample) < 3:
             sample = bases
@@ -389,6 +394,7 @@ def recorded_pull(trace, cond, setup, ids, own_mp5=0.0, attack_power=None, ap_pe
             stuns=tuple(stuns.get(guid, ())),
             defender_armor=tuple(e.get("defender_armor") for e in swings[guid]),
             swing_bases=tuple(e.get("base") for e in swings[guid]),
+            swing_school=next(iter(known_schools)) if len(known_schools) == 1 else 1,
             swing_times=tuple(e["t"] for e in swings[guid]), killed_by_swing=guid in swing_kills,
             rival=rival_curve(t.get("other_damage")), wisdom_left=max(0.0, wisdom_left.get(guid, 0.0)))))
     rows.sort(key=lambda r: r[:2])

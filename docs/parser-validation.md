@@ -1,5 +1,38 @@
 # parse_combatlog.py vs the stat-weight doc (2026-12-08)
 
+## Elemental swings, 15 December 2026
+
+The damage school in SWING_DAMAGE identifies 41,871 physical, 557 Arcane, 43 Frost, 29 Nature
+and 8 Fire hits on the player in 35 logs. No elemental hit showed a block, compared with 10,260
+physical hits. Creatures with elemental swings also had 61 misses, 50 parries and 42 dodges.
+None showed a full block. Fully absorbed swings can hide blocks. Raw Arcane hits totaled 27,409
+against 27,812 damage plus absorbs, inconsistent with applying the character's armor to those hits.
+The model retains general damage reduction and absorbs. It omits partial resists on elemental
+swings in the event simulator (three observed).
+
+Every one of the 594 creature IDs with damaging swings had a single school. Using other creatures
+of the same ID predicted 598 of 598 elemental hits with such a sample. No elemental ID appeared
+in another session. Historical replay uses landed swings of that ID in the same pull, including
+for missed attempts. The finite-health planner uses the pooled creature profile. Both assume
+physical damage for missing or conflicting schools.
+
+Across 1,216 pulls at 200 trials per pull, 29 results changed. Mean absolute error per pull fell
+from 158.11 to 144.24 melee damage, 2.28 to 2.14 blocks, 253.04 to 251.89 damage dealt and
+543.69 to 539.84 modeled threat. Aggregate melee bias went from -0.8% to +0.1%. On 1,016 pulls
+with end mana the mean absolute error fell from 81.87 to 79.37 but aggregate bias worsened from
+-4.3% to -4.7%. These replays use recorded timings, casts and hit sizes.
+
+In Dalaran (36 pulls) mean absolute melee error fell from 448.42 to 76.49, melee bias from
+-31.1% to +1.5%, block bias from +114.0% to +5.8% and end mana bias from +43.5% to +15.5%.
+The 84 Maraudon pulls improved from 261.10 to 222.35 mean absolute melee error.
+
+At level 50 the four cumulative orders passed their consistency checks. The base priorities,
+Hammer choices and aura choices were unchanged. Of 823 complete encounters, 10 of 357 small packs
+and 9 of 287 large packs included elemental attackers. For those subsets, 100 paired trials per pull
+with the selected base priority and group healer raised weighted mean damage taken from 89 to 407
+and 1,756 to 2,568 respectively. None occurred in the two samples of 24 used for average pack
+gear corrections. The named encounter rate model is a separate calculation.
+
 ## Single-target seal grids by enemy, 15 December 2026
 
 Snapshot 201 at level 50 used 168 ordinary single-target encounters (19 projected) and 161 boss

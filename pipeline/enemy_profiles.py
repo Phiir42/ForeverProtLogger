@@ -87,6 +87,7 @@ def mark(sessions, skip=(), kinds=None):
                     profile = kinds["kinds"].get(str(enemy["id"]))
                     hit = hit_at(kinds, enemy["id"], enemy.get("level"))
                     enemy["kind"] = dict(hit=hit, speed=profile["speed"] if profile else kinds["speed"],
+                                         swing_school=profile.get("swing_school", 1) if profile else 1,
                                          uptime=profile["uptime"] if profile else kinds["uptime"])
     return ids
 
@@ -96,7 +97,7 @@ def mark(sessions, skip=(), kinds=None):
 # Every creature's swings and spells at the character, from every current and archived combat log, cached by file
 # size and modification time. Measurements in docs/parser-validation.md, "Enemy kinds by NPC ID".
 
-SCAN_VERSION = 1
+SCAN_VERSION = 2
 KINDS_VERSION = 1
 NO_ROLL = ("IMMUNE", "EVADE")
 GAP_RANGE = (0.3, 6.0)      # s between two swings of one creature; a longer gap is a pause, not its speed
@@ -127,7 +128,7 @@ def scan_log(path, me):
     """Every creature's swings and damaging spells at `me` in one combat log.
 
     units: {guid: [name, first, last, death, level, max health]} for creatures that exchanged damage with you.
-    swings: [t, guid, outcome, base, crit, crush], outcome HIT or the log's miss type; base is the hit before
+    swings: [t, guid, outcome, base, crit, crush, school], outcome HIT or the log's miss type; base is the hit before
     armor and crits where the line gives it. spells: [t, guid, spell id, name, school, amount, crit, miss type].
     gaps: {guid: seconds between its swings at anyone, within GAP_RANGE}. levels: [t, your level], from your
     COMBATANT_INFO lines at boss encounters (talent points + 9, docs/parser-validation.md)."""
@@ -188,11 +189,11 @@ def scan_log(path, me):
             g = lambda k: suffix[k] if k < len(suffix) else "nil"
             if event == "SWING_DAMAGE":
                 times.setdefault(src, []).append(t)
-                swings.append([t, src, "HIT", _num(g(1)), g(7) == "1", g(9) == "1"])
+                swings.append([t, src, "HIT", _num(g(1)), g(7) == "1", g(9) == "1", _num(g(3))])
             elif event == "SWING_MISSED":
                 times.setdefault(src, []).append(t)
                 base = _num(g(3)) if g(0) in ("BLOCK", "ABSORB") and g(3) != "nil" else None
-                swings.append([t, src, g(0), base, g(4) == "1", False])
+                swings.append([t, src, g(0), base, g(4) == "1", False, None])
             elif event in pc.DAMAGE_EVENTS and event != "DAMAGE_SHIELD" and row[9].isdigit():
                 amount = _num(g(0))
                 if amount is not None:
@@ -267,6 +268,7 @@ def unit_rows(sessions):
                 life=death - first if death is not None and death >= first else None, hp=hp,
                 rolls=len(swings), misses=sum(s[2] == "MISS" for s in swings), crits=sum(bool(s[4]) for s in swings),
                 crushes=sum(bool(s[5]) for s in swings),
+                swing_schools=sorted({s[6] for s in swings if len(s) > 6 and s[6]}),
                 landed=[s[3] for s in swings if s[2] == "HIT" and s[3] and not s[4] and not s[5]],
                 gaps=scan["gaps"].get(guid, []), schools={k: v for k, v in schools.items()},
                 spell_names=sorted({s[3] for s in casts[guid] if s[5] > 0})))
@@ -349,7 +351,11 @@ def kind_profiles(rows, skip=()):
         lives = [r["life"] for r in group if r["life"] is not None]
         hps = [r["hp"] for r in group if r["hp"]]
         rolls = sum(r["rolls"] for r in group)
+        # One school per NPC ID across 42,508 landed swings. Mixed or missing
+        # samples retain the physical assumption. See parser validation.
+        masks = {s for r in group for s in r.get("swing_schools", ())}
         kinds[npc] = dict(
+            swing_school=next(iter(masks)) if len(masks) == 1 else 1,
             name=group[-1]["name"], units=len(group), sessions=len({r["session"] for r in group}),
             levels=[min(levels), max(levels)] if levels else None, landed=len(res), hit_ratio=round(math.exp(ratio), 4),
             spread=round(spread, 3) if spread is not None else None, speed=round(speed, 3), gaps=len(own_gaps),
@@ -461,8 +467,8 @@ def describe(profiles, check, rows):
     if young and old:
         lines += [f"Crits: {rate(young, 'crits'):.2%} of {sum(r['rolls'] for r in young):,} swings while you were "
                   f"below level 40, {rate(old, 'crits'):.2%} of {sum(r['rolls'] for r in old):,} from level 40.", ""]
-    lines += ["| Enemy (ID) | Levels | Units | Landed | Hit ratio | Spread | Speed | Rate | Spells (dps) | Misses | "
-              "Crits | Lifetime | HP |", "|---|---|---:|---:|---:|---:|---:|---:|---|---:|---:|---:|---:|"]
+    lines += ["| Enemy (ID) | Levels | Units | Landed | Swing school | Hit ratio | Spread | Speed | Rate | Spells (dps) | Misses | "
+              "Crits | Lifetime | HP |", "|---|---|---:|---:|---|---:|---:|---:|---:|---|---:|---:|---:|---:|"]
     for npc, k in sorted(profiles["kinds"].items(), key=lambda kv: -kv[1]["rolls"]):
         if k["rolls"] < 20:
             continue
@@ -471,6 +477,7 @@ def describe(profiles, check, rows):
                            if v >= 0.5) or "—"
         lines.append(
             f"| {k['name']} ({npc}){' DW' if k['dual_wield'] else ''} | {levels} | {k['units']} | {k['landed']} | "
+            f"{SCHOOLS.get(str(k.get('swing_school', 1)), 'Unknown')} | "
             f"{k['hit_ratio']:.2f} | {k['spread'] if k['spread'] is not None else '—'} | {k['speed']:.2f} | "
             f"{k['rate']:.3f} | {spells} | {k['misses'] / k['rolls']:.1%} | {k['crits']} | "
             f"{k['life'] if k['life'] is not None else '—'} | {k['hp'] or '—'} |")

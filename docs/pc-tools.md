@@ -421,6 +421,10 @@ Run `.\.venv\Scripts\python.exe pipeline\dungeon_history.py` to rebuild the loca
 
 ## Enemy kinds (`enemy_profiles.py`)
 
+The swing school comes from damaging swings of the same creature ID. Missed attempts have no
+school field. The event simulator treats unknown or conflicting schools as physical. See the
+[elemental swing comparison](parser-validation.md#elemental-swings-15-december-2026).
+
 Run `.\.venv\Scripts\python.exe pipeline\enemy_profiles.py` to rebuild `inputs/auto/enemy-kinds.json` and `enemy-kinds.md` by hand; the watcher runs it after the dungeon history. It reads every current and archived combat log, keeps what it read per file in `inputs/auto/enemy-scan.json` and reads a file again only when its size or modification time changes. Each kind of enemy (NPC ID) gets its hit before armor relative to the level curve, spread, seconds between swings, swings at you per second of contact, spell damage per second by school, lifetime and health, each shrunk toward the pooled value by its sample. The report also gives the held-out check: each log predicted from the others. Evidence: [parser validation](parser-validation.md#enemy-kinds-by-npc-id-14-december-2026).
 
 

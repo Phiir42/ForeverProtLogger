@@ -201,6 +201,7 @@ def project_enemy(enemy, creature, kinds, fit, change=(1.0, 1.0)):
                projected=True)
     if kinds:
         out["kind"] = dict(hit=hit, speed=profile["speed"] if profile else kinds["speed"],
+                           swing_school=profile.get("swing_school", 1) if profile else 1,
                            uptime=profile["uptime"] if profile else kinds["uptime"])
     return out
 
