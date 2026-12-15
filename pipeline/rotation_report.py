@@ -23,7 +23,7 @@ from rotation_search import Action, DEFAULT_GCD, RotationRules, best_incumbent, 
 
 FURY, CRUSADER, WISDOM = "Seal of Fury", "Seal of the Crusader", "Seal of Wisdom"
 STRIKE, SHIELD, GROUND = "Holy Strike", "Holy Shield", "Consecration"
-JUDGE, SWIFT, HAMMER = "Judgement", "Swift Judgement", "Hammer of Wrath"
+JUDGE, SWIFT, HAMMER, EXORCISM = "Judgement", "Swift Judgement", "Hammer of Wrath", "Exorcism"
 CORE = {FURY, CRUSADER, WISDOM, STRIKE, SHIELD, GROUND, JUDGE, SWIFT, HAMMER}
 
 
@@ -1046,6 +1046,10 @@ def complete_profiles(result, character, enemies=None, sessions=None, *, cumulat
             base = profiles.get(name) or dict(pulls=[], theory=True, model_seconds=band["seconds"],
                                               model_mobs=band["mobs"])
             profiles[name] = dict(base, priority=order, reserve=selected["reserve"])
+            # Where Exorcism goes when the target is Undead or Demon (live_encounters.exorcism_check).
+            exorcism = (band.get("event") or {}).get("exorcism")
+            if exorcism and exorcism["place"] and EXORCISM in character.spells:
+                profiles[name]["exorcism"] = exorcism["place"]
     return dict(result, profiles=profiles, plans=plans, encounter_plans=measured, opening_plans=openings,
                 lifetimes=rotation_cumulative.lifetimes(sessions, character.char["LEVEL"]), cumulative=cumulative)
 
@@ -1111,6 +1115,9 @@ def addon_data(result, consts, spells):
                      lower_ranks=[a for a in profile["priority"] if a not in order])
         if ground_rank is not None:
             entry["ground_rank"] = ground_rank
+        if profile.get("exorcism"):
+            entry["exorcism"] = profile["exorcism"]
+            used.add(EXORCISM)
         if profile.get("theory"):
             entry.update(theory=True, generic=name == "Single boss",
                          model_seconds=profile["model_seconds"], model_mobs=profile["model_mobs"])

@@ -257,6 +257,28 @@ class RotationDisplay(Base):
         self.assertGreater(g.G.pickReads(), 0)
         self.assertEqual(g.errors, [])
 
+    def test_exorcism_joins_the_order_only_against_undead_and_demons(self):
+        g = self.start()
+        g.setTarget({})
+        g.lua.execute("""
+            local r, d = FPLRotation, FPLRotation.d
+            local info = C_Spell.GetSpellInfo("Exorcism")
+            d.spells["Exorcism"] = {spell_id = info and info.spellID or 879, cooldown = 15, gcd = true, cost = 212}
+            function pickAgainst(kind, place)
+                UnitCreatureType = function() return kind end
+                local profile = {priority = {"Holy Shield", "Holy Strike"}, exorcism = place}
+                r.casts.shield = GetTime() + 5
+                return r.pick(profile, d, GetTime())
+            end
+        """)
+        self.assertEqual(g.G.pickAgainst("Undead", "early"), "Exorcism")
+        self.assertEqual(g.G.pickAgainst("Demon", "early"), "Exorcism")
+        self.assertEqual(g.G.pickAgainst("Beast", "early"), "Holy Strike")
+        self.assertEqual(g.G.pickAgainst(None, "early"), "Holy Strike")
+        self.assertEqual(g.G.pickAgainst("Undead", "last"), "Holy Strike")
+        self.assertEqual(g.G.pickAgainst("Undead", None), "Holy Strike")
+        self.assertEqual(g.errors, [])
+
     def test_ground_reserve_uses_live_shield_cooldown_without_cast_history(self):
         g = self.start(HIDDEN_COOLDOWNS)
         g.setTarget({})

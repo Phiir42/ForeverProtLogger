@@ -199,5 +199,51 @@ class PlaceInTheOrder(unittest.TestCase):
         self.assertTrue(self.check(100.1, value=399.0)[0]["rejected"])
 
 
+
+class ExorcismPlace(unittest.TestCase):
+    ORDER = (ps.JUDGE, ps.SWIFT, ps.SHIELD, ps.FURY, ps.GROUND, ps.STRIKE)
+
+    def test_early_is_before_the_first_optional_damage_spell(self):
+        import live_encounters as le
+        self.assertEqual(le.with_exorcism(self.ORDER, "early"),
+                         (ps.JUDGE, ps.SWIFT, ps.SHIELD, ps.FURY, ps.EXORCISM, ps.GROUND, ps.STRIKE))
+        self.assertEqual(le.with_exorcism(self.ORDER, "last"), self.ORDER + (ps.EXORCISM,))
+
+    def check(self, rows):
+        import live_encounters as le
+        seen = []
+
+        def measure(full, key, *rest):
+            seen.append((key[0], {m.creature_type for _, (_, enc, _) in full for m in enc.mobs},
+                         ps.EXORCISM in full[0][1][0].spells))
+            label = "early" if key[0] == le.with_exorcism(self.ORDER, "early") else (
+                "last" if ps.EXORCISM in key[0] else "skip")
+            return dict(rows[label], priority=key[0], reserve=key[1], lowest=None, lowest_se=None)
+        sheet = setup()
+        full = [(1.0, (sheet, ps.Encounter(mobs=mobs(2)), None))]
+        with mock.patch.object(le, "measure", measure):
+            tested = le.exorcism_check(full, (self.ORDER, False), 2.0, 0, ps.Spell(cost=212, cooldown=15, gcd=1.5,
+                                                                                   holy_range=(294, 329)))
+        self.assertEqual([s[1] for s in seen], [{"Undead"}] * 3)
+        self.assertTrue(all(s[2] for s in seen))
+        return tested["place"]
+
+    def test_it_takes_the_place_with_more_net_threat_inside_the_survival_tolerance(self):
+        base = dict(taken=100.0, seconds=30.0, spend=1000.0, threat=450.0, dps=150.0)
+        rows = dict(skip=dict(base, value=400.0), early=dict(base, taken=101.0, value=470.0),
+                    last=dict(base, taken=100.5, value=440.0))
+        self.assertEqual(self.check(rows), "early")
+        rows["early"]["taken"] = 103.0
+        self.assertEqual(self.check(rows), "last")
+        rows["last"]["value"] = rows["early"]["value"] = 401.0
+        self.assertIsNone(self.check(rows))
+
+    def test_less_damage_taken_alone_must_clear_the_replay_error(self):
+        base = dict(seconds=30.0, spend=1000.0, threat=450.0, dps=150.0, value=400.0)
+        rows = dict(skip=dict(base, taken=104.0), early=dict(base, taken=100.0), last=dict(base, taken=103.0))
+        self.assertIsNone(self.check(rows))
+        rows["skip"]["taken"] = 110.0
+        self.assertEqual(self.check(rows), "early")
+
 if __name__ == "__main__":
     unittest.main()

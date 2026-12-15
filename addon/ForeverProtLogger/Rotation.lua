@@ -18,9 +18,9 @@ if type(ns) == "table" then ns.rotation = L end
 local KEEP_PULLS = 20
 local FURY, CRUSADER, WISDOM = "Seal of Fury", "Seal of the Crusader", "Seal of Wisdom"
 local SHIELD, GROUND, JUDGE, SWIFT = "Holy Shield", "Consecration", "Judgement", "Swift Judgement"
-local STRIKE, HAMMER = "Holy Strike", "Hammer of Wrath"
+local STRIKE, HAMMER, EXORCISM = "Holy Strike", "Hammer of Wrath", "Exorcism"
 local SEALS = { [FURY] = true, [CRUSADER] = true, [WISDOM] = true }
-local NEEDS_TARGET = { [JUDGE] = true, [SWIFT] = true, [STRIKE] = true, [HAMMER] = true }
+local NEEDS_TARGET = { [JUDGE] = true, [SWIFT] = true, [STRIKE] = true, [HAMMER] = true, [EXORCISM] = true }
 local WHEN = {
     [CRUSADER] = "Judgement missing",
     [WISDOM] = "recover mana",
@@ -31,6 +31,7 @@ local WHEN = {
     [GROUND] = "if not burning",
     [STRIKE] = "when ready",
     [HAMMER] = "target under 20%",
+    [EXORCISM] = "Undead or Demon",
 }
 
 -- The orders rotation_report.py chose for Zul'Farrak at level 48 (snapshot #22, 9 December 2026,
@@ -203,6 +204,13 @@ function R.rebuild()
             else
                 spells[name] = base.spells[name]
             end
+        end
+    end
+    -- A profile with an Exorcism place uses it against Undead and Demon targets (RotationAdvice.lua).
+    for _, profile in ipairs(source) do
+        if profile.exorcism and base.spells[EXORCISM] and (not book or book[EXORCISM]) then
+            spells[EXORCISM] = book and liveRule(EXORCISM, book[EXORCISM].spell_id, base.spells[EXORCISM])
+                or base.spells[EXORCISM]
         end
     end
     if base.seal_rows then
@@ -477,6 +485,7 @@ end
 
 L.KEEP_PULLS, L.FURY, L.CRUSADER, L.WISDOM, L.SHIELD = KEEP_PULLS, FURY, CRUSADER, WISDOM, SHIELD
 L.GROUND, L.JUDGE, L.SWIFT, L.STRIKE, L.HAMMER, L.SEALS = GROUND, JUDGE, SWIFT, STRIKE, HAMMER, SEALS
+L.EXORCISM = EXORCISM
 L.NEEDS_TARGET, L.WHEN, L.secret, L.note, L.targetGUID = NEEDS_TARGET, WHEN, secret, note, targetGUID
 L.call, L.plainNumber, L.plainString, L.data = call, plainNumber, plainString, data
 L.settings, L.learnedName, L.spellName, L.judgedSeal = settings, learnedName, spellName, judgedSeal
