@@ -1,4 +1,7 @@
 """Score full loadout swaps for one encounter against the exported loadout."""
+import json
+from pathlib import Path
+
 import item_effects
 import model_modes
 import gear_sets
@@ -14,6 +17,24 @@ PLAIN_ARMOR_SLOTS = (1, 2, 3, 5, 6, 7, 8, 9, 10, 11, 12, 15)
 # figures come from survival by damage taken on the same runs. Stamina is the unit, so it carries no error of its own.
 WEIGHT_ERROR = {"Armor": 0.71, "Block value": 0.45, "Defense": 0.53, "Dodge (1%)": 0.41, "Intellect": 0.86,
                 "Attack power": 0.61, "Strength": 0.48, "Hit (1%)": 0.88}
+# pipeline/after_run.py measures the same errors again after each dungeon run, on every run it has rows for, and
+# writes them here. A stat measured on MEASURED_MIN_SAMPLES band samples or more replaces the figure above.
+MEASURED_ERRORS = Path(__file__).resolve().parents[1] / "inputs" / "auto" / "weight-errors.json"
+MEASURED_MIN_SAMPLES = 20
+
+
+def measured_errors(path=MEASURED_ERRORS):
+    """{stat: error} from after_run's weight-errors.json, or {} when it is missing or unreadable."""
+    try:
+        stats = json.loads(Path(path).read_text(encoding="utf-8")).get("stats", {})
+    except (OSError, ValueError, AttributeError):
+        return {}
+    return {name: float(v["error"]) for name, v in stats.items()
+            if isinstance(v, dict) and isinstance(v.get("error"), (int, float))
+            and v.get("samples", 0) >= MEASURED_MIN_SAMPLES}
+
+
+WEIGHT_ERROR.update(measured_errors())
 # Unmeasured stats (Agility, Parry, Block chance, Spirit, spell power, resistances and the rest): a judgement, the
 # middle of the measured range. Weapon damage and speed take the Attack power figure, the nearest measured stat.
 DEFAULT_WEIGHT_ERROR = 0.7

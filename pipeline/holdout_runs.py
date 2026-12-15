@@ -57,11 +57,11 @@ import upcoming_dungeons as up
 from advice_vs_play import LOW_HEALTH, SAVE_SHARE, policies_for
 
 ps = replay.ps
-MEASURES = ("seconds", "threat", "dealt", "taken", "lowest", "spent")
+MEASURES = ("seconds", "threat", "dealt", "taken", "lowest", "spent", "healer")
 RATES = ("threat", "dealt", "taken")          # reported per second of combat; the rest per pull
 LABELS = dict(seconds="Pull length (s)", threat="Threat per second", dealt="Damage dealt per second",
               taken="Damage taken per second", lowest="Lowest health (share of maximum)",
-              spent="Mana spent per pull")
+              spent="Mana spent per pull", healer="Healer's pool spent on you per pull")
 # The stat steps ranked. The rest of stat_steps either moves too few swings per step to separate from the trial
 # noise at these run counts (expertise, parry, block chance) or is a resistance.
 STATS = ("Stamina", "Armor", "Defense", "Dodge (1%)", "Block value", "Attack power", "Strength", "Hit (1%)",
@@ -74,6 +74,7 @@ STAT_SCALE = 5
 RESEED, RESEED_SEED = "own pulls, other seeds", 10_000_000
 MIN_PULLS = 5         # own pulls a band needs in a run before its errors count in the summary
 PREDICTIONS = ("every", "level", "dungeon", RESEED)
+PER_PULL = ("lowest", "spent", "healer")      # measures reported as a mean per pull, not per second
 
 
 # ----- evidence cut at the run -----
@@ -150,9 +151,13 @@ def _case(setup, fight, shape, healer):
     return sheet, enc, start
 
 
-def _measures(results, sheet, start):
+def _measures(results, sheet, start, enc=None):
+    """Means over the runs. `healer` is the share of the group healer's mana pool spent on the player (pull_sim's
+    healer_mana), None without the healer."""
     out = st.measures(results, sheet.char["HP"])
     out["spent"] = start.mana - out.pop("mana_end")
+    out["healer"] = (statistics.fmean(r.healing.get("healer_mana", 0.0) for r in results)
+                     if enc is not None and enc.healer is not None else None)
     return {k: out[k] for k in (*MEASURES, "died")}
 
 
@@ -166,19 +171,20 @@ def play_shape(task):
     try:
         auto = st.Auto(policies_for(orders, sheet, enc), LOW_HEALTH, SAVE_SHARE)
         results = ps.simulate(sheet, enc, start, auto, runs=runs, seed=seed)
-        out["advice"] = _measures(results, sheet, start)
+        out["advice"] = _measures(results, sheet, start, enc)
         trash = st.band_of(len(enc.mobs))
         out["orders"] = {}
         for label, (order, reserve) in candidates(orders[trash], sheet.spells):
             policy = st.priority(order, reserve, sheet.spells)
-            out["orders"][label] = _measures(ps.simulate(sheet, enc, start, policy, runs=runs, seed=seed), sheet, start)
+            out["orders"][label] = _measures(ps.simulate(sheet, enc, start, policy, runs=runs, seed=seed), sheet, start,
+                                             enc)
         out["stats"] = {}
         for name, (delta, step) in steps.items():
             changed = gc.changed(sheet, delta, step)
             ch_sheet, ch_enc, ch_start = _case(changed, fight, shape, healer)
             ch_auto = st.Auto(policies_for(orders, ch_sheet, ch_enc), LOW_HEALTH, SAVE_SHARE)
             res = ps.simulate(ch_sheet, ch_enc, ch_start, ch_auto, runs=runs, seed=seed)
-            out["stats"][name] = dict(_measures(res, ch_sheet, ch_start), hp=ch_sheet.char["HP"])
+            out["stats"][name] = dict(_measures(res, ch_sheet, ch_start, ch_enc), hp=ch_sheet.char["HP"])
         out["hp"] = sheet.char["HP"]
     except ValueError as error:          # an enemy the shape cannot kill within the time limit
         out["error"] = str(error)
@@ -205,7 +211,8 @@ def candidates(band_orders, spells):
 
 
 def play(setup, orders, healer, runs, by_band, steps, jobs=1, seed=0):
-    """Measures of every shape of every band (play_shape)."""
+    """Measures of every shape of every band (play_shape). Worker processes need fork: the setup holds closures
+    (ability_formulas.formula_table) that a fresh process cannot unpickle, so Windows plays the shapes in turn."""
     _JOB.update(setup=setup, orders=orders, healer=healer, runs=runs, steps=steps)
     tasks = [(band, fight, shape, seed + 1000 * i) for band, (fight, shapes) in by_band.items()
              for i, shape in enumerate(shapes)]
@@ -234,13 +241,13 @@ def log_row_for(orders, runs, keep):
                       spent=start.mana - obs["mana_end"] if obs["mana_end"] is not None else None)
         return dict(zone=zone, log=log, index=index, start=when, level=level, mobs=len(encounter.mobs),
                     grouped=bool(trace.get("party_heals")) or any(m.rival is not None for m in encounter.mobs),
-                    log_values=logged, recorded=_measures(recorded, setup, start),
-                    advice=_measures(advice, setup, start))
+                    log_values=logged, recorded=_measures(recorded, setup, start, encounter),
+                    advice=_measures(advice, setup, start, encounter))
     return row_for
 
 
-def run_rows(log, zones, sessions, scan, template, orders, runs, jobs, catalog):
-    """Rows for each dungeon of one combat log."""
+def run_rows(log, zones, sessions, scan, template, orders, runs, jobs, catalog, sources=None):
+    """Rows for each dungeon of one combat log. `sources` limits the predictions played (default: all three)."""
     import log_sheet_replays as lsr
     key = ep.session_key(Path(log).name)
     kinds = kinds_before(scan, key)
@@ -268,13 +275,13 @@ def run_rows(log, zones, sessions, scan, template, orders, runs, jobs, catalog):
         grouped = sum(r["grouped"] for r in replayed) * 2 > len(replayed)
         healer = incoming_healing.healer_on(min(r["start"] for r in replayed)) if grouped else None
         steps = stat_steps(setup)
-        sources = {name: shapes_by_band(weighted, level, every_pull=name == "every" or None) for name, weighted in
-                   predictions(prior, kinds, zone, level, catalog).items()}
-        sources["own pulls"] = shapes_by_band(unit_weight(rows, level, rc.zone_bases({key: {"rows": rows}}).get(zone),
-                                                          rc.behind_pools(prior)), level, every=True)
-        played = {name: play(setup, orders, healer, runs, by_band, steps, jobs) for name, by_band in sources.items()}
+        shapes = {name: shapes_by_band(weighted, level, every_pull=name == "every" or None) for name, weighted in
+                  predictions(prior, kinds, zone, level, catalog).items() if sources is None or name in sources}
+        shapes["own pulls"] = shapes_by_band(unit_weight(rows, level, rc.zone_bases({key: {"rows": rows}}).get(zone),
+                                                         rc.behind_pools(prior)), level, every=True)
+        played = {name: play(setup, orders, healer, runs, by_band, steps, jobs) for name, by_band in shapes.items()}
         # The same pulls with other dice: how far apart two simulations of one run fall by chance alone.
-        played[RESEED] = play(setup, orders, healer, runs, sources["own pulls"], steps, jobs, seed=RESEED_SEED)
+        played[RESEED] = play(setup, orders, healer, runs, shapes["own pulls"], steps, jobs, seed=RESEED_SEED)
         out.append(dict(zone=zone, session=key, log=Path(log).name, level=level, healer=grouped,
                         prior_sessions=len(prior), first_visit=not any(r.get("zone") == zone for s in prior.values()
                                                                         for r in s["rows"]),
@@ -306,7 +313,7 @@ def totals(rows):
     out = dict(pulls=len(rows), seconds=seconds / len(rows))
     for m in RATES:
         out[m] = sum(r[m] for r in rows) / seconds if seconds else None
-    for m in ("lowest", "spent"):
+    for m in PER_PULL:
         values = [r[m] for r in rows if r.get(m) is not None]
         out[m] = statistics.fmean(values) if values else None
     return out

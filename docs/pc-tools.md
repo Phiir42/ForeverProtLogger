@@ -782,6 +782,39 @@ limits the run to some instances of the log, `--sv`, `--history` and `--scan` ov
 sets the simulator runs per shape (40 matches the gear corrections) and `--jobs` the worker processes (Linux and
 macOS only). One log at 40 runs took about 10 minutes with 4 processes. Results: [parser validation](parser-validation.md#whole-runs-predicted-before-they-were-played-15-december-2026).
 
+## After each dungeon run (`after_run.py`)
+
+The background refresh compares each finished dungeon run with what the evidence before it predicted, and writes a
+short report. A run is one dungeon in one combat log with 10 or more pulls in the dungeon history, finished 30
+minutes after its last pull. For each run without a report, `holdout_runs.run_rows` cuts the history, the enemy kinds
+and the projections at the run's session and plays the dungeon's forecast (its catalog projection on a first visit,
+its earlier pulls otherwise) and the planner's near-level pulls with the installed advice, against the run's own
+pulls played the same way and again with other seeds. The log's pulls are replayed with your casts and with the
+advice. 20 simulator runs per shape; Maraudon's 84 pulls took 4 minutes on one core.
+
+`inputs\auto\after-run.md` holds the newest report: per pull-size band the log, the run's own pulls, the forecast
+and the planner for damage taken per second, lowest health, threat per second, the share of the healer's mana pool
+spent on you and pull length, with each prediction's error; the largest miss; the advice against your casts; and
+the gear score margins. Each run's report is kept as `inputs\auto\after-run\<session>_<dungeon>.md` and its rows as
+`after-run\rows\<session>_<dungeon>.json`. After each run every row file is measured again for each stat's error
+in Stamina equivalents (the method of [parser validation](parser-validation.md#whole-runs-predicted-before-they-were-played-15-december-2026))
+and written to `inputs\auto\weight-errors.json`; a stat measured on 20 or more band samples replaces
+`encounter_scores.WEIGHT_ERROR` in the gear score margins from the next refresh.
+
+The watcher starts `after_run.py --auto` while no save waits to be built, at most every 5 minutes, and stops it when
+one arrives, so the comparison never delays the tables; it starts over at the next quiet moment. Its output goes to
+`inputs\auto\after-run.log`. A run that fails three times gets a report naming the error and is not tried again.
+On its first start the job reports runs finished in the last day only; `after-run\state.json` holds that start.
+
+```powershell
+.venv\Scripts\python pipeline\after_run.py --pending
+.venv\Scripts\python pipeline\after_run.py --auto
+.venv\Scripts\python pipeline\after_run.py --summary inputs\auto\after-run\rows\2026-12-14T214428_Maraudon.json
+```
+
+`--pending` lists the finished runs without a report, `--auto` reports them, newest first, and `--summary` prints
+the report of a row file again.
+
 ## Pricing the Shieldsworn respec (`shieldsworn_respec.py`)
 
 Runs each talent build that reaches Shieldsworn in each fight and reports threat and damage taken per second against your current build.
@@ -899,6 +932,9 @@ Each refresh also rewrites the upgrade plan, `inputs\gear-plan.md`, from the sam
 `tools\deploy.ps1` copies the addon into the game. `-Destination` is the installed addon folder (default: the `_forever_` AddOns folder under Program Files (x86)), and `-ScoreData`, `-RotationData` and `-AdviceData` name the generated tables to install instead of `inputs\ItemScoreData.lua`, `inputs\RotationData.lua` and `inputs\AdviceData.lua`. A table that doesn't exist yet is skipped; the addon then runs on what it ships with.
 
 A refresh copies the save to `inputs\auto\save-copy\` when it starts and builds every table from that copy, so a save the game writes during the build (one every few minutes while playing; a build takes about 10) does not stop it. The tables install when the build ends, and the watcher then builds again from the newer save. The copy stays after the build: the exports name it as their save, so a script run by hand on a kept export reads the save that export came from.
+
+While no save waits to be built, the watcher also writes the report of each finished dungeon run (`after_run.py`
+above) to `inputs\auto\after-run.md`.
 
 After three failed refresh attempts the watcher waits for a new save. To retry the same save after correcting an error, restart the watcher. It remembers successful refreshes and saves without usable runs across restarts.
 
