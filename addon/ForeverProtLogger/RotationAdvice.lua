@@ -38,15 +38,19 @@ for _, id in ipairs({
     268864
 }) do EXORCISM_NPCS[id] = true end
 
+local lastGUID, lastFound      -- the last GUID looked up, so each pick doesn't parse it again
 local function exorcismTarget()
     local kind = call("creature_type", UnitCreatureType, "target")
     if plainString(kind) then return EXORCISM_TYPES[kind] == true end
     local guid = targetGUID()
     if not guid then return false end
-    local unit, id = guid:match("^(%a+)%-[^-]+%-[^-]+%-[^-]+%-[^-]+%-(%d+)%-")
-    if unit ~= "Creature" and unit ~= "Vehicle" then return false end
     note("creature_type_id", "used")
-    return EXORCISM_NPCS[tonumber(id)] == true
+    if guid ~= lastGUID then
+        local unit, id = guid:match("^(%a+)%-[^-]+%-[^-]+%-[^-]+%-[^-]+%-(%d+)%-")
+        lastGUID = guid
+        lastFound = (unit == "Creature" or unit == "Vehicle") and EXORCISM_NPCS[tonumber(id)] == true
+    end
+    return lastFound
 end
 -- Where live_encounters.with_exorcism puts it: "early" before the first of these, "last" at the end.
 local AFTER_EXORCISM = { [STRIKE] = true, [GROUND] = true, [HAMMER] = true }
