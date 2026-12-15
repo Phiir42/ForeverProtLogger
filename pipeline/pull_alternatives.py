@@ -56,7 +56,7 @@ def chain_trials(pulls, runs, seed, make_policy=None, recorded_ends=None, *, res
         total = dict(threat=0.0, taken=0.0, wait=0.0, deaths=0, lowest=1.0, seconds=0.0)
         if wisdom:
             total["wisdom"] = 0.0
-        ends, dead = [], False
+        ends, seconds, dead = [], [], False
         for i, (row, carried, setup, start) in enumerate(pulls):
             if recorded_ends is not None and carried and not dead:
                 cap = setup.char["MANA"]
@@ -79,8 +79,10 @@ def chain_trials(pulls, runs, seed, make_policy=None, recorded_ends=None, *, res
             if wisdom:
                 total["wisdom"] += r.mana_gained["wisdom_seal"] + r.mana_gained["wisdom_judged"]
             ends.append(r.mana_end)
+            seconds.append(r.seconds)
         total["mana_end"] = ends[-1] if ends else None
         total["ends"] = ends
+        total["pull_seconds"] = seconds
         out.append(total)
     return out
 

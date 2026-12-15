@@ -158,3 +158,36 @@ class BankPlans(unittest.TestCase):
 
     def test_no_wisdom_above_the_share(self):
         self.assertNotIn(ps.WISDOM, self.run_bank(mana=4000.0))
+
+
+class FiniteEncounter(unittest.TestCase):
+    """pull_sim_report.finite_encounter: an enemy with a recorded killing blow gets the damage it took as health and
+    everyone else's damage as Mob.party; one without keeps its recorded leave."""
+
+    def trace(self):
+        killed = dict(death=10.0, first=0.0, heals=[(5.0, 100, None)],
+                      health_events=[(2.0, True, 300, -1), (4.0, False, 400, -1), (9.0, True, 500, 200)])
+        alive = dict(death=None, first=0.0, heals=[], health_events=[(3.0, True, 100, -1)])
+        return dict(length=12.0, targets={"a": killed, "b": alive})
+
+    def test_health_and_party(self):
+        enc = ps.Encounter(mobs=(ps.Mob(level=40, guid="a", leave=10.5, killed_by_swing=True),
+                                 ps.Mob(level=40, guid="b", leave=12.0)), replay_to_end=True)
+        out = report.finite_encounter(self.trace(), enc)
+        a, b = out.mobs
+        self.assertEqual(a.hp, 300 + 400 + 300 - 100)
+        self.assertIsNone(a.leave)
+        self.assertFalse(a.killed_by_swing)
+        self.assertEqual((a.party.times, a.party.totals, a.party.end), ((4.0,), (400,), 9.0))
+        self.assertAlmostEqual(a.party.tail_dps, 400 / 9.0)
+        self.assertEqual(b, enc.mobs[1])
+        self.assertGreaterEqual(out.max_seconds, 48.0)
+        self.assertFalse(out.replay_to_end)
+
+    def test_less_damage_keeps_the_enemy_longer(self):
+        s = setup()
+        mob = ps.Mob(level=40, hp=3000.0, swing=50.0, party=ps.PartyDamage((), (), 0.0, 0.0))
+        enc = ps.Encounter(mobs=(mob,), max_seconds=600.0)
+        full = one(s, enc, policy=ps.Priority((ps.STRIKE, ps.SHIELD, ps.GROUND)))
+        dry = one(s, enc, ps.Start(mana=0.0), policy=ps.Priority((ps.STRIKE, ps.SHIELD, ps.GROUND)))
+        self.assertGreater(dry.seconds, full.seconds)

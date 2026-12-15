@@ -88,21 +88,29 @@ class Bank(ps.Priority):
 
 
 def chain(data, db, consts, orders, plans=PLANS, runs=10, seed=0, sessions=None, reserve=pa.RESERVE,
-          rate=pa.DRINK):
+          rate=pa.DRINK, finite=False):
     """The export's pulls in order with the advice and with the advice inside each plan. One list per way of
     playing, one dict per trial: per-trial totals (threat, damage taken, pull seconds, drinking seconds, lowest health,
-    deaths, mana at the end)."""
+    deaths, mana at the end). With finite, enemies that died in the recording die from damage
+    (pull_sim_report.finite_encounter), so a pull with less damage lasts longer."""
     pulls = pa.historical_pulls(data, db, consts, sessions)
+    if finite:
+        pulls = [(dict(row, encounter=replay.finite_encounter(row["trace"], row["encounter"])), carried, setup, start)
+                 for row, carried, setup, start in pulls]
     if not pulls or ps.WISDOM not in pulls[-1][2].spells:
         return None
-    recorded_ends = [r["ends"] for r in pa.chain_trials(pulls, runs, seed)]
+    recorded = pa.chain_trials(pulls, runs, seed)
+    recorded_ends = [r["ends"] for r in recorded]
+    # Recorded length against your recorded casts' replay, per pull: the check on finite health.
+    replayed = [(row["trace"]["length"], statistics.mean(r["pull_seconds"][i] for r in recorded))
+                for i, (row, _, _, _) in enumerate(pulls)]
 
     def play(make):
         rows = pa.chain_trials(pulls, runs, seed, lambda row, setup: make(setup, row["encounter"]),
                                recorded_ends, reserve=reserve, rate=rate, wisdom=True)
         for total in rows:
             total["mana_end"] /= pulls[-1][2].char["MANA"]
-            del total["ends"]
+            del total["ends"], total["pull_seconds"]
         return rows
 
     def auto(setup, encounter):
@@ -114,7 +122,8 @@ def chain(data, db, consts, orders, plans=PLANS, runs=10, seed=0, sessions=None,
             lambda setup, enc, b=below, h=hold, m=most: Bank(auto(setup, enc), b, h, m))
     return dict(zone=data["selection"].get("instance") or (pulls[0][0]["trace"].get("zone")),
                 pulls=len(pulls), stretches=sum(not c for _, c, _, _ in pulls),
-                cap=pulls[-1][2].char["MANA"], recovery=dict(reserve=reserve, rate=rate), ways=ways)
+                cap=pulls[-1][2].char["MANA"], recovery=dict(reserve=reserve, rate=rate), ways=ways,
+                replayed=replayed, finite=finite)
 
 
 
@@ -165,6 +174,13 @@ def report(files):
     def interval(mean, half):
         return f"{mean:+.1f}" + (f" ± {half:.1f}" if trials > 1 else "")
 
+    pairs = [p for c in chains if c.get("finite") for p in c.get("replayed", ())]
+    if pairs:
+        lines.insert(lines.index("{baseline}"), (
+            f"Enemies that died in the recording die from damage. Your recorded casts replayed that way last "
+            f"{sum(b for _, b in pairs):,.0f} s against {sum(a for a, _ in pairs):,.0f} s recorded over {len(pairs)} "
+            f"pulls (mean absolute difference {statistics.mean(abs(b - a) for a, b in pairs):.1f} s a pull)."))
+        lines.insert(lines.index("{baseline}"), "")
     base_rate = mean_rate(BASE)
     lines[lines.index("{baseline}")] = (
         f"Advice without Wisdom: {statistics.mean(per_trial(BASE, lambda t: t['seconds'])):,.0f} s of pulls, "
@@ -217,6 +233,8 @@ def main():
                         help="Share of maximum mana a pull waits for when it would open below its recorded mana")
     parser.add_argument("--rate", type=float, default=pa.DRINK,
                         help="Share of maximum mana gained per second of that wait (drinking by default)")
+    parser.add_argument("--finite", action="store_true",
+                        help="Enemies that died in the recording die from damage instead of at their recorded time")
     parser.add_argument("--rows", type=Path, nargs="+", required=True,
                         help="With --inputs, the JSON file to write. Without it, the row files to report on")
     parser.add_argument("--out", type=Path, help="Write the report here instead of printing it")
@@ -230,7 +248,7 @@ def main():
         db = fe.load_sv(args.sv or data.get("saved_variables") or consts["paths"]["saved_variables"])
         sessions = rotation_cumulative.history_sessions(args.history, consts["character"]["guid"])
         result = chain(data, db, consts, st.load_orders(args.rotation_data), runs=args.runs, sessions=sessions,
-                       reserve=args.reserve, rate=args.rate)
+                       reserve=args.reserve, rate=args.rate, finite=args.finite)
         if result:
             result["name"] = args.inputs.stem
         args.rows[0].write_text(json.dumps(dict(chains=[result])), encoding="utf-8")
