@@ -47,6 +47,47 @@ AuraContainer, which draws the effect's icon itself; the addon cannot see which 
 slows too and the icon tells them apart. Whether Forever's client has AuraContainer is unchecked
 (workflow/IN_GAME_CHECKS.md, 0.5.86).
 
+## Wisdom mana returns, 15 December 2026
+
+The 35 logs of 7 November to 14 December, character Phiir-Gravesworn. `wisdom_calibration.py` counts isolated
+opportunities (no other candidate attack within 80 ms) and the returns that follow them within 80 ms.
+
+| Effect | Opportunity | Trials | With a return | Rate |
+|---|---|---:|---:|---:|
+| Seal of Wisdom | Landed white swing | 463 | 225 | 48.6% |
+| Seal of Wisdom | Landed Holy Strike | 64 | 35 | 54.7% |
+| Judgement of Wisdom | Landed white swing on the judged enemy | 602 | 269 | 44.7% |
+| Judgement of Wisdom | Landed Holy Strike on it | 83 | 35 | 42.2% |
+| Judgement of Wisdom | Consecration cast, one judged enemy | 54 | 27 | 50.0% |
+| Judgement of Wisdom | Judgement of Fury on it | 62 | 41 | 66.1% (57 returns) |
+
+The logs cannot tell a flat chance from a 15 per minute rule for the seal: 149 of 288 swings (51.7%) with a
+2.2 s sword (item 10823, median swing gap 2.2 s on 24 November; the rule gives 55.0%) and 20 of 43 (46.5%) with the
+1.9 s one (47.5%). At 1.9 s the two differ by 2 points. `pull_rules` pools the seal's
+opportunities (260 of 527) and the judged enemy's swings, Holy Strikes and Consecration casts (331 of 739), and keeps
+Judgement of Fury apart. Every return in the logs (961) gave the rank's tooltip amount: Seal 50 (rank 1) or 71
+(rank 3), Judgement 33 or 46; 4 were partly lost at full mana. Another paladin's rank 1 Judgement of Wisdom also
+returned mana to you while yours was rank 3 (Badlands, 9 December).
+
+Debuff: 787 refreshes of your Judgement of Wisdom, 697 under 0.1 s after one of your landed swings or Holy Strikes
+on that enemy, 56 at a Judgement and 34 otherwise; 6 ran out at 40 s. No enemy carried your Judgement of Wisdom
+and Judgement of the Crusader at once (122 Wisdom and 256 Crusader applications).
+
+`pull_sim` rolls these returns on its own random stream, so a run without Wisdom is unchanged. Recorded replays
+drop your logged Seal of Wisdom returns and the Judgement of Wisdom returns that came while yours was on an enemy,
+carry a Judgement of Wisdom that was on an enemy when the pull opened, and send your white swings to the enemy your
+recorded swings went to. On the 19 replayable pulls with Wisdom (12 replay exports, 40 trials each) the simulator
+returned 6,494 mana from the seal against 6,035 logged (z +0.9) and 7,747 from the Judgement against 8,602 (z
+-1.9). Over all 180 replayable pulls (60 trials) the mean absolute error of modeled threat per pull went from 596 to
+580 and of Seal of Fury damage from 50.4 to 47.0; mana at the end went from 59.7 to 65.3 (the logged returns are
+now random draws) and its total bias from +0.6% to +1.0% (z +1.0 and +1.3).
+
+Between pulls (dungeon history, 1,189 pulls): pulls open at a median 76% of maximum mana (10% open under 27%), the
+gap from one pull's end to the next pull is a median 19 s (10% under 7 s, 10% over 76 s), mana rises 12.6 per
+second over it (median of 852 gaps that did not reach full), and the previous pull ends at a median 43%. The logs
+hold no Drink or Food aura on you in the 35 files, so recorded runs keep their pace without drinking and start the
+next pull lower instead.
+
 ## Defensive cooldowns and self-heals, 15 December 2026
 
 Every combat log from 7 November to 14 December (35 files, 1,542 pulls) was scanned for your casts of Templar's

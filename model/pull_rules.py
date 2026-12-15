@@ -58,6 +58,27 @@ FIVE_SECONDS = 5.0
 # logs, 0.40 s on December logs). The model credits SPIRIT_LEAD seconds of Spirit at the moment the rule ends.
 SPIRIT_LEAD = 0.40
 
+# Seal of Wisdom and Judgement of Wisdom (docs/parser-validation.md, "Wisdom mana returns, 15 December 2026").
+# wisdom_calibration.py's isolated opportunities in 35 logs of 7 November to 14 December (no other candidate
+# attack within 80 ms). Each return is the rank's tooltip mana (Seal 50 at rank 1, 71 at rank 3; Judgement 33 and
+# 46): all 961 returns to you in the logs, 4 of them partly lost at full mana. Another paladin's Judgement of
+# Wisdom on an enemy also returns mana to you when you hit it (rank 1 returns while yours was rank 3).
+# - Seal: one chance per landed white swing or Holy Strike while the seal is up, 225 of 463 swings and 35 of 64
+#   Holy Strikes. Two weapons cannot tell a flat chance from a 15 per minute rule: 51.7% of 288 swings with a
+#   2.2 s sword (the rule gives 55.0%) and 46.5% of 43 with the 1.9 s one (47.5%). At 1.9 s the two differ by 2
+#   points, so the model takes the pooled share.
+# - Judgement: one chance per landed white swing (269 of 602) or Holy Strike (35 of 83) on the judged enemy and
+#   per Consecration cast for each judged enemy in it (27 of 54, at the cast, before the first tick). A Judgement
+#   of Fury on it returned mana 41 times in 62, 57 returns in all (one or two each).
+# - The debuff lasts 40 s; your landed swings and Holy Strikes on the enemy refresh it (697 of 787 refreshes came
+#   under 0.1 s after one, 56 at a Judgement). No enemy had your Judgement of Wisdom and Judgement of the Crusader
+#   at once (0 of 122 Wisdom and 256 Crusader applications), so a new Judgement replaces the other.
+# - A killing swing is assumed to bring no Seal of Wisdom return, as it brings no Seal of Fury hit (unmeasured).
+WISDOM_SEAL_CHANCE = 260 / 527
+WISDOM_JUDGED_CHANCE = 331 / 739
+WISDOM_JOF_CHANCE, WISDOM_JOF_RETURNS = 41 / 62, 57 / 41
+WISDOM_JUDGED_SECONDS = 40.0
+
 # Touch of the Grave, the Forsaken racial (docs/parser-validation.md, "Touch of the Grave and Hammer of Wrath").
 # Passive 1260189's tooltip gives a 20% chance on spells and attacks. Logs: of 11,754 instants with a landed
 # white swing, Holy Strike, Judgement, Exorcism or Hammer of Wrath, 15 s or more after the previous drain and
@@ -272,6 +293,10 @@ class Setup:
     forbearance_seconds: float = FORBEARANCE_SECONDS
     grave_chance: float = 0.0
     grave_damage: float = GRAVE_DAMAGE
+    # Mana per Seal of Wisdom return and per Judgement of Wisdom return (the rank's tooltip). 0 models none.
+    wisdom_seal_mana: float = 0.0
+    wisdom_judged_mana: float = 0.0
+    wisdom_seconds: float = WISDOM_JUDGED_SECONDS
     fury_changes: tuple = ()  # (seconds, active) from the player's native Righteous Fury aura events
     hp_changes: tuple = ()  # (seconds, maximum health) for recorded validation only
     resolve: Resolve | None = None
@@ -365,6 +390,7 @@ class Mob:
     # A recorded pull's enemy that your white swing killed. That swing brings no Seal of Fury hit, and the
     # replay drops the seal hit of your last swing on it before `leave` (pull_sim.Pull._white).
     killed_by_swing: bool = False
+    wisdom_left: float = 0.0  # seconds your Judgement of Wisdom on it has left when the pull opens
 
 
 @dataclass(frozen=True)
@@ -648,8 +674,8 @@ def move_share_for(lost, speed, move_seconds=2.0):
 class Priority:
     """Cast the first usable ability of `order` whenever one is ready, with rotation_search.run_priority's rules:
     a seal only when it is down or within refresh_window of ending, Seal of the Crusader only until its Judgement
-    is on the target, Judgements only where they do something, Holy Shield only with no charges left,
-    Consecration only when none is on the ground.
+    is on the target, Judgements only where they do something (under Seal of Wisdom: while the target lacks its
+    debuff), Holy Shield only with no charges left, Consecration only when none is on the ground.
 
     reserve maps an ability to the mana that must remain after casting it. min_targets maps an ability to the
     number of engaged enemies it needs. below maps an ability to the share of maximum health you must be under
@@ -689,7 +715,8 @@ class Priority:
             return False
         if name == CRUSADER and judged:
             return False
-        if name in JUDGEMENTS and (seal == CRUSADER and judged or seal not in (FURY, CRUSADER)):
+        if name in JUDGEMENTS and (seal == CRUSADER and judged or seal == WISDOM and sim.wisdom_on_target()
+                                   or seal not in SEALS):
             return False
         if name == SHIELD and sim.shield_charges > 0 and sim.shield_end > now + EPS:
             return False
