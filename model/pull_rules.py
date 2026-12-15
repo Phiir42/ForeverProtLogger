@@ -842,6 +842,9 @@ class Priority:
         return spell.cost + self.reserve.get(name, self.reserve.get(spell.family or name, 0.0))
 
     def wants(self, sim, name, *, check_mana=True):
+        """Whether the order casts name now: its minimum delay has passed, you have the mana (when check_mana), enough
+        enemies are engaged, your health is under its line, and the seal, debuff and cooldown conditions for that spell
+        hold."""
         now = sim.now
         if now < self.not_before.get(name, 0):
             return False

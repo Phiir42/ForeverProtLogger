@@ -160,6 +160,8 @@ def within_logs(rows):
 
 
 def report(rows, per_point):
+    """Lines on how the enemies' crit chance on you changes with the level gap: the slope within each log for all gaps
+    and for enemies at or below your level, and the fit against the sheet's crit chance."""
     def pct(c, n):
         p = c / n
         return f"{100 * p:.1f} ± {100 * math.sqrt(p * (1 - p) / n):.1f}"

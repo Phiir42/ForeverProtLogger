@@ -486,6 +486,8 @@ def faults(best, without, actions, mana_per_second):
 
 
 def report(result):
+    """The "Orders from all recorded dungeon pulls" section: the weighting and level rules, the mana carried between
+    pulls and its value, the selection rule, then the projected dungeon lines."""
     lines = ["", "## Orders from all recorded dungeon pulls", "",
              f"{result['rows_used']} pulls from every log and the projected dungeons below, weighted by exp(-levels ago / {LEVEL_SCALE}); pulls whose "
              f"enemies were more than {LEVEL_GAP} levels below the character at the time are left out. The "

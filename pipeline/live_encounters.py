@@ -785,6 +785,8 @@ def choice(row):
 
 
 def lines(event):
+    """Report lines for one band's order choice: whether the order changed and why, the tie-break on recorded pulls,
+    the confirmation, the chosen priority, the removal check table and the consistency checks."""
     c = event["choice"]
     original = "the installed order" if event.get("installed") else "the original order"
     status = f"retained {original}" if c == event["original"] else "changed the order or reserve"

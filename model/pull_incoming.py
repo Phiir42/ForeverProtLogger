@@ -198,6 +198,10 @@ class EnemyActions:
         self._set_rates()
     # ----- enemy swings -----
     def _mob_swing(self, i):
+        """Resolve enemy i's swing at the current time: schedule its next swing, roll it on the hit table (from the
+        front, from behind or during a cast), apply block, absorbs and damage to you, and run what the swing triggers
+        on the enemy (Retribution Aura, Holy Shield, Reckoning, Redoubt and procs). A stunned enemy swings when the
+        stun ends."""
         m = self.mobs[i]
         if self.stunned_until and self.now < self.stunned_until[i]:
             # No swing within 211 matched stun windows. Approximate the first overdue

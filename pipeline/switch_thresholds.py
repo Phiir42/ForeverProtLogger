@@ -188,6 +188,9 @@ def experiment_row(orders, runs):
     """A row_for function for sim_errors.pull_rows and log_sheet_replays.log_rows."""
     def row_for(trace, setup, encounter, start, casts, _runs, seed, *, zone, log, index, when, level, regen,
                 low=None):
+        """One replayed pull's row: its identifying fields, and the measures under the Threat order switching to
+        Survival at each health share, under Auto at each sustain threshold (grouped pulls) or under Threat and Speed
+        with enemies dying from your damage (solo pulls)."""
         n = len(encounter.mobs)
         band = band_of(n)
         spells = setup.spells
@@ -289,6 +292,9 @@ def unique(rows):
 
 
 def report(rows):
+    """Lines of the switch threshold report: the change per pull from switching to Survival below each health share,
+    from Auto's sustain thresholds on grouped pulls, urgent-first against survival-first, and Speed against Threat on
+    solo pulls."""
     yield "# Auto objective switch thresholds"
     yield ""
     grouped = [r for r in rows if r["grouped"]]

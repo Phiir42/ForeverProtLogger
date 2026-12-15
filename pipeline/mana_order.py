@@ -62,6 +62,8 @@ def untied_costs(traces, max_gap=0.1):
 
 
 def _payment(cast, gains, readings):
+    """The Payment a cast made, measured from the mana readings between its success and the next logged gain, or None
+    when the readings are incomplete, inconsistent or cannot separate the cost from a gain."""
     order = cast["order"]
     before, cap, native = cast.get("mana"), cast.get("mana_max"), cast.get("native_cost")
     if (not all(_number(x) for x in (before, cap, native)) or not 0 < before <= cap

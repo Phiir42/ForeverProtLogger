@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-12-15: Separate seed for item proc rolls
+
+`pull_sim` seeded `rng_items` with the same value as `rng_seal`, so on every seed the item proc rolls drew from the
+Seal of Light, Judgement of Light and Seal of Justice roll sequence. `rng_items` now has its own seed. Simulated
+results for setups with item procs change by the sampling noise of those rolls; setups without item procs are
+unchanged. Long report functions in `pipeline/` and `model/` have docstrings.
+
 ## 0.5.111
 
 Two addon files are split without a change in behavior. `ItemEstimate.lua` holds the item key reader and the score
