@@ -616,12 +616,24 @@ local function lineText(name, index)
     if label then return read(label.GetText, label) end
 end
 
+-- Saved-set lines shown with Shift; /fpl gear lists every set.
+local MAX_SET_LINES = 4
+
 local function showSets(tooltip, uses, shift)
     if not uses then return end
-    tooltip:AddLine(uses.summary, 0.6, 0.85, 1, true)
+    -- The PC appends sentences after the first (gains over sets without this copy); those wait for Shift.
+    local summary = shift and uses.summary or uses.summary:match("^(.-%.)%s") or uses.summary
+    tooltip:AddLine(summary, 0.6, 0.85, 1, true)
     if shift and type(uses.details) == "table" then
+        local shown = 0
         for _, line in ipairs(uses.details) do
-            if type(line) == "string" then tooltip:AddLine(line, 0.8, 0.8, 0.8, true) end
+            if type(line) == "string" then
+                shown = shown + 1
+                if shown <= MAX_SET_LINES then tooltip:AddLine(line, 0.8, 0.8, 0.8, true) end
+            end
+        end
+        if shown > MAX_SET_LINES then
+            tooltip:AddLine(string.format("%d more saved sets: /fpl gear", shown - MAX_SET_LINES), 0.6, 0.6, 0.6)
         end
     end
 end
@@ -644,6 +656,28 @@ local function combine(a, b, sign)
 end
 
 local POSITIVE, NEGATIVE, NEUTRAL = { 0.25, 1, 0.40 }, { 1, 0.45, 0.38 }, { 0.6, 0.6, 0.6 }
+-- With this many named pulls (bosses and their packs) the compact view shows them as one range line. Chris's Maraudon
+-- table had eight, and a row each with its survival and Stamina-stack lines filled the screen (2026-12-15).
+local NAMED_RANGE = 3
+
+local function finite(v)
+    v = tonumber(v)
+    if v and v == v and v > -math.huge and v < math.huge then return v end
+end
+
+local function fmt(v, signed)
+    if math.abs(v) < 0.05 then return "0.0" end
+    if signed then return string.format("%+.1f", v) end
+    return math.abs(v) >= 10 and string.format("%.0f", v) or string.format("%.1f", v)
+end
+
+-- "low to high", or one value when they round the same. Colored by sign when both ends agree.
+local function rangeText(lo, hi, signed)
+    local a, b = fmt(lo, signed), fmt(hi, signed)
+    local text = a == b and a or (a .. " to " .. b)
+    local color = not signed and NEUTRAL or lo >= 0.05 and POSITIVE or hi <= -0.05 and NEGATIVE or NEUTRAL
+    return text, color
+end
 
 local function onItem(tooltip, data)
     if not plain(tooltip, "table") or not plain(data, "table") or read(tooltip.IsForbidden, tooltip) then return end
@@ -726,6 +760,62 @@ local function onItem(tooltip, data)
         local color = not signed and NEUTRAL or v >= 0.05 and POSITIVE or v <= -0.05 and NEGATIVE or NEUTRAL
         tooltip:AddDoubleLine("    Survival", text, 0.6, 0.6, 0.6, color[1], color[2], color[3])
     end
+    -- One row per pull size. Without Shift: the blended score per row, named pulls as one range when there are
+    -- NAMED_RANGE or more, and one Survival line for all rows (Chris, 2026-12-15: keep the blended score and a
+    -- survival line; the tooltip must stay short). With Shift: every row with its survival and scenario lines;
+    -- collapsed named rows keep their survival on the same line. Returns true when something was left out.
+    local function drawRows(entries, signed)
+        local named, lo, hi, slo, shi, sn = 0, nil, nil, nil, nil, 0
+        for _, e in ipairs(entries) do
+            local s = finite(e.survival)
+            if s then
+                slo, shi, sn = math.min(slo or s, s), math.max(shi or s, s), sn + 1
+            end
+            if not SHORT[e.profile.label] then
+                named = named + 1
+                lo, hi = math.min(lo or e.value, e.value), math.max(hi or e.value, e.value)
+            end
+        end
+        local collapse = named >= NAMED_RANGE
+        local hidden, ranged = collapse or sn > 1, false
+        for _, e in ipairs(entries) do
+            local label, shade = profileLabel(e.profile)
+            local text = fmt(e.value, signed)
+            local color = not signed and { 1, 1, 1 } or e.value >= 0.05 and POSITIVE or e.value <= -0.05 and NEGATIVE
+                or NEUTRAL
+            local grouped = collapse and not SHORT[e.profile.label]
+            if shift then
+                if grouped then
+                    local s = finite(e.survival)
+                    if s then text = text .. "  (survival " .. fmt(s, signed) .. ")" end
+                    tooltip:AddDoubleLine(label, text, shade, shade, shade, color[1], color[2], color[3])
+                else
+                    tooltip:AddDoubleLine(label, text, shade, shade, shade, color[1], color[2], color[3])
+                    survivalLine(e.survival, signed)
+                    scenarioLines(e.scenarios, e.value)
+                end
+                if e.extra then tooltip:AddLine(e.extra, 0.75, 0.75, 0.75, true) end
+            else
+                if grouped then
+                    if not ranged then
+                        ranged = true
+                        local t, c = rangeText(lo, hi, signed)
+                        if not signed then c = { 1, 1, 1 } end
+                        tooltip:AddDoubleLine(string.format("  Boss pulls (%d)", named), t, 0.95, 0.95, 0.95,
+                            c[1], c[2], c[3])
+                    end
+                else
+                    tooltip:AddDoubleLine(label, text, shade, shade, shade, color[1], color[2], color[3])
+                end
+                if e.extra or type(e.scenarios) == "table" and next(e.scenarios) then hidden = true end
+            end
+        end
+        if not shift and slo then
+            local t, c = rangeText(slo, shi, signed)
+            tooltip:AddDoubleLine("  Survival", t, 0.6, 0.6, 0.6, c[1], c[2], c[3])
+        end
+        return hidden
+    end
     local function zoneLine()
         if type(cache.zone) == "string" and cache.combat_levels and #cache.combat_levels > 0 then
             return string.format("%s, level %s combat", cache.zone, table.concat(cache.combat_levels, "/"))
@@ -739,17 +829,14 @@ local function onItem(tooltip, data)
         rendered[tooltip] = { key = shown, line = count + 2 }
         tooltip:AddDoubleLine(valueHeader, "equipped", 1, 0.82, 0, 0.6, 0.6, 0.6)
         outdatedLine()
-        local notes, seen, rows = {}, {}, 0
+        local notes, seen, rows, entries = {}, {}, 0, {}
         for i, profile in ipairs(cache.profiles) do
             local row = values[i]
             if type(row) == "table" then rows = rows + 1 end
-            local v = type(row) == "table" and tonumber(row.value)
-            if v and v == v and v > -math.huge and v < math.huge then
-                local label, shade = profileLabel(profile)
-                tooltip:AddDoubleLine(label, math.abs(v) >= 10 and string.format("%.0f", v) or string.format("%.1f", v),
-                    shade, shade, shade, 1, 1, 1)
-                survivalLine(row.survival, false)
-                scenarioLines(row.scenarios, v)
+            local v = type(row) == "table" and finite(row.value)
+            if v then
+                entries[#entries + 1] = { profile = profile, value = v, survival = row.survival,
+                    scenarios = row.scenarios }
             end
             for _, note in ipairs(type(row) == "table" and type(row.caveats) == "table" and row.caveats or {}) do
                 if type(note) == "string" and note ~= "" then
@@ -766,8 +853,9 @@ local function onItem(tooltip, data)
         for n, note in ipairs(notes) do
             if #seen[note] < rows then notes[n] = note .. " (" .. table.concat(seen[note], ", ") .. ")" end
         end
+        drawRows(entries, false)
         local best = bestUpgrades(cache, wornSlot)
-        if next(best) then
+        if next(best) and shift then
             tooltip:AddLine("Best upgrade", 1, 0.82, 0)
             for i, profile in ipairs(cache.profiles) do
                 local up = best[i]
@@ -777,6 +865,16 @@ local function onItem(tooltip, data)
                         shade, shade, shade, 0.25, 1, 0.40)
                 end
             end
+        elseif next(best) then
+            -- the largest gain over all pull sizes, and where
+            local top, where
+            for i, profile in ipairs(cache.profiles) do
+                if best[i] and (not top or best[i].delta > top.delta) then
+                    top, where = best[i], SHORT[profile.label] or tostring(profile.label)
+                end
+            end
+            tooltip:AddDoubleLine("Best upgrade (" .. where .. ")", string.format("+%.1f %s", top.delta,
+                shortName(top.name)), 1, 0.82, 0, 0.25, 1, 0.40)
         elseif shift then
             tooltip:AddLine("No scored upgrade in your saved bags", 0.6, 0.6, 0.6)
         end
@@ -918,28 +1016,16 @@ local function onItem(tooltip, data)
         tooltip:AddLine(oldName ~= "" and ("Compared with " .. oldName .. ", worn when the scores were built.")
             or "Some rows compare with gear worn when the scores were built.", AMBER[1], AMBER[2], AMBER[3], true)
     end
-    local details = false
+    local entries = {}
     for i, profile in ipairs(cache.profiles) do
         local row = rows[i]
         if row then
-            local delta = math.abs(row.delta) < 0.05 and 0 or row.delta
-            local value, color
-            if delta > 0 then value, color = string.format("+%.1f", delta), POSITIVE
-            elseif delta < 0 then value, color = string.format("%.1f", delta), NEGATIVE
-            else value, color = "0.0", NEUTRAL end
-            local label, shade = profileLabel(profile)
-            tooltip:AddDoubleLine(label, value, shade, shade, shade, unpack(color))
-            survivalLine(row.survival, true)
-            scenarioLines(row.scenarios, row.delta)
-            if not sameName then
-                details = true
-                if shift then
-                    tooltip:AddLine(string.format("    Replaces %s (slot %d)", row.name, row.slot),
-                        0.75, 0.75, 0.75, true)
-                end
-            end
+            entries[#entries + 1] = { profile = profile, value = row.delta, survival = row.survival,
+                scenarios = row.scenarios,
+                extra = not sameName and string.format("    Replaces %s (slot %d)", row.name, row.slot) or nil }
         end
     end
+    local details = drawRows(entries, true)
     showSets(tooltip, uses, shift)
     if stale then tooltip:AddLine(MSG.stale[1], AMBER[1], AMBER[2], AMBER[3], true) end
     local extra = {}
