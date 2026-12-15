@@ -1,5 +1,15 @@
 # Changelog
 
+## 2026-12-15: Worn item procs checked against the logs
+
+`pipeline/defense_calibration.py` counts a worn proc with an internal cooldown only against trigger events while the
+item is ready (cooldowns from `struck_cooldowns` in constants.yaml or a `cooldown` in `config/proc_rates.yaml`),
+counts procs that come sooner than that cooldown, and splits a "when struck" proc's procs and events by the kind of
+hit that struck you (melee, ranged, spell, periodic). `inputs/auto/defense-validation.md` gets a "Worn item procs"
+table with the logged rate beside the rate the scores use. `config/proc_rates.yaml` has a row for Mark of the
+Chosen (tooltip 2%, aura 21970) so its procs are found once it is worn. The defense cache version is 7, so the next
+refresh rescans the logs.
+
 ## 0.5.107
 
 Item effects of every kind are read and scored: chance on hit, on spell cast, when struck and on block; use effects
