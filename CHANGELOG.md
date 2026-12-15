@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-12-15: Pull simulator in three files
+
+`model/pull_sim.py` keeps the event loop, setup and casting; your attacks are in `model/pull_attacks.py` and the
+enemies' actions, damage taken and healing in `model/pull_incoming.py`. `Pull.__init__` is split into one method per
+part of its state. Simulated results are unchanged.
+
 ## 0.5.110
 
 Saved snapshots share a section with the next snapshot when the two differ only in a spell's cooldown state, an
