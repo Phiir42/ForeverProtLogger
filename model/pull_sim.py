@@ -46,7 +46,7 @@ from pull_rules import (
     CRUSADER, STRIKE, SHIELD, GROUND, HAMMER, JUSTICE, EXORCISM, SEALS, JUDGEMENTS, IMMUNITY, FORBEARANCE_SPELLS,
     BULWARK, BULWARK_SECONDS, REDOUBT_CHANCE, REDOUBT_BLOCKS, FIVE_SECONDS, SPIRIT_LEAD, HAMMER_HEALTH,
     EPS, JUSTICE_MISS, JUSTICE_HALF, TURN, WISDOM_JUDGED_CHANCE, JUSTICE_SEAL, SOURCES, gcd_scale, OgreState,
-    threat_multipliers, regen, HealerState, Result, Priority, WISDOM,
+    threat_multipliers, regen, HealerState, Result, Priority, WISDOM, REPENTANCE, HOLY_SHOCK,
 )
 # Reports and tests read these through pull_sim, the simulator's interface.
 from pull_rules import (
@@ -64,6 +64,7 @@ from pull_rules import (
     draw_quantile as draw_quantile, Encounter as Encounter, Start as Start, fixed_table as fixed_table,
     band_behind as band_behind, pull_behind as pull_behind, formula_table as formula_table, swings_lost as swings_lost,
     move_share_for as move_share_for, item_procs as item_procs, _stats as _stats, summarize as summarize,
+    COMMAND as COMMAND, COMMAND_PPM as COMMAND_PPM,
 )
 
 
@@ -104,6 +105,8 @@ class Pull(YourAttacks, EnemyActions):
         self.spells = setup.spells
         if EXORCISM in self.spells:
             self.rng_exorcism = random.Random(seed * 3 + 8)
+        if HOLY_SHOCK in self.spells:
+            self.rng_shock = random.Random(seed * 3 + 10)
         # Its own stream, so that a heal cast in one way of playing leaves your attack rolls as they were.
         self.rng_heal = random.Random(seed * 3 + 9)
         # Its own stream: Wisdom's returns leave your attack rolls as they were in a way of playing without it.
@@ -171,8 +174,12 @@ class Pull(YourAttacks, EnemyActions):
         self.swing_at = [math.inf] * n
         # The end of a stun or a fear on each enemy: it acts again then.
         self.stunned_until = ([0.0] * n if JUSTICE in setup.spells or TURN in setup.spells
+                              or REPENTANCE in setup.spells
                               or (JUSTICE_SEAL in setup.spells and setup.justice_stun_seconds) else None)
         self.turned = None                   # the enemy Turn Undead last sent fleeing
+        self.repented = None                 # the enemy Repentance holds; any damage to it ends that
+        self.vind_end = [0.0] * n            # end of Vindication's debuff on each enemy
+        self.veng_stacks, self.veng_end = 0, 0.0
         # Seconds by which a stun has pushed back each enemy's recorded swings, recorded spell hits and the
         # heals it casts: a stunned enemy acts again on release and its later actions follow at the logged gaps.
         self.delay = [0.0] * n
@@ -473,6 +480,10 @@ class Pull(YourAttacks, EnemyActions):
             return self._exorcism_target(self.focus, spell)
         if name == TURN:
             return spell.flee_seconds is not None and not self.moving and self.turn_target() is not None
+        if name == HOLY_SHOCK:
+            return spell.holy_range is not None and self.focus is not None and self.state[self.focus] == 1
+        if name == REPENTANCE:
+            return spell.flee_seconds is not None and self.turn_target(("Humanoid",)) is not None
         if name == JUSTICE:
             # The comparison assumes the focus is within the tooltip's ten yards at melee range.
             return (spell.stun_seconds is not None and self.focus is not None and not self.moving
@@ -482,15 +493,20 @@ class Pull(YourAttacks, EnemyActions):
     def fleeing(self, i):
         return i == self.turned and self.stunned_until[i] > self.now + EPS
 
-    def turn_target(self):
-        """The engaged Undead enemy other than your target that hits hardest, when none is fleeing already. Which
-        enemy you turn is your choice; the model assumes the most dangerous one."""
-        if self.turned is not None and self.fleeing(self.turned):
+    def turn_target(self, types=None):
+        """The engaged enemy of these creature types (default: Setup.turn_types, Turn Undead's) other than your
+        target that hits hardest, when none is fleeing already. Which enemy you turn is your choice; the model
+        assumes the most dangerous one. Repentance asks for Humanoids and holds one enemy at a time."""
+        if types is None:
+            types = self.setup.turn_types
+            if self.turned is not None and self.fleeing(self.turned):
+                return None
+        elif self.repented is not None and self.stunned_until[self.repented] > self.now + EPS:
             return None
         best = None
         for i in range(self.n):
             m = self.mobs[i]
-            if (self.state[i] == 1 and i != self.focus and m.creature_type == "Undead"
+            if (self.state[i] == 1 and i != self.focus and m.creature_type in types
                     and self.stunned_until[i] <= self.now + EPS and (best is None or m.swing > self.mobs[best].swing)):
                 best = i
         return best
@@ -549,6 +565,8 @@ class Pull(YourAttacks, EnemyActions):
         self.now = to
         rule_end = self.last_spend + FIVE_SECONDS
         gain = self.base_mps * dt + self.spirit_mps * max(0.0, to - max(now, rule_end))
+        if self.setup.casting_regen and now < rule_end:
+            gain += self.setup.casting_regen * self.spirit_mps * (min(to, rule_end) - now)
         if now < rule_end <= to:
             gain += self.spirit_mps * SPIRIT_LEAD
         if gain:
@@ -732,6 +750,14 @@ class Pull(YourAttacks, EnemyActions):
                 self._exorcism(i, spell)
             else:
                 self.issues.append((now, name, "unverified target or damage"))
+        elif name == HOLY_SHOCK:
+            i = self.focus if target is None else target
+            if i is not None and self.state[i] == 1 and spell.holy_range is not None:
+                self._holy_shock(i, spell)
+        elif name == REPENTANCE and spell.flee_seconds:
+            i = target if target is not None and self.state[target] == 1 else self.turn_target(("Humanoid",))
+            if i is not None:
+                self._repent(i, spell)
         elif name == JUSTICE and spell.stun_seconds:
             i = self.focus if target is None else target
             if i is not None and self.state[i] == 1 and not self.mobs[i].stuns:
@@ -775,7 +801,7 @@ class Pull(YourAttacks, EnemyActions):
             elif forced:
                 self.issues.append((now, name, "no active seal"))
         elif name == STRIKE:
-            i = target if target is not None and self.state[target] == 1 else self.focus
+            i = target if target is not None and self.state[target] == 1 else self._melee_target()
             if i is not None:
                 self._strike(i)
         elif name == SHIELD:

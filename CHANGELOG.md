@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026-12-15: Every talent on the event simulator
+
+`talent_events.py` prices the talents the saved build lacks and the Protection talents a build leaves out
+(`Events.full_tree`), and offers them to the search with `--full`. `pull_sim` models Vindication as a proc with an
+optional spread by tab targeting, Vengeance, Eye for an Eye, Seal of Command, Repentance, Holy Shock, Reverence,
+Spiritual Focus and Consecrated Ground. `--boss` adds the single boss pulls as a band. The refresh's search is
+unchanged.
+
 ## 0.5.111
 
 Two addon files are split without a change in behavior. `ItemEstimate.lua` holds the item key reader and the score
