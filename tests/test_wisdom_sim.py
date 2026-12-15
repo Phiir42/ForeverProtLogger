@@ -1,0 +1,120 @@
+"""Seal of Wisdom and Judgement of Wisdom in model/pull_sim.py: the returns' rates, the debuff's refresh, length and
+replacement, Consecration's roll per judged enemy, the priority's Judgement rule under Wisdom, and runs without
+Wisdom left as they were."""
+import unittest
+from dataclasses import replace
+
+import checkout_paths  # noqa: F401  (pipeline/ and model/ on the import path)
+import pull_sim as ps
+import pull_sim_report as report
+from test_pull_sim import SPELLS, mobs, one, setup
+
+WISDOM_SPELLS = dict(SPELLS, **{ps.WISDOM: ps.Spell(cost=153)})
+SEAL, JUDGED = 71.0, 46.0
+
+
+def wisdom_setup(**kw):
+    return replace(setup(char=dict(MANA=1e7), **kw), spells=WISDOM_SPELLS, wisdom_seal_mana=SEAL,
+                   wisdom_judged_mana=JUDGED, seal_seconds=10000.0)
+
+
+def landed(r):
+    return r.counts["out_hit"] + r.counts["out_crit"] + r.counts["out_glance"]
+
+
+class WisdomReturns(unittest.TestCase):
+    def test_seal_returns_per_landed_swing(self):
+        s = wisdom_setup()
+        enc = ps.Encounter(mobs=mobs(1, swing=0.0, leave=3000.0), max_seconds=3000.0)
+        r = one(s, enc, ps.Start(mana=0.0, seal=ps.WISDOM))
+        n = landed(r)
+        self.assertGreater(n, 1000)
+        expected = n * ps.WISDOM_SEAL_CHANCE * SEAL
+        self.assertAlmostEqual(r.mana_gained["wisdom_seal"], expected, delta=4 * SEAL * (n * 0.25) ** 0.5)
+        self.assertEqual(r.mana_gained["wisdom_judged"], 0.0)
+        self.assertEqual(r.counts["seal_hits"], 0)          # no Seal of Fury hits under Wisdom
+
+    def test_judgement_of_wisdom_returns_and_refreshes_on_hits(self):
+        s = wisdom_setup()
+        enc = ps.Encounter(mobs=mobs(1, swing=0.0, leave=3000.0), max_seconds=3000.0)
+        r = one(s, enc, ps.Start(mana=0.0, seal=ps.WISDOM), casts=[(0.5, ps.JUDGE, None), (1.0, ps.FURY, None)])
+        n = landed(r)
+        # Fury is up after one second; swings keep the debuff on for the whole pull.
+        expected = n * ps.WISDOM_JUDGED_CHANCE * JUDGED
+        self.assertAlmostEqual(r.mana_gained["wisdom_judged"], expected, delta=4 * JUDGED * (n * 0.25) ** 0.5)
+        self.assertGreater(r.counts["seal_hits"], 0.9 * n)
+
+    def test_debuff_ends_forty_seconds_after_the_last_hit(self):
+        s = wisdom_setup()
+        enc = ps.Encounter(mobs=mobs(1, swing=0.0, leave=200.0), max_seconds=200.0, no_melee=((10.0, 200.0),))
+        casts = [(0.5, ps.JUDGE, None), (1.0, ps.FURY, None), (45.0, ps.GROUND, None), (60.0, ps.GROUND, None)]
+        # The cast at 45 s is within 40 s of the last swing before 10 s and rolls; the one at 60 s does not.
+        runs = [one(s, enc, ps.Start(mana=0.0, seal=ps.WISDOM), casts=casts[:3], seed=k).mana_gained["wisdom_judged"]
+                - one(s, enc, ps.Start(mana=0.0, seal=ps.WISDOM), casts=casts[:2], seed=k).mana_gained["wisdom_judged"]
+                for k in range(40)]
+        self.assertGreater(sum(runs), 0)
+        late = [one(s, enc, ps.Start(mana=0.0, seal=ps.WISDOM), casts=casts, seed=k).mana_gained["wisdom_judged"]
+                - one(s, enc, ps.Start(mana=0.0, seal=ps.WISDOM), casts=casts[:3], seed=k).mana_gained["wisdom_judged"]
+                for k in range(40)]
+        self.assertEqual(sum(late), 0)
+
+    def test_crusader_judgement_replaces_wisdom(self):
+        s = wisdom_setup()
+        enc = ps.Encounter(mobs=mobs(1, swing=0.0, leave=300.0), max_seconds=300.0)
+        casts = [(0.5, ps.JUDGE, None), (1.0, ps.CRUSADER, None), (2.0, ps.JUDGE, None), (3.0, ps.FURY, None)]
+        r = one(s, enc, ps.Start(mana=0.0, seal=ps.WISDOM), casts=casts)
+        self.assertLessEqual(r.mana_gained["wisdom_judged"], 2 * JUDGED)   # at most the swing before 2 s
+
+    def test_consecration_rolls_once_per_judged_enemy_at_the_cast(self):
+        s = wisdom_setup()
+        enc = ps.Encounter(mobs=mobs(1, swing=0.0, leave=20.0), max_seconds=20.0, no_melee=((0.0, 20.0),))
+        casts = [(0.5, ps.JUDGE, None), (1.0, ps.GROUND, None)]
+        gains = [one(s, enc, ps.Start(mana=0.0, seal=ps.WISDOM), casts=casts, seed=k).mana_gained["wisdom_judged"]
+                 for k in range(400)]
+        self.assertTrue(set(gains) <= {0.0, JUDGED})
+        self.assertAlmostEqual(gains.count(JUDGED) / 400, ps.WISDOM_JUDGED_CHANCE, delta=0.08)
+
+    def test_judgement_of_fury_on_a_judged_enemy(self):
+        s = wisdom_setup()
+        enc = ps.Encounter(mobs=mobs(1, swing=0.0, leave=20.0), max_seconds=20.0, no_melee=((0.0, 20.0),))
+        casts = [(0.5, ps.JUDGE, None), (1.0, ps.FURY, None), (10.0, ps.JUDGE, None)]
+        gains = [one(s, enc, ps.Start(mana=0.0, seal=ps.WISDOM), casts=casts, seed=k).mana_gained["wisdom_judged"]
+                 for k in range(600)]
+        self.assertTrue(set(gains) <= {0.0, JUDGED, 2 * JUDGED})
+        mean = sum(gains) / 600 / JUDGED
+        self.assertAlmostEqual(mean, ps.WISDOM_JOF_CHANCE * ps.WISDOM_JOF_RETURNS, delta=0.12)
+
+
+class PriorityUnderWisdom(unittest.TestCase):
+    def test_judges_once_then_holds(self):
+        s = wisdom_setup()
+        enc = ps.Encounter(mobs=mobs(1, swing=0.0, leave=60.0), max_seconds=60.0)
+        r = one(s, enc, ps.Start(mana=5000.0, seal=ps.WISDOM), policy=ps.Priority((ps.JUDGE, ps.STRIKE)))
+        self.assertEqual(sum(1 for _, n in r.casts if n == ps.JUDGE), 1)
+
+    def test_runs_without_wisdom_are_unchanged(self):
+        enc = ps.Encounter(mobs=mobs(3, leave=60.0), max_seconds=60.0)
+        policy = ps.Priority((ps.SHIELD, ps.GROUND, ps.JUDGE, ps.STRIKE, ps.FURY))
+        plain = one(setup(), enc, policy=policy, seed=3)
+        modeled = one(replace(setup(), spells=WISDOM_SPELLS, wisdom_seal_mana=SEAL, wisdom_judged_mana=JUDGED),
+                      enc, policy=policy, seed=3)
+        self.assertEqual(plain.threat, modeled.threat)
+        self.assertEqual(plain.mana_end, modeled.mana_end)
+        self.assertEqual(modeled.mana_gained["wisdom_seal"] + modeled.mana_gained["wisdom_judged"], 0.0)
+
+
+
+class RecordedWindows(unittest.TestCase):
+    def test_own_judgement_windows(self):
+        jow = "Judgement of Wisdom"
+        trace = dict(carry_in=dict(auras=[dict(name=jow, target="a", remaining=5.0)]),
+                     aura_events=[dict(t=3.0, name=jow, event="refresh", target="a", duration=40),
+                                  dict(t=10.0, name=jow, event="removed", target="a"),
+                                  dict(t=20.0, name=jow, event="applied", target="b", duration=40),
+                                  dict(t=70.0, name=jow, event="refresh", target="b", duration=40)])
+        windows = sorted(report.own_wisdom_windows(trace))
+        self.assertEqual(windows, [(0.0, 10.0), (20.0, 60.0), (70.0, 110.0)])
+
+
+if __name__ == "__main__":
+    unittest.main()
