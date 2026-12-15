@@ -1722,6 +1722,53 @@ With the healer change, Maraudon's replays with the casts Chris made came closer
 72.9% against 73.4% (2-4), 58.8% to 61.2% against 65.6% (5+), 67.0% to 70.9% against 75.5% (single boss). The rest of
 the gap is in the run's first 32 pulls, before Prayer of Mending, and in the heals over time.
 
+## The healer's Renew rate, 15 December 2026
+
+The same priest healed 907 of the 912 pulls with a party healer in the logs of 7 November to 15 December. Her Renews
+on the character per pull rose over that time while her direct heals fell (log values; damage taken in multiples of
+maximum health):
+
+| Pulls | Count | Renews per pull | Direct heals per pull | Damage taken per pull | Renews per maximum health taken |
+|---|---:|---:|---:|---:|---:|
+| Before 1 December | 588 | 0.74 | 3.17 | 1.13 | 0.65 |
+| 1 to 13 December | 247 | 1.06 | 2.39 | 0.90 | 1.18 |
+| Maraudon, before Prayer of Mending | 31 | 1.68 | 2.58 | 0.87 | 1.92 |
+| Maraudon, with Prayer of Mending | 46 | 0.93 | 1.04 | 0.61 | 1.54 |
+
+The missing health when she casts Renew did not change (deciles 7 to 29% before 1 December, 5 to 29% in Maraudon),
+nor did the time of the first Renew after the first hit (median 10.4 and 10.7 s). The change is in how often she
+casts it when the threshold is reached, which is `Healer.hot_chance`. Fitted on each group alone: 0.348 before
+1 December, 0.566 on 1 to 13 December, 0.871 and 0.934 in Maraudon before and with Prayer of Mending. A rule that
+lets a passed-over Renew be reconsidered after any heal instead of the next direct heal did not close the gap (0.72
+of 1.23 in Maraudon at a chance that matched the earlier pulls), so the structure was kept and the chance is fitted
+on recent pulls.
+
+Each of four later runs was predicted from the pulls before it with hot_chance fitted on a window of the newest
+pulls, then replayed (Renews per pull, log / model):
+
+| Run | Pulls | Log | All earlier | Newest 80 | Newest 120 | Newest 160 | Newest 240 | Newest 320 |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| 1 December | 78 | 1.24 | 0.67 | 0.36 | 0.36 | 0.40 | 0.36 | 0.40 |
+| 6 December | 60 | 0.87 | 0.71 | 1.04 | 0.96 | 0.85 | 0.67 | 0.56 |
+| 8 December | 37 | 1.43 | 0.75 | 0.90 | 1.04 | 1.02 | 0.88 | 0.74 |
+| Maraudon | 77 | 1.23 | 0.54 | 0.73 | 0.71 | 0.70 | 0.73 | 0.63 |
+| Mean absolute error | | | 0.53 | 0.52 | 0.47 | 0.45 | 0.53 | 0.62 |
+
+Change: `hot_chance` is fitted on the newest 160 pulls (7 to 15 December), 0.682 in place of 0.408. Replays of the
+752 earlier pulls use 0.393, fitted on them (`healer_on`). Replayed against the log's own damage (40 runs a pull;
+lowest health after any hit and healer mana as shares, log / model):
+
+| Pulls | Count | Renews, before | After | Lowest health, before | After | Healer mana, before | After |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Before 7 December | 752 | 0.81 / 0.83 | 0.81 / 0.80 | 57.3 / 56.2 | 57.3 / 56.1 | 34.4 / 36.8 | 34.4 / 36.7 |
+| 7 to 13 December | 83 | 1.05 / 0.78 | 1.05 / 1.33 | 61.5 / 61.3 | 61.5 / 63.1 | 30.0 / 27.2 | 30.0 / 28.9 |
+| Maraudon, before Prayer of Mending | 31 | 1.68 / 0.73 | 1.68 / 1.23 | 65.4 / 60.4 | 65.4 / 62.1 | 32.1 / 26.3 | 32.1 / 27.5 |
+| Maraudon, with Prayer of Mending | 46 | 0.94 / 0.39 | 0.94 / 0.66 | 75.2 / 74.6 | 75.2 / 75.5 | 15.0 / 14.0 | 15.0 / 14.8 |
+
+Over the newest 160 pulls the model casts 1.12 Renews a pull against the log's 1.14 (0.73 before), and the mean
+error of lowest health went from -1.3 to +0.3 points. The run-to-run spread of the habit is large: the newest 160
+pulls predicted single runs within 0.02 to 0.84 Renews a pull.
+
 ## Archive index
 
 ### 14 December 2026
