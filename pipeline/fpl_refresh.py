@@ -447,20 +447,48 @@ def slug(run):
     return re.sub(r"[^A-Za-z0-9]+", "_", run["instance"]).strip("_") + dt.datetime.fromtimestamp(run["since"]).strftime("_%Y%m%d_%H%M")
 
 
+def copy_save(sv, version):
+    """Copy the save to inputs/auto/save-copy/ and return the copy's path. The scripts read the copy, so a save the game writes
+    during the build (one every few minutes while playing, and a build takes about 10) neither stops the build nor
+    changes what it reads; the watcher builds again from the newer save afterwards. The copy stays in place after
+    the build because the exports name it as their saved_variables, and a script run on a kept export by hand reads
+    the save that export was built from. Raises SaveChanged when the game wrote the save during the copy."""
+    if version is None:
+        return sv                                   # no save to copy; load_sv reports it
+    copy = WORK / "save-copy" / Path(sv).name
+    copy.parent.mkdir(parents=True, exist_ok=True)
+    partial = copy.with_name(copy.name + ".part")
+    shutil.copyfile(sv, partial)
+    if file_version(sv) != version or partial.stat().st_size != version[1]:
+        drop(partial)
+        raise SaveChanged("SavedVariables changed while it was copied. Waiting for a stable save.")
+    os.replace(partial, copy)
+    return str(copy)
+
+
 def refresh(sv, deploy=True, refine=True, expected_version=None):
-    """Return (success, log lines). None means there was no usable run to install."""
+    """Return (success, log lines). None means there was no usable run to install. The tables are built from a
+    copy of the save made at the start, and installed beside the save itself."""
     with refresh_lock(), tempfile.TemporaryDirectory(dir=WORK, prefix=".build-") as folder:
         version = expected_version or file_version(sv)
+        if file_version(sv) != version:
+            raise SaveChanged("SavedVariables changed before the refresh. Waiting for a stable save.")
+        read = copy_save(sv, version)
+        copied = file_version(read)
 
         def verify():
-            if file_version(sv) != version:
-                raise SaveChanged("SavedVariables changed during the refresh. Waiting for a stable save.")
+            # Only this process writes the copy while it holds the lock, so a change means another tool broke the
+            # lock; the tables would then mix two saves.
+            if file_version(read) != copied:
+                raise SaveChanged("The copy of SavedVariables changed during the refresh.")
 
-        verify()
-        return build_tables(sv, deploy, refine, Path(folder), verify)
+        return build_tables(read, deploy, refine, Path(folder), verify, game_sv=sv)
 
 
-def build_tables(sv, deploy, refine, build, verify):
+def build_tables(sv, deploy, refine, build, verify, game_sv=None):
+    """sv is the save the scripts read; game_sv is the save in the game folder, beside which the addon is installed
+    (sv when not given)."""
+    game_sv = game_sv or sv
     consts = fe.load_constants()
     db = fe.load_sv(sv)
     verify()
@@ -686,17 +714,17 @@ def build_tables(sv, deploy, refine, build, verify):
                     if advised:
                         # An addon installed before this table existed doesn't load it: the other tables still go in,
                         # and deploy.ps1 adds this one from inputs/.
-                        if advice.name in (toc_entries(sv) or set()):
+                        if advice.name in (toc_entries(game_sv) or set()):
                             tables.append(advice)
                         else:
                             log.append("AdviceData.lua is built; the installed addon loads it after tools/deploy.ps1 "
                                        "and a /reload.")
-                    if installed(sv, tables):
+                    if installed(game_sv, tables):
                         verify()
                         log.append("The generated tables are unchanged: nothing to install.")
                         return True, log
                     try:
-                        ok, note = install_tables(sv, tables, verify, restore_errors)
+                        ok, note = install_tables(game_sv, tables, verify, restore_errors)
                     except OSError as exc:
                         ok, note = False, f"Installation failed: {exc}"
                     if not ok:
@@ -771,8 +799,11 @@ def check(sv, seen, failures, interval, refine, deploy, sleep=time.sleep):
         ok = False
         log = getattr(exc, "log", []) + [f"Refresh failed ({type(exc).__name__}): {exc}"]
     if file_version(sv) != version:
-        if ok is False:
-            write_status(log)
+        # The game saved during the build. The tables are from the save the build copied; the next check builds
+        # from the newer one, so neither this save's success nor its failure is remembered.
+        if ok is not None:
+            log.append("The game saved again during the build: building from the newer save next.")
+        write_status(log)
         return seen, NO_FAILURES
     if ok is False:
         count += 1

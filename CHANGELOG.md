@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-12-15: the refresh builds from a copy of the save
+
+- `fpl_refresh.refresh` copies the SavedVariables to `inputs/auto/save-copy/` at the start and every step reads the copy;
+  the tables install beside the save in the game folder. A save written during the build no longer stops it (while
+  playing, saves came faster than the 10-minute build, and the tables stayed on snapshot 190). The watcher builds
+  again from the newer save afterwards.
+
 ## 0.5.92
 
 - Exorcism inside dungeons: `UnitCreatureType` is secret in combat in an instance (Maraudon, 15 December 2026), so the
