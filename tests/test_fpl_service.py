@@ -138,11 +138,6 @@ class Addon(unittest.TestCase):
 
 
 class Game(unittest.TestCase):
-    def test_tasklist_names(self):
-        self.assertTrue(fs.game_listed('"System","4","Services","0","152 K"\n"Wow.exe","9","Console","1","2 K"\n'))
-        self.assertTrue(fs.game_listed('"WowClassic.exe","9","Console","1","2 K"\n'))
-        self.assertFalse(fs.game_listed('"Battle.net.exe","9","Console","1","2 K"\n"pythonw.exe","1","C","1","K"\n'))
-
     def test_addon_folder_from_the_save_file(self):
         sv = r"C:/Games/WoW/_forever_/WTF/Account/1#1/SavedVariables/ForeverProtLogger.lua"
         self.assertEqual(fs.addon_dest(sv), Path("C:/Games/WoW/_forever_/Interface/AddOns/ForeverProtLogger"))

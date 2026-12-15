@@ -147,7 +147,7 @@ class Install(unittest.TestCase):
             (dest / "ForeverProtLogger.toc").write_text("## Title: x\nRotation.lua\n")
             ok, note = fr.install_tables(sv, [table])
             self.assertFalse(ok)
-            self.assertIn("restart", note)
+            self.assertIn("/reload", note)
             self.assertFalse((dest / "RotationData.lua").exists())
             (dest / "ForeverProtLogger.toc").write_text("## Title: x\nRotation.lua\nRotationData.lua\n")
             ok, note = fr.install_tables(sv, [table])

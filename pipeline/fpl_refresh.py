@@ -414,7 +414,7 @@ def installed(sv, tables):
 
 def install_tables(sv, tables, verify=None, restore_errors=None):
     """Copy only the generated tables into the installed addon, whatever branch the checkout is on: the addon's own
-    code is deploy.ps1's job. A table the installed toc doesn't list yet needs deploy.ps1 and a game restart."""
+    code is deploy.ps1's job. A table the installed toc doesn't list yet needs deploy.ps1 and a /reload."""
     dest = addon_dir(sv)
     listed = toc_entries(sv)
     if listed is None:
@@ -422,7 +422,7 @@ def install_tables(sv, tables, verify=None, restore_errors=None):
     missing = [t.name for t in tables if t.name not in listed]
     if missing:
         return False, (f"The installed addon doesn't load {', '.join(missing)} yet: run tools/deploy.ps1 once "
-                       "and restart the game.")
+                       "and /reload.")
 
     def check_manifest():
         if verify:
@@ -690,7 +690,7 @@ def build_tables(sv, deploy, refine, build, verify):
                             tables.append(advice)
                         else:
                             log.append("AdviceData.lua is built; the installed addon loads it after tools/deploy.ps1 "
-                                       "and a game restart.")
+                                       "and a /reload.")
                     if installed(sv, tables):
                         verify()
                         log.append("The generated tables are unchanged: nothing to install.")
