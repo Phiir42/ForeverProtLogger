@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.5.100
+
+The panel skips repeated action bar scans when no button needs a highlight. It still checks the
+bar at startup, after slot changes and when a highlight is requested.
+
 ## 2026-12-15: Boss gear scores by swing school
 
 Named boss profiles use recorded swing schools to price armor, block and resistance. The

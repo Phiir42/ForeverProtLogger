@@ -9,6 +9,23 @@ The latest comparisons appear first. The [archive index](#archive-index) lists e
 - [12 December 2026](validation/2026-12-12.md)
 - [8 to 11 December 2026](validation/2026-12-08-to-11.md)
 
+## Idle action bar reads, 15 December 2026
+
+The town mock requested no highlights for 180 consecutive one-second updates. The initial
+scan still reads the buttons, as does a slot change. Without a request the panel can defer
+checking for new buttons and changed macros until it needs a highlight. Clearing the last
+highlight still hides it.
+
+| Lua mock, 60 seconds | Lines before | Lines after | KB allocated before | KB allocated after |
+|---|---:|---:|---:|---:|
+| Town, first minute | 74,469 | 41,798 | 244.6 | 219.8 |
+| Dungeon, out of combat | 89,964 | 57,269 | 465.3 | 443.1 |
+| Three active enemies | 383,717 | 383,684 | 2,220.8 | 2,210.0 |
+
+The next two idle minutes each ran 41,798 lines against 67,264. Ten-minute retained growth
+was 216.9 KB against 216.1 KB. The measurements include the mock's API allocations. The client
+still needs a check for late-loading bar addons, macro changes and frame time.
+
 ## Boss gear scores by swing school, 15 December 2026
 
 Maraudon pull 69 (Noxxion and five adds) had 23 swing attempts, all Nature, and zero blocks.

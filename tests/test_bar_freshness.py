@@ -44,6 +44,26 @@ class BarFreshness(display.Base):
         self.g.advance(0.25)
         return [i for i in (1, 2, 3) if self.lit(f"ActionButton{i}")]
 
+    def test_idle_bar_keeps_initial_scan_and_refreshes_on_demand(self):
+        g = self.start(self.BAR)
+        r = g.G.FPLRotation
+        r.glow(None)
+        reads = g.G.actionReads
+        self.assertGreater(reads, 0)
+        g.advance(11)
+        self.assertEqual(g.G.actionReads, reads)
+        g.lua.execute("TestSlots[1] = TestSlots[2]")
+        r.glow("Holy Shield")
+        self.assertGreater(g.G.actionReads, reads)
+        self.assertTrue(self.lit("ActionButton1"))
+        r.glow(None)
+        self.assertFalse(self.lit("ActionButton1"))
+        reads = g.G.actionReads
+        g.fire("UPDATE_MACROS")
+        r.glow(None)
+        self.assertGreater(g.G.actionReads, reads)
+        self.assertEqual(g.errors, [])
+
     RANKS = """
             body = "#showtooltip\\n/cast [mod:shift] Consecration(Rank 1); [mod:ctrl] Consecration(Rank 2); Consecration"
             GetMacroBody = function() return body end

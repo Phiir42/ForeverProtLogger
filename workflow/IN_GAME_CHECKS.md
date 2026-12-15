@@ -6,7 +6,11 @@ Forever client. Install the addon with `.\tools\deploy.ps1`, type `/reload`,
 and go through the list. Mark each item with the date and what you saw, or
 write down what was wrong.
 
-## 0.5.93 through 0.5.99
+## 0.5.93 through 0.5.100
+
+- [ ] With no highlighted spell, wait for the action bars to load. Move
+  a spell or edit its macro, then target an enemy. Verify the highlight
+  follows the correct button and clears when no spell is needed.
 
 - [ ] Before combat, change aura or blessing and switch targets. Check that
   reminders clear immediately when you apply the missing buff.
