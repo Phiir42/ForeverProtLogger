@@ -6,6 +6,15 @@
   opening record lacks it (Rallying Cry ended mid-run in the 15 December Maraudon export).
 - `constants.yaml` lists Stoneskin (rank 5), Resting and Welcoming Campfire, which stopped the Maraudon exports.
 
+## 2026-12-15: Wisdom mana in the simulator
+
+- `pull_sim` models Seal of Wisdom's and Judgement of Wisdom's mana returns with rates measured from the logs
+  (docs/parser-validation.md, "Wisdom mana returns"), the 40 s debuff that your hits refresh, and Judgement of the
+  Crusader and of Wisdom replacing each other. `Priority` judges under Seal of Wisdom while the target lacks the
+  debuff. `pull_sim_report` gives the setup Seal of Wisdom from the spellbook, models your Wisdom returns in replays
+  instead of replaying them (another paladin's Judgement of Wisdom stays recorded), carries a Judgement of Wisdom on
+  an enemy into the pull, and sends your white swings to the enemies your recorded swings went to.
+
 ## 0.5.85
 
 - A targeted elite whose creature ID is a dungeon boss of level 40 to 63 (config/dungeon_npcs.txt) selects the boss
