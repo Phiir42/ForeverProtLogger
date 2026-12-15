@@ -600,6 +600,112 @@ def use_effect_text(item, assumptions):
             f"(a {use['cooldown_s'] / 60:g} min cooldown, a pull every {assumptions['PULL_INTERVAL']:.0f} s)")
 
 
+def _describe_option(o, vals, W, d, spike_damage, zero_misses):
+    """Fill a scored option's notes, caveats and extras: the text that explains its score and what it leaves out."""
+    r, old, tot = o["item"], o["old"], o["total"]
+    notes = []
+    if o["weapon"] is not None:
+        notes.append(f"weapon damage and speed {o['weapon']:+.1f} of it ({r['weapon']['min']}-{r['weapon']['max']} "
+                     f"at {r['weapon']['speed']} vs {old['weapon']['min']}-{old['weapon']['max']} at "
+                     f"{old['weapon']['speed']})")
+    if o["nohit"] is not None:
+        notes.append(f"loses {-tot['Hit (1%)']:g}% hit: {o['delta']:+.1f} if you are right at the hit cap, "
+                     f"{o['nohit']:+.1f} if you have that much to spare")
+    if o["set_break"]:
+        s = o["set_break"]
+        extra = f"; also unscored: {'; '.join(s['unscored'])}" if s.get("unscored") else ""
+        notes.append(f"may break {s.get('name')} ({s['pieces']} worn): worst case {o['worst']:+.1f} with its scored "
+                     f"bonuses lost{extra}")
+    g = o["set_gain"]
+    if g:
+        if o["noset"] is not None:
+            notes.append(f"turns on a bonus of {g['name']} (counted; {o['noset']:+.1f} without it): "
+                         + "; ".join(g["texts"]) + (f" (not scored: {'; '.join(g['unscored'])})" if g["unscored"] else ""))
+        else:
+            notes.append(f"turns on a bonus of {g['name']}, not scored: " + "; ".join(g["texts"]))
+    if old and old.get("use_effect"):
+        notes.append("counted as lost: " + use_effect_text(old, d["ASSUMPTIONS"]))
+    if r.get("use_effect"):
+        notes.append("counted: " + use_effect_text(r, d["ASSUMPTIONS"]))
+    if old and effect_text(old, d["ASSUMPTIONS"]):
+        notes.append("counted as lost: " + effect_text(old, d["ASSUMPTIONS"]))
+    if effect_text(r, d["ASSUMPTIONS"]):
+        notes.append("counted: " + effect_text(r, d["ASSUMPTIONS"]))
+    for item, sign in ((r, 1), (old, -1)):
+        for e in summon_weapons(item):
+            if "summon:" + e["product"] in vals:
+                v = sign * summon_value(dict(effects=[e]), vals) + 0.0
+                notes.append(f"{e['product']} from {item['name']} counted at {v:+.1f}: "
+                             f"{vals['summon:' + e['product']]:+.1f} as your main hand, for "
+                             f"{min(1.0, e['lasts_s'] / e['cooldown_s']):.0%} of the time, 0 when worse")
+            else:
+                notes.append(f"{e['product']} from {item['name']} not counted: no complete main hand to compare")
+    if old and old.get("enchant"):
+        notes.append(f"counted as lost: your {ench_text(old['enchant'])} enchant "
+                     f"(about {item_score(W, old['enchant']):.1f}) stays on {old['name']}")
+    if r.get("enchant"):
+        notes.append(f"counted: its own {ench_text(r['enchant'])} enchant (about {item_score(W, r['enchant']):.1f})")
+    effect_notes = []
+    if o["set_loss"]:
+        loss = o["set_loss"]
+        score = " (scored)" if loss["stats"] else " (outside the score)"
+        effect_notes.append(f"loses a bonus of {loss['name']}: " + "; ".join(loss["texts"]) + score)
+    if "Shield spike damage" in tot:
+        effect_notes.append("gains Mithril Spike" if mithril_spike(r) else "loses Mithril Spike")
+        if not d["ASSUMPTIONS"]["SPIKE_PER_BLOCK"] or not spike_damage:
+            effect_notes.append("no calibrated spike damage in these inputs")
+    for item, other, label in ((old, r, "lost effects outside the score"), (r, old, "effects outside the score")):
+        effects = [line for line in (item or {}).get("unscored") or []
+                   if not (line == EYE_LINE and has_eye(item))
+                   if line not in ((other or {}).get("unscored") or []) and not MITHRIL_SPIKE.match(line)
+                   and not movement_line(line)]
+        effects += [f"part of {line}" for line in (item or {}).get("enchant_partial") or []
+                    if line not in ((other or {}).get("enchant_partial") or []) and not movement_line(line)]
+        if effects:
+            effect_notes.append(label + ": " + "; ".join(effects))
+    caveats = []
+    if tot.get("Cursed Murloc Eye"):
+        note = eye_note(d["ASSUMPTIONS"].get("MURLOC_SHARE", 0.))
+        caveats.append(note)
+        effect_notes.append(note)
+    if o["set_loss"] and o["set_loss"]["unscored"]:
+        caveats.append("Lost set effect outside score")
+    if g and g["unscored"]:
+        caveats.append("Gained set effect outside score")
+    if o["set_break"]:
+        caveats.append("Set threshold uncertain")
+    if r.get("use_effect") or (old and old.get("use_effect")):
+        caveats.append("Use effect averaged over pulls")
+    if any(e["kind"] != "none" and e["trigger"] not in ("equip", "use") for e in
+           [*(r.get("effects") or []), *((old or {}).get("effects") or [])]):
+        caveats.append("Procs counted at their rates")
+    caveats += unscored_caveats(r, old) + unscored_caveats(old or {}, r, lost=True)
+    if tot.get("Hit (1%)", 0.0) < 0:
+        if zero_misses:
+            caveats.append("Hit loss assumes no spare hit")
+        elif d["ASSUMPTIONS"]["OWN_MISS"] == 0:
+            caveats.append("Hit loss assumes no spare melee hit")
+    o["caveats"] = caveats + o.get("caveats_water", [])
+    notes.extend(effect_notes)
+    o["notes"] = notes
+    extras = list(effect_notes)
+    if o["nohit"] is not None:
+        extras.append(f"{o['nohit']:+.1f} with no hit cost")
+    if o["set_break"]:
+        extras.append(f"worst case {o['worst']:+.1f}")
+    if g:
+        score = f", {o['noset']:+.1f} without it" if o["noset"] is not None else ""
+        uns = f", outside the score: {'; '.join(g['unscored'])}" if g["unscored"] else ""
+        extras.append(f"turns on a bonus of {g['name']}{score}{uns}")
+    totals = [f"total {sc['label']} {o['delta'] + sc['value']:+.1f}" for sc in o["scenarios"]]
+    extras.extend(totals)
+    notes.extend(totals)
+    if o.get("water_note"):
+        extras.append(o["water_note"])
+        notes.append(o["water_note"])
+    o["extras"] = extras
+
+
 def evaluate_gear(m, data, d, pulls, *, general=True, inventory=None, options_only=False, score_swaps=None):
     """Evaluate legal inventory swaps. An encounter scorer can omit individual swaps with no finite score."""
     items = data.get("items") or {}
@@ -734,111 +840,11 @@ def evaluate_gear(m, data, d, pulls, *, general=True, inventory=None, options_on
                 chars2[kk] = chars[k]
     vals2 = score_swaps(m, d, pulls, swaps2, chars2, general=general) if swaps2 else {}
     for o in rows:
-        k, r, old, tot = o["key"], o["item"], o["old"], o["total"]
+        k = o["key"]
         o["nohit"], o["worst"], o["noset"] = vals2.get(k + ":nohit"), vals2.get(k + ":worst"), vals2.get(k + ":noset")
         if o["set_break"] and o["worst"] is None:
             o["worst"] = o["delta"]                     # nothing scored in the bonus; the note lists it
-        notes = []
-        if o["weapon"] is not None:
-            notes.append(f"weapon damage and speed {o['weapon']:+.1f} of it ({r['weapon']['min']}-{r['weapon']['max']} "
-                         f"at {r['weapon']['speed']} vs {old['weapon']['min']}-{old['weapon']['max']} at "
-                         f"{old['weapon']['speed']})")
-        if o["nohit"] is not None:
-            notes.append(f"loses {-tot['Hit (1%)']:g}% hit: {o['delta']:+.1f} if you are right at the hit cap, "
-                         f"{o['nohit']:+.1f} if you have that much to spare")
-        if o["set_break"]:
-            s = o["set_break"]
-            extra = f"; also unscored: {'; '.join(s['unscored'])}" if s.get("unscored") else ""
-            notes.append(f"may break {s.get('name')} ({s['pieces']} worn): worst case {o['worst']:+.1f} with its scored "
-                         f"bonuses lost{extra}")
-        g = o["set_gain"]
-        if g:
-            if o["noset"] is not None:
-                notes.append(f"turns on a bonus of {g['name']} (counted; {o['noset']:+.1f} without it): "
-                             + "; ".join(g["texts"]) + (f" (not scored: {'; '.join(g['unscored'])})" if g["unscored"] else ""))
-            else:
-                notes.append(f"turns on a bonus of {g['name']}, not scored: " + "; ".join(g["texts"]))
-        if old and old.get("use_effect"):
-            notes.append("counted as lost: " + use_effect_text(old, d["ASSUMPTIONS"]))
-        if r.get("use_effect"):
-            notes.append("counted: " + use_effect_text(r, d["ASSUMPTIONS"]))
-        if old and effect_text(old, d["ASSUMPTIONS"]):
-            notes.append("counted as lost: " + effect_text(old, d["ASSUMPTIONS"]))
-        if effect_text(r, d["ASSUMPTIONS"]):
-            notes.append("counted: " + effect_text(r, d["ASSUMPTIONS"]))
-        for item, sign in ((r, 1), (old, -1)):
-            for e in summon_weapons(item):
-                if "summon:" + e["product"] in vals:
-                    v = sign * summon_value(dict(effects=[e]), vals) + 0.0
-                    notes.append(f"{e['product']} from {item['name']} counted at {v:+.1f}: "
-                                 f"{vals['summon:' + e['product']]:+.1f} as your main hand, for "
-                                 f"{min(1.0, e['lasts_s'] / e['cooldown_s']):.0%} of the time, 0 when worse")
-                else:
-                    notes.append(f"{e['product']} from {item['name']} not counted: no complete main hand to compare")
-        if old and old.get("enchant"):
-            notes.append(f"counted as lost: your {ench_text(old['enchant'])} enchant "
-                         f"(about {item_score(W, old['enchant']):.1f}) stays on {old['name']}")
-        if r.get("enchant"):
-            notes.append(f"counted: its own {ench_text(r['enchant'])} enchant (about {item_score(W, r['enchant']):.1f})")
-        effect_notes = []
-        if o["set_loss"]:
-            loss = o["set_loss"]
-            score = " (scored)" if loss["stats"] else " (outside the score)"
-            effect_notes.append(f"loses a bonus of {loss['name']}: " + "; ".join(loss["texts"]) + score)
-        if "Shield spike damage" in tot:
-            effect_notes.append("gains Mithril Spike" if mithril_spike(r) else "loses Mithril Spike")
-            if not d["ASSUMPTIONS"]["SPIKE_PER_BLOCK"] or not spike_damage:
-                effect_notes.append("no calibrated spike damage in these inputs")
-        for item, other, label in ((old, r, "lost effects outside the score"), (r, old, "effects outside the score")):
-            effects = [line for line in (item or {}).get("unscored") or []
-                       if not (line == EYE_LINE and has_eye(item))
-                       if line not in ((other or {}).get("unscored") or []) and not MITHRIL_SPIKE.match(line)
-                       and not movement_line(line)]
-            effects += [f"part of {line}" for line in (item or {}).get("enchant_partial") or []
-                        if line not in ((other or {}).get("enchant_partial") or []) and not movement_line(line)]
-            if effects:
-                effect_notes.append(label + ": " + "; ".join(effects))
-        caveats = []
-        if tot.get("Cursed Murloc Eye"):
-            note = eye_note(d["ASSUMPTIONS"].get("MURLOC_SHARE", 0.))
-            caveats.append(note)
-            effect_notes.append(note)
-        if o["set_loss"] and o["set_loss"]["unscored"]:
-            caveats.append("Lost set effect outside score")
-        if g and g["unscored"]:
-            caveats.append("Gained set effect outside score")
-        if o["set_break"]:
-            caveats.append("Set threshold uncertain")
-        if r.get("use_effect") or (old and old.get("use_effect")):
-            caveats.append("Use effect averaged over pulls")
-        if any(e["kind"] != "none" and e["trigger"] not in ("equip", "use") for e in
-               [*(r.get("effects") or []), *((old or {}).get("effects") or [])]):
-            caveats.append("Procs counted at their rates")
-        caveats += unscored_caveats(r, old) + unscored_caveats(old or {}, r, lost=True)
-        if tot.get("Hit (1%)", 0.0) < 0:
-            if zero_misses:
-                caveats.append("Hit loss assumes no spare hit")
-            elif d["ASSUMPTIONS"]["OWN_MISS"] == 0:
-                caveats.append("Hit loss assumes no spare melee hit")
-        o["caveats"] = caveats + o.get("caveats_water", [])
-        notes.extend(effect_notes)
-        o["notes"] = notes
-        extras = list(effect_notes)
-        if o["nohit"] is not None:
-            extras.append(f"{o['nohit']:+.1f} with no hit cost")
-        if o["set_break"]:
-            extras.append(f"worst case {o['worst']:+.1f}")
-        if g:
-            score = f", {o['noset']:+.1f} without it" if o["noset"] is not None else ""
-            uns = f", outside the score: {'; '.join(g['unscored'])}" if g["unscored"] else ""
-            extras.append(f"turns on a bonus of {g['name']}{score}{uns}")
-        totals = [f"total {sc['label']} {o['delta'] + sc['value']:+.1f}" for sc in o["scenarios"]]
-        extras.extend(totals)
-        notes.extend(totals)
-        if o.get("water_note"):
-            extras.append(o["water_note"])
-            notes.append(o["water_note"])
-        o["extras"] = extras
+        _describe_option(o, vals, W, d, spike_damage, zero_misses)
     return dict(weights=W, survival_weights=W_surv, rows=rows, hit_up=hit_up, hit_down=hit_down, hit_note=hit_note,
                 unusable=unusable, no_slot=no_slot, no_shield=no_shield, incomplete_weapons=incomplete_weapons,
                 unknown_shields=unknown_shields)
