@@ -222,6 +222,15 @@ class FitAndReplay(unittest.TestCase):
         self.assertEqual(ih.healer_on("2026-12-15T01:00:00"), ih.GROUP_HEALER)
         self.assertGreater(ih.GROUP_HEALER.mend, 0)
 
+    def test_older_pulls_replay_the_healers_earlier_renew_rate(self):
+        self.assertEqual(ih.healer_on("2026-12-01T20:00:00").hot_chance, ih.EARLIER_HOT_CHANCE)
+        self.assertEqual(ih.healer_on("2026-12-08T20:00:00").hot_chance, ih.GROUP_HEALER.hot_chance)
+        self.assertGreater(ih.GROUP_HEALER.hot_chance, ih.EARLIER_HOT_CHANCE)
+
+    def test_hot_chance_is_fitted_on_the_newest_pulls(self):
+        rows = [dict(self.sample(), start=f"2026-12-{d:02d}T00:00:00") for d in range(1, 6)]
+        self.assertEqual([r["start"][8:10] for r in ih.recent_rows(list(reversed(rows)), 2)], ["04", "05"])
+
 
 class LowestHealthFirst(unittest.TestCase):
     """pull_sim_report.pick: lowest health first, then damage taken, then threat (Chris, 14 December 2026)."""
