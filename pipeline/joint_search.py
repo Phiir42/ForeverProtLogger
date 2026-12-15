@@ -69,6 +69,8 @@ def cases(setup, summary, fight, rival):
 
 
 def play(cases_, label, order, reserve, runs, seed=0, delay=0):
+    """Play one order on every case with runs trials each and return its means: damage taken, length, swings, threat
+    and damage per second, time at risk, mana paid and left, refunds and one example cast list. Every enemy must die."""
     spells = cases_[0][0].spells
     policy = replay.policy_for(order, reserve, spells)
     if ps.BULWARK in order:
@@ -93,6 +95,11 @@ def play(cases_, label, order, reserve, runs, seed=0, delay=0):
 
 
 def search(ch, summary, band, runs, rival, ready, seed=0):
+    """Search items and orders together for one pack band: every loadout from loadouts with every candidate order
+    (and Templar's Bulwark at the start, middle or end of a median pull when ready), on the same random streams.
+    Returns the best row, the best per item, the best order with each spell left out, the skipped items and the
+    number of rows played. Raises ValueError when leaving out Holy Strike, Consecration or Bulwark beats the survival
+    threshold."""
     fight = dict(ch.fight, **summary["fight"])
     fight.update(N_MOBS=summary["mobs"], MOB_ARMOR=rt.af.mob_armor(fight["MOB_LVL"]),
                  BEHIND=ch.model.SCENARIOS[1][1]["BEHIND"] if band == "1 attacker" else ch.model.FIGHT["BEHIND"])

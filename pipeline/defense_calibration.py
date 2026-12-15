@@ -314,6 +314,10 @@ def _ready(starts, t, cooldown):
 
 
 def match_attacks(attacks, effects, counts, contacts=()):
+    """Count proc trials and matches in counts for one session's incoming attacks. An attack within 60 ms of another
+    is skipped, because the effect it caused cannot be told apart. A trial matches when the effect occurs within 60
+    ms after the attack. Reckoning on a block, Shield Specialization, Krol'dok Resolve and Ogre Dominance trials are
+    split by whether their internal cooldown was over."""
     # Native timestamps have millisecond precision, including at the 60 ms boundary.
     attacks = sorted(attacks, key=lambda a: a[0])
     stamps = [round(a[0] * 1000) for a in attacks]
@@ -364,6 +368,9 @@ def match_attacks(attacks, effects, counts, contacts=()):
 
 
 def load(guid, root=ROOT):
+    """The cached defense.json for this character. An older cache version keeps its sessions under legacy_sessions,
+    out of the estimates until a rescan of the same log replaces them. Empty when the file is missing, unreadable or
+    another character's."""
     try:
         state = json.loads((root / "defense.json").read_text(encoding="utf8"))
         if state.get("guid") != guid:
@@ -500,6 +507,8 @@ def report(counts, rows, pending=0):
 
 
 def refresh(cfg, root=ROOT):
+    """Scan every combat log whose size or modification time changed, then write defense.json and defense-
+    validation.md under root. A log that changes during its scan is left for the next refresh."""
     from build_item_scores import write_atomic
     guid = cfg["character"]["guid"]
     cached = load(guid, root)

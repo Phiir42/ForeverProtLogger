@@ -48,6 +48,8 @@ def attach_reads(records, pulls):
 
 
 def recent_readings(pulls):
+    """Report lines on the addon's recent pull diagnostics: the party threat checks and, per pull, what the client
+    let the rotation display read. These rows describe client access and never count as forecasts."""
     from datetime import datetime
     lines = ["", "## Recent combat diagnostics", "",
              "The addon keeps up to 20 pulls across the account, including fights outside the forecast zone. "
@@ -144,6 +146,8 @@ def recent_readings(pulls):
 
 
 def read_report(records):
+    """Report lines counting, for each combat read the addon tries, the matched forecasts where the client returned a
+    plain value, a hidden one, both, or nothing."""
     samples = [r["reads"] for r in records if isinstance(r.get("reads"), dict)]
     lines = ["", "## Combat readings", ""]
     if not samples:

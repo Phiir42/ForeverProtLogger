@@ -134,6 +134,9 @@ def reproducible(row):
 
 
 def audit(rows):
+    """Check the recorded enemy health against your damage on every pull: whether replaying the damage kills each
+    enemy when the log says it died, the health corrections that changed that, and how many swings a 10% faster kill
+    would have saved. Raises ValueError when the scheduled death and the direct damage sum disagree."""
     skipped = Counter()
     errors, saved, relative = [], [], []
     later = swings = kills = 0

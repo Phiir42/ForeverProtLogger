@@ -583,6 +583,8 @@ def _ledger(pull, trace, period=None):
 
 
 def audit(pull, trace):
+    """The mana audit of one replayed pull: each cast's payment against the recorded mana, the five-second rule
+    transitions, mana-short issues, regeneration windows, affordability, pair budgets and recovery replays."""
     rows, costs, checks, free_casts, _ = _ledger(pull, trace)
     events, gaps, transitions = [], [], []
     last_payment = last_native = trace["carry_in"]["last_spend"]

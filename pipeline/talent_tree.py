@@ -40,6 +40,9 @@ def budgets(level, saved, legacy):
 
 
 def tree(talents):
+    """The saved talent tree as {talent name: node}, after checking it against Forever's Paladin layout: point
+    totals, every node's tab, row and rank limit, the six modeled talents and Holy Shield present, and a legal
+    arrangement. Raises ValueError otherwise."""
     if (not isinstance(talents, dict)
             or any(type(talents.get(k)) is not int or talents[k] < 0 for k in ("points", "unspent"))
             or talents["points"] + talents["unspent"] > 51):
@@ -73,6 +76,8 @@ def tree(talents):
 
 
 def legal(nodes, ranks):
+    """Whether ranks is a legal arrangement of nodes: every rank within its limit, five points in a tab per row
+    before the next row, at most 51 points, and each talent's prerequisite filled."""
     if ranks.keys() != nodes.keys():
         return False
     rows = {}

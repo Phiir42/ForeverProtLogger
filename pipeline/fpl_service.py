@@ -380,6 +380,9 @@ def end_stale_watcher():
 
 
 def serve(update_code=True):
+    """Run until the process ends: every CHECK_S seconds look for new code on the upstream branch (update), and keep
+    the refresh watcher running. A failed update check is logged and retried; a busy checkout is retried in two
+    minutes."""
     lower_priority()
     note("Service started.")
     end_stale_watcher()
