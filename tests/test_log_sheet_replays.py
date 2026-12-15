@@ -200,6 +200,21 @@ class RecordedPrices(unittest.TestCase):
 
 
 class WeaponAndSwings(unittest.TestCase):
+    def test_native_weapon_slot_preserves_empty_earlier_slots(self):
+        self.assertEqual(lsr.main_hand(dict(items=[0] * 15 + [279886, 275051])), 279886)
+        self.assertIsNone(lsr.main_hand(dict(items=[123])))
+        self.assertIsNone(lsr.main_hand({}))
+
+    def test_haste_needs_a_matching_weapon_period(self):
+        fast = 1.9 / 1.15
+        self.assertEqual(lsr.weapon_timing(279886, 1.903), (1.9, 1.9))
+        self.assertEqual(lsr.weapon_timing(279886, 1.658), (1.9, fast))
+        self.assertEqual(lsr.weapon_timing(279886, 1.903, [1.65]), (1.9, 1.9))
+        self.assertEqual(lsr.weapon_timing(279886, 1.903, [1.65, 1.66, 1.9]), (1.9, fast))
+        self.assertEqual(lsr.weapon_timing(279886, 1.658, [1.90, 1.91]), (1.9, 1.9))
+        self.assertEqual(lsr.weapon_timing(17719, None), (2.2, 2.2))
+        self.assertEqual(lsr.weapon_timing(1, 1.65), (1.65, 1.65))
+
     def test_white_range(self):
         pulls = [dict(outgoing_white=dict(bases=list(range(100, 110))))]
         self.assertEqual(lsr.white_range(pulls), (99.0, 110.0))

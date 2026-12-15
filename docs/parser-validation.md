@@ -9,6 +9,44 @@ The latest comparisons appear first. The [archive index](#archive-index) lists e
 - [12 December 2026](validation/2026-12-12.md)
 - [8 to 11 December 2026](validation/2026-12-08-to-11.md)
 
+## Reconstructed weapon timing, 15 December 2026
+
+In 1,216 log-only replays the template supplied a 2.2 second weapon
+regardless of the recorded main hand. Dividing the observed swing interval
+by that base gave at least 1% spell haste on 523 pulls. Slot 16 of the
+boss combatant records identifies seven weapons. The counts beside
+`WEAPON_SECONDS` in `pipeline/log_sheet_replays.py` give the gaps within
+30 ms of each nominal speed and of that speed divided by 1.15. For item
+17039 the hasted peak is clear but the base speed remains an inference.
+Weapon changes between boss records can be missed.
+
+For each known weapon, two or more intervals matching one period and
+outnumbering matches for the other take precedence over the group
+median. These cutoffs are judgements. The resulting estimate applied
+15% haste on 363 pulls. Check it against successive successful spells
+in `HASTED_GCD` spaced strictly between 1.2 and 1.6 seconds. This window
+selects closely spaced casts and allows some delay after readiness.
+The check covers 507 pairs in 355 pulls. The template estimate was
+within 50 ms for 155 pairs, the item and group median for 414, and
+the item with individual pull timing for 437. Mean absolute timing
+error fell from 144.34 to 24.59 ms. The spells did not set swing speed.
+
+| Mean absolute error per pull, 200 trials | Template | By item and group | With individual timing |
+|---|---:|---:|---:|
+| White swing count | 0.761 | 0.739 | 0.654 |
+| White damage | 149.55 | 149.13 | 144.57 |
+| Holy Strike damage | 39.75 | 41.62 | 41.60 |
+| Total damage dealt | 244.14 | 244.15 | 241.22 |
+| Modeled threat | 519.22 | 519.45 | 515.64 |
+| Melee damage taken | 144.27 | 144.22 | 143.97 |
+| Ending mana, 1,016 comparable pulls | 62.15 | 62.12 | 62.14 |
+
+White swing counts remained 1.11% low. Total white damage bias grew
+from +0.20% to +1.06%, despite the smaller average absolute errors.
+Holy Strike's weapon normalization still uses estimated attack power.
+The log-only replay uses recorded movement and swing timing, so these
+results cannot establish predictive accuracy for different equipment.
+
 ## Paired priority trials, 15 December 2026
 
 On 66 Maraudon pulls in 11 groups with 30 seeds per order, the median

@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-12-15: Swing timing in older combat logs
+
+Log-only replays use the recorded main hand and measured swing intervals
+to estimate haste. The template weapon no longer determines haste for
+older characters with a known weapon or measurable swing interval.
+
 ## 2026-12-15: Paired threat comparisons
 
 The PC priority report estimates the uncertainty in relative threat by

@@ -14,7 +14,7 @@ on itself:
   hit            the smallest value whose predicted white misses come closest to the counted ones
   crit           share of white swings that crit, less the model's level term
   block value    the commonest amount a partial block took off
-  weapon         the range of the landed white swings before armor; the swing time from the gaps between swings
+  weapon         white swing range before armor, with intervals grouped by main hand and level
   costs          price the recorded rank first, then use other pulls for missing or ambiguous costs
   passive mana   small gains inside the five-second rule in nearby pulls, separate from Mana Well
   Retribution    mean damage per hit less the model's spell power term
@@ -53,9 +53,20 @@ import pull_sim as ps
 from pull_rules import GRAVE_DAMAGE, LEVEL_CRIT_PER_POINT
 from forever_prot_weights_model import ENEMY_CRIT_LEVEL, enemy_crit
 
-# The log's attack power runs 209 above the game's: every export's log_attack_power_offset from 8 to 13 December
-# (13 exports, white swings and snapshots agree).
+# The 13 exports from 8 to 13 December measured 209 with Sacrificial Sword.
+# Applying that difference to unidentified and earlier weapons is an assumption.
 AP_OFFSET = 209
+# Native main-hand slot 16. Each comment gives adjacent gaps within 30 ms
+# of base speed and of base speed / 1.15 across 1,216 historical pulls.
+WEAPON_SECONDS = {
+    15445: 2.9,   # 567 and 2
+    271216: 2.6,  # 2,709 and 592
+    15213: 2.4,   # 570 and 619
+    17039: 2.4,   # 5 and 721, inferred from the hasted interval
+    10823: 2.2,   # 1,528 and 1,575
+    279886: 1.9,  # 2,488 and 848, confirmed by snapshot 188
+    17719: 2.2,   # 27 and 0, confirmed by snapshot 192
+}
 # Class tuning of 4 December (config/constants.yaml patches): Seal of Fury, Judgement of Fury and Holy Shield did
 # about 18% more ("about 18% lower" after it), Righteous Fury added 33% to all threat (80% after), Improved
 # Righteous Fury took 3% a rank (4% after). Light's Fury held 0.435 of each seal hit (median of 1,039 grants in
@@ -343,13 +354,38 @@ def white_range(pulls):
     return xs[0] - pad, xs[-1] + pad
 
 
+def main_hand(record):
+    items = record.get("items") or ()
+    return items[15] if len(items) >= 16 else None
+
+
+def swing_gaps(trace):
+    """Exclude simultaneous extra attacks and long breaks in melee."""
+    times = sorted(e["t"] for e in trace["melee"] if e.get("event", "").startswith("SWING"))
+    return [b - a for a, b in zip(times, times[1:]) if 0.8 < b - a < 5]
+
+
 def swing_seconds(traces):
     """Median gap between your consecutive white swings of 0.8 to 5 s, or None under 10 gaps."""
-    gaps = []
-    for trace in traces:
-        times = sorted(e["t"] for e in trace["melee"] if e.get("event", "").startswith("SWING"))
-        gaps += [b - a for a, b in zip(times, times[1:]) if 0.8 < b - a < 5]
+    gaps = [gap for trace in traces for gap in swing_gaps(trace)]
     return statistics.median(gaps) if len(gaps) >= 10 else None
+
+
+def weapon_timing(item, interval, gaps=()):
+    """Return base and effective seconds. An unknown weapon supplies no evidence for spell haste."""
+    base = WEAPON_SECONDS.get(item)
+    if base is None:
+        return interval, interval
+    # A 30 ms tolerance is a judgement for timestamp noise. Only the
+    # 15% haste of Warchief's Blessing has a measured GCD reduction.
+    hasted = base / 1.15
+    # Two matching gaps is a judgement. A single parry can shorten an
+    # interval. Use the group median when the pull is short or ambiguous.
+    plain = sum(abs(g - base) <= .030 for g in gaps)
+    fast = sum(abs(g - hasted) <= .030 for g in gaps)
+    if max(plain, fast) >= 2 and plain != fast:
+        return base, hasted if fast > plain else base
+    return base, hasted if interval and abs(interval - hasted) <= .030 else base
 
 
 def native_costs(pulls):
@@ -484,6 +520,9 @@ def pull_setup(template, ch, m, ranks, trace, cond, lp, speed, dual):
     if levels:
         fight["MOB_LVL"] = Counter(levels).most_common(1)[0][0]
     base = replay.event_setup(ch, fight)
+    raw_speed, speed = weapon_timing(main_hand(lp["_record"]), speed, swing_gaps(trace))
+    if raw_speed:
+        base = replace(base, char=dict(base.char, W_SPEED=raw_speed))
     values = dict(base.values)
     talents = talent_values(ranks, template.reckoning_block)
     if m["block_value"]:
@@ -533,7 +572,10 @@ def group_rows(template, path, level, group, sessions, runs, seed=0, row_for=Non
     record = group[0]["_record"]
     first, _, _ = template.character(level, record, group, cast_ids, dual)
     traces = observations.extract_timelines(pairs, consts, [str(path)], spellbook_snapshots=[first.snap])
-    speed = swing_seconds([traces[s["log"], s["index"]] for s, _ in pairs])
+    weapon_traces = defaultdict(list)
+    for s, lp in pairs:
+        weapon_traces[main_hand(lp["_record"])].append(traces[s["log"], s["index"]])
+    speeds = {item: swing_seconds(group_traces) for item, group_traces in weapon_traces.items()}
     conds = {lp["index"]: rotation_conditions.conditions(traces[s["log"], s["index"]], s, lp, first.snap, consts,
                                                          addon_pulls=[], buff_info=template.db.get("buff_info", {}))
              for s, lp in pairs}
@@ -554,6 +596,7 @@ def group_rows(template, path, level, group, sessions, runs, seed=0, row_for=Non
             # rotation_conditions credits the Mana Well when its tooltip's amount shows; at other levels the
             # amount is the session's recurring tick.
             cond.update(camp_mana_per_second=well / 5, camp_mp5=well)
+        speed = speeds[main_hand(lp["_record"])]
         setup, encounter, start, casts = pull_setup(template, ch, m, ranks, trace, cond, lp, speed, dual)
         if trace["start"] >= rotation_cumulative.FURY_TUNING:
             # As prepared_pulls: an enemy's Light's Fury share comes from earlier pulls in the zone at its level.

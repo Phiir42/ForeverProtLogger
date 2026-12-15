@@ -1077,9 +1077,14 @@ the applicable talent discount take precedence over a session estimate for verif
 spells. Cast-time spells use their full price. See the
 [comparison with recorded payments](parser-validation.md#archived-mana-income-and-prices-15-december-2026).
 
-`pipeline/log_sheet_replays.py` replays dungeon pulls from combat logs that have no addon record, with the
-character sheet read from the log's COMBATANT_INFO lines and the stats the log does not give measured from the
-other pulls of the same session at the same level. `--template` is a whole-snapshot export whose tooltips and
+`pipeline/log_sheet_replays.py` replays dungeon pulls from combat logs that have no addon record. It
+reads the character sheet from COMBATANT_INFO and estimates missing stats from other pulls of
+the same session at the same level. For known main-hand items, two or more matching gaps
+between white swings can identify normal or hasted timing within a pull. Short or ambiguous
+pulls use the median interval for that item, level and log. The combatant record can miss a
+swap between bosses. Spell haste inferred this way is an estimate, not a buff observation.
+
+`--template` is a whole-snapshot export whose tooltips and
 spellbook give ability damage and ranks, `--sv` the SavedVariables that hold its snapshot, `--logs` the combat
 logs, `--zones` the zones to keep (the dungeon history's unless given), `--min-group` the fewest pulls at one level
 a session needs (6), `--history` the dungeon history that names the dual wielding enemies, `--runs` the trials
