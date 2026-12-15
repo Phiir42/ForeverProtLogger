@@ -386,10 +386,11 @@ def fit(rows, lookback=LOOKBACK, threshold=THRESHOLD):
     sizes = dict({k: len(v) for k, v in s.items()}, mend=len(m["size"]))
     if healer.hot > 0:
         recent = recent_rows(rows)
+        newest = {id(r) for r in recent}
         since = min((r["start"] for r in mending_rows(rows)), default=None)
         sizes.update(hot_since=recent[0]["start"] if recent else None,
-                     earlier_hot_chance=fit_hot_chance([r for r in rows if id(r) not in {id(x) for x in recent}],
-                                                       healer, mend_since=since))
+                     earlier_hot_chance=fit_hot_chance([r for r in rows if id(r) not in newest], healer,
+                                                       mend_since=since))
         healer = replace(healer, hot_chance=fit_hot_chance(recent, healer, mend_since=since))
     return healer, sizes
 
