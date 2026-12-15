@@ -58,12 +58,15 @@ described by [Diátaxis](https://diataxis.fr/) and GitHub's
 | `docs/user-guide.md` | What the addon shows in game, its commands and what it records. |
 | `docs/pc-tools.md` | Every script: what it does, its flags, how to run it. |
 | `docs/addon-design.md`, `docs/savedvariables-schema.md`, `docs/model/` | How the addon, its saved data and the model work. |
-| `docs/findings.md`, `docs/parser-validation.md` | Observations of the client and measurements against the logs, dated. |
+| `docs/findings.md`, `docs/parser-validation.md`, `docs/validation/` | Client observations, current measurements and dated validation archives. |
 | `CHANGELOG.md` | What changed for someone using the addon or scripts, per version. |
 | `workflow/HANDOFF.md` | Open work only. An entry is removed when its work is merged or settled. |
 | `workflow/IN_GAME_CHECKS.md` | Behavior tested in the mock that still needs a look on the client. |
 
 - A fact is written in one document and linked from the others.
+- Put new measurements in [parser validation](parser-validation.md). When moving earlier results to the
+  [archive](parser-validation.md#archive-index), link directly to the new location and keep the original
+  fragment as a named anchor in the index. The documentation link test checks internal Markdown links.
 - The changelog follows [Keep a Changelog](https://keepachangelog.com/en/2.0.0/): newest version first, one
   entry per version with its date, changes grouped by kind, written for a reader and not copied from commit
   messages. Test counts, file lists and what was verified belong in the commit or pull request.
@@ -112,5 +115,4 @@ such call; on those, the pull ran 236,900 lines and 877 KB on 10 December (`9595
   by event for "Encounter trials" and "Dungeon alternatives". Moving the first group to the pull simulator
   changes results and needs its own comparison on recorded runs.
 - `CHANGELOG.md` entries before 0.5.8 run to several thousand characters each, longer than the rule above allows.
-- `docs/parser-validation.md` has about 120 dated sections in one file.
 - `pipeline/parse_combatlog.py`, `pipeline/rotation_report.py` and `model/pull_sim.py` exceed 1,000 lines.

@@ -44,7 +44,7 @@ Run `.\.venv\Scripts\python.exe pipeline\pull_sim_report.py --validate --swing-c
 with the new export. Compare normal rolls with known outcomes and record
 the discrepancy by mechanic in [parser validation](../docs/parser-validation.md).
 Keep current gear and order comparisons independent of observed outcomes.
-Repeat the [large-pack check](../docs/parser-validation.md#large-pack-priority-14-december-2026)
+Repeat the [large-pack check](../docs/validation/2026-12-14.md#large-pack-priority-14-december-2026)
 on an at-level run.
 
 Run `.\.venv\Scripts\python.exe pipeline\mana_probe.py > inputs\mana-probe.json`.
@@ -63,7 +63,7 @@ their remaining checks against the current checkout.
 
 - **Swings from behind (Claude Code, branch `claude/swings-from-behind`, 11 Dec).** An enemy outside your front
   180 degrees is never dodged, parried or blocked
-  ([evidence](../docs/parser-validation.md#enemy-swings-from-behind-2026-12-11)). The parser places each swing
+  ([evidence](../docs/validation/2026-12-08-to-11.md#enemy-swings-from-behind-2026-12-11)). The parser places each swing
   (`incoming_arc`), the export writes `FIGHT.BEHIND` and takes the block bonuses from the talent tooltips, the
   model and `pull_sim.py` take the share from behind out of dodge, parry and block, and the built-in `HS_BLOCK`,
   `REDOUBT` (0.30) and `SPIKE_PER_BLOCK` (1.11) are pooled again. Self-reviewed by Claude Code; no Codex review.
@@ -161,7 +161,7 @@ their remaining checks against the current checkout.
   temporary weapon enchant. The source of the extra 22 points is still unknown.
   Future exports pair the addon's Holy reading with the native log reading.
 - Verify the bank item locations against the next scan. The PC report now lists saved bag and bank items.
-- Check [Ogre Dominance](../docs/parser-validation.md#ogre-dominance-triggers-14-december-2026)
+- Check [Ogre Dominance](../docs/validation/2026-12-14.md#ogre-dominance-triggers-14-december-2026)
   on more at-level pulls before replacing the buildup estimate in gear scores.
 - **Values that still count hits under listed auras.** `parse_combatlog.py` sums every hit, so its per-ability
   summaries (`log_summary`) count hits on mobs under the auras listed in `constants.yaml` (`target_effects`):
@@ -217,10 +217,10 @@ their remaining checks against the current checkout.
 `model/pull_sim.py`, `pipeline/pull_sim_report.py`, `tests/test_pull_sim.py` and
 [the model doc](../docs/model/pull-simulator.md) are on `master` (PR 74). No Lua change. Self-reviewed by Claude
 Code; no Codex review. The comparison with the logs is in
-[parser validation](../docs/parser-validation.md#pull-simulator-against-the-logs-2026-12-11).
+[parser validation](../docs/validation/2026-12-08-to-11.md#pull-simulator-against-the-logs-2026-12-11).
 
 Branch `claude/neutral-attackers` from `0d25031` makes the parser take creatures with the neutral reaction bit
-for enemies ([evidence](../docs/parser-validation.md#creatures-with-the-neutral-reaction-bit-2026-12-11)). On the
+for enemies ([evidence](../docs/validation/2026-12-08-to-11.md#creatures-with-the-neutral-reaction-bit-2026-12-11)). On the
 PC after it merges:
 
 - Exports in `inputs/` written before it carry no `selection.pull_rules`. Their attacker counts and lengths are
@@ -263,7 +263,7 @@ Open, in the order they matter for the rotation advice:
    Totem (a replay repeats its logged attacks). Krol'dok and Badlands have no export with a matching log.
    The rate model and `encounter_scores.py` do not know dual wielding enemies; the simulator does.
    `sim_errors.py` still lists Sandfury Shadowhunter crits and Consecration on one attacker
-   ([parser validation](../docs/parser-validation.md#simulator-error-by-mechanic-and-group-13-december-2026)).
+   ([parser validation](../docs/validation/2026-12-13.md#simulator-error-by-mechanic-and-group-13-december-2026)).
 8. The model's built-in `HS_BLOCK` and `REDOUBT` are the tooltips' 0.30 and `SPIKE_PER_BLOCK` is pooled with
    hidden blocks; `BEHIND` and `SPIKE_PER_BLOCK` were counted without neutral attackers.
 

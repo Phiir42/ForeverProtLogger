@@ -478,7 +478,7 @@ The simulator subtracts the active rank's armor before testing the learned ranks
 
 - The rotation search checks both Holy Strike and Consecration when it restores an
   ability in a tie. An order that fails the cumulative check cannot replace the addon
-  table. The [five-or-more attacker comparison](docs/parser-validation.md#large-pack-priority-14-december-2026)
+  table. The [five-or-more attacker comparison](docs/validation/2026-12-14.md#large-pack-priority-14-december-2026)
   gives the resulting priority and the effect of each removal.
 
 ## 2026-12-14: consistent gear comparisons
@@ -1695,7 +1695,7 @@ and allocates 824 KB instead of 949 KB. These are mock counts, not frame time on
 - The addon records how long before combat it last read a cached buff list. Closing the bank before the delayed scan, or reading zero bank containers, preserves the last inventory.
 - The exporter uses per-swing armor and aura observations to measure Improved Righteous Fury. It reconstructs main-hand oil changes from snapshot tooltips and native enchant events and retains native spell-power readings for older pulls.
 - Stat weights use the recorded Holy crit chance. Consecration uses measured damage on targets beyond the first four when enough ticks are available.
-- Gear scoring includes Krol'dok Resolve healing measured in the selected zone. Removing a set piece applies each known bonus at the actual piece threshold. The gear report labels projections that pair a newer character sheet with combat from a different level. [Zul'Farrak measurements](docs/parser-validation.md#zulfarrak-replay-on-9-december)
+- Gear scoring includes Krol'dok Resolve healing measured in the selected zone. Removing a set piece applies each known bonus at the actual piece threshold. The gear report labels projections that pair a newer character sheet with combat from a different level. [Zul'Farrak measurements](docs/validation/2026-12-08-to-11.md#zulfarrak-replay-on-9-december)
 
 ## 0.3.1 (2026-12-09)
 
@@ -1703,7 +1703,7 @@ and allocates 824 KB instead of 949 KB. These are mock counts, not frame time on
 - `--combatant` reads boss stats, talents, and gear. The parser handles environmental damage to pets and keeps it out of pull metrics. All 19 archived logs parsed, covering 1,215 pulls and 173 player boss records. Default output on the 18 previously readable logs matched the prior version except for the generation timestamp.
 - The exporter recognizes lower spell ranks and uses the same uncertainty to select, weight, and report a coefficient. On the 17 matched Zul'Farrak pulls the combined Seal of Fury coefficient changed from 0.0878 to 0.0834. Buff comparisons include the player's own stat buffs.
 - `fpl_export.py --list-snapshots` lists the saved gear history and recorded pull counts. If the latest gear has no pulls, the exporter can suggest an eligible earlier snapshot. The exporter and threat analysis search both the active log folder and the configured Warcraft Logs archive.
-- Matched boss pulls now compare the recorded boss stats with the selected character sheet. A rank-controlled check of boss swings puts the Improved Righteous Fury mitigation change between the 1 and 5 December runs. The sample counts and calculation are in [parser validation](docs/parser-validation.md#december-tuning-in-the-archived-logs).
+- Matched boss pulls now compare the recorded boss stats with the selected character sheet. A rank-controlled check of boss swings puts the Improved Righteous Fury mitigation change between the 1 and 5 December runs. The sample counts and calculation are in [parser validation](docs/validation/2026-12-08-to-11.md#december-tuning-in-the-archived-logs).
 - The threat fit separates Righteous Fury states and omits intervals with known Salvation or a change of either buff. Event lookup in the lag scan uses sorted timestamps. The data on disk still predates continuous sampling.
 - Gear scores account for Mithril Spike changes, set thresholds at the current equipped count, and the miss rates in the inputs. Incomplete weapon comparisons are listed separately. Swap reruns compute only the Stamina weight needed to express the result. The model's no-argument output is unchanged.
 

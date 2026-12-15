@@ -1,7 +1,7 @@
 # Rotation advice when Forever hides mana
 
 Research proposal, 13 December 2026. The [client observations](../findings.md#mana-and-spell-usability-13-december-2026)
-confirm that spell usability can remain readable. The [log comparison](../parser-validation.md#mana-thresholds-and-swift-judgement-13-december-2026)
+confirm that spell usability can remain readable. The [log comparison](../validation/2026-12-13.md#mana-thresholds-and-swift-judgement-13-december-2026)
 tests the potential benefit of additional checks. The [passive recorder](../savedvariables-schema.md#mana-affordability)
 collects evidence for the [offline comparison](../pc-tools.md#mana-affordability-mana_probepy).
 The live rotation does not use these extra checks.
