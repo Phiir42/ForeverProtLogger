@@ -1036,7 +1036,8 @@ def complete_profiles(result, character, enemies=None, sessions=None, *, cumulat
     for label, band in bands.items():
         selected = live_encounters.choice(band)
         order = list(selected["priority"])
-        tested = (band.get("event") or {}).get("hammer")
+        checks = band.get("event") or band.get("checks") or {}
+        tested = checks.get("hammer")
         if HAMMER in character.spells and HAMMER not in order and not (tested and tested["rejected"]):
             # Last, so it never displaces a measured ability, and left out where the finite health
             # comparison found that its cast raises damage taken past the survival tolerance.
@@ -1047,7 +1048,7 @@ def complete_profiles(result, character, enemies=None, sessions=None, *, cumulat
                                               model_mobs=band["mobs"])
             profiles[name] = dict(base, priority=order, reserve=selected["reserve"])
             # Where Exorcism goes when the target is Undead or Demon (live_encounters.exorcism_check).
-            exorcism = (band.get("event") or {}).get("exorcism")
+            exorcism = checks.get("exorcism")
             if exorcism and exorcism["place"] and EXORCISM in character.spells:
                 profiles[name]["exorcism"] = exorcism["place"]
     return dict(result, profiles=profiles, plans=plans, encounter_plans=measured, opening_plans=openings,

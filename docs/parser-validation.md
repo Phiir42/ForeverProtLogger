@@ -21,9 +21,24 @@ last. The healer is modeled and cast pushback applies. Level 49, snapshot 176 sh
 
 On one attacker Exorcism adds 26% net threat and takes no more damage, so it goes in. Early and last are tied
 inside the 8% margin, and the tie goes to the first row whose damage is within the margin of the most, early. On 2 to 4 attackers it adds 4%
-net threat for 1.1% more damage taken, inside the margin, so it stays out. On 5 or more it lowers threat. Boss
-profiles have no event comparison and get no Exorcism. Whether `UnitCreatureType` is plain on the Forever client in
-combat is not yet seen: saves through 14 December 14:44 have no `creature_types` entries.
+net threat for 1.1% more damage taken, inside the margin, so it stays out. On 5 or more it lowers threat.
+
+The same check now runs on the single boss order, on 59 complete boss pulls. The boss order is the timed
+search's (Seal of the Crusader, Judgement, Seal of Fury, Swift Judgement, Holy Shield, Holy Strike):
+
+| Exorcism | Damage taken | Mana spent | Threat/s | Net threat/s | Damage/s |
+|---|---:|---:|---:|---:|---:|
+| none | 2,546.9 | 953 | 348.2 | 297.3 | 117.5 |
+| early | 2,552.1 | 1,212 | 392.7 | 326.5 | 131.3 |
+| last | 2,543.3 | 1,210 | 394.4 | 328.3 | 131.6 |
+
+Exorcism adds 9.8% net threat with the same damage taken, past the 8% margin, so boss profiles get it early.
+Hammer of Wrath last on the same 59 pulls raised damage taken 3.6% (2,635.3 against 2,544.5) for 0.4% more net
+threat, so it leaves the boss order.
+
+The save of 14 December 22:34 (addon 0.5.80) recorded the target's type in six outdoor pulls: two Demons (Lesser
+Infernal), four Humanoids, a Giant and an Undead. One pull holds three Humanoid GUIDs read after target changes
+during the fight, so `UnitCreatureType` was plain in combat outdoors. No dungeon pull has a type yet.
 
 ## Cast pushback and fleeing enemies, 15 December 2026
 

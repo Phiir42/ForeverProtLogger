@@ -245,5 +245,25 @@ class ExorcismPlace(unittest.TestCase):
         rows["skip"]["taken"] = 110.0
         self.assertEqual(self.check(rows), "early")
 
+class BossChecks(unittest.TestCase):
+    def test_the_boss_order_gets_both_checks_on_its_qualifying_pulls(self):
+        import live_encounters as le
+        sheet = setup()
+        sheet = replace(sheet, spells={**sheet.spells, ps.HAMMER: ps.Spell(cost=295, cooldown=6, gcd=1.5)})
+        row = dict(choice=dict(priority=(ps.CRUSADER, ps.JUDGE, ps.SHIELD), reserve=False), faults=[])
+        summary = dict(pulls=5, sessions=3)
+        calls = []
+        with mock.patch.object(le, "finite_setup", return_value=(summary, {}, sheet)), \
+                mock.patch.object(le, "qualifying_cases", return_value=[(1.0, None)]), \
+                mock.patch.object(le, "hammer_check", lambda full, key, *a: calls.append(("hammer", key)) or "h"), \
+                mock.patch.object(le, "exorcism_check", lambda full, key, *a: calls.append(("exorcism", key)) or "e"):
+            checks = le.boss_checks(None, [], row, 2.0, "spell")
+            self.assertEqual((checks["hammer"], checks["exorcism"], checks["pulls"]), ("h", "e", 5))
+            self.assertEqual([c[1][0] for c in calls], [(ps.CRUSADER, ps.JUDGE, ps.SHIELD)] * 2)
+            self.assertNotIn("exorcism", le.boss_checks(None, [], row, 2.0, None))
+        with mock.patch.object(le, "finite_setup", return_value=None):
+            self.assertIsNone(le.boss_checks(None, [], row, 2.0, "spell"))
+
+
 if __name__ == "__main__":
     unittest.main()

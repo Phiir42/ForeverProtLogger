@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-12-15: Hammer of Wrath and Exorcism on bosses
+
+- `live_encounters.boss_checks` runs the Hammer of Wrath and Exorcism checks on the single boss order, on every
+  complete boss pull. At level 49 boss profiles get Exorcism early against Undead and Demon bosses and leave Hammer
+  of Wrath out (docs/parser-validation.md). `check_lines` reports both checks for packs and bosses.
+
 ## 0.5.81
 
 - Exorcism joins a pack profile's order against an Undead or Demon target when the PC chose a place for it
