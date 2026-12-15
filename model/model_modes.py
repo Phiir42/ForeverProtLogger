@@ -22,6 +22,7 @@ prints its usual table from its own CHAR, FIGHT, TALENTS and ASSUMPTIONS.
 import argparse
 import collections
 import json
+import math
 import re
 import sys
 
@@ -506,15 +507,61 @@ def can_equip_copy(candidate, equipped, slot):
     return len(group_members) < min([limit["count"], *group_caps])
 
 
+def struck_rate(inputs):
+    """Enemy swings that land on you per second in this encounter: N_MOBS / MOB_SPEED, less the misses, dodges and
+    parries of the character sheet against the encounter's enemy level. A swing from behind can only miss. Blocked
+    and critical swings count as struck; whether Forever's "when struck" procs also roll on dodged or parried swings
+    is unmeasured (no log holds a proc from such an item yet), so this is the lower of the two readings."""
+    c, f = inputs.get("CHAR") or {}, inputs.get("FIGHT") or {}
+    if not f.get("N_MOBS") or not f.get("MOB_SPEED") or f.get("MOB_LVL") is None:
+        return 0.0
+    miss = max(0.0, 5 + 0.04 * ((c.get("DEF") or 0) - f["MOB_LVL"] * 5)) / 100
+    front = max(0.0, 1 - miss - ((c.get("DODGE") or 0) + (c.get("PARRY") or 0)) / 100)
+    behind = f.get("BEHIND") or 0.0
+    return f["N_MOBS"] / f["MOB_SPEED"] * ((1 - behind) * front + behind * (1 - miss))
+
+
+def struck_uptime(effect, per_s):
+    """Share of combat time a "when struck" buff is up, at per_s landed swings a second. With a cooldown at least as
+    long as the buff, procs come at rate r / (1 + r x cooldown) (model/procs.py Proc.rate) and each lasts the full
+    buff; without one, a proc refreshes the buff and the share is 1 - exp(-r x duration). Combat time only: the
+    cooldown also runs between pulls, which this leaves out."""
+    r = per_s * effect["chance"]
+    if r <= 0:
+        return 0.0
+    d, cd = effect["seconds"], effect.get("cooldown_s") or 0
+    if cd >= d:
+        return min(1.0, r * d / (1 + r * cd))
+    return 1 - math.exp(-r * d)
+
+
+def struck_effect_stats(item, assumptions):
+    """A "when struck" stat buff (fpl_items.struck_effect) as its stats times their uptime, at the encounter's
+    STRUCK_PER_S (set by encounter_scores.encounter_inputs; 0 elsewhere, which leaves the effect out)."""
+    effect = (item or {}).get("struck_effect")
+    per_s = assumptions.get("STRUCK_PER_S") or 0
+    if not effect or not per_s:
+        return {}
+    up = struck_uptime(effect, per_s)
+    return {stat: v * up for stat, v in effect["stats"].items()}
+
+
+def struck_effect_text(item, assumptions):
+    effect = item["struck_effect"]
+    per_s = assumptions.get("STRUCK_PER_S") or 0
+    return (f"{item['name']}'s proc: up {struck_uptime(effect, per_s):.0%} of combat at {per_s * 60:.0f} landed swings "
+            f"a minute")
+
+
 def use_effect_stats(item, assumptions):
     """A trinket's use effect (fpl_export's use_effect) as model stats: one use per cooldown of dungeon time, spread
     over the pulls, so min(1, PULL_INTERVAL / cooldown) uses a pull. The model divides the amount by each pull's
-    own length."""
+    own length. A "when struck" stat buff is added at its uptime (struck_effect_stats)."""
+    out = struck_effect_stats(item, assumptions)
     use = (item or {}).get("use_effect")
     if not use or not use.get("cooldown_s"):
-        return {}
+        return out
     per_pull = min(1.0, assumptions["PULL_INTERVAL"] / use["cooldown_s"])
-    out = {}
     if use.get("heal"):
         out["Use healing per pull"] = use["heal"] * per_pull
     if use.get("mana"):
@@ -687,6 +734,10 @@ def evaluate_gear(m, data, d, pulls, *, general=True, inventory=None, options_on
             notes.append("counted as lost: " + use_effect_text(old, d["ASSUMPTIONS"]))
         if r.get("use_effect"):
             notes.append("counted: " + use_effect_text(r, d["ASSUMPTIONS"]))
+        if old and old.get("struck_effect"):
+            notes.append("counted as lost: " + struck_effect_text(old, d["ASSUMPTIONS"]))
+        if r.get("struck_effect"):
+            notes.append("counted: " + struck_effect_text(r, d["ASSUMPTIONS"]))
         if old and old.get("enchant"):
             notes.append(f"counted as lost: your {ench_text(old['enchant'])} enchant "
                          f"(about {item_score(W, old['enchant']):.1f}) stays on {old['name']}")
@@ -723,6 +774,8 @@ def evaluate_gear(m, data, d, pulls, *, general=True, inventory=None, options_on
             caveats.append("Set threshold uncertain")
         if r.get("use_effect") or (old and old.get("use_effect")):
             caveats.append("Use effect averaged over pulls")
+        if r.get("struck_effect") or (old and old.get("struck_effect")):
+            caveats.append("Proc counted at its uptime; proc rate assumed")
         caveats += unscored_caveats(r, old) + unscored_caveats(old or {}, r, lost=True)
         if tot.get("Hit (1%)", 0.0) < 0:
             if zero_misses:

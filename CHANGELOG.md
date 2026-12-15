@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.5.105
+
+Items with "chance when struck" stat buffs, such as Mark of the Chosen ("2%
+chance when struck in combat of increasing all stats by 21 for 1 min"), are
+scored. The buff counts as its stats times the share of combat it is up. That
+share comes from each encounter profile's landed enemy swings a minute (enemy
+count over swing time, less misses, dodges and parries on your sheet) and the
+proc's cooldown in constants.yaml `struck_cooldowns` (120 s for Mark of the
+Chosen, from Wowhead's Forever tooltip). The PC table, the candidate lists and
+the in-game estimate for items outside the table all use it; each profile in
+the table carries `struck_per_min` for the tooltip.
+
+The tooltip estimate no longer says "Not scored yet" for an item it can read
+but whose stats and effects the scores don't count. It shows the value of the
+swap with nothing counted for the item, which is minus the worn item's value,
+and names what was left out. "Not scored yet" remains for items whose tooltip
+or stats the client has not loaded.
+
 ## 0.5.104
 
 Item tooltips are shorter without Shift. Named pulls (three or more bosses and

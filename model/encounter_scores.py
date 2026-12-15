@@ -29,6 +29,7 @@ def encounter_inputs(model_module, data, fight_overrides):
                 break
         else:
             raise ValueError(f"Unknown encounter input: {key}")
+    inputs["ASSUMPTIONS"]["STRUCK_PER_S"] = model_modes.struck_rate(inputs)
     return inputs
 
 
@@ -94,7 +95,8 @@ def score_profile(model_module, data, fight_overrides, pulls, *, sets_only=False
             rows.append(dict(item=row["item"], slot=slot, equipped=row["old"], where=row["where"], **value))
     return dict(gear=plan, weights=evaluated["weights"], survival_weights=evaluated.get("survival_weights"), rows=rows, replacements=replacements,
                 weapon_preview=weapon_preview(model_module, data, inputs, pulls),
-                worn=worn_values(model_module, data, inputs, pulls), auras=aura_values(model_module, data, inputs, pulls))
+                worn=worn_values(model_module, data, inputs, pulls), auras=aura_values(model_module, data, inputs, pulls),
+                struck_per_s=inputs["ASSUMPTIONS"]["STRUCK_PER_S"])
 
 
 def weapon_preview(model, data, inputs, pulls):

@@ -566,7 +566,7 @@ def build(data, db, consts, paths=None, formulas=False, extra_bags=(), adjust_fi
     for r in records["equipped"]:
         if r["slot"] in (4, 19):
             continue
-        simple = (bool(r["stats"]) and not any(r.get(k) for k in ("unscored", "set_id", "set_name", "weapon", "temp_enchants", "use_effect"))
+        simple = (bool(r["stats"]) and not any(r.get(k) for k in ("unscored", "set_id", "set_name", "weapon", "temp_enchants", "use_effect", "struck_effect"))
                   and r["equip_loc"] not in ("INVTYPE_SHIELD", "INVTYPE_HOLDABLE"))
         equipped[r["slot"]] = dict(key=item_key(r["link"]), name=r["name"], stats=model_modes.with_enchant(r), simple=simple)
     profiles, items, omitted, sets = [], {}, {}, []
@@ -659,6 +659,8 @@ def build(data, db, consts, paths=None, formulas=False, extra_bags=(), adjust_fi
                     profiles[-1]["enemy_history"]["finite_pulls"] = dynamic[0]
         if floored:
             profiles[-1]["survival_floor"] = model.FLOOR_SHARE
+        # ItemScores.lua scores "chance when struck" lines on items outside the table at this rate
+        profiles[-1]["struck_per_min"] = round(result.get("struck_per_s", 0.0) * 60, 3)
         if result.get("weapon_preview"):
             profiles[-1]["weapon"] = result["weapon_preview"]
         if result["auras"] is not None:         # Missing scores leave the addon to suggest a default for an empty aura slot.
@@ -700,6 +702,8 @@ def build(data, db, consts, paths=None, formulas=False, extra_bags=(), adjust_fi
     extra["ratings"] = {token: dict(stat=spec["stat"], per=rates[spec["rating"]])
                         for token, spec in consts["item_stats"].items()
                         if isinstance(spec, dict) and (rates.get(spec["rating"]) or 0) > 0}
+    if consts.get("struck_cooldowns"):
+        extra["struck_cooldowns"] = {int(k): v for k, v in consts["struck_cooldowns"].items()}
     if consts.get("on_hit_procs_per_min"):
         extra["on_hit_per_min"] = consts["on_hit_procs_per_min"]   # ItemScores.lua scores chance-on-hit lines with it
     return dict(**extra, schema=1, character_guid=snap["header"]["guid"], level=fe.level_of(snap), snapshot_id=snap["id"],

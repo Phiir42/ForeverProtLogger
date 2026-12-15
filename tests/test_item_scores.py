@@ -440,6 +440,24 @@ class ItemScoresTest(unittest.TestCase):
         # 24 mana x 1.35 a minute x 5 / 60 = 2.7 MP5, worth 2 each
         self.assertAlmostEqual(float(dict(lines)["  Boss"]) - float(base), 5.4, places=1)
 
+    def test_struck_proc_counts_at_its_uptime(self):
+        self.plain_belt("ITEM_MOD_STAMINA_SHORT")
+        self.game.lua.execute("C_Item.GetItemStats = function() return {} end")
+        link = "|Hitem:17774|h[Mark]|h"
+        effect = "Equip: Has a 2% chance when struck in combat of increasing all stats by 21 for 1 min."
+        self.cache.profiles[1].weights["Agility"] = 0.5
+        self.cache.profiles[1].struck_per_min = 60
+        self.cache.struck_cooldowns = self.game.to_lua({17774: 120})
+        lines = self.render(link, texts=["Mark", effect])
+        self.assertNotIn(("Not counted: " + effect, None), lines)
+        self.assertIn(("Assumed proc rate: Has a 2% chance when struck in combat of increasing all stats by 21 for "
+                       "1 min.", None), lines)
+        # 1 landed swing a second x 2% = 0.02 procs a second; up 0.02 x 60 / (1 + 0.02 x 120) = 35.3% of combat.
+        # 21 x 0.353 = 7.41 Stamina and Agility (weights 1 and 0.5), less the worn belt's 3 Stamina.
+        self.assertAlmostEqual(float(dict(lines)["  Boss"]), 21 * 1.2 / 3.4 * 1.5 - 3, places=1)
+        # Pack has no measured rate: the proc counts as nothing, and the row still shows.
+        self.assertEqual(dict(lines)["  Pack"], "-3.0")
+
     def test_two_hands_and_higher_level(self):
         self.game.lua.execute("""
             C_Item.GetItemInfo = function(link)
@@ -498,9 +516,16 @@ class ItemScoresTest(unittest.TestCase):
         self.shift(True)
         self.assertIn(("Estimate from stats only", None), self.render(belt))
         self.shift(False)
+        # Nothing the scores read: the value of taking the worn belt off, with the stat named as not counted.
         self.game.lua.execute("C_Item.GetItemStats = function() return { ITEM_MOD_HIT_RATING_SHORT = 12 } end")
         lines = self.render(belt)
-        self.assertNotIn(("  Boss", "+9.0"), lines)
+        self.assertIn(("  Boss", "-3.0"), lines)
+        self.assertIn(("Not counted: ITEM_MOD_HIT_RATING_SHORT 12", None), lines)
+        self.assertNotIn((UNSAVED, None), lines)
+        # Stats the client hasn't loaded yet: no estimate.
+        self.game.lua.execute("C_Item.GetItemStats = function() return nil end")
+        lines = self.render(belt)
+        self.assertNotIn(("  Boss", "-3.0"), lines)
         self.assertIn((UNSAVED, None), lines)
         self.assertIn((HINT, None), lines)                             # the steps wait for Shift
         self.shift(True)
@@ -548,7 +573,8 @@ class ItemScoresTest(unittest.TestCase):
         worn["stats"] = self.game.to_lua(dict(Stamina=3))
 
     def test_item_saved_after_the_table_says_the_table_is_out_of_date(self):
-        self.plain_belt("ITEM_MOD_HIT_RATING_SHORT")               # no estimate: the hit rating isn't modeled
+        self.plain_belt("ITEM_MOD_HIT_RATING_SHORT")
+        self.game.lua.execute("C_Item.GetItemStats = function() return nil end")   # no estimate: stats not loaded
         trinket = "|Hitem:20111::::::::48:1486::11:::::::|h[Uncached belt]|h"
         self.cache["snapshot_id"] = 15
         self.cache["bank_time"] = 1000

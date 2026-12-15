@@ -22,6 +22,17 @@ import fpl_export as fe
 import model_modes
 
 PLACEHOLDER_ID = 990000     # candidate ids: 990001, 990002, ... (real ids aren't needed to score)
+# Wowhead's tooltip text in the candidate lists drops "Equip: " and appends the proc's chance and cooldown.
+WOWHEAD_PROC = re.compile(r"\s*\(Proc chance: [\d.]+%(?:, (\d+(?:\.\d+)?)(m|s) cooldown)?\)$")
+
+
+def struck_record(text):
+    """A candidate list's "chance when struck" line as fpl_items.struck_effect reads it, with Wowhead's cooldown."""
+    m = WOWHEAD_PROC.search(text)
+    cooldown = float(m.group(1)) * (60 if m.group(2) == "m" else 1) if m and m.group(1) else 0
+    line = WOWHEAD_PROC.sub("", text)
+    return fe.struck_effect(line if line.startswith("Equip: ") else "Equip: " + line, cooldown)
+
 
 
 def records(spec, spike_per_block):
@@ -41,6 +52,12 @@ def records(spec, spike_per_block):
                    source=it.get("from"))
         if "mithril_spike" in it:
             rec["mithril_spike"] = it["mithril_spike"]
+        for u in unscored:
+            effect = struck_record(u)
+            if effect:
+                rec["struck_effect"] = effect
+                unscored.remove(u)
+                break
         out.append(rec)
     return out
 
