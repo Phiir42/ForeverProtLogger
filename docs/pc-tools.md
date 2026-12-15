@@ -396,6 +396,23 @@ Scores items from a list of their stats against your gear, so you can compare dr
 
 `--inputs` is a single-dungeon export and `--items` a candidate list from `config\candidates\`. `--report` writes the table to a file as well as printing it, and `--sv` overrides the export's SavedVariables path.
 
+## Item effect coverage (`effect_coverage.py`)
+
+Lists every effect line on your worn, bag and bank items and on candidate lists, and what each counts as:
+counted (with where its proc rate comes from), no fight value (with the reason), read by other code, or unread.
+An unread line needs a rule in `model/item_effects.py`.
+
+```powershell
+.venv\Scripts\python pipeline\effect_coverage.py --inputs inputs\fpl_inputs_zulfarrak.json --items config\candidates\levels_48_60.yaml --report inputs\effect-coverage.md
+```
+
+`--inputs` is a model export, `--items` a candidate list (repeat it for several), and `--report` writes the
+report to a file as well as printing it. A proc's rate is the tooltip's own number when it gives one. Otherwise
+it is your logs' rate once they hold enough procs of a worn item (`defense_calibration.py`, shown in
+`defense-validation.md` as `proc_<item id>` rows), else Wowhead Forever's "Proc chance" or "procs per minute",
+else wowsims/forever's table in `config/proc_rates.yaml`, and last a default (`item_effects.DEFAULTS`) with a
+wide error that widens the gear score's margin.
+
 ## Upgrade plan by dungeon (`gear_plan.py`)
 
 The plan compares sources, lists their upgrades and gives the order of upgrades per slot.

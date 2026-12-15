@@ -7,6 +7,8 @@ import json
 from math import isfinite
 from pathlib import Path
 
+import _paths  # noqa: F401  (model/ on the import path)
+import item_effects
 import parse_combatlog as pc
 import reckoning_rate
 import redoubt_rate
@@ -14,10 +16,21 @@ import rotation_observations as ro
 
 SET = {275006, 287014, 275005, 287013, 287012}
 ROOT = Path(__file__).resolve().parents[1] / "inputs" / "auto"
-CACHE_VERSION = 5
+CACHE_VERSION = 6
 # 505 of 508 isolated blocks at least 1 s after a trigger healed, 0 of 129 earlier
 # blocks did (docs/parser-validation.md, Krol'dok Resolve cooldown).
 RESOLVE_ICD_MS = 1000
+# A worn item's proc from the known table (config/proc_rates.yaml) is counted against its trigger events while the
+# last COMBATANT_INFO shows the item worn. Events within this many ms of a counted proc are the same proc (a damage
+# and its aura, a heal and its buff).
+PROC_SAME_MS = 100
+PROC_EVENTS = {"SPELL_DAMAGE", "SPELL_MISSED", "SPELL_HEAL", "SPELL_ENERGIZE", "SPELL_AURA_APPLIED",
+               "SPELL_AURA_REFRESH", "SPELL_EXTRA_ATTACKS", "SPELL_CAST_SUCCESS"}
+# The harmful spells that roll a "spell" proc (item_effects.rates counts the same ones).
+PROC_SPELLS = ("Judgement", "Exorcism", "Hammer of Wrath", "Consecration")
+# A log rate replaces the prior once it rests on this many trigger events and procs (judgement; with 400 events at
+# a 5% chance the binomial error is 22% of the rate, under the 25% of an unvalidated rate).
+PROC_MIN_EVENTS, PROC_MIN_PROCS, PROC_PRIOR_WEIGHT = 400, 10, 20
 # Ogre Dominance gains and refreshes after physical contact, including fully blocked
 # and absorbed swings (docs/parser-validation.md, Ogre Dominance triggers).
 OGRE_ICD_MS = 3000
@@ -70,6 +83,7 @@ def _scan_segment(events, me, counts):
     effects = defaultdict(list)
     attacks, uses, potions, contacts = [], [], [], []
     ranks, pieces, known, coated = {}, 0, float("-inf"), False
+    worn, proc_ids, last_proc = {}, {}, {}
     weapon = None
     pool = None
     for e in events:
@@ -84,6 +98,9 @@ def _scan_segment(events, me, counts):
             known = e.t + 1800
             ranks = {n["node_id"]: n["rank"] for n in info["talents"]}
             pieces = len(SET.intersection(i["item_id"] for i in info["items"]))
+            table = item_effects.known_rates()
+            worn = {i["item_id"]: table[i["item_id"]] for i in info["items"] if i["item_id"] in table}
+            proc_ids = {sid: item for item, row in worn.items() for sid in (row.get("spell"), row.get("buff")) if sid}
             main = next((i for i in info["items"] if i["slot"] == 16), None)
             weapon = main["item_id"] if main else None
             coated = bool(main and main["enchants"][1:2] == [25])
@@ -94,6 +111,8 @@ def _scan_segment(events, me, counts):
         _, maximum = ro._mana(e, me)
         if maximum and isfinite(maximum):
             pool = maximum
+        if worn and t <= known:
+            _count_procs(e, me, worn, proc_ids, last_proc, counts)
         if (v in ("ENCHANT_APPLIED", "ENCHANT_REMOVED") and e.dst == me and weapon
                 and len(e.row) >= 11 and e.row[9] == "Shadow Oil" and pc.int_or_none(e.row[10]) == weapon):
             coated = v == "ENCHANT_APPLIED"
@@ -173,6 +192,54 @@ def _scan_segment(events, me, counts):
             counts["outcomes"] += 1
             counts["mana" if sid == 1309726 else "health"] += value
     match_attacks(attacks, effects, counts, contacts)
+
+
+def _count_procs(e, me, worn, proc_ids, last_proc, counts):
+    """One event toward the worn items' proc rates: a trigger event for each item whose trigger it is, or a proc."""
+    v = e.ev
+    if e.src == me and e.spell_id in proc_ids and v in PROC_EVENTS:
+        item = proc_ids[e.spell_id]
+        ms = round(e.t * 1000)
+        if ms - last_proc.get(item, -10 ** 12) > PROC_SAME_MS:
+            last_proc[item] = ms
+            counts[f"proc_{item}"] += 1
+        return
+    trigger = None
+    if e.src == me and e.dst != me and v in ("SWING_DAMAGE", "SPELL_DAMAGE"):
+        if v == "SWING_DAMAGE" or e.spell_name == "Holy Strike":
+            trigger = "hit"
+        elif e.spell_name and e.spell_name.startswith(PROC_SPELLS):
+            trigger = "spell"
+    elif e.dst == me and v in pc.DAMAGE_EVENTS and pc.is_hostile_npc(e.src, e.src_flags):
+        trigger = "struck"
+    if trigger is None or _amount(e.sfx, 0) is None:
+        return
+    for item, row in worn.items():
+        if row.get("trigger", "hit") == trigger:
+            counts[f"proc_{item}_n"] += 1
+
+
+def item_procs(items, counts):
+    """Replace a worn item's proc rate by the rate in your logs once PROC_MIN_EVENTS trigger events and
+    PROC_MIN_PROCS procs back it: the chance per trigger event, with PROC_PRIOR_WEIGHT events of the earlier rate as
+    a prior, and its binomial error."""
+    for section in ("equipped", "bags", "bank"):
+        for item in items.get(section) or []:
+            key = f"proc_{item.get('item_id')}"
+            n, hits = counts.get(key + "_n", 0), counts.get(key, 0)
+            if n < PROC_MIN_EVENTS or hits < PROC_MIN_PROCS:
+                continue
+            for e in item.get("effects") or []:
+                if (e.get("trigger") not in item_effects.PROC_TRIGGERS or e.get("kind") == "none"
+                        or e.get("rate_source") == "tooltip"):     # the game's own number stays
+                    continue
+                prior = e.get("chance")
+                if prior is None:
+                    prior = (e.get("ppm") or item_effects.DEFAULTS["hit_ppm"]) * 2.0 / 60   # a 2.0 s swing
+                p = (hits + PROC_PRIOR_WEIGHT * prior) / (n + PROC_PRIOR_WEIGHT)
+                e.update(chance=round(p, 5), ppm=None, rate_source="log",
+                         rate_sd=round((p * (1 - p) / n) ** 0.5 / p, 3) if p > 0 else 1.0,
+                         rate_note=f"{hits} procs in {n} trigger events in your logs")
 
 
 def _take_trigger(times, when):
@@ -260,7 +327,7 @@ def load(guid, root=ROOT):
         version = state.get("version")
         if version == CACHE_VERSION:
             return state
-        if version in (1, 2, 3, 4):
+        if version in (1, 2, 3, 4, 5):
             # Original logs may be offline. Only a stable rescan can replace
             # these records or admit their counts into current estimates.
             legacy = state.get("legacy_sessions", {})
@@ -290,6 +357,7 @@ def satchel(items, counts):
 def apply(talents, values, items, counts):
     """Preserve the tooltip as a prior. A missed log match is not proof a guaranteed effect failed."""
     satchel(items, counts)
+    item_procs(items, counts)
     rank = talents.get("Reckoning", (0,))[0]
     red = talents.get("Redoubt", (0,))[0]
     updates = [("REDOUBT_PROC", "red", .1)] if red == 5 else []

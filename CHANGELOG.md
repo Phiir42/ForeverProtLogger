@@ -1,5 +1,31 @@
 # Changelog
 
+## 0.5.107
+
+Item effects of every kind are read and scored: chance on hit, on spell cast, when struck and on block; use effects
+(once per cooldown of pull time); equip effects; set bonuses; and weapon enchants (Fiery Weapon, Crusader). The
+effects become damage, healing, mana, extra attacks or buff stats, priced in the rate model's channels for the
+gear table and rolled as item procs in `pull_sim`, which counts them on landed white swings, Holy Strikes, Seal of
+Fury hits, Judgements, Exorcism, Hammer of Wrath and landed or blocked enemy swings. Item damage and healing stay
+out of the replay measures that compare against logged casts.
+
+A use effect that summons or creates something is valued as its product (`model/item_products.py`): Signet of
+Expertise counts Hammer of Expertise as a main hand for the share of time it lasts, and 0 when your main hand is
+better; Cannonball Runner counts the Scarlet Cannon's damage.
+
+Each proc takes its rate from, in order: the tooltip's own number, your combat logs once 400 trigger events and 10
+procs back it, Wowhead's Forever proc chance or procs a minute, wowsims/forever's measured or observed rate
+(`config/proc_rates.yaml`, 255 items), and a default (1.95 a minute on hit, the median of wowsims' 137 measured
+weapon rates). Each source carries a rate error, and the rate error adds to the score's margin, so an item on a
+default rate shows grey until its value exceeds the uncertainty. Seal of Fury hits roll weapon procs (0.85 seal hits
+per landed white swing).
+
+The in-game estimate for items outside the table reads the same effect kinds, uses the table's `proc_rates` and
+`effect_defaults`, and counts an effect it cannot price as 0 with a note naming it. Each profile carries
+`effect_rates` and `effect_weights` in place of `struck_per_min`; `on_hit_procs_per_min` is removed from
+constants.yaml. `pipeline/effect_coverage.py` lists which effect lines of worn, bag, bank and candidate items are
+counted, carry no fight value, are read elsewhere, or are not read.
+
 ## 2026-12-15: First visits at level and the healer's Prayer of Mending
 
 The planner plays a dungeon-history pull recorded at a lower character level with its enemies lifted to the current

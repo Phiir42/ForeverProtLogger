@@ -149,6 +149,24 @@ class DefenseEvidence(unittest.TestCase):
                  (1.02, stack.replace(PLAYER, ALLY, 1)), (2, hit), (2.01, resolve), (2.02, stack))
         self.assertEqual((c["resolve_n"], c["resolve"], c["stack_n"], c["stack"]), (2, 1, 2, 1))
 
+    def test_worn_item_procs_count_against_their_trigger_events(self):
+        table = {10763: dict(name="Test sword", ppm=2, spell=900, buff=901, trigger="hit")}
+        dmg = f"SPELL_DAMAGE,{PLAYER},{MOB},900,Test Proc,4,30,30,-1,4,0,0,0,nil,nil,nil"
+        aura = f"SPELL_AURA_APPLIED,{PLAYER},{PLAYER},901,Test Proc,4,BUFF"
+        with patch.object(dc.item_effects, "known_rates", return_value=table):
+            c = scan((0, INFO), (1, SWING), (1.01, dmg), (1.05, aura), (2, SWING), (3, SWING),
+                     (3.5, dmg.replace(PLAYER, ALLY, 1)))
+        self.assertEqual((c["proc_10763_n"], c["proc_10763"]), (3, 1))   # the aura 40 ms later is the same proc
+        effect = dict(trigger="hit", kind="damage", chance=None, ppm=2.0, rate_source="measured")
+        items = dict(equipped=[dict(item_id=10763, effects=[effect])])
+        dc.item_procs(items, Counter(proc_10763_n=100, proc_10763=10))
+        self.assertEqual(effect["rate_source"], "measured")              # too few events: the prior stays
+        dc.item_procs(items, Counter(proc_10763_n=1000, proc_10763=50))
+        self.assertEqual(effect["rate_source"], "log")
+        self.assertAlmostEqual(effect["chance"], (50 + 20 * 2 * 2 / 60) / 1020, places=5)
+        self.assertIsNone(effect["ppm"])
+        self.assertIn("50 procs in 1000", effect["rate_note"])
+
     def test_ogre_counts_contact_at_zero_damage_and_a_refresh_at_the_cap(self):
         info = INFO
         for item, replacement in zip((10763, 10711, 7718, 6125, 3844), sorted(dc.SET)):

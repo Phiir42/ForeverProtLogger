@@ -481,6 +481,29 @@ class Gear(unittest.TestCase):
         self.assertIn("weapon damage and speed", text)
 
 
+    def test_summoned_weapon_counts_while_it_beats_the_main_hand(self):
+        import item_effects
+        it = self.data["items"]
+        it["slots"]["INVTYPE_TRINKET"] = [13]
+        main = self.item("Weak sword", "INVTYPE_WEAPONMAINHAND", 16)
+        main["weapon"] = dict(min=10, max=20, speed=2.0)
+        it["equipped"] = [main, self.item("Old trinket", "INVTYPE_TRINKET", 13)]
+        signet = self.item("Signet of Expertise", "INVTYPE_TRINKET")
+        signet["effects"] = item_effects.parse("Use: Summons a Hammer of Expertise. (3 Hrs Cooldown)")
+        it["bags"] = [signet]
+        (row,), text = self.gear()
+        alone = mm.weapon_swap(m, self.d, None, main["weapon"], dict(min=54, max=101, speed=2.1))
+        self.assertGreater(row["summon"], 0)
+        self.assertGreater(row["summon"], alone / 3 * 0.99)     # a third of the time, plus the Fire proc
+        self.assertAlmostEqual(row["delta"], row["summon"])
+        self.assertIn("Hammer of Expertise from Signet of Expertise counted at", text)
+        # against a better main hand the hammer stays in the bag: worth nothing
+        main["weapon"] = dict(min=90, max=160, speed=2.1)
+        main["stats"] = {"Stamina": 30}
+        (row,), _ = self.gear()
+        self.assertEqual(row["summon"], 0.0)
+
+
 class SkippedPulls(unittest.TestCase):
     def test_marked_pulls_are_left_out_and_listed(self):
         data = inputs_file()

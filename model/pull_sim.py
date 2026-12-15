@@ -44,6 +44,7 @@ from pull_rules import (
     WISDOM_JUDGED_SECONDS as WISDOM_JUDGED_SECONDS,
     LIGHT, JUSTICE_SEAL, LIGHT_SEAL_CHANCE, LIGHT_JUDGED_CHANCE, JUSTICE_SEAL_PPM, SACRIFICE as SACRIFICE,
     SOURCES, gcd_scale, OgreState, threat_multipliers, regen, HealerState, Result, Priority, Emergency as Emergency,
+    ItemProc as ItemProc, item_procs as item_procs,
     DIVINE_PROTECTION as DIVINE_PROTECTION, DIVINE_SHIELD as DIVINE_SHIELD, PROTECTION as PROTECTION,
     REACTION as REACTION,
     WISDOM as WISDOM, JUDGE as JUDGE, SWIFT as SWIFT, GRAVE as GRAVE, LF_SHARE as LF_SHARE,
@@ -92,6 +93,11 @@ class Pull:
         # Its own stream for Seal of Light, Judgement of Light and Seal of Justice rolls.
         self.rng_seal = random.Random((seed + 1) * 5003 + 7)
         self.window = window
+        # Its own stream: worn item procs leave every other roll as it was without them.
+        self.item_procs = setup.item_procs
+        if self.item_procs:
+            self.rng_items = random.Random((seed + 1) * 5003 + 7)
+            self.item_ready = [0.0] * len(self.item_procs)
 
         self.level = c["LEVEL"]
         self.sp = c["SP"]
@@ -227,13 +233,14 @@ class Pull:
                            swings_out=0, out_miss=0, out_dodge=0, out_parry=0, out_glance=0, out_crit=0, out_hit=0,
                            extra_attacks=0, reckoning=0, redoubt=0, shield_blocks=0, refunds=0, seal_hits=0,
                            ground_hits=0, judgements=0, strikes=0, hammers=0, hammer_lost=0, grave=0,
-                           cast_swings=0, stuns=0, seal_stuns=0, turns=0, immune=0, heals_cast=0, dispelled=0)
+                           cast_swings=0, stuns=0, seal_stuns=0, turns=0, immune=0, heals_cast=0, dispelled=0,
+                           item_procs=0)
         self.by_mob = [dict(swings=0, miss=0, dodge=0, parry=0, block=0, crit=0, crush=0, taken=0.0, raw=0.0)
                        for _ in self.mobs]
         self.casts = []
         self.issues = []
         self.mana_min = self.mana
-        self.mana_gained = dict(refund=0.0, regen=0.0, events=0.0, wisdom_seal=0.0, wisdom_judged=0.0)
+        self.mana_gained = dict(refund=0.0, regen=0.0, events=0.0, wisdom_seal=0.0, wisdom_judged=0.0, item=0.0)
         self.recent = deque()
         self.recent_sum = 0.0
         self.burst = 0.0
@@ -254,6 +261,8 @@ class Pull:
         self.lowest_share = self.health / self.max_hp if tracked and setup.hp_changes else None
         self.died_at = None
         self.healing = dict(grave=0.0, grave_over=0.0)
+        if setup.item_procs:
+            self.healing.update(item=0.0, item_over=0.0)
         self.ogre = OgreState(setup.ogre) if setup.ogre else None
         if setup.resolve:
             # Keep offensive, defensive and healer draws paired when the set is removed.
@@ -780,6 +789,7 @@ class Pull:
         self.lf_pool = (self.setup.lf_share if share is None else share) * amount
         self.lf_end = self.now + LF_SECONDS
         self._deal(i, amount, "seal")
+        self._items(i, "hit")       # a Seal of Fury hit rolls weapon procs (item_effects.SEAL_ROLLS)
 
     @staticmethod
     def _vary(rng, source):
@@ -907,6 +917,7 @@ class Pull:
                 break
             if self._white(target):
                 landed = target
+                self._items(target, "hit")
         if landed is not None:
             self._grave(landed)      # one roll for the swing and the Reckoning attacks that land with it
         self._restart_swing()
@@ -943,6 +954,7 @@ class Pull:
         self.counts["judgements"] += 1
         if self.rng_out.random() < tb["judge_miss"]:
             return
+        self._items(i, "spell")
         # One judgement debuff per paladin on an enemy: a new one replaces the other.
         if self.seal == CRUSADER:
             self.crus_end[i] = now + self.setup.crusader_seconds
@@ -992,6 +1004,32 @@ class Pull:
             self.health += heal - over
         self._deal(i, self.setup.grave_damage * self.max_hp, "grave")
 
+    def _items(self, i, trigger):
+        """Roll the worn items' procs (setup.item_procs) on one event against enemy i."""
+        if not self.item_procs or self.state[i] != 1:
+            return
+        rng, now = self.rng_items, self.now
+        for k, p in enumerate(self.item_procs):
+            if trigger not in p.triggers or now + EPS < self.item_ready[k] or rng.random() >= p.chance:
+                continue
+            self.item_ready[k] = now + p.cooldown
+            self.counts["item_procs"] += 1
+            if p.damage:
+                others = [j for j in range(self.n) if j != i and self.state[j] == 1]
+                for j in [i] + others[:max(0, p.targets - 1)]:
+                    mult = dict(p.vs).get(self.mobs[j].creature_type, 1.0)
+                    self._deal(j, p.damage * mult, "item_holy" if p.holy else "item")
+            if p.heal:
+                self.healing["item"] += p.heal
+                if self.health is not None and self.died_at is None:
+                    over = max(0.0, self.health + p.heal - self.max_hp)
+                    self.healing["item_over"] += over
+                    self.health += p.heal - over
+            if p.mana:
+                self._gain(p.mana, "item")
+            if p.extra_attacks:
+                self.reck += p.extra_attacks     # counted in extra_attacks when the next swing takes them
+
     def _exorcism_target(self, i, spell):
         # English spellbook restriction. Unknown types cannot establish eligibility.
         return (i is not None and self.state[i] == 1 and spell.holy_range is not None
@@ -1006,6 +1044,7 @@ class Pull:
         if rng.random() < self.spell_crit:
             amount *= 1.5
         self._deal(i, amount, "exorcism")
+        self._items(i, "spell")
         self._grave(i)
 
     def _hammer(self, i):
@@ -1019,6 +1058,7 @@ class Pull:
         if self.rng_out.random() < self.spell_crit:
             amount *= 2
         self._deal(i, amount, "hammer")
+        self._items(i, "spell")
         self._grave(i)
 
     def _turn(self, i, spell):
@@ -1118,6 +1158,7 @@ class Pull:
             self.crus_end[i] = self.now + self.setup.crusader_seconds
         self._wisdom(i)
         self._light_justice(i)
+        self._items(i, "hit")
         self._grave(i)
 
     def _tick(self):
@@ -1462,6 +1503,9 @@ class Pull:
         if blocked and self.setup.resolve:
             self._resolve()
         mine["taken"] += amount
+        self._items(i, "struck")
+        if blocked:
+            self._items(i, "block")
         # what the swing brings back on the enemy; a hit that kills it ends the rest
         if blocked:
             self._block_damage(i, shield_up, shield_roll, spike_roll)

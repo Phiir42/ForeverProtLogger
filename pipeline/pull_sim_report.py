@@ -182,7 +182,8 @@ def setup_for(ch, fight, formulas=True, *, timing_only=False):
                      seal_seconds=values["SEAL_DUR"],
                      grave_chance=ps.GRAVE_CHANCE if getattr(ch, "grave", False) else 0.0,
                      wisdom_seal_mana=wisdom.get("melee_mana") or 0.0,
-                     wisdom_judged_mana=wisdom.get("judgement_mana") or 0.0)
+                     wisdom_judged_mana=wisdom.get("judgement_mana") or 0.0,
+                     item_procs=worn_item_procs(getattr(ch, "snap", None), char.get("W_SPEED") or char["SPEED"]))
     return setup, evidence
 
 
@@ -550,6 +551,22 @@ def recorded_creed(snapshot, when):
     if sum(ranks.values()) != tree["points"] or ranks.get(IRON_CREED, 0) > 3:
         return None
     return ranks.get(IRON_CREED, 0)
+
+
+def worn_item_procs(snapshot, weapon_speed):
+    """ItemProc records for the procs on the worn items' tooltips (model/item_effects.py). Set bonus lines are left
+    to their own rules (Krol'dok Resolve, Ogre Dominance), and lines other code reads (EQUIP_LINES stats) give no
+    proc records anyway."""
+    import item_effects
+    effects = []
+    for it in gear.fe.as_list((snapshot or {}).get("equipped")):
+        if not isinstance(it, dict):
+            continue
+        for ln in gear.fe.as_list(it.get("tooltip")):
+            text = ln.get("l") if isinstance(ln, dict) else None
+            if isinstance(text, str) and "Set:" not in text and text.startswith(("Equip:", "Chance on hit")):
+                effects += item_effects.parse(text)
+    return ps.item_procs(effects, weapon_speed)
 
 
 def set_pieces(snapshot, config):

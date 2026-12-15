@@ -16,7 +16,8 @@
 #
 # Stat names are the model's. "N block" on a shield is counted as block value, HP5 is "Use healing per s"
 # (HP5 / 5), and "+N Holy spell damage" is counted as spell power. Procs, use effects and set bonuses are listed
-# under unscored.
+# under unscored with their full Wowhead tooltip text; prescore_items.py reads them through model/item_effects.py,
+# and pipeline/effect_coverage.py lists any line it cannot price.
 source: "Levels 48 to 60: dungeon drops, quest rewards and other sources (Wowhead Forever, 2026-12-11)"
 places:
   - {name: Alcaz Prison, levels: "48-53"}
@@ -320,7 +321,7 @@ items:
     weapon: {min: 63, max: 117, speed: 2.70}
     stats: {}
     unscored:
-      - "Chance on hit: Blasts nearby enemies with thunder increasing the time between their attacks by 11% for 10 sec and doing 42 Nature damag"
+      - "Chance on hit: Blasts nearby enemies with thunder increasing the time between their attacks by 11% for 10 sec and doing 42 Nature damage to them.  Will affect up to 4 targets."
   - name: "Jang'thraze the Protector"
     id: 11086
     place: "Zul'Farrak"
@@ -342,7 +343,7 @@ items:
     req_level: 42
     stats: {MP5: 6}
     unscored:
-      - "Use: Transform all enemies within 10 yds into scarabs, slowing movement speed by 45% for 10 sec. Qiraji and Silithid targets are stunne"
+      - "Use: Transform all enemies within 10 yds into scarabs, slowing movement speed by 45% for 10 sec. Qiraji and Silithid targets are stunned for 5 sec. (7 Min Cooldown)"
   - name: Blood Ritual Ring
     id: 274642
     place: "Zul'Farrak"
@@ -377,7 +378,7 @@ items:
     req_level: 43
     stats: {Armor: 509, Strength: 13}
     unscored:
-      - "When struck in combat, has a chance to energize you for 66 to 110 mana. This effect cannot occur more than once every 15 sec. (15s"
+      - "When struck in combat, has a chance to energize you for 66 to 110 mana. This effect cannot occur more than once every 15 sec. (15s cooldown)"
   - name: Wall of Water
     id: 274652
     place: "Zul'Farrak"
@@ -562,7 +563,7 @@ items:
     req_level: 48
     stats: {}
     unscored:
-      - "Use: Creates a cloud of poison in a 0 yard radius around the caster. Enemies inside the cloud suffer 140 Nature damage every 2 sec. Dea"
+      - "Use: Creates a cloud of poison in a 0 yard radius around the caster. Enemies inside the cloud suffer 140 Nature damage every 2 sec.  Deals 2 times as much damage to Trolls.  Lasts for 20 sec. (10 Min Cooldown)"
   - name: Guardian Talisman
     id: 1490
     place: Sunken Temple
@@ -658,7 +659,7 @@ items:
     weapon: {min: 73, max: 136, speed: 2.40}
     stats: {}
     unscored:
-      - "Attacks have a chance to grant 2 extra attacks on your next swing. Attacks against Orcs are 2 times as likely to activate this eff"
+      - "Attacks have a chance to grant 2 extra attacks on your next swing. Attacks against Orcs are 2 times as likely to activate this effect. (Proc chance: 6%, 100ms cooldown)"
   - name: "Grizzle's Skinner"
     id: 11702
     place: Blackrock Depths
@@ -797,7 +798,7 @@ items:
     req_level: 53
     stats: {Attack power: 12}
     unscored:
-      - "1% chance on Melee hit to gain 1 extra attack. Attacks against Dwarves are 3 times as likely to activate this effect. (Proc chance"
+      - "1% chance on Melee hit to gain 1 extra attack. Attacks against Dwarves are 3 times as likely to activate this effect. (Proc chance: 3%, 2s cooldown)"
   - name: "Lord General's Sword"
     id: 11817
     place: Blackrock Depths
@@ -1160,7 +1161,7 @@ items:
     req_level: 56
     stats: {}
     unscored:
-      - "Use: A protective mana shield surrounds the caster absorbing 500 damage. While the shield holds, increases mana regeneration by 22 ever"
+      - "Use: A protective mana shield surrounds the caster absorbing 500 damage. While the shield holds, increases mana regeneration by 22 every 5 sec for 30 min. (30 Min Cooldown)"
   - name: Reiver Claws
     id: 13162
     place: Lower Blackrock Spire
@@ -1178,7 +1179,7 @@ items:
     req_level: 56
     stats: {}
     unscored:
-      - "Use: Increases Fire Resistance by 20 and deals 20 Fire damage to anyone who strikes you with a melee attack for 5 min. (30 Min Cooldown"
+      - "Use: Increases Fire Resistance by 20 and deals 20 Fire damage to anyone who strikes you with a melee attack for 5 min. (30 Min Cooldown)"
   - name: Slamshot Shoulders
     id: 13166
     place: Lower Blackrock Spire
@@ -1310,7 +1311,7 @@ items:
     req_level: 55
     stats: {}
     unscored:
-      - "Use: Increases Stamina by 40 and reduces physical damage taken by 20 for 2.1 min. However, lowers Strength and Agility by 10 and increa"
+      - "Use: Increases Stamina by 40 and reduces physical damage taken by 20 for 2.1 min. However, lowers Strength and Agility by 10 and increases magical damage taken by up to 80. (10 Min Cooldown)"
   - name: Blinkstrike Armguards
     id: 15860
     place: Lower Blackrock Spire
@@ -1563,7 +1564,7 @@ items:
     weapon: {min: 38, max: 71, speed: 2.00}
     stats: {Spell power: 72}
     unscored:
-      - "Chance on landing a damaging spell to assault the target's mind, increasing the casting time of all spells by 10% for 30 sec. Stac"
+      - "Chance on landing a damaging spell to assault the target's mind, increasing the casting time of all spells by 10% for 30 sec. Stacks up to 5 times."
   - name: Fel Hardened Bracers
     id: 18754
     place: Dire Maul West
@@ -1649,7 +1650,7 @@ items:
     stats: {}
     unscored:
       - "+30 Attack Power, doubled against Mechanical units."
-      - "Use: Energize the lodestone for 10 sec, heightening its magnetic pull and drawing in the weapon of the next melee attacker that strikes"
+      - "Use: Energize the lodestone for 10 sec, heightening its magnetic pull and drawing in the weapon of the next melee attacker that strikes you, Disarming them for 8 sec. (8 Min Cooldown)"
   - name: "Gordok's Handguards"
     id: 18366
     place: Dire Maul North
@@ -1702,7 +1703,7 @@ items:
     weapon: {min: 52, max: 98, speed: 1.90}
     stats: {Strength: 5, Stamina: 11}
     unscored:
-      - "Chance on hit: Slice the target with magically enhanced precision, dealing 33 to 51 Arcane damage. Deals 3 times as much damage to Plan"
+      - "Chance on hit: Slice the target with magically enhanced precision, dealing 33 to 51 Arcane damage. Deals 3 times as much damage to Plants."
   - name: "Royal Seal of Eldre'Thalas"
     id: 18472
     place: "Dire Maul, any wing"
@@ -2074,7 +2075,7 @@ items:
     req_level: 56
     stats: {"Hit (1%)": 0.5}
     unscored:
-      - "Use: Summons a Scarlet Cannon that fires at targets, dealing 85 to 139 Holy damage. This effect deals 2 times as much damage to Undead "
+      - "Use: Summons a Scarlet Cannon that fires at targets, dealing 85 to 139 Holy damage. This effect deals 2 times as much damage to Undead enemies. (5 Min Cooldown)"
   - name: Rainbow Girdle
     id: 13384
     place: Stratholme
@@ -2146,7 +2147,7 @@ items:
     req_level: 55
     stats: {}
     unscored:
-      - "Use: Harness the power of lightning to strike the target, stunning them for 2 sec. Stuns players in water for 2 times as long. (5 Min C"
+      - "Use: Harness the power of lightning to strike the target, stunning them for 2 sec. Stuns players in water for 2 times as long. (5 Min Cooldown)"
   - name: "Husk of Nerub'enkan"
     id: 13529
     place: Stratholme
@@ -2352,7 +2353,7 @@ items:
     req_level: 55
     stats: {}
     unscored:
-      - "Increases damage done to Undead by magical spells and effects by up to 46. Allows the acquisition of Scourgestones on behalf of th"
+      - "Increases damage done to Undead by magical spells and effects by up to 46.  Allows the acquisition of Scourgestones on behalf of the Argent Dawn."
   - name: Seal of the Dawn
     id: 13209
     place: Stratholme
@@ -2370,7 +2371,7 @@ items:
     req_level: 55
     stats: {}
     unscored:
-      - "Use: Flick the lighter, dealing 210 Fire damage to all enemies in a cone in front of you. Deals 2 times as much damage to Plants. (1 Mi"
+      - "Use: Flick the lighter, dealing 210 Fire damage to all enemies in a cone in front of you. Deals 2 times as much damage to Plants. (1 Min, 30 Sec Cooldown)"
   # The Shaper's Terrace
   - name: Gargantuan Wristguards
     id: 280010
@@ -2446,7 +2447,7 @@ items:
     req_level: 58
     stats: {}
     unscored:
-      - "Dealing damage has a chance to deal 60 Nature damage to you or your current target. Deals 3 times as much damage to Dinosaurs. (Pr"
+      - "Dealing damage has a chance to deal 60 Nature damage to you or your current target. Deals 3 times as much damage to Dinosaurs. (Proc chance: 15%, 3s cooldown)"
   - name: Regal Direhorn Drape
     id: 280045
     place: "The Shaper's Terrace"
@@ -2650,7 +2651,7 @@ items:
     req_level: 58
     stats: {Fire resistance: 15}
     unscored:
-      - "Chance on harmful spellcast to increase your spell damage and healing by up to 35 for 10 sec. This spell damage increase is double"
+      - "Chance on harmful spellcast to increase your spell damage and healing by up to 35 for 10 sec. This spell damage increase is doubled against Dragonkin."
   - name: Draconian Aegis of the Legion
     id: 22336
     place: Upper Blackrock Spire
@@ -2671,7 +2672,7 @@ items:
     stats: {}
     unscored:
       - "Improves your chance to get a Critical Strike with Melee and Ranged attacks by 1.0%."
-      - "Use: Marks your target, increasing your Critical Strike chance against them by 5% for 20 sec. This effect is doubled against Orcs and O"
+      - "Use: Marks your target, increasing your Critical Strike chance against them by 5% for 20 sec. This effect is doubled against Orcs and Ogres. (5 Min Cooldown)"
   - name: Eye of the Beast
     id: 13968
     place: Upper Blackrock Spire
@@ -2699,7 +2700,7 @@ items:
     req_level: 58
     stats: {Defense: 8}
     unscored:
-      - "When struck in combat has a 5% chance of increasing all party member's armor by 725 for 30 sec. This chance is doubled in Strongho"
+      - "When struck in combat has a 5% chance of increasing all party member's armor by 725 for 30 sec. This chance is doubled in Strongholds and Cities. (Proc chance: 10%, 1m cooldown)"
   - name: "Lady Maye's Pendant"
     id: 14558
     place: "Blackrock Spire, trash in either half"
@@ -2799,7 +2800,7 @@ items:
     weapon: {min: 33, max: 62, speed: 1.60}
     stats: {Intellect: 13, Spirit: 10, Spell power: 90}
     unscored:
-      - "Chance on hit: next spell cast within 4 sec is instant"
+      - "Chance on hit: Next spell cast within 4 sec will cast instantly."
   - name: Flurry Axe
     id: 871
     place: Other sources
@@ -2809,7 +2810,7 @@ items:
     weapon: {min: 37, max: 69, speed: 1.50}
     stats: {}
     unscored:
-      - "Chance on hit: 1 extra attack"
+      - "Chance on hit: Grants 1 extra attack on your next swing."
   - name: "Uther's Strength"
     id: 11302
     place: Other sources
@@ -2818,7 +2819,7 @@ items:
     req_level: 47
     stats: {Spell power: 6}
     unscored:
-      - "2% chance when struck in melee to gain a shield absorbing 216 for 15 sec, chance doubled in Wasteland and Haunted areas"
+      - "2% chance when struck in melee to gain a holy shield, absorbing 216 damage for 15 sec. This chance is doubled in Wasteland and Haunted areas. (Proc chance: 4%)"
   - name: Darkmoon Ring
     id: 19302
     place: Other sources
@@ -2849,8 +2850,8 @@ items:
     req_level: 50
     stats: {}
     unscored:
-      - "Reduces the chance to be hit by Stun and Fear by 1%"
-      - "Use: absorbs 546 to 1014 Physical damage for 10 sec (5 Min Cooldown)"
+      - "Reduces the hit chance of Stun and Fear effects against you by 1%."
+      - "Use: Absorbs 546 to 1014 Physical damage.  Lasts 10 sec. (5 Min Cooldown)"
   - name: "Defender's Grip Stabilizer"
     id: 272440
     place: Other sources
@@ -2859,7 +2860,7 @@ items:
     req_level: 60
     stats: {Defense: 13}
     unscored:
-      - "Use: +8% block for 15 sec, doubled in Strongholds and Cities (6 Min Cooldown)"
+      - "Use: Increases your Block chance by 8% for 15 sec. This effect is doubled in Strongholds and Cities. (6 Min Cooldown)"
   - name: Arcanoweave Cloak
     id: 272411
     place: Other sources
