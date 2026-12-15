@@ -1,5 +1,6 @@
 """Check live pack priorities and sample gear blocks on the same historical enemies."""
 
+import math
 import re
 from dataclasses import replace
 from functools import lru_cache
@@ -47,6 +48,51 @@ def variants(order, reserve, spells):
             yield order + (spell,), reserve
 
 
+# Survival as one cost in the group healer's mana (shares of its pool per pull), the owner's objective of
+# 15 December 2026: your safety, the healer's work and the damage the rest of the group takes come first, then
+# threat, then damage, each weighted by what it costs the healer.
+#   survival = healer mana spent + LOWEST_RATE x share of your maximum health missing at your lowest point
+#              + TAKEN_RATE x the group's damage while another member out-threatens you, as a share of your health
+# Both rates come from the pack bands (2-4 and 5+ attackers, 187 pulls, level 51 sheet, snapshot 206, installed
+# orders, 10 runs a pull; seal_comparison.py --rates): the healer spends 0.327 of its pool per maximum health of
+# damage you take (0.315 and 0.333 by band), and starting each heal at LOWEST_SHIFT of its measured threshold buys
+# a maximum health at your lowest point for 1.198 of its pool (1.106 and 1.263). On single enemies the healer casts
+# too little for its own slope (1.88 and 0.16 from 18 pulls), so the pack rates apply everywhere. A group member's
+# damage on an enemy is its threat (a judgement: the logs carry no threat), and the top member does
+# TOP_THREAT_SHARE of the group's damage on an enemy (1,381 enemies in the 19 logs: 0.635 weighted by
+# damage; 1.000 with one other dealer, 0.526 with four or more). Enemy-seconds above 110% of your threat
+# (pull_sim's at_risk) times the enemy's swing per second before armor give the group's damage.
+# That group damage is scaled to the logs by pack size (GROUP_SCALE): enemy melee on other party members in your
+# grouped pulls of the 19 logs came to 197, 245 and 769 a pull with 1, 2-4 and 5+ enemies (37, 96 and
+# 121 pulls; seal_comparison.py --logs), against 263, 1,150 and 2,942 modeled for the installed orders on the
+# level 51 bands (18, 96 and 91 pulls). The model switches an enemy the moment a member passes 110% of your threat
+# and counts its swing before armor, block and the member's avoidance; the scale takes up that difference.
+TOP_THREAT_SHARE = 0.635
+GROUP_SCALE = ((1, 197 / 263), (4, 245 / 1150), (math.inf, 769 / 2942))
+LOWEST_RATE, TAKEN_RATE = 1.198, 0.327
+LOWEST_SHIFT = 0.7
+
+
+def survival(r):
+    """A row's survival cost, or its damage taken for a row without the healer."""
+    return r["survival"] if r.get("survival") is not None else r["taken"]
+
+
+def safe_rows(rows):
+    """Rows tied for the best survival: within two standard errors or TAKEN_TOLERANCE of the least survival cost.
+    Rows without the healer keep the earlier rule (lowest health within two standard errors, then damage taken
+    within TAKEN_TOLERANCE). The input order is kept."""
+    if all(r.get("survival") is not None for r in rows):
+        best = min(rows, key=survival)
+        return [r for r in rows
+                if r["survival"] <= best["survival"] + max(
+                    2 * (r["survival_se"] ** 2 + best["survival_se"] ** 2) ** 0.5,
+                    history.TAKEN_TOLERANCE * best["survival"])]
+    kept = survivors(rows)
+    least = min(r["taken"] for r in kept)
+    return [r for r in kept if r["taken"] <= least * (1 + history.TAKEN_TOLERANCE)]
+
+
 def survivors(rows):
     """The rows whose mean lowest health is within two standard errors of the best row's: survival first, the
     owner's choice of 14 December 2026 (lowest health with the healer modeled, then damage taken). The input
@@ -61,17 +107,32 @@ def survivors(rows):
 def select(rows):
     """The incumbent is first and wins unresolved ties. Price remaining mana as in rotation_cumulative."""
     incumbent = rows[0]
-    rows = survivors(rows)
-    least = min(r["taken"] for r in rows)
-    # Preserve the existing two percent cap on a survival trade for more threat.
-    # A survival-only reversal must also clear the measured replay error.
-    if rows[0] is incumbent and least * (1 + history.TAKEN_TOLERANCE) < incumbent["taken"] <= least * (1 + TOLERANCE):
+    safe = safe_rows(rows)
+    least = min(survival(r) for r in safe)
+    # A reversal on survival alone must also clear the measured replay error.
+    if incumbent not in safe and survival(incumbent) <= least * (1 + TOLERANCE) and (
+            incumbent.get("survival") is not None or incumbent in survivors(rows)):
         return incumbent
-    safe = [r for r in rows if r["taken"] <= least * (1 + history.TAKEN_TOLERANCE)]
     top = max(r["value"] for r in safe)
     tied = [r for r in safe if r["value"] >= top - abs(top) * TOLERANCE]
     most = max(r["dps"] for r in tied)
     return next(r for r in tied if r["dps"] >= most * (1 - TOLERANCE))
+
+
+def healer_runs(cases, policy, seed, runs=2, scale=1.0):
+    """(healer mana, health at your lowest, damage taken) per pull, weighted, with the healer's start thresholds
+    scaled by `scale`."""
+    mana = low = taken = n = 0.
+    for i, (weight, (sheet, enc, start)) in enumerate(cases):
+        if scale != 1.0:
+            enc = replace(enc, healer=replace(enc.healer, start_deficit=tuple(x * scale
+                                                                              for x in enc.healer.start_deficit)))
+        for r in ps.simulate(sheet, enc, start, policy, runs=runs, seed=seed + i * runs):
+            mana += weight * r.healing.get("healer_mana", 0.0)
+            low += weight * max(0.0, r.health_min)
+            taken += weight * (r.taken["melee"] + r.taken["other"])
+            n += weight
+    return mana / n, low / n, taken / n
 
 
 def measure(cases, key, mana_value, runs, seed, below=None):
@@ -81,8 +142,21 @@ def measure(cases, key, mana_value, runs, seed, below=None):
     damage = seconds = threat = spend = dealt = n = 0.
     low = low_var = 0.
     tracked = True
+    scored = all(enc.healer is not None for _, (_, enc, _) in cases)
+    cost = cost_var = mana_total = group = 0.
     for i, (weight, (sheet, enc, start)) in enumerate(cases):
         results = ps.simulate(sheet, enc, start, policy, runs=runs, seed=seed+i*runs)
+        if scored and results[0].health_min is not None:
+            hp = sheet.char["HP"]
+            per_s = (sum(m.swing / m.speed * m.swing_uptime for m in enc.mobs) / len(enc.mobs)
+                     * next(scale for most, scale in GROUP_SCALE if len(enc.mobs) <= most))
+            costs = [r.healing.get("healer_mana", 0.0) + LOWEST_RATE * (1 - max(0.0, r.health_min) / hp)
+                     + TAKEN_RATE * r.at_risk * per_s / hp for r in results]
+            c = ps._stats(costs)
+            cost += weight * c["mean"]
+            cost_var += (weight * c["se"]) ** 2
+            mana_total += weight * sum(r.healing.get("healer_mana", 0.0) for r in results) / len(results)
+            group += weight * sum(r.at_risk * per_s for r in results) / len(results)
         for r in results:
             enemy_health.require_kill(r, enc)
             damage += weight * (r.taken["melee"] + r.taken["other"])
@@ -101,9 +175,12 @@ def measure(cases, key, mana_value, runs, seed, below=None):
     if seconds <= 0:
         raise ValueError("No elapsed combat time for priority comparison")
     weights = sum(w for w, _ in cases)
+    scored = scored and tracked
     return dict(priority=order, reserve=reserve, taken=damage/n, seconds=seconds/n, threat=threat/seconds,
                 value=(threat - mana_value * spend)/seconds, spend=spend/n, dps=dealt/seconds,
-                lowest=low / weights if tracked else None, lowest_se=low_var ** 0.5 / weights if tracked else None)
+                lowest=low / weights if tracked else None, lowest_se=low_var ** 0.5 / weights if tracked else None,
+                survival=cost / weights if scored else None, survival_se=cost_var ** 0.5 / weights if scored else None,
+                healer_mana=mana_total / weights if scored else None, group_taken=group / weights if scored else None)
 
 
 def compare(cases, choice, mana_value, confirm, runs=TRIALS):
@@ -125,6 +202,9 @@ def compare(cases, choice, mana_value, confirm, runs=TRIALS):
         if a.get("lowest") is not None and b.get("lowest") is not None:
             combined.update(lowest=(a["lowest"] + b["lowest"]) / 2,
                             lowest_se=(a["lowest_se"] ** 2 + b["lowest_se"] ** 2) ** 0.5 / 2)
+        if a.get("survival") is not None and b.get("survival") is not None:
+            combined.update({k: (a[k] + b[k]) / 2 for k in ("survival", "healer_mana", "group_taken")},
+                            survival_se=(a["survival_se"] ** 2 + b["survival_se"] ** 2) ** 0.5 / 2)
         for k in ("threat", "value", "dps"):
             combined[k] = (a[k]*a["seconds"] + b[k]*b["seconds"]) / (a["seconds"] + b["seconds"])
         return combined
@@ -178,8 +258,7 @@ def hammer_check(full, key, mana_value, seed):
     gain_se = (sum((g - gain) ** 2 for g in gains) / (len(gains) - 1) / len(gains)) ** 0.5 if len(gains) > 1 else 0.
     return dict(without=without, added=added, pulls=len(full), runs=HAMMER_RUNS * HAMMER_BLOCKS,
                 gain=gain, gain_se=gain_se,
-                rejected=(not any(r is added for r in survivors([without, added]))
-                          or added["taken"] > without["taken"] * (1 + history.TAKEN_TOLERANCE)
+                rejected=(not any(r is added for r in safe_rows([without, added]))
                           or gain <= 2 * gain_se or gain <= 0))
 
 
@@ -192,6 +271,10 @@ def pooled(rows):
     if all(r.get("lowest") is not None for r in rows):
         out["lowest"] = sum(r["lowest"] for r in rows) / len(rows)
         out["lowest_se"] = sum(r["lowest_se"] ** 2 for r in rows) ** 0.5 / len(rows)
+    if all(r.get("survival") is not None for r in rows):
+        for field in ("survival", "healer_mana", "group_taken"):
+            out[field] = sum(r[field] for r in rows) / len(rows)
+        out["survival_se"] = sum(r["survival_se"] ** 2 for r in rows) ** 0.5 / len(rows)
     return out
 
 
@@ -232,16 +315,19 @@ def exorcism_choice(rows):
     """The row with the added ability that exorcism_check or justice_check keeps, or None. rows[0] is the order
     without it."""
     without = rows[0]
-    kept = survivors(rows)
-    least = min(r["taken"] for r in kept)
-    added = [r for r in kept if r is not without and r["taken"] <= least * (1 + history.TAKEN_TOLERANCE)]
+    safe = safe_rows(rows)
+    least = min(survival(r) for r in safe)
+    added = [r for r in safe if r is not without]
     if not added:
         return None
     top = max(r["value"] for r in added)
     tied = [r for r in added if r["value"] >= top - abs(top) * TOLERANCE]
     most = max(r["dps"] for r in tied)
     best = next(r for r in tied if r["dps"] >= most * (1 - TOLERANCE))
-    if (without in kept and without["taken"] <= least * (1 + TOLERANCE)
+    # Without it the order stays when its survival is within the replay error of the pick's and the pick's net
+    # threat gain is within it too.
+    if (survival(without) <= (survival(best) if best.get("survival") is not None else least) * (1 + TOLERANCE)
+            and (without.get("survival") is not None or without in survivors(rows))
             and best["value"] <= without["value"] + abs(without["value"]) * TOLERANCE):
         return None
     return best
@@ -369,8 +455,8 @@ def worn_devotion(ch, base):
 def aura_check(full, key, mana_value, seed, armor, worn=0):
     """Retribution Aura or Devotion Aura for a band, on every qualifying pull with the group healer.
 
-    The objective is the order's own (exorcism_choice): lowest health first (survivors), then damage taken within
-    TAKEN_TOLERANCE of the least, then threat net of mana, then damage. Retribution wins ties.
+    The objective is the order's own: survival cost first (safe_rows), then threat net of mana, then damage.
+    Retribution wins ties.
     The simulator plays only you: Devotion's armor on the rest of the party and Retribution's damage on enemies
     that hit them
     (the logs credit that damage to the party member) are left out."""
@@ -382,9 +468,7 @@ def aura_check(full, key, mana_value, seed, armor, worn=0):
                              char=dict(sheet.char, ARMOR=sheet.char["ARMOR"] + armor)), enc, start))
                 for w, (sheet, enc, start) in full]
     rows = [measure(full, key, mana_value, AURA_RUNS, seed), measure(devotion, key, mana_value, AURA_RUNS, seed)]
-    kept = survivors(rows)
-    least = min(r["taken"] for r in kept)
-    safe = [r for r in kept if r["taken"] <= least * (1 + history.TAKEN_TOLERANCE)]
+    safe = safe_rows(rows)
     top = max(r["value"] for r in safe)
     tied = [r for r in safe if r["value"] >= top - abs(top) * TOLERANCE]
     most = max(r["dps"] for r in tied)
@@ -462,7 +546,7 @@ def seal_check(full, key, mana_value, seed, spells, fields):
 def healed(case):
     """A dynamic_case with the group healer, so the run tracks your health (pull_sim.Healer)."""
     sheet, enc, start = case
-    return sheet, replace(enc, healer=incoming_healing.GROUP_HEALER), start
+    return sheet, replace(enc, healer=incoming_healing.GROUP_HEALER, top_threat_share=TOP_THREAT_SHARE), start
 
 
 def finite_setup(ch, weighted, band):
@@ -683,7 +767,8 @@ def check_lines(checks):
         yield (f"Hammer of Justice on your target, {justice['pulls']} pulls with {justice['runs']} trials each: "
                + ("left out." if justice["place"] is None else f"{justice['place']}."))
         for label, r in zip(labels, justice["rows"]):
-            low = "" if r.get("lowest") is None else f", lowest health {r['lowest']:.1%}"
+            low = ("" if r.get("lowest") is None else f", lowest health {r['lowest']:.1%}") + (
+                "" if r.get("survival") is None else f", survival cost {r['survival']:.3f} of the healer's mana")
             yield (f"{label} took {r['taken']:.1f} damage{low}, spent {r['spend']:.0f} mana, and produced "
                    f"{r['threat']:.1f} TPS, {r['value']:.1f} net TPS and {r['dps']:.1f} DPS.")
     aura = checks.get("aura")
@@ -691,7 +776,8 @@ def check_lines(checks):
         yield (f"Aura, {aura['pulls']} pulls with {aura['runs']} paired trials each, Devotion Aura adding "
                f"{aura['armor']} armor: {aura['pick']}.")
         for label, r in zip((RETRIBUTION, DEVOTION), aura["rows"]):
-            low = "" if r.get("lowest") is None else f", lowest health {r['lowest']:.1%}"
+            low = ("" if r.get("lowest") is None else f", lowest health {r['lowest']:.1%}") + (
+                "" if r.get("survival") is None else f", survival cost {r['survival']:.3f} of the healer's mana")
             yield (f"{label} took {r['taken']:.1f} damage{low}, spent {r['spend']:.0f} mana, and produced "
                    f"{r['threat']:.1f} TPS, {r['value']:.1f} net TPS and {r['dps']:.1f} DPS.")
     turn = checks.get("turn")
@@ -701,6 +787,7 @@ def check_lines(checks):
         yield (f"Turn Undead on another Undead enemy, {turn['pulls']} pulls with {turn['runs']} trials each: "
                + ("left out." if turn["place"] is None else f"{turn['place']}."))
         for label, r in zip(labels, turn["rows"]):
-            low = "" if r.get("lowest") is None else f", lowest health {r['lowest']:.1%}"
+            low = ("" if r.get("lowest") is None else f", lowest health {r['lowest']:.1%}") + (
+                "" if r.get("survival") is None else f", survival cost {r['survival']:.3f} of the healer's mana")
             yield (f"{label} took {r['taken']:.1f} damage{low}, spent {r['spend']:.0f} mana, and produced "
                    f"{r['threat']:.1f} TPS, {r['value']:.1f} net TPS and {r['dps']:.1f} DPS.")

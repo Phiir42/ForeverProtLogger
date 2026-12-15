@@ -574,6 +574,8 @@ class Pull:
         if party:
             paid = party.delivered(to)
             self.hp[i] -= paid - self.party_paid[i]
+            # The top group member's share of the recorded party damage is its threat (top_threat_share).
+            self.group_threat[i] += (paid - self.party_paid[i]) * self.enc.top_threat_share
             self.party_paid[i] = paid
         if dt > 0:
             self.group_threat[i] += self.enc.rival_tps * dt

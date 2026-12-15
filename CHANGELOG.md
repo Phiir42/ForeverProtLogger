@@ -26,6 +26,18 @@ The in-game estimate for items outside the table reads the same effect kinds, us
 constants.yaml. `pipeline/effect_coverage.py` lists which effect lines of worn, bag, bank and candidate items are
 counted, carry no fight value, are read elsewhere, or are not read.
 
+## 2026-12-15: Survival measured in the healer's mana
+
+The live checks (`live_encounters.select`, the seal, aura, Hammer of Justice, Hammer of Wrath and Exorcism checks)
+rank rows by one survival cost in units of the group healer's mana pool: the mana it spends, 1.198 for each maximum
+health missing at your lowest point, and 0.327 for each of your maximum health of damage the rest of the group takes
+while a member out-threatens you. Rows within two standard errors or 2% of the least cost are tied and threat, then
+damage, decide among them. An incumbent order or the order without an added ability stays while its cost is within
+the replay error (8%). `pull_sim` counts recorded party damage as threat of the group's top member
+(`top_threat_share` 0.635). `seal_comparison.py --rates` measures the two rates. Rows without the healer keep the
+earlier rule. On the level 51 bands this keeps Seal of Fury, picks Retribution Aura over Devotion in all three
+bands, and leaves Hammer of Justice out of the single and 2-4 attacker orders.
+
 ## 2026-12-15: First visits at level and the healer's Prayer of Mending
 
 The planner plays a dungeon-history pull recorded at a lower character level with its enemies lifted to the current

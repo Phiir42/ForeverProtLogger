@@ -88,6 +88,36 @@ def effects(cases, order, reserve, variant, spells, fields):
     return dict({k: v / n for k, v in total.items()}, stuns=stuns / n)
 
 
+def burden_rates(ch, sessions, rotation_text, runs=10, seed=8_000_000):
+    """The healer's mana per maximum health of damage you take and per maximum health at your lowest point, per
+    band and pooled over the pack bands (live_encounters.LOWEST_RATE, TAKEN_RATE): each band's installed order on its
+    qualifying pulls, with the healer as measured and starting each heal at LOWEST_SHIFT of its threshold."""
+    weighted = history.weigh(sessions, ch.char["LEVEL"])
+    lines, pool = [], [0.0] * 5
+    for band in BANDS:
+        finite = le.finite_setup(ch, weighted, band)
+        key = installed_order(rotation_text, band)
+        if finite is None or key is None:
+            continue
+        summary, fight, base = finite
+        cases = le.qualifying_cases(weighted, band, summary, fight, base)
+        if not cases:
+            continue
+        policy = le.replay.policy_for(tuple(n for n in key[0] if n in base.spells), key[1], base.spells)
+        hp = base.char["HP"]
+        mana, low, taken = le.healer_runs(cases, policy, seed, runs)
+        mana2, low2, _ = le.healer_runs(cases, policy, seed, runs, le.LOWEST_SHIFT)
+        lines.append(f"| {band} | {len(cases)} | {mana / (taken / hp):.3f} | {(mana2 - mana) / ((low2 - low) / hp):.3f} |")
+        if band != BANDS[0]:
+            for k, v in enumerate((mana, mana2, low / hp, low2 / hp, taken / hp)):
+                pool[k] += len(cases) * v
+    mana, mana2, low, low2, taken = pool
+    head = ["# Healer mana rates", "", "| Band | Pulls | Pool per maximum health taken | Pool per maximum health "
+            "at your lowest |", "| --- | ---: | ---: | ---: |"]
+    tail = [f"| Packs pooled | | {mana / taken:.3f} | {(mana2 - mana) / (low2 - low):.3f} |"] if taken else []
+    return "\n".join(head + lines + tail) + "\n"
+
+
 def seal_report(rows):
     lines = ["# Seal of Fury against Seal of Light and Seal of Justice", "",
              "Each band's installed order on its qualifying recorded pulls with the group healer. Percentages are "
@@ -171,6 +201,8 @@ def main(argv=None):
     ap.add_argument("--history", default="inputs/auto/dungeon-history.json", help="dungeon history of recorded pulls")
     ap.add_argument("--band", action="append", choices=BANDS, help="band to compare (repeatable; default all three)")
     ap.add_argument("--logs", action="append", help="combat log glob for the Blessing of Sacrifice rows (repeatable)")
+    ap.add_argument("--rates", action="store_true",
+                    help="with --inputs, also measure the healer mana rates behind the survival cost")
     ap.add_argument("--out", help="write the report here instead of printing it")
     args = ap.parse_args(argv)
     c = fe.load_constants()
@@ -182,6 +214,8 @@ def main(argv=None):
         rows = seal_rows(ch, sessions, Path(args.rotation_data).read_text(encoding="utf-8"),
                          tuple(args.band or BANDS))
         parts.append(seal_report(rows))
+        if args.rates:
+            parts.append(burden_rates(ch, sessions, Path(args.rotation_data).read_text(encoding="utf-8")))
     if args.logs:
         paths = sorted({p for pattern in args.logs for p in glob.glob(pattern)})
         parts.append(sacrifice_report(sacrifice_rows(paths, me)))
