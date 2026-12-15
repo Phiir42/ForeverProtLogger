@@ -8,6 +8,15 @@ and its two lines through a step curve on `UnitHealthPercent`, the same client-s
 cover shows only under the share (`LOW_HEALTH`), on Auto, without urgent party threat, and when Holy Shield is not
 already the next ability or up. Survival's other order changes are not shown. Repainted on each draw and on
 `UNIT_HEALTH`.
+## 2026-12-15: Worn item procs checked against the logs
+
+`pipeline/defense_calibration.py` counts a worn proc with an internal cooldown only against trigger events while the
+item is ready (cooldowns from `struck_cooldowns` in constants.yaml or a `cooldown` in `config/proc_rates.yaml`),
+counts procs that come sooner than that cooldown, and splits a "when struck" proc's procs and events by the kind of
+hit that struck you (melee, ranged, spell, periodic). `inputs/auto/defense-validation.md` gets a "Worn item procs"
+table with the logged rate beside the rate the scores use. `config/proc_rates.yaml` has a row for Mark of the
+Chosen (tooltip 2%, aura 21970) so its procs are found once it is worn. The defense cache version is 7, so the next
+refresh rescans the logs.
 
 ## 0.5.107
 
