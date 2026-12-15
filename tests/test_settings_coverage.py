@@ -13,7 +13,8 @@ COMMANDS = {
     "objective": "/fpl rotation objective sustain",
     "rows": "/fpl rotation rows 4", "width": "/fpl rotation width 300", "profile": "/fpl rotation 2-4",
     "buttons": "/fpl rotation buttons", "emergency": "/fpl rotation emergency",
-    "autolog": "/fpl autolog off", "threat": "/fpl threat off",
+    "dispel": "/fpl rotation dispel",
+    "autolog": "/fpl autolog off", "threat": "/fpl threat off", "armor_warning": "/fpl armor off",
     "minimap": "/fpl minimap", "debug": "/fpl debug on",
 }
 
