@@ -21,6 +21,7 @@ from unittest.mock import patch
 
 import checkout_paths  # noqa: F401  (pipeline/ and model/ on the import path)
 import fpl_export as fe
+import model_modes
 
 CONSTS = fe.load_constants()
 
@@ -608,6 +609,25 @@ class ItemRecord(unittest.TestCase):
         r = fe.item_record(whistle, CONSTS, {}, 48)
         self.assertNotIn("use_effect", r)
         self.assertEqual(r["unscored"], ["Use: Summons a tracking hound that will protect you for 3 min."])
+
+    def test_chance_on_hit_mana_and_buffs_count_at_the_assumed_rate(self):
+        rate = CONSTS["on_hit_procs_per_min"]
+        fist = dict(name="Fist of Stone", item_id=1, slot=16, equip_loc="INVTYPE_WEAPON", **{"class": "Weapon"},
+                    subclass="One-Handed Maces", req_level=40, stats={"ITEM_MOD_STAMINA_SHORT": 5},
+                    tooltip=[dict(l="Fist of Stone"), dict(l="Equip: Restores 2 mana per 5 sec."),
+                             dict(l="Chance on hit to restore 32 mana. Restores 3 times as much if attacking an "
+                                    "Earth Elemental, Golem, or Titan-forged enemy."),
+                             dict(l="Chance on hit: Increases attack power by 84 for 10 sec."),
+                             dict(l="Chance on hit: Wounds the target for 70 Physical damage.")])
+        r = fe.item_record(fist, CONSTS, {}, 48)
+        self.assertAlmostEqual(r["stats"]["MP5"], 2 + 32 * rate * 5 / 60, places=3)
+        self.assertAlmostEqual(r["stats"]["Attack power"], 84 * (1 - math.exp(-rate * 10 / 60)), places=3)
+        self.assertEqual(len(r["procs"]), 2)
+        self.assertEqual(r["unscored"], ["Chance on hit: Wounds the target for 70 Physical damage."])
+        self.assertIn("Assumed proc rate: restore 32 mana. Restores 3 times as mu…", model_modes.unscored_caveats(r))
+        self.assertEqual(fe.on_hit_stats("Chance on hit: Increases your chance to Parry attacks by 2% for 9 sec.",
+                                         rate), {"Parry (1%)": 2 * (1 - math.exp(-rate * 9 / 60))})
+        self.assertEqual(fe.on_hit_stats("Chance on hit: Increases attack power by 84 for 10 sec.", 0), {})
 
     def test_pull_interval_is_the_pace_within_each_log(self):
         pulls = [dict(log="a", t_start=0), dict(log="a", t_start=60), dict(log="a", t_start=60),

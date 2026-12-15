@@ -1,5 +1,6 @@
 """Talents, the spellbook and items, read from a snapshot."""
 import collections
+import math
 import re
 
 from fpl_common import rnd
@@ -110,6 +111,30 @@ def equip_stats(texts):
     return got, unscored
 
 
+# Chance-on-hit lines the scores count, at the rate in constants.yaml on_hit_procs_per_min. "Chance on hit to
+# restore 32 mana" (Fist of Stone) has no colon. A bonus against one creature type is left out.
+ON_HIT_MANA = re.compile(r"^Chance on hit(?::| to) [Rr]estores? (\d+) [Mm]ana\b")
+ON_HIT_BUFF = re.compile(r"^Chance on hit: Increases (?:your )?(.+?) by (\d+(?:\.\d+)?)(%?) for (\d+) sec")
+ON_HIT_BUFF_STATS = {"attack power": "Attack power", "strength": "Strength", "agility": "Agility",
+                     "stamina": "Stamina", "armor": "Armor", "chance to parry attacks": "Parry (1%)",
+                     "chance to dodge attacks": "Dodge (1%)", "chance to block attacks": "Block (1%)",
+                     "defense": "Defense", "block value": "Block value"}
+
+
+def on_hit_stats(text, per_min):
+    """Model stats for a "Chance on hit" line at per_min procs a minute, or {} when the line isn't one counted."""
+    if not per_min:
+        return {}
+    m = ON_HIT_MANA.match(text)
+    if m:
+        return {"MP5": float(m.group(1)) * per_min * 5 / 60}
+    m = ON_HIT_BUFF.match(text)
+    stat = ON_HIT_BUFF_STATS.get(m.group(1).lower()) if m else None
+    if not stat or bool(m.group(3)) != stat.endswith("(1%)"):
+        return {}
+    return {stat: float(m.group(2)) * (1 - math.exp(-per_min * float(m.group(4)) / 60))}
+
+
 RESIST_LINE = re.compile(r"[+-]\d+ (?:to )?Holy Resistance")   # the other schools are scored (RESISTANCE<n>_NAME)
 
 
@@ -136,11 +161,20 @@ def item_record(item, consts, rp, level):
     lines = [ln for ln in as_list(item.get("tooltip")) if isinstance(ln, dict) and isinstance(ln.get("l"), str)]
     equip_texts = [ln["l"] for ln in lines if ln["l"].startswith("Equip:")]
     from_lines, other = equip_stats(equip_texts)
-    other += [ln["l"] for ln in lines if ln["l"].startswith(("Use:", "Chance on hit:"))]   # not permanent stats
+    other += [ln["l"] for ln in lines if ln["l"].startswith("Use:")]   # not permanent stats
+    procs, proc_stats = [], collections.Counter()
+    for t in (ln["l"] for ln in lines if ln["l"].startswith("Chance on hit")):
+        got = on_hit_stats(t, consts.get("on_hit_procs_per_min"))
+        if got:
+            procs.append(t)
+            proc_stats.update(got)
+        else:
+            other.append(t)
     # Holy resistance isn't modelled: its stat token is ignored, so name the tooltip line
     other += [ln["l"] for ln in lines if RESIST_LINE.fullmatch(ln["l"])]
     for stat, v in from_lines.items():
         stats[stat] = v                    # the tooltip's own number wins over the rating conversion
+    stats.update(proc_stats)
     weapon = None
     for ln in lines:
         m = re.match(r"^(\d+) Block$", ln["l"])
@@ -202,7 +236,8 @@ def item_record(item, consts, rp, level):
                   usable=why is None, why_not=why, stats={k: rnd(float(v), 3) for k, v in stats.items() if v},
                   enchant=dict(enchant), **(dict(enchant_partial=ench_partial) if ench_partial else {}),
                   unscored=unscored + other + ench_unscored, set_id=item.get("set_id"),
-                  set_name=set_name, set_lines=set_lines, weapon=weapon, temp_enchants=temp)
+                  set_name=set_name, set_lines=set_lines, weapon=weapon, temp_enchants=temp,
+                  **(dict(procs=procs) if procs else {}))
     if len(lines) > 1:
         record["equip_limit"] = False
     for line in lines:
