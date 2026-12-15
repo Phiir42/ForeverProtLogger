@@ -13,6 +13,9 @@
 # item_procs, model/item_effects.py with_known_rate).
 #
 # Regenerate when those files change: read the three files again and rebuild this table by the same rules.
+# Source "tooltip" rows are not from wowsims: the item's tooltip gives the chance, and the row names the aura the
+# combat log shows (Mark of the Chosen 21970, seen on other players in the logs of 10-15 December 2026) so that the
+# log scan counts the item's procs against the tooltip. Keep them when regenerating.
 647: {name: "Destiny", ppm: 1, spell: 17152, source: "EV-0132", trigger: hit}
 754: {name: "Shortsword of Vengeance", ppm: 1, spell: 13519, source: "EV-0136", trigger: hit}
 809: {name: "Bloodrazor", ppm: 1, spell: 17504, source: "EV-0136", trigger: hit}
@@ -200,6 +203,7 @@
 17752: {name: "Satyr's Lash", ppm: 1.95, spell: 1292155, source: "observed", trigger: hit}
 17753: {name: "Verdant Keeper's Aim", ppm: 3.5, spell: 29655, source: "EV-0003", trigger: hit}
 17766: {name: "Princess Theradras' Scepter", ppm: 1.8, spell: 21961, source: "EV-0003", trigger: hit}
+17774: {name: "Mark of the Chosen", chance: 0.02, buff: 21970, source: "tooltip", trigger: struck}
 17943: {name: "Fist of Stone", ppm: 3.2, spell: 1294794, source: "EV-0003", trigger: hit}
 18202: {name: "Eskhandar's Left Claw", ppm: 2.1, spell: 22639, source: "observed", trigger: hit}
 18203: {name: "Eskhandar's Right Claw", ppm: 1.5, spell: 22640, source: "EV-0293", trigger: hit}
