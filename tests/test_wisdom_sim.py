@@ -157,7 +157,7 @@ class FiniteEncounter(unittest.TestCase):
 
     def test_health_and_party(self):
         enc = ps.Encounter(mobs=(ps.Mob(level=40, guid="a", leave=10.5, killed_by_swing=True),
-                                 ps.Mob(level=40, guid="b", leave=12.0)))
+                                 ps.Mob(level=40, guid="b", leave=12.0)), replay_to_end=True)
         out = report.finite_encounter(self.trace(), enc)
         a, b = out.mobs
         self.assertEqual(a.hp, 300 + 400 + 300 - 100)
@@ -167,6 +167,7 @@ class FiniteEncounter(unittest.TestCase):
         self.assertAlmostEqual(a.party.tail_dps, 400 / 9.0)
         self.assertEqual(b, enc.mobs[1])
         self.assertGreaterEqual(out.max_seconds, 48.0)
+        self.assertFalse(out.replay_to_end)
 
     def test_less_damage_keeps_the_enemy_longer(self):
         s = setup()

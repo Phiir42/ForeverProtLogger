@@ -255,8 +255,10 @@ def finite_encounter(trace, encounter):
             mobs.append(m)
             continue
         mobs.append(replace(m, hp=hp, leave=None, party=party, killed_by_swing=False))
-    # A safety bound only: four recorded lengths.
-    return replace(encounter, mobs=tuple(mobs), max_seconds=max(encounter.max_seconds, 4 * trace["length"]))
+    # The pull ends when the last enemy is gone, not at the recorded length (replay_to_end); four recorded lengths
+    # is a safety bound only.
+    return replace(encounter, mobs=tuple(mobs), replay_to_end=False,
+                   max_seconds=max(encounter.max_seconds, 4 * trace["length"]))
 
 
 def own_wisdom_windows(trace):
