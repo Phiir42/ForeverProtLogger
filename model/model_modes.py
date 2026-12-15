@@ -181,15 +181,17 @@ def item_score(weights, stats):
     return sum(weights.get(k, 0.0) * v for k, v in (stats or {}).items())
 
 
-def swap_values(m, d, pulls, swaps, chars=None, *, general=True):
+def swap_values(m, d, pulls, swaps, chars=None, *, general=True, survival=None):
     """Rerun full swaps and report mean Stamina-equivalents. General scores also average in a single target.
 
     swaps maps each comparison to its net stats. chars optionally replaces the sheet for weapon speed and damage.
-    Without recorded pulls, use the model inputs' starting mana and duration.
+    Without recorded pulls, use the model inputs' starting mana and duration. A survival dict receives each swap's
+    survival part alone (the value with no threat term), in the same units.
     """
     chars = chars or {}
     plain = {k: v for k, v in swaps.items() if k not in chars}
     tot, n = collections.defaultdict(float), 0
+    surv = collections.defaultdict(float)
     for kw in ({}, SINGLE) if general else ({},):
         for start, length in (pulls or [(None, None)]):
             a = dict(d["ASSUMPTIONS"])
@@ -198,13 +200,17 @@ def swap_values(m, d, pulls, swaps, chars=None, *, general=True):
             r0 = m.model(c=d["CHAR"], f=d["FIGHT"], t=d["TALENTS"], a=a, swaps=plain, only_stamina_weight=True, **kw)
             for k, v in (r0.get("swaps") or {}).items():
                 tot[k] += v["value"]
+                surv[k] += v["survival"]
             lam, sv = kw.get("LAM", a["LAM"]), r0["eff"]["Stamina"][0]
             for k, c1 in chars.items():
                 r1 = m.model(c=c1, f=d["FIGHT"], t=d["TALENTS"], a=a, swaps={k: swaps[k]}, swaps_only=True, **kw)
                 s1 = r1["swaps"][k]
-                tot[k] += (r0.get("survival_scale", 1.0) * (s1["ln_ttd"] - r0["ln_ttd"])
-                           + lam * 100 * (s1["threat"] / r0["threat"] - 1)) / sv
+                part = r0.get("survival_scale", 1.0) * (s1["ln_ttd"] - r0["ln_ttd"]) / sv
+                surv[k] += part
+                tot[k] += part + lam * 100 * (s1["threat"] / r0["threat"] - 1) / sv
             n += 1
+    if survival is not None:
+        survival.update({k: surv[k] / n for k in swaps})
     return {k: tot[k] / n for k in swaps}
 
 
@@ -592,7 +598,10 @@ def evaluate_gear(m, data, d, pulls, *, general=True, inventory=None, options_on
                              set_break=possible, total=plus(net, g["stats"]) if g and g["stats"] else net))
     if options_only:
         return opts
-    W = general_weights(m, d, pulls)[0] if general else run(m, d, pulls)[0]
+    if general:
+        W, W_surv = general_weights(m, d, pulls)[0], None
+    else:
+        W, W_surv, *_ = run(m, d, pulls)
     # Pass 1: every option's whole change, a set bonus it turns on included; a weapon also with its damage and speed.
     swaps, chars = {"hit-1": {"Hit (1%)": -1.0}}, {}
     for j, o in enumerate(opts):
@@ -603,7 +612,8 @@ def evaluate_gear(m, data, d, pulls, *, general=True, inventory=None, options_on
             chars[k] = weapon_char(d["CHAR"], old["weapon"], r["weapon"])
             swaps[k + ":wpn"], chars[k + ":wpn"] = {}, chars[k]
     score_swaps = score_swaps or swap_values
-    vals = score_swaps(m, d, pulls, swaps, chars, general=general)
+    survival = {}
+    vals = score_swaps(m, d, pulls, swaps, chars, general=general, survival=survival)
     opts = [o for o in opts if o["key"] in vals]
     # In water: the whole change again with the swim speed change, against your speed in water.
     water = {o["key"]: plus(o["total"], o["swim"]) for o in opts}
@@ -617,6 +627,7 @@ def evaluate_gear(m, data, d, pulls, *, general=True, inventory=None, options_on
     best = {}
     for o in opts:
         o["delta"] = vals[o["key"]]
+        o["survival"] = survival.get(o["key"])
         o["weapon"] = vals.get(o["key"] + ":wpn")
         o["scenarios"] = ([dict(label=swim_label(o["swim"]), value=vals_w[o["key"]] - o["delta"])]
                           if o["key"] in vals_w else [])
@@ -735,7 +746,7 @@ def evaluate_gear(m, data, d, pulls, *, general=True, inventory=None, options_on
             extras.append(o["water_note"])
             notes.append(o["water_note"])
         o["extras"] = extras
-    return dict(weights=W, rows=rows, hit_up=hit_up, hit_down=hit_down, hit_note=hit_note,
+    return dict(weights=W, survival_weights=W_surv, rows=rows, hit_up=hit_up, hit_down=hit_down, hit_note=hit_note,
                 unusable=unusable, no_slot=no_slot, no_shield=no_shield, incomplete_weapons=incomplete_weapons,
                 unknown_shields=unknown_shields)
 
