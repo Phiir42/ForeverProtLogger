@@ -163,10 +163,32 @@ local function engaged()
     return known and count or nil
 end
 
+-- Dungeon bosses of level 40 to 63 by creature ID: the boss flag on Wowhead's WoW Forever zone pages plus
+-- upcoming_dungeons.BOSS_NAMES (config/dungeon_npcs.txt, read 14 December 2026). Most of them are classed only
+-- "elite", and boss1 exists only after the pull starts, so a targeted boss is found by its ID before the pull.
+-- tests/test_rotation_display.py checks this list against the catalog.
+local BOSS_NPCS = {}
+for _, id in ipairs({
+    1853, 2748, 4854, 4857, 5709, 5710, 5711, 5719, 5720, 5721, 5722, 6906, 6907, 6908, 6910, 7023, 7206, 7228,
+    7267, 7271, 7272, 7273, 7274, 7275, 7291, 7795, 7796, 7797, 8127, 8580, 8923, 8929, 8983, 9017, 9018, 9024,
+    9025, 9027, 9028, 9029, 9030, 9031, 9032, 9033, 9034, 9035, 9036, 9037, 9038, 9039, 9040, 9041, 9042, 9056,
+    9156, 9196, 9217, 9218, 9219, 9236, 9237, 9319, 9437, 9438, 9439, 9441, 9442, 9443, 9476, 9537, 9543, 9568,
+    9596, 9718, 9736, 10080, 10081, 10082, 10220, 10263, 10268, 10339, 10376, 10393, 10432, 10433, 10435, 10436,
+    10437, 10438, 10439, 10440, 10502, 10503, 10504, 10505, 10506, 10507, 10508, 10516, 10584, 10596, 10808, 10809,
+    10811, 10901, 10997, 11032, 11058, 11082, 11120, 11121, 11143, 11261, 11467, 11486, 11487, 11488, 11489, 11490,
+    11492, 11496, 11501, 11622, 12201, 12203, 12225, 12236, 12237, 12258, 13280, 13282, 13596, 13601, 14308, 14324,
+    14325, 14327, 14349, 14506, 16059, 16080
+}) do BOSS_NPCS[id] = true end
+
 local function isBoss()
     if call("boss", UnitExists, "boss1") then return true end
     local class = call("boss", UnitClassification, "target")
-    return class == "worldboss"
+    if class == "worldboss" then return true end
+    if class ~= "elite" and class ~= "rareelite" then return false end
+    local guid = call("boss_guid", UnitGUID, "target")
+    if not plainString(guid) then return false end
+    local kind, id = guid:match("^(%a+)%-[^-]+%-[^-]+%-[^-]+%-[^-]+%-(%d+)%-")
+    return (kind == "Creature" or kind == "Vehicle") and BOSS_NPCS[tonumber(id)] == true
 end
 
 -- The name /fpl rotation takes for a profile: boss, 1, 2-4 or 5+.
