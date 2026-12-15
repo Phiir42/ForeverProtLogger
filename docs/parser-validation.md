@@ -1,5 +1,20 @@
 # parse_combatlog.py vs the stat-weight doc (2026-12-08)
 
+## Active Devotion Aura in the comparison, 15 December 2026
+
+Blackfathom Deeps snapshot 95 had 4,548 armor with Retribution. Snapshots 96 through 98 had the same equipped
+links and 5,053 armor with rank 5 Devotion. The difference equals the active aura's 505 armor. These are three
+saves from one switch. The comparison requires a measured armor bonus and a usable Retribution rank when
+Devotion is active.
+
+For a controlled replay, I compared level 50 snapshot 201 with a copy carrying Devotion and 505 more armor.
+Both used the same level-weighted history, group healer, seed 90000 and four trials per pull. The fixed test
+order was Judgement, Swift Judgement, Holy Shield, Holy Strike, Seal of Fury, Consecration without reserve.
+The two starting sheets gave identical results for both candidates in every band. Mean damage taken with
+Retribution and Devotion was 378.77 and 358.26 on 99 single pulls, 2,351.31 and 2,262.38 on 357 pulls of
+2 to 4 attackers, and 5,077.43 and 4,909.15 on 287 larger pulls. This checks the simulation's handling of
+the starting aura. It does not measure the benefit of switching in game.
+
 ## Resistance auras and Satchel of Potions, 15 December 2026
 
 Incoming damage by school, from the 35 combat logs (enemy SWING, SPELL, SPELL_PERIODIC and RANGE damage on you,

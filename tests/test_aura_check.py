@@ -20,6 +20,28 @@ class DevotionArmor(unittest.TestCase):
 
 
 class AuraPick(unittest.TestCase):
+    def test_worn_rank_is_removed_before_applying_the_learned_rank(self):
+        buff = dict(name=le.DEVOTION, mine=True, effects=dict(armor=390))
+        ch = SimpleNamespace(bases={le.RETRIBUTION: {4: {}}}, char=dict(LEVEL=50),
+                             data=dict(buffs=dict(kept=[buff])))
+        sheet = setup(char=dict(ARMOR=4938), values=dict(RET=False))
+        worn = le.worn_devotion(ch, sheet)
+        self.assertEqual(worn, 390)
+        full = [(1., (sheet, ps.Encounter(mobs=mobs(2)), None))]
+        row = dict(taken=100., value=400., dps=150., lowest=None)
+        with mock.patch.object(le, "measure", return_value=row) as measure:
+            le.aura_check(full, ((ps.SHIELD,), False), 2., 0, 505, worn)
+        sheets = [call.args[0][0][1][0] for call in measure.call_args_list]
+        self.assertEqual([(s.values["RET"], s.char["ARMOR"]) for s in [*sheets, sheet]],
+                         [(True, 4548), (False, 5053), (False, 4938)])
+        buff["mine"] = False
+        self.assertIsNone(le.worn_devotion(ch, sheet))
+        buff.update(mine=True, effects={})
+        self.assertIsNone(le.worn_devotion(ch, sheet))
+        buff.update(effects=dict(armor=505))
+        ch.bases.clear()
+        self.assertIsNone(le.worn_devotion(ch, sheet))
+
     def check(self, ret, dev):
         seen = []
 

@@ -318,8 +318,6 @@ def exorcism_spell(ch):
         return None
 
 
-# Auras compared on the event simulator. The sheet's own aura must be Retribution (ASSUMPTIONS RET): Devotion's
-# armor is then added to a sheet that holds none of it.
 RETRIBUTION, DEVOTION = "Retribution Aura", "Devotion Aura"
 
 
@@ -329,14 +327,33 @@ def devotion_armor(ch):
     return int(match[1]) if match else None
 
 
-def aura_check(full, key, mana_value, seed, armor):
+def worn_devotion(ch, base):
+    """Armor to remove before comparing auras, or None if the comparison lacks evidence."""
+    if base.values.get("RET"):
+        return 0
+    if not rt.af.usable_rank(RETRIBUTION, ch.bases.get(RETRIBUTION, {}), ch.char["LEVEL"]):
+        return None
+    # The export keeps our aura on the sheet. Its rank may be lower than the spellbook's.
+    for buff in (ch.data.get("buffs") or {}).get("kept") or ():
+        if buff.get("mine") and buff.get("name") == DEVOTION:
+            amount = (buff.get("effects") or {}).get("armor")
+            if amount and 0 < amount <= base.char["ARMOR"]:
+                return amount
+    return None
+
+
+def aura_check(full, key, mana_value, seed, armor, worn=0):
     """Retribution Aura or Devotion Aura for a band, on every qualifying pull with the group healer.
 
     The objective is the order's own (exorcism_choice): lowest health first (survivors), then damage taken within
-    TAKEN_TOLERANCE of the least, then threat net of mana, then damage; Retribution, the sheet's aura, wins ties.
+    TAKEN_TOLERANCE of the least, then threat net of mana, then damage. Retribution wins ties.
     The simulator plays only you: Devotion's armor on the rest of the party and Retribution's damage on enemies
     that hit them
     (the logs credit that damage to the party member) are left out."""
+    if worn:
+        full = [(w, (replace(sheet, values=dict(sheet.values, RET=True),
+                            char=dict(sheet.char, ARMOR=sheet.char["ARMOR"] - worn)), enc, start))
+                for w, (sheet, enc, start) in full]
     devotion = [(w, (replace(sheet, values=dict(sheet.values, RET=False),
                              char=dict(sheet.char, ARMOR=sheet.char["ARMOR"] + armor)), enc, start))
                 for w, (sheet, enc, start) in full]
@@ -459,10 +476,11 @@ def refine(ch, sessions, cumulative):
             checked["justice"] = justice_check(qualifying(), (tuple(c["priority"]), c["reserve"]),
                                                cumulative["mana_value"],
                                                (2*len(cases)*TRIALS + CONFIRM_RUNS) * 3000, justice)
-        if armor and base.values.get("RET") and not checked["faults"]:
+        worn = worn_devotion(ch, base) if armor and not checked["faults"] else None
+        if worn is not None:
             c = checked["choice"]
             checked["aura"] = aura_check(qualifying(), (tuple(c["priority"]), c["reserve"]), cumulative["mana_value"],
-                                         (2*len(cases)*TRIALS + CONFIRM_RUNS) * 5000, armor)
+                                         (2*len(cases)*TRIALS + CONFIRM_RUNS) * 5000, armor, worn)
         if turn is not None and not checked["faults"]:
             c = checked["choice"]
             checked["turn"] = turn_check(qualifying(), (tuple(c["priority"]), c["reserve"]),

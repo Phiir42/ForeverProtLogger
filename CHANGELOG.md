@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026-12-15: aura comparisons with Devotion Aura active
+
+The rotation report and addon tables keep comparing Retribution and Devotion when you save with Devotion active.
+The simulator subtracts the active rank's armor before testing the learned ranks.
+
 ## 2026-12-15: the refresh builds from a copy of the save
 
 - `fpl_refresh.refresh` copies the SavedVariables to `inputs/auto/save-copy/` at the start and every step reads the copy;
