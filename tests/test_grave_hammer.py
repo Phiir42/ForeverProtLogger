@@ -115,13 +115,37 @@ class HammerOfWrath(unittest.TestCase):
 
     def test_nothing_is_avoided_or_blocked_during_the_cast(self):
         s = replace(self.sheet(), char=dict(self.sheet().char, DODGE=100.0, PARRY=0.0, BLOCK=0.0))
-        mob = target(1e6, swing=100.0, swing_times=(0.5, 1.5))
+        # the hit at 0.5 sets the cast back 0.5 s, to an end at 1.5; the swing at 2.0 comes after it
+        mob = target(1e6, swing=100.0, swing_times=(0.5, 2.0))
         pull = ps.Pull(s, ps.Encounter(mobs=(mob,), max_seconds=3), ps.Start(mana=295, seal=None),
                        ps.Priority((ps.HAMMER,)))
         pull.hp[0] = 1e5
         r = pull.run()
         self.assertEqual((r.counts["cast_swings"], r.counts["dodge"]), (1, 1))
         self.assertGreater(r.taken["melee"], 0)
+
+    def pushed(self, swing_times, swing=100.0):
+        s = replace(self.sheet(), char=dict(self.sheet().char, DODGE=0.0, PARRY=0.0, BLOCK=0.0))
+        mob = target(1e6, swing=swing, swing_times=swing_times)
+        pull = ps.Pull(s, ps.Encounter(mobs=(mob,), max_seconds=8), ps.Start(mana=295, seal=None),
+                       ps.Priority((ps.HAMMER,)))
+        pull.hp[0] = 1e5
+        pull.run()
+        return pull
+
+    def test_a_hit_sets_the_cast_back_by_no_more_than_the_time_cast(self):
+        self.assertAlmostEqual(self.pushed((0.3,)).counts["pushback"], 0.3)
+        self.assertAlmostEqual(self.pushed(()).counts["pushback"], 0.0)
+
+    def test_later_hits_set_it_back_less(self):
+        # 1.0 s Hammer: hits at 0.9 (back 0.9, end 1.9), 1.8 (cast 0.9, back 0.8, end 2.7), 2.6 (cast 0.9, back
+        # 0.6, end 3.3), 3.2 (cast 0.9, back 0.4, end 3.7), 3.6 (back 0.2, end 3.9), 3.8 (back 0.2, end 4.1)
+        p = self.pushed((0.9, 1.8, 2.6, 3.2, 3.6, 3.8))
+        self.assertAlmostEqual(p.counts["pushback"], 0.9 + 0.8 + 0.6 + 0.4 + 0.2 + 0.2)
+        self.assertEqual(p.counts["hammers"], 1)
+
+    def test_an_absorbed_or_harmless_hit_does_not(self):
+        self.assertAlmostEqual(self.pushed((0.5,), swing=0.0).counts["pushback"], 0.0)
 
     def test_a_target_that_dies_during_the_cast_costs_nothing(self):
         s = self.sheet()
