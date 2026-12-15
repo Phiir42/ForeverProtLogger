@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.5.83
+
+- Item tooltips compare with the item worn now when the score table was built with another one in that slot: the
+  row's delta minus the worn item's own delta from the same table (both are against the old item), or plus the old
+  item's own value when the slot is now empty. When the table has no score for the worn item, an amber line names
+  the old item the row still compares with. Hovering a newly worn item in the character pane scores it as a
+  candidate instead of showing the old item's values.
+- The out-of-date note says what changed (level, which slot's item, talents, character), and its Shift line says
+  to /reload again once the PC's rebuild finishes. `/fpl gear` prints the same reason.
+- Scenario rows drop "Total": "Underwater (swim speed -33%)", "vs beasts (Beastslaying +6)". A row whose adjustment
+  is under 0.05 is left out, and Shift adds one line explaining the underwater rows.
+
 ## 0.5.82
 
 - Hammer of Justice joins an order where the PC placed it (`live_encounters.justice_check`; RotationData lists it in

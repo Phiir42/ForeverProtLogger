@@ -7,7 +7,8 @@ local valueHeader = "FPL item value"         -- a worn item, when the table hold
 -- Short names for the gear score profiles; a boss profile keeps the boss's name.
 local SHORT = { ["1 attacker"] = "Single target", ["2-4 attackers"] = "2-4 mobs", ["5+ attackers"] = "5+ mobs" }
 local rendered = setmetatable({}, { __mode = "k" })
-local baselineOK
+-- baselineWhy is the first line of the note when baselineOK is false: what changed since the table was built.
+local baselineOK, baselineWhy
 -- The talent half of the check, kept apart: only a talent, level or login event can change it, while gear
 -- events come with every bag change. talentsFor is the score table's talents it answered for; nil = ask again.
 local talentsOK, talentsFor
@@ -120,14 +121,19 @@ local MSG = {
     unsaved = { "Not scored yet.",
         "Put it in your bags, type /fpl snapshot and /reload, then rebuild the scores on your PC and /reload." },
     full = { "Not scored: needs a full comparison on your PC.", REBUILD },
-    changed = { "Built for your earlier level, gear or talents: they update at your next save.",
-        "The PC rebuilds the scores after each /reload or logout." },
 }
+-- Under an out-of-date note. The refresh took about 6 minutes on the PC on 2026-12-14 (last-refresh.md), and the
+-- game loads the new table only at the /reload after it finishes.
+local RELOAD_AGAIN = "The PC rebuilds the scores after each /reload or logout. Type /reload again a few minutes"
+    .. " later to load them."
 local AMBER = { 1, 0.82, 0.4 }
 local UNITS = "Values in Stamina equivalents"
 -- The table keeps one slot per candidate and pull size: the one it scores best in.
 local PAIRED = { [11] = true, [12] = true, [13] = true, [14] = true }
 local PAIRED_NOTE = "A ring or trinket counts for the slot it scores best in"
+local WATER_NOTE = "Underwater rows: the score in a fight in water, where this swap changes your swim speed"
+local SLOT_NAMES = { "head", "neck", "shoulder", nil, "chest", "waist", "legs", "feet", "wrist", "hands",
+    "ring", "ring", "trinket", "trinket", "back", "main hand", "off hand", "ranged" }
 local HINT = "Hold Shift for details"
 
 local function addMessage(tooltip, msg, shift)
@@ -171,7 +177,10 @@ local function checkBaseline(cache)
     local guid = read(UnitGUID, "player")
     local level = read(UnitLevel, "player")
     if not plain(guid, "string") or not plain(level, "number") then return nil end
-    if guid ~= cache.character_guid or level ~= cache.level then return false end
+    if guid ~= cache.character_guid then return false, "Built for another character." end
+    if level ~= cache.level then
+        return false, string.format("Scored at level %s; you are level %d now.", tostring(cache.level), level)
+    end
     if type(GetInventoryItemLink) ~= "function" then return nil end
     for slot = 1, 18 do
         if slot ~= 4 then -- shirt
@@ -184,21 +193,24 @@ local function checkBaseline(cache)
                 local id = read(GetInventoryItemID, "player", slot)
                 if id == tonumber(equipped.key:match("^item:(%d+)")) then return nil end
             end
-            if key ~= (equipped and equipped.key or nil) then return false end
+            if key ~= (equipped and equipped.key or nil) then
+                return false, "Scored before you changed your " .. SLOT_NAMES[slot] .. " item."
+            end
         end
     end
     if talentsFor ~= cache.talents then talentsOK, talentsFor = nil, cache.talents end
     -- Check the active configuration before reusing a node scan. Staging can change without an event.
     local config = read(C_ClassTalents and C_ClassTalents.GetActiveConfigID)
     if not plain(config, "number") or not C_Traits or type(cache.talents) ~= "table" then return nil end
-    if config ~= cache.talents.config_id then talentsOK = nil; return false end
+    local talentsWhy = "Scored before your talents changed."
+    if config ~= cache.talents.config_id then talentsOK = nil; return false, talentsWhy end
     if read(C_Traits.ConfigHasStagedChanges, config) == true then return nil end
     if talentsOK == nil then talentsOK = talentsMatch(cache.talents, config) end
-    return talentsOK
+    return talentsOK, talentsOK == false and talentsWhy or nil
 end
 
 local function matchesBaseline(cache)
-    if baselineOK == nil and not read(InCombatLockdown) then baselineOK = checkBaseline(cache) end
+    if baselineOK == nil and not read(InCombatLockdown) then baselineOK, baselineWhy = checkBaseline(cache) end
     return baselineOK
 end
 
@@ -232,9 +244,8 @@ function FPLShowGear(say, goal, encounter)
         return
     end
     -- Staged talents can change without invalidating the tooltip's cached check.
-    if checkBaseline(cache) == false then
-        say("These sets were built for your earlier level, gear or talents; the PC rebuilds them at your next save.")
-    end
+    local current, why = checkBaseline(cache)
+    if current == false then say(why .. " " .. RELOAD_AGAIN) end
     say(cache.zone .. " on land, " .. goal .. " sets from snapshot #" .. cache.snapshot_id
         .. (cache.bank_time and " and saved bank." or "."))
     if goal == "mana" then say("Most ending mana with at least 95% of equipped threat on average.") end
@@ -307,7 +318,7 @@ local function checkAfterEvent()
 end
 
 local function markDirty(gearOnly)
-    baselineOK = nil
+    baselineOK, baselineWhy = nil, nil
     if not gearOnly then talentsOK = nil end
     if checkPending or not (C_Timer and C_Timer.After) then return end
     checkPending = true
@@ -554,6 +565,23 @@ local function showSets(tooltip, uses, shift)
     end
 end
 
+-- Scenario adjustments of two rows added by label (b's times sign), in first-seen order. Only rows rebased onto
+-- the item worn now come here, so the tables are built on hover and only while the score table is out of date.
+local function combine(a, b, sign)
+    local adjust, order, list = {}, {}, {}
+    for pass, set in ipairs({ a, b }) do
+        for _, sc in ipairs(type(set) == "table" and set or {}) do
+            local v = type(sc) == "table" and type(sc.label) == "string" and tonumber(sc.value)
+            if v then
+                if not adjust[sc.label] then order[#order + 1] = sc.label end
+                adjust[sc.label] = (adjust[sc.label] or 0) + (pass == 1 and v or sign * v)
+            end
+        end
+    end
+    for n, label in ipairs(order) do list[n] = { label = label, value = adjust[label] } end
+    return list
+end
+
 local POSITIVE, NEGATIVE, NEUTRAL = { 0.25, 1, 0.40 }, { 1, 0.45, 0.38 }, { 0.6, 0.6, 0.6 }
 
 local function onItem(tooltip, data)
@@ -574,6 +602,11 @@ local function onItem(tooltip, data)
     if not key then return end
     -- The character pane names its slot; that wins over a bag copy of the same item in the table.
     local wornSlot = inventorySlot(tooltip)
+    -- The pane shows what is worn now. When that is not the item the table was built with, score it as a
+    -- candidate instead of showing the old item's own values under its name.
+    if wornSlot and not (type(cache.equipped[wornSlot]) == "table" and cache.equipped[wornSlot].key == key) then
+        wornSlot = nil
+    end
     local item = not wornSlot and cache.items[key] or nil
     if not cache.profiles[1] and (wornSlot or type(cache.loadouts) ~= "table" or not cache.loadouts[key]) then return end
     if wornSlot == nil and not item then wornSlot = wornSlotOf(key, cache) end
@@ -594,8 +627,9 @@ local function onItem(tooltip, data)
     local shift = read(IsShiftKeyDown) == true
     local function outdatedLine()
         if not outdated then return end
-        tooltip:AddLine(MSG.changed[1], AMBER[1], AMBER[2], AMBER[3], true)
-        if shift then tooltip:AddLine(MSG.changed[2], 0.8, 0.8, 0.8, true) end
+        tooltip:AddLine(baselineWhy or "Scored before your level, gear or talents changed.",
+            AMBER[1], AMBER[2], AMBER[3], true)
+        if shift then tooltip:AddLine(RELOAD_AGAIN, 0.8, 0.8, 0.8, true) end
     end
     local function profileLabel(profile)
         local label, shade = "  " .. (SHORT[profile.label] or tostring(profile.label)), 0.95
@@ -605,15 +639,20 @@ local function onItem(tooltip, data)
         end
         return label, shade
     end
-    -- Each adjustment is relative to the same base. A positive swim bonus can still leave a downgrade.
-    local function scenarioLines(row, base)
-        if type(row.scenarios) ~= "table" then return end
-        for _, sc in ipairs(row.scenarios) do
+    -- Each scenario value is an adjustment to the row's base value; the line shows the sum. A positive swim bonus
+    -- can still leave a downgrade. An adjustment under 0.05 would repeat the base value, so it gets no line.
+    local water = false
+    local function scenarioLines(list, base)
+        if type(list) ~= "table" then return end
+        for _, sc in ipairs(list) do
             local sv = type(sc) == "table" and tonumber(sc.value)
-            if sv and sv == sv and sv > -math.huge and sv < math.huge and type(sc.label) == "string" then
+            if sv and sv == sv and sv > -math.huge and sv < math.huge and math.abs(sv) >= 0.05
+                and type(sc.label) == "string" then
                 local total = base + sv
                 local text = math.abs(total) < 0.05 and "0.0" or string.format("%+.1f", total)
-                tooltip:AddDoubleLine("    Total " .. sc.label, text, 0.6, 0.6, 0.6, 0.6, 0.6, 0.6)
+                if sc.label:find("^underwater") then water = true end
+                local label = sc.label:find("^vs ") and sc.label or sc.label:gsub("^%l", string.upper)
+                tooltip:AddDoubleLine("    " .. label, text, 0.6, 0.6, 0.6, 0.6, 0.6, 0.6)
             end
         end
     end
@@ -639,7 +678,7 @@ local function onItem(tooltip, data)
                 local label, shade = profileLabel(profile)
                 tooltip:AddDoubleLine(label, math.abs(v) >= 10 and string.format("%.0f", v) or string.format("%.1f", v),
                     shade, shade, shade, 1, 1, 1)
-                scenarioLines(row, v)
+                scenarioLines(row.scenarios, v)
             end
             for _, note in ipairs(type(row) == "table" and type(row.caveats) == "table" and row.caveats or {}) do
                 if type(note) == "string" and note ~= "" then
@@ -675,6 +714,7 @@ local function onItem(tooltip, data)
             if zone then tooltip:AddLine(zone, 0.75, 0.75, 0.75, true) end
             tooltip:AddLine(UNITS, 0.75, 0.75, 0.75, true)
             if PAIRED[wornSlot] then tooltip:AddLine(PAIRED_NOTE, 0.75, 0.75, 0.75, true) end
+            if water then tooltip:AddLine(WATER_NOTE, 0.75, 0.75, 0.75, true) end
             for _, note in ipairs(notes) do tooltip:AddLine(note, 0.80, 0.80, 0.80, true) end
         else
             tooltip:AddLine(HINT, 0.5, 0.5, 0.5)
@@ -753,28 +793,56 @@ local function onItem(tooltip, data)
         omissions()
         return
     end
-    -- The scores always show; with Shift held, also what they rest on.
-    local firstSlot, sameSlot = nil, true
+    -- The scores always show; with Shift held, also what they rest on. Each row's delta is against the item the
+    -- table was built with. When another item is worn in that slot now and the table scored it too, both deltas
+    -- share that base, so their difference compares with the item worn now.
+    local rows, firstName, firstSlot, sameName, oldName = {}, nil, nil, true, nil
     for i = 1, #cache.profiles do
-        local row = scores[i]
-        if row then
-            if firstSlot and firstSlot ~= row.slot then sameSlot = false end
-            firstSlot = row.slot
-        end
-    end
-    local function wornName(slot)
-        if twoHand then return "both hand slots" end
-        local worn = cache.equipped[slot]
-        return worn and worn.name or "empty slot"
-    end
-    tooltip:AddDoubleLine(scoreHeader, sameSlot and firstSlot and ("vs " .. wornName(firstSlot)) or "vs best slot",
-        1, 0.82, 0, 0.6, 0.6, 0.6)
-    outdatedLine()
-    local details = false
-    for i, profile in ipairs(cache.profiles) do
         local row = scores[i]
         if row and type(row.delta) == "number" and row.delta == row.delta
             and row.delta > -math.huge and row.delta < math.huge then
+            local built = not twoHand and cache.equipped[row.slot]
+            local name = twoHand and "both hand slots" or built and built.name or "empty slot"
+            local delta, list = row.delta, row.scenarios
+            local link = not twoHand and read(GetInventoryItemLink, "player", row.slot)
+            local now = link and itemKey(link)
+            local builtKey = built and built.key
+            if twoHand or not plain(GetInventoryItemLink, "function") or (link and not now) then
+                now = builtKey          -- unreadable: keep the table's comparison as it is
+            elseif not link then now = false end
+            if now ~= (builtKey or false) then
+                local nowItem = now and now ~= key and cache.items[now]
+                local nowRow = type(nowItem) == "table" and type(nowItem.scores) == "table" and nowItem.scores[i]
+                local nd = type(nowRow) == "table" and nowRow.slot == row.slot and tonumber(nowRow.delta)
+                local wornRow = not now and built and type(built.scores) == "table" and built.scores[i]
+                local wv = type(wornRow) == "table" and tonumber(wornRow.value)
+                if nd and nd == nd and nd > -math.huge and nd < math.huge then
+                    delta, name = delta - nd, type(nowItem.name) == "string" and nowItem.name or "worn item"
+                    list = combine(row.scenarios, nowRow.scenarios, -1)
+                elseif wv and wv == wv and wv > -math.huge and wv < math.huge then
+                    -- the slot is empty now: add back the value of the item the table was built with
+                    delta, name = delta + wv, "empty slot"
+                    list = combine(row.scenarios, wornRow.scenarios, 1)
+                else
+                    oldName = oldName and oldName ~= name and "" or name
+                end
+            end
+            if firstName and (firstName ~= name or firstSlot ~= row.slot) then sameName = false end
+            firstName, firstSlot = firstName or name, firstSlot or row.slot
+            rows[i] = { delta = delta, scenarios = list, name = name, slot = row.slot }
+        end
+    end
+    tooltip:AddDoubleLine(scoreHeader, sameName and firstName and ("vs " .. firstName) or "vs best slot",
+        1, 0.82, 0, 0.6, 0.6, 0.6)
+    outdatedLine()
+    if oldName then
+        tooltip:AddLine(oldName ~= "" and ("Compared with " .. oldName .. ", worn when the scores were built.")
+            or "Some rows compare with gear worn when the scores were built.", AMBER[1], AMBER[2], AMBER[3], true)
+    end
+    local details = false
+    for i, profile in ipairs(cache.profiles) do
+        local row = rows[i]
+        if row then
             local delta = math.abs(row.delta) < 0.05 and 0 or row.delta
             local value, color
             if delta > 0 then value, color = string.format("+%.1f", delta), POSITIVE
@@ -782,11 +850,11 @@ local function onItem(tooltip, data)
             else value, color = "0.0", NEUTRAL end
             local label, shade = profileLabel(profile)
             tooltip:AddDoubleLine(label, value, shade, shade, shade, unpack(color))
-            scenarioLines(row, row.delta)
-            if not sameSlot then
+            scenarioLines(row.scenarios, row.delta)
+            if not sameName then
                 details = true
                 if shift then
-                    tooltip:AddLine(string.format("    Replaces %s (slot %d)", wornName(row.slot), row.slot),
+                    tooltip:AddLine(string.format("    Replaces %s (slot %d)", row.name, row.slot),
                         0.75, 0.75, 0.75, true)
                 end
             end
@@ -803,6 +871,7 @@ local function onItem(tooltip, data)
         omissions()
     end
     extra[#extra + 1] = { UNITS, 0.75, 0.75, 0.75 }
+    if water then extra[#extra + 1] = { WATER_NOTE, 0.75, 0.75, 0.75 } end
     local seen = {}
     local function addNote(note)
         if type(note) == "string" and note ~= "" and not seen[note] then

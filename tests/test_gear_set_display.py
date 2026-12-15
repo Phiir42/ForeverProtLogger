@@ -73,7 +73,7 @@ class GearSetDisplay(unittest.TestCase):
         self.game.lua.execute("C_Traits.ConfigHasStagedChanges = function() return true end")
         output = self.gear("survival")
         self.assertIn("Healing trinket", output)            # unverifiable, not changed: no note
-        self.assertNotIn("earlier level", output)
+        self.assertNotIn("Scored ", output)
         self.game.lua.execute("C_Traits.ConfigHasStagedChanges = function() return false end")
         self.assertIn("Healing trinket", self.gear("survival"))
 
@@ -88,16 +88,16 @@ class GearSetDisplay(unittest.TestCase):
                 return info(config, node)
             end
         """)
-        self.assertNotIn("earlier level", self.gear("survival"))
+        self.assertNotIn("Scored ", self.gear("survival"))
         initial = g.G.GearNodes
         self.assertGreater(initial, 0)
         g.fire("PLAYER_REGEN_ENABLED")
         g.advance(.1)
         self.assertEqual(g.G.GearNodes, initial)
         g.G.scoreFixture.config = 2
-        self.assertIn("earlier level", self.gear("survival"))
+        self.assertIn("Scored ", self.gear("survival"))
         g.G.scoreFixture.config = 1
-        self.assertNotIn("earlier level", self.gear("survival"))
+        self.assertNotIn("Scored ", self.gear("survival"))
         self.assertGreater(g.G.GearNodes, initial)
         g.enter_combat()
         g.G.scoreFixture.nodes[10].currentRank = 2
@@ -105,7 +105,7 @@ class GearSetDisplay(unittest.TestCase):
         g.advance(.1)
         g.leave_combat()
         g.advance(.1)
-        self.assertIn("earlier level", self.gear("survival"))
+        self.assertIn("Scored ", self.gear("survival"))
 
     def test_combat_guard_precedes_equipment_reads(self):
         self.load([self.profile()])
