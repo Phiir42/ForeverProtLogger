@@ -862,8 +862,8 @@ class AfterRunJob:
 
     LOOK_S = 300              # seconds between looks for a finished run without a report
 
-    def __init__(self, work=WORK):
-        self.work, self.proc, self.looked = work, None, -self.LOOK_S
+    def __init__(self, work=None):
+        self.work, self.proc, self.looked = work or WORK, None, -self.LOOK_S
 
     def running(self):
         return self.proc is not None and self.proc.poll() is None
