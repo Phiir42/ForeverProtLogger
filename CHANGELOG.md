@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.5.93
+
+Before combat, the panel reads the player's buffs once for both the opening seal and buff reminders after
+an aura change. It still checks seals separately when the client hides another buff's source.
+
 ## 2026-12-15: aura comparisons with Devotion Aura active
 
 The rotation report and addon tables keep comparing Retribution and Devotion when you save with Devotion active.

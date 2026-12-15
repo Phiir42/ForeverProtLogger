@@ -241,8 +241,9 @@ end
 
 -- Before a pull the player's buffs are readable: take the active seal and its time left from them, so a seal
 -- cast before a reload counts and one that ran out or was cancelled does not.
-local function syncSeal(now)
-    local ok, buffs = pcall(myAuras, true)
+local function syncSeal(now, buffs)
+    local ok = true
+    if not buffs then ok, buffs = pcall(myAuras, true) end
     if ok and buffs then
         local seen
         for _, buff in ipairs(buffs) do
@@ -264,14 +265,14 @@ local function syncSeal(now)
     end
 end
 
-local function opener(profile, d, now)
+local function opener(profile, d, now, buffs)
     R.kept = nil
     local single = profile.kind == "pack" and profile.max == 1
     if single and not R.canCrusade(d) then return end
     if not single and profile.kind ~= "boss" then return end
     local name = single and CRUSADER or (profile.opening and profile.opening.seal or profile.priority[1])
     if not SEALS[name] or not d.spells[name] then return end
-    syncSeal(now)
+    syncSeal(now, buffs)
     local mana = call("opener_mana", UnitPower, "player", 0)
     local points = profile.opening and profile.opening.by_mana
     local active = R.casts.seal and R.casts.seal > now + 1.5 and R.casts.seal_name
@@ -412,7 +413,14 @@ function R.refresh()
         casting = call("casting", UnitCastingInfo, "player") or call("channel", UnitChannelInfo, "player")
         if not plainString(casting) then casting = nil end
     end
-    if why == "target" then pick, opening = opener(profile, d, GetTime()) end
+    -- After UNIT_AURA the seal and buff checks need the same reading. A restricted source on
+    -- an unrelated buff can still leave the narrower seal check readable.
+    local current
+    if not R.pull and R.auras_changed then
+        local ok, list = pcall(myAuras)
+        if ok then current = list or false end
+    end
+    if why == "target" then pick, opening = opener(profile, d, GetTime(), current) end
     if casting then
         pick, opening, R.pair = nil, nil, nil
         if plain then nextText:SetText("Casting " .. casting) end
@@ -421,7 +429,7 @@ function R.refresh()
     elseif R.lost then
         if plain then nextText:SetText("Next: casts hidden in combat, follow the list") end
     else
-        if not R.pull and why ~= "target" and hasTarget() then syncSeal(GetTime()) end
+        if not R.pull and why ~= "target" and hasTarget() then syncSeal(GetTime(), current) end
         pick = R.pick(profile, d, GetTime())
         profile = R.active or profile
         if plain then nextText:SetText("Next: " .. (pick or "melee") ..
@@ -468,7 +476,7 @@ function R.refresh()
             if name == "Righteous Fury" and R.furyMissing and not casting and not R.lost then fury = "pull" end
         end
     else
-        local okB, need = pcall(R.buffs, profile)
+        local okB, need = pcall(R.buffs, profile, current)
         buffs = okB and need or {}
         glowing = buffs
         if okB then

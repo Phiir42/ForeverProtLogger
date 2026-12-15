@@ -1,5 +1,12 @@
 # parse_combatlog.py vs the stat-weight doc (2026-12-08)
 
+## Precombat buff reads in the mock, 15 December 2026
+
+With an enemy targeted, the rotation display mock fired 100 player UNIT_AURA events and refreshed the panel
+after each one. With six readable buffs, calls to GetAuraDataByIndex fell from 1,400 to 700, including the
+end of each list. The seal check and buff reminders shared one list per refresh. This measures API calls in
+the mock. Client CPU time and memory use remain unmeasured.
+
 ## Active Devotion Aura in the comparison, 15 December 2026
 
 Blackfathom Deeps snapshot 95 had 4,548 armor with Retribution. Snapshots 96 through 98 had the same equipped

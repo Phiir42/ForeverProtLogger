@@ -2151,6 +2151,27 @@ class RotationDisplay(Base):
         self.assertIsNotNone(tests.combat_instance)
         self.assertIsNone(g.secret_path(g.G.FPLRotationDB, "FPLRotationDB"))
 
+    def test_seal_and_buff_checks_share_one_scan_per_player_aura_change(self):
+        g = self.start(HIDDEN_COOLDOWNS)
+        g.setTarget({})
+        g.lua.execute("""
+            local read = C_UnitAuras.GetAuraDataByIndex
+            scans = 0
+            C_UnitAuras.GetAuraDataByIndex = function(unit, index, ...)
+                if unit == "player" and index == 1 then scans = scans + 1 end
+                return read(unit, index, ...)
+            end
+        """)
+        g.addAura({"spellId": self.ids["Seal of Fury"], "name": "Seal of Fury", "duration": 30})
+        g.fire("UNIT_AURA", "player")
+        self.assertEqual(self.text("next", False), "Next: Judgement")
+        self.assertEqual(g.G.scans, 1)
+        g.removeAura(self.ids["Seal of Fury"])
+        g.fire("UNIT_AURA", "player")
+        self.assertEqual(self.text("next", False), "Next: Seal of Fury")
+        self.assertEqual(g.G.scans, 2)
+        self.assertEqual(g.errors, [])
+
     def test_before_the_pull_a_seal_on_the_player_counts(self):
         g = self.start(HIDDEN_COOLDOWNS)
         g.setTarget({})
