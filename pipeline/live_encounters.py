@@ -64,9 +64,10 @@ def select(rows):
     return next(r for r in tied if r["dps"] >= most * (1 - TOLERANCE))
 
 
-def measure(cases, key, mana_value, runs, seed):
+def measure(cases, key, mana_value, runs, seed, below=None):
     order, reserve = key
     policy = replay.policy_for(order, reserve, cases[0][1][0].spells)
+    policy.below = below or {}
     damage = seconds = threat = spend = dealt = n = 0.
     low = low_var = 0.
     tracked = True
@@ -199,7 +200,8 @@ def exorcism_check(full, key, mana_value, seed, spell):
 
 
 def exorcism_choice(rows):
-    """The row with Exorcism that exorcism_check keeps, or None. rows[0] is the order without it."""
+    """The row with the added ability that exorcism_check or justice_check keeps, or None. rows[0] is the order
+    without it."""
     without = rows[0]
     kept = survivors(rows)
     least = min(r["taken"] for r in kept)
@@ -214,6 +216,90 @@ def exorcism_choice(rows):
             and best["value"] <= without["value"] + abs(without["value"]) * TOLERANCE):
         return None
     return best
+
+
+# Where Hammer of Justice can go in an order: ahead of everything ("first"), where Exorcism's early place is
+# ("early"), last, or ahead of everything once your health is under LOW_HEALTH ("low"). It goes on your target.
+JUSTICE_PLACES = ("first", "early", "last", "low")
+# The health share under which the addon switches to its survival objective (docs/parser-validation.md, "Auto
+# objective switch thresholds"): the addon can already show a change at this line.
+LOW_HEALTH = 0.50
+
+
+def with_justice(order, place):
+    """The order with Hammer of Justice at a place of JUSTICE_PLACES. The addon (RotationAdvice.lua) inserts it the
+    same way."""
+    order = tuple(n for n in order if n != ps.JUSTICE)
+    if place in ("first", "low"):
+        return (ps.JUSTICE,) + order
+    if place == "early":
+        i = next((i for i, n in enumerate(order) if n in (ps.STRIKE, ps.GROUND, ps.HAMMER, ps.EXORCISM)), len(order))
+        return order[:i] + (ps.JUSTICE,) + order[i:]
+    return order + (ps.JUSTICE,)
+
+
+def justice_check(full, key, mana_value, seed, spell):
+    """Hammer of Justice's place in the order, on every qualifying pull. A stun delays the target's swings, spell
+    hits and heals by its length (pull_sim). The rule is exorcism_check's: it goes in only when the order without
+    it takes more damage than TOLERANCE past the least, or when it adds more than TOLERANCE of net threat."""
+    order, reserve = key
+    order = tuple(n for n in order if n != ps.JUSTICE)
+    stunning = [(w, (replace(sheet, spells={**sheet.spells, ps.JUSTICE: spell}), enc, start))
+                for w, (sheet, enc, start) in full]
+    rows = [measure(stunning, (order, reserve), mana_value, HAMMER_RUNS, seed)]
+    for place in JUSTICE_PLACES:
+        below = {ps.JUSTICE: LOW_HEALTH} if place == "low" else None
+        rows.append(measure(stunning, (with_justice(order, place), reserve), mana_value, HAMMER_RUNS, seed, below))
+    best = exorcism_choice(rows)
+    place = None if best is None else JUSTICE_PLACES[rows.index(best) - 1]
+    return dict(rows=rows, place=place, pulls=len(full), runs=HAMMER_RUNS)
+
+
+# Where Turn Undead can go: ahead of everything, last, or ahead of everything under LOW_HEALTH.
+TURN_PLACES = ("first", "last", "low")
+
+
+def turn_check(full, key, mana_value, seed, spell):
+    """Turn Undead's place in the order when every enemy of the pull is Undead, on every qualifying pull. It goes
+    on the hardest hitting Undead enemy other than your target (pull_sim.turn_target). The rule is
+    exorcism_check's."""
+    order, reserve = key
+    order = tuple(n for n in order if n != ps.TURN)
+    typed = [(w, (replace(sheet, spells={**sheet.spells, ps.TURN: spell}),
+                  replace(enc, mobs=tuple(replace(m, creature_type="Undead") for m in enc.mobs)), start))
+             for w, (sheet, enc, start) in full]
+    rows = [measure(typed, (order, reserve), mana_value, HAMMER_RUNS, seed)]
+    for place in TURN_PLACES:
+        below = {ps.TURN: LOW_HEALTH} if place == "low" else None
+        names = order + (ps.TURN,) if place == "last" else (ps.TURN,) + order
+        rows.append(measure(typed, (names, reserve), mana_value, HAMMER_RUNS, seed, below))
+    best = exorcism_choice(rows)
+    place = None if best is None else TURN_PLACES[rows.index(best) - 1]
+    return dict(rows=rows, place=place, pulls=len(full), runs=HAMMER_RUNS)
+
+
+def turn_spell(ch):
+    """The learned Turn Undead as a pull_sim Spell, or None without its cost, cooldown, cast time or the tooltip's
+    longest fear."""
+    import re
+    rule = (ch.spells or {}).get(ps.TURN) or {}
+    flee = re.search(r"flee for up to (\d+(?:\.\d+)?) sec", rule.get("tooltip") or "")
+    if not (flee and rule.get("mana_cost") and rule.get("cooldown") and rule.get("cast_time") and rule.get("gcd")):
+        return None
+    return ps.Spell(cost=rule["mana_cost"], cooldown=rule["cooldown"], gcd=rule["gcd"], cast_time=rule["cast_time"],
+                    flee_seconds=float(flee.group(1)))
+
+
+def justice_spell(ch):
+    """The learned Hammer of Justice as a pull_sim Spell with its stun, or None when the export lacks its rank's
+    duration, cost, cooldown or global cooldown."""
+    import stun_comparison
+    if ps.JUSTICE not in (ch.spells or {}):
+        return None
+    try:
+        return stun_comparison.spell_for(ch)
+    except ValueError:
+        return None
 
 
 def exorcism_spell(ch):
@@ -287,6 +373,8 @@ def refine(ch, sessions, cumulative):
     level = ch.char["LEVEL"]
     weighted = history.weigh(sessions, level)
     exorcism = exorcism_spell(ch)
+    justice = justice_spell(ch)
+    turn = turn_spell(ch)
     for band, row in cumulative["bands"].items():
         if band == BOSS_BAND and not row["faults"]:
             checks = boss_checks(ch, weighted, row, cumulative["mana_value"], exorcism)
@@ -326,6 +414,15 @@ def refine(ch, sessions, cumulative):
             checked["exorcism"] = exorcism_check(qualifying(), (tuple(c["priority"]), c["reserve"]),
                                                  cumulative["mana_value"],
                                                  (2*len(cases)*TRIALS + CONFIRM_RUNS) * 2000, exorcism)
+        if justice is not None and not checked["faults"]:
+            c = checked["choice"]
+            checked["justice"] = justice_check(qualifying(), (tuple(c["priority"]), c["reserve"]),
+                                               cumulative["mana_value"],
+                                               (2*len(cases)*TRIALS + CONFIRM_RUNS) * 3000, justice)
+        if turn is not None and not checked["faults"]:
+            c = checked["choice"]
+            checked["turn"] = turn_check(qualifying(), (tuple(c["priority"]), c["reserve"]),
+                                         cumulative["mana_value"], (2*len(cases)*TRIALS + CONFIRM_RUNS) * 4000, turn)
         row["event"] = checked
 
 
@@ -367,7 +464,7 @@ def lines(event):
 
 
 def check_lines(checks):
-    """Report lines for the Hammer of Wrath and Exorcism checks of a band (an event or a boss band's checks)."""
+    """Report lines for the Hammer of Wrath, Exorcism, Hammer of Justice and Turn Undead checks of a band (an event or a boss band's checks)."""
     hammer = checks.get("hammer")
     if hammer:
         a, b = hammer["without"], hammer["added"]
@@ -386,4 +483,24 @@ def check_lines(checks):
                f"each: " + ("left out." if exorcism["place"] is None else f"{exorcism['place']}."))
         for label, r in zip(labels, exorcism["rows"]):
             yield (f"{label} took {r['taken']:.1f} damage, spent {r['spend']:.0f} mana, and produced "
+                   f"{r['threat']:.1f} TPS, {r['value']:.1f} net TPS and {r['dps']:.1f} DPS.")
+    justice = checks.get("justice")
+    if justice:
+        labels = ("Without Hammer of Justice", "Hammer of Justice first", "Hammer of Justice early",
+                  "Hammer of Justice last", f"Hammer of Justice under {LOW_HEALTH:.0%} health")
+        yield (f"Hammer of Justice on your target, {justice['pulls']} pulls with {justice['runs']} trials each: "
+               + ("left out." if justice["place"] is None else f"{justice['place']}."))
+        for label, r in zip(labels, justice["rows"]):
+            low = "" if r.get("lowest") is None else f", lowest health {r['lowest']:.1%}"
+            yield (f"{label} took {r['taken']:.1f} damage{low}, spent {r['spend']:.0f} mana, and produced "
+                   f"{r['threat']:.1f} TPS, {r['value']:.1f} net TPS and {r['dps']:.1f} DPS.")
+    turn = checks.get("turn")
+    if turn:
+        labels = ("Without Turn Undead", "Turn Undead first", "Turn Undead last",
+                  f"Turn Undead under {LOW_HEALTH:.0%} health")
+        yield (f"Turn Undead on another Undead enemy, {turn['pulls']} pulls with {turn['runs']} trials each: "
+               + ("left out." if turn["place"] is None else f"{turn['place']}."))
+        for label, r in zip(labels, turn["rows"]):
+            low = "" if r.get("lowest") is None else f", lowest health {r['lowest']:.1%}"
+            yield (f"{label} took {r['taken']:.1f} damage{low}, spent {r['spend']:.0f} mana, and produced "
                    f"{r['threat']:.1f} TPS, {r['value']:.1f} net TPS and {r['dps']:.1f} DPS.")
