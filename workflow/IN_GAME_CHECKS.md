@@ -6,6 +6,22 @@ Forever client. Install the addon with `.\tools\deploy.ps1`, type `/reload`,
 and go through the list. Mark each item with the date and what you saw, or
 write down what was wrong.
 
+## 0.5.93 through 0.5.99
+
+- [ ] Before combat, change aura or blessing and switch targets. Check that
+  reminders clear immediately when you apply the missing buff.
+- [ ] During a single-target fight, check the seal hint before and after a
+  target change. Record whether current mana and the threat state are visible.
+  Compare a boss with an ordinary enemy. The opening seal uses separate rules.
+- [ ] At low enemy health, check Hammer of Wrath after changing objectives.
+  Snapshot 201 permits it last on ordinary single targets and omits it from
+  the pack and boss orders. Check the table again after a new export.
+- [ ] Hover Earth Warder's Vest and verify its passive mana effect has no
+  unsupported-effect warning. Check the Noxxion and Razorlash scores against
+  the installed gear report for the same snapshot.
+- [ ] Compare frame time during repeated pulls. After a save, check mana
+  probe counts, price and rank coverage and whether any pull reached the cap.
+
 ## 0.5.72 through 0.5.77
 
 - [ ] During a party pull, switch targets and verify the panel, action bar and

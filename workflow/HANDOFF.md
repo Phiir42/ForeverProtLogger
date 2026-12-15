@@ -6,98 +6,60 @@ was checked, what remains open, and the next action. Link to the relevant
 diff, issue, or project document. Remove the entry when the work is resolved.
 See the [shared instructions](../AGENTS.md) for review and test conventions.
 
-## Current integration, 14 December 2026
+## Current integration, 15 December 2026
 
-Resume in `C:\CharacterExport` on `codex/integration`. OpenAI Codex
-implemented and self-reviewed the changes from `f0092d6` through
-`7ceb0df` and the Rallying Cry crit replay committed as `46a8bb7`.
-Claude Code reviewed `f0092d6..46a8bb7` on 14 December 2026 against
-the survival objective order, the rule that scores and advice are never
-blanked, addon CPU and memory, and chat output. It found no defect to
-fix. A consistency fault in a cumulative rotation band now fails the
-rotation step, so the refresh keeps all installed tables, including the
-gear scores, until the fault clears. All four bands passed on the
-01:32 refresh. The full suite passed 1,699 tests without skips. Ruff and
-Luacheck passed. The Zul'Farrak test found a matching
-intact backup. The installed addon is 0.5.78 at `2cbbba4`, with all 24
-manifest and binding files verified, including the three generated tables.
-The scheduled refresh was restarted from this checkout and the PC gear
-report was regenerated. No live session has tested this installation.
+Resume in `C:\CharacterExport` on `codex/integration`. OpenAI Codex implemented
+and self-reviewed `8fb095c..ac82ae0` after Claude Code's work through 0.5.92.
+All 20 commits are local. Automatic approval review blocked the GitHub push.
+The watcher continues to install local changes and skips upstream updates
+while this branch is ahead. Independent review remains open.
 
-- Follow [the client checks](IN_GAME_CHECKS.md) after reload. Compare
-  the saved ranks, creature types and talent changes with the game.
-  Inspect the five-attacker reserve and item set comparisons on actual gear.
-- Recheck the [pack order](../docs/parser-validation.md#large-pack-priority-14-december-2026)
-  against a new at-level run. The order and gear tables use the shared
-  cumulative search. `pipeline/live_encounters.py` checks complete pulls.
-  The [conditional comparisons](../docs/pc-tools.md#conditional-abilities-ability_comparisonpy-exorcism_comparisonpy-stun_comparisonpy)
-  do not add a live priority. Obtain successful rank 4 Exorcism casts and
-  verify target eligibility before using them for recommendations.
-- For a new capture, run `pipeline/pull_sim_report.py --validate --swing-check`
-  with the export and compare normal rolls with known outcomes.
-  [Combat rules](../model/pull_rules.py) and [event timing](../model/pull_sim.py)
-  have separate modules. Keep current gear and order comparisons independent
-  of observed outcomes. Use [simulator errors](../docs/pc-tools.md#simulator-error-by-mechanic-sim_errorspy)
-  to separate discrepancies by enemy level. Record evidence in
-  [parser validation](../docs/parser-validation.md).
+The full suite passed 1,893 tests without skips. Ruff and Luacheck passed.
+Addon 0.5.99 and the tables from the 04:21 refresh matched the installation.
+All four rotation consistency checks passed for level 50 snapshot 201.
+The next refresh needs to include the elemental gear changes at `ac82ae0`.
+Check the school breakdowns for Noxxion and Razorlash in the gear report.
+The earlier tests used the Lua mock. Follow the [client checks](IN_GAME_CHECKS.md)
+after a reload.
 
-### Combat mana observations
+For review, check [elemental damage](../docs/parser-validation.md#elemental-swings-15-december-2026)
+in `model/pull_sim.py` and [gear scores](../docs/parser-validation.md#boss-gear-scores-by-swing-school-15-december-2026)
+in `model/forever_prot_weights_model.py`. The 1,216 historical replays use
+recorded timing and casts. Check a new run before interpreting the remaining
+error as predictive. Resistance, full absorbs, external shields, mana at
+combat end and rank 4 Exorcism still need observations. The PC gear plan
+lists situational upgrades separately. Its general ranking is unchanged
+by the listing rule.
 
-The [first observations](../docs/parser-validation.md#spell-ids-after-snapshot-trimming-13-december-2026)
-through pull 404 lack stable readings bracketing the affordability checks.
-Check a new save before changing reserve logic.
+The [mana comparison through pull 565](../docs/parser-validation.md#affordability-through-pull-565-15-december-2026)
+supersedes the initial sample through pull 404. Keep the reserve policy unchanged
+until the cost of extra downranks has been compared over complete runs.
+The [seal grids](../docs/parser-validation.md#single-target-seal-grids-by-enemy-15-december-2026)
+affect only readable combat mana. Inspect the single-target hints separately
+from precombat seal choices.
 
-Chris wants to validate mana affordability before using it to change Wisdom,
-Judgement, Consecration or Sustain recommendations. The recorder in
-`addon/ForeverProtLogger/Pulls.lua` runs independently of the panel.
-It records 12 exact spell IDs, both availability flags and price, plus
-player cast times, in [pull.mana_probe](../docs/savedvariables-schema.md#mana-affordability).
-No new signal affects live recommendations. The [research](../docs/model/hidden-mana.md)
-and [retrospective comparison](../docs/parser-validation.md#mana-thresholds-and-swift-judgement-13-december-2026)
-explain the budgets. The comparison assumed ideal flags.
+### Next capture
 
-After Chris's next session and save, run
-`.\.venv\Scripts\python.exe pipeline\mana_probe.py > inputs\mana-probe.json`.
-If no probes exist, check the installed version, completed pulls and most
-recent logout or reload. See [PC tools](../docs/pc-tools.md#mana-affordability-mana_probepy)
-for inputs, alignment and exclusions. Examine caps, failed or unaligned
-pulls, missing prices and unconfirmed ranks first. For Holy Light 1042,
-3472 and 10328 and Righteous Fury 25780 compare covered and shortage
-observations separately. Inspect conflicts by target, cast timing and
-discounts. Keep nearby readings separate from bracketed ones. A false
-shortage flag alone cannot establish affordability. Record results in
-`docs/parser-validation.md` and keep raw files local. The next decision
-is which thresholds, if any, support the reserve checks in
-`RotationAdvice.lua`. Verify again after rank or cost changes.
+Run `.\.venv\Scripts\python.exe pipeline\pull_sim_report.py --validate --swing-check`
+with the new export. Compare normal rolls with known outcomes and record
+the discrepancy by mechanic in [parser validation](../docs/parser-validation.md).
+Keep current gear and order comparisons independent of observed outcomes.
+Repeat the [large-pack check](../docs/parser-validation.md#large-pack-priority-14-december-2026)
+on an at-level run.
 
-### Prior work on [PR 80](https://github.com/Phiir42/ForeverProtLogger/pull/80)
-
-Codex implemented and self-reviewed two commits on Claude's `7ef9138`.
-Review `7ef9138..64f49a7` before merging. Commit `5bc6f85` updated the handoff.
-
-- `6b7dcc1` synchronizes the rotation badge and attacker count, simplifies `pipeline/mana_audit.py`
-  and fixes the recorded Zul'Farrak test expectations for [pull 57](../docs/parser-validation.md#zulfarrak-rotation-groups-2026-12-13).
-- `64f49a7` implements Chris's requested behavior in `RotationBuffs.lua`, `RotationPanel.lua` and
-  `Options.lua`. Show carried prep items out of combat everywhere, including solo outdoors.
-  Keep missing items in Options. Mithril Head Trout works with the existing advice table.
-  See [prep and talents](../docs/user-guide.md#prep-and-talents) and `tests/test_prep_inventory.py`.
-
-After Chris reloads the UI, verify the [0.5.66 checks](IN_GAME_CHECKS.md) in the Forever client,
-including the solo reminders, active buff suppression and the missing-items popup above Settings.
-
-The defense calibration and related fits still need to account for the share of incoming swings
-from behind. See [open work](#open-work).
-
-See [in-game checks](IN_GAME_CHECKS.md) for client verification and the
-measurements requested by earlier builds.
+Run `.\.venv\Scripts\python.exe pipeline\mana_probe.py > inputs\mana-probe.json`.
+Compare covered and shortage observations separately for Holy Light 1042,
+3472 and 10328 and Righteous Fury 25780. Check ranks, fixed prices,
+discounts, alignment and failed reads. Separate nearby samples from
+bracketed ones. The [PC guide](../docs/pc-tools.md#mana-affordability-mana_probepy)
+describes exclusions. A false shortage flag alone cannot establish
+affordability. See [hidden mana](../docs/model/hidden-mana.md) for the
+limits of these observations.
 
 ## Open work
 
-The 0.5.0 release on `master` displays encounter gear scores and the rotation panel, and enables all-zone logging by default. Its model
-uses archived combat and SavedVariables to calibrate Holy crit, Righteous Fury
-mitigation and the Krol'dok four-piece bonus. The
-[changelog](../CHANGELOG.md) lists the changes and the
-[archive checks](../docs/parser-validation.md) give the combat log evidence.
+Earlier notes below include historical snapshots and branches. Verify
+their remaining checks against the current checkout.
 
 - **Swings from behind (Claude Code, branch `claude/swings-from-behind`, 11 Dec).** An enemy outside your front
   180 degrees is never dodged, parried or blocked
