@@ -17,7 +17,7 @@ from test_parse_combatlog import MINI_LOG
 
 ROOT = Path(ADDON_DIR).parents[1]
 import checkout_paths  # noqa: F401  (pipeline/ and model/ on the import path)
-import build_item_scores as scores  # noqa: E402
+import build_item_scores as scores
 
 fe = scores.fe
 CONSTS = fe.load_constants()
@@ -75,14 +75,17 @@ class ScorePipeline(unittest.TestCase):
     def install(self):
         shell = shutil.which("pwsh") or shutil.which("powershell")
         if shell:
-            # A stand-in rotation table, so a local inputs\RotationData.lua doesn't enter the test.
+            # Stand-in rotation and advice tables, so the local ones in inputs\ don't enter the test.
             rotation = self.score_file.with_name("RotationData.lua")
             rotation.write_text("FPLRotationInstalled = true\n", encoding="utf-8")
+            advice = self.score_file.with_name("AdviceData.lua")
+            advice.write_text("FPLAdviceInstalled = true\n", encoding="utf-8")
             subprocess.run([shell, "-NoProfile", "-File", str(ROOT / "tools" / "deploy.ps1"),
                             "-Destination", str(self.addon), "-ScoreData", str(self.score_file),
-                            "-RotationData", str(rotation)], capture_output=True, check=True)
+                            "-RotationData", str(rotation), "-AdviceData", str(advice)],
+                           capture_output=True, check=True)
             manifest = (self.addon / "ForeverProtLogger.toc").read_text(encoding="utf-8").split()
-            self.assertEqual(manifest[-3:], ["Launcher.lua", "ItemScoreData.lua", "RotationData.lua"])
+            self.assertEqual(manifest[-4:], ["Launcher.lua", "ItemScoreData.lua", "RotationData.lua", "AdviceData.lua"])
         else:
             # Exercise the same module load order on systems without Windows deployment tools.
             shutil.copyfile(self.score_file, self.addon / "ItemScoreData.lua")
@@ -138,6 +141,28 @@ class ScorePipeline(unittest.TestCase):
                     "--out", self.score_file)
         self.install()
         game = self.game(snap)
+        gear = "\n".join(game.slash("/fpl gear"))
+        self.assertIn("Overseer Mugg (other pulls) (1 pull)", gear)
+        self.assertIn("Old Drape -> New Drape (bags)", gear)
+        self.assertIn("time to death", gear)
+        self.assertIn("loadouts scored: 1", gear)
+        survival = " ".join(game.slash("/fpl gear survival overseer mugg"))
+        self.assertIn("Overseer Mugg", survival)
+        self.assertNotIn("Twilight Commander", survival)
+        self.assertIn("Old Drape -> New Drape", survival)
+        self.assertIn("No recorded encounter", " ".join(game.slash("/fpl gear damage missing")))
+        self.assertIn("95%", " ".join(game.slash("/fpl gear mana")))
+        game.lua.execute("""
+            local cache = FPLGearScores
+            cache.extra_sets = {{label="2-4 attackers", samples=2, gear={tested=3, exact=false,
+                objectives={damage={lines={"Damage +2%"}}}}}}
+        """)
+        limited = " ".join(game.slash("/fpl gear damage 2-4"))
+        self.assertIn("limited search", limited)
+        self.assertIn("Damage +2%", limited)
+        self.assertIn("no survival score", " ".join(game.slash("/fpl gear survival 2-4")))
+        game.lua.execute("ForeverProtLoggerDB.bank = {time = 9999999999}")
+        self.assertIn("Newer records", " ".join(game.slash("/fpl gear")))
         hover = game.G.scoreFixtureHover
         text = hover(new["link"], new["item_id"])
         self.assertIn("FPL upgrade score  vs Old Drape", text)
@@ -145,8 +170,8 @@ class ScorePipeline(unittest.TestCase):
         game.lua.execute("IsShiftKeyDown = function() return true end")   # the details
         text = hover(new["link"], new["item_id"])
         self.assertIn("Krol'dok Stronghold, level 47 combat", text)
-        self.assertRegex(text, r"Overseer Mugg \(1 pull\)  \+\d")
-        self.assertRegex(text, r"Twilight Commander Zarmok \(1 pull\)  \+\d")
+        self.assertRegex(text, r"Overseer Mugg \(other pulls\) \(1 pull\)  \+\d")
+        self.assertRegex(text, r"Twilight Commander Zarmok \(other pulls\) \(1 pull\)  \+\d")
 
         game.lua.execute("""
             C_Item.GetItemInfo = function(link)
@@ -159,12 +184,26 @@ class ScorePipeline(unittest.TestCase):
         self.assertIn("vs Worn Chest", text)
         self.assertIn("Lost set effect outside score", text)
 
+        game.lua.execute("""
+            C_Item.GetItemInfo = function(link)
+                return "Cursed Murloc Eye", link, 3, 29, 24, "Armor", "Miscellaneous", 1, "INVTYPE_TRINKET"
+            end
+            C_Item.GetItemStats = function() return {} end
+            local tip = GameTooltip
+            tip:SetText("Cursed Murloc Eye")
+            FPLTestItemPostCall(tip, {id=273840, hyperlink="|Hitem:273840|h[Cursed Murloc Eye]|h",
+                lines={{leftText="Equip: Spells and attacks deal 2 Shadow damage. Deals 4 times as much damage to Murlocs."}}})
+            previewLines = {}
+            for i=1,tip:NumLines() do previewLines[i] = _G["GameTooltipTextLeft"..i]:GetText() or "" end
+        """)
+        self.assertIn("Modeled effect estimate", list(game.G.previewLines.values()))
+        self.assertNotIn("273840", gear)
+
         game.G.scoreFixture.links[15] = None
         game.fire("PLAYER_EQUIPMENT_CHANGED", 15, True)
+        self.assertIn("built for your earlier level, gear or talents", " ".join(game.slash("/fpl gear")))
         text = hover(new["link"], new["item_id"])
-        self.assertIn("Scores out of date", text)
-        self.assertIn("Rebuild the scores on your PC, then /reload.", text)
-        self.assertNotIn("Overseer Mugg", text)
+        self.assertIn("Built for your earlier level, gear or talents", text)
 
     def test_local_zulfarrak_projection_if_recordings_are_available(self):
         sv = Path(local_data.saved_variables(CONSTS))
@@ -184,7 +223,7 @@ class ScorePipeline(unittest.TestCase):
         self.python("fpl_export.py", "--sv", sv, "--snapshot", 9, "--since", "2026-12-09T02:04", "--until", "2026-12-09T02:30",
                     "--instance", "Zul'Farrak", "--no-diff", "--out", self.out)
         self.python("build_item_scores.py", "--inputs", self.out, "--sv", sv, "--out",
-                    self.score_file)
+                    self.score_file, "--history", self.out.with_name("absent-history.json"))
         self.install()
         cape = next(i for i in snap["bags"]["gear"] if i["name"] == "South Seas Shroud")
         game = self.game(snap)
@@ -192,12 +231,12 @@ class ScorePipeline(unittest.TestCase):
         text = game.G.scoreFixtureHover(cape["link"], cape["item_id"])
         self.assertIn("Zul'Farrak, level 47 combat", text)
         self.assertEqual(game.G.FPLGearScores.level, 48)
-        self.assertRegex(text, r"Gahz'rilla \(1 pull\)  -\d")
+        self.assertRegex(text, r"Gahz'rilla \(other pulls\) \(1 pull\)  -\d")
         self.assertRegex(text, r"Single target \(2 pulls\)  [+-]\d")
         self.assertRegex(text, r"\n  2-4 mobs  (?:[+-]\d|0\.0\n)")  # 3 pulls or more: no count shown; near 0
                                                                       # since the worn Drape's resistances count
         self.assertRegex(text, r"\n  5\+ mobs  -\d")
         profiles = game.G.FPLGearScores.profiles
         self.assertEqual({profiles[i].label: profiles[i].samples for i in range(1, len(profiles) + 1)},
-                         {"Gahz'rilla": 1, "1 attacker": 2, "2-4 attackers": 4, "5+ attackers": 9})
+                         {"Gahz'rilla (other pulls)": 1, "1 attacker": 2, "2-4 attackers": 4, "5+ attackers": 9})
         self.assertIn("FPL upgrade score  vs Desert Ziggurat Drape", text)

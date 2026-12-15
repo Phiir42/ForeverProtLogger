@@ -52,6 +52,15 @@ class PlanTest(unittest.TestCase):
         self.assertFalse(ad.usable(None, GUID, 48, SAVED))
         self.assertFalse(ad.usable({"schema": ad.SCHEMA}, GUID, 48, SAVED))           # a cut-off file
 
+    def test_kept_consumables_hold_for_the_same_character_within_three_levels(self):
+        kept = dict(schema=ad.SCHEMA, character_guid="Player-1", level=48, budget=5.0, consumables=[dict(group="oil")])
+        self.assertTrue(ad.kept_usable(kept, "Player-1", 48))
+        self.assertTrue(ad.kept_usable(kept, "Player-1", 48 + ad.REPLAN_LEVELS - 1))
+        self.assertFalse(ad.kept_usable(kept, "Player-1", 48 + ad.REPLAN_LEVELS))
+        self.assertFalse(ad.kept_usable(kept, "Player-2", 48))
+        self.assertFalse(ad.kept_usable(dict(kept, consumables=[]), "Player-1", 48))
+        self.assertFalse(ad.kept_usable(None, "Player-1", 48))
+
     def test_a_missing_or_damaged_plan_file_reads_as_none(self):
         with tempfile.TemporaryDirectory() as d:
             path = Path(d) / "plan.json"
@@ -71,7 +80,8 @@ class ConsumablesTest(unittest.TestCase):
     TABLE = [row("Cheap Armor", 1, "armor", 10, 0.1, buff=101), row("Better Armor", 2, "armor", 20, 0.3, buff=102),
              row("Dear Armor", 3, "armor", 30, 5.0, buff=103, level=55),
              row("Fish", 4, "food", 16, 0.05, kind="food"), row("Roast", 5, "food", 12, 0.5, kind="food"),
-             row("Oil", 6, "weapon", 40, 0.01, kind="weapon"),                # no buff to check: left out
+             dict(row("Stone", 6, "weapon", 40, 0.01, kind="weapon"), effect={"weapon_damage": 8}),   # left out
+             row("Oil", 11, "weapon", 7, 0.01, kind="weapon"),               # checked by the main hand's enchant
              row("Unbuffed", 7, "mystery", 9, 0.01),                         # no buff ID: left out
              row("Potion", 8, "potion", 99, 0.01, kind="potion", buff=108),   # not kept up
              row("Dear Power", 9, "power", 25, 2.0, buff=109),
@@ -79,8 +89,9 @@ class ConsumablesTest(unittest.TestCase):
 
     def test_groups_hold_what_the_addon_can_check_best_first(self):
         groups = ad.consumable_groups(self.TABLE, 48, budget=0.5)
-        self.assertEqual([g["group"] for g in groups], ["armor", "power", "food"])
-        armor, power, food = groups
+        self.assertEqual([g["group"] for g in groups], ["armor", "power", "food", "weapon"])
+        armor, power, food, oil = groups
+        self.assertEqual((oil["kind"], [i["name"] for i in oil["items"]]), ("weapon", ["Oil"]))
         self.assertEqual([i["name"] for i in armor["items"]], ["Dear Armor", "Better Armor", "Cheap Armor"])
         self.assertEqual(armor["items"][1], dict(item=2, name="Better Armor", level=1, value=20, buff=102))
         self.assertEqual((armor["kind"], food["kind"]), ("elixir", "food"))
@@ -88,7 +99,7 @@ class ConsumablesTest(unittest.TestCase):
         # a buff the export's table lacks would stop the export when a snapshot has it: the consumable is left out
         groups = ad.consumable_groups(self.TABLE, 48, budget=0.5, exported={101: {}, 103: {}})
         self.assertEqual([[i["name"] for i in g["items"]] for g in groups],
-                         [["Dear Armor", "Cheap Armor"], ["Fish", "Roast"]])
+                         [["Dear Armor", "Cheap Armor"], ["Fish", "Roast"], ["Oil"]])
         self.assertEqual(groups[0]["buy"], 1)
 
     def test_buy_is_the_buying_orders_item_within_the_budget(self):

@@ -1,0 +1,3 @@
+# A SavedVariables file as the Windows client wrote it. The mock's writer is compared with
+# it byte for byte, so it is checked out with CRLF on every platform.
+tests/fixtures/sv_v1_real.lua text eol=crlf

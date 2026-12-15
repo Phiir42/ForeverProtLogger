@@ -1,8 +1,8 @@
 """Order for the talent points from the saved build to level 60, priced with the formula rotation simulator.
 
 The snapshot's talent tree gives every talent's tab, row, rank and rank text. A talent in row r, the top row being 0,
-needs 5 x r points in its tab (the saved tree's rows imply it; the arrows between talents aren't saved, so a talent
-that needs another one first is not checked). Each build is run in each fight with rotation_theory's priorities:
+needs 5 x r points in its tab (the saved tree's rows imply it). The arrows between talents aren't saved; the ones
+talent_tree.PREREQUISITES lists are checked. Each build is run in each fight with rotation_theory's priorities:
 threat and damage taken per second. A build's value is its change against the saved build, in Stamina equivalents (the
 unit of the item scores): percent time to die plus percent threat, over the same for one point of Stamina, averaged
 over the fights. Stats, spell ranks and enemies stay the export's at every level; only the talents change.
@@ -15,10 +15,11 @@ kept at the end weighs as much as all the levels before it).
 
 Per-rank numbers come from the saved rank text where a rank is taken (or rank 1's text at rank 0), taken as the
 same for every rank:
-- Iron Creed: Holy Strike threat +10% and, for 6 s after each Holy Strike, damage taken -2%. The logs confirm the
-  2% at rank 1 (docs/parser-validation.md); ranks 2 and 3 are not measured, and --iron-creed-reduction prices
-  another figure.
-- Toughness: armor from items +2% (taken on all armor, so slightly high).
+- Iron Creed: Holy Strike threat +10% and, for 6 s after each Holy Strike, damage taken -2% per rank. Logs
+  support ranks 1 and 2 (docs/parser-validation.md). Rank 3 is an extrapolation. Use --iron-creed-reduction
+  to test another rate.
+- Toughness: armor from items +2%, on the armor of the equipped items, enchants and active set bonuses when the
+  export's item records give it, else on all armor (slightly high).
 - Anticipation: Defense +4, so dodge, parry, block and being missed +0.16% each, being crit -0.16%.
 - Shieldsworn: rotation_theory.with_shieldsworn.
 - Deflection: parry +1%.
@@ -34,6 +35,10 @@ same for every rank:
   hitting is taken to have it for 80% of the pull, each rank to add the same, and 14 attack power to be 1 damage
   per second on a 2 s swing.
 Every other talent has no value here and is never picked; the report lists them.
+
+--nearby N compares builds instead of ordering points: every legal build within N moved points of the saved one
+(talent_tree.VARIED's six talents), for the saved point budget and for each budget Legacy's Talented ranks would
+add (--legacy-points), valued in the same fights.
 """
 import argparse
 import copy
@@ -44,6 +49,7 @@ from dataclasses import replace
 from pathlib import Path
 
 import rotation_theory as rt
+import talent_tree as tt
 from rotation_theory import FURY, GROUND, JUDGE, SHIELD, STRIKE, gear
 from shieldsworn_respec import iron_creed_uptime
 
@@ -148,7 +154,11 @@ def sheet(ctx, ranks):
         c["HOLY_CRIT"] += crit
     if "Toughness" in per:
         t = per["Toughness"][0] / 100
-        c["ARMOR"] *= (1 + t * ranks["Toughness"]) / (1 + t * r0["Toughness"])
+        items = tt.item_armor(ctx.base)
+        if items:
+            c["ARMOR"] += t * (ranks["Toughness"] - r0["Toughness"]) * items
+        else:
+            c["ARMOR"] *= (1 + t * ranks["Toughness"]) / (1 + t * r0["Toughness"])
     defense = gain("Anticipation")
     c["DEF"] += defense
     for k in ("DODGE", "PARRY", "BLOCK"):
@@ -284,7 +294,8 @@ def evaluate(ctx, ranks, full=False):
         times = [t for t, n in result.casts if n == STRIKE]
         creed = ctx.per["Iron Creed"][1] / 100 * ranks["Iron Creed"] if "Iron Creed" in ctx.per else 0.0
         taken = rt.taken(result, ctx.length) * taken_factor * (1 - creed * iron_creed_uptime(times, ctx.length))
-        out[mobs] = dict(threat=threat / ctx.length, taken=taken, order=rt.order_text(names, rules))
+        out[mobs] = dict(threat=threat / ctx.length, taken=taken, order=rt.order_text(names, rules),
+                         mana=result.mana_remaining)
     return out
 
 
@@ -320,9 +331,11 @@ def tab_points(ctx, ranks, tab):
 
 
 def legal(ctx, ranks, name):
-    """Whether one more point can go into this talent: a rank left, and its row open."""
+    """Whether one more point can go into this talent: a rank left, its row open, and the talent it needs taken."""
     node = ctx.nodes[name]
-    return ranks[name] < node["max"] and tab_points(ctx, ranks, node["tab"]) >= POINTS_PER_ROW * node["row"]
+    parent, needed = tt.PREREQUISITES.get(name, (None, 0))
+    return (ranks[name] < node["max"] and tab_points(ctx, ranks, node["tab"]) >= POINTS_PER_ROW * node["row"]
+            and ranks.get(parent, 0) >= needed)
 
 
 def chain(ctx, ranks, name, liking):
@@ -554,12 +567,12 @@ def report(ctx, result, level, dropped=None, title=None):
     creed = ctx.per.get("Iron Creed")
     notes = []
     if creed:
-        notes.append(f"Iron Creed's damage reduction is taken as {creed[1]:g}% per rank (the logs give 2% at rank "
-                     "1; ranks 2 and 3 are not measured)")
+        notes.append(f"Iron Creed uses {creed[1]:g}% damage reduction per rank. Logs support 2% at rank 1 "
+                     "and 4% at rank 2. Rank 3 is unmeasured")
     if "Vindication" in ctx.per:
         notes.append(f"Vindication is rough: {ctx.per['Vindication'][0]:g} attack power per rank on the enemy you "
                      f"hit for {VINDICATION_UPTIME:.0%} of the pull")
-    notes.append("Shieldsworn's spell blocking and the arrows between talents are not modeled")
+    notes.append("Shieldsworn's spell blocking is not modeled")
     lines += ["Assumed: " + "; ".join(notes) + ".", ""]
     rest = unmodeled(ctx)
     if rest:
@@ -613,6 +626,66 @@ def orders(context_args, to_level=MAX_LEVEL, drop=None, priorities=12, beam=6, e
         runner.close()
 
 
+def nearby(context_args, moves=2, legacy=16, priorities=12, jobs=1):
+    """Report text: for the saved point budget and each budget Legacy's Talented ranks add, the build within
+    `moves` moved points of the saved one with the most threat and the one that takes least damage, among builds
+    no worse than the saved one on both. Rates are means over the fights, per second."""
+    ctx = make_context(*context_args)
+    talents = ctx.base.snap.get("talents")
+    nodes, old = tt.tree(talents)
+    level = ctx.base.char["LEVEL"]
+    limits = tt.budgets(level, talents["points"] + talents["unspent"], legacy)
+    builds = list(tt.candidates(nodes, old, limits, moves))
+    if priorities:
+        shortlist(ctx, probes(ctx, dict(ctx.saved), 1), priorities)
+    runner = Runner(ctx, jobs, context_args)
+    try:
+        metrics = runner.run([{**ctx.saved, **ranks} for ranks in builds])
+    finally:
+        runner.close()
+
+    def rates(m):
+        return tuple(sum(m[k][key] for k in ctx.mobs) / len(ctx.mobs) for key in ("threat", "taken", "mana"))
+
+    base_metrics = metrics[builds.index(old)]
+    if base_metrics is None:
+        raise ValueError("the saved build cannot run in every fight")
+    base = rates(base_metrics)
+    rows = {points: [] for points in limits}
+    for ranks, m in zip(builds, metrics):
+        if m is not None:
+            rows[sum(ranks.values())].append((ranks, rates(m), m))
+    t, d, mana = base
+    armor = tt.item_armor(ctx.base)
+    lines = [f"# Nearby talent builds: {ctx.base.data['selection'].get('instance') or 'export'}", "",
+             f"Snapshot #{ctx.base.data['snapshot']['id']}, level {level}, {talents['summary']}, "
+             f"{talents['unspent']} unspent. Compared {len(builds)} builds within {moves} moved points, varying "
+             + ", ".join(tt.CAPS) + f". Fights: {', '.join(str(m) for m in ctx.mobs)} enemies, {ctx.length:.0f} s, "
+             f"{ctx.start:.0%} starting mana.", "",
+             f"Saved build: {t:.2f} threat/s, {d:.2f} damage taken/s, {mana:.0f} mean ending mana.", "",
+             "Each pick is no worse than the saved build on threat and on damage taken. Threat takes the most "
+             "threat, Defense the least damage; ties go to fewer moved points, then more ending mana. Value is "
+             "the build against the saved one in Stamina equivalents. A row with more class points assumes "
+             f"{legacy} Legacy points with five ranks of Well Rested and the listed Talented ranks; the actual "
+             "Legacy allocation is not saved, so check it in game.", "",
+             "| Class points | Legacy plan | Goal | Δ threat/s | Δ damage taken/s | Δ end mana | Value | Rank changes |",
+             "|---:|---|---|---:|---:|---:|---:|---|"]
+    for points, cost in limits.items():
+        plan = f"Talented {cost - 5}/5 ({cost} total, {legacy - cost} left)" if cost else "Saved budget"
+        picks = list(tt.winners([(r, x) for r, x, _ in rows[points]], base, old))
+        if not picks:
+            reason = "No qualifying build" if rows[points] else "No legal build within the move limit"
+            lines.append(f"| {points} | {plan} | - | - | - | - | - | {reason} |")
+        for goal, (ranks, (nt, nd, nm)) in picks:
+            m = next(x for r, _, x in rows[points] if r == ranks)
+            lines.append(f"| {points} | {plan} | {goal} | {nt - t:+.2f} | {nd - d:+.2f} | {nm - mana:+.0f} "
+                         f"| {value(ctx, m, base_metrics):+.1f} | {tt.changes(old, ranks)} |")
+    lines += ["", ("Toughness scales " + f"{armor:g} armor from equipped items, enchants and active set bonuses."
+                   if armor else "Item armor is not in the export, so Toughness scales all armor."),
+              "The order of the points to level 60 is this script without --nearby.", ""]
+    return "\n".join(lines)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--inputs", type=Path, required=True)
@@ -637,17 +710,26 @@ def main():
     parser.add_argument("--shared-cooldown", action="store_true",
                         help="Low case: Shieldsworn's Shield Specialization proc shares the blocks' 3 s cooldown")
     parser.add_argument("--jobs", type=int, default=1, help="Processes to run builds in")
+    parser.add_argument("--nearby", type=int, metavar="MOVES", choices=range(6),
+                        help="Compare the builds within this many moved points of the saved one instead of "
+                             "ordering the points to --to-level")
+    parser.add_argument("--legacy-points", type=int, choices=range(17), default=16,
+                        help="With --nearby: Legacy points assumed for the larger point budgets (0: saved budget only)")
     parser.add_argument("--report", type=Path)
     args = parser.parse_args()
     context_args = (args.inputs, args.sv, args.mobs, args.length, args.start_mana, args.step, args.shared_cooldown,
                     args.iron_creed_reduction, args.threat_weight)
     try:
-        ctx, level, results = orders(context_args, args.to_level, args.drop, args.priorities, args.beam,
-                                     args.end_weight, args.jobs)
+        if args.nearby is not None:
+            text = nearby(context_args, args.nearby, args.legacy_points, args.priorities, args.jobs)
+        else:
+            ctx, level, results = orders(context_args, args.to_level, args.drop, args.priorities, args.beam,
+                                         args.end_weight, args.jobs)
+            text = "\n".join(report(ctx, result, level, dropped,
+                                    f"Talent order without {dropped}" if dropped else None)
+                             for dropped, result in results)
     except (ValueError, OSError, KeyError, gear.fe.Stop) as exc:
-        parser.exit(2, f"Cannot price the talent order: {exc!r}\n")
-    text = "\n".join(report(ctx, result, level, dropped, f"Talent order without {dropped}" if dropped else None)
-                     for dropped, result in results)
+        parser.exit(2, f"Cannot price the talents: {exc!r}\n")
     if args.report:
         gear.write_atomic(args.report, text)
         print(f"-> {args.report}")

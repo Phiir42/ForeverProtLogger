@@ -6,18 +6,90 @@ was checked, what remains open, and the next action. Link to the relevant
 diff, issue, or project document. Remove the entry when the work is resolved.
 See the [shared instructions](../AGENTS.md) for review and test conventions.
 
-## In flight: draft pull requests
+## Current integration, 14 December 2026
 
-Checked 2026-12-10 against `origin/master`. Both target `master`, and the session that opened each one merges it.
+Resume in `C:\CharacterExport` on `codex/integration`. OpenAI Codex
+implemented and self-reviewed the changes from `f0092d6` through
+`7ceb0df` and the Rallying Cry crit replay committed as `46a8bb7`.
+Claude Code reviewed `f0092d6..46a8bb7` on 14 December 2026 against
+the survival objective order, the rule that scores and advice are never
+blanked, addon CPU and memory, and chat output. It found no defect to
+fix. A consistency fault in a cumulative rotation band now fails the
+rotation step, so the refresh keeps all installed tables, including the
+gear scores, until the fault clears. All four bands passed on the
+01:32 refresh. The full suite passed 1,699 tests without skips. Ruff and
+Luacheck passed. The Zul'Farrak test found a matching
+intact backup. The installed addon is 0.5.78 at `2cbbba4`, with all 24
+manifest and binding files verified, including the three generated tables.
+The scheduled refresh was restarted from this checkout and the PC gear
+report was regenerated. No live session has tested this installation.
 
-| PR | Branch | What it does |
-|---|---|---|
-| 31 | `claude/aura-glow` | Aura recommendations in the out-of-combat glow |
-| 46 | `visual-polish-5` | Prep reminders in the rotation panel |
+- Follow [the client checks](IN_GAME_CHECKS.md) after reload. Compare
+  the saved ranks, creature types and talent changes with the game.
+  Inspect the five-attacker reserve and item set comparisons on actual gear.
+- Recheck the [pack order](../docs/parser-validation.md#large-pack-priority-14-december-2026)
+  against a new at-level run. The order and gear tables use the shared
+  cumulative search. `pipeline/live_encounters.py` checks complete pulls.
+  The [conditional comparisons](../docs/pc-tools.md#conditional-abilities-ability_comparisonpy-exorcism_comparisonpy-stun_comparisonpy)
+  do not add a live priority. Obtain successful rank 4 Exorcism casts and
+  verify target eligibility before using them for recommendations.
+- For a new capture, run `pipeline/pull_sim_report.py --validate --swing-check`
+  with the export and compare normal rolls with known outcomes.
+  [Combat rules](../model/pull_rules.py) and [event timing](../model/pull_sim.py)
+  have separate modules. Keep current gear and order comparisons independent
+  of observed outcomes. Use [simulator errors](../docs/pc-tools.md#simulator-error-by-mechanic-sim_errorspy)
+  to separate discrepancies by enemy level. Record evidence in
+  [parser validation](../docs/parser-validation.md).
 
-A branch started before the folder move merges `origin/master` and follows the renames: `ForeverProtLogger/` is now
-`addon/ForeverProtLogger/`, `scripts/` is `pipeline/`, `config/` (constants and candidate lists) or `tools/`
-(`deploy.ps1`, `install-refresh-task.ps1`), and the model docs are in `docs/model/`.
+### Combat mana observations
+
+The [first observations](../docs/parser-validation.md#spell-ids-after-snapshot-trimming-13-december-2026)
+through pull 404 lack stable readings bracketing the affordability checks.
+Check a new save before changing reserve logic.
+
+Chris wants to validate mana affordability before using it to change Wisdom,
+Judgement, Consecration or Sustain recommendations. The recorder in
+`addon/ForeverProtLogger/Pulls.lua` runs independently of the panel.
+It records 12 exact spell IDs, both availability flags and price, plus
+player cast times, in [pull.mana_probe](../docs/savedvariables-schema.md#mana-affordability).
+No new signal affects live recommendations. The [research](../docs/model/hidden-mana.md)
+and [retrospective comparison](../docs/parser-validation.md#mana-thresholds-and-swift-judgement-13-december-2026)
+explain the budgets. The comparison assumed ideal flags.
+
+After Chris's next session and save, run
+`.\.venv\Scripts\python.exe pipeline\mana_probe.py > inputs\mana-probe.json`.
+If no probes exist, check the installed version, completed pulls and most
+recent logout or reload. See [PC tools](../docs/pc-tools.md#mana-affordability-mana_probepy)
+for inputs, alignment and exclusions. Examine caps, failed or unaligned
+pulls, missing prices and unconfirmed ranks first. For Holy Light 1042,
+3472 and 10328 and Righteous Fury 25780 compare covered and shortage
+observations separately. Inspect conflicts by target, cast timing and
+discounts. Keep nearby readings separate from bracketed ones. A false
+shortage flag alone cannot establish affordability. Record results in
+`docs/parser-validation.md` and keep raw files local. The next decision
+is which thresholds, if any, support the reserve checks in
+`RotationAdvice.lua`. Verify again after rank or cost changes.
+
+### Prior work on [PR 80](https://github.com/Phiir42/ForeverProtLogger/pull/80)
+
+Codex implemented and self-reviewed two commits on Claude's `7ef9138`.
+Review `7ef9138..64f49a7` before merging. Commit `5bc6f85` updated the handoff.
+
+- `6b7dcc1` synchronizes the rotation badge and attacker count, simplifies `pipeline/mana_audit.py`
+  and fixes the recorded Zul'Farrak test expectations for [pull 57](../docs/parser-validation.md#zulfarrak-rotation-groups-2026-12-13).
+- `64f49a7` implements Chris's requested behavior in `RotationBuffs.lua`, `RotationPanel.lua` and
+  `Options.lua`. Show carried prep items out of combat everywhere, including solo outdoors.
+  Keep missing items in Options. Mithril Head Trout works with the existing advice table.
+  See [prep and talents](../docs/user-guide.md#prep-and-talents) and `tests/test_prep_inventory.py`.
+
+After Chris reloads the UI, verify the [0.5.66 checks](IN_GAME_CHECKS.md) in the Forever client,
+including the solo reminders, active buff suppression and the missing-items popup above Settings.
+
+The defense calibration and related fits still need to account for the share of incoming swings
+from behind. See [open work](#open-work).
+
+See [in-game checks](IN_GAME_CHECKS.md) for client verification and the
+measurements requested by earlier builds.
 
 ## Open work
 
@@ -41,8 +113,9 @@ mitigation and the Krol'dok four-piece bonus. The
      `incoming_arc`; the simulator's validation tables predate the rule.
   2. Holy Shield alone on 5 December adds 19.5 +/- 3.2 points from the front, 3 standard errors under 30. Not
      explained.
-  3. White swing crit against enemies far below your level: 27.5% of 444 in Wailing Caverns against 20.5% on
-     the sheet; Classic's 0.04% per skill point gives 26.1%. The rate model keeps the sheet's crit.
+  3. Settled 14 Dec: white swings, Holy Strike and Seal of Fury gain 0.04% crit per skill point of level gap
+     ([parser validation](../docs/parser-validation.md), "Crit against lower-level enemies"); `pull_sim` applies
+     it. The rate model has no enemy level and keeps the sheet's crit.
   4. A direct in-game check of the rule is in [IN_GAME_CHECKS.md](IN_GAME_CHECKS.md), "Measurements that need
      play".
 - **Talent order and consumables (Claude Code, branch `claude/talent-consumable-advice`, 11 Dec).**
@@ -52,7 +125,7 @@ mitigation and the Krol'dok four-piece bonus. The
   53 to 55, Sacred Arbiter at 56, Deflection at 57 to 60. Open: (1) `rotation_theory.rules_for` does not apply a
   saved Shieldsworn (the spellbook's Holy Strike cooldown is the base one); `talent_path.build_rules` applies it
   itself, and `rotation_report.py` will need the same once the talent is taken at 52. (2) Assumed, not measured:
-  Iron Creed's damage reduction at ranks 2 and 3 (2% per rank, the figure measured for rank 1;
+  Iron Creed's damage reduction at rank 3 (2% per rank measured at ranks 1 and 2,
   `--iron-creed-reduction 5` is the other reading), Sanctified Judgement's second rank (interpolated), Vindication
   (rough), and that Swift Judgement returns no mana. (3) The
   prerequisite arrows between talents are not saved, so a talent that needs another first is not checked.
@@ -66,15 +139,6 @@ mitigation and the Krol'dok four-piece bonus. The
   the main hand's temporary enchant in the addon, and the export stops on an oil that isn't in `weapon_buffs`),
   and Elixir of the Mongoose and Elixir of the Grizzly (the buff table has no melee-only crit key, so the export
   stops on their buffs). The consumables' buff spell IDs are Wowhead's; none is confirmed in game yet.
-- **Visual polish (Claude Code), branch `visual-polish`, worktree `C:\CharacterExport-visual`, PR 12 (merged to master
-  on 10 Dec).**
-  Merged into `local/integration` after each reviewed change (the deploy branch; not pushed). Adds the styled rotation
-  panel (`RotationFrame.lua`: width that follows its text, resize grip, lock, scale, reset, fade, compact mode, row
-  count), the compact tooltip score lines with Shift details, the equipped-item tooltip (the worn item's value per
-  pull size and the best bag or bank upgrade), the settings page (`Options.lua`, `/fpl options`), the minimap
-  launcher (`Launcher.lua`) and key bindings (`Bindings.xml`). Two Codex reviews (gpt-6.2-sol); findings and fixes are
-  in the commit messages. All of it is mock-tested only: [IN_GAME_CHECKS.md](IN_GAME_CHECKS.md) lists what needs a
-  look in game. The later rounds are in the changelog under "Visual polish 2" and "Visual polish 3", and PR 46 is open.
 - **Rotation from game formulas (Claude Code, branch `claude/formula-sim`, PR 11, merged to master
   after PR 9 on 10 Dec; two Codex reviews).**
   `model/ability_formulas.py` and `pipeline/rotation_theory.py`; `rotation_report.py --formulas` is opt-in, so the
@@ -134,11 +198,9 @@ mitigation and the Krol'dok four-piece bonus. The
   67 to 89 after Shadow Oil had expired. The later boss gear records show no
   temporary weapon enchant. The source of the extra 22 points is still unknown.
   Future exports pair the addon's Holy reading with the native log reading.
-- **Bank gear.** The bank scan kept from 9 December (13:48:36, 0.4.0) found one tab (`CharacterBankTab_1`, bag 6,
-  48 slots), 15 kinds of consumable (35 items) and no gear. Open the bank again after storing gear there, then `/reload`.
-- **Krol'dok five-piece.** The latest level-48 sheet has five pieces. The Zul'Farrak
-  pulls were at level 47 with four pieces. A level-48 run can measure the uptime
-  of the stacking Stamina proc and the amount of additional health it supplies.
+- Verify the bank item locations against the next scan. The PC report now lists saved bag and bank items.
+- Check [Ogre Dominance](../docs/parser-validation.md#ogre-dominance-triggers-14-december-2026)
+  on more at-level pulls before replacing the buildup estimate in gear scores.
 - **Values that still count hits under listed auras.** `parse_combatlog.py` sums every hit, so its per-ability
   summaries (`log_summary`) count hits on mobs under the auras listed in `constants.yaml` (`target_effects`):
   Twilight Lieutenants under Shield Wall in Krol'dok take a quarter of the base, and warrior mobs in Defensive
@@ -159,9 +221,6 @@ mitigation and the Krol'dok four-piece bonus. The
   and Curse of the Elements 1311677 (×1.08) on 3 mobs in the 6 December log; 1311676 measures 1.06 on 48 mobs. Both
   are listed, so their hits are left out whatever the multiplier. Run `pipeline/target_effects.py` on later logs
   with such mobs, or a warlock in the group, to firm up the values.
-- **Righteous Fury: settled, multiply.** The 31 Wailing Caverns pulls of 9 December (0.4.0, threat samples and a
-  matching log) read Holy threat per damage at 1.92 x physical (`threat_join.py --summary-only`), against 1.90 for
-  `RF='mult'` and 1.50 for `'add'`. Claude Code switched the model to `mult` (PR 5, merged).
 - **Threat sample timing.** The addon stores a reading only when it differs from the last one (`Threat.read`), so
   `threat_join.py` can't tell when an update arrived, and its time-shift scan rarely rules a shift out. Recording the
   time of the last unchanged read before each stored change would bound it. That is a Lua change, left to Codex.
@@ -228,49 +287,27 @@ Open, in the order they matter for the rotation advice:
 4. The global cooldown is 1.30 s under 15% haste in the Wailing Caverns log. The simulator shortens it with
    haste. `rotation_search.py` and the rate model use 1.5 s.
 5. White swing crits take Classic's level term in the simulator's formula table and not in the rate model.
-6. Not modeled: Hammer of Wrath and Exorcism damage, enemy spell damage in a described pull, resists, Windfury
+6. The group's healer is in the simulator (`Encounter.healer`, fitted as `incoming_healing.GROUP_HEALER`). Chris
+   chose lowest health first for survival (14 December). `pull_sim_report.pick` follows it (`--advise` and the
+   performance report's sections), and so do the gear event corrections (`gear_comparison.event_corrections`)
+   and the pack orders `live_encounters` installs. The rate model (`rotation_report.py`, `rotation_cumulative`,
+   the 1-attacker and boss item scores, `joint_search.py`) still ranks survival by damage taken, since it has
+   no health over time. The 5+ attacker correction is skipped while that band's order has a fault.
+   The held-out check runs 14% low on healer mana and Renew casts (the December healer used Renew more often).
+   Self-heals other than Touch of the Grave (Lay on Hands, potions, Krol'dok Resolve) are replayed from the log
+   in the healer check but not modeled.
+7. Not modeled: Exorcism damage, Touch of the Grave's heal in the survival objective and its threat, the
+   level rule behind that heal, enemy spell damage in a described pull, resists, Windfury
    Totem (a replay repeats its logged attacks). Krol'dok and Badlands have no export with a matching log.
-7. The model's built-in `HS_BLOCK` and `REDOUBT` are the tooltips' 0.30 and `SPIKE_PER_BLOCK` is pooled with
+   The rate model and `encounter_scores.py` do not know dual wielding enemies; the simulator does.
+   `sim_errors.py` still lists Sandfury Shadowhunter crits and Consecration on one attacker
+   ([parser validation](../docs/parser-validation.md#simulator-error-by-mechanic-and-group-13-december-2026)).
+8. The model's built-in `HS_BLOCK` and `REDOUBT` are the tooltips' 0.30 and `SPIKE_PER_BLOCK` is pooled with
    hidden blocks; `BEHIND` and `SPIKE_PER_BLOCK` were counted without neutral attackers.
-
-## Follow-up: splitting the largest files
-
-`pipeline/fpl_export.py` is split by its section banners. Each function and table moved unchanged:
-
-| Banners | Module |
-|---|---|
-| Shared names (paths, `Stop`, `V`, `rnd`, `load_constants`) | `fpl_common.py` |
-| SavedVariables, with `lua_array_value`, `unit_stat` and `helpful_auras` | `fpl_sv.py` |
-| Combat logs | `fpl_logs.py` |
-| Snapshot: talents, spellbook; Items | `fpl_items.py` |
-| Buffs | `fpl_buffs.py` |
-| CHAR; Block value check | `fpl_char.py` |
-| Conversion factors; Tooltip damage values | `fpl_fits.py` |
-| Values from the combat logs, with `pull_buff_ids` | `fpl_logvalues.py` |
-| Sections | `fpl_sections.py` |
-| Model and diff; Main (`build`, `main`) | `fpl_export.py` |
-
-The four helpers named with a module were defined in a later section than code that used them; they moved to the
-module that uses them first, so no module imports a later one. `fpl_export.py` re-exports every name the modules
-define, so `fe.<name>` works as before. A `mock.patch.object(fe, ...)` reaches only lookups in `fpl_export.py`
-itself: the tests patch `load_sv` and `load_constants`, which `build` and `main` call there. A new test that
-patches a name used inside one of the modules has to patch that module.
-
-`addon/ForeverProtLogger/ForeverProtLogger.lua` is split the same way (0.5.4) into eight files the `.toc` loads in
-banner order: `ForeverProtLogger.lua`, `Tooltips.lua`, `Events.lua`, `Snapshots.lua`, `Pulls.lua`, `Autolog.lua`,
-`Probe.lua` and `Commands.lua`. Shared state goes through `ns.core` (see "Platform rules" in
-[addon design](../docs/addon-design.md)). A test that loads an explicit file list takes the recorder's files from
-`harness.CORE_FILES`.
 
 ## Rotation display (Claude Code)
 
 On `master`: `addon/ForeverProtLogger/Rotation.lua` with its own SavedVariables `FPLRotationDB`; `rotation_report.py --addon-data`; `deploy.ps1` installs `inputs/RotationData.lua`. Mock tests in `tests/test_rotation_display.py`. Next: after a dungeon run and `/reload`, read `FPLRotationDB.pulls[].reads` to see which in-combat reads Forever allows, and adjust the fallbacks in the [design](../docs/addon-design.md#rotation-display-rotationlua).
-
-## Notes for Codex
-
-- `addon/ForeverProtLogger/ItemScores.lua` was changed by Claude Code at the user's request (PR 1, merged as 0.4.1,
-  `claude/tooltip-stale-bags`): a bag or bank item missing from the score table now says whether the table is out of
-  date or the item isn't saved yet, from the addon's own snapshots and bank scan.
 
 ## Local simulator development
 
@@ -278,5 +315,5 @@ Use the [project vision](../docs/project-vision.md) when extending the current m
 
 - The 15 saved character snapshots include the class talent tree. Identify the source of the separate Legacy point allocation and verify it against the character's UI. All 114 saved player aura rows are helpful; snapshot #12 lists none, probably because its aura reads failed. Player debuff capture and a timeline of other players' effects on enemies still need coverage.
 - The parser supplies boss and pull records. The model already varies target count and uses per-pull mana and duration. Extend encounter descriptions with verified enemy classification, mechanics and timed interactions so that an elite pack and a boss can be compared explicitly.
-- **Tooltip verification.** Version 0.4.0 returns saved swap scores and estimates for eligible new plain gear. The local level-48 cache covers nine bag items and four Zul'Farrak encounter profiles. The Python and Lua paths have been replayed with SavedVariables and native logs. Verify an actual bag hover after reload and a first-seen drop in the next run. [Scoring and regeneration](../README.md#encounter-gear-scores)
-- **Rotation.** The [rotation comparison](../README.md#rotation-comparison) reconstructs a timed replay of Zul'Farrak and projects level-48 snapshot #13 onto it. It compares a reusable priority and a separate timed search with all 277 recorded casts across 16 pulls. A subsequent matching native log can test the priorities on a new run. The 70 Badlands pulls in the later SavedVariables had native logging off. The available Durotar log covers a different session. Further measurements should check per-target threat, the effects of changing Righteous Fury, movement and how much mana to retain between pulls.
+- **Tooltip verification.** Version 0.4.0 returns saved swap scores and estimates for eligible new plain gear. The local level-48 cache covers nine bag items and four Zul'Farrak encounter profiles. The Python and Lua paths have been replayed with SavedVariables and native logs. Verify an actual bag hover after reload and a first-seen drop in the next run. [Scoring and regeneration](../docs/user-guide.md#encounter-gear-scores)
+- **Rotation.** The [rotation comparison](../docs/pc-tools.md#rotation-comparison) reconstructs a timed replay of Zul'Farrak and projects level-48 snapshot #13 onto it. It compares a reusable priority and a separate timed search with all 277 recorded casts across 16 pulls. A subsequent matching native log can test the priorities on a new run. The 70 Badlands pulls in the later SavedVariables had native logging off. The available Durotar log covers a different session. Further measurements should check per-target threat, the effects of changing Righteous Fury, movement and how much mana to retain between pulls.

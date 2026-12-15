@@ -1,0 +1,81 @@
+"""Recorded Hammer of Justice windows and conditional melee simulations."""
+from dataclasses import replace
+from types import SimpleNamespace
+import unittest
+
+import checkout_paths  # noqa: F401
+import pull_sim as ps
+import pull_sim_report as replay
+import stun_comparison as check
+from test_pull_sim import mobs, one, setup
+
+
+class StunComparison(unittest.TestCase):
+    def setUp(self):
+        self.stun = ps.Spell(cost=68, cooldown=60, stun_seconds=5)
+        self.sheet = setup()
+        self.sheet = replace(self.sheet, spells={**self.sheet.spells, ps.JUSTICE: self.stun})
+
+    def test_incomplete_spellbook_is_not_a_free_stun(self):
+        rule = dict(mana_cost=68, cooldown=60, gcd=1.5, duration=5)
+        ch = SimpleNamespace(spells={ps.JUSTICE: rule})
+        self.assertEqual(check.spell_for(ch), self.stun)
+        rule.pop("duration")
+        with self.assertRaises(ValueError):
+            check.spell_for(ch)
+
+    def test_an_overdue_swing_resumes_once_and_only_on_its_target(self):
+        encounter = ps.Encounter(mobs=mobs(2, speed=2), max_seconds=5.1)
+        r = one(self.sheet, encounter, casts=[(0, ps.JUSTICE, 1)])
+        self.assertEqual(r.by_mob[1]["swings"], 1)
+        self.assertGreaterEqual(r.by_mob[0]["swings"], 2)
+        self.assertEqual(r.paid, 68)
+        earlier = one(self.sheet, replace(encounter, max_seconds=4.99), casts=[(0, ps.JUSTICE, 1)])
+        self.assertEqual(earlier.by_mob[1]["swings"], 0)
+
+    def test_stun_neither_postpones_an_attack_already_due_later_nor_changes_recorded_times(self):
+        fixed = ps.Encounter(mobs=mobs(swing_times=(1, 3, 5)), max_seconds=7)
+        r = one(self.sheet, fixed, casts=[(0, ps.JUSTICE, 0)])
+        self.assertEqual(r.counts["swings_in"], 3)
+        self.assertFalse(one(self.sheet, fixed, policy=ps.Priority([ps.JUSTICE])).casts)
+        slow = ps.Encounter(mobs=mobs(speed=60), max_seconds=6)
+        # Seed zero puts the first swing at 14.28 seconds.
+        self.assertEqual(one(self.sheet, slow, casts=[(0, ps.JUSTICE, 0)]).counts["swings_in"], 0)
+
+    def test_active_debuff_suppresses_avoidance_but_not_misses(self):
+        enc = ps.Encounter(mobs=mobs(stuns=((1, 3),)), max_seconds=5)
+        for result in ("mob_parry", "mob_dodge", "own_miss"):
+            table = ps.fixed_table(dict(self.sheet.values, **{result.upper(): 100}))
+            sim = ps.Pull(replace(self.sheet, table=table), enc, ps.Start(100))
+            sim.now = 2
+            self.assertEqual(sim._melee_roll(0, False), "miss" if result == "own_miss" else "hit")
+            sim.now = 3
+            self.assertEqual(sim._melee_roll(0, False), result.split("_")[1])
+
+    def test_no_charge_for_no_cast_and_one_payment_even_on_a_miss(self):
+        case = (setup(), ps.Encounter(mobs=mobs(leave=90), max_seconds=80), ps.Start(1000))
+        rows = check.compare([case], [], False, self.stun, 2, 0)
+        self.assertEqual([r["duration"] for r in rows], [None, 0, 2.5, 5])
+        self.assertEqual([r["used"] for r in rows], [0, 1, 1, 1])
+        self.assertEqual(rows[0]["swings"], rows[1]["swings"])
+        self.assertGreater(rows[0]["swings"], rows[3]["swings"])
+        # A long pull can refill both mana pools. Compare payments directly.
+        failed = replace(self.sheet, spells={ps.JUSTICE: replace(self.stun, stun_seconds=0)})
+        r = one(failed, case[1], case[2], policy=check.OpeningStun([], {}))
+        self.assertEqual(r.paid, 68)
+
+    def test_after_shield_waits_for_a_successful_cast_and_the_global_cooldown(self):
+        enc = ps.Encounter(mobs=mobs(), max_seconds=8)
+        order = check.OpeningStun([ps.SHIELD], {}, after_shield=True)
+        r = one(self.sheet, enc, policy=order)
+        self.assertEqual([name for _, name in r.casts[:2]], [ps.SHIELD, ps.JUSTICE])
+        self.assertGreaterEqual(r.casts[1][0] - r.casts[0][0], 1.5 * ps.gcd_scale(self.sheet.char))
+        self.assertEqual(one(self.sheet, enc, policy=check.OpeningStun([], {}, True)).casts, [])
+
+    def test_only_closed_windows_match_the_target(self):
+        def event(t, name, target="a", kind="DEBUFF"):
+            return dict(name=ps.JUSTICE, event=name, t=t, target=target, kind=kind)
+        trace = dict(aura_events=[event(0, "applied"), event(1, "applied", "b"),
+                                  event(2, "removed", kind="BUFF"), event(3, "removed"),
+                                  event(4, "removed", "c")])
+        self.assertEqual(replay.recorded_stuns(trace), {"a": [(0, 3)]})

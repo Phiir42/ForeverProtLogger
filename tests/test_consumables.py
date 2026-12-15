@@ -141,9 +141,22 @@ class ConsumablesTest(unittest.TestCase):
     def test_the_config_loads_and_every_effect_is_one_the_model_takes(self):
         self.assertGreater(len(self.entries), 50)
         self.assertEqual(len({e["item"] for e in self.entries}), len(self.entries))
-        valued = [r for r in self.table if r["effect"]]
+        valued = [r for r in self.table if set(r["effect"]) - set(r.get("blocked", {}))]
         self.assertTrue(all(r["value"] is not None for r in valued), [r["name"] for r in valued if r["value"] is None])
-        self.assertTrue(all(r["value"] is None for r in self.table if not r["effect"]))
+        self.assertTrue(all(r["value"] is None for r in self.table if r not in valued))
+
+    def test_a_class_buff_of_the_same_stat_blocks_elixirs_and_scrolls_only(self):
+        # class_buffs: Stamina from Power Word: Fortitude
+        self.assertIsNone(self.by_name["Scroll of Stamina IV"]["value"])
+        self.assertIn("Power Word: Fortitude", self.by_name["Scroll of Stamina IV"]["note"])
+        self.assertEqual(self.by_name["Elixir of Brute Force"]["blocked"], {"Stamina": "Power Word: Fortitude"})
+        self.assertGreater(self.by_name["Elixir of Brute Force"]["value"], 0)       # its Strength still counts
+        self.assertNotIn("blocked", self.by_name["Clam Linguine"])                  # food stacks with Fortitude
+        self.assertNotIn("blocked", self.by_name["Rumsey Rum Black Label"])         # so does alcohol
+        inputs = dict(CHAR=dict(SPEED=2.0), TALENTS=dict(TOUGHNESS=1.06),
+                      ASSUMPTIONS=dict(HP_PER_STA=15, KINGS=1.1, PULL_INTERVAL=60.0))
+        self.assertEqual(cs.swap(dict(effect={"Strength": 18, "Stamina": 18}, blocked={"Stamina": "x"}), inputs),
+                         {"Strength": 18})
 
     def test_a_bad_entry_stops_the_load(self):
         with tempfile.TemporaryDirectory() as folder:

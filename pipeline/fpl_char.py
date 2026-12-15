@@ -2,7 +2,7 @@
 import re
 
 from fpl_buffs import UnknownBuffs, classify_auras, stat_mult
-from fpl_common import STAT_NAMES, Stop, V, rnd
+from fpl_common import STAT_NAMES, V, rnd
 from fpl_sv import as_list, helpful_auras, holy_sp, level_of, lua_array_value, saved_num, unit_stat
 
 
@@ -133,13 +133,66 @@ def unread_aura_evidence(snap, snaps, consts, buff_info, weapon):
     return why
 
 
-def buff_independent(rec, auras, consts, conv, items, weapon):
+def inspiration_reference(snap, snaps, auras, consts, buff_info):
+    """Find a consistent sheet reading without Inspiration on the same character setup."""
+    if not any(a.get("spell_id") == 14893 for a in auras):
+        return None
+    if any(a["effects"].get("armor_pct") and a.get("spell_id") != 14893 for a in auras):
+        return None
+
+    def setup(s):
+        guid = (s.get("header") or {}).get("guid")
+        agi = unit_stat(s.get("stats") or {}, 1)
+        gear = as_list(s.get("equipped"))
+        nodes = as_list((s.get("talents") or {}).get("nodes"))
+        if not (s.get("complete") and guid and level_of(s) and agi and gear and nodes and s.get("time")):
+            return None
+        if any(not isinstance(x, dict) or not x.get("slot") or not x.get("link") for x in gear):
+            return None
+        if any(not isinstance(n, dict) or not n.get("node_id") or saved_num(n.get("rank")) is None for n in nodes):
+            return None
+        return (guid, level_of(s), agi, {x["slot"]: x["link"] for x in gear},
+                {n["node_id"]: (n.get("entry_id"), n["rank"]) for n in nodes})
+
+    key = setup(snap)
+    if key is None:
+        return None
+    flat = sum(a["effects"].get("armor", 0) for a in auras)
+    matches = []
+    for other in snaps:
+        if other is snap or not other.get("id") or not other.get("time"):
+            continue
+        distance = abs(other["time"] - snap["time"])
+        if distance > 3600 or setup(other) != key or not helpful_auras(other):
+            continue
+        try:
+            buffs = classify_auras(other, consts, buff_info)
+        except UnknownBuffs:
+            continue
+        if any(b["effects"].get("armor_pct") or b.get("spell_id") == 14893 for b in buffs):
+            continue
+        if sum(b["effects"].get("armor", 0) for b in buffs) != flat:
+            continue
+        armor = saved_num(lua_array_value(other["stats"].get("UnitArmor"), 2))
+        if armor and armor > 0:
+            matches.append((distance, other["id"], armor))
+    if len({armor for _, _, armor in matches}) == 1:
+        _, source, armor = min(matches)
+        return source, armor
+
+
+def buff_independent(rec, auras, consts, conv, items, weapon, *, armor_reference=None):
     """CHAR with group, camp, world and consumable buffs taken off (your own buffs kept)."""
-    removed = [b for b in auras if b["kind"] in REMOVED_KINDS]
-    kept = [b for b in auras if b["kind"] not in REMOVED_KINDS]
-    if any("stat_mult" in b["effects"] and b["name"] == "Blessing of Kings" for b in removed):
-        raise Stop("Blessing of Kings from another paladin is active; the buff-independent character keeps only your "
-                   "own Kings. Take a snapshot with your own Kings (or none) and rerun.")
+    # Another paladin's Blessing of Kings multiplies stats exactly as the player's own does, and the character the
+    # model takes is the one with the player's own Kings, so it is kept as if it were the player's.
+    def others_kings(b):
+        return b["kind"] in REMOVED_KINDS and "stat_mult" in b["effects"] and b["name"] == "Blessing of Kings"
+
+    kings_note = None
+    if any(others_kings(b) for b in auras):
+        kings_note = "Blessing of Kings came from another paladin; it is kept as your own (same stat multiplier)."
+    removed = [b for b in auras if b["kind"] in REMOVED_KINDS and not others_kings(b)]
+    kept = [b for b in auras if b["kind"] not in REMOVED_KINDS or others_kings(b)]
     c = {k: dict(v) for k, v in rec.items()}
     val = {k: v["value"] for k, v in rec.items()}
     m_now, m_kept = stat_mult(auras), stat_mult(kept)
@@ -193,15 +246,23 @@ def buff_independent(rec, auras, consts, conv, items, weapon):
         dw = dap / consts["conversions"]["AP_PER_DPS"] * spd
         setv("W_MIN", val["W_MIN"] + dw, f"{dw:+.2f} weapon damage from attack power")
         setv("W_MAX", val["W_MAX"] + dw, f"{dw:+.2f} weapon damage from attack power")
-    # a percent armor buff (Sayge's Dark Fortune of Armor) multiplies all armor: divide it out first
+    # Inspiration's displayed percentage can differ from the change in total armor.
     arm_mult = 1.0
     for b in removed:
         arm_mult *= 1 + b["effects"].get("armor_pct", 0) / 100
-    darm = (val["ARMOR"] / arm_mult - val["ARMOR"] if val.get("ARMOR") is not None else 0) \
-        + consts["conversions"]["ARMOR_PER_AGI"] * d["agi"] - flat("armor")
+    armor = val.get("ARMOR")
+    base = armor / arm_mult if armor is not None else 0
+    reason = f", / {arm_mult:g} without the percent armor buff" if arm_mult != 1.0 else ""
+    if armor_reference and armor and arm_mult > 1:
+        source, measured = armor_reference
+        # Reject unexplained large changes, including unlisted armor debuffs.
+        if measured < armor and abs(measured - base) <= base * 0.01:
+            base = measured
+            reason = f", {measured:g} without Inspiration in snapshot #{source}"
+    darm = base - (armor or 0) + consts["conversions"]["ARMOR_PER_AGI"] * d["agi"] - flat("armor")
     if darm:
         setv("ARMOR", val["ARMOR"] + darm, f"{-flat('armor'):+} armor, {d['agi']:+.1f} Agility"
-             + (f", / {arm_mult:g} without the percent armor buff" if arm_mult != 1.0 else ""))
+             + reason)
     dcrit = d["agi"] / g("AGI_PER_CRIT") - flat("crit_pct")
     if abs(dcrit) > 1e-9:
         setv("CRIT", val["CRIT"] + dcrit, f"{d['agi']:+.1f} Agility / {g('AGI_PER_CRIT')}"
@@ -247,7 +308,7 @@ def buff_independent(rec, auras, consts, conv, items, weapon):
         c["SP"] = V(rnd(sp_items + sp_self, 1), "items", note=f"{val['SP']} as recorded; {left:+.0f} spell power that no "
                     "listed buff explains (a party or instance effect) is left out")
     return c, removed, kept, sp_check, dict(removed=names, stat_mult_now=m_now, stat_mult_kept=m_kept,
-                                            speed_check=speed_note)
+                                            speed_check=speed_note, kings=kings_note)
 
 
 # ---------------------------------------------------------------------------

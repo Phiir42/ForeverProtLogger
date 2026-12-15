@@ -1,0 +1,279 @@
+"""Check live pack priorities and sample gear blocks on the same historical enemies."""
+
+from dataclasses import replace
+from functools import lru_cache
+
+import gear_comparison as gc
+from gear_comparison import enemy_health, gear, history, incoming_healing, ps, replay, rt
+
+# Decision margin, a judgement. Round up the fixed-time melee error (7.5% on 17 pulls)
+# and finite HP damage and modeled threat errors (6.93% and 6.36% on 12 overlapping pulls).
+# Require both batches on multiple sessions. This is not a confidence interval.
+TOLERANCE = .08
+# Build time judgement. Check the same decision in two disjoint sets of random streams.
+TRIALS = 4
+# Same paired trial budget as the gear exposure audit. A separate seed range keeps
+# confirmation rolls independent of the 24-shape search (parser validation).
+CONFIRM_RUNS = 40
+# Paired trials per qualifying pull for Hammer of Wrath's place, a build time judgement. On 260 and 196
+# pack pulls, 6 and 4 trials each put the rise in damage taken at 2.1% +/- 0.4% and 2.2% +/- 0.2%
+# (parser validation).
+HAMMER_RUNS = 4
+
+
+def variants(order, reserve, spells):
+    """Keep the proposed opener. Test shield timing, the mana reserve and each optional ability."""
+    yield order, reserve
+    if ps.SHIELD in order and ps.GROUND in order:
+        yield order, not reserve
+    if ps.SHIELD in order:
+        others = tuple(s for s in order if s != ps.SHIELD)
+        pos = next((i for i, s in enumerate(others) if s not in ps.JUDGEMENTS), len(others))
+        yield others[:pos] + (ps.SHIELD,) + others[pos:], reserve
+    for spell in (ps.GROUND, ps.STRIKE):
+        if spell in order:
+            yield tuple(s for s in order if s != spell), reserve and spell != ps.GROUND
+        elif spell in spells:
+            yield order + (spell,), reserve
+
+
+def survivors(rows):
+    """The rows whose mean lowest health is within two standard errors of the best row's: survival first, the
+    owner's choice of 14 December 2026 (lowest health with the healer modeled, then damage taken). The input
+    order is kept. Rows without a lowest health all stay."""
+    if not all(r.get("lowest") is not None for r in rows):
+        return rows
+    best = max(rows, key=lambda r: r["lowest"])
+    return [r for r in rows
+            if r["lowest"] >= best["lowest"] - 2 * (r["lowest_se"] ** 2 + best["lowest_se"] ** 2) ** 0.5]
+
+
+def select(rows):
+    """The incumbent is first and wins unresolved ties. Price remaining mana as in rotation_cumulative."""
+    incumbent = rows[0]
+    rows = survivors(rows)
+    least = min(r["taken"] for r in rows)
+    # Preserve the existing two percent cap on a survival trade for more threat.
+    # A survival-only reversal must also clear the measured replay error.
+    if rows[0] is incumbent and least * (1 + history.TAKEN_TOLERANCE) < incumbent["taken"] <= least * (1 + TOLERANCE):
+        return incumbent
+    safe = [r for r in rows if r["taken"] <= least * (1 + history.TAKEN_TOLERANCE)]
+    top = max(r["value"] for r in safe)
+    tied = [r for r in safe if r["value"] >= top - abs(top) * TOLERANCE]
+    most = max(r["dps"] for r in tied)
+    return next(r for r in tied if r["dps"] >= most * (1 - TOLERANCE))
+
+
+def measure(cases, key, mana_value, runs, seed):
+    order, reserve = key
+    policy = replay.policy_for(order, reserve, cases[0][1][0].spells)
+    damage = seconds = threat = spend = dealt = n = 0.
+    low = low_var = 0.
+    tracked = True
+    for i, (weight, (sheet, enc, start)) in enumerate(cases):
+        results = ps.simulate(sheet, enc, start, policy, runs=runs, seed=seed+i*runs)
+        for r in results:
+            enemy_health.require_kill(r, enc)
+            damage += weight * (r.taken["melee"] + r.taken["other"])
+            seconds += weight * r.seconds
+            threat += weight * r.threat
+            spend += weight * (start.mana - r.mana_end)
+            dealt += weight * sum(r.damage_by_source.values())
+            n += weight
+        if results[0].health_min is None:
+            tracked = False
+            continue
+        # Lowest health as a share of maximum, a pull's mean over its runs weighted as the pull.
+        h = ps._stats([max(0.0, r.health_min) / sheet.char["HP"] for r in results])
+        low += weight * h["mean"]
+        low_var += (weight * h["se"]) ** 2
+    if seconds <= 0:
+        raise ValueError("No elapsed combat time for priority comparison")
+    weights = sum(w for w, _ in cases)
+    return dict(priority=order, reserve=reserve, taken=damage/n, seconds=seconds/n, threat=threat/seconds,
+                value=(threat - mana_value * spend)/seconds, spend=spend/n, dps=dealt/seconds,
+                lowest=low / weights if tracked else None, lowest_se=low_var ** 0.5 / weights if tracked else None)
+
+
+def compare(cases, choice, mana_value, confirm, runs=TRIALS):
+    spells = cases[0][1][0].spells
+
+    @lru_cache(maxsize=None)
+    def score(order, reserve, batch):
+        return measure(cases, (order, reserve), mana_value, runs, batch*len(cases)*runs)
+
+    initial = tuple(choice["priority"]), choice["reserve"]
+    candidates = list(dict.fromkeys(variants(*initial, spells)))
+    winners = [select([score(*key, batch) for key in candidates]) for batch in range(2)]
+    keys = [(r["priority"], r["reserve"]) for r in winners]
+    selected = keys[0] if keys[0] == keys[1] else initial
+
+    def paired(key):
+        a, b = (score(*key, i) for i in range(2))
+        combined = dict(a, **{k: (a[k]+b[k])/2 for k in ("taken", "spend", "seconds")})
+        if a.get("lowest") is not None and b.get("lowest") is not None:
+            combined.update(lowest=(a["lowest"] + b["lowest"]) / 2,
+                            lowest_se=(a["lowest_se"] ** 2 + b["lowest_se"] ** 2) ** 0.5 / 2)
+        for k in ("threat", "value", "dps"):
+            combined[k] = (a[k]*a["seconds"] + b[k]*b["seconds"]) / (a["seconds"] + b["seconds"])
+        return combined
+
+    def check(key):
+        order, reserve = key
+        without = {}
+        for name in order:
+            if name == ps.SWIFT:
+                continue
+            remaining = tuple(s for s in order if s != name and not (name == ps.JUDGE and s == ps.SWIFT))
+            without[name] = paired((remaining, reserve and ps.GROUND in remaining and ps.SHIELD in remaining))
+        best = paired(key)
+        # A second removal was outside the initial neighborhood. Reject a change contradicted by it.
+        faults = [name for name in (ps.STRIKE, ps.GROUND)
+                  if name in without and select([best, without[name]]) is not best]
+        if ps.SHIELD in spells and ps.SHIELD not in order:
+            faults.append(ps.SHIELD)
+        return best, without, faults
+
+    best, without, faults = check(selected)
+    rejected = bool(faults and selected != initial)
+    if rejected:
+        best, without, faults = check(initial)
+    verification = None
+    if not rejected and selected != initial:
+        verification = confirm(initial, selected)
+        if select(verification) is not verification[1]:
+            best, without, faults = check(initial)
+    return dict(choice=best, without=without, faults=faults, original=paired(initial), agree=keys[0] == keys[1],
+                verification=verification,
+                rejected=rejected, runs=2*runs, candidates=len(candidates))
+
+
+def hammer_check(full, key, mana_value, seed):
+    """Hammer of Wrath last in the order against the order without it, on every qualifying pull.
+
+    The cast takes a second in which nothing is dodged, parried or blocked and delays the next white swing
+    by a swing time. It stays out of an order when it lowers your lowest health by more than two standard errors,
+    when it raises damage taken past the survival tolerance, or when it brings no more threat net of mana: then
+    the order without it is at least as good on every part of the objective."""
+    order, reserve = key
+    order = tuple(s for s in order if s != ps.HAMMER)
+    without, added = (measure(full, (names, reserve), mana_value, HAMMER_RUNS, seed)
+                      for names in (order, order + (ps.HAMMER,)))
+    return dict(without=without, added=added, pulls=len(full), runs=HAMMER_RUNS,
+                rejected=(not any(r is added for r in survivors([without, added]))
+                          or added["taken"] > without["taken"] * (1 + history.TAKEN_TOLERANCE)
+                          or added["value"] <= without["value"]))
+
+
+def healed(case):
+    """A dynamic_case with the group healer, so the run tracks your health (pull_sim.Healer)."""
+    sheet, enc, start = case
+    return sheet, replace(enc, healer=incoming_healing.GROUP_HEALER), start
+
+
+def finite_setup(ch, weighted, band):
+    """Calibrate the sheet against complete rosters with reproducible deaths."""
+    level = ch.char["LEVEL"]
+    summary = enemy_health.summary_for(weighted, level, band)
+    if not summary or any("sides" not in e for s in summary["shapes"] for e in s["roster"]):
+        return None
+    fight = dict(ch.fight, **summary["fight"])
+    fight.update(MOB_ARMOR=rt.af.mob_armor(fight["MOB_LVL"]), N_MOBS=summary["mobs"],
+                 BEHIND=ch.model.SCENARIOS[1][1]["BEHIND"] if band == "1 attacker" else ch.model.FIGHT["BEHIND"])
+    base = gc.calibrated(replay.setup_for(ch, fight)[0], summary)
+    return summary, fight, base
+
+
+def qualifying_cases(weighted, band, summary, fight, base):
+    """Keep the recorded party damage and the level weight of every complete pull."""
+    return [(weight, healed(gc.dynamic_case(base, fight, history.pull_shape(
+            dict(pull, roster=pull["enemies"]), summary["start"]))))
+            for weight, pull in weighted
+            if history.band_of(pull) == band and enemy_health.complete(pull)
+            and enemy_health.reproducible(pull)]
+
+
+def refine(ch, sessions, cumulative):
+    """Only trash bands with verified multi-session HP and recorded geometry can replace an order. Every pull is
+    played with the group healer: a dungeon pull of 2 or more attackers had one in most logs
+    (docs/parser-validation.md)."""
+    level = ch.char["LEVEL"]
+    weighted = history.weigh(sessions, level)
+    for band, row in cumulative["bands"].items():
+        if band not in gear.PACKS or row["faults"] or row["choice"]["crusader"]:
+            continue
+        finite = finite_setup(ch, weighted, band)
+        if finite is None:
+            continue
+        summary, fight, base = finite
+        cases = [(1., healed(gc.dynamic_case(base, fight, shape))) for shape in summary["shapes"]]
+        if not set(row["choice"]["priority"]) <= base.spells.keys():
+            continue
+
+        memo = []
+
+        def qualifying(band=band, summary=summary, base=base, fight=fight, memo=memo):
+            # Include every qualifying pull once with its own level weight. A duration
+            # sample can overrepresent an atypical starting balance or kill time.
+            if not memo:
+                memo.append(qualifying_cases(weighted, band, summary, fight, base))
+            return memo[0]
+
+        def confirm(initial, selected, qualifying=qualifying, cases=cases):
+            return [measure(qualifying(), key, cumulative["mana_value"], CONFIRM_RUNS, 2*len(cases)*TRIALS)
+                    for key in (initial, selected)]
+
+        checked = compare(cases, row["choice"], cumulative["mana_value"], confirm)
+        checked.update(pulls=summary["pulls"], sessions=summary["sessions"], weight=summary["weight"])
+        if ps.HAMMER in base.spells and not checked["faults"]:
+            c = checked["choice"]
+            checked["hammer"] = hammer_check(qualifying(), (tuple(c["priority"]), c["reserve"]),
+                                             cumulative["mana_value"], (2*len(cases)*TRIALS + CONFIRM_RUNS) * 1000)
+        row["event"] = checked
+
+
+def choice(row):
+    event = row.get("event")
+    if event and not event["faults"]:
+        return dict(event["choice"], crusader=False)
+    return row["choice"]
+
+
+def lines(event):
+    c = event["choice"]
+    status = "retained the original order" if c == event["original"] else "changed the order or reserve"
+    if event["faults"]:
+        status = "kept the original after a failed check"
+    yield (f"Finite HP comparison {status}. {event['pulls']} pulls across {event['sessions']} sessions, "
+           f"{event['weight']:.1f} weighted, {event['runs']} trials per shape, {event['candidates']} candidates.")
+    yield ("Both batches agreed." if event["agree"] else "The batches disagreed. The original order stays.")
+    if event["rejected"]:
+        yield "The proposed change failed its removal check. The table checks the original order."
+    if event["verification"]:
+        yield f"Confirmation used all {event['pulls']} qualifying pulls with {CONFIRM_RUNS} independent trials each."
+        for label, row in zip(("Original", "Proposed"), event["verification"]):
+            yield (f"{label} took {row['taken']:.1f} damage, spent {row['spend']:.0f} mana, and produced "
+                   f"{row['threat']:.1f} TPS, {row['value']:.1f} net TPS and {row['dps']:.1f} DPS. "
+                   + ", ".join(row["priority"]) + (". Reserve Holy Shield mana." if row["reserve"] else "."))
+    yield "Priority with Seal of Fury prepaid"
+    yield ", ".join(c["priority"]) + (". Reserve Holy Shield mana." if c["reserve"] else ".")
+    yield ""
+    yield "| Omitted | Total taken | Seconds | TPS | Net TPS | DPS | Mana spent |"
+    yield "|---|---:|---:|---:|---:|---:|---:|"
+    for name, r in [("Original", event["original"]), ("None", c), *event["without"].items()]:
+        label = "Both Judgements" if name == ps.JUDGE else name
+        yield (f"| {label} | {r['taken']:.1f} | {r['seconds']:.2f} | {r['threat']:.1f} | "
+               f"{r['value']:.1f} | {r['dps']:.1f} | {r['spend']:.0f} |")
+    yield "Removal check failed for " + ", ".join(event["faults"]) if event["faults"] else "Removal check passed."
+    hammer = event.get("hammer")
+    if hammer:
+        a, b = hammer["without"], hammer["added"]
+        change = b["taken"] / a["taken"] - 1 if a["taken"] else 0.0
+        verdict = ("It stays out of this order: it raises damage taken past the survival tolerance or brings "
+                   "no more net threat." if hammer["rejected"] else "It stays last in this order.")
+        yield ""
+        yield (f"Hammer of Wrath last in the order, {hammer['pulls']} pulls with {hammer['runs']} paired trials "
+               f"each: {b['taken']:.1f} damage taken against {a['taken']:.1f} without it ({change:+.1%}), "
+               f"{b['seconds']:.2f} s against {a['seconds']:.2f} s, {b['value']:.1f} against {a['value']:.1f} "
+               f"net TPS, {b['spend']:.0f} against {a['spend']:.0f} mana. {verdict}")
+    yield ""

@@ -118,10 +118,23 @@ def _lines(entry):
     return [dict(ln) for ln in as_list(entry.get("lines")) if isinstance(ln, dict)]
 
 
+def observed_spell_ids(snap):
+    """IDs read from the spellbook. None means only archive inference is possible."""
+    book = snap.get("spellbook") or {}
+    if book and not book.get("restored"):
+        return {s["spell_id"] for s in as_list(book.get("spells"))
+                if isinstance(s, dict) and isinstance(s.get("spell_id"), int)}
+    ids = snap.get("spell_ids")
+    if isinstance(ids, str):
+        return {int(i) for i in ids.split(",") if i.isdecimal()}
+    return None
+
+
 def restore_slimmed(db, snaps):
     """Give each slimmed snapshot back the item tooltips and spellbook that the addon's text archive (DB.texts)
     attributes to it. An equipped item keeps its item string, and its tooltip comes back when exactly one archived
-    text for that string covers the snapshot. The spellbook is inferred: every spell with an archived text covering
+    text for that string covers the snapshot. Saved spell IDs restrict restoration to observed ranks.
+    Without IDs the spellbook is inferred: every spell with an archived text covering
     the snapshot, with that text when exactly one covers it and without a tooltip otherwise. A talent spell is left
     out unless the snapshot's ranked talents name it, since a respec drops it from the spellbook. Spell costs,
     cooldowns and aura and talent texts aren't archived and stay gone. The snapshot stays slimmed: pick_snapshot
@@ -153,12 +166,15 @@ def restore_slimmed(db, snaps):
         if not s.get("spellbook") and by_spell:
             ranked = {n.get("name") for n in as_list((s.get("talents") or {}).get("nodes")) if isinstance(n, dict)}
             book = []
+            observed = observed_spell_ids(s)
             for sid, entries in sorted(by_spell.items(), key=lambda kv: str(kv[0])):
+                if observed is not None and sid not in observed:
+                    continue
                 cov = _covering(entries, k, spells_pruned)
                 if not cov:
                     continue
                 name = cov[0].get("name")
-                if name in talent_names and name not in ranked:
+                if observed is None and name in talent_names and name not in ranked:
                     continue
                 rec = dict(spell_id=sid, name=name, rank=cov[0].get("rank"))
                 if len(cov) == 1:
@@ -171,6 +187,129 @@ def restore_slimmed(db, snaps):
         s["restored"] = got
         out[s["id"]] = got
     return out
+
+
+def _text_size(entry):
+    return (sum(len(str(ln.get("l") or "")) + len(str(ln.get("r") or "")) for ln in _lines(entry))
+            + len(str(entry.get("desc_rank") or entry.get("desc") or "")))
+
+
+def json_key(lines):
+    return tuple((ln.get("l"), ln.get("r")) for ln in lines)
+
+
+def _archived_pick(entries, k):
+    """(entry, how) for snapshot k from the archived texts of one item string, aura spell or talent rank: of the
+    texts covering k the longest, else the one seen nearest to k in snapshot number."""
+    cover = [e for e in entries if e["first"] <= k <= e["last"]]
+    if cover:
+        return max(cover, key=_text_size), "covering"
+    return min(entries, key=lambda e: (min(abs(e["first"] - k), abs(e["last"] - k)), -_text_size(e))), "nearest"
+
+
+def fill_for_replay(db, snaps, snap):
+    """Complete a slimmed snapshot that restore_slimmed left short, so that a replay of its pulls can use its stats:
+    the sheet a pull was fought with, not one from another day. Only for replays (fpl_export --restored); gear
+    scores and advice never read such a snapshot.
+
+    The addon archives every text once per distinct version (Snap.archive), keyed by item string, aura spell ID,
+    talent entry and rank, or spell ID. An item, aura or ranked talent without its text takes an archived version
+    of its own key, whose values that key fixes: of the versions covering the snapshot the longest, since they
+    differ by lines the client had not loaded yet ("Set:" against "Set: +100 Armor.", 12 December save), and with
+    none covering it the version seen nearest in snapshot number. A spell tooltip's damage moves with spell power,
+    so a spell without one takes the version first seen at a snapshot of the same level, spell power and talents
+    when that version is unique. Otherwise it takes a version chosen as for items, marked tooltip_inferred, with
+    tooltip_sp holding the spell power of the snapshot that version was first seen at. Spell costs and cooldowns
+    aren't archived: they come from an unslimmed snapshot's record of the same spell ID, else from an archived
+    tooltip's "N Mana" and "N sec cooldown". Returns counts of what was filled, or None when the snapshot isn't
+    slimmed or an equipped item has no archived text at all."""
+    if not snap.get("slim"):
+        return None
+    k = saved_num(snap.get("id"))
+    keyed = {}
+    for kind, key in (("item", lambda e: e.get("item_string")), ("aura", lambda e: e.get("spell_id")),
+                      ("talent", lambda e: (e.get("entry_id"), e.get("rank")))):
+        keyed[kind] = collections.defaultdict(list)
+        for e in archived_texts(db, kind)[0]:
+            keyed[kind][key(e)].append(e)
+    got = collections.Counter()
+    for it in as_list(snap.get("equipped")):
+        if not isinstance(it, dict) or it.get("tooltip"):
+            continue
+        entries = keyed["item"].get(it.get("item_string"))
+        if not entries:
+            return None
+        pick, how = _archived_pick(entries, k)
+        it["tooltip"] = _lines(pick)
+        got[f"items_{how}"] += 1
+    for a in as_list(snap.get("auras")):
+        if isinstance(a, dict) and not (a.get("tooltip") or a.get("desc")) and keyed["aura"].get(a.get("spell_id")):
+            pick, how = _archived_pick(keyed["aura"][a["spell_id"]], k)
+            a["tooltip"], a["desc"] = _lines(pick), pick.get("desc")
+            got[f"auras_{how}"] += 1
+    for n in as_list((snap.get("talents") or {}).get("nodes")):
+        entries = isinstance(n, dict) and keyed["talent"].get((n.get("entry_id"), n.get("rank")))
+        if entries and not (n.get("desc_rank") or n.get("desc")):
+            pick, how = _archived_pick(entries, k)
+            n["desc"], n["desc_rank"] = pick.get("desc"), pick.get("desc_rank")
+            got[f"talents_{how}"] += 1
+    spells = collections.defaultdict(list)
+    for e in archived_texts(db, "spell")[0]:
+        spells[e.get("spell_id")].append(e)
+    whole = {}
+    for s in snaps:
+        if not s.get("slim"):
+            for sp in as_list((s.get("spellbook") or {}).get("spells")):
+                if isinstance(sp, dict) and sp.get("spell_id") is not None:
+                    whole.setdefault(sp["spell_id"], sp)
+                    whole.setdefault(sp.get("name"), sp)
+    by_id = {saved_num(s.get("id")): s for s in snaps}
+
+    def sheet(i):
+        other = by_id.get(i) or {}
+        return level_of(other), holy_sp(other), talent_key(other) if other else None
+
+    for sp in as_list((snap.get("spellbook") or {}).get("spells")):
+        if not isinstance(sp, dict):
+            continue
+        versions = spells.get(sp.get("spell_id")) or []
+        if not sp.get("tooltip") and versions:
+            # A version's numbers are those of the snapshot it was first seen at; slimmed snapshots keep their
+            # stats and ranked talents, so a version first seen at the same level, spell power and talents as this
+            # snapshot states this snapshot's numbers.
+            match = {json_key(_lines(e)): e for e in versions
+                     if e["first"] <= k <= e["last"] and sheet(e["first"]) == sheet(k) and None not in sheet(k)}
+            if len(match) == 1:
+                sp["tooltip"] = _lines(next(iter(match.values())))
+                got["spell_tooltips_same_power"] += 1
+            else:
+                # Its cast time, duration and cooldown text hold at any spell power; its damage numbers don't, so
+                # the tooltip coefficient fits (fpl_fits.tooltip_series) leave it out.
+                pick = _archived_pick(versions, k)[0]
+                sp["tooltip"], sp["tooltip_inferred"] = _lines(pick), True
+                sp["tooltip_sp"] = sheet(pick["first"])[1]       # the spell power its numbers were read at
+                got["spell_tooltips_other_power"] += 1
+        if sp.get("cost") is None:
+            same = whole.get(sp.get("spell_id"))
+            # Every archived version of a spell states the same cost and cooldown.
+            lines = sp.get("tooltip") or (_lines(_archived_pick(versions, k)[0]) if versions else [])
+            text = " ".join(f"{ln.get('l') or ''} {ln.get('r') or ''}" for ln in lines)
+            if same is not None:
+                # A spell ID is one rank, and a rank's cost and cooldown don't change with level.
+                sp.update({key: same[key] for key in ("cost", "base_cd", "passive", "tab", "type") if key in same})
+                got["spell_costs_same_rank"] += 1
+            elif text:
+                # Another rank: the cost and cooldown its tooltip states, and the global cooldown of the same spell.
+                mana = re.search(r"(\d+) Mana\b", text)
+                cd = re.search(r"([\d.]+) (sec|min) cooldown", text)
+                other = whole.get(sp.get("name")) or {}
+                gcd = as_list(other.get("base_cd"))[1:2] or [0]
+                sp["cost"] = [dict(cost=int(mana.group(1)), min_cost=int(mana.group(1)), type=0, name="MANA")] if mana else []
+                sp["base_cd"] = [round(float(cd.group(1)) * (60 if cd.group(2) == "min" else 1) * 1000) if cd else 0,
+                                 gcd[0]]
+                got["spell_costs_tooltip"] += 1
+    snap["filled_for_replay"] = dict(got)
+    return dict(got)
 
 
 SLIMMED = ("was slimmed by the addon, which keeps whole only the newest settings.keep_full_snapshots (20 by default): "

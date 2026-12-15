@@ -1,6 +1,6 @@
 """Measure the addon's Lua work and allocation per scenario in the mock client (a relative measure, not frame time).
 
-Run from the repository root: .venv\Scripts\python.exe tests\measure_scenarios.py [--top N]
+Run from the repository root: .venv\\Scripts\\python.exe tests\\measure_scenarios.py [--top N]
 
 All the addon files load as the .toc lists them, with the rotation table, a score table and the styled panel.
 Each scenario reports:
@@ -91,7 +91,13 @@ WRAP = """
     end
 """
 
-PRELUDE = TOOLTIP_PRELUDE + SETTINGS_STUB + MINIMAP_STUB + BAR + trd.RotationDisplay.PLATES + WRAP
+# The mock has no C_Spell.IsSpellUsable. The client has it, and with it the advice checks each spell and the mana
+# recorder in Pulls.lua runs, so the scenarios define one that answers "usable, mana not short".
+USABLE = """
+    C_Spell.IsSpellUsable = function() return true, false end
+"""
+
+PRELUDE = TOOLTIP_PRELUDE + SETTINGS_STUB + MINIMAP_STUB + BAR + trd.RotationDisplay.PLATES + USABLE + WRAP
 
 # Lines run per addon file and per addon function.
 HOOK = """
@@ -207,6 +213,7 @@ class Run:
                     g.fire("UNIT_SPELLCAST_SUCCEEDED", "player", "Cast-3-0-0-0-0-0", self.ids[name])
             if t % 2 == 0:
                 g.fire("UNIT_AURA", "player", {"isFullUpdate": False})
+            g.fire("UNIT_POWER_UPDATE", "player", "MANA")
             g.advance(0.5)
         g.leave_combat()
         for i in (1, 2, 3):
@@ -215,6 +222,13 @@ class Run:
         g.clearTarget()
         g.advance(2)
         g.leaveInstance()
+
+    def repeated_pulls(self):
+        for _ in range(5):
+            self.g.enter_combat()
+            self.g.advance(5)
+            self.g.leave_combat()
+            self.g.advance(2)
 
     def hover_20_tooltips(self):
         g = self.g
@@ -240,6 +254,7 @@ class Run:
 SCENARIOS = [("idle in town, 60 s", Run.idle_town),
              ("dungeon out of combat, 60 s", Run.dungeon_out_of_combat),
              ("60 s pull, 3 mobs", Run.pull_3_mobs),
+             ("five 5 s pulls with unchanged equipment and talents", Run.repeated_pulls),
              ("hover 20 item tooltips", Run.hover_20_tooltips),
              ("bag updates x3", Run.open_bags)]
 
@@ -259,14 +274,23 @@ def session(run):
     return g.lua.eval("CostStart"), g.lua.eval("collectgarbage('count')")
 
 
+def prepared(play):
+    run = Run()
+    if play is Run.repeated_pulls:
+        # The first scan has already completed when the player starts another pull.
+        run.g.fire("PLAYER_EQUIPMENT_CHANGED", 6)
+        run.g.advance(2)
+    return run
+
+
 def main():
     top = int(sys.argv[sys.argv.index("--top") + 1]) if "--top" in sys.argv else 0
     errors = []
     for name, play in SCENARIOS:
-        run = Run()
+        run = prepared(play)
         files, funcs = run.measure(play, lines=True)
         errors += run.g.errors
-        run = Run()
+        run = prepared(play)
         kb, runs = run.measure(play, lines=False)
         errors += run.g.errors
         print(f"== {name}")

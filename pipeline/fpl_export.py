@@ -31,7 +31,8 @@ import sys
 
 from fpl_buffs import classify_auras
 from fpl_char import (
-    RES_SCHOOLS, block_value_check, buff_independent, char_recorded, resistances_in_pulls, unread_aura_evidence,
+    RES_SCHOOLS, block_value_check, buff_independent, char_recorded, inspiration_reference,
+    resistances_in_pulls, unread_aura_evidence,
 )
 from fpl_common import EXPORT_SCHEMA, MODEL_PATH, NoPulls, REPO, SECTIONS, STAT_NAMES, Stop, V, load_constants, rnd
 from fpl_fits import measure_conversions, tooltip_series
@@ -47,7 +48,8 @@ from fpl_sections import (
 )
 from fpl_sv import (
     as_list, earlier_snapshot_hint, holy_sp, level_of, lines_of, list_snapshots, load_sv, model_predates,
-    patch_brief, patches_spanned, pick_snapshot, restore_slimmed, saved_num, select_pulls, snapshots, unit_stat,
+    patch_brief, patches_spanned, pick_snapshot, restore_slimmed, fill_for_replay, saved_num, select_pulls, snapshots,
+    unit_stat,
 )
 
 # Re-exported so fpl_export.<name> keeps working for the other scripts and the tests.
@@ -77,7 +79,7 @@ from fpl_logvalues import (  # noqa: F401
     buckets, combined_se, finite, pull_buff_ids, pull_interval, pull_ranks, rate_se, spell_ranks,
 )
 from fpl_sections import RF_TEXT, pull_buff_names, reason_counts  # noqa: F401
-import parse_combatlog as pc  # noqa: F401
+import parse_combatlog as pc
 
 
 # ---------------------------------------------------------------------------
@@ -146,6 +148,48 @@ def print_diff(rows, out=None, patches=None):
 # ---------------------------------------------------------------------------
 # Main
 # ---------------------------------------------------------------------------
+def sheet_problem(snap, snaps, consts, buff_info):
+    """Why this snapshot's stats can't be cleared of buffs, or None when they can."""
+    try:
+        classify_auras(snap, consts, buff_info)
+    except UnknownBuffs as e:
+        return str(e).splitlines()[0]
+    rp, _ = ratings_table(snap, consts)
+    unread = unread_aura_evidence(snap, snaps, consts, buff_info, main_hand(snap, consts, rp))
+    if unread:
+        return f"it lists no auras, but {' and '.join(unread)}"
+    return None
+
+
+def usable_sheet(snaps, snap, consts, buff_info):
+    """The newest snapshot, or when its stats can't be cleared of buffs the newest earlier one that can, with a note.
+    Gear and talents change little between snapshots, and tables from an older sheet are better than none."""
+    problem = sheet_problem(snap, snaps, consts, buff_info)
+    if problem is None:
+        return snap, None
+    for earlier in reversed([s for s in snaps if s.get("complete") and s.get("stats") and not s.get("slim")
+                             and s.get("time", 0) < snap.get("time", 0)]):
+        if sheet_problem(earlier, snaps, consts, buff_info) is None:
+            return earlier, (f"snapshot #{snap['id']} could not be used ({problem}); the character comes from "
+                             f"snapshot #{earlier['id']} ({earlier.get('date')}, level {level_of(earlier)}).")
+    return snap, None
+
+
+def creature_types(addon_pulls, native):
+    """Match by complete enemy GUID. Contradictory reads stay unclassified."""
+    observations = collections.defaultdict(set)
+    enemies = native.get("attackers") or {}
+    for pull in addon_pulls:
+        types = pull.get("creature_types")
+        if not isinstance(types, dict):
+            continue
+        for guid, kind in types.items():
+            if isinstance(guid, str) and guid in enemies and pc.npc_id(guid):
+                valid = isinstance(kind, str) and kind.strip() and not kind.startswith("<")
+                observations[guid].add(kind if valid else None)
+    return {guid: next(iter(values)) for guid, values in observations.items() if len(values) == 1 and None not in values}
+
+
 def build(args, consts, out=None):
     """The export and the loaded model for the selected snapshot and pulls. Prints the selection and notes to out."""
     out = out or sys.stdout
@@ -153,8 +197,23 @@ def build(args, consts, out=None):
     db = load_sv(sv_path)
     buff_info = db.get("buff_info") or {}
     snaps = snapshots(db)
-    snap = pick_snapshot(snaps, args.snapshot)
-    restore_slimmed(db, snaps)
+    replay_sheet = getattr(args, "restored", False)
+    if replay_sheet:
+        if args.snapshot is None:
+            raise Stop("--restored needs --snapshot")
+        restore_slimmed(db, snaps)
+        filled = fill_for_replay(db, snaps, next((s for s in snaps if s.get("id") == args.snapshot), {}))
+        snap = pick_snapshot(snaps, args.snapshot, restored=True)
+    else:
+        snap = pick_snapshot(snaps, args.snapshot)
+        restore_slimmed(db, snaps)
+    sheet_note = None
+    if replay_sheet and snap.get("slim"):
+        sheet_note = (f"snapshot #{snap['id']} was slimmed by the addon; its stats are whole and its tooltips and "
+                      f"talent texts were filled from the text archive and other snapshots ({filled}). For replays "
+                      "only, not for gear scores.")
+    if args.snapshot is None:
+        snap, sheet_note = usable_sheet(snaps, snap, consts, buff_info)
     try:
         sel, rule = select_pulls(db, snaps, snap, args, consts)
     except NoPulls as e:
@@ -179,7 +238,9 @@ def build(args, consts, out=None):
                    "(the addon keeps only the auras it could read), so its stats can't be cleared of buffs. Export "
                    "another snapshot with --snapshot (see --list-snapshots).")
     rec = char_recorded(snap, auras)
-    bi, removed, kept, sp_check, bi_info = buff_independent(rec, auras, consts, conv, items, weapon)
+    bi, removed, kept, sp_check, bi_info = buff_independent(
+        rec, auras, consts, conv, items, weapon,
+        armor_reference=inspiration_reference(snap, snaps, auras, consts, buff_info))
     tips = tooltip_series(snaps, snap, consts)
 
     # pulls
@@ -202,8 +263,11 @@ def build(args, consts, out=None):
     print(f"snapshot #{snap['id']} {snap.get('date')} ({snap.get('reason')}), level {level_of(snap)}, "
           f"{(snap.get('header') or {}).get('zone')}", file=out)
     print(f"pulls: {rule}: {len(pairs)} recorded, {len(matched)} found in the combat logs", file=out)
-    if bi_info["speed_check"]:
-        print(f"  note: {bi_info['speed_check']}", file=out)
+    for key in ("speed_check", "kings"):
+        if bi_info.get(key):
+            print(f"  note: {bi_info[key]}", file=out)
+    if sheet_note:
+        print(f"  note: {sheet_note}", file=out)
     slimmed = slimmed_snapshots(snaps)
     if slimmed:
         print(f"  note: {slimmed['note']}", file=out)
@@ -320,6 +384,9 @@ def build(args, consts, out=None):
                                             note=f"{sch.lower()} resistance in the snapshots in effect at the pulls "
                                                  "(buffs at snapshot time included)")
     tal_v = talent_values(tal, book, lv, se, n)
+    import defense_calibration
+    defense = defense_calibration.load(consts["character"]["guid"]).get("counts", {})
+    defense_calibration.apply(tal, tal_v, items, defense)
     te_check = target_effects_check(matched) if absorbs_read else None
     if te_check and te_check["note"]:
         print(f"  note: {te_check['note']}", file=out)
@@ -337,6 +404,7 @@ def build(args, consts, out=None):
         print(f"  note: {len(imp_rf['mixed_log_pulls'])} log pull(s) matched to addon pulls with different starting "
               "buff states. The check uses the latest unambiguous observation at each swing.", file=out)
     asm = assumption_values(tal, book, lv, se, n, conv, items, auras, consts, model, rec, coefs, tips)
+    asm["MURLOC_SHARE"] = V(lv.get("MURLOC_SHARE", 0.), P, note="Fraction of eligible hits on recognized Murlocs")
     resolve = resolve_check(matched if absorbs_read else [], snaps, items["sets"], consts["kroldok_resolve"]) \
         if consts.get("kroldok_resolve") else {}
     if resolve.get("equipped") and resolve.get("healing_per_block") is not None:
@@ -348,6 +416,7 @@ def build(args, consts, out=None):
     if lv.get("CONST_DPS_self") is not None:
         bi_over["CONST_DPS"] = V(rnd(lv["CONST_DPS_self"], 2), P,
                                  note="without group and weapon oil damage procs (Windfury, Fire Shield, Shadow Oil)")
+    rank_by_id = spell_ranks(snaps)
     per_pull = []
     for lp in sorted(matched, key=lambda p: p["t0"]):
         addon_pulls = addon_by_log[id(lp)]
@@ -357,9 +426,14 @@ def build(args, consts, out=None):
                       length=lp["duration_s"], start_mana=rnd(sm, 4), start_mana_from=sm_src,
                       n_attackers=lp["n_attackers"], snapshot=lp.get("_snapshot"),
                       swing_interval=rnd(lp.get("_speed"), 3), haste=rnd(lp.get("_haste"), 3))
+        if "effects" in lp:
+            record["effects"] = [dict(effect, rank=rank_by_id.get(effect["spell_id"])) for effect in lp["effects"]]
         if lp.get("_weapon_enchant"):
             record["weapon_enchant"] = lp["_weapon_enchant"]
         spell_power = pull_spell_power(addon_pulls, lp)
+        types = creature_types(addon_pulls, lp)
+        if types:
+            record["creature_types"] = types
         if spell_power is not None:
             record["spell_power_at_start"] = spell_power
         per_pull.append(record)
@@ -386,6 +460,7 @@ def build(args, consts, out=None):
     for k in ("GetShieldBlock", "unit_stat"):
         items.pop(k, None)
     export = {
+        "defense_calibration": defense,
         "schema_version": EXPORT_SCHEMA,
         "generated": dt.datetime.now().isoformat(timespec="seconds"),
         "exporter": "pipeline/fpl_export.py",
@@ -399,11 +474,12 @@ def build(args, consts, out=None):
         "saved_variables": sv_path,
         "snapshot": dict(id=snap.get("id"), date=snap.get("date"), reason=snap.get("reason"), level=level_of(snap),
                          zone=(snap.get("header") or {}).get("zone"), hash=snap.get("hash"),
-                         addon_version=snap.get("addon_version")),
+                         addon_version=snap.get("addon_version"),
+                         **({"filled_for_replay": snap["filled_for_replay"]} if "filled_for_replay" in snap else {})),
         "selection": dict(rule=rule, since=args.since, until=args.until, instance=args.instance, min_mobs=args.min_mobs,
                           addon_pulls=[a.get("id") for a, lp in pairs], not_in_logs=[dict(id=i, why=w) for i, w in no_log],
                           log_pulls=n, logs=log_meta, pull_rules=pc.PULL_RULES, pull_levels=pull_levels,
-                          patches_spanned=[patch_brief(p) for p in spanned]),
+                          patches_spanned=[patch_brief(p) for p in spanned], sheet_note=sheet_note),
         "CHAR": {"recorded": rec, "buff_independent": bi},
         "buffs": {"removed": removed, "kept": kept, "summary": bi_info},
         "buff_independent_overrides": bi_over,
@@ -439,6 +515,8 @@ def main(argv=None):
     ap.add_argument("--since", help="pulls starting at or after this local time, e.g. 2026-12-09T02:00")
     ap.add_argument("--until", help="pulls starting at or before this local time")
     ap.add_argument("--instance", help="only pulls in this instance (or zone); 'any' = any instance")
+    ap.add_argument("--restored", action="store_true",
+                    help="accept a slimmed --snapshot whose tooltips the text archive can fill (for replays only)")
     ap.add_argument("--min-mobs", type=int, default=0, help="only logged pulls with at least this many attackers")
     ap.add_argument("--logs", nargs="+", help="explicit combat log files (default: overlapping current and archived logs)")
     ap.add_argument("--out", help="output file (default: inputs/fpl_inputs_<date>.json)")

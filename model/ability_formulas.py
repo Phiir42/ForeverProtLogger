@@ -164,11 +164,12 @@ def parse_rank(name, tooltip):
     return None
 
 
-def rank_bases(spells, tooltip_sp, coefficients=None):
+def rank_bases(spells, sp_now, coefficients=None):
     """Base damage of every rank at 0 spell power.
 
-    spells: dicts with name, rank (int), tooltip, mana_cost and spell_id, one per learned rank.
-    tooltip_sp: the Holy spell power the tooltips were read at.
+    spells: dicts with name, rank (int), tooltip, mana_cost and spell_id, one per learned rank, and tooltip_sp
+    where a tooltip was read at another spell power than the rest (fpl_sv.fill_for_replay).
+    sp_now: the Holy spell power the tooltips were read at.
     Returns {name: {rank: dict(...)}}; Consecration's 'tick' is the first-four tick, 'extra_tick' the tick on
     enemies beyond four (it does not scale with spell power).
     """
@@ -179,6 +180,7 @@ def rank_bases(spells, tooltip_sp, coefficients=None):
         if not shown:
             continue
         row = dict(rank=s["rank"], spell_id=s.get("spell_id"), mana=s.get("mana_cost"))
+        tooltip_sp = s.get("tooltip_sp", sp_now)
         if name == "Seal of Fury":
             row.update(per_hit=shown["per_hit"] - c["C_SOF"] * tooltip_sp,
                        judgement=shown["judgement"] - c["C_JOF"] * tooltip_sp)

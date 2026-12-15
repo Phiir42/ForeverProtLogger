@@ -1,11 +1,75 @@
 # ForeverProtLogger design
 
-This describes version 0.5.0, the `## Version` in `addon/ForeverProtLogger/ForeverProtLogger.toc`.
+Threat lead observations include `current`, `trend` and `seconds` alongside
+`predicted` and `observed`. The warning projects only positive closing rates.
+The signed trend projects each rival's gain relative to the player's in both
+directions and takes the smallest resulting lead. Both use a three-second
+horizon. Only the warning controls the rotation. The accuracy report compares
+all three estimates on complete observations between 3 and 3.75 seconds.
+
+The display retains the nearest simulated percentage from a readable mana
+sample before combat. A player cast or spellbook rebuild clears it. On combat
+entry the current reading takes precedence. The previous sample expires after
+1.25 seconds. The selected percentage stays fixed through profile changes.
+`reads.opening_mana` reports `live`, `prepull` or `unknown` in the forecast
+zone. The previous sample never supplies current mana, ending mana or a
+forecast validation pair.
+
+The opening objective saves `planBand`, `bandSource` and `fullSpend` in the
+duration record when an encounter plan applies. The comparison uses the
+same objective and predicted duration as `planSpend`. A later objective
+change leaves both opening estimates intact.
+
+The generator estimates a trash reserve from the ordinary 12-second single
+attacker Sustain simulation at full mana. It reruns each objective candidate
+with that reserve for Consecration. Within five seconds of Holy Shield becoming
+ready, the larger reserve applies. The addon uses `reserved_sustain` only for
+readable mana with a matching reserve. The full-mana comparison uses the same
+reserve policy as the opening plan.
+
+The pull recap stores the peak attacker count in `attackers` and the last nonempty count
+in `lastCount`. When the last nameplate disappears before combat ends, the recap uses
+the last nonempty count to select the final profile. Live targeting still uses current
+observations. `reads.ground_macro` lists the highlights requested on a recognized
+Consecration macro during combat. The pull recap stores no macro text or key bindings.
+`reads.ground_button` records `matched` when the highlight finds a button,
+`rank missing` when only other ranks are mapped, and `unmapped` when no
+visible button resolves to Consecration. A pull can record several outcomes.
+These values describe button matching and cannot confirm a visible glow or a key press.
+Each pull keeps up to 12 readable Consecration successes in `groundCasts`. A
+primary or paired recommendation is eligible until the next panel change,
+a successful Consecration, hiding the panel or 0.5 seconds after its last
+refresh. The `same` field compares spell IDs and stays absent without a recent
+hint. Only rank labels, elapsed seconds, the modifier hint, match status and
+comparison result are retained per cast.
+
+For a visible Consecration macro, the button scan accepts a single English `/cast`
+with explicit `[mod:shift]` or `[mod:ctrl]` rank choices and a plain Consecration
+fallback or an explicit learned rank. It checks each rank against the exported spell IDs.
+An explicit normal press keeps its assigned rank when the player learns another one.
+The button check lists the assignments and flags a normal press below the highest rank. A recognized button
+can glow before the modifier is pressed, including when Consecration is paired
+with a Judgement. The overlay shows the required key. Other macro bodies use
+the current spell ID when readable. The addon does not change key bindings.
+
+The addon version is in `addon/ForeverProtLogger/ForeverProtLogger.toc`.
+
+## Rotation forecasts
+
+Each objective can carry a Consecration rank from the simulator. The addon checks the selected rank against the larger of the next-pull reserve and the cost of Holy Shield when due within five seconds. A shared priority can also require the Holy Shield reserve throughout the pull. If the client hides mana, a shortage at a higher rank rules out any lower rank whose cost plus the reserve meets or exceeds that higher cost. This assumes the exported costs still apply. A cheaper rank may still leave too little mana. All ranks share the same cooldown and ground timer.
+
+When the client returns a readable player cast or channel name, the rotation panel shows it and suspends primary and paired rotation highlights. The aura reminder stays active. If the client hides the name, the panel continues using its usual rotation checks.
+
+The advisor uses exported costs for matching spell IDs. It reserves Holy Shield's mana when the ability is due within five seconds and tries lower learned Consecration ranks in descending order. A rank suggestion limits the action bar glow to that spell ID. A readable single target with fewer than three seconds left suppresses Consecration. The seal table uses remaining time and current mana. Low mana alone does not select Wisdom. A switch requires an affordable seal and Judgement, including a return to Fury when the plan calls for one. The opener compares keeping an active Fury against paying for Crusader from the current balance.
+
+The lifetime estimate uses up to six seconds of falling health and requires at least two seconds of history on the same target. Healing resets the estimate. Two seconds without damage suppresses it. Party mode compares player threat with every party member on that target. It projects each rival's positive closing rate three seconds forward, using samples at least half a second apart. Demand below 80% of player threat suppresses single-target Consecration. At 95% or above, or after losing the target's attention, the advisor prioritizes Fury and Judgement. Hidden, missing or reset readings disable the projection. Raids and pets are outside the comparison.
+
+`FPLRotationDB.accuracy` holds up to 200 records with player GUID, pull start, source snapshot and available predicted and observed values. Earlier saves may omit this table. An automatic profile matching the instance predicts duration and ending mana at combat start. A boss also needs a target name match. The first target lifetime forecast requires a confirmed death on that same target to score. The projected threat lead is checked three to 3.75 seconds later with the same target and party. Missing outcomes are omitted.
 
 This is the spec the addon is written to and the test harness is written against.
 The README's SavedVariables section is generated from it once the addon is built.
 
-The item tooltip module reads a local score table installed with the addon. It verifies the character, level, equipped item variants and talent ranks before displaying scores. A fresh install without a generated table can still record combat. The [gear score workflow](../README.md#encounter-gear-scores) describes the model inputs, comparisons and refresh procedure.
+The item tooltip module reads a local score table installed with the addon. It verifies the character, level, equipped item variants and talent ranks before displaying scores. A fresh install without a generated table can still record combat. The [gear score workflow](user-guide.md#encounter-gear-scores) describes the model inputs, comparisons and refresh procedure.
 
 Sources of truth, in order:
 1. `docs/probe/probe-0.1.3.txt` and `docs/probe/probe-0.1.2.txt`: what the Forever client
@@ -28,7 +92,8 @@ after the pull (`meter`, see [Pull](#pull)).
   `Events.lua` (events and the clock), `Snapshots.lua` (snapshots and the bank), `Pulls.lua`
   (pull windows and threat samples), `Autolog.lua`, `Probe.lua` and `Commands.lua` (the `/fpl`
   command). Then `ItemScores.lua` (item tooltips),
-  `Rotation.lua` (the rotation logic and its plain text display), `RotationFrame.lua` (the
+  `Rotation.lua` (the rotation logic and its plain text display), `Workarounds.lua` (checks of client
+  calls that could stand in for hidden combat values), `RotationFrame.lua` (the
   rotation panel), `Options.lua` (the settings page) and `Launcher.lua` (the minimap button,
   key bindings and addon compartment). `Bindings.xml` names the key bindings. A later file
   may use what an earlier one defines: `RotationFrame.lua` takes `FPLRotation.secret` and
@@ -81,7 +146,7 @@ after the pull (`meter`, see [Pull](#pull)).
 | `/fpl rotation width <n\|auto>` | The panel's smallest width in pixels (220 to 420), or `auto` to fit the text. |
 | `/fpl rotation rows <3-8>` | How many abilities the list shows. |
 | `/fpl rotation compact` | Hide the conditions and notes, except the aura, talent and prep lines. |
-| `/fpl rotation prep` | Turn the list of missing elixirs, food and armor kits in dungeons on or off. |
+| `/fpl rotation prep` | Toggle reminders for carried items out of combat, in any zone or group size. |
 | `/fpl rotation talents` | Turn the line with the next planned talent on or off. |
 | `/fpl rotation fade` | Fade to 60% out of combat with no enemy targeted (on by default). |
 | `/fpl rotation eui` | Use EllesmereUI's accent colour and font on the panel. |
@@ -89,6 +154,9 @@ after the pull (`meter`, see [Pull](#pull)).
 | `/fpl rotation buttons` | Turn the action bar glow on or off. |
 | `/fpl rotation check` | List what the action bar glow can see; saved in `FPLRotationDB.button_check`. |
 | `/fpl rotation test` | Try the damage meter and assisted combat APIs and save the result in `FPLRotationDB.api_tests`. It also runs 3 s after each pull starts, if the player is in combat then. |
+| `/fpl rotation workarounds [on\|off]` | Run the workaround checks of `Workarounds.lua` now, print each answer and save them in `FPLRotationDB.workarounds`. `off` stops the checks that run in each pull, `on` resumes them. |
+| `/fpl rotation marker` | Show or hide two test squares: the left one is drawn while mana is below 30%, the right one while the target is below 20% health. The client draws them from a percent curve; the addon reads neither value. |
+| `/fpl rotation sealsound` | Ask the client to play a sound when the seal last cast leaves the player (`C_UnitAuras.AddAuraSound`), and print the client's answer. The request lasts until `/reload`. |
 | `/fpl rotation reads` | What the game let the panel read in the last pull. |
 | `/fpl rotation help` | List these, most with their current value. |
 | `/fpl options` or `/fpl config` | Open the settings page (Esc > Options > AddOns > ForeverProtLogger), out of combat only. |
@@ -165,7 +233,8 @@ dropped.
 Older ones are slimmed (`slim = true`): `spellbook`, all `tooltip` lists, `bags`, raw item
 `link`s and unranked talent nodes are removed; `header`, `stats`, `auras` (without
 tooltips), `talents` (ranked nodes, without descriptions) and `equipped` (item strings,
-names, stats) stay, so gear and level history remain.
+names, stats) stay, so gear and level history remain. The addon resolves shared spellbooks before
+removing them and keeps the numeric spell IDs as one comma-separated string in `spell_ids`.
 
 **Shared sections:** when a snapshot is stored, each of its predecessor's `spellbook`, `talents`, `equipped` and
 `bags` that is exactly equal (compared as JSON text, `v_*` keys included) is replaced in the predecessor by
@@ -270,6 +339,7 @@ threat = {
   stored   samples stored
   value_samples  stored samples with a finite, nonnegative numeric threat value
   aggro_losses   observed tanking-to-not-tanking transitions on the same target
+  zero_threat_losses  subset with zero threat on either side, absent in older records
   stop     "cap" | "secret" | "error: ..." | "off"; absent if sampling ran to the pull's end
   samples  "t tanking status scaled raw value target;..."  or  "t - target;..." for no values
   targets  "serial t guid level;..."
@@ -283,6 +353,24 @@ zeros dropped; `tanking` is 1 or 0. Threat samples are kept on the last
 trimmed, and keep everything else.
 
 ## Rotation display (`Rotation.lua`)
+
+The rotation display is seven files that the `.toc` loads in this order. "`Rotation.lua`" below means all of them.
+
+| File | Contents |
+|---|---|
+| `Rotation.lua` | The built-in orders, the spellbook read (`R.rebuild`), settings, and the record of your own casts (`R.onCast`). |
+| `RotationAdvice.lua` | Which ability comes next: cooldowns, mana, target lifetime, threat pressure, seal and Consecration choices, `R.pick`. |
+| `RotationProfile.lua` | Pull size: attackers counted from nameplates and threat, boss matching, `R.profile`. |
+| `RotationButtons.lua` | Action bar buttons: which button holds which spell or macro, the glow, `R.checkButtons`. |
+| `RotationBuffs.lua` | Out of combat: auras and blessings, the prep list, the talent line. |
+| `RotationPanel.lua` | The frame, `R.refresh`, the opener and the aura reminder. |
+| `RotationEvents.lua` | API tests, pull start and end, `R.command`, the event frame. |
+
+Functions other addon files call are fields of the global `FPLRotation` (`R`). Names only these seven files share
+go through `ns.rotation`: a file adds what later files use at its end, and each later file copies what it needs
+into locals when it loads, so a call costs the same as a call to a local in one file. The panel's frame is created
+after load, so the other files read it as `L.frame`. A function that a later file needs is added to the export
+line at the end of its file and to the import line at the top of the file that uses it.
 
 `Rotation.lua` shows the ability priority for each pull size. The orders come from `pipeline/rotation_report.py`:
 `FPLRotationData` in `RotationData.lua` (written by `--addon-data`, installed by `deploy.ps1` after the addon's files)
@@ -305,8 +393,8 @@ talent line and the consumables of the prep list come from a third table, `FPLAd
 - **The panel (`RotationFrame.lua`).** `Rotation.lua` keeps the frame (position, drag, `/fpl rotation lock`,
   `/fpl rotation scale`, the refresh timer) and its plain text lines. When `RotationFrame.lua` is loaded, it hides
   those lines and draws the state that `Rotation.lua` hands it at each refresh:
-  - a header with the pull size badge: "1 mob", "2-4 mobs", "5+ mobs" or "Boss". The badge ends in "?" while the
-    size is a guess. In auto mode the count of attackers in the pull follows, as in "2-4 mobs (3)";
+  - a header with the pull size badge. It shows Single trash, Single boss, 2-4 mobs or 5+ mobs. In auto
+    mode it shows the observed pack count in parentheses or states that the count is unknown.
   - the next ability's icon (`C_Spell.GetSpellTexture`) with a glow in the action bars' style: gold for the proc
     animation, green for the plain outline;
   - one row per ability with its number, icon, name and condition, with the next one on a faint green bar;
@@ -315,8 +403,10 @@ talent line and the consumables of the prep list come from a third table, `FPLAd
   Before a pull, it shows the first self-buff to cast by its icon and the rest on the line below. It uses
   textures and the game's `GameFont*` objects, or EllesmereUI's font with the style below. Its width follows the
   longest line, from 220 to 420 px. A resize grip and `/fpl rotation width` set a smallest width, and the top-left
-  corner stays put when the width changes. `/fpl rotation compact` hides the conditions and notes, except the aura,
-  talent and prep lines, and `/fpl rotation rows` limits the list.
+  corner stays put when the width changes. The grip adjusts visible prep rows vertically when there are at least
+  two carried reminders. Otherwise it adjusts rotation rows. Prep filters out zero and unknown bag counts before
+  sorting and shows all eligible rows unless the player shortened the list. The heading gives the hidden count.
+  Compact mode keeps aura, talent and prep reminders. `/fpl rotation reset` restores all prep rows.
 
   It skips a redraw when none of these changed: the pull size, the count, the next ability, the buffs, the order,
   the notes, the glow style or a setting. It reads each icon once until `SPELLS_CHANGED`, and an icon the client
@@ -324,8 +414,8 @@ talent line and the consumables of the prep list come from a third table, `FPLAd
   text back for the session. All of this is checked in the mock only, and the look needs an in-game check.
 - **Settings page and minimap button (`Options.lua`, `Launcher.lua`).** The page is a vertical layout category of the
   game's Settings API with proxy settings (as the Forever addons Aegis Instance Journal and ProfessionShoppingList use
-  it): show, lock, fade, scale, EllesmereUI style, compact, prep reminders, talent hint, rows, width, pull size and
-  action bar glow for the panel, combat logging and threat samples, the minimap button and debug mode. Each control reads the saved setting and changes it through the matching command
+  it): show, lock, fade, scale, EllesmereUI style, compact, prep reminders, talent hint, rows, width, pull size,
+  objective and action bar glow for the panel, combat logging and threat samples, the minimap button and debug mode. Each control reads the saved setting and changes it through the matching command
   (`FPLRotation.command`, or `/fpl` itself for autolog, threat and debug, which print their usual answer), so nothing
   is decided twice. Without that API it falls back to `InterfaceOptions_AddCategory` with the on/off settings.
   `/fpl options` (or `/fpl config`) opens it, out of combat only. The launcher is a LibDataBroker-1.1 data object when
@@ -343,17 +433,35 @@ talent line and the consumables of the prep list come from a third table, `FPLAd
   dot take the accent, and every font string takes EllesmereUI's font at its own size. Off, or without EllesmereUI,
   the panel keeps its gold and the GameFont objects (which EllesmereUI's font replacement may already change).
   Read from the installed addon's code; mock-tested only.
-- **Profile.** `/fpl rotation auto|boss|1|2-4|5+` (default `auto`). In auto, a pull uses the boss profile when
-  `ENCOUNTER_START` fired, `UnitExists("boss1")` is true or the target is a `worldboss`. If none of those works on
-  Forever, a boss needs `/fpl rotation boss`. Otherwise it counts nameplate units on the player's
-  threat table (`UnitDetailedThreatSituation("player", "nameplateN")` not nil), keeps the pull's peak and picks the
-  pack profile whose range holds it. The target counts as one when it has the player on its threat table, so a
-  single enemy is seen with enemy nameplates hidden; counting more needs them shown. With no readable count in a
-  pull the title says "pull size unknown". The export's profiles count the enemies that attacked the player in the whole
-  pull, so the peak is an approximation. Before any pull it shows the 2-4 profile. The boss profile comes from the
-  zone's boss pulls (one Gahz'rilla pull on 9 December).
+- **Profile.** `/fpl rotation auto|boss|1|2-4|5+` defaults to auto. The current number of nameplates on the
+  player's threat table selects the profile. Count the target separately if it differs from all counted plates.
+  Hidden plate threat falls back to simple threat, the enemy targeting the player, or an estimated count of
+  hostile units in combat while solo. Hidden identity can leave a lower bound. The badge marks partial counts.
+  The pull report keeps the peak. With no count, a hostile target in combat implies single trash unless a boss
+  is detected. Without a target or count the panel previews the 2-4 order and says "Count unknown".
+  Encounter events, a boss unit, worldboss classification or a known boss identify a boss pull. Two or more
+  counted attackers select a pack even during a boss fight. A named order requires matching encounter or NPC
+  identity or a normalized name. Otherwise the panel uses Single boss. The generator fills gaps with modeled
+  fights at full mana using 1 mob for 12 seconds, a boss for 45 seconds, 3 mobs for 20 seconds or 5 for 25
+  seconds. Older tables use the built-in priorities for missing sizes.
+- **Objectives.** The generator compares permutations of Fury, Holy Strike, Holy Shield and Consecration,
+  including omissions of Shield and Consecration. Judgements lead each order. Speed maximizes modeled active
+  damage with threat multipliers removed. Sustain minimizes net mana cost at 90% or more of that damage.
+  Survival maximizes prevention, breaking ties by damage. These comparisons share the generic profile
+  durations and start at full mana. Threat retains the recorded priority where present. The live seal
+  planner, emergency Holy Shield, execute and party threat overrides can change the simulated order.
+  The reserve is one modeled single-trash Sustain pull. Speed, Sustain and Survival use their own modeled
+  net mana rates over the expected remaining time. Threat uses the historical rate when available.
+  Enemy history requires the same character,
+  zone and NPC with at least three isolated kills within 15% of current mana capacity. Group size is unknown.
+  Forecasts with readable ending mana appear under `planMana` in the accuracy report. During the first
+  second the addon saves the opening objective and estimated total spend in `duration` even if mana is hidden.
+  The offline report compares this estimate and the profile baseline on the same native mana readings.
 - **Next ability.** The highlight repeats `rotation_search.run_priority`'s skips. It times seals, Holy Shield and
   Consecration from the player's own `UNIT_SPELLCAST_SUCCEEDED` events with the durations from the export.
+  Crusader and Wisdom Judgements track the last judged seal per readable target GUID. A timer without
+  an ID only applies until the next target change. For one known boss NPC, the opener comparison prefers
+  the median lifetime from qualifying isolated kills over the duration of pulls that can include adds.
   Cooldowns come from `C_Spell.GetSpellCooldown` when its fields are plain; a duration of 1.5 s or less is the global
   cooldown and doesn't count. When the fields are hidden, the cooldowns come from the export timed from the last cast
   seen. `C_Spell.IsSpellUsable` skips an ability it reports unusable; Hammer of Wrath needs it to say usable. A
@@ -365,35 +473,91 @@ talent line and the consumables of the prep list come from a third table, `FPLAd
 - **Action bar.** The next ability's buttons get the retail proc highlight: a looping flipbook of the client's
   `UI-HUD-ActionBar-Proc-Loop-Flipbook` atlas (6 x 5 frames, 1 s a loop, 1.4 times the button), in a child frame the
   module creates 40 levels above the button (above EllesmereUI's borders). Without that atlas or flipbook animations
-  it draws a green outline. The button itself is never changed. Buttons are found by name (default bars, Bartender4,
+  it draws a green outline. Out of combat the highlight is for the missing self-buffs, and with a living enemy
+  targeted also for the next ability. The button itself is never changed. Buttons are found by name (default bars, Bartender4,
   ElvUI, EllesmereUI's `EABButton1`-`180`) and then across the whole UI (`EnumerateFrames`); only shown buttons are
   outlined, since a bar addon hides Blizzard's. A button's slot is its "action" attribute (EllesmereUI rewrites it
   when a bar pages), LibActionButton's `_state_action`, or, out of combat only, its `action` field (protected in
-  combat; EllesmereUI's code notes that reading it there taints). `GetActionInfo` names the spell (a macro through
-  `GetMacroSpell`), matched by name so any rank counts. `/fpl rotation buttons` turns it off or on; hiding the frame
+  combat because EllesmereUI reports taint from reading it there). A macro with the spell subtype supplies
+  a spell ID directly. The addon resolves its macro index from the action text to read rank choices.
+  For an unresolved macro it checks `GetMacroSpell`. Item macros are skipped.
+  `/fpl rotation buttons` toggles the glow. Hiding the frame
   clears it; `/fpl rotation check` lists what it found and saves it in `FPLRotationDB.button_check`. Observed
   2026-12-10: the outline showed on Chris's EllesmereUI bars once hidden buttons were skipped.
-- **Self-buffs out of combat.** Outside a pull the rotation doesn't glow. The self-buffs to cast do instead, and the
-  frame's next line reads "Before the pull: ...": Righteous Fury when it is missing or has under 5 minutes left (the
+- Automatic boss matching ignores names and IDs from a different known instance. The addon
+  remembers the last readable instance name if combat hides it. Entering the world resets that
+  name, the selected opener, the aura recommendation and the pre-pull mana sample. A zone
+  mismatch leaves inventory counts available without another dungeon's prep weights.
+- After a matching encounter ends, a positive attacker count sampled at least half a second
+  later switches automatic advice to the remaining enemies. The recap retains the preceding
+  boss in `bossProfile` and reports the final profile separately. With no remaining attackers
+  the previous boss recap is preserved. A new encounter starts its own classification.
+- During an active named boss fight with adds, automatic count selection can use the boss's
+  multi-attacker aura scores while keeping the pack priority. The count must be certain and
+  match a measured interval before the boss kill. The PC uses the swing rate for that count
+  and the full group's damage mix. Each interval uses the pull's opening mana fraction as
+  an estimate. A missing score, a manual profile, a different count or
+  an encounter end restores ordinary profile selection for auras.
+- **Openers and paired casts.** For a known boss, the generator simulates Fury and Crusader at five percentage
+  point intervals of starting mana. It charges the seal one global cooldown before contact. Crusader must
+  increase threat without increasing damage taken. The addon uses Fury between disagreeing estimates and
+  checks whether it can afford a seal and a ready Judgement. With Fury already active, the comparison
+  uses the cost of keeping Fury, which is zero. Hidden mana keeps an active Fury or Crusader and
+  uses the full-mana choice when neither seal is active.
+  A seal prepared for this target stays selected through the first Judgement unless the target changes,
+  the seal expires or an urgent threat override applies. The opening priority ends after three seconds.
+  With Fury active, a ready off-GCD Judgement can share the highlight with a ready Holy Strike, Holy Shield
+  or Consecration. When mana is hidden, both spells must be usable. If both cost mana, full-rank
+  Consecration must report usable with no mana shortage and its price must cover both casts plus
+  any Consecration reserve. All three fixed mana costs must match their live power cost entries.
+  When Judgement comes first, a higher-priority global spell that cannot be paired holds its place.
+  An unavailable spell or a known mana shortage still allows a lower-priority choice.
+  During threat recovery with readable mana, an unpriced spell can yield to a verified pair.
+  A seal change cannot share that highlight. Each button still requires player input.
+  Each retained pull can store up to 12 `pairCasts` entries with the profile, suggested names,
+  first observed spell and elapsed pull time. A hint expires after 500 ms. The next readable
+  rotation spell must match the other name within one second to record a delay in milliseconds.
+  After 500 ms a newer matching hint takes precedence. The two timing ranges are counted separately.
+  No event counts toward two completed pairs. Rows without a delay retain the first cast.
+  In combat the seal comparison covers 10 to 100 percent mana and 5 to 70 seconds remaining.
+  All surrounding estimates must agree on the switch. Alternatives must retain at least one percent
+  of maximum mana more than Fury in the simulation.
+- **Aura switches.** Blizzard and EllesmereUI stance buttons have form indices. The addon matches a form to
+  the learned aura through its spell ID or name, with a unique learned aura icon as fallback. Ordinary spell
+  buttons still require the learned rank. A readable form change can confirm a switch when buffs are hidden.
+  Before combat, a readable aura list can cover up to 2.5 seconds of missing readings.
+  In combat the addon checks the aura recommendation on profile changes, player aura updates
+  and every two seconds. Hidden fields use the stance bar when readable, then the last readable list
+  updated by successful aura casts. Without a positive encounter score and with no personal aura active,
+  the panel suggests learned Retribution Aura first, then Devotion Aura. It skips party duplicates.
+  A target change can capture the player’s auras before combat hides them. The addon checks encounter
+  scores against the current zone, character and level. Manual Speed, Threat and Survival settings
+  compare per-second effects for matching spell IDs. Auto and Sustain use the balanced score.
+- **Self-buffs out of combat.** Outside a pull the panel highlights the opening seal and missing self-buffs.
+  It recommends Righteous Fury when it is missing or has under 5 minutes left (the
   pre-pull rule in the mechanics reference), and one blessing when the player's own is missing or has under 5
-  minutes left. The blessing is the known one of Kings, Might and Wisdom worth most with the stat weights of the
+  minutes left. Speed, Threat and Sustain use damage per second, threat per second and ending mana respectively
+  when the encounter table has values for every learned blessing at its current rank. For a missing blessing,
+  the addon uses the paid comparison when all learned choices have it and skips costs above readable current
+  mana. An expiring blessing uses the comparison starting already buffed. Without matching effects, and for Auto
+  and Survival, the blessing is the known one of Kings, Might and Wisdom worth most with the stat weights of the
   pull size's gear score profile (`FPLGearScores`, Stamina = 1): Kings is its percent (from its description) of the
   five stats now (`UnitStat`), Might its attack power, Wisdom its mana per 5 seconds, each times the stat's weight.
-  Without a score table: Kings, Might, Wisdom. A blessing type someone else already put on the player is skipped,
+  If the character, level or encounter differs, or a recorded zone differs from the current zone, the addon
+  uses Kings, Might and Wisdom in that order. The same order applies when survival weights are missing.
+  A blessing type someone else already put on the player is skipped,
   and so is Kings under another buff whose tooltip says "all stats" (a camp's Fish Bowl; whether they stack on
   Forever isn't checked). Auras are read with `C_UnitAuras.GetAuraDataByIndex` and
-  `C_TooltipInfo.GetUnitBuffByAuraInstanceID`; when any is hidden nothing glows.
-- **Prep list.** Out of combat in a dungeon or raid, `FPLRotation.prep` lists what is missing for the next pull and
-  the panel shows up to three lines of it under "Prep", what the bags hold first, then by value. The armor kit lines
-  come from the score table. The consumables come from the PC's advice table when it is this character's:
-  `FPLAdvice` in `AdviceData.lua`, written by `pipeline/advice_data.py` and installed like the other two tables. It
-  holds the consumables by group, where one of a group is up at a time, each item with its value on the PC's general
-  score, its level and its buff's spell ID. A group with none of its buffs up gets one line: the most valuable of
-  its items in the bags, or with none there the item the PC's buying order holds for the group (`buy`), with count
-  0. A group with neither gets no line. Food has no buff ID: any Well Fed covers the group. The bag pass counts the
-  table's item IDs with the built-in ones, still once per bag event. Without the table the list is the built-in
-  Elixir of Holy Power, Greater Arcane Elixir and food, valued with the pull size's spell power weight. The buff
-  IDs are Wowhead's; whether each is the buff its item gives on Forever needs an in-game check.
+  `C_TooltipInfo.GetUnitBuffByAuraInstanceID`; when a read fails the panel skips the self-buff check.
+- **Prep list.** Out of combat, the panel shows only carried items for missing effects. The advice
+  table ranks eligible items by group. A main-hand temporary enchant suppresses oil suggestions.
+  Any Well Fed aura covers food. The built-in foods and oils also work with older advice tables.
+  For unlisted Food & Drink items, the bag scan checks the English use text for Well Fed and caches
+  the result by item ID. The level requirement still applies. The armor kit comparison uses gear scores.
+- **Missing consumables.** The settings button checks bags and auras independently of the panel toggle.
+  It lists one choice per absent group, preferring the PC buying plan. Alternatives and kits appear
+  separately. An incomplete bag scan prevents a missing-item recommendation.
+
 - **Talent line.** `FPLAdvice.talents` is `talent_path.py`'s order from the build the PC saw: `points` (the points
   that build had spent) and one `{level, name, rank, max}` per later point. Out of combat, `FPLRotation.talentHint`
   compares it with the newest snapshot's talent ranks; a snapshot is taken a few seconds after a level-up and after
@@ -408,7 +572,9 @@ talent line and the consumables of the prep list come from a third table, `FPLAd
   as a reset) and saves each result's type, or "secret", "nil", "missing" or the error, in
   `FPLRotationDB.api_tests` under `idle_world`, `idle_instance`, `combat_world` or `combat_instance`. Each saved pull
   also records `instance` (the `IsInInstance` type), so its `reads` show what dungeons hide.
-- **Cost.** The list refreshes 10 times a second in a pull and once a second outside one, and a line is written
+- **Cost.** Outside a pull the list refreshes once a second. In a pull it refreshes on an event (a cast, an aura
+  change, a new target, a changed attacker count), when the next cooldown, seal, Holy Shield or Consecration timer
+  runs out, and otherwise every 0.25 s, never more often than every 0.1 s. A line is written
   only when its text changes. The action bars are read again after `ACTIONBAR_SLOT_CHANGED`,
   `ACTIONBAR_PAGE_CHANGED`, `UPDATE_BONUS_ACTIONBAR`, `UPDATE_MACROS` or `PLAYER_ENTERING_WORLD` (the first is
   assumed on Forever, not probed), and otherwise every 5 seconds; the whole-UI frame scan runs only when no button
@@ -424,7 +590,7 @@ talent line and the consumables of the prep list come from a third table, `FPLAd
 
 ```
 settings   shown (boolean), locked (boolean), fade (boolean, absent = on), scale (0.5-2), point ({point,
-           relativePoint, x, y}, the top-left corner), width (220-420, absent = Auto), rows (3-8, absent = 8),
+           relativePoint, x, y}, the top-left corner), width (220-420, absent = Auto), rows (3-8, absent = 8), prepRows (absent = all),
            compact (boolean), eui (boolean, the EllesmereUI style), buttons (boolean, the action bar glow),
            prep (boolean, absent = on), talents (boolean, absent = on),
            profile ("auto", "boss", "1", "2-4", "5+" or a profile label)
@@ -441,6 +607,15 @@ welcomed   true once the one-time settings line has printed (debug mode only)
 button_check  { time, lines }: the last /fpl rotation check
 api_tests  idle_world, idle_instance, combat_world, combat_instance: the last /fpl rotation test result in
            each situation, { time, combat, instance, results }
+workarounds  idle_world, idle_instance, combat_world, combat_instance: the last workaround read of each kind,
+           { time, combat, place, results }. results holds, as text, how each call answered: cooldowns (the
+           cooldown table and duration object of four spells and of the global cooldown), hammer_usable,
+           mana_percent, health_percent, curve, mana_marker, health_marker, seal_auras, seal_cast, units
+           (maximum health, level and kind of the target and five nameplates) and assisted_next.
+           events_world, events_instance: the last pull's counts { seconds, power_events, died_events,
+           died_registered, died_guid, no_mana_errors, hammer (when Hammer of Wrath's usable answer changed),
+           read }. target_world, target_instance: the target's maximum health, level and kind read out of
+           combat. seal_sound: the last /fpl rotation sealsound answer. auto: false after workarounds off.
 ```
 
 ## Auto-logging
@@ -699,7 +874,7 @@ from counts: the 83 pulls made 4567 threat reads, while the first read, the 1 s 
 target changes allow at most 2257, and 70 pulls exceed what those allow).
 
 **Assumed** (not yet seen working on Forever): for the rotation display, plain spell IDs from `UNIT_SPELLCAST_SUCCEEDED` in combat (the 0.2.0 probe's samples had them, with mana hidden), the
-`ENCOUNTER_START` event, `C_Spell.GetSpellCooldown` fields in combat, `C_Spell.IsSpellUsable`, `UnitExists` and `UnitDetailedThreatSituation` on nameplate units in combat, and `UnitExists("boss1")`; the `ITEM_ENCHANT_TIME_LEFT_*` and
+`ENCOUNTER_START` event, `C_Spell.GetSpellCooldown` fields in combat, accurate mana thresholds for individual ranks from `C_Spell.IsSpellUsable` ([plain flags observed](findings.md#mana-and-spell-usability-13-december-2026)), `UnitExists` and `UnitDetailedThreatSituation` on nameplate units in combat, and `UnitExists("boss1")`; the `ITEM_ENCHANT_TIME_LEFT_*` and
 `TRANSMOGRIFIED_HEADER` strings, `LoggingCombat(false)` switching logging off,
 `C_RestrictedActions.CheckAllowProtectedFunctions` (not called), the restriction-type `Enum`
 table, GameTooltip `SetHyperlink`, `C_TooltipInfo.GetUnitDebuffByAuraInstanceID`,

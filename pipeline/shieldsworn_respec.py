@@ -13,9 +13,9 @@ Talent values per rank, from the saved talent text at the current rank:
 - Conviction: crit +2% (6% at 3/3), melee and Holy.
 - Iron Creed: Holy Strike threat +10%, and damage taken -2% for 6 s after each Holy Strike (rank 1). The logs of
   9 Dec confirm the 2%: all 58 whole swings taken under its aura are within rounding of the armor formula x
-  0.88 x 0.98 (none fits 10% or 15%), and the spells taken under it land 1.5% lower. The text read at another time says 30% and 15%, which
-  may be the third rank; ranks 2 and 3 are taken as 20%/30% threat and the damage reduction as 2% per rank (low,
-  if 15% at rank 3 is right). fpl_export.py reports the measured reduction once swings are logged at a rank.
+  0.88 x 0.98. Rank 2 shows 20% threat and 4% reduction in the tooltip. The reduction averaged 4.01% in six
+  groups of swings. Rank 3 extrapolates to 30% threat and 6% reduction. Check the conflicting 15% text when
+  rank 3 is learned.
 - Toughness: armor from items +2% (taken on all armor, so slightly high).
 - Anticipation: Defense +4, so dodge, parry and block +0.16% each.
 """
@@ -25,13 +25,13 @@ import itertools
 from pathlib import Path
 
 import rotation_theory as rt
-from rotation_theory import JUDGE, STRIKE, SWIFT, gear
+from rotation_theory import JUDGE, STRIKE, gear
 
 CURRENT = dict(Benediction=5, ImprovedJudgement=2, Conviction=3, IronCreed=1, Toughness=3, Anticipation=0)
 RET_DROPS = ("Benediction", "ImprovedJudgement", "Conviction")
 PROT_ADDS = ("IronCreed", "Toughness", "Anticipation")
 CAPS = dict(IronCreed=3, Toughness=5, Anticipation=5)
-IRON_CREED_DR = 0.02  # per rank, for 6 s after each Holy Strike
+IRON_CREED_DR = 0.02  # Rank 1 and 2 tooltips and logs, 6 s after each Holy Strike. Rank 3 unmeasured.
 NODE_NAMES = dict(Benediction="Benediction", ImprovedJudgement="Improved Judgement", Conviction="Conviction",
                   IronCreed="Iron Creed", Toughness="Toughness", Anticipation="Anticipation")
 

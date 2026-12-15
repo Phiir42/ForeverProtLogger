@@ -73,6 +73,125 @@ function Pulls.cacheBuffs()
     end
 end
 
+-- These observations never feed the rotation. Each column is an exact rank,
+-- including Holy Light and Righteous Fury as possible higher mana thresholds.
+local manaIDs = {1042, 3472, 10328, 25780, 26573, 20116, 20922, 20927, 20166, 20356, 20271, 20421}
+local manaFrame = CreateFrame("Frame")
+local manaState
+
+-- Up to five samples a second read 12 spells each, so these call issecretvalue directly: U.isSecret wraps it
+-- in a pcall, and manaSample already runs under one (tryMana).
+local function hidden(value) return issecretvalue ~= nil and issecretvalue(value) == true end
+
+local function flag(value)
+    if hidden(value) then return "s" end
+    if type(value) ~= "boolean" then return "?" end
+    return value and "1" or "0"
+end
+
+local function manaCost(id)
+    local costs = C_Spell.GetSpellPowerCost(id)
+    if hidden(costs) then return "s" end
+    if type(costs) ~= "table" or #costs ~= 1 then return "?" end
+    local c = costs[1]
+    if hidden(c) then return "s" end
+    if type(c) ~= "table" then return "?" end
+    local kind, cost, least, rate, aura = c.type, c.cost, c.minCost, c.costPerSec, c.requiredAuraID
+    if issecretvalue ~= nil and (hidden(kind) or hidden(cost) or hidden(least) or hidden(rate) or hidden(aura)) then
+        return "s"
+    end
+    if kind ~= 0 or type(cost) ~= "number" or cost <= 0 or cost ~= least or rate ~= 0 or aura ~= 0 then return "?" end
+    return tostring(cost)
+end
+
+-- A sample reads the two flags of every spell. It reads the prices, and saves a row, only when a flag or the
+-- target changed, on a cast, or a second after the last row: a price read returns a new table per spell.
+local manaFlags, manaCells = {}, {}  -- one sample's flags and cells, refilled in place
+local function manaSample(now, reason)
+    local m = manaState
+    local trace = m.trace
+    if #trace.rows >= 240 then trace.capped = true; return end
+    local usableFn = C_Spell.IsSpellUsable
+    local count = #manaIDs
+    for i = 1, count do
+        local ok, can, short = pcall(usableFn, manaIDs[i])
+        manaFlags[i] = ok and flag(can) .. flag(short) or "ee"
+    end
+    local target = flag(UnitExists("target"))
+    if target == "0" then target = "n"
+    elseif target == "1" then target = flag(UnitCanAttack("player", "target")) end
+    local flags = target .. table.concat(manaFlags)
+    if reason or flags ~= m.flags or now - m.saved >= 1 then
+        for i = 1, count do
+            local priced, cost = pcall(manaCost, manaIDs[i])
+            manaCells[i] = manaFlags[i] .. (priced and cost or "e")
+        end
+        trace.rows[#trace.rows + 1] = {U.round(now - Pulls.curUp, 3), reason or "update",
+            target .. ":" .. table.concat(manaCells, ",")}
+        m.flags, m.saved = flags, now
+    end
+    m.nextRead, m.dirty = now + 0.2, false
+end
+
+local function tryMana(now, reason)
+    if not pcall(manaSample, now, reason) then
+        manaState.trace.failed = true
+        manaState = nil
+        manaFrame:SetScript("OnUpdate", nil)
+    end
+end
+
+local function manaUpdate()
+    local m, now = manaState, GetTime()
+    if not m or not Pulls.cur or m.trace.capped then return end
+    if m.cast then
+        m.cast = nil
+        tryMana(now, "cast")
+    elseif m.settle and now >= m.settle then
+        m.settle = nil
+        tryMana(now, "after")
+    elseif (m.dirty and now >= m.nextRead) or now - m.saved >= 1 then
+        tryMana(now)
+    end
+end
+
+-- Power events can repeat in the same frame. Cast IDs give the offline
+-- comparison an independent check on the pull clock, even for paired casts.
+pcall(manaFrame.RegisterUnitEvent, manaFrame, "UNIT_POWER_UPDATE", "player")
+pcall(manaFrame.RegisterUnitEvent, manaFrame, "UNIT_SPELLCAST_SUCCEEDED", "player")
+manaFrame:SetScript("OnEvent", function(_, event, unit, _, id)
+    local m = manaState
+    if not m or not Pulls.cur or U.isSecret(unit) or unit ~= "player" then return end
+    m.dirty = true
+    if event == "UNIT_SPELLCAST_SUCCEEDED" then
+        local now, casts = GetTime(), m.trace.casts
+        m.cast, m.settle = true, now + 0.25
+        if #casts < 160 then
+            casts[#casts + 1] = {U.round(now - Pulls.curUp, 3), not U.isSecret(id) and type(id) == "number" and id or 0}
+        else m.trace.casts_capped = true end
+    end
+end)
+
+-- A target can change while nameplates and threat are unavailable. Only a readable
+-- creature GUID can join the localized type to a particular enemy in the native log.
+local function observeCreature(p)
+    if not p or type(_G.UnitCreatureType) ~= "function" then return end
+    local guid = U.get("UnitGUID", "target")
+    if type(guid) ~= "string" or not (guid:match("^Creature%-") or guid:match("^Vehicle%-")) then return end
+    local kind = U.get("UnitCreatureType", "target")
+    if type(kind) ~= "string" or kind == "" or kind:sub(1, 1) == "<" or #kind > 64 then return end
+    local types = p.creature_types
+    if not types then types = {}; p.creature_types = types end
+    if types[guid] ~= nil then
+        if types[guid] ~= kind then types[guid] = false end
+        return
+    end
+    -- Storage limits by judgement. Never discard a conflict to make room for a new target.
+    if Pulls.typeCount >= 40 then p.creature_types_capped = true; return end
+    Pulls.typeCount = Pulls.typeCount + 1
+    types[guid] = kind
+end
+
 function Pulls.start()
     local now, clock, err = Clock.now()
     local p = { schema_version = SCHEMA_VERSION, addon_version = VERSION, start = U.round(now, 3), clock = clock,
@@ -116,6 +235,8 @@ function Pulls.start()
         p.target = { name = U.text(U.get("UnitName", "target")), level = U.get("UnitLevel", "target") }
     end
     Pulls.cur, Pulls.curUp = p, GetTime()
+    Pulls.typeCount = 0
+    observeCreature(p)
     Pulls.token = (Pulls.token or 0) + 1
     local token = Pulls.token
     U.after(2, function()
@@ -123,12 +244,21 @@ function Pulls.start()
     end, "pull diagnostics")
     local okT, errT = pcall(Threat.begin, p)
     if not okT then U.error("threat samples", errT) end
+    if C_Spell and type(C_Spell.IsSpellUsable) == "function" then
+        p.mana_probe = {v = 1, ids = {}, rows = {}, casts = {}}
+        for i, id in ipairs(manaIDs) do p.mana_probe.ids[i] = id end
+        manaState = {trace = p.mana_probe}
+        manaFrame:SetScript("OnUpdate", manaUpdate)
+        tryMana(GetTime(), "start")
+    end
 end
 
 function Pulls.stop()
     local p = Pulls.cur
     if not p then return end
     Pulls.cur = nil
+    manaState = nil
+    manaFrame:SetScript("OnUpdate", nil)
     local now = Clock.now()
     p.stop = U.round(now, 3)
     p.duration = U.round(GetTime() - (Pulls.curUp or GetTime()), 3)
@@ -194,6 +324,9 @@ function Pulls.trim()
     local keepT = tonumber(DB.settings.keep_threat_pulls) or 100
     for i = 1, #DB.pulls - keepT do
         if type(DB.pulls[i]) == "table" then DB.pulls[i].threat = nil end
+    end
+    for i = 1, #DB.pulls - 100 do
+        if type(DB.pulls[i]) == "table" then DB.pulls[i].mana_probe = nil end
     end
 end
 
@@ -385,7 +518,7 @@ function Threat.read(c)
     local now = GetTime()
     c.lastRead = now
     c.reads = c.reads + 1
-    local rec, numericValue, tanking
+    local rec, numericValue, tanking, positive
     if U.get("UnitExists", "target") == true then
         local ok, n, r = U.pcallRaw("UnitDetailedThreatSituation", "player", "target")
         if not ok then
@@ -401,7 +534,9 @@ function Threat.read(c)
            and prev[3] == r[3] and prev[4] == r[4] and prev[5] == r[5] then return end
         c.lastRaw, c.lastSerial = r, c.serial
         numericValue = type(r[5]) == "number" and r[5] >= 0 and r[5] < math.huge
-        if numericValue and type(r[1]) == "boolean" then tanking = r[1] end
+        if numericValue and type(r[1]) == "boolean" then
+            tanking, positive = r[1], r[5] > 0
+        end
         local parts, any = {}, false
         for i = 1, 5 do
             if r[i] ~= nil then any = true end
@@ -417,8 +552,9 @@ function Threat.read(c)
     if numericValue then c.valueSamples = c.valueSamples + 1 end
     if c.tankingSerial == c.serial and c.tanking == true and tanking == false then
         c.aggroLosses = c.aggroLosses + 1
+        if not (c.positiveThreat and positive) then c.zeroThreatLosses = c.zeroThreatLosses + 1 end
     end
-    c.tankingSerial, c.tanking = c.serial, tanking
+    c.tankingSerial, c.tanking, c.positiveThreat = c.serial, tanking, positive
     c.lastKey = key
     c.stored = c.stored + 1
     c.buf[#c.buf + 1] = string.format("%.3f %s", now - c.up0, key)
@@ -450,7 +586,7 @@ function Threat.begin(p)
     Threat.cur = nil
     if not (DB.settings.threat and p and Pulls.cur == p) then return end
     local c = { pull = p, token = Pulls.token, up0 = Pulls.curUp or GetTime(), buf = {}, targets = {},
-                reads = 0, stored = 0, serial = 0, valueSamples = 0, aggroLosses = 0 }
+                reads = 0, stored = 0, serial = 0, valueSamples = 0, aggroLosses = 0, zeroThreatLosses = 0 }
     Threat.cur = c
     Threat.markTarget(c)
     Threat.read(c)
@@ -463,12 +599,13 @@ function Threat.finish(p)
     Threat.cur = nil
     if not c or c.pull ~= p then return end
     p.threat = { v = 1, reads = c.reads, stored = c.stored, stop = c.stop,
-                 value_samples = c.valueSamples, aggro_losses = c.aggroLosses,
+                 value_samples = c.valueSamples, aggro_losses = c.aggroLosses, zero_threat_losses = c.zeroThreatLosses,
                  samples = table.concat(c.buf, ";"), targets = table.concat(c.targets, ";") }
 end
 
 Ev.on("UNIT_THREAT_LIST_UPDATE", function() Threat.request() end)
 Ev.on("PLAYER_TARGET_CHANGED", function()
+    observeCreature(Pulls.cur)
     local c = Threat.cur
     if not Threat.live(c) then return end
     c.serial = c.serial + 1
@@ -490,13 +627,19 @@ function Threat.furyAtStart(p)
     return "unknown"
 end
 
+local function lossText(total, zero)
+    if zero == nil then return string.format("tanking flag losses (legacy): %d", total) end
+    return string.format("target aggro losses: %d, uncertain with zero threat: %d", total - zero, zero)
+end
+
 -- Both commands report a stopped sampler immediately, even if combat is still under way.
 function Threat.describe()
     local text = "threat samples: " .. (DB.settings.threat and "on" or "off")
     local c = Threat.cur
     if c then
-        return text .. string.format(", this pull: %d numeric samples, target aggro losses: %d; Righteous Fury at start: %s%s",
-            c.valueSamples, c.aggroLosses, Threat.furyAtStart(c.pull), c.stop and (" (stopped: " .. c.stop .. ")") or "")
+        return text .. string.format(", this pull: %d numeric samples, %s, Righteous Fury at start: %s%s",
+            c.valueSamples, lossText(c.aggroLosses, c.zeroThreatLosses), Threat.furyAtStart(c.pull),
+            c.stop and (" (stopped: " .. c.stop .. ")") or "")
     end
     local last
     for i = #DB.pulls, 1, -1 do
@@ -508,7 +651,7 @@ function Threat.describe()
         text = text .. string.format("; pull #%s: %s samples from %s reads%s", tostring(last.id), tostring(t.stored),
             tostring(t.reads), t.stop and (" (stopped: " .. tostring(t.stop) .. ")") or "")
         if t.value_samples ~= nil then
-            text = text .. string.format(", %d numeric samples, target aggro losses: %d", t.value_samples, t.aggro_losses)
+            text = text .. string.format(", %d numeric samples, %s", t.value_samples, lossText(t.aggro_losses, t.zero_threat_losses))
         end
         text = text .. "; Righteous Fury at start: " .. Threat.furyAtStart(last)
     else

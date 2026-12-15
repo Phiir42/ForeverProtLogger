@@ -1,5 +1,6 @@
 """Score full loadout swaps for one encounter against the exported loadout."""
 import model_modes
+import gear_sets
 
 
 PLAIN_ARMOR_SLOTS = (1, 2, 3, 5, 6, 7, 8, 9, 10, 11, 12, 15)
@@ -11,17 +12,13 @@ def sheet_value(data, key):
     return v.get("value") if isinstance(v, dict) else v
 
 
-def score_profile(model_module, data, fight_overrides, pulls):
-    """Score one profile using the buff-independent character and its recorded inventory.
-
-    fight_overrides contains model fight, talent or assumption names. pulls contains
-    (starting mana fraction, combat length in seconds) samples for that encounter.
-    Profile scores retain each supported slot when an item fits more than one.
-    Replacements isolate the effects and hit lost by swapping an affected worn
-    item for a plain one with its other modeled stats. They anchor marginal
-    estimates for unrecorded plain gear, for which the tooltip excludes hit.
-    """
+def encounter_inputs(model_module, data, fight_overrides):
     inputs, _, _ = model_modes.merged(model_module, data, "buff_independent")
+    if data.get("_block_response"):
+        inputs["FIGHT"]["block_response"] = data["_block_response"]
+    for key in ("event_survival", "event_threat"):
+        if data.get("_" + key):
+            inputs["FIGHT"][key] = data["_" + key]
     for key, value in fight_overrides.items():
         for section in ("FIGHT", "ASSUMPTIONS", "TALENTS"):
             if key in inputs[section]:
@@ -29,6 +26,40 @@ def score_profile(model_module, data, fight_overrides, pulls):
                 break
         else:
             raise ValueError(f"Unknown encounter input: {key}")
+    return inputs
+
+
+def _item_values(model, inputs, pulls, swaps, chars=None, *, general=False):
+    """Keep only swaps with a finite survival score on every pull."""
+    try:
+        return model_modes.swap_values(model, inputs, pulls, swaps, chars, general=general)
+    except model.SurvivalRateError:
+        if len(swaps) <= 1:
+            return {}
+    # Retrying one item at a time would recompute the equipped character for every candidate.
+    keys = list(swaps)
+    mid = len(keys) // 2
+    values = {}
+    for group in (keys[:mid], keys[mid:]):
+        batch = {k: swaps[k] for k in group}
+        sheets = {k: chars[k] for k in group if chars and k in chars}
+        values.update(_item_values(model, inputs, pulls, batch, sheets, general=general))
+    return values
+
+
+def score_profile(model_module, data, fight_overrides, pulls, *, sets_only=False):
+    """Score one profile using the buff-independent character and its recorded inventory.
+
+    fight_overrides contains model fight, talent or assumption names. pulls contains
+    (starting mana fraction, combat length in seconds) samples for that encounter.
+    Each item and slot comparison needs a finite time to death on every pull
+    for a Stamina score. The gear search considers all eligible items for
+    damage, threat and mana.
+    Replacements isolate the effects and hit lost by swapping an affected worn
+    item for a plain one with its other modeled stats. They anchor marginal
+    estimates for unrecorded plain gear, for which the tooltip excludes hit.
+    """
+    inputs = encounter_inputs(model_module, data, fight_overrides)
 
     items = data.get("items") or {}
     proxies = []
@@ -41,7 +72,13 @@ def score_profile(model_module, data, fight_overrides, pulls):
             proxies.append(dict(name=worn["name"], equip_loc=worn.get("equip_loc"), _replacement_slot=worn["slot"],
                                 stats=stats, usable=True))
     candidates = {**items, "bags": [*(items.get("bags") or []), *proxies]}
-    evaluated = model_modes.evaluate_gear(model_module, {**data, "items": candidates}, inputs, pulls, general=False)
+    inventory = []
+    evaluated = model_modes.evaluate_gear(model_module, {**data, "items": candidates}, inputs, pulls,
+                                          general=False, inventory=inventory, options_only=sets_only,
+                                          score_swaps=_item_values)
+    plan = gear_sets.best_plan(model_module, data, without_missing_spike(data, inputs), pulls, inventory)
+    if sets_only:
+        return plan
     rows, replacements = [], {}
     for row in evaluated["rows"]:
         slot = row["slot"]
@@ -51,8 +88,29 @@ def score_profile(model_module, data, fight_overrides, pulls):
             replacements[slot] = value
         else:
             rows.append(dict(item=row["item"], slot=slot, equipped=row["old"], where=row["where"], **value))
-    return dict(weights=evaluated["weights"], rows=rows, replacements=replacements,
+    return dict(gear=plan, weights=evaluated["weights"], rows=rows, replacements=replacements,
+                weapon_preview=weapon_preview(model_module, data, inputs, pulls),
                 worn=worn_values(model_module, data, inputs, pulls), auras=aura_values(model_module, data, inputs, pulls))
+
+
+def weapon_preview(model, data, inputs, pulls):
+    """Marginal value of +1 weapon DPS and +0.1 seconds at constant weapon DPS."""
+    main = next((r for r in data["items"]["equipped"] if r.get("slot") == 16), None)
+    if not model_modes.complete_weapon(main) or any(sheet_value(data, k) is None for k in ("W_MIN", "W_MAX", "SPEED")):
+        return
+    w = main["weapon"]
+    speed = w["speed"]
+    dps = (w["min"] + w["max"]) / (2 * speed)
+    inputs = without_missing_spike(data, inputs)
+    chars = {}
+    for key, damage, seconds in (("dps", dps + 1, speed), ("speed", dps, speed + .1)):
+        new = dict(min=damage * seconds, max=damage * seconds, speed=seconds)
+        chars[key] = model_modes.weapon_char(inputs["CHAR"], w, new)
+    try:
+        values = model_modes.swap_values(model, inputs, pulls, {"dps": {}, "speed": {}}, chars, general=False)
+    except model.SurvivalRateError:
+        return
+    return dict(dps=dps, speed=speed, per_dps=values["dps"], per_second=values["speed"] * 10)
 
 
 RES_AURA_POINTS = (15, 30, 45, 60, 75, 90)   # resistance a rank of a resistance aura can give (30, 45, 60 in classic)
@@ -120,6 +178,9 @@ def worn_values(model_module, data, inputs, pulls):
         if swim or land:
             swim_keys[slot] = swim
         notes = []
+        if model_modes.has_eye(worn):
+            lose["Cursed Murloc Eye"] = 1
+            notes.append(model_modes.eye_note(a.get("MURLOC_SHARE", 0.)))
         loss, unknown = model_modes.set_loss(worn, {}, sets, resolve)
         if loss:
             lose = model_modes.plus(lose, loss["stats"])
@@ -156,28 +217,30 @@ def worn_values(model_module, data, inputs, pulls):
         caveats[slot] = notes
     if not swaps:
         return {}
-    vals = model_modes.swap_values(model_module, inputs, pulls,
-                                   {k: v for k, v in swaps.items() if k not in chars or not isinstance(k, str)},
-                                   general=False)
+    removals = {k: v for k, v in swaps.items() if not isinstance(k, str)}
+    vals = _item_values(model_module, inputs, pulls, removals)
     for key, c1 in chars.items():
         try:
             vals[key] = model_modes.swap_values(model_module, inputs, pulls, {key: swaps[key]}, {key: c1},
                                                 general=False)[key]
         except model_module.SurvivalRateError:
-            # absorbs and healing cover the modeled damage in that state: keep the stats-only value
-            if isinstance(key, str):
-                vals.pop(key, None)
-            else:
+            # If the bare-hands comparison fails, keep the stats-only value when available.
+            if key in removals:
                 caveats[key] = ["Weapon damage and speed not counted"
                                 if n == "Damage and speed counted against bare hands" else n for n in caveats[key]]
-    for slot, (key, _, text) in list(slaying.items()):
+    out = {slot: dict(value=-vals[slot], caveats=caveats[slot]) for slot in removals if slot in vals}
+    for label, values in model_modes.stack_values(model_module, inputs, pulls, removals, chars, _item_values):
+        for slot, value in values.items():
+            if slot in out:
+                out[slot].setdefault("scenarios", []).append(dict(label=label, value=-value - out[slot]["value"]))
+    for slot, (key, kind, text) in slaying.items():
+        if slot not in out:
+            continue
         if key not in vals:
-            caveats[slot].append(model_modes.effect_caveat(text))
-            del slaying[slot]
-    out = {slot: dict(value=-vals[slot], caveats=caveats[slot]) for slot in swaps if not isinstance(slot, str)}
-    for slot, (key, kind, text) in slaying.items():     # a value for one kind of enemy: a line of its own
-        out[slot].setdefault("scenarios", []).append(dict(
-            label=f"vs {kind.lower()}s ({model_modes.short_effect(text)})", value=vals[key]))
+            out[slot]["caveats"].append(model_modes.effect_caveat(text))
+        else:
+            out[slot].setdefault("scenarios", []).append(dict(
+                label=f"vs {kind.lower()}s ({model_modes.short_effect(text)})", value=vals[key]))
     # in water: the same removal with the swim speed, against your speed in water
     water = {slot: model_modes.plus(swaps[slot], swim, sign=[1, -1]) for slot, swim in swim_keys.items()}
     water = {s: v for s, v in water.items() if s in out and model_modes.differs_in_water(v, data)}
@@ -189,6 +252,76 @@ def worn_values(model_module, data, inputs, pulls):
         out[slot].setdefault("scenarios", []).append(dict(
             label=model_modes.swim_label(swim_keys[slot]), value=-value - out[slot]["value"]))
     return out
+
+
+def blessing_effects(model_module, data, fight, pulls, choices, costs=None):
+    """Mean changes against no blessing, including pulls with no finite survival time."""
+    if not pulls or not choices:
+        return {}
+    d = without_missing_spike(data, encounter_inputs(model_module, data, fight))
+    swaps = {name: delta for name, (_, delta) in choices.items()}
+    result = {name: dict(spell_id=spell, threat=0, speed=0, sustain=0)
+              for name, (spell, _) in choices.items() if name != "off"}
+    paid = {}
+    if costs and all(costs.get(name, 0) > 0 for name in result):
+        caps = {name: d["CHAR"]["MANA"] + delta.get("Intellect", 0) * d["ASSUMPTIONS"]["MANA_PER_INT"]
+                for name, delta in swaps.items()}
+        # Keep the same pulls for all choices. A larger mana pool is not a free refill.
+        if min(caps.values()) > 0 and min(s for s, _ in pulls) * caps["off"] >= max(costs[n] for n in result):
+            paid = {name: dict(cost=costs[name], threat=0, speed=0, sustain=0) for name in result}
+
+    def accumulate(effect, on, off):
+        effect["threat"] += (on["threat"] - off["threat"]) / len(pulls)
+        effect["speed"] += (on["dps"] - off["dps"]) / len(pulls)
+        if on["mana_left"] is None or off["mana_left"] is None:
+            effect.pop("sustain", None)
+        elif "sustain" in effect:
+            effect["sustain"] += (on["mana_left"] - off["mana_left"]) / len(pulls)
+
+    for start, duration in pulls:
+        # Primary stat changes already include Kings, unlike raw item points.
+        a = dict(d["ASSUMPTIONS"], KINGS=1, START_MANA=start, T_PULL=duration)
+        rows = model_module.model(c=d["CHAR"], f=d["FIGHT"], t=d["TALENTS"], a=a,
+                                  swaps=swaps, swaps_only=True, threat_only=True)["swaps"]
+        off = rows["off"]
+        for name, effect in result.items():
+            accumulate(effect, rows[name], off)
+            if paid and off["mana_left"] is not None:
+                fraction = (start * caps["off"] - costs[name]) / caps[name]
+                fresh = model_module.model(c=d["CHAR"], f=d["FIGHT"], t=d["TALENTS"],
+                                           a=dict(a, START_MANA=min(1, fraction)), swaps={name: swaps[name]},
+                                           swaps_only=True, threat_only=True)["swaps"][name]
+                accumulate(paid[name], fresh, off)
+    if all("sustain" in row for row in result.values()):
+        for name, values in paid.items():
+            result[name]["fresh"] = values
+    return result
+
+
+def aura_effects(model_module, data, fight, pulls, learned):
+    """Mean changes per second against no aura for the recorded fights, without a survival-time denominator."""
+    inputs = encounter_inputs(model_module, data, fight)
+    d = without_no_aura(data, without_missing_spike(data, inputs))
+    if not learned or not pulls or d is None:
+        return {}
+    swaps = {"off": {}}
+    for name, (spell_id, stat, points) in learned.items():
+        if stat == "Armor":
+            points /= d["TALENTS"].get("TOUGHNESS", 1) or 1
+        swaps[name] = {stat: points}
+    effects = {name: dict(spell_id=entry[0], threat=0, speed=0, survival=0) for name, entry in learned.items()}
+    for start, duration in pulls:
+        a = dict(d["ASSUMPTIONS"], RET=False, START_MANA=start, T_PULL=duration)
+        results = model_module.model(c=d["CHAR"], f=d["FIGHT"], t=d["TALENTS"], a=a,
+                                     swaps=swaps, swaps_only=True, threat_only=True)["swaps"]
+        off = results["off"]
+        for name, row in effects.items():
+            on = results[name]
+            row["threat"] += (on["threat"] - off["threat"]) / len(pulls)
+            row["speed"] += (on["dps"] - off["dps"]) / len(pulls)
+            # Do not award survival credit for increasing an existing healing surplus.
+            row["survival"] += (max(0, off["net_dtps"]) - max(0, on["net_dtps"])) / len(pulls)
+    return effects
 
 
 def aura_values(model_module, data, inputs, pulls):
@@ -205,10 +338,17 @@ def aura_values(model_module, data, inputs, pulls):
     toughness = inputs["TALENTS"].get("TOUGHNESS", 1.0) or 1.0
     resist = {f"{stat} +{n}": {stat: n} for stat in RES_AURA_STATS for n in RES_AURA_POINTS}
     resist.update({f"Devotion Aura +{n}": {"Armor": n / toughness} for n in DEVOTION_ARMOR})
+    swaps = {"Retribution Aura": {"Retribution Aura": 1}, "armor": {"Armor": 100 / toughness}, **resist}
     try:
-        vals = model_modes.swap_values(model_module, off, pulls, {
-            "Retribution Aura": {"Retribution Aura": 1}, "armor": {"Armor": 100 / toughness}, **resist}, general=False)
+        vals = model_modes.swap_values(model_module, off, pulls, swaps, general=False)
     except model_module.SurvivalRateError:
-        return None
+        # A hypothetical resistance rank can cover all net damage even when the ranks learned do not.
+        vals = {}
+        for name, change in swaps.items():
+            try:
+                vals.update(model_modes.swap_values(model_module, off, pulls, {name: change}, general=False))
+            except model_module.SurvivalRateError:
+                if name in ("Retribution Aura", "armor"):
+                    return None
     return {"Retribution Aura": vals["Retribution Aura"], "Armor per point": vals["armor"] / 100,
-            **{k: vals[k] for k in resist}}
+            **{k: vals[k] for k in resist if k in vals}}

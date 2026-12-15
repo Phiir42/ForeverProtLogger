@@ -6,6 +6,997 @@ Scripts only; the addon is unchanged.
 
 - `pull_sim_report.setup_for` with game formulas keeps a Holy Shield or Redoubt block bonus that the export read from the talent tooltip. It replaced every bonus with the model's 0.30, which is wrong below 5/5 Redoubt (the tooltip gives 6 points per rank). A bonus fitted to the pulls is still replaced.
 
+## 2026-12-14: consumable stacking and durations
+
+- `config/consumables.yaml`: stat elixirs that lasted 30 minutes last 1 hour, and Winterfall Firewater 30 minutes,
+  after the 2026-12-11 hotfix. Elixir groups follow Wowhead's Forever stacking guide: one per stat (strength,
+  agility, attack power, spell power, holy power, intellect, health, armor, mp5).
+- `class_buffs` in that file names stats a class buff in the group already gives. `consumables.py` leaves those
+  stats out of elixirs and scrolls: with Power Word: Fortitude up, Scroll of Stamina has no value and Elixir of
+  Brute Force counts its Strength only.
+
+## 2026-12-14: the advice against your casts
+
+- `pipeline/advice_vs_play.py` replays recorded pulls with your casts and with the Auto objective's order (same
+  dice, pressed your own median wait after each global cooldown) and reports what the advice would have changed
+  by pack size, solo or grouped, your level and enemy level; `--chain` plays a run in order with mana carried.
+  Results in docs/parser-validation.md. No addon or table change.
+
+## 2026-12-14: hands-off background refresh
+
+- `pipeline/fpl_service.py` runs from the logon task in place of `fpl_refresh.py --watch`. It keeps the watcher
+  running, and while the game is closed it fast-forwards the checkout to its upstream branch, runs the fast tests
+  (moving back on a failure), runs `deploy.ps1` when the installed addon differs and restarts the watcher on the new
+  code. Logs: `inputs/auto/service.log`, `watcher.log`, `last-update.md`.
+- The watcher's saved state includes the git trees of `pipeline/`, `model/` and `config/`, so new code rebuilds
+  the tables from the current save.
+- The refresh lock moved to `pipeline/checkout_lock.py`, which the service also holds while it updates.
+- `install-refresh-task.ps1` registers the service at below normal priority, restarts it after a crash, stops the
+  running instance first and takes `-NoUpdate`.
+
+## 0.5.80
+
+- Auto switches to Survival below 50% of maximum health (was 35%) and no longer switches to Speed when solo
+  against an enemy 8 or more levels below. The hidden-mana Seal of Wisdom waits for a known time to live of 40 s
+  (was 8 s). The Save mana share (80%) and Build threat share (95%) are named constants.
+- `pipeline/switch_thresholds.py` replays recorded pulls with these switches at several thresholds. Other players'
+  recorded damage on each enemy is their threat (`pull_sim_report.rival_curve`, `Mob.rival`); `Result.at_risk`
+  and `Pull.rival_threat` count it. `sim_errors.pull_rows` and `log_sheet_replays.log_rows` take a `row_for`.
+
+## 2026-12-14: lowest health in the replay rows
+
+- `sim_errors.replay_row` takes the log's lowest health and stores the trials' mean, 10th and 90th percentile and
+  the log's rank among them (`lowest_health`); `sim_errors.py` and `log_sheet_replays.py` pass it, and the report
+  has a "Lowest health" table by healer and character level.
+
+## 2026-12-14: level rules checked against levels 19 to 48
+
+- docs/parser-validation.md records the avoidance shift per enemy level, the armor constant by attacker level and
+  crushing blows against 1,238 pulls with a COMBATANT_INFO. No rule changed.
+
+## 2026-12-14: no enemy crits below character level 40
+
+- `forever_prot_weights_model.enemy_crit` gives the enemy's crit chance: 0.07% while the character is below level
+  40 (`ENEMY_CRIT_LEVEL`, `LOW_LEVEL_ENEMY_CRIT`), Classic's formula from 40. `pull_sim` and the rate model use it.
+- `log_sheet_replays` fits defense to enemy crits from character level 40, from enemies of every level.
+
+## 2026-12-14: replays of pulls before the addon recorded
+
+- `pipeline/log_sheet_replays.py` replays dungeon pulls from logs with no addon record, with the character sheet
+  from COMBATANT_INFO and the rest measured from the session's other pulls. Pulls before 4 December get the
+  pre-tuning values.
+- `pull_rules.Setup.grave_damage` holds Touch of the Grave's damage share (5% of maximum health before 8 December).
+- `sim_errors.replay_row` replays one pull; `pull_rows` uses it. A cell shows z only when the simulated total varies.
+
+## 2026-12-14: each pull's share of swings from behind
+
+- A swing with no recorded side, and a swing past the recorded ones, comes from behind at the pull's own share
+  of placed swings shrunk toward its band's share (`pull_rules.pull_behind`, `BEHIND_PRIOR_SWINGS` 250).
+  History pulls take the band's share from every recorded pull (`rotation_cumulative.behind_pools`) instead of
+  8% on one attacker and the export's FIGHT BEHIND on packs; replays fall back to `BEHIND_BY_ENEMIES`.
+- `rotation_cumulative.zone_bases` reads a history row's `enemies`, so Touch of the Grave's dungeon base is the
+  lowest enemy level and not the lowest pull median.
+
+## 2026-12-14: no Seal of Fury hit on a killing swing
+
+- A replayed enemy killed by your white swing (`Mob.killed_by_swing`, from the log's overkill field) gets no seal
+  hit from your last swing on it before its recorded death. Trace damage rows carry `killing`.
+
+## 2026-12-14: replays with the sheet of their day
+
+- `fpl_export.py --restored` accepts a snapshot the addon slimmed. `fpl_sv.fill_for_replay` fills its item, aura,
+  talent and spell texts from the addon's text archive and its spell costs from whole snapshots. Such exports are
+  for replays only.
+- `pipeline/replay_exports.py` exports every recorded run of one or more save files with the newest snapshot at or
+  before the run, for `sim_errors.py` and `pull_sim_report.py --validate`.
+- The tooltip coefficient fit leaves out a spell tooltip read at another spell power, and `rank_bases` takes such a
+  tooltip's base damage at the spell power it was read at.
+## 2026-12-14: crit against lower-level enemies
+
+- `pull_sim` adds the enemy-level crit term (0.04% per skill point, `pull_rules.LEVEL_CRIT_PER_POINT`) to Holy
+  Strike and Seal of Fury hits as well as white swings. The hit-table key is `level_crit`.
+- `rotation_calibration.py` values Hammer of Wrath crits at twice the damage.
+- `pipeline/level_crit.py` compares crit rates by level gap with the character sheet.
+
+## 2026-12-14: ordinary adds in projected dungeons
+
+- `config/dungeon_npcs.txt` lists 57 ordinary creatures with 1,000 health or more from the Wowhead zone pages.
+- `upcoming_dungeons.project` keeps each template enemy's class: ordinary adds become the dungeon's ordinary
+  creatures, or keep their own hit and health where the dungeon lists none. Enemies switch class so the
+  dungeon's ordinary share is its listed share times `KIND_TO_PULL`, with large packs keeping more adds. A
+  switched enemy's hit and health change by `ORDINARY_HIT` and `ORDINARY_HP`.
+- A recorded kind's health is moved to the creature's catalog level by the health curve's slope.
+
+## 2026-12-14: projected pulls for unrecorded dungeons
+
+- `pipeline/upcoming_dungeons.py` builds pulls for the dungeons of levels 46 to 60 with no recorded pulls from the
+  recorded at-level pulls and the creatures in `config/dungeon_npcs.txt` (Wowhead Forever). The gear scores, the
+  gear plan and the ability orders read them through `rotation_cumulative.planning_sessions`; validation tools
+  read recorded pulls only.
+- A projected dungeon counts when its run level is within 4 levels of the character. The dungeons in range share
+  half the weight of the template pulls (`PROJECTED_SHARE`).
+- The enemy a band assumes comes from the pulls nearest the level by level alone (`level_weight`), so the
+  projections decide it once the recorded dungeons are 5 or more levels behind.
+
+## 0.5.79
+
+- Out of combat with an enemy targeted, show a missing or ending Righteous
+  Fury on the Next line ahead of the seal opener. The opener used to hide
+  the self-buff list there, leaving only the action bar glow.
+- In a pull that began without Righteous Fury, show it on the Next line,
+  with the rotation's next ability after it, until it is cast. It was a
+  note below the list.
+
+## 2026-12-14: Touch of the Grave's heal counts toward survival
+
+- The simulator's Touch of the Grave heal follows the logged dungeon rule: 5% of maximum health x
+  (lowest enemy level of the dungeon / enemy level) ** 1.72, whole outdoors. History pulls carry their
+  dungeon's lowest level (`rotation_cumulative.zone_bases`).
+- The rate model counts the heal's average effective health per second in net damage taken (`GRAVE`,
+  `GRAVE_HEAL_EFF`).
+
+## 2026-12-14: critical strike under Rallying Cry
+
+- Replay the snapshot's melee and Holy crit in recorded pull validation
+  when the snapshot and the pull's opening buffs both show Rallying Cry.
+
+## 2026-12-14: mana on death and replay diagnostics
+
+- Drain mana before the observed Lay on Hands return. Exclude readings
+  at zero health from ending mana comparisons.
+- Separate higher-level enemies and report differences hidden by zero
+  simulated variance in `sim_errors.py`.
+
+## 2026-12-14: inventory review
+
+- List the best displayed comparisons, saved locations, complete set uses
+  and special effects in the PC gear report before selling items.
+
+## 0.5.78
+
+- Recheck equipped items and the active talent configuration after combat
+  without rereading every talent node when the applied talents are unchanged.
+
+## 2026-12-14: simulator organization
+
+- Separate combat rules, encounter inputs and results from the event loop.
+  Existing scripts still import the simulator through `pull_sim`.
+
+## 2026-12-14: absorbed swings and periodic damage
+
+- Keep recorded poison ticks, regeneration and active buffs through the end
+  of historical pulls. Require full absorbs to connect in the diagnostic
+  swing replay.
+
+## 2026-12-14: historical Iron Creed ranks
+
+- Replay Iron Creed mitigation and Holy Strike threat at the rank saved
+  before combat. Identify pulls that fall back to the export's rank.
+
+## 2026-12-14: Exorcism comparisons
+
+- Compare two Exorcism priorities with skipping the spell against an eligible
+  target. Exorcism and Hammer of Justice use the same sampled fights on the PC.
+
+## 0.5.77
+
+- Record readable creature types on target changes and combat entry. The export
+  keeps unambiguous matches to individual attackers for future ability and gear checks.
+
+## 2026-12-14: Hammer of Justice comparisons
+
+- Replay confirmed stun windows on their original targets. The PC report
+  `stun_comparison.py` compares an immediate stun with waiting for Holy Shield
+  and with skipping the cast. It leaves live priorities unchanged.
+
+## 2026-12-14: shared rotation and gear measurements
+
+- One refresh uses the same enemy profiles and cumulative rotation search for the
+  gear and rotation tables. The refresh skips kept exports without a usable snapshot
+  before starting a separate scoring process.
+
+## 0.5.76
+
+- Tooltips identify items used by recommended gear sets. Hold Shift to see the
+  encounter, number of swaps for a combination and the change in survival and threat.
+  Mana comparisons retain the sign of gains and losses smaller than one point.
+
+## 0.5.75
+
+- The rotation panel skips cooldown queries for spells excluded by the target or
+  paired cast. Attacker sampling checks its interval before entering the protected
+  call. The panel reuses target health samples and mana projection functions.
+
+## 2026-12-14: check every optional ability in extended orders
+
+- The rotation search checks both Holy Strike and Consecration when it restores an
+  ability in a tie. An order that fails the cumulative check cannot replace the addon
+  table. The [five-or-more attacker comparison](docs/parser-validation.md#large-pack-priority-14-december-2026)
+  gives the resulting priority and the effect of each removal.
+
+## 2026-12-14: consistent gear comparisons
+
+- The upgrade plan and candidate reports use the tooltip builder's cumulative dungeon
+  enemies, block samples and event simulation corrections. One refresh shares those
+  measurements between reports. The plan separates swaps that change sign between zero
+  and 20 Stamina stacks.
+
+## 2026-12-14: gear values with and without Stamina stacks
+
+- Gear comparisons that gain or lose the five-piece bonus show the total at zero
+  and 20 stacks alongside the usual score. The gear report shows full totals for
+  conditional swaps. These comparisons leave the default ranking unchanged.
+
+## 2026-12-14: Ogre Dominance in pull validation
+
+- Defensive calibration counts direct physical hits that grant or refresh the five-piece
+  bonus, including full blocks and absorbs. Pull validation compares gains and average
+  Stamina with the log and tracks stacks carried between pulls.
+
+## 2026-12-14: Krol'dok Resolve in pull validation
+
+- Defensive calibration separates blocks during the one-second cooldown. Validation
+  simulates the four-piece heal in zones with measured amounts and reports the number
+  of heals, gross healing and effective healing. Live gear scores are unchanged.
+
+## 2026-12-14: armor on delayed swing records
+
+- The replay accepts a unique defender armor reading up to 25 ms after its matching swing,
+  including the last swing in a pull.
+
+## 2026-12-14: replay with recorded enemy swings
+
+- Recorded enemy attacks at the exact end time count before the simulator ends the pull.
+
+- `pull_sim_report.py --validate --swing-check` compares the normal simulation with a second
+  replay that holds known enemy attack outcomes fixed and still computes damage and healing.
+
+## 2026-12-14: health before an opening hit
+
+- The parser restores the damage of an opening enemy spell to starting health when its player
+  reading already includes the hit. The raw reading and observed minimum stay unchanged.
+
+## 2026-12-14: health during replay validation
+
+- Validation uses recent opening health and replays observed 15 or 30 HP increases. It compares
+  minimum health as a fraction of the maximum at the time and counts excluded pulls.
+
+## 2026-12-14: recorded self-healing
+
+- Recorded pulls replay the player's self-directed healing spells and consumables. The simulator
+  recalculates overhealing from current health and reports effective healing against the log.
+
+## 2026-12-14: blocks hidden by absorption
+
+- Both replay reports match shield responses to earlier attacks by the same enemy. A visible block
+  takes priority and one response can confirm at most one absorbed swing.
+
+## 2026-12-14: direct ending mana readings
+
+- Pull validation and simulator error reports compare ending mana only with a recent reading after payment.
+  The validation report lists why it excluded readings.
+
+## 2026-12-14: Righteous Fury during recorded pulls
+
+- The pull simulator applies recorded Righteous Fury gains and removals to threat and melee mitigation.
+  The comparison applies the same changes when estimating threat from recorded hits.
+
+## 0.5.74 (2026-12-14)
+
+- Item tooltips and the gear report show the total value underwater or against a creature type.
+  Each total includes the base score for the same slot.
+
+## 0.5.73 (2026-12-13)
+
+- The rotation panel shares one threat reading per nameplate between attacker counts and party warnings,
+  reads party size once per count and reuses lists for button highlights, cooldowns and follow-up casts.
+
+## 2026-12-13: enemy miss rates in validation
+
+- Pull validation and the simulator error report identify dual wielders from sessions outside the export.
+  Pull validation reports the sample size and whether it fell back to one weapon.
+
+## 2026-12-13: time below the cheapest spell cost
+
+- The simulator counts time until regeneration covers the cheapest paid global cooldown spell, including
+  recovery between events.
+- The pull advice report writes per-pull mana floors to JSON and handles recorded casts with zero threat.
+
+## 0.5.72 (2026-12-13)
+
+- Trimmed snapshots keep spell IDs. The exporter uses them to exclude archived ranks absent from that snapshot.
+- The mana report separates inferred ranks from observed ranks and distinguishes missing casts from failed matches.
+
+## 0.5.71 (2026-12-14)
+
+- Item tooltips and `/fpl gear` show scores built for an earlier level, gear or talents, with a note that they
+  update at the next save. Only another character's table stays hidden.
+- Blessing, aura and prep advice use the gear score weights from another level or zone.
+- The export keeps another paladin's Blessing of Kings as the player's own, since the multiplier is the
+  same, instead of stopping the refresh.
+- When the newest snapshot's stats can't be cleared of buffs (an unknown buff, auras not read), the export
+  uses the newest earlier snapshot that can be and notes it.
+- A run without a reference sheet of its pulls' level replays them with the current sheet instead of
+  skipping both tables.
+
+## 2026-12-14: replays use the Spirit rate of the day
+
+- `pull_sim_report.py --validate` and `sim_errors.py` replay each recorded pull with the Spirit rate of the
+  snapshot taken before it (`regen_sheet`), falling back to the nearest snapshot, and say how many pulls fell
+  back. Advice, gear scoring, `pull_alternatives.py` and `enemy_health.py` keep the export's sheet.
+
+## 2026-12-14: Spirit regeneration timing
+
+- `model/pull_sim.py`: Spirit regeneration stays continuous after the five-second rule and credits `SPIRIT_LEAD`
+  (0.40 s of Spirit) when the rule ends, measured from mana readings in 25 logs. The replay's error in mana before
+  each paid cast fell from 19.6 to 14.3 mana on 123 recorded pulls.
+
+## 2026-12-14: gear and pack orders scored on lowest health
+
+- `gear_comparison.event_corrections`, which the item scores add on the 2-4 and 5+ attacker profiles,
+  measures survival with the group healer as the health missing at each pull's lowest point instead of
+  the melee damage taken. `gear_comparison.py --healer` shows the same measure in its report.
+- `live_encounters` plays every pack pull with the group healer and keeps only orders whose mean lowest
+  health is within two standard errors of the best before its damage taken, threat and damage rules.
+  Hammer of Wrath stays out of an order that lowers it by more than that.
+- `pull_sim.Healer.reference_hp` keeps a heal's amount fixed when a stat changes your maximum health.
+
+## 2026-12-14: lowest health first in the simulator's order picks
+
+- `pull_sim_report.py` tracks your health on every recorded pull and adds the fitted healer
+  (`incoming_healing.GROUP_HEALER`) where a party member healed you. The pick keeps only orders whose
+  mean lowest health is within two standard errors of the best order's and of the recorded casts', then
+  applies the damage taken, threat and damage rules as before. The advice tables show lowest health.
+- `rotation_observations.py` records party members' heals on you (`party_heals`).
+
+## 2026-12-14: the group's healer
+
+- `pipeline/incoming_healing.py` measures the healing received in recorded pulls by source and spell,
+  with the healer's mana, and fits a healer from it (`GROUP_HEALER`). `--validate` replays the pulls
+  after 1 December with a healer fitted on the earlier ones.
+- `pull_sim.Encounter.healer` adds that healer to a run: direct heals at a drawn threshold of expected
+  missing health, Renew, the healer's mana, and the lowest health (`Result.health_min`). Runs without
+  a healer are unchanged. `Start.health` sets the health a pull opens with.
+
+## 2026-12-14: enemy kinds by NPC ID
+
+- `pipeline/enemy_profiles.py` reads every creature's swings and spells at the character from all
+  combat logs (cached in `inputs/auto/enemy-scan.json`) and writes each kind's hit size, swing speed,
+  swing rate, spell damage by school, lifetime and health, shrunk toward pooled values, to
+  `inputs/auto/enemy-kinds.json` and `enemy-kinds.md`. The watcher runs it after the dungeon history.
+- Swings the event simulation generates past a recorded enemy's last swing use the kind's speed and
+  rate instead of the pooled enemy.
+
+## 2026-12-14: danger is the default survival measure
+
+- `SURVIVAL_MEASURE` defaults to `"danger"`: survival counts less only on pulls against enemies that
+  would do little damage even without the player's mitigation. Chris chose this.
+
+## 2026-12-14: survival scaled by enemy danger
+
+- `SURVIVAL_MEASURE = "danger"` scales survival by the damage the enemies would do before the
+  player's mitigation, so mitigation keeps full credit on dangerous pulls. The model reports
+  `raw_dtps`. The default stays `"log"`.
+
+## 2026-12-13: pack gear scores from the event simulation
+
+- `build_item_scores.py` corrects the survival and threat value of each stat on the 2-4 and 5+
+  attacker profiles by the difference the event simulation measures on the recorded shapes (40 paired
+  runs per shape, steps of 4 points for percent stats). `--rate-only` turns this off.
+- `SURVIVAL_MEASURE` in the rate model chooses between log time to die (`"log"`, the default) and
+  health lost per pull (`"health"`), which counts survival less on pulls that cost little health.
+
+## 2026-12-13: causes of the rate and event stat differences
+
+- `gear_comparison.py --control no-absorb` and `--control fixed-length` remove Light's Fury or
+  finite enemy health from the event simulation, which separates the causes of each stat's
+  difference from the rate model.
+- An enemy swing's roll is laid out so that a sheet with more dodge or block differs from the base
+  sheet, on the same seed, only in swings that were ordinary hits. No chance changes. The spread of
+  one attacker dodge value across seed sets fell from 0.44 to 0.14.
+
+## 2026-12-13: simulator error by mechanic, dual wielding enemies
+
+- `pipeline/sim_errors.py` replays the recorded pulls of each export and reports where the simulator
+  and the log disagree, by measure, run, pack size, enemy level and enemy kind.
+- An enemy with a weapon in each hand misses 19 points more often in the simulator. The dungeon
+  history counts each enemy's misses and `pipeline/enemy_profiles.py` names the dual wielders from
+  them. The history rescans every log once.
+- A replayed pull leaves out enemy swings that met an immunity and drains mana at Lay on Hands.
+- A simulated pull records each enemy's swing outcomes.
+
+## 2026-12-13: Touch of the Grave and Hammer of Wrath in the simulator
+
+- The pull simulator rolls Touch of the Grave (20% for each attack, 15 s apart, 4% of maximum health) and
+  casts Hammer of Wrath with its cast time: nothing is dodged, parried or blocked during the cast and the
+  swing timer starts again at its end.
+- The health audit's recorded-cast comparison reports both effects left out, generated and supplied
+  from the log.
+- The rotation table leaves Hammer of Wrath out of a pack order when a paired check on every qualifying
+  pull finds more damage taken or no more threat net of mana.
+
+## 2026-12-13: live pack simulations and replay corrections
+
+- Gear tables sample block outcomes during fights with finite enemy HP. Rotation tables compare
+  nearby priorities and Holy Shield reserves in the same fights.
+- Combat replay uses recorded attack direction, swing size, armor and target switches. Both
+  models cap physical damage reduction from armor at 75%.
+- The health audit checks displayed damage against consecutive HP readings and measures the
+  effect of replaying recorded Touch of the Grave and Hammer of Wrath hits.
+
+## 2026-12-13: enemy health and death timing
+
+- Dungeon history records maximum HP, attacks, healing and killing blows for each enemy.
+- The offline gear and rotation comparisons share finite enemy HP. The joint search ranks total
+  damage taken per completed pull before threat and damage rates.
+- The enemy health audit checks the recorded damage and can replay casts from an intact export.
+
+## 2026-12-13: shield and mana simulation
+
+- Pull replays track Light's Fury and Templar's Bulwark separately across melee and spell damage.
+  The validation report also checks ending mana with recorded Shield Specialization refunds.
+- Priority simulations reconsider spells when mana covers the cost and reserve.
+- Dungeon history records paired shield grants and non-melee hits. The gear comparison uses the
+  level-weighted grant ratio when sampling blocks.
+- The joint search compares gear swaps, ability priorities and Bulwark timing in one simulation.
+
+## 0.5.70 (2026-12-13)
+
+- Crusader requires an elite, rare elite or world boss with a recorded median lifetime of at least 15 seconds.
+- Pack gear scores use cumulative pull durations and starting mana. Simulated blocks determine damage left
+  after blocking and whether Retribution Aura answers a block.
+- The gear comparison reports each stat's survival, threat and damage effects in both models.
+  The replay report compares observed error with simulated variation and separates pulls with other absorbs.
+
+## 2026-12-13: pack gear scores use the enemy of all recorded dungeon pulls
+
+- `build_item_scores.py` scores the 1, 2-4 and 5+ attacker profiles against the enemy level, swing damage, swing
+  rate and number alive that `pipeline/rotation_cumulative.py` takes from every dungeon pull in
+  `inputs/auto/dungeon-history.json` (`--history`), the same enemy the ability orders use. The export's own pulls
+  still supply the damage schools, the pull lengths and the starting mana. A named boss keeps its own pulls. The
+  report states each profile's sample.
+
+## 2026-12-13: an ability is dropped for damage taken only past the limit
+
+- The order choice measured its 2% damage-taken limit from the single least-damage order, so Holy Strike left the
+  5+ list for adding 0.6% (75.78 against 75.34 damage taken per second, for 3.5% more threat). The choice now
+  also keeps an ability when the order with it takes at most 2% more damage than the same order without it and
+  its threat net of mana is not more than 1% lower.
+
+## 2026-12-13: ability orders from all recorded pulls
+
+- Each pull size's order in `RotationData.lua` now comes from `pipeline/rotation_cumulative.py`. It simulates
+  the candidate orders on fight lengths, enemy counts and starting mana from every dungeon pull in the history,
+  weighted toward the current level, against the enemy level, swing damage and swing rate recorded near that
+  level. It replaces the order fitted to the newest run's pulls and the fixed 12, 20, 25 and 45 second fights.
+- The choice keeps the orders whose damage taken is within 2% of the least, then takes the most threat net of
+  mana. Unspent mana is valued at the share that carries into the next pull times Consecration's return on 2-4
+  attackers. Ties go to the order that keeps more abilities, then to less damage taken and an earlier Holy
+  Shield.
+- The Crusader opener is considered only for boss profiles, and its list reads in cast order: Seal of the
+  Crusader, Judgement, Seal of Fury, Swift Judgement.
+- Speed and Sustain plans choose among the plans whose prevention is within the same 2% of the most.
+- The rotation report gains a section with each band's sample, enemy, order, the cost of dropping each ability
+  and a consistency check. `dungeon-history.json` rows carry `level`, `swings` and `raw`; logs still on disk are
+  scanned again once.
+- [AGENTS.md](AGENTS.md) has an evidence section for rules and constants.
+## 0.5.69 (2026-12-13): less work per second in a pull
+
+- In a pull the rotation panel refreshed ten times a second. It now refreshes on an event (a cast, an aura change,
+  a new target, a changed attacker count), at the moment the next cooldown, seal, Holy Shield or Consecration timer
+  runs out, and otherwise four times a second. A countdown number or a change in what mana allows can show up to
+  0.25 s later than before. The advice rules are unchanged.
+- The ability choice and the attacker count no longer build functions and tables on every pass, and each spell's
+  usability is read once per refresh.
+- The mana recorder reads spell prices only when it saves a row (a changed flag or target, a cast, or a second
+  since the last row). The saved rows have the same format.
+- Buttons of the known action bars are looked for every 30 s once the addon has been loaded for a minute, not on
+  every bar check.
+- `tests/measure_scenarios.py` defines `C_Spell.IsSpellUsable` and sends power events in its pull, so the advice's
+  usability checks and the mana recorder are measured.
+
+## 2026-12-13: second cleanup pass
+
+- Ruff also checks for likely bugs (`B`, `PLE`) and for `noqa` comments that suppress nothing. Seven such comments
+  are removed.
+- Python dependencies have version ranges, and CI installs one minor version of ruff. A newer push to a branch
+  cancels the CI run in progress for it.
+- Removed: `rotation_observations.observed_costs`, which nothing called, and the copy of MidnightGatherLogger under
+  `docs/reference/`, an addon this project does not load or build.
+- The [repository standard](docs/repo-standard.md#addon-cost) records the addon's measured cost per scenario on
+  10 December and at 0.5.68 and asks a change to the per-refresh code to report it.
+
+## 0.5.68 (2026-12-13): the seal before the pull
+
+- Out of combat with a living enemy targeted and no seal up, the next ability is the profile's seal, then Judgement.
+  Since 0.5.60 the panel followed the list's in-combat order there, which put Consecration first on trash. Boss
+  targets already had the opening seal.
+- Before a trash pull the active seal is read from the player's buffs, so a seal cast before a reload counts.
+
+## 0.5.67 (2026-12-13)
+
+- Record spell affordability and mana prices during combat for comparison with native logs.
+  The rotation recommendations are unchanged.
+
+## 0.5.66 (2026-12-13)
+
+- Prep shows carried consumables and armor kits out of combat in every zone, even when solo.
+- Mithril Head Trout is included in food scoring. The panel also recognizes unlisted food whose tooltip promises Well Fed.
+- Open Missing consumables in the addon settings to see useful items absent from your bags, with budget picks listed first.
+
+## 0.5.65 (2026-12-13)
+
+- The rotation panel now updates the attacker count in the explanation and badge together.
+- Prep settings and help now cover outdoor groups. The panel skips a redundant bag count check when sorting reminders.
+
+## 2026-12-13 (mana audit)
+
+- The mana audit reuses events in combat log order for related calculations. Ruff checks the full module.
+
+## 0.5.64 (2026-12-13): an unused name removed
+
+- `RotationPanel.lua` no longer imports `secret`, which 0.5.63 left unused. No change in behavior.
+
+## 0.5.63 (2026-12-13): prep list outdoors in a group
+
+- The prep list (weapon oil, elixirs, food, armor kits) was built and shown only inside a dungeon or raid. It now also shows outdoors while you are in a group. Alone outdoors, and in a battleground or arena, it stays hidden.
+
+## 0.5.62 (2026-12-13): Rotation.lua split into seven files
+
+- `Rotation.lua` (3,595 lines) is now `Rotation.lua`, `RotationAdvice.lua`, `RotationProfile.lua`, `RotationButtons.lua`, `RotationBuffs.lua`, `RotationPanel.lua` and `RotationEvents.lua`, each under 700 lines. Every function moved unchanged; the files share names through `ns.rotation` ([addon design](docs/addon-design.md#rotation-display-rotationlua)). Nothing the addon shows or records changes.
+- Six new files need `tools\deploy.ps1` and one full game restart; `/reload` does not load new files.
+- In the mock, a minute of combat runs 27,480 hundred Lua instructions against 27,523 before, and 29,704 against 29,784 with the styled panel.
+
+## 2026-12-13: performance report sections from the pull simulator
+
+The addon is unchanged.
+
+- The performance report's "Encounter trials" and "Dungeon alternatives" now come from `model/pull_sim.py` through the new `pipeline/pull_alternatives.py`. On the recorded runs the pull simulator's threat was within 3.5% to 8.4% of the log per pull and the old engine's within 8.3% to 22.5% ([parser validation](docs/parser-validation.md)).
+- "Encounter trials" is the priority-order search of `pull_sim_report.py --advise` per encounter group. "Dungeon alternatives" plays the run in order with your recorded casts, the groups' picks and the mana-matched picks, carrying each plan's mana difference from pull to pull.
+- Removed with the old engine: `encounter_trials.py`, `dungeon_trials.py`, `adaptive_rotation.py` and their tests. The two sections no longer compare gear swaps, the Toughness to Anticipation point or the Seal of Wisdom plans; item scores, `talent_path.py --nearby` and "Single-target seal decisions" cover those.
+- On the Wailing Caverns export (33 pulls) the two sections take 43 s against 25 s before.
+
+## 2026-12-13: one talent tool
+
+The addon and the talent order it shows are unchanged.
+
+- `talent_optimizer.py` is removed. Its comparison of builds near the saved one is `talent_path.py --nearby MOVES`, with `--legacy-points` for the Legacy budgets. The builds are run in `talent_path.py`'s fights (1, 2 and 4 enemies at the export's median pull) with its fifteen modeled talents, in place of the recorded pulls with six.
+- `pipeline/talent_tree.py` holds the tree layout, point budgets, prerequisites and the list of nearby builds. `encounter_trials.py` reads the tree from it.
+- `talent_path.py` now requires the talent an arrow comes from (Holy Shield for Shieldsworn) and scales only item armor with Toughness when the export has item records. On the Zul'Farrak export the order to 60 is the same and each build's value moves by at most 0.3 Stamina.
+
+## 2026-12-13: repository standard, linters, shorter README
+
+Documents and tooling only; the addon and the scripts' results are unchanged.
+
+- [Repository standard](docs/repo-standard.md): where files go, what each document is for, what stays out of commits, and where the repository does not meet it yet.
+- `ruff check .` and `luacheck addon` run in CI (`pyproject.toml`, `.luacheckrc`). Removed the unused names they and vulture found in `model/` and `pipeline/`.
+- The README keeps status, layout, install and links. Its in-game sections are now the [user guide](docs/user-guide.md), its script sections are in [PC tools](docs/pc-tools.md#running-the-reports), and its notes on the first recorded runs are in [findings](docs/findings.md).
+- The handoff lists open work only: the paragraphs for builds 0.5.9 to 0.5.59 are reduced to the check each one asked for, and merged or settled entries are removed.
+- `.gitattributes` checks out `tests/fixtures/sv_v1_real.lua` with CRLF, which fixes two `test_mock_selftest` failures on Linux.
+
+## 0.5.61 (2026-12-13): Seal of Wisdom with hidden mana, rebuffs in combat, weapon oils
+
+- The client hides current mana in combat (secret in 20 of 20 saved pulls on 12 December), and the seal rule stopped without it, so Seal of Wisdom was never suggested. With mana hidden the panel now uses the per-spell "not enough mana" flag, which was readable in all 20: when full-rank Consecration or Holy Shield lacks mana against one attacker, or Holy Shield lacks mana in a pack, it suggests Seal of Wisdom and then Judgement, with the reason "Low mana: Wisdom, then Judgement". It does not when Judgement of Wisdom is already on the target, when a known time to live is under 8 seconds, or when Seal of Wisdom itself lacks mana. `/fpl rotation reads` lists `hidden_mana_seal`. Mock-tested only.
+- A Righteous Fury or blessing reminder that is due when a pull begins stays in combat, on the action bar and as a "Rebuff:" note, until you cast it. Any blessing cast ends the blessing reminder. Buffs are hidden in combat, so the addon goes by its last reading before the pull and your own casts.
+- `Workarounds.lua` records how the client answers calls that could stand in for hidden combat values (percent curves for mana and target health, cooldown flags, Hammer of Wrath's usable flag, seal auras by spell ID, three events). It reads once 3 seconds into each pull and on `/fpl rotation workarounds`, saves to `FPLRotationDB.workarounds`, and changes nothing the rotation display uses. `/fpl rotation marker` shows two test squares and `/fpl rotation sealsound` asks the client for a sound when the last seal ends. A new addon file: it needs a full game restart.
+- The prep list names a weapon oil from the PC's advice when the client says the main hand has no temporary enchant (`GetWeaponEnchantInfo`). With no answer from the client it names none. `advice_data.py` now writes the oils as a `weapon` group; sharpening stones and weightstones stay out because each fits only some weapon types. Whether the read works on Forever needs an in-game check.
+
+## 2026-12-13: fights whose damage is all absorbed are still scored
+
+Scripts and model only; the addon is unchanged.
+
+- When absorbs and block healing cover every hit of a profile's pulls, the model has no time to death and raised an error. `consumables.py` then wrote no consumable values and `build_item_scores.py` left the profile out. Both now score such a fight with a tenth of the incoming damage counted as getting through (`NET_FLOOR`, set from `FLOOR_SHARE` in the model; 0 and unused otherwise). Threat, damage and mana stats keep their value, so Wizard Oil is ranked on its spell power; survival weights there are a lower bound, and the gear report names the profiles scored this way. The tenth is an assumption, not a measurement.
+
+## 2026-12-13: tables and advice from a run near your level
+
+Scripts only; the addon is unchanged.
+
+- `fpl_refresh.py` builds the gear scores, the rotation orders, `AdviceData.lua` and `inputs/gear-plan.md` from the most recent run whose median attacker is within 5 levels of the character, and passes over up to six runs whose enemies are further below. A passed-over run still gets its performance report, and the refresh log names it. Item tooltips no longer score against a boss 20 levels below the character.
+- The addon keeps the last 300 pulls, so later pulls remove an older run from the save file. When no run within 5 levels is left there, the refresh uses the newest export of such a run kept in `inputs/auto/` at the character's level, with the worn gear of that export's snapshot, before it uses a run further below.
+- The outdoor pulls of one zone, with no gap over an hour, form a run under the same 5-level rule.
+- The tables pool pulls. To the run it builds from, the refresh adds the pulls of every other kept near-level export fought at the same character level, so a profile such as "1 attacker" is measured over all of them. The tables carry the zone of the newest run. If the pooled pulls do not score, the refresh uses the run alone and the log says so.
+- A near run whose tables would be measured over fewer than 15 pulls, pooled ones included, waits: the refresh takes the next near run with more and returns to the small one only when there is none. Before pooling, the refresh exports up to eight other runs at the same level so their pulls can be added.
+- A pull outside a dungeon no longer splits the dungeon's run in two.
+- Dungeon data comes before outdoor runs. Outdoor enemies of the same level hit for less than half as much as dungeon ones (105 against 250 before armor at level 46), which left block value worth nothing and the model without consumable values. The order is: a near dungeon run in the save file, a near dungeon run's kept export, a near outdoor run, a near run under 15 pulls, the newest run. Pooling joins dungeon runs with dungeon runs and outdoor runs with outdoor runs; an outdoor run's export is marked `selection.outdoor`.
+- `advice_data.py --kept FILE` stores the consumable groups of the last export that had values and uses them, for the same character within three levels, when the model has none for the current export. The refresh passes `inputs/auto/consumables-kept.json`.
+- A kept export from a lower character level is used when its enemies are within 5 levels of the current level; its tables are built with the character of that export's snapshot.
+
+## 0.5.60 (2026-12-13): the installed build and master in one version
+
+Two builds carried the number 0.5.7: master's, with the talent line, and the one installed on the PC, with
+`/fpl gear`, which went on to 0.5.59. This version holds both. The entries of both follow below.
+
+### In game
+
+- The Consecration macro button has no green border. It gets the same highlight as every other button, with SHIFT
+  or CTRL over it for ranks 1 and 2.
+- Out of combat with a living enemy targeted, the next ability's buttons are highlighted beside the missing
+  self-buffs. With no enemy targeted only the self-buffs are highlighted.
+- In a pull the panel has a grey note that says what set the list and the objective, such as
+  "3 attackers   Threat: default" or "1 attacker   Sustain: mana for the next pull". Compact mode hides it.
+- In a party, a red note names an enemy that attacks a party member while the client says you are not tanking it:
+  "Not on you: Sandfury Witch Doctor   Target it, Judgement". It counts enemies with a nameplate other than your
+  target, shows a count when the name is hidden or there are several, and shows nothing when the tanking flag is
+  hidden. The addon does not change your target. Mock-tested only.
+- The rotation panel shows the talent line and reads the PC's consumable advice (`AdviceData.lua`) beside the
+  0.5.59 panel. The prep list shows only consumables that are in the bags, as in 0.5.59, so the PC's advice
+  chooses and orders the lines and an advised consumable that is not in the bags gets no line.
+
+### On the PC
+
+- The background refresh builds `AdviceData.lua` and `inputs/gear-plan.md` after the rotation table and publishes
+  them with the other tables of the same build. A failure or a timeout in either step leaves its last output in
+  place and holds back nothing else.
+- The gear model uses master's measured values (enemy swings from behind, Holy Shield and Redoubt at 30% against
+  attackers in front, 1.11 damage spikes per block) together with the installed build's Redoubt proc chance,
+  target Holy resistance and rotation deltas. `build_item_scores.build` takes `adjust_fight` and the overlap
+  arguments.
+
+## 0.5.59 (2026-12-12)
+
+- Separate zero-threat tanking changes in `/fpl threat` and show both readings around each same-target loss in dungeon reports.
+
+## 0.5.58 (2026-12-12)
+
+- Recheck tanking on threat changes before the next party trend sample. Report which tanking flags and threat amounts were readable and how the addon detected lost threat.
+
+## 0.5.57 (2026-12-12)
+
+- Recommend threat recovery when the player is not tanking and a party member is, even with zero or unreadable threat amounts. Clear pending Wisdom holds on target changes and when hiding the panel.
+
+## 0.5.56 (2026-12-12)
+
+- Keep a confirmed Wisdom hold through a brief health trend reset. Avoid repeating Wisdom or Crusader setup on the same identified enemy after a successful Judgement.
+
+## 2026-12-12
+
+- Cap each possible Wisdom return before averaging cast outcomes. Show gross and retained Wisdom mana separately in gear comparisons.
+- Compare Wisdom returns with first-tick Consecration damage, misses and missing observations on judged enemies.
+- Compare Consecration mana returns with predictions for multiple enemies affected by Judgement of Wisdom. Keep these casts separate from single-target calibration.
+
+## 0.5.55 (2026-12-12)
+
+- Preserve the original Consecration rank and modifier for paired casts. Show the paired rank, latest recommendation and actual cast in combat diagnostics and the accuracy report.
+
+## 0.5.54 (2026-12-12)
+
+- Use Holy Shield's readable cooldown for the Consecration reserve after a reload. Check insufficient mana on higher ranks even when the plan limits Consecration to Rank 1.
+
+## 2026-12-12
+
+- Check recorded Judgement pairs against mana before either cast, including the timed Holy Shield reserve for Consecration.
+- Compare full recorded schedules under different spirit recovery timings when replay misses an affordable instant cast.
+- Break down mana disagreements on recorded casts by time between payments in the dungeon performance report.
+- Use discounted mana costs at aura interval boundaries when repeated payments in the same recording confirm the spellbook cost. Reuse matched timelines for gear and seal reports.
+- Weight aura scores for each active attacker count by elapsed time and estimate starting mana from recent combat log readings.
+
+## 0.5.53 (2026-12-12)
+
+- Use measured incoming swing rates for aura recommendations at each observed trash pack size. Recheck the aura when the count changes within the same rotation profile.
+
+## 0.5.52 (2026-12-12)
+
+- Show a steady green border inside the recommended Consecration macro button alongside its animation and any SHIFT or CTRL hint.
+
+## 2026-12-12
+
+- Estimate simultaneous attackers for trash gear scores from time in combat. Show average and peak counts and time with multiple attackers in the gear report.
+
+## 0.5.51 (2026-12-12)
+
+- Use overlapping attacker lifetimes for gear scores on boss pulls with adds. Estimate in-combat aura effects from each observed attacker count before the boss dies.
+
+## 0.5.50 (2026-12-12)
+
+- Use boss-specific aura scores during a fight with adds when the measured attacker count matches. Keep the pack rotation and return to normal pack aura advice after the encounter.
+
+## 0.5.49 (2026-12-12)
+
+- Score single bosses, boss kills with adds and other boss pulls separately for gear, aura and blessing comparisons. Show the sample size and duration even when survival weights are unavailable.
+- Include all recorded variants when searching for a boss by name with `/fpl gear`.
+
+## 2026-12-12
+
+- Keep mixed encounters in dungeon replays while excluding them from single-boss duration and spending estimates. Exclude changed final profiles from duration calibration.
+
+## 0.5.48 (2026-12-12)
+
+- Use the remaining attacker count after a boss encounter ends. Keep the boss profile in the pull recap and PC diagnostics when combat continues.
+
+## 0.5.47 (2026-12-12)
+
+- Ignore named boss profiles from a different dungeon and player names that resemble a boss. Keep the prep list without applying another dungeon's item values. Clear cached opening choices and mana samples when changing zones.
+
+## 2026-12-12
+
+- Recheck alternative spell orders at each simulated input delay and compare their threat, prevention and mana on pulls withheld from order selection.
+
+- Test the selected rotation order with 250 ms and 500 ms between priority spell starts. Report changes in threat, prevention, cast count and ending mana.
+
+## 0.5.46 (2026-12-12)
+
+- Separate paired casts that arrive after 500 ms and within one second. Compare both timing ranges with consecutive native spell successes in the dungeon report.
+
+## 0.5.45 (2026-12-12)
+
+- Compare paired recommendations with successful casts in `/fpl rotation reads` and the PC accuracy report. Record the profile, first spell and delay to the other spell.
+
+## 0.5.44 (2026-12-12)
+
+- Keep the next global cooldown available for a higher-priority spell when the addon cannot confirm a pair with Judgement.
+
+## 0.5.43 (2026-12-12)
+
+- Allow two paid highlights with hidden mana when usable full-rank Consecration covers both verified spell costs and any Consecration reserve.
+
+## 0.5.42 (2026-12-12)
+
+- Keep Consecration rank limits after learning a new rank. Explain a missing downrank button or an outdated normal macro rank on the rotation panel.
+
+## 0.5.41 (2026-12-12)
+
+- Suggest Shift-click or Ctrl-click for a Consecration rank when the corresponding number-row shortcut is bound to another action.
+
+## 2026-12-12
+
+- Preserve the full five-second spirit delay for an opening payment at time zero. Compare periodic recovery in the dungeon report and support optional periodic timing in recorded replays.
+
+- Check whether mana differences at paid casts persist into the next reading using comparable casts in the same pull.
+
+- Compare mana readings at paid casts with earlier readings under the same regeneration rule in the dungeon report.
+
+- Split mana recovery differences at the readings around five seconds after each payment in the dungeon report.
+
+- Compare affordable Consecration ranks in the dungeon report when reserving mana for Holy Shield only if it is ready or due within five seconds.
+
+- Keep gear scores and rotation orders together when the newest run lacks a matching reference. Try older runs for both tables and keep the newest performance report.
+
+- Restarting the watcher retries a save that failed all three refresh attempts. Successful saves and saves without usable runs still stay handled across restarts.
+
+## 0.5.40 (2026-12-12)
+
+- Compare the party threat warning with unchanged and signed trend forecasts on the same pulls. Keep live aggro priorities unchanged.
+
+## 0.5.39 (2026-12-12)
+
+- Compare readable Consecration casts with recent recommended ranks, modifiers and button matches in `/fpl rotation reads` and the accuracy report.
+
+## 2026-12-12
+
+- Show simulated Consecration casts beside each rank limit, opening mana percentage and objective in the rotation comparison.
+
+## 0.5.38 (2026-12-12)
+
+- Simulate the next trash pull's mana reserve when choosing Consecration ranks in Sustain with readable mana. Keep the five-second Holy Shield reserve in both simulations.
+
+## 0.5.37 (2026-12-12)
+
+- Save the opening mana plan and a full-mana comparison for the same objective. Compare their ending mana errors and show button matches in the accuracy report.
+
+## 0.5.36 (2026-12-12)
+
+- Simulate encounter objectives at 25%, 50%, 75% and full starting mana. Select a plan from the opening reading or a recent pre-pull reading.
+
+## 0.5.35 (2026-12-12)
+
+- Simulate Speed, Sustain and Survival at the encounter's median duration when two comparable pulls are available. Use generic plans outside the matching zone, level or attacker band.
+
+## 0.5.34 (2026-12-12)
+
+- Preserve Consecration macro highlights for explicit lower ranks after learning a higher one. Show the mapped ranks and any outdated normal press in `/fpl rotation check 1`.
+
+## 2026-12-12
+
+- Estimate how alternative Holy Strike timing changes rank 1 Iron Creed coverage on recorded melee swings.
+- Compare physical damage with and without Iron Creed against the same attacker at the same armor in the dungeon report.
+- Compare logged Iron Creed uptime and damage coverage against six seconds after each Holy Strike in the dungeon report.
+- Use matching armor readings without Inspiration when available. Keep the percentage estimate for unmatched or contradictory snapshots.
+- Recognize the temporary Iron Creed aura during character export without applying a permanent damage reduction.
+- Recognize Windfury Totem rank 3 and account for Inspiration in the group armor adjustment.
+
+## 0.5.33 (2026-12-12)
+
+- Repeat the Consecration macro modifier in the rotation panel. Record whether a recommended rank matched a button in `/fpl rotation reads`.
+
+## 2026-12-12
+
+- Parse Well Fed attack power without treating the experience bonus from kills as an unknown combat effect.
+
+## 0.5.32 (2026-12-12)
+
+- Compare casting a missing blessing with starting already buffed. Speed, Threat and Sustain account for the initial mana payment when all learned options have comparable samples.
+
+## 0.5.31 (2026-12-12)
+
+- Compare learned blessings in the encounter gear report. Use matching rank effects for Speed, Threat and Sustain even when survival weights are unavailable.
+
+## 0.5.30 (2026-12-12)
+
+- Highlight macros when the action bar returns a spell ID. Look up the macro by its button text for Consecration rank hints and skip item macros.
+
+## 0.5.29 (2026-12-12)
+
+- Use matching character, level, zone and encounter weights for blessing recommendations. Fall back to Kings, Might and Wisdom in that order when weights are missing.
+
+## 0.5.28 (2026-12-12)
+
+- Show active and configured actions for a key and its Shift and Ctrl combinations with `/fpl rotation check 1`. No bindings are changed.
+
+## 0.5.27 (2026-12-12)
+
+- Recognize Consecration macro highlights with an explicit final rank matching the highest learned spell.
+- Show and save “Count unknown” when no attacker count is available. Keep manual profile choices and known bosses separate from the fallback order.
+
+## 2026-12-12
+
+- Compare three spirit recovery adjustments with native mana readings in the dungeon report.
+- Recover Warchief's Blessing mana from its saved tooltip when a later snapshot lacks the buff and all matched party pulls confirm the spell ID.
+- Compare native and replay mana against instant cast costs and Consecration rank thresholds before any earlier replay failure.
+- Check mana recovery between native readings independently of estimated spell costs.
+- Use the regeneration reading from the character snapshot associated with each pull when available.
+- Compare mana recovery between payments on either side of the five-second rule using native balances and logged returns.
+
+- Stop estimating extra shield refunds after an early recorded removal at one remaining charge when the cast time matches.
+- Show recorded Consecration ranks and compare the mana and threat effects of downranking the final cast of each pull.
+
+## 0.5.26 (2026-12-12)
+
+- Reserve Holy Shield mana in the model and the addon when its cooldown ends within five seconds. Honor an all-fight reserve when the selected shared priority requires one.
+- Skip a Consecration rank when the client reports a mana shortage on a higher rank and the lower rank plus reserved mana would cost at least as much.
+
+## 0.5.25 (2026-12-12)
+
+- Keep the last nonempty attacker count for the pull recap. Report peak attackers, stance visibility, spell mana checks and Consecration macro highlights separately.
+
+## 0.5.24 (2026-12-12)
+
+- Show SHIFT or CTRL on the highlighted Consecration macro when its modifier selects the recommended rank.
+
+## 2026-12-12
+
+- Count the total Stamina on the Ogre Dominance aura tooltip once. Apply the stack count only to the per-stack fallback.
+- Start the timed search with the best eligible sequence from all tested priorities on each pull. Show how much damage the shared priority and timed search each prevent compared with recorded casts.
+- Use the pull's measured haste state for modeled Hammer of Wrath casts and missing cast starts. Recorded start and completion times still take precedence.
+
+## 0.5.23 (2026-12-12)
+
+- Retain the selected opening Judgement on contact. Require nearby estimates to agree before changing seals.
+- When mana is hidden, pair individually usable spells only if one is free. Preserve the recommended Consecration rank limit.
+- Clear stale button mappings on page changes and retain a verified aura reminder through a brief gap in precombat readings.
+- Ignore dead targets and retain confirmed threat loss when other party members have missing readings.
+- End Crusader bonuses when the target dies or loses the debuff. Exclude Holy Strike while disarmed and account for cast starts in carried cooldowns.
+- Apply verified post-payment mana gains in replay. Report closely spaced Wisdom returns separately from calibration.
+- Serialize refreshes, detect changed saves during generation and retain backups when rollback fails.
+- Compare Crusader against keeping active Fury. Require model support for Wisdom at low mana.
+- Apply measured melee haste to each replay and use exact cooldown times in encounter trials.
+- Account for payments between pulls, drinking and recovery after death in dungeon estimates.
+
+## 0.5.22 (2026-12-12)
+
+- Simulate opening seals at different starting mana levels. Retain the prepared seal on contact when mana becomes hidden.
+- Evaluate priorities at actual cooldown and cast completion times. Use paired native starts and successes for measured Hammer of Wrath durations.
+- Keep weapon speed and spell haste separate. Check whether a proposed Wisdom or Crusader strategy actually judged its chosen seal.
+- Compare Wisdom probability estimates on the same held-out opportunities and separate evidence by weapon for Seal of Wisdom.
+- Preserve usable gear comparisons when another candidate has no finite survival score. Account for set bonuses and unique equipment groups in bounded searches.
+- Skip bag scans with Prep disabled and preserve readable consumables when another bag slot is restricted.
+
+- Count enemies attacking the player when threat is hidden and deduplicate targets across party members and nameplates.
+- Check the cost of Judgement before suggesting a pre-pull seal. Pause that recommendation during casts.
+- Pair emergency Holy Shield and urgent Judgement with compatible ready abilities. Share cooldown readings between the highlights and countdowns.
+- Keep aura suggestions and action highlights when unrelated buff sources or spell names are hidden. Recompute aura values after a rank upgrade.
+- Exclude other targets' Judgements from replay. Resolve numerical ties in objective scores before comparing secondary benefits.
+- Reconcile logged mana changes against consecutive readings and check defensive effects against player and equipment evidence. Report repeated rotation changes and five-second damage windows.
+
+## 0.5.21 (2026-12-12)
+
+- Remember Crusader and Wisdom Judgement timers separately for each identifiable target. Clear an unidentifiable target's timer when changing targets.
+- Compare opening seals using the boss's isolated lifetime when available.
+
+## 2026-12-12
+
+- Recognize Gelihast in Geilhast encounter kills when the log omits the unit death. Only assign an encounter end to a single matching creature.
+
+## 0.5.20 (2026-12-12)
+
+- Use each rotation objective's mana cost when an enemy has a kill history. Compare opening mana forecasts with the same recorded pulls even when the client hides current mana.
+
+## 0.5.19 (2026-12-12)
+
+- Compare lower Consecration ranks in rotation objectives. Apply the mana reserve to the selected rank and display the rank beside Consecration in paired recommendations.
+- When mana is hidden, use a cheaper rank if the client reports insufficient mana for the intended rank and confirms the cheaper spell is usable.
+
+## 0.5.18 (2026-12-12)
+
+- Estimate unseen gear from the displayed item and encounter weights, including convertible ratings. List omitted stats and effects. Preview Cursed Murloc Eye and Satchel of Potions separately from owned gear.
+
+## 0.5.17 (2026-12-12)
+
+- Keep valid encounter aura scores when a hypothetical resistance rank would prevent all remaining damage.
+- Compare learned auras by damage, threat and net damage prevented per second. Use those comparisons for manual Speed, Threat and Survival recommendations in the matching zone.
+
+## 0.5.16 (2026-12-12)
+
+- If no aura is active and the fight has no usable aura scores, highlight Retribution Aura, then Devotion Aura. Skip auras already supplied by another paladin.
+- Check readable stance buttons when the client hides buffs, including when an aura is toggled off in combat.
+
+## 0.5.15 (2026-12-12)
+
+- Show the current cast or channel while the client exposes its name. Pause rotation highlights during the cast and keep the aura reminder visible.
+- Check Hammer of Wrath affordability at cast start, then deduct mana and restart the five-second rule at success. Compare replay and recorded mana at success in the dungeon report.
+- Score ending mana using readings within one second of the pull boundaries. Exclude final readings that precede a spell payment or a later logged gain.
+- Carry the time until spirit regeneration resumes across consecutive pulls and drinking breaks.
+
+## 2026-12-12
+
+- List recent account-wide combat API readings separately from character-specific forecasts, including fights outside the modeled dungeon.
+- Apply Warchief's Blessing to the global cooldown after Seal of Wisdom. Account for the pre-pull seal's own cooldown and mana payment when comparing openers.
+- Show how often the client exposed mana, targeting, aura and cast information for recent advisor forecasts in the accuracy report.
+
+- Score Cursed Murloc Eye on landed attacks and spell hits. Weight its extra Shadow damage by the share of hits on recognized Murlocs in each encounter.
+
+## 0.5.14 (2026-12-12)
+
+- Keep the opening forecast and the first revised duration estimate when a pull grows. Record the opening profile, raw duration, expected spend, level, peak count and uncertain readings.
+- Match advisor forecasts to recorded fights and compare projected ending mana with native mana samples. Test duration corrections on later log sessions before using them in the addon.
+
+## 0.5.13 (2026-12-12)
+
+- Highlight the recommended aura on Blizzard and EllesmereUI stance buttons and update the glow on stance changes.
+- Search complete gear sets from equipped gear, bags and the last bank scan. Filter `/fpl gear` by objective and encounter. Report limited searches and retain damage, threat and mana comparisons where survival weights are unavailable.
+
+## 0.5.12 (2026-12-12)
+
+- Targeting a known boss previews its opening seal and Judgement before combat. The model compares pre-casting Crusader and Fury at full mana.
+- Highlight compatible off-GCD and on-GCD casts together. Keep the aura switch reminder during combat until the switch is observed.
+- Count the target separately when it differs from every engaged plate. Check who an enemy is attacking when plate threat is hidden and mark uncertain counts.
+- Add Auto, Speed, Sustain, Threat and Survival to rotation settings. The simulator compares cast priorities for damage, mana spending and damage prevention.
+- Show follow-up casts, cooldowns, historical enemy lifetime estimates, projected ending mana and party threat when the required readings are available. Record advisor mana forecasts for comparison with pull outcomes.
+
+## 0.5.11 (2026-12-12)
+
+- Prep shows only items in your bags and hides when none apply. All available reminders appear by default.
+- Drag the bottom-right corner vertically to change the number of prep rows, or rotation rows when there are fewer than two prep items. Horizontal dragging still sets the width.
+
+## 0.5.10 (2026-12-12)
+
+- The rotation panel follows the current attacker count and saves the peak for the pull report. It distinguishes single trash, single bosses, 2-4 mobs and 5+ mobs. The generator models missing profiles from the character export.
+- Boss profiles match encounter IDs, creature IDs and names. An unidentified boss uses the generic single-boss profile.
+
+## 0.5.9 (2026-12-12)
+
+- The rotation panel checks mana, suggests learned Consecration ranks and estimates remaining target lifetime. Party threat readings can change the suggested cast.
+- Dungeon reports compare consecutive pulls with and without extra drinking and track prediction errors. The addon saves paired forecasts and observations in FPLRotationDB.
+
+## 2026-12-12
+
+- The watcher builds a cross-dungeon accuracy report and enemy profiles from recorded pulls. Dungeon reports compare full sequences of simulated gear, talent and rotation alternatives with paired uncertainty estimates.
+- Rotation replay restores Warchief's Blessing mana income on confirmed party pulls and keeps observed Holy Shield refunds for matching casts even when expected charges ran out earlier.
+- Dungeon reports compare adaptive Fury, Consecration delays and lower ranks, and single-target Wisdom strategies against a fixed Fury schedule. The simulator shares attack rolls across plans and samples Wisdom mana returns during each fight.
+- The watcher measures defensive talents, Krol'dok set effects, Shadow Oil and Satchel of Potions from native logs.
+- Dungeon reports show a mana ledger and paired encounter simulations for the equipped character, gear swaps and an eligible talent change.
+
+## 0.5.8 (2026-12-11)
+
+- Dungeon and rotation reports compare seal and Judgement choices by mana and target lifetime. The rotation panel uses the exported single-target recommendations when combat readings are available.
+
+## 2026-12-11
+
+- The watcher fits Wisdom probabilities from saved combat logs and checks each session against predictions from earlier ones. Formula rotations and gear comparisons estimate mana from attacks and casts. The proc model supports fixed probabilities, procs per minute and shared cooldowns.
+
+- The dungeon report compares the highest threat found with a sequence that also preserves the replay's ending mana. It shows time to the next recorded pull and the casts needed to save mana.
+
+- The PC talent optimizer compares nearby Paladin builds across recorded dungeon pulls and projects class point budgets from Talented.
+
+- Native pull records and model exports now track player debuffs and other players' and pets' effects on enemies. The performance report summarizes them by pull and shows timing, stack changes, casters, targets and overlapping hits.
+
+- Rotation replay and search use shorter global cooldowns for six spells when a pull starts with Warchief's Blessing. This includes lower Consecration ranks and cooldowns still active at the start of combat.
+
+- The background refresh writes a post-dungeon performance report with recorded damage, mana, tanking samples and casts. It compares individual pulls with timed alternatives and flags replay conflicts.
+
+## 0.5.7 (2026-12-11), the build installed on the PC: gear swaps
+
+- `/fpl gear` and the PC report show the best one or two gear swaps from saved bags and bank for each encounter. They list changes in time to death, threat and Stamina equivalents, along with set bonuses gained or lost.
+
 ## 2026-12-11: upgrade plan in the background refresh
 
 Scripts only; the addon is unchanged.
@@ -64,7 +1055,7 @@ Scripts and model only; the addon is unchanged. `docs/parser-validation.md` has 
 - The simulator's comparison with the logs is taken again with these attackers: Zul'Farrak threat 1.0% high, melee
   damage taken 1.3% low, mana at the end 0.2% low.
 
-## 0.5.7 (2026-12-11): talent line and the PC's consumables in the prep list
+## 0.5.7 (2026-12-11), master: talent line and the PC's consumables in the prep list
 
 ### In game
 
@@ -418,14 +1409,14 @@ and allocates 824 KB instead of 949 KB. These are mock counts, not frame time on
 ## Local rotation model (2026-12-09)
 
 - Replayed 277 recorded casts in 16 Zul'Farrak pulls. The local simulator now compares the recorded buttons with a shared encounter priority and with a timed search that keeps the recorded defensive requirement and utility casts.
-- The search models separate Judgement cooldowns, Holy Shield charges, all three learned Consecration ranks, execute windows, incoming swings, incapacitation, spell costs, pre-pull state and conditional mana returns. The [rotation comparison](README.md#rotation-comparison) includes commands for the original level-47 sheet and the current level-48 projection.
+- The search models separate Judgement cooldowns, Holy Shield charges, all three learned Consecration ranks, execute windows, incoming swings, incapacitation, spell costs, pre-pull state and conditional mana returns. The [rotation comparison](docs/pc-tools.md#rotation-comparison) includes commands for the original level-47 sheet and the current level-48 projection.
 - The health-per-Stamina fit now omits a Stamina value when snapshots at that value disagree on health after known buffs are removed. The later level-48 recordings exposed a 300-health discrepancy at equal Stamina. The remaining measurements give 15 health per Stamina.
 
 ## 0.4.0 (2026-12-09)
 
 - Bag and item-link tooltips display the best legal equipped-slot comparison for each encounter. The first local cache scores nine bag items for Gahz'rilla and three groups of non-boss pulls with one, 2–4 and 5+ attackers. The scores project the level-48 loadout into Zul'Farrak combat recorded at level 47.
 - The model reruns each saved swap with the encounter's attack rate, damage mix, enemy stats, mana and durations. Tooltip comparisons check item variants, equipment, talents and character level. New plain-stat items can show approximate scores before a bag scan. Set thresholds, unknown effects and hit-cap assumptions are identified when they affect a comparison.
-- The [score builder and install instructions](README.md#encounter-gear-scores) cover regeneration after a run. Personal score data stays on the local machine.
+- The [score builder and install instructions](docs/user-guide.md#encounter-gear-scores) cover regeneration after a run. Personal score data stays on the local machine.
 
 ## 0.3.3 (2026-12-09)
 

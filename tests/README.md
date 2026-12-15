@@ -22,8 +22,9 @@ expects.
 | `test_model_modes.py` | Tests for the model's `--inputs`, `--char`, `--per-pull` and `--gear` modes (`model/model_modes.py`): merging an inputs file over the model's numbers, Righteous Fury's bonuses as inputs, per-pull averaging and the pulls left out, the model's `swaps` reruns, the general-purpose weights, item comparisons (rings against each worn ring, the model's own pick, lost hit, empty slots, enchants on both items, set bonuses lost or turned on, weapon swaps, slots it can't handle, the bank's scan date), and that the model with no arguments prints `fixtures/model_default_output.txt`. |
 | `test_threat_join.py` | Tests for `pipeline/threat_join.py` on a made-up combat log and pull: reading the addon's samples, which log line lands in which interval, the target's GUID taken from the log when the game hid it, the time shift, the single-ability summary and the CSV. |
 | `test_item_scores.py` | The tooltip score module (`ItemScores.lua`) in the mock: score lines, staleness checks, approximate estimates, equipped-item values and the cases that show no lines. |
-| `test_rotation_display.py` | The rotation display (`Rotation.lua`) in the mock, including the aura glow. Whether the Forever client gives plain spell IDs, cooldowns and nameplate threat in combat is what the per-pull `reads` record shows in game. |
+| `test_rotation_display.py` | The rotation display (`Rotation.lua` and its six parts, `harness.ROTATION_FILES`) in the mock, including the aura glow. Whether the Forever client gives plain spell IDs, cooldowns and nameplate threat in combat is what the per-pull `reads` record shows in game. |
 | `test_rotation_frame.py` | The styled rotation panel (`RotationFrame.lua`) in the mock. The mock stores what the view sets and draws nothing, so the look needs a check in game. |
+| `test_workarounds.py` | The workaround checks (`Workarounds.lua`) in the mock: how a missing call, a hidden answer, a plain answer and an error are recorded, the counts kept during a pull, the marker and the seal sound request. The mock lacks the curve, duration-object and aura-sound calls, so the answers that matter come from the game. |
 | `test_options.py` | The settings page (`Options.lua`) and the minimap launcher (`Launcher.lua`), with a prelude standing in for the Settings API and the minimap, which the mock lacks. |
 | `test_settings_coverage.py` | Every setting on the settings page has a `/fpl` command, a control, a tooltip and a default that a fresh install reads. |
 | `test_load_order.py` | Every `.toc` file loads in order, and the commands, panel, tooltips and launcher run without a Lua error with no PC tables, empty ones, older formats and wrong types. |
@@ -36,6 +37,10 @@ expects.
 | `test_gear_plan.py` | `pipeline/gear_plan.py`: scores averaged over the recorded pulls, totals per place (best item per slot, one for a worn set), the upgrade order per slot, the report's tables and summary line, and the places and drop chances in `config/candidates/levels_48_60.yaml`. |
 | `test_ability_formulas.py` | `model/ability_formulas.py` and `pipeline/rotation_theory.py`, with no SavedVariables or logs. |
 | `test_pull_sim.py` | `model/pull_sim.py` and `pipeline/pull_sim_report.py`: the simulator's rules one at a time, its long-run block and Reckoning rates against the rate model, the replay of a hand-made recorded pull, and the priority order ranking. With the local Zul'Farrak export, SavedVariables and log it also checks the replay against the log; without them that test skips. |
+| `test_incoming_healing.py` | The group's healer in `model/pull_sim.py` (its thresholds, cast, Renew and mana, health tracking, unchanged runs without one) and `pipeline/incoming_healing.py`'s samples, log values, replay and fit on hand-made rows. |
+| `test_grave_hammer.py` | Touch of the Grave and Hammer of Wrath in `model/pull_sim.py`: the drain's chance, cooldown, damage and heal, the cast's cost, cooldown, swing timer and missing avoidance, and the check that decides whether Hammer of Wrath stays in an order. |
+| `test_sim_errors.py` | `pipeline/sim_errors.py` on made-up rows: creature ids, group labels, z from summed variances, hidden blocks per enemy, the list of disagreements, and the simulator's per-enemy swing record adding up to the pull's counts. |
+| `test_enemy_profiles.py` | `pipeline/enemy_profiles.py`: the likelihood rule that names a dual wielding enemy, sessions left out of the decision, history rows without miss counts, the simulated enemy's 19 points of extra misses, reading a made-up combat log, kind profiles shrunk by sample, the held-out check, and the kind set on history rows. |
 | `test_talent_path.py` | `pipeline/talent_path.py`: talent rows and per-rank numbers from the saved tree, which points are open, the search on made-up build values (a closed row reached as early as the points allow, a talent that pays at its last rank, points already free, the weight of the last build), and the talents' effects on a made-up character through the simulator. |
 | `test_consumables.py` | `pipeline/auction_prices.py` on a made-up Auctionator file (CBOR strings, Lua escapes, realms, older formats) and `pipeline/consumables.py` on the model's default character: every entry of `config/consumables.yaml` is valued, prices per application and per hour, and the buying order. |
 | `test_advice_data.py` | `pipeline/advice_data.py`: when a kept talent order is reused or searched again, the consumable groups the addon can check and the item each would buy within the budget, and the whole script with the export, the search and the model replaced (the table loads in Lua; one failed half still writes the other). |
@@ -49,9 +54,10 @@ expects.
 | `test_resistance.py` | Resistance in the model: it scales the logged magic damage of its school by the change in the average resisted. |
 | `test_target_effects.py` | Effects on the target: `fpl_export`'s aura tracking on mobs, the hits left out of the damage values, and `pipeline/target_effects.py`'s survey. Also the log scan's mark on swings taken under Iron Creed's aura. |
 | `test_fpl_refresh.py` | `pipeline/fpl_refresh.py`: choosing the run and the reference export, installing the tables, the upgrade plan step, and the watcher's retries, step timeouts and file-error guards. |
+| `test_fpl_service.py` | `pipeline/fpl_service.py`: the fast-forward on temporary git repositories, its undo when the fast tests fail, local changes and commits that stop an update, the refresh lock, the installed-addon comparison, the game's process names and the watcher's restart delays. |
 | `test_docs_flags.py` | Every command-line flag of a pipeline script is described in `docs/pc-tools.md` under the heading that names the script. |
 | `test_import_paths.py` | The pipeline and model modules the tests import come from this checkout. |
-| `local_data.py` | Where tests that read recorded data find the SavedVariables (`inputs\sv-pinned\` first), and the skip message when a snapshot they need is slimmed. |
+| `local_data.py` | Tests use `inputs\sv-pinned\` first. The Zul'Farrak rotation comparison also checks `inputs\sv-backup\ForeverProtLogger*.lua` for one save containing both complete snapshots with matching IDs, hashes and character GUID. |
 | `checkout_paths.py` | Puts this checkout's `tests/`, `pipeline/` and `model/` first on the import path; test modules that import pipeline or model code import it first. |
 | `measure_cost.py`, `measure_scenarios.py` | Not tests: scripts that count the addon's Lua work and allocation in the mock, run as `.venv\Scripts\python.exe tests\measure_cost.py`. |
 | `fixtures/sv_v1_real.lua` | A real schema-1 SavedVariables file written by the client. |
@@ -67,7 +73,10 @@ python -m venv .venv
 .venv\Scripts\python -m pip install -r pipeline\requirements.txt -r tests\requirements-test.txt
 ```
 
-Run the suite from the same directory.
+Run the suite from the same directory. For the [lint checks](../docs/repo-standard.md#linting-and-tests),
+install Ruff with `.venv\Scripts\python -m pip install ruff` and put
+[`luacheck.exe`](https://github.com/lunarmodules/luacheck/releases) in `.venv\Scripts`.
+Run `.venv\Scripts\ruff check .` and `.venv\Scripts\luacheck addon` from the repository root.
 
 ```powershell
 .venv\Scripts\python -m unittest discover -s tests -v

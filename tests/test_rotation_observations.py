@@ -41,11 +41,91 @@ def row(seconds, event, source, target, spell=(), advanced=(), suffix=()):
     return f"12/10/2026 12:00:{seconds:06.3f}-5  " + ",".join(map(str, fields))
 
 
-def adv(guid, *, health=700, mana=700, cost=0):
-    return (guid, NULL, health, 1000, 0, 0, 10, 0, 0, 0, 0, mana, 1000, cost, 0, 0, 0, 0, 47)
+def adv(guid, *, health=700, maximum=1000, mana=700, cost=0):
+    return (guid, NULL, health, maximum, 0, 0, 10, 0, 0, 0, 0, mana, 1000, cost, 0, 0, 0, 0, 47)
 
 
 class RotationObservations(unittest.TestCase):
+    def test_only_unambiguous_observations_for_real_attackers_reach_the_export(self):
+        other = MOB + "0"
+        rows = [dict(creature_types={MOB: "Undead", other: "Beast", ME: "Demon", "bad": "Giant"}), {}]
+        native = dict(attackers={MOB: {}, ME: {}, "bad": {}})
+        self.assertEqual(observations.fe.creature_types(rows, native), {MOB: "Undead"})
+        for conflict in (False, "Demon", "<secret>", "", []):
+            rows[1] = dict(creature_types={MOB: conflict})
+            self.assertEqual(observations.fe.creature_types(rows, native), {})
+
+    def test_hammer_uses_the_players_enemy_debuff_and_not_the_parallel_self_buff(self):
+        spell = (5589, "Hammer of Justice", 2)
+        lines = [row(1, "SPELL_AURA_APPLIED", ME, ME, (1324516, spell[1], 2), suffix=("BUFF",)),
+                 row(1, "SPELL_AURA_APPLIED", ME, MOB, spell, suffix=("DEBUFF",)),
+                 row(2, "SPELL_AURA_APPLIED", ALLY, MOB, spell, suffix=("DEBUFF",)),
+                 row(3.5, "SPELL_AURA_REMOVED", ME, MOB, spell, suffix=("DEBUFF",))]
+        saved = dict(log=LOG, index=1, start="2026-12-10T12:00:00.000", zone="Dungeon")
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / LOG
+            path.write_text("\n".join(lines), encoding="utf-8")
+            pairs = [(saved, dict(duration_s=5, attackers={MOB: dict(name="Target")}))]
+            trace = observations.extract_timelines(pairs, {"character": {"guid": ME}}, [path])[LOG, 1]
+        self.assertEqual([(e["target"], e["event"], e["t"]) for e in trace["aura_events"]],
+                         [(MOB, "applied", 1), (MOB, "removed", 3.5)])
+
+    def test_ogre_refresh_preserves_the_last_dose_across_pulls(self):
+        spell = (1324308, "Ogre Dominance", 1)
+        lines = [row(1, "SPELL_AURA_APPLIED", ME, ME, spell, suffix=("BUFF",)),
+                 row(5, "SPELL_AURA_APPLIED_DOSE", ME, ME, spell, suffix=("BUFF", 2)),
+                 row(5, "SPELL_AURA_REFRESH", ME, ME, spell, suffix=("BUFF",)),
+                 row(6, "SPELL_AURA_APPLIED", ALLY, ME, spell, suffix=("BUFF",)),
+                 row(32, "SPELL_MISSED", MOB, ME, (123, "Strike", 1), suffix=("ABSORB", 0)),
+                 row(33, "SPELL_MISSED", MOB, ME, (124, "Bolt", 8), suffix=("ABSORB", 0))]
+        saved = dict(log=LOG, index=1, start="2026-12-10T12:00:31.000", zone="Dungeon")
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / LOG
+            path.write_text("\n".join(lines), encoding="utf-8")
+            pairs = [(saved, dict(duration_s=5, attackers={MOB: dict(name="Target")}))]
+            trace = observations.extract_timelines(pairs, {"character": {"guid": ME}}, [path])[LOG, 1]
+        aura, = trace["carry_in"]["auras"]
+        self.assertEqual((aura["charges"], aura["remaining"]), (2, 4))
+        self.assertEqual([e.get("ogre_contact") for e in trace["incoming_damage"]], [True, None])
+
+    def test_delayed_armor_is_unique_and_does_not_extend_combat(self):
+        damage = (50, 100, 0, 1, 0, 0, 0, 0, 0, 0)
+
+        def swing(t):
+            return row(t, "SWING_DAMAGE", MOB, ME, advanced=adv(MOB), suffix=damage)
+
+        def landed(t):
+            return row(t, "SWING_DAMAGE_LANDED", MOB, ME, advanced=adv(ME), suffix=damage)
+
+        lines = [swing(1), landed(1.025), swing(2), landed(2.026), swing(3), swing(3.001), landed(3.002),
+                 landed(4), swing(4), swing(5), landed(5.001), swing(5.002)]
+        saved = dict(log=LOG, index=1, start="2026-12-10T12:00:00.000", zone="Dungeon")
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / LOG
+            path.write_text("\n".join(lines), encoding="utf-8")
+            pairs = [(saved, dict(duration_s=5, attackers={MOB: dict(name="Target")}))]
+            trace = observations.extract_timelines(pairs, {"character": {"guid": ME}}, [path])[LOG, 1]
+        self.assertEqual([h.get("defender_armor") for h in trace["incoming"]], [10, None, None, None, None, 10])
+        self.assertEqual(trace["length"], 5)
+        self.assertLessEqual(max(h["t"] for h in trace["mana_readings"]), 5)
+
+    def test_only_unique_matching_landed_swings_supply_defender_armor(self):
+        damage = (50, 100, 0, 1, 0, 0, 0, 0, 0, 0)
+        lines = []
+        for t, defender, copies in [(1, ME, 1), (2, MOB, 1), (3, ME, 2), (4, ME, 0)]:
+            lines.append(row(t, "SWING_DAMAGE", MOB, ME, advanced=adv(MOB), suffix=damage))
+            lines.extend([row(t, "SWING_DAMAGE_LANDED", MOB, ME,
+                              advanced=adv(defender, maximum=1015 if t == 3 else 1000), suffix=damage)] * copies)
+        saved = dict(log=LOG, index=1, start="2026-12-10T12:00:00.000", zone="Dungeon")
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / LOG
+            path.write_text("\n".join(lines), encoding="utf-8")
+            pairs = [(saved, dict(duration_s=5, attackers={MOB: dict(name="Target")}))]
+            trace = observations.extract_timelines(pairs, {"character": {"guid": ME}}, [path])[LOG, 1]
+        self.assertEqual([h.get("defender_armor") for h in trace["incoming_damage"]], [10, None, None, None])
+        self.assertEqual(trace["hp_changes"], [(3, 1015)])
+        self.assertAlmostEqual(trace["lowest_share"], 700 / 1015)
+
     def test_spellbook_reads_base_gcd_rank_and_talent_adjusted_cooldown(self):
         rules = observations.spell_rules(SNAPSHOT)
         self.assertEqual(rules["Holy Shield"]["rank"], "Rank 2")
@@ -55,6 +135,15 @@ class RotationObservations(unittest.TestCase):
         self.assertEqual(rules["Judgement"]["gcd"], 0)
         self.assertEqual(rules["Swift Judgement"]["cooldown"], 60)
         self.assertEqual(rules["Seal of Fury"]["duration"], 30)
+
+    def test_gcd_remaining_uses_the_pull_haste_and_elapsed_time(self):
+        from datetime import datetime, timedelta
+        start = datetime(2026, 12, 11)
+        name = "Seal of the Crusader"
+        casts = [(start - timedelta(seconds=0.325), dict(name=name, native_cost=30))]
+        for haste, gcd in [(1.15, 1.5 / 1.15), (None, 1.5)]:
+            carry = observations._carry_in(start, casts, {}, {}, {name: dict(gcd=1.5)}, haste)
+            self.assertAlmostEqual(carry["gcd"], gcd - 0.325)
 
     def test_pull_resolves_ordered_own_casts_carry_state_cost_and_enemy_health(self):
         shield = (20927, "Holy Shield", "0x2")
@@ -76,6 +165,12 @@ class RotationObservations(unittest.TestCase):
             row(4.25, "SPELL_CAST_SUCCESS", ME, NULL, cons, adv(ME, mana=300, cost=100)),
             row(4.26, "SPELL_ENERGIZE", ALLY, ME, (42, "Mana", "0x2"), adv(ALLY), (25, 0, 0)),
             row(4.27, "SWING_DAMAGE", MOB, ME, advanced=adv(ME, mana=230), suffix=damage),
+            row(4.5, "SPELL_HEAL", ME, ME, (2800, "Lay on Hands", 2), adv(ME), (1000, 0, 700)),
+            row(4.6, "SPELL_HEAL", ME, ALLY, (3472, "Holy Light", 2), adv(ALLY), (600, 0, 0)),
+            row(4.7, "SPELL_HEAL", ALLY, ME, (3472, "Holy Light", 2), adv(ME), (700, 0, 0)),
+            row(4.8, "SPELL_HEAL", ME, ME, (1260198, "Touch of the Grave", 32), adv(ME), (50, 0, 0)),
+            row(4.81, "SPELL_HEAL", ME, ME, (1324296, "Krol'dok Resolve", 2), adv(ME), (44, 44, 10, 2)),
+            row(4.82, "SPELL_HEAL", ALLY, ME, (1324296, "Krol'dok Resolve", 2), adv(ME), (44, 44, 10, 2)),
             row(4.9, "SWING_MISSED", ME, MOB, suffix=("DODGE", 0)),
             row(5, "SPELL_DAMAGE", ALLY, MOB, judgement, adv(MOB, health=150), damage),
             row(5.1, "UNIT_DIED", NULL, MOB),
@@ -89,6 +184,10 @@ class RotationObservations(unittest.TestCase):
             consts = {"character": {"guid": ME}}
             got = observations.extract_timelines([(saved, native)], consts, [path], spellbook_snapshots=[SNAPSHOT])
         timeline = got[(LOG, 1)]
+        self.assertEqual(timeline["player_max_hp"], 1000)
+        self.assertNotIn("hp_changes", timeline)
+        self.assertEqual(timeline["self_heals"], [dict(t=1.5, name="Lay on Hands", amount=1000, over=700)])
+        self.assertEqual(timeline["resolve"], dict(count=1, gross=44, effective=32))
         self.assertEqual([(row["t"], row["name"]) for row in timeline["casts"]],
                          [(1.0, "Judgement"), (1.25, "Unknown utility")])
         self.assertEqual(timeline["casts"][0]["target"], MOB)
@@ -107,4 +206,3 @@ class RotationObservations(unittest.TestCase):
         self.assertEqual(target["first"], 0)
         self.assertEqual(target["death"], 2.1)
         self.assertEqual(target["health"][-1], {"t": 2.0, "hp": 150, "max_hp": 1000})
-        self.assertEqual(observations.observed_costs([timeline]), {20271: {64: 1}})

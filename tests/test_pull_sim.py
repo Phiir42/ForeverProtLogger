@@ -1,6 +1,7 @@
 """Tests of model/pull_sim.py and pipeline/pull_sim_report.py: the simulator's rules one at a time, its long-run
 rates against the rate model, the replay of a hand-made recorded pull, and the Zul'Farrak validation when the local
 exports and logs exist."""
+import json
 import unittest
 from dataclasses import replace
 from pathlib import Path
@@ -14,6 +15,7 @@ import ability_formulas as af
 import forever_prot_weights_model as m
 import pull_sim as ps
 import pull_sim_report as report
+import gear_comparison
 from test_ability_formulas import spellbook
 
 SPELLS = {
@@ -48,6 +50,130 @@ def one(setup_, encounter, start=None, **kw):
 
 
 class Rules(unittest.TestCase):
+    def test_enemies_do_not_crit_below_level_40(self):
+        self.assertAlmostEqual(m.enemy_crit(150, 30, 30), m.LOW_LEVEL_ENEMY_CRIT)
+        self.assertAlmostEqual(m.enemy_crit(200, 40, 40), 5.0)
+        self.assertEqual(m.enemy_crit(270, 25, 48), 0.0)          # far below you: Classic's term reaches 0
+        low = dict(LEVEL=30, DEF=150)
+        enc = ps.Encounter(mobs=mobs(3, level=30, leave=1500.0), max_seconds=1500.0)
+        r = one(setup(char=low), enc)
+        self.assertGreater(r.counts["swings_in"], 2000)
+        self.assertLessEqual(r.counts["crit"], 5)          # 0.07% of the swings: under 2 expected
+
+    def test_validation_keeps_poison_and_recovery_after_the_last_death(self):
+        sheet = setup(ogre=ps.Ogre(3))
+        enc = ps.Encounter(mobs=mobs(leave=2, swing_times=(1,), swing_outcomes=("hit",)),
+                           other_hits=((3, 45), (8, 38)), max_seconds=8)
+        start = ps.Start(0, seal=None)
+        normal = one(sheet, enc, start)
+        replay = one(sheet, replace(enc, replay_to_end=True), start)
+        self.assertEqual((normal.seconds, normal.taken["other"]), (2, 0))
+        self.assertEqual((replay.seconds, replay.taken["other"]), (8, 83))
+        self.assertEqual(replay.counts["ogre_seconds"], 7)
+        self.assertGreater(replay.mana_end, normal.mana_end)
+        self.assertEqual(replay.deaths, normal.deaths)
+        self.assertEqual(replay.damage_by_source, normal.damage_by_source)
+
+    def test_ogre_contact_cooldown_cap_refresh_and_expiry(self):
+        state = ps.OgreState(ps.Ogre(3, stacks=19, age=2))
+        state.contact(.999)
+        state.contact(1)
+        state.contact(4)
+        self.assertEqual(state.gains, 1)
+        self.assertEqual(state.stack_seconds(35), 19 + 33 * 20)
+        state.contact(35)
+        self.assertEqual((state.stacks, state.gains), (1, 2))
+        self.assertEqual(state.stack_seconds(36), 19 + 33 * 20 + 1)
+
+    def test_ogre_counts_a_full_block_and_physical_special_but_not_a_parry(self):
+        s = setup(ogre=ps.Ogre(3))
+        enc = ps.Encounter(mobs=mobs(swing=0, swing_times=(1, 4, 7), swing_outcomes=("block", "parry", "hit")),
+                           special_contacts=(4.5,), max_seconds=8)
+        r = one(s, enc)
+        self.assertEqual(r.counts["ogre_gains"], 2)
+        self.assertEqual(r.counts["ogre_seconds"], 10.5)
+
+    def test_resolve_shares_one_second_cooldown_with_special_blocks(self):
+        s = setup(char=dict(HP=1000), resolve=ps.Resolve(44, 44, 1))
+        enemy = mobs(swing_times=(1, 1.999, 2, 3.5), swing_outcomes=("block",) * 4, swing=0)
+        enc = ps.Encounter(mobs=enemy, max_seconds=4, special_blocks=(.5, 3.0), heal_per_second=0)
+        start = ps.Start(mana=0, seal=None, health=900)
+        r = one(s, enc, start)
+        self.assertEqual(r.healing["resolve_procs"], 3)
+        self.assertEqual((r.healing["resolve"], r.healing["resolve_over"]), (132, 32))
+        baseline = one(replace(s, resolve=None), enc, start)
+        self.assertNotIn("resolve", baseline.healing)
+        self.assertEqual(baseline.damage_by_source, r.damage_by_source)
+        crit = one(replace(s, char=dict(s.char, HOLY_CRIT=100)), enc, start)
+        self.assertEqual(crit.healing["resolve"], 198)
+
+    def test_resolve_exact_cooldown_and_overheal(self):
+        s = setup(char=dict(HP=1000), resolve=ps.Resolve(14, 22, 1))
+        enc = ps.Encounter(mobs=mobs(swing=0, swing_times=(1, 1.999, 2), swing_outcomes=("block",) * 3),
+                           max_seconds=3)
+        r = one(s, enc, ps.Start(mana=0, seal=None))
+        self.assertEqual(r.healing["resolve_procs"], 2)
+        self.assertTrue(28 <= r.healing["resolve"] <= 44)
+        self.assertEqual(r.healing["resolve"], r.healing["resolve_over"])
+
+    def test_last_recorded_attacks_count_at_the_pull_boundary(self):
+        enemies = mobs(arrive=1, swing_times=(2, 3, 3.001), other_hits=((3, 15), (3.001, 150)))
+        result = one(setup(), ps.Encounter(mobs=enemies, max_seconds=3), ps.Start(mana=0, seal=None))
+        self.assertEqual(result.counts["swings_in"], 2)
+        self.assertEqual(result.taken["other"], 15)
+
+    def test_recorded_self_healing_uses_the_simulated_deficit_and_cannot_revive(self):
+        s = setup(char=dict(HP=1000))
+        enc = ps.Encounter(mobs=mobs(swing=0), max_seconds=4, other_hits=((1, 300), (3, 500)),
+                           self_heals=((2, 700),))
+        start = ps.Start(mana=0, seal=None)
+        result = one(s, enc, start)
+        self.assertEqual(result.health_min, 500)
+        self.assertEqual((result.healing["self"], result.healing["self_over"]), (700, 400))
+        dead = one(s, replace(enc, other_hits=((1, 1100),)), start)
+        self.assertEqual(dead.died_at, 1)
+        self.assertEqual(dead.healing["self"], 0)
+
+    def test_low_mana_time_is_independent_of_event_spacing(self):
+        # Holy Strike costs 15. At 5 s Spirit first gives 4 mana, then 10 per second.
+        enc = ps.Encounter(mobs=mobs())
+        for mana, mp5, spirit, expected in (
+                (11, 10, 10, 2), (2, 10, 10, 5), (0, 10, 10, 5 + 1 / 12),
+                (0, 0, 10, 6.1), (0, 0, 0, 9), (15, 0, 0, 0)):
+            s = setup(char=dict(MP5=mp5), values=dict(MANA_SPRING=0), spirit_mps=spirit)
+            for times in ([9], [1, 3, 4.9, 5, 5.05, 6, 9]):
+                with self.subTest(mana=mana, mp5=mp5, spirit=spirit, times=times):
+                    sim = ps.Pull(s, enc, ps.Start(mana=mana, since_spend=0))
+                    for t in times:
+                        sim._advance(t)
+                    self.assertAlmostEqual(sim.low_mana, expected)
+
+    def test_block_response_reuses_swings_and_counts_absorption_once(self):
+        response = m.block_response([(40, 0), (80, 20)], 60, 50)
+        self.assertEqual(response(60, 50), (15, 0.5))
+        self.assertEqual(response(60, 60), (10, 0))
+        self.assertEqual(response(60, 90), (10, 0))
+        self.assertEqual(response(30, 50), (10, 0))
+
+    def test_comparison_converts_defense_and_block_value_once(self):
+        base = setup()
+        changed = gear_comparison.changed(base, {"DEF": 1, "BV": 1.3}, 5)
+        enc = ps.Encounter(mobs=mobs())
+        before, after = [ps.Pull(s, enc, ps.Start(mana=0)) for s in (base, changed)]
+        self.assertAlmostEqual(after.block_value - before.block_value, 6.5)
+        for i, expected in enumerate((.002, .002, .002, .002, -.002)):
+            self.assertAlmostEqual(after.incoming[0][i] - before.incoming[0][i], expected)
+
+    def test_sampling_blocks_does_not_change_the_simulation(self):
+        base = setup(char={"BLOCK": 100})
+        enc = ps.Encounter(mobs=mobs())
+        start = ps.Start(mana=0)
+        samples = []
+        run = ps.Pull(base, enc, start, block_samples=samples).run()
+        self.assertEqual(run, ps.Pull(base, enc, start).run())
+        self.assertGreater(len(samples), 0)
+        self.assertEqual(len(samples), run.counts["block"])
+
     def test_a_seed_fixes_the_pull_and_another_seed_changes_it(self):
         enc = ps.Encounter(mobs=mobs(3), max_seconds=60)
         a, b, c = (one(setup(), enc, policy=ps.Priority(ALL), seed=s) for s in (4, 4, 5))
@@ -83,8 +209,9 @@ class Rules(unittest.TestCase):
         s = setup(char=dict(MP5=10.0, SPI=100), values=dict(MANA_SPRING=0.0, REGEN_BASE=5.0, SPI_REGEN=0.1))
         enc = ps.Encounter(mobs=mobs(1, swing=0.0), max_seconds=20)
         r = one(s, enc, ps.Start(mana=1000, seal=None), casts=[(2.0, ps.GROUND, None)])
-        # 2 s of MP5 and Spirit (15 a second) before the cast, then 5 s of MP5 alone, then both for 13 s
-        self.assertAlmostEqual(r.mana_end, 1000 - 288 + 20 * 2 + 15 * (2 + 13), places=6)
+        # 2 s of MP5 and Spirit (15 a second) before the cast, then 5 s of MP5 alone, SPIRIT_LEAD seconds of
+        # Spirit when the rule ends, then both for 13 s
+        self.assertAlmostEqual(r.mana_end, 1000 - 288 + 20 * 2 + 15 * (2 + 13 + ps.SPIRIT_LEAD), places=6)
         self.assertAlmostEqual(r.mana_min, 1000 + 2 * 17 - 288, places=6)
         full = one(s, enc, ps.Start(mana=s.char["MANA"], seal=None))
         self.assertEqual(full.mana_end, s.char["MANA"])
@@ -225,17 +352,61 @@ class Rules(unittest.TestCase):
         carried = one(replace(s, iron_creed=0.02), enc, ps.Start(mana=500, seal=None, creed_left=1.5))
         self.assertAlmostEqual(carried.taken["melee"], without.taken["melee"] * (0.98 + 1 + 1) / 3)
 
+    def test_righteous_fury_changes_mitigation_and_threat_at_the_event(self):
+        s = setup(char=dict(BLOCK=-50, DODGE=-50, PARRY=-50, DEF=m.FIGHT["MOB_LVL"] * 5 - 125),
+                  talents=dict(REDOUBT=0, IMP_RF=.12), values=dict(RET=False),
+                  fury_changes=((2, False), (3, True)))
+        enc = ps.Encounter(mobs=mobs(spread=0, swing_times=(1, 2, 3)), max_seconds=4.5,
+                           no_melee=((0, 5),))
+        def run(sheet):
+            return one(sheet, enc, ps.Start(mana=500, seal=None), casts=[(0, ps.GROUND, None)])
+        changed = run(s)
+        off = run(replace(s, righteous_fury=False, fury_changes=()))
+        self.assertGreater(off.taken["melee"], 0)
+        self.assertAlmostEqual(changed.taken["melee"], off.taken["melee"] * (2 * .88 + 1) / 3)
+        on = run(replace(s, fury_changes=()))
+        key = "consecration"
+        self.assertGreater(on.threat_by_source[key], off.threat_by_source[key])
+        self.assertAlmostEqual(changed.threat_by_source[key],
+                               (3 * on.threat_by_source[key] + off.threat_by_source[key]) / 4)
+
     def test_white_swings_crit_more_against_lower_levels_with_formulas(self):
         table = ps.formula_table(48, 4.5, 20.0)
-        self.assertAlmostEqual(table(20)["white_crit"], 0.04 * 5 * 28 / 100)
-        self.assertEqual(table(48)["white_crit"], 0.0)
-        self.assertEqual(ps.fixed_table(setup().values)(20)["white_crit"], 0.0)
+        self.assertAlmostEqual(table(20)["level_crit"], 0.04 * 5 * 28 / 100)
+        self.assertEqual(table(48)["level_crit"], 0.0)
+        self.assertAlmostEqual(table(50)["level_crit"], -0.04 * 5 * 2 / 100)
+        self.assertEqual(ps.fixed_table(setup().values)(20)["level_crit"], 0.0)
         s = setup(char=dict(CRIT=20.0, LEVEL=48))
         enc = ps.Encounter(mobs=mobs(1, swing=0.0, level=20, leave=600.0), max_seconds=600)
         flat = one(s, enc, ps.Start(mana=0, seal=None)).counts
         level = one(replace(s, table=ps.formula_table(48, 100.0, 20.0)), enc, ps.Start(mana=0, seal=None)).counts
         self.assertAlmostEqual(flat["out_crit"] / flat["swings_out"], 0.20, delta=0.06)
         self.assertGreater(level["out_crit"], flat["out_crit"])
+
+    def test_holy_strike_and_seal_crit_more_against_lower_levels(self):
+        # The log measurement: Holy Strike and Seal of Fury hits gain the same level term as white swings.
+        s = setup(char=dict(CRIT=0.0, LEVEL=48))
+        enc = ps.Encounter(mobs=mobs(1, swing=0.0, level=48, leave=600.0), max_seconds=600)
+        same = ps.formula_table(48, 100.0, 0.0, 100.0)
+        low = lambda level: dict(same(level), level_crit=1.0)
+        start = ps.Start(mana=100000, seal=ps.FURY, seal_left=600.0)
+        casts = [(1.0 + 10 * k, ps.STRIKE, None) for k in range(50)]
+        flat = one(replace(s, table=same), enc, start, casts=casts)
+        crits = one(replace(s, table=low), enc, start, casts=casts)
+        for source, count in (("seal", "seal_hits"), ("holy_strike", "strikes")):
+            self.assertGreater(flat.counts[count], 0)
+            per_flat = flat.damage_by_source[source] / flat.counts[count]
+            per_crit = crits.damage_by_source[source] / crits.counts[count]
+            self.assertAlmostEqual(per_crit / per_flat, 2.0, delta=0.05)
+
+    def test_killing_swing_brings_no_seal_hit(self):
+        s = setup()
+        start = ps.Start(mana=100000, seal=ps.FURY, seal_left=600.0)
+
+        def seals(killed):
+            enc = ps.Encounter(mobs=mobs(1, swing=0.0, leave=10.0, killed_by_swing=killed), max_seconds=20)
+            return one(s, enc, start).counts["seal_hits"]
+        self.assertEqual(seals(False) - seals(True), 1)
 
     def test_reckoning_attacks_land_with_the_next_swing(self):
         s = setup(char=dict(BLOCK=200.0), talents=dict(RECK_BLOCK=1.0, REDOUBT=0.0))
@@ -295,7 +466,7 @@ class Rules(unittest.TestCase):
         for key in ("threat", "tps", "damage_taken", "dtps", "mana_end", "low_mana", "burst"):
             self.assertLessEqual(out[key]["p5"], out[key]["p95"])
         self.assertAlmostEqual(sum(v["mean"] for v in out["threat_by_source"].values()), out["threat"]["mean"])
-        self.assertEqual(set(out["taken"]), {"melee", "other", "absorbed", "blocked", "raw"})
+        self.assertEqual(set(out["taken"]), {"melee", "other", "absorbed", "bulwark", "blocked", "raw"})
 
 
 class AgainstTheRateModel(unittest.TestCase):
@@ -371,6 +542,7 @@ def trace():
         length=20.0, casts=[dict(t=0.5, name="Judgement", spell_id=20271, target=a, native_cost=72),
                             dict(t=3.0, name="Consecration", spell_id=20922, target=None, native_cost=320),
                             dict(t=9.5, name="Cleanse", spell_id=4987, target=None, native_cost=100)],
+        absorbs=[dict(t=5, name="Light's Fury", melee=True, amount=30)],
         before=[], incoming=incoming, incoming_damage=incoming + [dict(target=b, event="SPELL_DAMAGE", amount=50, t=7)],
         melee=melee, damage=damage,
         aura_events=[dict(name="Holy Shield", event="applied", t=1.0, target="me"),
@@ -392,6 +564,134 @@ CONDITIONS = dict(spell_power=100, max_mana=2000, camp_mp5=29.0, start_mana=900,
 
 
 class RecordedPull(unittest.TestCase):
+    def test_rallying_cry_requires_both_sheet_and_opening_buff_evidence(self):
+        sheet = setup()
+        snap = dict(time=10, auras=[dict(spell_id=22888)],
+                    stats=dict(GetCritChance=21, GetSpellCritChance={2: 23}))
+        active = dict(buffs=[22888])
+        buffed = report.recorded_crit(sheet, snap, 15, [active])
+        self.assertEqual((buffed.char["CRIT"], buffed.char["HOLY_CRIT"]), (21, 23))
+        self.assertIsNot(buffed.table, sheet.table)
+        for pulls in ([], [{}], [active, dict(buffs=[])], [dict(active, buffs_source="unknown")]):
+            self.assertIs(report.recorded_crit(sheet, snap, 15, pulls), sheet)
+        self.assertIs(report.recorded_crit(sheet, snap, 9, [active]), sheet)
+        self.assertIs(report.recorded_crit(sheet, dict(snap, auras=[]), 15, [active]), sheet)
+        snap["stats"]["GetSpellCritChance"] = {3: 22}
+        self.assertIs(report.recorded_crit(sheet, snap, 15, [active]), sheet)
+
+    def test_iron_creed_uses_applied_points_even_after_tooltip_trimming(self):
+        nodes = [dict(name="Redoubt", rank=5), dict(name="Iron Creed", rank=1)]
+        tree = dict(points=6, nodes=nodes)
+        snap = dict(time=100, slim=True, talents=tree)
+        self.assertEqual(report.recorded_creed(snap, 101), 1)
+        self.assertIsNone(report.recorded_creed(snap, 99))
+        self.assertIsNone(report.recorded_creed(snap, 101 + report.SAME_SESSION))
+        for change in (dict(staged=True), dict(unnamed=1), dict(points=7), dict(nodes=nodes[:1]),
+                       dict(nodes=[*nodes, nodes[1]], points=7)):
+            self.assertIsNone(report.recorded_creed(dict(snap, talents=dict(tree, **change)), 101))
+        tree.update(points=5, nodes=nodes[:1])
+        self.assertEqual(report.recorded_creed(snap, 101), 0)
+
+    def test_ogre_requires_five_pieces_and_known_opening_charges(self):
+        config = dict(set_id=2135)
+        snap = dict(equipped=[dict(set_id=2135)] * 4)
+        aura = dict(name="Ogre Dominance", t=-1, charges=3)
+        t = dict(carry_in=dict(auras=[aura]), length=10, aura_events=[
+            dict(aura, event="applied_dose", charges=4, t=2), dict(aura, event="refresh", charges=4, t=2),
+            dict(aura, event="removed", t=6)])
+        self.assertIsNone(report.recorded_ogre(snap, t, config))
+        snap["equipped"].append(dict(set_id=2135))
+        effect = report.recorded_ogre(snap, t, config)
+        self.assertEqual(effect, ps.Ogre(3, 3, 1))
+        self.assertEqual(report.observed_ogre(t, effect), dict(gains=1, seconds=22))
+        aura["charges"] = None
+        self.assertIsNone(report.recorded_ogre(snap, t, config))
+
+    def test_resolve_requires_the_recorded_set_and_a_known_zone(self):
+        config = dict(set_id=2135, pieces=4)
+        snap = dict(equipped=[dict(set_id=2135)] * 3)
+        self.assertIsNone(report.recorded_resolve(snap, "Wailing Caverns", config))
+        snap["equipped"].append(dict(set_id=2135))
+        self.assertIsNone(report.recorded_resolve(snap, "Krol'dok Stronghold", config))
+        self.assertEqual(report.recorded_resolve(snap, "Wailing Caverns", config), ps.Resolve(14, 22, 1))
+        self.assertEqual(report.recorded_resolve(snap, "Blackfathom Deeps", config), ps.Resolve(44, 44, 1))
+
+    def test_conditioned_replay_matches_enemy_and_preserves_the_original_encounter(self):
+        t = trace()
+        fixed = report.with_recorded_swings(t, self.enc)
+        self.assertEqual(fixed.mobs[0].swing_outcomes, ("hit", "block", "hit", "hit", "dodge", "block"))
+        self.assertEqual(fixed.mobs[1].swing_outcomes, ("hit", "crit"))
+        self.assertFalse(self.enc.mobs[0].swing_outcomes)
+        for seed in range(5):
+            r = one(self.setup, fixed, self.start, casts=self.casts, seed=seed)
+            self.assertEqual((r.counts["dodge"], r.counts["block"], r.counts["crit"]), (1, 2, 1))
+        t["incoming"][0]["t"] += .01
+        with self.assertRaisesRegex(ValueError, "swing times"):
+            report.with_recorded_swings(t, self.enc)
+
+    def test_conditioned_replay_leaves_ambiguous_results_unfixed(self):
+        t = trace()
+        t["damage"] = []
+        t["incoming"][1]["crit"] = True
+        t["incoming"].append(dict(t=12, target=self.enc.mobs[0].guid, miss_type="IMMUNE", event="SWING_MISSED"))
+        check = report.swing_check(t, self.setup, self.enc, self.start, self.casts, 2, 0)
+        self.assertEqual((check["fixed"], check["unknown"]), (6, 2))
+        self.assertEqual(check["contacts"], 1)
+
+    def test_full_absorbs_require_contact_and_still_allow_blocks(self):
+        sheet = setup(char=dict(DODGE=55, PARRY=0, BLOCK=20))
+        enemy = mobs(swing_times=(1,), swing_outcomes=("contact",))
+        enc = ps.Encounter(mobs=enemy, max_seconds=1.1)
+        results = ps.simulate(sheet, enc, ps.Start(0), runs=100)
+        self.assertFalse(any(r.counts["miss"] + r.counts["dodge"] + r.counts["parry"] for r in results))
+        self.assertTrue(any(r.counts["block"] for r in results))
+        self.assertTrue(any(r.counts["hit"] for r in results))
+        impossible = one(setup(char=dict(DODGE=100)), enc)
+        self.assertIn("contact despite full avoidance", str(impossible.issues))
+
+    def test_replay_health_needs_a_recent_opening_and_stable_cap(self):
+        native = dict(health=dict(max=3000, start=2700, min=0), mana=dict(start_age_s=1))
+        row = dict(native=native, trace=dict(player_max_hp=3000, lowest_share=0), setup=setup(char=dict(HP=4000)),
+                   start=ps.Start(mana=100, health=3600))
+        s, start, low, reason = report.replay_health(row)
+        self.assertEqual((s.char["HP"], start.health, low, reason), (3000, 2700, 0, None))
+        self.assertEqual(row["setup"].char["HP"], 4000)
+        s, start, low, reason = report.replay_health(row, override=5000)
+        self.assertEqual((s.char["HP"], start.health, low, reason), (5000, 4500, None, "HP override"))
+        for change in (dict(player_max_hp=3100), dict(hp_changes=[(1, 2900)])):
+            s, start, low, reason = report.replay_health(dict(row, trace={**row["trace"], **change}))
+            self.assertEqual((s.char["HP"], start.health, low), (4000, 3600, None))
+            self.assertIn("maximum", reason)
+        native["mana"]["start_age_s"] = 1.001
+        self.assertEqual(report.replay_health(row)[2:], (None, "no recent opening reading"))
+
+    def test_health_gains_preserve_fraction_and_apply_before_same_time_damage(self):
+        s = setup(char=dict(HP=1000), hp_changes=((1, 1015), (2, 1045)))
+        enc = ps.Encounter(mobs=mobs(swing=0), max_seconds=4, heal_per_second=0, other_hits=((2, 209),))
+        r = one(s, enc, ps.Start(mana=0, seal=None, health=500))
+        self.assertAlmostEqual(r.health_min, 313.5)
+        self.assertAlmostEqual(r.lowest_share, .3)
+        self.assertEqual(s.char["HP"], 1000)
+
+    def test_replay_holds_gross_heals_fixed_and_compares_effective_healing(self):
+        t = trace()
+        t["self_heals"] = [dict(t=2, amount=500, over=150), dict(t=21, amount=300, over=0)]
+        s, enc, start, casts, _ = report.recorded_pull(t, CONDITIONS, setup(), {20922: ps.GROUND})
+        self.assertEqual(enc.self_heals, ((2, 500),))
+        results = ps.simulate(s, enc, start, casts=casts, runs=2)
+        rows = report.compare(report.observed(t, s), results, s, enc, start)
+        row = rows["Effective healing from recorded self-heals"]
+        self.assertEqual(row["log"], 350)
+        self.assertEqual(row["mean"], sum(r.healing["self"] - r.healing["self_over"] for r in results) / 2)
+
+    def test_recorded_damage_uses_fury_at_hit_time(self):
+        cond = dict(CONDITIONS, righteous_fury=dict(start=True, changes=[(4, False), (6, True)]))
+        s, *_ = report.recorded_pull(trace(), cond, setup(), {20922: ps.GROUND})
+        obs = report.observed(trace(), s)
+        self.assertEqual(obs["damage_by_fury"][False]["consecration"], 40)
+        self.assertEqual(obs["damage_by_fury"][True]["consecration"], 180)
+        self.assertEqual(report.observed_threat(obs, s, include_other=True) - report.observed_threat(obs, s), 80)
+
     def setUp(self):
         self.setup, self.enc, self.start, self.casts, self.notes = report.recorded_pull(
             trace(), CONDITIONS, setup(), {20922: ps.GROUND}, own_mp5=5.0, attack_power=m.CHAR["AP"] + 28)
@@ -425,7 +725,7 @@ class RecordedPull(unittest.TestCase):
         # no level or armor in the log: the pull's usual level and that level's armor; few swings: the pull's mean
         self.assertEqual((second.level, second.armor), (45, af.mob_armor(45)))
         self.assertAlmostEqual(second.swing, 250.0)
-        self.assertAlmostEqual(second.other_dps, 50 / (20.0 + report.LEAVE_MARGIN - 6.0))
+        self.assertEqual(self.enc.other_hits, ((7, 50),))
         # 8 ticks from 4 to 11 s: 8 on the first enemy, 6 possible on the second from 6 s, 11 logged
         self.assertAlmostEqual(self.enc.ground_share, 11 / 14)
         self.assertEqual(self.enc.mana_events, ((4.0, 6),))
@@ -444,7 +744,9 @@ class RecordedPull(unittest.TestCase):
         with_creed = trace()
         with_creed["carry_in"]["auras"].append(dict(name="Iron Creed", remaining=2.5))
         self.assertEqual(report.recorded_pull(with_creed, CONDITIONS, setup(), {})[2].creed_left, 2.5)
-        self.assertEqual(report.recorded_pull(trace(), CONDITIONS, setup(), {})[1].behind_share, 0.0)
+        # No placed swings: the band's share for the pull's enemy count.
+        self.assertEqual(report.recorded_pull(trace(), CONDITIONS, setup(), {})[1].behind_share,
+                         ps.band_behind(len(trace()["targets"])))
         self.assertEqual(report.recorded_pull(trace(), CONDITIONS, setup(), {}, behind_share=0.2)[1].behind_share, 0.2)
         # at 15% haste the cast 1.0 s before the pull leaves 1.5 / 1.15 - 1.0 s of global cooldown, not 0.5
         hasted = report.recorded_pull(trace(), CONDITIONS, setup(char=dict(W_SPEED=1.9)), {}, swing_seconds=1.9 / 1.15)
@@ -460,7 +762,22 @@ class RecordedPull(unittest.TestCase):
         self.assertEqual((seen["dodge"], seen["crits"], seen["absorbed"]), (1, 1, 30))
         self.assertEqual((seen["swings_out"], seen["extra_attacks"]), (5, 1))
         self.assertEqual((seen["shield_blocks"], seen["redoubt"], seen["refunds"]), (1, 1, 1))
-        self.assertEqual(seen["mana_end"], 500 - 72)
+        self.assertIsNone(seen["mana_end"])
+        self.assertEqual(seen["mana_exclusion"], "cast before payment")
+
+    def test_only_direct_ending_mana_enters_the_validation_total(self):
+        t = trace()
+        for i, event in enumerate(t["casts"] + t["mana_changes"]):
+            event["order"] = i
+        t["mana_readings"].append(dict(t=19.5, order=100, mana=0, mana_max=2000))
+        seen = report.observed(t, self.setup)
+        self.assertEqual(seen["mana_end"], 0)
+        self.assertIsNone(seen["mana_exclusion"])
+        t["mana_readings"][-1]["zero_health"] = True
+        self.assertIsNone(report.observed(t, self.setup)["mana_end"])
+        self.assertEqual(report.observed(t, self.setup)["mana_exclusion"], "zero health")
+        t["mana_readings"][-1]["t"] = 18.99
+        self.assertEqual(report.observed(t, self.setup)["mana_exclusion"], "outside final second")
 
     def test_the_replay_runs_and_compares(self):
         results = ps.simulate(self.setup, self.enc, self.start, casts=self.casts, runs=20)
@@ -469,6 +786,10 @@ class RecordedPull(unittest.TestCase):
         self.assertEqual(rows["Your white swings"]["log"], 5)
         self.assertAlmostEqual(rows["Your white swings"]["mean"], 4 + rows["Reckoning attacks"]["mean"])
         summary = report.summarize([dict(rows=rows)])
+        self.assertNotIn("Mana at the end", summary)
+        swings = [r.counts["extra_attacks"] for r in results]
+        variation = sum(abs(x - (sum(swings) - x) / 19) for x in swings) / 20
+        self.assertAlmostEqual(rows["Reckoning attacks"]["expected_absolute_error"], variation)
         self.assertEqual(summary["Consecration"]["pulls"], 1)
         self.assertAlmostEqual(summary["Consecration"]["log"], 220)
 
@@ -477,6 +798,84 @@ class RecordedPull(unittest.TestCase):
         t["damage"] = [e for e in t["damage"] if e["name"] != "Retribution Aura"]
         quiet, *_ = report.recorded_pull(t, CONDITIONS, setup(), {})
         self.assertFalse(quiet.values["RET"])
+
+
+    def test_lay_on_hands_restores_self_mana_after_the_drain_only_on_a_recorded_gain(self):
+        t = trace()
+        t["casts"] = [dict(t=20, name="Lay on Hands", spell_id=2800, native_cost=0)]
+        t["mana_changes"] = [dict(t=20, name="Lay on Hands", amount=250)]
+        sheet, enc, start, casts, _ = report.recorded_pull(t, CONDITIONS, setup(), {})
+        self.assertEqual(enc.mana_events, ((20, -2000), (20, 250)))
+        self.assertEqual(one(sheet, enc, start, casts=casts).mana_end, 250)
+        t["mana_changes"] = []
+        self.assertEqual(report.recorded_pull(t, CONDITIONS, setup(), {})[1].mana_events, ((20, -2000),))
+
+    def test_immune_swings_are_left_out_and_lay_on_hands_drains_mana(self):
+        t = trace()
+        plain = report.recorded_pull(trace(), CONDITIONS, setup(), {})
+        t["incoming"] += [dict(target="Creature-A", event="SWING_MISSED", miss_type="IMMUNE", amount=0, base=0,
+                               blocked=0, t=12.0 + k) for k in range(2)]
+        t["casts"].append(dict(t=12.5, name="Lay on Hands", spell_id=633, target=None, native_cost=0))
+        replayed, enc, start, casts, notes = report.recorded_pull(t, CONDITIONS, setup(), {})
+        self.assertEqual([m.swing_times for m in enc.mobs], [m.swing_times for m in plain[1].mobs])
+        self.assertIn("2 enemy swings met an immunity and are left out", notes)
+        self.assertEqual(report.observed(t, setup())["swings"], report.observed(trace(), setup())["swings"])
+        self.assertIn((12.5, -2000), enc.mana_events)
+        kept = one(plain[0], plain[1], plain[2], casts=plain[3])
+        drained = one(replayed, enc, start, casts=casts)
+        self.assertGreater(kept.mana_end, 600)
+        self.assertLess(drained.mana_end, 300)        # what 7.5 s of regeneration and refunds bring back
+
+
+class RegenSheet(unittest.TestCase):
+    def test_the_snapshot_before_the_pull_then_the_nearest(self):
+        import datetime as dt
+        t = dt.datetime(2026, 12, 12, 15, 0).timestamp()
+
+        def snap(i, hours, regen=(20.0, 2.0)):
+            return dict(id=i, time=t + hours * 3600, stats=dict(GetManaRegen=list(regen)))
+        snaps = [snap(1, -30), snap(2, -2), snap(3, -1, regen=()), snap(4, 3)]
+        chosen, kind = report.regen_sheet(snaps, "2026-12-12T15:00:00")
+        self.assertEqual((chosen["id"], kind), (2, "before"))
+        # Nothing readable in the six hours before: the closest in time, here 3 hours after.
+        chosen, kind = report.regen_sheet(snaps[:1] + snaps[2:], "2026-12-12T15:00:00")
+        self.assertEqual((chosen["id"], kind), (4, "nearest"))
+        self.assertEqual(report.regen_sheet([snap(5, -1, regen=())], "2026-12-12T15:00:00"), (None, None))
+
+
+class PairedSheets(unittest.TestCase):
+    """Two sheets on one seed: a point of avoidance or block changes ordinary hits and nothing else."""
+    QUIET = dict(talents=dict(REDOUBT=0.0), values=dict(REDOUBT_ANY_SWING=False))
+
+    def counts(self, **char):
+        base = dict(m.CHAR)
+        s = setup(char={k: base[k] + v for k, v in char.items()}, **self.QUIET)
+        enc = ps.Encounter(mobs=mobs(1, leave=2000.0), max_seconds=2000)
+        return one(s, enc, ps.Start(mana=0, seal=None), seed=9).counts
+
+    def test_a_point_of_dodge_takes_only_ordinary_hits(self):
+        base, more = self.counts(), self.counts(DODGE=5)
+        self.assertGreater(more["dodge"], base["dodge"])
+        # parries sit above dodges on the roll, so the swings pushed out of the avoided part are ordinary hits
+        avoided = lambda c: c["dodge"] + c["parry"]
+        self.assertEqual(avoided(more) - avoided(base), base["hit"] - more["hit"])
+        for key in ("miss", "block", "crit", "crush", "swings_in"):
+            self.assertEqual(more[key], base[key])
+
+    def test_a_point_of_block_takes_only_ordinary_hits(self):
+        base, more = self.counts(), self.counts(BLOCK=5)
+        self.assertGreater(more["block"], base["block"])
+        self.assertEqual(more["block"] - base["block"], base["hit"] - more["hit"])
+        for key in ("miss", "dodge", "parry", "crit", "crush", "swings_in"):
+            self.assertEqual(more[key], base[key])
+
+    def test_the_layout_keeps_the_chances(self):
+        c = self.counts()
+        base = dict(m.CHAR)
+        n = c["swings_in"]
+        self.assertAlmostEqual(c["dodge"] / n, base["DODGE"] / 100, delta=0.03)
+        self.assertAlmostEqual(c["block"] / n, base["BLOCK"] / 100, delta=0.03)
+        self.assertAlmostEqual(c["crit"] / n, 0.05, delta=0.03)
 
 
 class Orders(unittest.TestCase):
@@ -516,6 +915,17 @@ class Orders(unittest.TestCase):
                                                   formulas=True, profiles={"Kresh": group})))
         self.assertIn("threat +20.0% (+/- 1.4%), damage taken 0 against 0 recorded", text)
         self.assertIn("| 60.0 | +20.0% | 0.0 | - | 500 | 0% |", text)
+        group["recorded"]["threat"] = 0
+        text = "\n".join(report.profile_lines("Kresh", group))
+        self.assertEqual(text.count("threat 1200 against 0 recorded"), 2)
+        self.assertIn("| 60.0 | - | 0.0 | - |", text)
+
+    def test_json_preserves_mana_floors_for_repeated_pull_indices(self):
+        profile = dict(floors={("a", 2): 15, ("b", 2): 35})
+        result = json.loads(report.report_json(dict(profiles={"pack": profile})))
+        self.assertEqual(result["profiles"]["pack"]["floors"],
+                         [dict(log="a", index=2, mana=15), dict(log="b", index=2, mana=35)])
+        self.assertEqual(profile["floors"][("b", 2)], 35)
 
     def test_ranking_a_described_pull_is_repeatable(self):
         s = setup()

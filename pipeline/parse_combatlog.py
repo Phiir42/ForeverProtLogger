@@ -27,6 +27,8 @@ import sys
 
 import yaml
 
+from pull_effects import PullEffects
+
 SCHEMA_VERSION = 1
 # The rule for which units a pull contains. An export records the number it was written under, and a script that
 # pairs an export with the log again reads the attacker count and length from the log when the number is lower
@@ -433,6 +435,7 @@ class Parser:
         self.encounters = []          # boss encounters, ENCOUNTER_START..END, with your COMBATANT_INFO
         self.open_enc = None
         self.me_state = None          # latest advanced block for me
+        self.effects = PullEffects(self.me)
         self.my_auras = {}            # name -> spell id
         self.unit_info = {}           # guid -> {level, armor, name}
         self.crusader = set()         # dst guids with my Judgement of the Crusader
@@ -448,7 +451,6 @@ class Parser:
         self.drink_t = []             # (start, end) of drinking auras
         self.drink_open = {}
         self.regen_dirty = True
-        self.base_dt = None
 
     # ----- pulls -----
     def open_pull(self, e):
@@ -489,6 +491,16 @@ class Parser:
             p["me_at_start"] = {k: st[k] for k in ME_KEYS}
             p["mana"]["min"] = st["mana"]
             p["health"]["min"] = st["hp"]
+            # The opening spell's player block is post-hit (4,101 of 4,154 adjacent samples,
+            # docs/parser-validation.md). Replays apply this damage, so start before it.
+            if (e.dst == self.me and e.adv and e.adv[A_GUID] == self.me
+                    and e.ev in ("SPELL_DAMAGE", "SPELL_PERIODIC_DAMAGE", "DAMAGE_SHIELD")):
+                amount = damage_fields(e.sfx)["amount"]
+                overkill = int_or_none(e.sfx[2]) if len(e.sfx) > 2 else None
+                if overkill is not None and 0 <= st["hp"] <= st["hp_max"]:
+                    before = st["hp"] + amount - max(0, overkill)
+                    if st["hp"] < before <= st["hp_max"]:
+                        p["health"]["start"] = before
         if self.pulls:
             prev = self.pulls[-1]
             gap_s = e.t - prev["t_end"]
@@ -496,8 +508,8 @@ class Parser:
             drink += sum(max(0.0, e.t - max(a, prev["t_end"])) for a in self.drink_open.values())
             p["before"] = dict(gap_s=round(gap_s, 3), drinking_s=round(drink, 3),
                                mana_prev_end=prev["mana"]["end"], mana_start=p["mana"]["start"])
+        self.effects.begin(e.t)
         self.cur = p
-        self._last_low_t = e.t
 
     def close_pull(self):
         p = self.cur
@@ -519,13 +531,16 @@ class Parser:
                 last = s
         p["out5_s"] = round(out5, 3)
         p["spends"] = [round(s - p["t_start"], 3) for s in inside]
-        p["incoming_arc"] = self.place_swings()
+        # Preserve attempt order so the simulator can use observed geometry without copying outcomes.
+        p["_swing_sides"] = []
+        p["incoming_arc"] = self.place_swings(p["_swing_sides"])
         # json-friendly
         p["incoming_melee"] = {k: dict(v) for k, v in p["incoming_melee"].items()}
         p["outgoing_white"]["outcomes"] = dict(p["outgoing_white"]["outcomes"])
         p["extra_attacks"] = dict(p["extra_attacks"])
         ticks = list(p["consecration_ticks"].values())
         p["consecration_ticks"] = dict(n_ticks=len(ticks), targets=ticks)
+        p["effects"] = self.effects.finish(p["t_end"])
         p["n_attackers"] = len(p["attackers"])
         self.pulls.append(p)
         self.cur = None
@@ -615,12 +630,14 @@ class Parser:
         near = min((j for j in (i - 1, i) if 0 <= j < len(times)), key=lambda j: abs(times[j] - t), default=None)
         return spots[near] if near is not None and abs(times[near] - t) <= self.track_s else None
 
-    def place_swings(self):
+    def place_swings(self, sides=None):
         """{arc: {buff state: outcome counts}} of the open pull's swings at you, by whether the attacker stood
         within 90 degrees of your facing. A swing with no position for you or the attacker, or with both on the
         same point, is in neither arc."""
         arcs = {side: {k: new_outcomes() for k in STATES} for side in ARCS}
         for t, attacker, state, key in self.swings_in if self.track_s else ():
+            if sides is not None:
+                sides.append((attacker, None))
             mine, theirs = self.position(self.me, t), self.position(attacker, t)
             if not mine or not theirs:
                 continue
@@ -628,6 +645,8 @@ class Parser:
             if dx or dy:
                 side = "front" if math.cos(math.atan2(dy, dx) - mine[2]) > 0 else "behind"
                 arcs[side][state][key] += 1
+                if sides is not None:
+                    sides[-1] = (attacker, side == "behind")
         self.swings_in = []
         self.tracks = {g: (times[-1:], spots[-1:]) for g, (times, spots) in self.tracks.items()}
         return {side: {k: dict(v) for k, v in by.items()} for side, by in arcs.items()}
@@ -707,6 +726,7 @@ class Parser:
         for e in iter_events(path, self.stats):
             ev = e.ev
             if ev == "COMBAT_LOG_VERSION":
+                self.effects.update(e)
                 r = e.row
                 hdr = dict(zip(r[2::2], r[3::2]))
                 hdr["COMBAT_LOG_VERSION"] = r[1] if len(r) > 1 else None
@@ -719,6 +739,7 @@ class Parser:
             if ev == "ZONE_CHANGE":
                 zone = e.row[2] if len(e.row) > 2 else None
                 if zone != self.zone:
+                    self.effects.update(e)
                     self.open_enc = None
                 self.zone = zone
                 continue
@@ -770,6 +791,9 @@ class Parser:
                 if not self.cur:
                     self.open_pull(e)
                 self.cur["t_end"] = e.t
+                self.effects.exchange(e, e.dst if src_me else e.src, ev in DAMAGE_EVENTS)
+            elif ev.startswith("SPELL_AURA_") or ev in ("UNIT_DIED", "PARTY_KILL"):
+                self.effects.update(e)
 
             # auras on me (tracked always)
             if ev in ("SPELL_AURA_APPLIED", "SPELL_AURA_REFRESH") and dst_me:
@@ -877,6 +901,17 @@ class Parser:
                 s["resisted"] += d["resisted"]
                 s["partial_blocks"] += int(d["blocked"] > 0)
                 s["periodic"] += int(ev == "SPELL_PERIODIC_DAMAGE")
+
+        # Count landed hits by target for creature-specific item damage. Exclude
+        # secondary damage from seals, retaliation, and the item itself.
+        if src_me and hostile_dst and (ev == "SWING_DAMAGE" or (
+                ev in ("SPELL_DAMAGE", "SPELL_PERIODIC_DAMAGE") and
+                e.spell_name in ("Holy Strike", names["judgement_damage"], names["consecration"]))):
+            counts = p.setdefault("eye_hits", {"total": 0, "murloc": 0})
+            counts["total"] += 1
+            # Blindlight Murloc, Muckdweller, Oracle and Gelihast.
+            if npc_id(e.dst) in (4818, 4819, 4820, 6243) or "murloc" in (e.dst_name or "").lower():
+                counts["murloc"] += 1
 
         # my white swings
         if src_me and hostile_dst and ev in ("SWING_DAMAGE", "SWING_MISSED"):

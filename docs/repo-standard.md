@@ -1,0 +1,116 @@
+# Repository standard
+
+The rules this repository follows for layout, linting, documents and generated files, with the source of each
+rule. [AGENTS.md](../AGENTS.md) covers writing style, review and handoff. The last section lists where the
+repository does not meet these rules yet.
+
+## Layout
+
+- One directory per kind of thing: `addon/ForeverProtLogger/` holds only what the game loads, `pipeline/` the
+  scripts a person or the refresh task runs, `model/` code with no file or command-line handling, `config/`
+  data that people edit, `tools/` PowerShell for the PC, `tests/` every test and fixture, `docs/` documents.
+- The addon folder carries the addon's name and holds the `.toc`, the Lua files in load order and `Bindings.xml`.
+  Addon projects that publish to CurseForge or Wago describe their package in `.pkgmeta` and build it with the
+  [BigWigs packager](https://github.com/BigWigsMods/packager). This addon is private and installed by
+  `tools/deploy.ps1`, which copies the folder, so it has no `.pkgmeta`. Add one if the addon is ever published;
+  its `ignore` list would name the tests and documents.
+- Python has no install step. `pipeline/_paths.py` and `tests/checkout_paths.py` put the checkout on the import
+  path. The common advice for a Python library is a `src/` package installed into the environment
+  ([Real Python, project layout](https://realpython.com/ref/best-practices/project-layout/)). It is not followed
+  here because every worktree shares one virtual environment, and an editable install would point all of them
+  and the refresh task at one checkout.
+- A script in `pipeline/` has a module docstring that says what it reads and writes, and every command-line flag
+  has a line in [PC tools](pc-tools.md) under the heading that names the script (`tests/test_docs_flags.py`
+  checks this).
+- A Lua file or Python module is split by responsibility before it passes about 1,000 lines. This is a project
+  rule, set after `Rotation.lua` grew past 3,000 lines; it is seven files since 0.5.62.
+- Two modules do not answer the same question. A new script that overlaps an existing one replaces it or
+  extends it in the same change.
+
+## Linting and tests
+
+- Python is checked with [ruff](https://docs.astral.sh/ruff/), configured in `pyproject.toml`: syntax errors,
+  undefined names, unused imports and unused variables (`E9`, `F`), likely bugs (`B`, `PLE`) and `noqa` comments
+  that suppress nothing (`RUF100`). Run `ruff check .` from the root. Five `B` rules that flag style in working
+  code are ignored there, each named with its reason. Guides for new projects also enable `I` and `UP`
+  ([KDnuggets, Python project setup 2026](https://www.kdnuggets.com/python-project-setup-2026-uv-ruff-ty-polars));
+  those are left off until the existing code is brought to them, because they would reformat most files. CI
+  installs one minor version of ruff, since a newer one can add checks to a selected group.
+- Python dependencies carry a lower and an upper bound (`pipeline/requirements.txt`,
+  `tests/requirements-test.txt`), so a new major release cannot change the refresh that runs unattended.
+- Lua is checked with [luacheck](https://github.com/lunarmodules/luacheck), the linter WoW addon projects use,
+  configured in `.luacheckrc` for Lua 5.1 with the client calls the addon reads and the globals it defines. Run
+  `luacheck addon` from the root. A new client call or addon global is added to `.luacheckrc` in the change that
+  introduces it.
+- CI (`.github/workflows/tests.yml`) runs the unit tests on Windows and both linters on Linux for every pull
+  request. A change merges with all three green.
+- Unused code is deleted, not commented out or kept for later. Git keeps it.
+
+## Documents
+
+Each document has one job, following the split between tutorials, how-to guides, reference and explanation
+described by [Diátaxis](https://diataxis.fr/) and GitHub's
+[documentation guide](https://github.blog/developer-skills/documentation-done-right-a-developers-guide/).
+
+| Document | Job |
+|---|---|
+| `README.md` | What the project is, its status in a few sentences, layout, install, links. Under two screens. |
+| `docs/user-guide.md` | What the addon shows in game, its commands and what it records. |
+| `docs/pc-tools.md` | Every script: what it does, its flags, how to run it. |
+| `docs/addon-design.md`, `docs/savedvariables-schema.md`, `docs/model/` | How the addon, its saved data and the model work. |
+| `docs/findings.md`, `docs/parser-validation.md` | Observations of the client and measurements against the logs, dated. |
+| `CHANGELOG.md` | What changed for someone using the addon or scripts, per version. |
+| `workflow/HANDOFF.md` | Open work only. An entry is removed when its work is merged or settled. |
+| `workflow/IN_GAME_CHECKS.md` | Behavior tested in the mock that still needs a look on the client. |
+
+- A fact is written in one document and linked from the others.
+- The changelog follows [Keep a Changelog](https://keepachangelog.com/en/2.0.0/): newest version first, one
+  entry per version with its date, changes grouped by kind, written for a reader and not copied from commit
+  messages. Test counts, file lists and what was verified belong in the commit or pull request.
+- A decision that later work depends on is recorded where the thing it governs is documented (the design, the
+  model docs or this file), with its reason. The repository keeps no separate decision-record folder.
+
+## Generated and local files
+
+- Nothing generated is committed. `inputs/` (exports, reports, the `*Data.lua` tables), virtual environments
+  and tool caches are in `.gitignore`. The addon loads `ItemScoreData.lua`, `RotationData.lua` and
+  `AdviceData.lua`, which the PC builds and `deploy.ps1` or the refresh installs.
+- Game logs and SavedVariables stay on the PC. A test that needs recorded data reads a small tracked fixture in
+  `tests/fixtures/` or skips when the local file is missing.
+- A fixture whose bytes matter has its line endings fixed in `.gitattributes`.
+
+## Addon cost
+
+The addon runs in the game's frame loop, so its work per minute is measured, not estimated.
+`tests/measure_scenarios.py` plays six scenarios in the mock and counts the Lua lines the addon runs and the
+kilobytes its handlers allocate. These are relative figures from the mock, not frame time on the client.
+
+| Scenario, 60 s | Lines at 0.5.68 | Lines at 0.5.69 | KB at 0.5.68 | KB at 0.5.69 |
+|---|---:|---:|---:|---:|
+| Idle in town | 81,014 | 77,013 | 352 | 294 |
+| Dungeon, out of combat | 88,894 | 84,899 | 566 | 504 |
+| Pull with 3 mobs | 772,611 | 405,870 | 4,588 | 2,221 |
+
+The scenarios answer `C_Spell.IsSpellUsable` and send a power event every half second in the pull, so the advice's
+usability checks and the mana recorder in `Pulls.lua` run as they do in game. Before 0.5.69 the scenarios had no
+such call; on those, the pull ran 236,900 lines and 877 KB on 10 December (`959516e`) and 449,011 lines and
+2,367 KB at 0.5.68.
+
+- A change to code that runs on every panel refresh or every frame (`RotationPanel.lua`, `RotationAdvice.lua`,
+  `RotationProfile.lua`, `RotationButtons.lua`, the `OnUpdate` handlers) reports the pull scenario before and
+  after in its pull request.
+- Code on those paths defines no function inside a function that runs per pass, and reuses its working tables.
+  State that several helpers share is kept in
+  file-level locals (`pk...` in `RotationAdvice.lua`, the count's state in `RotationProfile.lua`).
+- A recorder added for one measurement is removed when the measurement is done. The mana recorder is such a
+  recorder; its removal waits on the comparison described in the [handoff](../workflow/HANDOFF.md).
+
+## Where the repository does not meet this yet
+
+- `pull_chain.py` and `rotation_report.py` replay recorded pulls with the rate model (`rotation_search.py`) for
+  the performance report's cast review and "Consecutive pulls", while `model/pull_sim.py` plays whole pulls event
+  by event for "Encounter trials" and "Dungeon alternatives". Moving the first group to the pull simulator
+  changes results and needs its own comparison on recorded runs.
+- `CHANGELOG.md` entries before 0.5.8 run to several thousand characters each, longer than the rule above allows.
+- `docs/parser-validation.md` has about 120 dated sections in one file.
+- `pipeline/parse_combatlog.py`, `pipeline/rotation_report.py` and `model/pull_sim.py` exceed 1,000 lines.

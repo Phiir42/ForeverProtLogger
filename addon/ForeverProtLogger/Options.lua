@@ -2,6 +2,7 @@
 -- the same /fpl command, so the page and chat can't disagree. Proxy settings are how other Forever addons
 -- (Aegis Instance Journal, ProfessionShoppingList) use the Settings API on this client. Clients without
 -- it get the old interface options panel with the checkboxes.
+local _, ns = ...
 local O = {}
 FPLOptions = O
 
@@ -60,10 +61,15 @@ O.CONTROLS = {
     { "check", "compact", "Compact", "Hides the conditions and notes.", false,
         function() return rotationSettings().compact == true end,
         function(v) if (rotationSettings().compact == true) ~= v then rotation("compact") end end },
-    { "check", "prep", "Prep reminders in dungeons",
-        "Out of combat in a dungeon, lists missing elixirs, food and armor kits, with how many are in your bags.", true,
+    { "check", "prep", "Prep reminders",
+        "Show consumables in your bags whenever you are out of combat, even when alone.", true,
         function() return rotationSettings().prep ~= false end,
         function(v) if (rotationSettings().prep ~= false) ~= v then rotation("prep") end end },
+    { "button", "missing", "Missing consumables", "List useful consumables missing from your bags.", "Show list",
+        run = function()
+            local ok, lines = pcall(FPLRotation.missingConsumables)
+            ns.core.UI.showLines("Missing consumables", ok and lines or { "Could not read consumables." })
+        end },
     { "check", "talents", "Talent hint",
         "Out of combat, names the next talent of your PC's order while a point it expects is unspent.", true,
         function() return rotationSettings().talents ~= false end,
@@ -81,6 +87,10 @@ O.CONTROLS = {
         end, min = 200, max = 420, step = 10, format = function(v) return v < 220 and "Auto" or tostring(v) end },
     { "button", "reset", "Reset position", "Moves the panel back to where it started and sets the width to Auto.", "Reset",
         run = function() rotation("reset"); O.refresh() end },
+    { "dropdown", "objective", "Rotation objective", "Auto adapts to your health, enemy level, mana and party threat.",
+        "auto", function() return rotationSettings().objective or "auto" end,
+        function(v) rotation("objective", v) end, options = { { "auto", "Auto" }, { "speed", "Speed" },
+            { "sustain", "Sustain" }, { "threat", "Threat" }, { "survival", "Survival" } } },
     { "dropdown", "profile", "Pull size", "Which priority list to follow. Auto counts the mobs attacking you.",
         "auto", function() return rotationSettings().profile or "auto" end,
         function(v) rotation(v) end, options = PROFILES,

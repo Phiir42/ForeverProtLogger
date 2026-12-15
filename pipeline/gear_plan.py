@@ -60,15 +60,21 @@ def worn_set_slots(equipped):
     return {r["slot"] for r in equipped if r.get("set_id") and ids.count(r["set_id"]) >= 2}
 
 
-def mean_score(scores, profiles):
-    """An item's per-profile deltas averaged over the recorded pulls: each profile (numbered from 1) weighs as many
-    as it has pulls. None when no profile scored the item."""
+def mean_score(scores, profiles, scenario=None):
+    """Compare the same profiles at each stack count. Omit an incomplete scenario."""
     total = pulls = 0
     for i, p in enumerate(profiles, start=1):
         s = scores.get(i)
         if s is not None:
-            total += s["delta"] * p["samples"]
-            pulls += p["samples"]
+            value = s["delta"]
+            if scenario is not None:
+                change = next((x["value"] for x in s.get("scenarios", ()) if x["label"] == scenario), None)
+                if change is None:
+                    return None
+                value += change
+            weight = p["enemy_history"]["weight"] if p.get("enemy_history") else p["samples"]
+            total += value * weight
+            pulls += weight
     return total / pulls if pulls else None
 
 
@@ -112,6 +118,8 @@ def plan_rows(cache, spec, cands, harder=None, set_slots=()):
             name=c["name"], place=it.get("place") or OTHER, source=it.get("from") or "", chance=it.get("chance"),
             req_level=it.get("req_level") or 0, slot=SLOT_LABEL.get(c["equip_loc"], c["equip_loc"]), score=score,
             by_profile=[(entry["scores"].get(i) or {}).get("delta") for i in range(1, len(cache["profiles"]) + 1)],
+            no_stacks=mean_score(entry["scores"], cache["profiles"], "at 0 Stamina stacks"),
+            full_stacks=mean_score(entry["scores"], cache["profiles"], "at 20 Stamina stacks"),
             harder=mean_score(hard["scores"], harder["profiles"]) if hard else None,
             stats=stats_text(c, it.get("stats_per_block_damage")), unscored=list(c["unscored"]),
             set_slot=any(s["slot"] in set_slots for s in entry["scores"].values())))
@@ -199,16 +207,37 @@ def render(cache, rows, places, source, harder_note=""):
     pulls = sum(p["samples"] for p in profiles)
     has_harder = any(r["harder"] is not None for r in rows)
     mark = any(r["set_slot"] for r in rows)
+    history = [p for p in profiles if p.get("enemy_history")]
+    sample = ("averaged by the weight of each encounter profile" if history
+              else f"averaged over the {pulls} recorded pulls")
     out = [f"# Gear plan: {source}", "",
            f"Scored against your gear at level {cache['level']} (snapshot #{cache['snapshot_id']}) with the "
            f"{cache['zone']} encounter profiles. A score is in Stamina equivalents against the worn item it would "
-           f"replace, averaged over the {pulls} recorded pulls. An item is listed when a score is above {LISTED}."]
+           f"replace, {sample}. An item is listed when a score is above {LISTED}."]
+    if history:
+        out += ["", "Pack profiles use dungeon history weighted toward your level. "
+                "Other profiles use their recorded pull count.", "",
+                "| Profile | Pulls | Weight |", "|---|---:|---:|"]
+        for p in profiles:
+            h = p.get("enemy_history", {})
+            out.append(f"| {p['label']} | {h.get('pulls', p['samples'])} | {h.get('weight', p['samples']):.1f} |")
     if harder_note:
         out += ["", harder_note]
     if mark:
         out += ["", "† replaces a piece of a set you wear. The score is for the first piece replaced: it includes "
                 "the set bonuses that one swap loses, and a second swap loses further bonuses that no row shows. "
                 "The totals count the set's slots as one slot."]
+    conditional = [r for r in rows if r.get("no_stacks") is not None and r.get("full_stacks") is not None
+                   and min(r["no_stacks"], r["full_stacks"]) < 0 < max(r["no_stacks"], r["full_stacks"])]
+    if conditional:
+        out += ["", "## Swaps that depend on Stamina stacks", "",
+                "Each total compares the full swap while the five-piece bonus stays at the stated count. "
+                "Positive favors the candidate. The main score uses the usual buildup during each pull.", "",
+                "| Item | Slot | Level | Score | 0 stacks | 20 stacks | Source |",
+                "|---|---|---:|---:|---:|---:|---|"]
+        for r in sorted(conditional, key=lambda r: (r["req_level"], -r["score"])):
+            out.append(f"| {r['name']} | {r['slot']} | {r['req_level']} | {fmt(r['score'])} | "
+                       f"{fmt(r['no_stacks'])} | {fmt(r['full_stacks'])} | {r['place']} |")
     out += ["", "## Places compared", "",
             "Each total adds the best item per slot that beats the worn one. \"Usable now\" counts items you can "
             f"equip at level {cache['level']} from places whose level range starts at most {NEAR} levels above you. "
@@ -270,6 +299,8 @@ def main(argv=None):
     ap.add_argument("--quiet", action="store_true", help="with --report, print one summary line instead of the plan")
     ap.add_argument("--sv", type=Path, help="override the export's SavedVariables path")
     ap.add_argument("--logs", nargs="+", help="override native log discovery")
+    bis.history_argument(ap)
+    ap.add_argument("--read-measurements", type=Path, help=argparse.SUPPRESS)
     args = ap.parse_args(argv)
     if args.quiet and not args.report:
         ap.error("--quiet needs --report")
@@ -280,14 +311,16 @@ def main(argv=None):
         db = fe.load_sv(args.sv or data.get("saved_variables") or consts["paths"]["saved_variables"])
         spike = model_modes.merged(fe.load_model(), data, "buff_independent")[0]["ASSUMPTIONS"]["SPIKE_PER_BLOCK"]
         cands = prescore_items.records(spec, spike)
-        cache = bis.build(data, db, consts, args.logs, extra_bags=cands)
+        inputs = bis.gear_inputs(data, db, consts, args.history, read=args.read_measurements)
+        cache = bis.build(data, db, consts, args.logs, extra_bags=cands, **inputs)
         harder, note = None, ""
         if args.harder:
             levels, scale = args.harder
-            harder = bis.build(data, db, consts, args.logs, formulas=True, extra_bags=cands,
+            harder = bis.build(data, db, consts, args.logs, formulas=True, extra_bags=cands, sessions=inputs["sessions"],
                                adjust_fight=stronger(levels, scale))
             note = (f"\"Harder enemies\" repeats the scoring with enemies {levels:g} levels higher whose hits are "
-                    f"{scale:g} times as large, and with ability values from game formulas instead of the logs.")
+                    f"{scale:g} times as large, and with ability values from game formulas instead of the logs. "
+                    "It omits block samples and stat corrections measured against the original enemies.")
         rows = plan_rows(cache, spec, cands, harder, worn_set_slots(data["items"]["equipped"]))
     except (ValueError, fe.Stop, OSError) as exc:
         ap.exit(2, f"Cannot build the gear plan: {exc}\n")

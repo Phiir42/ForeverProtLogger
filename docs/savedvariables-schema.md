@@ -1,6 +1,6 @@
 # SavedVariables schema (version 2)
 
-What `ForeverProtLoggerDB` holds, field by field. The [README](../README.md#what-the-addon-records) says when each record is taken.
+What `ForeverProtLoggerDB` holds, field by field. The [README](user-guide.md#what-the-addon-records) says when each record is taken.
 
 `ForeverProtLoggerDB` in `WTF/Account/<account>/SavedVariables/ForeverProtLogger.lua`. Sources are the game APIs the addon calls; **assumed** means the call exists in the retail API but hasn't yet been seen working on Forever. A value the game hides is stored as the string `"<secret>"`; an API the client lacks as `"<missing>"`.
 
@@ -46,6 +46,7 @@ A file from a newer version is never changed. If `schema_version` is higher than
 | `missing` | strings | What couldn't be read, and why |
 | `api` | map | Which API variant produced each kind of tooltip, with counts |
 | `slim` | bool | Trimmed to save space (absent otherwise) |
+| `spell_ids` | string | Comma-separated numeric IDs from the original spellbook when trimmed. Missing on older saves and when no book was available. An empty string means no numeric IDs were read. |
 | `bank_seen` | epoch s | Time of the bank scan held in `bank`, if any |
 | `header`, `stats`, `auras`, `talents`, `spellbook`, `equipped`, `bags` | | Below |
 
@@ -192,9 +193,35 @@ Item records in `equipped`, `bags.gear` and the bank's `gear` have these fields:
 | `holy_sp`, `holy_sp_source`, `holy_sp_age_s` | points, source, seconds | Holy spell power at combat entry. A cached reading includes its age. These fields are absent when no reading was available and in pulls before 0.3.1. |
 | `buffs_age_s` | seconds | Age of a cached starting buff list in 0.3.2 and later. An empty list with an age records a successful scan that found no buffs. |
 | `target` | `{name, level}` | Your target at the start, if any. Inside Forever's dungeons the name is usually `"<secret>"` (hidden in combat); the parser has the names from the log |
+| `creature_types` | table or absent | Full creature or vehicle GUID to the localized `UnitCreatureType` string. Read at combat entry and on target change. A conflicting type for the same GUID leaves `false`. Missing, hidden or failed reads add nothing. Up to 40 distinct targets per pull. |
+| `creature_types_capped` | boolean or absent | A further distinct type observation did not fit. |
 | `died` | bool | You died during the pull |
 | `threat` | table | 0.3.0, while `settings.threat` is on. `reads` (calls made), `stored` (samples kept: changes only), `stop` (`cap`, `secret`, `error: …` or `off` if sampling ended before the pull did). `samples`: `"t tanking status scaled raw value target;…"`, where `t` is seconds since the start (3 decimals; the sample's epoch time is `start + t`), the next five are `UnitDetailedThreatSituation(player, target)`'s returns in its order (`tanking` 1 or 0, numbers to 2 decimals), and `target` is the target serial; `"t - target"` means no values (no target or no threat list). `targets`: `"serial t guid level;…"`, serial 0 being the target at the start; `guid` is `<secret>` if the game hid it, `-` with no target |
 | `diag` | table | 2 s in. `secrets` = whether health, mana, a buff's spell ID and threat were hidden (`true`/`false`); for the buff, `"nil"` (no record came back), `"secret record"` or `"error: …"` instead, and for threat `"no target"` or `"no values"`. `threat` = `UnitDetailedThreatSituation(player, target)` as returned: `isTanking, status, scaled %, raw %, threat value`. `restricted` = `{enum, <type> = {active, state}}`: the `Enum` table's name, and per restriction type `IsAddOnRestrictionActive` and `GetAddOnRestrictionState` (only if one `Enum` table of types is found: the one whose name contains `Restrict`, or of several the one ending in `Type`; Forever's isn't known yet, so it is usually absent). `logging` = `{start, at_2s}`, what `LoggingCombat()` answered (`true`, `false`, `"nil"`, `"<secret>"` or `"<error: …>"`) |
+
+### Mana affordability
+
+The newest 100 pulls can carry `mana_probe` when spell usability is available.
+Version `v = 1` stores spell IDs in `ids`, up to 240 `rows` and up to 160
+player cast successes in `casts`. Both arrays use seconds since pull start.
+`capped`, `casts_capped` and `failed` indicate truncation or a sampling error.
+Each cast is a pair of time and spell ID (zero if unreadable).
+
+Each row holds time, reason and a compact string. Reasons are `start`,
+`cast` (first frame after success), `after` (at least 250 ms after the
+latest success) and `update` (a changed flag or target, or one second since
+the last save). Prices are read when a row is saved, so a price that changes
+with no flag change shows in the next row, at most a second later.
+Power events trigger at most five ordinary checks per second. Casts can
+trigger additional checks. The prefix before the colon describes the target
+(`n` absent, `1` attackable, `0` otherwise, `s` hidden, `?` unknown).
+Comma-separated cells follow in ID order. The first two characters give
+usable and insufficient power independently. Each is `1`, `0`, `s`, `?`
+or `e` for an API error. The rest is a fixed mana price or `s`, `?` or
+`e`. For example, `01365` records unusable with insufficient power at 365.
+The price requires a single mana entry, positive cost equal to minimum,
+zero cost per second and no required aura. The price is an API report,
+not a measurement of actual payment.
 
 ### Text archive (`texts`)
 

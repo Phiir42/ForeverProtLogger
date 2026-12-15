@@ -19,7 +19,6 @@ import fpl_export as fe
 import parse_combatlog as pc
 
 KINDS = ("melee", "Holy Strike", "Seal of Fury", "Judgement of Fury")
-OUTCOMES = ("crit", "glance", "miss", "dodge", "parry")
 
 
 def pull_levels(pulls):

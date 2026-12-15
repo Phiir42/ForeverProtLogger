@@ -2,6 +2,24 @@
 
 These are observations of the addon running on the Forever client. The [addon design](addon-design.md) lists which API calls are confirmed and which are assumed. [Parser validation](parser-validation.md) compares recorded combat with the logs.
 
+## Mana and spell usability, 13 December 2026
+
+The 0.5.64 save included snapshot 135 on Forever 1.60.1 build 71346.
+Its level 49 maximum mana was 2,075 and full mana was unknown. The
+20 retained rotation summaries matched pulls 345–364 by start time
+within two seconds. All recorded secret advisor mana and plain spell
+usability. Four recorded both values of the shortage flag, three entered
+the hidden Wisdom check, two recorded a reserve rejection and four
+recorded coverage for a paid pair. These groups can overlap.
+
+`Rotation.lua` accumulates labels over each pull. The label `enough`
+only means a plain false shortage flag. It can accompany an unusable
+spell. The summaries omit the spell, timestamp and order of these checks.
+The Wisdom label is recorded before the seal affordability check.
+The world combat probe reported secret mana percent, a built curve and
+an applied mana marker. This confirms the drawing call ran. The visible
+transition still needs inspection. See the [threshold study](parser-validation.md#mana-thresholds-and-swift-judgement-13-december-2026).
+
 ## Zul'Farrak with 0.2.0 (2026-12-09, level 47)
 
 The run recorded 19 pulls and 3 snapshots, with no errors and no blocked calls. The raw output is in `docs/probe/probe-0.2.0.txt`.
@@ -39,3 +57,15 @@ These are restricted or missing:
 - Item links use a new colour code, `|cnIQ3:`, which the addon removes.
 
 The native combat log, `WoWCombatLog-*.txt`, is complete and written with `ADVANCED_LOG_ENABLED`. Damage, heal, energize and cast lines carry an advanced block for one unit: current and max health and mana, attack power, spell power, armor, the mana cost of a cast, and a last field that is the level for NPCs. For the player, that last field matched the average equipped item level over 16 slots, rounded down, at all 173 recorded boss encounters; [parser validation](parser-validation.md) gives the comparison. Which unit the block describes depends on the event, as listed in `config/constants.yaml`.
+
+## Recorded runs behind the first tables
+
+The API probe ran on the Forever client with 0.1.x. Its findings are summarised below, and the raw output is in `docs/probe/`. Character snapshots, the commands and the export were built in 0.2.0 and ran through Zul'Farrak on 2026-12-09: login and talent snapshots, 19 pulls and the probe. The export popup has not been tried in game. The bank scan ran on 9 December with 0.4.0 (see [Bank](user-guide.md#bank)).
+
+Forever blocks the combat-log event for addons, so the per-pull combat numbers come from the native combat log, which `pipeline/parse_combatlog.py` reads. The addon adds combat start and end, the buffs at pull start, and checks of what the game lets it read in combat. Automatic combat logging covers all zones by default.
+
+Since 0.3.0 the addon samples your threat on your target through each pull, so `pipeline/threat_join.py` can set it beside what the log shows you did. The SavedVariables of 9 Dec hold 70 Badlands pulls with samples but logging off, and 13 solo Durotar pulls with a log. Those read white swings at ×1.80 and Holy damage at ×3.42, which is Righteous Fury's Holy bonus multiplying its bonus to all threat ([threat samples](pc-tools.md#threat-samples-beside-the-log-threat_joinpy)). The 31 Wailing Caverns pulls of 9 December read 1.92, against 1.90 for multiplying and 1.50 for adding, so the model multiplies (`RF = 'mult'`).
+
+For the level-47 Zul'Farrak run, `fpl_export.py --snapshot 2 --instance "Zul'Farrak"` matched 17 of 19 addon pulls. One had only 0.023 s of log coverage and one had no match. The level-48 snapshot #9 has no recorded pulls. The model accepts the export with `--inputs`. [Model inputs](pc-tools.md#model-inputs-fpl_exportpy) gives the source and limits of each measurement.
+
+`pipeline/rotation_report.py` compares the recorded Zul'Farrak casts with a shared priority and a timed search (`model/rotation_search.py`); see [Rotation comparison](pc-tools.md#rotation-comparison). In game, the addon shows the priority for the pull size and marks the next ability ([Rotation in game](user-guide.md#rotation-in-game)). A scheduled task can rebuild the gear scores and the rotation orders after each save ([Background refresh](pc-tools.md#background-refresh-fpl_refreshpy)).

@@ -3,17 +3,20 @@
 The game writes SavedVariables only on /reload or logout, and loads the addon's tables only on /reload
 or launch, so a refresh shows in game on the next /reload after it finishes.
 
-A refresh takes the latest complete snapshot (the current gear, talents and level) and the most recent
-dungeon run recorded with combat logging. It exports that run, builds the gear score table, the rotation
-comparison with the addon's orders and the advice table (talent order and consumables), and copies the tables
-into the installed addon. It also rewrites the upgrade plan for the candidate list (inputs/gear-plan.md), which
-is a report and not a table the addon loads. A run the score builder can't use (for example enemies far below
-the character's level) is skipped for the next older one. The gear scores must build for anything to be
-installed; the rotation, the advice and the upgrade plan are each left as they were when their step fails.
-`--watch` repeats this whenever the SavedVariables file changes.
+The first successful dungeon export supplies the performance report. If the gear model cannot score
+that run or its rotation lacks a reference, try older runs for both tables. A failed report does
+not block their installation. The export that builds the two tables also builds the advice table
+(talent order and consumables) and rewrites the upgrade plan for the candidate list
+(inputs/gear-plan.md), which is a report and not a table the addon loads. A run whose enemies are more
+than LEVEL_GAP levels below the character is passed over for all of them when a recent run is nearer;
+it still gets the performance report. The advice and the
+upgrade plan are each left as they were when their step fails.
+`--watch` repeats the refresh whenever the SavedVariables file changes.
 """
 import argparse
+from contextlib import contextmanager, ExitStack
 import datetime as dt
+import collections
 import json
 import os
 from pathlib import Path
@@ -21,9 +24,14 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
+from uuid import uuid4
 
 import fpl_export as fe
+import defense_calibration
+from build_item_scores import write_atomic
+from checkout_lock import RefreshBusy, checkout_lock
 
 ROOT = Path(__file__).resolve().parents[1]
 WORK = ROOT / "inputs" / "auto"
@@ -33,6 +41,15 @@ RUN_GAP_S = 3600          # pulls further apart than this belong to different ru
 MIN_PULLS = 5
 STEP_TIMEOUT_S = 900      # a step that runs longer than this is stopped and counts as failed
 RETRIES = 2               # refresh attempts after a failure before waiting for the next save
+# A run whose median attacker is more than LEVEL_GAP levels below the character is passed over for every table
+# and report except its own performance report, while fewer than FAR_RUNS runs have been passed over.
+LEVEL_GAP = 5
+FAR_RUNS = 6
+# Tables measured over fewer pulls than this, after pooling, wait until no near run has more: one 15 s pull
+# against one enemy gave dodge a twentieth of the value that 17 dungeon pulls did.
+MIN_TABLE_PULLS = 15
+POOL_RUNS = 8             # other runs at the same level exported for pooling
+KEPT_TRIES = 3            # kept exports tried, newest first, before the outdoor runs
 PLAN_ITEMS = Path("config") / "candidates" / "levels_48_60.yaml"   # the upgrade plan's candidates, under ROOT
 # The plan's second score: enemies 5 levels higher whose hits are 1.5 times as large. Against a run whose enemies
 # are 2 to 3 levels below the character, that stands for enemies 2 to 3 levels above.
@@ -40,20 +57,28 @@ PLAN_HARDER = ("5", "1.5")
 
 
 def runs(db):
-    """Dungeon pulls grouped into runs, newest first: instance, first and last pull start, level, logged pulls."""
-    out = []
+    """Pulls grouped into runs, newest first: instance, first and last pull start, level, logged pulls. A run is the
+    pulls of one dungeon instance, or the outdoor pulls of one zone (instance holds the zone's name and outdoor is
+    set), with no gap longer than RUN_GAP_S and no level-up."""
+    out, latest = [], {}
     for p in sorted(fe.recorded_pulls(db), key=lambda p: p["start"]):
         inst = p.get("instance")
         name = inst.get("name") if isinstance(inst, dict) else None
+        outdoor = not name
+        if outdoor:
+            name = None if p.get("in_instance") else p.get("zone")
         if not name:
             continue
         logged = 1 if p.get("logging") is True else 0     # the addon's reading; the log itself decides in the export
-        last = out[-1] if out else None
-        if last and last["instance"] == name and p["start"] - last["until"] <= RUN_GAP_S and last["level"] == p.get("level"):
+        # A pull outside between two wings of a dungeon does not end the dungeon's run.
+        last = latest.get((name, outdoor))
+        if last and p["start"] - last["until"] <= RUN_GAP_S and last["level"] == p.get("level"):
             last["until"], last["pulls"] = p["start"], last["pulls"] + logged
         else:
-            out.append(dict(instance=name, since=p["start"], until=p["start"], level=p.get("level"), pulls=logged))
-    return [r for r in reversed(out) if r["pulls"] >= MIN_PULLS]
+            latest[name, outdoor] = dict(instance=name, since=p["start"], until=p["start"], level=p.get("level"),
+                                         pulls=logged, outdoor=outdoor)
+            out.append(latest[name, outdoor])
+    return sorted((r for r in out if r["pulls"] >= MIN_PULLS), key=lambda r: r["since"], reverse=True)
 
 
 def local(epoch, pad=0):
@@ -71,45 +96,183 @@ def reference_snapshot(snaps, run):
     return found
 
 
-def saved_reference(run, export):
+def saved_reference(run, export, candidates=None):
     """An earlier export of the same pulls made at the run's level (before the addon slimmed its snapshot)."""
+    def ledger(data):
+        return {(p["log"], p["index"], p.get("start")) for p in data["per_pull"] if not p.get("skip")}
+
+    invalid = (OSError, ValueError, KeyError, TypeError, AttributeError)
     try:
-        ledger = {(p["log"], p["index"]) for p in json.loads(export.read_text(encoding="utf-8"))["per_pull"]
-                  if not p.get("skip")}
-    except (OSError, ValueError, KeyError):
+        pulls = ledger(json.loads(export.read_text(encoding="utf-8")))
+    except invalid:
         return None
-    for path in sorted((ROOT / "inputs").glob("*.json")) + sorted(WORK.glob("*_reference.json")):
+    if not pulls:
+        return None
+    if candidates is None:
+        candidates = sorted((ROOT / "inputs").glob("*.json")) + sorted(WORK.glob("*_reference.json"))
+        # A same-level run used its snapshot export directly. Never consume an abandoned .part.json.
+        candidates += sorted(p for p in WORK.glob("*_snap*.json") if re.search(r"_snap\d+$", p.stem) and p != export)
+    for path in candidates:
         try:
             d = json.loads(path.read_text(encoding="utf-8"))
             if (d["snapshot"]["level"] == run["level"] and d["selection"].get("instance") == run["instance"]
-                    and {(p["log"], p["index"]) for p in d["per_pull"] if not p.get("skip")} == ledger):
+                    and ledger(d) == pulls):
                 return path
-        except (OSError, ValueError, KeyError, TypeError):
+        except invalid:
             continue
     return None
 
 
+def enemy_gap(export):
+    """Levels by which the export's median attacker is below the character. None when the export doesn't say."""
+    try:
+        data = json.loads(Path(export).read_text(encoding="utf-8"))
+        mob = data["FIGHT"]["MOB_LVL"]
+        mob = mob.get("value") if isinstance(mob, dict) else mob
+        return data["snapshot"]["level"] - mob
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return None
+
+
+def measured_pulls(export):
+    """Pulls in the export that the tables are measured from. None when the export doesn't say."""
+    try:
+        data = json.loads(Path(export).read_text(encoding="utf-8"))
+        return sum(1 for p in data["per_pull"] if not p.get("skip") and p.get("start_mana") is not None
+                   and p.get("length", 0) > 0)
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return None
+
+
+def mark_outdoor(export):
+    """Record in an outdoor run's export that it is one, so a later refresh can tell it from a dungeon's."""
+    try:
+        data = json.loads(Path(export).read_text(encoding="utf-8"))
+        data["selection"]["outdoor"] = True
+        Path(export).write_text(json.dumps(data), encoding="utf-8")
+    except (OSError, ValueError, KeyError, TypeError):
+        pass
+
+
+def saved_near_exports(level, work=None, outdoor=False):
+    """(path, export) for the snapshot exports kept from earlier refreshes of dungeon runs (or of outdoor runs) whose
+    median attacker is within LEVEL_GAP levels of a character at this level, newest run first. The addon keeps a fixed number of pulls, so later pulls
+    remove a run from the save file while its export and its combat log stay on disk."""
+    found = []
+    for path in (work or WORK).glob("*_snap*.json"):
+        if not re.search(r"_snap\d+$", path.stem):
+            continue
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+            mob = data["FIGHT"]["MOB_LVL"]
+            mob = mob.get("value") if isinstance(mob, dict) else mob
+            if data["snapshot"]["level"] > level or level - mob > LEVEL_GAP or not data["per_pull"]:
+                continue
+            if bool(data["selection"].get("outdoor")) != outdoor:
+                continue
+            found.append((str(data["selection"].get("until") or ""), data["snapshot"].get("id") or 0, path, data))
+        except (OSError, ValueError, KeyError, TypeError, AttributeError):
+            continue
+    return [row[2:] for row in sorted(found, key=lambda row: row[:2], reverse=True)]
+
+
+def kept_runs(db, snaps, level, log):
+    """Skip a kept sheet the gear builder cannot load before searching for a reference."""
+    candidates = saved_near_exports(level)[:KEPT_TRIES]
+    if not candidates:
+        return []
+    fe.restore_slimmed(db, snaps)
+    attempts = []
+    for path, data in candidates:
+        sheet, selection = data["snapshot"], data["selection"]
+        sid = sheet.get("id")
+        if sid is None:
+            log.append(f"Skipping {path.name} without a snapshot id.")
+            continue
+        try:
+            fe.pick_snapshot(snaps, sid, restored=True)
+        except fe.Stop:
+            log.append(f"Skipping {path.name}. Snapshot #{sid} lacks the saved data required for gear scores.")
+            continue
+        attempts.append(dict(saved=path, sheet=sheet["level"], instance=selection.get("instance"),
+                             level=(selection.get("pull_levels") or [sheet["level"]])[-1]))
+    return attempts
+
+
+def pool(exports, run_level, level, work=None, outdoor=False):
+    """Add to each of these exports of one run the pulls of every other kept near-level run of its kind (dungeon or
+    outdoor) fought at the same character level, so a profile such as "1 attacker" is measured over all of them. exports are the run's export
+    and, when the run's level is below the character's, its reference; both must list the same pulls. Returns the
+    pooled copies' paths and a log line, or the given paths and None when there is nothing to add.
+
+    Pulls at another level stay out: the rotation comparison replays pulls with the character of their level."""
+    try:
+        loaded = [json.loads(Path(p).read_text(encoding="utf-8")) for p in exports]
+        rules = loaded[0]["selection"].get("pull_rules")
+        have = {(p.get("log"), p.get("index")) for p in loaded[0]["per_pull"]}
+        zones = collections.Counter(p.get("zone") for p in loaded[0]["per_pull"] if p.get("zone"))
+        added, names = [], []
+        for path, other in saved_near_exports(level, work, outdoor):
+            if (path in exports or other["selection"].get("pull_levels") != [run_level]
+                    or other["selection"].get("pull_rules") != rules):
+                continue
+            fresh = [p for p in other["per_pull"] if not p.get("skip") and (p.get("log"), p.get("index")) not in have]
+            if fresh:
+                have.update((p.get("log"), p.get("index")) for p in fresh)
+                added += fresh
+                names.append(f"{len(fresh)} from {path.name}")
+        if not added or not zones:
+            return list(exports), None
+        out = []
+        for path, data in zip(exports, loaded):
+            data["per_pull"] = data["per_pull"] + added
+            data["selection"]["pooled_zone"] = zones.most_common(1)[0][0]
+            data["selection"]["pooled"] = names
+            target = Path(path).with_name(Path(path).stem + "_pooled.json")
+            target.write_text(json.dumps(data), encoding="utf-8")
+            out.append(target)
+        return out, f"Pooled {len(added)} more near-level pulls: {', '.join(names)}."
+    except (OSError, ValueError, KeyError, TypeError, AttributeError, IndexError) as exc:
+        return list(exports), f"Could not pool the other near-level runs. {exc}"
+
+
+class SaveChanged(Exception):
+    """The game saved again while the scripts were reading the character."""
+
+
+def refresh_lock():
+    """Serialize manual and scheduled builds and the code update (fpl_service.py)."""
+    return checkout_lock(WORK)
+
+
+def file_version(path):
+    """Detect in-place writes as well as replacement files with a preserved timestamp."""
+    try:
+        stat = os.stat(path)
+    except OSError:
+        return None
+    return stat.st_mtime_ns, stat.st_size, stat.st_ino
+
+
 class StepTimeout(Exception):
-    """A step ran past STEP_TIMEOUT_S. Unlike a step that exits with an error, which means the run is unusable and
-    the next older run is tried, this says nothing about the data, so the watcher retries the whole refresh."""
+    """The watcher retries a timed-out build. A timeout in the optional performance report is logged separately."""
 
     def __init__(self, script, log):
         super().__init__(f"{script} stopped after {STEP_TIMEOUT_S} s")
         self.log = log
 
 
-def part_output(args):
-    """args with the --out file replaced by a .part file beside it, and the (part, final) pair, or None without
-    --out. The step writes the part file, and only a step that succeeds replaces the final one, so a step that fails
-    or is stopped part way leaves the last good output (a reference export that exists is reused later)."""
+def part_outputs(args):
+    """Use fresh output paths beside their destinations, including the report and Lua table of the same step."""
     args = [str(a) for a in args]
-    if "--out" not in args[:-1]:
-        return args, None
-    i = args.index("--out") + 1
-    final = Path(args[i])
-    part = final.with_name(f"{final.stem}.{os.getpid()}.part{final.suffix}")   # a manual run and the watcher may overlap
-    args[i] = str(part)
-    return args, (part, final)
+    outputs = []
+    for i, flag in enumerate(args[:-1], 1):
+        if flag in ("--out", "--report", "--addon-data"):
+            final = Path(args[i])
+            part = final.with_name(f"{final.stem}.{uuid4().hex}.part{final.suffix}")
+            args[i] = str(part)
+            outputs.append((part, final))
+    return args, outputs
 
 
 def drop(path):
@@ -119,33 +282,50 @@ def drop(path):
         pass
 
 
+def rejected_run(script, stderr):
+    """The exporters also use exit code 2 for I/O errors. Only known data rejections permit an older run."""
+    message = stderr.strip()
+    if script == "fpl_export.py":
+        return message.removeprefix("fpl_export: ").startswith((
+            "no pulls match:", "none of the selected pulls is in a combat log", "snapshot #", "no snapshot #"))
+    if script == "build_item_scores.py":
+        return message.removeprefix("Cannot build item scores: ").startswith((
+            "attack table overflow", "No matched pulls with both starting mana and duration",
+            "No named boss or incoming attackers", "No encounter has an inventory comparison",
+            "Use a single-instance export", "Krol'dok healing calibration belongs to a different zone"))
+    return False
+
+
 def step(log, *args):
-    """Run a pipeline script with the venv's console Python from the repo root; append its result and last 3 output
-    lines to log. True on success; raises StepTimeout when it runs past STEP_TIMEOUT_S."""
+    """Return True for success, None for a rejected dungeon and False for an operational failure.
+    A timeout raises StepTimeout and preserves the log."""
     started = time.monotonic()
     name = Path(str(args[0])).name
-    args, out = part_output(args)
+    args, outputs = part_outputs(args)
     try:
         result = subprocess.run([PY, *args], cwd=ROOT, capture_output=True, text=True, encoding="utf-8",
                                 env={**os.environ, "PYTHONIOENCODING": "utf-8"}, creationflags=NO_WINDOW,
                                 timeout=STEP_TIMEOUT_S)
+        ok = result.returncode == 0
+        if ok:
+            for part, final in outputs:
+                if not part.is_file() or part.stat().st_size == 0:
+                    ok = False
+                    result.stderr += f"\nno output written to {final.name}"
+        if ok:
+            for part, final in outputs:
+                os.replace(part, final)
     except subprocess.TimeoutExpired:
         log.append(f"- `{name}` failed: stopped after {STEP_TIMEOUT_S} s")
-        if out:
-            drop(out[0])
         raise StepTimeout(name, log)
-    ok = result.returncode == 0
-    if out:
-        if ok and not out[0].exists():
-            ok = False
-            result.stderr += f"\nno output written to {out[1].name}"
-        if ok:
-            os.replace(*out)
-        else:
-            drop(out[0])
+    finally:
+        for part, _ in outputs:
+            drop(part)
     tail = (result.stdout + result.stderr).strip().splitlines()[-3:]
     log.append(f"- `{name}` {'ok' if ok else 'failed'} "
                f"({time.monotonic() - started:.0f} s): " + " / ".join(tail))
+    if result.returncode == 2 and rejected_run(name, result.stderr):
+        return None
     return ok
 
 
@@ -155,30 +335,103 @@ def addon_dir(sv):
     return Path(sv).resolve().parents[4] / "Interface" / "AddOns" / "ForeverProtLogger"
 
 
-def toc_lists(sv, tables):
-    """Whether the installed addon's toc loads every one of tables (False when there is no installed addon)."""
+def toc_entries(sv):
+    """Only file lines in the manifest load Lua, even if the notes mention a table by name."""
     try:
-        listed = set((addon_dir(sv) / "ForeverProtLogger.toc").read_text(encoding="utf-8").split())
+        toc = (addon_dir(sv) / "ForeverProtLogger.toc").read_text(encoding="utf-8-sig")
     except OSError:
-        return False
-    return all(t.name in listed for t in tables)
+        return None
+    return {line.strip() for line in toc.splitlines() if not line.lstrip().startswith("#")}
 
 
-def install_tables(sv, tables):
+@contextmanager
+def publish(files, dest, verify, restore_errors=None):
+    """Keep the old files until every destination has accepted the same build."""
+    if restore_errors is None:
+        restore_errors = []
+    retained = set()
+
+    def discard(backup):
+        if backup not in retained:
+            drop(backup)
+
+    def restore(target, backup, version):
+        # A separate deploy.ps1 does not hold this checkout's refresh lock.
+        current = file_version(target)
+        if current is not None and current != version:
+            return
+        try:
+            if backup is None:
+                if current == version:
+                    target.unlink(missing_ok=True)
+            else:
+                retained.add(backup)
+                if current is None:
+                    raise OSError("Cannot verify which file is installed.")
+                os.replace(backup, target)
+                retained.discard(backup)
+        except OSError as exc:
+            note = f"Could not restore {target}. {exc}"
+            if backup is not None:
+                note += f" Previous file retained at {backup}."
+            restore_errors.append(note)
+            raise OSError("\n".join(restore_errors)) from exc
+
+    with tempfile.TemporaryDirectory(dir=dest, prefix=".fpl-") as folder, ExitStack() as backups, ExitStack() as rollback:
+        staged = []
+        for src in files:
+            target = dest / src.name
+            previous = file_version(target)
+            if same(src, target):
+                continue
+            part = Path(folder) / src.name
+            shutil.copyfile(src, part)
+            backup = None
+            if target.exists():
+                # A failed restore must survive the removal of the staging directory.
+                backup = dest / f"{part.parent.name}-{target.name}.old"
+                backups.callback(discard, backup)
+                shutil.copyfile(target, backup)
+            staged.append((part, target, backup, previous))
+        for part, target, backup, previous in staged:
+            verify()
+            if file_version(target) != previous:
+                raise OSError(f"{target} changed during publication.")
+            # Ctrl+C can arrive as soon as the replacement returns.
+            rollback.callback(restore, target, backup, file_version(part))
+            os.replace(part, target)
+        if not all(same(src, dest / src.name) for src in files):
+            raise OSError(f"Published files in {dest} differ from the build.")
+        verify()
+        yield
+        rollback.pop_all()
+
+
+def installed(sv, tables):
+    listed = toc_entries(sv) or set()
+    return all(t.name in listed and same(t, addon_dir(sv) / t.name) for t in tables)
+
+
+def install_tables(sv, tables, verify=None, restore_errors=None):
     """Copy only the generated tables into the installed addon, whatever branch the checkout is on: the addon's own
     code is deploy.ps1's job. A table the installed toc doesn't list yet needs deploy.ps1 and a game restart."""
     dest = addon_dir(sv)
-    try:
-        listed = set((dest / "ForeverProtLogger.toc").read_text(encoding="utf-8").split())
-    except OSError:
+    listed = toc_entries(sv)
+    if listed is None:
         return False, f"No installed addon at {dest}: run tools/deploy.ps1."
     missing = [t.name for t in tables if t.name not in listed]
     if missing:
         return False, (f"The installed addon doesn't load {', '.join(missing)} yet: run tools/deploy.ps1 once "
                        "and restart the game.")
-    for t in tables:
-        shutil.copyfile(t, dest / t.name)
-    return True, "Installed " + ", ".join(t.name for t in tables) + " in the game: type /reload to load it."
+
+    def check_manifest():
+        if verify:
+            verify()
+        if not {t.name for t in tables}.issubset(toc_entries(sv) or set()):
+            raise OSError("The addon manifest changed during installation.")
+
+    with publish(tables, dest, check_manifest, restore_errors):
+        return True, "Installed " + ", ".join(t.name for t in tables) + " in the game: type /reload to load it."
 
 
 def same(a, b):
@@ -194,90 +447,268 @@ def slug(run):
     return re.sub(r"[^A-Za-z0-9]+", "_", run["instance"]).strip("_") + dt.datetime.fromtimestamp(run["since"]).strftime("_%Y%m%d_%H%M")
 
 
-def refresh(sv, deploy=True, refine=True):
-    """One refresh. Returns (installed, log lines)."""
+def refresh(sv, deploy=True, refine=True, expected_version=None):
+    """Return (success, log lines). None means there was no usable run to install."""
+    with refresh_lock(), tempfile.TemporaryDirectory(dir=WORK, prefix=".build-") as folder:
+        version = expected_version or file_version(sv)
+
+        def verify():
+            if file_version(sv) != version:
+                raise SaveChanged("SavedVariables changed during the refresh. Waiting for a stable save.")
+
+        verify()
+        return build_tables(sv, deploy, refine, Path(folder), verify)
+
+
+def build_tables(sv, deploy, refine, build, verify):
     consts = fe.load_constants()
     db = fe.load_sv(sv)
+    verify()
     snaps = fe.snapshots(db)
     current = fe.pick_snapshot(snaps)
     log = [f"Snapshot #{current['id']}, level {fe.level_of(current)}."]
-    WORK.mkdir(parents=True, exist_ok=True)
-    for run in runs(db):
-        name = slug(run)
-        window = ["--since", local(run["since"], -1), "--until", local(run["until"], 1), "--instance", run["instance"],
-                  "--no-diff", "--sv", sv]
-        log.append(f"Trying {run['instance']}, {run['pulls']} pulls from {local(run['since'])} at level {run['level']}.")
-        export = WORK / f"{name}_snap{current['id']}.json"
-        if not step(log, ROOT / "pipeline" / "fpl_export.py", *window, "--out", export):
-            continue
-        scores, report = WORK / "ItemScoreData.lua", WORK / "encounter-gear-scores.md"
-        if not step(log, ROOT / "pipeline" / "build_item_scores.py", "--inputs", export, "--sv", sv,
-                    "--out", scores, "--report", report):
-            continue
-        reference = WORK / f"{name}_reference.json"
-        if run["level"] == fe.level_of(current):
-            reference = export
-        elif not reference.exists():
-            ref = reference_snapshot(snaps, run)
-            if ref is None or not step(log, ROOT / "pipeline" / "fpl_export.py", *window, "--snapshot", ref["id"],
-                                       "--out", reference):
-                reference = saved_reference(run, export)
-                if reference is None:
-                    log.append("No export at the run's level for the rotation's reference: rotation left as it was.")
-                else:
-                    log.append(f"Reference: {reference.name}.")
-        rotation = WORK / "RotationData.lua"
-        rotated = reference is not None and step(
-            log, ROOT / "pipeline" / "rotation_report.py", "--inputs", export, "--reference-inputs", reference,
-            "--sv", sv, "--report", WORK / "rotation-comparison.md", "--addon-data", rotation, *(["--refine"] if refine else []))
-        # The talent order and the consumables: the order is searched (minutes) only when the plan file no longer
-        # fits the saved build. A failure or a timeout here leaves the gear scores and rotation to install as
-        # before, so this step's timeout is not the whole refresh's.
-        advice = WORK / "AdviceData.lua"
+
+    def generate(script, *args, publish_as=None):
+        # Keep the successful exports and performance report even if the gear model rejects this run.
+        if publish_as:
+            args += ("--out", build / publish_as.name)
+        verify()
+        ok = step(log, ROOT / "pipeline" / script, *args)
+        verify()
+        if ok and publish_as:
+            os.replace(build / publish_as.name, publish_as)
+        return ok
+
+    if consts.get("character", {}).get("guid"):
+        import wisdom_calibration
         try:
-            advised = step(log, ROOT / "pipeline" / "advice_data.py", "--inputs", export, "--sv", sv,
-                           "--out", advice, "--plan", WORK / "talent-plan.json")
-        except StepTimeout:
-            advised = False
-        # The upgrade plan is a report for reading, so a failure or a timeout leaves the last plan and holds back
-        # nothing else. It scores every candidate twice: about a minute for 326 items and 16 pulls.
-        plan = WORK / "gear-plan.md"
+            state = wisdom_calibration.refresh(consts, snaps, WORK)
+            log.append(f"Wisdom calibration checked {len(state['sessions'])} sessions. See wisdom-validation.md.")
+            if consts.get("paths"):
+                state = defense_calibration.refresh(consts, WORK)
+                log.append(f"Defensive and item effects checked {len(state['sessions'])} sessions. See defense-validation.md.")
+        except (OSError, ValueError, fe.Stop) as exc:
+            log.append(f"Proc calibration incomplete. Keeping previous estimates or theory. {exc}")
+    if consts.get("paths") and consts.get("character", {}).get("guid"):
+        import dungeon_history
+        verify()
         try:
-            planned = (ROOT / PLAN_ITEMS).exists() and step(
-                log, ROOT / "pipeline" / "gear_plan.py", "--inputs", export, "--sv", sv, "--items", ROOT / PLAN_ITEMS,
-                "--harder", *PLAN_HARDER, "--report", plan, "--quiet")
-        except StepTimeout:
-            planned = False
-        if not deploy:
-            log.append(f"Built in {WORK.relative_to(ROOT)}; not installed (--no-deploy).")
-            return True, log
-        built = [(scores, "ItemScoreData.lua"), (report, "encounter-gear-scores.md")]
-        if rotated:
-            built += [(rotation, "RotationData.lua"), (WORK / "rotation-comparison.md", "rotation-comparison.md")]
-        tables = [src for src, name in built if name.endswith(".lua")]
-        if advised:
-            built.append((advice, "AdviceData.lua"))
-            # An addon installed before this table existed doesn't load it: the other tables still go in, and
-            # deploy.ps1 adds this one from inputs/.
-            if toc_lists(sv, [advice]):
-                tables.append(advice)
+            rows = dungeon_history.refresh(consts, db, sv, WORK)
+            log.append(f"Updated accuracy.md and enemy-profiles.md from {len(rows)} pulls.")
+        except (OSError, ValueError, fe.Stop) as exc:
+            log.append(f"Could not update encounter history. {exc}")
+        import enemy_profiles
+        try:
+            kinds = enemy_profiles.refresh(consts, WORK)
+            if kinds:
+                log.append(f"Updated enemy-kinds.md: {len(kinds['kinds'])} enemy kinds from {kinds['sessions']} logs.")
+        except (OSError, ValueError, fe.Stop) as exc:
+            log.append(f"Could not update enemy kinds. {exc}")
+    def window_of(run):
+        return ["--since", local(run["since"], -1), "--until", local(run["until"], 1), "--instance", run["instance"],
+                "--no-diff", "--sv", sv]
+
+    attempted_report = False
+    candidates = runs(db)
+    # The tables and the advice are for enemies near the character's level, and dungeon enemies come first: outdoor
+    # enemies of the same level hit for less than half as much (105 against 250 at level 46, 12 December), which
+    # leaves block value worth nothing and the survival model without a time to death. The stages, in order: the
+    # newest dungeon run whose median attacker is within LEVEL_GAP levels (up to FAR_RUNS runs further below are
+    # passed over); a near dungeon run's export kept on disk; the newest near outdoor run; a near run that had
+    # fewer than MIN_TABLE_PULLS pulls; the newest run passed over.
+    far, thin = [], []
+    for stage in ("near", "saved", "outdoor", "thin", "far"):
+        allow_far = stage == "far"
+        if stage == "saved":
+            # The save file holds no near dungeon run. An export kept from an earlier refresh still pairs with its
+            # combat log; its worn gear is the gear of its own snapshot.
+            attempts = kept_runs(db, snaps, fe.level_of(current), log)
+        elif stage in ("near", "outdoor"):
+            attempts = [r for r in candidates if bool(r.get("outdoor")) == (stage == "outdoor")]
+        else:
+            attempts = far if allow_far else thin
+        for run in attempts:
+            if stage == "saved":
+                export = reference = run["saved"]
+                log.append(f"No run within {LEVEL_GAP} levels of you is left in the saved pulls. "
+                           f"Using the kept export {export.name}, with the character of its level {run['sheet']} snapshot.")
+                if run["level"] != run["sheet"]:
+                    # The rotation comparison replays the pulls with a sheet of the level they were fought at.
+                    reference = saved_reference(run, export)
+                    if reference is None:
+                        # Replaying with today's sheet is less exact than with that day's, and better than no table.
+                        reference = export
+                        log.append(f"No matching level {run['level']} reference for it. The rotation replays its "
+                                   "pulls with its own sheet.")
+                    else:
+                        log.append(f"Reference: {reference.name}.")
             else:
-                log.append("AdviceData.lua is built; the installed addon loads it after tools/deploy.ps1 and a game "
-                           "restart.")
-        if planned:
-            built.append((plan, "gear-plan.md"))
-        # inputs/ gets every build, since deploy.ps1 installs from it. Whether to install is judged against the
-        # installed copies: after a failed install inputs/ already matches the build and the next refresh must try.
-        for src, name in built:
-            shutil.copyfile(src, ROOT / "inputs" / name)
-        if all(same(src, addon_dir(sv) / src.name) for src in tables) and toc_lists(sv, tables):
-            log.append("The gear scores, rotation and advice are unchanged: nothing to install.")
-            return True, log
-        ok, note = install_tables(sv, tables)
-        log.append(note)
-        return ok, log
+                name = slug(run)
+                window = window_of(run)
+                log.append(f"Trying {run['instance']}, {run['pulls']} pulls from {local(run['since'])} at level {run['level']}.")
+                export = WORK / f"{name}_snap{current['id']}.json"
+                exported = generate("fpl_export.py", *window, publish_as=export)
+                if exported is False:
+                    return False, log
+                if exported is None:
+                    continue
+                if run.get("outdoor"):
+                    mark_outdoor(export)
+                reference = WORK / f"{name}_reference.json"
+            if stage == "saved":
+                pass
+            elif run["level"] == fe.level_of(current):
+                reference = export
+            elif not reference.is_file() or not saved_reference(run, export, [reference]):
+                ref = reference_snapshot(snaps, run)
+                regenerated = (generate("fpl_export.py", *window, "--snapshot", ref["id"], publish_as=reference)
+                               if ref is not None else None)
+                if not regenerated:
+                    reference = saved_reference(run, export)
+                    if reference is None:
+                        if regenerated is False:
+                            return False, log
+                        # Replaying with today's sheet is less exact than with that day's, and better than no table.
+                        reference = export
+                        log.append(f"No matching level {run['level']} reference. The rotation replays these pulls "
+                                   "with the current sheet.")
+                    else:
+                        log.append(f"Reference: {reference.name}.")
+            gap = enemy_gap(export) if stage in ("near", "outdoor") else None
+            if gap is not None and gap > LEVEL_GAP and len(far) < FAR_RUNS:
+                far.append(run)
+                passed_over = f"Passed over {run['instance']} from {local(run['since'])}: its enemies are {gap:g} levels below you."
+            else:
+                passed_over = None
+            if not attempted_report and stage != "saved":
+                attempted_report = True
+                performance = WORK / f"{name}_performance.md"
+                ref_args = ["--reference-inputs", reference] if reference and reference != export else []
+                try:
+                    if generate("performance_report.py", "--inputs", export, "--sv", sv, *ref_args, publish_as=performance):
+                        log.append(f"Performance report: {performance.name}")
+                except StepTimeout:
+                    log.append("Continuing with the addon tables.")
+                except OSError as exc:
+                    log.append(f"Could not write {performance.name}. Continuing with the addon tables. {exc}")
+            if passed_over:
+                log.append(passed_over)
+                continue
+            if allow_far:
+                log.append(f"No recent run has enemies within {LEVEL_GAP} levels of you. Using {run['instance']}.")
+            if reference is None:
+                continue
+            single = export, reference
+            if stage in ("near", "outdoor", "thin"):
+                # Kept exports are what pool() reads, so the other runs of this kind at this level need one.
+                others = [r for r in candidates if r is not run and r["level"] == run["level"]
+                          and bool(r.get("outdoor")) == bool(run.get("outdoor"))][:POOL_RUNS]
+                for other in others:
+                    kept = WORK / f"{slug(other)}_snap{current['id']}.json"
+                    if not kept.is_file() and generate("fpl_export.py", *window_of(other), publish_as=kept) \
+                            and other.get("outdoor"):
+                        mark_outdoor(kept)
+            if not allow_far:
+                pooled, note = pool([export] if reference == export else [export, reference], run["level"],
+                                    fe.level_of(current), outdoor=bool(run.get("outdoor")))
+                export, reference = pooled[0], pooled[-1]
+                if note:
+                    log.append(note)
+            if stage in ("near", "outdoor"):
+                count = measured_pulls(export)
+                if count is not None and count < MIN_TABLE_PULLS:
+                    thin.append(run)
+                    log.append(f"Passed over {run['instance']} from {local(run['since'])} for now: {count} pulls with "
+                               f"the pooled ones, fewer than {MIN_TABLE_PULLS}.")
+                    continue
+            scores, report = build / "ItemScoreData.lua", build / "encounter-gear-scores.md"
+            measurements = build / "gear-measurements.json"
+
+            def score_items(source):
+                return generate("build_item_scores.py", "--inputs", source, "--sv", sv, "--out", scores,
+                                "--report", report, "--write-measurements", measurements)
+
+            scored = score_items(export)
+            if not scored and export != single[0]:
+                log.append("The pooled pulls did not score. Using this run alone.")
+                export, reference = single
+                scored = score_items(export)
+            if not scored and stage == "saved":
+                # A kept export can be from an older exporter. It is one of several fallbacks, not the run of the
+                # save that started this refresh, so its failure moves on to the next one.
+                log.append("The kept export did not score. Skipping it.")
+                continue
+            if scored is False:
+                return False, log
+            if scored is None:
+                continue
+            rotation, comparison = build / "RotationData.lua", build / "rotation-comparison.md"
+            # rotation_report reads the calibration files beside --addon-data.
+            for cache in ("dungeon-history.json", "enemy-kinds.json", "forecast-validation.json"):
+                if (WORK / cache).is_file():
+                    shutil.copyfile(WORK / cache, build / cache)
+            if not generate("rotation_report.py", "--inputs", export, "--reference-inputs", reference, "--sv", sv,
+                            "--report", comparison, "--addon-data", rotation, "--read-measurements", measurements,
+                            *(["--refine"] if refine else [])):
+                if stage == "saved":
+                    log.append("Rotation failed for the kept export. Skipping it.")
+                    continue
+                log.append("Rotation failed. Keeping the previous tables.")
+                return False, log
+            # The talent order and the consumables: the order is searched (minutes) only when the plan file no longer
+            # fits the saved build. A failure or a timeout here leaves the gear scores and rotation to install as
+            # before, so this step's timeout is not the whole refresh's.
+            advice = build / "AdviceData.lua"
+            try:
+                advised = generate("advice_data.py", "--inputs", export, "--sv", sv, "--out", advice,
+                                   "--plan", WORK / "talent-plan.json", "--kept", WORK / "consumables-kept.json")
+            except StepTimeout:
+                advised = False
+            # The upgrade plan is a report for reading, so a failure or a timeout leaves the last plan and holds back
+            # nothing else. It scores every candidate twice: about a minute for 326 items and 16 pulls.
+            plan = build / "gear-plan.md"
+            try:
+                planned = (ROOT / PLAN_ITEMS).exists() and generate(
+                    "gear_plan.py", "--inputs", export, "--sv", sv, "--items", ROOT / PLAN_ITEMS,
+                    "--harder", *PLAN_HARDER, "--report", plan, "--quiet", "--read-measurements", measurements)
+            except StepTimeout:
+                planned = False
+            built = [scores, report, rotation, comparison] + [advice] * bool(advised) + [plan] * bool(planned)
+            # Nested rollback callbacks can replace earlier exceptions. Keep every failure from this build.
+            restore_errors = []
+            with publish(built, WORK, verify, restore_errors):
+                if not deploy:
+                    log.append(f"Built in {WORK.relative_to(ROOT)}. Skipped installation (--no-deploy).")
+                    return True, log
+                # deploy.ps1 needs the new inputs even if the installed manifest is missing.
+                with publish(built, ROOT / "inputs", verify, restore_errors):
+                    tables = [scores, rotation]
+                    if advised:
+                        # An addon installed before this table existed doesn't load it: the other tables still go in,
+                        # and deploy.ps1 adds this one from inputs/.
+                        if advice.name in (toc_entries(sv) or set()):
+                            tables.append(advice)
+                        else:
+                            log.append("AdviceData.lua is built; the installed addon loads it after tools/deploy.ps1 "
+                                       "and a game restart.")
+                    if installed(sv, tables):
+                        verify()
+                        log.append("The generated tables are unchanged: nothing to install.")
+                        return True, log
+                    try:
+                        ok, note = install_tables(sv, tables, verify, restore_errors)
+                    except OSError as exc:
+                        ok, note = False, f"Installation failed: {exc}"
+                    if not ok:
+                        try:
+                            verify()
+                        except SaveChanged as exc:
+                            raise SaveChanged(f"{exc} {note}") from exc
+                    log.append(note)
+                    return ok, log
+    verify()
     log.append("No usable dungeon run: nothing changed.")
-    return False, log
+    return None, log
 
 
 def write_status(log):
@@ -285,31 +716,28 @@ def write_status(log):
     raised, so the watcher keeps going."""
     stamp = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
     try:
-        WORK.mkdir(parents=True, exist_ok=True)
-        (WORK / "last-refresh.md").write_text(f"# Refresh, {stamp}\n\n" + "\n".join(log) + "\n", encoding="utf-8")
+        write_atomic(WORK / "last-refresh.md", f"# Refresh, {stamp}\n\n" + "\n".join(log) + "\n")
     except OSError as exc:
         print(f"Cannot write the refresh status: {exc}", file=sys.stderr)
 
 
 def mtime_of(path):
-    try:
-        return os.path.getmtime(path)
-    except OSError:
-        return None
+    version = file_version(path)
+    return version[0] if version else None
 
 
-def load_seen(state):
-    """The save time the last refresh handled; a missing or damaged state file means none."""
+def load_seen(state, settings=None):
+    """A build without deployment or for another file cannot satisfy this watcher's request."""
     try:
-        return json.loads(state.read_text(encoding="utf-8")).get("mtime")
+        saved = json.loads(state.read_text(encoding="utf-8"))
+        return saved.get("mtime") if saved.get("settings") == settings else None
     except (OSError, ValueError, AttributeError):
         return None
 
 
-def save_seen(state, mtime):
+def save_seen(state, mtime, settings=None):
     try:
-        state.parent.mkdir(parents=True, exist_ok=True)
-        state.write_text(json.dumps({"mtime": mtime}), encoding="utf-8")
+        write_atomic(state, json.dumps({"mtime": mtime, "settings": settings}))
     except OSError as exc:
         print(f"Cannot write {state}: {exc}", file=sys.stderr)
 
@@ -321,39 +749,103 @@ def check(sv, seen, failures, interval, refine, deploy, sleep=time.sleep):
     """One watch step. Returns the new (seen, failures); failures is (save time, count) for the save whose
     refreshes have failed.
 
-    A save is handled once its time has held still for one interval (the game may still be writing it). An
-    exception (often a file read while the game rewrote it, or a step that timed out) is retried on the next checks,
-    RETRIES times, before the watcher waits for the next save. A newer save starts its own count. A refresh that
-    ran and found nothing to do is not retried."""
-    mtime = mtime_of(sv)
-    if mtime is None or mtime == seen:
+    The file identity, size and modification time must stay unchanged for one interval. A failed build or
+    installation gets RETRIES more attempts. An overlapping refresh or a changed save costs no attempt.
+    Exhausted failures stay in memory until restart. A save with no usable run is handled."""
+    version = file_version(sv)
+    if version is None or version[0] == seen:
         return seen, failures
+    mtime = version[0]
     sleep(interval)
-    if mtime_of(sv) != mtime:
+    if file_version(sv) != version:
         return seen, failures
     count = failures[1] if failures[0] == mtime else 0
     try:
-        _, log = refresh(sv, deploy=deploy, refine=refine)
+        ok, log = refresh(sv, deploy=deploy, refine=refine, expected_version=version)
+    except RefreshBusy:
+        return seen, failures
+    except SaveChanged as exc:
+        write_status([str(exc)])
+        return seen, NO_FAILURES
     except Exception as exc:                                   # keep watching after any failure
+        ok = False
+        log = getattr(exc, "log", []) + [f"Refresh failed ({type(exc).__name__}): {exc}"]
+    if file_version(sv) != version:
+        if ok is False:
+            write_status(log)
+        return seen, NO_FAILURES
+    if ok is False:
         count += 1
-        log = getattr(exc, "log", []) + [f"Refresh failed: {exc!r}"]
         if count <= RETRIES:
             log.append(f"Trying again in {interval:g} s (attempt {count + 1} of {RETRIES + 1}).")
             write_status(log)
             return seen, (mtime, count)
+        log.append("Automatic retries stopped for this save. Restart the watcher after fixing the error or wait for the next save.")
+        write_status(log)
+        return mtime, (mtime, count)
     write_status(log)
     return mtime, NO_FAILURES
 
 
+def check_wisdom(cfg, pending, handled):
+    """A quiet interval can close a log even when the game hasn't saved the character."""
+    import wisdom_calibration
+    signature = []
+    for filename in fe.find_logs(cfg, None, 0, 4102444800):
+        stat = Path(filename).stat()
+        signature.append((filename, stat.st_size, stat.st_mtime_ns))
+    if signature == pending and signature != handled:
+        wisdom_calibration.refresh(cfg, [], WORK)
+        if cfg.get("paths"):
+            defense_calibration.refresh(cfg, WORK)
+            if cfg["paths"].get("saved_variables"):
+                import dungeon_history
+                saved = cfg["paths"]["saved_variables"]
+                dungeon_history.refresh(cfg, fe.load_sv(saved), saved, WORK)
+        handled = signature
+    return signature, handled
+
+
+def code_revision():
+    """The git trees of the folders whose code and data build the tables, or None outside a git checkout."""
+    try:
+        result = subprocess.run(["git", "rev-parse", "HEAD:pipeline", "HEAD:model", "HEAD:config"], cwd=ROOT,
+                                capture_output=True, text=True, creationflags=NO_WINDOW, timeout=60)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return " ".join(result.stdout.split()) if result.returncode == 0 else None
+
+
 def watch(sv, interval, refine, deploy=True):
-    """Refresh after each save: the file's modification time changed and then held still for one interval."""
+    """Refresh after each save: the file's modification time changed and then held still for one interval.
+    The saved state names the code that built the tables, so a watcher started on changed code refreshes the
+    current save again."""
     state = WORK / "state.json"
-    seen, failures = load_seen(state), NO_FAILURES
+    settings = dict(sv=str(Path(sv).resolve()), refine=refine, deploy=deploy, code=code_revision())
+    seen, failures = None, NO_FAILURES
+    identity = None
+    cfg = fe.load_constants()
+    cfg["paths"]["saved_variables"] = sv
+    pending = handled = None
     while True:
+        version = file_version(sv)
+        if version and version[1:] != identity:
+            identity = version[1:]
+            settings.update(size=version[1], file_id=version[2])
+            seen, failures = load_seen(state, settings), NO_FAILURES
         new, failures = check(sv, seen, failures, interval, refine, deploy)
         if new != seen:
             seen = new
-            save_seen(state, seen)
+            if failures == NO_FAILURES:
+                save_seen(state, seen, settings)
+        elif mtime_of(sv) == seen:
+            try:
+                with refresh_lock():
+                    pending, handled = check_wisdom(cfg, pending, handled)
+            except RefreshBusy:
+                pass
+            except Exception as exc:
+                write_status([f"Cannot update procs from the native logs. {exc}"])
         time.sleep(interval)
 
 
@@ -365,13 +857,17 @@ def main():
     ap.add_argument("--no-deploy", action="store_true", help="build the tables but don't install them")
     ap.add_argument("--fast", action="store_true", help="skip the rotation search's finer second pass")
     args = ap.parse_args()
-    sv = args.sv or fe.load_constants()["paths"]["saved_variables"]
+    sv = str(Path(args.sv or fe.load_constants()["paths"]["saved_variables"]).resolve())
     if args.watch:
         watch(sv, args.interval, not args.fast, not args.no_deploy)
     try:
         ok, log = refresh(sv, deploy=not args.no_deploy, refine=not args.fast)
     except StepTimeout as exc:
         ok, log = False, exc.log
+    except RefreshBusy as exc:
+        ap.exit(1, f"{exc}\n")
+    except (OSError, SaveChanged, fe.Stop) as exc:
+        ok, log = False, [f"Refresh failed: {exc}"]
     write_status(log)
     print("\n".join(log))
     sys.exit(0 if ok else 1)

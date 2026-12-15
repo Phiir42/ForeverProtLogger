@@ -1,8 +1,11 @@
 inputs/
 /addon/ForeverProtLogger/ItemScoreData.lua
+/addon/ForeverProtLogger/RotationData.lua
+/addon/ForeverProtLogger/AdviceData.lua
 __pycache__/
 *.pyc
 .venv/
 venv/
 /.claude/worktrees/
 /.claude/settings.local.json
+.ruff_cache/

@@ -70,9 +70,9 @@ class Options(unittest.TestCase):
         self.assertEqual(g.G.FPLTestCategory.name, "ForeverProtLogger")
         names = sorted(g.G.FPLTestSettings.keys())
         self.assertEqual(names, sorted("FPL_" + n for n in (
-            "shown", "fade", "locked", "scale", "eui", "compact", "prep", "talents", "rows", "width", "profile", "buttons",
-            "autolog", "threat", "minimap", "debug")))
-        self.assertEqual(g.G.FPLTestInitializers, 16)
+            "shown", "fade", "locked", "scale", "eui", "compact", "prep", "talents", "rows", "width", "objective",
+            "profile", "buttons", "autolog", "threat", "minimap", "debug")))
+        self.assertEqual(g.G.FPLTestInitializers, 17)
         self.assertTrue(self.get("prep"))                              # the Prep checkbox turns it off and on
         self.set("prep", False)
         self.assertIs(g.G.FPLRotationDB.settings.prep, False)
@@ -115,6 +115,8 @@ class Options(unittest.TestCase):
         self.assertEqual(g.G.FPLRotationDB.settings.width, 330)
         self.assertEqual(self.get("width"), 330)
 
+        self.set("objective", "sustain")
+        self.assertEqual(self.get("objective"), "sustain")
         self.set("profile", "5+")
         self.assertEqual(self.get("profile"), "5+")
         self.assertEqual(g.G.FPLRotationView.state.badge, "5+ mobs")

@@ -32,7 +32,7 @@ import unittest
 from harness import DEFAULT_STEP, FIXTURES_DIR, Game, parse_sv_with_slpp, slpp_view, write_saved_variables
 
 SV_V1 = os.path.join(FIXTURES_DIR, "sv_v1_real.lua")
-VERSION = "0.5.7"
+VERSION = "0.5.80"
 SCHEMA = 3                  # SavedVariables schema (ForeverProtLogger.lua SCHEMA_VERSION)
 # Design: "SavedVariables schema 2" > settings (all eight, with these defaults).
 DEFAULT_SETTINGS = {"autolog": True, "keep_pulls": 300, "keep_full_snapshots": 20, "keep_snapshots": 200,
@@ -149,7 +149,7 @@ CONSUMABLE_KEYS = ({"item_id", "count"}, {"name", "subclass_id", "subclass", "us
 PULL_KEYS = ({"id", "schema_version", "addon_version", "start", "stop", "duration", "clock", "date", "in_instance",
               "level", "logging", "buffs", "buffs_mine", "buffs_source", "died", "diag"},
              {"clock_err", "zone", "subzone", "instance", "advanced", "target", "threat",
-              "holy_sp", "holy_sp_source", "holy_sp_age_s", "buffs_age_s"})
+              "holy_sp", "holy_sp_source", "holy_sp_age_s", "buffs_age_s", "mana_probe"})
 # (The Pull list leaves out the header's max_players; tolerated if the same builder is used.)
 PULL_INSTANCE_KEYS = (set(), {"name", "type", "difficulty_id", "difficulty_name", "map_id", "max_players"})
 TARGET_KEYS = (set(), {"name", "level"})
@@ -157,7 +157,7 @@ DIAG_KEYS = ({"secrets", "logging"}, {"threat", "restricted"})
 DIAG_LOGGING_KEYS = ({"start", "at_2s"}, set())
 DIAG_SECRETS_KEYS = ({"health", "power", "aura", "threat"}, set())
 # Design: "Threat samples" (0.3.0).
-THREAT_KEYS = ({"v", "reads", "stored", "samples", "targets"}, {"stop", "value_samples", "aggro_losses"})
+THREAT_KEYS = ({"v", "reads", "stored", "samples", "targets"}, {"stop", "value_samples", "aggro_losses", "zero_threat_losses"})
 MOCK_TARGET_GUID = "Creature-0-3657-0-2229222-2734-F46CCDB5F0"   # the mock's default target GUID
 BANK_KEYS = ({"time", "date", "addon_version", "schema_version", "containers"},
              {"gear", "consumables", "missing", "layout_source"})
@@ -1905,6 +1905,8 @@ class S18CosmeticLinesAndTextsTest(AddonTest):
         for s in snaps[:-1]:
             what = "snapshot %r" % s.get("id")
             self.assertIs(s.get("slim"), True, what)
+            self.assertEqual(s["spell_ids"], ",".join(str(sp["spell_id"]) for sp in first["spellbook"]["spells"]
+                                                       if isinstance(sp.get("spell_id"), int)))
             for gone in ("spellbook", "bags"):
                 self.assertNotIn(gone, s, what)
             self.assertNotIn("tooltip", dict_keys(s), what)
@@ -2203,6 +2205,22 @@ class S21ThreatSamplesTest(AddonTest):
         self.assertEqual(t["value_samples"], 6)
         self.assertClean(g)
 
+    def test_zero_threat_losses_remain_in_raw_total_but_display_separately(self):
+        g = self.start()
+        g.setTarget(TARGET)
+        g.setThreat([True, 3, 100, 100, 0])
+        g.enter_combat()
+        self.update(g, [False, 1, 0, 0, 0])
+        self.update(g, [True, 3, 100, 100, 500])
+        self.update(g, [False, 1, 0, 0, 0])
+        check = "target aggro losses: 0, uncertain with zero threat: 2"
+        self.assertIn(check, " ".join(g.slash("/fpl threat")))
+        g.leave_combat()
+        t = self.last_pull(g)["threat"]
+        self.assertEqual((t["aggro_losses"], t["zero_threat_losses"]), (2, 2))
+        self.assertIn(check, " ".join(g.slash("/fpl threat")))
+        self.assertClean(g)
+
     def test_threat_readiness_and_stopped_sampling(self):
         g = self.start()
         self.assertIn("Righteous Fury now: on", " ".join(g.slash("/fpl threat")))
@@ -2411,7 +2429,7 @@ class S21ThreatSamplesTest(AddonTest):
         g.slash("/fpl export pulls")
         data = json.loads(g.popup_text())
         t = data["pulls"][0]["threat"]
-        self.assertEqual(set(t), {"v", "reads", "stored", "value_samples", "aggro_losses"})
+        self.assertEqual(set(t), {"v", "reads", "stored", "value_samples", "aggro_losses", "zero_threat_losses"})
         self.assertIn("samples", self.last_pull(g)["threat"])
         self.assertClean(g)
 

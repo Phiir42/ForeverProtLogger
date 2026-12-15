@@ -6,12 +6,13 @@ search runs when there is no plan, the plan is another character's, the saved bu
 build after one of its steps, the character is REPLAN_LEVELS levels past the plan's level, or --replan is given.
 
 Consumables: consumables.py's table by group (one of a group is up at a time). A group lists the consumables the
-addon can tell are up: one with a buff ID the export's buff table has, or a food (any Well Fed counts). Weapon oils
-and stones are left out: the addon has no confirmed read of the main hand's temporary enchant. `buy` is the group's
+addon can tell are up: one with a buff ID the export's buff table has, a food (any Well Fed counts), or a weapon
+oil (the addon asks the client whether the main hand has a temporary enchant, and names no oil when that read
+fails). Sharpening stones and weightstones are left out: each fits only some weapon types. `buy` is the group's
 item in the buying order within --budget gold per hour, the one the addon names when the bags hold none of the
 group. Without a price file the groups have no `buy`.
 
-  advice_data.py --inputs inputs.json --out AdviceData.lua [--sv FILE] [--plan FILE] [--replan] [--jobs N]
+  advice_data.py --inputs inputs.json --out AdviceData.lua [--sv FILE] [--plan FILE] [--kept FILE] [--replan] [--jobs N]
                  [--prices Auctionator.lua] [--realm NAME] [--budget GOLD]
 """
 import argparse
@@ -57,6 +58,15 @@ def usable(plan, guid, level, ranks):
         return False
 
 
+def kept_usable(kept, guid, level):
+    """Whether stored consumable groups still hold for this character and level."""
+    try:
+        return (kept["schema"] == SCHEMA and kept["character_guid"] == guid and bool(kept["consumables"])
+                and kept["level"] <= level < kept["level"] + REPLAN_LEVELS and "budget" in kept)
+    except (KeyError, TypeError):
+        return False
+
+
 def load_plan(path):
     """The stored plan, or None when there is none that reads."""
     try:
@@ -90,6 +100,7 @@ def consumable_groups(table, level, budget=BUDGET, exported=None):
     this level. exported: the export's buff table; a consumable whose buff it lacks is left out, since a snapshot
     taken with that buff up stops the export."""
     checked = [r for r in table if r["kind"] in CHECKED_WITHOUT_BUFF
+               or (r["kind"] == "weapon" and "weapon_damage" not in (r.get("effect") or {"weapon_damage": 0}))
                or (r.get("buff") and (exported is None or r["buff"] in exported))]
     bought, spent = {}, 0.0
     for step in cs.ladder(checked, level):
@@ -120,6 +131,8 @@ def main():
     parser.add_argument("--sv", type=Path)
     parser.add_argument("--out", type=Path, required=True, help="AdviceData.lua")
     parser.add_argument("--plan", type=Path, help="Where the talent order is kept between runs (JSON)")
+    parser.add_argument("--kept", type=Path,
+                        help="Where the consumable groups are kept for an export the model has no values for (JSON)")
     parser.add_argument("--replan", action="store_true", help="Search the talent order again whatever the plan file holds")
     parser.add_argument("--jobs", type=int, default=2, help="Processes for the talent search")
     parser.add_argument("--prices", type=Path,
@@ -159,8 +172,20 @@ def main():
         table["consumables"] = consumable_groups(rows, level, args.budget, consts.get("buffs"))
         table["budget"] = args.budget
         notes.append(f"{len(table['consumables'])} consumable groups")
+        if args.kept and table["consumables"]:
+            gear.write_atomic(args.kept, json.dumps(dict(schema=SCHEMA, character_guid=guid, level=level,
+                                                         budget=args.budget, consumables=table["consumables"]),
+                                                    indent=1, sort_keys=True) + "\n")
     except (ValueError, OSError, KeyError, fe.Stop) as exc:
-        notes.append(f"no consumables ({exc!r})")
+        # The model has no value for a consumable when healing covers all the damage of the export's pulls. The
+        # groups of the last export that had values stand in, so the addon's prep list is not emptied.
+        kept = load_plan(args.kept) if args.kept else None
+        if kept_usable(kept, guid, level):
+            table["consumables"], table["budget"] = kept["consumables"], kept["budget"]
+            notes.append(f"consumables kept from {args.kept.name} (level {kept['level']}): no values from this export "
+                         f"({exc!r})")
+        else:
+            notes.append(f"no consumables ({exc!r})")
     if "talents" not in table and "consumables" not in table:
         parser.exit(2, "Cannot build the advice table: " + "; ".join(notes) + "\n")
     gear.write_atomic(args.out, "-- Generated locally by pipeline/advice_data.py\nFPLAdvice = " + gear.lua(table) + "\n")

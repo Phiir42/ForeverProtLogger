@@ -16,6 +16,9 @@ Effects the model has no stat for are turned into ones it has:
   spread over a short pull or against a single enemy, a potion heals more than the enemies deal, and the model
   has no time to die for that.
 A potion whose buff is shorter than its cooldown counts for the share of the time it is up.
+A stat that consumables.yaml's class_buffs names (a group member's class buff, such as Power Word: Fortitude for
+Stamina) is left out of elixirs and scrolls: they do not stack with a class buff of the same stat. Food, alcohol and
+flasks keep it.
 
   consumables.py --inputs inputs.json [--prices Auctionator.lua] [--realm NAME] [--level N] [--report FILE]
 """
@@ -33,13 +36,16 @@ import model_modes
 CONFIG = Path(__file__).resolve().parents[1] / "config" / "consumables.yaml"
 KINDS = ("elixir", "flask", "food", "drink", "weapon", "scroll", "potion", "kit")
 KEPT_UP = ("elixir", "flask", "food", "drink", "weapon", "scroll")      # kinds kept up for the whole session
+CLASS_BUFF_KINDS = ("elixir", "scroll")     # kinds that do not stack with a class buff of the same stat
 PER_DPS = 14            # attack power for 1 damage per second
 
 
 def load_config(path=None):
     """The consumables of config/consumables.yaml (or the file at path), checked for the fields the rest needs."""
     with open(path or CONFIG, encoding="utf-8") as fh:
-        entries = (yaml.safe_load(fh) or {}).get("consumables") or []
+        config = yaml.safe_load(fh) or {}
+    entries = config.get("consumables") or []
+    class_buffs = config.get("class_buffs") or {}
     seen = set()
     for e in entries:
         missing = [k for k in ("name", "item", "level", "kind", "group", "effect") if k not in e]
@@ -52,6 +58,11 @@ def load_config(path=None):
         if e["item"] in seen:
             raise ValueError(f"{e['name']}: item {e['item']} is listed twice")
         seen.add(e["item"])
+        blocked = {k: class_buffs[k] for k in e["effect"] if k in class_buffs} if e["kind"] in CLASS_BUFF_KINDS else {}
+        if blocked:
+            e["blocked"] = blocked
+            text = "; ".join(f"no {k} counted while {b} is up" for k, b in blocked.items())
+            e["note"] = f"{e['note']}; {text}" if e.get("note") else text
     return entries
 
 
@@ -74,6 +85,8 @@ def swap(e, inputs):
     per_pull = min(1.0, a["PULL_INTERVAL"] / e["cooldown"]) if e.get("cooldown") else 1.0
     out = {}
     for key, amount in e["effect"].items():
+        if key in e.get("blocked", {}):
+            continue
         if key == "health":
             stat, amount = "Stamina", amount / (a["HP_PER_STA"] * a["KINGS"])
         elif key == "armor":
@@ -96,9 +109,15 @@ def rows(model, data, entries, prices):
     over per_hour; for a kit, value over its price in gold) and scan (the price's date)."""
     inputs, _, _ = model_modes.merged(model, data, "buff_independent")
     pulls = model_modes.pull_list(data)
-    swaps = {e["name"]: swap(e, inputs) for e in entries if e["effect"]}
+    swaps = {e["name"]: s for e in entries if e["effect"] for s in [swap(e, inputs)] if s}
     plain = {k: v for k, v in swaps.items() if "Use healing per pull" not in v}
-    values = model_modes.swap_values(model, inputs, pulls, plain, general=True) if plain else {}
+    try:
+        values = model_modes.swap_values(model, inputs, pulls, plain, general=True) if plain else {}
+    except model.SurvivalRateError:
+        # Absorbs and block healing cover every hit of these pulls. Spell power, mana and the rest still have
+        # value: count a tenth of the incoming damage as getting through and rank on that.
+        inputs = {**inputs, "ASSUMPTIONS": {**inputs["ASSUMPTIONS"], "NET_FLOOR": model.FLOOR_SHARE}}
+        values = model_modes.swap_values(model, inputs, pulls, plain, general=True)
     for name in swaps.keys() - plain.keys():
         try:
             values[name] = model_modes.swap_values(model, inputs, None, {name: swaps[name]}, general=False)[name]

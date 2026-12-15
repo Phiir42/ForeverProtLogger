@@ -18,6 +18,7 @@ Method
 - Weight = (% survival + LAM x % threat) per point, divided by the same for 1 Stamina.
 """
 import math
+from functools import lru_cache
 import numpy as np
 
 # Magic schools that resistance on gear reduces, with the model's stat names. FIGHT['MAG_<S>'] is the school's share
@@ -63,6 +64,7 @@ FIGHT = dict(MOB_LVL=41,         # LOG Krol'dok 6 Dec: median attacker level 41 
              LOG_RES_FIRE=None, LOG_RES_NATURE=None, LOG_RES_FROST=None, LOG_RES_SHADOW=None, LOG_RES_ARCANE=None)
 # ---- Talents (0/24/12, 6 Dec 2026) ----
 TALENTS = dict(
+    REDOUBT_PROC=0.10,
     HOLY_SHIELD=True, HS_BLOCK=0.30,    # tooltip, against enemies in front of you. LOG 5, 6 and 8 Dec, front swings with
                                         # hidden blocks counted: +19.5+/-3.2, +32.6+/-2.6, +32.4+/-2.8 with Holy
                                         # Shield alone (5 Dec is low) and +53.1, +60.5, +55.0 with Redoubt as well
@@ -116,6 +118,7 @@ ASSUMPTIONS = dict(
     SPIKE_DMG=18, SPIKE_PER_BLOCK=1.11,  # LOG: Mithril Shield Spike 18 per proc. 5, 6 and 8 Dec: 2,759 procs on 2,481
                                          # blocked swings with hidden blocks counted (1.04, 1.13, 1.14 by log); the
                                          # part above 1 is blocked melee specials, which draw a spike as well
+    MURLOC_SHARE=0.,                    # fraction of eligible hits on recognized Murlocs
     CONST_DPS=15.9,                      # LOG: Touch of the Grave 9.4 + Windfury Totem 6.5 damage per s
     OWN_MISS=0.0, MOB_DODGE=1.7, MOB_PARRY=4.0,   # LOG 6 Dec: 0 misses in 527 swings at 4.5% hit; dodged 1.7%, parried 4.0% (Dec 5 at 3% hit: miss 1.6)
     GLANCE=0.093, GLANCE_DMG=0.84,                # LOG: 9.3% glancing at 84% of a normal hit
@@ -124,8 +127,26 @@ ASSUMPTIONS = dict(
     MOVE_FRAC=0.081,                     # LOG 9 Dec: share of pull time you were moving (79 s of 978 s, advanced-log positions)
     MOVE_PCT=100.0,                      # your speed in % of normal run speed from worn items (model_modes.merged sets it)
     ABSORB_EFF=0.56,                     # LOG: Light's Fury absorbed 8.8/s vs 15.7/s seal damage
+    # ASSUMED, off by default: the least share of incoming damage counted as getting through. With 0 a fight
+    # whose absorbs and block healing cover every hit has no time to death and raises SurvivalRateError. The
+    # scripts set FLOOR_SHARE here to score such a fight on threat, damage and mana, with survival stats valued by
+    # the share of incoming damage they remove.
+    NET_FLOOR=0.0,
     KINGS=1.10,
     LAM=1.0,
+    # How a change in damage taken counts as survival. "log": 100 x the change in log(health / damage per second),
+    # so 10% less damage taken counts the same in every fight. "health": the same change scaled by the share of
+    # health the pull's damage comes to (capped at 1), so cutting damage in a fight that takes 3% of your health
+    # counts a thirtieth of cutting it where the pull takes all of it. "danger": the same scaling, but by the
+    # damage the enemies would do before armor, avoidance, block and absorbs, so a pull made safe by mitigation
+    # still counts in full and only a pull against weak enemies counts less. "danger" is the owner's choice
+    # (Chris, 14 December 2026); docs/parser-validation.md has what each gives.
+    SURVIVAL_MEASURE="danger",
+    # Touch of the Grave (the character is Forsaken; model/pull_rules.py has the measured rules): a 20% chance per
+    # landed attack, 15 s apart, to heal. GRAVE_HEAL_EFF is the health one drain restores on average. LOG since
+    # 8 December: 395 heals came to 88% of 5% of maximum health (dungeon enemies above the lowest level heal
+    # less), and 40% of that was overhealing: 0.05 x 0.88 x 0.60 = 0.026.
+    GRAVE=True, GRAVE_CHANCE=0.20, GRAVE_COOLDOWN=15.0, GRAVE_HEAL_EFF=0.026,
     # ---- v3: crit and mana ----
     INT_PER_SPELL_CRIT=54,               # Icy Veins / Warcraft Tavern: 1% spell crit per 54 Int (paladin)
     MANA_PER_INT=15,
@@ -190,6 +211,7 @@ def simulate(m, d, p, c, b0, n_mobs, speed, tal, behind=0.0):
     c_behind = min(c, 1.0 - m)
     hs_on, hsb, rb, hint = tal['HOLY_SHIELD'], tal['HS_BLOCK'], tal['REDOUBT'], tal['HS_INTERVAL']
     any_swing = tal.get('REDOUBT_ANY_SWING', True)
+    red_chance = tal.get('REDOUBT_PROC', .10)
     rkb, rkc = tal['RECK_BLOCK'], tal['RECK_CRIT']
     avoid = m + d + p
     hs_ch, hs_next, hs_exp = 0, 0.0, -1.0
@@ -221,11 +243,11 @@ def simulate(m, d, p, c, b0, n_mobs, speed, tal, behind=0.0):
             if u4[i] < behind:
                 if u >= m and u - m < c_behind and u3[i] < rkc:
                     reck += 1
-                if (u >= m or any_swing) and rb > 0 and u2[i] < 0.10:
+                if (u >= m or any_swing) and rb > 0 and u2[i] < red_chance:
                     red_left, red_end = 5, ti + 10.0
                 continue
             if u < avoid:
-                if any_swing and rb > 0 and u2[i] < 0.10:
+                if any_swing and rb > 0 and u2[i] < red_chance:
                     red_left, red_end = 5, ti + 10.0
                 continue
             v = (u - avoid) / (1 - avoid)
@@ -237,7 +259,7 @@ def simulate(m, d, p, c, b0, n_mobs, speed, tal, behind=0.0):
                     hs_ch -= 1
                 if red_on:
                     red_left -= 1
-            if rb > 0 and u2[i] < 0.10:
+            if rb > 0 and u2[i] < red_chance:
                 red_left, red_end = 5, ti + 10.0
             if blocked and u3[i] < rkb and ti >= reck_ready:   # tooltip: the 1.5 s lockout applies to blocks only
                 reck += 1
@@ -271,11 +293,11 @@ def simulate(m, d, p, c, b0, n_mobs, speed, tal, behind=0.0):
         if u4[i] < behind:                               # from behind: miss, crit or hit
             if u >= m and u - m < c_behind and u3[i] < rkc:
                 reck += 1
-            if (u >= m or any_swing) and rb > 0 and u2[i] < 0.10:
+            if (u >= m or any_swing) and rb > 0 and u2[i] < red_chance:
                 red_left, red_end = 5, ti + 10.0
             continue
         if u < avoid:
-            if any_swing and rb > 0 and u2[i] < 0.10:   # a miss, dodge or parry also procs Redoubt (LOG)
+            if any_swing and rb > 0 and u2[i] < red_chance:
                 red_left, red_end = 5, ti + 10.0
             continue
         u -= avoid
@@ -290,13 +312,34 @@ def simulate(m, d, p, c, b0, n_mobs, speed, tal, behind=0.0):
         elif u < B + ci:
             if u3[i] < rkc:
                 reck += 1
-        if rb > 0 and u2[i] < 0.10:
+        if rb > 0 and u2[i] < red_chance:
             red_left, red_end = 5, ti + 10.0
     n = len(t)
     out = dict(hit=S_hit / n, crit=S_crit / n, blk=S_blk / n, bcrit=S_bcrit / n, hs=S_hs / n, red_up=S_red / n,
                hs_up=S_hsup / n, rate=n / T, reck=reck / T)
     _SIMS[key] = out
     return out
+
+
+# Enemies did not crit while the character was below level 40: 26 crits in 36,460 swings (0.07%) in the logs of
+# 7 to 29 November at character levels 19 to 39, 4 of them in 637 swings from enemies of level 40 and up. At level
+# 41 on 1 December, before the class tuning of 4 December, they crit 3.3% of 5,253 swings, so the change came with
+# the character's level. Level 40 itself has no swings in the logs; it is put with the levels above by judgement.
+ENEMY_CRIT_LEVEL = 40
+LOW_LEVEL_ENEMY_CRIT = 26 / 36460 * 100     # percent
+
+
+def enemy_crit(defense, enemy_level, level):
+    """Percent chance that an enemy's swing crits you: Classic's 5 less 0.04 per point of your defense above the
+    enemy's weapon skill (5 x its level), and LOW_LEVEL_ENEMY_CRIT while you are below ENEMY_CRIT_LEVEL."""
+    if level < ENEMY_CRIT_LEVEL:
+        return LOW_LEVEL_ENEMY_CRIT
+    return max(0.0, 5 - 0.04 * (defense - 5 * enemy_level))
+
+
+def physical_share(armor, attacker_level):
+    """Fraction passing armor. 145 unblocked normal hits on Ghamoo-ra across three logs confirm the 75% cap."""
+    return 1 - min(0.75, armor / (armor + armor_constant(attacker_level)))
 
 
 def armor_constant(attacker_level):
@@ -308,13 +351,16 @@ def armor_constant(attacker_level):
     return 400 + 85 * attacker_level
 
 
+FLOOR_SHARE = 0.10   # NET_FLOOR for a fight that raised SurvivalRateError: a tenth of incoming damage gets through
+
+
 class SurvivalRateError(ValueError):
     """The incoming and recovery rates do not define a finite time to death."""
 
 
 # Krol'dok Battlegear's 5-piece bonus ("Taking damage has a high chance to increase your Stamina by 1 for 30 sec,
 # stacking up to 20 times"). LOG: 161 stacks gained in 699 s of pulls on 9 December (40 pulls, both logs with the
-# full set), 0.23 a second; the stacks fall off between pulls.
+# full set), 0.23 a second. The default estimate excludes stacks from earlier pulls.
 STACKS_PER_S, STACK_CAP = 0.23, 20
 
 
@@ -324,14 +370,63 @@ def mean_stacks(t_pull, rate=STACKS_PER_S, cap=STACK_CAP):
     return x / 2 if x <= cap else cap - cap * cap / (2 * x)
 
 
+def block_response(samples, reference_hit, reference_value):
+    """Effective block damage and fraction triggering Retribution Aura on a simulated block.
+
+    Scale the same swings for each armor change. The rate model already subtracts seal absorbs.
+    Add back the equipped shield's simulated absorb so only the change in overlap counts here.
+    The available pool at each swing stays fixed, ignoring carryover changes between swings.
+    """
+    if not samples or reference_hit <= 0:
+        raise ValueError("Block samples need a positive reference hit")
+    hits, pools = np.asarray(samples, dtype=float).T
+    factors = hits / reference_hit
+    absorbed = np.minimum(np.maximum(0, hits - reference_value), pools).mean()
+
+    @lru_cache(maxsize=4096)
+    def response(hit, value):
+        left = np.maximum(0, factors * hit - value)
+        # 663 of 663 damaging swings and none of 211 fully stopped swings (pull_sim.Pull._mob_swing).
+        return float(np.maximum(0, left - pools).mean() + absorbed), float((left > pools).mean())
+
+    return response
+
+
+def stat_steps(c, f, t, a):
+    """Sheet change per item point and finite difference step used by both models."""
+    kings, SS = a['KINGS'], t['SHIELD_SPEC']
+    return {
+        'Stamina': ({'HP': a['HP_PER_STA'] * kings}, 10),
+        'Defense': ({'DEF': 1}, 5),
+        'Armor': ({'ARMOR': t['TOUGHNESS']}, 100),
+        'Spell power': ({'SP': 1}, 10),
+        'Attack power': ({'AP': 1}, 20),
+        'Strength': ({'AP': a['AP_PER_STR'] * kings, 'BV': kings / a['STR_PER_BV']}, 10),
+        'Agility': ({'ARMOR': a['ARMOR_PER_AGI'] * kings, 'DODGE': kings / a['AGI_PER_DODGE'], 'CRIT': kings / a['AGI_PER_CRIT']}, 10),
+        'Hit (1%)': ({'HIT': 1}, 1),
+        'Expertise (1%)': ({'EXP': 1}, 1),
+        'Crit (1%)': ({'CRIT': 1, 'SCRIT': 1} if c.get('HOLY_CRIT') is not None else {'CRIT': 1}, 1),
+        'Dodge (1%)': ({'DODGE': 1}, 1),
+        'Parry (1%)': ({'PARRY': 1}, 1),
+        'Block (1%)': ({'BLOCK': 1}, 1),
+        'Block value': ({'BV': SS}, 10),    # any "+X block value (of your shield)" item, x1.3 from Shield Specialization
+        'Intellect': ({'INT': kings, 'MANA': a['MANA_PER_INT'] * kings}, 10),
+        'Spirit': ({'SPI': kings}, 10),                 # regen only outside the five-second rule (OUT5_FRAC of pull time)
+        'MP5': ({'MP5': 1}, 5),
+        'Spell crit (1%)': ({'SCRIT': 1}, 1),          # spell-only crit, e.g. "+1% crit with spells"
+        # a resistance gets a weight only where its school hits you (a swap can still carry any of them)
+        **{RES_STAT[sch]: ({'RES_' + sch: 1}, 10) for sch in RES_SCHOOLS if f.get('MAG_' + sch)},
+    }
+
+
 def model(c=CHAR, f=FIGHT, t=TALENTS, a=ASSUMPTIONS, swaps=None, only_stamina_weight=False, threat_only=False,
-          swaps_only=False, target_holy=0.0, **override):
+          swaps_only=False, rotation_delta=None, target_holy=0.0, **override):
     """swaps: optional {key: {stat name: change}}, net stat changes (an item swap) evaluated in one step, so a
     loss below a cap (hit) counts; the result then also has 'swaps': {key: dict(value, ln_ttd, threat)}, value in
     Stamina-equivalents (survival + LAM x threat, as the weights). Swap-only callers can request just the
     Stamina weight used for normalization. "Shield spike damage" changes damage per spike proc. threat_only (the
     rotation simulator) also runs when absorbs and healing cover all modeled damage; its survival values are then
-    meaningless. swaps_only returns only {'swaps': {key: dict(ln_ttd, threat)}}, without evaluating the sheet c
+    meaningless. swaps_only returns swap outcomes including DPS, net damage and mana, without evaluating the sheet c
     itself: a weapon swap passes the other weapon's sheet, which is a valid state only with the swap's stats.
     target_holy is the value of Judgement of the Crusader on the target ("increasing Holy damage taken by up to
     N"), 0 without the debuff."""
@@ -343,14 +438,14 @@ def model(c=CHAR, f=FIGHT, t=TALENTS, a=ASSUMPTIONS, swaps=None, only_stamina_we
     ws = c.get('W_SPEED') or s          # haste shortens the time between swings, not the damage of one
     mob_skill = f['MOB_LVL'] * 5
     K_in = armor_constant(f['MOB_LVL'])
-    arm_out = 1 - f['MOB_ARMOR'] / (f['MOB_ARMOR'] + armor_constant(c['LEVEL']))
+    arm_out = physical_share(f['MOB_ARMOR'], c['LEVEL'])
     holy = 1 + a['RF_ALL'] + a['RF_HOLY'] if a['RF'] == 'add' else (1 + a['RF_ALL']) * (1 + a['RF_HOLY'])
     phys = 1 + a['RF_ALL']
     MA = a['MELEE_ACTIVE']
     base = dict(HP=c['HP'], ARMOR=c['ARMOR'], DEF=c['DEF'], DODGE=c['DODGE'], PARRY=c['PARRY'], BLOCK=c['BLOCK'],
                 BV=(a['SHIELD_BV'] + a['BV_FLAT']) * SS + c['STR'] / a['STR_PER_BV'] + a['BV_OFFSET'], SP=c['SP'], AP=c['AP'], HIT=c['HIT'], CRIT=c['CRIT'],
                 EXP=c['EXP'], INT=c['INT'], SPI=c['SPI'], MANA=c['MANA'], MP5=c['MP5'], SCRIT=0.0,
-                SPIKE_DMG=a['SPIKE_DMG'])
+                SPIKE_DMG=a['SPIKE_DMG'], EYE=a.get('CURSED_EYE', 0))
     base['RESOLVE'] = a.get('KROLDOK_HEAL_PER_BLOCK', 0)
     base['HEAL_PS'] = 0.0                 # healing per second from use effects (a swap's change only)
     base['RET_ON'] = 1.0 if a['RET'] else 0.0     # Retribution Aura up (the swap "Retribution Aura" turns it on)
@@ -363,8 +458,11 @@ def model(c=CHAR, f=FIGHT, t=TALENTS, a=ASSUMPTIONS, swaps=None, only_stamina_we
     kept0 = {sch: 1 - resist_mean(base['RES_' + sch] if f.get('LOG_RES_' + sch) is None else f['LOG_RES_' + sch],
                                   f['MOB_LVL']) for sch in RES_SCHOOLS}
     T_P = a['T_PULL']
-    # the exported sheet is taken out of combat, without the stacks; a pull averages mean_stacks(T_P) of them
-    base['HP'] += a['HP_PER_STA'] * kings * a.get('STACKING_STA', 0.0) * mean_stacks(T_P)
+    # Compare both sides at the same stack count. A fixed count describes a gear scenario.
+    stacks = a.get('FIXED_STACKS')
+    if stacks is None:
+        stacks = mean_stacks(T_P)
+    base['HP'] += a['HP_PER_STA'] * kings * a.get('STACKING_STA', 0.0) * stacks
 
     def fixed_budget(st, sr):
         """(mana the pull has, mana all of Holy Shield's casts and the seal's uptime would cost)."""
@@ -382,7 +480,8 @@ def model(c=CHAR, f=FIGHT, t=TALENTS, a=ASSUMPTIONS, swaps=None, only_stamina_we
         adj = 0.04 * (st['DEF'] - mob_skill) - 0.04 * (c['DEF'] - c['LEVEL'] * 5)
         # each chance stays at 0 or above when the enemies are far above you
         table = (max(0.0, 5 + 0.04 * dd) / 100, max(0.0, st['DODGE'] + adj) / 100, max(0.0, st['PARRY'] + adj) / 100,
-                 max(0.0, 5 - 0.04 * dd) / 100, max(0.0, st['BLOCK'] + adj) / 100, f['N_MOBS'], f['MOB_SPEED'])
+                 enemy_crit(st['DEF'], f['MOB_LVL'], c['LEVEL']) / 100, max(0.0, st['BLOCK'] + adj) / 100,
+                 f['N_MOBS'], f['MOB_SPEED'])
         behind = f.get('BEHIND') or 0.0
         sr = sr_on = simulate(*table, t, behind)
         kept = 1.0      # share of Holy Shield casts and seal uptime the mana pays for
@@ -430,8 +529,14 @@ def model(c=CHAR, f=FIGHT, t=TALENTS, a=ASSUMPTIONS, swaps=None, only_stamina_we
         rf = 1 - t['IMP_RF']
         Dr = rf * D                                    # Imp. RF reduces the hit first; the block then removes full BV (LOG)
         r = sr['rate']
-        phys_in = r * (sr['hit'] * Dr + sr['crit'] * 2 * Dr + sr['blk'] * max(0.0, Dr - st['BV'])
-                       + sr['bcrit'] * max(0.0, 2 * Dr - st['BV']))
+        blocked, answers = max(0.0, Dr - st['BV']), 1.0
+        critical, crit_answers = max(0.0, 2 * Dr - st['BV']), 1.0
+        if f.get("block_response"):
+            blocked, answers = f["block_response"](Dr, st["BV"])
+            if sr["bcrit"]:
+                critical, crit_answers = f["block_response"](2 * Dr, st["BV"])
+        phys_in = r * (sr['hit'] * Dr + sr['crit'] * 2 * Dr + sr['blk'] * blocked + sr['bcrit'] * critical)
+        aura_hits = sr['hit'] + sr['crit'] + sr['blk'] * answers + sr['bcrit'] * crit_answers
         mag = r * f['MOB_RAW_HIT'] * (1 - f['PHYS_SHARE']) / f['PHYS_SHARE']
         # the logged magic damage passed the resistance worn during the pulls; today's scales its school's share
         mag *= 1 - sum((f.get('MAG_' + sch) or 0) * (1 - (1 - resist_mean(st['RES_' + sch], f['MOB_LVL'])) / kept0[sch])
@@ -494,9 +599,15 @@ def model(c=CHAR, f=FIGHT, t=TALENTS, a=ASSUMPTIONS, swaps=None, only_stamina_we
             rate = dict(judgement=1 / a['JUDGE_CD'], holy_strike=0.0 if c.get('UNARMED') else 1 / a['HSTRIKE_CD'],
                         consecration=a['CONS_UPTIME'] / 8)
             mana_info = {}
+        # Touch of the Grave's heal: a drain comes GRAVE_COOLDOWN after the last plus the wait for a 20% roll on
+        # the landed attacks (white swings, Holy Strike, Judgement).
+        instants = (swings + rate['holy_strike']) * l + rate['judgement'] * lj
+        grave_heal = (a['GRAVE_HEAL_EFF'] * st['HP'] / (a['GRAVE_COOLDOWN'] + 1 / (a['GRAVE_CHANCE'] * instants))
+                      if a.get('GRAVE') and instants > 0 else 0.0)
+        heal += grave_heal
         # ABSORB_EFF is the absorbed share of all Seal of Fury damage (crits and Reckoning swings included)
         absorb = min(a['ABSORB_EFF'] * kept * swings * l * seal * cs, gross)
-        net = gross - absorb - heal - st['HEAL_PS']
+        net = max(gross - absorb - heal - st['HEAL_PS'], a.get('NET_FLOOR', 0.0) * gross)
         if net <= 0 and not threat_only:
             raise SurvivalRateError("Absorbs and healing cover the modeled incoming damage. Time to death and "
                                     "survival weights cannot be calculated for this scenario.")
@@ -509,44 +620,54 @@ def model(c=CHAR, f=FIGHT, t=TALENTS, a=ASSUMPTIONS, swaps=None, only_stamina_we
             holy_strike=rate['holy_strike'] * per_h,
             consecration=rate['consecration'] * per_c,
             holy_shield=r * sr['hs'] * lh * (a['HSHIELD_DMG'] + a['C_HSHIELD'] * sp_t),
-            ret_aura=st['RET_ON'] * r * (sr['hit'] + sr['crit'] + sr['blk'] + sr['bcrit']) * lr * (a['RET_BASE'] + a['C_RET'] * st['SP']),
+            ret_aura=st['RET_ON'] * r * aura_hits * lr * (a['RET_BASE'] + a['C_RET'] * st['SP']),
             shield_spike=blocks * a['SPIKE_PER_BLOCK'] * st['SPIKE_DMG'],
             other=a['CONST_DPS'])
         mult = dict(white=phys, seal=holy, judgement=holy, holy_strike=holy * t['HSTRIKE_THREAT'], consecration=holy,
                     holy_shield=holy * a['HS_THREAT'], ret_aura=holy, shield_spike=phys, other=phys)
+        eye = st['EYE'] * (2 + 6 * a.get('MURLOC_SHARE', 0.))
+        if eye:
+            # One flat Shadow hit per landed attack or offensive spell tick.
+            # Crit and glancing multipliers affect only the triggering hit.
+            hits = ((swings + rate['holy_strike']) * l + rate['judgement'] * lj
+                    + rate['consecration'] * 8 * f['N_MOBS'] * lc)
+            dmg['cursed_eye'] = eye * hits
+            mult['cursed_eye'] = phys
         parts = {k: v * mult[k] for k, v in dmg.items()}
-        info = dict(net_dtps=net, absorb=absorb, block_avg=sr['blk'] + sr['bcrit'], hs_up=sr['hs_up'], hs_procs_per_s=r * sr['hs'],
+        # Damage per second the enemies would do before armor, avoidance, block and absorbs: how dangerous the
+        # enemies are, apart from the player's mitigation. The SURVIVAL_MEASURE "danger" option scales by it.
+        raw = r * f['MOB_RAW_HIT'] + mag
+        info = dict(net_dtps=net, raw_dtps=raw, absorb=absorb, grave_heal=grave_heal, block_avg=sr['blk'] + sr['bcrit'], hs_up=sr['hs_up'], hs_procs_per_s=r * sr['hs'],
                     redoubt_up=sr['red_up'], reck_per_s=e, blocks_per_s=blocks, swings_in_per_s=r, dps=sum(dmg.values()),
                     **mana_info)
         # The rotation simulator schedules individual casts and ground ticks on its own clock.
-        info.update(judgement_per_cast=per_j * holy, holy_strike_per_cast=per_h * mult['holy_strike'],
+        info.update(swings_out=swings, landing=l, judge_landing=lj,
+                    incoming_table=table, behind_share=behind, physical_hit=Dr, magic_dps=mag, block_value=st["BV"],
+                    regular_swings=swings-e, health=st["HP"], resolve=st["RESOLVE"],
+                    absorb_per_swing=a["ABSORB_EFF"] * seal * cs,
+                    judgement_per_cast=per_j * holy, holy_strike_per_cast=per_h * mult['holy_strike'],
                     cons_primary_per_tick=lc * cc * (a['CONS_TICK'] + a['C_CONS'] * sp_t) * holy,
                     cons_extra_per_tick=lc * cc * a.get('CONS_EXTRA_TARGET_TICK', 6.0) * holy)
+        if eye:
+            info['eye_melee_tps'] = swings * l * eye * phys
+            info['judgement_per_cast'] += lj * eye * phys
+            info['holy_strike_per_cast'] += l * eye * phys
+            info['cons_primary_per_tick'] += lc * eye * phys
+            info['cons_extra_per_tick'] += lc * eye * phys
         return ln_ttd, sum(parts.values()), parts, dmg, info
 
+    if rotation_delta is not None:
+        swaps_only, swaps = True, {"rotation": rotation_delta}
     L0, T0, parts0, dmg0, info0 = (None,) * 5 if swaps_only else evaluate(base)
-    STATS = {
-        'Stamina': ({'HP': a['HP_PER_STA'] * kings}, 10),
-        'Defense': ({'DEF': 1}, 5),
-        'Armor': ({'ARMOR': t['TOUGHNESS']}, 100),
-        'Spell power': ({'SP': 1}, 10),
-        'Attack power': ({'AP': 1}, 20),
-        'Strength': ({'AP': a['AP_PER_STR'] * kings, 'BV': kings / a['STR_PER_BV']}, 10),
-        'Agility': ({'ARMOR': a['ARMOR_PER_AGI'] * kings, 'DODGE': kings / a['AGI_PER_DODGE'], 'CRIT': kings / a['AGI_PER_CRIT']}, 10),
-        'Hit (1%)': ({'HIT': 1}, 1),
-        'Expertise (1%)': ({'EXP': 1}, 1),
-        'Crit (1%)': ({'CRIT': 1, 'SCRIT': 1} if c.get('HOLY_CRIT') is not None else {'CRIT': 1}, 1),
-        'Dodge (1%)': ({'DODGE': 1}, 1),
-        'Parry (1%)': ({'PARRY': 1}, 1),
-        'Block (1%)': ({'BLOCK': 1}, 1),
-        'Block value': ({'BV': SS}, 10),    # any "+X block value (of your shield)" item, x1.3 from Shield Specialization
-        'Intellect': ({'INT': kings, 'MANA': a['MANA_PER_INT'] * kings}, 10),
-        'Spirit': ({'SPI': kings}, 10),                 # regen only outside the five-second rule (OUT5_FRAC of pull time)
-        'MP5': ({'MP5': 1}, 5),
-        'Spell crit (1%)': ({'SCRIT': 1}, 1),          # spell-only crit, e.g. "+1% crit with spells"
-        # a resistance gets a weight only where its school hits you (a swap can still carry any of them)
-        **{RES_STAT[sch]: ({'RES_' + sch: 1}, 10) for sch in RES_SCHOOLS if f.get('MAG_' + sch)},
-    }
+    STATS = stat_steps(c, f, t, a)
+    # Per point of a stat, what the event simulation adds to this model's survival (ln_ttd units) and threat (%)
+    # on the same enemy (pipeline/gear_comparison.event_corrections). Empty for a fight it has not measured.
+    survival_fix, threat_fix = f.get('event_survival') or {}, f.get('event_threat') or {}
+    scale = 1.0
+    measure = a.get('SURVIVAL_MEASURE', 'log')
+    if measure != 'log' and info0 is not None:
+        lost = info0['net_dtps'] if measure == 'health' else info0['raw_dtps']
+        scale = min(1.0, lost * T_P / base['HP'])
     eff = {}
     for name, (delta, k) in ({} if swaps_only else STATS).items():
         if only_stamina_weight and name != 'Stamina':
@@ -555,7 +676,9 @@ def model(c=CHAR, f=FIGHT, t=TALENTS, a=ASSUMPTIONS, swaps=None, only_stamina_we
         for key, v in delta.items():
             st[key] += v * k
         L1, T1, _, _, _ = evaluate(st)
-        eff[name] = ((L1 - L0) / k, 100 * (T1 / T0 - 1) / k)
+        L1 += k * survival_fix.get(name, 0.0)
+        T1 *= 1 + k * threat_fix.get(name, 0.0) / 100
+        eff[name] = (scale * (L1 - L0) / k, 100 * (T1 / T0 - 1) / k)
     if swaps_only:
         res = {}
     else:
@@ -564,10 +687,14 @@ def model(c=CHAR, f=FIGHT, t=TALENTS, a=ASSUMPTIONS, swaps=None, only_stamina_we
         w_thr = {k: y / sv for k, (x, y) in eff.items()}
         weights = {k: w_surv[k] + a['LAM'] * w_thr[k] for k in eff}
         res = dict(weights=weights, w_surv=w_surv, w_thr=w_thr, eff=eff, threat=T0, ln_ttd=L0, parts=parts0, dmg=dmg0,
-                   info=info0)
+                   info=info0, survival_scale=scale)
     for key, change in (swaps or {}).items():
         st = dict(base)
+        fix_l = fix_t = 0.0
         for name, amount in change.items():
+            if name == 'Cursed Murloc Eye':
+                st['EYE'] += amount
+                continue
             if name == 'Shield spike damage':
                 st['SPIKE_DMG'] += amount
                 continue
@@ -590,7 +717,7 @@ def model(c=CHAR, f=FIGHT, t=TALENTS, a=ASSUMPTIONS, swaps=None, only_stamina_we
             # Stamina per stack of a bonus that stacks while you take damage: its average over this pull's length
             if name == 'Stacking Stamina':
                 for skey, v in STATS['Stamina'][0].items():
-                    st[skey] += v * amount * mean_stacks(T_P)
+                    st[skey] += v * amount * stacks
                 continue
             # a use effect's amount per pull, spread over this pull's length (T_PULL)
             if name == 'Use healing per pull':
@@ -607,21 +734,23 @@ def model(c=CHAR, f=FIGHT, t=TALENTS, a=ASSUMPTIONS, swaps=None, only_stamina_we
                 raise ValueError(f"swap {key!r}: unknown stat {name!r}")
             for skey, v in STATS[name][0].items():
                 st[skey] += v * amount
-        L1, T1, _, _, _ = evaluate(st)
-        res.setdefault('swaps', {})[key] = dict(ln_ttd=L1, threat=T1) if swaps_only else dict(
-            value=((L1 - L0) + a['LAM'] * 100 * (T1 / T0 - 1)) / sv, ln_ttd=L1, threat=T1)
+            fix_l += amount * survival_fix.get(name, 0.0)
+            fix_t += amount * threat_fix.get(name, 0.0)
+        L1, T1, swap_parts, _, swap_info = evaluate(st)
+        L1 += fix_l
+        T1 *= 1 + fix_t / 100
+        if rotation_delta is not None:
+            return dict(parts=swap_parts, info=swap_info, sheet=st)
+        res.setdefault('swaps', {})[key] = dict(
+            ln_ttd=L1, threat=T1, dps=swap_info["dps"], net_dtps=swap_info["net_dtps"],
+            mana_left=min(st["MANA"], swap_info["mana_left"]) if "mana_left" in swap_info else None
+        ) if swaps_only else dict(
+            value=(scale * (L1 - L0) + a['LAM'] * 100 * (T1 / T0 - 1)) / sv, ln_ttd=L1, threat=T1)
     return res
 
 
 def score(weights, items=ITEMS):
     return {n: sum(weights.get(k, 0) * v for k, v in st.items()) for n, st in items.items()}
-
-
-def tie_lambda(m, a, b, items=ITEMS):
-    """Threat weight at which items a and b score the same (None if they never cross)."""
-    sa, ta = score(m['w_surv'], items), score(m['w_thr'], items)
-    dt = ta[a] - ta[b]
-    return None if dt == 0 else -(sa[a] - sa[b]) / dt
 
 
 # BEHIND for a single target: LOG, 7.8% of the 4,890 swings taken with one attacker came from behind you.

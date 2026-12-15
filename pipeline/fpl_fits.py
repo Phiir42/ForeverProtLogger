@@ -226,7 +226,8 @@ def tooltip_series(snaps, snap, consts):
     for name, keys in (consts.get("abilities") or {}).items():
         tip = keys.get("tooltip")
         cur = book_now.get(tip["spell"]) if tip else None
-        tv_now = tooltip_value(cur, tip) if cur else None
+        # fpl_sv.fill_for_replay marks a tooltip taken from a snapshot at another spell power.
+        tv_now = tooltip_value(cur, tip) if cur and not cur.get("tooltip_inferred") else None
         if not tv_now:
             continue
         groups = collections.defaultdict(lambda: collections.defaultdict(set))   # (level, talents) -> sp -> values
@@ -234,7 +235,7 @@ def tooltip_series(snaps, snap, consts):
             if not (s.get("complete") and s.get("stats")):
                 continue
             rec = spellbook(s).get(tip["spell"])
-            if not rec or rec.get("rank") != cur.get("rank"):
+            if not rec or rec.get("rank") != cur.get("rank") or rec.get("tooltip_inferred"):
                 continue
             tv, sp = tooltip_value(rec, tip), holy_sp(s)
             if tv is not None and sp is not None:

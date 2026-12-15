@@ -1,0 +1,45 @@
+"""Paired highlights with known costs and hidden current mana."""
+from test_rotation_frame import HIDDEN_COOLDOWNS, StyledBase
+
+
+class PairBudget(StyledBase):
+    def combat(self):
+        g = self.start(HIDDEN_COOLDOWNS)
+        g.lua.execute("""
+            local s = FPLRotationData.spells
+            s.Judgement.cost = 65
+            s["Swift Judgement"].cost = 0
+            s["Holy Strike"].cost = 150
+            s["Holy Shield"].cost = 135
+            s.Consecration.cost = 288
+            C_Spell.IsSpellUsable = function() return true, false end
+            UnitPower = function() return balance end
+            balance = Mock.secret("number", "mana")
+            FPLRotation.rebuild()
+        """)
+        g.setTarget({})
+        g.enter_combat()
+        self.cast("Seal of Fury")
+        return g
+
+    def test_hidden_balance_does_not_prove_a_second_paid_cast(self):
+        g = self.combat()
+        self.assertEqual(self.state().name, "Judgement")
+        self.assertIsNone(g.G.FPLRotation.pair)
+        self.cast("Judgement")
+        self.assertEqual(self.state().name, "Swift Judgement + Consecration")
+        self.assertEqual(g.errors, [])
+
+    def test_paid_global_can_still_pair_with_free_swift(self):
+        g = self.combat()
+        g.lua.execute("""
+            for _, p in ipairs(FPLRotation.d.profiles) do
+                p.priority = {"Holy Strike", "Judgement", "Swift Judgement"}
+            end
+        """)
+        self.assertEqual(self.state().name, "Holy Strike + Swift Judgement")
+        g.G.balance = 215
+        self.assertEqual(self.state().name, "Holy Strike + Judgement")
+        g.G.balance = 214
+        self.assertEqual(self.state().name, "Holy Strike + Swift Judgement")
+        self.assertEqual(g.errors, [])

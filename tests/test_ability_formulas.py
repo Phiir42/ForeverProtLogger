@@ -44,6 +44,12 @@ class RankBasesTest(unittest.TestCase):
         # No downrank penalty: rank 1 keeps the full coefficient, so its base is its own tooltip less the same amount.
         self.assertAlmostEqual(low["tick"], (16 + 81) / 8 - 0.0406 * 147)
 
+    def test_a_tooltip_read_at_another_spell_power_uses_that_power(self):
+        book = [dict(s, tooltip_sp=100) if s["name"] == "Holy Shield" else s for s in spellbook()]
+        bases = af.rank_bases(book, 147)
+        self.assertAlmostEqual(bases["Holy Shield"][2]["per_block"], 99 - 0.0625 * 100)
+        self.assertAlmostEqual(bases["Holy Strike"][6]["holy"], 52.5 - 0.1875 * 147)
+
     def test_unreadable_tooltip_is_left_out(self):
         bases = af.rank_bases([dict(name="Holy Strike", rank=1, tooltip="no numbers")], 0)
         self.assertEqual(bases, {})
@@ -142,6 +148,15 @@ class LowLevelMobsTest(unittest.TestCase):
         with self.assertRaises(self.m.SurvivalRateError):
             self.m.model(only_stamina_weight=True, **self.low)
 
+    def test_a_damage_floor_scores_the_same_fight(self):
+        floor = dict(self.m.ASSUMPTIONS, NET_FLOOR=self.m.FLOOR_SHARE)
+        r = self.m.model(a=floor, **self.low)
+        survival, threat = r["eff"]["Stamina"][0], r["eff"]["Spell power"][1]
+        self.assertGreater(survival, 0)
+        self.assertGreater(threat, 0)                           # threat keeps its value
+        self.assertGreater(r["eff"]["Dodge (1%)"][0], 0)        # avoidance removes a share of what gets through
+        self.assertEqual(self.m.ASSUMPTIONS["NET_FLOOR"], 0.0)  # off unless a script asks
+
 
 class TheoryTest(unittest.TestCase):
     def setUp(self):
@@ -161,6 +176,25 @@ class TheoryTest(unittest.TestCase):
                          TALENTS={}, ASSUMPTIONS=dict(RF=dict(value="mult")))
         self.ch = SimpleNamespace(model=m, spells=spells, char=char, bases=af.rank_bases(spellbook(), 147))
         self.fight = dict(MOB_LVL=45, N_MOBS=3, MOB_ARMOR=2050, MOB_SPEED=2.0, MOB_RAW_HIT=250, PHYS_SHARE=0.9)
+
+    def test_formula_wisdom_uses_weapon_base_speed_and_gear_opportunities(self):
+        self.ch.spells["Seal of Wisdom"] = dict(spell_id=20356, mana_cost=153, melee_mana=71, judgement_mana=46)
+        self.ch.weapon = dict(item_id=9, weapon=dict(speed=1.9))
+        self.ch.proc_rows = []
+        fight = dict(self.fight, N_MOBS=1)
+        base, _ = self.rt.rules_for(self.ch, self.data, fight)
+        changed, _ = self.rt.rules_for(self.ch, self.data, dict(fight, rotation_delta={
+            "Intellect": 10, "Extra attack chance": .15, "Spell power": 10}))
+        self.assertGreater(changed.max_mana, base.max_mana)
+        self.assertGreater(changed.wisdom.swings, base.wisdom.swings)
+        self.assertGreater(changed.actions["Holy Strike"].threat, base.actions["Holy Strike"].threat)
+        self.assertAlmostEqual(base.wisdom.seal["Melee"], .475)
+        self.ch.weapon = dict(item_id=10, weapon=dict(speed=2.4))
+        self.ch.char["SPEED"] = 2.4
+        self.data["CHAR"]["buff_independent"]["SPEED"]["value"] = 2.4
+        slower, _ = self.rt.rules_for(self.ch, self.data, fight)
+        self.assertAlmostEqual(slower.wisdom.seal["Melee"], .6)
+        self.assertLess(slower.wisdom.swings, base.wisdom.swings)
 
     def test_lower_rank_keeps_its_own_base_and_the_full_coefficient(self):
         rules, _ = self.rt.rules_for(self.ch, self.data, self.fight)
@@ -258,7 +292,6 @@ class ShieldswornRespecTest(unittest.TestCase):
 
     def test_keeping_pursuit_spends_new_points_only(self):
         import shieldsworn_respec as sr
-        total = sum(sr.CURRENT.values())
         for name, ranks, shieldsworn in sr.path_builds():
             level = 48 if name.startswith("Current") else int(name.split(":")[0].split()[1])
             moved = {k: ranks[k] - sr.CURRENT[k] for k in sr.CURRENT}

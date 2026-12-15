@@ -14,6 +14,21 @@ def pull(start, instance=None, logging=True, level=48):
 
 
 class Runs(unittest.TestCase):
+    def test_kept_sheet_requires_restore_of_every_equipped_tooltip(self):
+        candidates = [(Path(f"kept_snap{i}.json"), dict(snapshot=dict(level=48, id=i),
+                                                       selection=dict(instance="Keep", pull_levels=[47])))
+                      for i in range(1, 5)]
+        snaps = [dict(id=1, stats={"ok": 1}, slim=True, restored=True, equipped=[dict(tooltip=["A"]), {}]),
+                 dict(id=2, stats={"ok": 1}, slim=True, restored=True, equipped=[dict(tooltip=["B"])]),
+                 dict(id=4, stats={"ok": 1})]
+        log = []
+        with mock.patch.object(fr, "saved_near_exports", return_value=candidates):
+            runs = fr.kept_runs({}, snaps, 49, log)
+        self.assertEqual(runs, [dict(saved=candidates[1][0], sheet=48, instance="Keep", level=47)])
+        self.assertEqual(len(log), 2)
+        self.assertIn("Snapshot #1", log[0])
+        self.assertIn("Snapshot #3", log[1])
+
     def runs(self, pulls):
         with mock.patch.object(fr.fe, "recorded_pulls", return_value=pulls):
             return fr.runs({})
@@ -27,6 +42,71 @@ class Runs(unittest.TestCase):
         got = self.runs(zf + outdoors + wc + late)
         self.assertEqual([(r["instance"], r["since"], r["pulls"], r["level"]) for r in got],
                          [("Wailing Caverns", 20000, 5, 48), ("Zul'Farrak", 1000, 5, 47)])  # the late pull is too few
+
+    def test_outdoor_pulls_in_one_zone_are_a_run(self):
+        def outdoor(start, zone):
+            return dict(pull(start), zone=zone)
+        tanaris = [outdoor(60 * i, "Tanaris") for i in range(6)]
+        few = [outdoor(400 + i, "Feralas") for i in range(3)]
+        zf = [dict(pull(1000 + 60 * i, "Zul'Farrak"), zone="Zul'Farrak") for i in range(5)]
+        unknown = [dict(pull(2000 + i), zone="Zul'Farrak", in_instance=True) for i in range(6)]
+        got = self.runs(tanaris + few + zf + unknown)
+        self.assertEqual([(r["instance"], r["outdoor"], r["pulls"]) for r in got],
+                         [("Zul'Farrak", False, 5), ("Tanaris", True, 6)])
+        # a pull outside between two parts of a dungeon run leaves the run whole
+        between = [dict(pull(1100 + i), zone="Tanaris") for i in range(2)]
+        got = self.runs(zf + between)
+        self.assertEqual([(r["instance"], r["pulls"]) for r in got], [("Zul'Farrak", 5)])
+
+    def test_pooling_adds_kept_near_level_pulls_fought_at_the_runs_level(self):
+        def export(level, pull_level, mob, pulls, zone):
+            return dict(snapshot=dict(level=level, id=level), FIGHT=dict(MOB_LVL=dict(value=mob)),
+                        selection=dict(pull_levels=[pull_level], pull_rules=2, until=f"2026-12-{pull_level}"),
+                        per_pull=[dict(log="log", index=i, zone=zone) for i in pulls])
+        with tempfile.TemporaryDirectory() as d:
+            work = Path(d)
+            files = dict(main=export(49, 48, 46, [1, 2], "Tanaris"), ref=export(48, 48, 46, [1, 2], "Tanaris"),
+                         zf=export(48, 48, 45, [2, 3, 4], "Zul'Farrak"), older=export(47, 47, 45, [9], "Zul'Farrak"),
+                         low=export(48, 48, 24, [8], "Blackfathom Deeps"))
+            paths = {}
+            for name, data in files.items():
+                paths[name] = work / f"{name}_snap{data['snapshot']['id']}.json"
+                paths[name].write_text(json.dumps(data))
+            ref = work / "main_reference.json"
+            ref.write_text(json.dumps(files["ref"]))
+            pooled, note = fr.pool([paths["main"], ref], 48, 49, work)
+            self.assertEqual([p.name for p in pooled], ["main_snap49_pooled.json", "main_reference_pooled.json"])
+            for path in pooled:
+                data = json.loads(path.read_text())
+                self.assertEqual([p["index"] for p in data["per_pull"]], [1, 2, 3, 4])
+                self.assertEqual(data["selection"]["pooled_zone"], "Tanaris")
+            self.assertIn("Pooled 2 more near-level pulls: 2 from zf_snap48.json", note)
+            self.assertEqual(json.loads(paths["main"].read_text()), files["main"])
+            self.assertEqual(fr.pool([paths["older"]], 47, 49, work), ([paths["older"]], None))
+            # the pooled copies are not themselves kept exports
+            self.assertNotIn("main_snap49_pooled.json", [p.name for p, _ in fr.saved_near_exports(49, work)])
+
+    def test_kept_exports_and_pooling_keep_dungeon_and_outdoor_runs_apart(self):
+        def export(name, outdoor):
+            data = dict(snapshot=dict(level=48, id=1), FIGHT=dict(MOB_LVL=dict(value=46)),
+                        selection=dict(pull_levels=[48], until=name),
+                        per_pull=[dict(log=name, index=1, zone=name)])
+            return data
+        with tempfile.TemporaryDirectory() as d:
+            work = Path(d)
+            for name in ("zf", "brd", "hinterlands", "tanaris"):
+                (work / f"{name}_snap1.json").write_text(json.dumps(export(name, False)))
+            for name in ("hinterlands", "tanaris"):
+                fr.mark_outdoor(work / f"{name}_snap1.json")
+            self.assertEqual([p.stem for p, _ in fr.saved_near_exports(48, work)], ["zf_snap1", "brd_snap1"])
+            self.assertEqual([p.stem for p, _ in fr.saved_near_exports(48, work, outdoor=True)],
+                             ["tanaris_snap1", "hinterlands_snap1"])
+            pooled, note = fr.pool([work / "zf_snap1.json"], 48, 48, work)
+            self.assertIn("1 from brd_snap1.json", note)
+            self.assertNotIn("tanaris", note)
+            pooled, note = fr.pool([work / "tanaris_snap1.json"], 48, 48, work, outdoor=True)
+            self.assertIn("1 from hinterlands_snap1.json", note)
+            self.assertNotIn("zf", note)
 
     def test_a_level_up_starts_a_new_run(self):
         got = self.runs([pull(60 * i, "Zul'Farrak", level=47) for i in range(5)]
@@ -109,8 +189,27 @@ class Watch(unittest.TestCase):
             self.assertIsNone(seen)
             self.assertEqual(failures, (fr.mtime_of(self.sv), attempt + 1))
         (seen, failures), _ = self.check(seen, failures, boom)
-        self.assertEqual((seen, failures), (fr.mtime_of(self.sv), fr.NO_FAILURES))
+        self.assertEqual(seen, fr.mtime_of(self.sv))
+        self.assertEqual(failures, (seen, fr.RETRIES + 1))
         self.assertIn("half-written file", (self.dir / "auto" / "last-refresh.md").read_text(encoding="utf-8"))
+
+    def test_restart_retries_only_failed_saves(self):
+        def watch_steps(steps, outcome):
+            with mock.patch.object(fr.fe, "load_constants", return_value={"paths": {}}), \
+                    mock.patch.object(fr, "refresh", return_value=(outcome, ["test"])) as refresh, \
+                    mock.patch.object(fr, "check_wisdom", return_value=(None, None)), \
+                    mock.patch.object(fr.time, "sleep", side_effect=[None] * (steps - 1) + [StopIteration]), \
+                    self.assertRaises(StopIteration):
+                fr.watch(str(self.sv), 0, True, False)
+            return refresh.call_count
+
+        for outcome in (True, None):
+            with self.subTest(outcome=outcome):
+                self.sv.write_text(self.sv.read_text() + "x")
+                self.assertEqual(watch_steps(fr.RETRIES + 3, False), fr.RETRIES + 1)
+                self.assertIn("Restart the watcher", (fr.WORK / "last-refresh.md").read_text(encoding="utf-8"))
+                self.assertEqual(watch_steps(2, outcome), 1)
+                self.assertEqual(watch_steps(2, outcome), 0)
 
     def test_a_newer_save_gets_its_own_retries(self):
         boom = mock.Mock(side_effect=ValueError("half-written file"))
@@ -224,6 +323,7 @@ class Refresh(unittest.TestCase):
                 self.addCleanup(p.stop)
             with mock.patch.object(fr, "install_tables", return_value=(False, "no addon")):
                 self.assertFalse(fr.refresh("sv")[0])
+            self.assertEqual((root / "auto" / (fr.slug(run) + "_performance.md")).read_text(), "built")
             self.assertEqual((root / "inputs" / "ItemScoreData.lua").read_text(), "built")   # for deploy.ps1
             with mock.patch.object(fr, "install_tables", return_value=(True, "installed")) as install:
                 self.assertTrue(fr.refresh("sv")[0])
@@ -342,6 +442,11 @@ class Refresh(unittest.TestCase):
             items.write_text("items: []\n")
             self.assertTrue(fr.refresh("sv")[0])
             args = ran["gear_plan.py"]
+            scoring = ran["build_item_scores.py"]
+            shared = scoring[scoring.index("--write-measurements") + 1]
+            for call in (args, ran["rotation_report.py"]):
+                self.assertEqual(call[call.index("--read-measurements") + 1], shared)
+            self.assertFalse(Path(shared).parent.exists())
             self.assertEqual(args[args.index("--items") + 1], str(items))
             self.assertEqual(args[args.index("--harder") + 1:][:2], list(fr.PLAN_HARDER))
             self.assertIn("--quiet", args)
@@ -356,6 +461,167 @@ class Refresh(unittest.TestCase):
                 self.assertEqual((root / "addon" / "ItemScoreData.lua").read_text(), "built")
                 self.assertEqual((root / "inputs" / "gear-plan.md").read_text(), "the last good one")
                 broken.clear()
+
+    def test_tables_and_advice_pass_over_a_run_far_below_the_characters_level(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            (root / "inputs").mkdir()
+            (root / "addon").mkdir()
+            (root / "addon" / "ForeverProtLogger.toc").write_text("ItemScoreData.lua\nRotationData.lua\nAdviceData.lua\n")
+            items = root / fr.PLAN_ITEMS
+            items.parent.mkdir(parents=True)
+            items.write_text("items: []\n")
+            snap = {"id": 21}
+            low = dict(instance="Blackfathom Deeps", since=1_765_100_000, until=1_765_103_000, level=48, pulls=9)
+            mid = dict(instance="Wailing Caverns", since=1_765_050_000, until=1_765_053_000, level=48, pulls=9)
+            near = dict(instance="Zul'Farrak", since=1_765_000_000, until=1_765_003_000, level=48, pulls=9)
+            levels = {"Blackfathom Deeps": 24, "Wailing Caverns": 20, "Zul'Farrak": 45}
+            ran = {}
+
+            def step(log, script, *args):
+                name = Path(str(script)).name
+                args = [str(a) for a in args]
+                ran.setdefault(name, []).append(args)
+                if name == "fpl_export.py":
+                    mob = levels[args[args.index("--instance") + 1]]
+                    Path(args[args.index("--out") + 1]).write_text(json.dumps(
+                        dict(snapshot=dict(level=48), selection={}, FIGHT=dict(MOB_LVL=dict(value=mob)))))
+                    return True
+                for flag in ("--out", "--report", "--addon-data"):
+                    if flag in args:
+                        Path(args[args.index(flag) + 1]).write_text("built")
+                return True
+
+            runs = mock.patch.object(fr, "runs", return_value=[low, mid, near])
+            patches = [mock.patch.object(fr, "ROOT", root), mock.patch.object(fr, "WORK", root / "auto"),
+                       mock.patch.object(fr, "step", side_effect=step), runs,
+                       mock.patch.object(fr, "addon_dir", return_value=root / "addon"),
+                       mock.patch.object(fr.fe, "load_constants", return_value={}),
+                       mock.patch.object(fr.fe, "load_sv", return_value={}),
+                       mock.patch.object(fr.fe, "snapshots", return_value=[snap]),
+                       mock.patch.object(fr.fe, "pick_snapshot", return_value=snap),
+                       mock.patch.object(fr.fe, "level_of", return_value=48)]
+            for p in patches:
+                p.start()
+                self.addCleanup(p.stop)
+
+            def inputs(name):
+                args = ran[name][-1]
+                return Path(args[args.index("--inputs") + 1]).name
+
+            ok, log = fr.refresh("sv")
+            self.assertTrue(ok)
+            for script in ("build_item_scores.py", "rotation_report.py", "advice_data.py", "gear_plan.py"):
+                self.assertEqual(inputs(script), fr.slug(near) + "_snap21.json", script)
+            self.assertEqual(inputs("performance_report.py"), fr.slug(low) + "_snap21.json")   # the newest run's own
+            self.assertTrue(any("Passed over Blackfathom Deeps" in line and "24 levels below" in line for line in log))
+            # with no closer run the newest one is used and the log says so
+            levels["Zul'Farrak"] = 30
+            ok, log = fr.refresh("sv")
+            self.assertTrue(ok)
+            for script in ("build_item_scores.py", "advice_data.py"):
+                self.assertEqual(inputs(script), fr.slug(low) + "_snap21.json", script)
+            self.assertTrue(any("No recent run has enemies within 5 levels" in line for line in log))
+            # a near run measured over too few pulls waits for a near run with more, and is used when there is none
+            def few(log, script, *args):
+                done = step(log, script, *args)
+                args = [str(x) for x in args]
+                if Path(str(script)).name == "fpl_export.py":
+                    out = Path(args[args.index("--out") + 1])
+                    data = json.loads(out.read_text())
+                    zone = args[args.index("--instance") + 1]
+                    count = 3 if zone == "Blackfathom Deeps" else 20
+                    data.update(per_pull=[dict(log=zone, index=i, start_mana=1, length=9, zone=zone) for i in range(count)],
+                                selection=dict(pull_levels=[48], until=zone))
+                    out.write_text(json.dumps(data))
+                return done
+            levels.update({"Blackfathom Deeps": 44, "Wailing Caverns": 44, "Zul'Farrak": 20})
+            with mock.patch.object(fr, "step", side_effect=few):
+                ok, log = fr.refresh("sv")
+                self.assertTrue(ok)
+                self.assertTrue(any("Passed over Blackfathom Deeps" in line and "fewer than 15" in line for line in log), log)
+                self.assertEqual(inputs("advice_data.py"), fr.slug(mid) + "_snap21_pooled.json")   # with the 3 pulls
+                levels["Wailing Caverns"] = 20
+                for path in (root / "auto").glob("*.json"):
+                    path.unlink()
+                ok, log = fr.refresh("sv")
+                self.assertTrue(ok)
+                self.assertEqual(inputs("advice_data.py"), fr.slug(low) + "_snap21.json")
+            for path in (root / "auto").glob("*.json"):
+                path.unlink()
+            levels.update({"Blackfathom Deeps": 24, "Wailing Caverns": 20, "Zul'Farrak": 30})
+            # a near run that has left the save file is still used from its kept export
+            kept = root / "auto" / "Zul_Farrak_kept_snap20.json"
+            kept.write_text(json.dumps(dict(snapshot=dict(level=47, id=20), selection=dict(until="2026-12-09T02:25:41"),
+                                            per_pull=[dict(log="a", index=1)], FIGHT=dict(MOB_LVL=dict(value=45)))))
+            other_level = root / "auto" / "Zul_Farrak_old_snap2.json"   # enemies too far below a level 48 character
+            other_level.write_text(json.dumps(dict(snapshot=dict(level=40, id=2), selection=dict(until="2026-12-10T00:00:00"),
+                                                   per_pull=[dict(log="b", index=1)], FIGHT=dict(MOB_LVL=dict(value=38)))))
+            ran.clear()
+            ok, log = fr.refresh("sv")
+            self.assertTrue(ok)
+            for script in ("build_item_scores.py", "rotation_report.py", "advice_data.py", "gear_plan.py"):
+                self.assertEqual(inputs(script), kept.name, script)
+            self.assertEqual(inputs("performance_report.py"), fr.slug(low) + "_snap21.json")
+            self.assertTrue(any("Using the kept export " + kept.name in line for line in log))
+            # a near outdoor run in the save file comes after the kept dungeon export
+            field = dict(instance="Tanaris", since=1_765_200_000, until=1_765_203_000, level=48, pulls=30, outdoor=True)
+            levels["Tanaris"] = 46
+            runs.stop()
+            with mock.patch.object(fr, "runs", return_value=[field, low, mid, near]):
+                ok, log = fr.refresh("sv")
+                self.assertTrue(ok)
+                self.assertEqual(inputs("advice_data.py"), kept.name)
+                kept.rename(kept.with_suffix(".away"))
+                ok, log = fr.refresh("sv")
+                self.assertTrue(ok)
+                self.assertEqual(inputs("advice_data.py"), fr.slug(field) + "_snap21.json")
+                self.assertTrue(json.loads((root / "auto" / (fr.slug(field) + "_snap21.json")).read_text())["selection"]["outdoor"])
+                (root / "auto" / (fr.slug(field) + "_snap21.json")).unlink()
+                kept.with_suffix(".away").rename(kept)
+            runs.start()
+            # pulls fought a level below the kept export's sheet need a reference of that level
+            data = json.loads(kept.read_text())
+            data["selection"].update(pull_levels=[46], instance="Zul'Farrak")
+            kept.write_text(json.dumps(data))
+            ok, log = fr.refresh("sv")
+            self.assertTrue(ok)
+            self.assertTrue(any("No matching level 46 reference" in line for line in log), log)
+            # without one, the kept export replays its pulls with its own sheet rather than giving way to a far run
+            self.assertEqual(inputs("advice_data.py"), kept.name)
+            self.assertEqual(Path(ran["rotation_report.py"][-1][ran["rotation_report.py"][-1].index("--reference-inputs")
+                                                                + 1]).name, kept.name)
+            sheet = root / "auto" / "Zul_Farrak_kept_reference.json"
+            sheet.write_text(json.dumps(dict(data, snapshot=dict(level=46, id=3))))
+            ok, log = fr.refresh("sv")
+            self.assertTrue(ok)
+            args = ran["rotation_report.py"][-1]
+            self.assertEqual((inputs("rotation_report.py"), Path(args[args.index("--reference-inputs") + 1]).name),
+                             (kept.name, sheet.name))
+            sheet.unlink()
+            data["selection"].pop("pull_levels")
+            kept.write_text(json.dumps(data))
+            # a kept export that no longer scores falls back to the newest run
+            real_step = step
+
+            for outcome in (None, False):       # rejected, or failed outright (an export from an older exporter)
+                def failing(log, script, *args, outcome=outcome):
+                    if Path(str(script)).name == "build_item_scores.py" and kept.name in [Path(str(a)).name for a in args]:
+                        return outcome
+                    return real_step(log, script, *args)
+                with mock.patch.object(fr, "step", side_effect=failing):
+                    ok, log = fr.refresh("sv")
+                self.assertTrue(ok)
+                self.assertTrue(any("The kept export did not score" in line for line in log))
+                self.assertEqual(inputs("advice_data.py"), fr.slug(low) + "_snap21.json")
+            kept.unlink()
+            other_level.unlink()
+            # a newest run near the level exports nothing else
+            levels["Blackfathom Deeps"] = 44
+            ran.clear()
+            fr.refresh("sv")
+            self.assertEqual(len(ran["fpl_export.py"]), 1)
+            self.assertEqual(inputs("gear_plan.py"), fr.slug(low) + "_snap21.json")
 
 
 if __name__ == "__main__":

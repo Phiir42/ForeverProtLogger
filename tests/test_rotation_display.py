@@ -2,15 +2,14 @@
 
 These are mock results: whether the Forever client gives plain spell IDs, cooldowns and
 nameplate threat in combat is what the display's per-pull `reads` record will show."""
-import os
 import unittest
 
-from harness import ADDON_DIR, CORE_FILES, Game
+from harness import CORE_FILES, ROTATION_FILES, Game
 
 import checkout_paths  # noqa: F401  (pipeline/ and model/ on the import path)
 from rotation_search import Action, RotationRules, run_priority
 
-ROTATION = os.path.join(ADDON_DIR, "Rotation.lua")
+ROTATION = ROTATION_FILES     # Rotation.lua and its parts, in .toc order
 NAMES = ("Judgement", "Swift Judgement", "Seal of Fury", "Seal of the Crusader", "Holy Strike", "Holy Shield",
          "Consecration", "Hammer of Wrath")
 PACK = ["Judgement", "Swift Judgement", "Consecration", "Seal of Fury", "Holy Shield", "Holy Strike",
@@ -32,7 +31,7 @@ end
 
 class Base(unittest.TestCase):
     def start(self, prelude="", data=True, level=None, unverified=True):
-        self.g = Game(addon_files=[*CORE_FILES, ROTATION], prelude=prelude, unverified=unverified)
+        self.g = Game(addon_files=[*CORE_FILES, *ROTATION], prelude=prelude, unverified=unverified)
         if data:
             self.install(level)
         self.g.login()
@@ -76,16 +75,405 @@ class Base(unittest.TestCase):
 
 
 class RotationDisplay(Base):
+    def test_forecast_uses_opening_profile_and_scores_only_at_pull_end(self):
+        g = self.start()
+        g.setTarget({})
+        g.lua.execute("""
+            GetInstanceInfo = function() return "Zul'Farrak", "party" end
+            UnitPower = function() return available end
+            UnitPowerMax = function() return 1000 end
+            available = 700
+            for _, profile in ipairs(FPLRotation.d.profiles) do
+                profile.seconds, profile.spend = 15, 400
+            end
+        """)
+        g.enter_combat()
+        g.G.available = 250
+        g.advance(3)
+        g.lua.execute("FPLRotation.endPull()")
+        row = g.G.FPLRotationDB.accuracy[1]
+        self.assertEqual((row.mana.predicted, row.mana.observed), (300,250))
+        self.assertEqual(row.duration.predicted, 15)
+        self.assertAlmostEqual(row.duration.observed, 3, places=1)
+
+    def test_hidden_mana_saves_opening_plan_cost_once(self):
+        g = self.start(self.PLATES)
+        g.setTarget({})
+        g.lua.execute("""
+            GetInstanceInfo = function() return "Zul'Farrak" end
+            UnitPower = function() return Mock.secret("number", "mana") end
+            local d = FPLRotationData
+            d.profiles[2].seconds, d.profiles[2].spend = 24, 500
+            d.plans = {["1 attacker"]={
+                sustain={priority={"Holy Strike"},seconds=12,spend=150},
+                speed={priority={"Holy Strike"},seconds=12,spend=300}}}
+            FPLRotation.rebuild()
+        """)
+        g.slash("/fpl rotation objective sustain")
+        g.enter_combat()
+        g.advance(.3)
+        self.assertIsNone(g.G.FPLRotation.budget)
+        g.slash("/fpl rotation objective speed")
+        g.advance(3)
+        g.leave_combat()
+        row = g.G.FPLRotationDB.accuracy[1]
+        self.assertEqual((row.duration.objective, row.duration.spend), ("sustain", 500))
+        self.assertEqual(row.duration.planSpend, 300)
+        self.assertIsNone(row.planMana)
+        self.assertEqual(g.errors, [])
+
+    def test_forecast_keeps_single_opener_and_separate_pack_revision(self):
+        g = self.start(self.PLATES)
+        g.setTarget({})
+        g.lua.execute("""
+            GetInstanceInfo = function() return "Zul'Farrak" end
+            local profiles = FPLRotation.d.profiles
+            profiles[2].seconds, profiles[2].timing, profiles[2].spend = 10, 1.2, 400
+            profiles[3].seconds = 35
+        """)
+        g.enter_combat()
+        g.advance(1)
+        g.lua.execute('TestPlates.nameplate1 = true')
+        g.fire("NAME_PLATE_UNIT_ADDED", "nameplate1")
+        g.advance(1)
+        g.leave_combat()
+        row = g.G.FPLRotationDB.accuracy[1]
+        self.assertEqual((row.opening, row.initialCount, row.peak), ("1 attacker", 1, 2))
+        self.assertTrue(row.expanded)
+        self.assertEqual((row.duration.raw, row.duration.predicted, row.duration.spend), (10, 12, 400))
+        self.assertEqual((row.revised.profile, row.revised.predicted), ("2-4 attackers", 35))
+        self.assertEqual(row.duration.observed, row.revised.observed)
+        self.assertIsNone(row.mana)
+
+    def test_rank_hint_protects_shield_and_falls_back_on_hidden_mana(self):
+        g = self.start(HIDDEN_COOLDOWNS)
+        g.setTarget({})
+        g.enter_combat()
+        g.lua.execute("""
+            local r = FPLRotation
+            local d = r.d
+            d.spells.Consecration.cost = 288
+            d.spells["Holy Shield"].cost = 135
+            d.ground_ranks = {{rank=2, cost=212, spell_id=20116}, {rank=1, cost=122, spell_id=26573}}
+            UnitPower = function() return power end
+            C_Spell.IsSpellUsable = function() return true, false end
+            function ranked(m)
+                power = m
+                local choice = r.pick({priority={"Consecration", "Holy Shield"}}, d, 5)
+                return choice, r.groundRank
+            end
+        """)
+        self.assertEqual(g.G.ranked(380), ("Consecration", 2))
+        self.assertEqual(g.G.ranked(260), ("Consecration", 1))
+        self.assertEqual(g.G.ranked(200), ("Holy Shield", None))
+        self.assertEqual(g.lua.eval('ranked(Mock.secret("number","mana"))'), ("Consecration", None))
+
+    def test_new_unpriced_rank_respects_plan_and_shield_reserve(self):
+        g = self.start(HIDDEN_COOLDOWNS)
+        g.setTarget({})
+        g.enter_combat()
+        g.lua.execute("""
+            local r, d = FPLRotation, FPLRotation.d
+            d.spells.Consecration.spell_id, d.spells.Consecration.cost = 20923, nil
+            d.spells["Holy Shield"].cost = 135
+            d.ground_ranks = {{rank=3, cost=288, spell_id=20922}, {rank=2, cost=212, spell_id=20116},
+                              {rank=1, cost=122, spell_id=26573}}
+            C_Spell.IsSpellUsable = function() return true, false end
+            function newRank(limit, power)
+                UnitPower = function() return power end
+                local pick = r.pick({priority={"Consecration"}, plan={ground_rank=limit}}, d, 5)
+                return pick, r.groundID
+            end
+        """)
+        self.assertEqual(g.G.newRank(2, 500), ("Consecration", 20116))
+        self.assertEqual(g.G.newRank(2, 260), ("Consecration", 26573))
+        self.assertEqual(g.G.newRank(2, 200), (None, None))
+        self.assertEqual(g.G.newRank(None, 500), ("Consecration", 20923))
+        self.assertEqual(g.errors, [])
+
+    def test_downrank_needs_mana_reason_and_readable_alternative(self):
+        g = self.start(HIDDEN_COOLDOWNS)
+        g.setTarget({})
+        g.enter_combat()
+        g.lua.execute("""
+            local r, d = FPLRotation, FPLRotation.d
+            local top = d.spells.Consecration
+            top.cost = 288
+            d.ground_ranks = {{rank=2, cost=212, spell_id=20116}, {rank=1, cost=122, spell_id=26573}}
+            UnitPower = function() return Mock.secret("number","mana") end
+            function affordableRank(short, lower)
+                C_Spell.IsSpellUsable = function(id)
+                    if id == top.spell_id then return false, short end
+                    if id == 20116 then return false, true end
+                    return lower, false
+                end
+                return r.pick({priority={"Consecration"}},d,5), r.groundRank
+            end
+        """)
+        self.assertEqual(g.G.affordableRank(True, True), ("Consecration", 1))
+        self.assertEqual(g.G.affordableRank(False, True), (None, None))
+        self.assertEqual(g.G.affordableRank(True, None), (None, None))
+        self.assertEqual(g.errors, [])
+
+    def test_consecration_reserve_at_five_seconds_and_for_guarded_priority(self):
+        g = self.start(HIDDEN_COOLDOWNS)
+        g.setTarget({})
+        g.enter_combat()
+        g.lua.execute("""
+            local r, d = FPLRotation, FPLRotation.d
+            d.spells.Consecration.cost = 90
+            d.spells["Holy Shield"].cost = 45
+            d.ground_ranks = {{rank=2,cost=55,spell_id=20116}, {rank=1,cost=30,spell_id=26573}}
+            UnitPower = function() return 100 end
+            C_Spell.IsSpellUsable = function() return true, false end
+            function shieldDue(remaining, guard)
+                r.casts["Holy Shield"] = 20 + remaining - d.spells["Holy Shield"].cooldown
+                local profile = {priority={"Consecration","Holy Shield"}, reserve_shield=guard}
+                return r.pick(profile,d,20), r.groundRank
+            end
+        """)
+        for cooldown, guard, rank in [(5, False, 2), (5.001, False, None), (9, True, 2)]:
+            self.assertEqual(g.G.shieldDue(cooldown, guard), ("Consecration", rank))
+        self.assertEqual(g.errors, [])
+
+    def test_target_required_cooldowns_wait_for_a_target(self):
+        g = self.start()
+        g.lua.execute("""
+            local r, d = FPLRotation, FPLRotation.d
+            local profile = {priority={"Judgement", "Swift Judgement", "Holy Strike", "Hammer of Wrath"}}
+            local reads = 0
+            C_Spell.GetSpellCooldown = function()
+                reads = reads + 1
+                return {startTime=0, duration=0}
+            end
+            function pickReads()
+                reads = 0
+                r.pick(profile, d, GetTime())
+                return reads
+            end
+        """)
+        self.assertEqual(g.G.pickReads(), 0)
+        g.setTarget({})
+        self.assertGreater(g.G.pickReads(), 0)
+        self.assertEqual(g.errors, [])
+
+    def test_ground_reserve_uses_live_shield_cooldown_without_cast_history(self):
+        g = self.start(HIDDEN_COOLDOWNS)
+        g.setTarget({})
+        g.enter_combat()
+        g.lua.execute("""
+            local r, d = FPLRotation, FPLRotation.d
+            local shield = d.spells["Holy Shield"]
+            d.spells.Consecration.cost, shield.cost = 288, 135
+            d.ground_ranks = {{rank=2, cost=212, spell_id=20116}, {rank=1, cost=122, spell_id=26573}}
+            UnitPower = function() return 360 end
+            C_Spell.IsSpellUsable = function() return true, false end
+            function liveReserve(remaining, active, guard)
+                r.casts["Holy Shield"], r.casts.shield = nil, active and 28 or nil
+                C_Spell.GetSpellCooldown = function(id)
+                    if id == shield.spell_id then return {startTime=20, duration=remaining} end
+                end
+                local p = {priority={"Consecration","Holy Shield"}, reserve_shield=guard}
+                return r.pick(p,d,20), r.groundRank
+            end
+        """)
+        for cd, active, guard, expected in [(8, False, False, None), (5, False, False, 2),
+                                            (8, False, True, 2), (0, True, False, None)]:
+            self.assertEqual(g.G.liveReserve(cd, active, guard), ("Consecration", expected))
+        self.assertEqual(g.errors, [])
+
+    def test_hidden_mana_shortfall_rules_out_ranks_that_cannot_keep_shield_reserve(self):
+        g = self.start(HIDDEN_COOLDOWNS)
+        g.setTarget({})
+        g.enter_combat()
+        g.lua.execute("""
+            local r, d = FPLRotation, FPLRotation.d
+            local top = d.spells.Consecration
+            top.cost = 288
+            d.spells["Holy Shield"].cost = 135
+            d.ground_ranks = {{rank=2,cost=212,spell_id=20116}, {rank=1,cost=122,spell_id=26573}}
+            UnitPower = function() return Mock.secret("number", "mana") end
+            function limited(secondShort, limit, shieldCost)
+                d.spells["Holy Shield"].cost = shieldCost
+                C_Spell.IsSpellUsable = function(id)
+                    if id == top.spell_id or (id == 20116 and secondShort) then return false, true end
+                    return true, false
+                end
+                local p = {priority={"Consecration","Holy Shield"}, ground_rank=limit}
+                return r.pick(p,d,5), r.groundRank
+            end
+        """)
+        self.assertEqual(g.G.limited(False, None, 135), ("Consecration", 1))
+        self.assertEqual(g.G.limited(False, 2, 135), ("Consecration", 1))
+        self.assertEqual(g.G.limited(True, None, 135), ("Holy Shield", None))
+        self.assertEqual(g.G.limited(True, 1, 135), ("Holy Shield", None))
+        self.assertEqual(g.G.limited(False, 1, 135), ("Consecration", 1))
+        self.assertEqual(g.G.limited(True, 1, 89), ("Consecration", 1))
+        self.assertEqual(g.G.limited(True, 1, 90), ("Holy Shield", None))
+        self.assertEqual(g.G.limited(False, None, 76), ("Consecration", 1))
+        self.assertEqual(g.G.limited(False, None, 75), ("Consecration", 2))
+        self.assertEqual(g.G.FPLRotation.pull.reads.ground_reserve, "short")
+        self.assertEqual(g.errors, [])
+
+    def test_reserve_applies_to_selected_rank_and_pair_uses_shared_gcd(self):
+        g = self.start(HIDDEN_COOLDOWNS)
+        g.setTarget({})
+        g.enter_combat()
+        g.lua.execute("""
+            local r, d = FPLRotation, FPLRotation.d
+            d.spells.Consecration.cost = 288
+            d.spells["Holy Shield"].cost = 135
+            d.spells.Judgement.cost = 65
+            d.ground_ranks = {{rank=2, cost=212, spell_id=20116}, {rank=1, cost=122, spell_id=26573}}
+            d.reserve = 300
+            UnitPower = function() return power end
+            C_Spell.IsSpellUsable = function() return true, false end
+            r.casts.seal_name, r.casts.seal = "Seal of Fury", 40
+            function reserveRank(m)
+                power = m
+                local plan = {seconds=10, spend=300}
+                local v = {priority={"Consecration","Judgement"}, plan=plan}
+                local choice = r.pick({variants={sustain=v}},d,5)
+                return choice, r.groundRank, r.pair
+            end
+        """)
+        g.slash("/fpl rotation objective sustain")
+        self.assertEqual(g.G.reserveRank(500), ("Consecration", 1, "Judgement"))
+        self.assertEqual(g.G.reserveRank(450), ("Consecration", 1, None))
+        self.assertEqual(g.G.reserveRank(421), ("Judgement", None, None))
+        self.assertEqual(g.errors, [])
+
+    def test_target_estimate_and_confirmed_death(self):
+        g = self.start()
+        g.enter_combat()
+        g.lua.execute("""
+            local guid = UnitGUID
+            enemy = "a"
+            UnitGUID = function(unit) if unit == "target" then return enemy end return guid(unit) end
+            UnitHealth = function() return hp end
+            UnitIsDead = function() return hp == 0 end
+            function estimate(t, value) hp = value; return FPLRotation.lifetime(t) end
+        """)
+        self.assertIsNone(g.G.estimate(0, 100))
+        self.assertEqual(g.G.estimate(2, 50), 2)
+        self.assertIsNone(g.G.estimate(3, 60))
+        g.G.enemy = "b"
+        self.assertIsNone(g.G.estimate(4, 80))
+        self.assertEqual(g.G.estimate(6, 40), 2)
+        self.assertIsNone(g.G.estimate(8, 40))
+        g.G.estimate(9, 0)
+        g.lua.execute("FPLRotation.endPull()")
+        observed = g.G.FPLRotationDB.accuracy[1].lifetime
+        self.assertEqual((observed.predicted, observed.observed), (2,3))
+
+    def test_party_lead_requires_complete_observations_and_matching_target(self):
+        g = self.start()
+        g.setTarget({})
+        g.enter_combat()
+        g.lua.execute("""
+            IsInRaid = function() return false end
+            GetNumSubgroupMembers = function() return 2 end
+            UnitGUID = function(u) return u end
+            UnitDetailedThreatSituation = function(u)
+                if u == "player" then return true, 3, 100, 100, 1000 end
+                if hidden and u == "party2" then return nil end
+                return false, 1, 10, 10, rival
+            end
+            function pressure(t, value)
+                rival = value
+                return FPLRotation.pressure(t)
+            end
+        """)
+        self.assertIsNone(g.G.pressure(0, 400))
+        self.assertEqual(g.G.pressure(1, 420), "Save mana")
+        self.assertEqual(g.G.pressure(2, 650), "Build threat")
+        g.G.pressure(3, 660)
+        g.G.pressure(4, 690)
+        lead = g.G.FPLRotation.pull.accuracy.lead
+        self.assertEqual((lead.predicted, lead.observed), (520,310))
+        self.assertEqual((lead.current, lead.trend, lead.seconds), (580, 520, 3))
+        g.G.hidden = True
+        self.assertIsNone(g.G.pressure(5, 710))
+
+    def test_party_forecast_preserves_warning_and_checks_each_rivals_trend(self):
+        g = self.start()
+        g.setTarget({})
+        g.enter_combat()
+        g.lua.execute("""
+            IsInRaid = function() return false end
+            GetNumSubgroupMembers = function() return 2 end
+            UnitGUID = function(u) return u end
+            UnitDetailedThreatSituation = function(u)
+                return u=="player", 1, 0, 0, readings[u]
+            end
+            function sampleLead(t, own, a, b)
+                readings = {player=own, party1=a, party2=b}
+                return FPLRotation.pressure(t)
+            end
+        """)
+        self.assertIsNone(g.G.sampleLead(0, 1000, 950, 600))
+        self.assertEqual(g.G.sampleLead(1, 1100, 960, 670), None)
+        g.G.sampleLead(2, 1150, 980, 690)
+        g.G.sampleLead(4.25, 1350, 1100, 900)
+        self.assertIsNone(g.G.FPLRotation.pull.accuracy.lead)
+        g.G.sampleLead(5.25, 1450, 1110, 980)
+        g.G.sampleLead(6.25, 1500, 1150, 990)
+        g.G.sampleLead(8.5, 1600, 1150, 990)
+        self.assertIsNone(g.G.FPLRotation.pull.accuracy.lead)
+        g.G.sampleLead(9.5, 1700, 1160, 1080)
+        g.G.sampleLead(11, 1850, 1170, 1200)
+        g.G.sampleLead(12.75, 2000, 1180, 1280)
+        lead = g.G.FPLRotation.pull.accuracy.lead
+        self.assertEqual((lead.predicted, lead.current, lead.trend, lead.observed), (540, 540, 650, 720))
+        self.assertEqual(lead.seconds, 3.25)
+        self.assertEqual(g.errors, [])
+
+    def test_seal_plan_requires_single_target_health_trend_and_mana(self):
+        g = self.start(HIDDEN_COOLDOWNS)
+        g.setTarget({})
+        g.enter_combat()
+        g.lua.execute("""
+            local r = FPLRotation
+            local d = r.d
+            r.pull.attackers = 1
+            d.seal_rows = {{ up=false, mana=50, seconds=20, plan="Wisdom" }}
+            d.spells["Seal of Wisdom"] = { spell_id=20356, cost=153, duration=30 }
+            d.spells["Seal of Fury"].cost = 126
+            d.spells.Judgement.cost = 20
+            hp = 110
+            UnitHealth = function() return hp end
+            UnitPowerMax = function() return 1000 end
+            UnitPower = function() return 500 end
+            UnitDetailedThreatSituation = function() return true, 3 end
+            UnitGUID = function() return "enemy" end
+            function pickAt(t) return r.pick(d.profiles[2], d, t) end
+        """)
+        self.assertNotEqual(g.G.pickAt(0), "Seal of Wisdom")
+        g.G.hp = 100
+        self.assertEqual(g.G.pickAt(2), "Seal of Wisdom")
+        g.lua.execute("""
+            UnitPowerMax = function() return 2000 end
+            UnitPower = function() return 360 end
+            FPLRotation.d.seal_rows = {{ up=true, mana=25, seconds=20, plan="Fury" }}
+            FPLRotation.casts.seal_name, FPLRotation.casts.seal = "Seal of Fury", 30
+        """)
+        self.assertNotEqual(g.G.pickAt(2), "Seal of Wisdom")
+        g.lua.execute("UnitPower = function() return 100 end")
+        self.assertNotEqual(g.G.pickAt(3), "Seal of Wisdom")
+        g.lua.execute("UnitPower = function() return 500 end; FPLRotation.pull.attackers = 2")
+        self.assertNotEqual(g.G.pickAt(4), "Seal of Wisdom")
+
     def test_list_and_next_follow_own_casts(self):
         g = self.start(HIDDEN_COOLDOWNS)
         g.setTarget({})
-        self.assertEqual(self.text("title"), "FPL rotation: 2-4 attackers, until a pull is seen")
+        self.assertEqual(self.text("title"), "FPL rotation: Count unknown")
         lines = self.text("lines")
         self.assertIn("1. Judgement", lines[0])
         self.assertIn("Keep enough mana for Holy Shield.", lines[7])
-        self.assertEqual(self.text("next"), "Next: Consecration")     # no seal: no Judgement yet
-        for name, then in (("Consecration", "Seal of Fury"), ("Seal of Fury", "Judgement"),
-                           ("Judgement", "Swift Judgement"), ("Swift Judgement", "Holy Shield"), ("Holy Shield", "Holy Strike"), ("Holy Strike", "melee")):
+        self.assertEqual(self.text("next"), "Next: Seal of Fury")     # before the pull with no seal up: the seal
+        for name, then in (("Seal of Fury", "Judgement"), ("Judgement", "Swift Judgement"),
+                           ("Swift Judgement", "Consecration"), ("Consecration", "Holy Shield"),
+                           ("Holy Shield", "Holy Strike"), ("Holy Strike", "melee")):
             self.cast(name)
             self.assertEqual(self.text("next"), "Next: " + then, "after " + name)
         g.clearTarget()
@@ -163,7 +551,7 @@ class RotationDisplay(Base):
 
     def test_any_level_keeps_the_hint(self):
         self.start(level=47)
-        self.assertEqual(self.text("title"), "FPL rotation: 2-4 attackers, until a pull is seen")
+        self.assertEqual(self.text("title"), "FPL rotation: Count unknown")
         self.assertEqual(self.text("next"), "Next: Consecration")
 
     def test_another_characters_table_gives_way_to_the_built_in_orders(self):
@@ -201,6 +589,7 @@ class RotationDisplay(Base):
 
     def test_a_change_in_combat_waits_for_its_end(self):
         g = self.start()
+        g.slash("/fpl rotation 2-4")
         g.G.FPLRotationData.profiles[3].priority = g.to_lua(PACK + ["Avenging Strike"])
         g.G.FPLRotation.rebuild()
         g.enter_combat()
@@ -282,14 +671,472 @@ class RotationDisplay(Base):
                       and g.G.FPLRotation.glows[g.G["ActionButton%d" % i]].IsShown(
                           g.G.FPLRotation.glows[g.G["ActionButton%d" % i]]))
 
+    def test_macro_button_glows_for_paired_and_primary_downrank(self):
+        g = self.start(HIDDEN_COOLDOWNS + self.BAR)
+        g.lua.execute(f"""
+            local read = GetActionInfo
+            GetActionInfo = function(slot)
+                if slot == 1 then return "macro", 17 end
+                return read(slot)
+            end
+            GetMacroSpell = function() return nil end
+            GetMacroBody = function()
+                return "/cast [mod:shift] Consecration(Rank 1); [mod:ctrl] Consecration(Rank 2); Consecration"
+            end
+            TestSlots[2] = {self.ids['Consecration']}
+            TestSlots[3] = {self.ids['Judgement']}
+            local d = FPLRotationData
+            d.spells.Consecration.cost = 288
+            d.ground_ranks = {{{{rank=2, cost=212, spell_id=20116}}, {{rank=1, cost=122, spell_id=26573}}}}
+            local v = {{sustain={{priority={{"Judgement","Consecration"}}, ground_rank=1, seconds=12, spend=240}}}}
+            d.plans = {{["1 attacker"]=v, ["2-4 attackers"]=v}}
+            FPLRotation.rebuild()
+        """)
+        g.slash("/fpl rotation objective sustain")
+        g.fire("ACTIONBAR_SLOT_CHANGED", 0)
+        g.lua.execute("""
+            FPLRotation.d.spells.Judgement.cost = 0
+            FPLRotation.d.spells["Swift Judgement"].cost = 0
+            C_Spell.IsSpellUsable = function() return true, false end
+        """)
+        g.setTarget({})
+        g.enter_combat()
+        self.cast("Seal of Fury")
+        self.assertEqual(self.glowing(), [1, 3])
+        glow = g.G.FPLRotation.glows[g.G.ActionButton1]
+        self.assertEqual(glow.modifier.GetText(glow.modifier), "SHIFT")
+        self.assertEqual(g.G.FPLRotation.pull.reads.ground_macro, "SHIFT")
+        self.cast("Judgement")
+        self.assertEqual(self.glowing(), [1])
+        self.assertTrue(glow.modifier.IsShown(glow.modifier))
+        self.cast("Consecration")
+        self.assertNotIn(1, self.glowing())
+        g.leave_combat()
+        saved = self.saved_pulls()[-1].groundCasts[1]
+        self.assertEqual((saved.recommended, saved.key, saved.button, saved.same), (1, "SHIFT", "matched", False))
+        self.assertIn("suggested 1 SHIFT, button matched", " ".join(g.slash("/fpl rotation reads")))
+        self.assertEqual(g.errors, [])
+
+    def test_judgement_preserves_the_paired_rank_when_the_next_hint_changes(self):
+        g = self.start(HIDDEN_COOLDOWNS)
+        g.setTarget({})
+        g.enter_combat()
+        g.lua.execute("""
+            local r, now = FPLRotation, GetTime()
+            r.d.ground_ranks = {{rank=1, cost=122, spell_id=26573}}
+            r.pull.pairHint = {pick="Judgement", pair="Consecration", time=now}
+            r.pull.groundHint = {time=now, id=26573, key="SHIFT", button="matched"}
+        """)
+        self.cast("Judgement")
+        g.lua.execute("""
+            local r = FPLRotation
+            r.pull.groundHint.id = r.d.spells.Consecration.spell_id
+            r.pull.groundHint.key = nil
+        """)
+        self.cast("Consecration")
+        g.leave_combat()
+        saved = self.saved_pulls()[-1].groundCasts[1]
+        pair = self.saved_pulls()[-1].pairCasts[1]
+        self.assertEqual((pair.groundRank, pair.groundKey, pair.groundSame), (1, "SHIFT", False))
+        self.assertEqual((saved.recommended, saved.key, saved.button, saved.same), (saved.cast, None, "matched", True))
+        self.assertEqual((pair.latestRank, pair.groundCast), (saved.cast, saved.cast))
+        self.assertIn("suggested 1 SHIFT, latest", " ".join(g.slash("/fpl rotation reads")))
+        self.assertEqual(g.errors, [])
+
+    def test_ground_cast_hint_expires_is_consumed_and_drops_on_hide(self):
+        g = self.start()
+        g.setTarget({})
+        g.enter_combat()
+        r = g.G.FPLRotation
+        def hint(age):
+            r.pull.groundHint = g.to_lua(dict(id=self.ids["Consecration"], time=g.G.GetTime()-age, button="unmapped"))
+        hint(.5)
+        self.cast("Consecration")
+        self.assertTrue(r.pull.groundCasts[1].same)
+        self.assertEqual(r.pull.groundCasts[1].button, "unmapped")
+        self.cast("Consecration")
+        self.assertIsNone(r.pull.groundCasts[2].same)
+        hint(.51)
+        self.cast("Consecration")
+        self.assertIsNone(r.pull.groundCasts[3].same)
+        hint(.1)
+        r.show(False)
+        self.cast("Consecration")
+        self.assertIsNone(r.pull.groundCasts[4].same)
+        for _ in range(15):
+            self.cast("Consecration")
+        self.assertEqual(len(r.pull.groundCasts), 12)
+        self.assertEqual(g.errors, [])
+
+    def test_pair_glows_only_for_the_selected_consecration_rank(self):
+        g = self.start(HIDDEN_COOLDOWNS + self.BAR)
+        g.lua.execute(f"""
+            TestSlots[1] = 26573
+            TestSlots[2] = {self.ids['Consecration']}
+            TestSlots[3] = {self.ids['Judgement']}
+            local d = FPLRotationData
+            d.spells.Consecration.cost = 288
+            d.ground_ranks = {{{{rank=1, cost=122, spell_id=26573}}}}
+            local v = {{sustain={{priority={{"Judgement","Consecration"}}, ground_rank=1, seconds=12, spend=240}}}}
+            d.plans = {{["1 attacker"]=v, ["2-4 attackers"]=v}}
+            FPLRotation.rebuild()
+        """)
+        g.slash("/fpl rotation objective sustain")
+        g.fire("ACTIONBAR_SLOT_CHANGED", 0)
+        g.lua.execute("""
+            FPLRotation.d.spells.Judgement.cost = 0
+            FPLRotation.d.spells["Swift Judgement"].cost = 0
+            C_Spell.IsSpellUsable = function() return true, false end
+        """)
+        g.setTarget({})
+        g.enter_combat()
+        self.cast("Seal of Fury")
+        self.assertEqual(self.glowing(), [1, 3])
+        g.G.FPLRotation.d.spells.Consecration.cost = None
+        self.assertEqual(self.glowing(), [1, 3])
+        g.lua.execute('FPLRotationData.plans["1 attacker"].sustain.ground_rank = nil')
+        self.assertEqual(self.glowing(), [2, 3])
+        self.assertEqual(g.errors, [])
+
+    def test_forced_cast_still_pairs_independent_ready_ability(self):
+        g = self.start(HIDDEN_COOLDOWNS + self.BAR)
+        g.lua.execute(f"""
+            TestSlots[1] = {self.ids['Judgement']}
+            TestSlots[2] = {self.ids['Holy Shield']}
+            TestSlots[3] = {self.ids['Consecration']}
+            FPLRotation.pressure = function() return "Recover threat" end
+            local v = {{survival={{priority={{"Judgement","Holy Shield"}},seconds=12,spend=150}}}}
+            FPLRotationData.plans = {{["1 attacker"]=v, ["2-4 attackers"]=v}}
+            FPLRotation.rebuild()
+        """)
+        g.fire("ACTIONBAR_SLOT_CHANGED", 0)
+        g.lua.execute("""
+            FPLRotation.d.spells.Judgement.cost = 0
+            FPLRotation.d.spells["Swift Judgement"].cost = 0
+            C_Spell.IsSpellUsable = function() return true, false end
+        """)
+        g.setTarget({})
+        g.enter_combat()
+        self.cast("Seal of Fury")
+        self.assertEqual(self.glowing(), [1, 3])
+        g.lua.execute("FPLRotation.pressure = function() end")
+        g.slash("/fpl rotation objective survival")
+        self.assertEqual(self.glowing(), [1, 2])
+        self.cast("Judgement")
+        self.assertEqual(self.glowing(), [2])
+        self.assertEqual(g.errors, [])
+
+    def test_pair_waits_for_higher_priority_global_cast_when_budget_is_unknown(self):
+        g = self.start(HIDDEN_COOLDOWNS)
+        g.setTarget({})
+        g.enter_combat()
+        g.lua.execute("""
+            local r, d = FPLRotation, FPLRotation.d
+            local prices = {}
+            for name, cost in pairs({Judgement=65, Consecration=288, ["Holy Shield"]=135,
+                                     ["Hammer of Wrath"]=295, ["Holy Strike"]=15}) do
+                local rule = d.spells[name]
+                rule.cost, prices[rule.spell_id] = cost, cost
+            end
+            C_Spell.GetSpellPowerCost = function(id)
+                local price = prices[id]
+                return {{type=0, cost=price, minCost=price, costPerSec=0, requiredAuraID=0}}
+            end
+            r.casts.seal_name, r.casts.seal = "Seal of Fury", 40
+            function globalPair(name, ready, balance)
+                UnitPower = function() return balance or Mock.secret("number","mana") end
+                C_Spell.IsSpellUsable = function(id)
+                    if id == d.spells[name].spell_id then return ready, false end
+                    return true, false
+                end
+                local pick = r.pick({priority={"Judgement",name,"Holy Shield"}},d,5)
+                return pick, r.pair
+            end
+        """)
+        pair = g.G.globalPair
+        self.assertEqual(pair("Consecration", True), ("Judgement", None))
+        self.assertEqual(pair("Consecration", True, 500), ("Judgement", "Consecration"))
+        self.assertEqual(pair("Consecration", True, 205), ("Judgement", "Holy Shield"))
+        self.assertEqual(pair("Hammer of Wrath", True, 500), ("Judgement", None))
+        self.assertEqual(pair("Hammer of Wrath", False, 500), ("Judgement", "Holy Shield"))
+        self.assertEqual(pair("Hammer of Wrath", True, 205), ("Judgement", "Holy Shield"))
+        self.assertEqual(pair("Holy Strike", True), ("Judgement", "Holy Strike"))
+        self.assertEqual(g.errors, [])
+
+    def test_hidden_mana_pairs_paid_spells_only_with_verified_cover(self):
+        g = self.start(HIDDEN_COOLDOWNS)
+        g.setTarget({})
+        g.enter_combat()
+        g.lua.execute("""
+            local r, d = FPLRotation, FPLRotation.d
+            local full, judge, shield = d.spells.Consecration, d.spells.Judgement, d.spells["Holy Shield"]
+            full.cost, judge.cost, shield.cost = 288, 65, 135
+            r.casts.seal_name, r.casts.seal = "Seal of Fury", 40
+            UnitPower = function() return Mock.secret("number","mana") end
+            C_Spell.IsSpellUsable = function(id)
+                if id == full.spell_id then return true, shortage end
+                return true, false
+            end
+            C_Spell.GetSpellPowerCost = function(id)
+                local cost = id == full.spell_id and full.cost or id == judge.spell_id and judge.cost or shield.cost
+                local row = {type=0, cost=cost, minCost=cost, costPerSec=0, requiredAuraID=0}
+                if id == changed then row[field] = value end
+                return {row}
+            end
+            function paidPair(price, key, v, which)
+                full.cost, field, value = price, key, v
+                changed = which and d.spells[which].spell_id
+                local pick = r.pick({priority={"Judgement","Holy Shield"}}, d, 5)
+                return pick, r.pair
+            end
+        """)
+        single = ("Judgement", None)
+        self.assertEqual(g.G.paidPair(288), single)
+        g.G.shortage = False
+        self.assertEqual(g.G.paidPair(200), ("Judgement", "Holy Shield"))
+        self.assertEqual(g.G.FPLRotation.pull.reads.pair_mana, "covered")
+        self.assertEqual(g.G.paidPair(199), single)
+        for spell in ("Judgement", "Holy Shield", "Consecration"):
+            for field in ("cost", "minCost", "type", "costPerSec", "requiredAuraID"):
+                self.assertEqual(g.G.paidPair(288, field, 1, spell), single)
+                self.assertEqual(g.G.paidPair(288, field, g.lua.eval('Mock.secret("number","x")'), spell), single)
+        g.G.shortage = True
+        self.assertEqual(g.G.paidPair(288), single)
+        g.lua.execute("shortage=false; C_Spell.GetSpellPowerCost=function() error('hidden') end")
+        self.assertEqual(g.G.paidPair(288), single)
+        self.assertEqual(g.errors, [])
+
+    def test_hidden_mana_paid_pair_keeps_shield_reserve_in_either_order(self):
+        g = self.start(HIDDEN_COOLDOWNS)
+        g.setTarget({})
+        g.enter_combat()
+        g.lua.execute("""
+            local r, d = FPLRotation, FPLRotation.d
+            local full, judge = d.spells.Consecration, d.spells.Judgement
+            judge.cost, d.spells["Holy Shield"].cost = 65, 135
+            d.ground_ranks = {{rank=1, spell_id=26573, cost=122}}
+            r.casts.seal_name, r.casts.seal = "Seal of Fury", 40
+            UnitPower = function() return Mock.secret("number","mana") end
+            C_Spell.IsSpellUsable = function() return true, false end
+            C_Spell.GetSpellPowerCost = function(id)
+                local price = id == full.spell_id and full.cost or id == judge.spell_id and 65 or 122
+                return {{type=0, cost=price, minCost=price, costPerSec=0, requiredAuraID=0}}
+            end
+            function reservePair(price, a, b)
+                full.cost = price
+                local pick = r.pick({priority={a,b}, ground_rank=1}, d, 5)
+                return pick, r.pair
+            end
+        """)
+        for a, b in (("Judgement", "Consecration"), ("Consecration", "Judgement")):
+            self.assertEqual(g.G.reservePair(321, a, b), (a, None))
+            self.assertEqual(g.G.reservePair(322, a, b), (a, b))
+        self.assertEqual(g.errors, [])
+
+    def test_hidden_mana_without_cover_needs_confirmed_usable_spells_and_a_free_cast(self):
+        g = self.start(HIDDEN_COOLDOWNS + self.BAR)
+        g.lua.execute("""
+            UnitPower = function() return Mock.secret("number","mana") end
+            C_Spell.IsSpellUsable = function() return true, false end
+            local d = FPLRotation.d
+            for _, rule in pairs(d.spells) do rule.cost = 100 end
+            d.spells["Swift Judgement"].cost = 0
+        """)
+        g.setTarget({})
+        g.enter_combat()
+        self.cast("Seal of Fury")
+        self.text("next")
+        self.assertIsNone(g.G.FPLRotation.pair)
+        self.cast("Judgement")
+        self.text("next")
+        self.assertEqual(g.G.FPLRotation.pair, "Consecration")
+        self.assertEqual(g.errors, [])
+
+    def test_pair_success_in_reverse_order_survives_refresh_and_is_saved_once(self):
+        g = self.start(HIDDEN_COOLDOWNS + self.BAR)
+        g.lua.execute("""
+            FPLRotation.d.spells.Judgement.cost = 0
+            C_Spell.IsSpellUsable = function() return true, false end
+        """)
+        g.setTarget({})
+        g.enter_combat()
+        self.cast("Seal of Fury")
+        self.text("next")
+        p = g.G.FPLRotation.pull
+        profile = p.pairHint.profile
+        self.cast("Consecration")
+        g.advance(.25)
+        self.cast("Judgement")
+        g.leave_combat()
+        events = self.saved_pulls()[-1].pairCasts
+        self.assertEqual(len(events), 1)
+        entry = events[1]
+        self.assertEqual((entry.pick, entry.pair, entry.profile, entry.first, entry.delay),
+                         ("Judgement", "Consecration", profile, "Consecration", 250))
+        self.assertTrue(entry.groundSame)
+        self.assertEqual(entry.groundRank, entry.groundCast)
+        self.assertIn("Both seen within 0.5s: 1", " ".join(g.slash("/fpl rotation reads")))
+        self.assertEqual(g.errors, [])
+
+    def test_pair_observations_expire_and_do_not_bridge_intervening_spells(self):
+        g = self.start()
+        g.enter_combat()
+        r = g.G.FPLRotation
+        p = r.pull
+        def begin(at, age=0):
+            p.pairHint = g.to_lua(dict(time=at-age, pick="Judgement", pair="Holy Shield"))
+            r.recordPair(p, "Judgement", at)
+        begin(1, .501)
+        self.assertIsNone(p.pairCasts)
+        begin(2)
+        r.recordPair(p, "Holy Shield", 2.501)
+        begin(3)
+        r.recordPair(p, "Holy Strike", 3.1)
+        r.recordPair(p, "Holy Shield", 3.2)
+        begin(4)
+        r.show(False)
+        r.recordPair(p, "Holy Shield", 4.1)
+        self.assertEqual([e.delay for e in p.pairCasts.values()], [501, None, None])
+        begin(5)
+        r.recordPair(p, "Holy Shield", 6)
+        begin(7)
+        r.recordPair(p, "Holy Shield", 8.001)
+        begin(9)
+        p.pairHint = g.to_lua(dict(time=9.6, pick="Holy Shield", pair="Swift Judgement"))
+        r.recordPair(p, "Holy Shield", 9.7)
+        r.recordPair(p, "Swift Judgement", 9.9)
+        self.assertEqual([p.pairCasts[i].delay for i in range(4, 8)], [1000, None, None, 200])
+        for at in range(10, 25):
+            begin(at, .5)
+            r.recordPair(p, "Holy Shield", at+.5)
+        self.assertEqual(len(p.pairCasts), 12)
+        self.assertEqual(p.pairCasts[1].delay, 500)
+
+    def test_pair_glows_and_seal_swap_is_exclusive(self):
+        g = self.start(HIDDEN_COOLDOWNS + self.BAR)
+        g.lua.execute(f"""TestSlots[1] = {self.ids['Swift Judgement']}
+            TestSlots[2] = {self.ids['Consecration']}
+            TestSlots[3] = {self.ids['Judgement']}""")
+        g.fire("ACTIONBAR_SLOT_CHANGED", 0)
+        g.lua.execute("""
+            FPLRotation.d.spells.Judgement.cost = 0
+            FPLRotation.d.spells["Swift Judgement"].cost = 0
+            C_Spell.IsSpellUsable = function() return true, false end
+        """)
+        g.setTarget({})
+        g.enter_combat()
+        self.cast("Seal of Fury")
+        self.assertEqual(self.glowing(), [2, 3])
+        self.cast("Judgement")
+        self.assertEqual(self.glowing(), [1, 2])
+        self.cast("Swift Judgement")
+        self.assertEqual(self.glowing(), [2])
+        self.cast("Consecration")
+        self.cast("Seal of the Crusader")
+        self.assertIsNone(g.G.FPLRotation.pair)
+        self.assertEqual(g.errors, [])
+
+    def test_pack_aura_rechecks_count_inside_one_rotation_profile(self):
+        g = self.start(HIDDEN_COOLDOWNS + self.BUFF_BAR + """
+            TestSlots[2] = 1032
+            GetInstanceInfo = function() return "Zul'Farrak", "party" end
+        """)
+        self.aura_weights(ret=100, armor=0)
+        g.lua.execute("""
+            FPLGearScores.zone = "Zul'Farrak"
+            for _, p in ipairs(FPLGearScores.profiles) do
+                if p.label == "2-4 attackers" then
+                    p.add_auras = {[3]={aura_effects={["Devotion Aura"]={spell_id=1032, survival=8},
+                        ["Retribution Aura"]={spell_id=10300, survival=0}}}}
+                end
+            end
+        """)
+        g.slash("/fpl rotation objective survival")
+        self.buff_glow()
+        g.setTarget({})
+        g.enter_combat()
+        r = g.G.FPLRotation
+        def check(count, uncertain=False):
+            r.pull.attackers, r.pull.uncertain = count, uncertain
+            r.engaged_time = g.G.GetTime()
+            r.dirty = True                      # R.sample marks a changed count for the next frame
+            return 2 in self.buff_glow()
+        self.assertFalse(check(2))
+        self.assertTrue(check(3))
+        self.assertEqual(r.pull.reads.aura_source, "pack 3")
+        self.assertFalse(check(4))
+        self.assertTrue(check(3))
+        self.assertFalse(check(3, True))
+        self.assertTrue(check(3))
+        g.slash("/fpl rotation 2-4")
+        self.assertFalse(check(3))
+        self.assertEqual(g.errors, [])
+
+    def test_boss_adds_aura_follows_exact_count_and_leaves_pack_rotation_active(self):
+        g = self.start(HIDDEN_COOLDOWNS + self.BUFF_BAR + """
+            Mock.allowEvents({"ENCOUNTER_START", "ENCOUNTER_END"})
+            TestSlots[2] = 1032
+            GetInstanceInfo = function() return "Zul'Farrak", "party" end
+        """)
+        self.aura_weights(ret=100, armor=0)
+        g.lua.execute("""
+            local scores = FPLGearScores
+            scores.zone = "Zul'Farrak"
+            scores.extra_sets = {{label="Gahz'rilla with adds", fight={N_MOBS=3}, add_auras={[4]={
+                aura_effects={["Devotion Aura"]={spell_id=1032, survival=8},
+                              ["Retribution Aura"]={spell_id=10300, survival=0}}}}}}
+        """)
+        g.slash("/fpl rotation objective survival")
+        self.buff_glow()
+        g.setTarget({})
+        g.enter_combat()
+        g.fire("ENCOUNTER_START", 11, "Gahz'rilla", 1, 5)
+        r = g.G.FPLRotation
+        def check(count, uncertain=False):
+            r.pull.attackers, r.pull.uncertain = count, uncertain
+            r.engaged_time = g.G.GetTime()
+            r.dirty = True                      # R.sample marks a changed count for the next frame
+            return 2 in self.buff_glow()
+        self.assertTrue(check(4))
+        self.assertEqual(self.text("title", wait=False), "FPL rotation: 2-4 attackers")
+        self.assertEqual(r.pull.reads.aura_source, "boss with adds")
+        self.assertFalse(check(3))
+        self.assertFalse(check(4, True))
+        self.assertTrue(check(4))
+        g.slash("/fpl rotation 2-4")
+        self.assertFalse(check(4))
+        g.slash("/fpl rotation auto")
+        self.assertTrue(check(4))
+        g.fire("ENCOUNTER_END", 11, "Gahz'rilla", 1, 5, 1)
+        self.assertFalse(check(4))
+        self.assertEqual(g.errors, [])
+
+    def test_aura_glows_through_combat_until_switched(self):
+        g = self.start(HIDDEN_COOLDOWNS + self.BUFF_BAR + "TestSlots[2] = 1032")
+        self.aura_weights(ret=20, armor=0.05)
+        self.assertIn(2, self.buff_glow())
+        g.setTarget({})
+        g.enter_combat()
+        self.assertIn(2, self.buff_glow())
+        g.removeAura(10300)
+        g.addAura({"spellId": 1032, "name": "Devotion Aura", "duration": 0})
+        g.fire("UNIT_SPELLCAST_SUCCEEDED", "player", "Cast-3-0-0-0-0-0", 1032)
+        g.fire("UNIT_AURA", "player")
+        self.assertNotIn(2, self.buff_glow())
+        g.advance(2.5)
+        self.assertNotIn(2, self.buff_glow())
+        self.assertEqual(g.G.FPLRotation.aura.running, "Devotion Aura")
+        self.assertEqual(g.errors, [])
+
     def test_the_next_ability_is_outlined_on_the_action_bar(self):
         g = self.start(HIDDEN_COOLDOWNS + self.BAR)
         g.lua.execute(f"TestSlots[1] = {self.ids['Consecration']}; TestSlots[2] = {self.ids['Seal of Fury']}")
         g.fire("ACTIONBAR_SLOT_CHANGED", 0)
+        self.assertEqual(self.glowing(), [])                           # out of combat with no enemy targeted
         g.setTarget({})
-        self.assertEqual(self.glowing(), [])                           # out of combat: no rotation glow
+        self.assertEqual(self.glowing(), [2])                          # an enemy targeted, no seal up: the seal
         g.enter_combat()
-        self.assertEqual(self.glowing(), [1])                          # Consecration
+        self.assertEqual(self.glowing(), [1])                          # in the pull the list's order: Consecration
         R = g.G.FPLRotation
         glow = R.glows[g.G.ActionButton1]
         self.assertEqual(R.glow_style, "proc")                         # the retail proc flipbook, 1.4x the button
@@ -332,7 +1179,66 @@ class RotationDisplay(Base):
         labels = ["Boss", "1 attacker", "2-4 attackers", "5+ attackers"]
         profiles = ", ".join('{ label = "%s", weights = { ["Attack power"] = %s, Stamina = %s, Strength = 0.2 } }'
                              % (label, ap, stamina) for label in labels)
-        self.g.lua.execute("FPLGearScores = { profiles = { %s } }" % profiles)
+        self.g.lua.execute('FPLGearScores = { character_guid = UnitGUID("player"), level = UnitLevel("player"), '
+                           'profiles = { %s } }' % profiles)
+
+    def test_manual_blessing_uses_learned_ranks_even_without_survival_weights(self):
+        g = self.start(HIDDEN_COOLDOWNS + self.BUFF_BAR)
+        self.bare()
+        g.learnSpell(dict(id=19853, name="Blessing of Wisdom", rank="Rank 4"))
+        g.advance(1.5)
+        self.gear_weights(ap=1.0)
+        g.lua.execute("""
+            local scores = FPLGearScores
+            scores.extra_sets, scores.profiles = scores.profiles, {}
+            local book = FPLRotation.book
+            testEffects = {}
+            for _, name in ipairs({"Blessing of Kings", "Blessing of Might", "Blessing of Wisdom"}) do
+                testEffects[name] = {spell_id=book[name].spell_id, speed=1, threat=1, sustain=0}
+            end
+            testEffects["Blessing of Might"].speed = 5
+            testEffects["Blessing of Wisdom"].sustain = 30
+            testEffects["Blessing of Wisdom"].threat = 3
+            for _, p in ipairs(scores.extra_sets) do p.weights=nil; p.blessing_effects=testEffects end
+        """)
+        for mode, name in (("speed", "Might"), ("sustain", "Wisdom"), ("threat", "Wisdom"),
+                           ("auto", "Kings"), ("survival", "Kings")):
+            g.slash("/fpl rotation objective " + mode)
+            self.buff_glow()
+            self.assertEqual(g.G.FPLRotation.blessing.name, "Blessing of " + name)
+        g.lua.execute("""
+            for name, effect in pairs(testEffects) do
+                effect.fresh = {speed=name=="Blessing of Kings" and 10 or effect.speed,
+                                cost=name=="Blessing of Kings" and 70 or 62}
+            end
+            UnitPower = function() return available end
+        """)
+        for mana, buttons in ((70, [1, 2]), (62, [1, 3]), (61, [1])):
+            g.G.available = mana
+            g.slash("/fpl rotation objective speed")
+            self.assertEqual(self.buff_glow(), buttons)
+        g.lua.execute('testEffects["Blessing of Might"].spell_id = 1; FPLRotation.need=nil')
+        g.slash("/fpl rotation objective speed")
+        self.assertEqual(self.buff_glow(), [1, 2])
+        self.assertEqual(g.errors, [])
+
+    def test_blessing_requires_the_same_character_and_encounter(self):
+        g = self.start(HIDDEN_COOLDOWNS + self.BUFF_BAR)
+        self.bare()
+        if g.G.FPLRotation.book["Blessing of Might"] is None:
+            g.learnSpell(19837)
+            g.advance(1.5)
+        g.lua.execute('GetInstanceInfo = function() return "Blackfathom Deeps" end')
+        for change in ('scores.profiles = {{label="Geilhast", weights=scores.profiles[1].weights}}',
+                       'scores.level = scores.level + 1', 'scores.character_guid = "someone else"',
+                       'scores.zone = "Wailing Caverns"', ''):
+            self.gear_weights(ap=1.0)
+            g.lua.execute('local scores = FPLGearScores; scores.zone = "Blackfathom Deeps"; ' + change)
+            # a table from another level or zone still counts; another character's or another encounter's doesn't
+            kept = change in ("", "scores.level = scores.level + 1", 'scores.zone = "Wailing Caverns"')
+            self.assertEqual(self.buff_glow(), [1, 3] if kept else [1, 2], change)
+            self.assertEqual(g.G.FPLRotation.blessing.source, "model" if kept else "built in")
+        self.assertEqual(g.errors, [])
 
     def bare(self):
         """Take off the mock's own Righteous Fury and Blessing of Kings."""
@@ -365,11 +1271,17 @@ class RotationDisplay(Base):
         self.assertEqual(self.buff_glow(), [3])                        # another paladin's Kings: Might is next
         g.addAura({"spellId": 19837, "name": "Blessing of Might", "duration": 3600})
         self.assertEqual(self.buff_glow(), [])                         # my own blessing is up
+        self.assertIsNone(g.G.FPLRotation.blessing)
         g.advance(3400)                                                # 200 s left on both
         self.assertEqual(self.buff_glow(), [1, 3])
         g.setTarget({})
         g.enter_combat()
-        self.assertEqual(self.buff_glow(), [4])                        # in combat: the rotation (Consecration)
+        # In combat: the rotation (Consecration), and the two rebuffs that were due stay until they are cast.
+        self.assertEqual(self.buff_glow(), [1, 3, 4])
+        g.fire("UNIT_SPELLCAST_SUCCEEDED", "player", "Cast-3-0-0-0-0-0", 25780)      # Righteous Fury
+        self.assertEqual(self.buff_glow(), [3, 4])
+        g.fire("UNIT_SPELLCAST_SUCCEEDED", "player", "Cast-3-0-0-0-0-0", 20217)      # any blessing ends the reminder
+        self.assertEqual(self.buff_glow(), [4])
 
     def aura_weights(self, ret, armor, fire=0.0, guid=None, level=None, labels=None):
         labels = labels or ["Boss", "1 attacker", "2-4 attackers", "5+ attackers"]
@@ -380,6 +1292,20 @@ class RotationDisplay(Base):
             for label in labels)
         self.g.lua.execute("FPLGearScores = { character_guid = %s, level = %s, profiles = { %s } }" % (
             '"%s"' % guid if guid else 'UnitGUID("player")', level or 'UnitLevel("player")', profiles))
+
+    def test_known_action_ids_still_glow_when_names_are_secret(self):
+        g = self.start(HIDDEN_COOLDOWNS + self.BUFF_BAR + "TestSlots[2] = 1032")
+        self.aura_weights(ret=20, armor=.05)
+        g.setTarget({})
+        g.enter_combat()
+        self.assertEqual(self.buff_glow(), [2, 4])
+        g.lua.execute("""
+            C_Spell.GetSpellInfo = function(id) return {name=Mock.secret("string","spell")} end
+            TestSlots[3] = 999999
+        """)
+        g.fire("ACTIONBAR_SLOT_CHANGED", 0)
+        self.assertEqual(self.buff_glow(), [2, 4])
+        self.assertEqual(g.errors, [])
 
     def test_the_best_aura_glows_unless_it_is_up_or_another_paladin_gives_it(self):
         g = self.start(HIDDEN_COOLDOWNS + self.BUFF_BAR + "TestSlots[2] = 1032; TestSlots[3] = 19891")
@@ -407,6 +1333,32 @@ class RotationDisplay(Base):
         g.lua.execute("FPLRotation.need = nil; C_Spell.GetSpellDescription = function() error('read failed') end")
         self.assertEqual(self.buff_glow(), [])
         self.assertIsNone(g.G.FPLRotation.aura)
+
+    def test_stance_buttons_glow_without_action_slots_and_stop_on_form_change(self):
+        g = self.start(HIDDEN_COOLDOWNS + self.BUFF_BAR + """
+            Mock.allowEvents({"UPDATE_SHAPESHIFT_FORM", "UPDATE_SHAPESHIFT_FORMS"})
+            StanceButton1 = CreateFrame("CheckButton", "StanceButton1", UIParent)
+            StanceButton2 = CreateFrame("CheckButton", "StanceButton2", UIParent)
+            GetNumShapeshiftForms = function() return 2 end
+            activeForm = 2
+            GetShapeshiftFormInfo = function(i)
+                return nil, activeForm == i, true, i == 1 and 465 or 10300
+            end
+        """)
+        self.aura_weights(ret=20, armor=0.05)
+        self.buff_glow()
+        glow = g.G.FPLRotation.glows[g.G.StanceButton1]
+        self.assertTrue(glow.IsShown(glow))
+        self.assertIsNone(g.G.FPLRotation.glows[g.G.StanceButton2])
+        g.setTarget({})
+        g.enter_combat()
+        self.assertIn(4, self.buff_glow())
+        self.assertTrue(glow.IsShown(glow))
+        g.lua.execute("activeForm = 1")
+        g.fire("UPDATE_SHAPESHIFT_FORM")
+        self.assertIn(4, self.buff_glow())
+        self.assertFalse(glow.IsShown(glow))
+        self.assertEqual(g.errors, [])
 
     def test_only_the_spellbook_rank_of_an_aura_glows(self):
         g = self.start(HIDDEN_COOLDOWNS + self.BUFF_BAR + "TestSlots[2] = 1032; TestSlots[3] = 465")
@@ -484,10 +1436,25 @@ class RotationDisplay(Base):
         self.assertGreater(first, 0)
         self.assertEqual(g.lua.eval("TipReads"), first)
 
+    def test_prep_keeps_weights_from_another_instance(self):
+        g = self.start(HIDDEN_COOLDOWNS + self.BUFF_BAR)
+        g.setInstance()
+        self.aura_weights(ret=20, armor=.05)
+        g.lua.execute("""
+            GetInstanceInfo = function() return zone, "party" end
+            FPLGearScores.zone = "Blackfathom Deeps"
+            for _, p in ipairs(FPLGearScores.profiles) do p.weights["Spell power"] = .5 end
+        """)
+        g.G.zone = "Blackfathom Deeps"
+        self.assertEqual(self.prep()[1].value, 20)
+        g.G.zone = "Wailing Caverns"
+        self.assertEqual(self.prep()[1].value, 20)          # weights from another instance still count
+        self.assertEqual(g.errors, [])
+
     def test_prep_lists_missing_elixirs_food_and_kits_best_first(self):
         g = self.start(HIDDEN_COOLDOWNS + self.BUFF_BAR)
         self.prep()
-        self.assertIsNone(g.lua.eval("FPLRotation.prep"))     # out in the world: not built
+        self.assertIsNotNone(g.lua.eval("FPLRotation.prep"))  # solo outdoors
         g.setInstance()
         g.addAura({"spellId": 25780, "name": "Righteous Fury", "duration": 1800})
         self.aura_weights(ret=20, armor=0.05)
@@ -578,6 +1545,18 @@ class RotationDisplay(Base):
         g.addAura({"spellId": 1249520, "name": "Well Fed", "duration": 900})
         self.assertEqual(self.consumables(), [("Elixir of Holy Power", 1, 29.6)])
         g.addAura({"spellId": 1310077, "name": "Holy Power", "duration": 1800})
+        self.assertEqual(self.consumables(), [])
+        # A weapon oil is a temporary enchant on the main hand: named while the client says there is none.
+        g.lua.execute("""FPLAdvice.consumables = { { group = "weapon", kind = "weapon", items = {
+            { item = 20746, name = "Lesser Wizard Oil", level = 30, value = 9.1 } } } }
+            GetWeaponEnchantInfo = function() return oiled end""")
+        g.setBagItem(0, 13, g.to_lua({"id": 20746, "name": "Lesser Wizard Oil", "q": 1, "ilvl": 30, "icon": 134900,
+                                      "classID": 0, "subID": 8, "stack": 5}), 2)
+        g.G.oiled = False
+        self.assertEqual(self.consumables(), [("Lesser Wizard Oil", 2, 9.1)])
+        g.G.oiled = True
+        self.assertEqual(self.consumables(), [])
+        g.lua.execute("GetWeaponEnchantInfo = nil")                   # no read: no line
         self.assertEqual(self.consumables(), [])
         g.lua.execute("FPLAdvice.consumables = 5")                    # a damaged table: the built-in list
         self.assertEqual([c[0] for c in self.consumables()], [])      # whose elixir and food are both up
@@ -690,12 +1669,127 @@ class RotationDisplay(Base):
         self.aura_weights(ret=20, armor=0.05, guid="Player-1-0")
         self.assertEqual(self.buff_glow(), [])
         self.aura_weights(ret=20, armor=0.05, level=10)
-        self.assertEqual(self.buff_glow(), [])
+        self.assertEqual(self.buff_glow(), [2])          # a table from another level still counts
         self.aura_weights(ret=20, armor=0.05, labels=["Somewhere else"])
         self.assertEqual(self.buff_glow(), [])
         self.assertIsNone(g.G.FPLRotation.aura)
 
-    def test_without_aura_values_no_aura_is_suggested(self):
+    def test_manual_aura_objective_respects_rank_without_survival_weights(self):
+        g = self.start(HIDDEN_COOLDOWNS + self.BUFF_BAR + "TestSlots[2] = 1032")
+        self.aura_weights(ret=0, armor=0)
+        g.lua.execute("""
+            GetInstanceInfo = function() return "Test dungeon" end
+            local scores = FPLGearScores
+            scores.zone, scores.extra_sets, scores.profiles = "Test dungeon", scores.profiles, {}
+            for _, p in ipairs(scores.extra_sets) do
+                p.auras, p.weights = nil, nil
+                p.aura_effects = {
+                    ["Devotion Aura"] = {spell_id=1032, survival=2, speed=0, threat=0},
+                    ["Retribution Aura"] = {spell_id=10300, survival=0, speed=9, threat=30}
+                }
+            end
+        """)
+        for mode, expected in (("survival", True), ("speed", False), ("threat", False), ("survival", True)):
+            g.slash("/fpl rotation objective " + mode)
+            self.assertEqual(2 in self.buff_glow(), expected)
+        g.lua.execute('GetInstanceInfo = function() return "Elsewhere" end; FPLRotation.need = nil')
+        self.assertIn(2, self.buff_glow())               # a table from another zone still counts
+        g.lua.execute("""
+            FPLGearScores.zone = "Elsewhere"
+            for _, p in ipairs(FPLGearScores.extra_sets) do p.aura_effects["Devotion Aura"].spell_id = 465 end
+            FPLRotation.need = nil
+        """)
+        self.assertNotIn(2, self.buff_glow())
+        self.assertEqual(g.errors, [])
+
+    def test_restricted_unrelated_source_keeps_empty_aura_reminder(self):
+        g = self.start(HIDDEN_COOLDOWNS + self.BUFF_BAR + "TestSlots[2] = 10300")
+        g.removeAura(10300)
+        g.addAura({"spellId": 1126, "name": "Mark of the Wild", "duration": 200, "src": "party1"})
+        g.lua.execute("""
+            local read = C_UnitAuras.GetAuraDataByIndex
+            GetShapeshiftFormInfo = nil
+            C_UnitAuras.GetAuraDataByIndex = function(...)
+                local a = read(...)
+                if a and a.name == "Mark of the Wild" then a.sourceUnit = Mock.secret("string", "source") end
+                return a
+            end
+        """)
+        g.fire("UNIT_AURA", "player")
+        self.assertEqual(self.buff_glow(), [2])
+        self.assertEqual(g.errors, [])
+
+    def test_upgrade_recomputes_all_aura_values_in_balanced_units(self):
+        g = self.start(HIDDEN_COOLDOWNS + self.BUFF_BAR + "TestSlots[2] = 1032; TestSlots[3] = 990126")
+        self.aura_weights(ret=20, armor=.05)
+        g.lua.execute("""
+            for _, p in ipairs(FPLGearScores.profiles) do
+                p.aura_effects = {
+                    ["Devotion Aura"] = {spell_id=1032,survival=3},
+                    ["Retribution Aura"] = {spell_id=10300,survival=0}
+                }
+            end
+        """)
+        g.slash("/fpl rotation objective survival")
+        self.assertIn(2, self.buff_glow())
+        g.learnSpell({"id": 990126, "name": "Devotion Aura", "rank": "Rank 6", "desc": "620 additional armor"})
+        g.advance(1.5)
+        self.assertIn(3, self.buff_glow())
+        self.assertNotIn(2, self.buff_glow())
+        self.assertEqual(g.errors, [])
+
+    def test_unscored_empty_aura_defaults_to_retribution_then_devotion(self):
+        g = self.start(HIDDEN_COOLDOWNS + self.BUFF_BAR + "TestSlots[2] = 10300; TestSlots[3] = 1032")
+        g.removeAura(10300)
+        self.assertIn(2, self.buff_glow())
+        self.assertEqual(g.G.FPLRotation.aura.name, "Retribution Aura")
+        g.addAura({"spellId": 10300, "name": "Retribution Aura", "duration": 0, "src": "party1"})
+        self.assertIn(3, self.buff_glow())
+        self.assertNotIn(2, self.buff_glow())
+        g.addAura({"spellId": 1032, "name": "Devotion Aura", "duration": 0})
+        self.assertNotIn(3, self.buff_glow())
+        self.assertIsNone(g.G.FPLRotation.aura)
+
+    def test_target_then_immediate_combat_keeps_empty_aura_read(self):
+        g = self.start(HIDDEN_COOLDOWNS + self.BUFF_BAR + "TestSlots[2] = 10300")
+        g.removeAura(10300)
+        g.setTarget({})
+        g.enter_combat()
+        g.lua.execute('C_UnitAuras.GetAuraDataByIndex = function() error("hidden") end')
+        self.assertIn(2, self.buff_glow())
+        self.assertEqual(g.errors, [])
+
+    def test_empty_aura_survives_only_brief_precombat_read_gap(self):
+        g = self.start(HIDDEN_COOLDOWNS + self.BUFF_BAR + "TestSlots[2] = 10300")
+        g.removeAura(10300)
+        self.assertIn(2, self.buff_glow())
+        g.lua.execute('C_UnitAuras.GetAuraDataByIndex = function() error("hidden") end')
+        g.fire("UNIT_AURA", "player")
+        self.assertIn(2, self.buff_glow())
+        g.advance(2.2)
+        self.assertNotIn(2, self.buff_glow())
+        self.assertEqual(g.errors, [])
+
+    def test_hidden_buffs_and_empty_stance_bar_in_combat(self):
+        g = self.start(HIDDEN_COOLDOWNS + self.BUFF_BAR + """
+            Mock.allowEvents({"UPDATE_SHAPESHIFT_FORM"})
+            StanceButton1 = CreateFrame("CheckButton", "StanceButton1", UIParent)
+            GetNumShapeshiftForms = function() return 1 end
+            activeForm = false
+            GetShapeshiftFormInfo = function() return nil, activeForm, true, 10300 end
+        """)
+        g.setTarget({})
+        g.enter_combat()
+        g.lua.execute('C_UnitAuras.GetAuraDataByIndex = function() error("hidden") end')
+        for active in (False, True, False):
+            g.G.activeForm = active
+            g.fire("UPDATE_SHAPESHIFT_FORM")
+            self.assertIn(4, self.buff_glow())
+            glow = g.G.FPLRotation.glows[g.G.StanceButton1]
+            self.assertEqual(glow.IsShown(glow), not active)
+        self.assertEqual(g.errors, [])
+
+    def test_without_aura_values_leave_active_aura_alone(self):
         g = self.start(HIDDEN_COOLDOWNS + self.BUFF_BAR + "TestSlots[2] = 1032")
         g.addAura({"spellId": 25780, "name": "Righteous Fury", "duration": 1800})
         self.gear_weights(ap=0.0)
@@ -785,6 +1879,12 @@ class RotationDisplay(Base):
         g.fire("NAME_PLATE_UNIT_REMOVED", "nameplate3")
         self.assertEqual(sorted(g.G.FPLRotation.plates), ["nameplate1", "nameplate2"])
 
+        g.lua.execute('TestPlates["nameplate2"] = nil')
+        g.fire("NAME_PLATE_UNIT_REMOVED", "nameplate2")
+        self.assertEqual(self.text("title"), "FPL rotation: 1 attacker")
+        g.leave_combat()
+        self.assertEqual(self.saved_pulls()[-1].attackers, 3)
+
     def test_pull_size_commands_and_boss(self):
         g = self.start()
         g.slash("/fpl rotation 5+")
@@ -794,8 +1894,8 @@ class RotationDisplay(Base):
         g.slash("/fpl rotation auto")
         g.setTarget({"classification": "worldboss"})
         g.enter_combat()
-        self.assertEqual(self.text("title"), "FPL rotation: Boss (Gahz'rilla)")
-        self.assertEqual(self.text("next"), "Next: Seal of the Crusader")
+        self.assertEqual(self.text("title"), "FPL rotation: Single boss")
+        self.assertEqual(self.text("next"), "Next: Seal of Fury")
         g.slash("/fpl rotation")
         self.assertFalse(g.G.FPLRotation.ui.frame.IsShown(g.G.FPLRotation.ui.frame))
 
@@ -810,6 +1910,43 @@ class RotationDisplay(Base):
         g.advance(8.5)                                       # Judgement ready again
         self.assertEqual(self.text("next"), "Next: Judgement")     # B has no Crusader debuff yet
 
+    def test_hidden_guid_does_not_transfer_crusader_to_the_next_target(self):
+        g = self.start("""
+            local original = UnitGUID
+            UnitGUID = function(unit)
+                if unit == "target" then return Mock.secret("string", "target") end
+                return original(unit)
+            end
+        """)
+        g.setTarget({"classification": "worldboss"})
+        g.enter_combat()
+        self.cast("Seal of the Crusader")
+        self.cast("Judgement")
+        g.advance(8.5)
+        self.assertNotEqual(self.text("next"), "Next: Judgement")
+        g.setTarget({"classification": "worldboss"})
+        self.assertEqual(self.text("next"), "Next: Judgement")
+        self.assertEqual(g.errors, [])
+
+    def test_return_to_judged_target_remembers_its_timer(self):
+        g = self.start()
+        def select(suffix):
+            g.setTarget({"classification": "worldboss", "guid": "Creature-0-1-0-1-100-" + suffix})
+        select("A")
+        g.enter_combat()
+        self.cast("Seal of the Crusader")
+        self.cast("Judgement")
+        g.advance(8.5)
+        select("B")
+        self.assertEqual(self.text("next"), "Next: Judgement")
+        self.cast("Judgement")
+        g.advance(8.5)
+        select("A")
+        self.assertNotEqual(self.text("next"), "Next: Judgement")
+        select("C")
+        self.assertEqual(self.text("next"), "Next: Judgement")
+        self.assertEqual(g.errors, [])
+
     def test_a_seal_outside_the_rotation_replaces_the_one_up(self):
         g = self.start()
         g.setTarget({})
@@ -818,6 +1955,79 @@ class RotationDisplay(Base):
         g.learnSpell({"id": 990002, "name": "Seal of Light", "rank": "Rank 1", "desc": "Heals on hits."})
         g.fire("UNIT_SPELLCAST_SUCCEEDED", "player", "Cast-3-0-0-0-0-0", 990002)
         self.assertEqual(g.G.FPLRotation.casts.seal_name, "Seal of Light")
+
+    def test_entry_clears_cached_opener_before_first_combat_refresh(self):
+        g = self.start('Mock.allowEvents({"PLAYER_ENTERING_WORLD"})')
+        r = g.G.FPLRotation
+        g.lua.execute("""
+            local r = FPLRotation
+            r.prepared, r.openerChoice, r.kept = "Seal of the Crusader", "Seal of the Crusader", "Seal of Fury"
+            r.beforeMana, r.aura = {at=GetTime(), band=75}, {name="Devotion Aura"}
+            GetInstanceInfo = function() return "Wailing Caverns", "party" end
+        """)
+        g.fire("PLAYER_ENTERING_WORLD")
+        self.assertEqual(r.bossZone, "Wailing Caverns")
+        for field in ("beforeMana", "prepared", "openerChoice", "kept", "aura"):
+            self.assertIsNone(r[field])
+        g.lua.execute('GetInstanceInfo = function() return Mock.secret("string","zone") end')
+        g.setTarget(dict(name="Gahz'rilla", classification="worldboss"))
+        g.enter_combat()
+        self.assertNotIn("Gahz'rilla", self.text("title"))
+        self.assertTrue(r.pull.boss)
+        self.assertEqual(g.errors, [])
+
+    def test_named_boss_does_not_cross_dungeons_or_match_player_names(self):
+        g = self.start('Mock.allowEvents({"ENCOUNTER_START", "PLAYER_ENTERING_WORLD"})')
+        g.lua.execute("""
+            local boss = FPLRotationData.profiles[1]
+            boss.encounters, boss.npcs = {987}, {12345}
+            GetInstanceInfo = function() return zone, "party" end
+            zone = "Wailing Caverns"
+            FPLRotation.rebuild()
+        """)
+        g.setTarget(dict(name="Gahz'rilla", guid="Creature-0-1-2-3-12345-99", classification="worldboss"))
+        self.assertNotIn("Gahz'rilla", self.text("title"))
+        g.enter_combat()
+        g.fire("ENCOUNTER_START", 987, "Gahz'rilla", 1, 5)
+        self.assertNotIn("Gahz'rilla", self.text("title"))
+        g.lua.execute('zone = Mock.secret("string","instance")')
+        self.assertNotIn("Gahz'rilla", self.text("title"))
+        g.leave_combat()
+        g.G.zone = "Zul'Farrak"
+        g.fire("PLAYER_ENTERING_WORLD")
+        self.assertIn("Gahz'rilla", self.text("title"))
+        g.lua.execute('UnitIsPlayer = function(unit) return unit == "target" end')
+        g.setTarget(dict(name="Gahz'rilla", guid="Player-1-ABC"))
+        self.assertNotIn("Gahz'rilla", self.text("title"))
+        self.assertEqual(g.errors, [])
+
+    def test_sparse_bfd_profiles_and_boss_identity(self):
+        g = self.start('Mock.allowEvents({ "ENCOUNTER_START" })')
+        g.lua.execute("""
+            local rows = FPLRotationData.profiles
+            rows[1].label = "Geilhast"
+            rows[2] = { label = "Ghamoo-ra", kind = "boss", encounters = {2916}, npcs = {4887},
+                        priority = rows[1].priority, lower_ranks = {} }
+            rows[4] = nil
+            FPLRotation.rebuild()
+        """)
+        g.setTarget({"guid": "Creature-0-6827-48-11712-4887-00001"})
+        g.enter_combat()
+        self.assertEqual(self.text("title"), "FPL rotation: Boss (Ghamoo-ra)")
+        g.leave_combat()
+        g.setTarget({"classification": "worldboss", "name": "Ghamoo ra"})
+        g.enter_combat()
+        self.assertEqual(self.text("title"), "FPL rotation: Boss (Ghamoo-ra)")
+        g.leave_combat()
+        g.setTarget({"name": "Unknown"})
+        g.enter_combat()
+        g.fire("ENCOUNTER_START", 2916, None, 1, 5)
+        self.assertEqual(self.text("title"), "FPL rotation: Boss (Ghamoo-ra)")
+        g.leave_combat()
+        g.enter_combat()
+        for count, label in [(1, "1 attacker"), (5, "5+ attackers"), (4, "2-4 attackers")]:
+            g.G.FPLRotation.pull.attackers = count
+            self.assertEqual(self.text("title", wait=False), "FPL rotation: " + label)
 
     def test_encounter_start_before_combat_keeps_the_boss_profile(self):
         g = self.start('Mock.allowEvents({ "ENCOUNTER_START" })')
@@ -840,6 +2050,7 @@ class RotationDisplay(Base):
 
     def test_a_spell_learned_just_before_combat_shows_after_it(self):
         g = self.start()
+        g.slash("/fpl rotation 2-4")
         g.G.FPLRotationData.profiles[3].priority = g.to_lua(PACK + ["Avenging Strike"])
         g.G.FPLRotation.rebuild()
         g.learnSpell({"id": 990001, "name": "Avenging Strike", "rank": "Rank 1", "desc": "Holy damage to a target."})
@@ -862,13 +2073,25 @@ class RotationDisplay(Base):
         self.assertIsNotNone(tests.combat_instance)
         self.assertIsNone(g.secret_path(g.G.FPLRotationDB, "FPLRotationDB"))
 
+    def test_before_the_pull_a_seal_on_the_player_counts(self):
+        g = self.start(HIDDEN_COOLDOWNS)
+        g.setTarget({})
+        self.assertEqual(self.text("next"), "Next: Seal of Fury")
+        g.addAura({"spellId": self.ids["Seal of Fury"], "name": "Seal of Fury", "duration": 30})
+        g.fire("UNIT_AURA", "player")
+        self.assertEqual(self.text("next"), "Next: Judgement")        # read from the buff, with no cast seen
+        g.removeAura(self.ids["Seal of Fury"])
+        g.fire("UNIT_AURA", "player")
+        self.assertEqual(self.text("next"), "Next: Seal of Fury")     # cancelled or run out
+        self.assertEqual(g.errors, [])
+
     def test_without_a_pc_table_the_built_in_orders_show(self):
         g = self.start(data=False)
         self.assertFalse(g.G.FPLRotation.d.from_pc)
-        self.assertEqual(self.text("title"), "FPL rotation: 2-4 attackers, until a pull is seen")
+        self.assertEqual(self.text("title"), "FPL rotation: Count unknown")
         self.assertIn("1. Judgement", self.text("lines")[0])
         g.setTarget({})
-        self.assertEqual(self.text("next"), "Next: Holy Shield")
+        self.assertEqual(self.text("next"), "Next: Seal of Fury")     # before the pull with no seal up
 
 class RotationParity(Base):
     """The display's picks match rotation_search.run_priority on the same rules over a fight with one target."""
@@ -883,6 +2106,7 @@ class RotationParity(Base):
         self.assertGreater(len(casts), 12)
         g = self.start(HIDDEN_COOLDOWNS)
         g.setTarget({})
+        g.enter_combat()                                      # before the pull the display puts the seal first
         now = 0.0
         for at, name in casts:
             if at > now:

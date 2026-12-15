@@ -22,6 +22,23 @@ the addon shows in game.
 - Keep measured evidence in [parser validation](docs/parser-validation.md),
   and keep changelog entries to what changed.
 
+## Evidence
+
+This applies to every rule and constant in the rotation advice, the gear scores and the model.
+
+- Each rule and constant states its source where it is defined: a log measurement with its sample size, a
+  tooltip or game file, a formula, or a judgement named as one. A value without a source is a fault to fix,
+  and a comment marks it as unmeasured until then.
+- The advice follows one objective in this order: damage taken, then holding threat, then damage. A new
+  objective or tie-break needs the owner's decision before it changes what the game shows.
+- The enemy and the fight a calculation assumes come from all recorded pulls weighted toward the current
+  level (`pipeline/rotation_cumulative.py`), never from the newest run or export alone. State the sample.
+- Check a formula against the logs before it decides advice, and record the comparison in
+  [parser validation](docs/parser-validation.md). When two orders differ by less than that error, they are
+  tied, and the tie goes to the documented rule.
+- A change to an ability order ships with the report's table of what each ability is worth, and its
+  consistency check passes. Show the owner lists in the order the abilities are cast.
+
 ## Starting or resuming work
 
 - Check `git status --short --branch`, `git rev-parse --short HEAD`, and
@@ -49,8 +66,12 @@ fixtures for examples and keep local game logs, SavedVariables, and generated
 
 ## Project checks
 
-- The [README](README.md) covers the addon, combat log parser, exporter, and
-  stat-weight model. The [addon design](docs/addon-design.md) describes the
+- The [repository standard](docs/repo-standard.md) says where files go, what each
+  document is for, and what stays out of commits. Run `ruff check .` and
+  `luacheck addon` before pushing; CI runs both.
+- The [README](README.md) gives the layout and install steps, the
+  [user guide](docs/user-guide.md) the addon in game, and [PC tools](docs/pc-tools.md)
+  the scripts. The [addon design](docs/addon-design.md) describes the
   Lua 5.1 client restrictions and SavedVariables compatibility.
   [docs/prompt.md](docs/prompt.md) is the original project brief.
 - Follow the [test setup](tests/README.md#running) in a fresh worktree. From

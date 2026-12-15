@@ -9,6 +9,65 @@ from rotation_search import Action, CRUSADER, FURY, GROUND, RotationRules, WISDO
 
 
 class RotationSearchTest(unittest.TestCase):
+    def test_spacing_delays_off_global_combinations_without_delaying_fixed_spells(self):
+        rules = RotationRules(100, {"A": Action(10, cooldown=8, gcd=False),
+                                    "B": Action(10, cooldown=8), "C": Action(10, cooldown=8),
+                                    "Utility": Action(5, gcd=False)})
+        base = run_priority(rules, 2, 100, ["A", "B", "C"])
+        self.assertEqual(base.casts, ((0, "A"), (0, "B"), (1.5, "C")))
+        timed = run_priority(rules, 2, 100, ["A", "B", "C"], cast_spacing=.25,
+                             fixed_casts=[(.125, "Utility")], step=.5)
+        self.assertEqual(timed.casts, ((0, "A"), (.125, "Utility"), (.25, "B"), (1.75, "C")))
+        self.assertEqual(timed.mana_remaining, 65)
+        for bad in (-1, float("inf"), float("nan")):
+            with self.assertRaises(ValueError):
+                run_priority(rules, 2, 100, ["A"], cast_spacing=bad)
+
+    def test_spacing_rechecks_eligibility_and_never_extends_the_pull(self):
+        rules = RotationRules(100, {"A": Action(0, cooldown=8, gcd=False),
+                                    "B": Action(40, cooldown=8, legal_windows=((0, .2),)),
+                                    "C": Action(15, cooldown=8)})
+        result = run_priority(rules, .4, 100, ["A", "B", "C"], cast_spacing=.25)
+        self.assertEqual(result.casts, ((0, "A"), (.25, "C")))
+        self.assertEqual(run_priority(rules, .4, 100, ["A", "C"], cast_spacing=.5).casts, ((0, "A"),))
+
+    def test_periodic_spirit_is_replay_only_and_independent_of_event_splits(self):
+        rules = RotationRules(100, {"Hit": Action(10)}, spirit_mana_per_second=10)
+        for end, expected in ((5, 40), (5.001, 45), (5.5, 45), (5.501, 50)):
+            result = replay(rules, end, 50, [(0, "Hit")], spirit_period=.5)
+            self.assertEqual(result.mana_remaining, expected)
+        events = [(5.1, 1, None), (5.2, 2, None)]
+        self.assertEqual(replay(rules, 5.3, 50, [(0, "Hit")], mana_events=events,
+                                spirit_period=.5).mana_remaining, 48)
+        self.assertAlmostEqual(replay(rules, 5.3, 50, [(0, "Hit")]).mana_remaining, 43)
+        self.assertEqual(replay(rules, 1.1, 50, [], initial_spirit_delay=1, spirit_period=.5).mana_remaining, 55)
+        for bad in (0, -1, float("nan"), float("inf")):
+            with self.assertRaises(ValueError):
+                replay(rules, 1, 50, [], spirit_period=bad)
+
+    def test_cast_time_payment_and_spirit_restart_at_success(self):
+        rules = RotationRules(100, {"Execute": Action(50, cast_time=1)}, spirit_mana_per_second=10)
+        payments = []
+        result = replay(rules, 6, 60, [(0, "Execute")], initial_spirit_delay=.5, payments=payments)
+        self.assertEqual(payments, [(1, "Execute", 65, 50)])
+        self.assertEqual(result.mana_remaining, 15)
+        self.assertTrue(replay(rules, 2, 45, [(0, "Execute")]).issues)
+        self.assertEqual(replay(rules, .5, 100, [(0, "Execute")]).mana_remaining, 100)
+        self.assertEqual(replay(rules, 1, 100, [(0, "Execute")]).mana_remaining, 50)
+
+    def test_ending_mana_allows_temporary_deficit_and_rechecks_incumbent(self):
+        rules = RotationRules(100, {"Cheap": Action(20, threat=10), "Expensive": Action(50, threat=30)},
+                              base_mana_per_second=10)
+        actual = replay(rules, 1, 100, [(0, "Expensive")])
+        best = optimize(rules, 1, 100, minimum_end_mana=90, incumbent=actual)
+        self.assertEqual(best.threat, 10)
+        self.assertAlmostEqual(best.mana_remaining, 90)
+        with self.assertRaisesRegex(ValueError, "ending mana"):
+            optimize(rules, 1, 100, minimum_end_mana=90, fixed_casts=actual.casts, incumbent=actual)
+        for bad in (-1, float("nan"), float("inf")):
+            with self.assertRaises(ValueError):
+                optimize(rules, 1, 100, minimum_end_mana=bad)
+
     def test_off_gcd_judgements_are_independent_and_keep_seals(self):
         rules = RotationRules(100, {
             "Judgement": Action(5, 8, False, threat=5, crusader_threat=3),
@@ -46,6 +105,14 @@ class RotationSearchTest(unittest.TestCase):
         result = replay(rules, 2.25, 100, [], initial_consecration_remaining=2.2, target_counts=pulls)
         self.assertAlmostEqual(result.threat, 122)
 
+    def test_fractional_consecration_last_tick_at_fight_end(self):
+        rules = RotationRules(100, {GROUND: Action(20, 8)}, consecration_threat_per_tick=10)
+        for duration, threat in ((8.87, 80), (8.869, 70)):
+            result = run_priority(rules, duration, 100, [GROUND], initial_gcd_remaining=.87)
+            self.assertEqual(result.casts, ((.87, GROUND),))
+            self.assertEqual(result.threat, threat)
+            self.assertEqual(result, replay(rules, duration, 100, result.casts))
+
     def test_holy_shield_consumes_fractional_charges_on_timed_blocks(self):
         rules = RotationRules(100, {"Holy Shield": Action(20, 10)}, base_damage_per_second=10,
                               shield_charges=4, shield_threat_per_proc=15, shield_prevention_per_proc=5,
@@ -68,6 +135,98 @@ class RotationSearchTest(unittest.TestCase):
         self.assertEqual(result, replay(rules, 5, 5, result.casts))
         self.assertEqual(result.threat, 50)
         self.assertEqual(result.prevented, 16)
+
+    def test_priority_uses_each_spells_gcd_and_keeps_beam_grid(self):
+        haste = 1.5 / 1.15
+        rules = RotationRules(100, {"Fast": Action(10, 8, gcd=haste, threat=20),
+                                    "Normal": Action(10, threat=10)})
+        result = run_priority(rules, 2.9, 100, ["Fast", "Normal"])
+        self.assertEqual(result.casts, ((0, "Fast"), (haste, "Normal"), (haste + 1.5, "Normal")))
+        self.assertEqual(result.mana_remaining, 70)
+        self.assertEqual(result, replay(rules, 2.9, 100, result.casts, tolerance=0))
+        self.assertEqual(optimize(rules, 2.9, 100).casts, ((0, "Fast"), (1.5, "Normal")))
+        self.assertEqual(optimize(rules, 2.9, 100, incumbent=result), result)
+
+    def test_priority_wakes_at_cast_completion_and_independent_cooldowns(self):
+        rules = RotationRules(100, {"Cast": Action(20, 8, gcd=1.3, cast_time=.87),
+                                    "Instant": Action(10, 8),
+                                    "Extra": Action(5, .62, gcd=False)})
+        result = run_priority(rules, 1.6, 50, ["Cast", "Instant", "Extra"])
+        self.assertEqual(result.casts, ((0, "Cast"), (.87, "Extra"), (1.3, "Instant"), (.87 + .62, "Extra")))
+        self.assertEqual(result.mana_remaining, 10)
+        self.assertEqual(result, replay(rules, 1.6, 50, result.casts, tolerance=0))
+
+    def test_priority_mana_event_and_fixed_cast_share_a_deadline(self):
+        rules = RotationRules(100, {"Hit": Action(20, gcd=1.3),
+                                    "Utility": Action(30, searchable=False)})
+        fight = dict(initial_gcd_remaining=.17, mana_events=((.23, 25, None),))
+        result = run_priority(rules, 2, 30, ["Hit"], fixed_casts=[(1.53, "Utility")],
+                              mana_reserve={"Hit": 5}, **fight)
+        self.assertEqual(result.casts, ((.23, "Hit"), (1.53, "Utility")))
+        self.assertEqual(result.mana_remaining, 5)
+        self.assertEqual(result, replay(rules, 2, 30, result.casts, **fight))
+        late = run_priority(rules, 2, 30, ["Hit"], fixed_casts=[(1.52, "Utility")], **fight)
+        self.assertEqual(late.casts, ((1.52, "Utility"),))
+
+    def test_priority_fixed_off_gcd_deadline_and_end_of_fight(self):
+        rules = RotationRules(100, {"Cast": Action(20, gcd=1.3, cast_time=.8),
+                                    "Utility": Action(10, gcd=False, searchable=False)})
+        fight = dict(initial_gcd_remaining=.2, fixed_casts=[(.99, "Utility"), (1.79, "Utility")])
+        result = run_priority(rules, 2.29, 100, ["Cast"], **fight)
+        self.assertEqual(result.casts, ((.99, "Utility"), (.99, "Cast"), (1.79, "Utility")))
+        self.assertEqual(result.mana_remaining, 60)
+
+    def test_fixed_rank_reserves_shared_cooldown_across_unrelated_utility(self):
+        lower = f"{GROUND} (Rank 1)"
+        rules = RotationRules(100, {GROUND: Action(30, 8, searchable=False),
+                                    lower: Action(10, 8, family=GROUND, threat=100),
+                                    "Hit": Action(10, 10, threat=10),
+                                    "Utility": Action(5, gcd=False, searchable=False)})
+        fixed = [(2.1, "Utility"), (4.3, GROUND)]
+        expected = ((0, "Hit"), *fixed)
+        result = run_priority(rules, 6, 100, [lower, "Hit"], fixed_casts=fixed)
+        self.assertEqual(result.casts, expected)
+        self.assertEqual(result.mana_remaining, 55)
+        self.assertEqual(optimize(rules, 6, 100, fixed_casts=fixed, beam_width=1).casts, expected)
+
+    def test_fixed_family_deadline_includes_cast_time_and_advances_after_each_use(self):
+        rules = RotationRules(100, {"Rank": Action(10, 4, cast_time=.3, family="Spell"),
+                                    "Spell": Action(10, 1, searchable=False)})
+        fixed = [(4.3, "Spell"), (10, "Spell")]
+        result = run_priority(rules, 12, 100, ["Rank"], fixed_casts=fixed)
+        self.assertEqual(result.casts, ((0, "Rank"), *fixed, (11.5, "Rank")))
+        self.assertEqual(result, replay(rules, 12, 100, result.casts))
+
+    def test_priority_charges_cast_at_decimal_deadline_before_fixed_cast(self):
+        rules = RotationRules(100, {"Cast": Action(20, cast_time=.2, threat=10),
+                                    "Utility": Action(10, gcd=False, searchable=False)})
+        result = run_priority(rules, .3, 100, ["Cast"], initial_gcd_remaining=.1,
+                              fixed_casts=[(.3, "Utility")])
+        self.assertEqual(result.casts, ((.1, "Cast"), (.3, "Utility")))
+        self.assertEqual((result.mana_remaining, result.threat), (70, 10))
+        self.assertEqual(result, replay(rules, .3, 100, result.casts, initial_gcd_remaining=.1))
+
+    def test_priority_includes_exact_minimum_remaining_at_gcd(self):
+        rules = RotationRules(100, {"Opener": Action(0, 10, gcd=1.3), "Hit": Action(10, 8)})
+        for duration, hits in ((3.3, ((1.3, "Hit"),)), (3.29, ())):
+            result = run_priority(rules, duration, 100, ["Opener", "Hit"], minimum_remaining={"Hit": 2})
+            self.assertEqual(result.casts, ((0, "Opener"), *hits))
+
+    def test_priority_uses_event_before_later_cooldown_and_skips_closed_windows(self):
+        rules = RotationRules(100, {"Hit": Action(10, gcd=1.3),
+                                    "Extra": Action(5, 8, gcd=False, requires_target=True,
+                                                    legal_windows=((.19, .28),))})
+        result = run_priority(rules, 1.31, 100, ["Hit", "Extra"], step=2,
+                              target_counts=((0, 0), (.21, 1)), blocked_windows=((.1, .24),))
+        self.assertEqual(result.casts, ((0, "Hit"), (.24, "Extra"), (1.3, "Hit")))
+
+    def test_priority_rechecks_regeneration_and_reserve_at_gcd(self):
+        rules = RotationRules(100, {"Hit": Action(13, gcd=1.3)}, base_mana_per_second=10)
+        result = run_priority(rules, 3.9, 15, ["Hit"], mana_reserve={"Hit": 2})
+        self.assertEqual(result.casts, ((0, "Hit"), (1.3, "Hit"), (2.6, "Hit")))
+        self.assertAlmostEqual(result.mana_remaining, 15)
+        short = run_priority(rules, 1.6, 14, ["Hit"], mana_reserve={"Hit": 2})
+        self.assertEqual(short.casts, ((.5, "Hit"),))
 
     def test_priority_cast_time_clips_at_end_and_search_preserves_external_timing(self):
         rules = RotationRules(100, {
@@ -145,6 +304,16 @@ class RotationSearchTest(unittest.TestCase):
         self.assertEqual(inactive.mana_remaining, 20)
         blocked = replay(rules, 5, 0, [], initial_refund_icd_remaining=1, **combat)
         self.assertEqual(blocked.mana_remaining, 0)
+
+    def test_exhausted_recorded_shield_does_not_earn_extra_refunds(self):
+        rules = RotationRules(200, {"Holy Shield": Action(0, 10)}, shield_charges=4,
+                              shield_refund_mana=40, shield_refund_extra_per_proc=.5)
+        fight = dict(shield_opportunities=((4, 1),), shield_refund_events=((1, 40, True, .5),),
+                     observed_shield_windows=((0, 2),), spent_shields=((0, 2),))
+        matched = replay(rules, 5, 0, [(.001, "Holy Shield")], **fight)
+        moved = replay(rules, 5, 0, [(.1, "Holy Shield")], **fight)
+        self.assertEqual(matched.mana_remaining, 40)
+        self.assertEqual(moved.mana_remaining, 60)
 
     def test_lower_consecration_ranks_share_cooldown_and_keep_their_ground_damage(self):
         lower = f"{GROUND} (Rank 1)"

@@ -1,0 +1,693 @@
+"""Summarize one dungeon export and compare each recorded pull with a timed search."""
+import argparse
+from collections import Counter, defaultdict
+from math import isfinite
+from pathlib import Path
+
+import build_item_scores as gear
+import parse_combatlog as pc
+import rotation_report as rr
+import threat_join
+import mana_audit
+import pull_chain
+import forecast_accuracy
+import pull_alternatives
+
+
+def tanking_samples(saved, addons, losses=None):
+    """Count changed target readings in the native window. Repeated readings are not stored."""
+    start = gear.fe.epoch_of(saved["start"])
+    readings = []
+    for ident in dict.fromkeys(saved.get("addon_ids", [])):
+        pull = addons.get(ident)
+        if not pull:
+            continue
+        parsed = threat_join.parse_threat(pull.get("threat"))
+        previous = None
+        for t, values, serial in (parsed or {}).get("samples", []):
+            elapsed = pull["start"] - start + t
+            if (0 <= elapsed <= saved["length"] and values and values["tanking"] in (0, 1)
+                    and values["value"] is not None and isfinite(values["value"]) and values["value"] >= 0):
+                readings.append(int(values["tanking"]))
+                if (losses is not None and previous and previous[0] == serial and previous[1] <= elapsed
+                        and previous[2]["tanking"] and not values["tanking"]):
+                    losses.append((previous[1], elapsed, previous[2]["value"], values["value"]))
+                previous = serial, elapsed, values
+            else:
+                previous = None
+    return sum(readings), len(readings)
+
+
+def compare(pull, width, minimum_end_mana=0):
+    """Hold utility casts and the prevention requirement fixed on this pull alone."""
+    actual = pull.actual
+    if any(reason != "global cooldown" for _, _, reason in actual.issues):
+        return None, "Recorded replay failed. " + ", ".join(
+            f"{t:.1f}s {name} ({reason})" for t, name, reason in actual.issues)
+    try:
+        alt = rr.optimize(pull.rules, pull.duration, pull.mana, minimum_prevention=actual.prevented,
+                          incumbent=actual, beam_width=width, step=0.5, fixed_casts=pull.fixed,
+                          minimum_end_mana=minimum_end_mana, **pull.fight)
+    except ValueError as exc:
+        return None, str(exc)
+    if alt.issues or not alt.meets_floor:
+        return None, "No legal alternative met the prevention requirement."
+    return alt, None
+
+
+def alternatives(pull, width):
+    alt, issue = compare(pull, width)
+    if not alt or pull.actual.issues:
+        return alt, issue, None, None
+    target = pull.actual.mana_remaining
+    if alt.mana_remaining >= target:
+        return alt, issue, alt, None
+    reserve, error = compare(pull, width, target)
+    # The second search can find a better sequence because it prunes differently.
+    if reserve and reserve.threat >= alt.threat:
+        alt = reserve
+    return alt, issue, reserve, error
+
+
+def build(data, db, consts, paths=None, reference=None, width=64, forecasts=()):
+    matched = gear.match_recordings(data, consts, paths)
+    gear.saved_character(data, db, consts)
+    zone, groups = gear.encounter_groups(matched)
+    addons = {p["id"]: p for p in gear.fe.recorded_pulls(db)}
+    labels = {(s["log"], s["index"]): name for name, group in groups for s, _ in group}
+    errors, traces, prepared = {}, {}, {}
+    reason = None
+    try:
+        for _, _, _, pulls in rr.replay_groups(data, db, consts, reference, False, matched, groups, paths,
+                                                errors=errors, traces=traces):
+            prepared.update({(p.log, p.index): p for p in pulls})
+    except (ValueError, gear.fe.Stop) as exc:
+        reason = str(exc)
+    if not traces:
+        traces = rr.observations.extract_timelines(matched, consts, paths)
+    snapshots = gear.fe.snapshots(db)
+    ranks = gear.fe.spell_ranks(snapshots)
+    by_id = {s["id"]: s for s in snapshots if s.get("id")}
+    rows = []
+    for saved, native in sorted(matched, key=lambda pair: pair[0]["start"]):
+        key = saved["log"], saved["index"]
+        trace = traces[key]
+        readings = trace.get("mana_readings", [])
+        sheet = by_id.get(saved.get("snapshot"), {})
+        spirit = rr.rotation_conditions.spirit_income(sheet)
+        recovery = []
+        if spirit is not None:
+            passive = gear.fe.as_list(sheet["stats"]["GetManaRegen"])[1]
+            recovery = list(mana_audit.post_payment_windows(trace, passive, spirit))
+        hits = [hit for hit in trace["incoming_damage"] if hit["event"] in pc.DAMAGE_EVENTS]
+        damage = sum(hit["amount"] for hit in hits)
+        casts = Counter({name: info["n"] for name, info in native["casts"].items()})
+        ground = [(c["t"], ranks.get(c.get("spell_id")) or f"Spell {c.get('spell_id', '?')}")
+                  for c in trace.get("casts", []) if c["name"] == rr.GROUND]
+        pull = prepared.get(key)
+        alt = reserve = reserve_error = None
+        issue = errors.get(key) or reason or "No encounter profile."
+        if pull:
+            alt, issue, reserve, reserve_error = alternatives(pull, width)
+        compare_creed = (alt and not pull.actual.issues and not native["health"]["died"]
+                         and set(data["selection"]["pull_levels"]) == {data["snapshot"]["level"]}
+                         and gear.fe.talents(sheet).get("Iron Creed", (0,))[0] == 1)
+        losses = []
+        tanking = tanking_samples(saved, addons, losses)
+        rows.append(dict(saved=saved, label=labels.get(key, "Other"), damage=damage, casts=casts,
+                         last_spend=(trace.get("carry_in") or {}).get("last_spend"),
+                         burst=damage_window(hits), ground=ground, post_payment_windows=recovery,
+                         creed=creed_coverage(trace, hits, consts.get("character", {}).get("guid"),
+                                              consts.get("export", {}).get("imp_rf_min_base", 40),
+                                              alternative=alt.casts if compare_creed else None),
+                         successes=[(c["t"], c["name"]) for c in trace.get("casts", [])],
+                         effects=[dict(e, rank=ranks.get(e["spell_id"])) for e in native.get("effects", [])],
+                         died=native["health"]["died"], tanking=tanking, losses=losses,
+                         mana=[r["mana"] for r in readings], pull=pull, alt=alt, issue=issue,
+                         reserve=reserve, reserve_error=reserve_error,
+                         audit=mana_audit.audit(pull, trace) if pull and
+                         set(data["selection"]["pull_levels"]) == {data["snapshot"]["level"]} else None))
+    report = describe(zone, data, rows, width)
+    report += forecast_accuracy.describe(groups, forecasts, traces)
+    if prepared:
+        plan = rr.seal_planner.build(data, db, consts, matched, traces)
+        report += ("\n## Simulation assumptions\n\n"
+                   "The following plans compare simulated scenarios. Trial counts describe simulated fights. "
+                   "A profile based on one recorded pull has no repeat observation to verify a plan.\n\n"
+                   "Matched pulls by profile: " + ", ".join(f"{name} ({len(group)})" for name, group in groups)
+                   + ".\n\n")
+        report += "\n".join(rr.seal_planner.describe(plan)) + "\n"
+        report += pull_alternatives.describe(data, db, consts, paths)
+    return report
+
+
+def cast_text(counts):
+    return ", ".join(f"{name} ×{n}" for name, n in sorted(counts.items())) or "none"
+
+
+def damage_window(hits):
+    """Earliest maximum over [first hit, first hit + 5s). Compare integer microseconds."""
+    positive = [h for h in hits if h["amount"] > 0]
+    if not positive or any(h.get("t") is None for h in positive):
+        return None
+    positive.sort(key=lambda h: h["t"])
+    times = [round(h["t"] * 1_000_000) for h in positive]
+    left = total = peak = 0
+    for right, hit in enumerate(positive):
+        total += hit["amount"]
+        while times[right] - times[left] >= 5_000_000:
+            total -= positive[left]["amount"]
+            left += 1
+        if total > peak:
+            peak, first, last = total, left, right
+    sources = Counter()
+    for hit in positive[first:last+1]:
+        sources[hit.get("name") or hit["event"]] += hit["amount"]
+    name, amount = sources.most_common(1)[0]
+    return positive[first]["t"], positive[last]["t"], peak, last-first+1, name, amount
+
+
+def damage_lines(rows):
+    lines = ["", "## Incoming damage windows", "",
+             "Review the first and last hits below against defensive casts in Cast review. "
+             "Each row covers the largest sum of logged damage in less than five seconds, "
+             "including short pulls. Ties use the earliest window. Healing is excluded. "
+             "A missing window means no positive hits or incomplete timing.", "",
+             "| Pull | First to last hit (s) | Hits | Damage | Largest source by ability |",
+             "|---:|---:|---:|---:|---|"]
+    for i, row in enumerate(rows, 1):
+        if row.get("burst"):
+            start, end, total, count, name, amount = row["burst"]
+            lines.append(f"| {i} | {start:.3f} to {end:.3f} | {count} | {total:,} | {name} ({amount:,}) |")
+        else:
+            lines.append(f"| {i} | unknown | — | — | — |")
+    return lines
+
+
+def last_ground_options(pull, at):
+    """Change one rank while keeping the recorded cast times and mana event order."""
+    actions = pull.rules.actions
+    for index in reversed(range(len(pull.casts))):
+        time, name = pull.casts[index]
+        action = actions.get(name)
+        if action and (action.family or name) == rr.GROUND:
+            break
+    else:
+        return
+    if time != at or pull.actual.issues or not action.searchable:
+        return
+    for lower, rule in sorted(actions.items(), key=lambda item: item[1].cost, reverse=True):
+        if rule.family != rr.GROUND or not rule.searchable or not 0 < rule.cost < action.cost:
+            continue
+        casts = list(pull.casts)
+        casts[index] = (time, lower)
+        order = dict(pull.post_payment or {})
+        if (time, name) in order:
+            order[time, lower] = order.pop((time, name))
+        result = rr.replay(pull.rules, pull.duration, pull.mana, casts, observed_durations=pull.observed_durations,
+                           post_payment=order, **pull.fight)
+        if not result.issues:
+            yield (lower, action.cost - rule.cost, result.mana_remaining - pull.actual.mana_remaining,
+                   result.threat - pull.actual.threat)
+
+
+def ground_lines(rows):
+    counts = Counter(rank for row in rows for _, rank in row.get("ground", ()))
+    if not counts:
+        return []
+    lines = ["", "## Consecration ranks", "",
+             "Recorded casts by rank. " + ", ".join(f"{rank} × {n}" for rank, n in sorted(counts.items())) + ".",
+             "", "Each row changes only the final Consecration of a pull. The replay keeps the same enemies, "
+             "duration and other casts. Cost saved uses the modeled spell costs. Ending mana can gain less "
+             "when regeneration or returns hit the cap. Threat changes cover the entire pull. "
+             "These estimates do not establish whether a lower rank would retain aggro.", ""]
+    comparisons = []
+    for i, row in enumerate(rows, 1):
+        if not row.get("ground") or not row.get("pull") or row["died"]:
+            continue
+        time, recorded = row["ground"][-1]
+        for name, cost, mana, threat in last_ground_options(row["pull"], time):
+            lower = name.removeprefix("Consecration (").removesuffix(")")
+            left = row["pull"].duration - time
+            comparisons.append(f"| {i} | {left:.1f} | {recorded} → {lower} | {cost:.0f} | {mana:+.1f} | {threat:+.1f} |")
+    if comparisons:
+        lines += ["| Pull | Seconds left | Rank change | Cost saved | Ending mana change | Threat change |",
+                  "|---:|---:|---|---:|---:|---:|", *comparisons]
+    return lines + ["", "Comparisons exclude deaths, replay warnings and ranks without comparable spell data."]
+
+
+def review_exclusion(row):
+    """Give the first reason a pull cannot support a recurring change."""
+    if row["died"]:
+        return "the player died"
+    if not row.get("reserve"):
+        return "no warning-free reserve comparison"
+    actual = row["pull"].actual
+    if actual.issues or not actual.casts or actual.threat <= 0:
+        return "no usable recorded sequence"
+    audit = row.get("audit")
+    if not audit:
+        return "no same-level mana audit"
+    if audit["first"]:
+        return "the mana discrepancy reached 5 or more"
+    if sum(event[-1] is not None for event in audit["events"]) < 2:
+        return "fewer than two comparable mana readings"
+    if row["reserve"].threat <= actual.threat:
+        return "no modeled threat gain at the mana reserve"
+    return None
+
+
+def repeated_changes(rows):
+    """Require agreement across the whole encounter group, including failed comparisons."""
+    groups = defaultdict(list)
+    for i, row in enumerate(rows, 1):
+        groups[row["label"]].append((i, row))
+    lines = ["", "## Cast changes to test", "",
+             "A change must recur in every matched pull of a profile (at least two). "
+             "Each replay must have no warnings, no death and a same-level mana audit with a "
+             "minimum of two comparable readings and no discrepancy of 5 mana or more. Each reserve sequence "
+             "must improve threat while preserving modeled prevention and ending mana. "
+             "The gain belongs to the full sequences. An individual cast change may have a different effect.", ""]
+    results, exclusions = [], []
+    for label, group in groups.items():
+        if label == "Other":
+            continue
+        if len(group) < 2:
+            exclusions.append(f"- {label} had only one matched pull (pull {group[0][0]}).")
+            continue
+        shared = None
+        gain = seconds = 0
+        for i, row in group:
+            reason = review_exclusion(row)
+            if reason:
+                exclusions.append(f"- {label} (pull {i}) — {reason}.")
+                break
+            pull, keep = row["pull"], row["reserve"]
+            actual = pull.actual
+            delta = Counter(name for _, name in keep.casts)
+            delta.subtract(name for _, name in actual.casts)
+            changes = {("more" if n > 0 else "fewer", name) for name, n in delta.items() if n}
+            shared = changes if shared is None else shared & changes
+            if not shared:
+                exclusions.append(f"- {label} had no common cast count change through pull {i}.")
+                break
+            gain += keep.threat - actual.threat
+            seconds += pull.duration
+        else:
+            ids = ", ".join(str(i) for i, _ in group)
+            changes = ", ".join(f"{direction} {name} casts" for direction, name in sorted(shared))
+            results.append(f"- For {label} (pulls {ids}), the reserve sequences used {changes}. Modeled gain "
+                           f"was {gain/seconds:+.2f} threat/s.")
+    lines += results or ["No repeated change met these conditions."]
+    if exclusions:
+        lines += ["", "First reason for withholding a change in each remaining profile", ""] + exclusions
+    return lines
+
+
+def creed_coverage(trace, hits, player, min_base=40, *, alternative=None):
+    """Compare native Iron Creed windows with six seconds after each successful Holy Strike."""
+    if not player:
+        return None
+
+    def own(e):
+        return e.get("spell_id") == 1311033 and e.get("target") == player and e.get("source") == player
+
+    events = [e for e in trace.get("aura_events", ()) if own(e)]
+    carry = next((e for e in trace.get("carry_in", {}).get("auras", ()) if own(e)), None)
+    strikes = [(c["t"], c["order"]) for c in trace.get("casts", ())
+               if c["name"] == "Holy Strike" and "order" in c]
+    if not (events or carry or strikes):
+        return None
+    length = trace["length"]
+    active = (0, -1) if carry else None
+    windows, starts = [], []
+    until = carry["remaining"] if carry else None
+    if carry:
+        strikes_with_carry = [(carry["t"], -1), *strikes]
+    else:
+        strikes_with_carry = strikes
+    valid = True
+    for e in events:
+        point = (e["t"], e["order"])
+        if e["event"] in ("applied", "refresh"):
+            if active is not None and point[0] > until + .05:
+                valid = False
+            if active is None and e["event"] == "refresh":
+                valid = False
+            active = active or point
+            until = point[0] + 6
+            starts.append(point[0])
+        elif e["event"] == "removed":
+            if active is None:
+                valid = False
+            else:
+                windows.append((active, point))
+                active = None
+    if active is not None:
+        if length > until + .05:
+            valid = False
+        windows.append((active, (length, float("inf"))))
+    predicted = [(s, (round(s[0] + 6, 3), -1)) for s in strikes_with_carry]
+    covered = modeled = different = total = 0
+    groups = defaultdict(lambda: ([], []))
+    rf_changed = any(e.get("name") == "Righteous Fury" and e.get("target") == player
+                     for e in trace.get("aura_events", ()))
+    rf_up = any(e.get("name") == "Righteous Fury" and e.get("target") == player
+                for e in trace.get("carry_in", {}).get("auras", ()))
+    timing = None
+    matched = len(starts) == len(strikes) and all(abs(t - cast[0]) <= .025 for t, cast in zip(starts, strikes))
+    if alternative is not None and valid and rf_up and not rf_changed and matched:
+        moved = [t for t, name in alternative if name == "Holy Strike"]
+        if carry:
+            moved.append(carry["t"])
+        timing = dict(swings=0, gained=0, lost=0, delta=0.0)
+    for hit in hits:
+        point = hit["t"], hit["order"]
+        observed = any(a <= point < b for a, b in windows)
+        expected = any(a <= point < b for a, b in predicted)
+        total += hit["amount"]
+        covered += hit["amount"] if observed else 0
+        modeled += hit["amount"] if expected else 0
+        different += hit["amount"] if observed != expected else 0
+        if (valid and not rf_changed and hit.get("event") == "SWING_DAMAGE" and hit.get("target")
+                and hit.get("defender_armor") is not None and hit["amount"] > 0
+                and (hit.get("base") or 0) >= min_base and hit.get("school") == 1
+                and not any(hit.get(k) for k in ("blocked", "crit", "absorbed", "glancing", "resisted"))):
+            key = hit["target"], hit["defender_armor"], bool(hit.get("crushing"))
+            groups[key][int(observed)].append(hit["amount"] / hit["base"])
+            if timing is not None:
+                timing["swings"] += 1
+                changed = any(t <= hit["t"] < round(t + 6, 3) for t in moved)
+                if changed != expected:
+                    # Remove the logged reduction once. Compare both schedules on that same base.
+                    amount = hit["amount"] / (.98 if observed else 1)
+                    timing["gained" if changed else "lost"] += 1
+                    timing["delta"] += amount * (-.02 if changed else .02)
+    comparisons = []
+    for (target, armor, crush), (off, on) in groups.items():
+        if min(len(off), len(on)) < 2:
+            continue
+        before, during = sum(off) / len(off), sum(on) / len(on)
+        comparisons.append(dict(enemy=trace.get("targets", {}).get(target, {}).get("name") or "Unknown",
+                                armor=armor, crush=crush, off=len(off), on=len(on), before=before, during=during,
+                                reduction=1 - during / before))
+    return dict(strikes=len(strikes), starts=len(starts), valid=valid, total=total, covered=covered,
+                modeled=modeled, different=different, length=length, carry=bool(carry),
+                seconds=sum(b[0] - a[0] for a, b in windows), comparisons=comparisons, timing=timing)
+
+
+def creed_lines(rows):
+    entries = [(i, r["creed"]) for i, r in enumerate(rows, 1) if r.get("creed")]
+    if not any(c["starts"] or c["carry"] for _, c in entries):
+        return []
+    lines = ["", "## Iron Creed coverage", "",
+             "The log column counts incoming damage while Iron Creed was active. The timing check uses "
+             "six seconds after every successful Holy Strike, even if the buff did not trigger. Both include "
+             "aura time carried into the pull. Differing damage counts hits covered by only one method. "
+             "These are recorded damage amounts, not damage prevented. A missing removal beyond the expected "
+             "duration or an unmatched removal leaves coverage unknown.", "",
+             "| Pull | Holy Strikes | Applications and refreshes | Uptime | Total damage | Log | Timing check | Differing damage |",
+             "|---:|---:|---:|---:|---:|---:|---:|---:|"]
+    for i, c in entries:
+        uptime = f"{c['seconds']/c['length']:.1%}" if c["valid"] and c["length"] else "Unknown"
+        log, diff = (c["covered"], c["different"]) if c["valid"] else ("Unknown", "Unknown")
+        lines.append(f"| {i} | {c['strikes']} | {c['starts']} | {uptime} | {c['total']} | {log} | {c['modeled']} | {diff} |")
+    scenarios = [(i, c["timing"]) for i, c in entries if c["timing"] and c["timing"]["swings"]]
+    if scenarios:
+        lines += ["", "### Moving Holy Strike", "",
+                  "This check moves only Holy Strike to the suggested times. It removes the logged rank 1 "
+                  "reduction first and applies 2% for six seconds under each schedule. Positive damage change "
+                  "means the alternative would take more damage on these swings. All other events stay fixed. "
+                  "The estimate is separate from the search and its damage prevention requirement.", "",
+                  "| Pull | Eligible swings | Newly covered | No longer covered | Damage change |",
+                  "|---:|---:|---:|---:|---:|"]
+        for i, item in scenarios:
+            lines.append(f"| {i} | {item['swings']} | {item['gained']} | {item['lost']} | {item['delta']:+.2f} |")
+    pairs = [(i, item) for i, c in entries for item in c["comparisons"]]
+    if pairs:
+        lines += ["", "### Iron Creed and melee damage", "",
+                  "Each row compares one attacker at the same armor in one pull. Each side requires at least two "
+                  "unblocked physical swings without absorbs, resists, crits or glancing blows. The ratios average "
+                  "damage taken divided by logged base damage. Positive reduction means a lower ratio with the buff. "
+                  "Rounding and other effects can change this estimate.", "",
+                  "| Pull | Attacker | Armor | Swing | Without | With | Ratio without | Ratio with | Reduction |",
+                  "|---:|---|---:|---|---:|---:|---:|---:|---:|"]
+        for i, item in pairs:
+            swing = "Crushing" if item["crush"] else "Normal"
+            lines.append(f"| {i} | {item['enemy']} | {item['armor']} | {swing} | {item['off']} | {item['on']} | "
+                         f"{item['before']:.4f} | {item['during']:.4f} | {item['reduction']:+.2%} |")
+    return lines
+
+
+def effect_lines(rows):
+    """Keep source and target copies separate. A missing removal leaves the end unknown."""
+    if not any(row.get("effects") for row in rows):
+        return ["", "## Effects", "", "No player debuffs or external enemy effects observed."]
+    lines = ["", "## Effects", "",
+             "Player debuffs use the combat log's DEBUFF label. External effects are on enemies you fought. "
+             "Times are seconds from pull start. Carried effects were observed before combat. "
+             "An unknown end means no removal was observed in the pull. Incoming hits count while a debuff "
+             "was on you. Outgoing hits count while an effect was on that enemy. Hits can overlap several "
+             "effects. Overlap alone does not establish a damage modifier.", "",
+             "| Pull | Debuffs on you | External effects on enemies |", "|---:|---|---|"]
+    for i, row in enumerate(rows, 1):
+        effects = row.get("effects", [])
+        if effects:
+            summary = [cast_text(Counter(e["name"] for e in effects if e["player"] == player))
+                       for player in (True, False)]
+            lines.append(f"| {i} | {summary[0]} | {summary[1]} |")
+    for i, row in enumerate(rows, 1):
+        if not row.get("effects"):
+            continue
+        lines += ["", f"<details><summary>Pull {i} ({row['label']})</summary>", "",
+                  "| Target | Effect | Caster | Changes (seconds) | End | Hits |",
+                  "|---|---|---|---|---|---:|"]
+        units = {}
+        for effect in row.get("effects", []):
+            def unit(which):
+                guid = effect[which]
+                if not guid:
+                    return "unknown"
+                index = units.setdefault(guid, len(units) + 1)
+                return f"{effect[which + '_name'] or 'Unit'} #{index}"
+
+            target = "You" if effect["player"] else unit("target")
+            source = unit("source")
+            rank = f" ({effect['rank']})" if effect.get("rank") else ""
+            name = f"{effect['name']}{rank} [{effect['spell_id']}]"
+            changes = []
+            for change in effect["changes"]:
+                stacks = f" ×{change['stacks']}" if change["stacks"] is not None else ""
+                label = change["event"].replace("_", " ")
+                changes.append(f"{change['t']:.2f} {label}{stacks}")
+            end = "unknown" if effect["end"] is None else f"{effect['end']:.2f} {effect['ended_by'].replace('_', ' ')}"
+            cells = [target, name, source, ", ".join(changes), end, sum(effect["hits"].values())]
+            lines.append("| " + " | ".join(str(x).replace("|", r"\|") for x in cells) + " |")
+        lines += ["", "</details>"]
+    return lines
+
+
+def reserve_lines(rows):
+    eligible = [(i, r) for i, r in enumerate(rows, 1) if r.get("reserve")]
+    if not eligible:
+        return []
+    base = sum(r["pull"].actual.threat for _, r in eligible)
+    gain = sum(r["reserve"].threat for _, r in eligible) - base
+    lines = ["", "## Mana for the next pull", "",
+             "Keep at least the replay's ending mana and damage prevention on each pull. "
+             "The gap is time until the next consecutive native pull in this report. "
+             "Mana is simulated independently on each pull. Recovery during the gap is unknown. "
+             "Only replays without warnings qualify.", ""]
+    if base > 0:
+        lines += [f"Across {len(eligible)} pulls, modeled threat changed by {100 * gain / base:+.1f}% "
+                  "while preserving ending mana.", ""]
+    lines += ["| Pull | Gap | Threat/s replay → reserve | Ending mana replay → reserve | "
+              "Mana saved vs alternative | Threat/s forgone |", "|---:|---:|---:|---:|---:|---:|"]
+    for i, row in eligible:
+        s, p, alt, keep = row["saved"], row["pull"], row["alt"], row["reserve"]
+        gap = "unknown"
+        if i < len(rows):
+            nxt = rows[i]["saved"]
+            if nxt["log"] == s["log"] and nxt["index"] == s["index"] + 1:
+                seconds = gear.fe.epoch_of(nxt["start"]) - gear.fe.epoch_of(s["start"]) - s["length"]
+                if seconds >= 0:
+                    gap = f"{seconds:.1f} s"
+        lines.append(f"| {i} | {gap} | {p.actual.threat/p.duration:.1f} → {keep.threat/p.duration:.1f} "
+                     f"| {p.actual.mana_remaining:.0f} → {keep.mana_remaining:.0f} "
+                     f"| {keep.mana_remaining-alt.mana_remaining:.0f} | {(alt.threat-keep.threat)/p.duration:.1f} |")
+    return lines
+
+
+def cast_spacing(rows):
+    """Count adjacent native successes in log order, including either order of a combination."""
+    shared = {"Consecration", "Holy Shield", "Holy Strike"}
+    groups = {"Judgement": [], "Swift Judgement": [], "Shared cooldown": []}
+    for row in rows:
+        casts = row.get("successes", ())
+        for (start, a), (end, b) in zip(casts, casts[1:]):
+            if end < start:
+                continue
+            if a in shared and b in shared:
+                group = "Shared cooldown"
+            elif a in shared and b in ("Judgement", "Swift Judgement"):
+                group = b
+            elif b in shared and a in ("Judgement", "Swift Judgement"):
+                group = a
+            else:
+                continue
+            groups[group].append(round((end - start) * 1000))
+    if not any(groups.values()):
+        return []
+    lines = ["", "## Time between consecutive casts", "",
+             "Native successes within each pull, in either order. Each Judgement is next to Holy Shield, "
+             "Holy Strike or Consecration. The shared cooldown row compares those three spells with one "
+             "another. Adjacent intervals can share a cast. These counts do not measure whether a hint was followed.",
+             "", "| Spells | Intervals | Within 500 ms | 501–1,000 ms | Over 1,000 ms | Shortest (ms) |",
+             "|---|---:|---:|---:|---:|---:|"]
+    for label, delays in groups.items():
+        if delays:
+            quick = sum(d <= 500 for d in delays)
+            later = sum(500 < d <= 1000 for d in delays)
+            lines.append(f"| {label} | {len(delays)} | {quick} | {later} | "
+                         f"{len(delays) - quick - later} | {min(delays)} |")
+    return lines
+
+
+def describe(zone, data, rows, width):
+    seconds = sum(r["saved"]["length"] for r in rows)
+    total = sum(r["damage"] for r in rows)
+    comparable = [r for r in rows if r["alt"]]
+    clean = [r for r in comparable if not r["pull"].actual.issues]
+    lines = [f"# {zone} performance", "",
+             f"{rows[0]['saved']['start'][:19].replace('T', ' ')} local time. {len(rows)} matched pulls, "
+             f"{seconds:.1f} seconds in combat, {total:,} damage taken ({total / seconds:.1f}/s), "
+             f"{sum(r['died'] for r in rows)} deaths.", ""]
+    if len(rows) > 1 and total:
+        i, peak = max(enumerate(rows, 1), key=lambda pair: pair[1]["damage"] / pair[1]["saved"]["length"])
+        lines += [f"Pull {i} ({peak['label']}) had the highest average incoming damage rate at "
+                  f"{peak['damage']/peak['saved']['length']:.1f}/s over {peak['saved']['length']:.1f}s.", ""]
+    lines += ["## Recorded combat", "",
+             "The last raw mana reading can precede payment for the final spell.", "",
+             "| Pull | Encounter | Seconds | Damage taken | Mana first / low / last | Tanking samples | Casts |",
+             "|---|---|---:|---:|---:|---:|---:|"]
+    for i, row in enumerate(rows, 1):
+        s, mana = row["saved"], row["mana"]
+        power = f"{mana[0]} / {min(mana)} / {mana[-1]}" if mana else "unknown"
+        tank, n = row["tanking"]
+        samples = f"{tank}/{n}" if n else "unknown"
+        death = " (died)" if row["died"] else ""
+        lines.append(f"| {i} | {row['label']}{death} | {s['length']:.1f} | {row['damage']:,} | {power} | "
+                     f"{samples} | {sum(row['casts'].values())} |")
+    lines += ["", "Damage includes hostile melee, ranged and spell hits. Mana uses in-combat samples. "
+              "The last reading can precede the final mana cost. Tanking counts changes in target threat readings "
+              "that showed you tanking out of all usable readings. This does not measure time tanking or total threat."]
+    changes = [(i, change) for i, row in enumerate(rows, 1) for change in row.get("losses", ())]
+    if changes:
+        lines += ["", "### Target aggro changes", "",
+                  "Each row spans adjacent readings on one selected target, from tanking to not tanking. "
+                  "The exact time of the change is unknown. Zero threat on either side makes the loss uncertain.",
+                  "", "| Pull | Last tanking (s) | First not tanking (s) | Threat before | Threat after | Evidence |",
+                  "|---:|---:|---:|---:|---:|---|"]
+        for i, (start, stop, before, after) in changes:
+            evidence = "Positive threat" if before and after else "Uncertain"
+            lines.append(f"| {i} | {start:.3f} | {stop:.3f} | {before:g} | {after:g} | {evidence} |")
+    lines.extend(damage_lines(rows))
+    lines.extend(cast_spacing(rows))
+    lines.extend(repeated_changes(rows))
+    lines.extend(ground_lines(rows))
+    lines += ["", "## Simulated alternatives", "",
+              f"Snapshot #{data['snapshot']['id']} at level {data['snapshot']['level']}, combat level "
+              f"{', '.join(map(str, data['selection']['pull_levels']))}. Compared {len(comparable)} of {len(rows)} pulls. "
+              "Each pair shows the recorded casts replayed on that character and a timed alternative. "
+              "The search knows the fight length, keeps utility casts fixed and requires at least the replay's damage "
+              f"prevention. It uses 0.5-second steps and a search width of {width}. "
+              "Net damage includes modeled passive healing. Ending mana can fall."]
+    if comparable:
+        if len(clean) < len(comparable):
+            lines += ["", "Rows marked * are diagnostic only. The replay counted casts earlier than the modeled "
+                      "global cooldown allows. The alternative obeys that cooldown. These rows are excluded from totals."]
+        base = sum(r["pull"].actual.threat for r in clean)
+        gain = sum(r["alt"].threat for r in clean) - base
+        if not clean:
+            lines += ["", "No pull qualified for a combined threat estimate."]
+        if base > 0:
+            spent = sum(r["alt"].mana_remaining < r["pull"].actual.mana_remaining - 0.5 for r in clean)
+            lines += ["", f"Modeled total threat across {len(clean)} pulls without replay warnings changed by "
+                      f"{100 * gain / base:+.1f}%. The alternative ended with less mana on {spent} of those pulls."]
+        lines += ["", "| Pull | Threat/s replay → alternative | Net damage | Ending mana |",
+                  "|---|---:|---:|---:|"]
+        for i, row in enumerate(rows, 1):
+            p, alt = row["pull"], row["alt"]
+            if not alt:
+                continue
+            a = p.actual
+            damage = f"{a.damage_taken:.0f} → {alt.damage_taken:.0f}" if p.rules.base_damage_per_second > 0 else "unknown"
+            mark = " *" if a.issues else ""
+            lines.append(f"| {i}{mark} | {a.threat/p.duration:.1f} → {alt.threat/p.duration:.1f} | {damage} | "
+                         f"{a.mana_remaining:.0f} → {alt.mana_remaining:.0f} |")
+    lines.extend(reserve_lines(rows))
+    lines.extend(pull_chain.describe(rows))
+    lines.extend(mana_audit.describe(rows))
+    lines.extend(mana_audit.post_payment_report(rows))
+    lines.extend(creed_lines(rows))
+    lines.extend(effect_lines(rows))
+    lines += ["", "## Cast review"]
+    for i, row in enumerate(rows, 1):
+        s, p, alt = row["saved"], row["pull"], row["alt"]
+        lines += ["", f"### {i}. {row['label']} at {s['start'][11:19]} (native #{s['index']})", "",
+                  "Recorded spells: " + cast_text(row["casts"]) + ".", ""]
+        if row.get("successes"):
+            lines += ["Logged cast successes (seconds from pull start) " + ", ".join(
+                f"{t:.3f}s {name}" for t, name in row["successes"]) + ".", ""]
+        if p and p.actual.issues and all(reason == "global cooldown" for _, _, reason in p.actual.issues):
+            lines += ["Early casts under the modeled global cooldown: " + rr.sequence(
+                [(t, name) for t, name, _ in p.actual.issues], len(p.actual.issues)) + ".", ""]
+        if row["issue"]:
+            lines.append("Comparison unavailable. " + row["issue"].rstrip(".") + ".")
+        elif alt.casts == p.actual.casts:
+            lines.append("The search kept the recorded sequence.")
+        else:
+            before = Counter(name for _, name in p.actual.casts)
+            after = Counter(name for _, name in alt.casts)
+            changes = [f"{name} {after[name]-before[name]:+d}" for name in sorted(before.keys() | after.keys())
+                       if before[name] != after[name]]
+            lines += ["Cast changes: " + (", ".join(changes) or "timing or order only") + ".", "",
+                      "Replay: " + rr.sequence(p.actual.casts, len(p.actual.casts)), "",
+                      "Alternative: " + rr.sequence(alt.casts, len(alt.casts))]
+        keep = row.get("reserve")
+        if row.get("reserve_error"):
+            lines += ["", "Mana comparison unavailable. " + row["reserve_error"]]
+        elif keep and keep.casts != alt.casts:
+            lines += ["", "The reserve search kept the recorded casts." if keep.casts == p.actual.casts
+                      else "Reserve sequence: " + rr.sequence(keep.casts, len(keep.casts))]
+    skipped = [s for s in data["per_pull"] if s.get("skip") or s.get("start_mana") is None or (s.get("length") or 0) <= 0]
+    if skipped:
+        lines += ["", "## Excluded records", ""]
+        for s in skipped:
+            lines.append(f"- {s['start']} — {s.get('skip') or 'Missing starting mana or duration'}")
+    return "\n".join(lines) + "\n"
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--inputs", required=True, type=Path)
+    parser.add_argument("--reference-inputs", type=Path)
+    parser.add_argument("--sv", type=Path)
+    parser.add_argument("--logs", nargs="+")
+    parser.add_argument("--out", type=Path, default=gear.ROOT / "inputs" / "dungeon-performance.md")
+    args = parser.parse_args()
+    try:
+        data = gear.model_modes.load_inputs(args.inputs)
+        ref = gear.model_modes.load_inputs(args.reference_inputs) if args.reference_inputs else None
+        c = gear.fe.load_constants()
+        path = args.sv or data.get("saved_variables") or c["paths"]["saved_variables"]
+        db = gear.fe.load_sv(path)
+        forecasts = forecast_accuracy.live(path, c["character"]["guid"])
+        gear.write_atomic(args.out, build(data, db, c, args.logs, ref, forecasts=forecasts))
+    except (ValueError, OSError, gear.fe.Stop) as exc:
+        parser.exit(2, f"Cannot report dungeon performance: {exc}\n")
+    print(f"Performance report written to {args.out}")
+
+
+if __name__ == "__main__":
+    main()

@@ -163,6 +163,14 @@ class ClassifyAuras(unittest.TestCase):
         self.assertEqual((rec["kind"], rec["effects"]), ("proc", {"sta": 3}))
         self.assertIn("proc", fe.REMOVED_KINDS)
 
+    def test_ogre_dominance_tooltip_already_counts_all_stacks(self):
+        a = aura(1324308, "Ogre Dominance", "Stamina increased by 16.")
+        a["stacks"] = 16
+        (rec,) = fe.classify_auras(dict(auras=[a]), CONSTS, {})
+        self.assertEqual(rec["effects"], {"sta": 16})
+        self.assertEqual(rec["value_source"], "tooltip")
+        self.assertEqual(rec["notes"], ["16 stacks"])
+
     def test_your_own_resistance_aura_is_kept_with_its_points(self):
         for text in ("Increases Fire resistance by 30.",
                      "Gives 30 additional Fire resistance to all party members within 30 yards."):
@@ -196,6 +204,38 @@ def buff(name, kind, **eff):
 
 
 class BuffIndependent(unittest.TestCase):
+    def test_inspiration_uses_consistent_nearby_armor_before_flat_adjustments(self):
+        snap = dict(id=7, complete=True, time=100, header=dict(guid="p", level=48),
+                    stats=dict(UnitStat=[[100, 100], [64, 64]], UnitArmor=[334, 5660]),
+                    equipped=[dict(slot=5, link="coat")], talents=dict(nodes=[dict(node_id=3, rank=1)]))
+        inspiration = dict(buff("Inspiration", "group", armor_pct=25), spell_id=14893)
+        effects = [inspiration]
+        other = dict(snap, id=8, time=110, stats=dict(snap["stats"], UnitArmor=[301, 4548]),
+                     auras=[aura(10300, "Retribution Aura", "", mine=True)])
+        def reference(*rows):
+            return fe.inspiration_reference(snap, rows, effects, CONSTS, {})
+
+        self.assertEqual(reference(other, dict(other, time=80, id=6)), (8, 4548))
+        for change in (dict(time=4000), dict(complete=False), dict(auras=[]),
+                       dict(header=dict(guid="other", level=48)),
+                       dict(equipped=[dict(slot=5, link="new")]),
+                       dict(talents=dict(nodes=[dict(node_id=3, rank=2)])),
+                       dict(stats=dict(other["stats"], UnitStat=[[100, 100], [66, 66]])),
+                       dict(auras=[aura(14893, "Inspiration", "Increases armor by 25%.")])):
+            self.assertIsNone(reference(dict(other, **change)))
+        self.assertIsNone(reference(other, dict(other, id=6, stats=dict(other["stats"], UnitArmor=[301, 4530]))))
+        def export(ref):
+            return fe.buff_independent(char(ARMOR=5660), effects, CONSTS, {}, self.items,
+                                       dict(min=25, max=47, speed=1.9), armor_reference=ref)[0]["ARMOR"]
+
+        self.assertEqual(export(reference(other))["value"], 4548)
+        self.assertIn("snapshot #8", export(reference(other))["note"])
+        self.assertEqual(export((8, 4200))["value"], 4528)
+        self.assertEqual(export(None)["value"], 4528)
+        effects.append(buff("Armor", "group", armor=100))
+        self.assertIsNone(reference(other))
+        self.assertEqual(export((8, 4548))["value"], 4448)
+
     def test_holy_sheet_uses_the_holy_school_and_loses_only_intellect_and_shared_crit_buffs(self):
         st = {"GetSpellCritChance": {2: 11.75, 3: 99.0}, "GetCritChance": 8.5}
         self.assertEqual(fe.char_recorded({"stats": st}, [])["HOLY_CRIT"]["value"], 11.75)
@@ -247,9 +287,13 @@ class BuffIndependent(unittest.TestCase):
         c, *_ = self.run_bi(auras, STR=165)
         self.assertAlmostEqual(c["STR"]["value"], 165 / (1.08 * 1.1) * 1.1, places=2)
 
-    def test_another_paladins_kings_stops(self):
-        with self.assertRaises(fe.Stop):
-            self.run_bi([buff("Blessing of Kings", "group", stat_mult=1.1)])
+    def test_another_paladins_kings_counts_as_your_own(self):
+        theirs = self.run_bi([buff("Blessing of Kings", "group", stat_mult=1.1)], STR=165)
+        mine = self.run_bi([buff("Blessing of Kings", "self", stat_mult=1.1)], STR=165)
+        self.assertEqual(theirs[0]["STR"]["value"], mine[0]["STR"]["value"])
+        self.assertEqual(theirs[1], [])
+        self.assertIn("another paladin", theirs[4]["kings"])
+        self.assertIsNone(mine[4]["kings"])
 
     def test_unexplained_spell_power_is_left_out(self):
         self.items["equipped"] = [dict(stats={"Spell power": 50})]
@@ -306,6 +350,17 @@ class TooltipSeries(unittest.TestCase):
         t = fe.tooltip_series(snaps, snaps[-1], self.consts())["Judgement of Fury"]
         self.assertIn("disagree", t["note"])
         self.assertNotIn("coef", t)
+
+
+    def test_a_tooltip_from_another_spell_power_is_left_out(self):
+        snaps = [snap_with(1, 47, 83, 118, 127), snap_with(3, 47, 67, 112, 121), snap_with(4, 47, 67, 118, 127),
+                 snap_with(5, 48, 67, 115, 124)]
+        snaps[2]["spellbook"]["spells"][0]["tooltip_inferred"] = True       # read at 83, filled into #4 at 67
+        t = fe.tooltip_series(snaps, snaps[-1], self.consts())["Judgement of Fury"]
+        self.assertNotIn("note", t)
+        self.assertAlmostEqual(t["coef"], 6 / 16)
+        snaps[-1]["spellbook"]["spells"][0]["tooltip_inferred"] = True
+        self.assertNotIn("Judgement of Fury", fe.tooltip_series(snaps, snaps[-1], self.consts()))
 
 
 class SlopeAndErrors(unittest.TestCase):
@@ -718,6 +773,23 @@ class BuffTexts(unittest.TestCase):
         self.assertEqual(rec["effects"], {"resist_shadow": 48})
         self.assertIn("resist_shadow 48 differs", rec["notes"][0])
 
+    def test_iron_creed_is_temporary_mitigation_without_sheet_stats(self):
+        snap = dict(auras=[aura(1311033, "Iron Creed", "Damage taken reduced by 2%.", mine=True),
+                           aura(10612, "Windfury Totem", "Main hand attacks have a 20% chance to grant "
+                                "1 extra attack with 246 increased attack power."),
+                           aura(14893, "Inspiration", "Increases armor by 25%.")])
+        rec, wind, inspiration = fe.classify_auras(snap, CONSTS, {})
+        self.assertEqual((rec["kind"], rec["effects"]), ("self", {}))
+        self.assertEqual((wind["kind"], wind["effects"]), ("group", {}))
+        self.assertEqual(inspiration["effects"], {"armor_pct": 25})
+
+    def test_well_fed_experience_is_not_a_combat_stat(self):
+        text = "Your Attack Power is increased by 20. Experience gained from kills increased by 5%."
+        (rec,) = fe.classify_auras(dict(auras=[aura(1249519, "Well Fed", text)]), CONSTS, {})
+        self.assertEqual(rec["effects"], {"ap": 20})
+        with self.assertRaises(fe.UnknownBuffs):
+            fe.classify_auras(dict(auras=[aura(1249519, "Well Fed", text + " Frobs by 8.")]), CONSTS, {})
+
     def test_tooltip_buff_with_a_number_it_cant_read_stops(self):
         snap = dict(auras=[aura(1249519, "Well Fed", "Increases Stamina by 12 and your Frobs by 8.")])
         with self.assertRaises(fe.UnknownBuffs) as cm:
@@ -1114,6 +1186,13 @@ class SlimSnapshots(unittest.TestCase):
                    "14#a": dict(spell_id=14, name="Later", rank="Rank 1", lines=tip("L"), first=3, last=9)})
         return dict(texts=texts, settings=dict(keep_texts=keep_texts)), [slim, whole]
 
+    def test_restore_restricts_archive_to_observed_spell_ids(self):
+        db, snaps = self.archive_db()
+        snaps[0]["spell_ids"] = "11,12,14,99"
+        fe.restore_slimmed(db, snaps)
+        # 14 has only a future tooltip and 99 has none.
+        self.assertEqual([s["spell_id"] for s in snaps[0]["spellbook"]["spells"]], [11, 12])
+
     def test_restore_gives_slimmed_snapshots_their_archived_texts(self):
         db, snaps = self.archive_db()
         got = fe.restore_slimmed(db, snaps)
@@ -1165,6 +1244,63 @@ class SlimSnapshots(unittest.TestCase):
         self.assertEqual(lp["_snapshot"], 2)
         self.assertNotIn("_no_weapon_why", lp)
         self.assertEqual(lp["_ranks"]["Holy Strike"], ("Rank 3", "snapshot #2"))
+
+    def replay_db(self):
+        """Snapshot #3 whole, #2 slimmed as the addon does it, and the text archive the addon kept for both."""
+        tip = lambda *lines: [dict(l=t) for t in lines]
+        helm = dict(slot=1, item_string="item:8", stats={"STAMINA": 10})
+        fury = dict(spell_id=20, name="Seal of Fury", rank="Rank 5")
+        whole = dict(id=3, time=300, complete=True, stats=dict(GetSpellBonusDamage=[0, 80]), header=dict(level=49),
+                     auras=[dict(spell_id=50, name="Well Fed", tooltip=tip("Stamina increased by 10."))],
+                     talents=dict(nodes=[dict(name="Redoubt", entry_id=7, rank=5, desc_rank="30% block")]),
+                     spellbook=dict(spells=[dict(fury, tooltip=tip("Fury 30"), cost=[dict(cost=126, type=0)],
+                                                 base_cd=[0, 1500])]),
+                     equipped=[dict(helm, tooltip=tip("Helm", "Set: +100 Armor."))])
+        slim = dict(id=2, time=200, complete=True, slim=True, stats=dict(GetSpellBonusDamage=[0, 70]),
+                    header=dict(level=49), spell_ids="20,21", auras=[dict(spell_id=50, name="Well Fed")],
+                    talents=dict(nodes=[dict(name="Redoubt", entry_id=7, rank=5)]), equipped=[dict(helm)])
+        one = dict(id=1, time=100, complete=True, slim=True, stats=dict(GetSpellBonusDamage=[0, 60]),
+                   header=dict(level=49), talents=dict(nodes=[dict(name="Redoubt", entry_id=7, rank=5)]))
+        texts = dict(
+            item={"a": dict(item_string="item:8", lines=tip("Helm", "Set:"), first=1, last=3),
+                  "b": dict(item_string="item:8", lines=tip("Helm", "Set: +100 Armor."), first=2, last=3)},
+            aura={"a": dict(spell_id=50, name="Well Fed", lines=tip("Stamina increased by 10."), first=1, last=3)},
+            talent={"a": dict(entry_id=7, rank=5, name="Redoubt", desc_rank="30% block", first=1, last=3)},
+            spell={"a": dict(spell_id=20, name="Seal of Fury", rank="Rank 5", lines=tip("Fury 25"), first=1, last=2),
+                   "b": dict(spell_id=20, name="Seal of Fury", rank="Rank 5", lines=tip("Fury 30"), first=2, last=3),
+                   "c": dict(spell_id=21, name="Holy Strike", rank="Rank 6", lines=tip("15 Mana", "Strike 40"),
+                             first=1, last=2),
+                   "d": dict(spell_id=21, name="Holy Strike", rank="Rank 6", lines=tip("15 Mana", "Strike 41"),
+                             first=1, last=2)})
+        return dict(texts=texts, settings=dict(keep_texts=3000)), [one, slim, whole]
+
+    def test_fill_for_replay_completes_a_slimmed_sheet_from_the_archive(self):
+        db, snaps = self.replay_db()
+        fe.restore_slimmed(db, snaps)
+        slim = snaps[1]
+        self.assertIsNone(slim["equipped"][0].get("tooltip"))            # two versions cover #2
+        got = fe.fill_for_replay(db, snaps, slim)
+        self.assertEqual(slim["equipped"][0]["tooltip"], [dict(l="Helm"), dict(l="Set: +100 Armor.")])   # longest
+        self.assertEqual(slim["auras"][0]["tooltip"], [dict(l="Stamina increased by 10.")])
+        self.assertEqual(slim["talents"]["nodes"][0]["desc_rank"], "30% block")
+        book = {s["name"]: s for s in slim["spellbook"]["spells"]}
+        # Fury: "Fury 30" was first seen at #2 (70 spell power); Strike: neither version was first seen at #2's power.
+        self.assertEqual(book["Seal of Fury"]["tooltip"], [dict(l="Fury 30")])
+        self.assertNotIn("tooltip_inferred", book["Seal of Fury"])
+        self.assertTrue(book["Holy Strike"]["tooltip_inferred"])
+        self.assertEqual(book["Holy Strike"]["tooltip_sp"], 60)
+        self.assertEqual(book["Seal of Fury"]["cost"], [dict(cost=126, type=0)])          # same spell ID, whole #3
+        self.assertEqual(book["Holy Strike"]["cost"][0]["cost"], 15)                      # from the tooltip
+        self.assertEqual(got["items_covering"], 1)
+        self.assertEqual(fe.pick_snapshot(snaps, 2, restored=True)["id"], 2)
+        with self.assertRaisesRegex(fe.Stop, "snapshot #2 was slimmed"):
+            fe.pick_snapshot(snaps, 2)                                     # an export without --restored refuses it
+        self.assertIsNone(fe.fill_for_replay(db, snaps, snaps[2]))        # a whole snapshot is left alone
+
+    def test_fill_for_replay_needs_every_equipped_item_in_the_archive(self):
+        db, snaps = self.replay_db()
+        snaps[1]["equipped"].append(dict(slot=2, item_string="item:9"))
+        self.assertIsNone(fe.fill_for_replay(db, snaps, snaps[1]))
 
     def test_the_export_names_slimmed_snapshots(self):
         # check of a1b4ac8..be14061 (f3a9f7c): only the printout named them, and only for the coefficients
@@ -1928,3 +2064,21 @@ class RealZulFarrak(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class UsableSheet(unittest.TestCase):
+    def test_falls_back_to_the_newest_earlier_sheet_that_clears(self):
+        snaps = [dict(id=1, time=10, complete=True, stats={"x": 1}, level=48),
+                 dict(id=2, time=20, complete=True, stats={"x": 1}, slim=True),
+                 dict(id=3, time=30, complete=True, stats={"x": 1}),
+                 dict(id=4, time=40, complete=True, stats={"x": 1})]
+        problems = {4: "unknown buff", 3: "no auras read"}
+        with patch.object(fe, "sheet_problem", lambda s, *_: problems.get(s["id"])):
+            snap, note = fe.usable_sheet(snaps, snaps[-1], CONSTS, {})
+        self.assertEqual(snap["id"], 1)
+        self.assertIn("snapshot #4 could not be used (unknown buff)", note)
+
+    def test_keeps_a_sheet_that_clears(self):
+        snaps = [dict(id=1, time=10, complete=True, stats={"x": 1})]
+        with patch.object(fe, "sheet_problem", lambda *_: None):
+            self.assertEqual(fe.usable_sheet(snaps, snaps[0], CONSTS, {}), (snaps[0], None))

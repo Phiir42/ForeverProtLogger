@@ -29,13 +29,18 @@ def calibrate(model, data, encounter, spells, *, mana=None, spell_power=None):
     on = baseline(shield_known) if shield_known else off
     judged = baseline(False, crusader_power) if crusader_power else off
     judged_on = baseline(shield_known, crusader_power) if crusader_power and shield_known else judged
+    if "sheet" in off:
+        c.update(off["sheet"])
     i0, i1, ij = (r["info"] for r in (off, on, judged))
     procs = i1["hs_procs_per_s"]
     contact_rate = i1["hs_up"] * i1["swings_in_per_s"]
     conditional_block = procs / contact_rate if contact_rate else 0.0
 
+    def melee(result):
+        return result["parts"]["white"] + result["info"].get("eye_melee_tps", 0.)
+
     def passive(result):
-        return sum(result["parts"][name] for name in ("white", "ret_aura", "shield_spike", "other"))
+        return melee(result) + sum(result["parts"][name] for name in ("ret_aura", "shield_spike", "other"))
 
     def refund(rate):
         # Expected successful mana returns after the three-second internal cooldown.
@@ -76,14 +81,18 @@ def calibrate(model, data, encounter, spells, *, mana=None, spell_power=None):
         "Holy Strike": (i0["holy_strike_per_cast"], ij["holy_strike_per_cast"] - i0["holy_strike_per_cast"]),
     }
     direct["Swift Judgement"] = direct["Judgement"]
-    # Hammer has no crit sample here. Apply the Holy spell crit chance and a 1.5x crit.
+    # Hammer of Wrath crits on the Holy spell crit chance for twice the damage: 8 crits in 68 casts, all at 2.0
+    # times (docs/parser-validation.md, "Touch of the Grave and Hammer of Wrath").
     holy_crit = c["HOLY_CRIT"] if c.get("HOLY_CRIT") is not None else c["CRIT"] + c["INT"] / a["INT_PER_SPELL_CRIT"]
     evidence = dict(crusader_power=crusader_power, conditional_block=conditional_block, holy_threat=holy,
-                    execute_multiplier=holy * (1 - max(0.0, a["JUDGE_MISS"]) / 100) * (1 + 0.5 * holy_crit / 100),
+                    incoming=i0, talents=state["TALENTS"], assumptions=a,
+                    swings=i0["swings_out"], landing=i0["landing"], judge_landing=i0["judge_landing"],
+                    extra_swings=(i1["reck_per_s"] - i0["reck_per_s"]) / i1["hs_up"] if i1["hs_up"] else 0,
+                    execute_multiplier=holy * (1 - max(0.0, a["JUDGE_MISS"]) / 100) * (1 + holy_crit / 100),
                     base_block=i0["blocks_per_s"] / i0["swings_in_per_s"] if i0["swings_in_per_s"] else 0,
-                    white_threat_per_second=off["parts"]["white"],
+                    white_threat_per_second=melee(off),
                     refund_fraction=a["SS_REFUND"], passive_mana=c["MP5"] / 5,
-                    swing_threat=off["parts"]["white"] + off["parts"]["seal"],
+                    swing_threat=melee(off) + off["parts"]["seal"],
                     extra_refund_per_proc=extra_refund / procs if procs else 0,
                     shield_damage_threat_per_proc=on["parts"]["holy_shield"] / procs if procs else 0,
                     blocks_per_second=(i0["blocks_per_s"], i1["blocks_per_s"]),

@@ -1,11 +1,12 @@
 # Pull simulator
 
-`model/pull_sim.py` plays one pull as a sequence of timed events: each enemy's swings, your white swings, your
+[The combat rules](../../model/pull_rules.py) define the character, enemies, encounter, healer, hit tables,
+priority policy and result summaries. [The event loop](../../model/pull_sim.py) processes each enemy's swings, your white swings, your
 casts, Consecration's ticks, procs, absorbs and mana changes. Every outcome is rolled from the same hit tables and
 per-hit values the [stat-weight model](forever-prot-stat-weights.md) and
 [`ability_formulas.py`](../../model/ability_formulas.py) use. One run is one possible pull. Many runs give the mean
 and the spread of threat, damage taken and mana for one way of playing it.
-`pipeline/pull_sim_report.py` builds the inputs from an export and writes the reports;
+`pipeline/pull_sim_report.py` builds the inputs from an export and writes the reports.
 [PC tools](../pc-tools.md#whole-pulls-simulated-pull_sim_reportpy) lists its flags.
 
 The stat-weight model works with rates averaged over a pull, and `rotation_search.py` schedules casts against those
@@ -19,7 +20,7 @@ own threat.
 |---|---|---|
 | Enemy swings | One roll per swing: miss, dodge, parry, block, crit, crushing blow, hit. Dodge, parry and block are the sheet's plus 0.2 points per level you are above the enemy. | Classic table; the model's |
 | Swings from behind | A share of the enemies' swings (`Encounter.behind_share`, the export's `FIGHT.BEHIND`, 0.14 in the model) comes from outside your front 180 degrees. Such a swing can miss, crit or crush and is never dodged, parried or blocked. Each enemy has its own random stream for this, so the other rolls stay the same at any share. | Measured ([parser validation](../parser-validation.md#enemy-swings-from-behind-2026-12-11)) |
-| Armor | armor / (armor + 400 + 85 x attacker level), both ways. Improved Righteous Fury takes 12% off, Iron Creed 2% per rank for 6 s after a Holy Strike. | Measured ([parser validation](../parser-validation.md)) |
+| Armor | armor / (armor + 400 + 85 x attacker level), both ways. Improved Righteous Fury takes 12% off, Iron Creed 2% per rank for 6 s after a Holy Strike. Validation uses the rank before the pull when known. | [Iron Creed measurements](../parser-validation.md#iron-creed-by-saved-rank-14-december-2026) support ranks 1 and 2. Rank 3 is an extrapolation. |
 | Holy Shield | 4 charges for 10 s, 30 points of block against enemies in front of you. Each block uses a charge and deals Holy damage. | Tooltip; logs |
 | Redoubt | 10% on every swing at you, avoided ones too; 30 points of block against enemies in front of you for 5 blocks or 10 s. | Tooltip; measured |
 | Reckoning | A stored attack on a block (1.5 s between two) or a crit taken, at most 4. All land with your next swing, each with its own seal hit. | Tooltip; measured |
@@ -27,14 +28,25 @@ own threat.
 | Mithril Shield Spike | Once on every block, also one that left no damage. | Measured |
 | Retribution Aura | Once on every swing that dealt damage to you; never on a swing a block or an absorb took whole. | Measured |
 | Seal of Fury | A Holy hit with every landed white swing. | Tooltip; logs |
-| Light's Fury | An absorb of 88% of the latest Seal of Fury hit. A new seal hit replaces what is left. It lasts 10 s. | Measured |
+| Light's Fury | Each landed seal replaces the remaining pool for 10 s. The default is the full hit. Replays estimate dungeon scaling from earlier pulls at the same target level. | Seal tooltip and paired aura amounts |
+| Templar's Bulwark | Maximum HP for 8 s. Light's Fury absorbs first. With Sacred Duty rank 2, cooldown is 240 s and Forbearance lasts 50 s. | Spell and talent tooltips, native absorb rows |
 | Your white swings | One roll: miss, dodge, parry, glancing, crit, hit. The enemy's level adds 0.04% crit per point of skill difference. A parry by either side takes 40% of the swing time off the parrying side's next swing. | Classic rules; measured crit |
 | Holy Strike | 43% of weapon damage with attack power at a 2.4 s swing, plus the rank's Holy part. Judgement of the Crusader adds 42.9% of its value. | Measured |
 | Judgement | Off the global cooldown. Seal of Fury's deals damage on the enemy with the least of your threat; Seal of the Crusader's puts the debuff on the kill target. | Spellbook |
 | Global cooldown | 1.5 s, shortened by haste in the proportion haste shortens your swing time: 1.30 s at 15% haste. A swing slower than the weapon's does not lengthen it. | Measured |
+| Touch of the Grave | 20% for each swing, Holy Strike, damaging Judgement and Hammer of Wrath, at most once in 15 s: Shadow damage of 4% of maximum health. The 5% heal is recorded and not counted in damage taken. | Tooltip; measured ([parser validation](../parser-validation.md#touch-of-the-grave-and-hammer-of-wrath-13-december-2026)) |
+| Dual wielding enemy | Misses 19 points more often. The creature kinds come from the recorded misses (`pipeline/enemy_profiles.py`); a kind with too few swings counts as one weapon. | Classic's rule; measured ([parser validation](../parser-validation.md#dual-wielding-enemies)) |
+| Hammer of Wrath | Only on your target at or below 20% health, where enemy health is tracked. A 1 s cast, shortened by haste. Nothing is dodged, parried or blocked during it and the swing timer starts again at its end. 286 to 314 plus 3/7 of spell power, crits x2. | Tooltip; measured |
 | Consecration | 8 ticks, one a second. The first four enemies take the full tick, the rest the small one. Crits are x1.5. | Measured |
-| Mana | Costs, refunds, MP5 at all times, Spirit regeneration from 5 s after the last cost. | Sheet; five-second rule |
+| Mana | Costs, refunds, MP5 at all times, Spirit regeneration from 5 s after the last cost, with 0.40 s of Spirit credited when the rule ends. | Sheet; five-second rule; logs (SPIRIT_LEAD) |
 | Threat | Damage x 1.8 with Righteous Fury, and x 1.9 more for Holy. Holy Shield x 1.2. Kept per enemy. | Measured |
+| Righteous Fury changes | The player aura's application or removal changes threat multipliers and Improved Righteous Fury for subsequent swings, including those with recorded armor. | Native aura events. Hits at the same timestamp use the new state. Losing the aura is assumed to end Iron Creed. |
+| Recorded self-healing | Apply gross healing to the simulated health deficit at the logged time, up to maximum health. A dead player receives no healing. | Player-to-self heal events for the spells and consumables in `rotation_observations.SELF_HEALS`. See [self-heal replays](../parser-validation.md#recorded-self-healing-14-december-2026). |
+| Maximum health in validation | Keep the player's health percentage when maximum health increases by 15 or 30. Use the first reading of each new cap for its time. | [Ogre Dominance measurements](../parser-validation.md#maximum-health-during-recorded-pulls-14-december-2026). The exact transition time between readings is unknown. |
+| Krol'dok Resolve in validation | Simulated melee blocks and recorded special blocks share a one-second cooldown. Heal against the current deficit after the hit. The preceding snapshot must show the four-piece set. | [Cooldown and measured zones](../parser-validation.md#kroldok-resolve-cooldown-14-december-2026). The cooldown starts ready on each pull. |
+| Ogre Dominance in validation | Start with recorded charges. Direct physical hits including blocks and absorbs can add a stack every three seconds. Each trigger resets the 30-second timer even at 20 stacks. | [Trigger counts and comparison](../parser-validation.md#ogre-dominance-triggers-14-december-2026). Compare Stamina separately to avoid adding it to the recorded health twice. |
+| Hammer of Justice | An active stun removes enemy dodge and parry. For generated swings only, an attack due during the stun waits until release. Recorded swings retain their timestamps. | [Hammer of Justice checks](../parser-validation.md#hammer-of-justice-14-december-2026). Extending the white swing result to Holy Strike is an assumption. |
+| Group healer | Optional (`Encounter.healer`, a `Healer`). It starts a direct heal when the health it expects to be missing when the heal lands (missing now plus the last 3 s of damage taken over the 2.5 s cast) reaches a drawn threshold, and lands a drawn share of your maximum health. It puts Renew on you (5 ticks 3 s apart, 14.5% of maximum health) when the missing share reaches another drawn threshold and none is running, on 41% of the chances. With a healer a run tracks your health and reports the lowest health and the healer's mana as a share of its pool. Nothing in the advice uses it yet. | Fitted on 848 pulls with a healer (`pipeline/incoming_healing.py`, `GROUP_HEALER`); held-out check in [parser validation](../parser-validation.md#healing-received-from-the-group-14-december-2026) |
 | Time without melee | Enemies still arriving, a change of target, and movement. Your swing timer runs on while you move, so moving for a share of the pull costs a smaller share of swings. | Game rule |
 
 A run uses separate random streams for each enemy's swings, for your attacks and for timing. Two ways of playing
@@ -46,39 +58,27 @@ the same seed meet the same enemy rolls, so their difference carries less chance
 decide: which enemies were there, their levels, armor, arrival and death, the times of their swings and the size of
 their hits before armor, your casts and their times, the stretches without your melee, the size of your white
 swings before armor, who stood in Consecration, and mana from outside (totems, potions). It simulates every hit,
-miss, crit, block, proc, absorb and refund, 300 times, and compares the totals with the log.
+miss, crit, block, proc, absorb and refund, 200 times by default, and compares the totals with the log.
+The optional `--swing-check` fixes recorded outcomes to isolate mitigation. Full absorbs
+establish contact even when the log cannot identify a block. This replay includes effects
+through the last recorded event, even after all enemies have died.
 
-Zul'Farrak, 9 December, level 47 against levels 44 to 47, 17 pulls, 96 enemies, 743 s of combat:
+The log attributes each absorb to a spell. For non-melee damage the replay adds the two shield amounts
+back to the damage received, then applies the simulated shields at that time. It keeps the effects of
+other mitigation fixed. The replay restores pools still active at the start from earlier grants and
+payments. The report checks ending mana again with the recorded block refunds to isolate the effects
+of rolling different blocks. See [shield and mana validation](../parser-validation.md#shield-events-mana-and-joint-search-13-december-2026).
 
-| Measure | Log | Simulated | Difference in total | Typical error of one pull |
-|---|---:|---:|---:|---:|
-| Modeled threat | 258,913 | 261,385 | +1.0% | 3.6% |
-| Damage dealt | 112,630 | 114,741 | +1.9% | 3.9% |
-| Melee damage taken | 57,039 | 56,286 | -1.3% | 12.3% |
-| Blocks | 244 | 256 | +5.0% | 17.3% |
-| Your white swings | 429 | 431 | +0.4% | 3.0% |
-| Shield Specialization refunds | 109 | 110 | +1.0% | 10.6% |
-| Mana at the end, summed over pulls | 8,793 | 8,775 | -0.2% | 10.3% |
+Priority simulations reconsider a spell at the first instant that passive mana income can cover its price
+and reserve. The calculation splits the interval at the end of the five-second rule. A refund, an intervening
+cast or another event causes a new calculation. This models continuous income. The game can pay in ticks.
 
-The log's value is inside the simulated 5-95% range in 88% of the pulls for threat, 82% for damage taken and 94%
-for ending mana; 90% is what a correct simulator gives. [Parser validation](../parser-validation.md#pull-simulator-against-the-logs-2026-12-11)
-has every measure, the second dungeon and the rules measured for this.
+## Comparing equipment and orders together
 
-Known differences:
-
-- Enemies dodge and parry less than the sheet says: 43 dodges and 53 parries in 888 swings, where the simulator
-  gives 63 and 66. With fewer swings avoided the log also has fewer blocks than simulated (244 against 256). The
-  table was simulated without the rule for swings from behind: 19% of the Zul'Farrak swings came from behind,
-  and those are never dodged, parried or blocked.
-- Light's Fury absorbs 13% more in the log than simulated.
-- Your white swings deal 4.7% more damage than in the log at the same number of swings.
-- Wailing Caverns at level 48 against level 20 enemies is 4.7% low on threat. Two of its pulls ran at a faster
-  swing than the sheet's from an effect that is not identified, and blocks so far below your level are 16% more
-  frequent than simulated.
-
-Not modeled: Hammer of Wrath, Exorcism and other casts outside the rotation (a replay charges their mana and
-nothing else), spell damage from enemies in a described pull, resists, the group's healing unless given, and
-Windfury Totem (a replay repeats its logged attacks).
+[Joint search](../pc-tools.md#joint-equipment-and-rotation-comparison-joint_searchpy) evaluates each
+supported loadout and order with the same event simulator. It holds the encounter fixed across swaps
+and can compare a ready Bulwark with saving it. The ordinary addon tables still use the cumulative
+rotation search and the gear rate model with sampled block responses.
 
 ## Priority orders
 
@@ -103,12 +103,14 @@ follows your level and the situation without a recording.
 `--advise --addon-data FILE` writes the picks in the format of `RotationData.lua`. The background refresh
 (`fpl_refresh.py`) still builds that file with `rotation_report.py`.
 
-## Limits of the advice
+## Limits of the fixed-duration comparison
 
 - The top orders are usually within 0.5% of each other in threat. The differences that matter are the first one
   or two entries and whether Holy Shield's mana is kept.
 - The recorded pulls set the enemies' lifetimes. An order that deals more damage does not shorten the pull.
 - Damage taken counts melee swings and, in a replay, the logged spell damage. Holy Shield's value against a
   described pull's casters is not counted.
-- One Zul'Farrak run is the only at-level validation so far. Each further dungeon export can be checked with
-  `--validate`.
+- The [validation record](../parser-validation.md) includes several zones and levels.
+  Estimates against low-level enemies do not establish accuracy against at-level bosses.
+  The cumulative priority checks and the offline Exorcism comparison also run encounters
+  with finite enemy health where the log supports them.

@@ -49,7 +49,6 @@ def report(cache, cands, level, source):
     """Markdown table of each candidate's score per encounter profile, in Stamina equivalents against the worn item it
     would replace, with what the score leaves out."""
     profiles = cache["profiles"]
-    by_name = {c["name"]: c for c in cands}
     rows = [f"# Pre-scored items: {source}", "",
             f"Scored against your gear at level {cache['level']} (snapshot #{cache['snapshot_id']}), with the "
             f"{cache['zone']} encounter profiles. Positive values favor the item, in Stamina equivalents, against "
@@ -66,7 +65,7 @@ def report(cache, cands, level, source):
                 cells.append("—")
                 continue
             old = cache["equipped"].get(s["slot"])
-            cells.append(f"{s['delta']:+.1f} ({old['name'] if old else 'empty'})")
+            cells.append(f"{s['delta']:+.1f} ({old['name'] if old else 'empty'})" + bis.scenario_totals(s, s["delta"]))
             notes.extend(s["caveats"])
         req = c.get("req_level")
         lvl = f"{req}" + (" (not yet)" if req and req > level else "")
@@ -136,6 +135,7 @@ def main(argv=None):
     ap.add_argument("--inputs", type=Path, required=True, help="a single-dungeon fpl_export.py model JSON")
     ap.add_argument("--items", type=Path, required=True, help="candidate list (config/candidates/*.yaml)")
     ap.add_argument("--sv", type=Path, help="override the export's SavedVariables path")
+    bis.history_argument(ap)
     ap.add_argument("--report", type=Path, help="write the table here as well as printing it")
     args = ap.parse_args(argv)
     spec = yaml.safe_load(args.items.read_text(encoding="utf-8"))
@@ -144,7 +144,7 @@ def main(argv=None):
     db = fe.load_sv(args.sv or data.get("saved_variables") or consts["paths"]["saved_variables"])
     spike = model_modes.merged(fe.load_model(), data, "buff_independent")[0]["ASSUMPTIONS"]["SPIKE_PER_BLOCK"]
     cands = records(spec, spike) if spec.get("items") else []
-    cache = bis.build(data, db, consts, extra_bags=cands)
+    cache = bis.build(data, db, consts, extra_bags=cands, **bis.gear_inputs(data, db, consts, args.history))
     text = report(cache, cands, cache["level"], spec.get("source", args.items.stem))
     text += enhancement_table(cache, enhancements(cache, spec, (data.get("items") or {}).get("equipped") or []))
     if args.report:

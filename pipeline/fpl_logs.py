@@ -19,6 +19,31 @@ import parse_combatlog as pc
 LOG_NAME = re.compile(r"(?:Archive-)?WoWCombatLog-(\d{2})(\d{2})(\d{2})_(\d{2})(\d{2})(\d{2})\.txt", re.I)
 
 
+def boss_sample_exclusion(pull):
+    """Separate whole-pull replays from single-boss timing and spending samples."""
+    encounters = pull.get("_boss_encounters") or []
+    if not encounters:
+        return None
+    if len(encounters) != 1:
+        return "Multiple encounters"
+    encounter = encounters[0]
+    if not encounter.get("kill"):
+        return "No confirmed boss kill"
+    if pull.get("n_attackers", 0) > 1:
+        return "Boss with adds"
+    end, kill = pull.get("t_end"), encounter.get("t_end")
+    if end is None or kill is None:
+        return "Missing encounter boundary"
+    if abs(end - kill) > .5:
+        return "Pull and kill ended apart"
+    return None
+
+
+def boss_names(encounter):
+    """Forever uses different encounter and creature names for NPC 6243."""
+    return {"Geilhast", "Gelihast"} if encounter in ("Geilhast", "Gelihast") else {encounter}
+
+
 def archived_log_end(path):
     """Read backward from the final event because archive copies share a copy-time mtime."""
     with open(path, "rb") as fh:

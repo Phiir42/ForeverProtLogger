@@ -3,6 +3,7 @@ gear model, and the Zul'Farrak comparison when the local exports exist."""
 import json
 from pathlib import Path
 import unittest
+import tempfile
 
 import local_data
 
@@ -13,6 +14,203 @@ from test_model_modes import inputs_file, m
 
 
 class RotationComparison(unittest.TestCase):
+    def test_inconsistent_cumulative_order_cannot_replace_the_installed_table(self):
+        result = dict(cumulative=dict(bands={"5+ attackers": dict(faults=["dropping Consecration lowers damage"])}))
+        with self.assertRaisesRegex(ValueError, r"consistency check failed for 5\+ attackers.*Consecration"):
+            rr.addon_data(result, {}, {})
+
+    def test_spacing_trials_hold_the_shared_priority_fixed(self):
+        from unittest.mock import patch
+        rules = rr.RotationRules(100, {"A": rr.Action(10, cooldown=8, gcd=False, threat=20),
+                                       "B": rr.Action(40, cooldown=8, threat=80, prevention=10)})
+        casts = [(0, "B")]
+        pull = rr.Pull(1, "test", .4, 100, rules, {}, casts, [], rr.replay(rules, .4, 100, casts))
+        with patch.object(rr, "priorities", return_value=[(["A", "B"], False)]):
+            profile = rr.compare_profile([pull], 1, .5)
+        self.assertEqual(profile["pulls"][0]["policy"]["threat"], 100)
+        early, late = profile["spacing_trials"]
+        self.assertTrue(early["meets_floor"])
+        self.assertFalse(late["meets_floor"])
+        self.assertEqual((early["ms"], early["threat"], early["casts"]), (250, 100, 2))
+        self.assertEqual((late["ms"], late["threat"], late["mana_delta"]), (500, 20, 40))
+        self.assertEqual(late["held"], [])
+        self.assertIn("0/1 | — | — | — |", rr.spacing_comparison([late], 1)[-1])
+
+    def test_spacing_holdout_selects_both_orders_without_test_pull(self):
+        from unittest.mock import patch
+        pulls = []
+        for i, (a, b) in enumerate(((10, 100), (80, 20))):
+            rules = rr.RotationRules(100, {"A": rr.Action(10, cooldown=8, gcd=False, threat=a),
+                                           "B": rr.Action(40, cooldown=8, threat=b)})
+            pulls.append(rr.Pull(i, "test", .4, 100, rules, {}, [], [], rr.replay(rules, .4, 100, [])))
+        with patch.object(rr, "priorities", return_value=[(["A", "B"], False), (["B", "A"], False)]):
+            early, late = rr.compare_profile(pulls, 1, .5)["spacing_trials"]
+        self.assertEqual(early["threat"], 210)
+        self.assertEqual(late["threat"], 90)
+        self.assertEqual(late["fitted"]["threat"], 120)
+        self.assertEqual([(h["base"], h["fitted"]) for h in late["held"]], [(10, 10), (80, 20)])
+        self.assertIn("+33.3% | 2/2 | -66.7% | 2 → 2 | -15.0", rr.spacing_comparison([late], 2)[-1])
+
+    def test_timed_search_keeps_the_best_priority_per_pull_without_changing_shared_order(self):
+        from unittest.mock import patch
+        fast, slow = "Early", "Late"
+        pulls = []
+        for index, (a, b) in enumerate(((100, 10), (10, 80))):
+            rules = rr.RotationRules(100, {fast: rr.Action(100, threat=a), slow: rr.Action(100, threat=b)})
+            pulls.append(rr.Pull(index, "test", 1, 100, rules, {}, [], [], rr.replay(rules, 1, 100, [])))
+        def limited(*args, incumbent, **kwargs):
+            return incumbent
+        with patch.object(rr, "priorities", return_value=[([fast], False), ([slow], False)]), \
+                patch.object(rr, "optimize", side_effect=limited):
+            profile = rr.compare_profile(pulls, 1, .5)
+        self.assertEqual(profile["priority"], [fast])
+        self.assertEqual([r["search"]["threat"] for r in profile["pulls"]], [100, 80])
+        self.assertEqual([r["holdout"]["threat"] for r in profile["pulls"]], [10, 10])
+
+    def test_incumbent_respects_prevention_tolerance_and_rejects_illegal_casts(self):
+        from dataclasses import replace
+        rules = rr.RotationRules(100, {"A": rr.Action(10)})
+        base = replace(rr.replay(rules, 1, 100, []), prevented=20)
+        better = replace(base, threat=100, prevented=20 - 1e-12)
+        self.assertIs(rr.best_incumbent(base, better, 20), better)
+        self.assertIs(rr.best_incumbent(base, replace(better, prevented=19), 20), base)
+        self.assertIs(rr.best_incumbent(base, replace(better, issues=("mana",)), 20), base)
+
+    def test_opening_payment_at_zero_preserves_full_spirit_delay(self):
+        carry = dict(last_casts={}, cooldowns={}, gcd=0, auras=[])
+        trace = dict(length=5, targets={}, carry_in=carry, mana_changes=[], incoming=[], melee=[])
+        for last, delay in ((None, 0), (-6, 0), (-2, 3), (0, 5)):
+            carry["last_spend"] = last
+            settings, _, _ = rr.opening(trace, .1)
+            self.assertEqual(settings["initial_spirit_delay"], delay)
+
+    def test_carried_judgement_requires_the_same_single_target(self):
+        enemy = dict(first=0, last=5, death=None, health=[])
+        carry = dict(last_casts={}, cooldowns={}, gcd=0, last_spend=None, auras=[
+            dict(name="Judgement of Wisdom", target="old", remaining=35),
+            dict(name="Judgement of the Crusader", target="current", remaining=25),
+            dict(name="Judgement of the Crusader", target="old", remaining=31),
+            dict(name="Holy Shield", target="player", remaining=4)])
+        trace = dict(length=5, targets={"current":enemy}, carry_in=carry, mana_changes=[], incoming=[], melee=[])
+        settings, _, _ = rr.opening(trace, .1)
+        self.assertEqual(settings["initial_crusader_remaining"], 25)
+        self.assertEqual(settings["initial_wisdom_remaining"], 0)
+        self.assertEqual(settings["initial_shield_remaining"], 4)
+        trace["targets"]["old"] = enemy
+        settings, _, _ = rr.opening(trace, .1)
+        self.assertEqual(settings["initial_crusader_remaining"], 0)
+        self.assertEqual(settings["initial_wisdom_remaining"], 0)
+
+    def test_pull_haste_resolves_default_gcd_for_eligible_spells(self):
+        rank = "Consecration (Rank 1)"
+        base = {rank: rr.Action(10, 8, family=rr.GROUND), rr.STRIKE: rr.Action(10, 8)}
+        actions = rr.pull_actions(base, 1.15)
+        rules = rr.RotationRules(100, actions)
+        result = rr.run_priority(rules, 1.4, 100, [rank, rr.STRIKE])
+        self.assertEqual(result.casts, ((0, rank), (1.5 / 1.15, rr.STRIKE)))
+        self.assertEqual(actions[rr.STRIKE], base[rr.STRIKE])
+        self.assertEqual(rr.pull_actions(base, None), base)
+
+    def test_pull_haste_applies_to_the_previous_spell_including_lower_ranks(self):
+        rank = "Consecration (Rank 1)"
+        base = {n: rr.Action(cost=0, gcd=1.5, cooldown=8) for n in
+                (rr.GROUND, rr.SHIELD, rr.STRIKE, rr.FURY, rr.CRUSADER, rr.WISDOM, "Righteous Fury", "Blessing of Kings")}
+        base[rank] = rr.Action(cost=0, gcd=1.5, family=rr.GROUND, cooldown=8)
+        base[rr.HAMMER] = rr.Action(cost=0, gcd=1, cast_time=0.87)
+        base[rr.JUDGE] = rr.Action(cost=0, gcd=False)
+        actions = rr.pull_actions(base, 1.15)
+        for name in (rank, rr.GROUND, rr.SHIELD, rr.FURY, rr.CRUSADER, rr.WISDOM, "Righteous Fury", "Blessing of Kings"):
+            self.assertAlmostEqual(actions[name].gcd, 1.5 / 1.15)
+            self.assertEqual(actions[name].cooldown, 8)
+        for name in (rr.STRIKE, rr.HAMMER, rr.JUDGE):
+            self.assertEqual(actions[name], base[name])
+        for haste in (None, 1, 1.2):
+            self.assertEqual(rr.pull_actions(base, haste), base)
+        rules = rr.RotationRules(max_mana=100, actions=actions)
+        result = rr.replay(rules, 4, 100, [(0, rank), (1.31, rr.STRIKE), (2.62, rr.SHIELD)])
+        self.assertEqual(result.issues, ((2.62, rr.SHIELD, "global cooldown"),))
+
+    def test_objective_priorities_trade_damage_for_mana(self):
+        actions = {rr.STRIKE: rr.Action(cost=10, threat=200, cooldown=10),
+                   rr.GROUND: rr.Action(cost=80, cooldown=8)}
+        rules = rr.RotationRules(max_mana=100, actions=actions, consecration_primary_threat_per_tick=2,
+                                 consecration_extra_threat_per_tick=0, consecration_threat_per_tick=2)
+        evidence = dict(holy_threat=2, talents=dict(HSTRIKE_THREAT=1), assumptions=dict(HS_THREAT=1.2),
+                        shield_damage_threat_per_proc=0)
+        plans = rr.objective_plans(rules, evidence, 6, 1)
+        self.assertIn(rr.GROUND, plans["speed"]["priority"])
+        self.assertNotIn(rr.GROUND, plans["sustain"]["priority"])
+        self.assertEqual(plans["sustain"]["damage"], 100)
+        self.assertLess(plans["sustain"]["spend"], plans["speed"]["spend"])
+
+    def test_sustain_compares_lower_ranks_in_damage_units(self):
+        rank = "Consecration (Rank 1)"
+        actions = {rr.GROUND: rr.Action(80, cooldown=8),
+                   rank: rr.Action(30, cooldown=8, family=rr.GROUND, ground_primary_threat_per_tick=19,
+                                   ground_extra_threat_per_tick=4)}
+        rules = rr.RotationRules(100, actions, consecration_primary_threat_per_tick=20,
+                                 consecration_extra_threat_per_tick=4)
+        evidence = dict(holy_threat=2, talents=dict(HSTRIKE_THREAT=1), assumptions=dict(HS_THREAT=1.2),
+                        shield_damage_threat_per_proc=0)
+        plans = rr.objective_plans(rules, evidence, 6, 5)
+        self.assertEqual(plans["speed"]["damage"], 252)
+        self.assertNotIn("ground_rank", plans["speed"])
+        self.assertEqual(plans["sustain"]["damage"], 240)
+        self.assertEqual(plans["sustain"]["spend"], 30)
+        self.assertEqual(plans["sustain"]["ground_rank"], 1)
+        self.assertEqual(plans["sustain"]["priority"], [rr.GROUND])
+
+    def test_enemy_history_is_character_zone_and_capacity_specific(self):
+        row = dict(zone="BFD", cap=2000, mana=1500, end=1000, damage=45,
+                   enemies=[dict(name="Ghamoo-ra", id=4887, life=30)])
+        rows = [row, row, row, dict(row, cap=700), dict(row, zone="Other"), dict(row, enemies=row["enemies"]*2)]
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "history.json"
+            path.write_text(json.dumps(dict(version=3, guid="A", sessions={"one": dict(rows=rows)})))
+            self.assertEqual(rr.enemy_history(path, "B", 2000), {})
+            history = rr.enemy_history(path, "A", 2000)
+            self.assertEqual(list(history), ["BFD"])
+            self.assertEqual(history["BFD"][4887]["samples"], 3)
+            self.assertEqual(history["BFD"][4887]["fraction"], .25)
+
+    def test_opener_uses_isolated_lifetime_only_for_one_known_boss(self):
+        profile = dict(npcs=[6243], pulls=[dict(duration=101), dict(duration=29)])
+        enemies = {6243: dict(seconds=26), 4887: dict(seconds=35)}
+        self.assertEqual(rr.opener_seconds(profile, enemies, 45), 26)
+        self.assertEqual(rr.opener_seconds(profile, {}, 45), 65)
+        self.assertEqual(rr.opener_seconds(dict(profile, npcs=[6243, 4887]), enemies, 45), 65)
+        self.assertEqual(rr.opener_seconds(dict(pulls=[]), enemies, 45), 45)
+
+    def test_boss_forecasts_use_only_kills_that_end_the_pull(self):
+        end = dict(kill=True, t_end=20)
+        native = dict(n_attackers=1, t_end=20.5, _boss_encounters=[end])
+        self.assertIsNone(rr.boss_sample_exclusion(native))
+        self.assertIsNone(rr.boss_sample_exclusion(dict(n_attackers=4)))
+        for change in [dict(n_attackers=2), dict(t_end=20.501), dict(t_end=19),
+                       dict(_boss_encounters=[end, end]), dict(_boss_encounters=[dict(kill=False)]),
+                       dict(_boss_encounters=[dict(kill=True)])]:
+            self.assertTrue(rr.boss_sample_exclusion(dict(native, **change)))
+        def row(seconds, spend, reason=None):
+            return dict(duration=seconds, start_mana=500, policy=dict(ending_mana=500-spend, issues=[]),
+                        boss_exclusion=reason)
+        boss = dict(priority=[], reserve=False, pulls=[row(20, 100), row(26, 140), row(101, 400, "Boss with adds")])
+        result = dict(zone="Test", level=48, combat_levels=[48], snapshot=1, profiles={"Boss":boss})
+        self.assertEqual(rr.encounter_durations(result), {"Boss":23})
+        self.assertEqual(rr.opener_seconds(boss, {}, 45), 23)
+        table = rr.addon_data(result, dict(character=dict(guid="player")), {})
+        entry = table["profiles"][0]
+        self.assertEqual((entry["seconds"], entry["spend"], entry["pulls"]), (23, 120, 3))
+        boss["pulls"] = boss["pulls"][2:]
+        self.assertEqual(rr.opener_seconds(boss, {}, 45), 45)
+        self.assertNotIn("spend", rr.addon_data(result, dict(character=dict(guid="player")), {})["profiles"][0])
+
+    def test_boss_identity_excludes_adds(self):
+        native = dict(_boss_encounters=[dict(name="Geilhast", encounter_id=2914)],
+                      attackers={"boss": dict(name="Gelihast", npc_id=6243),
+                                 "add": dict(name="Blindlight Muckdweller", npc_id=4819)})
+        self.assertEqual(rr.boss_identity("Geilhast", [(None, native)]),
+                         dict(encounters=[2914], npcs=[6243], aliases=["Geilhast", "Gelihast"]))
+
     def test_addon_data_names_profiles_and_their_timers(self):
         result = dict(zone="Zul'Farrak", level=48, snapshot=22, combat_levels=[47], profiles={
             "Gahz'rilla": dict(priority=[rr.CRUSADER, rr.JUDGE, rr.FURY], reserve=False, pulls=[{}]),
@@ -67,23 +265,44 @@ class RotationComparison(unittest.TestCase):
         self.assertTrue(0 < evidence["conditional_block"] < 1)
         self.assertGreater(fields["shield_prevention_per_proc"], 0)
 
+    def test_snapshot_matching_requires_both_whole_snapshots_in_one_save(self):
+        def snap(i):
+            return dict(id=i, hash=str(i), complete=True, header=dict(guid="A"))
+
+        with tempfile.TemporaryDirectory() as directory:
+            files = {}
+            for bad in [dict(slim=True), dict(header=dict(guid="B")), dict(hash="other"), dict(complete=False)]:
+                path = Path(directory) / str(len(files))
+                path.touch()
+                files[path] = dict(snapshots=[snap(1), {**snap(2), **bad}])
+            second = Path(directory) / "second"
+            second.touch()
+            files[second] = dict(snapshots=[snap(2)])
+            wanted = [snap(1), snap(2)]
+            self.assertIsNone(local_data.matching_save(files, wanted, "A", files.get))
+            files[second] = dict(snapshots=wanted)
+            self.assertIs(local_data.matching_save(files, wanted, "A", files.get), files[second])
+
     def test_real_zulfarrak_rotation_comparison_when_local_exports_exist(self):
         current = ROOT / "inputs" / "fpl_rotation_level48_zulfarrak.json"
         reference = ROOT / "inputs" / "fpl_inputs_zulfarrak_2026-12-09.json"
         c = rr.gear.fe.load_constants()
-        sv = Path(local_data.saved_variables(c))
-        if not (current.is_file() and reference.is_file() and sv.is_file()):
-            self.skipTest("Local Zul'Farrak exports and SavedVariables required")
+        if not (current.is_file() and reference.is_file()):
+            self.skipTest("Local Zul'Farrak exports required")
         with current.open(encoding="utf-8") as fp, reference.open(encoding="utf-8") as other:
             data, ref = json.load(fp), json.load(other)
-        db = rr.gear.fe.load_sv(sv)
-        lost = local_data.slimmed(db, [data["snapshot"]["id"], ref["snapshot"]["id"]])
-        if lost:
-            self.skipTest(local_data.skip_message(lost))
+        wanted = [data["snapshot"], ref["snapshot"]]
+        db = local_data.matching_save(local_data.recording_paths(c), wanted, c["character"]["guid"], rr.gear.fe.load_sv)
+        if db is None:
+            self.skipTest("No local save has both complete Zul'Farrak snapshots with matching hashes and character")
         result = rr.analyze(data, db, c, None, 16, 0.5, ref)
         profiles = result["profiles"]
-        self.assertEqual([len(p["pulls"]) for p in profiles.values()], [1, 2, 5, 8])
-        self.assertEqual(rr.cast_counts(profiles["5+ attackers"]["pulls"], "actual")[rr.GROUND], 35)
+        self.assertEqual({name: len(p["pulls"]) for name, p in profiles.items()},
+                         {"Gahz'rilla": 1, "1 attacker": 2, "2-4 attackers": 4, "5+ attackers": 9})
+        # Two Scarabs with the neutral reaction flag attacked during pull 57.
+        large = profiles["5+ attackers"]["pulls"]
+        self.assertIn(57, [row["index"] for row in large])
+        self.assertEqual(rr.cast_counts(large, "actual")[rr.GROUND], 37)
         boss = profiles["Gahz'rilla"]["pulls"][0]
         self.assertEqual(rr.cast_counts([boss], "actual")[rr.JUDGE], 4)
         for profile in profiles.values():

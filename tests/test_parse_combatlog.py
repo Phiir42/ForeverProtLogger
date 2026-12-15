@@ -618,6 +618,17 @@ class HiddenBlocks(LogTest):
         (p,) = pulls
         return p
 
+    def test_an_opening_hit_keeps_the_reading_but_restores_pre_hit_health(self):
+        hit = self.special_blocked(1000).replace(",2000,2000,", ",1500,2000,")
+        p = self.outcomes(hit)
+        self.assertEqual(p["health"]["start"], 1590)
+        self.assertEqual(p["health"]["min"], 1500)
+        self.assertEqual(p["me_at_start"]["hp"], 1500)
+        lethal = hit.replace(",1500,2000,", ",0,2000,").replace(",90,200,-1,", ",90,200,30,")
+        self.assertEqual(self.outcomes(lethal)["health"]["start"], 60)
+        self.assertEqual(self.outcomes(self.special_blocked(1000))["health"]["start"], 2000)
+        self.assertIsNone(self.outcomes(self.blocked(1000))["health"]["start"])
+
     def test_a_spike_after_a_full_absorb_makes_it_a_block(self):
         p = self.outcomes(self.absorbed(1000), self.spike(1040))
         self.assertEqual(p["incoming_melee"]["none"], {"block_absorbed": 1})
@@ -697,6 +708,7 @@ class SwingsFromBehind(LogTest):
         self.assertEqual(arcs, {"front": {"hit": 2}, "behind": {}})
         p, arcs = self.arcs(self.me(1000), self.hit(1100, -3, 0), self.hit(1200, -0.5, -3, GUARD2))  # 180 and 99
         self.assertEqual(arcs, {"front": {}, "behind": {"hit": 2}})
+        self.assertEqual([side for _, side in p["_swing_sides"]], [True, True])
         self.assertEqual(p["incoming_melee"]["none"], {"hit": 2})
 
     def test_your_facing_turns_the_arc(self):
