@@ -24,8 +24,8 @@ import auction_prices
 import consumables as cs
 import fpl_export as fe
 import model_modes
-from rotation_theory import gear
 from generated import lua, write_atomic
+import recordings
 
 SCHEMA = 1
 EVENT_RUNS, EVENT_BEAM = 1, 1     # talent_events settings for the refresh, a build time judgement
@@ -164,7 +164,7 @@ def main():
         data = model_modes.load_inputs(args.inputs)
         consts = fe.load_constants()
         sv = args.sv or data.get("saved_variables") or consts["paths"]["saved_variables"]
-        snap, _, _ = gear.saved_character(data, fe.load_sv(sv), consts)
+        snap, _, _ = recordings.saved_character(data, fe.load_sv(sv), consts)
     except (ValueError, OSError, KeyError, fe.Stop) as exc:
         parser.exit(2, f"Cannot build the advice table: {exc!r}\n")
     guid, level = snap["header"]["guid"], fe.level_of(snap)

@@ -114,9 +114,9 @@ class Reset(unittest.TestCase):
         saved = row(1, 0, pull())["saved"]
         native = dict(health=dict(died=False), casts={})
         trace = dict(incoming_damage=[], carry_in=dict(last_spend=-6))
-        with patch.object(report.gear, "match_recordings", return_value=[(saved, native)]), \
-             patch.object(report.gear, "saved_character"), \
-             patch.object(report.gear, "encounter_groups", return_value=("Dungeon", [])), \
+        with patch.object(report.recordings, "match_recordings", return_value=[(saved, native)]), \
+             patch.object(report.recordings, "saved_character"), \
+             patch.object(report.recordings, "encounter_groups", return_value=("Dungeon", [])), \
              patch.object(report.rr, "replay_groups", return_value=[]), \
              patch.object(report.rr.observations, "extract_timelines", return_value={("run", 1): trace}), \
              patch.object(report, "describe", return_value="") as describe:

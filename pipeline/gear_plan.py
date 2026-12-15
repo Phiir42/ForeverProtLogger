@@ -18,6 +18,7 @@ import yaml
 
 import _paths  # noqa: F401  (model/ on the import path)
 import build_item_scores as bis
+import recordings
 import fpl_export as fe
 import model_modes
 import prescore_items
@@ -127,7 +128,7 @@ def plan_rows(cache, spec, cands, harder=None, set_slots=()):
     profile, the mean score from the `harder` cache, and whether it replaces a piece of a worn set."""
     rows = []
     for it, c in zip(spec["items"], cands):
-        key = bis.item_key(c["link"])
+        key = recordings.item_key(c["link"])
         entry = cache["items"].get(key)
         score = mean_score(entry["scores"], cache["profiles"]) if entry else None
         if score is None:

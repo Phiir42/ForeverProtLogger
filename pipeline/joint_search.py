@@ -4,7 +4,13 @@ from pathlib import Path
 from statistics import mean
 
 import gear_comparison as gc
-from gear_comparison import gear, history, ps, replay, rt
+import build_item_scores as gear
+import rotation_cumulative as history
+import pull_sim as ps
+import pull_sim_report as replay
+import rotation_theory as rt
+import fpl_export as fe
+import model_modes
 
 
 def scenario(sessions, level, band, enemy):
@@ -25,8 +31,8 @@ def scenario(sessions, level, band, enemy):
 
 def loadouts(ch, base, fight):
     """Use the inventory scorer for slot eligibility, unique items, enchants and set changes."""
-    inputs = gear.model_modes.merged(ch.model, ch.data, "buff_independent")[0]
-    options = gear.model_modes.evaluate_gear(ch.model, ch.data, inputs, [], general=False, options_only=True)
+    inputs = model_modes.merged(ch.model, ch.data, "buff_independent")[0]
+    options = model_modes.evaluate_gear(ch.model, ch.data, inputs, [], general=False, options_only=True)
     steps = ch.model.stat_steps(base.char, fight, base.talents, base.values)
     setups, skipped = {"Equipped": base}, []
     for opt in options:
@@ -174,9 +180,9 @@ def main():
     args = p.parse_args()
     if args.runs <= 0 or args.seed < 0 or not 0 <= args.rival_tps < float("inf"):
         p.error("Use positive runs and finite nonnegative rival threat")
-    cfg = gear.fe.load_constants()
-    data = gear.model_modes.load_inputs(args.inputs)
-    db = gear.fe.load_sv(data.get("saved_variables") or cfg["paths"]["saved_variables"])
+    cfg = fe.load_constants()
+    data = model_modes.load_inputs(args.inputs)
+    db = fe.load_sv(data.get("saved_variables") or cfg["paths"]["saved_variables"])
     ch = rt.Character(data, db, cfg)
     sessions = history.planning_sessions(args.history, cfg["character"]["guid"])
     try:

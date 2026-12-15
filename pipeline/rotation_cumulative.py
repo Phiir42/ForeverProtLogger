@@ -10,6 +10,9 @@ from statistics import median
 from pull_rules import BEHIND_PRIOR_SWINGS, band_behind, pull_behind
 from rotation_search import run_priority
 
+# The pull-size bands of trash pulls, by the number of enemies attacking you.
+PACKS = ("1 attacker", "2-4 attackers", "5+ attackers")
+
 FURY, CRUSADER = "Seal of Fury", "Seal of the Crusader"
 STRIKE, SHIELD, GROUND = "Holy Strike", "Holy Shield", "Consecration"
 JUDGE, SWIFT = "Judgement", "Swift Judgement"

@@ -8,8 +8,11 @@ import pull_sim_report as replay
 import rotation_cumulative as history
 import enemy_health
 import incoming_healing
+import live_encounters
+import fpl_export as fe
+import model_modes
 
-ps, gear, rt = replay.ps, replay.gear, replay.theory
+ps, rt = replay.ps, replay.theory
 
 
 def changed(setup, delta, step):
@@ -35,28 +38,14 @@ def changed(setup, delta, step):
                    table=ps.formula_table(c["LEVEL"], c["HIT"], c["CRIT"], c["EXP"]))
 
 
-def calibrated(setup, summary):
-    light = summary.get("light") or {}
-    return replace(setup, lf_share=light["share"]) if light.get("share") is not None else setup
-
-
-def dynamic_case(setup, fight, shape, rival=0, *, melee_only=False):
-    """Use identical initial resources and movement assumptions for joint and marginal comparisons."""
-    _, template, start = replay.described_pull(setup, fight, shape["mobs"], shape["seconds"],
-                                                shape["start"], first_death=1)
-    enc = enemy_health.encounter(template, shape, fight, rival, melee_only=melee_only)
-    # Unattributed DPS is an export average. It cannot identify the target or killing blow.
-    return replace(setup, values=dict(setup.values, CONST_DPS=0)), enc, start
-
-
 def block_measurement(ch, base, fight, summary, choice, runs):
     """Collect blocked swings using the cumulative order, duration, living count and starting mana."""
     samples = []
-    base = calibrated(base, summary)
+    base = enemy_health.calibrated(base, summary)
     policy = replay.policy_for(choice["priority"], choice["reserve"], base.spells)
     for i, shape in enumerate(summary["shapes"]):
         if "roster" in shape:
-            sheet, enc, start = dynamic_case(base, dict(fight, **summary["fight"]), shape)
+            sheet, enc, start = enemy_health.dynamic_case(base, dict(fight, **summary["fight"]), shape)
         else:
             sheet, enc, start = replay.described_pull(base, fight, shape["mobs"], shape["seconds"], shape["start"],
                                                       first_death=1)
@@ -99,7 +88,7 @@ def compare(ch, summary, choice, runs, use_blocks=False, controls=(), percent_st
                  BEHIND=0.08 if summary["mobs"] == 1 else ch.model.FIGHT["BEHIND"])
     for school in ch.model.RES_SCHOOLS:
         fight["MAG_" + school] = 0
-    base = calibrated(replay.event_setup(ch, fight), summary)
+    base = enemy_health.calibrated(replay.event_setup(ch, fight), summary)
     base = replace(base, values=dict(base.values, KROLDOK_HEAL_PER_BLOCK=0, STACKING_STA=0))
     if "no-absorb" in controls:
         base = replace(base, lf_share=0.0)
@@ -125,7 +114,7 @@ def compare(ch, summary, choice, runs, use_blocks=False, controls=(), percent_st
         for name, setup in setups.items():
             for j, key in enumerate(("net_dtps", "threat", "dps")):
                 rate[name][j] += rows[name][key] * length
-            setup, enc, initial = dynamic_case(setup, fight, shape, melee_only=True)
+            setup, enc, initial = enemy_health.dynamic_case(setup, fight, shape, melee_only=True)
             if "fixed-length" in controls:
                 enc = fixed_length(enc)
             if choice["crusader"]:
@@ -158,36 +147,6 @@ def compare(ch, summary, choice, runs, use_blocks=False, controls=(), percent_st
 BLOCK_RUNS = 40
 
 
-def rotation_orders(ch, sessions, installed=None):
-    """Preserve both the cumulative comparison and the independent event check for the report. `installed` holds
-    the orders of the table built before (live_encounters.installed_orders)."""
-    level = ch.char["LEVEL"]
-
-    def rules(mobs, enemy):
-        fight = {k: ch.fight[k] for k in rt.FIGHT_KEYS}
-        fight.update(enemy, N_MOBS=mobs, T_PULL=30, MOB_ARMOR=rt.af.mob_armor(enemy["MOB_LVL"]))
-        r = rt.rules_for(ch, ch.formula_data(fight), fight, haste=rt.typical_haste(ch.data))[0]
-        return replace(r, wisdom=None, actions={k: v for k, v in r.actions.items() if k != "Seal of Wisdom"})
-
-    import live_encounters
-    cumulative = history.build(sessions, level, rules)
-    live_encounters.refine(ch, sessions, cumulative, installed)
-    return cumulative
-
-
-def orders(ch, sessions, cumulative=None):
-    import live_encounters
-    level = ch.char["LEVEL"]
-    weighted = history.weigh(sessions, level)
-    summaries = history.summarize(weighted, level)
-    bands = dict((cumulative or rotation_orders(ch, sessions))["bands"])
-    for name, row in bands.items():
-        if row.get("event") and not row["event"]["faults"]:
-            summaries[name] = enemy_health.summary_for(weighted, level, name)
-            bands[name] = dict(row, choice=live_encounters.choice(row))
-    return summaries, bands
-
-
 # Paired runs per shape for the corrections the item scores take. 40 runs on the 24 shapes of a band gave the
 # 2-4 attacker values to within about 0.1 of 100 runs (docs/parser-validation.md); a computation budget.
 EVENT_RUNS = 40
@@ -214,8 +173,8 @@ def event_corrections(ch, summary, choice, runs=EVENT_RUNS, healer=incoming_heal
 
 def pack_measurements(ch, sessions, corrections=True, installed=None):
     """Numerical results shared by the tooltip and gear plan during one refresh."""
-    cumulative = rotation_orders(ch, sessions, installed)
-    summaries, bands = orders(ch, sessions, cumulative)
+    cumulative = live_encounters.rotation_orders(ch, sessions, installed)
+    summaries, bands = live_encounters.orders(ch, sessions, cumulative)
     blocks = pack_blocks(ch, sessions, (summaries, bands))
     fixes = {}
     for band, row in bands.items():
@@ -226,10 +185,10 @@ def pack_measurements(ch, sessions, corrections=True, installed=None):
 
 
 def pack_blocks(ch, sessions, searched=None):
-    summaries, bands = searched or orders(ch, sessions)
+    summaries, bands = searched or live_encounters.orders(ch, sessions)
     out = {}
     for band, row in bands.items():
-        if band not in gear.PACKS or row["faults"]:
+        if band not in history.PACKS or row["faults"]:
             continue
         fight = dict(ch.fight, **row["fight"])
         fight.update(MOB_ARMOR=rt.af.mob_armor(fight["MOB_LVL"]), N_MOBS=row["mobs"],
@@ -247,7 +206,7 @@ def exposure(ch, weighted, band, summary, choice, runs):
     fight = dict(ch.fight, **summary["fight"])
     fight.update(MOB_ARMOR=rt.af.mob_armor(fight["MOB_LVL"]), N_MOBS=summary["mobs"],
                  BEHIND=ch.model.SCENARIOS[1][1]["BEHIND"] if band == "1 attacker" else ch.model.FIGHT["BEHIND"])
-    base = calibrated(replay.event_setup(ch, fight), summary)
+    base = enemy_health.calibrated(replay.event_setup(ch, fight), summary)
     delta, step = ch.model.stat_steps(base.char, fight, base.talents, base.values)["Attack power"]
     policy = replay.policy_for(choice["priority"], choice["reserve"], base.spells)
     totals = [[0., 0., 0., 0.] for _ in range(2)]
@@ -256,7 +215,7 @@ def exposure(ch, weighted, band, summary, choice, runs):
             continue
         shape = history.pull_shape(dict(row, roster=row["enemies"]), summary["start"])
         for sheet, total in zip((base, changed(base, delta, step)), totals):
-            setup, enc, initial = dynamic_case(sheet, fight, shape)
+            setup, enc, initial = enemy_health.dynamic_case(sheet, fight, shape)
             if choice["crusader"]:
                 initial = replace(initial, seal=ps.CRUSADER)
             for result in ps.simulate(setup, enc, initial, policy, runs=runs, seed=i * runs):
@@ -276,7 +235,7 @@ def report(ch, sessions, runs, use_blocks=False, check_exposure=False, controls=
     """Lines of the gear stat report for every cumulative band: the band's order, then the survival, threat and damage
     change from each added melee stat, or with check_exposure the attack power and damage taken comparison. Raises
     ValueError when no band has measured enemies."""
-    _, bands = orders(ch, sessions)
+    _, bands = live_encounters.orders(ch, sessions)
     level = ch.char["LEVEL"]
     weighted = history.weigh(sessions, level)
     if not bands:
@@ -314,7 +273,7 @@ def report(ch, sessions, runs, use_blocks=False, check_exposure=False, controls=
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--inputs", type=Path, required=True)
-    parser.add_argument("--history", type=Path, default=gear.ROOT / "inputs/auto/dungeon-history.json")
+    parser.add_argument("--history", type=Path, default=Path(fe.REPO) / "inputs/auto/dungeon-history.json")
     parser.add_argument("--exposure", action="store_true", help="Check attack power against every accepted roster")
     parser.add_argument("--sample-blocks", action="store_true", help="Use simulated blocked hits in the rate model")
     parser.add_argument("--control", action="append", choices=sorted(CONTROLS), default=[],
@@ -323,9 +282,9 @@ if __name__ == "__main__":
                         help="Model the group healer and measure survival by how low health falls")
     parser.add_argument("--runs", type=int, default=100)
     args = parser.parse_args()
-    cfg = gear.fe.load_constants()
-    data = gear.model_modes.load_inputs(args.inputs)
-    db = gear.fe.load_sv(data.get("saved_variables") or cfg["paths"]["saved_variables"])
+    cfg = fe.load_constants()
+    data = model_modes.load_inputs(args.inputs)
+    db = fe.load_sv(data.get("saved_variables") or cfg["paths"]["saved_variables"])
     sessions = history.planning_sessions(args.history, cfg["character"]["guid"])
     if args.runs < 1 or not sessions:
         parser.error("Positive run count and matching dungeon history required")

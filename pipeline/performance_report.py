@@ -5,6 +5,7 @@ from math import isfinite
 from pathlib import Path
 
 import build_item_scores as gear
+import recordings
 import parse_combatlog as pc
 import rotation_report as rr
 import threat_join
@@ -13,11 +14,13 @@ import pull_chain
 import forecast_accuracy
 import pull_alternatives
 from generated import write_atomic
+import fpl_export as fe
+import model_modes
 
 
 def tanking_samples(saved, addons, losses=None):
     """Count changed target readings in the native window. Repeated readings are not stored."""
-    start = gear.fe.epoch_of(saved["start"])
+    start = fe.epoch_of(saved["start"])
     readings = []
     for ident in dict.fromkeys(saved.get("addon_ids", [])):
         pull = addons.get(ident)
@@ -74,10 +77,10 @@ def build(data, db, consts, paths=None, reference=None, width=64, forecasts=()):
     """The performance report's data for an export: each matched pull replayed with the recorded casts and the
     alternative orders, its mana readings and recovery, the Consecration and Iron Creed checks, and the forecasts
     saved during play."""
-    matched = gear.match_recordings(data, consts, paths)
-    gear.saved_character(data, db, consts)
-    zone, groups = gear.encounter_groups(matched)
-    addons = {p["id"]: p for p in gear.fe.recorded_pulls(db)}
+    matched = recordings.match_recordings(data, consts, paths)
+    recordings.saved_character(data, db, consts)
+    zone, groups = recordings.encounter_groups(matched)
+    addons = {p["id"]: p for p in fe.recorded_pulls(db)}
     labels = {(s["log"], s["index"]): name for name, group in groups for s, _ in group}
     errors, traces, prepared = {}, {}, {}
     reason = None
@@ -85,12 +88,12 @@ def build(data, db, consts, paths=None, reference=None, width=64, forecasts=()):
         for _, _, _, pulls in rr.replay_groups(data, db, consts, reference, False, matched, groups, paths,
                                                 errors=errors, traces=traces):
             prepared.update({(p.log, p.index): p for p in pulls})
-    except (ValueError, gear.fe.Stop) as exc:
+    except (ValueError, fe.Stop) as exc:
         reason = str(exc)
     if not traces:
         traces = rr.observations.extract_timelines(matched, consts, paths)
-    snapshots = gear.fe.snapshots(db)
-    ranks = gear.fe.spell_ranks(snapshots)
+    snapshots = fe.snapshots(db)
+    ranks = fe.spell_ranks(snapshots)
     by_id = {s["id"]: s for s in snapshots if s.get("id")}
     rows = []
     for saved, native in sorted(matched, key=lambda pair: pair[0]["start"]):
@@ -101,7 +104,7 @@ def build(data, db, consts, paths=None, reference=None, width=64, forecasts=()):
         spirit = rr.rotation_conditions.spirit_income(sheet)
         recovery = []
         if spirit is not None:
-            passive = gear.fe.as_list(sheet["stats"]["GetManaRegen"])[1]
+            passive = fe.as_list(sheet["stats"]["GetManaRegen"])[1]
             recovery = list(mana_audit.post_payment_windows(trace, passive, spirit))
         hits = [hit for hit in trace["incoming_damage"] if hit["event"] in pc.DAMAGE_EVENTS]
         damage = sum(hit["amount"] for hit in hits)
@@ -115,7 +118,7 @@ def build(data, db, consts, paths=None, reference=None, width=64, forecasts=()):
             alt, issue, reserve, reserve_error = alternatives(pull, width)
         compare_creed = (alt and not pull.actual.issues and not native["health"]["died"]
                          and set(data["selection"]["pull_levels"]) == {data["snapshot"]["level"]}
-                         and gear.fe.talents(sheet).get("Iron Creed", (0,))[0] == 1)
+                         and fe.talents(sheet).get("Iron Creed", (0,))[0] == 1)
         losses = []
         tanking = tanking_samples(saved, addons, losses)
         rows.append(dict(saved=saved, label=labels.get(key, "Other"), damage=damage, casts=casts,
@@ -515,7 +518,7 @@ def reserve_lines(rows):
         if i < len(rows):
             nxt = rows[i]["saved"]
             if nxt["log"] == s["log"] and nxt["index"] == s["index"] + 1:
-                seconds = gear.fe.epoch_of(nxt["start"]) - gear.fe.epoch_of(s["start"]) - s["length"]
+                seconds = fe.epoch_of(nxt["start"]) - fe.epoch_of(s["start"]) - s["length"]
                 if seconds >= 0:
                     gap = f"{seconds:.1f} s"
         lines.append(f"| {i} | {gap} | {p.actual.threat/p.duration:.1f} → {keep.threat/p.duration:.1f} "
@@ -685,14 +688,14 @@ def main():
     parser.add_argument("--out", type=Path, default=gear.ROOT / "inputs" / "dungeon-performance.md")
     args = parser.parse_args()
     try:
-        data = gear.model_modes.load_inputs(args.inputs)
-        ref = gear.model_modes.load_inputs(args.reference_inputs) if args.reference_inputs else None
-        c = gear.fe.load_constants()
+        data = model_modes.load_inputs(args.inputs)
+        ref = model_modes.load_inputs(args.reference_inputs) if args.reference_inputs else None
+        c = fe.load_constants()
         path = args.sv or data.get("saved_variables") or c["paths"]["saved_variables"]
-        db = gear.fe.load_sv(path)
+        db = fe.load_sv(path)
         forecasts = forecast_accuracy.live(path, c["character"]["guid"])
         write_atomic(args.out, build(data, db, c, args.logs, ref, forecasts=forecasts))
-    except (ValueError, OSError, gear.fe.Stop) as exc:
+    except (ValueError, OSError, fe.Stop) as exc:
         parser.exit(2, f"Cannot report dungeon performance: {exc}\n")
     print(f"Performance report written to {args.out}")
 

@@ -50,9 +50,11 @@ from pathlib import Path
 
 import rotation_theory as rt
 import talent_tree as tt
-from rotation_theory import FURY, GROUND, JUDGE, SHIELD, STRIKE, gear
+from rotation_theory import FURY, GROUND, JUDGE, SHIELD, STRIKE
 from shieldsworn_respec import iron_creed_uptime
 from generated import write_atomic
+import fpl_export as fe
+import model_modes
 
 MAX_LEVEL = 60
 POINTS_PER_ROW = 5
@@ -86,7 +88,7 @@ def tree(snap):
     """{name: dict(tab, row, rank, max, text, node_id)} for the snapshot's talents, rows numbered from 0, and the
     tab names by tab number."""
     talents = snap.get("talents") or {}
-    nodes = [n for n in gear.fe.as_list(talents.get("nodes")) if isinstance(n, dict) and n.get("name")]
+    nodes = [n for n in fe.as_list(talents.get("nodes")) if isinstance(n, dict) and n.get("name")]
     if not nodes:
         raise ValueError("the snapshot has no talent tree")
     # rows are evenly spaced, so a row with no talent in any tab still counts
@@ -94,7 +96,7 @@ def tree(snap):
     gap = min((b - a for a, b in zip(ys, ys[1:])), default=1)
     rows = {y: round((y - ys[0]) / gap) for y in ys}
     names = {g.get("orderIndex", i) + 1: g.get("displayName")
-             for i, g in enumerate(gear.fe.as_list(talents.get("groups_raw"))) if isinstance(g, dict)}
+             for i, g in enumerate(fe.as_list(talents.get("groups_raw"))) if isinstance(g, dict)}
     out = {n["name"]: dict(tab=n["tab"], row=rows[n["y"]], rank=n["rank"], max=n["max_rank"],
                            text=n.get("desc_rank") or "", node_id=n.get("node_id")) for n in nodes}
     return out, names
@@ -126,7 +128,7 @@ class Context:
         self.saved = {n: v["rank"] for n, v in self.nodes.items()}
         self.modeled = tuple(sorted(self.per))
         self.fight0 = {k: base.fight[k] for k in rt.FIGHT_KEYS}
-        state = gear.model_modes.merged(base.model, base.data, base.which)[0]
+        state = model_modes.merged(base.model, base.data, base.which)[0]
         self.assumptions = state["ASSUMPTIONS"]
         self.priorities = {}    # mobs -> the priorities to run (None: all of them)
 
@@ -590,9 +592,9 @@ def report(ctx, result, level, dropped=None, title=None):
 
 
 def make_context(inputs, sv, mobs, length, start, step, shared_cooldown, iron_creed_dr, lam):
-    data = gear.model_modes.load_inputs(inputs)
-    consts = gear.fe.load_constants()
-    db = gear.fe.load_sv(sv or data.get("saved_variables") or consts["paths"]["saved_variables"])
+    data = model_modes.load_inputs(inputs)
+    consts = fe.load_constants()
+    db = fe.load_sv(sv or data.get("saved_variables") or consts["paths"]["saved_variables"])
     base = rt.Character(data, db, consts)
     summary = data["log_summary"]
     return Context(base, mobs, length or summary["pull_s_median"],
@@ -737,7 +739,7 @@ def main():
             text = "\n".join(report(ctx, result, level, dropped,
                                     f"Talent order without {dropped}" if dropped else None)
                              for dropped, result in results)
-    except (ValueError, OSError, KeyError, gear.fe.Stop) as exc:
+    except (ValueError, OSError, KeyError, fe.Stop) as exc:
         parser.exit(2, f"Cannot price the talents: {exc!r}\n")
     if args.report:
         write_atomic(args.report, text)

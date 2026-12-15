@@ -136,7 +136,7 @@ class MainTest(unittest.TestCase):
                    mock.patch.object(ad.fe, "load_sv", return_value={}),
                    mock.patch.object(ad.fe, "load_model", return_value=None),
                    mock.patch.object(ad.fe, "level_of", return_value=48),
-                   mock.patch.object(ad.gear, "saved_character", return_value=(snap, None, None)),
+                   mock.patch.object(ad.recordings, "saved_character", return_value=(snap, None, None)),
                    mock.patch.object(ad.tp, "orders", orders),
                    mock.patch.object(ad.cs, "load_config", return_value=[]),
                    mock.patch.object(ad.cs, "rows", rows or mock.Mock(return_value=ConsumablesTest.TABLE)),

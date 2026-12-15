@@ -3,7 +3,7 @@ from itertools import permutations
 import statistics
 
 import _paths  # noqa: F401  (model/ on the import path)
-import build_item_scores as gear
+import recordings
 import priority_trials
 import pull_sim as ps
 from pull_sim import CRUSADER, FURY, GROUND, JUDGE, SHIELD, STRIKE, SWIFT
@@ -150,7 +150,7 @@ def group_advice(matched, prepared, runs=30, seed=0):
     """(zone, {group: profile}) for prepared_pulls()' pulls: each encounter group's recorded pulls played with
     every priority order, and the pick."""
     by_pair = {(row["saved"]["log"], row["saved"]["index"]): row for row in prepared}
-    zone, groups = gear.encounter_groups(matched)
+    zone, groups = recordings.encounter_groups(matched)
     profiles = {}
     for name, group in groups:
         rows = [by_pair[s["log"], s["index"]] for s, _ in group]

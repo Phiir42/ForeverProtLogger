@@ -5,8 +5,13 @@ import re
 from dataclasses import replace
 from functools import lru_cache
 
-import gear_comparison as gc
-from gear_comparison import enemy_health, gear, history, incoming_healing, ps, replay, rt
+import fpl_export as fe
+import enemy_health
+import incoming_healing
+import pull_sim_report as replay
+import rotation_cumulative as history
+
+ps, rt = replay.ps, replay.theory
 
 # Decision margin, a judgement. Round up the fixed-time melee error (7.5% on 17 pulls)
 # and finite HP damage and modeled threat errors (6.93% and 6.36% on 12 overlapping pulls).
@@ -484,25 +489,50 @@ def turn_spell(ch):
                     flee_seconds=float(flee.group(1)))
 
 
+def justice_rule(ch):
+    """The learned Hammer of Justice as a pull_sim Spell with its stun. Raises ValueError when the export lacks its
+    rank's duration, cost, cooldown or global cooldown."""
+    rule = ch.spells.get(ps.JUSTICE) or {}
+    if not all(rule.get(k) for k in ("duration", "mana_cost", "cooldown", "gcd")):
+        raise ValueError("Need a learned Hammer of Justice with a duration, cost, cooldown and global cooldown.")
+    return ps.Spell(cost=rule["mana_cost"], cooldown=rule["cooldown"], gcd=rule["gcd"],
+                    stun_seconds=rule["duration"])
+
+
+def exorcism_rule(ch):
+    """The learned Exorcism as a pull_sim Spell. Raises ValueError when the export lacks its tooltip, Holy power or
+    costs at the character's level."""
+    rule = ch.spells.get(ps.EXORCISM) or {}
+    power = fe.holy_sp(ch.snap)
+    match = re.search(r"Causes (\d+) to (\d+) Holy damage to an Undead or Demon target", rule.get("tooltip") or "")
+    if (not match or power is None or rule.get("cast_time") != 0
+            or fe.level_of(ch.snap) != ch.char["LEVEL"]
+            or not all((rule.get(k) or 0) > 0 for k in ("mana_cost", "cooldown", "gcd"))):
+        raise ValueError("Need the learned instant Exorcism tooltip, Holy power and cast costs at this level.")
+    # The tooltip already includes the snapshot bonus. The simulated sheet can differ.
+    low, high = (int(x) - ps.EXORCISM_COEFFICIENT * power for x in match.groups())
+    if not 0 < low <= high:
+        raise ValueError("Invalid Exorcism damage range.")
+    return ps.Spell(cost=rule["mana_cost"], cooldown=rule["cooldown"], gcd=rule["gcd"], holy_range=(low, high))
+
+
 def justice_spell(ch):
     """The learned Hammer of Justice as a pull_sim Spell with its stun, or None when the export lacks its rank's
     duration, cost, cooldown or global cooldown."""
-    import stun_comparison
     if ps.JUSTICE not in (ch.spells or {}):
         return None
     try:
-        return stun_comparison.spell_for(ch)
+        return justice_rule(ch)
     except ValueError:
         return None
 
 
 def exorcism_spell(ch):
     """The learned Exorcism as a pull_sim Spell, or None when the export lacks its tooltip, Holy power or costs."""
-    import exorcism_comparison                      # it imports this module
     if ps.EXORCISM not in (ch.spells or {}):
         return None
     try:
-        return exorcism_comparison.spell_for(ch)
+        return exorcism_rule(ch)
     except ValueError:
         return None
 
@@ -637,7 +667,7 @@ def finite_setup(ch, weighted, band):
     fight = dict(ch.fight, **summary["fight"])
     fight.update(MOB_ARMOR=rt.af.mob_armor(fight["MOB_LVL"]), N_MOBS=summary["mobs"],
                  BEHIND=ch.model.SCENARIOS[1][1]["BEHIND"] if band == "1 attacker" else ch.model.FIGHT["BEHIND"])
-    base = gc.calibrated(replay.event_setup(ch, fight), summary)
+    base = enemy_health.calibrated(replay.event_setup(ch, fight), summary)
     return summary, fight, base
 
 
@@ -646,7 +676,7 @@ def qualifying_cases(weighted, band, summary, fight, base):
     nearest (rotation_cumulative.near_levels): each case plays its own enemies, so a far lower one only dilutes
     the band, as in rotation_cumulative.summarize."""
     pulls = history.near_levels([(w, p) for w, p in weighted if history.band_of(p) == band])
-    return [(weight, healed(gc.dynamic_case(base, fight, history.pull_shape(
+    return [(weight, healed(enemy_health.dynamic_case(base, fight, history.pull_shape(
             dict(pull, roster=pull["enemies"]), summary["start"]))))
             for weight, pull in pulls
             if enemy_health.complete(pull) and enemy_health.reproducible(pull)]
@@ -688,7 +718,7 @@ def installed_orders(path):
     profiles = data.get("profiles") if isinstance(data, dict) else None
     out = {}
     for profile in profiles if isinstance(profiles, list) else ():
-        if isinstance(profile, dict) and profile.get("label") in gear.PACKS and isinstance(profile.get("priority"), list):
+        if isinstance(profile, dict) and profile.get("label") in history.PACKS and isinstance(profile.get("priority"), list):
             out[profile["label"]] = (tuple(profile["priority"]), bool(profile.get("reserve")))
     return out
 
@@ -724,13 +754,13 @@ def refine(ch, sessions, cumulative, installed=None):
             checks = boss_checks(ch, weighted, row, cumulative["mana_value"], exorcism)
             if checks:
                 row["checks"] = checks
-        if band not in gear.PACKS or row["faults"] or row["choice"]["crusader"]:
+        if band not in history.PACKS or row["faults"] or row["choice"]["crusader"]:
             continue
         finite = finite_setup(ch, weighted, band)
         if finite is None:
             continue
         summary, fight, base = finite
-        cases = [(1., healed(gc.dynamic_case(base, fight, shape))) for shape in summary["shapes"]]
+        cases = [(1., healed(enemy_health.dynamic_case(base, fight, shape))) for shape in summary["shapes"]]
         if not set(row["choice"]["priority"]) <= base.spells.keys():
             continue
 
@@ -775,6 +805,34 @@ def refine(ch, sessions, cumulative, installed=None):
             checked["turn"] = turn_check(qualifying(), (tuple(c["priority"]), c["reserve"]),
                                          cumulative["mana_value"], (2*len(cases)*TRIALS + CONFIRM_RUNS) * 4000, turn)
         row["event"] = checked
+
+
+def rotation_orders(ch, sessions, installed=None):
+    """Preserve both the cumulative comparison and the independent event check for the report. `installed` holds
+    the orders of the table built before (live_encounters.installed_orders)."""
+    level = ch.char["LEVEL"]
+
+    def rules(mobs, enemy):
+        fight = {k: ch.fight[k] for k in rt.FIGHT_KEYS}
+        fight.update(enemy, N_MOBS=mobs, T_PULL=30, MOB_ARMOR=rt.af.mob_armor(enemy["MOB_LVL"]))
+        r = rt.rules_for(ch, ch.formula_data(fight), fight, haste=rt.typical_haste(ch.data))[0]
+        return replace(r, wisdom=None, actions={k: v for k, v in r.actions.items() if k != "Seal of Wisdom"})
+
+    cumulative = history.build(sessions, level, rules)
+    refine(ch, sessions, cumulative, installed)
+    return cumulative
+
+
+def orders(ch, sessions, cumulative=None):
+    level = ch.char["LEVEL"]
+    weighted = history.weigh(sessions, level)
+    summaries = history.summarize(weighted, level)
+    bands = dict((cumulative or rotation_orders(ch, sessions))["bands"])
+    for name, row in bands.items():
+        if row.get("event") and not row["event"]["faults"]:
+            summaries[name] = enemy_health.summary_for(weighted, level, name)
+            bands[name] = dict(row, choice=choice(row))
+    return summaries, bands
 
 
 def choice(row):

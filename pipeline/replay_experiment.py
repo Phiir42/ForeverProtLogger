@@ -9,6 +9,7 @@ import json
 from pathlib import Path
 
 import _paths  # noqa: F401
+import model_modes
 import fpl_export as fe
 
 # The pull-size bands of RotationData.lua's profiles, by the number of enemies attacking you.
@@ -50,9 +51,8 @@ def add_arguments(parser, runs_help):
 
 def load_export(path, sv=None):
     """(constants, export data, SavedVariables) for an export file. sv overrides the export's SavedVariables."""
-    import pull_sim_report as replay
     consts = fe.load_constants()
-    data = replay.gear.model_modes.load_inputs(path)
+    data = model_modes.load_inputs(path)
     db = fe.load_sv(sv or data.get("saved_variables") or consts["paths"]["saved_variables"])
     return consts, data, db
 

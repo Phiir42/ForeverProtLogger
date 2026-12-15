@@ -6,29 +6,29 @@ import argparse
 from bisect import bisect_right
 from collections import Counter
 from dataclasses import dataclass, replace
-from itertools import permutations, product
 import json
 from pathlib import Path
 import re
 import statistics
 
 import _paths  # noqa: F401  (model/ on the import path)
+import fpl_export as fe
+import model_modes
 from generated import lua, write_atomic
 import build_item_scores as gear
+import recordings
 from fpl_logs import boss_names, boss_sample_exclusion
 import mana_order
 import rotation_conditions
 import rotation_cumulative
 import rotation_observations as observations
+from pull_rules import CRUSADER, FURY, GROUND, HAMMER, JUDGE, SHIELD, STRIKE, SWIFT, WISDOM
 import seal_planner
+from rotation_theory import priorities, pull_actions
 from rotation_ranks import consecration_ranks, _learned, trainer_check
 from rotation_calibration import calibrate
-from rotation_search import Action, DEFAULT_GCD, RotationRules, best_incumbent, optimize, replay, run_priority
+from rotation_search import Action, RotationRules, best_incumbent, optimize, replay, run_priority
 
-FURY, CRUSADER, WISDOM = "Seal of Fury", "Seal of the Crusader", "Seal of Wisdom"
-STRIKE, SHIELD, GROUND = "Holy Strike", "Holy Shield", "Consecration"
-JUDGE, SWIFT, HAMMER, EXORCISM = "Judgement", "Swift Judgement", "Hammer of Wrath", "Exorcism"
-JUSTICE = "Hammer of Justice"
 CORE = {FURY, CRUSADER, WISDOM, STRIKE, SHIELD, GROUND, JUDGE, SWIFT, HAMMER}
 
 
@@ -209,16 +209,6 @@ def _post_payment(trace, rules, ground_by_id, refunds):
     return result
 
 
-def pull_actions(actions, haste, default_gcd=DEFAULT_GCD):
-    """Rank matching uses base cooldowns. Apply pull haste only after all ranks have been matched."""
-    result = {}
-    for name, action in actions.items():
-        base = action.gcd_seconds(default_gcd)
-        gcd = observations.effective_gcd(action.family or name, base, haste)
-        result[name] = replace(action, gcd=gcd) if gcd != base else action
-    return result
-
-
 def prepare(saved, trace, fields, direct, evidence, spells, conditions, snap, history, spell_power):
     """A Pull from a native trace: actions from the saved spellbook, Consecration ranks by spell ID, and the
     replay of the recorded casts. Casts outside the core rotation keep their times as fixed casts."""
@@ -326,26 +316,6 @@ def prepare(saved, trace, fields, direct, evidence, spells, conditions, snap, hi
                     post_payment=post_payment, **fight)
     return Pull(saved["index"], saved["log"], length, mana, rules, fight, casts, sorted(fixed, key=lambda v: v[0]),
                 actual, observed_durations, post_payment)
-
-
-def priorities(pulls):
-    """Compare shared orders with each Consecration rank as the highest allowed rank."""
-    # Each candidate is the same reactive policy across all pulls within this profile.
-    # Off-GCD Judgements can be used at the same decision time as a primary spell.
-    has_crusader = any(CRUSADER in p.rules.actions for p in pulls)
-    has_execute = any(HAMMER in p.rules.actions for p in pulls)
-    lower = {n: int(match[1]) for p in pulls for n, act in p.rules.actions.items()
-             if act.family == GROUND and act.searchable and GROUND in p.rules.actions
-             and act.cost < p.rules.actions[GROUND].cost
-             and (match := re.fullmatch(r"Consecration \(Rank (\d+)\)", n))}
-    ranks = [GROUND, *sorted(lower, key=lower.get, reverse=True)]
-    for order, crusader, reserve, early_execute in product(permutations((FURY, STRIKE, SHIELD, GROUND)),
-            (False, True) if has_crusader else (False,), (False, True), (False, True) if has_execute else (False,)):
-        names = ([CRUSADER] if crusader else []) + [JUDGE, SWIFT, *([HAMMER] if early_execute else []),
-                                                   *order, *([] if early_execute else [HAMMER])]
-        index = names.index(GROUND)
-        for start in range(len(ranks)):
-            yield names[:index] + ranks[start:] + names[index + 1:], reserve
 
 
 def summary(result):
@@ -481,10 +451,10 @@ def compare_profile(pulls, width, step, refine=False):
 
 def replay_groups(data, db, consts, reference, formulas, matched, groups, paths, *, errors=None, traces=None):
     """Prepare identical pull replays for both reports. Only the dungeon report accepts partial results."""
-    snap, _, _ = gear.saved_character(data, db, consts)
+    snap, _, _ = recordings.saved_character(data, db, consts)
     ref = reference or data
-    ref_snap, _, _ = gear.saved_character(ref, db, consts)
-    if set(data["selection"]["pull_levels"]) != {gear.fe.level_of(ref_snap)}:
+    ref_snap, _, _ = recordings.saved_character(ref, db, consts)
+    if set(data["selection"]["pull_levels"]) != {fe.level_of(ref_snap)}:
         raise ValueError("Supply --reference-inputs for a sheet at the level of the recorded pulls")
     if reference is not None:
         def ledger(d):
@@ -492,18 +462,18 @@ def replay_groups(data, db, consts, reference, formulas, matched, groups, paths,
         if ledger(ref) != ledger(data):
             raise ValueError("The reference export and projected export must use the same pulls")
     spells = observations.spell_rules(snap)
-    snaps = gear.fe.snapshots(db)
+    snaps = fe.snapshots(db)
     if traces is None:
         traces = {}
     traces.update(observations.extract_timelines(matched, consts, paths, spellbook_snapshots=[*snaps, ref_snap]))
-    model = gear.fe.load_model()
-    ref_char = gear.model_modes.merged(model, ref, "buff_independent")[0]["CHAR"]
-    inputs = gear.model_modes.merged(model, data, "buff_independent")[0]
+    model = fe.load_model()
+    ref_char = model_modes.merged(model, ref, "buff_independent")[0]["CHAR"]
+    inputs = model_modes.merged(model, data, "buff_independent")[0]
     char = inputs["CHAR"]
-    addons = {p["id"]: p for p in gear.fe.recorded_pulls(db)}
-    regen_sources = {s["id"]: s for s in snaps if s.get("id") and gear.fe.level_of(s) == gear.fe.level_of(ref_snap)}
+    addons = {p["id"]: p for p in fe.recorded_pulls(db)}
+    regen_sources = {s["id"]: s for s in snaps if s.get("id") and fe.level_of(s) == fe.level_of(ref_snap)}
     for name, group in groups:
-        fight, _, _ = gear.encounter_inputs(group, consts)
+        fight, _, _ = recordings.encounter_inputs(group, consts)
         coverage = ground_coverage([traces[s["log"], s["index"]] for s, _ in group])
         pulls, states = [], []
 
@@ -561,8 +531,8 @@ def replay_groups(data, db, consts, reference, formulas, matched, groups, paths,
 def analyze(data, db, consts, paths, width, step, reference=None, refine=False, formulas=False):
     """Rotation comparison for each encounter group of the export. reference is an export whose snapshot is at
     the level of the recorded pulls, required when data's snapshot is at another level."""
-    matched = gear.match_recordings(data, consts, paths)
-    zone, groups = gear.encounter_groups(matched, gear.pooled_zone(data))
+    matched = recordings.match_recordings(data, consts, paths)
+    zone, groups = recordings.encounter_groups(matched, recordings.pooled_zone(data))
     profiles, traces, errors = {}, {}, {}
     # A pull that cannot be replayed is listed in the report and left out; the other pulls still give orders.
     for name, coverage, states, pulls in replay_groups(data, db, consts, reference, formulas, matched, groups, paths,
@@ -819,12 +789,12 @@ def main():
     try:
         if not (args.beam_width > 0 and 0 < args.step <= 1):
             raise ValueError("Use a positive beam width and a decision interval of at most one second")
-        data = gear.model_modes.load_inputs(args.inputs)
-        c = gear.fe.load_constants()
-        db = gear.fe.load_sv(args.sv or data.get("saved_variables") or c["paths"]["saved_variables"])
-        ref = gear.model_modes.load_inputs(args.reference_inputs) if args.reference_inputs else None
+        data = model_modes.load_inputs(args.inputs)
+        c = fe.load_constants()
+        db = fe.load_sv(args.sv or data.get("saved_variables") or c["paths"]["saved_variables"])
+        ref = model_modes.load_inputs(args.reference_inputs) if args.reference_inputs else None
         result = analyze(data, db, c, args.logs, args.beam_width, args.step, ref, args.refine, args.formulas)
-        snap, _, _ = gear.saved_character(data, db, c)
+        snap, _, _ = recordings.saved_character(data, db, c)
         result["trainer_check"] = trainer_check(snap, result["level"])
         report = describe(result)
         if args.json:
@@ -859,7 +829,7 @@ def main():
             write_atomic(args.addon_data, "-- Generated locally by pipeline/rotation_report.py\nFPLRotationData = "
                               + lua(table) + "\n")
         write_atomic(args.report, report)
-    except (ValueError, OSError, gear.fe.Stop) as exc:
+    except (ValueError, OSError, fe.Stop) as exc:
         parser.exit(2, f"Cannot compare rotations: {exc}\n")
     print(f"{result['zone']}, {len(result['profiles'])} profiles -> {args.report}")
 

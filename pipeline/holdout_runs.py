@@ -43,6 +43,8 @@ from dataclasses import replace
 from pathlib import Path
 
 import _paths  # noqa: F401
+import fpl_export as fe
+import model_modes
 import enemy_health as eh
 import enemy_profiles as ep
 import ability_formulas as af
@@ -528,7 +530,6 @@ def summary_lines(errors, title):
 
 
 def main():
-    import fpl_export as fe
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--log", type=Path, help="A combat log whose dungeon runs are predicted")
     parser.add_argument("--zones", help="Comma-separated dungeons of the log (default: every one in the history)")
@@ -554,7 +555,7 @@ def main():
             parser.error("the dungeon history belongs to another character")
         sessions = archive["sessions"]
         scan = json.loads(args.scan.read_text(encoding="utf-8"))
-        data = replay.gear.model_modes.load_inputs(args.template)
+        data = model_modes.load_inputs(args.template)
         db = fe.load_sv(args.sv or data.get("saved_variables") or consts["paths"]["saved_variables"])
         key = ep.session_key(args.log.name)
         zones = set(args.zones.split(",")) if args.zones else {r["zone"] for r in sessions.get(key, {}).get("rows", [])

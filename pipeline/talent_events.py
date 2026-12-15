@@ -49,8 +49,11 @@ from pathlib import Path
 import live_encounters as le
 import rotation_cumulative
 import talent_path as tp
-from gear_comparison import gear, history, ps, replay
+import pull_sim as ps
+import pull_sim_report as replay
 from generated import write_atomic
+import fpl_export as fe
+import rotation_cumulative as history
 
 RUNS = 6                 # runs per pull and build, a build time judgement (see the report's standard errors)
 STAMINA_STEP = 10        # Stamina points for the reference build
@@ -98,7 +101,7 @@ class Events:
             ctx.per[HOJ] = (number(ctx.nodes[HOJ]["text"], r"by (\d+) sec", 5.0)
                             / max(1, ctx.nodes[HOJ]["rank"]),)
             ctx.modeled = tuple(sorted(ctx.per))
-        guid = gear.fe.load_constants()["character"]["guid"]
+        guid = fe.load_constants()["character"]["guid"]
         sessions = rotation_cumulative.planning_sessions(history_path, guid)
         if not sessions:
             raise ValueError(f"no dungeon history for this character in {history_path}")
@@ -107,9 +110,9 @@ class Events:
         extra = {ps.JUSTICE: le.justice_spell(ch), ps.EXORCISM: le.exorcism_spell(ch), ps.TURN: le.turn_spell(ch)}
         self.mana_value = mana_value(comparison or rotation_path.with_name("rotation-comparison.md"))
         self.bands = {}
-        if boss and le.BOSS_BAND not in installed and gear.PACKS[0] in installed:
-            installed[le.BOSS_BAND] = installed[gear.PACKS[0]]      # boss fights play the 1 attacker order
-        for band in gear.PACKS + ((le.BOSS_BAND,) if boss else ()):
+        if boss and le.BOSS_BAND not in installed and history.PACKS[0] in installed:
+            installed[le.BOSS_BAND] = installed[history.PACKS[0]]      # boss fights play the 1 attacker order
+        for band in history.PACKS + ((le.BOSS_BAND,) if boss else ()):
             finite = le.finite_setup(ch, weighted, band)
             if finite is None or band not in installed:
                 continue
@@ -616,7 +619,7 @@ def main():
                                                                                       dict(ctx.saved))
             finally:
                 runner.close()
-    except (ValueError, OSError, KeyError, gear.fe.Stop) as exc:
+    except (ValueError, OSError, KeyError, fe.Stop) as exc:
         parser.exit(2, f"Cannot price the talents: {exc!r}\n")
     if args.report:
         write_atomic(args.report, text)

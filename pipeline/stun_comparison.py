@@ -3,7 +3,9 @@ from dataclasses import replace
 from statistics import mean
 
 import ability_comparison
-from gear_comparison import ps, replay
+import pull_sim as ps
+import pull_sim_report as replay
+from live_encounters import justice_rule as spell_for
 
 
 class OpeningStun(ps.Priority):
@@ -20,14 +22,6 @@ class OpeningStun(ps.Priority):
             if self.after_shield and not any(n == ps.SHIELD for _, n in sim.casts):
                 return False
         return super().wants(sim, name, check_mana=check_mana)
-
-
-def spell_for(ch):
-    rule = ch.spells.get(ps.JUSTICE) or {}
-    if not all(rule.get(k) for k in ("duration", "mana_cost", "cooldown", "gcd")):
-        raise ValueError("Need a learned Hammer of Justice with a duration, cost, cooldown and global cooldown.")
-    return ps.Spell(cost=rule["mana_cost"], cooldown=rule["cooldown"], gcd=rule["gcd"],
-                    stun_seconds=rule["duration"])
 
 
 def compare(cases, order, reserve, stun, runs, seed):

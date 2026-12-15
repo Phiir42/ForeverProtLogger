@@ -15,7 +15,7 @@ import _paths  # noqa: F401  (model/ on the import path)
 import ability_formulas as af
 import rotation_cumulative
 import seal_planner
-from rotation_report import (
+from pull_rules import (
     CRUSADER, EXORCISM, FURY, GROUND, HAMMER, JUDGE, JUSTICE, SHIELD, STRIKE, SWIFT, WISDOM,
 )
 from rotation_search import run_priority
@@ -240,8 +240,8 @@ def complete_profiles(result, character, enemies=None, sessions=None, *, cumulat
 
     import live_encounters
     if sessions and cumulative is None:
-        import gear_comparison
-        cumulative = gear_comparison.rotation_orders(character, sessions)
+
+        cumulative = live_encounters.rotation_orders(character, sessions)
     bands = cumulative["bands"] if cumulative else {}
     reserve = 0
     for label, mobs, seconds in (("1 attacker", 1, 12), ("Single boss", 1, 45),

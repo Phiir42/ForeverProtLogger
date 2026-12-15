@@ -38,6 +38,7 @@ from dataclasses import replace
 from pathlib import Path
 
 import _paths  # noqa: F401  (model/ on the import path)
+import model_modes
 import enemy_profiles
 import fpl_export as fe
 import incoming_healing
@@ -480,7 +481,7 @@ class Template:
         self.base = theory.Character(data, db, consts, which="recorded")
         self.snap = self.base.snap
         self.names = talent_names(db)
-        self.reckoning_block = replay.gear.model_modes.merged(self.base.model, data, "recorded")[0]["TALENTS"]["RECK_BLOCK"]
+        self.reckoning_block = model_modes.merged(self.base.model, data, "recorded")[0]["TALENTS"]["RECK_BLOCK"]
 
     def character(self, level, record, others, cast_ids, dual):
         """(rotation_theory.Character, measured values, talent ranks) for a pull at this level, measured on
@@ -653,7 +654,7 @@ def main():
     parser.add_argument("--rows", type=Path, required=True, help="JSON file for the rows (sim_errors.py --rows)")
     args = parser.parse_args()
     consts = fe.load_constants()
-    data = replay.gear.model_modes.load_inputs(args.template)
+    data = model_modes.load_inputs(args.template)
     db = fe.load_sv(args.sv or data.get("saved_variables") or consts["paths"]["saved_variables"])
     sessions = rotation_cumulative.history_sessions(args.history, consts["character"]["guid"])
     if args.zones:

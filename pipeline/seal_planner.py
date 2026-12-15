@@ -4,10 +4,12 @@ from collections import Counter
 from copy import copy
 from itertools import product
 from math import floor, inf
-import procs
 
-from rotation_search import (Action, CRUSADER, EPSILON, FURY, GROUND, JUDGEMENTS,
+from rotation_search import (CRUSADER, EPSILON, FURY, GROUND, JUDGEMENTS,
                              WISDOM, _Fight, _fits, _priority_wakeup)
+
+from rotation_theory import with_wisdom
+import recordings
 
 JOW = "Judgement of Wisdom"
 ORDER = (CRUSADER, WISDOM, *JUDGEMENTS, FURY, "Holy Shield", "Holy Strike", GROUND)
@@ -63,39 +65,6 @@ def estimate(traces, player, spells):
         rate = value * count / seconds if value and count and seconds else 0
         samples[name] = dict(pulls=pulls, count=count, seconds=seconds, rate=rate)
     return samples
-
-
-def wisdom_action(spell):
-    if not spell.get("melee_mana") or not spell.get("judgement_mana") or spell.get("mana_cost") is None:
-        return None
-    return Action(spell["mana_cost"], gcd=spell.get("gcd") or 1.5, seal=WISDOM)
-
-
-def with_wisdom(ch, rules, evidence, flat=False):
-    """rules with the Seal of Wisdom action and the Wisdom proc model fitted to your logs (procs.fit per trigger), or
-    rules unchanged when the spellbook has no usable Wisdom. flat=True fits one rate per trigger without the weapon
-    speed."""
-    spell = ch.spells[WISDOM]
-    action = wisdom_action(spell)
-    if not action:
-        return rules
-    weapon = ch.weapon
-    # A sheet swing interval can include haste, which already affects opportunity frequency.
-    speed = (weapon.get("weapon") or {}).get("speed") or None
-    # Aura IDs differ from the spell IDs of the mana returns.
-    rank = spell["spell_id"]
-    judged_rank = {20166: 20186, 20356: 20354, 20357: 20355}.get(rank, "unknown")
-    def rates(effect, triggers, aura):
-        return {key: procs.fit(ch.proc_rows, effect, key, aura, weapon.get("item_id"), speed, flat)[0]
-                for key in sorted(triggers)}
-    model = procs.Wisdom(rates("Seal", procs.SEAL.triggers, rank),
-                         rates("Judgement", procs.JUDGED.triggers, judged_rank),
-                         spell["melee_mana"], spell["judgement_mana"], evidence["swings"],
-                         evidence["extra_swings"], evidence["landing"], evidence["judge_landing"],
-                         fury_returns=procs.multiplicity(ch.proc_rows, "Judgement", "Judgement of Fury"))
-    # The flat proc comparison reuses the projected, haste-adjusted action.
-    action = rules.actions.get(WISDOM) or action
-    return replace(rules, actions={**rules.actions, WISDOM: action}, wisdom=model)
 
 
 def projected(ch, fight, haste):
@@ -292,7 +261,7 @@ def build(data, db, consts, matched, traces):
     if not singles:
         return None
     ch = rt.Character(data, db, consts)
-    measured, _, _ = rt.gear.encounter_inputs(singles, consts)
+    measured, _, _ = recordings.encounter_inputs(singles, consts)
     fight = {**{k: ch.fight[k] for k in rt.FIGHT_KEYS}, **measured, "N_MOBS": 1}
     haste = Counter(s.get("haste") or 1 for s, _ in singles).most_common(1)[0][0]
     rules, evidence = projected(ch, fight, haste)

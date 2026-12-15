@@ -2,7 +2,7 @@
 each worn item and the upgrade deltas, in Stamina equivalents."""
 import _paths  # noqa: F401  (model/ on the import path)
 import inventory_review
-from build_item_scores import item_key
+from recordings import item_key
 
 
 def scenario_totals(row, base):

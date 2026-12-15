@@ -29,6 +29,7 @@ import time
 import traceback
 
 import _paths  # noqa: F401
+import model_modes
 from generated import write_atomic
 import encounter_scores
 import fpl_export as fe
@@ -115,12 +116,11 @@ def log_for(consts, session):
 def template(consts, db, work=WORK):
     """A log_sheet_replays.Template from the newest export in `work` whose snapshot is still whole in the save."""
     import log_sheet_replays as lsr
-    import pull_sim_report as replay
     exports = sorted(work.glob("*_snap*.json"), key=lambda p: p.stat().st_mtime, reverse=True)
     errors = []
     for path in exports[:8]:
         try:
-            return lsr.Template(replay.gear.model_modes.load_inputs(path), db, consts), path
+            return lsr.Template(model_modes.load_inputs(path), db, consts), path
         except Exception as exc:  # an export whose snapshot was slimmed or that an older exporter wrote
             errors.append(f"{path.name}: {exc}")
     raise fe.Stop("no export with a whole snapshot: " + "; ".join(errors[:3]))

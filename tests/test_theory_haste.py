@@ -66,7 +66,7 @@ class TheoryHaste(unittest.TestCase):
         self.data["CHAR"]["recorded"] = {k: dict(value=v) for k, v in recorded.items()}
         self.data["snapshot"] = dict(id=1)
         self.data["items"] = dict(equipped=[dict(slot=16, weapon=dict(speed=1.9))])
-        with patch.object(rt.gear, "saved_character", return_value=({}, {}, None)), \
+        with patch.object(rt.recordings, "saved_character", return_value=({}, {}, None)), \
                 patch.object(rt.wisdom_calibration, "load", return_value={}):
             ch = rt.Character(self.data, {}, dict(character=dict(guid="me")), "recorded",
                               overrides={"AP": recorded["AP"] + 14})

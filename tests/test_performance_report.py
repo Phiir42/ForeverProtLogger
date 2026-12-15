@@ -179,8 +179,8 @@ class PerformanceReport(unittest.TestCase):
                                       dict(event="SPELL_MISSED", amount=100, t=2)],
                      casts=[dict(t=1.5, name="Strike"), dict(t=3, name="Strike")],
                      mana_readings=[dict(mana=n) for n in (110, 30, 45)])
-        with patch.object(report.gear, "match_recordings", return_value=[(self.saved, native)]), \
-             patch.object(report.gear, "saved_character"), \
+        with patch.object(report.recordings, "match_recordings", return_value=[(self.saved, native)]), \
+             patch.object(report.recordings, "saved_character"), \
              patch.object(report.rr, "replay_groups", side_effect=ValueError("Missing reference")), \
              patch.object(report.rr.observations, "extract_timelines", return_value={("session", 12): trace}):
             text = report.build(self.data, {}, {})
