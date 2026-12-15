@@ -105,9 +105,17 @@ def consecration_ranks(snapshot, rules, *, history=(), spell_power=None, coeffic
         coeff = _coefficient(row["primary"], saved_sp, level, points[rank], ticks)
         evidence[name] = dict(row, tooltip_level=level, tooltip_spell_power=saved_sp, coefficient=coeff,
                               damage_source="saved tooltip ratio to calibrated highest rank")
-        if coeff is not None or sp == saved_sp:
-            delta = (coeff["per_tick"] if coeff else 0) * coefficient_scale * (sp - saved_sp) * ticks
-            estimates[name] = row["primary"] + delta
+    # A rank without its own slope (a new level or a rank just trained) borrows the slope of the nearest rank
+    # that has one, or keeps its tooltip damage when no rank has one, so its casts still replay.
+    fitted = {n: row["coefficient"]["per_tick"] for n, row in evidence.items() if row["coefficient"]}
+    for name, row in evidence.items():
+        slope = fitted.get(name)
+        if slope is None and sp != saved_sp:
+            donor = min(fitted, key=lambda n: abs(evidence[n]["rank"] - row["rank"]), default=None)
+            slope = fitted[donor] if donor else 0
+            row["damage_source"] += (f"; spell power slope borrowed from {donor}" if donor
+                                     else "; no spell power slope, tooltip damage at the saved spell power")
+        estimates[name] = row["primary"] + (slope or 0) * coefficient_scale * (sp - saved_sp) * ticks
 
     actions = {}
     top = evidence[GROUND]
