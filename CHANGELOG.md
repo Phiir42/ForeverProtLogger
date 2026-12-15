@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.5.88
+## 0.5.90
 
 - Cooldowns survive a /reload. Cast times, seal and Holy Shield ends, judgement marks, cooldown ends read from the
   client, the emergency cues' last casts and Forbearance are saved at logout and read back at login (dropped when
@@ -8,6 +8,14 @@
   while the times are plain, for use in combat when they are hidden. In combat, the plain isActive flag marks a
   spell ready when it is not cooling down, and one cooling down outside the global cooldown with no known end is
   checked again each second. Before, a spell cast before a /reload showed as ready in combat.
+
+## 0.5.88
+
+- Gear scores count "Chance on hit" lines that restore mana or raise a stat for a set time, at an assumed 1.35 procs a
+  minute (`on_hit_procs_per_min` in constants.yaml, a judgement until a log measures one): mana as MP5, a buff as the
+  stat times its uptime. `fpl_items.on_hit_stats` adds them to the item's stats and lists the lines under `procs`;
+  caveats read "Assumed proc rate". The tooltip's stats-only estimate does the same with the rate the score table
+  carries (`on_hit_per_min`). "Chance on hit to restore N mana" without a colon was dropped before and is now read.
 
 ## 0.5.87
 

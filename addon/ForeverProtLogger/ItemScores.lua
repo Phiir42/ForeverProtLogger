@@ -433,6 +433,24 @@ local equipPatterns = {
     { "Equip: %+(%d+) Attack Power", "Attack power" },
 }
 
+-- Chance-on-hit lines counted at cache.on_hit_per_min procs a minute, as fpl_items.on_hit_stats does.
+local onHitBuffs = {
+    ["attack power"] = "Attack power", strength = "Strength", agility = "Agility", stamina = "Stamina",
+    armor = "Armor", ["chance to parry attacks"] = "Parry (1%)", ["chance to dodge attacks"] = "Dodge (1%)",
+    ["chance to block attacks"] = "Block (1%)", defense = "Defense", ["block value"] = "Block value",
+}
+
+local function onHitStat(t, perMin)
+    if not plain(perMin, "number") or perMin <= 0 then return end
+    local mana = t:match("^Chance on hit: [Rr]estores? (%d+) [Mm]ana") or t:match("^Chance on hit to [Rr]estores? (%d+) [Mm]ana")
+    if mana then return "MP5", tonumber(mana) * perMin * 5 / 60 end
+    local what, v, pct, secs = t:match("^Chance on hit: Increases (.-) by ([%d.]+)(%%?) for (%d+) sec")
+    if not what then return end
+    local stat = onHitBuffs[what:lower():gsub("^your ", "")]
+    if not stat or (pct == "%") ~= (stat:find("(1%)", 1, true) ~= nil) then return end
+    return stat, tonumber(v) * (1 - math.exp(-perMin * tonumber(secs) / 60))
+end
+
 local function previewStats(link, data, cache)
     if not (C_Item and C_Item.GetItemInfo and C_Item.GetItemStats) then return end
     local ok, name, _, _, _, level, _, _, _, loc, _, _, _, _, _, _, setID = pcall(C_Item.GetItemInfo, link)
@@ -445,7 +463,7 @@ local function previewStats(link, data, cache)
     if not plain(raw, "table") then return nil, MSG.unsaved end
     local id, ench, g1, g2, g3, g4 = itemKey(link):match("^item:(%d+):(%d+):(%d+):(%d+):(%d+):(%d+):")
     local preview = cache.previews and cache.previews[tonumber(id)]
-    local stats, printed, notes, seen, twice = {}, {}, {}, {}, {}
+    local stats, printed, procs, notes, seen, twice = {}, {}, {}, {}, {}, {}
     local function note(t)
         if not seen[t] then notes[#notes+1], seen[t] = t, true end
     end
@@ -486,6 +504,14 @@ local function previewStats(link, data, cache)
                     end
                 end
             end
+            if not found and t:find("^Chance on hit") then
+                local stat, v = onHitStat(t, cache.on_hit_per_min)
+                if stat then
+                    procs[stat] = (procs[stat] or 0) + v
+                    note("Assumed proc rate: " .. t:gsub("^Chance on hit:? ", ""):gsub("^to ", ""))
+                    found = true
+                end
+            end
             if not found then note("Not counted: " .. t) end
         elseif t:match("^%d+ Block$") then block = tonumber(t:match("^%d+")) end
         local c = line.leftColor
@@ -505,6 +531,7 @@ local function previewStats(link, data, cache)
         end
     end
     for stat, v in pairs(printed) do stats[stat] = v end
+    for stat, v in pairs(procs) do stats[stat] = (stats[stat] or 0) + v end
     if block then stats["Block value"] = (stats["Block value"] or 0) + block end
     if matched and not next(stats) and not next(notes) then return { preview = preview.scores } end
     if matched then note("Not counted: " .. preview.text) end

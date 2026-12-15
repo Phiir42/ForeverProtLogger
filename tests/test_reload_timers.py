@@ -1,4 +1,4 @@
-"""Cooldowns and timers across a /reload (addon 0.5.88).
+"""Cooldowns and timers across a /reload (addon 0.5.90).
 
 Chris, 2026-12-15: a spell cast before a /reload read as ready after it. The cast times were in memory only and the
 client hides cooldown times in combat. They are now saved at logout and read back at login, the out-of-combat cooldown
