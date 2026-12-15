@@ -40,6 +40,8 @@ from pull_rules import (
     REDOUBT_BLOCKS, RECKONING_LOCKOUT, RECKONING_MAX, FIVE_SECONDS, SPIRIT_LEAD, GRAVE_COOLDOWN,
     GRAVE_HEAL, GRAVE_HEAL_EXPONENT, DUAL_WIELD_MISS, TABLE_ANCHOR, HAMMER_MIN, HAMMER_MAX, HAMMER_COEFFICIENT, HAMMER_HEALTH, PUSHBACK, EPS,
     JUSTICE_MISS, JUSTICE_HALF, TURN,
+    WISDOM_SEAL_CHANCE, WISDOM_JUDGED_CHANCE, WISDOM_JOF_CHANCE, WISDOM_JOF_RETURNS,
+    WISDOM_JUDGED_SECONDS as WISDOM_JUDGED_SECONDS,
     SOURCES, gcd_scale, OgreState, threat_multipliers, regen, HealerState, Result, Priority, Emergency as Emergency,
     DIVINE_PROTECTION as DIVINE_PROTECTION, DIVINE_SHIELD as DIVINE_SHIELD, PROTECTION as PROTECTION,
     REACTION as REACTION,
@@ -83,6 +85,8 @@ class Pull:
             self.rng_exorcism = random.Random(seed * 3 + 8)
         # Its own stream, so that a heal cast in one way of playing leaves your attack rolls as they were.
         self.rng_heal = random.Random(seed * 3 + 9)
+        # Its own stream: Wisdom's returns leave your attack rolls as they were in a way of playing without it.
+        self.rng_wisdom = random.Random((seed + 1) * 4007 + 1)
         self.window = window
 
         self.level = c["LEVEL"]
@@ -133,6 +137,7 @@ class Pull:
         self.group_threat = [0.0] * n
         self.has_rival = any(m.rival is not None for m in mobs)
         self.crus_end = [0.0] * n
+        self.wis_end = [m.wisdom_left for m in mobs]   # end of your Judgement of Wisdom on each enemy
         self.armor_out = [physical_share(m.armor or 0, self.level) for m in mobs]
         self.tables = [setup.table(m.level) for m in mobs]
         self._set_fury(setup.righteous_fury)
@@ -208,7 +213,7 @@ class Pull:
         self.casts = []
         self.issues = []
         self.mana_min = self.mana
-        self.mana_gained = dict(refund=0.0, regen=0.0, events=0.0)
+        self.mana_gained = dict(refund=0.0, regen=0.0, events=0.0, wisdom_seal=0.0, wisdom_judged=0.0)
         self.recent = deque()
         self.recent_sum = 0.0
         self.burst = 0.0
@@ -358,6 +363,13 @@ class Pull:
     def crusader_on_target(self):
         f = self.focus
         return f is not None and self.crus_end[f] > self.now + EPS
+
+    def wisdom_on_target(self):
+        f = self.focus
+        return f is not None and self.wis_end[f] > self.now + EPS
+
+    def seal_up(self, name):
+        return self.seal == name and self.seal_end > self.now + EPS
 
     def usable(self, name, *, check_mana=True):
         """Check readiness. The priority can check mana separately to include its reserve."""
@@ -773,12 +785,31 @@ class Pull:
         return True
 
     def _landed(self, i, seal=True):
-        """A landed melee hit refreshes your Judgement of the Crusader on the enemy and brings the seal's hit."""
+        """A landed melee hit refreshes your Judgement of the Crusader or of Wisdom on the enemy and brings the
+        seal's hit or return."""
         now = self.now
         if self.crus_end[i] > now + EPS:
             self.crus_end[i] = now + self.setup.crusader_seconds
         if seal and self.seal == FURY and self.seal_end > now + EPS:
             self._seal_hit(i)
+        self._wisdom(i, seal)
+
+    def _gain(self, amount, key):
+        before = self.mana
+        self.mana = min(self.max_mana, self.mana + amount)
+        self.mana_gained[key] += self.mana - before
+
+    def _wisdom(self, i, seal=True):
+        """Seal of Wisdom's and Judgement of Wisdom's rolls for a landed white swing or Holy Strike on enemy i
+        (WISDOM_SEAL_CHANCE, WISDOM_JUDGED_CHANCE). The hit refreshes the enemy's Judgement of Wisdom."""
+        now, setup = self.now, self.setup
+        if seal and setup.wisdom_seal_mana and self.seal == WISDOM and self.seal_end > now + EPS:
+            if self.rng_wisdom.random() < WISDOM_SEAL_CHANCE:
+                self._gain(setup.wisdom_seal_mana, "wisdom_seal")
+        if self.wis_end[i] > now + EPS:
+            self.wis_end[i] = now + setup.wisdom_seconds
+            if self.rng_wisdom.random() < WISDOM_JUDGED_CHANCE:
+                self._gain(setup.wisdom_judged_mana, "wisdom_judged")
 
     def _swing(self):
         now = self.now
@@ -828,11 +859,19 @@ class Pull:
             return
         if self.seal == CRUSADER:
             self.crus_end[i] = now + self.setup.crusader_seconds
+            self.wis_end[i] = 0.0
+        elif self.seal == WISDOM:
+            self.wis_end[i] = now + self.setup.wisdom_seconds
+            self.crus_end[i] = 0.0
         elif self.seal == FURY:
             amount = (a["JOF_BASE"] + a["C_JOF"] * (self.sp + self._bonus(i))) * self._vary(self.rng_out, "judgement")
             if self.rng_out.random() < tb["judge_crit"]:
                 amount *= 2
             self._deal(i, amount, "judgement")
+            if self.wis_end[i] > now + EPS and self.rng_wisdom.random() < WISDOM_JOF_CHANCE:
+                # One return, or two: WISDOM_JOF_RETURNS per Judgement that returned any.
+                twice = self.rng_wisdom.random() < WISDOM_JOF_RETURNS - 1
+                self._gain(self.setup.wisdom_judged_mana * (2 if twice else 1), "wisdom_judged")
             self._grave(i)
 
     def grave_heal(self, i):
@@ -990,6 +1029,7 @@ class Pull:
         self._deal(i, amount, "holy_strike")
         if self.state[i] == 1 and self.crus_end[i] > self.now + EPS:
             self.crus_end[i] = self.now + self.setup.crusader_seconds
+        self._wisdom(i)
         self._grave(i)
 
     def _tick(self):
@@ -1113,6 +1153,12 @@ class Pull:
             self.shield_end, self.shield_charges = now + self.setup.shield_seconds, self.setup.shield_charges
             self._push(self.shield_end, _WAKE, "shield")
         elif family == GROUND:
+            if self.setup.wisdom_judged_mana:
+                # One Judgement of Wisdom roll per judged enemy standing in it, at the cast.
+                for i in range(self.n):
+                    if (self.state[i] == 1 and self.mobs[i].in_ground and self.wis_end[i] > now + EPS
+                            and self.rng_wisdom.random() < WISDOM_JUDGED_CHANCE):
+                        self._gain(self.setup.wisdom_judged_mana, "wisdom_judged")
             self.ground_ver += 1
             self.ground_ticks = self.setup.ground_ticks
             self.ground_spell = name
@@ -1154,8 +1200,8 @@ class Pull:
 
     def _judge_target(self):
         """Judgement goes on the engaged enemy with the least of your threat (its taunt is worth most there);
-        with Seal of the Crusader up it goes on the kill target."""
-        if self.seal == CRUSADER:
+        with Seal of the Crusader or of Wisdom up it goes on the kill target."""
+        if self.seal in (CRUSADER, WISDOM):
             return self.focus
         best = None
         for i in range(self.n):

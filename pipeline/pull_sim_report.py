@@ -65,6 +65,7 @@ WHITE_SAMPLE = 8        # landed white swings in a pull that give its weapon dam
 GCD = 1.5               # s: the global cooldown without haste
 HAMMER_CD = 6.0         # s: Hammer of Wrath's tooltip cooldown, for a spellbook entry saved without one
 IRON_CREED = "Iron Creed"
+WISDOM_JUDGED = "Judgement of Wisdom"
 LAY_ON_HANDS = "Lay on Hands"
 NO_ROLL = ("IMMUNE", "EVADE")   # logged miss types of a swing that never reached the hit table
 IRON_CREED_THREAT = 0.10    # Holy Strike threat per rank of Iron Creed (tooltip), which gives the rank here
@@ -140,6 +141,9 @@ def setup_for(ch, fight, formulas=True):
     if hammer and hammer.get("mana_cost") and hammer.get("cast_time"):
         spells[ps.HAMMER] = ps.Spell(cost=hammer["mana_cost"], cooldown=hammer.get("cooldown") or HAMMER_CD,
                                      gcd=GCD, cast_time=hammer["cast_time"])
+    wisdom = ch.spells.get(ps.WISDOM) or {}
+    if ps.WISDOM not in spells and wisdom.get("mana_cost"):
+        spells[ps.WISDOM] = ps.Spell(cost=wisdom["mana_cost"], gcd=GCD)
     if formulas:
         table = ps.formula_table(char["LEVEL"], char["HIT"], char["CRIT"], char.get("EXP") or 0.0)
     else:
@@ -153,7 +157,9 @@ def setup_for(ch, fight, formulas=True):
                      shield_seconds=shield.get("duration") or 10.0,
                      crusader_seconds=crusader.get("judgement_duration") or 40.0,
                      seal_seconds=values["SEAL_DUR"],
-                     grave_chance=ps.GRAVE_CHANCE if getattr(ch, "grave", False) else 0.0)
+                     grave_chance=ps.GRAVE_CHANCE if getattr(ch, "grave", False) else 0.0,
+                     wisdom_seal_mana=wisdom.get("melee_mana") or 0.0,
+                     wisdom_judged_mana=wisdom.get("judgement_mana") or 0.0)
     return setup, evidence
 
 
@@ -222,6 +228,29 @@ def rival_curve(hits, end=None):
             times.append(t)
             curve.append(top)
     return ps.PartyDamage(tuple(times), tuple(curve), times[-1] if end is None else end, 0.0)
+
+
+def own_wisdom_windows(trace):
+    """(start, end) seconds of the pull while your Judgement of Wisdom is on some enemy, from the pull's carried and
+    logged aura events (the debuff lasts its tooltip's 40 s from its last application or refresh)."""
+    ends, windows = {}, []
+    for a in trace["carry_in"]["auras"]:
+        if a["name"] == WISDOM_JUDGED and a.get("remaining"):
+            ends[a["target"]] = (0.0, a["remaining"])
+    for e in sorted(trace["aura_events"], key=lambda e: e["t"]):
+        if e["name"] != WISDOM_JUDGED:
+            continue
+        begin = ends.pop(e["target"], None)
+        if e["event"] == "removed":
+            if begin:
+                windows.append((begin[0], e["t"]))
+            continue
+        if begin and begin[1] < e["t"]:
+            windows.append(begin)
+            begin = None
+        ends[e["target"]] = (begin[0] if begin else e["t"], e["t"] + (e.get("duration") or ps.WISDOM_JUDGED_SECONDS))
+    windows.extend(ends.values())
+    return tuple(windows)
 
 
 def recorded_pull(trace, cond, setup, ids, own_mp5=0.0, attack_power=None, ap_per_dps=14, white_bases=(),
@@ -307,6 +336,8 @@ def recorded_pull(trace, cond, setup, ids, own_mp5=0.0, attack_power=None, ap_pe
     armor_of = {t["npc_id"]: t["armor"] for t in trace["targets"].values() if t["armor"] is not None}
     bases = [e["base"] for e in trace["incoming"] if e["event"] == "SWING_DAMAGE" and e["base"]]
     stuns = recorded_stuns(trace)
+    wisdom_left = {a["target"]: a["remaining"] for a in trace["carry_in"]["auras"]
+                   if a["name"] == WISDOM_JUDGED and a.get("remaining")}
     rows = []
     for guid, t in trace["targets"].items():
         if t["first"] is None or t["last"] is None:
@@ -326,10 +357,19 @@ def recorded_pull(trace, cond, setup, ids, own_mp5=0.0, attack_power=None, ap_pe
             defender_armor=tuple(e.get("defender_armor") for e in swings[guid]),
             swing_bases=tuple(e.get("base") for e in swings[guid]),
             swing_times=tuple(e["t"] for e in swings[guid]), killed_by_swing=guid in swing_kills,
-            rival=rival_curve(t.get("other_damage")))))
+            rival=rival_curve(t.get("other_damage")), wisdom_left=max(0.0, wisdom_left.get(guid, 0.0)))))
     rows.sort(key=lambda r: r[:2])
     index = {guid: i for i, (_, _, guid, _) in enumerate(rows)}
     mobs = tuple(r[3] for r in rows)
+    # Your white swings go where your recorded swings went: each change of target in the log is a switch, so a
+    # Judgement of Wisdom or of the Crusader on one enemy meets the swings you made on it.
+    switches, previous = defaultdict(list), None
+    for e in sorted(trace["melee"], key=lambda e: e["t"]):
+        if e["target"] != previous and e["target"] in index:
+            switches[index[e["target"]]].append(e["t"])
+        previous = e["target"]
+    mobs = tuple(replace(m, focus_at=switches[i][0], retarget=tuple(switches[i][1:])) if switches[i] else m
+                 for i, m in enumerate(mobs))
 
     casts, ground_times = [], []
     for c in trace["casts"]:
@@ -359,8 +399,16 @@ def recorded_pull(trace, cond, setup, ids, own_mp5=0.0, attack_power=None, ap_pe
     # Lay on Hands drains the caster before restoring mana to the recipient.
     # On a self-heal, the log can put the grant before the cast success (SV pull 60).
     drains = {c["t"] for c in trace["casts"] if c["name"] == LAY_ON_HANDS}
+    # Shield Specialization's refunds are modeled, and so are Wisdom's returns where the setup has their mana. A
+    # Judgement of Wisdom return while none of yours is on an enemy came from another paladin's and stays recorded.
+    modeled_gains = {"Shield Specialization"}
+    own_judged = ()
+    if setup.wisdom_seal_mana or setup.wisdom_judged_mana:
+        modeled_gains.add(ps.WISDOM)
+        own_judged = own_wisdom_windows(trace)
     mana_events = [(e["t"], e["amount"]) for e in trace["mana_changes"]
-                   if e["name"] != "Shield Specialization" and e["amount"] > 0
+                   if e["name"] not in modeled_gains and e["amount"] > 0
+                   and not (e["name"] == WISDOM_JUDGED and any(a <= e["t"] <= b for a, b in own_judged))
                    and not (e["name"] == LAY_ON_HANDS and e["t"] in drains)]
     for when in sorted(drains):
         mana_events.append((when, -setup.char["MANA"]))
