@@ -71,8 +71,8 @@ class Options(unittest.TestCase):
         names = sorted(g.G.FPLTestSettings.keys())
         self.assertEqual(names, sorted("FPL_" + n for n in (
             "shown", "fade", "locked", "scale", "eui", "compact", "prep", "talents", "rows", "width", "objective",
-            "profile", "buttons", "emergency", "autolog", "threat", "minimap", "debug")))
-        self.assertEqual(g.G.FPLTestInitializers, 18)
+            "profile", "buttons", "emergency", "autolog", "threat", "armor_warning", "minimap", "debug")))
+        self.assertEqual(g.G.FPLTestInitializers, 19)
         self.assertTrue(self.get("prep"))                              # the Prep checkbox turns it off and on
         self.set("prep", False)
         self.assertIs(g.G.FPLRotationDB.settings.prep, False)
@@ -156,7 +156,7 @@ class Options(unittest.TestCase):
         # The test client has no PC tables, so the first-run line follows the version.
         self.assertTrue(headers[2].name.startswith("Nothing from your PC yet: run pipeline\\fpl_refresh.py"))
         described = [headers[i] for i in range(3, len(headers) + 1)]
-        self.assertEqual([h.name for h in described], ["Rotation panel", "Logging", "Other"])
+        self.assertEqual([h.name for h in described], ["Rotation panel", "Logging", "Gear scores", "Other"])
         self.assertTrue(all(h.tooltip for h in described))
         # Reset position: the button and /fpl rotation reset put the display back at its starting place.
         db = g.G.FPLRotationDB.settings

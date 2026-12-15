@@ -745,7 +745,8 @@ def model(c=CHAR, f=FIGHT, t=TALENTS, a=ASSUMPTIONS, swaps=None, only_stamina_we
             ln_ttd=L1, threat=T1, dps=swap_info["dps"], net_dtps=swap_info["net_dtps"],
             mana_left=min(st["MANA"], swap_info["mana_left"]) if "mana_left" in swap_info else None
         ) if swaps_only else dict(
-            value=(scale * (L1 - L0) + a['LAM'] * 100 * (T1 / T0 - 1)) / sv, ln_ttd=L1, threat=T1)
+            value=(scale * (L1 - L0) + a['LAM'] * 100 * (T1 / T0 - 1)) / sv, survival=scale * (L1 - L0) / sv,
+            ln_ttd=L1, threat=T1)
     return res
 
 

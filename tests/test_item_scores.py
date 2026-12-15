@@ -202,6 +202,68 @@ class ItemScoresTest(unittest.TestCase):
         self.assertIn(("  Boss", "+3.0"), lines)
         self.assertIn(("    Underwater (swim speed -33%)", "+5.5"), lines)
 
+    def test_survival_line_under_each_pull_size(self):
+        scores = self.cache["items"][variant(self.link)]["scores"]
+        scores[1]["survival"] = -2.04
+        lines = self.render()
+        at = lines.index(BOSS)
+        self.assertEqual(lines[at + 1], ("    Survival", "-2.0"))
+        self.assertEqual(lines[at + 2][0], "  Pack")           # no survival part: no line
+        # An estimate takes the survival weights and the worn item's own survival value.
+        self.game.lua.execute("""
+            C_Item.GetItemInfo = function(link)
+                return "Uncached belt", link, 2, 45, 40, "Armor", "Mail", 1, "INVTYPE_WAIST"
+            end
+            C_Item.GetItemStats = function() return { ITEM_MOD_STAMINA_SHORT = 12, ITEM_MOD_INTELLECT_SHORT = 10 } end
+        """)
+        self.cache.item_stats.ITEM_MOD_INTELLECT_SHORT = "Intellect"
+        for i in (1, 2):
+            self.cache.profiles[i].weights.Intellect = 3
+            self.cache.profiles[i].survival_weights = self.game.to_lua({"Stamina": 1, "Intellect": 0})
+        self.cache["equipped"][6]["scores"] = self.game.to_lua([dict(value=20.0, survival=15.0),
+                                                                 dict(value=20.0)])
+        lines = self.render("|Hitem:20111|h[Uncached belt]|h")
+        at = lines.index(("  Boss", "+22.0"))
+        self.assertEqual(lines[at + 1], ("    Survival", "-3.0"))
+        self.assertEqual(lines[at + 2], ("  Pack", "+22.0"))   # the worn item has no survival value there
+        # A worn item's own value shows its survival part unsigned.
+        lines = self.worn(6)
+        at = lines.index(("  Boss", "20"))
+        self.assertEqual(lines[at + 1], ("    Survival", "15.0"))
+
+    def test_lighter_armor_types_carry_a_warning(self):
+        self.plain_belt("ITEM_MOD_STAMINA_SHORT")
+        self.game.lua.execute("C_Item.GetItemStats = function() return { ITEM_MOD_STAMINA_SHORT = 12 } end")
+        belt = "|Hitem:20111|h[Uncached belt]|h"
+        for sub, text in ((1, "Cloth: meant for casters"), (2, "Leather: meant for rogues and druids"),
+                          (3, "Mail: meant for hunters and shamans"), (4, None)):
+            self.game.lua.execute("""C_Item.GetItemInfo = function(link)
+                return "Uncached belt", link, 2, 45, 40, "Armor", "X", 1, "INVTYPE_WAIST", 0, 0, 4, %d
+            end""" % sub)
+            lines = [left for left, _ in self.render(belt)]
+            if text:
+                self.assertEqual(lines[lines.index(HEADER) + 1], text)
+            else:
+                self.assertFalse(any(": meant for" in left for left in lines))
+        # Mail below level 40 is a paladin's own; a cloak is cloth for everyone; the setting turns it off.
+        self.game.setLevel(39)
+        self.game.fire("PLAYER_LEVEL_UP", 39)
+        self.game.lua.execute("""C_Item.GetItemInfo = function(link)
+            return "Uncached belt", link, 2, 45, 30, "Armor", "X", 1, "INVTYPE_WAIST", 0, 0, 4, 3
+        end""")
+        self.assertNotIn("Mail: meant for hunters and shamans", [left for left, _ in self.render(belt)])
+        self.game.lua.execute("""C_Item.GetItemInfo = function(link)
+            return "Uncached belt", link, 2, 45, 30, "Armor", "X", 1, "INVTYPE_CLOAK", 0, 0, 4, 1
+        end""")
+        self.assertNotIn("Cloth: meant for casters", [left for left, _ in self.render(belt)])
+        self.game.lua.execute("""C_Item.GetItemInfo = function(link)
+            return "Uncached belt", link, 2, 45, 30, "Armor", "X", 1, "INVTYPE_WAIST", 0, 0, 4, 2
+        end
+        ForeverProtLoggerDB = ForeverProtLoggerDB or {}
+        ForeverProtLoggerDB.settings = ForeverProtLoggerDB.settings or {}
+        ForeverProtLoggerDB.settings.armor_warning = false""")
+        self.assertNotIn("Leather: meant for rogues and druids", [left for left, _ in self.render(belt)])
+
     def test_enchants_and_bonus_positions_are_part_of_the_variant(self):
         for link in (self.link.replace("20001:4", "20001:6"), self.link.replace(":2:12719:5255:", ":2:12718:5255:"),
                      self.link.replace(":0:11:2:", ":0:1:2:"),
