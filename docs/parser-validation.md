@@ -1,5 +1,11 @@
 # parse_combatlog.py vs the stat-weight doc (2026-12-08)
 
+## Mana probe work in the mock, 15 December 2026
+
+The 60-second three-enemy pull in `tests/measure_scenarios.py` ran 402,955 addon Lua lines with 2,221.7 KB
+allocated before simplifying flag and price checks. It ran 383,233 lines with 2,220.8 KB afterwards.
+The mana recorder's 121 saved rows and cast times were identical. These counts exclude client CPU time.
+
 ## Retribution Aura against enemy abilities, 15 December 2026
 
 The simulator treats direct melee attacks that deal damage as eligible to trigger Retribution Aura.

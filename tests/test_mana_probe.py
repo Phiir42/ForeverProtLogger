@@ -62,6 +62,26 @@ class ManaCapture(unittest.TestCase):
         self.assertEqual((len(a["rows"]), len(a["casts"])), (240, 160))
         self.assertEqual(len(b["rows"]), 1)
 
+    def test_unusable_and_unknown_flags_keep_their_independent_values(self):
+        g = self.start()
+        g.lua.execute("""
+            C_Spell.IsSpellUsable = function(id)
+                if id == 1042 then return true, true end
+                if id == 3472 then return false, Mock.secret("boolean", "mana") end
+                if id == 10328 then return nil, false end
+                if id == 25780 then return false, false end
+                return true, nil
+            end
+        """)
+        g.fire("UNIT_POWER_UPDATE", "player", "MANA")
+        g.advance(.4)
+        g.leave_combat()
+        g.advance(1)
+        state = g.db()["pulls"][-1]["mana_probe"]["rows"][-1][2]
+        cells = state.split(":")[1].split(",")
+        self.assertEqual(cells[:5], ["11275", "0s365", "?0465", "00s", "1?100"])
+        self.assertEqual(g.errors, [])
+
 
 class ManaComparison(unittest.TestCase):
     def test_rank_checks_separate_reserve_failures_from_unnecessary_downranks(self):
