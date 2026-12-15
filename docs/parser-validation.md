@@ -1,5 +1,13 @@
 # parse_combatlog.py vs the stat-weight doc (2026-12-08)
 
+## Passive mana on Earth Warder's Vest, 15 December 2026
+
+I compared the item records in snapshot 201's export with a new parse of the same save. The 17 equipped
+items, six bag items and one bank item kept the same stats. Earth Warder's Vest was the only change to
+the unscored effects. The tooltip shows 6 Mana per 5 sec and the stat token already supplies 6 MP5.
+With both sources present the export still reports 6. The mock tooltip also counted the bonus once with
+and without the token. Whether the client returns both sources on an unseen item needs a live check.
+
 ## Hammer of Wrath after an objective change, 15 December 2026
 
 Snapshot 201's rotation comparison passed the four consistency checks and included the values of the

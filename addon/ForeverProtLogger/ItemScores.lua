@@ -429,7 +429,7 @@ local equipPatterns = {
     { "damage and healing done by magical spells and effects by up to (%d+)", "Spell power" },
     { "damage done by up to (%d+) for all magical spells", "Spell power" },
     { "damage done by Holy spells and effects by up to (%d+)", "Spell power" },
-    { "Restores (%d+) mana per 5 sec", "MP5" },
+    { "^Equip: Restores (%d+) [Mm]ana per 5 sec", "MP5" },
     { "Equip: %+(%d+) Attack Power", "Attack power" },
 }
 

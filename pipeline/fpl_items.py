@@ -79,7 +79,7 @@ EQUIP_LINES = [
     (re.compile(r"damage and healing done by magical spells and effects by up to (\d+)"), "Spell power"),
     (re.compile(r"damage done by up to (\d+) for all magical spells"), "Spell power"),
     (re.compile(r"damage done by Holy spells and effects by up to (\d+)"), "Spell power"),
-    (re.compile(r"Restores (\d+) mana per 5 sec"), "MP5"),
+    (re.compile(r"^(?:(?:Equip|Set): )?Restores (\d+) [Mm]ana per 5 sec\.?$"), "MP5"),
     (re.compile(r"^(?:Equip|Set): \+(\d+) Attack Power"), "Attack power"),
     (re.compile(r"^Set: \+(\d+) Armor"), "Armor"),
 ]

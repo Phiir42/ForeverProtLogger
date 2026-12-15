@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.5.95
+
+The addon and PC export recognize both spellings of passive mana regeneration on gear, including
+“Restores 6 Mana per 5 sec.” on Earth Warder's Vest. The tooltip and item stat count once together.
+
 ## 0.5.94
 
 Changing rotation objectives or opening mana plans now keeps Hammer of Wrath last only in profiles

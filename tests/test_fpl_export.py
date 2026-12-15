@@ -571,6 +571,18 @@ class SlopeAndErrors(unittest.TestCase):
 
 # ---------------------------------------------------------------------------
 class ItemRecord(unittest.TestCase):
+    def test_printed_mana_regeneration_counts_once(self):
+        line = "Equip: Restores 6 Mana per 5 sec."
+        for stats in ({}, {"ITEM_MOD_MANA_REGENERATION_SHORT": 6}):
+            item = self.item(stats=stats, tooltip=[dict(l=line)])
+            row = fe.item_record(item, CONSTS, {}, 50)
+            self.assertEqual(row["stats"]["MP5"], 6)
+            self.assertEqual(row["unscored"], [])
+        conditional = "Equip: Restores 6 Mana per 5 sec while stunned."
+        row = fe.item_record(self.item(stats={}, tooltip=[dict(l=conditional)]), CONSTS, {}, 50)
+        self.assertNotIn("MP5", row["stats"])
+        self.assertEqual(row["unscored"], [conditional])
+
     def item(self, **kw):
         it = dict(name="Test Helm", item_id=1, slot=1, equip_loc="INVTYPE_HEAD", **{"class": "Armor"},
                   subclass="Plate", req_level=45,
