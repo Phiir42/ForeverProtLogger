@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.5.88
+
+- Cooldowns survive a /reload. Cast times, seal and Holy Shield ends, judgement marks, cooldown ends read from the
+  client, the emergency cues' last casts and Forbearance are saved at logout and read back at login (dropped when
+  the computer restarted in between, since GetTime() starts over). At login the addon reads every running cooldown
+  while the times are plain, for use in combat when they are hidden. In combat, the plain isActive flag marks a
+  spell ready when it is not cooling down, and one cooling down outside the global cooldown with no known end is
+  checked again each second. Before, a spell cast before a /reload showed as ready in combat.
+
 ## 2026-12-15: Wisdom mana in the simulator
 
 - `pull_sim` models Seal of Wisdom's and Judgement of Wisdom's mana returns with rates measured from the logs

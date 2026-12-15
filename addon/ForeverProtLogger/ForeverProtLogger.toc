@@ -2,7 +2,7 @@
 ## Title: ForeverProtLogger
 ## Notes: Records character and combat data and displays local encounter gear scores.|nUse /fpl for commands.
 ## Author: Phiir
-## Version: 0.5.85
+## Version: 0.5.88
 ## IconTexture: Interface\Icons\Spell_Holy_SealOfFury
 ## AddonCompartmentFunc: FPL_OnAddonCompartmentClick
 ## AddonCompartmentFuncOnEnter: FPL_OnAddonCompartmentEnter
