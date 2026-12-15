@@ -1,4 +1,5 @@
 """Summarize saved inventory against the scored swaps and complete sets for a PC gear report."""
+from collections import Counter, defaultdict
 
 
 def _cell(value):
@@ -50,6 +51,43 @@ def _row(item, cache, key_for):
     if any(worn.get("key") == key for worn in cache["equipped"].values()):
         return "Same variant as equipped", result
     return "No gain in tested swaps or winning sets", result
+
+
+def contribution_text(cache, inventory, key_for):
+    """Quantify the largest gain per objective only when the variant identifies one saved copy."""
+    def key(item):
+        try:
+            return key_for(item.get("link"))
+        except ValueError:
+            return None
+
+    counts = Counter(key(item) for source in ("bags", "bank") for item in inventory.get(source) or ())
+    counts.update(item["key"] for item in cache.get("equipped", {}).values())
+    groups = defaultdict(list)
+    for row in inventory.get("copies", ()):
+        variant = key(row)
+        if variant and counts[variant] == 1:
+            groups[variant].append(row)
+    labels = {"balanced": " Stamina equivalents", "survival": "% of equipped time to death",
+              "threat": "% of equipped threat", "damage": "% of equipped damage", "mana": " ending mana"}
+    notes = {}
+    for variant, rows in groups.items():
+        # Coverage outranks time to death and cannot be summarized as a percentage.
+        if any(not r["exact"] or r["covered"] for r in rows):
+            continue
+        parts = []
+        for goal, unit in labels.items():
+            gains = [round(r["best"], 9) - round(r["fallback"], 9) for r in rows if r["goal"] == goal]
+            if not gains:
+                continue
+            value = max(gains)
+            if not value:
+                parts.append(f"{goal} tied")
+            else:
+                parts.append(("under 0.01" if value < .01 else f"{value:.2f}") + unit)
+        if parts:
+            notes[variant] = "Best modeled gains over sets without this copy (" + ", ".join(parts) + ")."
+    return notes
 
 
 def copy_lines(copies):

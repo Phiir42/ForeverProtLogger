@@ -46,6 +46,14 @@ Hover a bag item or chat item link. Each row gives the change from the equipped 
 When a swap gains or loses Krol'dok Battlegear's five-piece bonus, the two Stamina totals show the entire comparison with no stacks and with 20 stacks throughout the fight. A positive swap at zero and a negative swap at 20 means the set can win while you keep stacks between pulls. The main score assumes you start without stacks and gain them during the pull. Each total is a separate case.
 
 Before selling a piece with a negative score, check for **In saved gear sets**.
+When the scan shows one copy, the tooltip can also show the largest modeled
+gain over the best set without it for each goal. The gains can come from
+different encounters. For example, a set can add 200 ending mana but the
+next best set without this piece can add 199. That piece accounts for one
+mana in this comparison. Small differences can fall below model accuracy.
+The summary skips partial searches and comparisons that depend on how
+many pulls take no net damage. Check the PC report for those cases.
+
 Hold Shift while hovering to see which sets use this exact variant. Each line describes
 the entire set, including the other swaps. A mana set can gain very little mana and lose
 survival. Compare the size of both changes before equipping it. The absence of a set

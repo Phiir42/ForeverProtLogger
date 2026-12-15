@@ -180,7 +180,8 @@ def compare_copies(goal, plan, metrics, candidates):
         item = option["item"]
         covered = metrics.get("covered_pulls", 0) if goal == "survival" else 0
         without = fallback.get("covered_pulls", 0) if goal == "survival" else 0
-        yield dict(name=item["name"], source=option["where"], bag=item.get("bag"), slot=item.get("bag_slot"),
+        yield dict(name=item["name"], link=item.get("link"), source=option["where"],
+                   bag=item.get("bag"), slot=item.get("bag_slot"),
                    goal=goal, best=metrics[goal], fallback=fallback.get(goal, 0), covered=covered,
                    without=without, swaps=len(other))
 

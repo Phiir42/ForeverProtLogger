@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-12-15: Set gains in item tooltips
+
+Generated tooltips show the largest modeled gains over the best sets
+without one saved copy, when the scan identifies that copy and the
+search checked all combinations.
+
 ## 2026-12-15: Smaller gear data
 
 The PC generator leaves report-only fields and empty tooltip notes out

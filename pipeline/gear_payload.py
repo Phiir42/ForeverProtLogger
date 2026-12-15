@@ -31,10 +31,14 @@ def _compact(value):
     return {k: _compact(v) for k, v in value.items() if v or k not in ("scenarios", "caveats")}
 
 
-def for_addon(cache):
+def for_addon(cache, contributions=None):
     """Keep the full score objects available for the PC report and gear comparisons."""
     out = cache.copy()
     for group in ("profiles", "extra_sets"):
         if group in out:
             out[group] = [_profile(p) for p in out[group]]
-    return _compact(out)
+    payload = _compact(out)
+    for key, uses in payload.get("loadouts", {}).items():
+        if contributions and key in contributions:
+            uses["summary"] += ". " + contributions[key]
+    return payload

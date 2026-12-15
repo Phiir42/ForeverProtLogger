@@ -523,7 +523,7 @@ def build(data, db, consts, paths=None, formulas=False, extra_bags=(), adjust_fi
     check_resistances(data)
     snap, records, talents = saved_character(data, db, consts)
     if inventory is not None:
-        # Only the PC report needs bag locations and utility text. Exclude hypothetical items.
+        # Keep hypothetical items out of copy counts and the inventory report.
         inventory.update({k: records.get(k) for k in ("bags", "bank", "bank_date", "bags_scanned")})
     if extra_bags:
         hypothetical = [dict(r, _hypothetical=True) for r in extra_bags]
@@ -970,10 +970,11 @@ def main():
             recordings = pairs, traces
         inputs = gear_inputs(data, db, consts, args.history, corrections=not args.rate_only,
                              write=args.write_measurements)
-        inventory = {} if args.report else None
+        inventory = {}
         cache = build(data, db, consts, args.logs, args.formulas, overlaps=overlaps, recordings=recordings, inventory=inventory,
                       **inputs)
-        payload = lua(gear_payload.for_addon(cache))
+        notes = inventory_review.contribution_text(cache, inventory, item_key)
+        payload = lua(gear_payload.for_addon(cache, notes))
         write_atomic(args.out, "-- Generated locally by pipeline/build_item_scores.py\nFPLGearScores = " + payload + "\n")
         if args.report:
             import seal_planner

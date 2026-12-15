@@ -9,6 +9,13 @@ from lupa.lua51 import LuaRuntime
 
 
 class GearPayload(unittest.TestCase):
+    def test_variant_summary_does_not_change_pc_report_or_other_variants(self):
+        cache = dict(loadouts={k: dict(summary="Used in sets") for k in ("A", "B")})
+        payload = gear_payload.for_addon(cache, {"A": "A gain."})
+        self.assertEqual(payload["loadouts"]["A"]["summary"], "Used in sets. A gain.")
+        self.assertEqual(payload["loadouts"]["B"]["summary"], "Used in sets")
+        self.assertEqual(cache["loadouts"]["A"]["summary"], "Used in sets")
+
     def test_only_pc_fields_are_removed(self):
         gear = dict(tested=6, exact=False, excluded=2, lines=["fallback"], slots=[7],
                     objectives=dict(survival=dict(lines=["survival"], covered_pulls=1, slots=[7]),
