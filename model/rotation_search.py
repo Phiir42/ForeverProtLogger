@@ -1,8 +1,9 @@
 """Expected-value simulation and bounded search for timed Protection Paladin casts."""
 from bisect import bisect_right
 from collections import defaultdict
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, fields, replace
 from math import ceil, inf, isfinite
+from operator import attrgetter
 from procs import Wisdom
 
 
@@ -11,6 +12,7 @@ CRUSADER = "Seal of the Crusader"
 WISDOM = "Seal of Wisdom"
 GROUND = "Consecration"
 JUDGEMENTS = ("Judgement", "Swift Judgement")
+TARGETED = (*JUDGEMENTS, "Holy Strike")
 EPSILON = 1e-8
 DEFAULT_GCD = 1.5
 
@@ -137,6 +139,11 @@ class _State:
     early_threat: float = 0
     casts: tuple = ()
     issues: tuple = ()
+
+
+# Every field is immutable. Read the constructor arguments in declaration order so a
+# search branch can copy a state without inspecting dataclass fields on every cast.
+_state_args = attrgetter(*(f.name for f in fields(_State) if f.init))
 
 
 class _Fight:
@@ -387,7 +394,7 @@ class _Fight:
     def advance(self, state, to, *, include_start=False):
         if to < state.time - EPSILON:
             raise ValueError("Fight events must be ordered")
-        result = replace(state)
+        result = _State(*_state_args(state))
         events = self.event_times
         index = 0 if include_start else bisect_right(events, state.time)
         start = state.time
@@ -453,35 +460,42 @@ class _Fight:
                 return result
             start = end
 
+    def can_cast(self, state, name, tolerance=EPSILON):
+        """Search stops at the first failed check. Replay collects every reason in rule order."""
+        return next(self._issues(state, name, tolerance), None) is None
+
     def problems(self, state, name, tolerance=EPSILON):
+        return list(self._issues(state, name, tolerance))
+
+    def _issues(self, state, name, tolerance):
         a = self.rules.actions[name]
         time = state.time
-        problems = []
         if state.ready[self.index[name]] > time + tolerance:
-            problems.append("cooldown")
+            yield "cooldown"
         if a.gcd and state.gcd_ready > time + tolerance:
-            problems.append("global cooldown")
+            yield "global cooldown"
         if state.completes_at != inf:
-            problems.append("still casting")
+            yield "still casting"
         if state.mana + EPSILON < a.cost:
-            problems.append(f"{a.cost - state.mana:.1f} mana short")
+            yield f"{a.cost - state.mana:.1f} mana short"
         if a.legal_windows and not any(start <= time < end for start, end in a.legal_windows):
-            problems.append("outside eligibility window")
-        if any(time < end - tolerance and (start + tolerance <= time + EPSILON
-               or a.cast_time > 0 and time + a.cast_time > start + tolerance)
-               for start, end in self.blocked_windows):
-            problems.append("player incapacitated")
-        if (a.requires_target or name in (*JUDGEMENTS, "Holy Strike")) and not self.targets(time):
-            problems.append("no target")
+            yield "outside eligibility window"
+        if self.blocked_windows and any(
+                time < end - tolerance and (start + tolerance <= time + EPSILON
+                                            or a.cast_time > 0 and time + a.cast_time > start + tolerance)
+                for start, end in self.blocked_windows):
+            yield "player incapacitated"
+        if (a.requires_target or name in TARGETED) and not self.targets(time):
+            yield "no target"
         if name in JUDGEMENTS and self.active_seal(state, time) is None:
-            problems.append("no active seal")
-        return problems
+            yield "no active seal"
 
     def cast(self, state, name, problems=()):
         r = self.rules
         a = r.actions[name]
         time = state.time
-        result = replace(state, casts=(*state.casts, (time, name)))
+        result = _State(*_state_args(state))
+        result.casts = (*state.casts, (time, name))
         if problems:
             result.issues += tuple((time, name, reason) for reason in problems)
         i = self.index[name]
@@ -626,7 +640,7 @@ def _choices(encounter, state, names):
     """Yield all same-time off-GCD combinations and at most one GCD action."""
     yield state
     for name in names:
-        if encounter.problems(state, name):
+        if not encounter.can_cast(state, name):
             continue
         next_names = tuple(other for other in names if other != name)
         yield from _choices(encounter, encounter.cast(state, name), next_names)
@@ -741,7 +755,7 @@ def _decision_times(encounter, step, fixed_casts):
 
 def _apply_fixed(encounter, state, actions):
     for name in actions:
-        if encounter.problems(state, name, tolerance=0.025):
+        if not encounter.can_cast(state, name, tolerance=0.025):
             return None
         state = encounter.cast(state, name)
     return state
@@ -859,7 +873,7 @@ def run_priority(rules, duration, start_mana, priority, *, fixed_casts=(), step=
                 if family == GROUND and state.ticks:
                     continue
                 if (not _fits(encounter, action, time, deadlines, families.get(family, inf))
-                        or encounter.problems(state, name)):
+                        or not encounter.can_cast(state, name)):
                     continue
                 state = encounter.cast(state, name)
                 next_start = time + cast_spacing

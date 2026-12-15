@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026-12-15: timed rotation search
+
+The search stops checking a cast after the first failed rule and copies candidate states without
+looking up the dataclass fields on every cast. Recorded replays still report every failed rule.
+
 ## 0.5.97
 
 The mana recorder checks spell costs and encodes pairs of readable usability flags with fewer Lua

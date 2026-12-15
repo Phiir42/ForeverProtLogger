@@ -9,6 +9,21 @@ from rotation_search import Action, CRUSADER, FURY, GROUND, RotationRules, WISDO
 
 
 class RotationSearchTest(unittest.TestCase):
+    def test_search_rejects_an_illegal_cast_and_replay_reports_every_reason(self):
+        from rotation_search import _Fight
+        rules = RotationRules(100, {"Judgement": Action(50, cooldown=8, legal_windows=((2, 3),))})
+        fight = _Fight(rules, 4, initial_cooldowns={"Judgement": 2}, initial_gcd_remaining=1,
+                       blocked_windows=((0, 2),), target_counts=((0, 0),))
+        state = fight.start(10)
+        self.assertFalse(fight.can_cast(state, "Judgement"))
+        self.assertEqual(fight.problems(state, "Judgement"),
+                         ["cooldown", "global cooldown", "40.0 mana short", "outside eligibility window",
+                          "player incapacitated", "no target", "no active seal"])
+        child = fight.advance(state, 2)
+        self.assertEqual(state.time, 0)
+        self.assertEqual(child.time, 2)
+        self.assertEqual(fight.problems(child, "Judgement"), ["40.0 mana short", "no target", "no active seal"])
+
     def test_spacing_delays_off_global_combinations_without_delaying_fixed_spells(self):
         rules = RotationRules(100, {"A": Action(10, cooldown=8, gcd=False),
                                     "B": Action(10, cooldown=8), "C": Action(10, cooldown=8),

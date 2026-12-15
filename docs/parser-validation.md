@@ -1,5 +1,12 @@
 # parse_combatlog.py vs the stat-weight doc (2026-12-08)
 
+## Timed search against the prior implementation, 15 December 2026
+
+I ran `performance_report.alternatives` at width 64 on the same 66 prepared Maraudon pulls with
+the search at `d377c2a` and the revised search. The serialized results matched for all pulls, including
+casts, reserve checks, issues and totals. One paired run took 17.70 and 11.27 seconds of process CPU
+time respectively. This measures only the alternative searches, excluding log parsing and report generation.
+
 ## Mana probe work in the mock, 15 December 2026
 
 The 60-second three-enemy pull in `tests/measure_scenarios.py` ran 402,955 addon Lua lines with 2,221.7 KB

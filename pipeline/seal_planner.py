@@ -156,7 +156,7 @@ def _attempt(rules, seconds, percent, plan, fury_up=False, *, precast=False):
             for name in _priority(plan, state, seal, used, judged, seconds - time):
                 action = rules.actions.get(name)
                 if (not action or not action.searchable or name in cast_now
-                        or not _fits(fight, action, time, (inf, inf)) or fight.problems(state, name)):
+                        or not _fits(fight, action, time, (inf, inf)) or not fight.can_cast(state, name)):
                     continue
                 state = fight.cast(state, name)
                 cast_now.add(name)
