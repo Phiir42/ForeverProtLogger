@@ -128,8 +128,11 @@ def setup_for(ch, fight, formulas=True, *, timing_only=False):
     char, values, talents = state["CHAR"], state["ASSUMPTIONS"], state["TALENTS"]
     if formulas:
         # An export without the talent text fits Holy Shield's and Redoubt's block bonus to its own pulls' swings
-        # from the front, a few hundred at most. The model's bonuses are the tooltips' 30 points.
-        talents = dict(talents, **{k: ch.model.TALENTS[k] for k in ("HS_BLOCK", "REDOUBT") if talents[k]})
+        # from the front, a few hundred at most. The model's bonuses are the tooltips' 30 points. A bonus the export
+        # read from the tooltip is kept: below 5/5 Redoubt's tooltip gives less than 30.
+        exported = data.get("TALENTS") or {}
+        talents = dict(talents, **{k: ch.model.TALENTS[k] for k in ("HS_BLOCK", "REDOUBT")
+                                   if talents[k] and (exported.get(k) or {}).get("source") != "tooltip"})
     if timing_only:
         actions, power = theory.event_actions(ch, data, fight)
         evidence = dict(crusader_power=power)
