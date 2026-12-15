@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.5.85
+
+- A targeted elite whose creature ID is a dungeon boss of level 40 to 63 (config/dungeon_npcs.txt) selects the boss
+  profile before the pull, so the Seal of the Crusader opener shows. Before, only a "worldboss" classification or
+  a boss1 unit (which exists only once the encounter starts) did, and Maraudon's Razorlash showed the trash order.
+
 ## 2026-12-15: code updates while the game runs
 
 - `pipeline/fpl_service.py` fetches, tests and deploys every 5 minutes whether or not the game runs, since the client
