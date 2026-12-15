@@ -73,6 +73,23 @@ LOWEST_RATE, TAKEN_RATE = 1.198, 0.327
 LOWEST_SHIFT = 0.7
 
 
+def group_swing_rate(enc):
+    """The group's damage per second at risk (an enemy's swing per second before armor, scaled to the logs by
+    GROUP_SCALE), which times Result.at_risk gives the damage the rest of the group takes."""
+    return (sum(m.swing / m.speed * m.swing_uptime for m in enc.mobs) / len(enc.mobs)
+            * next(scale for most, scale in GROUP_SCALE if len(enc.mobs) <= most))
+
+
+def survival_costs(results, enc, hp):
+    """Each run's survival cost in the healer's mana pool (the formula above), or None without the healer or a
+    tracked health."""
+    if enc.healer is None or not results or results[0].health_min is None:
+        return None
+    per_s = group_swing_rate(enc)
+    return [r.healing.get("healer_mana", 0.0) + LOWEST_RATE * (1 - max(0.0, r.health_min) / hp)
+            + TAKEN_RATE * r.at_risk * per_s / hp for r in results]
+
+
 def survival(r):
     """A row's survival cost, or its damage taken for a row without the healer."""
     return r["survival"] if r.get("survival") is not None else r["taken"]
@@ -147,12 +164,8 @@ def measure(cases, key, mana_value, runs, seed, below=None):
     for i, (weight, (sheet, enc, start)) in enumerate(cases):
         results = ps.simulate(sheet, enc, start, policy, runs=runs, seed=seed+i*runs)
         if scored and results[0].health_min is not None:
-            hp = sheet.char["HP"]
-            per_s = (sum(m.swing / m.speed * m.swing_uptime for m in enc.mobs) / len(enc.mobs)
-                     * next(scale for most, scale in GROUP_SCALE if len(enc.mobs) <= most))
-            costs = [r.healing.get("healer_mana", 0.0) + LOWEST_RATE * (1 - max(0.0, r.health_min) / hp)
-                     + TAKEN_RATE * r.at_risk * per_s / hp for r in results]
-            c = ps._stats(costs)
+            per_s = group_swing_rate(enc)
+            c = ps._stats(survival_costs(results, enc, sheet.char["HP"]))
             cost += weight * c["mean"]
             cost_var += (weight * c["se"]) ** 2
             mana_total += weight * sum(r.healing.get("healer_mana", 0.0) for r in results) / len(results)

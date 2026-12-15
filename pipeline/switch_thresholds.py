@@ -165,9 +165,12 @@ def finite(trace, encounter):
                    max_seconds=max(ps.Encounter.max_seconds, 4 * encounter.max_seconds))
 
 
-def measures(results, max_hp):
-    """Means over runs of the quantities the report compares."""
+def measures(results, max_hp, encounter=None):
+    """Means over runs of the quantities the report compares. With the encounter, survival is the mean survival
+    cost in the healer's mana (live_encounters.survival_costs; None without the healer)."""
+    import live_encounters
     n = len(results)
+    costs = live_encounters.survival_costs(results, encounter, max_hp) if encounter is not None else None
 
     def mean(get):
         return sum(get(r) for r in results) / n
@@ -178,7 +181,7 @@ def measures(results, max_hp):
         taken=mean(lambda r: r.taken["melee"] + r.taken["other"]),
         threat=mean(lambda r: r.threat), dealt=mean(lambda r: sum(r.damage_by_source.values())),
         mana_end=mean(lambda r: r.mana_end), at_risk=mean(lambda r: r.at_risk), seconds=mean(lambda r: r.seconds),
-        killed=mean(lambda r: len(r.deaths)))
+        killed=mean(lambda r: len(r.deaths)), survival=sum(costs) / n if costs else None)
 
 
 def experiment_row(orders, runs):
@@ -198,7 +201,7 @@ def experiment_row(orders, runs):
         hp = setup.char["HP"]
 
         def play(policy, enc=encounter):
-            return measures(ps.simulate(setup, enc, start, policy, casts=fixed, runs=runs, seed=seed), hp)
+            return measures(ps.simulate(setup, enc, start, policy, casts=fixed, runs=runs, seed=seed), hp, enc)
 
         out = dict(zone=zone, log=log, index=index, start=when, level=level, enemy_level=usual, band=band,
                    grouped=grouped, healer=encounter.healer is not None, regen=regen, health={}, save={})
@@ -248,7 +251,8 @@ def wisdom_rows(data, db, consts, percents=(2, 5, 8), seconds=tuple(range(2, 31,
 
 def _diffs(rows, get_a, get_b, key, relative=False):
     """Mean over pulls of b - a (or of the totals' ratio when relative) and its standard error across pulls."""
-    pairs = [(get_a(r)[key], get_b(r)[key]) for r in rows if get_a(r)[key] is not None and get_b(r)[key] is not None]
+    pairs = [(get_a(r).get(key), get_b(r).get(key)) for r in rows]
+    pairs = [(a, b) for a, b in pairs if a is not None and b is not None]
     if len(pairs) < 2:
         return None, None, len(pairs)
     if relative:
@@ -291,10 +295,12 @@ def report(rows):
     yield (f"{len(rows)} recorded pulls replayed, {len(grouped)} of them with another player's damage or healing. "
            "The first row of each table gives its means per pull; each other cell is the mean change per pull "
            "against the first row, ± two standard errors across pulls. "
-           "Lowest health changes are in points of maximum health; damage taken, threat and damage dealt are "
+           "Survival cost (live_encounters.survival_costs, pulls with the healer only) is percent of the healer's "
+           "mana pool per pull. Lowest health changes are in points of maximum health; damage taken, threat and damage dealt are "
            "percent of the first row's total; mana is mana per pull; time at risk is seconds per pull with another "
            "player's threat on an enemy above 110% of yours.")
-    measures_shown = (("lowest", "Lowest health", False, True), ("died", "Deaths per pull", False, False),
+    measures_shown = (("survival", "Survival cost", False, True),
+                      ("lowest", "Lowest health", False, True), ("died", "Deaths per pull", False, False),
                       ("taken", "Damage taken", True, False), ("threat", "Threat", True, False),
                       ("dealt", "Damage dealt", True, False), ("mana_end", "Mana at end", False, False),
                       ("at_risk", "Time at risk", False, False))
@@ -309,7 +315,7 @@ def report(rows):
         yield "| --- | " + " | ".join("---:" for _ in measures_shown) + " |"
         base = []
         for key, _, relative, points in measures_shown:
-            values = [getter(r, base_key)[key] for r in subset if getter(r, base_key)[key] is not None]
+            values = [getter(r, base_key)[key] for r in subset if getter(r, base_key).get(key) is not None]
             mean = statistics.mean(values) if values else None
             base.append("" if mean is None else f"{100 * mean:.1f}%" if points else
                         f"{mean:,.0f}" if relative else f"{mean:.2f}")
