@@ -141,9 +141,16 @@ class Context:
 
 def sheet(ctx, ranks):
     """The base character with these ranks' sheet effects, against the saved ranks'."""
-    r0, per, a = ctx.saved, ctx.per, ctx.assumptions
     ch = copy.copy(ctx.base)
-    c = dict(ctx.base.char)
+    ch.char = sheet_char(ctx, ctx.base.char, ranks)
+    return ch
+
+
+def sheet_char(ctx, char, ranks):
+    """A copy of a character sheet (the model's CHAR keys) with these ranks' sheet effects, against the saved
+    ranks'."""
+    r0, per, a = ctx.saved, ctx.per, ctx.assumptions
+    c = dict(char)
 
     def gain(name, i=0):
         return per[name][i] * (ranks[name] - r0[name]) if name in per else 0.0
@@ -181,8 +188,7 @@ def sheet(ctx, ranks):
         c["MANA"] += a["MANA_PER_INT"] * more
         if c.get("HOLY_CRIT") is not None:
             c["HOLY_CRIT"] += more / a["INT_PER_SPELL_CRIT"]
-    ch.char = c
-    return ch
+    return c
 
 
 def sanctified(ctx, ranks):
@@ -315,6 +321,8 @@ def shortlist(ctx, probes, keep):
 
 def value(ctx, metrics, base):
     """A build's value against the base build's metrics, in Stamina equivalents, averaged over the fights."""
+    if getattr(ctx, "scorer", None) is not None:
+        return ctx.scorer(metrics, base)
     sv, total = ctx.stamina_value(), 0.0
     for mobs in ctx.mobs:
         m, b = metrics[mobs], base[mobs]

@@ -92,6 +92,8 @@ class Pull:
         self.rng_wisdom = random.Random((seed + 1) * 4007 + 1)
         # Its own stream for Seal of Light, Judgement of Light and Seal of Justice rolls.
         self.rng_seal = random.Random((seed + 1) * 5003 + 7)
+        # Its own stream for talent rolls (Sanctified Judgement), so a build without them keeps every other roll.
+        self.rng_talent = random.Random((seed + 1) * 6007 + 3)
         self.window = window
         # Its own stream: worn item procs leave every other roll as it was without them.
         self.item_procs = setup.item_procs
@@ -240,7 +242,8 @@ class Pull:
         self.casts = []
         self.issues = []
         self.mana_min = self.mana
-        self.mana_gained = dict(refund=0.0, regen=0.0, events=0.0, wisdom_seal=0.0, wisdom_judged=0.0, item=0.0)
+        self.mana_gained = dict(refund=0.0, regen=0.0, events=0.0, wisdom_seal=0.0, wisdom_judged=0.0, item=0.0,
+                                talent=0.0)
         self.recent = deque()
         self.recent_sum = 0.0
         self.burst = 0.0
@@ -955,7 +958,7 @@ class Pull:
         now = self.now
         self.counts["judgements"] += 1
         if self.rng_out.random() < tb["judge_miss"]:
-            return
+            return False
         self._items(i, "spell")
         # One judgement debuff per paladin on an enemy: a new one replaces the other.
         if self.seal == CRUSADER:
@@ -977,6 +980,7 @@ class Pull:
                 twice = self.rng_wisdom.random() < WISDOM_JOF_RETURNS - 1
                 self._gain(self.setup.wisdom_judged_mana * (2 if twice else 1), "wisdom_judged")
             self._grave(i)
+        return True
 
     def grave_heal(self, i):
         """Touch of the Grave's heal from a drain on enemy i: 5% of maximum health outdoors, less in a dungeon on an
@@ -1152,16 +1156,28 @@ class Pull:
         weapon = self.rng_out.uniform(self.w_min, self.w_max) + self.strike_ap
         # Judgement of the Crusader adds C_HSTRIKE_TARGET of its value here, not the spell power coefficient
         amount = (a["HSTRIKE_WPN"] * weapon + a["HSTRIKE_BASE"] + a["C_HSTRIKE"] * self.sp
-                  + a["C_HSTRIKE_TARGET"] * self._bonus(i))
+                  + a["C_HSTRIKE_TARGET"] * self._bonus(i)) * self.setup.strike_damage
         if self.rng_out.random() < self.spell_crit + self.tables[i]["level_crit"]:
             amount *= 2
         self._deal(i, amount, "holy_strike")
+        if self.setup.shieldsworn:
+            self._shieldsworn(i)
         if self.state[i] == 1 and self.crus_end[i] > self.now + EPS:
             self.crus_end[i] = self.now + self.setup.crusader_seconds
         self._wisdom(i)
         self._light_justice(i)
         self._items(i, "hit")
         self._grave(i)
+
+    def _shieldsworn(self, i):
+        """Shieldsworn's part of a landed Holy Strike on enemy i: one Holy Shield hit while Holy Shield is up and
+        Shield Specialization's mana, using no charge and leaving the return's internal cooldown as it was."""
+        a = self.a
+        if (self.state[i] == 1 and self.shield_charges > 0 and self.shield_end > self.now + EPS
+                and self.rng_talent.random() >= self.tables[i]["hsh_miss"]):
+            self._deal(i, a["HSHIELD_DMG"] + a["C_HSHIELD"] * (self.sp + self._bonus(i)), "holy_shield")
+        if self.refund > 0:
+            self._gain(self.refund, "talent")
 
     def _tick(self):
         a = self.a
@@ -1286,8 +1302,11 @@ class Pull:
         elif name in JUDGEMENTS:
             if self.seal is not None and self.seal_end > now + EPS:
                 i = target if target is not None and self.state[target] == 1 else self._judge_target()
-                if i is not None:
-                    self._judge(i)
+                seal = self.seal
+                if i is not None and self._judge(i) and name == JUDGE and self.setup.judgement_return[0]:
+                    chance, share = self.setup.judgement_return
+                    if self.rng_talent.random() < chance and seal in self.spells:
+                        self._gain(share * self.spells[seal].cost, "talent")
             elif forced:
                 self.issues.append((now, name, "no active seal"))
         elif name == STRIKE:

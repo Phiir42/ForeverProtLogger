@@ -400,6 +400,14 @@ class Setup:
     crusader_ap: float = 0.0  # active seal's melee attack power, separate from the Judgement's Holy bonus
     crusader_ranks: tuple = ()  # (spell ID, melee attack power) from saved tooltips
     item_procs: tuple = ()  # ItemProc records of the worn items
+    # Talents that the saved build may not have yet (pipeline/talent_events.py prices them). strike_damage multiplies
+    # Holy Strike's damage (Sacred Arbiter). shieldsworn: a landed Holy Strike also deals a Holy Shield hit while
+    # Holy Shield is up and returns Shield Specialization's mana, without using a charge or the return's internal
+    # cooldown (the talent text). judgement_return is (chance, share of the judged seal's cost) a landed Judgement
+    # gives back (Sanctified Judgement).
+    strike_damage: float = 1.0
+    shieldsworn: bool = False
+    judgement_return: tuple = (0.0, 0.0)
 
 
 def threat_multipliers(setup, active):

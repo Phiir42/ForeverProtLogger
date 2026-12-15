@@ -814,6 +814,16 @@ The snapshot gives spent and unspent class points and does not identify Legacy p
 
 `pipeline/talent_tree.py` holds the tree's layout, the point budgets and the list of nearby builds.
 
+## Talent order on the event simulator (`talent_events.py`)
+
+The same search as `talent_path.py` (one point per level, the best builds extended, runs of points for talents that pay late), with every build played on the event simulator instead of the three made-up fights: the complete recorded and projected pulls of the 1, 2-4 and 5+ attacker bands near your level, with the group healer, each band's installed order from `RotationData.lua` and each pull's level weight. Every build meets the same rolls, so small differences stay readable. A build's value is in the gear scores' unit, Stamina equivalents: the change in survival cost (healer mana, lowest health and the group's damage, as the live order picks use) times the danger scale, plus the percent change in threat net of mana, over one Stamina's survival change, weighted over the bands. A band whose order leaves Holy Strike out also tries it with Holy Strike after Holy Shield, because Shieldsworn and Sacred Arbiter change what Holy Strike is worth. The saved ranks of Shieldsworn, Sacred Arbiter and Sanctified Judgement are applied to every event simulation (`pull_sim_report.with_saved_talents`), so the gear scores and the live orders model them once taken. The docstring lists what each talent does in the simulator.
+
+```powershell
+.venv\Scripts\python pipeline\talent_events.py --inputs inputs\auto\Maraudon_20261214_2354_snap206.json --history inputs\auto\dungeon-history.json --rotation inputs\auto\RotationData.lua --drop "Pursuit of Justice" --per-point --jobs 4 --report inputs\talent-events.md
+```
+
+`--history` is the dungeon history the rotation tables use and `--rotation` the installed `RotationData.lua` (its band orders; the threat per mana comes from `rotation-comparison.md` beside it). `--runs` (default 6) is the runs per pull and build, `--beam` (default 4) the builds extended at each level, `--threat-weight` (default 1, the gear scores' value) the percent threat counted per percent survival, `--drop TALENT` adds the order with that talent's points freed, `--per-point` adds each open talent's value per point against the saved build with its standard error, `--jobs` the number of processes, `--report` the output file and `--sv` the SavedVariables path. On 358 pulls with `--drop`, `--per-point`, 6 runs and 4 processes it took about 75 minutes. The refresh's search (`advice_data.py`) uses 1 run and a beam of 1: about 4 minutes on 2 processes, with the same order except near-ties.
+
 ## Consumables by value per gold (`consumables.py`, `auction_prices.py`)
 
 Values every consumable in `config\consumables.yaml` with the stat model on the export's character, in Stamina equivalents while its effect is up, and divides by what keeping it up costs per hour at Auctionator's last scanned prices. The report starts with what to buy in order: each row adds a consumable or puts a better one of the same group in its place, most value per gold per hour first. Elixirs, food, weapon oils, scrolls, potions and armor kits follow in full.
@@ -830,7 +840,7 @@ A group holds the consumables that do not stack with each other. Elixirs are gro
 
 ## Talent order and consumables in game (`advice_data.py`)
 
-Writes `AdviceData.lua` (`FPLAdvice`), the table the addon reads for the talent line on the rotation panel and for the consumables in its prep list. The talent part is `talent_path.py`'s order from the saved build, one talent and rank per level. The consumable part is `consumables.py`'s table by group, each group's items best first, with the item the buying order holds for the group within a budget.
+Writes `AdviceData.lua` (`FPLAdvice`), the table the addon reads for the talent line on the rotation panel and for the consumables in its prep list. The talent part is the order from the saved build, one talent and rank per level: [`talent_events.py`'s](#talent-order-on-the-event-simulator-talent_eventspy) when `--history` (the dungeon history) and `--rotation` (the installed `RotationData.lua`) are given, as the refresh does, otherwise `talent_path.py`'s. A plan kept from the other search is searched again. The consumable part is `consumables.py`'s table by group, each group's items best first, with the item the buying order holds for the group within a budget.
 
 ```powershell
 .venv\Scripts\python pipeline\advice_data.py --inputs inputs\auto\Zul_Farrak_20261209_0204_snap49.json --out inputs\AdviceData.lua --plan inputs\auto\talent-plan.json
