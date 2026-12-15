@@ -21,7 +21,7 @@ from types import SimpleNamespace
 import _paths  # noqa: F401  (model/ on the import path)
 import build_item_scores as gear
 import rotation_observations as observations
-from rotation_calibration import calibrate
+from rotation_calibration import calibrate, crusader_bonus
 from rotation_report import CRUSADER, FURY, GROUND, JUDGE, SHIELD, STRIKE, SWIFT, priorities, pull_actions
 from rotation_search import Action, RotationRules, optimize, run_priority
 
@@ -156,10 +156,25 @@ def rules_for(ch, data, fight, *, haste=None):
                   shield_mana_per_second=evidence["extra_refund_per_active_second"],
                   locked_melee_threat_per_second=evidence["white_threat_per_second"])
     single = fight["N_MOBS"] == 1
+    rules = ranked_rules(ch, data, single and evidence["crusader_power"], direct, fields, relative)
+    if single and WISDOM in spells and ch.char["LEVEL"] >= getattr(ch, "export_level", ch.char["LEVEL"]):
+        from seal_planner import with_wisdom
+        if current != 1 and not (ch.weapon.get("weapon") or {}).get("speed"):
+            # Reverse the recorded sheet multiplier before estimating procs per swing.
+            ch = copy(ch)
+            ch.weapon = dict(ch.weapon, weapon={"speed": ch.char["SPEED"] * current})
+        rules = with_wisdom(ch, rules, evidence)
+    if haste != 1:
+        rules = replace(rules, actions=pull_actions(rules.actions, haste))
+    return rules, evidence
+
+
+def ranked_rules(ch, data, crusader, direct, fields, relative):
+    """Rank costs and base cooldowns are common to the rate and event models."""
     actions = {}
     for name in (JUDGE, SWIFT, FURY, STRIKE, SHIELD, GROUND, CRUSADER):
-        rule = spells.get(name)
-        if not rule or name == CRUSADER and not (single and evidence["crusader_power"]):
+        rule = ch.spells.get(name)
+        if not rule or name == CRUSADER and not crusader:
             continue
         threat, bonus = direct.get(name, (0, 0))
         cost, cooldown, gcd = rule.get("mana_cost"), rule.get("cooldown"), rule.get("gcd")
@@ -178,17 +193,22 @@ def rules_for(ch, data, fight, *, haste=None):
                                requires_target=name in (JUDGE, SWIFT, STRIKE),
                                seal=name if name.startswith("Seal of ") else None)
     rules = RotationRules(actions=actions, melee_swing_seconds=ch.char["SPEED"] / relative, **fields)
-    rules = add_ground_ranks(ch, at_level(ch, rules), data)
-    if single and WISDOM in spells and ch.char["LEVEL"] >= getattr(ch, "export_level", ch.char["LEVEL"]):
-        from seal_planner import with_wisdom
-        if current != 1 and not (ch.weapon.get("weapon") or {}).get("speed"):
-            # Reverse the recorded sheet multiplier before estimating procs per swing.
-            ch = copy(ch)
-            ch.weapon = dict(ch.weapon, weapon={"speed": ch.char["SPEED"] * current})
-        rules = with_wisdom(ch, rules, evidence)
-    if haste != 1:
-        rules = replace(rules, actions=pull_actions(rules.actions, haste))
-    return rules, evidence
+    return add_ground_ranks(ch, at_level(ch, rules), data)
+
+
+def event_actions(ch, data, fight):
+    """The event simulator rolls its own hits, blocks and Wisdom returns."""
+    power = crusader_bonus(ch.spells)
+    single = fight["N_MOBS"] == 1
+    fields = dict(max_mana=ch.char["MANA"], consecration_primary_threat_per_tick=0)
+    actions = ranked_rules(ch, data, single and power, {}, fields, 1).actions
+    if single and WISDOM in ch.spells and ch.char["LEVEL"] >= getattr(ch, "export_level", ch.char["LEVEL"]):
+        from seal_planner import wisdom_action
+        action = wisdom_action(ch.spells[WISDOM])
+        if action:
+            actions[WISDOM] = action
+    haste = sheet_haste(data, getattr(ch, "which", "buff_independent"))
+    return (pull_actions(actions, haste) if haste != 1 else actions), power
 
 
 # Where the export's (or the model's) ASSUMPTIONS hold an ability's cost and cooldown, for a spellbook entry without

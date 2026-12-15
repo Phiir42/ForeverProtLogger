@@ -483,7 +483,7 @@ def pull_setup(template, ch, m, ranks, trace, cond, lp, speed, dual):
     fight = dict(ch.fight, N_MOBS=max(1, len(trace["targets"])))
     if levels:
         fight["MOB_LVL"] = Counter(levels).most_common(1)[0][0]
-    base, _ = replay.setup_for(ch, fight, True)
+    base = replay.event_setup(ch, fight)
     values = dict(base.values)
     talents = talent_values(ranks, template.reckoning_block)
     if m["block_value"]:

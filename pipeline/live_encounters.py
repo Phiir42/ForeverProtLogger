@@ -384,7 +384,7 @@ def finite_setup(ch, weighted, band):
     fight = dict(ch.fight, **summary["fight"])
     fight.update(MOB_ARMOR=rt.af.mob_armor(fight["MOB_LVL"]), N_MOBS=summary["mobs"],
                  BEHIND=ch.model.SCENARIOS[1][1]["BEHIND"] if band == "1 attacker" else ch.model.FIGHT["BEHIND"])
-    base = gc.calibrated(replay.setup_for(ch, fight)[0], summary)
+    base = gc.calibrated(replay.event_setup(ch, fight), summary)
     return summary, fight, base
 
 

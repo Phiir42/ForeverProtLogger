@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026-12-15: Event simulation setup
+
+Event simulations read rank costs, cooldowns and spell timing without running the average
+damage calculation. The rotation comparison still computes per-ability values.
+
 ## 2026-12-15: Mana in historical replays
 
 The log-only replay estimates continuous mana income separately from Mana Well and prices

@@ -9,6 +9,19 @@ The latest comparisons appear first. The [archive index](#archive-index) lists e
 - [12 December 2026](validation/2026-12-12.md)
 - [8 to 11 December 2026](validation/2026-12-08-to-11.md)
 
+## Event setup without rate calibration, 15 December 2026
+
+On the 103 pulls from 24 November and 84 from 14 December, the log sheet reconstruction with
+one fixed-return replay per pull took 5.45 and 5.36 seconds of process CPU. With the additional
+rate calibration it took 16.97 and 15.48 seconds. The JSON outputs matched byte for byte for
+all 1,216 archived pulls, both the fixed-return diagnostics and the regular 200-trial results.
+
+For level 50 snapshot 201, the 66 replayable Maraudon pulls had identical event setups,
+hit tables at level 48, encounters, initial states and cast lists. Preparation took 2.27
+seconds of process CPU versus 7.52. A comparison against an earlier encounter export gave
+small differences. With the same current enemy data, the four cumulative comparisons and
+all their event checks matched exactly, including ability values and consistency results.
+
 ## Archived mana income and prices, 15 December 2026
 
 The November logs include continuous passive income as well as periodic Mana Well ticks.

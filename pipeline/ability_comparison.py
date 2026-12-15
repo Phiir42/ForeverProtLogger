@@ -22,7 +22,7 @@ def bands(ch, sessions):
         summary = summaries[label]
         fight = dict(ch.fight, **summary["fight"])
         fight.update(MOB_ARMOR=rt.af.mob_armor(fight["MOB_LVL"]), N_MOBS=summary["mobs"])
-        setup = gc.calibrated(replay.setup_for(ch, fight)[0], summary)
+        setup = gc.calibrated(replay.event_setup(ch, fight), summary)
         cases = [replay.described_pull(setup, fight, s["mobs"], s["seconds"], s["start"], first_death=1)
                  for s in summary["shapes"]]
         yield label, summary, choice, cases

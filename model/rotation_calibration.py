@@ -4,6 +4,13 @@ import re
 import model_modes
 
 
+def crusader_bonus(spells):
+    """Holy damage bonus from the learned Seal of the Crusader tooltip."""
+    tip = (spells.get("Seal of the Crusader") or {}).get("tooltip") or ""
+    match = re.search(r"increasing Holy damage taken by up to (\d+)", tip)
+    return int(match[1]) if match else 0
+
+
 def calibrate(model, data, encounter, spells, *, mana=None, spell_power=None):
     """Run the stat-weight model with Holy Shield off, on, and with the Crusader bonus.
 
@@ -15,9 +22,7 @@ def calibrate(model, data, encounter, spells, *, mana=None, spell_power=None):
         c["MANA"] = mana
     if spell_power is not None:
         c["SP"] = spell_power
-    crusader_tip = (spells.get("Seal of the Crusader") or {}).get("tooltip") or ""
-    match = re.search(r"increasing Holy damage taken by up to (\d+)", crusader_tip)
-    crusader_power = int(match[1]) if match else 0
+    crusader_power = crusader_bonus(spells)
 
     def baseline(shield, bonus=0):
         return model.model(c=c, f=state["FIGHT"], t=state["TALENTS"], a=a, only_stamina_weight=True,

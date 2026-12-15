@@ -1027,6 +1027,23 @@ class FromAnExport(unittest.TestCase):
         return SimpleNamespace(model=m, spells=book, char=char, bases=af.rank_bases(spellbook(), 147), data=data,
                                fight=fight, export_level=48, formula_data=lambda fight: data, log_data=lambda: data)
 
+    def test_event_setup_matches_rate_calibration_without_calling_it(self):
+        from unittest.mock import patch
+        ch = self.character()
+        ch.weapon, ch.proc_rows = {"weapon": {"speed": 2.4}}, []
+        ch.spells[ps.WISDOM] = dict(spell_id=20356, mana_cost=153, gcd=1.5, melee_mana=50, judgement_mana=33)
+        ch.spells[ps.CRUSADER] = dict(mana_cost=126, cooldown=0, gcd=1.5,
+                                      tooltip="increasing Holy damage taken by up to 127")
+        ch.data["buffs"] = dict(kept=[dict(effects=dict(haste_pct=15))])
+        for count in (1, 3):
+            fight = dict(ch.fight, N_MOBS=count)
+            expected, evidence = report.setup_for(ch, fight)
+            with patch.object(report.theory, "calibrate", side_effect=AssertionError):
+                actual, info = report.setup_for(ch, fight, timing_only=True)
+            self.assertEqual(info["crusader_power"], evidence["crusader_power"])
+            self.assertEqual(actual.table(47), expected.table(47))
+            self.assertEqual(replace(actual, table=expected.table), expected)
+
     def test_the_setup_takes_costs_ranks_and_the_hit_table(self):
         ch = self.character()
         s, _ = report.setup_for(ch, ch.fight, formulas=True)

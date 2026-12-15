@@ -101,11 +101,17 @@ def defensive_spells(book):
     return out
 
 
-def setup_for(ch, fight, formulas=True):
+def event_setup(ch, fight, formulas=True):
+    """Build the event simulator's character without calculating average damage a second time."""
+    return setup_for(ch, fight, formulas, timing_only=True)[0]
+
+
+def setup_for(ch, fight, formulas=True, *, timing_only=False):
     """(Setup, RotationRules evidence) for a rotation_theory.Character against `fight` (the model's FIGHT keys).
 
     formulas True takes each ability's damage and the hit table from ability_formulas; False takes the export's
-    log values, which were measured on the same pulls a validation replays."""
+    log values, which were measured on the same pulls a validation replays.
+    With timing_only, omit rate calibration and return only the Crusader bonus as evidence."""
     data = ch.formula_data(fight) if formulas else ch.log_data()
     state = gear.model_modes.merged(ch.model, data, "buff_independent")[0]
     char, values, talents = state["CHAR"], state["ASSUMPTIONS"], state["TALENTS"]
@@ -113,8 +119,12 @@ def setup_for(ch, fight, formulas=True):
         # An export without the talent text fits Holy Shield's and Redoubt's block bonus to its own pulls' swings
         # from the front, a few hundred at most. The model's bonuses are the tooltips' 30 points.
         talents = dict(talents, **{k: ch.model.TALENTS[k] for k in ("HS_BLOCK", "REDOUBT") if talents[k]})
-    rules, evidence = theory.rules_for(ch, data, fight)
-    actions = dict(rules.actions)
+    if timing_only:
+        actions, power = theory.event_actions(ch, data, fight)
+        evidence = dict(crusader_power=power)
+    else:
+        rules, evidence = theory.rules_for(ch, data, fight)
+        actions = dict(rules.actions)
     if CRUSADER not in actions and CRUSADER in ch.spells and char["LEVEL"] >= af.learned_level(CRUSADER):
         rule = ch.spells[CRUSADER]
         cost = rule.get("mana_cost") or theory.fallback(CRUSADER, data, 0)
@@ -812,7 +822,7 @@ def prepared_pulls(ch, data, db, consts, paths, formulas=True, *, damage_tail=0,
         fight = dict(ch.fight, N_MOBS=max(1, len(trace["targets"])))
         if levels:
             fight["MOB_LVL"] = Counter(levels).most_common(1)[0][0]
-        base, _ = setup_for(ch, fight, formulas)
+        base = event_setup(ch, fight, formulas)
         # The log's attack power runs a fixed amount above the sheet's (the export's log_attack_power_offset).
         log_ap, offset = (native.get("me_at_start") or {}).get("ap"), (offsets.get(saved["log"]) or {}).get("used")
         setup, encounter, start, casts, notes = recorded_pull(
@@ -1514,7 +1524,7 @@ def describe(ch, mob_level=None, mobs_list=(1, 3, 5), length=40.0, start_mana=0.
                start_mana=start_mana, runs=runs, formulas=formulas, snapshot=ch.data["snapshot"]["id"], sizes={})
     for mobs in mobs_list:
         fight = dict(fight0, N_MOBS=mobs)
-        setup, _ = setup_for(ch, fight, formulas)
+        setup = event_setup(ch, fight, formulas)
         case = described_pull(setup, dict(fight, BEHIND=ch.fight.get("BEHIND")), mobs, length, start_mana)
         ranked, tested = rank([(*case, ())], single=mobs == 1, runs=runs, seed=seed)
         out["sizes"][mobs] = dict(ranked=ranked, tested=tested, best=pick(ranked))

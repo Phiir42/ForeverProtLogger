@@ -63,9 +63,16 @@ def estimate(traces, player, spells):
     return samples
 
 
+def wisdom_action(spell):
+    if not spell.get("melee_mana") or not spell.get("judgement_mana") or spell.get("mana_cost") is None:
+        return None
+    return Action(spell["mana_cost"], gcd=spell.get("gcd") or 1.5, seal=WISDOM)
+
+
 def with_wisdom(ch, rules, evidence, flat=False):
     spell = ch.spells[WISDOM]
-    if not spell.get("melee_mana") or not spell.get("judgement_mana") or spell.get("mana_cost") is None:
+    action = wisdom_action(spell)
+    if not action:
         return rules
     weapon = ch.weapon
     # A sheet swing interval can include haste, which already affects opportunity frequency.
@@ -82,7 +89,7 @@ def with_wisdom(ch, rules, evidence, flat=False):
                          evidence["extra_swings"], evidence["landing"], evidence["judge_landing"],
                          fury_returns=procs.multiplicity(ch.proc_rows, "Judgement", "Judgement of Fury"))
     # The flat proc comparison reuses the projected, haste-adjusted action.
-    action = rules.actions.get(WISDOM) or Action(spell["mana_cost"], gcd=spell.get("gcd") or 1.5, seal=WISDOM)
+    action = rules.actions.get(WISDOM) or action
     return replace(rules, actions={**rules.actions, WISDOM: action}, wisdom=model)
 
 
