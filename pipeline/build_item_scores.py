@@ -758,7 +758,8 @@ def report(cache, overlaps=None, inventory=None):
         mix = p.get("fight", {}).get("swing_mix")
         if mix:
             shares = ", ".join(f"{s.title()} {v:.1%}" for s, v in mix["damage"].items())
-            rows.extend(["", f"{p['label']} had {mix['samples']} swing attempts in {mix['pulls']} recorded pulls. "
+            unit = "pull" if mix["pulls"] == 1 else "pulls"
+            rows.extend(["", f"{p['label']} had {mix['samples']} swing attempts in {mix['pulls']} recorded {unit}. "
                          f"Physical attacks account for {mix['physical']:.1%} of weighted attempts. "
                          f"Elemental shares of raw swing damage were {shares}. "
                          "Resistance uses the Classic estimate."])

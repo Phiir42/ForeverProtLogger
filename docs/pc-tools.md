@@ -1006,6 +1006,12 @@ exports; a file that exists is kept unless `--force` is given. Pass each file to
 
 ## Replays of pulls before the addon recorded (log_sheet_replays.py)
 
+The historical reconstruction estimates passive mana from adjacent pulls at the same level.
+It separates small continuous gains from periodic Mana Well ticks. The listed spell price and
+the applicable talent discount take precedence over a session estimate for verified instant
+spells. Cast-time spells use their full price. See the
+[comparison with recorded payments](parser-validation.md#archived-mana-income-and-prices-15-december-2026).
+
 `pipeline/log_sheet_replays.py` replays dungeon pulls from combat logs that have no addon record, with the
 character sheet read from the log's COMBATANT_INFO lines and the stats the log does not give measured from the
 other pulls of the same session at the same level. `--template` is a whole-snapshot export whose tooltips and

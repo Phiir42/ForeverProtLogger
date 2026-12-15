@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-12-15: Mana in historical replays
+
+The log-only replay estimates continuous mana income separately from Mana Well and prices
+recorded spell ranks from their own listed costs. The gear report uses singular wording for
+a single recorded pull.
+
 ## 0.5.100
 
 The panel skips repeated action bar scans when no button needs a highlight. It still checks the

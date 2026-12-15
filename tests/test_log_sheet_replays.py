@@ -145,6 +145,20 @@ class Sheet(unittest.TestCase):
 
 
 class ManaWell(unittest.TestCase):
+    def test_continuous_income_omits_ticks_logged_gains_caps_and_spirit(self):
+        def reading(t, mana, cost=None, cap=100):
+            return dict(t=t, mana=mana, mana_max=cap, player_cast=cost is not None, native_cost=cost)
+        readings = [reading(0, 80, 50), reading(.1, 30), reading(.5, 30), reading(1, 32),
+                    reading(1.5, 52), reading(2, 54), reading(2.5, 55), reading(3, 57),
+                    reading(3.5, 100), reading(4, 101, cap=110), reading(4.5, 106, cap=110)]
+        trace = dict(carry_in=dict(last_spend=None), mana_readings=readings, mana_changes=[dict(t=2)])
+        self.assertEqual(lsr.passive_sample(trace, 5), (4, 1.4))
+
+    def test_passive_rate_excludes_the_tested_pull_and_distant_buffs(self):
+        samples = [(400, 5), (0, 0), (5, 2), (0, 0), (200, 2), (0, 0), (5, 3)]
+        self.assertEqual(lsr.passive_mp5(samples, 4), 10)
+        self.assertEqual(lsr.passive_mp5(samples, 0), 0)
+
     def cond(self, steps):
         return dict(regen=dict(inside=dict(positive_steps=Counter(steps))))
 
@@ -153,8 +167,36 @@ class ManaWell(unittest.TestCase):
         self.assertAlmostEqual(lsr.mana_well(conds), (20 * 7 + 21 * 3) / 10)
 
     def test_none_when_rare(self):
+        self.assertIsNone(lsr.mana_well([self.cond({5: 50, 6: 23, 20: 4})]))
         self.assertIsNone(lsr.mana_well([self.cond({1: 50, 20: 4})]))
         self.assertIsNone(lsr.mana_well([]))
+
+
+class RecordedPrices(unittest.TestCase):
+    def test_recorded_rank_and_cast_time_override_the_session_estimate(self):
+        from dataclasses import replace
+        from test_pull_sim import setup
+        spells = [("Seal of Fury", 20163, 90, 81), ("Holy Light", 1042, 275, 275),
+                  ("Exorcism", 879, 85, 76), ("Hammer of Justice", 5589, 75, 68),
+                  ("Cleanse", 4987, 101, 82), ("Blessing of Wisdom", 19850, 45, 33),
+                  ("Unknown", 1, 50, 17)]
+        sheet = replace(setup(), spells={n: lsr.ps.Spell(cost=17, cooldown=8) for n, *_ in spells})
+        trace = dict(casts=[dict(name=n, spell_id=i, native_cost=c) for n, i, c, _ in spells])
+        result = lsr.recorded_prices(sheet, trace, [(0, n, None) for n, *_ in spells])
+        for name, _, _, price in spells:
+            self.assertEqual(result.spells[name].cost, price)
+            self.assertEqual(result.spells[name].cooldown, 8)
+            self.assertEqual(sheet.spells[name].cost, 17)
+
+    def test_distinct_rank_names_and_ambiguous_costs(self):
+        from dataclasses import replace
+        from test_pull_sim import setup
+        spells = ["Consecration", "Consecration (Rank 1)", "Judgement", "Judgement"]
+        sheet = replace(setup(), spells={key: lsr.ps.Spell(cost=65) for key in spells})
+        trace = dict(casts=[dict(name=n.split(" (")[0], native_cost=c)
+                            for n, c in zip(spells, (320, 135, 74, 75))])
+        result = lsr.recorded_prices(sheet, trace, [(0, n, None) for n in spells])
+        self.assertEqual([result.spells[n].cost for n in spells], [288, 122, 65, 65])
 
 
 class WeaponAndSwings(unittest.TestCase):

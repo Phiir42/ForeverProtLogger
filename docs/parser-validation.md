@@ -9,6 +9,44 @@ The latest comparisons appear first. The [archive index](#archive-index) lists e
 - [12 December 2026](validation/2026-12-12.md)
 - [8 to 11 December 2026](validation/2026-12-08-to-11.md)
 
+## Archived mana income and prices, 15 December 2026
+
+The November logs include continuous passive income as well as periodic Mana Well ticks.
+On 23 November, 1,105 seconds of eligible intervals with gains under 10 mana averaged 15.6
+mana per five seconds. The earlier method treated the frequent five-mana gains as the well.
+The smallest recurring well tick seen separately was 15 on 15 November. The cutoff of 10 is
+a judgement. Exclude the last second of the five-second rule because Spirit can return early.
+Keep zero gains, exclude capped readings and logged gains, and require five seconds of total
+eligible time. Use up to three other pulls on either side at the same level in the same log.
+This is a reconstruction with access to later pulls. In a preliminary comparison without
+reapplying caps, using two to eight neighbors per side gave 27.4 to 27.8 mean absolute error
+with recorded returns, against 30.3 with the whole group.
+
+Across the instant spells in `log_sheet_replays.DISCOUNTED`, 2,796 of 2,819 isolated payments
+matched 90% of the listed mana rounded to even at half a point. That price was the mode for
+all 62 observed pairs of spell ID and listed price. For example, 11 of 11 Exorcism payments
+at 85 were 76 and 224 of 228 Consecration payments at 235 were 212. The 5/5 Benediction
+tooltip applies to instant casts. Hammer of Wrath at 295 cost 295 on its isolated payment.
+Cleanse at 98 and 101 uses the level 49 and 50 spellbook prices 79 and 82. The one isolated
+payment at 101 was 82. Blessing of Wisdom at 45 and 90 cost 33 and 66 in the spellbook
+and on one isolated payment each. Different prices for the same simulation name within one
+pull keep the sheet estimate. The comparison used adjacent readings at most 100 ms apart,
+excluding simultaneous gains.
+
+All 1,216 pulls used the same casts and 200 trials each. Of those, 1,016 had comparable
+direct ending mana. The last column fixes Shield Specialization and Wisdom to the recorded
+returns to isolate spending and passive income.
+
+| Historical reconstruction | Mean absolute error | Aggregate bias | Mean absolute error with recorded returns |
+|---|---:|---:|---:|
+| Before | 79.37 | -4.71% | 41.53 |
+| Separate continuous income | 65.58 | -0.70% | 23.42 |
+| Also use recorded prices | 65.18 | -0.64% | 22.63 |
+
+At levels 35 through 39 (207 pulls), mean absolute error fell from 143.33 to 88.97.
+On Maraudon (69 pulls), it rose from 105.61 to 106.18. With recorded returns the
+Maraudon error fell from 52.36 to 52.27. No reserve or live price uses this fit.
+
 ## Idle action bar reads, 15 December 2026
 
 The town mock requested no highlights for 180 consecutive one-second updates. The initial
