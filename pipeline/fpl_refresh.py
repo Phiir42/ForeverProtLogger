@@ -494,28 +494,13 @@ def refresh(sv, deploy=True, refine=True, expected_version=None):
             raise
 
 
-def build_tables(sv, deploy, refine, build, verify, game_sv=None):
-    """sv is the save the scripts read; game_sv is the save in the game folder, beside which the addon is installed
-    (sv when not given)."""
-    game_sv = game_sv or sv
-    consts = fe.load_constants()
-    db = fe.load_sv(sv)
-    verify()
-    snaps = fe.snapshots(db)
-    current = fe.pick_snapshot(snaps)
-    log = [f"Snapshot #{current['id']}, level {fe.level_of(current)}."]
+# build_and_install's answer when the next run should be tried.
+SKIP = object()
 
-    def generate(script, *args, publish_as=None):
-        # Keep the successful exports and performance report even if the gear model rejects this run.
-        if publish_as:
-            args += ("--out", build / publish_as.name)
-        verify()
-        ok = step(log, ROOT / "pipeline" / script, *args)
-        verify()
-        if ok and publish_as:
-            os.replace(build / publish_as.name, publish_as)
-        return ok
 
+def refresh_calibrations(consts, db, snaps, sv, verify, log):
+    """Update the proc, defense, encounter history and enemy kind files in inputs/auto from the save and the logs.
+    A failure is logged and keeps the previous files."""
     if consts.get("character", {}).get("guid"):
         import wisdom_calibration
         try:
@@ -541,6 +526,125 @@ def build_tables(sv, deploy, refine, build, verify, game_sv=None):
                 log.append(f"Updated enemy-kinds.md: {len(kinds['kinds'])} enemy kinds from {kinds['sessions']} logs.")
         except (OSError, ValueError, fe.Stop) as exc:
             log.append(f"Could not update enemy kinds. {exc}")
+
+
+def build_and_install(export, reference, single, stage, sv, game_sv, deploy, refine, build, verify, generate, log):
+    """Score the items, build the rotation, advice and gear plan from export (reference: the same pulls with that
+    day's sheet), then publish and install the tables. Returns (ok, log), or SKIP when a kept export fails and the
+    next run should be tried. single is (export, reference) before pooling, used when the pooled pulls don't score."""
+    scores, report = build / "ItemScoreData.lua", build / "encounter-gear-scores.md"
+    measurements = build / "gear-measurements.json"
+
+    def score_items(source):
+        return generate("build_item_scores.py", "--inputs", source, "--sv", sv, "--out", scores,
+                        "--report", report, "--write-measurements", measurements)
+
+    scored = score_items(export)
+    if not scored and export != single[0]:
+        log.append("The pooled pulls did not score. Using this run alone.")
+        export, reference = single
+        scored = score_items(export)
+    if not scored and stage == "saved":
+        # A kept export can be from an older exporter. It is one of several fallbacks, not the run of the
+        # save that started this refresh, so its failure moves on to the next one.
+        log.append("The kept export did not score. Skipping it.")
+        return SKIP
+    if scored is False:
+        return False, log
+    if scored is None:
+        return SKIP
+    rotation, comparison = build / "RotationData.lua", build / "rotation-comparison.md"
+    # rotation_report reads the calibration files beside --addon-data.
+    for cache in ("dungeon-history.json", "enemy-kinds.json", "forecast-validation.json"):
+        if (WORK / cache).is_file():
+            shutil.copyfile(WORK / cache, build / cache)
+    if not generate("rotation_report.py", "--inputs", export, "--reference-inputs", reference, "--sv", sv,
+                    "--report", comparison, "--addon-data", rotation, "--read-measurements", measurements,
+                    *(["--refine"] if refine else [])):
+        if stage == "saved":
+            log.append("Rotation failed for the kept export. Skipping it.")
+            return SKIP
+        log.append("Rotation failed. Keeping the previous tables.")
+        return False, log
+    # The talent order and the consumables: the order is searched (minutes) only when the plan file no longer
+    # fits the saved build. A failure or a timeout here leaves the gear scores and rotation to install as
+    # before, so this step's timeout is not the whole refresh's.
+    advice = build / "AdviceData.lua"
+    try:
+        advised = generate("advice_data.py", "--inputs", export, "--sv", sv, "--out", advice,
+                           "--plan", WORK / "talent-plan.json", "--kept", WORK / "consumables-kept.json",
+                           *(["--history", build / "dungeon-history.json", "--rotation", rotation]
+                             if (build / "dungeon-history.json").is_file() else []))
+    except StepTimeout:
+        advised = False
+    # The upgrade plan is a report for reading, so a failure or a timeout leaves the last plan and holds back
+    # nothing else. It scores every candidate twice: about a minute for 326 items and 16 pulls.
+    plan = build / "gear-plan.md"
+    try:
+        planned = (ROOT / PLAN_ITEMS).exists() and generate(
+            "gear_plan.py", "--inputs", export, "--sv", sv, "--items", ROOT / PLAN_ITEMS,
+            "--harder", *PLAN_HARDER, "--report", plan, "--quiet", "--read-measurements", measurements)
+    except StepTimeout:
+        planned = False
+    built = [scores, report, rotation, comparison] + [advice] * bool(advised) + [plan] * bool(planned)
+    # Nested rollback callbacks can replace earlier exceptions. Keep every failure from this build.
+    restore_errors = []
+    with publish(built, WORK, verify, restore_errors):
+        if not deploy:
+            log.append(f"Built in {WORK.relative_to(ROOT)}. Skipped installation (--no-deploy).")
+            return True, log
+        # deploy.ps1 needs the new inputs even if the installed manifest is missing.
+        with publish(built, ROOT / "inputs", verify, restore_errors):
+            tables = [scores, rotation]
+            if advised:
+                # An addon installed before this table existed doesn't load it: the other tables still go in,
+                # and deploy.ps1 adds this one from inputs/.
+                if advice.name in (toc_entries(game_sv) or set()):
+                    tables.append(advice)
+                else:
+                    log.append("AdviceData.lua is built; the installed addon loads it after tools/deploy.ps1 "
+                               "and a /reload.")
+            if installed(game_sv, tables):
+                verify()
+                log.append("The generated tables are unchanged: nothing to install.")
+                return True, log
+            try:
+                ok, note = install_tables(game_sv, tables, verify, restore_errors)
+            except OSError as exc:
+                ok, note = False, f"Installation failed: {exc}"
+            if not ok:
+                try:
+                    verify()
+                except SaveChanged as exc:
+                    raise SaveChanged(f"{exc} {note}") from exc
+            log.append(note)
+            return ok, log
+
+
+def build_tables(sv, deploy, refine, build, verify, game_sv=None):
+    """sv is the save the scripts read; game_sv is the save in the game folder, beside which the addon is installed
+    (sv when not given)."""
+    game_sv = game_sv or sv
+    consts = fe.load_constants()
+    db = fe.load_sv(sv)
+    verify()
+    snaps = fe.snapshots(db)
+    current = fe.pick_snapshot(snaps)
+    log = [f"Snapshot #{current['id']}, level {fe.level_of(current)}."]
+
+    def generate(script, *args, publish_as=None):
+        # Keep the successful exports and performance report even if the gear model rejects this run.
+        if publish_as:
+            args += ("--out", build / publish_as.name)
+        verify()
+        ok = step(log, ROOT / "pipeline" / script, *args)
+        verify()
+        if ok and publish_as:
+            os.replace(build / publish_as.name, publish_as)
+        return ok
+
+    refresh_calibrations(consts, db, snaps, sv, verify, log)
+
     def window_of(run):
         return ["--since", local(run["since"], -1), "--until", local(run["until"], 1), "--instance", run["instance"],
                 "--no-diff", "--sv", sv]
@@ -658,93 +762,11 @@ def build_tables(sv, deploy, refine, build, verify, game_sv=None):
                     log.append(f"Passed over {run['instance']} from {local(run['since'])} for now: {count} pulls with "
                                f"the pooled ones, fewer than {MIN_TABLE_PULLS}.")
                     continue
-            scores, report = build / "ItemScoreData.lua", build / "encounter-gear-scores.md"
-            measurements = build / "gear-measurements.json"
-
-            def score_items(source):
-                return generate("build_item_scores.py", "--inputs", source, "--sv", sv, "--out", scores,
-                                "--report", report, "--write-measurements", measurements)
-
-            scored = score_items(export)
-            if not scored and export != single[0]:
-                log.append("The pooled pulls did not score. Using this run alone.")
-                export, reference = single
-                scored = score_items(export)
-            if not scored and stage == "saved":
-                # A kept export can be from an older exporter. It is one of several fallbacks, not the run of the
-                # save that started this refresh, so its failure moves on to the next one.
-                log.append("The kept export did not score. Skipping it.")
+            result = build_and_install(export, reference, single, stage, sv, game_sv, deploy, refine, build, verify,
+                                       generate, log)
+            if result is SKIP:
                 continue
-            if scored is False:
-                return False, log
-            if scored is None:
-                continue
-            rotation, comparison = build / "RotationData.lua", build / "rotation-comparison.md"
-            # rotation_report reads the calibration files beside --addon-data.
-            for cache in ("dungeon-history.json", "enemy-kinds.json", "forecast-validation.json"):
-                if (WORK / cache).is_file():
-                    shutil.copyfile(WORK / cache, build / cache)
-            if not generate("rotation_report.py", "--inputs", export, "--reference-inputs", reference, "--sv", sv,
-                            "--report", comparison, "--addon-data", rotation, "--read-measurements", measurements,
-                            *(["--refine"] if refine else [])):
-                if stage == "saved":
-                    log.append("Rotation failed for the kept export. Skipping it.")
-                    continue
-                log.append("Rotation failed. Keeping the previous tables.")
-                return False, log
-            # The talent order and the consumables: the order is searched (minutes) only when the plan file no longer
-            # fits the saved build. A failure or a timeout here leaves the gear scores and rotation to install as
-            # before, so this step's timeout is not the whole refresh's.
-            advice = build / "AdviceData.lua"
-            try:
-                advised = generate("advice_data.py", "--inputs", export, "--sv", sv, "--out", advice,
-                                   "--plan", WORK / "talent-plan.json", "--kept", WORK / "consumables-kept.json",
-                                   *(["--history", build / "dungeon-history.json", "--rotation", rotation]
-                                     if (build / "dungeon-history.json").is_file() else []))
-            except StepTimeout:
-                advised = False
-            # The upgrade plan is a report for reading, so a failure or a timeout leaves the last plan and holds back
-            # nothing else. It scores every candidate twice: about a minute for 326 items and 16 pulls.
-            plan = build / "gear-plan.md"
-            try:
-                planned = (ROOT / PLAN_ITEMS).exists() and generate(
-                    "gear_plan.py", "--inputs", export, "--sv", sv, "--items", ROOT / PLAN_ITEMS,
-                    "--harder", *PLAN_HARDER, "--report", plan, "--quiet", "--read-measurements", measurements)
-            except StepTimeout:
-                planned = False
-            built = [scores, report, rotation, comparison] + [advice] * bool(advised) + [plan] * bool(planned)
-            # Nested rollback callbacks can replace earlier exceptions. Keep every failure from this build.
-            restore_errors = []
-            with publish(built, WORK, verify, restore_errors):
-                if not deploy:
-                    log.append(f"Built in {WORK.relative_to(ROOT)}. Skipped installation (--no-deploy).")
-                    return True, log
-                # deploy.ps1 needs the new inputs even if the installed manifest is missing.
-                with publish(built, ROOT / "inputs", verify, restore_errors):
-                    tables = [scores, rotation]
-                    if advised:
-                        # An addon installed before this table existed doesn't load it: the other tables still go in,
-                        # and deploy.ps1 adds this one from inputs/.
-                        if advice.name in (toc_entries(game_sv) or set()):
-                            tables.append(advice)
-                        else:
-                            log.append("AdviceData.lua is built; the installed addon loads it after tools/deploy.ps1 "
-                                       "and a /reload.")
-                    if installed(game_sv, tables):
-                        verify()
-                        log.append("The generated tables are unchanged: nothing to install.")
-                        return True, log
-                    try:
-                        ok, note = install_tables(game_sv, tables, verify, restore_errors)
-                    except OSError as exc:
-                        ok, note = False, f"Installation failed: {exc}"
-                    if not ok:
-                        try:
-                            verify()
-                        except SaveChanged as exc:
-                            raise SaveChanged(f"{exc} {note}") from exc
-                    log.append(note)
-                    return ok, log
+            return result
     verify()
     log.append("No usable dungeon run: nothing changed.")
     return None, log
