@@ -279,6 +279,37 @@ class RotationDisplay(Base):
         self.assertEqual(g.G.pickAgainst("Undead", None), "Holy Strike")
         self.assertEqual(g.errors, [])
 
+    def test_exorcism_finds_dungeon_undead_and_demons_by_creature_id_when_the_type_is_hidden(self):
+        g = self.start()
+        g.lua.execute("""
+            local r, d = FPLRotation, FPLRotation.d
+            local info = C_Spell.GetSpellInfo("Exorcism")
+            d.spells["Exorcism"] = {spell_id = info and info.spellID or 879, cooldown = 15, gcd = true, cost = 212}
+            function pickHidden()
+                UnitCreatureType = function() return nil end
+                local profile = {priority = {"Holy Shield", "Holy Strike"}, exorcism = "early"}
+                r.casts.shield = GetTime() + 5
+                return r.pick(profile, d, GetTime())
+            end
+        """)
+        g.setTarget(dict(name="Putridus Satyr", level=43, guid="Creature-0-1-349-1-11790-0000ABCDEF"))
+        self.assertEqual(g.G.pickHidden(), "Exorcism")
+        g.setTarget(dict(name="Vile Larva", level=46, guid="Creature-0-1-349-1-12218-0000ABCDEF"))
+        self.assertEqual(g.G.pickHidden(), "Holy Strike")
+        self.assertEqual(g.errors, [])
+
+    def test_the_exorcism_ids_are_the_type_lists(self):
+        import re
+        from pathlib import Path
+        root = Path(__file__).resolve().parents[1]
+        text = (root / "addon" / "ForeverProtLogger" / "RotationAdvice.lua").read_text()
+        block = re.search(r"local EXORCISM_NPCS = \{\}\nfor _, id in ipairs\(\{(.*?)\}\)", text, re.S)[1]
+        ids = {int(x) for x in re.findall(r"\d+", block)}
+        listed = {int(line.split("|")[1]) for line in (root / "config" / "creature_types.txt").read_text().splitlines()
+                  if line[:1].isdigit() and line.split("|")[3] in ("Undead", "Demon")}
+        self.assertEqual(ids, listed)
+        self.assertIn(11790, ids)                       # Putridus Satyr, Maraudon
+
     def test_a_targeted_dungeon_boss_is_found_by_creature_id_before_the_pull(self):
         g = self.start()
         g.lua.execute("function profileKind() local p = FPLRotation.profile(FPLRotation.d) return p.kind, p.label end")

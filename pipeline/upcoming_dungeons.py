@@ -284,7 +284,8 @@ def project(dungeon, creatures, rows, kinds, fit):
 
 def mix(rows, ordinary, trash, fit):
     """{band: {False: chance an elite becomes ordinary, True: chance an ordinary enemy becomes elite}}, so that the
-    projected pulls have the dungeon's expected ordinary share: its listed share of ordinary kinds times KIND_TO_PULL.
+    projected pulls have the dungeon's expected ordinary share: its listed share of ordinary kinds times KIND_TO_PULL,
+    or the templates' own share when that is larger.
     Each band's odds of an ordinary enemy are multiplied by one common factor, so big packs keep more of the ordinary
     adds than small pulls, as in the logs (Uldaman 0.61 of enemies in 5+ pulls against 0.16 in 2-4, Zul'Farrak 0.36
     against 0.21). Without ordinary creatures in the catalog the recorded mix stays, since the list then says nothing
@@ -304,6 +305,12 @@ def mix(rows, ordinary, trash, fit):
     if not total:
         return {}
     want = min(1.0, KIND_TO_PULL * len(ordinary) / (len(ordinary) + len(trash)))
+    # The catalog lists only ordinary creatures with 1,000 health or more, so the listed share is a floor: a
+    # dungeon whose listing falls short of the templates' own share keeps the templates' mix. Maraudon lists 2
+    # ordinary kinds against 18 elite (target 0.13) and pulled 0.41 ordinary (docs/parser-validation.md,
+    # "Maraudon against its projection").
+    if want <= sum(low for low, _ in counts.values()) / total:
+        return {}
 
     def shifted(p, k):
         return 1.0 if p >= 1 else k * p / (1 - p + k * p)

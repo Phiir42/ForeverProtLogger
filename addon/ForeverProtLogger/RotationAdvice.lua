@@ -14,9 +14,40 @@ local JUDGEMENTS = { JUDGE, SWIFT }
 local EXORCISM = L.EXORCISM
 
 -- Exorcism damages only Undead and Demon targets (rank 4 tooltip, spell 10312). UnitCreatureType returns the
--- client's localized name; the English names are the ones the Forever client's saves showed. An unreadable or
--- secret type leaves Exorcism out.
+-- client's localized name; the English names are the ones the Forever client's saves showed.
 local EXORCISM_TYPES = { Undead = true, Demon = true }
+-- Inside an instance UnitCreatureType is secret in combat (Maraudon, 15 December 2026: every pull). The Undead and
+-- Demon creatures of the dungeons of levels 43 to 62 by creature ID, from config/creature_types.txt (Wowhead's WoW
+-- Forever zone pages, read 15 December 2026); tests/test_rotation_display.py keeps the two equal. A target whose
+-- type and GUID are both unreadable leaves Exorcism out.
+local EXORCISM_NPCS = {}
+for _, id in ipairs({
+    5267, 5270, 5271, 5711, 5712, 5713, 5714, 5715, 5716, 5717, 7272, 7276, 7286, 7786, 7796, 8317, 8318, 8324, 8477,
+    8656, 8657, 8658, 8921, 8922, 8996, 9031, 9034, 9035, 9036, 9037, 9038, 9039, 9040, 9042, 9500, 9708, 10117,
+    10261, 10263, 10381, 10382, 10383, 10384, 10385, 10387, 10388, 10389, 10390, 10391, 10393, 10394, 10405, 10406,
+    10407, 10408, 10409, 10411, 10412, 10413, 10414, 10416, 10417, 10432, 10433, 10435, 10436, 10437, 10439, 10440,
+    10463, 10464, 10478, 10480, 10481, 10482, 10485, 10486, 10487, 10488, 10489, 10491, 10495, 10498, 10499, 10500,
+    10502, 10503, 10504, 10506, 10507, 10508, 10516, 10558, 10808, 10809, 10813, 10876, 10901, 11030, 11058, 11082,
+    11121, 11142, 11143, 11197, 11200, 11258, 11263, 11439, 11446, 11451, 11452, 11453, 11454, 11455, 11456, 11457,
+    11460, 11466, 11467, 11469, 11470, 11471, 11472, 11473, 11475, 11476, 11477, 11487, 11488, 11490, 11492, 11496,
+    11551, 11598, 11622, 11790, 11791, 11792, 11859, 12216, 12217, 12236, 12238, 12242, 12243, 13276, 14354, 14358,
+    14364, 14385, 14386, 14389, 14482, 14483, 14500, 14502, 14504, 14506, 14511, 14512, 14513, 14514, 14516, 14518,
+    14519, 14520, 14521, 14684, 14690, 14695, 14861, 16066, 16093, 16101, 16102, 16103, 16104, 16119, 16120, 16387,
+    218718, 221759, 221833, 221834, 221835, 221836, 221837, 224257, 224259, 224260, 224262, 228619, 243056, 243057,
+    247198, 247206, 247234, 247235, 247248, 247249, 247412, 247432, 255247, 255347, 258668, 265155, 265223, 268677,
+    268864
+}) do EXORCISM_NPCS[id] = true end
+
+local function exorcismTarget()
+    local kind = call("creature_type", UnitCreatureType, "target")
+    if plainString(kind) then return EXORCISM_TYPES[kind] == true end
+    local guid = targetGUID()
+    if not guid then return false end
+    local unit, id = guid:match("^(%a+)%-[^-]+%-[^-]+%-[^-]+%-[^-]+%-(%d+)%-")
+    if unit ~= "Creature" and unit ~= "Vehicle" then return false end
+    note("creature_type_id", "used")
+    return EXORCISM_NPCS[tonumber(id)] == true
+end
 -- Where live_encounters.with_exorcism puts it: "early" before the first of these, "last" at the end.
 local AFTER_EXORCISM = { [STRIKE] = true, [GROUND] = true, [HAMMER] = true }
 local withExorcism = setmetatable({}, { __mode = "k" })   -- priority table -> the same order with Exorcism
@@ -24,8 +55,7 @@ local withExorcism = setmetatable({}, { __mode = "k" })   -- priority table -> t
 local function exorcismOrder(profile, d)
     local order, place = profile.priority, profile.exorcism
     if not place or not d.spells[EXORCISM] then return order end
-    local kind = call("creature_type", UnitCreatureType, "target")
-    if not plainString(kind) or not EXORCISM_TYPES[kind] then return order end
+    if not exorcismTarget() then return order end
     local cached = withExorcism[order]
     if cached then return cached end
     cached = {}
