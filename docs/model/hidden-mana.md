@@ -6,6 +6,11 @@ tests the potential benefit of additional checks. The [passive recorder](../save
 collects evidence for the [offline comparison](../pc-tools.md#mana-affordability-mana_probepy).
 The live rotation does not use these extra checks.
 
+The [comparison through pull 565](../parser-validation.md#affordability-through-pull-565-15-december-2026)
+has stable balances on both sides of the price checks. The stricter rule protected the reserve in the
+sample but also skipped affordable ranks. Test the cost of those skips on separate sessions before
+changing advice.
+
 ## What to change first
 
 Use a few learned spells to test the cost of the **whole next sequence**.

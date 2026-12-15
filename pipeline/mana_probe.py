@@ -68,10 +68,48 @@ def balance(t, readings, changes):
     return "no_reading", None
 
 
+# Exact IDs in Pulls.lua's manaIDs and the saved rank tooltips. Prices come from each observation.
+GROUND = (26573, 20116, 20922)
+SHIELD = 20927
+EXTRA = (1042, 3472, 10328, 25780)
+
+
+def reserve_check(checks, mana):
+    """One full-rank plan with Holy Shield due. Compare direct, bounded and known-mana rank choices."""
+    if any(spell not in checks for spell in (*GROUND, SHIELD)):
+        return "missing"
+    lower = max((cost for cost, short in checks.values() if not short), default=0)
+    upper = min((cost for cost, short in checks.values() if short), default=float("inf"))
+    if lower >= upper:
+        return "contradiction"
+    reserve = checks[SHIELD][0]
+    # groundChoice uses the cheapest higher-rank shortage to rule out a reserve.
+    direct = bounded = ideal = 0
+    failed = float("inf")
+    for rank in (3, 2, 1):
+        cost, short = checks[GROUND[rank - 1]]
+        if cost + reserve <= mana and not ideal:
+            ideal = rank
+        if short:
+            failed = min(failed, cost)
+            continue
+        if not direct and cost + reserve < failed:
+            direct = rank
+        if not bounded and cost + reserve <= lower:
+            bounded = rank
+
+    def result(rank):
+        return "over" if rank > ideal else "under" if rank < ideal else "match"
+
+    return f"direct_{result(direct)}_bounded_{result(bounded)}"
+
+
 def compare(db, paths):
     snaps = snapshots(db)
     restore_slimmed(db, snaps)
     totals, spells, conflicts = Counter(), defaultdict(Counter), []
+    thresholds = {}
+    reserves = defaultdict(Counter)
     logs = {}
     for pull in as_list(db.get("pulls")):
         probe = pull.get("mana_probe", {})
@@ -103,6 +141,7 @@ def compare(db, paths):
             group, mana = ("unaligned_rows", None) if offset is None else balance(
                 pull["start"] + at + offset, readings, changes)
             totals[group] += 1
+            checks = {}
             for spell, cell in zip(probe["ids"], cells.split(","), strict=True):
                 counts = spells[spell]
                 flags, price = cell[:2], cell[2:]
@@ -117,14 +156,31 @@ def compare(db, paths):
                 if mana is None or flags not in ("10", "01", "s1", "?1"):
                     continue
                 short = flags[1] == "1"
+                if spell in learned and spell in (*GROUND, SHIELD, *EXTRA):
+                    checks[spell] = int(price), short
                 evidence = ("inferred_" if spell in inferred else "") + group
                 label = evidence + ("_short" if short else "_covered")
                 counts[label] += 1
+                # A pull can supply many rows. Separate exact prices and count distinct
+                # pulls so repeated checks at one balance do not imply independent fights.
+                key = spell, int(price), label
+                if key not in thresholds:
+                    thresholds[key] = dict(pulls=set(), rows=0, conflicts=0, min_mana=mana, max_mana=mana)
+                sample = thresholds[key]
+                sample["pulls"].add(pull["id"])
+                sample["rows"] += 1
+                sample["min_mana"] = min(sample["min_mana"], mana)
+                sample["max_mana"] = max(sample["max_mana"], mana)
                 if short != (mana < int(price)):
+                    sample["conflicts"] += 1
                     counts[label + "_conflicts"] += 1
                     conflicts.append(dict(pull=pull["id"], seconds=at, spell=spell, cell=cell, target=target,
                                           mana=mana, reason=reason, group=evidence, offset=round(offset, 3)))
-    return dict(totals=totals, spells=dict(spells), conflicts=conflicts)
+            if mana is not None:
+                reserves[group][reserve_check(checks, mana)] += 1
+    rows = [dict(sample, spell=spell, price=price, evidence=label, pulls=len(sample["pulls"]))
+            for (spell, price, label), sample in sorted(thresholds.items())]
+    return dict(totals=totals, spells=dict(spells), conflicts=conflicts, thresholds=rows, reserves=dict(reserves))
 
 
 def main():

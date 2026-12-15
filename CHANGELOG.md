@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026-12-15: affordability evidence by spell price
+
+The mana probe report separates each observed price, counts distinct pulls and compares direct
+Consecration checks with requiring evidence that the cast leaves enough mana for Holy Shield.
+
 ## 2026-12-15: Power Word: Shield in historical validation
 
 The simulator replays the priest's shield from its recorded application or remaining capacity at pull start.

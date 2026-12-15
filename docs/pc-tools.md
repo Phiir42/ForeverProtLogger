@@ -36,6 +36,15 @@ with explicit no shortage or a shortage without a contradictory positive
 usability result. Inspect `conflicts` for timing, discounts and target
 conditions. Zero conflicts with no shortage samples cannot validate a rank.
 
+`thresholds` separates spell IDs, prices, evidence groups and flags. It reports both row counts and
+distinct pulls plus the observed mana range. A single pull can supply multiple rows and groups.
+`reserves` tests a hypothetical cast of Consecration with Holy Shield due, all three ground ranks
+allowed and no other mana commitment. The direct rule uses the cast's own usability and shortages
+at higher ranks. The bounded rule requires a usable probe priced at least as high as the total.
+`over` spends the reserve, `under` skips or chooses a lower rank than needed and `match` agrees with
+the highest rank affordable at the native balance. Missing checks and contradictory bounds are separate.
+The inputs are sampled states, so these counts do not measure what the player actually cast.
+
 ## Combat log parser (`parse_combatlog.py`)
 
 Setup, once:

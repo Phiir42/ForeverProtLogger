@@ -1,5 +1,37 @@
 # parse_combatlog.py vs the stat-weight doc (2026-12-08)
 
+## Affordability through pull 565, 15 December 2026
+
+The save had 100 probes with no failures or caps. Fourteen pulls did not align, ten without casts and
+four without reliable matches. Of 3,997 rows, 241 were unaligned, 1,870 near a cast or resource change,
+64 had changing readings, 1,381 lacked a reading, 273 had one nearby and 168 had stable readings on both
+sides. All sampled spell IDs had confirmed ranks and fixed prices. No usable or shortage flag disagreed
+with a bracketed native reading. The table counts rows and distinct pulls separately. Both columns can
+contain the same pull.
+
+| Spell ID | Price | Covered rows / pulls | Short rows / pulls | Highest short | Lowest covered |
+|---|---:|---:|---:|---:|---:|
+| Holy Light 1042 | 275 | 133 / 45 | 13 / 5 | 265 | 288 |
+| Holy Light 3472 | 365 | 132 / 44 | 14 / 6 | 288 | 451 |
+| Holy Light 10328 | 465 | 130 / 44 | 16 / 6 | 451 | 476 |
+| Righteous Fury 25780 | 339 | 132 / 44 | 14 / 6 | 288 | 451 |
+| Consecration 26573 | 122 | 144 / 46 | 2 / 2 | 72 | 144 |
+| Consecration 20116 | 212 | 138 / 46 | 8 / 5 | 207 | 231 |
+| Consecration 20922 | 288 | 133 / 45 | 13 / 5 | 265 | 288 |
+| Holy Shield 20927 | 135 | 144 / 46 | 2 / 2 | 72 | 144 |
+
+The nine nearby conflicts came from five samples, all with a target. In each case the readings on opposite
+sides crossed the disputed price. Pulls 466, 479, 487, 491 and 512 moved from 251 to 280, 109 to 138,
+273 to 290, 192 to 221 and 260 to 311 mana respectively. The exact tick time is unknown. A one-sided
+reading cannot settle whether the flag lagged.
+
+For a hypothetical Consecration with 135 mana held for Holy Shield, 146 bracketed samples supported
+both rules. Twenty-two lacked a required check. Direct checks exceeded the budget three times. Requiring
+a usable spell covering the total never exceeded the budget but chose too low a rank or waited five times.
+On the 258 usable nearby samples, direct checks exceeded the budget 12 times. The stricter rule did so
+zero times and fell short of the affordable rank ten times. These observations do not measure the effect
+of changing priorities on threat, damage taken or time spent drinking. Live advice stays unchanged.
+
 ## Replaying Power Word: Shield, 15 December 2026
 
 Across 35 logs the player received 90 applications and one refresh. On all 90 matched removals the

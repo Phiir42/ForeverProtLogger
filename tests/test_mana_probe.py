@@ -64,6 +64,23 @@ class ManaCapture(unittest.TestCase):
 
 
 class ManaComparison(unittest.TestCase):
+    def test_rank_checks_separate_reserve_failures_from_unnecessary_downranks(self):
+        def at(mana):
+            return {k: (v, mana < v) for k, v in zip((*audit.GROUND, audit.SHIELD, *audit.EXTRA),
+                                                     (122, 212, 288, 135, 275, 365, 465, 339), strict=True)}
+
+        for mana, expected in [(100, "match_bounded_match"), (211, "match_bounded_match"),
+                               (265, "match_bounded_under"), (275, "match_bounded_match"),
+                               (288, "over_bounded_match"), (347, "over_bounded_under"),
+                               (365, "over_bounded_match"), (423, "match_bounded_under"),
+                               (465, "match_bounded_match")]:
+            self.assertEqual(audit.reserve_check(at(mana), mana), "direct_" + expected, mana)
+        checks = at(465)
+        checks[1042] = 275, True
+        self.assertEqual(audit.reserve_check(checks, 465), "contradiction")
+        del checks[audit.SHIELD]
+        self.assertEqual(audit.reserve_check(checks, 465), "missing")
+
     def test_alignment_and_ambiguous_readings(self):
         p = dict(start=100, clock="coarse", mana_probe=dict(casts=[[1, 1], [2, 2]]))
         self.assertIsNone(audit.alignment(p, {1: [101.6]}))
@@ -92,6 +109,14 @@ class ManaComparison(unittest.TestCase):
                             + line("02.000", "SPELL_DAMAGE", "Creature-1", 100)
                             + line("02.100", "SPELL_DAMAGE", "Player-1", 332))
             report = audit.compare(db, [path])
+            self.assertEqual(report["thresholds"][-1], dict(spell=25780, price=332,
+                             evidence="bracketed_short", rows=1, pulls=1, min_mana=332, max_mana=332, conflicts=1))
+            probe["rows"].extend([[2.01, "update", "1:10275,01365,00465,01332"],
+                                  [2.02, "update", "1:10300,01365,00465,01332"]])
+            groups = audit.compare(db, [path])["thresholds"]
+            self.assertEqual([(s["price"], s["rows"], s["pulls"]) for s in groups if s["spell"] == 1042],
+                             [(275, 2, 1), (300, 1, 1)])
+            del probe["rows"][1:]
             snap.update(slim=True, spell_ids="1042,3472,10328,25780")
             del snap["spellbook"]
             self.assertEqual(audit.compare(db, [path]), report)
