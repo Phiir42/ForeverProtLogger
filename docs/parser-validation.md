@@ -33,6 +33,27 @@ drinking counted instead (`--reserve 0.4 --rate 0.006`, waiting at spirit regen 
 for mana, the replays favour the addon's existing rule: Seal of Wisdom and its Judgement only when Holy Shield
 lacks mana.
 
+With enemies dying from damage (`--finite`, `pull_sim_report.finite_encounter`), a pull where you deal less damage
+lasts longer and its enemies keep swinging. Checked first with your recorded casts: 166 pulls replayed in 5,129 s
+against 5,101 s recorded (mean absolute difference 0.6 s a pull). Over the same 12 runs (166 pulls in this run of
+replay_exports; two Maraudon runs were skipped for buffs missing from constants.yaml), against the advice without
+Wisdom (5,124 s of pulls):
+
+| Plan | Time (s) | Threat/s | Damage taken | Lowest health (points) | Deaths |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Judge Wisdom under 10% | -0.1 ± 7.4 | -1.0% | +1.2% ± 0.4 | -0.28 | 0 |
+| Judge Wisdom under 30% | +8.5 ± 8.7 | -2.7% | +1.4% ± 0.3 | -0.17 | 0 |
+| Judge Wisdom under 8%, hold to 57% with one enemy | +5.1 ± 5.3 | -0.7% | +0.8% ± 0.2 | -0.17 | 0 |
+| Judge Wisdom under 12%, hold to 57% with one enemy | +6.5 ± 7.3 | -1.6% | +1.5% ± 0.5 | -0.29 | 0 |
+| Judge Wisdom under 30%, hold to 50% with one enemy | +9.8 ± 8.2 | -2.6% | +1.5% ± 0.4 | -0.29 | 0 |
+| Judge Wisdom under 12%, hold to 57%, any number of enemies | -19.4 ± 7.0 | +0.9% | +3.5% ± 0.5 | -0.91 | 0 |
+| Judge Wisdom under 30%, hold to 50%, any number of enemies | -28.5 ± 8.4 | +1.4% | +5.4% ± 0.4 | -0.89 | 0 |
+| Judge Wisdom under 50%, hold to 70%, any number of enemies | -33.2 ± 9.9 | +0.3% | +7.6% ± 0.6 | -1.27 | +0.06 |
+
+Every plan still raises damage taken. Holding the seal on packs finishes the runs up to 33 s (0.6%) sooner with a
+little more threat, at 3.5 to 7.6% more damage taken and a lower lowest health; the plans limited to one enemy take
+longer. Under the objective order (damage taken first) the rule without banking stays ahead.
+
 An in-combat mana estimate was checked against the same logs (`estimate_check.py`, 537 pulls, 34,997 of your mana
 readings in combat). Starting from the last reading before the pull, less the cost of each of your casts, plus
 spirit regen outside the five-second rule and the expected Wisdom returns, it reads a mean 18.8 points of maximum
