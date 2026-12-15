@@ -1,9 +1,18 @@
 # Changelog
 
-## 0.5.89
+## 0.5.91
 
 - `live_encounters.aura_check` plays every qualifying pull of a trash band with Retribution Aura and with Devotion Aura (the learned rank's armor from its tooltip) and the group healer, and keeps the higher lowest health, then damage taken within the 2% survival tolerance, then net threat; Retribution keeps ties. The pick goes into RotationData as each profile's `aura` and into the band report.
 - `R.bestAura` uses that pick under Auto, Sustain and Survival when the spell is learned and no other paladin runs it. Speed and Threat keep their per-mode values.
+
+## 0.5.90
+
+- Cooldowns survive a /reload. Cast times, seal and Holy Shield ends, judgement marks, cooldown ends read from the
+  client, the emergency cues' last casts and Forbearance are saved at logout and read back at login (dropped when
+  the computer restarted in between, since GetTime() starts over). At login the addon reads every running cooldown
+  while the times are plain, for use in combat when they are hidden. In combat, the plain isActive flag marks a
+  spell ready when it is not cooling down, and one cooling down outside the global cooldown with no known end is
+  checked again each second. Before, a spell cast before a /reload showed as ready in combat.
 
 ## 2026-12-15: replays drop crit buffs that ended
 

@@ -372,7 +372,7 @@ for _, event in ipairs({ "PLAYER_LOGIN", "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_
     "UPDATE_SHAPESHIFT_FORMS", "UPDATE_SHAPESHIFT_FORM",
     "PLAYER_TARGET_CHANGED", "ENCOUNTER_START", "ENCOUNTER_END", "SPELLS_CHANGED", "PLAYER_LEVEL_UP", "LEARNED_SPELL_IN_SKILL_LINE",
     "PLAYER_TALENT_UPDATE", "TRAIT_CONFIG_UPDATED", "ACTIONBAR_SLOT_CHANGED", "ACTIONBAR_PAGE_CHANGED",
-    "UPDATE_BONUS_ACTIONBAR", "UPDATE_MACROS", "UPDATE_BINDINGS", "PLAYER_ENTERING_WORLD" }) do
+    "UPDATE_BONUS_ACTIONBAR", "UPDATE_MACROS", "UPDATE_BINDINGS", "PLAYER_ENTERING_WORLD", "PLAYER_LOGOUT" }) do
     pcall(events.RegisterEvent, events, event)
 end
 -- The player's own auras only: the unit form skips every other unit's. (Casts stay unfiltered: a secret unit must
@@ -451,10 +451,19 @@ events:SetScript("OnEvent", function(_, event, ...)
     end
     local ok, err = pcall(function(...)
         if event == "PLAYER_LOGIN" then
-            R.rebuild()
+            R.restoreTimers()
+            local d = R.rebuild()
+            -- Cooldown times are plain out of combat: keep each running one for the hidden reads in combat.
+            if not R.pull and d and d.spells then
+                local now = GetTime()
+                for name, rule in pairs(d.spells) do
+                    if rule.spell_id and (rule.cooldown or 0) > 0 then L.cooldownEnd(name, rule, now) end
+                end
+            end
             if settings().shown then R.show(true) end
             -- The out-of-combat API test runs on its own after each login or /reload.
             if C_Timer and C_Timer.After then C_Timer.After(5, function() if not R.pull then R.saveProbe() end end) end
+        elseif event == "PLAYER_LOGOUT" then R.saveTimers()
         elseif event == "PLAYER_REGEN_DISABLED" then R.startPull(); R.dirty = true
         elseif event == "PLAYER_REGEN_ENABLED" then
             R.endPull()
