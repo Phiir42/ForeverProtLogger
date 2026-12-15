@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026-12-15: Mana Well in historical pulls
+
+Replays and rotation reports read the Mana Well tooltip from the pull's regeneration snapshot when it
+has an aura list. A later export after Camp Benefits expires no longer loses the earlier mana income.
+
 ## 0.5.93
 
 Before combat, the panel reads the player's buffs once for both the opening seal and buff reminders after

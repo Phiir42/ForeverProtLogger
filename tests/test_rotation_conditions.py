@@ -28,6 +28,22 @@ def mana(t, amount, order, *, cost=None, event="SWING_DAMAGE", **kwargs):
 
 
 class RotationConditions(unittest.TestCase):
+    def test_mana_well_uses_the_pull_tooltip_and_requires_pull_evidence(self):
+        trace = dict(length=8, carry_in=dict(last_spend=None, auras=[]), aura_events=[],
+                     mana_readings=[mana(0, 700, 2)], mana_changes=[], pre_pull_mana=None)
+        empty = dict(SNAPSHOT, auras=[])
+
+        def rate(reference, pull, buffs):
+            result = conditions(trace, dict(start_mana=.7, addon_ids=[1]), {}, reference, CONSTS,
+                                regen_snapshot=pull, addon_pulls=[dict(id=1, buffs=buffs, buffs_source="live")],
+                                buff_info={45: dict(name="Camp Benefits")})
+            return result["camp_mp5"]
+
+        self.assertEqual(rate(empty, SNAPSHOT, [45]), 29)
+        self.assertEqual(rate(empty, SNAPSHOT, []), 0)
+        self.assertEqual(rate(SNAPSHOT, empty, [45]), 0)
+        self.assertEqual(rate(SNAPSHOT, dict(slim=True), [45]), 29)
+
     def test_slim_pull_regeneration_overrides_later_sheet_but_missing_rates_fall_back(self):
         trace = dict(length=8, carry_in=dict(last_spend=None, auras=[]), aura_events=[],
                      mana_readings=[mana(0, 700, 2)], mana_changes=[], pre_pull_mana=None)

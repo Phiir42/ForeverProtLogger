@@ -268,7 +268,10 @@ def conditions(trace, saved, native, historical_snapshot, consts, *, addon_pulls
     spell_power, spell_source = _spell_power(saved, recent)
     regen, budget = _mana_evidence(trace, rules, start, consts["pulls"]["five_second_rule_s"])
     buffs = _pull_buffs(addon_pulls, saved, buff_info, consts)
-    camp_rate, camp_source = _camp_rate(buffs, historical_snapshot, buff_info, regen)
+    # Camp Benefits can expire or change its contents before the export. A slim snapshot
+    # without an aura list still needs the reference sheet and the usual pull evidence.
+    camp_sheet = regen_snapshot if (regen_snapshot or {}).get("auras") is not None else historical_snapshot
+    camp_rate, camp_source = _camp_rate(buffs, camp_sheet, buff_info, regen)
     blessing = blessing_mp5(buffs, historical_snapshot, buff_info, addon_pulls)
     # A slimmed snapshot can retain regeneration even when its spellbook is unavailable.
     source = regen_snapshot or historical_snapshot

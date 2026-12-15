@@ -1,5 +1,21 @@
 # parse_combatlog.py vs the stat-weight doc (2026-12-08)
 
+## Mana Well before camp expiration, 15 December 2026
+
+Maraudon snapshots 188 to 190 show Mana Well restoring 29 mana every five seconds. Snapshot 201 lacks Camp
+Benefits. Among 55 pulls with direct ending mana, 30 started with Camp Benefits. In 29 of those 30 pulls,
+155 uncapped increases of 29 occurred within five seconds of spending mana, with no intervening logged gain
+or payment. The other 25 pulls started without Camp Benefits and had no such increases.
+
+With 100 trials per pull and seed 0, the simulator replayed 66 pulls on the recorded sheet. Using the
+regeneration snapshot's aura list changed only the 30 qualifying ending balances. On all 55 pairs, mean
+absolute error fell from 159.5 to 96.2 mana and total bias from −10.1% to −0.4%. On packs of five or more
+attackers bias fell from −18.6% to −3.3%. These are results on the run used to identify the missing buff.
+
+Pull 52 still ended 967 mana above the prediction. Its last addon combat window ended around 43 seconds.
+The native trace continued through 56.4 seconds with periodic damage, Renew and Mana Spring. Five successive
+two-second increases of 220 to 249 mana exceed the logged gains and normal regeneration. The cause is unknown.
+
 ## Precombat buff reads in the mock, 15 December 2026
 
 With an enemy targeted, the rotation display mock fired 100 player UNIT_AURA events and refreshed the panel
