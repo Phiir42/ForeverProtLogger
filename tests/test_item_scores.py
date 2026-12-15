@@ -122,7 +122,7 @@ class ItemScoresTest(unittest.TestCase):
         self.game.equip(16, None)
         lines = self.render()
         self.assertEqual(lines[1:3], [(" ", None), (HEADER, "vs best slot")])
-        self.assertTrue(lines[3][0].startswith("Built for your earlier level, gear or talents"))
+        self.assertTrue(lines[3][0].startswith("Scored "))
         self.assertIn(("  2-4 mobs", "+1.2"), lines)
 
     def test_known_variant_scores_and_caveats_survive_viewer_metadata(self):
@@ -147,7 +147,7 @@ class ItemScoresTest(unittest.TestCase):
             [dict(label="underwater (swim speed +33%)", value=4.66)])
         lines = self.render()
         at = lines.index(BOSS)
-        self.assertEqual(lines[at + 1], ("    Total underwater (swim speed +33%)", "+5.9"))
+        self.assertEqual(lines[at + 1], ("    Underwater (swim speed +33%)", "+5.9"))
         self.assertEqual(lines[at + 2][0], "  Pack")
 
     def test_conditional_totals_use_the_unrounded_base_independently(self):
@@ -156,8 +156,51 @@ class ItemScoresTest(unittest.TestCase):
         row.scenarios = self.game.to_lua([dict(label="underwater", value=0.67),
                                           dict(label="vs beasts", value=1.22)])
         lines = self.render()
-        self.assertIn(("    Total underwater", "-0.6"), lines)
-        self.assertIn(("    Total vs beasts", "0.0"), lines)
+        self.assertIn(("    Underwater", "-0.6"), lines)
+        self.assertIn(("    vs beasts", "0.0"), lines)
+
+    def test_rows_compare_with_the_item_worn_now(self):
+        g = self.game.G
+        built = self.cache["equipped"][16]["name"]
+        self.cache["items"][variant(self.link)]["scores"][1]["scenarios"] = self.game.to_lua(
+            [dict(label="underwater (swim speed -33%)", value=2.0)])
+        self.game.lua.execute("""Mock.equip(16, { id = 30001, name = "New Sword", q = 2, ilvl = 40, req = 35,
+            loc = "INVTYPE_WEAPON", classID = 2, subID = 7 })""")
+        now = variant(g.GetInventoryItemLink("player", 16))
+        # The table scored the sword worn now as a bag item: both deltas are against the old sword.
+        self.cache["items"][now] = self.game.to_lua(dict(name="New Sword", scores=[
+            dict(delta=0.25, slot=16, scenarios=[dict(label="underwater (swim speed -33%)", value=1.0)])]))
+        self.shift(True)
+        lines = self.render()
+        self.assertIn(("Scored before you changed your main hand item.", None), lines)
+        at = lines.index(("  Boss", "+1.0"))
+        self.assertEqual(lines[at + 1], ("    Underwater (swim speed -33%)", "+2.0"))
+        self.assertIn(("    Replaces New Sword (slot 16)", None), lines)
+        self.assertIn(("  Pack", "-0.8"), lines)
+        self.assertIn(("Underwater rows: the score in a fight in water, where this swap changes your swim speed",
+                       None), lines)
+        self.assertFalse(any(left.startswith("Compared with") for left, _ in lines))
+        # Equal in-water adjustments cancel, and the row has no underwater line.
+        self.cache["items"][now]["scores"][1]["scenarios"][1]["value"] = 2.0
+        self.assertNotIn("    Underwater (swim speed -33%)", [left for left, _ in self.render()])
+        # Not in the table: the row keeps the old comparison and says which item it is.
+        self.cache["items"][now] = None
+        self.shift(False)
+        lines = self.render()
+        self.assertIn(BOSS, lines)
+        self.assertIn(("Compared with %s, worn when the scores were built." % built, None), lines)
+        # The new sword in the character pane is a candidate against the old one, not the old one's values.
+        self.cache["items"][now] = self.game.to_lua(dict(name="New Sword", scores=[dict(delta=0.25, slot=16)]))
+        lines = self.worn(16)
+        self.assertIn((HEADER, "vs " + built), lines)
+        self.assertIn(("Compared with %s, worn when the scores were built." % built, None), lines)
+        # An empty slot now: the old sword's own value is added back.
+        self.cache["equipped"][16]["scores"] = self.game.to_lua([
+            dict(value=1.75, scenarios=[dict(label="underwater (swim speed -33%)", value=0.5)]), dict(value=1.0)])
+        self.game.equip(16, None)
+        lines = self.render()
+        self.assertIn(("  Boss", "+3.0"), lines)
+        self.assertIn(("    Underwater (swim speed -33%)", "+5.5"), lines)
 
     def test_enchants_and_bonus_positions_are_part_of_the_variant(self):
         for link in (self.link.replace("20001:4", "20001:6"), self.link.replace(":2:12719:5255:", ":2:12718:5255:"),
@@ -170,7 +213,7 @@ class ItemScoresTest(unittest.TestCase):
         self.game.equip(16, None)
         lines = self.render()
         self.assertIn(BOSS, lines)
-        self.assertTrue(any(left.startswith("Built for your earlier level, gear or talents") for left, _ in lines))
+        self.assertTrue(any(left.startswith("Scored ") for left, _ in lines))
         self.assertEqual([left for left, _ in lines].count(HINT), 1)
 
     def test_scores_show_in_combat_before_the_first_check(self):
@@ -178,7 +221,7 @@ class ItemScoresTest(unittest.TestCase):
         self.game.fire("PLAYER_ENTERING_WORLD")
         lines = self.render()
         self.assertIn(BOSS, lines)
-        self.assertFalse(any(left.startswith("Built for your earlier") for left, _ in lines))
+        self.assertFalse(any(left.startswith("Scored ") for left, _ in lines))
         self.game.lua.execute("InCombatLockdown = function() return false end")
         self.assertIn(BOSS, self.render())
 
@@ -195,7 +238,7 @@ class ItemScoresTest(unittest.TestCase):
         """)
         lines = self.render()
         self.assertIn(BOSS, lines)
-        self.assertTrue(any(left.startswith("Built for your earlier level, gear or talents") for left, _ in lines))
+        self.assertTrue(any(left.startswith("Scored ") for left, _ in lines))
 
     def test_gear_events_check_gear_only(self):
         self.assertIn(BOSS, self.render())
@@ -217,7 +260,7 @@ class ItemScoresTest(unittest.TestCase):
         self.game.advance(0.1)
         lines = self.render()
         self.assertIn(BOSS, lines)
-        self.assertFalse(any(left.startswith("Built for your earlier level, gear or talents") for left, _ in lines))
+        self.assertFalse(any(left.startswith("Scored ") for left, _ in lines))
 
     def test_level_and_character_mismatch(self):
         self.cache["character_guid"] = "Player-1-2"
@@ -227,7 +270,7 @@ class ItemScoresTest(unittest.TestCase):
         self.game.fire("PLAYER_LEVEL_UP", 59)
         lines = self.render()
         self.assertIn(BOSS, lines)                       # a level up keeps the scores, with a note
-        self.assertTrue(any(left.startswith("Built for your earlier level, gear or talents") for left, _ in lines))
+        self.assertTrue(any(left.startswith("Scored ") for left, _ in lines))
 
     def test_unseen_item_keeps_known_stats_and_shows_omissions(self):
         self.plain_belt("ITEM_MOD_STAMINA_SHORT")
@@ -460,7 +503,7 @@ class ItemScoresTest(unittest.TestCase):
         self.assertEqual(sum(left == VALUE for left, _ in lines), 1)
         self.assertNotIn(HEADER, [left for left, _ in lines])
         at = lines.index((VALUE, "equipped"))
-        self.assertEqual(lines[at + 1:at + 7], [("  Boss", "23"), ("    Total vs beasts (Beastslaying +6)", "+27.9"),
+        self.assertEqual(lines[at + 1:at + 7], [("  Boss", "23"), ("    vs beasts (Beastslaying +6)", "+27.9"),
                                                 ("  Pack (2 pulls)", "9.8"), ("Best upgrade", None),
                                                 ("  Boss", "+1.2 Candidate"), (HINT, None)])
         lines = self.worn(16, shift=True)
@@ -480,7 +523,7 @@ class ItemScoresTest(unittest.TestCase):
         self.game.equip(17, None)
         lines = self.worn(16)
         self.assertEqual(lines[1:3], [(" ", None), (VALUE, "equipped")])
-        self.assertTrue(lines[3][0].startswith("Built for your earlier level, gear or talents"))
+        self.assertTrue(lines[3][0].startswith("Scored "))
 
     def test_character_pane_wins_over_a_bag_copy_in_the_table(self):
         g = self.game.G
@@ -503,7 +546,7 @@ class ItemScoresTest(unittest.TestCase):
         self.game.equip(17, None)
         lines = self.worn(16)
         self.assertEqual(lines[1:3], [(" ", None), (HEADER, "equipped")])
-        self.assertTrue(lines[3][0].startswith("Built for your earlier level, gear or talents"))
+        self.assertTrue(lines[3][0].startswith("Scored "))
 
     def test_chat_links_comparisons_and_refreshes(self):
         g = self.game.G

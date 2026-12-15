@@ -201,9 +201,9 @@ class ScorePipeline(unittest.TestCase):
 
         game.G.scoreFixture.links[15] = None
         game.fire("PLAYER_EQUIPMENT_CHANGED", 15, True)
-        self.assertIn("built for your earlier level, gear or talents", " ".join(game.slash("/fpl gear")))
+        self.assertIn("Scored before you changed your back item.", " ".join(game.slash("/fpl gear")))
         text = hover(new["link"], new["item_id"])
-        self.assertIn("Built for your earlier level, gear or talents", text)
+        self.assertIn("Scored before you changed your back item.", text)
 
     def test_local_zulfarrak_projection_if_recordings_are_available(self):
         sv = Path(local_data.saved_variables(CONSTS))
