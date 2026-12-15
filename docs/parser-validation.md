@@ -42,6 +42,53 @@ to 14.0 points low, but they only bound mana under the largest cost (about 400).
 needs the client's own percentage (UnitPowerPercent on a step curve, as the emergency cues use for health), not an
 estimate.
 
+## Cleanse and Purify, 15 December 2026
+
+`pipeline/debuff_scan.py` read every combat log from 7 November to 14 December (35 files) for debuffs that creatures
+put on you and on players in your group, and for the dispels that ended them. The log gives no dispel type, so each
+effect's type comes from who removed it: Dispel Magic (Magic), Cure or Abolish Poison (Poison), Cure or Abolish
+Disease (Disease), Remove Curse (Curse); Purify and Cleanse narrow it to Poison or Disease, or Poison, Disease or
+Magic. You cast Purify 180 times and Cleanse 56 times in those logs, 40 of the Cleanse casts from 6 December on.
+
+Most removable effects deal no damage: Thunderclap (Krol'dok Centurion, Magic, 33 times on you since 6 December),
+Noxious Catalyst (Disease, 23), Putrid Breath (Disease, 14), Hex (Magic, 10), Slowing Poison (12), Entangling Roots
+(Magic, 38, 24 damage over 6 s). The damaging ones on you since 6 December, from applications that ran their course:
+
+| Effect | Source | Type | On you | Damage | Ticks | Seconds |
+| --- | --- | --- | ---: | ---: | ---: | ---: |
+| Poison (13298) | Putridus Trickster, Maraudon | Poison | 28 | 249 | 4.5, every 3 s | 13.6 |
+| Corruption (21068) | Corruptor, Maraudon | Magic | 12 | 275 | 6.6, every 3 s | 19.9 |
+| Immolate (20787) | Twilight Warlock, Krol'dok | Magic | 19 | 163 | 4.7, every 3 s | 15.0 |
+| Poison Bolt (21067) | Poison Sprite, Maraudon | Poison | 12 | 86 | 2.2, every 5 s | 12.0 |
+| Poison (744) | Highland Spider and others | Poison | 11 | 77 | 3.3 | 7.3 |
+| Larva Goo (21069) | Vile Larva, Maraudon | Poison | 42 | 19 | 2.6 | 1.7 |
+
+`pipeline/cleanse_comparison.py` (export of snapshot 189, sheet level 49, level-weighted history, 24 sampled fights
+per pack size, 20 paired trials each) lays each effect on you 5 s into the fight and plays it with the band's order
+and with Cleanse (79 mana) put first 0.5 s after the effect lands. Change in damage taken per fight (negative: Cleanse
+saves more than its global cooldown costs), and the threat per second it costs:
+
+| Effect | 1 attacker | 2-4 attackers | 5+ attackers |
+| --- | ---: | ---: | ---: |
+| Poison (13298) | -68 | -224 | -241 |
+| Corruption | -42 | -222 | -257 |
+| Immolate | -32 | -138 | -153 |
+| Poison Bolt | -22 | -73 | -81 |
+| Poison (744) | -29 | -66 | -71 |
+| Larva Goo | -4 | -8 | -8 |
+| Threat per second | -1.4 to -1.7 | -5.2 to -5.5 | -9.5 to -9.7 |
+| Mana | -60 | -33 | -15 |
+
+The global cooldown added no damage taken in any pack size: the delayed order loses threat, not mitigation. On one
+attacker many sampled fights end before the cast (0.6 casts per fight). Under the objective (damage taken first)
+Cleanse goes in front of the order whenever a damaging effect it removes is on you; Larva Goo and Entangling Roots
+are ties inside the simulator's error. Effects that slow your attacks or movement are not simulated.
+
+In game the client hides auras in combat. Dispel.lua gives the "HARMFUL|RAID" filter (debuffs you can dispel) to an
+AuraContainer, which draws the effect's icon itself; the addon cannot see which effect it is, so the cue shows for
+slows too and the icon tells them apart. Whether Forever's client has AuraContainer is unchecked
+(workflow/IN_GAME_CHECKS.md, 0.5.86).
+
 ## Wisdom mana returns, 15 December 2026
 
 The 35 logs of 7 November to 14 December, character Phiir-Gravesworn. `wisdom_calibration.py` counts isolated

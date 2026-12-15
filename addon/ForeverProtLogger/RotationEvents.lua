@@ -293,6 +293,10 @@ function R.command(arg, say, value)
         s.emergency = s.emergency == false
         if R.emergency then R.emergency.refresh() end
         say("emergency cues " .. (s.emergency ~= false and "on" or "off"))
+    elseif arg == "dispel" then
+        s.dispel = s.dispel == false
+        if R.dispel then R.dispel.refresh() end
+        say("Cleanse cue " .. (s.dispel ~= false and "on" or "off"))
     elseif arg == "reads" then
         local p = db.pulls[#db.pulls]
         if not p then say("no pull recorded yet"); return end
@@ -345,6 +349,7 @@ function R.command(arg, say, value)
         say("/fpl rotation rows <3-8>     how many abilities the list shows (now " .. tostring(s.rows or 8) .. ")")
         say("/fpl rotation buttons        action bar glow on or off")
         say("/fpl rotation emergency      emergency cues on Bulwark, Lay on Hands, Divine Shield, Holy Light")
+        say("/fpl rotation dispel         Cleanse cue for effects you can remove from you or the party")
         say("/fpl rotation check [key]    inspect buttons and optional Shift and Ctrl bindings")
         say("/fpl rotation test           try the damage meter and assisted combat APIs (also runs 3 s into each pull)")
         say("/fpl rotation reads          what the game let the panel read in the last pull")
