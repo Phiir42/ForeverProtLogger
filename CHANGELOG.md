@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-12-15: Talent triggers on special attacks
+
+Historical validation rolls Reckoning on eligible special blocks and
+Redoubt on melee abilities, including avoided attacks. Regular and
+special blocks share the Reckoning lockout.
+
 ## 2026-12-15: Pull report modules
 
 The PC tool keeps the command line and pull construction in

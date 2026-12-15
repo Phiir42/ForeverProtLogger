@@ -46,6 +46,8 @@ PARRY_FLOOR = 0.20    # a parry leaves at least this share of the swing time
 # Half-width of a non-crit hit's range as a share of its mean (logs at one spell power: Seal of Fury 26-29,
 # Judgement of Fury 117-127, Mithril Shield Spike 15-20). The other abilities vary by 1 or 2 points.
 HIT_SPREAD = dict(seal=0.05, judgement=0.04, shield_spike=0.14)
+# Rank 5 talent tooltips, snapshot 201. The logs also show Redoubt after
+# avoidance. The Reckoning lockout applies only to gains from blocks.
 REDOUBT_CHANCE = 0.10
 REDOUBT_SECONDS, REDOUBT_BLOCKS = 10.0, 5
 RECKONING_LOCKOUT, RECKONING_MAX = 1.5, 4
@@ -555,6 +557,8 @@ class Encounter:
     melee_specials: tuple = ()
     # Historical validation only. Recorded special blocks (second, enemy index, can trigger a spike).
     block_responses: tuple = ()
+    # Historical melee abilities (second, enemy index, landed), including dodges, parries and misses.
+    redoubt_attempts: tuple = ()
 
 
 @dataclass(frozen=True)

@@ -107,6 +107,10 @@ PHYSICAL_MELEE_SPECIALS = frozenset({
 SPIKE_SPECIALS = frozenset({"Strike", "Cleave", "Mortal Strike", "Trample", "Wide Slash", "Arcing Smash",
                             "Sinister Strike", "Gouge", "Hamstring", "Knock Away", "Uppercut"})
 
+# Classify by recorded melee responses. Redoubt triggered on 167 of 1,397
+# isolated attempts, including 33 avoided attacks, and on none of 315 Bladestorm contacts.
+REDOUBT_SPECIALS = (PHYSICAL_MELEE_SPECIALS | SPIKE_SPECIALS | {"Holy Strike"}) - {"Bladestorm"}
+
 
 def validation_encounter(trace, encounter):
     """Retain the attacker for isolated melee abilities without reading the player's aura damage."""
@@ -118,7 +122,12 @@ def validation_encounter(trace, encounter):
     targets = {m.guid: i for i, m in enumerate(encounter.mobs) if m.guid}
     specials = []
     blocks = []
+    attempts = []
     for e in spells:
+        miss = e.get("miss_type")
+        if (e["event"] in ("SPELL_DAMAGE", "SPELL_MISSED") and e.get("name") in REDOUBT_SPECIALS
+                and e.get("target") in targets and miss in (None, "BLOCK", "ABSORB", "PARRY", "DODGE", "MISS")):
+            attempts.append((e["t"], targets[e["target"]], miss in (None, "BLOCK", "ABSORB")))
         # Bladestorm spent no Holy Shield charges in 55 isolated blocks with the shield up.
         if (e["event"] in ("SPELL_DAMAGE", "SPELL_MISSED") and e.get("target") in targets
                 and e.get("name") != "Bladestorm" and (e.get("blocked") or e.get("miss_type") == "BLOCK")):
@@ -128,8 +137,9 @@ def validation_encounter(trace, encounter):
         if ((e.get("school") == 1 and e.get("name") in PHYSICAL_MELEE_SPECIALS)
                 or (e.get("school") == 2 and e.get("name") == "Holy Strike")):
             specials.append((e["t"], targets[e["target"]]))
-    if specials or blocks:
-        return replace(encounter, melee_specials=tuple(specials), block_responses=tuple(blocks))
+    if specials or blocks or attempts:
+        return replace(encounter, melee_specials=tuple(specials), block_responses=tuple(blocks),
+                       redoubt_attempts=tuple(attempts))
     return encounter
 
 

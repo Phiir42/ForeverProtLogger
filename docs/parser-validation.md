@@ -9,6 +9,34 @@ The latest comparisons appear first. The [archive index](#archive-index) lists e
 - [12 December 2026](validation/2026-12-12.md)
 - [8 to 11 December 2026](validation/2026-12-08-to-11.md)
 
+## Talent triggers on special attacks, 15 December 2026
+
+For each incoming ability, exclude another attack within 60 ms on
+either side and require 60 ms of trace after it. Count subsequent aura
+applications in that window. Reckoning also counts a new charge.
+Redoubt also counts a refresh. Exclude the first 1.5 seconds and any
+block less than 1.5 seconds after a Reckoning gain when checking block
+triggers. The simulation uses the tooltip lockout after a block gain
+only. This sample restriction can exclude some eligible blocks after
+critical hits.
+
+Before the last Maraudon session, 47 of 148 isolated special blocks
+outside Bladestorm triggered Reckoning. In that session 13 of 26 did.
+The existing rank chances predict 44.9 and 9.9. Bladestorm had zero
+of 71 despite 21.5 expected if eligible. In 1,216 historical pulls at
+200 trials per pull, including eligible special blocks reduced extra
+attack bias from −6.09% to −0.27% and mean absolute error from 0.354
+to 0.336. Mean absolute modeled threat error fell from 527.46 to 524.01.
+
+The named melee attacks in `pipeline/replay_defense.py` triggered
+Redoubt on 148 of 1,281 attempts before Maraudon and 19 of 116 there,
+including 33 misses, dodges or parries across the two samples. Bladestorm
+had zero of 315. Keep the 10% tooltip chance. Adding these attempts
+reduced Redoubt proc bias from −3.81% to −0.23% and mean absolute error
+from 1.408 to 1.380. Melee damage bias fell from +0.35% to +0.10%.
+Ordinary block bias rose from +2.55% to +3.73%. The name list can miss
+new attacks. These checks concern the validation replay only.
+
 ## Block responses in historical replay, 15 December 2026
 
 Across 1,216 pulls, 39 began with Redoubt active. The simulator now uses

@@ -3,6 +3,7 @@ from dataclasses import replace
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import patch
 
 import checkout_paths  # noqa: F401
 import joint_search as search
@@ -43,13 +44,32 @@ class Shields(unittest.TestCase):
         self.assertFalse(enc.block_responses)
         self.assertEqual(checked.block_responses, ((1, 0, True), (2, 0, False)))
         start = replace(self.start, shield_left=8, shield_charges=3, redoubt_left=5, redoubt_charges=4)
-        sim = ps.Pull(self.sheet, checked, start)
+        self.assertEqual(checked.redoubt_attempts, ((1, 0, True), (4, 0, False)))
+        with patch.object(ps, "REDOUBT_CHANCE", 0):
+            sim = ps.Pull(self.sheet, checked, start)
         result = sim.run()
         self.assertEqual((sim.shield_charges, sim.redoubt_charges), (1, 2))
         self.assertEqual((result.counts["block"], result.counts["swings_in"], result.counts["shield_blocks"]), (0, 0, 2))
         self.assertEqual((result.taken["other"], result.taken["blocked"], result.counts["refunds"]), (10, 0, 1))
         self.assertGreater(result.damage_by_source["holy_shield"], 0)
         self.assertAlmostEqual(result.damage_by_source["shield_spike"], self.sheet.values["SPIKE_DMG"], delta=5)
+
+    def test_special_and_regular_blocks_share_the_reckoning_lockout(self):
+        enc = replace(self.enc, mobs=mobs(swing_times=(2, 2.5), swing_outcomes=("block", "block")),
+                      block_responses=((1, 0, True),))
+        result = one(setup(talents=dict(RECK_BLOCK=1)), enc, self.start)
+        self.assertEqual(result.counts["reckoning"], 2)
+        self.assertEqual(one(setup(talents=dict(RECK_BLOCK=0)), enc, self.start).counts["reckoning"], 0)
+
+    def test_redoubt_rolls_after_a_special_block_and_on_avoided_attacks(self):
+        enc = replace(self.enc, block_responses=((1, 0, True),), redoubt_attempts=((1, 0, True), (2, 0, False)))
+        start = replace(self.start, redoubt_left=6, redoubt_charges=1)
+        with patch.object(ps, "REDOUBT_CHANCE", 1):
+            for any_attack, procs in ((True, 2), (False, 1)):
+                sim = ps.Pull(setup(talents=dict(REDOUBT_ANY_SWING=any_attack)), enc, start)
+                self.assertEqual(sim.run().counts["redoubt"], procs)
+                self.assertEqual(sim.redoubt_charges, ps.REDOUBT_BLOCKS)
+            self.assertEqual(one(setup(talents=dict(REDOUBT=0)), enc, self.start).counts["redoubt"], 0)
 
     def test_special_and_regular_block_share_refund_cooldown(self):
         enc = replace(self.enc, mobs=mobs(swing_times=(2, 5), swing_outcomes=("block", "block")),

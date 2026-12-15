@@ -56,7 +56,8 @@ from pull_rules import (
 )
 
 (_ARRIVE, _LEAVE, _DIE, _MOB_SWING, _SWING, _TICK, _WAKE, _CAST, _MANA, _MOVE, _EXTRA, _OTHER, _END, _HEAL, _TARGET,
- _FINISH, _HEALER, _FURY_CHANGE, _SELF_HEAL, _MAX_HEALTH, _SPECIAL_BLOCK, _SPECIAL_CONTACT, _PRIEST_SHIELD) = range(23)
+ _FINISH, _HEALER, _FURY_CHANGE, _SELF_HEAL, _MAX_HEALTH, _SPECIAL_BLOCK, _SPECIAL_CONTACT, _PRIEST_SHIELD,
+ _SPECIAL_REDOUBT) = range(24)
 # Items in the arg of a recorded enemy action before the stun delay that a moved one carries.
 _RECORDED_ARGS = {_MOB_SWING: 2, _HEAL: 3, _OTHER: 2}
 
@@ -302,8 +303,15 @@ class Pull:
         if encounter.block_responses:
             # Keep the swing rolls paired when validation includes a recorded special.
             self.rng_special_block = random.Random(seed * 3 + 11)
+            self.rng_special_reckoning = random.Random((seed + 1) * 5003 + 1)
             for when, i, spike in encounter.block_responses:
                 self._push(when, _SPECIAL_BLOCK, (i, spike))
+        if encounter.redoubt_attempts and t["REDOUBT"] > 0:
+            # As on a regular swing, consume a charge before refreshing the aura.
+            special_roll = random.Random((seed + 1) * 5003 + 2)
+            for when, i, landed in encounter.redoubt_attempts:
+                if special_roll.random() < REDOUBT_CHANCE and (landed or t.get("REDOUBT_ANY_SWING", True)):
+                    self._push(when, _SPECIAL_REDOUBT, i)
         if self.ogre:
             for when in encounter.special_contacts:
                 self._push(when, _SPECIAL_CONTACT, 0)
@@ -1371,11 +1379,7 @@ class Pull:
             stopped = min(amount, self.block_value)
             amount -= stopped
             self.taken["blocked"] += stopped
-            self._block_resources(redoubt_up)
-            if reck < t["RECK_BLOCK"] and now + EPS >= self.reck_ready and self.reck < RECKONING_MAX:
-                self.reck += 1
-                self.reck_ready = now + RECKONING_LOCKOUT
-                counts["reckoning"] += 1
+            self._block_resources(redoubt_up, reck)
         elif outcome == "crit":
             counts["crit"] += 1
             mine["crit"] += 1
@@ -1409,7 +1413,7 @@ class Pull:
         if amount > 0 and self.ret_on:
             self._retaliate(i, ret_roll)
 
-    def _block_resources(self, redoubt_up):
+    def _block_resources(self, redoubt_up, reck):
         if redoubt_up:
             self.redoubt_charges -= 1
         if self.now + EPS >= self.refund_ready and self.refund > 0:
@@ -1418,6 +1422,12 @@ class Pull:
             self.mana = min(self.max_mana, self.mana + self.refund)
             self.mana_gained["refund"] += self.mana - before
             self.counts["refunds"] += 1
+        # The block lockout spans regular and special attacks. Isolated special
+        # blocks triggered Reckoning 60 times in 174 opportunities (54.8 expected).
+        if reck < self.t["RECK_BLOCK"] and self.now + EPS >= self.reck_ready and self.reck < RECKONING_MAX:
+            self.reck += 1
+            self.reck_ready = self.now + RECKONING_LOCKOUT
+            self.counts["reckoning"] += 1
 
     def _block_damage(self, i, shield_up, shield_roll, spike_roll):
         a = self.a
@@ -1531,9 +1541,13 @@ class Pull:
                     i, spike = arg
                     if self.state[i] == 1:
                         roll = self.rng_special_block.random
-                        self._block_resources(self.redoubt_charges > 0 and self.redoubt_end > when + EPS)
+                        self._block_resources(self.redoubt_charges > 0 and self.redoubt_end > when + EPS,
+                                              self.rng_special_reckoning.random())
                         self._block_damage(i, self.shield_charges > 0 and self.shield_end > when + EPS,
                                            roll(), roll() if spike else None)
+            elif kind == _SPECIAL_REDOUBT:
+                if self.state[arg] == 1:
+                    self._redoubt()
             elif kind == _SPECIAL_CONTACT:
                 if self.died_at is None:
                     self.ogre.contact(self.now)
