@@ -19,6 +19,7 @@ import yaml
 import _paths  # noqa: F401  (model/ on the import path)
 import build_item_scores as bis
 import fpl_export as fe
+import item_score_report
 import model_modes
 
 PLACEHOLDER_ID = 990000     # candidate ids: 990001, 990002, ... (real ids aren't needed to score)
@@ -82,7 +83,7 @@ def report(cache, cands, level, source):
                 cells.append("—")
                 continue
             old = cache["equipped"].get(s["slot"])
-            cells.append(f"{s['delta']:+.1f} ({old['name'] if old else 'empty'})" + bis.scenario_totals(s, s["delta"]))
+            cells.append(f"{s['delta']:+.1f} ({old['name'] if old else 'empty'})" + item_score_report.scenario_totals(s, s["delta"]))
             notes.extend(s["caveats"])
         req = c.get("req_level")
         lvl = f"{req}" + (" (not yet)" if req and req > level else "")

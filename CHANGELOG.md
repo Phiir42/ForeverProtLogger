@@ -7,6 +7,18 @@ estimate for items outside the score table, which `ItemScores.lua` reads through
 `SnapshotStore.lua` holds the text archive, slimming of old snapshots and shared sections from `Snapshots.lua`.
 `/reload` loads the new files.
 
+## 2026-12-15: RotationData and gear score report in their own modules
+
+`pipeline/rotation_data.py` builds RotationData.lua's table (`complete_profiles`, `objective_plans`, `addon_data`)
+from a `rotation_report.analyze` result, and `pipeline/item_score_report.py` writes the gear score report that
+`build_item_scores.py` used to hold. The command lines and the generated tables are unchanged.
+
+## 2026-12-15: Pull simulator in three files
+
+`model/pull_sim.py` keeps the event loop, setup and casting; your attacks are in `model/pull_attacks.py` and the
+enemies' actions, damage taken and healing in `model/pull_incoming.py`. `Pull.__init__` is split into one method per
+part of its state. Simulated results are unchanged.
+
 ## 2026-12-15: Shared command line for the replay experiments
 
 `switch_thresholds.py`, `defensive_thresholds.py`, `advice_vs_play.py` and `wisdom_plan.py` read their common flags,

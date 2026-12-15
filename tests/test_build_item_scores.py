@@ -9,6 +9,7 @@ from unittest.mock import patch
 
 import checkout_paths  # noqa: F401  (pipeline/ and model/ on the import path)
 import build_item_scores as scores
+import item_score_report
 
 
 class ScoreProvenance(unittest.TestCase):
@@ -56,7 +57,7 @@ class ScoreProvenance(unittest.TestCase):
         bag = dict(name="Cloak", scores={1: dict(delta=-10.5, slot=15, caveats=[], scenarios=scenario)})
         cache = dict(level=49, snapshot_id=1, zone="Coast", combat_levels=[49], omitted={},
                      profiles=[dict(label="Pack", fallback=[])], equipped={15: worn}, items={"cloak": bag})
-        text = scores.report(cache)
+        text = item_score_report.report(cache)
         self.assertIn("12.50; total underwater +16.75", text)
         self.assertIn("-10.50 (Drape); total underwater -6.25", text)
 
@@ -312,7 +313,7 @@ class AdjustFight(unittest.TestCase):
         self.assertEqual(boss, outdoor)                           # a named boss keeps its own pulls
         self.assertEqual(cache["profiles"][0]["enemy_history"], dict(pulls=12, weight=12.0))
         self.assertNotIn("enemy_history", cache["profiles"][1])
-        self.assertIn("1 attacker: enemy from 12 dungeon pulls", scores.report(cache))
+        self.assertIn("1 attacker: enemy from 12 dungeon pulls", item_score_report.report(cache))
 
     def test_a_profile_whose_damage_is_all_absorbed_is_scored_with_the_floor(self):
         calls = []
