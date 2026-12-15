@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.5.111
+
+Two addon files are split without a change in behavior. `ItemEstimate.lua` holds the item key reader and the score
+estimate for items outside the score table, which `ItemScores.lua` reads through `ns.itemEstimate`.
+`SnapshotStore.lua` holds the text archive, slimming of old snapshots and shared sections from `Snapshots.lua`.
+`/reload` loads the new files.
+
 ## 2026-12-15: RotationData and gear score report in their own modules
 
 `pipeline/rotation_data.py` builds RotationData.lua's table (`complete_profiles`, `objective_plans`, `addon_data`)
