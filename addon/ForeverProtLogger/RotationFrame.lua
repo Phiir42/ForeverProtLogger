@@ -286,6 +286,33 @@ function V.attach(frame, legacy)
     holder:SetAllPoints(ui.icon)
     ui.glowEdge = edges(holder, 0, "OVERLAY", C.glow.proc[1], C.glow.proc[2], C.glow.proc[3], 1)
     ui.glowHolder = holder
+    -- The Survival cover (FPLRotation.survivalCover): Holy Shield over the Next icon and its two lines, every part
+    -- coloured through a health step curve so it is opaque only under the Survival share. Hidden until needed.
+    local cover = CreateFrame("Frame", nil, f)
+    cover:SetFrameLevel((f:GetFrameLevel() or 0) + 5)
+    cover:SetPoint("TOPLEFT", ui.icon, "TOPLEFT", -2, 2)
+    cover:SetPoint("BOTTOMRIGHT", f, "TOPRIGHT", -PAD + 2, -31 - ICON - 2)
+    ui.coverBg = cover:CreateTexture(nil, "BACKGROUND")
+    ui.coverBg:SetAllPoints(cover)
+    ui.coverBg:SetColorTexture(1, 1, 1, 1)
+    ui.coverBg:SetVertexColor(1, 1, 1, 0)
+    ui.coverIcon = cover:CreateTexture(nil, "ARTWORK")
+    ui.coverIcon:SetSize(ICON, ICON)
+    ui.coverIcon:SetPoint("TOPLEFT", cover, "TOPLEFT", 2, -2)
+    ui.coverIcon:SetTexCoord(0.07, 0.93, 0.07, 0.93)
+    ui.coverIcon:SetVertexColor(1, 1, 1, 0)
+    ui.coverText = text(cover, "GameFontHighlightLarge")
+    ui.coverText:SetPoint("TOPLEFT", ui.coverIcon, "TOPRIGHT", 8, -3)
+    ui.coverText:SetPoint("RIGHT", cover, "RIGHT", -2, 0)
+    ui.coverText:SetWordWrap(false)
+    ui.coverText:SetTextColor(1, 1, 1, 0)
+    ui.coverSub = text(cover, "GameFontHighlightSmall")
+    ui.coverSub:SetPoint("TOPLEFT", ui.coverText, "BOTTOMLEFT", 0, -3)
+    ui.coverSub:SetPoint("RIGHT", cover, "RIGHT", -2, 0)
+    ui.coverSub:SetWordWrap(false)
+    ui.coverSub:SetTextColor(1, 1, 1, 0)
+    ui.cover = cover
+    cover:Hide()
     ui.name = text(f, "GameFontHighlightLarge")
     ui.name:SetWordWrap(false)
     ui.sub = text(f, "GameFontHighlightSmall")
@@ -416,6 +443,49 @@ function V.badge(profile, why, count)
     return s
 end
 
+-- One curve per share and colour, built once; false when the client lacks curves.
+local coverCurves = {}
+local function coverCurve(share, key, r, g, b)
+    local byShare = coverCurves[share]
+    if not byShare then byShare = {}; coverCurves[share] = byShare end
+    if byShare[key] == nil then
+        local R = type(FPLRotation) == "table" and FPLRotation or nil
+        local make = R and R.workarounds and R.workarounds.stepCurve
+        byShare[key] = make and make(share, r, g, b) or false
+    end
+    return byShare[key]
+end
+
+local function healthColor(c)
+    return UnitHealthPercent("player", true, c):GetRGBA()
+end
+
+-- Colours the Survival cover from the client's health percentage; runs on each draw and on every change of your
+-- health (Emergency.lua's UNIT_HEALTH). The icon alone shows when the client refuses a hidden colour on text.
+function V.paintSurvival()
+    local ui, share = V.ui, V.survivalShare
+    if not ui or not ui.cover then return end
+    if not share then ui.cover:Hide(); return end
+    local white = coverCurve(share, "white", 1, 1, 1)
+    if not white or not pcall(function() ui.coverIcon:SetVertexColor(healthColor(white)) end) then
+        ui.cover:Hide()
+        return
+    end
+    local panel, sub = coverCurve(share, "panel", 0.05, 0.05, 0.06), coverCurve(share, "sub", rgb(C.sub))
+    local okText = panel and sub and pcall(function()
+        ui.coverText:SetTextColor(healthColor(white))
+        ui.coverSub:SetTextColor(healthColor(sub))
+        ui.coverBg:SetVertexColor(healthColor(panel))
+    end)
+    if not okText then
+        ui.coverText:SetTextColor(1, 1, 1, 0)
+        ui.coverSub:SetTextColor(1, 1, 1, 0)
+        ui.coverBg:SetVertexColor(1, 1, 1, 0)
+    end
+    V.survivalText = okText and true or false
+    ui.cover:Show()
+end
+
 local function setGlow(ui, on)
     ui.glowOn = on                                  -- for the change check, which runs on every refresh
     ui.glow:SetShown(on)
@@ -471,7 +541,8 @@ local function same(st, last)
         or st.aura ~= last.aura or st.aura_running ~= last.aura_running or st.eui ~= last.eui
         or st.pick ~= last.pick or (st.lost and true) ~= (last.lost and true) or st.spells ~= last.spells
         or st.new ~= last.new or st.when ~= last.when or st.talent ~= last.talent
-        or st.because ~= last.because or st.taunt ~= last.taunt or st.rebuff ~= last.rebuff then
+        or st.because ~= last.because or st.taunt ~= last.taunt or st.rebuff ~= last.rebuff
+        or st.survival ~= last.survival then
         return false
     end
     local a, b = st.buffs, last.buffs
@@ -520,6 +591,7 @@ function V.render(st)
     ui.header:SetTextColor(rgb(gold))
     remember(st)
     V.drawn = (V.drawn or 0) + 1
+    V.survivalShare = nil
     local y
     placeSeparator(ui.seps[1], f, -24)
     ui.icon:ClearAllPoints()
@@ -595,6 +667,17 @@ function V.render(st)
             setGlow(ui, false)
             ui.name:SetText("Melee")
             ui.sub:SetText((st.left and "~" .. st.left .. "s left  " or "") .. (st.mode or "Nothing else is ready"))
+        end
+        local R = type(FPLRotation) == "table" and FPLRotation or nil
+        local share = R and R.LOW_HEALTH
+        if st.survival and share and not (st.casting or st.fury or st.opening or st.lost
+            or (st.buffs and #st.buffs > 0)) then
+            V.survivalShare = share
+            ui.coverIcon:SetTexture(iconOf(idOf(st.survival)))
+            ui.coverText:SetText(st.survival)
+            ui.coverSub:SetText(string.format("Survival   health under %d%%", math.floor(share * 100 + 0.5)))
+        else
+            V.survivalShare = nil
         end
         if st.pair then
             local rank = st.pair == "Consecration" and st.groundRank
@@ -766,7 +849,8 @@ function V.render(st)
         V.retries = 0
     end
     V.state = { badge = ui.badgeText:GetText(), name = ui.name:GetText(), sub = ui.sub:GetText(),
-        glow = ui.glow:IsShown(), rows = rows, notes = notes }
+        glow = ui.glow:IsShown(), rows = rows, notes = notes, survival = V.survivalShare and st.survival or nil }
+    V.paintSurvival()
 end
 
 -- A new rank can bring a new icon.

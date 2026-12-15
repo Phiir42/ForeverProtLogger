@@ -418,7 +418,7 @@ function R.refresh()
         end
         title:SetText("FPL rotation: " .. label)
     end
-    local pick, opening
+    local pick, opening, survival
     local casting
     if R.pull or why == "target" then
         casting = call("casting", UnitCastingInfo, "player") or call("channel", UnitChannelInfo, "player")
@@ -442,6 +442,7 @@ function R.refresh()
     else
         if not R.pull and why ~= "target" and hasTarget() then syncSeal(GetTime(), current) end
         pick = R.pick(profile, d, GetTime())
+        survival = R.survivalCover(pick, d, GetTime())
         profile = R.active or profile
         if plain then nextText:SetText("Next: " .. (pick or "melee") ..
             (pick == GROUND and R.groundRank and " (Rank " .. R.groundRank .. ")" or "") ..
@@ -621,6 +622,7 @@ function R.refresh()
     nextDue()
     finishReads()
     st.pair, st.opening, st.casting, st.fury = R.pull and not R.lost and not fury and R.pair or nil, opening, casting, fury
+    st.survival = R.pull and not R.lost and not fury and survival or nil
     st.profile, st.why, st.pick, st.lost, st.buffs = profile, why, pick, R.lost, not R.pull and not opening and buffs or nil
     st.spells, st.new, st.when, st.compact, st.rows = d.spells, d.new, WHEN, s.compact == true, tonumber(s.rows) or 8
     st.width, st.eui, st.aura, st.aura_running = tonumber(s.width), s.eui == true,

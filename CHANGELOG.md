@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.5.109
+
+In a pull on Auto the panel shows the Survival pick under 50% health. The game hides your health in combat, so the objective
+cannot change on it; the panel instead draws the Survival pick, Holy Shield while it is ready, over the Next icon
+and its two lines through a step curve on `UnitHealthPercent`, the same client-side read the emergency cues use. The
+cover shows only under the share (`LOW_HEALTH`), on Auto, without urgent party threat, and when Holy Shield is not
+already the next ability or up. Survival's other order changes are not shown. Repainted on each draw and on
+`UNIT_HEALTH`.
+
+The emergency cue on Templar's Bulwark shows under 70% health, up from 50%: on 281 grouped pulls the survival cost
+in the healer's mana was lowest from 70 to 90% (docs/parser-validation.md, "Health cue thresholds under the
+survival cost, 15 December 2026").
+
 ## 2026-12-15: Holy Strike tried ahead of Consecration
 
 `live_encounters.variants` also tries an order without Holy Strike with it inserted just before Consecration, where

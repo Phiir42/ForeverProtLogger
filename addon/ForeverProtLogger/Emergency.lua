@@ -15,8 +15,10 @@ local BULWARK, LOH, SHIELD, LIGHT = "Templar's Bulwark", "Lay on Hands", "Divine
 -- The shares come from pipeline/defensive_thresholds.py: 1,231 recorded pulls replayed with each spell added in front
 -- of the installed Threat order at several shares, once with the group's healer and once without it
 -- (docs/parser-validation.md, "Defensive cooldowns and self-heals").
--- Bulwark at 50%: lowest health +0.73 points and damage taken -5.8% with the healer, used on 16 of 100 pulls, which a
--- 4 minute cooldown can sustain; at 70% it is used on 50 of 100. Lay on Hands at 20%: deaths -0.39 per 100 pulls
+-- Templar's Bulwark at 70%: on 281 grouped pulls of 1 to 15 December with the cooldown carried between pulls, survival
+-- cost in the healer's mana -3.27 points per pull against -2.16 at 50% (least from 70 to 90%), threat -0.9%; with the
+-- healer gone it prevents as many deaths as 50% (docs/parser-validation.md, "Health cue thresholds under the survival
+-- cost, 15 December 2026"). Lay on Hands at 20%: deaths -0.39 per 100 pulls
 -- with the healer and -25 without it, on 2 and 48 uses per 100; 10% saves fewer with the healer, 30% spends the 20
 -- minute cooldown on pulls the healer would have saved. Divine Shield at 30% saves the most of the three
 -- Forbearance spells (-0.37 and -10 deaths per 100), but enemies stop attacking you while it lasts (18 swings in its
@@ -25,7 +27,7 @@ local BULWARK, LOH, SHIELD, LIGHT = "Templar's Bulwark", "Lay on Hands", "Divine
 -- saves 6 per 100 without one, so it shows only when you are not in a group and Bulwark and Lay on Hands are cooling
 -- down. Flash of Light, Divine Protection and Blessing of Protection save fewer than these and get no cue.
 E.RUNGS = {
-    { name = BULWARK, share = 0.50, forbearance = true },
+    { name = BULWARK, share = 0.70, forbearance = true },
     { name = LOH, share = 0.20 },
     { name = SHIELD, share = 0.30, forbearance = true, unless = { LOH } },
     { name = LIGHT, share = 0.50, solo = true, unless = { BULWARK, LOH } },
@@ -187,6 +189,8 @@ events:SetScript("OnEvent", function(_, event, unit, _, spellID)
         end
     elseif event == "UNIT_HEALTH" then
         E.color()
+        local view = R.view
+        if view and view.paintSurvival then pcall(view.paintSurvival) end
         return
     elseif event == "PLAYER_ENTERING_WORLD" or event == "PLAYER_REGEN_ENABLED" then
         readForbearance()
