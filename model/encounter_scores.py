@@ -5,6 +5,32 @@ import gear_sets
 
 PLAIN_ARMOR_SLOTS = (1, 2, 3, 5, 6, 7, 8, 9, 10, 11, 12, 15)
 
+# How far each stat's value in Stamina equivalents was off when whole runs were predicted before they were played:
+# the RMS of (predicted - played) value per point over the RMS of the played value, with the seed noise of the
+# simulator removed. Measured on 26 pull-size groups of 8 dungeon runs, each predicted from the sessions before it
+# (pipeline/holdout_runs.py, 40 runs per shape, survival by lowest health; docs/parser-validation.md "Whole runs
+# predicted before they were played"). Attack power and Strength were inside the seed noise by lowest health; their
+# figures come from survival by damage taken on the same runs. Stamina is the unit, so it carries no error of its own.
+WEIGHT_ERROR = {"Armor": 0.71, "Block value": 0.45, "Defense": 0.53, "Dodge (1%)": 0.41, "Intellect": 0.86,
+                "Attack power": 0.61, "Strength": 0.48, "Hit (1%)": 0.88}
+# Unmeasured stats (Agility, Parry, Block chance, Spirit, spell power, resistances and the rest): a judgement, the
+# middle of the measured range. Weapon damage and speed take the Attack power figure, the nearest measured stat.
+DEFAULT_WEIGHT_ERROR = 0.7
+WEAPON_ERROR = WEIGHT_ERROR["Attack power"]
+
+
+def weight_errors(weights):
+    """Each stat's expected error per point in Stamina equivalents for these weights."""
+    return {stat: round(abs(w) * WEIGHT_ERROR.get(stat, DEFAULT_WEIGHT_ERROR), 4)
+            for stat, w in weights.items() if stat != "Stamina" and w}
+
+
+def score_margin(errors, stats, weapon=0.0):
+    """The expected error of a swap's value from its stat changes, with the stats' errors taken as independent.
+    A value no larger than this is no measurable difference."""
+    total = sum((errors.get(stat, 0.0) * v) ** 2 for stat, v in stats.items() if isinstance(v, (int, float)))
+    return round((total + (WEAPON_ERROR * (weapon or 0.0)) ** 2) ** 0.5, 2)
+
 
 def sheet_value(data, key):
     """A measured value of the export's buff-independent sheet, or None where the model would use its default."""
@@ -83,10 +109,12 @@ def score_profile(model_module, data, fight_overrides, pulls, *, sets_only=False
     plan = gear_sets.best_plan(model_module, data, without_missing_spike(data, inputs), pulls, inventory)
     if sets_only:
         return plan
+    errors = weight_errors(evaluated["weights"])
     rows, replacements = [], {}
     for row in evaluated["rows"]:
         slot = row["slot"]
         value = dict(delta=row["delta"], caveats=row["caveats"],
+                     margin=score_margin(errors, row.get("total") or {}, row.get("weapon")),
                      **({"survival": row["survival"]} if row.get("survival") is not None else {}),
                      **({"scenarios": row["scenarios"]} if row.get("scenarios") else {}))
         if row["item"].get("_replacement_slot") is not None:
@@ -94,8 +122,8 @@ def score_profile(model_module, data, fight_overrides, pulls, *, sets_only=False
         else:
             rows.append(dict(item=row["item"], slot=slot, equipped=row["old"], where=row["where"], **value))
     return dict(gear=plan, weights=evaluated["weights"], survival_weights=evaluated.get("survival_weights"), rows=rows, replacements=replacements,
-                weapon_preview=weapon_preview(model_module, data, inputs, pulls),
-                worn=worn_values(model_module, data, inputs, pulls), auras=aura_values(model_module, data, inputs, pulls),
+                weight_errors=errors, weapon_preview=weapon_preview(model_module, data, inputs, pulls),
+                worn=worn_values(model_module, data, inputs, pulls, errors), auras=aura_values(model_module, data, inputs, pulls),
                 struck_per_s=inputs["ASSUMPTIONS"]["STRUCK_PER_S"])
 
 
@@ -160,7 +188,7 @@ def without_missing_spike(data, inputs):
 SKIPPED_SLOTS = (4, 19)     # shirt and tabard
 
 
-def worn_values(model_module, data, inputs, pulls):
+def worn_values(model_module, data, inputs, pulls, errors=None):
     """Each worn item's own value: what you would lose by taking it off and leaving the slot empty, in Stamina
     equivalents for this encounter. It counts the item's stats (a shield's armor and block value included), enchant,
     use effect, Mithril Spike and the scored set bonuses it holds up. A weapon's damage and speed count against bare
@@ -235,8 +263,11 @@ def worn_values(model_module, data, inputs, pulls):
             if key in removals:
                 caveats[key] = ["Weapon damage and speed not counted"
                                 if n == "Damage and speed counted against bare hands" else n for n in caveats[key]]
+    # A weapon's value against bare hands includes its damage and speed, so its whole value takes the weapon error.
     out = {slot: dict(value=-vals[slot], caveats=caveats[slot],
-                      **({"survival": -survival[slot]} if slot in survival else {}))
+                      **({"survival": -survival[slot]} if slot in survival else {}),
+                      **({"margin": score_margin(errors, swaps[slot], -vals[slot] if slot in chars else 0.0)}
+                         if errors is not None else {}))
            for slot in removals if slot in vals}
     for label, values in model_modes.stack_values(model_module, inputs, pulls, removals, chars, _item_values):
         for slot, value in values.items():

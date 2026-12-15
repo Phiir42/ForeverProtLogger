@@ -1236,7 +1236,9 @@ def main():
             sessions = rotation_cumulative.planning_sessions(args.addon_data.with_name("dungeon-history.json"), guid)
             cumulative = None
             if sessions and args.read_measurements:
-                evidence = gear.read_measurements(args.read_measurements, gear.measurement_key(data, guid, sessions))
+                key = gear.measurement_key(data, guid, sessions,
+                                           installed=gear.saved_installed(args.read_measurements))
+                evidence = gear.read_measurements(args.read_measurements, key)
                 if evidence:
                     cumulative = evidence.get("cumulative")
                     if cumulative:

@@ -158,8 +158,9 @@ def compare(ch, summary, choice, runs, use_blocks=False, controls=(), percent_st
 BLOCK_RUNS = 40
 
 
-def rotation_orders(ch, sessions):
-    """Preserve both the cumulative comparison and the independent event check for the report."""
+def rotation_orders(ch, sessions, installed=None):
+    """Preserve both the cumulative comparison and the independent event check for the report. `installed` holds
+    the orders of the table built before (live_encounters.installed_orders)."""
     level = ch.char["LEVEL"]
 
     def rules(mobs, enemy):
@@ -170,7 +171,7 @@ def rotation_orders(ch, sessions):
 
     import live_encounters
     cumulative = history.build(sessions, level, rules)
-    live_encounters.refine(ch, sessions, cumulative)
+    live_encounters.refine(ch, sessions, cumulative, installed)
     return cumulative
 
 
@@ -211,9 +212,9 @@ def event_corrections(ch, summary, choice, runs=EVENT_RUNS, healer=incoming_heal
     return survival, threat
 
 
-def pack_measurements(ch, sessions, corrections=True):
+def pack_measurements(ch, sessions, corrections=True, installed=None):
     """Numerical results shared by the tooltip and gear plan during one refresh."""
-    cumulative = rotation_orders(ch, sessions)
+    cumulative = rotation_orders(ch, sessions, installed)
     summaries, bands = orders(ch, sessions, cumulative)
     blocks = pack_blocks(ch, sessions, (summaries, bands))
     fixes = {}

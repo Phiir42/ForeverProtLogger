@@ -745,6 +745,26 @@ Plays whole pulls event by event with `model/pull_sim.py`: every enemy swing, yo
 
 `--validate` replays each recorded pull of the export with your casts and compares threat, damage, blocks, procs and mana with the log; each pull takes its Spirit regeneration from the snapshot saved before it (the nearest snapshot when none is from the 6 hours before), and the report counts both. `--advise` plays the same pulls with every priority order in place of your casts and picks one per encounter group; `--addon-data` also writes the picks as a `RotationData.lua`. With neither, the script plays described pulls: `--mob-level` (default: the export's), `--mobs` (default 1 3 5), `--length` (default 40 s), `--start-mana` (default 0.8 of your mana) and `--armor` (default: the level's) set them, and `--level` plays them as a character of another level. `--values log` takes ability damage from the export's log values instead of the game formulas, `--sheet buff_independent` uses the sheet without its buffs, and `--set KEY=VALUE ...` changes character or enemy values. `--runs` sets the simulated runs per pull (default 200 to validate, 30 to advise, 100 for a described pull) and `--seed` the random seed. `--report` writes the Markdown to a file instead of printing it, `--json` writes the numbers, and `--sv` and `--log` override the SavedVariables file and the combat logs.
 
+## Whole runs predicted in advance (`holdout_runs.py`)
+
+Predicts a recorded dungeon run from the evidence that existed before it and measures the error. The dungeon
+history, the enemy kind profiles and the projections of unrecorded dungeons are all cut at the run's session. Three
+predictions (`every`: shapes with enemies from every weighted pull; `level`: shapes from the near levels, as the
+planner builds them; `dungeon`: the run's own dungeon, earlier pulls or its projection) and the run's own pulls are
+played with the installed advice, with the same seeds, and compared per pull-size band. The run's own pulls are
+also played with other seeds for the noise floor, and the log's replayed pulls with the casts made and with the
+advice. The same shapes rank candidate orders and stat steps.
+
+```powershell
+.venv\Scripts\python pipeline\holdout_runs.py --log "<Logs>\WoWCombatLog-121426_214428.txt" --template inputs\auto\Maraudon_20261214_2354_snap201.json --rotation-data inputs\auto\RotationData.lua --rows inputs\holdout\maraudon.json --runs 40
+.venv\Scripts\python pipeline\holdout_runs.py --rows inputs\holdout\maraudon.json inputs\holdout\zulfarrak.json --out inputs\holdout\report.md
+```
+
+`--template` is an export whose snapshot is whole; each run takes its sheet from its own first pull. `--zones`
+limits the run to some instances of the log, `--sv`, `--history` and `--scan` override the default inputs, `--runs`
+sets the simulator runs per shape (40 matches the gear corrections) and `--jobs` the worker processes (Linux and
+macOS only). One log at 40 runs took about 10 minutes with 4 processes. Results: [parser validation](parser-validation.md#whole-runs-predicted-before-they-were-played-15-december-2026).
+
 ## Pricing the Shieldsworn respec (`shieldsworn_respec.py`)
 
 Runs each talent build that reaches Shieldsworn in each fight and reports threat and damage taken per second against your current build.

@@ -68,6 +68,15 @@ class Weights(unittest.TestCase):
         self.assertEqual(summary["fight"]["MOB_LVL"], 45)
         self.assertEqual({s["seconds"] for s in summary["shapes"]}, {10, 40})
 
+    def test_pulls_that_carry_their_enemies_come_from_the_nearest_levels(self):
+        old = [dict(row("2–4", 20, seconds=10, raw=50), roster=[])] * 40
+        new = [dict(row("2–4", 45, seconds=40, raw=250), roster=[])] * 10
+        weighted = rc.weigh({"a": dict(rows=old), "b": dict(rows=new)}, 47)
+        self.assertEqual({s["seconds"] for s in rc.summarize(weighted, 47)["2-4 attackers"]["shapes"]}, {40})
+        every = rc.summarize(weighted, 47, every_pull=True)["2-4 attackers"]
+        self.assertEqual({s["seconds"] for s in every["shapes"]}, {10, 40})
+        self.assertEqual(rc.near_levels([]), [])
+
     def test_a_band_with_too_few_pulls_is_absent(self):
         self.assertEqual(rc.summarize(rc.weigh({"a": dict(rows=[row("Solo", 47)] * 2)}, 49), 49), {})
 

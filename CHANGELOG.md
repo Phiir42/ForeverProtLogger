@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.5.105
+## 0.5.106
 
 Items with "chance when struck" stat buffs, such as Mark of the Chosen ("2%
 chance when struck in combat of increasing all stats by 21 for 1 min"), are
@@ -17,6 +17,21 @@ but whose stats and effects the scores don't count. It shows the value of the
 swap with nothing counted for the item, which is minus the worn item's value,
 and names what was left out. "Not scored yet" remains for items whose tooltip
 or stats the client has not loaded.
+
+## 0.5.105
+
+Each gear score carries a margin: the expected error of its stat changes, from each stat's error in Stamina
+equivalents when eight dungeon runs were predicted from the sessions before them. A score no larger than its margin
+shows grey with the margin in the tooltip ("+1.2 ±2.0") and in "Best upgrade" lines, and Shift explains it. The
+score itself always shows. `build_item_scores.py` writes `margin` on each score and `weight_errors` and
+`weapon_error` on each profile, and the report marks scores within error.
+
+The planner's fight shapes that carry their own enemies (the dungeon history's pulls) come from pulls within
+`LEVEL_GAP` levels of the nearest (`rotation_cumulative.near_levels`). Drawn from every weighted pull, they had
+predicted 40 to 44% less damage taken than held-out runs had. A pack band keeps the order the installed
+RotationData.lua shows unless the comparison finds a better one on both trial batches
+(`live_encounters.incumbent`). New `pipeline/holdout_runs.py` predicts recorded runs from the evidence before them
+and reports the errors.
 
 ## 0.5.104
 
