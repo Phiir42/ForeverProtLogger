@@ -36,7 +36,7 @@ from pull_rules import (
     FURY, CRUSADER, STRIKE, SHIELD, GROUND, HAMMER, JUSTICE, EXORCISM, EXORCISM_COEFFICIENT, SEALS, JUDGEMENTS,
     BULWARK, BULWARK_SECONDS, LF_SECONDS, PARRY_HASTE, PARRY_FLOOR, HIT_SPREAD, REDOUBT_CHANCE, REDOUBT_SECONDS,
     REDOUBT_BLOCKS, RECKONING_LOCKOUT, RECKONING_MAX, FIVE_SECONDS, SPIRIT_LEAD, GRAVE_COOLDOWN,
-    GRAVE_HEAL, GRAVE_HEAL_EXPONENT, DUAL_WIELD_MISS, TABLE_ANCHOR, HAMMER_MIN, HAMMER_MAX, HAMMER_COEFFICIENT, HAMMER_HEALTH, EPS,
+    GRAVE_HEAL, GRAVE_HEAL_EXPONENT, DUAL_WIELD_MISS, TABLE_ANCHOR, HAMMER_MIN, HAMMER_MAX, HAMMER_COEFFICIENT, HAMMER_HEALTH, PUSHBACK, EPS,
     SOURCES, gcd_scale, OgreState, threat_multipliers, regen, HealerState, Result, Priority,
     WISDOM as WISDOM, JUDGE as JUDGE, SWIFT as SWIFT, GRAVE as GRAVE, LF_SHARE as LF_SHARE,
     FORBEARANCE_SECONDS as FORBEARANCE_SECONDS, BULWARK_CD as BULWARK_CD, GRAVE_CHANCE as GRAVE_CHANCE,
@@ -168,6 +168,8 @@ class Pull:
         self.casting = None                  # (ability, enemy index, version) while a cast with a cast time runs
         self.cast_end = 0.0
         self.cast_ver = 0
+        self.cast_pushes = 0                 # hits that set the running cast back; None for a replayed cast
+        self.cast_length = 0.0               # seconds the running cast takes without pushback
         self.moving = False
         self.swing_ready = 0.0
         self.swing_ver = 0
@@ -177,7 +179,7 @@ class Pull:
         self.dmg = dict.fromkeys(SOURCES, 0.0)
         self.thr = dict.fromkeys(SOURCES, 0.0)
         self.taken = dict(melee=0.0, other=0.0, absorbed=0.0, bulwark=0.0, blocked=0.0, raw=0.0)
-        self.counts = dict(swings_in=0, behind=0, miss=0, dodge=0, parry=0, block=0, block_logged=0, crit=0, crush=0, hit=0,
+        self.counts = dict(swings_in=0, behind=0, pushback=0.0, miss=0, dodge=0, parry=0, block=0, block_logged=0, crit=0, crush=0, hit=0,
                            swings_out=0, out_miss=0, out_dodge=0, out_parry=0, out_glance=0, out_crit=0, out_hit=0,
                            extra_attacks=0, reckoning=0, redoubt=0, shield_blocks=0, refunds=0, seal_hits=0,
                            ground_hits=0, judgements=0, strikes=0, hammers=0, hammer_lost=0, grave=0,
@@ -527,6 +529,8 @@ class Pull:
     def _take(self, amount, kind, when):
         if amount <= 0:
             return
+        if self.casting is not None and self.cast_pushes is not None:
+            self._pushback(when)
         self.taken[kind] += amount
         recent = self.recent
         recent.append((when, amount))
@@ -545,6 +549,20 @@ class Pull:
             elif self.healer:
                 self.healer.took(when, amount)
                 self._healer_acts(when)
+
+    def _pushback(self, when):
+        """A damaging hit during a cast sets it back (PUSHBACK), by no more than the time already cast."""
+        done = self.cast_length - (self.cast_end - when)
+        push = min(PUSHBACK[min(self.cast_pushes, len(PUSHBACK) - 1)], max(0.0, done))
+        self.cast_pushes += 1
+        if push <= 0:
+            return
+        name, i, _ = self.casting
+        self.cast_ver += 1
+        self.casting = (name, i, self.cast_ver)
+        self.cast_end += push
+        self.counts["pushback"] += push
+        self._push(self.cast_end, _FINISH, self.cast_ver)
 
     def _healer_acts(self, when):
         for at, kind, amount in self.healer.act(when, self.health):
@@ -997,7 +1015,11 @@ class Pull:
             self._push(self.gcd_ready, _WAKE, "gcd")
         self.cast_ver += 1
         self.casting = (name, i, self.cast_ver)
-        self.cast_end = now + spell.cast_time * self.gcd_scale
+        self.cast_length = spell.cast_time * self.gcd_scale
+        self.cast_end = now + self.cast_length
+        # A replayed cast starts at its recorded success less its recorded length, which already holds the
+        # pushback it met, so it is not set back again.
+        self.cast_pushes = None if forced else 0
         self.swing_ver += 1                  # the swing that was due waits for the end of the cast
         self._push(self.cast_end, _FINISH, self.cast_ver)
         return True

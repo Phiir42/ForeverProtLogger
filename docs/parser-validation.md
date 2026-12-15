@@ -1,5 +1,65 @@
 # parse_combatlog.py vs the stat-weight doc (2026-12-08)
 
+## Cast pushback and fleeing enemies, 15 December 2026
+
+The scan covered the native logs of 7 November to 14 December. It found 71
+successful casts of Hammer of Wrath, 65 of Holy Light, 5 of Flash of Light and
+2 of Turn Undead. Holy Light was interrupted 16 times and Hammer 8 times. The
+simulator does not model interrupts. With no damage taken during the cast, the
+time from cast start to success differed from the hasted cast time by -0.117 s
+for Hammer, -0.097 s for Flash of Light and +0.006 s for Holy Light.
+
+32 successful casts took 1 to 11 damaging hits. The rule that fits them sets
+the cast back 1.0, 0.8, 0.6, 0.4 and then 0.2 s for each later hit, and never
+by more than the time already cast. The mean absolute error of the predicted
+end was 0.089 s. Other rules gave larger errors: 1.0 s per hit 0.35 s, 0.5 s
+per hit 0.38 s, and 1.0 s then 0.5 s 0.28 s. Hits fully absorbed by Light's
+Fury or Holy Shield (8 casts) and avoided swings (4 casts) did not delay a
+cast. `pull_rules.PUSHBACK` holds the values. `pull_sim` applies them to
+casts it chooses. A replayed cast starts at its recorded start and already
+contains its recorded pushback, so replay results do not change.
+
+The forward simulations of history pulls at level 49 used 4 runs, the
+snapshot 176 sheet and the band's live order with Hammer of Wrath added. "Hammers" is
+successful casts per pull, "Lost"
+is Hammer casts per pull whose target died before the cast ended. "Hits" is
+damaging hits per pull taken while casting.
+
+| Attackers | Hammer | Pushback | Damage taken | Threat/s | Hammers | Lost | Hits |
+|---|---|---|---:|---:|---:|---:|---:|
+| 1 | none | either | 111.61 | 350.66 | 0 | 0 | 0 |
+| 1 | last | no | 113.70 | 391.35 | 0.66 | 0 | 0.21 |
+| 1 | last | yes | 113.70 | 387.09 | 0.62 | 0 | 0.21 |
+| 1 | after Judgements | yes | 110.32 | 391.68 | 0.71 | 0 | 0.21 |
+| 2 to 4 | none | either | 1,399.44 | 500.61 | 0 | 0 | 0 |
+| 2 to 4 | last | no | 1,425.25 | 505.13 | 0.67 | 0.10 | 0.71 |
+| 2 to 4 | last | yes | 1,435.76 | 502.53 | 0.61 | 0.18 | 0.97 |
+| 5 or more | none | either | 3,392.02 | 517.35 | 0 | 0 | 0 |
+| 5 or more | last | no | 3,465.08 | 505.11 | 0.83 | 0.14 | 1.43 |
+| 5 or more | last | yes | 3,493.74 | 504.38 | 0.72 | 0.28 | 2.62 |
+
+Pushback makes Hammer of Wrath worse on packs, where it already stayed out of
+the order. On one attacker the threat gain of about 11% is unchanged, and the
+differences in damage taken are inside the noise of 110 damage per pull.
+
+Fleeing was measured from the position fields of the native logs. Of 4,385
+enemies that reached 25% health while attacking the character and had
+positions, 165 (3.8%) fled: they moved at least 12 yards away, and 8 yards
+farther than at 25% health, with no swing at the character in the 2 s before.
+Humanoids flee: Redridge Prisoner 10 of 35, Saltscale Muckdweller 8 of 28,
+Vilebranch Scalper 6 of 21, Shadowhide Bully 5 of 21, Saltseer Murderer 7 of 30
+and Scarlet Soldier 7 of 33. Other Scarlet units fled 4 to 8% of the time. Most
+undead, oozes, beasts and elementals fled 0 times in 20 to 108. Skeleton (3 of
+47) and Cleft Scorpid (2 of 24) give the detector's false positive rate, which
+includes knockbacks. Enemies started fleeing at a median of 0 to 10% health,
+3 to 8 s after reaching 25%.
+
+Replays and history-based forward simulations use the recorded swing times,
+so a fleeing enemy stops swinging there as it did in the log. The simulator
+has no flee rule for swings it generates past the recorded ones or for
+projected dungeons. With about 4% of enemies fleeing, and those at under 10%
+health, the effect on Hammer of Wrath's value is small.
+
 ## The advice against your casts, 14 December 2026
 
 `pipeline/advice_vs_play.py` replays the same 1,236 pulls as the switch threshold check (207 addon records, 1,029
