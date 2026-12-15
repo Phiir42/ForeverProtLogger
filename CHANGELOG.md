@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026-12-15: encounter upgrades in the gear plan
+
+The PC gear plan lists items that beat the worn item in individual encounters even when their average
+scores fall below the listing cutoff. The table includes missing comparisons and unscored effects.
+
 ## 2026-12-15: shields from other players
 
 The validation report separates pulls with another player's shield and shows how much melee and other

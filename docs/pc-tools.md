@@ -362,7 +362,10 @@ Both candidate tools accept `--history` (default `inputs/auto/dungeon-history.js
 They use the same level-weighted enemies, simulated blocks and stat corrections as
 the tooltip builder where available. The plan averages the change in Stamina equivalents
 using each pack profile's cumulative weight and the recorded pull count for other profiles.
-It shows swaps that change sign between zero and 20 stacks in a separate table. The
+The encounter table shows gains above 0.5 Stamina equivalents for items that neither average would list.
+Its gains come from the ordinary profiles. Missing comparisons stay unknown and the place totals exclude
+these items. Check the required level, set losses and effects the model cannot price before keeping a drop.
+The plan shows swaps that change sign between zero and 20 stacks in a separate table. The
 harder-enemy calculation changes the enemy and omits corrections fitted to the original
 fight. The refresh shares the original measurements and the cumulative rotation search
 between processes in its temporary directory. It checks the export and the character's
