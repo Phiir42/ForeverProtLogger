@@ -63,9 +63,16 @@ def estimate(traces, player, spells):
     return samples
 
 
+def wisdom_action(spell):
+    if not spell.get("melee_mana") or not spell.get("judgement_mana") or spell.get("mana_cost") is None:
+        return None
+    return Action(spell["mana_cost"], gcd=spell.get("gcd") or 1.5, seal=WISDOM)
+
+
 def with_wisdom(ch, rules, evidence, flat=False):
     spell = ch.spells[WISDOM]
-    if not spell.get("melee_mana") or not spell.get("judgement_mana") or spell.get("mana_cost") is None:
+    action = wisdom_action(spell)
+    if not action:
         return rules
     weapon = ch.weapon
     # A sheet swing interval can include haste, which already affects opportunity frequency.
@@ -82,7 +89,7 @@ def with_wisdom(ch, rules, evidence, flat=False):
                          evidence["extra_swings"], evidence["landing"], evidence["judge_landing"],
                          fury_returns=procs.multiplicity(ch.proc_rows, "Judgement", "Judgement of Fury"))
     # The flat proc comparison reuses the projected, haste-adjusted action.
-    action = rules.actions.get(WISDOM) or Action(spell["mana_cost"], gcd=spell.get("gcd") or 1.5, seal=WISDOM)
+    action = rules.actions.get(WISDOM) or action
     return replace(rules, actions={**rules.actions, WISDOM: action}, wisdom=model)
 
 
@@ -156,7 +163,7 @@ def _attempt(rules, seconds, percent, plan, fury_up=False, *, precast=False):
             for name in _priority(plan, state, seal, used, judged, seconds - time):
                 action = rules.actions.get(name)
                 if (not action or not action.searchable or name in cast_now
-                        or not _fits(fight, action, time, (inf, inf)) or fight.problems(state, name)):
+                        or not _fits(fight, action, time, (inf, inf)) or not fight.can_cast(state, name)):
                     continue
                 state = fight.cast(state, name)
                 cast_now.add(name)
@@ -314,11 +321,56 @@ def grid(rules, samples, count, flat=None):
     for key in product((False, True), LIVE_BANDS, LIVE_SECONDS):
         row = report.get(key) or evaluate(*key)
         best, scores = row["best"], row["scores"]
-        # The live hint uses the nearest row. A small mana advantage may disappear between samples.
+        # Even when adjacent choices agree, a small mana advantage can disappear between samples.
         safe = best == "Fury" or scores[best][1] - scores["Fury"][1] + EPSILON >= rules.max_mana * LIVE_MANA_MARGIN
         live_rows.append(dict(up=row["up"], percent=row["percent"], seconds=row["seconds"],
                               best=best, stable=row["stable"] and safe))
     return dict(rows=list(report.values()), live_rows=live_rows, samples=samples, pulls=count, mana=rules.max_mana)
+
+
+def history_grids(ch, bands):
+    """Use the same level-weighted enemy and haste as the cumulative priority search."""
+    import rotation_theory as rt
+    plans = {}
+    for label in ("1 attacker", "Single boss"):
+        if label not in bands:
+            continue
+        band = bands[label]
+        fight = {k: ch.fight[k] for k in rt.FIGHT_KEYS}
+        fight.update(band["fight"], N_MOBS=1, T_PULL=band["seconds"],
+                     MOB_ARMOR=rt.af.mob_armor(band["fight"]["MOB_LVL"]))
+        rules, evidence = projected(ch, fight, rt.typical_haste(ch.data))
+        if {FURY, "Judgement"} <= rules.actions.keys():
+            flat = with_wisdom(ch, rules, evidence, True) if rules.wisdom else None
+            plans[label] = grid(rules, {}, band["pulls"], flat)
+    return plans
+
+
+def encode(plan):
+    """One ASCII character per choice in RotationAdvice.lua's Fury, mana, seconds order."""
+    rows = plan["live_rows"]
+    keys = [(r["up"], r["percent"], r["seconds"]) for r in rows]
+    if keys != list(product((False, True), LIVE_BANDS, LIVE_SECONDS)):
+        raise ValueError("Seal choices must cover the ordered mana and duration grid")
+    codes = {"Fury": "F", "Crusader": "C", "Wisdom": "W", "Hold": "H", "Late": "L"}
+    return "".join(codes[r["best"]] if r["stable"] else "F" for r in rows)
+
+
+def history_report(plans):
+    lines = ["", "## In-game seal choices by enemy", "",
+             "Each table uses the level-weighted enemy from the corresponding rotation comparison. "
+             "Counts include projected encounters. The single-run comparison above is diagnostic only. "
+             "A missing band has no in-combat seal table. Between sampled values all surrounding choices must agree.",
+             "", "F means Fury, C Crusader, W Wisdom, H Hold and L Late. The tables include the mana and "
+             "Wisdom sensitivity checks described above."]
+    for label, plan in plans.items():
+        codes = iter(encode(plan))
+        lines += ["", f"### {label} ({plan['pulls']} encounters)", "",
+                  "| Fury active | Mana | " + " | ".join(f"{s}s" for s in LIVE_SECONDS) + " |",
+                  "|---|---|" + "---|" * len(LIVE_SECONDS)]
+        for up, pct in product(("No", "Yes"), LIVE_BANDS):
+            lines.append(f"| {up} | {pct}% | " + " | ".join(next(codes) for _ in LIVE_SECONDS) + " |")
+    return "\n".join(lines) + "\n"
 
 
 def describe(plan):

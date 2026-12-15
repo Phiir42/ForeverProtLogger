@@ -8,14 +8,16 @@ import fpl_export as fe
 import parse_combatlog as pc
 
 PARTY_FLAGS = 0x2 | 0x4   # unit flags of a party and a raid member
+PRIEST_SHIELD = "Power Word: Shield"
 
 
 CORE = ("Holy Strike", "Holy Shield", "Consecration", "Seal of Fury",
         "Seal of the Crusader", "Judgement", "Swift Judgement")
-AURA_NAMES = {"Holy Shield", "Redoubt", "Reckoning", "Light's Fury", "Righteous Fury", "Iron Creed",
+AURA_NAMES = {PRIEST_SHIELD, "Holy Shield", "Redoubt", "Reckoning", "Light's Fury", "Righteous Fury", "Iron Creed",
               "Judgement of the Crusader", "Judgement of Wisdom", "Judgement of Fury",
               "Templar's Bulwark", "Forbearance", "Retribution Aura", "Devotion Aura", "Ogre Dominance"}
-AURA_DURATIONS = {"Light's Fury": 10, "Judgement of the Crusader": 40, "Judgement of Wisdom": 40, "Redoubt": 10,
+# Six of seven Power Word: Shield removals with capacity left were at 30 s (parser validation).
+AURA_DURATIONS = {PRIEST_SHIELD: 30, "Light's Fury": 10, "Judgement of the Crusader": 40, "Judgement of Wisdom": 40, "Redoubt": 10,
                   "Templar's Bulwark": 8, "Forbearance": 50, "Iron Creed": 6, "Ogre Dominance": 30}
 AURA_EVENTS = {"SPELL_AURA_APPLIED", "SPELL_AURA_REFRESH", "SPELL_AURA_APPLIED_DOSE",
                "SPELL_AURA_REMOVED_DOSE", "SPELL_AURA_REMOVED"}
@@ -151,13 +153,25 @@ def _hammer_start(e, me, pending, cast):
     return None
 
 
-def shield_absorb(e, me):
+OWN_SHIELDS = ("Light's Fury", "Templar's Bulwark")
+TRACKED_SHIELDS = (*OWN_SHIELDS, PRIEST_SHIELD)
+
+
+def player_absorb(e, me):
     """SPELL_ABSORBED has a three-field attack spell prefix only on non-melee damage."""
     if e.ev != "SPELL_ABSORBED" or e.dst != me:
         return None
     for i in (9, 12):
-        if len(e.row) > i + 7 and e.row[i] == me and e.row[i+5] in ("Light's Fury", "Templar's Bulwark"):
-            return e.row[i+5], pc.log_num(e.row[i+7]), i == 9
+        if len(e.row) > i + 7 and (e.row[i] or "").startswith("Player-"):
+            return e.row[i], e.row[i+5], pc.log_num(e.row[i+7]), i == 9
+    return None
+
+
+def shield_absorb(e, me):
+    """Only the player's own modeled shields can spend the simulated pools."""
+    absorb = player_absorb(e, me)
+    if absorb and absorb[0] == me and absorb[1] in OWN_SHIELDS:
+        return absorb[1:]
     return None
 
 
@@ -229,7 +243,7 @@ def _aura(e, rules):
         doses = (rules.get("Holy Shield") or {}).get("charges")
     record = dict(name=e.spell_name, spell_id=e.spell_id, target=e.dst, source=e.src,
                   kind=e.sfx[0] if e.sfx else None, event=event, charges=doses, duration=duration)
-    if e.spell_name in ("Light's Fury", "Templar's Bulwark") and len(e.sfx) > 1:
+    if e.spell_name in TRACKED_SHIELDS and len(e.sfx) > 1:
         record["pool"] = pc.log_num(e.sfx[1])
     return record
 
@@ -332,10 +346,17 @@ class _Pull:
                 if maximum != (caps[-1][1] if caps else events["player_max_hp"]):
                     events.setdefault("hp_changes", []).append((t, maximum))
                 events["lowest_share"] = min(events.get("lowest_share", 1), hp / maximum)
-        absorb = shield_absorb(e, me)
+        absorb = player_absorb(e, me)
         if absorb and source_hostile:
-            name, value, melee = absorb
-            events["absorbs"].append(dict(t=t, name=name, amount=value, melee=melee, target=e.src))
+            source, name, value, melee = absorb
+            if source != me:
+                # External absorbs explain replay error but cannot predict the next shield.
+                totals = events.setdefault("external_absorbs", {}).setdefault(name, dict(melee=0, other=0))
+                totals["melee" if melee else "other"] += value
+                if name == PRIEST_SHIELD and not melee:
+                    events.setdefault("priest_spell_absorbs", []).append((t, value))
+            elif name in OWN_SHIELDS:
+                events["absorbs"].append(dict(t=t, name=name, amount=value, melee=melee, target=e.src))
         if cast:
             events["casts"].append(dict(cast, t=t))
         if aura:
@@ -525,11 +546,12 @@ def _native_timelines(path, pulls, me, ranks, rules, tail=0):
                     if e.dst == me and e.spell_name.startswith("Seal of "):
                         auras = {k: v for k, v in auras.items() if not k[0].startswith("Seal of ")}
                     auras[key] = dict(aura, applied=e.ts)
-        absorb = shield_absorb(e, me)
+        absorb = player_absorb(e, me)
         if absorb:
-            row = auras.get((absorb[0], me, me))
+            source, name, amount, _ = absorb
+            row = auras.get((name, me, source))
             if row and "pool" in row:
-                row["pool"] = max(0, row["pool"] - absorb[1])
+                row["pool"] = max(0, row["pool"] - amount)
         if e.ev == "UNIT_DIED":
             auras = {k: v for k, v in auras.items() if k[1] != e.dst}
         if active:

@@ -75,6 +75,26 @@ class Base(unittest.TestCase):
 
 
 class RotationDisplay(Base):
+    def test_status_checks_trainer_ranks_only_with_readable_spellbook_and_level(self):
+        g = self.start()
+        g.lua.execute("""
+            UnitLevel = function() return 50 end
+            FPLRotationData.rank_levels = {Consecration={20,30,40,50}, ["Holy Shield"]={1,40,50},
+                ["Seal of Fury"]={10,18,26,34,42,50}}
+            FPLRotation.rebuild()
+            FPLRotation.book = {Consecration={rank=3}, ["Holy Shield"]={rank=2}, ["Seal of Fury"]={rank=0}}
+        """)
+        def checks():
+            return [s.strip() for s in g.slash("/fpl") if "trainer" in s]
+
+        self.assertEqual(checks(), ["Check with a trainer for Consecration rank 4, Holy Shield rank 3."])
+        g.lua.execute("FPLRotation.book.Consecration.rank = 4")
+        self.assertEqual(checks(), ["Check with a trainer for Holy Shield rank 3."])
+        g.lua.execute("UnitLevel = function() return Mock.secret('number', 'level') end")
+        self.assertEqual(checks(), [])
+        g.lua.execute("UnitLevel = function() return 50 end; FPLRotation.book = nil")
+        self.assertEqual(checks(), [])
+
     def test_forecast_uses_opening_profile_and_scores_only_at_pull_end(self):
         g = self.start()
         g.setTarget({})
@@ -748,6 +768,27 @@ class RotationDisplay(Base):
                       if g.G.FPLRotation.glows[g.G["ActionButton%d" % i]] is not None
                       and g.G.FPLRotation.glows[g.G["ActionButton%d" % i]].IsShown(
                           g.G.FPLRotation.glows[g.G["ActionButton%d" % i]]))
+
+    def test_hammer_of_wrath_stays_in_the_profiles_that_selected_it(self):
+        g = self.start(HIDDEN_COOLDOWNS)
+        g.lua.execute("""
+            local d = FPLRotationData
+            local single, pack = d.profiles[2], d.profiles[3]
+            pack.priority = {"Judgement", "Holy Shield"}
+            local v = {survival={priority={"Holy Shield", "Judgement"}}}
+            d.plans = {[single.label]=v, [pack.label]=v}
+            d.encounter_plans = d.plans
+            d.opening_plans = {[single.label]={[50]=v}, [pack.label]={[50]=v}}
+            FPLRotation.rebuild()
+        """)
+        for index in (2, 3):
+            profile = g.G.FPLRotation.d.profiles[index]
+            for plans in (profile.variants, profile.encounterVariants, profile.openingVariants[50]):
+                expected = ["Holy Shield", "Judgement"]
+                if index == 2:
+                    expected.append("Hammer of Wrath")
+                self.assertEqual(list(plans.survival.priority.values()), expected)
+        self.assertEqual(g.errors, [])
 
     def test_macro_button_glows_for_paired_and_primary_downrank(self):
         g = self.start(HIDDEN_COOLDOWNS + self.BAR)
@@ -2150,6 +2191,111 @@ class RotationDisplay(Base):
         tests = g.G.FPLRotationDB.api_tests
         self.assertIsNotNone(tests.combat_instance)
         self.assertIsNone(g.secret_path(g.G.FPLRotationDB, "FPLRotationDB"))
+
+    def test_seal_and_buff_checks_share_one_scan_per_player_aura_change(self):
+        g = self.start(HIDDEN_COOLDOWNS)
+        g.setTarget({})
+        g.lua.execute("""
+            local read = C_UnitAuras.GetAuraDataByIndex
+            scans = 0
+            C_UnitAuras.GetAuraDataByIndex = function(unit, index, ...)
+                if unit == "player" and index == 1 then scans = scans + 1 end
+                return read(unit, index, ...)
+            end
+        """)
+        g.addAura({"spellId": self.ids["Seal of Fury"], "name": "Seal of Fury", "duration": 30})
+        g.fire("UNIT_AURA", "player")
+        self.assertEqual(self.text("next", False), "Next: Judgement")
+        self.assertEqual(g.G.scans, 1)
+        g.removeAura(self.ids["Seal of Fury"])
+        g.fire("UNIT_AURA", "player")
+        self.assertEqual(self.text("next", False), "Next: Seal of Fury")
+        self.assertEqual(g.G.scans, 2)
+        self.assertEqual(g.errors, [])
+
+    def test_target_checks_are_shared_only_within_one_refresh_or_sample(self):
+        g = self.start(HIDDEN_COOLDOWNS)
+        g.setTarget({})
+        g.lua.execute("""
+            local function count(name, original)
+                return function(unit, ...)
+                    if unit == "target" then checks[name] = (checks[name] or 0) + 1 end
+                    return original(unit, ...)
+                end
+            end
+            checks = {}
+            UnitExists = count("exists", UnitExists)
+            UnitGUID = count("guid", UnitGUID)
+            UnitIsDead = count("dead", UnitIsDead)
+        """)
+        r = g.G.FPLRotation
+        for i in (1, 2):
+            r.refresh()
+            self.assertEqual((g.G.checks.exists, g.G.checks.dead), (i, i))
+            self.assertIsNone(r.refreshTarget)
+            self.assertIsNone(r.refreshPreview)
+        g.enter_combat()
+        r.show(False)
+        for sample in (r.sample, r.refresh):
+            r.engaged_time = 0
+            g.lua.execute("checks = {}")
+            sample()
+            self.assertEqual(dict(g.G.checks), dict(exists=1, guid=1, dead=1))
+            self.assertIsNone(r.refreshGUID)
+        g.clearTarget()
+        r.engaged_time = 0
+        r.sample()
+        self.assertIsNone(r.pull.sealSample)
+        self.assertEqual(g.errors, [])
+
+    def test_unknown_hostility_does_not_confirm_a_preview(self):
+        g = self.start(HIDDEN_COOLDOWNS)
+        g.setTarget(dict(name="Gahz'rilla", classification="worldboss"))
+        g.lua.execute("""
+            local old = FPLRotation.profile
+            FPLRotation.profile = function(...)
+                local p, why = old(...)
+                profileReason = why
+                return p, why
+            end
+            UnitCanAttack = function()
+                if hiddenAttack then return Mock.secret("boolean", true) end
+                return true
+            end
+        """)
+        r = g.G.FPLRotation
+        for hidden in (False, True, False):
+            g.G.hiddenAttack = hidden
+            r.refresh()
+            self.assertEqual(g.G.profileReason == "target", not hidden)
+        self.assertEqual(g.errors, [])
+
+    def test_one_target_read_per_refresh_even_when_hidden(self):
+        g = self.start(HIDDEN_COOLDOWNS)
+        g.setTarget({})
+        g.enter_combat()
+        g.advance(.5)
+        g.lua.execute("""
+            local orig = UnitGUID
+            targetReads = 0
+            UnitHealth = function() return 900 end
+            UnitGUID = function(unit)
+                if unit ~= "target" then return orig(unit) end
+                targetReads = targetReads + 1
+                if hideGUID then return Mock.secret("string", "guid") end
+                return currentGUID
+            end
+            FPLRotation.casts.judgements = {}
+            FPLRotation.pull.setupJudged = {}
+        """)
+        r = g.G.FPLRotation
+        for i, guid in enumerate(("Creature-A", None, "Creature-B"), 1):
+            g.G.currentGUID, g.G.hideGUID = guid, guid is None
+            r.refresh()
+            self.assertEqual(g.G.targetReads, i)
+            self.assertIsNone(r.refreshGUID)
+            self.assertEqual(r.pull.sealSample.guid if r.pull.sealSample else None, guid)
+        self.assertEqual(g.errors, [])
 
     def test_before_the_pull_a_seal_on_the_player_counts(self):
         g = self.start(HIDDEN_COOLDOWNS)

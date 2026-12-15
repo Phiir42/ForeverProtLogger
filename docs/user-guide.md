@@ -35,7 +35,9 @@ loadouts. An earlier-gear warning means the comparison still uses the old
 equipment. Check **Before selling gear** in `inputs/encounter-gear-scores.md`
 for bag and bank locations, the bank scan date, each item's best displayed
 swap and uses outside combat. A piece can lose every single swap and still
-help in combination.
+help in combination. **Complete sets without one copy** shows what you
+would lose for each goal if you removed that copy. Two identical rings
+can each show a tie when you need to keep one.
 
 A boss name includes all recorded variants. For example, `/fpl gear damage geilhast` compares the available fights and `/fpl gear damage geilhast with adds` selects only kills with multiple attackers. Other pulls include incomplete encounters and mismatched pull and kill times. Automatic single-boss buff advice uses only the plain boss entry. When adds join, the rotation follows the pack size. Aura advice uses the current enemy count if the log shows that count while the boss was alive, with at least two seconds and two incoming swings observed.
 
@@ -44,6 +46,14 @@ Hover a bag item or chat item link. Each row gives the change from the equipped 
 When a swap gains or loses Krol'dok Battlegear's five-piece bonus, the two Stamina totals show the entire comparison with no stacks and with 20 stacks throughout the fight. A positive swap at zero and a negative swap at 20 means the set can win while you keep stacks between pulls. The main score assumes you start without stacks and gain them during the pull. Each total is a separate case.
 
 Before selling a piece with a negative score, check for **In saved gear sets**.
+When the scan shows one copy, the tooltip can also show the largest modeled
+gain over the best set without it for each goal. The gains can come from
+different encounters. For example, a set can add 200 ending mana but the
+next best set without this piece can add 199. That piece accounts for one
+mana in this comparison. Small differences can fall below model accuracy.
+The summary skips partial searches and comparisons that depend on how
+many pulls take no net damage. Check the PC report for those cases.
+
 Hold Shift while hovering to see which sets use this exact variant. Each line describes
 the entire set, including the other swaps. A mana set can gain very little mana and lose
 survival. Compare the size of both changes before equipping it. The absence of a set
@@ -68,10 +78,14 @@ tables. A first installation can require restarting the client. See the
 Pack scores use level-weighted dungeon history when available. The report
 distinguishes the export's pull count from the sample used for enemy stats,
 fight duration and opening mana. The main five-piece Stamina score uses a
-buildup estimate. The [measured triggers](parser-validation.md#ogre-dominance-triggers-14-december-2026)
+buildup estimate. The [measured triggers](validation/2026-12-14.md#ogre-dominance-triggers-14-december-2026)
 are still being checked against recorded fights.
 
 ## Rotation in game
+
+Outside combat, `/fpl` lists higher ranks to check at a trainer for spells you
+already know. It compares the spellbook with the PC level table. The trainer
+can confirm availability. Take a new snapshot after learning a rank.
 
 Use `/fpl rotation` to show or hide the panel. The minimap button opens settings on left-click and toggles
 the panel on right-click. EllesmereUI puts the button in its addon group. You can also open `/fpl options`.
@@ -124,12 +138,17 @@ the [rotation comparison](pc-tools.md#rotation-comparison), run `.\tools\deploy.
 The generator fills missing pull sizes from your character export. See the
 [addon design](addon-design.md#rotation-display-rotationlua) for details.
 
+The PC compares each encounter profile with and without Hammer of Wrath last. Casting it can delay
+your next swing and prevent you from dodging, parrying or blocking. When the profile leaves it out,
+changing objectives or starting mana keeps it out.
+
 ## Before the pull
 
 With pull size on Auto, target a living hostile elite or boss to preview its opening seal.
-Crusader needs a readable elite, rare elite or world boss classification and a level-weighted median lifetime
+Crusader needs a readable elite, rare elite or world boss classification and an estimated lifetime
 of at least 15 seconds for that enemy name. An unknown name or hidden classification rules out Crusader.
-The lifetime runs from first contact to death, including time before the group focused that enemy.
+The estimate uses the level-weighted median time to kill that enemy alone. If you have only fought it
+in packs, the estimate uses 54.6% of its median pack lifetime, based on enemies fought both ways.
 For a named boss with a mana table, the panel also checks your available mana. The simulator compares Crusader and Fury at different mana levels one global cooldown before contact. It accounts for the cost saved by keeping an active Fury. When mana is hidden, the panel keeps an eligible active seal and otherwise uses the full-mana choice. Once the recommended seal is active, the panel suggests Judgement on pull. The addon never casts for you.
 
 With Seal of Fury active, a plus sign between two abilities means you can press the two highlighted buttons together. The panel can pair either Judgement with Holy Strike, Holy Shield or Consecration. When mana is hidden, both spells must be usable. Two paid spells can appear together only when full-rank Consecration is usable and its verified cost covers both spells and any Consecration reserve.
@@ -169,7 +188,7 @@ Keep the lower ranks on your bars if you want their buttons to light up. When ma
 
 For auras, Auto, Sustain and Survival use the aura the PC's event simulator picks for the pull size: it plays your recorded pulls with Retribution Aura and with Devotion Aura and the group healer, and keeps the one with the higher lowest health, then less damage taken, then more threat. Without that pick, Auto and Sustain use the balanced encounter score and Survival favors damage prevented after absorbs and healing. Speed favors damage and Threat favors threat. These comparisons use your learned ranks in the matching zone. If no aura scores positively and you have no aura active, the panel suggests Retribution or Devotion, skipping auras another paladin supplies. See [learned aura effects](../inputs/auto/encounter-gear-scores.md) for the numbers.
 
-Choose an objective in `/fpl options` or use `/fpl rotation objective auto`. Auto prioritizes a threatened loss of aggro, then health below 50%. With a reliable count it can conserve mana when party threat is low or a solo pull would leave too little for one modeled trash pull. Other cases, solo pulls against much lower enemies included, use the threat order. The [parser validation](parser-validation.md#auto-objective-switch-thresholds-14-december-2026) has the replays behind these thresholds. Replace `auto` with `speed`, `sustain`, `threat` or `survival` to choose manually. Urgent party threat still takes priority.
+Choose an objective in `/fpl options` or use `/fpl rotation objective auto`. Auto prioritizes a threatened loss of aggro, then health below 50%. With a reliable count it can conserve mana when party threat is low or a solo pull would leave too little for one modeled trash pull. Other cases, solo pulls against much lower enemies included, use the threat order. The [parser validation](validation/2026-12-14.md#auto-objective-switch-thresholds-14-december-2026) has the replays behind these thresholds. Replace `auto` with `speed`, `sustain`, `threat` or `survival` to choose manually. Urgent party threat still takes priority.
 
 The panel previews up to two currently ready follow-ups assuming your highlighted casts succeed. Cooldowns count down from observed casts. A kill count beside the estimate means the time comes from local history. Mana and party threat estimates require readable client values. The party percentage compares the highest party member with you on your current target. Equal threat can occur before an enemy changes targets. A question mark on a pack or "count uncertain" means some enemies could only be estimated.
 

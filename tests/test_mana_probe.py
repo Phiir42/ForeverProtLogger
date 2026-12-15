@@ -62,8 +62,102 @@ class ManaCapture(unittest.TestCase):
         self.assertEqual((len(a["rows"]), len(a["casts"])), (240, 160))
         self.assertEqual(len(b["rows"]), 1)
 
+    def test_exit_and_first_visible_drink_are_separate(self):
+        g = self.start()
+        g.lua.execute("""
+            UnitPower = function() return amount end
+            UnitPowerMax = function() return 1200 end
+            GetManaRegen = function() return rate, 0 end
+            amount, rate = 180, 20
+        """)
+        g.leave_combat()
+        g.advance(2)
+        g.lua.execute("""
+            amount, rate = 268, 103
+            Mock.addAura({spellId=1135,name="Drink",duration=30,sourceUnit="player"})
+        """)
+        g.fire("UNIT_AURA", "player")
+        g.advance(.75)
+        g.lua.execute("amount = 600")
+        g.fire("UNIT_AURA", "player")
+        g.advance(.75)
+        probe = g.db()["pulls"][-1]["mana_probe"]
+        self.assertEqual(probe["exit"], dict(mana=180, cap=1200, delay=0, regen=20))
+        self.assertEqual(probe["drink"]["mana"], 268)
+        self.assertEqual(probe["drink"]["regen"], 103)
+        self.assertEqual(probe["drink"]["spell_id"], 1135)
+        self.assertGreaterEqual(probe["drink"]["delay"], 2)
+        self.assertEqual(g.errors, [])
+
+    def test_secret_exit_retries_once_and_does_not_cross_pulls(self):
+        g = self.start()
+        g.lua.execute("""
+            UnitPower = function() return amount or Mock.secret("number", "mana") end
+            UnitPowerMax = function() return 1000 end
+        """)
+        g.leave_combat()
+        g.lua.execute("amount = 37")
+        g.advance(.75)
+        g.enter_combat()
+        g.lua.execute("amount = nil")
+        g.leave_combat()
+        g.advance(.75)
+        first, second = [p["mana_probe"] for p in g.db()["pulls"][-2:]]
+        self.assertEqual(first["exit"]["mana"], 37)
+        self.assertGreaterEqual(first["exit"]["delay"], .5)
+        self.assertNotIn("exit", second)
+        self.assertEqual(g.errors, [])
+
+    def test_unusable_and_unknown_flags_keep_their_independent_values(self):
+        g = self.start()
+        g.lua.execute("""
+            C_Spell.IsSpellUsable = function(id)
+                if id == 1042 then return true, true end
+                if id == 3472 then return false, Mock.secret("boolean", "mana") end
+                if id == 10328 then return nil, false end
+                if id == 25780 then return false, false end
+                return true, nil
+            end
+        """)
+        g.fire("UNIT_POWER_UPDATE", "player", "MANA")
+        g.advance(.4)
+        g.leave_combat()
+        g.advance(1)
+        state = g.db()["pulls"][-1]["mana_probe"]["rows"][-1][2]
+        cells = state.split(":")[1].split(",")
+        self.assertEqual(cells[:5], ["11275", "0s365", "?0465", "00s", "1?100"])
+        self.assertEqual(g.errors, [])
+
 
 class ManaComparison(unittest.TestCase):
+    def test_rank_checks_separate_reserve_failures_from_unnecessary_downranks(self):
+        def at(mana):
+            return {k: (v, mana < v) for k, v in zip((*audit.GROUND, audit.SHIELD, *audit.EXTRA),
+                                                     (122, 212, 288, 135, 275, 365, 465, 339), strict=True)}
+
+        for mana, expected in [(100, "match_bounded_match"), (211, "match_bounded_match"),
+                               (265, "match_bounded_under"), (275, "match_bounded_match"),
+                               (288, "over_bounded_match"), (347, "over_bounded_under"),
+                               (365, "over_bounded_match"), (423, "match_bounded_under"),
+                               (465, "match_bounded_match")]:
+            self.assertEqual(audit.reserve_check(at(mana), mana), "direct_" + expected, mana)
+        checks = at(465)
+        checks[1042] = 275, True
+        self.assertEqual(audit.reserve_check(checks, 465), "contradiction")
+        del checks[audit.SHIELD]
+        self.assertEqual(audit.reserve_check(checks, 465), "missing")
+
+    def test_recovery_uses_elapsed_offsets_and_rejects_cap_changes(self):
+        probe = dict(exit=dict(mana=310, cap=500, delay=.5), drink=dict(spell_id=1135, delay=4, cap=500))
+        pull = dict(id=2, start=100, duration=10, mana_probe=probe)
+        readings = [(110.8, 300, 500), (111.0, 300, 500), (114.4, 460, 600)]
+        end, drink = audit.recovery_rows(pull, .4, readings, [])
+        self.assertEqual((end["phase"], end["evidence"], end["difference"]), ("exit", "bracketed", 10))
+        self.assertEqual(drink["evidence"], "different_cap")
+        self.assertNotIn("difference", drink)
+        self.assertEqual(list(audit.recovery_rows(pull, None, [], []))[0]["evidence"], "unaligned")
+        self.assertEqual(list(audit.recovery_rows(dict(mana_probe={}), None, [], [])), [])
+
     def test_alignment_and_ambiguous_readings(self):
         p = dict(start=100, clock="coarse", mana_probe=dict(casts=[[1, 1], [2, 2]]))
         self.assertIsNone(audit.alignment(p, {1: [101.6]}))
@@ -92,6 +186,14 @@ class ManaComparison(unittest.TestCase):
                             + line("02.000", "SPELL_DAMAGE", "Creature-1", 100)
                             + line("02.100", "SPELL_DAMAGE", "Player-1", 332))
             report = audit.compare(db, [path])
+            self.assertEqual(report["thresholds"][-1], dict(spell=25780, price=332,
+                             evidence="bracketed_short", rows=1, pulls=1, min_mana=332, max_mana=332, conflicts=1))
+            probe["rows"].extend([[2.01, "update", "1:10275,01365,00465,01332"],
+                                  [2.02, "update", "1:10300,01365,00465,01332"]])
+            groups = audit.compare(db, [path])["thresholds"]
+            self.assertEqual([(s["price"], s["rows"], s["pulls"]) for s in groups if s["spell"] == 1042],
+                             [(275, 2, 1), (300, 1, 1)])
+            del probe["rows"][1:]
             snap.update(slim=True, spell_ids="1042,3472,10328,25780")
             del snap["spellbook"]
             self.assertEqual(audit.compare(db, [path]), report)

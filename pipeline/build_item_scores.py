@@ -17,6 +17,7 @@ import fpl_export as fe
 ROOT = Path(fe.REPO)
 PACKS = ("1 attacker", "2-4 attackers", "5+ attackers")
 import encounter_scores
+import gear_payload
 import inventory_review
 import mana_order
 import model_modes
@@ -159,6 +160,11 @@ def encounter_groups(observations, zone=None):
     return zones.pop(), groups
 
 
+def boss_label(name, reason):
+    suffix = " with adds" if reason == "Boss with adds" else " (other pulls)" if reason else ""
+    return name + suffix
+
+
 def gear_groups(observations, zone=None):
     """Keep the plain boss label for samples suitable for single-boss buff advice."""
     zone, groups = encounter_groups(observations, zone)
@@ -167,11 +173,10 @@ def gear_groups(observations, zone=None):
         buckets = collections.defaultdict(list)
         for saved, native in group:
             reason = boss_sample_exclusion(native)
-            suffix = " with adds" if reason == "Boss with adds" else " (other pulls)" if reason else ""
-            buckets[suffix].append((saved, native))
+            buckets[boss_label(label, reason)].append((saved, native))
         for suffix in ("", " with adds", " (other pulls)"):
-            if suffix in buckets:
-                result.append((label + suffix, buckets[suffix]))
+            if label + suffix in buckets:
+                result.append((label + suffix, buckets[label + suffix]))
     return zone, result
 
 
@@ -443,6 +448,18 @@ def learned_auras(snap):
     return result
 
 
+def boss_swings(sessions, level):
+    """Match the named encounter, zone and add classification across runs."""
+    import enemy_profiles
+    import rotation_cumulative
+    groups = collections.defaultdict(list)
+    for weight, row in rotation_cumulative.weigh(sessions or {}, level):
+        if rotation_cumulative.band_of(row) == "Single boss" and not row.get("projected"):
+            label = boss_label(row["profile"], row.get("boss_exclusion"))
+            groups[row.get("zone"), label].append((weight, row))
+    return {key: enemy_profiles.swing_mix(rows) for key, rows in groups.items()}
+
+
 def history_enemies(sessions, level):
     """Per pack size, the enemy and attacker count that all dungeon pulls in the history give for this level
     (pipeline/rotation_cumulative.py), with the sample behind it. The export's own pulls can be two outdoor fights
@@ -506,7 +523,7 @@ def build(data, db, consts, paths=None, formulas=False, extra_bags=(), adjust_fi
     check_resistances(data)
     snap, records, talents = saved_character(data, db, consts)
     if inventory is not None:
-        # Only the PC report needs bag locations and utility text. Exclude hypothetical items.
+        # Keep hypothetical items out of copy counts and the inventory report.
         inventory.update({k: records.get(k) for k in ("bags", "bank", "bank_date", "bags_scanned")})
     if extra_bags:
         hypothetical = [dict(r, _hypothetical=True) for r in extra_bags]
@@ -563,8 +580,13 @@ def build(data, db, consts, paths=None, formulas=False, extra_bags=(), adjust_fi
     detailed_levels = {r["slot"]: r["detailed_ilvl"] for r in fe.as_list(snap.get("equipped"))
                        if isinstance(r, dict) and r.get("slot") in KIT["slots"] and "detailed_ilvl" in r}
     enemies = history_enemies(sessions, fe.level_of(snap))
+    boss_mixes = boss_swings(sessions, fe.level_of(snap))
+    review_samples = {}
     for label, group in groups:
         fight, fallback, samples = encounter_inputs(group, consts)
+        mix = boss_mixes.get((group[0][1].get("zone"), label))
+        if mix:
+            fight["swing_mix"] = mix
         activity, windows = attacker_activity(group, traces, costs_by_log) if label in mixed_labels else (None, {})
         if activity:
             apply_overlap(fight, activity)
@@ -593,6 +615,9 @@ def build(data, db, consts, paths=None, formulas=False, extra_bags=(), adjust_fi
         phases = add_aura_scores(model, scored, fight, windows, learned) if windows else {}
         effects = encounter_scores.aura_effects(model, scored, fight, samples, learned)
         choices = encounter_scores.blessing_effects(model, scored, fight, samples, blessings, blessing_costs)
+        if inventory is not None:
+            scored = dict(scored, _compare_copies=True)
+            review_samples[label] = (history["pulls"] if history else len(group), len(samples) or 1)
         floored = False
         try:
             try:
@@ -661,6 +686,13 @@ def build(data, db, consts, paths=None, formulas=False, extra_bags=(), adjust_fi
     bank = db.get("bank") if isinstance(db.get("bank"), dict) else {}
     extra = dict(bank_time=bank["time"]) if isinstance(bank.get("time"), (int, float)) else {}
     extra["previews"] = preview_scores
+    if inventory is not None:
+        inventory["copies"] = []
+        for profile in profiles + sets:
+            label, plan = profile["label"], profile["gear"]
+            pulls, samples = review_samples[label]
+            inventory["copies"].extend(dict(row, label=label, pulls=pulls, samples=samples, exact=plan["exact"])
+                                       for row in plan.pop("copies", []))
     selections = selected_loadouts(profiles + sets)
     if selections:
         extra["loadouts"] = selections
@@ -735,6 +767,14 @@ def report(cache, overlaps=None, inventory=None):
             rows.append("")
             rows.append(f"Pooled inputs used for {p['label']}: {', '.join(p['fallback'])}.")
     for p in profiles:
+        mix = p.get("fight", {}).get("swing_mix")
+        if mix:
+            shares = ", ".join(f"{s.title()} {v:.1%}" for s, v in mix["damage"].items())
+            unit = "pull" if mix["pulls"] == 1 else "pulls"
+            rows.extend(["", f"{p['label']} had {mix['samples']} swing attempts in {mix['pulls']} recorded {unit}. "
+                         f"Physical attacks account for {mix['physical']:.1%} of weighted attempts. "
+                         f"Elemental shares of raw swing damage were {shares}. "
+                         "Resistance uses the Classic estimate."])
         if p.get("enemy_history"):
             f, h = p["fight"], p["enemy_history"]
             rows.extend(["", f"{p['label']}: enemy from {h['pulls']} dungeon pulls in the history (weight {h['weight']:g}), "
@@ -930,10 +970,12 @@ def main():
             recordings = pairs, traces
         inputs = gear_inputs(data, db, consts, args.history, corrections=not args.rate_only,
                              write=args.write_measurements)
-        inventory = {} if args.report else None
+        inventory = {}
         cache = build(data, db, consts, args.logs, args.formulas, overlaps=overlaps, recordings=recordings, inventory=inventory,
                       **inputs)
-        write_atomic(args.out, "-- Generated locally by pipeline/build_item_scores.py\nFPLGearScores = " + lua(cache) + "\n")
+        notes = inventory_review.contribution_text(cache, inventory, item_key)
+        payload = lua(gear_payload.for_addon(cache, notes))
+        write_atomic(args.out, "-- Generated locally by pipeline/build_item_scores.py\nFPLGearScores = " + payload + "\n")
         if args.report:
             import seal_planner
             plan = seal_planner.build(data, db, consts, pairs, traces)

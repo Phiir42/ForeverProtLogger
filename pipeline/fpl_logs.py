@@ -456,6 +456,47 @@ def changed_on_target(d, cfg):
     return abs(full - d["base"]) > max(cfg["tol"], cfg["frac"] * d["base"])
 
 
+def _ap_readings(snaps):
+    """Partial UnitAttackPower readings cannot establish a log offset."""
+    for sheet in snaps:
+        if not sheet.get("complete") or not sheet.get("time"):
+            continue
+        fields = as_list((sheet.get("stats") or {}).get("UnitAttackPower"))
+        if len(fields) == 3 and all(saved_num(x) is not None for x in fields):
+            yield sheet, sum(fields)
+
+
+def _main_hand_id(sheet, slot):
+    return next((i.get("item_id") for i in as_list(sheet.get("equipped"))
+                 if isinstance(i, dict) and i.get("slot") == slot), None)
+
+
+def weapon_offsets(points, best, slot):
+    """Repeated log minus sheet attack power for each main hand in one log."""
+    nearest = {}
+    for index, (distance, offset, stamp) in best.items():
+        # Count one log timestamp once, even across a swap. Equidistant,
+        # conflicting snapshots do not identify the equipment at that instant.
+        item = _main_hand_id(points[index], slot)
+        if stamp not in nearest or distance < nearest[stamp][0]:
+            nearest[stamp] = (distance, item, offset)
+        elif distance == nearest[stamp][0] and (item, offset) != nearest[stamp][1:]:
+            nearest[stamp] = (distance, None, None)
+    grouped = collections.defaultdict(collections.Counter)
+    for _, item, offset in nearest.values():
+        if item is not None:
+            grouped[item][offset] += 1
+    found = {}
+    for item, offsets in grouped.items():
+        value, n = offsets.most_common(1)[0]
+        total = sum(offsets.values())
+        # Conservative judgement: three independent matches and a strict majority.
+        # In Maraudon the two swords gave different offsets, 209 and 300.
+        if n >= 3 and 2 * n > total:
+            found[item] = dict(item_id=item, offset=value, matches=n, readings=total)
+    return found
+
+
 def scan_logs(paths, matched, consts, snaps, weapon_events=None):
     """One more pass over the logs for what the parser doesn't keep, attached to each log pull:
       _absorbed  Light's Fury absorbs on me
@@ -482,9 +523,12 @@ def scan_logs(paths, matched, consts, snaps, weapon_events=None):
     wanted = set(consts.get("abilities") or {}) | {consts.get("shield_spike")}
     resolve = consts.get("kroldok_resolve")
     te_cfg = target_effects_config(consts)
-    snap_pts = sorted((s["time"], sum(x for x in as_list(s["stats"].get("UnitAttackPower")) if saved_num(x) is not None))
-                      for s in snaps if s.get("complete") and s.get("stats") and s.get("time"))
-    snap_t = [t for t, _ in snap_pts]
+    readings = sorted(_ap_readings(snaps), key=lambda pair: pair[0]["time"])
+    points = [s for s, _ in readings]
+    snap_t = [s["time"] for s in points]
+    snap_ap = [ap for _, ap in readings]
+    slot = consts["inventory_slots"]["main_hand"]
+    weapons = {s["id"]: _main_hand_id(s, slot) for s in points if s.get("id") is not None}
     by_log = collections.defaultdict(list)
     for lp in matched:
         lp["_absorbed"], lp["_hits"], lp["_swings"], lp["_taken"] = 0, collections.defaultdict(list), [], []
@@ -536,7 +580,7 @@ def scan_logs(paths, matched, consts, snaps, weapon_events=None):
                 for k in (j - 1, j):
                     if 0 <= k < len(snap_t) and abs(snap_t[k] - t) <= window and ap_now is not None:
                         if k not in best or abs(snap_t[k] - t) < best[k][0]:
-                            best[k] = (abs(snap_t[k] - t), ap_now - snap_pts[k][1])
+                            best[k] = (abs(snap_t[k] - t), ap_now - snap_ap[k], t)
             elif e.adv and e.adv[pc.A_GUID].startswith(("Creature-", "Vehicle-")) and pc.log_num(e.adv[pc.A_LEVEL]):
                 lvl[e.adv[pc.A_GUID]] = pc.log_num(e.adv[pc.A_LEVEL])
             tgt.update(e)
@@ -604,6 +648,9 @@ def scan_logs(paths, matched, consts, snaps, weapon_events=None):
             for (w, amount, base_hit, level, stamp, observed, creed), armor in zip(swings, landed_armor.get(key, ())):
                 w["_taken"].append((amount, base_hit, armor, level, stamp, observed, key[0], creed))
         offsets[base] = [x[1] for x in best.values()]
+        calibration = weapon_offsets(points, best, slot)
+        for pull in wins:
+            pull["_weapon_offset"] = calibration.get(weapons.get(pull.get("_snapshot")))
     return offsets
 
 

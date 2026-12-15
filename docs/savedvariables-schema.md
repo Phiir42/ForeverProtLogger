@@ -207,6 +207,15 @@ player cast successes in `casts`. Both arrays use seconds since pull start.
 `capped`, `casts_capped` and `failed` indicate truncation or a sampling error.
 Each cast is a pair of time and spell ID (zero if unreadable).
 
+Optional `exit` and `drink` records have a `delay` in seconds since combat ended.
+`exit` is the first readable mana balance at exit or the existing damage-meter
+callback about half a second later. `drink` is the first time the out-of-combat
+buff cache sees Drink or Refreshment within 60 seconds, before the next pull
+or world change. Its `spell_id` identifies the aura. Neither timestamp establishes
+when the player started drinking. Both records can include `mana`, `cap` and
+`regen` (the first GetManaRegen return in mana per second). A missing field
+means there was no usable observation.
+
 Each row holds time, reason and a compact string. Reasons are `start`,
 `cast` (first frame after success), `after` (at least 250 ms after the
 latest success) and `update` (a changed flag or target, or one second since

@@ -216,7 +216,7 @@ function R.rebuild()
                 or base.spells[EXORCISM]
         end
     end
-    if base.seal_rows then
+    if base.seal_grids or base.seal_rows then
         for name in pairs(SEALS) do
             local from = base.spells[name]
             if from and (not book or book[name]) then
@@ -229,8 +229,10 @@ function R.rebuild()
         local copy = {}
         for k, v in pairs(profile) do copy[k] = v end
         copy.priority = {}
+        local hammer = false
         for _, name in ipairs(profile.priority) do
             if spells[name] then copy.priority[#copy.priority + 1] = name end
+            if name == HAMMER and spells[name] then hammer = true end
         end
         local function variantsFor(variants)
             if not variants then return end
@@ -244,9 +246,10 @@ function R.rebuild()
                     if not spells[name] and base.spells[name] and (not book or book[name]) then
                         spells[name] = book and liveRule(name, book[name].spell_id, base.spells[name]) or base.spells[name]
                     end
-                    if spells[name] then table.insert(variant.priority, name) end
+                    if spells[name] and name ~= HAMMER then table.insert(variant.priority, name) end
                 end
-                if spells[HAMMER] then table.insert(variant.priority, HAMMER) end
+                -- The PC tests Hammer of Wrath last for this profile. Other profiles share the spellbook.
+                if hammer then table.insert(variant.priority, HAMMER) end
                 if #variant.priority > 0 then orders[objective] = variant end
             end
             return orders
@@ -279,11 +282,36 @@ function R.rebuild()
     local trash = base.plans and base.plans["1 attacker"]
     R.book, R.slots_changed, R.beforeMana = book, true, nil
     R.d = { profiles = profiles, spells = spells, new = new, from_pc = pc ~= nil, level = base.level,
-        snapshot_id = base.snapshot_id, book = book ~= nil, seal_rows = base.seal_rows,
-        ground_ranks = base.ground_ranks, zone = base.zone, enemies = base.enemies, lifetimes = base.lifetimes,
+        snapshot_id = base.snapshot_id, book = book ~= nil, seal_rows = base.seal_rows, seal_grids = base.seal_grids,
+        ground_ranks = base.ground_ranks, rank_levels = base.rank_levels,
+        zone = base.zone, enemies = base.enemies, lifetimes = base.lifetimes,
         reserve = trash and trash.sustain and trash.sustain.spend, openingPlans = base.opening_plans ~= nil }
     R.dirty = true
     return R.d
+end
+
+-- Only /fpl requests this comparison. Use the book already read outside combat.
+function R.trainerCheck()
+    local levels = R.d and R.d.rank_levels
+    if not levels or not R.book or R.pull then return end
+    local ok, level = pcall(UnitLevel, "player")
+    if not ok or not plainNumber(level) then return end
+    local checks = {}
+    for name, ranks in pairs(levels) do
+        local known = R.book[name] and R.book[name].rank
+        if known and known > 0 then
+            for rank = #ranks, known + 1, -1 do
+                if level >= ranks[rank] then
+                    checks[#checks + 1] = name .. " rank " .. rank
+                    break
+                end
+            end
+        end
+    end
+    if #checks > 0 then
+        table.sort(checks)
+        return "Check with a trainer for " .. table.concat(checks, ", ") .. "."
+    end
 end
 
 local function data()
@@ -327,9 +355,14 @@ local function spellName(id, d)
 end
 
 -- The target's GUID, or nil when there is none or it can't be read.
-function targetGUID()
-    local g = call("target_guid", UnitGUID, "target")
-    if type(g) == "string" and not secret(g) then return g end
+function targetGUID(kind)
+    -- During a single panel refresh, lifetime, threat and seal checks share the same
+    -- target. False records an unreadable GUID without retaining a secret value.
+    if R.refreshGUID ~= nil then return R.refreshGUID or nil end
+    local g = call(kind or "target_guid", UnitGUID, "target")
+    if type(g) ~= "string" or secret(g) then g = nil end
+    if R.cooldowns then R.refreshGUID = g or false end
+    return g
 end
 
 local function judgedSeal(now)

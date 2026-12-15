@@ -23,6 +23,21 @@ class GearSets(unittest.TestCase):
     def score(self):
         return score_profile(m, self.data, {}, self.pulls)["gear"]
 
+    def test_review_excludes_both_ring_positions_but_keeps_the_other_copy(self):
+        self.items["slots"]["INVTYPE_FINGER"] = [11, 12]
+        ring = item("Ring", "INVTYPE_FINGER", item_id=80, Stamina=10)
+        ring.update(bag=0, bag_slot=1, equip_limit={"group": "Ring", "count": 1})
+        self.items["bags"] = [ring]
+        self.assertNotIn("copies", self.score())
+        self.data["_compare_copies"] = True
+        only = next(r for r in self.score()["copies"] if r["goal"] == "balanced")
+        self.assertGreater(only["best"], 0)
+        self.assertEqual((only["fallback"], only["swaps"]), (0, 0))
+        self.items["bank"].append(dict(ring, bag_slot=2))
+        tied = next(r for r in self.score()["copies"] if r["goal"] == "balanced")
+        self.assertEqual((tied["source"], tied["slot"]), ("bags", 1))
+        self.assertEqual((tied["fallback"], tied["swaps"]), (tied["best"], 1))
+
     def test_three_pieces_unlock_a_set_when_all_pairs_lose(self):
         self.items["slots"]["INVTYPE_FEET"] = [8]
         self.items["equipped"].append(item("Old boots", "INVTYPE_FEET", 8, item_id=15, Stamina=6))
@@ -43,6 +58,10 @@ class GearSets(unittest.TestCase):
         self.assertIn("balanced", uses[scores.item_key("item:13")]["summary"])
         self.assertIn("Boss, survival set (3 swaps)", uses[scores.item_key("item:12")]["details"][1])
         self.assertNotIn("selected", plan)
+        self.data["_compare_copies"] = True
+        rows = [r for r in self.score()["copies"] if r["goal"] == "balanced"]
+        self.assertEqual(len(rows), 3)
+        self.assertTrue(all(r["fallback"] == 0 and r["best"] == plan["delta"] for r in rows))
 
     def test_small_mana_changes_retain_the_sign(self):
         import gear_sets
@@ -57,6 +76,21 @@ class GearSets(unittest.TestCase):
             plan = self.score()
         self.assertFalse(plan["exact"])
         self.assertEqual(plan["slots"], [15, 3])
+
+    def test_mana_fallback_respects_the_threat_floor(self):
+        from unittest.mock import patch
+
+        def search(options, *args):
+            return [((o,), dict(mana=gain, threat=threat, damage=0, survival=0, balanced=0))
+                    for o, gain, threat in zip(options, (30, 25, 15), (0, -6, -5))], False
+
+        self.items["bank"].append(dict(self.back, name="Third cape"))
+        self.data["_compare_copies"] = True
+        with patch("gear_sets.search", search):
+            plan = self.score()
+        self.assertFalse(plan["exact"])
+        row, = plan["copies"]
+        self.assertEqual((row["goal"], row["best"], row["fallback"]), ("mana", 30, 15))
 
     def test_nonfinite_survival_still_compares_damage(self):
         self.back["stats"] = {"Spell power": 30}

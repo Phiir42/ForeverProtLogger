@@ -21,6 +21,7 @@ from unittest.mock import patch
 
 import checkout_paths  # noqa: F401  (pipeline/ and model/ on the import path)
 import fpl_export as fe
+import fpl_logs
 import model_modes
 
 CONSTS = fe.load_constants()
@@ -571,6 +572,18 @@ class SlopeAndErrors(unittest.TestCase):
 
 # ---------------------------------------------------------------------------
 class ItemRecord(unittest.TestCase):
+    def test_printed_mana_regeneration_counts_once(self):
+        line = "Equip: Restores 6 Mana per 5 sec."
+        for stats in ({}, {"ITEM_MOD_MANA_REGENERATION_SHORT": 6}):
+            item = self.item(stats=stats, tooltip=[dict(l=line)])
+            row = fe.item_record(item, CONSTS, {}, 50)
+            self.assertEqual(row["stats"]["MP5"], 6)
+            self.assertEqual(row["unscored"], [])
+        conditional = "Equip: Restores 6 Mana per 5 sec while stunned."
+        row = fe.item_record(self.item(stats={}, tooltip=[dict(l=conditional)]), CONSTS, {}, 50)
+        self.assertNotIn("MP5", row["stats"])
+        self.assertEqual(row["unscored"], [conditional])
+
     def item(self, **kw):
         it = dict(name="Test Helm", item_id=1, slot=1, equip_loc="INVTYPE_HEAD", **{"class": "Armor"},
                   subclass="Plate", req_level=45,
@@ -720,6 +733,28 @@ class KroldokResolve(unittest.TestCase):
 
 
 class ApOffsets(unittest.TestCase):
+    def test_unreadable_attack_power_is_not_zero(self):
+        def sheet(*fields):
+            return dict(complete=True, time=1, stats=dict(UnitAttackPower=list(fields)))
+        good = sheet(464, 140, -10)
+        points = list(fpl_logs._ap_readings([good, sheet(464, "<secret>", 0), sheet(464, 140)]))
+        self.assertEqual(points, [(good, 594)])
+
+    def test_weapon_calibration_needs_three_distinct_readings_and_a_majority(self):
+        points = [dict(equipped=[dict(slot=16, item_id=i)]) for i in (1, 1, 1, 1, 2, 2, 2)]
+        best = {i: (1, v, i) for i, v in enumerate((209, 209, 209, 225, 300, 300, 300))}
+        offsets = fpl_logs.weapon_offsets(points, best, 16)
+        self.assertEqual(offsets[1], dict(item_id=1, offset=209, matches=3, readings=4))
+        self.assertEqual(offsets[2]["offset"], 300)
+        best[6] = (2, 300, 5)
+        self.assertNotIn(2, fpl_logs.weapon_offsets(points, best, 16))
+        best[6] = (1, 300, 2)
+        self.assertEqual(fpl_logs.weapon_offsets(points, best, 16), {})
+        best[6] = (2, 300, 2)
+        self.assertEqual(set(fpl_logs.weapon_offsets(points, best, 16)), {1})
+        best[1] = (1, 225, 1)
+        self.assertEqual(fpl_logs.weapon_offsets(points, best, 16), {})
+
     def test_swings_calibrate_a_log_without_snapshots(self):
         w = dict(min=25, max=47, speed=1.9)
         swings = [(634, 36 + 425 / 14 * 1.9 + d) for d in (-10, -5, 0, 5, 10) * 8]

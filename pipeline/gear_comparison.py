@@ -99,7 +99,7 @@ def compare(ch, summary, choice, runs, use_blocks=False, controls=(), percent_st
                  BEHIND=0.08 if summary["mobs"] == 1 else ch.model.FIGHT["BEHIND"])
     for school in ch.model.RES_SCHOOLS:
         fight["MAG_" + school] = 0
-    base = calibrated(replay.setup_for(ch, fight)[0], summary)
+    base = calibrated(replay.event_setup(ch, fight), summary)
     base = replace(base, values=dict(base.values, KROLDOK_HEAL_PER_BLOCK=0, STACKING_STA=0))
     if "no-absorb" in controls:
         base = replace(base, lf_share=0.0)
@@ -233,7 +233,7 @@ def pack_blocks(ch, sessions, searched=None):
         fight = dict(ch.fight, **row["fight"])
         fight.update(MOB_ARMOR=rt.af.mob_armor(fight["MOB_LVL"]), N_MOBS=row["mobs"],
                      BEHIND=0.08 if band == "1 attacker" else ch.model.FIGHT["BEHIND"])
-        setup = replay.setup_for(ch, fight)[0]
+        setup = replay.event_setup(ch, fight)
         measured = block_measurement(ch, setup, fight, summaries[band], row["choice"], BLOCK_RUNS)
         if measured:
             pulls = summaries[band]["pulls"] if "roster" in summaries[band]["shapes"][0] else 0
@@ -246,7 +246,7 @@ def exposure(ch, weighted, band, summary, choice, runs):
     fight = dict(ch.fight, **summary["fight"])
     fight.update(MOB_ARMOR=rt.af.mob_armor(fight["MOB_LVL"]), N_MOBS=summary["mobs"],
                  BEHIND=ch.model.SCENARIOS[1][1]["BEHIND"] if band == "1 attacker" else ch.model.FIGHT["BEHIND"])
-    base = calibrated(replay.setup_for(ch, fight)[0], summary)
+    base = calibrated(replay.event_setup(ch, fight), summary)
     delta, step = ch.model.stat_steps(base.char, fight, base.talents, base.values)["Attack power"]
     policy = replay.policy_for(choice["priority"], choice["reserve"], base.spells)
     totals = [[0., 0., 0., 0.] for _ in range(2)]

@@ -105,6 +105,21 @@ class PriorityUnderWisdom(unittest.TestCase):
 
 
 class RecordedWindows(unittest.TestCase):
+    def test_replay_only_replaces_returns_with_known_amounts(self):
+        judged = "Judgement of Wisdom"
+        trace = dict(casts=[], carry_in=dict(auras=[dict(name=judged, target="a", remaining=5)]),
+                     aura_events=[], mana_changes=[
+                         dict(t=1, name=ps.WISDOM, amount=SEAL),
+                         dict(t=2, name=judged, amount=JUDGED),
+                         dict(t=3, name="Shield Specialization", amount=85),
+                         dict(t=6, name=judged, amount=31)])
+        s = wisdom_setup()
+        events = report.recorded_mana_events
+        self.assertEqual(events(trace, s), ((6, 31),))
+        self.assertEqual(events(trace, replace(s, wisdom_judged_mana=0)), ((2, JUDGED), (6, 31)))
+        self.assertEqual(events(trace, replace(s, wisdom_seal_mana=0)), ((1, SEAL), (6, 31)))
+        self.assertEqual(events(trace, s, fixed=True), ((1, SEAL), (2, JUDGED), (3, 85), (6, 31)))
+
     def test_own_judgement_windows(self):
         jow = "Judgement of Wisdom"
         trace = dict(carry_in=dict(auras=[dict(name=jow, target="a", remaining=5.0)]),

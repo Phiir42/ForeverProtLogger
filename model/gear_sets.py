@@ -172,6 +172,20 @@ def set_delta(worn, changes, data, assumptions):
     return stats, notes
 
 
+def compare_copies(goal, plan, metrics, candidates):
+    """Remove one physical copy from every possible slot. Worn gear scores zero."""
+    for option in plan:
+        remaining = (pair for pair in candidates if all(o["i"] != option["i"] for o in pair[0]))
+        other, fallback = max(remaining, key=lambda pair: rank(goal, pair), default=((), {}))
+        item = option["item"]
+        covered = metrics.get("covered_pulls", 0) if goal == "survival" else 0
+        without = fallback.get("covered_pulls", 0) if goal == "survival" else 0
+        yield dict(name=item["name"], link=item.get("link"), source=option["where"],
+                   bag=item.get("bag"), slot=item.get("bag_slot"),
+                   goal=goal, best=metrics[goal], fallback=fallback.get(goal, 0), covered=covered,
+                   without=without, swaps=len(other))
+
+
 def best_plan(model, data, inputs, pulls, inventory):
     worn = {r["slot"]: r for r in data["items"].get("equipped") or []}
     # The character sheet excludes item uses. Each option's net stats include only the change in uses.
@@ -248,6 +262,7 @@ def best_plan(model, data, inputs, pulls, inventory):
 
     results, exact = search(inventory, worn, evaluate, len(samples))
     goals, selected = {}, {}
+    review = {"copies": []} if data.get("_compare_copies") else {}
     for goal in available:
         candidates = [(p, m) for p, m in results if meets_floor(goal, m)
                       and (m.get(goal, 0) > 1e-9 or (goal == "survival" and m.get("covered_pulls")))]
@@ -255,9 +270,11 @@ def best_plan(model, data, inputs, pulls, inventory):
         goals[goal] = describe(plan, metrics, worn, data, inputs["ASSUMPTIONS"], bool(results), len(samples))
         if plan:
             selected[goal] = [(o["item"]["link"], o["item"]["name"]) for o in plan if o["item"].get("link")]
+            if review:
+                review["copies"].extend(compare_copies(goal, plan, metrics, candidates))
     excluded = sum("balanced" not in m for _, m in results)
     main = goals.get("balanced") or goals["damage"]
-    return dict(**main, tested=len(results), excluded=excluded, exact=exact, objectives=goals, selected=selected)
+    return dict(**main, tested=len(results), excluded=excluded, exact=exact, objectives=goals, selected=selected, **review)
 
 
 def mana_change(value):

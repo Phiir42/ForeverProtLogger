@@ -1,11 +1,34 @@
-"""Calibrate learned Consecration ranks with their saved tooltips."""
+"""Compare spellbook ranks with level requirements and calibrate Consecration from saved tooltips."""
 from collections import defaultdict
 from dataclasses import replace
 import re
 
 import _paths  # noqa: F401  (model/ on the import path)
+import ability_formulas as af
 import fpl_export as fe
 from rotation_search import GROUND
+
+
+def missing_ranks(bases, level):
+    """Higher ranks to check at a trainer, using only spells with a known rank."""
+    out = []
+    for name, levels in af.RANK_LEVELS.items():
+        saved = max((bases.get(name) or {}), default=0)
+        learned = sum(1 for lv in levels if lv <= level)
+        if saved and learned > saved:
+            out.append(f"{name} rank {learned}")
+    return sorted(out)
+
+
+def trainer_check(snap, level):
+    """A missing or unreadable tooltip does not establish that a rank is missing."""
+    known = {}
+    for spell in fe.as_list((snap.get("spellbook") or {}).get("spells")):
+        if isinstance(spell, dict) and spell.get("name") in af.RANK_LEVELS:
+            rank = fe.rank_no(spell.get("rank"))
+            if rank:
+                known.setdefault(spell["name"], set()).add(rank)
+    return missing_ranks(known, level)
 
 
 def _learned(snapshot):

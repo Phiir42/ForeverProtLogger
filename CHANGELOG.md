@@ -1,11 +1,264 @@
 # Changelog
 
+## 2026-12-15: Hammer of Wrath decided over several seeds
+
+The PC check that puts Hammer of Wrath last in an order now repeats the
+comparison over eight seed blocks. It keeps the spell only when its net
+threat gain is more than two paired standard errors above zero. The
+level 50 boss orders no longer end in Hammer of Wrath. The single-enemy
+order keeps it.
+
 ## 2026-12-15: Enemies that die from damage in Wisdom replays
 
 - `pull_sim_report.finite_encounter` lets each recorded enemy with a killing blow die from damage (its logged
   damage taken as health, everyone else's damage at its recorded times), and `wisdom_plan.py --finite` uses it, so
   running out of mana lengthens a pull. Your recorded casts replay within 0.6 s a pull; the Wisdom plan results are
   in docs/parser-validation.md, "Banking mana with Seal of Wisdom".
+
+## 2026-12-15: Combat log parser modules
+
+Boss character records and aggregate pull statistics have separate
+modules. The parser command and public imports are unchanged.
+
+## 2026-12-15: Swing timing in older combat logs
+
+Log-only replays use the recorded main hand and measured swing intervals
+to estimate haste. The template weapon no longer determines haste for
+older characters with a known weapon or measurable swing interval.
+
+## 2026-12-15: Paired threat comparisons
+
+The PC priority report estimates the uncertainty in relative threat by
+comparing the same simulation seeds for the proposed and recorded casts.
+
+## 2026-12-15: Weapon damage validation
+
+`pull_sim_report.py --validate --weapon-check` compares the normal replay
+with one that calculates weapon damage without the pull's observed hit sizes.
+
+## 2026-12-15: Attack power after an equipment change
+
+The exporter and replay use the attack power difference measured for the
+equipped main hand when enough snapshots agree. Older exports and sparse
+measurements retain the log-wide correction.
+
+## 2026-12-15: Equipment changes during historical replays
+
+Validation uses the main hand recorded for each pull to separate weapon
+speed from haste and calculate the weapon contribution to Holy Strike.
+
+## 2026-12-15: Seal of the Crusader in the event simulator
+
+An active Crusader seal increases melee attack power and shortens the
+next swing interval. Switching seals leaves a running swing timer intact.
+
+## 0.5.103
+
+`/fpl` and the PC rotation report list higher ranks to check at a trainer
+when the character has a lower rank than the model expects at this level.
+
+## 2026-12-15: Critical hits absorbed in full
+
+The parser counts fully absorbed critical swings in defense estimates
+and replay comparisons. The recorded swing check uses the critical flag
+instead of rolling it again.
+
+## 2026-12-15: Party healing in replay validation
+
+The swing check compares lowest health and effective self-healing with
+the reactive healer and with recorded party heals.
+
+## 2026-12-15: Set gains in item tooltips
+
+Generated tooltips show the largest modeled gains over the best sets
+without one saved copy, when the scan identifies that copy and the
+search checked all combinations.
+
+## 2026-12-15: Smaller gear data
+
+The PC generator leaves report-only fields and empty tooltip notes out
+of ItemScoreData.lua. It writes consecutive numeric keys as Lua arrays
+and preserves the explicit keys on sparse scores and equipment slots.
+
+## 2026-12-15: Wisdom comparisons
+
+The Wisdom report uses the same threat rate calculation for every plan,
+records the recovery settings and rejects incompatible comparison files.
+
+## 2026-12-15: Mana between pulls
+
+Whole-run comparisons pair each plan with the matching trial of recorded
+casts and use distinct random seeds for consecutive pulls. The performance,
+Auto and Wisdom reports share the same mana and drinking calculation.
+
+## 0.5.102
+
+The panel shares target checks during each refresh. The pull sampler
+uses the same target identity for health, threat and attacker counts
+even when the panel is hidden.
+
+## 2026-12-15: Blocks hidden by absorbs
+
+Replay validation counts a Redoubt charge loss after a fully absorbed
+swing when no other attack could account for it in the response window.
+
+## 2026-12-15: Talent triggers on special attacks
+
+Historical validation rolls Reckoning on eligible special blocks and
+Redoubt on melee abilities, including avoided attacks. Regular and
+special blocks share the Reckoning lockout.
+
+## 2026-12-15: Pull report modules
+
+The PC tool keeps the command line and pull construction in
+`pull_sim_report.py`. Separate modules handle defensive replay, validation
+and priority comparisons.
+
+## 2026-12-15: Block responses in recorded fights
+
+Replays keep Redoubt charges at pull start. Historical validation applies
+shield responses to blocked special attacks. The second replay in
+`--swing-check` distinguishes isolated absorbs without a spike response
+and reports block counts, mana returns and shield damage.
+
+## 2026-12-15: Priority search CPU time
+
+The PC performance report shares a simulated fight across orders that
+make the same choices and reuses the initial trials when scoring finalists.
+
+## 2026-12-15: Inventory alternatives
+
+The PC gear report compares complete sets with and without each bag or
+bank copy in a winning set. It marks limited searches and ties.
+
+## 2026-12-15: Combat exit in replay validation
+
+When native events continue after combat ends, validation reports the final in-combat
+mana reading and its prediction alongside the full trace.
+
+## 0.5.101
+
+The mana probe records a readable balance at combat exit and the first Drink or Refreshment
+seen by the buff cache in the following minute. The PC audit compares these with native
+readings separately from combat affordability.
+
+## 2026-12-15: Event simulation setup
+
+Event simulations read rank costs, cooldowns and spell timing without running the average
+damage calculation. The rotation comparison still computes per-ability values.
+
+## 2026-12-15: Mana in historical replays
+
+The log-only replay estimates continuous mana income separately from Mana Well and prices
+recorded spell ranks from their own listed costs. The gear report uses singular wording for
+a single recorded pull.
+
+## 0.5.100
+
+The panel skips repeated action bar scans when no button needs a highlight. It still checks the
+bar at startup, after slot changes and when a highlight is requested.
+
+## 2026-12-15: Boss gear scores by swing school
+
+Named boss profiles use recorded swing schools to price armor, block and resistance. The
+rate model applies the same 75% armor mitigation cap as the event simulator.
+
+## 2026-12-15: Elemental swings
+
+Recorded and finite-health encounters retain the enemy's swing school. Elemental swings bypass
+armor, block and Blessing of Protection. The enemy report lists the school for each creature kind.
+
+## 2026-12-15: Stuns and dispels
+
+The simulator keeps a delayed enemy hit when the delay in seconds equals the index of a
+dispelled effect.
+
+## 0.5.99
+
+When combat mana is visible, the panel uses separate seal choices for ordinary single targets
+and bosses. Both use the level-weighted enemies from the rotation report. The PC stores each
+choice as one character. Older tables still work.
+
+## 0.5.98
+
+The panel checks the layout of the seal table once. For complete ordered tables it reads the four
+surrounding choices directly. It still searches older or incomplete tables by mana and time.
+
+## 2026-12-15: timed rotation search
+
+The search stops checking a cast after the first failed rule and copies candidate states without
+looking up the dataclass fields on every cast. Recorded replays still report every failed rule.
+
+## 0.5.97
+
+The mana recorder checks spell costs and encodes pairs of readable usability flags with fewer Lua
+calls. It keeps the existing sample timing, prices and separate markers for missing and hidden values.
+
+## 2026-12-15: Retribution Aura against enemy abilities
+
+Historical validation now checks Retribution Aura against isolated damaging melee abilities as well as
+ordinary swings. A fully absorbed hit triggers no retaliation.
+
+## 0.5.96
+
+Boss matching, lifetime, threat, seal and judgement checks share the target GUID during each panel
+refresh. The panel discards the reading before the next update, including after an error.
+
+## 2026-12-15: affordability evidence by spell price
+
+The mana probe report separates each observed price, counts distinct pulls and compares direct
+Consecration checks with requiring evidence that the cast leaves enough mana for Holy Shield.
+
+## 2026-12-15: Power Word: Shield in historical validation
+
+The simulator replays the priest's shield from its recorded application or remaining capacity at pull start.
+Each trial spends that capacity against incoming melee and spell damage. The report compares the simulated
+absorption with the logged amount.
+
+## 0.5.95
+
+The addon and PC export recognize both spellings of passive mana regeneration on gear, including
+“Restores 6 Mana per 5 sec.” on Earth Warder's Vest. The tooltip and item stat count once together.
+
+## 0.5.94
+
+Changing rotation objectives or opening mana plans now keeps Hammer of Wrath last only in profiles
+that selected it. Learning it for one profile no longer adds it to other encounters.
+
+## 2026-12-15: missing swing damage in mixed pulls
+
+When a replay enemy has fewer than three landed damage samples, the replay estimates missing raw swings
+from the same creature ID and level in the pull before using the whole pack.
+
+## 2026-12-15: encounter upgrades in the gear plan
+
+The PC gear plan lists items that beat the worn item in individual encounters even when their average
+scores fall below the listing cutoff. The table includes missing comparisons and unscored effects.
+
+## 2026-12-15: shields from other players
+
+The validation report separates pulls with another player's shield and shows how much melee and other
+damage each shield absorbed. The simulator leaves these observed amounts out of gear and rotation comparisons.
+
+## 2026-12-15: recorded Wisdom returns in the mana diagnostic
+
+The fixed mana check now replays net Wisdom returns alongside Shield Specialization refunds. The ordinary
+replay models each Wisdom effect only when it knows that effect's return amount.
+
+## 2026-12-15: Mana Well in historical pulls
+
+Replays and rotation reports read the Mana Well tooltip from the pull's regeneration snapshot when it
+has an aura list. A later export after Camp Benefits expires no longer loses the earlier mana income.
+
+## 0.5.93
+
+Before combat, the panel reads the player's buffs once for both the opening seal and buff reminders after
+an aura change. It still checks seals separately when the client hides another buff's source.
+
+## 2026-12-15: aura comparisons with Devotion Aura active
+
+The rotation report and addon tables keep comparing Retribution and Devotion when you save with Devotion active.
+The simulator subtracts the active rank's armor before testing the learned ranks.
 
 ## 2026-12-15: the refresh builds from a copy of the save
 
@@ -383,7 +636,7 @@
 
 - The rotation search checks both Holy Strike and Consecration when it restores an
   ability in a tie. An order that fails the cumulative check cannot replace the addon
-  table. The [five-or-more attacker comparison](docs/parser-validation.md#large-pack-priority-14-december-2026)
+  table. The [five-or-more attacker comparison](docs/validation/2026-12-14.md#large-pack-priority-14-december-2026)
   gives the resulting priority and the effect of each removal.
 
 ## 2026-12-14: consistent gear comparisons
@@ -1600,7 +1853,7 @@ and allocates 824 KB instead of 949 KB. These are mock counts, not frame time on
 - The addon records how long before combat it last read a cached buff list. Closing the bank before the delayed scan, or reading zero bank containers, preserves the last inventory.
 - The exporter uses per-swing armor and aura observations to measure Improved Righteous Fury. It reconstructs main-hand oil changes from snapshot tooltips and native enchant events and retains native spell-power readings for older pulls.
 - Stat weights use the recorded Holy crit chance. Consecration uses measured damage on targets beyond the first four when enough ticks are available.
-- Gear scoring includes Krol'dok Resolve healing measured in the selected zone. Removing a set piece applies each known bonus at the actual piece threshold. The gear report labels projections that pair a newer character sheet with combat from a different level. [Zul'Farrak measurements](docs/parser-validation.md#zulfarrak-replay-on-9-december)
+- Gear scoring includes Krol'dok Resolve healing measured in the selected zone. Removing a set piece applies each known bonus at the actual piece threshold. The gear report labels projections that pair a newer character sheet with combat from a different level. [Zul'Farrak measurements](docs/validation/2026-12-08-to-11.md#zulfarrak-replay-on-9-december)
 
 ## 0.3.1 (2026-12-09)
 
@@ -1608,7 +1861,7 @@ and allocates 824 KB instead of 949 KB. These are mock counts, not frame time on
 - `--combatant` reads boss stats, talents, and gear. The parser handles environmental damage to pets and keeps it out of pull metrics. All 19 archived logs parsed, covering 1,215 pulls and 173 player boss records. Default output on the 18 previously readable logs matched the prior version except for the generation timestamp.
 - The exporter recognizes lower spell ranks and uses the same uncertainty to select, weight, and report a coefficient. On the 17 matched Zul'Farrak pulls the combined Seal of Fury coefficient changed from 0.0878 to 0.0834. Buff comparisons include the player's own stat buffs.
 - `fpl_export.py --list-snapshots` lists the saved gear history and recorded pull counts. If the latest gear has no pulls, the exporter can suggest an eligible earlier snapshot. The exporter and threat analysis search both the active log folder and the configured Warcraft Logs archive.
-- Matched boss pulls now compare the recorded boss stats with the selected character sheet. A rank-controlled check of boss swings puts the Improved Righteous Fury mitigation change between the 1 and 5 December runs. The sample counts and calculation are in [parser validation](docs/parser-validation.md#december-tuning-in-the-archived-logs).
+- Matched boss pulls now compare the recorded boss stats with the selected character sheet. A rank-controlled check of boss swings puts the Improved Righteous Fury mitigation change between the 1 and 5 December runs. The sample counts and calculation are in [parser validation](docs/validation/2026-12-08-to-11.md#december-tuning-in-the-archived-logs).
 - The threat fit separates Righteous Fury states and omits intervals with known Salvation or a change of either buff. Event lookup in the lag scan uses sorted timestamps. The data on disk still predates continuous sampling.
 - Gear scores account for Mithril Spike changes, set thresholds at the current equipped count, and the miss rates in the inputs. Incomplete weapon comparisons are listed separately. Swap reruns compute only the Stamina weight needed to express the result. The model's no-argument output is unchanged.
 

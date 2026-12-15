@@ -34,6 +34,20 @@ class StunComparison(unittest.TestCase):
         earlier = one(self.sheet, replace(encounter, max_seconds=4.99), casts=[(0, ps.JUSTICE, 1)])
         self.assertEqual(earlier.by_mob[1]["swings"], 0)
 
+    def test_a_stun_delay_cannot_match_a_dispelled_effect_index(self):
+        sheet = replace(self.sheet, spells={**self.sheet.spells, "Cleanse": ps.Spell(cost=79, dispel=True)})
+        # The first effect has expired. Cleanse removes effect 1 before the enemy's
+        # 4-second hit is delayed by 1 second to the end of Hammer of Justice.
+        encounter = ps.Encounter(mobs=mobs(swing_times=(), other_hits=((4, 300),)), max_seconds=7,
+                                 dispellable=((0, ((1, 2),)), (1, ((6, 100),))))
+        casts = [(0, ps.JUSTICE, 0), (2, "Cleanse", None)]
+        with mock.patch.object(ps, "JUSTICE_MISS", 0), mock.patch.object(ps, "JUSTICE_HALF", 0):
+            result = one(sheet, encounter, casts=casts)
+            expected = one(sheet, replace(encounter, dispellable=encounter.dispellable[:1]), casts=casts)
+        self.assertEqual(result.counts["dispelled"], 1)
+        self.assertGreater(expected.taken["other"], 0)
+        self.assertEqual(result.taken["other"], expected.taken["other"])
+
     def test_stun_delays_recorded_actions_and_keeps_their_gaps(self):
         fixed = ps.Encounter(mobs=mobs(swing_times=(1, 3, 5), other_hits=((2, 50),)), max_seconds=20)
         with mock.patch.object(ps, "JUSTICE_MISS", 0), mock.patch.object(ps, "JUSTICE_HALF", 0):

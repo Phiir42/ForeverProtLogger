@@ -149,7 +149,11 @@ R.sampleInterval = 0.5
 function R.sample(now)
     now = now or GetTime()
     if R.pull and now - (R.engaged_time or 0) >= R.sampleInterval and data() then
-        if hasTarget() then
+        -- The count, health trend and threat sample use one target identity
+        -- even when the panel is hidden and only the sampling frame runs.
+        R.refreshGUID = targetGUID() or false
+        local valid, exists, alive = hasTarget()
+        if valid then
             R.lifetime(now)
             R.pressure(now)
         else
@@ -159,7 +163,8 @@ function R.sample(now)
         R.engaged_time = now
         local p = R.pull
         local before, unsure = p.attackers, p.uncertain
-        local n = engaged()
+        local n = engaged(exists, alive)
+        if not R.cooldowns then R.refreshGUID = nil end
         -- A changed count can change the profile, the aura and the advice: the panel follows at once.
         if n ~= before or p.uncertain ~= unsure then R.dirty = true end
         p.attackers = n
@@ -241,8 +246,9 @@ end
 
 -- Before a pull the player's buffs are readable: take the active seal and its time left from them, so a seal
 -- cast before a reload counts and one that ran out or was cancelled does not.
-local function syncSeal(now)
-    local ok, buffs = pcall(myAuras, true)
+local function syncSeal(now, buffs)
+    local ok = true
+    if not buffs then ok, buffs = pcall(myAuras, true) end
     if ok and buffs then
         local seen
         for _, buff in ipairs(buffs) do
@@ -264,14 +270,14 @@ local function syncSeal(now)
     end
 end
 
-local function opener(profile, d, now)
+local function opener(profile, d, now, buffs)
     R.kept = nil
     local single = profile.kind == "pack" and profile.max == 1
     if single and not R.canCrusade(d) then return end
     if not single and profile.kind ~= "boss" then return end
     local name = single and CRUSADER or (profile.opening and profile.opening.seal or profile.priority[1])
     if not SEALS[name] or not d.spells[name] then return end
-    syncSeal(now)
+    syncSeal(now, buffs)
     local mana = call("opener_mana", UnitPower, "player", 0)
     local points = profile.opening and profile.opening.by_mana
     local active = R.casts.seal and R.casts.seal > now + 1.5 and R.casts.seal_name
@@ -369,12 +375,17 @@ local function nextDue()
     R.due = due
 end
 
+local function finishReads()
+    R.cooldowns, R.usables, R.refreshGUID = nil, nil, nil
+    R.refreshTarget, R.refreshPreview = nil, nil
+end
+
 function R.refresh()
     local d = data()
     if not frame then return end
     local s = settings()
-    fade(s)
     if not d then
+        fade(s)
         title:SetText("FPL rotation")
         nextText:SetText("No rotation data installed")
         for i = 1, LINES do lines[i]:SetText("") end
@@ -389,6 +400,11 @@ function R.refresh()
                                  call("before_cap", UnitPowerMax, "player", 0))
         R.beforeMana = band and { at = GetTime(), band = band } or nil
     end
+    -- Profile selection, priority, paired cast and countdown share readings only within this refresh.
+    for rule in pairs(COOLDOWNS) do COOLDOWNS[rule] = nil end
+    for rule in pairs(USABLES) do USABLES[rule] = nil end
+    R.cooldowns, R.usables, R.refreshGUID = COOLDOWNS, USABLES, nil
+    fade(s)
     R.sample()
     local profile, why = R.profile(d, s)
     -- The plain text lines are the fallback for the styled panel: with the panel up, skip formatting them.
@@ -404,15 +420,18 @@ function R.refresh()
     end
     local pick, opening
     local casting
-    -- The priority, paired cast and countdown share one reading per spell this refresh.
-    for rule in pairs(COOLDOWNS) do COOLDOWNS[rule] = nil end
-    for rule in pairs(USABLES) do USABLES[rule] = nil end
-    R.cooldowns, R.usables = COOLDOWNS, USABLES
     if R.pull or why == "target" then
         casting = call("casting", UnitCastingInfo, "player") or call("channel", UnitChannelInfo, "player")
         if not plainString(casting) then casting = nil end
     end
-    if why == "target" then pick, opening = opener(profile, d, GetTime()) end
+    -- After UNIT_AURA the seal and buff checks need the same reading. A restricted source on
+    -- an unrelated buff can still leave the narrower seal check readable.
+    local current
+    if not R.pull and R.auras_changed then
+        local ok, list = pcall(myAuras)
+        if ok then current = list or false end
+    end
+    if why == "target" then pick, opening = opener(profile, d, GetTime(), current) end
     if casting then
         pick, opening, R.pair = nil, nil, nil
         if plain then nextText:SetText("Casting " .. casting) end
@@ -421,7 +440,7 @@ function R.refresh()
     elseif R.lost then
         if plain then nextText:SetText("Next: casts hidden in combat, follow the list") end
     else
-        if not R.pull and why ~= "target" and hasTarget() then syncSeal(GetTime()) end
+        if not R.pull and why ~= "target" and hasTarget() then syncSeal(GetTime(), current) end
         pick = R.pick(profile, d, GetTime())
         profile = R.active or profile
         if plain then nextText:SetText("Next: " .. (pick or "melee") ..
@@ -468,7 +487,7 @@ function R.refresh()
             if name == "Righteous Fury" and R.furyMissing and not casting and not R.lost then fury = "pull" end
         end
     else
-        local okB, need = pcall(R.buffs, profile)
+        local okB, need = pcall(R.buffs, profile, current)
         buffs = okB and need or {}
         glowing = buffs
         if okB then
@@ -536,7 +555,7 @@ function R.refresh()
         end
         for k = i + 1, LINES do lines[k]:SetText("") end
     end
-    if not R.view then nextDue(); R.cooldowns, R.usables = nil, nil; return end
+    if not R.view then nextDue(); finishReads(); return end
     -- One state table, filled in place: the panel compares it with its own copy of the last one.
     local st = STATE
     st.groundRank = (pick == GROUND or (pick and R.pair == GROUND)) and R.groundRank or nil
@@ -600,7 +619,7 @@ function R.refresh()
         end
     end
     nextDue()
-    R.cooldowns, R.usables = nil, nil
+    finishReads()
     st.pair, st.opening, st.casting, st.fury = R.pull and not R.lost and not fury and R.pair or nil, opening, casting, fury
     st.profile, st.why, st.pick, st.lost, st.buffs = profile, why, pick, R.lost, not R.pull and not opening and buffs or nil
     st.spells, st.new, st.when, st.compact, st.rows = d.spells, d.new, WHEN, s.compact == true, tonumber(s.rows) or 8
@@ -624,6 +643,7 @@ end
 
 -- An error stops the hint until the next pull; the first one is saved with the pull.
 function R.fail(err)
+    finishReads()
     R.error, R.lost = tostring(err), true
     if R.pull and not R.pull.error then R.pull.error = R.error:sub(1, 200) end
 end

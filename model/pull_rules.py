@@ -33,6 +33,8 @@ DIVINE_PROTECTION, DIVINE_SHIELD, PROTECTION = "Divine Protection", "Divine Shie
 # at level 49. The two recorded rank 3 critical hits did 1.5 times normal damage.
 EXORCISM_COEFFICIENT = 3 / 7
 SEALS = (FURY, CRUSADER, WISDOM)
+# All five saved ranks say 40% faster. The median interval ratio was 0.714 on 277 pairs.
+CRUSADER_HASTE = 1.4
 JUDGEMENTS = (JUDGE, SWIFT)
 
 # Seal of Fury tooltip with a shield. Dungeon scaling varies by zone and enemy level (shield_audit.py).
@@ -46,6 +48,8 @@ PARRY_FLOOR = 0.20    # a parry leaves at least this share of the swing time
 # Half-width of a non-crit hit's range as a share of its mean (logs at one spell power: Seal of Fury 26-29,
 # Judgement of Fury 117-127, Mithril Shield Spike 15-20). The other abilities vary by 1 or 2 points.
 HIT_SPREAD = dict(seal=0.05, judgement=0.04, shield_spike=0.14)
+# Rank 5 talent tooltips, snapshot 201. The logs also show Redoubt after
+# avoidance. The Reckoning lockout applies only to gains from blocks.
 REDOUBT_CHANCE = 0.10
 REDOUBT_SECONDS, REDOUBT_BLOCKS = 10.0, 5
 RECKONING_LOCKOUT, RECKONING_MAX = 1.5, 4
@@ -304,6 +308,8 @@ class Setup:
     # Spells of the spellbook that a recorded replay plays as recorded instead (its heals on you): a policy
     # comparison on the replay can add them back.
     held_spells: dict = field(default_factory=dict)
+    crusader_ap: float = 0.0  # active seal's melee attack power, separate from the Judgement's Holy bonus
+    crusader_ranks: tuple = ()  # (spell ID, melee attack power) from saved tooltips
 
 
 def threat_multipliers(setup, active):
@@ -391,6 +397,11 @@ class Mob:
     # replay drops the seal hit of your last swing on it before `leave` (pull_sim.Pull._white).
     killed_by_swing: bool = False
     wisdom_left: float = 0.0  # seconds your Judgement of Wisdom on it has left when the pull opens
+    swing_school: int = 1  # combat log damage mask, physical unless a recorded school is known
+
+    @property
+    def physical_swing(self):
+        return bool(self.swing_school & 1)
 
 
 @dataclass(frozen=True)
@@ -544,6 +555,16 @@ class Encounter:
     # Effects on you that a dispel removes: (second applied, ((second, damage after mitigation), ...)) each. A tick
     # lands unless a dispel removed the effect after it was applied and before the tick.
     dispellable: tuple = ()
+    # Recorded Power Word: Shield grants (pull second, capacity, expiry second). Historical validation only.
+    priest_shields: tuple = ()
+    # Isolated hostile melee abilities in other_hits, as (second, enemy index) for historical validation.
+    melee_specials: tuple = ()
+    # Historical validation only. Recorded special blocks (second, enemy index, can trigger a spike).
+    block_responses: tuple = ()
+    # Historical melee abilities (second, enemy index, landed), including dodges, parries and misses.
+    redoubt_attempts: tuple = ()
+    # Diagnostic only. Gross party heals (second, amount) replace the reactive healer.
+    party_heals: tuple = ()
 
 
 @dataclass(frozen=True)
@@ -571,6 +592,8 @@ class Start:
     forbearance_left: float = 0.0
     grave_left: float = 0.0
     health: float | None = None   # your health when the pull opens; None is full
+    redoubt_left: float = 0.0
+    redoubt_charges: int | None = None
 
 
 @dataclass
@@ -725,7 +748,7 @@ class Priority:
             return False
         return True
 
-    def __call__(self, sim):
+    def __call__(self, sim, *, on_choice=None):
         used = set()
         while True:
             need = math.inf
@@ -739,6 +762,8 @@ class Priority:
                 if spell.cost and sim.mana + EPS < price:
                     need = min(need, price)
                     continue
+                if on_choice is not None:
+                    on_choice(sim, used, name)
                 sim.cast(name)
                 used.add(name)
                 break

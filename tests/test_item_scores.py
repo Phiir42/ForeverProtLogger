@@ -355,6 +355,25 @@ class ItemScoresTest(unittest.TestCase):
         self.assertIn(("Not counted: UNKNOWN 4", None), lines)
         self.assertIn(("Not counted: candidate set bonuses", None), lines)
 
+    def test_permanent_mana_regeneration_is_not_counted_twice(self):
+        self.plain_belt("ITEM_MOD_STAMINA_SHORT")
+        self.cache.item_stats.ITEM_MOD_MANA_REGENERATION_SHORT = "MP5"
+        for i in (1, 2):
+            self.cache.profiles[i].weights["MP5"] = 2
+        link = "|Hitem:20111|h[Vendor belt]|h"
+        base = float(dict(self.render(link, texts=["Vendor belt"]))["  Boss"])
+        for mana, token in (("Mana", False), ("Mana", True), ("mana", True)):
+            if token:
+                self.game.lua.execute("""
+                    C_Item.GetItemStats = function()
+                        return { ITEM_MOD_STAMINA_SHORT=12, ITEM_MOD_MANA_REGENERATION_SHORT=6 }
+                    end
+                """)
+            effect = f"Equip: Restores 6 {mana} per 5 sec."
+            lines = self.render(link, texts=["Vendor belt", effect])
+            self.assertNotIn(("Not counted: " + effect, None), lines)
+            self.assertEqual(float(dict(lines)["  Boss"]), base + 12)
+
     def test_chance_on_hit_mana_counts_at_the_assumed_rate(self):
         self.plain_belt("ITEM_MOD_STAMINA_SHORT")
         self.game.lua.execute("""

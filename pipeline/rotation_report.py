@@ -10,6 +10,7 @@ import re
 import statistics
 
 import _paths  # noqa: F401  (model/ on the import path)
+import ability_formulas as af
 import build_item_scores as gear
 from fpl_logs import boss_names, boss_sample_exclusion
 import mana_order
@@ -17,7 +18,7 @@ import rotation_conditions
 import rotation_cumulative
 import rotation_observations as observations
 import seal_planner
-from rotation_ranks import consecration_ranks, _learned
+from rotation_ranks import consecration_ranks, _learned, trainer_check
 from rotation_calibration import calibrate
 from rotation_search import Action, DEFAULT_GCD, RotationRules, best_incumbent, optimize, replay, run_priority
 
@@ -625,7 +626,11 @@ def describe(result):
     lines = ["# Protection Paladin rotation comparison", "",
              f"{result['zone']}, level {result['level']} character snapshot #{result['snapshot']}, "
              f"combat recorded at level {', '.join(map(str, result['combat_levels']))}.",
-             "", "The objective is total threat while preventing at least as much modeled damage as the recorded casts. "
+             ""]
+    if result.get("trainer_check"):
+        lines += ["Check with a trainer for " + ", ".join(result["trainer_check"])
+                  + ". The saved spellbook has lower ranks.", ""]
+    lines += ["The objective is total threat while preventing at least as much modeled damage as the recorded casts. "
              "The shared priority checks total prevention across the profile. The timed search checks prevention on each "
              "pull separately, so it can give up threat on a pull where the shared priority prevents too little damage. "
              "Both changes are relative to recorded cadence.",
@@ -1062,6 +1067,7 @@ def complete_profiles(result, character, enemies=None, sessions=None, *, cumulat
             if aura and aura["pick"] in character.spells:
                 profiles[name]["aura"] = aura["pick"]
     return dict(result, profiles=profiles, plans=plans, encounter_plans=measured, opening_plans=openings,
+                seal_grids=seal_planner.history_grids(character, bands),
                 lifetimes=rotation_cumulative.lifetimes(sessions, character.char["LEVEL"]), cumulative=cumulative)
 
 
@@ -1161,11 +1167,8 @@ def addon_data(result, consts, spells):
         for variants in starts.values():
             for variant in variants.values():
                 used.update(variant["priority"])
-    seal_rows = []
-    if result.get("seals"):
-        for row in result["seals"].get("live_rows", result["seals"]["rows"]):
-            best = row["best"] if row["stable"] else "Fury"
-            seal_rows.append(dict(up=row["up"], mana=row["percent"], seconds=row["seconds"], plan=best))
+    grids = {label: seal_planner.encode(plan) for label, plan in result.get("seal_grids", {}).items()}
+    if grids:
         used.update(n for n in (FURY, CRUSADER, WISDOM, JUDGE, SWIFT) if n in spells)
     missing = sorted(n for n in used if n not in spells)
     if missing:
@@ -1189,7 +1192,8 @@ def addon_data(result, consts, spells):
     return dict(zone=result["zone"], level=result["level"], snapshot_id=result["snapshot"],
                 guid=consts["character"]["guid"], combat_levels=result["combat_levels"], profiles=profiles, spells=rules,
                 known=sorted(spells), lifetimes=result.get("lifetimes", {}),
-                seal_rows=seal_rows, plans=_live_plans(result.get("plans", {})),
+                rank_levels={name: list(levels) for name, levels in af.RANK_LEVELS.items()},
+                seal_grids=grids, plans=_live_plans(result.get("plans", {})),
                 encounter_plans=_live_plans(result.get("encounter_plans", {})),
                 opening_plans={name: _live_plans(starts) for name, starts in result.get("opening_plans", {}).items()})
 
@@ -1218,11 +1222,12 @@ def main():
         db = gear.fe.load_sv(args.sv or data.get("saved_variables") or c["paths"]["saved_variables"])
         ref = gear.model_modes.load_inputs(args.reference_inputs) if args.reference_inputs else None
         result = analyze(data, db, c, args.logs, args.beam_width, args.step, ref, args.refine, args.formulas)
+        snap, _, _ = gear.saved_character(data, db, c)
+        result["trainer_check"] = trainer_check(snap, result["level"])
         report = describe(result)
         if args.json:
             gear.write_atomic(args.json, json.dumps(result, indent=2, allow_nan=False) + "\n")
         if args.addon_data:
-            snap, _, _ = gear.saved_character(data, db, c)
             import rotation_theory as rt
             character = rt.Character(data, db, c)
             enemies = enemy_history(args.addon_data.with_name("dungeon-history.json"),
@@ -1237,6 +1242,7 @@ def main():
                     if cumulative:
                         print("Using this refresh's gear simulation for cumulative rotation orders.")
             complete = complete_profiles(result, character, enemies, sessions, cumulative=cumulative)
+            report += seal_planner.history_report(complete["seal_grids"])
             report += ground_plan_report(complete)
             if complete["cumulative"]:
                 report += rotation_cumulative.report(complete["cumulative"])

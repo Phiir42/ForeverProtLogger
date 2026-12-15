@@ -295,11 +295,11 @@ end
 -- Self-buffs to cast now: Righteous Fury when it is missing or near its end, and the best known blessing when
 -- the player's own is missing or near its end. A blessing type already on the player from someone else is out,
 -- and so is Kings under another percent-to-all-stats buff (a camp's Fish Bowl).
-function R.buffs(profile)
+function R.buffs(profile, current)
     local now = GetTime()
     if R.need and not R.retryAura and not R.auras_changed and R.need_profile == profile and R.need_scores == FPLGearScores
         and now - R.need_time < 5 then return R.need end
-    local ok, need = pcall(R.checkBuffs, profile)
+    local ok, need = pcall(R.checkBuffs, profile, current)
     if not ok then      -- a failed read: suggest nothing rather than keep the last suggestion
         R.need, R.aura, R.prep = nil, nil, nil
         return {}
@@ -309,9 +309,11 @@ function R.buffs(profile)
     return R.need
 end
 
-function R.checkBuffs(profile)
+function R.checkBuffs(profile, current)
     R.blessing, R.furyMissing = nil, nil
-    local auras = myAuras()
+    -- False means the full read failed this refresh. Only the narrower read can help.
+    local auras = current
+    if current == nil then auras = myAuras() end
     R.retryAura = nil
     if not auras and R.book then
         local seen = myAuras(true) or stanceAuras(R.lastAuras)
