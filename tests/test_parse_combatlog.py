@@ -629,6 +629,12 @@ class HiddenBlocks(LogTest):
         self.assertEqual(self.outcomes(self.special_blocked(1000))["health"]["start"], 2000)
         self.assertIsNone(self.outcomes(self.blocked(1000))["health"]["start"])
 
+    def test_a_fully_absorbed_crit_does_not_consume_the_next_spike(self):
+        critical = self.absorbed(1000).removesuffix("nil") + "1"
+        p = self.outcomes(critical, self.absorbed(1010), self.spike(1040))
+        self.assertEqual(p["incoming_melee"]["none"], {"crit_absorbed": 1, "block_absorbed": 1})
+        self.assertEqual(p["incoming_landed"][0], [0, 150, 0, 150, "none", "crit_absorbed"])
+
     def test_a_spike_after_a_full_absorb_makes_it_a_block(self):
         p = self.outcomes(self.absorbed(1000), self.spike(1040))
         self.assertEqual(p["incoming_melee"]["none"], {"block_absorbed": 1})

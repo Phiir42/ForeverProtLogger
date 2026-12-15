@@ -9,6 +9,29 @@ The latest comparisons appear first. The [archive index](#archive-index) lists e
 - [12 December 2026](validation/2026-12-12.md)
 - [8 to 11 December 2026](validation/2026-12-08-to-11.md)
 
+## Fully absorbed critical swings, 15 December 2026
+
+In 35 files, all 2,937 enemy swings logged as full absorbs had a fifth
+suffix field. It was 1 on 53 swings and nil on 2,884. Of the 2,597 in
+replayable pulls, 38 were flagged critical. None of the 38 had a detected
+block response. The median absorbed amount divided by the expected hit
+after armor was 1.827 for those 38 and 0.911 for the 1,842 unflagged
+swings without block evidence. This supports the twofold multiplier.
+
+Across 1,216 historical pulls at 200 trials, the log count rose from
+529 to 567 critical hits. Including those hits when estimating defense
+from other pulls raised the simulation from 504.9 to 533.0, still 6.0%
+low. Mean absolute melee damage error was 144.20 per pull, previously
+144.23. Total melee damage bias rose from +0.10% to +0.31%. Ending mana
+error averaged 62.17 on 1,016 comparable pulls. The historical fit uses
+other pulls in the same log and level.
+
+On 66 Maraudon pulls from snapshot 201 at 100 trials, five additional
+critical hits brought the count to 95. Ordinary replay with the saved
+sheet still predicted 91. With recorded swing outcomes, mean absolute
+melee damage error fell from 164.69 to 158.32 per pull. Crushing blows
+and some blocks remain uncertain on full absorbs.
+
 ## Effect of party heal timing on self-heals, 15 December 2026
 
 Of 1,216 historical pulls, 57 had a recorded self-heal and 49 of those

@@ -390,7 +390,7 @@ def damage_fields(sfx):
 
 def miss_fields(sfx):
     """Miss type, amount and base from a *_MISSED suffix. Amount and base are read for ABSORB, BLOCK and
-    RESIST only and are 0 otherwise."""
+    RESIST only and are 0 otherwise. Preserve an explicit critical flag on a full absorb."""
     g = lambda i: sfx[i] if i < len(sfx) else "nil"
     mt = g(0)
     out = dict(miss_type=mt, amount=0, base=0)
@@ -398,6 +398,8 @@ def miss_fields(sfx):
     # SWING: missType, isOffHand[, amountMissed, baseAmount, critical]
     # SPELL: missType, isOffHand[, amountMissed, baseAmount, critical], ST|AOE  (base may be absent)
     if mt in ("ABSORB", "BLOCK", "RESIST"):
+        if mt == "ABSORB" and len(sfx) > 4 and sfx[4] in ("1", "nil", "0"):
+            out["crit"] = sfx[4] == "1"
         if isnum(g(2)):
             out["amount"] = log_num(g(2))
         if isnum(g(3)):
@@ -854,8 +856,12 @@ class Parser:
                 key = {"MISS": "miss", "DODGE": "dodge", "PARRY": "parry", "BLOCK": "block_full",
                        "ABSORB": "absorb_full", "IMMUNE": "immune", "EVADE": "evade",
                        "DEFLECT": "deflect", "RESIST": "resist"}.get(m["miss_type"], "other")
+                if m.get("crit"):
+                    key = "crit_absorbed"
                 oc[key] += 1
-                if key in ("block_full", "absorb_full"):
+                if key == "crit_absorbed":
+                    p["incoming_landed"].append([0, m["base"], 0, m["amount"], state, key])
+                elif key in ("block_full", "absorb_full"):
                     p["incoming_landed"].append([0, m["base"], m["amount"] if key == "block_full" else 0,
                                                  0, state, key])
                     self.await_spike(e, (oc, p["incoming_landed"][-1], swing) if key == "absorb_full" else None)
@@ -1094,7 +1100,7 @@ def summarize(pulls, consts):
     n_sw = sum(tot.values())
     out["incoming_swings"] = n_sw
     out["incoming_table_pct"] = {k: round(pct(v, n_sw), 2) for k, v in sorted(tot.items())}
-    landed_kinds = ("hit", "crit", "crush", "absorb_full") + BLOCK_KINDS
+    landed_kinds = ("hit", "crit", "crush", "absorb_full", "crit_absorbed") + BLOCK_KINDS
     n_landed = sum(tot[k] for k in landed_kinds)
     out["swings_per_s_all"] = round(n_sw / T, 3) if T else None
     out["swings_per_s_landed"] = round(n_landed / T, 3) if T else None

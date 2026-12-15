@@ -670,7 +670,8 @@ Add `--swing-check` to `--validate` for a second simulation with the same seeds.
 known enemy melee outcome at its recorded time and rolls uncertain outcomes. A full absorb
 without block evidence rules out a miss, dodge or parry. When the same pull shows a Mithril
 Shield Spike, an isolated absorb with no response over the full 120 ms window is treated
-as unblocked. The diagnostic still rolls for critical hits and crushing blows. It leaves the
+as unblocked. The diagnostic reads the critical flag on full absorbs and rolls for a
+critical hit only if that field is missing. It still rolls for possible crushing blows and leaves the
 block roll open for other unexplained absorbs. Blocked crits remain uncertain. The report
 compares melee damage, block responses and effective self-healing with the normal replay.
 The JSON stores `swing_check` per pull. This check uses

@@ -677,6 +677,26 @@ class RecordedPull(unittest.TestCase):
         self.assertEqual((check["fixed"], check["unknown"]), (6, 2))
         self.assertEqual(check["contacts"], 1)
 
+    def test_full_absorb_keeps_the_recorded_critical_flag(self):
+        t = trace()
+        t["damage"] = []
+        t["incoming"][5]["crit"] = True
+        self.assertEqual(report.observed(t, self.setup)["crits"], 2)
+        self.assertEqual(report.with_recorded_swings(t, self.enc).mobs[0].swing_outcomes[-1], "crit")
+        t["incoming"][5]["crit"] = False
+        self.assertEqual(report.observed(t, self.setup)["crits"], 1)
+        self.assertEqual(report.with_recorded_swings(t, self.enc).mobs[0].swing_outcomes[-1], "contact_noncrit")
+
+    def test_negative_critical_flag_still_permits_crushing_hits(self):
+        sheet = setup(char=dict(LEVEL=50, DEF=250, DODGE=10, PARRY=10, BLOCK=20))
+        for outcome in ("contact_noncrit", "unblocked_noncrit"):
+            enemy = mobs(level=53, swing_times=(1,), swing_outcomes=(outcome,))
+            results = ps.simulate(sheet, ps.Encounter(mobs=enemy, max_seconds=1.1), ps.Start(0), runs=300)
+            self.assertFalse(any(r.counts["crit"] or r.counts["miss"] for r in results))
+            self.assertTrue(any(r.counts["crush"] for r in results))
+            self.assertTrue(any(r.counts["hit"] for r in results))
+            self.assertEqual(any(r.counts["block"] for r in results), outcome == "contact_noncrit")
+
     def test_full_absorbs_require_contact_and_still_allow_blocks(self):
         sheet = setup(char=dict(DODGE=55, PARRY=0, BLOCK=20))
         enemy = mobs(swing_times=(1,), swing_outcomes=("contact",))

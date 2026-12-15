@@ -206,7 +206,7 @@ def measure(pulls, level, dual=frozenset()):
         n_all = sum(sum(c.values()) for c in outcomes)
         if mob is not None:
             weights.append((mob, swings))
-            crits.append((mob, sum(c.get("crit", 0) for c in outcomes)))
+            crits.append((mob, sum(c.get("crit", 0) + c.get("crit_absorbed", 0) for c in outcomes)))
             own.append((mob, sum(lp["outgoing_white"]["outcomes"].values()),
                         lp["outgoing_white"]["outcomes"].get("miss", 0)))
             for a in known:

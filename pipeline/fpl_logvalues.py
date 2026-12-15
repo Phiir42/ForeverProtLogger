@@ -207,7 +207,7 @@ def log_values(pulls, consts, ctx):
     for p in pulls:
         for oc in p["incoming_melee"].values():
             inc.update(oc)
-    out["crits_taken"] = inc["crit"] + inc["crit_blocked"]
+    out["crits_taken"] = inc["crit"] + inc["crit_blocked"] + inc["crit_absorbed"]
     out["crits_blocked"] = inc["crit_blocked"]
     out["blocks"] = sum(inc[k] for k in pc.BLOCK_KINDS)
     # white swings

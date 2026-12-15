@@ -50,8 +50,7 @@ def taken(e):
         if miss == "BLOCK":
             return "block"
         if miss == "ABSORB":
-            # SWING_MISSED / SPELL_MISSED: missType, isOffHand, amount, base, critical
-            return "crit" if len(e.sfx) > 4 and e.sfx[4] == "1" else "absorb"
+            return "crit" if pc.miss_fields(e.sfx).get("crit") else "absorb"
     return None
 
 

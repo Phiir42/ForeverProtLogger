@@ -16,9 +16,14 @@ NO_ROLL = ("IMMUNE", "EVADE")   # logged miss types of a swing that never reache
 BLOCK_WINDOW_MS = 120
 
 
+def _possible_block(hit):
+    # No block response followed any of 38 fully absorbed critical swings in the historical replays.
+    return hit.get("miss_type") == "ABSORB" and not hit.get("crit")
+
+
 def _block_candidates(trace):
     for i, hit in enumerate(trace["incoming"]):
-        if hit.get("blocked") or hit.get("miss_type") in ("BLOCK", "ABSORB"):
+        if hit.get("blocked") or hit.get("miss_type") == "BLOCK" or _possible_block(hit):
             yield i, hit
     for hit in trace.get("incoming_damage", ()):
         if hit["event"] not in observations.SWING_EVENTS and (hit.get("blocked") or hit.get("miss_type") in ("BLOCK", "ABSORB")):
@@ -35,7 +40,7 @@ def _charge_blocks(trace, hidden):
     # with a spike also had an independent spike or Holy Shield response.
     times = sorted(round(hit["t"] * 1000) for _, hit in _block_candidates(trace))
     for i, hit in enumerate(trace["incoming"]):
-        if i in hidden or hit.get("miss_type") != "ABSORB":
+        if i in hidden or not _possible_block(hit):
             continue
         at = round(hit["t"] * 1000)
         if bisect_left(times, at + BLOCK_WINDOW_MS + 1) - bisect_left(times, at - BLOCK_WINDOW_MS) != 1:
@@ -47,7 +52,7 @@ def _charge_blocks(trace, hidden):
 
 def hidden_blocks(trace):
     """Indices of absorbed melee swings with a subsequent block response from the player."""
-    targets = {e["target"] for e in trace["incoming"] if e.get("miss_type") == "ABSORB"}
+    targets = {e["target"] for e in trace["incoming"] if _possible_block(e)}
     if not targets:
         return set()
     candidates = defaultdict(list)
@@ -182,7 +187,7 @@ def unblocked_absorbs(trace, hidden):
         hits[hit.get("target")].append(round(hit["t"] * 1000))
     unblocked = set()
     for i, hit in enumerate(trace["incoming"]):
-        if i in hidden or hit.get("miss_type") != "ABSORB":
+        if i in hidden or not _possible_block(hit):
             continue
         at = round(hit["t"] * 1000)
         if at + BLOCK_WINDOW_MS > round(trace["length"] * 1000):
@@ -204,10 +209,14 @@ def with_recorded_swings(trace, encounter):
         result = None
         if miss in ("DODGE", "PARRY", "MISS", "BLOCK"):
             result = miss.lower()
+        elif miss == "ABSORB" and swing.get("crit"):
+            result = "crit"
         elif i in hidden:
             result = "block"
         elif miss == "ABSORB":
             result = "unblocked" if i in unblocked else "contact"
+            if swing.get("crit") is False:
+                result += "_noncrit"
         elif swing["event"] == "SWING_DAMAGE":
             flags = [outcome for field, outcome in (("blocked", "block"), ("crit", "crit"), ("crushing", "crush"))
                      if swing.get(field)]
@@ -245,8 +254,8 @@ def swing_check(trace, setup, encounter, start, casts, runs, seed):
     fixed = with_recorded_swings(trace, encounter)
     outcomes = [value for m in fixed.mobs for value in m.swing_outcomes]
     results = ps.simulate(setup, fixed, start, casts=casts, runs=runs, seed=seed)
-    contacts = outcomes.count("contact")
-    unblocked = outcomes.count("unblocked")
+    contacts = outcomes.count("contact") + outcomes.count("contact_noncrit")
+    unblocked = outcomes.count("unblocked") + outcomes.count("unblocked_noncrit")
     unknown = outcomes.count(None) + contacts + unblocked
     return dict(fixed=len(outcomes) - unknown, unknown=unknown, contacts=contacts, unblocked=unblocked,
                 **_healing_check(trace, setup, fixed, start, casts, runs, seed, results),

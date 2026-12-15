@@ -105,7 +105,7 @@ def observed(trace, setup):
         redoubt=sum(1 for a in trace["aura_events"] if a["name"] == "Redoubt" and a["event"] in ("applied", "refresh")),
         shield_blocks=sum(1 for a in trace["aura_events"] if a["name"] == SHIELD and a["event"] == "removed_dose")
         + shield_ends,
-        crits=sum(1 for e in landed if e["crit"]), swings=len(swings),
+        crits=sum(1 for e in swings if e.get("crit")), swings=len(swings),
         refunds=len(refunds), refund_mana=sum(e["amount"] for e in refunds),
         mana_end=mana_end, mana_exclusion=mana_exclusion, other_absorb=other_absorb,
         shield_hits=sum(1 for e in trace["damage"] if e["name"] == SHIELD),
@@ -324,7 +324,7 @@ def validation_lines(result, name):
                   f"The second replay fixes {fixed} outcomes and rolls {unknown} uncertain ones. "
                   f"Of these, {contacts} full absorbs require contact but leave the block roll open. "
                   f"For {unblocked} isolated absorbs with no spike response in a pull with a spike, "
-                  "the diagnostic assumes no block and still rolls for critical and crushing hits. "
+                  "the diagnostic assumes no block. It uses recorded critical flags and rolls for unresolved crushing blows. "
                   "It still models mitigation, absorbs and procs. This checks damage after the hit table, "
                   "not whether the predicted hit chances are right.", "",
                   "| Measure | Pulls | Log | Normal replay | Fixed outcomes | Mean absolute error, normal | Mean absolute error, fixed |",

@@ -1324,12 +1324,18 @@ class Pull:
         any_swing = t.get("REDOUBT_ANY_SWING", True)
         # A diagnostic can fix the attack result without replacing mitigation or changing the RNG stream.
         outcome = m.swing_outcomes[attempt] if attempt < len(m.swing_outcomes) else None
-        if outcome in ("contact", "unblocked"):
+        if outcome in ("contact", "unblocked", "contact_noncrit", "unblocked_noncrit"):
             # Restrict the same uniform draw to contact. An isolated absorb with no
             # spike response also excludes the block interval at the top of the table.
-            upper = 1.0 - block if outcome == "unblocked" else 1.0
+            excluded = crit if outcome.endswith("_noncrit") else 0.0
+            upper = (1.0 - block if outcome.startswith("unblocked") else 1.0) - excluded
             if avoid < upper:
                 u = avoid + (upper - avoid) * u
+                # Skip the crit interval without changing the relative weights of hit, crush and block.
+                if excluded:
+                    top = min(1.0 - block, max(TABLE_ANCHOR, avoid + crit + crush))
+                    if u >= top - crit:
+                        u += crit
                 outcome = None
             else:
                 # A contradictory table has no conditional distribution.

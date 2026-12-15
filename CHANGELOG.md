@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-12-15: Critical hits absorbed in full
+
+The parser counts fully absorbed critical swings in defense estimates
+and replay comparisons. The recorded swing check uses the critical flag
+instead of rolling it again.
+
 ## 2026-12-15: Party healing in replay validation
 
 The swing check compares lowest health and effective self-healing with
