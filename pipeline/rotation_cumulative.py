@@ -451,4 +451,8 @@ def report(result):
         if b.get("event"):
             import live_encounters
             lines.extend(live_encounters.lines(b["event"]))
+        if b.get("checks"):
+            import live_encounters
+            lines.extend(live_encounters.check_lines(b["checks"]))
+            lines.append("")
     return "\n".join(lines)

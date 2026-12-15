@@ -255,6 +255,31 @@ def qualifying_cases(weighted, band, summary, fight, base):
             and enemy_health.reproducible(pull)]
 
 
+BOSS_BAND = "Single boss"
+
+
+def boss_checks(ch, weighted, row, mana_value, exorcism):
+    """Hammer of Wrath and Exorcism on the boss order, on every qualifying boss pull. The boss order itself
+    stays the timed search's; only these two abilities are added or left out. None without two sessions of
+    complete, reproducible boss pulls."""
+    finite = finite_setup(ch, weighted, BOSS_BAND)
+    if finite is None:
+        return None
+    summary, fight, base = finite
+    key = (tuple(row["choice"]["priority"]), row["choice"]["reserve"])
+    if not set(key[0]) - {ps.HAMMER} <= base.spells.keys():
+        return None
+    full = qualifying_cases(weighted, BOSS_BAND, summary, fight, base)
+    if not full:
+        return None
+    checks = dict(pulls=summary["pulls"], sessions=summary["sessions"])
+    if ps.HAMMER in base.spells:
+        checks["hammer"] = hammer_check(full, key, mana_value, 9_000_000)
+    if exorcism is not None:
+        checks["exorcism"] = exorcism_check(full, key, mana_value, 9_500_000, exorcism)
+    return checks
+
+
 def refine(ch, sessions, cumulative):
     """Only trash bands with verified multi-session HP and recorded geometry can replace an order. Every pull is
     played with the group healer: a dungeon pull of 2 or more attackers had one in most logs
@@ -263,6 +288,10 @@ def refine(ch, sessions, cumulative):
     weighted = history.weigh(sessions, level)
     exorcism = exorcism_spell(ch)
     for band, row in cumulative["bands"].items():
+        if band == BOSS_BAND and not row["faults"]:
+            checks = boss_checks(ch, weighted, row, cumulative["mana_value"], exorcism)
+            if checks:
+                row["checks"] = checks
         if band not in gear.PACKS or row["faults"] or row["choice"]["crusader"]:
             continue
         finite = finite_setup(ch, weighted, band)
@@ -323,14 +352,6 @@ def lines(event):
             yield (f"{label} took {row['taken']:.1f} damage, spent {row['spend']:.0f} mana, and produced "
                    f"{row['threat']:.1f} TPS, {row['value']:.1f} net TPS and {row['dps']:.1f} DPS. "
                    + ", ".join(row["priority"]) + (". Reserve Holy Shield mana." if row["reserve"] else "."))
-    exorcism = event.get("exorcism")
-    if exorcism:
-        labels = ("Without Exorcism", "Exorcism early", "Exorcism last")
-        yield (f"Exorcism against Undead and Demon enemies, {exorcism['pulls']} pulls with {exorcism['runs']} trials "
-               f"each: " + ("left out." if exorcism["place"] is None else f"{exorcism['place']}."))
-        for label, r in zip(labels, exorcism["rows"]):
-            yield (f"{label} took {r['taken']:.1f} damage, spent {r['spend']:.0f} mana, and produced "
-                   f"{r['threat']:.1f} TPS, {r['value']:.1f} net TPS and {r['dps']:.1f} DPS.")
     yield "Priority with Seal of Fury prepaid"
     yield ", ".join(c["priority"]) + (". Reserve Holy Shield mana." if c["reserve"] else ".")
     yield ""
@@ -341,7 +362,13 @@ def lines(event):
         yield (f"| {label} | {r['taken']:.1f} | {r['seconds']:.2f} | {r['threat']:.1f} | "
                f"{r['value']:.1f} | {r['dps']:.1f} | {r['spend']:.0f} |")
     yield "Removal check failed for " + ", ".join(event["faults"]) if event["faults"] else "Removal check passed."
-    hammer = event.get("hammer")
+    yield from check_lines(event)
+    yield ""
+
+
+def check_lines(checks):
+    """Report lines for the Hammer of Wrath and Exorcism checks of a band (an event or a boss band's checks)."""
+    hammer = checks.get("hammer")
     if hammer:
         a, b = hammer["without"], hammer["added"]
         change = b["taken"] / a["taken"] - 1 if a["taken"] else 0.0
@@ -352,4 +379,11 @@ def lines(event):
                f"each: {b['taken']:.1f} damage taken against {a['taken']:.1f} without it ({change:+.1%}), "
                f"{b['seconds']:.2f} s against {a['seconds']:.2f} s, {b['value']:.1f} against {a['value']:.1f} "
                f"net TPS, {b['spend']:.0f} against {a['spend']:.0f} mana. {verdict}")
-    yield ""
+    exorcism = checks.get("exorcism")
+    if exorcism:
+        labels = ("Without Exorcism", "Exorcism early", "Exorcism last")
+        yield (f"Exorcism against Undead and Demon enemies, {exorcism['pulls']} pulls with {exorcism['runs']} trials "
+               f"each: " + ("left out." if exorcism["place"] is None else f"{exorcism['place']}."))
+        for label, r in zip(labels, exorcism["rows"]):
+            yield (f"{label} took {r['taken']:.1f} damage, spent {r['spend']:.0f} mana, and produced "
+                   f"{r['threat']:.1f} TPS, {r['value']:.1f} net TPS and {r['dps']:.1f} DPS.")
