@@ -1513,7 +1513,8 @@ class Pull:
                 source, amount = arg[:2]
                 if source is not None and self._held(source, when, kind, arg):
                     continue
-                if len(arg) > 2 and arg[2] in self.dispelled:
+                # For a sourced hit the third field is accumulated stun delay in seconds.
+                if source is None and len(arg) > 2 and arg[2] in self.dispelled:
                     continue
                 # Recorded damage other than swings is taken as spells: Blessing of Protection lets it through.
                 if when < self.immune_end and not self.immune_physical:

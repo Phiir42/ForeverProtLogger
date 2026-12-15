@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026-12-15: Stuns and dispels
+
+The simulator keeps a delayed enemy hit when the delay in seconds equals the index of a
+dispelled effect.
+
 ## 0.5.99
 
 When combat mana is visible, the panel uses separate seal choices for ordinary single targets
