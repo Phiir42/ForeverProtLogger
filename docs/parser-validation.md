@@ -731,6 +731,25 @@ snapshot 201's RotationData, all 20 single-attacker variants ended in Hammer of 
 multi-attacker or 36 boss variants included it. The check covered the default, encounter and opening
 mana plans. It did not change any PC priority or measure casts on the client.
 
+The 06:50 refresh still put Hammer of Wrath last on the eight named boss profiles and the generic boss
+profile. Its boss check ran one seed of four trials per pull and kept the spell at 356.6 against 355.6 net
+TPS. Claude Code repeated that check with the same order, pulls and mana value over 30 seed blocks of four
+trials per pull. The first block reproduced the refresh exactly.
+
+| Profile | Pulls | Damage taken change | Net TPS change, mean +/- SE | Blocks with a gain | Lowest health |
+|---|---:|---:|---:|---:|---:|
+| Boss | 80 | +1.15% +/- 0.04 | -1.50 +/- 0.30 | 4 of 30 | -0.32 pp in 30 of 30 |
+| 1 attacker | 99 | +0.63% +/- 0.13 | +7.44 +/- 0.48 | 30 of 30 | -0.02 pp |
+| 2 to 4 attackers (8 blocks) | 357 | +1.89% | -5.24 +/- 0.32 | 0 of 8 | -0.39 pp |
+| 5 or more attackers (8 blocks) | 287 | +2.40% | -15.32 +/- 0.22 | 0 of 8 | -0.80 pp |
+
+The single-seed decision was noise. `hammer_check` in `pipeline/live_encounters.py` now runs
+`HAMMER_BLOCKS` = 8 seed blocks and keeps the spell only when the mean paired gain exceeds two standard
+errors. With seed 9,000,000 the boss check gave -0.54 +/- 0.68 and rejects it. The single-attacker check
+gave +6.69 +/- 1.06 and keeps it. The pack checks were already negative in every block.
+`exorcism_check` uses the 8% `TOLERANCE` for its threat margin instead. Applying that margin to Hammer of
+Wrath would also remove it from the single-enemy order, which is an objective change for the owner.
+
 ## Held-out swings in mixed packs, 15 December 2026
 
 For each enemy with one to three known raw swings, I removed that enemy's swings. I compared the other

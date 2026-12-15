@@ -9,18 +9,22 @@ See the [shared instructions](../AGENTS.md) for review and test conventions.
 ## Current integration, 15 December 2026
 
 Resume in `C:\CharacterExport` on `codex/integration`. OpenAI Codex implemented
-and self-reviewed `8fb095c..ac82ae0` after Claude Code's work through 0.5.92.
-All 20 commits are local. Automatic approval review blocked the GitHub push.
-The watcher continues to install local changes and skips upstream updates
-while this branch is ahead. Independent review remains open.
+and self-reviewed `8fb095c..c8e26f3` after Claude Code's work through 0.5.92.
+Claude Code pushed these commits to `claude/project-thread-7de3ei` and
+reviewed them. The review found that the boss Hammer of Wrath check
+decided on one seed: see [Hammer of Wrath after an objective change](../docs/parser-validation.md#hammer-of-wrath-after-an-objective-change-15-december-2026).
+`hammer_check` now uses eight seed blocks and a paired standard error.
+The next refresh removes Hammer of Wrath from the boss orders.
+The 0.5.103 client performance changes were measured only in the Lua mock.
 
-The full suite passed 1,893 tests without skips. Ruff and Luacheck passed.
-Addon 0.5.99 and the tables from the 04:21 refresh matched the installation.
+The full suite passed 1,952 tests without skips. Ruff and Luacheck passed.
+Addon 0.5.103 and the tables from the 06:50 refresh matched the installation.
 All four rotation consistency checks passed for level 50 snapshot 201.
-The next refresh needs to include the elemental gear changes at `ac82ae0`.
-Check the school breakdowns for Noxxion and Razorlash in the gear report.
-The earlier tests used the Lua mock. Follow the [client checks](IN_GAME_CHECKS.md)
-after a reload.
+The refresh included the per-item attack power correction in `5a0465e`.
+Follow the [client checks](IN_GAME_CHECKS.md) after a reload.
+Timing, memory and API counts were measured in the Lua mock. Check
+`/fpl` against the trainer at level 50, then capture a fresh snapshot
+after learning new ranks.
 
 For review, check [elemental damage](../docs/parser-validation.md#elemental-swings-15-december-2026)
 in `model/pull_sim.py` and [gear scores](../docs/parser-validation.md#boss-gear-scores-by-swing-school-15-december-2026)
@@ -29,7 +33,27 @@ recorded timing and casts. Check a new run before interpreting the remaining
 error as predictive. Resistance, full absorbs, external shields, mana at
 combat end and rank 4 Exorcism still need observations. The PC gear plan
 lists situational upgrades separately. Its general ranking is unchanged
-by the listing rule.
+by the listing rule. See [excluding one copy](../docs/parser-validation.md#complete-sets-without-one-copy-15-december-2026)
+for the meaning of the tooltip gains. A tiny modeled gain or a tied
+alternative alone is insufficient to recommend selling a copy.
+
+Review `pipeline/replay_defense.py` for [absorbed critical swings](../docs/parser-validation.md#fully-absorbed-critical-swings-15-december-2026)
+and [party healing](../docs/parser-validation.md#effect-of-party-heal-timing-on-self-heals-15-december-2026).
+Check the [weapon comparison](../docs/parser-validation.md#weapon-formula-without-observed-hit-sizes-15-december-2026)
+in `pipeline/pull_sim_report.py` and [Crusader melee](../docs/parser-validation.md#crusader-melee-15-december-2026)
+in `model/pull_sim.py`. The separate timed search still omits Crusader's
+melee effects. Review [paired priority error](../docs/parser-validation.md#paired-priority-trials-15-december-2026)
+in `pipeline/priority_comparison.py`. It measures simulation noise only.
+
+For [older replays](../docs/parser-validation.md#reconstructed-weapon-timing-15-december-2026),
+check the main-hand assignment in `pipeline/log_sheet_replays.py` at a swap
+between bosses. The log-only estimate still assumes an attack power offset
+of 209 outside the snapshot exporter. The next independent comparison
+should test Holy Strike on each weapon and preserve the separate check
+without fitted hit sizes. The split of `pipeline/parse_combatlog.py` into
+the parser, `combatant_info.py` and `combat_summary.py` gave identical
+pulls, boss records, statistics and formatted encounter text on 35 files
+with 1,682 pulls and 241 encounters.
 
 The [mana comparison through pull 565](../docs/parser-validation.md#affordability-through-pull-565-15-december-2026)
 supersedes the initial sample through pull 404. Keep the reserve policy unchanged
@@ -40,7 +64,7 @@ from precombat seal choices.
 
 ### Next capture
 
-Run `.\.venv\Scripts\python.exe pipeline\pull_sim_report.py --validate --swing-check`
+Run `.\.venv\Scripts\python.exe pipeline\pull_sim_report.py --validate --swing-check --weapon-check --inputs EXPORT`
 with the new export. Compare normal rolls with known outcomes and record
 the discrepancy by mechanic in [parser validation](../docs/parser-validation.md).
 Keep current gear and order comparisons independent of observed outcomes.

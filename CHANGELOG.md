@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026-12-15: Hammer of Wrath decided over several seeds
+
+The PC check that puts Hammer of Wrath last in an order now repeats the
+comparison over eight seed blocks. It keeps the spell only when its net
+threat gain is more than two paired standard errors above zero. The
+level 50 boss orders no longer end in Hammer of Wrath. The single-enemy
+order keeps it.
+
 ## 2026-12-15: Combat log parser modules
 
 Boss character records and aggregate pull statistics have separate

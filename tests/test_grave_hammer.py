@@ -198,6 +198,26 @@ class PlaceInTheOrder(unittest.TestCase):
     def test_it_stays_out_without_more_net_threat(self):
         self.assertTrue(self.check(100.1, value=399.0)[0]["rejected"])
 
+    def test_a_gain_within_its_paired_error_is_a_tie_that_leaves_it_out(self):
+        import live_encounters as le
+        seeds = []
+
+        def measure(full, key, mana_value, runs, seed):
+            hammer = ps.HAMMER in key[0]
+            if hammer:
+                seeds.append(seed)
+            # One seed block in four gains 6 net TPS and the others lose 1: mean +0.75, standard error 1.15.
+            gain = (6.0 if len(seeds) % 4 == 1 else -1.0) if hammer else 0.0
+            return dict(priority=key[0], reserve=key[1], taken=100.5 if hammer else 100.0, seconds=30.0,
+                        value=400.0 + gain, spend=1000.0, threat=450.0, dps=150.0)
+        with mock.patch.object(le, "measure", measure):
+            tested = le.hammer_check([None] * 5, ((ps.JUDGE, ps.SHIELD, ps.HAMMER), False), 2.0, 0)
+        self.assertEqual(len(set(seeds)), le.HAMMER_BLOCKS)
+        self.assertEqual(tested["runs"], le.HAMMER_RUNS * le.HAMMER_BLOCKS)
+        self.assertAlmostEqual(tested["gain"], 0.75)
+        self.assertGreater(tested["added"]["value"], tested["without"]["value"])
+        self.assertTrue(tested["rejected"])
+
 
 
 class ExorcismPlace(unittest.TestCase):
