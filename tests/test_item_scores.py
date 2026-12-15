@@ -355,6 +355,23 @@ class ItemScoresTest(unittest.TestCase):
         self.assertIn(("Not counted: UNKNOWN 4", None), lines)
         self.assertIn(("Not counted: candidate set bonuses", None), lines)
 
+    def test_chance_on_hit_mana_counts_at_the_assumed_rate(self):
+        self.plain_belt("ITEM_MOD_STAMINA_SHORT")
+        self.game.lua.execute("""
+            C_Item.GetItemStats = function() return { ITEM_MOD_STAMINA_SHORT=12 } end
+        """)
+        for i in (1, 2):
+            self.cache.profiles[i].weights["MP5"] = 2
+        link = "|Hitem:20111|h[Vendor belt]|h"
+        lines = self.render(link, texts=["Vendor belt", "Chance on hit to restore 24 mana."])
+        self.assertIn(("Not counted: Chance on hit to restore 24 mana.", None), lines)
+        base = dict(lines)["  Boss"]
+        self.cache.on_hit_per_min = 1.35
+        lines = self.render(link, texts=["Vendor belt", "Chance on hit to restore 24 mana."])
+        self.assertIn(("Assumed proc rate: restore 24 mana.", None), lines)
+        # 24 mana x 1.35 a minute x 5 / 60 = 2.7 MP5, worth 2 each
+        self.assertAlmostEqual(float(dict(lines)["  Boss"]) - float(base), 5.4, places=1)
+
     def test_two_hands_and_higher_level(self):
         self.game.lua.execute("""
             C_Item.GetItemInfo = function(link)
