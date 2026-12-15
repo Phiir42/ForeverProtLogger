@@ -586,12 +586,15 @@ end
 -- Solo, Speed is never chosen automatically: on 174 solo replays it shortened pulls by under a second, spent 125
 -- to 500 more mana and, with enemies 11+ levels below, took 1.8% more damage (docs/parser-validation.md).
 local LOW_HEALTH = 0.5
+R.LOW_HEALTH = LOW_HEALTH
 
 local function advise(d, profile, now, mana, urgent)
     local p = R.pull
-    if not p or not profile.variants then return profile end
-    local key = settings().objective or "auto"
+    if not p then return profile end
     local hp, max = call("own_health", UnitHealth, "player"), call("own_max", UnitHealthMax, "player")
+    p.healthHidden = not (plainNumber(hp) and plainNumber(max)) or nil
+    if not profile.variants then return profile end
+    local key = settings().objective or "auto"
     local low = plainNumber(hp) and plainNumber(max) and max > 0 and hp < max * LOW_HEALTH
     local level = call("own_level", UnitLevel, "player")
     local solo = call("grouped", IsInGroup) == false
@@ -733,6 +736,22 @@ local function choose(preview, paired, keep, first)
             return name, rule
         end
     end
+end
+
+-- Your health is secret in combat (13 and 15 December 2026), so advise cannot see it under LOW_HEALTH and Auto
+-- stays on its other objective. The Survival objective's first change is Holy Shield whenever it is ready (R.pick's
+-- forced cast), so the panel draws Holy Shield over the Next icon through a step curve on UnitHealthPercent: it shows
+-- only under LOW_HEALTH, read by the client as for the emergency cues. Nil when Survival would pick nothing else:
+-- health readable, objective chosen in settings, urgent party threat (which outranks low health in advise), Holy
+-- Shield already the pick, up, cooling down or unaffordable. The Survival order's other differences stay unshown.
+function R.survivalCover(pick, d, now)
+    local p = R.pull
+    if not p or not p.healthHidden or pick == SHIELD or R.objective == "survival" then return end
+    if (settings().objective or "auto") ~= "auto" or R.mode == "Build threat" or R.mode == "Recover threat" then return end
+    local shield = d.spells[SHIELD]
+    if not shield or (R.casts.shield and R.casts.shield > now) or onCooldown(SHIELD, shield, now) then return end
+    if usable(shield) == false then return end
+    return SHIELD
 end
 
 function R.pick(profile, d, now)

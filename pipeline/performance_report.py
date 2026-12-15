@@ -70,6 +70,9 @@ def alternatives(pull, width):
 
 
 def build(data, db, consts, paths=None, reference=None, width=64, forecasts=()):
+    """The performance report's data for an export: each matched pull replayed with the recorded casts and the
+    alternative orders, its mana readings and recovery, the Consecration and Iron Creed checks, and the forecasts
+    saved during play."""
     matched = gear.match_recordings(data, consts, paths)
     gear.saved_character(data, db, consts)
     zone, groups = gear.encounter_groups(matched)
@@ -397,6 +400,8 @@ def creed_coverage(trace, hits, player, min_base=40, *, alternative=None):
 
 
 def creed_lines(rows):
+    """Report lines on Iron Creed coverage per pull: Holy Strikes, applications, uptime and the incoming damage covered
+    by the logged aura and by the six-second timing check. Empty when no pull had Iron Creed."""
     entries = [(i, r["creed"]) for i, r in enumerate(rows, 1) if r.get("creed")]
     if not any(c["starts"] or c["carry"] for _, c in entries):
         return []
@@ -554,6 +559,8 @@ def cast_spacing(rows):
 
 
 def describe(zone, data, rows, width):
+    """The zone's performance report: totals for the matched pulls, the pull with the highest incoming damage rate, the
+    recorded combat per pull, and the comparison with the advised order where a replay exists."""
     seconds = sum(r["saved"]["length"] for r in rows)
     total = sum(r["damage"] for r in rows)
     comparable = [r for r in rows if r["alt"]]

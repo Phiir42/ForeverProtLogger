@@ -198,6 +198,7 @@ class Watch(unittest.TestCase):
             with mock.patch.object(fr.fe, "load_constants", return_value={"paths": {}}), \
                     mock.patch.object(fr, "refresh", return_value=(outcome, ["test"])) as refresh, \
                     mock.patch.object(fr, "check_wisdom", return_value=(None, None)), \
+                    mock.patch.object(fr.AfterRunJob, "start_if_due", return_value=False), \
                     mock.patch.object(fr.time, "sleep", side_effect=[None] * (steps - 1) + [StopIteration]), \
                     self.assertRaises(StopIteration):
                 fr.watch(str(self.sv), 0, True, False)

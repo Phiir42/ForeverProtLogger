@@ -165,9 +165,12 @@ def finite(trace, encounter):
                    max_seconds=max(ps.Encounter.max_seconds, 4 * encounter.max_seconds))
 
 
-def measures(results, max_hp):
-    """Means over runs of the quantities the report compares."""
+def measures(results, max_hp, encounter=None):
+    """Means over runs of the quantities the report compares. With the encounter, survival is the mean survival
+    cost in the healer's mana (live_encounters.survival_costs; None without the healer)."""
+    import live_encounters
     n = len(results)
+    costs = live_encounters.survival_costs(results, encounter, max_hp) if encounter is not None else None
 
     def mean(get):
         return sum(get(r) for r in results) / n
@@ -178,13 +181,16 @@ def measures(results, max_hp):
         taken=mean(lambda r: r.taken["melee"] + r.taken["other"]),
         threat=mean(lambda r: r.threat), dealt=mean(lambda r: sum(r.damage_by_source.values())),
         mana_end=mean(lambda r: r.mana_end), at_risk=mean(lambda r: r.at_risk), seconds=mean(lambda r: r.seconds),
-        killed=mean(lambda r: len(r.deaths)))
+        killed=mean(lambda r: len(r.deaths)), survival=sum(costs) / n if costs else None)
 
 
 def experiment_row(orders, runs):
     """A row_for function for sim_errors.pull_rows and log_sheet_replays.log_rows."""
     def row_for(trace, setup, encounter, start, casts, _runs, seed, *, zone, log, index, when, level, regen,
                 low=None):
+        """One replayed pull's row: its identifying fields, and the measures under the Threat order switching to
+        Survival at each health share, under Auto at each sustain threshold (grouped pulls) or under Threat and Speed
+        with enemies dying from your damage (solo pulls)."""
         n = len(encounter.mobs)
         band = band_of(n)
         spells = setup.spells
@@ -198,7 +204,7 @@ def experiment_row(orders, runs):
         hp = setup.char["HP"]
 
         def play(policy, enc=encounter):
-            return measures(ps.simulate(setup, enc, start, policy, casts=fixed, runs=runs, seed=seed), hp)
+            return measures(ps.simulate(setup, enc, start, policy, casts=fixed, runs=runs, seed=seed), hp, enc)
 
         out = dict(zone=zone, log=log, index=index, start=when, level=level, enemy_level=usual, band=band,
                    grouped=grouped, healer=encounter.healer is not None, regen=regen, health={}, save={})
@@ -248,7 +254,8 @@ def wisdom_rows(data, db, consts, percents=(2, 5, 8), seconds=tuple(range(2, 31,
 
 def _diffs(rows, get_a, get_b, key, relative=False):
     """Mean over pulls of b - a (or of the totals' ratio when relative) and its standard error across pulls."""
-    pairs = [(get_a(r)[key], get_b(r)[key]) for r in rows if get_a(r)[key] is not None and get_b(r)[key] is not None]
+    pairs = [(get_a(r).get(key), get_b(r).get(key)) for r in rows]
+    pairs = [(a, b) for a, b in pairs if a is not None and b is not None]
     if len(pairs) < 2:
         return None, None, len(pairs)
     if relative:
@@ -285,16 +292,21 @@ def unique(rows):
 
 
 def report(rows):
+    """Lines of the switch threshold report: the change per pull from switching to Survival below each health share,
+    from Auto's sustain thresholds on grouped pulls, urgent-first against survival-first, and Speed against Threat on
+    solo pulls."""
     yield "# Auto objective switch thresholds"
     yield ""
     grouped = [r for r in rows if r["grouped"]]
     yield (f"{len(rows)} recorded pulls replayed, {len(grouped)} of them with another player's damage or healing. "
            "The first row of each table gives its means per pull; each other cell is the mean change per pull "
            "against the first row, ± two standard errors across pulls. "
-           "Lowest health changes are in points of maximum health; damage taken, threat and damage dealt are "
+           "Survival cost (live_encounters.survival_costs, pulls with the healer only) is percent of the healer's "
+           "mana pool per pull. Lowest health changes are in points of maximum health; damage taken, threat and damage dealt are "
            "percent of the first row's total; mana is mana per pull; time at risk is seconds per pull with another "
            "player's threat on an enemy above 110% of yours.")
-    measures_shown = (("lowest", "Lowest health", False, True), ("died", "Deaths per pull", False, False),
+    measures_shown = (("survival", "Survival cost", False, True),
+                      ("lowest", "Lowest health", False, True), ("died", "Deaths per pull", False, False),
                       ("taken", "Damage taken", True, False), ("threat", "Threat", True, False),
                       ("dealt", "Damage dealt", True, False), ("mana_end", "Mana at end", False, False),
                       ("at_risk", "Time at risk", False, False))
@@ -309,7 +321,7 @@ def report(rows):
         yield "| --- | " + " | ".join("---:" for _ in measures_shown) + " |"
         base = []
         for key, _, relative, points in measures_shown:
-            values = [getter(r, base_key)[key] for r in subset if getter(r, base_key)[key] is not None]
+            values = [getter(r, base_key)[key] for r in subset if getter(r, base_key).get(key) is not None]
             mean = statistics.mean(values) if values else None
             base.append("" if mean is None else f"{100 * mean:.1f}%" if points else
                         f"{mean:,.0f}" if relative else f"{mean:.2f}")
@@ -365,62 +377,25 @@ def report(rows):
 
 
 def main():
-    import fpl_export as fe
-    import rotation_cumulative
-    import sim_errors
+    import replay_experiment as rx
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--rotation-data", type=Path, help="The installed RotationData.lua whose orders are played")
-    parser.add_argument("--inputs", type=Path, help="A recorded export to replay")
-    parser.add_argument("--sv", type=Path, help="Intact SavedVariables matching the export or the template")
-    parser.add_argument("--template", type=Path, help="With --logs: an export whose snapshot is whole")
-    parser.add_argument("--logs", type=Path, nargs="+", help="Combat logs to replay with their COMBATANT_INFO sheets")
-    parser.add_argument("--runs", type=int, default=20, help="Trials per pull and policy")
-    parser.add_argument("--history", type=Path, default=Path(fe.REPO) / "inputs/auto/dungeon-history.json")
-    parser.add_argument("--rows", type=Path, nargs="+", required=True,
-                        help="With --inputs or --logs, the JSON file to write. Otherwise the row files to report on")
-    parser.add_argument("--out", type=Path, help="Write the report here instead of printing it")
+    rx.add_arguments(parser, "Trials per pull and policy")
     parser.add_argument("--wisdom", action="store_true",
                         help="With --inputs: print the Seal of Wisdom against Fury table at low mana and stop")
     args = parser.parse_args()
     if args.wisdom:
-        consts = fe.load_constants()
-        data = replay.gear.model_modes.load_inputs(args.inputs)
-        db = fe.load_sv(args.sv or data.get("saved_variables") or consts["paths"]["saved_variables"])
+        consts, data, db = rx.load_export(args.inputs, args.sv)
         rows = wisdom_rows(data, db, consts)
         args.rows[0].write_text(json.dumps(rows), encoding="utf-8")
         for r in rows:
             print(r)
         return
     if args.inputs or args.logs:
-        if not args.rotation_data or len(args.rows) != 1:
-            parser.error("replaying needs --rotation-data and one --rows file")
-        consts = fe.load_constants()
-        sessions = rotation_cumulative.history_sessions(args.history, consts["character"]["guid"])
-        row_for = experiment_row(load_orders(args.rotation_data), args.runs)
-        if args.inputs:
-            data = replay.gear.model_modes.load_inputs(args.inputs)
-            db = fe.load_sv(args.sv or data.get("saved_variables") or consts["paths"]["saved_variables"])
-            rows = sim_errors.pull_rows(data, db, consts, runs=args.runs, sessions=sessions, row_for=row_for)
-        else:
-            import log_sheet_replays as lsr
-            if not args.template:
-                parser.error("--logs needs --template")
-            data = replay.gear.model_modes.load_inputs(args.template)
-            db = fe.load_sv(args.sv or data.get("saved_variables") or consts["paths"]["saved_variables"])
-            zones = {r["zone"] for s in sessions.values() for r in s["rows"]}
-            template = lsr.Template(data, db, consts)
-            rows = []
-            for path in args.logs:
-                rows += lsr.log_rows(template, path, zones, sessions, args.runs, row_for=row_for)
-        args.rows[0].write_text(json.dumps(dict(runs=args.runs, rows=rows)), encoding="utf-8")
-        print(f"{len(rows)} pulls written to {args.rows[0]}")
+        rows = rx.replay_rows(args, parser, lambda orders: experiment_row(orders, args.runs))
+        rx.write_rows(args.rows[0], args.runs, rows)
         return
-    rows = unique([row for path in args.rows for row in json.loads(path.read_text(encoding="utf-8"))["rows"]])
-    text = "\n".join(report(rows)) + "\n"
-    if args.out:
-        args.out.write_text(text, encoding="utf-8")
-    else:
-        print(text)
+    rows = unique([row for f in rx.read_files(args.rows) for row in f["rows"]])
+    rx.emit("\n".join(report(rows)) + "\n", args.out)
 
 
 if __name__ == "__main__":

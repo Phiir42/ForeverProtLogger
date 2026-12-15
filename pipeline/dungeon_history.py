@@ -57,6 +57,8 @@ def health_deltas(enemy, events, heals):
 
 
 def health_record(trace, guid, enemy):
+    """The per-enemy fields the replay needs from one pull: health readings with their corrections, heals, the swings
+    aimed at you (times, sides, unarmored bases), target switches and other hits."""
     maxima = {x["max_hp"] for x in enemy.get("health", ()) if x.get("max_hp")}
     swings = [e for e in trace.get("incoming", ()) if e["target"] == guid]
     bases = [e["base"] for e in swings if e["event"] == "SWING_DAMAGE" and e.get("base")]
@@ -89,6 +91,8 @@ def health_record(trace, guid, enemy):
 
 
 def observation(p, trace):
+    """One dungeon history row for a pull: its zone, profile label, length, mana at start and end, and each enemy's
+    health record, life, armor, damage to you and resisted spells."""
     start, end, cap = forecast_accuracy.mana_bounds(p, trace)
     mobs = max(1, p["n_attackers"])
     bosses = sorted({e["name"] for e in p.get("_boss_encounters", [])})
@@ -160,6 +164,8 @@ def scan(path, cfg, zones):
 
 
 def scores(rows):
+    """{(zone, metric): [(predicted, observed)]} for seconds, damage taken, threat and ending mana. Each pull is
+    predicted by the median of the earlier pulls of the same zone and profile."""
     history, pairs = defaultdict(list), defaultdict(list)
     for row in sorted(rows, key=lambda r:r["start"]):
         key = row["zone"], row["profile"]
@@ -183,6 +189,8 @@ def scores(rows):
 
 
 def dashboard(rows, records, wisdom, defense, validation=None, diagnostics=()):
+    """accuracy.md: how well historical medians predicted each zone's pulls, the proc forecasts across all logs, and
+    the live advisor's saved forecasts against what happened."""
     pairs = scores(rows)
     lines = ["# Dungeon prediction accuracy", "",
              f"{len(rows):,} native pulls across {len(set(r['zone'] for r in rows))} zones. "
@@ -230,6 +238,8 @@ def dashboard(rows, records, wisdom, defense, validation=None, diagnostics=()):
 
 
 def profiles(rows):
+    """One entry per (zone, NPC ID) over all rows: times seen, deaths, median life and armor, spells it hit you with,
+    damage by school, resists and the three enemies most often pulled with it."""
     groups = defaultdict(list)
     companions = defaultdict(Counter)
     for row in rows:
@@ -282,6 +292,9 @@ def describe_profiles(entries):
 
 
 def refresh(cfg, db, sv, root=ROOT):
+    """Rescan the combat logs that changed and write, under root, dungeon-history.json (version 3), enemy-
+    profiles.json and .md, forecast-validation.json and accuracy.md. Threat per second comes from the addon's pulls
+    matched to each row. Returns the rows."""
     from build_item_scores import write_atomic
     import defense_calibration
     import wisdom_calibration

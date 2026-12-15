@@ -19,6 +19,8 @@ CASTS = {"Judgement", "Swift Judgement", "Consecration", "Hammer of Justice"}
 
 
 def read(path, me, *, ground_casts=None):
+    """From one combat log: (opportunities, mana returns, main-hand item ID or 'unknown'). An opportunity is a white
+    swing, Holy Strike, Consecration tick or Judgement with the Seal or Judgement of Wisdom ranks active on it."""
     active = {}
     ground = None
     hits = []
@@ -151,6 +153,8 @@ def speeds(snaps):
 
 
 def validate(sessions, speed):
+    """Each session's Wisdom trials checked against the rates fitted from the sessions before it: expected returns,
+    their variance, the theoretical and flat-fit values. Returns (the history of all rows, the checks)."""
     history, checks = [], []
     prior_sessions = Counter()
     for date, session in sorted(sessions.items()):
@@ -192,6 +196,8 @@ def brier(rows, field):
 
 
 def cluster_lines(sessions):
+    """Report lines on attacks that came close together: per effect and trigger, how many returns each pair of attacks
+    produced, and the distinct double returns with their attack times."""
     groups, details = defaultdict(Counter), []
     covered = 0
     for date, session in sorted(sessions.items()):
@@ -304,6 +310,8 @@ def ground_tick_lines(sessions):
 
 
 def report(state):
+    """wisdom-validation.md: the prediction checks per effect and trigger with their warnings, Brier scores of the
+    theory, fitted and flat predictions, then the close-attack, multiple-ground and ground tick sections."""
     lines = ["# Wisdom calibration", "", f"Scanned {len(state['sessions'])} log sessions. "
              "Each prediction uses only earlier sessions. The first observation uses theory. "
              "Counts are isolated opportunities, excluding other candidate attacks within 80 ms. "
@@ -373,6 +381,8 @@ def load(guid, root=ROOT):
 
 
 def refresh(cfg, snaps, root=ROOT):
+    """Rescan the combat logs that changed, then write wisdom.json and wisdom-validation.md under root and return the
+    state."""
     from build_item_scores import write_atomic
     guid = cfg["character"]["guid"]
     state = load(guid, root)

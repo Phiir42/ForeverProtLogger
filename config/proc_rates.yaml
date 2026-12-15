@@ -1,0 +1,274 @@
+# Proc rates of items by item id, so an item's proc is valued at its Forever rate when its tooltip gives none.
+# Source: wowsims/forever (MIT licence, github.com/wowsims/forever, master read 15 December 2026).
+# - source "EV-<n>": tools/database/overrides/weapon_procs.go, a rate they measured on Forever from Warcraft Logs
+#   reports; EV-<n> is the evidence file in their docs/evidence (a rate counts as measured there when 5 or more
+#   wearers and a 95% interval within 10% of it either side).
+# - source "observed": the same file, a log fit they have not validated yet.
+# - source "client data": sim/common/forever/stat_bonus_procs_auto_gen.go and items_weapons.go, the chance or rate
+#   the Forever client's spell data gives the proc (their database tool's reading).
+# ppm is procs a minute of weapon swings (a hit rolls ppm x weapon speed / 60); chance is per triggering event.
+# spell is the proc's trigger spell id and buff the aura it applies, when wowsims names one (both are what the
+# combat log shows for a proc); trigger is the event that rolls it (hit, spell, struck), from their callback.
+# Your own logs replace a row once they hold enough of a worn item's procs (pipeline/defense_calibration.py
+# item_procs, model/item_effects.py with_known_rate).
+#
+# Regenerate when those files change: read the three files again and rebuild this table by the same rules.
+# Source "tooltip" rows are not from wowsims: the item's tooltip gives the chance, and the row names the aura the
+# combat log shows (Mark of the Chosen 21970, seen on other players in the logs of 10-15 December 2026) so that the
+# log scan counts the item's procs against the tooltip. Keep them when regenerating.
+647: {name: "Destiny", ppm: 1, spell: 17152, source: "EV-0132", trigger: hit}
+754: {name: "Shortsword of Vengeance", ppm: 1, spell: 13519, source: "EV-0136", trigger: hit}
+809: {name: "Bloodrazor", ppm: 1, spell: 17504, source: "EV-0136", trigger: hit}
+810: {name: "Hammer of the Northern Wind", ppm: 4.65, spell: 13439, source: "observed", trigger: hit}
+811: {name: "Axe of the Deep Woods", ppm: 1.9, spell: 18104, source: "EV-0146", trigger: hit}
+869: {name: "Dazzling Longsword", ppm: 2.75, spell: 13752, source: "EV-0136", trigger: hit}
+870: {name: "Fiery War Axe", ppm: 0.95, spell: 18796, source: "EV-0136", trigger: hit}
+871: {name: "Flurry Axe", ppm: 1.75, spell: 18797, source: "observed", trigger: hit}
+899: {name: "Venom Web Fang", ppm: 1.1, spell: 18077, source: "observed", trigger: hit}
+934: {name: "Stalvan's Reaper", ppm: 1.25, spell: 13524, source: "EV-0136", trigger: hit}
+937: {name: "Black Duskwood Staff", ppm: 1.05, spell: 18138, source: "EV-0136", trigger: hit}
+942: {name: "Freezing Band", chance: 0.01, spell: 18799, source: "client data", trigger: struck, buff: 18798}
+1204: {name: "The Green Tower", chance: 0.01, spell: 18097, source: "client data", trigger: struck, buff: 17154}
+1263: {name: "Brain Hacker", ppm: 0.95, spell: 17148, source: "EV-0132", trigger: hit}
+1265: {name: "Scorpion Sting", ppm: 0.95, spell: 18208, source: "EV-0136", trigger: hit}
+1318: {name: "Night Reaver", ppm: 1.7, spell: 13480, source: "observed", trigger: hit}
+1481: {name: "Grimclaw", ppm: 2, spell: 1292158, source: "EV-0136", trigger: hit}
+1482: {name: "Shadowfang", ppm: 1.95, spell: 1292158, source: "observed", trigger: hit}
+1726: {name: "Poison-tipped Bone Spear", ppm: 0.85, spell: 16401, source: "observed", trigger: hit}
+1727: {name: "Sword of Decay", ppm: 1.05, spell: 13528, source: "EV-0136", trigger: hit}
+1979: {name: "Wall of the Dead", chance: 0.03, spell: 19409, source: "client data", trigger: struck, buff: 18828}
+1982: {name: "Nightblade", ppm: 1.95, spell: 18211, source: "EV-0136", trigger: hit}
+2000: {name: "Archeus", ppm: 0.95, spell: 18091, source: "observed", trigger: hit}
+2099: {name: "Dwarven Hand Cannon", ppm: 4, spell: 29639, source: "observed", trigger: hit}
+2163: {name: "Shadowblade", ppm: 1, spell: 18138, source: "observed", trigger: hit}
+2164: {name: "Gut Ripper", ppm: 1.5, spell: 18107, source: "EV-0136", trigger: hit}
+2243: {name: "Hand of Edward the Odd", ppm: 1, spell: 18803, source: "EV-0234", trigger: hit}
+2256: {name: "Skeletal Club", ppm: 0.95, spell: 13440, source: "observed", trigger: hit}
+2291: {name: "Kang the Decapitator", ppm: 1, spell: 17153, source: "EV-0136", trigger: hit}
+2299: {name: "Burning War Axe", ppm: 0.95, spell: 18199, source: "EV-0136", trigger: hit}
+2824: {name: "Hurricane", chance: 1, spell: 1316319, source: "client data", trigger: hit, buff: 29502}
+2825: {name: "Bow of Searing Arrows", ppm: 4.9, spell: 29638, source: "EV-0136", trigger: hit}
+2912: {name: "Claw of the Shadowmancer", ppm: 1, spell: 16409, source: "EV-0136", trigger: hit}
+2915: {name: "Taran Icebreaker", ppm: 1, spell: 16415, source: "EV-0136", trigger: hit}
+2942: {name: "Iron Knuckles", ppm: 1.95, spell: 13491, source: "EV-0136", trigger: hit}
+3078: {name: "Naga Heartpiercer", ppm: 2.1, spell: 1292647, source: "observed", trigger: hit}
+3194: {name: "Black Malice", ppm: 1.95, spell: 1292155, source: "observed", trigger: hit}
+3336: {name: "Flesh Piercer", ppm: 0.95, spell: 18078, source: "observed", trigger: hit}
+3822: {name: "Runic Darkblade", ppm: 2, spell: 16409, source: "observed", trigger: hit}
+4090: {name: "Mug O' Hurt", ppm: 2.15, spell: 13496, source: "EV-0183", trigger: hit}
+4446: {name: "Blackvenom Blade", ppm: 3.9, spell: 13518, source: "observed", trigger: hit}
+4449: {name: "Naraxis' Fang", ppm: 2.1, spell: 16400, source: "observed", trigger: hit}
+5197: {name: "Cookie's Tenderizer", ppm: 1.95, spell: 1292008, source: "EV-0136", trigger: hit}
+5243: {name: "Firebelcher", ppm: 4.05, spell: 1291686, source: "EV-0136", trigger: hit}
+5752: {name: "Wyvern Tailspike", ppm: 2.1, spell: 16400, source: "observed", trigger: hit}
+5756: {name: "Sliverblade", ppm: 2, spell: 1293653, source: "EV-0136", trigger: hit}
+6220: {name: "Meteor Shard", ppm: 1.55, spell: 1292152, source: "EV-0119", trigger: hit}
+6469: {name: "Venomstrike", ppm: 1.85, spell: 29653, source: "observed", trigger: hit}
+6472: {name: "Stinging Viper", ppm: 1.75, spell: 1291663, source: "EV-0119", trigger: hit}
+6622: {name: "Sword of Zeal", ppm: 2, spell: 8191, source: "EV-0175", trigger: hit}
+6660: {name: "Julie's Dagger", ppm: 1, spell: 8348, source: "EV-0136", trigger: hit}
+6681: {name: "Thornspike", ppm: 3.1, spell: 1293183, source: "observed", trigger: hit}
+6738: {name: "Bleeding Crescent", ppm: 1, spell: 16403, source: "observed", trigger: hit}
+6831: {name: "Black Menace", ppm: 2, spell: 1293407, source: "EV-0136", trigger: hit}
+6904: {name: "Bite of Serra'kis", ppm: 1.45, spell: 8313, source: "EV-0119", trigger: hit}
+6909: {name: "Strike of the Hydra", ppm: 2, spell: 1292657, source: "observed", trigger: hit}
+6953: {name: "Verigan's Fist", ppm: 2.2, spell: 1322218, source: "EV-0136", trigger: hit}
+7284: {name: "Red Whelp Gloves", chance: 0.1, spell: 9233, source: "client data", trigger: hit, buff: 9057}
+7710: {name: "Loksey's Training Stick", ppm: 2, spell: 1293482, source: "EV-0136", trigger: hit}
+7717: {name: "Ravager", ppm: 1, spell: 9632, source: "EV-0119", trigger: hit}
+7726: {name: "Aegis of the Scarlet Commander", chance: 1, spell: 1293539, source: "client data", trigger: struck}
+7730: {name: "Cobalt Crusher", ppm: 2.1, spell: 18204, source: "observed", trigger: hit}
+7747: {name: "Vile Protector", chance: 0.05, spell: 7619, source: "client data", trigger: struck, buff: 1293421}
+7753: {name: "Bloodspiller", ppm: 0.9, spell: 18200, source: "EV-0136", trigger: hit}
+7939: {name: "Truesilver Breastplate", chance: 0.03, spell: 9778, source: "client data", trigger: struck, buff: 9777}
+7959: {name: "Blight", ppm: 1, spell: 9796, source: "EV-0234", trigger: hit}
+7961: {name: "Phantom Blade", ppm: 2, spell: 9806, source: "EV-0136", trigger: hit}
+8006: {name: "The Ziggler", ppm: 3.55, spell: 13482, source: "EV-0136", trigger: hit}
+8190: {name: "Hanzo Sword", ppm: 1, spell: 16405, source: "observed", trigger: hit}
+8223: {name: "Blade of the Basilisk", ppm: 1.05, spell: 10351, source: "observed", trigger: hit}
+8225: {name: "Tainted Pierce", ppm: 2.05, spell: 13530, source: "EV-0136", trigger: hit}
+8708: {name: "Hammer of Expertise", ppm: 1.85, spell: 1317432, source: "observed", trigger: hit}
+9372: {name: "Sul'thraze the Lasher", ppm: 1.45, spell: 1294430, source: "EV-0136", trigger: hit}
+9379: {name: "Sang'thraze the Deflector", ppm: 2.05, spell: 1294243, source: "EV-0136", trigger: hit}
+9412: {name: "Galgann's Fireblaster", ppm: 4, spell: 29644, source: "observed", trigger: hit}
+9418: {name: "Stoneslayer", ppm: 1.95, spell: 12731, source: "EV-0003", trigger: hit}
+9425: {name: "Pendulum of Doom", ppm: 1, spell: 10373, source: "EV-0136", trigger: hit}
+9446: {name: "Electrocutioner Leg", ppm: 3.95, spell: 1292851, source: "EV-0136", trigger: hit}
+9453: {name: "Toxic Revenger", ppm: 1.8, spell: 11790, source: "EV-0119", trigger: hit}
+9467: {name: "Gahz'rilla Fang", ppm: 2.05, spell: 3742, source: "EV-0136", trigger: hit}
+9475: {name: "Diabolic Skiver", ppm: 1.85, spell: 18206, source: "EV-0153", trigger: hit}
+9477: {name: "The Chief's Enforcer", ppm: 1, spell: 1294339, source: "EV-0136", trigger: hit}
+9478: {name: "Ripsaw", ppm: 2, spell: 1292573, source: "EV-0022", trigger: hit}
+9485: {name: "Vibroblade", ppm: 0.95, spell: 1293005, source: "observed", trigger: hit}
+9486: {name: "Supercharger Battle Axe", ppm: 2.1, spell: 13527, source: "EV-0136", trigger: hit}
+9639: {name: "The Hand of Antu'sul", ppm: 2, spell: 13532, source: "EV-0022", trigger: hit}
+9651: {name: "Gryphon Rider's Stormhammer", ppm: 1.9, spell: 18081, source: "EV-0136", trigger: hit}
+10567: {name: "Quillshooter", ppm: 2.85, spell: 29646, source: "observed", trigger: hit}
+10623: {name: "Winter's Bite", ppm: 3, spell: 13439, source: "EV-0186", trigger: hit}
+10626: {name: "Ragehammer", ppm: 2, spell: 12686, source: "EV-0186", trigger: hit}
+10627: {name: "Bludgeon of the Grinning Dog", ppm: 2.95, spell: 1300209, source: "observed", trigger: hit}
+10628: {name: "Deathblow", ppm: 1.95, spell: 1300185, source: "EV-0285", trigger: hit}
+10750: {name: "Lifeforce Dirk", ppm: 1.5, spell: 1300356, source: "EV-0003", trigger: hit}
+10758: {name: "X'caliboar", ppm: 1.95, spell: 1293787, source: "EV-0136", trigger: hit}
+10761: {name: "Coldrage Dagger", ppm: 2.95, spell: 1293790, source: "EV-0136", trigger: hit}
+10772: {name: "Glutton's Cleaver", ppm: 2, spell: 18075, source: "EV-0136", trigger: hit}
+10797: {name: "Firebreather", ppm: 2.05, spell: 16413, source: "EV-0136", trigger: hit}
+10803: {name: "Blade of the Wretched", ppm: 2, spell: 18088, source: "EV-0136", trigger: hit}
+10804: {name: "Fist of the Damned", ppm: 3.05, spell: 18084, source: "EV-0136", trigger: hit}
+10805: {name: "Eater of the Dead", ppm: 1.8, spell: 1299869, source: "EV-0136", trigger: hit}
+10847: {name: "Dragon's Call", ppm: 4.5, spell: 13049, source: "EV-0021", trigger: hit}
+11086: {name: "Jang'thraze the Protector", ppm: 2.9, spell: 11657, source: "EV-0022", trigger: hit}
+11121: {name: "Darkwater Talwar", ppm: 2.95, spell: 16408, source: "EV-0136", trigger: hit}
+11635: {name: "Hookfang Shanker", ppm: 1.95, spell: 13526, source: "observed", trigger: hit}
+11744: {name: "Bloodfist", ppm: 3.2, spell: 16433, source: "EV-0003", trigger: hit}
+11803: {name: "Force of Magma", ppm: 2, spell: 18086, source: "EV-0003", trigger: hit}
+11809: {name: "Flame Wrath", ppm: 1.9, spell: 16559, source: "EV-0136", trigger: hit}
+11810: {name: "Force of Will", chance: 0.06, spell: 15594, source: "client data", trigger: struck, buff: 15595}
+11816: {name: "Angerforge's Battle Axe", ppm: 2, spell: 1300783, source: "EV-0153", trigger: hit}
+11817: {name: "Lord General's Sword", ppm: 2, spell: 15602, source: "EV-0136", trigger: hit}
+11861: {name: "Girdle of Reprisal", chance: 0.01, spell: 7617, source: "client data", trigger: struck, buff: 16783}
+11902: {name: "Linken's Sword of Mastery", ppm: 1.95, spell: 18089, source: "observed", trigger: hit}
+11920: {name: "Wraith Scythe", ppm: 3.8, spell: 16414, source: "EV-0153", trigger: hit}
+12463: {name: "Drakefang Butcher", ppm: 1.5, spell: 14118, source: "EV-0003", trigger: hit}
+12469: {name: "Mutilator", ppm: 4.8, spell: 10370, source: "EV-0145", trigger: hit}
+12528: {name: "The Judge's Gavel", ppm: 1.05, spell: 56, source: "observed", trigger: hit}
+12531: {name: "Searing Needle", ppm: 2.8, spell: 16454, source: "observed", trigger: hit}
+12582: {name: "Keris of Zul'Serak", ppm: 1.7, spell: 16528, source: "EV-0003", trigger: hit}
+12583: {name: "Blackhand Doomsaw", ppm: 1, spell: 16549, source: "EV-0178", trigger: hit}
+12590: {name: "Felstriker", ppm: 0.5, spell: 16551, source: "EV-0136", trigger: hit}
+12592: {name: "Blackblade of Shahram", ppm: 1, spell: 16602, source: "EV-0125", trigger: hit}
+12621: {name: "Demonfork", ppm: 3.25, spell: 16603, source: "observed", trigger: hit}
+12631: {name: "Fiery Plate Gauntlets", chance: 1, spell: 7721, source: "client data", trigger: hit, buff: 7714}
+12632: {name: "Storm Gauntlets", chance: 1, spell: 16615, source: "client data", trigger: hit, buff: 16614}
+12777: {name: "Blazing Rapier", ppm: 1, spell: 16898, source: "client data", trigger: hit}
+12790: {name: "Arcanite Champion", ppm: 1, spell: 16916, source: "client data", trigger: hit}
+12791: {name: "Barman Shanker", ppm: 1.95, spell: 1300787, source: "observed", trigger: hit}
+12792: {name: "Volcanic Hammer", ppm: 0.5, spell: 18082, source: "observed", trigger: hit}
+12794: {name: "Masterwork Stormhammer", ppm: 1, spell: 16921, source: "observed", trigger: hit}
+12795: {name: "Blood Talon", ppm: 1, spell: 13318, source: "client data", trigger: hit}
+12797: {name: "Frostguard", ppm: 1, spell: 16927, source: "client data", trigger: hit}
+12798: {name: "Annihilator", ppm: 1, spell: 16928, source: "tbc-carryover", trigger: hit}
+12805: {name: "Orb of Fire", chance: 0.01, spell: 16982, source: "client data", trigger: hit, buff: 13441}
+12969: {name: "Seeping Willow", ppm: 2.1, spell: 17196, source: "observed", trigger: hit}
+12974: {name: "The Black Knight", ppm: 0.6, spell: 14106, source: "EV-0119", trigger: hit}
+12992: {name: "Searing Blade", ppm: 2, spell: 1299850, source: "EV-0136", trigger: hit}
+13016: {name: "Killmaim", ppm: 1, spell: 13318, source: "EV-0136", trigger: hit}
+13032: {name: "Sword of Corruption", ppm: 1, spell: 17510, source: "EV-0136", trigger: hit}
+13035: {name: "Serpent Slicer", ppm: 1, spell: 17511, source: "EV-0136", trigger: hit}
+13040: {name: "Heartseeking Crossbow", ppm: 2.7, spell: 29626, source: "EV-0119", trigger: hit}
+13051: {name: "Witchfury", ppm: 1, spell: 18214, source: "EV-0136", trigger: hit}
+13053: {name: "Doombringer", ppm: 0.75, spell: 18211, source: "client data", trigger: hit}
+13054: {name: "Grim Reaper", ppm: 1, spell: 14126, source: "EV-0136", trigger: hit}
+13057: {name: "Bloodpike", ppm: 0.9, spell: 18202, source: "observed", trigger: hit}
+13060: {name: "The Needler", ppm: 2.6, spell: 16405, source: "observed", trigger: hit}
+13146: {name: "Shell Launcher Shotgun", ppm: 3.75, spell: 29647, source: "observed", trigger: hit}
+13183: {name: "Venomspitter", ppm: 1.7, spell: 18203, source: "EV-0003", trigger: hit}
+13198: {name: "Hurd Smasher", ppm: 2, spell: 17308, source: "EV-0177", trigger: hit}
+13204: {name: "Bashguuder", ppm: 3, spell: 17315, source: "observed", trigger: hit}
+13218: {name: "Fang of the Crystal Spider", ppm: 1.05, spell: 17331, source: "observed", trigger: hit}
+13246: {name: "Argent Avenger", ppm: 1.05, spell: 17352, source: "EV-0126", trigger: hit}
+13285: {name: "The Blackrock Slicer", ppm: 1.95, spell: 17407, source: "EV-0136", trigger: hit}
+13286: {name: "Rivenspike", ppm: 1.95, spell: 17315, source: "observed", trigger: hit}
+13348: {name: "Demonshear", ppm: 1.1, spell: 17483, source: "EV-0003", trigger: hit}
+13361: {name: "Skullforge Reaver", ppm: 1.9, spell: 17484, source: "EV-0121", trigger: hit}
+13375: {name: "Crest of Retribution", chance: 1, spell: 17495, source: "client data", trigger: struck, buff: 17496}
+13393: {name: "Malown's Slam", ppm: 2, spell: 17500, source: "EV-0150", trigger: hit}
+13399: {name: "Gargoyle Shredder Talons", ppm: 2.05, spell: 1320824, source: "observed", trigger: hit}
+13401: {name: "The Cruel Hand of Timmy", ppm: 2.05, spell: 17505, source: "EV-0136", trigger: hit}
+13408: {name: "Soul Breaker", ppm: 1.85, spell: 17506, source: "observed", trigger: hit}
+13952: {name: "Iceblade Hacker", ppm: 2, spell: 1298416, source: "EV-0136", trigger: hit}
+13953: {name: "Silent Fang", ppm: 1.45, spell: 1293654, source: "observed", trigger: hit}
+13982: {name: "Warblade of Caer Darrow", chance: 1, spell: 1298500, source: "client data", trigger: hit, buff: 1298499}
+13983: {name: "Gravestone War Axe", ppm: 1.9, spell: 18289, source: "EV-0003", trigger: hit}
+13984: {name: "Darrowspike", ppm: 2, spell: 18276, source: "observed", trigger: hit}
+14024: {name: "Frightalon", ppm: 2, spell: 19755, source: "observed", trigger: hit}
+14145: {name: "Cursed Felblade", ppm: 2.05, spell: 18381, source: "EV-0136", trigger: hit}
+14487: {name: "Bonechill Hammer", ppm: 1.95, spell: 18276, source: "EV-0136", trigger: hit}
+14531: {name: "Frightskull Shaft", ppm: 3, spell: 18633, source: "observed", trigger: hit}
+14541: {name: "Barovian Family Sword", ppm: 1.9, spell: 18652, source: "EV-0179", trigger: hit}
+14555: {name: "Alcor's Sunrazor", ppm: 1.95, spell: 18833, source: "EV-0221", trigger: hit}
+14576: {name: "Ebon Hilt of Marduk", ppm: 1.95, spell: 18656, source: "EV-0234", trigger: hit}
+15418: {name: "Shimmering Platinum Warhammer", ppm: 2, spell: 19874, source: "observed", trigger: hit}
+15814: {name: "Hameya's Slayer", ppm: 1.05, spell: 16406, source: "observed", trigger: hit}
+15853: {name: "Windreaper", ppm: 2, spell: 20586, source: "observed", trigger: hit}
+17068: {name: "Deathbringer", ppm: 2, spell: 1305398, source: "observed", trigger: hit}
+17075: {name: "Vis'kag the Bloodletter", ppm: 0.95, spell: 1305394, source: "EV-0293", trigger: hit}
+17111: {name: "Blazefury Medallion", chance: 1, spell: 7711, source: "client data", trigger: hit, buff: 7712}
+17182: {name: "Sulfuras, Hand of Ragnaros", ppm: 0.7, spell: 21162, source: "client data", trigger: hit}
+17193: {name: "Sulfuron Hammer", ppm: 1, spell: 21159, source: "client data", trigger: hit}
+17223: {name: "Thunderstrike", ppm: 1.5, spell: 21179, source: "client data", trigger: hit}
+17705: {name: "Thrash Blade", ppm: 1, spell: 21919, source: "EV-0022", trigger: hit}
+17730: {name: "Gatorbite Axe", ppm: 1.2, spell: 21949, source: "EV-0003", trigger: hit}
+17738: {name: "Claw of Celebras", ppm: 2.05, spell: 21952, source: "observed", trigger: hit}
+17752: {name: "Satyr's Lash", ppm: 1.95, spell: 1292155, source: "observed", trigger: hit}
+17753: {name: "Verdant Keeper's Aim", ppm: 3.5, spell: 29655, source: "EV-0003", trigger: hit}
+17766: {name: "Princess Theradras' Scepter", ppm: 1.8, spell: 21961, source: "EV-0003", trigger: hit}
+17774: {name: "Mark of the Chosen", chance: 0.02, buff: 21970, source: "tooltip", trigger: struck}
+17943: {name: "Fist of Stone", ppm: 3.2, spell: 1294794, source: "EV-0003", trigger: hit}
+18202: {name: "Eskhandar's Left Claw", ppm: 2.1, spell: 22639, source: "observed", trigger: hit}
+18203: {name: "Eskhandar's Right Claw", ppm: 1.5, spell: 22640, source: "EV-0293", trigger: hit}
+18324: {name: "Waveslicer", ppm: 1.95, spell: 1302166, source: "EV-0136", trigger: hit}
+18348: {name: "Quel'Serrar", ppm: 2, spell: 22850, source: "EV-0298", trigger: hit}
+18383: {name: "Force Imbued Gauntlets", chance: 1, spell: 1302248, source: "client data", trigger: hit, buff: 1302247}
+18388: {name: "Stoneshatter", ppm: 1.7, spell: 1302279, source: "EV-0003", trigger: hit}
+18483: {name: "Mana Channeling Wand", ppm: 4.15, spell: 1302348, source: "EV-0136", trigger: hit}
+18498: {name: "Hedgecutter", ppm: 2.05, spell: 1302344, source: "EV-0183", trigger: hit}
+18538: {name: "Treant's Bane", ppm: 2.05, spell: 1302354, source: "EV-0271", trigger: hit}
+18825: {name: "Grand Marshal's Aegis", chance: 0.05, spell: 13959, source: "client data", trigger: struck, buff: 16782}
+18826: {name: "High Warlord's Shield Wall", chance: 0.05, spell: 13959, source: "client data", trigger: struck, buff: 16782}
+19099: {name: "Glacial Blade", ppm: 1.35, spell: 18398, source: "EV-0183", trigger: hit}
+19100: {name: "Electrified Dagger", ppm: 1.35, spell: 23592, source: "observed", trigger: hit}
+19169: {name: "Nightfall", ppm: 2, spell: 23605, source: "client data", trigger: hit}
+19170: {name: "Ebon Hand", ppm: 0.4, spell: 18211, source: "client data", trigger: hit}
+19287: {name: "Darkmoon Card", ppm: 2, spell: 23689, source: "vanilla-carryover", trigger: hit}
+19288: {name: "Darkmoon Card: Blue Dragon", chance: 0.03, spell: 23688, source: "client data", trigger: spell, buff: 23684}
+19289: {name: "Darkmoon Card: Maelstrom", ppm: 1, spell: 23686, source: "client data", trigger: hit, buff: 23687}
+19323: {name: "The Unstoppable Force", ppm: 1.05, spell: 23454, source: "observed", trigger: hit}
+19324: {name: "The Lobotomizer", ppm: 0.5, spell: 1290950, source: "EV-0177", trigger: hit}
+21190: {name: "Wrath of Cenarius", chance: 0.05, spell: 25906, source: "client data", trigger: spell, buff: 25907}
+22321: {name: "Heart of Wyrmthalak", ppm: 1.95, spell: 27656, source: "client data", trigger: hit, buff: 27655}
+23004: {name: "Idol of Longevity", chance: 1, spell: 28847, source: "client data", trigger: spell}
+23005: {name: "Totem of Flowing Water", chance: 1, spell: 28849, source: "client data", trigger: spell}
+267369: {name: "Wolfsbane", ppm: 2.25, spell: 1282503, source: "EV-0136", trigger: hit}
+272591: {name: "Premier High Warlord's Shield Wall", chance: 0.05, spell: 13959, source: "client data", trigger: struck, buff: 16782}
+272838: {name: "Premier Grand Marshal's Aegis", chance: 0.05, spell: 13959, source: "client data", trigger: struck, buff: 16782}
+272999: {name: "Barbaric Crossbow", ppm: 3.05, spell: 1291551, source: "EV-0136", trigger: hit}
+273819: {name: "Boneslicer", ppm: 3.05, spell: 1292573, source: "EV-0136", trigger: hit}
+273841: {name: "Twilight Maul", ppm: 1.9, spell: 1292679, source: "observed", trigger: hit}
+274265: {name: "Brush Cutter", ppm: 2, spell: 1293518, source: "EV-0136", trigger: hit}
+274270: {name: "Weed Whacker", ppm: 1.1, spell: 1293568, source: "EV-0003", trigger: hit}
+274271: {name: "Deadhead Blade", ppm: 1.9, spell: 1293518, source: "observed", trigger: hit}
+274293: {name: "Spellsever Crossbow", ppm: 1, spell: 1293714, source: "EV-0136", trigger: hit}
+274425: {name: "White Obsidian Wand", ppm: 3.75, spell: 1294055, source: "EV-0119", trigger: hit}
+274484: {name: "Axe of Inevitable Ruin", ppm: 2.1, spell: 1294226, source: "EV-0136", trigger: hit}
+274603: {name: "Dreadfrost Saber", chance: 1, spell: 1294939, source: "client data", trigger: hit, buff: 1294940}
+274608: {name: "Maw of Min'loth", chance: 0.1, spell: 1295064, source: "client data", trigger: struck, buff: 1295065}
+274952: {name: "Jom-jom's Gabbar", ppm: 1.85, spell: 1295736, source: "observed", trigger: hit}
+274963: {name: "Rot-Covered Harpoon", ppm: 1.45, spell: 1295744, source: "EV-0122", trigger: hit}
+275439: {name: "Blunderflame Bone Bow", ppm: 1.95, spell: 1296730, source: "observed", trigger: hit}
+275441: {name: "Cremation Longbow", ppm: 2.3, spell: 1297921, source: "EV-0003", trigger: hit}
+276419: {name: "Lightcrest Hammer", ppm: 3.6, spell: 1299631, source: "EV-0003", trigger: hit}
+276742: {name: "Girdle of Extracted Answers", chance: 1, spell: 1308777, source: "client data", trigger: struck}
+278217: {name: "Wyr'raendor, the Rotcleaver", ppm: 2, spell: 1306622, source: "EV-0293", trigger: hit}
+278219: {name: "Featherstorm Longbow", ppm: 1.95, spell: 1306765, source: "observed", trigger: hit}
+278224: {name: "Yjn'raathma, Sword of the Still Wind", ppm: 2.05, spell: 1306933, source: "observed", trigger: hit}
+278461: {name: "Secare'alas, Edge of Shattering Skies", ppm: 3.1, spell: 1307696, source: "observed", trigger: hit}
+278476: {name: "Bark of the Scale", chance: 1, spell: 1307792, source: "client data", trigger: hit, buff: 1307791}
+278661: {name: "Hexcalibur", ppm: 2, spell: 1308843, source: "EV-0293", trigger: hit}
+279480: {name: "Bigger Rock on Bigger Stick", ppm: 1.5, spell: 1306816, source: "EV-0022", trigger: hit}
+279852: {name: "Rock on Stick", ppm: 1.85, spell: 1309967, source: "EV-0050", trigger: hit}
+279876: {name: "Plaguefang", ppm: 2, spell: 1309315, source: "EV-0153", trigger: hit}
+279895: {name: "Ironforge Greathammer", ppm: 2.95, spell: 1322295, source: "observed", trigger: hit}
+280206: {name: "Abysswalker Greathammer", ppm: 1.5, spell: 1307940, source: "EV-0286", trigger: hit}
+280207: {name: "Amalgamation Splitter", ppm: 2.1, spell: 1308463, source: "observed", trigger: hit}
+281665: {name: "Twilight Forgehammer", ppm: 2.95, spell: 1312176, source: "EV-0136", trigger: hit}
+282561: {name: "Siegebreaker's Blaster", ppm: 5.25, spell: 1314040, source: "observed", trigger: hit}
+282703: {name: "Needletooth's Needletooth", ppm: 4, spell: 1314305, source: "observed", trigger: hit}
+284386: {name: "Whipfang's Skinsearer", ppm: 0.85, spell: 1316039, source: "observed", trigger: hit}
+285102: {name: "Darkmist Dirk", ppm: 3.65, spell: 1317583, source: "observed", trigger: hit}
+285277: {name: "Satchel of Iron Bombs", chance: 1, spell: 1318069, source: "client data", trigger: hit, buff: 1318068}
+285278: {name: "Satchel of Dark Iron Bombs", chance: 1, spell: 1318123, source: "client data", trigger: hit, buff: 1318121}
+285332: {name: "Puncturing Spear", ppm: 2.45, spell: 1318250, source: "observed", trigger: hit}
+286430: {name: "Toofbreaker", ppm: 2, spell: 1320269, source: "EV-0136", trigger: hit}
+286650: {name: "Pyromancer's Baton", ppm: 1.95, spell: 1320925, source: "EV-0136", trigger: hit}
+287005: {name: "Sword of Dismemberment", ppm: 0.6, spell: 1324687, source: "EV-0024", trigger: hit}

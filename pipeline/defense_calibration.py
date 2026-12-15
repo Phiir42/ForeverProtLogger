@@ -7,6 +7,8 @@ import json
 from math import isfinite
 from pathlib import Path
 
+import _paths  # noqa: F401  (model/ on the import path)
+import item_effects
 import parse_combatlog as pc
 import reckoning_rate
 import redoubt_rate
@@ -14,10 +16,27 @@ import rotation_observations as ro
 
 SET = {275006, 287014, 275005, 287013, 287012}
 ROOT = Path(__file__).resolve().parents[1] / "inputs" / "auto"
-CACHE_VERSION = 5
+CACHE_VERSION = 7
 # 505 of 508 isolated blocks at least 1 s after a trigger healed, 0 of 129 earlier
 # blocks did (docs/parser-validation.md, Krol'dok Resolve cooldown).
 RESOLVE_ICD_MS = 1000
+# A worn item's proc from the known table (config/proc_rates.yaml) is counted against its trigger events while the
+# last COMBATANT_INFO shows the item worn. Events within this many ms of a counted proc are the same proc (a damage
+# and its aura, a heal and its buff).
+PROC_SAME_MS = 100
+PROC_EVENTS = {"SPELL_DAMAGE", "SPELL_MISSED", "SPELL_HEAL", "SPELL_ENERGIZE", "SPELL_AURA_APPLIED",
+               "SPELL_AURA_REFRESH", "SPELL_EXTRA_ATTACKS", "SPELL_CAST_SUCCESS"}
+# The harmful spells that roll a "spell" proc (item_effects.rates counts the same ones).
+PROC_SPELLS = ("Judgement", "Exorcism", "Hammer of Wrath", "Consecration")
+# A log rate replaces the prior once it rests on this many trigger events and procs (judgement; with 400 events at
+# a 5% chance the binomial error is 22% of the rate, under the 25% of an unvalidated rate).
+PROC_MIN_EVENTS, PROC_MIN_PROCS, PROC_PRIOR_WEIGHT = 400, 10, 20
+# A proc with an internal cooldown (constants.yaml struck_cooldowns) is counted only against trigger events while the
+# item is ready. A proc sooner than the cooldown less PROC_EARLY_S after the last one counts as early: early procs
+# mean the listed cooldown is too long (judgement: 1 s covers log timestamps and aura order).
+PROC_EARLY_S = 1.0
+# The kind of hit that struck you, for the struck procs' split by trigger (does a spell hit roll the proc?).
+STRUCK_KINDS = {"SWING_DAMAGE": "melee", "RANGE_DAMAGE": "ranged", "SPELL_PERIODIC_DAMAGE": "periodic"}
 # Ogre Dominance gains and refreshes after physical contact, including fully blocked
 # and absorbed swings (docs/parser-validation.md, Ogre Dominance triggers).
 OGRE_ICD_MS = 3000
@@ -56,20 +75,25 @@ def _potion_amount(sid, fields):
         return max(0, raw - over - absorbed)
 
 
-def scan(path, me):
+def scan(path, me, cooldowns=None):
+    """Counts for one log. cooldowns: {item id: internal cooldown in seconds} of worn procs."""
     counts = Counter()
     events = pc.iter_events(path, dict(bad_lines=0, events=Counter(), unexpected_layout=Counter()))
     # Logging can restart in the same file. No observations span that gap.
     for header, segment in groupby(events, key=lambda e: e.ev == "COMBAT_LOG_VERSION"):
         if not header:
-            _scan_segment(segment, me, counts)
+            _scan_segment(segment, me, counts, cooldowns or {})
     return counts
 
 
-def _scan_segment(events, me, counts):
+def _scan_segment(events, me, counts, cooldowns=None):
+    """Add one log segment's trials to counts: talent ranks and worn items from your COMBATANT_INFO records, the
+    defensive effects and item procs that followed incoming attacks (match_attacks), and health and mana from potions
+    used. cooldowns carries each effect's internal cooldown between segments."""
     effects = defaultdict(list)
     attacks, uses, potions, contacts = [], [], [], []
     ranks, pieces, known, coated = {}, 0, float("-inf"), False
+    worn, proc_ids, last_proc = {}, {}, {}
     weapon = None
     pool = None
     for e in events:
@@ -84,6 +108,13 @@ def _scan_segment(events, me, counts):
             known = e.t + 1800
             ranks = {n["node_id"]: n["rank"] for n in info["talents"]}
             pieces = len(SET.intersection(i["item_id"] for i in info["items"]))
+            table = item_effects.known_rates()
+            worn = {i["item_id"]: table[i["item_id"]] for i in info["items"] if i["item_id"] in table}
+            proc_ids = {sid: item for item, row in worn.items() for sid in (row.get("spell"), row.get("buff")) if sid}
+            for item in worn:
+                cd = (cooldowns or {}).get(item, (cooldowns or {}).get(str(item)))
+                if cd:
+                    worn[item] = dict(worn[item], cooldown=float(cd))
             main = next((i for i in info["items"] if i["slot"] == 16), None)
             weapon = main["item_id"] if main else None
             coated = bool(main and main["enchants"][1:2] == [25])
@@ -94,6 +125,8 @@ def _scan_segment(events, me, counts):
         _, maximum = ro._mana(e, me)
         if maximum and isfinite(maximum):
             pool = maximum
+        if worn and t <= known:
+            _count_procs(e, me, worn, proc_ids, last_proc, counts)
         if (v in ("ENCHANT_APPLIED", "ENCHANT_REMOVED") and e.dst == me and weapon
                 and len(e.row) >= 11 and e.row[9] == "Shadow Oil" and pc.int_or_none(e.row[10]) == weapon):
             coated = v == "ENCHANT_APPLIED"
@@ -175,6 +208,87 @@ def _scan_segment(events, me, counts):
     match_attacks(attacks, effects, counts, contacts)
 
 
+def _count_procs(e, me, worn, proc_ids, last_proc, counts):
+    """One event toward the worn items' proc rates: a trigger event for each item whose trigger it is, or a proc.
+    last_proc holds, by item, the ms of its last counted proc and, under "struck", the ms and kind of the last hit
+    that struck you; under ("pending", item) a struck proc logged before its hit waits for that hit's kind."""
+    v = e.ev
+    ms = round(e.t * 1000)
+    if e.src == me and e.spell_id in proc_ids and v in PROC_EVENTS:
+        item = proc_ids[e.spell_id]
+        before = last_proc.get(item)
+        if before is None or ms - before > PROC_SAME_MS:
+            last_proc[item] = ms
+            counts[f"proc_{item}"] += 1
+            row = worn.get(item, {})
+            cd = row.get("cooldown")
+            if cd and before is not None:
+                counts[f"proc_{item}_spaced"] += 1
+                if ms - before < (cd - PROC_EARLY_S) * 1000:
+                    counts[f"proc_{item}_early"] += 1
+            if row.get("trigger") == "struck":
+                hit = last_proc.get("struck")
+                if hit and 0 <= ms - hit[0] <= PROC_SAME_MS:
+                    counts[f"proc_{item}_by_{hit[1]}"] += 1
+                else:
+                    last_proc[("pending", item)] = ms
+        return
+    trigger = None
+    if e.src == me and e.dst != me and v in ("SWING_DAMAGE", "SPELL_DAMAGE"):
+        if v == "SWING_DAMAGE" or e.spell_name == "Holy Strike":
+            trigger = "hit"
+        elif e.spell_name and e.spell_name.startswith(PROC_SPELLS):
+            trigger = "spell"
+    elif e.dst == me and v in pc.DAMAGE_EVENTS and pc.is_hostile_npc(e.src, e.src_flags):
+        trigger = "struck"
+    if trigger is None or _amount(e.sfx, 0) is None:
+        return
+    kind = None
+    if trigger == "struck":
+        kind = STRUCK_KINDS.get(v, "spell")
+        last_proc["struck"] = (ms, kind)
+    for item, row in worn.items():
+        if row.get("trigger", "hit") != trigger:
+            continue
+        if kind:
+            pending = last_proc.pop(("pending", item), None)
+            if pending is not None and 0 <= ms - pending <= PROC_SAME_MS:
+                counts[f"proc_{item}_by_{kind}"] += 1
+                counts[f"proc_{item}_n"] += 1       # the hit that rolled the proc logged after it
+                counts[f"proc_{item}_n_{kind}"] += 1
+                continue
+        cd = row.get("cooldown")
+        before = last_proc.get(item)
+        if cd and before is not None and ms - before < cd * 1000:
+            continue                                # the item is cooling down: no roll
+        counts[f"proc_{item}_n"] += 1
+        if kind:
+            counts[f"proc_{item}_n_{kind}"] += 1
+
+
+def item_procs(items, counts):
+    """Replace a worn item's proc rate by the rate in your logs once PROC_MIN_EVENTS trigger events and
+    PROC_MIN_PROCS procs back it: the chance per trigger event, with PROC_PRIOR_WEIGHT events of the earlier rate as
+    a prior, and its binomial error."""
+    for section in ("equipped", "bags", "bank"):
+        for item in items.get(section) or []:
+            key = f"proc_{item.get('item_id')}"
+            n, hits = counts.get(key + "_n", 0), counts.get(key, 0)
+            if n < PROC_MIN_EVENTS or hits < PROC_MIN_PROCS:
+                continue
+            for e in item.get("effects") or []:
+                if (e.get("trigger") not in item_effects.PROC_TRIGGERS or e.get("kind") == "none"
+                        or e.get("rate_source") == "tooltip"):     # the game's own number stays
+                    continue
+                prior = e.get("chance")
+                if prior is None:
+                    prior = (e.get("ppm") or item_effects.DEFAULTS["hit_ppm"]) * 2.0 / 60   # a 2.0 s swing
+                p = (hits + PROC_PRIOR_WEIGHT * prior) / (n + PROC_PRIOR_WEIGHT)
+                e.update(chance=round(p, 5), ppm=None, rate_source="log",
+                         rate_sd=round((p * (1 - p) / n) ** 0.5 / p, 3) if p > 0 else 1.0,
+                         rate_note=f"{hits} procs in {n} trigger events in your logs")
+
+
 def _take_trigger(times, when):
     """Consume the most recent unused attack in the 60 ms attribution window."""
     i = bisect_right(times, when) - 1
@@ -203,6 +317,10 @@ def _ready(starts, t, cooldown):
 
 
 def match_attacks(attacks, effects, counts, contacts=()):
+    """Count proc trials and matches in counts for one session's incoming attacks. An attack within 60 ms of another
+    is skipped, because the effect it caused cannot be told apart. A trial matches when the effect occurs within 60
+    ms after the attack. Reckoning on a block, Shield Specialization, Krol'dok Resolve and Ogre Dominance trials are
+    split by whether their internal cooldown was over."""
     # Native timestamps have millisecond precision, including at the 60 ms boundary.
     attacks = sorted(attacks, key=lambda a: a[0])
     stamps = [round(a[0] * 1000) for a in attacks]
@@ -253,6 +371,9 @@ def match_attacks(attacks, effects, counts, contacts=()):
 
 
 def load(guid, root=ROOT):
+    """The cached defense.json for this character. An older cache version keeps its sessions under legacy_sessions,
+    out of the estimates until a rescan of the same log replaces them. Empty when the file is missing, unreadable or
+    another character's."""
     try:
         state = json.loads((root / "defense.json").read_text(encoding="utf8"))
         if state.get("guid") != guid:
@@ -260,7 +381,7 @@ def load(guid, root=ROOT):
         version = state.get("version")
         if version == CACHE_VERSION:
             return state
-        if version in (1, 2, 3, 4):
+        if version in (1, 2, 3, 4, 5, 6):
             # Original logs may be offline. Only a stable rescan can replace
             # these records or admit their counts into current estimates.
             legacy = state.get("legacy_sessions", {})
@@ -290,6 +411,7 @@ def satchel(items, counts):
 def apply(talents, values, items, counts):
     """Preserve the tooltip as a prior. A missed log match is not proof a guaranteed effect failed."""
     satchel(items, counts)
+    item_procs(items, counts)
     rank = talents.get("Reckoning", (0,))[0]
     red = talents.get("Redoubt", (0,))[0]
     updates = [("REDOUBT_PROC", "red", .1)] if red == 5 else []
@@ -318,7 +440,42 @@ def summarize(sessions):
     return history, rows
 
 
+def proc_report(counts, table=None):
+    """The worn items' procs in your logs against the rate the scores use: the item's tooltip or the known table."""
+    table = item_effects.known_rates() if table is None else table
+    items = sorted(int(k[5:-2]) for k in counts if k.startswith("proc_") and k.endswith("_n") and k[5:-2].isdigit())
+    if not items:
+        return []
+    lines = ["", "## Worn item procs", "",
+             "Trigger events are the item's own (your landed swings and Holy Strikes, your harmful spells, or hits "
+             "that struck you) while the item was worn and, for a proc with an internal cooldown, ready. "
+             "Expected procs use the rate in the table, a chance per event or procs a minute at a 2.0 s swing. "
+             "Early procs came sooner than the listed cooldown and would mean that cooldown is too long.", "",
+             "| Item | Trigger | Events | Procs | Rate | Table rate | Expected | Procs by hit | Early |",
+             "|---|---|---:|---:|---:|---:|---:|---|---:|"]
+    for item in items:
+        row = table.get(item) or {}
+        n, hits = counts.get(f"proc_{item}_n", 0), counts.get(f"proc_{item}", 0)
+        rate = row.get("chance") or (row["ppm"] * 2.0 / 60 if row.get("ppm") else None)
+        source = row.get("source") or "unknown"
+        prior = f"{rate:.2%} ({source})" if rate else "none"
+        expected = f"{n * rate:.1f}" if rate else ""
+        kinds = ", ".join(f"{k} {counts[f'proc_{item}_by_{k}']}/{counts.get(f'proc_{item}_n_{k}', 0)}"
+                          for k in ("melee", "ranged", "spell", "periodic") if counts.get(f"proc_{item}_n_{k}"))
+        early = f"{counts.get(f'proc_{item}_early', 0)} of {counts[f'proc_{item}_spaced']}" \
+            if counts.get(f"proc_{item}_spaced") else ""
+        lines.append(f"| {row.get('name', item)} ({item}) | {row.get('trigger', 'hit')} | {n} | {hits} | "
+                     f"{hits / n:.2%} | {prior} | {expected} | {kinds} | {early} |" if n else
+                     f"| {row.get('name', item)} ({item}) | {row.get('trigger', 'hit')} | 0 | {hits} | | {prior} | | | |")
+    lines += ["", f"A log rate replaces a table rate other than the tooltip's once it rests on {PROC_MIN_EVENTS} "
+              f"events and {PROC_MIN_PROCS} procs. Procs by hit give procs/events for each kind of hit that struck "
+              "you; a kind with events and no procs over many events does not roll the proc."]
+    return lines
+
+
 def report(counts, rows, pending=0):
+    """defense-validation.md: matched trials, eligible trials and rate for each defensive and item effect in counts,
+    then the estimate rows."""
     lines = ["# Defensive and item effects", "",
              "Talent ranks and equipment use the last player boss record for up to 30 minutes. "
              "Trials exclude attacks within 60 ms of another incoming attack. The block cooldowns are "
@@ -344,6 +501,7 @@ def report(counts, rows, pending=0):
         n = counts["outcomes"]
         lines += ["", f"Satchel of Potions had {n} unambiguous outcomes from {counts['uses']} uses. "
                   f"Mean net health {counts['health']/n:.1f}, gross mana {counts['mana']/n:.1f} per known outcome."]
+    lines += proc_report(counts)
     lines += ["", "## Later sessions compared with earlier rates", "",
               "| Session | Effect | Trials | Expected matches | Observed |", "|---|---|---:|---:|---:|"]
     lines += [f"| {date} | {key} | {n} | {expected:.1f} | {hits} |" for date, key, n, expected, hits in rows]
@@ -354,6 +512,8 @@ def report(counts, rows, pending=0):
 
 
 def refresh(cfg, root=ROOT):
+    """Scan every combat log whose size or modification time changed, then write defense.json and defense-
+    validation.md under root. A log that changes during its scan is left for the next refresh."""
     from build_item_scores import write_atomic
     guid = cfg["character"]["guid"]
     cached = load(guid, root)
@@ -366,7 +526,7 @@ def refresh(cfg, root=ROOT):
         stat = path.stat()
         fingerprint = [stat.st_size, stat.st_mtime_ns]
         if sessions.get(date, {}).get("fingerprint") != fingerprint:
-            counts = scan(path, guid)
+            counts = scan(path, guid, cfg.get("struck_cooldowns"))
             after = path.stat()
             if fingerprint == [after.st_size, after.st_mtime_ns]:
                 sessions[date] = dict(counts=counts, fingerprint=fingerprint)

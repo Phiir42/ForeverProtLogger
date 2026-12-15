@@ -4,8 +4,12 @@
 # zone id | creature id | name | lowest level | highest level | classification (0 ordinary, 1 elite, 2 rare elite) |
 # boss flag on Wowhead | health on the creature's Wowhead page (blank where the page was not read). Wowhead's health
 # is lower than the logs show for the same creatures (docs/parser-validation.md, "Projected dungeons"), so the
-# script scales it. Scholomance's bosses carry no flag on Wowhead and are named in BOSS_NAMES. Alcaz Prison and The
-# Shaper's Terrace list no creatures.
+# script scales it. Scholomance's bosses carry no flag on Wowhead and are named in BOSS_NAMES. The Shaper's Terrace
+# lists no creatures. Alcaz Prison's zone page (read 2026-12-15) lists its creatures without levels, health or boss
+# flags, so its levels are a judgement: the guides give 48 to 53 for the dungeon, and the boss drops' item levels run
+# 52 (Ca'zass, Wrex) to 55 (Blazeroar), about three above the boss in the other dungeons. Its bosses are flagged here
+# from the Wowhead and Icy Veins guides; Zarla Ober (255707, not on the zone page) is Blazeroar's first phase. Its ordinary creatures (Hawk, Black Dragon Whelp, Zombie Troll of Zum'rah)
+# are pets and quest summons and are left out.
 zone|id|name|min|max|cls|boss|hp
 1176|5648|Sandfury Shadowcaster|43|44|1|0|3741
 1176|5649|Sandfury Blood Drinker|44|45|1|0|5544
@@ -473,3 +477,21 @@ zone|id|name|min|max|cls|boss|hp
 2017|11054|Crimson Rifleman|60|60|0|0|3052
 2100|11783|Theradrim Shardling|46|46|0|0|
 2100|11789|Deep Borer|46|48|0|0|
+16620|255262|Alcaz Chaplain|49|51|1|0|
+16620|255267|Slavering Hound|49|50|1|0|
+16620|255271|Defias Truthfinder|49|51|1|0|
+16620|255276|Defias Mercenary|49|51|1|0|
+16620|255309|Defias Bounty Hunter|49|51|1|0|
+16620|255364|Renegade Conjurer|49|51|1|0|
+16620|255366|Molten Servitor|49|50|1|0|
+16620|255367|Frozen Servitor|49|50|1|0|
+16620|255369|Arcane Servitor|49|50|1|0|
+16620|255373|Strashaz Enchantress|49|50|1|0|
+16620|255377|Alcaz Jailer|49|51|1|0|
+16620|255995|Strashaz Soldier|49|50|1|0|
+16620|255997|Tidemistress Ca'zass|49|49|1|1|
+16620|255391|Overseer Wrex|49|49|1|1|
+16620|256236|The Questioner|50|50|1|1|
+16620|257016|Katerina the Cleaner|51|51|1|1|
+16620|255707|Zarla Ober|52|52|1|1|
+16620|255702|Blazeroar|52|52|1|1|

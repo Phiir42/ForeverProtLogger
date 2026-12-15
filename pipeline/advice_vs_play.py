@@ -19,7 +19,6 @@ import json
 import math
 import statistics
 from collections import Counter
-from pathlib import Path
 
 import _paths  # noqa: F401
 import pull_alternatives as pa
@@ -226,6 +225,9 @@ def groups(rows):
 
 
 def report(rows):
+    """Lines of advice-vs-play.md for the replayed rows: outcome by group with the advice pressed after your median
+    wait and at once, the measure that decided each pull, casts per pull against yours and the pulls where the advice
+    did worst on health."""
     yield "# The addon's advice against your recorded casts"
     yield ""
     yield (f"{len(rows)} recorded pulls, each replayed with your casts and with the Auto objective's order, same "
@@ -298,65 +300,33 @@ def report(rows):
 
 
 def main():
-    import fpl_export as fe
-    import rotation_cumulative
-    import sim_errors
+    import replay_experiment as rx
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--rotation-data", type=Path, help="The installed RotationData.lua whose orders are played")
-    parser.add_argument("--inputs", type=Path, help="A recorded export to replay")
-    parser.add_argument("--sv", type=Path, help="Intact SavedVariables matching the export or the template")
-    parser.add_argument("--template", type=Path, help="With --logs: an export whose snapshot is whole")
-    parser.add_argument("--logs", type=Path, nargs="+", help="Combat logs to replay with their COMBATANT_INFO sheets")
-    parser.add_argument("--runs", type=int, default=20, help="Trials per pull and way of playing")
-    parser.add_argument("--history", type=Path, default=Path(fe.REPO) / "inputs/auto/dungeon-history.json")
-    parser.add_argument("--rows", type=Path, nargs="+", required=True,
-                        help="With --inputs or --logs, the JSON file to write. Otherwise the row files to report on")
-    parser.add_argument("--out", type=Path, help="Write the report here instead of printing it")
+    rx.add_arguments(parser, "Trials per pull and way of playing")
     parser.add_argument("--chain", action="store_true",
                         help="With --inputs: play the run in order with mana carried between pulls instead")
     args = parser.parse_args()
-    if args.inputs or args.logs:
+    if args.inputs and args.chain:
         if not args.rotation_data or len(args.rows) != 1:
             parser.error("replaying needs --rotation-data and one --rows file")
-        consts = fe.load_constants()
-        sessions = rotation_cumulative.history_sessions(args.history, consts["character"]["guid"])
-        row_for = experiment_row(st.load_orders(args.rotation_data), args.runs)
-        if args.inputs and args.chain:
-            data = replay.gear.model_modes.load_inputs(args.inputs)
-            db = fe.load_sv(args.sv or data.get("saved_variables") or consts["paths"]["saved_variables"])
-            result = chain(data, db, consts, st.load_orders(args.rotation_data), args.runs, sessions=sessions)
-            result["name"] = args.inputs.stem
-            args.rows[0].write_text(json.dumps(dict(chain=result)), encoding="utf-8")
-            print(f"{result['pulls']} pulls in order written to {args.rows[0]}")
-            return
-        if args.inputs:
-            data = replay.gear.model_modes.load_inputs(args.inputs)
-            db = fe.load_sv(args.sv or data.get("saved_variables") or consts["paths"]["saved_variables"])
-            rows = sim_errors.pull_rows(data, db, consts, runs=args.runs, sessions=sessions, row_for=row_for)
-        else:
-            import log_sheet_replays as lsr
-            if not args.template:
-                parser.error("--logs needs --template")
-            data = replay.gear.model_modes.load_inputs(args.template)
-            db = fe.load_sv(args.sv or data.get("saved_variables") or consts["paths"]["saved_variables"])
-            zones = {r["zone"] for s in sessions.values() for r in s["rows"]}
-            template = lsr.Template(data, db, consts)
-            rows = []
-            for path in args.logs:
-                rows += lsr.log_rows(template, path, zones, sessions, args.runs, row_for=row_for)
-        args.rows[0].write_text(json.dumps(dict(runs=args.runs, rows=rows)), encoding="utf-8")
-        print(f"{len(rows)} pulls written to {args.rows[0]}")
+        consts, data, db = rx.load_export(args.inputs, args.sv)
+        result = chain(data, db, consts, st.load_orders(args.rotation_data), args.runs,
+                       sessions=rx.history(args.history, consts))
+        result["name"] = args.inputs.stem
+        args.rows[0].write_text(json.dumps(dict(chain=result)), encoding="utf-8")
+        print(f"{result['pulls']} pulls in order written to {args.rows[0]}")
         return
-    files = [json.loads(path.read_text(encoding="utf-8")) for path in args.rows]
+    if args.inputs or args.logs:
+        rows = rx.replay_rows(args, parser, lambda orders: experiment_row(orders, args.runs))
+        rx.write_rows(args.rows[0], args.runs, rows)
+        return
+    files = rx.read_files(args.rows)
     rows = st.unique([row for f in files for row in f.get("rows", ())])
     chains = [f["chain"] for f in files if "chain" in f]
     text = "\n".join(report(rows)) + "\n"
     if chains:
         text += "\n".join(chain_lines(chains)) + "\n"
-    if args.out:
-        args.out.write_text(text, encoding="utf-8")
-    else:
-        print(text)
+    rx.emit(text, args.out)
 
 
 if __name__ == "__main__":

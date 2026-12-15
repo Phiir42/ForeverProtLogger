@@ -99,6 +99,12 @@ usability checks and the mana recorder in `Pulls.lua` run as they do in game. Be
 such call; on those, the pull ran 236,900 lines and 877 KB on 10 December (`959516e`) and 449,011 lines and
 2,367 KB at 0.5.68.
 
+At 0.5.110 (15 December) the same scenarios ran 41,318, 56,806 and 393,167 lines and allocated 220, 441 and
+2,344 KB, so the features added since 0.5.69 left the per-minute cost where it was. The largest single item left in
+the pull is the mana recorder: its price reads allocate 548 KB of the pull's 2,344 KB in the mock, and its rows
+were 0.63 MB of the 6.9 MB save on 15 December. The save itself is the largest memory item: the client keeps all of
+it loaded, and 200 snapshots hold 5.7 MB of it.
+
 - A change to code that runs on every panel refresh or every frame (`RotationPanel.lua`, `RotationAdvice.lua`,
   `RotationProfile.lua`, `RotationButtons.lua`, the `OnUpdate` handlers) reports the pull scenario before and
   after in its pull request.
@@ -115,4 +121,3 @@ such call; on those, the pull ran 236,900 lines and 877 KB on 10 December (`9595
   by event for "Encounter trials" and "Dungeon alternatives". Moving the first group to the pull simulator
   changes results and needs its own comparison on recorded runs.
 - `CHANGELOG.md` entries before 0.5.8 run to several thousand characters each, longer than the rule above allows.
-- `pipeline/rotation_report.py` and `model/pull_sim.py` exceed 1,000 lines.

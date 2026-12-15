@@ -65,6 +65,8 @@ def linked_slots(slots, worn):
 
 
 def leaders(results):
+    """The results kept for the next step of the search: the BEAM_PER_GOAL best distinct plans for each goal. Two
+    plans that swap the same items between paired slots count once."""
     keep = set()
     for goal in GOALS:
         ranked = sorted((i for i, (_, m) in enumerate(results) if goal in m),
@@ -161,7 +163,7 @@ def set_delta(worn, changes, data, assumptions):
                 notes.append(f"{name or sid} has an unknown set threshold outside the score.")
             elif low < n <= high:
                 # A partial record can supply the piece count while another supplies the stats.
-                values = max((mm.set_line_stats(line, resolve) for line in copies), key=len)
+                values = max((mm.set_line_stats(line, resolve, assumptions) for line in copies), key=len)
                 text = max((line["text"] for line in copies), key=len)
                 if gain:
                     stats.update(values)
@@ -187,6 +189,9 @@ def compare_copies(goal, plan, metrics, candidates):
 
 
 def best_plan(model, data, inputs, pulls, inventory):
+    """{the balanced (or damage) goal's plan, tested and excluded counts, objectives: each goal's plan, selected item
+    links}: the best swaps from the inventory for each goal in GOALS over the given pulls. A goal is left out when
+    the pulls cannot score it."""
     worn = {r["slot"]: r for r in data["items"].get("equipped") or []}
     # The character sheet excludes item uses. Each option's net stats include only the change in uses.
     uses = mm.plus(*(mm.use_effect_stats(item, inputs["ASSUMPTIONS"]) for item in worn.values()))
@@ -217,6 +222,9 @@ def best_plan(model, data, inputs, pulls, inventory):
         available.remove("mana")
 
     def evaluate(plans):
+        """Score each plan (a list of swaps) on every sample pull, grouped by the weapon it wields. Returns [(plan,
+        {goal: weighted percent change})] and counts the pulls where healing and absorbs cover all incoming damage
+        under covered_pulls."""
         groups = defaultdict(dict)
         for k, plan in enumerate(plans):
             bonus, _ = set_delta(worn, plan, data, inputs["ASSUMPTIONS"])
@@ -287,6 +295,8 @@ def mana_change(value):
 
 
 def describe(plan, metrics, worn, data, a, has_candidates, samples):
+    """Summary of a plan's metrics for the report and the addon: the percent changes in balanced score, time to death
+    and threat, the pulls with no net damage when any are, the slots swapped and the lines to show."""
     delta, ttd, tps = (metrics.get(key, 0) for key in ("balanced", "survival", "threat"))
     covered = metrics.get("covered_pulls", 0)
     values = dict(delta=delta, survival_pct=ttd)
@@ -322,7 +332,8 @@ def describe(plan, metrics, worn, data, a, has_candidates, samples):
             notes.extend(mm.unscored_caveats(new, old) + mm.unscored_caveats(old, new, lost=True))
             if mm.has_eye(new) != mm.has_eye(old):
                 notes.append(mm.eye_note(a.get("MURLOC_SHARE", 0.)))
-        if any(mm.use_effect_stats(item, a) for item in [*worn.values(), *(o["item"] for o in plan)]):
+        if any(mm.use_effect_stats(item, a) for item in [*worn.values(), *(o["item"] for o in plan)]
+               if item.get("use_effect")):
             notes.append("Use effect averaged over pulls")
         if sum(o["net"].get("Hit (1%)", 0) for o in plan) < 0 and not a["OWN_MISS"]:
             notes.append("Hit loss assumes no spare melee hit")

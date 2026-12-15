@@ -22,6 +22,7 @@ from unittest.mock import patch
 import checkout_paths  # noqa: F401  (pipeline/ and model/ on the import path)
 import fpl_export as fe
 import fpl_logs
+import item_effects
 import model_modes
 
 CONSTS = fe.load_constants()
@@ -622,9 +623,25 @@ class ItemRecord(unittest.TestCase):
         r = fe.item_record(whistle, CONSTS, {}, 48)
         self.assertNotIn("use_effect", r)
         self.assertEqual(r["unscored"], ["Use: Summons a tracking hound that will protect you for 3 min."])
+        self.assertEqual(r["effects"][0]["reason"], "summoned helper (damage unmeasured)")
 
-    def test_chance_on_hit_mana_and_buffs_count_at_the_assumed_rate(self):
-        rate = CONSTS["on_hit_procs_per_min"]
+    def test_a_proc_without_a_number_takes_the_items_known_forever_rate(self):
+        hammer = item_effects.with_known_rate(item_effects.parse("Chance on hit: Deal 112 Fire damage."), 8708)
+        self.assertEqual((hammer[0]["ppm"], hammer[0]["rate_source"]), (1.85, "observed"))
+        self.assertEqual(item_effects.rate_sd(hammer[0]), item_effects.RATE_SD["observed"])
+        flurry = item_effects.with_known_rate(
+            item_effects.parse("Chance on hit: Grants 1 extra attack on your next swing."), None, name="Flurry Axe")
+        self.assertEqual(flurry[0]["ppm"], 1.75)
+        unknown = item_effects.with_known_rate(item_effects.parse("Chance on hit: Deal 5 Fire damage."), 1)
+        self.assertEqual((unknown[0]["rate_source"], item_effects.rate_sd(unknown[0])), ("default", 0.46))
+        marked = item_effects.with_known_rate(item_effects.parse(
+            "Equip: Has a 2% chance when struck in combat of increasing all stats by 21 for 1 min."), 17774)
+        self.assertEqual((marked[0]["rate_source"], item_effects.rate_sd(marked[0])), ("tooltip", 0.0))
+        self.assertEqual(item_effects.parse("Chance on hit: Haste. (Approximately 3 procs per minute)"), [])
+        mana = item_effects.parse("Chance on hit: Restore 30 mana. (Approximately 3 procs per minute)")
+        self.assertEqual((mana[0]["ppm"], mana[0]["rate_source"]), (3.0, "wowhead"))
+
+    def test_chance_on_hit_effects_are_read_as_effects(self):
         fist = dict(name="Fist of Stone", item_id=1, slot=16, equip_loc="INVTYPE_WEAPON", **{"class": "Weapon"},
                     subclass="One-Handed Maces", req_level=40, stats={"ITEM_MOD_STAMINA_SHORT": 5},
                     tooltip=[dict(l="Fist of Stone"), dict(l="Equip: Restores 2 mana per 5 sec."),
@@ -633,14 +650,40 @@ class ItemRecord(unittest.TestCase):
                              dict(l="Chance on hit: Increases attack power by 84 for 10 sec."),
                              dict(l="Chance on hit: Wounds the target for 70 Physical damage.")])
         r = fe.item_record(fist, CONSTS, {}, 48)
-        self.assertAlmostEqual(r["stats"]["MP5"], 2 + 32 * rate * 5 / 60, places=3)
-        self.assertAlmostEqual(r["stats"]["Attack power"], 84 * (1 - math.exp(-rate * 10 / 60)), places=3)
-        self.assertEqual(len(r["procs"]), 2)
-        self.assertEqual(r["unscored"], ["Chance on hit: Wounds the target for 70 Physical damage."])
+        self.assertEqual(r["stats"]["MP5"], 2)               # the procs count per encounter, not in the stats
+        self.assertEqual([e["kind"] for e in r["effects"]], ["mana", "stats", "damage"])
+        self.assertEqual(r["effects"][0]["vs"], {"Earth Elemental": 3.0, "Golem": 3.0, "Titan-forged": 3.0})
+        self.assertEqual(len(r["procs"]), 3)                  # no chance given: the default rate is assumed
+        self.assertEqual(r["unscored"], [])
         self.assertIn("Assumed proc rate: restore 32 mana. Restores 3 times as mu…", model_modes.unscored_caveats(r))
-        self.assertEqual(fe.on_hit_stats("Chance on hit: Increases your chance to Parry attacks by 2% for 9 sec.",
-                                         rate), {"Parry (1%)": 2 * (1 - math.exp(-rate * 9 / 60))})
-        self.assertEqual(fe.on_hit_stats("Chance on hit: Increases attack power by 84 for 10 sec.", 0), {})
+        a = {"PULL_INTERVAL": 60}
+        self.assertEqual(model_modes.use_effect_stats(r, a), {})           # no encounter rates: nothing counted
+        rates = dict(item_effects.rates({}), hits=1.0, weapon_speed=2.4)
+        got = model_modes.use_effect_stats(r, dict(a, ITEM_RATES=rates))
+        per_s = 1.0 * item_effects.DEFAULTS["hit_ppm"] * 2.4 / 60   # the default rate a minute of hits at 2.4 s
+        self.assertAlmostEqual(got["MP5"], 32 * per_s * 5)
+        self.assertAlmostEqual(got["Attack power"], 84 * (1 - math.exp(-per_s * 10)))
+        self.assertGreater(got["Item physical damage per s"], 0)
+
+    def test_struck_stat_buff_counts_at_its_uptime(self):
+        text = "Equip: Has a 2% chance when struck in combat of increasing all stats by 21 for 1 min."
+        mark = dict(name="Mark of the Chosen", item_id=17774, slot=13, equip_loc="INVTYPE_TRINKET",
+                    **{"class": "Armor"}, subclass="Miscellaneous", req_level=39, stats={},
+                    tooltip=[dict(l="Mark of the Chosen"), dict(l=text)])
+        r = fe.item_record(mark, CONSTS, {}, 50)
+        self.assertEqual(r["unscored"], [])
+        (effect,) = r["effects"]
+        self.assertEqual(effect["cooldown_s"], 120)           # constants.yaml struck_cooldowns
+        self.assertEqual(effect["seconds"], 60)
+        self.assertEqual(set(effect["stats"]), {"Strength", "Agility", "Stamina", "Intellect", "Spirit"})
+        # 1 landed swing a second: 0.02 procs a second, up 0.02 x 60 / (1 + 0.02 x 120) of combat
+        rates = dict(item_effects.rates({}), struck=1.0)
+        got = model_modes.use_effect_stats(r, {"PULL_INTERVAL": 60, "ITEM_RATES": rates})
+        self.assertAlmostEqual(got["Stamina"], 21 * 1.2 / 3.4)
+        self.assertAlmostEqual(item_effects.uptime(dict(effect, cooldown_s=0), rates), 1 - math.exp(-0.02 * 60))
+        # 2 enemies at 2 s, defense 250 against level 50 (miss 5%), dodge 6%, parry 5%, a quarter from behind
+        inputs = dict(CHAR=dict(DEF=250, DODGE=6, PARRY=5), FIGHT=dict(N_MOBS=2, MOB_SPEED=2.0, MOB_LVL=50, BEHIND=.25))
+        self.assertAlmostEqual(item_effects.rates(inputs)["struck"], 1.0 * (.75 * .84 + .25 * .95))
 
     def test_pull_interval_is_the_pace_within_each_log(self):
         pulls = [dict(log="a", t_start=0), dict(log="a", t_start=60), dict(log="a", t_start=60),

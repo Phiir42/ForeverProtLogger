@@ -12,6 +12,8 @@ from fpl_sv import as_list, load_sv, observed_spell_ids, restore_slimmed, snapsh
 
 
 def native(paths, player):
+    """From the combat logs: the player's (time, mana, maximum) readings, the times of anything that changes mana,
+    and {spell ID: cast times}."""
     readings, changes, casts = [], [], defaultdict(list)
     for path in paths:
         stats = dict(events=Counter(), unexpected_layout=Counter(), bad_lines=0)
@@ -31,6 +33,9 @@ def native(paths, player):
 
 
 def alignment(pull, casts):
+    """Seconds to add to the addon's pull clock to match the combat log, from casts that match one log cast of the
+    same spell (within 0.4 s, or 1.4 s for a coarse clock). None when there are no matches, when they disagree by
+    more than 0.1 s, or when one match alone is coarse or off by more than 0.1 s."""
     # Match unique successes of the same spell close to the addon's epoch.
     # Count paired casts at the same instant as one clock observation.
     coarse = pull.get("clock") != "anchored"
@@ -52,6 +57,9 @@ def alignment(pull, casts):
 
 
 def balance(t, readings, changes, cap=None):
+    """(status, mana) of the log's readings within 0.25 s of t. Mana is given only when the readings are steady and
+    no mana change falls in that window: 'bracketed' when readings fall on both sides of t, 'nearby' when one is
+    within 0.1 s."""
     # The cast block can still show pre-payment mana. Keep adjacent changes
     # out of both groups, including changes between the two stable readings.
     if bisect_right(changes, t + .25) != bisect_left(changes, t - .25):
@@ -125,6 +133,8 @@ def reserve_check(checks, mana):
 
 
 def compare(db, paths):
+    """Compare every mana probe the addon saved with the combat log's mana at the same moments, per spell and in
+    total, and collect the cast thresholds, reserves and recovery rows the report shows."""
     snaps = snapshots(db)
     restore_slimmed(db, snaps)
     totals, spells, conflicts = Counter(), defaultdict(Counter), []

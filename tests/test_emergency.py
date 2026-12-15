@@ -79,6 +79,8 @@ class EmergencyCues(unittest.TestCase):
     def test_cues_show_under_each_share(self):
         self.health(0.8)
         self.assertEqual(self.alpha("Templar's Bulwark"), 0)
+        self.health(0.65)
+        self.assertEqual(self.alpha("Templar's Bulwark"), 1)       # Bulwark at 70%
         self.health(0.45)
         self.assertEqual(self.alpha("Templar's Bulwark"), 1)
         self.assertEqual(self.alpha("Lay on Hands"), 0)

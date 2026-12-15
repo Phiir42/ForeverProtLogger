@@ -1,17 +1,17 @@
-"""The tooltip score module (ItemScores.lua) in the mock client: score lines, staleness checks, approximate
+"""The tooltip score modules (ItemEstimate.lua, ItemScores.lua) in the mock client: score lines, staleness checks, approximate
 estimates, equipped-item values and the cases that show no lines."""
-import os
 import unittest
 
-from harness import ADDON_DIR, Game
+from harness import ITEM_SCORE_FILES, Game
 
 
-ITEM_SCORES = os.path.join(ADDON_DIR, "ItemScores.lua")
 HEADER = "FPL upgrade score"
 BOSS = ("  Boss", "+1.2")
 STALE = "Not scored yet: the scores are older than this item."
 UNSAVED = "Not scored yet."
 HINT = "Hold Shift for details"
+WITHIN = ("Grey values with \u00b1 are within the error measured on dungeon runs predicted in advance:"
+          " no real difference")
 PRELUDE = """
 Enum.TooltipDataType = { Item = 0 }
 TooltipDataProcessor = {
@@ -34,7 +34,7 @@ def variant(link):
 
 class ItemScoresTest(unittest.TestCase):
     def setUp(self):
-        self.game = Game(addon_files=[ITEM_SCORES], prelude=PRELUDE).login()
+        self.game = Game(addon_files=ITEM_SCORE_FILES, prelude=PRELUDE).login()
         self.game.lua.execute("""
             TestTalents = { config_id = C_ClassTalents.GetActiveConfigID(), nodes = {} }
             for _, tree in ipairs(C_Traits.GetConfigInfo(TestTalents.config_id).treeIDs) do
@@ -98,6 +98,35 @@ class ItemScoresTest(unittest.TestCase):
         self.game.fire("PLAYER_LEVEL_UP", 49)
         self.assertNotIn(summary, [l for l, _ in self.render()])
 
+    def test_many_named_pulls_show_as_one_range_without_shift(self):
+        names = ["Boss A with adds", "Boss B with adds", "Boss C (other pulls)"]
+        self.cache.profiles = self.game.to_lua(
+            [dict(label=n, weights={"Stamina": 1}) for n in names]
+            + [dict(label=n, weights={"Stamina": 1}) for n in ("1 attacker", "2-4 attackers", "5+ attackers")])
+        stacks = [dict(label="at 0 Stamina stacks", value=1.0), dict(label="at 20 Stamina stacks", value=-2.0)]
+        self.cache["items"][variant(self.link)]["scores"] = self.game.to_lua([
+            dict(delta=d, slot=16, survival=s, scenarios=stacks)
+            for d, s in ((-35.8, -37.3), (-16.3, -22.8), (-24.4, -27.1), (-10.3, -24.9), (-26.3, -31.1),
+                         (-32.4, -36.4))])
+        summary = "In saved gear sets for threat, damage. Best modeled gains over sets without this copy (1.49%)."
+        details = ["Set line %d" % i for i in range(7)]
+        self.cache.loadouts = self.game.to_lua({variant(self.link): dict(summary=summary, details=details)})
+        lines = self.render()
+        at = lines.index((HEADER, "vs Sacrificial Sword"))
+        self.assertEqual(lines[at + 1:], [("  Boss pulls (3)", "-35.8 to -16.3"), ("  Single target", "-10.3"),
+                                          ("  2-4 mobs", "-26.3"), ("  5+ mobs", "-32.4"),
+                                          ("  Survival", "-37.3 to -22.8"),
+                                          ("In saved gear sets for threat, damage.", None), (HINT, None)])
+        self.shift(True)
+        lines = self.render()
+        self.assertIn(("  Boss A with adds", "-35.8  (survival -37.3)"), lines)
+        self.assertIn(("    At 20 Stamina stacks", "-12.3"), lines)       # pull sizes keep their scenario lines
+        self.assertNotIn(("    At 20 Stamina stacks", "-37.8"), lines)   # named rows do not
+        self.assertIn((summary, None), lines)
+        self.assertIn(("Set line 3", None), lines)
+        self.assertNotIn(("Set line 4", None), lines)
+        self.assertIn(("3 more saved sets: /fpl gear", None), lines)
+
     def test_a_set_can_use_a_variant_without_an_individual_swap(self):
         key = variant(self.link)
         self.cache["items"][key] = None
@@ -145,19 +174,49 @@ class ItemScoresTest(unittest.TestCase):
     def test_an_upgrade_draws_its_scenario_lines_under_the_pull_size(self):
         self.cache["items"][variant(self.link)]["scores"][1]["scenarios"] = self.game.to_lua(
             [dict(label="underwater (swim speed +33%)", value=4.66)])
+        self.assertNotIn("    Underwater (swim speed +33%)", [left for left, _ in self.render()])
+        self.shift(True)
         lines = self.render()
         at = lines.index(BOSS)
         self.assertEqual(lines[at + 1], ("    Underwater (swim speed +33%)", "+5.9"))
-        self.assertEqual(lines[at + 2][0], "  Pack")
+        self.assertEqual(lines[at + 2][0], "    Replaces Sacrificial Sword (slot 16)")
+        self.assertEqual(lines[at + 3][0], "  Pack")
 
     def test_conditional_totals_use_the_unrounded_base_independently(self):
         row = self.cache["items"][variant(self.link)]["scores"][1]
         row.delta = -1.24
         row.scenarios = self.game.to_lua([dict(label="underwater", value=0.67),
                                           dict(label="vs beasts", value=1.22)])
+        self.shift(True)
         lines = self.render()
         self.assertIn(("    Underwater", "-0.6"), lines)
         self.assertIn(("    vs beasts", "0.0"), lines)
+
+    def test_a_score_within_its_margin_shows_grey_with_the_margin(self):
+        rows = self.cache["items"][variant(self.link)]["scores"]
+        rows[1]["margin"] = 2.0
+        rows[2]["margin"] = 0.5
+        self.shift(False)
+        lines = self.render()
+        self.assertIn(("  Boss", "+1.2 \u00b12.0"), lines)
+        self.assertIn(("  Pack", "-0.8"), lines)               # outside its margin: unchanged
+        self.shift(True)
+        self.assertIn((WITHIN, None), self.render())
+        rows[1]["margin"] = 1.0
+        lines = self.render()
+        self.assertIn(BOSS, lines)
+        self.assertNotIn((WITHIN, None), lines)
+        rows[1]["margin"] = 2.0
+        self.assertIn(("  Boss", "+1.2 \u00b12.0 Candidate"), self.worn(16, shift=True))
+
+    def test_an_estimate_takes_its_margin_from_the_net_stat_change(self):
+        self.plain_belt("ITEM_MOD_STAMINA_SHORT")
+        for i in (1, 2):
+            self.cache.profiles[i].weight_errors = self.game.to_lua({"Stamina": 1.5})
+        lines = self.render("|Hitem:20111|h[Vendor belt]|h")
+        self.assertIn(("  Boss", "+9.0 \u00b113.5"), lines)    # 12 Stamina for 3 worn, 1.5 per point
+        self.cache.profiles[1].weight_errors = None              # a table without errors shows the plain value
+        self.assertIn(("  Boss", "+9.0"), self.render("|Hitem:20111|h[Vendor belt]|h"))
 
     def test_rows_compare_with_the_item_worn_now(self):
         g = self.game.G
@@ -198,6 +257,7 @@ class ItemScoresTest(unittest.TestCase):
         self.cache["equipped"][16]["scores"] = self.game.to_lua([
             dict(value=1.75, scenarios=[dict(label="underwater (swim speed -33%)", value=0.5)]), dict(value=1.0)])
         self.game.equip(16, None)
+        self.shift(True)
         lines = self.render()
         self.assertIn(("  Boss", "+3.0"), lines)
         self.assertIn(("    Underwater (swim speed -33%)", "+5.5"), lines)
@@ -205,10 +265,19 @@ class ItemScoresTest(unittest.TestCase):
     def test_survival_line_under_each_pull_size(self):
         scores = self.cache["items"][variant(self.link)]["scores"]
         scores[1]["survival"] = -2.04
+        # Without Shift: one survival line after all rows.
+        lines = self.render()
+        at = lines.index(BOSS)
+        self.assertEqual(lines[at + 1:at + 3], [("  Pack", "-0.8"), ("  Survival", "-2.0")])
+        scores[2]["survival"] = 3.0
+        self.assertIn(("  Survival", "-2.0 to +3.0"), self.render())
+        scores[2]["survival"] = None
+        self.shift(True)
         lines = self.render()
         at = lines.index(BOSS)
         self.assertEqual(lines[at + 1], ("    Survival", "-2.0"))
-        self.assertEqual(lines[at + 2][0], "  Pack")           # no survival part: no line
+        self.assertEqual(lines[at + 3][0], "  Pack")           # no survival part: no line
+        self.shift(False)
         # An estimate takes the survival weights and the worn item's own survival value.
         self.game.lua.execute("""
             C_Item.GetItemInfo = function(link)
@@ -224,10 +293,16 @@ class ItemScoresTest(unittest.TestCase):
                                                                  dict(value=20.0)])
         lines = self.render("|Hitem:20111|h[Uncached belt]|h")
         at = lines.index(("  Boss", "+22.0"))
+        self.assertEqual(lines[at + 1:at + 3], [("  Pack", "+22.0"), ("  Survival", "-3.0")])
+        self.shift(True)
+        lines = self.render("|Hitem:20111|h[Uncached belt]|h")
+        at = lines.index(("  Boss", "+22.0"))
         self.assertEqual(lines[at + 1], ("    Survival", "-3.0"))
         self.assertEqual(lines[at + 2], ("  Pack", "+22.0"))   # the worn item has no survival value there
         # A worn item's own value shows its survival part unsigned.
         lines = self.worn(6)
+        self.assertIn(("  Survival", "15"), lines)
+        lines = self.worn(6, shift=True)
         at = lines.index(("  Boss", "20"))
         self.assertEqual(lines[at + 1], ("    Survival", "15.0"))
 
@@ -374,6 +449,17 @@ class ItemScoresTest(unittest.TestCase):
             self.assertNotIn(("Not counted: " + effect, None), lines)
             self.assertEqual(float(dict(lines)["  Boss"]), base + 12)
 
+    def effect_profile(self, i, **rates):
+        base = dict(hits=1.0, spells=0.2, attacks=1.2, struck=1.0, blocks=0.3, weapon_speed=2.0, t_pull=40,
+                    interval=80, n_mobs=1)
+        self.cache.profiles[i].effect_rates = self.game.to_lua(dict(base, **rates))
+        self.cache.profiles[i].effect_weights = self.game.to_lua({
+            "Item physical damage per s": 0.5, "Item Holy damage per s": 0.6, "Item magic damage per s": 0.5,
+            "Use healing per s": 0.8, "Extra attack chance": 40})
+        self.cache.effect_defaults = self.game.to_lua(dict(hit_ppm=1.0, struck_chance=0.05, spell_chance=0.1,
+                                                           attack_chance=0.05, block_chance=1.0,
+                                                           heal_efficiency=0.6, buff_seconds=30))
+
     def test_chance_on_hit_mana_counts_at_the_assumed_rate(self):
         self.plain_belt("ITEM_MOD_STAMINA_SHORT")
         self.game.lua.execute("""
@@ -383,13 +469,53 @@ class ItemScoresTest(unittest.TestCase):
             self.cache.profiles[i].weights["MP5"] = 2
         link = "|Hitem:20111|h[Vendor belt]|h"
         lines = self.render(link, texts=["Vendor belt", "Chance on hit to restore 24 mana."])
-        self.assertIn(("Not counted: Chance on hit to restore 24 mana.", None), lines)
-        base = dict(lines)["  Boss"]
-        self.cache.on_hit_per_min = 1.35
+        base = dict(lines)["  Boss"]          # a table without effect rates counts the proc as nothing
+        self.shift(True)
+        self.assertIn(("Not counted: an item effect for Boss", None),
+                      self.render(link, texts=["Vendor belt", "Chance on hit to restore 24 mana."]))
+        self.shift(False)
+        self.effect_profile(1)
         lines = self.render(link, texts=["Vendor belt", "Chance on hit to restore 24 mana."])
         self.assertIn(("Assumed proc rate: restore 24 mana.", None), lines)
-        # 24 mana x 1.35 a minute x 5 / 60 = 2.7 MP5, worth 2 each
-        self.assertAlmostEqual(float(dict(lines)["  Boss"]) - float(base), 5.4, places=1)
+        # 1 landed hit a second at 1 proc a minute of 2.0 s swings: 1/30 procs a second; 24 x 5 / 30 = 4 MP5 x 2
+        self.assertAlmostEqual(float(dict(lines)["  Boss"]) - float(base), 8.0, places=1)
+
+    def test_struck_proc_counts_at_its_uptime(self):
+        self.plain_belt("ITEM_MOD_STAMINA_SHORT")
+        self.game.lua.execute("C_Item.GetItemStats = function() return {} end")
+        link = "|Hitem:17774|h[Mark]|h"
+        effect = "Equip: Has a 2% chance when struck in combat of increasing all stats by 21 for 1 min."
+        self.cache.profiles[1].weights["Agility"] = 0.5
+        self.effect_profile(1, struck=1.0)
+        self.cache.struck_cooldowns = self.game.to_lua({17774: 120})
+        lines = self.render(link, texts=["Mark", effect])
+        self.assertNotIn(("Not counted: " + effect, None), lines)
+        # 1 landed swing a second x 2% = 0.02 procs a second, 0.02 / (1 + 0.02 x 120) with the cooldown;
+        # up 60 x that of combat. 21 x uptime Stamina and Agility (weights 1 and 0.5), less the worn belt's 3.
+        self.assertAlmostEqual(float(dict(lines)["  Boss"]), 21 * 1.2 / 3.4 * 1.5 - 3, places=1)
+        # Pack has no rates in this table: the proc counts as nothing, and the row still shows.
+        self.assertEqual(dict(lines)["  Pack"], "-3.0")
+
+    def test_damage_heal_and_use_effects_count_through_the_channels(self):
+        self.plain_belt("ITEM_MOD_STAMINA_SHORT")
+        self.game.lua.execute("C_Item.GetItemStats = function() return {} end")
+        self.effect_profile(1)
+        link = "|Hitem:20200|h[Proc sword]|h"
+        lines = self.render(link, texts=["Proc sword", "Chance on hit: Deal 112 Fire damage."])
+        # 1/30 procs a second x 112 = 3.73 magic damage a second x 0.5
+        self.assertAlmostEqual(float(dict(lines)["  Boss"]), 112 / 30 * 0.5 - 3, places=1)
+        lines = self.render(link, texts=["Proc sword", "Equip: Chance on block to heal yourself for 40."])
+        # every block (0.3 a second) x 40 x 60% x 0.8
+        self.assertAlmostEqual(float(dict(lines)["  Boss"]), 0.3 * 40 * 0.6 * 0.8 - 3, places=1)
+        lines = self.render(link, texts=["Proc sword", "Use: Increases Stamina by 40 for 20 sec. (2 Min Cooldown)"])
+        # used in 80/120 of pulls, up 20 of 40 s
+        self.assertAlmostEqual(float(dict(lines)["  Boss"]), 40 * (80 / 120) * 0.5 - 3, places=1)
+        self.assertFalse(any((left or "").startswith("Assumed proc rate") for left, _ in lines))
+        # a known Forever rate for the item replaces the default: 3 procs a minute at 2.0 s
+        self.cache.proc_rates = self.game.to_lua({20200: dict(ppm=3, sd=0.05)})
+        lines = self.render(link, texts=["Proc sword", "Chance on hit: Deal 112 Fire damage."])
+        self.assertAlmostEqual(float(dict(lines)["  Boss"]), 112 * 0.1 * 0.5 - 3, places=1)
+        self.assertFalse(any((left or "").startswith("Assumed proc rate") for left, _ in lines))
 
     def test_two_hands_and_higher_level(self):
         self.game.lua.execute("""
@@ -449,9 +575,16 @@ class ItemScoresTest(unittest.TestCase):
         self.shift(True)
         self.assertIn(("Estimate from stats only", None), self.render(belt))
         self.shift(False)
+        # Nothing the scores read: the value of taking the worn belt off, with the stat named as not counted.
         self.game.lua.execute("C_Item.GetItemStats = function() return { ITEM_MOD_HIT_RATING_SHORT = 12 } end")
         lines = self.render(belt)
-        self.assertNotIn(("  Boss", "+9.0"), lines)
+        self.assertIn(("  Boss", "-3.0"), lines)
+        self.assertIn(("Not counted: ITEM_MOD_HIT_RATING_SHORT 12", None), lines)
+        self.assertNotIn((UNSAVED, None), lines)
+        # Stats the client hasn't loaded yet: no estimate.
+        self.game.lua.execute("C_Item.GetItemStats = function() return nil end")
+        lines = self.render(belt)
+        self.assertNotIn(("  Boss", "-3.0"), lines)
         self.assertIn((UNSAVED, None), lines)
         self.assertIn((HINT, None), lines)                             # the steps wait for Shift
         self.shift(True)
@@ -499,7 +632,8 @@ class ItemScoresTest(unittest.TestCase):
         worn["stats"] = self.game.to_lua(dict(Stamina=3))
 
     def test_item_saved_after_the_table_says_the_table_is_out_of_date(self):
-        self.plain_belt("ITEM_MOD_HIT_RATING_SHORT")               # no estimate: the hit rating isn't modeled
+        self.plain_belt("ITEM_MOD_HIT_RATING_SHORT")
+        self.game.lua.execute("C_Item.GetItemStats = function() return nil end")   # no estimate: stats not loaded
         trinket = "|Hitem:20111::::::::48:1486::11:::::::|h[Uncached belt]|h"
         self.cache["snapshot_id"] = 15
         self.cache["bank_time"] = 1000
@@ -601,10 +735,13 @@ class ItemScoresTest(unittest.TestCase):
         self.assertEqual(sum(left == VALUE for left, _ in lines), 1)
         self.assertNotIn(HEADER, [left for left, _ in lines])
         at = lines.index((VALUE, "equipped"))
-        self.assertEqual(lines[at + 1:at + 7], [("  Boss", "23"), ("    vs beasts (Beastslaying +6)", "+27.9"),
-                                                ("  Pack (2 pulls)", "9.8"), ("Best upgrade", None),
-                                                ("  Boss", "+1.2 Candidate"), (HINT, None)])
+        self.assertEqual(lines[at + 1:at + 5], [("  Boss", "23"), ("  Pack (2 pulls)", "9.8"),
+                                                ("Best upgrade (Boss)", "+1.2 Candidate"), (HINT, None)])
         lines = self.worn(16, shift=True)
+        at = lines.index((VALUE, "equipped"))
+        self.assertEqual(lines[at + 1:at + 6], [("  Boss", "23"), ("    vs beasts (Beastslaying +6)", "+27.9"),
+                                                ("  Pack (2 pulls)", "9.8"), ("Best upgrade", None),
+                                                ("  Boss", "+1.2 Candidate")])
         self.assertIn(("Zul'Farrak, level 47 combat", None), lines)
         self.assertEqual([left for left, _ in lines].count("Damage and speed counted against bare hands"), 1)
         self.assertIn(("Underwater: Swim speed increased by 33% (Pack)", None), lines)

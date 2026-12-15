@@ -1,5 +1,5 @@
 --[[
-    ForeverProtLogger v0.5.103
+    ForeverProtLogger v0.5.111
     ========================
     Records character snapshots and pull windows for the Protection
     Paladin stat-weight model (model/forever_prot_weights_model.py), samples threat
@@ -43,7 +43,7 @@
 local ADDON_NAME = ...
 ADDON_NAME = ADDON_NAME or "ForeverProtLogger"
 local ns = select(2, ...)                 -- the addon's private table, shared by its files
-local VERSION        = "0.5.103"
+local VERSION        = "0.5.111"
 local SCHEMA_VERSION = 3   -- 3: snapshot sections may be { same_as = id } (Snap.SHARED)
 
 local DB                                  -- = ForeverProtLoggerDB, set at PLAYER_LOGIN
@@ -351,18 +351,6 @@ function U.copy(v)
     local out = {}
     for k, x in pairs(v) do out[k] = U.copy(x) end
     return out
-end
-
--- Deep equality of plain values: the same keys and exactly equal leaves (no rounding, unlike U.json).
-function U.same(a, b)
-    if type(a) ~= "table" or type(b) ~= "table" then return a == b end
-    for k, x in pairs(a) do
-        if not U.same(x, b[k]) then return false end
-    end
-    for k in pairs(b) do
-        if a[k] == nil then return false end
-    end
-    return true
 end
 
 function U.hash(s)

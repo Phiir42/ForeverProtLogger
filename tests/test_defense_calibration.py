@@ -149,6 +149,48 @@ class DefenseEvidence(unittest.TestCase):
                  (1.02, stack.replace(PLAYER, ALLY, 1)), (2, hit), (2.01, resolve), (2.02, stack))
         self.assertEqual((c["resolve_n"], c["resolve"], c["stack_n"], c["stack"]), (2, 1, 2, 1))
 
+    def test_worn_item_procs_count_against_their_trigger_events(self):
+        table = {10763: dict(name="Test sword", ppm=2, spell=900, buff=901, trigger="hit")}
+        dmg = f"SPELL_DAMAGE,{PLAYER},{MOB},900,Test Proc,4,30,30,-1,4,0,0,0,nil,nil,nil"
+        aura = f"SPELL_AURA_APPLIED,{PLAYER},{PLAYER},901,Test Proc,4,BUFF"
+        with patch.object(dc.item_effects, "known_rates", return_value=table):
+            c = scan((0, INFO), (1, SWING), (1.01, dmg), (1.05, aura), (2, SWING), (3, SWING),
+                     (3.5, dmg.replace(PLAYER, ALLY, 1)))
+        self.assertEqual((c["proc_10763_n"], c["proc_10763"]), (3, 1))   # the aura 40 ms later is the same proc
+        effect = dict(trigger="hit", kind="damage", chance=None, ppm=2.0, rate_source="measured")
+        items = dict(equipped=[dict(item_id=10763, effects=[effect])])
+        dc.item_procs(items, Counter(proc_10763_n=100, proc_10763=10))
+        self.assertEqual(effect["rate_source"], "measured")              # too few events: the prior stays
+        dc.item_procs(items, Counter(proc_10763_n=1000, proc_10763=50))
+        self.assertEqual(effect["rate_source"], "log")
+        self.assertAlmostEqual(effect["chance"], (50 + 20 * 2 * 2 / 60) / 1020, places=5)
+        self.assertIsNone(effect["ppm"])
+        self.assertIn("50 procs in 1000", effect["rate_note"])
+
+    def test_struck_proc_counts_ready_hits_by_kind_and_flags_early_procs(self):
+        table = {10763: dict(name="Test mark", chance=0.02, buff=901, trigger="struck", source="tooltip")}
+        struck = f"SWING_DAMAGE,{MOB},{PLAYER},100,150,-1,1,nil,nil,nil,nil,nil,nil"
+        bolt = f"SPELL_DAMAGE,{MOB},{PLAYER},700,Bolt,4,30,30,-1,4,0,0,0,nil,nil,nil"
+        aura = f"SPELL_AURA_APPLIED,{PLAYER},{PLAYER},901,Test Mark,1,BUFF"
+        events = ((0, INFO), (1, struck), (2, struck), (2, aura),   # proc on a swing
+                  (3, struck), (5, bolt),                             # cooling down (10 s): no rolls
+                  (13, aura), (13.02, bolt),                          # proc logged before its spell hit
+                  (15, aura), (15.01, struck),                        # 2 s after the last: early
+                  (30, struck), (31, bolt))
+        with tempfile.TemporaryDirectory() as tmp, patch.object(dc.item_effects, "known_rates", return_value=table):
+            path = Path(tmp) / "events.txt"
+            path.write_text("".join(f"12/9/2026 22:00:{t:06.3f}-5  {event}\n" for t, event in events),
+                            encoding="utf8")
+            c = dc.scan(path, ME, {10763: 10})
+            lines = dc.proc_report(c, table)
+        self.assertEqual(c["proc_10763"], 3)
+        self.assertEqual(c["proc_10763_n"], 6)          # 1, 2, 13.02, 15.01, 30, 31 s
+        self.assertEqual((c["proc_10763_by_melee"], c["proc_10763_by_spell"]), (2, 1))
+        self.assertEqual((c["proc_10763_n_melee"], c["proc_10763_n_spell"]), (4, 2))
+        self.assertEqual((c["proc_10763_spaced"], c["proc_10763_early"]), (2, 1))
+        table_row = next(line for line in lines if line.startswith("| Test mark"))
+        self.assertIn("| 6 | 3 | 50.00% | 2.00% (tooltip) | 0.1 | melee 2/4, spell 1/2 | 1 of 2 |", table_row)
+
     def test_ogre_counts_contact_at_zero_damage_and_a_refresh_at_the_cap(self):
         info = INFO
         for item, replacement in zip((10763, 10711, 7718, 6125, 3844), sorted(dc.SET)):
@@ -187,7 +229,7 @@ class DefenseEvidence(unittest.TestCase):
                 refreshed = dc.refresh(cfg, root)
                 self.assertEqual(refreshed["counts"]["red_n"], 2)
                 self.assertEqual(refreshed["legacy_sessions"], {})
-                scanner.assert_called_once_with(path, ME)
+                scanner.assert_called_once_with(path, ME, None)
 
     def test_legacy_sessions_survive_missing_logs_until_stable_rescan(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -209,7 +251,7 @@ class DefenseEvidence(unittest.TestCase):
                 self.assertEqual(dc.load(OTHER, root), {})
                 logs.return_value = [path]
 
-                def growing_log(filename, guid):
+                def growing_log(filename, guid, cooldowns=None):
                     filename.write_text("appended", encoding="utf8")
                     return Counter(red_n=99)
 

@@ -16,6 +16,8 @@ def _comparisons(scores, profiles):
 
 
 def _row(item, cache, key_for):
+    """(verdict, comparison) for one bag item: whether a tested set wears it and why not, and its best score change
+    against worn gear for any profile. An item whose link has no known variant gets "Unknown variant"."""
     try:
         key = key_for(item.get("link"))
     except ValueError:
@@ -91,6 +93,8 @@ def contribution_text(cache, inventory, key_for):
 
 
 def copy_lines(copies):
+    """Markdown table of the best complete set for each goal with and without each saved copy of an item, and the loss
+    from removing it. Empty when copies is empty."""
     if not copies:
         return []
     rows = ["", "### Complete sets without one copy", "",

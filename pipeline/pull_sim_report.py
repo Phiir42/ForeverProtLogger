@@ -52,7 +52,7 @@ import replay_mana
 from replay_mana import WISDOM_JUDGED, own_wisdom_windows as own_wisdom_windows, recorded_mana_events
 import rotation_conditions
 import rotation_observations as observations
-import rotation_report
+import rotation_data
 import rotation_theory as theory
 from shieldsworn_respec import IRON_CREED_DR
 
@@ -185,8 +185,44 @@ def setup_for(ch, fight, formulas=True, *, timing_only=False):
                      seal_seconds=values["SEAL_DUR"],
                      grave_chance=ps.GRAVE_CHANCE if getattr(ch, "grave", False) else 0.0,
                      wisdom_seal_mana=wisdom.get("melee_mana") or 0.0,
-                     wisdom_judged_mana=wisdom.get("judgement_mana") or 0.0)
-    return setup, evidence
+                     wisdom_judged_mana=wisdom.get("judgement_mana") or 0.0,
+                     item_procs=worn_item_procs(getattr(ch, "snap", None), char.get("W_SPEED") or char["SPEED"]))
+    return with_saved_talents(setup, saved_ranks(getattr(ch, "snap", None))), evidence
+
+
+def saved_ranks(snap):
+    """{talent name: (rank, rank text)} for the snapshot's talents with a rank."""
+    nodes = ((snap or {}).get("talents") or {}).get("nodes") or ()
+    nodes = nodes.values() if isinstance(nodes, dict) else nodes
+    return {n["name"]: (n["rank"], n.get("desc_rank") or "") for n in nodes
+            if isinstance(n, dict) and n.get("name") and (n.get("rank") or 0) > 0}
+
+
+def with_saved_talents(setup, ranks):
+    """The setup with the saved ranks of the talents the event simulator takes as Setup fields (pull_rules.Setup):
+    Sacred Arbiter's Holy Strike damage, Shieldsworn (Holy Strike's cooldown shorter by the text's seconds, since
+    the spellbook gives the base one) and Sanctified Judgement's return (33% chance and 20% of the seal's cost per
+    rank, Wowhead /forever spell 1311074). Numbers come from the rank text where it has them."""
+    def number(text, pattern, default):
+        m = re.search(pattern, text)
+        return float(m[1]) if m else default
+
+    fields = {}
+    if "Sacred Arbiter" in ranks:
+        rank, text = ranks["Sacred Arbiter"]
+        fields["strike_damage"] = 1 + number(text, r"Holy Strike ability by (\d+)%", 20.0 * rank) / 100
+    if "Shieldsworn" in ranks and ps.STRIKE in setup.spells:
+        _, text = ranks["Shieldsworn"]
+        strike = setup.spells[ps.STRIKE]
+        seconds = number(text, r"cooldown of your Holy Strike ability by (\d+) sec", 4.0)
+        fields.update(shieldsworn=True, spells=dict(setup.spells, **{ps.STRIKE: replace(
+            strike, cooldown=max(strike.gcd, strike.cooldown - seconds))}))
+    if "Sanctified Judgement" in ranks:
+        rank, text = ranks["Sanctified Judgement"]
+        m = re.search(r"(\d+)% chance to return (\d+)%", text)
+        chance, share = (float(m[1]) / 100, float(m[2]) / 100) if m else (0.33 * rank, 0.20 * rank)
+        fields["judgement_return"] = (min(1.0, chance), min(1.0, share))
+    return replace(setup, **fields) if fields else setup
 
 
 def ground_ids(ch, setup):
@@ -555,6 +591,22 @@ def recorded_creed(snapshot, when):
     return ranks.get(IRON_CREED, 0)
 
 
+def worn_item_procs(snapshot, weapon_speed):
+    """ItemProc records for the procs on the worn items' tooltips (model/item_effects.py). Set bonus lines are left
+    to their own rules (Krol'dok Resolve, Ogre Dominance), and lines other code reads (EQUIP_LINES stats) give no
+    proc records anyway."""
+    import item_effects
+    effects = []
+    for it in gear.fe.as_list((snapshot or {}).get("equipped")):
+        if not isinstance(it, dict):
+            continue
+        for ln in gear.fe.as_list(it.get("tooltip")):
+            text = ln.get("l") if isinstance(ln, dict) else None
+            if isinstance(text, str) and "Set:" not in text and text.startswith(("Equip:", "Chance on hit")):
+                effects += item_effects.parse(text)
+    return ps.item_procs(effects, weapon_speed)
+
+
 def set_pieces(snapshot, config):
     if not snapshot or not config:
         return 0
@@ -710,7 +762,7 @@ def prepared_pulls(ch, data, db, consts, paths, formulas=True, *, damage_tail=0,
                     past[trace["zone"], level].update(damage=hit, amount=amount)
         # Your health is tracked on every pull. A pull in which a party member healed you gets the fitted
         # healer (incoming_healing.GROUP_HEALER); the advice ranks survival by the lowest health (pick).
-        encounter = replace(encounter, healer=incoming_healing.GROUP_HEALER if trace.get("party_heals") else None,
+        encounter = replace(encounter, healer=incoming_healing.healer_on(trace["start"]) if trace.get("party_heals") else None,
                             heal_per_second=encounter.heal_per_second or 0.0)
         health = native.get("health") or {}
         if health.get("max") and health.get("start") is not None:
@@ -943,7 +995,7 @@ def main():
             lines = advice_lines(result)
             if args.addon_data:
                 snap, _, _ = gear.saved_character(data, db, consts)
-                table = rotation_report.addon_data(result, consts, observations.spell_rules(snap))
+                table = rotation_data.addon_data(result, consts, observations.spell_rules(snap))
                 gear.write_atomic(Path(args.addon_data), "-- Generated locally by pipeline/pull_sim_report.py\n"
                                   "FPLRotationData = " + gear.lua(table) + "\n")
         else:

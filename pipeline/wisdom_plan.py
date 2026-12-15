@@ -222,6 +222,7 @@ def report(files):
 
 def main():
     import fpl_export as fe
+    import replay_experiment as rx
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--rotation-data", type=Path, help="The installed RotationData.lua whose orders are played")
     parser.add_argument("--inputs", type=Path, help="A recorded export to replay")
@@ -242,11 +243,8 @@ def main():
     if args.inputs:
         if not args.rotation_data or len(args.rows) != 1:
             parser.error("--inputs needs --rotation-data and one --rows file")
-        import rotation_cumulative
-        consts = fe.load_constants()
-        data = replay.gear.model_modes.load_inputs(args.inputs)
-        db = fe.load_sv(args.sv or data.get("saved_variables") or consts["paths"]["saved_variables"])
-        sessions = rotation_cumulative.history_sessions(args.history, consts["character"]["guid"])
+        consts, data, db = rx.load_export(args.inputs, args.sv)
+        sessions = rx.history(args.history, consts)
         result = chain(data, db, consts, st.load_orders(args.rotation_data), runs=args.runs, sessions=sessions,
                        reserve=args.reserve, rate=args.rate, finite=args.finite)
         if result:
@@ -254,15 +252,12 @@ def main():
         args.rows[0].write_text(json.dumps(dict(chains=[result])), encoding="utf-8")
         print(f"{args.inputs.name}: {result and result['pulls']} pulls written to {args.rows[0]}")
         return
-    files = [json.loads(path.read_text(encoding="utf-8")) for path in args.rows]
+    files = rx.read_files(args.rows)
     try:
         text = report(files)
     except ValueError as exc:
         parser.error(str(exc))
-    if args.out:
-        args.out.write_text(text, encoding="utf-8")
-    else:
-        print(text)
+    rx.emit(text, args.out)
 
 
 if __name__ == "__main__":

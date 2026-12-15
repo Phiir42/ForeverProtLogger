@@ -33,6 +33,14 @@ TAKEN_TOLERANCE = 0.02
 # formulas' 5 to 19% error against the logs (docs/parser-validation.md).
 VALUE_TOLERANCE = 0.01
 MAX_MOBS = 8
+# Enemy hit size before armor grows by this share of its log per level: the pooled level curve of
+# enemy_profiles.level_curve, 0.04637 on the 36 logs of 7 November to 15 December 2026 (enemy-scan.json of 15
+# December). A pull recorded when the character was lower stands for a pull at its current level with its
+# enemies' hits grown by the levels between (level_shift). Held out on 8 runs, the planner's mean error in damage
+# taken per second against the runs' own pulls went from -9.9% to +1.4% (2-4 attackers) and from -19.1% to -3.8%
+# (5+), and at Maraudon from -16% and -20% to +3% and +17% (docs/parser-validation.md, "First visits at level and
+# the healer's Prayer of Mending").
+HIT_PER_LEVEL = 0.046
 
 
 def band_of(row):
@@ -124,8 +132,8 @@ def weigh(sessions, level):
         for row in rows:
             if row["level"] + ABOVE + LEVEL_GAP >= reached and row["seconds"] > 0 and band_of(row):
                 out.append((weight, dict(row, session=key, level_offset=row["level"] - reached,
-                                         grave_base=bases.get(row.get("zone")), level_weight=weight,
-                                         behind_prior=behind.get(band_of(row)))))
+                                         level_shift=level - reached, grave_base=bases.get(row.get("zone")),
+                                         level_weight=weight, behind_prior=behind.get(band_of(row)))))
     return out
 
 
@@ -232,10 +240,11 @@ def pull_shape(row, start):
     shape = dict(seconds=row["seconds"], mobs=max(1, min(MAX_MOBS, round(alive(row)))),
                  start=min(1.0, fraction if fraction is not None else 1.0),
                  other_hits=tuple(map(tuple, row.get("other_hits", ()))))
+    shift = row.get("level_shift") or 0
     if "roster" in row:
-        shape["roster"] = row["roster"]
+        shape["roster"] = [lifted(e, shift) for e in row["roster"]] if shift > 0 else row["roster"]
     if row.get("grave_base"):
-        shape["grave_base"] = row["grave_base"]
+        shape["grave_base"] = row["grave_base"] + shift
     # Swings the simulation adds past the recorded ones, and recorded swings with no position, come from behind
     # at the pull's own share shrunk toward its band's (pull_rules.pull_behind).
     enemies = row.get("roster") or row.get("enemies") or ()
@@ -246,8 +255,32 @@ def pull_shape(row, start):
     return shape
 
 
-def summarize(weighted, level):
-    """Per band: the fight shapes to simulate and the enemy the formulas should use."""
+def lifted(enemy, shift):
+    """A recorded enemy as it would be `shift` levels higher: its level raised, and its melee and spell hits grown by
+    HIT_PER_LEVEL per level. Health and the group's hits on it stay, so it dies when it did in the log (the
+    character's and the group's damage grow with the enemies' health, as upcoming_dungeons assumes)."""
+    grow = math.exp(HIT_PER_LEVEL * shift)
+    out = dict(enemy, level=enemy["level"] + shift if enemy.get("level") else enemy.get("level"),
+               raw=enemy["raw"] * grow if enemy.get("raw") else enemy.get("raw"),
+               swing_bases=[b * grow if b else b for b in enemy.get("swing_bases", ())],
+               other=[(t, amount * grow, *rest) for t, amount, *rest in enemy.get("other", ())],
+               damage=enemy.get("damage", 0) * grow, peak=enemy.get("peak", 0) * grow)
+    if enemy.get("kind") and enemy["kind"].get("hit"):
+        out["kind"] = dict(enemy["kind"], hit=enemy["kind"]["hit"] * grow)
+    return out
+
+
+def near_levels(rows):
+    """The (weight, row) pairs whose level weight is within LEVEL_GAP levels of the highest among them."""
+    if not rows:
+        return []
+    floor = max(r.get("level_weight", w) for w, r in rows) * math.exp(-LEVEL_GAP / LEVEL_SCALE)
+    return [(w, r) for w, r in rows if r.get("level_weight", w) >= floor]
+
+
+def summarize(weighted, level, every_pull=None):
+    """Per band: the fight shapes to simulate and the enemy the formulas should use. every_pull True or False
+    overrides where the shapes come from (pipeline/holdout_runs.py compares the two)."""
     out = {}
     for band in BANDS:
         rows = [(w, r) for w, r in weighted if band_of(r) == band]
@@ -255,17 +288,23 @@ def summarize(weighted, level):
         if total < MIN_WEIGHT:
             continue
         start = weighted_median((r["mana"] / r["cap"], w) for w, r in rows if r.get("mana") is not None and r.get("cap"))
-        ordered = sorted(rows, key=lambda x: x[1]["seconds"])
-        shapes, seen, target = [], 0, total / (2 * SHAPES)
+        # Enemies hit harder each level, so the enemy comes only from pulls within LEVEL_GAP levels of the
+        # nearest recorded ones. Fight lengths and sizes use every pull, unless the pulls carry their enemies
+        # (a roster): a shape then plays its own enemies, so it comes from the near pulls too. Held out by run,
+        # shapes from every pull predicted 37 to 39% less damage taken per second than Maraudon's own pulls, and
+        # from the near pulls 16 to 20% less (docs/parser-validation.md, "Whole runs predicted before they were
+        # played").
+        near = near_levels(rows)
+        everywhere = not any("roster" in r for _, r in rows) if every_pull is None else every_pull
+        pool = rows if everywhere else near
+        pool_weight = sum(w for w, _ in pool)
+        ordered = sorted(pool, key=lambda x: x[1]["seconds"])
+        shapes, seen, target = [], 0, pool_weight / (2 * SHAPES)
         for w, r in ordered:          # systematic sample by duration, so each shape stands for equal weight
             seen += w
             while seen >= target and len(shapes) < SHAPES:
                 shapes.append(pull_shape(r, start))
-                target += total / SHAPES
-        # Enemies hit harder each level, so the enemy comes only from pulls within LEVEL_GAP levels of the
-        # nearest recorded ones. Fight lengths and sizes use every pull.
-        floor = max(r.get("level_weight", w) for w, r in rows) * math.exp(-LEVEL_GAP / LEVEL_SCALE)
-        near = [(w, r) for w, r in rows if r.get("level_weight", w) >= floor]
+                target += pool_weight / SHAPES
         swings = [(w, r) for w, r in near if r.get("swings")]
         mob_seconds = sum(w * alive(r) * r["seconds"] for w, r in swings)
         attempts = sum(w * r["swings"] for w, r in swings)
@@ -275,7 +314,8 @@ def summarize(weighted, level):
             mobs=max(1, min(MAX_MOBS, round(weighted_median((alive(r), w) for w, r in rows)))),
             start=start,
             fight=dict(MOB_LVL=level + weighted_median((r["level_offset"], w) for w, r in near),
-                       MOB_RAW_HIT=weighted_median((r.get("raw"), w) for w, r in near),
+                       MOB_RAW_HIT=weighted_median((r["raw"] * math.exp(HIT_PER_LEVEL * (r.get("level_shift") or 0)), w)
+                                                   for w, r in near if r.get("raw") is not None),
                        MOB_SPEED=mob_seconds / attempts if attempts else None))
     return out
 
@@ -446,6 +486,8 @@ def faults(best, without, actions, mana_per_second):
 
 
 def report(result):
+    """The "Orders from all recorded dungeon pulls" section: the weighting and level rules, the mana carried between
+    pulls and its value, the selection rule, then the projected dungeon lines."""
     lines = ["", "## Orders from all recorded dungeon pulls", "",
              f"{result['rows_used']} pulls from every log and the projected dungeons below, weighted by exp(-levels ago / {LEVEL_SCALE}); pulls whose "
              f"enemies were more than {LEVEL_GAP} levels below the character at the time are left out. The "

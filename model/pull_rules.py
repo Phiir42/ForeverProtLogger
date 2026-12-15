@@ -32,7 +32,18 @@ DIVINE_PROTECTION, DIVINE_SHIELD, PROTECTION = "Divine Protection", "Divine Shie
 # Instant spell, 1.5 / 3.5. Rank 4 tooltips change by 55 over 128 Holy power
 # at level 49. The two recorded rank 3 critical hits did 1.5 times normal damage.
 EXORCISM_COEFFICIENT = 3 / 7
-SEALS = (FURY, CRUSADER, WISDOM)
+# Seals never cast in the logs to 15 December (docs/parser-validation.md, "Seal of Light, Seal of Justice and
+# Blessing of Sacrifice"), modeled from their tooltips and rates from other sources.
+LIGHT, JUSTICE_SEAL = "Seal of Light", "Seal of Justice"
+SACRIFICE = "Blessing of Sacrifice"
+# Talents the saved build lacks, modeled from their Forever tooltips (pipeline/talent_events.py). Seal of Command:
+# 7 procs per minute (MaNGOS Zero spell_proc_event; a Wowhead /forever comment says 6, unmeasured here).
+# Repentance: incapacitates a Humanoid for up to 6 s, broken by any damage (tooltip, snapshot 206).
+# Holy Shock: 161 to 172 Holy damage (talent text, snapshot 206), 225 mana and 10 s cooldown (Wowhead /forever
+# spell 20473), spell power coefficient taken as Exorcism's 3/7 (unmeasured).
+COMMAND, REPENTANCE, HOLY_SHOCK = "Seal of Command", "Repentance", "Holy Shock"
+COMMAND_PPM = 7.0
+SEALS = (FURY, CRUSADER, WISDOM, LIGHT, JUSTICE_SEAL, COMMAND)
 # All five saved ranks say 40% faster. The median interval ratio was 0.714 on 277 pairs.
 CRUSADER_HASTE = 1.4
 JUDGEMENTS = (JUDGE, SWIFT)
@@ -82,6 +93,22 @@ WISDOM_SEAL_CHANCE = 260 / 527
 WISDOM_JUDGED_CHANCE = 331 / 739
 WISDOM_JOF_CHANCE, WISDOM_JOF_RETURNS = 41 / 62, 57 / 41
 WISDOM_JUDGED_SECONDS = 40.0
+
+# Seal of Light and Judgement of Light. The tooltips have the same form as Wisdom's (a chance per melee attack, a
+# 40 s judgement whose chance per attack your strikes refresh). wowsims/forever measured both pairs with the same
+# rates on Forever (tools/database/overrides/spell_overrides.go: 15 per minute for every rank of either seal, 50%
+# for either judgement on landed melee swings), so the model takes Chris's measured Wisdom shares for Light.
+# Heals are the tooltip's amount (53 and 34 at rank 2), take no spell power and cannot crit (wowsims casts them
+# with an always-hit outcome). Only your own attacks heal you; Judgement of Light heals party members who hit the
+# enemy, which the simulator does not track.
+LIGHT_SEAL_CHANCE, LIGHT_JUDGED_CHANCE = WISDOM_SEAL_CHANCE, WISDOM_JUDGED_CHANCE
+# Seal of Justice: a 2 s stun (spell 20170) on a melee hit. Wowhead lists the aura's proc chance as 100%, which
+# is the trigger, not the rate. MaNGOS Zero's spell_proc_event gives 5 procs per minute for Seal of Justice and
+# 20 for Seal of Light and Wisdom; Forever's Light and Wisdom run at 15, so Forever's Justice may run at 3.75.
+# The model takes 5 per minute on the weapon's swing time, the higher of the two. Unmeasured.
+JUSTICE_SEAL_PPM = 5.0
+# Judgement of Justice (spell 20184) stops a judged enemy fleeing for 10 s. Replays use recorded swing times, so a
+# fleeing enemy is already in them; the simulator gives the judgement no effect.
 
 # Touch of the Grave, the Forsaken racial (docs/parser-validation.md, "Touch of the Grave and Hammer of Wrath").
 # Passive 1260189's tooltip gives a 20% chance on spells and attacks. Logs: of 11,754 instants with a landed
@@ -177,13 +204,16 @@ LEVEL_CRIT_PER_POINT = 0.04
 EPS = 1e-9
 
 SOURCES = ("white", "seal", "judgement", "holy_strike", "consecration", "holy_shield", "ret_aura", "shield_spike",
-           "hammer", "grave", "exorcism", "other", "heal")
+           "hammer", "grave", "exorcism", "other", "heal", "item", "item_holy", "command", "eye", "holy_shock")
 
 # The group's healer (docs/parser-validation.md, "Healing received from the group"). Renew's ticks: 2,450 gaps
 # between ticks of one cast on the character, median 3.000 s (10th to 90th percentile 2.991 to 3.009); 5 ticks on
 # most of 703 casts. Renew is an instant and takes the healer's global cooldown (tooltip).
 HOT_TICKS, HOT_EVERY = 5, 3.0
 HEALER_GCD = 1.5
+# Seconds from the hit that takes a Prayer of Mending charge to its heal: 0.03 (median of 164 heals on you in
+# Maraudon, 14 December 2026; 10th to 90th percentile 0.017 to 0.043 s).
+MEND_DELAY = 0.03
 
 
 def gcd_scale(char):
@@ -224,6 +254,67 @@ class Resolve:
     low: int
     high: int
     cooldown: float
+
+
+@dataclass(frozen=True)
+class ItemProc:
+    """An item proc the simulator rolls: on `triggers` ("hit": a landed white swing or Holy Strike, "spell": a landed
+    Judgement, Exorcism or Hammer of Wrath, "struck": an enemy swing that reaches you, "block": a block), with
+    `chance` per event and `cooldown` seconds after a proc. It deals `damage` to `targets` enemies (Holy damage
+    takes the Holy threat multiplier, other schools the physical one; vs: (creature type, multiplier) pairs), heals
+    `heal`, returns `mana`, or adds `extra_attacks` to your next swing (as Reckoning's are). A damage over time is
+    dealt at the proc. Stat buffs and absorbs stay in the rate model (model/item_effects.py)."""
+    name: str
+    triggers: tuple
+    chance: float
+    cooldown: float = 0.0
+    damage: float = 0.0
+    holy: bool = False
+    targets: int = 1
+    vs: tuple = ()
+    heal: float = 0.0
+    mana: float = 0.0
+    extra_attacks: int = 0
+
+
+SIM_TRIGGERS = {"hit": ("hit",), "attack": ("hit", "spell"), "spell": ("spell",), "struck": ("struck",),
+                "block": ("block",)}
+
+
+def item_procs(effects, weapon_speed, defaults=None):
+    """ItemProc records for the item_effects records the simulator plays: procs on your hits, spells, the swings
+    that reach you and blocks, that deal damage, heal, return mana or give extra attacks. A proc with a rate per
+    minute rolls ppm x weapon_speed / 60 per hit; one whose tooltip gives no rate takes item_effects.DEFAULTS."""
+    import item_effects
+    d = {**item_effects.DEFAULTS, **(defaults or {})}
+    fallback = dict(hit=d["hit_ppm"] * weapon_speed / 60, attack=d["attack_chance"], spell=d["spell_chance"],
+                    struck=d["struck_chance"], block=d["block_chance"])
+    out = []
+    for e in effects or ():
+        triggers = SIM_TRIGGERS.get(e.get("trigger"))
+        if not triggers or e["kind"] not in ("damage", "heal", "mana", "extra_attacks") or e.get("every"):
+            continue
+        if e.get("per_cast") or e.get("self_share") or e.get("zone_only"):
+            continue
+        chance = e.get("chance")
+        if chance is None and e.get("ppm"):
+            chance = e["ppm"] * weapon_speed / 60
+        if chance is None:
+            chance = fallback[e["trigger"]]
+        amount = e.get("amount") or 0.0
+        kw = {}
+        if e["kind"] == "damage":
+            kw = dict(damage=amount, holy=e.get("school") == "Holy", targets=int(e.get("targets") or 1),
+                      vs=tuple(sorted((e.get("vs") or {}).items())))
+        elif e["kind"] == "heal":
+            kw = dict(heal=amount)
+        elif e["kind"] == "mana":
+            kw = dict(mana=amount)
+        else:
+            kw = dict(extra_attacks=int(e.get("attacks") or 1))
+        out.append(ItemProc(name=e["text"], triggers=triggers, chance=min(1.0, chance),
+                            cooldown=e.get("cooldown_s") or 0.0, **kw))
+    return tuple(out)
 
 
 @dataclass(frozen=True)
@@ -301,6 +392,11 @@ class Setup:
     wisdom_seal_mana: float = 0.0
     wisdom_judged_mana: float = 0.0
     wisdom_seconds: float = WISDOM_JUDGED_SECONDS
+    # Health per Seal of Light heal and per Judgement of Light heal on you (the rank's tooltip). 0 models none.
+    light_seal_heal: float = 0.0
+    light_judged_heal: float = 0.0
+    light_seconds: float = WISDOM_JUDGED_SECONDS
+    justice_stun_seconds: float = 0.0  # Seal of Justice's stun (tooltip); 0 models none
     fury_changes: tuple = ()  # (seconds, active) from the player's native Righteous Fury aura events
     hp_changes: tuple = ()  # (seconds, maximum health) for recorded validation only
     resolve: Resolve | None = None
@@ -310,6 +406,32 @@ class Setup:
     held_spells: dict = field(default_factory=dict)
     crusader_ap: float = 0.0  # active seal's melee attack power, separate from the Judgement's Holy bonus
     crusader_ranks: tuple = ()  # (spell ID, melee attack power) from saved tooltips
+    item_procs: tuple = ()  # ItemProc records of the worn items
+    # Talents that the saved build may not have yet (pipeline/talent_events.py prices them). strike_damage multiplies
+    # Holy Strike's damage (Sacred Arbiter). shieldsworn: a landed Holy Strike also deals a Holy Shield hit while
+    # Holy Shield is up and returns Shield Specialization's mana, without using a charge or the return's internal
+    # cooldown (the talent text). judgement_return is (chance, share of the judged seal's cost) a landed Judgement
+    # gives back (Sanctified Judgement).
+    strike_damage: float = 1.0
+    shieldsworn: bool = False
+    judgement_return: tuple = (0.0, 0.0)
+    # vindication: (chance per landed melee attack, enemy attack power taken off, seconds, spread). With spread your
+    # white swings and Holy Strike go to an engaged enemy without the debuff while your target has it (tab
+    # targeting). vengeance: (damage share per stack, most stacks, seconds) after a non-periodic crit of yours.
+    # crit_reflect: Eye for an Eye's share of a crit you take dealt back to its enemy, at most half your health.
+    # focus_chance: Spiritual Focus's chance that a hit does not push back Holy Light or Flash of Light.
+    # casting_regen: Reverence's share of Spirit regeneration that continues inside the five-second rule.
+    # command: Seal of Command (procs per minute, share of weapon damage, Judgement low, Judgement high).
+    # turn_types: creature types Turn Undead affects (Turn Evil adds Demon).
+    # ground_bonus: Consecrated Ground's extra Holy damage on the first four enemies standing in Consecration.
+    vindication: tuple = ()
+    vengeance: tuple = ()
+    crit_reflect: float = 0.0
+    focus_chance: float = 0.0
+    casting_regen: float = 0.0
+    command: tuple = ()
+    turn_types: tuple = ("Undead",)
+    ground_bonus: float = 0.0
 
 
 def threat_multipliers(setup, active):
@@ -320,7 +442,8 @@ def threat_multipliers(setup, active):
     # Touch of the Grave is Shadow. Applying only the all-damage bonus is an unmeasured assumption.
     return dict(white=phys, seal=holy, judgement=holy, holy_strike=holy * t["HSTRIKE_THREAT"],
                 consecration=holy, holy_shield=holy * a["HS_THREAT"], ret_aura=holy, shield_spike=phys,
-                hammer=holy, grave=phys, exorcism=holy, other=phys, heal=holy * HEAL_THREAT)
+                hammer=holy, grave=phys, exorcism=holy, other=phys, heal=holy * HEAL_THREAT,
+                item=phys, item_holy=holy, command=holy, eye=phys, holy_shock=holy)
 
 
 def regen(setup):
@@ -416,6 +539,10 @@ class Healer:
     first. Each threshold is drawn again after the cast it started. The tuples are quantiles at equal steps of
     probability from 0 to 1 (draw_quantile). heal_mana and hot_mana are one cast's share of the healer's mana pool.
     The thresholds are measured with the healer also healing others, so they include that delay.
+    A Prayer of Mending charge (`mend` of your maximum health, 0 for a healer without it) heals you MEND_DELAY
+    seconds after the first hit you take once it is on you. The first charge is on you a draw from `mend_first`
+    seconds after your first hit, each later one a draw from `mend_gap` seconds after the last one healed. Its mana
+    is not counted: one cast heals up to five party members, so the part spent on you cannot be told apart.
     With reference_hp set, `size` and `hot` are shares of that health instead of yours, so a heal stays the same
     amount when your maximum health changes; the thresholds stay shares of yours. Inside one log, missing health at
     a direct heal's landing grows as your maximum health to the power 0.82 +/- 0.14 and the heal as 0.09 +/- 0.06
@@ -431,6 +558,9 @@ class Healer:
     heal_mana: float = 0.0
     hot_mana: float = 0.0
     reference_hp: float | None = None
+    mend: float = 0.0
+    mend_first: tuple = (0.0,)
+    mend_gap: tuple = (0.0,)
 
 
 def draw_quantile(quantiles, rng):
@@ -459,12 +589,20 @@ class HealerState:
         self.casts = dict(heal=0, hot=0)
         self.recent = deque()
         self.recent_sum = 0.0
+        self.mend_ready = None      # second the next Prayer of Mending charge is on you; None before your first hit
+        self.mend_due = False
+        self.mends = 0              # Prayer of Mending heals; not in casts, which count the healer's own casts
 
     def _next_heal(self):
         self.size = draw_quantile(self.h.size, self.rng)
         self.heal_at = draw_quantile(self.h.start_deficit, self.rng)
 
     def took(self, now, amount):
+        if self.h.mend > 0:
+            if self.mend_ready is None:
+                self.mend_ready = now + draw_quantile(self.h.mend_first, self.rng)
+            if now + EPS >= self.mend_ready:
+                self.mend_due = True
         if self.h.lookback > 0:
             self.recent.append((now, amount))
             self.recent_sum += amount
@@ -479,6 +617,15 @@ class HealerState:
         return missing + self.recent_sum / h.lookback * h.cast / self.max_hp
 
     def act(self, now, health):
+        mended = []
+        if self.mend_due:
+            self.mend_due = False
+            self.mend_ready = now + MEND_DELAY + draw_quantile(self.h.mend_gap, self.rng)
+            self.mends += 1
+            mended = [(now + MEND_DELAY, "heal", self.h.mend * self.heal_hp)]
+        return mended + self._decide(now, health)
+
+    def _decide(self, now, health):
         if now + EPS < self.busy:
             return []
         h, missing = self.h, 1 - health / self.max_hp
@@ -608,7 +755,7 @@ class Result:
     Touch of the Grave's heals: grave is what the 5% of maximum health came to, grave_over the part above full
     health when health is tracked. With a healer it also holds healer and hot (the healer's direct heals and
     heal over time, overheal included), healer_over and hot_over, healer_mana (the share of the healer's mana
-    pool spent) and healer_casts. Recorded self-heals contribute self and self_over, gross and excess healing.
+    pool spent) and healer_casts. Recorded self-heals contribute self and self_over, gross and excess healing; worn item procs item and item_over.
     health_min is the lowest health when health is tracked. by_mob holds each
     enemy's swings at you in encounter order: swings, miss, dodge, parry, block, crit and crush counts, raw
     (before armor) and taken (after block and absorbs)."""
@@ -719,6 +866,9 @@ class Priority:
         return spell.cost + self.reserve.get(name, self.reserve.get(spell.family or name, 0.0))
 
     def wants(self, sim, name, *, check_mana=True):
+        """Whether the order casts name now: its minimum delay has passed, you have the mana (when check_mana), enough
+        enemies are engaged, your health is under its line, and the seal, debuff and cooldown conditions for that spell
+        hold."""
         now = sim.now
         if now < self.not_before.get(name, 0):
             return False
@@ -735,12 +885,22 @@ class Priority:
         judged = sim.crusader_on_target()
         if name in SEALS and (seal == name and sim.seal_end > now + self.refresh_window or sim.seal_lock):
             return False
+        # A seal kept for low health (below) stays while your health is under its line.
+        if (name in SEALS and seal in self.below and seal != name and sim.health is not None
+                and sim.health < self.below[seal] * sim.max_hp):
+            return False
         if name == FURY and seal == CRUSADER and not judged:
             return False
         if name == CRUSADER and judged:
             return False
+        # Judgement of Light as an opener: Seal of Light, Judgement, then Seal of Fury, as with the Crusader.
+        lit = (seal == LIGHT or name == LIGHT) and sim.light_on_target()
+        if name == FURY and seal == LIGHT and not lit:
+            return False
+        if name == LIGHT and lit and FURY in self.order and LIGHT not in self.below:
+            return False
         if name in JUDGEMENTS and (seal == CRUSADER and judged or seal == WISDOM and sim.wisdom_on_target()
-                                   or seal not in SEALS):
+                                   or seal == LIGHT and lit or seal == JUSTICE_SEAL or seal not in SEALS):
             return False
         if name == SHIELD and sim.shield_charges > 0 and sim.shield_end > now + EPS:
             return False

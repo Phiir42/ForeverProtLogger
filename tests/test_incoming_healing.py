@@ -75,6 +75,26 @@ class HealerState(unittest.TestCase):
         self.assertEqual(state.hot_at, 0.05)
 
 
+    def test_prayer_of_mending_heals_on_the_first_hit_once_it_is_on_you(self):
+        healer = replace(FIXED, start_deficit=(0.9,), mend=0.06, mend_first=(2.0,), mend_gap=(5.0,))
+        state = ps.HealerState(healer, 1000, random.Random(0))
+        state.took(1.0, 50)                                 # first hit: the first charge is on you at 3.0 s
+        self.assertEqual(state.act(1.0, 950), [])
+        state.took(3.5, 50)
+        self.assertEqual(state.act(3.5, 900), [(3.5 + ps.MEND_DELAY, "heal", 60.0)])
+        state.took(4.0, 50)                                 # the next charge is on you 5 s after that heal
+        self.assertEqual(state.act(4.0, 910), [])
+        state.took(8.6, 50)
+        self.assertEqual(len(state.act(8.6, 860)), 1)
+        self.assertEqual((state.mends, state.casts), (2, dict(heal=0, hot=0)))
+
+    def test_without_prayer_of_mending_nothing_changes(self):
+        state = ps.HealerState(FIXED, 1000, random.Random(0))
+        state.took(1.0, 300)
+        self.assertEqual(state.act(1.0, 700), [(3.0, "heal", 300.0)])
+        self.assertEqual(state.mends, 0)
+
+
 class PullWithHealer(unittest.TestCase):
     def test_recorded_party_healing_recomputes_overheal_without_another_healer(self):
         sheet = setup(char=dict(HP=1000), values=QUIET)
@@ -179,6 +199,37 @@ class FitAndReplay(unittest.TestCase):
         self.assertEqual(healer.cast, 2.5)
         self.assertEqual(healer.hot, 0.0)
         self.assertEqual(len(healer.start_deficit), ih.QUANTILES)
+
+
+    def test_prayer_of_mending_is_fitted_apart_from_direct_heals_and_from_its_first_use(self):
+        before = self.sample()
+        after = dict(self.sample(), start="2026-12-02T00:00:00")
+        after["heals"] = after["heals"] + [heal(0.53, 60, 790, spell="Prayer of Mending"),
+                                           heal(8.53, 60, 600, spell="Prayer of Mending")]
+        self.assertEqual(ih.mending_rows([before, after]), [after])
+        m = ih.mending_samples([before, after])
+        self.assertEqual(m["size"], [0.06, 0.06])
+        self.assertAlmostEqual(m["first"][0], 0.03)
+        self.assertEqual([round(g, 2) for g in m["gap"]], [8.0, 0.27])
+        self.assertEqual(ih.healer_samples([after])["size"], [0.3, 0.3])
+        self.assertEqual(ih.logged(after)["mends"], 2)
+        healer, sizes = ih.fit([before, after] * 2, lookback=0.0, threshold="land")
+        self.assertEqual((healer.mend, sizes["mend"]), (0.06, 4))
+        self.assertGreaterEqual(healer.mend_gap[0], 0.27)
+
+    def test_the_healer_learns_prayer_of_mending_in_maraudon(self):
+        self.assertEqual(ih.healer_on("2026-12-14T23:00:00").mend, 0.0)
+        self.assertEqual(ih.healer_on("2026-12-15T01:00:00"), ih.GROUP_HEALER)
+        self.assertGreater(ih.GROUP_HEALER.mend, 0)
+
+    def test_older_pulls_replay_the_healers_earlier_renew_rate(self):
+        self.assertEqual(ih.healer_on("2026-12-01T20:00:00").hot_chance, ih.EARLIER_HOT_CHANCE)
+        self.assertEqual(ih.healer_on("2026-12-08T20:00:00").hot_chance, ih.GROUP_HEALER.hot_chance)
+        self.assertGreater(ih.GROUP_HEALER.hot_chance, ih.EARLIER_HOT_CHANCE)
+
+    def test_hot_chance_is_fitted_on_the_newest_pulls(self):
+        rows = [dict(self.sample(), start=f"2026-12-{d:02d}T00:00:00") for d in range(1, 6)]
+        self.assertEqual([r["start"][8:10] for r in ih.recent_rows(list(reversed(rows)), 2)], ["04", "05"])
 
 
 class LowestHealthFirst(unittest.TestCase):

@@ -1,9 +1,79 @@
 """Score full loadout swaps for one encounter against the exported loadout."""
+import json
+from pathlib import Path
+
+import item_effects
 import model_modes
 import gear_sets
 
 
 PLAIN_ARMOR_SLOTS = (1, 2, 3, 5, 6, 7, 8, 9, 10, 11, 12, 15)
+
+# How far each stat's value in Stamina equivalents was off when whole runs were predicted before they were played:
+# the RMS of (predicted - played) value per point over the RMS of the played value, with the seed noise of the
+# simulator removed. Measured on 26 pull-size groups of 8 dungeon runs, each predicted from the sessions before it
+# (pipeline/holdout_runs.py, 40 runs per shape, survival by lowest health; docs/parser-validation.md "Whole runs
+# predicted before they were played"). Attack power and Strength were inside the seed noise by lowest health; their
+# figures come from survival by damage taken on the same runs. Stamina is the unit, so it carries no error of its own.
+WEIGHT_ERROR = {"Armor": 0.71, "Block value": 0.45, "Defense": 0.53, "Dodge (1%)": 0.41, "Intellect": 0.86,
+                "Attack power": 0.61, "Strength": 0.48, "Hit (1%)": 0.88}
+# pipeline/after_run.py measures the same errors again after each dungeon run, on every run it has rows for, and
+# writes them here. A stat measured on MEASURED_MIN_SAMPLES band samples or more replaces the figure above.
+MEASURED_ERRORS = Path(__file__).resolve().parents[1] / "inputs" / "auto" / "weight-errors.json"
+MEASURED_MIN_SAMPLES = 20
+
+
+def measured_errors(path=MEASURED_ERRORS):
+    """{stat: error} from after_run's weight-errors.json, or {} when it is missing or unreadable."""
+    try:
+        stats = json.loads(Path(path).read_text(encoding="utf-8")).get("stats", {})
+    except (OSError, ValueError, AttributeError):
+        return {}
+    return {name: float(v["error"]) for name, v in stats.items()
+            if isinstance(v, dict) and isinstance(v.get("error"), (int, float))
+            and v.get("samples", 0) >= MEASURED_MIN_SAMPLES}
+
+
+WEIGHT_ERROR.update(measured_errors())
+# Unmeasured stats (Agility, Parry, Block chance, Spirit, spell power, resistances and the rest): a judgement, the
+# middle of the measured range. Weapon damage and speed take the Attack power figure, the nearest measured stat.
+DEFAULT_WEIGHT_ERROR = 0.7
+WEAPON_ERROR = WEIGHT_ERROR["Attack power"]
+
+
+def weight_errors(weights):
+    """Each stat's expected error per point in Stamina equivalents for these weights."""
+    return {stat: round(abs(w) * WEIGHT_ERROR.get(stat, DEFAULT_WEIGHT_ERROR), 4)
+            for stat, w in weights.items() if stat != "Stamina" and w}
+
+
+def score_margin(errors, stats, weapon=0.0):
+    """The expected error of a swap's value from its stat changes, with the stats' errors taken as independent.
+    A value no larger than this is no measurable difference."""
+    total = sum((errors.get(stat, 0.0) * v) ** 2 for stat, v in stats.items() if isinstance(v, (int, float)))
+    return round((total + (WEAPON_ERROR * (weapon or 0.0)) ** 2) ** 0.5, 2)
+
+
+def rate_error(items, assumptions, weights, channel_weights):
+    """The expected error of a swap's value from the proc rates of its items' effects (item_effects.rate_sd), each
+    effect's value taken at the linear weights. A proc whose rate is assumed carries a wide error, so the score
+    doesn't call such an item better than a close alternative."""
+    rates = assumptions.get("ITEM_RATES")
+    if not rates:
+        return 0.0
+    w = {**(weights or {}), **(channel_weights or {})}
+    total = 0.0
+    for item in items:
+        for e in model_modes.item_effects_of(item):
+            sd = item_effects.rate_sd(e)
+            if sd:
+                value = sum(w.get(k, 0.0) * v for k, v in item_effects.equivalents(e, rates).items())
+                total += (value * sd) ** 2
+    return total ** 0.5
+
+
+def with_rate_error(margin, extra):
+    return round((margin ** 2 + extra ** 2) ** 0.5, 2) if extra else margin
 
 
 def sheet_value(data, key):
@@ -13,6 +83,9 @@ def sheet_value(data, key):
 
 
 def encounter_inputs(model_module, data, fight_overrides):
+    """The model inputs for one encounter: the export's buff-independent inputs with the fight overrides applied to
+    the section that has each key, the creature type shares and the item effect rates. Raises ValueError for an
+    unknown override."""
     inputs, _, _ = model_modes.merged(model_module, data, "buff_independent")
     if data.get("_block_response"):
         inputs["FIGHT"]["block_response"] = data["_block_response"]
@@ -29,7 +102,22 @@ def encounter_inputs(model_module, data, fight_overrides):
                 break
         else:
             raise ValueError(f"Unknown encounter input: {key}")
+    inputs["ASSUMPTIONS"]["TYPE_SHARES"] = type_shares(data)
+    inputs["ASSUMPTIONS"]["ITEM_RATES"] = item_effects.rates(inputs)
     return inputs
+
+
+def type_shares(data):
+    """Share of the recorded enemies of each creature type, from the export's per-pull creature types (enemies the
+    addon read a type for). Item effects against one type count at this share (item_effects._type_factor)."""
+    counts = {}
+    for p in data.get("per_pull") or []:
+        if p.get("skip"):
+            continue
+        for kind in (p.get("creature_types") or {}).values():
+            counts[kind] = counts.get(kind, 0) + 1
+    total = sum(counts.values())
+    return {k: v / total for k, v in counts.items()} if total else {}
 
 
 def _item_values(model, inputs, pulls, swaps, chars=None, *, general=False, survival=None):
@@ -82,10 +170,15 @@ def score_profile(model_module, data, fight_overrides, pulls, *, sets_only=False
     plan = gear_sets.best_plan(model_module, data, without_missing_spike(data, inputs), pulls, inventory)
     if sets_only:
         return plan
+    errors = weight_errors(evaluated["weights"])
+    channels = effect_weights(model_module, inputs, pulls)
     rows, replacements = [], {}
     for row in evaluated["rows"]:
         slot = row["slot"]
+        swapped = [x for x in (row["item"], row["old"]) if x]
         value = dict(delta=row["delta"], caveats=row["caveats"],
+                     margin=with_rate_error(score_margin(errors, row.get("total") or {}, row.get("weapon")),
+                                            rate_error(swapped, inputs["ASSUMPTIONS"], evaluated["weights"], channels)),
                      **({"survival": row["survival"]} if row.get("survival") is not None else {}),
                      **({"scenarios": row["scenarios"]} if row.get("scenarios") else {}))
         if row["item"].get("_replacement_slot") is not None:
@@ -93,8 +186,29 @@ def score_profile(model_module, data, fight_overrides, pulls, *, sets_only=False
         else:
             rows.append(dict(item=row["item"], slot=slot, equipped=row["old"], where=row["where"], **value))
     return dict(gear=plan, weights=evaluated["weights"], survival_weights=evaluated.get("survival_weights"), rows=rows, replacements=replacements,
-                weapon_preview=weapon_preview(model_module, data, inputs, pulls),
-                worn=worn_values(model_module, data, inputs, pulls), auras=aura_values(model_module, data, inputs, pulls))
+                weight_errors=errors, weapon_preview=weapon_preview(model_module, data, inputs, pulls),
+                worn=worn_values(model_module, data, inputs, pulls, errors), auras=aura_values(model_module, data, inputs, pulls),
+                effect_rates=effect_rates(inputs), effect_weights=channels)
+
+
+# A unit of each item channel the addon prices effects of unscored items in; sized so the change is well above
+# the model's rounding and small against the fight (Stamina equivalents are per unit).
+EFFECT_UNITS = {"Item physical damage per s": 10.0, "Item Holy damage per s": 10.0, "Item magic damage per s": 10.0,
+                "Use healing per s": 5.0, "Extra attack chance": 0.05}
+RATE_KEYS = ("hits", "spells", "attacks", "struck", "blocks", "weapon_speed", "t_pull", "interval", "n_mobs")
+
+
+def effect_rates(inputs):
+    """The event rates of item_effects.rates the addon needs, rounded for the data file."""
+    r = inputs["ASSUMPTIONS"].get("ITEM_RATES") or item_effects.rates(inputs)
+    return {k: round(float(r[k]), 4) for k in RATE_KEYS}
+
+
+def effect_weights(model, inputs, pulls):
+    """Stamina equivalents of one unit of each item channel in EFFECT_UNITS, for the addon's estimates."""
+    swaps = {k: {k: u} for k, u in EFFECT_UNITS.items()}
+    vals = _item_values(model, inputs, pulls, swaps)
+    return {k: round(vals[k] / EFFECT_UNITS[k], 4) for k in swaps if k in vals}
 
 
 def weapon_preview(model, data, inputs, pulls):
@@ -158,7 +272,7 @@ def without_missing_spike(data, inputs):
 SKIPPED_SLOTS = (4, 19)     # shirt and tabard
 
 
-def worn_values(model_module, data, inputs, pulls):
+def worn_values(model_module, data, inputs, pulls, errors=None):
     """Each worn item's own value: what you would lose by taking it off and leaving the slot empty, in Stamina
     equivalents for this encounter. It counts the item's stats (a shield's armor and block value included), enchant,
     use effect, Mithril Spike and the scored set bonuses it holds up. A weapon's damage and speed count against bare
@@ -185,7 +299,7 @@ def worn_values(model_module, data, inputs, pulls):
         if model_modes.has_eye(worn):
             lose["Cursed Murloc Eye"] = 1
             notes.append(model_modes.eye_note(a.get("MURLOC_SHARE", 0.)))
-        loss, unknown = model_modes.set_loss(worn, {}, sets, resolve)
+        loss, unknown = model_modes.set_loss(worn, {}, sets, resolve, a)
         if loss:
             lose = model_modes.plus(lose, loss["stats"])
             notes += ["Not counted: set bonus " + model_modes.short_effect(t) for t in loss["unscored"]]
@@ -221,6 +335,11 @@ def worn_values(model_module, data, inputs, pulls):
         caveats[slot] = notes
     if not swaps:
         return {}
+    worn_items = [w for w in items.get("equipped") or [] if w.get("slot") in swaps]
+    main = next((w for w in items.get("equipped") or [] if w.get("slot") == 16), None)
+    summoned, summon_chars = model_modes.summon_swaps(inputs, worn_items, main)
+    swaps.update(summoned)
+    chars.update(summon_chars)
     removals = {k: v for k, v in swaps.items() if not isinstance(k, str)}
     survival = {}
     vals = _item_values(model_module, inputs, pulls, removals, survival=survival)
@@ -233,9 +352,17 @@ def worn_values(model_module, data, inputs, pulls):
             if key in removals:
                 caveats[key] = ["Weapon damage and speed not counted"
                                 if n == "Damage and speed counted against bare hands" else n for n in caveats[key]]
+    # A weapon's value against bare hands includes its damage and speed, so its whole value takes the weapon error.
     out = {slot: dict(value=-vals[slot], caveats=caveats[slot],
-                      **({"survival": -survival[slot]} if slot in survival else {}))
+                      **({"survival": -survival[slot]} if slot in survival else {}),
+                      **({"margin": score_margin(errors, swaps[slot], -vals[slot] if slot in chars else 0.0)}
+                         if errors is not None else {}))
            for slot in removals if slot in vals}
+    for w in worn_items:
+        extra = model_modes.summon_value(w, vals)
+        if w["slot"] in out and extra:
+            out[w["slot"]]["value"] += extra
+            out[w["slot"]]["caveats"].append(f"Counts its summoned weapon at {extra:+.1f}")
     for label, values in model_modes.stack_values(model_module, inputs, pulls, removals, chars, _item_values):
         for slot, value in values.items():
             if slot in out:

@@ -44,6 +44,8 @@ def exposure(trace, name, player):
 
 
 def estimate(traces, player, spells):
+    """Seal of Wisdom and Judgement of Wisdom returns measured on single-target pulls: pulls and seconds each was up,
+    returns counted and mana per second."""
     samples = {}
     for name, field in ((WISDOM, "melee_mana"), (JOW, "judgement_mana")):
         count = pulls = 0
@@ -70,6 +72,9 @@ def wisdom_action(spell):
 
 
 def with_wisdom(ch, rules, evidence, flat=False):
+    """rules with the Seal of Wisdom action and the Wisdom proc model fitted to your logs (procs.fit per trigger), or
+    rules unchanged when the spellbook has no usable Wisdom. flat=True fits one rate per trigger without the weapon
+    speed."""
     spell = ch.spells[WISDOM]
     action = wisdom_action(spell)
     if not action:
@@ -280,6 +285,8 @@ def gear_lines(rows):
 
 
 def build(data, db, consts, matched, traces):
+    """The seal plan from an export's single-target pulls: the grid of best seals by mana and fight length, the
+    Wisdom rates and the gear table. None without single-target pulls or without Seal of Fury and Judgement."""
     import rotation_theory as rt
     singles = [(s, n) for s, n in matched if len(traces[s["log"], s["index"]]["targets"]) == 1]
     if not singles:
@@ -302,6 +309,9 @@ def build(data, db, consts, matched, traces):
 
 
 def grid(rules, samples, count, flat=None):
+    """The best seal at each (Fury already up, mana percent, seconds) of the report and of the live table. A choice
+    is stable when it holds with Wisdom's rates halved and on the flat fit. A live choice other than Fury also needs
+    LIVE_MANA_MARGIN more mana at the end."""
     low = replace(rules, wisdom=replace(rules.wisdom, scale=.5) if rules.wisdom else None,
                   wisdom_mana_per_second=rules.wisdom_mana_per_second / 2,
                   judged_mana_per_second=rules.judged_mana_per_second / 2)
@@ -374,6 +384,9 @@ def history_report(plans):
 
 
 def describe(plan):
+    """The "Single-target seal decisions" section: the plan's assumptions, the winning plan at each starting mana and
+    fight length, the threat, ending mana and net damage of every plan, and the gear lines. Says so when no single-
+    target model exists."""
     lines = ["", "## Single-target seal decisions", ""]
     if not plan:
         return lines + ["No suitable single-target model available."]

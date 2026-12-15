@@ -7,7 +7,14 @@
 #
 # Left out before scoring: items with a drop chance under 1%, and plain-stat armor and jewelry whose stats, by
 # rough weights, came to under about four fifths of the best item of their slot at the same required level.
-# Weapons, shields, trinkets, quest rewards and items with an effect were kept.
+# Weapons, shields, trinkets, quest rewards and items with an effect were kept. The last block of items comes from
+# the same eleven zone pages read on 2026-12-15: plate armor, one-hand axes, maces and swords, rings, necks, cloaks
+# and trinkets for level 46 and up that the list lacked, except those with none of Strength, Agility, Stamina,
+# Defense, armor, avoidance, block, hit or attack power and the Alliance reward Theramore Defender's Gauntlets.
+# Every entry's stats were checked against its Forever tooltip on 2026-12-15.
+#
+# armor_type is the tooltip's armor type for armor that is not plate (gear_plan.py marks it as loot meant for other
+# classes).
 #
 # Keys beyond the ones prescore_items.py reads: id is the Wowhead item id, place is the dungeon or source the
 # plan groups by, and chance is the drop chance Wowhead lists (absent for quest rewards and chests). The top-level
@@ -16,7 +23,8 @@
 #
 # Stat names are the model's. "N block" on a shield is counted as block value, HP5 is "Use healing per s"
 # (HP5 / 5), and "+N Holy spell damage" is counted as spell power. Procs, use effects and set bonuses are listed
-# under unscored.
+# under unscored with their full Wowhead tooltip text; prescore_items.py reads them through model/item_effects.py,
+# and pipeline/effect_coverage.py lists any line it cannot price.
 source: "Levels 48 to 60: dungeon drops, quest rewards and other sources (Wowhead Forever, 2026-12-11)"
 places:
   - {name: Alcaz Prison, levels: "48-53"}
@@ -89,6 +97,7 @@ items:
     from: "Trash (bind on equip)"
     equip_loc: INVTYPE_SHOULDER
     req_level: 47
+    armor_type: Mail
     stats: {Armor: 233, Strength: 10, Stamina: 15, "Expertise (1%)": 1}
   - name: "Iron-Wrought Cuffs"
     id: 287023
@@ -186,6 +195,7 @@ items:
     chance: 0.22
     equip_loc: INVTYPE_HAND
     req_level: 48
+    armor_type: Mail
     stats: {Armor: 198, Stamina: 10, Intellect: 11, Attack power: 28}
   - name: Heart of Noxxion
     id: 17744
@@ -213,6 +223,7 @@ items:
     chance: 0.24
     equip_loc: INVTYPE_LEGS
     req_level: 45
+    armor_type: Mail
     stats: {Armor: 263, Agility: 20, Intellect: 8, Spirit: 10}
     unscored:
       - "Improves your chance to hit with ranged weapons by 1.0%."
@@ -320,7 +331,7 @@ items:
     weapon: {min: 63, max: 117, speed: 2.70}
     stats: {}
     unscored:
-      - "Chance on hit: Blasts nearby enemies with thunder increasing the time between their attacks by 11% for 10 sec and doing 42 Nature damag"
+      - "Chance on hit: Blasts nearby enemies with thunder increasing the time between their attacks by 11% for 10 sec and doing 42 Nature damage to them.  Will affect up to 4 targets."
   - name: "Jang'thraze the Protector"
     id: 11086
     place: "Zul'Farrak"
@@ -342,7 +353,7 @@ items:
     req_level: 42
     stats: {MP5: 6}
     unscored:
-      - "Use: Transform all enemies within 10 yds into scarabs, slowing movement speed by 45% for 10 sec. Qiraji and Silithid targets are stunne"
+      - "Use: Transform all enemies within 10 yds into scarabs, slowing movement speed by 45% for 10 sec. Qiraji and Silithid targets are stunned for 5 sec. (7 Min Cooldown)"
   - name: Blood Ritual Ring
     id: 274642
     place: "Zul'Farrak"
@@ -377,7 +388,7 @@ items:
     req_level: 43
     stats: {Armor: 509, Strength: 13}
     unscored:
-      - "When struck in combat, has a chance to energize you for 66 to 110 mana. This effect cannot occur more than once every 15 sec. (15s"
+      - "When struck in combat, has a chance to energize you for 66 to 110 mana. This effect cannot occur more than once every 15 sec. (15s cooldown)"
   - name: Wall of Water
     id: 274652
     place: "Zul'Farrak"
@@ -427,6 +438,7 @@ items:
     from: "Trash (bind on equip)"
     equip_loc: INVTYPE_HAND
     req_level: 41
+    armor_type: Mail
     stats: {Armor: 174, Strength: 13, Stamina: 12, Intellect: 5}
   - name: Firebreather
     id: 10797
@@ -521,6 +533,7 @@ items:
     from: Trash
     equip_loc: INVTYPE_FEET
     req_level: 49
+    armor_type: Mail
     stats: {Armor: 221, Strength: 5, Agility: 6, Stamina: 14, Intellect: 13}
   - name: "Dragon's Call"
     id: 10847
@@ -553,6 +566,7 @@ items:
     from: "Quest: Jammal'an the Prophet"
     equip_loc: INVTYPE_HEAD
     req_level: 38
+    armor_type: Mail
     stats: {Armor: 266, Agility: 11, Intellect: 18, Spirit: 17}
   - name: Chained Essence of Eranikus
     id: 10455
@@ -562,7 +576,7 @@ items:
     req_level: 48
     stats: {}
     unscored:
-      - "Use: Creates a cloud of poison in a 0 yard radius around the caster. Enemies inside the cloud suffer 140 Nature damage every 2 sec. Dea"
+      - "Use: Creates a cloud of poison in a 0 yard radius around the caster. Enemies inside the cloud suffer 140 Nature damage every 2 sec.  Deals 2 times as much damage to Trolls.  Lasts for 20 sec. (10 Min Cooldown)"
   - name: Guardian Talisman
     id: 1490
     place: Sunken Temple
@@ -588,6 +602,7 @@ items:
     chance: 0.23
     equip_loc: INVTYPE_FEET
     req_level: 48
+    armor_type: Mail
     stats: {Armor: 218, Agility: 19, Stamina: 6, Intellect: 6}
   - name: Stoneshell Guard
     id: 11631
@@ -647,6 +662,7 @@ items:
     chance: 0.23
     equip_loc: INVTYPE_WRIST
     req_level: 50
+    armor_type: Mail
     stats: {Armor: 143, Agility: 8, Stamina: 14, Intellect: 3}
   - name: Ironfoe
     id: 11684
@@ -658,7 +674,7 @@ items:
     weapon: {min: 73, max: 136, speed: 2.40}
     stats: {}
     unscored:
-      - "Attacks have a chance to grant 2 extra attacks on your next swing. Attacks against Orcs are 2 times as likely to activate this eff"
+      - "Attacks have a chance to grant 2 extra attacks on your next swing. Attacks against Orcs are 2 times as likely to activate this effect. (Proc chance: 6%, 100ms cooldown)"
   - name: "Grizzle's Skinner"
     id: 11702
     place: Blackrock Depths
@@ -686,6 +702,7 @@ items:
     chance: 0.26
     equip_loc: INVTYPE_LEGS
     req_level: 52
+    armor_type: Mail
     stats: {Armor: 296, Strength: 12, Agility: 18, Stamina: 19, Use healing per s: 1.2}
     unscored:
       - "Set bonuses of The Gladiator"
@@ -696,6 +713,7 @@ items:
     chance: 0.25
     equip_loc: INVTYPE_HEAD
     req_level: 52
+    armor_type: Mail
     stats: {Armor: 275, Strength: 8, Agility: 12, Stamina: 26}
     unscored:
       - "Set bonuses of The Gladiator"
@@ -706,6 +724,7 @@ items:
     chance: 0.23
     equip_loc: INVTYPE_HAND
     req_level: 52
+    armor_type: Mail
     stats: {Armor: 211, Strength: 5, Agility: 9, Stamina: 14, Intellect: 12}
     unscored:
       - "Set bonuses of The Gladiator"
@@ -787,6 +806,7 @@ items:
     chance: 0.23
     equip_loc: INVTYPE_HAND
     req_level: 53
+    armor_type: Mail
     stats: {Armor: 215, Agility: 10, Stamina: 11, Intellect: 11, Fire resistance: 10}
   - name: Hand of Justice
     id: 11815
@@ -797,7 +817,7 @@ items:
     req_level: 53
     stats: {Attack power: 12}
     unscored:
-      - "1% chance on Melee hit to gain 1 extra attack. Attacks against Dwarves are 3 times as likely to activate this effect. (Proc chance"
+      - "1% chance on Melee hit to gain 1 extra attack. Attacks against Dwarves are 3 times as likely to activate this effect. (Proc chance: 3%, 2s cooldown)"
   - name: "Lord General's Sword"
     id: 11817
     place: Blackrock Depths
@@ -826,6 +846,7 @@ items:
     chance: 0.17
     equip_loc: INVTYPE_CHEST
     req_level: 53
+    armor_type: Mail
     stats: {Armor: 344, Strength: 9, Agility: 12, Stamina: 26}
   - name: Cyclopean Band
     id: 11824
@@ -924,6 +945,7 @@ items:
     chance: 0.23
     equip_loc: INVTYPE_SHOULDER
     req_level: 51
+    armor_type: Mail
     stats: {Armor: 250, Agility: 13, Stamina: 17, Intellect: 6}
   - name: "Foreman's Head Protector"
     id: 22223
@@ -940,6 +962,7 @@ items:
     chance: 0.22
     equip_loc: INVTYPE_FEET
     req_level: 48
+    armor_type: Mail
     stats: {Armor: 218, Stamina: 10, Intellect: 10, "Hit (1%)": 1, Spell power: 11}
   - name: "Verek's Leash"
     id: 22242
@@ -948,6 +971,7 @@ items:
     chance: 0.32
     equip_loc: INVTYPE_WAIST
     req_level: 51
+    armor_type: Mail
     stats: {Armor: 187, Strength: 8, Agility: 7, Stamina: 8, Intellect: 8, Spell power: 11}
   - name: Bloodclot Band
     id: 22257
@@ -1160,7 +1184,7 @@ items:
     req_level: 56
     stats: {}
     unscored:
-      - "Use: A protective mana shield surrounds the caster absorbing 500 damage. While the shield holds, increases mana regeneration by 22 ever"
+      - "Use: A protective mana shield surrounds the caster absorbing 500 damage. While the shield holds, increases mana regeneration by 22 every 5 sec for 30 min. (30 Min Cooldown)"
   - name: Reiver Claws
     id: 13162
     place: Lower Blackrock Spire
@@ -1178,7 +1202,7 @@ items:
     req_level: 56
     stats: {}
     unscored:
-      - "Use: Increases Fire Resistance by 20 and deals 20 Fire damage to anyone who strikes you with a melee attack for 5 min. (30 Min Cooldown"
+      - "Use: Increases Fire Resistance by 20 and deals 20 Fire damage to anyone who strikes you with a melee attack for 5 min. (30 Min Cooldown)"
   - name: Slamshot Shoulders
     id: 13166
     place: Lower Blackrock Spire
@@ -1310,7 +1334,7 @@ items:
     req_level: 55
     stats: {}
     unscored:
-      - "Use: Increases Stamina by 40 and reduces physical damage taken by 20 for 2.1 min. However, lowers Strength and Agility by 10 and increa"
+      - "Use: Increases Stamina by 40 and reduces physical damage taken by 20 for 2.1 min. However, lowers Strength and Agility by 10 and increases magical damage taken by up to 80. (10 Min Cooldown)"
   - name: Blinkstrike Armguards
     id: 15860
     place: Lower Blackrock Spire
@@ -1373,6 +1397,7 @@ items:
     chance: 0.22
     equip_loc: INVTYPE_WRIST
     req_level: 56
+    armor_type: Mail
     stats: {Armor: 157, Stamina: 13, Intellect: 10, MP5: 3}
   - name: Flamebreak Talisman
     id: 280071
@@ -1516,6 +1541,7 @@ items:
     chance: 0.19
     equip_loc: INVTYPE_LEGS
     req_level: 57
+    armor_type: Mail
     stats: {Armor: 320, Agility: 6, Stamina: 16, Intellect: 16, Spirit: 10, Spell power: 18}
     unscored:
       - "Your spells pierce 2 Magical Resistance."
@@ -1563,7 +1589,7 @@ items:
     weapon: {min: 38, max: 71, speed: 2.00}
     stats: {Spell power: 72}
     unscored:
-      - "Chance on landing a damaging spell to assault the target's mind, increasing the casting time of all spells by 10% for 30 sec. Stac"
+      - "Chance on landing a damaging spell to assault the target's mind, increasing the casting time of all spells by 10% for 30 sec. Stacks up to 5 times."
   - name: Fel Hardened Bracers
     id: 18754
     place: Dire Maul West
@@ -1649,7 +1675,7 @@ items:
     stats: {}
     unscored:
       - "+30 Attack Power, doubled against Mechanical units."
-      - "Use: Energize the lodestone for 10 sec, heightening its magnetic pull and drawing in the weapon of the next melee attacker that strikes"
+      - "Use: Energize the lodestone for 10 sec, heightening its magnetic pull and drawing in the weapon of the next melee attacker that strikes you, Disarming them for 8 sec. (8 Min Cooldown)"
   - name: "Gordok's Handguards"
     id: 18366
     place: Dire Maul North
@@ -1702,7 +1728,7 @@ items:
     weapon: {min: 52, max: 98, speed: 1.90}
     stats: {Strength: 5, Stamina: 11}
     unscored:
-      - "Chance on hit: Slice the target with magically enhanced precision, dealing 33 to 51 Arcane damage. Deals 3 times as much damage to Plan"
+      - "Chance on hit: Slice the target with magically enhanced precision, dealing 33 to 51 Arcane damage. Deals 3 times as much damage to Plants."
   - name: "Royal Seal of Eldre'Thalas"
     id: 18472
     place: "Dire Maul, any wing"
@@ -2074,7 +2100,7 @@ items:
     req_level: 56
     stats: {"Hit (1%)": 0.5}
     unscored:
-      - "Use: Summons a Scarlet Cannon that fires at targets, dealing 85 to 139 Holy damage. This effect deals 2 times as much damage to Undead "
+      - "Use: Summons a Scarlet Cannon that fires at targets, dealing 85 to 139 Holy damage. This effect deals 2 times as much damage to Undead enemies. (5 Min Cooldown)"
   - name: Rainbow Girdle
     id: 13384
     place: Stratholme
@@ -2146,7 +2172,7 @@ items:
     req_level: 55
     stats: {}
     unscored:
-      - "Use: Harness the power of lightning to strike the target, stunning them for 2 sec. Stuns players in water for 2 times as long. (5 Min C"
+      - "Use: Harness the power of lightning to strike the target, stunning them for 2 sec. Stuns players in water for 2 times as long. (5 Min Cooldown)"
   - name: "Husk of Nerub'enkan"
     id: 13529
     place: Stratholme
@@ -2272,6 +2298,7 @@ items:
     chance: 0.17
     equip_loc: INVTYPE_HAND
     req_level: 58
+    armor_type: Mail
     stats: {Armor: 291, Agility: 20, Stamina: 10, Intellect: 6}
   - name: Helm of the Executioner
     id: 22411
@@ -2352,7 +2379,7 @@ items:
     req_level: 55
     stats: {}
     unscored:
-      - "Increases damage done to Undead by magical spells and effects by up to 46. Allows the acquisition of Scourgestones on behalf of th"
+      - "Increases damage done to Undead by magical spells and effects by up to 46.  Allows the acquisition of Scourgestones on behalf of the Argent Dawn."
   - name: Seal of the Dawn
     id: 13209
     place: Stratholme
@@ -2370,7 +2397,7 @@ items:
     req_level: 55
     stats: {}
     unscored:
-      - "Use: Flick the lighter, dealing 210 Fire damage to all enemies in a cone in front of you. Deals 2 times as much damage to Plants. (1 Mi"
+      - "Use: Flick the lighter, dealing 210 Fire damage to all enemies in a cone in front of you. Deals 2 times as much damage to Plants. (1 Min, 30 Sec Cooldown)"
   # The Shaper's Terrace
   - name: Gargantuan Wristguards
     id: 280010
@@ -2405,6 +2432,7 @@ items:
     chance: 0.28
     equip_loc: INVTYPE_FEET
     req_level: 58
+    armor_type: Mail
     stats: {Armor: 255, Agility: 11, Stamina: 16, Intellect: 14}
   - name: Scaleguard Scimitar
     id: 280022
@@ -2446,7 +2474,7 @@ items:
     req_level: 58
     stats: {}
     unscored:
-      - "Dealing damage has a chance to deal 60 Nature damage to you or your current target. Deals 3 times as much damage to Dinosaurs. (Pr"
+      - "Dealing damage has a chance to deal 60 Nature damage to you or your current target. Deals 3 times as much damage to Dinosaurs. (Proc chance: 15%, 3s cooldown)"
   - name: Regal Direhorn Drape
     id: 280045
     place: "The Shaper's Terrace"
@@ -2578,6 +2606,7 @@ items:
     chance: 0.09
     equip_loc: INVTYPE_CHEST
     req_level: 58
+    armor_type: Mail
     stats: {Armor: 370, Stamina: 13, Intellect: 20, Spell power: 23}
     unscored:
       - "Your spells pierce 2 Magical Resistance."
@@ -2629,6 +2658,7 @@ items:
     chance: 0.21
     equip_loc: INVTYPE_FEET
     req_level: 57
+    armor_type: Mail
     stats: {Armor: 251, Stamina: 10, Fire resistance: 18, "Dodge (1%)": 1}
     unscored:
       - "Use: Ignore all damage taken from standing or swimming in Lava for 15 sec. (10 Min Cooldown)"
@@ -2650,7 +2680,7 @@ items:
     req_level: 58
     stats: {Fire resistance: 15}
     unscored:
-      - "Chance on harmful spellcast to increase your spell damage and healing by up to 35 for 10 sec. This spell damage increase is double"
+      - "Chance on harmful spellcast to increase your spell damage and healing by up to 35 for 10 sec. This spell damage increase is doubled against Dragonkin."
   - name: Draconian Aegis of the Legion
     id: 22336
     place: Upper Blackrock Spire
@@ -2671,7 +2701,7 @@ items:
     stats: {}
     unscored:
       - "Improves your chance to get a Critical Strike with Melee and Ranged attacks by 1.0%."
-      - "Use: Marks your target, increasing your Critical Strike chance against them by 5% for 20 sec. This effect is doubled against Orcs and O"
+      - "Use: Marks your target, increasing your Critical Strike chance against them by 5% for 20 sec. This effect is doubled against Orcs and Ogres. (5 Min Cooldown)"
   - name: Eye of the Beast
     id: 13968
     place: Upper Blackrock Spire
@@ -2699,7 +2729,7 @@ items:
     req_level: 58
     stats: {Defense: 8}
     unscored:
-      - "When struck in combat has a 5% chance of increasing all party member's armor by 725 for 30 sec. This chance is doubled in Strongho"
+      - "When struck in combat has a 5% chance of increasing all party member's armor by 725 for 30 sec. This chance is doubled in Strongholds and Cities. (Proc chance: 10%, 1m cooldown)"
   - name: "Lady Maye's Pendant"
     id: 14558
     place: "Blackrock Spire, trash in either half"
@@ -2799,7 +2829,7 @@ items:
     weapon: {min: 33, max: 62, speed: 1.60}
     stats: {Intellect: 13, Spirit: 10, Spell power: 90}
     unscored:
-      - "Chance on hit: next spell cast within 4 sec is instant"
+      - "Chance on hit: Next spell cast within 4 sec will cast instantly."
   - name: Flurry Axe
     id: 871
     place: Other sources
@@ -2809,7 +2839,7 @@ items:
     weapon: {min: 37, max: 69, speed: 1.50}
     stats: {}
     unscored:
-      - "Chance on hit: 1 extra attack"
+      - "Chance on hit: Grants 1 extra attack on your next swing."
   - name: "Uther's Strength"
     id: 11302
     place: Other sources
@@ -2818,7 +2848,7 @@ items:
     req_level: 47
     stats: {Spell power: 6}
     unscored:
-      - "2% chance when struck in melee to gain a shield absorbing 216 for 15 sec, chance doubled in Wasteland and Haunted areas"
+      - "2% chance when struck in melee to gain a holy shield, absorbing 216 damage for 15 sec. This chance is doubled in Wasteland and Haunted areas. (Proc chance: 4%)"
   - name: Darkmoon Ring
     id: 19302
     place: Other sources
@@ -2849,8 +2879,8 @@ items:
     req_level: 50
     stats: {}
     unscored:
-      - "Reduces the chance to be hit by Stun and Fear by 1%"
-      - "Use: absorbs 546 to 1014 Physical damage for 10 sec (5 Min Cooldown)"
+      - "Reduces the hit chance of Stun and Fear effects against you by 1%."
+      - "Use: Absorbs 546 to 1014 Physical damage.  Lasts 10 sec. (5 Min Cooldown)"
   - name: "Defender's Grip Stabilizer"
     id: 272440
     place: Other sources
@@ -2859,7 +2889,7 @@ items:
     req_level: 60
     stats: {Defense: 13}
     unscored:
-      - "Use: +8% block for 15 sec, doubled in Strongholds and Cities (6 Min Cooldown)"
+      - "Use: Increases your Block chance by 8% for 15 sec. This effect is doubled in Strongholds and Cities. (6 Min Cooldown)"
   - name: Arcanoweave Cloak
     id: 272411
     place: Other sources
@@ -2946,3 +2976,519 @@ items:
     stats: {Armor: 470, Stamina: 26, Intellect: 12, Defense: 3, Spell power: 8}
     unscored:
       - "Set bonuses of Soulforge Armor"
+  # Read from the zone pages on 2026-12-15 (see the header).
+  - name: "Silvershell Leggings"
+    id: 10633
+    place: "Sunken Temple"
+    from: "Trash"
+    equip_loc: INVTYPE_LEGS
+    req_level: 46
+    stats: {Armor: 470, Strength: 20, Stamina: 15, Spirit: 10}
+  - name: "Atal'ai Girdle"
+    id: 10788
+    place: "Sunken Temple"
+    from: "Trash"
+    equip_loc: INVTYPE_WAIST
+    req_level: 47
+    stats: {Armor: 280}
+  - name: "Grovekeeper's Drape"
+    id: 17739
+    place: "Maraudon"
+    from: "Celebras the Cursed"
+    chance: 0.33
+    equip_loc: INVTYPE_CLOAK
+    req_level: 47
+    stats: {Armor: 37, Stamina: 12, "Nature resistance": 10}
+    unscored:
+      - "Reduces the hit chance of Charm effects against you by 5%."
+  - name: "Eagle's Head Signet"
+    id: 260217
+    place: "Blackmaw Hold"
+    from: "Quest: Blackmaw Reclamation"
+    equip_loc: INVTYPE_FINGER
+    req_level: 47
+    stats: {Agility: 14, Intellect: 8, Spirit: 7}
+  - name: "Engraved Band"
+    id: 260219
+    place: "Blackmaw Hold"
+    from: "Quest: Blackmaw Reclamation"
+    equip_loc: INVTYPE_FINGER
+    req_level: 47
+    stats: {Strength: 14, Spirit: 10, "Crit (1%)": 0.5}
+  - name: "Blackveil Cape"
+    id: 11626
+    place: "Blackrock Depths"
+    from: "High Interrogator Gerstahn"
+    chance: 0.24
+    equip_loc: INVTYPE_CLOAK
+    req_level: 48
+    stats: {Armor: 38, Strength: 6, Agility: 14, Spirit: 4}
+  - name: "Shieldplate Sabatons"
+    id: 12021
+    place: "Blackrock Depths"
+    from: "Quest: Abandoned Hope"
+    equip_loc: INVTYPE_FEET
+    req_level: 48
+    stats: {Armor: 390, Strength: 12, Stamina: 15, Spirit: 9}
+  - name: "Ribsplitter"
+    id: 12527
+    place: "Blackrock Depths"
+    from: "Trash"
+    equip_loc: INVTYPE_WEAPONMAINHAND
+    req_level: 48
+    weapon: {min: 66, max: 124, speed: 2.7}
+    stats: {"Attack power": 10}
+  - name: "Runed Golem Shackles"
+    id: 12550
+    place: "Blackrock Depths"
+    from: "Trash"
+    equip_loc: INVTYPE_WRIST
+    req_level: 48
+    stats: {Armor: 244, Strength: 14, Defense: 5}
+  - name: "Dark Iron Signet"
+    id: 270119
+    place: "Blackrock Depths"
+    from: "Quest: The Last Element"
+    equip_loc: INVTYPE_FINGER
+    req_level: 48
+    stats: {Stamina: 5, "Crit (1%)": 0.5, "Attack power": 14}
+  - name: "Drakeclaw Band"
+    id: 10795
+    place: "Sunken Temple"
+    from: "Trash"
+    equip_loc: INVTYPE_FINGER
+    req_level: 49
+    stats: {Defense: 4}
+  - name: "Gemshard Heart"
+    id: 17707
+    place: "Maraudon"
+    from: "Princess Theradras"
+    chance: 0.18
+    equip_loc: INVTYPE_NECK
+    req_level: 49
+    stats: {Stamina: 10, Intellect: 9, "Spell power": 5}
+  - name: "Blackstone Ring"
+    id: 17713
+    place: "Maraudon"
+    from: "Princess Theradras"
+    chance: 0.43
+    equip_loc: INVTYPE_FINGER
+    req_level: 49
+    stats: {Stamina: 6, "Hit (1%)": 1, "Attack power": 20}
+  - name: "Blade of Reckoning"
+    id: 12061
+    place: "Blackrock Depths"
+    from: "Quest: Jail Break!"
+    equip_loc: INVTYPE_WEAPON
+    req_level: 50
+    weapon: {min: 60, max: 112, speed: 2.4}
+    stats: {Stamina: 6, "Attack power": 15}
+    unscored:
+      - "+12 Attack Power against Dragonkin."
+  - name: "Magni's Will"
+    id: 12548
+    place: "Blackrock Depths"
+    from: "Quest: The Princess's Surprise"
+    equip_loc: INVTYPE_FINGER
+    req_level: 50
+    stats: {Strength: 7, Stamina: 8, "Crit (1%)": 1}
+  - name: "Blisterbane Wrap"
+    id: 12552
+    place: "Blackrock Depths"
+    from: "Trash"
+    equip_loc: INVTYPE_CLOAK
+    req_level: 50
+    stats: {Armor: 39, Agility: 15, Stamina: 3, "Shadow resistance": 6}
+  - name: "Drakefire Amulet"
+    id: 16309
+    place: "Upper Blackrock Spire"
+    from: "Quest: Blood of the Black Dragon Champion"
+    equip_loc: INVTYPE_NECK
+    req_level: 50
+    stats: {Stamina: 10, "Fire resistance": 15}
+  - name: "Verek's Collar"
+    id: 11755
+    place: "Blackrock Depths"
+    from: "Verek"
+    chance: 0.31
+    equip_loc: INVTYPE_NECK
+    req_level: 51
+    stats: {Strength: 6, Stamina: 7, Defense: 3, "Dodge (1%)": 1}
+  - name: "Emberplate Armguards"
+    id: 11767
+    place: "Blackrock Depths"
+    from: "Lord Incendius"
+    chance: 0.23
+    equip_loc: INVTYPE_WRIST
+    req_level: 52
+    stats: {Armor: 261, "Fire resistance": 10}
+  - name: "Conqueror's Medallion"
+    id: 12059
+    place: "Blackrock Depths"
+    from: "Quest: Operation: Death to Angerforge"
+    equip_loc: INVTYPE_NECK
+    req_level: 52
+    stats: {Strength: 10, Agility: 5, Stamina: 11, Spirit: 6}
+  - name: "Magma Forged Band"
+    id: 22255
+    place: "Blackrock Depths"
+    from: "Secret Safe"
+    equip_loc: INVTYPE_FINGER
+    req_level: 52
+    stats: {Strength: 7, Agility: 12, Stamina: 7}
+  - name: "Conqueror's Pendant"
+    id: 270126
+    place: "Blackrock Depths"
+    from: "Quest: Operation: Death to Angerforge"
+    equip_loc: INVTYPE_NECK
+    req_level: 52
+    stats: {Stamina: 7, Intellect: 7, Spirit: 5, "Spell power": 13}
+  - name: "Cape of the Fire Salamander"
+    id: 11812
+    place: "Blackrock Depths"
+    from: "Ambassador Flamelash"
+    chance: 0.23
+    equip_loc: INVTYPE_CLOAK
+    req_level: 53
+    stats: {Armor: 41, Stamina: 9, Spirit: 6, "Fire resistance": 12, "Dodge (1%)": 0.5}
+  - name: "Butcher's Apron"
+    id: 12608
+    place: "Lower Blackrock Spire"
+    from: "Spirestone Butcher"
+    chance: 0.47
+    equip_loc: INVTYPE_CLOAK
+    req_level: 53
+    stats: {Armor: 41, Stamina: 7, Spirit: 15, "Spell power": 3}
+  - name: "Juno's Shadow"
+    id: 17061
+    place: "Stratholme"
+    from: "Trash"
+    equip_loc: INVTYPE_CLOAK
+    req_level: 53
+    stats: {Armor: 41, Stamina: 8, Intellect: 5, "Shadow resistance": 15}
+  - name: "Band of Vigor"
+    id: 18302
+    place: "Dire Maul East"
+    from: "Lethtendris"
+    chance: 0.24
+    equip_loc: INVTYPE_FINGER
+    req_level: 53
+    stats: {Strength: 8, Agility: 7, Stamina: 7, Spirit: 10}
+  - name: "Breakwater Legguards"
+    id: 18305
+    place: "Dire Maul East"
+    from: "Hydrospawn"
+    chance: 0.19
+    equip_loc: INVTYPE_LEGS
+    req_level: 53
+    stats: {Armor: 531, Strength: 22, "Frost resistance": 10, "Parry (1%)": 1}
+  - name: "Shadewood Cloak"
+    id: 18328
+    place: "Dire Maul East"
+    from: "Alzzin the Wildshaper"
+    chance: 0.17
+    equip_loc: INVTYPE_CLOAK
+    req_level: 54
+    stats: {Armor: 42, Strength: 13, Stamina: 8, "Nature resistance": 8}
+  - name: "Eidolon Cloak"
+    id: 18339
+    place: "Dire Maul, any wing"
+    from: "Trash"
+    equip_loc: INVTYPE_CLOAK
+    req_level: 54
+    stats: {Armor: 38, Stamina: 5, "Shadow resistance": 12}
+  - name: "Innervating Band"
+    id: 18701
+    place: "Scholomance"
+    from: "Trash"
+    equip_loc: INVTYPE_FINGER
+    req_level: 54
+    stats: {Agility: 15, Stamina: 9, "Use healing per s": 1.2}
+  - name: "Imperial Jewel"
+    id: 11933
+    place: "Blackrock Depths"
+    from: "Emperor Dagran Thaurissan"
+    chance: 0.18
+    equip_loc: INVTYPE_NECK
+    req_level: 55
+    stats: {Stamina: 8, "Attack power": 32}
+  - name: "Gyth's Skull"
+    id: 12952
+    place: "Upper Blackrock Spire"
+    from: "Gyth"
+    chance: 0.19
+    equip_loc: INVTYPE_HEAD
+    req_level: 55
+    stats: {Armor: 509, Stamina: 20, Defense: 9}
+  - name: "Talisman of Evasion"
+    id: 13177
+    place: "Lower Blackrock Spire"
+    from: "War Master Voone"
+    chance: 0.17
+    equip_loc: INVTYPE_NECK
+    req_level: 55
+    stats: {Agility: 8, Defense: 6, "Dodge (1%)": 1}
+  - name: "Halycon's Spiked Collar"
+    id: 13212
+    place: "Lower Blackrock Spire"
+    from: "Halycon"
+    chance: 0.22
+    equip_loc: INVTYPE_NECK
+    req_level: 55
+    stats: {Stamina: 7, "Attack power": 20}
+  - name: "Banshee's Touch"
+    id: 13539
+    place: "Stratholme"
+    from: "Baroness Anastari"
+    chance: 0.1
+    equip_loc: INVTYPE_HAND
+    req_level: 55
+    stats: {Armor: 392, Strength: 10, Stamina: 9, "Arcane resistance": 13, "Frost resistance": 13}
+  - name: "Will of the Martyr"
+    id: 17044
+    place: "Stratholme"
+    from: "Quest: Aurius' Reckoning"
+    equip_loc: INVTYPE_NECK
+    req_level: 55
+    stats: {Stamina: 10, "Attack power": 30}
+  - name: "Gordok Nose Ring"
+    id: 18464
+    place: "Dire Maul, any wing"
+    from: "Trash"
+    equip_loc: INVTYPE_FINGER
+    req_level: 55
+    stats: {Strength: 8, Stamina: 12}
+  - name: "Cloak of the Fleshborer"
+    id: 280062
+    place: "Blackmaw Hold"
+    from: "Withermaw"
+    chance: 0.32
+    equip_loc: INVTYPE_CLOAK
+    req_level: 55
+    stats: {Armor: 43, Strength: 6, Agility: 6, Stamina: 6, Intellect: 6, Spirit: 6}
+  - name: "Wildfire Cape"
+    id: 12905
+    place: "Upper Blackrock Spire"
+    from: "Pyroguard Emberseer"
+    chance: 0.19
+    equip_loc: INVTYPE_CLOAK
+    req_level: 56
+    stats: {Armor: 43, "Fire resistance": 20}
+  - name: "Emberfury Talisman"
+    id: 12929
+    place: "Upper Blackrock Spire"
+    from: "Pyroguard Emberseer"
+    chance: 0.19
+    equip_loc: INVTYPE_NECK
+    req_level: 56
+    stats: {Stamina: 8, "Fire resistance": 7, "Crit (1%)": 1, "Spell power": 6}
+  - name: "Acid-etched Pauldrons"
+    id: 13533
+    place: "Stratholme"
+    from: "Nerub'enkan"
+    chance: 0.1
+    equip_loc: INVTYPE_SHOULDER
+    req_level: 56
+    stats: {Armor: 478, Stamina: 10, "Nature resistance": 20, Defense: 5}
+  - name: "Heart of the Fiend"
+    id: 13960
+    place: "Scholomance"
+    from: "Kirtonos the Herald"
+    chance: 0.19
+    equip_loc: INVTYPE_NECK
+    req_level: 56
+    stats: {Stamina: 10, Spirit: 10, "Spell power": 7}
+  - name: "Royal Seal of Alexis"
+    id: 18022
+    place: "Stratholme"
+    from: "Quest: Ramstein"
+    equip_loc: INVTYPE_FINGER
+    req_level: 56
+    stats: {Stamina: 10, Spirit: 8, "Spell power": 7}
+  - name: "Tarnished Elven Ring"
+    id: 18500
+    place: "Dire Maul, any wing"
+    from: "Trash"
+    equip_loc: INVTYPE_FINGER
+    req_level: 56
+    stats: {Agility: 10, "Arcane resistance": 10, "Hit (1%)": 1}
+  - name: "Elemental Plate Girdle"
+    id: 18529
+    place: "Dire Maul, any wing"
+    from: "Trash"
+    equip_loc: INVTYPE_WAIST
+    req_level: 56
+    stats: {Armor: 358, Strength: 17, Stamina: 10}
+  - name: "Nacreous Shell Necklace"
+    id: 22403
+    place: "Stratholme"
+    from: "Cannon Master Willey"
+    chance: 0.17
+    equip_loc: INVTYPE_NECK
+    req_level: 56
+    stats: {Stamina: 7, Intellect: 8, "Hit (1%)": 1, "Spell power": 9}
+  - name: "Burnished Pridescales"
+    id: 280073
+    place: "Blackmaw Hold"
+    from: "Unbound Spirit"
+    chance: 0.32
+    equip_loc: INVTYPE_CHEST
+    req_level: 56
+    stats: {Armor: 637, Strength: 16, Stamina: 16, Spirit: 19, "Hit (1%)": 1}
+  - name: "Lavawalker Greaves"
+    id: 13527
+    place: "Stratholme"
+    from: "Maleki the Pallid"
+    chance: 0.11
+    equip_loc: INVTYPE_FEET
+    req_level: 57
+    stats: {Armor: 445, Strength: 12, "Fire resistance": 20, "Hit (1%)": 0.5}
+  - name: "Evil Eye Pendant"
+    id: 18381
+    place: "Dire Maul West"
+    from: "Immol'thar"
+    chance: 0.19
+    equip_loc: INVTYPE_NECK
+    req_level: 57
+    stats: {Agility: 15, Defense: 7}
+  - name: "Death Grips"
+    id: 18722
+    place: "Stratholme"
+    from: "Magistrate Barthilas"
+    chance: 0.15
+    equip_loc: INVTYPE_HAND
+    req_level: 57
+    stats: {Armor: 404, Strength: 22, "Hit (1%)": 0.5}
+    unscored:
+      - "Immune to Disarm."
+  - name: "Animated Chain Necklace"
+    id: 18723
+    place: "Stratholme"
+    from: "Ramstein the Gorger"
+    chance: 0.11
+    equip_loc: INVTYPE_NECK
+    req_level: 57
+    stats: {Stamina: 8, Spirit: 7, "Spell power": 11}
+  - name: "Pale Moon Cloak"
+    id: 18734
+    place: "Stratholme"
+    from: "Maleki the Pallid"
+    chance: 0.18
+    equip_loc: INVTYPE_CLOAK
+    req_level: 57
+    stats: {Armor: 44, Strength: 9, Stamina: 12, "Shadow resistance": 10, "Hit (1%)": 0.3}
+  - name: "Battleborn Armbraces"
+    id: 12936
+    place: "Upper Blackrock Spire"
+    from: "Warchief Rend Blackhand"
+    chance: 0.18
+    equip_loc: INVTYPE_WRIST
+    req_level: 58
+    stats: {Armor: 287, Spirit: 7, "Hit (1%)": 1, "Crit (1%)": 1}
+  - name: "Painweaver Band"
+    id: 13098
+    place: "Upper Blackrock Spire"
+    from: "General Drakkisath"
+    chance: 0.23
+    equip_loc: INVTYPE_FINGER
+    req_level: 58
+    stats: {Stamina: 9, "Crit (1%)": 1, "Attack power": 12}
+  - name: "Cape of the Black Baron"
+    id: 13340
+    place: "Stratholme"
+    from: "Baron Rivendare"
+    chance: 0.15
+    equip_loc: INVTYPE_CLOAK
+    req_level: 58
+    stats: {Armor: 45, Agility: 15, "Attack power": 20}
+  - name: "Band of the Ogre King"
+    id: 18522
+    place: "Dire Maul North"
+    from: "King Gordok"
+    chance: 0.25
+    equip_loc: INVTYPE_FINGER
+    req_level: 58
+    stats: {Strength: 14, Stamina: 13}
+  - name: "Gordok Bracers of Power"
+    id: 18533
+    place: "Dire Maul, any wing"
+    from: "Trash"
+    equip_loc: INVTYPE_WRIST
+    req_level: 58
+    stats: {Armor: 287, Strength: 17, Stamina: 7}
+  - name: "Beads of Ogre Might"
+    id: 22150
+    place: "Dire Maul North"
+    from: "Quest: Falrin's Vendetta"
+    equip_loc: INVTYPE_NECK
+    req_level: 58
+    stats: {Stamina: 7, "Hit (1%)": 1, "Attack power": 24}
+  - name: "Shadow Prowler's Cloak"
+    id: 22269
+    place: "Upper Blackrock Spire"
+    from: "General Drakkisath"
+    chance: 0.22
+    equip_loc: INVTYPE_CLOAK
+    req_level: 58
+    stats: {Armor: 45, Agility: 16, Stamina: 9}
+  - name: "Amulet of the Redeemed"
+    id: 22327
+    place: "Stratholme"
+    from: "Quest: Sothos and Jarien's Heirlooms"
+    equip_loc: INVTYPE_NECK
+    req_level: 58
+    stats: {Stamina: 9, Intellect: 10, Spirit: 8, "Spell power": 5}
+  - name: "Shroud of Domination"
+    id: 22337
+    place: "Upper Blackrock Spire"
+    from: "Lord Valthalak"
+    chance: 0.24
+    equip_loc: INVTYPE_CLOAK
+    req_level: 58
+    stats: {Armor: 45, Strength: 17, Stamina: 8}
+  - name: "Pendant of Celerity"
+    id: 22340
+    place: "Upper Blackrock Spire"
+    from: "Lord Valthalak"
+    chance: 0.25
+    equip_loc: INVTYPE_NECK
+    req_level: 58
+    stats: {Agility: 10, "Frost resistance": 10, "Hit (1%)": 1}
+  - name: "Don Mauricio's Band of Domination"
+    id: 22433
+    place: "Scholomance"
+    from: "Darkmaster Gandling"
+    chance: 0.13
+    equip_loc: INVTYPE_FINGER
+    req_level: 58
+    stats: {Stamina: 10, "Crit (1%)": 1, "Spell power": 11}
+  - name: "Titanosaur Scale Pendant"
+    id: 280009
+    place: "The Shaper's Terrace"
+    from: "Titanosaur"
+    chance: 0.49
+    equip_loc: INVTYPE_NECK
+    req_level: 58
+    stats: {Stamina: 10, Spirit: 8}
+  - name: "Venomvessel Ring"
+    id: 280015
+    place: "The Shaper's Terrace"
+    from: "Venomridge"
+    chance: 0.34
+    equip_loc: INVTYPE_FINGER
+    req_level: 58
+    stats: {Stamina: 11, Spirit: 9, "Hit (1%)": 1.1}
+  - name: "Crownroar Chestplate"
+    id: 280027
+    place: "The Shaper's Terrace"
+    from: "Trash"
+    equip_loc: INVTYPE_CHEST
+    req_level: 58
+    stats: {Armor: 657, Spirit: 21, "Crit (1%)": 1, "Spell power": 13}
+  - name: "Petrified Band"
+    id: 18343
+    place: "Dire Maul, any wing"
+    from: "Trash"
+    equip_loc: INVTYPE_FINGER
+    req_level: 59
+    stats: {Stamina: 9, "Nature resistance": 10}

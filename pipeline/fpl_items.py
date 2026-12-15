@@ -1,8 +1,9 @@
 """Talents, the spellbook and items, read from a snapshot."""
 import collections
-import math
 import re
 
+import _paths  # noqa: F401  (model/ on the import path)
+import item_effects
 from fpl_common import rnd
 from fpl_sv import as_list, level_of, lines_of, saved_num
 
@@ -111,28 +112,40 @@ def equip_stats(texts):
     return got, unscored
 
 
-# Chance-on-hit lines the scores count, at the rate in constants.yaml on_hit_procs_per_min. "Chance on hit to
-# restore 32 mana" (Fist of Stone) has no colon. A bonus against one creature type is left out.
-ON_HIT_MANA = re.compile(r"^Chance on hit(?::| to) [Rr]estores? (\d+) [Mm]ana\b")
-ON_HIT_BUFF = re.compile(r"^Chance on hit: Increases (?:your )?(.+?) by (\d+(?:\.\d+)?)(%?) for (\d+) sec")
-ON_HIT_BUFF_STATS = {"attack power": "Attack power", "strength": "Strength", "agility": "Agility",
-                     "stamina": "Stamina", "armor": "Armor", "chance to parry attacks": "Parry (1%)",
-                     "chance to dodge attacks": "Dodge (1%)", "chance to block attacks": "Block (1%)",
-                     "defense": "Defense", "block value": "Block value"}
+# Lines other code reads: the Cursed Murloc Eye (model_modes.has_eye), lasting movement and swim speed
+# (model_modes.movement_line) and Krol'dok Battlegear's stacking Stamina and block heal (model_modes.set_line_stats).
+OTHER_READERS = (
+    re.compile(r"^Equip: Spells and attacks deal 2 Shadow damage\. Deals 4 times as much damage to Murlocs\.$"),
+    re.compile(r"^Equip: (?:Movement|Run|Swim) speed (?:increased|reduced) by \d+%\.?$", re.I),
+    re.compile(r"increase your Stamina by \d+ for \d+ sec, stacking up to 20 times", re.I),
+)
 
 
-def on_hit_stats(text, per_min):
-    """Model stats for a "Chance on hit" line at per_min procs a minute, or {} when the line isn't one counted."""
-    if not per_min:
-        return {}
-    m = ON_HIT_MANA.match(text)
-    if m:
-        return {"MP5": float(m.group(1)) * per_min * 5 / 60}
-    m = ON_HIT_BUFF.match(text)
-    stat = ON_HIT_BUFF_STATS.get(m.group(1).lower()) if m else None
-    if not stat or bool(m.group(3)) != stat.endswith("(1%)"):
-        return {}
-    return {stat: float(m.group(2)) * (1 - math.exp(-per_min * float(m.group(4)) / 60))}
+def read_effects(texts, cooldowns=None, item_id=None, name=None):
+    """(effect records, lines left unread) for tooltip lines that aren't plain stats, through model/item_effects.py.
+    cooldowns: an internal cooldown in seconds for an effect whose tooltip leaves it out, by line."""
+    effects, unread = [], []
+    for t in texts:
+        if any(rx.search(t) for rx in OTHER_READERS):
+            unread.append(t)
+            continue
+        got = item_effects.parse(t)
+        if not got or all(e["kind"] == "none" for e in got):
+            unread.append(t)        # tooltips still name a line with no fight value ("Not counted: ...")
+        if not got:
+            continue
+        for e in got:
+            if cooldowns and not e["cooldown_s"]:
+                e["cooldown_s"] = cooldowns
+        effects.extend(item_effects.with_known_rate(got, item_id, name=name))
+    return effects, unread
+
+
+def assumed_rate(effect):
+    """True for a proc whose rate neither the tooltip, Wowhead, the known table nor your logs give, so it is
+    item_effects.DEFAULTS'."""
+    return (effect["kind"] != "none" and effect["trigger"] in item_effects.PROC_TRIGGERS and not effect.get("every")
+            and effect.get("rate_source") in (None, "default"))
 
 
 RESIST_LINE = re.compile(r"[+-]\d+ (?:to )?Holy Resistance")   # the other schools are scored (RESISTANCE<n>_NAME)
@@ -162,19 +175,17 @@ def item_record(item, consts, rp, level):
     equip_texts = [ln["l"] for ln in lines if ln["l"].startswith("Equip:")]
     from_lines, other = equip_stats(equip_texts)
     other += [ln["l"] for ln in lines if ln["l"].startswith("Use:")]   # not permanent stats
-    procs, proc_stats = [], collections.Counter()
-    for t in (ln["l"] for ln in lines if ln["l"].startswith("Chance on hit")):
-        got = on_hit_stats(t, consts.get("on_hit_procs_per_min"))
-        if got:
-            procs.append(t)
-            proc_stats.update(got)
-        else:
-            other.append(t)
+    other += [ln["l"] for ln in lines if ln["l"].startswith("Chance on hit")]
+    item_id = saved_num(item.get("item_id"))
+    use = (consts.get("use_effects") or {}).get(item_id)
+    if use and (use.get("heal") or use.get("mana")):
+        other = [u for u in other if not u.startswith("Use:")]     # counted from constants.yaml use_effects
+    effects, other = read_effects(other, (consts.get("struck_cooldowns") or {}).get(item_id), item_id)
+    procs = [e["text"] for e in effects if assumed_rate(e)]
     # Holy resistance isn't modelled: its stat token is ignored, so name the tooltip line
     other += [ln["l"] for ln in lines if RESIST_LINE.fullmatch(ln["l"])]
     for stat, v in from_lines.items():
         stats[stat] = v                    # the tooltip's own number wins over the rating conversion
-    stats.update(proc_stats)
     weapon = None
     for ln in lines:
         m = re.match(r"^(\d+) Block$", ln["l"])
@@ -194,6 +205,8 @@ def item_record(item, consts, rp, level):
         for a, n1, n2, b in pairs:
             for st in ENCHANT_NAMES[a or b]:
                 enchant[st] += int(n1 or n2)
+    # a weapon enchant's proc (item_effects.ENCHANT_EFFECTS): an effect of the item it is on
+    ench_effects, ench_unscored = read_effects(ench_unscored)
     set_name = next((re.sub(r" \(\d+/\d+\)$", "", ln["l"]) for ln in lines
                      if re.search(r" \(\d+/\d+\)$", ln["l"]) and not ln["l"].startswith("(")), None)
     colours = consts["tooltip_colours"]
@@ -210,6 +223,10 @@ def item_record(item, consts, rp, level):
                                   stats={k: rnd(float(v), 3) for k, v in st_.items()}))
             if item.get("set_id") == resolve.get("set_id") and m.group(2) == resolve.get("tooltip"):
                 set_lines[-1]["effect"] = "Krol'dok Resolve healing"
+            elif not st_:
+                found, _ = read_effects([m.group(2)])
+                if found:
+                    set_lines[-1]["effects"] = found
     temp = [dict(name=ln["l"], left=ln["v_left"]) for ln in lines if ln.get("v_left")]   # oils and stones (the addon
                                                                                         # moves their countdown here)
     red = [ln["l"] for ln in lines if red_rx.match(ln.get("c") or "")]
@@ -237,7 +254,8 @@ def item_record(item, consts, rp, level):
                   enchant=dict(enchant), **(dict(enchant_partial=ench_partial) if ench_partial else {}),
                   unscored=unscored + other + ench_unscored, set_id=item.get("set_id"),
                   set_name=set_name, set_lines=set_lines, weapon=weapon, temp_enchants=temp,
-                  **(dict(procs=procs) if procs else {}))
+                  **(dict(procs=procs) if procs else {}),
+                  **(dict(effects=effects + ench_effects) if effects or ench_effects else {}))
     if len(lines) > 1:
         record["equip_limit"] = False
     for line in lines:
@@ -246,10 +264,8 @@ def item_record(item, consts, rp, level):
             group, count = restriction.groups()
             record["equip_limit"] = dict(group=group.casefold() if group else None, count=int(count or 1))
             break
-    use = (consts.get("use_effects") or {}).get(saved_num(item.get("item_id")))
     if use and (use.get("heal") or use.get("mana")):
         record["use_effect"] = {k: use[k] for k in ("cooldown_s", "heal", "mana") if use.get(k) is not None}
-        record["unscored"] = [u for u in record["unscored"] if not u.startswith("Use:")]
     spike_id = consts["gear"].get("mithril_spike_enchant_id")
     enchant_id = saved_num(item.get("enchant_id"))
     if item.get("equip_loc") == "INVTYPE_SHIELD" and enchant_id is not None and spike_id is not None:

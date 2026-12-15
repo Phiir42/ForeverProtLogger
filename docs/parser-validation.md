@@ -9,6 +9,147 @@ The latest comparisons appear first. The [archive index](#archive-index) lists e
 - [12 December 2026](validation/2026-12-12.md)
 - [8 to 11 December 2026](validation/2026-12-08-to-11.md)
 
+## Alcaz Prison projection, 15 December 2026
+
+Wowhead's Alcaz Prison zone page now lists its creatures (read 15 December 2026 in the built-in browser): 12 elite
+trash kinds, 5 bosses and 3 ordinary pets or quest summons, with spell lists and no levels or health. Seven Humanoid
+kinds, three Elementals (the Renegade Conjurer's Servitors), one Beast (Slavering Hound) and one Dragonkin
+(Blazeroar); none is Undead or Demon, so `config/creature_types.txt` gains nothing. `config/dungeon_npcs.txt` now
+has the 17 elites and Zarla Ober (255707, Blazeroar's first phase, found by name) with judged levels (trash 49 to 51, bosses 49 to 52; the guides give the dungeon 48 to 53 and the
+boss drops' item levels run 52 to 55). With no Wowhead health, each creature takes the replaced enemy's health grown
+by the level curve's slope.
+
+At level 51 (snapshot 206) the projection has 248 pulls (113 of 5+ attackers, 88 of 2-4, 19 of 1, 28 single boss),
+median trash level 50, and shares the projected weight with Sunken Temple, 0.221 per pull each. Run alone at weight
+1, the cumulative orders are 2-4: Judgement > Swift Judgement > Holy Shield > Seal of Fury > Consecration > Holy
+Strike; 5+: Judgement > Swift Judgement > Holy Shield > Holy Strike > Seal of Fury > Consecration; 1 attacker as 2-4;
+single boss: Seal of the Crusader > Judgement > Seal of Fury > Swift Judgement > Holy Shield > Holy Strike. Against
+the orders installed from snapshot 206 (recorded pulls plus projected Sunken Temple), only the places of Seal of
+Fury and Holy Strike differ on 2-4 and 5+, and 1 attacker gains Consecration. The installed tables blend Alcaz into
+the recorded pulls by weight, so they change less than this. Spell damage in the projected pulls still comes from the template
+enemies; Alcaz's casters (Truthfinder, Conjurer, Enchantress, Ca'zass, Zarla) are not yet measured.
+
+## Survival cost in the healer's mana, 15 December 2026
+
+The objective puts survival first: your lowest health, the healer's work and the damage the rest of the group takes.
+`live_encounters.survival` adds these in one unit, the group healer's mana pool (`incoming_healing.GROUP_HEALER`),
+so each part is weighted by what it costs the healer on the same pulls rather than by a chosen weight.
+
+The healer's mana is what `pull_sim` spends for it. The other two parts are converted with rates measured by
+`seal_comparison.py --rates` on the level 51 sheet (snapshot 206, installed orders, 10 runs a pull). Damage you take
+costs the healer 0.315 of its pool per maximum health on 2-4 attackers and 0.333 on 5+ (pooled 0.327). Starting each
+heal at 0.7 of its measured threshold raises your lowest health; one maximum health at the lowest point costs 1.106
+and 1.263 of the pool (pooled 1.198). On single enemies the healer casts too little for a slope of its own (1.88 and
+0.163 from 18 pulls), so the pooled pack rates apply to every band.
+
+Group damage needs threat for the other members, which the logs do not carry. A member's damage on an enemy is taken
+as its threat (a judgement). In 1,381 enemies of the 19 logs the top member dealt 0.635 of the group's damage
+weighted by damage (1.000 with one other dealer, 0.526 with four or more); `pull_sim` credits that share of the
+recorded party damage to one member. Enemy-seconds above 110% of your threat (`at_risk`) times the enemy's swing per
+second give the group's damage. That overstates the logs, because the model moves an enemy the moment a member
+passes 110% and counts the swing before armor, block and the member's avoidance:
+
+| Attackers | Logged melee on other members a pull | Grouped pulls | Modeled, installed orders | Pulls | Scale |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 1 | 197 | 37 | 263 | 18 | 0.749 |
+| 2-4 | 245 | 96 | 1,150 | 96 | 0.213 |
+| 5+ | 769 | 121 | 2,942 | 91 | 0.261 |
+
+`GROUP_SCALE` applies the scale by pack size. Rows whose cost is within two standard errors or 2% of the least are
+tied, and threat then damage decides among them. The incumbent order, or the order without an added ability, stays
+while its cost is within the 8% replay error of the best.
+
+Picks on the level 51 bands, the earlier rule (lowest health within two standard errors, then damage taken within
+2%) against the survival cost on the same rows:
+
+| Check | 1 attacker (18 pulls) | 2-4 (96) | 5+ (91) |
+| --- | --- | --- | --- |
+| Seal | Light opener -> Fury | Light -> Fury | Light -> Fury |
+| Aura | Devotion -> Retribution | Devotion -> Retribution | Devotion -> Retribution |
+| Hammer of Justice | first -> out | first -> out | out -> out |
+| Exorcism (all Undead) | early -> early | none -> none | none -> none |
+
+On single enemies the Light opener cost 0.147 of the pool against Fury's 0.162 (standard errors 0.007 and 0.008),
+a tie, and Fury holds 32% more net threat. Devotion cost 0.143 against Retribution's 0.156 (errors 0.005 and 0.006),
+also a tie, and Retribution adds 4% damage and 6% net threat. Hammer of Justice first lowered damage taken by 15% but
+its cost of 0.143 against 0.154 without is within error, and it gives up 17% net threat.
+
+## Weapon procs from Seal of Fury hits, 15 December 2026
+
+The Maraudon log of 14 December (`WoWCombatLog-121426_214428.txt`) has 756 Fiery Weapon procs (spell 13897: 740
+damage events and 16 misses, mean damage 42.4). Chris's own hits in it: 1,929 landed white swings, 130 missed
+swings, 250 Holy Strikes, 177 Windfury Totem hits and 1,630 Seal of Fury hits. Sacrificial Sword (1.9 s) is worn in
+6 of the 8 boss records, Inventor's Focal Sword (2.2 s) in 2.
+
+| Rolls counted | Rolls | Proc share | Procs a minute at 1.9 s |
+|---|---|---|---|
+| Swings, Holy Strikes, Windfury hits and Seal of Fury hits | 3,986 | 19.0% | 6.0 |
+| Without Seal of Fury hits | 2,356 | 32.1% | 10.1 |
+
+wowsims/forever measured Fiery Weapon at 6 a minute on Forever (EV-0130), which matches only when the seal's hits
+roll, so `item_effects.SEAL_ROLLS` = 0.85 (1,630 / 1,929) adds them to a proc's trigger count.
+
+Signet of Expertise against Mark of the Chosen on snapshot 206 (level 51, Maraudon profile): Hammer of Expertise
+scores -21.6 as a main hand against Inventor's Focal Sword with Fiery Weapon, so the summon counts 0 and Mark of the
+Chosen scores 17.4 above the Signet.
+
+## Seal of Light, Seal of Justice and Blessing of Sacrifice, 15 December 2026
+
+None of the three has been cast in the logs to 15 December, so the simulator models them from their tooltips
+(snapshot 206, level 51) and from rates measured elsewhere.
+
+- Seal of Light rank 2 (126 mana): a chance per landed white swing or Holy Strike to heal you for 53. Judgement of
+  Light: 40 s on the enemy, refreshed by your hits, a chance per landed hit to heal the attacker for 34. The pair
+  has Seal of Wisdom's form, and wowsims/forever measured both pairs at the same rates on Forever (15 procs a
+  minute for either seal, 50% on landed melee for either judgement; `tools/database/overrides/spell_overrides.go`).
+  The model takes Chris's Wisdom shares (49.3% and 44.8%, "Wisdom mana returns"). The heals take no spell power
+  and do not crit. Judgement of Light replaces Judgement of the Crusader or of Wisdom on the enemy.
+- Seal of Justice rank 1 (150 mana): a 2 s stun on a melee hit. Wowhead shows the trigger's 100%, not the rate.
+  MaNGOS Zero's `spell_proc_event` gives 5 procs a minute (20 for Light and Wisdom, which Forever runs at 15). The
+  model takes 5 a minute on the weapon's 1.9 s, 15.8% of landed swings and Holy Strikes, the stun missing as
+  often as Hammer of Justice's (5 of 216). A stun stops the enemy's swings and delays its recorded spells as
+  Hammer of Justice's does. Judgement of Justice (no fleeing for 10 s) has no effect in replays, whose swing
+  times already include any fleeing.
+- `pipeline/seal_comparison.py` plays each trash band's installed order on its qualifying recorded pulls with the
+  group healer, 4 runs each, with Fury's place taken by the other seal ("light", "justice"), with Seal of Light
+  and its Judgement ahead of Fury on each new target ("light opener"), and with Seal of Light only while your
+  health is under 50% ("light low"). Level 51 sheet (snapshot 206), dungeon history to 15 December, 205 pulls.
+
+| Band, pulls | Seal | Lowest health | Damage taken | Threat | Damage | Light heals a pull | Stuns a pull |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 attacker, 18 | Fury | 89.5% ± 0.4 | 544 | 389.8/s | 133.8/s | | |
+| | Light | 91.1% | +16.9% | -36.6% | -37.4% | 170 | |
+| | Light opener | 90.9% | +5.6% | -16.7% | -18.2% | 60 | |
+| | Light under 50% | 89.5% | +0.0% | +0.0% | +0.0% | 0 | |
+| | Justice | 88.7% | +10.5% | -44.0% | -38.1% | | 0.31 |
+| 2-4 attackers, 96 | Fury | 60.9% ± 0.5 | 3,461 | 505.1/s | 169.4/s | | |
+| | Light | 63.9% | +10.4% | -16.7% | -21.0% | 637 | |
+| | Light opener | 62.6% | +7.3% | -17.5% | -18.7% | 266 | |
+| | Light under 50% | 60.9% | +0.9% | -1.5% | -1.8% | 60 | |
+| | Justice | 59.9% | +7.0% | -22.5% | -20.1% | | 2.02 |
+| 5+ attackers, 91 | Fury | 47.8% ± 0.6 | 7,497 | 497.3/s | 172.7/s | | |
+| | Light | 49.5% | +8.4% | -17.1% | -19.9% | 798 | |
+| | Light opener | 48.4% | +7.3% | -25.3% | -24.5% | 460 | |
+| | Light under 50% | 48.0% | +2.2% | -5.3% | -5.4% | 178 | |
+| | Justice | 46.6% | +5.3% | -15.1% | -13.1% | | 4.07 |
+
+Seal of Justice loses on every measure in every band. Its stuns stop about 4 enemy swings a pull at most and do
+not make up for Seal of Fury's damage and its absorb (Light's Fury). Seal of Light heals more than Light's Fury
+absorbs, so your lowest health rises 1.5 to 3.0 points even though you take 8 to 17% more damage; it gives up 17
+to 37% of threat and 20 to 37% of damage because it deals no damage and its Judgement replaces Judgement of Fury.
+Switching to it under 50% health comes too late to raise the lowest point. Under the order rule (lowest health
+first within two standard errors) full-time Light or the Light opener would replace Fury in every band; the
+addon keeps Fury until the owner decides whether gains of this size outweigh the threat (`seal_comparison.py`
+is not part of the refresh).
+
+Blessing of Sacrifice rank 3 (72 mana, 30 s, not on yourself) moves 45 of each hit on the target to you. It does
+nothing for your own health, so it is measured from the logs instead (`seal_comparison.py --logs`, all 19 logs on
+the PC, 254 pulls in which an enemy hit another party member; a 45 cap at every level overstates the earlier
+ranks). On the most-hit member of each pull it would have moved 82,374 damage to you, 9.2% more than the 892,510
+you took. On John, the group's priest (168 pulls hit, 129 a hit), it would have taken 32.5% of the priest's hit
+damage and added 3.7% to yours. In Forever a paladin has one Blessing on each player, so it would replace your
+Blessing of Kings on the priest.
+
 ## Reconstructed weapon timing, 15 December 2026
 
 In 1,216 log-only replays the template supplied a 2.2 second weapon
@@ -1439,6 +1580,313 @@ Seal of Wisdom returned mana 88 times and Judgement of Wisdom 77 times in the ru
 - Casts in the instance: Judgement 250, Holy Strike 179, Holy Shield 179, Consecration 165, Seal of Fury 103, Swift
   Judgement 57, Hammer of Justice 28, Cleanse 19, Seal of Wisdom 15, Seal of the Crusader 12, Exorcism 3, Hammer of
   Wrath 1.
+
+## Whole runs predicted before they were played, 15 December 2026
+
+`pipeline/holdout_runs.py` predicts each recorded dungeon run from the evidence that existed before it: the dungeon
+history's earlier sessions, enemy kind profiles fit on earlier logs only, and projections of unrecorded dungeons
+rebuilt from those sessions. Eight at-level runs from five logs were tested: Atal'Byzal and The Drowned City
+(1 December, level 41), Uldaman (5 and 6 December, 44 and 45), Krol'dok Stronghold (6 and 8 December, 46),
+Zul'Farrak (8 December, 47) and Maraudon (14 December, 50). Six of the eight were first visits. Every prediction and
+the run's own pulls were played by `pull_sim` with the sheet of the run's first pull, the installed advice
+(`switch_thresholds.Auto` over RotationData.lua) and the group healer, 40 runs per fight shape with paired seeds.
+Each comparison of a prediction with the run's own pulls holds the simulator and the advice fixed, so it measures
+only what not having seen the run costs. The run's own pulls played again with other seeds give the noise floor.
+
+Three predictions were made for each run. "Every" is the planner as it was: 24 shapes per pull-size band sampled
+from all weighted pulls, each carrying its own enemies. "Level" draws the shapes from the pulls within
+`LEVEL_GAP` (5) levels of the nearest, as `rotation_cumulative.summarize` now does. "Dungeon" uses the run's own
+dungeon: its earlier pulls when it had been run, its catalog projection when not.
+
+Error against the run's own pulls (mean error / mean absolute error, weighted by the run's pulls, bands with 5 or
+more own pulls; lowest health in points of maximum health, the rest relative):
+
+| Source | Band | Runs | Pull length | Threat/s | Dealt/s | Taken/s | Lowest health | Mana spent |
+|---|---|---:|---:|---:|---:|---:|---:|---:|
+| Every | 2-4 | 5 | -1.5 / 6.0% | -0.4 / 4.6% | +0.4 / 3.9% | -43.6 / 43.6% | +11.9 / 11.9 | -2.6 / 14.5% |
+| Every | 5+ | 5 | +4.9 / 16.3% | -0.6 / 3.7% | +0.4 / 3.0% | -39.9 / 39.9% | +11.7 / 11.7 | +15.5 / 27.8% |
+| Level | 2-4 | 5 | +3.3 / 7.3% | +1.7 / 6.1% | +1.4 / 4.7% | -9.2 / 23.0% | +2.6 / 6.9 | +1.4 / 17.3% |
+| Level | 5+ | 5 | +1.7 / 22.7% | -1.3 / 2.5% | -1.0 / 2.1% | -19.0 / 19.0% | +3.9 / 4.8 | +13.0 / 38.9% |
+| Dungeon | 2-4 | 3 | -0.3 / 10.2% | -1.5 / 8.9% | -1.4 / 7.2% | -14.5 / 14.5% | +3.8 / 4.4 | +9.1 / 11.9% |
+| Dungeon | 5+ | 3 | +16.3 / 25.1% | -0.8 / 3.8% | -0.8 / 3.2% | -5.0 / 5.8% | -2.9 / 5.5 | +28.8 / 28.8% |
+| Other seeds | 2-4 | 5 | -0.2 / 0.2% | +0.5 / 0.5% | +0.6 / 0.6% | +0.4 / 0.4% | -0.5 / 0.5 | +0.0 / 0.6% |
+| Other seeds | 5+ | 5 | -0.0 / 0.1% | +0.3 / 0.3% | +0.3 / 0.3% | +0.1 / 0.3% | -0.1 / 0.2 | +0.1 / 0.3% |
+
+Single-enemy and boss bands had one or two runs with 5 own pulls; their errors were larger (level, single boss:
+taken -30%, lowest health +7.2 points, pull length +22%).
+
+The old planner predicted 40 to 44% less damage taken than the runs had, and lowest health 12 points too high,
+with threat and damage dealt within 5%. Its shapes carried the enemies of every weighted pull, and pulls far below
+the character's level kept a large share of the weight: at Maraudon (level 50), runs of Wailing Caverns, Blackfathom
+Deeps and other low dungeons held about 38% of it. Change: `summarize` samples shapes that carry their own enemies
+from the near levels only (`near_levels`). Damage taken came to -9% (2-4) and -19% (5+) mean error. The remaining
+shortfall is on first visits, where the nearest pulls are up to five levels below the run. At Maraudon damage taken
+per second went from -39% to -16% (2-4) and from -37% to -20% (5+); its dungeon projection came within -7% and +1%.
+
+Against the log the advice spends more mana and makes more threat than the casts Chris made (`advice_vs_play.py`),
+so the threat and mana columns of the report's log table compare two ways of playing, not prediction error. The
+simulator's own error against the logs, played with the casts made, is in `sim_errors.py` and the replay sections.
+
+Order picks. On the same shapes each band ranked its Threat order's variants (`live_encounters.variants`) and its
+Sustain and Survival orders by lowest health, then damage taken, then threat (tolerances 2 points and 2%). Agreement
+with the pick made on the run's own pulls, in runs:
+
+| Band | Every | Level | Dungeon | Own pulls, other seeds |
+|---|---:|---:|---:|---:|
+| 5+ | 7 of 7 | 7 of 7 | 4 of 4 | 7 of 7 |
+| 2-4 | 1 of 8 | 2 of 8 | 0 of 5 | 5 of 8 |
+| Single boss | 3 of 7 | 2 of 7 | 1 of 4 | 6 of 7 |
+| 1 attacker | 0 of 4 | 0 of 4 | - | 1 of 4 |
+
+The 2-4 and single-enemy picks change between two seed sets of the same pulls, so the candidates there differ by
+less than the simulator's noise. The difference between a candidate and the Threat order, predicted minus own
+pulls (RMS over 85 candidate-band pairs, seed noise of 1.4%, 2.4% and 0.34 points removed): threat 3.3%, damage
+taken 3.3%, lowest health 0.58 points. Change: a band keeps the order the installed table already shows unless the
+comparison finds a better one on both of its trial batches (`live_encounters.incumbent`). The comparison's own
+tolerance, 8%, is above twice the measured 3.3%.
+
+Stat values. Each band also measured nine stat steps (5 times `stat_steps`) for survival by lowest health, by
+damage taken and for threat. Gear scores are in Stamina equivalents, so the measure is each stat's value divided by
+Stamina's in the same band and run. Error of that ratio, predicted (level) minus own pulls, RMS over 26 band
+samples with the seed noise removed, relative to the RMS of the own-pull value:
+
+| Stat | By lowest health | By damage taken |
+|---|---:|---:|
+| Armor | 0.71 | 0.76 |
+| Block value | 0.45 | 0.48 |
+| Defense | 0.53 | 0.65 |
+| Dodge (1%) | 0.41 | 0.54 |
+| Intellect | 0.86 | 0.81 |
+| Attack power | inside noise | 0.61 |
+| Strength | inside noise | 0.48 |
+| Hit (1%) | inside noise | 0.88 |
+
+Rank correlation of the nine stats with their order on the run's own pulls was 0.85 to 1.0 on 2-4 and 5+ pulls and
+0.4 to 0.75 on single enemies. Change: each gear score carries a margin, the root sum of squares of each changed
+stat's points times its weight times the error above (`encounter_scores.WEIGHT_ERROR`; 0.7 for stats not
+measured, a judgement). A score no larger than its margin shows grey with the margin in the tooltip (addon
+0.5.105). On the Maraudon bags of snapshot 201 (rate model only) every scored swap was larger than its margin: the
+four candidates lost 15 to 72 Stamina equivalents with margins of 1 to 35.
+
+After each dungeon run `pipeline/after_run.py` repeats this comparison for the new run (forecast and level
+predictions only, 20 runs per shape) and measures the stat errors again over every run it has rows for, the eight
+above included. On these eight runs its `weight_errors` gives the table above to two decimals. Maraudon played again
+on 15 December with the code of that day (PR 155's level shift in the planner): planner damage taken per second
++8% (2-4) and +17% (5+) against the run's own pulls, lowest health -3 and -8 points; the dungeon forecast -7% and
++1%, -0 and -5 points; other seeds within 0.6%.
+
+## First visits at level and the healer's Prayer of Mending, 15 December 2026
+
+### The log's health readings
+
+The character's health in a combat log is known after nearly every hit. A melee swing is logged twice: the
+SWING_DAMAGE line's advanced block describes the attacker, and the SWING_DAMAGE_LANDED line's describes the
+character. Spell damage, heals and energize lines on the character carry its block too. On the Maraudon log of 14
+December, health carried from one reading to the next by the logged damage and net healing matched the reading on
+the 3,337 landed swings with a mean difference of 0.28% of maximum health (median 0).
+`rotation_observations` reads all of these, so the log's lowest health per pull is not missing dips. The simulator's
+lowest health is below the log's because the modeled healer heals less than the real one, not because of how the log
+is read.
+
+### Prayer of Mending
+
+The modeled healer (`incoming_healing.GROUP_HEALER`, fit on the logs of 7 November to 13 December) replayed against
+the log's own damage gave lowest health 2.3 points below the log on 308 December pulls, and 5.3 points below at
+Maraudon. In Maraudon the healer (the same priest as every December log) began casting Prayer of Mending after 32 of
+the run's 79 pulls with her: 164 heals on Phiir in the remaining 47, none before. Each heals 5.8% of Phiir's maximum
+health (10th to 90th percentile 5.6 to 8.6%, 11% overheal) 0.03 s after the hit that takes the charge (0.017 to
+0.043 s). The direct heals' fit counted these as small direct heals.
+
+`pull_sim.Healer` now has a Prayer of Mending charge (`mend`, `mend_first`, `mend_gap`): it is on you a drawn time
+after your first hit, heals on the next hit, and the next charge is on you a drawn time after that heal.
+`incoming_healing.mending_samples` measures them from the pulls after the healer's first use, leaving those heals out
+of the direct heals' sizes and thresholds, and `fit_mend_wait` stretches the waits (pulls with no charge and the
+last charge of a pull cut the measured waits short) until the replays heal as often as the log (factor 1.06).
+
+Replayed against the log's own damage, fit on alternate pulls after the first use and checked on the others (means
+per pull):
+
+| Pulls | Healer | Lowest health after any hit, log / model | Effective healing on you, log / model | Prayer of Mending heals, log / model |
+|---|---|---:|---:|---:|
+| Odd (23) | without | 75.1% / 68.8% | 2,467 / 1,952 | 3.5 / 0 |
+| Odd (23) | with | 75.1% / 73.7% | 2,467 / 2,235 | 3.5 / 3.2 |
+| Even (24) | without | 75.4% / 70.3% | 2,937 / 2,514 | 3.6 / 0 |
+| Even (24) | with | 75.4% / 75.4% | 2,937 / 2,809 | 3.6 / 4.0 |
+
+`GROUP_HEALER` keeps its direct heals and heals over time and adds the charge fit on all 47 pulls. Replays of pulls
+before `MENDING_SINCE` use the healer without it (`healer_on`); the planner uses it, since the healer now casts it.
+Its mana is not counted, because one cast heals up to five party members. Heals over time are still cast at half the
+log's rate in these pulls (0.38 against 0.94 per pull), which is open.
+
+### Enemies of lower-level pulls lifted to the current level
+
+The planner's fight shapes come from pulls within `LEVEL_GAP` levels of the nearest recorded ones. On a first visit
+those pulls were recorded up to five levels below the character, and their enemies hit as enemies of that level.
+`rotation_cumulative.weigh` now gives each recorded row `level_shift`, the character's level now less its level when
+the session was recorded, and `pull_shape` plays such a pull's enemies `level_shift` levels higher (`lifted`): their
+level raised, and melee and spell hits grown by `HIT_PER_LEVEL` = 4.6% per level (the pooled level curve of
+`enemy_profiles`, 0.04637 per level in the log, 36 logs). Their health and the group's hits on them stay, so they
+die when they did in the log. `MOB_RAW_HIT` for the rate model is grown the same way. Projected dungeons are not
+lifted: their enemies already have the dungeon's levels.
+
+`holdout_runs.py` on the same 8 runs as above (20 runs per shape, the inputs of 15 December), the level prediction
+against the run's own pulls, mean error / mean absolute error weighted by the run's pulls:
+
+| Band | Runs | Damage taken per second, before | After | Lowest health, before | After |
+|---|---:|---:|---:|---:|---:|
+| 2-4 | 5 | -9.9 / 22.9% | +1.4 / 17.1% | +2.6 / 7.0 | +0.1 / 6.5 |
+| 5+ | 5 | -19.1 / 19.1% | -3.8 / 11.4% | +4.0 / 4.9 | +0.6 / 6.1 |
+| 1 attacker | 1 | -34.3% | -8.4% | +2.3 | +0.4 |
+| Single boss | 2 | -29.6 / 29.6% | -19.7 / 19.7% | +7.4 / 10.0 | +4.5 / 10.7 |
+
+Maraudon, level 50: damage taken per second -16.1% to +3.2% (2-4), -20.0% to +16.6% (5+), -24.4% to -7.8% (single
+boss), -34.3% to -8.4% (1 attacker). Per run the first visits of 1 to 6 December moved toward the log, while
+Zul'Farrak (8 December), already over-predicted by 44 to 68%, went to 55 to 84% over. Pull length, threat and damage
+dealt moved by less than 1.5%. The "every" column of the report (shapes from every weighted pull) is lifted too and
+no longer reproduces the planner before 15 December.
+
+With the healer change, Maraudon's replays with the casts Chris made came closer to the log's lowest health: 68.3% to
+72.9% against 73.4% (2-4), 58.8% to 61.2% against 65.6% (5+), 67.0% to 70.9% against 75.5% (single boss). The rest of
+the gap is in the run's first 32 pulls, before Prayer of Mending, and in the heals over time.
+
+## The healer's Renew rate, 15 December 2026
+
+The same priest healed 907 of the 912 pulls with a party healer in the logs of 7 November to 15 December. Her Renews
+on the character per pull rose over that time while her direct heals fell (log values; damage taken in multiples of
+maximum health):
+
+| Pulls | Count | Renews per pull | Direct heals per pull | Damage taken per pull | Renews per maximum health taken |
+|---|---:|---:|---:|---:|---:|
+| Before 1 December | 588 | 0.74 | 3.17 | 1.13 | 0.65 |
+| 1 to 13 December | 247 | 1.06 | 2.39 | 0.90 | 1.18 |
+| Maraudon, before Prayer of Mending | 31 | 1.68 | 2.58 | 0.87 | 1.92 |
+| Maraudon, with Prayer of Mending | 46 | 0.93 | 1.04 | 0.61 | 1.54 |
+
+The missing health when she casts Renew did not change (deciles 7 to 29% before 1 December, 5 to 29% in Maraudon),
+nor did the time of the first Renew after the first hit (median 10.4 and 10.7 s). The change is in how often she
+casts it when the threshold is reached, which is `Healer.hot_chance`. Fitted on each group alone: 0.348 before
+1 December, 0.566 on 1 to 13 December, 0.871 and 0.934 in Maraudon before and with Prayer of Mending. A rule that
+lets a passed-over Renew be reconsidered after any heal instead of the next direct heal did not close the gap (0.72
+of 1.23 in Maraudon at a chance that matched the earlier pulls), so the structure was kept and the chance is fitted
+on recent pulls.
+
+Each of four later runs was predicted from the pulls before it with hot_chance fitted on a window of the newest
+pulls, then replayed (Renews per pull, log / model):
+
+| Run | Pulls | Log | All earlier | Newest 80 | Newest 120 | Newest 160 | Newest 240 | Newest 320 |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| 1 December | 78 | 1.24 | 0.67 | 0.36 | 0.36 | 0.40 | 0.36 | 0.40 |
+| 6 December | 60 | 0.87 | 0.71 | 1.04 | 0.96 | 0.85 | 0.67 | 0.56 |
+| 8 December | 37 | 1.43 | 0.75 | 0.90 | 1.04 | 1.02 | 0.88 | 0.74 |
+| Maraudon | 77 | 1.23 | 0.54 | 0.73 | 0.71 | 0.70 | 0.73 | 0.63 |
+| Mean absolute error | | | 0.53 | 0.52 | 0.47 | 0.45 | 0.53 | 0.62 |
+
+Change: `hot_chance` is fitted on the newest 160 pulls (7 to 15 December), 0.682 in place of 0.408. Replays of the
+752 earlier pulls use 0.393, fitted on them (`healer_on`). Replayed against the log's own damage (40 runs a pull;
+lowest health after any hit and healer mana as shares, log / model):
+
+| Pulls | Count | Renews, before | After | Lowest health, before | After | Healer mana, before | After |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Before 7 December | 752 | 0.81 / 0.83 | 0.81 / 0.80 | 57.3 / 56.2 | 57.3 / 56.1 | 34.4 / 36.8 | 34.4 / 36.7 |
+| 7 to 13 December | 83 | 1.05 / 0.78 | 1.05 / 1.33 | 61.5 / 61.3 | 61.5 / 63.1 | 30.0 / 27.2 | 30.0 / 28.9 |
+| Maraudon, before Prayer of Mending | 31 | 1.68 / 0.73 | 1.68 / 1.23 | 65.4 / 60.4 | 65.4 / 62.1 | 32.1 / 26.3 | 32.1 / 27.5 |
+| Maraudon, with Prayer of Mending | 46 | 0.94 / 0.39 | 0.94 / 0.66 | 75.2 / 74.6 | 75.2 / 75.5 | 15.0 / 14.0 | 15.0 / 14.8 |
+
+Over the newest 160 pulls the model casts 1.12 Renews a pull against the log's 1.14 (0.73 before), and the mean
+error of lowest health went from -1.3 to +0.3 points. The run-to-run spread of the habit is large: the newest 160
+pulls predicted single runs within 0.02 to 0.84 Renews a pull.
+
+## Health cue thresholds under the survival cost, 15 December 2026
+
+The emergency cue shares (`Emergency.lua`) and the Auto objective's switch shares (`RotationAdvice.lua`) were
+measured on 14 December before the healer's Prayer of Mending and Renew rate were modeled and before advice was
+ranked by one survival cost in the healer's mana (`live_encounters.survival_costs`). Both scripts now report that
+cost per pull for pulls with the healer, as percent of the healer's mana pool.
+
+Replays: the 281 grouped dungeon pulls of the combat logs with COMBATANT_INFO from 1 December to 15 December
+(1, 5, 6 and 8 December and Maraudon; character levels 41 to 50), each log's own sheet and the level 51 spellbook
+of snapshot 206, the installed RotationData.lua of 15 December, the healer of `healer_on`, 20 trials per pull and
+rule (`log_sheet_replays`). Other logs of the period have no COMBATANT_INFO or no grouped pulls.
+
+`defensive_thresholds.py`, with the healer, change per pull against the order alone (± two standard errors; survival
+cost in points of the healer's pool, lowest health in points, damage taken and threat in percent):
+
+| Rule | Survival cost | Lowest health | Damage taken | Threat | Uses /100 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Bulwark 30% | -0.77 ± 0.24 | +0.27 ± 0.11 | -1.4 ± 0.7 | -0.18 ± 0.06 | 4.7 |
+| Bulwark 50% | -3.62 ± 0.60 | +1.11 ± 0.20 | -5.5 ± 1.2 | -0.89 ± 0.17 | 20.7 |
+| Bulwark 70% | -9.33 ± 0.90 | +3.21 ± 0.30 | -15.8 ± 1.8 | -2.65 ± 0.33 | 67.3 |
+| Bulwark 90% | -12.45 ± 0.76 | +4.81 ± 0.37 | -19.0 ± 1.5 | -3.46 ± 0.33 | 96.5 |
+
+Each replayed pull starts with Bulwark ready, so a high share looks better than it plays: Bulwark has a 4 minute
+cooldown and a dungeon pull comes about every minute. `chained()` carries each spell's cooldown between the pulls of
+a log in time order (a pull that finds it cooling down plays as the order alone):
+
+| Rule | Survival cost | Lowest health | Deaths /100 | Damage taken | Threat |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Bulwark 30% | -0.66 | +0.24 | -0.28 | -1.2 | -0.16 |
+| Bulwark 50% | -2.16 | +0.69 | -0.20 | -3.4 | -0.57 |
+| Bulwark 60% | -2.94 | +1.01 | -0.12 | -4.8 | -0.81 |
+| Bulwark 70% | -3.27 | +1.10 | -0.03 | -5.5 | -0.90 |
+| Bulwark 80% | -3.24 | +1.09 | +0.01 | -5.3 | -0.89 |
+| Bulwark 90% | -3.24 | +1.27 | +0.02 | -4.9 | -0.86 |
+| Bulwark 100% | -3.07 | +1.29 | +0.00 | -4.6 | -0.81 |
+| Lay on Hands 20% | -0.37 | +0.10 | -0.20 | 0.0 | +0.44 |
+| Lay on Hands 40% | -1.18 | +0.37 | -0.11 | 0.0 | +0.80 |
+| Divine Shield 30% | -0.72 | +0.25 | -0.35 | -1.5 | -0.59 |
+| Holy Light 50% | -0.20 | -0.05 | +0.07 | +0.8 | -0.65 |
+
+Survival cost is least from 70% to 90%; 70% is the lowest share at that level. With the healer gone, Bulwark at 50%
+and 70% prevent the same deaths (-11.7 ± 3.1 and -11.0 ± 3.0 per 100 pulls). Deaths with the healer differ by less
+than their error (± 0.4 per 100). Change: the Bulwark cue moves from 50% to 70% of maximum health. Lay on Hands
+stays at 20%: it is chosen on deaths with the healer gone, which the healer model does not change, and with the
+healer its 20 minute cooldown spent at 40% buys 0.8 points of survival cost. Divine Shield 30% (only while Lay on
+Hands cools down) and Holy Light 50% (solo) stay.
+
+`switch_thresholds.py` on the same 281 pulls. Switching to Survival under a health share, change per pull against
+never switching: at 50% survival cost -0.06 ± 0.05 and threat +0.21 ± 0.06%; at 65% -0.19 ± 0.08 and +0.65 ± 0.13%;
+always Survival -0.54 ± 0.21 and +2.7 ± 0.5%. The gain comes only from pulls of 5 or more enemies (2-4 and 1 enemy:
+no change beyond the error), where the installed Threat order (Judgement, Swift Judgement, Holy Shield, Seal of Fury,
+Consecration) has no Holy Strike and the Survival order has it. The switch share is not what decides this, so
+`LOW_HEALTH` stays at 50%; the 5+ Threat order is a question for the order picker. Sustain under a share of your
+threat: 0.8 against 0.9, survival cost -0.32 ± 0.18 and -0.34 ± 0.18, so 80% stays. Low health against urgent party
+threat: no difference.
+
+Tie rule (owner's decision, 15 December 2026): orders tied on the projected shapes are compared again on the band's
+recorded pulls with paired seeds (`live_encounters.recorded_tiebreak`), and a difference beyond two paired standard
+errors decides. The 8% margin stays for changes the projection finds on its own.
+
+## Talent order on the event simulator, 15 December 2026
+
+`talent_events.py --runs 6 --jobs 4 --drop "Pursuit of Justice" --per-point` on snapshot 206 (level 51, 0/30/12),
+the 1 attacker (28 pulls), 2-4 (170) and 5+ (160) bands with the group healer and the installed orders. Sanctified
+Judgement's ranks come from Wowhead /forever spell 1311074: 33, 66 and 100% chance to return 20, 40 and 60% of the
+judged seal's cost. Shieldsworn's spell blocking is not modeled.
+
+Order: 52 Shieldsworn (+91.7 Stamina equivalents; survival +15.1, +10.4 and +14.5 and threat +34%, +24% and +23%
+on the three bands, Holy Strike enters the 5+ order), 53-55 Sanctified Judgement, 56 Sacred Arbiter, 57-60
+Deflection, +140.0 at 60. The formula search on the same export had Deflection at 53-55. Value per point against
+the saved build (paired standard error of the survival cost 0.2-1.9%): Deflection 2.64, Toughness 2.47,
+Anticipation 1.61, Improved Seals 3.88 (row closed), Divine Strength 0.91, Divine Intellect 0.60, Vindication 0.37,
+Improved Hammer of Justice 0.00 (pulls end before its cooldown matters). Without Pursuit of Justice the build at 60 is
+worth 6.2 more (Deflection 5/5 and Toughness 4/5). The refresh's settings (1 run, beam 1) give the same order to 59
+and Anticipation in place of Deflection at 60, a tie within the error.
+
+## Every talent and the guide builds on the event simulator, 15 December 2026
+
+`talent_events.py --full --boss` on snapshot 206 (level 51, 0/30/12): the 1 attacker (28 pulls), 2-4 (170), 5+
+(160) and single boss (39, 1 attacker order) bands with the group healer. Builds at 51 points, 8 runs per pull,
+against the saved build in Stamina equivalents: Standard 0/35/16 +158.2, saved build with the search's order
+(Shieldsworn, Sanctified Judgement 3, Sacred Arbiter, Deflection 4) +156.5, Dungeon 0/32/19 +152.8 (+154.0 with
+Vindication spread), Wowhead's leveling build 0/32/19 +148.2, Shockprot 23/28/0 +55.8, Retprot 0/21/30 +52.0,
+Offensive off-tank 23/0/28 -31.3 (3 runs). Differences between builds agree within 2.6 across the two halves of the
+runs. Value per point added to the saved build (3 runs): Shieldsworn 102.3, Sanctified Judgement 11.9, Vengeance
+10.8, Reverence 9.7, Sacred Arbiter 8.4, Consecrated Ground 7.8, Holy Shock 5.4 (51 on 1 attacker), Champion of the
+Light 5.0, Improved Seals 4.0, Deflection 2.6, Toughness 2.1, Anticipation 1.7, Vindication 1.3 (1.2 spread; 2.4 on
+the boss band), Eye for an Eye 0.8. Seal of Command, Repentance (counting every enemy as a Humanoid) and the talents
+that act only through heals or cooldowns longer than one pull come out at 0. Removing a saved talent: Holy Shield
+-70.6, Shield Specialization -65.5, Redoubt -49.7, Reckoning -32.7, Improved Righteous Fury -30.1. The search with
+every talent offered (4 runs, beam 2) gives the same order to 60 as the search above.
 
 ## Archive index
 

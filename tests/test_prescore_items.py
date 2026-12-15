@@ -29,6 +29,14 @@ class Records(unittest.TestCase):
         self.assertEqual(recs[0]["unscored"], ["Use: something"])
         self.assertNotIn("mithril_spike", recs[0])
 
+    def test_wowhead_struck_proc_is_read_with_its_cooldown(self):
+        text = ("Has a 2% chance when struck in combat of increasing all stats by 21 for 1 min. "
+                "(Proc chance: 2%, 2m cooldown)")
+        recs = pi.records({"items": [dict(name="Mark", equip_loc="INVTYPE_TRINKET", stats={}, unscored=[text])]}, 1.2)
+        self.assertEqual(recs[0]["unscored"], [])
+        self.assertEqual(recs[0]["effects"][0]["cooldown_s"], 120)
+        self.assertEqual(recs[0]["effects"][0]["chance"], 0.02)
+        self.assertEqual(recs[0]["effects"][0]["stats"]["Stamina"], 21)
 
     def test_every_candidate_list_loads(self):
         for path in sorted((ROOT / "config" / "candidates").glob("*.yaml")):

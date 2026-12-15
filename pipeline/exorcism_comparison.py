@@ -34,6 +34,9 @@ def variants(order):
 
 
 def compare(cases, order, reserve, spell, runs, seed, *, weights=None):
+    """One row per order variant (variants) with Exorcism learned and every enemy Undead: mean casts, damage taken,
+    threat and damage per second, mana at the end, Holy Shield casts and lowest health, over runs paired trials per
+    case. With weights, enemies die from damage and the cases are weighted."""
     if runs < 1 or not cases:
         raise ValueError("Need a positive run count and at least one encounter.")
     finite = weights is not None
@@ -64,6 +67,8 @@ def compare(cases, order, reserve, spell, runs, seed, *, weights=None):
 
 
 def report(ch, sessions, runs, seed):
+    """Markdown report comparing orders with and without Exorcism for each band, at a fixed duration and with enemies
+    that die from damage, from runs paired trials starting at seed."""
     spell = spell_for(ch)
     lines = ["# Exorcism on an eligible target", "",
              f"Level {ch.char['LEVEL']:g}. {ch.spells[ps.EXORCISM]['rank']}. "

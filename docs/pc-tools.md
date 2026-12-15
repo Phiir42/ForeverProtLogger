@@ -396,6 +396,23 @@ Scores items from a list of their stats against your gear, so you can compare dr
 
 `--inputs` is a single-dungeon export and `--items` a candidate list from `config\candidates\`. `--report` writes the table to a file as well as printing it, and `--sv` overrides the export's SavedVariables path.
 
+## Item effect coverage (`effect_coverage.py`)
+
+Lists every effect line on your worn, bag and bank items and on candidate lists, and what each counts as:
+counted (with where its proc rate comes from), no fight value (with the reason), read by other code, or unread.
+An unread line needs a rule in `model/item_effects.py`.
+
+```powershell
+.venv\Scripts\python pipeline\effect_coverage.py --inputs inputs\fpl_inputs_zulfarrak.json --items config\candidates\levels_48_60.yaml --report inputs\effect-coverage.md
+```
+
+`--inputs` is a model export, `--items` a candidate list (repeat it for several), and `--report` writes the
+report to a file as well as printing it. A proc's rate is the tooltip's own number when it gives one. Otherwise
+it is your logs' rate once they hold enough procs of a worn item (`defense_calibration.py`, shown in
+`defense-validation.md` as `proc_<item id>` rows), else Wowhead Forever's "Proc chance" or "procs per minute",
+else wowsims/forever's table in `config/proc_rates.yaml`, and last a default (`item_effects.DEFAULTS`) with a
+wide error that widens the gear score's margin.
+
 ## Upgrade plan by dungeon (`gear_plan.py`)
 
 The plan compares sources, lists their upgrades and gives the order of upgrades per slot.
@@ -412,6 +429,9 @@ fight. The refresh shares the original measurements and the cumulative rotation 
 between processes in its temporary directory. It checks the export and the character's
 history with enemy profiles applied before reusing the results. The rotation report
 retains the original ability values even when the event simulation chooses another order.
+Each score carries its margin (± in the tables), averaged over the profiles with the score's weights. Armor whose
+list entry has an `armor_type` other than plate is marked ‡ as loot meant for other classes and stays out of the
+place totals and the upgrade order.
 
 ```powershell
 .venv\Scripts\python pipeline\gear_plan.py --inputs inputs\fpl_inputs_zulfarrak.json --items config\candidates\levels_48_60.yaml --harder 5 1.5 --report inputs\gear-plan.md
@@ -745,6 +765,59 @@ Plays whole pulls event by event with `model/pull_sim.py`: every enemy swing, yo
 
 `--validate` replays each recorded pull of the export with your casts and compares threat, damage, blocks, procs and mana with the log; each pull takes its Spirit regeneration from the snapshot saved before it (the nearest snapshot when none is from the 6 hours before), and the report counts both. `--advise` plays the same pulls with every priority order in place of your casts and picks one per encounter group; `--addon-data` also writes the picks as a `RotationData.lua`. With neither, the script plays described pulls: `--mob-level` (default: the export's), `--mobs` (default 1 3 5), `--length` (default 40 s), `--start-mana` (default 0.8 of your mana) and `--armor` (default: the level's) set them, and `--level` plays them as a character of another level. `--values log` takes ability damage from the export's log values instead of the game formulas, `--sheet buff_independent` uses the sheet without its buffs, and `--set KEY=VALUE ...` changes character or enemy values. `--runs` sets the simulated runs per pull (default 200 to validate, 30 to advise, 100 for a described pull) and `--seed` the random seed. `--report` writes the Markdown to a file instead of printing it, `--json` writes the numbers, and `--sv` and `--log` override the SavedVariables file and the combat logs.
 
+## Whole runs predicted in advance (`holdout_runs.py`)
+
+Predicts a recorded dungeon run from the evidence that existed before it and measures the error. The dungeon
+history, the enemy kind profiles and the projections of unrecorded dungeons are all cut at the run's session. Three
+predictions (`every`: shapes with enemies from every weighted pull; `level`: shapes from the near levels, as the
+planner builds them; `dungeon`: the run's own dungeon, earlier pulls or its projection) and the run's own pulls are
+played with the installed advice, with the same seeds, and compared per pull-size band. The run's own pulls are
+also played with other seeds for the noise floor, and the log's replayed pulls with the casts made and with the
+advice. The same shapes rank candidate orders and stat steps.
+
+```powershell
+.venv\Scripts\python pipeline\holdout_runs.py --log "<Logs>\WoWCombatLog-121426_214428.txt" --template inputs\auto\Maraudon_20261214_2354_snap201.json --rotation-data inputs\auto\RotationData.lua --rows inputs\holdout\maraudon.json --runs 40
+.venv\Scripts\python pipeline\holdout_runs.py --rows inputs\holdout\maraudon.json inputs\holdout\zulfarrak.json --out inputs\holdout\report.md
+```
+
+`--template` is an export whose snapshot is whole; each run takes its sheet from its own first pull. `--zones`
+limits the run to some instances of the log, `--sv`, `--history` and `--scan` override the default inputs, `--runs`
+sets the simulator runs per shape (40 matches the gear corrections) and `--jobs` the worker processes (Linux and
+macOS only). One log at 40 runs took about 10 minutes with 4 processes. Results: [parser validation](parser-validation.md#whole-runs-predicted-before-they-were-played-15-december-2026).
+
+## After each dungeon run (`after_run.py`)
+
+The background refresh compares each finished dungeon run with what the evidence before it predicted, and writes a
+short report. A run is one dungeon in one combat log with 10 or more pulls in the dungeon history, finished 30
+minutes after its last pull. For each run without a report, `holdout_runs.run_rows` cuts the history, the enemy kinds
+and the projections at the run's session and plays the dungeon's forecast (its catalog projection on a first visit,
+its earlier pulls otherwise) and the planner's near-level pulls with the installed advice, against the run's own
+pulls played the same way and again with other seeds. The log's pulls are replayed with your casts and with the
+advice. 20 simulator runs per shape; Maraudon's 84 pulls took 4 minutes on one core.
+
+`inputs\auto\after-run.md` holds the newest report: per pull-size band the log, the run's own pulls, the forecast
+and the planner for damage taken per second, lowest health, threat per second, the share of the healer's mana pool
+spent on you and pull length, with each prediction's error; the largest miss; the advice against your casts; and
+the gear score margins. Each run's report is kept as `inputs\auto\after-run\<session>_<dungeon>.md` and its rows as
+`after-run\rows\<session>_<dungeon>.json`. After each run every row file is measured again for each stat's error
+in Stamina equivalents (the method of [parser validation](parser-validation.md#whole-runs-predicted-before-they-were-played-15-december-2026))
+and written to `inputs\auto\weight-errors.json`; a stat measured on 20 or more band samples replaces
+`encounter_scores.WEIGHT_ERROR` in the gear score margins from the next refresh.
+
+The watcher starts `after_run.py --auto` while no save waits to be built, at most every 5 minutes, and stops it when
+one arrives, so the comparison never delays the tables; it starts over at the next quiet moment. Its output goes to
+`inputs\auto\after-run.log`. A run that fails three times gets a report naming the error and is not tried again.
+On its first start the job reports runs finished in the last day only; `after-run\state.json` holds that start.
+
+```powershell
+.venv\Scripts\python pipeline\after_run.py --pending
+.venv\Scripts\python pipeline\after_run.py --auto
+.venv\Scripts\python pipeline\after_run.py --summary inputs\auto\after-run\rows\2026-12-14T214428_Maraudon.json
+```
+
+`--pending` lists the finished runs without a report, `--auto` reports them, newest first, and `--summary` prints
+the report of a row file again.
+
 ## Pricing the Shieldsworn respec (`shieldsworn_respec.py`)
 
 Runs each talent build that reaches Shieldsworn in each fight and reports threat and damage taken per second against your current build.
@@ -777,6 +850,18 @@ The snapshot gives spent and unspent class points and does not identify Legacy p
 
 `pipeline/talent_tree.py` holds the tree's layout, the point budgets and the list of nearby builds.
 
+## Talent order on the event simulator (`talent_events.py`)
+
+The same search as `talent_path.py` (one point per level, the best builds extended, runs of points for talents that pay late), with every build played on the event simulator instead of the three made-up fights: the complete recorded and projected pulls of the 1, 2-4 and 5+ attacker bands near your level, with the group healer, each band's installed order from `RotationData.lua` and each pull's level weight. Every build meets the same rolls, so small differences stay readable. A build's value is in the gear scores' unit, Stamina equivalents: the change in survival cost (healer mana, lowest health and the group's damage, as the live order picks use) times the danger scale, plus the percent change in threat net of mana, over one Stamina's survival change, weighted over the bands. A band whose order leaves Holy Strike out also tries it with Holy Strike after Holy Shield, because Shieldsworn and Sacred Arbiter change what Holy Strike is worth. The saved ranks of Shieldsworn, Sacred Arbiter and Sanctified Judgement are applied to every event simulation (`pull_sim_report.with_saved_talents`), so the gear scores and the live orders model them once taken. The docstring lists what each talent does in the simulator.
+
+```powershell
+.venv\Scripts\python pipeline\talent_events.py --inputs inputs\auto\Maraudon_20261214_2354_snap206.json --history inputs\auto\dungeon-history.json --rotation inputs\auto\RotationData.lua --drop "Pursuit of Justice" --per-point --jobs 4 --report inputs\talent-events.md
+```
+
+`--history` is the dungeon history the rotation tables use and `--rotation` the installed `RotationData.lua` (its band orders; the threat per mana comes from `rotation-comparison.md` beside it). `--runs` (default 6) is the runs per pull and build, `--beam` (default 4) the builds extended at each level, `--threat-weight` (default 1, the gear scores' value) the percent threat counted per percent survival, `--drop TALENT` adds the order with that talent's points freed, `--per-point` adds each open talent's value per point against the saved build with its standard error, `--jobs` the number of processes, `--report` the output file and `--sv` the SavedVariables path. On 358 pulls with `--drop`, `--per-point`, 6 runs and 4 processes it took about 75 minutes. The refresh's search (`advice_data.py`) uses 1 run and a beam of 1: about 4 minutes on 2 processes, with the same order except near-ties.
+
+`--full` offers the talents `talent_path.py` does not price as well (`FULL_TREE`: Vengeance, Eye for an Eye, Spiritual Focus, Reverence, Consecrated Ground, Healing Light, Champion of the Light, Purifying Power, Seal of Command, Holy Shock, Repentance, Divine Precision). Their effects and sources are in `Events.full_tree` and the constants above it; a build that leaves out a saved Protection talent loses its effect the same way (Redoubt, Reckoning, Improved Righteous Fury, Shield Specialization, Sacred Duty, Templar's Bulwark, Holy Shield, Swift Judgement, Precision). `--boss` adds the single boss pulls as a band played with the 1 attacker order. `--spread` plays Vindication spread by tab targeting: white swings and Holy Strike go to an engaged enemy without the debuff while your target has it. Repentance is priced as an upper bound, with every enemy counted as a Humanoid, because the pulls carry no creature types. The pulls are single fights, so talents that act only through cooldowns longer than a pull (Sacred Duty, Guardian's Favor) or through heals the orders never cast (Healing Light, Holy Power, Illumination, Divine Favor) show no value here.
+
 ## Consumables by value per gold (`consumables.py`, `auction_prices.py`)
 
 Values every consumable in `config\consumables.yaml` with the stat model on the export's character, in Stamina equivalents while its effect is up, and divides by what keeping it up costs per hour at Auctionator's last scanned prices. The report starts with what to buy in order: each row adds a consumable or puts a better one of the same group in its place, most value per gold per hour first. Elixirs, food, weapon oils, scrolls, potions and armor kits follow in full.
@@ -793,7 +878,7 @@ A group holds the consumables that do not stack with each other. Elixirs are gro
 
 ## Talent order and consumables in game (`advice_data.py`)
 
-Writes `AdviceData.lua` (`FPLAdvice`), the table the addon reads for the talent line on the rotation panel and for the consumables in its prep list. The talent part is `talent_path.py`'s order from the saved build, one talent and rank per level. The consumable part is `consumables.py`'s table by group, each group's items best first, with the item the buying order holds for the group within a budget.
+Writes `AdviceData.lua` (`FPLAdvice`), the table the addon reads for the talent line on the rotation panel and for the consumables in its prep list. The talent part is the order from the saved build, one talent and rank per level: [`talent_events.py`'s](#talent-order-on-the-event-simulator-talent_eventspy) when `--history` (the dungeon history) and `--rotation` (the installed `RotationData.lua`) are given, as the refresh does, otherwise `talent_path.py`'s. A plan kept from the other search is searched again. The consumable part is `consumables.py`'s table by group, each group's items best first, with the item the buying order holds for the group within a budget.
 
 ```powershell
 .venv\Scripts\python pipeline\advice_data.py --inputs inputs\auto\Zul_Farrak_20261209_0204_snap49.json --out inputs\AdviceData.lua --plan inputs\auto\talent-plan.json
@@ -862,6 +947,9 @@ Each refresh also rewrites the upgrade plan, `inputs\gear-plan.md`, from the sam
 `tools\deploy.ps1` copies the addon into the game. `-Destination` is the installed addon folder (default: the `_forever_` AddOns folder under Program Files (x86)), and `-ScoreData`, `-RotationData` and `-AdviceData` name the generated tables to install instead of `inputs\ItemScoreData.lua`, `inputs\RotationData.lua` and `inputs\AdviceData.lua`. A table that doesn't exist yet is skipped; the addon then runs on what it ships with.
 
 A refresh copies the save to `inputs\auto\save-copy\` when it starts and builds every table from that copy, so a save the game writes during the build (one every few minutes while playing; a build takes about 10) does not stop it. The tables install when the build ends, and the watcher then builds again from the newer save. The copy stays after the build: the exports name it as their save, so a script run by hand on a kept export reads the save that export came from.
+
+While no save waits to be built, the watcher also writes the report of each finished dungeon run (`after_run.py`
+above) to `inputs\auto\after-run.md`.
 
 After three failed refresh attempts the watcher waits for a new save. To retry the same save after correcting an error, restart the watcher. It remembers successful refreshes and saves without usable runs across restarts.
 
@@ -1104,6 +1192,16 @@ puts mana at the end of the November pulls 28% low.
 .\.venv\Scripts\python.exe pipeline\log_sheet_replays.py --template inputs\replay\zf_1209_template.json --sv inputs\sv-pinned\ForeverProtLogger.lua --logs "C:\Program Files (x86)\World of Warcraft\_forever_\Logs\WoWCombatLog-120626_202402.txt" --rows inputs\replay\log-1206.json
 ```
 
+## Replay experiment flags (replay_experiment.py)
+
+`pipeline/replay_experiment.py` is not run on its own. It holds the flags and the loading that
+`switch_thresholds.py`, `defensive_thresholds.py` and `advice_vs_play.py` share. `--rotation-data` is the installed
+RotationData.lua whose orders are played. `--inputs` is a recorded export from `replay_exports.py`, with `--sv` the
+SavedVariables that match it; or `--template`, `--sv` and `--logs` replay combat logs as `log_sheet_replays.py`
+does. Either writes one row per pull to the single `--rows` file, with `--runs` trials per pull (20) and enemy
+profiles from `--history`, the dungeon history. Without `--inputs` or `--logs`, `--rows` takes the row files and the
+report goes to `--out` or the screen.
+
 ## Auto objective switch thresholds (switch_thresholds.py)
 
 `pipeline/switch_thresholds.py` replays recorded pulls with the switches the addon's Auto objective makes
@@ -1155,6 +1253,24 @@ advice's mana from pull to pull as `pull_alternatives.py` does and counting the 
 .\.venv\Scripts\python.exe pipeline\advice_vs_play.py --chain --rotation-data inputs\RotationData.lua --inputs inputs\replay\Zul_Farrak_20261209_0204_snap1.json --rows inputs\replay\advice-chain-zf.json
 .\.venv\Scripts\python.exe pipeline\advice_vs_play.py --rows inputs\replay\advice-*.json --out inputs\replay\advice-report.md
 ```
+
+## Seal of Light, Seal of Justice and Blessing of Sacrifice (`seal_comparison.py`)
+
+`pipeline/seal_comparison.py` plays each trash band's installed order (`--rotation-data`, default
+`inputs\auto\RotationData.lua`) on the band's qualifying recorded pulls from `--history` (default
+`inputs\auto\dungeon-history.json`) with the sheet and spellbook of the export in `--inputs`, with Seal of Fury
+and with Seal of Light or Seal of Justice in its place. `--band` limits it to one band (repeatable). `--logs`
+(a glob, repeatable) adds the Blessing of Sacrifice table: per party member, the enemy hits on them in your pulls
+and the damage the blessing would have moved to you. `--rates` (with `--inputs`) adds the healer mana rates behind
+the survival cost in `live_encounters.py` (`LOWEST_RATE`, `TAKEN_RATE`), per band and pooled over the pack bands;
+re-measure them when the healer model or the level changes. `--out` writes the report to a file. It takes about a
+minute for all three bands.
+
+```powershell
+.\.venv\Scripts\python.exe pipeline\seal_comparison.py --inputs inputs\auto\Maraudon_20261214_2354_snap206.json --logs "C:\Program Files (x86)\World of Warcraft\_forever_\Logs\WoWCombatLog-*.txt" --out inputs\seals.md
+```
+
+See [Seal of Light, Seal of Justice and Blessing of Sacrifice](parser-validation.md#seal-of-light-seal-of-justice-and-blessing-of-sacrifice-15-december-2026).
 
 ## Banking mana with Seal of Wisdom (wisdom_plan.py)
 

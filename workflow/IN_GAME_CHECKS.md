@@ -6,6 +6,24 @@ Forever client. Install the addon with `.\tools\deploy.ps1`, type `/reload`,
 and go through the list. Mark each item with the date and what you saw, or
 write down what was wrong.
 
+## 0.5.111
+
+- [ ] After `/reload` on 0.5.111, hover a worn item, a bag item in the score table and one outside it. Each should
+  show the same lines as on 0.5.110, and `/fpl snapshot` should store a snapshot with no Lua error. 0.5.111 moves
+  code into two new files (`ItemEstimate.lua`, `SnapshotStore.lua`) without changing what it does.
+
+## 0.5.110
+
+- [ ] After the first login or `/reload` on 0.5.110, wait 10 seconds out of combat, then `/reload` again. The saved
+  file (`WTF\Account\<account>\SavedVariables\ForeverProtLogger.lua`) should be about 1.3 MB smaller, the next
+  refresh should build its tables as before, and `/fpl` should show no Lua error.
+
+## 0.5.109
+
+- [ ] In a pull with the objective on Auto and Holy Shield ready but not the Next ability, drop under 50% health.
+  Holy Shield with "Survival   health under 50%" should cover the Next icon and both lines, and clear above 50%.
+  If only the icon changes and the old text still shows, the client refused a hidden colour on text: say so.
+
 ## 0.5.93 through 0.5.103
 
 - [ ] At level 50, compare `/fpl` with the trainer for Seal of Fury 6,

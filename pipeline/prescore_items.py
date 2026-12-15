@@ -19,9 +19,18 @@ import yaml
 import _paths  # noqa: F401  (model/ on the import path)
 import build_item_scores as bis
 import fpl_export as fe
+import item_score_report
 import model_modes
 
 PLACEHOLDER_ID = 990000     # candidate ids: 990001, 990002, ... (real ids aren't needed to score)
+
+
+def effect_line(text):
+    """A candidate list's effect line as the game prints it: Wowhead's text drops "Equip: " from equip effects
+    (item_effects.parse reads the "(Proc chance: ..., ... cooldown)" Wowhead appends)."""
+    if re.match(r"^(?:Equip|Use|Chance on hit|Set|\(\d\) Set):", text):
+        return text
+    return "Equip: " + text
 
 
 def records(spec, spike_per_block):
@@ -41,6 +50,15 @@ def records(spec, spike_per_block):
                    source=it.get("from"))
         if "mithril_spike" in it:
             rec["mithril_spike"] = it["mithril_spike"]
+        effects, unread = fe.read_effects([effect_line(u) for u in unscored if not u.startswith("Set bonuses of ")],
+                                          name=it["name"])
+        rec["unscored"] = [u for u in unscored if u.startswith("Set bonuses of ")] + [
+            u for u in unscored if effect_line(u) in unread]
+        if effects:
+            rec["effects"] = effects
+            procs = [e["text"] for e in effects if fe.assumed_rate(e)]
+            if procs:
+                rec["procs"] = procs
         out.append(rec)
     return out
 
@@ -65,7 +83,7 @@ def report(cache, cands, level, source):
                 cells.append("—")
                 continue
             old = cache["equipped"].get(s["slot"])
-            cells.append(f"{s['delta']:+.1f} ({old['name'] if old else 'empty'})" + bis.scenario_totals(s, s["delta"]))
+            cells.append(f"{s['delta']:+.1f} ({old['name'] if old else 'empty'})" + item_score_report.scenario_totals(s, s["delta"]))
             notes.extend(s["caveats"])
         req = c.get("req_level")
         lvl = f"{req}" + (" (not yet)" if req and req > level else "")

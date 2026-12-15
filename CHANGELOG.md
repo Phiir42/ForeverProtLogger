@@ -1,5 +1,250 @@
 # Changelog
 
+## 2026-12-15: Every talent on the event simulator
+
+`talent_events.py` prices the talents the saved build lacks and the Protection talents a build leaves out
+(`Events.full_tree`), and offers them to the search with `--full`. `pull_sim` models Vindication as a proc with an
+optional spread by tab targeting, Vengeance, Eye for an Eye, Seal of Command, Repentance, Holy Shock, Reverence,
+Spiritual Focus and Consecrated Ground. `--boss` adds the single boss pulls as a band. The refresh's search is
+unchanged.
+
+## 2026-12-15: Independent pull_sim random streams
+
+Each `pull_sim` random stream takes its seed from a hash of (run seed, stream name, enemy index) in `_stream`. The
+old seeds were linear in the run seed, so runs with neighbouring seeds shared streams: the healer stream of seed s
+was the attack stream of seed s + 1, and `simulate` plays seeds seed, seed + 1, and so on. Every simulated result
+changes by sampling noise; paired comparisons on one seed still meet the same rolls.
+
+## 2026-12-15: Separate seed for item proc rolls
+
+`pull_sim` seeded `rng_items` with the same value as `rng_seal`, so on every seed the item proc rolls drew from the
+Seal of Light, Judgement of Light and Seal of Justice roll sequence. `rng_items` now has its own seed. Simulated
+results for setups with item procs change by the sampling noise of those rolls; setups without item procs are
+unchanged. Long report functions in `pipeline/` and `model/` have docstrings.
+
+## 0.5.111
+
+Two addon files are split without a change in behavior. `ItemEstimate.lua` holds the item key reader and the score
+estimate for items outside the score table, which `ItemScores.lua` reads through `ns.itemEstimate`.
+`SnapshotStore.lua` holds the text archive, slimming of old snapshots and shared sections from `Snapshots.lua`.
+`/reload` loads the new files.
+
+## 2026-12-15: Talent order on the event simulator
+
+`pipeline/talent_events.py` runs `talent_path.py`'s search with every build played by the event simulator on the
+1, 2-4 and 5+ attacker pulls near the character's level, valued in Stamina equivalents from the survival cost and
+threat net of mana. `pull_sim` models Sacred Arbiter, Shieldsworn and Sanctified Judgement, and
+`pull_sim_report.with_saved_talents` applies their saved ranks to every event setup. `advice_data.py` uses the
+event search when the refresh passes the dungeon history and the rotation table, and searches again once for a plan
+from the formula search.
+
+## 2026-12-15: RotationData and gear score report in their own modules
+
+`pipeline/rotation_data.py` builds RotationData.lua's table (`complete_profiles`, `objective_plans`, `addon_data`)
+from a `rotation_report.analyze` result, and `pipeline/item_score_report.py` writes the gear score report that
+`build_item_scores.py` used to hold. The command lines and the generated tables are unchanged.
+
+## 2026-12-15: Pull simulator in three files
+
+`model/pull_sim.py` keeps the event loop, setup and casting; your attacks are in `model/pull_attacks.py` and the
+enemies' actions, damage taken and healing in `model/pull_incoming.py`. `Pull.__init__` is split into one method per
+part of its state. Simulated results are unchanged.
+
+## 2026-12-15: Shared command line for the replay experiments
+
+`switch_thresholds.py`, `defensive_thresholds.py`, `advice_vs_play.py` and `wisdom_plan.py` read their common flags,
+load the export or logs and write the report through `pipeline/replay_experiment.py`. Flags and output are unchanged.
+
+## 2026-12-15: Report after each dungeon run
+
+`pipeline/after_run.py` compares each finished dungeon run with the forecast and the planner built from the
+sessions before it (`holdout_runs.run_rows`, limited by `sources` to those two predictions), and writes
+`inputs/auto/after-run.md`. The watcher runs it while no save waits (`fpl_refresh.AfterRunJob`) and stops it when
+one arrives. Each run's rows are kept, and the stat errors measured on all of them are written to
+`inputs/auto/weight-errors.json`, which `encounter_scores.measured_errors` reads in place of `WEIGHT_ERROR` for stats
+with 20 or more band samples. `holdout_runs` measures the share of the healer's pool spent on you (`healer`).
+
+## 0.5.110
+
+Saved snapshots share a section with the next snapshot when the two differ only in a spell's cooldown state, an
+item's durability or a volatile tooltip line (durability, sell price, cooldown remaining and the rest of
+`Tip.VOLATILE`). Before, any such difference kept a full copy. The older snapshot reads the newer one's values for
+those parts; no PC script reads them. The stored snapshots are shared again once at login (`shared_sections` 2). On
+the 15 December save this takes the shared sections from 4.2 MB to 2.7 MB, about a fifth of the file.
+
+The emergency cue check refills its two working tables instead of making new ones on each cooldown event.
+`U.same` is removed; nothing else used it.
+
+## 2026-12-15: Gear plan margins, armor type and 67 more candidates
+
+`gear_plan.py` prints each score's margin and marks cloth, leather and mail (the list's `armor_type`) as loot meant
+for other classes, kept out of the place totals and the upgrade order. `config/candidates/levels_48_60.yaml` marks
+22 mail items and adds 67 items from the same zone pages that the first filter left out; every entry's stats were
+checked against its Forever tooltip.
+
+## 2026-12-15: Ties between pack orders broken on recorded pulls
+
+When orders are tied on the projected shapes in both trial batches (`live_encounters.tied`: safe on survival and
+within `TOLERANCE` of the best net threat), `compare` replays them on the band's recorded pulls
+(`recorded_tiebreak`, the qualifying pulls the confirmation uses) with paired seed blocks. A challenger replaces the
+pick when its survival cost is lower by more than two paired standard errors, or when it is not higher by more than
+two and its threat net of mana is higher by more than two. The refresh report lists each tied order's difference.
+The owner chose this rule on 15 December 2026.
+
+## 0.5.109
+
+In a pull on Auto the panel shows the Survival pick under 50% health. The game hides your health in combat, so the objective
+cannot change on it; the panel instead draws the Survival pick, Holy Shield while it is ready, over the Next icon
+and its two lines through a step curve on `UnitHealthPercent`, the same client-side read the emergency cues use. The
+cover shows only under the share (`LOW_HEALTH`), on Auto, without urgent party threat, and when Holy Shield is not
+already the next ability or up. Survival's other order changes are not shown. Repainted on each draw and on
+`UNIT_HEALTH`.
+
+The emergency cue on Templar's Bulwark shows under 70% health, up from 50%: on 281 grouped pulls the survival cost
+in the healer's mana was lowest from 70 to 90% (docs/parser-validation.md, "Health cue thresholds under the
+survival cost, 15 December 2026").
+
+## 2026-12-15: Holy Strike tried ahead of Consecration
+
+`live_encounters.variants` also tries an order without Holy Strike with it inserted just before Consecration, where
+the Sustain and Survival orders have it, besides appending it at the end.
+
+## 2026-12-15: Health cue thresholds under the survival cost
+
+`switch_thresholds.measures` and `defensive_thresholds.measures` report the survival cost in the healer's mana
+(`live_encounters.survival_costs`, split out of `measure` with `group_swing_rate`). `defensive_thresholds.py` tries
+Bulwark at 30 to 100% and adds a table with cooldowns carried between the pulls of a log (`chained`, `COOLDOWNS`).
+On 281 grouped December pulls Bulwark at 70% has the least survival cost; the addon's cue is set from this
+measurement.
+
+## 2026-12-15: The healer's Renew rate from the newest pulls
+
+`incoming_healing.GROUP_HEALER.hot_chance` is fitted on the newest 160 pulls with the healer (`HOT_RECENT`,
+`recent_rows`) and is 0.682, up from 0.408 fitted on every pull. Replays of pulls before 7 December use
+`EARLIER_HOT_CHANCE` (0.393) through `healer_on`. `fit` reports both, and `validate` and `fit_hot_chance` take
+`mend_since` so pulls from before Prayer of Mending replay without it.
+
+## 0.5.108
+
+`config/dungeon_npcs.txt` lists Alcaz Prison's 17 elite creatures from its Wowhead zone page with judged levels, plus
+Zarla Ober, and `upcoming_dungeons.ZONES` names zone 16620, so the gear scores and ability orders include projected
+Alcaz Prison pulls until a run of it is recorded. The rotation panel's boss list (`RotationProfile.lua`) takes the six
+Alcaz bosses, so a pull on one of them uses the single boss order.
+
+## 2026-12-15: Worn item procs checked against the logs
+
+`pipeline/defense_calibration.py` counts a worn proc with an internal cooldown only against trigger events while the
+item is ready (cooldowns from `struck_cooldowns` in constants.yaml or a `cooldown` in `config/proc_rates.yaml`),
+counts procs that come sooner than that cooldown, and splits a "when struck" proc's procs and events by the kind of
+hit that struck you (melee, ranged, spell, periodic). `inputs/auto/defense-validation.md` gets a "Worn item procs"
+table with the logged rate beside the rate the scores use. `config/proc_rates.yaml` has a row for Mark of the
+Chosen (tooltip 2%, aura 21970) so its procs are found once it is worn. The defense cache version is 7, so the next
+refresh rescans the logs.
+
+## 0.5.107
+
+Item effects of every kind are read and scored: chance on hit, on spell cast, when struck and on block; use effects
+(once per cooldown of pull time); equip effects; set bonuses; and weapon enchants (Fiery Weapon, Crusader). The
+effects become damage, healing, mana, extra attacks or buff stats, priced in the rate model's channels for the
+gear table and rolled as item procs in `pull_sim`, which counts them on landed white swings, Holy Strikes, Seal of
+Fury hits, Judgements, Exorcism, Hammer of Wrath and landed or blocked enemy swings. Item damage and healing stay
+out of the replay measures that compare against logged casts.
+
+A use effect that summons or creates something is valued as its product (`model/item_products.py`): Signet of
+Expertise counts Hammer of Expertise as a main hand for the share of time it lasts, and 0 when your main hand is
+better; Cannonball Runner counts the Scarlet Cannon's damage.
+
+Each proc takes its rate from, in order: the tooltip's own number, your combat logs once 400 trigger events and 10
+procs back it, Wowhead's Forever proc chance or procs a minute, wowsims/forever's measured or observed rate
+(`config/proc_rates.yaml`, 255 items), and a default (1.95 a minute on hit, the median of wowsims' 137 measured
+weapon rates). Each source carries a rate error, and the rate error adds to the score's margin, so an item on a
+default rate shows grey until its value exceeds the uncertainty. Seal of Fury hits roll weapon procs (0.85 seal hits
+per landed white swing).
+
+The in-game estimate for items outside the table reads the same effect kinds, uses the table's `proc_rates` and
+`effect_defaults`, and counts an effect it cannot price as 0 with a note naming it. Each profile carries
+`effect_rates` and `effect_weights` in place of `struck_per_min`; `on_hit_procs_per_min` is removed from
+constants.yaml. `pipeline/effect_coverage.py` lists which effect lines of worn, bag, bank and candidate items are
+counted, carry no fight value, are read elsewhere, or are not read.
+
+## 2026-12-15: Survival measured in the healer's mana
+
+The live checks (`live_encounters.select`, the seal, aura, Hammer of Justice, Hammer of Wrath and Exorcism checks)
+rank rows by one survival cost in units of the group healer's mana pool: the mana it spends, 1.198 for each maximum
+health missing at your lowest point, and 0.327 for each of your maximum health of damage the rest of the group takes
+while a member out-threatens you. Rows within two standard errors or 2% of the least cost are tied and threat, then
+damage, decide among them. An incumbent order or the order without an added ability stays while its cost is within
+the replay error (8%). `pull_sim` counts recorded party damage as threat of the group's top member
+(`top_threat_share` 0.635). `seal_comparison.py --rates` measures the two rates. Rows without the healer keep the
+earlier rule. On the level 51 bands this keeps Seal of Fury, picks Retribution Aura over Devotion in all three
+bands, and leaves Hammer of Justice out of the single and 2-4 attacker orders.
+
+## 2026-12-15: First visits at level and the healer's Prayer of Mending
+
+The planner plays a dungeon-history pull recorded at a lower character level with its enemies lifted to the current
+level: their level raised and their hits grown 4.6% per level (`rotation_cumulative.lifted`, `HIT_PER_LEVEL`,
+`level_shift`). The rate model's enemy hit grows the same way. Held out on 8 runs, damage taken was predicted within
+-4 to +1% on average instead of 10 to 19% low.
+
+The group healer casts Prayer of Mending (`Healer.mend`, `mend_first`, `mend_gap`; `incoming_healing.MENDING`,
+`mending_samples`, `fit_mend_wait`, `healer_on`). Each charge heals 5.8% of your maximum health on the next hit you
+take. Replays of pulls before the healer's first use (Maraudon, 15 December 00:18) leave it out. Held out within
+Maraudon, the replayed lowest health came within 0 to 1.4 points of the log instead of 5 to 6 points low.
+
+## 0.5.106
+
+Items with "chance when struck" stat buffs, such as Mark of the Chosen ("2%
+chance when struck in combat of increasing all stats by 21 for 1 min"), are
+scored. The buff counts as its stats times the share of combat it is up. That
+share comes from each encounter profile's landed enemy swings a minute (enemy
+count over swing time, less misses, dodges and parries on your sheet) and the
+proc's cooldown in constants.yaml `struck_cooldowns` (120 s for Mark of the
+Chosen, from Wowhead's Forever tooltip). The PC table, the candidate lists and
+the in-game estimate for items outside the table all use it; each profile in
+the table carries `struck_per_min` for the tooltip.
+
+The tooltip estimate no longer says "Not scored yet" for an item it can read
+but whose stats and effects the scores don't count. It shows the value of the
+swap with nothing counted for the item, which is minus the worn item's value,
+and names what was left out. "Not scored yet" remains for items whose tooltip
+or stats the client has not loaded.
+
+## 0.5.105
+
+Each gear score carries a margin: the expected error of its stat changes, from each stat's error in Stamina
+equivalents when eight dungeon runs were predicted from the sessions before them. A score no larger than its margin
+shows grey with the margin in the tooltip ("+1.2 ±2.0") and in "Best upgrade" lines, and Shift explains it. The
+score itself always shows. `build_item_scores.py` writes `margin` on each score and `weight_errors` and
+`weapon_error` on each profile, and the report marks scores within error.
+
+The planner's fight shapes that carry their own enemies (the dungeon history's pulls) come from pulls within
+`LEVEL_GAP` levels of the nearest (`rotation_cumulative.near_levels`). Drawn from every weighted pull, they had
+predicted 40 to 44% less damage taken than held-out runs had. A pack band keeps the order the installed
+RotationData.lua shows unless the comparison finds a better one on both trial batches
+(`live_encounters.incumbent`). New `pipeline/holdout_runs.py` predicts recorded runs from the evidence before them
+and reports the errors.
+
+## 0.5.104
+
+Item tooltips are shorter without Shift. Named pulls (three or more bosses and
+their packs) share one "Boss pulls (N)" line with the range of their scores,
+the pull sizes keep a row each, and one Survival line gives the value or range
+over all rows. Scenario lines (Krol'dok stacks, underwater, slaying enchants),
+the per-row Survival lines and the per-pull-size best upgrades move behind
+Shift; without it the equipped view names the single largest upgrade. The
+saved-set note shows its first sentence, and Shift shows at most four set
+lines.
+
+## 2026-12-15: Seal of Light, Seal of Justice and Blessing of Sacrifice
+
+`model/pull_sim.py` plays Seal of Light (heal per landed swing or Holy Strike), Judgement of Light (heal per hit
+on the judged enemy, replaces the other judgements) and Seal of Justice (2 s stun per landed hit at 5 a minute),
+with constants in `model/pull_rules.py`. The priority judges under Light only when the target lacks Judgement of
+Light, never under Justice, and holds Fury behind Light until the target is judged when Light is in the order
+ahead of it; a seal with a health line (`below`) stays while health is under it. `live_encounters.seal_check` and
+`pipeline/seal_comparison.py` compare them with Fury on each band's recorded pulls and measure Blessing of
+Sacrifice's moved damage from the logs. The refresh does not run the comparison and the addon is unchanged.
+
 ## 2026-12-15: Hammer of Wrath decided over several seeds
 
 The PC check that puts Hammer of Wrath last in an order now repeats the

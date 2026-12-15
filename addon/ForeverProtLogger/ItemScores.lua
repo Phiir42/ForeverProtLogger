@@ -1,6 +1,9 @@
 -- The installed addon can include a local FPLGearScores table. Read it on demand.
 -- The hover tooltip and the chat link window. The comparison tooltips (ShoppingTooltip1/2) get no lines: the
 -- hovered item's rows already compare it with the worn item.
+local _, ns = ...
+local E = ns.itemEstimate
+local plain, read, itemKey, approximate = E.plain, E.read, E.itemKey, E.approximate
 local shownTips = { GameTooltip = true, ItemRefTooltip = true }
 local scoreHeader = "FPL upgrade score"
 local valueHeader = "FPL item value"         -- a worn item, when the table holds its own value
@@ -12,60 +15,6 @@ local baselineOK, baselineWhy
 -- The talent half of the check, kept apart: only a talent, level or login event can change it, while gear
 -- events come with every bag change. talentsFor is the score table's talents it answered for; nil = ask again.
 local talentsOK, talentsFor
-local function plain(value, kind)
-    return type(value) == kind and not (issecretvalue and issecretvalue(value))
-end
-
-local function read(fn, ...)
-    if type(fn) ~= "function" then return nil end
-    local ok, value = pcall(fn, ...)
-    if ok and not (issecretvalue and issecretvalue(value)) then return value end
-end
-
--- Keep the enchant, gem positions, suffix, instance context and bonus/modifier
--- fields. The unique ID, viewer level/spec and owner GUID are display metadata.
--- Keep this in step with the Python score generator's item key.
-local function parseKey(link)
-    local payload = link:match("|Hitem:([^|]+)|h") or link:match("^item:([^|]+)$")
-    if not payload then return nil end
-    local fields = {}
-    for value in (payload .. ":"):gmatch("([^:]*):") do fields[#fields + 1] = value end
-    local id = tonumber(fields[1])
-    if not id or id <= 0 then return nil end
-    local result = {}
-    for i = 1, 7 do
-        local value = fields[i]
-        local n = value and value ~= "" and tonumber(value) or 0
-        if value and value ~= "" and not tonumber(value) then return nil end
-        result[i] = tostring(n)
-    end
-    local n = 7
-    for i = 11, #fields do
-        local value = fields[i]
-        if not value:match("^Player%-") then
-            n = n + 1
-            result[n] = value == "" and "0" or value
-        end
-    end
-    while n > 7 and result[n] == "0" do
-        result[n], n = nil, n - 1
-    end
-    return "item:" .. table.concat(result, ":")
-end
-
--- Each link's key, parsed once: the gear check runs over the 17 worn links after every inventory event, and a
--- tooltip asks for its link's key two or three times. false marks a link that has no key. Emptied at 256 links.
-local keys, keyCount = {}, 0
-local function itemKey(link)
-    if not plain(link, "string") then return nil end
-    local key = keys[link]
-    if key == nil then
-        if keyCount >= 256 then keys, keyCount = {}, 0 end
-        key = parseKey(link) or false
-        keys[link], keyCount = key, keyCount + 1
-    end
-    return key or nil
-end
 
 -- Where the addon's saved data has this item variant: "newer" when a snapshot
 -- or bank scan taken after the score table holds it, "same" when the table's
@@ -128,6 +77,20 @@ local RELOAD_AGAIN = "The PC rebuilds the scores after each /reload or logout. T
     .. " later to load them."
 local AMBER = { 1, 0.82, 0.4 }
 local UNITS = "Values in Stamina equivalents"
+-- A score no larger than its margin is no real difference: the margin is the error of each stat's value measured on
+-- whole dungeon runs predicted before they were played (model/encounter_scores.py WEIGHT_ERROR).
+local WITHIN_NOTE = "Grey values with \194\177 are within the error measured on dungeon runs predicted in advance:"
+    .. " no real difference"
+local PLUS_MINUS = "\194\177"
+-- Two margins of one comparison, taken as independent; nil when either is unknown.
+local function addMargins(a, b)
+    a, b = tonumber(a), tonumber(b)
+    if a and b then return math.sqrt(a * a + b * b) end
+end
+local function within(delta, margin)
+    margin = tonumber(margin)
+    return margin and margin >= 0.05 and math.abs(delta) <= margin
+end
 -- The table keeps one slot per candidate and pull size: the one it scores best in.
 local PAIRED = { [11] = true, [12] = true, [13] = true, [14] = true }
 local PAIRED_NOTE = "A ring or trinket counts for the slot it scores best in"
@@ -399,7 +362,7 @@ local function bestUpgrades(cache, slot)
                 local row = scores[i]
                 local delta = type(row) == "table" and row.slot == slot and tonumber(row.delta)
                 if delta and delta >= 0.05 and delta < math.huge and (not best[i] or delta > best[i].delta) then
-                    best[i] = { delta = delta, name = item.name }
+                    best[i] = { delta = delta, name = item.name, margin = tonumber(row.margin) }
                 end
             end
         end
@@ -415,200 +378,17 @@ local function shortName(name)
     return (name:sub(1, 22):gsub("[\192-\255][\128-\191]*$", "")) .. "..."
 end
 
--- Tooltip percentages override the rating for the same stat, as in fpl_items.py.
-local equipPatterns = {
-    { "Improves your chance to hit by ([%d.]+)%%", "Hit (1%)" },
-    { "chance to [Pp]arry an attack by ([%d.]+)%%", "Parry (1%)" },
-    { "chance to [Dd]odge an attack by ([%d.]+)%%", "Dodge (1%)" },
-    { "chance to block attacks with a shield by ([%d.]+)%%", "Block (1%)" },
-    { "chance to get a critical strike by ([%d.]+)%%", "Crit (1%)" },
-    { "chance to get a critical strike with all spells and attacks by ([%d.]+)%%", "Crit (1%)" },
-    { "to be dodged or parried by ([%d.]+)%%", "Expertise (1%)" },
-    { "Increased Defense %+(%d+)", "Defense" },
-    { "[Bb]lock [Vv]alue of your shield by (%d+)", "Block value" },
-    { "damage and healing done by magical spells and effects by up to (%d+)", "Spell power" },
-    { "damage done by up to (%d+) for all magical spells", "Spell power" },
-    { "damage done by Holy spells and effects by up to (%d+)", "Spell power" },
-    { "^Equip: Restores (%d+) [Mm]ana per 5 sec", "MP5" },
-    { "Equip: %+(%d+) Attack Power", "Attack power" },
-}
-
--- Chance-on-hit lines counted at cache.on_hit_per_min procs a minute, as fpl_items.on_hit_stats does.
-local onHitBuffs = {
-    ["attack power"] = "Attack power", strength = "Strength", agility = "Agility", stamina = "Stamina",
-    armor = "Armor", ["chance to parry attacks"] = "Parry (1%)", ["chance to dodge attacks"] = "Dodge (1%)",
-    ["chance to block attacks"] = "Block (1%)", defense = "Defense", ["block value"] = "Block value",
-}
-
-local function onHitStat(t, perMin)
-    if not plain(perMin, "number") or perMin <= 0 then return end
-    local mana = t:match("^Chance on hit: [Rr]estores? (%d+) [Mm]ana") or t:match("^Chance on hit to [Rr]estores? (%d+) [Mm]ana")
-    if mana then return "MP5", tonumber(mana) * perMin * 5 / 60 end
-    local what, v, pct, secs = t:match("^Chance on hit: Increases (.-) by ([%d.]+)(%%?) for (%d+) sec")
-    if not what then return end
-    local stat = onHitBuffs[what:lower():gsub("^your ", "")]
-    if not stat or (pct == "%") ~= (stat:find("(1%)", 1, true) ~= nil) then return end
-    return stat, tonumber(v) * (1 - math.exp(-perMin * tonumber(secs) / 60))
-end
-
-local function previewStats(link, data, cache)
-    if not (C_Item and C_Item.GetItemInfo and C_Item.GetItemStats) then return end
-    local ok, name, _, _, _, level, _, _, _, loc, _, _, _, _, _, _, setID = pcall(C_Item.GetItemInfo, link)
-    if not ok or not plain(name, "string") or not plain(loc, "string") then return end
-    local slots = cache.slots and cache.slots[loc]
-    if loc == "INVTYPE_2HWEAPON" then slots = {16} end
-    if type(slots) ~= "table" or not slots[1] then return end
-    if not plain(data.lines, "table") or #data.lines == 0 then return nil, MSG.unsaved end
-    local raw = read(C_Item.GetItemStats, link)
-    if not plain(raw, "table") then return nil, MSG.unsaved end
-    local id, ench, g1, g2, g3, g4 = itemKey(link):match("^item:(%d+):(%d+):(%d+):(%d+):(%d+):(%d+):")
-    local preview = cache.previews and cache.previews[tonumber(id)]
-    local stats, printed, procs, notes, seen, twice = {}, {}, {}, {}, {}, {}
-    local function note(t)
-        if not seen[t] then notes[#notes+1], seen[t] = t, true end
+local POSITIVE, NEGATIVE, NEUTRAL = { 0.25, 1, 0.40 }, { 1, 0.45, 0.38 }, { 0.6, 0.6, 0.6 }
+-- One "Best upgrade" row: green, or grey with its margin when the gain is within the measured error.
+local function upgradeLine(tooltip, label, labelColor, up)
+    local close = within(up.delta, up.margin)
+    local text, color = string.format("+%.1f %s", up.delta, shortName(up.name)), POSITIVE
+    if close then
+        text = string.format("+%.1f %s%.1f %s", up.delta, PLUS_MINUS, up.margin, shortName(up.name))
+        color = NEUTRAL
     end
-    if plain(level, "number") and level > cache.level then note("Requires level " .. level) end
-    if plain(setID, "number") and setID > 0 then note("Not counted: candidate set bonuses") end
-    if ench ~= "0" then note("Enchant not evaluated separately") end
-    if g1 ~= "0" or g2 ~= "0" or g3 ~= "0" or g4 ~= "0" then note("Gems not evaluated separately") end
-    if loc == "INVTYPE_SHIELD" or loc == "INVTYPE_HOLDABLE" or loc == "INVTYPE_2HWEAPON" then
-        note("Not counted: shield mechanics and special effects on worn hand gear")
-    end
-    local unique, matched, block, speed, dps
-    for _, line in ipairs(data.lines) do
-        if not plain(line, "table") then return nil, MSG.unsaved end
-        if issecretvalue and (issecretvalue(line.leftText) or issecretvalue(line.rightText)) then return nil, MSG.unsaved end
-        local t = plain(line.leftText, "string") and line.leftText:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "") or ""
-        local low, high = t:match("^(%d+) %- (%d+) Damage$")
-        if low and loc:find("WEAPON") and plain(line.rightText, "string") then
-            speed = tonumber((line.rightText:match("^Speed ([%d.]+)$")))
-            if speed and speed > 0 then dps = (tonumber(low) + tonumber(high)) / (2 * speed) end
-        end
-        if t:find("^Unique") then
-            unique = true
-            if t:find(":") then note("Check unique group limits") end
-        elseif t:find("^Classes:") or (t:find("^Requires ") and not t:find("^Requires Level %d+$")) then
-            note(t)
-        elseif t:find("Set:") then note("Not counted: candidate set bonuses")
-        elseif t:find("[Ss]ocket") or t:find("^Enchanted:") then note("Not evaluated separately: " .. t)
-        elseif preview and t == preview.text then matched = true
-        elseif t:find("^Equip:") or t:find("^Use:") or t:find("^Chance on") then
-            local found
-            if t:find("^Equip:") then
-                for _, pair in ipairs(equipPatterns) do
-                    local v = tonumber((t:match(pair[1] .. "%.?$")))
-                    if v then
-                        printed[pair[2]] = (printed[pair[2]] or 0) + v
-                        found = true
-                        break
-                    end
-                end
-            end
-            if not found and t:find("^Chance on hit") then
-                local stat, v = onHitStat(t, cache.on_hit_per_min)
-                if stat then
-                    procs[stat] = (procs[stat] or 0) + v
-                    note("Assumed proc rate: " .. t:gsub("^Chance on hit:? ", ""):gsub("^to ", ""))
-                    found = true
-                end
-            end
-            if not found then note("Not counted: " .. t) end
-        elseif t:match("^%d+ Block$") then block = tonumber(t:match("^%d+")) end
-        local c = line.leftColor
-        if plain(c, "table") and plain(c.r, "number") and plain(c.g, "number") and plain(c.b, "number")
-            and c.r > 0.85 and c.g < 0.25 and c.b < 0.25 then note("Check equip requirements") end
-    end
-    for _, token in ipairs(cache.item_stats_twice or {}) do twice[token] = true end
-    for token, v in pairs(raw) do
-        if not plain(token, "string") or not plain(v, "number") then return nil, MSG.unsaved end
-        local rating = cache.ratings and cache.ratings[token]
-        local stat = (cache.item_stats or {})[token]
-        if rating then stat, v = rating.stat, v / rating.per end
-        if stat then stats[stat] = (stats[stat] or 0) + v
-        elseif v ~= 0 and not twice[token] and not (dps and token == "ITEM_MOD_DAMAGE_PER_SECOND_SHORT") then
-            local label = _G[token]
-            note("Not counted: " .. (plain(label, "string") and label or token) .. " " .. v)
-        end
-    end
-    for stat, v in pairs(printed) do stats[stat] = v end
-    for stat, v in pairs(procs) do stats[stat] = (stats[stat] or 0) + v end
-    if block then stats["Block value"] = (stats["Block value"] or 0) + block end
-    if matched and not next(stats) and not next(notes) then return { preview = preview.scores } end
-    if matched then note("Not counted: " .. preview.text) end
-    if loc:find("WEAPON") and not dps then note("Not counted: weapon damage and speed on both items") end
-    if not next(stats) and not dps then return nil, MSG.unsaved, notes end
-    return { slots = slots, stats = stats, notes = notes, note = note, twoHand = loc == "INVTYPE_2HWEAPON",
-        unique = unique and id, speed = speed, dps = dps }
-end
-
-local function approximate(link, data, cache)
-    local item, why, warnings = previewStats(link, data, cache)
-    if not item then return nil, why, warnings end
-    if item.preview then return item.preview, nil, {}, true end
-    local scores = {}
-    for i, profile in ipairs(cache.profiles) do
-        local best
-        local weights, value, counted = profile.weights or {}, 0, false
-        -- The survival part alone, from the survival weights; nil when a part of the comparison has none (weapon
-        -- damage and speed are scored as one blended value).
-        local sw = type(profile.survival_weights) == "table" and profile.survival_weights or nil
-        local surv = sw and 0 or nil
-        if item.dps then
-            surv = nil
-            local w = profile.weapon
-            if w then
-                value = (item.dps - w.dps) * w.per_dps + (item.speed - w.speed) * w.per_second
-                counted = true
-            else item.note("Not counted: weapon damage and speed for " .. profile.label) end
-        end
-        for stat, v in pairs(item.stats) do
-            if weights[stat] then value, counted = value + v * weights[stat], true
-            else item.note("Not counted: " .. stat) end
-            if surv then surv = surv + v * (sw[stat] or 0) end
-        end
-        for _, slot in ipairs(item.slots) do
-            local allowed = counted
-            if item.unique then
-                for _, other in ipairs(item.slots) do
-                    local keep = cache.equipped[other]
-                    if other ~= slot and keep and keep.key:match("^item:(%d+):") == item.unique then allowed = false end
-                end
-            end
-            local delta, notes, scenarios, survival = value, {}, nil, surv
-            for s = slot, item.twoHand and 17 or slot do
-                local worn = cache.equipped[s]
-                local replacement = profile.replacements and profile.replacements[s]
-                local removal = worn and worn.scores and worn.scores[i]
-                local hand = s == 16 or s == 17
-                if worn and not hand and not replacement and not worn.simple and removal then
-                    delta = delta - removal.value
-                    notes = removal.caveats or {}
-                    survival = survival and tonumber(removal.survival) and survival - removal.survival
-                elseif worn and type(worn.stats) == "table" then
-                    if replacement then
-                        delta = delta + replacement.delta
-                        notes, scenarios = replacement.caveats or {}, replacement.scenarios
-                        survival = survival and tonumber(replacement.survival) and survival + replacement.survival
-                    elseif not worn.simple then
-                        item.note("Not counted: special effects on " .. worn.name)
-                    end
-                    for stat, v in pairs(worn.stats) do
-                        if not (replacement and stat == "Hit (1%)") then
-                            if weights[stat] then delta = delta - v * weights[stat]
-                            else item.note("Not counted on equipped gear: " .. stat) end
-                            if survival then survival = survival - v * (sw[stat] or 0) end
-                        end
-                    end
-                elseif worn then allowed = false end
-            end
-            if allowed and (not best or delta > best.delta) then
-                best = { delta = delta, slot = slot, caveats = notes, scenarios = scenarios, survival = survival }
-            end
-        end
-        scores[i] = best
-    end
-    if next(scores) then return scores, nil, item.notes, false, item.twoHand end
-    return nil, MSG.full, item.notes
+    tooltip:AddDoubleLine(label, text, labelColor[1], labelColor[2], labelColor[3], color[1], color[2], color[3])
+    return close
 end
 
 local function lineText(name, index)
@@ -616,12 +396,24 @@ local function lineText(name, index)
     if label then return read(label.GetText, label) end
 end
 
+-- Saved-set lines shown with Shift; /fpl gear lists every set.
+local MAX_SET_LINES = 4
+
 local function showSets(tooltip, uses, shift)
     if not uses then return end
-    tooltip:AddLine(uses.summary, 0.6, 0.85, 1, true)
+    -- The PC appends sentences after the first (gains over sets without this copy); those wait for Shift.
+    local summary = shift and uses.summary or uses.summary:match("^(.-%.)%s") or uses.summary
+    tooltip:AddLine(summary, 0.6, 0.85, 1, true)
     if shift and type(uses.details) == "table" then
+        local shown = 0
         for _, line in ipairs(uses.details) do
-            if type(line) == "string" then tooltip:AddLine(line, 0.8, 0.8, 0.8, true) end
+            if type(line) == "string" then
+                shown = shown + 1
+                if shown <= MAX_SET_LINES then tooltip:AddLine(line, 0.8, 0.8, 0.8, true) end
+            end
+        end
+        if shown > MAX_SET_LINES then
+            tooltip:AddLine(string.format("%d more saved sets: /fpl gear", shown - MAX_SET_LINES), 0.6, 0.6, 0.6)
         end
     end
 end
@@ -643,7 +435,28 @@ local function combine(a, b, sign)
     return list
 end
 
-local POSITIVE, NEGATIVE, NEUTRAL = { 0.25, 1, 0.40 }, { 1, 0.45, 0.38 }, { 0.6, 0.6, 0.6 }
+-- With this many named pulls (bosses and their packs) the compact view shows them as one range line. Chris's Maraudon
+-- table had eight, and a row each with its survival and Stamina-stack lines filled the screen (2026-12-15).
+local NAMED_RANGE = 3
+
+local function finite(v)
+    v = tonumber(v)
+    if v and v == v and v > -math.huge and v < math.huge then return v end
+end
+
+local function fmt(v, signed)
+    if math.abs(v) < 0.05 then return "0.0" end
+    if signed then return string.format("%+.1f", v) end
+    return math.abs(v) >= 10 and string.format("%.0f", v) or string.format("%.1f", v)
+end
+
+-- "low to high", or one value when they round the same. Colored by sign when both ends agree.
+local function rangeText(lo, hi, signed)
+    local a, b = fmt(lo, signed), fmt(hi, signed)
+    local text = a == b and a or (a .. " to " .. b)
+    local color = not signed and NEUTRAL or lo >= 0.05 and POSITIVE or hi <= -0.05 and NEGATIVE or NEUTRAL
+    return text, color
+end
 
 local function onItem(tooltip, data)
     if not plain(tooltip, "table") or not plain(data, "table") or read(tooltip.IsForbidden, tooltip) then return end
@@ -726,6 +539,66 @@ local function onItem(tooltip, data)
         local color = not signed and NEUTRAL or v >= 0.05 and POSITIVE or v <= -0.05 and NEGATIVE or NEUTRAL
         tooltip:AddDoubleLine("    Survival", text, 0.6, 0.6, 0.6, color[1], color[2], color[3])
     end
+    -- One row per pull size. Without Shift: the blended score per row, named pulls as one range when there are
+    -- NAMED_RANGE or more, and one Survival line for all rows (Chris, 2026-12-15: keep the blended score and a
+    -- survival line; the tooltip must stay short). With Shift: every row with its survival and scenario lines;
+    -- collapsed named rows keep their survival on the same line. Returns true when something was left out.
+    local close = false     -- a row was within its margin, so the Shift notes explain the grey values
+    local function drawRows(entries, signed)
+        local named, lo, hi, slo, shi, sn = 0, nil, nil, nil, nil, 0
+        for _, e in ipairs(entries) do
+            local s = finite(e.survival)
+            if s then
+                slo, shi, sn = math.min(slo or s, s), math.max(shi or s, s), sn + 1
+            end
+            if not SHORT[e.profile.label] then
+                named = named + 1
+                lo, hi = math.min(lo or e.value, e.value), math.max(hi or e.value, e.value)
+            end
+        end
+        local collapse = named >= NAMED_RANGE
+        local hidden, ranged = collapse or sn > 1, false
+        for _, e in ipairs(entries) do
+            local label, shade = profileLabel(e.profile)
+            local text = fmt(e.value, signed)
+            local color = not signed and { 1, 1, 1 } or e.value >= 0.05 and POSITIVE or e.value <= -0.05 and NEGATIVE
+                or NEUTRAL
+            if signed and math.abs(e.value) >= 0.05 and within(e.value, e.margin) then
+                text, color, close = string.format("%s %s%.1f", text, PLUS_MINUS, e.margin), NEUTRAL, true
+            end
+            local grouped = collapse and not SHORT[e.profile.label]
+            if shift then
+                if grouped then
+                    local s = finite(e.survival)
+                    if s then text = text .. "  (survival " .. fmt(s, signed) .. ")" end
+                    tooltip:AddDoubleLine(label, text, shade, shade, shade, color[1], color[2], color[3])
+                else
+                    tooltip:AddDoubleLine(label, text, shade, shade, shade, color[1], color[2], color[3])
+                    survivalLine(e.survival, signed)
+                    scenarioLines(e.scenarios, e.value)
+                end
+                if e.extra then tooltip:AddLine(e.extra, 0.75, 0.75, 0.75, true) end
+            else
+                if grouped then
+                    if not ranged then
+                        ranged = true
+                        local t, c = rangeText(lo, hi, signed)
+                        if not signed then c = { 1, 1, 1 } end
+                        tooltip:AddDoubleLine(string.format("  Boss pulls (%d)", named), t, 0.95, 0.95, 0.95,
+                            c[1], c[2], c[3])
+                    end
+                else
+                    tooltip:AddDoubleLine(label, text, shade, shade, shade, color[1], color[2], color[3])
+                end
+                if e.extra or type(e.scenarios) == "table" and next(e.scenarios) then hidden = true end
+            end
+        end
+        if not shift and slo then
+            local t, c = rangeText(slo, shi, signed)
+            tooltip:AddDoubleLine("  Survival", t, 0.6, 0.6, 0.6, c[1], c[2], c[3])
+        end
+        return hidden
+    end
     local function zoneLine()
         if type(cache.zone) == "string" and cache.combat_levels and #cache.combat_levels > 0 then
             return string.format("%s, level %s combat", cache.zone, table.concat(cache.combat_levels, "/"))
@@ -739,17 +612,14 @@ local function onItem(tooltip, data)
         rendered[tooltip] = { key = shown, line = count + 2 }
         tooltip:AddDoubleLine(valueHeader, "equipped", 1, 0.82, 0, 0.6, 0.6, 0.6)
         outdatedLine()
-        local notes, seen, rows = {}, {}, 0
+        local notes, seen, rows, entries = {}, {}, 0, {}
         for i, profile in ipairs(cache.profiles) do
             local row = values[i]
             if type(row) == "table" then rows = rows + 1 end
-            local v = type(row) == "table" and tonumber(row.value)
-            if v and v == v and v > -math.huge and v < math.huge then
-                local label, shade = profileLabel(profile)
-                tooltip:AddDoubleLine(label, math.abs(v) >= 10 and string.format("%.0f", v) or string.format("%.1f", v),
-                    shade, shade, shade, 1, 1, 1)
-                survivalLine(row.survival, false)
-                scenarioLines(row.scenarios, v)
+            local v = type(row) == "table" and finite(row.value)
+            if v then
+                entries[#entries + 1] = { profile = profile, value = v, survival = row.survival,
+                    scenarios = row.scenarios }
             end
             for _, note in ipairs(type(row) == "table" and type(row.caveats) == "table" and row.caveats or {}) do
                 if type(note) == "string" and note ~= "" then
@@ -766,17 +636,26 @@ local function onItem(tooltip, data)
         for n, note in ipairs(notes) do
             if #seen[note] < rows then notes[n] = note .. " (" .. table.concat(seen[note], ", ") .. ")" end
         end
+        drawRows(entries, false)
         local best = bestUpgrades(cache, wornSlot)
-        if next(best) then
+        if next(best) and shift then
             tooltip:AddLine("Best upgrade", 1, 0.82, 0)
             for i, profile in ipairs(cache.profiles) do
                 local up = best[i]
                 if up then
                     local label, shade = profileLabel(profile)
-                    tooltip:AddDoubleLine(label, string.format("+%.1f %s", up.delta, shortName(up.name)),
-                        shade, shade, shade, 0.25, 1, 0.40)
+                    close = upgradeLine(tooltip, label, { shade, shade, shade }, up) or close
                 end
             end
+        elseif next(best) then
+            -- the largest gain over all pull sizes, and where
+            local top, where
+            for i, profile in ipairs(cache.profiles) do
+                if best[i] and (not top or best[i].delta > top.delta) then
+                    top, where = best[i], SHORT[profile.label] or tostring(profile.label)
+                end
+            end
+            upgradeLine(tooltip, "Best upgrade (" .. where .. ")", { 1, 0.82, 0 }, top)
         elseif shift then
             tooltip:AddLine("No scored upgrade in your saved bags", 0.6, 0.6, 0.6)
         end
@@ -784,6 +663,7 @@ local function onItem(tooltip, data)
             local zone = zoneLine()
             if zone then tooltip:AddLine(zone, 0.75, 0.75, 0.75, true) end
             tooltip:AddLine(UNITS, 0.75, 0.75, 0.75, true)
+            if close then tooltip:AddLine(WITHIN_NOTE, 0.75, 0.75, 0.75, true) end
             if PAIRED[wornSlot] then tooltip:AddLine(PAIRED_NOTE, 0.75, 0.75, 0.75, true) end
             if water then tooltip:AddLine(WATER_NOTE, 0.75, 0.75, 0.75, true) end
             for _, note in ipairs(notes) do tooltip:AddLine(note, 0.80, 0.80, 0.80, true) end
@@ -806,8 +686,7 @@ local function onItem(tooltip, data)
             local label, shade = profileLabel(profile)
             local up = best[i]
             if up then
-                tooltip:AddDoubleLine(label, string.format("+%.1f %s", up.delta, shortName(up.name)),
-                    shade, shade, shade, 0.25, 1, 0.40)
+                close = upgradeLine(tooltip, label, { shade, shade, shade }, up) or close
             else
                 tooltip:AddDoubleLine(label, "no upgrade", shade, shade, shade, 0.6, 0.6, 0.6)
             end
@@ -816,6 +695,7 @@ local function onItem(tooltip, data)
             local zone = zoneLine()
             if zone then tooltip:AddLine(zone, 0.75, 0.75, 0.75, true) end
             tooltip:AddLine(UNITS, 0.75, 0.75, 0.75, true)
+            if close then tooltip:AddLine(WITHIN_NOTE, 0.75, 0.75, 0.75, true) end
             if PAIRED[wornSlot] then tooltip:AddLine(PAIRED_NOTE, 0.75, 0.75, 0.75, true) end
         else
             tooltip:AddLine(HINT, 0.5, 0.5, 0.5)
@@ -834,6 +714,7 @@ local function onItem(tooltip, data)
         why = { "No separate swap score for this item." }
     else
         scores, why, warnings, preview, twoHand = approximate(link, data, cache)
+        why = why and MSG[why]
         estimated = scores ~= nil
         local saved = savedSince(cache, key)
         if saved == "newer" then
@@ -880,6 +761,7 @@ local function onItem(tooltip, data)
             local built = not twoHand and cache.equipped[row.slot]
             local name = twoHand and "both hand slots" or built and built.name or "empty slot"
             local delta, list, survival = row.delta, row.scenarios, tonumber(row.survival)
+            local margin = tonumber(row.margin)
             local link = not twoHand and read(GetInventoryItemLink, "player", row.slot)
             local now = link and itemKey(link)
             local builtKey = built and built.key
@@ -895,11 +777,13 @@ local function onItem(tooltip, data)
                 if nd and nd == nd and nd > -math.huge and nd < math.huge then
                     delta, name = delta - nd, type(nowItem.name) == "string" and nowItem.name or "worn item"
                     survival = survival and tonumber(nowRow.survival) and survival - nowRow.survival
+                    margin = addMargins(margin, nowRow.margin)
                     list = combine(row.scenarios, nowRow.scenarios, -1)
                 elseif wv and wv == wv and wv > -math.huge and wv < math.huge then
                     -- the slot is empty now: add back the value of the item the table was built with
                     delta, name = delta + wv, "empty slot"
                     survival = survival and tonumber(wornRow.survival) and survival + wornRow.survival
+                    margin = addMargins(margin, wornRow.margin)
                     list = combine(row.scenarios, wornRow.scenarios, 1)
                 else
                     oldName = oldName and oldName ~= name and "" or name
@@ -907,7 +791,8 @@ local function onItem(tooltip, data)
             end
             if firstName and (firstName ~= name or firstSlot ~= row.slot) then sameName = false end
             firstName, firstSlot = firstName or name, firstSlot or row.slot
-            rows[i] = { delta = delta, scenarios = list, name = name, slot = row.slot, survival = survival }
+            rows[i] = { delta = delta, scenarios = list, name = name, slot = row.slot, survival = survival,
+                margin = margin }
         end
     end
     tooltip:AddDoubleLine(scoreHeader, sameName and firstName and ("vs " .. firstName) or "vs best slot",
@@ -918,28 +803,16 @@ local function onItem(tooltip, data)
         tooltip:AddLine(oldName ~= "" and ("Compared with " .. oldName .. ", worn when the scores were built.")
             or "Some rows compare with gear worn when the scores were built.", AMBER[1], AMBER[2], AMBER[3], true)
     end
-    local details = false
+    local entries = {}
     for i, profile in ipairs(cache.profiles) do
         local row = rows[i]
         if row then
-            local delta = math.abs(row.delta) < 0.05 and 0 or row.delta
-            local value, color
-            if delta > 0 then value, color = string.format("+%.1f", delta), POSITIVE
-            elseif delta < 0 then value, color = string.format("%.1f", delta), NEGATIVE
-            else value, color = "0.0", NEUTRAL end
-            local label, shade = profileLabel(profile)
-            tooltip:AddDoubleLine(label, value, shade, shade, shade, unpack(color))
-            survivalLine(row.survival, true)
-            scenarioLines(row.scenarios, row.delta)
-            if not sameName then
-                details = true
-                if shift then
-                    tooltip:AddLine(string.format("    Replaces %s (slot %d)", row.name, row.slot),
-                        0.75, 0.75, 0.75, true)
-                end
-            end
+            entries[#entries + 1] = { profile = profile, value = row.delta, survival = row.survival,
+                scenarios = row.scenarios, margin = row.margin,
+                extra = not sameName and string.format("    Replaces %s (slot %d)", row.name, row.slot) or nil }
         end
     end
+    local details = drawRows(entries, true)
     showSets(tooltip, uses, shift)
     if stale then tooltip:AddLine(MSG.stale[1], AMBER[1], AMBER[2], AMBER[3], true) end
     local extra = {}
@@ -951,6 +824,7 @@ local function onItem(tooltip, data)
         omissions()
     end
     extra[#extra + 1] = { UNITS, 0.75, 0.75, 0.75 }
+    if close then extra[#extra + 1] = { WITHIN_NOTE, 0.75, 0.75, 0.75 } end
     if water then extra[#extra + 1] = { WATER_NOTE, 0.75, 0.75, 0.75 } end
     local seen = {}
     local function addNote(note)
