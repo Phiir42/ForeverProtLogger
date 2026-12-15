@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-12-15: Shorter export, refresh and gear evaluation functions
+
+`fpl_export.build`, `fpl_refresh.build_tables` and `model_modes.evaluate_gear` were 316, 254 and 242 lines. Their
+stages are now separate functions (the export's sheet choice, pull pairing, log measurements, FIGHT section and
+per-pull records; the refresh's calibration update and its score, rotation, advice and install step; each gear
+option's notes), and the three are 159, 149 and 142 lines. Outputs are unchanged.
+
 ## 2026-12-15: Six modules left in the import cycle
 
 `pipeline/recordings.py` holds the recording helpers that were in `build_item_scores.py` (`match_recordings`,
