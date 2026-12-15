@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.5.87
+
+- Item tooltips show a "Survival" line under each pull size: the same comparison with no threat term, in Stamina
+  equivalents. `build_item_scores` writes each item's, worn item's and replacement's `survival` and each profile's
+  `survival_weights`; the stats-only estimate uses them. The blended score above it is unchanged.
+- Cloth, leather and mail (mail from level 40) get a line under the score header naming the classes the armor is
+  meant for, whatever the score. Cloaks are exempt. `/fpl armor on|off` and the settings page turn it off.
+
 ## 2026-12-15: Wisdom banking plans over whole runs
 
 - `pipeline/wisdom_plan.py` replays addon-recorded runs in order with the Auto advice and with Seal of Wisdom plans
