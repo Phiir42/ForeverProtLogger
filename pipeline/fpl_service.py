@@ -34,6 +34,7 @@ LOOP_S = 30                      # seconds between looks at the watcher
 CHECK_S = 300                    # seconds between fetches of the upstream branch
 FETCH_TIMEOUT_S = 300
 TEST_TIMEOUT_S = 900
+LOCK_WAIT_S = 60                 # seconds to wait for the lock after stopping the watcher's build
 LOG_BYTES = 256 * 1024           # service.log and watcher.log are cut to their newest half past this size
 # The tests an update must pass on this PC: the refresh, the table loader, deploy.ps1 and the addon in the mock.
 # They take about 35 s; the full suite runs on GitHub for every pull request.
@@ -230,38 +231,73 @@ def write_report(report):
 
 def update(dest, state, stop_watcher):
     """One update check under the checkout lock, which also keeps the watcher from starting a build. Calls
-    stop_watcher before the checkout changes, so the next watcher runs the new code. Raises RefreshBusy while a
-    refresh holds the lock."""
-    with checkout_lock(WORK):
-        found = pending()
-        report = []
-        if isinstance(found, str):
-            if state.get("blocked") != found:       # say it once, not every CHECK_S
-                note(f"No update: {found}")
-                state["blocked"] = found
-            found = None
+    stop_watcher before the checkout changes, so the next watcher runs the new code.
+
+    While the watcher holds the lock and a fast-forward is waiting, the watcher's build runs on code the update
+    replaces, and the new watcher builds the tables again, so that build is stopped. Without this the update
+    waits for a moment when no build runs, and a save that comes before each build finishes starts a new build
+    and holds the lock again. Raises RefreshBusy when the lock is still held LOCK_WAIT_S after the watcher stopped
+    (a refresh started by hand), or when no update is waiting."""
+    try:
+        return locked(lambda: checkout_update(dest, state, stop_watcher))
+    except RefreshBusy:
+        found = pending()                       # fetch changes only remote refs and needs no lock
+        if not isinstance(found, tuple) or found[1] == state.get("rejected"):
+            raise
+    note(f"Stopping the watcher's build to update to {found[1][:7]}.")
+    stop_watcher()
+    return locked(lambda: checkout_update(dest, state, stop_watcher), LOCK_WAIT_S)
+
+
+def locked(action, wait_s=0):
+    """action() under the checkout lock, trying again every 2 s for up to wait_s seconds while it is held."""
+    deadline = time.monotonic() + wait_s
+    while True:
+        lock = checkout_lock(WORK)
+        try:
+            lock.__enter__()
+        except RefreshBusy:
+            if time.monotonic() >= deadline:
+                raise
+            time.sleep(2)
+            continue
+        try:
+            return action()
+        finally:
+            lock.__exit__(None, None, None)
+
+
+def checkout_update(dest, state, stop_watcher):
+    """The body of update, run while this process holds the checkout lock."""
+    found = pending()
+    report = []
+    if isinstance(found, str):
+        if state.get("blocked") != found:       # say it once, not every CHECK_S
+            note(f"No update: {found}")
+            state["blocked"] = found
+        found = None
+    else:
+        state.pop("blocked", None)
+    if found and found[1] != state.get("rejected"):
+        head, target = found
+        subject = git("log", "-1", "--format=%s", target).stdout.strip()
+        report.append(f"Updating {head[:7]} -> {target[:7]} ({subject}).")
+        stop_watcher()
+        if apply_update(head, target, report):
+            state.pop("rejected", None)
+            note(f"Updated to {target[:7]}")
         else:
-            state.pop("blocked", None)
-        if found and found[1] != state.get("rejected"):
-            head, target = found
-            subject = git("log", "-1", "--format=%s", target).stdout.strip()
-            report.append(f"Updating {head[:7]} -> {target[:7]} ({subject}).")
-            stop_watcher()
-            if apply_update(head, target, report):
-                state.pop("rejected", None)
-                note(f"Updated to {target[:7]}")
-            else:
-                state["rejected"] = target
-                note(f"Update to {target[:7]} not kept; see last-update.md")
-        differ = addon_differs(dest)
-        if differ:
-            ok, tail = deploy(dest)
-            report.append(f"deploy.ps1 {'copied' if ok else 'failed for'} the addon ({', '.join(differ[:6])}"
-                          f"{' ...' if len(differ) > 6 else ''}): {tail}")
-            note(f"deploy.ps1 {'ok' if ok else 'failed'}: {tail}")
-        if report:
-            write_report(report)
-        save_state(state)
+            state["rejected"] = target
+            note(f"Update to {target[:7]} not kept; see last-update.md")
+    differ = addon_differs(dest)
+    if differ:
+        ok, tail = deploy(dest)
+        report.append(f"deploy.ps1 {'copied' if ok else 'failed for'} the addon ({', '.join(differ[:6])}"
+                      f"{' ...' if len(differ) > 6 else ''}): {tail}")
+        note(f"deploy.ps1 {'ok' if ok else 'failed'}: {tail}")
+    if report:
+        write_report(report)
+    save_state(state)
 
 
 class Watcher:
@@ -289,7 +325,11 @@ class Watcher:
         note(f"Watcher started (process {self.proc.pid}).")
 
     def stop(self):
+        """Stop the watcher with the scripts its build runs. On Windows the venv's python.exe starts the base
+        interpreter as a child, and the build's scripts are that child's children, so the whole tree is ended."""
         if self.proc and self.proc.poll() is None:
+            if os.name == "nt":
+                kill_tree(self.proc.pid)
             self.proc.terminate()
             try:
                 self.proc.wait(30)
@@ -313,6 +353,14 @@ class Watcher:
             self.start()
 
 
+def kill_tree(pid):
+    try:
+        subprocess.run(["taskkill", "/PID", str(pid), "/T", "/F"], capture_output=True, creationflags=NO_WINDOW,
+                       timeout=60)
+    except (OSError, subprocess.SubprocessError):
+        pass
+
+
 def end_stale_watcher():
     """Stop the watcher a previous service started, if it outlived that service, with its child processes."""
     try:
@@ -325,8 +373,7 @@ def end_stale_watcher():
         listed = subprocess.run(["tasklist", "/FI", f"PID eq {pid}", "/FO", "CSV", "/NH"], capture_output=True,
                                 text=True, creationflags=NO_WINDOW, timeout=60).stdout
         if re.match(r'^"pythonw?\.exe"', listed.strip(), re.IGNORECASE):
-            subprocess.run(["taskkill", "/PID", str(pid), "/T", "/F"], capture_output=True,
-                           creationflags=NO_WINDOW, timeout=60)
+            kill_tree(pid)
             note(f"Stopped the previous watcher (process {pid}).")
     except (OSError, subprocess.SubprocessError):
         pass

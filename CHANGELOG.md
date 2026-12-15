@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026-12-15: code updates while the watcher builds
+
+- When the watcher holds the checkout lock and a fast-forward is waiting, `fpl_service.update` stops the watcher's
+  build and takes the lock within `LOCK_WAIT_S` (60 s). That build ran on the code being replaced, and the new watcher
+  builds the tables again. Before, a save that came before each build finished kept the lock held and the update
+  waited indefinitely (15 December 2026, Maraudon: no fetch from 01:20 to 01:49).
+- `Watcher.stop` ends the watcher's whole process tree on Windows, the build's scripts included.
+
 ## 0.5.92
 
 - Exorcism inside dungeons: `UnitCreatureType` is secret in combat in an instance (Maraudon, 15 December 2026), so the
