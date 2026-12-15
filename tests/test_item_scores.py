@@ -12,6 +12,8 @@ BOSS = ("  Boss", "+1.2")
 STALE = "Not scored yet: the scores are older than this item."
 UNSAVED = "Not scored yet."
 HINT = "Hold Shift for details"
+WITHIN = ("Grey values with \u00b1 are within the error measured on dungeon runs predicted in advance:"
+          " no real difference")
 PRELUDE = """
 Enum.TooltipDataType = { Item = 0 }
 TooltipDataProcessor = {
@@ -191,6 +193,32 @@ class ItemScoresTest(unittest.TestCase):
         lines = self.render()
         self.assertIn(("    Underwater", "-0.6"), lines)
         self.assertIn(("    vs beasts", "0.0"), lines)
+
+    def test_a_score_within_its_margin_shows_grey_with_the_margin(self):
+        rows = self.cache["items"][variant(self.link)]["scores"]
+        rows[1]["margin"] = 2.0
+        rows[2]["margin"] = 0.5
+        self.shift(False)
+        lines = self.render()
+        self.assertIn(("  Boss", "+1.2 \u00b12.0"), lines)
+        self.assertIn(("  Pack", "-0.8"), lines)               # outside its margin: unchanged
+        self.shift(True)
+        self.assertIn((WITHIN, None), self.render())
+        rows[1]["margin"] = 1.0
+        lines = self.render()
+        self.assertIn(BOSS, lines)
+        self.assertNotIn((WITHIN, None), lines)
+        rows[1]["margin"] = 2.0
+        self.assertIn(("  Boss", "+1.2 \u00b12.0 Candidate"), self.worn(16, shift=True))
+
+    def test_an_estimate_takes_its_margin_from_the_net_stat_change(self):
+        self.plain_belt("ITEM_MOD_STAMINA_SHORT")
+        for i in (1, 2):
+            self.cache.profiles[i].weight_errors = self.game.to_lua({"Stamina": 1.5})
+        lines = self.render("|Hitem:20111|h[Vendor belt]|h")
+        self.assertIn(("  Boss", "+9.0 \u00b113.5"), lines)    # 12 Stamina for 3 worn, 1.5 per point
+        self.cache.profiles[1].weight_errors = None              # a table without errors shows the plain value
+        self.assertIn(("  Boss", "+9.0"), self.render("|Hitem:20111|h[Vendor belt]|h"))
 
     def test_rows_compare_with_the_item_worn_now(self):
         g = self.game.G

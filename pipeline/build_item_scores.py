@@ -645,6 +645,7 @@ def build(data, db, consts, paths=None, formulas=False, extra_bags=(), adjust_fi
             survival_weights = {**{name: 0.0 for name in model.RES_STAT.values()}, **survival_weights}
         profiles.append(dict(label=label, gear=result["gear"], samples=len(group), weights=weights, replacements=result["replacements"],
                              **({"survival_weights": survival_weights} if survival_weights is not None else {}),
+                             weight_errors=encounter_scores.weight_errors(result["weights"]), weapon_error=encounter_scores.WEAPON_ERROR,
                              add_auras=phases,
                              aura_effects=effects, blessing_effects=choices,
                              fight=fight, fallback=fallback,
@@ -669,6 +670,7 @@ def build(data, db, consts, paths=None, formulas=False, extra_bags=(), adjust_fi
                 equipped[slot].setdefault("scores", {})[len(profiles)] = dict(
                     value=worn["value"], caveats=worn["caveats"],
                     **({"survival": worn["survival"]} if worn.get("survival") is not None else {}),
+                    **({"margin": worn["margin"]} if worn.get("margin") is not None else {}),
                     **({"scenarios": worn["scenarios"]} if worn.get("scenarios") else {}))
         for row in result["rows"]:
             r = row["item"]
@@ -679,6 +681,7 @@ def build(data, db, consts, paths=None, formulas=False, extra_bags=(), adjust_fi
             existing = entry["scores"].get(len(profiles))
             if not existing or (row["delta"], -row["slot"]) > (existing["delta"], -existing["slot"]):
                 entry["scores"][len(profiles)] = dict(delta=row["delta"], slot=row["slot"], caveats=row["caveats"],
+                                                      **({"margin": row["margin"]} if row.get("margin") is not None else {}),
                                                       **({"survival": row["survival"]} if row.get("survival") is not None else {}),
                                                       **({"scenarios": row["scenarios"]} if row.get("scenarios") else {}))
     if not profiles and not sets:
@@ -878,7 +881,8 @@ def report(cache, overlaps=None, inventory=None):
                 cells.append("Unavailable")
                 continue
             old = cache["equipped"].get(s["slot"])
-            cells.append(f"{s['delta']:+.2f} ({old['name'] if old else 'empty slot'})"
+            within = " ±{:.2f}, within error".format(s["margin"]) if abs(s["delta"]) <= s.get("margin", 0) else ""
+            cells.append(f"{s['delta']:+.2f}{within} ({old['name'] if old else 'empty slot'})"
                          + scenario_totals(s, s["delta"]))
             notes.extend(s["caveats"])
         rows.append("| " + " | ".join([entry["name"], *cells, ". ".join(dict.fromkeys(notes)) or "—"]) + " |")
@@ -902,10 +906,12 @@ def history_argument(parser):
                         help="Dungeon history whose pulls supply each pack profile's enemy")
 
 
-def measurement_key(data, guid, sessions, corrections=True):
-    """Fingerprint one export and its level-weighted history, including enemy kind estimates."""
+def measurement_key(data, guid, sessions, corrections=True, installed=None):
+    """Fingerprint one export and its level-weighted history, including enemy kind estimates, and the installed
+    orders the rotation comparison starts from."""
     digest = hashlib.sha256()
-    for part in (data, corrections, guid, *sessions.items()):
+    orders = sorted((band, [list(order), bool(reserve)]) for band, (order, reserve) in (installed or {}).items())
+    for part in (data, corrections, guid, *sessions.items(), orders):
         digest.update(json.dumps(part, separators=(",", ":")).encode())
     return digest.hexdigest()
 
@@ -916,6 +922,15 @@ def read_measurements(path, key):
         if key and saved.get("key") == key:
             return saved["measurements"]
     return None
+
+
+def saved_installed(path):
+    """The installed orders the measurements file was made with ({} when none), for measurement_key."""
+    try:
+        saved = json.loads(path.read_text(encoding="utf8")) if path and path.is_file() else {}
+    except (OSError, ValueError):
+        return {}
+    return {band: (tuple(order), bool(reserve)) for band, (order, reserve) in (saved.get("installed") or {}).items()}
 
 
 def gear_inputs(data, db, consts, path, *, corrections=True, read=None, write=None):
@@ -929,13 +944,18 @@ def gear_inputs(data, db, consts, path, *, corrections=True, read=None, write=No
     if not sessions or not history_enemies(sessions, data["snapshot"]["level"]):
         return dict(sessions=sessions)
     import gear_comparison
-    key = measurement_key(data, consts["character"]["guid"], sessions, corrections) if read or write else None
+    import live_encounters
+    # The table the last refresh built, which the game shows: its pack orders stay unless the comparison
+    # finds a better one on both trial batches (live_encounters.incumbent).
+    installed = live_encounters.installed_orders(path.with_name("RotationData.lua")) if path else {}
+    key = measurement_key(data, consts["character"]["guid"], sessions, corrections, installed) if read or write else None
     evidence = read_measurements(read, key)
     if evidence is None:
         ch = gear_comparison.rt.Character(data, db, consts)
-        evidence = gear_comparison.pack_measurements(ch, sessions, corrections)
+        evidence = gear_comparison.pack_measurements(ch, sessions, corrections, installed)
     if write:
-        write_atomic(write, json.dumps(dict(key=key, measurements=evidence), allow_nan=False))
+        write_atomic(write, json.dumps(dict(key=key, installed={b: [list(o), r] for b, (o, r) in installed.items()},
+                                            measurements=evidence), allow_nan=False))
     model = fe.load_model()
     blocks = {}
     for band, row in evidence["blocks"].items():
