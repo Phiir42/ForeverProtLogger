@@ -92,3 +92,14 @@ class BelowHealth(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class PackVariants(unittest.TestCase):
+    def test_holy_strike_is_tried_ahead_of_consecration(self):
+        import live_encounters as le
+        ps = le.ps
+        order = (ps.JUDGE, ps.SWIFT, ps.SHIELD, ps.FURY, ps.GROUND)
+        spells = dict.fromkeys(order + (ps.STRIKE,))
+        got = list(le.variants(order, False, spells))
+        self.assertIn((order + (ps.STRIKE,), False), got)
+        self.assertIn(((ps.JUDGE, ps.SWIFT, ps.SHIELD, ps.FURY, ps.STRIKE, ps.GROUND), False), got)
