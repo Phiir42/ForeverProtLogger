@@ -42,21 +42,37 @@ local function exorcismOrder(profile, d)
     return cached
 end
 
--- Ready: the game's cooldown when it is readable (a global cooldown alone doesn't count), else the
--- cooldown the export read from the spellbook, timed from the last cast seen.
+-- Ready: the game's cooldown when it is readable (a global cooldown alone doesn't count); each plain read is kept in
+-- R.readyAt for when the client hides the times in combat. Hidden times fall back on the later of that and the
+-- spellbook cooldown timed from the last cast seen. isActive and isOnGCD stay plain in combat (13 December 2026):
+-- a spell the client says is not cooling down is ready, and one cooling down outside the global cooldown with no
+-- known end (cast before a /reload whose timers weren't saved) is checked again a second later.
 local function cooldownEnd(name, rule, now)
     local cd = call("cooldown", C_Spell and C_Spell.GetSpellCooldown, rule.spell_id)
     if type(cd) == "table" then
-        if secret(cd.startTime) or secret(cd.duration) then note("cooldown_fields", "secret")
-        elseif type(cd.startTime) == "number" and type(cd.duration) == "number" then
+        local start, length = cd.startTime, cd.duration
+        if secret(start) or secret(length) then note("cooldown_fields", "secret")
+        elseif type(start) == "number" and type(length) == "number" then
             note("cooldown_fields", "plain")
-            if cd.duration <= 1.5 then return 0 end
-            return cd.startTime + cd.duration
+            if length <= 1.5 then return 0 end
+            R.readyAt[name] = start + length
+            return start + length
         else note("cooldown_fields", "missing") end
     end
     local last = R.casts[name]
-    return last and last + (rule.cooldown or 0) or 0
+    local ready = last and last + (rule.cooldown or 0) or 0
+    local kept = R.readyAt[name]
+    if kept and kept > ready then ready = kept end
+    if type(cd) == "table" then
+        local active, gcd = cd.isActive, cd.isOnGCD
+        if secret(active) then active = nil end
+        if secret(gcd) then gcd = nil end
+        if active == false then return 0 end
+        if active == true and gcd == false and ready <= now + 0.1 then return now + 1 end
+    end
+    return ready
 end
+L.cooldownEnd = cooldownEnd
 
 local function onCooldown(name, rule, now)
     local cache = R.cooldowns

@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.5.90
+
+- Cooldowns survive a /reload. Cast times, seal and Holy Shield ends, judgement marks, cooldown ends read from the
+  client, the emergency cues' last casts and Forbearance are saved at logout and read back at login (dropped when
+  the computer restarted in between, since GetTime() starts over). At login the addon reads every running cooldown
+  while the times are plain, for use in combat when they are hidden. In combat, the plain isActive flag marks a
+  spell ready when it is not cooling down, and one cooling down outside the global cooldown with no known end is
+  checked again each second. Before, a spell cast before a /reload showed as ready in combat.
+
 ## 0.5.88
 
 - Gear scores count "Chance on hit" lines that restore mana or raise a stat for a set time, at an assumed 1.35 procs a
