@@ -279,6 +279,31 @@ class RotationDisplay(Base):
         self.assertEqual(g.G.pickAgainst("Undead", None), "Holy Strike")
         self.assertEqual(g.errors, [])
 
+    def test_a_targeted_dungeon_boss_is_found_by_creature_id_before_the_pull(self):
+        g = self.start()
+        g.lua.execute("function profileKind() local p = FPLRotation.profile(FPLRotation.d) return p.kind, p.label end")
+        g.setTarget(dict(name="Razorlash", level=48, classification="elite",
+                         guid="Creature-0-1-349-1-12258-0000ABCDEF"))
+        self.assertEqual(g.G.profileKind()[0], "boss")
+        g.setTarget(dict(name="Cavern Shambler", level=47, classification="elite",
+                         guid="Creature-0-1-349-1-12224-0000ABCDEF"))
+        self.assertEqual(g.G.profileKind()[0], "pack")
+        g.setTarget(dict(name="Razorlash", level=48, classification="normal",
+                         guid="Creature-0-1-349-1-12258-0000ABCDEF"))
+        self.assertEqual(g.G.profileKind()[0], "pack")
+        self.assertEqual(g.errors, [])
+
+    def test_the_boss_ids_are_the_catalogs(self):
+        import re
+        from pathlib import Path
+        import upcoming_dungeons
+        text = (Path(__file__).resolve().parents[1] / "addon" / "ForeverProtLogger" / "RotationProfile.lua").read_text()
+        block = re.search(r"local BOSS_NPCS = \{\}\nfor _, id in ipairs\(\{(.*?)\}\)", text, re.S)[1]
+        ids = {int(x) for x in re.findall(r"\d+", block)}
+        catalog = {c["id"] for cs in upcoming_dungeons.load_catalog().values() for c in cs if c["boss"]}
+        self.assertEqual(ids, catalog)
+        self.assertIn(12258, ids)                       # Razorlash, Maraudon
+
     def test_ground_reserve_uses_live_shield_cooldown_without_cast_history(self):
         g = self.start(HIDDEN_COOLDOWNS)
         g.setTarget({})
