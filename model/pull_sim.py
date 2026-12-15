@@ -42,6 +42,7 @@ from pull_rules import (
     JUSTICE_MISS, JUSTICE_HALF, TURN, CRUSADER_HASTE,
     WISDOM_SEAL_CHANCE, WISDOM_JUDGED_CHANCE, WISDOM_JOF_CHANCE, WISDOM_JOF_RETURNS,
     WISDOM_JUDGED_SECONDS as WISDOM_JUDGED_SECONDS,
+    LIGHT, JUSTICE_SEAL, LIGHT_SEAL_CHANCE, LIGHT_JUDGED_CHANCE, JUSTICE_SEAL_PPM, SACRIFICE as SACRIFICE,
     SOURCES, gcd_scale, OgreState, threat_multipliers, regen, HealerState, Result, Priority, Emergency as Emergency,
     DIVINE_PROTECTION as DIVINE_PROTECTION, DIVINE_SHIELD as DIVINE_SHIELD, PROTECTION as PROTECTION,
     REACTION as REACTION,
@@ -88,6 +89,8 @@ class Pull:
         self.rng_heal = random.Random(seed * 3 + 9)
         # Its own stream: Wisdom's returns leave your attack rolls as they were in a way of playing without it.
         self.rng_wisdom = random.Random((seed + 1) * 4007 + 1)
+        # Its own stream for Seal of Light, Judgement of Light and Seal of Justice rolls.
+        self.rng_seal = random.Random((seed + 1) * 5003 + 7)
         self.window = window
 
         self.level = c["LEVEL"]
@@ -134,7 +137,8 @@ class Pull:
         self.ver = [0] * n
         self.swing_at = [math.inf] * n
         # The end of a stun or a fear on each enemy: it acts again then.
-        self.stunned_until = [0.0] * n if JUSTICE in setup.spells or TURN in setup.spells else None
+        self.stunned_until = ([0.0] * n if JUSTICE in setup.spells or TURN in setup.spells
+                              or (JUSTICE_SEAL in setup.spells and setup.justice_stun_seconds) else None)
         self.turned = None                   # the enemy Turn Undead last sent fleeing
         # Seconds by which a stun has pushed back each enemy's recorded swings, recorded spell hits and the
         # heals it casts: a stunned enemy acts again on release and its later actions follow at the logged gaps.
@@ -146,6 +150,7 @@ class Pull:
         self.has_rival = any(m.rival is not None for m in mobs)
         self.crus_end = [0.0] * n
         self.wis_end = [m.wisdom_left for m in mobs]   # end of your Judgement of Wisdom on each enemy
+        self.light_end = [0.0] * n                      # end of your Judgement of Light on each enemy
         self.armor_out = [physical_share(m.armor or 0, self.level) for m in mobs]
         self.tables = [setup.table(m.level) for m in mobs]
         self._set_fury(setup.righteous_fury)
@@ -222,7 +227,7 @@ class Pull:
                            swings_out=0, out_miss=0, out_dodge=0, out_parry=0, out_glance=0, out_crit=0, out_hit=0,
                            extra_attacks=0, reckoning=0, redoubt=0, shield_blocks=0, refunds=0, seal_hits=0,
                            ground_hits=0, judgements=0, strikes=0, hammers=0, hammer_lost=0, grave=0,
-                           cast_swings=0, stuns=0, turns=0, immune=0, heals_cast=0, dispelled=0)
+                           cast_swings=0, stuns=0, seal_stuns=0, turns=0, immune=0, heals_cast=0, dispelled=0)
         self.by_mob = [dict(swings=0, miss=0, dodge=0, parry=0, block=0, crit=0, crush=0, taken=0.0, raw=0.0)
                        for _ in self.mobs]
         self.casts = []
@@ -406,6 +411,10 @@ class Pull:
     def wisdom_on_target(self):
         f = self.focus
         return f is not None and self.wis_end[f] > self.now + EPS
+
+    def light_on_target(self):
+        f = self.focus
+        return f is not None and self.light_end[f] > self.now + EPS
 
     def seal_up(self, name):
         return self.seal == name and self.seal_end > self.now + EPS
@@ -843,6 +852,7 @@ class Pull:
         if seal and self.seal == FURY and self.seal_end > now + EPS:
             self._seal_hit(i)
         self._wisdom(i, seal)
+        self._light_justice(i, seal)
 
     def _gain(self, amount, key):
         before = self.mana
@@ -860,6 +870,25 @@ class Pull:
             self.wis_end[i] = now + setup.wisdom_seconds
             if self.rng_wisdom.random() < WISDOM_JUDGED_CHANCE:
                 self._gain(setup.wisdom_judged_mana, "wisdom_judged")
+
+    def _light_justice(self, i, seal=True):
+        """Seal of Light's heal, Judgement of Light's heal and Seal of Justice's stun for a landed white swing or
+        Holy Strike on enemy i (LIGHT_SEAL_CHANCE, LIGHT_JUDGED_CHANCE, JUSTICE_SEAL_PPM). The hit refreshes the
+        enemy's Judgement of Light."""
+        now, setup = self.now, self.setup
+        up = seal and self.seal_end > now + EPS
+        if up and self.seal == LIGHT and setup.light_seal_heal and self.rng_seal.random() < LIGHT_SEAL_CHANCE:
+            self._self_heal(LIGHT, setup.light_seal_heal, crit=False)
+        if self.light_end[i] > now + EPS:
+            self.light_end[i] = now + setup.light_seconds
+            if setup.light_judged_heal and self.rng_seal.random() < LIGHT_JUDGED_CHANCE:
+                self._self_heal("Judgement of Light", setup.light_judged_heal, crit=False)
+        if (up and self.seal == JUSTICE_SEAL and setup.justice_stun_seconds and self.state[i] == 1
+                and not self.mobs[i].stuns
+                and self.rng_seal.random() < JUSTICE_SEAL_PPM * (self.c.get("W_SPEED") or self.speed) / 60
+                and self.rng_seal.random() >= JUSTICE_MISS):
+            self.stunned_until[i] = max(self.stunned_until[i], now + setup.justice_stun_seconds)
+            self.counts["seal_stuns"] += 1
 
     def _swing(self):
         now = self.now
@@ -914,12 +943,16 @@ class Pull:
         self.counts["judgements"] += 1
         if self.rng_out.random() < tb["judge_miss"]:
             return
+        # One judgement debuff per paladin on an enemy: a new one replaces the other.
         if self.seal == CRUSADER:
             self.crus_end[i] = now + self.setup.crusader_seconds
-            self.wis_end[i] = 0.0
+            self.wis_end[i] = self.light_end[i] = 0.0
         elif self.seal == WISDOM:
             self.wis_end[i] = now + self.setup.wisdom_seconds
-            self.crus_end[i] = 0.0
+            self.crus_end[i] = self.light_end[i] = 0.0
+        elif self.seal == LIGHT:
+            self.light_end[i] = now + self.setup.light_seconds
+            self.crus_end[i] = self.wis_end[i] = 0.0
         elif self.seal == FURY:
             amount = (a["JOF_BASE"] + a["C_JOF"] * (self.sp + self._bonus(i))) * self._vary(self.rng_out, "judgement")
             if self.rng_out.random() < tb["judge_crit"]:
@@ -1042,10 +1075,10 @@ class Pull:
             if self.mana < self.mana_min:
                 self.mana_min = self.mana
 
-    def _self_heal(self, name, amount):
+    def _self_heal(self, name, amount, crit=True):
         """A heal you cast on yourself: it crits on the Holy spell crit chance (HEAL_CRIT) and its effective part
-        makes threat on the enemies engaged with you (HEAL_THREAT)."""
-        if self.rng_heal.random() < self.spell_crit:
+        makes threat on the enemies engaged with you (HEAL_THREAT). A proc heal passes crit=False."""
+        if crit and self.rng_heal.random() < self.spell_crit:
             amount *= HEAL_CRIT
         self.healing[name] = self.healing.get(name, 0.0) + amount
         if self.health is None or self.died_at is not None:
@@ -1084,6 +1117,7 @@ class Pull:
         if self.state[i] == 1 and self.crus_end[i] > self.now + EPS:
             self.crus_end[i] = self.now + self.setup.crusader_seconds
         self._wisdom(i)
+        self._light_justice(i)
         self._grave(i)
 
     def _tick(self):

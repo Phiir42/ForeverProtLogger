@@ -9,6 +9,63 @@ The latest comparisons appear first. The [archive index](#archive-index) lists e
 - [12 December 2026](validation/2026-12-12.md)
 - [8 to 11 December 2026](validation/2026-12-08-to-11.md)
 
+## Seal of Light, Seal of Justice and Blessing of Sacrifice, 15 December 2026
+
+None of the three has been cast in the logs to 15 December, so the simulator models them from their tooltips
+(snapshot 206, level 51) and from rates measured elsewhere.
+
+- Seal of Light rank 2 (126 mana): a chance per landed white swing or Holy Strike to heal you for 53. Judgement of
+  Light: 40 s on the enemy, refreshed by your hits, a chance per landed hit to heal the attacker for 34. The pair
+  has Seal of Wisdom's form, and wowsims/forever measured both pairs at the same rates on Forever (15 procs a
+  minute for either seal, 50% on landed melee for either judgement; `tools/database/overrides/spell_overrides.go`).
+  The model takes Chris's Wisdom shares (49.3% and 44.8%, "Wisdom mana returns"). The heals take no spell power
+  and do not crit. Judgement of Light replaces Judgement of the Crusader or of Wisdom on the enemy.
+- Seal of Justice rank 1 (150 mana): a 2 s stun on a melee hit. Wowhead shows the trigger's 100%, not the rate.
+  MaNGOS Zero's `spell_proc_event` gives 5 procs a minute (20 for Light and Wisdom, which Forever runs at 15). The
+  model takes 5 a minute on the weapon's 1.9 s, 15.8% of landed swings and Holy Strikes, the stun missing as
+  often as Hammer of Justice's (5 of 216). A stun stops the enemy's swings and delays its recorded spells as
+  Hammer of Justice's does. Judgement of Justice (no fleeing for 10 s) has no effect in replays, whose swing
+  times already include any fleeing.
+- `pipeline/seal_comparison.py` plays each trash band's installed order on its qualifying recorded pulls with the
+  group healer, 4 runs each, with Fury's place taken by the other seal ("light", "justice"), with Seal of Light
+  and its Judgement ahead of Fury on each new target ("light opener"), and with Seal of Light only while your
+  health is under 50% ("light low"). Level 51 sheet (snapshot 206), dungeon history to 15 December, 205 pulls.
+
+| Band, pulls | Seal | Lowest health | Damage taken | Threat | Damage | Light heals a pull | Stuns a pull |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 attacker, 18 | Fury | 89.5% ± 0.4 | 544 | 389.8/s | 133.8/s | | |
+| | Light | 91.1% | +16.9% | -36.6% | -37.4% | 170 | |
+| | Light opener | 90.9% | +5.6% | -16.7% | -18.2% | 60 | |
+| | Light under 50% | 89.5% | +0.0% | +0.0% | +0.0% | 0 | |
+| | Justice | 88.7% | +10.5% | -44.0% | -38.1% | | 0.31 |
+| 2-4 attackers, 96 | Fury | 60.9% ± 0.5 | 3,461 | 505.1/s | 169.4/s | | |
+| | Light | 63.9% | +10.4% | -16.7% | -21.0% | 637 | |
+| | Light opener | 62.6% | +7.3% | -17.5% | -18.7% | 266 | |
+| | Light under 50% | 60.9% | +0.9% | -1.5% | -1.8% | 60 | |
+| | Justice | 59.9% | +7.0% | -22.5% | -20.1% | | 2.02 |
+| 5+ attackers, 91 | Fury | 47.8% ± 0.6 | 7,497 | 497.3/s | 172.7/s | | |
+| | Light | 49.5% | +8.4% | -17.1% | -19.9% | 798 | |
+| | Light opener | 48.4% | +7.3% | -25.3% | -24.5% | 460 | |
+| | Light under 50% | 48.0% | +2.2% | -5.3% | -5.4% | 178 | |
+| | Justice | 46.6% | +5.3% | -15.1% | -13.1% | | 4.07 |
+
+Seal of Justice loses on every measure in every band. Its stuns stop about 4 enemy swings a pull at most and do
+not make up for Seal of Fury's damage and its absorb (Light's Fury). Seal of Light heals more than Light's Fury
+absorbs, so your lowest health rises 1.5 to 3.0 points even though you take 8 to 17% more damage; it gives up 17
+to 37% of threat and 20 to 37% of damage because it deals no damage and its Judgement replaces Judgement of Fury.
+Switching to it under 50% health comes too late to raise the lowest point. Under the order rule (lowest health
+first within two standard errors) full-time Light or the Light opener would replace Fury in every band; the
+addon keeps Fury until the owner decides whether gains of this size outweigh the threat (`seal_comparison.py`
+is not part of the refresh).
+
+Blessing of Sacrifice rank 3 (72 mana, 30 s, not on yourself) moves 45 of each hit on the target to you. It does
+nothing for your own health, so it is measured from the logs instead (`seal_comparison.py --logs`, all 19 logs on
+the PC, 254 pulls in which an enemy hit another party member; a 45 cap at every level overstates the earlier
+ranks). On the most-hit member of each pull it would have moved 82,374 damage to you, 9.2% more than the 892,510
+you took. On John, the group's priest (168 pulls hit, 129 a hit), it would have taken 32.5% of the priest's hit
+damage and added 3.7% to yours. In Forever a paladin has one Blessing on each player, so it would replace your
+Blessing of Kings on the priest.
+
 ## Reconstructed weapon timing, 15 December 2026
 
 In 1,216 log-only replays the template supplied a 2.2 second weapon

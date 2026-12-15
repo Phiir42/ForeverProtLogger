@@ -44,6 +44,16 @@ Shift; without it the equipped view names the single largest upgrade. The
 saved-set note shows its first sentence, and Shift shows at most four set
 lines.
 
+## 2026-12-15: Seal of Light, Seal of Justice and Blessing of Sacrifice
+
+`model/pull_sim.py` plays Seal of Light (heal per landed swing or Holy Strike), Judgement of Light (heal per hit
+on the judged enemy, replaces the other judgements) and Seal of Justice (2 s stun per landed hit at 5 a minute),
+with constants in `model/pull_rules.py`. The priority judges under Light only when the target lacks Judgement of
+Light, never under Justice, and holds Fury behind Light until the target is judged when Light is in the order
+ahead of it; a seal with a health line (`below`) stays while health is under it. `live_encounters.seal_check` and
+`pipeline/seal_comparison.py` compare them with Fury on each band's recorded pulls and measure Blessing of
+Sacrifice's moved damage from the logs. The refresh does not run the comparison and the addon is unchanged.
+
 ## 2026-12-15: Hammer of Wrath decided over several seeds
 
 The PC check that puts Hammer of Wrath last in an order now repeats the
