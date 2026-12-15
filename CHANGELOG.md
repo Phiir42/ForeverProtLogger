@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026-12-15: Combat log parser modules
+
+Boss character records and aggregate pull statistics have separate
+modules. The parser command and public imports are unchanged.
+
 ## 2026-12-15: Swing timing in older combat logs
 
 Log-only replays use the recorded main hand and measured swing intervals

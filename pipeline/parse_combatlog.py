@@ -21,12 +21,23 @@ import functools
 import json
 import math
 import os
-import re
 import statistics
 import sys
 
 import yaml
 
+from combatant_info import (
+    CI_GUID as CI_GUID, CI_FACTION as CI_FACTION, CI_STATS as CI_STATS, CI_RATINGS as CI_RATINGS,
+    CI_ARMOR as CI_ARMOR, CI_SPEC as CI_SPEC, CI_TALENTS as CI_TALENTS, CI_PVP as CI_PVP,
+    CI_ITEMS as CI_ITEMS, CI_AURAS as CI_AURAS, CI_TAIL as CI_TAIL, CI_N as CI_N,
+    parse_bracketed as parse_bracketed, parse_combatant_info as parse_combatant_info,
+    combatant_changes as combatant_changes, attach_combatants as attach_combatants,
+    format_encounters as format_encounters,
+)
+from combat_summary import (
+    ARCS as ARCS, BLOCK_KINDS as BLOCK_KINDS, PHYSICAL as PHYSICAL, SCHOOL_NAMES as SCHOOL_NAMES,
+    pct as pct, se_pct as se_pct, block_by_state as block_by_state, linfit as linfit, summarize as summarize,
+)
 from pull_effects import PullEffects
 
 SCHEMA_VERSION = 1
@@ -57,24 +68,9 @@ NO_BASE = {"COMBAT_LOG_VERSION", "ZONE_CHANGE", "MAP_CHANGE", "ENCOUNTER_START",
            "WORLD_MARKER_REMOVED"}
 
 F_PLAYER_TYPE, F_NPC_TYPE, F_HOSTILE, F_NEUTRAL = 0x400, 0x800, 0x40, 0x20
-PHYSICAL = 1
-SCHOOL_NAMES = {0: "physical", 1: "holy", 2: "fire", 3: "nature", 4: "frost", 5: "shadow", 6: "arcane"}   # school bit -> name
 
 # Your values from the advanced block, as stored in `me_at_start` (pulls and boss encounters).
 ME_KEYS = ("hp", "hp_max", "ap", "sp", "armor", "mana", "mana_max", "adv_level")
-
-# COMBATANT_INFO: one line per group member right after ENCOUNTER_START, with its timestamp. The line is
-# split at the commas outside brackets; field 0 is the event name. Units, and which positions are verified
-# against known values: README ("Boss encounter record") and docs/parser-validation.md.
-CI_GUID, CI_FACTION = 1, 2
-CI_STATS = ("strength", "agility", "stamina", "intellect", "spirit")                 # fields 3-7, points
-CI_RATINGS = ("dodge", "parry", "block", "crit_melee", "crit_ranged", "crit_spell",  # fields 8-23, rating points
-              "speed", "leech", "haste_melee", "haste_ranged", "haste_spell", "avoidance", "mastery",
-              "versatility_damage_done", "versatility_healing_done", "versatility_damage_taken")
-CI_ARMOR, CI_SPEC = 24, 25
-CI_TALENTS, CI_PVP, CI_ITEMS, CI_AURAS = 26, 27, 28, 29                              # [..], (..), [..], [..]
-CI_TAIL = ("pvp_honor_level", "pvp_season", "pvp_rating", "pvp_tier")                # fields 30-33
-CI_N = 34
 
 
 def load_constants(path=None):
@@ -235,138 +231,12 @@ def iter_events(path, stats):
 
 
 # ---------------------------------------------------------------------------
-# COMBATANT_INFO
-# ---------------------------------------------------------------------------
-_TOKENS = re.compile(r"[\[\]\(\),]|[^\[\]\(\),]+")
-_INT = re.compile(r"-?(?:0|[1-9]\d*)")   # no leading zeros: the null GUID 0000000000000000 stays a string
-
-
-def parse_bracketed(text):
-    """Splits a line at the commas outside brackets: [..] -> list, (..) -> tuple, integers -> int, anything
-    else -> str. 'A,[(1,2),(3)],()' -> ['A', [(1, 2), (3,)], ()]. Raises ValueError on unbalanced brackets."""
-    toks = _TOKENS.findall(text)
-    pos = 0
-
-    def seq(close):
-        nonlocal pos
-        out, due = [], True        # due: a value comes next (an empty one if a comma or the closer follows)
-        while pos < len(toks):
-            t = toks[pos]
-            pos += 1
-            if t == ",":
-                if due:
-                    out.append("")
-                due = True
-            elif t in ("]", ")"):
-                if t != close:
-                    raise ValueError(f"unexpected {t!r} (token {pos})")
-                if due and out:
-                    out.append("")
-                return out
-            elif not due:
-                raise ValueError(f"missing comma before {t!r} (token {pos})")
-            else:
-                due = False
-                if t == "[":
-                    out.append(seq("]"))
-                elif t == "(":
-                    out.append(tuple(seq(")")))
-                else:
-                    t = t.strip()
-                    out.append(int(t) if _INT.fullmatch(t) else t)
-        if close is not None:
-            raise ValueError(f"missing {close!r}")
-        if due and out:
-            out.append("")
-        return out
-
-    return seq(None)
-
-
-def _ints(values):
-    return all(isinstance(x, int) for x in values)
-
-
-def parse_combatant_info(text):
-    """One COMBATANT_INFO line (without its timestamp) -> dict; see README, "Boss encounter record".
-    Raises ValueError if the layout is not the documented one, so a changed client fails loudly instead of
-    shifting fields."""
-    v = parse_bracketed(text)
-    if len(v) != CI_N or v[0] != "COMBATANT_INFO":
-        raise ValueError(f"{len(v)} fields, expected {CI_N}")
-    if not isinstance(v[CI_GUID], str) or not _ints(v[CI_FACTION:CI_TALENTS]) or not _ints(v[CI_AURAS + 1:]):
-        raise ValueError("a number field holds something else")
-    tal, pvp, items, auras = v[CI_TALENTS], v[CI_PVP], v[CI_ITEMS], v[CI_AURAS]
-    if not (isinstance(tal, list) and isinstance(pvp, tuple) and _ints(pvp) and isinstance(items, list)
-            and isinstance(auras, list)):
-        raise ValueError("talents, PvP talents, items or auras are not where expected")
-    talents = []
-    for t in tal:
-        if not (isinstance(t, tuple) and len(t) == 3 and _ints(t)):
-            raise ValueError(f"talent {t!r} is not (node, entry, rank)")
-        talents.append(dict(node_id=t[0], entry_id=t[1], rank=t[2]))
-    gear = []
-    for slot, it in enumerate(items, 1):
-        if not (isinstance(it, tuple) and len(it) == 5 and _ints(it[:2])
-                and all(isinstance(g, tuple) and _ints(g) for g in it[2:])):
-            raise ValueError(f"item {it!r} is not (item, level, (enchants), (bonus IDs), (gems))")
-        if it[0]:                  # (0,0,(),(),()) is an empty slot
-            gear.append(dict(slot=slot, item_id=it[0], item_level=it[1], enchants=list(it[2]),
-                             bonus_ids=list(it[3]), gem_ids=list(it[4])))
-    if len(auras) % 3 or not all(isinstance(auras[i], str) and _ints(auras[i + 1:i + 3])
-                                 for i in range(0, len(auras), 3)):
-        raise ValueError("auras are not (caster GUID, spell ID, number) triples")
-    rec = dict(guid=v[CI_GUID], faction=v[CI_FACTION],
-               stats=dict(zip(CI_STATS, v[3:8])),
-               ratings=dict(zip(CI_RATINGS, v[8:24])),
-               armor=v[CI_ARMOR], spec_id=v[CI_SPEC],
-               talent_points=sum(t["rank"] for t in talents), talents=talents,
-               pvp_talents=list(pvp), items=gear,
-               auras=[dict(source_guid=auras[i], spell_id=auras[i + 1], value=auras[i + 2])
-                      for i in range(0, len(auras), 3)])
-    rec.update(zip(CI_TAIL, v[CI_AURAS + 1:]))
-    return rec
-
-
-def combatant_changes(prev, cur):
-    """Compare talent choices and ranks by node, and equipment by slot."""
-    out = []
-    pt = {t["node_id"]: t for t in prev["talents"]}
-    ct = {t["node_id"]: t for t in cur["talents"]}
-    for n in sorted(set(pt) | set(ct)):
-        a, b = pt.get(n, {}), ct.get(n, {})
-        old_rank, new_rank = a.get("rank", 0), b.get("rank", 0)
-        if old_rank != new_rank:
-            out.append(f"talent node {n} rank {old_rank} -> {new_rank}")
-        if a and b and a["entry_id"] != b["entry_id"]:
-            out.append(f"talent node {n} entry {a['entry_id']} -> {b['entry_id']}")
-    pi = {it["slot"]: it for it in prev["items"]}
-    ci = {it["slot"]: it for it in cur["items"]}
-    for s in sorted(set(pi) | set(ci)):
-        a, b = pi.get(s), ci.get(s)
-        ida, idb = a["item_id"] if a else 0, b["item_id"] if b else 0
-        if ida != idb:
-            out.append(f"slot {s} item {ida} -> {idb}")
-        else:
-            for key in ("item_level", "enchants", "bonus_ids", "gem_ids"):
-                if a[key] != b[key]:
-                    out.append(f"slot {s} {key.replace('_', ' ')} {a[key]} -> {b[key]}")
-    return out
-
-
-# ---------------------------------------------------------------------------
 # Aggregation helpers
 # ---------------------------------------------------------------------------
 def new_outcomes():
     return collections.Counter()
 
 
-# Incoming swing outcomes that are blocks. block_absorbed is a swing the log shows as absorbed in full that the
-# shield spike answered (Parser.credit_spike).
-BLOCK_KINDS = ("block_partial", "block_full", "crit_blocked", "block_absorbed")
-# Where an attacker stands when it swings: within 90 degrees of your facing or not. An enemy behind you is never
-# dodged, parried or blocked (docs/parser-validation.md).
-ARCS = ("front", "behind")
 STATES = ("none", "hs", "redoubt", "both")
 
 
@@ -1000,260 +870,6 @@ class Parser:
 
 
 # ---------------------------------------------------------------------------
-# Summary over pulls (the model's LOG inputs)
-# ---------------------------------------------------------------------------
-def pct(a, b):
-    return 100.0 * a / b if b else float("nan")
-
-
-def se_pct(p, n):
-    """Standard error of a proportion p over n trials, in percent; NaN when n is 0."""
-    return 100.0 * math.sqrt(max(p * (1 - p), 0) / n) if n else float("nan")
-
-
-def block_by_state(counters):
-    """Block rate per buff state over a list of {state: outcome counts}, with each state's rate above "none"."""
-    br = {}
-    base_rate = None
-    for st in ("none", "redoubt", "hs", "both"):
-        c = collections.Counter()
-        for by_state in counters:
-            c.update(by_state.get(st) or {})
-        n = sum(c.values())
-        b = sum(c[k] for k in BLOCK_KINDS)
-        if n:
-            r = b / n
-            br[st] = dict(n=n, blocks=b, rate_pct=round(100 * r, 2), se_pct=round(se_pct(r, n), 2))
-            if st == "none":
-                base_rate = (r, n)
-    for st in ("redoubt", "hs", "both"):
-        if st in br and base_rate:
-            r, n = br[st]["blocks"] / br[st]["n"], br[st]["n"]
-            br[st]["bonus_pct"] = round(100 * (r - base_rate[0]), 1)
-            br[st]["bonus_se_pct"] = round(100 * math.sqrt(r * (1 - r) / n + base_rate[0] * (1 - base_rate[0]) / base_rate[1]), 1)
-    return br
-
-
-def linfit(points):
-    """points: list of (x, n, sum, sumsq) buckets -> intercept, slope, slope SE (weighted by n)."""
-    n = sum(b[1] for b in points)
-    if n < 3 or len({b[0] for b in points}) < 2:
-        return None
-    sx = sum(b[0] * b[1] for b in points)
-    sy = sum(b[2] for b in points)
-    sxx = sum(b[0] * b[0] * b[1] for b in points)
-    sxy = sum(b[0] * b[2] for b in points)
-    syy = sum(b[3] for b in points)
-    den = n * sxx - sx * sx
-    if den == 0:
-        return None
-    slope = (n * sxy - sx * sy) / den
-    icpt = (sy - slope * sx) / n
-    sse = syy - icpt * sy - slope * sxy
-    var = max(sse, 0) / (n - 2) if n > 2 else 0
-    se = math.sqrt(var * n / den) if den > 0 else float("nan")
-    return icpt, slope, se
-
-
-def summarize(pulls, consts):
-    """The model's LOG inputs over pulls: durations, starting mana, attackers, incoming melee table, block rates
-    by Holy Shield and Redoubt state, damage by school, white swings, abilities, casts and mana regeneration."""
-    names = consts["names"]
-    out = collections.OrderedDict()
-    T = sum(p["duration_s"] for p in pulls)
-    out["pulls"] = len(pulls)
-    out["combat_s"] = round(T, 1)
-    durs = [p["duration_s"] for p in pulls]
-    if durs:
-        out["pull_s_median"] = round(statistics.median(durs), 1)
-        out["pull_s_mean"] = round(statistics.mean(durs), 1)
-    sm = [p["mana"]["start"] / p["mana"]["max"] for p in pulls if p["mana"]["start"] is not None and p["mana"]["max"]]
-    fc = [p["mana"]["first_cast"] / p["mana"]["max"] for p in pulls
-          if p["mana"]["first_cast"] is not None and p["mana"]["max"]]
-    if sm:
-        out["start_mana_median_pct"] = round(100 * statistics.median(sm), 1)
-        out["start_mana_mean_pct"] = round(100 * statistics.mean(sm), 1)
-    if fc:
-        out["first_cast_mana_median_pct"] = round(100 * statistics.median(fc), 1)
-        out["first_cast_mana_mean_pct"] = round(100 * statistics.mean(fc), 1)
-    out["pulls_below_low"] = sum(1 for p in pulls if p["mana"]["min"] is not None and p["mana"]["max"]
-                                 and p["mana"]["min"] < consts["pulls"]["low_mana_frac"] * p["mana"]["max"])
-
-    # attackers
-    att = [a for p in pulls for a in p["attackers"].values()]
-    lv = [a["level"] for a in att if a["level"] and a["level"] > 0]
-    out["attackers_per_pull_mean"] = round(statistics.mean([p["n_attackers"] for p in pulls]), 2) if pulls else None
-    out["attackers_per_pull_median"] = statistics.median([p["n_attackers"] for p in pulls]) if pulls else None
-    if lv:
-        out["attacker_level_median"] = statistics.median(lv)
-        lvw = [a["level"] for a in att if a["level"] and a["level"] > 0 for _ in range(a["swings"])]
-        out["attacker_level_median_by_swings"] = statistics.median(lvw) if lvw else None
-    arm = [a["armor"] for a in att if a["armor"]]
-    if arm:
-        out["attacker_armor_median"] = statistics.median(arm)
-
-    # incoming melee table
-    tot = collections.Counter()
-    for p in pulls:
-        for st, oc in p["incoming_melee"].items():
-            tot.update(oc)
-    n_sw = sum(tot.values())
-    out["incoming_swings"] = n_sw
-    out["incoming_table_pct"] = {k: round(pct(v, n_sw), 2) for k, v in sorted(tot.items())}
-    landed_kinds = ("hit", "crit", "crush", "absorb_full", "crit_absorbed") + BLOCK_KINDS
-    n_landed = sum(tot[k] for k in landed_kinds)
-    out["swings_per_s_all"] = round(n_sw / T, 3) if T else None
-    out["swings_per_s_landed"] = round(n_landed / T, 3) if T else None
-    bases = [r[1] for p in pulls for r in p["incoming_landed"] if r[1]]
-    bases_hit = [r[1] for p in pulls for r in p["incoming_landed"] if r[5] == "hit" and r[1]]
-    if bases:
-        out["swing_base_median_all_landed"] = statistics.median(bases)
-        out["swing_base_median_hits_only"] = statistics.median(bases_hit) if bases_hit else None
-    blk = [r[2] for p in pulls for r in p["incoming_landed"] if r[5] == "block_partial"]
-    if blk:
-        out["partial_block_amount_median"] = statistics.median(blk)
-        out["partial_blocks"] = len(blk)
-
-    # block rate by Holy Shield / Redoubt state: over every swing, and over the swings from attackers in front
-    out["block_by_state"] = block_by_state([p["incoming_melee"] for p in pulls])
-    arcs = [p.get("incoming_arc") or {} for p in pulls]
-    out["block_by_state_front"] = block_by_state([a.get("front") or {} for a in arcs])
-    # where the attackers stood
-    placed = {}
-    for side in ARCS:
-        c = collections.Counter()
-        for a in arcs:
-            for oc in (a.get(side) or {}).values():
-                c.update(oc)
-        n = sum(c.values())
-        if n:
-            placed[side] = dict(n=n, blocks=sum(c[k] for k in BLOCK_KINDS),
-                                **{k: c[k] for k in ("miss", "dodge", "parry")})
-    n_placed = sum(v["n"] for v in placed.values())
-    if n_placed:
-        share = placed.get("behind", {}).get("n", 0) / n_placed
-        placed.update(placed=n_placed, behind_share_pct=round(100 * share, 2),
-                      behind_share_se_pct=round(se_pct(share, n_placed), 2))
-    out["incoming_arc"] = placed
-
-    # specials and spells
-    sp = collections.defaultdict(lambda: collections.Counter())
-    for p in pulls:
-        for k, s in p["incoming_spells"].items():
-            c = sp[(k, s["name"], s["school"])]
-            for f in ("hits", "dmg", "base", "blocked", "absorbed", "resisted", "partial_blocks", "periodic"):
-                c[f] += s[f]
-    phys_hits = sum(c["hits"] for (k, n, sch), c in sp.items() if sch == PHYSICAL and not c["periodic"])
-    phys_pb = sum(c["partial_blocks"] for (k, n, sch), c in sp.items() if sch == PHYSICAL)
-    nonswing_landed = sum(c["dmg"] + c["absorbed"] for c in sp.values())
-    nonswing_base = sum(c["base"] for c in sp.values())
-    magic_landed = sum(c["dmg"] + c["absorbed"] for (k, n, sch), c in sp.items() if sch != PHYSICAL)
-    by_school = collections.Counter()      # a multi-school spell (e.g. Frostfire) is split evenly over its schools
-    for (k, n, sch), c in sp.items():
-        bits = [b for b in range(7) if (sch or 0) >> b & 1] or [None]
-        for b in bits:
-            by_school[SCHOOL_NAMES.get(b, "other")] += (c["dmg"] + c["absorbed"]) / len(bits)
-    out["nonswing_landed_by_school"] = {k: round(v, 1) for k, v in sorted(by_school.items())}
-    swing_landed = sum(r[0] + r[3] for p in pulls for r in p["incoming_landed"])
-    out["specials_physical_hits"] = phys_hits
-    out["specials_physical_partially_blocked"] = phys_pb
-    if n_sw:
-        out["nonswing_landed_per_swing"] = round(nonswing_landed / n_sw, 1)
-        out["nonswing_base_per_swing"] = round(nonswing_base / n_sw, 1)
-    if swing_landed + nonswing_landed:
-        out["swing_share_of_landed_damage"] = round(swing_landed / (swing_landed + nonswing_landed), 3)
-        out["magic_share_of_landed_damage"] = round(magic_landed / (swing_landed + nonswing_landed), 3)
-    if bases and n_sw:
-        mb = statistics.median(bases)
-        out["PHYS_SHARE_from_base"] = round(mb / (mb + nonswing_base / n_sw), 3)
-    out["top_incoming_specials"] = [
-        dict(id=k, name=n, school=sch, hits=c["hits"], dmg=c["dmg"])
-        for (k, n, sch), c in sorted(sp.items(), key=lambda kv: -kv[1]["dmg"])[:8]]
-
-    # my white swings
-    wo = collections.Counter()
-    hits, glances = [], []
-    for p in pulls:
-        wo.update(p["outgoing_white"]["outcomes"])
-        hits += p["outgoing_white"]["hit_amounts"]
-        glances += p["outgoing_white"]["glance_amounts"]
-    nw = sum(wo.values())
-    out["white_swings"] = nw
-    out["white_table_pct"] = {k: round(pct(v, nw), 2) for k, v in sorted(wo.items())}
-    if hits and glances:
-        out["glance_dmg_ratio"] = round(statistics.mean(glances) / statistics.mean(hits), 3)
-    ea = collections.Counter()
-    for p in pulls:
-        ea.update(p["extra_attacks"])
-    out["extra_attacks"] = dict(ea)
-
-    # abilities
-    ab = {}
-    for p in pulls:
-        for name, a in p["abilities"].items():
-            t = ab.setdefault(name, dict(hits=0, crits=0, dmg=0, crit_dmg=0, misses=collections.Counter(),
-                                         by_sp=collections.defaultdict(lambda: [0, 0.0, 0.0])))
-            t["hits"] += a["hits"]
-            t["crits"] += a["crits"]
-            t["dmg"] += a["dmg"]
-            t["crit_dmg"] += a["crit_dmg"]
-            t["misses"].update(a["misses"])
-            for k, v in a["by_sp"].items():
-                b = t["by_sp"][k]
-                b[0] += v[0]; b[1] += v[1]; b[2] += v[2]
-    abl = {}
-    for name, t in sorted(ab.items(), key=lambda kv: -(kv[1]["dmg"] + kv[1]["crit_dmg"])):
-        n_att = t["hits"] + t["crits"] + sum(t["misses"].values())
-        row = dict(hits=t["hits"], crits=t["crits"], misses=dict(t["misses"]),
-                   crit_pct=round(pct(t["crits"], t["hits"] + t["crits"]), 1),
-                   miss_pct=round(pct(sum(t["misses"].values()), n_att), 1),
-                   mean_hit=round(t["dmg"] / t["hits"], 1) if t["hits"] else None,
-                   crit_mult=round((t["crit_dmg"] / t["crits"]) / (t["dmg"] / t["hits"]), 2)
-                   if t["crits"] and t["hits"] else None)
-        pts = []
-        for k, v in t["by_sp"].items():
-            spv, jc = k.split("|")
-            if spv != "None" and jc == "-":
-                pts.append((float(spv), v[0], v[1], v[2]))
-        fit = linfit(pts)
-        if fit:
-            row["fit_base"], row["fit_coef"], row["fit_coef_se"] = round(fit[0], 1), round(fit[1], 3), round(fit[2], 3)
-        row["sp_values"] = sorted({float(k.split("|")[0]) for k in t["by_sp"] if k.split("|")[0] != "None"})
-        abl[name] = row
-    out["abilities"] = abl
-
-    # casts, costs and cooldown use
-    cs = {}
-    for p in pulls:
-        for name, c in p["casts"].items():
-            t = cs.setdefault(name, dict(n=0, cost=0))
-            t["n"] += c["n"]
-            t["cost"] += c["cost"]
-    cds = names.get("cooldowns_s", {})
-    out["casts"] = {name: dict(n=c["n"], per_10s=round(10 * c["n"] / T, 2) if T else None,
-                               mean_cost=round(c["cost"] / c["n"], 1) if c["n"] else None,
-                               share_of_cooldowns=round(c["n"] / (T / cds[name]), 2) if name in cds and T else None)
-                    for name, c in sorted(cs.items(), key=lambda kv: -kv[1]["n"])}
-
-    # mana
-    g = collections.defaultdict(lambda: [0, 0.0])
-    for p in pulls:
-        for name, x in p["mana_gains"].items():
-            g[name][0] += x["n"]
-            g[name][1] += x["amount"]
-    out["mana_gains"] = {k: dict(n=v[0], total=round(v[1]), per_proc=round(v[1] / v[0], 1)) for k, v in g.items()}
-    out5 = sum(p["out5_s"] for p in pulls)
-    out["OUT5_FRAC"] = round(out5 / T, 3) if T else None
-    rg = collections.Counter()
-    for p in pulls:
-        rg.update(p["regen"])
-    out["regen_in5_per_s"] = round(rg["in5_gain"] / rg["in5_s"], 2) if rg["in5_s"] else None
-    out["regen_out5_per_s"] = round(rg["out5_gain"] / rg["out5_s"], 2) if rg["out5_s"] else None
-    out["regen_intervals"] = dict(in5=rg["n_in5"], out5=rg["n_out5"])
-    return out
-
-
-# ---------------------------------------------------------------------------
 # CLI
 # ---------------------------------------------------------------------------
 def in_window(start, zone, args):
@@ -1277,49 +893,6 @@ def select_pulls(pulls, args):
 def select_encounters(encounters, args):
     """--since, --until and --zone apply to an encounter's start; --min-mobs doesn't apply."""
     return [enc for enc in encounters if in_window(enc["start"], enc["zone"], args)]
-
-
-def attach_combatants(pulls, encounters):
-    """--combatant: a pull overlapping a boss encounter gets that encounter's COMBATANT_INFO record."""
-    by_index = {p["index"]: p for p in pulls}
-    for enc in encounters:
-        if enc["combatant"] is not None:
-            for i in enc["pulls"]:
-                by_index[i].setdefault("combatant", enc["combatant"])
-
-
-def format_encounters(encounters, guid):
-    """--combatant: one line per boss encounter, and what changed in talents and gear since the previous one."""
-    def n(x, w):
-        return f"{x if x is not None else '-':>{w}}"
-
-    lines = [f"COMBATANT_INFO of {guid} at boss encounters: Str to Spi, armor, spec, talent points and the "
-             f"ratings that aren't 0 as logged; HP (max), SP, AP and mana (max) from your last advanced block "
-             f"before the encounter.",
-             f"{'start':19}  {'boss':26} {'result':6} {'pulls':7} {'Str':>4} {'Agi':>4} {'Sta':>4} {'Int':>4} "
-             f"{'Spi':>4} {'armor':>6} {'spec':>5} {'talents':>7} {'HP':>6} {'SP':>4} {'AP':>5} {'mana':>5}  ratings"]
-    prev, log = None, object()
-    for enc in encounters:
-        if enc.get("log") != log:
-            log = enc.get("log")
-            lines.append(f"{log}:")
-        c, me = enc["combatant"], enc["me_at_start"] or {}
-        s = c["stats"] if c else {}
-        result = {True: "kill", False: "wipe"}.get(enc["kill"], "-")
-        pulls = ",".join(str(i) for i in enc["pulls"]) or "-"
-        ratings = ", ".join(f"{k} {v}" for k, v in c["ratings"].items() if v) if c else ""
-        lines.append(
-            f"{enc['start'][:19].replace('T', ' ')}  {(enc['name'] or '-')[:26]:26} {result:6} {pulls:7} "
-            + " ".join(n(s.get(k), 4) for k in CI_STATS)
-            + f" {n(c and c['armor'], 6)} {n(c and c['spec_id'], 5)} {n(c and c['talent_points'], 7)}"
-            + f" {n(me.get('hp_max'), 6)} {n(me.get('sp'), 4)} {n(me.get('ap'), 5)} {n(me.get('mana_max'), 5)}"
-            + ("  " + (ratings or "-") if c else "  no COMBATANT_INFO line for you"))
-        if c and prev:
-            ch = combatant_changes(prev, c)
-            if ch:
-                lines.append("    changed: " + "; ".join(ch))
-        prev = c or prev
-    return lines
 
 
 def main(argv=None):

@@ -115,4 +115,4 @@ such call; on those, the pull ran 236,900 lines and 877 KB on 10 December (`9595
   by event for "Encounter trials" and "Dungeon alternatives". Moving the first group to the pull simulator
   changes results and needs its own comparison on recorded runs.
 - `CHANGELOG.md` entries before 0.5.8 run to several thousand characters each, longer than the rule above allows.
-- `pipeline/parse_combatlog.py`, `pipeline/rotation_report.py` and `model/pull_sim.py` exceed 1,000 lines.
+- `pipeline/rotation_report.py` and `model/pull_sim.py` exceed 1,000 lines.

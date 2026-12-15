@@ -53,6 +53,12 @@ The inputs are sampled states, so these counts do not measure what the player ac
 
 ## Combat log parser (`parse_combatlog.py`)
 
+`parse_combatlog.py` reads events and groups them into pulls.
+`combatant_info.py` reads boss character records, compares successive
+builds and attaches the records to pulls. `combat_summary.py` computes
+aggregate rates, fitted coefficients and sampling errors. The command
+and Python imports through `parse_combatlog` work for all three.
+
 Setup, once:
 
 ```powershell
