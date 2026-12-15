@@ -28,7 +28,7 @@ import re
 import statistics
 from collections import Counter, defaultdict
 from dataclasses import replace
-from itertools import permutations
+from itertools import accumulate, permutations
 from pathlib import Path
 
 import _paths  # noqa: F401  (model/ on the import path)
@@ -228,6 +228,35 @@ def rival_curve(hits, end=None):
             times.append(t)
             curve.append(top)
     return ps.PartyDamage(tuple(times), tuple(curve), times[-1] if end is None else end, 0.0)
+
+
+def finite_encounter(trace, encounter):
+    """The recorded encounter with each enemy that died in the pull dying from damage instead of at its recorded
+    time, so a way of playing that deals less damage keeps it alive and swinging longer. Its health is the damage
+    it took in the log after overkill, less the healing it received; everyone else's damage stays at its recorded
+    times (Mob.party) and continues at their mean rate past the recorded kill. Enemies with no recorded killing blow
+    keep their recorded leave. Replaying your recorded casts kills each enemy near its recorded time (parser
+    validation, "Banking mana with Seal of Wisdom")."""
+    mobs = []
+    for m in encounter.mobs:
+        t = trace["targets"].get(m.guid) if m.guid else None
+        hits = t and t.get("health_events")
+        if not t or t.get("death") is None or not hits or hits[-1][3] < 0:
+            mobs.append(m)
+            continue
+        taken = [(when, mine, max(0, amount - max(0, over))) for when, mine, amount, over in hits]
+        hp = sum(a for _, _, a in taken) - sum(h[1] for h in t.get("heals") or ())
+        others = [(when, a) for when, mine, a in taken if not mine]
+        end = hits[-1][0]
+        span = end - (t["first"] if t.get("first") is not None else 0.0)
+        party = ps.PartyDamage(tuple(w for w, _ in others), tuple(accumulate(a for _, a in others)), end,
+                               sum(a for _, a in others) / span if span > 0 else 0.0)
+        if hp <= 0:
+            mobs.append(m)
+            continue
+        mobs.append(replace(m, hp=hp, leave=None, party=party, killed_by_swing=False))
+    # A safety bound only: four recorded lengths.
+    return replace(encounter, mobs=tuple(mobs), max_seconds=max(encounter.max_seconds, 4 * trace["length"]))
 
 
 def own_wisdom_windows(trace):
