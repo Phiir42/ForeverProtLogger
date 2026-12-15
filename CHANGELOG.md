@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-12-15: Alcaz Prison projected
+
+`config/dungeon_npcs.txt` lists Alcaz Prison's 17 elite creatures from its Wowhead zone page with judged levels, and
+`upcoming_dungeons.ZONES` names zone 16620, so the gear scores and ability orders include projected Alcaz Prison
+pulls until a run of it is recorded.
+
 ## 0.5.107
 
 Item effects of every kind are read and scored: chance on hit, on spell cast, when struck and on block; use effects
