@@ -24,6 +24,9 @@ repository does not meet these rules yet.
   checks this).
 - A Lua file or Python module is split by responsibility before it passes about 1,000 lines. This is a project
   rule, set after `Rotation.lua` grew past 3,000 lines; it is seven files since 0.5.62.
+- Imports form no cycle, counting imports inside functions, and no `model/` module imports a `pipeline/` one.
+  Code that two scripts share lives in a module that neither script is; `generated.py` (file writes and the Lua
+  encoder) is the example. `tests/test_import_graph.py` checks both rules.
 - Two modules do not answer the same question. A new script that overlaps an existing one replaces it or
   extends it in the same change.
 
@@ -116,6 +119,9 @@ it loaded, and 200 snapshots hold 5.7 MB of it.
 
 ## Where the repository does not meet this yet
 
+- 17 pipeline modules still import each other in one cycle, listed in `KNOWN_CYCLE` in `tests/test_import_graph.py`.
+  Most of it is the rate model's scripts (`rotation_theory`, `rotation_report`, `seal_planner`) and the scripts that
+  use `build_item_scores.py` and `live_encounters.py` as libraries.
 - `pull_chain.py` and `rotation_report.py` replay recorded pulls with the rate model (`rotation_search.py`) for
   the performance report's cast review and "Consecutive pulls", while `model/pull_sim.py` plays whole pulls event
   by event for "Encounter trials" and "Dungeon alternatives". Moving the first group to the pull simulator

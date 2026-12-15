@@ -1,5 +1,15 @@
 # Changelog
 
+## 2026-12-15: Fewer import cycles between scripts
+
+Scripts no longer import `build_item_scores.py` to write files: `write_atomic` and the Lua table encoder `lua` are in
+`pipeline/generated.py`, which imports nothing from the checkout. `physical_share` and `armor_constant` moved to
+`model/ability_formulas.py`, `wisdom_clusters.py` is part of `wisdom_calibration.py` (its `scan` is `scan_pairs`), and
+the replay scripts read RotationData.lua with `replay_experiment.load_orders`. `rotation_observations.py` and
+`defense_calibration.py` import the export's modules (`fpl_logs`, `fpl_sv`, `fpl_items`) directly. Four import cycles
+are gone and the largest went from 29 modules to 17; `tests/test_import_graph.py` fails on any new cycle and on a
+`model/` module that imports a script. Outputs are unchanged.
+
 ## 2026-12-15: Every talent on the event simulator
 
 `talent_events.py` prices the talents the saved build lacks and the Protection talents a build leaves out

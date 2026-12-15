@@ -11,6 +11,7 @@ import forecast_accuracy
 import parse_combatlog as pc
 import rotation_observations as ro
 import threat_join
+from generated import write_atomic
 
 ROOT = Path(__file__).resolve().parents[1] / "inputs" / "auto"
 
@@ -295,7 +296,6 @@ def refresh(cfg, db, sv, root=ROOT):
     """Rescan the combat logs that changed and write, under root, dungeon-history.json (version 3), enemy-
     profiles.json and .md, forecast-validation.json and accuracy.md. Threat per second comes from the addon's pulls
     matched to each row. Returns the rows."""
-    from build_item_scores import write_atomic
     import defense_calibration
     import wisdom_calibration
     guid = cfg["character"]["guid"]

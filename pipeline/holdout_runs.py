@@ -55,6 +55,7 @@ import rotation_cumulative as rc
 import switch_thresholds as st
 import upcoming_dungeons as up
 from advice_vs_play import LOW_HEALTH, SAVE_SHARE, policies_for
+from replay_experiment import load_orders
 
 ps = replay.ps
 MEASURES = ("seconds", "threat", "dealt", "taken", "lowest", "spent", "healer")
@@ -558,7 +559,7 @@ def main():
         key = ep.session_key(args.log.name)
         zones = set(args.zones.split(",")) if args.zones else {r["zone"] for r in sessions.get(key, {}).get("rows", [])
                                                                 if r.get("zone")}
-        rows = run_rows(args.log, zones, sessions, scan, lsr.Template(data, db, consts), st.load_orders(args.rotation_data),
+        rows = run_rows(args.log, zones, sessions, scan, lsr.Template(data, db, consts), load_orders(args.rotation_data),
                         args.runs, args.jobs, up.load_catalog())
         args.rows[0].write_text(json.dumps(dict(runs=args.runs, rows=rows)), encoding="utf-8")
         print(f"{len(rows)} runs written to {args.rows[0]}")

@@ -8,6 +8,9 @@ from math import isfinite
 from pathlib import Path
 
 import _paths  # noqa: F401  (model/ on the import path)
+from generated import write_atomic
+import fpl_common
+import fpl_logs
 import item_effects
 import parse_combatlog as pc
 import reckoning_rate
@@ -514,14 +517,13 @@ def report(counts, rows, pending=0):
 def refresh(cfg, root=ROOT):
     """Scan every combat log whose size or modification time changed, then write defense.json and defense-
     validation.md under root. A log that changes during its scan is left for the next refresh."""
-    from build_item_scores import write_atomic
     guid = cfg["character"]["guid"]
     cached = load(guid, root)
     sessions = cached.get("sessions", {})
     legacy = cached.get("legacy_sessions", {})
-    for filename in ro.fe.find_logs(cfg, None, 0, 4102444800):
+    for filename in fpl_logs.find_logs(cfg, None, 0, 4102444800):
         path = Path(filename)
-        stamp = "".join(ro.fe.LOG_NAME.fullmatch(path.name).groups())
+        stamp = "".join(fpl_logs.LOG_NAME.fullmatch(path.name).groups())
         date = datetime.strptime(stamp, "%m%d%y%H%M%S").isoformat()
         stat = path.stat()
         fingerprint = [stat.st_size, stat.st_mtime_ns]
@@ -539,4 +541,4 @@ def refresh(cfg, root=ROOT):
 
 
 if __name__ == "__main__":
-    refresh(ro.fe.load_constants())
+    refresh(fpl_common.load_constants())

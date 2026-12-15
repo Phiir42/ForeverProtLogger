@@ -223,7 +223,7 @@ class DefenseEvidence(unittest.TestCase):
             state = dict(version=2, guid=ME, sessions={"2026-12-09T22:00:00": old})
             (root / "defense.json").write_text(json.dumps(state), encoding="utf8")
             cfg = dict(character=dict(guid=ME))
-            with patch.object(dc.ro.fe, "find_logs", return_value=[path]), patch.object(
+            with patch.object(dc.fpl_logs, "find_logs", return_value=[path]), patch.object(
                     dc, "scan", return_value=Counter(red_n=2)) as scanner:
                 dc.refresh(cfg, root)
                 refreshed = dc.refresh(cfg, root)
@@ -242,7 +242,7 @@ class DefenseEvidence(unittest.TestCase):
             state = dict(version=1, guid=ME, sessions={date: old, missing: old}, counts=dict(red_n=100))
             (root / "defense.json").write_text(json.dumps(state), encoding="utf8")
             cfg = dict(character=dict(guid=ME))
-            with patch.object(dc.ro.fe, "find_logs", return_value=[]) as logs:
+            with patch.object(dc.fpl_logs, "find_logs", return_value=[]) as logs:
                 dc.refresh(cfg, root)
                 cached = dc.load(ME, root)
                 self.assertEqual(cached["counts"], {})

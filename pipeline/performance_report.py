@@ -12,6 +12,7 @@ import mana_audit
 import pull_chain
 import forecast_accuracy
 import pull_alternatives
+from generated import write_atomic
 
 
 def tanking_samples(saved, addons, losses=None):
@@ -690,7 +691,7 @@ def main():
         path = args.sv or data.get("saved_variables") or c["paths"]["saved_variables"]
         db = gear.fe.load_sv(path)
         forecasts = forecast_accuracy.live(path, c["character"]["guid"])
-        gear.write_atomic(args.out, build(data, db, c, args.logs, ref, forecasts=forecasts))
+        write_atomic(args.out, build(data, db, c, args.logs, ref, forecasts=forecasts))
     except (ValueError, OSError, gear.fe.Stop) as exc:
         parser.exit(2, f"Cannot report dungeon performance: {exc}\n")
     print(f"Performance report written to {args.out}")

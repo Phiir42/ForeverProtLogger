@@ -32,6 +32,7 @@ import math
 from pathlib import Path
 import re
 
+from ability_formulas import physical_share
 from item_products import PRODUCTS
 from procs import Proc
 
@@ -726,7 +727,6 @@ def rates(inputs, defaults=None):
     struck = swings_in * ((1 - behind) * front + behind * (1 - miss))
     raw = f.get("MOB_RAW_HIT") or 0.0
     phys = f.get("PHYS_SHARE") or 1.0
-    from forever_prot_weights_model import physical_share     # numpy; imported here so parsing doesn't need it
     landed_hit = raw * physical_share(c.get("ARMOR") or 0, f.get("MOB_LVL") or c.get("LEVEL") or 1) * 0.88
     magic_dps = swings_in * raw * (1 - phys) / phys if phys else 0.0
     # Magic hits on you a second: the non-swing damage in hits the size of a raw swing (a judgement; spells are

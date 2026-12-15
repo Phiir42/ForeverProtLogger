@@ -31,6 +31,7 @@ from itertools import accumulate
 from pathlib import Path
 
 import _paths  # noqa: F401  (model/ on the import path)
+from generated import lua, write_atomic
 import build_item_scores as gear
 import enemy_profiles
 import incoming_healing
@@ -993,8 +994,8 @@ def main():
             if args.addon_data:
                 snap, _, _ = gear.saved_character(data, db, consts)
                 table = rotation_data.addon_data(result, consts, observations.spell_rules(snap))
-                gear.write_atomic(Path(args.addon_data), "-- Generated locally by pipeline/pull_sim_report.py\n"
-                                  "FPLRotationData = " + gear.lua(table) + "\n")
+                write_atomic(Path(args.addon_data), "-- Generated locally by pipeline/pull_sim_report.py\n"
+                                  "FPLRotationData = " + lua(table) + "\n")
         else:
             ch = theory.Character(data, db, consts, which=args.sheet, overrides=overrides)
             result = describe(ch, args.mob_level, args.mobs, args.length, args.start_mana, args.armor, formulas,
@@ -1004,11 +1005,11 @@ def main():
         ap.exit(2, f"Cannot simulate: {exc}\n")
     text = "\n".join(lines) + "\n"
     if args.report:
-        gear.write_atomic(Path(args.report), text)
+        write_atomic(Path(args.report), text)
     else:
         print(text)
     if args.json:
-        gear.write_atomic(Path(args.json), report_json(result))
+        write_atomic(Path(args.json), report_json(result))
 
 
 if __name__ == "__main__":

@@ -7,7 +7,6 @@ import unittest
 
 import checkout_paths  # noqa: F401
 import wisdom_calibration as wc
-import wisdom_clusters as clusters
 
 
 def melee(t, rank=20166):
@@ -64,32 +63,32 @@ class WisdomPairs(unittest.TestCase):
     def test_return_in_the_overlap_counts_once_and_zero_return_pairs_stay_in(self):
         hits = [melee(t) for t in (100, 130, 300, 330, 500, 530, 700, 730)]
         gains = {wc.S: [99, 140, 211, 510, 560, 703, 715, 753]}
-        row, = clusters.count_pairs(hits, gains)
+        row, = wc.count_pairs(hits, gains)
         self.assertEqual((row["pairs"], row["zero"], row["one"], row["two"], row["more"]), (4, 1, 1, 1, 1))
         self.assertEqual(row["before_and_after"], 1)
         self.assertEqual(row["distinct_doubles"], [dict(attacks_ms=[500, 530], returns_ms=[510, 560])])
 
     def test_both_endpoints_inclusive_and_timing_ties_stay_distinct_from_strict_order(self):
         hits = [melee(t) for t in (100, 180, 400, 430, 700, 730)]
-        row, = clusters.count_pairs(hits, {wc.S: [100, 260, 430, 460, 740, 740]})
+        row, = wc.count_pairs(hits, {wc.S: [100, 260, 430, 460, 740, 740]})
         self.assertEqual((row["pairs"], row["two"], row["before_and_after"]), (3, 3, 0))
         self.assertEqual([r["returns_ms"] for r in row["distinct_doubles"]], [[100, 260], [430, 460]])
 
     def test_adjacent_windows_never_reuse_an_energize(self):
         hits = [melee(t) for t in (100, 130, 161, 191)]
         gains = {wc.S: [160, 161]}
-        self.assertEqual(clusters.count_pairs(hits, gains), [])
-        row, = clusters.count_pairs(hits, gains, window_ms=30)
+        self.assertEqual(wc.count_pairs(hits, gains), [])
+        row, = wc.count_pairs(hits, gains, window_ms=30)
         self.assertEqual((row["pairs"], row["one"]), (2, 2))
 
     def test_mixed_missed_simultaneous_or_nonmelee_attacks_cannot_qualify(self):
         for trigger in ("Melee miss", "Holy Strike", "Judgement of Fury", "Consecration", "Windfury Totem"):
             with self.subTest(trigger=trigger):
-                self.assertEqual(clusters.count_pairs([melee(100), (130, trigger, {wc.S: 20166})], {}), [])
+                self.assertEqual(wc.count_pairs([melee(100), (130, trigger, {wc.S: 20166})], {}), [])
         for trigger in ("Melee miss", "Judgement of Fury", "Consecration", "Windfury Totem"):
-            self.assertEqual(clusters.count_pairs([(t, trigger, {wc.J: 20186}) for t in (100, 130)], {}), [])
-        self.assertEqual(clusters.count_pairs([melee(100), melee(100)], {}), [])
-        self.assertEqual(clusters.count_pairs([melee(100), melee(181)], {}), [])
+            self.assertEqual(wc.count_pairs([(t, trigger, {wc.J: 20186}) for t in (100, 130)], {}), [])
+        self.assertEqual(wc.count_pairs([melee(100), melee(100)], {}), [])
+        self.assertEqual(wc.count_pairs([melee(100), melee(181)], {}), [])
 
     def test_nearby_ineligible_attacks_and_chains_disqualify_the_entire_group(self):
         for hits in ([(20, "Melee miss", {}), melee(100), melee(140)],
@@ -97,15 +96,15 @@ class WisdomPairs(unittest.TestCase):
                      [melee(100), (125, "Consecration", {}), melee(140)],
                      [melee(t) for t in (100, 160, 220, 280)]):
             with self.subTest(hits=hits):
-                self.assertEqual(clusters.count_pairs(hits, {wc.S: [110, 155]}), [])
+                self.assertEqual(wc.count_pairs(hits, {wc.S: [110, 155]}), [])
 
     def test_only_the_same_active_rank_of_each_effect_counts(self):
         for rank in (None, 0, "unknown"):
-            self.assertEqual(clusters.count_pairs([melee(t, rank) for t in (100, 140)], {}), [])
-        self.assertEqual(clusters.count_pairs([melee(100), melee(140, 20356)], {}), [])
-        self.assertEqual(clusters.count_pairs([melee(100), (140, "Melee", {})], {}), [])
+            self.assertEqual(wc.count_pairs([melee(t, rank) for t in (100, 140)], {}), [])
+        self.assertEqual(wc.count_pairs([melee(100), melee(140, 20356)], {}), [])
+        self.assertEqual(wc.count_pairs([melee(100), (140, "Melee", {})], {}), [])
         hits = [(100, "Melee", {wc.S: 20166, wc.J: 20186}), (140, "Melee", {wc.S: 20356, wc.J: 20186})]
-        row, = clusters.count_pairs(hits, {wc.S: [110, 150], wc.J: [140]})
+        row, = wc.count_pairs(hits, {wc.S: [110, 150], wc.J: [140]})
         self.assertEqual((row["effect"], row["rank"], row["one"]), ("Judgement", 20186, 1))
 
     def test_separate_ranks_and_trigger_types_without_mutating_the_reader_output(self):
@@ -113,18 +112,18 @@ class WisdomPairs(unittest.TestCase):
                 (500, "Holy Strike", {wc.S: 20166}), (530, "Holy Strike", {wc.S: 20166})]
         gains = defaultdict(list)
         before = deepcopy((hits, gains))
-        rows = clusters.count_pairs(hits, gains)
+        rows = wc.count_pairs(hits, gains)
         self.assertEqual({(r["rank"], r["trigger"], r["zero"]) for r in rows},
                          {(20166, "Melee", 1), (20356, "Melee", 1), (20166, "Holy Strike", 1)})
         self.assertEqual((hits, gains), before)
 
     def test_unordered_inputs_are_rejected(self):
         with self.assertRaises(ValueError):
-            clusters.count_pairs([melee(130), melee(100)], {})
+            wc.count_pairs([melee(130), melee(100)], {})
         with self.assertRaises(ValueError):
-            clusters.count_pairs([melee(100), melee(130)], {wc.S: [160, 110]})
+            wc.count_pairs([melee(100), melee(130)], {wc.S: [160, 110]})
         with self.assertRaises(ValueError):
-            clusters.count_pairs([], {}, window_ms=0)
+            wc.count_pairs([], {}, window_ms=0)
 
     def test_native_returns_are_separate_by_effect_and_excluded_from_training(self):
         me = "Player-1-123"
@@ -141,7 +140,7 @@ class WisdomPairs(unittest.TestCase):
             path = Path(folder) / "test.txt"
             path.write_text("".join(f"12/9/2026 22:00:00.{t:03d}-5  {event}\n" for t, event in events),
                             encoding="utf-8")
-            rows = {r["effect"]: r for r in clusters.scan(path, me)}
+            rows = {r["effect"]: r for r in wc.scan_pairs(path, me)}
             training = wc.scan(path, me)
         self.assertEqual((rows["Seal"]["two"], rows["Judgement"]["one"]), (1, 1))
         self.assertEqual(rows["Seal"]["weapon"], "unknown")

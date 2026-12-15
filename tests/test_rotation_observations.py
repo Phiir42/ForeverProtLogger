@@ -6,6 +6,7 @@ import unittest
 from pathlib import Path
 
 import checkout_paths  # noqa: F401  (pipeline/ and model/ on the import path)
+import fpl_export
 import rotation_observations as observations
 
 
@@ -50,10 +51,10 @@ class RotationObservations(unittest.TestCase):
         other = MOB + "0"
         rows = [dict(creature_types={MOB: "Undead", other: "Beast", ME: "Demon", "bad": "Giant"}), {}]
         native = dict(attackers={MOB: {}, ME: {}, "bad": {}})
-        self.assertEqual(observations.fe.creature_types(rows, native), {MOB: "Undead"})
+        self.assertEqual(fpl_export.creature_types(rows, native), {MOB: "Undead"})
         for conflict in (False, "Demon", "<secret>", "", []):
             rows[1] = dict(creature_types={MOB: conflict})
-            self.assertEqual(observations.fe.creature_types(rows, native), {})
+            self.assertEqual(fpl_export.creature_types(rows, native), {})
 
     def test_hammer_uses_the_players_enemy_debuff_and_not_the_parallel_self_buff(self):
         spell = (5589, "Hammer of Justice", 2)

@@ -26,6 +26,7 @@ from pathlib import Path
 
 import rotation_theory as rt
 from rotation_theory import JUDGE, STRIKE, gear
+from generated import write_atomic
 
 CURRENT = dict(Benediction=5, ImprovedJudgement=2, Conviction=3, IronCreed=1, Toughness=3, Anticipation=0)
 RET_DROPS = ("Benediction", "ImprovedJudgement", "Conviction")
@@ -227,7 +228,7 @@ def main():
                   args.start_mana if args.start_mana is not None else summary["start_mana_median_pct"] / 100,
                   args.step, args.beam_width, args.shared_cooldown, args.keep_pursuit)
     if args.report:
-        gear.write_atomic(args.report, text)
+        write_atomic(args.report, text)
         print(f"-> {args.report}")
     else:
         print(text)

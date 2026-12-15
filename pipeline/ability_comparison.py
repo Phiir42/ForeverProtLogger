@@ -4,6 +4,7 @@ from pathlib import Path
 
 import gear_comparison as gc
 from gear_comparison import gear, history, replay, rt
+from generated import write_atomic
 
 
 def bands(ch, sessions):
@@ -49,7 +50,7 @@ def run(report, description, extra=()):
         more = {key: getattr(args, key) for key in more}
         text = report(rt.Character(data, db, cfg), sessions, args.runs, args.seed, **more)
         if args.report:
-            gear.write_atomic(args.report, text)
+            write_atomic(args.report, text)
         else:
             print(text, end="")
     except (OSError, ValueError, gear.fe.Stop) as exc:

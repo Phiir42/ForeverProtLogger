@@ -13,6 +13,7 @@ import re
 import statistics
 
 import _paths  # noqa: F401  (model/ on the import path)
+from generated import lua, write_atomic
 import build_item_scores as gear
 from fpl_logs import boss_names, boss_sample_exclusion
 import mana_order
@@ -820,7 +821,7 @@ def main():
         result["trainer_check"] = trainer_check(snap, result["level"])
         report = describe(result)
         if args.json:
-            gear.write_atomic(args.json, json.dumps(result, indent=2, allow_nan=False) + "\n")
+            write_atomic(args.json, json.dumps(result, indent=2, allow_nan=False) + "\n")
         if args.addon_data:
             import rotation_data as rd
             import rotation_theory as rt
@@ -848,9 +849,9 @@ def main():
             table["enemies"] = enemies
             table["ground_ranks"] = [dict(rank=k, spell_id=v["spell_id"], cost=v["mana"])
                                      for k, v in sorted(_learned(snap).items(), reverse=True) if v["spell_id"]]
-            gear.write_atomic(args.addon_data, "-- Generated locally by pipeline/rotation_report.py\nFPLRotationData = "
-                              + gear.lua(table) + "\n")
-        gear.write_atomic(args.report, report)
+            write_atomic(args.addon_data, "-- Generated locally by pipeline/rotation_report.py\nFPLRotationData = "
+                              + lua(table) + "\n")
+        write_atomic(args.report, report)
     except (ValueError, OSError, gear.fe.Stop) as exc:
         parser.exit(2, f"Cannot compare rotations: {exc}\n")
     print(f"{result['zone']}, {len(result['profiles'])} profiles -> {args.report}")

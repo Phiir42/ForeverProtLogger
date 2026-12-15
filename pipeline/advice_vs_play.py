@@ -24,6 +24,7 @@ import _paths  # noqa: F401
 import pull_alternatives as pa
 import pull_sim_report as replay
 import switch_thresholds as st
+from replay_experiment import load_orders
 
 ps = replay.ps
 
@@ -310,7 +311,7 @@ def main():
         if not args.rotation_data or len(args.rows) != 1:
             parser.error("replaying needs --rotation-data and one --rows file")
         consts, data, db = rx.load_export(args.inputs, args.sv)
-        result = chain(data, db, consts, st.load_orders(args.rotation_data), args.runs,
+        result = chain(data, db, consts, load_orders(args.rotation_data), args.runs,
                        sessions=rx.history(args.history, consts))
         result["name"] = args.inputs.stem
         args.rows[0].write_text(json.dumps(dict(chain=result)), encoding="utf-8")

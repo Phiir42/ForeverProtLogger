@@ -29,11 +29,12 @@ import time
 import traceback
 
 import _paths  # noqa: F401
+from generated import write_atomic
 import encounter_scores
 import fpl_export as fe
 import holdout_runs as hr
 import rotation_cumulative as rc
-from build_item_scores import write_atomic
+from replay_experiment import load_orders
 
 ROOT = Path(__file__).resolve().parents[1]
 WORK = ROOT / "inputs" / "auto"
@@ -127,7 +128,6 @@ def template(consts, db, work=WORK):
 
 def analyse(run, consts, sessions, work=WORK, runs=RUNS, jobs=None, sv=None, log=None):
     """The holdout row of one run, or None when the log has no replayable pull of it."""
-    import switch_thresholds as st
     import upcoming_dungeons as up
     log = log or log_for(consts, run["session"])
     if log is None:
@@ -135,7 +135,7 @@ def analyse(run, consts, sessions, work=WORK, runs=RUNS, jobs=None, sv=None, log
     db = fe.load_sv(sv or consts["paths"]["saved_variables"])
     tmpl, _ = template(consts, db, work)
     scan = json.loads((work / "enemy-scan.json").read_text(encoding="utf-8"))
-    orders = st.load_orders(work / "RotationData.lua")
+    orders = load_orders(work / "RotationData.lua")
     jobs = jobs or max(1, min(4, (os.cpu_count() or 2) // 2))   # used only where processes can fork
     rows = hr.run_rows(str(log), {run["zone"]}, sessions, scan, tmpl, orders, runs, jobs, up.load_catalog(),
                        sources=tuple(SOURCES))

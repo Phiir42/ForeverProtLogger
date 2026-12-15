@@ -30,8 +30,8 @@ from uuid import uuid4
 
 import fpl_export as fe
 import defense_calibration
-from build_item_scores import write_atomic
 from checkout_lock import RefreshBusy, checkout_lock
+from generated import write_atomic
 
 ROOT = Path(__file__).resolve().parents[1]
 WORK = ROOT / "inputs" / "auto"
