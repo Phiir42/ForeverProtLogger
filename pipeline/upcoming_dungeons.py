@@ -26,7 +26,7 @@ import enemy_profiles
 CATALOG = Path(__file__).resolve().parents[1] / "config" / "dungeon_npcs.txt"
 ZONES = {1176: "Zul'Farrak", 1337: "Uldaman", 1477: "Sunken Temple", 1583: "Blackrock Spire",
          1584: "Blackrock Depths", 2017: "Stratholme", 2057: "Scholomance", 2100: "Maraudon", 2557: "Dire Maul",
-         16554: "Blackmaw Hold"}
+         16554: "Blackmaw Hold", 16620: "Alcaz Prison"}
 # Bosses Wowhead's listing does not flag (all of Scholomance's, and the last boss of two others). From the dungeon
 # journal of the original game.
 BOSS_NAMES = frozenset({
