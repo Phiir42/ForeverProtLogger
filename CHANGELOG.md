@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.5.110
+
+Saved snapshots share a section with the next snapshot when the two differ only in a spell's cooldown state, an
+item's durability or a volatile tooltip line (durability, sell price, cooldown remaining and the rest of
+`Tip.VOLATILE`). Before, any such difference kept a full copy. The older snapshot reads the newer one's values for
+those parts; no PC script reads them. The stored snapshots are shared again once at login (`shared_sections` 2). On
+the 15 December save this takes the shared sections from 4.2 MB to 2.7 MB, about a fifth of the file.
+
+The emergency cue check refills its two working tables instead of making new ones on each cooldown event.
+`U.same` is removed; nothing else used it.
+
 ## 2026-12-15: Gear plan margins, armor type and 67 more candidates
 
 `gear_plan.py` prints each score's margin and marks cloth, leather and mail (the list's `armor_type`) as loot meant
