@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026-12-15: Health cue thresholds under the survival cost
+
+`switch_thresholds.measures` and `defensive_thresholds.measures` report the survival cost in the healer's mana
+(`live_encounters.survival_costs`, split out of `measure` with `group_swing_rate`). `defensive_thresholds.py` tries
+Bulwark at 30 to 100% and adds a table with cooldowns carried between the pulls of a log (`chained`, `COOLDOWNS`).
+On 281 grouped December pulls Bulwark at 70% has the least survival cost; the addon's cue is set from this
+measurement.
+
 ## 2026-12-15: The healer's Renew rate from the newest pulls
 
 `incoming_healing.GROUP_HEALER.hot_chance` is fitted on the newest 160 pulls with the healer (`HOT_RECENT`,
