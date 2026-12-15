@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026-12-15: Combat exit in replay validation
+
+When native events continue after combat ends, validation reports the final in-combat
+mana reading and its prediction alongside the full trace.
+
 ## 0.5.101
 
 The mana probe records a readable balance at combat exit and the first Drink or Refreshment

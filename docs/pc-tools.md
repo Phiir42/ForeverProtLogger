@@ -637,6 +637,12 @@ constants.yaml.
 
 ## Whole pulls, simulated (`pull_sim_report.py`)
 
+With `--validate`, the report includes **Mana before post-combat recovery** when native
+events continue more than one second after the final matched addon combat. The addon clock
+must be anchored. The diagnostic replays to the last eligible reading in that window's final
+second. The JSON field `combat_exit` includes the timing and predictions or an exclusion
+reason. The main totals continue to use the entire trace.
+
 Add `--swing-check` to `--validate` for a second simulation with the same seeds. It keeps each
 known enemy melee outcome at its recorded time and rolls uncertain outcomes. A full absorb
 without block evidence rules out a miss, dodge or parry. It still allows a block, normal

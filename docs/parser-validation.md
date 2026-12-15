@@ -9,6 +9,21 @@ The latest comparisons appear first. The [archive index](#archive-index) lists e
 - [12 December 2026](validation/2026-12-12.md)
 - [8 to 11 December 2026](validation/2026-12-08-to-11.md)
 
+## Mana before post-combat recovery, 15 December 2026
+
+Snapshot 201's Maraudon validation replayed 66 pulls at 100 trials each. Eight native traces
+continued more than a second after the final matched addon combat. Seven had a usable mana
+reading in that last second. Mean absolute error at the reading was 63.2 mana and fell to
+19.6 with Shield Specialization and Wisdom returns held to the log. Pull 56 lacked a fresh
+reading. Pull 72 had one at combat exit but none at the end of the full trace.
+
+The six comparisons with both readings averaged 70.0 absolute error at combat exit and
+222.5 at the end of the trace. Most of the difference came from native pull 52. The log
+showed 392 mana near the end of addon pull 463 against 382 predicted. After another 13.8
+seconds of native events, it showed 1,732 against 765 predicted. This locates the discrepancy
+without identifying the source. The [post-combat observations](#recovery-between-addon-pulls-15-december-2026)
+describe the unexplained gains.
+
 ## Recovery between addon pulls, 15 December 2026
 
 In a scan of the first minute after 275 recorded combats with subsequent events,

@@ -36,6 +36,8 @@ import build_item_scores as gear
 import enemy_profiles
 import forecast_accuracy
 import incoming_healing
+import replay_mana
+from replay_mana import WISDOM_JUDGED, own_wisdom_windows as own_wisdom_windows, recorded_mana_events
 import rotation_conditions
 import rotation_observations as observations
 import rotation_report
@@ -65,8 +67,6 @@ WHITE_SAMPLE = 8        # landed white swings in a pull that give its weapon dam
 GCD = 1.5               # s: the global cooldown without haste
 HAMMER_CD = 6.0         # s: Hammer of Wrath's tooltip cooldown, for a spellbook entry saved without one
 IRON_CREED = "Iron Creed"
-WISDOM_JUDGED = "Judgement of Wisdom"
-LAY_ON_HANDS = "Lay on Hands"
 NO_ROLL = ("IMMUNE", "EVADE")   # logged miss types of a swing that never reached the hit table
 IRON_CREED_THREAT = 0.10    # Holy Strike threat per rank of Iron Creed (tooltip), which gives the rank here
 
@@ -238,53 +238,6 @@ def rival_curve(hits, end=None):
             times.append(t)
             curve.append(top)
     return ps.PartyDamage(tuple(times), tuple(curve), times[-1] if end is None else end, 0.0)
-
-
-def own_wisdom_windows(trace):
-    """(start, end) seconds of the pull while your Judgement of Wisdom is on some enemy, from the pull's carried and
-    logged aura events (the debuff lasts its tooltip's 40 s from its last application or refresh)."""
-    ends, windows = {}, []
-    for a in trace["carry_in"]["auras"]:
-        if a["name"] == WISDOM_JUDGED and a.get("remaining"):
-            ends[a["target"]] = (0.0, a["remaining"])
-    for e in sorted(trace["aura_events"], key=lambda e: e["t"]):
-        if e["name"] != WISDOM_JUDGED:
-            continue
-        begin = ends.pop(e["target"], None)
-        if e["event"] == "removed":
-            if begin:
-                windows.append((begin[0], e["t"]))
-            continue
-        if begin and begin[1] < e["t"]:
-            windows.append(begin)
-            begin = None
-        ends[e["target"]] = (begin[0] if begin else e["t"], e["t"] + (e.get("duration") or ps.WISDOM_JUDGED_SECONDS))
-    windows.extend(ends.values())
-    return tuple(windows)
-
-
-def recorded_mana_events(trace, setup, *, fixed=False):
-    """Logged mana changes the replay must supply. The fixed diagnostic uses every net return."""
-    # Lay on Hands drains the caster before restoring mana to the recipient.
-    # On a self-heal, the log can put the grant before the cast success (SV pull 60).
-    drains = {c["t"] for c in trace["casts"] if c["name"] == LAY_ON_HANDS}
-    # Shield Specialization's refunds are modeled, and so are Wisdom's returns where the setup has their mana. A
-    # Judgement of Wisdom return while none of yours is on an enemy came from another paladin's and stays recorded.
-    modeled_gains = set() if fixed else {"Shield Specialization"}
-    own_judged = ()
-    if not fixed and setup.wisdom_seal_mana:
-        modeled_gains.add(ps.WISDOM)
-    if not fixed and setup.wisdom_judged_mana:
-        own_judged = own_wisdom_windows(trace)
-    mana_events = [(e["t"], e["amount"]) for e in trace["mana_changes"]
-                   if e["name"] not in modeled_gains and e["amount"] > 0
-                   and not (e["name"] == WISDOM_JUDGED and any(a <= e["t"] <= b for a, b in own_judged))
-                   and not (e["name"] == LAY_ON_HANDS and e["t"] in drains)]
-    for when in sorted(drains):
-        mana_events.append((when, -setup.char["MANA"]))
-        mana_events.extend((when, e["amount"]) for e in trace["mana_changes"]
-                           if e["name"] == LAY_ON_HANDS and e["t"] == when and e["amount"] > 0)
-    return tuple(mana_events)
 
 
 def recorded_pull(trace, cond, setup, ids, own_mp5=0.0, attack_power=None, ap_per_dps=14, white_bases=(),
@@ -835,6 +788,9 @@ def prepared_pulls(ch, data, db, consts, paths, formulas=True, *, damage_tail=0,
         if historical_build:
             encounter = replace(encounter, replay_to_end=True)
             when = gear.fe.epoch_of(saved["start"])
+            if addon_pulls and len(addon_pulls) == len(saved["addon_ids"]):
+                last = max(addon_pulls, key=lambda p: p["start"])
+                row["combat_exit"] = replay_mana.at_exit(trace, last, when, setup.char["MANA"])
             sheet = gear.fe.snapshot_at(snaps, when)
             if formulas and len(addon_pulls) == len(saved["addon_ids"]):
                 # the recorded sheet holds the export snapshot's buffs; a buff-independent one has none to take off
@@ -1066,6 +1022,9 @@ def validate(data, db, consts, paths, formulas=True, runs=200, seed=0, which="re
                                                                  and encounter.priest_shields)],
             other_damage=obs["damage"]["other"], other_taken=obs["other"], other_absorbs=obs["other_absorb"],
             issues={k: v / len(results) for k, v in issues.items()}))
+        if row.get("combat_exit"):
+            pulls[-1]["combat_exit"] = replay_mana.compare_exit(
+                row["combat_exit"], setup, encounter, fixed_setup, fixed_encounter, start, row["casts"], runs, seed)
         if check_swings:
             pulls[-1]["swing_check"] = swing_check(trace, setup, encounter, start, row["casts"], runs, seed)
     return dict(pulls=pulls, summary=summarize(pulls), runs=runs, formulas=formulas, level=ch.char["LEVEL"],
@@ -1240,6 +1199,7 @@ def validation_lines(result, name):
         error = sum(abs(fixed - log) for fixed, log in checks) / total
         lines += ["", f"With recorded net Shield Specialization and Wisdom returns, absolute ending mana error "
                   f"is {error:.1%} across {len(checks)} pulls. This diagnostic holds return amounts and times fixed."]
+    lines += replay_mana.exit_lines(done)
     issues = Counter()
     for p in done:
         for k, v in p["issues"].items():
