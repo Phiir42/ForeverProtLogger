@@ -6,6 +6,15 @@
   opening record lacks it (Rallying Cry ended mid-run in the 15 December Maraudon export).
 - `constants.yaml` lists Stoneskin (rank 5), Resting and Welcoming Campfire, which stopped the Maraudon exports.
 
+## 2026-12-15: Wisdom banking plans over whole runs
+
+- `pipeline/wisdom_plan.py` replays addon-recorded runs in order with the Auto advice and with Seal of Wisdom plans
+  around it (judge under a mana share, optionally hold the seal to a higher share on one or two enemies), carrying
+  mana between pulls; `--reserve 0` lets pulls open at whatever mana is left. With no waiting for mana every plan
+  costs threat or damage taken, so the addon keeps Wisdom for when Holy Shield lacks mana (docs/parser-validation.md,
+  "Banking mana with Seal of Wisdom").
+- `Priority` keeps its seal while `Pull.seal_lock` is set, and replays count Seal of Wisdom as a modeled cast.
+
 ## 0.5.86
 
 - Cleanse cue (`Dispel.lua`): while a poison, disease or magic effect your Cleanse removes (Purify: poison and

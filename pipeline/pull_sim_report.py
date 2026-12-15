@@ -1299,7 +1299,7 @@ def advise(data, db, consts, paths, formulas=True, runs=30, seed=0, which="recor
                 combat_levels=data["selection"]["pull_levels"], profiles=profiles, runs=runs, formulas=formulas)
 
 
-MODELED = (FURY, CRUSADER, STRIKE, SHIELD, GROUND, JUDGE, SWIFT)
+MODELED = (FURY, CRUSADER, ps.WISDOM, STRIKE, SHIELD, GROUND, JUDGE, SWIFT)
 
 
 def _against(value, base):
