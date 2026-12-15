@@ -103,3 +103,35 @@ class PackVariants(unittest.TestCase):
         got = list(le.variants(order, False, spells))
         self.assertIn((order + (ps.STRIKE,), False), got)
         self.assertIn(((ps.JUDGE, ps.SWIFT, ps.SHIELD, ps.FURY, ps.STRIKE, ps.GROUND), False), got)
+
+
+class RecordedTiebreak(unittest.TestCase):
+    """live_encounters.recorded_tiebreak: the owner's rule of 15 December 2026."""
+
+    @staticmethod
+    def fake(costs, values):
+        def measure(cases, key, mana_value, runs, seed):
+            noise = (seed % 7) * 1e-4
+            return dict(priority=key[0], reserve=key[1], survival=costs[key[0]] + noise, survival_se=0.001,
+                        value=values[key[0]] + noise, taken=1.0, seconds=10.0, threat=values[key[0]], spend=0.0,
+                        dps=1.0, lowest=0.6, lowest_se=0.01, healer_mana=0.5, group_taken=0.0)
+        return measure
+
+    def run_case(self, costs, values):
+        from unittest.mock import patch
+        import live_encounters as le
+        keys = [(k, False) for k in costs]
+        with patch.object(le, "measure", self.fake(costs, values)):
+            return le.recorded_tiebreak([(1.0, None)], keys, 0.0, 0)[0][0]
+
+    def test_more_net_threat_at_equal_survival_wins(self):
+        self.assertEqual(self.run_case({"a": 0.9, "b": 0.9}, {"a": 100.0, "b": 103.6}), "b")
+
+    def test_lower_survival_cost_wins_over_threat(self):
+        self.assertEqual(self.run_case({"a": 0.9, "b": 0.9, "c": 0.8}, {"a": 100.0, "b": 110.0, "c": 99.0}), "c")
+
+    def test_higher_survival_cost_keeps_the_pick(self):
+        self.assertEqual(self.run_case({"a": 0.9, "b": 1.0}, {"a": 100.0, "b": 110.0}), "a")
+
+    def test_no_difference_keeps_the_pick(self):
+        self.assertEqual(self.run_case({"a": 0.9, "b": 0.9}, {"a": 100.0, "b": 100.0}), "a")

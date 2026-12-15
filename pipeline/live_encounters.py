@@ -128,6 +128,49 @@ def survivors(rows):
             if r["lowest"] >= best["lowest"] - 2 * (r["lowest_se"] ** 2 + best["lowest_se"] ** 2) ** 0.5]
 
 
+def tied(rows):
+    """The rows select() treats as tied with its pick: safe on survival (safe_rows) and within TOLERANCE of the
+    best net threat. Empty when the incumbent wins on survival alone."""
+    incumbent = rows[0]
+    safe = safe_rows(rows)
+    least = min(survival(r) for r in safe)
+    if incumbent not in safe and survival(incumbent) <= least * (1 + TOLERANCE) and (
+            incumbent.get("survival") is not None or incumbent in survivors(rows)):
+        return []
+    top = max(r["value"] for r in safe)
+    return [r for r in safe if r["value"] >= top - abs(top) * TOLERANCE]
+
+
+def recorded_tiebreak(cases, keys, mana_value, seed):
+    """Break a tie among the orders `keys` (the projection's pick first) on the band's recorded pulls, the owner's
+    rule of 15 December 2026: the projected shapes differ from a run's own pulls by up to TOLERANCE, while the
+    recorded pulls are measured with paired seeds. Each order plays HAMMER_BLOCKS seed blocks of HAMMER_RUNS on
+    every pull; a challenger replaces the pick when its survival cost is lower by more than two paired standard
+    errors, or when it is not higher by more than two and its threat net of mana is higher by more than two. Of
+    several, the lowest survival cost wins, then the most net threat. Returns the winning key and the rows."""
+    stride = max(1, len(cases)) * HAMMER_RUNS
+    blocks = [[measure(cases, key, mana_value, HAMMER_RUNS, seed + k * stride) for key in keys]
+              for k in range(HAMMER_BLOCKS)]
+
+    def diff(i, field):
+        d = [b[i][field] - b[0][field] for b in blocks]
+        mean = sum(d) / len(d)
+        se = (sum((x - mean) ** 2 for x in d) / (len(d) - 1) / len(d)) ** 0.5 if len(d) > 1 else 0.
+        return mean, se
+    field = "survival" if all(b[0].get("survival") is not None for b in blocks) else "taken"
+    rows = [pooled([b[i] for b in blocks]) for i in range(len(keys))]
+    winners = []
+    for i in range(1, len(keys)):
+        cost, cost_se = diff(i, field)
+        gain, gain_se = diff(i, "value")
+        rows[i].update(tiebreak_cost=cost, tiebreak_cost_se=cost_se, tiebreak_gain=gain, tiebreak_gain_se=gain_se)
+        if cost < -2 * cost_se or (cost <= 2 * cost_se and gain > 2 * gain_se and gain > 0):
+            winners.append((cost < -2 * cost_se, -cost if cost < -2 * cost_se else 0., gain, i))
+    if not winners:
+        return keys[0], rows
+    return keys[max(winners)[3]], rows
+
+
 def select(rows):
     """The incumbent is first and wins unresolved ties. Price remaining mana as in rotation_cumulative."""
     incumbent = rows[0]
@@ -203,7 +246,7 @@ def measure(cases, key, mana_value, runs, seed, below=None):
                 healer_mana=mana_total / weights if scored else None, group_taken=group / weights if scored else None)
 
 
-def compare(cases, choice, mana_value, confirm, runs=TRIALS):
+def compare(cases, choice, mana_value, confirm, runs=TRIALS, recorded=None):
     spells = cases[0][1][0].spells
 
     @lru_cache(maxsize=None)
@@ -212,9 +255,19 @@ def compare(cases, choice, mana_value, confirm, runs=TRIALS):
 
     initial = tuple(choice["priority"]), choice["reserve"]
     candidates = list(dict.fromkeys(variants(*initial, spells)))
-    winners = [select([score(*key, batch) for key in candidates]) for batch in range(2)]
+    batches = [[score(*key, batch) for key in candidates] for batch in range(2)]
+    winners = [select(rows) for rows in batches]
     keys = [(r["priority"], r["reserve"]) for r in winners]
     selected = keys[0] if keys[0] == keys[1] else initial
+    # Orders tied with the pick in both batches go to the recorded pulls (recorded_tiebreak).
+    ties = [k for k in candidates if all(any((r["priority"], r["reserve"]) == k for r in tied(rows))
+                                         for rows in batches)]
+    tiebreak = None
+    if recorded is not None and selected in ties and len(ties) > 1:
+        keys_in = [selected] + [k for k in ties if k != selected]
+        broken, rows = recorded_tiebreak(recorded(), keys_in, mana_value, 2*len(cases)*runs + CONFIRM_RUNS * 7000)
+        tiebreak = dict(rows=rows, chosen=broken, changed=broken != selected)
+        selected = broken
 
     def paired(key):
         a, b = (score(*key, i) for i in range(2))
@@ -250,12 +303,12 @@ def compare(cases, choice, mana_value, confirm, runs=TRIALS):
     if rejected:
         best, without, faults = check(initial)
     verification = None
-    if not rejected and selected != initial:
+    if not rejected and selected != initial and not (tiebreak and tiebreak["changed"]):
         verification = confirm(initial, selected)
         if select(verification) is not verification[1]:
             best, without, faults = check(initial)
     return dict(choice=best, without=without, faults=faults, original=paired(initial), agree=keys[0] == keys[1],
-                verification=verification,
+                verification=verification, tiebreak=tiebreak,
                 rejected=rejected, runs=2*runs, candidates=len(candidates))
 
 
@@ -689,7 +742,7 @@ def refine(ch, sessions, cumulative, installed=None):
                     for key in (initial, selected)]
 
         start = incumbent(row["choice"], (installed or {}).get(band), base.spells)
-        checked = compare(cases, start, cumulative["mana_value"], confirm)
+        checked = compare(cases, start, cumulative["mana_value"], confirm, recorded=qualifying)
         checked.update(pulls=summary["pulls"], sessions=summary["sessions"], weight=summary["weight"],
                        installed=bool(start.get("installed")))
         if ps.HAMMER in base.spells and not checked["faults"]:
@@ -736,6 +789,14 @@ def lines(event):
     yield ("Both batches agreed." if event["agree"] else "The batches disagreed. The original order stays.")
     if event["rejected"]:
         yield "The proposed change failed its removal check. The table checks the original order."
+    tiebreak = event.get("tiebreak")
+    if tiebreak:
+        yield (f"{len(tiebreak['rows'])} orders were tied on the projected shapes; on the {event['pulls']} recorded "
+               "pulls (recorded_tiebreak) " + ("a challenger won." if tiebreak["changed"] else "the pick stayed."))
+        for r in tiebreak["rows"][1:]:
+            yield (", ".join(r["priority"]) + f": survival cost {r['tiebreak_cost']:+.4f} ± "
+                   f"{2 * r['tiebreak_cost_se']:.4f}, net TPS {r['tiebreak_gain']:+.2f} ± {2 * r['tiebreak_gain_se']:.2f}"
+                   " against the pick.")
     if event["verification"]:
         yield f"Confirmation used all {event['pulls']} qualifying pulls with {CONFIRM_RUNS} independent trials each."
         for label, row in zip(("Original", "Proposed"), event["verification"]):
