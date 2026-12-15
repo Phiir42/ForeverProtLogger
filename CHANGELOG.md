@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.5.104
+
+Item tooltips are shorter without Shift. Named pulls (three or more bosses and
+their packs) share one "Boss pulls (N)" line with the range of their scores,
+the pull sizes keep a row each, and one Survival line gives the value or range
+over all rows. Scenario lines (Krol'dok stacks, underwater, slaying enchants),
+the per-row Survival lines and the per-pull-size best upgrades move behind
+Shift; without it the equipped view names the single largest upgrade. The
+saved-set note shows its first sentence, and Shift shows at most four set
+lines.
+
 ## 2026-12-15: Hammer of Wrath decided over several seeds
 
 The PC check that puts Hammer of Wrath last in an order now repeats the

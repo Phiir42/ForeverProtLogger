@@ -98,6 +98,35 @@ class ItemScoresTest(unittest.TestCase):
         self.game.fire("PLAYER_LEVEL_UP", 49)
         self.assertNotIn(summary, [l for l, _ in self.render()])
 
+    def test_many_named_pulls_show_as_one_range_without_shift(self):
+        names = ["Boss A with adds", "Boss B with adds", "Boss C (other pulls)"]
+        self.cache.profiles = self.game.to_lua(
+            [dict(label=n, weights={"Stamina": 1}) for n in names]
+            + [dict(label=n, weights={"Stamina": 1}) for n in ("1 attacker", "2-4 attackers", "5+ attackers")])
+        stacks = [dict(label="at 0 Stamina stacks", value=1.0), dict(label="at 20 Stamina stacks", value=-2.0)]
+        self.cache["items"][variant(self.link)]["scores"] = self.game.to_lua([
+            dict(delta=d, slot=16, survival=s, scenarios=stacks)
+            for d, s in ((-35.8, -37.3), (-16.3, -22.8), (-24.4, -27.1), (-10.3, -24.9), (-26.3, -31.1),
+                         (-32.4, -36.4))])
+        summary = "In saved gear sets for threat, damage. Best modeled gains over sets without this copy (1.49%)."
+        details = ["Set line %d" % i for i in range(7)]
+        self.cache.loadouts = self.game.to_lua({variant(self.link): dict(summary=summary, details=details)})
+        lines = self.render()
+        at = lines.index((HEADER, "vs Sacrificial Sword"))
+        self.assertEqual(lines[at + 1:], [("  Boss pulls (3)", "-35.8 to -16.3"), ("  Single target", "-10.3"),
+                                          ("  2-4 mobs", "-26.3"), ("  5+ mobs", "-32.4"),
+                                          ("  Survival", "-37.3 to -22.8"),
+                                          ("In saved gear sets for threat, damage.", None), (HINT, None)])
+        self.shift(True)
+        lines = self.render()
+        self.assertIn(("  Boss A with adds", "-35.8  (survival -37.3)"), lines)
+        self.assertIn(("    At 20 Stamina stacks", "-12.3"), lines)       # pull sizes keep their scenario lines
+        self.assertNotIn(("    At 20 Stamina stacks", "-37.8"), lines)   # named rows do not
+        self.assertIn((summary, None), lines)
+        self.assertIn(("Set line 3", None), lines)
+        self.assertNotIn(("Set line 4", None), lines)
+        self.assertIn(("3 more saved sets: /fpl gear", None), lines)
+
     def test_a_set_can_use_a_variant_without_an_individual_swap(self):
         key = variant(self.link)
         self.cache["items"][key] = None
@@ -145,16 +174,20 @@ class ItemScoresTest(unittest.TestCase):
     def test_an_upgrade_draws_its_scenario_lines_under_the_pull_size(self):
         self.cache["items"][variant(self.link)]["scores"][1]["scenarios"] = self.game.to_lua(
             [dict(label="underwater (swim speed +33%)", value=4.66)])
+        self.assertNotIn("    Underwater (swim speed +33%)", [left for left, _ in self.render()])
+        self.shift(True)
         lines = self.render()
         at = lines.index(BOSS)
         self.assertEqual(lines[at + 1], ("    Underwater (swim speed +33%)", "+5.9"))
-        self.assertEqual(lines[at + 2][0], "  Pack")
+        self.assertEqual(lines[at + 2][0], "    Replaces Sacrificial Sword (slot 16)")
+        self.assertEqual(lines[at + 3][0], "  Pack")
 
     def test_conditional_totals_use_the_unrounded_base_independently(self):
         row = self.cache["items"][variant(self.link)]["scores"][1]
         row.delta = -1.24
         row.scenarios = self.game.to_lua([dict(label="underwater", value=0.67),
                                           dict(label="vs beasts", value=1.22)])
+        self.shift(True)
         lines = self.render()
         self.assertIn(("    Underwater", "-0.6"), lines)
         self.assertIn(("    vs beasts", "0.0"), lines)
@@ -198,6 +231,7 @@ class ItemScoresTest(unittest.TestCase):
         self.cache["equipped"][16]["scores"] = self.game.to_lua([
             dict(value=1.75, scenarios=[dict(label="underwater (swim speed -33%)", value=0.5)]), dict(value=1.0)])
         self.game.equip(16, None)
+        self.shift(True)
         lines = self.render()
         self.assertIn(("  Boss", "+3.0"), lines)
         self.assertIn(("    Underwater (swim speed -33%)", "+5.5"), lines)
@@ -205,10 +239,19 @@ class ItemScoresTest(unittest.TestCase):
     def test_survival_line_under_each_pull_size(self):
         scores = self.cache["items"][variant(self.link)]["scores"]
         scores[1]["survival"] = -2.04
+        # Without Shift: one survival line after all rows.
+        lines = self.render()
+        at = lines.index(BOSS)
+        self.assertEqual(lines[at + 1:at + 3], [("  Pack", "-0.8"), ("  Survival", "-2.0")])
+        scores[2]["survival"] = 3.0
+        self.assertIn(("  Survival", "-2.0 to +3.0"), self.render())
+        scores[2]["survival"] = None
+        self.shift(True)
         lines = self.render()
         at = lines.index(BOSS)
         self.assertEqual(lines[at + 1], ("    Survival", "-2.0"))
-        self.assertEqual(lines[at + 2][0], "  Pack")           # no survival part: no line
+        self.assertEqual(lines[at + 3][0], "  Pack")           # no survival part: no line
+        self.shift(False)
         # An estimate takes the survival weights and the worn item's own survival value.
         self.game.lua.execute("""
             C_Item.GetItemInfo = function(link)
@@ -224,10 +267,16 @@ class ItemScoresTest(unittest.TestCase):
                                                                  dict(value=20.0)])
         lines = self.render("|Hitem:20111|h[Uncached belt]|h")
         at = lines.index(("  Boss", "+22.0"))
+        self.assertEqual(lines[at + 1:at + 3], [("  Pack", "+22.0"), ("  Survival", "-3.0")])
+        self.shift(True)
+        lines = self.render("|Hitem:20111|h[Uncached belt]|h")
+        at = lines.index(("  Boss", "+22.0"))
         self.assertEqual(lines[at + 1], ("    Survival", "-3.0"))
         self.assertEqual(lines[at + 2], ("  Pack", "+22.0"))   # the worn item has no survival value there
         # A worn item's own value shows its survival part unsigned.
         lines = self.worn(6)
+        self.assertIn(("  Survival", "15"), lines)
+        lines = self.worn(6, shift=True)
         at = lines.index(("  Boss", "20"))
         self.assertEqual(lines[at + 1], ("    Survival", "15.0"))
 
@@ -601,10 +650,13 @@ class ItemScoresTest(unittest.TestCase):
         self.assertEqual(sum(left == VALUE for left, _ in lines), 1)
         self.assertNotIn(HEADER, [left for left, _ in lines])
         at = lines.index((VALUE, "equipped"))
-        self.assertEqual(lines[at + 1:at + 7], [("  Boss", "23"), ("    vs beasts (Beastslaying +6)", "+27.9"),
-                                                ("  Pack (2 pulls)", "9.8"), ("Best upgrade", None),
-                                                ("  Boss", "+1.2 Candidate"), (HINT, None)])
+        self.assertEqual(lines[at + 1:at + 5], [("  Boss", "23"), ("  Pack (2 pulls)", "9.8"),
+                                                ("Best upgrade (Boss)", "+1.2 Candidate"), (HINT, None)])
         lines = self.worn(16, shift=True)
+        at = lines.index((VALUE, "equipped"))
+        self.assertEqual(lines[at + 1:at + 6], [("  Boss", "23"), ("    vs beasts (Beastslaying +6)", "+27.9"),
+                                                ("  Pack (2 pulls)", "9.8"), ("Best upgrade", None),
+                                                ("  Boss", "+1.2 Candidate")])
         self.assertIn(("Zul'Farrak, level 47 combat", None), lines)
         self.assertEqual([left for left, _ in lines].count("Damage and speed counted against bare hands"), 1)
         self.assertIn(("Underwater: Swim speed increased by 33% (Pack)", None), lines)
