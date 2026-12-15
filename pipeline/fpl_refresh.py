@@ -482,7 +482,16 @@ def refresh(sv, deploy=True, refine=True, expected_version=None):
             if file_version(read) != copied:
                 raise SaveChanged("The copy of SavedVariables changed during the refresh.")
 
-        return build_tables(read, deploy, refine, Path(folder), verify, game_sv=sv)
+        try:
+            return build_tables(read, deploy, refine, Path(folder), verify, game_sv=sv)
+        except SaveChanged:
+            raise
+        except Exception as exc:
+            # A failed rollback replaces the SaveChanged that started it with the OSError that lists the kept
+            # backups. It is still a changed input, not a failure of this save, so it costs no retry.
+            if file_version(read) != copied:
+                raise SaveChanged(f"The copy of SavedVariables changed during the refresh. {exc}") from exc
+            raise
 
 
 def build_tables(sv, deploy, refine, build, verify, game_sv=None):
