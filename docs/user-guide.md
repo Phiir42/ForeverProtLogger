@@ -35,21 +35,31 @@ loadouts. An earlier-gear warning means the comparison still uses the old
 equipment. Check **Before selling gear** in `inputs/encounter-gear-scores.md`
 for bag and bank locations, the bank scan date, each item's best displayed
 swap and uses outside combat. A piece can lose every single swap and still
-help in combination.
+help in combination. **Complete sets without one copy** shows what you
+would lose for each goal if you removed that copy. Two identical rings
+can each show a tie when you need to keep one.
 
 A boss name includes all recorded variants. For example, `/fpl gear damage geilhast` compares the available fights and `/fpl gear damage geilhast with adds` selects only kills with multiple attackers. Other pulls include incomplete encounters and mismatched pull and kill times. Automatic single-boss buff advice uses only the plain boss entry. When adds join, the rotation follows the pack size. Aura advice uses the current enemy count if the log shows that count while the boss was alive, with at least two seconds and two incoming swings observed.
 
-Hover a bag item or chat item link. Each row gives the change from the equipped item in **Stamina equivalents**, combining modeled survival and threat. Positive favors the candidate. A ring or trinket uses the best legal replacement slot for each encounter. The header names the worn item it replaces, and a pull size scored from fewer than 3 pulls is grey with its pull count. An amber "Estimate from stats only" line marks a score from the item's stats alone. Hold Shift for the details: the source dungeon and combat level, the slot each encounter replaces, and caveats for item effects or set bonuses outside the calculation. A zero can occur when both items provide benefits the model cannot value.
+Hover a bag item or chat item link. Each row gives the change from the equipped item in **Stamina equivalents**, combining modeled survival and threat. Positive favors the candidate. A ring or trinket uses the best legal replacement slot for each encounter. The header names the worn item it replaces. When you changed gear after the scores were built, the rows compare with the item you wear now if the table scored that item too (it was in your bags), and an amber line names the old item when it did not. Under each pull size an indented "Survival" line gives the same comparison without the threat term, so a swap that trades survival for threat or mana shows a negative survival value under a positive score. Cloth, leather and mail (mail from level 40) carry a line naming the classes they are meant for; cloaks are exempt, and `/fpl armor off` turns it off. A pull size scored from fewer than 3 pulls is grey with its pull count. An amber "Estimate from stats only" line marks a score from the item's stats alone. Hold Shift for the details: the source dungeon and combat level, the slot each encounter replaces, and caveats for item effects or set bonuses outside the calculation. A zero can occur when both items provide benefits the model cannot value. A "Chance on hit" line that restores mana or raises a stat for some seconds counts at an assumed 1.35 procs a minute (no Forever rate is published or measured yet), as MP5 or as the stat times its uptime, and Shift shows "Assumed proc rate" for it; other on-hit effects such as damage or life steal are listed as not counted.
 
 When a swap gains or loses Krol'dok Battlegear's five-piece bonus, the two Stamina totals show the entire comparison with no stacks and with 20 stacks throughout the fight. A positive swap at zero and a negative swap at 20 means the set can win while you keep stacks between pulls. The main score assumes you start without stacks and gain them during the pull. Each total is a separate case.
 
 Before selling a piece with a negative score, check for **In saved gear sets**.
+When the scan shows one copy, the tooltip can also show the largest modeled
+gain over the best set without it for each goal. The gains can come from
+different encounters. For example, a set can add 200 ending mana but the
+next best set without this piece can add 199. That piece accounts for one
+mana in this comparison. Small differences can fall below model accuracy.
+The summary skips partial searches and comparisons that depend on how
+many pulls take no net damage. Check the PC report for those cases.
+
 Hold Shift while hovering to see which sets use this exact variant. Each line describes
 the entire set, including the other swaps. A mana set can gain very little mana and lose
 survival. Compare the size of both changes before equipping it. The absence of a set
 line does not settle the value of an unscored effect, a profession bonus or a future set.
 
-Hover an equipped item (in the character pane, or a chat link of a worn item) to see "FPL item value / equipped": one row per pull size with what the item is worth, the Stamina equivalents you would lose by taking it off (whole numbers from 10, one decimal below). Below that, "Best upgrade" lists the best scored bag or bank item for the slot per pull size ("+1.2 <name>"), when any beats the worn item. Rings and trinkets use the slot you hover, and a candidate counts for the slot it scored best in. Movement speed counts in every value (time spent moving between mobs is time without swings), and swim speed gets an indented "Total underwater" line under each pull size, in upgrades and equipped values alike. A weapon's value counts its damage and speed against bare hands (where bare hands would make Seal of Fury's absorbs cover all the modeled damage, that pull size keeps the stats-only value and says "Weapon damage and speed not counted"), and a slaying enchant adds an indented line under each pull size with the total against that kind of enemy ("Total vs beasts (Beastslaying +6)"). Each indented total includes the base value above it. A negative underwater swap score means the worn item still wins in water. Hold Shift for the dungeon and combat level, the item's caveats (for example a shield's block chance and Holy Shield, which its value leaves out, or an effect the model leaves out, named by when it would matter, such as "Mounted, not in combat"), and "No scored upgrade in your saved bags" when nothing beats it. Hold Shift before you hover: pressing it over an open tooltip doesn't redraw it. A score table built before worn values were added shows "FPL upgrade score / equipped" with only the best upgrades.
+Hover an equipped item (in the character pane, or a chat link of a worn item) to see "FPL item value / equipped": one row per pull size with what the item is worth, the Stamina equivalents you would lose by taking it off (whole numbers from 10, one decimal below). Below that, "Best upgrade" lists the best scored bag or bank item for the slot per pull size ("+1.2 <name>"), when any beats the worn item. Rings and trinkets use the slot you hover, and a candidate counts for the slot it scored best in. Movement speed counts in every value (time spent moving between mobs is time without swings), and swim speed gets an indented "Underwater (swim speed -33%)" line under each pull size, in upgrades and equipped values alike; the percentage is the swim speed change the swap makes, and Shift adds a line saying so. A weapon's value counts its damage and speed against bare hands (where bare hands would make Seal of Fury's absorbs cover all the modeled damage, that pull size keeps the stats-only value and says "Weapon damage and speed not counted"), and a slaying enchant adds an indented line under each pull size with the total against that kind of enemy ("vs beasts (Beastslaying +6)"). Each indented total includes the base value above it. A negative underwater swap score means the worn item still wins in water. Hold Shift for the dungeon and combat level, the item's caveats (for example a shield's block chance and Holy Shield, which its value leaves out, or an effect the model leaves out, named by when it would matter, such as "Mounted, not in combat"), and "No scored upgrade in your saved bags" when nothing beats it. Hold Shift before you hover: pressing it over an open tooltip doesn't redraw it. A score table built before worn values were added shows "FPL upgrade score / equipped" with only the best upgrades.
 
 Hover loot, a vendor item or a chat link to compare it before you own it. FPL reads the displayed variant from the game and applies the latest encounter weights. It flags omitted effects and requirements in amber. Hold Shift before hovering for the full list. A piece with no readable modeled stats or recognized effect gets no numeric estimate. Cursed Murloc Eye and Satchel of Potions have separate previews when their effect text matches.
 
@@ -68,10 +78,14 @@ tables. A first installation can require restarting the client. See the
 Pack scores use level-weighted dungeon history when available. The report
 distinguishes the export's pull count from the sample used for enemy stats,
 fight duration and opening mana. The main five-piece Stamina score uses a
-buildup estimate. The [measured triggers](parser-validation.md#ogre-dominance-triggers-14-december-2026)
+buildup estimate. The [measured triggers](validation/2026-12-14.md#ogre-dominance-triggers-14-december-2026)
 are still being checked against recorded fights.
 
 ## Rotation in game
+
+Outside combat, `/fpl` lists higher ranks to check at a trainer for spells you
+already know. It compares the spellbook with the PC level table. The trainer
+can confirm availability. Take a new snapshot after learning a rank.
 
 Use `/fpl rotation` to show or hide the panel. The minimap button opens settings on left-click and toggles
 the panel on right-click. EllesmereUI puts the button in its addon group. You can also open `/fpl options`.
@@ -124,12 +138,17 @@ the [rotation comparison](pc-tools.md#rotation-comparison), run `.\tools\deploy.
 The generator fills missing pull sizes from your character export. See the
 [addon design](addon-design.md#rotation-display-rotationlua) for details.
 
+The PC compares each encounter profile with and without Hammer of Wrath last. Casting it can delay
+your next swing and prevent you from dodging, parrying or blocking. When the profile leaves it out,
+changing objectives or starting mana keeps it out.
+
 ## Before the pull
 
 With pull size on Auto, target a living hostile elite or boss to preview its opening seal.
-Crusader needs a readable elite, rare elite or world boss classification and a level-weighted median lifetime
+Crusader needs a readable elite, rare elite or world boss classification and an estimated lifetime
 of at least 15 seconds for that enemy name. An unknown name or hidden classification rules out Crusader.
-The lifetime runs from first contact to death, including time before the group focused that enemy.
+The estimate uses the level-weighted median time to kill that enemy alone. If you have only fought it
+in packs, the estimate uses 54.6% of its median pack lifetime, based on enemies fought both ways.
 For a named boss with a mana table, the panel also checks your available mana. The simulator compares Crusader and Fury at different mana levels one global cooldown before contact. It accounts for the cost saved by keeping an active Fury. When mana is hidden, the panel keeps an eligible active seal and otherwise uses the full-mana choice. Once the recommended seal is active, the panel suggests Judgement on pull. The addon never casts for you.
 
 With Seal of Fury active, a plus sign between two abilities means you can press the two highlighted buttons together. The panel can pair either Judgement with Holy Strike, Holy Shield or Consecration. When mana is hidden, both spells must be usable. Two paid spells can appear together only when full-rank Consecration is usable and its verified cost covers both spells and any Consecration reserve.
@@ -167,9 +186,9 @@ Sustain compares learned Consecration ranks and skipping the cast. It chooses th
 
 Keep the lower ranks on your bars if you want their buttons to light up. When mana is hidden, the addon uses the plan calculated without the trash reserve. It drops below the planned rank only when the client reports insufficient mana and confirms a cheaper rank is usable.
 
-For auras, Auto and Sustain use the balanced encounter score. Speed favors damage, Threat favors threat and Survival favors damage prevented after absorbs and healing. These comparisons use your learned ranks in the matching zone. If no aura scores positively and you have no aura active, the panel suggests Retribution or Devotion, skipping auras another paladin supplies. See [learned aura effects](../inputs/auto/encounter-gear-scores.md) for the numbers.
+For auras, Auto, Sustain and Survival use the aura the PC's event simulator picks for the pull size: it plays your recorded pulls with Retribution Aura and with Devotion Aura and the group healer, and keeps the one with the higher lowest health, then less damage taken, then more threat. Without that pick, Auto and Sustain use the balanced encounter score and Survival favors damage prevented after absorbs and healing. Speed favors damage and Threat favors threat. These comparisons use your learned ranks in the matching zone. If no aura scores positively and you have no aura active, the panel suggests Retribution or Devotion, skipping auras another paladin supplies. See [learned aura effects](../inputs/auto/encounter-gear-scores.md) for the numbers.
 
-Choose an objective in `/fpl options` or use `/fpl rotation objective auto`. Auto prioritizes a threatened loss of aggro, then health below 50%. With a reliable count it can conserve mana when party threat is low or a solo pull would leave too little for one modeled trash pull. Other cases, solo pulls against much lower enemies included, use the threat order. The [parser validation](parser-validation.md#auto-objective-switch-thresholds-14-december-2026) has the replays behind these thresholds. Replace `auto` with `speed`, `sustain`, `threat` or `survival` to choose manually. Urgent party threat still takes priority.
+Choose an objective in `/fpl options` or use `/fpl rotation objective auto`. Auto prioritizes a threatened loss of aggro, then health below 50%. With a reliable count it can conserve mana when party threat is low or a solo pull would leave too little for one modeled trash pull. Other cases, solo pulls against much lower enemies included, use the threat order. The [parser validation](validation/2026-12-14.md#auto-objective-switch-thresholds-14-december-2026) has the replays behind these thresholds. Replace `auto` with `speed`, `sustain`, `threat` or `survival` to choose manually. Urgent party threat still takes priority.
 
 The panel previews up to two currently ready follow-ups assuming your highlighted casts succeed. Cooldowns count down from observed casts. A kill count beside the estimate means the time comes from local history. Mana and party threat estimates require readable client values. The party percentage compares the highest party member with you on your current target. Equal threat can occur before an enemy changes targets. A question mark on a pack or "count uncertain" means some enemies could only be estimated.
 
@@ -195,6 +214,7 @@ The watcher tests duration corrections against later log sessions for the same c
 | `/fpl export pulls` | Copy popup with the stored pulls as JSON (without the threat samples, which only the SavedVariables file has) |
 | `/fpl reset [snapshots\|pulls\|all]` | Delete recorded data after a Yes/No dialog: `snapshots` with the text archive, `pulls` with the buff descriptions, or `all` (the default), which also deletes the bank scan, probe output and error log. Settings stay, and snapshot and pull numbers keep counting up |
 | `/fpl autolog [on\|instance\|off]` | `on` enables all-zone logging (default), `instance` limits it to dungeons and raids, and `off` disables automatic control. Omit the argument to see the current setting and native logging state. |
+| `/fpl armor [on\|off]` | Turn the cloth, leather and mail warning in item tooltips on or off. |
 | `/fpl threat [on\|off]` | Toggle sampling or check the current or last sampled pull. Out of combat, also shows Righteous Fury and combat logging now. |
 | `/fpl gear` | Compare full sets by goal and optional encounter |
 | `/fpl rotation` | Show or hide the rotation panel (see [Rotation in game](#rotation-in-game)); `show` and `hide` (or `on` and `off`) set it |
@@ -214,6 +234,8 @@ The watcher tests duration corrections against later log sessions for the same c
 | `/fpl rotation talents` | Turn the line with the next planned talent on or off |
 | `/fpl rotation rows <3-8>` | How many abilities the list shows (default 8) |
 | `/fpl rotation buttons` | Turn the glow on the next ability's action bar buttons on or off |
+| `/fpl rotation emergency` | Turn the red emergency cues on Templar's Bulwark, Lay on Hands, Divine Shield and Holy Light buttons on or off |
+| `/fpl rotation dispel` | Turn the Cleanse cue on or off: the icon of an effect your Cleanse removes, on you or a party member, left of the panel, and a blue layer on your Cleanse buttons for one on you |
 | `/fpl rotation check` | What the action bar glow can see, saved for the PC |
 | `/fpl rotation test` | Try the damage meter and assisted combat APIs and save the results (also runs 3 s into each pull) |
 | `/fpl rotation reads` | What the game let the panel read in the last pull |

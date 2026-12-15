@@ -27,12 +27,12 @@ class SealBoundaries(Base):
             UnitPower = function() return mana end
             UnitDetailedThreatSituation = function() return true, 3 end
             r.lifetime = function() return left end
-            function selectSeal(rows, percent, seconds, up)
+            function selectSeal(rows, percent, seconds, up, kind)
                 mana, left = percent * 20, seconds
                 d.seal_rows = rows
                 r.pull.attackers, r.pull.sealSample = 1, {}
                 r.casts.seal_name, r.casts.seal = "Seal of Fury", up and 30 or nil
-                return r.pick({priority={"Seal of Fury", "Judgement"}}, d, 5)
+                return r.pick({kind=kind, priority={"Seal of Fury", "Judgement"}}, d, 5)
             end
         """)
 
@@ -41,6 +41,26 @@ class SealBoundaries(Base):
 
     def pick(self, rows, mana, seconds, up=False):
         return self.g.G.selectSeal(self.g.to_lua(rows), mana, seconds, up)
+
+    def test_ordered_lookup_matches_shuffled_table_and_all_boundaries(self):
+        rows = [cell(m, s, "Wisdom" if (m <= 60 and s >= 20) != up else "Fury", up)
+                for up in (False, True) for m in range(10, 101, 10) for s in range(5, 71, 5)]
+        def picks(table):
+            data = self.g.to_lua(table)
+            return [self.g.G.selectSeal(data, m, s, up) for up in (False, True)
+                    for m in range(5, 106, 5) for s in (2, 5, 16, 19.99, 20, 21, 65, 67, 70, 71)]
+        ordered = picks(rows)
+        self.assertIn(WISDOM, ordered)
+        self.assertEqual(ordered, picks(list(reversed(rows))))
+        self.assertEqual(ordered, picks("".join(r["plan"][0] for r in rows)))
+
+    def test_only_use_the_grid_for_this_enemy(self):
+        self.g.G.FPLRotation.d.seal_grids = self.g.to_lua({"1 attacker": "W" * 280, "Single boss": "C" * 280})
+        pick = self.g.G.selectSeal
+        self.assertEqual(WISDOM, pick(None, 50, 20, False, "pack"))
+        self.assertEqual(CRUSADER, pick(None, 50, 20, False, "boss"))
+        self.g.G.FPLRotation.d.seal_grids["Single boss"] = None
+        self.assertEqual(FURY, pick(None, 50, 20, False, "boss"))
 
     def setup_casts(self, plan):
         g = self.g

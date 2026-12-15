@@ -115,6 +115,7 @@ def replay_row(trace, setup, encounter, start, casts, runs, seed, *, zone, log, 
     """One replayed pull as a row: its group keys, {measure: [log, simulated mean, simulated variance]} and the
     same per enemy. `regen` names where its Spirit regeneration came from. With the log's lowest health `low`
     the row has `health` (lowest_health)."""
+    encounter = replay.validation_encounter(trace, encounter)
     results = ps.simulate(setup, encounter, start, casts=casts, runs=runs, seed=seed)
     compared = replay.compare(replay.observed(trace, setup), results, setup, encounter, start)
     measures = {label: [v["log"], v["mean"], v["sd"] ** 2] for label, v in compared.items() if v["log"] is not None}
@@ -130,6 +131,7 @@ def replay_row(trace, setup, encounter, start, casts, runs, seed, *, zone, log, 
                             measures=cells))
     usual = Counter(m.level for m in encounter.mobs).most_common(1)[0][0]
     return dict(zone=zone, log=log, index=index, start=when, level=level, enemy_level=usual, enemies=enemies,
+                special_blocks=len(encounter.block_responses),
                 measures=measures, regen=regen, health=lowest_health(results, low, encounter.healer is not None),
                 groups={"Run": f"{zone}, {str(when)[:10]}",
                         "Pack size": named(len(encounter.mobs), BANDS),
@@ -237,6 +239,11 @@ def lines(result, rows, runs):
            f"at least {runs} trials each. Cells show the relative difference or the simulated amount when "
            "the log total is zero. Parentheses show the difference in simulated standard deviations when defined. "
            "The normal approximation can be poor for small groups and rare events.")
+    if any(r.get("special_blocks") for r in rows):
+        blocks = sum(r.get("special_blocks", 0) for r in rows)
+        yield ""
+        yield (f"Replays also use {blocks} recorded blocks of special attacks for charge use, refunds and damage "
+               "responses. The Blocks column counts ordinary swings only.")
     kinds = Counter(r.get("regen") for r in rows)
     yield ""
     yield (f"Spirit regeneration from the snapshot taken before each pull on {kinds['before']} pulls, from the "

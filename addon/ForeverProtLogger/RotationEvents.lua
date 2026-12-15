@@ -289,6 +289,14 @@ function R.command(arg, say, value)
         s.buttons = s.buttons == false
         R.dirty = true
         say("action bar glow " .. (s.buttons and "on" or "off"))
+    elseif arg == "emergency" then
+        s.emergency = s.emergency == false
+        if R.emergency then R.emergency.refresh() end
+        say("emergency cues " .. (s.emergency ~= false and "on" or "off"))
+    elseif arg == "dispel" then
+        s.dispel = s.dispel == false
+        if R.dispel then R.dispel.refresh() end
+        say("Cleanse cue " .. (s.dispel ~= false and "on" or "off"))
     elseif arg == "reads" then
         local p = db.pulls[#db.pulls]
         if not p then say("no pull recorded yet"); return end
@@ -340,6 +348,8 @@ function R.command(arg, say, value)
             .. (s.talents ~= false and "on" or "off") .. ")")
         say("/fpl rotation rows <3-8>     how many abilities the list shows (now " .. tostring(s.rows or 8) .. ")")
         say("/fpl rotation buttons        action bar glow on or off")
+        say("/fpl rotation emergency      emergency cues on Bulwark, Lay on Hands, Divine Shield, Holy Light")
+        say("/fpl rotation dispel         Cleanse cue for effects you can remove from you or the party")
         say("/fpl rotation check [key]    inspect buttons and optional Shift and Ctrl bindings")
         say("/fpl rotation test           try the damage meter and assisted combat APIs (also runs 3 s into each pull)")
         say("/fpl rotation reads          what the game let the panel read in the last pull")
@@ -362,7 +372,7 @@ for _, event in ipairs({ "PLAYER_LOGIN", "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_
     "UPDATE_SHAPESHIFT_FORMS", "UPDATE_SHAPESHIFT_FORM",
     "PLAYER_TARGET_CHANGED", "ENCOUNTER_START", "ENCOUNTER_END", "SPELLS_CHANGED", "PLAYER_LEVEL_UP", "LEARNED_SPELL_IN_SKILL_LINE",
     "PLAYER_TALENT_UPDATE", "TRAIT_CONFIG_UPDATED", "ACTIONBAR_SLOT_CHANGED", "ACTIONBAR_PAGE_CHANGED",
-    "UPDATE_BONUS_ACTIONBAR", "UPDATE_MACROS", "UPDATE_BINDINGS", "PLAYER_ENTERING_WORLD" }) do
+    "UPDATE_BONUS_ACTIONBAR", "UPDATE_MACROS", "UPDATE_BINDINGS", "PLAYER_ENTERING_WORLD", "PLAYER_LOGOUT" }) do
     pcall(events.RegisterEvent, events, event)
 end
 -- The player's own auras only: the unit form skips every other unit's. (Casts stay unfiltered: a secret unit must
@@ -441,10 +451,19 @@ events:SetScript("OnEvent", function(_, event, ...)
     end
     local ok, err = pcall(function(...)
         if event == "PLAYER_LOGIN" then
-            R.rebuild()
+            R.restoreTimers()
+            local d = R.rebuild()
+            -- Cooldown times are plain out of combat: keep each running one for the hidden reads in combat.
+            if not R.pull and d and d.spells then
+                local now = GetTime()
+                for name, rule in pairs(d.spells) do
+                    if rule.spell_id and (rule.cooldown or 0) > 0 then L.cooldownEnd(name, rule, now) end
+                end
+            end
             if settings().shown then R.show(true) end
             -- The out-of-combat API test runs on its own after each login or /reload.
             if C_Timer and C_Timer.After then C_Timer.After(5, function() if not R.pull then R.saveProbe() end end) end
+        elseif event == "PLAYER_LOGOUT" then R.saveTimers()
         elseif event == "PLAYER_REGEN_DISABLED" then R.startPull(); R.dirty = true
         elseif event == "PLAYER_REGEN_ENABLED" then
             R.endPull()

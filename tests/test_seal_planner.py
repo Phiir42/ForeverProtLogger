@@ -144,6 +144,22 @@ class SealPlanner(unittest.TestCase):
         casts = sp.simulate(rules, 20, 25, "Hold").casts
         self.assertEqual([(t, n) for t, n in casts if n in (FURY, WISDOM)], [(0, WISDOM), (3, FURY)])
 
+    def test_live_encoding_preserves_order_and_rejects_incomplete_tables(self):
+        plan = sp.grid(self.rules, {}, 12)
+        rows = plan["live_rows"]
+        rows[0].update(best="Wisdom", stable=False)
+        rows[1].update(best="Late", stable=True)
+        rows[-1].update(best="Hold", stable=True)
+        encoded = sp.encode(plan)
+        self.assertEqual((len(encoded), encoded[:2], encoded[-1]), (280, "FL", "H"))
+        self.assertIn("1 attacker (12 encounters)", sp.history_report({"1 attacker": plan}))
+        rows.reverse()
+        with self.assertRaises(ValueError):
+            sp.encode(plan)
+        rows.pop()
+        with self.assertRaises(ValueError):
+            sp.encode(plan)
+
     def test_winners_preserve_fury_damage_and_mana(self):
         for up in (False, True):
             best, results = sp.compare(self.rules, 40, 25, up)

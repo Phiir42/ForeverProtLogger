@@ -12,11 +12,29 @@ STRIKE, SHIELD, GROUND = "Holy Strike", "Holy Shield", "Consecration"
 JUDGE, SWIFT = "Judgement", "Swift Judgement"
 HAMMER, GRAVE = "Hammer of Wrath", "Touch of the Grave"
 JUSTICE = "Hammer of Justice"
+# Hammer of Justice on enemies, logs of 7 November to 14 December (docs/parser-validation.md, "Hammer of Justice
+# and Turn Undead"). Of 225 casts, 9 met an immune target (bosses and a few named enemies) and 5 of the other 216
+# missed or were reflected. From level 40 on, 49 stuns ran until removed rather than until the target died: 39
+# lasted the rank's full time and 10 half of it, for reasons the logs do not show. A stunned enemy swung 0 times
+# in 211 stuns and first swung a median 0.15 s after release (122 stuns); a caster began its next cast a median
+# 0.8 s after release (114), and 106 of 109 casts in progress when the stun landed never finished.
+JUSTICE_MISS = 5 / 216
+# Turn Undead rank 2 (tooltip, snapshot 179): 50 mana, 1.3 s cast, 30 s cooldown; the targeted undead flees for up
+# to 15 s, damage may end it, one target at a time. The logs hold 2 casts (12 November, Shadowfang Keep: 7.6 s
+# and 10.0 s), too few to measure when damage ends it. The model ends it at the next recorded hit on that enemy
+# from anyone else and keeps your own attacks off it: the shortest fear the tooltip allows when the group keeps
+# hitting it. A fear that ran its full 15 s is the other bound (docs/parser-validation.md).
+TURN = "Turn Undead"
+JUSTICE_HALF = 10 / 49
 EXORCISM = "Exorcism"
+LAY_ON_HANDS, HOLY_LIGHT, FLASH = "Lay on Hands", "Holy Light", "Flash of Light"
+DIVINE_PROTECTION, DIVINE_SHIELD, PROTECTION = "Divine Protection", "Divine Shield", "Blessing of Protection"
 # Instant spell, 1.5 / 3.5. Rank 4 tooltips change by 55 over 128 Holy power
 # at level 49. The two recorded rank 3 critical hits did 1.5 times normal damage.
 EXORCISM_COEFFICIENT = 3 / 7
 SEALS = (FURY, CRUSADER, WISDOM)
+# All five saved ranks say 40% faster. The median interval ratio was 0.714 on 277 pairs.
+CRUSADER_HASTE = 1.4
 JUDGEMENTS = (JUDGE, SWIFT)
 
 # Seal of Fury tooltip with a shield. Dungeon scaling varies by zone and enemy level (shield_audit.py).
@@ -30,6 +48,8 @@ PARRY_FLOOR = 0.20    # a parry leaves at least this share of the swing time
 # Half-width of a non-crit hit's range as a share of its mean (logs at one spell power: Seal of Fury 26-29,
 # Judgement of Fury 117-127, Mithril Shield Spike 15-20). The other abilities vary by 1 or 2 points.
 HIT_SPREAD = dict(seal=0.05, judgement=0.04, shield_spike=0.14)
+# Rank 5 talent tooltips, snapshot 201. The logs also show Redoubt after
+# avoidance. The Reckoning lockout applies only to gains from blocks.
 REDOUBT_CHANCE = 0.10
 REDOUBT_SECONDS, REDOUBT_BLOCKS = 10.0, 5
 RECKONING_LOCKOUT, RECKONING_MAX = 1.5, 4
@@ -41,6 +61,27 @@ FIVE_SECONDS = 5.0
 # times (time - 4.6 s): a fit over 983 gains in 305 payment windows puts the start 0.40 s early (0.35 s on November
 # logs, 0.40 s on December logs). The model credits SPIRIT_LEAD seconds of Spirit at the moment the rule ends.
 SPIRIT_LEAD = 0.40
+
+# Seal of Wisdom and Judgement of Wisdom (docs/parser-validation.md, "Wisdom mana returns, 15 December 2026").
+# wisdom_calibration.py's isolated opportunities in 35 logs of 7 November to 14 December (no other candidate
+# attack within 80 ms). Each return is the rank's tooltip mana (Seal 50 at rank 1, 71 at rank 3; Judgement 33 and
+# 46): all 961 returns to you in the logs, 4 of them partly lost at full mana. Another paladin's Judgement of
+# Wisdom on an enemy also returns mana to you when you hit it (rank 1 returns while yours was rank 3).
+# - Seal: one chance per landed white swing or Holy Strike while the seal is up, 225 of 463 swings and 35 of 64
+#   Holy Strikes. Two weapons cannot tell a flat chance from a 15 per minute rule: 51.7% of 288 swings with a
+#   2.2 s sword (the rule gives 55.0%) and 46.5% of 43 with the 1.9 s one (47.5%). At 1.9 s the two differ by 2
+#   points, so the model takes the pooled share.
+# - Judgement: one chance per landed white swing (269 of 602) or Holy Strike (35 of 83) on the judged enemy and
+#   per Consecration cast for each judged enemy in it (27 of 54, at the cast, before the first tick). A Judgement
+#   of Fury on it returned mana 41 times in 62, 57 returns in all (one or two each).
+# - The debuff lasts 40 s; your landed swings and Holy Strikes on the enemy refresh it (697 of 787 refreshes came
+#   under 0.1 s after one, 56 at a Judgement). No enemy had your Judgement of Wisdom and Judgement of the Crusader
+#   at once (0 of 122 Wisdom and 256 Crusader applications), so a new Judgement replaces the other.
+# - A killing swing is assumed to bring no Seal of Wisdom return, as it brings no Seal of Fury hit (unmeasured).
+WISDOM_SEAL_CHANCE = 260 / 527
+WISDOM_JUDGED_CHANCE = 331 / 739
+WISDOM_JOF_CHANCE, WISDOM_JOF_RETURNS = 41 / 62, 57 / 41
+WISDOM_JUDGED_SECONDS = 40.0
 
 # Touch of the Grave, the Forsaken racial (docs/parser-validation.md, "Touch of the Grave and Hammer of Wrath").
 # Passive 1260189's tooltip gives a 20% chance on spells and attacks. Logs: of 11,754 instants with a landed
@@ -102,13 +143,41 @@ HAMMER_MIN, HAMMER_MAX, HAMMER_COEFFICIENT, HAMMER_HEALTH = 286.0, 314.0, 3 / 7,
 # mean absolute error of the predicted end 0.089 s with these values, 0.35 s with 1.0 per hit, 0.38 s with 0.5,
 # 0.28 s with 1.0 then 0.5. Fully absorbed hits and avoided swings did not delay a cast (8 and 4 casts).
 PUSHBACK = (1.0, 0.8, 0.6, 0.4, 0.2)
+# Defensive and healing spells (docs/parser-validation.md, "Defensive cooldowns and self-heals"). Tooltips of
+# snapshot 179 (level 49) and the character's casts in 35 logs of 7 November to 14 December:
+# - Templar's Bulwark, Divine Protection, Divine Shield and Blessing of Protection each apply Forbearance (126 of 126
+#   casts), and none can be cast under it. Lay on Hands, Holy Light and Flash of Light do not (0 of 92).
+# - Divine Protection: all physical attacks and spells on you miss (IMMUNE) for 8 s (4 of 4 auras lasted 8.0 s);
+#   you cannot attack or use physical abilities. During it the logs show Consecration and Judgement and no white
+#   swing or Holy Strike.
+# - Divine Shield: all damage on you misses for 10 s (3 of 4 auras 9.9 to 10.0 s, one cancelled at 9.1 s); your
+#   damage is halved. White swings, Holy Strike and Consecration went on during it.
+# - Under these three, enemies mostly stop attacking you and turn on the group: 18 swings at you in their windows
+#   against 174 in windows as long before them (Bulwark: 1,653 against 1,522). The simulator counts no damage on
+#   you in the window and leaves the group's damage out; it keeps your threat where it was.
+# - Blessing of Protection on yourself: physical attacks miss for 10 s; you cannot attack or use physical
+#   abilities. Enemy spells still land.
+# IMMUNITY: name -> (seconds, physical only, attacks blocked, share of your damage kept).
+IMMUNITY = {DIVINE_PROTECTION: (8.0, False, True, 1.0), DIVINE_SHIELD: (10.0, False, False, 0.5),
+            PROTECTION: (10.0, True, True, 1.0)}
+FORBEARANCE_SPELLS = (BULWARK, DIVINE_PROTECTION, DIVINE_SHIELD, PROTECTION)
+# Lay on Hands heals your maximum health: 17 of 17 heals were exactly the maximum before any overheal, 2 of them
+# critical at 1.5 times. It sets your mana to 0, then restores the tooltip's mana to the target (Spell
+# mana_to_target; rank 2 gives 250, and the log's mana after each of the 13 rank 2 self-casts is 250). It does
+# not start the five-second rule (tooltip).
+# A critical heal heals 1.5 times as much: Holy Light 763 against 510 to 552 at the same rank, Lay on Hands 3,153
+# and 6,768 against maxima of 2,102 and 4,512.
+HEAL_CRIT = 1.5
+# Healing makes threat: half the effective heal, split between the enemies engaged with you, with Righteous Fury's
+# Holy multiplier. Classic's rule, not measured on Forever.
+HEAL_THREAT = 0.5
 # Crit chance added per point of skill above the enemy's defense (your level minus the enemy's, times 5) on white
 # swings, Holy Strike and Seal of Fury. Classic's rule; the logs fit 0.051 +/- 0.007 (formula_table).
 LEVEL_CRIT_PER_POINT = 0.04
 EPS = 1e-9
 
 SOURCES = ("white", "seal", "judgement", "holy_strike", "consecration", "holy_shield", "ret_aura", "shield_spike",
-           "hammer", "grave", "exorcism", "other")
+           "hammer", "grave", "exorcism", "other", "heal")
 
 # The group's healer (docs/parser-validation.md, "Healing received from the group"). Renew's ticks: 2,450 gaps
 # between ticks of one cast on the character, median 3.000 s (10th to 90th percentile 2.991 to 3.009); 5 ticks on
@@ -140,8 +209,13 @@ class Spell:
     tick: float | None = None
     extra_tick: float | None = None
     cast_time: float = 0.0
-    stun_seconds: float | None = None  # conditional effect on generated swings, zero for a failed stun
+    stun_seconds: float | None = None  # Hammer of Justice's full stun; None leaves a replayed cast without effect
     holy_range: tuple | None = None  # Exorcism damage at zero Holy power
+    flee_seconds: float | None = None  # Turn Undead's longest fear
+    heal: tuple | None = None  # a heal's (low, high) as the sheet's tooltip gives it, spell power included
+    lay_on_hands: bool = False  # heals your maximum health, drains your mana, then restores mana_to_target
+    mana_to_target: float = 0.0
+    dispel: bool = False  # removes the oldest running Encounter.dispellable effect on you (Cleanse, Purify)
 
 
 @dataclass(frozen=True)
@@ -223,10 +297,19 @@ class Setup:
     forbearance_seconds: float = FORBEARANCE_SECONDS
     grave_chance: float = 0.0
     grave_damage: float = GRAVE_DAMAGE
+    # Mana per Seal of Wisdom return and per Judgement of Wisdom return (the rank's tooltip). 0 models none.
+    wisdom_seal_mana: float = 0.0
+    wisdom_judged_mana: float = 0.0
+    wisdom_seconds: float = WISDOM_JUDGED_SECONDS
     fury_changes: tuple = ()  # (seconds, active) from the player's native Righteous Fury aura events
     hp_changes: tuple = ()  # (seconds, maximum health) for recorded validation only
     resolve: Resolve | None = None
     ogre: Ogre | None = None
+    # Spells of the spellbook that a recorded replay plays as recorded instead (its heals on you): a policy
+    # comparison on the replay can add them back.
+    held_spells: dict = field(default_factory=dict)
+    crusader_ap: float = 0.0  # active seal's melee attack power, separate from the Judgement's Holy bonus
+    crusader_ranks: tuple = ()  # (spell ID, melee attack power) from saved tooltips
 
 
 def threat_multipliers(setup, active):
@@ -237,7 +320,7 @@ def threat_multipliers(setup, active):
     # Touch of the Grave is Shadow. Applying only the all-damage bonus is an unmeasured assumption.
     return dict(white=phys, seal=holy, judgement=holy, holy_strike=holy * t["HSTRIKE_THREAT"],
                 consecration=holy, holy_shield=holy * a["HS_THREAT"], ret_aura=holy, shield_spike=phys,
-                hammer=holy, grave=phys, exorcism=holy, other=phys)
+                hammer=holy, grave=phys, exorcism=holy, other=phys, heal=holy * HEAL_THREAT)
 
 
 def regen(setup):
@@ -313,6 +396,12 @@ class Mob:
     # A recorded pull's enemy that your white swing killed. That swing brings no Seal of Fury hit, and the
     # replay drops the seal hit of your last swing on it before `leave` (pull_sim.Pull._white).
     killed_by_swing: bool = False
+    wisdom_left: float = 0.0  # seconds your Judgement of Wisdom on it has left when the pull opens
+    swing_school: int = 1  # combat log damage mask, physical unless a recorded school is known
+
+    @property
+    def physical_swing(self):
+        return bool(self.swing_school & 1)
 
 
 @dataclass(frozen=True)
@@ -463,6 +552,19 @@ class Encounter:
     special_blocks: tuple = ()  # recorded blocks outside the melee swing table, in seconds
     special_contacts: tuple = ()  # recorded physical hits outside the melee swing table, in seconds
     replay_to_end: bool = False  # historical poison ticks can outlast every enemy
+    # Effects on you that a dispel removes: (second applied, ((second, damage after mitigation), ...)) each. A tick
+    # lands unless a dispel removed the effect after it was applied and before the tick.
+    dispellable: tuple = ()
+    # Recorded Power Word: Shield grants (pull second, capacity, expiry second). Historical validation only.
+    priest_shields: tuple = ()
+    # Isolated hostile melee abilities in other_hits, as (second, enemy index) for historical validation.
+    melee_specials: tuple = ()
+    # Historical validation only. Recorded special blocks (second, enemy index, can trigger a spike).
+    block_responses: tuple = ()
+    # Historical melee abilities (second, enemy index, landed), including dodges, parries and misses.
+    redoubt_attempts: tuple = ()
+    # Diagnostic only. Gross party heals (second, amount) replace the reactive healer.
+    party_heals: tuple = ()
 
 
 @dataclass(frozen=True)
@@ -490,6 +592,8 @@ class Start:
     forbearance_left: float = 0.0
     grave_left: float = 0.0
     health: float | None = None   # your health when the pull opens; None is full
+    redoubt_left: float = 0.0
+    redoubt_charges: int | None = None
 
 
 @dataclass
@@ -593,14 +697,17 @@ def move_share_for(lost, speed, move_seconds=2.0):
 class Priority:
     """Cast the first usable ability of `order` whenever one is ready, with rotation_search.run_priority's rules:
     a seal only when it is down or within refresh_window of ending, Seal of the Crusader only until its Judgement
-    is on the target, Judgements only where they do something, Holy Shield only with no charges left,
-    Consecration only when none is on the ground.
+    is on the target, Judgements only where they do something (under Seal of Wisdom: while the target lacks its
+    debuff), Holy Shield only with no charges left, Consecration only when none is on the ground, and no seal
+    while sim.seal_lock is set (a policy around this one keeps its seal).
 
     reserve maps an ability to the mana that must remain after casting it. min_targets maps an ability to the
-    number of engaged enemies it needs."""
+    number of engaged enemies it needs. below maps an ability to the share of maximum health you must be under
+    for it to go out (only in a run that tracks your health)."""
 
-    def __init__(self, order, reserve=None, refresh_window=0.0, min_targets=None, not_before=None):
+    def __init__(self, order, reserve=None, refresh_window=0.0, min_targets=None, not_before=None, below=None):
         self.order = tuple(order)
+        self.below = below or {}
         self.reserve = reserve or {}
         self.refresh_window = refresh_window
         self.min_targets = min_targets or {}
@@ -622,15 +729,18 @@ class Priority:
         need = self.min_targets.get(name, self.min_targets.get(family, 0))
         if need and sim.engaged < need:
             return False
+        if name in self.below and (sim.health is None or sim.health >= self.below[name] * sim.max_hp):
+            return False
         seal = sim.seal if sim.seal_end > now + EPS else None
         judged = sim.crusader_on_target()
-        if name in SEALS and seal == name and sim.seal_end > now + self.refresh_window:
+        if name in SEALS and (seal == name and sim.seal_end > now + self.refresh_window or sim.seal_lock):
             return False
         if name == FURY and seal == CRUSADER and not judged:
             return False
         if name == CRUSADER and judged:
             return False
-        if name in JUDGEMENTS and (seal == CRUSADER and judged or seal not in (FURY, CRUSADER)):
+        if name in JUDGEMENTS and (seal == CRUSADER and judged or seal == WISDOM and sim.wisdom_on_target()
+                                   or seal not in SEALS):
             return False
         if name == SHIELD and sim.shield_charges > 0 and sim.shield_end > now + EPS:
             return False
@@ -638,7 +748,7 @@ class Priority:
             return False
         return True
 
-    def __call__(self, sim):
+    def __call__(self, sim, *, on_choice=None):
         used = set()
         while True:
             need = math.inf
@@ -652,6 +762,8 @@ class Priority:
                 if spell.cost and sim.mana + EPS < price:
                     need = min(need, price)
                     continue
+                if on_choice is not None:
+                    on_choice(sim, used, name)
                 sim.cast(name)
                 used.add(name)
                 break
@@ -659,6 +771,42 @@ class Priority:
                 if need <= sim.max_mana:
                     sim.wait_for_mana(need)
                 return
+
+
+# Seconds from your health first falling under a rule's share to the press. A judgement: a reaction to the health
+# bar, not measured.
+REACTION = 0.5
+
+
+class Emergency(Priority):
+    """Plays `base`, and first casts a defensive spell or a heal on yourself while your health is under its share of
+    maximum. rules are (name, share) pairs, tried in order; one is cast per call. A rule fires `reaction` seconds
+    after health first fell under its share, if health is still under it then. A Priority with no order of its own,
+    so the simulator wakes it as it wakes `base`."""
+
+    def __init__(self, base, rules, reaction=REACTION):
+        super().__init__(())
+        self.base, self.rules, self.reaction = base, tuple(rules), reaction
+        self.sim, self.below = None, {}
+
+    def __call__(self, sim):
+        if sim is not self.sim:
+            self.sim, self.below = sim, {}
+        if sim.health is not None and sim.died_at is None:
+            for name, share in self.rules:
+                if name not in sim.spells:
+                    continue
+                if sim.health >= share * sim.max_hp:
+                    self.below.pop(name, None)
+                    continue
+                since = self.below.setdefault(name, sim.now)
+                if sim.now + EPS < since + self.reaction:
+                    sim.wake_at(since + self.reaction)
+                    continue
+                if sim.usable(name) and sim.cast(name):
+                    self.below.pop(name, None)
+                    break
+        self.base(sim)
 
 
 def _stats(values):

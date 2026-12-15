@@ -22,14 +22,17 @@ def bands(ch, sessions):
         summary = summaries[label]
         fight = dict(ch.fight, **summary["fight"])
         fight.update(MOB_ARMOR=rt.af.mob_armor(fight["MOB_LVL"]), N_MOBS=summary["mobs"])
-        setup = gc.calibrated(replay.setup_for(ch, fight)[0], summary)
+        setup = gc.calibrated(replay.event_setup(ch, fight), summary)
         cases = [replay.described_pull(setup, fight, s["mobs"], s["seconds"], s["start"], first_death=1)
                  for s in summary["shapes"]]
         yield label, summary, choice, cases
 
 
-def run(report, description):
+def run(report, description, extra=()):
+    """extra holds (flag, argparse keywords) pairs; each value goes to report as a keyword named by its dest."""
     parser = argparse.ArgumentParser(description=description)
+    for flag, options in extra:
+        parser.add_argument(flag, **options)
     parser.add_argument("--inputs", required=True, type=Path)
     parser.add_argument("--sv", type=Path)
     parser.add_argument("--report", type=Path)
@@ -42,7 +45,9 @@ def run(report, description):
         data = gear.model_modes.load_inputs(args.inputs)
         db = gear.fe.load_sv(args.sv or data.get("saved_variables") or cfg["paths"]["saved_variables"])
         sessions = history.planning_sessions(args.history, cfg["character"]["guid"])
-        text = report(rt.Character(data, db, cfg), sessions, args.runs, args.seed)
+        more = {flag.lstrip("-").replace("-", "_"): None for flag, _ in extra}
+        more = {key: getattr(args, key) for key in more}
+        text = report(rt.Character(data, db, cfg), sessions, args.runs, args.seed, **more)
         if args.report:
             gear.write_atomic(args.report, text)
         else:

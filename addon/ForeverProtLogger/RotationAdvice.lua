@@ -11,22 +11,102 @@ local plainNumber, plainString, settings = L.plainNumber, L.plainString, L.setti
 local judgedSeal = L.judgedSeal
 
 local JUDGEMENTS = { JUDGE, SWIFT }
+local EXORCISM = L.EXORCISM
 
--- Ready: the game's cooldown when it is readable (a global cooldown alone doesn't count), else the
--- cooldown the export read from the spellbook, timed from the last cast seen.
+-- Exorcism damages only Undead and Demon targets (rank 4 tooltip, spell 10312). UnitCreatureType returns the
+-- client's localized name; the English names are the ones the Forever client's saves showed.
+local EXORCISM_TYPES = { Undead = true, Demon = true }
+-- Inside an instance UnitCreatureType is secret in combat (Maraudon, 15 December 2026: every pull). The Undead and
+-- Demon creatures of the dungeons of levels 43 to 62 by creature ID, from config/creature_types.txt (Wowhead's WoW
+-- Forever zone pages, read 15 December 2026); tests/test_rotation_display.py keeps the two equal. A target whose
+-- type and GUID are both unreadable leaves Exorcism out.
+local EXORCISM_NPCS = {}
+for _, id in ipairs({
+    5267, 5270, 5271, 5711, 5712, 5713, 5714, 5715, 5716, 5717, 7272, 7276, 7286, 7786, 7796, 8317, 8318, 8324, 8477,
+    8656, 8657, 8658, 8921, 8922, 8996, 9031, 9034, 9035, 9036, 9037, 9038, 9039, 9040, 9042, 9500, 9708, 10117,
+    10261, 10263, 10381, 10382, 10383, 10384, 10385, 10387, 10388, 10389, 10390, 10391, 10393, 10394, 10405, 10406,
+    10407, 10408, 10409, 10411, 10412, 10413, 10414, 10416, 10417, 10432, 10433, 10435, 10436, 10437, 10439, 10440,
+    10463, 10464, 10478, 10480, 10481, 10482, 10485, 10486, 10487, 10488, 10489, 10491, 10495, 10498, 10499, 10500,
+    10502, 10503, 10504, 10506, 10507, 10508, 10516, 10558, 10808, 10809, 10813, 10876, 10901, 11030, 11058, 11082,
+    11121, 11142, 11143, 11197, 11200, 11258, 11263, 11439, 11446, 11451, 11452, 11453, 11454, 11455, 11456, 11457,
+    11460, 11466, 11467, 11469, 11470, 11471, 11472, 11473, 11475, 11476, 11477, 11487, 11488, 11490, 11492, 11496,
+    11551, 11598, 11622, 11790, 11791, 11792, 11859, 12216, 12217, 12236, 12238, 12242, 12243, 13276, 14354, 14358,
+    14364, 14385, 14386, 14389, 14482, 14483, 14500, 14502, 14504, 14506, 14511, 14512, 14513, 14514, 14516, 14518,
+    14519, 14520, 14521, 14684, 14690, 14695, 14861, 16066, 16093, 16101, 16102, 16103, 16104, 16119, 16120, 16387,
+    218718, 221759, 221833, 221834, 221835, 221836, 221837, 224257, 224259, 224260, 224262, 228619, 243056, 243057,
+    247198, 247206, 247234, 247235, 247248, 247249, 247412, 247432, 255247, 255347, 258668, 265155, 265223, 268677,
+    268864
+}) do EXORCISM_NPCS[id] = true end
+
+local lastGUID, lastFound      -- the last GUID looked up, so each pick doesn't parse it again
+local function exorcismTarget()
+    local kind = call("creature_type", UnitCreatureType, "target")
+    if plainString(kind) then return EXORCISM_TYPES[kind] == true end
+    local guid = targetGUID()
+    if not guid then return false end
+    note("creature_type_id", "used")
+    if guid ~= lastGUID then
+        local unit, id = guid:match("^(%a+)%-[^-]+%-[^-]+%-[^-]+%-[^-]+%-(%d+)%-")
+        lastGUID = guid
+        lastFound = (unit == "Creature" or unit == "Vehicle") and EXORCISM_NPCS[tonumber(id)] == true
+    end
+    return lastFound
+end
+-- Where live_encounters.with_exorcism puts it: "early" before the first of these, "last" at the end.
+local AFTER_EXORCISM = { [STRIKE] = true, [GROUND] = true, [HAMMER] = true }
+local withExorcism = setmetatable({}, { __mode = "k" })   -- priority table -> the same order with Exorcism
+
+local function exorcismOrder(profile, d)
+    local order, place = profile.priority, profile.exorcism
+    if not place or not d.spells[EXORCISM] then return order end
+    if not exorcismTarget() then return order end
+    local cached = withExorcism[order]
+    if cached then return cached end
+    cached = {}
+    local placed = false
+    for _, name in ipairs(order) do
+        if name == EXORCISM then return order end
+        if place == "early" and not placed and AFTER_EXORCISM[name] then
+            cached[#cached + 1], placed = EXORCISM, true
+        end
+        cached[#cached + 1] = name
+    end
+    if not placed then cached[#cached + 1] = EXORCISM end
+    withExorcism[order] = cached
+    return cached
+end
+
+-- Ready: the game's cooldown when it is readable (a global cooldown alone doesn't count); each plain read is kept in
+-- R.readyAt for when the client hides the times in combat. Hidden times fall back on the later of that and the
+-- spellbook cooldown timed from the last cast seen. isActive and isOnGCD stay plain in combat (13 December 2026):
+-- a spell the client says is not cooling down is ready, and one cooling down outside the global cooldown with no
+-- known end (cast before a /reload whose timers weren't saved) is checked again a second later.
 local function cooldownEnd(name, rule, now)
     local cd = call("cooldown", C_Spell and C_Spell.GetSpellCooldown, rule.spell_id)
     if type(cd) == "table" then
-        if secret(cd.startTime) or secret(cd.duration) then note("cooldown_fields", "secret")
-        elseif type(cd.startTime) == "number" and type(cd.duration) == "number" then
+        local start, length = cd.startTime, cd.duration
+        if secret(start) or secret(length) then note("cooldown_fields", "secret")
+        elseif type(start) == "number" and type(length) == "number" then
             note("cooldown_fields", "plain")
-            if cd.duration <= 1.5 then return 0 end
-            return cd.startTime + cd.duration
+            if length <= 1.5 then return 0 end
+            R.readyAt[name] = start + length
+            return start + length
         else note("cooldown_fields", "missing") end
     end
     local last = R.casts[name]
-    return last and last + (rule.cooldown or 0) or 0
+    local ready = last and last + (rule.cooldown or 0) or 0
+    local kept = R.readyAt[name]
+    if kept and kept > ready then ready = kept end
+    if type(cd) == "table" then
+        local active, gcd = cd.isActive, cd.isOnGCD
+        if secret(active) then active = nil end
+        if secret(gcd) then gcd = nil end
+        if active == false then return 0 end
+        if active == true and gcd == false and ready <= now + 0.1 then return now + 1 end
+    end
+    return ready
 end
+L.cooldownEnd = cooldownEnd
 
 local function onCooldown(name, rule, now)
     local cache = R.cooldowns
@@ -104,12 +184,21 @@ local function coveredPair(d, first, second, keep)
     return true
 end
 
-local function hasTarget()
+local function hasTarget(preview)
+    -- Preview needs positive existence and hostility readings. A hidden answer
+    -- alone does not rule out an enemy for the active combat advice.
+    if R.refreshTarget ~= nil then
+        if preview then return R.refreshPreview end
+        return R.refreshTarget
+    end
     local exists = call("target", UnitExists, "target")
-    if exists == false then return false end
-    local enemy = call("target", UnitCanAttack, "player", "target")
-    if enemy == false then return false end
-    return call("target_dead", UnitIsDead, "target") ~= true
+    local enemy = exists ~= false and call("target", UnitCanAttack, "player", "target")
+    local dead = enemy ~= false and call("target_dead", UnitIsDead, "target")
+    local allowed = enemy ~= false and dead ~= true
+    local confirmed = exists == true and enemy == true and not dead
+    if R.cooldowns then R.refreshTarget, R.refreshPreview = allowed, confirmed end
+    if preview then return confirmed end
+    return allowed, exists, dead == false and enemy ~= false
 end
 
 local function scoreDeath(p, now, guid)
@@ -262,9 +351,44 @@ function R.pressure(now)
     return group.mode
 end
 
+-- seal_planner.grid writes LIVE_BANDS (10% to 100%) and LIVE_SECONDS (5 to 70),
+-- without Fury first. Verify the layout once before using positions in the PC table.
+local gridRows, orderedGrid
+local sealCodes = { F = "Fury", C = "Crusader", W = "Wisdom", H = "Hold", L = "Late" }
+local function orderedSeals(rows)
+    if #rows ~= 280 then return false end
+    for i = 1, 280 do
+        local row, index = rows[i], i - 1
+        if not row or row.up ~= (index >= 140) or row.mana ~= (math.floor(index / 14) % 10 + 1) * 10
+            or row.seconds ~= (index % 14 + 1) * 5 then return false end
+    end
+    return true
+end
+
 -- Bound both axes using only simulations with the current Fury state. An exact
 -- coordinate is its own lower and upper bound, so it needs no adjacent sample.
 local function sealPlan(rows, up, pct, left)
+    local packed = type(rows) == "string"
+    if not packed and rows ~= gridRows then gridRows, orderedGrid = rows, orderedSeals(rows) end
+    if packed or orderedGrid then
+        if not (pct >= 10 and pct <= 100 and left >= 5 and left <= 70) then return end
+        local offset = up and 140 or 0
+        local low = offset + (math.floor(pct / 10) - 1) * 14
+        local high = offset + (math.ceil(pct / 10) - 1) * 14
+        local short, long = math.floor(left / 5), math.ceil(left / 5)
+        if packed then
+            if #rows ~= 280 then return end
+            local code = string.sub(rows, low + short, low + short)
+            if code == string.sub(rows, low + long, low + long) and code == string.sub(rows, high + short, high + short)
+                and code == string.sub(rows, high + long, high + long) then return sealCodes[code] end
+            return
+        end
+        local plan = rows[low + short].plan
+        if plan and rows[low + long].plan == plan and rows[high + short].plan == plan
+            and rows[high + long].plan == plan then return plan end
+        return
+    end
+    -- Older exports can be sparse or in a different order.
     local low, high, short, long
     for _, row in ipairs(rows) do
         if row.up == up then
@@ -300,9 +424,12 @@ function R.canCrusade(d)
     return row and plainNumber(row.seconds) and row.seconds >= 15
 end
 
-local function sealOrder(d, now, seal, debuff, left, mana)
+local function sealOrder(d, now, seal, debuff, left, mana, boss)
     local p = R.pull
-    if not p or p.attackers ~= 1 or not mana or not d.seal_rows or #d.seal_rows == 0 then return end
+    if not p or p.attackers ~= 1 or not mana then return end
+    local rows = d.seal_rows
+    if d.seal_grids then rows = d.seal_grids[boss and "Single boss" or "1 attacker"] end
+    if not rows or #rows == 0 then return end
     local guid = targetGUID()
     local hold = p.holding
     local holding = hold and hold.guid == guid and seal == WISDOM and debuff == WISDOM
@@ -321,7 +448,7 @@ local function sealOrder(d, now, seal, debuff, left, mana)
         if R.left and not R.history then hold.at, hold.ends = now, now + left end
     elseif tanking and left >= 5 and not debuff and (not seal or seal == FURY)
         and not (p.setupJudged and p.setupJudged[guid]) then
-        local best = sealPlan(d.seal_rows, seal == FURY, pct, left)
+        local best = sealPlan(rows, seal == FURY, pct, left)
         local candidate = best == "Crusader" and left >= 15 and R.canCrusade(d) and CRUSADER or
             ((best == "Wisdom" or best == "Hold" or (best == "Late" and seal == FURY and pct <= 30 and left >= 15)) and WISDOM)
         local rule = candidate and d.spells[candidate]
@@ -539,7 +666,7 @@ end
 
 -- R.pick's working state. It is kept here, not in locals of R.pick, so that `choose` and `affordable` are built
 -- once: as closures inside R.pick they were made again on every refresh. R.pick sets all of it before use.
-local pkProfile, pkD, pkNow, pkCasts
+local pkProfile, pkD, pkNow, pkCasts, pkPriority
 local pkMana, pkSeal, pkDebuff, pkTarget, pkDesired, pkUrgent
 local pkUsed, nextNames = {}, {}
 
@@ -550,7 +677,7 @@ end
 -- The first ability of the profile's priority that can be cast now. `paired` asks for a second cast beside
 -- `first`: "global" one that spends the global cooldown, "off" a Judgement that does not.
 local function choose(preview, paired, keep, first)
-    for _, name in ipairs(pkProfile.priority) do
+    for _, name in ipairs(pkPriority) do
         local rule = pkD.spells[name]
         local skip = pkUsed[name] or not rule or (not pkTarget and NEEDS_TARGET[name])
         if name == CRUSADER and not R.canCrusade(pkD) then skip = true end
@@ -621,6 +748,7 @@ function R.pick(profile, d, now)
     R.left = pkTarget and R.lifetime(now) or nil
     R.mode = pkTarget and R.pressure(now) or nil
     pkUrgent = R.mode == "Build threat" or R.mode == "Recover threat"
+    local boss = profile.kind == "boss"
     if pkTarget then profile = advise(d, profile, now, pkMana, pkUrgent) end
     -- Before the pull the first cast is the seal: Judgement needs one, and the enemy is not yet in Consecration's
     -- range. The profile's first seal is the one its order was searched with.
@@ -636,7 +764,9 @@ function R.pick(profile, d, now)
     local hold
     pkDesired = nil
     if R.pull then R.pull.holdHint = nil end
-    if pkTarget then pkDesired, hold = sealOrder(d, now, pkSeal, pkDebuff, not R.history and R.left or nil, pkMana) end
+    if pkTarget then
+        pkDesired, hold = sealOrder(d, now, pkSeal, pkDebuff, not R.history and R.left or nil, pkMana, boss)
+    end
     if pkTarget and R.pull and not pkMana and not pkDesired and not pkUrgent then
         pkDesired = hiddenManaSeal(d, pkSeal, pkDebuff)
         if pkDesired then R.reason = "Low mana: Wisdom, then Judgement" end
@@ -691,6 +821,7 @@ function R.pick(profile, d, now)
     if not forced and pkDesired == FURY and pkSeal and pkSeal ~= FURY and pkSeal == pkDebuff and d.spells[FURY]
         and affordable(d.spells[FURY]) then return FURY end
     pkProfile, pkD, pkNow, pkCasts = profile, d, now, c
+    pkPriority = pkTarget and exorcismOrder(profile, d) or profile.priority
     for name in pairs(pkUsed) do pkUsed[name] = nil end
     local pick, rule
     if forced then pick, rule = forced, d.spells[forced] else pick, rule = choose(false) end

@@ -14,8 +14,9 @@ on itself:
   hit            the smallest value whose predicted white misses come closest to the counted ones
   crit           share of white swings that crit, less the model's level term
   block value    the commonest amount a partial block took off
-  weapon         the range of the landed white swings before armor; the swing time from the gaps between swings
-  costs          0.9 of the log's cast cost (Benediction 5/5 in every record), Hammer of Wrath the whole cost
+  weapon         white swing range before armor, with intervals grouped by main hand and level
+  costs          price the recorded rank first, then use other pulls for missing or ambiguous costs
+  passive mana   small gains inside the five-second rule in nearby pulls, separate from Mana Well
   Retribution    mean damage per hit less the model's spell power term
 
 Ability damage comes from ability_formulas with the ranks a character of that level has learned (or the highest
@@ -52,9 +53,20 @@ import pull_sim as ps
 from pull_rules import GRAVE_DAMAGE, LEVEL_CRIT_PER_POINT
 from forever_prot_weights_model import ENEMY_CRIT_LEVEL, enemy_crit
 
-# The log's attack power runs 209 above the game's: every export's log_attack_power_offset from 8 to 13 December
-# (13 exports, white swings and snapshots agree).
+# The 13 exports from 8 to 13 December measured 209 with Sacrificial Sword.
+# Applying that difference to unidentified and earlier weapons is an assumption.
 AP_OFFSET = 209
+# Native main-hand slot 16. Each comment gives adjacent gaps within 30 ms
+# of base speed and of base speed / 1.15 across 1,216 historical pulls.
+WEAPON_SECONDS = {
+    15445: 2.9,   # 567 and 2
+    271216: 2.6,  # 2,709 and 592
+    15213: 2.4,   # 570 and 619
+    17039: 2.4,   # 5 and 721, inferred from the hasted interval
+    10823: 2.2,   # 1,528 and 1,575
+    279886: 1.9,  # 2,488 and 848, confirmed by snapshot 188
+    17719: 2.2,   # 27 and 0, confirmed by snapshot 192
+}
 # Class tuning of 4 December (config/constants.yaml patches): Seal of Fury, Judgement of Fury and Holy Shield did
 # about 18% more ("about 18% lower" after it), Righteous Fury added 33% to all threat (80% after), Improved
 # Righteous Fury took 3% a rank (4% after). Light's Fury held 0.435 of each seal hit (median of 1,039 grants in
@@ -73,6 +85,14 @@ HIT_STEPS = [h / 2 for h in range(0, 21)]
 # Benediction 5/5 ("Reduces the Mana cost of all instant cast spells and abilities by 10%") in every
 # COMBATANT_INFO from 7 November on; the log's cost field is before it (Zul'Farrak: 320 listed, 288 paid).
 BENEDICTION = 0.9
+# Benediction applies to instant casts. These spells' isolated debits agree
+# with rounding to even at half mana. See the archive cost comparison.
+DISCOUNTED = frozenset({ps.FURY, ps.CRUSADER, ps.WISDOM, ps.STRIKE, ps.SHIELD, ps.GROUND, ps.JUDGE,
+                        ps.JUSTICE, ps.BULWARK, "Exorcism", "Seal of Righteousness", "Purify", "Righteous Fury"})
+CAST_TIME = frozenset({ps.HAMMER, ps.HOLY_LIGHT, ps.FLASH, "Turn Undead"})
+# Cleanse and Blessing of Wisdom have different discounts. Use only observed
+# (spell ID, native cost) pairs from the level 49 and 50 spellbooks and logs.
+BOOK_COSTS = {(4987, 98): 79, (4987, 101): 82, (19850, 45): 33, (19853, 90): 66}
 MIN_GROUP = 6                       # pulls a level needs in one log to be measured
 MIN_RET_HITS = 30
 # Talents whose effect the simulator takes from TALENTS, one value per rank: Redoubt's 6% block a rank (30% at
@@ -197,7 +217,7 @@ def measure(pulls, level, dual=frozenset()):
         n_all = sum(sum(c.values()) for c in outcomes)
         if mob is not None:
             weights.append((mob, swings))
-            crits.append((mob, sum(c.get("crit", 0) for c in outcomes)))
+            crits.append((mob, sum(c.get("crit", 0) + c.get("crit_absorbed", 0) for c in outcomes)))
             own.append((mob, sum(lp["outgoing_white"]["outcomes"].values()),
                         lp["outgoing_white"]["outcomes"].get("miss", 0)))
             for a in known:
@@ -266,14 +286,55 @@ def measure(pulls, level, dual=frozenset()):
     return out
 
 
+# The smallest recurring Mana Well tick was 15 mana (15 November). Ten
+# separates it from small gains during the five-second rule by judgement.
+WELL_STEP = 10
+PASSIVE_NEIGHBORS = 3  # pulls on either side, within a log and level. See parser validation.
+
+
+def passive_sample(trace, five_seconds):
+    """Continuous mana and eligible seconds inside the five-second rule.
+
+    The last second can include Spirit income (see Spirit regeneration timing).
+    Exclude both endpoints of a logged gain because native readings at the
+    same time can precede or follow it. Keep intervals with zero income.
+    """
+    readings = trace["mana_readings"]
+    gains = {e["t"] for e in trace["mana_changes"]}
+    last = trace["carry_in"]["last_spend"]
+    mana = seconds = 0.0
+    for a, b in zip(readings, readings[1:]):
+        if a["player_cast"]:
+            if a.get("native_cost"):
+                last = a["t"]
+            continue
+        if last is None or b["t"] > last + five_seconds - 1 or b["t"] <= a["t"]:
+            continue
+        if a["mana_max"] != b["mana_max"] or b["mana"] >= b["mana_max"]:
+            continue
+        delta = b["mana"] - a["mana"]
+        if 0 <= delta < WELL_STEP and not any(a["t"] <= t <= b["t"] for t in gains):
+            mana += delta
+            seconds += b["t"] - a["t"]
+    return mana, seconds
+
+
+def passive_mp5(samples, index):
+    """Leave the measured pull out. Adjacent pulls can share gear and buffs."""
+    near = samples[max(0, index - PASSIVE_NEIGHBORS):index] + samples[index + 1:index + PASSIVE_NEIGHBORS + 1]
+    seconds = sum(t for _, t in near)
+    # Require one five-second interval of total exposure before estimating MP5.
+    return 5 * sum(amount for amount, _ in near) / seconds if seconds >= 5 else 0.0
+
+
 def mana_well(conditions):
     """Mana per five seconds of the camp's Mana Well, from rotation_conditions results of other pulls: the
-    commonest passive gain of 5 or more inside the five-second rule, when it and the gains within 1 of it occur 10
+    commonest gain at least WELL_STEP inside the five-second rule, when it and the gains within 1 of it occur 10
     or more times (the tooltip's 29 was read at levels 47-49; the 24 November log shows 20-21 at 36-39). Their
     mean, or None."""
     steps = Counter()
     for c in conditions:
-        steps.update({k: v for k, v in c["regen"]["inside"]["positive_steps"].items() if k >= 5})
+        steps.update({k: v for k, v in c["regen"]["inside"]["positive_steps"].items() if k >= WELL_STEP})
     if not steps:
         return None
     k = steps.most_common(1)[0][0]
@@ -293,13 +354,38 @@ def white_range(pulls):
     return xs[0] - pad, xs[-1] + pad
 
 
+def main_hand(record):
+    items = record.get("items") or ()
+    return items[15] if len(items) >= 16 else None
+
+
+def swing_gaps(trace):
+    """Exclude simultaneous extra attacks and long breaks in melee."""
+    times = sorted(e["t"] for e in trace["melee"] if e.get("event", "").startswith("SWING"))
+    return [b - a for a, b in zip(times, times[1:]) if 0.8 < b - a < 5]
+
+
 def swing_seconds(traces):
     """Median gap between your consecutive white swings of 0.8 to 5 s, or None under 10 gaps."""
-    gaps = []
-    for trace in traces:
-        times = sorted(e["t"] for e in trace["melee"] if e.get("event", "").startswith("SWING"))
-        gaps += [b - a for a, b in zip(times, times[1:]) if 0.8 < b - a < 5]
+    gaps = [gap for trace in traces for gap in swing_gaps(trace)]
     return statistics.median(gaps) if len(gaps) >= 10 else None
+
+
+def weapon_timing(item, interval, gaps=()):
+    """Return base and effective seconds. An unknown weapon supplies no evidence for spell haste."""
+    base = WEAPON_SECONDS.get(item)
+    if base is None:
+        return interval, interval
+    # A 30 ms tolerance is a judgement for timestamp noise. Only the
+    # 15% haste of Warchief's Blessing has a measured GCD reduction.
+    hasted = base / 1.15
+    # Two matching gaps is a judgement. A single parry can shorten an
+    # interval. Use the group median when the pull is short or ambiguous.
+    plain = sum(abs(g - base) <= .030 for g in gaps)
+    fast = sum(abs(g - hasted) <= .030 for g in gaps)
+    if max(plain, fast) >= 2 and plain != fast:
+        return base, hasted if fast > plain else base
+    return base, hasted if interval and abs(interval - hasted) <= .030 else base
 
 
 def native_costs(pulls):
@@ -312,6 +398,28 @@ def native_costs(pulls):
                 listed[name].append(c["cost"] / c["n"])
     return {name: round(statistics.median(v) * (1.0 if name == ps.HAMMER else BENEDICTION))
             for name, v in listed.items()}
+
+
+def recorded_prices(setup, trace, casts):
+    """A native cost describes the spell cast, even if the player leveled
+    between COMBATANT_INFO records. Separate Consecration ranks already
+    have separate simulation names. Leave ambiguous names at the sheet price."""
+    prices = defaultdict(set)
+    for event, (_, name, _) in zip(trace["casts"], casts, strict=True):
+        native = event.get("native_cost")
+        if not native or name not in setup.spells:
+            continue
+        cost = BOOK_COSTS.get((event.get("spell_id"), native))
+        if event["name"] in DISCOUNTED:
+            cost = round(native * BENEDICTION)
+        elif event["name"] in CAST_TIME:
+            cost = native
+        prices[name].add(cost)
+    spells = dict(setup.spells)
+    for name, values in prices.items():
+        if len(values) == 1 and None not in values:
+            spells[name] = replace(spells[name], cost=next(iter(values)))
+    return replace(setup, spells=spells)
 
 
 def sheet_snapshot(template, level, cast_ids, spirit_mps, casting_mps):
@@ -411,7 +519,10 @@ def pull_setup(template, ch, m, ranks, trace, cond, lp, speed, dual):
     fight = dict(ch.fight, N_MOBS=max(1, len(trace["targets"])))
     if levels:
         fight["MOB_LVL"] = Counter(levels).most_common(1)[0][0]
-    base, _ = replay.setup_for(ch, fight, True)
+    base = replay.event_setup(ch, fight)
+    raw_speed, speed = weapon_timing(main_hand(lp["_record"]), speed, swing_gaps(trace))
+    if raw_speed:
+        base = replace(base, char=dict(base.char, W_SPEED=raw_speed))
     values = dict(base.values)
     talents = talent_values(ranks, template.reckoning_block)
     if m["block_value"]:
@@ -438,11 +549,11 @@ def pull_setup(template, ch, m, ranks, trace, cond, lp, speed, dual):
                    grave_damage=GRAVE_DAMAGE_BEFORE if lp["start"] < GRAVE_BEFORE else GRAVE_DAMAGE)
     consts = template.consts
     setup, encounter, start, casts, _ = replay.recorded_pull(
-        trace, cond, base, replay.ground_ids(ch, base), 0.0,
+        trace, cond, base, replay.ground_ids(ch, base), cond.get("passive_mp5", 0.0),
         attack_power=lp["me_at_start"]["ap"] - AP_OFFSET, ap_per_dps=consts["conversions"]["AP_PER_DPS"],
         white_bases=lp["outgoing_white"].get("bases") or (), swing_seconds=speed,
         behind_share=fight.get("BEHIND") or 0.0, dual_wield=dual)
-    return setup, encounter, start, casts
+    return recorded_prices(setup, trace, casts), encounter, start, casts
 
 
 def group_rows(template, path, level, group, sessions, runs, seed=0, row_for=None):
@@ -461,24 +572,31 @@ def group_rows(template, path, level, group, sessions, runs, seed=0, row_for=Non
     record = group[0]["_record"]
     first, _, _ = template.character(level, record, group, cast_ids, dual)
     traces = observations.extract_timelines(pairs, consts, [str(path)], spellbook_snapshots=[first.snap])
-    speed = swing_seconds([traces[s["log"], s["index"]] for s, _ in pairs])
+    weapon_traces = defaultdict(list)
+    for s, lp in pairs:
+        weapon_traces[main_hand(lp["_record"])].append(traces[s["log"], s["index"]])
+    speeds = {item: swing_seconds(group_traces) for item, group_traces in weapon_traces.items()}
     conds = {lp["index"]: rotation_conditions.conditions(traces[s["log"], s["index"]], s, lp, first.snap, consts,
                                                          addon_pulls=[], buff_info=template.db.get("buff_info", {}))
              for s, lp in pairs}
+    samples = [passive_sample(traces[s["log"], s["index"]], consts["pulls"]["five_second_rule_s"])
+               for s, _ in pairs]
     rows, past = [], defaultdict(Counter)
-    for saved, lp in pairs:
+    for i, (saved, lp) in enumerate(pairs):
         trace = traces[saved["log"], saved["index"]]
         cond = dict(conds[lp["index"]])
         if cond["start_mana"] is None or not trace["targets"]:
             continue
         others = [o for o in group if o is not lp]
         ch, m, ranks = template.character(level, lp["_record"], others, cast_ids, dual)
+        cond["passive_mp5"] = passive_mp5(samples, i)
         well = mana_well([conds[o["index"]] for o in others])
         steps = cond["regen"]["inside"]["positive_steps"]
         if not cond["camp_mp5"] and well and any(steps.get(k) for k in range(round(well) - 1, round(well) + 2)):
             # rotation_conditions credits the Mana Well when its tooltip's amount shows; at other levels the
             # amount is the session's recurring tick.
             cond.update(camp_mana_per_second=well / 5, camp_mp5=well)
+        speed = speeds[main_hand(lp["_record"])]
         setup, encounter, start, casts = pull_setup(template, ch, m, ranks, trace, cond, lp, speed, dual)
         if trace["start"] >= rotation_cumulative.FURY_TUNING:
             # As prepared_pulls: an enemy's Light's Fury share comes from earlier pulls in the zone at its level.

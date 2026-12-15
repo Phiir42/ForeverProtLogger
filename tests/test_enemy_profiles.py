@@ -107,6 +107,13 @@ def unit(session, npc, level, landed, gaps=(), rolls=None, contact=10.0, schools
 
 
 class KindProfiles(unittest.TestCase):
+    def test_swing_mix_weights_attempts_separately_from_raw_damage(self):
+        boss = dict(raw=300, rolls=10, kind=dict(swing_school=8))
+        add = dict(raw=100, rolls=20)
+        mix = ep.swing_mix([(1, dict(enemies=[boss])), (.5, dict(enemies=[add]))])
+        self.assertEqual(mix, dict(physical=.5, pulls=2, samples=30, damage={"NATURE": .75}))
+        self.assertIsNone(ep.swing_mix([(1, dict(enemies=[add]))]))
+
     def test_scan_log_reads_swings_spells_and_deaths(self):
         import os
         import tempfile
@@ -127,6 +134,7 @@ class KindProfiles(unittest.TestCase):
         rows = {r["npc"]: r for r in ep.unit_rows(again)}
         self.assertEqual(rows[1001]["rolls"], 4)                 # the immune swing rolled nothing
         self.assertEqual(rows[1001]["landed"], [100, 110])       # crits are left out of hit size
+        self.assertEqual(rows[1001]["swing_schools"], [1])
         self.assertEqual(rows[1002]["schools"], {"1": [1, 40]})
 
     def test_a_kind_with_few_hits_stays_near_the_level_curve(self):
@@ -157,6 +165,7 @@ class KindProfiles(unittest.TestCase):
 
     def test_mark_sets_the_kind(self):
         rows = [unit("a", 1, 30, [200] * 30, gaps=[1.5] * 30)] + [unit("a", 2, 30, [100] * 30)]
+        rows[0]["swing_schools"] = [64]
         kinds = ep.kind_profiles(rows)
         history = sessions(a=dict(Wolf=(1, 100, 6), Other=(77, 100, 6)))
         for enemy in history["a"]["rows"][0]["enemies"]:
@@ -164,6 +173,11 @@ class KindProfiles(unittest.TestCase):
         ep.mark(history, kinds=kinds)
         wolf, other = history["a"]["rows"][0]["enemies"]
         self.assertEqual(wolf["kind"]["speed"], 1.5)
+        self.assertEqual(wolf["kind"]["swing_school"], 64)
+        self.assertEqual(other["kind"]["swing_school"], 1)
+        rows.append(dict(rows[0], session="b", swing_schools=[1]))
+        self.assertEqual(ep.kind_profiles(rows)["kinds"]["1"]["swing_school"], 1)
+        self.assertEqual(ep.kind_profiles(rows, skip={"b"})["kinds"]["1"]["swing_school"], 64)
         self.assertAlmostEqual(wolf["kind"]["hit"], ep.hit_at(kinds, 1, 30))
         self.assertEqual(other["kind"]["speed"], kinds["speed"])
 

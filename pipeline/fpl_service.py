@@ -1,13 +1,12 @@
 """Keep the background refresh running and this checkout current, with nobody at the PC.
 
 The scheduled task from tools/install-refresh-task.ps1 starts this script at Windows logon. It runs
-`fpl_refresh.py --watch` as a child process and starts it again if it stops. While the game is closed it fetches
-the checkout's upstream branch every CHECK_S seconds and once right after the game exits. A fast-forward that
-passes FAST_TESTS is kept; a failing one is undone and that commit is not tried again. When the installed addon
-differs from the checkout's, tools/deploy.ps1 copies it. After a code change the watcher restarts on the new code,
-and because its saved state names the code revision (fpl_refresh.code_revision) it rebuilds the tables from the
-current save. Nothing here runs while the game is open, so the game never loads half an update, and new addon
-files reach the game at its next launch.
+`fpl_refresh.py --watch` as a child process and starts it again if it stops. Every CHECK_S seconds it fetches the
+checkout's upstream branch. A fast-forward that passes FAST_TESTS is kept; a failing one is undone and that commit is
+not tried again. When the installed addon differs from the checkout's, tools/deploy.ps1 copies it, also while the
+game runs: the client reads the addon's files, its .toc included, at each /reload, so the next /reload loads the
+update. After a code change the watcher restarts on the new code, and because its saved state names the code
+revision (fpl_refresh.code_revision) it rebuilds the tables from the current save.
 
 The process and its children run below normal priority. Events go to inputs/auto/service.log and the latest
 update attempt to inputs/auto/last-update.md.
@@ -31,13 +30,12 @@ WORK = ROOT / "inputs" / "auto"
 PY = re.sub(r"pythonw(\.exe)?$", r"python\1", sys.executable)   # child output goes to a file; pythonw has none
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 BELOW_NORMAL = 0x4000            # BELOW_NORMAL_PRIORITY_CLASS; child processes inherit it
-LOOP_S = 30                      # seconds between looks at the game and the watcher
-CHECK_S = 600                    # seconds between fetches while the game is closed
+LOOP_S = 30                      # seconds between looks at the watcher
+CHECK_S = 300                    # seconds between fetches of the upstream branch
 FETCH_TIMEOUT_S = 300
 TEST_TIMEOUT_S = 900
+LOCK_WAIT_S = 60                 # seconds to wait for the lock after stopping the watcher's build
 LOG_BYTES = 256 * 1024           # service.log and watcher.log are cut to their newest half past this size
-# The game's processes are Wow*.exe (the client and its voice proxy).
-GAME = re.compile(r"^wow.*\.exe$", re.IGNORECASE)
 # The tests an update must pass on this PC: the refresh, the table loader, deploy.ps1 and the addon in the mock.
 # They take about 35 s; the full suite runs on GitHub for every pull request.
 FAST_TESTS = ("tests.test_fpl_refresh", "tests.test_fpl_refresh_reliability", "tests.test_score_pipeline",
@@ -78,24 +76,6 @@ def lower_priority():
             os.nice(5)
         except OSError:
             pass
-
-
-def game_running():
-    """True when a Wow*.exe process is running. An unreadable process list counts as running, so no update
-    happens on a guess."""
-    if os.name != "nt":
-        return False
-    try:
-        out = subprocess.run(["tasklist", "/FO", "CSV", "/NH"], capture_output=True, text=True,
-                             creationflags=NO_WINDOW, timeout=60).stdout
-    except (OSError, subprocess.SubprocessError):
-        return True
-    return game_listed(out)
-
-
-def game_listed(tasklist):
-    """True when `tasklist /FO CSV /NH` output names a Wow*.exe process."""
-    return any(GAME.match(line.split('","')[0].strip('"')) for line in tasklist.splitlines() if line.strip())
 
 
 def git(*args, timeout=120):
@@ -251,38 +231,73 @@ def write_report(report):
 
 def update(dest, state, stop_watcher):
     """One update check under the checkout lock, which also keeps the watcher from starting a build. Calls
-    stop_watcher before the checkout changes, so the next watcher runs the new code. Raises RefreshBusy while a
-    refresh holds the lock."""
-    with checkout_lock(WORK):
-        found = pending()
-        report = []
-        if isinstance(found, str):
-            if state.get("blocked") != found:       # say it once, not every CHECK_S
-                note(f"No update: {found}")
-                state["blocked"] = found
-            found = None
+    stop_watcher before the checkout changes, so the next watcher runs the new code.
+
+    While the watcher holds the lock and a fast-forward is waiting, the watcher's build runs on code the update
+    replaces, and the new watcher builds the tables again, so that build is stopped. Without this the update
+    waits for a moment when no build runs, and a save that comes before each build finishes starts a new build
+    and holds the lock again. Raises RefreshBusy when the lock is still held LOCK_WAIT_S after the watcher stopped
+    (a refresh started by hand), or when no update is waiting."""
+    try:
+        return locked(lambda: checkout_update(dest, state, stop_watcher))
+    except RefreshBusy:
+        found = pending()                       # fetch changes only remote refs and needs no lock
+        if not isinstance(found, tuple) or found[1] == state.get("rejected"):
+            raise
+    note(f"Stopping the watcher's build to update to {found[1][:7]}.")
+    stop_watcher()
+    return locked(lambda: checkout_update(dest, state, stop_watcher), LOCK_WAIT_S)
+
+
+def locked(action, wait_s=0):
+    """action() under the checkout lock, trying again every 2 s for up to wait_s seconds while it is held."""
+    deadline = time.monotonic() + wait_s
+    while True:
+        lock = checkout_lock(WORK)
+        try:
+            lock.__enter__()
+        except RefreshBusy:
+            if time.monotonic() >= deadline:
+                raise
+            time.sleep(2)
+            continue
+        try:
+            return action()
+        finally:
+            lock.__exit__(None, None, None)
+
+
+def checkout_update(dest, state, stop_watcher):
+    """The body of update, run while this process holds the checkout lock."""
+    found = pending()
+    report = []
+    if isinstance(found, str):
+        if state.get("blocked") != found:       # say it once, not every CHECK_S
+            note(f"No update: {found}")
+            state["blocked"] = found
+        found = None
+    else:
+        state.pop("blocked", None)
+    if found and found[1] != state.get("rejected"):
+        head, target = found
+        subject = git("log", "-1", "--format=%s", target).stdout.strip()
+        report.append(f"Updating {head[:7]} -> {target[:7]} ({subject}).")
+        stop_watcher()
+        if apply_update(head, target, report):
+            state.pop("rejected", None)
+            note(f"Updated to {target[:7]}")
         else:
-            state.pop("blocked", None)
-        if found and found[1] != state.get("rejected"):
-            head, target = found
-            subject = git("log", "-1", "--format=%s", target).stdout.strip()
-            report.append(f"Updating {head[:7]} -> {target[:7]} ({subject}).")
-            stop_watcher()
-            if apply_update(head, target, report):
-                state.pop("rejected", None)
-                note(f"Updated to {target[:7]}")
-            else:
-                state["rejected"] = target
-                note(f"Update to {target[:7]} not kept; see last-update.md")
-        differ = addon_differs(dest)
-        if differ:
-            ok, tail = deploy(dest)
-            report.append(f"deploy.ps1 {'copied' if ok else 'failed for'} the addon ({', '.join(differ[:6])}"
-                          f"{' ...' if len(differ) > 6 else ''}): {tail}")
-            note(f"deploy.ps1 {'ok' if ok else 'failed'}: {tail}")
-        if report:
-            write_report(report)
-        save_state(state)
+            state["rejected"] = target
+            note(f"Update to {target[:7]} not kept; see last-update.md")
+    differ = addon_differs(dest)
+    if differ:
+        ok, tail = deploy(dest)
+        report.append(f"deploy.ps1 {'copied' if ok else 'failed for'} the addon ({', '.join(differ[:6])}"
+                      f"{' ...' if len(differ) > 6 else ''}): {tail}")
+        note(f"deploy.ps1 {'ok' if ok else 'failed'}: {tail}")
+    if report:
+        write_report(report)
+    save_state(state)
 
 
 class Watcher:
@@ -310,7 +325,11 @@ class Watcher:
         note(f"Watcher started (process {self.proc.pid}).")
 
     def stop(self):
+        """Stop the watcher with the scripts its build runs. On Windows the venv's python.exe starts the base
+        interpreter as a child, and the build's scripts are that child's children, so the whole tree is ended."""
         if self.proc and self.proc.poll() is None:
+            if os.name == "nt":
+                kill_tree(self.proc.pid)
             self.proc.terminate()
             try:
                 self.proc.wait(30)
@@ -334,6 +353,14 @@ class Watcher:
             self.start()
 
 
+def kill_tree(pid):
+    try:
+        subprocess.run(["taskkill", "/PID", str(pid), "/T", "/F"], capture_output=True, creationflags=NO_WINDOW,
+                       timeout=60)
+    except (OSError, subprocess.SubprocessError):
+        pass
+
+
 def end_stale_watcher():
     """Stop the watcher a previous service started, if it outlived that service, with its child processes."""
     try:
@@ -346,8 +373,7 @@ def end_stale_watcher():
         listed = subprocess.run(["tasklist", "/FI", f"PID eq {pid}", "/FO", "CSV", "/NH"], capture_output=True,
                                 text=True, creationflags=NO_WINDOW, timeout=60).stdout
         if re.match(r'^"pythonw?\.exe"', listed.strip(), re.IGNORECASE):
-            subprocess.run(["taskkill", "/PID", str(pid), "/T", "/F"], capture_output=True,
-                           creationflags=NO_WINDOW, timeout=60)
+            kill_tree(pid)
             note(f"Stopped the previous watcher (process {pid}).")
     except (OSError, subprocess.SubprocessError):
         pass
@@ -361,11 +387,9 @@ def serve(update_code=True):
     state = load_state()
     watcher = Watcher()
     last_check = -CHECK_S
-    was_running = True
     while True:
         now = time.monotonic()
-        running = game_running()
-        if not running and (now - last_check >= CHECK_S or was_running):
+        if now - last_check >= CHECK_S:
             last_check = now
             try:
                 if update_code:
@@ -374,7 +398,6 @@ def serve(update_code=True):
                 last_check = now - CHECK_S + LOOP_S * 4      # look again in two minutes
             except Exception as exc:                         # keep the watcher going after any failure
                 note(f"Update check failed ({type(exc).__name__}): {exc}")
-        was_running = running
         watcher.keep_running(time.monotonic())
         time.sleep(LOOP_S)
 

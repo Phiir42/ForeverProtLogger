@@ -20,6 +20,9 @@ def encounter_inputs(model_module, data, fight_overrides):
         if data.get("_" + key):
             inputs["FIGHT"][key] = data["_" + key]
     for key, value in fight_overrides.items():
+        if key == "swing_mix":
+            inputs["FIGHT"][key] = value
+            continue
         for section in ("FIGHT", "ASSUMPTIONS", "TALENTS"):
             if key in inputs[section]:
                 inputs[section][key] = value
@@ -29,10 +32,10 @@ def encounter_inputs(model_module, data, fight_overrides):
     return inputs
 
 
-def _item_values(model, inputs, pulls, swaps, chars=None, *, general=False):
+def _item_values(model, inputs, pulls, swaps, chars=None, *, general=False, survival=None):
     """Keep only swaps with a finite survival score on every pull."""
     try:
-        return model_modes.swap_values(model, inputs, pulls, swaps, chars, general=general)
+        return model_modes.swap_values(model, inputs, pulls, swaps, chars, general=general, survival=survival)
     except model.SurvivalRateError:
         if len(swaps) <= 1:
             return {}
@@ -43,7 +46,7 @@ def _item_values(model, inputs, pulls, swaps, chars=None, *, general=False):
     for group in (keys[:mid], keys[mid:]):
         batch = {k: swaps[k] for k in group}
         sheets = {k: chars[k] for k in group if chars and k in chars}
-        values.update(_item_values(model, inputs, pulls, batch, sheets, general=general))
+        values.update(_item_values(model, inputs, pulls, batch, sheets, general=general, survival=survival))
     return values
 
 
@@ -68,7 +71,7 @@ def score_profile(model_module, data, fight_overrides, pulls, *, sets_only=False
             continue
         stats = model_modes.with_enchant(worn)
         hit = stats.pop("Hit (1%)", 0)
-        if worn.get("set_id") or worn.get("unscored") or worn.get("enchant_partial") or hit > 0:
+        if worn.get("set_id") or worn.get("unscored") or worn.get("enchant_partial") or worn.get("procs") or hit > 0:
             proxies.append(dict(name=worn["name"], equip_loc=worn.get("equip_loc"), _replacement_slot=worn["slot"],
                                 stats=stats, usable=True))
     candidates = {**items, "bags": [*(items.get("bags") or []), *proxies]}
@@ -83,12 +86,13 @@ def score_profile(model_module, data, fight_overrides, pulls, *, sets_only=False
     for row in evaluated["rows"]:
         slot = row["slot"]
         value = dict(delta=row["delta"], caveats=row["caveats"],
+                     **({"survival": row["survival"]} if row.get("survival") is not None else {}),
                      **({"scenarios": row["scenarios"]} if row.get("scenarios") else {}))
         if row["item"].get("_replacement_slot") is not None:
             replacements[slot] = value
         else:
             rows.append(dict(item=row["item"], slot=slot, equipped=row["old"], where=row["where"], **value))
-    return dict(gear=plan, weights=evaluated["weights"], rows=rows, replacements=replacements,
+    return dict(gear=plan, weights=evaluated["weights"], survival_weights=evaluated.get("survival_weights"), rows=rows, replacements=replacements,
                 weapon_preview=weapon_preview(model_module, data, inputs, pulls),
                 worn=worn_values(model_module, data, inputs, pulls), auras=aura_values(model_module, data, inputs, pulls))
 
@@ -218,17 +222,20 @@ def worn_values(model_module, data, inputs, pulls):
     if not swaps:
         return {}
     removals = {k: v for k, v in swaps.items() if not isinstance(k, str)}
-    vals = _item_values(model_module, inputs, pulls, removals)
+    survival = {}
+    vals = _item_values(model_module, inputs, pulls, removals, survival=survival)
     for key, c1 in chars.items():
         try:
             vals[key] = model_modes.swap_values(model_module, inputs, pulls, {key: swaps[key]}, {key: c1},
-                                                general=False)[key]
+                                                general=False, survival=survival)[key]
         except model_module.SurvivalRateError:
             # If the bare-hands comparison fails, keep the stats-only value when available.
             if key in removals:
                 caveats[key] = ["Weapon damage and speed not counted"
                                 if n == "Damage and speed counted against bare hands" else n for n in caveats[key]]
-    out = {slot: dict(value=-vals[slot], caveats=caveats[slot]) for slot in removals if slot in vals}
+    out = {slot: dict(value=-vals[slot], caveats=caveats[slot],
+                      **({"survival": -survival[slot]} if slot in survival else {}))
+           for slot in removals if slot in vals}
     for label, values in model_modes.stack_values(model_module, inputs, pulls, removals, chars, _item_values):
         for slot, value in values.items():
             if slot in out:

@@ -61,6 +61,29 @@ function Pulls.learnBuffs(where)
     end
 end
 
+-- Poison ticks can extend a native pull past combat and into drinking.
+-- Keep the first readable balance and the first observed drink separately.
+local recovery
+local function recoverySample(drink)
+    if not recovery then return end
+    local elapsed = GetTime() - Pulls.lastStopUp
+    -- One minute covers the observed postcombat intervals. No extra polls.
+    if elapsed > 60 then recovery = nil; return end
+    local mana, cap = U.get(UnitPower, "player", 0), U.get(UnitPowerMax, "player", 0)
+    local valid = type(mana) == "number" and type(cap) == "number" and cap > 0 and mana >= 0 and mana <= cap
+    if not valid and not drink then return end
+    local row = { delay = U.round(elapsed, 3), spell_id = drink }
+    if valid then row.mana, row.cap = mana, cap end
+    local rate = U.get("GetManaRegen")
+    if type(rate) == "number" and rate >= 0 then row.regen = U.round(rate, 3) end
+    if drink then
+        recovery.drink = row
+        recovery = nil
+    else
+        recovery.exit = row
+    end
+end
+
 function Pulls.cacheBuffs()
     if Pulls.cur or Snap.inCombat() then return end
     local sp = U.get("GetSpellBonusDamage", 2)       -- Holy school, confirmed out of combat
@@ -70,6 +93,15 @@ function Pulls.cacheBuffs()
         Pulls.cache, Pulls.cacheMine, Pulls.cacheTime = ids, mine, GetTime()
         local ok, err = pcall(Pulls.learnBuffs, where)
         if not ok then U.error("buff info", err) end
+        if recovery then
+            if GetTime() - Pulls.lastStopUp > 60 then recovery = nil; return end
+            for id, aura in pairs(where) do
+                if aura.name == "Drink" or aura.name == "Refreshment" then
+                    recoverySample(id)
+                    break
+                end
+            end
+        end
     end
 end
 
@@ -81,23 +113,22 @@ local manaState
 
 -- Up to five samples a second read 12 spells each, so these call issecretvalue directly: U.isSecret wraps it
 -- in a pcall, and manaSample already runs under one (tryMana).
-local function hidden(value) return issecretvalue ~= nil and issecretvalue(value) == true end
-
 local function flag(value)
-    if hidden(value) then return "s" end
+    if issecretvalue and issecretvalue(value) then return "s" end
     if type(value) ~= "boolean" then return "?" end
     return value and "1" or "0"
 end
 
 local function manaCost(id)
+    local secret = issecretvalue
     local costs = C_Spell.GetSpellPowerCost(id)
-    if hidden(costs) then return "s" end
+    if secret and secret(costs) then return "s" end
     if type(costs) ~= "table" or #costs ~= 1 then return "?" end
     local c = costs[1]
-    if hidden(c) then return "s" end
+    if secret and secret(c) then return "s" end
     if type(c) ~= "table" then return "?" end
     local kind, cost, least, rate, aura = c.type, c.cost, c.minCost, c.costPerSec, c.requiredAuraID
-    if issecretvalue ~= nil and (hidden(kind) or hidden(cost) or hidden(least) or hidden(rate) or hidden(aura)) then
+    if secret and (secret(kind) or secret(cost) or secret(least) or secret(rate) or secret(aura)) then
         return "s"
     end
     if kind ~= 0 or type(cost) ~= "number" or cost <= 0 or cost ~= least or rate ~= 0 or aura ~= 0 then return "?" end
@@ -111,11 +142,17 @@ local function manaSample(now, reason)
     local m = manaState
     local trace = m.trace
     if #trace.rows >= 240 then trace.capped = true; return end
-    local usableFn = C_Spell.IsSpellUsable
+    local usableFn, secret = C_Spell.IsSpellUsable, issecretvalue
     local count = #manaIDs
     for i = 1, count do
         local ok, can, short = pcall(usableFn, manaIDs[i])
-        manaFlags[i] = ok and flag(can) .. flag(short) or "ee"
+        if not ok then manaFlags[i] = "ee"
+        elseif (not secret or (not secret(can) and not secret(short)))
+            and type(can) == "boolean" and type(short) == "boolean" then
+            manaFlags[i] = can and (short and "11" or "10") or (short and "01" or "00")
+        else
+            manaFlags[i] = flag(can) .. flag(short)
+        end
     end
     local target = flag(UnitExists("target"))
     if target == "0" then target = "n"
@@ -193,6 +230,7 @@ local function observeCreature(p)
 end
 
 function Pulls.start()
+    recovery = nil
     local now, clock, err = Clock.now()
     local p = { schema_version = SCHEMA_VERSION, addon_version = VERSION, start = U.round(now, 3), clock = clock,
                 clock_err = err and U.round(err, 3) or nil,
@@ -270,10 +308,13 @@ function Pulls.stop()
     Pulls.trim()
     Pulls.session = Pulls.session + 1
     Pulls.lastStopUp = GetTime()
+    recovery = p.mana_probe
+    recoverySample()
     if p.in_instance then Pulls.instancePulls = Pulls.instancePulls + 1 end
     if DB.debug then U.dbg(Pulls.describe(p)) end     -- the description is built only for debug output
     local session = Pulls.session
     U.after(0.5, function()
+        if recovery and recovery == p.mana_probe and not recovery.exit then recoverySample() end
         if Pulls.session == session then Pulls.meter(p) end      -- no later pull ended in between
     end, "damage meter")
 end
@@ -450,6 +491,7 @@ Ev.on("PLAYER_EQUIPMENT_CHANGED", function()
     U.debounce("buffcache", 0.5, Pulls.cacheBuffs)
 end)
 Ev.on("PLAYER_ENTERING_WORLD", function()
+    recovery = nil
     Pulls.cache, Pulls.cacheMine, Pulls.cacheTime = nil, nil, nil
     Pulls.cachedSP, Pulls.cachedSPTime = nil, nil
     U.after(1, Pulls.cacheBuffs, "buff cache")

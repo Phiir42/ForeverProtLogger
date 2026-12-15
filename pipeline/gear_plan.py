@@ -201,6 +201,32 @@ def source_text(row):
     return row["source"] + (f" ({row['chance']:.0%})" if row["chance"] else "")
 
 
+def encounter_upgrades(rows, profiles):
+    """Show individual gains omitted by both mean scores without adding them to place totals."""
+    lines = []
+    for row in sorted(rows, key=lambda r: (r["req_level"], r["slot"], r["name"])):
+        if listed(row):
+            continue
+        scores = list(zip(profiles, row["by_profile"], strict=True))
+        gains = [f"{p['label']} {value:+.2f}" for p, value in scores if value is not None and value > LISTED]
+        if not gains:
+            continue
+        gaps = [p["label"] for p, value in scores if value is None]
+        slot = row["slot"] + (" †" if row["set_slot"] else "")
+        source = ", ".join(filter(None, (row["place"], source_text(row))))
+        cells = [row["name"], slot, str(row["req_level"]), fmt(row["score"]), ", ".join(gains),
+                 source, ", ".join(gaps) or "—", " ".join(row["unscored"]) or "—"]
+        lines.append("| " + " | ".join(cell.replace("|", "&#124;") for cell in cells) + " |")
+    if not lines:
+        return []
+    return ["", "## Upgrades for specific encounters", "",
+            f"These items gain more than {LISTED} Stamina equivalents in the fights shown but miss the average "
+            "score cutoff. Check the level and unscored effects before keeping an item. The place totals exclude "
+            "these gains.", "",
+            "| Item | Slot | Level | Average | Encounter and gain | Source | Missing comparisons | Not counted |",
+            "|---|---|---:|---:|---|---|---|---|", *lines]
+
+
 def render(cache, rows, places, source, harder_note=""):
     """The plan as Markdown."""
     profiles = cache["profiles"]
@@ -213,7 +239,7 @@ def render(cache, rows, places, source, harder_note=""):
     out = [f"# Gear plan: {source}", "",
            f"Scored against your gear at level {cache['level']} (snapshot #{cache['snapshot_id']}) with the "
            f"{cache['zone']} encounter profiles. A score is in Stamina equivalents against the worn item it would "
-           f"replace, {sample}. An item is listed when a score is above {LISTED}."]
+           f"replace, {sample}. The place lists require an average above {LISTED} in either comparison."]
     if history:
         out += ["", "Pack profiles use dungeon history weighted toward your level. "
                 "Other profiles use their recorded pull count.", "",
@@ -238,6 +264,7 @@ def render(cache, rows, places, source, harder_note=""):
         for r in sorted(conditional, key=lambda r: (r["req_level"], -r["score"])):
             out.append(f"| {r['name']} | {r['slot']} | {r['req_level']} | {fmt(r['score'])} | "
                        f"{fmt(r['no_stacks'])} | {fmt(r['full_stacks'])} | {r['place']} |")
+    out += encounter_upgrades(rows, profiles)
     out += ["", "## Places compared", "",
             "Each total adds the best item per slot that beats the worn one. \"Usable now\" counts items you can "
             f"equip at level {cache['level']} from places whose level range starts at most {NEAR} levels above you. "

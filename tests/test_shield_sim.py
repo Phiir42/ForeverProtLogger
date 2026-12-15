@@ -1,8 +1,9 @@
-"""Event and report contracts for the two absorb shields and the joint gear search."""
+"""Event and report contracts for absorb shields and the joint gear search."""
 from dataclasses import replace
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import patch
 
 import checkout_paths  # noqa: F401
 import joint_search as search
@@ -32,6 +33,123 @@ class Shields(unittest.TestCase):
         self.assertEqual((r.taken["absorbed"], r.taken["bulwark"], r.taken["other"]), (25, 100, 15))
         self.assertEqual(r.paid, 99)
         self.assertAlmostEqual(r.mana_end, start.mana - r.paid + sum(r.mana_gained.values()))
+
+    def test_special_blocks_spend_charges_without_counting_another_swing(self):
+        hits = [dict(t=1, name="Cleave", school=1, event="SPELL_DAMAGE", target=MOB, blocked=55),
+                dict(t=2, name="Shoot", event="SPELL_MISSED", target=MOB, miss_type="BLOCK"),
+                dict(t=3, name="Bladestorm", event="SPELL_DAMAGE", target=MOB, blocked=40),
+                dict(t=4, name="Strike", event="SPELL_MISSED", target=MOB, miss_type="DODGE")]
+        enc = replace(self.enc, mobs=mobs(guid=MOB, swing_times=()), other_hits=((1, 10),))
+        checked = report.validation_encounter(dict(incoming_damage=hits), enc)
+        self.assertFalse(enc.block_responses)
+        self.assertEqual(checked.block_responses, ((1, 0, True), (2, 0, False)))
+        start = replace(self.start, shield_left=8, shield_charges=3, redoubt_left=5, redoubt_charges=4)
+        self.assertEqual(checked.redoubt_attempts, ((1, 0, True), (4, 0, False)))
+        with patch.object(ps, "REDOUBT_CHANCE", 0):
+            sim = ps.Pull(self.sheet, checked, start)
+        result = sim.run()
+        self.assertEqual((sim.shield_charges, sim.redoubt_charges), (1, 2))
+        self.assertEqual((result.counts["block"], result.counts["swings_in"], result.counts["shield_blocks"]), (0, 0, 2))
+        self.assertEqual((result.taken["other"], result.taken["blocked"], result.counts["refunds"]), (10, 0, 1))
+        self.assertGreater(result.damage_by_source["holy_shield"], 0)
+        self.assertAlmostEqual(result.damage_by_source["shield_spike"], self.sheet.values["SPIKE_DMG"], delta=5)
+
+    def test_special_and_regular_blocks_share_the_reckoning_lockout(self):
+        enc = replace(self.enc, mobs=mobs(swing_times=(2, 2.5), swing_outcomes=("block", "block")),
+                      block_responses=((1, 0, True),))
+        result = one(setup(talents=dict(RECK_BLOCK=1)), enc, self.start)
+        self.assertEqual(result.counts["reckoning"], 2)
+        self.assertEqual(one(setup(talents=dict(RECK_BLOCK=0)), enc, self.start).counts["reckoning"], 0)
+
+    def test_redoubt_rolls_after_a_special_block_and_on_avoided_attacks(self):
+        enc = replace(self.enc, block_responses=((1, 0, True),), redoubt_attempts=((1, 0, True), (2, 0, False)))
+        start = replace(self.start, redoubt_left=6, redoubt_charges=1)
+        with patch.object(ps, "REDOUBT_CHANCE", 1):
+            for any_attack, procs in ((True, 2), (False, 1)):
+                sim = ps.Pull(setup(talents=dict(REDOUBT_ANY_SWING=any_attack)), enc, start)
+                self.assertEqual(sim.run().counts["redoubt"], procs)
+                self.assertEqual(sim.redoubt_charges, ps.REDOUBT_BLOCKS)
+            self.assertEqual(one(setup(talents=dict(REDOUBT=0)), enc, self.start).counts["redoubt"], 0)
+
+    def test_special_and_regular_block_share_refund_cooldown(self):
+        enc = replace(self.enc, mobs=mobs(swing_times=(2, 5), swing_outcomes=("block", "block")),
+                      block_responses=((1, 0, False),))
+        result = one(setup(), enc, replace(self.start, shield_left=2, shield_charges=1))
+        self.assertEqual((result.counts["refunds"], result.counts["block"], result.counts["shield_blocks"]), (2, 2, 1))
+
+    def test_partial_redoubt_at_pull_start(self):
+        t = trace()
+        t["carry_in"]["auras"].append(dict(name="Redoubt", remaining=2.5, charges=1))
+        sheet, enc, start, _, _ = report.recorded_pull(t, CONDITIONS, setup(), {})
+        sim = ps.Pull(sheet, enc, start)
+        self.assertEqual((sim.redoubt_end, sim.redoubt_charges), (2.5, 1))
+
+    def test_missing_spike_requires_an_isolated_absorb_and_complete_window(self):
+        hit = dict(event="SWING_MISSED", miss_type="ABSORB", t=1, target=MOB)
+        t = dict(length=1.12, incoming=[hit], damage=[])
+        self.assertFalse(report.unblocked_absorbs(t, set()))
+        t["damage"].append(dict(t=.3, target=MOB, name="Mithril Shield Spike"))
+        self.assertEqual(report.unblocked_absorbs(t, set()), {0})
+        self.assertFalse(report.unblocked_absorbs(t, {0}))
+        self.assertFalse(report.unblocked_absorbs(dict(t, length=1.119), set()))
+        t["incoming_damage"] = [dict(hit, event="SPELL_MISSED", t=1.12)]
+        self.assertFalse(report.unblocked_absorbs(t, set()))
+
+    def test_unblocked_absorb_preserves_critical_hits(self):
+        sheet = setup(char=dict(LEVEL=50, DEF=200, BLOCK=40))
+        times = tuple(t / 100 for t in range(1, 501))
+        enc = replace(self.enc, mobs=mobs(level=50, swing_times=times, swing_outcomes=("unblocked",) * len(times)))
+        result = one(sheet, enc)
+        self.assertGreater(result.counts["crit"], 0)
+        self.assertEqual(sum(result.counts[k] for k in ("miss", "dodge", "parry", "block")), 0)
+
+    def test_retribution_answers_isolated_melee_abilities_after_absorption(self):
+        def hit(t, name, school=1):
+            return dict(t=t, name=name, school=school, event="SPELL_DAMAGE", target=MOB)
+
+        hits = [hit(1, "Cleave"), hit(2, "Strike"), hit(3, "Shoot"), hit(4, "Holy Strike", 2),
+                hit(5, "Cleave"), hit(5, "Fire", 4), hit(6, "Strike", 4)]
+        enc = replace(self.enc, mobs=mobs(guid=MOB, swing_times=()),
+                      other_hits=tuple((i, 10) for i in range(1, 7)))
+        checked = report.validation_encounter(dict(incoming_damage=hits), enc)
+        self.assertEqual(checked.melee_specials, ((1, 0), (2, 0), (4, 0)))
+        sheet = setup(values=dict(RET=True, RET_BASE=20, C_RET=0))
+        for enabled, fight, expected in [(True, checked, 40), (False, checked, 0), (True, enc, 0)]:
+            s = replace(sheet, values=dict(sheet.values, RET=enabled))
+            result = one(s, fight, replace(self.start, lf_pool=15, lf_left=10), casts=[])
+            self.assertEqual(result.damage_by_source["ret_aura"], expected)
+            self.assertEqual(result.taken["other"], 45)
+
+    def test_priest_shield_pool_at_entry_and_spell_damage_before_absorbs(self):
+        shield = (10899, ro.PRIEST_SHIELD, 2)
+        lines = [row(1, "SPELL_AURA_APPLIED", ALLY, ME, spell=shield, suffix=("BUFF", 100)),
+                 row(2, "SPELL_ABSORBED", MOB, ME, suffix=(*unit(ALLY), *shield, 40, 80, "nil")),
+                 row(4, "SPELL_ABSORBED", MOB, ME, spell=(3, "Fire", 4),
+                     suffix=(*unit(ALLY), *shield, 50, 90, "nil")),
+                 row(5, "SPELL_AURA_REMOVED", ALLY, ME, spell=shield, suffix=("BUFF", 0))]
+        saved = dict(log=LOG, index=1, start="2026-12-10T12:00:03.000", zone="Dungeon")
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / LOG
+            path.write_text("\n".join(lines), encoding="utf8")
+            pairs = [(saved, dict(duration_s=5, attackers={MOB: dict(name="Target")}))]
+            t = ro.extract_timelines(pairs, {"character": {"guid": ME}}, [path])[LOG, 1]
+        enc = report.with_priest_shields(t, replace(self.enc, other_hits=((1, 5), (3, 20))))
+        self.assertEqual(enc.priest_shields, ((0, 60, 28),))
+        self.assertEqual(enc.other_hits, ((1, 55), (3, 20)))
+        self.assertFalse(self.enc.priest_shields)
+        r = one(self.sheet, enc, self.start, casts=[])
+        self.assertEqual((r.taken["priest"], r.taken["other"]), (60, 15))
+
+    def test_priest_refresh_replaces_the_pool_and_positive_removal_cancels_it(self):
+        def event(t, kind, pool):
+            return dict(t=t, name=ro.PRIEST_SHIELD, event=kind, pool=pool)
+        t = dict(aura_events=[event(1, "applied", 100), event(3, "refresh", 30), event(5, "removed", 10)])
+        enc = report.with_priest_shields(t, replace(self.enc, other_hits=((2, 40), (4, 20), (6, 100))))
+        start = replace(self.start, lf_pool=15, lf_left=10, bulwark_pool=25, bulwark_left=10)
+        r = one(self.sheet, enc, start, casts=[])
+        self.assertEqual((r.taken["absorbed"], r.taken["priest"], r.taken["bulwark"], r.taken["other"]),
+                         (15, 45, 25, 75))
+        self.assertIs(report.with_priest_shields(dict(priest_spell_absorbs=[(1, 40)]), self.enc), self.enc)
 
     def test_expiry_is_exclusive_and_continuous_damage_splits_at_expiry(self):
         enc = replace(self.enc, other_hits=((7.999, 10), (8, 20)))
@@ -97,7 +215,9 @@ class Shields(unittest.TestCase):
                      suffix=(*unit(ME), 1310927, "Light's Fury", 2, 15, 90, "nil")),
                  row(4, "SPELL_ABSORBED", MOB, ME, spell=(3, "Fire", 4),
                      suffix=(*unit(ME), 1311015, ps.BULWARK, 2, 50, 90, "nil")),
-                 row(5, "SPELL_ABSORBED", MOB, ME, suffix=(*unit(ALLY), 1311015, ps.BULWARK, 2, 90, 90, "nil"))]
+                 row(5, "SPELL_ABSORBED", MOB, ME, suffix=(*unit(ALLY), 1311015, ps.BULWARK, 2, 90, 90, "nil")),
+                 row(6, "SPELL_ABSORBED", MOB, ME, spell=(3, "Fire", 4),
+                     suffix=(*unit(ALLY), 10899, "Power Word: Shield", 2, 20, 90, "nil"))]
         saved = dict(log=LOG, index=1, start="2026-12-10T12:00:03.000", zone="Dungeon")
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / LOG
@@ -107,6 +227,8 @@ class Shields(unittest.TestCase):
         self.assertEqual(t["carry_in"]["auras"][0]["pool"], 60)
         self.assertEqual(ro.other_hits(t), ((1, 65),))
         self.assertEqual([x["amount"] for x in t["absorbs"]], [15, 50])
+        self.assertEqual(t["external_absorbs"], {ps.BULWARK: dict(melee=90, other=0),
+                                                 "Power Word: Shield": dict(melee=0, other=20)})
 
     def test_spell_misses_are_not_damage_and_a_full_absorb_is_restored_once(self):
         t = trace()

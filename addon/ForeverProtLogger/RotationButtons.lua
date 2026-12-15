@@ -342,6 +342,8 @@ local function buttonsByName()
     return map
 end
 
+R.buttonMap = buttonsByName
+
 -- The retail proc highlight: a looping flipbook of the client's "UI-HUD-ActionBar-Proc-Loop-Flipbook" atlas
 -- (6 x 5 frames, one second a loop), drawn 1.4 times the button's size as Blizzard and EllesmereUI draw it.
 -- Nil when the client lacks the atlas or flipbook animations.
@@ -431,7 +433,7 @@ local function hideGlow(g)
 end
 
 -- Outline the buttons holding `name` and clear the rest.
-local ONE, WANT = {}, {}
+local ONE, WANT, EMPTY = {}, {}, {}
 function R.glow(names)
     R.groundMatch, R.blockedKey, R.groundHelp = nil, nil, nil
     if type(names) ~= "table" then ONE[1] = names; names = ONE end
@@ -439,10 +441,12 @@ function R.glow(names)
     local want = WANT
     local ground, modifier, conflict
     for button in pairs(want) do want[button] = nil end
-    if on then
+    -- Read slots before combat and after bar changes. With no requested
+    -- highlights, the next request can check the age of the existing map.
+    if on and (names[1] or not R.bar or R.slots_changed or R.bars_changed) then
         local map = buttonsByName()
         for _, name in ipairs(names) do
-            local list = map[name] or {}
+            local list = map[name] or EMPTY
             -- an aura is valued at the spellbook's rank, and a lower rank doesn't count as running it: only a
             -- button with that rank glows, and none when the bars hold only lower ranks
             local top = AURA_NAMES[name] and R.book and R.book[name] and R.book[name].spell_id

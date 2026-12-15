@@ -1,4 +1,5 @@
 """Summarize saved inventory against the scored swaps and complete sets for a PC gear report."""
+from collections import Counter, defaultdict
 
 
 def _cell(value):
@@ -52,6 +53,81 @@ def _row(item, cache, key_for):
     return "No gain in tested swaps or winning sets", result
 
 
+def contribution_text(cache, inventory, key_for):
+    """Quantify the largest gain per objective only when the variant identifies one saved copy."""
+    def key(item):
+        try:
+            return key_for(item.get("link"))
+        except ValueError:
+            return None
+
+    counts = Counter(key(item) for source in ("bags", "bank") for item in inventory.get(source) or ())
+    counts.update(item["key"] for item in cache.get("equipped", {}).values())
+    groups = defaultdict(list)
+    for row in inventory.get("copies", ()):
+        variant = key(row)
+        if variant and counts[variant] == 1:
+            groups[variant].append(row)
+    labels = {"balanced": " Stamina equivalents", "survival": "% of equipped time to death",
+              "threat": "% of equipped threat", "damage": "% of equipped damage", "mana": " ending mana"}
+    notes = {}
+    for variant, rows in groups.items():
+        # Coverage outranks time to death and cannot be summarized as a percentage.
+        if any(not r["exact"] or r["covered"] for r in rows):
+            continue
+        parts = []
+        for goal, unit in labels.items():
+            gains = [round(r["best"], 9) - round(r["fallback"], 9) for r in rows if r["goal"] == goal]
+            if not gains:
+                continue
+            value = max(gains)
+            if not value:
+                parts.append(f"{goal} tied")
+            else:
+                parts.append(("under 0.01" if value < .01 else f"{value:.2f}") + unit)
+        if parts:
+            notes[variant] = "Best modeled gains over sets without this copy (" + ", ".join(parts) + ")."
+    return notes
+
+
+def copy_lines(copies):
+    if not copies:
+        return []
+    rows = ["", "### Complete sets without one copy", "",
+            "Each row excludes one saved copy from every slot and compares the best tested sets for the same goal. "
+            "The fallback can keep the worn gear. Both scores are changes from worn gear. "
+            "Pulls count the records behind the encounter. Cases count the modeled starting mana and duration pairs. "
+            "Balanced uses Stamina equivalents, mana uses ending mana with at most 5% threat loss, "
+            "and other goals use percent changes. Losses between percentages are percentage points (pp). "
+            "Survival first counts cases where healing and absorbs cover incoming damage, then compares time "
+            "to death on remaining cases. Limited searches can miss alternatives. "
+            "Losses use unrounded scores. Small differences can be below model error. "
+            "A tie can depend on keeping another copy. Do not add losses across items.", "",
+            "| Item | Saved location | Encounter | Pulls | Cases | Search | Goal | With | Without | Loss |",
+            "|---|---|---|---:|---:|---|---|---:|---:|---:|"]
+    for row in sorted(copies, key=lambda r: (r["name"], r["source"], str(r["bag"]), str(r["slot"]), r["goal"])):
+        goal = row["goal"]
+        suffix = "" if goal in ("balanced", "mana") else "%"
+        best, fallback = row["best"], row["fallback"]
+        diff = round(best, 9) - round(fallback, 9)
+        loss = "Tie" if not diff else ("<0.01" if diff < .01 else f"{diff:.2f}") + (" pp" if suffix else "")
+        left, right = f"{best:+.2f}{suffix}", f"{fallback:+.2f}{suffix}"
+        if row["covered"] > row["without"]:
+            left, right = (f"{row[key]} covered" for key in ("covered", "without"))
+            loss = f"{row['covered'] - row['without']} covered"
+        elif row["covered"]:
+            goal = f"survival ({row['covered']} covered)"
+            if row["covered"] == row["samples"]:
+                left = right = "All covered"
+        if not row["swaps"]:
+            right += " (worn)"
+        where = f"{row['source']} {row['bag']}, slot {row['slot']}"
+        values = (row["name"], where, row["label"], row["pulls"], row["samples"], "Full" if row["exact"] else "Limited",
+                  goal, left, right, loss)
+        rows.append("| " + " | ".join(map(_cell, values)) + " |")
+    return rows
+
+
 def lines(cache, inventory, key_for):
     """Keep saved locations separate even when two copies have the same item key."""
     rows = []
@@ -73,4 +149,4 @@ def lines(cache, inventory, key_for):
     if not inventory.get("bags_scanned"):
         notes.append("Bag coverage is unconfirmed.")
     return notes + ["", "| Item | Saved location | Combat use or limitation | Best displayed swap | Other tooltip details |",
-                    "|---|---|---|---|---|", *rows]
+                    "|---|---|---|---|---|", *rows, *copy_lines(inventory.get("copies"))]

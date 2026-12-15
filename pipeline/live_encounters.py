@@ -1,5 +1,6 @@
 """Check live pack priorities and sample gear blocks on the same historical enemies."""
 
+import re
 from dataclasses import replace
 from functools import lru_cache
 
@@ -19,6 +20,15 @@ CONFIRM_RUNS = 40
 # pack pulls, 6 and 4 trials each put the rise in damage taken at 2.1% +/- 0.4% and 2.2% +/- 0.2%
 # (parser validation).
 HAMMER_RUNS = 4
+# Independent seed blocks of HAMMER_RUNS for hammer_check, so the net threat change has a paired standard error.
+# On 80 level 50 boss pulls one block kept Hammer of Wrath at +0.9 net TPS; 30 blocks put the change at
+# -1.5 +/- 0.3 with 4 of 30 blocks above zero (parser validation). Eight blocks are a build time judgement:
+# about a minute more per refresh across the four bands.
+HAMMER_BLOCKS = 8
+# Paired trials per qualifying pull for the aura check, a build time judgement. On the 1, 2-4 and 5+ attacker bands at
+# level 49, 8 trials (two seeds) and 4 trials (a third seed) gave the same pick and Devotion's change in damage taken
+# within 0.1 points (docs/parser-validation.md, "Devotion Aura and Retribution Aura").
+AURA_RUNS = 4
 
 
 def variants(order, reserve, spells):
@@ -64,9 +74,10 @@ def select(rows):
     return next(r for r in tied if r["dps"] >= most * (1 - TOLERANCE))
 
 
-def measure(cases, key, mana_value, runs, seed):
+def measure(cases, key, mana_value, runs, seed, below=None):
     order, reserve = key
     policy = replay.policy_for(order, reserve, cases[0][1][0].spells)
+    policy.below = below or {}
     damage = seconds = threat = spend = dealt = n = 0.
     low = low_var = 0.
     tracked = True
@@ -153,16 +164,233 @@ def hammer_check(full, key, mana_value, seed):
 
     The cast takes a second in which nothing is dodged, parried or blocked and delays the next white swing
     by a swing time. It stays out of an order when it lowers your lowest health by more than two standard errors,
-    when it raises damage taken past the survival tolerance, or when it brings no more threat net of mana: then
-    the order without it is at least as good on every part of the objective."""
+    when it raises damage taken past the survival tolerance, or when its gain in threat net of mana is not more than
+    two paired standard errors above zero over HAMMER_BLOCKS seed blocks: a smaller gain is a tie, and the tie goes
+    to the order without it, which takes less damage."""
     order, reserve = key
     order = tuple(s for s in order if s != ps.HAMMER)
-    without, added = (measure(full, (names, reserve), mana_value, HAMMER_RUNS, seed)
-                      for names in (order, order + (ps.HAMMER,)))
-    return dict(without=without, added=added, pulls=len(full), runs=HAMMER_RUNS,
+    stride = max(1, len(full)) * HAMMER_RUNS
+    blocks = [[measure(full, (names, reserve), mana_value, HAMMER_RUNS, seed + k * stride)
+               for names in (order, order + (ps.HAMMER,))] for k in range(HAMMER_BLOCKS)]
+    without, added = (pooled([b[i] for b in blocks]) for i in (0, 1))
+    gains = [b[1]["value"] - b[0]["value"] for b in blocks]
+    gain = sum(gains) / len(gains)
+    gain_se = (sum((g - gain) ** 2 for g in gains) / (len(gains) - 1) / len(gains)) ** 0.5 if len(gains) > 1 else 0.
+    return dict(without=without, added=added, pulls=len(full), runs=HAMMER_RUNS * HAMMER_BLOCKS,
+                gain=gain, gain_se=gain_se,
                 rejected=(not any(r is added for r in survivors([without, added]))
                           or added["taken"] > without["taken"] * (1 + history.TAKEN_TOLERANCE)
-                          or added["value"] <= without["value"]))
+                          or gain <= 2 * gain_se or gain <= 0))
+
+
+def pooled(rows):
+    """The mean of equally sized measure() rows from different seeds. Lowest health keeps a standard error of the
+    pooled mean."""
+    out = dict(rows[0])
+    for field in ("taken", "seconds", "threat", "value", "spend", "dps"):
+        out[field] = sum(r[field] for r in rows) / len(rows)
+    if all(r.get("lowest") is not None for r in rows):
+        out["lowest"] = sum(r["lowest"] for r in rows) / len(rows)
+        out["lowest_se"] = sum(r["lowest_se"] ** 2 for r in rows) ** 0.5 / len(rows)
+    return out
+
+
+# Where Exorcism can go in an order: before the first of Holy Strike, Consecration and Hammer of Wrath ("early"),
+# so the opener and Holy Shield stay ahead of it, or last. The variants exorcism_comparison.py reported.
+EXORCISM_PLACES = ("early", "last")
+
+
+def with_exorcism(order, place):
+    """The order with Exorcism at a place of EXORCISM_PLACES. The addon (RotationAdvice.lua) inserts it the same way."""
+    order = tuple(n for n in order if n != ps.EXORCISM)
+    if place == "early":
+        i = next((i for i, n in enumerate(order) if n in (ps.STRIKE, ps.GROUND, ps.HAMMER)), len(order))
+        return order[:i] + (ps.EXORCISM,) + order[i:]
+    return order + (ps.EXORCISM,)
+
+
+def exorcism_check(full, key, mana_value, seed, spell):
+    """Exorcism's place in the order when every enemy of the pull is Undead or Demon, on every qualifying pull.
+
+    The objective is the order's own: lowest health first (survivors), then damage taken within the survival
+    tolerance, then threat net of mana, then damage. Exorcism goes in when the order without it takes more damage
+    than TOLERANCE, the replay error, past the least; otherwise only when it adds more than TOLERANCE of net
+    threat, since smaller differences in either measure are inside the model's error."""
+    order, reserve = key
+    typed = [(w, (replace(sheet, spells={**sheet.spells, ps.EXORCISM: spell}),
+                  replace(enc, mobs=tuple(replace(m, creature_type="Undead") for m in enc.mobs)), start))
+             for w, (sheet, enc, start) in full]
+    rows = [measure(typed, (names, reserve), mana_value, HAMMER_RUNS, seed)
+            for names in (tuple(n for n in order if n != ps.EXORCISM),
+                          *(with_exorcism(order, place) for place in EXORCISM_PLACES))]
+    best = exorcism_choice(rows)
+    place = None if best is None else EXORCISM_PLACES[rows.index(best) - 1]
+    return dict(rows=rows, place=place, pulls=len(full), runs=HAMMER_RUNS)
+
+
+def exorcism_choice(rows):
+    """The row with the added ability that exorcism_check or justice_check keeps, or None. rows[0] is the order
+    without it."""
+    without = rows[0]
+    kept = survivors(rows)
+    least = min(r["taken"] for r in kept)
+    added = [r for r in kept if r is not without and r["taken"] <= least * (1 + history.TAKEN_TOLERANCE)]
+    if not added:
+        return None
+    top = max(r["value"] for r in added)
+    tied = [r for r in added if r["value"] >= top - abs(top) * TOLERANCE]
+    most = max(r["dps"] for r in tied)
+    best = next(r for r in tied if r["dps"] >= most * (1 - TOLERANCE))
+    if (without in kept and without["taken"] <= least * (1 + TOLERANCE)
+            and best["value"] <= without["value"] + abs(without["value"]) * TOLERANCE):
+        return None
+    return best
+
+
+# Where Hammer of Justice can go in an order: ahead of everything ("first"), where Exorcism's early place is
+# ("early"), last, or ahead of everything once your health is under LOW_HEALTH ("low"). It goes on your target.
+JUSTICE_PLACES = ("first", "early", "last", "low")
+# The health share under which the addon switches to its survival objective (docs/parser-validation.md, "Auto
+# objective switch thresholds"): the addon can already show a change at this line.
+LOW_HEALTH = 0.50
+
+
+def with_justice(order, place):
+    """The order with Hammer of Justice at a place of JUSTICE_PLACES. The addon (RotationAdvice.lua) inserts it the
+    same way."""
+    order = tuple(n for n in order if n != ps.JUSTICE)
+    if place in ("first", "low"):
+        return (ps.JUSTICE,) + order
+    if place == "early":
+        i = next((i for i, n in enumerate(order) if n in (ps.STRIKE, ps.GROUND, ps.HAMMER, ps.EXORCISM)), len(order))
+        return order[:i] + (ps.JUSTICE,) + order[i:]
+    return order + (ps.JUSTICE,)
+
+
+def justice_check(full, key, mana_value, seed, spell):
+    """Hammer of Justice's place in the order, on every qualifying pull. A stun delays the target's swings, spell
+    hits and heals by its length (pull_sim). The rule is exorcism_check's: it goes in only when the order without
+    it takes more damage than TOLERANCE past the least, or when it adds more than TOLERANCE of net threat."""
+    order, reserve = key
+    order = tuple(n for n in order if n != ps.JUSTICE)
+    stunning = [(w, (replace(sheet, spells={**sheet.spells, ps.JUSTICE: spell}), enc, start))
+                for w, (sheet, enc, start) in full]
+    rows = [measure(stunning, (order, reserve), mana_value, HAMMER_RUNS, seed)]
+    for place in JUSTICE_PLACES:
+        below = {ps.JUSTICE: LOW_HEALTH} if place == "low" else None
+        rows.append(measure(stunning, (with_justice(order, place), reserve), mana_value, HAMMER_RUNS, seed, below))
+    best = exorcism_choice(rows)
+    place = None if best is None else JUSTICE_PLACES[rows.index(best) - 1]
+    return dict(rows=rows, place=place, pulls=len(full), runs=HAMMER_RUNS)
+
+
+# Where Turn Undead can go: ahead of everything, last, or ahead of everything under LOW_HEALTH.
+TURN_PLACES = ("first", "last", "low")
+
+
+def turn_check(full, key, mana_value, seed, spell):
+    """Turn Undead's place in the order when every enemy of the pull is Undead, on every qualifying pull. It goes
+    on the hardest hitting Undead enemy other than your target (pull_sim.turn_target). The rule is
+    exorcism_check's."""
+    order, reserve = key
+    order = tuple(n for n in order if n != ps.TURN)
+    typed = [(w, (replace(sheet, spells={**sheet.spells, ps.TURN: spell}),
+                  replace(enc, mobs=tuple(replace(m, creature_type="Undead") for m in enc.mobs)), start))
+             for w, (sheet, enc, start) in full]
+    rows = [measure(typed, (order, reserve), mana_value, HAMMER_RUNS, seed)]
+    for place in TURN_PLACES:
+        below = {ps.TURN: LOW_HEALTH} if place == "low" else None
+        names = order + (ps.TURN,) if place == "last" else (ps.TURN,) + order
+        rows.append(measure(typed, (names, reserve), mana_value, HAMMER_RUNS, seed, below))
+    best = exorcism_choice(rows)
+    place = None if best is None else TURN_PLACES[rows.index(best) - 1]
+    return dict(rows=rows, place=place, pulls=len(full), runs=HAMMER_RUNS)
+
+
+def turn_spell(ch):
+    """The learned Turn Undead as a pull_sim Spell, or None without its cost, cooldown, cast time or the tooltip's
+    longest fear."""
+    import re
+    rule = (ch.spells or {}).get(ps.TURN) or {}
+    flee = re.search(r"flee for up to (\d+(?:\.\d+)?) sec", rule.get("tooltip") or "")
+    if not (flee and rule.get("mana_cost") and rule.get("cooldown") and rule.get("cast_time") and rule.get("gcd")):
+        return None
+    return ps.Spell(cost=rule["mana_cost"], cooldown=rule["cooldown"], gcd=rule["gcd"], cast_time=rule["cast_time"],
+                    flee_seconds=float(flee.group(1)))
+
+
+def justice_spell(ch):
+    """The learned Hammer of Justice as a pull_sim Spell with its stun, or None when the export lacks its rank's
+    duration, cost, cooldown or global cooldown."""
+    import stun_comparison
+    if ps.JUSTICE not in (ch.spells or {}):
+        return None
+    try:
+        return stun_comparison.spell_for(ch)
+    except ValueError:
+        return None
+
+
+def exorcism_spell(ch):
+    """The learned Exorcism as a pull_sim Spell, or None when the export lacks its tooltip, Holy power or costs."""
+    import exorcism_comparison                      # it imports this module
+    if ps.EXORCISM not in (ch.spells or {}):
+        return None
+    try:
+        return exorcism_comparison.spell_for(ch)
+    except ValueError:
+        return None
+
+
+RETRIBUTION, DEVOTION = "Retribution Aura", "Devotion Aura"
+
+
+def devotion_armor(ch):
+    """Devotion Aura's armor from the learned rank's tooltip, or None."""
+    match = re.search(r"Gives (\d+) additional armor", ((ch.spells or {}).get(DEVOTION) or {}).get("tooltip") or "")
+    return int(match[1]) if match else None
+
+
+def worn_devotion(ch, base):
+    """Armor to remove before comparing auras, or None if the comparison lacks evidence."""
+    if base.values.get("RET"):
+        return 0
+    if not rt.af.usable_rank(RETRIBUTION, ch.bases.get(RETRIBUTION, {}), ch.char["LEVEL"]):
+        return None
+    # The export keeps our aura on the sheet. Its rank may be lower than the spellbook's.
+    for buff in (ch.data.get("buffs") or {}).get("kept") or ():
+        if buff.get("mine") and buff.get("name") == DEVOTION:
+            amount = (buff.get("effects") or {}).get("armor")
+            if amount and 0 < amount <= base.char["ARMOR"]:
+                return amount
+    return None
+
+
+def aura_check(full, key, mana_value, seed, armor, worn=0):
+    """Retribution Aura or Devotion Aura for a band, on every qualifying pull with the group healer.
+
+    The objective is the order's own (exorcism_choice): lowest health first (survivors), then damage taken within
+    TAKEN_TOLERANCE of the least, then threat net of mana, then damage. Retribution wins ties.
+    The simulator plays only you: Devotion's armor on the rest of the party and Retribution's damage on enemies
+    that hit them
+    (the logs credit that damage to the party member) are left out."""
+    if worn:
+        full = [(w, (replace(sheet, values=dict(sheet.values, RET=True),
+                            char=dict(sheet.char, ARMOR=sheet.char["ARMOR"] - worn)), enc, start))
+                for w, (sheet, enc, start) in full]
+    devotion = [(w, (replace(sheet, values=dict(sheet.values, RET=False),
+                             char=dict(sheet.char, ARMOR=sheet.char["ARMOR"] + armor)), enc, start))
+                for w, (sheet, enc, start) in full]
+    rows = [measure(full, key, mana_value, AURA_RUNS, seed), measure(devotion, key, mana_value, AURA_RUNS, seed)]
+    kept = survivors(rows)
+    least = min(r["taken"] for r in kept)
+    safe = [r for r in kept if r["taken"] <= least * (1 + history.TAKEN_TOLERANCE)]
+    top = max(r["value"] for r in safe)
+    tied = [r for r in safe if r["value"] >= top - abs(top) * TOLERANCE]
+    most = max(r["dps"] for r in tied)
+    best = next(r for r in tied if r["dps"] >= most * (1 - TOLERANCE))
+    return dict(rows=rows, pick=(RETRIBUTION, DEVOTION)[rows.index(best)], pulls=len(full), runs=AURA_RUNS,
+                armor=armor)
 
 
 def healed(case):
@@ -180,7 +408,7 @@ def finite_setup(ch, weighted, band):
     fight = dict(ch.fight, **summary["fight"])
     fight.update(MOB_ARMOR=rt.af.mob_armor(fight["MOB_LVL"]), N_MOBS=summary["mobs"],
                  BEHIND=ch.model.SCENARIOS[1][1]["BEHIND"] if band == "1 attacker" else ch.model.FIGHT["BEHIND"])
-    base = gc.calibrated(replay.setup_for(ch, fight)[0], summary)
+    base = gc.calibrated(replay.event_setup(ch, fight), summary)
     return summary, fight, base
 
 
@@ -193,13 +421,46 @@ def qualifying_cases(weighted, band, summary, fight, base):
             and enemy_health.reproducible(pull)]
 
 
+BOSS_BAND = "Single boss"
+
+
+def boss_checks(ch, weighted, row, mana_value, exorcism):
+    """Hammer of Wrath and Exorcism on the boss order, on every qualifying boss pull. The boss order itself
+    stays the timed search's; only these two abilities are added or left out. None without two sessions of
+    complete, reproducible boss pulls."""
+    finite = finite_setup(ch, weighted, BOSS_BAND)
+    if finite is None:
+        return None
+    summary, fight, base = finite
+    key = (tuple(row["choice"]["priority"]), row["choice"]["reserve"])
+    if not set(key[0]) - {ps.HAMMER} <= base.spells.keys():
+        return None
+    full = qualifying_cases(weighted, BOSS_BAND, summary, fight, base)
+    if not full:
+        return None
+    checks = dict(pulls=summary["pulls"], sessions=summary["sessions"])
+    if ps.HAMMER in base.spells:
+        checks["hammer"] = hammer_check(full, key, mana_value, 9_000_000)
+    if exorcism is not None:
+        checks["exorcism"] = exorcism_check(full, key, mana_value, 9_500_000, exorcism)
+    return checks
+
+
 def refine(ch, sessions, cumulative):
     """Only trash bands with verified multi-session HP and recorded geometry can replace an order. Every pull is
     played with the group healer: a dungeon pull of 2 or more attackers had one in most logs
     (docs/parser-validation.md)."""
     level = ch.char["LEVEL"]
     weighted = history.weigh(sessions, level)
+    exorcism = exorcism_spell(ch)
+    justice = justice_spell(ch)
+    turn = turn_spell(ch)
+    armor = devotion_armor(ch)
     for band, row in cumulative["bands"].items():
+        if band == BOSS_BAND and not row["faults"]:
+            checks = boss_checks(ch, weighted, row, cumulative["mana_value"], exorcism)
+            if checks:
+                row["checks"] = checks
         if band not in gear.PACKS or row["faults"] or row["choice"]["crusader"]:
             continue
         finite = finite_setup(ch, weighted, band)
@@ -229,6 +490,25 @@ def refine(ch, sessions, cumulative):
             c = checked["choice"]
             checked["hammer"] = hammer_check(qualifying(), (tuple(c["priority"]), c["reserve"]),
                                              cumulative["mana_value"], (2*len(cases)*TRIALS + CONFIRM_RUNS) * 1000)
+        if exorcism is not None and not checked["faults"]:
+            c = checked["choice"]
+            checked["exorcism"] = exorcism_check(qualifying(), (tuple(c["priority"]), c["reserve"]),
+                                                 cumulative["mana_value"],
+                                                 (2*len(cases)*TRIALS + CONFIRM_RUNS) * 2000, exorcism)
+        if justice is not None and not checked["faults"]:
+            c = checked["choice"]
+            checked["justice"] = justice_check(qualifying(), (tuple(c["priority"]), c["reserve"]),
+                                               cumulative["mana_value"],
+                                               (2*len(cases)*TRIALS + CONFIRM_RUNS) * 3000, justice)
+        worn = worn_devotion(ch, base) if armor and not checked["faults"] else None
+        if worn is not None:
+            c = checked["choice"]
+            checked["aura"] = aura_check(qualifying(), (tuple(c["priority"]), c["reserve"]), cumulative["mana_value"],
+                                         (2*len(cases)*TRIALS + CONFIRM_RUNS) * 5000, armor, worn)
+        if turn is not None and not checked["faults"]:
+            c = checked["choice"]
+            checked["turn"] = turn_check(qualifying(), (tuple(c["priority"]), c["reserve"]),
+                                         cumulative["mana_value"], (2*len(cases)*TRIALS + CONFIRM_RUNS) * 4000, turn)
         row["event"] = checked
 
 
@@ -265,15 +545,59 @@ def lines(event):
         yield (f"| {label} | {r['taken']:.1f} | {r['seconds']:.2f} | {r['threat']:.1f} | "
                f"{r['value']:.1f} | {r['dps']:.1f} | {r['spend']:.0f} |")
     yield "Removal check failed for " + ", ".join(event["faults"]) if event["faults"] else "Removal check passed."
-    hammer = event.get("hammer")
+    yield from check_lines(event)
+    yield ""
+
+
+def check_lines(checks):
+    """Report lines for the Hammer of Wrath, Exorcism, Hammer of Justice, aura and Turn Undead checks of a band (an
+    event or a boss band's checks)."""
+    hammer = checks.get("hammer")
     if hammer:
         a, b = hammer["without"], hammer["added"]
         change = b["taken"] / a["taken"] - 1 if a["taken"] else 0.0
-        verdict = ("It stays out of this order: it raises damage taken past the survival tolerance or brings "
-                   "no more net threat." if hammer["rejected"] else "It stays last in this order.")
+        verdict = ("It stays out of this order: it raises damage taken past the survival tolerance or its net "
+                   "threat gain is within two standard errors of zero." if hammer["rejected"]
+                   else "It stays last in this order.")
         yield ""
         yield (f"Hammer of Wrath last in the order, {hammer['pulls']} pulls with {hammer['runs']} paired trials "
                f"each: {b['taken']:.1f} damage taken against {a['taken']:.1f} without it ({change:+.1%}), "
                f"{b['seconds']:.2f} s against {a['seconds']:.2f} s, {b['value']:.1f} against {a['value']:.1f} "
-               f"net TPS, {b['spend']:.0f} against {a['spend']:.0f} mana. {verdict}")
-    yield ""
+               f"net TPS (paired change {hammer.get('gain', b['value'] - a['value']):+.1f} +/- "
+               f"{hammer.get('gain_se', 0.0):.1f}), {b['spend']:.0f} against {a['spend']:.0f} mana. {verdict}")
+    exorcism = checks.get("exorcism")
+    if exorcism:
+        labels = ("Without Exorcism", "Exorcism early", "Exorcism last")
+        yield (f"Exorcism against Undead and Demon enemies, {exorcism['pulls']} pulls with {exorcism['runs']} trials "
+               f"each: " + ("left out." if exorcism["place"] is None else f"{exorcism['place']}."))
+        for label, r in zip(labels, exorcism["rows"]):
+            yield (f"{label} took {r['taken']:.1f} damage, spent {r['spend']:.0f} mana, and produced "
+                   f"{r['threat']:.1f} TPS, {r['value']:.1f} net TPS and {r['dps']:.1f} DPS.")
+    justice = checks.get("justice")
+    if justice:
+        labels = ("Without Hammer of Justice", "Hammer of Justice first", "Hammer of Justice early",
+                  "Hammer of Justice last", f"Hammer of Justice under {LOW_HEALTH:.0%} health")
+        yield (f"Hammer of Justice on your target, {justice['pulls']} pulls with {justice['runs']} trials each: "
+               + ("left out." if justice["place"] is None else f"{justice['place']}."))
+        for label, r in zip(labels, justice["rows"]):
+            low = "" if r.get("lowest") is None else f", lowest health {r['lowest']:.1%}"
+            yield (f"{label} took {r['taken']:.1f} damage{low}, spent {r['spend']:.0f} mana, and produced "
+                   f"{r['threat']:.1f} TPS, {r['value']:.1f} net TPS and {r['dps']:.1f} DPS.")
+    aura = checks.get("aura")
+    if aura:
+        yield (f"Aura, {aura['pulls']} pulls with {aura['runs']} paired trials each, Devotion Aura adding "
+               f"{aura['armor']} armor: {aura['pick']}.")
+        for label, r in zip((RETRIBUTION, DEVOTION), aura["rows"]):
+            low = "" if r.get("lowest") is None else f", lowest health {r['lowest']:.1%}"
+            yield (f"{label} took {r['taken']:.1f} damage{low}, spent {r['spend']:.0f} mana, and produced "
+                   f"{r['threat']:.1f} TPS, {r['value']:.1f} net TPS and {r['dps']:.1f} DPS.")
+    turn = checks.get("turn")
+    if turn:
+        labels = ("Without Turn Undead", "Turn Undead first", "Turn Undead last",
+                  f"Turn Undead under {LOW_HEALTH:.0%} health")
+        yield (f"Turn Undead on another Undead enemy, {turn['pulls']} pulls with {turn['runs']} trials each: "
+               + ("left out." if turn["place"] is None else f"{turn['place']}."))
+        for label, r in zip(labels, turn["rows"]):
+            low = "" if r.get("lowest") is None else f", lowest health {r['lowest']:.1%}"
+            yield (f"{label} took {r['taken']:.1f} damage{low}, spent {r['spend']:.0f} mana, and produced "
+                   f"{r['threat']:.1f} TPS, {r['value']:.1f} net TPS and {r['dps']:.1f} DPS.")

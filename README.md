@@ -4,7 +4,7 @@ A WoW: Forever addon (`/fpl`) and Python companion scripts. Together they feed t
 
 The [project vision](docs/project-vision.md) describes the local character simulator, encounter-specific gear scores in item tooltips, and rotation optimization. For work with Codex or Claude Code, see the [shared instructions](AGENTS.md) and [project handoff](workflow/HANDOFF.md).
 
-## Status (0.5.80)
+## Status (0.5.103)
 
 The addon records character snapshots, pull windows, threat samples and a bank scan, shows encounter gear scores in item tooltips, and shows a rotation panel with the next ability, a talent line and a prep list. A background task on the PC rebuilds the score, rotation and advice tables after each save. Forever blocks the combat-log event for addons, so per-pull combat numbers come from the native combat log.
 
@@ -33,7 +33,7 @@ inputs/                    local exports, tables and reports (generated, gitigno
 
 1. Run `tools\deploy.ps1`. It copies `addon\ForeverProtLogger\` into `C:\Program Files (x86)\World of Warcraft\_forever_\Interface\AddOns\`. Use `-Destination` to specify a different addon folder.
 2. The `.toc` declares `## Interface: 16001`, the same number other Forever addons use (client 1.60.1). If the game lists it as out of date, tick **Load out of date AddOns**.
-3. Restart the game after the first install or when an update adds files. Otherwise use `/reload`. The addon prints nothing at login unless debug mode is on (`/fpl debug on`); `/fpl` shows its status. On a fresh installation the first login snapshot follows about eight seconds later.
+3. Restart the game after the first install. After an update, `/reload` loads the new and changed files. The addon prints nothing at login unless debug mode is on (`/fpl debug on`); `/fpl` shows its status. On a fresh installation the first login snapshot follows about eight seconds later.
 
 Everything the addon records stays in memory until you `/reload`, log out or disconnect. Only then does the game write `WTF/Account/<account>/SavedVariables/ForeverProtLogger.lua`.
 
@@ -42,7 +42,7 @@ Everything the addon records stays in memory until you `/reload`, log out or dis
 - [User guide](docs/user-guide.md): gear scores in tooltips, the rotation panel, the `/fpl` commands and what the addon records.
 - [PC tools](docs/pc-tools.md): the combat log parser, the model inputs export, the reports, the background refresh and every script's options.
 
-After a dungeon run, type `/reload`. The background refresh (`tools\install-refresh-task.ps1` installs it) rebuilds the tables from the save, and the next `/reload` loads them. While the game is closed it also takes new commits of the checkout's branch, tests them and installs the addon.
+After a dungeon run, type `/reload`. The background refresh (`tools\install-refresh-task.ps1` installs it) rebuilds the tables from the save, and the next `/reload` loads them. Every 5 minutes it also takes new commits of the checkout's branch, tests them and installs the addon; `/reload` loads the update.
 
 ## Reference
 

@@ -21,11 +21,12 @@ from types import SimpleNamespace
 import _paths  # noqa: F401  (model/ on the import path)
 import build_item_scores as gear
 import rotation_observations as observations
-from rotation_calibration import calibrate
+from rotation_calibration import calibrate, crusader_bonus
 from rotation_report import CRUSADER, FURY, GROUND, JUDGE, SHIELD, STRIKE, SWIFT, priorities, pull_actions
 from rotation_search import Action, RotationRules, optimize, run_priority
 
 import ability_formulas as af
+from rotation_ranks import missing_ranks as missing_ranks, trainer_check
 import wisdom_calibration
 from rotation_search import WISDOM
 
@@ -46,17 +47,6 @@ def all_ranks(snap):
             out.append(dict(name=s["name"], rank=gear.fe.rank_no(s.get("rank")) or 1, spell_id=s.get("spell_id"),
                             mana_cost=gear.fe.mana_cost(s), tooltip=gear.fe.spell_text(s),
                             **({"tooltip_sp": s["tooltip_sp"]} if s.get("tooltip_sp") is not None else {})))
-    return out
-
-
-def missing_ranks(bases, level):
-    """'Seal of Fury rank 6'-style names of ranks a character of this level has learned but the spellbook lacks."""
-    out = []
-    for name, levels in af.RANK_LEVELS.items():
-        saved = max((bases.get(name) or {}), default=0)
-        learned = sum(1 for lv in levels if lv <= level)
-        if saved and learned > saved:
-            out.append(f"{name} rank {learned}")
     return out
 
 
@@ -156,10 +146,25 @@ def rules_for(ch, data, fight, *, haste=None):
                   shield_mana_per_second=evidence["extra_refund_per_active_second"],
                   locked_melee_threat_per_second=evidence["white_threat_per_second"])
     single = fight["N_MOBS"] == 1
+    rules = ranked_rules(ch, data, single and evidence["crusader_power"], direct, fields, relative)
+    if single and WISDOM in spells and ch.char["LEVEL"] >= getattr(ch, "export_level", ch.char["LEVEL"]):
+        from seal_planner import with_wisdom
+        if current != 1 and not (ch.weapon.get("weapon") or {}).get("speed"):
+            # Reverse the recorded sheet multiplier before estimating procs per swing.
+            ch = copy(ch)
+            ch.weapon = dict(ch.weapon, weapon={"speed": ch.char["SPEED"] * current})
+        rules = with_wisdom(ch, rules, evidence)
+    if haste != 1:
+        rules = replace(rules, actions=pull_actions(rules.actions, haste))
+    return rules, evidence
+
+
+def ranked_rules(ch, data, crusader, direct, fields, relative):
+    """Rank costs and base cooldowns are common to the rate and event models."""
     actions = {}
     for name in (JUDGE, SWIFT, FURY, STRIKE, SHIELD, GROUND, CRUSADER):
-        rule = spells.get(name)
-        if not rule or name == CRUSADER and not (single and evidence["crusader_power"]):
+        rule = ch.spells.get(name)
+        if not rule or name == CRUSADER and not crusader:
             continue
         threat, bonus = direct.get(name, (0, 0))
         cost, cooldown, gcd = rule.get("mana_cost"), rule.get("cooldown"), rule.get("gcd")
@@ -178,17 +183,22 @@ def rules_for(ch, data, fight, *, haste=None):
                                requires_target=name in (JUDGE, SWIFT, STRIKE),
                                seal=name if name.startswith("Seal of ") else None)
     rules = RotationRules(actions=actions, melee_swing_seconds=ch.char["SPEED"] / relative, **fields)
-    rules = add_ground_ranks(ch, at_level(ch, rules), data)
-    if single and WISDOM in spells and ch.char["LEVEL"] >= getattr(ch, "export_level", ch.char["LEVEL"]):
-        from seal_planner import with_wisdom
-        if current != 1 and not (ch.weapon.get("weapon") or {}).get("speed"):
-            # Reverse the recorded sheet multiplier before estimating procs per swing.
-            ch = copy(ch)
-            ch.weapon = dict(ch.weapon, weapon={"speed": ch.char["SPEED"] * current})
-        rules = with_wisdom(ch, rules, evidence)
-    if haste != 1:
-        rules = replace(rules, actions=pull_actions(rules.actions, haste))
-    return rules, evidence
+    return add_ground_ranks(ch, at_level(ch, rules), data)
+
+
+def event_actions(ch, data, fight):
+    """The event simulator rolls its own hits, blocks and Wisdom returns."""
+    power = crusader_bonus(ch.spells)
+    single = fight["N_MOBS"] == 1
+    fields = dict(max_mana=ch.char["MANA"], consecration_primary_threat_per_tick=0)
+    actions = ranked_rules(ch, data, single and power, {}, fields, 1).actions
+    if single and WISDOM in ch.spells and ch.char["LEVEL"] >= getattr(ch, "export_level", ch.char["LEVEL"]):
+        from seal_planner import wisdom_action
+        action = wisdom_action(ch.spells[WISDOM])
+        if action:
+            actions[WISDOM] = action
+    haste = sheet_haste(data, getattr(ch, "which", "buff_independent"))
+    return (pull_actions(actions, haste) if haste != 1 else actions), power
 
 
 # Where the export's (or the model's) ASSUMPTIONS hold an ability's cost and cooldown, for a spellbook entry without
@@ -429,10 +439,9 @@ def theory(ch, mob_level, mobs_list, length, start, armor=None, step=0.5, width=
                   "costs and the abilities learned follow the level (Seal of the Crusader is left out below it); every stat not "
                   "given with --set is the export's, and so are the passive talents (Reckoning, Iron Creed, Shield "
                   "Specialization, Improved Righteous Fury) and the enemies' swings unless set.", ""]
-    missing = missing_ranks(ch.bases, c["LEVEL"])
+    missing = trainer_check(ch.snap, c["LEVEL"])
     if missing:
-        lines += ["Not in the saved spellbook, so modeled at the highest saved rank: " + ", ".join(missing)
-                  + ". Damage and mana cost are understated.", ""]
+        lines += ["Check with a trainer for " + ", ".join(missing) + ". The saved spellbook has lower ranks.", ""]
     for mobs in mobs_list:
         fight = dict(fight0, N_MOBS=mobs)
         data = ch.formula_data(fight)

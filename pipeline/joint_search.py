@@ -96,7 +96,7 @@ def search(ch, summary, band, runs, rival, ready, seed=0):
     fight = dict(ch.fight, **summary["fight"])
     fight.update(N_MOBS=summary["mobs"], MOB_ARMOR=rt.af.mob_armor(fight["MOB_LVL"]),
                  BEHIND=ch.model.SCENARIOS[1][1]["BEHIND"] if band == "1 attacker" else ch.model.FIGHT["BEHIND"])
-    base = gc.calibrated(replay.setup_for(ch, fight)[0], summary)
+    base = gc.calibrated(replay.event_setup(ch, fight), summary)
     if ready and ps.BULWARK not in base.spells:
         raise ValueError("Bulwark cost unavailable on this sheet")
     sheets, skipped = loadouts(ch, base, fight)

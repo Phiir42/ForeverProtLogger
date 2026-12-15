@@ -25,6 +25,7 @@ Assumed from Classic and marked where used: crushing blows from enemies three or
 
 The module does no file reading. pipeline/pull_sim_report.py builds a Setup from an export and runs it.
 """
+from bisect import bisect_right
 import heapq
 import math
 import random
@@ -34,10 +35,16 @@ from forever_prot_weights_model import enemy_crit, physical_share
 # Reports and simulations share these names through the pull_sim interface.
 from pull_rules import (
     FURY, CRUSADER, STRIKE, SHIELD, GROUND, HAMMER, JUSTICE, EXORCISM, EXORCISM_COEFFICIENT, SEALS, JUDGEMENTS,
+    IMMUNITY, FORBEARANCE_SPELLS, HEAL_CRIT, LAY_ON_HANDS as LAY_ON_HANDS, HOLY_LIGHT as HOLY_LIGHT, FLASH as FLASH,
     BULWARK, BULWARK_SECONDS, LF_SECONDS, PARRY_HASTE, PARRY_FLOOR, HIT_SPREAD, REDOUBT_CHANCE, REDOUBT_SECONDS,
     REDOUBT_BLOCKS, RECKONING_LOCKOUT, RECKONING_MAX, FIVE_SECONDS, SPIRIT_LEAD, GRAVE_COOLDOWN,
     GRAVE_HEAL, GRAVE_HEAL_EXPONENT, DUAL_WIELD_MISS, TABLE_ANCHOR, HAMMER_MIN, HAMMER_MAX, HAMMER_COEFFICIENT, HAMMER_HEALTH, PUSHBACK, EPS,
-    SOURCES, gcd_scale, OgreState, threat_multipliers, regen, HealerState, Result, Priority,
+    JUSTICE_MISS, JUSTICE_HALF, TURN, CRUSADER_HASTE,
+    WISDOM_SEAL_CHANCE, WISDOM_JUDGED_CHANCE, WISDOM_JOF_CHANCE, WISDOM_JOF_RETURNS,
+    WISDOM_JUDGED_SECONDS as WISDOM_JUDGED_SECONDS,
+    SOURCES, gcd_scale, OgreState, threat_multipliers, regen, HealerState, Result, Priority, Emergency as Emergency,
+    DIVINE_PROTECTION as DIVINE_PROTECTION, DIVINE_SHIELD as DIVINE_SHIELD, PROTECTION as PROTECTION,
+    REACTION as REACTION,
     WISDOM as WISDOM, JUDGE as JUDGE, SWIFT as SWIFT, GRAVE as GRAVE, LF_SHARE as LF_SHARE,
     FORBEARANCE_SECONDS as FORBEARANCE_SECONDS, BULWARK_CD as BULWARK_CD, GRAVE_CHANCE as GRAVE_CHANCE,
     HOT_TICKS as HOT_TICKS, HOT_EVERY as HOT_EVERY, HEALER_GCD as HEALER_GCD, Spell as Spell,
@@ -49,7 +56,10 @@ from pull_rules import (
 )
 
 (_ARRIVE, _LEAVE, _DIE, _MOB_SWING, _SWING, _TICK, _WAKE, _CAST, _MANA, _MOVE, _EXTRA, _OTHER, _END, _HEAL, _TARGET,
- _FINISH, _HEALER, _FURY_CHANGE, _SELF_HEAL, _MAX_HEALTH, _SPECIAL_BLOCK, _SPECIAL_CONTACT) = range(22)
+ _FINISH, _HEALER, _FURY_CHANGE, _SELF_HEAL, _MAX_HEALTH, _SPECIAL_BLOCK, _SPECIAL_CONTACT, _PRIEST_SHIELD,
+ _SPECIAL_REDOUBT) = range(24)
+# Items in the arg of a recorded enemy action before the stun delay that a moved one carries.
+_RECORDED_ARGS = {_MOB_SWING: 2, _HEAL: 3, _OTHER: 2}
 
 
 class Pull:
@@ -74,11 +84,18 @@ class Pull:
         self.spells = setup.spells
         if EXORCISM in self.spells:
             self.rng_exorcism = random.Random(seed * 3 + 8)
+        # Its own stream, so that a heal cast in one way of playing leaves your attack rolls as they were.
+        self.rng_heal = random.Random(seed * 3 + 9)
+        # Its own stream: Wisdom's returns leave your attack rolls as they were in a way of playing without it.
+        self.rng_wisdom = random.Random((seed + 1) * 4007 + 1)
         self.window = window
 
         self.level = c["LEVEL"]
         self.sp = c["SP"]
         self.w_min, self.w_max, self.speed = c["W_MIN"], c["W_MAX"], c["SPEED"]
+        self.swing_period = self.speed
+        # AP_PER_DPS is 14. Use the weapon's unhasted speed for the attack power contribution.
+        self.crusader_hit = setup.crusader_ap / 14 * (c.get("W_SPEED") or self.speed)
         # Holy Strike's weapon damage takes attack power at HSTRIKE_NORM_SPEED where the sheet's weapon damage
         # has it at the weapon's own swing time (W_SPEED; SPEED has haste in it).
         self.strike_ap = c["AP"] / 14 * (a["HSTRIKE_NORM_SPEED"] - (c.get("W_SPEED") or c["SPEED"]))
@@ -91,6 +108,10 @@ class Pull:
         self.block_value = ((a["SHIELD_BV"] + a["BV_FLAT"]) * t["SHIELD_SPEC"] + c["STR"] / a["STR_PER_BV"]
                             + a["BV_OFFSET"])
         self.ret_on = bool(a["RET"])
+        self.melee_specials = dict(encounter.melee_specials) if self.ret_on and encounter.melee_specials else None
+        if self.melee_specials:
+            # Additional aura rolls must not change the swing rolls in paired trials.
+            self.rng_special_ret = random.Random(seed * 3 + 10)
         self.max_mana = c["MANA"]
         self.base_mps, self.spirit_mps = regen(setup)
         self.refund = a["SS_REFUND"] * self.max_mana
@@ -112,13 +133,19 @@ class Pull:
         self.rate = [0.0] * n                # group damage per second on it now
         self.ver = [0] * n
         self.swing_at = [math.inf] * n
-        self.stunned_until = [0.0] * n if JUSTICE in setup.spells else None
+        # The end of a stun or a fear on each enemy: it acts again then.
+        self.stunned_until = [0.0] * n if JUSTICE in setup.spells or TURN in setup.spells else None
+        self.turned = None                   # the enemy Turn Undead last sent fleeing
+        # Seconds by which a stun has pushed back each enemy's recorded swings, recorded spell hits and the
+        # heals it casts: a stunned enemy acts again on release and its later actions follow at the logged gaps.
+        self.delay = [0.0] * n
         self.kill_swung = [False] * n
         self.swing_no = [0] * n              # invalidates an enemy's scheduled swing when a parry moves it
         self.threat = [0.0] * n
         self.group_threat = [0.0] * n
         self.has_rival = any(m.rival is not None for m in mobs)
         self.crus_end = [0.0] * n
+        self.wis_end = [m.wisdom_left for m in mobs]   # end of your Judgement of Wisdom on each enemy
         self.armor_out = [physical_share(m.armor or 0, self.level) for m in mobs]
         self.tables = [setup.table(m.level) for m in mobs]
         self._set_fury(setup.righteous_fury)
@@ -145,6 +172,7 @@ class Pull:
             key = (self.spells[name].family or name) if name in self.spells else name
             self.ready[key] = max(self.ready.get(key, 0.0), left)
         self.seal = start.seal
+        self.seal_lock = False               # set by a policy that keeps the current seal (Priority.wants)
         self.seal_end = (start.seal_left if start.seal_left is not None else setup.seal_seconds) if start.seal else 0.0
         self.shield_end = start.shield_left
         self.shield_charges = ((start.shield_charges if start.shield_charges is not None else setup.shield_charges)
@@ -158,11 +186,20 @@ class Pull:
             self._push(max(0.0, start.ground_left - (ticks - 1) * setup.ground_interval), _TICK, self.ground_ver)
         self.refund_ready = start.refund_left
         self.creed_end = start.creed_left
-        self.redoubt_end, self.redoubt_charges = 0.0, 0
+        self.redoubt_end = start.redoubt_left
+        self.redoubt_charges = (REDOUBT_BLOCKS if start.redoubt_charges is None else start.redoubt_charges)
+        if not self.redoubt_end:
+            self.redoubt_charges = 0
         self.reck, self.reck_ready = 0, 0.0
         self.lf_pool, self.lf_end = start.lf_pool, start.lf_left
         self.bulwark_pool, self.bulwark_end = start.bulwark_pool, start.bulwark_left
+        self.priest_pool = self.priest_end = 0.0
         self.forbearance_end = start.forbearance_left
+        # Divine Protection, Divine Shield or Blessing of Protection on you: when it ends, whether it stops only
+        # physical attacks, until when you cannot attack, and the share of your damage kept while it lasts.
+        self.immune_end, self.immune_physical = 0.0, False
+        self.no_attack_end = 0.0
+        self.kept_end, self.kept_share = 0.0, 1.0
         self.grave_chance = setup.grave_chance
         self.grave_ready = start.grave_left
         self.casting = None                  # (ability, enemy index, version) while a cast with a cast time runs
@@ -179,17 +216,19 @@ class Pull:
         self.dmg = dict.fromkeys(SOURCES, 0.0)
         self.thr = dict.fromkeys(SOURCES, 0.0)
         self.taken = dict(melee=0.0, other=0.0, absorbed=0.0, bulwark=0.0, blocked=0.0, raw=0.0)
+        if encounter.priest_shields:
+            self.taken["priest"] = 0.0
         self.counts = dict(swings_in=0, behind=0, pushback=0.0, miss=0, dodge=0, parry=0, block=0, block_logged=0, crit=0, crush=0, hit=0,
                            swings_out=0, out_miss=0, out_dodge=0, out_parry=0, out_glance=0, out_crit=0, out_hit=0,
                            extra_attacks=0, reckoning=0, redoubt=0, shield_blocks=0, refunds=0, seal_hits=0,
                            ground_hits=0, judgements=0, strikes=0, hammers=0, hammer_lost=0, grave=0,
-                           cast_swings=0)
+                           cast_swings=0, stuns=0, turns=0, immune=0, heals_cast=0, dispelled=0)
         self.by_mob = [dict(swings=0, miss=0, dodge=0, parry=0, block=0, crit=0, crush=0, taken=0.0, raw=0.0)
                        for _ in self.mobs]
         self.casts = []
         self.issues = []
         self.mana_min = self.mana
-        self.mana_gained = dict(refund=0.0, regen=0.0, events=0.0)
+        self.mana_gained = dict(refund=0.0, regen=0.0, events=0.0, wisdom_seal=0.0, wisdom_judged=0.0)
         self.recent = deque()
         self.recent_sum = 0.0
         self.burst = 0.0
@@ -198,11 +237,13 @@ class Pull:
         self.early = 0.0
         self.engaged_seconds = self.enemy_seconds = 0.0
         self.low_mana = 0.0
-        gcd_costs = [s.cost for s in self.spells.values() if s.gcd and s.cost > 0]
+        # The rotation's abilities only: defensive spells and heals are not what running out of mana withholds.
+        gcd_costs = [s.cost for n, s in self.spells.items()
+                     if s.gcd and s.cost > 0 and s.heal is None and n not in IMMUNITY]
         self.cheapest = min(gcd_costs) if gcd_costs else 0.0
         self.max_hp = c["HP"]
         tracked = (encounter.heal_per_second is not None or encounter.healer is not None
-                   or bool(encounter.self_heals) or setup.resolve is not None)
+                   or bool(encounter.self_heals or encounter.party_heals) or setup.resolve is not None)
         self.health = (c["HP"] if start.health is None else min(c["HP"], start.health)) if tracked else None
         self.health_min = self.health
         self.lowest_share = self.health / self.max_hp if tracked and setup.hp_changes else None
@@ -226,6 +267,8 @@ class Pull:
         # Events at the same second run in the order they are pushed: a stretch without melee that starts with
         # the pull has to be in force before the first enemy arrives.
         # A replay treats the new aura state as effective for hits at the same timestamp (assumption).
+        for when, pool, end in encounter.priest_shields:
+            self._push(when, _PRIEST_SHIELD, (pool, end))
         for when, active in setup.fury_changes:
             self._push(when, _FURY_CHANGE, active)
         for when, maximum in setup.hp_changes:
@@ -251,11 +294,33 @@ class Pull:
             self._push(when, _CAST, (name, target))
         for when, amount in encounter.other_hits:
             self._push(when, _OTHER, (None, amount))
+        self.dispelled = set()
+        for k, (_, ticks) in enumerate(encounter.dispellable):
+            for when, amount in ticks:
+                self._push(when, _OTHER, (None, amount, k))
         for when, amount in encounter.self_heals:
             self._push(when, _SELF_HEAL, amount)
+        if encounter.party_heals:
+            if self.healer or encounter.heal_per_second:
+                raise ValueError("Recorded party heals cannot be combined with modeled healing")
+            self.healing.update(party=0.0, party_over=0.0)
+            for when, amount in encounter.party_heals:
+                self._push(when, _HEALER, ("party", amount))
         if setup.resolve:
             for when in encounter.special_blocks:
-                self._push(when, _SPECIAL_BLOCK, 0)
+                self._push(when, _SPECIAL_BLOCK, None)
+        if encounter.block_responses:
+            # Keep the swing rolls paired when validation includes a recorded special.
+            self.rng_special_block = random.Random(seed * 3 + 11)
+            self.rng_special_reckoning = random.Random((seed + 1) * 5003 + 1)
+            for when, i, spike in encounter.block_responses:
+                self._push(when, _SPECIAL_BLOCK, (i, spike))
+        if encounter.redoubt_attempts and t["REDOUBT"] > 0:
+            # As on a regular swing, consume a charge before refreshing the aura.
+            special_roll = random.Random((seed + 1) * 5003 + 2)
+            for when, i, landed in encounter.redoubt_attempts:
+                if special_roll.random() < REDOUBT_CHANCE and (landed or t.get("REDOUBT_ANY_SWING", True)):
+                    self._push(when, _SPECIAL_REDOUBT, i)
         if self.ogre:
             for when in encounter.special_contacts:
                 self._push(when, _SPECIAL_CONTACT, 0)
@@ -301,7 +366,7 @@ class Pull:
         # Classic: an enemy 3 or more levels above you crushes for 150% on 2% per skill point above 15, less 15%.
         over = 5 * (m.level - c["LEVEL"])
         crush = max(0.0, 2 * over - 15) / 100 if over >= 15 else 0.0
-        kept = physical_share(c["ARMOR"], m.level)
+        kept = physical_share(c["ARMOR"], m.level) if m.physical_swing else 1.0
         return miss, dodge, parry, block, crit, crush, kept * self.taken_mult
 
     def _plan_movement(self):
@@ -328,10 +393,22 @@ class Pull:
         self.seq += 1
         heapq.heappush(self.heap, (when, self.seq, kind, arg))
 
+    def wake_at(self, when):
+        """Call the policy again at `when` (inside the pull)."""
+        if self.now < when < self.enc.max_seconds:
+            self._push(when, _WAKE, "policy")
+
     # ----- state the policy reads -----
     def crusader_on_target(self):
         f = self.focus
         return f is not None and self.crus_end[f] > self.now + EPS
+
+    def wisdom_on_target(self):
+        f = self.focus
+        return f is not None and self.wis_end[f] > self.now + EPS
+
+    def seal_up(self, name):
+        return self.seal == name and self.seal_end > self.now + EPS
 
     def usable(self, name, *, check_mana=True):
         """Check readiness. The priority can check mana separately to include its reserve."""
@@ -343,23 +420,44 @@ class Pull:
             return False
         if self.ready.get(spell.family or name, 0.0) > now + EPS:
             return False
-        if name == BULWARK and self.forbearance_end > now + EPS:
+        if name in FORBEARANCE_SPELLS and self.forbearance_end > now + EPS:
             return False
         if check_mana and self.mana + EPS < spell.cost:
             return False
         if name in JUDGEMENTS:
             return self.engaged > 0 and self.seal is not None and self.seal_end > now + EPS
         if name == STRIKE:
-            return self.focus is not None and not self.moving and now + EPS >= self.melee_from
+            return (self.focus is not None and not self.moving and now + EPS >= self.melee_from
+                    and now + EPS >= self.no_attack_end)
+        if spell.heal is not None:
+            return not self.moving
         if name == HAMMER:
             return self.hammer_target() is not None
         if name == EXORCISM:
             return self._exorcism_target(self.focus, spell)
+        if name == TURN:
+            return spell.flee_seconds is not None and not self.moving and self.turn_target() is not None
         if name == JUSTICE:
             # The comparison assumes the focus is within the tooltip's ten yards at melee range.
             return (spell.stun_seconds is not None and self.focus is not None and not self.moving
-                    and now + EPS >= self.melee_from and self.mobs[self.focus].swing_times is None)
+                    and now + EPS >= self.melee_from and self.stunned_until[self.focus] <= now + EPS)
         return True
+
+    def fleeing(self, i):
+        return i == self.turned and self.stunned_until[i] > self.now + EPS
+
+    def turn_target(self):
+        """The engaged Undead enemy other than your target that hits hardest, when none is fleeing already. Which
+        enemy you turn is your choice; the model assumes the most dangerous one."""
+        if self.turned is not None and self.fleeing(self.turned):
+            return None
+        best = None
+        for i in range(self.n):
+            m = self.mobs[i]
+            if (self.state[i] == 1 and i != self.focus and m.creature_type == "Undead"
+                    and self.stunned_until[i] <= self.now + EPS and (best is None or m.swing > self.mobs[best].swing)):
+                best = i
+        return best
 
     def hammer_target(self):
         """Your target when Hammer of Wrath can go on it: health tracked and at or below 20%. The addon reads
@@ -429,7 +527,7 @@ class Pull:
         self.enemy_seconds += self.engaged * dt
         if self.other_rate:
             # Split continuous damage at expiry. Discrete events at the expiry itself see no shield.
-            cuts = sorted({end for end in (self.lf_end, self.bulwark_end) if now < end < to})
+            cuts = sorted({end for end in (self.lf_end, self.priest_end, self.bulwark_end) if now < end < to})
             left = now
             for right in [*cuts, to]:
                 self._take(self._absorb(self.other_rate * (right - left), left), "other", right)
@@ -495,6 +593,8 @@ class Pull:
         """Your damage to enemy i: threat by the source's multiplier, and its health when that is tracked."""
         if amount <= 0 or self.state[i] != 1:
             return
+        if self.now < self.kept_end:
+            amount *= self.kept_share
         dynamic = self.hp[i] is not None and self.mobs[i].leave is None
         if dynamic:
             self._group(i, self.now)
@@ -518,6 +618,13 @@ class Pull:
             used = min(amount, self.lf_pool)
             self.lf_pool -= used
             self.taken["absorbed"] += used
+            amount -= used
+        # Light's Fury came first on 183 of 187 two-shield pairs. One pair put the priest
+        # shield before Bulwark, an uncertain order (parser validation).
+        if self.priest_pool > 0 and self.priest_end > when:
+            used = min(amount, self.priest_pool)
+            self.priest_pool -= used
+            self.taken["priest"] += used
             amount -= used
         if self.bulwark_pool > 0 and self.bulwark_end > when:
             used = min(amount, self.bulwark_pool)
@@ -643,6 +750,8 @@ class Pull:
 
     def _refocus(self, switch):
         self.focus = next((i for i in range(self.n) if self.state[i] == 1), None)
+        if self.focus is not None and self.turned == self.focus and self.fleeing(self.focus):
+            self.stunned_until[self.focus] = self.now   # your attacks on it end the fear
         if switch and self.focus is not None and self.enc.switch_seconds > 0:
             self.melee_from = self.now + self.enc.switch_seconds
             self._push(self.melee_from, _WAKE, "melee")
@@ -700,7 +809,11 @@ class Pull:
             if outcome == "parry":
                 self._hasten_mob(i)
             return False
-        amount = self.rng_out.uniform(self.w_min, self.w_max) * self.armor_out[i]
+        weapon = self.rng_out.uniform(self.w_min, self.w_max)
+        if self.seal == CRUSADER and self.seal_end > self.now + EPS:
+            # On 447 swings the saved AP bonus and reciprocal haste predicted raw hits within 5.46 on average.
+            weapon = (weapon + self.crusader_hit) / CRUSADER_HASTE
+        amount = weapon * self.armor_out[i]
         if outcome == "glance":
             amount *= self.a["GLANCE_DMG"]
         elif outcome == "crit":
@@ -722,17 +835,36 @@ class Pull:
         return True
 
     def _landed(self, i, seal=True):
-        """A landed melee hit refreshes your Judgement of the Crusader on the enemy and brings the seal's hit."""
+        """A landed melee hit refreshes your Judgement of the Crusader or of Wisdom on the enemy and brings the
+        seal's hit or return."""
         now = self.now
         if self.crus_end[i] > now + EPS:
             self.crus_end[i] = now + self.setup.crusader_seconds
         if seal and self.seal == FURY and self.seal_end > now + EPS:
             self._seal_hit(i)
+        self._wisdom(i, seal)
+
+    def _gain(self, amount, key):
+        before = self.mana
+        self.mana = min(self.max_mana, self.mana + amount)
+        self.mana_gained[key] += self.mana - before
+
+    def _wisdom(self, i, seal=True):
+        """Seal of Wisdom's and Judgement of Wisdom's rolls for a landed white swing or Holy Strike on enemy i
+        (WISDOM_SEAL_CHANCE, WISDOM_JUDGED_CHANCE). The hit refreshes the enemy's Judgement of Wisdom."""
+        now, setup = self.now, self.setup
+        if seal and setup.wisdom_seal_mana and self.seal == WISDOM and self.seal_end > now + EPS:
+            if self.rng_wisdom.random() < WISDOM_SEAL_CHANCE:
+                self._gain(setup.wisdom_seal_mana, "wisdom_seal")
+        if self.wis_end[i] > now + EPS:
+            self.wis_end[i] = now + setup.wisdom_seconds
+            if self.rng_wisdom.random() < WISDOM_JUDGED_CHANCE:
+                self._gain(setup.wisdom_judged_mana, "wisdom_judged")
 
     def _swing(self):
         now = self.now
         if (self.moving or self.focus is None or now + EPS < self.swing_ready or now + EPS < self.melee_from
-                or self.over or self.casting is not None):
+                or self.over or self.casting is not None or now + EPS < self.no_attack_end):
             self.swing_waiting = True
             return
         self.swing_waiting = False
@@ -748,15 +880,22 @@ class Pull:
                 landed = target
         if landed is not None:
             self._grave(landed)      # one roll for the swing and the Reckoning attacks that land with it
-        self.swing_ready = now + self.speed
+        self._restart_swing()
+
+    def _restart_swing(self):
+        # In 126 of 150 intervals where Crusader ended between attacks, the
+        # next swing arrived within 80 ms of the original hasted deadline.
+        self.swing_period = self.speed / CRUSADER_HASTE if self.seal_up(CRUSADER) else self.speed
+        self.swing_ready = self.now + self.swing_period
         self.swing_ver += 1
+        self.swing_waiting = False
         self._push(self.swing_ready, _SWING, self.swing_ver)
 
     def _hasten_me(self):
         left = self.swing_ready - self.now
-        floor = PARRY_FLOOR * self.speed
+        floor = PARRY_FLOOR * self.swing_period
         if left > floor:
-            self.swing_ready = self.now + max(floor, left - PARRY_HASTE * self.speed)
+            self.swing_ready = self.now + max(floor, left - PARRY_HASTE * self.swing_period)
             self.swing_ver += 1
             self._push(self.swing_ready, _SWING, self.swing_ver)
 
@@ -777,11 +916,19 @@ class Pull:
             return
         if self.seal == CRUSADER:
             self.crus_end[i] = now + self.setup.crusader_seconds
+            self.wis_end[i] = 0.0
+        elif self.seal == WISDOM:
+            self.wis_end[i] = now + self.setup.wisdom_seconds
+            self.crus_end[i] = 0.0
         elif self.seal == FURY:
             amount = (a["JOF_BASE"] + a["C_JOF"] * (self.sp + self._bonus(i))) * self._vary(self.rng_out, "judgement")
             if self.rng_out.random() < tb["judge_crit"]:
                 amount *= 2
             self._deal(i, amount, "judgement")
+            if self.wis_end[i] > now + EPS and self.rng_wisdom.random() < WISDOM_JOF_CHANCE:
+                # One return, or two: WISDOM_JOF_RETURNS per Judgement that returned any.
+                twice = self.rng_wisdom.random() < WISDOM_JOF_RETURNS - 1
+                self._gain(self.setup.wisdom_judged_mana * (2 if twice else 1), "wisdom_judged")
             self._grave(i)
 
     def grave_heal(self, i):
@@ -841,6 +988,19 @@ class Pull:
         self._deal(i, amount, "hammer")
         self._grave(i)
 
+    def _turn(self, i, spell):
+        """Turn Undead lands: enemy i flees until flee_seconds pass or someone else damages it (TURN)."""
+        end = self.now + spell.flee_seconds
+        party = self.mobs[i].party
+        if party is not None:
+            k = bisect_right(party.times, self.now)
+            if k < len(party.times):
+                end = min(end, party.times[k])
+        if end > self.now + EPS:
+            self.stunned_until[i] = max(self.stunned_until[i], end)
+            self.turned = i
+            self.counts["turns"] += 1
+
     def _finish(self):
         """The end of a cast with a cast time. The cost is paid and the cooldown starts here. A cast whose
         target died meanwhile costs nothing and starts no cooldown (assumed from Classic; the logs have no
@@ -850,7 +1010,12 @@ class Pull:
         self.casting = None
         spell = self.spells[name]
         now = self.now
-        if self.state[i] == 1:
+        if spell.heal is not None:
+            self._pay(spell)
+            self.counts["heals_cast"] += 1
+            amount = self.rng_heal.uniform(*spell.heal)
+            self._self_heal(name, amount)
+        elif self.state[i] == 1:
             if spell.cost > 0:
                 self.paid += min(spell.cost, self.mana)
                 self.mana = max(0.0, self.mana - spell.cost)
@@ -861,13 +1026,42 @@ class Pull:
                 family = spell.family or name
                 self.ready[family] = now + spell.cooldown
                 self._push(self.ready[family], _WAKE, family)
-            self._hammer(i)
-        else:
+            if name == TURN:
+                self._turn(i, spell)
+            else:
+                self._hammer(i)
+        elif name != TURN:
             self.counts["hammer_lost"] += 1
-        self.swing_ready = now + self.speed
-        self.swing_ver += 1
-        self.swing_waiting = False
-        self._push(self.swing_ready, _SWING, self.swing_ver)
+        self._restart_swing()
+
+    def _pay(self, spell):
+        if spell.cost > 0:
+            self.paid += min(spell.cost, self.mana)
+            self.mana = max(0.0, self.mana - spell.cost)
+            self.last_spend = self.now
+            if self.mana < self.mana_min:
+                self.mana_min = self.mana
+
+    def _self_heal(self, name, amount):
+        """A heal you cast on yourself: it crits on the Holy spell crit chance (HEAL_CRIT) and its effective part
+        makes threat on the enemies engaged with you (HEAL_THREAT)."""
+        if self.rng_heal.random() < self.spell_crit:
+            amount *= HEAL_CRIT
+        self.healing[name] = self.healing.get(name, 0.0) + amount
+        if self.health is None or self.died_at is not None:
+            return
+        over = max(0.0, self.health + amount - self.max_hp)
+        self.healing[name + "_over"] = self.healing.get(name + "_over", 0.0) + over
+        self.health += amount - over
+        engaged = [i for i in range(self.n) if self.state[i] == 1]
+        if engaged and amount > over:
+            threat = (amount - over) * self.mult["heal"] / len(engaged)
+            for i in engaged:
+                self.threat[i] += threat
+                self.early += threat * self.now
+            self.thr["heal"] += threat * len(engaged)
+        if self.healer:
+            self._healer_acts(self.now)
 
     def _strike(self, i):
         a = self.a
@@ -889,6 +1083,7 @@ class Pull:
         self._deal(i, amount, "holy_strike")
         if self.state[i] == 1 and self.crus_end[i] > self.now + EPS:
             self.crus_end[i] = self.now + self.setup.crusader_seconds
+        self._wisdom(i)
         self._grave(i)
 
     def _tick(self):
@@ -900,7 +1095,7 @@ class Pull:
         share = self.enc.ground_share
         rank = 0
         for i in range(self.n):
-            if self.state[i] != 1 or not self.mobs[i].in_ground:
+            if self.state[i] != 1 or not self.mobs[i].in_ground or (self.turned is not None and self.fleeing(i)):
                 continue
             rank += 1
             if share < 1 and self.rng_out.random() >= share:
@@ -917,6 +1112,18 @@ class Pull:
             self._push(self.now + self.setup.ground_interval, _TICK, self.ground_ver)
 
     # ----- casting -----
+    def dispellable_running(self, now=None):
+        """Indexes of Encounter.dispellable effects on you now: applied, not removed, with a tick still to come."""
+        now = self.now if now is None else now
+        return [k for k, (applied, ticks) in enumerate(self.enc.dispellable)
+                if k not in self.dispelled and applied <= now + EPS and ticks and ticks[-1][0] > now]
+
+    def _dispel(self, now):
+        running = self.dispellable_running(now)
+        if running:
+            self.dispelled.add(running[0])
+            self.counts["dispelled"] += 1
+
     def cast(self, name, target=None, forced=False):
         """Cast `name` now. A forced cast (a replayed one) goes through whatever the state, and what it broke is
         added to the issues."""
@@ -929,7 +1136,7 @@ class Pull:
             return False
         family = spell.family or name
         if forced:
-            if name == BULWARK and self.forbearance_end > now + EPS:
+            if name in FORBEARANCE_SPELLS and self.forbearance_end > now + EPS:
                 self.issues.append((now, name, "Forbearance"))
             if spell.gcd and self.gcd_ready > now + 0.05:
                 self.issues.append((now, name, "global cooldown"))
@@ -942,12 +1149,18 @@ class Pull:
         if spell.cast_time > 0:
             return self._start_cast(name, spell, target, forced)
         self.casts.append((now, name))
-        if spell.cost > 0:
+        if spell.lay_on_hands:
+            self.paid += self.mana
+            self.mana = 0.0
+            self.mana_min = 0.0
+        elif spell.cost > 0:
             self.paid += min(spell.cost, self.mana)
             self.mana = max(0.0, self.mana - spell.cost)
             self.last_spend = now
             if self.mana < self.mana_min:
                 self.mana_min = self.mana
+        if spell.dispel:
+            self._dispel(now)
         if spell.gcd:
             self.gcd_ready = now + spell.gcd * self.gcd_scale
             self._push(self.gcd_ready, _WAKE, "gcd")
@@ -963,12 +1176,29 @@ class Pull:
                 self.issues.append((now, name, "unverified target or damage"))
         elif name == JUSTICE and spell.stun_seconds:
             i = self.focus if target is None else target
-            if i is not None and self.state[i] == 1 and self.mobs[i].swing_times is None:
-                self.stunned_until[i] = now + spell.stun_seconds
+            if i is not None and self.state[i] == 1 and not self.mobs[i].stuns:
+                rng = self.rng_out
+                if rng.random() >= JUSTICE_MISS:
+                    seconds = spell.stun_seconds * (0.5 if rng.random() < JUSTICE_HALF else 1.0)
+                    self.stunned_until[i] = max(self.stunned_until[i], now + seconds)
+                    self.counts["stuns"] += 1
         elif name == BULWARK:
             self.bulwark_pool = self.max_hp
             self.bulwark_end = now + BULWARK_SECONDS
             self.forbearance_end = now + self.setup.forbearance_seconds
+        elif name in IMMUNITY:
+            seconds, physical, blocks_attacks, kept = IMMUNITY[name]
+            self.immune_end, self.immune_physical = now + seconds, physical
+            if blocks_attacks:
+                self.no_attack_end = now + seconds
+                self._push(self.no_attack_end, _WAKE, "melee")
+            if kept < 1:
+                self.kept_end, self.kept_share = now + seconds, kept
+            self.forbearance_end = now + self.setup.forbearance_seconds
+        elif spell.lay_on_hands:
+            self._self_heal(name, self.max_hp)
+            self.mana = min(self.max_mana, spell.mana_to_target)
+            self.mana_gained["events"] += self.mana
         elif name in SEALS:
             self.seal, self.seal_end = name, now + self.setup.seal_seconds
             if isinstance(self.policy, Priority):
@@ -991,6 +1221,12 @@ class Pull:
             self.shield_end, self.shield_charges = now + self.setup.shield_seconds, self.setup.shield_charges
             self._push(self.shield_end, _WAKE, "shield")
         elif family == GROUND:
+            if self.setup.wisdom_judged_mana:
+                # One Judgement of Wisdom roll per judged enemy standing in it, at the cast.
+                for i in range(self.n):
+                    if (self.state[i] == 1 and self.mobs[i].in_ground and self.wis_end[i] > now + EPS
+                            and self.rng_wisdom.random() < WISDOM_JUDGED_CHANCE):
+                        self._gain(self.setup.wisdom_judged_mana, "wisdom_judged")
             self.ground_ver += 1
             self.ground_ticks = self.setup.ground_ticks
             self.ground_spell = name
@@ -999,15 +1235,21 @@ class Pull:
         return True
 
     def _start_cast(self, name, spell, target, forced):
-        """Begin Hammer of Wrath, the one modeled cast with a cast time. Haste shortens it as it shortens the
-        global cooldown (logs: 1.00 s without haste, 0.875 s at 15%). A replayed cast goes on its recorded
-        target whatever that enemy's health."""
+        """Begin a cast with a cast time: Hammer of Wrath on an enemy, or a heal on yourself. Haste shortens it as
+        it shortens the global cooldown (logs: Hammer 1.00 s without haste, 0.875 s at 15%). A replayed Hammer
+        goes on its recorded target whatever that enemy's health."""
         now = self.now
-        i = target if forced and target is not None and self.state[target] == 1 else self.hammer_target()
-        if i is None and forced:
-            i = self.focus
-            self.issues.append((now, name, "no target at or below 20% health"))
-        if i is None or self.casting is not None:
+        if spell.heal is not None:
+            i = None
+        else:
+            i = (target if forced and target is not None and self.state[target] == 1
+                 else self.turn_target() if name == TURN else self.hammer_target())
+            if i is None and forced:
+                i = self.focus
+                self.issues.append((now, name, "no target at or below 20% health"))
+            if i is None:
+                return False
+        if self.casting is not None:
             return False
         self.casts.append((now, name))
         if spell.gcd:
@@ -1026,12 +1268,13 @@ class Pull:
 
     def _judge_target(self):
         """Judgement goes on the engaged enemy with the least of your threat (its taunt is worth most there);
-        with Seal of the Crusader up it goes on the kill target."""
-        if self.seal == CRUSADER:
+        with Seal of the Crusader or of Wisdom up it goes on the kill target."""
+        if self.seal in (CRUSADER, WISDOM):
             return self.focus
         best = None
         for i in range(self.n):
-            if self.state[i] == 1 and (best is None or self.threat[i] < self.threat[best]):
+            if (self.state[i] == 1 and not (self.turned is not None and self.fleeing(i))
+                    and (best is None or self.threat[i] < self.threat[best])):
                 best = i
         return best
 
@@ -1049,7 +1292,7 @@ class Pull:
             if m.swing_uptime < 1 and rng.random() >= m.swing_uptime:
                 return
         now = self.now
-        a, t, counts = self.a, self.t, self.counts
+        t, counts = self.t, self.counts
         miss, dodge, parry, block0, crit, crush, kept = self.incoming[i]
         counts["swings_in"] += 1
         mine = self.by_mob[i]
@@ -1057,6 +1300,11 @@ class Pull:
         shield_up = self.shield_charges > 0 and self.shield_end > now + EPS
         redoubt_up = self.redoubt_charges > 0 and self.redoubt_end > now + EPS
         block = block0 + (t["HS_BLOCK"] if shield_up else 0.0) + (t["REDOUBT"] if redoubt_up else 0.0)
+        # No blocks on 637 landed elemental swings across 35 logs. Their enemies
+        # still missed and were dodged and parried. Resistances remain unmodeled.
+        physical = m.physical_swing
+        if not physical:
+            block = 0.0
         # An enemy outside your front 180 degrees is never dodged, parried or blocked (logs: 0.9%, 0.8% and 1.7%
         # of 6,130 such swings against 6.4%, 6.2% and 24.7% from the front).
         attempt = self.attempt[i]
@@ -1079,19 +1327,31 @@ class Pull:
         # Seven draws for every swing, used or not: the enemy's later swings then meet the same rolls whatever
         # you had up for this one.
         u, proc, reck, size, shield_roll, spike_roll, ret_roll = (rng.random() for _ in range(7))
+        if now < self.immune_end and (physical or not self.immune_physical):
+            # Every swing misses as IMMUNE: it reaches no hit table, so it blocks nothing and procs nothing.
+            counts["immune"] += 1
+            return
         size = 1 + m.spread * (2 * size - 1)
         any_swing = t.get("REDOUBT_ANY_SWING", True)
         # A diagnostic can fix the attack result without replacing mitigation or changing the RNG stream.
         outcome = m.swing_outcomes[attempt] if attempt < len(m.swing_outcomes) else None
-        if outcome == "contact":
-            # Full absorbs prove contact, but can hide a block. Restrict the same
-            # uniform draw to the part of the table left after avoidance.
-            if avoid < 1:
-                u = avoid + (1 - avoid) * u
+        if outcome in ("contact", "unblocked", "contact_noncrit", "unblocked_noncrit"):
+            # Restrict the same uniform draw to contact. An isolated absorb with no
+            # spike response also excludes the block interval at the top of the table.
+            excluded = crit if outcome.endswith("_noncrit") else 0.0
+            upper = (1.0 - block if outcome.startswith("unblocked") else 1.0) - excluded
+            if avoid < upper:
+                u = avoid + (upper - avoid) * u
+                # Skip the crit interval without changing the relative weights of hit, crush and block.
+                if excluded:
+                    top = min(1.0 - block, max(TABLE_ANCHOR, avoid + crit + crush))
+                    if u >= top - crit:
+                        u += crit
                 outcome = None
             else:
                 # A contradictory table has no conditional distribution.
-                self.issues.append((now, "Incoming swing", "contact despite full avoidance"))
+                reason = "contact despite full avoidance" if avoid >= 1 else "unblocked hit outside attack table"
+                self.issues.append((now, "Incoming swing", reason))
                 outcome = "hit"
         if outcome is None and u < avoid:
             outcome = "miss" if u < miss else "dodge" if u < miss + dodge else "parry"
@@ -1125,7 +1385,7 @@ class Pull:
         observed = m.swing_bases[attempt] if attempt < len(m.swing_bases) else None
         raw = observed or m.swing * size
         armor = m.defender_armor[attempt] if attempt < len(m.defender_armor) else None
-        if armor is not None:
+        if physical and armor is not None:
             kept = physical_share(armor, m.level) * self.taken_mult
         amount = raw * kept
         if now < self.creed_end:
@@ -1142,18 +1402,7 @@ class Pull:
             stopped = min(amount, self.block_value)
             amount -= stopped
             self.taken["blocked"] += stopped
-            if redoubt_up:
-                self.redoubt_charges -= 1
-            if now + EPS >= self.refund_ready and self.refund > 0:
-                self.refund_ready = now + self.refund_icd
-                before = self.mana
-                self.mana = min(self.max_mana, self.mana + self.refund)
-                self.mana_gained["refund"] += self.mana - before
-                counts["refunds"] += 1
-            if reck < t["RECK_BLOCK"] and now + EPS >= self.reck_ready and self.reck < RECKONING_MAX:
-                self.reck += 1
-                self.reck_ready = now + RECKONING_LOCKOUT
-                counts["reckoning"] += 1
+            self._block_resources(redoubt_up, reck)
         elif outcome == "crit":
             counts["crit"] += 1
             mine["crit"] += 1
@@ -1181,22 +1430,63 @@ class Pull:
         mine["taken"] += amount
         # what the swing brings back on the enemy; a hit that kills it ends the rest
         if blocked:
-            if shield_up:
-                self.shield_charges -= 1
-                counts["shield_blocks"] += 1
-                if shield_roll >= self.tables[i]["hsh_miss"]:
-                    self._deal(i, a["HSHIELD_DMG"] + a["C_HSHIELD"] * (self.sp + self._bonus(i)), "holy_shield")
-            # one spike per block, whatever the block left (logs: 343 of 343 blocks). The export's
-            # SPIKE_PER_BLOCK counts spikes per block the log shows and is not used here.
-            self._deal(i, a["SPIKE_DMG"] * (1 + HIT_SPREAD["shield_spike"] * (2 * spike_roll - 1)), "shield_spike")
+            self._block_damage(i, shield_up, shield_roll, spike_roll)
         # Retribution Aura answers only a swing that dealt damage (logs: 663 of 663; 0 of 211 swings that a
         # block or an absorb took whole)
-        if amount > 0 and self.ret_on and ret_roll >= self.tables[i]["ret_miss"]:
+        if amount > 0 and self.ret_on:
+            self._retaliate(i, ret_roll)
+
+    def _block_resources(self, redoubt_up, reck):
+        if redoubt_up:
+            self.redoubt_charges -= 1
+        if self.now + EPS >= self.refund_ready and self.refund > 0:
+            self.refund_ready = self.now + self.refund_icd
+            before = self.mana
+            self.mana = min(self.max_mana, self.mana + self.refund)
+            self.mana_gained["refund"] += self.mana - before
+            self.counts["refunds"] += 1
+        # The block lockout spans regular and special attacks. Isolated special
+        # blocks triggered Reckoning 60 times in 174 opportunities (54.8 expected).
+        if reck < self.t["RECK_BLOCK"] and self.now + EPS >= self.reck_ready and self.reck < RECKONING_MAX:
+            self.reck += 1
+            self.reck_ready = self.now + RECKONING_LOCKOUT
+            self.counts["reckoning"] += 1
+
+    def _block_damage(self, i, shield_up, shield_roll, spike_roll):
+        a = self.a
+        if shield_up:
+            self.shield_charges -= 1
+            self.counts["shield_blocks"] += 1
+            if shield_roll >= self.tables[i]["hsh_miss"]:
+                self._deal(i, a["HSHIELD_DMG"] + a["C_HSHIELD"] * (self.sp + self._bonus(i)), "holy_shield")
+        # One spike per melee block including full blocks (343 of 343 swings).
+        if spike_roll is not None:
+            self._deal(i, a["SPIKE_DMG"] * (1 + HIT_SPREAD["shield_spike"] * (2 * spike_roll - 1)), "shield_spike")
+
+    def _retaliate(self, i, roll):
+        if roll >= self.tables[i]["ret_miss"]:
+            a = self.setup.values
             self._deal(i, a["RET_BASE"] + a["C_RET"] * self.sp, "ret_aura")
 
     def _redoubt(self):
         self.redoubt_end, self.redoubt_charges = self.now + REDOUBT_SECONDS, REDOUBT_BLOCKS
         self.counts["redoubt"] += 1
+
+    def _held(self, i, when, kind, arg):
+        """Move a recorded action of enemy i (a swing, a spell hit or a heal it casts) past its stuns. True when
+        the action was pushed to later. A moved action's arg ends with the delay already added to its time."""
+        if not self.stunned_until:
+            return False
+        n = _RECORDED_ARGS[kind]
+        applied = arg[n] if len(arg) > n else 0.0
+        if self.delay[i] > applied + EPS:
+            self._push(when + self.delay[i] - applied, kind, (*arg[:n], self.delay[i]))
+            return True
+        if self.state[i] == 1 and self.stunned_until[i] > when + EPS:
+            self.delay[i] += self.stunned_until[i] - when
+            self._push(self.stunned_until[i], kind, (*arg[:n], self.delay[i]))
+            return True
+        return False
 
     # ----- the run -----
     def run(self):
@@ -1208,7 +1498,9 @@ class Pull:
                 break
             self._advance(when)
             if kind == _MOB_SWING:
-                i, ver = arg
+                i, ver = arg[0], arg[1]
+                if ver == -1 and self._held(i, when, kind, arg):
+                    continue
                 if self.state[i] == 1 and (ver == -1 or ver == self.swing_no[i]):
                     self._mob_swing(i)
             elif kind == _SWING:
@@ -1228,6 +1520,8 @@ class Pull:
                     self._gone(i, died=True)
             elif kind == _CAST:
                 self.cast(arg[0], arg[1], forced=True)
+            elif kind == _PRIEST_SHIELD:
+                self.priest_pool, self.priest_end = arg
             elif kind == _FURY_CHANGE:
                 self._set_fury(arg)
                 if not arg:
@@ -1242,9 +1536,13 @@ class Pull:
             elif kind == _TARGET:
                 if self.state[arg] == 1 and self.focus != arg:
                     self.focus = arg
+                    if self.turned == arg and self.fleeing(arg):
+                        self.stunned_until[arg] = self.now
                     self._set_rates()
             elif kind == _HEAL:
-                i, amount, source = arg
+                i, amount, source = arg[:3]
+                if source is not None and self._held(source, when, kind, arg):
+                    continue
                 if self.state[i] == 1 and (source is None or self.state[source] != 2):
                     self._group(i, when)
                     if self.hp[i] > 0:
@@ -1259,7 +1557,20 @@ class Pull:
             elif kind == _SELF_HEAL:
                 self._healed("self", arg)
             elif kind == _SPECIAL_BLOCK:
-                self._resolve()
+                if arg is None:
+                    self._resolve()
+                else:
+                    # Spell damage is already net of the recorded block. Only its responses are missing.
+                    i, spike = arg
+                    if self.state[i] == 1:
+                        roll = self.rng_special_block.random
+                        self._block_resources(self.redoubt_charges > 0 and self.redoubt_end > when + EPS,
+                                              self.rng_special_reckoning.random())
+                        self._block_damage(i, self.shield_charges > 0 and self.shield_end > when + EPS,
+                                           roll(), roll() if spike else None)
+            elif kind == _SPECIAL_REDOUBT:
+                if self.state[arg] == 1:
+                    self._redoubt()
             elif kind == _SPECIAL_CONTACT:
                 if self.died_at is None:
                     self.ogre.contact(self.now)
@@ -1267,9 +1578,22 @@ class Pull:
                 if self.casting is not None and arg == self.casting[2]:
                     self._finish()
             elif kind == _OTHER:
-                source, amount = arg
-                if source is None or self.state[source] == 1:
-                    self._take(self._absorb(amount, when), "other", when)
+                source, amount = arg[:2]
+                if source is not None and self._held(source, when, kind, arg):
+                    continue
+                # For a sourced hit the third field is accumulated stun delay in seconds.
+                if source is None and len(arg) > 2 and arg[2] in self.dispelled:
+                    continue
+                # Recorded damage other than swings is taken as spells: Blessing of Protection lets it through.
+                if when < self.immune_end and not self.immune_physical:
+                    self.counts["immune"] += 1
+                elif source is None or self.state[source] == 1:
+                    damage = self._absorb(amount, when)
+                    self._take(damage, "other", when)
+                    if damage > 0 and self.melee_specials and source is None and len(arg) == 2:
+                        attacker = self.melee_specials.get(when)
+                        if attacker is not None:
+                            self._retaliate(attacker, self.rng_special_ret.random())
             elif kind == _MANA:
                 before = self.mana
                 self.mana = min(self.max_mana, max(0.0, self.mana + arg))

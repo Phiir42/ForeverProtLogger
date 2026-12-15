@@ -6,7 +6,7 @@
 -- "next" highlight follows the player's own casts and fails closed: when a read it needs is
 -- hidden, missing or raises, it shows the list only. Each pull records which reads were
 -- plain, so a dungeon run shows what the Forever client allows.
-local R = { casts = {}, pull = nil }
+local R = { casts = {}, readyAt = {}, pull = nil }
 FPLRotation = R
 
 -- The rotation display is split over several files (the .toc lists them after this one). The names they share
@@ -18,9 +18,11 @@ if type(ns) == "table" then ns.rotation = L end
 local KEEP_PULLS = 20
 local FURY, CRUSADER, WISDOM = "Seal of Fury", "Seal of the Crusader", "Seal of Wisdom"
 local SHIELD, GROUND, JUDGE, SWIFT = "Holy Shield", "Consecration", "Judgement", "Swift Judgement"
-local STRIKE, HAMMER = "Holy Strike", "Hammer of Wrath"
+local STRIKE, HAMMER, EXORCISM = "Holy Strike", "Hammer of Wrath", "Exorcism"
+local JUSTICE = "Hammer of Justice"
 local SEALS = { [FURY] = true, [CRUSADER] = true, [WISDOM] = true }
-local NEEDS_TARGET = { [JUDGE] = true, [SWIFT] = true, [STRIKE] = true, [HAMMER] = true }
+local NEEDS_TARGET = { [JUDGE] = true, [SWIFT] = true, [STRIKE] = true, [HAMMER] = true, [EXORCISM] = true,
+    [JUSTICE] = true }
 local WHEN = {
     [CRUSADER] = "Judgement missing",
     [WISDOM] = "recover mana",
@@ -31,6 +33,8 @@ local WHEN = {
     [GROUND] = "if not burning",
     [STRIKE] = "when ready",
     [HAMMER] = "target under 20%",
+    [EXORCISM] = "Undead or Demon",
+    [JUSTICE] = "stun your target",
 }
 
 -- The orders rotation_report.py chose for Zul'Farrak at level 48 (snapshot #22, 9 December 2026,
@@ -205,7 +209,14 @@ function R.rebuild()
             end
         end
     end
-    if base.seal_rows then
+    -- A profile with an Exorcism place uses it against Undead and Demon targets (RotationAdvice.lua).
+    for _, profile in ipairs(source) do
+        if profile.exorcism and base.spells[EXORCISM] and (not book or book[EXORCISM]) then
+            spells[EXORCISM] = book and liveRule(EXORCISM, book[EXORCISM].spell_id, base.spells[EXORCISM])
+                or base.spells[EXORCISM]
+        end
+    end
+    if base.seal_grids or base.seal_rows then
         for name in pairs(SEALS) do
             local from = base.spells[name]
             if from and (not book or book[name]) then
@@ -218,8 +229,10 @@ function R.rebuild()
         local copy = {}
         for k, v in pairs(profile) do copy[k] = v end
         copy.priority = {}
+        local hammer = false
         for _, name in ipairs(profile.priority) do
             if spells[name] then copy.priority[#copy.priority + 1] = name end
+            if name == HAMMER and spells[name] then hammer = true end
         end
         local function variantsFor(variants)
             if not variants then return end
@@ -233,9 +246,10 @@ function R.rebuild()
                     if not spells[name] and base.spells[name] and (not book or book[name]) then
                         spells[name] = book and liveRule(name, book[name].spell_id, base.spells[name]) or base.spells[name]
                     end
-                    if spells[name] then table.insert(variant.priority, name) end
+                    if spells[name] and name ~= HAMMER then table.insert(variant.priority, name) end
                 end
-                if spells[HAMMER] then table.insert(variant.priority, HAMMER) end
+                -- The PC tests Hammer of Wrath last for this profile. Other profiles share the spellbook.
+                if hammer then table.insert(variant.priority, HAMMER) end
                 if #variant.priority > 0 then orders[objective] = variant end
             end
             return orders
@@ -268,11 +282,36 @@ function R.rebuild()
     local trash = base.plans and base.plans["1 attacker"]
     R.book, R.slots_changed, R.beforeMana = book, true, nil
     R.d = { profiles = profiles, spells = spells, new = new, from_pc = pc ~= nil, level = base.level,
-        snapshot_id = base.snapshot_id, book = book ~= nil, seal_rows = base.seal_rows,
-        ground_ranks = base.ground_ranks, zone = base.zone, enemies = base.enemies, lifetimes = base.lifetimes,
+        snapshot_id = base.snapshot_id, book = book ~= nil, seal_rows = base.seal_rows, seal_grids = base.seal_grids,
+        ground_ranks = base.ground_ranks, rank_levels = base.rank_levels,
+        zone = base.zone, enemies = base.enemies, lifetimes = base.lifetimes,
         reserve = trash and trash.sustain and trash.sustain.spend, openingPlans = base.opening_plans ~= nil }
     R.dirty = true
     return R.d
+end
+
+-- Only /fpl requests this comparison. Use the book already read outside combat.
+function R.trainerCheck()
+    local levels = R.d and R.d.rank_levels
+    if not levels or not R.book or R.pull then return end
+    local ok, level = pcall(UnitLevel, "player")
+    if not ok or not plainNumber(level) then return end
+    local checks = {}
+    for name, ranks in pairs(levels) do
+        local known = R.book[name] and R.book[name].rank
+        if known and known > 0 then
+            for rank = #ranks, known + 1, -1 do
+                if level >= ranks[rank] then
+                    checks[#checks + 1] = name .. " rank " .. rank
+                    break
+                end
+            end
+        end
+    end
+    if #checks > 0 then
+        table.sort(checks)
+        return "Check with a trainer for " .. table.concat(checks, ", ") .. "."
+    end
 end
 
 local function data()
@@ -316,9 +355,14 @@ local function spellName(id, d)
 end
 
 -- The target's GUID, or nil when there is none or it can't be read.
-function targetGUID()
-    local g = call("target_guid", UnitGUID, "target")
-    if type(g) == "string" and not secret(g) then return g end
+function targetGUID(kind)
+    -- During a single panel refresh, lifetime, threat and seal checks share the same
+    -- target. False records an unreadable GUID without retaining a secret value.
+    if R.refreshGUID ~= nil then return R.refreshGUID or nil end
+    local g = call(kind or "target_guid", UnitGUID, "target")
+    if type(g) ~= "string" or secret(g) then g = nil end
+    if R.cooldowns then R.refreshGUID = g or false end
+    return g
 end
 
 local function judgedSeal(now)
@@ -475,8 +519,63 @@ function R.onCast(unit, _, spellID)
     R.dirty = true
 end
 
+-- Timers across a /reload ------------------------------------------------------------------------------
+-- Cast times, seal and Holy Shield ends, judgement marks and cooldown ends live in memory, and the client hides
+-- cooldown times in combat, so without this a spell cast before a /reload reads as ready after it. They are saved at
+-- logout (a /reload is one) and read back at login. GetTime() keeps counting through a /reload and a relog; it starts
+-- over when the computer restarts, which shows as the two clocks disagreeing on how long ago the save was.
+local KEEP_CAST = 3600     -- seconds a cast time is kept: longer than any cooldown the addon times
+
+local function keepTimes(from, now)
+    local out = {}
+    for k, v in pairs(from) do
+        if type(k) == "string" and type(v) == "number" and v > now - KEEP_CAST then out[k] = v end
+    end
+    return out
+end
+
+function R.saveTimers()
+    if type(FPLRotationDB) ~= "table" then return end
+    local now, c = GetTime(), R.casts
+    local casts = keepTimes(c, now)
+    if c.seal and c.seal > now then casts.seal_name = c.seal_name else casts.seal = nil end
+    if c.judgements then
+        casts.judgements = {}
+        for guid, mark in pairs(c.judgements) do
+            if mark.expires > now then casts.judgements[guid] = { guid = guid, seal = mark.seal, expires = mark.expires } end
+        end
+    end
+    local E = R.emergency
+    FPLRotationDB.timers = { at = now, clock = time(), casts = casts, ready = keepTimes(R.readyAt, now),
+        emergency = E and keepTimes(E.lastCast, now), forbearance = E and E.forbearanceUntil > now and E.forbearanceUntil or nil }
+end
+
+function R.restoreTimers()
+    local db = FPLRotationDB
+    local t = type(db) == "table" and db.timers
+    if type(db) == "table" then db.timers = nil end
+    if type(t) ~= "table" or type(t.at) ~= "number" or type(t.clock) ~= "number" then return end
+    local now = GetTime()
+    if now < t.at or math.abs((now - t.at) - (time() - t.clock)) > 5 then return end
+    local c = R.casts
+    for k, v in pairs(type(t.casts) == "table" and t.casts or {}) do
+        if c[k] == nil then c[k] = v end
+    end
+    for k, v in pairs(type(t.ready) == "table" and t.ready or {}) do
+        if R.readyAt[k] == nil then R.readyAt[k] = v end
+    end
+    local E = R.emergency
+    if E then
+        for k, v in pairs(type(t.emergency) == "table" and t.emergency or {}) do
+            if E.lastCast[k] == nil then E.lastCast[k] = v end
+        end
+        if type(t.forbearance) == "number" and t.forbearance > E.forbearanceUntil then E.forbearanceUntil = t.forbearance end
+    end
+end
+
 L.KEEP_PULLS, L.FURY, L.CRUSADER, L.WISDOM, L.SHIELD = KEEP_PULLS, FURY, CRUSADER, WISDOM, SHIELD
 L.GROUND, L.JUDGE, L.SWIFT, L.STRIKE, L.HAMMER, L.SEALS = GROUND, JUDGE, SWIFT, STRIKE, HAMMER, SEALS
+L.EXORCISM = EXORCISM
 L.NEEDS_TARGET, L.WHEN, L.secret, L.note, L.targetGUID = NEEDS_TARGET, WHEN, secret, note, targetGUID
 L.call, L.plainNumber, L.plainString, L.data = call, plainNumber, plainString, data
 L.settings, L.learnedName, L.spellName, L.judgedSeal = settings, learnedName, spellName, judgedSeal

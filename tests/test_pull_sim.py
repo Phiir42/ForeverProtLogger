@@ -15,6 +15,7 @@ import ability_formulas as af
 import forever_prot_weights_model as m
 import pull_sim as ps
 import pull_sim_report as report
+import replay_validation
 import gear_comparison
 from test_ability_formulas import spellbook
 
@@ -50,6 +51,61 @@ def one(setup_, encounter, start=None, **kw):
 
 
 class Rules(unittest.TestCase):
+    def test_weapon_check_withholds_fitted_white_sizes_and_preserves_the_original_sheet(self):
+        s = setup(char=dict(CRIT=0, AP=140, W_MIN=200, W_MAX=200, W_SPEED=2, SPEED=2))
+        enc = ps.Encounter(mobs=mobs(armor=0, swing_times=()), max_seconds=1)
+        bounds = report.weapon_range(dict(s.char, W_MIN=100, W_MAX=100), 210, 14)
+        result = report.weapon_check(s, bounds, enc, ps.Start(0, seal=None), (), 3, 0)
+        self.assertEqual(result["means"]["White swings"], 110)
+        self.assertEqual(s.char["W_MIN"], 200)
+        self.assertIn("No matched", " ".join(replay_validation.weapon_lines([{}])))
+        rows = {name: dict(log=120, mean=200) for name in result["means"]}
+        lines = replay_validation.weapon_lines([dict(weapon_check=result, rows=rows), {}])
+        self.assertIn("1 of 2 pulls", " ".join(lines))
+        self.assertIn("| White swings | 120.00 | 200.00 | 110.00 | 80.00 | 10.00 |", lines)
+
+    def test_crusader_uses_base_speed_for_power_and_hasted_speed_for_the_timer(self):
+        s = setup(char=dict(CRIT=0, SPEED=2.1, W_SPEED=2.8, W_MIN=110, W_MAX=110), crusader_ap=140)
+        enc = ps.Encounter(mobs=mobs(armor=0, swing_times=()), max_seconds=1.6)
+        active = one(s, enc, ps.Start(2000, seal=ps.CRUSADER))
+        self.assertEqual(active.counts["swings_out"], 2)
+        self.assertAlmostEqual(active.damage_by_source["white"], 2 * (110 + 28) / 1.4)
+        expired = one(s, enc, ps.Start(2000, seal=ps.CRUSADER, seal_left=1))
+        self.assertEqual(expired.counts["swings_out"], 2)
+        self.assertAlmostEqual(expired.damage_by_source["white"], (110 + 28) / 1.4 + 110)
+        later = one(s, enc, ps.Start(2000, seal=None), casts=[(0.5, ps.CRUSADER, None)])
+        self.assertEqual(later.counts["swings_out"], 1)
+
+    def test_crusader_power_is_read_by_spell_id(self):
+        spells = [dict(name=ps.CRUSADER, spell_id=20307, tooltip=[dict(l="granting 238 melee attack power")]),
+                  dict(name=ps.CRUSADER, spell_id=20306, tooltip=[dict(l="granting 161 melee attack power")])]
+        self.assertEqual(dict(report.crusader_ranks(dict(spellbook=dict(spells=spells)))), {20307: 238, 20306: 161})
+
+    def test_physical_immunity_does_not_stop_elemental_swings(self):
+        sheet = setup()
+        sheet = replace(sheet, spells={**sheet.spells, ps.PROTECTION: ps.Spell(cost=20),
+                                       ps.DIVINE_SHIELD: ps.Spell(cost=20)})
+        enemy = mobs(swing_times=(2,), swing_outcomes=("hit",))[0]
+        enc = ps.Encounter(mobs=(enemy, replace(enemy, swing_school=8)), max_seconds=3)
+        partial = one(sheet, enc, casts=[(0, ps.PROTECTION, None)])
+        full = one(sheet, enc, casts=[(0, ps.DIVINE_SHIELD, None)])
+        self.assertEqual((partial.counts["immune"], full.counts["immune"]), (1, 2))
+        self.assertGreater(partial.by_mob[1]["taken"], 0)
+
+    def test_elemental_swings_keep_avoidance_but_ignore_armor_and_block(self):
+        sheet = setup(char=dict(BLOCK=100, ARMOR=3000), righteous_fury=False)
+        start = ps.Start(mana=1000, seal=None, shield_left=10)
+        enemy = mobs(swing_times=tuple(t / 20 for t in range(1, 201)), swing=10, spread=0,
+                     defender_armor=(5000,) * 200, behind=(False,) * 200)[0]
+        physical = one(sheet, ps.Encounter(mobs=(enemy,), max_seconds=10), start)
+        elemental = one(sheet, ps.Encounter(mobs=(replace(enemy, swing_school=64),), max_seconds=10), start)
+        for key in ("dodge", "parry", "miss"):
+            self.assertGreater(physical.counts[key], 0)
+            self.assertEqual(physical.counts[key], elemental.counts[key])
+        self.assertGreater(physical.counts["shield_blocks"], 0)
+        self.assertEqual((elemental.counts["block"], elemental.counts["refunds"]), (0, 0))
+        self.assertAlmostEqual(elemental.taken["melee"], elemental.taken["raw"] + 10 * elemental.counts["crit"])
+
     def test_enemies_do_not_crit_below_level_40(self):
         self.assertAlmostEqual(m.enemy_crit(150, 30, 30), m.LOW_LEVEL_ENEMY_CRIT)
         self.assertAlmostEqual(m.enemy_crit(200, 40, 40), 5.0)
@@ -579,6 +635,20 @@ class RecordedPull(unittest.TestCase):
         snap["stats"]["GetSpellCritChance"] = {3: 22}
         self.assertIs(report.recorded_crit(sheet, snap, 15, [active]), sheet)
 
+    def test_a_sheet_crit_buff_that_every_pull_started_without_is_taken_off(self):
+        base = setup(char=dict(CRIT=20.5))
+        sheet = replace(base, char=dict(base.char, HOLY_CRIT=22.0))
+        snap = dict(time=10, auras=[dict(spell_id=22888)], stats=dict(GetCritChance=20.5, GetSpellCritChance={2: 22}))
+        rally = [dict(spell_id=22888, effects=dict(crit_pct=10, sp=80, ap=140)),
+                 dict(spell_id=11390, effects=dict(sp=20))]
+        gone = report.recorded_crit(sheet, snap, 15, [dict(buffs=[11390])], rally)
+        self.assertEqual((gone.char["CRIT"], gone.char["HOLY_CRIT"]), (10.5, 12.0))
+        self.assertIsNot(gone.table, sheet.table)
+        # one pull of the group still had it, or the start buffs are unknown: the sheet stays
+        self.assertIs(report.recorded_crit(sheet, snap, 15, [dict(buffs=[11390]), dict(buffs=[22888])], rally), sheet)
+        self.assertIs(report.recorded_crit(sheet, snap, 15, [dict(buffs_source="unknown", buffs=[])], rally), sheet)
+        self.assertIs(report.recorded_crit(sheet, snap, 15, [dict(buffs=[11390])]), sheet)
+
     def test_iron_creed_uses_applied_points_even_after_tooltip_trimming(self):
         nodes = [dict(name="Redoubt", rank=5), dict(name="Iron Creed", rank=1)]
         tree = dict(points=6, nodes=nodes)
@@ -638,6 +708,26 @@ class RecordedPull(unittest.TestCase):
         self.assertEqual((check["fixed"], check["unknown"]), (6, 2))
         self.assertEqual(check["contacts"], 1)
 
+    def test_full_absorb_keeps_the_recorded_critical_flag(self):
+        t = trace()
+        t["damage"] = []
+        t["incoming"][5]["crit"] = True
+        self.assertEqual(report.observed(t, self.setup)["crits"], 2)
+        self.assertEqual(report.with_recorded_swings(t, self.enc).mobs[0].swing_outcomes[-1], "crit")
+        t["incoming"][5]["crit"] = False
+        self.assertEqual(report.observed(t, self.setup)["crits"], 1)
+        self.assertEqual(report.with_recorded_swings(t, self.enc).mobs[0].swing_outcomes[-1], "contact_noncrit")
+
+    def test_negative_critical_flag_still_permits_crushing_hits(self):
+        sheet = setup(char=dict(LEVEL=50, DEF=250, DODGE=10, PARRY=10, BLOCK=20))
+        for outcome in ("contact_noncrit", "unblocked_noncrit"):
+            enemy = mobs(level=53, swing_times=(1,), swing_outcomes=(outcome,))
+            results = ps.simulate(sheet, ps.Encounter(mobs=enemy, max_seconds=1.1), ps.Start(0), runs=300)
+            self.assertFalse(any(r.counts["crit"] or r.counts["miss"] for r in results))
+            self.assertTrue(any(r.counts["crush"] for r in results))
+            self.assertTrue(any(r.counts["hit"] for r in results))
+            self.assertEqual(any(r.counts["block"] for r in results), outcome == "contact_noncrit")
+
     def test_full_absorbs_require_contact_and_still_allow_blocks(self):
         sheet = setup(char=dict(DODGE=55, PARRY=0, BLOCK=20))
         enemy = mobs(swing_times=(1,), swing_outcomes=("contact",))
@@ -696,6 +786,20 @@ class RecordedPull(unittest.TestCase):
         self.setup, self.enc, self.start, self.casts, self.notes = report.recorded_pull(
             trace(), CONDITIONS, setup(), {20922: ps.GROUND}, own_mp5=5.0, attack_power=m.CHAR["AP"] + 28)
 
+    def test_swing_school_comes_from_landed_swings_of_the_same_creature_kind(self):
+        data = trace()
+        for hit in data["incoming"]:
+            if hit["target"] == "Creature-B":
+                hit["school"] = 8
+        def schools():
+            _, enc, *_ = report.recorded_pull(data, CONDITIONS, setup(), {})
+            return {mob.guid: mob.swing_school for mob in enc.mobs}
+        self.assertEqual(schools(), {"Creature-A": 1, "Creature-B": 8})
+        data["targets"]["Creature-A"]["npc_id"] = 2
+        self.assertEqual(schools()["Creature-A"], 8)
+        data["incoming"][0]["school"] = 1
+        self.assertEqual(schools()["Creature-B"], 1)
+
     def test_the_character_takes_the_pulls_state(self):
         c = self.setup.char
         self.assertEqual((c["SP"], c["MANA"], c["MP5"]), (100, 2000, 34.0))
@@ -705,6 +809,32 @@ class RecordedPull(unittest.TestCase):
         self.assertTrue(self.setup.values["RET"])
         # a cast outside the model costs the log's figure at the discount the modeled casts show (65 / 72)
         self.assertEqual(self.setup.spells["Cleanse"], ps.Spell(cost=round(100 * 288 / 320), gcd=0.0))
+
+    def test_carried_crusader_uses_the_logged_rank_without_adding_opening_power_twice(self):
+        t = trace()
+        t["carry_in"]["auras"] = [dict(name=ps.CRUSADER, spell_id=20306, remaining=10)]
+        s = setup(crusader_ap=238, crusader_ranks=((20306, 161), (20307, 238)))
+        recorded, *_ = report.recorded_pull(t, CONDITIONS, s, {}, attack_power=s.char["AP"] + 161)
+        self.assertEqual(recorded.crusader_ap, 161)
+        self.assertEqual(recorded.char["W_MIN"], s.char["W_MIN"])
+
+    def test_an_earlier_faster_weapon_is_not_haste(self):
+        base = setup(char=dict(W_SPEED=2.2, SPEED=2.2))
+        item = dict(slot=16, item_id=123, name="Sword", stats={}, equip_loc="INVTYPE_WEAPON",
+                    tooltip=[dict(l="Sword"), dict(l="25 - 47 Damage", r="Speed 1.90")])
+        sheet = dict(header=dict(level=50), stats=dict(UnitAttackPower=[420, 140, 0]), equipped=[item])
+        cfg = report.gear.fe.load_constants()
+        prior = report.historical_weapon(base, sheet, cfg)
+        self.assertEqual(prior.char["W_SPEED"], 1.9)
+        self.assertEqual(prior.char["W_MIN"], 25 + 57)
+        for speed, scale in ((1.9, 1), (1.9 / 1.15, 1 / 1.15)):
+            recorded, *_ = report.recorded_pull(trace(), CONDITIONS, prior, {}, attack_power=560, swing_seconds=speed)
+            self.assertAlmostEqual(ps.gcd_scale(recorded.char), scale)
+            self.assertAlmostEqual(recorded.char["W_MAX"], 47 + 76)
+        self.assertEqual(base.char["W_SPEED"], 2.2)
+        self.assertIs(report.historical_weapon(base, None, cfg), base)
+        item["tooltip"] = []
+        self.assertIs(report.historical_weapon(base, sheet, cfg), base)
 
     def test_the_pulls_own_white_swings_and_swing_time_replace_the_sheets(self):
         base = setup()
@@ -730,6 +860,20 @@ class RecordedPull(unittest.TestCase):
         self.assertAlmostEqual(self.enc.ground_share, 11 / 14)
         self.assertEqual(self.enc.mana_events, ((4.0, 6),))
         self.assertEqual(self.enc.extra_hits, (4.5,))
+
+    def test_sparse_enemy_uses_its_own_kind_and_level_before_the_pack(self):
+        t = trace()
+        t["targets"]["Creature-B"].update(npc_id=1, level=45)
+        for e in t["incoming"]:
+            if e["target"] == "Creature-B":
+                e["base"] = 220
+        t["targets"]["Creature-C"] = dict(t["targets"]["Creature-A"], level=46)
+        t["incoming"].append(dict(t["incoming"][0], target="Creature-C", base=800))
+        enc = report.recorded_pull(t, CONDITIONS, setup(), {})[1]
+        means = {m.guid: m.swing for m in enc.mobs}
+        self.assertEqual(means["Creature-A"], 250)
+        self.assertEqual(means["Creature-B"], (4 * 250 + 2 * 220) / 6)
+        self.assertEqual(means["Creature-C"], (4 * 250 + 2 * 220 + 800) / 7)
 
     def test_gaps_between_swings_become_time_without_melee(self):
         speed = m.CHAR["SPEED"]
@@ -908,12 +1052,12 @@ class Orders(unittest.TestCase):
 
     def test_the_advice_report_names_a_group_whose_recorded_casts_took_no_damage(self):
         row = dict(order=(ps.FURY, ps.STRIKE), reserve=False, threat=1200.0, taken=0.0, mana_end=500.0, low_mana=0.0,
-                   threat_se=10.0, taken_se=0.0)
+                   threat_se=10.0, taken_se=0.0, threat_change_se=0.007)
         group = dict(best=row, recorded=dict(row, threat=1000.0), ranked=[row], tested=1, pulls=[1], mana_matched=row,
                      seconds=20.0)
         text = "\n".join(report.advice_lines(dict(zone="Wailing Caverns", snapshot=1, level=48, runs=30,
                                                   formulas=True, profiles={"Kresh": group})))
-        self.assertIn("threat +20.0% (+/- 1.4%), damage taken 0 against 0 recorded", text)
+        self.assertIn("threat +20.0% (+/- 0.7%), damage taken 0 against 0 recorded", text)
         self.assertIn("| 60.0 | +20.0% | 0.0 | - | 500 | 0% |", text)
         group["recorded"]["threat"] = 0
         text = "\n".join(report.profile_lines("Kresh", group))
@@ -959,6 +1103,23 @@ class FromAnExport(unittest.TestCase):
         fight = dict(MOB_LVL=45, N_MOBS=3, MOB_ARMOR=2050, MOB_SPEED=2.0, MOB_RAW_HIT=250, PHYS_SHARE=0.9)
         return SimpleNamespace(model=m, spells=book, char=char, bases=af.rank_bases(spellbook(), 147), data=data,
                                fight=fight, export_level=48, formula_data=lambda fight: data, log_data=lambda: data)
+
+    def test_event_setup_matches_rate_calibration_without_calling_it(self):
+        from unittest.mock import patch
+        ch = self.character()
+        ch.weapon, ch.proc_rows = {"weapon": {"speed": 2.4}}, []
+        ch.spells[ps.WISDOM] = dict(spell_id=20356, mana_cost=153, gcd=1.5, melee_mana=50, judgement_mana=33)
+        ch.spells[ps.CRUSADER] = dict(mana_cost=126, cooldown=0, gcd=1.5,
+                                      tooltip="increasing Holy damage taken by up to 127")
+        ch.data["buffs"] = dict(kept=[dict(effects=dict(haste_pct=15))])
+        for count in (1, 3):
+            fight = dict(ch.fight, N_MOBS=count)
+            expected, evidence = report.setup_for(ch, fight)
+            with patch.object(report.theory, "calibrate", side_effect=AssertionError):
+                actual, info = report.setup_for(ch, fight, timing_only=True)
+            self.assertEqual(info["crusader_power"], evidence["crusader_power"])
+            self.assertEqual(actual.table(47), expected.table(47))
+            self.assertEqual(replace(actual, table=expected.table), expected)
 
     def test_the_setup_takes_costs_ranks_and_the_hit_table(self):
         ch = self.character()

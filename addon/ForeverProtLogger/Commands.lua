@@ -22,6 +22,8 @@ function Cmd.help()
     print("  /fpl autolog [on|instance|off]  all zones, dungeons and raids, or manual (now " .. Autolog.mode() .. ")")
     print("  /fpl threat [on|off]        threat samples in pulls (now " .. (DB.settings.threat and "on" or "off") .. ")")
     print("  /fpl gear [goal]            balanced, survival, damage, threat or mana")
+    print("  /fpl armor [on|off]         warn on cloth, leather and mail in tooltips (now "
+        .. (DB.settings.armor_warning == false and "off" or "on") .. ")")
     print("  /fpl rotation [help]        show or hide the rotation panel")
     print("  /fpl options                settings (also Esc > Options > AddOns)")
     print("  /fpl minimap [on|off]       show or hide the minimap button")
@@ -44,6 +46,10 @@ function Cmd.status()
         Autolog.word(), DB.autolog_owned and " (switched on by FPL)" or ""))
     print("  bank: " .. (DB.bank and ("scanned " .. tostring(DB.bank.date)) or "not scanned yet (open the bank)"))
     print("  " .. Threat.describe())
+    if FPLRotation and FPLRotation.trainerCheck then
+        local check = FPLRotation.trainerCheck()
+        if check then print("  " .. check) end
+    end
     if not DB.detached and (Snap.unsaved > 0 or Pulls.session > 0) then
         print(string.format("  not on disk yet: %d snapshot(s), %d pull(s). %s",
             Snap.unsaved, math.min(Pulls.session, #DB.pulls), U.diskNote("them")))
@@ -242,6 +248,11 @@ function Cmd.run(msg)
     elseif cmd == "reset" then Cmd.reset(args[2], args[3])
     elseif cmd == "autolog" then Cmd.autolog(args[2])
     elseif cmd == "threat" then Cmd.threat(args[2])
+    elseif cmd == "armor" then
+        if args[2] == "on" then DB.settings.armor_warning = nil
+        elseif args[2] == "off" then DB.settings.armor_warning = false
+        elseif args[2] ~= nil then U.say("/fpl armor on|off"); return end
+        U.say("armor type warning in item tooltips " .. (DB.settings.armor_warning == false and "off" or "on"))
     elseif cmd == "gear" then
         if type(FPLShowGear) == "function" then FPLShowGear(U.say, args[2], table.concat(args, " ", 3))
         else U.say("Install ItemScores.lua to see gear sets.") end
@@ -277,7 +288,8 @@ FPLSettings = {
     get = function(key)
         if not DB then return nil end
         if key == "debug" then return DB.debug == true end
-        return type(DB.settings) == "table" and DB.settings[key] or nil
+        if type(DB.settings) ~= "table" then return nil end
+        return DB.settings[key]
     end,
 }
 

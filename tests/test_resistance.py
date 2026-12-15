@@ -6,6 +6,29 @@ import forever_prot_weights_model as m
 
 
 class Resistance(unittest.TestCase):
+    def test_elemental_swings_bypass_armor_and_cannot_pay_for_shield_casts(self):
+        f = dict(m.FIGHT, swing_mix=dict(physical=0, damage={"NATURE": 1}), PHYS_SHARE=1)
+        r = m.model(f=f, swaps={"resist": {"Nature resistance": 10}, "armor": {"Armor": 500}})
+        self.assertEqual(r["info"]["blocks_per_s"], 0)
+        self.assertEqual(r["info"]["hs_procs_per_s"], 0)
+        self.assertEqual(r["swaps"]["armor"]["value"], 0)
+        self.assertEqual(r["weights"]["Block value"], 0)
+        self.assertGreater(r["swaps"]["resist"]["value"], 0)
+        self.assertAlmostEqual(r["weights"]["Nature resistance"] * 10, r["swaps"]["resist"]["value"])
+
+    def test_damage_mix_is_distinct_from_the_share_of_blockable_attempts(self):
+        def run(physical, nature):
+            f = dict(m.FIGHT, swing_mix=dict(physical=physical, damage={"NATURE": nature}))
+            return m.model(f=f)["info"]
+        weak, strong = run(.75, .1), run(.75, .4)
+        self.assertEqual(weak["blocks_per_s"], strong["blocks_per_s"])
+        self.assertGreater(strong["net_dtps"], weak["net_dtps"])
+        self.assertLess(run(.25, .4)["blocks_per_s"], strong["blocks_per_s"])
+
+    def test_armor_weight_stops_at_the_physical_mitigation_cap(self):
+        r = m.model(c=dict(m.CHAR, ARMOR=100000), f=dict(m.FIGHT, PHYS_SHARE=.5))
+        self.assertEqual(r["weights"]["Armor"], 0)
+
     def test_no_school_share_means_no_weight_and_no_effect(self):
         r = m.model(swaps={"cloak": {"Fire resistance": 10}})
         self.assertNotIn("Fire resistance", r["weights"])

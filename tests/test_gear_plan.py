@@ -149,6 +149,21 @@ class Places(unittest.TestCase):
 
 
 class Report(unittest.TestCase):
+    def test_encounter_gains_survive_a_negative_average_without_changing_totals(self):
+        cands = pi.records(SPEC, 1.25)
+        cache = cache_for(cands, {"Keep Helm": [3, -4, None], "Keep Belt": [.5, -1, -1],
+                                  "Keep Shield": [8, 9, 10]}, samples=(1, 3, 1), slots=SLOTS)
+        items = gp.plan_rows(cache, SPEC, cands, set_slots={1})
+        helm = next(r for r in items if r["name"] == "Keep Helm")
+        helm["unscored"] = ["Missing | effect"]
+        text = gp.render(cache, items, SPEC["places"], SPEC["source"])
+        section = text.split("## Upgrades for specific encounters")[1].split("## Places compared")[0]
+        self.assertIn("| Keep Helm | Head † | 50 | -2.2 | P1 +3.00 |", section)
+        self.assertIn("| P3 | Missing &#124; effect |", section)
+        self.assertNotIn("Keep Belt", section)
+        self.assertNotIn("Keep Shield", section)
+        self.assertEqual(gp.place_summaries(items, SPEC["places"], 48)[0]["listed"], 1)
+
     def test_tables(self):
         cands = pi.records(SPEC, 1.25)
         text = gp.render(cache_for(cands, DELTAS, slots=SLOTS), rows(), SPEC["places"], SPEC["source"], "Note.")

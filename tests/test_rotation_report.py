@@ -14,6 +14,15 @@ from test_model_modes import inputs_file, m
 
 
 class RotationComparison(unittest.TestCase):
+    def test_trainer_check_requires_a_known_lower_rank_even_without_tooltips(self):
+        snap = dict(spellbook=dict(spells=[dict(name=rr.GROUND, rank="Rank 3"),
+                                           dict(name=rr.SHIELD, rank=None),
+                                           dict(name=rr.FURY, rank="Rank 6"),
+                                           dict(name=rr.FURY, rank="Rank 1")]))
+        self.assertEqual(rr.trainer_check(snap, 49), [])
+        self.assertEqual(rr.trainer_check(snap, 50), ["Consecration rank 4"])
+        self.assertEqual(rr.trainer_check({}, 50), [])
+
     def test_inconsistent_cumulative_order_cannot_replace_the_installed_table(self):
         result = dict(cumulative=dict(bands={"5+ attackers": dict(faults=["dropping Consecration lowers damage"])}))
         with self.assertRaisesRegex(ValueError, r"consistency check failed for 5\+ attackers.*Consecration"):
@@ -234,10 +243,22 @@ class RotationComparison(unittest.TestCase):
         self.assertEqual(table["spells"][rr.CRUSADER]["judgement_duration"], 40)
         self.assertEqual((table["guid"], table["level"], table["snapshot_id"]), ("Player-1", 48, 22))
         self.assertEqual(table["known"], sorted(spells))
+        self.assertEqual(table["rank_levels"][rr.SHIELD][2], 50)
         self.assertIn("FPLRotationData", "FPLRotationData = " + rr.gear.lua(table))
         del spells[rr.SHIELD]
         with self.assertRaisesRegex(ValueError, "spellbook has no Holy Shield"):
             rr.addon_data(result, consts, spells)
+
+    def test_addon_data_carries_exorcisms_place_and_rule(self):
+        result = dict(zone="Zul'Farrak", level=48, snapshot=22, combat_levels=[47], profiles={
+            "1 attacker": dict(priority=[rr.JUDGE], reserve=False, pulls=[], exorcism="early",
+                                aura="Devotion Aura")})
+        spells = {rr.JUDGE: dict(spell_id=2, cooldown=8, gcd=0, duration=None),
+                  rr.EXORCISM: dict(spell_id=10312, cooldown=15, gcd=1.5, duration=None, mana_cost=212)}
+        table = rr.addon_data(result, dict(character=dict(guid="Player-1")), spells)
+        self.assertEqual(table["profiles"][0]["exorcism"], "early")
+        self.assertEqual(table["profiles"][0]["aura"], "Devotion Aura")
+        self.assertEqual(table["spells"][rr.EXORCISM], dict(spell_id=10312, cooldown=15, gcd=True, cost=212))
 
     def test_execute_and_consecration_use_observed_target_lifetimes(self):
         target = dict(first=0, last=3, death=3, health=[dict(t=2, hp=10, max_hp=100)])

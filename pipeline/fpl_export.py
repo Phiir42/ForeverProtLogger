@@ -65,6 +65,7 @@ from fpl_logs import (  # noqa: F401
 )
 from fpl_items import (  # noqa: F401
     ENCHANT_NAMES, ENCHANT_PAIR, EQUIP_LINES, RESIST_LINE, enchant_fully_read, equip_stats, item_record, mana_cost,
+    on_hit_stats,
     rank_no, set_bonuses, weapon_lost,
 )
 from fpl_buffs import (  # noqa: F401
@@ -323,7 +324,7 @@ def build(args, consts, out=None):
             print(f"  note: {log}: no snapshot nearby and too few white swings to calibrate its attack power; Holy "
                   f"Strike's weapon part leaves its pulls out", file=out)
     for lp in matched:
-        lp["_ap_offset"] = apo[lp["log"]]["used"]
+        lp["_ap_offset"] = (lp.get("_weapon_offset") or {}).get("offset", apo[lp["log"]]["used"])
         lp["_start_mana"] = start_mana(lp, consts["export"]["start_mana_max_age_s"])
     wpn_m = re.search(r"(\d+)% weapon damage", spell_text(book["Holy Strike"])) if "Holy Strike" in book else None
     cons_tip = tips.get(consts["names"]["consecration"]) or {}
@@ -428,6 +429,8 @@ def build(args, consts, out=None):
                       swing_interval=rnd(lp.get("_speed"), 3), haste=rnd(lp.get("_haste"), 3))
         if "effects" in lp:
             record["effects"] = [dict(effect, rank=rank_by_id.get(effect["spell_id"])) for effect in lp["effects"]]
+        if lp.get("_weapon_offset"):
+            record["attack_power_calibration"] = lp["_weapon_offset"]
         if lp.get("_weapon_enchant"):
             record["weapon_enchant"] = lp["_weapon_enchant"]
         spell_power = pull_spell_power(addon_pulls, lp)

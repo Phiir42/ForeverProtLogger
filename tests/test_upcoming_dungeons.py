@@ -93,11 +93,12 @@ class Projection(unittest.TestCase):
 
     def test_known_kind_uses_its_profile(self):
         kinds = dict(KINDS, kinds={"101": dict(hit_ratio=1.5, landed=40, speed=1.4, uptime=0.9, hp=7000,
-                                               dual_wield=True)})
+                                               dual_wield=True, swing_school=8)})
         out = up.project_enemy(enemy(), CATALOG["Near Dungeon"][0], kinds, self.fit)
         self.assertAlmostEqual(out["raw"], math.exp(3.0 + 0.045 * 50) * 1.5)
         self.assertEqual(out["hp"], 7000)
         self.assertEqual(out["kind"]["speed"], 1.4)
+        self.assertEqual(out["kind"]["swing_school"], 8)
         self.assertTrue(out["dual_wield"])
 
     def test_boss_pull_takes_the_dungeons_boss_and_seeded_trash(self):
@@ -131,6 +132,19 @@ class Projection(unittest.TestCase):
         kept = out["rows"][0]["enemies"][1]
         self.assertEqual((kept["name"], kept["level"]), ("Peon", 50.5))
         self.assertAlmostEqual(kept["hp"], 2500 * math.exp(0.02 * 5.5))
+
+    def test_a_short_ordinary_listing_keeps_the_templates_mix(self):
+        fit = dict(self.fit, elite=(45, 7000), classes={})
+        add = dict(enemy(name="Peon", hp=2500, party=500), id=9)
+        rows = [("s1", row(enemies=[enemy(), add], t0=k)) for k in range(4)]
+        few = [dict(id=110 + k, name=f"Trash {k}", level=50, elite=True, boss=False, hp=6000) for k in range(9)] + \
+            [dict(id=104, name="Imp", level=49, elite=False, boss=False, hp=2000)]
+        # Listed share 1/10 x 1.3 = 0.13 is under the templates' 0.5: nothing converts.
+        self.assertEqual(up.mix(rows, few[-1:], few[:-1], fit), {})
+        # Listed share 2/3 x 1.3 = 0.87 is over it: elites convert.
+        many = few[:1] + [dict(few[-1], id=105 + k) for k in range(2)]
+        out = up.mix(rows, many[1:], many[:1], fit)
+        self.assertGreater(out["2-4 attackers"][False], 0.0)
 
     def test_recorded_dungeons_are_not_projected(self):
         sessions = {"2026-12-05T20:00:00": dict(rows=[row()])}

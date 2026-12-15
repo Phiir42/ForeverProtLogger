@@ -76,6 +76,36 @@ class HealerState(unittest.TestCase):
 
 
 class PullWithHealer(unittest.TestCase):
+    def test_recorded_party_healing_recomputes_overheal_without_another_healer(self):
+        sheet = setup(char=dict(HP=1000), values=QUIET)
+        enc = ps.Encounter(mobs=mobs(swing_times=()), max_seconds=4, party_heals=((1, 400),),
+                           self_heals=((2, 100),))
+        start = ps.Start(mana=0, seal=None, health=700)
+        result = one(sheet, enc, start)
+        self.assertEqual((result.healing["party"], result.healing["party_over"]), (400, 100))
+        self.assertEqual((result.healing["self"], result.healing["self_over"]), (100, 100))
+        for other in (replace(enc, healer=FIXED), replace(enc, heal_per_second=10)):
+            with self.assertRaisesRegex(ValueError, "Recorded party heals"):
+                one(sheet, other, start)
+
+    def test_party_control_is_separate_from_normal_and_fixed_swing_runs(self):
+        import replay_defense as defense
+        import replay_validation as validation
+        sheet = setup(char=dict(HP=1000), values=QUIET)
+        enc = ps.Encounter(mobs=mobs(guid="a", swing_times=()), max_seconds=5, healer=FIXED,
+                           self_heals=((2, 300),))
+        trace = dict(incoming=[], damage=[], length=5, party_heals=[
+            dict(t=1, amount=400, over=350), dict(t=6, amount=900, over=0)])
+        result = defense.swing_check(trace, sheet, enc, ps.Start(mana=0, seal=None, health=600), [], 2, 0)
+        self.assertEqual(result["self_healing"], 300)
+        self.assertEqual(result["party"], dict(events=1, gross=400, lowest=.6, self_healing=0))
+        self.assertIs(enc.healer, FIXED)
+        self.assertEqual(enc.party_heals, ())
+        row = dict(swing_check=result, rows={"Effective healing from recorded self-heals": dict(log=25, mean=100)})
+        lines = validation.party_healing_lines([row])
+        self.assertIn("| Effective self-healing (health) | 1 | 75.00 | 275.00 | 25.00 |", lines)
+        self.assertFalse(any("percentage points" in line for line in lines))
+
     def test_health_is_tracked_and_the_healer_keeps_it_up(self):
         s = setup(char=dict(HP=3000), values=QUIET)
         enc = ps.Encounter(mobs=mobs(4, swing=400.0, speed=1.5, leave=40.0), max_seconds=40)

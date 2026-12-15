@@ -147,7 +147,7 @@ class Install(unittest.TestCase):
             (dest / "ForeverProtLogger.toc").write_text("## Title: x\nRotation.lua\n")
             ok, note = fr.install_tables(sv, [table])
             self.assertFalse(ok)
-            self.assertIn("restart", note)
+            self.assertIn("/reload", note)
             self.assertFalse((dest / "RotationData.lua").exists())
             (dest / "ForeverProtLogger.toc").write_text("## Title: x\nRotation.lua\nRotationData.lua\n")
             ok, note = fr.install_tables(sv, [table])
@@ -225,6 +225,36 @@ class Watch(unittest.TestCase):
         status = (self.dir / "auto" / "last-refresh.md").read_text(encoding="utf-8")
         self.assertIn("failed: stopped", status)
         self.assertIn("Trying again", status)
+
+    def test_a_save_during_the_build_does_not_stop_it_and_is_built_next(self):
+        self.sv.write_text("save one")
+        read = []
+
+        def build_tables(sv, deploy, refine, build, verify, game_sv=None):
+            read.append((Path(sv).read_text(), game_sv))
+            if len(read) == 1:
+                self.sv.write_text("save two, written while the build runs")
+            verify()
+            return True, ["installed"]
+
+        with mock.patch.object(fr, "build_tables", side_effect=build_tables):
+            out = fr.check(str(self.sv), None, fr.NO_FAILURES, 0, True, False, sleep=lambda s: None)
+            self.assertEqual(out, (None, fr.NO_FAILURES))        # not marked seen, so the newer save builds
+            self.assertEqual(read, [("save one", str(self.sv))])
+            self.assertIn("building from the newer save next",
+                          (self.dir / "auto" / "last-refresh.md").read_text(encoding="utf-8"))
+            seen, _ = fr.check(str(self.sv), None, fr.NO_FAILURES, 0, True, False, sleep=lambda s: None)
+        self.assertEqual(read[1][0], "save two, written while the build runs")
+        self.assertEqual(seen, fr.mtime_of(self.sv))
+        self.assertEqual((self.dir / "auto" / "save-copy" / self.sv.name).read_text(),
+                         "save two, written while the build runs")
+
+    def test_a_save_written_while_it_is_copied_waits(self):
+        version = fr.file_version(self.sv)
+        self.sv.write_text("longer save")
+        with self.assertRaises(fr.SaveChanged):
+            fr.copy_save(str(self.sv), version)
+        self.assertEqual(list((self.dir / "auto" / "save-copy").iterdir()), [])
 
     def test_a_missing_or_moving_save_waits(self):
         self.sv.unlink()

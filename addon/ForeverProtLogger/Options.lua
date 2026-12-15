@@ -36,7 +36,8 @@ local function fpl(msg)
 end
 
 local function main(key)
-    return type(FPLSettings) == "table" and FPLSettings.get(key) or nil
+    if type(FPLSettings) ~= "table" then return nil end
+    return FPLSettings.get(key)
 end
 
 -- Each control: kind, variable, label, tooltip, default, getter, setter (and options or slider bounds).
@@ -103,6 +104,14 @@ O.CONTROLS = {
         "Lights up the next ability's buttons, and missing buffs out of combat.", true,
         function() return rotationSettings().buttons ~= false end,
         function(v) if (rotationSettings().buttons ~= false) ~= v then rotation("buttons") end end },
+    { "check", "emergency", "Emergency cues",
+        "Tints Templar's Bulwark, Lay on Hands, Divine Shield or Holy Light on your bars while your health is under the share where it pays.",
+        true, function() return rotationSettings().emergency ~= false end,
+        function(v) if (rotationSettings().emergency ~= false) ~= v then rotation("emergency") end end },
+    { "check", "dispel", "Cleanse cue",
+        "Shows a poison, disease or magic effect your Cleanse removes, on you or a party member, beside the panel, and lights your Cleanse buttons for one on you.",
+        true, function() return rotationSettings().dispel ~= false end,
+        function(v) if (rotationSettings().dispel ~= false) ~= v then rotation("dispel") end end },
     { header = "Logging", text = "What gets recorded for the scores on your PC." },
     { "dropdown", "autolog", "Combat logging", "Where to turn the combat log on.", "on",
         function()
@@ -113,6 +122,11 @@ O.CONTROLS = {
     { "check", "threat", "Record threat", "Record your threat on the target in each pull.", true,
         function() return main("threat") == true end,
         function(v) fpl("threat " .. (v and "on" or "off")) end },
+    { header = "Gear scores", text = "Lines the addon adds to item tooltips." },
+    { "check", "armor_warning", "Warn on cloth, leather and mail",
+        "Marks armor of a lighter type than plate as meant for other classes, whatever its score.", true,
+        function() return main("armor_warning") ~= false end,
+        function(v) fpl("armor " .. (v and "on" or "off")) end },
     { header = "Other", text = "The minimap button and troubleshooting." },
     { "check", "minimap", "Minimap button",
         "On the minimap, or in EllesmereUI's button group.", true,

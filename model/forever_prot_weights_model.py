@@ -197,13 +197,13 @@ def _stream(n_mobs, speed, T=100000.0, seed=20261206):
     return _STREAMS[key]
 
 
-def simulate(m, d, p, c, b0, n_mobs, speed, tal, behind=0.0):
+def simulate(m, d, p, c, b0, n_mobs, speed, tal, behind=0.0, physical=1.0):
     """Per-swing average chances (hit, crit, block, block with Holy Shield up), swing rate, Reckoning procs/s.
 
     behind is the share of the swings that come from outside your front 180 degrees. Such a swing can miss or
     crit, and is never dodged, parried or blocked."""
     key = (round(m, 7), round(d, 7), round(p, 7), round(c, 7), round(b0, 7), n_mobs, speed, tuple(sorted(tal.items())),
-           round(behind, 7))
+           round(behind, 7), physical)
     if key in _SIMS:
         return _SIMS[key]
     t, u1, u2, u3, u4, T = _stream(n_mobs, speed)
@@ -229,7 +229,7 @@ def simulate(m, d, p, c, b0, n_mobs, speed, tal, behind=0.0):
                 if ti > hs_exp:
                     hs_ch = 0
             red_on = red_left > 0 and ti <= red_end
-            B = min(1.0, b0 + (hsb if hs_ch > 0 else 0.0) + (rb if red_on else 0.0))
+            B = physical * min(1.0, b0 + (hsb if hs_ch > 0 else 0.0) + (rb if red_on else 0.0))
             h = 1.0 - avoid - c                      # first roll: miss / dodge / parry / crit / hit
             # second roll: block on anything not avoided
             S_hit += front * h * (1 - B) + behind * (1.0 - m - c_behind)
@@ -281,6 +281,11 @@ def simulate(m, d, p, c, b0, n_mobs, speed, tal, behind=0.0):
         # one-roll table, Classic order: miss, dodge, parry, block, crit, hit; at high block, block pushes crits off
         B = min(B, 1.0 - avoid)
         ci = min(c, 1.0 - avoid - B)
+        if physical < 1:
+            # Only physical swings can consume block charges or push crits off
+            # the table. Average the two tables before drawing the outcome.
+            ci = physical * ci + (1 - physical) * min(c, 1.0 - avoid)
+            B *= physical
         h = 1.0 - avoid - ci - B
         S_hit += front * h + behind * (1.0 - m - c_behind)
         S_crit += front * ci + behind * c_behind
@@ -415,7 +420,8 @@ def stat_steps(c, f, t, a):
         'MP5': ({'MP5': 1}, 5),
         'Spell crit (1%)': ({'SCRIT': 1}, 1),          # spell-only crit, e.g. "+1% crit with spells"
         # a resistance gets a weight only where its school hits you (a swap can still carry any of them)
-        **{RES_STAT[sch]: ({'RES_' + sch: 1}, 10) for sch in RES_SCHOOLS if f.get('MAG_' + sch)},
+        **{RES_STAT[sch]: ({'RES_' + sch: 1}, 10) for sch in RES_SCHOOLS
+           if f.get('MAG_' + sch) or sch in f.get('swing_mix', {}).get('damage', {})},
     }
 
 
@@ -437,7 +443,11 @@ def model(c=CHAR, f=FIGHT, t=TALENTS, a=ASSUMPTIONS, swaps=None, only_stamina_we
     s, W_AVG, kings, SS = c['SPEED'], (c['W_MIN'] + c['W_MAX']) / 2, a['KINGS'], t['SHIELD_SPEC']
     ws = c.get('W_SPEED') or s          # haste shortens the time between swings, not the damage of one
     mob_skill = f['MOB_LVL'] * 5
-    K_in = armor_constant(f['MOB_LVL'])
+    mix = f.get('swing_mix', {})
+    physical = mix.get('physical', 1.0)
+    # Keep the profile's mean raw swing. A boss and its adds can have very
+    # different hit sizes, so the damage share need not equal the attempt share.
+    physical_raw = f['MOB_RAW_HIT'] * (1 - sum(mix.get('damage', {}).values())) / physical if physical else 0.0
     arm_out = physical_share(f['MOB_ARMOR'], c['LEVEL'])
     holy = 1 + a['RF_ALL'] + a['RF_HOLY'] if a['RF'] == 'add' else (1 + a['RF_ALL']) * (1 + a['RF_HOLY'])
     phys = 1 + a['RF_ALL']
@@ -483,12 +493,12 @@ def model(c=CHAR, f=FIGHT, t=TALENTS, a=ASSUMPTIONS, swaps=None, only_stamina_we
                  enemy_crit(st['DEF'], f['MOB_LVL'], c['LEVEL']) / 100, max(0.0, st['BLOCK'] + adj) / 100,
                  f['N_MOBS'], f['MOB_SPEED'])
         behind = f.get('BEHIND') or 0.0
-        sr = sr_on = simulate(*table, t, behind)
+        sr = sr_on = simulate(*table, t, behind, physical)
         kept = 1.0      # share of Holy Shield casts and seal uptime the mana pays for
         if a['MANA_LIMITED'] and t['HOLY_SHIELD']:
             # Holy Shield up for only the share the mana pays for: its blocks, procs, Reckoning swings and refunds too.
             # Its blocks bring refunds, so the share is the largest one whose own refunds still leave it paid for.
-            sr_off = simulate(*table, dict(t, HOLY_SHIELD=False), behind)
+            sr_off = simulate(*table, dict(t, HOLY_SHIELD=False), behind, physical)
 
             def blend(k):
                 return {key: k * sr_on[key] + (1 - k) * sr_off[key] for key in sr_on}
@@ -525,24 +535,34 @@ def model(c=CHAR, f=FIGHT, t=TALENTS, a=ASSUMPTIONS, swaps=None, only_stamina_we
         cc = 1 + (a['CONS_CRIT_MULT'] - 1) * spell_crit              # Consecration: x1.5 crits (LOG)
         cj = 1 + max(0.0, a['JUDGE_CRIT'] + (st['CRIT'] - c['CRIT'])) / 100  # Judgement: own low crit rate, gear crit adds
         # survival
-        D = f['MOB_RAW_HIT'] * (1 - st['ARMOR'] / (st['ARMOR'] + K_in))
+        D = physical_raw * physical_share(st['ARMOR'], f['MOB_LVL'])
         rf = 1 - t['IMP_RF']
         Dr = rf * D                                    # Imp. RF reduces the hit first; the block then removes full BV (LOG)
         r = sr['rate']
         blocked, answers = max(0.0, Dr - st['BV']), 1.0
         critical, crit_answers = max(0.0, 2 * Dr - st['BV']), 1.0
-        if f.get("block_response"):
+        if physical and f.get("block_response"):
             blocked, answers = f["block_response"](Dr, st["BV"])
             if sr["bcrit"]:
                 critical, crit_answers = f["block_response"](2 * Dr, st["BV"])
-        phys_in = r * (sr['hit'] * Dr + sr['crit'] * 2 * Dr + sr['blk'] * blocked + sr['bcrit'] * critical)
+        swing_in = r * (sr['hit'] * Dr + sr['crit'] * 2 * Dr + sr['blk'] * blocked + sr['bcrit'] * critical)
+        if physical < 1:
+            # Replace the armor-adjusted contribution of unblocked elemental
+            # swings. A critical hit deals twice the damage of a normal hit.
+            miss, dodge, parry, crit = table[:4]
+            front = 1 - miss - dodge - parry
+            landed = ((1 - behind) * (front + min(crit, front))
+                      + behind * (1 - miss + min(crit, 1 - miss)))
+            elemental = sum(share * (1 - resist_mean(st.get('RES_' + school, 0), f['MOB_LVL']))
+                            for school, share in mix['damage'].items())
+            swing_in += r * landed * (rf * f['MOB_RAW_HIT'] * elemental - Dr * (1 - physical))
         aura_hits = sr['hit'] + sr['crit'] + sr['blk'] * answers + sr['bcrit'] * crit_answers
         mag = r * f['MOB_RAW_HIT'] * (1 - f['PHYS_SHARE']) / f['PHYS_SHARE']
         # the logged magic damage passed the resistance worn during the pulls; today's scales its school's share
         mag *= 1 - sum((f.get('MAG_' + sch) or 0) * (1 - (1 - resist_mean(st['RES_' + sch], f['MOB_LVL'])) / kept0[sch])
                        for sch in RES_SCHOOLS)
         # mag is the non-swing damage that landed in the logs, so Improved Righteous Fury has already reduced it
-        gross = phys_in + mag
+        gross = swing_in + mag
         # Judgement of the Crusader adds to each Holy hit as spell power on the caster would (LOG: Judgement +44.4,
         # seal +10.2, Consecration tick +5.0, Holy Shield +8.2 at 127), except Holy Strike (C_HSTRIKE_TARGET) and
         # Retribution Aura (no gain)
@@ -745,7 +765,8 @@ def model(c=CHAR, f=FIGHT, t=TALENTS, a=ASSUMPTIONS, swaps=None, only_stamina_we
             ln_ttd=L1, threat=T1, dps=swap_info["dps"], net_dtps=swap_info["net_dtps"],
             mana_left=min(st["MANA"], swap_info["mana_left"]) if "mana_left" in swap_info else None
         ) if swaps_only else dict(
-            value=(scale * (L1 - L0) + a['LAM'] * 100 * (T1 / T0 - 1)) / sv, ln_ttd=L1, threat=T1)
+            value=(scale * (L1 - L0) + a['LAM'] * 100 * (T1 / T0 - 1)) / sv, survival=scale * (L1 - L0) / sv,
+            ln_ttd=L1, threat=T1)
     return res
 
 

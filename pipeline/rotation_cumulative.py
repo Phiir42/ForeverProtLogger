@@ -129,15 +129,45 @@ def weigh(sessions, level):
     return out
 
 
+# An enemy fought alone dies sooner than the same enemy in a pack, where the group's damage is split. On the 60
+# names killed both alone and in packs (dungeon history of 15 December, weighted toward level 49 or 50), the
+# weighted median of (median life alone / median life in packs) is 0.546. Scaled by it, the pack lifetimes put 45
+# of the 60 names on the same side of the 15 s Crusader line as their kills alone; unscaled, 20 (docs/parser-
+# validation.md, "Crusader opener and enemy lifetimes").
+ALONE_RATIO = 0.546
+# The killing blow can land after the pull's recorded end, which is taken from the last swing or cast: 0.15 and
+# 0.43 s after it on the two Primordial Behemoths killed alone on 15 December. A judgement for the bound.
+END_SLACK = 1.0
+
+
+def death_time(enemy):
+    """Seconds from first contact to death: the recorded death, else the time of the single killing blow (the
+    log's overkill field is 0 or more only on the blow that kills). On 3,807 enemies with both, the killing blow
+    came a median 0.017 s before the death record."""
+    if enemy.get("life") is not None:
+        return enemy["life"]
+    hits = enemy.get("health_events") or ()
+    if hits and hits[-1][3] >= 0 and all(hit[3] < 0 for hit in hits[:-1]) and enemy.get("first") is not None:
+        return hits[-1][0] - enemy["first"]
+    return None
+
+
 def lifetimes(sessions, level):
-    """Median seconds from first contact to recorded death, by enemy name across eligible pulls."""
-    samples = {}
+    """Expected seconds each enemy lives when it is the only enemy, by name, across eligible pulls: the weighted
+    median of its kills alone, else the weighted median of its kills in packs times ALONE_RATIO. kills counts
+    every kill and alone the kills alone. The addon's Crusader opener on single enemies reads it."""
+    alone, packs = {}, {}
     for weight, row in weigh(sessions or {}, level):
         for enemy in row["enemies"]:
-            life, name = enemy.get("life"), enemy.get("name")
-            if name and life is not None and 0 <= life <= row["seconds"]:
-                samples.setdefault(name, []).append((life, weight))
-    return {name: dict(seconds=weighted_median(rows), kills=len(rows)) for name, rows in samples.items()}
+            life, name = death_time(enemy), enemy.get("name")
+            if name and life is not None and 0 <= life <= row["seconds"] + END_SLACK:
+                (alone if len(row["enemies"]) == 1 else packs).setdefault(name, []).append((life, weight))
+    out = {}
+    for name in alone.keys() | packs.keys():
+        solo, pack = alone.get(name, []), packs.get(name, [])
+        seconds = weighted_median(solo) if solo else weighted_median(pack) * ALONE_RATIO
+        out[name] = dict(seconds=seconds, kills=len(solo) + len(pack), alone=len(solo))
+    return out
 
 
 def history_sessions(path, guid):
@@ -451,4 +481,8 @@ def report(result):
         if b.get("event"):
             import live_encounters
             lines.extend(live_encounters.lines(b["event"]))
+        if b.get("checks"):
+            import live_encounters
+            lines.extend(live_encounters.check_lines(b["checks"]))
+            lines.append("")
     return "\n".join(lines)
