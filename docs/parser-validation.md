@@ -1,5 +1,31 @@
 # parse_combatlog.py vs the stat-weight doc (2026-12-08)
 
+## Devotion Aura and Retribution Aura, 15 December 2026
+
+The event simulator played every qualifying recorded pull of each trash band with the group healer, once with
+Retribution Aura (the sheet as recorded) and once with Devotion Aura, which turns Retribution's damage off and adds
+the learned rank's 505 armor ("Gives 505 additional armor", level 49 spellbook). The order was the live one:
+Judgement, Swift Judgement, Holy Shield, Holy Strike, Seal of Fury, Consecration. Pulls are weighted toward level 49
+as in `rotation_cumulative`. The first two columns come from a driver with two seeds of 4 trials (8 trials per pull);
+the third is `live_encounters.aura_check` itself with 4 trials and another seed, on the export of 15 December 00:00.
+
+| Band | Pulls | Damage taken, 8 trials | Damage taken, aura_check | Lowest health | Threat per second |
+|---|---|---|---|---|---|
+| 1 attacker | 95 / 99 | -5.7% | -5.8% (334.7 to 315.3) | +0.3 to +0.4 points | -3.3% |
+| 2-4 attackers | 343 / 347 | -4.3% | -4.2% (1,970 to 1,887) | +0.7 points | -6.2% |
+| 5+ attackers | 273 / 277 | -4.0% | -4.1% (4,558 to 4,373) | +0.5 to +0.9 points | -8.8% |
+
+Lowest health rose with Devotion in every band, inside two standard errors, so the survival filter keeps both
+auras. Damage taken then falls by more than the 2% survival tolerance (`TAKEN_TOLERANCE`), so Devotion is picked in
+all three bands before threat is compared. Retribution would win only where damage taken differs by less than 2%.
+
+Both comparisons leave out the rest of the party. Devotion's armor also reaches them, which lowers the healer's
+load. Retribution's damage from enemies hitting them is not yours: the logs credit it to the party member who was
+hit, so it adds neither threat nor damage to your pull.
+
+With the same driver, Blessing of Might instead of Blessing of Kings (83 attack power against 10% of the five stats,
+Fortitude on) lowered lowest health by 0.4 to 1.5 points across the bands, so Kings stays.
+
 ## Crit buffs that end within a run, 15 December 2026
 
 The 14 to 15 December Maraudon run was exported with snapshot 188, taken at

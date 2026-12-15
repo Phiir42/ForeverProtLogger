@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.5.87
+
+- `live_encounters.aura_check` plays every qualifying pull of a trash band with Retribution Aura and with Devotion Aura (the learned rank's armor from its tooltip) and the group healer, and keeps the higher lowest health, then damage taken within the 2% survival tolerance, then net threat; Retribution keeps ties. The pick goes into RotationData as each profile's `aura` and into the band report.
+- `R.bestAura` uses that pick under Auto, Sustain and Survival when the spell is learned and no other paladin runs it. Speed and Threat keep their per-mode values.
+
 ## 2026-12-15: replays drop crit buffs that ended
 
 - `pull_sim_report.recorded_crit` takes a world or consumable buff's crit off the replayed sheet when every pull's

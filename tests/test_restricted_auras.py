@@ -117,6 +117,20 @@ class RestrictedAuras(unittest.TestCase):
         self.refresh()
         self.assertEqual((r.aura.running, r.aura.value), ("Retribution Aura", 40))
 
+    def test_event_aura_pick_decides_under_auto_sustain_and_survival(self):
+        g, r = self.g, self.rotation
+        g.lua.execute("""
+            for _, p in ipairs(FPLRotation.d.profiles) do p.aura = "Devotion Aura" end
+        """)
+        for mode in ("auto", "sustain", "survival"):
+            with self.subTest(mode=mode):
+                g.slash("/fpl rotation objective " + mode)
+                self.refresh()
+                self.assertEqual((r.aura.name, r.aura.running), ("Devotion Aura", "Retribution Aura"))
+        g.slash("/fpl rotation objective speed")     # no per-mode values loaded: no suggestion over your aura
+        self.refresh()
+        self.assertIsNone(r.aura)
+
     def test_hidden_elixir_ids_use_buff_names_only_when_ids_are_unavailable(self):
         g = self.g
         g.setLevel(47)

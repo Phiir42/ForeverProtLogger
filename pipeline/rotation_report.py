@@ -1057,6 +1057,10 @@ def complete_profiles(result, character, enemies=None, sessions=None, *, cumulat
             exorcism = checks.get("exorcism")
             if exorcism and exorcism["place"] and EXORCISM in character.spells:
                 profiles[name]["exorcism"] = exorcism["place"]
+            # The aura the event simulator picks for the band (live_encounters.aura_check).
+            aura = checks.get("aura")
+            if aura and aura["pick"] in character.spells:
+                profiles[name]["aura"] = aura["pick"]
     return dict(result, profiles=profiles, plans=plans, encounter_plans=measured, opening_plans=openings,
                 lifetimes=rotation_cumulative.lifetimes(sessions, character.char["LEVEL"]), cumulative=cumulative)
 
@@ -1125,6 +1129,8 @@ def addon_data(result, consts, spells):
         if profile.get("exorcism"):
             entry["exorcism"] = profile["exorcism"]
             used.add(EXORCISM)
+        if profile.get("aura"):
+            entry["aura"] = profile["aura"]
         if profile.get("theory"):
             entry.update(theory=True, generic=name == "Single boss",
                          model_seconds=profile["model_seconds"], model_mobs=profile["model_mobs"])
