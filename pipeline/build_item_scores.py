@@ -17,6 +17,7 @@ import fpl_export as fe
 ROOT = Path(fe.REPO)
 PACKS = ("1 attacker", "2-4 attackers", "5+ attackers")
 import encounter_scores
+import gear_payload
 import inventory_review
 import mana_order
 import model_modes
@@ -972,7 +973,8 @@ def main():
         inventory = {} if args.report else None
         cache = build(data, db, consts, args.logs, args.formulas, overlaps=overlaps, recordings=recordings, inventory=inventory,
                       **inputs)
-        write_atomic(args.out, "-- Generated locally by pipeline/build_item_scores.py\nFPLGearScores = " + lua(cache) + "\n")
+        payload = lua(gear_payload.for_addon(cache))
+        write_atomic(args.out, "-- Generated locally by pipeline/build_item_scores.py\nFPLGearScores = " + payload + "\n")
         if args.report:
             import seal_planner
             plan = seal_planner.build(data, db, consts, pairs, traces)

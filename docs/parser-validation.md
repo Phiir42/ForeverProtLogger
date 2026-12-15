@@ -9,6 +9,17 @@ The latest comparisons appear first. The [archive index](#archive-index) lists e
 - [12 December 2026](validation/2026-12-12.md)
 - [8 to 11 December 2026](validation/2026-12-08-to-11.md)
 
+## Gear table memory, 15 December 2026
+
+The full gear data rebuilt from level 50 snapshot 201 and its saved
+measurements matched the existing table before compression. In three
+fresh Lua 5.1 runtimes per version, the retained increase after a full
+collection fell from 484.36 to 401.93 KiB. Both versions produced the
+same 288 chat lines across five gear objectives, 1,530 lines on 48 item
+hovers with and without Shift, and 33 aura choices in the mock. The aura
+check chose Retribution in every case. These are mock results and do not
+measure client memory or exercise every aura.
+
 ## Wisdom with paired recovery, 15 December 2026
 
 Of the 12 exports in the earlier Wisdom comparison, 11 retained a usable

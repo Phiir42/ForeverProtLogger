@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-12-15: Smaller gear data
+
+The PC generator leaves report-only fields and empty tooltip notes out
+of ItemScoreData.lua. It writes consecutive numeric keys as Lua arrays
+and preserves the explicit keys on sparse scores and equipment slots.
+
 ## 2026-12-15: Wisdom comparisons
 
 The Wisdom report uses the same threat rate calculation for every plan,
