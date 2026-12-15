@@ -6,7 +6,7 @@
 -- "next" highlight follows the player's own casts and fails closed: when a read it needs is
 -- hidden, missing or raises, it shows the list only. Each pull records which reads were
 -- plain, so a dungeon run shows what the Forever client allows.
-local R = { casts = {}, pull = nil }
+local R = { casts = {}, readyAt = {}, pull = nil }
 FPLRotation = R
 
 -- The rotation display is split over several files (the .toc lists them after this one). The names they share
@@ -484,6 +484,60 @@ function R.onCast(unit, _, spellID)
     end
     if R.pull then R.pull.casts = R.pull.casts + 1 end
     R.dirty = true
+end
+
+-- Timers across a /reload ------------------------------------------------------------------------------
+-- Cast times, seal and Holy Shield ends, judgement marks and cooldown ends live in memory, and the client hides
+-- cooldown times in combat, so without this a spell cast before a /reload reads as ready after it. They are saved at
+-- logout (a /reload is one) and read back at login. GetTime() keeps counting through a /reload and a relog; it starts
+-- over when the computer restarts, which shows as the two clocks disagreeing on how long ago the save was.
+local KEEP_CAST = 3600     -- seconds a cast time is kept: longer than any cooldown the addon times
+
+local function keepTimes(from, now)
+    local out = {}
+    for k, v in pairs(from) do
+        if type(k) == "string" and type(v) == "number" and v > now - KEEP_CAST then out[k] = v end
+    end
+    return out
+end
+
+function R.saveTimers()
+    if type(FPLRotationDB) ~= "table" then return end
+    local now, c = GetTime(), R.casts
+    local casts = keepTimes(c, now)
+    if c.seal and c.seal > now then casts.seal_name = c.seal_name else casts.seal = nil end
+    if c.judgements then
+        casts.judgements = {}
+        for guid, mark in pairs(c.judgements) do
+            if mark.expires > now then casts.judgements[guid] = { guid = guid, seal = mark.seal, expires = mark.expires } end
+        end
+    end
+    local E = R.emergency
+    FPLRotationDB.timers = { at = now, clock = time(), casts = casts, ready = keepTimes(R.readyAt, now),
+        emergency = E and keepTimes(E.lastCast, now), forbearance = E and E.forbearanceUntil > now and E.forbearanceUntil or nil }
+end
+
+function R.restoreTimers()
+    local db = FPLRotationDB
+    local t = type(db) == "table" and db.timers
+    if type(db) == "table" then db.timers = nil end
+    if type(t) ~= "table" or type(t.at) ~= "number" or type(t.clock) ~= "number" then return end
+    local now = GetTime()
+    if now < t.at or math.abs((now - t.at) - (time() - t.clock)) > 5 then return end
+    local c = R.casts
+    for k, v in pairs(type(t.casts) == "table" and t.casts or {}) do
+        if c[k] == nil then c[k] = v end
+    end
+    for k, v in pairs(type(t.ready) == "table" and t.ready or {}) do
+        if R.readyAt[k] == nil then R.readyAt[k] = v end
+    end
+    local E = R.emergency
+    if E then
+        for k, v in pairs(type(t.emergency) == "table" and t.emergency or {}) do
+            if E.lastCast[k] == nil then E.lastCast[k] = v end
+        end
+        if type(t.forbearance) == "number" and t.forbearance > E.forbearanceUntil then E.forbearanceUntil = t.forbearance end
+    end
 end
 
 L.KEEP_PULLS, L.FURY, L.CRUSADER, L.WISDOM, L.SHIELD = KEEP_PULLS, FURY, CRUSADER, WISDOM, SHIELD
