@@ -202,7 +202,7 @@ class Pull:
                            swings_out=0, out_miss=0, out_dodge=0, out_parry=0, out_glance=0, out_crit=0, out_hit=0,
                            extra_attacks=0, reckoning=0, redoubt=0, shield_blocks=0, refunds=0, seal_hits=0,
                            ground_hits=0, judgements=0, strikes=0, hammers=0, hammer_lost=0, grave=0,
-                           cast_swings=0, stuns=0, turns=0, immune=0, heals_cast=0)
+                           cast_swings=0, stuns=0, turns=0, immune=0, heals_cast=0, dispelled=0)
         self.by_mob = [dict(swings=0, miss=0, dodge=0, parry=0, block=0, crit=0, crush=0, taken=0.0, raw=0.0)
                        for _ in self.mobs]
         self.casts = []
@@ -272,6 +272,10 @@ class Pull:
             self._push(when, _CAST, (name, target))
         for when, amount in encounter.other_hits:
             self._push(when, _OTHER, (None, amount))
+        self.dispelled = set()
+        for k, (_, ticks) in enumerate(encounter.dispellable):
+            for when, amount in ticks:
+                self._push(when, _OTHER, (None, amount, k))
         for when, amount in encounter.self_heals:
             self._push(when, _SELF_HEAL, amount)
         if setup.resolve:
@@ -1018,6 +1022,18 @@ class Pull:
             self._push(self.now + self.setup.ground_interval, _TICK, self.ground_ver)
 
     # ----- casting -----
+    def dispellable_running(self, now=None):
+        """Indexes of Encounter.dispellable effects on you now: applied, not removed, with a tick still to come."""
+        now = self.now if now is None else now
+        return [k for k, (applied, ticks) in enumerate(self.enc.dispellable)
+                if k not in self.dispelled and applied <= now + EPS and ticks and ticks[-1][0] > now]
+
+    def _dispel(self, now):
+        running = self.dispellable_running(now)
+        if running:
+            self.dispelled.add(running[0])
+            self.counts["dispelled"] += 1
+
     def cast(self, name, target=None, forced=False):
         """Cast `name` now. A forced cast (a replayed one) goes through whatever the state, and what it broke is
         added to the issues."""
@@ -1053,6 +1069,8 @@ class Pull:
             self.last_spend = now
             if self.mana < self.mana_min:
                 self.mana_min = self.mana
+        if spell.dispel:
+            self._dispel(now)
         if spell.gcd:
             self.gcd_ready = now + spell.gcd * self.gcd_scale
             self._push(self.gcd_ready, _WAKE, "gcd")
@@ -1424,6 +1442,8 @@ class Pull:
             elif kind == _OTHER:
                 source, amount = arg[:2]
                 if source is not None and self._held(source, when, kind, arg):
+                    continue
+                if len(arg) > 2 and arg[2] in self.dispelled:
                     continue
                 # Recorded damage other than swings is taken as spells: Blessing of Protection lets it through.
                 if when < self.immune_end and not self.immune_physical:

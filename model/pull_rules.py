@@ -190,6 +190,7 @@ class Spell:
     heal: tuple | None = None  # a heal's (low, high) as the sheet's tooltip gives it, spell power included
     lay_on_hands: bool = False  # heals your maximum health, drains your mana, then restores mana_to_target
     mana_to_target: float = 0.0
+    dispel: bool = False  # removes the oldest running Encounter.dispellable effect on you (Cleanse, Purify)
 
 
 @dataclass(frozen=True)
@@ -514,6 +515,9 @@ class Encounter:
     special_blocks: tuple = ()  # recorded blocks outside the melee swing table, in seconds
     special_contacts: tuple = ()  # recorded physical hits outside the melee swing table, in seconds
     replay_to_end: bool = False  # historical poison ticks can outlast every enemy
+    # Effects on you that a dispel removes: (second applied, ((second, damage after mitigation), ...)) each. A tick
+    # lands unless a dispel removed the effect after it was applied and before the tick.
+    dispellable: tuple = ()
 
 
 @dataclass(frozen=True)

@@ -215,6 +215,7 @@ The watcher tests duration corrections against later log sessions for the same c
 | `/fpl rotation rows <3-8>` | How many abilities the list shows (default 8) |
 | `/fpl rotation buttons` | Turn the glow on the next ability's action bar buttons on or off |
 | `/fpl rotation emergency` | Turn the red emergency cues on Templar's Bulwark, Lay on Hands, Divine Shield and Holy Light buttons on or off |
+| `/fpl rotation dispel` | Turn the Cleanse cue on or off: the icon of an effect your Cleanse removes, on you or a party member, left of the panel, and a blue layer on your Cleanse buttons for one on you |
 | `/fpl rotation check` | What the action bar glow can see, saved for the PC |
 | `/fpl rotation test` | Try the damage meter and assisted combat APIs and save the results (also runs 3 s into each pull) |
 | `/fpl rotation reads` | What the game let the panel read in the last pull |
