@@ -33,6 +33,8 @@ DIVINE_PROTECTION, DIVINE_SHIELD, PROTECTION = "Divine Protection", "Divine Shie
 # at level 49. The two recorded rank 3 critical hits did 1.5 times normal damage.
 EXORCISM_COEFFICIENT = 3 / 7
 SEALS = (FURY, CRUSADER, WISDOM)
+# All five saved ranks say 40% faster. The median interval ratio was 0.714 on 277 pairs.
+CRUSADER_HASTE = 1.4
 JUDGEMENTS = (JUDGE, SWIFT)
 
 # Seal of Fury tooltip with a shield. Dungeon scaling varies by zone and enemy level (shield_audit.py).
@@ -306,6 +308,8 @@ class Setup:
     # Spells of the spellbook that a recorded replay plays as recorded instead (its heals on you): a policy
     # comparison on the replay can add them back.
     held_spells: dict = field(default_factory=dict)
+    crusader_ap: float = 0.0  # active seal's melee attack power, separate from the Judgement's Holy bonus
+    crusader_ranks: tuple = ()  # (spell ID, melee attack power) from saved tooltips
 
 
 def threat_multipliers(setup, active):

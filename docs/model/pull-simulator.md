@@ -28,6 +28,7 @@ own threat.
 | Mithril Shield Spike | Once on every block, also one that left no damage. | Measured |
 | Retribution Aura | Once on every swing that dealt damage to you; never on a swing a block or an absorb took whole. | Measured |
 | Seal of Fury | A Holy hit with every landed white swing. | Tooltip; logs |
+| Seal of the Crusader | Add the seal's attack power times base weapon speed divided by 14 to each white hit, then divide the result by 1.4. Divide the next swing interval by 1.4 while the seal is active. Changing seals leaves an existing timer alone. | Rank tooltips and [swing checks](../parser-validation.md#crusader-melee-15-december-2026) |
 | Light's Fury | Each landed seal replaces the remaining pool for 10 s. The default is the full hit. Replays estimate dungeon scaling from earlier pulls at the same target level. | Seal tooltip and paired aura amounts |
 | Templar's Bulwark | Maximum HP for 8 s. Light's Fury absorbs first. With Sacred Duty rank 2, cooldown is 240 s and Forbearance lasts 50 s. | Spell and talent tooltips, native absorb rows |
 | Your white swings | One roll: miss, dodge, parry, glancing, crit, hit. The enemy's level adds 0.04% crit per point of skill difference. A parry by either side takes 40% of the swing time off the parrying side's next swing. | Classic rules; measured crit |

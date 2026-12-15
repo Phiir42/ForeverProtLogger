@@ -39,7 +39,7 @@ from pull_rules import (
     BULWARK, BULWARK_SECONDS, LF_SECONDS, PARRY_HASTE, PARRY_FLOOR, HIT_SPREAD, REDOUBT_CHANCE, REDOUBT_SECONDS,
     REDOUBT_BLOCKS, RECKONING_LOCKOUT, RECKONING_MAX, FIVE_SECONDS, SPIRIT_LEAD, GRAVE_COOLDOWN,
     GRAVE_HEAL, GRAVE_HEAL_EXPONENT, DUAL_WIELD_MISS, TABLE_ANCHOR, HAMMER_MIN, HAMMER_MAX, HAMMER_COEFFICIENT, HAMMER_HEALTH, PUSHBACK, EPS,
-    JUSTICE_MISS, JUSTICE_HALF, TURN,
+    JUSTICE_MISS, JUSTICE_HALF, TURN, CRUSADER_HASTE,
     WISDOM_SEAL_CHANCE, WISDOM_JUDGED_CHANCE, WISDOM_JOF_CHANCE, WISDOM_JOF_RETURNS,
     WISDOM_JUDGED_SECONDS as WISDOM_JUDGED_SECONDS,
     SOURCES, gcd_scale, OgreState, threat_multipliers, regen, HealerState, Result, Priority, Emergency as Emergency,
@@ -93,6 +93,9 @@ class Pull:
         self.level = c["LEVEL"]
         self.sp = c["SP"]
         self.w_min, self.w_max, self.speed = c["W_MIN"], c["W_MAX"], c["SPEED"]
+        self.swing_period = self.speed
+        # AP_PER_DPS is 14. Use the weapon's unhasted speed for the attack power contribution.
+        self.crusader_hit = setup.crusader_ap / 14 * (c.get("W_SPEED") or self.speed)
         # Holy Strike's weapon damage takes attack power at HSTRIKE_NORM_SPEED where the sheet's weapon damage
         # has it at the weapon's own swing time (W_SPEED; SPEED has haste in it).
         self.strike_ap = c["AP"] / 14 * (a["HSTRIKE_NORM_SPEED"] - (c.get("W_SPEED") or c["SPEED"]))
@@ -806,7 +809,11 @@ class Pull:
             if outcome == "parry":
                 self._hasten_mob(i)
             return False
-        amount = self.rng_out.uniform(self.w_min, self.w_max) * self.armor_out[i]
+        weapon = self.rng_out.uniform(self.w_min, self.w_max)
+        if self.seal == CRUSADER and self.seal_end > self.now + EPS:
+            # On 447 swings the saved AP bonus and reciprocal haste predicted raw hits within 5.46 on average.
+            weapon = (weapon + self.crusader_hit) / CRUSADER_HASTE
+        amount = weapon * self.armor_out[i]
         if outcome == "glance":
             amount *= self.a["GLANCE_DMG"]
         elif outcome == "crit":
@@ -873,15 +880,22 @@ class Pull:
                 landed = target
         if landed is not None:
             self._grave(landed)      # one roll for the swing and the Reckoning attacks that land with it
-        self.swing_ready = now + self.speed
+        self._restart_swing()
+
+    def _restart_swing(self):
+        # In 126 of 150 intervals where Crusader ended between attacks, the
+        # next swing arrived within 80 ms of the original hasted deadline.
+        self.swing_period = self.speed / CRUSADER_HASTE if self.seal_up(CRUSADER) else self.speed
+        self.swing_ready = self.now + self.swing_period
         self.swing_ver += 1
+        self.swing_waiting = False
         self._push(self.swing_ready, _SWING, self.swing_ver)
 
     def _hasten_me(self):
         left = self.swing_ready - self.now
-        floor = PARRY_FLOOR * self.speed
+        floor = PARRY_FLOOR * self.swing_period
         if left > floor:
-            self.swing_ready = self.now + max(floor, left - PARRY_HASTE * self.speed)
+            self.swing_ready = self.now + max(floor, left - PARRY_HASTE * self.swing_period)
             self.swing_ver += 1
             self._push(self.swing_ready, _SWING, self.swing_ver)
 
@@ -1018,10 +1032,7 @@ class Pull:
                 self._hammer(i)
         elif name != TURN:
             self.counts["hammer_lost"] += 1
-        self.swing_ready = now + self.speed
-        self.swing_ver += 1
-        self.swing_waiting = False
-        self._push(self.swing_ready, _SWING, self.swing_ver)
+        self._restart_swing()
 
     def _pay(self, spell):
         if spell.cost > 0:

@@ -50,6 +50,23 @@ def one(setup_, encounter, start=None, **kw):
 
 
 class Rules(unittest.TestCase):
+    def test_crusader_uses_base_speed_for_power_and_hasted_speed_for_the_timer(self):
+        s = setup(char=dict(CRIT=0, SPEED=2.1, W_SPEED=2.8, W_MIN=110, W_MAX=110), crusader_ap=140)
+        enc = ps.Encounter(mobs=mobs(armor=0, swing_times=()), max_seconds=1.6)
+        active = one(s, enc, ps.Start(2000, seal=ps.CRUSADER))
+        self.assertEqual(active.counts["swings_out"], 2)
+        self.assertAlmostEqual(active.damage_by_source["white"], 2 * (110 + 28) / 1.4)
+        expired = one(s, enc, ps.Start(2000, seal=ps.CRUSADER, seal_left=1))
+        self.assertEqual(expired.counts["swings_out"], 2)
+        self.assertAlmostEqual(expired.damage_by_source["white"], (110 + 28) / 1.4 + 110)
+        later = one(s, enc, ps.Start(2000, seal=None), casts=[(0.5, ps.CRUSADER, None)])
+        self.assertEqual(later.counts["swings_out"], 1)
+
+    def test_crusader_power_is_read_by_spell_id(self):
+        spells = [dict(name=ps.CRUSADER, spell_id=20307, tooltip=[dict(l="granting 238 melee attack power")]),
+                  dict(name=ps.CRUSADER, spell_id=20306, tooltip=[dict(l="granting 161 melee attack power")])]
+        self.assertEqual(dict(report.crusader_ranks(dict(spellbook=dict(spells=spells)))), {20307: 238, 20306: 161})
+
     def test_physical_immunity_does_not_stop_elemental_swings(self):
         sheet = setup()
         sheet = replace(sheet, spells={**sheet.spells, ps.PROTECTION: ps.Spell(cost=20),
@@ -778,6 +795,14 @@ class RecordedPull(unittest.TestCase):
         self.assertTrue(self.setup.values["RET"])
         # a cast outside the model costs the log's figure at the discount the modeled casts show (65 / 72)
         self.assertEqual(self.setup.spells["Cleanse"], ps.Spell(cost=round(100 * 288 / 320), gcd=0.0))
+
+    def test_carried_crusader_uses_the_logged_rank_without_adding_opening_power_twice(self):
+        t = trace()
+        t["carry_in"]["auras"] = [dict(name=ps.CRUSADER, spell_id=20306, remaining=10)]
+        s = setup(crusader_ap=238, crusader_ranks=((20306, 161), (20307, 238)))
+        recorded, *_ = report.recorded_pull(t, CONDITIONS, s, {}, attack_power=s.char["AP"] + 161)
+        self.assertEqual(recorded.crusader_ap, 161)
+        self.assertEqual(recorded.char["W_MIN"], s.char["W_MIN"])
 
     def test_the_pulls_own_white_swings_and_swing_time_replace_the_sheets(self):
         base = setup()

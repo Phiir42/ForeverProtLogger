@@ -9,6 +9,40 @@ The latest comparisons appear first. The [archive index](#archive-index) lists e
 - [12 December 2026](validation/2026-12-12.md)
 - [8 to 11 December 2026](validation/2026-12-08-to-11.md)
 
+## Crusader melee, 15 December 2026
+
+The saved tooltips for Seal of the Crusader ranks 1 through 5 grant 35,
+59, 107, 161 and 238 attack power and 40% faster attacks. Snapshot 191
+had rank 5 active, 464 base attack power and a 25–47 damage weapon with
+a 1.9 second swing. Adding 702 × 1.9 / 14 before dividing by 1.4 predicts
+85.908–101.622 damage and 1.357 seconds. The character sheet showed
+85.959–101.673 and 1.357 seconds.
+
+Across 35 files, 447 landed swings with Crusader had at least five
+nearby hits and five swing intervals outside the seal. The comparison
+used the mean raw hit and median interval within 60 seconds, excluding
+intervals with parries and correcting for Warchief's Blessing. Mean
+absolute error before armor fell from 11.12 without the seal adjustment
+to 5.46 with it. Predicted raw damage averaged 1.20 high. The check
+uses nearby swings on both sides and cannot isolate equipment changes.
+
+For intervals without a parry, the median time between swings with
+Crusader was 0.714 times its local baseline on 277 pairs. Of 150 intervals
+when the seal ended, 126 were within 80 ms of the hasted deadline and
+two within 80 ms of the unhasted deadline. When the seal started between
+swings, 40 of 49 matched the original unhasted deadline and none matched
+the faster one. The 80 ms comparison window is a judgement. Parry haste
+uses the period already in progress. Its interaction with the seal is
+unverified. The comparison covers white swings, not Holy Strike.
+
+Across 1,216 historical pulls at 200 trials, mean absolute error in
+white swing counts fell from 0.816 to 0.761 per pull. Counts were still
+1.91% low. Mean absolute error in white damage fell from 152.07 to
+149.55 and in total damage dealt from 246.62 to 244.14. White damage
+bias moved from −0.14% to +0.20%. The replay uses the opening or first
+cast rank for the whole pull. The separate timed priority search does
+not model these melee effects.
+
 ## Fully absorbed critical swings, 15 December 2026
 
 In 35 files, all 2,937 enemy swings logged as full absorbs had a fifth

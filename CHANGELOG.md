@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026-12-15: Seal of the Crusader in the event simulator
+
+An active Crusader seal increases melee attack power and shortens the
+next swing interval. Switching seals leaves a running swing timer intact.
+
 ## 0.5.103
 
 `/fpl` and the PC rotation report list higher ranks to check at a trainer

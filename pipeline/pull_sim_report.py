@@ -102,6 +102,15 @@ def defensive_spells(book):
     return out
 
 
+def crusader_ranks(snapshot):
+    """Read the seal's attack power separately from its Judgement's Holy bonus."""
+    for spell in gear.fe.as_list((snapshot.get("spellbook") or {}).get("spells")):
+        if isinstance(spell, dict) and spell.get("name") == CRUSADER and spell.get("spell_id"):
+            match = re.search(r"granting (\d+) melee attack power", gear.fe.spell_text(spell) or "")
+            if match:
+                yield spell["spell_id"], int(match[1])
+
+
 def event_setup(ch, fight, formulas=True):
     """Build the event simulator's character without calculating average damage a second time."""
     return setup_for(ch, fight, formulas, timing_only=True)[0]
@@ -160,6 +169,7 @@ def setup_for(ch, fight, formulas=True, *, timing_only=False):
     else:
         table = ps.fixed_table(values)
     shield, crusader = ch.spells.get(SHIELD) or {}, ch.spells.get(CRUSADER) or {}
+    ranks = tuple(crusader_ranks(getattr(ch, "snap", {})))
     creed_ranks = round((talents["HSTRIKE_THREAT"] - 1) / IRON_CREED_THREAT)
     setup = ps.Setup(char=char, talents=talents, values=values, spells=spells, table=table,
                      crusader_power=evidence["crusader_power"], iron_creed=IRON_CREED_DR * max(0, creed_ranks),
@@ -167,6 +177,7 @@ def setup_for(ch, fight, formulas=True, *, timing_only=False):
                      shield_charges=int(shield.get("charges") or 4),
                      shield_seconds=shield.get("duration") or 10.0,
                      crusader_seconds=crusader.get("judgement_duration") or 40.0,
+                     crusader_ranks=ranks, crusader_ap=dict(ranks).get(crusader.get("spell_id"), 0),
                      seal_seconds=values["SEAL_DUR"],
                      grave_chance=ps.GRAVE_CHANCE if getattr(ch, "grave", False) else 0.0,
                      wisdom_seal_mana=wisdom.get("melee_mana") or 0.0,
@@ -250,6 +261,13 @@ def recorded_pull(trace, cond, setup, ids, own_mp5=0.0, attack_power=None, ap_pe
     notes = []
     length = trace["length"]
     char = dict(setup.char)
+    opening = next((a for a in trace["carry_in"]["auras"] if a["name"] == CRUSADER), None)
+    crusader = opening or next((c for c in trace["casts"] if c["name"] == CRUSADER), None)
+    if crusader:
+        # The opening reading can include the seal. Its AP contribution belongs only on active swings.
+        if opening:
+            attack_power = None
+        setup = replace(setup, crusader_ap=dict(setup.crusader_ranks).get(crusader.get("spell_id"), setup.crusader_ap))
     # The recorded maximum includes temporary buffs. Do not infer it from absorbed damage.
     hp = next((c["max_hp"] for c in trace["casts"] if c["name"] == ps.BULWARK and c.get("max_hp")), None)
     if hp:
