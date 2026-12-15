@@ -32,7 +32,11 @@ DIVINE_PROTECTION, DIVINE_SHIELD, PROTECTION = "Divine Protection", "Divine Shie
 # Instant spell, 1.5 / 3.5. Rank 4 tooltips change by 55 over 128 Holy power
 # at level 49. The two recorded rank 3 critical hits did 1.5 times normal damage.
 EXORCISM_COEFFICIENT = 3 / 7
-SEALS = (FURY, CRUSADER, WISDOM)
+# Seals never cast in the logs to 15 December (docs/parser-validation.md, "Seal of Light, Seal of Justice and
+# Blessing of Sacrifice"), modeled from their tooltips and rates from other sources.
+LIGHT, JUSTICE_SEAL = "Seal of Light", "Seal of Justice"
+SACRIFICE = "Blessing of Sacrifice"
+SEALS = (FURY, CRUSADER, WISDOM, LIGHT, JUSTICE_SEAL)
 # All five saved ranks say 40% faster. The median interval ratio was 0.714 on 277 pairs.
 CRUSADER_HASTE = 1.4
 JUDGEMENTS = (JUDGE, SWIFT)
@@ -82,6 +86,22 @@ WISDOM_SEAL_CHANCE = 260 / 527
 WISDOM_JUDGED_CHANCE = 331 / 739
 WISDOM_JOF_CHANCE, WISDOM_JOF_RETURNS = 41 / 62, 57 / 41
 WISDOM_JUDGED_SECONDS = 40.0
+
+# Seal of Light and Judgement of Light. The tooltips have the same form as Wisdom's (a chance per melee attack, a
+# 40 s judgement whose chance per attack your strikes refresh). wowsims/forever measured both pairs with the same
+# rates on Forever (tools/database/overrides/spell_overrides.go: 15 per minute for every rank of either seal, 50%
+# for either judgement on landed melee swings), so the model takes Chris's measured Wisdom shares for Light.
+# Heals are the tooltip's amount (53 and 34 at rank 2), take no spell power and cannot crit (wowsims casts them
+# with an always-hit outcome). Only your own attacks heal you; Judgement of Light heals party members who hit the
+# enemy, which the simulator does not track.
+LIGHT_SEAL_CHANCE, LIGHT_JUDGED_CHANCE = WISDOM_SEAL_CHANCE, WISDOM_JUDGED_CHANCE
+# Seal of Justice: a 2 s stun (spell 20170) on a melee hit. Wowhead lists the aura's proc chance as 100%, which
+# is the trigger, not the rate. MaNGOS Zero's spell_proc_event gives 5 procs per minute for Seal of Justice and
+# 20 for Seal of Light and Wisdom; Forever's Light and Wisdom run at 15, so Forever's Justice may run at 3.75.
+# The model takes 5 per minute on the weapon's swing time, the higher of the two. Unmeasured.
+JUSTICE_SEAL_PPM = 5.0
+# Judgement of Justice (spell 20184) stops a judged enemy fleeing for 10 s. Replays use recorded swing times, so a
+# fleeing enemy is already in them; the simulator gives the judgement no effect.
 
 # Touch of the Grave, the Forsaken racial (docs/parser-validation.md, "Touch of the Grave and Hammer of Wrath").
 # Passive 1260189's tooltip gives a 20% chance on spells and attacks. Logs: of 11,754 instants with a landed
@@ -301,6 +321,11 @@ class Setup:
     wisdom_seal_mana: float = 0.0
     wisdom_judged_mana: float = 0.0
     wisdom_seconds: float = WISDOM_JUDGED_SECONDS
+    # Health per Seal of Light heal and per Judgement of Light heal on you (the rank's tooltip). 0 models none.
+    light_seal_heal: float = 0.0
+    light_judged_heal: float = 0.0
+    light_seconds: float = WISDOM_JUDGED_SECONDS
+    justice_stun_seconds: float = 0.0  # Seal of Justice's stun (tooltip); 0 models none
     fury_changes: tuple = ()  # (seconds, active) from the player's native Righteous Fury aura events
     hp_changes: tuple = ()  # (seconds, maximum health) for recorded validation only
     resolve: Resolve | None = None
@@ -735,12 +760,22 @@ class Priority:
         judged = sim.crusader_on_target()
         if name in SEALS and (seal == name and sim.seal_end > now + self.refresh_window or sim.seal_lock):
             return False
+        # A seal kept for low health (below) stays while your health is under its line.
+        if (name in SEALS and seal in self.below and seal != name and sim.health is not None
+                and sim.health < self.below[seal] * sim.max_hp):
+            return False
         if name == FURY and seal == CRUSADER and not judged:
             return False
         if name == CRUSADER and judged:
             return False
+        # Judgement of Light as an opener: Seal of Light, Judgement, then Seal of Fury, as with the Crusader.
+        lit = (seal == LIGHT or name == LIGHT) and sim.light_on_target()
+        if name == FURY and seal == LIGHT and not lit:
+            return False
+        if name == LIGHT and lit and FURY in self.order and LIGHT not in self.below:
+            return False
         if name in JUDGEMENTS and (seal == CRUSADER and judged or seal == WISDOM and sim.wisdom_on_target()
-                                   or seal not in SEALS):
+                                   or seal == LIGHT and lit or seal == JUSTICE_SEAL or seal not in SEALS):
             return False
         if name == SHIELD and sim.shield_charges > 0 and sim.shield_end > now + EPS:
             return False

@@ -1176,6 +1176,22 @@ advice's mana from pull to pull as `pull_alternatives.py` does and counting the 
 .\.venv\Scripts\python.exe pipeline\advice_vs_play.py --rows inputs\replay\advice-*.json --out inputs\replay\advice-report.md
 ```
 
+## Seal of Light, Seal of Justice and Blessing of Sacrifice (`seal_comparison.py`)
+
+`pipeline/seal_comparison.py` plays each trash band's installed order (`--rotation-data`, default
+`inputs\auto\RotationData.lua`) on the band's qualifying recorded pulls from `--history` (default
+`inputs\auto\dungeon-history.json`) with the sheet and spellbook of the export in `--inputs`, with Seal of Fury
+and with Seal of Light or Seal of Justice in its place. `--band` limits it to one band (repeatable). `--logs`
+(a glob, repeatable) adds the Blessing of Sacrifice table: per party member, the enemy hits on them in your pulls
+and the damage the blessing would have moved to you. `--out` writes the report to a file. It takes about a
+minute for all three bands.
+
+```powershell
+.\.venv\Scripts\python.exe pipeline\seal_comparison.py --inputs inputs\auto\Maraudon_20261214_2354_snap206.json --logs "C:\Program Files (x86)\World of Warcraft\_forever_\Logs\WoWCombatLog-*.txt" --out inputs\seals.md
+```
+
+See [Seal of Light, Seal of Justice and Blessing of Sacrifice](parser-validation.md#seal-of-light-seal-of-justice-and-blessing-of-sacrifice-15-december-2026).
+
 ## Banking mana with Seal of Wisdom (wisdom_plan.py)
 
 `pipeline/wisdom_plan.py` plays each addon-recorded run in order with the addon's Auto advice (as
