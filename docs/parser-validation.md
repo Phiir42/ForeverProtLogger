@@ -1,5 +1,47 @@
 # parse_combatlog.py vs the stat-weight doc (2026-12-08)
 
+## Banking mana with Seal of Wisdom, 15 December 2026
+
+Your own use, from the 18 combat logs in the Logs folder (`habit.py`, project files `wisdom-work/`): 41 Seal of
+Wisdom casts, 32 of them in combat. In combat you cast it at a median 12% of maximum mana (10th to 90th percentile
+8% to 46%), with one enemy attacking on 10 of the 32 and two or more on 18. The next seal was Seal of Fury on 37 of
+the 41, at a median 57% (25th to 75th percentile 14% to 90%), a median 26 s later. You never drank in these logs:
+the out-of-combat refills faster than 40 mana per second (47 of them, about 100 mana per second, mostly 4 to 10 s)
+come from Cannibalize (172 of its mana returns in the 6 and 8 December logs). You drink when you renew a food buff
+or the healer drinks, which costs no extra time.
+
+`pipeline/wisdom_plan.py` plays each of the 12 addon-recorded runs (180 pulls, 16 paired trials) in order with the
+addon's Auto advice and with each Wisdom plan around it, carrying mana from pull to pull. With `--reserve 0` no pull
+waits for mana: a pull opens at whatever the plan left, as you play. Differences against the advice without
+Wisdom, summed over the runs (pull time stays at its recorded length, 5,120 s):
+
+| Plan | Threat/s | Damage taken | Lowest health (points) | Wisdom mana | Mana at the end |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Judge Wisdom under 8%, hold the seal to 57% with one enemy | -0.6% | +0.5% ± 0.2 | -0.07 | 8,923 | +2.3 |
+| Judge Wisdom under 12%, hold to 57% with one enemy | -1.6% | +1.3% ± 0.4 | -0.08 | 23,394 | +4.4 |
+| Judge Wisdom under 12%, keep the seal with one enemy | -1.7% | +1.3% ± 0.4 | -0.08 | 23,482 | +4.8 |
+| Judge Wisdom under 20%, hold to 40% with one enemy | -1.8% | +1.3% ± 0.6 | -0.24 | 29,129 | +5.4 |
+| Judge Wisdom under 30%, then Seal of Fury | -2.4% | +0.8% ± 0.4 | -0.26 | 30,315 | +0.6 |
+| Judge Wisdom under 30%, hold to 50% with one enemy | -3.1% | +1.5% ± 0.5 | -0.31 | 36,749 | +7.4 |
+| Judge Wisdom under 12%, hold to 57%, any number of enemies (your habit) | +0.3% | +4.2% ± 0.4 | -0.70 | 43,359 | +6.5 |
+| Judge Wisdom under 30%, hold to 50%, any number of enemies | +0.3% | +6.6% ± 0.7 | -1.01 | 74,182 | +11.8 |
+
+No plan changed deaths. Every plan costs damage taken, and those on one enemy also cost threat, in proportion to
+how much Wisdom they use; the hold level barely matters because a one-enemy pull ends before mana climbs far. With
+drinking counted instead (`--reserve 0.4 --rate 0.006`, waiting at spirit regen up to 40%), the same plans saved
+75 to 480 s of waiting over the runs, which is where the earlier case for banking came from. Since you don't wait
+for mana, the replays favour the addon's existing rule: Seal of Wisdom and its Judgement only when Holy Shield
+lacks mana.
+
+An in-combat mana estimate was checked against the same logs (`estimate_check.py`, 537 pulls, 34,997 of your mana
+readings in combat). Starting from the last reading before the pull, less the cost of each of your casts, plus
+spirit regen outside the five-second rule and the expected Wisdom returns, it reads a mean 18.8 points of maximum
+low (absolute error 19.5): Shield Specialization on blocks, Mana Spring, Blessing of Wisdom and others' Judgement of
+Wisdom return mana the addon cannot see in combat. The "not enough mana" flags of spells with known costs bring it
+to 14.0 points low, but they only bound mana under the largest cost (about 400). A cue on a mana share therefore
+needs the client's own percentage (UnitPowerPercent on a step curve, as the emergency cues use for health), not an
+estimate.
+
 ## Wisdom mana returns, 15 December 2026
 
 The 35 logs of 7 November to 14 December, character Phiir-Gravesworn. `wisdom_calibration.py` counts isolated

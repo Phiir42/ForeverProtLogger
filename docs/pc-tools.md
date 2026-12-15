@@ -1019,6 +1019,24 @@ advice's mana from pull to pull as `pull_alternatives.py` does and counting the 
 .\.venv\Scripts\python.exe pipeline\advice_vs_play.py --rows inputs\replay\advice-*.json --out inputs\replay\advice-report.md
 ```
 
+## Banking mana with Seal of Wisdom (wisdom_plan.py)
+
+`pipeline/wisdom_plan.py` plays each addon-recorded run in order with the addon's Auto advice (as
+`advice_vs_play.py` does) and once more per Wisdom plan around it: Seal of Wisdom and its Judgement on your target
+while mana is under a share of maximum, then Seal of Fury, or the seal kept until mana reaches a higher share,
+optionally only while one or two enemies are engaged. Mana carries from pull to pull. A pull that would open below
+both its recorded mana and `--reserve` of maximum (0.40, `pull_alternatives.RESERVE`) waits for it at `--rate` of
+maximum per second (0.05); `--reserve 0` lets every pull open at whatever mana the plan left. With `--inputs`, a
+replay export, `--sv` its SavedVariables, `--rotation-data` the installed RotationData.lua, `--runs` trials per
+run (10) and `--history` the dungeon history, it writes one `--rows` file. Without `--inputs`, `--rows` takes the
+row files and the report goes to `--out` or the screen. Results:
+[parser validation](parser-validation.md#banking-mana-with-seal-of-wisdom-15-december-2026).
+
+```powershell
+.\.venv\Scripts\python.exe pipeline\wisdom_plan.py --rotation-data inputs\auto\RotationData.lua --inputs inputs\replay\Zul_Farrak_20261209_0204_snap1.json --reserve 0 --rows inputs\replay\wisdom-zf.json
+.\.venv\Scripts\python.exe pipeline\wisdom_plan.py --rows inputs\replay\wisdom-*.json --out inputs\replay\wisdom-report.md
+```
+
 ## Simulator error by mechanic (sim_errors.py)
 
 `pipeline/sim_errors.py` shows where the pull simulator and the log disagree. It works in two

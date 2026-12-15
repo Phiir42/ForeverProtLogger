@@ -671,7 +671,8 @@ class Priority:
     """Cast the first usable ability of `order` whenever one is ready, with rotation_search.run_priority's rules:
     a seal only when it is down or within refresh_window of ending, Seal of the Crusader only until its Judgement
     is on the target, Judgements only where they do something (under Seal of Wisdom: while the target lacks its
-    debuff), Holy Shield only with no charges left, Consecration only when none is on the ground.
+    debuff), Holy Shield only with no charges left, Consecration only when none is on the ground, and no seal
+    while sim.seal_lock is set (a policy around this one keeps its seal).
 
     reserve maps an ability to the mana that must remain after casting it. min_targets maps an ability to the
     number of engaged enemies it needs. below maps an ability to the share of maximum health you must be under
@@ -705,7 +706,7 @@ class Priority:
             return False
         seal = sim.seal if sim.seal_end > now + EPS else None
         judged = sim.crusader_on_target()
-        if name in SEALS and seal == name and sim.seal_end > now + self.refresh_window:
+        if name in SEALS and (seal == name and sim.seal_end > now + self.refresh_window or sim.seal_lock):
             return False
         if name == FURY and seal == CRUSADER and not judged:
             return False
