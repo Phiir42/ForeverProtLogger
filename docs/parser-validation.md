@@ -1,5 +1,27 @@
 # parse_combatlog.py vs the stat-weight doc (2026-12-08)
 
+## Single-target seal grids by enemy, 15 December 2026
+
+Snapshot 201 at level 50 used 168 ordinary single-target encounters (19 projected) and 161 boss
+encounters (28 projected). The cumulative enemy levels were 49 and 50, with raw swings of 257 and
+325 every 2.79 and 3.00 seconds respectively. Compared with the Maraudon-only grid, 65 ordinary
+and 59 boss choices changed among the 280 samples per enemy. The alternative still needs at least
+1% of maximum mana more than Fury at the end of the projection.
+
+At the recorded opening mana and duration of 148 ordinary and 130 boss pulls with usable readings,
+testing both Fury states changed three of 556 lookups from Crusader to Fury. All three were bosses.
+This counts table choices before eligibility and cooldown checks. No alternative had four agreeing
+corners in any of the 234 open rectangles per grid, including the older grid. An exact mana or time
+coordinate is therefore necessary for an alternative with this snapshot. This comparison does not
+establish an improvement in play. Hidden combat mana, opening seals and the basic orders are unchanged.
+
+In the Lua 5.1 mock the packed and expanded cumulative choices produced identical hints at 2,460
+inputs per enemy. Twenty passes took 0.42 seconds of process CPU for either format on ordinary
+targets and 0.44 packed versus 0.41 expanded for bosses. Loading both strings retained 0.83 KB
+after collection versus 66.23 KB for the single older table in fresh runtimes. The 60-second
+three-enemy mock ran 383,717 lines and allocated 2,223.2 KB versus 383,233 lines and 2,220.8 KB.
+Ten-minute retained growth was 215.8 KB versus 216.4 KB. Client timings remain unmeasured.
+
 ## Seal table lookup in the mock, 15 December 2026
 
 Snapshot 201's 280 seal rows and a reversed copy gave identical choices at 2,460 inputs. The test

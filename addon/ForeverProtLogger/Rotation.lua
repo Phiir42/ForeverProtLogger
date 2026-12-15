@@ -216,7 +216,7 @@ function R.rebuild()
                 or base.spells[EXORCISM]
         end
     end
-    if base.seal_rows then
+    if base.seal_grids or base.seal_rows then
         for name in pairs(SEALS) do
             local from = base.spells[name]
             if from and (not book or book[name]) then
@@ -282,7 +282,7 @@ function R.rebuild()
     local trash = base.plans and base.plans["1 attacker"]
     R.book, R.slots_changed, R.beforeMana = book, true, nil
     R.d = { profiles = profiles, spells = spells, new = new, from_pc = pc ~= nil, level = base.level,
-        snapshot_id = base.snapshot_id, book = book ~= nil, seal_rows = base.seal_rows,
+        snapshot_id = base.snapshot_id, book = book ~= nil, seal_rows = base.seal_rows, seal_grids = base.seal_grids,
         ground_ranks = base.ground_ranks, zone = base.zone, enemies = base.enemies, lifetimes = base.lifetimes,
         reserve = trash and trash.sustain and trash.sustain.spend, openingPlans = base.opening_plans ~= nil }
     R.dirty = true

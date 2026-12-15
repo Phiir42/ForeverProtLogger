@@ -345,6 +345,7 @@ end
 -- seal_planner.grid writes LIVE_BANDS (10% to 100%) and LIVE_SECONDS (5 to 70),
 -- without Fury first. Verify the layout once before using positions in the PC table.
 local gridRows, orderedGrid
+local sealCodes = { F = "Fury", C = "Crusader", W = "Wisdom", H = "Hold", L = "Late" }
 local function orderedSeals(rows)
     if #rows ~= 280 then return false end
     for i = 1, 280 do
@@ -358,13 +359,21 @@ end
 -- Bound both axes using only simulations with the current Fury state. An exact
 -- coordinate is its own lower and upper bound, so it needs no adjacent sample.
 local function sealPlan(rows, up, pct, left)
-    if rows ~= gridRows then gridRows, orderedGrid = rows, orderedSeals(rows) end
-    if orderedGrid then
+    local packed = type(rows) == "string"
+    if not packed and rows ~= gridRows then gridRows, orderedGrid = rows, orderedSeals(rows) end
+    if packed or orderedGrid then
         if not (pct >= 10 and pct <= 100 and left >= 5 and left <= 70) then return end
         local offset = up and 140 or 0
         local low = offset + (math.floor(pct / 10) - 1) * 14
         local high = offset + (math.ceil(pct / 10) - 1) * 14
         local short, long = math.floor(left / 5), math.ceil(left / 5)
+        if packed then
+            if #rows ~= 280 then return end
+            local code = string.sub(rows, low + short, low + short)
+            if code == string.sub(rows, low + long, low + long) and code == string.sub(rows, high + short, high + short)
+                and code == string.sub(rows, high + long, high + long) then return sealCodes[code] end
+            return
+        end
         local plan = rows[low + short].plan
         if plan and rows[low + long].plan == plan and rows[high + short].plan == plan
             and rows[high + long].plan == plan then return plan end
@@ -406,9 +415,12 @@ function R.canCrusade(d)
     return row and plainNumber(row.seconds) and row.seconds >= 15
 end
 
-local function sealOrder(d, now, seal, debuff, left, mana)
+local function sealOrder(d, now, seal, debuff, left, mana, boss)
     local p = R.pull
-    if not p or p.attackers ~= 1 or not mana or not d.seal_rows or #d.seal_rows == 0 then return end
+    if not p or p.attackers ~= 1 or not mana then return end
+    local rows = d.seal_rows
+    if d.seal_grids then rows = d.seal_grids[boss and "Single boss" or "1 attacker"] end
+    if not rows or #rows == 0 then return end
     local guid = targetGUID()
     local hold = p.holding
     local holding = hold and hold.guid == guid and seal == WISDOM and debuff == WISDOM
@@ -427,7 +439,7 @@ local function sealOrder(d, now, seal, debuff, left, mana)
         if R.left and not R.history then hold.at, hold.ends = now, now + left end
     elseif tanking and left >= 5 and not debuff and (not seal or seal == FURY)
         and not (p.setupJudged and p.setupJudged[guid]) then
-        local best = sealPlan(d.seal_rows, seal == FURY, pct, left)
+        local best = sealPlan(rows, seal == FURY, pct, left)
         local candidate = best == "Crusader" and left >= 15 and R.canCrusade(d) and CRUSADER or
             ((best == "Wisdom" or best == "Hold" or (best == "Late" and seal == FURY and pct <= 30 and left >= 15)) and WISDOM)
         local rule = candidate and d.spells[candidate]
@@ -727,6 +739,7 @@ function R.pick(profile, d, now)
     R.left = pkTarget and R.lifetime(now) or nil
     R.mode = pkTarget and R.pressure(now) or nil
     pkUrgent = R.mode == "Build threat" or R.mode == "Recover threat"
+    local boss = profile.kind == "boss"
     if pkTarget then profile = advise(d, profile, now, pkMana, pkUrgent) end
     -- Before the pull the first cast is the seal: Judgement needs one, and the enemy is not yet in Consecration's
     -- range. The profile's first seal is the one its order was searched with.
@@ -742,7 +755,9 @@ function R.pick(profile, d, now)
     local hold
     pkDesired = nil
     if R.pull then R.pull.holdHint = nil end
-    if pkTarget then pkDesired, hold = sealOrder(d, now, pkSeal, pkDebuff, not R.history and R.left or nil, pkMana) end
+    if pkTarget then
+        pkDesired, hold = sealOrder(d, now, pkSeal, pkDebuff, not R.history and R.left or nil, pkMana, boss)
+    end
     if pkTarget and R.pull and not pkMana and not pkDesired and not pkUrgent then
         pkDesired = hiddenManaSeal(d, pkSeal, pkDebuff)
         if pkDesired then R.reason = "Low mana: Wisdom, then Judgement" end

@@ -1062,6 +1062,7 @@ def complete_profiles(result, character, enemies=None, sessions=None, *, cumulat
             if aura and aura["pick"] in character.spells:
                 profiles[name]["aura"] = aura["pick"]
     return dict(result, profiles=profiles, plans=plans, encounter_plans=measured, opening_plans=openings,
+                seal_grids=seal_planner.history_grids(character, bands),
                 lifetimes=rotation_cumulative.lifetimes(sessions, character.char["LEVEL"]), cumulative=cumulative)
 
 
@@ -1161,11 +1162,8 @@ def addon_data(result, consts, spells):
         for variants in starts.values():
             for variant in variants.values():
                 used.update(variant["priority"])
-    seal_rows = []
-    if result.get("seals"):
-        for row in result["seals"].get("live_rows", result["seals"]["rows"]):
-            best = row["best"] if row["stable"] else "Fury"
-            seal_rows.append(dict(up=row["up"], mana=row["percent"], seconds=row["seconds"], plan=best))
+    grids = {label: seal_planner.encode(plan) for label, plan in result.get("seal_grids", {}).items()}
+    if grids:
         used.update(n for n in (FURY, CRUSADER, WISDOM, JUDGE, SWIFT) if n in spells)
     missing = sorted(n for n in used if n not in spells)
     if missing:
@@ -1189,7 +1187,7 @@ def addon_data(result, consts, spells):
     return dict(zone=result["zone"], level=result["level"], snapshot_id=result["snapshot"],
                 guid=consts["character"]["guid"], combat_levels=result["combat_levels"], profiles=profiles, spells=rules,
                 known=sorted(spells), lifetimes=result.get("lifetimes", {}),
-                seal_rows=seal_rows, plans=_live_plans(result.get("plans", {})),
+                seal_grids=grids, plans=_live_plans(result.get("plans", {})),
                 encounter_plans=_live_plans(result.get("encounter_plans", {})),
                 opening_plans={name: _live_plans(starts) for name, starts in result.get("opening_plans", {}).items()})
 
@@ -1237,6 +1235,7 @@ def main():
                     if cumulative:
                         print("Using this refresh's gear simulation for cumulative rotation orders.")
             complete = complete_profiles(result, character, enemies, sessions, cumulative=cumulative)
+            report += seal_planner.history_report(complete["seal_grids"])
             report += ground_plan_report(complete)
             if complete["cumulative"]:
                 report += rotation_cumulative.report(complete["cumulative"])

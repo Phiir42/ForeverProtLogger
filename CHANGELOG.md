@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.5.99
+
+When combat mana is visible, the panel uses separate seal choices for ordinary single targets
+and bosses. Both use the level-weighted enemies from the rotation report. The PC stores each
+choice as one character. Older tables still work.
+
 ## 0.5.98
 
 The panel checks the layout of the seal table once. For complete ordered tables it reads the four
