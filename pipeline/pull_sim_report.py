@@ -52,7 +52,7 @@ import replay_mana
 from replay_mana import WISDOM_JUDGED, own_wisdom_windows as own_wisdom_windows, recorded_mana_events
 import rotation_conditions
 import rotation_observations as observations
-import rotation_report
+import rotation_data
 import rotation_theory as theory
 from shieldsworn_respec import IRON_CREED_DR
 
@@ -992,7 +992,7 @@ def main():
             lines = advice_lines(result)
             if args.addon_data:
                 snap, _, _ = gear.saved_character(data, db, consts)
-                table = rotation_report.addon_data(result, consts, observations.spell_rules(snap))
+                table = rotation_data.addon_data(result, consts, observations.spell_rules(snap))
                 gear.write_atomic(Path(args.addon_data), "-- Generated locally by pipeline/pull_sim_report.py\n"
                                   "FPLRotationData = " + gear.lua(table) + "\n")
         else:

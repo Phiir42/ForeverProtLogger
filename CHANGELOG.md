@@ -8,6 +8,11 @@ threat net of mana. `pull_sim` models Sacred Arbiter, Shieldsworn and Sanctified
 `pull_sim_report.with_saved_talents` applies their saved ranks to every event setup. `advice_data.py` uses the
 event search when the refresh passes the dungeon history and the rotation table, and searches again once for a plan
 from the formula search.
+## 2026-12-15: RotationData and gear score report in their own modules
+
+`pipeline/rotation_data.py` builds RotationData.lua's table (`complete_profiles`, `objective_plans`, `addon_data`)
+from a `rotation_report.analyze` result, and `pipeline/item_score_report.py` writes the gear score report that
+`build_item_scores.py` used to hold. The command lines and the generated tables are unchanged.
 
 ## 2026-12-15: Pull simulator in three files
 

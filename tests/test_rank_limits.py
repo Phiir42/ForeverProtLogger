@@ -4,6 +4,7 @@ from dataclasses import replace
 from types import SimpleNamespace
 
 import checkout_paths  # noqa: F401
+import rotation_data as rd
 import rotation_report as rr
 from rotation_search import Action, GROUND, RotationRules, run_priority
 
@@ -25,23 +26,23 @@ def spells(mana=125):
 
 class RankLimits(unittest.TestCase):
     def test_rank_report_distinguishes_skipped_unaffordable_and_mixed_casts(self):
-        plans = rr.objective_plans(spells(), EVIDENCE, 12, 1, ground_reserve=100)
+        plans = rd.objective_plans(spells(), EVIDENCE, 12, 1, ground_reserve=100)
         self.assertEqual(plans["speed"]["ground_casts"], ["Full", 1])
         self.assertEqual(plans["reserved_sustain"]["ground_casts"], [])
-        missing = rr.objective_plans(spells(), EVIDENCE, 2, 1)
+        missing = rd.objective_plans(spells(), EVIDENCE, 2, 1)
         result = dict(encounter_plans={"Boss": plans}, opening_plans={"Boss": {25: missing}})
-        text = rr.ground_plan_report(result)
+        text = rd.ground_plan_report(result)
         self.assertIn("| 25% | Sustain | Skip | None | 0.0 | Unknown |", text)
         self.assertIn("| 100% | Sustain with reserve | Full | None | 0.0 | 0.0% |", text)
         self.assertIn("| 100% | Speed | Full | Full, 1 | 120.0 | 100.0% |", text)
-        self.assertNotIn("ground_casts", rr._live_plans({"Boss": plans})["Boss"]["speed"])
+        self.assertNotIn("ground_casts", rd._live_plans({"Boss": plans})["Boss"]["speed"])
         self.assertEqual(plans["speed"]["ground_casts"], ["Full", 1])
 
     def test_sustain_reserve_compares_against_unrestricted_speed(self):
-        baseline = rr.objective_plans(spells(), EVIDENCE, 12, 1)
+        baseline = rd.objective_plans(spells(), EVIDENCE, 12, 1)
         self.assertNotIn("reserved_sustain", baseline)
         for keep, rank, spend, damage, meets in ((15, 2, 110, 192, True), (50, 1, 60, 144, False)):
-            plans = rr.objective_plans(spells(), EVIDENCE, 12, 1, ground_reserve=keep)
+            plans = rd.objective_plans(spells(), EVIDENCE, 12, 1, ground_reserve=keep)
             guarded = plans.pop("reserved_sustain")
             self.assertEqual(plans, baseline)
             self.assertEqual((guarded["ground_rank"], guarded["spend"], guarded["damage"],
@@ -49,13 +50,13 @@ class RankLimits(unittest.TestCase):
             self.assertLessEqual(guarded["spend"] + keep, 125)
 
     def test_partial_opening_spend_excludes_missing_initial_mana(self):
-        plans = rr.objective_plans(spells(120), EVIDENCE, 8, 1, start_fraction=.25)
+        plans = rd.objective_plans(spells(120), EVIDENCE, 8, 1, start_fraction=.25)
         self.assertEqual(plans["speed"]["spend"], 30)
         self.assertEqual(plans["speed"]["damage"], 8 * 12)
         self.assertGreaterEqual(plans["sustain"]["damage"], .9 * plans["speed"]["damage"])
         for invalid in (-.01, 1.1):
             with self.assertRaises(ValueError):
-                rr.objective_plans(spells(), EVIDENCE, 8, 1, start_fraction=invalid)
+                rd.objective_plans(spells(), EVIDENCE, 8, 1, start_fraction=invalid)
 
     def test_encounter_duration_uses_current_level_and_two_eligible_samples(self):
         def profile(*durations):
@@ -63,9 +64,9 @@ class RankLimits(unittest.TestCase):
                         + [dict(duration=200, policy=dict(issues=["mana"])), dict(duration=150, policy=None)])
         result = dict(level=48, combat_levels=[48], profiles={"Boss": profile(15, 23, 85),
                       "1 attacker": profile(5), "2-4 attackers": profile(27, 40)})
-        self.assertEqual(rr.encounter_durations(result), {"Boss": 23, "2-4 attackers": 33.5})
+        self.assertEqual(rd.encounter_durations(result), {"Boss": 23, "2-4 attackers": 33.5})
         result["combat_levels"] = [47, 48]
-        self.assertEqual(rr.encounter_durations(result), {})
+        self.assertEqual(rd.encounter_durations(result), {})
 
     def test_priorities_try_highest_affordable_rank_after_reserve(self):
         rules = spells()
@@ -117,7 +118,7 @@ class RankLimits(unittest.TestCase):
         self.assertEqual([n for n in names if n in actions], [GROUND, high, MID, LOW])
 
     def test_speed_can_follow_full_rank_with_a_cheaper_rank(self):
-        plans = rr.objective_plans(spells(), EVIDENCE, 12, 1)
+        plans = rd.objective_plans(spells(), EVIDENCE, 12, 1)
         speed = plans["speed"]
         self.assertEqual(speed["priority"], [GROUND])
         self.assertNotIn("ground_rank", speed)
@@ -126,7 +127,7 @@ class RankLimits(unittest.TestCase):
         self.assertEqual(plans["sustain"]["spend"], 110)
 
     def test_capped_objective_can_drop_another_rank_without_raising_its_limit(self):
-        plans = rr.objective_plans(spells(85), EVIDENCE, 12, 1)
+        plans = rd.objective_plans(spells(85), EVIDENCE, 12, 1)
         self.assertEqual(plans["speed"]["ground_rank"], 2)
         self.assertEqual(plans["speed"]["priority"], [GROUND])
         self.assertEqual(plans["speed"]["damage"], 8 * 16 + 4 * 12)
@@ -135,7 +136,7 @@ class RankLimits(unittest.TestCase):
     def test_objective_allows_three_seconds_on_one_enemy_and_one_tick_on_packs(self):
         for mobs, duration, spend in ((1, 10.99, 90), (1, 11, 120), (3, 8.99, 90), (3, 9, 120)):
             with self.subTest(mobs=mobs, duration=duration):
-                plans = rr.objective_plans(spells(), EVIDENCE, duration, mobs)
+                plans = rd.objective_plans(spells(), EVIDENCE, duration, mobs)
                 self.assertEqual(plans["speed"]["spend"], spend)
 
     def test_export_preserves_the_first_rank_without_capping_full_rank_fallbacks(self):
@@ -146,7 +147,7 @@ class RankLimits(unittest.TestCase):
             "5+ attackers": dict(priority=[LOW], reserve=True, pulls=[
                 dict(duration=20, start_mana=125, policy=dict(ending_mana=95, issues=[]))])})
         book = {GROUND: dict(spell_id=123, cooldown=8, gcd=1.5, mana_cost=90)}
-        table = rr.addon_data(result, dict(character=dict(guid="mock")), book)
+        table = rd.addon_data(result, dict(character=dict(guid="mock")), book)
         capped, full, measured = table["profiles"]
         self.assertEqual(capped["priority"], [GROUND])
         self.assertEqual(capped["ground_rank"], 2)

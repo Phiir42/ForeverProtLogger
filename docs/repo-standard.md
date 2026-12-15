@@ -121,4 +121,3 @@ it loaded, and 200 snapshots hold 5.7 MB of it.
   by event for "Encounter trials" and "Dungeon alternatives". Moving the first group to the pull simulator
   changes results and needs its own comparison on recorded runs.
 - `CHANGELOG.md` entries before 0.5.8 run to several thousand characters each, longer than the rule above allows.
-- `pipeline/rotation_report.py` exceeds 1,000 lines.
