@@ -146,7 +146,7 @@ def _case(setup, fight, shape, healer):
     fight = dict(fight, MOB_ARMOR=af.mob_armor(fight["MOB_LVL"]))
     sheet, enc, start = gc.dynamic_case(setup, fight, shape)
     if healer:
-        enc = replace(enc, healer=incoming_healing.GROUP_HEALER)
+        enc = replace(enc, healer=healer)
     return sheet, enc, start
 
 
@@ -263,7 +263,10 @@ def run_rows(log, zones, sessions, scan, template, orders, runs, jobs, catalog):
             r["log_values"]["seconds"] = r["seconds"]
         setup = min(keep, key=lambda k: k[0])[1]
         level = setup.char["LEVEL"]
-        healer = sum(r["grouped"] for r in replayed) * 2 > len(replayed)
+        # The healer as the evidence before the run knew it: a spell it learned during the run (Prayer of Mending
+        # in Maraudon) is left out of the predictions, and is in the log's replays from the pull it appeared.
+        grouped = sum(r["grouped"] for r in replayed) * 2 > len(replayed)
+        healer = incoming_healing.healer_on(min(r["start"] for r in replayed)) if grouped else None
         steps = stat_steps(setup)
         sources = {name: shapes_by_band(weighted, level, every_pull=name == "every" or None) for name, weighted in
                    predictions(prior, kinds, zone, level, catalog).items()}
@@ -272,7 +275,7 @@ def run_rows(log, zones, sessions, scan, template, orders, runs, jobs, catalog):
         played = {name: play(setup, orders, healer, runs, by_band, steps, jobs) for name, by_band in sources.items()}
         # The same pulls with other dice: how far apart two simulations of one run fall by chance alone.
         played[RESEED] = play(setup, orders, healer, runs, sources["own pulls"], steps, jobs, seed=RESEED_SEED)
-        out.append(dict(zone=zone, session=key, log=Path(log).name, level=level, healer=healer,
+        out.append(dict(zone=zone, session=key, log=Path(log).name, level=level, healer=grouped,
                         prior_sessions=len(prior), first_visit=not any(r.get("zone") == zone for s in prior.values()
                                                                         for r in s["rows"]),
                         pulls=replayed, history_pulls=len(rows), sources=played))

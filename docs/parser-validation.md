@@ -1584,6 +1584,80 @@ measured, a judgement). A score no larger than its margin shows grey with the ma
 0.5.105). On the Maraudon bags of snapshot 201 (rate model only) every scored swap was larger than its margin: the
 four candidates lost 15 to 72 Stamina equivalents with margins of 1 to 35.
 
+## First visits at level and the healer's Prayer of Mending, 15 December 2026
+
+### The log's health readings
+
+The character's health in a combat log is known after nearly every hit. A melee swing is logged twice: the
+SWING_DAMAGE line's advanced block describes the attacker, and the SWING_DAMAGE_LANDED line's describes the
+character. Spell damage, heals and energize lines on the character carry its block too. On the Maraudon log of 14
+December, health carried from one reading to the next by the logged damage and net healing matched the reading on
+the 3,337 landed swings with a mean difference of 0.28% of maximum health (median 0).
+`rotation_observations` reads all of these, so the log's lowest health per pull is not missing dips. The simulator's
+lowest health is below the log's because the modeled healer heals less than the real one, not because of how the log
+is read.
+
+### Prayer of Mending
+
+The modeled healer (`incoming_healing.GROUP_HEALER`, fit on the logs of 7 November to 13 December) replayed against
+the log's own damage gave lowest health 2.3 points below the log on 308 December pulls, and 5.3 points below at
+Maraudon. In Maraudon the healer (the same priest as every December log) began casting Prayer of Mending after 32 of
+the run's 79 pulls with her: 164 heals on Phiir in the remaining 47, none before. Each heals 5.8% of Phiir's maximum
+health (10th to 90th percentile 5.6 to 8.6%, 11% overheal) 0.03 s after the hit that takes the charge (0.017 to
+0.043 s). The direct heals' fit counted these as small direct heals.
+
+`pull_sim.Healer` now has a Prayer of Mending charge (`mend`, `mend_first`, `mend_gap`): it is on you a drawn time
+after your first hit, heals on the next hit, and the next charge is on you a drawn time after that heal.
+`incoming_healing.mending_samples` measures them from the pulls after the healer's first use, leaving those heals out
+of the direct heals' sizes and thresholds, and `fit_mend_wait` stretches the waits (pulls with no charge and the
+last charge of a pull cut the measured waits short) until the replays heal as often as the log (factor 1.06).
+
+Replayed against the log's own damage, fit on alternate pulls after the first use and checked on the others (means
+per pull):
+
+| Pulls | Healer | Lowest health after any hit, log / model | Effective healing on you, log / model | Prayer of Mending heals, log / model |
+|---|---|---:|---:|---:|
+| Odd (23) | without | 75.1% / 68.8% | 2,467 / 1,952 | 3.5 / 0 |
+| Odd (23) | with | 75.1% / 73.7% | 2,467 / 2,235 | 3.5 / 3.2 |
+| Even (24) | without | 75.4% / 70.3% | 2,937 / 2,514 | 3.6 / 0 |
+| Even (24) | with | 75.4% / 75.4% | 2,937 / 2,809 | 3.6 / 4.0 |
+
+`GROUP_HEALER` keeps its direct heals and heals over time and adds the charge fit on all 47 pulls. Replays of pulls
+before `MENDING_SINCE` use the healer without it (`healer_on`); the planner uses it, since the healer now casts it.
+Its mana is not counted, because one cast heals up to five party members. Heals over time are still cast at half the
+log's rate in these pulls (0.38 against 0.94 per pull), which is open.
+
+### Enemies of lower-level pulls lifted to the current level
+
+The planner's fight shapes come from pulls within `LEVEL_GAP` levels of the nearest recorded ones. On a first visit
+those pulls were recorded up to five levels below the character, and their enemies hit as enemies of that level.
+`rotation_cumulative.weigh` now gives each recorded row `level_shift`, the character's level now less its level when
+the session was recorded, and `pull_shape` plays such a pull's enemies `level_shift` levels higher (`lifted`): their
+level raised, and melee and spell hits grown by `HIT_PER_LEVEL` = 4.6% per level (the pooled level curve of
+`enemy_profiles`, 0.04637 per level in the log, 36 logs). Their health and the group's hits on them stay, so they
+die when they did in the log. `MOB_RAW_HIT` for the rate model is grown the same way. Projected dungeons are not
+lifted: their enemies already have the dungeon's levels.
+
+`holdout_runs.py` on the same 8 runs as above (20 runs per shape, the inputs of 15 December), the level prediction
+against the run's own pulls, mean error / mean absolute error weighted by the run's pulls:
+
+| Band | Runs | Damage taken per second, before | After | Lowest health, before | After |
+|---|---:|---:|---:|---:|---:|
+| 2-4 | 5 | -9.9 / 22.9% | +1.4 / 17.1% | +2.6 / 7.0 | +0.1 / 6.5 |
+| 5+ | 5 | -19.1 / 19.1% | -3.8 / 11.4% | +4.0 / 4.9 | +0.6 / 6.1 |
+| 1 attacker | 1 | -34.3% | -8.4% | +2.3 | +0.4 |
+| Single boss | 2 | -29.6 / 29.6% | -19.7 / 19.7% | +7.4 / 10.0 | +4.5 / 10.7 |
+
+Maraudon, level 50: damage taken per second -16.1% to +3.2% (2-4), -20.0% to +16.6% (5+), -24.4% to -7.8% (single
+boss), -34.3% to -8.4% (1 attacker). Per run the first visits of 1 to 6 December moved toward the log, while
+Zul'Farrak (8 December), already over-predicted by 44 to 68%, went to 55 to 84% over. Pull length, threat and damage
+dealt moved by less than 1.5%. The "every" column of the report (shapes from every weighted pull) is lifted too and
+no longer reproduces the planner before 15 December.
+
+With the healer change, Maraudon's replays with the casts Chris made came closer to the log's lowest health: 68.3% to
+72.9% against 73.4% (2-4), 58.8% to 61.2% against 65.6% (5+), 67.0% to 70.9% against 75.5% (single boss). The rest of
+the gap is in the run's first 32 pulls, before Prayer of Mending, and in the heals over time.
+
 ## Archive index
 
 ### 14 December 2026

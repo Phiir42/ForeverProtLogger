@@ -33,6 +33,14 @@ TAKEN_TOLERANCE = 0.02
 # formulas' 5 to 19% error against the logs (docs/parser-validation.md).
 VALUE_TOLERANCE = 0.01
 MAX_MOBS = 8
+# Enemy hit size before armor grows by this share of its log per level: the pooled level curve of
+# enemy_profiles.level_curve, 0.04637 on the 36 logs of 7 November to 15 December 2026 (enemy-scan.json of 15
+# December). A pull recorded when the character was lower stands for a pull at its current level with its
+# enemies' hits grown by the levels between (level_shift). Held out on 8 runs, the planner's mean error in damage
+# taken per second against the runs' own pulls went from -9.9% to +1.4% (2-4 attackers) and from -19.1% to -3.8%
+# (5+), and at Maraudon from -16% and -20% to +3% and +17% (docs/parser-validation.md, "First visits at level and
+# the healer's Prayer of Mending").
+HIT_PER_LEVEL = 0.046
 
 
 def band_of(row):
@@ -124,8 +132,8 @@ def weigh(sessions, level):
         for row in rows:
             if row["level"] + ABOVE + LEVEL_GAP >= reached and row["seconds"] > 0 and band_of(row):
                 out.append((weight, dict(row, session=key, level_offset=row["level"] - reached,
-                                         grave_base=bases.get(row.get("zone")), level_weight=weight,
-                                         behind_prior=behind.get(band_of(row)))))
+                                         level_shift=level - reached, grave_base=bases.get(row.get("zone")),
+                                         level_weight=weight, behind_prior=behind.get(band_of(row)))))
     return out
 
 
@@ -232,10 +240,11 @@ def pull_shape(row, start):
     shape = dict(seconds=row["seconds"], mobs=max(1, min(MAX_MOBS, round(alive(row)))),
                  start=min(1.0, fraction if fraction is not None else 1.0),
                  other_hits=tuple(map(tuple, row.get("other_hits", ()))))
+    shift = row.get("level_shift") or 0
     if "roster" in row:
-        shape["roster"] = row["roster"]
+        shape["roster"] = [lifted(e, shift) for e in row["roster"]] if shift > 0 else row["roster"]
     if row.get("grave_base"):
-        shape["grave_base"] = row["grave_base"]
+        shape["grave_base"] = row["grave_base"] + shift
     # Swings the simulation adds past the recorded ones, and recorded swings with no position, come from behind
     # at the pull's own share shrunk toward its band's (pull_rules.pull_behind).
     enemies = row.get("roster") or row.get("enemies") or ()
@@ -244,6 +253,21 @@ def pull_shape(row, start):
         prior = band_behind(len(enemies) or shape["mobs"])
     shape["behind"] = pull_behind([s for e in enemies for s in e.get("sides") or ()], prior)
     return shape
+
+
+def lifted(enemy, shift):
+    """A recorded enemy as it would be `shift` levels higher: its level raised, and its melee and spell hits grown by
+    HIT_PER_LEVEL per level. Health and the group's hits on it stay, so it dies when it did in the log (the
+    character's and the group's damage grow with the enemies' health, as upcoming_dungeons assumes)."""
+    grow = math.exp(HIT_PER_LEVEL * shift)
+    out = dict(enemy, level=enemy["level"] + shift if enemy.get("level") else enemy.get("level"),
+               raw=enemy["raw"] * grow if enemy.get("raw") else enemy.get("raw"),
+               swing_bases=[b * grow if b else b for b in enemy.get("swing_bases", ())],
+               other=[(t, amount * grow, *rest) for t, amount, *rest in enemy.get("other", ())],
+               damage=enemy.get("damage", 0) * grow, peak=enemy.get("peak", 0) * grow)
+    if enemy.get("kind") and enemy["kind"].get("hit"):
+        out["kind"] = dict(enemy["kind"], hit=enemy["kind"]["hit"] * grow)
+    return out
 
 
 def near_levels(rows):
@@ -290,7 +314,8 @@ def summarize(weighted, level, every_pull=None):
             mobs=max(1, min(MAX_MOBS, round(weighted_median((alive(r), w) for w, r in rows)))),
             start=start,
             fight=dict(MOB_LVL=level + weighted_median((r["level_offset"], w) for w, r in near),
-                       MOB_RAW_HIT=weighted_median((r.get("raw"), w) for w, r in near),
+                       MOB_RAW_HIT=weighted_median((r["raw"] * math.exp(HIT_PER_LEVEL * (r.get("level_shift") or 0)), w)
+                                                   for w, r in near if r.get("raw") is not None),
                        MOB_SPEED=mob_seconds / attempts if attempts else None))
     return out
 

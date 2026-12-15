@@ -707,7 +707,7 @@ def prepared_pulls(ch, data, db, consts, paths, formulas=True, *, damage_tail=0,
                     past[trace["zone"], level].update(damage=hit, amount=amount)
         # Your health is tracked on every pull. A pull in which a party member healed you gets the fitted
         # healer (incoming_healing.GROUP_HEALER); the advice ranks survival by the lowest health (pick).
-        encounter = replace(encounter, healer=incoming_healing.GROUP_HEALER if trace.get("party_heals") else None,
+        encounter = replace(encounter, healer=incoming_healing.healer_on(trace["start"]) if trace.get("party_heals") else None,
                             heal_per_second=encounter.heal_per_second or 0.0)
         health = native.get("health") or {}
         if health.get("max") and health.get("start") is not None:
