@@ -9,6 +9,15 @@ one arrives. Each run's rows are kept, and the stat errors measured on all of th
 `inputs/auto/weight-errors.json`, which `encounter_scores.measured_errors` reads in place of `WEIGHT_ERROR` for stats
 with 20 or more band samples. `holdout_runs` measures the share of the healer's pool spent on you (`healer`).
 
+## 2026-12-15: Ties between pack orders broken on recorded pulls
+
+When orders are tied on the projected shapes in both trial batches (`live_encounters.tied`: safe on survival and
+within `TOLERANCE` of the best net threat), `compare` replays them on the band's recorded pulls
+(`recorded_tiebreak`, the qualifying pulls the confirmation uses) with paired seed blocks. A challenger replaces the
+pick when its survival cost is lower by more than two paired standard errors, or when it is not higher by more than
+two and its threat net of mana is higher by more than two. The refresh report lists each tied order's difference.
+The owner chose this rule on 15 December 2026.
+
 ## 0.5.109
 
 In a pull on Auto the panel shows the Survival pick under 50% health. The game hides your health in combat, so the objective

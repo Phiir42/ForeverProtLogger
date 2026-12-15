@@ -1852,6 +1852,10 @@ Consecration) has no Holy Strike and the Survival order has it. The switch share
 threat: 0.8 against 0.9, survival cost -0.32 ± 0.18 and -0.34 ± 0.18, so 80% stays. Low health against urgent party
 threat: no difference.
 
+Tie rule (owner's decision, 15 December 2026): orders tied on the projected shapes are compared again on the band's
+recorded pulls with paired seeds (`live_encounters.recorded_tiebreak`), and a difference beyond two paired standard
+errors decides. The 8% margin stays for changes the projection finds on its own.
+
 ## Archive index
 
 ### 14 December 2026
