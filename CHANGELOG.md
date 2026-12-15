@@ -6,6 +6,11 @@
 from a `rotation_report.analyze` result, and `pipeline/item_score_report.py` writes the gear score report that
 `build_item_scores.py` used to hold. The command lines and the generated tables are unchanged.
 
+## 2026-12-15: Shared command line for the replay experiments
+
+`switch_thresholds.py`, `defensive_thresholds.py`, `advice_vs_play.py` and `wisdom_plan.py` read their common flags,
+load the export or logs and write the report through `pipeline/replay_experiment.py`. Flags and output are unchanged.
+
 ## 2026-12-15: Report after each dungeon run
 
 `pipeline/after_run.py` compares each finished dungeon run with the forecast and the planner built from the

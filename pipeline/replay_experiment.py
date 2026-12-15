@@ -1,0 +1,83 @@
+"""Command line shared by the scripts that replay recorded pulls with policies and report on the rows.
+
+switch_thresholds.py, defensive_thresholds.py and advice_vs_play.py each run in two steps: once per export
+(--inputs) or per set of combat logs (--template, --logs) to write a row file, then once over the row files for the
+report. This module defines those flags, loads the export or the logs, plays every pull with the script's row_for
+function (sim_errors.pull_rows or log_sheet_replays.log_rows) and writes the report.
+"""
+import json
+from pathlib import Path
+
+import _paths  # noqa: F401
+import fpl_export as fe
+
+
+def add_arguments(parser, runs_help):
+    """The flags every replay experiment takes. runs_help says what one trial is in that script."""
+    parser.add_argument("--rotation-data", type=Path, help="The installed RotationData.lua whose orders are played")
+    parser.add_argument("--inputs", type=Path, help="A recorded export to replay")
+    parser.add_argument("--sv", type=Path, help="Intact SavedVariables matching the export or the template")
+    parser.add_argument("--template", type=Path, help="With --logs: an export whose snapshot is whole")
+    parser.add_argument("--logs", type=Path, nargs="+", help="Combat logs to replay with their COMBATANT_INFO sheets")
+    parser.add_argument("--runs", type=int, default=20, help=runs_help)
+    parser.add_argument("--history", type=Path, default=Path(fe.REPO) / "inputs/auto/dungeon-history.json",
+                        help="The dungeon history the replays read enemy profiles from")
+    parser.add_argument("--rows", type=Path, nargs="+", required=True,
+                        help="With --inputs or --logs, the JSON file to write. Otherwise the row files to report on")
+    parser.add_argument("--out", type=Path, help="Write the report here instead of printing it")
+
+
+def load_export(path, sv=None):
+    """(constants, export data, SavedVariables) for an export file. sv overrides the export's SavedVariables."""
+    import pull_sim_report as replay
+    consts = fe.load_constants()
+    data = replay.gear.model_modes.load_inputs(path)
+    db = fe.load_sv(sv or data.get("saved_variables") or consts["paths"]["saved_variables"])
+    return consts, data, db
+
+
+def history(path, consts):
+    """The recorded sessions of this character in the dungeon history at path."""
+    import rotation_cumulative
+    return rotation_cumulative.history_sessions(path, consts["character"]["guid"])
+
+
+def replay_rows(args, parser, row_for_orders):
+    """Rows for every pull of --inputs, or of every log in --logs against --template. row_for_orders(orders) gives
+    the script's row_for function for the orders in --rotation-data."""
+    import switch_thresholds as st
+    if not args.rotation_data or len(args.rows) != 1:
+        parser.error("replaying needs --rotation-data and one --rows file")
+    if not args.inputs and not args.template:
+        parser.error("--logs needs --template")
+    consts, data, db = load_export(args.inputs or args.template, args.sv)
+    sessions = history(args.history, consts)
+    row_for = row_for_orders(st.load_orders(args.rotation_data))
+    if args.inputs:
+        import sim_errors
+        return sim_errors.pull_rows(data, db, consts, runs=args.runs, sessions=sessions, row_for=row_for)
+    import log_sheet_replays as lsr
+    zones = {r["zone"] for s in sessions.values() for r in s["rows"]}
+    template = lsr.Template(data, db, consts)
+    rows = []
+    for path in args.logs:
+        rows += lsr.log_rows(template, path, zones, sessions, args.runs, row_for=row_for)
+    return rows
+
+
+def write_rows(path, runs, rows):
+    path.write_text(json.dumps(dict(runs=runs, rows=rows)), encoding="utf-8")
+    print(f"{len(rows)} pulls written to {path}")
+
+
+def read_files(paths):
+    """The parsed row files."""
+    return [json.loads(path.read_text(encoding="utf-8")) for path in paths]
+
+
+def emit(text, out):
+    """Write the report to out, or print it when out is None."""
+    if out:
+        out.write_text(text, encoding="utf-8")
+    else:
+        print(text)
