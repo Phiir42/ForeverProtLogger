@@ -559,6 +559,8 @@ class Encounter:
     block_responses: tuple = ()
     # Historical melee abilities (second, enemy index, landed), including dodges, parries and misses.
     redoubt_attempts: tuple = ()
+    # Diagnostic only. Gross party heals (second, amount) replace the reactive healer.
+    party_heals: tuple = ()
 
 
 @dataclass(frozen=True)

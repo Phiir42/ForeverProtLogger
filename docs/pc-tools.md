@@ -676,6 +676,13 @@ compares melee damage, block responses and effective self-healing with the norma
 The JSON stores `swing_check` per pull. This check uses
 observed outcomes and cannot evaluate a different loadout or priority.
 
+When the trace includes party healing, `--swing-check` also replays those
+heals at their logged times with the recorded gross amounts. This replaces
+the reactive healer for one diagnostic pass. Overheal depends on simulated
+health. **Party healing and overheal** compares errors in lowest health
+and effective self-healing across the same pulls. The JSON stores the
+additional results under `swing_check.party`.
+
 Both validation runs keep recorded blocks of special attacks. Their damage already
 reflects the block. The simulation spends active shield charges, checks the shared
 refund cooldown and returns damage to the attacker. The ordinary swing count excludes

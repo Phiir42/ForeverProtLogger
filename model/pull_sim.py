@@ -240,7 +240,7 @@ class Pull:
         self.cheapest = min(gcd_costs) if gcd_costs else 0.0
         self.max_hp = c["HP"]
         tracked = (encounter.heal_per_second is not None or encounter.healer is not None
-                   or bool(encounter.self_heals) or setup.resolve is not None)
+                   or bool(encounter.self_heals or encounter.party_heals) or setup.resolve is not None)
         self.health = (c["HP"] if start.health is None else min(c["HP"], start.health)) if tracked else None
         self.health_min = self.health
         self.lowest_share = self.health / self.max_hp if tracked and setup.hp_changes else None
@@ -297,6 +297,12 @@ class Pull:
                 self._push(when, _OTHER, (None, amount, k))
         for when, amount in encounter.self_heals:
             self._push(when, _SELF_HEAL, amount)
+        if encounter.party_heals:
+            if self.healer or encounter.heal_per_second:
+                raise ValueError("Recorded party heals cannot be combined with modeled healing")
+            self.healing.update(party=0.0, party_over=0.0)
+            for when, amount in encounter.party_heals:
+                self._push(when, _HEALER, ("party", amount))
         if setup.resolve:
             for when in encounter.special_blocks:
                 self._push(when, _SPECIAL_BLOCK, None)

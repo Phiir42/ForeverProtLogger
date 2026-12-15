@@ -9,6 +9,33 @@ The latest comparisons appear first. The [archive index](#archive-index) lists e
 - [12 December 2026](validation/2026-12-12.md)
 - [8 to 11 December 2026](validation/2026-12-08-to-11.md)
 
+## Effect of party heal timing on self-heals, 15 December 2026
+
+Of 1,216 historical pulls, 57 had a recorded self-heal and 49 of those
+also had party heals. Across those 49, the log credited 52,242 effective
+health to self-heals. Each comparison used 100 trials with the same seeds.
+The fixed party comparison applies gross heals at recorded times and
+recomputes overheal at the simulated health of the player.
+
+| Inputs held at recorded values | Effective self-healing | Mean absolute error per pull |
+|---|---:|---:|
+| Ordinary replay with recorded casts | 33,195 | 488.86 |
+| Also enemy swing outcomes | 33,474 | 484.42 |
+| Also party heals, with swing outcomes rolled | 46,473 | 151.71 |
+| Both enemy swing outcomes and party heals | 51,164 | 53.24 |
+
+The report reproduced the last row on all 49 pulls. On the 52 Maraudon
+pulls in snapshot 201 with party heals and comparable minimum health,
+mean absolute error in lowest health was 7.74 percentage points in normal
+replay, 8.26 with recorded swing outcomes and 3.64 with both controls.
+Only two of those pulls had self-heals. Their corresponding errors were
+44.93, 20.75 and 0.00 health.
+
+Recorded self-heals often occur because the player was already hurt.
+A simulated healer can arrive first and leave little missing health for
+that cast. Replaying the party's choices helps isolate the discrepancy.
+It cannot predict how the healer would respond to different gear or casts.
+
 ## Gear table memory, 15 December 2026
 
 The full gear data rebuilt from level 50 snapshot 201 and its saved

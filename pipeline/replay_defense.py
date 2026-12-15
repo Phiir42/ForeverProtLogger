@@ -226,6 +226,21 @@ def with_recorded_swings(trace, encounter):
     return replace(encounter, mobs=tuple(mobs))
 
 
+def _healing_check(trace, setup, fixed, start, casts, runs, seed, results):
+    """Keep party heal amounts and times fixed while recomputing overheal against the trial's health."""
+    heals = tuple((h["t"], h["amount"]) for h in trace.get("party_heals", ())
+                  if h["amount"] > 0 and 0 <= h["t"] <= trace["length"])
+    if not heals or fixed.healer is None:
+        return {}
+    encounter = replace(fixed, healer=None, heal_per_second=0.0, party_heals=heals)
+    controlled = ps.simulate(setup, encounter, start, casts=casts, runs=runs, seed=seed)
+    return dict(party=dict(events=len(heals), gross=sum(amount for _, amount in heals),
+                           lowest=statistics.mean(r.lowest_share for r in controlled),
+                           self_healing=statistics.mean(r.healing.get("self", 0) - r.healing.get("self_over", 0)
+                                                        for r in controlled)),
+                lowest=statistics.mean(r.lowest_share for r in results))
+
+
 def swing_check(trace, setup, encounter, start, casts, runs, seed):
     fixed = with_recorded_swings(trace, encounter)
     outcomes = [value for m in fixed.mobs for value in m.swing_outcomes]
@@ -234,6 +249,7 @@ def swing_check(trace, setup, encounter, start, casts, runs, seed):
     unblocked = outcomes.count("unblocked")
     unknown = outcomes.count(None) + contacts + unblocked
     return dict(fixed=len(outcomes) - unknown, unknown=unknown, contacts=contacts, unblocked=unblocked,
+                **_healing_check(trace, setup, fixed, start, casts, runs, seed, results),
                 melee=statistics.mean(r.taken["melee"] for r in results),
                 blocks=statistics.mean(r.counts["block"] for r in results),
                 shield_blocks=statistics.mean(r.counts["shield_blocks"] for r in results),

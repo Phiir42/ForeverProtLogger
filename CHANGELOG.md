@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026-12-15: Party healing in replay validation
+
+The swing check compares lowest health and effective self-healing with
+the reactive healer and with recorded party heals.
+
 ## 2026-12-15: Set gains in item tooltips
 
 Generated tooltips show the largest modeled gains over the best sets

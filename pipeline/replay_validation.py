@@ -200,6 +200,37 @@ def summarize(pulls):
     return out
 
 
+def party_healing_lines(controlled):
+    """Use the same pulls in all three columns for each measure."""
+    groups = {"Lowest health (percentage points)": [], "Effective self-healing (health)": []}
+    for pull in controlled:
+        fixed = pull["swing_check"]
+        party = fixed.get("party")
+        if not party:
+            continue
+        health = pull.get("health") or {}
+        if health.get("log_min") is not None:
+            values = health["simulated_min"]["mean"], fixed["lowest"], party["lowest"]
+            groups["Lowest health (percentage points)"].append([100 * abs(v - health["log_min"]) for v in values])
+        heals = pull["rows"]["Effective healing from recorded self-heals"]
+        if heals["log"] is not None:
+            values = heals["mean"], fixed["self_healing"], party["self_healing"]
+            groups["Effective self-healing (health)"].append([abs(v - heals["log"]) for v in values])
+    if not any(groups.values()):
+        return []
+    lines = ["", "### Party healing and overheal", "",
+             "Mean absolute error per pull. The last column uses recorded party heal times and gross amounts "
+             "instead of the reactive healer. The simulation still calculates overheal and stops healing after death. "
+             "The lowest logged health can miss a dip between readings.", "",
+             "| Measure | Pulls | Normal replay | Fixed swings | Fixed swings and party heals |",
+             "|---|---:|---:|---:|---:|"]
+    for label, errors in groups.items():
+        if errors:
+            cells = " | ".join(f"{statistics.mean(values):.2f}" for values in zip(*errors))
+            lines.append(f"| {label} | {len(errors)} | {cells} |")
+    return lines
+
+
 def validation_lines(result, name):
     values = "ability_formulas.py" if result["formulas"] else "the export's log values"
     done = [p for p in result["pulls"] if "rows" in p]
@@ -311,6 +342,7 @@ def validation_lines(result, name):
             lines.append(f"| {label} | {len(matches)} | {sum(r['log'] for r, _ in matches):,.0f} | "
                          f"{sum(r['mean'] for r, _ in matches):,.1f} | {sum(v for _, v in matches):,.1f} | "
                          f"{normal:.2f} | {check:.2f} |")
+    lines += party_healing_lines(controlled)
     stacking = [p for p in done if p.get("opening_ogre") is not None and p["seconds"] > 0
                 and p["rows"]["Ogre Dominance stack-seconds"]["log"] is not None]
     if stacking:
