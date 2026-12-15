@@ -9,6 +9,25 @@ The latest comparisons appear first. The [archive index](#archive-index) lists e
 - [12 December 2026](validation/2026-12-12.md)
 - [8 to 11 December 2026](validation/2026-12-08-to-11.md)
 
+## Weapon procs from Seal of Fury hits, 15 December 2026
+
+The Maraudon log of 14 December (`WoWCombatLog-121426_214428.txt`) has 756 Fiery Weapon procs (spell 13897: 740
+damage events and 16 misses, mean damage 42.4). Chris's own hits in it: 1,929 landed white swings, 130 missed
+swings, 250 Holy Strikes, 177 Windfury Totem hits and 1,630 Seal of Fury hits. Sacrificial Sword (1.9 s) is worn in
+6 of the 8 boss records, Inventor's Focal Sword (2.2 s) in 2.
+
+| Rolls counted | Rolls | Proc share | Procs a minute at 1.9 s |
+|---|---|---|---|
+| Swings, Holy Strikes, Windfury hits and Seal of Fury hits | 3,986 | 19.0% | 6.0 |
+| Without Seal of Fury hits | 2,356 | 32.1% | 10.1 |
+
+wowsims/forever measured Fiery Weapon at 6 a minute on Forever (EV-0130), which matches only when the seal's hits
+roll, so `item_effects.SEAL_ROLLS` = 0.85 (1,630 / 1,929) adds them to a proc's trigger count.
+
+Signet of Expertise against Mark of the Chosen on snapshot 206 (level 51, Maraudon profile): Hammer of Expertise
+scores -21.6 as a main hand against Inventor's Focal Sword with Fiery Weapon, so the summon counts 0 and Mark of the
+Chosen scores 17.4 above the Signet.
+
 ## Seal of Light, Seal of Justice and Blessing of Sacrifice, 15 December 2026
 
 None of the three has been cast in the logs to 15 December, so the simulator models them from their tooltips

@@ -161,7 +161,7 @@ def set_delta(worn, changes, data, assumptions):
                 notes.append(f"{name or sid} has an unknown set threshold outside the score.")
             elif low < n <= high:
                 # A partial record can supply the piece count while another supplies the stats.
-                values = max((mm.set_line_stats(line, resolve) for line in copies), key=len)
+                values = max((mm.set_line_stats(line, resolve, assumptions) for line in copies), key=len)
                 text = max((line["text"] for line in copies), key=len)
                 if gain:
                     stats.update(values)

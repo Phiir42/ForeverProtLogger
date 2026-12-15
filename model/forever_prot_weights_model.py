@@ -462,6 +462,10 @@ def model(c=CHAR, f=FIGHT, t=TALENTS, a=ASSUMPTIONS, swaps=None, only_stamina_we
     base['XA'] = 0.0                      # extra attacks per regular swing (a swap's "Extra attack chance" only)
     base['MOVE'] = 0.0                    # movement speed change from a swap, in points of %; moving takes
                                           # MOVE_PCT / (MOVE_PCT + MOVE) as long
+    # Item effects (model/item_effects.py), a swap's change only: proc damage per second by school, a change to
+    # incoming damage and to all threat in percent, and armor taken off the enemies.
+    base['IDMG_PHYS'] = base['IDMG_HOLY'] = base['IDMG_MAGIC'] = 0.0
+    base['INC_PCT'] = base['THREAT_PCT'] = base['ENEMY_ARMOR'] = 0.0
     for sch in RES_SCHOOLS:
         base['RES_' + sch] = c.get('RES_' + sch) or 0
     # the logged magic damage passed the resistance worn then (FIGHT LOG_RES_<S>), else the recorded one
@@ -562,7 +566,7 @@ def model(c=CHAR, f=FIGHT, t=TALENTS, a=ASSUMPTIONS, swaps=None, only_stamina_we
         mag *= 1 - sum((f.get('MAG_' + sch) or 0) * (1 - (1 - resist_mean(st['RES_' + sch], f['MOB_LVL'])) / kept0[sch])
                        for sch in RES_SCHOOLS)
         # mag is the non-swing damage that landed in the logs, so Improved Righteous Fury has already reduced it
-        gross = swing_in + mag
+        gross = (swing_in + mag) * (1 + st['INC_PCT'] / 100)
         # Judgement of the Crusader adds to each Holy hit as spell power on the caster would (LOG: Judgement +44.4,
         # seal +10.2, Consecration tick +5.0, Holy Shield +8.2 at 127), except Holy Strike (C_HSTRIKE_TARGET) and
         # Retribution Aura (no gain)
@@ -572,6 +576,7 @@ def model(c=CHAR, f=FIGHT, t=TALENTS, a=ASSUMPTIONS, swaps=None, only_stamina_we
         heal = blocks * st['RESOLVE']
         # damage per second by source
         w = W_AVG + (st['AP'] - c['AP']) / 14 * ws
+        ao = physical_share(max(0.0, f['MOB_ARMOR'] + st['ENEMY_ARMOR']), c['LEVEL']) if st['ENEMY_ARMOR'] else arm_out
         e = sr['reck']
         # time spent moving between mobs is time without swings; a speed change stretches or shrinks it
         # a speed gain can't take swings above one per weapon swing (MELEE_ACTIVE itself can be, over short pulls)
@@ -634,7 +639,7 @@ def model(c=CHAR, f=FIGHT, t=TALENTS, a=ASSUMPTIONS, swaps=None, only_stamina_we
         # threat_only: the rotation simulator reads threat and per-cast values, not survival.
         ln_ttd = 100 * (math.log(st['HP']) - math.log(max(net, 1e-9)))
         dmg = dict(
-            white=swings * w * arm_out * white_table,
+            white=swings * w * ao * white_table,
             seal=kept * swings * l * seal * cs,
             judgement=rate['judgement'] * per_j,
             holy_strike=rate['holy_strike'] * per_h,
@@ -645,6 +650,13 @@ def model(c=CHAR, f=FIGHT, t=TALENTS, a=ASSUMPTIONS, swaps=None, only_stamina_we
             other=a['CONST_DPS'])
         mult = dict(white=phys, seal=holy, judgement=holy, holy_strike=holy * t['HSTRIKE_THREAT'], consecration=holy,
                     holy_shield=holy * a['HS_THREAT'], ret_aura=holy, shield_spike=phys, other=phys)
+        if st['IDMG_PHYS'] or st['IDMG_HOLY'] or st['IDMG_MAGIC']:
+            # Item procs: physical damage passes the enemies' armor; Holy takes both of Righteous Fury's bonuses and
+            # other schools the all-damage one, as Touch of the Grave (threat_multipliers in pull_rules.py).
+            dmg['item_effects'] = st['IDMG_PHYS'] * ao + st['IDMG_HOLY'] + st['IDMG_MAGIC']
+            parts_extra = st['IDMG_PHYS'] * ao * phys + st['IDMG_HOLY'] * holy + st['IDMG_MAGIC'] * phys
+        else:
+            parts_extra = 0.0
         eye = st['EYE'] * (2 + 6 * a.get('MURLOC_SHARE', 0.))
         if eye:
             # One flat Shadow hit per landed attack or offensive spell tick.
@@ -653,7 +665,11 @@ def model(c=CHAR, f=FIGHT, t=TALENTS, a=ASSUMPTIONS, swaps=None, only_stamina_we
                     + rate['consecration'] * 8 * f['N_MOBS'] * lc)
             dmg['cursed_eye'] = eye * hits
             mult['cursed_eye'] = phys
-        parts = {k: v * mult[k] for k, v in dmg.items()}
+        parts = {k: v * mult[k] for k, v in dmg.items() if k != 'item_effects'}
+        if parts_extra:
+            parts['item_effects'] = parts_extra
+        if st['THREAT_PCT']:
+            parts = {k: v * (1 + st['THREAT_PCT'] / 100) for k, v in parts.items()}
         # Damage per second the enemies would do before armor, avoidance, block and absorbs: how dangerous the
         # enemies are, apart from the player's mitigation. The SURVIVAL_MEASURE "danger" option scales by it.
         raw = r * f['MOB_RAW_HIT'] + mag
@@ -727,6 +743,13 @@ def model(c=CHAR, f=FIGHT, t=TALENTS, a=ASSUMPTIONS, swaps=None, only_stamina_we
             if name == 'Use healing per s':
                 st['HEAL_PS'] += amount
                 continue
+            item_channel = ITEM_CHANNELS.get(name)
+            if item_channel:
+                st[item_channel] += amount
+                continue
+            if name == 'Health':
+                st['HP'] += amount
+                continue
             if name == 'Retribution Aura':
                 st['RET_ON'] += amount
                 continue
@@ -768,6 +791,12 @@ def model(c=CHAR, f=FIGHT, t=TALENTS, a=ASSUMPTIONS, swaps=None, only_stamina_we
             value=(scale * (L1 - L0) + a['LAM'] * 100 * (T1 / T0 - 1)) / sv, survival=scale * (L1 - L0) / sv,
             ln_ttd=L1, threat=T1)
     return res
+
+
+# Swap names for item effects (model/item_effects.py) and the sheet key each changes.
+ITEM_CHANNELS = {'Item physical damage per s': 'IDMG_PHYS', 'Item Holy damage per s': 'IDMG_HOLY',
+                 'Item magic damage per s': 'IDMG_MAGIC', 'Incoming damage (%)': 'INC_PCT', 'Threat (%)': 'THREAT_PCT',
+                 'Enemy armor': 'ENEMY_ARMOR'}
 
 
 def score(weights, items=ITEMS):

@@ -34,8 +34,9 @@ class Records(unittest.TestCase):
                 "(Proc chance: 2%, 2m cooldown)")
         recs = pi.records({"items": [dict(name="Mark", equip_loc="INVTYPE_TRINKET", stats={}, unscored=[text])]}, 1.2)
         self.assertEqual(recs[0]["unscored"], [])
-        self.assertEqual(recs[0]["struck_effect"]["cooldown_s"], 120)
-        self.assertEqual(recs[0]["struck_effect"]["stats"]["Stamina"], 21)
+        self.assertEqual(recs[0]["effects"][0]["cooldown_s"], 120)
+        self.assertEqual(recs[0]["effects"][0]["chance"], 0.02)
+        self.assertEqual(recs[0]["effects"][0]["stats"]["Stamina"], 21)
 
     def test_every_candidate_list_loads(self):
         for path in sorted((ROOT / "config" / "candidates").glob("*.yaml")):

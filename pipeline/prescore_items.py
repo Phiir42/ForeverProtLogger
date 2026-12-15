@@ -22,17 +22,14 @@ import fpl_export as fe
 import model_modes
 
 PLACEHOLDER_ID = 990000     # candidate ids: 990001, 990002, ... (real ids aren't needed to score)
-# Wowhead's tooltip text in the candidate lists drops "Equip: " and appends the proc's chance and cooldown.
-WOWHEAD_PROC = re.compile(r"\s*\(Proc chance: [\d.]+%(?:, (\d+(?:\.\d+)?)(m|s) cooldown)?\)$")
 
 
-def struck_record(text):
-    """A candidate list's "chance when struck" line as fpl_items.struck_effect reads it, with Wowhead's cooldown."""
-    m = WOWHEAD_PROC.search(text)
-    cooldown = float(m.group(1)) * (60 if m.group(2) == "m" else 1) if m and m.group(1) else 0
-    line = WOWHEAD_PROC.sub("", text)
-    return fe.struck_effect(line if line.startswith("Equip: ") else "Equip: " + line, cooldown)
-
+def effect_line(text):
+    """A candidate list's effect line as the game prints it: Wowhead's text drops "Equip: " from equip effects
+    (item_effects.parse reads the "(Proc chance: ..., ... cooldown)" Wowhead appends)."""
+    if re.match(r"^(?:Equip|Use|Chance on hit|Set|\(\d\) Set):", text):
+        return text
+    return "Equip: " + text
 
 
 def records(spec, spike_per_block):
@@ -52,12 +49,15 @@ def records(spec, spike_per_block):
                    source=it.get("from"))
         if "mithril_spike" in it:
             rec["mithril_spike"] = it["mithril_spike"]
-        for u in unscored:
-            effect = struck_record(u)
-            if effect:
-                rec["struck_effect"] = effect
-                unscored.remove(u)
-                break
+        effects, unread = fe.read_effects([effect_line(u) for u in unscored if not u.startswith("Set bonuses of ")],
+                                          name=it["name"])
+        rec["unscored"] = [u for u in unscored if u.startswith("Set bonuses of ")] + [
+            u for u in unscored if effect_line(u) in unread]
+        if effects:
+            rec["effects"] = effects
+            procs = [e["text"] for e in effects if fe.assumed_rate(e)]
+            if procs:
+                rec["procs"] = procs
         out.append(rec)
     return out
 

@@ -451,6 +451,17 @@ class ItemScoresTest(unittest.TestCase):
             self.assertNotIn(("Not counted: " + effect, None), lines)
             self.assertEqual(float(dict(lines)["  Boss"]), base + 12)
 
+    def effect_profile(self, i, **rates):
+        base = dict(hits=1.0, spells=0.2, attacks=1.2, struck=1.0, blocks=0.3, weapon_speed=2.0, t_pull=40,
+                    interval=80, n_mobs=1)
+        self.cache.profiles[i].effect_rates = self.game.to_lua(dict(base, **rates))
+        self.cache.profiles[i].effect_weights = self.game.to_lua({
+            "Item physical damage per s": 0.5, "Item Holy damage per s": 0.6, "Item magic damage per s": 0.5,
+            "Use healing per s": 0.8, "Extra attack chance": 40})
+        self.cache.effect_defaults = self.game.to_lua(dict(hit_ppm=1.0, struck_chance=0.05, spell_chance=0.1,
+                                                           attack_chance=0.05, block_chance=1.0,
+                                                           heal_efficiency=0.6, buff_seconds=30))
+
     def test_chance_on_hit_mana_counts_at_the_assumed_rate(self):
         self.plain_belt("ITEM_MOD_STAMINA_SHORT")
         self.game.lua.execute("""
@@ -460,13 +471,16 @@ class ItemScoresTest(unittest.TestCase):
             self.cache.profiles[i].weights["MP5"] = 2
         link = "|Hitem:20111|h[Vendor belt]|h"
         lines = self.render(link, texts=["Vendor belt", "Chance on hit to restore 24 mana."])
-        self.assertIn(("Not counted: Chance on hit to restore 24 mana.", None), lines)
-        base = dict(lines)["  Boss"]
-        self.cache.on_hit_per_min = 1.35
+        base = dict(lines)["  Boss"]          # a table without effect rates counts the proc as nothing
+        self.shift(True)
+        self.assertIn(("Not counted: an item effect for Boss", None),
+                      self.render(link, texts=["Vendor belt", "Chance on hit to restore 24 mana."]))
+        self.shift(False)
+        self.effect_profile(1)
         lines = self.render(link, texts=["Vendor belt", "Chance on hit to restore 24 mana."])
         self.assertIn(("Assumed proc rate: restore 24 mana.", None), lines)
-        # 24 mana x 1.35 a minute x 5 / 60 = 2.7 MP5, worth 2 each
-        self.assertAlmostEqual(float(dict(lines)["  Boss"]) - float(base), 5.4, places=1)
+        # 1 landed hit a second at 1 proc a minute of 2.0 s swings: 1/30 procs a second; 24 x 5 / 30 = 4 MP5 x 2
+        self.assertAlmostEqual(float(dict(lines)["  Boss"]) - float(base), 8.0, places=1)
 
     def test_struck_proc_counts_at_its_uptime(self):
         self.plain_belt("ITEM_MOD_STAMINA_SHORT")
@@ -474,17 +488,36 @@ class ItemScoresTest(unittest.TestCase):
         link = "|Hitem:17774|h[Mark]|h"
         effect = "Equip: Has a 2% chance when struck in combat of increasing all stats by 21 for 1 min."
         self.cache.profiles[1].weights["Agility"] = 0.5
-        self.cache.profiles[1].struck_per_min = 60
+        self.effect_profile(1, struck=1.0)
         self.cache.struck_cooldowns = self.game.to_lua({17774: 120})
         lines = self.render(link, texts=["Mark", effect])
         self.assertNotIn(("Not counted: " + effect, None), lines)
-        self.assertIn(("Assumed proc rate: Has a 2% chance when struck in combat of increasing all stats by 21 for "
-                       "1 min.", None), lines)
-        # 1 landed swing a second x 2% = 0.02 procs a second; up 0.02 x 60 / (1 + 0.02 x 120) = 35.3% of combat.
-        # 21 x 0.353 = 7.41 Stamina and Agility (weights 1 and 0.5), less the worn belt's 3 Stamina.
+        # 1 landed swing a second x 2% = 0.02 procs a second, 0.02 / (1 + 0.02 x 120) with the cooldown;
+        # up 60 x that of combat. 21 x uptime Stamina and Agility (weights 1 and 0.5), less the worn belt's 3.
         self.assertAlmostEqual(float(dict(lines)["  Boss"]), 21 * 1.2 / 3.4 * 1.5 - 3, places=1)
-        # Pack has no measured rate: the proc counts as nothing, and the row still shows.
+        # Pack has no rates in this table: the proc counts as nothing, and the row still shows.
         self.assertEqual(dict(lines)["  Pack"], "-3.0")
+
+    def test_damage_heal_and_use_effects_count_through_the_channels(self):
+        self.plain_belt("ITEM_MOD_STAMINA_SHORT")
+        self.game.lua.execute("C_Item.GetItemStats = function() return {} end")
+        self.effect_profile(1)
+        link = "|Hitem:20200|h[Proc sword]|h"
+        lines = self.render(link, texts=["Proc sword", "Chance on hit: Deal 112 Fire damage."])
+        # 1/30 procs a second x 112 = 3.73 magic damage a second x 0.5
+        self.assertAlmostEqual(float(dict(lines)["  Boss"]), 112 / 30 * 0.5 - 3, places=1)
+        lines = self.render(link, texts=["Proc sword", "Equip: Chance on block to heal yourself for 40."])
+        # every block (0.3 a second) x 40 x 60% x 0.8
+        self.assertAlmostEqual(float(dict(lines)["  Boss"]), 0.3 * 40 * 0.6 * 0.8 - 3, places=1)
+        lines = self.render(link, texts=["Proc sword", "Use: Increases Stamina by 40 for 20 sec. (2 Min Cooldown)"])
+        # used in 80/120 of pulls, up 20 of 40 s
+        self.assertAlmostEqual(float(dict(lines)["  Boss"]), 40 * (80 / 120) * 0.5 - 3, places=1)
+        self.assertFalse(any((left or "").startswith("Assumed proc rate") for left, _ in lines))
+        # a known Forever rate for the item replaces the default: 3 procs a minute at 2.0 s
+        self.cache.proc_rates = self.game.to_lua({20200: dict(ppm=3, sd=0.05)})
+        lines = self.render(link, texts=["Proc sword", "Chance on hit: Deal 112 Fire damage."])
+        self.assertAlmostEqual(float(dict(lines)["  Boss"]), 112 * 0.1 * 0.5 - 3, places=1)
+        self.assertFalse(any((left or "").startswith("Assumed proc rate") for left, _ in lines))
 
     def test_two_hands_and_higher_level(self):
         self.game.lua.execute("""

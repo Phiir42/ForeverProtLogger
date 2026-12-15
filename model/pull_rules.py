@@ -197,7 +197,7 @@ LEVEL_CRIT_PER_POINT = 0.04
 EPS = 1e-9
 
 SOURCES = ("white", "seal", "judgement", "holy_strike", "consecration", "holy_shield", "ret_aura", "shield_spike",
-           "hammer", "grave", "exorcism", "other", "heal")
+           "hammer", "grave", "exorcism", "other", "heal", "item", "item_holy")
 
 # The group's healer (docs/parser-validation.md, "Healing received from the group"). Renew's ticks: 2,450 gaps
 # between ticks of one cast on the character, median 3.000 s (10th to 90th percentile 2.991 to 3.009); 5 ticks on
@@ -244,6 +244,67 @@ class Resolve:
     low: int
     high: int
     cooldown: float
+
+
+@dataclass(frozen=True)
+class ItemProc:
+    """An item proc the simulator rolls: on `triggers` ("hit": a landed white swing or Holy Strike, "spell": a landed
+    Judgement, Exorcism or Hammer of Wrath, "struck": an enemy swing that reaches you, "block": a block), with
+    `chance` per event and `cooldown` seconds after a proc. It deals `damage` to `targets` enemies (Holy damage
+    takes the Holy threat multiplier, other schools the physical one; vs: (creature type, multiplier) pairs), heals
+    `heal`, returns `mana`, or adds `extra_attacks` to your next swing (as Reckoning's are). A damage over time is
+    dealt at the proc. Stat buffs and absorbs stay in the rate model (model/item_effects.py)."""
+    name: str
+    triggers: tuple
+    chance: float
+    cooldown: float = 0.0
+    damage: float = 0.0
+    holy: bool = False
+    targets: int = 1
+    vs: tuple = ()
+    heal: float = 0.0
+    mana: float = 0.0
+    extra_attacks: int = 0
+
+
+SIM_TRIGGERS = {"hit": ("hit",), "attack": ("hit", "spell"), "spell": ("spell",), "struck": ("struck",),
+                "block": ("block",)}
+
+
+def item_procs(effects, weapon_speed, defaults=None):
+    """ItemProc records for the item_effects records the simulator plays: procs on your hits, spells, the swings
+    that reach you and blocks, that deal damage, heal, return mana or give extra attacks. A proc with a rate per
+    minute rolls ppm x weapon_speed / 60 per hit; one whose tooltip gives no rate takes item_effects.DEFAULTS."""
+    import item_effects
+    d = {**item_effects.DEFAULTS, **(defaults or {})}
+    fallback = dict(hit=d["hit_ppm"] * weapon_speed / 60, attack=d["attack_chance"], spell=d["spell_chance"],
+                    struck=d["struck_chance"], block=d["block_chance"])
+    out = []
+    for e in effects or ():
+        triggers = SIM_TRIGGERS.get(e.get("trigger"))
+        if not triggers or e["kind"] not in ("damage", "heal", "mana", "extra_attacks") or e.get("every"):
+            continue
+        if e.get("per_cast") or e.get("self_share") or e.get("zone_only"):
+            continue
+        chance = e.get("chance")
+        if chance is None and e.get("ppm"):
+            chance = e["ppm"] * weapon_speed / 60
+        if chance is None:
+            chance = fallback[e["trigger"]]
+        amount = e.get("amount") or 0.0
+        kw = {}
+        if e["kind"] == "damage":
+            kw = dict(damage=amount, holy=e.get("school") == "Holy", targets=int(e.get("targets") or 1),
+                      vs=tuple(sorted((e.get("vs") or {}).items())))
+        elif e["kind"] == "heal":
+            kw = dict(heal=amount)
+        elif e["kind"] == "mana":
+            kw = dict(mana=amount)
+        else:
+            kw = dict(extra_attacks=int(e.get("attacks") or 1))
+        out.append(ItemProc(name=e["text"], triggers=triggers, chance=min(1.0, chance),
+                            cooldown=e.get("cooldown_s") or 0.0, **kw))
+    return tuple(out)
 
 
 @dataclass(frozen=True)
@@ -335,6 +396,7 @@ class Setup:
     held_spells: dict = field(default_factory=dict)
     crusader_ap: float = 0.0  # active seal's melee attack power, separate from the Judgement's Holy bonus
     crusader_ranks: tuple = ()  # (spell ID, melee attack power) from saved tooltips
+    item_procs: tuple = ()  # ItemProc records of the worn items
 
 
 def threat_multipliers(setup, active):
@@ -345,7 +407,8 @@ def threat_multipliers(setup, active):
     # Touch of the Grave is Shadow. Applying only the all-damage bonus is an unmeasured assumption.
     return dict(white=phys, seal=holy, judgement=holy, holy_strike=holy * t["HSTRIKE_THREAT"],
                 consecration=holy, holy_shield=holy * a["HS_THREAT"], ret_aura=holy, shield_spike=phys,
-                hammer=holy, grave=phys, exorcism=holy, other=phys, heal=holy * HEAL_THREAT)
+                hammer=holy, grave=phys, exorcism=holy, other=phys, heal=holy * HEAL_THREAT,
+                item=phys, item_holy=holy)
 
 
 def regen(setup):
@@ -633,7 +696,7 @@ class Result:
     Touch of the Grave's heals: grave is what the 5% of maximum health came to, grave_over the part above full
     health when health is tracked. With a healer it also holds healer and hot (the healer's direct heals and
     heal over time, overheal included), healer_over and hot_over, healer_mana (the share of the healer's mana
-    pool spent) and healer_casts. Recorded self-heals contribute self and self_over, gross and excess healing.
+    pool spent) and healer_casts. Recorded self-heals contribute self and self_over, gross and excess healing; worn item procs item and item_over.
     health_min is the lowest health when health is tracked. by_mob holds each
     enemy's swings at you in encounter order: swings, miss, dodge, parry, block, crit and crush counts, raw
     (before armor) and taken (after block and absorbs)."""

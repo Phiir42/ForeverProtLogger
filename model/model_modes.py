@@ -22,9 +22,10 @@ prints its usual table from its own CHAR, FIGHT, TALENTS and ASSUMPTIONS.
 import argparse
 import collections
 import json
-import math
 import re
 import sys
+
+import item_effects
 
 SECTIONS = ("CHAR", "FIGHT", "TALENTS", "ASSUMPTIONS")
 SINGLE = dict(N_MOBS=1, CONS_UPTIME=0.0, BEHIND=0.08)    # the model's single-target scenario
@@ -348,14 +349,17 @@ SLAYING = re.compile(r"^Enchanted: (Beast|Demon|Undead|Elemental|Dragon|Giant)sl
 UNARMED = dict(min=1, max=2, speed=2.0)
 
 
-def set_line_stats(line, resolve=None):
+def set_line_stats(line, resolve=None, assumptions=None):
     """The scored stats of one set bonus line: its own stats, Krol'dok Resolve's healing per block when the zone
-    has it, or Stamina per stack for Krol'dok Battlegear's stacking Stamina (the model averages the stacks)."""
+    has it, Stamina per stack for Krol'dok Battlegear's stacking Stamina (the model averages the stacks), or its
+    effects (item_effects) at the encounter's rates in assumptions["ITEM_RATES"]."""
     if line.get("effect") == "Krol'dok Resolve healing" and resolve:
         return {"Krol'dok Resolve healing": resolve}
     m = STACKING_STAMINA.search(line.get("text") or "")
     if m and not line.get("stats"):
         return {"Stacking Stamina": float(m.group(1))}
+    if not line.get("stats") and line.get("effects") and (assumptions or {}).get("ITEM_RATES"):
+        return item_effects.stats_for(line["effects"], assumptions["ITEM_RATES"])
     return line.get("stats") or {}
 
 
@@ -408,7 +412,7 @@ def unscored_caveats(item, other=None, lost=False):
     return out
 
 
-def set_completion(r, old, worn_sets, equipped=(), resolve=None):
+def set_completion(r, old, worn_sets, equipped=(), resolve=None, assumptions=None):
     """The bag item's inactive set bonuses that wearing it would turn on, when it adds a piece to a set you wear:
     dict(name, stats, texts, unscored), or None."""
     sid = r.get("set_id")
@@ -430,14 +434,14 @@ def set_completion(r, old, worn_sets, equipped=(), resolve=None):
         if n != next_piece:
             continue
         texts.append(ln["text"])
-        values = set_line_stats(ln, resolve)
+        values = set_line_stats(ln, resolve, assumptions)
         stats.update(values)
         if not values:
             uns.append(ln["text"])
     return dict(name=s.get("name") or r.get("set_name"), stats=dict(stats), texts=texts, unscored=uns) if texts else None
 
 
-def set_loss(old, new, worn_sets, resolve):
+def set_loss(old, new, worn_sets, resolve, assumptions=None):
     """A dropped piece disables threshold-matched bonuses. Older tooltips may leave the threshold unknown."""
     sid = old.get("set_id") if old else None
     s = worn_sets.get(sid) if sid and sid != new.get("set_id") else None
@@ -451,7 +455,7 @@ def set_loss(old, new, worn_sets, resolve):
         threshold = set_pieces_of(line)
         if threshold is not None and threshold < s["pieces"]:
             continue
-        stats = set_line_stats(line, resolve)
+        stats = set_line_stats(line, resolve, assumptions)
         target = lost if threshold is not None else unknown
         target["texts" if threshold is not None else "active"].append(line["text"])
         target["stats"].update(stats)
@@ -507,57 +511,75 @@ def can_equip_copy(candidate, equipped, slot):
     return len(group_members) < min([limit["count"], *group_caps])
 
 
-def struck_rate(inputs):
-    """Enemy swings that land on you per second in this encounter: N_MOBS / MOB_SPEED, less the misses, dodges and
-    parries of the character sheet against the encounter's enemy level. A swing from behind can only miss. Blocked
-    and critical swings count as struck; whether Forever's "when struck" procs also roll on dodged or parried swings
-    is unmeasured (no log holds a proc from such an item yet), so this is the lower of the two readings."""
-    c, f = inputs.get("CHAR") or {}, inputs.get("FIGHT") or {}
-    if not f.get("N_MOBS") or not f.get("MOB_SPEED") or f.get("MOB_LVL") is None:
-        return 0.0
-    miss = max(0.0, 5 + 0.04 * ((c.get("DEF") or 0) - f["MOB_LVL"] * 5)) / 100
-    front = max(0.0, 1 - miss - ((c.get("DODGE") or 0) + (c.get("PARRY") or 0)) / 100)
-    behind = f.get("BEHIND") or 0.0
-    return f["N_MOBS"] / f["MOB_SPEED"] * ((1 - behind) * front + behind * (1 - miss))
-
-
-def struck_uptime(effect, per_s):
-    """Share of combat time a "when struck" buff is up, at per_s landed swings a second. With a cooldown at least as
-    long as the buff, procs come at rate r / (1 + r x cooldown) (model/procs.py Proc.rate) and each lasts the full
-    buff; without one, a proc refreshes the buff and the share is 1 - exp(-r x duration). Combat time only: the
-    cooldown also runs between pulls, which this leaves out."""
-    r = per_s * effect["chance"]
-    if r <= 0:
-        return 0.0
-    d, cd = effect["seconds"], effect.get("cooldown_s") or 0
-    if cd >= d:
-        return min(1.0, r * d / (1 + r * cd))
-    return 1 - math.exp(-r * d)
-
-
-def struck_effect_stats(item, assumptions):
-    """A "when struck" stat buff (fpl_items.struck_effect) as its stats times their uptime, at the encounter's
-    STRUCK_PER_S (set by encounter_scores.encounter_inputs; 0 elsewhere, which leaves the effect out)."""
-    effect = (item or {}).get("struck_effect")
-    per_s = assumptions.get("STRUCK_PER_S") or 0
-    if not effect or not per_s:
+def effect_stats(item, assumptions):
+    """An item's effects (item_effects records) as model stats at the encounter's rates (assumptions["ITEM_RATES"],
+    set by encounter_scores.encounter_inputs and evaluate_gear; without them the effects count as nothing)."""
+    rates = assumptions.get("ITEM_RATES")
+    effects = item_effects_of(item)
+    if not rates or not effects:
         return {}
-    up = struck_uptime(effect, per_s)
-    return {stat: v * up for stat, v in effect["stats"].items()}
+    return item_effects.stats_for(effects, rates)
 
 
-def struck_effect_text(item, assumptions):
-    effect = item["struck_effect"]
-    per_s = assumptions.get("STRUCK_PER_S") or 0
-    return (f"{item['name']}'s proc: up {struck_uptime(effect, per_s):.0%} of combat at {per_s * 60:.0f} landed swings "
-            f"a minute")
+def item_effects_of(item):
+    """An item record's effects. An export written before the effects list carries a struck proc as struck_effect;
+    it is read again from its text with its cooldown."""
+    item = item or {}
+    if "effects" in item or not item.get("struck_effect"):
+        return item.get("effects") or []
+    old = item["struck_effect"]
+    return [dict(e, cooldown_s=e["cooldown_s"] or old.get("cooldown_s") or 0.0)
+            for e in item_effects.parse(old["text"])]
+
+
+def effect_text(item, assumptions):
+    """What an item's effects count as in this encounter, for the comparison notes."""
+    rates = assumptions.get("ITEM_RATES")
+    parts = [f"{short_effect(e['text'])}: {item_effects.describe(e, rates)}" for e in item_effects_of(item)
+             if e["kind"] != "none"]
+    return f"{item['name']}'s effects: " + "; ".join(parts) if parts else ""
+
+
+def summon_weapons(item):
+    """The item's use effects that summon a weapon (item_effects kind "summon_weapon")."""
+    return [e for e in (item or {}).get("effects") or [] if e["kind"] == "summon_weapon"]
+
+
+def summon_swaps(d, items, main_hand):
+    """(swaps, chars) that score each summoned weapon among `items` against the worn main hand: the summoned
+    weapon's damage, speed and procs in, the main hand's stats, enchant and effects out. Keyed "summon:<name>"."""
+    swaps, chars = {}, {}
+    if not main_hand or not complete_weapon(main_hand):
+        return swaps, chars
+    a = d["ASSUMPTIONS"]
+    for item in items:
+        for e in summon_weapons(item):
+            key = "summon:" + e["product"]
+            if key in swaps:
+                continue
+            gain = item_effects.stats_for(e["effects"], a.get("ITEM_RATES")) if a.get("ITEM_RATES") else {}
+            swaps[key] = plus(gain, with_enchant(main_hand), effect_stats(main_hand, a), sign=[1, -1, -1])
+            chars[key] = weapon_char(d["CHAR"], main_hand["weapon"], e["weapon"])
+    return swaps, chars
+
+
+def summon_value(item, vals):
+    """A summoned weapon's worth: its swap value against your main hand while it beats it (you leave it in the bag
+    otherwise), times the share of time it lasts (lasts_s / cooldown_s)."""
+    total = 0.0
+    for e in summon_weapons(item):
+        v = vals.get("summon:" + e["product"])
+        if v is not None and e["cooldown_s"]:
+            total += min(1.0, e["lasts_s"] / e["cooldown_s"]) * max(0.0, v)
+    return total
 
 
 def use_effect_stats(item, assumptions):
     """A trinket's use effect (fpl_export's use_effect) as model stats: one use per cooldown of dungeon time, spread
     over the pulls, so min(1, PULL_INTERVAL / cooldown) uses a pull. The model divides the amount by each pull's
-    own length. A "when struck" stat buff is added at its uptime (struck_effect_stats)."""
-    out = struck_effect_stats(item, assumptions)
+    own length. The item's other effects (procs, auras, use effects the tooltip describes) are added at their
+    rates (effect_stats)."""
+    out = effect_stats(item, assumptions)
     use = (item or {}).get("use_effect")
     if not use or not use.get("cooldown_s"):
         return out
@@ -589,6 +611,8 @@ def evaluate_gear(m, data, d, pulls, *, general=True, inventory=None, options_on
     spike_damage = d["ASSUMPTIONS"]["SPIKE_DMG"]
     if shield and shield.get("equip_loc") == "INVTYPE_SHIELD" and mithril_spike(shield) is False:
         d = {**d, "ASSUMPTIONS": {**d["ASSUMPTIONS"], "SPIKE_DMG": 0}}
+    if "ITEM_RATES" not in d["ASSUMPTIONS"]:
+        d = {**d, "ASSUMPTIONS": {**d["ASSUMPTIONS"], "ITEM_RATES": item_effects.rates(d)}}
     sets = {s["set_id"]: s for s in items.get("sets") or []}
     resolve = ((data.get("checks") or {}).get("kroldok_resolve") or {}).get("healing_per_block")
     cands = [(r, "bags") for r in items.get("bags") or []] + [(r, "bank") for r in items.get("bank") or []]
@@ -639,8 +663,8 @@ def evaluate_gear(m, data, d, pulls, *, general=True, inventory=None, options_on
                 inventory.append(dict(i=i, item=r, where=where, slot=slot, old=old, net=net))
             if not can_equip_copy(r, equipped, slot):    # a second unique item, in either mode
                 continue
-            g = set_completion(r, old, sets, equipped.values(), resolve=resolve)
-            loss, possible = set_loss(old, r, sets, d["ASSUMPTIONS"].get("KROLDOK_HEAL_PER_BLOCK"))
+            g = set_completion(r, old, sets, equipped.values(), resolve=resolve, assumptions=d["ASSUMPTIONS"])
+            loss, possible = set_loss(old, r, sets, d["ASSUMPTIONS"].get("KROLDOK_HEAL_PER_BLOCK"), d["ASSUMPTIONS"])
             if loss:
                 net = plus(net, loss["stats"], sign=[1, -1])
             opts.append(dict(i=i, item=r, where=where, slot=slot, old=old, net=net, set_gain=g, set_loss=loss, swim=swim,
@@ -660,6 +684,9 @@ def evaluate_gear(m, data, d, pulls, *, general=True, inventory=None, options_on
         if r.get("equip_loc") in WEAPON_LOCS and r.get("weapon") and old and old.get("weapon"):
             chars[k] = weapon_char(d["CHAR"], old["weapon"], r["weapon"])
             swaps[k + ":wpn"], chars[k + ":wpn"] = {}, chars[k]
+    summoned = summon_swaps(d, [x for o in opts for x in (o["item"], o["old"]) if x], equipped.get(16))
+    swaps.update(summoned[0])
+    chars.update(summoned[1])
     score_swaps = score_swaps or swap_values
     survival = {}
     vals = score_swaps(m, d, pulls, swaps, chars, general=general, survival=survival)
@@ -675,7 +702,8 @@ def evaluate_gear(m, data, d, pulls, *, general=True, inventory=None, options_on
         hit_note = "zero melee misses; ranking assumes no spare melee hit and retains the spell miss rates"
     best = {}
     for o in opts:
-        o["delta"] = vals[o["key"]]
+        o["summon"] = summon_value(o["item"], vals) - summon_value(o["old"], vals)
+        o["delta"] = vals[o["key"]] + o["summon"]
         o["survival"] = survival.get(o["key"])
         o["weapon"] = vals.get(o["key"] + ":wpn")
         o["scenarios"] = ([dict(label=swim_label(o["swim"]), value=vals_w[o["key"]] - o["delta"])]
@@ -734,10 +762,19 @@ def evaluate_gear(m, data, d, pulls, *, general=True, inventory=None, options_on
             notes.append("counted as lost: " + use_effect_text(old, d["ASSUMPTIONS"]))
         if r.get("use_effect"):
             notes.append("counted: " + use_effect_text(r, d["ASSUMPTIONS"]))
-        if old and old.get("struck_effect"):
-            notes.append("counted as lost: " + struck_effect_text(old, d["ASSUMPTIONS"]))
-        if r.get("struck_effect"):
-            notes.append("counted: " + struck_effect_text(r, d["ASSUMPTIONS"]))
+        if old and effect_text(old, d["ASSUMPTIONS"]):
+            notes.append("counted as lost: " + effect_text(old, d["ASSUMPTIONS"]))
+        if effect_text(r, d["ASSUMPTIONS"]):
+            notes.append("counted: " + effect_text(r, d["ASSUMPTIONS"]))
+        for item, sign in ((r, 1), (old, -1)):
+            for e in summon_weapons(item):
+                if "summon:" + e["product"] in vals:
+                    v = sign * summon_value(dict(effects=[e]), vals) + 0.0
+                    notes.append(f"{e['product']} from {item['name']} counted at {v:+.1f}: "
+                                 f"{vals['summon:' + e['product']]:+.1f} as your main hand, for "
+                                 f"{min(1.0, e['lasts_s'] / e['cooldown_s']):.0%} of the time, 0 when worse")
+                else:
+                    notes.append(f"{e['product']} from {item['name']} not counted: no complete main hand to compare")
         if old and old.get("enchant"):
             notes.append(f"counted as lost: your {ench_text(old['enchant'])} enchant "
                          f"(about {item_score(W, old['enchant']):.1f}) stays on {old['name']}")
@@ -774,8 +811,9 @@ def evaluate_gear(m, data, d, pulls, *, general=True, inventory=None, options_on
             caveats.append("Set threshold uncertain")
         if r.get("use_effect") or (old and old.get("use_effect")):
             caveats.append("Use effect averaged over pulls")
-        if r.get("struck_effect") or (old and old.get("struck_effect")):
-            caveats.append("Proc counted at its uptime; proc rate assumed")
+        if any(e["kind"] != "none" and e["trigger"] not in ("equip", "use") for e in
+               [*(r.get("effects") or []), *((old or {}).get("effects") or [])]):
+            caveats.append("Procs counted at their rates")
         caveats += unscored_caveats(r, old) + unscored_caveats(old or {}, r, lost=True)
         if tot.get("Hit (1%)", 0.0) < 0:
             if zero_misses:

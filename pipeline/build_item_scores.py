@@ -17,6 +17,7 @@ import fpl_export as fe
 ROOT = Path(fe.REPO)
 PACKS = ("1 attacker", "2-4 attackers", "5+ attackers")
 import encounter_scores
+import item_effects
 import gear_payload
 import inventory_review
 import mana_order
@@ -65,6 +66,7 @@ def saved_character(data, db, consts):
     records = fe.items_section(db, snap, consts, fe.ratings_table(snap, consts)[0])
     import defense_calibration
     defense_calibration.satchel(records, data.get("defense_calibration", {}))
+    defense_calibration.item_procs(records, data.get("defense_calibration", {}))
     if snapshot_equipment(records["equipped"]) != snapshot_equipment(data["items"]["equipped"]):
         raise ValueError("Equipped item variants differ between the snapshot and model export")
     talents = snap.get("talents") or {}
@@ -546,6 +548,7 @@ def build(data, db, consts, paths=None, formulas=False, extra_bags=(), adjust_fi
             previews.append(preview)
         import defense_calibration
         defense_calibration.satchel({"bags": previews}, data.get("defense_calibration", {}))
+        defense_calibration.item_procs({"bags": previews}, data.get("defense_calibration", {}))
     data = {**data, "items": {**records, "bags": [*records["bags"], *previews]}}
     preview_scores = {}
     if recordings is None:
@@ -566,7 +569,7 @@ def build(data, db, consts, paths=None, formulas=False, extra_bags=(), adjust_fi
     for r in records["equipped"]:
         if r["slot"] in (4, 19):
             continue
-        simple = (bool(r["stats"]) and not any(r.get(k) for k in ("unscored", "set_id", "set_name", "weapon", "temp_enchants", "use_effect", "struck_effect"))
+        simple = (bool(r["stats"]) and not any(r.get(k) for k in ("unscored", "set_id", "set_name", "weapon", "temp_enchants", "use_effect", "effects"))
                   and r["equip_loc"] not in ("INVTYPE_SHIELD", "INVTYPE_HOLDABLE"))
         equipped[r["slot"]] = dict(key=item_key(r["link"]), name=r["name"], stats=model_modes.with_enchant(r), simple=simple)
     profiles, items, omitted, sets = [], {}, {}, []
@@ -660,8 +663,10 @@ def build(data, db, consts, paths=None, formulas=False, extra_bags=(), adjust_fi
                     profiles[-1]["enemy_history"]["finite_pulls"] = dynamic[0]
         if floored:
             profiles[-1]["survival_floor"] = model.FLOOR_SHARE
-        # ItemScores.lua scores "chance when struck" lines on items outside the table at this rate
-        profiles[-1]["struck_per_min"] = round(result.get("struck_per_s", 0.0) * 60, 3)
+        # ItemScores.lua scores effects on items outside the table with these rates and channel values
+        for key in ("effect_rates", "effect_weights"):
+            if result.get(key):
+                profiles[-1][key] = result[key]
         if result.get("weapon_preview"):
             profiles[-1]["weapon"] = result["weapon_preview"]
         if result["auras"] is not None:         # Missing scores leave the addon to suggest a default for an empty aura slot.
@@ -707,8 +712,9 @@ def build(data, db, consts, paths=None, formulas=False, extra_bags=(), adjust_fi
                         if isinstance(spec, dict) and (rates.get(spec["rating"]) or 0) > 0}
     if consts.get("struck_cooldowns"):
         extra["struck_cooldowns"] = {int(k): v for k, v in consts["struck_cooldowns"].items()}
-    if consts.get("on_hit_procs_per_min"):
-        extra["on_hit_per_min"] = consts["on_hit_procs_per_min"]   # ItemScores.lua scores chance-on-hit lines with it
+    # ItemScores.lua's rates for procs without a number: each item's known Forever rate, else the defaults
+    extra["effect_defaults"] = dict(item_effects.DEFAULTS, default_rate_sd=item_effects.RATE_SD["default"])
+    extra["proc_rates"] = item_effects.addon_rates()
     return dict(**extra, schema=1, character_guid=snap["header"]["guid"], level=fe.level_of(snap), snapshot_id=snap["id"],
                 zone=zone, combat_levels=data["selection"]["pull_levels"], equipped=equipped, talents=talents,
                 profiles=profiles, items=items, omitted=omitted, extra_sets=sets, slots=records["slots"], item_stats={
