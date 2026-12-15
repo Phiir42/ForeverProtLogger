@@ -182,7 +182,10 @@ class Pull:
             self._push(max(0.0, start.ground_left - (ticks - 1) * setup.ground_interval), _TICK, self.ground_ver)
         self.refund_ready = start.refund_left
         self.creed_end = start.creed_left
-        self.redoubt_end, self.redoubt_charges = 0.0, 0
+        self.redoubt_end = start.redoubt_left
+        self.redoubt_charges = (REDOUBT_BLOCKS if start.redoubt_charges is None else start.redoubt_charges)
+        if not self.redoubt_end:
+            self.redoubt_charges = 0
         self.reck, self.reck_ready = 0, 0.0
         self.lf_pool, self.lf_end = start.lf_pool, start.lf_left
         self.bulwark_pool, self.bulwark_end = start.bulwark_pool, start.bulwark_left
@@ -295,7 +298,12 @@ class Pull:
             self._push(when, _SELF_HEAL, amount)
         if setup.resolve:
             for when in encounter.special_blocks:
-                self._push(when, _SPECIAL_BLOCK, 0)
+                self._push(when, _SPECIAL_BLOCK, None)
+        if encounter.block_responses:
+            # Keep the swing rolls paired when validation includes a recorded special.
+            self.rng_special_block = random.Random(seed * 3 + 11)
+            for when, i, spike in encounter.block_responses:
+                self._push(when, _SPECIAL_BLOCK, (i, spike))
         if self.ogre:
             for when in encounter.special_contacts:
                 self._push(when, _SPECIAL_CONTACT, 0)
@@ -1259,7 +1267,7 @@ class Pull:
             if m.swing_uptime < 1 and rng.random() >= m.swing_uptime:
                 return
         now = self.now
-        a, t, counts = self.a, self.t, self.counts
+        t, counts = self.t, self.counts
         miss, dodge, parry, block0, crit, crush, kept = self.incoming[i]
         counts["swings_in"] += 1
         mine = self.by_mob[i]
@@ -1302,15 +1310,17 @@ class Pull:
         any_swing = t.get("REDOUBT_ANY_SWING", True)
         # A diagnostic can fix the attack result without replacing mitigation or changing the RNG stream.
         outcome = m.swing_outcomes[attempt] if attempt < len(m.swing_outcomes) else None
-        if outcome == "contact":
-            # Full absorbs prove contact, but can hide a block. Restrict the same
-            # uniform draw to the part of the table left after avoidance.
-            if avoid < 1:
-                u = avoid + (1 - avoid) * u
+        if outcome in ("contact", "unblocked"):
+            # Restrict the same uniform draw to contact. An isolated absorb with no
+            # spike response also excludes the block interval at the top of the table.
+            upper = 1.0 - block if outcome == "unblocked" else 1.0
+            if avoid < upper:
+                u = avoid + (upper - avoid) * u
                 outcome = None
             else:
                 # A contradictory table has no conditional distribution.
-                self.issues.append((now, "Incoming swing", "contact despite full avoidance"))
+                reason = "contact despite full avoidance" if avoid >= 1 else "unblocked hit outside attack table"
+                self.issues.append((now, "Incoming swing", reason))
                 outcome = "hit"
         if outcome is None and u < avoid:
             outcome = "miss" if u < miss else "dodge" if u < miss + dodge else "parry"
@@ -1361,14 +1371,7 @@ class Pull:
             stopped = min(amount, self.block_value)
             amount -= stopped
             self.taken["blocked"] += stopped
-            if redoubt_up:
-                self.redoubt_charges -= 1
-            if now + EPS >= self.refund_ready and self.refund > 0:
-                self.refund_ready = now + self.refund_icd
-                before = self.mana
-                self.mana = min(self.max_mana, self.mana + self.refund)
-                self.mana_gained["refund"] += self.mana - before
-                counts["refunds"] += 1
+            self._block_resources(redoubt_up)
             if reck < t["RECK_BLOCK"] and now + EPS >= self.reck_ready and self.reck < RECKONING_MAX:
                 self.reck += 1
                 self.reck_ready = now + RECKONING_LOCKOUT
@@ -1400,18 +1403,32 @@ class Pull:
         mine["taken"] += amount
         # what the swing brings back on the enemy; a hit that kills it ends the rest
         if blocked:
-            if shield_up:
-                self.shield_charges -= 1
-                counts["shield_blocks"] += 1
-                if shield_roll >= self.tables[i]["hsh_miss"]:
-                    self._deal(i, a["HSHIELD_DMG"] + a["C_HSHIELD"] * (self.sp + self._bonus(i)), "holy_shield")
-            # one spike per block, whatever the block left (logs: 343 of 343 blocks). The export's
-            # SPIKE_PER_BLOCK counts spikes per block the log shows and is not used here.
-            self._deal(i, a["SPIKE_DMG"] * (1 + HIT_SPREAD["shield_spike"] * (2 * spike_roll - 1)), "shield_spike")
+            self._block_damage(i, shield_up, shield_roll, spike_roll)
         # Retribution Aura answers only a swing that dealt damage (logs: 663 of 663; 0 of 211 swings that a
         # block or an absorb took whole)
         if amount > 0 and self.ret_on:
             self._retaliate(i, ret_roll)
+
+    def _block_resources(self, redoubt_up):
+        if redoubt_up:
+            self.redoubt_charges -= 1
+        if self.now + EPS >= self.refund_ready and self.refund > 0:
+            self.refund_ready = self.now + self.refund_icd
+            before = self.mana
+            self.mana = min(self.max_mana, self.mana + self.refund)
+            self.mana_gained["refund"] += self.mana - before
+            self.counts["refunds"] += 1
+
+    def _block_damage(self, i, shield_up, shield_roll, spike_roll):
+        a = self.a
+        if shield_up:
+            self.shield_charges -= 1
+            self.counts["shield_blocks"] += 1
+            if shield_roll >= self.tables[i]["hsh_miss"]:
+                self._deal(i, a["HSHIELD_DMG"] + a["C_HSHIELD"] * (self.sp + self._bonus(i)), "holy_shield")
+        # One spike per melee block including full blocks (343 of 343 swings).
+        if spike_roll is not None:
+            self._deal(i, a["SPIKE_DMG"] * (1 + HIT_SPREAD["shield_spike"] * (2 * spike_roll - 1)), "shield_spike")
 
     def _retaliate(self, i, roll):
         if roll >= self.tables[i]["ret_miss"]:
@@ -1507,7 +1524,16 @@ class Pull:
             elif kind == _SELF_HEAL:
                 self._healed("self", arg)
             elif kind == _SPECIAL_BLOCK:
-                self._resolve()
+                if arg is None:
+                    self._resolve()
+                else:
+                    # Spell damage is already net of the recorded block. Only its responses are missing.
+                    i, spike = arg
+                    if self.state[i] == 1:
+                        roll = self.rng_special_block.random
+                        self._block_resources(self.redoubt_charges > 0 and self.redoubt_end > when + EPS)
+                        self._block_damage(i, self.shield_charges > 0 and self.shield_end > when + EPS,
+                                           roll(), roll() if spike else None)
             elif kind == _SPECIAL_CONTACT:
                 if self.died_at is None:
                     self.ogre.contact(self.now)

@@ -651,10 +651,18 @@ reason. The main totals continue to use the entire trace.
 
 Add `--swing-check` to `--validate` for a second simulation with the same seeds. It keeps each
 known enemy melee outcome at its recorded time and rolls uncertain outcomes. A full absorb
-without block evidence rules out a miss, dodge or parry. It still allows a block, normal
-hit, crit or crushing blow. Blocked crits remain uncertain. The report compares melee damage and effective
-self-healing with the normal replay. The JSON stores `swing_check` per pull. This check uses
+without block evidence rules out a miss, dodge or parry. When the same pull shows a Mithril
+Shield Spike, an isolated absorb with no response over the full 120 ms window is treated
+as unblocked. The diagnostic still rolls for critical hits and crushing blows. It leaves the
+block roll open for other unexplained absorbs. Blocked crits remain uncertain. The report
+compares melee damage, block responses and effective self-healing with the normal replay.
+The JSON stores `swing_check` per pull. This check uses
 observed outcomes and cannot evaluate a different loadout or priority.
+
+Both validation runs keep recorded blocks of special attacks. Their damage already
+reflects the block. The simulation spends active shield charges, checks the shared
+refund cooldown and returns damage to the attacker. The ordinary swing count excludes
+special attacks. Gear and rotation searches do not use these recorded block responses.
 
 The validation report lists damage absorbed by other players' shields from hostile NPC attacks. The JSON
 stores each spell's melee and other totals in `external_absorbs`. A pull with both an external shield and

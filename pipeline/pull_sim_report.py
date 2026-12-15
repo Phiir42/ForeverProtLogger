@@ -410,6 +410,7 @@ def recorded_pull(trace, cond, setup, ids, own_mp5=0.0, attack_power=None, ap_pe
     auras = {a["name"]: a for a in carry["auras"]}
     seal = next((name for name in auras if name in ps.SEALS), None)
     shield = auras.get(SHIELD) or {}
+    redoubt = auras.get("Redoubt") or {}
     refund = carry["last_mana_gains"].get("Shield Specialization")
     ground_left = max(0.0, setup.ground_ticks * setup.ground_interval + last_ground) if last_ground is not None else 0.0
     prior = next((c for c in reversed(trace["before"]) if c["name"] == GROUND), None)
@@ -421,6 +422,7 @@ def recorded_pull(trace, cond, setup, ids, own_mp5=0.0, attack_power=None, ap_pe
         forbearance_left=auras.get("Forbearance", {}).get("remaining") or 0,
         mana=cond["start_mana"], seal=seal, seal_left=(auras.get(seal) or {}).get("remaining"),
         shield_left=shield.get("remaining") or 0.0, shield_charges=shield.get("charges"),
+        redoubt_left=redoubt.get("remaining") or 0.0, redoubt_charges=redoubt.get("charges"),
         cooldowns={n: left for n, left in carry["cooldowns"].items() if n in modeled},
         # The timeline counts the global cooldown of a cast before the pull without haste.
         gcd_left=max(0.0, carry["gcd"] - GCD * (1 - ps.gcd_scale(setup.char))), ground_left=ground_left,
@@ -913,6 +915,12 @@ PHYSICAL_MELEE_SPECIALS = frozenset({
 })
 
 
+# 273 isolated blocks of these melee attacks returned a spike. None of 39
+# Shoot, Hooked Net, Throw or Boulder blocks did. Unknown attacks omit the spike.
+SPIKE_SPECIALS = frozenset({"Strike", "Cleave", "Mortal Strike", "Trample", "Wide Slash", "Arcing Smash",
+                            "Sinister Strike", "Gouge", "Hamstring", "Knock Away", "Uppercut"})
+
+
 def validation_encounter(trace, encounter):
     """Retain the attacker for isolated melee abilities without reading the player's aura damage."""
     encounter = with_priest_shields(trace, encounter)
@@ -922,18 +930,52 @@ def validation_encounter(trace, encounter):
     counts = Counter(e["t"] for e in spells)
     targets = {m.guid: i for i, m in enumerate(encounter.mobs) if m.guid}
     specials = []
+    blocks = []
     for e in spells:
+        # Bladestorm spent no Holy Shield charges in 55 isolated blocks with the shield up.
+        if (e["event"] in ("SPELL_DAMAGE", "SPELL_MISSED") and e.get("target") in targets
+                and e.get("name") != "Bladestorm" and (e.get("blocked") or e.get("miss_type") == "BLOCK")):
+            blocks.append((e["t"], targets[e["target"]], e.get("name") in SPIKE_SPECIALS))
         if e["event"] != "SPELL_DAMAGE" or counts[e["t"]] != 1 or e.get("target") not in targets:
             continue
         if ((e.get("school") == 1 and e.get("name") in PHYSICAL_MELEE_SPECIALS)
                 or (e.get("school") == 2 and e.get("name") == "Holy Strike")):
             specials.append((e["t"], targets[e["target"]]))
-    return replace(encounter, melee_specials=tuple(specials)) if specials else encounter
+    if specials or blocks:
+        return replace(encounter, melee_specials=tuple(specials), block_responses=tuple(blocks))
+    return encounter
+
+
+def unblocked_absorbs(trace, hidden):
+    """Infer a non-block only for isolated absorbs observed through the entire spike response window."""
+    # 3,355 of 3,361 visible isolated blocks in pulls with a spike answered within 120 ms.
+    # A missing response is evidence only in the conditioned replay.
+    spikes = [h for h in trace["damage"] if h["name"] == "Mithril Shield Spike"]
+    if not spikes:
+        return set()
+    hits = defaultdict(list)
+    for hit in trace["incoming"]:
+        if hit.get("blocked") or hit.get("miss_type") in ("BLOCK", "ABSORB"):
+            hits[hit["target"]].append(round(hit["t"] * 1000))
+    for hit in trace.get("incoming_damage", ()):
+        if hit["event"] not in observations.SWING_EVENTS and (hit.get("blocked") or hit.get("miss_type") in ("BLOCK", "ABSORB")):
+            hits[hit["target"]].append(round(hit["t"] * 1000))
+    unblocked = set()
+    for i, hit in enumerate(trace["incoming"]):
+        if i in hidden or hit.get("miss_type") != "ABSORB":
+            continue
+        at = round(hit["t"] * 1000)
+        if at + 120 > round(trace["length"] * 1000):
+            continue
+        if sum(abs(t - at) <= 120 for t in hits[hit["target"]]) == 1:
+            unblocked.add(i)
+    return unblocked
 
 
 def with_recorded_swings(trace, encounter):
     """Keep the enemy hit table results fixed for a second pass over the same pull."""
     hidden = hidden_blocks(trace)
+    unblocked = unblocked_absorbs(trace, hidden)
     events = defaultdict(list)
     for i, swing in enumerate(trace["incoming"]):
         miss = swing.get("miss_type")
@@ -945,7 +987,7 @@ def with_recorded_swings(trace, encounter):
         elif i in hidden:
             result = "block"
         elif miss == "ABSORB":
-            result = "contact"
+            result = "unblocked" if i in unblocked else "contact"
         elif swing["event"] == "SWING_DAMAGE":
             flags = [outcome for field, outcome in (("blocked", "block"), ("crit", "crit"), ("crushing", "crush"))
                      if swing.get(field)]
@@ -969,9 +1011,15 @@ def swing_check(trace, setup, encounter, start, casts, runs, seed):
     outcomes = [value for m in fixed.mobs for value in m.swing_outcomes]
     results = ps.simulate(setup, fixed, start, casts=casts, runs=runs, seed=seed)
     contacts = outcomes.count("contact")
-    unknown = outcomes.count(None) + contacts
-    return dict(fixed=len(outcomes) - unknown, unknown=unknown, contacts=contacts,
+    unblocked = outcomes.count("unblocked")
+    unknown = outcomes.count(None) + contacts + unblocked
+    return dict(fixed=len(outcomes) - unknown, unknown=unknown, contacts=contacts, unblocked=unblocked,
                 melee=statistics.mean(r.taken["melee"] for r in results),
+                blocks=statistics.mean(r.counts["block"] for r in results),
+                shield_blocks=statistics.mean(r.counts["shield_blocks"] for r in results),
+                refunds=statistics.mean(r.counts["refunds"] for r in results),
+                spike=statistics.mean(r.damage_by_source.get("shield_spike", 0) for r in results),
+                shield=statistics.mean(r.damage_by_source.get("holy_shield", 0) for r in results),
                 ogre_seconds=statistics.mean(r.counts["ogre_seconds"] for r in results) if setup.ogre else None,
                 self_healing=statistics.mean(r.healing.get("self", 0) - r.healing.get("self_over", 0) for r in results))
 
@@ -1005,6 +1053,7 @@ def validate(data, db, consts, paths, formulas=True, runs=200, seed=0, which="re
         pulls.append(dict(
             index=saved["index"], log=saved["log"], start=saved["start"], seconds=trace["length"], regen=row["regen"],
             enemies=len(encounter.mobs), dual_wielders=sum(m.dual_wield for m in encounter.mobs),
+            special_blocks=len(encounter.block_responses),
             creature_types=dict(Counter(trace["targets"][m.guid]["creature_type"] for m in encounter.mobs
                                         if trace["targets"].get(m.guid, {}).get("creature_type"))),
             opening_ogre=setup.ogre.stacks if setup.ogre else None, creed_rank=row.get("creed_rank"),
@@ -1068,8 +1117,8 @@ def validation_lines(result, name):
              weapons, "",
              "Taken from the log: the enemies, their levels, armor, arrival and death, the times of their swings "
              "and the size of their hits before armor, your casts, the stretches without your melee, who stood in "
-             "Consecration, and mana from outside. Simulated: every hit, miss, crit, block, proc, absorb and mana "
-             "refund.", "",
+             "Consecration, mana from outside and blocks of special attacks. The simulation rolls ordinary swings, "
+             "including hits, misses, critical hits and blocks. It models procs, absorbs and mana refunds.", "",
              "| Measure | Log, comparable pulls | Simulated | Bias | Typical error per pull | Simulated variation | Pulls inside the 5-95% range |",
              "|---|---:|---:|---:|---:|---:|---:|"]
     for label, s in result["summary"].items():
@@ -1134,21 +1183,31 @@ def validation_lines(result, name):
         lines += ["", f"Creature types recorded for {sum(kinds.values())} of {enemies} replay enemies. "
                   f"English labels identified {kinds['Undead']} undead and {kinds['Demon']} demons. "
                   "Missing types remain unknown."]
+    specials = sum(p.get("special_blocks", 0) for p in done)
+    if specials:
+        lines += ["", f"The replay uses {specials} recorded blocks of special attacks for charge use, refunds "
+                  "and damage responses. The Blocks row counts ordinary swings. The Holy Shield blocks row includes both."]
     controlled = [p for p in done if "swing_check" in p]
     if controlled:
         fixed = sum(p["swing_check"]["fixed"] for p in controlled)
         unknown = sum(p["swing_check"]["unknown"] for p in controlled)
         contacts = sum(p["swing_check"].get("contacts", 0) for p in controlled)
+        unblocked = sum(p["swing_check"].get("unblocked", 0) for p in controlled)
         lines += ["", "### Recorded enemy swing outcomes", "",
                   f"The second replay fixes {fixed} outcomes and rolls {unknown} uncertain ones. "
                   f"Of these, {contacts} full absorbs require contact but leave the block roll open. "
+                  f"For {unblocked} isolated absorbs with no spike response in a pull with a spike, "
+                  "the diagnostic assumes no block and still rolls for critical and crushing hits. "
                   "It still models mitigation, absorbs and procs. This checks damage after the hit table, "
                   "not whether the predicted hit chances are right.", "",
                   "| Measure | Pulls | Log | Normal replay | Fixed outcomes | Mean absolute error, normal | Mean absolute error, fixed |",
                   "|---|---:|---:|---:|---:|---:|---:|"]
-        for label, key in (("Melee damage taken", "melee"), ("Effective healing from recorded self-heals", "self_healing"),
+        for label, key in (("Melee damage taken", "melee"), ("Blocks", "blocks"), ("Holy Shield blocks", "shield_blocks"),
+                           ("Shield Specialization refunds", "refunds"), ("Shield spike", "spike"), ("Holy Shield", "shield"),
+                           ("Effective healing from recorded self-heals", "self_healing"),
                            ("Ogre Dominance stack-seconds", "ogre_seconds")):
-            matches = [(p["rows"][label], p["swing_check"][key]) for p in controlled if p["rows"][label]["log"] is not None]
+            matches = [(p["rows"][label], p["swing_check"][key]) for p in controlled
+                       if key in p["swing_check"] and p["rows"][label]["log"] is not None]
             if not matches:
                 continue
             normal = statistics.mean(abs(r["mean"] - r["log"]) for r, _ in matches)

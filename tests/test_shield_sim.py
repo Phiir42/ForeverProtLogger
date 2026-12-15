@@ -33,6 +33,56 @@ class Shields(unittest.TestCase):
         self.assertEqual(r.paid, 99)
         self.assertAlmostEqual(r.mana_end, start.mana - r.paid + sum(r.mana_gained.values()))
 
+    def test_special_blocks_spend_charges_without_counting_another_swing(self):
+        hits = [dict(t=1, name="Cleave", school=1, event="SPELL_DAMAGE", target=MOB, blocked=55),
+                dict(t=2, name="Shoot", event="SPELL_MISSED", target=MOB, miss_type="BLOCK"),
+                dict(t=3, name="Bladestorm", event="SPELL_DAMAGE", target=MOB, blocked=40),
+                dict(t=4, name="Strike", event="SPELL_MISSED", target=MOB, miss_type="DODGE")]
+        enc = replace(self.enc, mobs=mobs(guid=MOB, swing_times=()), other_hits=((1, 10),))
+        checked = report.validation_encounter(dict(incoming_damage=hits), enc)
+        self.assertFalse(enc.block_responses)
+        self.assertEqual(checked.block_responses, ((1, 0, True), (2, 0, False)))
+        start = replace(self.start, shield_left=8, shield_charges=3, redoubt_left=5, redoubt_charges=4)
+        sim = ps.Pull(self.sheet, checked, start)
+        result = sim.run()
+        self.assertEqual((sim.shield_charges, sim.redoubt_charges), (1, 2))
+        self.assertEqual((result.counts["block"], result.counts["swings_in"], result.counts["shield_blocks"]), (0, 0, 2))
+        self.assertEqual((result.taken["other"], result.taken["blocked"], result.counts["refunds"]), (10, 0, 1))
+        self.assertGreater(result.damage_by_source["holy_shield"], 0)
+        self.assertAlmostEqual(result.damage_by_source["shield_spike"], self.sheet.values["SPIKE_DMG"], delta=5)
+
+    def test_special_and_regular_block_share_refund_cooldown(self):
+        enc = replace(self.enc, mobs=mobs(swing_times=(2, 5), swing_outcomes=("block", "block")),
+                      block_responses=((1, 0, False),))
+        result = one(setup(), enc, replace(self.start, shield_left=2, shield_charges=1))
+        self.assertEqual((result.counts["refunds"], result.counts["block"], result.counts["shield_blocks"]), (2, 2, 1))
+
+    def test_partial_redoubt_at_pull_start(self):
+        t = trace()
+        t["carry_in"]["auras"].append(dict(name="Redoubt", remaining=2.5, charges=1))
+        sheet, enc, start, _, _ = report.recorded_pull(t, CONDITIONS, setup(), {})
+        sim = ps.Pull(sheet, enc, start)
+        self.assertEqual((sim.redoubt_end, sim.redoubt_charges), (2.5, 1))
+
+    def test_missing_spike_requires_an_isolated_absorb_and_complete_window(self):
+        hit = dict(event="SWING_MISSED", miss_type="ABSORB", t=1, target=MOB)
+        t = dict(length=1.12, incoming=[hit], damage=[])
+        self.assertFalse(report.unblocked_absorbs(t, set()))
+        t["damage"].append(dict(t=.3, target=MOB, name="Mithril Shield Spike"))
+        self.assertEqual(report.unblocked_absorbs(t, set()), {0})
+        self.assertFalse(report.unblocked_absorbs(t, {0}))
+        self.assertFalse(report.unblocked_absorbs(dict(t, length=1.119), set()))
+        t["incoming_damage"] = [dict(hit, event="SPELL_MISSED", t=1.12)]
+        self.assertFalse(report.unblocked_absorbs(t, set()))
+
+    def test_unblocked_absorb_preserves_critical_hits(self):
+        sheet = setup(char=dict(LEVEL=50, DEF=200, BLOCK=40))
+        times = tuple(t / 100 for t in range(1, 501))
+        enc = replace(self.enc, mobs=mobs(level=50, swing_times=times, swing_outcomes=("unblocked",) * len(times)))
+        result = one(sheet, enc)
+        self.assertGreater(result.counts["crit"], 0)
+        self.assertEqual(sum(result.counts[k] for k in ("miss", "dodge", "parry", "block")), 0)
+
     def test_retribution_answers_isolated_melee_abilities_after_absorption(self):
         def hit(t, name, school=1):
             return dict(t=t, name=name, school=school, event="SPELL_DAMAGE", target=MOB)

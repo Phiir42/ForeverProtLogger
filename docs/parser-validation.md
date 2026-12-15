@@ -9,6 +9,48 @@ The latest comparisons appear first. The [archive index](#archive-index) lists e
 - [12 December 2026](validation/2026-12-12.md)
 - [8 to 11 December 2026](validation/2026-12-08-to-11.md)
 
+## Block responses in historical replay, 15 December 2026
+
+Across 1,216 pulls, 39 began with Redoubt active. The simulator now uses
+the remaining duration and charges. A fresh application or refresh without
+a charge count uses the talent's five charges. Special attacks already
+enter the replay after the logged block reduction. The comparison below
+adds only the responses to those blocks.
+
+Of 812 visible special blocks, 166 were Bladestorm. With no competing
+block within 120 ms, Bladestorm spent zero Holy Shield charges in 55
+cases and zero Redoubt charges in 95. Excluding Bladestorm, every isolated
+block with Holy Shield active spent a charge and returned a hit or miss,
+86 before the last Maraudon session and 29 there. Of 396 with Redoubt,
+367 lost charges and the others showed refreshes. In Maraudon, Shield
+Specialization returned mana on 25 of 25 isolated blocks at least three
+seconds after the previous return and zero of 28 earlier blocks.
+Before that session the counts were 174 of 188 and one of 210.
+
+With a spike equipped and no competing block on the same attacker, 273
+melee ability blocks returned a spike. Shoot, Hooked Net, Throw and Boulder
+returned none across 39 blocks. The named melee list includes this
+session. It needs another run to test unfamiliar attacks.
+
+With 200 trials per pull, the mean absolute errors before and after were
+0.219 and 0.180 Holy Shield blocks, 21.41 and 17.74 Holy Shield damage,
+11.74 and 9.92 spike damage, 0.716 and 0.669 refunds, and 65.18 and
+62.21 ending mana on 1,016 comparable pulls. Ordinary block bias went
+from +3.35% to +2.55%. Absolute errors barely changed for ordinary blocks
+(2.135 to 2.136) and melee damage (144.24 to 144.22). Reckoning extra
+attack error rose from 0.348 to 0.354.
+
+For the second replay only, check for a spike elsewhere in the pull,
+a complete 120 ms response window and no other possible block from the
+same enemy within 120 ms. A spike followed 2,379 of 2,381 visible blocks
+before the last session and 976 of 980 in it. Treating a missing response
+as evidence against a block is a judgement. On 66 Maraudon pulls at 100
+trials, this excluded blocks on 107 of 109 unexplained absorbs. The
+diagnostic predicted 981.0 ordinary blocks against 980 recorded, down
+from 1,012.7. Mean absolute spike damage error fell from 12.99 to 6.76.
+Melee damage error rose from 155.58 to 164.57. This uses combat outcomes
+and does not establish predictive accuracy.
+
 ## Priority order equivalence, 15 December 2026
 
 Snapshot 201's 11 Maraudon encounter groups used 96 or 192 orders each,

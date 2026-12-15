@@ -553,6 +553,8 @@ class Encounter:
     priest_shields: tuple = ()
     # Isolated hostile melee abilities in other_hits, as (second, enemy index) for historical validation.
     melee_specials: tuple = ()
+    # Historical validation only. Recorded special blocks (second, enemy index, can trigger a spike).
+    block_responses: tuple = ()
 
 
 @dataclass(frozen=True)
@@ -580,6 +582,8 @@ class Start:
     forbearance_left: float = 0.0
     grave_left: float = 0.0
     health: float | None = None   # your health when the pull opens; None is full
+    redoubt_left: float = 0.0
+    redoubt_charges: int | None = None
 
 
 @dataclass

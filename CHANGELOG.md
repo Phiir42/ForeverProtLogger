@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-12-15: Block responses in recorded fights
+
+Replays keep Redoubt charges at pull start. Historical validation applies
+shield responses to blocked special attacks. The second replay in
+`--swing-check` distinguishes isolated absorbs without a spike response
+and reports block counts, mana returns and shield damage.
+
 ## 2026-12-15: Priority search CPU time
 
 The PC performance report shares a simulated fight across orders that
