@@ -25,6 +25,7 @@ Assumed from Classic and marked where used: crushing blows from enemies three or
 
 The module does no file reading. pipeline/pull_sim_report.py builds a Setup from an export and runs it.
 """
+from bisect import bisect_right
 import heapq
 import math
 import random
@@ -37,6 +38,7 @@ from pull_rules import (
     BULWARK, BULWARK_SECONDS, LF_SECONDS, PARRY_HASTE, PARRY_FLOOR, HIT_SPREAD, REDOUBT_CHANCE, REDOUBT_SECONDS,
     REDOUBT_BLOCKS, RECKONING_LOCKOUT, RECKONING_MAX, FIVE_SECONDS, SPIRIT_LEAD, GRAVE_COOLDOWN,
     GRAVE_HEAL, GRAVE_HEAL_EXPONENT, DUAL_WIELD_MISS, TABLE_ANCHOR, HAMMER_MIN, HAMMER_MAX, HAMMER_COEFFICIENT, HAMMER_HEALTH, PUSHBACK, EPS,
+    JUSTICE_MISS, JUSTICE_HALF, TURN,
     SOURCES, gcd_scale, OgreState, threat_multipliers, regen, HealerState, Result, Priority,
     WISDOM as WISDOM, JUDGE as JUDGE, SWIFT as SWIFT, GRAVE as GRAVE, LF_SHARE as LF_SHARE,
     FORBEARANCE_SECONDS as FORBEARANCE_SECONDS, BULWARK_CD as BULWARK_CD, GRAVE_CHANCE as GRAVE_CHANCE,
@@ -50,6 +52,8 @@ from pull_rules import (
 
 (_ARRIVE, _LEAVE, _DIE, _MOB_SWING, _SWING, _TICK, _WAKE, _CAST, _MANA, _MOVE, _EXTRA, _OTHER, _END, _HEAL, _TARGET,
  _FINISH, _HEALER, _FURY_CHANGE, _SELF_HEAL, _MAX_HEALTH, _SPECIAL_BLOCK, _SPECIAL_CONTACT) = range(22)
+# Items in the arg of a recorded enemy action before the stun delay that a moved one carries.
+_RECORDED_ARGS = {_MOB_SWING: 2, _HEAL: 3, _OTHER: 2}
 
 
 class Pull:
@@ -112,7 +116,12 @@ class Pull:
         self.rate = [0.0] * n                # group damage per second on it now
         self.ver = [0] * n
         self.swing_at = [math.inf] * n
-        self.stunned_until = [0.0] * n if JUSTICE in setup.spells else None
+        # The end of a stun or a fear on each enemy: it acts again then.
+        self.stunned_until = [0.0] * n if JUSTICE in setup.spells or TURN in setup.spells else None
+        self.turned = None                   # the enemy Turn Undead last sent fleeing
+        # Seconds by which a stun has pushed back each enemy's recorded swings, recorded spell hits and the
+        # heals it casts: a stunned enemy acts again on release and its later actions follow at the logged gaps.
+        self.delay = [0.0] * n
         self.kill_swung = [False] * n
         self.swing_no = [0] * n              # invalidates an enemy's scheduled swing when a parry moves it
         self.threat = [0.0] * n
@@ -183,7 +192,7 @@ class Pull:
                            swings_out=0, out_miss=0, out_dodge=0, out_parry=0, out_glance=0, out_crit=0, out_hit=0,
                            extra_attacks=0, reckoning=0, redoubt=0, shield_blocks=0, refunds=0, seal_hits=0,
                            ground_hits=0, judgements=0, strikes=0, hammers=0, hammer_lost=0, grave=0,
-                           cast_swings=0)
+                           cast_swings=0, stuns=0, turns=0)
         self.by_mob = [dict(swings=0, miss=0, dodge=0, parry=0, block=0, crit=0, crush=0, taken=0.0, raw=0.0)
                        for _ in self.mobs]
         self.casts = []
@@ -355,11 +364,29 @@ class Pull:
             return self.hammer_target() is not None
         if name == EXORCISM:
             return self._exorcism_target(self.focus, spell)
+        if name == TURN:
+            return spell.flee_seconds is not None and not self.moving and self.turn_target() is not None
         if name == JUSTICE:
             # The comparison assumes the focus is within the tooltip's ten yards at melee range.
             return (spell.stun_seconds is not None and self.focus is not None and not self.moving
-                    and now + EPS >= self.melee_from and self.mobs[self.focus].swing_times is None)
+                    and now + EPS >= self.melee_from and self.stunned_until[self.focus] <= now + EPS)
         return True
+
+    def fleeing(self, i):
+        return i == self.turned and self.stunned_until[i] > self.now + EPS
+
+    def turn_target(self):
+        """The engaged Undead enemy other than your target that hits hardest, when none is fleeing already. Which
+        enemy you turn is your choice; the model assumes the most dangerous one."""
+        if self.turned is not None and self.fleeing(self.turned):
+            return None
+        best = None
+        for i in range(self.n):
+            m = self.mobs[i]
+            if (self.state[i] == 1 and i != self.focus and m.creature_type == "Undead"
+                    and self.stunned_until[i] <= self.now + EPS and (best is None or m.swing > self.mobs[best].swing)):
+                best = i
+        return best
 
     def hammer_target(self):
         """Your target when Hammer of Wrath can go on it: health tracked and at or below 20%. The addon reads
@@ -643,6 +670,8 @@ class Pull:
 
     def _refocus(self, switch):
         self.focus = next((i for i in range(self.n) if self.state[i] == 1), None)
+        if self.focus is not None and self.turned == self.focus and self.fleeing(self.focus):
+            self.stunned_until[self.focus] = self.now   # your attacks on it end the fear
         if switch and self.focus is not None and self.enc.switch_seconds > 0:
             self.melee_from = self.now + self.enc.switch_seconds
             self._push(self.melee_from, _WAKE, "melee")
@@ -841,6 +870,19 @@ class Pull:
         self._deal(i, amount, "hammer")
         self._grave(i)
 
+    def _turn(self, i, spell):
+        """Turn Undead lands: enemy i flees until flee_seconds pass or someone else damages it (TURN)."""
+        end = self.now + spell.flee_seconds
+        party = self.mobs[i].party
+        if party is not None:
+            k = bisect_right(party.times, self.now)
+            if k < len(party.times):
+                end = min(end, party.times[k])
+        if end > self.now + EPS:
+            self.stunned_until[i] = max(self.stunned_until[i], end)
+            self.turned = i
+            self.counts["turns"] += 1
+
     def _finish(self):
         """The end of a cast with a cast time. The cost is paid and the cooldown starts here. A cast whose
         target died meanwhile costs nothing and starts no cooldown (assumed from Classic; the logs have no
@@ -861,8 +903,11 @@ class Pull:
                 family = spell.family or name
                 self.ready[family] = now + spell.cooldown
                 self._push(self.ready[family], _WAKE, family)
-            self._hammer(i)
-        else:
+            if name == TURN:
+                self._turn(i, spell)
+            else:
+                self._hammer(i)
+        elif name != TURN:
             self.counts["hammer_lost"] += 1
         self.swing_ready = now + self.speed
         self.swing_ver += 1
@@ -900,7 +945,7 @@ class Pull:
         share = self.enc.ground_share
         rank = 0
         for i in range(self.n):
-            if self.state[i] != 1 or not self.mobs[i].in_ground:
+            if self.state[i] != 1 or not self.mobs[i].in_ground or (self.turned is not None and self.fleeing(i)):
                 continue
             rank += 1
             if share < 1 and self.rng_out.random() >= share:
@@ -963,8 +1008,12 @@ class Pull:
                 self.issues.append((now, name, "unverified target or damage"))
         elif name == JUSTICE and spell.stun_seconds:
             i = self.focus if target is None else target
-            if i is not None and self.state[i] == 1 and self.mobs[i].swing_times is None:
-                self.stunned_until[i] = now + spell.stun_seconds
+            if i is not None and self.state[i] == 1 and not self.mobs[i].stuns:
+                rng = self.rng_out
+                if rng.random() >= JUSTICE_MISS:
+                    seconds = spell.stun_seconds * (0.5 if rng.random() < JUSTICE_HALF else 1.0)
+                    self.stunned_until[i] = max(self.stunned_until[i], now + seconds)
+                    self.counts["stuns"] += 1
         elif name == BULWARK:
             self.bulwark_pool = self.max_hp
             self.bulwark_end = now + BULWARK_SECONDS
@@ -1003,7 +1052,8 @@ class Pull:
         global cooldown (logs: 1.00 s without haste, 0.875 s at 15%). A replayed cast goes on its recorded
         target whatever that enemy's health."""
         now = self.now
-        i = target if forced and target is not None and self.state[target] == 1 else self.hammer_target()
+        i = (target if forced and target is not None and self.state[target] == 1
+             else self.turn_target() if name == TURN else self.hammer_target())
         if i is None and forced:
             i = self.focus
             self.issues.append((now, name, "no target at or below 20% health"))
@@ -1031,7 +1081,8 @@ class Pull:
             return self.focus
         best = None
         for i in range(self.n):
-            if self.state[i] == 1 and (best is None or self.threat[i] < self.threat[best]):
+            if (self.state[i] == 1 and not (self.turned is not None and self.fleeing(i))
+                    and (best is None or self.threat[i] < self.threat[best])):
                 best = i
         return best
 
@@ -1198,6 +1249,22 @@ class Pull:
         self.redoubt_end, self.redoubt_charges = self.now + REDOUBT_SECONDS, REDOUBT_BLOCKS
         self.counts["redoubt"] += 1
 
+    def _held(self, i, when, kind, arg):
+        """Move a recorded action of enemy i (a swing, a spell hit or a heal it casts) past its stuns. True when
+        the action was pushed to later. A moved action's arg ends with the delay already added to its time."""
+        if not self.stunned_until:
+            return False
+        n = _RECORDED_ARGS[kind]
+        applied = arg[n] if len(arg) > n else 0.0
+        if self.delay[i] > applied + EPS:
+            self._push(when + self.delay[i] - applied, kind, (*arg[:n], self.delay[i]))
+            return True
+        if self.state[i] == 1 and self.stunned_until[i] > when + EPS:
+            self.delay[i] += self.stunned_until[i] - when
+            self._push(self.stunned_until[i], kind, (*arg[:n], self.delay[i]))
+            return True
+        return False
+
     # ----- the run -----
     def run(self):
         heap = self.heap
@@ -1208,7 +1275,9 @@ class Pull:
                 break
             self._advance(when)
             if kind == _MOB_SWING:
-                i, ver = arg
+                i, ver = arg[0], arg[1]
+                if ver == -1 and self._held(i, when, kind, arg):
+                    continue
                 if self.state[i] == 1 and (ver == -1 or ver == self.swing_no[i]):
                     self._mob_swing(i)
             elif kind == _SWING:
@@ -1242,9 +1311,13 @@ class Pull:
             elif kind == _TARGET:
                 if self.state[arg] == 1 and self.focus != arg:
                     self.focus = arg
+                    if self.turned == arg and self.fleeing(arg):
+                        self.stunned_until[arg] = self.now
                     self._set_rates()
             elif kind == _HEAL:
-                i, amount, source = arg
+                i, amount, source = arg[:3]
+                if source is not None and self._held(source, when, kind, arg):
+                    continue
                 if self.state[i] == 1 and (source is None or self.state[source] != 2):
                     self._group(i, when)
                     if self.hp[i] > 0:
@@ -1267,7 +1340,9 @@ class Pull:
                 if self.casting is not None and arg == self.casting[2]:
                     self._finish()
             elif kind == _OTHER:
-                source, amount = arg
+                source, amount = arg[:2]
+                if source is not None and self._held(source, when, kind, arg):
+                    continue
                 if source is None or self.state[source] == 1:
                     self._take(self._absorb(amount, when), "other", when)
             elif kind == _MANA:

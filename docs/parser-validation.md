@@ -1,5 +1,70 @@
 # parse_combatlog.py vs the stat-weight doc (2026-12-08)
 
+## Hammer of Justice and Turn Undead, 15 December 2026
+
+Every combat log from 7 November to 14 December (35 files) was scanned for your Hammer of Justice and Turn Undead
+casts and for every creature's casts, spell hits and swings at you.
+
+Hammer of Justice: 225 casts. 9 met an immune target (Verdan, Atrexis, Thalnos twice, Doan, Herod, Gahz'rilla and
+two named enemies), 4 missed and 1 was reflected. From level 40 on, 49 stuns ran until removed rather than until the
+target died: 39 lasted the rank's full 5 s and 10 lasted 2.5 s, which the logs do not explain. A stunned enemy never
+swung (211 stuns) and swung a median 0.15 s after release (122 stuns, quartiles 0.05 and 0.40 s). 109 casts landed
+while the target was casting: 106 of those casts never finished, and the enemy began its next cast a median 0.8 s
+after release (114 stuns). Spells made up 20.5% of the 2.49 million damage enemies did to you; spells with a cast
+time of a second or more, the ones a stun can stop, made up 6.4%.
+
+`pull_sim` now applies a stun to recorded enemies as well as generated ones: the stunned enemy's later recorded
+swings, spell hits at you and heals it casts move later by the time the stun held it, so it acts again on release
+and keeps its logged gaps. A replayed cast on an enemy whose stun is in the log changes nothing. The live check replaces
+your recorded casts but keeps the enemies' recorded swings, which already hold the gaps of your own past stuns, so the
+order without Hammer of Justice keeps some of their benefit and the comparison understates the stun slightly. The stun misses 5 of
+216 times and lasts half its time 10 of 49 times.
+
+`live_encounters.justice_check` runs after each pack band's order is chosen and plays every qualifying pull, 4 trials
+each, with the healer and cast pushback, with the band's order without Hammer of Justice, with it first, before the
+first of Holy Strike, Consecration, Hammer of Wrath and Exorcism ("early"), last, and first but only under 50% health.
+Level 49, snapshot 179 sheet, rank 3 (68 mana, 60 s cooldown, 5 s):
+
+| Attackers | Pulls | Hammer of Justice | Damage taken | Lowest health | Mana spent | Threat/s | Net threat/s |
+|---|---:|---|---:|---:|---:|---:|---:|
+| 1 | 85 | none | 144.0 | 97.1% | 228 | 360.8 | 318.4 |
+| 1 | 85 | first | 118.4 | 97.7% | 320 | 328.1 | 269.9 |
+| 1 | 85 | early | 123.3 | 97.7% | 324 | 331.6 | 272.8 |
+| 1 | 85 | last | 135.6 | 97.4% | 316 | 344.8 | 286.6 |
+| 1 | 85 | under 50% | 144.0 | 97.1% | 228 | 360.8 | 318.4 |
+| 2 to 4 | 356 | none | 1,945.9 | 75.0% | 1,188 | 490.8 | 405.6 |
+| 2 to 4 | 356 | first | 1,881.3 | 75.4% | 1,214 | 471.2 | 384.6 |
+| 2 to 4 | 356 | early | 1,890.1 | 75.6% | 1,205 | 473.9 | 387.8 |
+| 2 to 4 | 356 | last | 1,900.0 | 75.6% | 1,216 | 478.3 | 391.5 |
+| 2 to 4 | 356 | under 50% | 1,942.4 | 75.1% | 1,190 | 490.1 | 404.8 |
+| 5 or more | 292 | none | 4,534.2 | 59.1% | 1,364 | 519.1 | 459.6 |
+| 5 or more | 292 | first | 4,466.2 | 58.9% | 1,368 | 502.5 | 443.1 |
+| 5 or more | 292 | early | 4,483.3 | 59.2% | 1,376 | 506.0 | 446.2 |
+| 5 or more | 292 | last | 4,470.4 | 59.2% | 1,373 | 507.5 | 447.8 |
+| 5 or more | 292 | under 50% | 4,516.3 | 59.1% | 1,366 | 516.9 | 457.4 |
+
+Lowest health differs by less than two standard errors (0.2 to 0.4 points) in every band. On one attacker the stun
+takes 18% off damage taken, past the 8% replay error, so it goes in first, at a cost of 15% of net threat. On packs it
+takes 1.5% to 3.3% off damage taken, inside the error, and costs 3.6% to 5.2% of net threat, so it stays out. Held for
+health under 50% it is cast in few pulls and changes nothing measurable: with the healer modeled your health rarely
+falls that far on recorded trash.
+
+An upper bound for timing it as an interrupt: cast only when your target's next recorded spell hit at you is due within
+3 s, which the addon cannot see. On 2 to 4 attackers that took 1,907.9 damage (-2.0%) for 394.6 net threat/s
+(-2.7%); on 5 or more 4,468.2 (-1.5%) for 450.9 (-1.9%); on one attacker 139.8 (-2.9%) for 311.1. It saves a little
+more damage per threat lost than casting on cooldown, but in no band does it clear the replay error.
+
+Turn Undead: 2 casts in the logs (12 November, Shadowfang Keep), fears of 7.6 s and 10.0 s. Rank 2's tooltip: 50
+mana, 1.3 s cast, 30 s cooldown, flee for up to 15 s, damage may end it, one target at a time. `pull_sim` turns the
+hardest hitting Undead enemy other than your target and ends the fear at the next recorded hit on it from anyone
+else; your own Judgement and Consecration skip it. `live_encounters.turn_check` plays every qualifying pull with all
+enemies typed Undead. On packs the group hit the turned enemy again a median 1.4 s later (116 fears on 120 pulls), so
+the fear removed little and the cast, during which nothing is avoided, cost more: damage taken +2.8% on 2 to 4
+attackers and +4.5% on 5 or more, net threat -9% and -7.5%. On one attacker there is no other enemy to turn. If the
+fear instead always ran its full 15 s, 2 to 4 attackers took 10.4% less damage for 17% less net threat and 5 or more
+2.8% less for 11.5% less. The logs cannot place Forever's break rule between those bounds; it stays out until more
+casts show how often group damage ends the fear.
+
 ## Exorcism's place in the live orders, 15 December 2026
 
 `live_encounters.exorcism_check` runs in the PC refresh after each pack band's order is chosen. It plays every
