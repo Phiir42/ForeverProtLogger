@@ -119,9 +119,10 @@ it loaded, and 200 snapshots hold 5.7 MB of it.
 
 ## Where the repository does not meet this yet
 
-- 17 pipeline modules still import each other in one cycle, listed in `KNOWN_CYCLE` in `tests/test_import_graph.py`.
-  Most of it is the rate model's scripts (`rotation_theory`, `rotation_report`, `seal_planner`) and the scripts that
-  use `build_item_scores.py` and `live_encounters.py` as libraries.
+- 6 pipeline modules (enemy_health, live_encounters, pull_sim_report, rotation_cumulative, rotation_data,
+  upcoming_dungeons) still import each other in one cycle, listed in `KNOWN_CYCLE` in `tests/test_import_graph.py`.
+  `rotation_cumulative` imports `live_encounters` and `upcoming_dungeons` for its report lines, and
+  `pull_sim_report`'s command line imports `rotation_data` and `rotation_cumulative`.
 - `pull_chain.py` and `rotation_report.py` replay recorded pulls with the rate model (`rotation_search.py`) for
   the performance report's cast review and "Consecutive pulls", while `model/pull_sim.py` plays whole pulls event
   by event for "Encounter trials" and "Dungeon alternatives". Moving the first group to the pull simulator

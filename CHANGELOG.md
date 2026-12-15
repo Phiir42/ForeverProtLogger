@@ -1,5 +1,14 @@
 # Changelog
 
+## 2026-12-15: Six modules left in the import cycle
+
+`pipeline/recordings.py` holds the recording helpers that were in `build_item_scores.py` (`match_recordings`,
+`encounter_inputs`, `saved_character` and five more). Scripts import `fpl_export`, `model_modes` and `pull_rules`
+directly. `pull_actions`, `priorities` and the Wisdom helpers moved to `rotation_theory.py`, `rotation_orders` and
+`orders` to `live_encounters.py`, `calibrated` and `dynamic_case` to `enemy_health.py`, `PACKS` to
+`rotation_cumulative.py`, and the Exorcism and Hammer of Justice rules to `live_encounters.py` (`exorcism_rule`,
+`justice_rule`). The remaining cycle has 6 modules instead of 17. Outputs are unchanged.
+
 ## 2026-12-15: Fewer import cycles between scripts
 
 Scripts no longer import `build_item_scores.py` to write files: `write_atomic` and the Lua table encoder `lua` are in
