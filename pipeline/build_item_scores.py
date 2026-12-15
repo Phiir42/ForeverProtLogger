@@ -668,6 +668,8 @@ def build(data, db, consts, paths=None, formulas=False, extra_bags=(), adjust_fi
     extra["ratings"] = {token: dict(stat=spec["stat"], per=rates[spec["rating"]])
                         for token, spec in consts["item_stats"].items()
                         if isinstance(spec, dict) and (rates.get(spec["rating"]) or 0) > 0}
+    if consts.get("on_hit_procs_per_min"):
+        extra["on_hit_per_min"] = consts["on_hit_procs_per_min"]   # ItemScores.lua scores chance-on-hit lines with it
     return dict(**extra, schema=1, character_guid=snap["header"]["guid"], level=fe.level_of(snap), snapshot_id=snap["id"],
                 zone=zone, combat_levels=data["selection"]["pull_levels"], equipped=equipped, talents=talents,
                 profiles=profiles, items=items, omitted=omitted, extra_sets=sets, slots=records["slots"], item_stats={

@@ -360,7 +360,7 @@ def set_line_stats(line, resolve=None):
 
 def short_effect(text):
     """An unscored tooltip line as a short caveat: without its "Equip:" or "Enchanted:" label, at most 40 characters."""
-    t = re.sub(r"^(?:Equip|Enchanted|Use|Chance on hit|Set): ", "", text).rstrip(".")
+    t = re.sub(r"^(?:(?:Equip|Enchanted|Use|Chance on hit|Set): |Chance on hit to )", "", text).rstrip(".")
     return t if len(t) <= 40 else t[:39].rstrip() + "…"
 
 
@@ -395,13 +395,15 @@ def eye_note(share):
 
 def unscored_caveats(item, other=None, lost=False):
     """Caveats for item's effects outside the score that other doesn't share: unscored lines (Mithril Spike is
-    scored) and the unvalued part of a partly read enchant."""
+    scored), the unvalued part of a partly read enchant, and chance-on-hit effects scored at an assumed rate."""
     other = other or {}
     out = [effect_caveat(t, lost) for t in item.get("unscored") or []
            if not (t == EYE_LINE and has_eye(item))
            if t not in (other.get("unscored") or []) and not MITHRIL_SPIKE.match(t) and not movement_line(t)]
     out += [effect_caveat(t, lost, part=True) for t in item.get("enchant_partial") or []
             if t not in (other.get("enchant_partial") or []) and not movement_line(t)]
+    out += [f"Assumed proc rate{', lost' if lost else ''}: {short_effect(t)}" for t in item.get("procs") or []
+            if t not in (other.get("procs") or [])]
     return out
 
 
