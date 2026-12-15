@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.5.88
+
+- Gear scores count "Chance on hit" lines that restore mana or raise a stat for a set time, at an assumed 1.35 procs a
+  minute (`on_hit_procs_per_min` in constants.yaml, a judgement until a log measures one): mana as MP5, a buff as the
+  stat times its uptime. `fpl_items.on_hit_stats` adds them to the item's stats and lists the lines under `procs`;
+  caveats read "Assumed proc rate". The tooltip's stats-only estimate does the same with the rate the score table
+  carries (`on_hit_per_min`). "Chance on hit to restore N mana" without a colon was dropped before and is now read.
+
 ## 0.5.87
 
 - Item tooltips show a "Survival" line under each pull size: the same comparison with no threat term, in Stamina
