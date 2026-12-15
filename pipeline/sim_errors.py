@@ -115,6 +115,7 @@ def replay_row(trace, setup, encounter, start, casts, runs, seed, *, zone, log, 
     """One replayed pull as a row: its group keys, {measure: [log, simulated mean, simulated variance]} and the
     same per enemy. `regen` names where its Spirit regeneration came from. With the log's lowest health `low`
     the row has `health` (lowest_health)."""
+    encounter = replay.with_priest_shields(trace, encounter)
     results = ps.simulate(setup, encounter, start, casts=casts, runs=runs, seed=seed)
     compared = replay.compare(replay.observed(trace, setup), results, setup, encounter, start)
     measures = {label: [v["log"], v["mean"], v["sd"] ** 2] for label, v in compared.items() if v["log"] is not None}

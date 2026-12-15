@@ -1,5 +1,32 @@
 # parse_combatlog.py vs the stat-weight doc (2026-12-08)
 
+## Replaying Power Word: Shield, 15 December 2026
+
+Across 35 logs the player received 90 applications and one refresh. On all 90 matched removals the
+remaining capacity equaled the latest grant less subsequent absorbs from that caster. Six of seven
+removals with capacity left occurred after 30 seconds and one after 22. The replay allows 30 seconds,
+replaces the pool on refresh and honors earlier removals with capacity left. A removal at zero depends
+on the damage rolled, so each trial determines depletion independently.
+
+Grouping absorbs by attacker and millisecond gave 187 pairs of Light's Fury and Power Word: Shield.
+Light's Fury appeared first in 183. Power Word: Shield preceded Templar's Bulwark in the only pair
+of those spells. The simulation uses that order. Simultaneous hits can share a timestamp, and the
+Bulwark order needs more evidence. For spell hits the replay restores the absorbed part of the
+incoming hit before applying shields. Melee already starts from raw swings.
+
+Using 100 trials per pull, snapshot 201's 12 shielded Maraudon pulls showed 9,151 damage absorbed
+against 9,042 predicted. Mean melee damage bias on these pulls fell from +36.5% to +6.2%. Over all
+66 pulls mean absolute melee damage error fell from 383.30 to 303.45. With the known swing outcomes
+fixed it fell from 283.02 to 190.35. The 55 usable minimum-health readings differed from the ordinary
+simulation by 7.67 percentage points on average.
+
+I checked 73 qualifying pulls in 13 other logs using the character sheets reconstructed by
+`log_sheet_replays`, with the same casts and seeds in both runs. The replay absorbed 26,001 damage
+against 25,912 logged and predicted 199,218 melee damage taken against 199,818 logged. Omitting the
+shields predicted 219,470. Mean absolute melee damage error fell from 361.46 to 211.69 per pull.
+These logs also contributed to the shield order and duration measurements. The comparison checks
+the replay of known grants, not the likelihood of receiving a shield on a future pull.
+
 ## Passive mana on Earth Warder's Vest, 15 December 2026
 
 I compared the item records in snapshot 201's export with a new parse of the same save. The 17 equipped

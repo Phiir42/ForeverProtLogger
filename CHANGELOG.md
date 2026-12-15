@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-12-15: Power Word: Shield in historical validation
+
+The simulator replays the priest's shield from its recorded application or remaining capacity at pull start.
+Each trial spends that capacity against incoming melee and spell damage. The report compares the simulated
+absorption with the logged amount.
+
 ## 0.5.95
 
 The addon and PC export recognize both spellings of passive mana regeneration on gear, including

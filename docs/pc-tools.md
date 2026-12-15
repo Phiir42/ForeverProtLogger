@@ -620,8 +620,10 @@ observed outcomes and cannot evaluate a different loadout or priority.
 
 The validation report lists damage absorbed by other players' shields from hostile NPC attacks. The JSON
 stores each spell's melee and other totals in `external_absorbs`. A pull with both an external shield and
-Templar's Bulwark counts once in the other-player group. The simulator does not grant these observed absorbs
-to a different loadout. The fixed mana check replays logged net Shield Specialization and Wisdom returns
+Templar's Bulwark counts once in the other-player group. Both validation and `sim_errors.py` replay
+Power Word: Shield from its recorded capacity and grant time. The JSON field `priest_absorbed` gives
+the mean damage it absorbed across trials, or null without a grant or known starting balance. Gear
+and priority comparisons do not assume those grants. The fixed mana check replays logged net Shield Specialization and Wisdom returns
 to isolate spending and passive regeneration.
 
 For `--validate`, `--history` selects a dungeon history file (default `inputs/auto/dungeon-history.json`).

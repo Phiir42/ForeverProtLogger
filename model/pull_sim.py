@@ -56,7 +56,7 @@ from pull_rules import (
 )
 
 (_ARRIVE, _LEAVE, _DIE, _MOB_SWING, _SWING, _TICK, _WAKE, _CAST, _MANA, _MOVE, _EXTRA, _OTHER, _END, _HEAL, _TARGET,
- _FINISH, _HEALER, _FURY_CHANGE, _SELF_HEAL, _MAX_HEALTH, _SPECIAL_BLOCK, _SPECIAL_CONTACT) = range(22)
+ _FINISH, _HEALER, _FURY_CHANGE, _SELF_HEAL, _MAX_HEALTH, _SPECIAL_BLOCK, _SPECIAL_CONTACT, _PRIEST_SHIELD) = range(23)
 # Items in the arg of a recorded enemy action before the stun delay that a moved one carries.
 _RECORDED_ARGS = {_MOB_SWING: 2, _HEAL: 3, _OTHER: 2}
 
@@ -182,6 +182,7 @@ class Pull:
         self.reck, self.reck_ready = 0, 0.0
         self.lf_pool, self.lf_end = start.lf_pool, start.lf_left
         self.bulwark_pool, self.bulwark_end = start.bulwark_pool, start.bulwark_left
+        self.priest_pool = self.priest_end = 0.0
         self.forbearance_end = start.forbearance_left
         # Divine Protection, Divine Shield or Blessing of Protection on you: when it ends, whether it stops only
         # physical attacks, until when you cannot attack, and the share of your damage kept while it lasts.
@@ -204,6 +205,8 @@ class Pull:
         self.dmg = dict.fromkeys(SOURCES, 0.0)
         self.thr = dict.fromkeys(SOURCES, 0.0)
         self.taken = dict(melee=0.0, other=0.0, absorbed=0.0, bulwark=0.0, blocked=0.0, raw=0.0)
+        if encounter.priest_shields:
+            self.taken["priest"] = 0.0
         self.counts = dict(swings_in=0, behind=0, pushback=0.0, miss=0, dodge=0, parry=0, block=0, block_logged=0, crit=0, crush=0, hit=0,
                            swings_out=0, out_miss=0, out_dodge=0, out_parry=0, out_glance=0, out_crit=0, out_hit=0,
                            extra_attacks=0, reckoning=0, redoubt=0, shield_blocks=0, refunds=0, seal_hits=0,
@@ -253,6 +256,8 @@ class Pull:
         # Events at the same second run in the order they are pushed: a stretch without melee that starts with
         # the pull has to be in force before the first enemy arrives.
         # A replay treats the new aura state as effective for hits at the same timestamp (assumption).
+        for when, pool, end in encounter.priest_shields:
+            self._push(when, _PRIEST_SHIELD, (pool, end))
         for when, active in setup.fury_changes:
             self._push(when, _FURY_CHANGE, active)
         for when, maximum in setup.hp_changes:
@@ -493,7 +498,7 @@ class Pull:
         self.enemy_seconds += self.engaged * dt
         if self.other_rate:
             # Split continuous damage at expiry. Discrete events at the expiry itself see no shield.
-            cuts = sorted({end for end in (self.lf_end, self.bulwark_end) if now < end < to})
+            cuts = sorted({end for end in (self.lf_end, self.priest_end, self.bulwark_end) if now < end < to})
             left = now
             for right in [*cuts, to]:
                 self._take(self._absorb(self.other_rate * (right - left), left), "other", right)
@@ -584,6 +589,13 @@ class Pull:
             used = min(amount, self.lf_pool)
             self.lf_pool -= used
             self.taken["absorbed"] += used
+            amount -= used
+        # Light's Fury came first on 183 of 187 two-shield pairs. One pair put the priest
+        # shield before Bulwark, an uncertain order (parser validation).
+        if self.priest_pool > 0 and self.priest_end > when:
+            used = min(amount, self.priest_pool)
+            self.priest_pool -= used
+            self.taken["priest"] += used
             amount -= used
         if self.bulwark_pool > 0 and self.bulwark_end > when:
             used = min(amount, self.bulwark_pool)
@@ -1444,6 +1456,8 @@ class Pull:
                     self._gone(i, died=True)
             elif kind == _CAST:
                 self.cast(arg[0], arg[1], forced=True)
+            elif kind == _PRIEST_SHIELD:
+                self.priest_pool, self.priest_end = arg
             elif kind == _FURY_CHANGE:
                 self._set_fury(arg)
                 if not arg:

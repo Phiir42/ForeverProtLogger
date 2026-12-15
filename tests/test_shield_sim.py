@@ -1,4 +1,4 @@
-"""Event and report contracts for the two absorb shields and the joint gear search."""
+"""Event and report contracts for absorb shields and the joint gear search."""
 from dataclasses import replace
 from pathlib import Path
 import tempfile
@@ -32,6 +32,37 @@ class Shields(unittest.TestCase):
         self.assertEqual((r.taken["absorbed"], r.taken["bulwark"], r.taken["other"]), (25, 100, 15))
         self.assertEqual(r.paid, 99)
         self.assertAlmostEqual(r.mana_end, start.mana - r.paid + sum(r.mana_gained.values()))
+
+    def test_priest_shield_pool_at_entry_and_spell_damage_before_absorbs(self):
+        shield = (10899, ro.PRIEST_SHIELD, 2)
+        lines = [row(1, "SPELL_AURA_APPLIED", ALLY, ME, spell=shield, suffix=("BUFF", 100)),
+                 row(2, "SPELL_ABSORBED", MOB, ME, suffix=(*unit(ALLY), *shield, 40, 80, "nil")),
+                 row(4, "SPELL_ABSORBED", MOB, ME, spell=(3, "Fire", 4),
+                     suffix=(*unit(ALLY), *shield, 50, 90, "nil")),
+                 row(5, "SPELL_AURA_REMOVED", ALLY, ME, spell=shield, suffix=("BUFF", 0))]
+        saved = dict(log=LOG, index=1, start="2026-12-10T12:00:03.000", zone="Dungeon")
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / LOG
+            path.write_text("\n".join(lines), encoding="utf8")
+            pairs = [(saved, dict(duration_s=5, attackers={MOB: dict(name="Target")}))]
+            t = ro.extract_timelines(pairs, {"character": {"guid": ME}}, [path])[LOG, 1]
+        enc = report.with_priest_shields(t, replace(self.enc, other_hits=((1, 5), (3, 20))))
+        self.assertEqual(enc.priest_shields, ((0, 60, 28),))
+        self.assertEqual(enc.other_hits, ((1, 55), (3, 20)))
+        self.assertFalse(self.enc.priest_shields)
+        r = one(self.sheet, enc, self.start, casts=[])
+        self.assertEqual((r.taken["priest"], r.taken["other"]), (60, 15))
+
+    def test_priest_refresh_replaces_the_pool_and_positive_removal_cancels_it(self):
+        def event(t, kind, pool):
+            return dict(t=t, name=ro.PRIEST_SHIELD, event=kind, pool=pool)
+        t = dict(aura_events=[event(1, "applied", 100), event(3, "refresh", 30), event(5, "removed", 10)])
+        enc = report.with_priest_shields(t, replace(self.enc, other_hits=((2, 40), (4, 20), (6, 100))))
+        start = replace(self.start, lf_pool=15, lf_left=10, bulwark_pool=25, bulwark_left=10)
+        r = one(self.sheet, enc, start, casts=[])
+        self.assertEqual((r.taken["absorbed"], r.taken["priest"], r.taken["bulwark"], r.taken["other"]),
+                         (15, 45, 25, 75))
+        self.assertIs(report.with_priest_shields(dict(priest_spell_absorbs=[(1, 40)]), self.enc), self.enc)
 
     def test_expiry_is_exclusive_and_continuous_damage_splits_at_expiry(self):
         enc = replace(self.enc, other_hits=((7.999, 10), (8, 20)))

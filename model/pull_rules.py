@@ -544,6 +544,8 @@ class Encounter:
     # Effects on you that a dispel removes: (second applied, ((second, damage after mitigation), ...)) each. A tick
     # lands unless a dispel removed the effect after it was applied and before the tick.
     dispellable: tuple = ()
+    # Recorded Power Word: Shield grants (pull second, capacity, expiry second). Historical validation only.
+    priest_shields: tuple = ()
 
 
 @dataclass(frozen=True)

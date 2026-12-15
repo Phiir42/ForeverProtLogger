@@ -903,6 +903,35 @@ def replay_health(row, *, override=None):
     return setup, start, None, reason
 
 
+def with_priest_shields(trace, encounter):
+    """Replay the priest's grants. Damage in each trial determines when a shield runs out."""
+    name = observations.PRIEST_SHIELD
+    grants = [(0., a["pool"], a["remaining"]) for a in trace.get("carry_in", {}).get("auras", ())
+              if a["name"] == name and a.get("pool") and a.get("remaining")]
+    for event in trace.get("aura_events", ()):
+        if event["name"] != name or not event.get("pool"):
+            continue
+        t = event["t"]
+        if event["event"] in ("applied", "refresh"):
+            grants.append((t, event["pool"], t + observations.AURA_DURATIONS[name]))
+        elif event["event"] == "removed" and grants:
+            # Positive remaining capacity means expiration or cancellation. A zero balance
+            # instead reflects the recorded hits, which change when the simulator rolls again.
+            grants.append((t, 0., t))
+    if not grants:
+        return encounter
+    # Melee uses raw swings. Spell hits arrive after external absorbs, so restore those
+    # amounts before spending the simulated pool. A missing opening grant stays unknown.
+    hits = Counter()
+    for t, amount in encounter.other_hits:
+        hits[t] += amount
+    for t, amount in trace.get("priest_spell_absorbs", ()):
+        latest = next((end for when, _, end in reversed(grants) if when <= t), None)
+        if latest is not None and t < latest:
+            hits[t] += amount
+    return replace(encounter, priest_shields=tuple(grants), other_hits=tuple(sorted(hits.items())))
+
+
 def with_recorded_swings(trace, encounter):
     """Keep the enemy hit table results fixed for a second pass over the same pull."""
     hidden = hidden_blocks(trace)
@@ -963,7 +992,7 @@ def validate(data, db, consts, paths, formulas=True, runs=200, seed=0, which="re
             pulls.append(dict(index=saved["index"], log=saved["log"], skipped=row["skipped"]))
             continue
         setup, start, low, reason = replay_health(row, override=(overrides or {}).get("HP"))
-        encounter = row["encounter"]
+        encounter = with_priest_shields(trace, row["encounter"])
         results = ps.simulate(setup, encounter, start, casts=row["casts"], runs=runs, seed=seed)
         lowest = ps._stats([r.lowest_share for r in results])
         obs = observed(trace, setup)
@@ -987,8 +1016,12 @@ def validate(data, db, consts, paths, formulas=True, runs=200, seed=0, which="re
                         simulated_min=lowest),
             fixed_refund_mana=fixed.mana_end, mana_exclusion=obs["mana_exclusion"],
             external_absorbs=trace.get("external_absorbs", {}),
+            priest_absorbed=statistics.mean(r.taken.get("priest", 0.) for r in results)
+                            if encounter.priest_shields else None,
             rows=compare(obs, results, setup, encounter, start),
-            notes=row["notes"] + [f"{name} is unmodeled" for name in obs["other_absorb"] if name != ps.BULWARK],
+            notes=row["notes"] + [f"{name} is unmodeled" for name in obs["other_absorb"]
+                                  if name != ps.BULWARK and not (name == observations.PRIEST_SHIELD
+                                                                 and encounter.priest_shields)],
             other_damage=obs["damage"]["other"], other_taken=obs["other"], other_absorbs=obs["other_absorb"],
             issues={k: v / len(results) for k, v in issues.items()}))
         if check_swings:
@@ -1065,12 +1098,19 @@ def validation_lines(result, name):
     external = [p for p in done if p.get("external_absorbs")]
     if external:
         lines += ["", "### Shields from other players", "",
-                  "The replay leaves these absorbs out. The log reports damage after these shields.",
+                  "The log reports damage after these shields. The replay models Power Word: Shield "
+                  "only with a recorded grant or a known opening balance.",
                   "", "| Shield | Pulls | Melee absorbed | Other damage absorbed |", "|---|---:|---:|---:|"]
         for name in sorted({n for p in external for n in p["external_absorbs"]}):
             values = [p["external_absorbs"][name] for p in external if name in p["external_absorbs"]]
             lines.append(f"| {name} | {len(values)} | {sum(v['melee'] for v in values):,.0f} | "
                          f"{sum(v['other'] for v in values):,.0f} |")
+    priest = [p for p in done if p.get("priest_absorbed") is not None]
+    if priest:
+        total = sum(sum(p["external_absorbs"].get(observations.PRIEST_SHIELD, {}).values()) for p in priest)
+        predicted = sum(p["priest_absorbed"] for p in priest)
+        lines += ["", f"Power Word: Shield on {len(priest)} pulls with known grants absorbed {total:,.0f} "
+                  f"damage in the log and {predicted:,.0f} in the replay."]
     if external or any(p.get("other_absorbs") for p in done):
         lines += ["", "### Melee damage by absorb coverage", "",
                   "| Bulwark or other shield observed | Pulls | Log | Simulated | Bias | Typical error | Simulated variation |",
