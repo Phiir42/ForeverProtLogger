@@ -9,6 +9,23 @@ The latest comparisons appear first. The [archive index](#archive-index) lists e
 - [12 December 2026](validation/2026-12-12.md)
 - [8 to 11 December 2026](validation/2026-12-08-to-11.md)
 
+## Paired priority trials, 15 December 2026
+
+On 66 Maraudon pulls in 11 groups with 30 seeds per order, the median
+reported standard error of the selected order's relative threat change
+was 1.09 percentage points. Treating the two orders as independent
+gave 1.66 points. The paired estimate ranged from 0.21 points for the
+28 large packs to 5.88 points for the single Landslide pull.
+
+For each seed sum threat across the group's pulls, using X for the
+proposed order and Y for recorded casts. For R = mean(X) / mean(Y), the
+delta method estimates the standard error of R − 1 as the sample standard
+deviation of X − R × Y divided by mean(Y) and the square root of the seed
+count. Identical trials and fixed proportional changes have zero error
+under this calculation. One seed or zero reference threat gives no estimate.
+This measures simulation noise for a fixed order. It does not estimate
+model accuracy or account for selecting an order on the same trials.
+
 ## Weapon formula without observed hit sizes, 15 December 2026
 
 The weapon check replays the same casts with the same seeds and the original

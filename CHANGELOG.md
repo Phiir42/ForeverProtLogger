@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026-12-15: Paired threat comparisons
+
+The PC priority report estimates the uncertainty in relative threat by
+comparing the same simulation seeds for the proposed and recorded casts.
+
 ## 2026-12-15: Weapon damage validation
 
 `pull_sim_report.py --validate --weapon-check` compares the normal replay

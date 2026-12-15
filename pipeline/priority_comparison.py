@@ -1,5 +1,6 @@
 """Priority searches and comparisons on grouped pulls and described fights."""
 from itertools import permutations
+import statistics
 
 import _paths  # noqa: F401  (model/ on the import path)
 import build_item_scores as gear
@@ -67,7 +68,25 @@ def _score(runs_by_pull, max_health=None):
                 lowest_se=var_low ** 0.5 / len(lows) if lowest is not None else None)
 
 
-def rank(cases, single=False, runs=30, seed=0, first_runs=6, keep=10, floors=None):
+def _seed_totals(pulls):
+    """The same seed runs every pull in a group. Sum those dependent trials before computing error."""
+    return [sum(r.threat for r in trial) for trial in zip(*pulls, strict=True)]
+
+
+def threat_change_se(samples, recorded):
+    """Paired delta-method standard error of mean candidate threat / mean recorded threat minus one."""
+    candidate = _seed_totals(samples)
+    if len(candidate) != len(recorded):
+        raise ValueError("Candidate and recorded trials must use the same seeds")
+    n = len(recorded)
+    if n < 2 or not sum(recorded):
+        return None
+    ratio = sum(candidate) / sum(recorded)
+    residuals = [x - ratio * y for x, y in zip(candidate, recorded)]
+    return statistics.stdev(residuals) / (n ** 0.5 * statistics.mean(recorded))
+
+
+def rank(cases, single=False, runs=30, seed=0, first_runs=6, keep=10, floors=None, recorded=None):
     """Simulate every candidate order on the cases [(Setup, Encounter, Start, fixed casts)] and return the rows
     sorted by threat. All candidates first get first_runs runs per case; the `keep` with the most threat and the
     `keep` that take the least damage then get `runs`. Every candidate meets the same dice (run k uses seed + k).
@@ -94,6 +113,8 @@ def rank(cases, single=False, runs=30, seed=0, first_runs=6, keep=10, floors=Non
         key = order, reserve
         samples = [row[key] + extra[i][key] if extra else row[key][:runs] for i, row in enumerate(initial)]
         rows.append(dict(order=order, reserve=reserve, **_score(samples, health)))
+        if recorded is not None:
+            rows[-1]["threat_change_se"] = threat_change_se(samples, recorded)
     rows.sort(key=lambda r: (-r["threat"], r["order"], r["reserve"]))
     return rows, len(tried)
 
@@ -143,11 +164,12 @@ def group_advice(matched, prepared, runs=30, seed=0):
                                         seed=seed))
         actual = _score(recorded, [setup.char["HP"] for setup, _, _, _ in cases])
         single = all(len(enc.mobs) == 1 for _, enc, _, _ in cases)
-        ranked, tested = rank(cases, single=single, runs=runs, seed=seed)
+        totals = _seed_totals(recorded)
+        ranked, tested = rank(cases, single=single, runs=runs, seed=seed, recorded=totals)
         best = pick(ranked, ceiling=actual["taken"], floor=actual["lowest"])
         # The same search where every cast must leave the mana your recorded casts ended the pull with
         floors = [sum(r.mana_end for r in results) / len(results) for results in recorded]
-        matched_rows, _ = rank(cases, single=single, runs=runs, seed=seed, floors=floors)
+        matched_rows, _ = rank(cases, single=single, runs=runs, seed=seed, floors=floors, recorded=totals)
         profiles[name] = dict(priority=list(best["order"]), reserve=best["reserve"], best=best, recorded=actual,
                               ranked=ranked, tested=tested, pulls=[r["saved"]["index"] for r in rows],
                               floors={(r["saved"]["log"], r["saved"]["index"]): f for r, f in zip(rows, floors)},
@@ -190,7 +212,10 @@ def advice_lines(result):
              "casts do in the same simulation; among such orders, those within 0.5% of the most modeled threat tie "
              "and the tie goes to the least damage taken. A simulated order casts in the instant an ability is ready and spends "
              "mana down to nothing, so read its gain over your casts as an upper limit. The mana-matched line is "
-             "the same search where every cast must leave the mana your recorded casts ended that pull with.", ""]
+             "the same search where every cast must leave the mana your recorded casts ended that pull with.", "",
+             "The +/- figure is one standard error of the relative threat change, pairing the two orders "
+             "by simulation seed across all pulls in the group. It measures random simulation variation only. "
+             "It excludes model error, variation between runs of the dungeon and uncertainty from selecting the order.", ""]
     for name, p in result["profiles"].items():
         lines += profile_lines(name, p)
     return lines
@@ -199,12 +224,12 @@ def advice_lines(result):
 def profile_lines(name, p, heading="##"):
     """One encounter group of group_advice(): the pick, the table of orders and the mana-matched pick."""
     best, actual, seconds = p["best"], p["recorded"], p["seconds"]
-    se = (best["threat_se"] ** 2 + actual["threat_se"] ** 2) ** 0.5
 
-    def threat_text(row, uncertainty=False):
+    def threat_text(row):
         if not actual["threat"]:
             return f"threat {row['threat']:.0f} against 0 recorded"
-        error = f" (+/- {se / actual['threat']:.1%})" if uncertainty else ""
+        se = row.get("threat_change_se")
+        error = f" (+/- {se:.1%})" if se is not None else ""
         return f"threat {_against(row['threat'], actual['threat'])}{error}"
 
     count = f"{len(p['pulls'])} pull" + ("" if len(p["pulls"]) == 1 else "s")
@@ -215,7 +240,7 @@ def profile_lines(name, p, heading="##"):
     lines = [f"{heading} {name} ({count}, {seconds:.0f} s)", "",
              f"Pick: **{order_text(best['order'])}**"
              + (", keeping Holy Shield's mana before Consecration." if best["reserve"] else "."),
-             f"Against your recorded casts: {threat_text(best, True)}, {_taken_text(best, actual)}, "
+             f"Against your recorded casts: {threat_text(best)}, {_taken_text(best, actual)}, "
              + (f"lowest health {best['lowest']:.0%} ({actual['lowest']:.0%} recorded), " if health else "")
              + f"{best['mana_end'] / len(p['pulls']):.0f} mana left per pull "
              f"({actual['mana_end'] / len(p['pulls']):.0f} recorded).", "",

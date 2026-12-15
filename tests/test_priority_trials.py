@@ -1,13 +1,27 @@
 """Compare shared and separate trials, including choices made between global cooldowns."""
 from dataclasses import replace
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
 from test_pull_sim import setup, mobs, ps, report
 import priority_trials as trials
+import priority_comparison as comparison
 
 
 class PriorityTrials(unittest.TestCase):
+    def test_threat_change_error_pairs_seeds_for_the_whole_group(self):
+        def swings(*values):
+            return [SimpleNamespace(threat=x) for x in values]
+        same = [swings(11, 22, 33), swings(33, 11, 22)]
+        self.assertAlmostEqual(comparison.threat_change_se(same, [40, 30, 50]), 0)
+        self.assertAlmostEqual(comparison.threat_change_se([swings(8, 12)], [10, 10]), .2)
+        self.assertEqual(comparison.threat_change_se([swings(8, 12), swings(12, 8)], [20, 20]), 0)
+        self.assertIsNone(comparison.threat_change_se(same, [0, 0, 0]))
+        self.assertIsNone(comparison.threat_change_se([swings(8)], [10]))
+        with self.assertRaises(ValueError):
+            comparison.threat_change_se(same, [40, 30])
+
     def test_every_permutation_matches_a_separate_run(self):
         sheet = setup()
         low = "Consecration (Rank 1)"

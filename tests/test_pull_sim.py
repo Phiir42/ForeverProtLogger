@@ -1052,12 +1052,12 @@ class Orders(unittest.TestCase):
 
     def test_the_advice_report_names_a_group_whose_recorded_casts_took_no_damage(self):
         row = dict(order=(ps.FURY, ps.STRIKE), reserve=False, threat=1200.0, taken=0.0, mana_end=500.0, low_mana=0.0,
-                   threat_se=10.0, taken_se=0.0)
+                   threat_se=10.0, taken_se=0.0, threat_change_se=0.007)
         group = dict(best=row, recorded=dict(row, threat=1000.0), ranked=[row], tested=1, pulls=[1], mana_matched=row,
                      seconds=20.0)
         text = "\n".join(report.advice_lines(dict(zone="Wailing Caverns", snapshot=1, level=48, runs=30,
                                                   formulas=True, profiles={"Kresh": group})))
-        self.assertIn("threat +20.0% (+/- 1.4%), damage taken 0 against 0 recorded", text)
+        self.assertIn("threat +20.0% (+/- 0.7%), damage taken 0 against 0 recorded", text)
         self.assertIn("| 60.0 | +20.0% | 0.0 | - | 500 | 0% |", text)
         group["recorded"]["threat"] = 0
         text = "\n".join(report.profile_lines("Kresh", group))
