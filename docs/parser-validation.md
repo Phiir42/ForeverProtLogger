@@ -9,6 +9,24 @@ The latest comparisons appear first. The [archive index](#archive-index) lists e
 - [12 December 2026](validation/2026-12-12.md)
 - [8 to 11 December 2026](validation/2026-12-08-to-11.md)
 
+## Mana carried between paired trials, 15 December 2026
+
+Snapshot 201 provided 66 Maraudon pulls, 63 of them following another
+pull without a break. In a control run with the same casts on both sides,
+comparing to the mean recorded ending across 30 trials changed 1,358 of
+1,980 endings by more than 0.001 mana. The mean absolute difference was
+85.66 mana and the extra drinking averaged 5.13 seconds per run.
+Subtracting the ending from the corresponding trial and using distinct
+seeds across pulls gave identical endings and zero extra drinking in
+both comparison groups.
+
+Using the installed orders, the Auto report and the Wisdom report's
+baseline agreed on 178.14 seconds of modeled extra drinking and 266,067
+damage taken per run. This checks consistency. It does not measure how
+long a player would drink. The comparison holds enemy lifetimes and
+between-pull recovery fixed. A mana surplus or deficit can change the
+amount recovered at the cap in a real run.
+
 ## Target reads during panel updates, 15 December 2026
 
 In the Lua mock, `tests/measure_scenarios.py` made 300 target existence

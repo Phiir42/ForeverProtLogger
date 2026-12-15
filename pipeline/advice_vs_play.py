@@ -19,10 +19,10 @@ import json
 import math
 import statistics
 from collections import Counter
-from dataclasses import replace
 from pathlib import Path
 
 import _paths  # noqa: F401
+import pull_alternatives as pa
 import pull_sim_report as replay
 import switch_thresholds as st
 
@@ -30,7 +30,7 @@ ps = replay.ps
 
 LOW_HEALTH = 0.5   # RotationAdvice.lua LOW_HEALTH
 SAVE_SHARE = 0.8   # RotationAdvice.lua SAVE_SHARE
-RESERVE = 0.40     # pull_alternatives.RESERVE, repeated for the report text
+RESERVE = pa.RESERVE
 # A difference smaller than these does not decide a pull: points of maximum health, then percent of the recorded
 # damage taken, threat and damage dealt.
 TOLERANCE = dict(lowest=0.02, taken=0.02, threat=0.02, dealt=0.02)
@@ -121,52 +121,13 @@ def chain(data, db, consts, orders, runs=20, seed=0, sessions=None):
     to pull within a stretch as pull_alternatives.play carries it (a pull opens at its recorded mana plus what the
     advice left after the pull before, less what your casts left there; below both its recorded mana and RESERVE
     of maximum, the player drinks up to the lower at DRINK per second). One dict per run and way of playing."""
-    import enemy_profiles
-    import pull_alternatives as pa
-    ch = replay.theory.Character(data, db, consts, which="recorded")
-    sample = enemy_profiles.replay_sample(sessions, data)
-    _, prepared = replay.prepared_pulls(ch, data, db, consts, None, regen_by_pull=True, historical_build=True,
-                                        dual_wield=enemy_profiles.dual_wielders(sample))
-    sequence = pa.ordered(prepared)
-    pulls = []
-    for row, carried in sequence:
-        setup, start, _, _ = replay.replay_health(row)
-        pulls.append((row, carried, setup, start))
+    pulls = pa.historical_pulls(data, db, consts, sessions)
 
-    def play(advice, recorded_ends=None):
-        out = []
-        for k in range(runs):
-            total = dict(threat=0.0, taken=0.0, wait=0.0, deaths=0, lowest=1.0, seconds=0.0)
-            ends, dead = [], False
-            for i, (row, carried, setup, start) in enumerate(pulls):
-                if advice and carried and not dead:
-                    cap = setup.char["MANA"]
-                    opening = min(cap, max(0.0, start.mana + ends[-1] - recorded_ends[i - 1]))
-                    missing = max(0.0, min(start.mana, pa.RESERVE * cap) - opening)
-                    total["wait"] += missing / (cap * pa.DRINK)
-                    start = replace(start, mana=opening + missing)
-                if advice:
-                    policy = st.Auto(policies_for(orders, setup, row["encounter"]), LOW_HEALTH, SAVE_SHARE)
-                    casts = replay.fixed_casts(row)
-                else:
-                    policy, casts = None, row["casts"]
-                r = ps.Pull(setup, row["encounter"], start, policy, casts, seed + k).run()
-                dead = r.died_at is not None
-                total["deaths"] += dead
-                total["threat"] += r.threat
-                total["taken"] += r.taken["melee"] + r.taken["other"]
-                total["seconds"] += r.seconds
-                if r.lowest_share is not None:
-                    total["lowest"] = min(total["lowest"], r.lowest_share)
-                ends.append(r.mana_end)
-            total["mana_end"] = ends[-1] if ends else None
-            total["ends"] = ends
-            out.append(total)
-        return out
+    def policy(row, setup):
+        return st.Auto(policies_for(orders, setup, row["encounter"]), LOW_HEALTH, SAVE_SHARE)
 
-    recorded = play(False)
-    ends = [statistics.mean(r["ends"][i] for r in recorded) for i in range(len(pulls))]
-    advice = play(True, ends)
+    recorded = pa.chain_trials(pulls, runs, seed)
+    advice = pa.chain_trials(pulls, runs, seed, policy, [r["ends"] for r in recorded])
     return dict(zone=data["selection"].get("instance"), pulls=len(pulls),
                 stretches=sum(not c for _, c, _, _ in pulls), recorded=recorded, advice=advice)
 
@@ -175,8 +136,8 @@ def chain_lines(chains):
     yield ""
     yield "## Whole runs with mana carried between pulls"
     yield ""
-    yield ("Each addon-recorded run played in order. The advice opens each pull with the mana it left after the "
-           "pull before (as pull_alternatives does) and drinks when it would open below both the recorded mana and "
+    yield ("Each run uses the recorded opening mana plus the previous pull's surplus or deficit against "
+           "the recorded casts in the same trial. The plan drinks when it would open below both the recorded mana and "
            f"{100 * RESERVE:.0f}% of maximum. Threat per second counts drinking time. Advice minus your casts, mean over "
            "runs.")
     yield ""
@@ -185,13 +146,16 @@ def chain_lines(chains):
     yield "| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |"
     for c in chains:
         y, a = c["recorded"], c["advice"]
+        if not y or not a or not c["pulls"]:
+            continue
 
         def mean(side, get):
             return statistics.mean(get(r) for r in side)
         rate_y = mean(y, lambda r: r["threat"] / r["seconds"])
         rate_a = mean(a, lambda r: r["threat"] / (r["seconds"] + r["wait"]))
+        change = f"{100 * (rate_a / rate_y - 1):+.1f}" if rate_y else "n/a"
         taken_y = mean(y, lambda r: r["taken"])
-        yield (f"| {c.get('name') or c['zone']} | {c['pulls']} | {rate_y:.0f} | {100 * (rate_a / rate_y - 1):+.1f} | "
+        yield (f"| {c.get('name') or c['zone']} | {c['pulls']} | {rate_y:.0f} | {change} | "
                f"{100 * (mean(a, lambda r: r['taken']) / max(taken_y, 1) - 1):+.1f} | "
                f"{mean(a, lambda r: r['wait']):.1f} | "
                f"{100 * (mean(a, lambda r: r['lowest']) - mean(y, lambda r: r['lowest'])):+.1f} | "

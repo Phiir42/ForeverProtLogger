@@ -4,6 +4,7 @@
 "Dungeon alternatives" plays the whole run in order with the groups' picks, carrying mana from pull to pull.
 """
 from dataclasses import replace
+from math import isfinite
 
 import _paths  # noqa: F401  (model/ on the import path)
 import pull_sim as ps
@@ -12,6 +13,7 @@ import rotation_theory as theory
 from pull_chain import recovery_gap
 
 RUNS = 30
+# Scenario assumptions for extra recovery time. These are not measured drink rates or live advice.
 RESERVE = 0.40  # share of maximum mana a pull starts with at least; the simulated player drinks up to it
 DRINK = 0.05    # share of maximum mana a second of drinking gives
 RECORDED, PICKS, MATCHED = "Your recorded casts", "Group picks", "Mana-matched picks"
@@ -33,36 +35,66 @@ def ordered(prepared):
     return out
 
 
-def play(sequence, policies=None, floors=None, recorded_ends=None, runs=RUNS, seed=0):
-    """Per run: threat, damage taken, extra drinking, whether any pull killed you, the mana after the last pull
-    and after each pull, for the run's pulls in order. policies maps a row's (log, index) to a Priority; a pull
-    without one is played with its recorded casts. Without recorded_ends (the mean mana your recorded casts
-    leave after each pull) every pull opens at its recorded mana. With them a carried pull opens at its recorded
-    mana plus what the plan left after the pull before, less what your casts left there."""
+def historical_pulls(data, db, consts, sessions):
+    """Prepare the recorded build and starting health for Auto and Wisdom comparisons."""
+    import enemy_profiles
+    ch = theory.Character(data, db, consts, which="recorded")
+    sample = enemy_profiles.replay_sample(sessions, data)
+    _, prepared = psr.prepared_pulls(ch, data, db, consts, None, regen_by_pull=True, historical_build=True,
+                                     dual_wield=enemy_profiles.dual_wielders(sample))
+    return [(row, carried, *psr.replay_health(row)[:2]) for row, carried in ordered(prepared)]
+
+
+def chain_trials(pulls, runs, seed, make_policy=None, recorded_ends=None, *, reserve=RESERVE, rate=DRINK, wisdom=False):
+    """Carry the mana difference from the matching recorded trial. Each pull has its own random stream."""
+    if runs < 1 or not 0 <= reserve <= 1 or not isfinite(rate) or rate <= 0:
+        raise ValueError("Use positive trials, a reserve fraction from 0 to 1 and a positive finite drink rate")
+    if recorded_ends is not None and (len(recorded_ends) != runs or any(len(v) != len(pulls) for v in recorded_ends)):
+        raise ValueError("Expected one baseline ending mana per trial and pull")
     out = []
     for k in range(runs):
-        threat = taken = wait = 0.0
-        died = dead = False
-        ends = []
-        for i, (row, carried) in enumerate(sequence):
-            setup, start = row["setup"], row["start"]
-            pair = (row["saved"]["log"], row["saved"]["index"])
-            policy = (policies or {}).get(pair)
-            if recorded_ends and carried and not dead:
+        total = dict(threat=0.0, taken=0.0, wait=0.0, deaths=0, lowest=1.0, seconds=0.0)
+        if wisdom:
+            total["wisdom"] = 0.0
+        ends, dead = [], False
+        for i, (row, carried, setup, start) in enumerate(pulls):
+            if recorded_ends is not None and carried and not dead:
                 cap = setup.char["MANA"]
-                opening = min(cap, max(0.0, start.mana + ends[-1] - recorded_ends[i - 1]))
-                missing = max(0.0, min(start.mana, RESERVE * cap) - opening)
-                wait += missing / (cap * DRINK)
+                # Subtract first so identical play leaves the recorded opening exactly unchanged.
+                delta = ends[-1] - recorded_ends[k][i - 1]
+                opening = min(cap, max(0.0, start.mana + delta))
+                missing = max(0.0, min(start.mana, reserve * cap) - opening)
+                total["wait"] += missing / (cap * rate)
                 start = replace(start, mana=opening + missing)
+            policy = make_policy(row, setup) if make_policy else None
             casts = psr.fixed_casts(row) if policy else row["casts"]
-            r = ps.Pull(setup, row["encounter"], start, policy, casts, seed + k).run()
+            r = ps.Pull(setup, row["encounter"], start, policy, casts, seed + k * len(pulls) + i).run()
             dead = r.died_at is not None
-            died = died or dead
+            total["deaths"] += dead
+            total["threat"] += r.threat
+            total["taken"] += r.taken["melee"] + r.taken["other"]
+            total["seconds"] += r.seconds
+            if r.lowest_share is not None:
+                total["lowest"] = min(total["lowest"], r.lowest_share)
+            if wisdom:
+                total["wisdom"] += r.mana_gained["wisdom_seal"] + r.mana_gained["wisdom_judged"]
             ends.append(r.mana_end)
-            threat += r.threat
-            taken += r.taken["melee"] + r.taken["other"]
-        out.append(dict(threat=threat, taken=taken, wait=wait, died=died, mana=ends[-1], ends=ends))
+        total["mana_end"] = ends[-1] if ends else None
+        total["ends"] = ends
+        out.append(total)
     return out
+
+
+def play(sequence, policies=None, recorded_ends=None, runs=RUNS, seed=0):
+    """Group priority comparison. A missing policy keeps the recorded casts on that pull."""
+    pulls = [(row, carried, row["setup"], row["start"]) for row, carried in sequence]
+
+    def policy(row, setup):
+        return policies.get((row["saved"]["log"], row["saved"]["index"]))
+
+    rows = chain_trials(pulls, runs, seed, policy if policies else None, recorded_ends)
+    return [dict(threat=r["threat"], taken=r["taken"], wait=r["wait"], died=bool(r["deaths"]),
+                 mana=r["mana_end"], ends=r["ends"]) for r in rows]
 
 
 def _paired(values):
@@ -81,7 +113,7 @@ def alternatives(sequence, profiles, runs=RUNS, seed=0):
                 policies[PICKS][pair] = psr.policy_for(best["order"], best["reserve"], spells[pair])
                 policies[MATCHED][pair] = psr.policy_for(matched["order"], matched["reserve"], spells[pair], floor)
     recorded = play(sequence, runs=runs, seed=seed)
-    ends = [sum(r["ends"][i] for r in recorded) / len(recorded) for i in range(len(sequence))]
+    ends = [r["ends"] for r in recorded]
     results = [(RECORDED, recorded)]
     results += [(plan, play(sequence, policies[plan], recorded_ends=ends, runs=runs, seed=seed))
                 for plan in (PICKS, MATCHED)]
@@ -120,8 +152,8 @@ def describe(data, db, consts, paths=None, runs=RUNS, seed=0):
               "The other two plans play each pull with its group's pick from the tables above; the mana-matched "
               "picks also leave, on every cast, the mana your casts ended that pull with. Both carry mana within "
               "a stretch: a pull opens at its recorded mana plus what the plan left after the pull before, less "
-              "what your casts left there, so what you did between the pulls (waiting, drinking, casting) stays "
-              "as recorded. A stretch ends, and the next pull opens at its recorded mana, at a recorded or "
+              "what your casts left on the same rolls in that trial. Each pull uses a separate seed. The recorded "
+              "mana change between pulls stays fixed. A stretch ends, and the next pull opens at its recorded mana, at a recorded or "
               "simulated death, a log or zone change or a pull without a mana reading. A plan that would open a "
               f"pull below both its recorded mana and {RESERVE:.0%} drinks up to the lower of the two at "
               f"{DRINK:.0%} of maximum mana per second, and that time counts against elapsed threat per second. "

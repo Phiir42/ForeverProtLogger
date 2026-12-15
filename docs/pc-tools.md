@@ -528,7 +528,24 @@ The alternatives preserve cast timing and verified payment order. Compare ending
 spell cost difference to see how much of the saving survived the mana cap. The threat difference
 is a total for that pull. It cannot show whether an individual enemy would have switched targets.
 
-**Dungeon alternatives** plays the whole run in order in the pull simulator, 30 times per plan with the same enemy rolls: your recorded casts, each encounter group's pick from **Encounter trials**, and each group's mana-matched pick. Your recorded casts open every pull at its recorded mana. The two picks carry mana within a continuous stretch of pulls: a pull opens at its recorded mana plus what the plan left after the pull before, less what your casts left there, so waiting, drinking and casting between pulls stay as recorded. A recorded or simulated death, a missing pull, a log or zone change or a pull without a mana reading ends a stretch, and the next pull opens at its recorded mana. A plan that would open a pull below both its recorded mana and 40% drinks up to the lower of the two at 5% of maximum mana per second; the threshold is a comparison scenario. Elapsed threat per second counts the recorded gaps inside stretches and that drinking. Health, seal, cooldowns and Holy Shield at each pull's start stay as recorded. The intervals measure simulation noise only.
+**Dungeon alternatives** plays each run 30 times with recorded casts, each encounter
+group's chosen order and its mana-matched order. Each pull in each trial gets a
+distinct seed. All three plans use that seed for the same pull. The Auto and Wisdom
+comparisons use the same method.
+
+Recorded casts start each pull at the recorded mana. To compare a plan, subtract
+the mana the recorded casts left from what the plan left on that same trial of
+the previous pull. Add the difference to the next recorded opening, bounded by
+zero and the mana cap. Identical casts therefore preserve the recorded opening
+even when random refunds vary between trials.
+
+A recorded or simulated death, a missing pull, a log or zone change or a pull
+without a mana reading ends a stretch. The next pull opens at its recorded mana.
+The comparison assumes extra drinking up to the lower of 40% of maximum mana
+and the recorded opening, at 5% of maximum per second. Elapsed threat per second
+includes recorded gaps inside stretches and extra drinking. Health, seal,
+cooldowns and Holy Shield reset to their recorded starting conditions. The
+intervals measure simulation noise only.
 
 **Consecutive pulls** compares the recorded sequence, the threat search and the reserve search on each clean replay. Each also gets variants that omit the last Consecration, use a cheaper final rank or omit all Consecrations. Every sequence must still meet the pull's prevention requirement. The search carries absolute mana forward, caps it at the next pool and replays each candidate at that balance. It drops dominated paths and keeps up to 64 by accumulated threat per elapsed second. This bounded search can miss a better sequence.
 

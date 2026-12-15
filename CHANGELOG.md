@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-12-15: Mana between pulls
+
+Whole-run comparisons pair each plan with the matching trial of recorded
+casts and use distinct random seeds for consecutive pulls. The performance,
+Auto and Wisdom reports share the same mana and drinking calculation.
+
 ## 0.5.102
 
 The panel shares target checks during each refresh. The pull sampler

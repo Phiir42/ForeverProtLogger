@@ -12,6 +12,14 @@ def side(lowest=0.5, taken=1000.0, threat=5000.0, dealt=4000.0):
 
 
 class Verdict(unittest.TestCase):
+    def test_chain_without_baseline_threat_has_no_relative_gain(self):
+        trial = dict(threat=0, seconds=10, wait=0, taken=20, deaths=0, lowest=1)
+        empty = dict(zone="None", pulls=0, recorded=[], advice=[])
+        row = dict(zone="Quiet", pulls=1, recorded=[trial], advice=[dict(trial, threat=20)])
+        text = "\n".join(avp.chain_lines([empty, row]))
+        self.assertIn("| Quiet | 1 | 0 | n/a |", text)
+        self.assertNotIn("| None |", text)
+
     def test_objective_order_decides(self):
         row = dict(max_hp=3000, recorded=side(), advice=side(lowest=0.47, taken=800.0, threat=7000.0))
         self.assertEqual(avp.verdict(row), ("hurt", "lowest"))     # health first, past 2 points

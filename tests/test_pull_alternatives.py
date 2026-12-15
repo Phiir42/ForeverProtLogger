@@ -33,7 +33,7 @@ class FakePull:
         spent = min(start.mana, self.spend if policy else 100.0)
         return SimpleNamespace(threat=2 * spent if policy else 100.0, taken=dict(melee=10.0, other=0.0),
                                mana_end=start.mana - spent, died_at=1.0 if start.mana < self.fatal else None,
-                               seconds=20.0, casts=[])
+                               seconds=20.0, casts=[], lowest_share=None)
 
 
 class OrderedTest(unittest.TestCase):
@@ -63,11 +63,39 @@ class PlayTest(unittest.TestCase):
         result = pa.play(self.sequence, runs=2, seed=5)
         self.assertEqual([r["ends"] for r in result], [[500.0, 600.0, 350.0]] * 2)
         self.assertEqual([c[1].mana for c in FakePull.calls[:3]], [600.0, 700.0, 450.0])
-        self.assertEqual([c[4] for c in FakePull.calls], [5, 5, 5, 6, 6, 6])
+        self.assertEqual([c[4] for c in FakePull.calls], [5, 6, 7, 8, 9, 10])
         self.assertEqual(FakePull.calls[0][3], [(0.0, ps.STRIKE), (1.0, "Trinket")])
 
+    def test_identical_casts_never_create_a_mana_difference_between_trials(self):
+        class RandomRefund(FakePull):
+            def run(self):
+                result = super().run()
+                result.mana_end += self.args[-1] % 2 * 200
+                return result
+
+        with patch.object(pa.ps, "Pull", RandomRefund):
+            ways, _ = pa.alternatives(self.sequence, {}, runs=4, seed=17)
+        baseline = ways[0][1]
+        self.assertNotEqual(baseline[0]["ends"], baseline[1]["ends"])
+        self.assertEqual(ways[1][1], baseline)
+        self.assertEqual(ways[2][1], baseline)
+        seeds = [c[4] for c in FakePull.calls]
+        self.assertEqual(len(set(seeds[:12])), 12)
+        self.assertEqual(seeds, seeds[:12] * 3)
+
+    def test_partial_baselines_cannot_silently_shift_pull_pairs(self):
+        with self.assertRaisesRegex(ValueError, "per trial and pull"):
+            pa.play(self.sequence, recorded_ends=[[0, 0], [0, 0]], runs=2)
+        with self.assertRaisesRegex(ValueError, "per trial and pull"):
+            pa.play(self.sequence, recorded_ends=[[0, 0, 0]], runs=2)
+
+    def test_recovery_scenario_uses_finite_rates_and_reserve_fractions(self):
+        for reserve, rate in ((1.2, .05), (-.5, .05), (.2, 0), (.2, float("inf")), (float("nan"), .05)):
+            with self.assertRaises(ValueError):
+                pa.chain_trials([], 1, 0, reserve=reserve, rate=rate)
+
     def test_a_plan_carries_its_difference_from_the_recorded_casts(self):
-        result = pa.play(self.sequence, self.policies, recorded_ends=[500.0, 600.0, 350.0], runs=1)[0]
+        result = pa.play(self.sequence, self.policies, recorded_ends=[[500.0, 600.0, 350.0]], runs=1)[0]
         # Pull 2 opens 200 below its recorded 700 (the plan left 300 where your casts left 500); that is above
         # 40% of 1,000, so no drinking. Pull 3 would open at 450 + 200 - 600 = 50 and drinks up to 400.
         self.assertEqual([c[1].mana for c in FakePull.calls], [600.0, 500.0, 400.0])
@@ -79,19 +107,19 @@ class PlayTest(unittest.TestCase):
     def test_a_surplus_stops_at_the_mana_cap_and_a_low_recorded_start_is_not_topped_up(self):
         FakePull.spend = 0.0
         sequence = pa.ordered([row(1, 0, mana=900.0), row(2, 1, mana=950.0), row(3, 2, mana=100.0)])
-        pa.play(sequence, self.policies, recorded_ends=[800.0, 1000.0, 0.0], runs=1)
+        pa.play(sequence, self.policies, recorded_ends=[[800.0, 1000.0, 0.0]], runs=1)
         self.assertEqual([c[1].mana for c in FakePull.calls], [900.0, 1000.0, 100.0])
 
     def test_a_simulated_death_opens_the_next_pull_as_recorded(self):
         FakePull.fatal = 650.0
-        result = pa.play(self.sequence, self.policies, recorded_ends=[500.0, 600.0, 350.0], runs=1)[0]
+        result = pa.play(self.sequence, self.policies, recorded_ends=[[500.0, 600.0, 350.0]], runs=1)[0]
         # Pull 1 kills, so pull 2 opens at its recorded 700. Pull 3 carries from pull 2: 450 + 400 - 600 = 250,
         # topped up to 400.
         self.assertEqual([c[1].mana for c in FakePull.calls], [600.0, 700.0, 400.0])
         self.assertTrue(result["died"])
 
     def test_a_pull_without_a_policy_keeps_its_recorded_casts(self):
-        pa.play(self.sequence, {("a", 2): object()}, recorded_ends=[500.0, 600.0, 350.0], runs=1)
+        pa.play(self.sequence, {("a", 2): object()}, recorded_ends=[[500.0, 600.0, 350.0]], runs=1)
         self.assertEqual([bool(c[2]) for c in FakePull.calls], [False, True, False])
         self.assertEqual(len(FakePull.calls[0][3]), 2)
 

@@ -20,7 +20,6 @@ import argparse
 import json
 import math
 import statistics
-from dataclasses import replace
 from pathlib import Path
 
 import _paths  # noqa: F401
@@ -93,56 +92,26 @@ def chain(data, db, consts, orders, plans=PLANS, runs=10, seed=0, sessions=None,
     """The export's pulls in order with the advice and with the advice inside each plan. One list per way of
     playing, one dict per trial: per-trial totals (threat, damage taken, pull seconds, drinking seconds, lowest health,
     deaths, mana at the end)."""
-    import enemy_profiles
-    ch = replay.theory.Character(data, db, consts, which="recorded")
-    sample = enemy_profiles.replay_sample(sessions, data)
-    _, prepared = replay.prepared_pulls(ch, data, db, consts, None, regen_by_pull=True, historical_build=True,
-                                        dual_wield=enemy_profiles.dual_wielders(sample))
-    pulls = []
-    for row, carried in pa.ordered(prepared):
-        setup, start, _, _ = replay.replay_health(row)
-        pulls.append((row, carried, setup, start))
+    pulls = pa.historical_pulls(data, db, consts, sessions)
     if not pulls or ps.WISDOM not in pulls[-1][2].spells:
         return None
+    recorded_ends = [r["ends"] for r in pa.chain_trials(pulls, runs, seed)]
 
-    def play(make, recorded_ends):
-        out = []
-        for k in range(runs):
-            total = dict(threat=0.0, taken=0.0, wait=0.0, deaths=0, lowest=1.0, seconds=0.0, wisdom=0.0)
-            ends, dead = [], False
-            for i, (row, carried, setup, start) in enumerate(pulls):
-                if carried and not dead:
-                    cap = setup.char["MANA"]
-                    opening = min(cap, max(0.0, start.mana + ends[-1] - recorded_ends[i - 1]))
-                    missing = max(0.0, min(start.mana, reserve * cap) - opening)
-                    total["wait"] += missing / (cap * rate)
-                    start = replace(start, mana=opening + missing)
-                r = ps.Pull(setup, row["encounter"], start, make(setup, row["encounter"]), replay.fixed_casts(row),
-                            seed + k).run()
-                dead = r.died_at is not None
-                total["deaths"] += dead
-                total["threat"] += r.threat
-                total["taken"] += r.taken["melee"] + r.taken["other"]
-                total["seconds"] += r.seconds
-                total["wisdom"] += r.mana_gained["wisdom_seal"] + r.mana_gained["wisdom_judged"]
-                if r.lowest_share is not None:
-                    total["lowest"] = min(total["lowest"], r.lowest_share)
-                ends.append(r.mana_end)
-            total["mana_end"] = ends[-1] / pulls[-1][2].char["MANA"]
-            out.append(total)
-        return out
+    def play(make):
+        rows = pa.chain_trials(pulls, runs, seed, lambda row, setup: make(setup, row["encounter"]),
+                               recorded_ends, reserve=reserve, rate=rate, wisdom=True)
+        for total in rows:
+            total["mana_end"] /= pulls[-1][2].char["MANA"]
+            del total["ends"]
+        return rows
 
     def auto(setup, encounter):
         return st.Auto(avp.policies_for(orders, setup, encounter), avp.LOW_HEALTH, avp.SAVE_SHARE)
 
-    # Mean mana your recorded casts leave after each pull, over the trials.
-    rec_runs = [[ps.Pull(setup, row["encounter"], start, None, row["casts"], seed + k).run().mana_end
-                 for row, _, setup, start in pulls] for k in range(runs)]
-    mean_ends = [statistics.mean(e[i] for e in rec_runs) for i in range(len(pulls))]
-    ways = {BASE: play(auto, mean_ends)}
+    ways = {BASE: play(auto)}
     for below, hold, most in plans:
         ways[plan_name(below, hold, most)] = play(
-            lambda setup, enc, b=below, h=hold, m=most: Bank(auto(setup, enc), b, h, m), mean_ends)
+            lambda setup, enc, b=below, h=hold, m=most: Bank(auto(setup, enc), b, h, m))
     return dict(zone=data["selection"].get("instance") or (pulls[0][0]["trace"].get("zone")),
                 pulls=len(pulls), stretches=sum(not c for _, c, _, _ in pulls),
                 cap=pulls[-1][2].char["MANA"], ways=ways)
