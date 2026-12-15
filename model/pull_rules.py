@@ -96,6 +96,12 @@ TABLE_ANCHOR = 0.5
 # 3/7 of spell power (328 at 67, 360 at 147), 8 crits at twice the damage, no miss. The most health a
 # target had before a hit was 19.1%.
 HAMMER_MIN, HAMMER_MAX, HAMMER_COEFFICIENT, HAMMER_HEALTH = 286.0, 314.0, 3 / 7, 0.20
+# Cast pushback. Each hit that deals damage to you during a cast with a cast time sets the cast back by the k-th
+# value (the last repeats), and never by more than the time already cast. Logs of 7 November to 14 December, 32
+# successful casts of Hammer of Wrath, Holy Light, Flash of Light and Turn Undead with 1 to 11 damaging hits:
+# mean absolute error of the predicted end 0.089 s with these values, 0.35 s with 1.0 per hit, 0.38 s with 0.5,
+# 0.28 s with 1.0 then 0.5. Fully absorbed hits and avoided swings did not delay a cast (8 and 4 casts).
+PUSHBACK = (1.0, 0.8, 0.6, 0.4, 0.2)
 # Crit chance added per point of skill above the enemy's defense (your level minus the enemy's, times 5) on white
 # swings, Holy Strike and Seal of Fury. Classic's rule; the logs fit 0.051 +/- 0.007 (formula_table).
 LEVEL_CRIT_PER_POINT = 0.04

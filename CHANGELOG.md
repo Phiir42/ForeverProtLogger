@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-12-15: cast pushback
+
+- `model/pull_rules.py` `PUSHBACK`: each damaging hit during a cast sets it back 1.0, 0.8, 0.6, 0.4, then 0.2 s,
+  never by more than the time already cast (32 casts in the logs, error 0.089 s). `pull_sim` applies it to casts
+  it chooses; replayed casts keep their recorded timing. Fleeing by enemy kind is measured in
+  docs/parser-validation.md and not added to the simulator. No addon or table change.
+
 ## 2026-12-14: consumable stacking and durations
 
 - `config/consumables.yaml`: stat elixirs that lasted 30 minutes last 1 hour, and Winterfall Firewater 30 minutes,
