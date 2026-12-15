@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-12-15: enemy lifetimes for the Crusader opener
+
+- `rotation_cumulative.lifetimes` gives each enemy's expected life when fought alone: the weighted median of its
+  kills alone, else its pack lifetime times `ALONE_RATIO` (0.546), and counts `alone` kills. A missing death record
+  takes the time of the single killing blow (`death_time`), up to `END_SLACK` (1 s) after the pull's end.
+  The addon's Crusader opener on single elites reads these lifetimes.
+
 ## 0.5.88
 
 - Gear scores count "Chance on hit" lines that restore mana or raise a stat for a set time, at an assumed 1.35 procs a
