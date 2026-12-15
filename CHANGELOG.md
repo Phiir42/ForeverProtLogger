@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.5.81
+
+- Exorcism joins a pack profile's order against an Undead or Demon target when the PC chose a place for it
+  (RotationData `exorcism` = "early", before the first of Holy Strike, Consecration and Hammer of Wrath, or
+  "last"). The target's type comes from `UnitCreatureType`; an unreadable type leaves Exorcism out.
+- `live_encounters.exorcism_check` measures the band's order without Exorcism, with it early and with it last on
+  every qualifying pull with all enemies Undead, and keeps a place only past the replay error. At level 49 it
+  puts Exorcism early on 1 attacker and leaves it out on 2-4 and 5+ (docs/parser-validation.md).
+- `pull_sim_report.policy_for` keeps Holy Shield's mana before Exorcism as before Consecration when the order reserves it.
+
 ## 2026-12-15: cast pushback
 
 - `model/pull_rules.py` `PUSHBACK`: each damaging hit during a cast sets it back 1.0, 0.8, 0.6, 0.4, then 0.2 s,

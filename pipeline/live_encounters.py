@@ -165,6 +165,68 @@ def hammer_check(full, key, mana_value, seed):
                           or added["value"] <= without["value"]))
 
 
+# Where Exorcism can go in an order: before the first of Holy Strike, Consecration and Hammer of Wrath ("early"),
+# so the opener and Holy Shield stay ahead of it, or last. The variants exorcism_comparison.py reported.
+EXORCISM_PLACES = ("early", "last")
+
+
+def with_exorcism(order, place):
+    """The order with Exorcism at a place of EXORCISM_PLACES. The addon (RotationAdvice.lua) inserts it the same way."""
+    order = tuple(n for n in order if n != ps.EXORCISM)
+    if place == "early":
+        i = next((i for i, n in enumerate(order) if n in (ps.STRIKE, ps.GROUND, ps.HAMMER)), len(order))
+        return order[:i] + (ps.EXORCISM,) + order[i:]
+    return order + (ps.EXORCISM,)
+
+
+def exorcism_check(full, key, mana_value, seed, spell):
+    """Exorcism's place in the order when every enemy of the pull is Undead or Demon, on every qualifying pull.
+
+    The objective is the order's own: lowest health first (survivors), then damage taken within the survival
+    tolerance, then threat net of mana, then damage. Exorcism goes in when the order without it takes more damage
+    than TOLERANCE, the replay error, past the least; otherwise only when it adds more than TOLERANCE of net
+    threat, since smaller differences in either measure are inside the model's error."""
+    order, reserve = key
+    typed = [(w, (replace(sheet, spells={**sheet.spells, ps.EXORCISM: spell}),
+                  replace(enc, mobs=tuple(replace(m, creature_type="Undead") for m in enc.mobs)), start))
+             for w, (sheet, enc, start) in full]
+    rows = [measure(typed, (names, reserve), mana_value, HAMMER_RUNS, seed)
+            for names in (tuple(n for n in order if n != ps.EXORCISM),
+                          *(with_exorcism(order, place) for place in EXORCISM_PLACES))]
+    best = exorcism_choice(rows)
+    place = None if best is None else EXORCISM_PLACES[rows.index(best) - 1]
+    return dict(rows=rows, place=place, pulls=len(full), runs=HAMMER_RUNS)
+
+
+def exorcism_choice(rows):
+    """The row with Exorcism that exorcism_check keeps, or None. rows[0] is the order without it."""
+    without = rows[0]
+    kept = survivors(rows)
+    least = min(r["taken"] for r in kept)
+    added = [r for r in kept if r is not without and r["taken"] <= least * (1 + history.TAKEN_TOLERANCE)]
+    if not added:
+        return None
+    top = max(r["value"] for r in added)
+    tied = [r for r in added if r["value"] >= top - abs(top) * TOLERANCE]
+    most = max(r["dps"] for r in tied)
+    best = next(r for r in tied if r["dps"] >= most * (1 - TOLERANCE))
+    if (without in kept and without["taken"] <= least * (1 + TOLERANCE)
+            and best["value"] <= without["value"] + abs(without["value"]) * TOLERANCE):
+        return None
+    return best
+
+
+def exorcism_spell(ch):
+    """The learned Exorcism as a pull_sim Spell, or None when the export lacks its tooltip, Holy power or costs."""
+    import exorcism_comparison                      # it imports this module
+    if ps.EXORCISM not in (ch.spells or {}):
+        return None
+    try:
+        return exorcism_comparison.spell_for(ch)
+    except ValueError:
+        return None
+
+
 def healed(case):
     """A dynamic_case with the group healer, so the run tracks your health (pull_sim.Healer)."""
     sheet, enc, start = case
@@ -199,6 +261,7 @@ def refine(ch, sessions, cumulative):
     (docs/parser-validation.md)."""
     level = ch.char["LEVEL"]
     weighted = history.weigh(sessions, level)
+    exorcism = exorcism_spell(ch)
     for band, row in cumulative["bands"].items():
         if band not in gear.PACKS or row["faults"] or row["choice"]["crusader"]:
             continue
@@ -229,6 +292,11 @@ def refine(ch, sessions, cumulative):
             c = checked["choice"]
             checked["hammer"] = hammer_check(qualifying(), (tuple(c["priority"]), c["reserve"]),
                                              cumulative["mana_value"], (2*len(cases)*TRIALS + CONFIRM_RUNS) * 1000)
+        if exorcism is not None and not checked["faults"]:
+            c = checked["choice"]
+            checked["exorcism"] = exorcism_check(qualifying(), (tuple(c["priority"]), c["reserve"]),
+                                                 cumulative["mana_value"],
+                                                 (2*len(cases)*TRIALS + CONFIRM_RUNS) * 2000, exorcism)
         row["event"] = checked
 
 
@@ -255,6 +323,14 @@ def lines(event):
             yield (f"{label} took {row['taken']:.1f} damage, spent {row['spend']:.0f} mana, and produced "
                    f"{row['threat']:.1f} TPS, {row['value']:.1f} net TPS and {row['dps']:.1f} DPS. "
                    + ", ".join(row["priority"]) + (". Reserve Holy Shield mana." if row["reserve"] else "."))
+    exorcism = event.get("exorcism")
+    if exorcism:
+        labels = ("Without Exorcism", "Exorcism early", "Exorcism last")
+        yield (f"Exorcism against Undead and Demon enemies, {exorcism['pulls']} pulls with {exorcism['runs']} trials "
+               f"each: " + ("left out." if exorcism["place"] is None else f"{exorcism['place']}."))
+        for label, r in zip(labels, exorcism["rows"]):
+            yield (f"{label} took {r['taken']:.1f} damage, spent {r['spend']:.0f} mana, and produced "
+                   f"{r['threat']:.1f} TPS, {r['value']:.1f} net TPS and {r['dps']:.1f} DPS.")
     yield "Priority with Seal of Fury prepaid"
     yield ", ".join(c["priority"]) + (". Reserve Holy Shield mana." if c["reserve"] else ".")
     yield ""

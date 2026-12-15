@@ -11,6 +11,36 @@ local plainNumber, plainString, settings = L.plainNumber, L.plainString, L.setti
 local judgedSeal = L.judgedSeal
 
 local JUDGEMENTS = { JUDGE, SWIFT }
+local EXORCISM = L.EXORCISM
+
+-- Exorcism damages only Undead and Demon targets (rank 4 tooltip, spell 10312). UnitCreatureType returns the
+-- client's localized name; the English names are the ones the Forever client's saves showed. An unreadable or
+-- secret type leaves Exorcism out.
+local EXORCISM_TYPES = { Undead = true, Demon = true }
+-- Where live_encounters.with_exorcism puts it: "early" before the first of these, "last" at the end.
+local AFTER_EXORCISM = { [STRIKE] = true, [GROUND] = true, [HAMMER] = true }
+local withExorcism = setmetatable({}, { __mode = "k" })   -- priority table -> the same order with Exorcism
+
+local function exorcismOrder(profile, d)
+    local order, place = profile.priority, profile.exorcism
+    if not place or not d.spells[EXORCISM] then return order end
+    local kind = call("creature_type", UnitCreatureType, "target")
+    if not plainString(kind) or not EXORCISM_TYPES[kind] then return order end
+    local cached = withExorcism[order]
+    if cached then return cached end
+    cached = {}
+    local placed = false
+    for _, name in ipairs(order) do
+        if name == EXORCISM then return order end
+        if place == "early" and not placed and AFTER_EXORCISM[name] then
+            cached[#cached + 1], placed = EXORCISM, true
+        end
+        cached[#cached + 1] = name
+    end
+    if not placed then cached[#cached + 1] = EXORCISM end
+    withExorcism[order] = cached
+    return cached
+end
 
 -- Ready: the game's cooldown when it is readable (a global cooldown alone doesn't count), else the
 -- cooldown the export read from the spellbook, timed from the last cast seen.
@@ -539,7 +569,7 @@ end
 
 -- R.pick's working state. It is kept here, not in locals of R.pick, so that `choose` and `affordable` are built
 -- once: as closures inside R.pick they were made again on every refresh. R.pick sets all of it before use.
-local pkProfile, pkD, pkNow, pkCasts
+local pkProfile, pkD, pkNow, pkCasts, pkPriority
 local pkMana, pkSeal, pkDebuff, pkTarget, pkDesired, pkUrgent
 local pkUsed, nextNames = {}, {}
 
@@ -550,7 +580,7 @@ end
 -- The first ability of the profile's priority that can be cast now. `paired` asks for a second cast beside
 -- `first`: "global" one that spends the global cooldown, "off" a Judgement that does not.
 local function choose(preview, paired, keep, first)
-    for _, name in ipairs(pkProfile.priority) do
+    for _, name in ipairs(pkPriority) do
         local rule = pkD.spells[name]
         local skip = pkUsed[name] or not rule or (not pkTarget and NEEDS_TARGET[name])
         if name == CRUSADER and not R.canCrusade(pkD) then skip = true end
@@ -691,6 +721,7 @@ function R.pick(profile, d, now)
     if not forced and pkDesired == FURY and pkSeal and pkSeal ~= FURY and pkSeal == pkDebuff and d.spells[FURY]
         and affordable(d.spells[FURY]) then return FURY end
     pkProfile, pkD, pkNow, pkCasts = profile, d, now, c
+    pkPriority = pkTarget and exorcismOrder(profile, d) or profile.priority
     for name in pairs(pkUsed) do pkUsed[name] = nil end
     local pick, rule
     if forced then pick, rule = forced, d.spells[forced] else pick, rule = choose(false) end

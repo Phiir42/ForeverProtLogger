@@ -1067,10 +1067,11 @@ def candidates(spells, single=False):
 
 def policy_for(order, reserve, spells, floor=0.0):
     """The Priority for an order. floor is mana every cast must leave; reserve adds Holy Shield's cost to what
-    Consecration must leave."""
+    Consecration and Exorcism must leave."""
     keep = {n: floor for n in spells} if floor else {}
     if reserve and SHIELD in spells:
-        keep.update({n: floor + spells[SHIELD].cost for n, sp in spells.items() if (sp.family or n) == GROUND})
+        keep.update({n: floor + spells[SHIELD].cost for n, sp in spells.items()
+                     if (sp.family or n) in (GROUND, ps.EXORCISM)})
     return ps.Priority(order, reserve=keep)
 
 

@@ -239,6 +239,15 @@ class RotationComparison(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "spellbook has no Holy Shield"):
             rr.addon_data(result, consts, spells)
 
+    def test_addon_data_carries_exorcisms_place_and_rule(self):
+        result = dict(zone="Zul'Farrak", level=48, snapshot=22, combat_levels=[47], profiles={
+            "1 attacker": dict(priority=[rr.JUDGE], reserve=False, pulls=[], exorcism="early")})
+        spells = {rr.JUDGE: dict(spell_id=2, cooldown=8, gcd=0, duration=None),
+                  rr.EXORCISM: dict(spell_id=10312, cooldown=15, gcd=1.5, duration=None, mana_cost=212)}
+        table = rr.addon_data(result, dict(character=dict(guid="Player-1")), spells)
+        self.assertEqual(table["profiles"][0]["exorcism"], "early")
+        self.assertEqual(table["spells"][rr.EXORCISM], dict(spell_id=10312, cooldown=15, gcd=True, cost=212))
+
     def test_execute_and_consecration_use_observed_target_lifetimes(self):
         target = dict(first=0, last=3, death=3, health=[dict(t=2, hp=10, max_hp=100)])
         trace = dict(length=4, targets={"a": target, "b": {**target, "first": 1, "last": 4, "death": None,

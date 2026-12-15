@@ -1,5 +1,30 @@
 # parse_combatlog.py vs the stat-weight doc (2026-12-08)
 
+## Exorcism's place in the live orders, 15 December 2026
+
+`live_encounters.exorcism_check` runs in the PC refresh after each pack band's order is chosen. It plays every
+qualifying pull of the band with all enemies typed Undead, 4 paired trials each, with the band's order without
+Exorcism, with Exorcism before the first of Holy Strike, Consecration and Hammer of Wrath ("early") and with it
+last. The healer is modeled and cast pushback applies. Level 49, snapshot 176 sheet, rank 4 tooltip:
+
+| Attackers | Pulls | Exorcism | Damage taken | Mana spent | Threat/s | Net threat/s | Damage/s |
+|---|---:|---|---:|---:|---:|---:|---:|
+| 1 | 81 | none | 120.7 | 231 | 354.4 | 311.9 | 122.4 |
+| 1 | 81 | early | 116.1 | 454 | 488.5 | 394.3 | 163.2 |
+| 1 | 81 | last | 116.0 | 457 | 490.7 | 396.2 | 163.5 |
+| 2 to 4 | 260 | none | 1,413.6 | 1,195 | 498.0 | 410.9 | 162.9 |
+| 2 to 4 | 260 | early | 1,429.0 | 1,295 | 522.1 | 427.7 | 170.4 |
+| 2 to 4 | 260 | last | 1,431.8 | 1,306 | 524.7 | 429.2 | 171.0 |
+| 5 or more | 196 | none | 3,419.4 | 1,355 | 519.1 | 461.4 | 170.0 |
+| 5 or more | 196 | early | 3,449.3 | 1,412 | 514.7 | 455.1 | 168.9 |
+| 5 or more | 196 | last | 3,444.1 | 1,406 | 516.0 | 456.6 | 169.3 |
+
+On one attacker Exorcism adds 26% net threat and takes no more damage, so it goes in. Early and last are tied
+inside the 8% margin, and the tie goes to the first row whose damage is within the margin of the most, early. On 2 to 4 attackers it adds 4%
+net threat for 1.1% more damage taken, inside the margin, so it stays out. On 5 or more it lowers threat. Boss
+profiles have no event comparison and get no Exorcism. Whether `UnitCreatureType` is plain on the Forever client in
+combat is not yet seen: saves through 14 December 14:44 have no `creature_types` entries.
+
 ## Cast pushback and fleeing enemies, 15 December 2026
 
 The scan covered the native logs of 7 November to 14 December. It found 71
