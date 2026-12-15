@@ -149,7 +149,11 @@ R.sampleInterval = 0.5
 function R.sample(now)
     now = now or GetTime()
     if R.pull and now - (R.engaged_time or 0) >= R.sampleInterval and data() then
-        if hasTarget() then
+        -- The count, health trend and threat sample use one target identity
+        -- even when the panel is hidden and only the sampling frame runs.
+        R.refreshGUID = targetGUID() or false
+        local valid, exists, alive = hasTarget()
+        if valid then
             R.lifetime(now)
             R.pressure(now)
         else
@@ -159,7 +163,8 @@ function R.sample(now)
         R.engaged_time = now
         local p = R.pull
         local before, unsure = p.attackers, p.uncertain
-        local n = engaged()
+        local n = engaged(exists, alive)
+        if not R.cooldowns then R.refreshGUID = nil end
         -- A changed count can change the profile, the aura and the advice: the panel follows at once.
         if n ~= before or p.uncertain ~= unsure then R.dirty = true end
         p.attackers = n
@@ -370,12 +375,17 @@ local function nextDue()
     R.due = due
 end
 
+local function finishReads()
+    R.cooldowns, R.usables, R.refreshGUID = nil, nil, nil
+    R.refreshTarget, R.refreshPreview = nil, nil
+end
+
 function R.refresh()
     local d = data()
     if not frame then return end
     local s = settings()
-    fade(s)
     if not d then
+        fade(s)
         title:SetText("FPL rotation")
         nextText:SetText("No rotation data installed")
         for i = 1, LINES do lines[i]:SetText("") end
@@ -394,6 +404,7 @@ function R.refresh()
     for rule in pairs(COOLDOWNS) do COOLDOWNS[rule] = nil end
     for rule in pairs(USABLES) do USABLES[rule] = nil end
     R.cooldowns, R.usables, R.refreshGUID = COOLDOWNS, USABLES, nil
+    fade(s)
     R.sample()
     local profile, why = R.profile(d, s)
     -- The plain text lines are the fallback for the styled panel: with the panel up, skip formatting them.
@@ -544,7 +555,7 @@ function R.refresh()
         end
         for k = i + 1, LINES do lines[k]:SetText("") end
     end
-    if not R.view then nextDue(); R.cooldowns, R.usables, R.refreshGUID = nil, nil, nil; return end
+    if not R.view then nextDue(); finishReads(); return end
     -- One state table, filled in place: the panel compares it with its own copy of the last one.
     local st = STATE
     st.groundRank = (pick == GROUND or (pick and R.pair == GROUND)) and R.groundRank or nil
@@ -608,7 +619,7 @@ function R.refresh()
         end
     end
     nextDue()
-    R.cooldowns, R.usables, R.refreshGUID = nil, nil, nil
+    finishReads()
     st.pair, st.opening, st.casting, st.fury = R.pull and not R.lost and not fury and R.pair or nil, opening, casting, fury
     st.profile, st.why, st.pick, st.lost, st.buffs = profile, why, pick, R.lost, not R.pull and not opening and buffs or nil
     st.spells, st.new, st.when, st.compact, st.rows = d.spells, d.new, WHEN, s.compact == true, tonumber(s.rows) or 8
@@ -632,7 +643,7 @@ end
 
 -- An error stops the hint until the next pull; the first one is saved with the pull.
 function R.fail(err)
-    R.cooldowns, R.usables, R.refreshGUID = nil, nil, nil
+    finishReads()
     R.error, R.lost = tostring(err), true
     if R.pull and not R.pull.error then R.pull.error = R.error:sub(1, 200) end
 end

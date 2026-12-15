@@ -9,6 +9,19 @@ The latest comparisons appear first. The [archive index](#archive-index) lists e
 - [12 December 2026](validation/2026-12-12.md)
 - [8 to 11 December 2026](validation/2026-12-08-to-11.md)
 
+## Target reads during panel updates, 15 December 2026
+
+In the Lua mock, `tests/measure_scenarios.py` made 300 target existence
+checks in a minute in town before sharing the preview reading and 60 after.
+In the 60-second three-enemy pull, target GUID calls fell from 604 to 364,
+existence checks from 758 to 632 and death checks from 482 to 362.
+The comparison loaded the three previous rotation files from `749aeea`
+with the same mock and addon version. The saved pull records matched for
+this pull and for five short pulls. Allocations in handlers for the
+60-second pull stayed at 2,209 KB. The five short pulls ran 129,927
+addon lines instead of 128,852. These counts do not measure client CPU
+time. Check the panel in game after a target change.
+
 ## Redoubt charges identify hidden blocks, 15 December 2026
 
 With a spike response somewhere in the pull, 719 fully absorbed swings

@@ -6,7 +6,11 @@ Forever client. Install the addon with `.\tools\deploy.ps1`, type `/reload`,
 and go through the list. Mark each item with the date and what you saw, or
 write down what was wrong.
 
-## 0.5.93 through 0.5.101
+## 0.5.93 through 0.5.102
+
+- [ ] Switch from a friendly unit to an enemy before a pull. Check
+  the opener and panel fade. Hide the panel during a pull, switch
+  targets, then show it and check the attacker count and threat hint.
 
 - [ ] After a fight, compare the first readable mana with the audit's
   `exit` row. Drink before the next pull and check the `drink` row for

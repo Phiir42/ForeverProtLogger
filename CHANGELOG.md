@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.5.102
+
+The panel shares target checks during each refresh. The pull sampler
+uses the same target identity for health, threat and attacker counts
+even when the panel is hidden.
+
 ## 2026-12-15: Blocks hidden by absorbs
 
 Replay validation counts a Redoubt charge loss after a fully absorbed

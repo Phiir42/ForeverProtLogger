@@ -184,12 +184,21 @@ local function coveredPair(d, first, second, keep)
     return true
 end
 
-local function hasTarget()
+local function hasTarget(preview)
+    -- Preview needs positive existence and hostility readings. A hidden answer
+    -- alone does not rule out an enemy for the active combat advice.
+    if R.refreshTarget ~= nil then
+        if preview then return R.refreshPreview end
+        return R.refreshTarget
+    end
     local exists = call("target", UnitExists, "target")
-    if exists == false then return false end
-    local enemy = call("target", UnitCanAttack, "player", "target")
-    if enemy == false then return false end
-    return call("target_dead", UnitIsDead, "target") ~= true
+    local enemy = exists ~= false and call("target", UnitCanAttack, "player", "target")
+    local dead = enemy ~= false and call("target_dead", UnitIsDead, "target")
+    local allowed = enemy ~= false and dead ~= true
+    local confirmed = exists == true and enemy == true and not dead
+    if R.cooldowns then R.refreshTarget, R.refreshPreview = allowed, confirmed end
+    if preview then return confirmed end
+    return allowed, exists, dead == false and enemy ~= false
 end
 
 local function scoreDeath(p, now, guid)

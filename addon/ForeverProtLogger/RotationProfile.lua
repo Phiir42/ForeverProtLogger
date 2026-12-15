@@ -5,7 +5,7 @@ local L = type(ns) == "table" and ns.rotation
 if not L then return end
 local R = L.R
 local secret, note, call, plainNumber, plainString = L.secret, L.note, L.call, L.plainNumber, L.plainString
-local settings, hasTarget = L.settings, L.hasTarget
+local settings, hasTarget, targetGUID = L.settings, L.hasTarget, L.targetGUID
 
 -- Pull size --------------------------------------------------------------------------------------------
 
@@ -65,9 +65,9 @@ local function straying(unit)
     end
 end
 
-local function observe(unit, source)
+local function observe(unit, source, alive)
     local kind = KIND[source]
-    if call(kind.dead, UnitIsDead, unit) then return end
+    if not alive and call(kind.dead, UnitIsDead, unit) then return end
     -- The attacker count and party warning must describe the same threat reading.
     local ok, tanking, status = pcall(UnitDetailedThreatSituation, "player", unit)
     if party and source == "plate" and ok and not secret(tanking) and tanking == false then straying(unit) end
@@ -91,7 +91,8 @@ local function observe(unit, source)
     end
 
     -- A target can also have a plate or be targeted by several party members.
-    local id = call(kind.guid, UnitGUID, unit)
+    local id
+    if source == "target" then id = targetGUID() else id = call(kind.guid, UnitGUID, unit) end
     if not plainString(id) or id == "" then id = nil end
     local match = byGUID[id]
     local ambiguous = false
@@ -126,7 +127,7 @@ local function observe(unit, source)
     end
 end
 
-local function engaged()
+local function engaged(exists, alive)
     if not R.plate_events or R.plates_stale then
         R.plates_stale = nil
         seedPlates()
@@ -141,7 +142,8 @@ local function engaged()
         -- A plate event can supply the unit even when its existence check is hidden.
         if call("plates", UnitExists, unit) ~= false then observe(unit, "plate") end
     end
-    if call("target", UnitExists, "target") ~= false then observe("target", "target") end
+    if exists == nil then exists = call("target", UnitExists, "target") end
+    if exists ~= false then observe("target", "target", alive) end
     if party then
         for i = 1, party do
             local unit = PARTY_TARGET[i]
@@ -274,9 +276,7 @@ function R.profile(d, s)
             return p, "chosen"
         end
     end
-    if not R.pull and call("preview_target", UnitExists, "target") == true
-        and call("preview_attack", UnitCanAttack, "player", "target") == true
-        and not call("preview_dead", UnitIsDead, "target") then
+    if not R.pull and hasTarget(true) then
         local named = bossMatch(d, nil)
         if named then return named, "target" end
         if want == "boss" or isBoss() then return generic, "target" end

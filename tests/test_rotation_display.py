@@ -2193,6 +2193,63 @@ class RotationDisplay(Base):
         self.assertEqual(g.G.scans, 2)
         self.assertEqual(g.errors, [])
 
+    def test_target_checks_are_shared_only_within_one_refresh_or_sample(self):
+        g = self.start(HIDDEN_COOLDOWNS)
+        g.setTarget({})
+        g.lua.execute("""
+            local function count(name, original)
+                return function(unit, ...)
+                    if unit == "target" then checks[name] = (checks[name] or 0) + 1 end
+                    return original(unit, ...)
+                end
+            end
+            checks = {}
+            UnitExists = count("exists", UnitExists)
+            UnitGUID = count("guid", UnitGUID)
+            UnitIsDead = count("dead", UnitIsDead)
+        """)
+        r = g.G.FPLRotation
+        for i in (1, 2):
+            r.refresh()
+            self.assertEqual((g.G.checks.exists, g.G.checks.dead), (i, i))
+            self.assertIsNone(r.refreshTarget)
+            self.assertIsNone(r.refreshPreview)
+        g.enter_combat()
+        r.show(False)
+        for sample in (r.sample, r.refresh):
+            r.engaged_time = 0
+            g.lua.execute("checks = {}")
+            sample()
+            self.assertEqual(dict(g.G.checks), dict(exists=1, guid=1, dead=1))
+            self.assertIsNone(r.refreshGUID)
+        g.clearTarget()
+        r.engaged_time = 0
+        r.sample()
+        self.assertIsNone(r.pull.sealSample)
+        self.assertEqual(g.errors, [])
+
+    def test_unknown_hostility_does_not_confirm_a_preview(self):
+        g = self.start(HIDDEN_COOLDOWNS)
+        g.setTarget(dict(name="Gahz'rilla", classification="worldboss"))
+        g.lua.execute("""
+            local old = FPLRotation.profile
+            FPLRotation.profile = function(...)
+                local p, why = old(...)
+                profileReason = why
+                return p, why
+            end
+            UnitCanAttack = function()
+                if hiddenAttack then return Mock.secret("boolean", true) end
+                return true
+            end
+        """)
+        r = g.G.FPLRotation
+        for hidden in (False, True, False):
+            g.G.hiddenAttack = hidden
+            r.refresh()
+            self.assertEqual(g.G.profileReason == "target", not hidden)
+        self.assertEqual(g.errors, [])
+
     def test_one_target_read_per_refresh_even_when_hidden(self):
         g = self.start(HIDDEN_COOLDOWNS)
         g.setTarget({})
