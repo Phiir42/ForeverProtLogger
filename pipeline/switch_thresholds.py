@@ -22,14 +22,13 @@ import json
 import math
 import statistics
 from dataclasses import replace
-from pathlib import Path
 
 import _paths  # noqa: F401
 import pull_sim_report as replay
+from replay_experiment import BANDS
 
 ps = replay.ps
 
-BANDS = ("1 attacker", "2-4 attackers", "5+ attackers")
 # Health shares at which Survival replaces Threat. 0 never switches, 1 always plays Survival.
 HEALTH_LEVELS = (0.0, 0.2, 0.35, 0.5, 0.65, 1.0)
 # Projected party threat as a share of yours under which Sustain replaces Threat. 0 never switches.
@@ -46,24 +45,6 @@ GAPS = ((-math.inf, 2, "0-2 levels below or higher"), (3, 5, "3-5 below"), (6, 7
 
 def band_of(n):
     return BANDS[0] if n <= 1 else BANDS[1] if n <= 4 else BANDS[2]
-
-
-def load_orders(path):
-    """{band: {objective: (order, keep Holy Shield's mana before Consecration)}} from an installed RotationData.lua."""
-    from slpp import slpp as lua
-    text = Path(path).read_text(encoding="utf-8")
-    data = lua.decode(text[text.index("{"):])
-    out = {}
-    for profile in data["profiles"]:
-        label = profile.get("label")
-        if label not in BANDS:
-            continue
-        plans = data["plans"][label]
-        # Rotation.lua sets reserve_shield on the Survival variant only.
-        out[label] = dict(threat=(tuple(profile["priority"]), False),
-                          **{k: (tuple(plans[k]["priority"]), k == "survival")
-                             for k in ("speed", "sustain", "survival") if k in plans})
-    return out
 
 
 def priority(order, reserve, spells):

@@ -50,6 +50,7 @@ import live_encounters as le
 import rotation_cumulative
 import talent_path as tp
 from gear_comparison import gear, history, ps, replay
+from generated import write_atomic
 
 RUNS = 6                 # runs per pull and build, a build time judgement (see the report's standard errors)
 STAMINA_STEP = 10        # Stamina points for the reference build
@@ -618,7 +619,7 @@ def main():
     except (ValueError, OSError, KeyError, gear.fe.Stop) as exc:
         parser.exit(2, f"Cannot price the talents: {exc!r}\n")
     if args.report:
-        gear.write_atomic(args.report, text)
+        write_atomic(args.report, text)
         print(f"-> {args.report}")
     else:
         print(text)

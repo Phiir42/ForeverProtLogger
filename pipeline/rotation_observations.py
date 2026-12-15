@@ -4,7 +4,10 @@ from datetime import datetime, timedelta
 from pathlib import Path
 import re
 
-import fpl_export as fe
+import fpl_items
+import fpl_logs
+import fpl_logvalues
+import fpl_sv
 import parse_combatlog as pc
 
 PARTY_FLAGS = 0x2 | 0x4   # unit flags of a party and a raid member
@@ -49,20 +52,20 @@ def _duration(text):
 
 def spell_rules(snapshot):
     """Highest learned rank by name, including effective mana and base GCD from SavedVariables."""
-    talents = fe.talents(snapshot)
+    talents = fpl_items.talents(snapshot)
     improved_judgement = _seconds(talents.get("Improved Judgement", (0, ""))[1] or "",
                                  r"by (\d+(?:\.\d+)?) sec")
     duty = talents.get("Sacred Duty", (0, ""))[1] or ""
     shield = talents.get("Holy Shield", (0, ""))[1] or ""
     result = {}
-    for name, spell in fe.spellbook(snapshot).items():
+    for name, spell in fpl_items.spellbook(snapshot).items():
         if spell.get("passive"):
             continue
-        text = fe.spell_text(spell)
-        cooldowns = fe.as_list(spell.get("base_cd"))
-        cost = fe.mana_cost(spell)
-        cooldown = fe.saved_num(cooldowns[0]) / 1000 if cooldowns and fe.saved_num(cooldowns[0]) is not None else None
-        gcd = fe.saved_num(cooldowns[1]) / 1000 if len(cooldowns) > 1 and fe.saved_num(cooldowns[1]) is not None else None
+        text = fpl_items.spell_text(spell)
+        cooldowns = fpl_sv.as_list(spell.get("base_cd"))
+        cost = fpl_items.mana_cost(spell)
+        cooldown = fpl_sv.saved_num(cooldowns[0]) / 1000 if cooldowns and fpl_sv.saved_num(cooldowns[0]) is not None else None
+        gcd = fpl_sv.saved_num(cooldowns[1]) / 1000 if len(cooldowns) > 1 and fpl_sv.saved_num(cooldowns[1]) is not None else None
         if name == "Judgement" and cooldown is not None and improved_judgement:
             cooldown = max(0, cooldown - improved_judgement)
         duration = _duration(text)
@@ -93,7 +96,7 @@ def spell_rules(snapshot):
 
 def _session(filename):
     name = Path(filename).name
-    match = fe.LOG_NAME.fullmatch(name)
+    match = fpl_logs.LOG_NAME.fullmatch(name)
     return match.groups() if match else name
 
 
@@ -592,7 +595,7 @@ def extract_timelines(observations, consts, paths=None, *, spellbook_snapshots=(
         return {}
     times = [p.start.timestamp() for p in by_key.values()]
     files = {}
-    for path in fe.find_logs(consts, paths, min(times), max(times)):
+    for path in fpl_logs.find_logs(consts, paths, min(times), max(times)):
         session = _session(path)
         if session in groups:
             if session in files:
@@ -601,7 +604,7 @@ def extract_timelines(observations, consts, paths=None, *, spellbook_snapshots=(
     if files.keys() != groups.keys():
         raise ValueError("The native log for at least one selected rotation pull is missing")
     snapshots = tuple(spellbook_snapshots)
-    ranks = fe.spell_ranks(snapshots)
+    ranks = fpl_logvalues.spell_ranks(snapshots)
     rules = spell_rules(snapshots[-1]) if snapshots else {}
     for session, pulls in groups.items():
         _native_timelines(files[session], pulls, consts["character"]["guid"], ranks, rules, damage_tail)

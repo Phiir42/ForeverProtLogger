@@ -27,6 +27,7 @@ import advice_vs_play as avp
 import pull_alternatives as pa
 import pull_sim_report as replay
 import switch_thresholds as st
+from replay_experiment import load_orders
 
 ps = replay.ps
 
@@ -245,7 +246,7 @@ def main():
             parser.error("--inputs needs --rotation-data and one --rows file")
         consts, data, db = rx.load_export(args.inputs, args.sv)
         sessions = rx.history(args.history, consts)
-        result = chain(data, db, consts, st.load_orders(args.rotation_data), runs=args.runs, sessions=sessions,
+        result = chain(data, db, consts, load_orders(args.rotation_data), runs=args.runs, sessions=sessions,
                        reserve=args.reserve, rate=args.rate, finite=args.finite)
         if result:
             result["name"] = args.inputs.stem

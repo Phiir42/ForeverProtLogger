@@ -21,6 +21,8 @@ import math
 from functools import lru_cache
 import numpy as np
 
+from ability_formulas import armor_constant, physical_share  # noqa: F401  (model.armor_constant for loaded copies)
+
 # Magic schools that resistance on gear reduces, with the model's stat names. FIGHT['MAG_<S>'] is the school's share
 # of the non-swing damage you take (the `mag` term); CHAR['RES_<S>'] your resistance to it as recorded.
 RES_SCHOOLS = ('FIRE', 'NATURE', 'FROST', 'SHADOW', 'ARCANE')
@@ -340,20 +342,6 @@ def enemy_crit(defense, enemy_level, level):
     if level < ENEMY_CRIT_LEVEL:
         return LOW_LEVEL_ENEMY_CRIT
     return max(0.0, 5 - 0.04 * (defense - 5 * enemy_level))
-
-
-def physical_share(armor, attacker_level):
-    """Fraction passing armor. 145 unblocked normal hits on Ghamoo-ra across three logs confirm the 75% cap."""
-    return 1 - min(0.75, armor / (armor + armor_constant(attacker_level)))
-
-
-def armor_constant(attacker_level):
-    """K in armor / (armor + K): 400 + 85 x the attacker's level (5,500 at 60, 5,755 at 63).
-
-    LOG: swings taken from attackers of levels 15 to 47 and white swings dealt at levels 39 to 48 fit it within
-    1%. Above 48 nothing is logged yet; the in-game talent planner's figure against a level 63 attacker (6,294
-    armor for 52.24%) gives K = 5,754, which this formula also gives (5,755)."""
-    return 400 + 85 * attacker_level
 
 
 FLOOR_SHARE = 0.10   # NET_FLOOR for a fight that raised SurvivalRateError: a tenth of incoming damage gets through

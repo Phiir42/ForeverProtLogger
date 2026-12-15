@@ -7,6 +7,7 @@ from types import SimpleNamespace
 import checkout_paths  # noqa: F401  (pipeline/ and model/ on the import path)
 import pull_sim as ps
 import pull_sim_report as report
+import replay_experiment
 import switch_thresholds as st
 from test_pull_sim import ALL, mobs, one, setup
 
@@ -76,7 +77,7 @@ class Policies(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "RotationData.lua"
             path.write_text(text, encoding="utf-8")
-            orders = st.load_orders(path)
+            orders = replay_experiment.load_orders(path)
         self.assertEqual(orders["1 attacker"]["threat"], (("Judgement", "Holy Strike"), False))
         self.assertEqual(orders["1 attacker"]["survival"], (("Holy Shield",), True))
 

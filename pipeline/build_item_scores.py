@@ -4,12 +4,10 @@ import collections
 import hashlib
 import json
 import math
-import os
 from pathlib import Path
 import re
 import statistics
 import sys
-import tempfile
 
 import _paths  # noqa: F401  (model/ on the import path)
 import encounter_scores
@@ -19,6 +17,7 @@ import gear_payload
 import inventory_review
 import item_effects
 import mana_order
+from generated import lua, write_atomic
 import model_modes
 import rotation_observations
 
@@ -725,33 +724,6 @@ def build(data, db, consts, paths=None, formulas=False, extra_bags=(), adjust_fi
                 # the second token each resistance comes with (RESISTANCE<n>_NAME is the one scored)
                 item_stats_twice=[t for t in consts.get("item_stats_ignored") or []
                                   if re.fullmatch(r"ITEM_MOD_[A-Z]+_RESISTANCE_SHORT", t)])
-
-
-def lua(value):
-    """A Lua literal for a string, bool, finite number, dict (keys sorted) or list."""
-    if isinstance(value, str):
-        return '"' + re.sub(r'[\x00-\x1f"\\]', lambda m: "\\" + ("%03d" % ord(m[0]) if ord(m[0]) < 32 else m[0]), value) + '"'
-    if isinstance(value, bool):
-        return "true" if value else "false"
-    if isinstance(value, (int, float)) and math.isfinite(value):
-        return repr(value)
-    if isinstance(value, dict):
-        return "{" + ",\n".join(f"[{lua(k)}]={lua(value[k])}" for k in sorted(value)) + "}"
-    if isinstance(value, list):
-        return "{" + ",\n".join(map(lua, value)) + "}"
-    raise ValueError(f"Cannot encode {type(value).__name__} in a score table")
-
-
-def write_atomic(path, content):
-    """Write content to path with LF line endings through a temporary file in the same folder."""
-    path.parent.mkdir(parents=True, exist_ok=True)
-    temp = tempfile.NamedTemporaryFile("w", encoding="utf-8", newline="\n", dir=path.parent, delete=False)
-    try:
-        with temp:
-            temp.write(content)
-        os.replace(temp.name, path)
-    finally:
-        Path(temp.name).unlink(missing_ok=True)
 
 
 def history_argument(parser):

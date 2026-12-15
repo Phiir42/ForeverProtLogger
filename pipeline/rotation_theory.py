@@ -19,6 +19,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import _paths  # noqa: F401  (model/ on the import path)
+from generated import write_atomic
 import build_item_scores as gear
 import rotation_observations as observations
 from rotation_calibration import calibrate, crusader_bonus
@@ -615,7 +616,7 @@ def main():
     except (ValueError, OSError, KeyError, gear.fe.Stop) as exc:
         parser.exit(2, f"Cannot build the theoretical rotation: {exc!r}\n")
     if args.report:
-        gear.write_atomic(args.report, text)
+        write_atomic(args.report, text)
         print(f"-> {args.report}")
     else:
         print(text)

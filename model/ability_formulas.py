@@ -230,3 +230,17 @@ def assumptions(bases, level, mob_level, hit, coefficients=None, crit=None, expe
     elif "Retribution Aura" in bases or level < learned_level("Retribution Aura"):
         out["RET"] = False      # not learned at this level
     return out, pick
+
+
+def physical_share(armor, attacker_level):
+    """Fraction passing armor. 145 unblocked normal hits on Ghamoo-ra across three logs confirm the 75% cap."""
+    return 1 - min(0.75, armor / (armor + armor_constant(attacker_level)))
+
+
+def armor_constant(attacker_level):
+    """K in armor / (armor + K): 400 + 85 x the attacker's level (5,500 at 60, 5,755 at 63).
+
+    LOG: swings taken from attackers of levels 15 to 47 and white swings dealt at levels 39 to 48 fit it within
+    1%. Above 48 nothing is logged yet; the in-game talent planner's figure against a level 63 attacker (6,294
+    armor for 52.24%) gives K = 5,754, which this formula also gives (5,755)."""
+    return 400 + 85 * attacker_level

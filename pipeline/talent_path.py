@@ -52,6 +52,7 @@ import rotation_theory as rt
 import talent_tree as tt
 from rotation_theory import FURY, GROUND, JUDGE, SHIELD, STRIKE, gear
 from shieldsworn_respec import iron_creed_uptime
+from generated import write_atomic
 
 MAX_LEVEL = 60
 POINTS_PER_ROW = 5
@@ -739,7 +740,7 @@ def main():
     except (ValueError, OSError, KeyError, gear.fe.Stop) as exc:
         parser.exit(2, f"Cannot price the talents: {exc!r}\n")
     if args.report:
-        gear.write_atomic(args.report, text)
+        write_atomic(args.report, text)
         print(f"-> {args.report}")
     else:
         print(text)

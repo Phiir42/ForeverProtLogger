@@ -11,6 +11,27 @@ from pathlib import Path
 import _paths  # noqa: F401
 import fpl_export as fe
 
+# The pull-size bands of RotationData.lua's profiles, by the number of enemies attacking you.
+BANDS = ("1 attacker", "2-4 attackers", "5+ attackers")
+
+
+def load_orders(path):
+    """{band: {objective: (order, keep Holy Shield's mana before Consecration)}} from an installed RotationData.lua."""
+    from slpp import slpp as lua
+    text = Path(path).read_text(encoding="utf-8")
+    data = lua.decode(text[text.index("{"):])
+    out = {}
+    for profile in data["profiles"]:
+        label = profile.get("label")
+        if label not in BANDS:
+            continue
+        plans = data["plans"][label]
+        # Rotation.lua sets reserve_shield on the Survival variant only.
+        out[label] = dict(threat=(tuple(profile["priority"]), False),
+                          **{k: (tuple(plans[k]["priority"]), k == "survival")
+                             for k in ("speed", "sustain", "survival") if k in plans})
+    return out
+
 
 def add_arguments(parser, runs_help):
     """The flags every replay experiment takes. runs_help says what one trial is in that script."""
@@ -45,14 +66,13 @@ def history(path, consts):
 def replay_rows(args, parser, row_for_orders):
     """Rows for every pull of --inputs, or of every log in --logs against --template. row_for_orders(orders) gives
     the script's row_for function for the orders in --rotation-data."""
-    import switch_thresholds as st
     if not args.rotation_data or len(args.rows) != 1:
         parser.error("replaying needs --rotation-data and one --rows file")
     if not args.inputs and not args.template:
         parser.error("--logs needs --template")
     consts, data, db = load_export(args.inputs or args.template, args.sv)
     sessions = history(args.history, consts)
-    row_for = row_for_orders(st.load_orders(args.rotation_data))
+    row_for = row_for_orders(load_orders(args.rotation_data))
     if args.inputs:
         import sim_errors
         return sim_errors.pull_rows(data, db, consts, runs=args.runs, sessions=sessions, row_for=row_for)

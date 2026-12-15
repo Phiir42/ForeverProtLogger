@@ -28,8 +28,8 @@ from pathlib import Path
 import yaml
 
 import _paths  # noqa: F401  (model/ on the import path)
+from generated import write_atomic
 import auction_prices
-import build_item_scores as gear
 import fpl_export as fe
 import model_modes
 
@@ -282,7 +282,7 @@ def main():
     scan = max((r["scan"] for r in table if r["scan"]), default=None)
     text = report(table, level, realm, scan)
     if args.report:
-        gear.write_atomic(args.report, text)
+        write_atomic(args.report, text)
         print(f"-> {args.report}")
     else:
         print(text)

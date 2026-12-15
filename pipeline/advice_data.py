@@ -25,6 +25,7 @@ import consumables as cs
 import fpl_export as fe
 import model_modes
 from rotation_theory import gear
+from generated import lua, write_atomic
 
 SCHEMA = 1
 EVENT_RUNS, EVENT_BEAM = 1, 1     # talent_events settings for the refresh, a build time judgement
@@ -177,7 +178,7 @@ def main():
             plan = new_plan(args.inputs, sv, guid, args.jobs, args.history if events else None,
                             args.rotation if events else None)
             if args.plan:
-                gear.write_atomic(args.plan, json.dumps(plan, indent=1, sort_keys=True) + "\n")
+                write_atomic(args.plan, json.dumps(plan, indent=1, sort_keys=True) + "\n")
             notes.append(f"talent order searched: {len(plan['steps'])} points")
         table["talents"] = talents_table(plan)
     except (ValueError, OSError, KeyError, fe.Stop) as exc:
@@ -193,7 +194,7 @@ def main():
         table["budget"] = args.budget
         notes.append(f"{len(table['consumables'])} consumable groups")
         if args.kept and table["consumables"]:
-            gear.write_atomic(args.kept, json.dumps(dict(schema=SCHEMA, character_guid=guid, level=level,
+            write_atomic(args.kept, json.dumps(dict(schema=SCHEMA, character_guid=guid, level=level,
                                                          budget=args.budget, consumables=table["consumables"]),
                                                     indent=1, sort_keys=True) + "\n")
     except (ValueError, OSError, KeyError, fe.Stop) as exc:
@@ -208,7 +209,7 @@ def main():
             notes.append(f"no consumables ({exc!r})")
     if "talents" not in table and "consumables" not in table:
         parser.exit(2, "Cannot build the advice table: " + "; ".join(notes) + "\n")
-    gear.write_atomic(args.out, "-- Generated locally by pipeline/advice_data.py\nFPLAdvice = " + gear.lua(table) + "\n")
+    write_atomic(args.out, "-- Generated locally by pipeline/advice_data.py\nFPLAdvice = " + lua(table) + "\n")
     print("; ".join(notes))
     print(f"-> {args.out}")
 

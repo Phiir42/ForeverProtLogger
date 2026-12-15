@@ -13,6 +13,7 @@ from collections import Counter, defaultdict
 from datetime import datetime
 
 import _paths  # noqa: F401
+from generated import write_atomic
 import pull_sim as ps
 
 # A kind is called dual wielding, or not, when its misses are this many times likelier under one rate
@@ -231,7 +232,6 @@ def scanned(paths, me, cache_path=None):
             entry = cache["logs"][key] = dict(fingerprint=fingerprint, scan=scan_log(path, me))
         out[key] = entry["scan"]
     if cache_path:
-        from build_item_scores import write_atomic
         write_atomic(cache_path, json.dumps(cache, separators=(",", ":")) + "\n")
     return out
 
@@ -522,7 +522,6 @@ def refresh(consts, root):
     """Scan every combat log (cached in enemy-scan.json) and write enemy-kinds.json and enemy-kinds.md."""
     import json
     import fpl_export as fe
-    from build_item_scores import write_atomic
     guid = consts["character"]["guid"]
     sessions = scanned(fe.find_logs(consts, None, 0, 4102444800), guid, root / "enemy-scan.json")
     rows = unit_rows(sessions)
