@@ -1789,6 +1789,62 @@ Over the newest 160 pulls the model casts 1.12 Renews a pull against the log's 1
 error of lowest health went from -1.3 to +0.3 points. The run-to-run spread of the habit is large: the newest 160
 pulls predicted single runs within 0.02 to 0.84 Renews a pull.
 
+## Health cue thresholds under the survival cost, 15 December 2026
+
+The emergency cue shares (`Emergency.lua`) and the Auto objective's switch shares (`RotationAdvice.lua`) were
+measured on 14 December before the healer's Prayer of Mending and Renew rate were modeled and before advice was
+ranked by one survival cost in the healer's mana (`live_encounters.survival_costs`). Both scripts now report that
+cost per pull for pulls with the healer, as percent of the healer's mana pool.
+
+Replays: the 281 grouped dungeon pulls of the combat logs with COMBATANT_INFO from 1 December to 15 December
+(1, 5, 6 and 8 December and Maraudon; character levels 41 to 50), each log's own sheet and the level 51 spellbook
+of snapshot 206, the installed RotationData.lua of 15 December, the healer of `healer_on`, 20 trials per pull and
+rule (`log_sheet_replays`). Other logs of the period have no COMBATANT_INFO or no grouped pulls.
+
+`defensive_thresholds.py`, with the healer, change per pull against the order alone (± two standard errors; survival
+cost in points of the healer's pool, lowest health in points, damage taken and threat in percent):
+
+| Rule | Survival cost | Lowest health | Damage taken | Threat | Uses /100 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Bulwark 30% | -0.77 ± 0.24 | +0.27 ± 0.11 | -1.4 ± 0.7 | -0.18 ± 0.06 | 4.7 |
+| Bulwark 50% | -3.62 ± 0.60 | +1.11 ± 0.20 | -5.5 ± 1.2 | -0.89 ± 0.17 | 20.7 |
+| Bulwark 70% | -9.33 ± 0.90 | +3.21 ± 0.30 | -15.8 ± 1.8 | -2.65 ± 0.33 | 67.3 |
+| Bulwark 90% | -12.45 ± 0.76 | +4.81 ± 0.37 | -19.0 ± 1.5 | -3.46 ± 0.33 | 96.5 |
+
+Each replayed pull starts with Bulwark ready, so a high share looks better than it plays: Bulwark has a 4 minute
+cooldown and a dungeon pull comes about every minute. `chained()` carries each spell's cooldown between the pulls of
+a log in time order (a pull that finds it cooling down plays as the order alone):
+
+| Rule | Survival cost | Lowest health | Deaths /100 | Damage taken | Threat |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Bulwark 30% | -0.66 | +0.24 | -0.28 | -1.2 | -0.16 |
+| Bulwark 50% | -2.16 | +0.69 | -0.20 | -3.4 | -0.57 |
+| Bulwark 60% | -2.94 | +1.01 | -0.12 | -4.8 | -0.81 |
+| Bulwark 70% | -3.27 | +1.10 | -0.03 | -5.5 | -0.90 |
+| Bulwark 80% | -3.24 | +1.09 | +0.01 | -5.3 | -0.89 |
+| Bulwark 90% | -3.24 | +1.27 | +0.02 | -4.9 | -0.86 |
+| Bulwark 100% | -3.07 | +1.29 | +0.00 | -4.6 | -0.81 |
+| Lay on Hands 20% | -0.37 | +0.10 | -0.20 | 0.0 | +0.44 |
+| Lay on Hands 40% | -1.18 | +0.37 | -0.11 | 0.0 | +0.80 |
+| Divine Shield 30% | -0.72 | +0.25 | -0.35 | -1.5 | -0.59 |
+| Holy Light 50% | -0.20 | -0.05 | +0.07 | +0.8 | -0.65 |
+
+Survival cost is least from 70% to 90%; 70% is the lowest share at that level. With the healer gone, Bulwark at 50%
+and 70% prevent the same deaths (-11.7 ± 3.1 and -11.0 ± 3.0 per 100 pulls). Deaths with the healer differ by less
+than their error (± 0.4 per 100). Change: the Bulwark cue moves from 50% to 70% of maximum health. Lay on Hands
+stays at 20%: it is chosen on deaths with the healer gone, which the healer model does not change, and with the
+healer its 20 minute cooldown spent at 40% buys 0.8 points of survival cost. Divine Shield 30% (only while Lay on
+Hands cools down) and Holy Light 50% (solo) stay.
+
+`switch_thresholds.py` on the same 281 pulls. Switching to Survival under a health share, change per pull against
+never switching: at 50% survival cost -0.06 ± 0.05 and threat +0.21 ± 0.06%; at 65% -0.19 ± 0.08 and +0.65 ± 0.13%;
+always Survival -0.54 ± 0.21 and +2.7 ± 0.5%. The gain comes only from pulls of 5 or more enemies (2-4 and 1 enemy:
+no change beyond the error), where the installed Threat order (Judgement, Swift Judgement, Holy Shield, Seal of Fury,
+Consecration) has no Holy Strike and the Survival order has it. The switch share is not what decides this, so
+`LOW_HEALTH` stays at 50%; the 5+ Threat order is a question for the order picker. Sustain under a share of your
+threat: 0.8 against 0.9, survival cost -0.32 ± 0.18 and -0.34 ± 0.18, so 80% stays. Low health against urgent party
+threat: no difference.
+
 ## Archive index
 
 ### 14 December 2026
