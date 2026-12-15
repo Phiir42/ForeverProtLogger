@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-12-15: Gear plan margins, armor type and 67 more candidates
+
+`gear_plan.py` prints each score's margin and marks cloth, leather and mail (the list's `armor_type`) as loot meant
+for other classes, kept out of the place totals and the upgrade order. `config/candidates/levels_48_60.yaml` marks
+22 mail items and adds 67 items from the same zone pages that the first filter left out; every entry's stats were
+checked against its Forever tooltip.
+
 ## 0.5.109
 
 In a pull on Auto the panel shows the Survival pick under 50% health. The game hides your health in combat, so the objective

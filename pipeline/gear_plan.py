@@ -37,6 +37,11 @@ STAT_SHORT = {"Armor": "armor", "Block value": "block value", "Stamina": "Sta", 
               "Spell power": "SP", "Strength": "Str", "Agility": "Agi", "Intellect": "Int", "Spirit": "Spi",
               "Attack power": "AP"}
 WORN_SET = "worn set"       # every slot of a worn set counts as one slot when a place's best items are added up
+# Armor of a lighter type than plate is loot meant for other classes (Chris, 2026-12-15): the plan lists it with a
+# mark and keeps it out of the place totals and the upgrade order, whatever its score. The list's armor_type comes
+# from each item's Wowhead Forever tooltip; an armor item without it is plate. Cloaks are cloth for every class.
+OFF_TYPE = {"Cloth": "cloth, meant for casters", "Leather": "leather, meant for rogues and druids",
+            "Mail": "mail, meant for hunters and shamans"}
 
 
 def stronger(levels, hit_scale):
@@ -76,6 +81,20 @@ def mean_score(scores, profiles, scenario=None):
             total += value * weight
             pulls += weight
     return total / pulls if pulls else None
+
+
+def mean_margin(scores, profiles):
+    """The score margin (encounter_scores.score_margin: stat value errors measured out of sample and proc rate
+    uncertainty) averaged with the weights mean_score uses. The profiles share their stat value errors, so the
+    margin of the average is taken as the average margin rather than shrunk as if independent."""
+    total = weights = 0.0
+    for i, p in enumerate(profiles, start=1):
+        s = scores.get(i)
+        if s is not None and s.get("margin") is not None:
+            weight = p["enemy_history"]["weight"] if p.get("enemy_history") else p["samples"]
+            total += s["margin"] * weight
+            weights += weight
+    return total / weights if weights else None
 
 
 def stats_text(rec, per_block=None):
@@ -121,6 +140,8 @@ def plan_rows(cache, spec, cands, harder=None, set_slots=()):
             no_stacks=mean_score(entry["scores"], cache["profiles"], "at 0 Stamina stacks"),
             full_stacks=mean_score(entry["scores"], cache["profiles"], "at 20 Stamina stacks"),
             harder=mean_score(hard["scores"], harder["profiles"]) if hard else None,
+            margin=mean_margin(entry["scores"], cache["profiles"]),
+            off_type=OFF_TYPE.get(it.get("armor_type")) if c["equip_loc"] != "INVTYPE_CLOAK" else None,
             stats=stats_text(c, it.get("stats_per_block_damage")), unscored=list(c["unscored"]),
             set_slot=any(s["slot"] in set_slots for s in entry["scores"].values())))
     return rows
@@ -134,6 +155,8 @@ def best_per_slot(rows):
     """{slot: the highest-scoring row that beats the worn item}, with the slots of a worn set counted as one slot."""
     best = {}
     for r in rows:
+        if r.get("off_type"):
+            continue
         key = WORN_SET if r["set_slot"] else r["slot"]
         if r["score"] > 0 and (key not in best or r["score"] > best[key]["score"]):
             best[key] = r
@@ -177,7 +200,7 @@ def progression(rows):
     steps = []
     for slot in SLOT_ORDER + sorted({r["slot"] for r in rows} - set(SLOT_ORDER)):
         best = LISTED
-        for r in sorted((r for r in rows if r["slot"] == slot), key=lambda r: (r["req_level"], -r["score"])):
+        for r in sorted((r for r in rows if r["slot"] == slot and not r.get("off_type")), key=lambda r: (r["req_level"], -r["score"])):
             if r["score"] > best:
                 best = r["score"]
                 steps.append(r)
@@ -190,6 +213,16 @@ def fmt(x):
     if abs(x) < 0.05:
         return "0.0"        # no sign on a score that rounds to zero
     return f"{x:+.0f}" if abs(x) >= 9.95 else f"{x:+.1f}"
+
+
+def scored(row):
+    """A row's score with its margin, for the plan's tables."""
+    m = row.get("margin")
+    return fmt(row["score"]) + (f" ±{m:.0f}" if m is not None and m >= 0.5 else "")
+
+
+def slot_text(row):
+    return row["slot"] + (" †" if row["set_slot"] else "") + (" ‡" if row.get("off_type") else "")
 
 
 def total(x):
@@ -212,7 +245,7 @@ def encounter_upgrades(rows, profiles):
         if not gains:
             continue
         gaps = [p["label"] for p, value in scores if value is None]
-        slot = row["slot"] + (" †" if row["set_slot"] else "")
+        slot = slot_text(row)
         source = ", ".join(filter(None, (row["place"], source_text(row))))
         cells = [row["name"], slot, str(row["req_level"]), fmt(row["score"]), ", ".join(gains),
                  source, ", ".join(gaps) or "—", " ".join(row["unscored"]) or "—"]
@@ -249,6 +282,13 @@ def render(cache, rows, places, source, harder_note=""):
             out.append(f"| {p['label']} | {h.get('pulls', p['samples'])} | {h.get('weight', p['samples']):.1f} |")
     if harder_note:
         out += ["", harder_note]
+    off = sorted({r["off_type"] for r in rows if r.get("off_type") and listed(r)})
+    if any(r.get("margin") for r in rows):
+        out += ["", "A score's ± is its margin: the error of each stat's value measured on runs held out of the fit, "
+            "and the uncertainty of any proc rate. Two items whose scores differ by less than that are a tie."]
+    if off:
+        out += ["", "‡ is armor meant for other classes (" + "; ".join(off) + "). It is listed with its score but "
+                "left out of the place totals and the upgrade order."]
     if mark:
         out += ["", "† replaces a piece of a set you wear. The score is for the first piece replaced: it includes "
                 "the set bonuses that one swap loses, and a second swap loses further bonuses that no row shows. "
@@ -290,7 +330,7 @@ def render(cache, rows, places, source, harder_note=""):
                 + "Stats | Source | Not counted |",
                 "|---|---|---:|---:|---|" + ("---:|" if has_harder else "") + "---|---|---|"]
         for r in s["rows"]:
-            cells = [r["name"], r["slot"] + (" †" if r["set_slot"] else ""), str(r["req_level"]), fmt(r["score"]),
+            cells = [r["name"], slot_text(r), str(r["req_level"]), scored(r),
                      " / ".join(fmt(x) for x in r["by_profile"])]
             if has_harder:
                 cells.append(fmt(r["harder"]))
@@ -302,7 +342,7 @@ def render(cache, rows, places, source, harder_note=""):
             "| Slot | From level | Item | Score | " + ("Harder enemies | " if has_harder else "") + "Where |",
             "|---|---:|---|---:|" + ("---:|" if has_harder else "") + "---|"]
     for r in progression(rows):
-        cells = [r["slot"] + (" †" if r["set_slot"] else ""), str(r["req_level"]), r["name"], fmt(r["score"])]
+        cells = [slot_text(r), str(r["req_level"]), r["name"], scored(r)]
         if has_harder:
             cells.append(fmt(r["harder"]))
         out.append("| " + " | ".join(cells + [f"{r['place']}: {source_text(r)}"]) + " |")
