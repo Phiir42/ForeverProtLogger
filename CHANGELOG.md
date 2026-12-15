@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026-12-15: Shared command line for the replay experiments
+
+`switch_thresholds.py`, `defensive_thresholds.py`, `advice_vs_play.py` and `wisdom_plan.py` read their common flags,
+load the export or logs and write the report through `pipeline/replay_experiment.py`. Flags and output are unchanged.
+
 ## 0.5.110
 
 Saved snapshots share a section with the next snapshot when the two differ only in a spell's cooldown state, an

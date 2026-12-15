@@ -1144,6 +1144,16 @@ puts mana at the end of the November pulls 28% low.
 .\.venv\Scripts\python.exe pipeline\log_sheet_replays.py --template inputs\replay\zf_1209_template.json --sv inputs\sv-pinned\ForeverProtLogger.lua --logs "C:\Program Files (x86)\World of Warcraft\_forever_\Logs\WoWCombatLog-120626_202402.txt" --rows inputs\replay\log-1206.json
 ```
 
+## Replay experiment flags (replay_experiment.py)
+
+`pipeline/replay_experiment.py` is not run on its own. It holds the flags and the loading that
+`switch_thresholds.py`, `defensive_thresholds.py` and `advice_vs_play.py` share. `--rotation-data` is the installed
+RotationData.lua whose orders are played. `--inputs` is a recorded export from `replay_exports.py`, with `--sv` the
+SavedVariables that match it; or `--template`, `--sv` and `--logs` replay combat logs as `log_sheet_replays.py`
+does. Either writes one row per pull to the single `--rows` file, with `--runs` trials per pull (20) and enemy
+profiles from `--history`, the dungeon history. Without `--inputs` or `--logs`, `--rows` takes the row files and the
+report goes to `--out` or the screen.
+
 ## Auto objective switch thresholds (switch_thresholds.py)
 
 `pipeline/switch_thresholds.py` replays recorded pulls with the switches the addon's Auto objective makes
