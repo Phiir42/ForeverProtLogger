@@ -1,5 +1,14 @@
 # Changelog
 
+## 2026-12-14: consumable stacking and durations
+
+- `config/consumables.yaml`: stat elixirs that lasted 30 minutes last 1 hour, and Winterfall Firewater 30 minutes,
+  after the 2026-12-11 hotfix. Elixir groups follow Wowhead's Forever stacking guide: one per stat (strength,
+  agility, attack power, spell power, holy power, intellect, health, armor, mp5).
+- `class_buffs` in that file names stats a class buff in the group already gives. `consumables.py` leaves those
+  stats out of elixirs and scrolls: with Power Word: Fortitude up, Scroll of Stamina has no value and Elixir of
+  Brute Force counts its Strength only.
+
 ## 2026-12-14: the advice against your casts
 
 - `pipeline/advice_vs_play.py` replays recorded pulls with your casts and with the Auto objective's order (same
