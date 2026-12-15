@@ -149,7 +149,7 @@ class EncounterScores(unittest.TestCase):
         self.assertEqual(result["rows"], [])
         self.assertEqual(items["bags"], [])
         self.assertEqual(result["replacements"], {
-            3: dict(delta=0, caveats=["Lost set effect outside score", "Not counted, lost: Test effect"])
+            3: dict(delta=0, survival=0, caveats=["Lost set effect outside score", "Not counted, lost: Test effect"])
         })
 
         worn.update(pieces=4, active=[piece["text"] for piece in pieces[:2]], active_lines=pieces[:2])
@@ -158,6 +158,7 @@ class EncounterScores(unittest.TestCase):
                            swaps={"swap": {"Krol'dok Resolve healing": -15}})
         replacement = result["replacements"][3]
         self.assertAlmostEqual(replacement["delta"], expected["swaps"]["swap"]["value"])
+        self.assertAlmostEqual(replacement["survival"], expected["swaps"]["swap"]["survival"])
         self.assertEqual(replacement["caveats"], ["Not counted, lost: Test effect"])
 
     def test_plain_replacement_accounts_for_lost_hit_as_a_full_swap(self):

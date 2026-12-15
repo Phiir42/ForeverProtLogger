@@ -135,6 +135,31 @@ local WATER_NOTE = "Underwater rows: the score in a fight in water, where this s
 local SLOT_NAMES = { "head", "neck", "shoulder", nil, "chest", "waist", "legs", "feet", "wrist", "hands",
     "ring", "ring", "trinket", "trinket", "back", "main hand", "off hand", "ranged" }
 local HINT = "Hold Shift for details"
+-- Armor of a lighter type than a paladin's, by C_Item.GetItemInfo's subclass for class 4 (armor): loot meant for
+-- other classes, whatever its score (Chris, 2026-12-15). Mail is a paladin's own type below level 40, the level that
+-- gives plate. Cloaks are cloth for every class.
+local OFF_TYPE = {
+    [1] = { "Cloth: meant for casters", 1, 0.35, 0.35 },
+    [2] = { "Leather: meant for rogues and druids", 1, 0.55, 0.25 },
+    [3] = { "Mail: meant for hunters and shamans", 1, 0.82, 0.4, plateLevel = 40 },
+}
+
+-- The off-type warning for a link, or nil. Off with /fpl armor off.
+local function offType(link)
+    local db = ForeverProtLoggerDB
+    if type(db) == "table" and type(db.settings) == "table" and db.settings.armor_warning == false then return nil end
+    if not (C_Item and C_Item.GetItemInfo) then return nil end
+    local ok, _, _, _, _, _, _, _, _, loc, _, _, class, subclass = pcall(C_Item.GetItemInfo, link)
+    if not ok or not plain(class, "number") or not plain(subclass, "number") or class ~= 4 then return nil end
+    if not plain(loc, "string") or loc == "INVTYPE_CLOAK" then return nil end
+    local warn = OFF_TYPE[subclass]
+    if not warn then return nil end
+    if warn.plateLevel then
+        local level = read(UnitLevel, "player")
+        if not plain(level, "number") or level < warn.plateLevel then return nil end
+    end
+    return warn
+end
 
 local function addMessage(tooltip, msg, shift)
     tooltip:AddLine(msg[1], AMBER[1], AMBER[2], AMBER[3], true)
@@ -497,7 +522,12 @@ local function approximate(link, data, cache)
     for i, profile in ipairs(cache.profiles) do
         local best
         local weights, value, counted = profile.weights or {}, 0, false
+        -- The survival part alone, from the survival weights; nil when a part of the comparison has none (weapon
+        -- damage and speed are scored as one blended value).
+        local sw = type(profile.survival_weights) == "table" and profile.survival_weights or nil
+        local surv = sw and 0 or nil
         if item.dps then
+            surv = nil
             local w = profile.weapon
             if w then
                 value = (item.dps - w.dps) * w.per_dps + (item.speed - w.speed) * w.per_second
@@ -507,6 +537,7 @@ local function approximate(link, data, cache)
         for stat, v in pairs(item.stats) do
             if weights[stat] then value, counted = value + v * weights[stat], true
             else item.note("Not counted: " .. stat) end
+            if surv then surv = surv + v * (sw[stat] or 0) end
         end
         for _, slot in ipairs(item.slots) do
             local allowed = counted
@@ -516,7 +547,7 @@ local function approximate(link, data, cache)
                     if other ~= slot and keep and keep.key:match("^item:(%d+):") == item.unique then allowed = false end
                 end
             end
-            local delta, notes, scenarios = value, {}, nil
+            local delta, notes, scenarios, survival = value, {}, nil, surv
             for s = slot, item.twoHand and 17 or slot do
                 local worn = cache.equipped[s]
                 local replacement = profile.replacements and profile.replacements[s]
@@ -525,10 +556,12 @@ local function approximate(link, data, cache)
                 if worn and not hand and not replacement and not worn.simple and removal then
                     delta = delta - removal.value
                     notes = removal.caveats or {}
+                    survival = survival and tonumber(removal.survival) and survival - removal.survival
                 elseif worn and type(worn.stats) == "table" then
                     if replacement then
                         delta = delta + replacement.delta
                         notes, scenarios = replacement.caveats or {}, replacement.scenarios
+                        survival = survival and tonumber(replacement.survival) and survival + replacement.survival
                     elseif not worn.simple then
                         item.note("Not counted: special effects on " .. worn.name)
                     end
@@ -536,12 +569,13 @@ local function approximate(link, data, cache)
                         if not (replacement and stat == "Hit (1%)") then
                             if weights[stat] then delta = delta - v * weights[stat]
                             else item.note("Not counted on equipped gear: " .. stat) end
+                            if survival then survival = survival - v * (sw[stat] or 0) end
                         end
                     end
                 elseif worn then allowed = false end
             end
             if allowed and (not best or delta > best.delta) then
-                best = { delta = delta, slot = slot, caveats = notes, scenarios = scenarios }
+                best = { delta = delta, slot = slot, caveats = notes, scenarios = scenarios, survival = survival }
             end
         end
         scores[i] = best
@@ -656,6 +690,15 @@ local function onItem(tooltip, data)
             end
         end
     end
+    -- The survival part of the value above it: the same comparison with no threat term (Chris, 2026-12-15: show
+    -- survival beside the blended score, so a swap that trades survival for threat or mana is visible).
+    local function survivalLine(value, signed)
+        local v = tonumber(value)
+        if not v or v ~= v or v == math.huge or v == -math.huge then return end
+        local text = math.abs(v) < 0.05 and "0.0" or string.format(signed and "%+.1f" or "%.1f", v)
+        local color = not signed and NEUTRAL or v >= 0.05 and POSITIVE or v <= -0.05 and NEGATIVE or NEUTRAL
+        tooltip:AddDoubleLine("    Survival", text, 0.6, 0.6, 0.6, color[1], color[2], color[3])
+    end
     local function zoneLine()
         if type(cache.zone) == "string" and cache.combat_levels and #cache.combat_levels > 0 then
             return string.format("%s, level %s combat", cache.zone, table.concat(cache.combat_levels, "/"))
@@ -678,6 +721,7 @@ local function onItem(tooltip, data)
                 local label, shade = profileLabel(profile)
                 tooltip:AddDoubleLine(label, math.abs(v) >= 10 and string.format("%.0f", v) or string.format("%.1f", v),
                     shade, shade, shade, 1, 1, 1)
+                survivalLine(row.survival, false)
                 scenarioLines(row.scenarios, v)
             end
             for _, note in ipairs(type(row) == "table" and type(row.caveats) == "table" and row.caveats or {}) do
@@ -784,8 +828,13 @@ local function onItem(tooltip, data)
             tooltip:AddLine(note, AMBER[1], AMBER[2], AMBER[3], true)
         end
     end
+    local warn = offType(link)
+    local function warnLine()
+        if warn then tooltip:AddLine(warn[1], warn[2], warn[3], warn[4], true) end
+    end
     if not scores then
         tooltip:AddLine(scoreHeader, 1, 0.82, 0)
+        warnLine()
         showSets(tooltip, uses, shift)
         if uses and not shift then tooltip:AddLine(HINT, 0.5, 0.5, 0.5) end
         if why then addMessage(tooltip, why, shift)
@@ -803,7 +852,7 @@ local function onItem(tooltip, data)
             and row.delta > -math.huge and row.delta < math.huge then
             local built = not twoHand and cache.equipped[row.slot]
             local name = twoHand and "both hand slots" or built and built.name or "empty slot"
-            local delta, list = row.delta, row.scenarios
+            local delta, list, survival = row.delta, row.scenarios, tonumber(row.survival)
             local link = not twoHand and read(GetInventoryItemLink, "player", row.slot)
             local now = link and itemKey(link)
             local builtKey = built and built.key
@@ -818,10 +867,12 @@ local function onItem(tooltip, data)
                 local wv = type(wornRow) == "table" and tonumber(wornRow.value)
                 if nd and nd == nd and nd > -math.huge and nd < math.huge then
                     delta, name = delta - nd, type(nowItem.name) == "string" and nowItem.name or "worn item"
+                    survival = survival and tonumber(nowRow.survival) and survival - nowRow.survival
                     list = combine(row.scenarios, nowRow.scenarios, -1)
                 elseif wv and wv == wv and wv > -math.huge and wv < math.huge then
                     -- the slot is empty now: add back the value of the item the table was built with
                     delta, name = delta + wv, "empty slot"
+                    survival = survival and tonumber(wornRow.survival) and survival + wornRow.survival
                     list = combine(row.scenarios, wornRow.scenarios, 1)
                 else
                     oldName = oldName and oldName ~= name and "" or name
@@ -829,11 +880,12 @@ local function onItem(tooltip, data)
             end
             if firstName and (firstName ~= name or firstSlot ~= row.slot) then sameName = false end
             firstName, firstSlot = firstName or name, firstSlot or row.slot
-            rows[i] = { delta = delta, scenarios = list, name = name, slot = row.slot }
+            rows[i] = { delta = delta, scenarios = list, name = name, slot = row.slot, survival = survival }
         end
     end
     tooltip:AddDoubleLine(scoreHeader, sameName and firstName and ("vs " .. firstName) or "vs best slot",
         1, 0.82, 0, 0.6, 0.6, 0.6)
+    warnLine()
     outdatedLine()
     if oldName then
         tooltip:AddLine(oldName ~= "" and ("Compared with " .. oldName .. ", worn when the scores were built.")
@@ -850,6 +902,7 @@ local function onItem(tooltip, data)
             else value, color = "0.0", NEUTRAL end
             local label, shade = profileLabel(profile)
             tooltip:AddDoubleLine(label, value, shade, shade, shade, unpack(color))
+            survivalLine(row.survival, true)
             scenarioLines(row.scenarios, row.delta)
             if not sameName then
                 details = true

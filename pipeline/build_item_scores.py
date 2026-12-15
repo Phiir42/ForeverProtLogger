@@ -615,7 +615,11 @@ def build(data, db, consts, paths=None, formulas=False, extra_bags=(), adjust_fi
         # a resistance whose school didn't hit you in this encounter is worth nothing; the tooltip's estimate needs a
         # weight for every stat it meets, the worn item's included
         weights = {**{name: 0.0 for name in model.RES_STAT.values()}, **result["weights"]}
+        survival_weights = result.get("survival_weights")
+        if survival_weights is not None:
+            survival_weights = {**{name: 0.0 for name in model.RES_STAT.values()}, **survival_weights}
         profiles.append(dict(label=label, gear=result["gear"], samples=len(group), weights=weights, replacements=result["replacements"],
+                             **({"survival_weights": survival_weights} if survival_weights is not None else {}),
                              add_auras=phases,
                              aura_effects=effects, blessing_effects=choices,
                              fight=fight, fallback=fallback,
@@ -639,6 +643,7 @@ def build(data, db, consts, paths=None, formulas=False, extra_bags=(), adjust_fi
             if slot in equipped:
                 equipped[slot].setdefault("scores", {})[len(profiles)] = dict(
                     value=worn["value"], caveats=worn["caveats"],
+                    **({"survival": worn["survival"]} if worn.get("survival") is not None else {}),
                     **({"scenarios": worn["scenarios"]} if worn.get("scenarios") else {}))
         for row in result["rows"]:
             r = row["item"]
@@ -649,6 +654,7 @@ def build(data, db, consts, paths=None, formulas=False, extra_bags=(), adjust_fi
             existing = entry["scores"].get(len(profiles))
             if not existing or (row["delta"], -row["slot"]) > (existing["delta"], -existing["slot"]):
                 entry["scores"][len(profiles)] = dict(delta=row["delta"], slot=row["slot"], caveats=row["caveats"],
+                                                      **({"survival": row["survival"]} if row.get("survival") is not None else {}),
                                                       **({"scenarios": row["scenarios"]} if row.get("scenarios") else {}))
     if not profiles and not sets:
         raise ValueError("No encounter has an inventory comparison")
