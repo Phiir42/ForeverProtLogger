@@ -246,8 +246,17 @@ def pull_shape(row, start):
     return shape
 
 
-def summarize(weighted, level):
-    """Per band: the fight shapes to simulate and the enemy the formulas should use."""
+def near_levels(rows):
+    """The (weight, row) pairs whose level weight is within LEVEL_GAP levels of the highest among them."""
+    if not rows:
+        return []
+    floor = max(r.get("level_weight", w) for w, r in rows) * math.exp(-LEVEL_GAP / LEVEL_SCALE)
+    return [(w, r) for w, r in rows if r.get("level_weight", w) >= floor]
+
+
+def summarize(weighted, level, every_pull=None):
+    """Per band: the fight shapes to simulate and the enemy the formulas should use. every_pull True or False
+    overrides where the shapes come from (pipeline/holdout_runs.py compares the two)."""
     out = {}
     for band in BANDS:
         rows = [(w, r) for w, r in weighted if band_of(r) == band]
@@ -255,17 +264,23 @@ def summarize(weighted, level):
         if total < MIN_WEIGHT:
             continue
         start = weighted_median((r["mana"] / r["cap"], w) for w, r in rows if r.get("mana") is not None and r.get("cap"))
-        ordered = sorted(rows, key=lambda x: x[1]["seconds"])
-        shapes, seen, target = [], 0, total / (2 * SHAPES)
+        # Enemies hit harder each level, so the enemy comes only from pulls within LEVEL_GAP levels of the
+        # nearest recorded ones. Fight lengths and sizes use every pull, unless the pulls carry their enemies
+        # (a roster): a shape then plays its own enemies, so it comes from the near pulls too. Held out by run,
+        # shapes from every pull predicted 37 to 39% less damage taken per second than Maraudon's own pulls, and
+        # from the near pulls 16 to 20% less (docs/parser-validation.md, "Whole runs predicted before they were
+        # played").
+        near = near_levels(rows)
+        everywhere = not any("roster" in r for _, r in rows) if every_pull is None else every_pull
+        pool = rows if everywhere else near
+        pool_weight = sum(w for w, _ in pool)
+        ordered = sorted(pool, key=lambda x: x[1]["seconds"])
+        shapes, seen, target = [], 0, pool_weight / (2 * SHAPES)
         for w, r in ordered:          # systematic sample by duration, so each shape stands for equal weight
             seen += w
             while seen >= target and len(shapes) < SHAPES:
                 shapes.append(pull_shape(r, start))
-                target += total / SHAPES
-        # Enemies hit harder each level, so the enemy comes only from pulls within LEVEL_GAP levels of the
-        # nearest recorded ones. Fight lengths and sizes use every pull.
-        floor = max(r.get("level_weight", w) for w, r in rows) * math.exp(-LEVEL_GAP / LEVEL_SCALE)
-        near = [(w, r) for w, r in rows if r.get("level_weight", w) >= floor]
+                target += pool_weight / SHAPES
         swings = [(w, r) for w, r in near if r.get("swings")]
         mob_seconds = sum(w * alive(r) * r["seconds"] for w, r in swings)
         attempts = sum(w * r["swings"] for w, r in swings)

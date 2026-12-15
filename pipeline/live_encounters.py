@@ -413,12 +413,14 @@ def finite_setup(ch, weighted, band):
 
 
 def qualifying_cases(weighted, band, summary, fight, base):
-    """Keep the recorded party damage and the level weight of every complete pull."""
+    """Keep the recorded party damage and the level weight of every complete pull within LEVEL_GAP levels of the
+    nearest (rotation_cumulative.near_levels): each case plays its own enemies, so a far lower one only dilutes
+    the band, as in rotation_cumulative.summarize."""
+    pulls = history.near_levels([(w, p) for w, p in weighted if history.band_of(p) == band])
     return [(weight, healed(gc.dynamic_case(base, fight, history.pull_shape(
             dict(pull, roster=pull["enemies"]), summary["start"]))))
-            for weight, pull in weighted
-            if history.band_of(pull) == band and enemy_health.complete(pull)
-            and enemy_health.reproducible(pull)]
+            for weight, pull in pulls
+            if enemy_health.complete(pull) and enemy_health.reproducible(pull)]
 
 
 BOSS_BAND = "Single boss"
@@ -446,10 +448,42 @@ def boss_checks(ch, weighted, row, mana_value, exorcism):
     return checks
 
 
-def refine(ch, sessions, cumulative):
+def installed_orders(path):
+    """{band: (order, reserve)} of the pack bands in a RotationData.lua the PC built before, or {} without one."""
+    from slpp import slpp as lua
+    try:
+        text = path.read_text(encoding="utf-8")
+        data = lua.decode(text[text.index("{"):])
+    except (OSError, ValueError, AttributeError):
+        return {}
+    profiles = data.get("profiles") if isinstance(data, dict) else None
+    out = {}
+    for profile in profiles if isinstance(profiles, list) else ():
+        if isinstance(profile, dict) and profile.get("label") in gear.PACKS and isinstance(profile.get("priority"), list):
+            out[profile["label"]] = (tuple(profile["priority"]), bool(profile.get("reserve")))
+    return out
+
+
+def incumbent(choice, installed, spells):
+    """The order the comparison starts from and keeps unless a challenger wins both trial batches and the
+    confirmation: the installed order where it is still a valid candidate (stability of the advice; the PC
+    rebuilds the tables at every save), otherwise the timed search's choice. The installed order loses the
+    abilities that rotation_report adds after the choice (Hammer of Wrath, Hammer of Justice)."""
+    if not installed or choice.get("crusader"):
+        return choice
+    order = tuple(n for n in installed[0] if n not in (ps.HAMMER, ps.JUSTICE))
+    if not order or not set(order) <= spells.keys() or (ps.SHIELD in spells and ps.SHIELD not in order):
+        return choice
+    return dict(choice, priority=list(order), reserve=installed[1] and ps.GROUND in order and ps.SHIELD in order,
+                installed=True)
+
+
+def refine(ch, sessions, cumulative, installed=None):
     """Only trash bands with verified multi-session HP and recorded geometry can replace an order. Every pull is
     played with the group healer: a dungeon pull of 2 or more attackers had one in most logs
-    (docs/parser-validation.md)."""
+    (docs/parser-validation.md). `installed` holds the orders of the table built before (installed_orders); each
+    band's comparison starts from its installed order, so the shown order changes only when another one wins on
+    both trial batches and the confirmation."""
     level = ch.char["LEVEL"]
     weighted = history.weigh(sessions, level)
     exorcism = exorcism_spell(ch)
@@ -484,8 +518,10 @@ def refine(ch, sessions, cumulative):
             return [measure(qualifying(), key, cumulative["mana_value"], CONFIRM_RUNS, 2*len(cases)*TRIALS)
                     for key in (initial, selected)]
 
-        checked = compare(cases, row["choice"], cumulative["mana_value"], confirm)
-        checked.update(pulls=summary["pulls"], sessions=summary["sessions"], weight=summary["weight"])
+        start = incumbent(row["choice"], (installed or {}).get(band), base.spells)
+        checked = compare(cases, start, cumulative["mana_value"], confirm)
+        checked.update(pulls=summary["pulls"], sessions=summary["sessions"], weight=summary["weight"],
+                       installed=bool(start.get("installed")))
         if ps.HAMMER in base.spells and not checked["faults"]:
             c = checked["choice"]
             checked["hammer"] = hammer_check(qualifying(), (tuple(c["priority"]), c["reserve"]),
@@ -521,7 +557,8 @@ def choice(row):
 
 def lines(event):
     c = event["choice"]
-    status = "retained the original order" if c == event["original"] else "changed the order or reserve"
+    original = "the installed order" if event.get("installed") else "the original order"
+    status = f"retained {original}" if c == event["original"] else "changed the order or reserve"
     if event["faults"]:
         status = "kept the original after a failed check"
     yield (f"Finite HP comparison {status}. {event['pulls']} pulls across {event['sessions']} sessions, "

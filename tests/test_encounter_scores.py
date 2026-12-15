@@ -78,6 +78,22 @@ class EncounterScores(unittest.TestCase):
         boss = score_profile(m, data, dict(N_MOBS=1, MOB_SPEED=3.2), pulls)
         self.assertNotAlmostEqual(row["delta"], boss["rows"][0]["delta"])
 
+    def test_each_row_carries_the_margin_of_its_stat_changes(self):
+        from encounter_scores import DEFAULT_WEIGHT_ERROR, WEIGHT_ERROR, score_margin, weight_errors
+        errors = weight_errors({"Stamina": 1.0, "Armor": 0.1, "Agility": 2.0, "Fire resistance": 0.0})
+        self.assertEqual(errors, {"Armor": round(0.1 * WEIGHT_ERROR["Armor"], 4),
+                                  "Agility": 2.0 * DEFAULT_WEIGHT_ERROR})
+        self.assertAlmostEqual(score_margin(errors, {"Stamina": 30, "Armor": 100}), round(10 * WEIGHT_ERROR["Armor"], 2))
+        self.assertAlmostEqual(score_margin({}, {"Stamina": 5}, weapon=10), round(10 * WEIGHT_ERROR["Attack power"], 2))
+        data = inputs_file()
+        items = data["items"]
+        items.update(equipped=[item("Worn", "INVTYPE_CLOAK", 15, item_id=101, Stamina=5)],
+                     bags=[item("Armored cape", "INVTYPE_CLOAK", item_id=102, Stamina=5, Armor=60)])
+        result = score_profile(m, data, dict(N_MOBS=2, MOB_SPEED=2.0), [(0.8, 30.0)])
+        row, = result["rows"]
+        self.assertAlmostEqual(row["margin"], round(60 * result["weight_errors"]["Armor"], 2), places=2)
+        self.assertLess(row["margin"], abs(row["delta"]))
+
     def test_dual_slots_retain_both_scores_and_show_unmodeled_effects(self):
         data = inputs_file()
         items = data["items"]
@@ -149,7 +165,7 @@ class EncounterScores(unittest.TestCase):
         self.assertEqual(result["rows"], [])
         self.assertEqual(items["bags"], [])
         self.assertEqual(result["replacements"], {
-            3: dict(delta=0, survival=0, caveats=["Lost set effect outside score", "Not counted, lost: Test effect"])
+            3: dict(delta=0, survival=0, margin=0, caveats=["Lost set effect outside score", "Not counted, lost: Test effect"])
         })
 
         worn.update(pieces=4, active=[piece["text"] for piece in pieces[:2]], active_lines=pieces[:2])

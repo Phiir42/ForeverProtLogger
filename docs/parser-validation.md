@@ -1440,6 +1440,93 @@ Seal of Wisdom returned mana 88 times and Judgement of Wisdom 77 times in the ru
   Judgement 57, Hammer of Justice 28, Cleanse 19, Seal of Wisdom 15, Seal of the Crusader 12, Exorcism 3, Hammer of
   Wrath 1.
 
+## Whole runs predicted before they were played, 15 December 2026
+
+`pipeline/holdout_runs.py` predicts each recorded dungeon run from the evidence that existed before it: the dungeon
+history's earlier sessions, enemy kind profiles fit on earlier logs only, and projections of unrecorded dungeons
+rebuilt from those sessions. Eight at-level runs from five logs were tested: Atal'Byzal and The Drowned City
+(1 December, level 41), Uldaman (5 and 6 December, 44 and 45), Krol'dok Stronghold (6 and 8 December, 46),
+Zul'Farrak (8 December, 47) and Maraudon (14 December, 50). Six of the eight were first visits. Every prediction and
+the run's own pulls were played by `pull_sim` with the sheet of the run's first pull, the installed advice
+(`switch_thresholds.Auto` over RotationData.lua) and the group healer, 40 runs per fight shape with paired seeds.
+Each comparison of a prediction with the run's own pulls holds the simulator and the advice fixed, so it measures
+only what not having seen the run costs. The run's own pulls played again with other seeds give the noise floor.
+
+Three predictions were made for each run. "Every" is the planner as it was: 24 shapes per pull-size band sampled
+from all weighted pulls, each carrying its own enemies. "Level" draws the shapes from the pulls within
+`LEVEL_GAP` (5) levels of the nearest, as `rotation_cumulative.summarize` now does. "Dungeon" uses the run's own
+dungeon: its earlier pulls when it had been run, its catalog projection when not.
+
+Error against the run's own pulls (mean error / mean absolute error, weighted by the run's pulls, bands with 5 or
+more own pulls; lowest health in points of maximum health, the rest relative):
+
+| Source | Band | Runs | Pull length | Threat/s | Dealt/s | Taken/s | Lowest health | Mana spent |
+|---|---|---:|---:|---:|---:|---:|---:|---:|
+| Every | 2-4 | 5 | -1.5 / 6.0% | -0.4 / 4.6% | +0.4 / 3.9% | -43.6 / 43.6% | +11.9 / 11.9 | -2.6 / 14.5% |
+| Every | 5+ | 5 | +4.9 / 16.3% | -0.6 / 3.7% | +0.4 / 3.0% | -39.9 / 39.9% | +11.7 / 11.7 | +15.5 / 27.8% |
+| Level | 2-4 | 5 | +3.3 / 7.3% | +1.7 / 6.1% | +1.4 / 4.7% | -9.2 / 23.0% | +2.6 / 6.9 | +1.4 / 17.3% |
+| Level | 5+ | 5 | +1.7 / 22.7% | -1.3 / 2.5% | -1.0 / 2.1% | -19.0 / 19.0% | +3.9 / 4.8 | +13.0 / 38.9% |
+| Dungeon | 2-4 | 3 | -0.3 / 10.2% | -1.5 / 8.9% | -1.4 / 7.2% | -14.5 / 14.5% | +3.8 / 4.4 | +9.1 / 11.9% |
+| Dungeon | 5+ | 3 | +16.3 / 25.1% | -0.8 / 3.8% | -0.8 / 3.2% | -5.0 / 5.8% | -2.9 / 5.5 | +28.8 / 28.8% |
+| Other seeds | 2-4 | 5 | -0.2 / 0.2% | +0.5 / 0.5% | +0.6 / 0.6% | +0.4 / 0.4% | -0.5 / 0.5 | +0.0 / 0.6% |
+| Other seeds | 5+ | 5 | -0.0 / 0.1% | +0.3 / 0.3% | +0.3 / 0.3% | +0.1 / 0.3% | -0.1 / 0.2 | +0.1 / 0.3% |
+
+Single-enemy and boss bands had one or two runs with 5 own pulls; their errors were larger (level, single boss:
+taken -30%, lowest health +7.2 points, pull length +22%).
+
+The old planner predicted 40 to 44% less damage taken than the runs had, and lowest health 12 points too high,
+with threat and damage dealt within 5%. Its shapes carried the enemies of every weighted pull, and pulls far below
+the character's level kept a large share of the weight: at Maraudon (level 50), runs of Wailing Caverns, Blackfathom
+Deeps and other low dungeons held about 38% of it. Change: `summarize` samples shapes that carry their own enemies
+from the near levels only (`near_levels`). Damage taken came to -9% (2-4) and -19% (5+) mean error. The remaining
+shortfall is on first visits, where the nearest pulls are up to five levels below the run. At Maraudon damage taken
+per second went from -39% to -16% (2-4) and from -37% to -20% (5+); its dungeon projection came within -7% and +1%.
+
+Against the log the advice spends more mana and makes more threat than the casts Chris made (`advice_vs_play.py`),
+so the threat and mana columns of the report's log table compare two ways of playing, not prediction error. The
+simulator's own error against the logs, played with the casts made, is in `sim_errors.py` and the replay sections.
+
+Order picks. On the same shapes each band ranked its Threat order's variants (`live_encounters.variants`) and its
+Sustain and Survival orders by lowest health, then damage taken, then threat (tolerances 2 points and 2%). Agreement
+with the pick made on the run's own pulls, in runs:
+
+| Band | Every | Level | Dungeon | Own pulls, other seeds |
+|---|---:|---:|---:|---:|
+| 5+ | 7 of 7 | 7 of 7 | 4 of 4 | 7 of 7 |
+| 2-4 | 1 of 8 | 2 of 8 | 0 of 5 | 5 of 8 |
+| Single boss | 3 of 7 | 2 of 7 | 1 of 4 | 6 of 7 |
+| 1 attacker | 0 of 4 | 0 of 4 | - | 1 of 4 |
+
+The 2-4 and single-enemy picks change between two seed sets of the same pulls, so the candidates there differ by
+less than the simulator's noise. The difference between a candidate and the Threat order, predicted minus own
+pulls (RMS over 85 candidate-band pairs, seed noise of 1.4%, 2.4% and 0.34 points removed): threat 3.3%, damage
+taken 3.3%, lowest health 0.58 points. Change: a band keeps the order the installed table already shows unless the
+comparison finds a better one on both of its trial batches (`live_encounters.incumbent`). The comparison's own
+tolerance, 8%, is above twice the measured 3.3%.
+
+Stat values. Each band also measured nine stat steps (5 times `stat_steps`) for survival by lowest health, by
+damage taken and for threat. Gear scores are in Stamina equivalents, so the measure is each stat's value divided by
+Stamina's in the same band and run. Error of that ratio, predicted (level) minus own pulls, RMS over 26 band
+samples with the seed noise removed, relative to the RMS of the own-pull value:
+
+| Stat | By lowest health | By damage taken |
+|---|---:|---:|
+| Armor | 0.71 | 0.76 |
+| Block value | 0.45 | 0.48 |
+| Defense | 0.53 | 0.65 |
+| Dodge (1%) | 0.41 | 0.54 |
+| Intellect | 0.86 | 0.81 |
+| Attack power | inside noise | 0.61 |
+| Strength | inside noise | 0.48 |
+| Hit (1%) | inside noise | 0.88 |
+
+Rank correlation of the nine stats with their order on the run's own pulls was 0.85 to 1.0 on 2-4 and 5+ pulls and
+0.4 to 0.75 on single enemies. Change: each gear score carries a margin, the root sum of squares of each changed
+stat's points times its weight times the error above (`encounter_scores.WEIGHT_ERROR`; 0.7 for stats not
+measured, a judgement). A score no larger than its margin shows grey with the margin in the tooltip (addon
+0.5.105). On the Maraudon bags of snapshot 201 (rate model only) every scored swap was larger than its margin: the
+four candidates lost 15 to 72 Stamina equivalents with margins of 1 to 35.
+
 ## Archive index
 
 ### 14 December 2026
