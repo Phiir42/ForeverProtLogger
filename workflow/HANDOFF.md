@@ -8,10 +8,13 @@ See the [shared instructions](../AGENTS.md) for review and test conventions.
 
 ## Current integration, 15 December 2026
 
-Resume in `C:\CharacterExport` on `codex/integration`. OpenAI Codex implemented
-and self-reviewed `8fb095c..c8e26f3` after Claude Code's work through 0.5.92.
-Claude Code pushed these commits to `claude/project-thread-7de3ei` and
-reviewed them. The review found that the boss Hammer of Wrath check
+`master` is the working branch: branch from it and open pull requests against it. `codex/integration` was
+fast-forwarded into it at `604e784`. `C:\CharacterExport` tracks `origin/master` (its local branch keeps the
+name `codex/integration`), and `pipeline/fpl_service.py` there fast-forwards it every 5 minutes, runs the fast
+tests and deploys. Don't pull or deploy there by hand.
+
+OpenAI Codex implemented and self-reviewed `8fb095c..c8e26f3` after Claude Code's work through 0.5.92, and
+Claude Code reviewed it. The review found that the boss Hammer of Wrath check
 decided on one seed: see [Hammer of Wrath after an objective change](../docs/parser-validation.md#hammer-of-wrath-after-an-objective-change-15-december-2026).
 `hammer_check` now uses eight seed blocks and a paired standard error.
 The next refresh removes Hammer of Wrath from the boss orders.
@@ -85,7 +88,7 @@ limits of these observations.
 Earlier notes below include historical snapshots and branches. Verify
 their remaining checks against the current checkout.
 
-- **Swings from behind (Claude Code, branch `claude/swings-from-behind`, 11 Dec).** An enemy outside your front
+- **Swings from behind (Claude Code, PR 78, 11 Dec).** An enemy outside your front
   180 degrees is never dodged, parried or blocked
   ([evidence](../docs/validation/2026-12-08-to-11.md#enemy-swings-from-behind-2026-12-11)). The parser places each swing
   (`incoming_arc`), the export writes `FIGHT.BEHIND` and takes the block bonuses from the talent tooltips, the
@@ -243,21 +246,10 @@ their remaining checks against the current checkout.
 Code; no Codex review. The comparison with the logs is in
 [parser validation](../docs/validation/2026-12-08-to-11.md#pull-simulator-against-the-logs-2026-12-11).
 
-Branch `claude/neutral-attackers` from `0d25031` makes the parser take creatures with the neutral reaction bit
-for enemies ([evidence](../docs/validation/2026-12-08-to-11.md#creatures-with-the-neutral-reaction-bit-2026-12-11)). On the
-PC after it merges:
-
-- Exports in `inputs/` written before it carry no `selection.pull_rules`. Their attacker counts and lengths are
-  read from the log when a script pairs them again, but `FIGHT`, `HS_BLOCK`, `REDOUBT` and `log_summary` in them
-  stay as written, without the Scarabs: a fresh Zul'Farrak export has `N_MOBS` 5 and `MOB_SPEED` 4.19 where the
-  stored ones have 4 and 3.69. The refresh exports each run again, so only files kept by hand are affected.
-- The level 47 character of `fpl_inputs_zulfarrak_2026-12-09.json` (snapshot #2) cannot be exported again, since
-  the pinned SavedVariables hold that snapshot slimmed. Snapshots #3 and #4 are level 47 and whole there.
-- The three tests that read local data were run against a copy of the PC's `inputs/`, pinned SavedVariables and
-  logs: `test_pull_sim` passes, `test_score_pipeline` passes with the new group sizes (4 pulls with 2-4
-  attackers, 9 with 5 or more), `test_rotation_report`'s comparison skips because snapshot #2 is slimmed.
-- The refresh steps were run by hand on both dungeon runs with the staged data: export, `build_item_scores.py`
-  and `rotation_report.py` finish for Wailing Caverns and for Zul'Farrak.
+The parser takes creatures with the neutral reaction bit for enemies (PR 76,
+[evidence](../docs/validation/2026-12-08-to-11.md#creatures-with-the-neutral-reaction-bit-2026-12-11)). The level 47
+character of `fpl_inputs_zulfarrak_2026-12-09.json` (snapshot #2) cannot be exported again, since the pinned
+SavedVariables hold that snapshot slimmed.
 
 Open, in the order they matter for the rotation advice:
 
@@ -290,10 +282,6 @@ Open, in the order they matter for the rotation advice:
    ([parser validation](../docs/validation/2026-12-13.md#simulator-error-by-mechanic-and-group-13-december-2026)).
 8. The model's built-in `HS_BLOCK` and `REDOUBT` are the tooltips' 0.30 and `SPIKE_PER_BLOCK` is pooled with
    hidden blocks; `BEHIND` and `SPIKE_PER_BLOCK` were counted without neutral attackers.
-
-## Rotation display (Claude Code)
-
-On `master`: `addon/ForeverProtLogger/Rotation.lua` with its own SavedVariables `FPLRotationDB`; `rotation_report.py --addon-data`; `deploy.ps1` installs `inputs/RotationData.lua`. Mock tests in `tests/test_rotation_display.py`. Next: after a dungeon run and `/reload`, read `FPLRotationDB.pulls[].reads` to see which in-combat reads Forever allows, and adjust the fallbacks in the [design](../docs/addon-design.md#rotation-display-rotationlua).
 
 ## Local simulator development
 
