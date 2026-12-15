@@ -33,9 +33,22 @@ class Weights(unittest.TestCase):
     def test_named_lifetimes_exclude_missing_deaths_and_weight_by_level(self):
         old = dict(row("Solo", 20), enemies=[dict(name="A", life=3)] * 2)
         new = dict(row("2–4", 47), enemies=[dict(name="A", life=15), dict(name="B", life=None),
-                                          dict(name="C", life=0), dict(name="D", life=31)])
+                                          dict(name="C", life=0), dict(name="D", life=32)])
         self.assertEqual(rc.lifetimes({"a": dict(rows=[old]), "b": dict(rows=[new])}, 49),
-                         {"A": dict(seconds=15, kills=3), "C": dict(seconds=0, kills=1)})
+                         {"A": dict(seconds=15 * rc.ALONE_RATIO, kills=3, alone=0),
+                          "C": dict(seconds=0, kills=1, alone=0)})
+
+    def test_a_kill_alone_sets_the_lifetime_and_a_killing_blow_stands_for_a_missing_death(self):
+        # health_events rows: seconds, critical, amount, overkill (-1 on a hit that does not kill)
+        blow = dict(name="A", life=None, first=1.0, health_events=[[4.0, False, 50, -1], [10.5, False, 80, 3]])
+        alone = dict(row("Solo", 49, seconds=10, mobs=1), enemies=[blow])
+        pack = dict(row("2–4", 49), enemies=[dict(name="A", life=25), dict(name="B", life=20)])
+        self.assertEqual(rc.death_time(blow), 9.5)
+        self.assertIsNone(rc.death_time(dict(blow, health_events=[[4.0, False, 50, -1]])))
+        self.assertIsNone(rc.death_time(dict(blow, health_events=[[4.0, False, 50, 0], [10.5, False, 80, 3]])))
+        self.assertEqual(rc.lifetimes({"a": dict(rows=[alone, pack])}, 49),
+                         {"A": dict(seconds=9.5, kills=2, alone=1), "B": dict(seconds=20 * rc.ALONE_RATIO, kills=1,
+                                                                           alone=0)})
 
     def test_a_later_run_of_a_low_dungeon_is_left_out(self):
         sessions = {"a": dict(rows=[row("5+", 20)] * 3), "b": dict(rows=[row("5+", 45)] * 3),

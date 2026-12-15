@@ -1,5 +1,44 @@
 # parse_combatlog.py vs the stat-weight doc (2026-12-08)
 
+## Crusader opener and enemy lifetimes, 15 December 2026
+
+The addon opens a single elite enemy with Seal of the Crusader when that enemy's lifetime in the rotation table
+is 15 s or more (`R.canCrusade`). The event simulator checked the line on the 99 qualifying single-attacker pulls
+(level 49 weighting, group healer, 16 paired trials each): Seal of the Crusader already up at the pull, then
+Judgement and Seal of Fury ahead of the usual order, against the usual order with Seal of Fury.
+
+| Fight length with Fury | Pulls | Damage taken | Threat | Damage | Lowest health |
+|---|---|---|---|---|---|
+| under 8 s | 44 | +15.6% | -7.0% | -7.0% | -0.25 points |
+| 8 to 12 s | 31 | +9.5% | +0.7% | 0.0% | -0.12 points |
+| 12 to 15 s | 8 | +7.7% | +0.8% | +0.4% | 0.00 points |
+| 15 to 20 s | 10 | -1.4% | +9.4% | +7.5% | +0.50 points |
+| 20 s or more | 6 | -2.6% | +8.1% | +6.5% | +0.63 points |
+
+A second seed with 8 trials gave the same signs in every row. Below 15 s the opener raises damage taken past the
+2% survival tolerance; from 15 s it takes no more damage and adds 8 to 9% threat. The 15 s line stands.
+
+The lifetimes it reads were wrong for single enemies. They were the median life by name over all pulls, and most
+kills are in packs, where the group's damage is split: on the 60 names killed both alone and in packs, the median
+life alone was 0.546 of the median life in packs (weighted median of the per-name ratios). Unscaled, 367 of 439
+names in the table were at 15 s or more, and the pack lifetime put only 20 of those 60 names on the same side of
+15 s as their kills alone. `rotation_cumulative.lifetimes` now uses the kills alone where there are any and the
+pack lifetime times 0.546 otherwise (45 of 60 on the right side); 154 of 465 names are now at 15 s or more.
+
+1,118 of the 1,400 enemies with no death record have a single killing blow (overkill field 0 or more). On the
+3,807 enemies with both, the killing blow came a median 0.017 s before the death (10th to 90th percentile 0.033 to
+0.001 s), so a missing death now takes the killing blow's time. A killing blow up to 1 s after the pull's recorded
+end counts: the two Primordial Behemoths killed alone died 0.15 and 0.43 s after it.
+
+On the same 99 pulls, opening with Crusader where the old table said 15 s or more chose it on 84 pulls: damage
+taken -0.5%, threat +4.2%, damage +2.9% against never. The new table chooses it on 28: damage taken -1.4%,
+threat +5.1%, damage +4.0%. Choosing by each pull's actual length gives -1.5% and +5.0%, so the new table is
+near the best any lifetime rule can do here. These pulls are also in the lifetime sample.
+
+Primordial Behemoth: killed alone in 17.1 and 16.9 s, in packs in 20 to 39 s; its table lifetime is now 16.9 s,
+so a lone Behemoth still opens with Crusader. Krol'dok Brute drops from 24.9 s to 10.8 s (one kill alone) and
+opens with Seal of Fury.
+
 ## Banking mana with Seal of Wisdom, 15 December 2026
 
 Your own use, from the 18 combat logs in the Logs folder (`habit.py`, project files `wisdom-work/`): 41 Seal of
