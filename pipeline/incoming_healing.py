@@ -46,6 +46,12 @@ CAST_MATCH_S = 4.5
 # character's higher levels and two of the three healers seen in December).
 SPLIT = "2026-12-01"
 RUNS = 200
+# hot_chance comes from the newest HOT_RECENT pulls with the healer. The same priest healed nearly every pull, and
+# her heals over time per pull rose from 0.74 (588 pulls before 1 December) to 1.06 (247 pulls, 1 to 13 December)
+# and 1.23 (77 pulls, Maraudon). Predicting each of four later runs from the pulls before it, the newest 160 pulls
+# came closest (mean error 0.45 heals over time per pull, against 0.53 from all earlier pulls and 0.47 to 0.62
+# from the newest 80, 120, 240 or 320; docs/parser-validation.md, "The healer's Renew rate").
+HOT_RECENT = 160
 # Heals that land on the next hit you take instead of after a cast the healer decides on (Healer.mend). They are
 # left out of the direct heals' sizes and thresholds and fitted on their own (mending_samples).
 MENDING = frozenset({"Prayer of Mending"})
@@ -54,7 +60,8 @@ MENDING = frozenset({"Prayer of Mending"})
 # 848 with a healer; 2,427 direct heals, 2,236 matched to their cast start, 699 heals over time; nearly all from
 # priests). Fitted with LOOKBACK and THRESHOLD by `--report ... --validate`; validation in
 # docs/parser-validation.md, "Healing received from the group". Shares are of the character's maximum health
-# and of the healer's mana pool.
+# and of the healer's mana pool. hot_chance is fitted on the newest HOT_RECENT pulls of the logs of 7 November to
+# 15 December 2026 (docs/parser-validation.md, "The healer's Renew rate").
 GROUP_HEALER = ps.Healer(
     start_deficit=(0.0, 0.135, 0.2072, 0.2447, 0.2665, 0.2869, 0.3097, 0.3279, 0.3445, 0.3609, 0.3757, 0.3941,
                    0.413, 0.4313, 0.4527, 0.4748, 0.502, 0.5334, 0.5852, 0.6664, 0.9947),
@@ -63,7 +70,7 @@ GROUP_HEALER = ps.Healer(
     cast=2.505, lookback=3.0,
     hot_deficit=(0.0, 0.038, 0.0741, 0.0952, 0.1107, 0.1228, 0.1372, 0.1504, 0.1572, 0.1683, 0.1825, 0.1909,
                  0.1984, 0.2075, 0.2189, 0.2318, 0.2435, 0.2587, 0.2814, 0.3379, 0.7802),
-    hot=0.145, hot_chance=0.408, heal_mana=0.1032, hot_mana=0.0614,
+    hot=0.145, hot_chance=0.682, heal_mana=0.1032, hot_mana=0.0614,
     # Prayer of Mending, fitted on the 47 pulls with the healer after its first use (164 heals on you, Maraudon,
     # 14 to 15 December 2026; fit with mending_samples and fit_mend_wait). Held out on alternate pulls of those, the
     # lowest health replayed with it came within 1.4 and 0.0 points of the log, against 6.3 and 5.1 points low
@@ -79,10 +86,18 @@ GROUP_HEALER = ps.Healer(
 MENDING_SINCE = "2026-12-15T00:18:20"
 
 
+# GROUP_HEALER.hot_chance is fitted on the newest HOT_RECENT pulls, which begin at HOT_SINCE. On the 752 pulls
+# before them the same fit gives EARLIER_HOT_CHANCE; replays of those pulls use it.
+HOT_SINCE = "2026-12-06T23:59:54"
+EARLIER_HOT_CHANCE = 0.393
+
+
 def healer_on(start):
     """GROUP_HEALER as it was at the pull starting at `start` (ISO local time): without Prayer of Mending before
-    MENDING_SINCE."""
-    return GROUP_HEALER if (start or "") >= MENDING_SINCE else replace(GROUP_HEALER, mend=0.0)
+    MENDING_SINCE, and with EARLIER_HOT_CHANCE before HOT_SINCE."""
+    start = start or ""
+    healer = GROUP_HEALER if start >= MENDING_SINCE else replace(GROUP_HEALER, mend=0.0)
+    return healer if start >= HOT_SINCE else replace(healer, hot_chance=EARLIER_HOT_CHANCE)
 # How the healer's threshold is fitted (Healer). Compared on the pulls before SPLIT, fitted and replayed there
 # (docs/parser-validation.md): thresholds from the missing health when heals land, with the damage of the last
 # 3 s projected over the cast, matched the log's lowest health, healing and healer mana best. A judgement among
@@ -331,16 +346,23 @@ def fit_mend_wait(rows, healer, runs=40):
     return stretched(round((lo + hi) / 2, 3))
 
 
-def fit_hot_chance(rows, healer, runs=40):
+def fit_hot_chance(rows, healer, runs=40, mend_since=None):
     """The hot_chance at which the replayed pulls cast as many heals over time on the character as the log, by
-    bisection (the count rises with the chance)."""
+    bisection (the count rises with the chance). Pulls before mend_since replay without Prayer of Mending."""
     target = sum(logged(r)["hots"] for r in rows if healer_of(r) and r["hp_max"] and r["hits"])
     lo, hi = 0.0, 1.0
     for _ in range(8):
         mid = (lo + hi) / 2
-        got = sum(mean(x["hots"] for x in c["sim"]) for c in validate(rows, replace(healer, hot_chance=mid), runs))
+        got = sum(mean(x["hots"] for x in c["sim"])
+                  for c in validate(rows, replace(healer, hot_chance=mid), runs, mend_since))
         lo, hi = (mid, hi) if got < target else (lo, mid)
     return round((lo + hi) / 2, 3)
+
+
+def recent_rows(rows, n=HOT_RECENT):
+    """The newest n pulls with a healer, by start time (where fit() takes hot_chance from)."""
+    healed = sorted((r for r in rows if healer_of(r) and r["hp_max"] and r["hits"]), key=lambda r: r["start"])
+    return healed[-n:]
 
 
 def fit(rows, lookback=LOOKBACK, threshold=THRESHOLD):
@@ -361,9 +383,16 @@ def fit(rows, lookback=LOOKBACK, threshold=THRESHOLD):
         healer = fit_mend_wait(mending_rows(rows),
                                replace(healer, mend=round(median(m["size"]), 4), mend_first=_quantiles(m["first"]),
                                        mend_gap=_quantiles(m["gap"])))
+    sizes = dict({k: len(v) for k, v in s.items()}, mend=len(m["size"]))
     if healer.hot > 0:
-        healer = replace(healer, hot_chance=fit_hot_chance(rows, healer))
-    return healer, dict({k: len(v) for k, v in s.items()}, mend=len(m["size"]))
+        recent = recent_rows(rows)
+        newest = {id(r) for r in recent}
+        since = min((r["start"] for r in mending_rows(rows)), default=None)
+        sizes.update(hot_since=recent[0]["start"] if recent else None,
+                     earlier_hot_chance=fit_hot_chance([r for r in rows if id(r) not in newest], healer,
+                                                       mend_since=since))
+        healer = replace(healer, hot_chance=fit_hot_chance(recent, healer, mend_since=since))
+    return healer, sizes
 
 
 def logged(row):
@@ -431,13 +460,15 @@ def replay(row, healer, runs=RUNS, seed=0):
     return out
 
 
-def validate(rows, healer, runs=RUNS):
-    """Per pull with a healer: the log's values and the replay's runs."""
+def validate(rows, healer, runs=RUNS, mend_since=None):
+    """Per pull with a healer: the log's values and the replay's runs. Pulls that start before mend_since replay
+    the healer without Prayer of Mending."""
     checked = []
     for n, row in enumerate(rows):
         if not healer_of(row) or not row["hp_max"] or not row["hits"]:
             continue
-        checked.append(dict(band=band(row["n_attackers"]), log=logged(row), sim=replay(row, healer, runs, n * runs),
+        h = replace(healer, mend=0.0) if mend_since and row["start"] < mend_since else healer
+        checked.append(dict(band=band(row["n_attackers"]), log=logged(row), sim=replay(row, h, runs, n * runs),
                             name=row["log"], start=row["start"]))
     return checked
 

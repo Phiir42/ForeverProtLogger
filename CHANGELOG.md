@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-12-15: The healer's Renew rate from the newest pulls
+
+`incoming_healing.GROUP_HEALER.hot_chance` is fitted on the newest 160 pulls with the healer (`HOT_RECENT`,
+`recent_rows`) and is 0.682, up from 0.408 fitted on every pull. Replays of pulls before 7 December use
+`EARLIER_HOT_CHANCE` (0.393) through `healer_on`. `fit` reports both, and `validate` and `fit_hot_chance` take
+`mend_since` so pulls from before Prayer of Mending replay without it.
+
 ## 0.5.108
 
 `config/dungeon_npcs.txt` lists Alcaz Prison's 17 elite creatures from its Wowhead zone page with judged levels, plus
