@@ -160,6 +160,9 @@ def chained(rows, scene, key, trials=CHAIN_TRIALS):
 
 
 def report(rows):
+    """Lines of the defensive threshold report: for each scene (healer gone, as recorded) and band, the change per pull
+    from adding each health-threshold rule to the Threat order, then the same changes when the spell is still cooling
+    down from an earlier pull."""
     yield "# Defensive cooldowns and self-heals by health threshold"
     yield ""
     yield ("Each row adds one rule in front of the installed Threat order: cast the spell on yourself while health "

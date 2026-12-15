@@ -225,6 +225,9 @@ def groups(rows):
 
 
 def report(rows):
+    """Lines of advice-vs-play.md for the replayed rows: outcome by group with the advice pressed after your median
+    wait and at once, the measure that decided each pull, casts per pull against yours and the pulls where the advice
+    did worst on health."""
     yield "# The addon's advice against your recorded casts"
     yield ""
     yield (f"{len(rows)} recorded pulls, each replayed with your casts and with the Auto objective's order, same "

@@ -392,6 +392,9 @@ def validate(records, sessions):
 
 
 def validation_report(result):
+    """Report lines on the live duration forecasts: the 20 newest checks against native pulls, the error change on
+    revised pulls, the offline mana check, opening errors, starting mana plans and the duration calibration per zone
+    and profile."""
     lines = ["", "## Live duration checks", "",
              "Matches require a unique native pull within two seconds of the opening and three seconds of "
              "the observed duration. Enemies are distinct targets across the pull. Older forecasts lack an opening "

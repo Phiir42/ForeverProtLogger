@@ -8,6 +8,20 @@ optional spread by tab targeting, Vengeance, Eye for an Eye, Seal of Command, Re
 Spiritual Focus and Consecrated Ground. `--boss` adds the single boss pulls as a band. The refresh's search is
 unchanged.
 
+## 2026-12-15: Independent pull_sim random streams
+
+Each `pull_sim` random stream takes its seed from a hash of (run seed, stream name, enemy index) in `_stream`. The
+old seeds were linear in the run seed, so runs with neighbouring seeds shared streams: the healer stream of seed s
+was the attack stream of seed s + 1, and `simulate` plays seeds seed, seed + 1, and so on. Every simulated result
+changes by sampling noise; paired comparisons on one seed still meet the same rolls.
+
+## 2026-12-15: Separate seed for item proc rolls
+
+`pull_sim` seeded `rng_items` with the same value as `rng_seal`, so on every seed the item proc rolls drew from the
+Seal of Light, Judgement of Light and Seal of Justice roll sequence. `rng_items` now has its own seed. Simulated
+results for setups with item procs change by the sampling noise of those rolls; setups without item procs are
+unchanged. Long report functions in `pipeline/` and `model/` have docstrings.
+
 ## 0.5.111
 
 Two addon files are split without a change in behavior. `ItemEstimate.lua` holds the item key reader and the score

@@ -384,6 +384,9 @@ def history_report(plans):
 
 
 def describe(plan):
+    """The "Single-target seal decisions" section: the plan's assumptions, the winning plan at each starting mana and
+    fight length, the threat, ending mana and net damage of every plan, and the gear lines. Says so when no single-
+    target model exists."""
     lines = ["", "## Single-target seal decisions", ""]
     if not plan:
         return lines + ["No suitable single-target model available."]

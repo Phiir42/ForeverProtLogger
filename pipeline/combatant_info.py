@@ -25,6 +25,8 @@ def parse_bracketed(text):
     pos = 0
 
     def seq(close):
+        """Read tokens up to the closing bracket close and return the values between commas. A comma with no value
+        before it gives an empty string. Raises ValueError on a closing bracket that does not match."""
         nonlocal pos
         out, due = [], True        # due: a value comes next (an empty one if a comma or the closer follows)
         while pos < len(toks):

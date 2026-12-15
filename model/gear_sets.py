@@ -222,6 +222,9 @@ def best_plan(model, data, inputs, pulls, inventory):
         available.remove("mana")
 
     def evaluate(plans):
+        """Score each plan (a list of swaps) on every sample pull, grouped by the weapon it wields. Returns [(plan,
+        {goal: weighted percent change})] and counts the pulls where healing and absorbs cover all incoming damage
+        under covered_pulls."""
         groups = defaultdict(dict)
         for k, plan in enumerate(plans):
             bonus, _ = set_delta(worn, plan, data, inputs["ASSUMPTIONS"])
@@ -292,6 +295,8 @@ def mana_change(value):
 
 
 def describe(plan, metrics, worn, data, a, has_candidates, samples):
+    """Summary of a plan's metrics for the report and the addon: the percent changes in balanced score, time to death
+    and threat, the pulls with no net damage when any are, the slots swapped and the lines to show."""
     delta, ttd, tps = (metrics.get(key, 0) for key in ("balanced", "survival", "threat"))
     covered = metrics.get("covered_pulls", 0)
     values = dict(delta=delta, survival_pct=ttd)

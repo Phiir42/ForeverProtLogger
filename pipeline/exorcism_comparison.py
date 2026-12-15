@@ -67,6 +67,8 @@ def compare(cases, order, reserve, spell, runs, seed, *, weights=None):
 
 
 def report(ch, sessions, runs, seed):
+    """Markdown report comparing orders with and without Exorcism for each band, at a fixed duration and with enemies
+    that die from damage, from runs paired trials starting at seed."""
     spell = spell_for(ch)
     lines = ["# Exorcism on an eligible target", "",
              f"Level {ch.char['LEVEL']:g}. {ch.spells[ps.EXORCISM]['rank']}. "

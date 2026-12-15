@@ -406,6 +406,8 @@ def fmt(value, kind):
 
 
 def report(runs):
+    """Markdown report of the held-out runs: for each run, the prediction error of each source against the run's own
+    pulls and against the log per band and measure, its rankings, then the summary of errors over all runs."""
     lines = ["# Held-out run predictions", "",
              "Each run predicted from the sessions before it (pipeline/holdout_runs.py). Predicted against the run's "
              "own pulls played the same way (projection error), and against the log.", ""]

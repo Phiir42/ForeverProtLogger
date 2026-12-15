@@ -81,6 +81,9 @@ def regeneration_windows(trace, costs, passive, spirit):
 
 
 def _regeneration_windows(events, costs, passive, spirit):
+    """Yield the intervals between two uncapped mana readings after a paid cast: the mana gained net of the payment and
+    logged gains (residual), the passive and spirit regen expected, and their difference. An interval ends at a change
+    in maximum mana, an overflowing gain or an out-of-order reading."""
     anchor = previous = payment = None
     logged = 0
     for order, reading, cast, gain in events:
@@ -202,6 +205,8 @@ def post_payment_windows(trace, passive, spirit):
 
 
 def post_payment_report(rows):
+    """Report lines comparing the mana recovered after each payment with the modeled regeneration, grouped by time
+    since the payment. Empty when no row has such a window."""
     windows = [w for row in rows for w in row.get("post_payment_windows", ())]
     if not windows:
         return []
@@ -465,6 +470,8 @@ def recovery_replays(pull, comparison, trace, rows):
 
 
 def affordability_lines(entries):
+    """Report lines on the paid instant casts where the native and replayed mana balances disagree about whether the
+    cast was affordable. Empty when nothing was checked."""
     samples = [(i, r["affordability"]) for i, r in entries if r.get("affordability")]
     checked = sum(r["checked"] for _, r in samples)
     if not checked:
@@ -619,6 +626,8 @@ def audit(pull, trace):
 
 
 def describe(rows):
+    """The mana audit section for the rows that have one: per pull, the first balance gap between native readings and
+    the replay, the cast ledger around it and the quiet gains. Empty when no row has an audit."""
     entries = [(i, row["audit"]) for i, row in enumerate(rows, 1) if row.get("audit")]
     if not entries:
         return []

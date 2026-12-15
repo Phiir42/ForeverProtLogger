@@ -525,6 +525,8 @@ def orders(args, to_level=tp.MAX_LEVEL, drop=None, beam=4, end_weight=None, jobs
 
 
 def report(ctx, events, scorer, result, level, title=None, dropped=None):
+    """Markdown talent order report: the bands, the value definition, then for each level the talent taken, the build,
+    its value and per-band cells, and the next best choice at that level."""
     bands = list(events.bands)
     lines = [f"# {title or 'Talent order to level 60 on the event simulator'}", "",
              f"Level {ctx.base.char['LEVEL']:g}, saved build {tp.split(ctx, ctx.saved)}. "

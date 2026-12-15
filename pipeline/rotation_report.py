@@ -507,6 +507,9 @@ def replay_groups(data, db, consts, reference, formulas, matched, groups, paths,
         pulls, states = [], []
 
         def prepare_one(saved, native):
+            """(pull, state) for one matched pull: the native conditions at its start, mana and spell power moved onto
+            the current sheet, and ability values from the logs or the game formulas. Raises ValueError when the native
+            starting mana is missing."""
             trace = traces[saved["log"], saved["index"]]
             cond = rotation_conditions.conditions(trace, saved, native, ref_snap, consts,
                         regen_snapshot=regen_sources.get(saved.get("snapshot")),

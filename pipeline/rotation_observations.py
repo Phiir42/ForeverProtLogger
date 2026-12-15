@@ -335,6 +335,8 @@ class _Pull:
                 self.other_damage[e.dst].append((t, e.src, amount))
 
     def collect(self, e, me, source_hostile, target_hostile, cast, aura, gain, reading, order):
+        """Add event e to this pull's timeline: your health readings and lowest share, absorbs, incoming swings and
+        spells with their sizes, health changes on enemies, heals from the party and your casts, auras and mana."""
         t = _rel(e.ts, self.start)
         events = self.events
         if e.adv and e.adv[pc.A_GUID] == me:
@@ -422,6 +424,8 @@ class _Pull:
         self.landed[e.src, tuple(e.sfx)].append((_rel(e.ts, self.start), order, armor))
 
     def finish(self):
+        """The pull's timeline: matches each incoming swing to its landed copy to read the defender's armor, then
+        returns the events with the targets and the pull's log and index."""
         # Only the landed copy has the defender's armor. Do not guess between duplicate swings.
         for key, hits in self.swings.items():
             matches = defaultdict(list)
@@ -461,6 +465,9 @@ class _Pull:
 
 
 def _native_timelines(path, pulls, me, ranks, rules, tail=0):
+    """Read the combat log at path once and pass each event to the pulls it falls in (with a tail of tail seconds after
+    each pull's end), carrying your casts, auras and mana gains from before each pull as its starting state. Raises
+    ValueError when the log ends before a pull."""
     casts, auras, energizes = deque(), {}, {}
     pending_hammer = None
     last_mana = None
