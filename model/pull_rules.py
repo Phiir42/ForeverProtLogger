@@ -204,6 +204,9 @@ SOURCES = ("white", "seal", "judgement", "holy_strike", "consecration", "holy_sh
 # most of 703 casts. Renew is an instant and takes the healer's global cooldown (tooltip).
 HOT_TICKS, HOT_EVERY = 5, 3.0
 HEALER_GCD = 1.5
+# Seconds from the hit that takes a Prayer of Mending charge to its heal: 0.03 (median of 164 heals on you in
+# Maraudon, 14 December 2026; 10th to 90th percentile 0.017 to 0.043 s).
+MEND_DELAY = 0.03
 
 
 def gcd_scale(char):
@@ -504,6 +507,10 @@ class Healer:
     first. Each threshold is drawn again after the cast it started. The tuples are quantiles at equal steps of
     probability from 0 to 1 (draw_quantile). heal_mana and hot_mana are one cast's share of the healer's mana pool.
     The thresholds are measured with the healer also healing others, so they include that delay.
+    A Prayer of Mending charge (`mend` of your maximum health, 0 for a healer without it) heals you MEND_DELAY
+    seconds after the first hit you take once it is on you. The first charge is on you a draw from `mend_first`
+    seconds after your first hit, each later one a draw from `mend_gap` seconds after the last one healed. Its mana
+    is not counted: one cast heals up to five party members, so the part spent on you cannot be told apart.
     With reference_hp set, `size` and `hot` are shares of that health instead of yours, so a heal stays the same
     amount when your maximum health changes; the thresholds stay shares of yours. Inside one log, missing health at
     a direct heal's landing grows as your maximum health to the power 0.82 +/- 0.14 and the heal as 0.09 +/- 0.06
@@ -519,6 +526,9 @@ class Healer:
     heal_mana: float = 0.0
     hot_mana: float = 0.0
     reference_hp: float | None = None
+    mend: float = 0.0
+    mend_first: tuple = (0.0,)
+    mend_gap: tuple = (0.0,)
 
 
 def draw_quantile(quantiles, rng):
@@ -547,12 +557,20 @@ class HealerState:
         self.casts = dict(heal=0, hot=0)
         self.recent = deque()
         self.recent_sum = 0.0
+        self.mend_ready = None      # second the next Prayer of Mending charge is on you; None before your first hit
+        self.mend_due = False
+        self.mends = 0              # Prayer of Mending heals; not in casts, which count the healer's own casts
 
     def _next_heal(self):
         self.size = draw_quantile(self.h.size, self.rng)
         self.heal_at = draw_quantile(self.h.start_deficit, self.rng)
 
     def took(self, now, amount):
+        if self.h.mend > 0:
+            if self.mend_ready is None:
+                self.mend_ready = now + draw_quantile(self.h.mend_first, self.rng)
+            if now + EPS >= self.mend_ready:
+                self.mend_due = True
         if self.h.lookback > 0:
             self.recent.append((now, amount))
             self.recent_sum += amount
@@ -567,6 +585,15 @@ class HealerState:
         return missing + self.recent_sum / h.lookback * h.cast / self.max_hp
 
     def act(self, now, health):
+        mended = []
+        if self.mend_due:
+            self.mend_due = False
+            self.mend_ready = now + MEND_DELAY + draw_quantile(self.h.mend_gap, self.rng)
+            self.mends += 1
+            mended = [(now + MEND_DELAY, "heal", self.h.mend * self.heal_hp)]
+        return mended + self._decide(now, health)
+
+    def _decide(self, now, health):
         if now + EPS < self.busy:
             return []
         h, missing = self.h, 1 - health / self.max_hp

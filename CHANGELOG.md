@@ -26,6 +26,18 @@ The in-game estimate for items outside the table reads the same effect kinds, us
 constants.yaml. `pipeline/effect_coverage.py` lists which effect lines of worn, bag, bank and candidate items are
 counted, carry no fight value, are read elsewhere, or are not read.
 
+## 2026-12-15: First visits at level and the healer's Prayer of Mending
+
+The planner plays a dungeon-history pull recorded at a lower character level with its enemies lifted to the current
+level: their level raised and their hits grown 4.6% per level (`rotation_cumulative.lifted`, `HIT_PER_LEVEL`,
+`level_shift`). The rate model's enemy hit grows the same way. Held out on 8 runs, damage taken was predicted within
+-4 to +1% on average instead of 10 to 19% low.
+
+The group healer casts Prayer of Mending (`Healer.mend`, `mend_first`, `mend_gap`; `incoming_healing.MENDING`,
+`mending_samples`, `fit_mend_wait`, `healer_on`). Each charge heals 5.8% of your maximum health on the next hit you
+take. Replays of pulls before the healer's first use (Maraudon, 15 December 00:18) leave it out. Held out within
+Maraudon, the replayed lowest health came within 0 to 1.4 points of the log instead of 5 to 6 points low.
+
 ## 0.5.106
 
 Items with "chance when struck" stat buffs, such as Mark of the Chosen ("2%

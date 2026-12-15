@@ -1,4 +1,5 @@
 """The order choice from all recorded pulls, on synthetic history and a hand-built character."""
+import math
 import unittest
 
 import checkout_paths  # noqa: F401
@@ -76,6 +77,26 @@ class Weights(unittest.TestCase):
         every = rc.summarize(weighted, 47, every_pull=True)["2-4 attackers"]
         self.assertEqual({s["seconds"] for s in every["shapes"]}, {10, 40})
         self.assertEqual(rc.near_levels([]), [])
+
+    def test_a_pull_recorded_at_a_lower_level_has_its_enemies_lifted_to_the_current_level(self):
+        enemy = dict(level=44, raw=200, swing_bases=[None, 180], other=[[3.0, 100]], damage=380, peak=200, hp=5000,
+                     kind=dict(hit=210, speed=2.0))
+        rows = [dict(row("2–4", 44, seconds=30, raw=200), roster=[enemy])] * 10
+        weighted = rc.weigh({"a": dict(rows=rows)}, 50)
+        self.assertEqual({r["level_shift"] for _, r in weighted}, {4})
+        summary = rc.summarize(weighted, 50)["2-4 attackers"]
+        grow = math.exp(4 * rc.HIT_PER_LEVEL)
+        self.assertAlmostEqual(summary["fight"]["MOB_RAW_HIT"], 200 * grow)
+        lifted = summary["shapes"][0]["roster"][0]
+        self.assertEqual((lifted["level"], lifted["hp"]), (48, 5000))
+        self.assertAlmostEqual(lifted["raw"], 200 * grow)
+        self.assertEqual(lifted["swing_bases"][0], None)
+        self.assertAlmostEqual(lifted["swing_bases"][1], 180 * grow)
+        self.assertAlmostEqual(lifted["other"][0][1], 100 * grow)
+        self.assertAlmostEqual(lifted["kind"]["hit"], 210 * grow)
+        self.assertEqual(enemy["raw"], 200)                 # the recorded enemy is left as it was
+        at_level = rc.weigh({"a": dict(rows=rows)}, 46)
+        self.assertEqual(rc.summarize(at_level, 46)["2-4 attackers"]["shapes"][0]["roster"][0], enemy)
 
     def test_a_band_with_too_few_pulls_is_absent(self):
         self.assertEqual(rc.summarize(rc.weigh({"a": dict(rows=[row("Solo", 47)] * 2)}, 49), 49), {})
