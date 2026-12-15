@@ -33,6 +33,23 @@ class Shields(unittest.TestCase):
         self.assertEqual(r.paid, 99)
         self.assertAlmostEqual(r.mana_end, start.mana - r.paid + sum(r.mana_gained.values()))
 
+    def test_retribution_answers_isolated_melee_abilities_after_absorption(self):
+        def hit(t, name, school=1):
+            return dict(t=t, name=name, school=school, event="SPELL_DAMAGE", target=MOB)
+
+        hits = [hit(1, "Cleave"), hit(2, "Strike"), hit(3, "Shoot"), hit(4, "Holy Strike", 2),
+                hit(5, "Cleave"), hit(5, "Fire", 4), hit(6, "Strike", 4)]
+        enc = replace(self.enc, mobs=mobs(guid=MOB, swing_times=()),
+                      other_hits=tuple((i, 10) for i in range(1, 7)))
+        checked = report.validation_encounter(dict(incoming_damage=hits), enc)
+        self.assertEqual(checked.melee_specials, ((1, 0), (2, 0), (4, 0)))
+        sheet = setup(values=dict(RET=True, RET_BASE=20, C_RET=0))
+        for enabled, fight, expected in [(True, checked, 40), (False, checked, 0), (True, enc, 0)]:
+            s = replace(sheet, values=dict(sheet.values, RET=enabled))
+            result = one(s, fight, replace(self.start, lf_pool=15, lf_left=10), casts=[])
+            self.assertEqual(result.damage_by_source["ret_aura"], expected)
+            self.assertEqual(result.taken["other"], 45)
+
     def test_priest_shield_pool_at_entry_and_spell_damage_before_absorbs(self):
         shield = (10899, ro.PRIEST_SHIELD, 2)
         lines = [row(1, "SPELL_AURA_APPLIED", ALLY, ME, spell=shield, suffix=("BUFF", 100)),

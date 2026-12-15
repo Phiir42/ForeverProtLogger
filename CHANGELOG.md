@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026-12-15: Retribution Aura against enemy abilities
+
+Historical validation now checks Retribution Aura against isolated damaging melee abilities as well as
+ordinary swings. A fully absorbed hit triggers no retaliation.
+
 ## 0.5.96
 
 Boss matching, lifetime, threat, seal and judgement checks share the target GUID during each panel

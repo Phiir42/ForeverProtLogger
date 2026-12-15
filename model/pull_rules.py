@@ -546,6 +546,8 @@ class Encounter:
     dispellable: tuple = ()
     # Recorded Power Word: Shield grants (pull second, capacity, expiry second). Historical validation only.
     priest_shields: tuple = ()
+    # Isolated hostile melee abilities in other_hits, as (second, enemy index) for historical validation.
+    melee_specials: tuple = ()
 
 
 @dataclass(frozen=True)

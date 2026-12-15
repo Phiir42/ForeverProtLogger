@@ -1,5 +1,28 @@
 # parse_combatlog.py vs the stat-weight doc (2026-12-08)
 
+## Retribution Aura against enemy abilities, 15 December 2026
+
+The simulator treats direct melee attacks that deal damage as eligible to trigger Retribution Aura.
+Physical school alone is insufficient. In the log beginning 14 December at 21:44, none of 29 isolated
+Sonic Bursts or 26 Throws drew a response. The corresponding figures for Strike and Trample were 60 of
+61 and 13 of 13.
+
+I grouped positive direct spell damage by English ability name and damage school. I required no second
+damaging event from the attacker within 100 ms and another aura response outside that window within
+five seconds, as evidence that the aura was active. A response was a hit or miss back at that attacker
+within 100 ms. The time windows and the cutoff of ten observations with 95% responses are judgements.
+In the earlier logs, 15 groups met the cutoff with 1,230 responses in 1,234 events. In the 21:44 log
+these groups drew 79 responses on 80 hits. Unclassified abilities drew 41 on 381, including all 21
+Sinister Strikes. The replay skips timestamps with multiple incoming spells because the spell damage
+at one timestamp is combined. A separate random stream keeps ordinary swing rolls unchanged.
+
+With 200 trials per pull on 1,216 reconstructed pulls, mean absolute aura damage error fell from 46.25
+to 34.67 per pull. The total rose from 471,381 to 490,845 against 509,083 recorded. Mean absolute
+damage dealt error fell from 257.07 to 253.04 and modeled threat error from 558.38 to 543.69.
+Melee damage taken was unchanged. On snapshot 201's 66 Maraudon pulls with 100 trials each, aura
+damage bias fell from −4.6% to −2.4%. Total damage bias rose from +0.5% to +0.8%. This comparison
+uses recorded attackers and does not change the live aura selection.
+
 ## Target GUID reads in the mock, 15 December 2026
 
 In combat with a target, hidden cooldowns, judgement tracking and a seal setup table, 100 direct panel

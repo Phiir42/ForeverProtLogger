@@ -104,6 +104,10 @@ class Pull:
         self.block_value = ((a["SHIELD_BV"] + a["BV_FLAT"]) * t["SHIELD_SPEC"] + c["STR"] / a["STR_PER_BV"]
                             + a["BV_OFFSET"])
         self.ret_on = bool(a["RET"])
+        self.melee_specials = dict(encounter.melee_specials) if self.ret_on and encounter.melee_specials else None
+        if self.melee_specials:
+            # Additional aura rolls must not change the swing rolls in paired trials.
+            self.rng_special_ret = random.Random(seed * 3 + 10)
         self.max_mana = c["MANA"]
         self.base_mps, self.spirit_mps = regen(setup)
         self.refund = a["SS_REFUND"] * self.max_mana
@@ -1401,7 +1405,12 @@ class Pull:
             self._deal(i, a["SPIKE_DMG"] * (1 + HIT_SPREAD["shield_spike"] * (2 * spike_roll - 1)), "shield_spike")
         # Retribution Aura answers only a swing that dealt damage (logs: 663 of 663; 0 of 211 swings that a
         # block or an absorb took whole)
-        if amount > 0 and self.ret_on and ret_roll >= self.tables[i]["ret_miss"]:
+        if amount > 0 and self.ret_on:
+            self._retaliate(i, ret_roll)
+
+    def _retaliate(self, i, roll):
+        if roll >= self.tables[i]["ret_miss"]:
+            a = self.setup.values
             self._deal(i, a["RET_BASE"] + a["C_RET"] * self.sp, "ret_aura")
 
     def _redoubt(self):
@@ -1510,7 +1519,12 @@ class Pull:
                 if when < self.immune_end and not self.immune_physical:
                     self.counts["immune"] += 1
                 elif source is None or self.state[source] == 1:
-                    self._take(self._absorb(amount, when), "other", when)
+                    damage = self._absorb(amount, when)
+                    self._take(damage, "other", when)
+                    if damage > 0 and self.melee_specials and source is None and len(arg) == 2:
+                        attacker = self.melee_specials.get(when)
+                        if attacker is not None:
+                            self._retaliate(attacker, self.rng_special_ret.random())
             elif kind == _MANA:
                 before = self.mana
                 self.mana = min(self.max_mana, max(0.0, self.mana + arg))

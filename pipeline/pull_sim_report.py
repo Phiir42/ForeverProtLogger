@@ -932,6 +932,32 @@ def with_priest_shields(trace, encounter):
     return replace(encounter, priest_shields=tuple(grants), other_hits=tuple(sorted(hits.items())))
 
 
+# Judgement for identifying melee abilities: at least ten isolated direct hits and 95% responses
+# in logs before the Maraudon session. See parser validation for the held-out response counts.
+PHYSICAL_MELEE_SPECIALS = frozenset({
+    "Cleave", "Strike", "Bladestorm", "Mortal Strike", "Arcing Smash", "Shield Bash", "Ravenous Claw",
+    "Wide Slash", "Crusader Strike", "Backstab", "Kick", "Trample", "Ravage", "Pummel",
+})
+
+
+def validation_encounter(trace, encounter):
+    """Retain the attacker for isolated melee abilities without reading the player's aura damage."""
+    encounter = with_priest_shields(trace, encounter)
+    # other_hits combines all spell damage at a timestamp. A second attack can leave
+    # positive damage even if the first was fully absorbed, so skip ambiguous instants.
+    spells = [e for e in trace.get("incoming_damage", ()) if not e["event"].startswith("SWING")]
+    counts = Counter(e["t"] for e in spells)
+    targets = {m.guid: i for i, m in enumerate(encounter.mobs) if m.guid}
+    specials = []
+    for e in spells:
+        if e["event"] != "SPELL_DAMAGE" or counts[e["t"]] != 1 or e.get("target") not in targets:
+            continue
+        if ((e.get("school") == 1 and e.get("name") in PHYSICAL_MELEE_SPECIALS)
+                or (e.get("school") == 2 and e.get("name") == "Holy Strike")):
+            specials.append((e["t"], targets[e["target"]]))
+    return replace(encounter, melee_specials=tuple(specials)) if specials else encounter
+
+
 def with_recorded_swings(trace, encounter):
     """Keep the enemy hit table results fixed for a second pass over the same pull."""
     hidden = hidden_blocks(trace)
@@ -992,7 +1018,7 @@ def validate(data, db, consts, paths, formulas=True, runs=200, seed=0, which="re
             pulls.append(dict(index=saved["index"], log=saved["log"], skipped=row["skipped"]))
             continue
         setup, start, low, reason = replay_health(row, override=(overrides or {}).get("HP"))
-        encounter = with_priest_shields(trace, row["encounter"])
+        encounter = validation_encounter(trace, row["encounter"])
         results = ps.simulate(setup, encounter, start, casts=row["casts"], runs=runs, seed=seed)
         lowest = ps._stats([r.lowest_share for r in results])
         obs = observed(trace, setup)
