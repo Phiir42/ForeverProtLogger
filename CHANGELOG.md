@@ -9,6 +9,13 @@ one arrives. Each run's rows are kept, and the stat errors measured on all of th
 `inputs/auto/weight-errors.json`, which `encounter_scores.measured_errors` reads in place of `WEIGHT_ERROR` for stats
 with 20 or more band samples. `holdout_runs` measures the share of the healer's pool spent on you (`healer`).
 
+## 2026-12-15: Gear plan margins, armor type and 67 more candidates
+
+`gear_plan.py` prints each score's margin and marks cloth, leather and mail (the list's `armor_type`) as loot meant
+for other classes, kept out of the place totals and the upgrade order. `config/candidates/levels_48_60.yaml` marks
+22 mail items and adds 67 items from the same zone pages that the first filter left out; every entry's stats were
+checked against its Forever tooltip.
+
 ## 2026-12-15: Ties between pack orders broken on recorded pulls
 
 When orders are tied on the projected shapes in both trial batches (`live_encounters.tied`: safe on survival and
