@@ -118,3 +118,28 @@ class RecordedWindows(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class BankPlans(unittest.TestCase):
+    """pipeline/wisdom_plan.Bank: Seal of Wisdom and its Judgement under a mana share, then Seal of Fury, or the seal
+    kept while holding."""
+
+    def run_bank(self, hold=None, hold_most=None, n=1, mana=200.0):
+        import wisdom_plan
+        s = replace(wisdom_setup(), char=dict(wisdom_setup().char, MANA=5000.0), seal_seconds=30.0)
+        enc = ps.Encounter(mobs=mobs(n, swing=0.0, leave=60.0), max_seconds=60.0)
+        policy = wisdom_plan.Bank(ps.Priority((ps.FURY, ps.JUDGE, ps.STRIKE)), 0.3, hold, hold_most)
+        r = one(s, enc, ps.Start(mana=mana, seal=ps.FURY), policy=policy)
+        return [c[1] for c in r.casts if c[1] in (ps.WISDOM, ps.FURY, ps.JUDGE)]
+
+    def test_judges_wisdom_then_returns_to_fury(self):
+        casts = self.run_bank()
+        self.assertEqual(casts[:3], [ps.WISDOM, ps.JUDGE, ps.FURY])
+
+    def test_hold_keeps_the_seal_on_one_enemy(self):
+        casts = self.run_bank(hold=1.01, hold_most=1)
+        self.assertEqual(casts[:2], [ps.WISDOM, ps.JUDGE])
+        self.assertNotIn(ps.FURY, casts)
+
+    def test_no_wisdom_above_the_share(self):
+        self.assertNotIn(ps.WISDOM, self.run_bank(mana=4000.0))

@@ -164,6 +164,7 @@ class Pull:
             key = (self.spells[name].family or name) if name in self.spells else name
             self.ready[key] = max(self.ready.get(key, 0.0), left)
         self.seal = start.seal
+        self.seal_lock = False               # set by a policy that keeps the current seal (Priority.wants)
         self.seal_end = (start.seal_left if start.seal_left is not None else setup.seal_seconds) if start.seal else 0.0
         self.shield_end = start.shield_left
         self.shield_charges = ((start.shield_charges if start.shield_charges is not None else setup.shield_charges)
