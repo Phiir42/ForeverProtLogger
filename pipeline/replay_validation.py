@@ -367,6 +367,10 @@ def validation_lines(result, name):
     if excluded:
         lines += ["", "Ending mana uses direct readings in the last second after costs and gains. "
                   "Excluded from ending mana only: " + ", ".join(f"{k} ({v})" for k, v in sorted(excluded.items())) + "."]
+    equipped = sum(p.get("weapon_snapshot") is not None for p in done)
+    if equipped:
+        lines += ["", f"Matched the weapon's base speed and damage range to the saved equipment on {equipped} pulls. "
+                  "With eight or more landed swings, the recorded mean sets the center of that range."]
     buffed = sum(p.get("crit_snapshot") is not None for p in done)
     if buffed:
         lines += ["", f"Recorded melee and Holy crit with Rallying Cry on {buffed} pulls."]

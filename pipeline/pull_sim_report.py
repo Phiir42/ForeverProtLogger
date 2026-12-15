@@ -550,6 +550,25 @@ def recorded_resolve(snapshot, zone, config):
     return None
 
 
+def historical_weapon(setup, sheet, consts):
+    """Use the matched main hand's base speed and damage range before applying pull buffs."""
+    if not sheet:
+        return setup
+    ratings, _ = gear.fe.ratings_table(sheet, consts)
+    weapon = gear.fe.main_hand(sheet, consts, ratings)
+    if not weapon or not weapon.get("speed") or any(weapon.get(k) is None for k in ("min", "max")):
+        return setup
+    # UnitAttackPower's first field excludes buffs. The opening log reading
+    # replaces it in recorded_pull unless Crusader would be counted twice.
+    ap = gear.fe.as_list((sheet.get("stats") or {}).get("UnitAttackPower"))
+    power = gear.fe.saved_num(ap[0]) if ap else None
+    if power is None:
+        power = setup.char["AP"]
+    bonus = power * weapon["speed"] / consts["conversions"]["AP_PER_DPS"]
+    return replace(setup, char=dict(setup.char, AP=power, W_SPEED=weapon["speed"],
+                                    W_MIN=weapon["min"] + bonus, W_MAX=weapon["max"] + bonus))
+
+
 def prepared_pulls(ch, data, db, consts, paths, formulas=True, *, damage_tail=0, dual_wield=(), regen_by_pull=False,
                    historical_build=False):
     """Every recorded pull of the export, ready to simulate: a list of dicts with the matched pair (saved, native),
@@ -560,6 +579,7 @@ def prepared_pulls(ch, data, db, consts, paths, formulas=True, *, damage_tail=0,
     character needs. historical_build checks the preceding snapshot for Krol'dok bonuses and Iron Creed."""
     matched = gear.match_recordings(data, consts, paths)
     snaps = gear.fe.snapshots(db)
+    by_id = {s["id"]: s for s in snaps} if historical_build else {}
     traces = observations.extract_timelines(matched, consts, paths, spellbook_snapshots=[*snaps, ch.snap],
                                             damage_tail=damage_tail)
     addons = {p["id"]: p for p in gear.fe.recorded_pulls(db)}
@@ -588,6 +608,13 @@ def prepared_pulls(ch, data, db, consts, paths, formulas=True, *, damage_tail=0,
         if levels:
             fight["MOB_LVL"] = Counter(levels).most_common(1)[0][0]
         base = event_setup(ch, fight, formulas)
+        if historical_build and saved.get("swing_interval"):
+            # A faster weapon is not haste. Keep the original base speed paired
+            # with the interval when computing the GCD and normalized damage.
+            original = historical_weapon(base, by_id.get(saved.get("snapshot")), consts)
+            if original is not base:
+                row["weapon_snapshot"] = saved["snapshot"]
+                base = original
         # The log's attack power runs a fixed amount above the sheet's (the export's log_attack_power_offset).
         log_ap, offset = (native.get("me_at_start") or {}).get("ap"), (offsets.get(saved["log"]) or {}).get("used")
         setup, encounter, start, casts, notes = recorded_pull(
@@ -720,7 +747,7 @@ def validate(data, db, consts, paths, formulas=True, runs=200, seed=0, which="re
             creature_types=dict(Counter(trace["targets"][m.guid]["creature_type"] for m in encounter.mobs
                                         if trace["targets"].get(m.guid, {}).get("creature_type"))),
             opening_ogre=setup.ogre.stacks if setup.ogre else None, creed_rank=row.get("creed_rank"),
-            crit_snapshot=row.get("crit_snapshot"),
+            crit_snapshot=row.get("crit_snapshot"), weapon_snapshot=row.get("weapon_snapshot"),
             levels=row["levels"], start_mana=start.mana,
             health=dict(maximum=setup.char["HP"], start=start.health, changes=len(setup.hp_changes),
                         exclusion=reason, log_min=low,

@@ -804,6 +804,24 @@ class RecordedPull(unittest.TestCase):
         self.assertEqual(recorded.crusader_ap, 161)
         self.assertEqual(recorded.char["W_MIN"], s.char["W_MIN"])
 
+    def test_an_earlier_faster_weapon_is_not_haste(self):
+        base = setup(char=dict(W_SPEED=2.2, SPEED=2.2))
+        item = dict(slot=16, item_id=123, name="Sword", stats={}, equip_loc="INVTYPE_WEAPON",
+                    tooltip=[dict(l="Sword"), dict(l="25 - 47 Damage", r="Speed 1.90")])
+        sheet = dict(header=dict(level=50), stats=dict(UnitAttackPower=[420, 140, 0]), equipped=[item])
+        cfg = report.gear.fe.load_constants()
+        prior = report.historical_weapon(base, sheet, cfg)
+        self.assertEqual(prior.char["W_SPEED"], 1.9)
+        self.assertEqual(prior.char["W_MIN"], 25 + 57)
+        for speed, scale in ((1.9, 1), (1.9 / 1.15, 1 / 1.15)):
+            recorded, *_ = report.recorded_pull(trace(), CONDITIONS, prior, {}, attack_power=560, swing_seconds=speed)
+            self.assertAlmostEqual(ps.gcd_scale(recorded.char), scale)
+            self.assertAlmostEqual(recorded.char["W_MAX"], 47 + 76)
+        self.assertEqual(base.char["W_SPEED"], 2.2)
+        self.assertIs(report.historical_weapon(base, None, cfg), base)
+        item["tooltip"] = []
+        self.assertIs(report.historical_weapon(base, sheet, cfg), base)
+
     def test_the_pulls_own_white_swings_and_swing_time_replace_the_sheets(self):
         base = setup()
         few, *_ = report.recorded_pull(trace(), CONDITIONS, base, {}, white_bases=[150] * (report.WHITE_SAMPLE - 1))

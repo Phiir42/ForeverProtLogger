@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026-12-15: Equipment changes during historical replays
+
+Validation uses the main hand recorded for each pull to separate weapon
+speed from haste and calculate the weapon contribution to Holy Strike.
+
 ## 2026-12-15: Seal of the Crusader in the event simulator
 
 An active Crusader seal increases melee attack power and shortens the

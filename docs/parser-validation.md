@@ -9,6 +9,23 @@ The latest comparisons appear first. The [archive index](#archive-index) lists e
 - [12 December 2026](validation/2026-12-12.md)
 - [8 to 11 December 2026](validation/2026-12-08-to-11.md)
 
+## Weapon changes during Maraudon, 15 December 2026
+
+All 66 comparable pulls in snapshot 201 had a matched equipment snapshot.
+The Sacrificial Sword was equipped for 57 pulls and the Inventor's Focal
+Sword for nine. They have 1.9 and 2.2 second intervals respectively.
+All 66 had a haste multiplier of 1. Dividing the first weapon's interval
+by the second's base speed incorrectly gave a 1.295 second global cooldown
+instead of 1.5 seconds.
+
+At 100 trials per pull, matching the base speed and damage range reduced
+mean absolute white damage error from 173.88 to 169.25. Holy Strike bias
+fell from −3.09% to +0.38%, but its mean absolute error rose from 39.52
+to 42.83. Total damage error rose from 323.19 to 323.46 per pull. Ending
+mana and incoming melee damage were unchanged. Eight or more landed
+swings still center the damage range on their observed mean. This is
+a replay check and does not establish damage prediction accuracy.
+
 ## Crusader melee, 15 December 2026
 
 The saved tooltips for Seal of the Crusader ranks 1 through 5 grant 35,
