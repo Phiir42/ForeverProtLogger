@@ -7,6 +7,15 @@ for other classes, kept out of the place totals and the upgrade order. `config/c
 22 mail items and adds 67 items from the same zone pages that the first filter left out; every entry's stats were
 checked against its Forever tooltip.
 
+## 2026-12-15: Ties between pack orders broken on recorded pulls
+
+When orders are tied on the projected shapes in both trial batches (`live_encounters.tied`: safe on survival and
+within `TOLERANCE` of the best net threat), `compare` replays them on the band's recorded pulls
+(`recorded_tiebreak`, the qualifying pulls the confirmation uses) with paired seed blocks. A challenger replaces the
+pick when its survival cost is lower by more than two paired standard errors, or when it is not higher by more than
+two and its threat net of mana is higher by more than two. The refresh report lists each tied order's difference.
+The owner chose this rule on 15 December 2026.
+
 ## 0.5.109
 
 In a pull on Auto the panel shows the Survival pick under 50% health. The game hides your health in combat, so the objective
