@@ -1,5 +1,13 @@
 # parse_combatlog.py vs the stat-weight doc (2026-12-08)
 
+## Recorded mana returns in Maraudon, 15 December 2026
+
+With snapshot 201, the ordinary replay rolled Shield Specialization, Seal of Wisdom and Judgement of Wisdom.
+Across 55 direct ending balances, the sum of absolute errors was 9.1% of the 58,270 mana observed. Replaying
+all three sources at their recorded times and net amounts reduced that error to 1,708 mana (2.9%). Pull 52
+accounted for 1,010 of the 1,708. See the [Mana Well check](#mana-well-before-camp-expiration-15-december-2026).
+The fixed replay tests spending and passive income. Gear and rotation comparisons still roll the returns.
+
 ## Mana Well before camp expiration, 15 December 2026
 
 Maraudon snapshots 188 to 190 show Mana Well restoring 29 mana every five seconds. Snapshot 201 lacks Camp

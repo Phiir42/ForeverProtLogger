@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026-12-15: recorded Wisdom returns in the mana diagnostic
+
+The fixed mana check now replays net Wisdom returns alongside Shield Specialization refunds. The ordinary
+replay models each Wisdom effect only when it knows that effect's return amount.
+
 ## 2026-12-15: Mana Well in historical pulls
 
 Replays and rotation reports read the Mana Well tooltip from the pull's regeneration snapshot when it

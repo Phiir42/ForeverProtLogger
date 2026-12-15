@@ -253,6 +253,30 @@ def own_wisdom_windows(trace):
     return tuple(windows)
 
 
+def recorded_mana_events(trace, setup, *, fixed=False):
+    """Logged mana changes the replay must supply. The fixed diagnostic uses every net return."""
+    # Lay on Hands drains the caster before restoring mana to the recipient.
+    # On a self-heal, the log can put the grant before the cast success (SV pull 60).
+    drains = {c["t"] for c in trace["casts"] if c["name"] == LAY_ON_HANDS}
+    # Shield Specialization's refunds are modeled, and so are Wisdom's returns where the setup has their mana. A
+    # Judgement of Wisdom return while none of yours is on an enemy came from another paladin's and stays recorded.
+    modeled_gains = set() if fixed else {"Shield Specialization"}
+    own_judged = ()
+    if not fixed and setup.wisdom_seal_mana:
+        modeled_gains.add(ps.WISDOM)
+    if not fixed and setup.wisdom_judged_mana:
+        own_judged = own_wisdom_windows(trace)
+    mana_events = [(e["t"], e["amount"]) for e in trace["mana_changes"]
+                   if e["name"] not in modeled_gains and e["amount"] > 0
+                   and not (e["name"] == WISDOM_JUDGED and any(a <= e["t"] <= b for a, b in own_judged))
+                   and not (e["name"] == LAY_ON_HANDS and e["t"] in drains)]
+    for when in sorted(drains):
+        mana_events.append((when, -setup.char["MANA"]))
+        mana_events.extend((when, e["amount"]) for e in trace["mana_changes"]
+                           if e["name"] == LAY_ON_HANDS and e["t"] == when and e["amount"] > 0)
+    return tuple(mana_events)
+
+
 def recorded_pull(trace, cond, setup, ids, own_mp5=0.0, attack_power=None, ap_per_dps=14, white_bases=(),
                   swing_seconds=None, behind_share=None, dual_wield=()):
     """(Setup, Encounter, Start, casts, notes) that replay one recorded pull (a rotation_observations timeline and
@@ -396,28 +420,10 @@ def recorded_pull(trace, cond, setup, ids, own_mp5=0.0, attack_power=None, ap_pe
             possible += sum(1 for m in mobs if m.in_ground and m.arrive <= when <= m.leave)
     share = min(1.0, sum(ground_hits.values()) / possible) if possible else 1.0
 
-    # Lay on Hands drains the caster before restoring mana to the recipient.
-    # On a self-heal, the log can put the grant before the cast success (SV pull 60).
-    drains = {c["t"] for c in trace["casts"] if c["name"] == LAY_ON_HANDS}
-    # Shield Specialization's refunds are modeled, and so are Wisdom's returns where the setup has their mana. A
-    # Judgement of Wisdom return while none of yours is on an enemy came from another paladin's and stays recorded.
-    modeled_gains = {"Shield Specialization"}
-    own_judged = ()
-    if setup.wisdom_seal_mana or setup.wisdom_judged_mana:
-        modeled_gains.add(ps.WISDOM)
-        own_judged = own_wisdom_windows(trace)
-    mana_events = [(e["t"], e["amount"]) for e in trace["mana_changes"]
-                   if e["name"] not in modeled_gains and e["amount"] > 0
-                   and not (e["name"] == WISDOM_JUDGED and any(a <= e["t"] <= b for a, b in own_judged))
-                   and not (e["name"] == LAY_ON_HANDS and e["t"] in drains)]
-    for when in sorted(drains):
-        mana_events.append((when, -setup.char["MANA"]))
-        mana_events.extend((when, e["amount"]) for e in trace["mana_changes"]
-                           if e["name"] == LAY_ON_HANDS and e["t"] == when and e["amount"] > 0)
     speed = setup.char["SPEED"]
     encounter = ps.Encounter(mobs=mobs, max_seconds=length,
                              no_melee=_no_melee(sorted(e["t"] for e in trace["melee"]), length, speed),
-                             ground_share=share, mana_events=tuple(mana_events),
+                             ground_share=share, mana_events=recorded_mana_events(trace, setup),
                              self_heals=tuple((h["t"], h["amount"]) for h in recorded_heals(trace)),
                              extra_hits=tuple(e["t"] for e in trace["damage"] if e["name"] in EXTRA_ATTACKS),
                              behind_share=behind_share, other_hits=observations.other_hits(trace))
@@ -952,12 +958,11 @@ def validate(data, db, consts, paths, formulas=True, runs=200, seed=0, which="re
         results = ps.simulate(setup, encounter, start, casts=row["casts"], runs=runs, seed=seed)
         lowest = ps._stats([r.lowest_share for r in results])
         obs = observed(trace, setup)
-        # Isolate costs and passive regeneration by replaying each actual net refund instead of rolling blocks.
-        # This diagnostic cannot rank swaps because those change the blocks and the refund amounts.
-        refunds = tuple((e["t"], e["amount"]) for e in trace["mana_changes"] if e["name"] == "Shield Specialization")
-        fixed = ps.Pull(replace(setup, values=dict(setup.values, SS_REFUND=0)),
-                        replace(encounter, mana_events=encounter.mana_events + refunds), start,
-                        casts=row["casts"], seed=seed).run()
+        # Isolate costs and passive regeneration. Recorded returns cannot rank gear or rotations.
+        fixed_setup = replace(setup, values=dict(setup.values, SS_REFUND=0), wisdom_seal_mana=0,
+                              wisdom_judged_mana=0)
+        fixed_encounter = replace(encounter, mana_events=recorded_mana_events(trace, setup, fixed=True))
+        fixed = ps.Pull(fixed_setup, fixed_encounter, start, casts=row["casts"], seed=seed).run()
         issues = Counter(f"{name}: {re.sub(r'^[0-9]+ mana short$', 'mana short', what)}"
                          for r in results for _, name, what in r.issues)
         pulls.append(dict(
@@ -1129,8 +1134,8 @@ def validation_lines(result, name):
     total = sum(log for _, log in checks)
     if total:
         error = sum(abs(fixed - log) for fixed, log in checks) / total
-        lines += ["", f"With recorded net Shield Specialization refunds, absolute ending mana error is {error:.1%} "
-                  f"across {len(checks)} pulls. This diagnostic holds the refund amounts and times fixed."]
+        lines += ["", f"With recorded net Shield Specialization and Wisdom returns, absolute ending mana error "
+                  f"is {error:.1%} across {len(checks)} pulls. This diagnostic holds return amounts and times fixed."]
     issues = Counter()
     for p in done:
         for k, v in p["issues"].items():
