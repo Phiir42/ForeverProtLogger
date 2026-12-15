@@ -21,6 +21,8 @@ def _observed_durations(p, label):
 
 
 def schedules(row):
+    """(label, casts) cast lists to try for one pull: the recorded casts, the Threat and Reserve orders, and for each
+    of them the last Consecration dropped, all Consecration dropped, or the last one at a lower rank."""
     p = row["pull"]
     seen = set()
     for label, candidate in (("Recorded", p.actual), ("Threat", row["alt"]), ("Reserve", row["reserve"])):
@@ -65,6 +67,9 @@ def _drink_time(ledger, payments, delay, rate, spirit):
 
 
 def transition(path, p, gap, label, casts, first, drink):
+    """The path after playing casts on pull p, starting from path after gap seconds out of combat with regeneration,
+    and drinking at drink of maximum mana per second when the casts would run short. None when the casts cannot be
+    played even after drinking."""
     fight = dict(p.fight)
     durations = _observed_durations(p, label)
     if durations:
@@ -113,6 +118,8 @@ def transition(path, p, gap, label, casts, first, drink):
 
 
 def optimize(segment, drink=.05):
+    """The path through a run of consecutive pulls with the most threat per second of combat and drinking, keeping up
+    to 64 non-dominated paths after each pull."""
     paths = [Path(segment[0][1]["pull"].mana)]
     elapsed = 0
     for index, (_, row, gap) in enumerate(segment):

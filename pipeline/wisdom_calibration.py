@@ -19,6 +19,8 @@ CASTS = {"Judgement", "Swift Judgement", "Consecration", "Hammer of Justice"}
 
 
 def read(path, me, *, ground_casts=None):
+    """From one combat log: (opportunities, mana returns, main-hand item ID or 'unknown'). An opportunity is a white
+    swing, Holy Strike, Consecration tick or Judgement with the Seal or Judgement of Wisdom ranks active on it."""
     active = {}
     ground = None
     hits = []
@@ -151,6 +153,8 @@ def speeds(snaps):
 
 
 def validate(sessions, speed):
+    """Each session's Wisdom trials checked against the rates fitted from the sessions before it: expected returns,
+    their variance, the theoretical and flat-fit values. Returns (the history of all rows, the checks)."""
     history, checks = [], []
     prior_sessions = Counter()
     for date, session in sorted(sessions.items()):
@@ -373,6 +377,8 @@ def load(guid, root=ROOT):
 
 
 def refresh(cfg, snaps, root=ROOT):
+    """Rescan the combat logs that changed, then write wisdom.json and wisdom-validation.md under root and return the
+    state."""
     from build_item_scores import write_atomic
     guid = cfg["character"]["guid"]
     state = load(guid, root)

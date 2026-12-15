@@ -70,6 +70,9 @@ def alternatives(pull, width):
 
 
 def build(data, db, consts, paths=None, reference=None, width=64, forecasts=()):
+    """The performance report's data for an export: each matched pull replayed with the recorded casts and the
+    alternative orders, its mana readings and recovery, the Consecration and Iron Creed checks, and the forecasts
+    saved during play."""
     matched = gear.match_recordings(data, consts, paths)
     gear.saved_character(data, db, consts)
     zone, groups = gear.encounter_groups(matched)

@@ -251,6 +251,9 @@ def _healing_check(trace, setup, fixed, start, casts, runs, seed, results):
 
 
 def swing_check(trace, setup, encounter, start, casts, runs, seed):
+    """Replay a pull with each enemy swing's recorded outcome fixed where the log gives it, and return the means of
+    melee damage taken, blocks, Holy Shield blocks, refunds, Shield Spike and Holy Shield damage, self-healing and
+    Ogre Dominance seconds, with how many outcomes were fixed."""
     fixed = with_recorded_swings(trace, encounter)
     outcomes = [value for m in fixed.mobs for value in m.swing_outcomes]
     results = ps.simulate(setup, fixed, start, casts=casts, runs=runs, seed=seed)
