@@ -633,10 +633,10 @@ local function advise(d, profile, now, mana, urgent)
     local projected = remaining(mana, cap, projectedSpend(variants.speed or profile.variants.speed, seconds, elapsed, record, cap))
     -- The cause of the objective, in words for the panel.
     local cause = "chosen"
-    if urgent then key, cause = "threat", "party threat"
+    if key == "auto" and low then key, cause = "survival", "health under 50%"
+    elseif urgent and key ~= "survival" then key, cause = "threat", "party threat"
     elseif key == "auto" then
-        if low then key, cause = "survival", "health under 50%"
-        elseif p.uncertain or not p.attackers or p.attackers == 0 then key, cause = "threat", "count uncertain"
+        if p.uncertain or not p.attackers or p.attackers == 0 then key, cause = "threat", "count uncertain"
         elseif R.mode == "Save mana" then key, cause = "sustain", "party threat is low"
         elseif solo and projected and projected < reserve then key, cause = "sustain", "mana for the next pull"
         else key, cause = "threat", "default" end
@@ -753,12 +753,12 @@ end
 -- stays on its other objective. The Survival objective's first change is Holy Shield whenever it is ready (R.pick's
 -- forced cast), so the panel draws Holy Shield over the Next icon through a step curve on UnitHealthPercent: it shows
 -- only under LOW_HEALTH, read by the client as for the emergency cues. Nil when Survival would pick nothing else:
--- health readable, objective chosen in settings, urgent party threat (which outranks low health in advise), Holy
+-- health readable, objective chosen in settings, Holy
 -- Shield already the pick, up, cooling down or unaffordable. The Survival order's other differences stay unshown.
 function R.survivalCover(pick, d, now)
     local p = R.pull
     if not p or not p.healthHidden or pick == SHIELD or R.objective == "survival" then return end
-    if (settings().objective or "auto") ~= "auto" or R.mode == "Build threat" or R.mode == "Recover threat" then return end
+    if (settings().objective or "auto") ~= "auto" then return end
     local shield = d.spells[SHIELD]
     if not shield or (R.casts.shield and R.casts.shield > now) or onCooldown(SHIELD, shield, now) then return end
     if usable(shield) == false then return end
@@ -866,7 +866,7 @@ function R.pick(profile, d, now)
         R.reason = "Target nearly dead, save mana"
         return
     end
-    if pkUrgent then
+    if pkUrgent and forced ~= SHIELD then
         pkDesired = FURY
         if pkSeal == FURY then
             for _, name in ipairs(JUDGEMENTS) do

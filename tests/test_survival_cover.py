@@ -79,6 +79,14 @@ class SurvivalCover(Base):
         self.assertEqual(ui.coverSub.GetText(ui.coverSub), "Survival   health under 50%")
         self.assertEqual(self.health(0.6), 0)
 
+    def test_hidden_health_cover_stays_available_during_threat_recovery(self):
+        g = self.pull()
+        g.lua.execute('Mock.addon.rotation.R.pressure = function() return "Recover threat" end')
+        self.assertEqual(self.draw().survival, "Holy Shield")
+        self.assertEqual(g.ns.rotation.R.mode, "Recover threat")
+        self.assertEqual(self.health(0.49), 1)
+        self.assertEqual(self.health(0.50), 0)
+
     def test_no_cover_when_health_is_readable_or_shield_is_up(self):
         g = self.pull()
         g.lua.execute("hiddenHealth = false")
