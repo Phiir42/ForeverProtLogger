@@ -15,11 +15,12 @@ PRIEST_SHIELD = "Power Word: Shield"
 
 CORE = ("Holy Strike", "Holy Shield", "Consecration", "Seal of Fury",
         "Seal of the Crusader", "Judgement", "Swift Judgement")
-AURA_NAMES = {PRIEST_SHIELD, "Holy Shield", "Redoubt", "Reckoning", "Light's Fury", "Righteous Fury", "Iron Creed",
+AURA_NAMES = {"Shieldsworn", PRIEST_SHIELD, "Holy Shield", "Redoubt", "Reckoning", "Light's Fury", "Righteous Fury", "Iron Creed",
               "Judgement of the Crusader", "Judgement of Wisdom", "Judgement of Fury",
               "Templar's Bulwark", "Forbearance", "Retribution Aura", "Devotion Aura", "Ogre Dominance"}
 # Six of seven Power Word: Shield removals with capacity left were at 30 s (parser validation).
-AURA_DURATIONS = {PRIEST_SHIELD: 30, "Light's Fury": 10, "Judgement of the Crusader": 40, "Judgement of Wisdom": 40, "Redoubt": 10,
+AURA_DURATIONS = {"Shieldsworn": 6, PRIEST_SHIELD: 30,
+                  "Light's Fury": 10, "Judgement of the Crusader": 40, "Judgement of Wisdom": 40, "Redoubt": 10,
                   "Templar's Bulwark": 8, "Forbearance": 50, "Iron Creed": 6, "Ogre Dominance": 30}
 AURA_EVENTS = {"SPELL_AURA_APPLIED", "SPELL_AURA_REFRESH", "SPELL_AURA_APPLIED_DOSE",
                "SPELL_AURA_REMOVED_DOSE", "SPELL_AURA_REMOVED"}
@@ -201,6 +202,38 @@ def other_hits(trace):
         if not row["melee"]:
             hits[row["t"]] += row["amount"]
     return tuple(sorted((t, amount) for t, amount in hits.items() if amount > 0))
+
+
+def split_magic_hits(trace):
+    """Separate direct magic from the recorded net stream. Rebuild damage before block exactly once."""
+    rest = Counter(dict(other_hits(trace)))
+    spells = defaultdict(list)
+    own = Counter()
+    for hit in trace["incoming_damage"]:
+        if hit["event"].startswith("SWING"):
+            continue
+        spells[hit["t"], hit.get("target")].append(hit)
+    for row in trace.get("absorbs", ()):
+        if not row["melee"]:
+            own[row["t"], row.get("target")] += row["amount"]
+    magic = defaultdict(list)
+    for (when, target), hits in spells.items():
+        absorbed = own[when, target]
+        # The absorb record identifies the attacker, but not which of its simultaneous spells it stopped.
+        if absorbed and len(hits) != 1:
+            continue
+        for hit in hits:
+            if hit["event"] not in ("SPELL_DAMAGE", "SPELL_MISSED") or not target:
+                continue
+            school = hit.get("school")
+            if not school or int(school) & 1 or hit.get("miss_type") not in (None, "BLOCK", "ABSORB"):
+                continue
+            net = absorbed + (0 if hit.get("miss_type") else hit["amount"])
+            block = hit["amount"] if hit.get("miss_type") == "BLOCK" else hit.get("blocked") or 0
+            if net + block > 0:
+                rest[when] -= net
+                magic[target].append((when, net + block))
+    return tuple(sorted((t, a) for t, a in rest.items() if a > 0)), magic
 
 
 def fury_grants(trace):
@@ -414,6 +447,8 @@ class _Pull:
             events["damage"].append(hit)
         if damage and e.dst == me and source_hostile:
             hit = dict(_damage(e, e.src, t), order=order)
+            if e.ev in ("SPELL_DAMAGE", "SPELL_MISSED") and not hit.get("school"):
+                hit["school"] = e.school
             if e.ev not in SWING_EVENTS and ogre_contact(e):
                 hit["ogre_contact"] = True
             events["incoming_damage"].append(hit)

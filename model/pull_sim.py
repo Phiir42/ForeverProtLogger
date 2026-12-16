@@ -36,7 +36,7 @@ from pull_attacks import YourAttacks
 from pull_events import (
     _ARRIVE, _LEAVE, _DIE, _MOB_SWING, _SWING, _TICK, _WAKE, _CAST, _MANA, _MOVE, _EXTRA, _OTHER, _END, _HEAL, _TARGET,
     _FINISH, _HEALER, _FURY_CHANGE, _SELF_HEAL, _MAX_HEALTH, _SPECIAL_BLOCK, _SPECIAL_CONTACT, _PRIEST_SHIELD,
-    _SPECIAL_REDOUBT,
+    _SPECIAL_REDOUBT, _MAGIC,
 )
 from pull_incoming import EnemyActions
 from pull_init import PullInit, _stream  # noqa: F401  (tests read pull_sim._stream)
@@ -468,16 +468,11 @@ class Pull(PullInit, YourAttacks, EnemyActions):
         elif name in SEALS:
             self._set_seal(name, now)
         elif name in JUDGEMENTS:
-            if self.seal is not None and self.seal_end > now + EPS:
-                i = target if target is not None and self.state[target] == 1 else self._judge_target()
-                seal = self.seal
-                if i is not None and self._judge(i) and name == JUDGE and self.setup.judgement_return[0]:
-                    chance, share = self.setup.judgement_return
-                    if self.rng_talent.random() < chance and seal in self.spells:
-                        self._gain(share * self.spells[seal].cost, "talent")
-            elif forced:
-                self.issues.append((now, name, "no active seal"))
+            self._cast_judgement(name, target, now, forced)
         elif name == STRIKE:
+            # All eight dodged or parried Holy Strikes in Alcaz still applied or refreshed the buff.
+            if self.setup.shieldsworn:
+                self.spell_block_end = now + self.setup.spell_block_seconds
             i = target if target is not None and self.state[target] == 1 else self._melee_target()
             if i is not None:
                 self._strike(i)
@@ -497,6 +492,17 @@ class Pull(PullInit, YourAttacks, EnemyActions):
             self._push(now + self.setup.ground_interval, _TICK, self.ground_ver)
             self._push(now + self.setup.ground_ticks * self.setup.ground_interval + 1e-6, _WAKE, "ground")
         return True
+
+    def _cast_judgement(self, name, target, now, forced):
+        if self.seal is not None and self.seal_end > now + EPS:
+            i = target if target is not None and self.state[target] == 1 else self._judge_target()
+            seal = self.seal
+            if i is not None and self._judge(i) and name == JUDGE and self.setup.judgement_return[0]:
+                chance, share = self.setup.judgement_return
+                if self.rng_talent.random() < chance and seal in self.spells:
+                    self._gain(share * self.spells[seal].cost, "talent")
+        elif forced:
+            self.issues.append((now, name, "no active seal"))
 
     def _forced_issues(self, name, spell, family, now):
         """Record what a replayed cast of name breaks: Forbearance, the global cooldown, its cooldown or mana."""
@@ -656,14 +662,14 @@ class Pull(PullInit, YourAttacks, EnemyActions):
             elif kind == _FINISH:
                 if self.casting is not None and arg == self.casting[2]:
                     self._finish()
-            elif kind == _OTHER:
+            elif kind in (_MAGIC, _OTHER):
                 source = arg[0]
                 if source is not None and self._held(source, when, kind, arg):
                     continue
-                # For a sourced hit the third field is accumulated stun delay in seconds.
-                if source is None and len(arg) > 2 and arg[2] in self.dispelled:
-                    continue
-                self._other_damage(arg, when)
+                if kind == _MAGIC:
+                    self._magic_hit(*arg[:3])
+                elif source is not None or len(arg) == 2 or arg[2] not in self.dispelled:
+                    self._other_damage(arg, when)
             elif kind == _MANA:
                 before = self.mana
                 self.mana = min(self.max_mana, max(0.0, self.mana + arg))

@@ -433,6 +433,7 @@ class Setup:
     # gives back (Sanctified Judgement).
     strike_damage: float = 1.0
     shieldsworn: bool = False
+    spell_block_seconds: float = 6.0  # Shieldsworn tooltip, buff 1328551 on all 168 Alcaz Holy Strikes
     shared_strike_refund: bool = False  # optional sensitivity test contrary to the saved Shieldsworn text
     judgement_return: tuple = (0.0, 0.0)
     # vindication: (chance per landed melee attack, enemy attack power taken off, seconds, spread). With spread your
@@ -543,6 +544,8 @@ class Mob:
     wisdom_left: float = 0.0  # seconds your Judgement of Wisdom on it has left when the pull opens
     swing_school: int = 1  # combat log damage mask, physical unless a recorded school is known
 
+    magic_hits: tuple = ()  # (second, direct magic damage before block and personal absorbs)
+
     @property
     def physical_swing(self):
         return bool(self.swing_school & 1)
@@ -635,6 +638,7 @@ class Start:
     health: float | None = None   # your health when the pull opens; None is full
     redoubt_left: float = 0.0
     redoubt_charges: int | None = None
+    spell_block_left: float = 0.0
 
 
 @dataclass

@@ -518,6 +518,7 @@ def _replay_start(trace, cond, setup, ids, modeled, last_ground):
         bulwark_pool=bulwark.get("pool") or 0, bulwark_left=bulwark.get("remaining") or 0,
         forbearance_left=auras.get("Forbearance", {}).get("remaining") or 0,
         mana=cond["start_mana"], seal=seal, seal_left=(auras.get(seal) or {}).get("remaining"),
+        spell_block_left=(auras.get("Shieldsworn") or {}).get("remaining") or 0.,
         shield_left=shield.get("remaining") or 0.0, shield_charges=shield.get("charges"),
         redoubt_left=redoubt.get("remaining") or 0.0, redoubt_charges=redoubt.get("charges"),
         cooldowns={n: left for n, left in carry["cooldowns"].items() if n in modeled},
@@ -595,6 +596,20 @@ def _historical_build(row, setup, encounter, base, trace, saved, addon_pulls, sn
     return setup, encounter
 
 
+def with_spell_blocks(encounter, trace):
+    """Keep unattributed damage in the original stream, including hits from absent or unknown sources."""
+    targets = {m.guid for m in encounter.mobs if m.guid}
+    if not targets:
+        return encounter
+    own = {k: [e for e in trace.get(k, ()) if e.get("target") in targets] for k in ("incoming_damage", "absorbs")}
+    other, magic = observations.split_magic_hits(own)
+    amounts = Counter(dict(encounter.other_hits))
+    amounts.subtract(dict(observations.other_hits(own)))
+    amounts.update(dict(other))
+    mobs = tuple(replace(m, magic_hits=tuple(magic.get(m.guid, ()))) for m in encounter.mobs)
+    return replace(encounter, mobs=mobs, other_hits=tuple(sorted((t, a) for t, a in amounts.items() if a > 0)))
+
+
 def projected_resources(cond, current, original):
     """Retain the observed mana deficit and temporary spell power when changing sheets."""
     out = dict(cond)
@@ -668,6 +683,9 @@ def prepared_pulls(ch, data, db, consts, paths, formulas=True, *, damage_tail=0,
         if historical_build:
             setup, encounter = _historical_build(row, setup, encounter, base, trace, saved, addon_pulls, snaps,
                                                  data, ch, consts, formulas)
+        elif setup.shieldsworn:
+            # Historical validation uses observed block responses and net spells. Alternatives roll them.
+            encounter = with_spell_blocks(encounter, trace)
         if trace["start"] >= FURY_TUNING:
             mobs = []
             for mob in encounter.mobs:

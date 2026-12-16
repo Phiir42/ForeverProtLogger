@@ -394,6 +394,36 @@ class EnemyActions:
             return self.block_value * (1 + self.setup.shield_block_pct / 100)
         return self.block_value
 
+    def _magic_hit(self, i, amount, rolls):
+        """Direct nonphysical spell contact after recorded resistance, before block and personal absorbs."""
+        if self.state[i] != 1:
+            return
+        now = self.now
+        if now < self.immune_end and not self.immune_physical:
+            self.counts["immune"] += 1
+            return
+        shield = self.shield_charges > 0 and self.shield_end > now + EPS
+        blocked = False
+        if now + EPS < self.spell_block_end:
+            self.counts["spell_attempts"] += 1
+            # Provisional sheet chance plus Holy Shield. Redoubt spent no charge on 14 visible Alcaz
+            # spell blocks with it active. Including its melee bonus predicted 33 blocks against 18 visible.
+            chance = self.incoming[i][3]
+            if shield:
+                chance += self.t["HS_BLOCK"]
+            blocked = rolls[0] < chance
+            if blocked:
+                stopped = min(amount, max(0., self._block_value(now)))
+                amount -= stopped
+                self.taken["blocked"] += stopped
+                self.counts["spell_blocks"] += 1
+                self._block_resources(False, rolls[1])
+        self._take(self._absorb(amount, now), "other", now)
+        if blocked:
+            if self.setup.resolve:
+                self._resolve()
+            self._block_damage(i, shield, rolls[2], None)
+
     def _block_resources(self, redoubt_up, reck):
         if redoubt_up:
             self.redoubt_charges -= 1

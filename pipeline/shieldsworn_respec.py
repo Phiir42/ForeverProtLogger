@@ -135,7 +135,7 @@ def report(base, mobs_list, length, start, step, width, shared_cooldown=False, k
     lines += ["", "Best priority of the top build:", ""]
     top = ordered[0]
     lines += [f"- {m} {'enemy' if m == 1 else 'enemies'}: {rows[top][m]['order']}" for m in mobs_list]
-    lines += ["", "Spell blocking needs trigger data. These fights assume fixed movement, so Pursuit of "
+    lines += ["", "These enemies have no direct spell casts. These fights assume fixed movement, so Pursuit of "
               "Justice has no movement benefit. Each talent row requires five points in earlier rows.", ""]
     return "\n".join(lines)
 

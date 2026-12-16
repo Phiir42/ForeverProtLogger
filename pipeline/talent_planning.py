@@ -421,7 +421,7 @@ def report(ctx, result, level, dropped=None, title=None):
         notes.append(f"Iron Creed uses {creed[1]:g}% damage reduction per rank.")
     if "Vindication" in ctx.per:
         notes.append("Vindication assumes a 10% chance per landed melee attack for 30 seconds.")
-    notes.append("Shieldsworn spell blocking needs a measured trigger rule.")
+    notes.append("These described enemies have no direct spell casts for Shieldsworn to block.")
     lines += [" ".join(notes), ""]
     rest = unmodeled(ctx)
     if rest:

@@ -244,6 +244,7 @@ def lifted(enemy, shift):
     out = dict(enemy, level=enemy["level"] + shift if enemy.get("level") else enemy.get("level"),
                raw=enemy["raw"] * grow if enemy.get("raw") else enemy.get("raw"),
                swing_bases=[b * grow if b else b for b in enemy.get("swing_bases", ())],
+               magic=[(t, amount * grow) for t, amount in enemy.get("magic", ())],
                other=[(t, amount * grow, *rest) for t, amount, *rest in enemy.get("other", ())],
                damage=enemy.get("damage", 0) * grow, peak=enemy.get("peak", 0) * grow)
     if enemy.get("kind") and enemy["kind"].get("hit"):
