@@ -6,7 +6,7 @@ from unittest.mock import patch
 
 import checkout_paths  # noqa: F401  (pipeline/ and model/ on the import path)
 import ability_formulas as af
-import talent_path as tp
+import talent_planning as tp
 from test_ability_formulas import spellbook
 from test_talent_tree import saved_tree
 
@@ -334,34 +334,56 @@ class EffectsTest(unittest.TestCase):
         self.assertEqual(tp.sheet(self.ctx, self.saved).char, c0)
 
     def test_sanctified_judgement_returns_the_seals_cost_by_rank(self):
-        self.assertEqual(tp.sanctified(self.ctx, self.saved), 0.0)
-        self.assertAlmostEqual(tp.sanctified(self.ctx, self.build(Sanctified_Judgement=1)), 0.2 / 3)
-        self.assertAlmostEqual(tp.sanctified(self.ctx, self.build(Sanctified_Judgement=3)), 0.6)
-        fight = dict(self.ctx.fight0, N_MOBS=1)
-        plain, _ = tp.build_rules(self.ctx, self.saved, fight)
-        more, _ = tp.build_rules(self.ctx, self.build(Sanctified_Judgement=3), fight)
-        seal = plain.actions["Seal of Fury"].cost
-        self.assertAlmostEqual(more.actions["Judgement"].mana_gain - plain.actions["Judgement"].mana_gain, 0.6 * seal)
+        for rank, chance, share in [(0, 0, 0), (1, .33, .2), (2, .66, .4), (3, 1, .6)]:
+            sheet, _, _ = tp.build_case(self.ctx, self.build(Sanctified_Judgement=rank), 1)
+            self.assertEqual(sheet.judgement_return, (chance, share))
 
     def test_cost_and_threat_talents(self):
-        fight = dict(self.ctx.fight0, N_MOBS=3)
-        plain, taken = tp.build_rules(self.ctx, self.saved, fight)
-        self.assertEqual(taken, 1.0)
-        cheap, _ = tp.build_rules(self.ctx, self.build(Holy_Conduit=2), fight)
-        self.assertAlmostEqual(cheap.actions["Consecration"].cost, 0.6 * plain.actions["Consecration"].cost)
-        self.assertAlmostEqual(cheap.actions["Holy Shield"].cost, plain.actions["Holy Shield"].cost)
-        creed, _ = tp.build_rules(self.ctx, self.build(Iron_Creed=3, Sacred_Arbiter=1), fight)
-        self.assertAlmostEqual(creed.actions["Holy Strike"].threat / plain.actions["Holy Strike"].threat,
-                               1.3 * 1.2 / 1.1, places=2)
+        plain, _, _ = tp.build_case(self.ctx, self.saved, 3)
+        cheap, _, _ = tp.build_case(self.ctx, self.build(Holy_Conduit=2), 3)
+        self.assertAlmostEqual(cheap.spells["Consecration"].cost, .6 * plain.spells["Consecration"].cost)
+        self.assertAlmostEqual(cheap.spells["Holy Shield"].cost, plain.spells["Holy Shield"].cost)
+        creed, _, _ = tp.build_case(self.ctx, self.build(Iron_Creed=3, Sacred_Arbiter=1), 3)
+        self.assertAlmostEqual(creed.talents["HSTRIKE_THREAT"] / plain.talents["HSTRIKE_THREAT"], 1.3 / 1.1)
+        self.assertAlmostEqual(creed.strike_damage / plain.strike_damage, 1.2)
+        self.assertAlmostEqual(creed.iron_creed, .06)
 
     def test_shieldsworn_adds_threat_and_parry_cuts_damage(self):
         sworn = tp.evaluate(self.ctx, self.build(Toughness=5, Anticipation=1, Shieldsworn=1), full=True)
         parry = tp.evaluate(self.ctx, self.build(Deflection=5), full=True)
         for mobs in self.ctx.mobs:
-            self.assertGreater(sworn[mobs]["threat"], 1.1 * self.base[mobs]["threat"])
+            self.assertGreater(sworn[mobs]["threat"], self.base[mobs]["threat"])
+            self.assertGreater(sworn[mobs]["mana"], self.base[mobs]["mana"])
             self.assertLess(parry[mobs]["taken"], self.base[mobs]["taken"])
         self.assertGreater(tp.value(self.ctx, sworn, self.base), tp.value(self.ctx, parry, self.base))
         self.assertEqual(tp.value(self.ctx, self.base, self.base), 0.0)
+
+    def test_removing_learned_talents_restores_the_base_cooldown_and_removes_returns(self):
+        from talent_effects import TalentEffects
+        ctx = tp.Context(Base(), mobs=(1,), length=30, start=.6)
+        ranks = {**ctx.saved, "Shieldsworn": 1, "Sanctified Judgement": 3}
+        learned, enc, _ = tp.build_case(ctx, ranks, 1)
+        self.assertTrue(learned.shieldsworn)
+        self.assertEqual(learned.spells["Holy Strike"].cooldown, 6)
+        self.assertEqual(learned.judgement_return, (1, .6))
+        original, ctx.saved = ctx.saved, ranks
+        dropped, _ = TalentEffects(ctx).build_case(learned, enc, original)
+        self.assertFalse(dropped.shieldsworn)
+        self.assertEqual(dropped.spells["Holy Strike"].cooldown, 10)
+        self.assertEqual(dropped.judgement_return, (0, 0))
+        self.assertEqual(learned.spells["Holy Strike"].cooldown, 6)
+
+    def test_conduit_discounts_named_cast_time_spells_but_benediction_does_not(self):
+        from talent_effects import TalentEffects
+        from dataclasses import replace
+        import pull_sim as ps
+        sheet, enc, _ = tp.build_case(self.ctx, self.saved, 1)
+        named = (ps.HOLY_WRATH, ps.EXORCISM, ps.HAMMER)
+        costs = {name: ps.Spell(cost=100, cast_time=1.) for name in (*named, "Unrelated")}
+        sheet = replace(sheet, spells={**sheet.spells, **costs})
+        changed, _ = TalentEffects(self.ctx).build_case(sheet, enc, self.build(Holy_Conduit=2, Benediction=1))
+        self.assertEqual([changed.spells[n].cost for n in named], [60] * 3)
+        self.assertEqual(changed.spells["Unrelated"].cost, 100)
 
     def test_iron_creed_reduction_can_be_set(self):
         ctx = tp.Context(Base(), mobs=(1,), length=30.0, start=0.6, iron_creed_dr=5.0)

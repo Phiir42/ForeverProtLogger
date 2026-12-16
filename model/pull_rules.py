@@ -433,6 +433,7 @@ class Setup:
     # gives back (Sanctified Judgement).
     strike_damage: float = 1.0
     shieldsworn: bool = False
+    shared_strike_refund: bool = False  # optional sensitivity test contrary to the saved Shieldsworn text
     judgement_return: tuple = (0.0, 0.0)
     # vindication: (chance per landed melee attack, enemy attack power taken off, seconds, spread). With spread your
     # white swings and Holy Strike go to an engaged enemy without the debuff while your target has it (tab

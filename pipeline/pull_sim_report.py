@@ -64,7 +64,7 @@ import rotation_observations as observations
 from rotation_cumulative import FURY_TUNING, history_sessions
 import rotation_table
 import rotation_theory as theory
-from shieldsworn_respec import IRON_CREED_DR
+
 
 import ability_formulas as af
 import pull_sim as ps
@@ -79,6 +79,7 @@ MOVE_SECONDS = 3.0      # s: mean length of a stretch of movement in a described
 WHITE_SAMPLE = 8        # landed white swings in a pull that give its weapon damage
 GCD = 1.5               # s: the global cooldown without haste
 HAMMER_CD = 6.0         # s: Hammer of Wrath's tooltip cooldown, for a spellbook entry saved without one
+IRON_CREED_DR = .02  # per rank for six seconds, saved rank 3 tooltip and Alcaz physical hits
 IRON_CREED_THREAT = 0.10    # Holy Strike threat per rank of Iron Creed (tooltip), which gives the rank here
 
 

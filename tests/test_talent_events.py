@@ -6,7 +6,8 @@ from dataclasses import replace
 
 import checkout_paths  # noqa: F401  (pipeline/ and model/ on the import path)
 import pull_sim as ps
-import talent_events as te
+import talent_history as te
+import talent_effects
 from test_pull_sim import SPELLS, mobs, one, setup
 
 
@@ -39,6 +40,15 @@ class SimulatorTalents(unittest.TestCase):
         self.assertEqual(sworn.counts["shield_blocks"], plain.counts["shield_blocks"])
         self.assertGreater(sworn.mana_gained["talent"], 0)
         self.assertEqual(plain.mana_gained["talent"], 0)
+
+    def test_shared_cooldown_is_only_applied_in_the_optional_sensitivity_run(self):
+        sheet = setup(char=dict(CRIT=0), shieldsworn=True)
+        enc = ps.Encounter(mobs=mobs(armor=0, swing_times=()), max_seconds=2)
+        start = ps.Start(mana=300, refund_left=3)
+        normal = one(sheet, enc, start, policy=ps.Priority((ps.STRIKE,)))
+        shared = one(replace(sheet, shared_strike_refund=True), enc, start, policy=ps.Priority((ps.STRIKE,)))
+        self.assertGreater(normal.mana_gained["talent"], 0)
+        self.assertEqual(shared.mana_gained["talent"], 0)
 
     def test_sanctified_judgement_returns_the_judged_seal_share(self):
         s = setup(char=dict(CRIT=0), judgement_return=(1.0, 0.6))
@@ -156,7 +166,7 @@ class FullTree(unittest.TestCase):
                                (ps.JUDGE, ps.HOLY_SHOCK, ps.FURY), (ps.JUDGE, ps.HOLY_SHOCK, ps.COMMAND)])
 
     def test_shifted_table_lowers_misses(self):
-        table = te.shifted(lambda level: dict(own_miss=0.05, judge_miss=0.05, cons_miss=0.1, hsh_miss=0.1,
+        table = talent_effects.shifted(lambda level: dict(own_miss=0.05, judge_miss=0.05, cons_miss=0.1, hsh_miss=0.1,
                                               ret_miss=0.1), 0.01, 0.04)
         row = table(50)
         self.assertAlmostEqual(row["own_miss"], 0.04)

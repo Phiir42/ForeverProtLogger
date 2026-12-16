@@ -38,7 +38,7 @@ import fpl_common
 import line_values
 import paladin_mods
 import pull_sim as ps
-import talent_events as te
+import talent_history as te
 from generated import write_atomic
 
 RUNS = 2                 # runs per pull and modifier: a build time judgement (the report gives standard errors)

@@ -284,11 +284,14 @@ class ShieldswornRespecTest(unittest.TestCase):
             self.assertTrue(all(ranks[k] <= sr.CAPS[k] for k in sr.CAPS))
         self.assertEqual(len({tuple(sorted(r.items())) for _, r, _ in rows}), len(rows))
 
-    def test_iron_creed_uptime_merges_refreshes_and_stops_at_the_end(self):
+    def test_respec_build_switches_shieldsworn_at_level_52(self):
         import shieldsworn_respec as sr
-        up = sr.iron_creed_uptime
-        self.assertAlmostEqual(up([29.5], 30), 0.5 / 30)
-        self.assertAlmostEqual(up([0, 3, 20], 30), 15 / 30)
+        from test_talent_path import Base
+        base = Base()
+        rows = sr.report(base, [1], 20, .8, .5, 8, keep_pursuit=True)
+        self.assertIn("Level 52", rows)
+        self.assertIn("Current (no Shieldsworn)", rows)
+        self.assertIn("Holy Strike", rows)
 
     def test_keeping_pursuit_spends_new_points_only(self):
         import shieldsworn_respec as sr

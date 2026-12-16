@@ -19,7 +19,7 @@ import argparse
 import json
 from pathlib import Path
 
-import talent_path as tp
+import talent_planning as tp
 import auction_prices
 import consumables as cs
 import fpl_build
@@ -53,11 +53,11 @@ def on_plan(plan, ranks):
     return False
 
 
-def usable(plan, guid, level, ranks, model="formula"):
+def usable(plan, guid, level, ranks, model="described"):
     """Whether a stored plan still holds for this character, level and build, and came from this model ("events":
-    talent_events.py, "formula": talent_path.py)."""
+    recorded pulls, "described": fixed-duration event trials)."""
     try:
-        return (plan["schema"] == SCHEMA and plan["character_guid"] == guid and plan.get("model", "formula") == model
+        return (plan["schema"] == SCHEMA and plan["character_guid"] == guid and plan.get("model") == model
                 and plan["level"] <= level < plan["level"] + REPLAN_LEVELS and on_plan(plan, ranks))
     except (KeyError, TypeError):
         return False
@@ -87,7 +87,7 @@ def new_plan(inputs, sv, guid, jobs=1, history=None, rotation=None):
     EVENT_RUNS runs and a beam of EVENT_BEAM to fit the refresh's step time); otherwise on talent_path's fights."""
     model = None
     if history is not None and rotation is not None:
-        import talent_events as te
+        import talent_history as te
         try:
             ctx, _, _, level, results = te.orders((inputs, sv, history, rotation, EVENT_RUNS, 1.0), beam=EVENT_BEAM,
                                                   jobs=jobs)
@@ -97,7 +97,7 @@ def new_plan(inputs, sv, guid, jobs=1, history=None, rotation=None):
     if model is None:
         args = (inputs, sv, list(tp.MOBS), None, None, tp.STEP, False, None, 1.0)
         ctx, level, results = tp.orders(args, jobs=jobs)
-        model = "formula"
+        model = "described"
     steps = [dict(level=s["level"], name=s["name"], rank=s["rank"], max=ctx.nodes[s["name"]]["max"],
                   value=round(s["value"], 1)) for s in results[0][1]["steps"]]
     return dict(schema=SCHEMA, model=model, character_guid=guid, level=level, snapshot_id=ctx.base.snap["id"],
@@ -170,11 +170,13 @@ def main():
     except (ValueError, OSError, KeyError, fpl_common.Stop) as exc:
         parser.exit(2, f"Cannot build the advice table: {exc!r}\n")
     guid, level = snap["header"]["guid"], fpl_sv.level_of(snap)
+    valid = False
     table, notes = dict(schema=SCHEMA, character_guid=guid, snapshot_id=snap["id"], level=level), []
     try:
-        plan = None if args.replan or not args.plan else load_plan(args.plan)
+        plan = load_plan(args.plan) if args.plan else None
         events = args.history is not None and args.rotation is not None
-        if usable(plan, guid, level, ranked(snap), "events" if events else "formula"):
+        valid = usable(plan, guid, level, ranked(snap), "events" if events else "described")
+        if valid and not args.replan:
             notes.append(f"talent order kept from {args.plan.name} (level {plan['level']})")
         else:
             plan = new_plan(args.inputs, sv, guid, args.jobs, args.history if events else None,
@@ -184,7 +186,11 @@ def main():
             notes.append(f"talent order searched: {len(plan['steps'])} points")
         table["talents"] = talents_table(plan)
     except (ValueError, OSError, KeyError, fpl_common.Stop) as exc:
-        notes.append(f"no talent order ({exc!r})")
+        if valid:
+            table["talents"] = talents_table(plan)
+            notes.append(f"kept the matching talent order after the search failed ({exc!r})")
+        else:
+            notes.append(f"no talent order ({exc!r})")
     try:
         try:
             _, prices = auction_prices.realm_prices(args.prices or Path(sv).with_name("Auctionator.lua"), args.realm)
