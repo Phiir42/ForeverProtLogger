@@ -332,18 +332,8 @@ def finite_encounter(trace, encounter):
                    max_seconds=max(encounter.max_seconds, 4 * trace["length"]))
 
 
-def recorded_pull(trace, cond, setup, ids, own_mp5=0.0, attack_power=None, ap_per_dps=14, white_bases=(),
-                  swing_seconds=None, behind_share=None, dual_wield=()):
-    """(Setup, Encounter, Start, casts, notes) that replay one recorded pull (a rotation_observations timeline and
-    its rotation_conditions). own_mp5 is the mana per 5 seconds from items and your own auras; the pull's camp
-    Mana Well is added to it. attack_power is the pull's reading at its start, on the character sheet's scale:
-    the weapon's damage moves with its distance from the sheet's. white_bases are the pull's landed white swings
-    before armor and crits; with WHITE_SAMPLE or more of them their mean replaces that (the reading at the start
-    misses a proc or a weapon change during the pull). swing_seconds is the pull's time between swings.
-    behind_share is the chance that a swing with no recorded position comes from behind you; by default the
-    pull's placed swings shrunk toward its band's share (pull_rules.pull_behind).
-    dual_wield holds the creature ids with a weapon in each hand (enemy_profiles)."""
-    notes = []
+def _replay_setup(trace, cond, setup, own_mp5, attack_power, ap_per_dps, white_bases, swing_seconds, notes):
+    """(Setup with the pull's sheet, mana and spells, names of the modeled spells) for recorded_pull."""
     length = trace["length"]
     char = dict(setup.char)
     opening = next((a for a in trace["carry_in"]["auras"] if a["name"] == CRUSADER), None)
@@ -396,7 +386,12 @@ def recorded_pull(trace, cond, setup, ids, own_mp5=0.0, attack_power=None, ap_pe
                     righteous_fury=fury["start"] is not False,
                     fury_changes=tuple((t, on) for t, on in fury["changes"] if 0 <= t <= length),
                     spirit_mps=cond["snapshot_spirit_mana_per_second"])
+    return setup, modeled
 
+
+def _replay_mobs(trace, setup, behind_share, dual_wield, notes):
+    """(mobs, index of each guid in mobs, Consecration hits per guid, behind_share) for recorded_pull."""
+    length = trace["length"]
     swings, ground_hits, first_hit = defaultdict(list), Counter(), {}
     # A swing that met an immunity (Divine Shield, Blessing of Protection) or an evading enemy rolls nothing
     # on the hit table, so the replay leaves it out.
@@ -471,6 +466,13 @@ def recorded_pull(trace, cond, setup, ids, own_mp5=0.0, attack_power=None, ap_pe
     mobs = tuple(replace(m, focus_at=switches[i][0], retarget=tuple(switches[i][1:])) if switches[i] else m
                  for i, m in enumerate(mobs))
 
+    return mobs, index, ground_hits, behind_share
+
+
+def _replay_casts(trace, setup, ids, modeled, index, mobs, ground_hits):
+    """(casts, Consecration tick share, last Consecration before the pull) for recorded_pull."""
+    length = trace["length"]
+    char = setup.char
     casts, ground_times = [], []
     for c in trace["casts"]:
         name = c["name"]
@@ -495,15 +497,12 @@ def recorded_pull(trace, cond, setup, ids, own_mp5=0.0, attack_power=None, ap_pe
                 continue
             possible += sum(1 for m in mobs if m.in_ground and m.arrive <= when <= m.leave)
     share = min(1.0, sum(ground_hits.values()) / possible) if possible else 1.0
+    return casts, share, last_ground
 
-    speed = setup.char["SPEED"]
-    encounter = ps.Encounter(mobs=mobs, max_seconds=length,
-                             no_melee=_no_melee(sorted(e["t"] for e in trace["melee"]), length, speed),
-                             ground_share=share, mana_events=recorded_mana_events(trace, setup),
-                             self_heals=tuple((h["t"], h["amount"]) for h in recorded_heals(trace)),
-                             extra_hits=tuple(e["t"] for e in trace["damage"] if e["name"] in EXTRA_ATTACKS),
-                             behind_share=behind_share, other_hits=observations.other_hits(trace))
 
+def _replay_start(trace, cond, setup, ids, modeled, last_ground):
+    """ps.Start from the pull's carried-in auras, cooldowns and mana for recorded_pull."""
+    carry = trace["carry_in"]
     auras = {a["name"]: a for a in carry["auras"]}
     seal = next((name for name in auras if name in ps.SEALS), None)
     shield = auras.get(SHIELD) or {}
@@ -513,7 +512,7 @@ def recorded_pull(trace, cond, setup, ids, own_mp5=0.0, attack_power=None, ap_pe
     prior = next((c for c in reversed(trace["before"]) if c["name"] == GROUND), None)
     light = auras.get("Light's Fury", {})
     bulwark = auras.get(ps.BULWARK, {})
-    start = ps.Start(
+    return ps.Start(
         lf_pool=light.get("pool") or 0, lf_left=light.get("remaining") or 0,
         bulwark_pool=bulwark.get("pool") or 0, bulwark_left=bulwark.get("remaining") or 0,
         forbearance_left=auras.get("Forbearance", {}).get("remaining") or 0,
@@ -527,7 +526,72 @@ def recorded_pull(trace, cond, setup, ids, own_mp5=0.0, attack_power=None, ap_pe
         since_spend=-carry["last_spend"] if carry["last_spend"] is not None else None,
         refund_left=max(0.0, setup.values["SS_ICD"] + refund) if refund is not None else 0.0,
         creed_left=(auras.get(IRON_CREED) or {}).get("remaining") or 0.0)
+
+
+def recorded_pull(trace, cond, setup, ids, own_mp5=0.0, attack_power=None, ap_per_dps=14, white_bases=(),
+                  swing_seconds=None, behind_share=None, dual_wield=()):
+    """(Setup, Encounter, Start, casts, notes) that replay one recorded pull (a rotation_observations timeline and
+    its rotation_conditions). own_mp5 is the mana per 5 seconds from items and your own auras; the pull's camp
+    Mana Well is added to it. attack_power is the pull's reading at its start, on the character sheet's scale:
+    the weapon's damage moves with its distance from the sheet's. white_bases are the pull's landed white swings
+    before armor and crits; with WHITE_SAMPLE or more of them their mean replaces that (the reading at the start
+    misses a proc or a weapon change during the pull). swing_seconds is the pull's time between swings.
+    behind_share is the chance that a swing with no recorded position comes from behind you; by default the
+    pull's placed swings shrunk toward its band's share (pull_rules.pull_behind).
+    dual_wield holds the creature ids with a weapon in each hand (enemy_profiles)."""
+    notes = []
+    setup, modeled = _replay_setup(trace, cond, setup, own_mp5, attack_power, ap_per_dps, white_bases,
+                                   swing_seconds, notes)
+    mobs, index, ground_hits, behind_share = _replay_mobs(trace, setup, behind_share, dual_wield, notes)
+    casts, share, last_ground = _replay_casts(trace, setup, ids, modeled, index, mobs, ground_hits)
+    length = trace["length"]
+    speed = setup.char["SPEED"]
+    encounter = ps.Encounter(mobs=mobs, max_seconds=length,
+                             no_melee=_no_melee(sorted(e["t"] for e in trace["melee"]), length, speed),
+                             ground_share=share, mana_events=recorded_mana_events(trace, setup),
+                             self_heals=tuple((h["t"], h["amount"]) for h in recorded_heals(trace)),
+                             extra_hits=tuple(e["t"] for e in trace["damage"] if e["name"] in EXTRA_ATTACKS),
+                             behind_share=behind_share, other_hits=observations.other_hits(trace))
+    start = _replay_start(trace, cond, setup, ids, modeled, last_ground)
     return setup, encounter, start, casts, notes
+
+
+def _historical_build(row, setup, encounter, base, trace, saved, addon_pulls, snaps, data, ch, consts, formulas):
+    """(Setup, Encounter) of a recorded pull with the build of its day: the weapon range, the exit mana, the
+    recorded crit, Iron Creed and the Krol'dok bonuses. Sets weapon_range, combat_exit, crit_snapshot and
+    creed_rank on row."""
+    encounter = replace(encounter, replay_to_end=True)
+    if "weapon_snapshot" in row:
+        row["weapon_range"] = weapon_range(base.char, setup.char["AP"], consts["conversions"]["AP_PER_DPS"])
+    when = fpl_sv.epoch_of(saved["start"])
+    if addon_pulls and len(addon_pulls) == len(saved["addon_ids"]):
+        last = max(addon_pulls, key=lambda p: p["start"])
+        row["combat_exit"] = replay_mana.at_exit(trace, last, when, setup.char["MANA"])
+    sheet = fpl_sv.snapshot_at(snaps, when)
+    if formulas and len(addon_pulls) == len(saved["addon_ids"]):
+        # the recorded sheet holds the export snapshot's buffs; a buff-independent one has none to take off
+        on_sheet = (data.get("buffs") or {}).get("removed") if getattr(ch, "which", None) == "recorded" else None
+        buffed = recorded_crit(setup, sheet, when, addon_pulls, on_sheet or ())
+        if buffed is not setup:
+            row["crit_snapshot"] = (sheet or {}).get("id")
+            setup = buffed
+    rank = recorded_creed(sheet, when)
+    if rank is not None:
+        row["creed_rank"] = rank
+        setup = replace(setup, iron_creed=IRON_CREED_DR * rank,
+                        talents=dict(setup.talents, HSTRIKE_THREAT=1 + IRON_CREED_THREAT * rank))
+    resolve = recorded_resolve(sheet, trace["zone"], consts.get("kroldok_resolve"))
+    ogre = recorded_ogre(sheet, trace, consts.get("kroldok_resolve"))
+    if ogre:
+        setup = replace(setup, ogre=ogre)
+        contacts = tuple(e["t"] for e in trace["incoming_damage"] if e.get("ogre_contact"))
+        encounter = replace(encounter, special_contacts=contacts)
+    if resolve:
+        setup = replace(setup, resolve=resolve)
+        specials = tuple(e["t"] for e in trace["incoming_damage"] if not e["event"].startswith("SWING")
+                         and (e.get("blocked") or e.get("miss_type") == "BLOCK"))
+        encounter = replace(encounter, special_blocks=specials)
+    return setup, encounter
 
 
 def prepared_pulls(ch, data, db, consts, paths, formulas=True, *, damage_tail=0, dual_wield=(), regen_by_pull=False,
@@ -586,37 +650,8 @@ def prepared_pulls(ch, data, db, consts, paths, formulas=True, *, damage_tail=0,
             swing_seconds=saved.get("swing_interval"),
             dual_wield=dual_wield)
         if historical_build:
-            encounter = replace(encounter, replay_to_end=True)
-            if "weapon_snapshot" in row:
-                row["weapon_range"] = weapon_range(base.char, setup.char["AP"], consts["conversions"]["AP_PER_DPS"])
-            when = fpl_sv.epoch_of(saved["start"])
-            if addon_pulls and len(addon_pulls) == len(saved["addon_ids"]):
-                last = max(addon_pulls, key=lambda p: p["start"])
-                row["combat_exit"] = replay_mana.at_exit(trace, last, when, setup.char["MANA"])
-            sheet = fpl_sv.snapshot_at(snaps, when)
-            if formulas and len(addon_pulls) == len(saved["addon_ids"]):
-                # the recorded sheet holds the export snapshot's buffs; a buff-independent one has none to take off
-                on_sheet = (data.get("buffs") or {}).get("removed") if getattr(ch, "which", None) == "recorded" else None
-                buffed = recorded_crit(setup, sheet, when, addon_pulls, on_sheet or ())
-                if buffed is not setup:
-                    row["crit_snapshot"] = (sheet or {}).get("id")
-                    setup = buffed
-            rank = recorded_creed(sheet, when)
-            if rank is not None:
-                row["creed_rank"] = rank
-                setup = replace(setup, iron_creed=IRON_CREED_DR * rank,
-                                talents=dict(setup.talents, HSTRIKE_THREAT=1 + IRON_CREED_THREAT * rank))
-            resolve = recorded_resolve(sheet, trace["zone"], consts.get("kroldok_resolve"))
-            ogre = recorded_ogre(sheet, trace, consts.get("kroldok_resolve"))
-            if ogre:
-                setup = replace(setup, ogre=ogre)
-                contacts = tuple(e["t"] for e in trace["incoming_damage"] if e.get("ogre_contact"))
-                encounter = replace(encounter, special_contacts=contacts)
-            if resolve:
-                setup = replace(setup, resolve=resolve)
-                specials = tuple(e["t"] for e in trace["incoming_damage"] if not e["event"].startswith("SWING")
-                                 and (e.get("blocked") or e.get("miss_type") == "BLOCK"))
-                encounter = replace(encounter, special_blocks=specials)
+            setup, encounter = _historical_build(row, setup, encounter, base, trace, saved, addon_pulls, snaps,
+                                                 data, ch, consts, formulas)
         if trace["start"] >= FURY_TUNING:
             mobs = []
             for mob in encounter.mobs:

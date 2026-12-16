@@ -27,8 +27,6 @@ LONG_FUNCTIONS = {
     "pull_incoming._mob_swing": 168,
     "pull_sim.cast": 120,
     "pull_sim.run": 150,
-    "pull_sim_report.prepared_pulls": 108,
-    "pull_sim_report.recorded_pull": 196,
     "replay_validation.validation_lines": 176,
     "rotation_observations._native_timelines": 104,
     "rotation_report.describe": 153,
