@@ -4,6 +4,8 @@
 
 ### Changed
 
+- `enemy_crit`, `ENEMY_CRIT_LEVEL` and `LOW_LEVEL_ENEMY_CRIT` moved from `forever_prot_weights_model.py` to
+  `ability_formulas.py`, so the event simulator (`pull_sim.py`, `pull_incoming.py`) no longer imports the rate model.
 - `parse_combatlog.load_constants` is now `read_constants`, so it is not confused with
   `fpl_common.load_constants`, which adds the consumable buffs.
 - `enemy_profiles.npc_id` is now `guid_npc_id` (it reads any unit type, unlike `parse_combatlog.npc_id`), and

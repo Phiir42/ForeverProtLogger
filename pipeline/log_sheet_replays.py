@@ -52,7 +52,7 @@ import sim_errors
 import ability_formulas as af
 import pull_sim as ps
 from pull_rules import GRAVE_DAMAGE, LEVEL_CRIT_PER_POINT
-from forever_prot_weights_model import ENEMY_CRIT_LEVEL, enemy_crit
+from ability_formulas import ENEMY_CRIT_LEVEL, enemy_crit
 
 # The 13 exports from 8 to 13 December measured 209 with Sacrificial Sword.
 # Applying that difference to unidentified and earlier weapons is an assumption.

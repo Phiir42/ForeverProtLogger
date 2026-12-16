@@ -5,7 +5,7 @@ Pull inherits these methods. They read and change the Pull's state and are not u
 """
 import math
 
-from forever_prot_weights_model import enemy_crit, physical_share
+from ability_formulas import enemy_crit, physical_share
 from pull_events import _FINISH, _HEALER, _MOB_SWING, _RECORDED_ARGS, _WAKE
 from pull_rules import (
     DUAL_WIELD_MISS, EPS, FLASH, HEAL_CRIT, HIT_SPREAD, HOLY_LIGHT, PUSHBACK, RECKONING_LOCKOUT, RECKONING_MAX, REDOUBT_BLOCKS,

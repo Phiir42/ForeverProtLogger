@@ -9,7 +9,7 @@ import checkout_paths  # noqa: F401
 import dungeon_history
 import enemy_health as health
 import live_encounters as live
-from forever_prot_weights_model import physical_share
+from ability_formulas import physical_share
 import pull_sim as ps
 import rotation_observations as ro
 from test_pull_sim import mobs, one, setup

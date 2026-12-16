@@ -137,9 +137,9 @@ it loaded, and 200 snapshots hold 5.7 MB of it.
 - 31 of the 50 modules with a command line are also imported by other modules (`fpl_export` by 40,
   `parse_combatlog` by 20, `pull_sim_report` by 17), against the shared-code rule above. The shared functions
   belong in library modules that no command line lives in.
-- The event simulator imports `physical_share` and `enemy_crit` from the rate model
-  (`model/forever_prot_weights_model.py`), and the rate model still supplies `rotation_search` (8 importers),
-  `rotation_theory` (13), `seal_planner` (5), the gear scores' rate weights and the orders above.
+- The rate model (`model/forever_prot_weights_model.py`, `rotation_search` with 8 importers, `rotation_theory`
+  with 13, `seal_planner` with 5) still supplies the gear scores' rate weights and the orders above. The event
+  simulator no longer imports it; both take armor and enemy crits from `ability_formulas.py`.
 - `model/` holds command-line and file handling: `model_modes.py` parses arguments and reads the export,
   `forever_prot_weights_model.py` has a `__main__` block, and `encounter_scores.py` reads
   `inputs/auto/weight-errors.json` when imported, so gear scores and tests depend on that local file.
