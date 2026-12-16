@@ -8,7 +8,6 @@ Each page below describes a group of scripts: what each one reads and writes, it
 
 The mana probe, the combat log parser, the model export and the readers that join addon records to the log.
 
-- [Mana affordability (`mana_probe.py`)](tools/capture.md#mana-affordability-mana_probepy)
 - [Combat log parser (`parse_combatlog.py`)](tools/capture.md#combat-log-parser-parse_combatlogpy)
 - [Model inputs (`fpl_export.py`)](tools/capture.md#model-inputs-fpl_exportpy)
 - [Threat samples beside the log (`threat_join.py`)](tools/capture.md#threat-samples-beside-the-log-threat_joinpy)

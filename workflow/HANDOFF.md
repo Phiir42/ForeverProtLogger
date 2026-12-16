@@ -115,15 +115,6 @@ Keep current gear and order comparisons independent of observed outcomes.
 Repeat the [large-pack check](../docs/validation/2026-12-14.md#large-pack-priority-14-december-2026)
 on an at-level run.
 
-Run `.\.venv\Scripts\python.exe pipeline\mana_probe.py > inputs\mana-probe.json`.
-Compare covered and shortage observations separately for Holy Light 1042,
-3472 and 10328 and Righteous Fury 25780. Check ranks, fixed prices,
-discounts, alignment and failed reads. Separate nearby samples from
-bracketed ones. The [PC guide](../docs/tools/capture.md#mana-affordability-mana_probepy)
-describes exclusions. A false shortage flag alone cannot establish
-affordability. See [hidden mana](../docs/model/hidden-mana.md) for the
-limits of these observations.
-
 ## Open work
 
 Each entry names the agent and date it was recorded; verify its open checks against the current checkout.

@@ -233,7 +233,7 @@ ranked talent nodes without a name, and a spellbook that couldn't be read whole 
 line unreadable or its offset or size secret, or slots unreadable).
 
 **Size:** the latest `settings.keep_full_snapshots` (default 20, at least 1) snapshots are
-kept whole, and `settings.keep_snapshots` (default 200) in all; beyond that the oldest are
+kept whole, and `settings.keep_snapshots` (default 30) in all; beyond that the oldest are
 dropped.
 Older ones are slimmed (`slim = true`): `spellbook`, all `tooltip` lists, `bags`, raw item
 `link`s and unranked talent nodes are removed; `header`, `stats`, `auras` (without
@@ -665,7 +665,7 @@ addon_version    "0.2.1"
 migrated_from    schema the file was upgraded from (1), absent if it started at 2
 debug            boolean
 settings         { autolog = true, keep_pulls = 300, keep_full_snapshots = 20,
-                   keep_snapshots = 200, keep_texts = 3000, threat = true,
+                   keep_snapshots = 30,  keep_texts = 3000, threat = true,
                    threat_max_samples = 600, keep_threat_pulls = 100 }
 autolog_owned    boolean: logging is on because this addon switched it on
 next_id          { snapshot = <int>, pull = <int> }

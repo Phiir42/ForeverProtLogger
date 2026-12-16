@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.5.123: Thirty snapshots, no mana recorder
+
+### Changed
+
+- The addon keeps 30 snapshots (`settings.keep_snapshots`, was 200; a saved 200 becomes 30). The PC keeps every
+  snapshot it read (`pipeline/snapshot_archive.py`). Chris's choice, 16 December 2026.
+
+### Removed
+
+- The mana recorder (`mana_probe` in pulls, `pipeline/mana_probe.py`); its comparison is done
+  (docs/validation/2026-12-15.md). Old saves drop their `mana_probe` rows at the next pull. In the mock the 60 s
+  pull scenario went from 395,887 to 340,777 Lua lines and 2,345 to 1,750 KB allocated.
+
 ## 0.5.122: Colour on the Cleanse button
 
 ### Added

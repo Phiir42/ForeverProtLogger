@@ -1,55 +1,6 @@
 # Recording and export
 
-The mana probe, the combat log parser, the model export and the readers that join addon records to the log. The [PC tools index](../pc-tools.md) lists every page.
-
-## Mana affordability (`mana_probe.py`)
-
-After a session and logout or UI reload, run from the repository root
-
-```powershell
-.\.venv\Scripts\python.exe pipeline\mana_probe.py > inputs\mana-probe.json
-```
-
-The default inputs are the configured SavedVariables and native log directory.
-To compare a backup, pass the save path followed by one or more log files or
-directories. Include archived logs explicitly when needed. The report reads
-[mana probe rows](../savedvariables-schema.md#mana-affordability) and does not
-change the save, logs or rotation. A save without probes produces an error.
-
-The `recovery` array separates the first readable combat-exit balance from a
-subsequent Drink or Refreshment observation. `delay` is seconds after combat.
-With aligned clocks and stable native mana, `difference` is addon minus native
-mana. A different maximum mana prevents the comparison. Missing Drink observations
-cannot establish that no drink was used. These rows never alter combat estimates.
-
-The tool estimates the clock offset per pull using unique nearby player
-successes of the same spell. It rejects inconsistent offsets, requires
-two distinct native timestamps for coarse clocks and accepts a single
-anchored match only within 100 ms. It excludes readings within 250 ms
-of player casts or recorded resource changes and windows with changing
-mana or maximum. `bracketed` requires matching player readings before and
-after the sample within 250 ms. `nearby` has only one side within 100 ms.
-Treat nearby results as weaker evidence. Neither rules out unlogged changes.
-
-Check `totals` for missing matches and capture limits. Each spell's
-`flags_*` counts include all rows. Of the unaligned pulls, `no_casts` have no
-saved casts and `unmatched_casts` have no reliable match. Counts prefixed
-`inferred_` use archived tooltip coverage when the preceding snapshot lost
-its spellbook and has no saved IDs. They also count toward `unconfirmed_rank`.
-Other comparisons require an observed rank in the preceding snapshot.
-Both groups require a recorded fixed cost and either usable
-with explicit no shortage or a shortage without a contradictory positive
-usability result. Inspect `conflicts` for timing, discounts and target
-conditions. Zero conflicts with no shortage samples cannot validate a rank.
-
-`thresholds` separates spell IDs, prices, evidence groups and flags. It reports both row counts and
-distinct pulls plus the observed mana range. A single pull can supply multiple rows and groups.
-`reserves` tests a hypothetical cast of Consecration with Holy Shield due, all three ground ranks
-allowed and no other mana commitment. The direct rule uses the cast's own usability and shortages
-at higher ranks. The bounded rule requires a usable probe priced at least as high as the total.
-`over` spends the reserve, `under` skips or chooses a lower rank than needed and `match` agrees with
-the highest rank affordable at the native balance. Missing checks and contradictory bounds are separate.
-The inputs are sampled states, so these counts do not measure what the player actually cast.
+The combat log parser, the model export and the readers that join addon records to the log. The [PC tools index](../pc-tools.md) lists every page.
 
 ## Combat log parser (`parse_combatlog.py`)
 

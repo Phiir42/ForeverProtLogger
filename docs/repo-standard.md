@@ -106,7 +106,7 @@ kilobytes its handlers allocate. These are relative figures from the mock, not f
 | Pull with 3 mobs | 772,611 | 405,870 | 4,588 | 2,221 |
 
 The scenarios answer `C_Spell.IsSpellUsable` and send a power event every half second in the pull, so the advice's
-usability checks and the mana recorder in `Pulls.lua` run as they do in game. Before 0.5.69 the scenarios had no
+usability checks run as they do in game. Before 0.5.69 the scenarios had no
 such call; on those, the pull ran 236,900 lines and 877 KB on 10 December (`959516e`) and 449,011 lines and
 2,367 KB at 0.5.68.
 
@@ -122,8 +122,7 @@ it loaded, and 200 snapshots hold 5.7 MB of it.
 - Code on those paths defines no function inside a function that runs per pass, and reuses its working tables.
   State that several helpers share is kept in
   file-level locals (`pk...` in `RotationAdvice.lua`, the count's state in `RotationProfile.lua`).
-- A recorder added for one measurement is removed when the measurement is done. The mana recorder is such a
-  recorder; its removal waits on the comparison described in the [handoff](../workflow/HANDOFF.md).
+- A recorder added for one measurement is removed when the measurement is done.
 
 ## Where the repository does not meet this yet
 

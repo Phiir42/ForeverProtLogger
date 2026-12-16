@@ -37,7 +37,7 @@ with open(os.path.join(ADDON_DIR, "ForeverProtLogger.toc"), encoding="utf-8") as
     VERSION = re.search(r"^## Version:\s*(\S+)", _toc.read(), re.M).group(1)    # the TOC is the version's source
 SCHEMA = 3                  # SavedVariables schema (ForeverProtLogger.lua SCHEMA_VERSION)
 # Design: "SavedVariables schema 2" > settings (all eight, with these defaults).
-DEFAULT_SETTINGS = {"autolog": True, "keep_pulls": 300, "keep_full_snapshots": 20, "keep_snapshots": 200,
+DEFAULT_SETTINGS = {"autolog": True, "keep_pulls": 300, "keep_full_snapshots": 20, "keep_snapshots": 30,
                     "keep_texts": 3000, "threat": True, "threat_max_samples": 600, "keep_threat_pulls": 100}
 TIMERS = "C_Timer.After callback firing"     # the Mock.UNVERIFIED entry for timer callbacks
 SLOW_FRAME = 0.4                             # seconds: a frame too long to anchor the clock on
@@ -151,7 +151,7 @@ CONSUMABLE_KEYS = ({"item_id", "count"}, {"name", "subclass_id", "subclass", "us
 PULL_KEYS = ({"id", "schema_version", "addon_version", "start", "stop", "duration", "clock", "date", "in_instance",
               "level", "logging", "buffs", "buffs_mine", "buffs_source", "died", "diag"},
              {"clock_err", "zone", "subzone", "instance", "advanced", "target", "threat",
-              "holy_sp", "holy_sp_source", "holy_sp_age_s", "buffs_age_s", "mana_probe"})
+              "holy_sp", "holy_sp_source", "holy_sp_age_s", "buffs_age_s"})
 # (The Pull list leaves out the header's max_players; tolerated if the same builder is used.)
 PULL_INSTANCE_KEYS = (set(), {"name", "type", "difficulty_id", "difficulty_name", "map_id", "max_players"})
 TARGET_KEYS = (set(), {"name", "level"})

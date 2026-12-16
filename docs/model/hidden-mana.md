@@ -2,9 +2,8 @@
 
 Research proposal, 13 December 2026. The [client observations](../findings.md#mana-and-spell-usability-13-december-2026)
 confirm that spell usability can remain readable. The [log comparison](../validation/2026-12-13.md#mana-thresholds-and-swift-judgement-13-december-2026)
-tests the potential benefit of additional checks. The [passive recorder](../savedvariables-schema.md#mana-affordability)
-collects evidence for the [offline comparison](../tools/capture.md#mana-affordability-mana_probepy).
-The live rotation does not use these extra checks.
+tests the potential benefit of additional checks. A passive recorder in the addon collected the evidence (0.5.67 to 0.5.121; removed once the comparison below was
+done). The live rotation does not use these extra checks.
 
 The [comparison through pull 565](../validation/2026-12-15.md#affordability-through-pull-565-15-december-2026)
 has stable balances on both sides of the price checks. The stricter rule protected the reserve in the
