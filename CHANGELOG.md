@@ -69,6 +69,12 @@
 - Gear stat weights come from paired event simulations for trash and bosses. A pack size missing from
   the latest run still gets a gear profile when the cumulative history supports it.
 
+## 0.5.130 (2026-12-16)
+
+### Changed
+
+- Refresh the existing Cleanse button layer after learning a dispel or changing action bars out of combat.
+
 ## 0.5.129 (2026-12-16)
 
 ### Changed

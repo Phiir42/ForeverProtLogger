@@ -37,6 +37,14 @@ Install with `.\tools\deploy.ps1` when a change adds a file, then `/reload`.
 - [ ] After the first table built with this version, a listed dungeon item you don't carry (for example Gizlock's
   Hypertech Buckler) shows its rows with no "Estimate from stats only" line.
 
+## 0.5.129 and 0.5.130
+
+- [ ] In Auto with a party threat warning, a ready and usable Holy Shield should cover the Next line
+  under half health. Check the warning and the ordinary suggestion again above half health.
+- [ ] Move the existing Cleanse button between pages or change its macro outside combat. Check that
+  the colour follows the button, casts still work and BugSack stays empty with EllesmereUI.
+  Page changes during combat should take effect after combat.
+
 ## 0.5.122
 
 - [ ] With a magic, poison or disease effect on you or a party member, in and out of combat, your Cleanse button

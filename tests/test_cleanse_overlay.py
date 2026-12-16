@@ -51,7 +51,7 @@ CLOSE = """
 
 class CleanseOverlay(unittest.TestCase):
     def start(self):
-        self.g = Game().login()
+        self.g = Game(prelude='Mock.allowEvents({"ACTIONBAR_PAGE_CHANGED", "UPDATE_MACROS"})').login()
         self.g.lua.execute(BUTTON + CONTAINER)
         self.c = self.g.ns.rotation.R.cleanseOverlay
         self.c.holder = None
@@ -98,6 +98,36 @@ class CleanseOverlay(unittest.TestCase):
         g.slash("/fpl rotation cleanse")
         self.assertTrue(self.holder_on("otherButton"))
 
+    def test_holder_tracks_bar_pages_and_macros_out_of_combat(self):
+        g = self.start()
+        g.lua.execute(CLOSE)
+        g.lua.execute("Mock.allowSyntheticEvents(); map.Cleanse = { otherButton }")
+        g.fire("ACTIONBAR_PAGE_CHANGED")
+        self.assertTrue(self.holder_on("otherButton"))
+        g.lua.execute("map.Cleanse = { cleanseButton }")
+        g.fire("UPDATE_MACROS")
+        self.assertTrue(self.holder_on())
+
+    def test_rebuild_after_learning_cleanse_switches_holders_without_touching_slots(self):
+        g = self.start()
+        g.lua.execute(CLOSE)
+        g.lua.execute("""
+            local r = Mock.addon.rotation.R
+            r.book = { Purify = {} }
+            map.Purify = { otherButton }
+            r.cleanseOverlay.refresh()
+        """)
+        self.assertTrue(self.holder_on("otherButton"))
+        self.assertEqual(g.G.FPLRotationDB.workarounds.cleanse_overlay.slots, 10)
+        g.lua.execute(CLOSE)
+        g.lua.execute("Mock.allowSyntheticEvents()")
+        g.fire("SPELLS_CHANGED")
+        g.advance(1.2)
+        self.assertEqual(self.c.bound, "Cleanse")
+        self.assertEqual(g.G.FPLRotationDB.workarounds.cleanse_overlay.slots, 15)
+        self.assertTrue(self.holder_on())
+        self.assertEqual(len(g.G.containers), 10)
+
     def test_no_button_hides_the_holder(self):
         g = self.start()
         g.lua.execute("map.Cleanse = nil; Mock.addon.rotation.R.cleanseOverlay.place()")
@@ -106,10 +136,10 @@ class CleanseOverlay(unittest.TestCase):
     def test_bar_changes_in_combat_wait(self):
         g = self.start()
         g.enter_combat()
-        g.lua.execute("map.Cleanse = { otherButton }; Mock.addon.rotation.R.cleanseOverlay.place()")
+        g.lua.execute("map.Cleanse = { otherButton }")
+        g.fire("ACTIONBAR_PAGE_CHANGED")
         self.assertTrue(self.holder_on("cleanseButton"))
         g.leave_combat()
-        g.lua.execute("Mock.addon.rotation.R.cleanseOverlay.place()")
         self.assertTrue(self.holder_on("otherButton"))
 
 

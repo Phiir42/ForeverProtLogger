@@ -293,6 +293,7 @@ function R.rebuild()
         zone = base.zone, enemies = base.enemies, lifetimes = base.lifetimes,
         reserve = trash and trash.sustain and trash.sustain.spend, openingPlans = base.opening_plans ~= nil }
     R.dirty = true
+    if R.cleanseOverlay and R.cleanseOverlay.started then pcall(R.cleanseOverlay.refresh) end
     return R.d
 end
 

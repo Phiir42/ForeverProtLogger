@@ -530,6 +530,9 @@ events:SetScript("OnEvent", function(_, event, ...)
             R.bars_changed, R.auras_changed = true, true
             if not R.pull then R.encounter, R.last = nil, nil; pcall(instanceKind) end   -- remember it while it is plain
         end
+        if not R.pull and event ~= "PLAYER_ENTERING_WORLD" and R.cleanseOverlay then
+            pcall(R.cleanseOverlay.refresh)
+        end
         return
     end
     local ok, err = pcall(handleEvent, event, ...)
