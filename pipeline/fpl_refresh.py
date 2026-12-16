@@ -406,11 +406,9 @@ def refresh_calibrations(consts, db, snaps, sv, verify, log, game_sv=None):
     import client_checks as self_checks
     try:
         results = self_checks.refresh(sv, table_install.addon_dir(game_sv or sv), WORK / "in-game-checks.md", db)
-        failed = [name for name, result, _ in results if result == "fail"]
-        waiting = sum(result == "waiting" for _, result, _ in results)
-        log.append("In-game self-checks: " + (f"{len(failed)} failed ({', '.join(failed)})." if failed
-                                               else "no failure.")
-                   + (f" {waiting} wait for the next /reload." if waiting else "") + " See in-game-checks.md.")
+        failed, waiting = ([n for n, r, _ in results if r == k] for k in ("fail", "waiting"))
+        note = (f"{len(failed)} failed ({', '.join(failed)})." if failed else "no failure.") + " See in-game-checks.md."
+        log.append(f"In-game self-checks: {note}" + f" {len(waiting)} wait for the next /reload." * bool(waiting))
     except (OSError, ValueError, IndexError, fpl_common.Stop) as exc:
         log.append(f"Could not check the in-game self-checks. {exc}")
     if consts.get("character", {}).get("guid"):
