@@ -48,9 +48,8 @@ end
 
 -- Your highest learned dispel's name.
 function C.spell()
-    for _, name in ipairs({ "Cleanse", "Purify" }) do
-        if R.book and R.book[name] then return name end
-    end
+    if R.book and R.book.Cleanse then return "Cleanse" end
+    if R.book and R.book.Purify then return "Purify" end
 end
 
 -- Size and colour for a slot; called by the client when it makes the slot frame, the one moment writes are allowed.
@@ -67,11 +66,22 @@ local function dress(slot, container, color)
 end
 C.dressed = setmetatable({}, { __mode = "k" })
 
--- The holder (the addon's own frame) and its containers; made once, out of combat, when the dispel is known.
+-- Each spell has a different set of slots. Reuse the complete holder without editing existing slots.
+local holders = {}
 function C.build()
     if C.holder or inCombat() then return C.holder end
     local name = C.spell()
     if not name then return nil end
+    C.bound = name
+    local saved = holders[name]
+    local r = record()
+    if saved then
+        C.holder = saved.holder
+        r.container, r.slots, r.dressed = saved.container, saved.slots, saved.dressed
+        C.place()
+        return C.holder
+    end
+    r.dressed = 0
     local holder = CreateFrame("Frame", nil, UIParent)
     -- Above the action bars (MEDIUM and LOW strata) without a frame level change later, which would reach the slots.
     holder:SetFrameStrata("HIGH")
@@ -98,9 +108,9 @@ function C.build()
             end
         end
     end)
-    local r = record()
     r.container = ok and "built" or ("error: " .. tostring(err):sub(1, 100))
     r.slots, r.time = made, time()
+    if ok then holders[name] = { holder = holder, slots = made, dressed = r.dressed, container = r.container } end
     C.place()
     return holder
 end
@@ -110,9 +120,9 @@ function C.place()
     local holder = C.holder
     if not holder or inCombat() then return end
     local button
-    if settings().cleanse_overlay ~= false then
+    if settings().cleanse_overlay ~= false and C.bound == C.spell() then
         local map = R.buttonMap and R.buttonMap() or {}
-        button = (map[C.spell() or ""] or {})[1]
+        button = (map[C.bound] or {})[1]
     end
     if button == C.button and holder:IsShown() == (button ~= nil) then return end
     C.button = button
@@ -127,18 +137,16 @@ end
 
 local events = CreateFrame("Frame")
 C.events = events
-for _, event in ipairs({ "PLAYER_ENTERING_WORLD", "PLAYER_REGEN_ENABLED", "SPELLS_CHANGED",
-    "ACTIONBAR_SLOT_CHANGED" }) do
+for _, event in ipairs({ "PLAYER_ENTERING_WORLD", "PLAYER_REGEN_ENABLED" }) do
     pcall(events.RegisterEvent, events, event)
 end
-events:SetScript("OnEvent", function()
-    if inCombat() then return end
-    if not C.holder then C.build() end
-    C.place()
-end)
-
--- Called by /fpl rotation cleanse after the setting changes.
 function C.refresh()
-    if not C.holder then C.build() end
-    C.place()
+    if inCombat() then return end
+    C.started = true
+    if C.holder and C.bound ~= C.spell() then
+        C.holder:Hide()
+        C.holder, C.bound, C.button = nil, nil, nil
+    end
+    if C.holder then C.place() else C.build() end
 end
+events:SetScript("OnEvent", C.refresh)
