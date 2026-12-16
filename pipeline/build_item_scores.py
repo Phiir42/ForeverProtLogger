@@ -474,7 +474,7 @@ def _scored_data(data, model, snap, fight, formulas, response, fix):
     formulas is set (not the logs' averages), the event simulation's block response and fix when given."""
     scored = data
     if formulas:
-        from rotation_theory import with_formulas
+        from rotation_character import with_formulas
         state = model_modes.merged(model, data, "buff_independent")[0]
         scored = with_formulas(data, snap, state["CHAR"], fight.get("MOB_LVL") or state["FIGHT"]["MOB_LVL"])
     if response:

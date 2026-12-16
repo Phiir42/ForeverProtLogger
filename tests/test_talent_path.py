@@ -287,7 +287,7 @@ class NearbyTest(unittest.TestCase):
 
 
 class Base:
-    """Stands in for rotation_theory.Character: the model's default sheet with a level-48 spellbook."""
+    """Stands in for rotation_character.Character: the model's default sheet with a level-48 spellbook."""
     which = "buff_independent"
 
     def __init__(self):

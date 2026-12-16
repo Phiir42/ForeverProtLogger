@@ -8,7 +8,7 @@ import checkout_paths  # noqa: F401
 import procs
 import wisdom_calibration as wc
 import fpl_refresh
-from rotation_search import Action, RotationRules, replay, WISDOM, FURY, GROUND
+from cast_replay import Action, RotationRules, replay, WISDOM, FURY, GROUND
 
 
 class ProcModel(TestCase):

@@ -7,7 +7,7 @@ import unittest
 import checkout_paths  # noqa: F401
 import forecast_accuracy as accuracy
 import pull_chain
-from rotation_search import Action, RotationRules, replay
+from cast_replay import Action, RotationRules, replay
 
 
 class Consecutive(unittest.TestCase):

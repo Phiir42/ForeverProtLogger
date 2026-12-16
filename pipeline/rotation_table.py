@@ -108,7 +108,7 @@ def addon_data(result, consts, spells):
         if name == SHIELD:
             rule["duration"] = spell["duration"] or 10
         elif name == GROUND:
-            rule["duration"] = 8                      # rotation_search: consecration_ticks x tick interval
+            rule["duration"] = 8                      # Eight ticks at one second intervals.
         elif name in (FURY, CRUSADER, WISDOM):
             rule["duration"] = spell["duration"] or 30
             if spell.get("judgement_duration"):

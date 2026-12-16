@@ -1,4 +1,4 @@
-"""Expected-value simulation and bounded search for timed Protection Paladin casts."""
+"""Replay supplied cast times against spell rules, mana payments and timed combat observations."""
 from bisect import bisect_right
 from collections import defaultdict
 from dataclasses import dataclass, fields, replace
@@ -36,9 +36,6 @@ class Action:
     ground_primary_threat_per_tick: float | None = None
     ground_extra_threat_per_tick: float | None = None
     ground_crusader_threat_per_tick: float | None = None
-    # Threat added when the cast lands while Holy Shield is up, without spending a charge (Shieldsworn's Holy Strike).
-    shield_echo_threat: float = 0
-    shield_echo_crusader_threat: float = 0
 
     def gcd_seconds(self, default):
         return default if self.gcd is True else float(self.gcd)
@@ -46,7 +43,7 @@ class Action:
 
 @dataclass(frozen=True, slots=True)
 class RotationRules:
-    """One search's character and encounter: max mana, the actions, passive threat, damage and mana per second."""
+    """One replay's character and encounter: max mana, the actions, passive threat, damage and mana per second."""
     max_mana: float
     actions: dict[str, Action]
     base_threat_per_second: float = 0
@@ -102,8 +99,6 @@ class Result:
     mana_remaining: float
     issues: tuple
     early_threat: float
-    meets_floor: bool = True
-    search_pruned: bool = False
     wisdom_mana: float = 0
     spirit_delay: float = 0
     wisdom_kept: float = 0
@@ -141,13 +136,12 @@ class _State:
     issues: tuple = ()
 
 
-# Every field is immutable. Read the constructor arguments in declaration order so a
-# search branch can copy a state without inspecting dataclass fields on every cast.
+# All fields are immutable. Read constructor arguments in field order when copying an intermediate state.
 _state_args = attrgetter(*(f.name for f in fields(_State) if f.init))
 
 
 class _Fight:
-    """One fight for the rotation search: the rules, length, starting seal, cooldowns and timers, the enemy count over
+    """One fight for the payment audit: the rules, length, starting seal, cooldowns and timers, the enemy count over
     time and Holy Shield's block opportunities. Its methods move a _State through the fight and apply casts."""
     payments = None
     spirit_period = None
@@ -555,8 +549,6 @@ class _Fight:
         else:
             if not a.requires_target or self.targets(time):
                 self.add_threat(result, a.threat + a.crusader_threat * has_crusader, time)
-                if a.shield_echo_threat and result.shield_end > time and result.charges > EPSILON:
-                    self.add_threat(result, a.shield_echo_threat + a.shield_echo_crusader_threat * has_crusader, time)
         result.prevented += a.prevention
         new_seal = a.seal or (name if name in self.seal_durations else None)
         if new_seal:
@@ -570,12 +562,12 @@ class _Fight:
             result.ticks = r.consecration_ticks
             result.ground_spell = name
 
-    def result(self, state, floor=0, pruned=False):
+    def result(self, state):
         # absorbs and Holy Shield's blocks can't prevent more than came in (low-level enemies); rules with no
         # incoming damage (base_damage_per_second 0) leave the damage unmodeled, not zero
         prevented = min(state.prevented, state.damage) if state.damage > 0 else state.prevented
         return Result(state.casts, state.threat, prevented, max(0, state.damage - state.prevented),
-                      state.mana, state.issues, state.early_threat, prevented + EPSILON >= floor, pruned,
+                      state.mana, state.issues, state.early_threat,
                       state.wisdom_mana, max(0, state.spirit_start - state.time), state.wisdom_kept)
 
 
@@ -635,351 +627,3 @@ def replay(rules, duration, start_mana, casts, *, tolerance=0.025, ledger=None, 
         else:
             state.issues += ((time, name, "unsupported action"),)
     return encounter.result(encounter.advance(state, duration))
-
-
-def _fits(encounter, action, time, deadlines, next_family=inf):
-    next_fixed, next_gcd = deadlines
-    return (time + action.cast_time <= next_fixed + EPSILON
-            and time + action.cast_time + action.cooldown <= next_family + EPSILON
-            and time + action.gcd_seconds(encounter.rules.gcd) <= next_gcd + EPSILON
-            and time + action.cast_time <= encounter.duration + EPSILON)
-
-
-def _choices(encounter, state, names):
-    """Yield all same-time off-GCD combinations and at most one GCD action."""
-    yield state
-    for name in names:
-        if not encounter.can_cast(state, name):
-            continue
-        next_names = tuple(other for other in names if other != name)
-        yield from _choices(encounter, encounter.cast(state, name), next_names)
-
-
-def _prevented(state):
-    """Prevention up to the damage that came in so far, as in the final Result (unclamped when no damage is
-    modeled)."""
-    if isinstance(state, _State) and state.damage > 0:
-        return min(state.prevented, state.damage)
-    return state.prevented
-
-
-def _rank(state, floor, *, final=False):
-    defense = min(_prevented(state), floor)
-    mana = state.mana if isinstance(state, _State) else state.mana_remaining
-    if final and defense < floor - EPSILON:
-        return defense, state.threat, state.early_threat, mana
-    return floor, state.threat, state.early_threat, mana
-
-
-def best_incumbent(current, candidate, minimum_prevention):
-    """Compare legal schedules from the same fight using the timed search objective."""
-    if candidate is None or candidate.issues:
-        return current
-    if current is None or current.issues or (
-            _rank(candidate, minimum_prevention, final=True) > _rank(current, minimum_prevention, final=True)):
-        return candidate
-    return current
-
-
-def _signature(state):
-    time = state.time
-    return (tuple(max(0, ready - time) for ready in state.ready), max(0, state.gcd_ready - time),
-            state.seal if state.seal_end > time else None, max(0, state.seal_end - time),
-            max(0, state.crusader_end - time), state.crusader_limit if state.crusader_end > time else None,
-            max(0, state.wisdom_end - time), max(0, state.shield_end - time),
-            round(state.charges, 5) if state.shield_end > time else 0, state.next_tick, state.ticks,
-            state.ground_spell if state.ticks else None,
-            max(0, state.spirit_start - time), state.pending, state.completes_at,
-            max(0, state.shield_spent_at - time + 0.025),
-            tuple((t, round(p, 6)) for t, p in state.recent_refunds),
-            round(state.mana, 5), round(state.prevented, 5))
-
-
-def _prune(candidates, floor, width, minimum_end_mana=0):
-    """Keep at most width of the candidate schedules, best rank first, after dropping duplicates with the same
-    signature. A quarter of the width each is kept for the schedules with the most threat plus mana and the most
-    prevented damage (or, with minimum_end_mana, the most mana up to that reserve). Returns (kept, whether any were
-    dropped)."""
-    if len(candidates) <= width:
-        return candidates, False
-    distinct = {}
-    for state in candidates:
-        key = _signature(state)
-        old = distinct.get(key)
-        if old is None or _rank(state, floor) > _rank(old, floor):
-            distinct[key] = state
-    unique = list(distinct.values())
-    if len(unique) <= width:
-        return unique, False
-    # Reserve room for mana and mitigation so cheap late casts survive early pruning.
-    base = sorted(unique, key=lambda s: _rank(s, floor), reverse=True)
-    if width < 4:
-        return base[:width], True
-    reserve = width // 4
-    keep = {id(s): s for s in base[:width - 2 * reserve]}
-    mana_value = 2.0
-    margins = (
-        lambda s: (s.threat + mana_value * s.mana, _prevented(s), s.early_threat),
-        lambda s: (min(_prevented(s), floor), s.threat + mana_value * s.mana, s.early_threat),
-    )
-    if minimum_end_mana:
-        # Preserve schedules that can still finish with the requested reserve.
-        # A temporary deficit is legal because refunds can arrive later.
-        margins = (margins[0], lambda s: (min(s.mana, minimum_end_mana),
-                                         min(_prevented(s), floor), s.threat, s.mana))
-    for key in margins:
-        for state in sorted(unique, key=key, reverse=True)[:reserve]:
-            keep[id(state)] = state
-    for state in base:
-        if len(keep) == width:
-            break
-        keep[id(state)] = state
-    return list(keep.values()), True
-
-
-def _decision_times(encounter, step, fixed_casts):
-    if not isfinite(step) or step <= 0:
-        raise ValueError("Positive search step is required")
-    fixed = defaultdict(list)
-    for time, name in fixed_casts:
-        if not 0 <= time <= encounter.duration or name not in encounter.rules.actions:
-            raise ValueError(f"Invalid fixed cast at {time:g}s: {name}")
-        fixed[time].append(name)
-    duration = encounter.duration
-    times = {round(i * step, 9) for i in range(int(duration / step) + 1)}
-    times = sorted(t for t in (times | fixed.keys()) if t < duration or t in fixed)
-    fixed_times = sorted(fixed)
-    fixed_gcd = [t for t in fixed_times if any(encounter.rules.actions[name].gcd for name in fixed[t])]
-    # Each interval reserves the first future use of every shared cooldown.
-    family_deadlines = [{}]
-    for t in reversed(fixed_times):
-        upcoming = family_deadlines[-1].copy()
-        for name in fixed[t]:
-            upcoming[encounter.families[name]] = t
-        family_deadlines.append(upcoming)
-    family_deadlines.reverse()
-    for time in times:
-        next_fixed = bisect_right(fixed_times, time)
-        next_gcd = bisect_right(fixed_gcd, time)
-        deadlines = (fixed_times[next_fixed] if next_fixed < len(fixed_times) else inf,
-                     fixed_gcd[next_gcd] if next_gcd < len(fixed_gcd) else inf)
-        yield time, fixed.get(time, ()), deadlines, family_deadlines[next_fixed]
-
-
-def _apply_fixed(encounter, state, actions):
-    for name in actions:
-        if not encounter.can_cast(state, name, tolerance=0.025):
-            return None
-        state = encounter.cast(state, name)
-    return state
-
-
-def _priority_wakeup(state, timers, events, refresh_window, poll):
-    """Skip polls while every action is locked. Advance still processes intervening fight events."""
-    if state.pending is not None:
-        return state.completes_at
-    time = state.time
-    wake = inf
-    available = False
-    for index, gcd in timers:
-        ready = state.ready[index]
-        if gcd and state.gcd_ready > ready:
-            ready = state.gcd_ready
-        if ready <= time + EPSILON:
-            available = True
-        elif ready < wake:
-            wake = ready
-    if not available:
-        return wake
-    # A ready action may be waiting for mana, a target or a policy change.
-    wake = min(wake, poll)
-    i = bisect_right(events, time)
-    if i < len(events):
-        wake = min(wake, events[i])
-    for boundary in (state.seal_end - refresh_window, state.seal_end, state.crusader_end,
-                     state.wisdom_end, state.shield_end, state.next_tick):
-        if time < boundary < wake:
-            wake = boundary
-    return wake
-
-
-def _seal_blocks(encounter, state, name, seal, time, refresh_window):
-    """True when the seal state rules out casting name at time: the seal is still up beyond the refresh window, a
-    Crusader or Wisdom debuff is missing before Seal of Fury, or it is still up for a reseal or a Judgement."""
-    if name in (FURY, CRUSADER, WISDOM) and seal == name and state.seal_end > time + refresh_window + EPSILON:
-        return True
-    if name == FURY and (seal == CRUSADER and not encounter.has_crusader(state, time)
-                         or seal == WISDOM and state.wisdom_end <= time):
-        return True
-    if name == CRUSADER and encounter.has_crusader(state, time) or name == WISDOM and state.wisdom_end > time:
-        return True
-    return name in JUDGEMENTS and (seal == CRUSADER and encounter.has_crusader(state, time)
-                                   or seal == WISDOM and state.wisdom_end > time
-                                   or seal != FURY and seal not in (CRUSADER, WISDOM))
-
-
-def run_priority(rules, duration, start_mana, priority, *, fixed_casts=(), step=0.5, mana_reserve=None,
-                 minimum_remaining=None, refresh_window=0, reserve_fixed_mana=True, seal_policy=None,
-                 shield_window=None, cast_spacing=0, **fight):
-    """Execute a priority order using current state at decision times.
-
-    Cooldowns, cast completions and encounter events can trigger decisions
-    between polls. The step controls polling for continuous income and policies.
-    Per-action mana reserves leave resources in hand after casting. Minimum
-    remaining times optionally suppress late effects for a fight of known length.
-    Fixed casts reserve their remaining known costs by default. A shield window in seconds
-    protects the next Holy Shield payment when selecting any Consecration rank.
-    cast_spacing is a minimum number of seconds between priority cast starts.
-    Fixed utility casts retain their own times and do not reset this timer.
-    """
-    if not isfinite(cast_spacing) or cast_spacing < 0:
-        raise ValueError("Cast spacing must be finite and nonnegative")
-    next_start = 0
-    encounter = _Fight(rules, duration, **fight)
-    state = encounter.start(start_mana)
-    names = tuple(n for n in priority if n in rules.actions and rules.actions[n].searchable)
-    shield = rules.actions.get("Holy Shield") if shield_window is not None else None
-    shield_index = encounter.index["Holy Shield"] if shield else None
-    mana_reserve = mana_reserve or {}
-    minimum_remaining = minimum_remaining or {}
-    fixed_casts = tuple(fixed_casts)
-    remaining_fixed = sum(rules.actions[name].cost for _, name in fixed_casts) if reserve_fixed_mana else 0
-    choices = []
-    for name in names:
-        family = encounter.families[name]
-        reserve = mana_reserve.get(name, mana_reserve.get(family, 0))
-        last_use = minimum_remaining.get(name, minimum_remaining.get(family, 0))
-        choices.append((name, rules.actions[name], encounter.index[name], family, reserve, last_use))
-    timers = tuple((encounter.index[n], rules.actions[n].gcd) for n in names)
-    events = sorted(encounter.event_times + [start for n in names for start, _ in rules.actions[n].legal_windows])
-    decisions = _decision_times(encounter, step, fixed_casts)
-    time, actions, deadlines, families = next(decisions)
-    end = (duration, (), (inf, inf), {})
-    following = next(decisions, end)
-    while True:
-        if time > state.time:
-            state = encounter.advance(state, time)
-        if actions:
-            state = _apply_fixed(encounter, state, actions)
-            if state is None:
-                details = ", ".join(actions)
-                raise ValueError(f"Priority could not preserve fixed casts at {time:g}s: {details}")
-            if reserve_fixed_mana:
-                remaining_fixed -= sum(rules.actions[name].cost for name in actions)
-        if time >= duration:
-            break
-        used = set()
-        while state.pending is None and time + EPSILON >= next_start:
-            wanted = seal_policy(state, duration - time) if seal_policy else None
-            seal = encounter.active_seal(state, time)
-            for name, action, index, family, reserve, last_use in choices:
-                if state.ready[index] > time + EPSILON or action.gcd and state.gcd_ready > time + EPSILON:
-                    continue
-                if wanted and name in (FURY, WISDOM, CRUSADER) and name != wanted:
-                    continue
-                if shield and family == GROUND and state.ready[shield_index] <= time + shield_window + EPSILON:
-                    reserve = max(reserve, shield.cost)
-                if (name in used or action.cost > 0
-                        and state.mana - action.cost < remaining_fixed + reserve - EPSILON
-                        or duration - time + EPSILON < last_use):
-                    continue
-                if _seal_blocks(encounter, state, name, seal, time, refresh_window):
-                    continue
-                if name == "Holy Shield" and state.charges > EPSILON and state.shield_end > time + EPSILON:
-                    continue
-                if family == GROUND and state.ticks:
-                    continue
-                if (not _fits(encounter, action, time, deadlines, families.get(family, inf))
-                        or not encounter.can_cast(state, name)):
-                    continue
-                state = encounter.cast(state, name)
-                next_start = time + cast_spacing
-                used.add(name)
-                break
-            else:
-                break
-        wake = _priority_wakeup(state, timers, events, refresh_window, following[0])
-        if next_start > time + EPSILON:
-            wake = min(wake, next_start)
-        # Only a grid or fixed decision advances the fixed-cast deadlines.
-        while following[0] < wake - EPSILON and following[0] < duration and not following[1]:
-            following = next(decisions, end)
-        if wake < following[0] - EPSILON:
-            time, actions = wake, ()
-        else:
-            time, actions, deadlines, families = following
-            if time >= duration and not actions:
-                break
-            following = next(decisions, end)
-    return encounter.result(encounter.advance(state, duration))
-
-
-def optimize(rules, duration, start_mana, *, minimum_prevention=0, incumbent=None, beam_width=64, step=0.5,
-             fixed_casts=(), minimum_end_mana=0, **fight):
-    """Search timed actions on a finite grid, maximizing threat subject to modeled prevention.
-
-    Fixed casts keep their native timestamps. If no legal result reaches the floor,
-    return the highest prevention found and mark it as below the floor. Ending
-    mana is a hard constraint, including for a supplied incumbent.
-    """
-    if beam_width < 1:
-        raise ValueError("Positive beam width is required")
-    if not isfinite(minimum_end_mana) or minimum_end_mana < 0:
-        raise ValueError("Ending mana must be finite and nonnegative")
-    encounter = _Fight(rules, duration, **fight)
-    initial = encounter.start(start_mana)
-    fixed_casts = tuple(fixed_casts)
-    names = tuple(name for name, action in rules.actions.items() if action.searchable)
-    states = [initial]
-    pruned = False
-    for time, actions, deadlines, families in _decision_times(encounter, step, fixed_casts):
-        # Fixed deadlines are identical across all states at this decision time.
-        eligible = tuple(n for n in names if _fits(encounter, rules.actions[n], time, deadlines,
-                                                   families.get(encounter.families[n], inf)))
-        candidates = []
-        for state in states:
-            state = _apply_fixed(encounter, encounter.advance(state, time), actions)
-            if state is not None:
-                if time < duration:
-                    candidates.extend(_choices(encounter, state, eligible))
-                else:
-                    candidates.append(state)
-        if not candidates:
-            states = []
-            break
-        states, cut = _prune(candidates, minimum_prevention, beam_width, minimum_end_mana)
-        pruned |= cut
-    ends = [encounter.advance(s, duration) for s in states]
-    if incumbent is not None and not incumbent.issues:
-        # Recheck the incumbent under these inputs since a caller can supply a cached replay.
-        actual = replay(rules, duration, start_mana, incumbent.casts, **fight)
-        if not actual.issues and all((time, name) in actual.casts for time, name in fixed_casts):
-            reconsidered = replace(actual, meets_floor=actual.prevented + EPSILON >= minimum_prevention,
-                                   search_pruned=pruned)
-        else:
-            reconsidered = None
-    else:
-        reconsidered = None
-    if not ends and reconsidered is None:
-        # Every state the beam kept had spent the mana a later fixed cast needs. The fixed casts with nothing
-        # added are the one schedule left to try.
-        bare = replay(rules, duration, start_mana, fixed_casts, **fight)
-        if bare.issues:
-            raise ValueError("No legal schedule found that preserves the fixed casts")
-        if bare.mana_remaining + EPSILON < minimum_end_mana:
-            raise ValueError("No schedule found with the requested ending mana")
-        return replace(bare, meets_floor=bare.prevented + EPSILON >= minimum_prevention, search_pruned=True)
-    if minimum_end_mana:
-        ends = [s for s in ends if s.mana + EPSILON >= minimum_end_mana]
-        if reconsidered is not None and reconsidered.mana_remaining + EPSILON < minimum_end_mana:
-            reconsidered = None
-        if not ends and reconsidered is None:
-            raise ValueError("No schedule found with the requested ending mana")
-    if not ends:
-        return reconsidered
-    best = max(ends, key=lambda s: _rank(s, minimum_prevention, final=True))
-    result = encounter.result(best, minimum_prevention, pruned)
-    if (reconsidered is not None
-            and _rank(reconsidered, minimum_prevention, final=True) > _rank(result, minimum_prevention, final=True)):
-        return reconsidered
-    return result

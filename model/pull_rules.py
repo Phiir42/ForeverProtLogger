@@ -745,7 +745,7 @@ def move_share_for(lost, speed, move_seconds=2.0):
 
 
 class Priority:
-    """Cast the first usable ability of `order` whenever one is ready, with rotation_search.run_priority's rules:
+    """Cast the first usable ability of `order` whenever one is ready:
     a seal only when it is down or within refresh_window of ending, Seal of the Crusader once a pull and only until
     its Judgement is on the target, Judgements only where they do something (under Seal of Wisdom: while the target
     lacks its debuff), Holy Shield only with no charges left, Consecration only when none is on the ground, and no

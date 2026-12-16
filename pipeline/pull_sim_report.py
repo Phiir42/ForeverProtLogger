@@ -63,7 +63,7 @@ from recorded_sheet import (
 import rotation_observations as observations
 from rotation_cumulative import FURY_TUNING, history_sessions
 import rotation_table
-import rotation_theory as theory
+import rotation_character as theory
 
 
 import ability_formulas as af
@@ -128,7 +128,7 @@ def event_setup(ch, fight, formulas=True):
 
 
 def setup_for(ch, fight, formulas=True, *, timing_only=False):
-    """(Setup, RotationRules evidence) for a rotation_theory.Character against `fight` (the model's FIGHT keys).
+    """(Setup, RotationRules evidence) for a rotation_character.Character against `fight` (the model's FIGHT keys).
 
     formulas True takes each ability's damage and the hit table from ability_formulas; False takes the export's
     log values, which were measured on the same pulls a validation replays.
@@ -136,6 +136,9 @@ def setup_for(ch, fight, formulas=True, *, timing_only=False):
     data = ch.formula_data(fight) if formulas else ch.log_data()
     state = model_modes.merged(ch.model, data, "buff_independent")[0]
     char, values, talents = state["CHAR"], state["ASSUMPTIONS"], state["TALENTS"]
+    if not char.get("W_SPEED") and ch.char.get("W_SPEED"):
+        # A partial weapon record can supply its speed even when it cannot price a weapon swap.
+        char["W_SPEED"] = ch.char["W_SPEED"]
     if formulas:
         # An export without the talent text fits Holy Shield's and Redoubt's block bonus to its own pulls' swings
         # from the front, a few hundred at most. The model's bonuses are the tooltips' 30 points. A bonus the export

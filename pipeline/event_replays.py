@@ -39,7 +39,8 @@ class ReplayPriority(ps.Priority):
             other_spell = sim.spells[other]
             if when < lock - ps.EPS and (other_spell.gcd or spell.cast_time):
                 return False
-            if when > now + ps.EPS:
+            # At pull start the enemy can arrive before the fixed cast at the same timestamp.
+            if when > now + ps.EPS or (when, other) not in sim.casts:
                 keep += other_spell.cost
         # The live rank selector protects Holy Shield during its final five seconds even without a full reserve.
         if (spell.family or name) == ps.GROUND and ps.SHIELD in sim.spells and sim.ready.get(ps.SHIELD, 0) - now <= 5:

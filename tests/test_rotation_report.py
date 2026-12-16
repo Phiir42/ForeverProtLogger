@@ -12,7 +12,6 @@ import checkout_paths  # noqa: F401  (pipeline/ and model/ on the import path)
 import pull_rules
 import rotation_data as rd
 import recorded_casts as rr
-import rotation_search
 import rotation_report as report
 import event_replays as er
 from test_model_modes import inputs_file, m
@@ -115,6 +114,31 @@ class RotationComparison(unittest.TestCase):
         self.assertEqual(result["casts"], [(1, "Cleanse"), (2.5, ps.SHIELD)])
         self.assertFalse(result["issues"])
 
+    def test_same_instant_off_gcd_utility_gets_its_mana_before_the_priority(self):
+        from dataclasses import replace
+        from test_pull_sim import setup, mobs, ps
+        sheet = setup(char=dict(MP5=0), spirit_mps=0)
+        sheet = replace(sheet, spells={**sheet.spells, "Utility": ps.Spell(cost=15, gcd=0)})
+        row = dict(setup=sheet, encounter=ps.Encounter(mobs=mobs(swing_times=()), max_seconds=1),
+                   start=ps.Start(mana=65), casts=[(0., "Utility", None)])
+        for mana, expected in ((65, [(0., "Utility")]), (80, [(0., ps.JUDGE), (0., "Utility")])):
+            row["start"] = ps.Start(mana=mana)
+            result = er.play(row, 2, 0, ((ps.JUDGE,), False))
+            self.assertFalse(result["issues"])
+            self.assertEqual(result["casts"], expected)
+
+    def test_fixed_spell_can_start_at_the_exact_end_of_a_hasted_global_cooldown(self):
+        from dataclasses import replace
+        from test_pull_sim import setup, mobs, ps
+        sheet = setup(char=dict(SPEED=2.2/1.15, W_SPEED=2.2))
+        sheet = replace(sheet, spells={**sheet.spells, "Cleanse": ps.Spell(cost=20)})
+        row = dict(setup=sheet, encounter=ps.Encounter(mobs=mobs(), max_seconds=3), start=ps.Start(mana=400))
+        for when, first in [(1.5/1.15, ps.SHIELD), (1.5/1.15 - .001, "Cleanse")]:
+            result = er.play(dict(row, casts=[(when, "Cleanse", None)]), 2, 0, ((ps.SHIELD,), False))
+            self.assertFalse(result["issues"])
+            self.assertEqual(result["casts"][0][1], first)
+            self.assertIn((when, "Cleanse"), result["casts"])
+
     def test_heals_after_enemy_death_are_replayed_through_exit(self):
         from test_pull_sim import setup, mobs, ps
         from dataclasses import replace
@@ -158,7 +182,8 @@ class RotationComparison(unittest.TestCase):
         base = {rank: rr.Action(10, 8, family=rr.GROUND), rr.STRIKE: rr.Action(10, 8)}
         actions = rr.pull_actions(base, 1.15)
         rules = rr.RotationRules(100, actions)
-        result = rotation_search.run_priority(rules, 1.4, 100, [rank, rr.STRIKE])
+        result = rr.replay(rules, 1.4, 100, [(0, rank), (1.5/1.15, rr.STRIKE)])
+        self.assertFalse(result.issues)
         self.assertEqual(result.casts, ((0, rank), (1.5 / 1.15, rr.STRIKE)))
         self.assertEqual(actions[rr.STRIKE], base[rr.STRIKE])
         self.assertEqual(rr.pull_actions(base, None), base)

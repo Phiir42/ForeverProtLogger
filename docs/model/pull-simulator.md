@@ -13,10 +13,10 @@ and the spread of threat, damage taken and mana for one way of playing it.
 `pipeline/pull_sim_report.py` builds the inputs from an export and writes the reports.
 [PC tools](../tools/reports.md#whole-pulls-simulated-pull_sim_reportpy) lists its flags.
 
-The stat-weight model works with rates averaged over a pull, and `rotation_search.py` schedules casts against those
-averages. The simulator keeps what they average away: the number of enemies changes as they arrive and die, Holy
-Shield's four charges meet the actual sequence of swings, mana is tracked second by second, and each enemy has its
-own threat.
+The simulator schedules casts, enemy attacks, mana returns and healer decisions as individual events.
+Enemy counts change as units arrive and die. Holy Shield charges respond to the individual block rolls.
+`model/cast_replay.py` checks a supplied schedule against recorded timings and mana payments.
+It does not choose a rotation.
 
 ## What a run tracks
 

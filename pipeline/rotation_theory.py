@@ -1,42 +1,142 @@
-"""Best Protection Paladin priority for a made-up fight, with every ability's threat from game formulas.
+"""Compare event priorities for a described fight or check spell formulas against a recorded export."""
 
-rotation_report.py replays recorded pulls. This script needs no recording: it takes the character, spellbook and
-talents from an fpl_export.py file, sets the enemies (level, count, armor, swing size and speed) and the pull
-length, and searches the same priorities and timed sequences with rotation_search.py. Per-cast threat comes from
-model/ability_formulas.py (rank tooltips, spell power coefficients, weapon damage, hit table, armor, crits and a
-multiplying Righteous Fury), not from the logs' averages.
-
-  rotation_theory.py --inputs EXPORT [--mob-level 20] [--mobs 1 2 3 5] [--length 30] [--report FILE]
-  rotation_theory.py --check EXPORT [EXPORT ...]   compare the formula values with each export's log values
-"""
 import argparse
-import re
 from collections import Counter
-from copy import copy
-from itertools import permutations, product
 from dataclasses import replace
-from math import prod
 from pathlib import Path
-from types import SimpleNamespace
+import re
 
-import _paths  # noqa: F401  (model/ on the import path)
-import fpl_build
-import fpl_common
-import fpl_items
-import fpl_sv
-import model_modes
-import procs
-from generated import write_atomic
-import recordings
-import rotation_observations as observations
-from rotation_calibration import calibrate, crusader_bonus
-from pull_rules import CRUSADER, FURY, GROUND, HAMMER, JUDGE, SHIELD, STRIKE, SWIFT
-from rotation_search import Action, DEFAULT_GCD, RotationRules, optimize, run_priority
-
+import _paths  # noqa: F401
 import ability_formulas as af
-from rotation_ranks import missing_ranks as missing_ranks, trainer_check
-import wisdom_calibration
-from rotation_search import WISDOM
+import event_objectives
+import fpl_common
+import fpl_sv
+from generated import write_atomic
+import live_encounters as le
+import model_modes
+import pull_sim as ps
+from pull_rules import GROUND, JUDGE, SHIELD, STRIKE
+import pull_sim_report as replay
+import rotation_cumulative as history
+from rotation_character import Character, FIGHT_KEYS, parse_overrides, rules_for, typical_haste
+from rotation_ranks import trainer_check
+
+TRIALS = 16  # paired trials per described order, a judgement for interactive reports
+
+
+def event_choices(sheet, fight, mobs, length, start, floor=0., boss=False):
+    """Compare legal priority orders on the same encounter, with an optional prevention floor."""
+    if mobs < 1 or length <= 0 or not 0 <= start <= 1 or not 0 <= floor <= 1:
+        raise ValueError("Use positive enemy counts and duration, with start and floor between zero and one")
+    case = le.healed(replay.described_pull(sheet, fight, mobs, length, start))
+    if boss:
+        if mobs != 1:
+            raise ValueError("The described boss encounter needs one enemy")
+        case = sheet, replace(case[1], mobs=(replace(case[1].mobs[0], boss=True),)), case[2]
+    cases = [(1., case)]
+    keys = {}
+    for order, reserve, _ in history.candidates(sheet.spells, boss):
+        for names in event_objectives.limits(tuple(order), sheet.spells):
+            if names:
+                keys[names, reserve] = None
+    if not keys:
+        raise ValueError("No learned rotation spells for this level")
+    rows = [le.measure(cases, key, 0., TRIALS, 0, paired=True) for key in keys]
+    eligible = rows
+    if floor:
+        idle = le.measure(cases, ((), False), 0., TRIALS, 0)
+        safest = min(r["taken"] for r in rows)
+        limit = safest + (1 - floor) * max(0., idle["taken"] - safest)
+        eligible = [r for r in rows if r["taken"] <= limit]
+    return case, rows, le.select(eligible)
+
+
+def order_text(priority):
+    ground = [n for n in priority if n.startswith(ps.GROUND)]
+    return " > ".join(n for n in priority if n not in ground[1:])
+
+
+def comparison_lines(case, rows, pick):
+    sheet, enc, start = case
+    order = pick["priority"]
+    policy = replay.policy_for(order, pick["reserve"], sheet.spells)
+    example = ps.Pull(sheet, enc, start, policy, seed=0).run()
+    counts = Counter(n for _, n in example.casts)
+    yield f"Selected priority from {len(rows)} orders. " + order_text(order)
+    if pick["reserve"]:
+        yield "Keep Holy Shield mana before Consecration."
+    if any(n.startswith(ps.GROUND + ' (Rank ') for n in order):
+        yield "Use cheaper learned Consecration ranks when necessary."
+    yield ""
+    yield (f"{pick['threat']:.1f} threat per second, {pick['taken']/pick['seconds']:.1f} damage taken per second, "
+           f"{start.mana - pick['spend']:.0f} ending mana and {pick['lowest']:.1%} mean lowest health.")
+    yield "First trial in cast order. " + (", ".join(f"{t:.2f}s {n}" for t, n in example.casts) or "No casts.")
+    yield "First trial counts. " + (", ".join(f"{n} {v}" for n, v in counts.items()) or "No casts.")
+    yield ""
+    yield "| Ability omitted | Change in TPS | Change in damage taken | Change in ending mana |"
+    yield "|---|---:|---:|---:|"
+    for name in dict.fromkeys(sheet.spells[n].family or n for n in order):
+        smaller = tuple(n for n in order if (sheet.spells[n].family or n) != name)
+        guard = pick["reserve"] and ps.SHIELD in smaller
+        row = le.measure([(1., case)], (smaller, guard), 0., TRIALS, 0)
+        yield (f"| {name} | {row['threat']-pick['threat']:+.1f} | {row['taken']-pick['taken']:+.1f} "
+               f"| {pick['spend']-row['spend']:+.1f} |")
+    yield ""
+
+
+def sworn(sheet):
+    """The saved event setup already includes any learned Shieldsworn reduction."""
+    if sheet.shieldsworn or ps.STRIKE not in sheet.spells:
+        return sheet
+    return replay.with_saved_talents(sheet, {"Shieldsworn": (1, "")})
+
+
+def theory(ch, mob_level, mobs_list, length, start, armor=None, floor=0., shieldsworn=False, boss=False):
+    """Show paired trials, the first example and the cost of omitting each ability in cast order."""
+    fight = {k: ch.fight[k] for k in FIGHT_KEYS}
+    if mob_level is not None and mob_level != fight["MOB_LVL"]:
+        fight.update(MOB_LVL=mob_level, MOB_ARMOR=af.mob_armor(mob_level))
+    if armor is not None:
+        fight["MOB_ARMOR"] = armor
+    c = ch.char
+    lines = [f"# Theoretical rotation at level {c['LEVEL']:g}", "",
+             f"Snapshot {ch.data['snapshot']['id']}, {ch.which} sheet. Spell power {c['SP']:g}, attack power "
+             f"{c['AP']:g}, weapon {c['W_MIN']:g} to {c['W_MAX']:g} at {c['SPEED']:g} s, hit {c['HIT']:g}%, "
+             f"crit {c['CRIT']:g}%, mana {c['MANA']:g}.",
+             f"Level {fight['MOB_LVL']:g} enemies with {fight['MOB_ARMOR']:.0f} armor swing for "
+             f"{fight['MOB_RAW_HIT']:g} every {fight['MOB_SPEED']:g} s. Duration {length:g} s, opening "
+             f"mana {start:.0%}. Each order uses {TRIALS} paired event trials with the group healer. "
+             "The comparison checks survival, then threat, then damage. Enemy lifetimes are fixed.", ""]
+    if floor:
+        lines += [f"Require {floor:.0%} of the largest damage reduction relative to making no casts.", ""]
+    if c["LEVEL"] != ch.export_level:
+        lines += ["A projected level changes the spell ranks and learned abilities. Other stats and passive "
+                  "talents stay at their exported values unless explicitly changed.", ""]
+    missing = trainer_check(ch.snap, c["LEVEL"])
+    if missing:
+        lines += ["Check with a trainer for " + ", ".join(missing) + ".", ""]
+    for mobs in mobs_list:
+        args = dict(fight, N_MOBS=mobs)
+        sheet = replay.event_setup(ch, args)
+        lines.extend([f"## {mobs} {'boss' if boss else 'enemy' if mobs == 1 else 'enemies'}", ""])
+        if ps.FURY in sheet.spells:
+            scale = ps.gcd_scale(sheet.char)
+            lines += [f"Seal of Fury starts a {sheet.spells[ps.FURY].global_cooldown(ps.FURY, scale):.3f} s global "
+                      "cooldown. Holy Strike keeps its 1.5 s global cooldown.", ""]
+        lines.extend(comparison_lines(*event_choices(sheet, args, mobs, length, start, floor, boss)))
+        if shieldsworn:
+            lines.extend(["### Shieldsworn", ""])
+            if sheet.shieldsworn:
+                lines += ["The saved build already includes Shieldsworn.", ""]
+            elif c["LEVEL"] < 40 or ps.STRIKE not in sheet.spells:
+                lines += ["Shieldsworn needs 30 earlier Protection points and Holy Strike.", ""]
+            else:
+                lines.extend(comparison_lines(*event_choices(sworn(sheet), args, mobs, length, start, floor, boss)))
+    lines += ["## Assumptions", "", "Enemies swing and move according to the described fight. No enemy spell "
+              "schedule is supplied. A hypothetical talent change leaves the other points in place.", ""]
+    lines += [f"- {k} {v}" for k, v in af.ASSUMED_RULES.items()]
+    return "\n".join(lines) + "\n"
+
 
 FORMULA_KEYS = ("SOF_BASE", "JOF_BASE", "HSTRIKE_BASE", "CONS_TICK", "HSHIELD_DMG", "OWN_MISS", "MOB_DODGE",
                 "MOB_PARRY", "GLANCE", "JUDGE_MISS", "JUDGE_CRIT", "CONS_MISS", "HSH_MISS")
@@ -44,237 +144,10 @@ PER_HIT = dict(SOF_BASE="C_SOF", JOF_BASE="C_JOF", HSTRIKE_BASE="C_HSTRIKE", CON
                HSHIELD_DMG="C_HSHIELD")
 HIT_NAMES = dict(SOF_BASE="Seal of Fury hit", JOF_BASE="Judgement of Fury", HSTRIKE_BASE="Holy Strike's Holy part",
                  CONS_TICK="Consecration tick", HSHIELD_DMG="Holy Shield block")
-FIGHT_KEYS = ("MOB_LVL", "N_MOBS", "MOB_ARMOR", "MOB_SPEED", "MOB_RAW_HIT", "PHYS_SHARE")
-
-
-def all_ranks(snap):
-    """Every learned rank of the modeled spells, as ability_formulas.rank_bases expects them."""
-    out = []
-    for s in fpl_sv.as_list((snap.get("spellbook") or {}).get("spells")):
-        if isinstance(s, dict) and s.get("name") in (*af.RANK_LEVELS, "Retribution Aura"):
-            out.append(dict(name=s["name"], rank=fpl_items.rank_no(s.get("rank")) or 1, spell_id=s.get("spell_id"),
-                            mana_cost=fpl_items.mana_cost(s), tooltip=fpl_items.spell_text(s),
-                            **({"tooltip_sp": s["tooltip_sp"]} if s.get("tooltip_sp") is not None else {})))
-    return out
-
-
-def coefficients(data):
-    """The export's tooltip slopes where it has them, else ability_formulas' defaults."""
-    out = {}
-    for key in af.DEFAULT_COEFFICIENTS:
-        entry = data["ASSUMPTIONS"].get(key) or {}
-        if entry.get("source") == "tooltip" and entry.get("value") is not None:
-            out[key] = entry["value"]
-    return out
-
-
-def with_formulas(data, snap, char, mob_level):
-    """The export with its ability values (ASSUMPTIONS) taken from ability_formulas for this enemy level."""
-    coeffs = coefficients(data)
-    bases = af.rank_bases(all_ranks(snap), fpl_sv.holy_sp(snap), coeffs)
-    values, _ = af.assumptions(bases, char["LEVEL"], mob_level, char["HIT"], coeffs, char["CRIT"], char.get("EXP") or 0.0)
-    formula = {k: dict(value=v, source="formula") for k, v in values.items()}
-    return {**data, "ASSUMPTIONS": {**data["ASSUMPTIONS"], **formula}}
-
-
-def sheet_haste(data, which):
-    """Attack speed multiplier already included in the selected sheet's UnitAttackSpeed."""
-    buffs = data.get("buffs") or {}
-    groups = ("kept", "removed") if which == "recorded" else ("kept",)
-    return prod(1 + (b.get("effects") or {}).get("haste_pct", 0) / 100
-                for group in groups for b in buffs.get(group) or [])
-
-
-def typical_haste(data):
-    """Use the most frequent known pull-start multiplier for both columns of --check."""
-    counts = Counter(p["haste"] for p in data.get("per_pull") or [] if not p.get("skip") and p.get("haste"))
-    return counts.most_common(1)[0][0] if counts else 1
-
-
-class Character:
-    """The export's character and spellbook, ready for formula-based calibration."""
-
-    def __init__(self, data, db, consts, which="buff_independent", overrides=None):
-        self.data, self.which = data, which
-        self.snap, self.records, _ = recordings.saved_character(data, db, consts)
-        self.spells = observations.spell_rules(self.snap)
-        # config const_dps marks the racial's damage as the character's own.
-        self.grave = (consts.get("const_dps") or {}).get("Touch of the Grave") == "self"
-        self.proc_rows = wisdom_calibration.load(consts["character"]["guid"]).get("history", [])
-        self.weapon = next((r for r in data.get("items", {}).get("equipped", []) if r["slot"] == 16), {})
-        self.model = fpl_build.load_model()
-        self.coefficients = coefficients(data)
-        self.bases = af.rank_bases(all_ranks(self.snap), fpl_sv.holy_sp(self.snap), self.coefficients)
-        state = model_modes.merged(self.model, data, which)[0]
-        self.export_level = state["CHAR"]["LEVEL"]
-        overrides = dict(overrides or {})
-        self.fight = dict(state["FIGHT"], **{k: overrides.pop(k) for k in FIGHT_KEYS if k in overrides})
-        char = dict(state["CHAR"])
-        if "AP" in overrides and not {"W_MIN", "W_MAX"} & overrides.keys():
-            # The model adds attack power to the weapon's damage only as a change from the sheet's (14 AP per
-            # point of DPS), so a different AP moves the weapon damage here.
-            speed = ((self.weapon.get("weapon") or {}).get("speed") or char.get("W_SPEED")
-                     or char["SPEED"] * sheet_haste(data, which))
-            shift = (overrides["AP"] - char["AP"]) / 14 * speed
-            char.update(W_MIN=char["W_MIN"] + shift, W_MAX=char["W_MAX"] + shift)
-        self.char = {**char, **overrides}
-
-    def formula_data(self, fight):
-        """A copy of the export whose ability values come from ability_formulas, for this enemy level."""
-        chars = dict(self.data["CHAR"])
-        chars["buff_independent"] = {k: dict(value=v, source="formula") for k, v in self.char.items()}
-        return with_formulas({**self.data, "CHAR": chars}, self.snap, self.char, fight["MOB_LVL"])
-
-    def log_data(self):
-        """The export's own log values, with the same multiplying Righteous Fury, for comparison."""
-        chars = dict(self.data["CHAR"])
-        chars["buff_independent"] = {k: dict(value=v, source="log") for k, v in self.char.items()}
-        assumptions = dict(self.data["ASSUMPTIONS"], RF=dict(value="mult", source="formula"))
-        return {**self.data, "CHAR": chars, "ASSUMPTIONS": assumptions}
-
-
-def rules_for(ch, data, fight, *, haste=None):
-    """Use sheet timing unless a pull-start multiplier replaces the sheet's haste."""
-    spells = ch.spells
-    current = sheet_haste(data, getattr(ch, "which", "buff_independent"))
-    if haste is None:
-        haste = current
-    relative = haste / current
-    if relative != 1:
-        # The export measures melee uptime against hasted swing intervals. Scale regular
-        # swings before calibration so Reckoning and weapon damage per hit stay independent.
-        active = fight.get("MELEE_ACTIVE")
-        if active is None:
-            active = model_modes.merged(ch.model, data, "buff_independent")[0]["ASSUMPTIONS"]["MELEE_ACTIVE"]
-        fight = dict(fight, MELEE_ACTIVE=active * relative)
-    fields, direct, evidence = calibrate(ch.model, data, fight, spells)
-    shield = spells.get(SHIELD) or {}
-    fields.update(shield_duration=shield.get("duration") or 10, shield_charges=shield.get("charges") or 4,
-                  crusader_debuff_duration=(spells.get(CRUSADER) or {}).get("judgement_duration") or 40,
-                  shield_mana_per_second=evidence["extra_refund_per_active_second"],
-                  locked_melee_threat_per_second=evidence["white_threat_per_second"])
-    single = fight["N_MOBS"] == 1
-    rules = ranked_rules(ch, data, single and evidence["crusader_power"], direct, fields, relative)
-    if single and WISDOM in spells and ch.char["LEVEL"] >= getattr(ch, "export_level", ch.char["LEVEL"]):
-        if current != 1 and not (ch.weapon.get("weapon") or {}).get("speed"):
-            # Reverse the recorded sheet multiplier before estimating procs per swing.
-            ch = copy(ch)
-            ch.weapon = dict(ch.weapon, weapon={"speed": ch.char["SPEED"] * current})
-        rules = with_wisdom(ch, rules, evidence)
-    if haste != 1:
-        rules = replace(rules, actions=pull_actions(rules.actions, haste))
-    return rules, evidence
-
-
-def ranked_rules(ch, data, crusader, direct, fields, relative):
-    """Rank costs and base cooldowns are common to the rate and event models."""
-    actions = {}
-    for name in (JUDGE, SWIFT, FURY, STRIKE, SHIELD, GROUND, CRUSADER):
-        rule = ch.spells.get(name)
-        if not rule or name == CRUSADER and not crusader:
-            continue
-        threat, bonus = direct.get(name, (0, 0))
-        cost, cooldown, gcd = rule.get("mana_cost"), rule.get("cooldown"), rule.get("gcd")
-        if cooldown is None and gcd is None:
-            # A slimmed spellbook entry keeps no cooldowns, and its cost reads as 0: the model's values instead.
-            cost = cost or fallback(name, data, 0)     # 0 stays 0 for Swift Judgement
-            cooldown = fallback(name, data, 1)
-        elif cost is None or cooldown is None:
-            cost = fallback(name, data, 0) if cost is None else cost
-            cooldown = fallback(name, data, 1) if cooldown is None else cooldown
-        if gcd is None or gcd is True:
-            # Haste applies to eligible spells with a base GCD of 1.5 seconds.
-            gcd = 0 if name in (JUDGE, SWIFT) else 1.5
-        actions[name] = Action(cost=cost, cooldown=cooldown,
-                               gcd=gcd or False, threat=threat, crusader_threat=bonus,
-                               requires_target=name in (JUDGE, SWIFT, STRIKE),
-                               seal=name if name.startswith("Seal of ") else None)
-    rules = RotationRules(actions=actions, melee_swing_seconds=ch.char["SPEED"] / relative, **fields)
-    return add_ground_ranks(ch, at_level(ch, rules), data)
-
-
-def event_actions(ch, data, fight):
-    """The event simulator rolls its own hits, blocks and Wisdom returns."""
-    power = crusader_bonus(ch.spells)
-    single = fight["N_MOBS"] == 1
-    fields = dict(max_mana=ch.char["MANA"], consecration_primary_threat_per_tick=0)
-    actions = ranked_rules(ch, data, single and power, {}, fields, 1).actions
-    if single and WISDOM in ch.spells and ch.char["LEVEL"] >= getattr(ch, "export_level", ch.char["LEVEL"]):
-        action = wisdom_action(ch.spells[WISDOM])
-        if action:
-            actions[WISDOM] = action
-    # The event loop applies haste using the active sheet at cast time.
-    return actions, power
-
-
-# Where the export's (or the model's) ASSUMPTIONS hold an ability's cost and cooldown, for a spellbook entry without
-# them. Holy Shield's 10 s cooldown is the tooltip's on every rank; seals have none.
-FALLBACK_KEYS = {JUDGE: ("COST_J", "JUDGE_CD_TRUE"), SWIFT: (0, "SWIFT_CD"),    # Swift Judgement is free
-                 STRIKE: ("COST_HSTRIKE", "HSTRIKE_CD_TRUE"), SHIELD: ("COST_HSHIELD", 10),
-                 GROUND: ("COST_CONS", "CONS_CD"), FURY: ("COST_SEAL", 0), CRUSADER: ("COST_SEAL", 0)}
-
-
-def fallback(name, data, which):
-    """An ability's mana cost (which=0) or cooldown (which=1) from the export's ASSUMPTIONS, else the model's, for a
-    spellbook entry that has none."""
-    keys = FALLBACK_KEYS.get(name)
-    if keys is None:
-        raise ValueError(f"{name} has no {('mana cost', 'cooldown')[which]} in the spellbook and no fallback")
-    key = keys[which]
-    if not isinstance(key, str):
-        return key
-    entry = data["ASSUMPTIONS"].get(key)
-    value = entry.get("value") if isinstance(entry, dict) else entry
-    return value if value is not None else fpl_build.load_model().ASSUMPTIONS[key]
-
-
-def at_level(ch, rules):
-    """The rules with what a character of ch's level has: abilities it can't have yet removed, and each ranked
-    ability's cost from the highest rank it has learned (its damage comes from that rank in ability_formulas)."""
-    level = ch.char["LEVEL"]
-    actions = {}
-    for name, a in rules.actions.items():
-        if level < af.learned_level(name):
-            continue
-        if name == CRUSADER and level < getattr(ch, "export_level", level):
-            continue  # its ranks aren't parsed: the export's rank would overstate a lower-level character's
-        ranks = ch.bases.get(name)
-        if ranks and name != GROUND:  # add_ground_ranks prices Consecration's ranks
-            rank = af.usable_rank(name, ranks, level)
-            if rank is None:
-                continue
-            if ranks[rank].get("mana"):
-                a = replace(a, cost=ranks[rank]["mana"])
-        actions[name] = a
-    return replace(rules, actions=actions)
-
-
-def add_ground_ranks(ch, rules, data):
-    """Lower Consecration ranks, each with its own base and the full spell power coefficient (no downrank penalty)."""
-    ranks = ch.bases.get(GROUND) or {}
-    top = af.usable_rank(GROUND, ranks, ch.char["LEVEL"])
-    base = rules.actions.get(GROUND)
-    if not top or base is None:
-        return rules
-    sp = ch.char["SP"]
-    coeff = (data["ASSUMPTIONS"].get("C_CONS") or {}).get("value", af.DEFAULT_COEFFICIENTS["C_CONS"])
-    top_row = ranks[top]
-    actions = dict(rules.actions, **{GROUND: replace(base, cost=top_row["mana"] or base.cost)})
-    for rank, row in sorted(ranks.items()):
-        if rank >= top or row["ticks"] != rules.consecration_ticks or not row["mana"]:
-            continue    # no cost read (a slimmed spellbook): the rank can't be priced
-        primary = (row["tick"] + coeff * sp) / (top_row["tick"] + coeff * sp)
-        extra = row["extra_tick"] / top_row["extra_tick"] if top_row["extra_tick"] else 0
-        actions[f"{GROUND} (Rank {rank})"] = replace(
-            base, cost=row["mana"], family=GROUND,
-            ground_primary_threat_per_tick=rules.consecration_primary_threat_per_tick * primary,
-            ground_extra_threat_per_tick=rules.consecration_extra_threat_per_tick * extra,
-            ground_crusader_threat_per_tick=rules.consecration_crusader_threat_per_tick)
-    return replace(rules, actions=actions)
 
 
 def per_cast(rules, mobs=1):
-    """Expected threat and mana cost of one use of each ability, as the simulator scores it."""
+    """Analytical threat and mana per use for comparing the formulas to measured values."""
     r = rules
     ticks = r.consecration_ticks
     def ground(primary, extra):
@@ -306,197 +179,6 @@ def per_cast_table(rules, mobs, other=None):
             line += f" {theirs[k][0]:.0f} |" if k in theirs else " |"
         lines.append(line)
     return lines
-
-
-def search(rules, length, mana, mobs, step=0.5, width=64, floor=0.0):
-    """Every shared priority, best threat first, the one chosen under the prevention floor, and the timed beam
-    search's result under the same floor."""
-    fight = dict(target_counts=[(0, mobs)])
-    if rules.melee_swing_seconds:   # landed white swings keep Judgement of the Crusader up (rotation doc)
-        n = int(length / rules.melee_swing_seconds)
-        fight["crusader_refresh_times"] = [k * rules.melee_swing_seconds for k in range(1, n + 1)]
-    tried = []
-    for names, reserve in rank_choices(rules):
-        keep = {}
-        if reserve and SHIELD in rules.actions:
-            keep = {n: rules.actions[SHIELD].cost for n, a in rules.actions.items() if (a.family or n) == GROUND}
-        result = run_priority(rules, length, mana, [n for n in names if n in rules.actions], step=step,
-                              mana_reserve=keep, **fight)
-        if not result.issues:
-            tried.append((result.threat, names, reserve, result))
-    tried.sort(key=lambda row: -row[0])
-    if not tried:
-        return tried, None, None
-    most = max(r.prevented for *_, r in tried)
-    best = next(t for t in tried if t[3].prevented + 1e-6 >= floor * most)
-    # The beam ranks partial sequences by threat so far; the chosen priority is its incumbent.
-    timed = optimize(rules, length, mana, beam_width=width, step=step, incumbent=best[3],
-                     minimum_prevention=floor * most, **fight)
-    return tried, best, timed
-
-
-def with_shieldsworn(rules, evidence, data, model, shared_cooldown=False):
-    """The rules with Shieldsworn: Holy Strike's cooldown 4 s shorter; a landed strike also deals one Holy Shield
-    hit while Holy Shield is up and procs Shield Specialization, "without consuming their charges or triggering their
-    cooldowns" (the saved talent text): the full refund per landed strike. shared_cooldown=True is the low case, where
-    the strike's proc waits on and starts the blocks' 3 s cooldown."""
-    strike = rules.actions.get(STRIKE)
-    level = (data["CHAR"]["buff_independent"].get("LEVEL") or {}).get("value")
-    if strike is None or SHIELD not in rules.actions or (level or 0) < af.learned_level("Shieldsworn"):
-        return None
-    a = {**model.ASSUMPTIONS, **{k: (v.get("value") if isinstance(v, dict) else v)
-                                 for k, v in data["ASSUMPTIONS"].items()}}
-    lands = 1 - (max(0.0, a["OWN_MISS"]) + max(0.0, a["MOB_DODGE"]) + max(0.0, a["MOB_PARRY"])) / 100
-    cooldown = max(strike.cooldown - observations.SHIELDSWORN_CD, strike.gcd_seconds(rules.gcd))
-    if shared_cooldown:  # the extra return at Holy Shield's block rate, after the blocks' internal cooldown
-        blocks = evidence["blocks_per_second"][1]
-        rate = lands / cooldown     # landed strikes per second at one cast per cooldown
-        mana = (evidence["refund"](blocks + rate) - evidence["refund"](blocks)) * cooldown   # per cast
-    else:
-        mana = lands * evidence["refund_fraction"] * rules.max_mana
-    echo = lands * evidence["shield_damage_threat_per_proc"]
-    # Judgement of the Crusader's bonus on the echo, as on Holy Shield's own hits
-    echo_crusader = lands * rules.shield_crusader_threat_per_proc
-    actions = dict(rules.actions, **{STRIKE: replace(strike, cooldown=cooldown, shield_echo_threat=echo,
-                                                    shield_echo_crusader_threat=echo_crusader,
-                                                    mana_gain=strike.mana_gain + mana)})
-    return replace(rules, actions=actions)
-
-
-def shieldsworn_lines(rules, evidence, data, model, best, length, start, mobs, step, width, floor):
-    """Report lines comparing the best order with and without Shieldsworn, everything else equal."""
-    sw = with_shieldsworn(rules, evidence, data, model)
-    if sw is None:
-        return ["Shieldsworn needs Holy Strike, Holy Shield and level 40.", ""]
-    _, other, _ = search(sw, length, sw.max_mana * start, mobs, step, width, floor)
-    if other is None:
-        return ["With Shieldsworn no priority ran without problems.", ""]
-    strike = sw.actions[STRIKE]
-    return [f"With Shieldsworn (Holy Strike every {strike.cooldown:g} s, a Holy Shield hit of "
-            f"{strike.shield_echo_threat:.0f} threat and {strike.mana_gain:.0f} mana from Shield Specialization per "
-            f"strike): **{order_text(other[1], sw)}**, {other[0] / length:.1f} threat per second "
-            f"({other[0] / best[0] - 1:+.1%}), {taken(other[3], length):.1f} damage taken per second "
-            f"(without: {taken(best[3], length):.1f}). Casts: {casts(other[3])}.", ""]
-
-
-def rank_choices(rules):
-    """rotation_report's priorities, plus each one with a lower Consecration rank in place of the highest."""
-    lower = [n for n, a in rules.actions.items() if a.family == GROUND and n != GROUND]
-    seen = set()
-    for names, reserve in priorities([SimpleNamespace(rules=rules)]):
-        variants = [names]
-        if GROUND in names:
-            top_only = [n for n in names if n not in lower]
-            variants += [[rank if n == GROUND else n for n in top_only] for rank in lower]
-        for v in variants:
-            key = (tuple(v), reserve)
-            if key not in seen:
-                seen.add(key)
-                yield v, reserve
-                if rules.wisdom and CRUSADER not in v:
-                    yield [WISDOM, *v], reserve
-
-
-def taken(result, length):
-    """Damage taken per second of a replay result over a pull of length seconds."""
-    return result.damage_taken / length
-
-
-def order_text(names, rules):
-    """A priority as 'A > B > C', without Judgement and Swift Judgement, which are cast off the global cooldown."""
-    shown = [n for n in names if n in rules.actions and n not in (JUDGE, SWIFT)]
-    return " > ".join(shown)
-
-
-def casts(result):
-    """Cast counts of a replay result as 'Name n' text, sorted by name."""
-    counts = {}
-    for _, name in result.casts:
-        counts[name] = counts.get(name, 0) + 1
-    return ", ".join(f"{n} {k}" for n, k in sorted(counts.items()))
-
-
-def theory(ch, mob_level, mobs_list, length, start, armor=None, step=0.5, width=64, floor=0.0, shieldsworn=False):
-    """The report. floor: the share of the most damage any priority prevents that the chosen one must prevent."""
-    lines = []
-    fight0 = {k: ch.fight[k] for k in FIGHT_KEYS}
-    if mob_level is not None and mob_level != fight0["MOB_LVL"]:
-        fight0["MOB_LVL"] = mob_level
-        fight0["MOB_ARMOR"] = af.mob_armor(mob_level)
-    if armor is not None:
-        fight0["MOB_ARMOR"] = armor
-    c = ch.char
-    lines += [f"# Theoretical rotation, level {c['LEVEL']:g} against level {fight0['MOB_LVL']:g} enemies", "",
-              f"Character: snapshot #{ch.data['snapshot']['id']} ({ch.which.replace('_', '-')} sheet), spell power "
-              f"{c['SP']:g}, attack power {c['AP']:g}, weapon {c['W_MIN']:g}-{c['W_MAX']:g} at {c['SPEED']:g} s, "
-              f"hit {c['HIT']:g}%, crit {c['CRIT']:g}%, mana {c['MANA']:g}.",
-              f"Enemies: armor {fight0['MOB_ARMOR']:.0f}, swings of {fight0['MOB_RAW_HIT']:g} every "
-              f"{fight0['MOB_SPEED']:g} s each. Pull length {length:g} s, starting mana {start:.0%}.", ""]
-    haste = sheet_haste(ch.data, ch.which)
-    if haste != 1:
-        lines += [f"The sheet's weapon interval includes an attack speed multiplier of {haste:g}. "
-                  f"Seal of Fury starts a {observations.effective_gcd(FURY, 1.5, haste):.3f} s global cooldown. "
-                  "Holy Strike keeps its 1.5 s global cooldown.", ""]
-    if c["LEVEL"] != ch.export_level:
-        lines += [f"The export's character is level {ch.export_level:g}. At level {c['LEVEL']:g} the ranks, their mana "
-                  "costs and the abilities learned follow the level (Seal of the Crusader is left out below it); every stat not "
-                  "given with --set is the export's, and so are the passive talents (Reckoning, Iron Creed, Shield "
-                  "Specialization, Improved Righteous Fury) and the enemies' swings unless set.", ""]
-    missing = trainer_check(ch.snap, c["LEVEL"])
-    if missing:
-        lines += ["Check with a trainer for " + ", ".join(missing) + ". The saved spellbook has lower ranks.", ""]
-    for mobs in mobs_list:
-        fight = dict(fight0, N_MOBS=mobs)
-        data = ch.formula_data(fight)
-        rules, evidence = rules_for(ch, data, fight)
-        tried, best, timed = search(rules, length, rules.max_mana * start, mobs, step, width, floor)
-        if not tried:
-            lines += [f"## {mobs} enemies", "", "No priority ran without problems.", ""]
-            continue
-        top = tried[0]
-        safest = max(tried, key=lambda t: (round(t[3].prevented, 6), t[0]))
-        lines += [f"## {mobs} {'enemy' if mobs == 1 else 'enemies'}", "",
-                  f"Best priority: **{order_text(best[1], rules)}**"
-                  + (", keeping mana for Holy Shield before Consecration." if best[2] else "."),
-                  "Judgement and Swift Judgement go between global cooldowns whenever they are ready.", "",
-                  f"Modeled threat {best[0]:.0f} over {length:g} s ({best[0] / length:.1f} per second), "
-                  f"{best[3].mana_remaining:.0f} mana left, {taken(best[3], length):.1f} damage taken per second. "
-                  f"Casts: {casts(best[3])}.",
-                  *([f"It prevents at least {floor:.0%} of the most any priority prevents; the highest-threat order "
-                     f"overall makes {top[0] / best[0] - 1:+.1%} threat and takes {taken(top[3], length):.1f} damage "
-                     "per second."] if best is not top else []),
-                  (f"Least damage taken: {order_text(safest[1], rules)}, {taken(safest[3], length):.1f} per second, "
-                   f"for {safest[0] / best[0] - 1:+.1%} threat." if safest[3].prevented > best[3].prevented + 1e-6
-                   else "No other priority takes less damage."),
-                  (f"A timed search (beam {width}, {step:g} s steps) that may break the priority found "
-                   f"{timed.threat / length:.1f} per second ({timed.threat / best[0] - 1:+.1%})."
-                   if timed.threat > best[0] + 1e-6 else
-                   f"A timed search (beam {width}, {step:g} s steps) that may break the priority found nothing better."),
-                  ""]
-        lines += ["| Next best priorities | Threat per second | Change | Damage taken per second |",
-                  "|---|---:|---:|---:|"]
-        for threat, names, reserve, r in [t for t in tried if t is not best][:4]:
-            lines.append(f"| {order_text(names, rules)}{' (Holy Shield mana kept)' if reserve else ''} | "
-                         f"{threat / length:.1f} | {threat / best[0] - 1:+.1%} | {taken(r, length):.1f} |")
-        worst = tried[-1]
-        lines.append(f"| Worst of {len(tried)}: {order_text(worst[1], rules)} | {worst[0] / length:.1f} | "
-                     f"{worst[0] / best[0] - 1:+.1%} | {taken(worst[3], length):.1f} |")
-        lines += ["", f"Per use against {mobs} {'enemy' if mobs == 1 else 'enemies'}:", ""]
-        lines += per_cast_table(rules, mobs) + [""]
-        if shieldsworn:
-            lines += shieldsworn_lines(rules, evidence, data, ch.model, best, length, start, mobs, step, width, floor)
-    lines += ["## How the values are made", "",
-              "Each ability's base damage is its rank's tooltip less the spell power coefficient times the spell "
-              "power the tooltip was read at. The model adds the coefficient times the character's spell power, "
-              "the weapon share for Holy Strike, the hit table and crits, armor for white swings, and Righteous Fury "
-              "(x1.8 on all threat, x1.9 more on Holy). Assumed rules:", ""]
-    lines += [f"- {k}: {v}." for k, v in af.ASSUMED_RULES.items()]
-    lines += ["", "Every enemy stands in Consecration for the whole pull. Swing size and speed, Holy Shield's and "
-              "Redoubt's block rates, the Seal of Fury absorb share, Judgement's crit chance and the crit multipliers "
-              "stay at the export's measured values. Damage taken counts the enemies' swings after armor, avoidance, "
-              "block (with Holy Shield's extra block) and Seal of Fury's absorbs; group healing is outside it. "
-              "Above your level the hit table is unchecked."]
-    return "\n".join(lines) + "\n"
 
 
 def check(paths, db_path=None):
@@ -542,18 +224,20 @@ def check(paths, db_path=None):
         start = data["log_summary"]["start_mana_median_pct"] / 100
         haste = typical_haste(data)
         out = {}
-        for label, d in (("formula", ch.formula_data(fight)), ("log", ch.log_data())):
-            rules, _ = rules_for(ch, d, fight, haste=haste)
-            tried, _, _ = search(rules, length, rules.max_mana * start, mobs, width=16)
-            out[label] = (rules, tried)
-        lines += [f"Typical pull with {mobs} enemies, {length:g} s and {start:.0%} mana. Both columns use "
-                  f"multiplying Righteous Fury and an attack speed multiplier of {haste:g}. "
-                  "The multiplier is the most common known pull-start value, or 1 if none were recorded.", ""]
-        lines += per_cast_table(out["formula"][0], mobs, out["log"][0])
-        for label in ("formula", "log"):
-            rules, tried = out[label]
-            lines.append(f"\nBest priority with {label} values: {order_text(tried[0][1], rules)}, "
-                         f"{tried[0][0] / length:.1f} threat per second.")
+        for label, calibrated in (("formula", ch.formula_data(fight)), ("log", ch.log_data())):
+            out[label], _ = rules_for(ch, calibrated, fight, haste=haste)
+        lines += [f"Expected values per use for {mobs} enemies at {haste:g} attack speed. These formula checks "
+                  "are independent of the priority comparison.", ""]
+        lines += per_cast_table(out["formula"], mobs, out["log"])
+        for label, formula in (("formula", True), ("log", False)):
+            sheet = replay.event_setup(ch, fight, formulas=formula)
+            if haste != 1:
+                char = sheet.char
+                speed = char.get("W_SPEED") or char["SPEED"]
+                sheet = replace(sheet, char=dict(char, W_SPEED=speed, SPEED=speed / haste))
+            _, _, pick = event_choices(sheet, fight, mobs, length, start)
+            lines += ["", f"Event priority with {label} values. {order_text(pick['priority'])}, "
+                      f"{pick['threat']:.1f} threat per second."]
         lines.append("")
     return "\n".join(lines)
 
@@ -563,78 +247,6 @@ def pull_crit(data):
     crit = data["CHAR"]["recorded"]["CRIT"]["value"]
     missing = {b["name"] for b in (data["checks"].get("char_vs_pulls") or {}).get("snapshot_only") or [] if not b["pulls"]}
     return crit - 10 if "Rallying Cry of the Dragonslayer" in missing else crit
-
-
-def parse_overrides(pairs):
-    """--set KEY=VALUE pairs as {KEY: float}, keys upper-cased."""
-    out = {}
-    for pair in pairs or ():
-        key, _, value = pair.partition("=")
-        out[key.strip().upper()] = float(value)
-    return out
-
-
-def pull_actions(actions, haste, default_gcd=DEFAULT_GCD):
-    """Rank matching uses base cooldowns. Apply pull haste only after all ranks have been matched."""
-    result = {}
-    for name, action in actions.items():
-        base = action.gcd_seconds(default_gcd)
-        gcd = observations.effective_gcd(action.family or name, base, haste)
-        result[name] = replace(action, gcd=gcd) if gcd != base else action
-    return result
-
-
-def priorities(pulls):
-    """Compare shared orders with each Consecration rank as the highest allowed rank."""
-    # Each candidate is the same reactive policy across all pulls within this profile.
-    # Off-GCD Judgements can be used at the same decision time as a primary spell.
-    has_crusader = any(CRUSADER in p.rules.actions for p in pulls)
-    has_execute = any(HAMMER in p.rules.actions for p in pulls)
-    lower = {n: int(match[1]) for p in pulls for n, act in p.rules.actions.items()
-             if act.family == GROUND and act.searchable and GROUND in p.rules.actions
-             and act.cost < p.rules.actions[GROUND].cost
-             and (match := re.fullmatch(r"Consecration \(Rank (\d+)\)", n))}
-    ranks = [GROUND, *sorted(lower, key=lower.get, reverse=True)]
-    for order, crusader, reserve, early_execute in product(permutations((FURY, STRIKE, SHIELD, GROUND)),
-            (False, True) if has_crusader else (False,), (False, True), (False, True) if has_execute else (False,)):
-        names = ([CRUSADER] if crusader else []) + [JUDGE, SWIFT, *([HAMMER] if early_execute else []),
-                                                   *order, *([] if early_execute else [HAMMER])]
-        index = names.index(GROUND)
-        for start in range(len(ranks)):
-            yield names[:index] + ranks[start:] + names[index + 1:], reserve
-
-
-def wisdom_action(spell):
-    if not spell.get("melee_mana") or not spell.get("judgement_mana") or spell.get("mana_cost") is None:
-        return None
-    return Action(spell["mana_cost"], gcd=spell.get("gcd") or 1.5, seal=WISDOM)
-
-
-def with_wisdom(ch, rules, evidence, flat=False):
-    """rules with the Seal of Wisdom action and the Wisdom proc model fitted to your logs (procs.fit per trigger), or
-    rules unchanged when the spellbook has no usable Wisdom. flat=True fits one rate per trigger without the weapon
-    speed."""
-    spell = ch.spells[WISDOM]
-    action = wisdom_action(spell)
-    if not action:
-        return rules
-    weapon = ch.weapon
-    # A sheet swing interval can include haste, which already affects opportunity frequency.
-    speed = (weapon.get("weapon") or {}).get("speed") or None
-    # Aura IDs differ from the spell IDs of the mana returns.
-    rank = spell["spell_id"]
-    judged_rank = {20166: 20186, 20356: 20354, 20357: 20355}.get(rank, "unknown")
-    def rates(effect, triggers, aura):
-        return {key: procs.fit(ch.proc_rows, effect, key, aura, weapon.get("item_id"), speed, flat)[0]
-                for key in sorted(triggers)}
-    model = procs.Wisdom(rates("Seal", procs.SEAL.triggers, rank),
-                         rates("Judgement", procs.JUDGED.triggers, judged_rank),
-                         spell["melee_mana"], spell["judgement_mana"], evidence["swings"],
-                         evidence["extra_swings"], evidence["landing"], evidence["judge_landing"],
-                         fury_returns=procs.multiplicity(ch.proc_rows, "Judgement", "Judgement of Fury"))
-    # The flat proc comparison reuses the projected, haste-adjusted action.
-    action = rules.actions.get(WISDOM) or action
-    return replace(rules, actions={**rules.actions, WISDOM: action}, wisdom=model)
 
 
 def main():
@@ -651,12 +263,13 @@ def main():
     parser.add_argument("--set", nargs="*", metavar="KEY=VALUE",
                         help="Change character or enemy values, such as LEVEL=48 SP=120 MOB_RAW_HIT=500")
     parser.add_argument("--min-prevention", type=float, default=0.0, metavar="SHARE",
-                        help="Pick the highest-threat order that prevents at least this share (0-1) of the most "
+                        help="Require at least this share (0-1) of the most "
                              "damage any order prevents")
     parser.add_argument("--shieldsworn", action="store_true",
                         help="Also run each fight with the Shieldsworn talent (Forever), everything else equal")
-    parser.add_argument("--step", type=float, default=0.5)
-    parser.add_argument("--beam-width", type=int, default=64)
+    parser.add_argument("--boss", action="store_true", help="Describe one boss, including Crusader opener trials")
+    parser.add_argument("--step", type=float, default=0.5, help=argparse.SUPPRESS)
+    parser.add_argument("--beam-width", type=int, default=64, help=argparse.SUPPRESS)
     parser.add_argument("--report", type=Path)
     args = parser.parse_args()
     if not 0 <= args.min_prevention <= 1:
@@ -671,11 +284,12 @@ def main():
             ch = Character(data, db, consts, "recorded" if args.recorded else "buff_independent",
                            parse_overrides(args.set))
             summary = data["log_summary"]
-            mobs = [round(ch.fight["N_MOBS"])] if any(k.upper() == "N_MOBS" for k in parse_overrides(args.set))                 else args.mobs
+            mobs = [round(ch.fight["N_MOBS"])] if "N_MOBS" in parse_overrides(args.set) else args.mobs
+            if args.boss:
+                mobs = [1]
             text = theory(ch, args.mob_level, mobs, args.length or summary["pull_s_median"],
                           args.start_mana if args.start_mana is not None else summary["start_mana_median_pct"] / 100,
-                          args.mob_armor, args.step, args.beam_width, args.min_prevention,
-                          args.shieldsworn)
+                          args.mob_armor, args.min_prevention, args.shieldsworn, args.boss)
         else:
             parser.error("give --inputs or --check")
     except (ValueError, OSError, KeyError, fpl_common.Stop) as exc:

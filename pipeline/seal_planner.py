@@ -10,7 +10,7 @@ import pull_sim as ps
 from pull_rules import FURY, GROUND, JUDGEMENTS, WISDOM
 import pull_sim_report as replay
 import recordings
-import rotation_theory as rt
+import rotation_character as rt
 import seal_events as seals
 from seal_grid import encode, history_report, LIVE_BANDS, LIVE_SECONDS  # noqa: F401
 

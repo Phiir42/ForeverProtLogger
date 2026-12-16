@@ -9,7 +9,7 @@ from math import isfinite
 import _paths  # noqa: F401  (model/ on the import path)
 import pull_sim as ps
 import pull_sim_report as psr
-import rotation_theory as theory
+import rotation_character as theory
 from pull_chain import recovery_gap
 
 RUNS = 30

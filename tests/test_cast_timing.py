@@ -61,7 +61,7 @@ class CastTiming(unittest.TestCase):
         self.assertEqual(spells[rr.HAMMER]["cast_time"], .87)
 
     def test_delayed_completion_changes_payment_only_in_observed_replay(self):
-        from rotation_search import Action, RotationRules, replay
+        from cast_replay import Action, RotationRules, replay
         spell = "Hammer of Wrath"
         rules = RotationRules(200, {spell: Action(40, cast_time=.87, cooldown=6)})
         casts = [(1, spell)]

@@ -4,7 +4,7 @@ import unittest
 
 import checkout_paths  # noqa: F401
 import mana_audit
-from rotation_search import Action, RotationRules, replay
+from cast_replay import Action, RotationRules, replay
 
 
 def sample(order, t, mana, cap=100, player_cast=False, **fields):

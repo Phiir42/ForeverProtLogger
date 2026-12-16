@@ -214,7 +214,7 @@ def wisdom_rows(data, db, consts, percents=(2, 5, 8), seconds=tuple(range(2, 31,
     Fury up and little mana left (the hidden-mana rule's case: Holy Shield or Consecration lacks mana), by the
     seconds the enemy has left. One row per (percent, seconds): Wisdom minus Fury in ending mana, threat and damage
     taken. The fight comes from the export's one-enemy pulls as seal_planner.build takes it."""
-    import rotation_theory as rt
+    import rotation_character as rt
     import seal_planner as sp
     matched = recordings.match_recordings(data, consts)
     singles = [(s, n) for s, n in matched if s.get("n_attackers") == 1] or matched
