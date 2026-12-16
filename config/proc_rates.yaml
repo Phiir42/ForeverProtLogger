@@ -123,7 +123,8 @@
 11744: {name: "Bloodfist", ppm: 3.2, spell: 16433, source: "EV-0003", trigger: hit}
 11803: {name: "Force of Magma", ppm: 2, spell: 18086, source: "EV-0003", trigger: hit}
 11809: {name: "Flame Wrath", ppm: 1.9, spell: 16559, source: "EV-0136", trigger: hit}
-11810: {name: "Force of Will", chance: 0.06, spell: 15594, source: "client data", trigger: struck, buff: 15595}
+# The short item line omits the 30 s cooldown in https://www.wowhead.com/forever/spell=15594/force-of-will
+11810: {name: "Force of Will", chance: 0.06, cooldown_s: 30, spell: 15594, source: "client data", trigger: struck, buff: 15595}
 11816: {name: "Angerforge's Battle Axe", ppm: 2, spell: 1300783, source: "EV-0153", trigger: hit}
 11817: {name: "Lord General's Sword", ppm: 2, spell: 15602, source: "EV-0136", trigger: hit}
 11861: {name: "Girdle of Reprisal", chance: 0.01, spell: 7617, source: "client data", trigger: struck, buff: 16783}

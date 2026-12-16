@@ -95,8 +95,16 @@ def worn_item_procs(snapshot, weapon_speed):
             continue
         for ln in fpl_sv.as_list(it.get("tooltip")):
             text = ln.get("l") if isinstance(ln, dict) else None
-            if isinstance(text, str) and "Set:" not in text and text.startswith(("Equip:", "Chance on hit")):
+            if not isinstance(text, str) or "Set:" in text:
+                continue
+            if text.startswith(("Equip:", "Chance on hit")):
                 effects += item_effects.with_known_rate(item_effects.parse(text), it.get("item_id"))
+            elif text.startswith("Enchanted:"):
+                # Fiery Weapon rolls on landed swings, Holy Strike and Seal of Fury.
+                # Leave compound enchants such as Crusader to gear scoring until timed Strength is modeled.
+                enchant = item_effects.parse(text)
+                if len(enchant) == 1 and enchant[0]["kind"] == "damage":
+                    effects.extend(enchant)
     return ps.item_procs(effects, weapon_speed)
 
 
@@ -173,5 +181,7 @@ def historical_weapon(setup, sheet, consts):
     if power is None:
         power = setup.char["AP"]
     bonus = power * weapon["speed"] / consts["conversions"]["AP_PER_DPS"]
-    return replace(setup, char=dict(setup.char, AP=power, W_SPEED=weapon["speed"],
-                                    W_MIN=weapon["min"] + bonus, W_MAX=weapon["max"] + bonus))
+    # The old weapon can have a different enchant. Proc chances use its unhasted speed.
+    char = dict(setup.char, AP=power, W_SPEED=weapon["speed"],
+                W_MIN=weapon["min"] + bonus, W_MAX=weapon["max"] + bonus)
+    return replace(setup, char=char, item_procs=worn_item_procs(sheet, weapon["speed"]))

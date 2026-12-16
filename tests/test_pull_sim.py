@@ -876,6 +876,13 @@ class RecordedPull(unittest.TestCase):
         self.assertEqual(row["log"], 350)
         self.assertEqual(row["mean"], sum(r.healing["self"] - r.healing["self_over"] for r in results) / 2)
 
+    def test_validation_matches_named_damage_sources_for_threat_and_damage(self):
+        amt = dict(white=10, seal=15, item=20, item_holy=5, other=3, heal=10)
+        result = SimpleNamespace(threat_by_source=amt, damage_by_source=amt)
+        measures = {name: run for name, _, run in replay_validation.MEASURES}
+        self.assertEqual(measures["Modeled threat"](result), 25)
+        self.assertEqual(measures["Damage dealt"](result), 25)
+
     def test_recorded_damage_uses_fury_at_hit_time(self):
         cond = dict(CONDITIONS, righteous_fury=dict(start=True, changes=[(4, False), (6, True)]))
         s, *_ = report.recorded_pull(trace(), cond, setup(), {20922: ps.GROUND})
@@ -926,7 +933,11 @@ class RecordedPull(unittest.TestCase):
                     tooltip=[dict(l="Sword"), dict(l="25 - 47 Damage", r="Speed 1.90")])
         sheet = dict(header=dict(level=50), stats=dict(UnitAttackPower=[420, 140, 0]), equipped=[item])
         cfg = fpl_common.load_constants()
+        item["tooltip"].append(dict(l="Enchanted: Fiery Weapon"))
         prior = report.historical_weapon(base, sheet, cfg)
+        self.assertAlmostEqual(prior.item_procs[0].chance, .19)
+        item["tooltip"].pop()
+        self.assertFalse(report.historical_weapon(prior, sheet, cfg).item_procs)
         self.assertEqual(prior.char["W_SPEED"], 1.9)
         self.assertEqual(prior.char["W_MIN"], 25 + 57)
         for speed, scale in ((1.9, 1), (1.9 / 1.15, 1 / 1.15)):
