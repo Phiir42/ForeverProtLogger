@@ -55,7 +55,7 @@ def pull_cost(result, pull):
     if costs is not None:
         return costs[0]
     taken = result.taken["melee"] + result.taken["other"]
-    low = 1.0 if result.health_min is None else max(0.0, result.health_min) / hp
+    low = 1.0 if result.health_min is None else le.lowest_share(result, hp)
     return le.TAKEN_RATE * taken / hp + le.LOWEST_RATE * (1 - low)
 
 
@@ -133,3 +133,11 @@ def total(rows, w, label, field):
     return sum(wt * sum(t[field] for t in r["played"][label]) / n for r, wt in zip(rows, w))
 
 
+def verdict(rows, w, label, base):
+    """(better, survival change, its se, threat change, its se) for `label` against `base` on these rows, by
+    live_encounters.recorded_tiebreak's rule: better when the survival cost is lower by more than two paired standard
+    errors, or not higher by more than two and the threat higher by more than two."""
+    cost, cost_se = paired(rows, w, label, base, "survival")
+    gain, gain_se = paired(rows, w, label, base, "threat")
+    better = cost < -2 * cost_se or (cost <= 2 * cost_se and gain > 2 * gain_se and gain > 0)
+    return better, cost, cost_se, gain, gain_se

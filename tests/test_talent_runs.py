@@ -5,7 +5,7 @@ from dataclasses import replace
 from types import SimpleNamespace
 
 import checkout_paths  # noqa: F401  (pipeline/ and model/ on the import path)
-import talent_runs as tr
+import talent_builds as tr
 from test_pull_sim import setup
 from test_whole_runs import run_pull
 
@@ -32,11 +32,12 @@ class Builds(unittest.TestCase):
             tr.ranks_of(saved, NODES, {"Toughness": 3})
         with self.assertRaises(ValueError):
             tr.ranks_of(saved, NODES, {"Vengeance": 1})
+        self.assertEqual(tr.ranks_of(saved, NODES, {"Stamina": 10}), saved)
 
 
 class Runs(unittest.TestCase):
     def effects(self, saved, hp_gain=0.0):
-        def build_case(s, enc, ranks):
+        def build_case(s, enc, ranks, stamina_hp=0.0):
             return replace(s, char=dict(s.char, HP=s.char["HP"] + hp_gain)), enc
         return SimpleNamespace(ctx=SimpleNamespace(saved=dict(saved)), build_case=build_case)
 

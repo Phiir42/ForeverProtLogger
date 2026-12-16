@@ -4,6 +4,9 @@ Talents: talent_path.py's order from the export's saved build, one {level, name,
 takes minutes, so the order is kept in a plan file (--plan) and reused while the saved build is still on it. A new
 search runs when there is no plan, the plan is another character's, the saved build is not the plan's start or the
 build after one of its steps, the character is REPLAN_LEVELS levels past the plan's level, or --replan is given.
+When a new event search ends on another build than the stored plan that still holds the saved build, both final
+builds are played on the newest near whole runs (talent_builds.plan_check) and the stored order stays unless the new
+one wins there (checked_plan).
 
 Consumables: consumables.py's table by group (one of a group is up at a time). A group lists the consumables the
 addon can tell are up: one with a buff ID the export's buff table has, a food (any Well Fed counts), or a weapon
@@ -51,6 +54,51 @@ def on_plan(plan, ranks):
         if at == ranks:
             return True
     return False
+
+
+def remaining(plan, ranks):
+    """The plan's steps after the build `ranks`, or None when that build is not on the plan."""
+    at = {name: rank for name, rank in plan["saved"].items() if rank > 0}
+    if at == ranks:
+        return list(plan["steps"])
+    for i, step in enumerate(plan["steps"]):
+        at[step["name"]] = step["rank"]
+        if at == ranks:
+            return list(plan["steps"][i + 1:])
+    return None
+
+
+def points_of(steps):
+    """{talent: points} the steps add."""
+    out = {}
+    for step in steps:
+        out[step["name"]] = out.get(step["name"], 0) + 1
+    return out
+
+
+def checked_plan(old, new, ranks, check):
+    """(plan, note): the new search's plan, or the old plan's remaining steps at the new plan's levels when the
+    old plan still holds the saved build, both end at the same level, their final builds differ and the whole-run
+    check does not find the new final build better. check(kept points, searched points) returns (better or None,
+    note): talent_builds.plan_check. A search with one trial and a beam of one can reorder points that are tied
+    within its noise (Toughness and Deflection at 57 and 58 on 16 December, docs/validation/2026-12-16.md), so a
+    stored order is replaced only on evidence."""
+    try:
+        if old is None or old["character_guid"] != new["character_guid"] or old.get("model") != new["model"]:
+            return new, None
+        rest = remaining(old, ranks)
+    except (KeyError, TypeError):
+        return new, None
+    if not rest or len(rest) != len(new["steps"]):
+        return new, None
+    kept, searched = points_of(rest), points_of(new["steps"])
+    if kept == searched:
+        return new, None
+    better, note = check(kept, searched)
+    if better is None or better:
+        return new, note
+    steps = [dict(s, level=n["level"]) for s, n in zip(rest, new["steps"])]
+    return dict(new, steps=steps, checked="whole runs"), f"kept the earlier talent order ({note})"
 
 
 def usable(plan, guid, level, ranks, model="described"):
@@ -102,6 +150,16 @@ def new_plan(inputs, sv, guid, jobs=1, history=None, rotation=None):
                   value=round(s["value"], 1)) for s in results[0][1]["steps"]]
     return dict(schema=SCHEMA, model=model, character_guid=guid, level=level, snapshot_id=ctx.base.snap["id"],
                 points=sum(ctx.saved.values()), saved={n: r for n, r in ctx.saved.items() if r > 0}, steps=steps)
+
+
+def whole_run_check(args, sv, level, kept, searched):
+    """talent_builds.plan_check on the refresh's export, history and orders; (None, note) when it cannot run."""
+    try:
+        import talent_builds
+        return talent_builds.plan_check(args.inputs, sv, args.history, args.rotation, kept, searched, int(level),
+                                        fpl_common.load_constants(), args.jobs)
+    except Exception as exc:  # any failure of the check leaves the search's order, as before the check existed
+        return None, f"no whole-run check of the talent order ({exc!r})"
 
 
 def talents_table(plan):
@@ -180,8 +238,14 @@ def main():
         if valid and not args.replan:
             notes.append(f"talent order kept from {args.plan.name} (level {plan['level']})")
         else:
+            old = plan
             plan = new_plan(args.inputs, sv, guid, args.jobs, args.history if events else None,
                             args.rotation if events else None)
+            if events and plan["model"] == "events" and not args.replan:
+                plan, note = checked_plan(old, plan, ranked(snap), lambda kept, searched: whole_run_check(
+                    args, sv, level, kept, searched))
+                if note:
+                    notes.append(note)
             if args.plan:
                 write_atomic(args.plan, json.dumps(plan, indent=1, sort_keys=True) + "\n")
             notes.append(f"talent order searched: {len(plan['steps'])} points")

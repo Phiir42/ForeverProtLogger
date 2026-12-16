@@ -712,6 +712,7 @@ class Pull(PullInit, YourAttacks, EnemyActions):
     def _max_health(self, health):
         """A recorded change of your maximum health."""
         # Preserving the fraction fit 321 observed Ogre Dominance increases best (parser validation).
+        health += self.hp_shift
         if self.health is not None and self.died_at is None:
             self.health *= health / self.max_hp
         self.max_hp = health

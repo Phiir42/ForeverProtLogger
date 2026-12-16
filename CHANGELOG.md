@@ -4,6 +4,10 @@
 
 ### Added
 
+- The refresh's talent order (advice_data.py) keeps the stored plan when a new search ends on another build and that
+  build does not win on the newest near whole runs (talent_builds.plan_check), so a one-trial search cannot swap
+  points that are tied within its noise. talent_runs.py takes `Stamina+N` builds; its code moved to
+  pipeline/talent_builds.py.
 - pipeline/boss_auras.py reports, for each boss near your level, the aura and the Hammer of Justice place the event
   simulator picks with that boss in place of the recorded boss pulls' boss. boss_spells.timeline takes a factor per
   spell school for a resistance aura. At level 52 no boss moved off the band's advice, so the addon is unchanged.
@@ -53,6 +57,11 @@
 
 ### Fixed
 
+- A replayed pull's recorded changes of maximum health (buffs starting or ending, Setup.hp_changes) keep their size
+  against the maximum they were recorded under (Setup.hp_base), so a sheet with more Stamina keeps its extra health
+  through them; the survival cost's lowest-health term uses the share of the maximum at that moment
+  (live_encounters.lowest_share). On whole runs 10 Stamina had raised the survival cost by 0.67% and now lowers it
+  by 2.7%. Gear scores, the talent search and the rotation tables play pulls without such changes and are unchanged.
 - Replays of pulls read from a combat log play a group member's Thorns (the pull's logged hit for every enemy swing
   that reaches you) and Windfury Totem's extra attacks at their logged damage, as the party source. Retribution Aura
   answers the enemies' melee abilities there as in the mechanical replays, and Muscle Tear and Sinister Strike count
