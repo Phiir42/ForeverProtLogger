@@ -24,7 +24,15 @@ import json
 import statistics
 import sys
 
-import fpl_export as fe
+import fpl_common
+
+import fpl_items
+
+import fpl_logs
+
+import fpl_sections
+
+import fpl_sv
 import parse_combatlog as pc
 
 FIELDS = ("tanking", "status", "scaled", "raw", "value")
@@ -301,22 +309,22 @@ def single_ability_ratios(rows):
 
 def rf_tooltip(db, consts):
     """Righteous Fury's (all threat, Holy threat) bonuses from the latest complete snapshot's spellbook, or None."""
-    done = [s for s in fe.snapshots(db) if s.get("complete") and s.get("spellbook")]
-    sp = fe.spellbook(done[-1]).get(consts["names"]["righteous_fury"]) if done else None
-    m = fe.RF_TEXT.search(fe.spell_text(sp)) if sp else None
+    done = [s for s in fpl_sv.snapshots(db) if s.get("complete") and s.get("spellbook")]
+    sp = fpl_items.spellbook(done[-1]).get(consts["names"]["righteous_fury"]) if done else None
+    m = fpl_sections.RF_TEXT.search(fpl_items.spell_text(sp)) if sp else None
     return (int(m.group(1)) / 100, int(m.group(2)) / 100) if m else None
 
 
 def rf_state(pull, rows, events, lag, auras, buff_info, consts):
     """Group intervals by Righteous Fury and exclude changes or active Salvation. The start state is the addon's buff
     read: live at the pull's start, or cached buffs_age_s seconds before it (a cached read without its age leaves the
-    state unknown, as fpl_export.rf_mitigation does). Aura events on you in the log after the read update it. An event
+    state unknown, as fpl_sections.rf_mitigation does). Aura events on you in the log after the read update it. An event
     that alters the state inside an interval marks it "changed"; a refresh of an aura that is already up doesn't. A log
     restart after the read leaves the state unknown, since what happened while logging was off is missing."""
-    names = fe.pull_buff_names(pull, buff_info, consts)
+    names = fpl_sections.pull_buff_names(pull, buff_info, consts)
     read_at = pull["start"]
     if pull.get("buffs_source") == "cache":
-        age = fe.saved_num(pull.get("buffs_age_s"))
+        age = fpl_sv.saved_num(pull.get("buffs_age_s"))
         read_at = read_at - age if age is not None and age >= 0 else None
     active = None if names is None or read_at is None else names.intersection(auras)
     changes = [e for e in events if e["kind"] in ("player_aura", "header")
@@ -508,9 +516,9 @@ def write_csv(path, rows):
 def threat_pulls(db, args):
     """The saved pulls with threat samples, narrowed by --pull, --since and --until."""
     out = []
-    t_since = fe.epoch_of(args.since) if args.since else None
-    t_until = fe.epoch_of(args.until) if args.until else None
-    for p in fe.as_list(db.get("pulls")):
+    t_since = fpl_sv.epoch_of(args.since) if args.since else None
+    t_until = fpl_sv.epoch_of(args.until) if args.until else None
+    for p in fpl_sv.as_list(db.get("pulls")):
         if not isinstance(p, dict) or not p.get("start") or not isinstance(p.get("threat"), dict):
             continue
         if args.pull and p.get("id") not in args.pull:
@@ -542,12 +550,12 @@ def run(db, consts, args, out=None, log_paths=None):
     options = dict(lead=tc["margin_s"], no_threat_casts=set(tc.get("no_threat_casts") or ()))
 
     def first_needed(p):        # rf_state replays a cached buff read from when it was made
-        age = fe.saved_num(p.get("buffs_age_s")) if p.get("buffs_source") == "cache" else None
+        age = fpl_sv.saved_num(p.get("buffs_age_s")) if p.get("buffs_source") == "cache" else None
         return p["start"] - margin - (age if age and age > 0 else 0.0)
 
     t_from = min(first_needed(p) for p in pulls)
     t_to = max(p["start"] + float(p.get("duration") or 0) for p in pulls) + margin
-    paths = log_paths if log_paths is not None else fe.find_logs(consts, args.logs, t_from, t_to)
+    paths = log_paths if log_paths is not None else fpl_logs.find_logs(consts, args.logs, t_from, t_to)
     if not paths:
         print("No combat log covers these pulls.", file=out)
         return 1
@@ -625,11 +633,11 @@ def main(argv=None):
     ap.add_argument("--csv", help="write one row per interval to this file")
     ap.add_argument("--constants", help=argparse.SUPPRESS)
     args = ap.parse_args(argv)
-    consts = fe.load_constants(args.constants)
+    consts = fpl_common.load_constants(args.constants)
     try:
-        db = fe.load_sv(args.sv or consts["paths"]["saved_variables"])
+        db = fpl_sv.load_sv(args.sv or consts["paths"]["saved_variables"])
         return run(db, consts, args)
-    except fe.Stop as e:
+    except fpl_common.Stop as e:
         print(f"threat_join: {e}", file=sys.stderr)
         return 2
 

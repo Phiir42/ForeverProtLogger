@@ -54,7 +54,7 @@ class BaseItem(unittest.TestCase):
 
 class Catalogue(unittest.TestCase):
     def test_entries_are_unique_and_go_on_known_slots(self):
-        rows = enchant_catalog.load()
+        rows = enchants.load_catalog()
         ids = [r["id"] for r in rows]
         self.assertEqual(len(ids), len(set(ids)))
         for r in rows:
@@ -65,7 +65,7 @@ class Catalogue(unittest.TestCase):
         self.assertEqual(by_id[1900]["effect"], "Crusader")
 
     def test_records_parse_the_proc_enchants(self):
-        records = {r["link"]: r for r in enchant_catalog.records()}
+        records = {r["link"]: r for r in enchants.catalog_records()}
         crusader = enchants.enchant_part(records["item:0:1900"])
         self.assertEqual(crusader["key"], 1900)
         self.assertEqual({e["kind"] for e in crusader["effects"]}, {"heal", "stats"})
@@ -100,7 +100,7 @@ class Values(unittest.TestCase):
     def test_spike_crusader_and_striking_have_value(self):
         data_sword = dict(item("Sword", "INVTYPE_WEAPONMAINHAND", 16, link="item:17719:0:::", Strength=5),
                           weapon=dict(min=40, max=75, speed=2.4))
-        catalog = [r for r in enchant_catalog.records() if r["link"] in ("item:0:1900", "item:0:805")]
+        catalog = [r for r in enchants.catalog_records() if r["link"] in ("item:0:1900", "item:0:805")]
         result = self.score([SPIKED, data_sword], catalog)
         values = result["enchants"]
         self.assertGreater(values[463]["value"], 0)       # the worn spike: what taking it off would lose

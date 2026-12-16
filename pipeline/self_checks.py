@@ -13,7 +13,9 @@ import argparse
 import re
 from pathlib import Path
 
-import fpl_export as fe
+import fpl_common
+
+import fpl_sv
 from fpl_sv import lua
 from generated import write_atomic
 
@@ -55,7 +57,7 @@ def installed_state(addon):
 def checks(db, recorder, installed):
     """[(name, "pass" | "fail" | "no data", detail)] for the newest session and the newest pulls."""
     out = []
-    sessions = fe.as_list((db.get("self_checks") or {}).get("sessions"))
+    sessions = fpl_sv.as_list((db.get("self_checks") or {}).get("sessions"))
     if not sessions:
         return [("Self-check records", "no data", "no login since the self-check was installed (0.5.112)")]
     last = sessions[-1]
@@ -75,16 +77,16 @@ def checks(db, recorder, installed):
         blocked = sum(s.get("blocked") or 0 for s in ended)
         first = next((s["blocked_first"] for s in ended if s.get("blocked_first")), None)
         out.append(("No action blocked by the client", "pass" if not blocked else "fail",
-                    f"{blocked} in {len(ended)} sessions" + (f": {fe.as_list(first)[0]}" if first else "")))
+                    f"{blocked} in {len(ended)} sessions" + (f": {fpl_sv.as_list(first)[0]}" if first else "")))
         errors = sum(s.get("errors") or 0 for s in ended)
-        listed = fe.as_list(recorder.get("errors"))[-3:]
+        listed = fpl_sv.as_list(recorder.get("errors"))[-3:]
         detail = f"{errors} in {len(ended)} sessions"
         if errors and listed:
             detail += "; latest: " + "; ".join(f"{e.get('where')}: {str(e.get('msg'))[:120]}" for e in listed)
         out.append(("No Lua error in the addon", "pass" if not errors else "fail", detail))
     else:
         out.append(("No action blocked by the client", "no data", "no logout recorded yet"))
-    pulls = [p for p in fe.as_list(db.get("pulls"))[-PULLS:] if isinstance(p, dict) and p.get("check")]
+    pulls = [p for p in fpl_sv.as_list(db.get("pulls"))[-PULLS:] if isinstance(p, dict) and p.get("check")]
     if not pulls:
         out.append(("Panel in pulls", "no data", "no pull since the self-check was installed"))
         return out
@@ -116,7 +118,7 @@ def report(results):
 def refresh(sv, addon, out, recorder=None):
     """Write the report for the save sv and the installed addon folder; returns the results. recorder is the save's
     ForeverProtLoggerDB when the caller has read it already."""
-    results = checks(rotation_db(sv), recorder if recorder is not None else fe.load_sv(sv), installed_state(addon))
+    results = checks(rotation_db(sv), recorder if recorder is not None else fpl_sv.load_sv(sv), installed_state(addon))
     write_atomic(out, report(results))
     return results
 
@@ -125,7 +127,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--sv", type=Path, required=True, help="The addon's SavedVariables file")
     parser.add_argument("--addon", type=Path, help="Installed addon folder (default: beside the save's game folder)")
-    parser.add_argument("--out", type=Path, default=Path(fe.REPO) / "inputs/auto/in-game-checks.md")
+    parser.add_argument("--out", type=Path, default=Path(fpl_common.REPO) / "inputs/auto/in-game-checks.md")
     args = parser.parse_args()
     addon = args.addon or Path(args.sv).resolve().parents[4] / "Interface" / "AddOns" / "ForeverProtLogger"
     for name, result, detail in refresh(args.sv, addon, args.out):

@@ -18,7 +18,8 @@ from collections import Counter, defaultdict
 from pathlib import Path
 
 import _paths  # noqa: F401
-import fpl_export as fe
+import fpl_common
+import fpl_sv
 import model_modes
 import enemy_profiles
 import pull_sim as ps
@@ -305,7 +306,7 @@ def main():
     parser.add_argument("--inputs", type=Path, help="A recorded export to replay; its rows go to the --rows file")
     parser.add_argument("--sv", type=Path, help="Intact SavedVariables matching the export")
     parser.add_argument("--runs", type=int, default=200, help="Trials per pull")
-    parser.add_argument("--history", type=Path, default=Path(fe.REPO) / "inputs/auto/dungeon-history.json",
+    parser.add_argument("--history", type=Path, default=Path(fpl_common.REPO) / "inputs/auto/dungeon-history.json",
                         help="Dungeon history that names the dual wielding enemies")
     parser.add_argument("--rows", type=Path, nargs="+", required=True,
                         help="With --inputs, the JSON file to write. Without it, the row files to report on")
@@ -314,9 +315,9 @@ def main():
     if args.inputs:
         if args.runs < 2 or len(args.rows) != 1:
             parser.error("--inputs needs one --rows file and at least 2 runs")
-        consts = fe.load_constants()
+        consts = fpl_common.load_constants()
         data = model_modes.load_inputs(args.inputs)
-        db = fe.load_sv(args.sv or data.get("saved_variables") or consts["paths"]["saved_variables"])
+        db = fpl_sv.load_sv(args.sv or data.get("saved_variables") or consts["paths"]["saved_variables"])
         import rotation_cumulative
         sessions = rotation_cumulative.history_sessions(args.history, consts["character"]["guid"])
         rows = pull_rows(data, db, consts, runs=args.runs, sessions=sessions)

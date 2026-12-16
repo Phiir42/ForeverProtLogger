@@ -10,8 +10,8 @@ from pathlib import Path
 
 import _paths  # noqa: F401
 import model_modes
-import fpl_export as fe
-
+import fpl_common
+import fpl_sv
 # The pull-size bands of RotationData.lua's profiles, by the number of enemies attacking you.
 BANDS = ("1 attacker", "2-4 attackers", "5+ attackers")
 
@@ -42,7 +42,7 @@ def add_arguments(parser, runs_help):
     parser.add_argument("--template", type=Path, help="With --logs: an export whose snapshot is whole")
     parser.add_argument("--logs", type=Path, nargs="+", help="Combat logs to replay with their COMBATANT_INFO sheets")
     parser.add_argument("--runs", type=int, default=20, help=runs_help)
-    parser.add_argument("--history", type=Path, default=Path(fe.REPO) / "inputs/auto/dungeon-history.json",
+    parser.add_argument("--history", type=Path, default=Path(fpl_common.REPO) / "inputs/auto/dungeon-history.json",
                         help="The dungeon history the replays read enemy profiles from")
     parser.add_argument("--rows", type=Path, nargs="+", required=True,
                         help="With --inputs or --logs, the JSON file to write. Otherwise the row files to report on")
@@ -51,9 +51,9 @@ def add_arguments(parser, runs_help):
 
 def load_export(path, sv=None):
     """(constants, export data, SavedVariables) for an export file. sv overrides the export's SavedVariables."""
-    consts = fe.load_constants()
+    consts = fpl_common.load_constants()
     data = model_modes.load_inputs(path)
-    db = fe.load_sv(sv or data.get("saved_variables") or consts["paths"]["saved_variables"])
+    db = fpl_sv.load_sv(sv or data.get("saved_variables") or consts["paths"]["saved_variables"])
     return consts, data, db
 
 

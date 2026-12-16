@@ -201,12 +201,18 @@ end
 local OPPORTUNITY = { hit = "hits", attack = "attacks", spell = "spells", struck = "struck", block = "blocks" }
 local FALLBACK = { attack = "attack_chance", spell = "spell_chance", struck = "struck_chance", block = "block_chance" }
 
+-- Uses a pull, as item_effects.uses_per_pull: a long cooldown is ready on a boss profile and unused on trash, a
+-- shorter one is spread over the pulls. A table without the boss flag or the cutoff spreads every use.
+local function usesPerPull(e, r, d)
+    if e.cooldown <= 0 then return 0 end
+    local long = tonumber(d.long_use_s)
+    if long and r.boss ~= nil and e.cooldown >= long then return (tonumber(r.boss) or 0) > 0 and 1 or 0 end
+    return math.min(1, (tonumber(r.interval) or 92) / e.cooldown)
+end
+
 -- Procs (or uses) a second, as item_effects.proc_rate: a cooldown after each proc.
 local function effectRate(e, r, d)
-    if e.trigger == "use" then
-        if e.cooldown <= 0 then return 0 end
-        return math.min(1, (tonumber(r.interval) or 92) / e.cooldown) / (tonumber(r.t_pull) or 37)
-    end
+    if e.trigger == "use" then return usesPerPull(e, r, d) / (tonumber(r.t_pull) or 37) end
     local opportunity = tonumber(r[OPPORTUNITY[e.trigger]]) or 0
     local chance = e.chance
     if not chance and e.trigger == "struck" and e.kind == "damage" then chance = 1 end
@@ -222,10 +228,7 @@ end
 local function effectUptime(e, r, d)
     local secs = e.seconds or tonumber(d.buff_seconds) or 30
     local t = tonumber(r.t_pull) or 37
-    if e.trigger == "use" then
-        if e.cooldown <= 0 then return 0 end
-        return math.min(1, (tonumber(r.interval) or 92) / e.cooldown) * math.min(secs, t) / t
-    end
+    if e.trigger == "use" then return usesPerPull(e, r, d) * math.min(secs, t) / t end
     local p = effectRate(e, r, d)
     if p <= 0 then return 0 end
     if e.cooldown >= secs then return math.min(1, p * secs) end
@@ -238,7 +241,9 @@ local function fearThreat(e, r, d)
     local feared, share = tonumber(r.feared_s) or 0, tonumber(r.fear_pulls) or 0
     if feared <= 0 or share <= 0 or not e.fear or e.cooldown <= 0 then return 0 end
     local t = tonumber(r.t_pull) or 37
-    local ready = math.min(1, (tonumber(r.interval) or 92) / (e.cooldown * share))
+    local long = tonumber(d.long_use_s)
+    local ready = long and r.boss ~= nil and e.cooldown >= long and usesPerPull(e, r, d)
+        or math.min(1, (tonumber(r.interval) or 92) / (e.cooldown * share))
     return 100 * (tonumber(d.fear_lost_share) or 0) * feared * ready * math.min(1, e.fear / t) / t
 end
 

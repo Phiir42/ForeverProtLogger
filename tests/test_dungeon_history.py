@@ -260,7 +260,7 @@ class DungeonHistory(unittest.TestCase):
             path = root/"WoWCombatLog-121126_142925.txt"
             path.write_text("a")
             cfg = dict(character=dict(guid="player"),export=dict(match_tolerance_s=3,min_match_cover=.25))
-            with patch.object(history.fe,"find_logs",return_value=[str(path)]), \
+            with patch.object(history.fpl_logs,"find_logs",return_value=[str(path)]), \
                  patch.object(history,"scan",return_value=[]) as scan:
                 for text in (None,None,"ab"):
                     if text:
@@ -285,7 +285,7 @@ class ManaChecks(unittest.TestCase):
     def test_buff_needs_a_party_and_start_evidence(self):
         name = "Warchief's Blessing"
         snap = dict(auras=[dict(name=name)])
-        with patch.object(rc.fe,"aura_text",return_value="10 mana regen every 5 seconds."):
+        with patch.object(rc.fpl_buffs,"aura_text",return_value="10 mana regen every 5 seconds."):
             self.assertEqual(rc.blessing_mp5({name},snap,{},[dict(instance=dict(type="party"))]),10)
             self.assertEqual(rc.blessing_mp5({name},snap,{},[dict(instance=dict(type="raid"))]),0)
             self.assertEqual(rc.blessing_mp5(None,snap,{},[dict(instance=dict(type="party"))]),0)

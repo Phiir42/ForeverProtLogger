@@ -567,15 +567,16 @@ def summon_value(item, vals):
 
 
 def use_effect_stats(item, assumptions):
-    """A trinket's use effect (fpl_export's use_effect) as model stats: one use per cooldown of dungeon time, spread
-    over the pulls, so min(1, PULL_INTERVAL / cooldown) uses a pull. The model divides the amount by each pull's
-    own length. The item's other effects (procs, auras, use effects the tooltip describes) are added at their
+    """A trinket's use effect (fpl_export's use_effect) as model stats: item_effects.uses_per_pull uses a pull (a
+    long cooldown is ready on a boss and unused on trash, a shorter one is spread over the pulls). The model divides
+    the amount by each pull's own length. The item's other effects (procs, auras, use effects the tooltip describes) are added at their
     rates (effect_stats)."""
     out = effect_stats(item, assumptions)
     use = (item or {}).get("use_effect")
     if not use or not use.get("cooldown_s"):
         return out
-    per_pull = min(1.0, assumptions["PULL_INTERVAL"] / use["cooldown_s"])
+    per_pull = item_effects.uses_per_pull(use["cooldown_s"], assumptions["PULL_INTERVAL"],
+                                          assumptions.get("BOSS_PROFILE"))
     if use.get("heal"):
         out["Use healing per pull"] = use["heal"] * per_pull
     if use.get("mana"):
@@ -586,8 +587,13 @@ def use_effect_stats(item, assumptions):
 def use_effect_text(item, assumptions):
     """One line describing a use effect: health and mana per use and the share of pulls it is ready for."""
     use = item["use_effect"]
-    per_pull = min(1.0, assumptions["PULL_INTERVAL"] / use["cooldown_s"])
+    per_pull = item_effects.uses_per_pull(use["cooldown_s"], assumptions["PULL_INTERVAL"],
+                                          assumptions.get("BOSS_PROFILE"))
     parts = [f"{use[k]:g} {label}" for k, label in (("heal", "health"), ("mana", "mana")) if use.get(k)]
+    if use["cooldown_s"] >= item_effects.DEFAULTS["long_use_s"]:
+        return (f"{item['name']}'s use effect: {' and '.join(parts)} per use, "
+                + ("ready for the boss" if per_pull else "saved for bosses, so none on trash")
+                + f" (a {use['cooldown_s'] / 60:g} min cooldown)")
     return (f"{item['name']}'s use effect: {' and '.join(parts)} per use, ready in {per_pull:.0%} of pulls "
             f"(a {use['cooldown_s'] / 60:g} min cooldown, a pull every {assumptions['PULL_INTERVAL']:.0f} s)")
 

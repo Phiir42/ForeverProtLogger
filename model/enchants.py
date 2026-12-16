@@ -11,7 +11,13 @@ enchant's proc, item_effects.ENCHANT_EFFECTS, whose text keeps the "Enchanted:" 
 enchant ID compared with constants.yaml gear.mithril_spike_enchant_id).
 """
 import re
+from pathlib import Path
 
+import yaml
+
+import item_effects
+
+CATALOGUE = Path(__file__).resolve().parents[1] / "config" / "enchants.yaml"
 ENCHANT_PREFIX = "Enchanted:"
 # Mithril Shield Spike's line on the item: "Enchanted: Mithril Spike (16-20)" (enchant 463, constants.yaml).
 MITHRIL_SPIKE = re.compile(r"^Enchanted: Mithril (?:Shield )?Spike\b", re.I)
@@ -102,3 +108,21 @@ def enchant_part(r):
                 effects=[e for e in r.get("effects") or [] if is_enchant_text(e.get("text"))],
                 texts=texts, spike=spike, slaying=slaying, weapon_damage=damage,
                 partial=list(r.get("enchant_partial") or []))
+
+
+def load_catalog(path=CATALOGUE):
+    """config/enchants.yaml's entries (written by pipeline/enchant_catalog.py)."""
+    return yaml.safe_load(path.read_text(encoding="utf-8")) or []
+
+
+def catalog_records(path=CATALOGUE):
+    """Item-like records of the catalogue for enchant_part: an "item:0:<id>" link, the enchant's stats, its proc
+    effects (item_effects), Mithril Spike and weapon damage, and the slots it goes on (catalog_slots)."""
+    out = []
+    for e in load_catalog(path):
+        text = f"Enchanted: {e['effect']}" if e.get("effect") else None
+        out.append(dict(name=e["name"], link=f"item:0:{e['id']}", enchant_name=e["name"],
+                        enchant=dict(e.get("stats") or {}), effects=item_effects.parse(text) if text else [],
+                        unscored=[], catalog_slots=e["slots"], mithril_spike=bool(e.get("spike")),
+                        enchant_weapon_damage=e.get("weapon_damage")))
+    return out

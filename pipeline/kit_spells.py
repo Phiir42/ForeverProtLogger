@@ -2,7 +2,7 @@
 from the export's tooltips: Turn Undead, Hammer of Justice, Exorcism and Holy Wrath."""
 import re
 
-import fpl_export as fe
+import fpl_sv
 import pull_sim as ps
 
 
@@ -31,10 +31,10 @@ def exorcism_rule(ch):
     """The learned Exorcism as a pull_sim Spell. Raises ValueError when the export lacks its tooltip, Holy power or
     costs at the character's level."""
     rule = ch.spells.get(ps.EXORCISM) or {}
-    power = fe.holy_sp(ch.snap)
+    power = fpl_sv.holy_sp(ch.snap)
     match = re.search(r"Causes (\d+) to (\d+) Holy damage to an Undead or Demon target", rule.get("tooltip") or "")
     if (not match or power is None or rule.get("cast_time") != 0
-            or fe.level_of(ch.snap) != ch.char["LEVEL"]
+            or fpl_sv.level_of(ch.snap) != ch.char["LEVEL"]
             or not all((rule.get(k) or 0) > 0 for k in ("mana_cost", "cooldown", "gcd"))):
         raise ValueError("Need the learned instant Exorcism tooltip, Holy power and cast costs at this level.")
     # The tooltip already includes the snapshot bonus. The simulated sheet can differ.
@@ -48,12 +48,12 @@ def holy_wrath_rule(ch, stun=True):
     """The learned Holy Wrath as a pull_sim Spell with its stun (none with stun=False). Raises ValueError when the
     export lacks its tooltip, Holy power, cast time or costs at the character's level."""
     rule = ch.spells.get(ps.HOLY_WRATH) or {}
-    power = fe.holy_sp(ch.snap)
+    power = fpl_sv.holy_sp(ch.snap)
     text = rule.get("tooltip") or ""
     match = re.search(r"causing (\d+) to (\d+) Holy damage to all Undead and Demon targets", text)
     held = re.search(r"stunning them for (\d+(?:\.\d+)?) sec", text)
     if (not match or not held or power is None or not (rule.get("cast_time") or 0) > 0
-            or fe.level_of(ch.snap) != ch.char["LEVEL"]
+            or fpl_sv.level_of(ch.snap) != ch.char["LEVEL"]
             or not all((rule.get(k) or 0) > 0 for k in ("mana_cost", "cooldown", "gcd"))):
         raise ValueError("Need the learned Holy Wrath tooltip, Holy power, cast time and costs at this level.")
     # The tooltip already includes the snapshot's Holy power, as Exorcism's does (assumed: no cast to check yet).

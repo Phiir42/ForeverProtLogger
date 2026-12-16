@@ -1,5 +1,6 @@
-"""The enchant catalogue: enchants a protection paladin can put on gear, scored per profile beside the ones on your
-items so the tooltip can name an enchant's value and the alternatives for a slot.
+"""Writes the enchant catalogue: enchants a protection paladin can put on gear, scored per profile beside the ones on
+your items so the tooltip can name an enchant's value and the alternatives for a slot (enchants.catalog_records reads
+it).
 
 config/enchants.yaml holds the list. Each entry is one enchant effect (the enchant ID in an item link) with the
 inventory slots it can go on and what it gives. Regenerate it from wowsims/forever's item database (MIT licence,
@@ -19,10 +20,8 @@ import yaml
 
 import _paths  # noqa: F401  (model/ on the import path)
 import enchants
-import item_effects
 
-ROOT = Path(__file__).resolve().parents[1]
-PATH = ROOT / "config" / "enchants.yaml"
+PATH = enchants.CATALOGUE
 
 # wowsims proto Stat index -> the model's stat. Spell damage and Holy damage both count as Spell power: a
 # protection paladin's spell damage is Holy (judgement). Healing power has no model stat and is left out.
@@ -100,22 +99,6 @@ def name_of(row):
     if row["id"] in EXTRA or not row.get("stats"):
         return re.sub(r"^Enchant [\w-]+ - ", "", row["spells"][0].split(" (")[0])
     return enchants.stats_name(row["stats"])
-
-
-def load(path=PATH):
-    return yaml.safe_load(path.read_text(encoding="utf-8")) or []
-
-
-def records(consts=None, path=PATH):
-    """Item-like records of the catalogue for enchants.enchant_part: an "item:0:<id>" link, the enchant's stats,
-    its proc effects (item_effects), Mithril Spike and weapon damage."""
-    out = []
-    for e in load(path):
-        text = f"Enchanted: {e['effect']}" if e.get("effect") else None
-        out.append(dict(name=e["name"], link=f"item:0:{e['id']}", enchant_name=e["name"], enchant=dict(e.get("stats") or {}),
-                        effects=item_effects.parse(text) if text else [], unscored=[], catalog_slots=e["slots"],
-                        mithril_spike=bool(e.get("spike")), enchant_weapon_damage=e.get("weapon_damage")))
-    return out
 
 
 def main(argv=None):

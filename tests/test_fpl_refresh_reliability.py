@@ -39,9 +39,10 @@ class RefreshFiles(unittest.TestCase):
         snap = dict(id=21, complete=True, time=1764999999, level=48)
         self.enterContext(mock.patch.multiple(fr, ROOT=self.root, WORK=self.work))
         self.enterContext(mock.patch.object(fr, "runs", return_value=[self.run_info]))
-        self.enterContext(mock.patch.multiple(fr.fe, load_constants=mock.Mock(return_value={}),
-                                             load_sv=mock.Mock(return_value={}), snapshots=mock.Mock(return_value=[snap]),
-                                             pick_snapshot=mock.Mock(return_value=snap), level_of=lambda s: s["level"]))
+        self.enterContext(mock.patch.object(fr.fpl_common, "load_constants", return_value={}))
+        self.enterContext(mock.patch.multiple(fr.fpl_sv, load_sv=mock.Mock(return_value={}),
+                                              snapshots=mock.Mock(return_value=[snap]),
+                                              pick_snapshot=mock.Mock(return_value=snap), level_of=lambda s: s["level"]))
         self.process = self.enterContext(mock.patch.object(fr.subprocess, "run", side_effect=self.build))
 
     @staticmethod
@@ -221,7 +222,7 @@ class RefreshFiles(unittest.TestCase):
 
     def test_failed_reference_export_does_not_publish_scores_alone(self):
         self.run_info["level"] = 47
-        fr.fe.snapshots.return_value.insert(0, dict(id=20, complete=True, level=47, time=1764999998))
+        fr.fpl_sv.snapshots.return_value.insert(0, dict(id=20, complete=True, level=47, time=1764999998))
 
         def fail_reference(argv, **kw):
             if "--snapshot" in argv:
@@ -289,7 +290,7 @@ class RefreshFiles(unittest.TestCase):
         self.process.side_effect = overlap
         self.assertTrue(fr.refresh(self.sv)[0])
         self.assertEqual(nested, [(None, fr.NO_FAILURES)])
-        fr.fe.load_sv.assert_called_once()
+        fr.fpl_sv.load_sv.assert_called_once()
 
     def test_partial_manifest_is_retried_even_when_it_mentions_the_table_in_a_comment(self):
         self.toc.write_text("## Notes: RotationData.lua\nItemScoreData.lua\n")
@@ -449,7 +450,7 @@ class RefreshFiles(unittest.TestCase):
         data = dict(snapshot=dict(level=47), selection=dict(instance="ZF"),
                     per_pull=[dict(log="a", index=1, start="old")])
         reference.write_text(json.dumps(data))
-        fr.fe.snapshots.return_value.insert(0, dict(id=20, complete=True, level=47, time=1764999998))
+        fr.fpl_sv.snapshots.return_value.insert(0, dict(id=20, complete=True, level=47, time=1764999998))
 
         def export(argv, **kw):
             result = self.build(argv)
@@ -465,7 +466,7 @@ class RefreshFiles(unittest.TestCase):
 
     def test_slimmed_snapshot_reuses_a_matching_automatic_export(self):
         self.run_info["level"] = 47
-        fr.fe.snapshots.return_value.insert(0, dict(id=20, complete=True, slim=True, level=47, time=1764999998))
+        fr.fpl_sv.snapshots.return_value.insert(0, dict(id=20, complete=True, slim=True, level=47, time=1764999998))
         previous = self.work / (fr.slug(self.run_info) + "_snap20.json")
         data = dict(snapshot=dict(level=47), selection=dict(instance="ZF"),
                     per_pull=[dict(log="a", index=1, start="current")])

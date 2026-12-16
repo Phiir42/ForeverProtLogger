@@ -19,7 +19,9 @@ import yaml
 import _paths  # noqa: F401  (model/ on the import path)
 import build_item_scores as bis
 import recordings
-import fpl_export as fe
+import fpl_build
+import fpl_common
+import fpl_sv
 import model_modes
 import prescore_items
 
@@ -375,9 +377,9 @@ def main(argv=None):
     try:
         spec = yaml.safe_load(args.items.read_text(encoding="utf-8"))
         data = model_modes.load_inputs(args.inputs)
-        consts = fe.load_constants()
-        db = fe.load_sv(args.sv or data.get("saved_variables") or consts["paths"]["saved_variables"])
-        spike = model_modes.merged(fe.load_model(), data, "buff_independent")[0]["ASSUMPTIONS"]["SPIKE_PER_BLOCK"]
+        consts = fpl_common.load_constants()
+        db = fpl_sv.load_sv(args.sv or data.get("saved_variables") or consts["paths"]["saved_variables"])
+        spike = model_modes.merged(fpl_build.load_model(), data, "buff_independent")[0]["ASSUMPTIONS"]["SPIKE_PER_BLOCK"]
         cands = prescore_items.records(spec, spike)
         inputs = bis.gear_inputs(data, db, consts, args.history, read=args.read_measurements)
         cache = bis.build(data, db, consts, args.logs, extra_bags=cands, **inputs)
@@ -390,7 +392,7 @@ def main(argv=None):
                     f"{scale:g} times as large, and with ability values from game formulas instead of the logs. "
                     "It omits block samples and stat corrections measured against the original enemies.")
         rows = plan_rows(cache, spec, cands, harder, worn_set_slots(data["items"]["equipped"]))
-    except (ValueError, fe.Stop, OSError) as exc:
+    except (ValueError, fpl_common.Stop, OSError) as exc:
         ap.exit(2, f"Cannot build the gear plan: {exc}\n")
     text = render(cache, rows, spec.get("places") or [], spec.get("source", args.items.stem), note)
     if args.report:

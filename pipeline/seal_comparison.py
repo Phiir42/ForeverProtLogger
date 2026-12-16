@@ -18,7 +18,8 @@ from dataclasses import replace
 from pathlib import Path
 
 import _paths  # noqa: F401  (pipeline/ and model/ on the import path)
-import fpl_export as fe
+import fpl_common
+import fpl_sv
 import live_encounters as le
 import model_modes
 import parse_combatlog as pc
@@ -205,11 +206,11 @@ def main(argv=None):
                     help="with --inputs, also measure the healer mana rates behind the survival cost")
     ap.add_argument("--out", help="write the report here instead of printing it")
     args = ap.parse_args(argv)
-    c = fe.load_constants()
+    c = fpl_common.load_constants()
     me = c["character"]["guid"]
     parts = []
     if args.inputs:
-        ch = rt.Character(model_modes.load_inputs(args.inputs), fe.load_sv(c["paths"]["saved_variables"]), c)
+        ch = rt.Character(model_modes.load_inputs(args.inputs), fpl_sv.load_sv(c["paths"]["saved_variables"]), c)
         sessions = rotation_cumulative.planning_sessions(Path(args.history), me)
         rows = seal_rows(ch, sessions, Path(args.rotation_data).read_text(encoding="utf-8"),
                          tuple(args.band or BANDS))

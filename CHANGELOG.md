@@ -1,5 +1,28 @@
 # Changelog
 
+## 2026-12-16: Export builder separate from its command line
+
+### Changed
+
+- `fpl_export.py` holds only its command line. The export's builder, `run()` and `options()` (the command line's
+  defaults for a caller in the same process, used by `replay_exports`) moved to `pipeline/fpl_build.py`. Modules
+  that read names through `fpl_export` import the `fpl_*` module that defines them. The Maraudon snapshot 216
+  export is identical before and after.
+
+### Added
+
+- `tests/test_import_graph.py` fails when a script (a module with a `__main__` block) not in `SHARED_SCRIPTS` is
+  imported by another module, and when a listed one no longer is.
+
+## 0.5.116: Long trinket uses saved for bosses
+
+A use effect with a cooldown of 5 minutes or more (`item_effects.DEFAULTS["long_use_s"]`, 300 s) now counts as
+ready once per pull on boss profiles and as nothing on the pack bands (1 attacker, 2-4, 5+), since such uses are
+saved for bosses. Shorter cooldowns keep the spread rule, min(1, pull interval / cooldown). This applies to stat
+uses, damage and healing uses, and fear immunity, in `build_item_scores` (profile flag `BOSS_PROFILE`, rate key
+`boss`) and in ItemEstimate.lua for items outside the table. When to use it within a run is left to a future
+whole-dungeon simulation.
+
 ## 0.5.115: One aura before a pull
 
 Out of combat the aura advice no longer follows the targeted enemy or the last pull's size. The aura you run stays

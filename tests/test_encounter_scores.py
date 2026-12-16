@@ -128,7 +128,7 @@ class EncounterScores(unittest.TestCase):
             tooltip = [{"l": "Ring"}, {"l": "Finger"}]
             if line:
                 tooltip.append({"l": line})
-            return test_fpl_export.fe.item_record(
+            return test_fpl_export.fpl_items.item_record(
                 dict(name="Ring", slot=slot, item_id=item_id, equip_loc="INVTYPE_FINGER",
                      tooltip=tooltip, **{"class": "Armor", "subclass": "Miscellaneous"}),
                 test_fpl_export.CONSTS, {}, 48)

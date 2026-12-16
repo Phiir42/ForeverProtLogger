@@ -18,7 +18,7 @@ class ClusterCache(unittest.TestCase):
         self.root = Path(self.enterContext(TemporaryDirectory()))
         self.path = self.root / "WoWCombatLog-120126_120000.txt"
         self.path.write_text('Player-1-123,"Seal of Wisdom"', encoding="utf8")
-        self.logs = self.enterContext(patch.object(wc.fe, "find_logs", return_value=[self.path]))
+        self.logs = self.enterContext(patch.object(wc.fpl_logs, "find_logs", return_value=[self.path]))
         self.hits = [(t, "Melee", {wc.S: 20166}) for t in (100, 130, 300)]
         self.gains = defaultdict(list, {wc.S: [115, 160, 330]})
         self.read = self.enterContext(patch.object(wc, "read", return_value=(self.hits, self.gains, 5)))

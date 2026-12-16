@@ -5,7 +5,8 @@ import re
 
 import _paths  # noqa: F401  (model/ on the import path)
 import ability_formulas as af
-import fpl_export as fe
+import fpl_items
+import fpl_sv
 from rotation_search import GROUND
 
 
@@ -23,9 +24,9 @@ def missing_ranks(bases, level):
 def trainer_check(snap, level):
     """A missing or unreadable tooltip does not establish that a rank is missing."""
     known = {}
-    for spell in fe.as_list((snap.get("spellbook") or {}).get("spells")):
+    for spell in fpl_sv.as_list((snap.get("spellbook") or {}).get("spells")):
         if isinstance(spell, dict) and spell.get("name") in af.RANK_LEVELS:
-            rank = fe.rank_no(spell.get("rank"))
+            rank = fpl_items.rank_no(spell.get("rank"))
             if rank:
                 known.setdefault(spell["name"], set()).add(rank)
     return missing_ranks(known, level)
@@ -34,15 +35,15 @@ def trainer_check(snap, level):
 def _learned(snapshot):
     """A rank's displayed damage is split into first-four and beyond-four totals."""
     rows = {}
-    for spell in fe.as_list((snapshot.get("spellbook") or {}).get("spells")):
+    for spell in fpl_sv.as_list((snapshot.get("spellbook") or {}).get("spells")):
         if not isinstance(spell, dict) or spell.get("name") != GROUND:
             continue
-        rank = fe.rank_no(spell.get("rank"))
-        mana = fe.saved_num(fe.mana_cost(spell))
-        text = fe.spell_text(spell)
+        rank = fpl_items.rank_no(spell.get("rank"))
+        mana = fpl_sv.saved_num(fpl_items.mana_cost(spell))
+        text = fpl_items.spell_text(spell)
         beyond = re.search(r"doing (\d+) Holy damage over (\d+) sec", text)
         first = re.search(r"first 4 enemies.*?additional (\d+) damage over (\d+) sec", text)
-        timing = [fe.saved_num(x) for x in fe.as_list(spell.get("base_cd"))]
+        timing = [fpl_sv.saved_num(x) for x in fpl_sv.as_list(spell.get("base_cd"))]
         if rank and mana and beyond and first and beyond[2] == first[2] and len(timing) == 2:
             cooldown, gcd = timing
             if cooldown is not None and gcd is not None:
@@ -82,7 +83,7 @@ def consecration_ranks(snapshot, rules, *, history=(), spell_power=None, coeffic
     """
     learned = _learned(snapshot)
     base = rules.actions.get(GROUND)
-    saved_sp, level = fe.holy_sp(snapshot), fe.level_of(snapshot)
+    saved_sp, level = fpl_sv.holy_sp(snapshot), fpl_sv.level_of(snapshot)
     if not learned or base is None or saved_sp is None or level is None or rules.consecration_primary_threat_per_tick is None:
         return {}, {}
     sp = saved_sp if spell_power is None else spell_power
@@ -90,10 +91,10 @@ def consecration_ranks(snapshot, rules, *, history=(), spell_power=None, coeffic
     maximum = max(learned)
     points = defaultdict(lambda: defaultdict(lambda: defaultdict(set)))
     for sample in history:
-        observed_sp, observed_level = fe.holy_sp(sample), fe.level_of(sample)
+        observed_sp, observed_level = fpl_sv.holy_sp(sample), fpl_sv.level_of(sample)
         if observed_sp is None or observed_level is None:
             continue
-        key = observed_level, fe.talent_key(sample)
+        key = observed_level, fpl_sv.talent_key(sample)
         for rank, row in _learned(sample).items():
             expected = learned.get(rank)
             if expected and row["spell_id"] == expected["spell_id"] and row["seconds"] == expected["seconds"]:

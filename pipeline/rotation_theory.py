@@ -20,7 +20,10 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import _paths  # noqa: F401  (model/ on the import path)
-import fpl_export as fe
+import fpl_build
+import fpl_common
+import fpl_items
+import fpl_sv
 import model_modes
 import procs
 from generated import write_atomic
@@ -47,10 +50,10 @@ FIGHT_KEYS = ("MOB_LVL", "N_MOBS", "MOB_ARMOR", "MOB_SPEED", "MOB_RAW_HIT", "PHY
 def all_ranks(snap):
     """Every learned rank of the modeled spells, as ability_formulas.rank_bases expects them."""
     out = []
-    for s in fe.as_list((snap.get("spellbook") or {}).get("spells")):
+    for s in fpl_sv.as_list((snap.get("spellbook") or {}).get("spells")):
         if isinstance(s, dict) and s.get("name") in (*af.RANK_LEVELS, "Retribution Aura"):
-            out.append(dict(name=s["name"], rank=fe.rank_no(s.get("rank")) or 1, spell_id=s.get("spell_id"),
-                            mana_cost=fe.mana_cost(s), tooltip=fe.spell_text(s),
+            out.append(dict(name=s["name"], rank=fpl_items.rank_no(s.get("rank")) or 1, spell_id=s.get("spell_id"),
+                            mana_cost=fpl_items.mana_cost(s), tooltip=fpl_items.spell_text(s),
                             **({"tooltip_sp": s["tooltip_sp"]} if s.get("tooltip_sp") is not None else {})))
     return out
 
@@ -68,7 +71,7 @@ def coefficients(data):
 def with_formulas(data, snap, char, mob_level):
     """The export with its ability values (ASSUMPTIONS) taken from ability_formulas for this enemy level."""
     coeffs = coefficients(data)
-    bases = af.rank_bases(all_ranks(snap), fe.holy_sp(snap), coeffs)
+    bases = af.rank_bases(all_ranks(snap), fpl_sv.holy_sp(snap), coeffs)
     values, _ = af.assumptions(bases, char["LEVEL"], mob_level, char["HIT"], coeffs, char["CRIT"], char.get("EXP") or 0.0)
     formula = {k: dict(value=v, source="formula") for k, v in values.items()}
     return {**data, "ASSUMPTIONS": {**data["ASSUMPTIONS"], **formula}}
@@ -99,9 +102,9 @@ class Character:
         self.grave = (consts.get("const_dps") or {}).get("Touch of the Grave") == "self"
         self.proc_rows = wisdom_calibration.load(consts["character"]["guid"]).get("history", [])
         self.weapon = next((r for r in data.get("items", {}).get("equipped", []) if r["slot"] == 16), {})
-        self.model = fe.load_model()
+        self.model = fpl_build.load_model()
         self.coefficients = coefficients(data)
-        self.bases = af.rank_bases(all_ranks(self.snap), fe.holy_sp(self.snap), self.coefficients)
+        self.bases = af.rank_bases(all_ranks(self.snap), fpl_sv.holy_sp(self.snap), self.coefficients)
         state = model_modes.merged(self.model, data, which)[0]
         self.export_level = state["CHAR"]["LEVEL"]
         overrides = dict(overrides or {})
@@ -222,7 +225,7 @@ def fallback(name, data, which):
         return key
     entry = data["ASSUMPTIONS"].get(key)
     value = entry.get("value") if isinstance(entry, dict) else entry
-    return value if value is not None else fe.load_model().ASSUMPTIONS[key]
+    return value if value is not None else fpl_build.load_model().ASSUMPTIONS[key]
 
 
 def at_level(ch, rules):
@@ -501,11 +504,11 @@ def theory(ch, mob_level, mobs_list, length, start, armor=None, step=0.5, width=
 
 def check(paths, db_path=None):
     """Formula values against each export's log values, and the simulator's best order with each."""
-    consts = fe.load_constants()
+    consts = fpl_common.load_constants()
     lines = ["# Formula values against the logs", ""]
     for path in paths:
         data = model_modes.load_inputs(path)
-        db = fe.load_sv(db_path or data.get("saved_variables") or consts["paths"]["saved_variables"])
+        db = fpl_sv.load_sv(db_path or data.get("saved_variables") or consts["paths"]["saved_variables"])
         level = data["selection"]["pull_levels"][0]
         recorded = {k: v["value"] for k, v in data["CHAR"]["recorded"].items()}
         ch = Character(data, db, consts, overrides=dict(LEVEL=level))
@@ -666,8 +669,8 @@ def main():
             text = check(args.check, args.sv)
         elif args.inputs:
             data = model_modes.load_inputs(args.inputs)
-            consts = fe.load_constants()
-            db = fe.load_sv(args.sv or data.get("saved_variables") or consts["paths"]["saved_variables"])
+            consts = fpl_common.load_constants()
+            db = fpl_sv.load_sv(args.sv or data.get("saved_variables") or consts["paths"]["saved_variables"])
             ch = Character(data, db, consts, "recorded" if args.recorded else "buff_independent",
                            parse_overrides(args.set))
             summary = data["log_summary"]
@@ -678,7 +681,7 @@ def main():
                           args.shieldsworn)
         else:
             parser.error("give --inputs or --check")
-    except (ValueError, OSError, KeyError, fe.Stop) as exc:
+    except (ValueError, OSError, KeyError, fpl_common.Stop) as exc:
         parser.exit(2, f"Cannot build the theoretical rotation: {exc!r}\n")
     if args.report:
         write_atomic(args.report, text)
