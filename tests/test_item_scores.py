@@ -514,8 +514,23 @@ class ItemScoresTest(unittest.TestCase):
         resist = 10 * (80 / 600) * 30 / 40 * 0.4
         fear = 100 * 0.78 * 2.0 * 30 / 40 / 40 * 3.0
         self.assertAlmostEqual(float(dict(lines)["  Boss"]), resist + fear - 3, places=1)
-        # A table without the Threat (%) weight names the effect as not counted for that profile.
-        self.cache.profiles[1].effect_weights["Threat (%)"] = None
+        # With the cutoff and boss flag (10 min >= 5 min): ready on a boss profile, nothing on trash.
+        self.effect_profile(1, feared_s=2.0, fear_pulls=0.05, boss=1)
+        self.cache.effect_defaults.long_use_s = 300
+        self.cache.effect_defaults.fear_lost_share = 0.78
+        self.cache.profiles[1].effect_weights["Threat (%)"] = 3.0
+        lines = self.render(link, texts=["Glimmering Mithril Insignia", effect])
+        self.assertAlmostEqual(float(dict(lines)["  Boss"]), 10 * 30 / 40 * 0.4 + fear - 3, places=1)
+        self.effect_profile(1, feared_s=2.0, fear_pulls=0.05, boss=0)
+        self.cache.effect_defaults.long_use_s = 300
+        self.cache.effect_defaults.fear_lost_share = 0.78
+        self.cache.profiles[1].effect_weights["Threat (%)"] = 3.0
+        lines = self.render(link, texts=["Glimmering Mithril Insignia", effect])
+        self.assertAlmostEqual(float(dict(lines)["  Boss"]), -3, places=1)
+        # A boss table without the Threat (%) weight names the effect as not counted for that profile.
+        self.effect_profile(1, feared_s=2.0, fear_pulls=0.05, boss=1)
+        self.cache.effect_defaults.long_use_s = 300
+        self.cache.effect_defaults.fear_lost_share = 0.78
         self.shift(True)
         self.assertIn(("Not counted: an item effect for Boss", None),
                       self.render(link, texts=["Glimmering Mithril Insignia", effect]))
