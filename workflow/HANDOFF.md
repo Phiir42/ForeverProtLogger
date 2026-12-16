@@ -8,10 +8,49 @@ See the [shared instructions](../AGENTS.md) for review and test conventions.
 
 ## Current state, 16 December 2026
 
-`master` is the working branch at addon 0.5.114: branch from it and open pull requests against it.
+`master` is the working branch at addon 0.5.121: branch from it and open pull requests against it.
 `C:\CharacterExport` tracks `origin/master`, and `pipeline/fpl_service.py` there fast-forwards it every 5
 minutes, runs the fast tests and deploys. Don't pull or deploy there by hand. Known gaps against the repository
 standard are listed at the end of [docs/repo-standard.md](../docs/repo-standard.md).
+
+### Repository standard and Chris's 16 December decisions (Claude Code, 06:40Z)
+
+Done and merged: PRs 195, 198, 210, 213 (exporter, combat log parser and item effects split into library modules
+with CLI-only scripts; every Python function under 100 lines except the rate model's `model`, `evaluate`,
+`simulate` and `fpl_refresh.build_tables`; no file over 1,000 lines), 196 (Seal of the Crusader only on the boss,
+once a pull, Chris's rule), 211 (`tests/test_replay_fixture.py` exports and replays 7 real pulls from an
+anonymised 10-minute Maraudon log in `tests/fixtures/replay/`), 217 (version read from the TOC and checked by
+`tests/test_version.py`; `model/tooltip_numbers.py`). Refactors were checked byte-identical on all 13 generated
+tables (performance, item scores, rotation, advice, gear plan on Maraudon snapshot 216) and on
+`pull_sim_report --validate --swing-check`.
+
+Fourth independent review (master `81cb829`): 6.5/10, project file `bookkeeping/repo-review-4-2026-12-16.md`.
+Chris answered two cards at 06:16Z:
+
+1. "Keep 30, PC keeps the rest". PR 218 adds `pipeline/snapshot_archive.py`: the refresh reads its save copy
+   through `snapshot_archive.load`, which keeps every snapshot in `inputs/auto/save-copy/snapshot-archive.json.xz`,
+   and `fpl_sv.load_sv` adds archived snapshots older than the save's oldest. Draft PR 219 (addon 0.5.123) sets
+   `keep_snapshots` to 30 and removes the mana recorder. Merge 219 only after 218 is installed by the service
+   and `snapshot-archive.json.xz` exists on the PC holding about 200 snapshots; otherwise the older snapshots are
+   lost. PR 221 takes 0.5.122. If another PR takes 0.5.123 first, renumber 219.
+2. "Move them, then delete": move the remaining rate-model advice to the event simulator (`model/pull_sim.py`
+   through `live_encounters`), each step with before and after tables in its PR, then delete the rate model's
+   rotation code. Steps: the in-game seal table (`seal_planner`, `rotation_theory` seal grids), the boss opener
+   when the event order has no Crusader (`rotation_data.event_opening`), the gear scores' stat weights
+   (`forever_prot_weights_model` via `encounter_scores` and `model_modes`), then remove `rotation_search`,
+   `rotation_theory` order code, `seal_planner` and the rate model. Not started.
+
+Other open review items: 29 scripts are still imported as libraries (`SHARED_SCRIPTS` in
+`tests/test_import_graph.py`, may only shrink); Lua functions over 100 lines (`ItemScores.lua` onItem about 390,
+`RotationFrame.lua` V.render about 270, `RotationPanel.lua` R.refresh about 250) with no Lua length test;
+onItem defines five closures per tooltip render; ruff does not select E501 (382 lines over 120); rotation files
+publish globals (`FPLRotation`, `FPLRotationView`, `FPLShowGear`) where the logger files use `ns`; CHANGELOG.md
+is over 1,000 lines with measurements in entries; this file still has entries from 10 to 15 December.
+
+Gotchas: run `/tmp`-free checks on a refactor by comparing generated tables before and after (recipe in the
+project memory, `repo-organization`); `tests/test_size_limits.py` and `SHARED_SCRIPTS` allow-lists may only
+shrink; `fpl_refresh.py` is at 1,000 lines; the replay fixture test runs in a child process with
+`TZ=EST5EDT` because the log's clock times and the addon's epochs agree only in the recording's time zone.
 
 ### Review items from 15 December
 
@@ -79,6 +118,18 @@ on an at-level run.
 ## Open work
 
 Each entry names the agent and date it was recorded; verify its open checks against the current checkout.
+
+### Cleanse button colour (Claude Code, PR 221, 16 Dec)
+
+The Cleanse cue (`Dispel.lua`) was removed in 0.5.121 at Chris's request: the client refuses addon writes to an
+AuraContainer slot and its children while auras are secret, also when `IsForbidden` returns false and out of combat,
+and its `HARMFUL|RAID` slot never showed. Chris relies on EllesmereUI's raid frames for who has the effect.
+0.5.122 adds `CleanseOverlay.lua`: per-unit containers with `HARMFUL` + `includeDispelTypes` slots, sized and coloured
+only in `initializeFrame`, over the Cleanse button. Mock-tested only. Next: after Chris's next dungeon save, read
+`FPLRotationDB.workarounds.cleanse_overlay` (`container`, `slots`, `dressed`; expect "built", 15, 15) and his report
+of the in-game check (IN_GAME_CHECKS 0.5.122). If the layer never shows or blocks clicks, turn the setting's default
+off rather than write to the slots. Never call a method on a client aura slot or anything parented to it after its
+creation callback.
 
 ### Boss seal table (Claude Code, 16 Dec)
 
@@ -341,3 +392,27 @@ Version 0.4.0 returns saved swap scores and estimates for eligible new plain gea
 ### Rotation
 
 The [rotation comparison](../docs/tools/refresh.md#rotation-comparison) reconstructs a timed replay of Zul'Farrak and projects level-48 snapshot #13 onto it. It compares a reusable priority and a separate timed search with all 277 recorded casts across 16 pulls. A subsequent matching native log can test the priorities on a new run. The 70 Badlands pulls in the later SavedVariables had native logging off. The available Durotar log covers a different session. Further measurements should check per-target threat, the effects of changing Righteous Fury, movement and how much mana to retain between pulls.
+
+### Item model: every Forever item, ability modifiers, conditions (16 December)
+
+Merged: PR 203 (catalog of every Forever item, `config/items/forever_items.json.gz`, 0 unread lines), 204 (item lines
+that change paladin abilities valued on the event simulator, `pipeline/modifier_events.py` ->
+`inputs/auto/ability-modifiers.json`), 206 (silence and disarm procs, Mana Spring Totem), 207 (percent of Spirit and
+armor, spell damage taken debuff as threat), 215 (bleed and stun conditional lines at the measured share of pull time,
+`pipeline/condition_shares.py` -> `inputs/auto/conditions-on-you.json`, refreshed daily). This branch adds
+`pipeline/item_events.py` (one item swap scored on the event simulator, per band and per boss) and corrects the
+condition name lists.
+
+Open:
+- `condition_shares.CONDITIONS` matches bleeds and stuns by effect name. On Chris's logs (1,253 pulls) bleeds were
+  0-2.2% of pull time and stuns 0.6-2%. Rend Flesh, Muscle Tear, Tendon Rip, Grievous Garrote and Rending Whirl were
+  added as bleeds from the names alone; check each on Wowhead /forever (Mechanic: Bleeding) and remove any that is not.
+- The in-game estimate and gear tables still use the rate model for item swaps. `item_events.py` gives the event
+  simulator's value for one swap (Girdle of Extracted Answers vs Warder's Belt with Shieldsworn: +3 single target, +12
+  2-4, +16 5+, +15 bosses, Stamina equivalents). A next step is running it for the gear plan's top candidates and
+  comparing with the rate model's scores.
+- Summoned helpers (whelps, ancestors, dragonling) stay unvalued: Forever's NPC data has no damage or healing numbers.
+- Ability modifier values come from 2 runs per pull; Judgement of the Crusader and Hammer of Justice values on single
+  targets have standard errors of about 8 Stamina. Dungeons hide creature types, so the Beast Holy Strike line is 0.
+- Alcaz Prison has no recorded pulls; its bosses in the single boss band are projected (`upcoming_dungeons.py`), and
+  condition shares there use the recorded bands.

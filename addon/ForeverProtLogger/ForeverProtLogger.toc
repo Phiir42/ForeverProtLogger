@@ -30,6 +30,7 @@ RotationPanel.lua
 RotationEvents.lua
 Workarounds.lua
 Emergency.lua
+CleanseOverlay.lua
 RotationFrame.lua
 Options.lua
 SelfCheck.lua

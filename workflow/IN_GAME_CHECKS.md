@@ -20,6 +20,12 @@ it needs a particular action in game:
 
 Install with `.\tools\deploy.ps1` when a change adds a file, then `/reload`.
 
+## 0.5.122
+
+- [ ] With a magic, poison or disease effect on you or a party member, in and out of combat, your Cleanse button
+  shows a blue, green or brown layer and clicking it still casts Cleanse. No ForeverProtLogger error in BugSack.
+  If nothing shows, the save's `workarounds.cleanse_overlay` (container, slots, dressed) tells the PC how far setup got.
+
 ## 0.5.121
 
 - [ ] After `/reload`, BugSack shows no Dispel.lua error and nothing appears left of the rotation panel.

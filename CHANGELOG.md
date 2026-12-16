@@ -13,6 +13,18 @@
   (docs/validation/2026-12-15.md). Old saves drop their `mana_probe` rows at the next pull. In the mock the 60 s
   pull scenario went from 395,887 to 340,777 Lua lines and 2,345 to 1,750 KB allocated.
 
+## 0.5.122: Colour on the Cleanse button
+
+### Added
+
+- `CleanseOverlay.lua` colours your Cleanse button while you or a party member has an effect it removes: blue for
+  Magic, green for Poison, brown for Disease (Purify: Poison and Disease). One AuraContainer per unit (you, party
+  1-4) with one slot per type, filter "HARMFUL" with the candidate filter `includeDispelTypes`, as EllesmereUI's
+  raid frames build their dispel highlight. The client shows each slot; the addon sizes and colours it only when the
+  client creates it and never writes to it again. Only the addon's own holder frame moves to the button, out of
+  combat. Setting `cleanse_overlay` (settings page, `/fpl rotation cleanse`); `FPLRotationDB.workarounds.cleanse_overlay`
+  saves whether the containers were built and how many slots were coloured.
+
 ## 2026-12-16: Snapshot archive on the PC
 
 ### Added

@@ -210,3 +210,13 @@ With `--rival-tps`, minimize the fraction of enemy time above the melee aggro th
 This is a scenario with one rival generating the supplied threat per second on each enemy from contact.
 Without that input the comparison uses threat per second. Within 1% of the most threat, prefer more damage.
 This experimental report does not change addon priorities or item rankings.
+
+## One item swap on the event simulator (`item_events.py`)
+
+Scores one item swap on the pulls `talent_events.py` plays (1, 2-4 and 5+ attacker bands and the single boss pulls, group healer, installed orders, paired seeds). The swap's stat changes go onto each pull's sheet through the rate model's `stat_steps`, and the new item's simulated procs (damage, heals, mana and extra attacks on hits, spells, swings at you and blocks) are added to the worn items' procs. Item damage counts as threat. The report gives Stamina equivalents per band and per boss.
+
+```powershell
+.venv\Scripts\python pipeline\item_events.py --inputs inputs\auto\Maraudon_20261214_2354_snap227.json --history inputs\auto\dungeon-history.json --rotation inputs\auto\RotationData.lua --stats "Armor=181,Strength=12,Stamina=5,Defense=-7,Spell power=-7" --line "Equip: Deals 20 to 30 Physical damage every time you block." --talent Shieldsworn --runs 24
+```
+
+`--stats` is the swap's stat changes by stat_steps name, `--line` an effect line of the new item and `--old-line` one of the item it replaces (both repeatable), `--talent` adds a point to the saved build, `--runs` (default 4) the runs per pull, `--sv` the SavedVariables path and `--report` the Markdown output. 24 runs on 397 pulls take about 2 minutes.

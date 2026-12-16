@@ -71,8 +71,8 @@ class Options(unittest.TestCase):
         names = sorted(g.G.FPLTestSettings.keys())
         self.assertEqual(names, sorted("FPL_" + n for n in (
             "shown", "fade", "locked", "scale", "eui", "compact", "prep", "talents", "rows", "width", "objective",
-            "profile", "buttons", "emergency", "autolog", "threat", "armor_warning", "minimap", "debug")))
-        self.assertEqual(g.G.FPLTestInitializers, 19)
+            "profile", "buttons", "emergency", "cleanse_overlay", "autolog", "threat", "armor_warning", "minimap", "debug")))
+        self.assertEqual(g.G.FPLTestInitializers, 20)
         self.assertTrue(self.get("prep"))                              # the Prep checkbox turns it off and on
         self.set("prep", False)
         self.assertIs(g.G.FPLRotationDB.settings.prep, False)
