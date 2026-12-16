@@ -41,7 +41,7 @@ from fpl_logs import (
     ap_offsets, boss_sheet_check, find_logs, match_pulls, parse_logs, resolve_check, scan_logs,
     target_effects_check, weapon_enchant_for_pull, weapon_enchant_history,
 )
-from fpl_logvalues import bootstrap, json_safe, log_values, prepare_pulls, pull_spell_power, start_mana
+from fpl_logvalues import bootstrap, fear_values, json_safe, log_values, prepare_pulls, pull_spell_power, start_mana
 from fpl_sections import (
     ability_checks, assumption_values, char_vs_pulls, choose_coefs, kings_value, not_filled, rf_mitigation,
     slimmed_snapshots, talent_values,
@@ -272,6 +272,11 @@ def _fight(lv, se, n, n_mobs, log_res):
         fight["BEHIND"] = V(rnd(lv["BEHIND"], 3), P, n=lv["BEHIND|n"], se=rnd(combined_se(lv, se, "BEHIND"), 3),
                             note="share of the swings at you from outside your front 180 degrees, which are never "
                                  "dodged, parried or blocked (swings with a logged position of both units)")
+    if lv.get("FEARED_S") is not None:
+        fight["FEARED_S"] = V(rnd(lv["FEARED_S"], 3), P, n=lv["pulls"],
+                              note=f"seconds an enemy kept you feared per pull; {lv['FEAR_PULLS']:.1%} of the pulls "
+                                   "had a fear (constants fears)")
+        fight["FEAR_PULLS"] = V(rnd(lv["FEAR_PULLS"], 4), P, n=lv["pulls"], note="share of the pulls with a fear on you")
     for sch in RES_SCHOOLS:
         if lv.get("MAG_" + sch) is not None:
             fight["MAG_" + sch] = V(rnd(lv["MAG_" + sch], 3), P,
@@ -379,6 +384,7 @@ def _measure(matched, pairs, snap, book, tips, consts, model, absorbs_read, boot
         if len(samples.get(mean, [])) > 1:
             se[base] = statistics.stdev(damage - ch["value"] * sp
                                        for damage, sp in zip(samples[mean], samples[mean_sp], strict=True))
+    lv.update(fear_values(matched))
     return lv, ctx, se, coefs
 
 

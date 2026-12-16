@@ -65,7 +65,10 @@ FIGHT = dict(MOB_LVL=41,         # LOG Krol'dok 6 Dec: median attacker level 41 
              # specials, Holy or untyped. Measured per export; 0 here, so the default output has no resistance weights.
              MAG_FIRE=0.0, MAG_NATURE=0.0, MAG_FROST=0.0, MAG_SHADOW=0.0, MAG_ARCANE=0.0,
              # resistance worn during the logged pulls; None: the same as CHAR's
-             LOG_RES_FIRE=None, LOG_RES_NATURE=None, LOG_RES_FROST=None, LOG_RES_SHADOW=None, LOG_RES_ARCANE=None)
+             LOG_RES_FIRE=None, LOG_RES_NATURE=None, LOG_RES_FROST=None, LOG_RES_SHADOW=None, LOG_RES_ARCANE=None,
+             # fears on you (parse_combatlog, constants fears): seconds feared per pull and the share of pulls with a
+             # fear. Measured per export and per encounter; only fear immunity reads them (item_effects).
+             FEARED_S=0.0, FEAR_PULLS=0.0)
 # ---- Talents (0/24/12, 6 Dec 2026) ----
 TALENTS = dict(
     REDOUBT_PROC=0.10,

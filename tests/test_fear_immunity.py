@@ -1,0 +1,64 @@
+"""Tests of fear immunity and resistance use effects (model/item_effects.py) and the fears an export measures
+(pipeline/fpl_logvalues.py): Glimmering Mithril Insignia's line, Mark of Resolution's share, and their value through
+the Threat (%) channel of the rate model."""
+import unittest
+
+import checkout_paths  # noqa: F401  (pipeline/ and model/ on the import path)
+import forever_prot_weights_model as m
+import item_effects as ie
+
+INSIGNIA = "Use: Increases all Resistances by 10 and grants Immunity to Fear for 30 sec. (10 Min Cooldown)"
+
+
+def rates(**kw):
+    return dict(dict(interval=60.0, t_pull=40.0, feared_s=2.0, fear_pulls=0.05, defaults=ie.DEFAULTS), **kw)
+
+
+class Parse(unittest.TestCase):
+    def test_insignia_gives_resistances_and_fear_immunity(self):
+        stats, fear = ie.parse(INSIGNIA)
+        self.assertEqual((stats["trigger"], stats["cooldown_s"], stats["seconds"]), ("use", 600.0, 30.0))
+        self.assertEqual(stats["stats"], {s: 10.0 for s in ie.RESISTANCES})
+        self.assertEqual((fear["kind"], fear["seconds"], fear["cooldown_s"]), ("fear_immunity", 30.0, 600.0))
+
+    def test_fear_immunity_alone_and_a_reduced_fear_chance(self):
+        (alone,) = ie.parse("Use: Grants immunity to Fear for 10 sec. (3 Min Cooldown)")
+        self.assertEqual((alone["kind"], alone["seconds"]), ("fear_immunity", 10.0))
+        (mark,) = ie.parse("Equip: Reduces the hit chance of Stun and Fear effects against you by 1%.")
+        self.assertEqual((mark["kind"], mark["trigger"], mark["share"]), ("fear_immunity", "equip", 0.01))
+
+
+class Value(unittest.TestCase):
+    def test_a_use_covers_the_fears_in_its_duration_on_the_pulls_with_a_fear(self):
+        _, fear = ie.parse(INSIGNIA)
+        # 5% of pulls have a fear, so a use every 600 s reaches min(1, 60 / 30) = all of them; it covers 30 of 40 s.
+        got = ie.equivalents(fear, rates())["Threat (%)"]
+        self.assertAlmostEqual(got, 100 * 0.78 * 2.0 * 30 / 40 / 40)
+        # Fears in half the pulls: a use reaches 60 / 300 of them.
+        self.assertAlmostEqual(ie.equivalents(fear, rates(fear_pulls=0.5))["Threat (%)"], got * 0.2)
+
+    def test_no_fears_no_value(self):
+        _, fear = ie.parse(INSIGNIA)
+        self.assertEqual(ie.equivalents(fear, rates(feared_s=0.0)), {})
+        self.assertEqual(ie.equivalents(fear, rates(fear_pulls=0.0)), {})
+
+    def test_an_equip_share_prevents_that_share_of_the_fears(self):
+        (mark,) = ie.parse("Equip: Reduces the hit chance of Stun and Fear effects against you by 1%.")
+        self.assertAlmostEqual(ie.equivalents(mark, rates())["Threat (%)"], 100 * 0.78 * 2.0 * 0.01 / 40)
+
+    def test_rates_read_the_fight(self):
+        r = ie.rates(dict(FIGHT=dict(FEARED_S=1.5, FEAR_PULLS=0.02)))
+        self.assertEqual((r["feared_s"], r["fear_pulls"]), (1.5, 0.02))
+        self.assertEqual(ie.rates({})["feared_s"], 0.0)
+
+    def test_kept_threat_has_value_in_the_model(self):
+        r = m.model(swaps={"fear": {"Threat (%)": 1.0}, "none": {}})
+        self.assertGreater(r["swaps"]["fear"]["value"], 0)
+        self.assertAlmostEqual(r["swaps"]["fear"]["survival"], 0)
+
+    def test_fight_defaults_have_no_fears(self):
+        self.assertEqual((m.FIGHT["FEARED_S"], m.FIGHT["FEAR_PULLS"]), (0.0, 0.0))
+
+
+if __name__ == "__main__":
+    unittest.main()

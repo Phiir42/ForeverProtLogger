@@ -167,6 +167,15 @@ def pull_interval(pulls, consts):
     return (statistics.mean(gaps) if gaps else None), len(gaps)
 
 
+def fear_values(pulls):
+    """Fears on you (parse_combatlog, constants fears): FEARED_S, the seconds feared per pull, and FEAR_PULLS, the
+    share of pulls with a fear. Pulls parsed before the count existed read as having none."""
+    if not pulls:
+        return {}
+    return dict(FEARED_S=sum(p.get("feared_s") or 0.0 for p in pulls) / len(pulls),
+                FEAR_PULLS=sum(1 for p in pulls if p.get("fears") or p.get("feared_s")) / len(pulls))
+
+
 def log_values(pulls, consts, ctx):
     """Every scalar the export takes from the logs, for one set of pulls."""
     s = pc.summarize(pulls, consts)

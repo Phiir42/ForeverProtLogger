@@ -13,6 +13,7 @@ cooldown and duration, and one of these kinds:
 - enemy_slow: longer enemy swing times
 - enemy_armor: armor taken off the target
 - threat: a change to all threat you make, in percent
+- fear_immunity: immunity to fear for a while, worth the threat the measured fears on you would have cost
 - summon_weapon: a weapon a use effect summons, valued by model_modes as a main-hand swap for its share of time
 - none: an effect with no value in a fight the model plays, with the reason (mount speed, a profession, crowd
   control the model doesn't play, a pet whose damage is unknown)
@@ -494,6 +495,11 @@ def _passive(rest):
     m = re.match(r"^\+" + NUM + r" (All Resistances|(?:Fire|Nature|Frost|Shadow|Arcane) Resistance)$", r)
     if m:
         return [dict(kind="stats", stats={s: _n(m.group(1)) for s in _stat_targets(m.group(2))})]
+    # "Reduces the hit chance of Stun and Fear effects against you by 1%" (Mark of Resolution): that share of the
+    # fears on you are prevented; the stun part is not modeled.
+    m = re.match(r"^Reduces the hit chance of (?:Stun and )?Fear effects against you by " + NUM + r"%$", r)
+    if m:
+        return [dict(kind="fear_immunity", share=_n(m.group(1)) / 100)]
     m = re.match(r"^\+" + NUM + r" (Strength|Agility|Stamina|Intellect|Spirit|Armor)$", r)
     if m:
         return [dict(kind="stats", stats={m.group(2): _n(m.group(1))})]
@@ -589,6 +595,15 @@ def _use(rest):
         stats = _stat_targets(m.group(1))
         if stats:
             return [dict(kind="stats", stats={s: _n(m.group(2)) for s in stats}, seconds=_seconds(m.group(4), m.group(5)))]
+    # "Increases all Resistances by 10 and grants Immunity to Fear for 30 sec" (Glimmering Mithril Insignia)
+    m = re.match(r"^Increases (.+?) by " + NUM + r" and grants [Ii]mmunity to [Ff]ear for " + NUM + r" (sec|min)\w*$", r)
+    if m and _stat_targets(m.group(1)):
+        secs = _seconds(m.group(3), m.group(4))
+        return [dict(kind="stats", stats={s: _n(m.group(2)) for s in _stat_targets(m.group(1))}, seconds=secs),
+                dict(kind="fear_immunity", seconds=secs)]
+    m = re.match(r"^(?:Grants|Gives you) [Ii]mmunity to [Ff]ear for " + NUM + r" (sec|min)\w*$", r)
+    if m:
+        return [dict(kind="fear_immunity", seconds=_seconds(m.group(1), m.group(2)))]
     m = re.match(r"^Restores " + NUM + r"(?: to " + NUM + r")? (health|mana)$", r)
     if m:
         kind = "heal" if m.group(3) == "health" else "mana"
@@ -696,6 +711,11 @@ DEFAULTS = dict(
     block_chance=1.0,     # "Chance on block" with no number: every block (Krol'dok Resolve, measured 31.5 per block)
     heal_efficiency=0.60,  # LOG: Touch of the Grave's heals were 40% overhealing (395 heals since 8 December)
     buff_seconds=30.0,    # judgement: a buff with no duration
+    # LOG, the 12 fears on Phiir of 7 Nov - 15 Dec (constants fears): your damage done per second while feared
+    # against the 10 s before, weighted by fear length, fell by 0.78 (21.4 feared seconds; fears lasted 0.4 to 4.0 s,
+    # 1.8 s on average). Threat follows your damage. Damage taken while feared moved in no consistent direction (lower
+    # in 7 fears, higher in 4), so a fear counts no survival cost.
+    fear_lost_share=0.78,
 )
 
 
@@ -739,7 +759,8 @@ def rates(inputs, defaults=None):
                 n_mobs=f.get("N_MOBS") or 1, types=a.get("TYPE_SHARES") or {}, mag_shares={
                     s: f.get("MAG_" + s.upper()) or 0.0 for s in ("Fire", "Nature", "Frost", "Shadow", "Arcane")},
                 mana_cost=sum((a.get(k) or 0) for k in ("COST_J", "COST_CONS", "COST_HSHIELD")) / 3 or 100.0,
-                spell_casts=spells + 1 / 10.0, defaults=d)
+                spell_casts=spells + 1 / 10.0, feared_s=f.get("FEARED_S") or 0.0,
+                fear_pulls=f.get("FEAR_PULLS") or 0.0, defaults=d)
 
 
 def _type_factor(effect, r):
@@ -806,6 +827,8 @@ def equivalents(effect, r):
         return {}
     if effect.get("zone_only"):
         return {}
+    if kind == "fear_immunity":
+        return fear_immunity(effect, r)
     if kind == "stats":
         if effect["trigger"] == "equip":
             share = 1.0
@@ -890,6 +913,27 @@ def equivalents(effect, r):
     if kind == "threat":
         return {"Threat (%)": effect["percent"]}
     return {}
+
+
+def fear_immunity(effect, r):
+    """Threat that immunity to fear keeps: the feared seconds it prevents per pull, as a share of the pull, times the
+    share of your threat a feared second loses. FEARED_S is the encounter's (a boss's own pulls, or a band's), and
+    FEAR_PULLS the whole run's share of pulls with a fear. You use it on the pulls that have a fear, so a use reaches
+    min(1, PULL_INTERVAL / (cooldown x FEAR_PULLS)) of them; inside a pull it covers the fears that fall in its
+    duration, min(1, duration / pull length) of them. An equip effect prevents its share of the fears (all, when it
+    names none). A use or equip effect only."""
+    feared, share = r.get("feared_s") or 0.0, r.get("fear_pulls") or 0.0
+    if feared <= 0 or share <= 0:
+        return {}
+    secs = effect.get("seconds") or 0.0
+    if effect["trigger"] == "equip":
+        prevented = feared * effect.get("share", 1.0)
+    elif effect["trigger"] == "use" and effect.get("cooldown_s"):
+        ready = min(1.0, r["interval"] / (effect["cooldown_s"] * share))
+        prevented = feared * ready * min(1.0, secs / r["t_pull"])
+    else:
+        return {}
+    return {"Threat (%)": 100 * r["defaults"]["fear_lost_share"] * prevented / r["t_pull"]}
 
 
 def stats_for(effects, r):

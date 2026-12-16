@@ -91,8 +91,21 @@ use_effects:
 struck_cooldowns:
   17774: 120     # Mark of the Chosen: "Proc chance: 2%, 2m cooldown"
 
+# Fears enemies put on you. parse_combatlog counts each pull's fears and feared seconds from these spell IDs, and the
+# gear scores value fear immunity (Glimmering Mithril Insignia) by the feared time it prevents.
+# - spell_ids: auras with the Fleeing mechanic. Seen on Phiir in the logs of 7 Nov - 15 Dec: 7399 Terrify (Wailing
+#   Caverns), 14100 Terrifying Roar (Wetlands), 1282071 Frightening Howl (Krol'dok Stronghold), 21869 Repulsive Gaze
+#   (Princess Theradras; Wowhead Forever: mechanic Fleeing, 8 s). 1271593 Fear: Blazeroar, Alcaz Prison (Wowhead
+#   Forever NPC abilities, read 16 Dec). The rest are the original game's player and creature fears (Fear, Psychic
+#   Scream, Intimidating Shout, Howl of Terror, Terrifying Screech, Intimidating Roar, Frightening Shout). Screams of the Past (7074,
+#   Shadowfang Keep) is a silence on Wowhead Forever, not a fear, and is left out.
+# The share of your threat a feared second loses is item_effects.DEFAULTS fear_lost_share.
+fears:
+  spell_ids: [7399, 14100, 1282071, 21869, 1271593, 5782, 6213, 6215, 12096, 8122, 8124, 10888, 10890, 5246, 5484,
+              17928, 6605, 16508, 19134]
+
 export:
-  pull_gap_cap_s: 600                # PULL_INTERVAL: a gap between pulls counts at most this long (a break)
+  pull_gap_cap_s: 600               # PULL_INTERVAL: a gap between pulls counts at most this long (a break)
   output: "fpl_inputs_{date}.json"   # in paths.inputs_dir; {date} = YYYY-MM-DD of the run
   bootstrap_samples: 200             # resamples of the selected pulls, for standard errors of log values
   bootstrap_seed: 20261209
