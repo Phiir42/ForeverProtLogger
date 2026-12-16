@@ -24,8 +24,8 @@ LIKELIHOOD_RATIO = 100.0
 
 def session_key(log_name):
     """The dungeon history's session key for a combat log file name, or None."""
-    import fpl_export as fe
-    match = fe.LOG_NAME.fullmatch(log_name or "")
+    import fpl_logs
+    match = fpl_logs.LOG_NAME.fullmatch(log_name or "")
     return datetime.strptime("".join(match.groups()), "%m%d%y%H%M%S").isoformat() if match else None
 
 
@@ -523,9 +523,9 @@ def load_kinds(path, guid):
 def refresh(consts, root):
     """Scan every combat log (cached in enemy-scan.json) and write enemy-kinds.json and enemy-kinds.md."""
     import json
-    import fpl_export as fe
+    import fpl_logs
     guid = consts["character"]["guid"]
-    sessions = scanned(fe.find_logs(consts, None, 0, 4102444800), guid, root / "enemy-scan.json")
+    sessions = scanned(fpl_logs.find_logs(consts, None, 0, 4102444800), guid, root / "enemy-scan.json")
     rows = unit_rows(sessions)
     profiles = kind_profiles(rows)
     if profiles is None:
@@ -537,7 +537,7 @@ def refresh(consts, root):
 
 
 if __name__ == "__main__":
-    import fpl_export as fe
     from pathlib import Path
-    result = refresh(fe.load_constants(), Path(fe.REPO) / "inputs" / "auto")
+    import fpl_common
+    result = refresh(fpl_common.load_constants(), Path(fpl_common.REPO) / "inputs" / "auto")
     print(f"{len(result['kinds'])} enemy kinds written to inputs/auto/enemy-kinds.md" if result else "No enemy swings found")

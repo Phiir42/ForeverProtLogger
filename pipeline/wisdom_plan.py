@@ -222,14 +222,14 @@ def report(files):
 
 
 def main():
-    import fpl_export as fe
+    import fpl_common
     import replay_experiment as rx
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--rotation-data", type=Path, help="The installed RotationData.lua whose orders are played")
     parser.add_argument("--inputs", type=Path, help="A recorded export to replay")
     parser.add_argument("--sv", type=Path, help="Intact SavedVariables matching the export")
     parser.add_argument("--runs", type=int, default=10, help="Trials per run and way of playing")
-    parser.add_argument("--history", type=Path, default=Path(fe.REPO) / "inputs/auto/dungeon-history.json",
+    parser.add_argument("--history", type=Path, default=Path(fpl_common.REPO) / "inputs/auto/dungeon-history.json",
                         help="Dungeon history that names the dual wielding enemies")
     parser.add_argument("--reserve", type=float, default=pa.RESERVE,
                         help="Share of maximum mana a pull waits for when it would open below its recorded mana")

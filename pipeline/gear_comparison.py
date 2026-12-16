@@ -9,7 +9,8 @@ import rotation_cumulative as history
 import enemy_health
 import incoming_healing
 import live_encounters
-import fpl_export as fe
+import fpl_common
+import fpl_sv
 import model_modes
 
 ps, rt = replay.ps, replay.theory
@@ -273,7 +274,7 @@ def report(ch, sessions, runs, use_blocks=False, check_exposure=False, controls=
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--inputs", type=Path, required=True)
-    parser.add_argument("--history", type=Path, default=Path(fe.REPO) / "inputs/auto/dungeon-history.json")
+    parser.add_argument("--history", type=Path, default=Path(fpl_common.REPO) / "inputs/auto/dungeon-history.json")
     parser.add_argument("--exposure", action="store_true", help="Check attack power against every accepted roster")
     parser.add_argument("--sample-blocks", action="store_true", help="Use simulated blocked hits in the rate model")
     parser.add_argument("--control", action="append", choices=sorted(CONTROLS), default=[],
@@ -282,9 +283,9 @@ if __name__ == "__main__":
                         help="Model the group healer and measure survival by how low health falls")
     parser.add_argument("--runs", type=int, default=100)
     args = parser.parse_args()
-    cfg = fe.load_constants()
+    cfg = fpl_common.load_constants()
     data = model_modes.load_inputs(args.inputs)
-    db = fe.load_sv(data.get("saved_variables") or cfg["paths"]["saved_variables"])
+    db = fpl_sv.load_sv(data.get("saved_variables") or cfg["paths"]["saved_variables"])
     sessions = history.planning_sessions(args.history, cfg["character"]["guid"])
     if args.runs < 1 or not sessions:
         parser.error("Positive run count and matching dungeon history required")

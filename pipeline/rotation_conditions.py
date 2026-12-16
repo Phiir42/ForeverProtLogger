@@ -3,7 +3,13 @@ from bisect import bisect_right
 from collections import Counter
 import math
 
-import fpl_export as fe
+import fpl_buffs
+
+import fpl_logvalues
+
+import fpl_sections
+
+import fpl_sv
 import rotation_observations as ro
 
 
@@ -98,13 +104,13 @@ def _start_mana(trace, saved, native, consts, rules):
 def _spell_power(saved, max_age):
     state = saved.get("spell_power_at_start") or {}
     for observation in state.get("addon") or ():
-        age = fe.saved_num(observation.get("age_s"))
+        age = fpl_sv.saved_num(observation.get("age_s"))
         if (age is None and observation.get("source") == "live") or (age is not None and 0 <= age <= max_age):
-            value = fe.saved_num(observation.get("holy_sp"))
+            value = fpl_sv.saved_num(observation.get("holy_sp"))
             if value is not None:
                 return value, "addon Holy spell power"
-    age = fe.saved_num(state.get("log_age_s"))
-    value = fe.saved_num(state.get("log_sp"))
+    age = fpl_sv.saved_num(state.get("log_age_s"))
+    value = fpl_sv.saved_num(state.get("log_sp"))
     if age is not None and 0 <= age <= max_age and value is not None:
         return value, "native player spell power within the start window"
     return None, "no recent player spell power observation"
@@ -189,7 +195,7 @@ def _mana_evidence(trace, rules, start, five_seconds):
 def _pull_buffs(addon_pulls, saved, buff_info, consts):
     ids = saved.get("addon_ids") or ()
     observations = [pull for pull in addon_pulls if pull.get("id") in ids]
-    names = [fe.pull_buff_names(pull, buff_info, consts) for pull in observations]
+    names = [fpl_sections.pull_buff_names(pull, buff_info, consts) for pull in observations]
     names = [row for row in names if row is not None]
     return names[0] if names and all(row == names[0] for row in names) else None
 
@@ -201,29 +207,29 @@ def blessing_mp5(buffs, snapshot, buff_info, addon_pulls):
         return 0
     if any(not isinstance(p.get("instance"), dict) or p["instance"].get("type") != "party" for p in addon_pulls):
         return 0
-    for aura in fe.as_list(snapshot.get("auras")):
+    for aura in fpl_sv.as_list(snapshot.get("auras")):
         if aura.get("name") == name:
-            rate = fe.parse_effects(fe.aura_text(aura, buff_info)).get("mp5")
+            rate = fpl_buffs.parse_effects(fpl_buffs.aura_text(aura, buff_info)).get("mp5")
             if rate is not None:
                 return rate
     # A later sheet can lose the world buff. Match the saved tooltip to each pull's actual buff ID.
     sid = 16609
-    if all(sid in (fe.pull_buff_ids(p) or ()) for p in addon_pulls):
+    if all(sid in (fpl_logvalues.pull_buff_ids(p) or ()) for p in addon_pulls):
         info = buff_info.get(sid) or buff_info.get(str(sid)) or {}
         if info.get("name") == name:
-            return fe.parse_effects(fe.aura_text({"spell_id": sid}, buff_info)).get("mp5", 0)
+            return fpl_buffs.parse_effects(fpl_buffs.aura_text({"spell_id": sid}, buff_info)).get("mp5", 0)
     return 0
 
 
 def _camp_rate(buffs, snapshot, buff_info, regen):
     if buffs is not None and "Camp Benefits" not in buffs:
         return 0, "addon start shows no Camp Benefits"
-    for aura in fe.as_list(snapshot.get("auras")):
+    for aura in fpl_sv.as_list(snapshot.get("auras")):
         if aura.get("name") == "Camp Benefits":
-            text = fe.aura_text(aura, buff_info)
-            for name, description in fe.camp_parts(text):
+            text = fpl_buffs.aura_text(aura, buff_info)
+            for name, description in fpl_buffs.camp_parts(text):
                 if name == "Mana Well":
-                    rate = fe.parse_effects(description).get("mp5")
+                    rate = fpl_buffs.parse_effects(description).get("mp5")
                     if rate is not None:
                         observed = regen["inside"]["positive_steps"].get(rate, 0) > 0
                         if buffs is not None or observed:
@@ -255,9 +261,9 @@ def _righteous_fury(trace, buffs, consts):
 
 def spirit_income(snapshot):
     """GetManaRegen reports total and casting mana per second, including passive income in both."""
-    rates = fe.as_list((snapshot.get("stats") or {}).get("GetManaRegen"))
+    rates = fpl_sv.as_list((snapshot.get("stats") or {}).get("GetManaRegen"))
     if len(rates) >= 2:
-        total, casting = map(fe.saved_num, rates[:2])
+        total, casting = map(fpl_sv.saved_num, rates[:2])
         if total is not None and casting is not None and total >= casting >= 0:
             return total - casting
 

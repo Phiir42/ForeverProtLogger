@@ -30,7 +30,8 @@ import yaml
 import _paths  # noqa: F401  (model/ on the import path)
 from generated import write_atomic
 import auction_prices
-import fpl_export as fe
+import fpl_build
+import fpl_common
 import model_modes
 
 CONFIG = Path(__file__).resolve().parents[1] / "config" / "consumables.yaml"
@@ -270,12 +271,12 @@ def main():
     args = parser.parse_args()
     try:
         data = model_modes.load_inputs(args.inputs)
-        consts = fe.load_constants()
+        consts = fpl_common.load_constants()
         saved = data.get("saved_variables") or consts["paths"]["saved_variables"]
         source = args.prices or Path(saved).with_name("Auctionator.lua")
         realm, prices = auction_prices.realm_prices(source, args.realm)
-        table = rows(fe.load_model(), data, load_config(args.config), prices)
-    except (ValueError, OSError, KeyError, fe.Stop) as exc:
+        table = rows(fpl_build.load_model(), data, load_config(args.config), prices)
+    except (ValueError, OSError, KeyError, fpl_common.Stop) as exc:
         parser.exit(2, f"Cannot rank the consumables: {exc!r}\n")
     level = data["CHAR"]["buff_independent"]["LEVEL"]
     level = args.level or (level.get("value") if isinstance(level, dict) else level)
