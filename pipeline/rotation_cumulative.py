@@ -222,6 +222,8 @@ def pull_shape(row, start):
                  start=min(1.0, fraction if fraction is not None else 1.0),
                  other_hits=tuple(map(tuple, row.get("other_hits", ()))))
     shift = row.get("level_shift") or 0
+    # A boss pull's profile label names its boss or bosses ("A + B"); other labels name no enemy.
+    shape["bosses"] = tuple(n for n in (row.get("profile") or "").split(" + ") if n)
     if "roster" in row:
         shape["roster"] = [lifted(e, shift) for e in row["roster"]] if shift > 0 else row["roster"]
     if row.get("grave_base"):

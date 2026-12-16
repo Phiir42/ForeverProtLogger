@@ -40,8 +40,13 @@ AURA_RUNS = 4
 
 
 def variants(order, reserve, spells):
-    """Keep the proposed opener. Test shield timing, the mana reserve and each optional ability."""
+    """Keep the proposed opener. Test shield timing, the mana reserve, each optional ability and, where the order
+    opens with Seal of the Crusader, the order without it."""
     yield order, reserve
+    if ps.CRUSADER in order:
+        # The boss order's opener. On Maraudon snapshot 216 (98 boss pulls) it adds 3% threat per second for 195
+        # mana a pull, tied net of mana (docs/parser-validation.md).
+        yield tuple(s for s in order if s != ps.CRUSADER), reserve
     if ps.SHIELD in order and ps.GROUND in order:
         yield order, not reserve
     if ps.SHIELD in order:
@@ -137,14 +142,11 @@ def survivors(rows):
 
 def tied(rows):
     """The rows select() treats as tied with its pick: safe on survival (safe_rows) and within TOLERANCE of the
-    best net threat. Empty when the incumbent wins on survival alone."""
-    incumbent = rows[0]
+    best net threat. Empty when the incumbent stays on a survival-only reversal (survival_only_reversal)."""
     safe = safe_rows(rows)
-    least = min(survival(r) for r in safe)
-    if incumbent not in safe and survival(incumbent) <= least * (1 + TOLERANCE) and (
-            incumbent.get("survival") is not None or incumbent in survivors(rows)):
-        return []
     top = max(r["value"] for r in safe)
+    if survival_only_reversal(rows, safe, top):
+        return []
     return [r for r in safe if r["value"] >= top - abs(top) * TOLERANCE]
 
 
@@ -178,16 +180,24 @@ def recorded_tiebreak(cases, keys, mana_value, seed):
     return keys[max(winners)[3]], rows
 
 
+def survival_only_reversal(rows, safe, top):
+    """True when the incumbent (rows[0]) is outside the safe rows by less than TOLERANCE of survival cost and its net
+    threat is tied with the best safe row's: a reversal on survival alone must also clear the measured replay
+    error, so the incumbent stays. An incumbent that is also more than TOLERANCE behind on net threat is replaced."""
+    incumbent = rows[0]
+    least = min(survival(r) for r in safe)
+    return (incumbent not in safe and survival(incumbent) <= least * (1 + TOLERANCE)
+            and (incumbent.get("survival") is not None or incumbent in survivors(rows))
+            and incumbent["value"] >= top - abs(top) * TOLERANCE)
+
+
 def select(rows):
     """The incumbent is first and wins unresolved ties. Price remaining mana as in rotation_cumulative."""
     incumbent = rows[0]
     safe = safe_rows(rows)
-    least = min(survival(r) for r in safe)
-    # A reversal on survival alone must also clear the measured replay error.
-    if incumbent not in safe and survival(incumbent) <= least * (1 + TOLERANCE) and (
-            incumbent.get("survival") is not None or incumbent in survivors(rows)):
-        return incumbent
     top = max(r["value"] for r in safe)
+    if survival_only_reversal(rows, safe, top):
+        return incumbent
     tied = [r for r in safe if r["value"] >= top - abs(top) * TOLERANCE]
     most = max(r["dps"] for r in tied)
     return next(r for r in tied if r["dps"] >= most * (1 - TOLERANCE))
@@ -762,33 +772,6 @@ def qualifying_cases(weighted, band, summary, fight, base):
 BOSS_BAND = "Single boss"
 
 
-def boss_checks(ch, weighted, row, mana_value, exorcism, holy_wrath=None):
-    """Hammer of Wrath, Exorcism and Holy Wrath on the boss order, on every qualifying boss pull. The boss order
-    itself stays the timed search's; only these abilities are added or left out. Holy Wrath goes in without its stun
-    (holy_wrath_spell(ch, stun=False)): bosses resisted Hammer of Justice (9 immune of 225 casts, mostly bosses).
-    None without two sessions of complete, reproducible boss pulls."""
-    finite = finite_setup(ch, weighted, BOSS_BAND)
-    if finite is None:
-        return None
-    summary, fight, base = finite
-    key = (tuple(row["choice"]["priority"]), row["choice"]["reserve"])
-    if not set(key[0]) - {ps.HAMMER} <= base.spells.keys():
-        return None
-    full = qualifying_cases(weighted, BOSS_BAND, summary, fight, base)
-    if not full:
-        return None
-    checks = dict(pulls=summary["pulls"], sessions=summary["sessions"])
-    if ps.HAMMER in base.spells:
-        checks["hammer"] = hammer_check(full, key, mana_value, 9_000_000)
-    if exorcism is not None:
-        checks["exorcism"] = exorcism_check(full, key, mana_value, 9_500_000, exorcism)
-    if holy_wrath is not None:
-        place = (checks.get("exorcism") or {}).get("place")
-        checks["holy_wrath"] = holy_wrath_check(full, key, mana_value, 9_700_000, holy_wrath,
-                                                (exorcism, place) if place else None)
-    return checks
-
-
 def installed_orders(path):
     """{band: (order, reserve)} of the pack bands in a RotationData.lua the PC built before, or {} without one."""
     from slpp import slpp as lua
@@ -820,9 +803,9 @@ def incumbent(choice, installed, spells):
 
 
 def refine(ch, sessions, cumulative, installed=None):
-    """Only trash bands with verified multi-session HP and recorded geometry can replace an order. Every pull is
-    played with the group healer: a dungeon pull of 2 or more attackers had one in most logs
-    (docs/parser-validation.md). `installed` holds the orders of the table built before (installed_orders); each
+    """Only bands with verified multi-session HP and recorded geometry can replace an order: the pack bands and,
+    by the owner's decision of 16 December 2026, the boss band. Every pull is played with the group healer: a
+    dungeon pull of 2 or more attackers had one in most logs (docs/parser-validation.md). `installed` holds the orders of the table built before (installed_orders); each
     band's comparison starts from its installed order, so the shown order changes only when another one wins on
     both trial batches and the confirmation."""
     level = ch.char["LEVEL"]
@@ -833,12 +816,10 @@ def refine(ch, sessions, cumulative, installed=None):
     holy_wrath = holy_wrath_spell(ch)
     armor = devotion_armor(ch)
     for band, row in cumulative["bands"].items():
-        if band == BOSS_BAND and not row["faults"]:
-            checks = boss_checks(ch, weighted, row, cumulative["mana_value"], exorcism,
-                                 holy_wrath and holy_wrath_spell(ch, stun=False))
-            if checks:
-                row["checks"] = checks
-        if band not in history.PACKS or row["faults"] or row["choice"]["crusader"]:
+        boss = band == BOSS_BAND
+        # A pack choice that opens with Crusader stays the timed search's; the boss order carries its opener in the
+        # priority, which variants() tests.
+        if row["faults"] or not (boss or (band in history.PACKS and not row["choice"]["crusader"])):
             continue
         finite = finite_setup(ch, weighted, band)
         if finite is None:
@@ -861,7 +842,8 @@ def refine(ch, sessions, cumulative, installed=None):
             return [measure(qualifying(), key, cumulative["mana_value"], CONFIRM_RUNS, 2*len(cases)*TRIALS)
                     for key in (initial, selected)]
 
-        start = incumbent(row["choice"], (installed or {}).get(band), base.spells)
+        start = incumbent(dict(row["choice"], crusader=False) if boss else row["choice"],
+                          (installed or {}).get(band), base.spells)
         checked = compare(cases, start, cumulative["mana_value"], confirm, recorded=qualifying)
         checked.update(pulls=summary["pulls"], sessions=summary["sessions"], weight=summary["weight"],
                        installed=bool(start.get("installed")))
@@ -876,7 +858,7 @@ def refine(ch, sessions, cumulative, installed=None):
                                                  (2*len(cases)*TRIALS + CONFIRM_RUNS) * 2000, exorcism)
         if holy_wrath is not None and not checked["faults"]:
             c, place = checked["choice"], (checked.get("exorcism") or {}).get("place")
-            # Bosses get it without the stun, as in boss_checks.
+            # Bosses get it without the stun: they resisted Hammer of Justice (9 immune of 225 casts, mostly bosses).
             checked["holy_wrath"] = holy_wrath_check(
                 qualifying(), (tuple(c["priority"]), c["reserve"]), cumulative["mana_value"],
                 (2*len(cases)*TRIALS + CONFIRM_RUNS) * 6000, holy_wrath_spell(ch, stun=band != BOSS_BAND),
@@ -975,11 +957,9 @@ def lines(event):
 
 
 def band_lines(band):
-    """A cumulative band's event simulator lines for rotation_cumulative.report: its comparison and its checks."""
-    out = list(lines(band["event"])) if band.get("event") else []
-    if band.get("checks"):
-        out += [*check_lines(band["checks"]), ""]
-    return out
+    """A cumulative band's event simulator lines for rotation_cumulative.report: its comparison and its checks, or
+    none when the event simulator did not check the band."""
+    return list(lines(band["event"])) if band.get("event") else []
 
 
 def row_line(label, r):
@@ -991,8 +971,8 @@ def row_line(label, r):
 
 
 def check_lines(checks):
-    """Report lines for the Hammer of Wrath, Exorcism, Holy Wrath, Hammer of Justice, aura and Turn Undead checks of a band (an
-    event or a boss band's checks)."""
+    """Report lines for the Hammer of Wrath, Exorcism, Holy Wrath, Hammer of Justice, aura and Turn Undead checks of
+    a band's event comparison."""
     hammer = checks.get("hammer")
     if hammer:
         a, b = hammer["without"], hammer["added"]

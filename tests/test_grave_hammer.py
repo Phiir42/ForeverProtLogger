@@ -265,24 +265,45 @@ class ExorcismPlace(unittest.TestCase):
         rows["skip"]["taken"] = 110.0
         self.assertEqual(self.check(rows), "early")
 
-class BossChecks(unittest.TestCase):
-    def test_the_boss_order_gets_both_checks_on_its_qualifying_pulls(self):
+class BossOrder(unittest.TestCase):
+    def test_variants_try_the_order_without_the_crusader_opener(self):
+        import live_encounters as le
+        order = (ps.CRUSADER, ps.JUDGE, ps.FURY, ps.SHIELD)
+        found = [o for o, _ in le.variants(order, False, {})]
+        self.assertIn((ps.JUDGE, ps.FURY, ps.SHIELD), found)
+
+    def test_the_boss_band_is_compared_from_its_order_with_the_opener(self):
         import live_encounters as le
         sheet = setup()
-        sheet = replace(sheet, spells={**sheet.spells, ps.HAMMER: ps.Spell(cost=295, cooldown=6, gcd=1.5)})
-        row = dict(choice=dict(priority=(ps.CRUSADER, ps.JUDGE, ps.SHIELD), reserve=False), faults=[])
-        summary = dict(pulls=5, sessions=3)
-        calls = []
+        row = dict(choice=dict(priority=[ps.CRUSADER, ps.JUDGE, ps.SHIELD], reserve=False, crusader=True), faults=[])
+        cumulative = dict(bands={le.BOSS_BAND: row}, mana_value=2.0)
+        summary = dict(pulls=5, sessions=3, weight=2.0, shapes=[{}])
+        starts = []
+
+        def compare(cases, start, *a, **k):
+            starts.append(start)
+            return dict(faults=["stop"])
+
+        ch = mock.Mock(char=dict(LEVEL=50))
         with mock.patch.object(le, "finite_setup", return_value=(summary, {}, sheet)), \
-                mock.patch.object(le, "qualifying_cases", return_value=[(1.0, None)]), \
-                mock.patch.object(le, "hammer_check", lambda full, key, *a: calls.append(("hammer", key)) or "h"), \
-                mock.patch.object(le, "exorcism_check", lambda full, key, *a: calls.append(("exorcism", key)) or "e"):
-            checks = le.boss_checks(None, [], row, 2.0, "spell")
-            self.assertEqual((checks["hammer"], checks["exorcism"], checks["pulls"]), ("h", "e", 5))
-            self.assertEqual([c[1][0] for c in calls], [(ps.CRUSADER, ps.JUDGE, ps.SHIELD)] * 2)
-            self.assertNotIn("exorcism", le.boss_checks(None, [], row, 2.0, None))
-        with mock.patch.object(le, "finite_setup", return_value=None):
-            self.assertIsNone(le.boss_checks(None, [], row, 2.0, "spell"))
+                mock.patch.object(le.enemy_health, "dynamic_case", return_value=None), \
+                mock.patch.object(le, "healed", lambda case: case), \
+                mock.patch.object(le, "compare", compare), \
+                mock.patch.object(le.history, "weigh", return_value=[]), \
+                mock.patch.multiple(le, exorcism_spell=mock.DEFAULT, justice_spell=mock.DEFAULT, turn_spell=mock.DEFAULT,
+                                    holy_wrath_spell=mock.DEFAULT, devotion_armor=mock.DEFAULT):
+            le.refine(ch, {}, cumulative)
+        self.assertEqual(starts[0]["priority"], [ps.CRUSADER, ps.JUDGE, ps.SHIELD])
+        self.assertFalse(starts[0]["crusader"])
+        self.assertEqual(row["event"]["faults"], ["stop"])
+
+    def test_the_boss_opener_is_fury_once_the_event_order_drops_the_crusader(self):
+        import rotation_data as rd
+        checks = dict(hammer=None)
+        self.assertEqual(rd.event_opening("Single boss", checks, [ps.JUDGE, ps.FURY, ps.SHIELD]), dict(seal=ps.FURY))
+        self.assertIsNone(rd.event_opening("Single boss", checks, [ps.CRUSADER, ps.JUDGE, ps.FURY]))
+        self.assertIsNone(rd.event_opening("Single boss", {}, [ps.JUDGE, ps.FURY]))
+        self.assertIsNone(rd.event_opening("1 attacker", checks, [ps.JUDGE, ps.FURY]))
 
 
 if __name__ == "__main__":

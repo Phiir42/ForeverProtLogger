@@ -89,17 +89,13 @@ limits of these observations.
 
 Each entry names the agent and date it was recorded; verify its open checks against the current checkout.
 
-### Boss opener and order (Claude Code, 16 Dec)
+### Boss seal table (Claude Code, 16 Dec)
 
-The Single boss Threat order, its Seal of the Crusader opener,
-the in-game seal table and the boss opening seal still come from the rate model (`rotation_cumulative`'s timed
-search and `seal_planner`). On Maraudon snapshot 216 the event simulator's removal table gives the boss order
-17% more net threat per second and 371 less mana per pull without Seal of the Crusader, but a trial of
-`live_encounters.compare` on the boss band kept the order because its two batches disagreed
-([evidence](../docs/parser-validation.md#single-boss-plans-on-the-event-simulator-16-december-2026)).
-Next: decide with Chris whether the event simulator decides the boss order, then extend `refine` to the boss
-band with a variant that drops Seal of the Crusader, and design a seal table on the event simulator (the rate
-model's grid has 280 cells; one event-simulator band takes about a minute).
+The Single boss order and its checks come from the event simulator, which opens with Seal of the Crusader once and
+only on the boss ([evidence](../docs/parser-validation.md#boss-order-on-the-event-simulator-16-december-2026)).
+The in-game seal table, and the boss opener while the event order keeps Seal of the Crusader, still come from the
+rate model (`seal_planner`). Next: design a seal table on the event simulator (the rate model's grid has 280 cells; one
+event-simulator band takes about a minute).
 
 ### Swings from behind (Claude Code, PR 78, 11 Dec)
 
