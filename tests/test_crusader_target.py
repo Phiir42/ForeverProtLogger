@@ -2,7 +2,7 @@
 import unittest
 
 import checkout_paths  # noqa: F401
-import rotation_report as rr
+import recorded_casts as rr
 from rotation_search import Action, RotationRules, optimize, replay
 
 

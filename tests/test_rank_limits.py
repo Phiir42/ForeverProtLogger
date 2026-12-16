@@ -1,15 +1,14 @@
 """Consecration rank limits in shared priorities, objective simulations and addon profiles."""
 import unittest
 from dataclasses import replace
-from types import SimpleNamespace
 
 import checkout_paths  # noqa: F401
 import event_objectives as eo
 import pull_sim as ps
 from test_pull_sim import setup, mobs
 import rotation_data as rd
-import rotation_report as rr
-from rotation_search import Action, GROUND, RotationRules, run_priority
+import event_replays as er
+from pull_sim import GROUND
 
 
 LOW = "Consecration (Rank 1)"
@@ -25,15 +24,6 @@ def example(mana=125, seconds=12, count=1):
 def plans_for(case, reserve=0):
     keys = eo.keys_for((GROUND,), False, case[0].spells)
     return eo.trial_plans([(1, case)], keys, 0., reserve, fixed=True)
-
-
-def spells(mana=125):
-    # The theory generator inserts lower ranks in ascending order.
-    return RotationRules(mana, {
-        GROUND: Action(90, 8),
-        LOW: Action(30, 8, family=GROUND, ground_primary_threat_per_tick=12),
-        MID: Action(55, 8, family=GROUND, ground_primary_threat_per_tick=16),
-    }, consecration_primary_threat_per_tick=20)
 
 
 class RankLimits(unittest.TestCase):
@@ -85,53 +75,48 @@ class RankLimits(unittest.TestCase):
         self.assertEqual(rd.encounter_durations(result), {})
 
     def test_priorities_try_highest_affordable_rank_after_reserve(self):
-        rules = spells()
-        pull = SimpleNamespace(rules=rules)
-        names = next(order for order, _ in rr.priorities([pull, pull]) if GROUND in order and LOW in order)
-        self.assertEqual([n for n in names if n in rules.actions], [GROUND, MID, LOW])
+        sheet, enc, _ = example(seconds=6)
+        names = next(eo.limits((GROUND,), sheet.spells))
+        self.assertEqual(names, (GROUND, MID, LOW))
         for mana, rank in ((110, GROUND), (75, MID), (74, LOW), (49, None)):
-            result = run_priority(rules, 6, mana, names, mana_reserve={GROUND: 20})
-            self.assertEqual(result.casts, ((0, rank),) if rank else ())
+            policy = er.ReplayPriority(names, False, sheet.spells, [], floor=20)
+            result, = ps.simulate(sheet, enc, ps.Start(mana=mana), policy, runs=1)
+            self.assertEqual(result.casts, [(0, rank)] if rank else [])
 
     def test_lower_rank_can_be_preferred_even_when_full_rank_is_affordable(self):
-        rules = spells(110)
-        pull = rr.Pull(1, "mock", 12, 110, rules, {}, [], [], rr.replay(rules, 12, 110, []))
-        profile = rr.compare_profile([pull], 32, .5)
+        sheet, enc, start = example(110, 16)
+        row = dict(setup=sheet, encounter=enc, start=start, casts=[], saved=dict(index=1, log="test"),
+                   trace=dict(length=16))
+        profile = er.comparison([row], False, 2)
         self.assertEqual(profile["priority"], [MID, LOW])
-        policy = profile["pulls"][0]["policy"]
-        self.assertEqual(policy["casts"], [(0, MID), (8, MID)])
-        self.assertEqual(policy["threat"], 192)
-        self.assertEqual(run_priority(rules, 12, 40, profile["priority"]).casts, ((0, LOW),))
+        self.assertEqual(profile["pulls"][0]["policy"]["casts"], [(0, MID), (8, MID)])
 
     def test_shield_window_matches_rank_choice_at_cooldown_boundary(self):
-        base = spells()
-        rules = replace(base, actions={**base.actions, rr.SHIELD: Action(45, 10)})
+        sheet, enc, _ = example(seconds=6)
+        sheet = replace(sheet, spells={**sheet.spells, ps.SHIELD: ps.Spell(cost=45, cooldown=10)})
         for cooldown, guard, expected in [(5, False, MID), (5.001, False, GROUND), (9, True, MID)]:
-            pull = SimpleNamespace(rules=rules, duration=6, mana=100, fixed=[],
-                                   fight=dict(initial_cooldowns={rr.SHIELD: cooldown}))
-            result, = rr.test_priority([pull], [GROUND, MID, LOW, rr.SHIELD], guard, .5)
+            start = ps.Start(mana=100, cooldowns={ps.SHIELD: cooldown})
+            policy = er.ReplayPriority([GROUND, MID, LOW, ps.SHIELD], guard, sheet.spells, [])
+            result, = ps.simulate(sheet, enc, start, policy, runs=1)
             self.assertEqual(result.casts[0], (0, expected))
 
     def test_shared_priority_checks_both_fixed_cost_and_shield_reserve(self):
-        base = spells()
-        rules = replace(base, actions={**base.actions, rr.SHIELD: Action(45, 10),
-                                       "Utility": Action(25, gcd=False, searchable=False)})
-        pull = SimpleNamespace(rules=rules, duration=6, mana=125, fixed=[(2, "Utility")], fight={})
-        names = next(order for order, _ in rr.priorities([pull])
-                     if GROUND in order and order.index(GROUND) < order.index(rr.SHIELD))
-        result, = rr.test_priority([pull], names, True, .5)
-        self.assertEqual(result.casts, ((0, MID), (1.5, rr.SHIELD), (2, "Utility")))
-        self.assertEqual(result.mana_remaining, 0)
+        sheet, enc, start = example(seconds=6)
+        sheet = replace(sheet, spells={**sheet.spells, ps.SHIELD: ps.Spell(cost=45, cooldown=10),
+                                       "Utility": ps.Spell(cost=25, gcd=0)})
+        fixed = [(2, "Utility", None)]
+        policy = er.ReplayPriority([GROUND, MID, LOW, ps.SHIELD], True, sheet.spells, fixed)
+        result, = ps.simulate(sheet, enc, start, policy, runs=1, casts=fixed)
+        self.assertEqual(result.casts, [(0, MID), (1.5, ps.SHIELD), (2, "Utility")])
+        self.assertEqual(result.mana_end, 0)
 
     def test_rank_order_is_numeric_and_skips_unusable_ranks(self):
-        rules = spells()
+        book = example()[0].spells
         high = "Consecration (Rank 10)"
-        actions = {**rules.actions, high: replace(rules.actions[MID], cost=70),
-                   "Consecration (Rank 8)": replace(rules.actions[MID], searchable=False),
-                   "Consecration (Rank 7)": replace(rules.actions[MID], cost=90)}
-        pull = SimpleNamespace(rules=replace(rules, actions=actions))
-        names = next(order for order, _ in rr.priorities([pull]) if GROUND in order)
-        self.assertEqual([n for n in names if n in actions], [GROUND, high, MID, LOW])
+        actions = {**book, high: replace(book[MID], cost=70),
+                   "Consecration (Rank 8)": replace(book[MID], family=None),
+                   "Consecration (Rank 7)": replace(book[MID], cost=90)}
+        self.assertEqual(next(eo.limits((GROUND,), actions)), (GROUND, high, MID, LOW))
 
     def test_speed_can_follow_full_rank_with_a_cheaper_rank(self):
         case = example()

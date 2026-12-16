@@ -26,6 +26,9 @@
 
 ### Changed
 
+- Recorded rotation comparisons use paired event simulations for the shared order, individual pulls,
+  held-out pulls, mana reserves and delays between casts. They include heals after the last enemy dies.
+
 - Speed, Sustain and Survival use event trials even when enemy health is incomplete. The trials set
   each opening mana fraction explicitly and compare affordable Consecration ranks while protecting
   Holy Shield. The report shows the chosen rank and ability order.

@@ -3,7 +3,9 @@ import unittest
 
 import checkout_paths  # noqa: F401
 import rotation_conditions as rc
-import rotation_report as rr
+import recorded_casts as rr
+import event_replays as er
+from test_pull_sim import mobs, setup, ps
 from test_rotation_conditions import CONSTS, HOSTILE, SNAPSHOT, aura, mana
 
 
@@ -24,6 +26,13 @@ def prepare(events, *, carry=(), contact=0, casts=(), consts=CONSTS):
     fields = dict(max_mana=1000, base_threat_per_second=5, shield_threat_per_proc=10)
     evidence = dict(conditional_block=.5, base_block=.1, refund_fraction=.04)
     return rr.prepare(saved, trace, fields, {rr.STRIKE: (100, 0)}, evidence, spells, cond, SNAPSHOT, [], 0)
+
+
+def strike_times(p):
+    row = dict(setup=setup(), encounter=ps.Encounter(mobs=mobs(), max_seconds=p.duration),
+               start=ps.Start(mana=p.mana), casts=[], blocked=p.fight["blocked_windows"],
+               armed=p.rules.actions[ps.STRIKE].legal_windows)
+    return er.play(row, 2, 0, ((ps.STRIKE,), False))["casts"]
 
 
 class DisarmWindows(unittest.TestCase):
@@ -54,27 +63,22 @@ class DisarmWindows(unittest.TestCase):
                   disarm(7)]
         p = prepare(events, contact=2.5)
         self.assertEqual(p.rules.actions[rr.STRIKE].legal_windows, ((5, 7),))
-        for run in [rr.run_priority(p.rules, p.duration, p.mana, [rr.STRIKE], **p.fight),
-                    rr.optimize(p.rules, p.duration, p.mana, **p.fight)]:
-            times = [t for t, name in run.casts if name == rr.STRIKE]
-            self.assertTrue(times and all(5 <= t < 7 for t in times))
+        self.assertEqual(strike_times(p), [(5, rr.STRIKE)])
 
     def test_carry_in_and_hard_lock_remain_separate(self):
         p = prepare([aura("Hex", 11641, 5, "applied", source=HOSTILE, kind="DEBUFF", duration=1)],
                     carry=[disarm(-1, remaining=3.25)])
         self.assertEqual(p.fight["blocked_windows"], [(5, 6)])
-        result = rr.run_priority(p.rules, p.duration, p.mana, [rr.STRIKE], **p.fight)
-        self.assertEqual(result.casts, ((3.25, rr.STRIKE),))
+        self.assertEqual(strike_times(p), [(3.25, rr.STRIKE)])
+        p.fight["blocked_windows"] = [(3, 4.125)]
+        self.assertEqual(strike_times(p), [(4.125, rr.STRIKE)])
 
     def test_full_disarm_cannot_become_an_unrestricted_action(self):
         p = prepare([], carry=[disarm(-1, remaining=None)], casts=[2])
         self.assertEqual(p.actual.issues, ((2, rr.STRIKE, "outside eligibility window"),))
-        result = rr.optimize(p.rules, p.duration, p.mana, incumbent=p.actual, **p.fight)
-        self.assertNotIn(rr.STRIKE, [name for _, name in result.casts])
-        self.assertGreaterEqual(result.threat, 50)
+        self.assertEqual(strike_times(p), [])
 
     def test_unrelated_auras_do_not_unlock_early_or_block_later_strikes(self):
         p = prepare([dict(disarm(0, source="Other"), target="Ally"), dict(disarm(1, source="Third"), kind="BUFF"),
                      disarm(1.5), disarm(2, "removed")], contact=3)
-        result = rr.run_priority(p.rules, p.duration, p.mana, [rr.STRIKE], **p.fight)
-        self.assertEqual(result.casts, ((3, rr.STRIKE),))
+        self.assertEqual(strike_times(p), [(3, rr.STRIKE)])

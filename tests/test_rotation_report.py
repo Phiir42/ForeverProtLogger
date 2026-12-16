@@ -11,7 +11,10 @@ ROOT = Path(__file__).resolve().parents[1]
 import checkout_paths  # noqa: F401  (pipeline/ and model/ on the import path)
 import pull_rules
 import rotation_data as rd
-import rotation_report as rr
+import recorded_casts as rr
+import rotation_search
+import rotation_report as report
+import event_replays as er
 from test_model_modes import inputs_file, m
 
 
@@ -39,112 +42,91 @@ class RotationComparison(unittest.TestCase):
                                            dict(name=rr.SHIELD, rank=None),
                                            dict(name=rr.FURY, rank="Rank 6"),
                                            dict(name=rr.FURY, rank="Rank 1")]))
-        self.assertEqual(rr.trainer_check(snap, 49), [])
-        self.assertEqual(rr.trainer_check(snap, 50), ["Consecration rank 4"])
-        self.assertEqual(rr.trainer_check({}, 50), [])
+        self.assertEqual(report.trainer_check(snap, 49), [])
+        self.assertEqual(report.trainer_check(snap, 50), ["Consecration rank 4"])
+        self.assertEqual(report.trainer_check({}, 50), [])
 
-    def test_a_pull_that_cannot_be_replayed_is_listed_and_the_refresh_continues(self):
-        # One pull casts a Consecration rank the saved spellbook cannot describe. The other group still gets orders.
+    def test_unusable_pulls_and_infeasible_orders_are_listed_without_blocking_other_groups(self):
         from unittest.mock import patch
-
-        def groups(*args, errors, **kwargs):
-            errors["log", 45] = "No comparable saved Consecration rank for spell 26573 on pull 45"
-            yield "Trash", {}, [], []
-            yield "Boss", {}, ["state"], ["pull"]
-        boss = [(dict(log="log", index=7), {})]
-        with patch.object(rr.recordings, "match_recordings", return_value=[]), \
-                patch.object(rr.recordings, "encounter_groups", return_value=("Zone", [("Trash", []), ("Boss", boss)])), \
-                patch.object(rr.recordings, "pooled_zone", return_value=None), \
-                patch.object(rr, "replay_groups", groups), \
-                patch.object(rr, "compare_profile", return_value=dict(pulls=[dict(log="log", index=7)])), \
-                patch.object(rr, "boss_identity", return_value={}), \
-                patch.object(rr, "boss_sample_exclusion", return_value=None), \
-                patch.object(rr.seal_planner, "build", return_value={}):
+        rows = [dict(saved=dict(log="log", index=i), trace={}, native={}) for i in (45, 7, 88)]
+        rows[0]["skipped"] = "no starting mana"
+        groups = [(name, [(row["saved"], {})]) for name, row in zip(("Trash", "Boss", "Other"), rows)]
+        with (patch.object(report.rt, "Character"),
+              patch.object(report, "utility_timing", side_effect=lambda r, rules: r),
+              patch.object(report.observations, "replay_spells", return_value={}),
+              patch.object(report.replay, "prepared_pulls", return_value=([], rows)),
+              patch.object(report.recordings, "encounter_groups", return_value=("Zone", groups)),
+              patch.object(report.recordings, "pooled_zone", return_value=None),
+              patch.object(report, "comparison", side_effect=[dict(pulls=[{}]), None]),
+              patch.object(rr, "ground_coverage"),
+              patch.object(report, "boss_identity", return_value={}),
+              patch.object(report, "boss_sample_exclusion", return_value=None),
+              patch.object(report.seal_planner, "build", return_value={})):
             data = dict(snapshot=dict(id=216, level=51), selection=dict(pull_levels=[51]))
-            result = rr.analyze(data, {}, {}, None, 8, 0.5)
+            result = report.analyze(data, {}, {}, None)
         self.assertEqual(list(result["profiles"]), ["Boss"])
-        self.assertEqual(result["skipped_pulls"], [dict(log="log", index=45, reason=(
-            "No comparable saved Consecration rank for spell 26573 on pull 45"))])
+        skipped = {r["index"]: r["reason"] for r in result["skipped_pulls"]}
+        self.assertEqual(skipped[45], "no starting mana")
+        self.assertIn("no common order", skipped[88])
 
-    def test_infeasible_shared_priority_only_skips_the_retrospective_comparison(self):
-        from types import SimpleNamespace
-        from unittest.mock import patch
-        pull = SimpleNamespace(log="log", index=88, actual=SimpleNamespace(prevented=0))
-        data = dict(snapshot=dict(id=249, level=52), selection=dict(pull_levels=[52]))
-        with patch.object(rr.recordings, "match_recordings", return_value=[]), \
-                patch.object(rr.recordings, "encounter_groups", return_value=("Zone", [])), \
-                patch.object(rr.recordings, "pooled_zone", return_value=None), \
-                patch.object(rr, "replay_groups", return_value=[("Boss", {}, [], [pull])]), \
-                patch.object(rr, "priorities", return_value=[]), \
-                patch.object(rr.seal_planner, "build", return_value={}):
-            result = rr.analyze(data, {}, {}, None, 8, 0.5)
-            self.assertEqual(result["profiles"], {})
-            self.assertIn("pull 88 (Boss: No common tested priority", rr.describe(result))
-            with patch.object(rr, "compare_profile", side_effect=ValueError("bad input")):
-                with self.assertRaisesRegex(ValueError, "bad input"):
-                    rr.analyze(data, {}, {}, None, 8, 0.5)
+    def test_projected_sheet_keeps_the_deficit_and_temporary_spell_power(self):
+        cond = dict(max_mana=1600, start_mana=300, spell_power=92)
+        original = dict(MANA=1500, SP=80)
+        change = report.replay.projected_resources
+        self.assertEqual(change(cond, dict(MANA=1700, SP=90), original),
+                         dict(max_mana=1800, start_mana=500, spell_power=102))
+        self.assertEqual(change(cond, dict(MANA=1100, SP=80), original)["start_mana"], 0)
+        self.assertEqual(cond["start_mana"], 300)
 
     def test_inconsistent_cumulative_order_cannot_replace_the_installed_table(self):
         result = dict(cumulative=dict(bands={"5+ attackers": dict(faults=["dropping Consecration lowers damage"])}))
         with self.assertRaisesRegex(ValueError, r"consistency check failed for 5\+ attackers.*Consecration"):
             rd.addon_data(result, {}, {})
 
-    def test_spacing_trials_hold_the_shared_priority_fixed(self):
-        from unittest.mock import patch
-        rules = rr.RotationRules(100, {"A": rr.Action(10, cooldown=8, gcd=False, threat=20),
-                                       "B": rr.Action(40, cooldown=8, threat=80, prevention=10)})
-        casts = [(0, "B")]
-        pull = rr.Pull(1, "test", .4, 100, rules, {}, casts, [], rr.replay(rules, .4, 100, casts))
-        with patch.object(rr, "priorities", return_value=[(["A", "B"], False)]):
-            profile = rr.compare_profile([pull], 1, .5)
-        self.assertEqual(profile["pulls"][0]["policy"]["threat"], 100)
-        early, late = profile["spacing_trials"]
-        self.assertTrue(early["meets_floor"])
-        self.assertFalse(late["meets_floor"])
-        self.assertEqual((early["ms"], early["threat"], early["casts"]), (250, 100, 2))
-        self.assertEqual((late["ms"], late["threat"], late["mana_delta"]), (500, 20, 40))
-        self.assertEqual(late["held"], [])
-        self.assertIn("0/1 | — | — | — |", rr.spacing_comparison([late], 1)[-1])
+    def test_spacing_trials_hold_the_priority_fixed(self):
+        from test_pull_sim import setup, mobs, ps
+        row = dict(setup=setup(), encounter=ps.Encounter(mobs=mobs(), max_seconds=3),
+                   start=ps.Start(mana=800), casts=[])
+        for delay in (0., .25, .5):
+            result = er.play(row, 2, 0, ((ps.JUDGE, ps.SHIELD), False), spacing=delay)
+            self.assertEqual(result["casts"][:2], [(0, ps.JUDGE), (delay, ps.SHIELD)])
 
     def test_spacing_holdout_selects_both_orders_without_test_pull(self):
-        from unittest.mock import patch
-        pulls = []
-        for i, (a, b) in enumerate(((10, 100), (80, 20))):
-            rules = rr.RotationRules(100, {"A": rr.Action(10, cooldown=8, gcd=False, threat=a),
-                                           "B": rr.Action(40, cooldown=8, threat=b)})
-            pulls.append(rr.Pull(i, "test", .4, 100, rules, {}, [], [], rr.replay(rules, .4, 100, [])))
-        with patch.object(rr, "priorities", return_value=[(["A", "B"], False), (["B", "A"], False)]):
-            early, late = rr.compare_profile(pulls, 1, .5)["spacing_trials"]
-        self.assertEqual(early["threat"], 210)
-        self.assertEqual(late["threat"], 90)
-        self.assertEqual(late["fitted"]["threat"], 120)
-        self.assertEqual([(h["base"], h["fitted"]) for h in late["held"]], [(10, 10), (80, 20)])
-        self.assertIn("+33.3% | 2/2 | -66.7% | 2 → 2 | -15.0", rr.spacing_comparison([late], 2)[-1])
+        def score(value):
+            return dict(threat=value, damage=1, taken=10, survival=None, lowest=None, issues=[])
+        before = {"first": [score(99), score(1)], "second": [score(2), score(10)]}
+        after = {"first": [score(100), score(20)], "second": [score(3), score(10)]}
+        held = er.holdouts(before, after)
+        self.assertEqual(held[0]["base"]["threat"], 3)
+        self.assertEqual(held[0]["fitted"]["threat"], 100)
+        after["second"][0]["issues"].append("missed utility")
+        self.assertIsNone(er.holdouts(before, after)[0])
+        self.assertEqual(er.holdouts({"only": [score(9)]}), [None])
 
-    def test_timed_search_keeps_the_best_priority_per_pull_without_changing_shared_order(self):
-        from unittest.mock import patch
-        fast, slow = "Early", "Late"
-        pulls = []
-        for index, (a, b) in enumerate(((100, 10), (10, 80))):
-            rules = rr.RotationRules(100, {fast: rr.Action(100, threat=a), slow: rr.Action(100, threat=b)})
-            pulls.append(rr.Pull(index, "test", 1, 100, rules, {}, [], [], rr.replay(rules, 1, 100, [])))
-        def limited(*args, incumbent, **kwargs):
-            return incumbent
-        with patch.object(rr, "priorities", return_value=[([fast], False), ([slow], False)]), \
-                patch.object(rr, "optimize", side_effect=limited):
-            profile = rr.compare_profile(pulls, 1, .5)
-        self.assertEqual(profile["priority"], [fast])
-        self.assertEqual([r["search"]["threat"] for r in profile["pulls"]], [100, 80])
-        self.assertEqual([r["holdout"]["threat"] for r in profile["pulls"]], [10, 10])
-
-    def test_incumbent_respects_prevention_tolerance_and_rejects_illegal_casts(self):
+    def test_utility_gcd_and_cost_are_protected(self):
+        from test_pull_sim import setup, mobs, ps
         from dataclasses import replace
-        rules = rr.RotationRules(100, {"A": rr.Action(10)})
-        base = replace(rr.replay(rules, 1, 100, []), prevented=20)
-        better = replace(base, threat=100, prevented=20 - 1e-12)
-        self.assertIs(rr.best_incumbent(base, better, 20), better)
-        self.assertIs(rr.best_incumbent(base, replace(better, prevented=19), 20), base)
-        self.assertIs(rr.best_incumbent(base, replace(better, issues=("mana",)), 20), base)
+        sheet = setup()
+        sheet = replace(sheet, spells={**sheet.spells, "Cleanse": ps.Spell(cost=90, gcd=0)})
+        row = dict(setup=sheet, encounter=ps.Encounter(mobs=mobs(), max_seconds=4),
+                   start=ps.Start(mana=225), casts=[(1, "Cleanse", None)])
+        row = er.utility_timing(row, {"Cleanse": dict(gcd=1.5)})
+        result = er.play(row, 2, 0, ((ps.SHIELD,), False))
+        self.assertEqual(result["casts"], [(1, "Cleanse"), (2.5, ps.SHIELD)])
+        self.assertFalse(result["issues"])
+
+    def test_heals_after_enemy_death_are_replayed_through_exit(self):
+        from test_pull_sim import setup, mobs, ps
+        from dataclasses import replace
+        sheet = setup()
+        sheet = replace(sheet, spells={**sheet.spells, "Holy Light": ps.Spell(cost=100, gcd=0)})
+        row = dict(setup=sheet, encounter=ps.Encounter(mobs=mobs(leave=1), max_seconds=4),
+                   start=ps.Start(mana=300), casts=[(2.2, "Holy Light", None)])
+        row = er.utility_timing(row, {"Holy Light": dict(gcd=1.5, cast_time=2.2)})
+        for key in (None, ((ps.SHIELD,), False)):
+            result = er.play(row, 2, 0, key)
+            self.assertEqual(result["casts"], [(2.2, "Holy Light")])
+            self.assertFalse(result["issues"])
 
     def test_opening_payment_at_zero_preserves_full_spirit_delay(self):
         carry = dict(last_casts={}, cooldowns={}, gcd=0, auras=[])
@@ -176,7 +158,7 @@ class RotationComparison(unittest.TestCase):
         base = {rank: rr.Action(10, 8, family=rr.GROUND), rr.STRIKE: rr.Action(10, 8)}
         actions = rr.pull_actions(base, 1.15)
         rules = rr.RotationRules(100, actions)
-        result = rr.run_priority(rules, 1.4, 100, [rank, rr.STRIKE])
+        result = rotation_search.run_priority(rules, 1.4, 100, [rank, rr.STRIKE])
         self.assertEqual(result.casts, ((0, rank), (1.5 / 1.15, rr.STRIKE)))
         self.assertEqual(actions[rr.STRIKE], base[rr.STRIKE])
         self.assertEqual(rr.pull_actions(base, None), base)
@@ -242,12 +224,12 @@ class RotationComparison(unittest.TestCase):
     def test_boss_forecasts_use_only_kills_that_end_the_pull(self):
         end = dict(kill=True, t_end=20)
         native = dict(n_attackers=1, t_end=20.5, _boss_encounters=[end])
-        self.assertIsNone(rr.boss_sample_exclusion(native))
-        self.assertIsNone(rr.boss_sample_exclusion(dict(n_attackers=4)))
+        self.assertIsNone(report.boss_sample_exclusion(native))
+        self.assertIsNone(report.boss_sample_exclusion(dict(n_attackers=4)))
         for change in [dict(n_attackers=2), dict(t_end=20.501), dict(t_end=19),
                        dict(_boss_encounters=[end, end]), dict(_boss_encounters=[dict(kill=False)]),
                        dict(_boss_encounters=[dict(kill=True)])]:
-            self.assertTrue(rr.boss_sample_exclusion(dict(native, **change)))
+            self.assertTrue(report.boss_sample_exclusion(dict(native, **change)))
         def row(seconds, spend, reason=None):
             return dict(duration=seconds, start_mana=500, policy=dict(ending_mana=500-spend, issues=[]),
                         boss_exclusion=reason)
@@ -266,7 +248,7 @@ class RotationComparison(unittest.TestCase):
         native = dict(_boss_encounters=[dict(name="Geilhast", encounter_id=2914)],
                       attackers={"boss": dict(name="Gelihast", npc_id=6243),
                                  "add": dict(name="Blindlight Muckdweller", npc_id=4819)})
-        self.assertEqual(rr.boss_identity("Geilhast", [(None, native)]),
+        self.assertEqual(report.boss_identity("Geilhast", [(None, native)]),
                          dict(encounters=[2914], npcs=[6243], aliases=["Geilhast", "Gelihast"]))
 
     def test_addon_data_names_profiles_and_their_timers(self):
@@ -293,7 +275,7 @@ class RotationComparison(unittest.TestCase):
         self.assertEqual((table["guid"], table["level"], table["snapshot_id"]), ("Player-1", 48, 22))
         self.assertEqual(table["known"], sorted(spells))
         self.assertEqual(table["rank_levels"][rr.SHIELD][2], 50)
-        self.assertIn("FPLRotationData", "FPLRotationData = " + rr.gear.lua(table))
+        self.assertIn("FPLRotationData", "FPLRotationData = " + report.gear.lua(table))
         del spells[rr.SHIELD]
         with self.assertRaisesRegex(ValueError, "spellbook has no Holy Shield"):
             rd.addon_data(result, consts, spells)
@@ -336,7 +318,7 @@ class RotationComparison(unittest.TestCase):
         encounter = dict(N_MOBS=3, CONS_UPTIME=0.75)
         spells = {rr.SHIELD: {}, rr.CRUSADER: {"tooltip": "increasing Holy damage taken by up to 127"}}
         fields, direct, evidence = rr.calibrate(m, data, encounter, spells)
-        inputs = rr.gear.model_modes.merged(m, data, "buff_independent")[0]
+        inputs = report.gear.model_modes.merged(m, data, "buff_independent")[0]
         run = m.model(c=inputs["CHAR"], t=inputs["TALENTS"], f=inputs["FIGHT"], a=inputs["ASSUMPTIONS"],
                       MANA_LIMITED=False, only_stamina_weight=True, **encounter)
         self.assertAlmostEqual(direct[rr.STRIKE][0], run["parts"]["holy_strike"] * inputs["ASSUMPTIONS"]["HSTRIKE_CD"])
@@ -365,29 +347,28 @@ class RotationComparison(unittest.TestCase):
     def test_real_zulfarrak_rotation_comparison_when_local_exports_exist(self):
         current = ROOT / "inputs" / "fpl_rotation_level48_zulfarrak.json"
         reference = ROOT / "inputs" / "fpl_inputs_zulfarrak_2026-12-09.json"
-        c = rr.gear.fpl_common.load_constants()
+        c = report.gear.fpl_common.load_constants()
         if not (current.is_file() and reference.is_file()):
             self.skipTest("Local Zul'Farrak exports required")
         with current.open(encoding="utf-8") as fp, reference.open(encoding="utf-8") as other:
             data, ref = json.load(fp), json.load(other)
         wanted = [data["snapshot"], ref["snapshot"]]
-        db = local_data.matching_save(local_data.recording_paths(c), wanted, c["character"]["guid"], rr.gear.fpl_sv.load_sv)
+        db = local_data.matching_save(local_data.recording_paths(c), wanted, c["character"]["guid"], report.gear.fpl_sv.load_sv)
         if db is None:
             self.skipTest("No local save has both complete Zul'Farrak snapshots with matching hashes and character")
-        result = rr.analyze(data, db, c, None, 16, 0.5, ref)
+        result = report.analyze(data, db, c, None, 16, 0.5, ref)
         profiles = result["profiles"]
         self.assertEqual({name: len(p["pulls"]) for name, p in profiles.items()},
                          {"Gahz'rilla": 1, "1 attacker": 2, "2-4 attackers": 4, "5+ attackers": 9})
         # Two Scarabs with the neutral reaction flag attacked during pull 57.
         large = profiles["5+ attackers"]["pulls"]
         self.assertIn(57, [row["index"] for row in large])
-        self.assertEqual(rr.cast_counts(large, "actual")[rr.GROUND], 37)
+        self.assertEqual(er.cast_counts(large, "actual")[rr.GROUND], 37)
         boss = profiles["Gahz'rilla"]["pulls"][0]
-        self.assertEqual(rr.cast_counts([boss], "actual")[rr.JUDGE], 4)
+        self.assertEqual(er.cast_counts([boss], "actual")[rr.JUDGE], 4)
         for profile in profiles.values():
             for row in profile["pulls"]:
                 self.assertFalse(row["search"]["issues"])
-                self.assertTrue(row["floor_met"])
                 for event in row["fixed"]:
                     self.assertIn(event, row["search"]["casts"])
-        self.assertIn("held-out", rr.describe(result))
+        self.assertIn("held-out", report.describe(result))

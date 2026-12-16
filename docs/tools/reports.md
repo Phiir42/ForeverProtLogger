@@ -121,7 +121,7 @@ Pass a single dungeon export with `--inputs`. The report shows recorded casts, h
 
 `--out` sets the Markdown path (default `inputs/dungeon-performance.md`). Use `--sv` for another SavedVariables file and `--logs` for one or more native log paths. When the character level differs from the recorded level, supply the same pulls exported at the recorded level with `--reference-inputs`. Without that reference, the report still shows recorded observations.
 
-## Recorded pulls against other priorities (`rotation_report.py`)
+## Single-target seal comparisons (`rotation_report.py`)
 
 The single-target diagnostic compares Fury, Wisdom and Hold at four starting mana levels and ten
 lifetimes. With Fury already active it also checks Late. Each cell uses eight paired event trials on
@@ -133,17 +133,23 @@ worn procs fixed. This diagnostic does not set the in-game advice.
 
 The addon uses separate in-combat tables for ordinary single targets and bosses. Each uses the level-weighted enemy from the corresponding cumulative rotation comparison. A band without enough history gets no table. The rotation report shows every choice, with and without Fury active. All surrounding samples must agree between tested mana percentages and durations. An alternative must leave at least 1% of maximum mana more than Fury. Wisdom must also win with the mana per return halved and on independent trials. The hint waits for a falling health sample over at least two seconds and checks tanking, mana for the planned casts and Judgement availability. A target change resets the health estimate. Combat API availability needs verification on Forever.
 
-Replays your recorded pulls with the shared priorities and a timed search, and compares the threat with what you did.
+## Recorded pulls against other priorities (`rotation_report.py`)
+
+The event simulator compares your casts with a shared order for each group and an order fitted to each pull.
 
 ```powershell
 .venv\Scripts\python pipeline\rotation_report.py --inputs inputs\fpl_rotation_level48_zulfarrak.json --reference-inputs inputs\fpl_inputs_zulfarrak_2026-12-09.json --refine --report inputs\rotation-comparison.md --json inputs\rotation-comparison.json
 ```
 
-`--reference-inputs` is the export of the character at the level of the recorded pulls, needed when `--inputs` is at another level. `--report` writes the Markdown comparison, `--json` every proposed and recorded cast with its time, and `--addon-data` the in-game panel's table (`RotationData.lua`). `--step` (default 0.5 s) and `--beam-width` (default 128) set the timed search, and `--refine` repeats it at half the step and twice the width. `--formulas` takes damage and hit chances from game formulas, and `--sv` and `--logs` override the export's sources. The timed search keeps the casts outside the rotation (Cleanse, Righteous Fury) at their recorded times. When every sequence it kept has spent the mana one of those casts needs, the pull's search row is those casts alone, marked as pruned.
+Use `--reference-inputs` for the original character when the new sheet is at another level. The two exports must cover the same pulls. The projected sheet retains the observed deficit from full mana and the difference between recorded spell power and the original sheet. The native readings still determine attack power and weapon timing.
+
+`--report` writes Markdown. `--json` saves the first trial's timestamps and discrepancies across all trials. `--addon-data` writes the in-game table from cumulative orders. `--refine` increases paired event trials per order from eight to sixteen. The old step and beam width arguments are accepted for compatibility and have no effect. `--formulas` uses formulas for ability damage and hit chances. `--sv` and `--logs` override the sources.
+
+The recorded and proposed sequences run through the end of the recording, including utility casts after the last enemy leaves. Orders that miss a fixed cast or violate its cooldown or mana requirement are excluded. The comparison reserves the cost of upcoming utility casts. For heals recorded only at completion it estimates their start from the saved cast time. The mana-matched comparison requires at least the recorded sequence's mean ending mana on every pull.
 
 The rotation comparison repeats the selected shared priority with minimum gaps of 250 and 500 milliseconds between spell starts. These scenarios test the effect of staggered inputs when the simulation could otherwise cast several spells together. Fixed utility casts stay at their recorded times. The simulator checks mana, cooldowns and eligibility again after each delay. The comparison leaves the addon order unchanged. The JSON stores these results under `spacing_trials`.
 
-The next table tests whether changing the order helps at each gap. It searches the same candidate orders and reserve settings. For each held-out pull, both the original and revised order are selected using the other pulls, then run on the held-out pull at the same gap. The profile's combat calibration stays fixed, so this tests order selection only. The held-out count excludes comparisons where either order cannot preserve fixed casts. A single pull has no held-out comparison. The JSON includes the fitted order and each paired result.
+The report also tests whether changing the order helps at each gap. It searches the same candidate orders and reserve settings. For each held-out pull, both the original and revised order are selected using the other pulls, then run on the held-out pull at the same gap. The profile's combat calibration stays fixed, so this tests order selection only. The held-out count excludes comparisons where either order cannot preserve fixed casts. A single pull has no held-out comparison. The JSON includes the fitted order and each paired result.
 
 Named boss replays include the entire pull. The single-boss duration and mana estimates require one confirmed kill, at most one recorded attacker and a pull end within half a second of the kill. These checks exclude cleanup after a boss and pulls that ended before the kill. When fewer than two eligible runs remain at the current level, the advisor uses its general objective plans. A measured lifetime for a matching boss NPC can still inform the opening seal.
 
