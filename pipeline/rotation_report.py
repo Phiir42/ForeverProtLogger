@@ -200,7 +200,8 @@ def main():
             cumulative = None
             if sessions and args.read_measurements:
                 key = gear.measurement_key(data, guid, sessions,
-                                           installed=gear.saved_installed(args.read_measurements))
+                                           installed=gear.saved_installed(args.read_measurements),
+                                           held=gear.saved_installed(args.read_measurements, "held"))
                 evidence = gear.read_measurements(args.read_measurements, key)
                 if evidence:
                     cumulative = evidence.get("cumulative")

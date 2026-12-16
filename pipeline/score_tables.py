@@ -696,12 +696,13 @@ def history_argument(parser):
                         help="Dungeon history whose pulls supply each pack profile's enemy")
 
 
-def measurement_key(data, guid, sessions, corrections=True, installed=None):
+def measurement_key(data, guid, sessions, corrections=True, installed=None, held=None):
     """Fingerprint one export and its level-weighted history, including enemy kind estimates, and the installed
-    orders the rotation comparison starts from."""
+    orders the rotation comparison starts from and the whole-run picks it holds."""
     digest = hashlib.sha256()
     orders = sorted((band, [list(order), bool(reserve)]) for band, (order, reserve) in (installed or {}).items())
-    for part in ("event-orders-3", data, corrections, guid, *sessions.items(), orders):
+    picks = sorted((band, [list(order), bool(reserve)]) for band, (order, reserve) in (held or {}).items())
+    for part in ("event-orders-3", data, corrections, guid, *sessions.items(), orders, *([picks] if picks else [])):
         digest.update(json.dumps(part, separators=(",", ":")).encode())
     return digest.hexdigest()
 
@@ -714,13 +715,14 @@ def read_measurements(path, key):
     return None
 
 
-def saved_installed(path):
-    """The installed orders the measurements file was made with ({} when none), for measurement_key."""
+def saved_installed(path, field="installed"):
+    """The installed orders the measurements file was made with ({} when none), for measurement_key. field "held"
+    gives the whole-run picks it held."""
     try:
         saved = json.loads(path.read_text(encoding="utf8")) if path and path.is_file() else {}
     except (OSError, ValueError):
         return {}
-    return {band: (tuple(order), bool(reserve)) for band, (order, reserve) in (saved.get("installed") or {}).items()}
+    return {band: (tuple(order), bool(reserve)) for band, (order, reserve) in (saved.get(field) or {}).items()}
 
 
 def gear_inputs(data, db, consts, path, *, corrections=True, read=None, write=None):
@@ -738,14 +740,18 @@ def gear_inputs(data, db, consts, path, *, corrections=True, read=None, write=No
     # The table the last refresh built, which the game shows: its pack orders stay unless the comparison
     # finds a better one on both trial batches (live_encounters.incumbent).
     installed = live_encounters.installed_orders(path.with_name("RotationData.lua")) if path else {}
+    # The whole-run picks (run_orders.py) hold their bands' orders.
+    import carried_runs
+    held = carried_runs.whole_run_picks(path.with_name("RotationData.lua"), installed) if path else {}
     key = measurement_key(data, consts["character"]["guid"], sessions, corrections,
-                          installed) if read or write else None
+                          installed, held) if read or write else None
     evidence = read_measurements(read, key)
     if evidence is None:
         ch = gear_comparison.rt.Character(data, db, consts)
-        evidence = gear_comparison.pack_measurements(ch, sessions, corrections, installed)
+        evidence = gear_comparison.pack_measurements(ch, sessions, corrections, installed, held)
     if write:
         write_atomic(write, json.dumps(dict(key=key, installed={b: [list(o), r] for b, (o, r) in installed.items()},
+                                            held={b: [list(o), r] for b, (o, r) in held.items()},
                                             measurements=evidence), allow_nan=False))
     model = fpl_build.load_model()
     blocks = {}
