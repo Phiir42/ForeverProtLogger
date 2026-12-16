@@ -130,8 +130,6 @@ it loaded, and 200 snapshots hold 5.7 MB of it.
   the performance report's cast review and "Consecutive pulls", while `model/pull_sim.py` plays whole pulls event
   by event for "Encounter trials" and "Dungeon alternatives". Moving the first group to the pull simulator
   changes results and needs its own comparison on recorded runs.
-- The boss opener comes from the rate model when the event
-  simulator's boss order keeps Seal of the Crusader.
 - Changelog entries do not follow the rule above: most hold one paragraph with measurements instead of changes
   grouped by kind (Added, Changed, Fixed, Removed), and versions and dated script entries are interleaved.
   Entries from 16 December on use the groups.

@@ -247,8 +247,8 @@ class RotationComparison(unittest.TestCase):
         profile = dict(npcs=[6243], pulls=[dict(duration=101), dict(duration=29)])
         enemies = {6243: dict(seconds=26), 4887: dict(seconds=35)}
         self.assertEqual(rd.opener_seconds(profile, enemies, 45), 26)
-        self.assertEqual(rd.opener_seconds(profile, {}, 45), 65)
-        self.assertEqual(rd.opener_seconds(dict(profile, npcs=[6243, 4887]), enemies, 45), 65)
+        self.assertEqual(rd.opener_seconds(profile, {}, 45), 45)
+        self.assertEqual(rd.opener_seconds(dict(profile, npcs=[6243, 4887]), enemies, 45), 45)
         self.assertEqual(rd.opener_seconds(dict(pulls=[]), enemies, 45), 45)
 
     def test_boss_forecasts_use_only_kills_that_end_the_pull(self):
@@ -266,7 +266,7 @@ class RotationComparison(unittest.TestCase):
         boss = dict(priority=[], reserve=False, pulls=[row(20, 100), row(26, 140), row(101, 400, "Boss with adds")])
         result = dict(zone="Test", level=48, combat_levels=[48], snapshot=1, profiles={"Boss":boss})
         self.assertEqual(rd.encounter_durations(result), {"Boss":23})
-        self.assertEqual(rd.opener_seconds(boss, {}, 45), 23)
+        self.assertEqual(rd.opener_seconds(boss, {}, 45), 45)  # The opener uses the cumulative band.
         table = rd.addon_data(result, dict(character=dict(guid="player")), {})
         entry = table["profiles"][0]
         self.assertEqual((entry["seconds"], entry["spend"], entry["pulls"]), (23, 120, 3))

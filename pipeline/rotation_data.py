@@ -14,7 +14,6 @@ import _paths  # noqa: F401  (model/ on the import path)
 import live_encounters
 import pull_bands
 import rotation_cumulative
-import seal_planner
 import seal_events
 from pull_rules import (
     CRUSADER, EXORCISM, FURY, GROUND, HAMMER, HOLY_WRATH, JUDGE, JUSTICE, SHIELD, STRIKE, SWIFT, WISDOM,
@@ -153,46 +152,15 @@ def objective_plans(rules, evidence, seconds, mobs, *, start_fraction=1, ground_
 
 def opener_seconds(profile, enemies, fallback):
     """Seconds the opener plans for: a single boss's own median life from enemies when known, since it can die
-    well before the last add, otherwise the median length of the profile's pulls, otherwise fallback."""
+    well before the last add. Otherwise use the cumulative boss band, never one export alone."""
     ids = profile.get("npcs", [])
     if len(ids) == 1 and ids[0] in enemies:
         return enemies[ids[0]]["seconds"]
-    durations = [p["duration"] for p in profile["pulls"] if p.get("duration") and not p.get("boss_exclusion")]
-    return statistics.median(durations) if durations else fallback
-
-
-def opening_choices(rules, seconds):
-    """seal_planner's opener with the precast seal (Fury or Crusader) chosen at each 5% of starting mana, with and
-    without Fury already up, counting the first Judgement's cost. None when the planner has no opener."""
-    opening = seal_planner.opener(rules, seconds)
-    if not opening:
-        return None
-    points, with_fury = {}, {}
-    costs = {seal: rules.actions[seal].cost + rules.actions[JUDGE].cost for seal in (FURY, CRUSADER)}
-    for pct in range(5, 101, 5):
-        if rules.max_mana * pct / 100 < max(costs.values()):
-            continue
-        fury, crusader = (seal_planner.simulate(rules, seconds, pct, plan, precast=True)
-                          for plan in ("Fury", "Crusader"))
-        if fury.issues or crusader.issues:
-            continue
-        points[pct] = (CRUSADER if crusader.threat > fury.threat + 1e-6
-                       and crusader.damage_taken <= fury.damage_taken + 1e-6 else FURY)
-        held = seal_planner.simulate(rules, seconds, pct, "Fury", fury_up=True)
-        if not held.issues:
-            with_fury[pct] = (CRUSADER if crusader.threat > held.threat + 1e-6
-                              and crusader.damage_taken <= held.damage_taken + 1e-6 else FURY)
-    if points:
-        opening["with_fury"] = with_fury
-        opening["by_mana"] = points
-        opening["seal"] = points.get(100, FURY)
-    return opening
+    return fallback
 
 
 def event_opening(label, checks, order):
-    """The boss opener when the event simulator decided the Single boss order without Seal of the Crusader: Seal of
-    Fury at any mana, since live_encounters.refine plays that order with Seal of Fury precast. None otherwise, which
-    keeps seal_planner's opener (opening_choices)."""
+    """An event order without Crusader starts in Fury at every mana level."""
     if label == "Single boss" and checks and CRUSADER not in order:
         return dict(seal=FURY)
     return None
@@ -307,14 +275,6 @@ def complete_profiles(result, character, enemies=None, sessions=None, *, cumulat
                     openings[name] = {pct: objective_plans(fitted, inputs, duration, mobs, start_fraction=pct/100,
                                                           ground_reserve=reserve)
                                       for pct in (25, 50, 75)}
-        if label == "Single boss":
-            for name, profile in profiles.items():
-                if ATTACKERS.fullmatch(name):
-                    continue
-                duration = opener_seconds(profile, (enemies or {}).get(result["zone"], {}), seconds)
-                opening = opening_choices(rules, duration)
-                if opening:
-                    profile["opening"] = opening
         if label in profiles:
             continue
         _, best, _ = rt.search(rules, seconds, rules.max_mana, mobs, width=1, floor=.9)
@@ -324,6 +284,7 @@ def complete_profiles(result, character, enemies=None, sessions=None, *, cumulat
                 order.append(HAMMER)
             profiles[label] = dict(priority=order, reserve=best[2], pulls=[], theory=True,
                                    model_seconds=seconds, model_mobs=mobs)
+    boss_choices = {}
     for label, band in bands.items():
         selected = live_encounters.choice(band)
         checks = band.get("event") or {}
@@ -334,6 +295,13 @@ def complete_profiles(result, character, enemies=None, sessions=None, *, cumulat
                                               model_mobs=band["mobs"])
             profiles[name] = dict(base, priority=order, reserve=selected["reserve"])
             opening = event_opening(label, checks, order)
+            if label == "Single boss" and not opening:
+                seconds = opener_seconds(base, (enemies or {}).get(result["zone"], {}), band["seconds"])
+                if seconds not in boss_choices:
+                    sheet, fight = seal_events.single_target(character, band, seconds)
+                    boss_choices[seconds] = seal_events.boss_opener(
+                        sheet, fight, profiles[name], seconds, cumulative["mana_value"])
+                opening = boss_choices[seconds]
             if opening:
                 profiles[name]["opening"] = opening
             # Where Exorcism and Holy Wrath go against Undead and Demon targets (live_encounters checks).
