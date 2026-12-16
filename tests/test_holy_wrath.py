@@ -1,0 +1,98 @@
+"""Holy Wrath in pull_sim and its place check: a 2 s cast that hits and stuns every engaged Undead and Demon enemy."""
+from dataclasses import replace
+from types import SimpleNamespace
+import unittest
+
+import checkout_paths  # noqa: F401
+import live_encounters as le
+import pull_sim as ps
+from test_pull_sim import mobs, one, setup
+
+TOOLTIP = ("Sends bolts of holy power in all directions, causing 400 to 466 Holy damage to all Undead and Demon "
+           "targets within 20 yds and stunning them for 2 sec.")
+
+
+class HolyWrath(unittest.TestCase):
+    def setUp(self):
+        self.spell = ps.Spell(cost=387, cooldown=60, cast_time=2.0, holy_range=(400, 400), stun_seconds=2.0)
+        sheet = setup(char=dict(SP=100))
+        self.sheet = replace(sheet, spells={**sheet.spells, ps.HOLY_WRATH: self.spell})
+        self.policy = ps.Priority([ps.HOLY_WRATH])
+        self.hit = 400.0 + ps.HOLY_WRATH_COEFFICIENT * 100
+
+    def test_hits_every_undead_or_demon_at_the_end_of_the_cast(self):
+        enemies = mobs(2, creature_type="Undead") + mobs(1, creature_type="Demon") + mobs(1, creature_type="Beast")
+        r = one(self.sheet, ps.Encounter(mobs=enemies, max_seconds=5), policy=self.policy)
+        self.assertEqual(r.casts, [(0, ps.HOLY_WRATH)])
+        self.assertAlmostEqual(r.damage_by_source["holy_wrath"], 3 * self.hit)
+        self.assertAlmostEqual(r.threat_by_source["holy_wrath"],
+                               3 * self.hit * ps.threat_multipliers(self.sheet, True)["judgement"])
+        self.assertEqual(r.paid, 387)
+        self.assertEqual(r.counts["stuns"], 3)
+
+    def test_needs_an_undead_or_demon_target(self):
+        for kind in ("Beast", "Humanoid", None):
+            r = one(self.sheet, ps.Encounter(mobs=mobs(creature_type=kind), max_seconds=5), policy=self.policy)
+            self.assertEqual((r.casts, r.paid), ([], 0))
+
+    def test_cast_time_cooldown_and_crit(self):
+        crit = replace(self.sheet, char=dict(self.sheet.char, HOLY_CRIT=100))
+        r = one(crit, ps.Encounter(mobs=mobs(creature_type="Undead", leave=70.0, swing=0.0), max_seconds=70), policy=self.policy)
+        # The cooldown starts at the end of the 2 s cast (no hits, so no pushback).
+        self.assertEqual([t for t, n in r.casts], [0, 2.0 * ps.gcd_scale(crit.char) + 60])
+        self.assertAlmostEqual(r.damage_by_source["holy_wrath"], 2 * 1.5 * self.hit)
+
+    def test_stun_delays_the_enemy_swings(self):
+        enc = ps.Encounter(mobs=mobs(creature_type="Undead", swing_times=(2.5, 3.5, 5.0)), max_seconds=6)
+        with_stun = one(self.sheet, enc, policy=self.policy)
+        no_stun = replace(self.sheet, spells={**self.sheet.spells, ps.HOLY_WRATH: replace(self.spell, stun_seconds=None)})
+        without = one(no_stun, enc, policy=self.policy)
+        self.assertEqual(without.counts["stuns"], 0)
+        self.assertLess(with_stun.taken["melee"], without.taken["melee"])
+
+    def test_swings_during_the_cast_are_never_avoided(self):
+        enemies = mobs(creature_type="Undead", swing_times=(0.5, 1.0))
+        sheet = replace(self.sheet, values=dict(self.sheet.values, MOB_MISS=0.0))
+        r = one(sheet, ps.Encounter(mobs=enemies, max_seconds=1.8), policy=self.policy)
+        self.assertEqual(r.counts["cast_swings"], 2)
+
+    def test_no_target_left_costs_nothing(self):
+        enc = ps.Encounter(mobs=mobs(creature_type="Undead", leave=1.0), max_seconds=3)
+        r = one(self.sheet, enc, policy=self.policy)
+        self.assertEqual((r.paid, r.damage_by_source["holy_wrath"]), (0, 0))
+
+    def test_rule_reads_the_tooltip_without_spell_power(self):
+        rule = dict(mana_cost=387, gcd=1.5, cooldown=60, cast_time=2.0, tooltip=TOOLTIP)
+        ch = SimpleNamespace(spells={ps.HOLY_WRATH: rule}, char=dict(LEVEL=51),
+                             snap=dict(header=dict(level=51), stats=dict(GetSpellBonusDamage=[0, 100])))
+        spell = le.holy_wrath_rule(ch)
+        self.assertAlmostEqual(spell.holy_range[0] + ps.HOLY_WRATH_COEFFICIENT * 100, 400)
+        self.assertEqual((spell.cast_time, spell.stun_seconds, spell.cost), (2.0, 2.0, 387))
+        self.assertIsNone(le.holy_wrath_rule(ch, stun=False).stun_seconds)
+        for key in rule:
+            ch.spells[ps.HOLY_WRATH] = {k: v for k, v in rule.items() if k != key}
+            self.assertIsNone(le.holy_wrath_spell(ch))
+        self.assertIsNone(le.holy_wrath_spell(SimpleNamespace(spells={})))
+
+    def test_places(self):
+        order = (ps.JUDGE, ps.SHIELD, ps.EXORCISM, ps.STRIKE, ps.GROUND)
+        self.assertEqual(le.with_holy_wrath(order, "first")[0], ps.HOLY_WRATH)
+        self.assertEqual(le.with_holy_wrath(order, "early"),
+                         (ps.JUDGE, ps.SHIELD, ps.HOLY_WRATH, ps.EXORCISM, ps.STRIKE, ps.GROUND))
+        self.assertEqual(le.with_holy_wrath(order, "last")[-1], ps.HOLY_WRATH)
+
+    def test_check_types_every_enemy_and_keeps_exorcism_in_both_orders(self):
+        exorcism = ps.Spell(cost=212, cooldown=15, holy_range=(300, 300))
+        enc = ps.Encounter(mobs=mobs(3, creature_type="Beast", leave=None, hp=4000), max_seconds=120,
+                           heal_per_second=0)
+        cases = [(1.0, (self.sheet, enc, ps.Start(self.sheet.char["MANA"])))]
+        res = le.holy_wrath_check(cases, ((ps.JUDGE, ps.STRIKE), False), 0.0, 0, self.spell, (exorcism, "early"))
+        self.assertEqual(len(res["rows"]), 1 + len(le.HOLY_WRATH_PLACES))
+        self.assertIn(res["place"], (None, *le.HOLY_WRATH_PLACES))
+        self.assertTrue(all(ps.EXORCISM in r["priority"] for r in res["rows"]))
+        self.assertNotIn(ps.HOLY_WRATH, res["rows"][0]["priority"])
+        self.assertLess(res["rows"][1]["seconds"], res["rows"][0]["seconds"])
+
+
+if __name__ == "__main__":
+    unittest.main()

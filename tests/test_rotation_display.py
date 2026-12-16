@@ -299,6 +299,29 @@ class RotationDisplay(Base):
         self.assertEqual(g.G.pickAgainst("Undead", None), "Holy Strike")
         self.assertEqual(g.errors, [])
 
+    def test_holy_wrath_joins_the_order_against_undead_and_demons_at_its_place(self):
+        g = self.start()
+        g.setTarget({})
+        g.lua.execute("""
+            local r, d = FPLRotation, FPLRotation.d
+            local info = C_Spell.GetSpellInfo("Exorcism")
+            d.spells["Exorcism"] = {spell_id = info and info.spellID or 879, cooldown = 15, gcd = true, cost = 212}
+            d.spells["Holy Wrath"] = {spell_id = 2812, cooldown = 60, gcd = true, cost = 580}
+            function pickWith(kind, wrath, exorcism)
+                UnitCreatureType = function() return kind end
+                local profile = {priority = {"Holy Shield", "Holy Strike"}, holy_wrath = wrath, exorcism = exorcism}
+                r.casts.shield = GetTime() + 5
+                return r.pick(profile, d, GetTime())
+            end
+        """)
+        self.assertEqual(g.G.pickWith("Undead", "first", None), "Holy Wrath")
+        self.assertEqual(g.G.pickWith("Demon", "early", None), "Holy Wrath")
+        self.assertEqual(g.G.pickWith("Undead", "early", "early"), "Holy Wrath")
+        self.assertEqual(g.G.pickWith("Undead", "last", "early"), "Exorcism")
+        self.assertEqual(g.G.pickWith("Beast", "first", None), "Holy Strike")
+        self.assertEqual(g.G.pickWith("Undead", None, None), "Holy Strike")
+        self.assertEqual(g.errors, [])
+
     def test_exorcism_finds_dungeon_undead_and_demons_by_creature_id_when_the_type_is_hidden(self):
         g = self.start()
         g.lua.execute("""

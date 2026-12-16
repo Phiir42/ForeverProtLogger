@@ -36,6 +36,15 @@ DIVINE_PROTECTION, DIVINE_SHIELD, PROTECTION = "Divine Protection", "Divine Shie
 # Instant spell, 1.5 / 3.5. Rank 4 tooltips change by 55 over 128 Holy power
 # at level 49. The two recorded rank 3 critical hits did 1.5 times normal damage.
 EXORCISM_COEFFICIENT = 3 / 7
+# Holy Wrath rank 1 (Wowhead /forever spell 2812, level 50): 645 mana before talents, 2 s cast, 1 min cooldown,
+# 368 to 434 Holy damage to every Undead and Demon enemy within 20 yards and a 2 s stun on them. Spell data gives
+# spell power coefficient 0.19 (one effect, School Damage). No cast in the logs to 16 December, so its miss and
+# crit follow Exorcism (Judgement's spell miss, 1.5 times on the spell crit chance) and its stun follows Hammer
+# of Justice (JUSTICE_MISS) until casts are logged. A cast with a cast time: nothing is dodged, parried or blocked
+# while it runs and hits set it back (PUSHBACK).
+HOLY_WRATH = "Holy Wrath"
+HOLY_WRATH_COEFFICIENT = 0.19
+HOLY_WRATH_TYPES = ("Undead", "Demon")
 # Seals never cast in the logs to 15 December (docs/parser-validation.md, "Seal of Light, Seal of Justice and
 # Blessing of Sacrifice"), modeled from their tooltips and rates from other sources.
 LIGHT, JUSTICE_SEAL = "Seal of Light", "Seal of Justice"
@@ -207,7 +216,8 @@ HEAL_THREAT = 0.5
 LEVEL_CRIT_PER_POINT = 0.04
 
 SOURCES = ("white", "seal", "judgement", "holy_strike", "consecration", "holy_shield", "ret_aura", "shield_spike",
-           "hammer", "grave", "exorcism", "other", "heal", "item", "item_holy", "command", "eye", "holy_shock")
+           "hammer", "grave", "exorcism", "other", "heal", "item", "item_holy", "command", "eye", "holy_shock",
+           "holy_wrath")
 
 
 
@@ -234,8 +244,8 @@ class Spell:
     tick: float | None = None
     extra_tick: float | None = None
     cast_time: float = 0.0
-    stun_seconds: float | None = None  # Hammer of Justice's full stun; None leaves a replayed cast without effect
-    holy_range: tuple | None = None  # Exorcism damage at zero Holy power
+    stun_seconds: float | None = None  # Hammer of Justice's or Holy Wrath's full stun; None: no stun
+    holy_range: tuple | None = None  # Exorcism's or Holy Wrath's damage at zero Holy power
     flee_seconds: float | None = None  # Turn Undead's longest fear
     heal: tuple | None = None  # a heal's (low, high) as the sheet's tooltip gives it, spell power included
     lay_on_hands: bool = False  # heals your maximum health, drains your mana, then restores mana_to_target
@@ -438,7 +448,7 @@ def threat_multipliers(setup, active):
     return dict(white=phys, seal=holy, judgement=holy, holy_strike=holy * t["HSTRIKE_THREAT"],
                 consecration=holy, holy_shield=holy * a["HS_THREAT"], ret_aura=holy, shield_spike=phys,
                 hammer=holy, grave=phys, exorcism=holy, other=phys, heal=holy * HEAL_THREAT,
-                item=phys, item_holy=holy, command=holy, eye=phys, holy_shock=holy)
+                item=phys, item_holy=holy, command=holy, eye=phys, holy_shock=holy, holy_wrath=holy)
 
 
 def regen(setup):

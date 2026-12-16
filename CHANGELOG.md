@@ -12,6 +12,14 @@
 
 - `tests/test_import_graph.py` checks that `model/` reads nothing under `inputs/` and that only the stat-weight
   model has a command line.
+## 0.5.114: Holy Wrath
+
+The event simulator models Holy Wrath (`pull_sim`, `live_encounters.holy_wrath_check`): a 2 s cast that hits and
+stuns every engaged Undead and Demon enemy. The refresh checks it first, early and last in each band against
+all-Undead pulls; on Maraudon snapshot 217 it stays out of every band (docs/parser-validation.md, "Holy Wrath").
+RotationData.lua carries `holy_wrath` on a profile where the check places it, and the addon then adds it against
+Undead and Demon targets after Exorcism (`RotationAdvice.lua`).
+
 ## 2026-12-16: Fear immunity and resistance use effects (addon 0.5.113)
 
 Glimmering Mithril Insignia's "Use: Increases all Resistances by 10 and grants Immunity to Fear for 30 sec. (10 Min
