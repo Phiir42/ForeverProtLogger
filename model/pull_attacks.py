@@ -506,6 +506,10 @@ class YourAttacks:
                 if self.now + EPS < self.refund_ready:
                     return
                 self.refund_ready = self.now + self.refund_icd
+            # All 160 landed Alcaz strikes logged Shield Specialization within 60 ms, none of eight avoids.
+            # Count the cast even at full mana. The mana ledger already credits the talent once.
+            self.counts["refunds"] += 1
+            self.counts["strike_refunds"] += 1
             self._gain(self.refund, "talent")
 
     def _tick(self):

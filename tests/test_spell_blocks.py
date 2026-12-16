@@ -21,6 +21,7 @@ class SpellBlocks(unittest.TestCase):
         self.assertEqual(result.counts["spell_blocks"], 2)
         self.assertEqual(result.counts["shield_blocks"], 2)
         self.assertEqual(result.counts["refunds"], 2)
+        self.assertEqual(result.counts["strike_refunds"], 0)
         self.assertGreater(result.damage_by_source["holy_shield"], 0)
         self.assertEqual(result.damage_by_source.get("shield_spike", 0), 0)
         self.assertAlmostEqual(result.taken["other"] + result.taken["blocked"], 750)
