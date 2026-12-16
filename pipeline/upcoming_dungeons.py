@@ -63,8 +63,26 @@ ORDINARY_HP = 0.40
 KIND_TO_PULL = 1.3
 
 
-def load_catalog(path=CATALOG):
-    """{dungeon: [creature]} with id, name, level (middle of Wowhead's range), boss and Wowhead health."""
+def measurements(path, before):
+    """Observed (NPC, level, maximum health) counts available before a held-out session, or all counts for live use."""
+    out = {}
+    if not path.exists():
+        return out
+    for line in path.read_text(encoding="utf-8").splitlines():
+        if not line or line.startswith("#"):
+            continue
+        session, zone, npc, level, hp, count, *alternate = line.split("|")
+        if before and session >= before:
+            continue
+        pairs = out.setdefault((int(zone), int(npc)), {})
+        pair = int(alternate[0] if alternate else npc), int(level), int(hp)
+        pairs[pair] = pairs.get(pair, 0) + int(count)
+    return out
+
+
+def load_catalog(path=CATALOG, *, before=None):
+    """Use the most frequent measured level and health pair, else the midpoint of the Forever catalog range."""
+    observed = measurements(Path(path).with_name("dungeon_observations.txt"), before)
     out = {}
     for line in Path(path).read_text(encoding="utf-8").splitlines():
         if not line or line.startswith("#") or line.startswith("zone|"):
@@ -76,6 +94,11 @@ def load_catalog(path=CATALOG):
         out.setdefault(dungeon, []).append(dict(
             id=int(npc), name=name, level=round((int(low) + int(high)) / 2), elite=int(cls) >= 1,
             boss=boss == "1" or name in BOSS_NAMES, hp=int(hp) if hp else None))
+        pairs = observed.get((int(zone), int(npc)))
+        if pairs:
+            creature = out[dungeon][-1]
+            _, creature["level"], creature["measured_hp"] = max(pairs, key=pairs.get)
+            creature["samples"] = [(*key, count) for key, count in pairs.items()]
     return out
 
 
@@ -120,6 +143,8 @@ def health(creature, kinds, fit, enemy=None, hp_scale=1.0):
     level by the curve's slope), Wowhead's
     times the measured ratio, or the recorded enemy it replaces grown by the level curve's slope. The curve itself is
     fit on outdoor enemies too and gives dungeon elites about two thirds of their health, so only its slope is used."""
+    if creature.get("measured_hp"):
+        return creature["measured_hp"]
     kind = (kinds or {}).get("kinds", {}).get(str(creature["id"]))
     if kind and kind.get("hp"):
         seen = sum(kind["levels"]) / 2 if kind.get("levels") else creature["level"]
@@ -199,6 +224,9 @@ def project_enemy(enemy, creature, kinds, fit, change=(1.0, 1.0)):
                other=_scaled(enemy.get("other", ()), grow), damage=enemy.get("damage", 0) * swing,
                peak=enemy.get("peak", 0) * swing, dual_wield=bool(profile and profile.get("dual_wield")),
                projected=True)
+    if creature["id"] != enemy.get("id"):
+        # A projected hit retains the template timing and scaled amount, not the original creature's ability.
+        out["spells"] = {}
     if kinds:
         out["kind"] = dict(hit=hit, speed=profile["speed"] if profile else kinds["speed"],
                            swing_school=profile.get("swing_school", 1) if profile else 1,
@@ -237,6 +265,9 @@ def project(dungeon, creatures, rows, kinds, fit):
     big = [c for c in trash if typical_hp and c["hp"] and c["hp"] > 2 * typical_hp]
     trash = [c for c in trash if c not in big]
     bosses = [c for c in creatures if c["boss"]] + big
+    # Both Alcaz kills recorded Reveal Form on Blazeroar (255702), with no separate Zarla Ober (255707).
+    if any(c["id"] == 255702 and c.get("samples") for c in bosses):
+        bosses = [c for c in bosses if c["id"] != 255707]
     if not trash:
         return None
     typical = median(c["level"] for c in trash)
@@ -268,6 +299,11 @@ def project(dungeon, creatures, rows, kinds, fit):
         enemies = []
         for e in row["enemies"]:
             creature, change = pick(e)
+            samples = creature.get("samples")
+            if samples:
+                # Draw the level and health together. A level 48 Jailer never had the level 49 health.
+                npc, level, hp, _ = rng.choices(samples, weights=[s[3] for s in samples])[0]
+                creature = dict(creature, id=npc, level=level, measured_hp=hp)
             enemies.append(project_enemy(e, creature, kinds, fit, change))
         levels = [e["level"] for e in enemies] or [row["level"]]
         raws = [e["raw"] for e in enemies if e.get("raw")]

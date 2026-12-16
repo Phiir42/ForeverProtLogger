@@ -15,6 +15,9 @@
 
 - The Consecration report shows kill time for event plans and damage relative to Speed for single simulations.
 
+- Alcaz projections use measured creature levels and health after the first recorded visit. Enemy profiles
+  show each observed level and health pair and all incoming damage abilities.
+
 ## 0.5.123: Thirty snapshots, no mana recorder
 
 ### Changed

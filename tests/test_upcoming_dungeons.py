@@ -41,6 +41,33 @@ CATALOG = {
 
 
 class Catalog(unittest.TestCase):
+    def test_alcaz_health_is_in_combat_units_and_unavailable_to_its_own_holdout(self):
+        def alcaz(before=None):
+            return {c["id"]: c for c in up.load_catalog(before=before)["Alcaz Prison"]}
+        prior = alcaz("2026-12-15T19:44:04")
+        self.assertEqual(prior[255702]["level"], 52)
+        self.assertFalse(any("samples" in c for c in prior.values()))
+        current = alcaz()
+        self.assertEqual(sum(n for c in current.values() for _, _, _, n in c.get("samples", [])), 200)
+        self.assertIn((271784, 48, 8311, 3), current[255377]["samples"])
+        boss = current[255702]
+        self.assertEqual(boss["level"], 53)
+        template = dict(enemy(), spells={"Unrelated ability": 1})
+        projected = up.project_enemy(template, boss, KINDS, up.hp_fit(up.load_catalog(), KINDS))
+        self.assertEqual(projected["spells"], {})
+        self.assertEqual(template["spells"], {"Unrelated ability": 1})
+        self.assertAlmostEqual(projected["hp"], 33170)
+        self.assertTrue(enemy_health.reproducible(dict(enemies=[projected], roster=[projected])))
+
+    def test_alcaz_reveal_form_does_not_add_another_boss_to_the_rotation(self):
+        catalog = up.load_catalog()
+        boss = row(profile="Boss", enemies=[enemy(name="Boss")])
+        projected = up.project("Alcaz Prison", catalog["Alcaz Prison"], [("s", boss)] * 10,
+                               KINDS, up.hp_fit(catalog, KINDS))
+        names = [r["profile"] for r in projected["rows"]]
+        self.assertNotIn("Zarla Ober", names)
+        self.assertEqual(names.count("Blazeroar"), 2)
+
     def test_reads_the_shipped_list(self):
         catalog = up.load_catalog()
         self.assertIn("Maraudon", catalog)
