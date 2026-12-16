@@ -12,7 +12,7 @@ against the mean of the same ability's hits at the same base figure without it, 
 those hits. Partial resists, blocks and absorbs are added back first. Hits on a mob under another aura listed in
 constants.yaml (target_effects) are left out of both sides, so a listed effect doesn't show up as another aura's.
 White swings are left out: their base comes before armor. Auras are followed as the export follows them
-(fpl_export.TargetAuras), so a killing blow counts under the auras the log removed just before it.
+(fpl_logs.TargetAuras), so a killing blow counts under the auras the log removed just before it.
 
 A listed aura is marked "listed" and printed whatever its sample, so its value can be checked. An unlisted aura with
 a ratio well away from 1 is a candidate for the list. The standard error treats hits as independent, but hits in one
@@ -29,9 +29,12 @@ import collections
 import math
 import sys
 
-import fpl_export as fe
-import parse_combatlog as pc
+import fpl_common
 
+import fpl_logs
+
+import fpl_sv
+import combatlog_lines
 HIT_EVENTS = ("SPELL_DAMAGE", "SPELL_PERIODIC_DAMAGE", "DAMAGE_SHIELD", "RANGE_DAMAGE")
 PHYSICAL = 1
 MIN_LOG_SD = 0.01       # the least spread of log(damage / base) a set of hits is taken to have (whole-number damage)
@@ -42,17 +45,17 @@ def collect(paths, me, t_from, t_to, by_name=False):
     An aura key is (spell id, name), or (name, name) with by_name."""
     hits = []
     for path in paths:
-        tgt = fe.TargetAuras()
+        tgt = fpl_logs.TargetAuras()
         stats = dict(bad_lines=0, events=collections.Counter(), unexpected_layout=collections.Counter())
-        for e in pc.iter_events(path, stats):
+        for e in combatlog_lines.iter_events(path, stats):
             if tgt.update(e):
                 continue
-            if e.src != me or e.ev not in HIT_EVENTS or not e.dst or not pc.is_hostile_npc(e.dst, e.dst_flags):
+            if e.src != me or e.ev not in HIT_EVENTS or not e.dst or not combatlog_lines.is_hostile_npc(e.dst, e.dst_flags):
                 continue
             t = e.ts.timestamp()
             if t < t_from or t > t_to:
                 continue
-            d = pc.damage_fields(e.sfx)
+            d = combatlog_lines.damage_fields(e.sfx)
             if d["crit"] or not d["base"] or (d["school"] == PHYSICAL and e.ev != "DAMAGE_SHIELD"):
                 continue
             full = (d["amount"] or 0) + (d["resisted"] or 0) + (d["blocked"] or 0) + (d["absorbed"] or 0)
@@ -119,7 +122,7 @@ def survey(hits, listed, min_hits):
 
 def listed_lookup(consts, by_name):
     """listed(key) for survey(): the listed auras of constants.yaml's target_effects, by spell ID and by name."""
-    cfg = fe.target_effects_config(consts)
+    cfg = fpl_logs.target_effects_config(consts)
     te = consts.get("target_effects") or {}
     mult_by_id = {int(k): v.get("multiplier") or 0 for k, v in (te.get("auras") or {}).items()}
     mult_by_name = {cfg["ids"][k]: m for k, m in mult_by_id.items() if cfg["ids"].get(k)}
@@ -158,16 +161,16 @@ def main(argv=None):
     ap.add_argument("--limit", type=int, default=40, help="rows to print (0 = all; 40)")
     ap.add_argument("--constants", help=argparse.SUPPRESS)
     args = ap.parse_args(argv)
-    consts = fe.load_constants(args.constants)
-    t_from = fe.epoch_of(args.since) if args.since else 0.0
-    t_to = fe.epoch_of(args.until) if args.until else 4.0e9
+    consts = fpl_common.load_constants(args.constants)
+    t_from = fpl_sv.epoch_of(args.since) if args.since else 0.0
+    t_to = fpl_sv.epoch_of(args.until) if args.until else 4.0e9
     try:
         if t_from is None or t_to is None:
-            raise fe.Stop("--since and --until take a local time such as 2026-12-06T20:00")
-        paths = fe.find_logs(consts, args.logs, t_from, t_to)
+            raise fpl_common.Stop("--since and --until take a local time such as 2026-12-06T20:00")
+        paths = fpl_logs.find_logs(consts, args.logs, t_from, t_to)
         if not paths:
-            raise fe.Stop("no combat log covers that window")
-    except fe.Stop as e:
+            raise fpl_common.Stop("no combat log covers that window")
+    except fpl_common.Stop as e:
         print(f"target_effects: {e}", file=sys.stderr)
         return 2
     hits = collect(paths, consts["character"]["guid"], t_from, t_to, args.by_name)

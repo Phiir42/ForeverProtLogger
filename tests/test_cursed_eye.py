@@ -5,7 +5,8 @@ from test_model_modes import inputs_file, m
 import model_modes as mm
 import rotation_calibration
 from test_parse_combatlog import LogTest, MINI_LOG
-from build_item_scores import encounter_inputs, fe
+from build_item_scores import encounter_inputs
+import fpl_common
 
 
 class EyeTargets(LogTest):
@@ -20,7 +21,7 @@ class EyeTargets(LogTest):
         _, pulls = self.parse(lines)
         self.assertEqual(pulls[0]["eye_hits"], dict(total=3, murloc=2))
         group = [(dict(start_mana=1., length=20), pulls[0])]
-        self.assertAlmostEqual(encounter_inputs(group, fe.load_constants())[0]["MURLOC_SHARE"], 2/3)
+        self.assertAlmostEqual(encounter_inputs(group, fpl_common.load_constants())[0]["MURLOC_SHARE"], 2/3)
 
 
 class Eye(unittest.TestCase):

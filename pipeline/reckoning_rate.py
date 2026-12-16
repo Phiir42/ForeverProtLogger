@@ -27,8 +27,9 @@ import math
 import os
 import sys
 
-import parse_combatlog as pc
+import combatant_info
 
+import combatlog_lines
 LOCKOUT_S = 1.5
 RECKONING_NODE = 105627
 HIT_EVENTS = ("SWING_DAMAGE", "SPELL_DAMAGE", "RANGE_DAMAGE")
@@ -43,14 +44,14 @@ def name_of(full):
 def taken(e):
     """'crit', 'block', 'absorb' or None for a hostile attack that reached you."""
     if e.ev in HIT_EVENTS:
-        d = pc.damage_fields(e.sfx)
+        d = combatlog_lines.damage_fields(e.sfx)
         return "crit" if d["crit"] else "block" if d["blocked"] else None
     if e.ev in MISS_EVENTS:
         miss = e.sfx[0] if e.sfx else None
         if miss == "BLOCK":
             return "block"
         if miss == "ABSORB":
-            return "crit" if pc.miss_fields(e.sfx).get("crit") else "absorb"
+            return "crit" if combatlog_lines.miss_fields(e.sfx).get("crit") else "absorb"
     return None
 
 
@@ -64,12 +65,12 @@ def measure(path, player, window=0.06):
     pending = []                                # [time, kind, credited] of recent qualifying hits
     last_block_proc = -1e9
     first = None
-    for e in pc.iter_events(path, stats):
+    for e in combatlog_lines.iter_events(path, stats):
         if first is None:
             first = e.ts
         if e.ev == "COMBATANT_INFO":
             try:
-                info = pc.parse_combatant_info(e.raw)
+                info = combatant_info.parse_combatant_info(e.raw)
             except ValueError:
                 continue
             if me is not None and info["guid"] != me:
@@ -100,7 +101,7 @@ def measure(path, player, window=0.06):
             if pick[1] in ("block", "absorb"):       # a proc after a full absorb was most likely a block
                 last_block_proc = pick[0]
             continue
-        if not pc.is_hostile_npc(e.src, e.src_flags):
+        if not combatlog_lines.is_hostile_npc(e.src, e.src_flags):
             continue
         kind = taken(e)
         if kind is None:
@@ -153,7 +154,7 @@ def main(argv=None):
     args = ap.parse_args(argv)
     paths = args.logs
     if not paths:
-        folder = pc.read_constants()["paths"]["combat_logs_dir"]
+        folder = combatlog_lines.read_constants()["paths"]["combat_logs_dir"]
         paths = sorted(glob.glob(os.path.join(folder, "WoWCombatLog-*.txt")))
     since = dt.date.fromisoformat(args.since) if args.since else None
     total = collections.defaultdict(collections.Counter)

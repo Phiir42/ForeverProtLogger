@@ -341,13 +341,13 @@ class RotationComparison(unittest.TestCase):
     def test_real_zulfarrak_rotation_comparison_when_local_exports_exist(self):
         current = ROOT / "inputs" / "fpl_rotation_level48_zulfarrak.json"
         reference = ROOT / "inputs" / "fpl_inputs_zulfarrak_2026-12-09.json"
-        c = rr.gear.fe.load_constants()
+        c = rr.gear.fpl_common.load_constants()
         if not (current.is_file() and reference.is_file()):
             self.skipTest("Local Zul'Farrak exports required")
         with current.open(encoding="utf-8") as fp, reference.open(encoding="utf-8") as other:
             data, ref = json.load(fp), json.load(other)
         wanted = [data["snapshot"], ref["snapshot"]]
-        db = local_data.matching_save(local_data.recording_paths(c), wanted, c["character"]["guid"], rr.gear.fe.load_sv)
+        db = local_data.matching_save(local_data.recording_paths(c), wanted, c["character"]["guid"], rr.gear.fpl_sv.load_sv)
         if db is None:
             self.skipTest("No local save has both complete Zul'Farrak snapshots with matching hashes and character")
         result = rr.analyze(data, db, c, None, 16, 0.5, ref)

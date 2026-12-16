@@ -67,14 +67,15 @@ class UseEffects(unittest.TestCase):
         self.assertAlmostEqual(r["swaps"]["none"]["value"], 0)
 
     def test_one_use_per_cooldown_of_dungeon_time(self):
+        # A cooldown under item_effects' long_use_s (5 min) is used on cooldown, spread over the pulls.
         a = dict(PULL_INTERVAL=60.0, T_PULL=40.0)
-        satchel = dict(name="Satchel", use_effect=dict(cooldown_s=600, heal=80, mana=188))
+        satchel = dict(name="Satchel", use_effect=dict(cooldown_s=240, heal=80, mana=188))
         got = mm.use_effect_stats(satchel, a)
-        self.assertAlmostEqual(got["Use healing per pull"], 80 * 0.1)
-        self.assertAlmostEqual(got["Use mana per pull"], 188 * 0.1)
+        self.assertAlmostEqual(got["Use healing per pull"], 80 * 0.25)
+        self.assertAlmostEqual(got["Use mana per pull"], 188 * 0.25)
         self.assertAlmostEqual(mm.use_effect_stats(satchel, dict(a, PULL_INTERVAL=900.0))["Use healing per pull"], 80)
         self.assertEqual(mm.use_effect_stats(dict(name="Plain"), a), {})
-        self.assertIn("ready in 10% of pulls", mm.use_effect_text(satchel, a))
+        self.assertIn("ready in 25% of pulls", mm.use_effect_text(satchel, a))
 
     def test_a_use_per_pull_is_worth_more_in_a_short_pull(self):
         # The same amount per pull: a 10 s pull gets it in a quarter of the time a 40 s pull does.
@@ -556,19 +557,21 @@ class RealInputs(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         try:
-            import fpl_export as fe
+            import fpl_common
+            import fpl_export
+            import fpl_sv
         except ImportError as e:
             raise unittest.SkipTest(f"can't import fpl_export: {e}")
-        sv = local_data.saved_variables(fe.load_constants())
+        sv = local_data.saved_variables(fpl_common.load_constants())
         if not os.path.isfile(sv):
             raise unittest.SkipTest("the game's SavedVariables aren't on this machine")
-        lost = local_data.slimmed(fe.load_sv(sv), [9])
+        lost = local_data.slimmed(fpl_sv.load_sv(sv), [9])
         if lost:
             raise unittest.SkipTest(local_data.skip_message(lost))
         folder = cls.enterClassContext(tempfile.TemporaryDirectory())
         cls.path = os.path.join(folder, "zf.json")
         with contextlib.redirect_stdout(io.StringIO()):
-            code = fe.main(["--sv", sv, "--snapshot", "9", "--since", "2026-12-09T02:04",
+            code = fpl_export.main(["--sv", sv, "--snapshot", "9", "--since", "2026-12-09T02:04",
                             "--until", "2026-12-09T02:30", "--out", cls.path, "--bootstrap", "2", "--no-diff"])
         if code not in (0, None) or not os.path.exists(cls.path):
             raise unittest.SkipTest("the Zul'Farrak export didn't run here")

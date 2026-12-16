@@ -18,7 +18,8 @@ import sys
 from pathlib import Path
 
 import _paths  # noqa: F401
-import fpl_export as fe
+import fpl_build
+import fpl_sv
 import fpl_refresh as fr
 
 
@@ -36,8 +37,8 @@ def export_runs(sv_paths, out_dir, force=False, out=sys.stdout):
     out_dir.mkdir(parents=True, exist_ok=True)
     seen, results = set(), []
     for sv in sv_paths:
-        db = fe.load_sv(str(sv))
-        snaps = fe.snapshots(db)
+        db = fpl_sv.load_sv(str(sv))
+        snaps = fpl_sv.snapshots(db)
         for run in sorted(fr.runs(db), key=lambda r: r["since"]):
             stem = fr.slug(run)
             if stem in seen:
@@ -51,12 +52,12 @@ def export_runs(sv_paths, out_dir, force=False, out=sys.stdout):
             if path.exists() and not force:
                 results.append((path.name, "kept"))
                 continue
-            args = ["--sv", str(sv), "--snapshot", str(sheet["id"]), "--restored", "--since", fr.local(run["since"], -1),
-                    "--until", fr.local(run["until"], 1), "--instance", run["instance"], "--no-diff",
-                    "--out", str(path)]
+            args = fpl_build.options(sv=str(sv), snapshot=sheet["id"], restored=True, since=fr.local(run["since"], -1),
+                                     until=fr.local(run["until"], 1), instance=run["instance"], no_diff=True,
+                                     out=str(path))
             printed, errors = io.StringIO(), io.StringIO()
             with contextlib.redirect_stdout(printed), contextlib.redirect_stderr(errors):
-                code = fe.main(args)
+                code = fpl_build.run(args)
             pulls = next((ln.strip() for ln in printed.getvalue().splitlines() if ln.startswith("pulls:")), "")
             results.append((path.name, pulls.rsplit(": ", 1)[-1] if code == 0 else errors.getvalue().strip()))
     for name, outcome in results:

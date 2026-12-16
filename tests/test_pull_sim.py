@@ -845,7 +845,7 @@ class RecordedPull(unittest.TestCase):
         item = dict(slot=16, item_id=123, name="Sword", stats={}, equip_loc="INVTYPE_WEAPON",
                     tooltip=[dict(l="Sword"), dict(l="25 - 47 Damage", r="Speed 1.90")])
         sheet = dict(header=dict(level=50), stats=dict(UnitAttackPower=[420, 140, 0]), equipped=[item])
-        cfg = report.fe.load_constants()
+        cfg = report.fpl_common.load_constants()
         prior = report.historical_weapon(base, sheet, cfg)
         self.assertEqual(prior.char["W_SPEED"], 1.9)
         self.assertEqual(prior.char["W_MIN"], 25 + 57)
@@ -1180,13 +1180,13 @@ class FromAnExport(unittest.TestCase):
 
     def test_real_zulfarrak_pulls_when_local_exports_and_logs_exist(self):
         export = ROOT / "inputs" / "fpl_inputs_zulfarrak_2026-12-09.json"
-        c = report.fe.load_constants()
+        c = report.fpl_common.load_constants()
         sv = Path(local_data.saved_variables(c))
         log = Path(c["paths"]["combat_logs_dir"]) / "WoWCombatLog-120826_223605.txt"
         if not (export.is_file() and sv.is_file() and log.is_file()):
             self.skipTest("Local Zul'Farrak export, SavedVariables and combat log required")
         data = report.model_modes.load_inputs(export)
-        result = report.validate(data, report.fe.load_sv(sv), c, [str(log)], runs=60)
+        result = report.validate(data, report.fpl_sv.load_sv(sv), c, [str(log)], runs=60)
         summary = result["summary"]
         self.assertEqual(summary["Modeled threat"]["pulls"], 17)
         self.assertLess(abs(summary["Modeled threat"]["bias"]), 0.03)

@@ -16,6 +16,63 @@
 
 - `live_encounters.select` and `tied` no longer keep an incumbent order that is short of the safe rows on survival
   when it is also more than the tolerance behind on net threat (`survival_only_reversal`).
+## 0.5.117: Biome item effects and every read line counted in game
+
+Items whose effect changes by area type now count it by the table's zone. `config/biomes.yaml` lists the biomes of
+98 zones and dungeons from Wowhead Forever's Biomes Overview Guide (patch 1.60.1); `model/biomes.py` reads it. A line
+"This effect is doubled/tripled in <biome> areas" counts that multiple where the encounter's zone has the biome and
+its base value elsewhere (`zone_bonus`, `zone_mult`); "... in <biome> areas" counts only there (`zone_only`). Profiles
+carry their zone (`ZONE`, from `recordings.encounter_inputs`), and the table carries `biomes` for ItemEstimate.lua,
+which applies the same rule and notes when a bonus does not apply. `fpl_items.equip_stats` leaves biome lines to
+`item_effects`, so the stat token is not counted as well.
+
+Every candidate-list effect line the model reads now has a per-profile value in the table (`line_values`,
+`model/line_values.py`); ItemEstimate.lua uses it for a line it cannot read itself, so such lines no longer show as
+"Not counted". The item channel values now include Incoming damage (%), Enemy armor and Health.
+`tests/test_effect_lines.py` fails when a candidate-list line has no rule or reason, or reads into a stat with no
+weight; one shorthand line remains listed (Dragonscale Breastplate). Charm resistance is now named as no fight value.
+
+## 2026-12-16: Log parser separate from its command line
+
+### Changed
+
+- `parse_combatlog.py` holds only its command line. Reading log lines (event sets, advanced block positions,
+  `iter_events`, `log_num`, `damage_fields`, `miss_fields` and the rest) moved to `pipeline/combatlog_lines.py`,
+  and `Parser` to `pipeline/combatlog_pulls.py`. Modules import those, `combatant_info` and `combat_summary` directly.
+- `Parser.run`, `Parser.collect`, `fpl_logvalues.log_values` and `item_effects.parse` are split into helpers.
+  The tooltip outcome patterns moved to `model/effect_text.py` (`outcomes`). The Maraudon snapshot 216 export is
+  identical before and after, and `item_effects.parse` gives the same records for all 426 tooltip lines in the
+  local inputs.
+
+## 2026-12-16: Export builder separate from its command line
+
+### Changed
+
+- `fpl_export.py` holds only its command line. The export's builder, `run()` and `options()` (the command line's
+  defaults for a caller in the same process, used by `replay_exports`) moved to `pipeline/fpl_build.py`. Modules
+  that read names through `fpl_export` import the `fpl_*` module that defines them. The Maraudon snapshot 216
+  export is identical before and after.
+
+### Added
+
+- `tests/test_import_graph.py` fails when a script (a module with a `__main__` block) not in `SHARED_SCRIPTS` is
+  imported by another module, and when a listed one no longer is.
+
+## 0.5.116: Long trinket uses saved for bosses
+
+A use effect with a cooldown of 5 minutes or more (`item_effects.DEFAULTS["long_use_s"]`, 300 s) now counts as
+ready once per pull on boss profiles and as nothing on the pack bands (1 attacker, 2-4, 5+), since such uses are
+saved for bosses. Shorter cooldowns keep the spread rule, min(1, pull interval / cooldown). This applies to stat
+uses, damage and healing uses, and fear immunity, in `build_item_scores` (profile flag `BOSS_PROFILE`, rate key
+`boss`) and in ItemEstimate.lua for items outside the table. When to use it within a run is left to a future
+whole-dungeon simulation.
+
+## 0.5.115: One aura before a pull
+
+Out of combat the aura advice no longer follows the targeted enemy or the last pull's size. The aura you run stays
+while any pack band's event simulator pick is that aura; with none running, or one no band picks, the addon suggests
+the pick with the most recorded pulls, Retribution on equal counts (`prePullAura` in RotationBuffs.lua). Inside a
+pull each band's pick still applies. Evidence: docs/parser-validation.md, "Pre-pull aura".
 ## 2026-12-16: No local data read in model/
 
 ### Changed

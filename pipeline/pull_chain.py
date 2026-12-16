@@ -2,7 +2,7 @@
 from dataclasses import dataclass
 
 from rotation_search import GROUND, replay
-from fpl_export import epoch_of
+from fpl_sv import epoch_of
 
 
 @dataclass

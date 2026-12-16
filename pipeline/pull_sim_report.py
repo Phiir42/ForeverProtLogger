@@ -31,7 +31,9 @@ from itertools import accumulate
 from pathlib import Path
 
 import _paths  # noqa: F401  (model/ on the import path)
-import fpl_export as fe
+import fpl_common
+import fpl_items
+import fpl_sv
 import model_modes
 from generated import lua, write_atomic
 import recordings
@@ -112,9 +114,9 @@ def defensive_spells(book):
 
 def crusader_ranks(snapshot):
     """Read the seal's attack power separately from its Judgement's Holy bonus."""
-    for spell in fe.as_list((snapshot.get("spellbook") or {}).get("spells")):
+    for spell in fpl_sv.as_list((snapshot.get("spellbook") or {}).get("spells")):
         if isinstance(spell, dict) and spell.get("name") == CRUSADER and spell.get("spell_id"):
-            match = re.search(r"granting (\d+) melee attack power", fe.spell_text(spell) or "")
+            match = re.search(r"granting (\d+) melee attack power", fpl_items.spell_text(spell) or "")
             if match:
                 yield spell["spell_id"], int(match[1])
 
@@ -537,11 +539,11 @@ def prepared_pulls(ch, data, db, consts, paths, formulas=True, *, damage_tail=0,
     what happened. Without it every pull uses the character sheet `ch`, which is what advice for the current
     character needs. historical_build checks the preceding snapshot for Krol'dok bonuses and Iron Creed."""
     matched = recordings.match_recordings(data, consts, paths)
-    snaps = fe.snapshots(db)
+    snaps = fpl_sv.snapshots(db)
     by_id = {s["id"]: s for s in snaps} if historical_build else {}
     traces = observations.extract_timelines(matched, consts, paths, spellbook_snapshots=[*snaps, ch.snap],
                                             damage_tail=damage_tail)
-    addons = {p["id"]: p for p in fe.recorded_pulls(db)}
+    addons = {p["id"]: p for p in fpl_sv.recorded_pulls(db)}
     own_mp5 = model_modes.merged(ch.model, data, "buff_independent")[0]["CHAR"]["MP5"]
     offsets = (data.get("checks") or {}).get("log_attack_power_offset") or {}
     out = []
@@ -587,11 +589,11 @@ def prepared_pulls(ch, data, db, consts, paths, formulas=True, *, damage_tail=0,
             encounter = replace(encounter, replay_to_end=True)
             if "weapon_snapshot" in row:
                 row["weapon_range"] = weapon_range(base.char, setup.char["AP"], consts["conversions"]["AP_PER_DPS"])
-            when = fe.epoch_of(saved["start"])
+            when = fpl_sv.epoch_of(saved["start"])
             if addon_pulls and len(addon_pulls) == len(saved["addon_ids"]):
                 last = max(addon_pulls, key=lambda p: p["start"])
                 row["combat_exit"] = replay_mana.at_exit(trace, last, when, setup.char["MANA"])
-            sheet = fe.snapshot_at(snaps, when)
+            sheet = fpl_sv.snapshot_at(snaps, when)
             if formulas and len(addon_pulls) == len(saved["addon_ids"]):
                 # the recorded sheet holds the export snapshot's buffs; a buff-independent one has none to take off
                 on_sheet = (data.get("buffs") or {}).get("removed") if getattr(ch, "which", None) == "recorded" else None
@@ -816,7 +818,7 @@ def main():
     ap.add_argument("--validate", action="store_true", help="replay the export's recorded pulls against the log")
     ap.add_argument("--swing-check", action="store_true", help="also replay with recorded enemy outcomes in --validate")
     ap.add_argument("--weapon-check", action="store_true", help="also replay without using observed white hit sizes")
-    ap.add_argument("--history", type=Path, default=Path(fe.REPO) / "inputs/auto/dungeon-history.json",
+    ap.add_argument("--history", type=Path, default=Path(fpl_common.REPO) / "inputs/auto/dungeon-history.json",
                     help="dungeon history for identifying dual wielders in validation")
     ap.add_argument("--advise", action="store_true",
                     help="play the recorded pulls with every priority order and pick one per encounter group")
@@ -843,9 +845,9 @@ def main():
         ap.error("--swing-check requires --validate")
     if args.weapon_check and not args.validate:
         ap.error("--weapon-check requires --validate")
-    consts = fe.load_constants()
+    consts = fpl_common.load_constants()
     data = model_modes.load_inputs(args.inputs)
-    db = fe.load_sv(args.sv or data.get("saved_variables") or consts["paths"]["saved_variables"])
+    db = fpl_sv.load_sv(args.sv or data.get("saved_variables") or consts["paths"]["saved_variables"])
     overrides = theory.parse_overrides(args.set)
     if args.level is not None:
         overrides["LEVEL"] = args.level
@@ -869,7 +871,7 @@ def main():
             result = describe(ch, args.mob_level, args.mobs, args.length, args.start_mana, args.armor, formulas,
                               args.runs or 100, args.seed)
             lines = description_lines(result)
-    except (ValueError, OSError, fe.Stop) as exc:
+    except (ValueError, OSError, fpl_common.Stop) as exc:
         ap.exit(2, f"Cannot simulate: {exc}\n")
     text = "\n".join(lines) + "\n"
     if args.report:

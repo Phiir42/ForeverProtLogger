@@ -9,7 +9,8 @@ import rotation_cumulative as history
 import pull_sim as ps
 import pull_sim_report as replay
 import rotation_theory as rt
-import fpl_export as fe
+import fpl_common
+import fpl_sv
 import model_modes
 
 
@@ -180,9 +181,9 @@ def main():
     args = p.parse_args()
     if args.runs <= 0 or args.seed < 0 or not 0 <= args.rival_tps < float("inf"):
         p.error("Use positive runs and finite nonnegative rival threat")
-    cfg = fe.load_constants()
+    cfg = fpl_common.load_constants()
     data = model_modes.load_inputs(args.inputs)
-    db = fe.load_sv(data.get("saved_variables") or cfg["paths"]["saved_variables"])
+    db = fpl_sv.load_sv(data.get("saved_variables") or cfg["paths"]["saved_variables"])
     ch = rt.Character(data, db, cfg)
     sessions = history.planning_sessions(args.history, cfg["character"]["guid"])
     try:

@@ -18,9 +18,12 @@ from test_parse_combatlog import MINI_LOG
 ROOT = Path(ADDON_DIR).parents[1]
 import checkout_paths  # noqa: F401  (pipeline/ and model/ on the import path)
 import build_item_scores as scores
+import fpl_common
+import fpl_items
+import fpl_logs
+import fpl_sv
 
-fe = scores.fe
-CONSTS = fe.load_constants()
+CONSTS = fpl_common.load_constants()
 
 
 LIVE_CHARACTER = """
@@ -107,7 +110,7 @@ class ScorePipeline(unittest.TestCase):
                 stats[node["node_id"]] = dict(currentRank=node["rank"], activeEntry={"entryID": node["entry_id"]})
         game.G.scoreFixture = game.to_lua(dict(
             links={i["slot"]: i["link"] for i in snap["equipped"]},
-            guid=snap["header"]["guid"], level=fe.level_of(snap), config=talents["config_id"],
+            guid=snap["header"]["guid"], level=fpl_sv.level_of(snap), config=talents["config_id"],
             nodes=stats, ids=list(stats),
         ))
         game.lua.execute(LIVE_CHARACTER)
@@ -117,7 +120,7 @@ class ScorePipeline(unittest.TestCase):
         root = self.addon.parent
         log = root / "WoWCombatLog-120626_202402.txt"
         log.write_text("\n".join(MINI_LOG) + "\n", encoding="utf-8")
-        pulls, _ = fe.parse_logs([str(log)], CONSTS)
+        pulls, _ = fpl_logs.parse_logs([str(log)], CONSTS)
         old = synthetic_item(300001, "Old Drape", "INVTYPE_CLOAK", 12, slot=15, enchant=247)
         new = synthetic_item(300002, "New Drape", "INVTYPE_CLOAK", 25)
         chest = synthetic_item(300003, "Worn Chest", "INVTYPE_CHEST", 15, slot=5, set_id=777777)
@@ -129,7 +132,7 @@ class ScorePipeline(unittest.TestCase):
         sv = root / "SavedVariables.lua"
         db = dict(snapshots=[snap])
         sv.write_text("ForeverProtLoggerDB = " + scores.lua(db), encoding="utf-8")
-        items = fe.items_section(db, snap, CONSTS, {})
+        items = fpl_items.items_section(db, snap, CONSTS, {})
         export = inputs_file(
             snapshot=dict(id=snap["id"], date=snap["date"], hash=snap["hash"], level=48),
             items=items, selection=dict(pull_levels=[47]),
@@ -209,15 +212,15 @@ class ScorePipeline(unittest.TestCase):
         sv = Path(local_data.saved_variables(CONSTS))
         if not sv.is_file():
             self.skipTest("the recorded SavedVariables are unavailable")
-        db = fe.load_sv(sv)
-        snap = next((s for s in fe.snapshots(db) if s["id"] == 9 and s["date"] == "2026-12-09 02:49:21"), None)
+        db = fpl_sv.load_sv(sv)
+        snap = next((s for s in fpl_sv.snapshots(db) if s["id"] == 9 and s["date"] == "2026-12-09 02:49:21"), None)
         if not snap:
             self.skipTest("the recorded level-48 character snapshot is unavailable")
         if local_data.slimmed(db, [9]):
             self.skipTest(local_data.skip_message([9]))
-        start = fe.epoch_of("2026-12-09T02:04")
-        end = fe.epoch_of("2026-12-09T02:30")
-        logs = fe.find_logs(CONSTS, None, start, end)
+        start = fpl_sv.epoch_of("2026-12-09T02:04")
+        end = fpl_sv.epoch_of("2026-12-09T02:30")
+        logs = fpl_logs.find_logs(CONSTS, None, start, end)
         if not any("120826_223605" in path for path in logs):
             self.skipTest("the native Zul'Farrak log is unavailable")
         self.python("fpl_export.py", "--sv", sv, "--snapshot", 9, "--since", "2026-12-09T02:04", "--until", "2026-12-09T02:30",

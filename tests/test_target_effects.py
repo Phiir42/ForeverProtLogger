@@ -17,8 +17,9 @@ from unittest import mock
 
 
 import checkout_paths  # noqa: F401  (pipeline/ and model/ on the import path)
-import fpl_export as fe
-import parse_combatlog as pc
+import fpl_common
+import fpl_logs
+import combatlog_lines
 import target_effects as te
 
 ME = "Player-1-0000TEST"
@@ -91,7 +92,7 @@ class Tracking(unittest.TestCase):
         with tempfile.NamedTemporaryFile("w", suffix=".txt", delete=False, encoding="utf-8") as fh:
             fh.write("\n".join(lines) + "\n")
         try:
-            return list(pc.iter_events(fh.name, stats))
+            return list(combatlog_lines.iter_events(fh.name, stats))
         finally:
             os.unlink(fh.name)
 
@@ -99,7 +100,7 @@ class Tracking(unittest.TestCase):
         return self.evs([line])[0]
 
     def test_killing_blow_keeps_the_auras_removed_just_before(self):
-        tgt = fe.TargetAuras()
+        tgt = fpl_logs.TargetAuras()
         for e in self.evs([
                 aura(0.0, OTHER, MOB_A, 20303, "Judgement of the Crusader", kind="DEBUFF"),
                 aura(0.0, OTHER, MOB_B, 20303, "Judgement of the Crusader", kind="DEBUFF"),
@@ -117,7 +118,7 @@ class Tracking(unittest.TestCase):
         self.assertFalse(tgt.update(self.ev(hit(11, MOB_B, *SOF, 28, 28))), "a hit isn't an event the tracker reads")
 
     def test_apply_remove_by_caster_and_id(self):
-        tgt = fe.TargetAuras()
+        tgt = fpl_logs.TargetAuras()
         tgt.update(self.ev(aura(0, OTHER, MOB_A, 7386, "Sunder Armor", kind="DEBUFF")))
         tgt.update(self.ev(aura(0, ME, MOB_A, 7386, "Sunder Armor", kind="DEBUFF")))
         self.assertEqual(tgt.ids(MOB_A), {7386})
@@ -127,7 +128,7 @@ class Tracking(unittest.TestCase):
         self.assertEqual(tgt.ids(MOB_A), set(), "a removal from no known caster takes every copy")
 
     def test_death_restart_and_friendly_units(self):
-        tgt = fe.TargetAuras()
+        tgt = fpl_logs.TargetAuras()
         tgt.update(self.ev(aura(0, MOB_A, MOB_A, 1277424, "Shield Wall")))
         tgt.update(self.ev(died(1, MOB_A)))
         self.assertEqual(tgt.ids(MOB_A), set())
@@ -140,14 +141,14 @@ class Tracking(unittest.TestCase):
         self.assertEqual(tgt.ids(MOB_A), {9128}, "an aura on a mob that isn't hostile yet is tracked")
 
     def test_changed_on_target(self):
-        cfg = fe.target_effects_config(fe.load_constants())
+        cfg = fpl_logs.target_effects_config(fpl_common.load_constants())
         d = lambda amount, base, resisted=0: dict(amount=amount, base=base, resisted=resisted, blocked=0, absorbed=0)
-        self.assertFalse(fe.changed_on_target(d(21, 20), cfg))
-        self.assertTrue(fe.changed_on_target(d(5, 20), cfg))
-        self.assertFalse(fe.changed_on_target(d(20, 28, resisted=7), cfg), "partial resists are added back")
-        self.assertIsNone(fe.changed_on_target(d(28, None), cfg))
-        self.assertFalse(fe.changed_on_target(d(126, 120), cfg), "5% of a large base is rounding's share too")
-        self.assertTrue(fe.changed_on_target(d(132, 120), cfg))
+        self.assertFalse(fpl_logs.changed_on_target(d(21, 20), cfg))
+        self.assertTrue(fpl_logs.changed_on_target(d(5, 20), cfg))
+        self.assertFalse(fpl_logs.changed_on_target(d(20, 28, resisted=7), cfg), "partial resists are added back")
+        self.assertIsNone(fpl_logs.changed_on_target(d(28, None), cfg))
+        self.assertFalse(fpl_logs.changed_on_target(d(126, 120), cfg), "5% of a large base is rounding's share too")
+        self.assertTrue(fpl_logs.changed_on_target(d(132, 120), cfg))
 
 
 def swing(sec, amount, base, event="SWING_DAMAGE"):
@@ -164,14 +165,14 @@ class IronCreedScan(unittest.TestCase):
     """scan_logs marks the swings taken while Iron Creed's aura is up (6 s after a Holy Strike)."""
 
     def taken(self, lines):
-        consts = copy.deepcopy(fe.load_constants())
+        consts = copy.deepcopy(fpl_common.load_constants())
         consts["character"]["guid"] = ME
         with tempfile.TemporaryDirectory() as tmp:
             log = os.path.join(tmp, "WoWCombatLog-121226_205955.txt")
             with open(log, "w", encoding="utf-8", newline="\r\n") as fh:
                 fh.write("\n".join([LOG[0], *lines]) + "\n")
             matched = [dict(log=os.path.basename(log), t_start=0.0, t_end=100.0)]
-            fe.scan_logs([log], matched, consts, [])
+            fpl_logs.scan_logs([log], matched, consts, [])
         return [(row[0], row[-1]) for row in matched[0]["_taken"]]
 
     def pair(self, sec, amount):
@@ -195,7 +196,7 @@ class ScanAndSurvey(unittest.TestCase):
         cls.log = os.path.join(cls.tmp.name, "WoWCombatLog-121226_205955.txt")
         with open(cls.log, "w", encoding="utf-8", newline="\r\n") as fh:
             fh.write("\n".join(LOG) + "\n")
-        cls.consts = copy.deepcopy(fe.load_constants())
+        cls.consts = copy.deepcopy(fpl_common.load_constants())
         cls.consts["character"]["guid"] = ME
 
     @classmethod
@@ -204,7 +205,7 @@ class ScanAndSurvey(unittest.TestCase):
 
     def scan(self):
         matched = [dict(log=os.path.basename(self.log), t_start=0.0, t_end=100.0)]
-        fe.scan_logs([self.log], matched, self.consts, [])
+        fpl_logs.scan_logs([self.log], matched, self.consts, [])
         return matched
 
     def test_scan_leaves_out_hits_changed_on_the_target(self):
@@ -220,7 +221,7 @@ class ScanAndSurvey(unittest.TestCase):
         self.assertEqual(effects["no_base"], 1)
 
     def test_check_and_note(self):
-        chk = fe.target_effects_check(self.scan())
+        chk = fpl_logs.target_effects_check(self.scan())
         self.assertEqual(chk["listed"]["Shield Wall"], dict(hits=2, differ_from_base=2,
                                                             abilities={"Seal of Fury": 1, "Consecration": 1}))
         self.assertEqual(chk["listed"]["Judgement of the Crusader"]["hits"], 2)
@@ -229,7 +230,7 @@ class ScanAndSurvey(unittest.TestCase):
         self.assertIn("2 on mobs under Shield Wall (2 of them away from the log's base)", chk["note"])
         self.assertIn("1 whose damage was away from the log's base on mobs without a listed aura (auras on those "
                       "mobs: Odd Hex 1)", chk["note"])
-        self.assertIsNone(fe.target_effects_check([dict(_target_effects=dict(listed=[], changed=[], no_base=0))])["note"])
+        self.assertIsNone(fpl_logs.target_effects_check([dict(_target_effects=dict(listed=[], changed=[], no_base=0))])["note"])
 
     def test_survey(self):
         hits = te.collect([self.log], ME, 0, 4.0e9)
@@ -251,22 +252,22 @@ class ScanAndSurvey(unittest.TestCase):
         hits = te.collect([self.log], ME, 0, 4.0e9, by_name=True)
         self.assertIn(("Judgement of the Crusader", "Judgement of the Crusader"), {k for *_, ks in hits for k in ks})
         out = io.StringIO()
-        with contextlib.redirect_stdout(out), mock.patch.object(fe, "load_constants", return_value=self.consts):
+        with contextlib.redirect_stdout(out), mock.patch.object(fpl_common, "load_constants", return_value=self.consts):
             code = te.main(["--logs", self.log, "--min-hits", "1"])
         self.assertEqual(code, 0)
         self.assertIn("Shield Wall (1277424)", out.getvalue())
         self.assertIn("listed x0.25", out.getvalue())
 
 
-KROLDOK = os.path.join(fe.load_constants()["paths"]["combat_logs_dir"], "WoWCombatLog-120626_202402.txt")
+KROLDOK = os.path.join(fpl_common.load_constants()["paths"]["combat_logs_dir"], "WoWCombatLog-120626_202402.txt")
 
 
 @unittest.skipUnless(os.path.isfile(KROLDOK), "the 6 December Krol'dok log isn't on this machine")
 class RealKroldok(unittest.TestCase):
     def test_shield_wall_hits_left_out(self):
         matched = [dict(log=os.path.basename(KROLDOK), t_start=0.0, t_end=1e9)]
-        fe.scan_logs([KROLDOK], matched, fe.load_constants(), [])
-        chk = fe.target_effects_check(matched)
+        fpl_logs.scan_logs([KROLDOK], matched, fpl_common.load_constants(), [])
+        chk = fpl_logs.target_effects_check(matched)
         sw = chk["listed"]["Shield Wall"]
         self.assertGreater(sw["hits"], 200)
         self.assertEqual(sw["differ_from_base"], sw["hits"], "every hit under Shield Wall is a quarter of its base")
@@ -274,13 +275,13 @@ class RealKroldok(unittest.TestCase):
                                                     "(killing blows included)")
 
     def test_survey_measures_a_quarter(self):
-        consts = fe.load_constants()
+        consts = fpl_common.load_constants()
         hits = te.collect([KROLDOK], consts["character"]["guid"], 0, 4.0e9)
         row = {r["name"]: r for r in te.survey(hits, te.listed_lookup(consts, False), 20)}["Shield Wall"]
         self.assertAlmostEqual(row["ratio"], 0.25, delta=0.02)
 
 
-STANCES = os.path.join(fe.load_constants()["paths"].get("combat_log_archive") or "",
+STANCES = os.path.join(fpl_common.load_constants()["paths"].get("combat_log_archive") or "",
                        "Archive-WoWCombatLog-111826_203503.txt")
 
 
@@ -288,8 +289,8 @@ STANCES = os.path.join(fe.load_constants()["paths"].get("combat_log_archive") or
 class RealStances(unittest.TestCase):
     def test_stance_hits_left_out(self):
         matched = [dict(log=os.path.basename(STANCES), t_start=0.0, t_end=1e9)]
-        fe.scan_logs([STANCES], matched, fe.load_constants(), [])
-        chk = fe.target_effects_check(matched)
+        fpl_logs.scan_logs([STANCES], matched, fpl_common.load_constants(), [])
+        chk = fpl_logs.target_effects_check(matched)
         self.assertGreater(chk["listed"]["Defensive Stance"]["hits"], 1000, "warrior mobs in Defensive Stance")
         self.assertGreater(chk["listed"]["Berserker Stance"]["hits"], 300, "Caverndeep Reavers in Berserker Stance")
         self.assertEqual(chk["changed"]["hits"], 0)

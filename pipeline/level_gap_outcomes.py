@@ -15,15 +15,16 @@ import math
 import time
 from pathlib import Path
 
-import fpl_export as fe
-import parse_combatlog as pc
+import fpl_common
 
+import fpl_sv
+import combatlog_lines
 KINDS = ("melee", "Holy Strike", "Seal of Fury", "Judgement of Fury")
 
 
 def pull_levels(pulls):
     """Sorted (start, stop, your level) of the recorded pulls, in epoch seconds."""
-    rows = [(p["start"], p["stop"], p["level"]) for p in fe.as_list(pulls)
+    rows = [(p["start"], p["stop"], p["level"]) for p in fpl_sv.as_list(pulls)
             if isinstance(p, dict) and p.get("start") and p.get("stop") and p.get("level")]
     return sorted(rows)
 
@@ -44,10 +45,10 @@ def count(paths, me, windows):
     for path in paths:
         stats = collections.defaultdict(collections.Counter)
         level, pending = {}, []
-        for e in pc.iter_events(str(path), stats):
-            if e.adv and e.adv[pc.A_GUID].startswith("Creature-"):
+        for e in combatlog_lines.iter_events(str(path), stats):
+            if e.adv and e.adv[combatlog_lines.A_GUID].startswith("Creature-"):
                 try:
-                    level[e.adv[pc.A_GUID]] = int(e.adv[pc.A_LEVEL])
+                    level[e.adv[combatlog_lines.A_GUID]] = int(e.adv[combatlog_lines.A_LEVEL])
                 except ValueError:
                     pass
             if e.src == me and e.dst.startswith("Creature-") and e.ev in (
@@ -66,11 +67,11 @@ def count(paths, me, windows):
             c = out[(kind, level[dst] - mine)]
             c["n"] += 1
             if ev.endswith("DAMAGE"):
-                d = pc.damage_fields(sfx)
+                d = combatlog_lines.damage_fields(sfx)
                 c["crit"] += d["crit"]
                 c["glance"] += d["glancing"]
             else:
-                c[pc.miss_fields(sfx)["miss_type"].lower()] += 1
+                c[combatlog_lines.miss_fields(sfx)["miss_type"].lower()] += 1
     return out
 
 
@@ -104,11 +105,11 @@ def main():
     parser.add_argument("--sv", type=Path)
     parser.add_argument("--min-n", type=int, default=40)
     args = parser.parse_args()
-    consts = fe.load_constants()
-    db = fe.load_sv(args.sv or consts["paths"]["saved_variables"])
+    consts = fpl_common.load_constants()
+    db = fpl_sv.load_sv(args.sv or consts["paths"]["saved_variables"])
     me = args.guid
     if not me:
-        guids = {s["header"].get("guid") for s in fe.as_list(db.get("snapshots")) if isinstance(s, dict) and s.get("header")}
+        guids = {s["header"].get("guid") for s in fpl_sv.as_list(db.get("snapshots")) if isinstance(s, dict) and s.get("header")}
         guids.discard(None)
         if len(guids) != 1:
             parser.exit(2, f"Give --guid: the snapshots name {len(guids)} characters\n")

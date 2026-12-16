@@ -10,9 +10,8 @@ import statistics
 
 from fpl_common import Stop, rnd
 from fpl_sv import as_list, lines_of, saved_num, unit_stat
-import parse_combatlog as pc
-
-
+import combatlog_pulls
+import combatlog_lines
 # ---------------------------------------------------------------------------
 # Combat logs
 # ---------------------------------------------------------------------------
@@ -59,7 +58,7 @@ def archived_log_end(path):
                 stamp, sep, event = line.partition(b"  ")
                 if sep and event.strip():
                     try:
-                        return pc.parse_time(stamp.decode("utf-8-sig")).timestamp()
+                        return combatlog_lines.parse_time(stamp.decode("utf-8-sig")).timestamp()
                     except (ValueError, OSError, OverflowError):
                         continue
     return None
@@ -103,7 +102,7 @@ def parse_logs(paths, consts):
     and one parse summary per log."""
     pulls, meta = [], []
     for path in paths:
-        pr = pc.Parser(consts, combatant=True)
+        pr = combatlog_pulls.Parser(consts, combatant=True)
         got = pr.run(path)
         by_index = {p["index"]: p for p in got}
         for encounter in pr.encounters:
@@ -294,8 +293,8 @@ def record_resolve(pull, event, me, spell, max_delay):
     """Count self-heals in the pull and pair each heal with at most one recent melee block."""
     if not pull["t_start"] <= event.t <= pull["t_end"] or event.dst != me:
         return
-    if event.ev in ("SWING_DAMAGE", "SWING_MISSED") and pc.is_hostile_npc(event.src, event.src_flags):
-        blocked = (pc.damage_fields(event.sfx)["blocked"] if event.ev == "SWING_DAMAGE"
+    if event.ev in ("SWING_DAMAGE", "SWING_MISSED") and combatlog_lines.is_hostile_npc(event.src, event.src_flags):
+        blocked = (combatlog_lines.damage_fields(event.sfx)["blocked"] if event.ev == "SWING_DAMAGE"
                    else event.sfx and event.sfx[0] == "BLOCK")
         if blocked:
             pull["_resolve_blocks"].append(event.t)
@@ -303,7 +302,7 @@ def record_resolve(pull, event, me, spell, max_delay):
     if event.ev != "SPELL_HEAL" or event.src != me or event.spell_id != spell or len(event.sfx) < 4:
         return
     amount, _, over, absorb = event.sfx[:4]
-    raw, overheal, absorbed = (0 if v in ("", "nil") else pc.int_or_none(v)
+    raw, overheal, absorbed = (0 if v in ("", "nil") else combatlog_lines.int_or_none(v)
                               for v in (amount, over, absorb))
     if any(value is None or value < 0 for value in (raw, overheal, absorbed)):
         return
@@ -516,7 +515,7 @@ def _my_auras(e, me, enchant_events, weapon_buffs, rf_spell_id, creed_name, cree
     time, returned updated."""
     if (enchant_events is not None and e.ev in {"ENCHANT_APPLIED", "ENCHANT_REMOVED"} and len(e.row) >= 12
             and e.row[9] in weapon_buffs):
-        item_id = pc.int_or_none(e.row[10])
+        item_id = combatlog_lines.int_or_none(e.row[10])
         if item_id is not None:
             enchant_events.append((e.ts.timestamp(), e.ev, item_id, e.row[9]))
     if e.ev == "UNIT_DIED":
@@ -547,7 +546,7 @@ def _light_fury_absorb(row, absorb_name, me):
 def _record_hit(w, e, tgt, te_cfg, sp_now, ap_now):
     """scan_logs for your ability's damage on a hostile NPC: a non-crit hit goes into _hits unless an aura listed in
     target_effects is on the target or the hit differs from its base figure (_target_effects)."""
-    d = pc.damage_fields(e.sfx)
+    d = combatlog_lines.damage_fields(e.sfx)
     if d["crit"] or not d["amount"] or sp_now is None:
         return
     listed = listed_target_auras(tgt, e.dst, te_cfg)
@@ -573,15 +572,15 @@ def _record_taken(w, e, me, segment_start, lvl, rf_observation, creed_until, dam
         return
     key = (segment_start, e.t, e.src, e.dst, tuple(e.sfx))
     if e.ev == "SWING_DAMAGE":
-        d = pc.damage_fields(e.sfx)
+        d = combatlog_lines.damage_fields(e.sfx)
         if d["base"] and d["amount"] > 0 and lvl.get(e.src) and not (
                 d["resisted"] or d["blocked"] or d["absorbed"] or d["crit"] or
                 d["crushing"] or d["glancing"]):
             damage_swings[key].append((w, d["amount"], d["base"], lvl[e.src],
                                        e.ts.timestamp(), rf_observation,
                                        e.ts.timestamp() <= creed_until))
-    elif e.adv and e.adv[pc.A_GUID] == me:
-        armor = pc.int_or_none(e.adv[pc.A_ARMOR])
+    elif e.adv and e.adv[combatlog_lines.A_GUID] == me:
+        armor = combatlog_lines.int_or_none(e.adv[combatlog_lines.A_ARMOR])
         if armor is not None and armor >= 0:
             landed_armor[key].append(armor)
 
@@ -629,7 +628,7 @@ def scan_logs(paths, matched, consts, snaps, weapon_events=None):
         i, sp_now, ap_now, tgt, best, lvl = 0, None, None, TargetAuras(), {}, {}
         rf_observation, segment_start, creed_until = None, None, 0.0
         damage_swings, landed_armor = collections.defaultdict(list), collections.defaultdict(list)
-        for e in pc.iter_events(path, stats):
+        for e in combatlog_lines.iter_events(path, stats):
             if e.ev == "COMBAT_LOG_VERSION":
                 rf_observation, creed_until = None, 0.0
                 segment_start = e.ts.timestamp()
@@ -641,16 +640,16 @@ def scan_logs(paths, matched, consts, snaps, weapon_events=None):
                                                         creed_s, rf_observation, creed_until)
             if e.ev == "ENVIRONMENTAL_DAMAGE":
                 continue
-            if e.adv and e.adv[pc.A_GUID] == me:
-                ap_now, sp_now = saved_num(pc.log_num(e.adv[pc.A_AP])), saved_num(pc.log_num(e.adv[pc.A_SP]))
+            if e.adv and e.adv[combatlog_lines.A_GUID] == me:
+                ap_now, sp_now = saved_num(combatlog_lines.log_num(e.adv[combatlog_lines.A_AP])), saved_num(combatlog_lines.log_num(e.adv[combatlog_lines.A_SP]))
                 t = e.ts.timestamp()
                 j = bisect.bisect_left(snap_t, t)
                 for k in (j - 1, j):
                     if 0 <= k < len(snap_t) and abs(snap_t[k] - t) <= window and ap_now is not None:
                         if k not in best or abs(snap_t[k] - t) < best[k][0]:
                             best[k] = (abs(snap_t[k] - t), ap_now - snap_ap[k], t)
-            elif e.adv and e.adv[pc.A_GUID].startswith(("Creature-", "Vehicle-")) and pc.log_num(e.adv[pc.A_LEVEL]):
-                lvl[e.adv[pc.A_GUID]] = pc.log_num(e.adv[pc.A_LEVEL])
+            elif e.adv and e.adv[combatlog_lines.A_GUID].startswith(("Creature-", "Vehicle-")) and combatlog_lines.log_num(e.adv[combatlog_lines.A_LEVEL]):
+                lvl[e.adv[combatlog_lines.A_GUID]] = combatlog_lines.log_num(e.adv[combatlog_lines.A_LEVEL])
             tgt.update(e)
             while i < len(wins) and e.t > wins[i]["t_end"] + margin:
                 i += 1
@@ -659,20 +658,20 @@ def scan_logs(paths, matched, consts, snaps, weapon_events=None):
             w = wins[i]
             if resolve:
                 record_resolve(w, e, me, resolve["spell_id"], resolve["match_s"])
-            if e.adv and e.adv[pc.A_GUID] == me and "_mana_first" not in w and e.t >= w["t_start"] \
-                    and pc.log_num(e.adv[pc.A_PTYPE]) == 0 and pc.log_num(e.adv[pc.A_POWMAX]):
-                w["_mana_first"] = (pc.log_num(e.adv[pc.A_POW]), pc.log_num(e.adv[pc.A_POWMAX]), round(e.t - w["t_start"], 3))
+            if e.adv and e.adv[combatlog_lines.A_GUID] == me and "_mana_first" not in w and e.t >= w["t_start"] \
+                    and combatlog_lines.log_num(e.adv[combatlog_lines.A_PTYPE]) == 0 and combatlog_lines.log_num(e.adv[combatlog_lines.A_POWMAX]):
+                w["_mana_first"] = (combatlog_lines.log_num(e.adv[combatlog_lines.A_POW]), combatlog_lines.log_num(e.adv[combatlog_lines.A_POWMAX]), round(e.t - w["t_start"], 3))
             if e.ev == "SPELL_ABSORBED" and e.dst == me:
                 w["_absorbed"] += _light_fury_absorb(e.row, absorb_name, me)
-            elif e.ev in ("SWING_DAMAGE", "SWING_DAMAGE_LANDED") and e.dst == me and pc.is_hostile_npc(e.src, e.src_flags):
+            elif e.ev in ("SWING_DAMAGE", "SWING_DAMAGE_LANDED") and e.dst == me and combatlog_lines.is_hostile_npc(e.src, e.src_flags):
                 _record_taken(w, e, me, segment_start, lvl, rf_observation, creed_until, damage_swings, landed_armor)
             elif e.src != me:
                 continue
             elif e.ev in ("SPELL_DAMAGE", "SPELL_PERIODIC_DAMAGE", "DAMAGE_SHIELD") and e.spell_name in wanted \
-                    and pc.is_hostile_npc(e.dst, e.dst_flags):
+                    and combatlog_lines.is_hostile_npc(e.dst, e.dst_flags):
                 _record_hit(w, e, tgt, te_cfg, sp_now, ap_now)
             elif e.ev == "SWING_DAMAGE" and ap_now is not None:
-                d = pc.damage_fields(e.sfx)
+                d = combatlog_lines.damage_fields(e.sfx)
                 if d["base"] and not (d["crit"] or d["glancing"] or d["crushing"]):
                     w["_swings"].append((ap_now, d["base"]))
         for key, swings in damage_swings.items():

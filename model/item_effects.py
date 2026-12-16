@@ -24,7 +24,8 @@ equivalents(effect, rates) turns one record into the model's swap stats ("Item H
 per s", "Stamina" and the rest) for one encounter, from the rates of rates(inputs): your landed weapon hits, your
 harmful spells, the swings that land on you, the pull's length and the time between pulls. Proc rates follow
 model/procs.py (a cooldown after each proc). A use effect is used once per cooldown of dungeon time, spread over
-the pulls (Chris's rule, 10 December 2026).
+the pulls (Chris's rule, 10 December 2026), except that one with a long cooldown is saved for bosses: ready on
+every boss profile and unused on trash (Chris, 16 December; uses_per_pull).
 
 DEFAULTS gives the rate a proc uses when its tooltip states none; each entry says its source or that it is a
 judgement. A use effect that summons or creates something is valued as the product in model/item_products.py.
@@ -34,45 +35,10 @@ from pathlib import Path
 import re
 
 from ability_formulas import physical_share
+import biomes as biomes_mod
+from effect_text import NUM, SCHOOL, _n, _range, _seconds, _stat_targets, outcomes
 from item_products import PRODUCTS
 from procs import Proc
-
-# Model stat names for the words a buff or a passive line uses.
-STAT_WORDS = {
-    "strength": "Strength", "agility": "Agility", "stamina": "Stamina", "intellect": "Intellect",
-    "spirit": "Spirit", "armor": "Armor", "attack power": "Attack power", "defense": "Defense",
-    "block value": "Block value", "maximum health": "Health", "health": "Health",
-    "chance to parry attacks": "Parry (1%)", "chance to parry": "Parry (1%)", "parry chance": "Parry (1%)",
-    "chance to dodge attacks": "Dodge (1%)", "chance to dodge": "Dodge (1%)", "dodge chance": "Dodge (1%)",
-    "chance to block attacks": "Block (1%)", "chance to block": "Block (1%)", "block chance": "Block (1%)",
-    "block": "Block (1%)",
-    "spell damage and healing": "Spell power", "spell damage": "Spell power",
-    "damage and healing done by magical spells and effects": "Spell power",
-    "your damage and healing done by magical spells and effects": "Spell power",
-    "critical strike chance": "Crit (1%)", "chance to get a critical strike": "Crit (1%)",
-}
-ALL_STATS = ("Strength", "Agility", "Stamina", "Intellect", "Spirit")
-RESISTANCES = ("Fire resistance", "Nature resistance", "Frost resistance", "Shadow resistance", "Arcane resistance")
-PERCENT_STATS = {"Parry (1%)", "Dodge (1%)", "Block (1%)", "Crit (1%)", "Hit (1%)"}
-CREATURE_TYPES = ("Undead", "Demon", "Beast", "Elemental", "Dragonkin", "Giant", "Humanoid", "Mechanical",
-                  "Critter", "Plant", "Dinosaur", "Orc", "Dwarf", "Troll", "Ogre", "Murloc")
-
-NUM = r"(\d[\d,]*(?:\.\d+)?)"
-SCHOOL = r"(Physical|Holy|Fire|Nature|Frost|Shadow|Arcane)"
-
-
-def _n(s):
-    return float(s.replace(",", "")) if s is not None else None
-
-
-def _seconds(n, unit):
-    unit = unit.lower()
-    return _n(n) * (60 if unit.startswith("min") else 3600 if unit.startswith(("hr", "hour")) else 1)
-
-
-def _range(a, b=None):
-    return (_n(a) + _n(b)) / 2 if b else _n(a)
-
 
 # ---------------------------------------------------------------------------
 # Reading a line
@@ -83,8 +49,9 @@ COOLDOWN_TAIL = re.compile(r"\s*\((?:(\d+) Min, )?(\d+(?:\.\d+)?) (Sec|Min|Hrs?|
 INLINE_COOLDOWN = re.compile(r"\s*\((\d+)(s|m) cooldown\)\s*$")
 ONCE_EVERY = re.compile(r"(?:This effect )?(?:cannot|can only) (?:occur|trigger) (?:more than )?once every (\d+) "
                         r"(sec|min)\w*\.?", re.I)
-ZONE_BONUS = re.compile(r"[.,]?\s*(?:This (?:effect|chance) is |chance )?doubled in ([A-Z][\w']+(?: and [A-Z][\w']+)?)"
-                        r"(?: areas)?\.?")
+ZONE_BONUS = re.compile(r"[.,]?\s*(?:This [\w ]*? is |[Cc]hance )?(doubled|tripled|quadrupled) in ((?:the )?[A-Z][\w']+"
+                        r"(?: (?:and|or) [A-Z][\w']+)?)(?: areas)?\.?")
+BIOME_MULT = {"doubled": 2.0, "tripled": 3.0, "quadrupled": 4.0}
 VS_TYPE = re.compile(r"\.?\s*(?:This (?:spell damage increase|effect) (?:is|deals) |Deals |Restores )?(?:(\d+) times as "
                      r"much(?: damage)?(?: to| if attacking an?)|doubled against) ([\w ,'-]+?)(?: enemies| enemy| units)?"
                      r"(?:\.|$)")
@@ -130,183 +97,13 @@ def _base(text, trigger, **kw):
     return dict(text=text, trigger=trigger, chance=None, ppm=None, cooldown_s=0.0, seconds=0.0, **kw)
 
 
-def _stat_targets(what):
-    """Model stats for the words of a buff ("all stats", "armor", "chance to Dodge"), or None."""
-    w = what.lower().strip()
-    w = re.sub(r"^(?:your|the wielder's|all party member's|all party members') ", "", w)
-    if w == "all stats":
-        return list(ALL_STATS)
-    if w in ("all resistances", "resistance to all schools of magic"):
-        return list(RESISTANCES)
-    m = re.match(r"(fire|nature|frost|shadow|arcane) resistance$", w)
-    if m:
-        return [m.group(1).capitalize() + " resistance"]
-    s = STAT_WORDS.get(w)
-    return [s] if s else None
-
-
-def _outcomes(rest, trigger):
-    """Effects in the part of a line after its trigger: [dict(kind, ...)], or None when none is read."""
-    r = rest.strip().rstrip(".")
-    # "has a 5% chance of restoring 30 mana", "of giving you 100 mana", "of healing you for 40": the gerund forms
-    r = re.sub(r"^giving you (" + NUM + r"(?: to " + NUM + r")? mana)", r"restore \1", r)
-    for ing, base in (("restoring", "restore"), ("healing", "heal"), ("dealing", "deal"), ("causing", "cause"),
-                      ("increasing", "increase"), ("granting", "grant")):
-        if r.startswith(ing + " "):
-            r = base + r[len(ing):]
-            break
-    out = []
-    # Stat buffs: "Increases attack power by 84 for 10 sec", "increasing all stats by 21 for 1 min",
-    # "+8% block for 15 sec", "increase your spell damage and healing by up to 35 for 10 sec"
-    m = re.match(r"^(?:[Ii]ncreas(?:e|es|ing)|[Gg]rants?|[Gg]ain) (?:you )?(.+?) by (?:up to )?" + NUM +
-                 r"(%?)(?: for " + NUM + r" (sec|min)\w*)?(?: or until .*)?$", r)
-    if not m:
-        m2 = re.match(r"^\+" + NUM + r"(%?) (.+?) for " + NUM + r" (sec|min)\w*$", r)
-        if m2:
-            m = (m2.group(3), m2.group(1), m2.group(2), m2.group(4), m2.group(5))
-        else:
-            m = None
-    else:
-        m = m.groups()
-    if m:
-        what, n, pct, dur, unit = m
-        stats = _stat_targets(what)
-        if stats and (bool(pct) == (stats[0] in PERCENT_STATS) or stats[0] == "Block (1%)"):
-            secs = _seconds(dur, unit) if dur else 0.0
-            party = "party member" in what.lower()
-            out.append(dict(kind="stats", stats={s: _n(n) for s in stats}, seconds=secs,
-                            **(dict(party=True) if party else {})))
-            return out
-    # "Increases Stamina by 40 and reduces physical damage taken by 20 for 2.1 min. However, lowers Strength and
-    # Agility by 10 and increases magical damage taken by up to 80" (Ragged John's Neverending Cup)
-    m = re.match(r"^Increases (\w+) by " + NUM + r" and reduces physical damage taken by " + NUM + r" for " + NUM +
-                 r" (sec|min)\w*\. However, lowers (\w+) and (\w+) by " + NUM +
-                 r" and increases magical damage taken by up to " + NUM + r"$", r)
-    if m:
-        secs = _seconds(m.group(4), m.group(5))
-        stat = _stat_targets(m.group(1))[0]
-        lower = _n(m.group(8))
-        out.append(dict(kind="stats", stats={stat: _n(m.group(2)), _stat_targets(m.group(6))[0]: -lower,
-                                              _stat_targets(m.group(7))[0]: -lower}, seconds=secs))
-        out.append(dict(kind="absorb", absorb_per_hit=_n(m.group(3)), school="Physical", seconds=secs))
-        out.append(dict(kind="absorb", absorb_per_hit=-_n(m.group(9)), school="Magic", seconds=secs))
-        return out
-    # Damage: "Blasts a target for 140 Fire damage", "Wounds the target for 71 to 83 Physical damage",
-    # "Smites a target for 105 Holy damage", "deal 112 to 168 Fire damage", "Deal an additional 74 to 137 Frost damage"
-    m = re.match(r"^(?:[\w ]*?(?:Blasts?|Wounds?|Smites?|[Ss]lices?|[Ss]trikes?)(?: a| the)? target(?: with magically "
-                 r"enhanced precision,)? (?:for |dealing )|[Dd]eal(?:s|ing)? (?:an additional )?)" + NUM +
-                 r"(?: to " + NUM + r")? " + SCHOOL + r" damage(?: to (?:you or )?(?:your current target|them))?"
-                 r"(?: and (?:slow|an additional) .*)?$", r)
-    if m:
-        out.append(dict(kind="damage", amount=_range(m.group(1), m.group(2)), school=m.group(3), targets=1))
-        if "to you or your current target" in r:
-            out[-1]["self_share"] = 0.5     # judgement: either target, even odds (Bolt's Charged Eyeball)
-        return out
-    # "Hurls a fiery ball that causes 77 Fire damage and an additional 14 damage over 7 sec"
-    m = re.match(r"^Hurls a [\w ]+ that causes " + NUM + r" " + SCHOOL + r" damage and an additional " + NUM +
-                 r" damage over " + NUM + r" sec$", r)
-    if m:
-        out.append(dict(kind="damage", amount=_n(m.group(1)) + _n(m.group(3)), school=m.group(2), targets=1))
-        return out
-    # Area damage: "Blasts nearby enemies with thunder increasing the time between their attacks by 11% for 10 sec
-    # and doing 42 Nature damage to them.  Will affect up to 4 targets."
-    m = re.match(r"^Blasts nearby enemies with \w+ increasing the time between their attacks by " + NUM + r"% for " +
-                 NUM + r" sec and doing " + NUM + r" " + SCHOOL + r" damage to them\.\s+Will affect up to (\d+) "
-                 r"targets$", r)
-    if m:
-        n = int(m.group(5))
-        out.append(dict(kind="damage", amount=_n(m.group(3)), school=m.group(4), targets=n))
-        out.append(dict(kind="enemy_slow", percent=_n(m.group(1)), seconds=_n(m.group(2)), targets=n))
-        return out
-    # Damage over time: "Corrupts the target, causing 84 damage over 9 sec", "Inflicts 21 Nature damage every 2 sec
-    # for 10 sec", "Poisons target for 7 Nature damage every 1 sec for 15 sec"
-    m = re.match(r"^Corrupts the target, causing " + NUM + r" damage over " + NUM + r" sec$", r)
-    if m:
-        out.append(dict(kind="damage", amount=_n(m.group(1)), school="Shadow", targets=1, over_s=_n(m.group(2))))
-        return out
-    m = re.match(r"^(?:Inflicts|Poisons target for) " + NUM + r" " + SCHOOL + r" damage every " + NUM +
-                 r" sec for " + NUM + r" sec$", r)
-    if m:
-        ticks = _n(m.group(4)) / _n(m.group(3))
-        out.append(dict(kind="damage", amount=_n(m.group(1)) * ticks, school=m.group(2), targets=1,
-                        over_s=_n(m.group(4))))
-        return out
-    # Life steal: "Steals 56 life from target enemy", "Drains target for 21 Shadow damage every 1 sec and transfers it
-    # to the caster. Lasts for 10 sec", "Transfers 10 health every 1 seconds from the target to the caster for 5 sec"
-    m = re.match(r"^Steals " + NUM + r" life from (?:the )?target enemy$", r)
-    if m:
-        n = _n(m.group(1))
-        return [dict(kind="damage", amount=n, school="Shadow", targets=1), dict(kind="heal", amount=n)]
-    m = re.match(r"^Drains target for " + NUM + r" " + SCHOOL + r" damage every " + NUM + r" sec and transfers it to "
-                 r"the caster\. Lasts for " + NUM + r" sec$", r)
-    if m:
-        n = _n(m.group(1)) * _n(m.group(4)) / _n(m.group(3))
-        return [dict(kind="damage", amount=n, school=m.group(2), targets=1, over_s=_n(m.group(4))),
-                dict(kind="heal", amount=n)]
-    m = re.match(r"^Transfers " + NUM + r" health every " + NUM + r" seconds? from the target to the caster for " +
-                 NUM + r" sec$", r)
-    if m:
-        n = _n(m.group(1)) * _n(m.group(3)) / _n(m.group(2))
-        return [dict(kind="damage", amount=n, school="Shadow", targets=1, over_s=_n(m.group(3))),
-                dict(kind="heal", amount=n)]
-    m = re.match(r"^Target enemy loses " + NUM + r" health and mana every " + NUM + r" sec for " + NUM + r" sec$", r)
-    if m:
-        n = _n(m.group(1)) * _n(m.group(3)) / _n(m.group(2))
-        return [dict(kind="damage", amount=n, school="Shadow", targets=1, over_s=_n(m.group(3)))]
-    # Damage to the attacker: "inflicts 7 Nature damage to the attacker", "deals 20 Fire damage to anyone who strikes
-    # you with a melee attack"
-    m = re.match(r"^inflicts " + NUM + r" " + SCHOOL + r" damage to the attacker$", r, re.I)
-    if m:
-        return [dict(kind="damage", amount=_n(m.group(1)), school=m.group(2), targets=1)]
-    # Heals: "heal for 14 to 22", "heal for 88to_lc132 and generate 10 Rage" (Wowhead's text), "restore 100 health
-    # and mana over 5 sec"
-    m = re.match(r"^heal (?:you |yourself )?for " + NUM + r"(?: ?to(?:_lc)? ?" + NUM + r")?(?: and generate \d+ Rage)?$",
-                 r)
-    if m:
-        return [dict(kind="heal", amount=_range(m.group(1), m.group(2)))]
-    m = re.match(r"^restore " + NUM + r" health and mana over " + NUM + r" sec$", r)
-    if m:
-        return [dict(kind="heal", amount=_n(m.group(1))), dict(kind="mana", amount=_n(m.group(1)))]
-    # Mana: "restore 32 mana", "restore 48 mana to you", "energize you for 66 to 110 mana"
-    m = re.match(r"^(?:restores? |energize you for )" + NUM + r"(?: to " + NUM + r")? mana(?: to you)?$", r, re.I)
-    if m:
-        return [dict(kind="mana", amount=_range(m.group(1), m.group(2)))]
-    # Absorbs: "Shields the wielder from physical damage, absorbing 83 to 128 damage. Lasts 20 sec",
-    # "gain a shield absorbing 216 for 15 sec", "gain a holy shield, absorbing 216 damage for 15 sec"
-    m = re.match(r"^Shields the wielder from (\w+) damage, absorbing " + NUM + r"(?: to " + NUM + r")? damage\. "
-                 r"Lasts " + NUM + r" sec$", r)
-    if m:
-        return [dict(kind="absorb", amount=_range(m.group(2), m.group(3)), school=m.group(1).capitalize(),
-                     seconds=_n(m.group(4)))]
-    m = re.match(r"^gain a (?:holy )?shield,? absorbing " + NUM + r"(?: damage)? for " + NUM + r" sec$", r)
-    if m:
-        return [dict(kind="absorb", amount=_n(m.group(1)), school="All", seconds=_n(m.group(2)))]
-    # Flat reduction: "reduce all damage taken by 51 for 10 sec", "reduce the next instance of Physical damage taken
-    # within 20 sec by 60"
-    m = re.match(r"^reduce all damage taken by " + NUM + r" for " + NUM + r" sec$", r)
-    if m:
-        return [dict(kind="absorb", absorb_per_hit=_n(m.group(1)), school="All", seconds=_n(m.group(2)))]
-    m = re.match(r"^reduce the next instance of (\w+) damage taken within " + NUM + r" sec by " + NUM + r"$", r)
-    if m:
-        return [dict(kind="absorb", amount=_n(m.group(3)), school=m.group(1).capitalize(), seconds=_n(m.group(2)))]
-    # Extra attacks: "Grants 1 extra attack on your next swing", "1 extra attack", "gain 1 extra attack", "grant 2
-    # extra attacks on your next swing", "Grants an extra attack on your next swing"
-    m = re.match(r"^(?:[Gg]rants? |gain )?(\d+|an) extra attacks?(?: on your next swing)?$", r)
-    if m:
-        return [dict(kind="extra_attacks", attacks=1 if m.group(1) == "an" else int(m.group(1)))]
-    # Enemy armor: "Punctures target's armor lowering it by 100. Can be applied up to 3 times"
-    m = re.match(r"^Punctures target's armor lowering it by " + NUM + r"\. Can be applied up to (\d+) times$", r)
-    if m:
-        return [dict(kind="enemy_armor", amount=_n(m.group(1)), stacks=int(m.group(2)), seconds=30.0)]
-    return None
-
-
 # Lines with no value in a fight the model plays, with the reason shown in tooltips and the coverage report.
 NO_VALUE = (
     (re.compile(r"\bmount speed\b", re.I), "mounted only"),
     (re.compile(r"\b(?:Fishing|Herbalism|Mining|Skinning|Smelt\w*|crafting time|Pick Pocket|Un'Goro Dirt Pile|"
                 r"Skin a Humanoid|Scourgestones)\b", re.I), "profession or quest"),
-    (re.compile(r"stealth detection|range enemies detect you|Unable to be tracked", re.I), "detection"),
+    (re.compile(r"stealth detection|detect stealth|range enemies detect you|Unable to be tracked", re.I), "detection"),
+    (re.compile(r"hit chance of Charm effects", re.I), "charm resistance (charms on you are not modeled)"),
     (re.compile(r"chance to hit with ranged weapons|Increased (?:Daggers|Bows|Guns|"
                 r"Crossbows|Staves|Fist Weapons|Polearms|Thrown) \+", re.I), "weapon type you don't use"),
     (re.compile(r"Increased (?:One-Handed |Two-Handed )?(?:Swords|Maces|Axes) \+", re.I), "weapon skill (unmodeled)"),
@@ -352,7 +149,47 @@ def parse(text):
     if m and m.group(1) in ENCHANT_EFFECTS:
         return [dict(_base(text, e["trigger"]), **e) for e in ENCHANT_EFFECTS[m.group(1)]]
     t = re.sub(r"\s*Allows the acquisition of Scourgestones on behalf of the Argent Dawn\.?", "", text.strip())
-    cooldown, chance_wh, zone, ppm_wh = 0.0, None, None, None
+    t, cooldown, chance_wh, ppm_wh = _rate_tails(t)
+    t, zone, zone_mult, vs = _zone_and_types(t)
+    label = re.match(r"^(?:\((\d)\) )?(Equip|Use|Set): ", t)
+    pieces = None
+    if label:
+        pieces = int(label.group(1)) if label.group(1) else None
+        kind_label = label.group(2)
+        t = t[label.end():]
+    else:
+        kind_label = "Chance" if t.startswith("Chance on hit") else None
+    if kind_label == "Use":
+        rest, trig, chance = t, "use", None
+    else:
+        trig, chance, _, rest = _trigger(t)
+        if trig is None and kind_label in (None, "Equip", "Set"):
+            trig, rest = "equip", t
+    if trig == "use" and SUMMONS.match(rest):
+        return _summon(text, rest, cooldown, vs)
+    if trig == "equip":
+        outs = _passive(rest)
+    elif trig == "use":
+        outs = _use(rest) or outcomes(rest)
+    else:
+        outs = outcomes(rest)
+    if not outs:
+        for rx, reason in NO_VALUE:
+            if rx.search(t):
+                return [dict(_base(text, trig or "equip", kind="none", reason=reason), cooldown_s=cooldown)]
+        return []
+    if trig == "struck_spell":
+        trig = "struck"
+        chance = (chance or 0) * 0.15   # judgement: about one in seven hits on you is a spell (PHYS_SHARE 0.876)
+    if trig == "struck" and outs[0]["kind"] == "damage" and chance is None and not chance_wh:
+        chance = 1.0                    # "When struck in combat inflicts N damage to the attacker": every hit
+    extra = dict(vs=vs, zone_bonus=zone, zone_mult=zone_mult, pieces=pieces, set=kind_label == "Set")
+    return [_record(text, trig, o, cooldown, chance, chance_wh, ppm_wh, extra) for o in outs]
+
+
+def _rate_tails(t):
+    """Take Wowhead's rate and cooldown text off a line: (rest, cooldown seconds, chance, procs per minute)."""
+    cooldown, chance_wh, ppm_wh = 0.0, None, None
     m = PPM_TEXT.search(t)
     if m:
         ppm_wh = _n(m.group(1))
@@ -376,10 +213,15 @@ def parse(text):
     if m:
         cooldown = _seconds(m.group(1), m.group(2))
         t = (t[:m.start()] + t[m.end():]).strip()
-    t = t.strip().rstrip(".")
+    return t.strip().rstrip("."), cooldown, chance_wh, ppm_wh
+
+
+def _zone_and_types(t):
+    """Take a biome bonus and an enemy type multiplier off a line: (rest, biome, its multiple, {type: multiplier})."""
+    zone, zone_mult = None, None
     m = ZONE_BONUS.search(t)
     if m:
-        zone = next(g for g in m.groups() if g)
+        zone, zone_mult = m.group(2), BIOME_MULT[m.group(1)]
         t = (t[:m.start()] + t[m.end():]).strip().rstrip(".,")
     vs = {}
     # "Deals 3 times as much damage to Undead", "Attacks against Dwarves are 3 times as likely to activate this
@@ -394,60 +236,23 @@ def parse(text):
             if name:
                 vs[name] = mult
         t = (t[:m.start()] + ". " + t[m.end():]).strip().rstrip(". ,")
-    label = re.match(r"^(?:\((\d)\) )?(Equip|Use|Set): ", t)
-    pieces = None
-    if label:
-        pieces = int(label.group(1)) if label.group(1) else None
-        kind_label = label.group(2)
-        t = t[label.end():]
-    else:
-        kind_label = "Chance" if t.startswith("Chance on hit") else None
-    if kind_label == "Use":
-        rest, trig, chance = t, "use", None
-    else:
-        trig, chance, _, rest = _trigger(t)
-        if trig is None and kind_label in (None, "Equip", "Set"):
-            trig, rest = "equip", t
-    if trig == "use" and SUMMONS.match(rest):
-        return _summon(text, rest, cooldown, vs)
-    if trig == "equip":
-        outs = _passive(rest)
-    elif trig == "use":
-        outs = _use(rest) or _outcomes(rest, trig)
-    else:
-        outs = _outcomes(rest, trig)
-    if not outs:
-        for rx, reason in NO_VALUE:
-            if rx.search(t):
-                return [dict(_base(text, trig or "equip", kind="none", reason=reason), cooldown_s=cooldown)]
-        return []
-    if trig == "struck_spell":
-        trig = "struck"
-        chance = (chance or 0) * 0.15   # judgement: about one in seven hits on you is a spell (PHYS_SHARE 0.876)
-    if trig == "struck" and outs[0]["kind"] == "damage" and chance is None and not chance_wh:
-        chance = 1.0                    # "When struck in combat inflicts N damage to the attacker": every hit
-    records = []
-    for o in outs:
-        rec = _base(text, trig, **{k: v for k, v in o.items() if k != "seconds"})
-        rec["seconds"] = o.get("seconds", 0.0)
-        rec["cooldown_s"] = cooldown
-        rec["chance"] = chance if chance is not None else chance_wh
-        if chance is not None:
-            rec["rate_source"] = "tooltip"
-        elif chance_wh is not None or ppm_wh is not None:
-            rec["rate_source"] = "wowhead"
-            if chance_wh is None:
-                rec["ppm"] = ppm_wh
-        if vs:
-            rec["vs"] = vs
-        if zone:
-            rec["zone_bonus"] = zone
-        if pieces:
-            rec["pieces"] = pieces
-        if kind_label == "Set":
-            rec["set"] = True
-        records.append(rec)
-    return records
+    return t, zone, zone_mult, vs
+
+
+def _record(text, trig, o, cooldown, chance, chance_wh, ppm_wh, extra):
+    """One effect record with its rate and where the rate came from; extra's empty fields are left out."""
+    rec = _base(text, trig, **{k: v for k, v in o.items() if k != "seconds"})
+    rec["seconds"] = o.get("seconds", 0.0)
+    rec["cooldown_s"] = cooldown
+    rec["chance"] = chance if chance is not None else chance_wh
+    if chance is not None:
+        rec["rate_source"] = "tooltip"
+    elif chance_wh is not None or ppm_wh is not None:
+        rec["rate_source"] = "wowhead"
+        if chance_wh is None:
+            rec["ppm"] = ppm_wh
+    rec.update((k, v) for k, v in extra.items() if v)
+    return rec
 
 
 SUMMONS = re.compile(r"^(?:Summons|Creates|Conjures) (?:an? |the )?([A-Z][\w' -]+?)(?: that\b.*|\.?)$")
@@ -716,7 +521,22 @@ DEFAULTS = dict(
     # 1.8 s on average). Threat follows your damage. Damage taken while feared moved in no consistent direction (lower
     # in 7 fears, higher in 4), so a fear counts no survival cost.
     fear_lost_share=0.78,
+    # Chris (16 Dec): a trinket use with a long cooldown is saved for bosses, not spent on trash. From this cooldown
+    # up, a use is ready on every boss profile and counts nothing on trash; shorter ones are used on cooldown, spread
+    # over the pulls. 5 min: the 14 Dec Maraudon run met a boss about every 10 min (8 bosses in 75 pulls 70 s apart),
+    # so a 5 to 10 min cooldown is back by the next boss. Real cooldown timing waits for a whole-run simulation.
+    long_use_s=300.0,
 )
+
+
+def uses_per_pull(cooldown, interval, boss, defaults=None):
+    """Uses of a use effect a pull: a long cooldown (DEFAULTS long_use_s and up) is saved for bosses, so 1 on a boss
+    profile and 0 on trash; a shorter one is used on cooldown, min(1, PULL_INTERVAL / cooldown)."""
+    if not cooldown:
+        return 0.0
+    if cooldown >= (defaults or DEFAULTS)["long_use_s"]:
+        return 1.0 if boss else 0.0
+    return min(1.0, interval / cooldown)
 
 
 # Seal of Fury hits that roll weapon procs, per landed white swing. LOG, 14 December (Maraudon): 1,630 Seal of Fury
@@ -760,7 +580,8 @@ def rates(inputs, defaults=None):
                     s: f.get("MAG_" + s.upper()) or 0.0 for s in ("Fire", "Nature", "Frost", "Shadow", "Arcane")},
                 mana_cost=sum((a.get(k) or 0) for k in ("COST_J", "COST_CONS", "COST_HSHIELD")) / 3 or 100.0,
                 spell_casts=spells + 1 / 10.0, feared_s=f.get("FEARED_S") or 0.0,
-                fear_pulls=f.get("FEAR_PULLS") or 0.0, defaults=d)
+                fear_pulls=f.get("FEAR_PULLS") or 0.0, boss=bool(a.get("BOSS_PROFILE")),
+                biomes=biomes_mod.biomes_of(a.get("ZONE")), defaults=d)
 
 
 def _type_factor(effect, r):
@@ -776,7 +597,7 @@ def proc_rate(effect, r):
     d = r["defaults"]
     if trig == "use":
         cd = effect.get("cooldown_s") or 0
-        return 0.0 if not cd else min(1.0, r["interval"] / cd) / r["t_pull"]
+        return uses_per_pull(cd, r["interval"], r.get("boss"), d) / r["t_pull"]
     if trig == "combat_start":
         return 1 / r["t_pull"]
     if trig in ("kill", "death", "low_health"):
@@ -804,8 +625,7 @@ def uptime(effect, r):
     secs = effect.get("seconds") or r["defaults"]["buff_seconds"]
     if effect["trigger"] == "use":
         cd = effect.get("cooldown_s") or 0
-        uses = min(1.0, r["interval"] / cd) if cd else 0.0
-        return uses * min(secs, r["t_pull"]) / r["t_pull"]
+        return uses_per_pull(cd, r["interval"], r.get("boss"), r["defaults"]) * min(secs, r["t_pull"]) / r["t_pull"]
     if effect["trigger"] == "combat_start":
         return min(1.0, secs / r["t_pull"])
     p = proc_rate(effect, r)
@@ -821,11 +641,21 @@ def uptime(effect, r):
 
 
 def equivalents(effect, r):
-    """Model swap stats for one effect record in the encounter with rates r (from rates())."""
+    """Model swap stats for one effect record in the encounter with rates r (from rates()). A biome effect counts
+    where the encounter's zone has that biome: "in <biome> areas" only there, "doubled/tripled in <biome> areas"
+    times its factor there and once elsewhere."""
+    biomes = r.get("biomes") or ()
+    if effect.get("zone_only") and not biomes_mod.in_biome(effect["zone_only"], biomes):
+        return {}
+    out = _equivalents(effect, r)
+    if effect.get("zone_bonus") and biomes_mod.in_biome(effect["zone_bonus"], biomes):
+        out = {k: v * (effect.get("zone_mult") or 2.0) for k, v in out.items()}
+    return out
+
+
+def _equivalents(effect, r):
     kind = effect["kind"]
     if kind in ("none", "summon_weapon") or effect["trigger"] in ("kill", "death", "low_health"):
-        return {}
-    if effect.get("zone_only"):
         return {}
     if kind == "fear_immunity":
         return fear_immunity(effect, r)
@@ -918,8 +748,9 @@ def equivalents(effect, r):
 def fear_immunity(effect, r):
     """Threat that immunity to fear keeps: the feared seconds it prevents per pull, as a share of the pull, times the
     share of your threat a feared second loses. FEARED_S is the encounter's (a boss's own pulls, or a band's), and
-    FEAR_PULLS the whole run's share of pulls with a fear. You use it on the pulls that have a fear, so a use reaches
-    min(1, PULL_INTERVAL / (cooldown x FEAR_PULLS)) of them; inside a pull it covers the fears that fall in its
+    FEAR_PULLS the whole run's share of pulls with a fear. A long cooldown is ready on a boss and unused on trash
+    (uses_per_pull); a shorter one is used on the pulls that have a fear, so a use reaches
+    min(1, PULL_INTERVAL / (cooldown x FEAR_PULLS)) of them. Inside a pull it covers the fears that fall in its
     duration, min(1, duration / pull length) of them. An equip effect prevents its share of the fears (all, when it
     names none). A use or equip effect only."""
     feared, share = r.get("feared_s") or 0.0, r.get("fear_pulls") or 0.0
@@ -929,11 +760,13 @@ def fear_immunity(effect, r):
     if effect["trigger"] == "equip":
         prevented = feared * effect.get("share", 1.0)
     elif effect["trigger"] == "use" and effect.get("cooldown_s"):
-        ready = min(1.0, r["interval"] / (effect["cooldown_s"] * share))
+        cd = effect["cooldown_s"]
+        ready = (uses_per_pull(cd, r["interval"], r.get("boss"), r["defaults"]) if cd >= r["defaults"]["long_use_s"]
+                 else min(1.0, r["interval"] / (cd * share)))
         prevented = feared * ready * min(1.0, secs / r["t_pull"])
     else:
         return {}
-    return {"Threat (%)": 100 * r["defaults"]["fear_lost_share"] * prevented / r["t_pull"]}
+    return {"Threat (%)": 100 * r["defaults"]["fear_lost_share"] * prevented / r["t_pull"]} if prevented > 0 else {}
 
 
 def stats_for(effects, r):

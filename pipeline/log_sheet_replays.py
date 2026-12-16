@@ -40,7 +40,11 @@ from pathlib import Path
 import _paths  # noqa: F401  (model/ on the import path)
 import model_modes
 import enemy_profiles
-import fpl_export as fe
+import fpl_common
+import fpl_items
+import fpl_logs
+import fpl_logvalues
+import fpl_sv
 import incoming_healing
 import pull_sim_report as replay
 import rotation_conditions
@@ -176,8 +180,8 @@ def talent_ranks(record, names):
 
 def talent_names(db):
     """Talent node ID -> name over every snapshot's talent tree."""
-    return {n["node_id"]: n["name"] for s in fe.snapshots(db)
-            for n in fe.as_list((s.get("talents") or {}).get("nodes")) if isinstance(n, dict) and "node_id" in n}
+    return {n["node_id"]: n["name"] for s in fpl_sv.snapshots(db)
+            for n in fpl_sv.as_list((s.get("talents") or {}).get("nodes")) if isinstance(n, dict) and "node_id" in n}
 
 
 def talent_values(ranks, reckoning_block_at_max):
@@ -429,7 +433,7 @@ def sheet_snapshot(template, level, cast_ids, spirit_mps, casting_mps):
     Spirit and casting regeneration."""
     snap = copy.deepcopy(template)
     by_name = defaultdict(list)
-    for s in fe.as_list(snap["spellbook"]["spells"]):
+    for s in fpl_sv.as_list(snap["spellbook"]["spells"]):
         if isinstance(s, dict):
             by_name[s.get("name")].append(s)
     keep = []
@@ -439,15 +443,15 @@ def sheet_snapshot(template, level, cast_ids, spirit_mps, casting_mps):
         if len(rows) == 1 and name not in af.RANK_LEVELS:
             keep.extend(rows)
             continue
-        cast = [fe.rank_no(r.get("rank")) or 1 for r in rows if r.get("spell_id") in cast_ids]
+        cast = [fpl_items.rank_no(r.get("rank")) or 1 for r in rows if r.get("spell_id") in cast_ids]
         levels = af.RANK_LEVELS.get(name)
         if cast:
             top = max(cast)
         elif levels:
             top = sum(1 for lv in levels if lv <= level)
         else:
-            top = max(fe.rank_no(r.get("rank")) or 1 for r in rows)
-        keep.extend(r for r in rows if (fe.rank_no(r.get("rank")) or 1) <= top)
+            top = max(fpl_items.rank_no(r.get("rank")) or 1 for r in rows)
+        keep.extend(r for r in rows if (fpl_items.rank_no(r.get("rank")) or 1) <= top)
     snap["spellbook"]["spells"] = keep
     snap["stats"]["GetManaRegen"] = [spirit_mps + casting_mps, casting_mps]
     return snap
@@ -456,7 +460,7 @@ def sheet_snapshot(template, level, cast_ids, spirit_mps, casting_mps):
 def log_pulls(path, consts, zones, records):
     """Native pulls of a log in these zones with enemies and your state at the start, each with `_level` from the
     COMBATANT_INFO records. Adds _mana_first (fpl_logs.scan_logs) for the starting mana."""
-    raw, _ = fe.parse_logs([str(path)], consts)
+    raw, _ = fpl_logs.parse_logs([str(path)], consts)
     pulls = []
     for lp in raw:
         if not (lp["attackers"] and lp.get("me_at_start") and lp["zone"] in zones
@@ -468,7 +472,7 @@ def log_pulls(path, consts, zones, records):
         lp["_level"], lp["_record"] = character_level(record), record
         pulls.append(lp)
     if pulls:
-        fe.scan_logs([str(path)], pulls, consts, [])
+        fpl_logs.scan_logs([str(path)], pulls, consts, [])
     return pulls
 
 
@@ -509,7 +513,7 @@ class Template:
         for name, cost in native_costs(others).items():
             if name in ch.spells and ch.spells[name].get("mana_cost"):
                 ch.spells[name] = dict(ch.spells[name], mana_cost=cost)
-        ch.bases = af.rank_bases(theory.all_ranks(sheet), fe.holy_sp(sheet), ch.coefficients)
+        ch.bases = af.rank_bases(theory.all_ranks(sheet), fpl_sv.holy_sp(sheet), ch.coefficients)
         ch.fight = dict(ch.fight, BEHIND=m["behind"])
         return ch, m, ranks
 
@@ -567,7 +571,7 @@ def group_rows(template, path, level, group, sessions, runs, seed=0, row_for=Non
     for lp in group:
         saved = dict(addon_ids=[], log=lp["log"], index=lp["index"], start=lp["start"], zone=lp["zone"],
                      length=lp["duration_s"], n_attackers=lp["n_attackers"],
-                     start_mana=fe.start_mana(lp, consts["export"]["start_mana_max_age_s"])[0],
+                     start_mana=fpl_logvalues.start_mana(lp, consts["export"]["start_mana_max_age_s"])[0],
                      spell_power_at_start=dict(addon=[], log_sp=lp["me_at_start"].get("sp"), log_age_s=0.0))
         pairs.append((saved, lp))
     record = group[0]["_record"]
@@ -648,14 +652,14 @@ def main():
     parser.add_argument("--sv", type=Path, help="SavedVariables holding the template's snapshot")
     parser.add_argument("--logs", type=Path, nargs="+", required=True, help="Combat logs to replay")
     parser.add_argument("--zones", help="Comma-separated zones (default: the dungeon history's)")
-    parser.add_argument("--history", type=Path, default=Path(fe.REPO) / "inputs/auto/dungeon-history.json")
+    parser.add_argument("--history", type=Path, default=Path(fpl_common.REPO) / "inputs/auto/dungeon-history.json")
     parser.add_argument("--runs", type=int, default=200, help="Trials per pull")
     parser.add_argument("--min-group", type=int, default=MIN_GROUP)
     parser.add_argument("--rows", type=Path, required=True, help="JSON file for the rows (sim_errors.py --rows)")
     args = parser.parse_args()
-    consts = fe.load_constants()
+    consts = fpl_common.load_constants()
     data = model_modes.load_inputs(args.template)
-    db = fe.load_sv(args.sv or data.get("saved_variables") or consts["paths"]["saved_variables"])
+    db = fpl_sv.load_sv(args.sv or data.get("saved_variables") or consts["paths"]["saved_variables"])
     sessions = rotation_cumulative.history_sessions(args.history, consts["character"]["guid"])
     if args.zones:
         zones = set(args.zones.split(","))
