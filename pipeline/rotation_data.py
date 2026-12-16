@@ -15,6 +15,7 @@ import live_encounters
 import pull_bands
 import rotation_cumulative
 import seal_planner
+import seal_events
 from pull_rules import (
     CRUSADER, EXORCISM, FURY, GROUND, HAMMER, HOLY_WRATH, JUDGE, JUSTICE, SHIELD, STRIKE, SWIFT, WISDOM,
 )
@@ -346,7 +347,7 @@ def complete_profiles(result, character, enemies=None, sessions=None, *, cumulat
     return dict(result, profiles=profiles, plans=plans, encounter_plans=measured, opening_plans=openings,
                 event_plans={label: {k: v for k, v in band.items() if k != "unreserved_sustain"}
                              for label, band in event_bands.items()},
-                seal_grids=seal_planner.history_grids(character, bands),
+                seal_grids=seal_events.history_grids(character, cumulative, profiles),
                 lifetimes=rotation_cumulative.lifetimes(sessions, character.char["LEVEL"]), cumulative=cumulative)
 
 

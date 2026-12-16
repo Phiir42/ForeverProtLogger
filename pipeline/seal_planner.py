@@ -269,7 +269,7 @@ def build(data, db, consts, matched, traces):
         return None
     samples = estimate(traces.values(), consts["character"]["guid"], ch.spells)
     flat = with_wisdom(ch, rules, evidence, True) if rules.wisdom else None
-    plan = grid(rules, samples, len(singles), flat)
+    plan = grid(rules, samples, len(singles), flat, live=False)
     plan.update(haste=haste, trials=sum(r["n"] for r in ch.proc_rows))
     if rules.wisdom:
         plan.update(seal=rules.wisdom.seal, judged=rules.wisdom.judged, fury_returns=rules.wisdom.fury_returns)
@@ -277,9 +277,9 @@ def build(data, db, consts, matched, traces):
     return plan
 
 
-def grid(rules, samples, count, flat=None):
-    """The best seal at each (Fury already up, mana percent, seconds) of the report and of the live table. A choice
-    is stable when it holds with Wisdom's rates halved and on the flat fit. A live choice other than Fury also needs
+def grid(rules, samples, count, flat=None, *, live=True):
+    """The diagnostic rate comparison by active Fury, mana percent and seconds. A choice
+    is stable when it holds with Wisdom's rates halved and on the flat fit. A choice other than Fury also needs
     LIVE_MANA_MARGIN more mana at the end."""
     low = replace(rules, wisdom=replace(rules.wisdom, scale=.5) if rules.wisdom else None,
                   wisdom_mana_per_second=rules.wisdom_mana_per_second / 2,
@@ -296,6 +296,8 @@ def grid(rules, samples, count, flat=None):
                     scores=scores, incomplete=incomplete)
 
     report = {key: evaluate(*key) for key in product((False, True), BANDS, SECONDS)}
+    if not live:
+        return dict(rows=list(report.values()), samples=samples, pulls=count, mana=rules.max_mana)
     live_rows = []
     for key in product((False, True), LIVE_BANDS, LIVE_SECONDS):
         row = report.get(key) or evaluate(*key)
@@ -305,24 +307,6 @@ def grid(rules, samples, count, flat=None):
         live_rows.append(dict(up=row["up"], percent=row["percent"], seconds=row["seconds"],
                               best=best, stable=row["stable"] and safe))
     return dict(rows=list(report.values()), live_rows=live_rows, samples=samples, pulls=count, mana=rules.max_mana)
-
-
-def history_grids(ch, bands):
-    """Use the same level-weighted enemy and haste as the cumulative priority search."""
-    import rotation_theory as rt
-    plans = {}
-    for label in ("1 attacker", "Single boss"):
-        if label not in bands:
-            continue
-        band = bands[label]
-        fight = {k: ch.fight[k] for k in rt.FIGHT_KEYS}
-        fight.update(band["fight"], N_MOBS=1, T_PULL=band["seconds"],
-                     MOB_ARMOR=rt.af.mob_armor(band["fight"]["MOB_LVL"]))
-        rules, evidence = projected(ch, fight, rt.typical_haste(ch.data))
-        if {FURY, "Judgement"} <= rules.actions.keys():
-            flat = with_wisdom(ch, rules, evidence, True) if rules.wisdom else None
-            plans[label] = grid(rules, {}, band["pulls"], flat)
-    return plans
 
 
 def encode(plan):
@@ -337,11 +321,11 @@ def encode(plan):
 
 def history_report(plans):
     lines = ["", "## In-game seal choices by enemy", "",
-             "Each table uses the level-weighted enemy from the corresponding rotation comparison. "
+             "The event simulator uses one level-weighted enemy and the group healer at each duration. "
              "Counts include projected encounters. The single-run comparison above is diagnostic only. "
              "A missing band has no in-combat seal table. Between sampled values all surrounding choices must agree.",
-             "", "F means Fury, C Crusader, W Wisdom, H Hold and L Late. The tables include the mana and "
-             "Wisdom sensitivity checks described above."]
+             "", "F means Fury, C Crusader, W Wisdom, H Hold and L Late. A change from Fury must keep at least "
+             "1% more of maximum mana and win again on independent seeds. Wisdom must also win at half returns."]
     for label, plan in plans.items():
         codes = iter(encode(plan))
         lines += ["", f"### {label} ({plan['pulls']} encounters)", "",

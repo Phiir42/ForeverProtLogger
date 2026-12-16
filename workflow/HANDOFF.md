@@ -8,7 +8,7 @@ See the [shared instructions](../AGENTS.md) for review and test conventions.
 
 ## Current state, 16 December 2026
 
-`master` is the working branch at addon 0.5.121: branch from it and open pull requests against it.
+`master` is the working branch at addon 0.5.123: branch from it and open pull requests against it.
 `C:\CharacterExport` tracks `origin/master`, and `pipeline/fpl_service.py` there fast-forwards it every 5
 minutes, runs the fast tests and deploys. Don't pull or deploy there by hand. Known gaps against the repository
 standard are listed at the end of [docs/repo-standard.md](../docs/repo-standard.md).
@@ -27,18 +27,14 @@ tables (performance, item scores, rotation, advice, gear plan on Maraudon snapsh
 Fourth independent review (master `81cb829`): 6.5/10, project file `bookkeeping/repo-review-4-2026-12-16.md`.
 Chris answered two cards at 06:16Z:
 
-1. "Keep 30, PC keeps the rest". PR 218 adds `pipeline/snapshot_archive.py`: the refresh reads its save copy
-   through `snapshot_archive.load`, which keeps every snapshot in `inputs/auto/save-copy/snapshot-archive.json.xz`,
-   and `fpl_sv.load_sv` adds archived snapshots older than the save's oldest. Draft PR 219 (addon 0.5.123) sets
-   `keep_snapshots` to 30 and removes the mana recorder. Merge 219 only after 218 is installed by the service
-   and `snapshot-archive.json.xz` exists on the PC holding about 200 snapshots; otherwise the older snapshots are
-   lost. PR 221 takes 0.5.122. If another PR takes 0.5.123 first, renumber 219.
-2. "Move them, then delete": move the remaining rate-model advice to the event simulator (`model/pull_sim.py`
-   through `live_encounters`), each step with before and after tables in its PR, then delete the rate model's
-   rotation code. Steps: the in-game seal table (`seal_planner`, `rotation_theory` seal grids), the boss opener
-   when the event order has no Crusader (`rotation_data.event_opening`), the gear scores' stat weights
-   (`forever_prot_weights_model` via `encounter_scores` and `model_modes`), then remove `rotation_search`,
-   `rotation_theory` order code, `seal_planner` and the rate model. Not started.
+1. PR 219 merged after the PC archive held snapshots 50 through 249. The service installed 0.5.123.
+2. Move the live seal table, boss opener and gear stat weights to the event simulator, one PR with a
+   comparison per step, then delete the rate rotation code. The seal grid comparison is linked below.
+   The boss opener is next.
+
+PRs 223, 224 and 226 restored after-run predictions, fixed utility timing and measured the Alcaz enemies.
+See [16 December validation](../docs/validation/2026-12-16.md). The isolated snapshot 249 build passed
+all four order checks. Verify the service installation and the next in-game load separately.
 
 Other open review items: 29 scripts are still imported as libraries (`SHARED_SCRIPTS` in
 `tests/test_import_graph.py`, may only shrink); Lua functions over 100 lines (`ItemScores.lua` onItem about 390,
@@ -131,13 +127,10 @@ of the in-game check (IN_GAME_CHECKS 0.5.122). If the layer never shows or block
 off rather than write to the slots. Never call a method on a client aura slot or anything parented to it after its
 creation callback.
 
-### Boss seal table (Claude Code, 16 Dec)
+### Live seal grids (Codex, 16 December)
 
-The Single boss order and its checks come from the event simulator, which opens with Seal of the Crusader once and
-only on the boss ([evidence](../docs/parser-validation.md#boss-order-on-the-event-simulator-16-december-2026)).
-The in-game seal table, and the boss opener while the event order keeps Seal of the Crusader, still come from the
-rate model (`seal_planner`). Next: design a seal table on the event simulator (the rate model's grid has 280 cells; one
-event-simulator band takes about a minute).
+The live grids use pipeline/seal_events.py. See the [comparison and uncertainty](../docs/validation/2026-12-16.md#single-target-seals-on-the-event-simulator).
+The boss pre-cast and the single-run diagnostic in seal_planner still use the rate model.
 
 ### Swings from behind (Claude Code, PR 78, 11 Dec)
 
@@ -414,5 +407,3 @@ Open:
 - Summoned helpers (whelps, ancestors, dragonling) stay unvalued: Forever's NPC data has no damage or healing numbers.
 - Ability modifier values come from 2 runs per pull; Judgement of the Crusader and Hammer of Justice values on single
   targets have standard errors of about 8 Stamina. Dungeons hide creature types, so the Beast Holy Strike line is 0.
-- Alcaz Prison has no recorded pulls; its bosses in the single boss band are projected (`upcoming_dungeons.py`), and
-  condition shares there use the recorded bands.
