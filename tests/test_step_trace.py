@@ -1,0 +1,104 @@
+"""pipeline/step_trace.py's Trace, in this process: which opens count as reads and writes, moved files, folder
+listings, stat-only checks, compiled modules and the standard library. test_step_cache.py runs it end to end."""
+import json
+import os
+import shutil
+import sys
+import sysconfig
+import tempfile
+import unittest
+from pathlib import Path
+
+import checkout_paths  # noqa: F401
+import step_cache
+import step_trace
+
+
+class TraceRecords(unittest.TestCase):
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
+        self.trace = step_trace.Trace(self.tmp / "manifest.json")
+
+    def key(self, path):
+        return os.path.normcase(os.path.abspath(path))
+
+    def file(self, name, text="x"):
+        path = self.tmp / name
+        path.write_text(text, encoding="utf-8")
+        return path
+
+    def test_a_read_records_the_hash_when_first_opened(self):
+        path = self.file("in.txt", "before")
+        before = step_cache.file_hash(str(path))
+        self.trace.opened(str(path), "r", 0)
+        path.write_text("after", encoding="utf-8")
+        self.trace.opened(str(path), "r", 0)
+        self.assertEqual(self.trace.reads[self.key(path)][:2], [before, 6])
+
+    def test_a_missing_input_is_recorded_as_missing(self):
+        self.trace.opened(str(self.tmp / "absent.txt"), "r", 0)
+        self.assertEqual(self.trace.reads[self.key(self.tmp / "absent.txt")], [None, None, None])
+
+    def test_truncating_writes_are_outputs_and_appends_are_also_inputs(self):
+        out, log = self.file("out.txt"), self.file("log.txt")
+        self.trace.opened(str(out), "w", 0)
+        self.trace.opened(str(log), "a", 0)
+        self.assertEqual(self.trace.writes, {self.key(out), self.key(log)})
+        self.assertNotIn(self.key(out), self.trace.reads)
+        self.assertIn(self.key(log), self.trace.reads)
+
+    def test_os_open_flags_decide_like_modes(self):
+        new, update = self.file("new.bin"), self.file("update.bin")
+        self.trace.opened(str(new), None, os.O_WRONLY | os.O_CREAT | os.O_TRUNC)
+        self.trace.opened(str(update), None, os.O_RDWR)
+        self.assertNotIn(self.key(new), self.trace.reads)
+        self.assertIn(self.key(update), self.trace.reads)
+        self.assertEqual(self.trace.writes, {self.key(new), self.key(update)})
+
+    def test_a_file_written_then_moved_is_recorded_under_its_final_name(self):
+        part, final = self.tmp / "plan.tmp", self.tmp / "plan.md"
+        self.trace.opened(str(part), "w", 0)
+        self.trace.hook("os.rename", (str(part), str(final), -1, -1))
+        self.assertEqual(self.trace.writes, {self.key(final)})
+
+    def test_a_listing_and_a_stat_only_check(self):
+        folder = self.tmp / "logs"
+        folder.mkdir()
+        self.file("logs/a.txt")
+        self.trace.hook("os.listdir", (str(folder),))
+        self.assertEqual(self.trace.listed[self.key(folder)], step_cache.listing_hash(self.key(folder)))
+        self.assertFalse(self.trace.test(str(self.tmp / "flag"), lambda info: True))
+        self.assertEqual(self.trace.checked[self.key(self.tmp / "flag")], "missing")
+        self.assertTrue(self.trace.test(str(folder), lambda info: True))
+        self.assertEqual(self.trace.checked[self.key(folder)], "dir")
+
+    def test_a_compiled_module_counts_as_its_source(self):
+        cache = self.tmp / "__pycache__"
+        cache.mkdir()
+        tag = sys.implementation.cache_tag
+        self.assertEqual(self.trace.path(str(cache / f"helper.{tag}.pyc")), self.key(self.tmp / "helper.py"))
+        self.assertIsNone(self.trace.path(str(self.tmp / "stray.pyc")))
+
+    def test_the_standard_library_and_the_manifest_are_left_out(self):
+        self.assertIsNone(self.trace.path(os.path.join(sysconfig.get_paths()["stdlib"], "json", "__init__.py")))
+        self.assertIsNone(self.trace.path(str(self.tmp / "manifest.json")))
+        self.assertIsNone(self.trace.path(3))       # a file descriptor
+
+    def test_starting_a_process_marks_the_run_untraced(self):
+        self.trace.hook("subprocess.Popen", ("python", [], None, None))
+        self.trace.hook("socket.connect", (None, None))
+        self.assertEqual(self.trace.untraced, "started a process")
+
+    def test_save_leaves_out_checks_of_files_also_read_or_written(self):
+        path = self.file("both.txt")
+        self.trace.test(str(path), lambda info: True)
+        self.trace.opened(str(path), "r", 0)
+        self.trace.save()
+        saved = json.loads((self.tmp / "manifest.json").read_text(encoding="utf-8"))
+        self.assertEqual(saved["checked"], {})
+        self.assertEqual(list(saved["reads"]), [self.key(path)])
+
+
+if __name__ == "__main__":
+    unittest.main()
