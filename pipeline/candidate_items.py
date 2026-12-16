@@ -9,7 +9,7 @@ import re
 
 import fpl_items
 
-PLACEHOLDER_ID = 990000     # candidate ids: 990001, 990002, ... (real ids aren't needed to score)
+PLACEHOLDER_ID = 990000     # separate cache keys even when the same item is worn
 
 
 def effect_line(text):
@@ -20,7 +20,7 @@ def effect_line(text):
     return "Equip: " + text
 
 
-def records(spec, spike_per_block):
+def records(spec):
     """Item records in the export's shape, from the candidate list."""
     out = []
     for i, it in enumerate(spec.get("items") or [], start=1):
@@ -28,12 +28,12 @@ def records(spec, spike_per_block):
         unscored = list(it.get("unscored") or [])
         per_block = it.get("stats_per_block_damage")
         if per_block:
-            stats["Shield spike damage"] = per_block / spike_per_block
-        item_id = PLACEHOLDER_ID + i
-        rec = dict(name=it["name"], item_id=item_id, link=f"|Hitem:{item_id}::::::::|h[{it['name']}]|h",
+            unscored.append(f"Deals {per_block:g} Physical damage every time you block.")
+        key = PLACEHOLDER_ID + i
+        rec = dict(name=it["name"], item_id=it.get("id") or key, link=f"|Hitem:{key}::::::::|h[{it['name']}]|h",
                    slot=None, equip_loc=it["equip_loc"], req_level=it.get("req_level"), usable=True,
                    stats=stats, enchant={}, unscored=unscored, set_id=None, set_name=None, set_lines=[],
-                   weapon=it.get("weapon"), temp_enchants=None, equip_limit=it.get("equip_limit", 0),
+                   weapon=it.get("weapon"), temp_enchants=None, equip_limit=it.get("equip_limit"),
                    source=it.get("from"))
         if "mithril_spike" in it:
             rec["mithril_spike"] = it["mithril_spike"]

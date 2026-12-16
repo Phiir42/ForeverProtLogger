@@ -4,6 +4,7 @@
 
 ### Fixed
 
+- Gear plans honor equipped copy limits and score damage per block like the worn tooltip.
 - Enemy profiles store level, health and sample count in JSON rows so the PC refresh can write them.
 - After-run reports, advice comparisons and defensive studies select the correct attacker band again.
   Holdout forecasts and joint gear and rotation searches use the enemy health module for encounter setup.

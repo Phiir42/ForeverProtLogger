@@ -17,8 +17,7 @@ items:
     equip_loc: INVTYPE_WAIST
     req_level: 48
     stats: {Armor: 313, Strength: 12, Stamina: 15}
-    # 20-30 physical damage on each block: 25 per block, as Mithril Spike damage per proc (1.21 procs per block,
-    # ASSUMPTIONS.SPIKE_PER_BLOCK), so 25 / 1.21 per proc
+    # Equipped tooltip gives 20 to 30 physical damage on each block.
     stats_per_block_damage: 25
   - name: Grips of Control
     from: Overseer Wrex
