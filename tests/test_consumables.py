@@ -112,6 +112,9 @@ class AuctionPricesTest(unittest.TestCase):
     def test_lua_escapes(self):
         self.assertEqual(ap.lua_strings(rb'x = "a\"b\\c\n\065\0z", "\r"'), [b'a"b\\c\nA\x00z', b"\r"])
 
+    def test_a_literal_cut_off_after_a_backslash_ends_the_list(self):
+        self.assertEqual(ap.lua_strings(b'"ok", "cut\\'), [b"ok", b"cut"])
+
     def test_money(self):
         self.assertEqual([ap.money(c) for c in (40, 800, 8600, 24000, 4151000)],
                          ["40c", "8s", "86s", "2.40g", "415.10g"])

@@ -158,7 +158,7 @@ def whole_run_check(args, sv, level, kept, searched):
         import talent_builds
         return talent_builds.plan_check(args.inputs, sv, args.history, args.rotation, kept, searched, int(level),
                                         fpl_common.load_constants(), args.jobs)
-    except Exception as exc:  # any failure of the check leaves the search's order, as before the check existed
+    except Exception as exc:  # any failure of the check keeps the search's order
         return None, f"no whole-run check of the talent order ({exc!r})"
 
 
