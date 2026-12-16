@@ -69,6 +69,39 @@ def change_fit(points):
     return out
 
 
+def _conversion_points(st, auras, sid, new_state, lvl, consts, sink):
+    """measure_conversions' (stat, buff-free value, snapshot id) point for each conversion one snapshot states.
+    Spirit regeneration takes one point per state (new_state)."""
+    dpp = consts["conversions"]["DEFENSE_PER_PCT"]
+    stat = {n: unit_stat(st, i) for i, n in enumerate(STAT_NAMES)}
+    hp, mana = saved_num(st.get("UnitHealthMax")), saved_num(st.get("UnitPowerMax"))
+    ds = as_list(st.get("UnitDefenseSkill"))
+    defense = sum(ds[:2]) if ds else None
+    crit_buff = buff_sum(auras, "crit_pct")
+    if hp is not None and stat["sta"] is not None:
+        sink["HP_PER_STA"].append((stat["sta"], hp - buff_sum(auras, "hp"), sid))
+    if mana is not None and stat["int"] is not None:
+        sink["MANA_PER_INT"].append((stat["int"], mana - buff_sum(auras, "mana"), sid))
+    crit = saved_num(st.get("GetCritChance"))
+    if crit is not None and stat["agi"] is not None:
+        sink["AGI_PER_CRIT"].append((stat["agi"], crit - crit_buff, sid))
+    dodge = saved_num(st.get("GetDodgeChance"))
+    if dodge is not None and defense is not None and stat["agi"] is not None:
+        base_def = consts["conversions"]["DEFENSE_PER_LEVEL"] * lvl
+        from_agi = dodge - buff_sum(auras, "dodge_pct") - (defense - base_def) / dpp
+        sink["AGI_PER_DODGE"].append((stat["agi"], from_agi, sid))
+    sc = saved_num(lua_array_value(st.get("GetSpellCritChance"), 2))
+    if sc is not None and stat["int"] is not None:
+        sink["INT_PER_SPELL_CRIT"].append((stat["int"], sc - crit_buff, sid))
+    reg = as_list(st.get("GetManaRegen"))
+    if (new_state and len(reg) > 1 and saved_num(reg[0]) is not None and saved_num(reg[1]) is not None
+            and stat["spi"] is not None):
+        sink["SPI_REGEN"].append((stat["spi"], reg[0] - reg[1], sid))     # not-casting minus casting = Spirit regen
+    ap = [x for x in as_list(st.get("UnitAttackPower")) if saved_num(x) is not None]
+    if ap and stat["str"] is not None:
+        sink["AP_PER_STR"].append((stat["str"], sum(ap) - buff_sum(auras, "ap"), sid))
+
+
 def measure_conversions(snaps, snap, consts, buff_info):
     """Conversion factors from snapshots at the snapshot's level with the same talents. Each slope comes from the
     changes between consecutive snapshots (change_fit), so a step in something the snapshots don't record, such as a
@@ -85,47 +118,19 @@ def measure_conversions(snaps, snap, consts, buff_info):
         series.append((s, k not in seen))     # every snapshot in order for the changes; one per state for the pooled fit
         seen.add(k)
     pts, unread, unknown = collections.defaultdict(list), collections.defaultdict(list), []
-    dpp = consts["conversions"]["DEFENSE_PER_PCT"]
     for s, new_state in series:
-        st = s["stats"]
         try:
             auras = classify_auras(s, consts, buff_info)
         except UnknownBuffs:
             unknown.append(s.get("id"))   # a snapshot with an unknown buff can't be corrected for it
             continue
+        st = s["stats"]
         sink = pts                    # nor can one whose buffs weren't read: its points only go into the notes
         if not helpful_auras(s):
             weapon = None if weapon_lost(s, consts) else main_hand(s, consts, ratings_table(s, consts)[0])
             if unread_aura_evidence(s, snaps, consts, buff_info, weapon):
                 sink = unread
-        stat = {n: unit_stat(st, i) for i, n in enumerate(STAT_NAMES)}
-        hp, mana = saved_num(st.get("UnitHealthMax")), saved_num(st.get("UnitPowerMax"))
-        ds = as_list(st.get("UnitDefenseSkill"))
-        defense = sum(ds[:2]) if ds else None
-        crit_buff = buff_sum(auras, "crit_pct")
-        sid = s.get("id")
-        if hp is not None and stat["sta"] is not None:
-            sink["HP_PER_STA"].append((stat["sta"], hp - buff_sum(auras, "hp"), sid))
-        if mana is not None and stat["int"] is not None:
-            sink["MANA_PER_INT"].append((stat["int"], mana - buff_sum(auras, "mana"), sid))
-        crit = saved_num(st.get("GetCritChance"))
-        if crit is not None and stat["agi"] is not None:
-            sink["AGI_PER_CRIT"].append((stat["agi"], crit - crit_buff, sid))
-        dodge = saved_num(st.get("GetDodgeChance"))
-        if dodge is not None and defense is not None and stat["agi"] is not None:
-            base_def = consts["conversions"]["DEFENSE_PER_LEVEL"] * lvl
-            from_agi = dodge - buff_sum(auras, "dodge_pct") - (defense - base_def) / dpp
-            sink["AGI_PER_DODGE"].append((stat["agi"], from_agi, sid))
-        sc = saved_num(lua_array_value(st.get("GetSpellCritChance"), 2))
-        if sc is not None and stat["int"] is not None:
-            sink["INT_PER_SPELL_CRIT"].append((stat["int"], sc - crit_buff, sid))
-        reg = as_list(st.get("GetManaRegen"))
-        if (new_state and len(reg) > 1 and saved_num(reg[0]) is not None and saved_num(reg[1]) is not None
-                and stat["spi"] is not None):
-            sink["SPI_REGEN"].append((stat["spi"], reg[0] - reg[1], sid))     # not-casting minus casting = Spirit regen
-        ap = [x for x in as_list(st.get("UnitAttackPower")) if saved_num(x) is not None]
-        if ap and stat["str"] is not None:
-            sink["AP_PER_STR"].append((stat["str"], sum(ap) - buff_sum(auras, "ap"), sid))
+        _conversion_points(st, auras, s.get("id"), new_state, lvl, consts, sink)
 
     def left_out(key):
         parts, ids = [], sorted({q[2] for q in unread.get(key, [])})

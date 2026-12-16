@@ -86,6 +86,16 @@ import parse_combatlog as pc
 # ---------------------------------------------------------------------------
 # Model and diff
 # ---------------------------------------------------------------------------
+# What each value's "source" field means.
+EXPORT_SOURCES = {"snapshot": "the addon's snapshot (game API)", "tooltip": "text of a spell, talent, buff or item",
+                  "items": "sum over the equipped items", "snapshots:n=K": "fitted across K snapshots",
+                  "pulls:n=K": "K combat-log pulls; se = bootstrap over pulls (binomial floor for rates)",
+                  "pulls:n=K+tooltip": "a log fit and the tooltips' slope, combined by inverse variance",
+                  "constants.yaml": "the constants file", "model": "kept from the model (see not_filled)",
+                  "snapshot-minus-buffs": "the snapshot with group, camp, world and consumable buffs taken off",
+                  "buff-independent": "a fixed choice for the buff-independent character"}
+
+
 def load_model(path=MODEL_PATH):
     """The weights model file at path, loaded as a module."""
     spec = importlib.util.spec_from_file_location("forever_prot_weights_model", path)
@@ -412,6 +422,129 @@ def _print_selection(snap, snaps, rule, pairs, matched, no_log, bi_info, sheet_n
               + (f"; unexpected layouts {m['unexpected_layout']}" if m['unexpected_layout'] else ""), file=out)
 
 
+def _add_item_checks(items, snap, consts, tal):
+    """The snapshot's tooltip lines, shield block, unit stats and block value check, which build uses and
+    _strip_items takes off before writing."""
+    st = snap.get("stats") or {}
+    for i, raw in zip(items["equipped"], [x for x in as_list(snap.get("equipped")) if isinstance(x, dict)]):
+        i["_lines"] = lines_of(raw)
+    items["GetShieldBlock"] = saved_num(st.get("GetShieldBlock"))
+    items["unit_stat"] = {n: unit_stat(st, k) for k, n in enumerate(STAT_NAMES)}
+    ss_m = re.search(r"absorbed by your shield by (\d+)%", tal.get("Shield Specialization", (0, ""))[1])
+    items["bv_check"] = block_value_check(items, unit_stat(st, 0), consts, 1 + int(ss_m.group(1)) / 100 if ss_m else 1.0)
+
+
+def _check_auras_read(snap, snaps, consts, buff_info, weapon):
+    """Stop when the snapshot lists no auras while its stats show buffs: they can't be taken off."""
+    unread = unread_aura_evidence(snap, snaps, consts, buff_info, weapon)
+    if unread:
+        raise Stop(f"snapshot #{snap['id']} lists no auras, but {' and '.join(unread)}. Its auras were probably not read "
+                   "(the addon keeps only the auras it could read), so its stats can't be cleared of buffs. Export "
+                   "another snapshot with --snapshot (see --list-snapshots).")
+
+
+def _scan(logs, matched, pairs, consts, snaps, out):
+    """fpl_logs.scan_logs over the pulls, and each pull's weapon enchant. Returns whether the logs were read, the
+    attack power offsets near snapshots and the addon pulls by log pull."""
+    absorbs_read, snap_offs, weapon_events = False, {}, {}
+    try:
+        snap_offs = scan_logs(logs, matched, consts, snaps, weapon_events)
+        absorbs_read = True
+    except (OSError, ValueError) as e:
+        print(f"  note: couldn't read absorbs and per-hit damage from the logs ({e})", file=out)
+    addon_by_log = collections.defaultdict(list)
+    for addon, log_pull in pairs:
+        if log_pull is not None:
+            addon_by_log[id(log_pull)].append(addon)
+    if absorbs_read:
+        weapon_history = {log: weapon_enchant_history(snaps, events, consts) for log, events in weapon_events.items()}
+        for lp in matched:
+            timeline = weapon_history.get(lp["log"], ([], []))
+            lp["_weapon_enchant"] = weapon_enchant_for_pull(lp, addon_by_log[id(lp)], timeline)
+    return absorbs_read, snap_offs, addon_by_log
+
+
+def _note_vs_pulls(vs_pulls, snap, out):
+    """Print char_vs_pulls' text when the pulls' character differs from the snapshot's."""
+    if (vs_pulls["snapshot_only"] or vs_pulls["pulls_only"] or vs_pulls["weapon_enchants"]
+            or set(vs_pulls["weapon_enchants_at_log_start"]) != {"unknown"}
+            or vs_pulls["pulls_without_snapshot"] or vs_pulls["pulls_with_buff_data"] < vs_pulls["pulls"]
+            or any(sid != snap["id"] for sid in vs_pulls["snapshots_in_effect"])):
+        print(f"  note: {vs_pulls['text']}", file=out)
+
+
+def _resolve(asm, matched, snaps, items, consts):
+    """The Krol'dok Resolve check, and KROLDOK_HEAL_PER_BLOCK in asm when the set is worn and measured."""
+    resolve = resolve_check(matched, snaps, items["sets"], consts["kroldok_resolve"]) \
+        if consts.get("kroldok_resolve") else {}
+    if resolve.get("equipped") and resolve.get("healing_per_block") is not None:
+        zone, values = next((z, v) for z, v in resolve["by_zone"].items() if v["blocks"])
+        asm["KROLDOK_HEAL_PER_BLOCK"] = V(resolve["healing_per_block"], f"pulls:n={values['pulls']}",
+                                         n=values["blocks"], note=f"{zone}, effective melee-linked Resolve healing")
+    return resolve
+
+
+def _bi_overrides(lv, kept, P):
+    """The buff-independent character's fixed values: no Mana Spring, your own Kings, and constant damage without
+    group and oil procs."""
+    bi_over = {"MANA_SPRING": V(0.0, "buff-independent", note="no shaman's Mana Spring"),
+               "KINGS": kings_value(kept, "your own")}
+    if lv.get("CONST_DPS_self") is not None:
+        bi_over["CONST_DPS"] = V(rnd(lv["CONST_DPS_self"], 2), P,
+                                 note="without group and weapon oil damage procs (Windfury, Fire Shield, Shadow Oil)")
+    return bi_over
+
+
+def _strip_items(items):
+    """Take off what _add_item_checks added; returns the block value check."""
+    for i in items["equipped"]:
+        i.pop("_lines", None)
+    bv_check = items.pop("bv_check")
+    for k in ("GetShieldBlock", "unit_stat"):
+        items.pop(k, None)
+    return bv_check
+
+
+def _snapshot_brief(snap):
+    """The export's snapshot section."""
+    return dict(id=snap.get("id"), date=snap.get("date"), reason=snap.get("reason"), level=level_of(snap),
+                zone=(snap.get("header") or {}).get("zone"), hash=snap.get("hash"),
+                addon_version=snap.get("addon_version"),
+                **({"filled_for_replay": snap["filled_for_replay"]} if "filled_for_replay" in snap else {}))
+
+
+def _pull_levels(pairs, snap, out):
+    """The levels of the logged pulls; prints a note when they differ from the snapshot's."""
+    pull_levels = sorted({a.get("level") for a, lp in pairs if lp is not None})
+    if pull_levels and pull_levels != [level_of(snap)]:
+        print(f"  note: the pulls were at level {pull_levels}, the snapshot is at level {level_of(snap)}", file=out)
+    return pull_levels
+
+
+def _talent_values(tal, book, lv, se, n, items, consts):
+    """TALENTS from texts and pulls, with the defense calibration's counts applied (defense_calibration.apply)."""
+    tal_v = talent_values(tal, book, lv, se, n)
+    import defense_calibration
+    defense = defense_calibration.load(consts["character"]["guid"]).get("counts", {})
+    defense_calibration.apply(tal, tal_v, items, defense)
+    return tal_v, defense
+
+
+def _pull_offsets(matched, apo, consts):
+    """Each log pull's attack power offset (its weapon's, else its log's) and its starting mana."""
+    for lp in matched:
+        lp["_ap_offset"] = (lp.get("_weapon_offset") or {}).get("offset", apo[lp["log"]]["used"])
+        lp["_start_mana"] = start_mana(lp, consts["export"]["start_mana_max_age_s"])
+
+
+def _target_effects(matched, absorbs_read, out):
+    """target_effects_check over the pulls when the logs were read; prints its note."""
+    te_check = target_effects_check(matched) if absorbs_read else None
+    if te_check and te_check["note"]:
+        print(f"  note: {te_check['note']}", file=out)
+    return te_check
+
+
 def build(args, consts, out=None):
     """The export and the loaded model for the selected snapshot and pulls. Prints the selection and notes to out."""
     out = out or sys.stdout
@@ -428,21 +561,11 @@ def build(args, consts, out=None):
     auras = classify_auras(snap, consts, buff_info)          # stops on unknown buffs
     rp, rp_src = ratings_table(snap, consts)
     items = items_section(db, snap, consts, rp)
-    st = snap.get("stats") or {}
-    for i, raw in zip(items["equipped"], [x for x in as_list(snap.get("equipped")) if isinstance(x, dict)]):
-        i["_lines"] = lines_of(raw)
-    items["GetShieldBlock"] = saved_num(st.get("GetShieldBlock"))
-    items["unit_stat"] = {n: unit_stat(st, k) for k, n in enumerate(STAT_NAMES)}
     tal, book = talents(snap), spellbook(snap)
-    ss_m = re.search(r"absorbed by your shield by (\d+)%", tal.get("Shield Specialization", (0, ""))[1])
-    items["bv_check"] = block_value_check(items, unit_stat(st, 0), consts, 1 + int(ss_m.group(1)) / 100 if ss_m else 1.0)
+    _add_item_checks(items, snap, consts, tal)
     conv = measure_conversions(snaps, snap, consts, buff_info)
     weapon = main_hand(snap, consts, rp)
-    unread = unread_aura_evidence(snap, snaps, consts, buff_info, weapon)
-    if unread:
-        raise Stop(f"snapshot #{snap['id']} lists no auras, but {' and '.join(unread)}. Its auras were probably not read "
-                   "(the addon keeps only the auras it could read), so its stats can't be cleared of buffs. Export "
-                   "another snapshot with --snapshot (see --list-snapshots).")
+    _check_auras_read(snap, snaps, consts, buff_info, weapon)
     rec = char_recorded(snap, auras)
     bi, removed, kept, sp_check, bi_info = buff_independent(
         rec, auras, consts, conv, items, weapon,
@@ -459,90 +582,40 @@ def build(args, consts, out=None):
     if not matched:
         raise Stop("none of the selected pulls is in a combat log (logging was off?), so FIGHT and ASSUMPTIONS can't "
                    f"be measured.{earlier_snapshot_hint(db, snaps, snap, args, consts)}")
-    pull_levels = sorted({a.get("level") for a, lp in pairs if lp is not None})
-    if pull_levels and pull_levels != [level_of(snap)]:
-        print(f"  note: the pulls were at level {pull_levels}, the snapshot is at level {level_of(snap)}", file=out)
+    pull_levels = _pull_levels(pairs, snap, out)
     prepare_pulls(pairs, snaps, consts, rp)
     # values from the logs
-    absorbs_read, snap_offs, weapon_events = False, {}, {}
-    try:
-        snap_offs = scan_logs(logs, matched, consts, snaps, weapon_events)
-        absorbs_read = True
-    except (OSError, ValueError) as e:
-        print(f"  note: couldn't read absorbs and per-hit damage from the logs ({e})", file=out)
-    addon_by_log = collections.defaultdict(list)
-    for addon, log_pull in pairs:
-        if log_pull is not None:
-            addon_by_log[id(log_pull)].append(addon)
-    if absorbs_read:
-        weapon_history = {log: weapon_enchant_history(snaps, events, consts) for log, events in weapon_events.items()}
-        for lp in matched:
-            timeline = weapon_history.get(lp["log"], ([], []))
-            lp["_weapon_enchant"] = weapon_enchant_for_pull(lp, addon_by_log[id(lp)], timeline)
+    absorbs_read, snap_offs, addon_by_log = _scan(logs, matched, pairs, consts, snaps, out)
 
     vs_pulls = char_vs_pulls(snap, auras, pairs, consts, buff_info, snaps)
-    if (vs_pulls["snapshot_only"] or vs_pulls["pulls_only"] or vs_pulls["weapon_enchants"]
-            or set(vs_pulls["weapon_enchants_at_log_start"]) != {"unknown"}
-            or vs_pulls["pulls_without_snapshot"] or vs_pulls["pulls_with_buff_data"] < vs_pulls["pulls"]
-            or any(sid != snap["id"] for sid in vs_pulls["snapshots_in_effect"])):
-        print(f"  note: {vs_pulls['text']}", file=out)
+    _note_vs_pulls(vs_pulls, snap, out)
     apo = ap_offsets(matched, snap_offs, consts)
     _print_ap_offsets(apo, consts, out)
-    for lp in matched:
-        lp["_ap_offset"] = (lp.get("_weapon_offset") or {}).get("offset", apo[lp["log"]]["used"])
-        lp["_start_mana"] = start_mana(lp, consts["export"]["start_mana_max_age_s"])
+    _pull_offsets(matched, apo, consts)
     lv, ctx, se, coefs = _measure(matched, pairs, snap, book, tips, consts, model, absorbs_read, args.bootstrap)
     n = len(matched)
     P = f"pulls:n={n}"
-    summ = lv["summary"]
     log_res = resistances_in_pulls(snaps, vs_pulls["snapshots_in_effect"])
     fight = _fight(lv, se, n, ctx["n_mobs"], log_res)
-    tal_v = talent_values(tal, book, lv, se, n)
-    import defense_calibration
-    defense = defense_calibration.load(consts["character"]["guid"]).get("counts", {})
-    defense_calibration.apply(tal, tal_v, items, defense)
-    te_check = target_effects_check(matched) if absorbs_read else None
-    if te_check and te_check["note"]:
-        print(f"  note: {te_check['note']}", file=out)
+    tal_v, defense = _talent_values(tal, book, lv, se, n, items, consts)
+    te_check = _target_effects(matched, absorbs_read, out)
     imp_rf = rf_mitigation(pairs, consts, buff_info, (tal_v.get("IMP_RF") or {}).get("value"))
     _print_imp_rf(imp_rf, out)
     asm = assumption_values(tal, book, lv, se, n, conv, items, auras, consts, model, rec, coefs, tips)
     asm["MURLOC_SHARE"] = V(lv.get("MURLOC_SHARE", 0.), P, note="Fraction of eligible hits on recognized Murlocs")
-    resolve = resolve_check(matched if absorbs_read else [], snaps, items["sets"], consts["kroldok_resolve"]) \
-        if consts.get("kroldok_resolve") else {}
-    if resolve.get("equipped") and resolve.get("healing_per_block") is not None:
-        zone, values = next((z, v) for z, v in resolve["by_zone"].items() if v["blocks"])
-        asm["KROLDOK_HEAL_PER_BLOCK"] = V(resolve["healing_per_block"], f"pulls:n={values['pulls']}",
-                                         n=values["blocks"], note=f"{zone}, effective melee-linked Resolve healing")
-    bi_over = {"MANA_SPRING": V(0.0, "buff-independent", note="no shaman's Mana Spring"),
-               "KINGS": kings_value(kept, "your own")}
-    if lv.get("CONST_DPS_self") is not None:
-        bi_over["CONST_DPS"] = V(rnd(lv["CONST_DPS_self"], 2), P,
-                                 note="without group and weapon oil damage procs (Windfury, Fire Shield, Shadow Oil)")
+    resolve = _resolve(asm, matched if absorbs_read else [], snaps, items, consts)
+    bi_over = _bi_overrides(lv, kept, P)
     per_pull = _per_pull(matched, addon_by_log, rejected, pairs, turned_down, no_log, snaps)
     pull_state = _pull_state(matched)
-    for i in items["equipped"]:
-        i.pop("_lines", None)
-    bv_check = items.pop("bv_check")
-    for k in ("GetShieldBlock", "unit_stat"):
-        items.pop(k, None)
+    bv_check = _strip_items(items)
     export = {
         "defense_calibration": defense,
         "schema_version": EXPORT_SCHEMA,
         "generated": dt.datetime.now().isoformat(timespec="seconds"),
         "exporter": "pipeline/fpl_export.py",
-        "sources": {"snapshot": "the addon's snapshot (game API)", "tooltip": "text of a spell, talent, buff or item",
-                    "items": "sum over the equipped items", "snapshots:n=K": "fitted across K snapshots",
-                    "pulls:n=K": "K combat-log pulls; se = bootstrap over pulls (binomial floor for rates)",
-                    "pulls:n=K+tooltip": "a log fit and the tooltips' slope, combined by inverse variance",
-                    "constants.yaml": "the constants file", "model": "kept from the model (see not_filled)",
-                    "snapshot-minus-buffs": "the snapshot with group, camp, world and consumable buffs taken off",
-                    "buff-independent": "a fixed choice for the buff-independent character"},
+        "sources": EXPORT_SOURCES,
         "saved_variables": sv_path,
-        "snapshot": dict(id=snap.get("id"), date=snap.get("date"), reason=snap.get("reason"), level=level_of(snap),
-                         zone=(snap.get("header") or {}).get("zone"), hash=snap.get("hash"),
-                         addon_version=snap.get("addon_version"),
-                         **({"filled_for_replay": snap["filled_for_replay"]} if "filled_for_replay" in snap else {})),
+        "snapshot": _snapshot_brief(snap),
         "selection": dict(rule=rule, since=args.since, until=args.until, instance=args.instance, min_mobs=args.min_mobs,
                           addon_pulls=[a.get("id") for a, lp in pairs], not_in_logs=[dict(id=i, why=w) for i, w in no_log],
                           log_pulls=n, logs=log_meta, pull_rules=pc.PULL_RULES, pull_levels=pull_levels,
@@ -566,7 +639,7 @@ def build(args, consts, out=None):
                    "slimmed_snapshots": slimmed_snapshots(snaps),
                    "abilities": ability_checks(lv, tips, coefs, consts),
                    "ratings_per_pct": {k: dict(value=rnd(float(v), 3), source=rp_src.get(k)) for k, v in rp.items() if v}},
-        "log_summary": summ,
+        "log_summary": lv["summary"],
         "items": items,
         "not_filled": not_filled(asm),
     }

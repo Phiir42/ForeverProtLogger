@@ -60,7 +60,7 @@ def holy_wrath_rule(ch, stun=True):
     low, high = (int(x) - ps.HOLY_WRATH_COEFFICIENT * power for x in match.groups())
     if not 0 < low <= high:
         raise ValueError("Invalid Holy Wrath damage range.")
-    return ps.Spell(cost=rule["mana_cost"], cooldown=rule["cooldown"], gcd=rule["gcd"], cast_time=rule["cast_time"],
+    return ps.Spell(cost=rule["mana_cost"], cooldown=rule["cooldown"], gcd=rule["gcd"], cast_time=ps.HOLY_WRATH_CAST,
                     holy_range=(low, high), stun_seconds=float(held[1]) if stun else None)
 
 

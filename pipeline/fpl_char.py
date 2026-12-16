@@ -181,6 +181,56 @@ def inspiration_reference(snap, snaps, auras, consts, buff_info):
         return source, armor
 
 
+def _armor_without(armor, removed, armor_reference):
+    """buff_independent's armor before the removed buffs' percent bonus, and the note on how it was found."""
+    # Inspiration's displayed percentage can differ from the change in total armor.
+    arm_mult = 1.0
+    for b in removed:
+        arm_mult *= 1 + b["effects"].get("armor_pct", 0) / 100
+    base = armor / arm_mult if armor is not None else 0
+    reason = f", / {arm_mult:g} without the percent armor buff" if arm_mult != 1.0 else ""
+    if armor_reference and armor and arm_mult > 1:
+        source, measured = armor_reference
+        # Reject unexplained large changes, including unlisted armor debuffs.
+        if measured < armor and abs(measured - base) <= base * 0.01:
+            base = measured
+            reason = f", {measured:g} without Inspiration in snapshot #{source}"
+    return base, reason
+
+
+def _spell_power_check(c, val, items, kept, consts):
+    """Compare recorded spell power with items and your own buffs. Spell power that no listed buff explains is a
+    party or instance effect with no visible aura; above export.sp_unexplained_min it is left out of c["SP"]."""
+    # an enchant's spell power (a Mystic armor kit) is part of the item's
+    sp_items = sum(i["stats"].get("Spell power", 0) + (i.get("enchant") or {}).get("Spell power", 0)
+                   for i in items["equipped"]) + sum(
+        s["stats"].get("Spell power", 0) for s in items["sets"])
+    sp_self = sum(b["effects"].get("sp", 0) for b in kept)
+    left = (c["SP"]["value"] or 0) - sp_items - sp_self
+    sp_check = dict(recorded=val["SP"], items=rnd(sp_items, 1), self_buffs=sp_self, unexplained=rnd(float(left), 1))
+    if abs(left) >= consts["export"]["sp_unexplained_min"]:
+        c["SP"] = V(rnd(sp_items + sp_self, 1), "items", note=f"{val['SP']} as recorded; {left:+.0f} spell power that no "
+                    "listed buff explains (a party or instance effect) is left out")
+    return sp_check
+
+
+def _speed_without(val, removed, weapon, consts, setv):
+    """buff_independent's attack speed without the removed haste buffs (set through setv), and a note when it
+    differs from the weapon's own speed by more than export.speed_check_s."""
+    haste = 1.0
+    for b in removed:
+        haste *= 1 + b["effects"].get("haste_pct", 0) / 100
+    speed_note = None
+    if val.get("SPEED"):
+        s_bi = val["SPEED"] * haste
+        if haste != 1.0:
+            setv("SPEED", s_bi, f"x {haste:.3f} without the haste buffs")
+        if weapon and weapon.get("speed") and abs(s_bi - weapon["speed"]) > consts["export"]["speed_check_s"]:
+            speed_note = (f"the attack speed without the removed buffs, {s_bi:.3f} s, differs from the weapon's own "
+                          f"{weapon['speed']} s")
+    return speed_note
+
+
 def buff_independent(rec, auras, consts, conv, items, weapon, *, armor_reference=None):
     """CHAR with group, camp, world and consumable buffs taken off (your own buffs kept)."""
     # Another paladin's Blessing of Kings multiplies stats exactly as the player's own does, and the character the
@@ -246,19 +296,8 @@ def buff_independent(rec, auras, consts, conv, items, weapon, *, armor_reference
         dw = dap / consts["conversions"]["AP_PER_DPS"] * spd
         setv("W_MIN", val["W_MIN"] + dw, f"{dw:+.2f} weapon damage from attack power")
         setv("W_MAX", val["W_MAX"] + dw, f"{dw:+.2f} weapon damage from attack power")
-    # Inspiration's displayed percentage can differ from the change in total armor.
-    arm_mult = 1.0
-    for b in removed:
-        arm_mult *= 1 + b["effects"].get("armor_pct", 0) / 100
     armor = val.get("ARMOR")
-    base = armor / arm_mult if armor is not None else 0
-    reason = f", / {arm_mult:g} without the percent armor buff" if arm_mult != 1.0 else ""
-    if armor_reference and armor and arm_mult > 1:
-        source, measured = armor_reference
-        # Reject unexplained large changes, including unlisted armor debuffs.
-        if measured < armor and abs(measured - base) <= base * 0.01:
-            base = measured
-            reason = f", {measured:g} without Inspiration in snapshot #{source}"
+    base, reason = _armor_without(armor, removed, armor_reference)
     darm = base - (armor or 0) + consts["conversions"]["ARMOR_PER_AGI"] * d["agi"] - flat("armor")
     if darm:
         setv("ARMOR", val["ARMOR"] + darm, f"{-flat('armor'):+} armor, {d['agi']:+.1f} Agility"
@@ -285,28 +324,8 @@ def buff_independent(rec, auras, consts, conv, items, weapon, *, armor_reference
         dres = flat("resist") + flat("resist_" + sch.lower())
         if dres and val.get("RES_" + sch) is not None:
             setv("RES_" + sch, max(0, val["RES_" + sch] - dres), f"{-dres:+} {sch.lower()} resistance from buffs")
-    haste = 1.0
-    for b in removed:
-        haste *= 1 + b["effects"].get("haste_pct", 0) / 100
-    speed_note = None
-    if val.get("SPEED"):
-        s_bi = val["SPEED"] * haste
-        if haste != 1.0:
-            setv("SPEED", s_bi, f"x {haste:.3f} without the haste buffs")
-        if weapon and weapon.get("speed") and abs(s_bi - weapon["speed"]) > consts["export"]["speed_check_s"]:
-            speed_note = (f"the attack speed without the removed buffs, {s_bi:.3f} s, differs from the weapon's own "
-                          f"{weapon['speed']} s")
-    # spell power no listed buff explains (a party or instance effect with no visible aura)
-    # an enchant's spell power (a Mystic armor kit) is part of the item's
-    sp_items = sum(i["stats"].get("Spell power", 0) + (i.get("enchant") or {}).get("Spell power", 0)
-                   for i in items["equipped"]) + sum(
-        s["stats"].get("Spell power", 0) for s in items["sets"])
-    sp_self = sum(b["effects"].get("sp", 0) for b in kept)
-    left = (c["SP"]["value"] or 0) - sp_items - sp_self
-    sp_check = dict(recorded=val["SP"], items=rnd(sp_items, 1), self_buffs=sp_self, unexplained=rnd(float(left), 1))
-    if abs(left) >= consts["export"]["sp_unexplained_min"]:
-        c["SP"] = V(rnd(sp_items + sp_self, 1), "items", note=f"{val['SP']} as recorded; {left:+.0f} spell power that no "
-                    "listed buff explains (a party or instance effect) is left out")
+    speed_note = _speed_without(val, removed, weapon, consts, setv)
+    sp_check = _spell_power_check(c, val, items, kept, consts)
     return c, removed, kept, sp_check, dict(removed=names, stat_mult_now=m_now, stat_mult_kept=m_kept,
                                             speed_check=speed_note, kings=kings_note)
 

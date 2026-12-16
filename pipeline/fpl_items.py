@@ -151,8 +151,8 @@ def assumed_rate(effect):
 RESIST_LINE = re.compile(r"[+-]\d+ (?:to )?Holy Resistance")   # the other schools are scored (RESISTANCE<n>_NAME)
 
 
-def item_record(item, consts, rp, level):
-    """An item in the model's stat names, with what couldn't be scored."""
+def _stat_tokens(item, consts, rp):
+    """item_record's stats from the item's stat tokens (constants.yaml item_stats), and the tokens it can't score."""
     stats, unscored = collections.Counter(), []
     mapping, ignored = consts["item_stats"], set(consts.get("item_stats_ignored") or [])
     for k, v in (item.get("stats") or {}).items():
@@ -171,6 +171,71 @@ def item_record(item, consts, rp, level):
                 unscored.append(f"{m['stat']} rating {v} (rating conversion unknown)")
                 continue
             stats[m["stat"]] += v / per
+    return stats, unscored
+
+
+def _enchants(lines):
+    """item_record's enchant: its stats, the lines it can't read or reads in part, and a weapon enchant's proc."""
+    enchant, ench_unscored, ench_partial = collections.Counter(), [], []
+    for t in (ln["l"] for ln in lines if ln["l"].startswith("Enchanted:")):
+        pairs = ENCHANT_PAIR.findall(t)
+        if not pairs:
+            ench_unscored.append(t)
+        elif not enchant_fully_read(t):
+            ench_partial.append(t)
+        for a, n1, n2, b in pairs:
+            for st in ENCHANT_NAMES[a or b]:
+                enchant[st] += int(n1 or n2)
+    # a weapon enchant's proc (item_effects.ENCHANT_EFFECTS): an effect of the item it is on
+    ench_effects, ench_unscored = read_effects(ench_unscored)
+    return enchant, ench_unscored, ench_partial, ench_effects
+
+
+def _set_lines(item, lines, consts):
+    """item_record's "Set:" lines with their stats, whether the set bonus is active, and any effect they name."""
+    active_set = {c.lower() for c in consts["tooltip_colours"]["active_set"]}
+    set_lines = []
+    resolve = consts.get("kroldok_resolve") or {}
+    for ln in lines:
+        m = re.match(r"^(?:\((\d+)\) )?(Set: .*)$", ln["l"])
+        if m:
+            st_, _ = equip_stats([m.group(2)])
+            set_lines.append(dict(text=ln["l"], active=(ln.get("c") or "").lower() in active_set,
+                                  pieces=(int(m.group(1)) if m.group(1) else
+                                          (consts.get("set_thresholds") or {}).get(item.get("set_id"), {}).get(m.group(2))),
+                                  stats={k: rnd(float(v), 3) for k, v in st_.items()}))
+            if item.get("set_id") == resolve.get("set_id") and m.group(2) == resolve.get("tooltip"):
+                set_lines[-1]["effect"] = "Krol'dok Resolve healing"
+            elif not st_:
+                found, _ = read_effects([m.group(2)])
+                if found:
+                    set_lines[-1]["effects"] = found
+    return set_lines
+
+
+def _why_not(item, consts, level, red):
+    """Why the character can't use the item (proficiency, a red tooltip line, required level), or None."""
+    req = item.get("req_level") or 0
+    sub = item.get("subclass")
+    if item.get("class") == "Weapon":
+        prof = sub in consts["gear"]["weapon_subclasses"]
+    elif item.get("class") == "Armor":
+        prof = sub in consts["gear"]["armor_subclasses"]
+    else:
+        prof = False
+    why = None
+    if not prof:
+        why = f"can't use {item.get('class')} / {sub}"
+    elif red:
+        why = "; ".join(red[:2])
+    elif level and req > level:
+        why = f"requires level {req}"
+    return why
+
+
+def item_record(item, consts, rp, level):
+    """An item in the model's stat names, with what couldn't be scored."""
+    stats, unscored = _stat_tokens(item, consts, rp)
     lines = [ln for ln in as_list(item.get("tooltip")) if isinstance(ln, dict) and isinstance(ln.get("l"), str)]
     equip_texts = [ln["l"] for ln in lines if ln["l"].startswith("Equip:")]
     from_lines, other = equip_stats(equip_texts)
@@ -195,56 +260,18 @@ def item_record(item, consts, rp, level):
         if m:
             sp = re.match(r"^Speed (\d+(?:\.\d+)?)$", ln.get("r") or "")
             weapon = dict(min=int(m.group(1)), max=int(m.group(2)), speed=float(sp.group(1)) if sp else None)
-    enchant, ench_unscored, ench_partial = collections.Counter(), [], []
-    for t in (ln["l"] for ln in lines if ln["l"].startswith("Enchanted:")):
-        pairs = ENCHANT_PAIR.findall(t)
-        if not pairs:
-            ench_unscored.append(t)
-        elif not enchant_fully_read(t):
-            ench_partial.append(t)
-        for a, n1, n2, b in pairs:
-            for st in ENCHANT_NAMES[a or b]:
-                enchant[st] += int(n1 or n2)
-    # a weapon enchant's proc (item_effects.ENCHANT_EFFECTS): an effect of the item it is on
-    ench_effects, ench_unscored = read_effects(ench_unscored)
+    enchant, ench_unscored, ench_partial, ench_effects = _enchants(lines)
     set_name = next((re.sub(r" \(\d+/\d+\)$", "", ln["l"]) for ln in lines
                      if re.search(r" \(\d+/\d+\)$", ln["l"]) and not ln["l"].startswith("(")), None)
     colours = consts["tooltip_colours"]
-    active_set, red_rx = {c.lower() for c in colours["active_set"]}, re.compile(colours["red"], re.I)
-    set_lines = []
-    resolve = consts.get("kroldok_resolve") or {}
-    for ln in lines:
-        m = re.match(r"^(?:\((\d+)\) )?(Set: .*)$", ln["l"])
-        if m:
-            st_, _ = equip_stats([m.group(2)])
-            set_lines.append(dict(text=ln["l"], active=(ln.get("c") or "").lower() in active_set,
-                                  pieces=(int(m.group(1)) if m.group(1) else
-                                          (consts.get("set_thresholds") or {}).get(item.get("set_id"), {}).get(m.group(2))),
-                                  stats={k: rnd(float(v), 3) for k, v in st_.items()}))
-            if item.get("set_id") == resolve.get("set_id") and m.group(2) == resolve.get("tooltip"):
-                set_lines[-1]["effect"] = "Krol'dok Resolve healing"
-            elif not st_:
-                found, _ = read_effects([m.group(2)])
-                if found:
-                    set_lines[-1]["effects"] = found
+    red_rx = re.compile(colours["red"], re.I)
+    set_lines = _set_lines(item, lines, consts)
     temp = [dict(name=ln["l"], left=ln["v_left"]) for ln in lines if ln.get("v_left")]   # oils and stones (the addon
                                                                                         # moves their countdown here)
     red = [ln["l"] for ln in lines if red_rx.match(ln.get("c") or "")]
     req = item.get("req_level") or 0
     sub = item.get("subclass")
-    if item.get("class") == "Weapon":
-        prof = sub in consts["gear"]["weapon_subclasses"]
-    elif item.get("class") == "Armor":
-        prof = sub in consts["gear"]["armor_subclasses"]
-    else:
-        prof = False
-    why = None
-    if not prof:
-        why = f"can't use {item.get('class')} / {sub}"
-    elif red:
-        why = "; ".join(red[:2])
-    elif level and req > level:
-        why = f"requires level {req}"
+    why = _why_not(item, consts, level, red)
     # A slimmed snapshot keeps the item string but not the link; the item string identifies the same variant.
     record = dict(name=item.get("name"), item_id=item.get("item_id"), link=item.get("link") or item.get("item_string"),
                   slot=item.get("slot"),
