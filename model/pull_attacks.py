@@ -354,6 +354,10 @@ class YourAttacks:
                 continue
             self.item_ready[k] = now + p.cooldown
             self.counts["item_procs"] += 1
+            if p.reduction:
+                if self.item_reductions is None:
+                    self.item_reductions = {}
+                self.item_reductions[k] = (now + p.reduction_seconds, p.reduction)
             if p.damage:
                 others = [j for j in range(self.n) if j != i and self.state[j] == 1]
                 for j in [i] + others[:max(0, p.targets - 1)]:

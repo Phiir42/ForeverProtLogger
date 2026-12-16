@@ -57,6 +57,7 @@ class PullInit:
         self.rng_talent = _stream(seed, "talent")
         # Its own stream: worn item procs leave every other roll as it was without them.
         self.item_procs = setup.item_procs
+        self.item_reductions = None
         if self.item_procs:
             self.rng_items = _stream(seed, "items")
             self.item_ready = [0.0] * len(self.item_procs)

@@ -214,6 +214,11 @@ This experimental report does not change addon priorities or item rankings.
 
 ## One item swap on the event simulator (`item_events.py`)
 
+Give `--item-id` and `--old-id` with the effect lines to use the client proc chances when the tooltip has
+no chance. The command reports the chance and internal cooldown. It rejects an unsupported line with
+the reason. Timed all-school reductions such as Force of Will affect subsequent discrete hits, including
+spell damage. The simulator has no hit count for continuous damage.
+
 Scores one item swap on the pulls `talent_events.py` plays (1, 2-4 and 5+ attacker bands and the single boss pulls, group healer, installed orders, paired seeds). The swap's stat changes go onto each pull's sheet through the rate model's `stat_steps`, and the new item's simulated procs (damage, heals, mana and extra attacks on hits, spells, swings at you and blocks) are added to the worn items' procs. Item damage counts as threat. The report gives Stamina equivalents per band and per boss.
 
 ```powershell

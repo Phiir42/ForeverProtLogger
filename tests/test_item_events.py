@@ -1,0 +1,46 @@
+"""Worn and candidate item effects on the event simulator."""
+from dataclasses import replace
+import unittest
+
+import checkout_paths  # noqa: F401
+import item_events
+import pull_sim as ps
+import recorded_sheet
+from test_pull_sim import setup, mobs
+
+FORCE = "When struck in combat has a chance to reduce all damage taken by 51 for 10 sec. (30s cooldown)"
+
+
+class Reductions(unittest.TestCase):
+    def test_same_force_of_will_proc_for_worn_and_candidate(self):
+        candidate, = item_events.procs_of([FORCE], 2.2, 11810)
+        snap = dict(equipped=[dict(item_id=11810, tooltip=[dict(l="Equip: " + FORCE)])])
+        worn, = recorded_sheet.worn_item_procs(snap, 2.2)
+        self.assertEqual(candidate, worn)
+        self.assertEqual((candidate.chance, candidate.cooldown), (0.06, 30))
+        self.assertEqual((candidate.reduction, candidate.reduction_seconds), (51, 10))
+
+    def test_trigger_hit_expiry_cooldown_and_continuous_damage(self):
+        proc, = item_events.procs_of([FORCE], 2.2, 11810)
+        sheet = setup(item_procs=(replace(proc, chance=1),))
+        sim = ps.Pull(sheet, ps.Encounter(mobs=mobs()), ps.Start(mana=0))
+        sim.state[0] = 1  # Enemy in contact.
+        self.assertEqual(sim._absorb(100, 0), 100)
+        sim._items(0, "struck")
+        self.assertEqual(sim._absorb(100, 1), 49)
+        self.assertEqual(sim._absorb(40, 2), 0)
+        self.assertEqual(sim._absorb(100, 3, discrete=False), 100)
+        self.assertEqual(sim._absorb(100, 10), 100)
+        sim.now = 29.99
+        sim._items(0, "struck")
+        self.assertEqual(sim._absorb(100, 29.99), 100)
+        sim.now = 30
+        sim._items(0, "struck")
+        sim._other_damage((0, 100), 31)
+        self.assertEqual(sim.taken["other"], 49)
+        self.assertEqual(sim.taken["item"], 142)
+        self.assertEqual(sim.counts["item_procs"], 2)
+
+    def test_unsupported_effect_does_not_silently_score_as_zero(self):
+        with self.assertRaisesRegex(ValueError, "unidentified effect"):
+            item_events.procs_of(["unidentified effect"], 2)

@@ -282,7 +282,7 @@ class Pull(PullInit, YourAttacks, EnemyActions):
             cuts = sorted({end for end in (self.lf_end, self.priest_end, self.bulwark_end) if now < end < to})
             left = now
             for right in [*cuts, to]:
-                self._take(self._absorb(self.other_rate * (right - left), left), "other", right)
+                self._take(self._absorb(self.other_rate * (right - left), left, discrete=False), "other", right)
                 left = right
         if self.enc.top_threat_share > 0 or self.enc.rival_tps > 0 or self.has_rival:
             for i in range(self.n):
