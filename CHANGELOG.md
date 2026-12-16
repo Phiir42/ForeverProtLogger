@@ -26,6 +26,8 @@
 
 ### Changed
 
+- The event simulator applies haste once to global cooldowns, including casts before combat.
+  Holy Strike keeps its 1.5 second global cooldown.
 - Shieldsworn allows direct spell blocks for six seconds after Holy Strike. The simulator
   accounts for the blocked damage, Holy Shield charges and mana returns.
 - Talent comparisons and the Shieldsworn respec use the same event mechanics on described and recorded

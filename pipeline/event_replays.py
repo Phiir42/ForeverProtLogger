@@ -29,7 +29,7 @@ class ReplayPriority(ps.Priority):
         if name == ps.STRIKE and self.armed is not None and not any(a <= now < b for a, b in self.armed):
             return False
         spell = sim.spells[name]
-        lock = now + max(spell.gcd, spell.cast_time) * sim.gcd_scale
+        lock = now + max(spell.global_cooldown(name, sim.gcd_scale), spell.cast_time * sim.gcd_scale)
         if any(now < end and (now >= begin or lock > begin) for begin, end in self.windows):
             return False
         keep = self.floor

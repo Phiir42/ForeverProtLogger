@@ -77,7 +77,7 @@ def reaction(casts, setup):
             continue
         if ready is not None and 0 <= when - ready <= MAX_WAIT:
             waits.append(when - ready)
-        ready = when + spell.gcd * scale
+        ready = when + spell.global_cooldown(name, scale)
     return statistics.median(waits) if waits else None
 
 
