@@ -17,6 +17,9 @@ profile's band; a modifier with no simulator value yet counts nothing, and line_
 """
 import re
 
+from tooltip_numbers import number as _n
+from tooltip_numbers import seconds as _seconds
+
 NUM = r"(\d[\d,]*(?:\.\d+)?)"
 SPELLS = {"Hammer of Justice": "Hammer of Justice", "Blessing of Protection": "Blessing of Protection",
           "Lay on Hands": "Lay on Hands", "Holy Shock": "Holy Shock", "Judgement": "Judgement",
@@ -28,16 +31,8 @@ _data = None    # modifier_events.py's JSON, set by load(); None: not loaded, so
 _loads = 0
 
 
-def _n(s):
-    return float(s.replace(",", ""))
-
-
 def _mod(mod, amount):
     return dict(kind="ability_mod", mod=mod, amount=amount)
-
-
-def _seconds(n, unit):
-    return _n(n) * (60 if unit.startswith("min") else 1)
 
 
 RULES = (

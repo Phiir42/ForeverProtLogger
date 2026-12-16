@@ -86,7 +86,8 @@ fixtures for examples and keep local game logs, SavedVariables, and generated
 - [deploy.ps1](tools/deploy.ps1) copies the addon into the installed game.
   Use it when the task calls for deployment.
 - A change to the addon's Lua raises the version in the TOC's `## Version`,
-  in `VERSION` and the header of `ForeverProtLogger.lua`, in `VERSION` in
-  `tests/test_addon.py` and in the README status line, and gets a changelog
-  heading with that version. A change to the scripts or model alone gets a
+  in `VERSION` and the header of `ForeverProtLogger.lua` and in the README
+  status line, and gets a changelog heading with that version.
+  `tests/test_version.py` checks that they match the TOC; the tests read the
+  version from the TOC. A change to the scripts or model alone gets a
   dated changelog heading and keeps the version.
