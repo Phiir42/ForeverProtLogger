@@ -16,6 +16,27 @@
 
 - `live_encounters.select` and `tied` no longer keep an incumbent order that is short of the safe rows on survival
   when it is also more than the tolerance behind on net threat (`survival_only_reversal`).
+## 2026-12-16: No local data read in model/
+
+### Changed
+
+- `encounter_scores` no longer reads `inputs/auto/weight-errors.json` when imported. `pipeline/weight_error_file.py`
+  reads it, `encounter_scores.error_table` lays the measured errors over `WEIGHT_ERROR`, and
+  `build_item_scores.build` passes that table to `score_profile`, so tests no longer depend on the local file.
+
+### Added
+
+- `tests/test_import_graph.py` checks that `model/` reads nothing under `inputs/` and that only the stat-weight
+  model has a command line.
+## 2026-12-16: Shorter exporter functions
+
+### Changed
+
+- Ten exporter functions over 100 lines are split into named helpers without changing what they compute:
+  `fpl_export.build`, `fpl_logs.scan_logs`, `fpl_sections.assumption_values`, `fpl_char.buff_independent`,
+  `fpl_buffs.classify_auras`, `fpl_fits.measure_conversions`, `fpl_items.item_record`, `fpl_sv.fill_for_replay`,
+  `combat_summary.summarize` and `defense_calibration._scan_segment`. The export of Maraudon snapshot 216 and the
+  defense calibration counts of the six newest logs are identical before and after.
 ## 0.5.114: Holy Wrath
 
 The event simulator models Holy Wrath (`pull_sim`, `live_encounters.holy_wrath_check`): a 2 s cast that hits and

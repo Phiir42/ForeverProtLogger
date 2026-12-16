@@ -60,7 +60,10 @@ two seed blocks:
 It casts about once per pull (60 s cooldown against 31 s and 48 s pulls) for 940 and 1,255 damage on 2-4 and 5+
 pulls, against 1,220 mana spent per pull without it. The 2 s without avoidance cancels most of what the stun saves:
 last on 5+ pulls raises damage taken by 4.6%, because it then comes at low health in long pulls. With these margins
-the refresh leaves it out of every band; it enters when a later sheet (more Holy power, rank 2 at level 60) or logged
+the refresh leaves it out of every band. The first saved tooltip (snapshot 221) shows the full 645 mana (the 10%
+discount is for instants only) and 393 to 460 damage; at that cost the gains are smaller still (2-4 last +6% net TPS,
+5+ early +4%). The tooltip's cast time is hasted (1.7 s under Warchief's Blessing), so the model keeps the 2 s base
+(HOLY_WRATH_CAST) and applies the sheet's haste itself; it enters when a later sheet (more Holy power, rank 2 at level 60) or logged
 casts move it past the margin. The addon then adds it against Undead and Demon targets as it does Exorcism.
 
 ## Single boss plans on the event simulator, 16 December 2026

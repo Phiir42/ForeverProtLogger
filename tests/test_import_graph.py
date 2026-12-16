@@ -86,6 +86,21 @@ class ImportGraph(unittest.TestCase):
     def test_no_import_cycle(self):
         self.assertEqual([sorted(group) for group in cycles(self.graph)], [])
 
+    def test_model_reads_no_local_data_and_has_no_other_command_line(self):
+        # model/ reads tracked config/ files only; the stat-weight model's command line (model_modes.py, run through
+        # forever_prot_weights_model.py) is the one the project brief asks for (docs/prompt.md).
+        cli = {"model_modes", "forever_prot_weights_model"}
+        found = []
+        for name, folder in self.found.items():
+            if folder != "model":
+                continue
+            text = (ROOT / "model" / f"{name}.py").read_text(encoding="utf-8")
+            if '"inputs"' in text or "'inputs'" in text:
+                found.append(f"{name}: reads inputs/")
+            if name not in cli and ("argparse" in text or "__main__" in text or "sys.argv" in text):
+                found.append(f"{name}: command line")
+        self.assertEqual(found, [])
+
     def test_module_names_are_unique(self):
         # Scripts import each other by bare name from both folders, so a name in both would shadow one of them.
         names = [p.stem for folder in ("pipeline", "model") for p in (ROOT / folder).glob("*.py") if p.stem != "__init__"]

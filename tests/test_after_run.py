@@ -1,5 +1,5 @@
 """The after-run report (pipeline/after_run.py), its start from the watcher (fpl_refresh.AfterRunJob) and the gear
-margins it measures (encounter_scores.measured_errors)."""
+margins it measures (weight_error_file.measured_errors)."""
 import json
 import tempfile
 import unittest
@@ -8,7 +8,7 @@ from pathlib import Path
 
 import checkout_paths  # noqa: F401
 import after_run as ar
-import encounter_scores
+import weight_error_file
 import fpl_refresh
 import holdout_runs as hr
 
@@ -120,10 +120,10 @@ class WeightErrors(unittest.TestCase):
     def test_measured_errors_need_enough_samples(self):
         with tempfile.TemporaryDirectory() as d:
             path = Path(d) / "weight-errors.json"
-            path.write_text(json.dumps(dict(stats={"Armor": dict(error=0.5, samples=encounter_scores.MEASURED_MIN_SAMPLES),
+            path.write_text(json.dumps(dict(stats={"Armor": dict(error=0.5, samples=weight_error_file.MEASURED_MIN_SAMPLES),
                                                    "Defense": dict(error=0.2, samples=3)})), encoding="utf-8")
-            self.assertEqual(encounter_scores.measured_errors(path), {"Armor": 0.5})
-            self.assertEqual(encounter_scores.measured_errors(Path(d) / "missing.json"), {})
+            self.assertEqual(weight_error_file.measured_errors(path), {"Armor": 0.5})
+            self.assertEqual(weight_error_file.measured_errors(Path(d) / "missing.json"), {})
 
 
 class Watcher(unittest.TestCase):
