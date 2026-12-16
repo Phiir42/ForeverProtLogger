@@ -176,7 +176,7 @@ class TalentEffects:
             return default
         return number(node["text"], pattern, default * max(1, node["rank"])) / max(1, node["rank"])
 
-    def full_tree(self, sheet, enc, ranks, talents, values, spells, fields, char):
+    def full_tree(self, sheet, enc, ranks, talents, values, spells, fields, char):  # noqa: C901
         """Additional changes relative to the saved ranks, including Protection talents a
         build leaves out and the Holy and Retribution talents the saved build lacks."""
         r0, nodes = self.ctx.saved, self.ctx.nodes

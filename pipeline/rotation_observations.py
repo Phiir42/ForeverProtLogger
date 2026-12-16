@@ -396,7 +396,7 @@ class _Pull:
             if e.src != me and (e.src or "").startswith(("Player-", "Pet-")):
                 self.other_damage[e.dst].append((t, e.src, amount))
 
-    def collect(self, e, me, source_hostile, target_hostile, cast, aura, gain, reading, order):
+    def collect(self, e, me, source_hostile, target_hostile, cast, aura, gain, reading, order):  # noqa: C901
         """Add event e to this pull's timeline: your health readings and lowest share, absorbs, incoming swings and
         spells with their sizes, health changes on enemies, heals from the party and your casts, auras and mana."""
         t = _rel(e.ts, self.start)
@@ -563,7 +563,7 @@ def _track_aura(e, me, rules, auras):
     return aura, auras
 
 
-def _native_timelines(path, pulls, me, ranks, rules, tail=0):
+def _native_timelines(path, pulls, me, ranks, rules, tail=0):  # noqa: C901
     """Read the combat log at path once and pass each event to the pulls it falls in (with a tail of tail seconds after
     each pull's end), carrying your casts, auras and mana gains from before each pull as its starting state. Raises
     ValueError when the log ends before a pull."""

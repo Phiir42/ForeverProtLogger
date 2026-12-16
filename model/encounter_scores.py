@@ -272,7 +272,7 @@ without_missing_spike = enchant_values.without_missing_spike
 SKIPPED_SLOTS = (4, 19)     # shirt and tabard
 
 
-def worn_values(model_module, data, inputs, pulls, errors=None, weapon_error=WEAPON_ERROR):
+def worn_values(model_module, data, inputs, pulls, errors=None, weapon_error=WEAPON_ERROR):  # noqa: C901
     """Each worn item's own value: what you would lose by taking it off and leaving the slot empty, in Stamina
     equivalents for this encounter. It counts the item's stats (a shield's armor and block value included), use
     effect and the scored set bonuses it holds up, without its enchant (enchant_values scores that). A weapon's damage

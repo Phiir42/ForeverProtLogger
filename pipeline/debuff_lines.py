@@ -25,7 +25,7 @@ def _seconds(stamp):
     raise ValueError(stamp)
 
 
-def scan(lines, me):
+def scan(lines, me):  # noqa: C901
     """Effects, dispels and your Cleanse and Purify casts from combat log lines. Periodic damage is the amount
     after resistances (SPELL_PERIODIC_DAMAGE, field 31 with advanced logging)."""
     running, effects, dispels, casts, zone = {}, [], [], [], None

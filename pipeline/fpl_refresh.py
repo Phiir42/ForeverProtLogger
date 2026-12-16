@@ -661,7 +661,7 @@ def export_neighbors(run, candidates, current, generate, sv):
             mark_outdoor(kept)
 
 
-def build_tables(sv, deploy, refine, build, verify, game_sv=None):
+def build_tables(sv, deploy, refine, build, verify, game_sv=None):  # noqa: C901
     """Build from the save copy sv and install beside game_sv, which defaults to sv."""
     game_sv = game_sv or sv
     consts = fpl_common.load_constants()

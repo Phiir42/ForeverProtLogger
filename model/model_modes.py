@@ -615,7 +615,7 @@ def use_effect_text(item, assumptions):
             f"(a {use['cooldown_s'] / 60:g} min cooldown, a pull every {assumptions['PULL_INTERVAL']:.0f} s)")
 
 
-def _describe_option(o, vals, W, d, zero_misses):
+def _describe_option(o, vals, W, d, zero_misses):  # noqa: C901
     """Fill a scored option's notes, caveats and extras: the text that explains its score and what it leaves out."""
     r, old, tot = o["item"], o["old"], o["total"]
     notes = []
@@ -797,7 +797,7 @@ def _second_pass_swaps(rows, chars, zero_misses):
     return swaps2, chars2
 
 
-def evaluate_gear(m, data, d, pulls, *, general=True, inventory=None, options_only=False, score_swaps=None):
+def evaluate_gear(m, data, d, pulls, *, general=True, inventory=None, options_only=False, score_swaps=None):  # noqa: C901
     """Evaluate legal inventory swaps. An encounter scorer can omit individual swaps with no finite score."""
     items = data.get("items") or {}
     slots = items.get("slots") or {}

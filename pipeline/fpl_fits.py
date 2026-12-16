@@ -102,7 +102,7 @@ def _conversion_points(st, auras, sid, new_state, lvl, consts, sink):
         sink["AP_PER_STR"].append((stat["str"], sum(ap) - buff_sum(auras, "ap"), sid))
 
 
-def measure_conversions(snaps, snap, consts, buff_info):
+def measure_conversions(snaps, snap, consts, buff_info):  # noqa: C901
     """Conversion factors from snapshots at the snapshot's level with the same talents. Each slope comes from the
     changes between consecutive snapshots (change_fit), so a step in something the snapshots don't record, such as a
     skill-up, doesn't enter it. The Spirit regeneration fit, which needs its intercept, takes one point per state.

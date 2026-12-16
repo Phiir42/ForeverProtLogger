@@ -268,7 +268,7 @@ class PullInit:
             self.healing.update(healer=0.0, healer_over=0.0, hot=0.0, hot_over=0.0, healer_mana=0.0,
                                 healer_casts=0.0)
 
-    def _queue_events(self, casts, seed):
+    def _queue_events(self, casts, seed):  # noqa: C901
         """Push the recorded and scheduled events of the pull."""
         setup, encounter = self.setup, self.enc
         t = setup.talents

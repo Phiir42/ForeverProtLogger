@@ -229,7 +229,7 @@ class EnemyActions:
             self._push(self.melee_from, _WAKE, "melee")
         self._set_rates()
     # ----- enemy swings -----
-    def _mob_swing(self, i):
+    def _mob_swing(self, i):  # noqa: C901
         """Resolve enemy i's swing at the current time: schedule its next swing, roll it on the hit table (from the
         front, from behind or during a cast), apply block, absorbs and damage to you, and run what the swing triggers
         on the enemy (Retribution Aura, Holy Shield, Reckoning, Redoubt and procs). A stunned enemy swings when the

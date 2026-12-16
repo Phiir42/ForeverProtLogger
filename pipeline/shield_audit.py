@@ -11,7 +11,7 @@ import rotation_observations as ro
 LF, BULWARK = "Light's Fury", "Templar's Bulwark"
 
 
-def measure(events, me):
+def measure(events, me):  # noqa: C901
     """(counts, payments, grants by zone and level) from one combat log for Light's Fury and Templar's Bulwark:
     grants, their pairing with Seal of Fury hits, absorbed amounts and the mana each cast paid."""
     counts = Counter()

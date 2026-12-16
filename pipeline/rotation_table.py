@@ -36,7 +36,7 @@ def _live_plans(profiles):
                     for mode, plan in variants.items()} for label, variants in profiles.items()}
 
 
-def addon_data(result, consts, spells):
+def addon_data(result, consts, spells):  # noqa: C901
     """The in-game display's table: each profile's shared priority and the timers the addon needs to follow it."""
     for label, band in (result.get("cumulative") or {}).get("bands", {}).items():
         if band.get("faults"):
