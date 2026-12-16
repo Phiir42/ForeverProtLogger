@@ -68,7 +68,7 @@ described by [Diátaxis](https://diataxis.fr/) and GitHub's
 | `docs/tools/*.md` | Every script, by group: what it does, its flags, how to run it. |
 | `docs/addon-design.md`, `docs/savedvariables-schema.md`, `docs/model/` | How the addon, its saved data and the model work. |
 | `docs/findings.md`, `docs/parser-validation.md`, `docs/validation/` | Client observations, current measurements and dated validation archives. |
-| `CHANGELOG.md`, `docs/changelog/` | What changed for someone using the addon or scripts, per version; older entries in dated archive pages. |
+| `CHANGELOG.md`, `docs/changelog/` | What changed for someone using the addon or scripts, per version; older entries in dated archive pages, shortened to each entry's first sentence with a link to the full text at a fixed commit. |
 | `workflow/HANDOFF.md` | Open work only. An entry is removed when its work is merged or settled. |
 | `workflow/IN_GAME_CHECKS.md` | Behavior tested in the mock that still needs a look on the client. |
 | `workflow/review-*.md` | Review records the handoff links to: who reviewed which commits, the findings and which were addressed. |
