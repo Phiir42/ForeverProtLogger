@@ -580,6 +580,40 @@ def describe(zone, data, rows, width):
         i, peak = max(enumerate(rows, 1), key=lambda pair: pair[1]["damage"] / pair[1]["saved"]["length"])
         lines += [f"Pull {i} ({peak['label']}) had the highest average incoming damage rate at "
                   f"{peak['damage']/peak['saved']['length']:.1f}/s over {peak['saved']['length']:.1f}s.", ""]
+    lines += _recorded_lines(rows)
+    lines.extend(damage_lines(rows))
+    lines.extend(cast_spacing(rows))
+    lines.extend(repeated_changes(rows))
+    lines.extend(ground_lines(rows))
+    lines += ["", "## Simulated alternatives", "",
+              f"Snapshot #{data['snapshot']['id']} at level {data['snapshot']['level']}, combat level "
+              f"{', '.join(map(str, data['selection']['pull_levels']))}. Compared {len(comparable)} of {len(rows)} pulls. "
+              "Each pair shows the recorded casts replayed on that character and a timed alternative. "
+              "The search knows the fight length, keeps utility casts fixed and requires at least the replay's damage "
+              f"prevention. It uses 0.5-second steps and a search width of {width}. "
+              "Net damage includes modeled passive healing. Ending mana can fall."]
+    if comparable:
+        lines += _alternative_lines(rows, comparable, clean)
+    lines.extend(reserve_lines(rows))
+    lines.extend(pull_chain.describe(rows))
+    lines.extend(mana_audit.describe(rows))
+    lines.extend(mana_audit.post_payment_report(rows))
+    lines.extend(creed_lines(rows))
+    lines.extend(effect_lines(rows))
+    lines += ["", "## Cast review"]
+    for i, row in enumerate(rows, 1):
+        lines += _cast_review(i, row)
+    skipped = [s for s in data["per_pull"] if s.get("skip") or s.get("start_mana") is None or (s.get("length") or 0) <= 0]
+    if skipped:
+        lines += ["", "## Excluded records", ""]
+        for s in skipped:
+            lines.append(f"- {s['start']} — {s.get('skip') or 'Missing starting mana or duration'}")
+    return "\n".join(lines) + "\n"
+
+
+def _recorded_lines(rows):
+    """The recorded combat table per pull and the target aggro changes."""
+    lines = []
     lines += ["## Recorded combat", "",
              "The last raw mana reading can precede payment for the final spell.", "",
              "| Pull | Encounter | Seconds | Damage taken | Mana first / low / last | Tanking samples | Casts |",
@@ -605,81 +639,68 @@ def describe(zone, data, rows, width):
         for i, (start, stop, before, after) in changes:
             evidence = "Positive threat" if before and after else "Uncertain"
             lines.append(f"| {i} | {start:.3f} | {stop:.3f} | {before:g} | {after:g} | {evidence} |")
-    lines.extend(damage_lines(rows))
-    lines.extend(cast_spacing(rows))
-    lines.extend(repeated_changes(rows))
-    lines.extend(ground_lines(rows))
-    lines += ["", "## Simulated alternatives", "",
-              f"Snapshot #{data['snapshot']['id']} at level {data['snapshot']['level']}, combat level "
-              f"{', '.join(map(str, data['selection']['pull_levels']))}. Compared {len(comparable)} of {len(rows)} pulls. "
-              "Each pair shows the recorded casts replayed on that character and a timed alternative. "
-              "The search knows the fight length, keeps utility casts fixed and requires at least the replay's damage "
-              f"prevention. It uses 0.5-second steps and a search width of {width}. "
-              "Net damage includes modeled passive healing. Ending mana can fall."]
-    if comparable:
-        if len(clean) < len(comparable):
-            lines += ["", "Rows marked * are diagnostic only. The replay counted casts earlier than the modeled "
-                      "global cooldown allows. The alternative obeys that cooldown. These rows are excluded from totals."]
-        base = sum(r["pull"].actual.threat for r in clean)
-        gain = sum(r["alt"].threat for r in clean) - base
-        if not clean:
-            lines += ["", "No pull qualified for a combined threat estimate."]
-        if base > 0:
-            spent = sum(r["alt"].mana_remaining < r["pull"].actual.mana_remaining - 0.5 for r in clean)
-            lines += ["", f"Modeled total threat across {len(clean)} pulls without replay warnings changed by "
-                      f"{100 * gain / base:+.1f}%. The alternative ended with less mana on {spent} of those pulls."]
-        lines += ["", "| Pull | Threat/s replay → alternative | Net damage | Ending mana |",
-                  "|---|---:|---:|---:|"]
-        for i, row in enumerate(rows, 1):
-            p, alt = row["pull"], row["alt"]
-            if not alt:
-                continue
-            a = p.actual
-            damage = f"{a.damage_taken:.0f} → {alt.damage_taken:.0f}" if p.rules.base_damage_per_second > 0 else "unknown"
-            mark = " *" if a.issues else ""
-            lines.append(f"| {i}{mark} | {a.threat/p.duration:.1f} → {alt.threat/p.duration:.1f} | {damage} | "
-                         f"{a.mana_remaining:.0f} → {alt.mana_remaining:.0f} |")
-    lines.extend(reserve_lines(rows))
-    lines.extend(pull_chain.describe(rows))
-    lines.extend(mana_audit.describe(rows))
-    lines.extend(mana_audit.post_payment_report(rows))
-    lines.extend(creed_lines(rows))
-    lines.extend(effect_lines(rows))
-    lines += ["", "## Cast review"]
+    return lines
+
+
+def _alternative_lines(rows, comparable, clean):
+    """The combined threat change and the replay against the timed alternative per pull."""
+    lines = []
+    if len(clean) < len(comparable):
+        lines += ["", "Rows marked * are diagnostic only. The replay counted casts earlier than the modeled "
+                  "global cooldown allows. The alternative obeys that cooldown. These rows are excluded from totals."]
+    base = sum(r["pull"].actual.threat for r in clean)
+    gain = sum(r["alt"].threat for r in clean) - base
+    if not clean:
+        lines += ["", "No pull qualified for a combined threat estimate."]
+    if base > 0:
+        spent = sum(r["alt"].mana_remaining < r["pull"].actual.mana_remaining - 0.5 for r in clean)
+        lines += ["", f"Modeled total threat across {len(clean)} pulls without replay warnings changed by "
+                  f"{100 * gain / base:+.1f}%. The alternative ended with less mana on {spent} of those pulls."]
+    lines += ["", "| Pull | Threat/s replay → alternative | Net damage | Ending mana |",
+              "|---|---:|---:|---:|"]
     for i, row in enumerate(rows, 1):
-        s, p, alt = row["saved"], row["pull"], row["alt"]
-        lines += ["", f"### {i}. {row['label']} at {s['start'][11:19]} (native #{s['index']})", "",
-                  "Recorded spells: " + cast_text(row["casts"]) + ".", ""]
-        if row.get("successes"):
-            lines += ["Logged cast successes (seconds from pull start) " + ", ".join(
-                f"{t:.3f}s {name}" for t, name in row["successes"]) + ".", ""]
-        if p and p.actual.issues and all(reason == "global cooldown" for _, _, reason in p.actual.issues):
-            lines += ["Early casts under the modeled global cooldown: " + rr.sequence(
-                [(t, name) for t, name, _ in p.actual.issues], len(p.actual.issues)) + ".", ""]
-        if row["issue"]:
-            lines.append("Comparison unavailable. " + row["issue"].rstrip(".") + ".")
-        elif alt.casts == p.actual.casts:
-            lines.append("The search kept the recorded sequence.")
-        else:
-            before = Counter(name for _, name in p.actual.casts)
-            after = Counter(name for _, name in alt.casts)
-            changes = [f"{name} {after[name]-before[name]:+d}" for name in sorted(before.keys() | after.keys())
-                       if before[name] != after[name]]
-            lines += ["Cast changes: " + (", ".join(changes) or "timing or order only") + ".", "",
-                      "Replay: " + rr.sequence(p.actual.casts, len(p.actual.casts)), "",
-                      "Alternative: " + rr.sequence(alt.casts, len(alt.casts))]
-        keep = row.get("reserve")
-        if row.get("reserve_error"):
-            lines += ["", "Mana comparison unavailable. " + row["reserve_error"]]
-        elif keep and keep.casts != alt.casts:
-            lines += ["", "The reserve search kept the recorded casts." if keep.casts == p.actual.casts
-                      else "Reserve sequence: " + rr.sequence(keep.casts, len(keep.casts))]
-    skipped = [s for s in data["per_pull"] if s.get("skip") or s.get("start_mana") is None or (s.get("length") or 0) <= 0]
-    if skipped:
-        lines += ["", "## Excluded records", ""]
-        for s in skipped:
-            lines.append(f"- {s['start']} — {s.get('skip') or 'Missing starting mana or duration'}")
-    return "\n".join(lines) + "\n"
+        p, alt = row["pull"], row["alt"]
+        if not alt:
+            continue
+        a = p.actual
+        damage = f"{a.damage_taken:.0f} → {alt.damage_taken:.0f}" if p.rules.base_damage_per_second > 0 else "unknown"
+        mark = " *" if a.issues else ""
+        lines.append(f"| {i}{mark} | {a.threat/p.duration:.1f} → {alt.threat/p.duration:.1f} | {damage} | "
+                     f"{a.mana_remaining:.0f} → {alt.mana_remaining:.0f} |")
+    return lines
+
+
+def _cast_review(i, row):
+    """One pull's cast review: recorded spells, early casts, and the alternative's and reserve search's changes."""
+    lines = []
+    s, p, alt = row["saved"], row["pull"], row["alt"]
+    lines += ["", f"### {i}. {row['label']} at {s['start'][11:19]} (native #{s['index']})", "",
+              "Recorded spells: " + cast_text(row["casts"]) + ".", ""]
+    if row.get("successes"):
+        lines += ["Logged cast successes (seconds from pull start) " + ", ".join(
+            f"{t:.3f}s {name}" for t, name in row["successes"]) + ".", ""]
+    if p and p.actual.issues and all(reason == "global cooldown" for _, _, reason in p.actual.issues):
+        lines += ["Early casts under the modeled global cooldown: " + rr.sequence(
+            [(t, name) for t, name, _ in p.actual.issues], len(p.actual.issues)) + ".", ""]
+    if row["issue"]:
+        lines.append("Comparison unavailable. " + row["issue"].rstrip(".") + ".")
+    elif alt.casts == p.actual.casts:
+        lines.append("The search kept the recorded sequence.")
+    else:
+        before = Counter(name for _, name in p.actual.casts)
+        after = Counter(name for _, name in alt.casts)
+        changes = [f"{name} {after[name]-before[name]:+d}" for name in sorted(before.keys() | after.keys())
+                   if before[name] != after[name]]
+        lines += ["Cast changes: " + (", ".join(changes) or "timing or order only") + ".", "",
+                  "Replay: " + rr.sequence(p.actual.casts, len(p.actual.casts)), "",
+                  "Alternative: " + rr.sequence(alt.casts, len(alt.casts))]
+    keep = row.get("reserve")
+    if row.get("reserve_error"):
+        lines += ["", "Mana comparison unavailable. " + row["reserve_error"]]
+    elif keep and keep.casts != alt.casts:
+        lines += ["", "The reserve search kept the recorded casts." if keep.casts == p.actual.casts
+                  else "Reserve sequence: " + rr.sequence(keep.casts, len(keep.casts))]
+    return lines
 
 
 def main():
