@@ -9,7 +9,7 @@
   spell school for a resistance aura. At level 52 no boss moved off the band's advice, so the addon is unchanged.
 - pipeline/talent_runs.py compares talent builds on whole recorded runs with mana, cooldowns and Forbearance
   carried between pulls, as a check on the one-pull talent search. On 16 December it keeps the installed path
-  (Sanctified Judgement 53-55, Sacred Arbiter 56, Deflection 57-60): Deflection leads Toughness there by 1.0% of the
+  (Sanctified Judgement 53-55, Sacred Arbiter 56, Deflection 57-60): Deflection leads Toughness there by 1.2% of the
   survival cost, where the one-pull search had them tied.
 - pipeline/run_orders.py compares each band's installed order and its one-step variants on whole recorded runs
   with mana and cooldowns carried between pulls, and keeps a candidate only when it wins on all runs pooled and on both
