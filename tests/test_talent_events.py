@@ -49,6 +49,14 @@ class SimulatorTalents(unittest.TestCase):
         shared = one(replace(sheet, shared_strike_refund=True), enc, start, policy=ps.Priority((ps.STRIKE,)))
         self.assertGreater(normal.mana_gained["talent"], 0)
         self.assertEqual(shared.mana_gained["talent"], 0)
+        self.assertEqual(normal.counts["refunds"], 1)
+        self.assertEqual(normal.counts["strike_refunds"], 1)
+        self.assertEqual(shared.counts["refunds"], 0)
+        self.assertEqual(normal.mana_gained["refund"], 0)
+        self.assertAlmostEqual(normal.mana_gained["talent"], sheet.values["SS_REFUND"] * sheet.char["MANA"])
+        fixed = one(replace(sheet, values=dict(sheet.values, SS_REFUND=0)), enc, start,
+                    policy=ps.Priority((ps.STRIKE,)))
+        self.assertEqual(fixed.counts["refunds"], 0)
 
     def test_sanctified_judgement_returns_the_judged_seal_share(self):
         s = setup(char=dict(CRIT=0), judgement_return=(1.0, 0.6))

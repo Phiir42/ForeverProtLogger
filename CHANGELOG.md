@@ -4,6 +4,9 @@
 
 ### Fixed
 
+- Replay reports include Shield Specialization returns from landed Holy Strikes in the refund count.
+  The mana balance already included those returns.
+
 - Candidate swaps include Forever set thresholds. Timed spell power bonuses use proc uptime.
   Gear plans and tooltip caveats give the reason for omitted effects.
 - Gear plans honor equipped copy limits and score damage per block like the worn tooltip.
