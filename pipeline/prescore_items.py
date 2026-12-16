@@ -10,7 +10,6 @@ Usage: python pipeline/prescore_items.py --inputs EXPORT.json --items config/can
        [--report out.md]
 """
 import argparse
-import re
 import sys
 from pathlib import Path
 
@@ -18,52 +17,12 @@ import yaml
 
 import _paths  # noqa: F401  (model/ on the import path)
 import build_item_scores as bis
+from candidate_items import records
 import fpl_build
 import fpl_common
-import fpl_items
 import fpl_sv
 import item_score_report
 import model_modes
-
-PLACEHOLDER_ID = 990000     # candidate ids: 990001, 990002, ... (real ids aren't needed to score)
-
-
-def effect_line(text):
-    """A candidate list's effect line as the game prints it: Wowhead's text drops "Equip: " from equip effects
-    (item_effects.parse reads the "(Proc chance: ..., ... cooldown)" Wowhead appends)."""
-    if re.match(r"^(?:Equip|Use|Chance on hit|Set|\(\d\) Set):", text):
-        return text
-    return "Equip: " + text
-
-
-def records(spec, spike_per_block):
-    """Item records in the export's shape, from the candidate list."""
-    out = []
-    for i, it in enumerate(spec.get("items") or [], start=1):
-        stats = dict(it.get("stats") or {})
-        unscored = list(it.get("unscored") or [])
-        per_block = it.get("stats_per_block_damage")
-        if per_block:
-            stats["Shield spike damage"] = per_block / spike_per_block
-        item_id = PLACEHOLDER_ID + i
-        rec = dict(name=it["name"], item_id=item_id, link=f"|Hitem:{item_id}::::::::|h[{it['name']}]|h",
-                   slot=None, equip_loc=it["equip_loc"], req_level=it.get("req_level"), usable=True,
-                   stats=stats, enchant={}, unscored=unscored, set_id=None, set_name=None, set_lines=[],
-                   weapon=it.get("weapon"), temp_enchants=None, equip_limit=it.get("equip_limit", 0),
-                   source=it.get("from"))
-        if "mithril_spike" in it:
-            rec["mithril_spike"] = it["mithril_spike"]
-        effects, unread = fpl_items.read_effects([effect_line(u) for u in unscored if not u.startswith("Set bonuses of ")],
-                                          name=it["name"])
-        rec["unscored"] = [u for u in unscored if u.startswith("Set bonuses of ")] + [
-            u for u in unscored if effect_line(u) in unread]
-        if effects:
-            rec["effects"] = effects
-            procs = [e["text"] for e in effects if fpl_items.assumed_rate(e)]
-            if procs:
-                rec["procs"] = procs
-        out.append(rec)
-    return out
 
 
 def report(cache, cands, level, source):

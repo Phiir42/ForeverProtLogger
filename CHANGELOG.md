@@ -18,6 +18,24 @@
 - Alcaz projections use measured creature levels and health after the first recorded visit. Enemy profiles
   show each observed level and health pair and all incoming damage abilities.
 
+## 0.5.124: Upgrade scores against the item worn now
+
+### Changed
+
+- A candidate's upgrade score compares with the item worn now when the score table never scored that item (a
+  quest reward or drop equipped since the build). The worn item's value against the item the table was built
+  with comes from its stats estimate (`ItemEstimate.lua` `approximate` limited to that slot) and is subtracted
+  from the candidate's row, with survival, margin and scenario lines. Shift names the estimated item. Before,
+  the rows stayed against the old item under "Compared with <old item>, worn when the scores were built".
+  Requested by Chris, 16 December 2026 (Gizlock's Hypertech Buckler showed against Crest of Elucidation
+  while Fatebound Buckler was worn).
+- The PC scores the item list `config/candidates/levels_48_60.yaml` (395 dungeon drops, quest rewards and other
+  items for levels 48 to 60) into the score table's `catalog`, by Wowhead item id (`build_item_scores.py
+  --candidates`, `pipeline/candidate_items.py`). A tooltip for a listed item that is not in your bags or bank shows
+  that model score instead of "Estimate from stats only", and a listed item worn since the build is compared through
+  it. Items with a random suffix and items outside the list still use the in-game estimate. Before, the table held
+  only worn, bag and bank items (5 scored items in the 16 December Alcaz Prison build).
+
 ## 0.5.123: Thirty snapshots, no mana recorder
 
 ### Changed

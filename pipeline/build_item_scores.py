@@ -9,6 +9,8 @@ import re
 import statistics
 import sys
 
+import yaml
+
 import _paths  # noqa: F401  (model/ on the import path)
 import encounter_scores
 import enchants
@@ -21,6 +23,7 @@ from fpl_logs import boss_names, boss_sample_exclusion
 import gear_payload
 import inventory_review
 import biomes
+import candidate_items
 import item_effects
 import line_values
 import mana_order
@@ -734,6 +737,8 @@ def main():
                         help="Score pack bands with the rate model alone, without the event simulation's corrections")
     history_argument(parser)
     parser.add_argument("--write-measurements", type=Path, help=argparse.SUPPRESS)
+    parser.add_argument("--candidates", type=Path,
+                        help="Also score this candidate list (config/candidates/*.yaml) into the table's catalog")
     parser.add_argument("--formulas", action="store_true",
                         help="Take each ability's damage and hit chances from game formulas instead of the logs")
     args = parser.parse_args()
@@ -750,8 +755,13 @@ def main():
         inputs = gear_inputs(data, db, consts, args.history, corrections=not args.rate_only,
                              write=args.write_measurements)
         inventory = {}
-        cache = build(data, db, consts, args.logs, args.formulas, overlaps=overlaps, recordings=recordings, inventory=inventory,
-                      **inputs)
+        spec = yaml.safe_load(args.candidates.read_text(encoding="utf-8")) if args.candidates else {}
+        cands = candidate_items.records(spec, model_modes.merged(fpl_build.load_model(), data, "buff_independent")[0]
+                                        ["ASSUMPTIONS"]["SPIKE_PER_BLOCK"]) if spec.get("items") else []
+        cache = build(data, db, consts, args.logs, args.formulas, extra_bags=cands, overlaps=overlaps,
+                      recordings=recordings, inventory=inventory, **inputs)
+        if cands:
+            cache["catalog"] = candidate_items.catalog(cache, cands, spec)
         notes = inventory_review.contribution_text(cache, inventory, item_key)
         payload = lua(gear_payload.for_addon(cache, notes))
         write_atomic(args.out, "-- Generated locally by pipeline/build_item_scores.py\nFPLGearScores = " + payload + "\n")
@@ -762,7 +772,8 @@ def main():
             write_atomic(args.report, item_score_report.report(cache, overlaps, inventory) + "\n".join(extra) + "\n")
     except (ValueError, fpl_common.Stop, OSError) as exc:
         parser.exit(2, f"Cannot build item scores: {exc}\n")
-    print(f"{cache['zone']}: {len(cache['profiles'])} encounter profiles, {len(cache['items'])} scored items -> {args.out}")
+    print(f"{cache['zone']}: {len(cache['profiles'])} encounter profiles, {len(cache['items'])} scored items, "
+          f"{len(cache.get('catalog') or {})} listed items -> {args.out}")
     for name, reason in cache["omitted"].items():
         print(f"No survival weights available for {name}. {reason}", file=sys.stderr)
 

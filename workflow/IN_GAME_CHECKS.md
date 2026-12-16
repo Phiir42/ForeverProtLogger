@@ -20,6 +20,14 @@ it needs a particular action in game:
 
 Install with `.\tools\deploy.ps1` when a change adds a file, then `/reload`.
 
+## 0.5.124
+
+- [ ] With an item worn that the loaded score table never scored (for example Fatebound Buckler after a table built
+  with Crest of Elucidation), a bag or chat candidate for that slot shows "vs <worn item>" and no amber "Compared
+  with ..., worn when the scores were built" line.
+- [ ] After the first table built with this version, a listed dungeon item you don't carry (for example Gizlock's
+  Hypertech Buckler) shows its rows with no "Estimate from stats only" line.
+
 ## 0.5.122
 
 - [ ] With a magic, poison or disease effect on you or a party member, in and out of combat, your Cleanse button

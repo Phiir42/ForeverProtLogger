@@ -38,6 +38,7 @@ runs each item stat through the event simulation of those pulls (`gear_compariso
 low your health falls) and adds the difference from the rate model, per point, to the rate model's
 survival and threat. The rate model in that comparison uses the sampled blocks too, so the corrections add
 to them. `--rate-only` leaves the corrections out.
+`--candidates` also scores a candidate list (the refresh passes `config\candidates\levels_48_60.yaml`) as items in your bags and keeps their rows by Wowhead item id in the table's `catalog`, apart from your own items. A tooltip for a listed item you don't carry shows that score; an item outside the list and the table falls back to the addon's estimate from its stats and effect lines.
 The export still supplies damage schools and the timing of aura changes. Without the file each profile
 uses the export's own pulls.
 

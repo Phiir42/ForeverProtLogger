@@ -90,3 +90,13 @@ class Enhancements(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+    def test_catalog_moves_listed_rows_out_of_the_bag_items(self):
+        import candidate_items
+        spec = {"items": [dict(name="A", id=111, equip_loc="INVTYPE_WAIST", stats={}),
+                          dict(name="B", equip_loc="INVTYPE_WAIST", stats={})]}
+        recs = candidate_items.records(spec, 1.0)
+        keys = [bis.item_key(r["link"]) for r in recs]
+        cache = {"items": {keys[0]: {"name": "A"}, keys[1]: {"name": "B"}, "item:5:0:0:0:0:0:0": {"name": "own"}}}
+        self.assertEqual(candidate_items.catalog(cache, recs, spec), {111: {"name": "A"}})
+        self.assertEqual(list(cache["items"]), ["item:5:0:0:0:0:0:0"])

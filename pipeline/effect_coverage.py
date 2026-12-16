@@ -22,7 +22,7 @@ import fpl_items
 import item_catalog
 import item_effects
 import model_modes
-import prescore_items
+import candidate_items
 
 RATE_LABELS = {"tooltip": "tooltip number", "wowhead": "Wowhead Forever", "measured": "wowsims/forever measured",
                "observed": "wowsims/forever fit", "client data": "Forever client data", "log": "your logs",
@@ -47,7 +47,7 @@ def classify(effects, unscored, consts=None):
         else:
             rows.append((e["text"], "counted", e["kind"]))
     for line in unscored or []:
-        if line in seen or prescore_items.effect_line(line) in seen or line.startswith("Set bonuses of "):
+        if line in seen or candidate_items.effect_line(line) in seen or line.startswith("Set bonuses of "):
             continue
         got = item_effects.parse(line)      # an export written before a rule existed
         if got:
@@ -76,7 +76,7 @@ def export_rows(data):
 
 def candidate_rows(spec):
     out = []
-    for rec in prescore_items.records(spec, 1.0):
+    for rec in candidate_items.records(spec, 1.0):
         for line, status, detail in classify(rec.get("effects"), rec.get("unscored")):
             out.append(("candidates", rec["name"], line, status, detail))
     return out
