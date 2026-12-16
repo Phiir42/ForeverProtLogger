@@ -647,7 +647,8 @@ class ItemRecord(unittest.TestCase):
         marked = item_effects.with_known_rate(item_effects.parse(
             "Equip: Has a 2% chance when struck in combat of increasing all stats by 21 for 1 min."), 17774)
         self.assertEqual((marked[0]["rate_source"], item_effects.rate_sd(marked[0])), ("tooltip", 0.0))
-        self.assertEqual(item_effects.parse("Chance on hit: Haste. (Approximately 3 procs per minute)"), [])
+        haste = item_effects.parse("Chance on hit: Haste. (Approximately 3 procs per minute)")
+        self.assertEqual([e["kind"] for e in haste], ["none"])     # no size in the tooltip: listed with its reason
         mana = item_effects.parse("Chance on hit: Restore 30 mana. (Approximately 3 procs per minute)")
         self.assertEqual((mana[0]["ppm"], mana[0]["rate_source"]), (3.0, "wowhead"))
 

@@ -21,6 +21,7 @@ import gear_payload
 import inventory_review
 import biomes
 import item_effects
+import line_values
 import mana_order
 from generated import lua, write_atomic
 from recordings import encounter_groups, encounter_inputs, item_key, match_recordings, pooled_zone, saved_character
@@ -577,9 +578,9 @@ def build(data, db, consts, paths=None, formulas=False, extra_bags=(), adjust_fi
                         if isinstance(spec, dict) and (rates.get(spec["rating"]) or 0) > 0}
     if consts.get("struck_cooldowns"):
         extra["struck_cooldowns"] = {int(k): v for k, v in consts["struck_cooldowns"].items()}
-    # ItemScores.lua's rates for procs without a number: each item's known Forever rate, else the defaults
+    # ItemScores.lua's proc rates and defaults, and why lines of items near your level have no fight value
     extra["effect_defaults"] = dict(item_effects.DEFAULTS, default_rate_sd=item_effects.RATE_SD["default"])
-    extra["proc_rates"] = item_effects.addon_rates()
+    extra["proc_rates"], extra["line_reasons"] = item_effects.addon_rates(), line_values.line_reasons(fpl_sv.level_of(snap))
     return dict(**extra, schema=1, character_guid=snap["header"]["guid"], level=fpl_sv.level_of(snap), snapshot_id=snap["id"],
                 zone=zone, biomes=list(biomes.biomes_of(zone)), combat_levels=data["selection"]["pull_levels"],
                 equipped=equipped, talents=talents, profiles=profiles, items=items, omitted=omitted, extra_sets=sets,

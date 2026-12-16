@@ -10,6 +10,7 @@ import biomes
 import encounter_scores
 import fpl_common
 import fpl_items
+import item_catalog
 import item_effects as ie
 import line_values
 
@@ -87,6 +88,31 @@ class EveryLineCounted(unittest.TestCase):
                     and text not in UNREAD:
                 unread.append(f"{name}: {text}")
         self.assertEqual(unread, [], "give item_effects a rule, or a NO_VALUE reason")
+
+    def test_every_line_of_every_forever_item_is_read_or_has_a_reason(self):
+        """Every effect line and set bonus of the catalog (config/items/forever_items.json.gz: every wearable item in
+        Forever's game files, unlisted ones included) is read by item_effects, a stat line reader, or named with
+        the reason it has no fight value."""
+        catalog = item_catalog.read()
+        lines = {line for it in catalog["items"] + catalog["unlisted"] for line in it.get("lines") or []}
+        lines |= {f"({n}) Set: {text}" for s in catalog["sets"].values() for n, text in s["bonuses"]}
+        unread = sorted(line for line in lines if not ie.parse(line)
+                        and not any(rx.search(line) for rx, _ in fpl_items.EQUIP_LINES)
+                        and not any(rx.search(line) for rx in fpl_items.OTHER_READERS))
+        self.assertGreater(len(lines), 1000)
+        self.assertEqual(unread, [], "give item_effects or item_effect_rules a rule, or a reason")
+
+    def test_catalog_lines_near_your_level_have_a_value_or_a_reason_for_the_addon(self):
+        weights = {s: 1.0 for s in MODEL_STATS}
+        channels = {k: 1.0 for k in encounter_scores.EFFECT_UNITS}
+        inputs = dict(ASSUMPTIONS=dict(ITEM_RATES=rates("Maraudon", max_health=4000)), CHAR=dict(LEVEL=51))
+        values = line_values.values_for(inputs, weights, channels)
+        self.assertEqual([key for key, _ in line_values.known_lines(51) if key not in values], [])
+        self.assertGreater(len(values), len(line_values.known_lines()))       # the catalog adds lines
+        reasons = line_values.line_reasons(51)
+        self.assertFalse(set(reasons) & set(values))
+        self.assertEqual(reasons["Equip: Reduces the hit chance of Charm effects against you by 10%."],
+                         "charm resistance (charms on you are not modeled)")
 
     def test_every_line_the_model_reads_has_a_value_for_the_addon(self):
         """line_values.values_for drops a line whose stats have no weight; with every model stat and item channel

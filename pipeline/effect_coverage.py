@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
 """List every item effect line the gear scores meet and what each counts as, so unread lines can be counted.
 
-Reads the worn, bag and bank items of a model export (fpl_export.py JSON) and the items of candidate lists
-(config/candidates/*.yaml), and sorts each effect line into: counted (an effect with a value, with where its proc rate
+Reads the worn, bag and bank items of a model export (fpl_export.py JSON), the items of candidate lists
+(config/candidates/*.yaml) and, with --catalog, every wearable item in Forever's game files with its set bonuses
+(config/items/forever_items.json.gz, one row per distinct line), and sorts each effect line into: counted (an effect with a value, with where its proc rate
 comes from), no fight value (the reason), read by other code (plain stat lines, Krol'dok's set bonuses, the Satchel of
 Potions), or unread. An unread line is one model/item_effects.py needs a rule for.
 
 Usage: python pipeline/effect_coverage.py [--inputs EXPORT.json] [--items config/candidates/levels_48_60.yaml]
-       [--report out.md]
+       [--catalog] [--report out.md]
 """
 import argparse
 from collections import Counter
@@ -18,6 +19,7 @@ import yaml
 
 import _paths  # noqa: F401  (model/ on the import path)
 import fpl_items
+import item_catalog
 import item_effects
 import model_modes
 import prescore_items
@@ -80,6 +82,35 @@ def candidate_rows(spec):
     return out
 
 
+def catalog_rows(catalog):
+    """One row per distinct effect line or set bonus of the catalog, naming the first item that has it and how many
+    more do. Lines on unlisted items (in the game files but not obtainable) count under their own source."""
+    seen = {}
+    for src, items in (("Forever database", catalog["items"]), ("Forever unlisted", catalog["unlisted"])):
+        for it in items:
+            for line in it.get("lines") or []:
+                seen.setdefault((src, line), []).append((it["name"], it["id"]))
+    for s in catalog["sets"].values():
+        for n, text in s["bonuses"]:
+            seen.setdefault(("Forever sets", f"({n}) Set: {text}"), []).append((s["name"], None))
+    out = []
+    for (src, line), names in seen.items():
+        effects = item_effects.with_known_rate(item_effects.parse(line), names[0][1], name=names[0][0])
+        who = names[0][0] + (f" (+{len(names) - 1} more)" if len(names) > 1 else "")
+        if not effects and any(rx.search(line) for rx, _ in fpl_items.EQUIP_LINES):
+            out.append((src, who, line, "read by other code", "a plain stat line"))
+            continue
+        out += [(src, who, *row) for row in classify(effects, [] if effects else [line])]
+    return out
+
+
+def reasons(rows):
+    """Lines with no fight value, counted by reason."""
+    counts = Counter(detail for *_, status, detail in rows if status == "no fight value")
+    lines = ["", "| No fight value because | Lines |", "|---|---:|"]
+    return lines + [f"| {why} | {n} |" for why, n in counts.most_common()]
+
+
 def report(rows):
     counts = Counter((src, status) for src, _, _, status, _ in rows)
     sources = sorted({src for src, *_ in rows})
@@ -92,6 +123,7 @@ def report(rows):
     rates = Counter(detail.split("rate: ", 1)[1] for *_, status, detail in rows if "rate: " in detail)
     if rates:
         lines += ["", "Proc rates by source: " + ", ".join(f"{k} {v}" for k, v in sorted(rates.items())) + "."]
+    lines += reasons(rows)
     lines += ["", "| Items | Item | Line | Status | Detail |", "|---|---|---|---|---|"]
     for src, name, line, status, detail in rows:
         lines.append(f"| {src} | {name} | {line.replace('|', '/')} | {status} | {detail} |")
@@ -102,6 +134,8 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--inputs", type=Path, help="a model export (fpl_export.py JSON) for your worn, bag and bank items")
     ap.add_argument("--items", type=Path, action="append", help="a candidate list (config/candidates/*.yaml)")
+    ap.add_argument("--catalog", action="store_true", help="also every wearable Forever item and set bonus "
+                    "(config/items/forever_items.json.gz)")
     ap.add_argument("--report", type=Path, help="write the report here as well as printing it")
     args = ap.parse_args(argv)
     rows = []
@@ -109,6 +143,8 @@ def main(argv=None):
         rows += export_rows(model_modes.load_inputs(args.inputs))
     for path in args.items or []:
         rows += candidate_rows(yaml.safe_load(path.read_text(encoding="utf-8")))
+    if args.catalog:
+        rows += catalog_rows(item_catalog.read())
     text = report(rows)
     if args.report:
         args.report.write_text(text, encoding="utf-8")
