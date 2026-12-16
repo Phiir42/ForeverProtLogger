@@ -148,6 +148,15 @@
 - Gear stat weights come from paired event simulations for trash and bosses. A pack size missing from
   the latest run still gets a gear profile when the cumulative history supports it.
 
+## 0.5.134 (2026-12-16)
+
+### Changed
+
+- The gear score table stores each catalog row (listed items scored on the PC) as an array of its values, with
+  caveat and scenario lists stored once (`gear_payload.pack_catalog`); the addon unpacks an entry when a tooltip
+  shows it. Tooltips are unchanged: all 395 entries of the 16 December table unpack equal to the old rows. The
+  table's Lua memory fell from 2.8 MB to 1.9 MB and its file from 1.22 MB to 0.92 MB.
+
 ## 0.5.133 (2026-12-16)
 
 ### Changed

@@ -44,7 +44,7 @@ other effect channels retain their separate calculations. When a band lacks comp
 usable Stamina measurement the analytical calculation still supplies scores. `--rate-only` omits event
 stat measurements. The harder-enemy scenario uses its own analytical comparison.
 
-`--candidates` also scores a candidate list (the refresh passes `config\candidates\levels_48_60.yaml`) as items in your bags and keeps their rows by Wowhead item id in the table's `catalog`, apart from your own items. A tooltip for a listed item you don't carry shows that score; an item outside the list and the table falls back to the addon's estimate from its stats and effect lines.
+`--candidates` also scores a candidate list (the refresh passes `config\candidates\levels_48_60.yaml`) as items in your bags and keeps their rows by Wowhead item id in the table's `catalog`, apart from your own items. Each catalog row is stored as an array in `catalog_fields` order, with its caveat and scenario lists once in `catalog_shared` (`gear_payload.pack_catalog`); the addon unpacks an entry when a tooltip shows it. A tooltip for a listed item you don't carry shows that score; an item outside the list and the table falls back to the addon's estimate from its stats and effect lines.
 The export still supplies damage schools and the timing of aura changes. Without the file each profile
 uses the export's own pulls.
 

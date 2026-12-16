@@ -3,7 +3,7 @@
 -- hovered item's rows already compare it with the worn item.
 local _, ns = ...
 local E = ns.itemEstimate
-local plain, read, itemKey, approximate = E.plain, E.read, E.itemKey, E.approximate
+local plain, read, itemKey, approximate, unpackEntry = E.plain, E.read, E.itemKey, E.approximate, E.unpackEntry
 local shownTips = { GameTooltip = true, ItemRefTooltip = true }
 local scoreHeader = "FPL upgrade score"
 local valueHeader = "FPL item value"         -- a worn item, when the table holds its own value
@@ -406,6 +406,7 @@ local function catalogItem(cache, key)
     local id, suffix = key:match("^item:(%d+):[^:]*:[^:]*:[^:]*:[^:]*:[^:]*:([^:]*)")
     if not id or (suffix ~= "0" and suffix ~= "") then return nil end
     local entry = cache.catalog[tonumber(id)]
+    entry = type(entry) == "table" and unpackEntry(cache, entry)
     if type(entry) == "table" and type(entry.scores) == "table" then return entry end
 end
 
