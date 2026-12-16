@@ -437,8 +437,20 @@ def refresh_calibrations(consts, db, snaps, sv, verify, log, game_sv=None):
                 log.append(f"Updated enemy-kinds.md: {len(kinds['kinds'])} enemy kinds from {kinds['sessions']} logs.")
         except (OSError, ValueError, fpl_common.Stop) as exc:
             log.append(f"Could not update enemy kinds. {exc}")
+        log.append(refresh_boss_spells(consts))
         import condition_shares
         log.extend(condition_shares.refresh_log(consts, WORK))
+
+
+def refresh_boss_spells(consts):
+    """Apply the logs to the boss spell catalog (boss_spell_model.refresh_from_logs()); a failure keeps the old copy."""
+    import boss_spell_model
+    import fpl_logs
+    try:
+        logs = fpl_logs.find_logs(consts, None, 0, 4102444800)
+        return boss_spell_model.refresh_from_logs(logs, consts["character"]["guid"], WORK)
+    except (OSError, ValueError, KeyError, IndexError, fpl_common.Stop) as exc:
+        return f"Could not update boss spells. {exc}"
 
 
 MODIFIERS = Path(fpl_common.ABILITY_MODS)

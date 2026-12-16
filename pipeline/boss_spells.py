@@ -1,6 +1,7 @@
 """Each dungeon boss's own spells for projected boss pulls (upcoming_dungeons.project_enemy).
 
-Reads config/boss_spells.json, written by boss_spell_build.py from the creature spell scan of boss_spell_scan.py.
+Reads config/boss_spells.json, written by boss_spell_build.py from the creature spell scan of boss_spell_scan.py, or
+the copy the background refresh makes of it with the newest logs (AUTO).
 
 A boss profile lists the spells the boss casts, when it first casts each one and how often it repeats it (the
 creature's EventAI timers), how likely the cast is to reach the tank, and each spell's damage. Forever scales creature
@@ -19,11 +20,13 @@ import _paths  # noqa: F401
 ROOT = Path(__file__).resolve().parents[1]
 CONFIG = ROOT / "config" / "boss_spells.json"
 SCAN = ROOT / "inputs" / "auto" / "boss-spell-scan.json"  # boss_spell_scan.py writes it
+# The catalog with the newest logs applied, written by the background refresh (boss_spell_model.refresh()).
+AUTO = ROOT / "inputs" / "auto" / "boss-spells.json"
 # Spell effects (1.12 Spell.dbc Effect column) that deal damage, and the aura types (EffectApplyAuraName).
-SCHOOL_DAMAGE, APPLY_AURA, TRIGGER_SPELL = 2, 6, 64
+SCHOOL_DAMAGE, HEALTH_LEECH, APPLY_AURA, TRIGGER_SPELL = 2, 9, 6, 64
 WEAPON_FLAT = {17, 58, 121}  # weapon damage plus a bonus
 WEAPON_PERCENT = 31
-PERIODIC_DAMAGE, PERIODIC_TRIGGER, PROC_TRIGGER = 3, 23, 42
+PERIODIC_DAMAGE, PERIODIC_TRIGGER, PROC_TRIGGER, PERIODIC_LEECH = 3, 23, 42, 53
 # Implicit targets (EffectImplicitTargetA/B) that hit every enemy around the caster or in front of it, which
 # includes the tank: 15 and 22 (area around the caster), 24 (cone in front).
 AREA_TARGETS = {15, 22, 24}
@@ -44,10 +47,28 @@ DEFAULT_FIRST, DEFAULT_REPEAT = (5.0, 10.0), (10.0, 20.0)
 # three largest December logs took Fireball 3.00 s (40 casts), Frostbolt 3.00 (32), Lightning Bolt 2.89 (29), Shadow
 # Bolt 3.36 (80) and Poison Bolt 2.50 (75).
 CAST_SECONDS = 3.0
+# Bosses of this level and up take MELEE_ADJUST (boss_spell_model.melee_check) on their classic melee ratio.
+MELEE_LEVEL = 40
 
 
 @lru_cache(maxsize=1)
-def load(path=CONFIG):
+def load(path=None):
+    """The catalog: the refreshed copy in inputs/auto when it was made from the committed catalog as it is now, else
+    the committed catalog. With a path, that file."""
+    if path is not None:
+        return load_file(path)
+    data = load_file(CONFIG)
+    if AUTO.exists():
+        try:
+            auto = load_file(AUTO)
+        except ValueError:
+            return data
+        if auto.get("base") and auto["base"] == data.get("version"):
+            return auto
+    return data
+
+
+def load_file(path):
     path = Path(path)
     return json.loads(path.read_text(encoding="utf-8")) if path.exists() else {"bosses": {}}
 
@@ -55,6 +76,17 @@ def load(path=CONFIG):
 def profile(npc, data=None):
     data = load() if data is None else data
     return data["bosses"].get(str(npc))
+
+
+def melee_ratio(npc, data=None):
+    """A boss's melee hit over its dungeon's elite trash hit: the classic data's ratio times the measured adjustment
+    for bosses of level 40 and up (boss_spell_model.melee_check), or None for a boss not in the classic data."""
+    data = load() if data is None else data
+    boss = profile(npc, data)
+    if not boss or not boss.get("melee_ratio"):
+        return None
+    adjust = data.get("melee_adjust", 1.0) if (boss.get("level") or 0) >= MELEE_LEVEL else 1.0
+    return boss["melee_ratio"] * adjust
 
 
 def scale(level, data=None):
@@ -89,7 +121,14 @@ def part_amount(part, level, raw, data=None):
 
 
 def hit_amount(spell, part, level, raw, data=None):
-    """A measured spell uses the amount the logs recorded from this boss, moved to the new level."""
+    """A measured spell uses the amount the logs recorded from this boss, moved to the new level: the part's own when
+    the logs gave each part (Forever's spells), else the spell's when it has one part."""
+    measured = part.get("measured")
+    if measured and measured.get("amount"):
+        amount = measured["amount"]
+        if part.get("scaled") and measured.get("level"):
+            amount *= scale(level, data) / scale(measured["level"], data)
+        return amount
     measured = spell.get("measured")
     if measured and measured.get("amount") and len(spell["parts"]) == 1:
         amount = measured["amount"]

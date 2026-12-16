@@ -179,24 +179,33 @@ def _scaled(pairs, factor):
     return [(t, amount * factor) for t, amount in pairs]
 
 
-def project_enemy(enemy, creature, kinds, fit, change=(1.0, 1.0), boss=False):
+def measured_kind(kinds, npc):
+    """Whether the enemy profiles hold enough landed swings of this creature to give its own hit."""
+    profile = (kinds or {}).get("kinds", {}).get(str(npc))
+    return bool(profile and profile["landed"] >= enemy_profiles.MIN_LANDED)
+
+
+def project_enemy(enemy, creature, kinds, fit, change=(1.0, 1.0), boss=False, hit=None):
     """The recorded enemy with the creature's level, health, hit size and spell damage. Your recorded hits stay and
     the rest of the group's grow by party_factor, so the enemy dies at its logged time if you deal what you dealt.
     `change` multiplies the recorded hit and the health taken from the recorded enemy when the creature is of the
     other class (ordinary for elite or the reverse). A boss with a profile in config/boss_spells.json casts its own
-    spells over the recorded enemy's life (boss_spells.timeline) in place of the template's."""
+    spells over the recorded enemy's life (boss_spells.timeline) in place of the template's. `hit`, when given, is
+    the creature's melee hit before armor in place of the one from its profile or the template."""
     level = creature["level"]
     hp = health(creature, kinds, fit, enemy, change[1])
     old_level = enemy.get("level") or level
     a, b = (kinds or {}).get("curve") or (0.0, 0.0)
     grow = math.exp(b * (level - old_level))          # pooled hit growth per level of the logs
     profile = (kinds or {}).get("kinds", {}).get(str(creature["id"]))
-    if not (profile and profile["landed"] >= enemy_profiles.MIN_LANDED):
+    if not measured_kind(kinds, creature["id"]):
         profile = None
     # An unseen creature keeps the recorded enemy's hit grown by level. The pooled curve would not do: it is fit on
     # outdoor enemies too, and the dungeon enemies of 5 to 13 December hit 1.3 times as hard as it gives.
     template_hit = enemy.get("raw") or (enemy.get("kind") or {}).get("hit")
-    if profile:
+    if hit is not None:
+        pass  # given by the caller (a boss's classic melee ratio)
+    elif profile:
         hit = enemy_profiles.hit_at(kinds, creature["id"], level)
     elif template_hit:
         hit = template_hit * grow * change[0]
@@ -300,7 +309,7 @@ def project(dungeon, creatures, rows, kinds, fit):
     ordinary = [c for c in creatures if not c["elite"]]
     convert = mix(rows, ordinary, trash, fit)
     stay = {False: 0.0, True: 0.0}
-    out, boss_turn = [], 0
+    out, boss_turn, bosses_seen, trash_hits = [], 0, [], []
     for key, row in rows:
         rng = _rng(dungeon, key, row.get("index"), row.get("t0"))
         named = set(row["profile"].split(" + ")) if band_of(row) == "Single boss" else set()
@@ -325,19 +334,35 @@ def project(dungeon, creatures, rows, kinds, fit):
         enemies = []
         for e in row["enemies"]:
             creature, change = pick(e)
+            from_trash = creature in trash and change == (1.0, 1.0)
             samples = creature.get("samples")
             if samples:
                 # Draw the level and health together. A level 48 Jailer never had the level 49 health.
                 npc, level, hp, _ = rng.choices(samples, weights=[s[3] for s in samples])[0]
                 creature = dict(creature, id=npc, level=level, measured_hp=hp)
-            enemies.append(project_enemy(e, creature, kinds, fit, change, boss=bool(boss) and e["name"] in named))
+            is_boss = bool(boss) and e["name"] in named
+            enemies.append(project_enemy(e, creature, kinds, fit, change, boss=is_boss))
+            if is_boss:
+                bosses_seen.append((len(out), len(enemies) - 1, e, creature, change))
+            elif from_trash and enemies[-1].get("kind"):
+                trash_hits.append(enemies[-1]["kind"]["hit"])
+        out.append(dict(row, zone=dungeon, profile=boss["name"] if boss else row["profile"], enemies=enemies,
+                        template=key, projected=True))
+    # A boss not met in the logs hits as hard as the dungeon's projected elite trash times its classic melee over the
+    # trash's (boss_spells.melee_ratio): on the 65 recorded bosses that left a mean log error of 0.16 in the boss's
+    # hit, against 0.34 for the recorded boss it replaces grown by level (docs/validation/2026-12-16.md, "Boss melee").
+    trash_hit = median(trash_hits) if trash_hits else None
+    for k, j, e, creature, change in bosses_seen:
+        ratio = boss_spells.melee_ratio(creature["id"])
+        if trash_hit and ratio and not measured_kind(kinds, creature["id"]):
+            out[k]["enemies"][j] = project_enemy(e, creature, kinds, fit, change, boss=True, hit=trash_hit * ratio)
+    for k, (key, row) in enumerate(rows):
+        enemies = out[k]["enemies"]
         levels = [e["level"] for e in enemies] or [row["level"]]
         raws = [e["raw"] for e in enemies if e.get("raw")]
         grow = (median(raws) / row["raw"]) if raws and row.get("raw") else 1.0
-        out.append(dict(row, zone=dungeon, level=median(levels), raw=row["raw"] * grow if row.get("raw") else None,
-                        other_hits=_scaled(row.get("other_hits", ()), grow), lf=None, threat=None,
-                        profile=boss["name"] if boss else row["profile"], enemies=enemies, template=key,
-                        projected=True))
+        out[k].update(level=median(levels), raw=row["raw"] * grow if row.get("raw") else None,
+                      other_hits=_scaled(row.get("other_hits", ()), grow), lf=None, threat=None)
     # Touch of the Grave's heal in a dungeon is set by its lowest enemy level (pull_rules.GRAVE_HEAL_EXPONENT). The
     # catalog leaves out creatures under level 40 and under 1,000 health, such as wards and totems.
     base = min(c["level"] for c in creatures)
