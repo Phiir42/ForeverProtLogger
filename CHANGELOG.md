@@ -14,6 +14,24 @@
 
 - `item_effects.parse_lines`, which nothing called.
 
+## 0.5.121: Cleanse cue removed
+
+### Removed
+
+- The Cleanse cue (`Dispel.lua`, the `dispel` setting and `/fpl rotation dispel`). In Alcaz Prison on 16 December
+  2026 its AuraContainer slot raised "Attempt to access forbidden object" from a tint parented to the Blizzard aura
+  button, also after an `IsForbidden` check returned false, and it never showed an effect with Shadow Word: Pain,
+  Drain Life and Serpent Sting on the group. The addon can't read auras in combat, so it could only
+  show the cue between pulls. Chris uses EllesmereUI's unit frames, which colour dispellable debuffs. Cleanse stays
+  valued in the pull simulator.
+
+## 2026-12-16: Lines that hold only while a bleed or stun is on you
+
+"Increases Strength by 38 while affected by a Bleed" (Fingerbreaker Stamp) and Ironweave's "reducing damage taken
+while Stunned by 15%" now count at the share of pull time that condition is on you, per pull band. The refresh
+measures it once a day (`pipeline/condition_shares.py`, command line `condition_uptime.py`): every debuff creatures
+put on you in the combat logs, joined by time to the dungeon history's pulls, with bleeds and stuns named by effect
+name. `debuff_scan.py`'s log reading moved to `pipeline/debuff_lines.py`.
 ## 2026-12-16: Shorter simulator, replay and scoring functions
 
 ### Changed

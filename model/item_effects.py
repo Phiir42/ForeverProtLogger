@@ -36,6 +36,7 @@ import re
 
 from ability_formulas import physical_share
 import biomes as biomes_mod
+import conditions
 from effect_text import NUM, SCHOOL, _n, _range, _seconds, _stat_targets, outcomes
 import item_effect_rules as rules
 import item_effect_values
@@ -633,13 +634,17 @@ def uptime(effect, r):
 def equivalents(effect, r):
     """Model swap stats for one effect record in the encounter with rates r (from rates()). A biome effect counts
     where the encounter's zone has that biome: "in <biome> areas" only there, "doubled/tripled in <biome> areas"
-    times its factor there and once elsewhere."""
+    times its factor there and once elsewhere. A record with a condition ("while affected by a Bleed") counts at the
+    share of pull time under it in the encounter's band (model/conditions.py)."""
     biomes = r.get("biomes") or ()
     if effect.get("zone_only") and not biomes_mod.in_biome(effect["zone_only"], biomes):
         return {}
     out = _equivalents(rules.in_points(effect, r), r)
     if effect.get("zone_bonus") and biomes_mod.in_biome(effect["zone_bonus"], biomes):
         out = {k: v * (effect.get("zone_mult") or 2.0) for k, v in out.items()}
+    if effect.get("condition"):
+        share = conditions.share(effect["condition"], r)
+        out = {k: v * share for k, v in out.items() if share}
     return out
 
 
